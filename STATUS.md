@@ -9,9 +9,10 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 ## Now
 
 - A: Fold core — `fold()`, `shape()`, rules, dart preset in `crates/paper-fold/` — agent running in a worktree — next: verify, review, merge.
-- B: Flight core — mass, force model, integrator, validation in `crates/paper-flight/`, tool in `crates/paper-cli/` — agent running in a worktree — next: verify, review, merge.
+- B: Flight core — `crates/paper-flight/`, `crates/paper-cli/` — agent done, acceptance commands pass (2 validation tests ignored: no tumbling, phugoid 24 % long near the quarter chord), review agent running — next: fix findings, merge.
 - C: Renderer — wgpu renderer and window in `crates/paper-render/`, `crates/paper-app/` — agent running in a worktree — next: verify, review, merge.
-- R: Deeper research — four agents, each writes one note: `docs/research/06-aerodynamic-data.md`, `07-paper-structure.md`, `08-planes-and-throws.md`, `09-prior-art.md` — running — next: turn findings into proposed changes to the decisions.
+- R2: Second research pass — three agents retry the failed downloads of notes 06, 07, 08 with a real browser and correct the notes — running — next: commit.
+- Force model revision — main session turns the proposals of note 06 and the limits found by B into changes to D10/D11 — after B is merged.
 
 ## Done
 
@@ -19,6 +20,8 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - 2026-12-09: Decided: D5 confirmed, no tape, long timber hall, name `paperplane`, native first, mobile browser as a target.
 - 2026-12-09: Decided D17: structural stiffness in two steps (stiffness check in M2 as workstream H, flexible plane in M4).
 - 2026-12-09: M0 Foundation: workspace, `paper-geom`, contracts (`Paper`, `PlaneGeometry`, fold and flight API stubs), three fixture planes, CI file.
+- 2026-12-09: Research notes 06 to 09 (aerodynamic data, paper structure, planes and throws, prior art), each with a table of proposed changes.
+- 2026-12-09: Browser test project `web-tests/` (Playwright: Firefox with WebGPU, Chromium for the WebGL2 path, phone profile). `trunk` installed.
 
 ## Next
 

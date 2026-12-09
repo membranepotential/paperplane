@@ -75,6 +75,8 @@ Cite these notes from the topic pages. Do not argue against them without new evi
 | [03: folding](research/03-folding.md) | Flat-fold theorems, simple folds, fold axioms, the FOLD format, spring simulation of folding, crease stiffness. |
 | [04: paper](research/04-paper.md) | Sizes, thickness, mass. |
 | [05: technology](research/05-technology.md) | wgpu and egui versions, the local toolchain, WebGPU browser support. |
+| [06: aerodynamic data](research/06-aerodynamic-data.md) | Measured lift, drag and stall data for thin plates at paper plane Reynolds numbers, checks of three formulas, vortex lift, elevator, unsteady effects. Ends with proposed changes to the force model. |
+| [07: paper structure](research/07-paper-structure.md) | Stiffness of copy paper along and across the grain, stacked layers, creases, buckling, simulation methods for a flexible plane. Ends with proposed changes to D17. |
 | [08: planes and throws](research/08-planes-and-throws.md) | Fold sequences of classic and record planes, which fold operations they need, throw speeds and angles, the Guinness rules, trimming advice. |
 | [09: prior art](research/09-prior-art.md) | Existing paper plane simulators and build-then-fly games, glider design research, folding software, paper rendering. Ends with a table of ideas. |
 
