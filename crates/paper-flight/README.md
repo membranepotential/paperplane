@@ -236,8 +236,9 @@ Do not loosen a test or tune a parameter to pass a row without recording it in D
 ## Tests
 
 ```sh
-cargo test -p paper-flight              # everything, about a minute and a half in a debug build
-cargo test -p paper-flight --release    # the same in a few seconds, and the speed target is checked
+cargo test -p paper-flight              # everything, about 20 seconds
+cargo test -p paper-flight --release    # the same, and the speed target is checked
+cargo test -p paper-flight --test corpus_flights -- --nocapture   # prints the table of all corpus flights
 ```
 
 | Kind | Where | Covers |
@@ -246,8 +247,9 @@ cargo test -p paper-flight --release    # the same in a few seconds, and the spe
 | Validation | `tests/validation.rs` | The rows of D13 about flight in the vertical plane: parabola, terminal speed, symmetry, energy, phugoid, flight modes of a plate, glide ratio |
 | Yaw and roll | `tests/lateral.rs` | Where a dart lands beside the centre line, how sideslip and bank decay or grow with and without fins and dihedral |
 | Robustness | `tests/robustness.rs` | Eleven hand-built planes and random planes with wild throws: finite numbers, no gain of energy, no side force on a symmetric plane, forces that change continuously with the flow direction, and the speed of the simulation |
+| Folded planes | `tests/corpus_flights.rs` | Every plane of the fold program corpus (`crates/paper-fold/presets/`, `crates/paper-fold/tests/corpus/`) at 5, 10 and 15 m/s: finite numbers, no plane glides better than paper can, the preset planes fly nose first. Flights that break a rule today are listed in the test as known failures; the test fails for a new one and for a listed one that passes again |
 | Examples | this README | Compiled and run as doc tests |
 
 `tests/common/mod.rs` builds the test planes from flat parts: darts with and without fins and dihedral, gliders with winglets, a canard, a plane with a tail, a keel that gapes open. The random planes come from `proptest`; set `PROPTEST_CASES=3000` for a long run.
 
-The speed test prints how much faster than real time the dart flies. An optimised build must reach 40 times; a debug build is only checked against 0.5 times.
+The speed test prints how much faster than real time the dart flies. An optimised build must reach 40 times; a debug build is only checked against 0.5 times. The workspace optimises this crate, `paper-geom` and `glam` in debug builds too (`Cargo.toml`), because the flight tests would otherwise take minutes; the debug checks of the standard library and overflow checks stay on.
