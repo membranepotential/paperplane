@@ -149,9 +149,11 @@ A screen may not:
 
 The shell promises: `show` runs exactly once per frame while the screen is open and never otherwise; the areas do not overlap each other or the top bar; every panel, bar and floating widget takes the pointer from the 3D view behind it; `frame.view.projection` is the camera of the picture the player sees.
 
+Two rules of input hold for every control: a press that ends on the control it began on is a click however long it lasted, so no control can give a long press a meaning of its own; and a touch the system cancels counts as lifted, never as still down.
+
 #### Time and drawing again
 
-The window draws only when something changes: on input, or when the last frame asked for another. A screen asks by returning `animating: true`; the shell then draws the next frame at once. When the screen returns `false`, the window sleeps until the next input. A test proves both: `probe::tests::a_screen_animates_and_then_the_window_sleeps`.
+The window draws only when something changes: on input, or when the last frame asked for another. A screen asks by returning `animating: true`; the shell then draws the next frame at once. When the screen returns `false`, the window sleeps until the next input. Two tests prove it: `probe::tests::a_screen_animates_and_then_the_window_sleeps` for the core, and the browser test "an idle program stops drawing" for the window shell, which the headless runner does not go through.
 
 Because the window sleeps, the real time between two frames can be minutes. `frame.dt` is therefore cut to `MAX_DT` (0.1 s), and never negative or not a number. A flight that adds `dt` stands still while nothing is drawn and goes on from there.
 
