@@ -14,7 +14,6 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - P: Fold program corpus — `crates/paper-fold/presets/*.ron` (new files), `crates/paper-fold/tests/corpus/`, `crates/paper-fold/tests/corpus.rs` — agent in a worktree — known planes and many test programs as RON files with expectations, so folding, flight and rendering are tested on varied planes early — next: verify, merge, then A2 registers the presets.
 - READMEs — every crate gets a README (rule in `CLAUDE.md`); each running agent writes its crate's, one agent writes `paper-geom`'s — next: check and commit.
 - L: Shader linting — `crates/paper-render/shaders/`, `crates/paper-render/src/shader.rs`, a lint script, a browser test that compiles the shaders in Chromium — agent in a worktree — shader files that wgsl-analyzer reads without false errors, one lint command, spec validity checked by Chromium's compiler — next: verify, merge, add the rule to `crates/paper-render/CLAUDE.md`.
-- Review of the renderer (M1 workstream C) — read-only agent — next: fix findings in S or G.
 
 ## Done
 
@@ -27,6 +26,7 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - 2026-12-09: M1 workstream B merged: flight core and `paper-cli` (validation table as tests, 2 rows ignored as known limits). Reviewed: no sign, frame or integrator bug.
 - 2026-12-09: Second research pass with a real browser corrected notes 06, 07 and 08 (Suzanne is folded from a portrait sheet; finite-wing drag at high angles; mesh hinge stiffness).
 - 2026-12-09: M1 complete on `main`: fold core (A) and renderer with app window (C) merged; 110 tests pass, WebAssembly build passes.
+- 2026-12-09: Renderer reviewed: picture not mirrored, Vulkan and OpenGL give the same pixels. Fixed: hole in the end walls, OpenGL device failure hidden by a skipped test, a shader line that Chromium rejects. The rest is listed under workstream G in the roadmap.
 - 2026-12-09: Interface design D18 (`docs/interface/`), M2 split into two steps in the roadmap.
 
 ## Next

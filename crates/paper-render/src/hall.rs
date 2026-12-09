@@ -262,8 +262,11 @@ fn shell(builder: &mut Builder, shape: &HallShape, section: &[SectionPoint]) {
 fn end_walls(builder: &mut Builder, shape: &HallShape, section: &[SectionPoint]) {
     let centre = DVec2::new(0.0, shape.wall_height);
     for (x, inward) in [(shape.start, DVec3::X), (shape.end, -DVec3::X)] {
-        for pair in section.windows(2) {
-            let corners = [centre, pair[0].at, pair[1].at].map(|p| Point { position: world(x, p), normal: inward });
+        // A fan around `centre` over the closed outline: the section, plus
+        // the floor line from the right foot back to the left foot.
+        let outline = section.iter().map(|point| point.at);
+        for (from, to) in outline.clone().zip(outline.cycle().skip(1)) {
+            let corners = [centre, from, to].map(|p| Point { position: world(x, p), normal: inward });
             builder.triangle(corners, DVec3::Y, Material::EndWall);
         }
     }
@@ -364,6 +367,28 @@ mod tests {
                 assert!(p.z.abs() <= HALL.half_width + 1e-3);
                 assert!((HALL.start - 1e-3..=HALL.end + 1e-3).contains(&p.x));
             }
+        }
+    }
+
+    #[test]
+    fn each_end_wall_covers_the_whole_section() {
+        // Area of the section: the rectangle of the walls plus half an ellipse.
+        let section_area =
+            2.0 * HALL.half_width * HALL.wall_height + std::f64::consts::FRAC_PI_2 * HALL.half_width * HALL.rise;
+        let vertices = hall_mesh(&HALL);
+        for x in [HALL.start, HALL.end] {
+            let wall_area: f64 = vertices
+                .chunks_exact(3)
+                .filter(|triangle| triangle.iter().all(|v| v.material == Material::EndWall.code()))
+                .map(|triangle| [0, 1, 2].map(|i| position(&triangle[i])))
+                .filter(|corners| corners.iter().all(|p| (p.x - x).abs() < 1e-6))
+                .map(|[a, b, c]| (b - a).cross(c - a).length() / 2.0)
+                .sum();
+            // The arc is drawn with straight segments, which lose a little area.
+            assert!(
+                (wall_area / section_area - 1.0).abs() < 2e-3,
+                "end wall at x = {x} covers {wall_area} of {section_area} m²"
+            );
         }
     }
 

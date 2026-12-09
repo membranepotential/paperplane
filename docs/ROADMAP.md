@@ -88,6 +88,16 @@ M2 starts when M1 is merged.
 | **H: Stiffness check** | `crates/paper-flight/src/structure/` | Step 1 of [D17](flight/README.md#d17-structural-stiffness-in-two-steps): bending of wings and fuselage from beam formulas with the values of [research: paper structure](research/07-paper-structure.md), the report, the load limit, and the flight ending "folded up in the air". | A strip fixed at one end sags as the beam formula says. The dart is stiffer along its length than the flat sheet by a large factor. A flat sheet thrown hard folds up; the dart thrown gently does not. |
 | **G: Look** | `crates/paper-render/` | Paper grain, translucency, crease shading, soft shadows, cutting mat, hall details, fold previews and snap marks in the interface colours. | Image tests updated. The main session approves the look from screenshots. |
 
+G also closes the open findings of the review of the M1 renderer:
+
+- Draw the overlay lines at the end of the scene pass and resolve there, so the multisampled colour and depth are not stored and loaded again (about 48 bytes per pixel each way, costly on phones). Cap the render resolution on high pixel densities. Redraw only when something changed.
+- Without float render targets (some WebGL2 devices) the scene is stored in 8 bits and clips before the exposure is applied: apply the exposure in the scene shaders or use a 10-bit format.
+- Thickness exaggeration thickens each layer but does not spread the stack; rims of stacked layers then overlap.
+- Shadow offsets are fixed (1 cm on the floor, 3 mm on paper), large for a 30 cm plane: scale them with the shadow map's texel size.
+- Gaps against [D15](rendering/README.md#d15-forward-renderer-within-webgl2-limits): the hall casts no shadow, translucency ignores the layer count, no darkening between close layers, crease caps are built per panel.
+- Tests: cover layers above the first, panels facing down, crease flags and the edge distance in the mesh; a test that mirrors the picture must fail.
+- Types: `Camera` and `Pose.rotation` have public fields that carry an invariant; material codes travel as `f32` and are compared with thresholds.
+
 The main session fixes three contracts before step 2 starts, so that the workstreams can run at the same time: the type of the stiffness report (D shows what H computes), the type of the flight class and balance values (E and D show what F computes), and the entry points of the two screens in the app shell.
 
 ### M3: Test, polish, release
