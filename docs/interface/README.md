@@ -189,18 +189,24 @@ There are two ways to throw. Both produce the same throw settings (`ThrowParams`
 - In both modes a drawn arc previews the first metres of the path without air forces.
 - **Flying.** The camera follows the plane. The flight panel shows distance, time, speed and angle of attack; the angle of attack has a small gauge with the stall angle marked.
 - **Landed.** A result card shows distance and time in large type, one sentence that names what happened, and one tip. Buttons: "Throw again" (same settings, immediately), "Replay", "Change the plane".
-- **What happened.** The program classifies each flight from its trajectory:
+- **What happened.** `paper-flight` names each flight and gives one tip ([D20](../flight/README.md#d20-a-flight-report-from-the-trajectory-and-the-model)); the screen only puts both into words. The tip comes from the plane's own values (balance, the speeds it takes, whether a sideslip grows) and from the throw, so the same class can carry different tips. The classes and the sentences they start from (changed 2026-12-10: the table follows the classes of the flight report):
 
-| Class | Shown as | Tip |
+| Class | Shown as | Tips it can carry |
 |---|---|---|
-| Clean glide | "Glided steadily." | none |
-| Stall, then recovery | "Stalled, then recovered." | "Throw flatter or slower, or move weight forward." |
-| Repeated stalls | "Climbed and stalled, again and again." | "Move weight forward, or bend the trailing edge down a little." |
-| Nose dive | "Dived into the floor." | "Bend the trailing edge up a little, or move weight back." |
-| Tumble | "Tumbled." | "The nose needs more weight: fold more layers into the front." |
-| Spiral | "Turned and spiralled down." | "Check that both wings have the same angle." |
-| Hit a wall or the ceiling | "Hit the ceiling." | "Throw flatter." |
-| Folded up | "The wings folded in the air." | "Throw slower, or stiffen the wing with a fold." |
+| Glide | "Glided steadily." | none |
+| Dive | "Dived into the floor." | "Bend the trailing edge up a little." / "Throw it flatter." / "Throw it faster, above 6 m/s." |
+| Stall and recovery | "Stalled, then recovered." | "Move weight forward." / "Throw it slower, below 5 m/s." / "Throw it flatter." |
+| Stall and drop | "Stalled and dropped." | as above |
+| Repeated stalls | "Climbed and stalled, again and again." | as above |
+| Loop | "Looped." | as above |
+| Tumble | "Tumbled." | "Move weight forward: fold more layers into the nose." |
+| Rolled over | "Rolled over to the left." | "The two sides differ: make them alike." / "It needs more fin at the tail." / "Throw it straighter." |
+| Turned away | "Turned away to the right." | as above |
+| Hit a wall | "Hit the wall." | by cause, as above; none when it reached the far wall |
+| Hit the ceiling | "Hit the ceiling." | "Throw it flatter." |
+| Folded up | "The wings folded in the air." | "Throw it slower." |
+
+- **The speeds a plane takes.** Where the player sets the strength (the charge gauge, the exact slider), a band marks the speeds this plane takes and a mark shows where it starts to loop, both computed from the plane.
 
 - **Throw it 20 times.** A second button repeats the throw with small random changes in speed and angles and draws all paths in the flight record. The result is a range, for example "18 to 23 m". A plane that flies well only with a perfect throw shows a wide range.
 - **Replay.** A time slider, play and pause, and a switch for force arrows.
