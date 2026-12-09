@@ -29,7 +29,7 @@ const HAZE_COLOUR: vec3<f32> = vec3<f32>(0.78, 0.74, 0.68);
 const HAZE_DENSITY: f32 = 0.011;
 
 fn hash2(p: vec2<i32>) -> f32 {
-    var h = bitcast<u32>(p.x) * 0x8da6b343u ^ bitcast<u32>(p.y) * 0xd8163841u;
+    var h = (bitcast<u32>(p.x) * 0x8da6b343u) ^ (bitcast<u32>(p.y) * 0xd8163841u);
     h = (h ^ (h >> 16u)) * 0x7feb352du;
     h = (h ^ (h >> 15u)) * 0x846ca68bu;
     h = h ^ (h >> 16u);
