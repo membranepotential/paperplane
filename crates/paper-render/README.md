@@ -27,7 +27,8 @@ Main types:
 How a `Scene` becomes a frame: the renderer rebuilds the paper mesh only when the geometry or the exaggeration changes (and keeps its slow part while only the shape changes, see [Paper mesh](#paper-mesh)), writes the overlay lines into an instance buffer and the camera, light and plane pose into the frame uniform. Then it records three passes:
 
 ```text
- plane ──▶ 1 shadow ──▶ shadow map (2048², Depth32Float)
+ arches, purlins,
+ plane ──▶ 1 shadows ──▶ shadow atlas (2048², Depth32Float)
                               │
  hall, plane,                 ▼
  overlay lines ──▶ 2 scene ──────▶ HDR colour (resolved; multisampled colour and depth are not stored)
@@ -60,7 +61,7 @@ image.save_png(std::path::Path::new("plane.png"))?;
 
 `cargo run -p paper-app -- --screenshot <file.png>` does the same with the start view of the app.
 
-To check the look by eye, the example `look` renders a fixed set of views into a folder: the flat packet, the shaped plane close up, the throw view, a plane 60 m down the hall, stacks of many layers and a phone-sized picture:
+To check the look by eye, the example `look` renders a fixed set of views into a folder: the flat packet, the shaped plane close up, the throw view, a plane 60 m down the hall, a plane low over the floor (its shadow and the blob below it), stacks of many layers and a phone-sized picture:
 
 ```sh
 cargo run --release -p paper-render --example look -- <folder>
@@ -107,7 +108,7 @@ assert!(!wgsl.contains("import package::"));
 
 | Pass | Shader, entry points | Draws | Target and format |
 | --- | --- | --- | --- |
-| 1 shadow | `paper`: `vs_shadow`, no fragment stage | The plane's depth seen from the sun. The box is 1.2 m wide and 40 m deep, centred on the plane. | Shadow map, 2048 × 2048, `Depth32Float` |
+| 1 shadows | `hall`: `vs_shadow`, then `paper`: `vs_shadow`; no fragment stage | The depth seen from the sun of the hall's arches and purlins, into the hall's map: a box around the whole hall. Then the plane's, into the plane's map: a box 40 m deep, centred on the plane and fitted to it with a margin of 6 cm. | The shadow atlas, 2048 × 2048, `Depth32Float`: the hall's map in the top half (2048 × 1024), the plane's in the square below it at the left (1024 × 1024) |
 | 2 scene | `hall`, `paper`, then `lines` (six vertices per line instance): `vs_main`, `fs_main` | The hall, then the plane, lit and shadowed, in linear light times `EXPOSURE`; then the overlay lines, tested against the depth but not writing it | HDR colour `Rgba16Float` (`Rgba8UnormSrgb` where the GPU cannot render to it), 4× multisampled where supported and resolved at the end of the pass; depth `Depth32Float`, reversed (cleared to 0, compare `Greater`), not stored. The size is the output's, reduced by the resolution cap. |
 | 3 present | `present`: `vs_main`, `fs_main`, one triangle over the screen | Tone mapping and vignette, then the egui panels | The output: the window's surface format, or `Rgba8UnormSrgb` (`Renderer::IMAGE_FORMAT`) for images |
 
@@ -115,8 +116,8 @@ Bind groups:
 
 | Group, binding | WGSL name, file | Content | Used by |
 | --- | --- | --- | --- |
-| 0, 0 | `frame`, `frame.wgsl` | Uniform `Frame`: `view_proj`, `light_view_proj`, `plane_model` (plane frame to world), `camera_position`, `sun_direction`, `viewport` (width, height, 1/width, 1/height in pixels), `paper` (x: shown thickness, y: width of the darkened band beside a layer, `cover_band` in `mesh.rs`; metres). Rust: `FrameUniform` in `renderer.rs` | shadow, scene, overlay |
-| 1, 0 | `shadow_map`, `light.wesl` | The shadow map, `texture_depth_2d` | scene |
+| 0, 0 | `frame`, `frame.wgsl` | Uniform `Frame`: `view_proj`, `light_view_proj` (world to the plane's shadow map), `plane_model` (plane frame to world), `camera_position`, `sun_direction`, `viewport` (width, height, 1/width, 1/height in pixels), `paper` (x: shown thickness, y: width of the darkened band beside a layer, `cover_band` in `mesh.rs`; metres), `hall_light_view_proj` (world to the hall's shadow map), `shadow` (half the side of the plane's map, its texel, width and height of the hall's map; metres), `plane_centre` and `plane_half` (the axis-aligned box around the plane in the world). Rust: `FrameUniform` in `renderer.rs` | shadows, scene, overlay |
+| 1, 0 | `shadow_map`, `light.wesl` | The shadow atlas, `texture_depth_2d`. One texture for both maps: with two depth textures in this group, wgpu 30 on OpenGL read each map in place of the other. | scene |
 | 1, 1 | `shadow_sampler`, `light.wesl` | Comparison sampler for it | scene |
 | 0, 0 | `hdr`, `present.wgsl` | The resolved HDR texture | present |
 | 0, 1 | `hdr_sampler`, `present.wgsl` | Linear filter, which scales the scene up when the resolution cap made it smaller | present |
@@ -130,10 +131,10 @@ The files under `shaders/` are [WESL](https://wesl-lang.dev/) modules: WGSL plus
 | File | What it holds | Imports |
 | --- | --- | --- |
 | `paper.wesl` | The paper: matt, warm white front, cooler back, darker cut edges; fibre grain, speckle and clouds in paper coordinates. A valley seen from its inside shows a dark groove and a shade that deepens as the fold closes; a mountain shows a light crest with a fine dark core. Beside the edge of a layer lying on a face the face darkens in a narrow band; on rims a fine line marks where layers meet. Light wraps a little around the terminator and shines through the sheet, less through each further layer. Also `vs_shadow` for the shadow pass. | `constants`, `frame`, `light`, `noise` |
-| `hall.wesl` | The hall: oak parquet with inlaid distance marks, wooden walls and roof, glulam arches, skylights and the window at the far end. All patterns are procedural, in world coordinates. | `constants`, `frame`, `light`, `noise` |
+| `hall.wesl` | The hall: oak parquet with inlaid distance marks, wooden walls and roof, glulam arches, skylights and the window at the far end. All patterns are procedural, in world coordinates. Also `vs_shadow` for the hall's shadow map. | `constants`, `frame`, `light`, `noise` |
 | `lines.wesl` | Overlay lines as quads of constant pixel width, lifted a little toward the camera so fold lines on the paper win the depth test. | `frame` |
 | `present.wgsl` | Tone mapping (Khronos PBR Neutral) with a soft vignette. The exposure is applied by the scene shaders, not here. | none |
-| `light.wesl` | Shared light: soft sun shadows (`sun_visibility`), sky and bounce light (`ambient`), the skylights as a line light (`skylight`), haze (`apply_haze`) and the light colours. | `constants`, `frame`, `noise` |
+| `light.wesl` | Shared light: the plane's soft sun shadow (`sun_visibility`, 16 comparisons, the penumbra widening with the distance behind the plane), the faint wide shadows of arches and purlins (`hall_visibility`, 8 comparisons), a soft dark blob below the plane on surfaces facing up so that its height reads (`contact_shadow`: the plane's outline seen straight up while it is close, an ellipse under its box once it is higher), sky and bounce light (`ambient`), the skylights as a line light (`skylight`), haze (`apply_haze`) and the light colours. Each surface tests its shadow a few texels of the map off itself, so the offsets follow the maps' resolution. | `constants`, `frame`, `noise` |
 | `frame.wgsl` | The per-frame uniform `Frame` and its binding. | none |
 | `noise.wgsl` | Hashes, value noise, `fbm`, `detail_fade` (fades patterns finer than a pixel) and `pixel_noise`. | none |
 | `constants.wgsl` | The constants generated from Rust, see below. Generated; do not edit. | none |
@@ -173,7 +174,8 @@ UPDATE_SHADER_CONSTANTS=1 cargo test -p paper-render constants_file
 | `MATERIAL_FLOOR`, `_WALL`, `_CEILING`, `_BEAM`, `_SKYLIGHT`, `_END_WALL`, `_WINDOW` | `i32` | `Material::code` in `hall.rs` | `hall.wesl` |
 | `HALL_START`, `HALL_END`, `HALL_HALF_WIDTH` | `f32` | `HALL` in `hall.rs` | `hall.wesl` |
 | `HALL_RIDGE_HEIGHT` | `f32` | `HALL.ridge_height()` | `hall.wesl`, `light.wesl` |
-| `SHADOW_DEPTH`, `SHADOW_HALF_EXTENT`, `SHADOW_SOFTNESS` | `f32` | Constants in `renderer.rs` | `light.wesl` |
+| `SHADOW_DEPTH`, `SHADOW_SOFTNESS` | `f32` | Constants in `renderer.rs` | `light.wesl` |
+| `SHADOW_ATLAS_SIZE`, `HALL_SHADOW_HEIGHT`, `PLANE_SHADOW_SIZE` | `f32` | Constants in `renderer.rs`: the atlas and where each map lies in it | `light.wesl` |
 | `EXPOSURE` | `f32` | `EXPOSURE` in `renderer.rs` | `hall.wesl`, `paper.wesl`, `lines.wesl`: each scales its output by it, so an 8-bit target clips only highlights |
 
 ### How the files become one shader

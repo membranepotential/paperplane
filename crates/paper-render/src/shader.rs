@@ -151,7 +151,9 @@ const MARKER: &str = "// linked from shaders/";
 fn constants() -> String {
     let shadow = [
         ("SHADOW_DEPTH", renderer::SHADOW_DEPTH),
-        ("SHADOW_HALF_EXTENT", renderer::SHADOW_HALF_EXTENT),
+        ("SHADOW_ATLAS_SIZE", f64::from(renderer::SHADOW_ATLAS_SIZE)),
+        ("HALL_SHADOW_HEIGHT", f64::from(renderer::HALL_SHADOW_HEIGHT)),
+        ("PLANE_SHADOW_SIZE", f64::from(renderer::PLANE_SHADOW_SIZE)),
         ("SHADOW_SOFTNESS", renderer::SHADOW_SOFTNESS),
         ("EXPOSURE", renderer::EXPOSURE),
     ]

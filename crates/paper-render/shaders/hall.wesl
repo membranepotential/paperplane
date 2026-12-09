@@ -16,7 +16,17 @@ import package::constants::{
     MATERIAL_WINDOW
 };
 import package::frame::frame;
-import package::light::{SKYLIGHT_LINE, SUN_COLOUR, ambient, apply_haze, skylight, sun_visibility};
+import package::light::{
+    SKYLIGHT_LINE,
+    SUN_COLOUR,
+    ambient,
+    apply_haze,
+    contact_shadow,
+    hall_texel,
+    hall_visibility,
+    skylight,
+    sun_visibility
+};
 import package::noise::{detail_fade, fbm, hash2};
 
 struct VertexIn {
@@ -43,6 +53,11 @@ fn vs_main(in: VertexIn) -> VertexOut {
     out.tangent = in.tangent;
     out.material = in.material;
     return out;
+}
+
+@vertex
+fn vs_shadow(in: VertexIn) -> @builtin(position) vec4<f32> {
+    return frame.hall_light_view_proj * vec4<f32>(in.position, 1.0);
 }
 
 const OAK_LIGHT: vec3<f32> = vec3<f32>(0.46, 0.30, 0.17);
@@ -198,9 +213,17 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 
     let sun = frame.sun_direction.xyz;
     let n_dot_l = max(dot(normal, sun), 0.0);
-    let direct = SUN_COLOUR * n_dot_l * sun_visibility(in.world + normal * 0.01, in.clip.xy);
-    let diffuse = albedo
-        * (direct + (ambient(normal) + skylight(in.world, normal)) * corner_shade(in.world));
+    // Each map's test point moves off the surface by a few of its texels.
+    // Surfaces that face away from the sun skip the shadow maps.
+    var direct = vec3<f32>(0.0);
+    if n_dot_l > 0.0 {
+        let plane_shadow = sun_visibility(in.world + normal * 2.0 * frame.shadow.y, in.clip.xy);
+        let hall_shadow = hall_visibility(in.world + normal * 1.5 * hall_texel(), in.clip.xy);
+        direct = SUN_COLOUR * n_dot_l * plane_shadow * hall_shadow;
+    }
+    let indirect = (ambient(normal) + skylight(in.world, normal)) * corner_shade(in.world);
+    let diffuse = albedo * (direct + indirect)
+        * (1.0 - contact_shadow(in.world, normal, in.clip.xy));
 
     // A faint sheen of the varnished floor toward the skylights.
     let to_eye = normalize(frame.camera_position.xyz - in.world);

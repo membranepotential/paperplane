@@ -4,7 +4,7 @@
 
 import package::constants::{EXPOSURE, SURFACE_BACK, SURFACE_RIM};
 import package::frame::frame;
-import package::light::{SUN_COLOUR, ambient, apply_haze, skylight, sun_visibility};
+import package::light::{SUN_COLOUR, ambient, apply_haze, hall_visibility, skylight, sun_visibility};
 import package::noise::{detail_fade, fbm};
 
 struct VertexIn {
@@ -133,7 +133,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // Test a point past the sheet's own stack toward the sun, so the stack
     // does not shadow the light that it wraps around or lets through.
     let stack = in.layers * frame.paper.x / max(abs(n_dot_l), 0.25);
-    let visibility = sun_visibility(in.world + sun * (stack + 0.001), in.clip.xy);
+    let visibility = sun_visibility(in.world + sun * (stack + 2.0 * frame.shadow.y), in.clip.xy)
+        * hall_visibility(in.world, in.clip.xy);
 
     let light = SUN_COLOUR * visibility * (diffuse + through) * mix(1.0, occlusion, 0.6)
         + (ambient(normal) + skylight(in.world, normal)) * occlusion;

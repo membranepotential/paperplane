@@ -1,6 +1,7 @@
 //! Renders a fixed set of views without a window, for checking the look by
 //! eye: the flat packet, the shaped plane close up, the throw view, a plane
-//! far down the hall, a stack of many layers, and a phone-sized picture.
+//! far down the hall, a plane low over the floor, stacks of many layers, and
+//! a phone-sized picture.
 //!
 //! ```sh
 //! cargo run --release -p paper-render --example look -- <folder>
@@ -90,6 +91,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (rolled_centre, _) = bounds(&rolled_flat);
     let (accordion_centre, accordion_radius) = bounds(&accordion_shaped);
     let far = DVec3::new(60.0, 1.1, 0.4);
+    let landing = DVec3::new(8.0, 0.3, 0.3);
 
     let views = [
         View {
@@ -125,6 +127,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             geometry: &dart_shaped,
             pose: Pose::at(far),
             camera: orbit(far, 1.6, 20.0, 12.0),
+            size: wide,
+        },
+        View {
+            name: "landing",
+            geometry: &dart_shaped,
+            pose: Pose::at(landing),
+            camera: orbit(landing, 1.4, 25.0, 32.0),
             size: wide,
         },
         View {

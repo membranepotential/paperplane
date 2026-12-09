@@ -222,6 +222,12 @@ pub(crate) fn hall_mesh(shape: &HallShape) -> Vec<HallVertex> {
     builder.vertices
 }
 
+/// The triangles of `mesh` that cast shadows: arches and purlins. The shell
+/// does not cast, since the sun stands in for the light of the skylights.
+pub(crate) fn casters(mesh: &[HallVertex]) -> Vec<HallVertex> {
+    mesh.chunks_exact(3).filter(|triangle| triangle[0].material == Material::Beam.code()).flatten().copied().collect()
+}
+
 fn floor(builder: &mut Builder, shape: &HallShape) {
     let (s, e, w) = (shape.start, shape.end, shape.half_width);
     let corners = [DVec3::new(s, 0.0, -w), DVec3::new(e, 0.0, -w), DVec3::new(e, 0.0, w), DVec3::new(s, 0.0, w)];
