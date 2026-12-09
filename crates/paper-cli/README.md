@@ -1,6 +1,6 @@
 # paper-cli
 
-Throws a plane in the simulated hall without graphics and prints where it lands. The tool exists to try the flight model from a terminal, to script experiments and to get a trajectory as a CSV file. It is a thin shell around `paper-flight` and flies the three hand-made fixture planes of `paper-fold`.
+Throws a plane in the simulated hall without graphics and prints where it lands. The tool exists to try the flight model from a terminal, to script experiments and to get a trajectory as a CSV file. It is a thin shell around `paper-flight`. It flies the three hand-made fixture planes of `paper-fold`, or a plane that `paper-fold` folds from a fold program (`--program`).
 
 The physics is explained in [docs/flight/README.md](../../docs/flight/README.md), the library in the [README of `paper-flight`](../paper-flight/README.md).
 
@@ -11,13 +11,14 @@ The crate is one file, `src/main.rs`:
 | Part | Content |
 | --- | --- |
 | `Args`, `Plane` | The command line, parsed by `clap` |
-| `main` | Picks the fixture plane and turns an error into a message and the exit code 1 |
+| `main` | Turns an error into a message and the exit code 1 |
+| `geometry` | Picks the fixture plane, or reads a fold program and calls `parse_program`, `fold` and `shape` |
 | `run` | Builds the `FlightModel`, calls `paper_flight::simulate` with the default hall, air and force parameters, and prints the result |
 | `summary` | The line about the landing |
 | `write_csv` | The trajectory as a CSV file |
 
 ```text
-command line ─▶ Args ─▶ fixture plane ─▶ FlightModel ─▶ simulate ─▶ Trajectory ─▶ three lines of text
+command line ─▶ Args ─▶ fixture or folded plane ─▶ FlightModel ─▶ simulate ─▶ Trajectory ─▶ three lines of text
                                                                              └──▶ CSV file (--csv)
 ```
 
@@ -90,18 +91,32 @@ error: the speed is 80; it must be 0 to 60 m/s
 
 An option that `clap` cannot parse, such as `--folds 200`, ends with the exit code 2.
 
+Fold a plane from a fold program and throw it. The presets lie in `crates/paper-fold/presets/`:
+
+```sh
+cargo run --release -p paper-cli -- --program crates/paper-fold/presets/the_stable.ron --speed 10 --elevation 10
+```
+
+```text
+plane:     the_stable, 4.52 g, centre of mass at x = +100.3 mm
+throw:     10.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
+landing:   the floor after 2.38 s, 13.36 m from the throw line (x 13.36, y 0.00, z -0.00 m)
+```
+
+The plane is named after the file. `--program` cannot be combined with `--plane` or `--folds`. A file that cannot be read, is not a fold program, or describes a fold that `paper-fold` refuses prints the file name with the reason and ends with the exit code 1.
+
 ## Options
 
 `paper-cli --help` prints:
 
 ```text
-Throw a hand-made plane in the simulated hall and print where it lands
+Throw a plane in the simulated hall and print where it lands
 
 Usage: paper-cli [OPTIONS]
 
 Options:
       --plane <PLANE>
-          The plane to throw
+          The hand-made plane to throw
 
           Possible values:
           - flat-sheet:     An unfolded A4 sheet
@@ -109,6 +124,9 @@ Options:
           - dart:           The classic dart from an A4 sheet
 
           [default: dart]
+
+      --program <PROGRAM>
+          Fold the plane from this fold program (a RON file) instead of taking a hand-made one
 
       --folds <FOLDS>
           How often the leading edge of the weighted plate is folded over, 0 to 100
@@ -190,6 +208,8 @@ cargo test -p paper-cli
 | --- | --- |
 | `the_arguments_are_consistent` | The `clap` definition has no conflicting options |
 | `numbers_that_cannot_be_flown_give_a_message` | Bad numbers end in a message, not in a panic or an endless flight |
+| `a_fold_program_is_folded_and_thrown` | `--program` with a preset gives a plane that flies |
+| `a_program_that_cannot_be_used_gives_a_message` | A missing file and a file that is no fold program end in a message; `--program` excludes `--plane` and `--folds` |
 | `negative_angles_parse` | `--elevation -10` is a number, not an option |
 | `the_readme_shows_the_help_text` | The block under [Options](#options) equals what `--help` prints |
 
