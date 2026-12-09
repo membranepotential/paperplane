@@ -8,7 +8,7 @@
 //! `docs/research/01-records.md` and `08-planes-and-throws.md`. A test
 //! checks that each address shown here still stands in the preset's file.
 
-use paper_fold::{Direction, PlaneKind, Preset, SheetSize, Step as FoldStep};
+use paper_fold::{Asymmetry, Direction, FoldFailure, PlaneKind, Preset, SheetSize, Step as FoldStep, Symmetry};
 
 use super::{Look, Viewpoint};
 use crate::ui::widgets::Unit;
@@ -72,6 +72,25 @@ pub const SPAN: &str = "Span";
 pub const LENGTH: &str = "Length";
 pub const STEPS: &str = "Steps";
 pub const NOT_SHAPED: &str = "not shaped";
+pub const SYMMETRIC: &str = "Symmetric";
+
+/// Whether the plane is folded the same on both sides of its mirror line,
+/// and if not, the first step that breaks it, counted from 1.
+pub fn symmetry(symmetry: &Result<Symmetry, FoldFailure>) -> String {
+    match symmetry {
+        Ok(Symmetry { broken: None, .. }) => "yes".to_owned(),
+        Ok(Symmetry { broken: Some(Asymmetry::Step { step }), .. }) => {
+            format!("no: step {} has no partner", step + 1)
+        }
+        Ok(Symmetry { broken: Some(Asymmetry::Hinges { step, partner }), .. }) => {
+            format!("no: steps {} and {} open unequally", step + 1, partner + 1)
+        }
+        Ok(Symmetry { broken: Some(Asymmetry::Bend { bend }), .. }) => {
+            format!("no: bend {} has no partner", bend + 1)
+        }
+        Err(_) => "does not fold".to_owned(),
+    }
+}
 pub const ABOUT: &str = "About the design";
 pub const DESIGNER: &str = "Designer";
 pub const RECORD: &str = "Record";

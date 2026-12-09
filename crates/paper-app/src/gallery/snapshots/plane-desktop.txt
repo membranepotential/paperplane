@@ -38,14 +38,15 @@ text "Length" at 868.0 355.0 size 13 Proportional colour #5e6a6bff
 text "21.7 cm" at 1268.0 355.0 size 13 Proportional colour #1f2a2eff
 text "Steps" at 868.0 395.0 size 13 Proportional colour #5e6a6bff
 text "8 folds, 2 creases" at 1268.0 395.0 size 13 Proportional colour #1f2a2eff
-text "About the design" at 868.0 443.0 size 16 B612 Bold colour #1f2a2eff
-text "Designer" at 868.0 478.0 size 13 Proportional colour #5e6a6bff
-text "John Collins" at 1268.0 478.0 size 13 Proportional colour #1f2a2eff
-text "Record" at 868.0 510.0 size 13 B612 Bold colour #1f2a2eff
-text "Distance record of 2012: 69.14 m, thrown by Joe Ayoob." at 868.0 534.0 size 13 Proportional colour #1f2a2eff
-text "Folding instructions" at 868.0 558.0 size 13 B612 Bold colour #1f2a2eff
-text "Make, “World's Best Paper Airplane”" at 868.0 582.0 size 13 Proportional colour #1f2a2eff
-text "https://makezine.com/projects/worlds-best-paper-airplane/" at 868.0 606.0 size 13 Proportional colour #5e6a6bff
-text "Uncertain" at 868.0 630.0 size 13 B612 Bold colour #1f2a2eff
-text "The source sets the end of the wing fold by eye; 72.5 % of the way to the outer corner is our reading of the step picture (70 to 75 %). The original is taped; ours is not. Collins sets 165° between the wings at the nose and 155° at mid-wing; we use 160° throughout." at 868.0 654.0 size 13 Proportional colour #5e6a6bff
-text "Fold steps" at 868.0 758.0 size 16 B612 Bold colour #1f2a2eff
+text "Symmetric" at 868.0 435.0 size 13 Proportional colour #5e6a6bff
+text "yes" at 1268.0 435.0 size 13 Proportional colour #1f2a2eff
+text "About the design" at 868.0 483.0 size 16 B612 Bold colour #1f2a2eff
+text "Designer" at 868.0 518.0 size 13 Proportional colour #5e6a6bff
+text "John Collins" at 1268.0 518.0 size 13 Proportional colour #1f2a2eff
+text "Record" at 868.0 550.0 size 13 B612 Bold colour #1f2a2eff
+text "Distance record of 2012: 69.14 m, thrown by Joe Ayoob." at 868.0 574.0 size 13 Proportional colour #1f2a2eff
+text "Folding instructions" at 868.0 598.0 size 13 B612 Bold colour #1f2a2eff
+text "Make, “World's Best Paper Airplane”" at 868.0 622.0 size 13 Proportional colour #1f2a2eff
+text "https://makezine.com/projects/worlds-best-paper-airplane/" at 868.0 646.0 size 13 Proportional colour #5e6a6bff
+text "Uncertain" at 868.0 670.0 size 13 B612 Bold colour #1f2a2eff
+text "The source sets the end of the wing fold by eye; 72.5 % of the way to the outer corner is our reading of the step picture (70 to 75 %). The original is taped; ours is not. Collins sets 165° between the wings at the nose and 155° at mid-wing; we use 160° throughout." at 868.0 694.0 size 13 Proportional colour #5e6a6bff

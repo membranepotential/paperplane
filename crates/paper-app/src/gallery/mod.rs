@@ -47,7 +47,7 @@ mod tests;
 use std::sync::{Arc, OnceLock};
 
 use egui::Ui;
-use paper_fold::{PlaneGeometry, Step as FoldStep};
+use paper_fold::{FoldFailure, PlaneGeometry, Step as FoldStep, Symmetry};
 use paper_geom::{Angle, DVec3};
 use paper_render::{Pose, Setting};
 
@@ -68,9 +68,8 @@ impl GalleryState {
     /// The planes of the gallery in the order of [`Origin::all`], folded
     /// when first asked for.
     fn planes(&self) -> Arc<[Entry]> {
-        let planes = self
-            .planes
-            .get_or_init(|| Origin::all().map(|origin| Entry { origin, plane: Plane::new(origin) }).collect());
+        let planes =
+            self.planes.get_or_init(|| Origin::all().map(|origin| Entry::new(origin, Plane::new(origin))).collect());
         Arc::clone(planes)
     }
 
@@ -185,9 +184,17 @@ impl Viewpoint {
 struct Entry {
     origin: Origin,
     plane: Plane,
+    /// Whether the program is symmetric to its mirror line, worked out once:
+    /// it folds the program again.
+    symmetry: Result<Symmetry, FoldFailure>,
 }
 
 impl Entry {
+    fn new(origin: Origin, plane: Plane) -> Self {
+        let symmetry = paper_fold::symmetry(plane.program());
+        Self { origin, plane, symmetry }
+    }
+
     /// The shaped plane, if the plane folds and shapes.
     fn shaped(&self) -> Option<&Arc<PlaneGeometry>> {
         self.plane.flight_ready().ok().map(|ready| ready.geometry())

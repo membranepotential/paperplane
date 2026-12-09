@@ -60,7 +60,7 @@ fn gallery_with_a_broken_dart() -> Headless {
             if origin == DART {
                 plane.set_program(broken_program());
             }
-            Entry { origin, plane }
+            Entry::new(origin, plane)
         })
         .collect();
     let mut app = App::start();
@@ -75,7 +75,7 @@ fn every_plane_has_a_card_with_its_name_kind_and_facts_in_its_group() {
         assert!(app.is_visible(&card(origin)), "{} has a card on the desktop without scrolling", origin.id());
         assert!(app.shows_text(shell_text::origin_name(origin)), "{} shows its name", origin.id());
     }
-    let entry = Entry { origin: SUZANNE, plane: Plane::new(SUZANNE) };
+    let entry = Entry::new(SUZANNE, Plane::new(SUZANNE));
     let (folds, _) = entry.step_counts();
     let facts = text::card_facts(Some("Glider"), folds, entry.plane.program().paper.mass());
     assert!(app.shows_text(&facts), "the kind and two facts: {facts}");
@@ -139,7 +139,7 @@ fn a_drag_turns_the_large_picture_and_a_fixed_view_sets_it() {
 /// frames it whole.
 #[test]
 fn the_fixed_views_look_from_where_they_say() {
-    let entry = Entry { origin: DART, plane: Plane::new(DART) };
+    let entry = Entry::new(DART, Plane::new(DART));
     let eye = |look| {
         let camera = look_scene(&entry, look, 1.2).camera;
         (camera.eye - camera.target).normalize()

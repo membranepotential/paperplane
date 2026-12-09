@@ -221,6 +221,7 @@ fn facts(ui: &mut Ui, entry: &Entry) {
     widgets::number_readout(ui, text::LENGTH, &length);
     let (folds, creases) = entry.step_counts();
     widgets::number_readout(ui, text::STEPS, &text::steps(folds, creases));
+    widgets::number_readout(ui, text::SYMMETRIC, &text::symmetry(&entry.symmetry));
 }
 
 /// What is known about the design: designer, record, the folding
