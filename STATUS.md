@@ -8,7 +8,6 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 
 ## Now
 
-- B3: Flight fixes — `crates/paper-flight/` (not `src/structure/`), `crates/paper-cli/`, `docs/flight/README.md`, the classic dart preset and fixture — Fable agent in a worktree — from the physics review: rotational lift scaled with the span (ends the endless glide), the classic dart folded as published (keel deepening to the tail, which makes it yaw-stable), faster contact check, energy gain on one corpus shape, sharper rules in the corpus flight test — next: verify on the corpus table, merge.
 - A3: Fold core fixes and the interface for the fold screen — `crates/paper-fold/` (not the classic dart preset and fixture, which B3 holds), `docs/folding/README.md` — Fable agent in a worktree — from the review: snapping a fold line to near corners can turn it by up to 30° (confirmed), crease-pattern queries take minutes on legal files, no limit on facets, a shape a hand can make is refused; plus what the fold screen needs (fast landmarks with edge midpoints, hit test, located refusals, stable step identifiers) — next: verify, merge, then start the fold screen.
 - G2: Renderer fixes — `crates/paper-render/` — agent in a worktree — two defects seen after the merge of the look (the thickness exaggeration lifts one wing about 5 mm above the other, which the owner noticed as folds visible on one side only; a rod sticks out of the dart's nose), a test that a symmetric plane is drawn symmetric, what the app shell needs (pictures for gallery cards in the browser, a second mesh for the fold preview) and the weak points of the look — next: verify from pictures, merge.
 - E: Throw screen — `crates/paper-app/src/throw_stage/` — Fable agent in a worktree — the two ways to throw of D18 (aim and hold, exact), the flight with a following camera, flight record, result card with what happened and a tip, replay, "throw it 20 times" — next: verify by headless runs and pictures, review, merge.
@@ -37,13 +36,14 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - 2026-12-09: App shell follow-up merged (S2): screen contract for the fold screen, throw screen and gallery (proven with a test screen), nine review defects fixed, the window sleeps when idle, slow taps count; 338 tests pass. `docs/REQUESTS.md` lists every request of the owner with its state.
 - 2026-12-09: Stiffness check merged (H, step 1 of D17): all presets hold in their own glide; not wired into the flight yet. Flow solver study done (`docs/research/11-flow-solvers.md`, prototype in `tools/flow-proto/`): keep the model's structure, replace two fitted rules by sourced formulas (with B3).
 - 2026-12-09: Shell wiring merged (S3): four of five browser test profiles draw on the GTX 1650 and a test fails on a silent fall to the CPU; "About" with adapter, credits and a warning on a software renderer; the Fold step on the cutting mat. 359 tests and 47 browser tests pass.
+- 2026-12-09: Flight fixes merged (B3): the classic dart folded as published with a 4° trim bend (flies straight from a crooked release, 10.8 m at 10 m/s), rotational lift scaled with the span (a loose sheet lands after 3 s instead of never), vortex lift of side edges and stall by aspect ratio from sources, energy can no longer rise, throw heading. Known-failure lists for glide and nose direction are empty; 8 hard crooked throws of four presets still drift. 378 tests pass.
 - 2026-12-09: Interface design D18 (`docs/interface/`), M2 split into two steps in the roadmap.
 
 ## Next
 
 Order set by the owner on 2026-12-09: depth before features. Every merged part gets a review and a fix round before new scope starts.
 
-1. Flight model: fix what the physics review finds (flat darts turn away from their direction of flight, fluttering sheets glide too well, speed with many panels). Target: `crates/paper-flight/tests/corpus_flights.rs` with empty lists of known failures.
+1. Presets: check each against its source by eye and in flight, and give the four that dive (heavy-nosed, Nakamura lock, Suzanne, The Champ) the trim their sources describe. Open in flight: Front Four, The Basic, Nakamura lock and The Champ drift when thrown hard and crooked (`KNOWN_NOT_STRAIGHT` in `crates/paper-flight/tests/corpus_flights.rs`).
 2. Fold core (A2) and app shell follow-up (S2): verify, review, merge, fix.
 3. The two screens the core loop needs: fold screen (D) and throw screen (E). Then tuning and flight classes (F).
 4. Bug hunts on what exists (M3 wave 2): fold fuzz, corpus sweeps, headless app runs, browser profiles, code review per crate.

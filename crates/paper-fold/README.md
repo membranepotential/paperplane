@@ -91,7 +91,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Fold and shape in one call.
     let plane = build(&program)?;
-    assert_eq!(plane.panels().len(), 16);
+    // 16 facets; each of the two trim bends cuts one of them in two.
+    assert_eq!(plane.panels().len(), 18);
     // An A4 sheet of 80 g/m² weighs 4.99 g, folded or not.
     assert!((plane.mass() - 0.00499).abs() < 1e-5);
 

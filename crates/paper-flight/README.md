@@ -68,11 +68,11 @@ assert!((model.mass() - 0.00499).abs() < 1e-5);
 let throw = ThrowParams { speed: 15.0, elevation: Angle::from_degrees(10.0), ..ThrowParams::default() };
 let flight = simulate(model, throw, Environment::default(), AeroParams::default(), 60.0).unwrap();
 
-// It lands on the floor after 1.50 s, 14.38 m from the throw line.
+// It lands on the floor after 1.56 s, 15.11 m from the throw line.
 let landing = flight.landing.expect("the dart lands within a minute");
 assert_eq!(landing.obstacle, Obstacle::Floor);
-assert!((1.3..1.7).contains(&landing.time));
-assert!((13.0..16.0).contains(&landing.distance));
+assert!((1.4..1.8).contains(&landing.time));
+assert!((14.0..16.5).contains(&landing.distance));
 // One sample at release and one after every step of 0.5 ms.
 assert_eq!(flight.sample_interval, paper_flight::PHYSICS_DT);
 assert_eq!(flight.samples.len(), (landing.time / flight.sample_interval).ceil() as usize + 1);
@@ -160,6 +160,7 @@ Every number is checked before a flight starts. A number that is not finite or l
 | Field | Meaning | Unit | Default | Range |
 | --- | --- | --- | --- | --- |
 | `speed` | Speed at release | m/s | 5 | 0 to 60 (`MAX_THROW_SPEED`) |
+| `heading` | Horizontal direction of the throw: 0 along the hall (`+X`), positive to the right (`+Z`). The velocity and the plane turn together | `Angle` | 0° | finite |
 | `elevation` | Angle of the velocity above the horizon | `Angle` | 0° | finite |
 | `pitch_offset` | Angle of the nose above the velocity: the angle of attack at release | `Angle` | 5° | finite |
 | `yaw_offset` | Angle of the nose to the right of the velocity: the air meets the plane from the left | `Angle` | 0° | finite |
@@ -167,7 +168,7 @@ Every number is checked before a flight starts. A number that is not finite or l
 | `spin` | Angular velocity at release, body frame | rad/s | zero | length at most 100 (`MAX_THROW_SPIN`) |
 | `release_height` | Height of the centre of mass above the floor | m | 1.8 | the whole plane inside the hall |
 
-The velocity at release lies in the vertical plane `Z = 0`. The attitude is built in the order pitch offset, yaw offset, bank.
+The velocity at release lies in the vertical plane that the heading turns away from `Z = 0`. The attitude is built in the order pitch offset, yaw offset, bank, relative to that plane and to the velocity. `Landing::distance` stays the distance along the hall (`X`), whatever the heading.
 
 ### `Environment` and `Hall`
 
@@ -189,11 +190,11 @@ The numbers of the force model that have a measured range. Their sources are in 
 
 | Field | Meaning | Unit | Default | Range |
 | --- | --- | --- | --- | --- |
-| `stall_angle` | Angle of attack at which the flow separates | `Angle` | 14° | above zero |
+| `stall_angle` | Angle of attack at which the flow separates from a surface with an aspect ratio of 1.75 or more. Narrower surfaces stall later, up to 2.5 times this angle | `Angle` | 14° | above zero |
 | `stall_width` | Width of the transition from attached to separated flow | `Angle` | 6° | above zero |
 | `extra_friction` | Added to the friction coefficient of laminar flow on both sides of the paper | none | 0.008 | not negative |
 | `pressure_centre_shift` | How fast the attached force moves back along the chord as the angle of attack grows | chords per rad² | 3.5 | not negative |
-| `rotational_lift` | Circulation a stalled plate gains from turning about its span axis, `Γ = ½ · rotational_lift · c² · ω` | none | 1.1 | not negative |
+| `rotational_lift` | Circulation a stalled plate in plane flow gains from turning about its span axis, `Γ = ½ · rotational_lift · c² · ω`. A surface of finite span keeps the share `AR / (2 + √(AR² + 4))` of it | none | 1.1 | not negative |
 
 The layout of the lattice (12 strips across the widest surface, 4 panels along each strip) and the drag coefficient of a plate across the flow are not parameters. The first follows from a convergence study, the second from the shape of each surface.
 
@@ -246,8 +247,8 @@ cargo test -p paper-flight --test corpus_flights -- --nocapture   # prints the t
 | Unit tests | `src/*.rs` | Mass properties against textbook values; surfaces from stacked panels; the lattice against lift slopes of rectangular and delta wings, roll due to sideslip and the lift of a pitching wing; the plate model across the flow; the added mass of long and square plates; input checks, the throw attitude, the landing, halving the time step |
 | Validation | `tests/validation.rs` | The rows of D13 about flight in the vertical plane: parabola, terminal speed, symmetry, energy, phugoid, flight modes of a plate, glide ratio |
 | Yaw and roll | `tests/lateral.rs` | Where a dart lands beside the centre line, how sideslip and bank decay or grow with and without fins and dihedral |
-| Robustness | `tests/robustness.rs` | Eleven hand-built planes and random planes with wild throws: finite numbers, no gain of energy, no side force on a symmetric plane, forces that change continuously with the flow direction, and the speed of the simulation |
-| Folded planes | `tests/corpus_flights.rs` | Every plane of the fold program corpus (`crates/paper-fold/presets/`, `crates/paper-fold/tests/corpus/`) at 5, 10 and 15 m/s, released cleanly and 3° off in yaw and roll: finite numbers, no plane glides better than paper can, the preset planes fly nose first. Flights that break a rule today are listed in the test as known failures; the test fails for a new one and for a listed one that passes again |
+| Robustness | `tests/robustness.rs` | Eleven hand-built planes, random planes and the folded planes of the corpus with wild throws: finite numbers, no gain of energy, no side force on a symmetric plane, forces that change continuously with the flow direction, and the speed of the simulation |
+| Folded planes | `tests/corpus_flights.rs` | Every plane of the fold program corpus (`crates/paper-fold/presets/`, `crates/paper-fold/tests/corpus/`) at 5, 10 and 15 m/s, released cleanly and 3° off in yaw and roll: finite numbers, no plane comes down more slowly than paper can, a plane that tumbles does not glide far, the preset planes fly nose first and land near the line of the throw; and the classic dart thrown at 9 m/s lands after 8 to 13 m. Flights that break a rule today are listed in the test as known failures; the test fails for a new one and for a listed one that passes again |
 | Examples | this README | Compiled and run as doc tests |
 
 `tests/common/mod.rs` builds the test planes from flat parts: darts with and without fins and dihedral, gliders with winglets, a canard, a plane with a tail, a keel that gapes open. The random planes come from `proptest`; set `PROPTEST_CASES=3000` for a long run.
@@ -332,9 +333,9 @@ let plane = dart();
 let model = FlightModel::new(&plane).unwrap();
 let structure = Structure::new(&plane, &model, StiffnessParams::default()).unwrap();
 // Each wing is lighter than the rest of the plane, so both hang from the
-// keel. They reach 8 cm from their root folds.
+// keel. They reach 5.3 cm from their root folds.
 assert_eq!(structure.parts().len(), 2);
-assert!((structure.parts()[0].length() - 0.08).abs() < 0.001);
+assert!((structure.parts()[0].length() - 0.053).abs() < 0.001);
 
 // The steady glide at 5° angle of attack.
 let environment = Environment::default();
@@ -343,20 +344,20 @@ let glide = FlightCondition::glide(&model, Angle::from_degrees(5.0), &environmen
 let report = structure.report(&glide, &environment, &aero).unwrap();
 let wing = report.worst_part().unwrap();
 let MemberState::Holds(bend) = wing.state else { panic!("{wing:?}") };
-// The wing tips sag 3.6 mm. Their root folds turn by 1.3° of the 2.7° their
+// The wing tips sag 1.7 mm. Their root folds turn by 0.9° of the 2.2° their
 // tips turn.
-assert!((bend.sag() - 0.0036).abs() < 0.0003);
-assert!((bend.hinge.length().to_degrees() - 1.3).abs() < 0.1);
-assert!((bend.angle().degrees() - 2.7).abs() < 0.2);
+assert!((bend.sag() - 0.0017).abs() < 0.0003);
+assert!((bend.hinge.length().to_degrees() - 0.9).abs() < 0.1);
+assert!((bend.angle().degrees() - 2.2).abs() < 0.2);
 
 // Flown faster at the same attitude, a wing folds up first.
 let limit = report.load_limit.unwrap();
 assert!(matches!(limit.member, Member::Part(_)));
 let (first, last) = (limit.limit.holds_below, limit.limit.folds_above.unwrap());
-// It holds below 16.7 m/s (11 g) for certain and folds up above 23.7 m/s
-// (22 g) for certain. In between it depends on how its layers grip.
-assert!((first.speed - 16.7).abs() < 0.5 && (first.load_factor - 11.0).abs() < 0.5);
-assert!((last.speed - 23.7).abs() < 0.5 && (last.load_factor - 22.0).abs() < 1.0);
+// It holds below 23.8 m/s (14 g) for certain and folds up above 34.8 m/s
+// (30 g) for certain. In between it depends on how its layers grip.
+assert!((first.speed - 23.8).abs() < 0.5 && (first.load_factor - 14.0).abs() < 0.5);
+assert!((last.speed - 34.8).abs() < 0.5 && (last.load_factor - 30.0).abs() < 1.0);
 
 // During a flight: does the plane keep its shape at this step?
 let simulation = Simulation::new(model, ThrowParams::default(), environment, aero).unwrap();

@@ -2,6 +2,8 @@
 //! vortex lattices, the added mass and the corners that can touch the hall.
 //! See `docs/flight/README.md`, section "Mass properties".
 
+use std::collections::HashSet;
+
 use paper_fold::PlaneGeometry;
 use paper_geom::{DMat3, DVec3};
 
@@ -29,7 +31,14 @@ pub struct FlightModel {
     lattices: [Lattice; 6],
     added_mass: Mat6,
     corners: Vec<DVec3>,
+    /// The distance of the farthest corner from the centre of mass.
+    reach: f64,
 }
+
+/// Corners closer together than this count as one, in metres: far below
+/// what a landing point is read to. Panels share their corners along every
+/// crease, and the layers of a stack repeat them.
+const SAME_CORNER: f64 = 1e-6;
 
 impl FlightModel {
     pub fn new(plane: &PlaneGeometry) -> Result<Self, ModelError> {
@@ -37,15 +46,22 @@ impl FlightModel {
             return Err(ModelError::Empty);
         }
         let (mass, center_of_mass, inertia) = mass_properties(plane);
-        let corners =
-            plane.panels().iter().flat_map(|panel| panel.outline()).map(|&corner| corner - center_of_mass).collect();
+        let mut seen = HashSet::new();
+        let corners: Vec<DVec3> = plane
+            .panels()
+            .iter()
+            .flat_map(|panel| panel.outline())
+            .filter(|corner| seen.insert((**corner / SAME_CORNER).round().as_i64vec3().to_array()))
+            .map(|&corner| corner - center_of_mass)
+            .collect();
+        let reach = corners.iter().map(|corner| corner.length()).fold(0.0, f64::max);
         let thickness = plane.paper().thickness.metres();
         let surfaces = build_surfaces(plane.panels(), thickness, center_of_mass);
         // Surfaces that meet at a crease lie within a few paper thicknesses
         // of each other there, like the layers of a stack.
         let lattices = DIRECTIONS.map(|from| Lattice::new(&surfaces, from, stack_gap(thickness)));
         let added_mass = added_mass(&surfaces);
-        Ok(FlightModel { mass, center_of_mass, inertia, surfaces, lattices, added_mass, corners })
+        Ok(FlightModel { mass, center_of_mass, inertia, surfaces, lattices, added_mass, corners, reach })
     }
 
     /// Kilograms.
@@ -82,9 +98,15 @@ impl FlightModel {
         &self.lattices
     }
 
-    /// The panel corners in the body frame: the points that can touch the hall.
+    /// The panel corners in the body frame: the points that can touch the
+    /// hall. Each point is listed once.
     pub(crate) fn corners(&self) -> &[DVec3] {
         &self.corners
+    }
+
+    /// No corner lies farther from the centre of mass than this, in metres.
+    pub(crate) fn reach(&self) -> f64 {
+        self.reach
     }
 }
 
@@ -122,6 +144,28 @@ mod tests {
 
     fn assert_close(actual: f64, expected: f64, relative: f64) {
         assert!((actual - expected).abs() <= relative * expected.abs(), "{actual} differs from {expected}");
+    }
+
+    #[test]
+    fn each_corner_is_listed_once_and_lies_within_the_reach() {
+        // The wings and the keel halves of the dart meet in corners that
+        // each of them lists.
+        let plane = dart();
+        let model = FlightModel::new(&plane).unwrap();
+        let listed: usize = plane.panels().iter().map(|panel| panel.outline().len()).sum();
+        let corners = model.corners();
+        assert!(corners.len() < listed, "{} corners from {listed} panel corners", corners.len());
+        for (index, corner) in corners.iter().enumerate() {
+            assert!(corners[..index].iter().all(|other| other.distance(*corner) > SAME_CORNER / 2.0));
+            assert!(corner.length() <= model.reach());
+        }
+        // Every panel corner is still there.
+        for panel in plane.panels() {
+            for &corner in panel.outline() {
+                let body = corner - model.center_of_mass();
+                assert!(corners.iter().any(|kept| kept.distance(body) < 2.0 * SAME_CORNER));
+            }
+        }
     }
 
     #[test]

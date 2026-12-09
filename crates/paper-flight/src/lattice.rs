@@ -139,6 +139,8 @@ pub(crate) struct Strip {
     pub width: f64,
     /// Force coefficient of the surface held across the flow.
     pub plate_coefficient: f64,
+    /// What the ends of the surface change, see [`FiniteSpan`].
+    pub span: FiniteSpan,
     /// The load from the strip's horseshoe vortices. `None` if the surface
     /// carries no vortices in this lattice.
     pub attached: Option<AttachedLoad>,
@@ -166,7 +168,7 @@ impl Lattice {
     /// surfaces are joined where they come closer than `joint_reach` metres.
     pub(crate) fn new(surfaces: &[Surface], from: DVec3, joint_reach: f64) -> Lattice {
         let lifting = |surface: &Surface| surface.normal().dot(from).abs() <= MAX_TILT_SINE;
-        let upstream = |surface: &Surface| {
+        let upstream_of = |surface: &Surface| {
             let along = from - surface.normal() * surface.normal().dot(from);
             if lifting(surface) {
                 return along.normalize();
@@ -176,18 +178,18 @@ impl Lattice {
             let length = |axis: DVec2| surface.extent(axis).1 - surface.extent(axis).0;
             surface.axes()[if length(DVec2::X) <= length(DVec2::Y) { 0 } else { 1 }]
         };
-        let extent = |surface: &Surface| {
-            let (low, high) = surface.extent(surface.in_plane(upstream(surface)).perp());
+        let extent_of = |surface: &Surface| {
+            let (low, high) = surface.extent(surface.in_plane(upstream_of(surface)).perp());
             high - low
         };
-        let widest = surfaces.iter().filter(|s| lifting(s)).map(extent).fold(0.0, f64::max);
+        let widest = surfaces.iter().filter(|s| lifting(s)).map(extent_of).fold(0.0, f64::max);
         let areas: Vec<f64> = surfaces.iter().map(Surface::area).collect();
         let mut strips = Vec::new();
         // The vortices of each strip, from the leading edge back.
         let mut ranges: Vec<Range<usize>> = Vec::new();
         let mut vortices = Vec::new();
         for (index, surface) in surfaces.iter().enumerate() {
-            let upstream = upstream(surface);
+            let upstream = upstream_of(surface);
             let flow = surface.in_plane(upstream);
             let across = flow.perp();
             let (low, high) = surface.extent(across);
@@ -208,15 +210,52 @@ impl Lattice {
                     .any(|(other, &area)| area > areas[index] * (1.0 + SAME_AREA) && other.covers(point, COVER))
             };
             let chords = |s: f64| Surface::line(flow, s).map_or(Vec::new(), |line| surface.chords(&line));
+            // The other surfaces that come closer than `reach` to an end,
+            // each with a point of the end that it comes close to.
+            let half_strip = extent / (2.0 * count as f64);
+            let near = |end: f64, inward: f64, reach: f64| -> Vec<(usize, DVec3)> {
+                let edges = chords(end + inward * half_strip);
+                let edges: Vec<DVec3> = edges.into_iter().map(|(t0, t1)| at(end, (t0 + t1) / 2.0)).collect();
+                let touched = |s: &Surface| edges.iter().copied().find(|&edge| s.reaches(edge, reach));
+                (0..surfaces.len())
+                    .filter(|&other| other != index)
+                    .filter_map(|other| Some((other, touched(&surfaces[other])?)))
+                    .collect()
+            };
             // A free end is one where no other surface continues the paper.
             let free = |end: f64, inward: f64| {
-                let joined = chords(end + inward * extent / (2.0 * count as f64)).into_iter().any(|(t0, t1)| {
-                    let edge = at(end, (t0 + t1) / 2.0);
-                    surfaces.iter().enumerate().any(|(other, s)| other != index && s.reaches(edge, joint_reach))
-                });
-                if lifting(surface) && !joined { 1.0 } else { 0.0 }
+                if lifting(surface) && near(end, inward, joint_reach).is_empty() { 1.0 } else { 0.0 }
             };
             let (free_low, free_high) = (free(low, 1.0), free(high, -1.0));
+            // A surface that goes on beyond an end in nearly the same plane,
+            // like the other half of a wing with dihedral, makes the two a
+            // wider wing: it adds its extent and its area by the cosine of
+            // the angle by which the paper turns at the joint. Two halves in
+            // one plane then have the aspect ratio of the whole wing, as one
+            // surface would; a keel or a winglet at a right angle adds
+            // nothing, and neither does paper that folds back. The halves of
+            // a wing meet across the thickness of the keel between them: a
+            // gap narrower than half a strip is below what the lattice
+            // resolves and counts as none.
+            // The direction across the flow, from the low end to the high end.
+            let outward = at(1.0, 0.0) - at(0.0, 0.0);
+            let continued = |end: f64, inward: f64| {
+                near(end, inward, joint_reach.max(half_strip)).into_iter().fold(
+                    (0.0, 0.0),
+                    |(wider, larger), (other, edge)| {
+                        let other_surface = &surfaces[other];
+                        let across = other_surface.in_plane(upstream_of(other_surface)).perp();
+                        let theirs = other_surface.point(across) - other_surface.point(DVec2::ZERO);
+                        // The direction in which the other surface leaves the joint.
+                        let leaves = theirs * (other_surface.centre() - edge).dot(theirs).signum();
+                        let share = (outward * -inward).dot(leaves).max(0.0);
+                        (wider + share * extent_of(other_surface), larger + share * areas[other])
+                    },
+                )
+            };
+            let (beyond_low, beyond_high) = (continued(low, 1.0), continued(high, -1.0));
+            let (wider, larger) = (extent + beyond_low.0 + beyond_high.0, areas[index] + beyond_low.1 + beyond_high.1);
+            let span = FiniteSpan::new(wider * wider / larger);
             let width = extent / (count as f64 + TIP_INSET * (free_low + free_high));
             let start = low + TIP_INSET * width * free_low;
             for k in 0..count {
@@ -251,6 +290,7 @@ impl Lattice {
                         chord,
                         width: extent / count as f64,
                         plate_coefficient: surface.plate_coefficient(),
+                        span,
                         attached: None,
                     });
                     ranges.push(first..vortices.len());
@@ -264,6 +304,66 @@ impl Lattice {
             }
         }
         Lattice { strips }
+    }
+}
+
+/// What the ends of a surface change in its flow, from its aspect ratio: the
+/// square of its extent across the flow of the lattice over its area.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct FiniteSpan {
+    /// The circulation about the surface as a share of the circulation about
+    /// the same chord in plane flow: Helmbold's lift slope
+    /// `2π·AR / (2 + √(AR² + 4))` over the `2π` of plane flow (verified in
+    /// research note 06). The vortices that leave the ends lower the
+    /// circulation by this factor, whatever sets the flow through the
+    /// surface: an angle of attack or a turning motion.
+    pub circulation_share: f64,
+    /// The stall angle as a multiple of the stall angle of a wide surface.
+    /// The vortices from the ends keep the flow on a narrow surface attached
+    /// up to larger angles, see [`STALL_ANGLES`].
+    pub stall_delay: f64,
+    /// The constant `K_v` of the lift that the vortices along the side edges
+    /// add, `C_N = K_v sin² α`: `π` up to an aspect ratio of 2. Torres and
+    /// Mueller (2004) fitted their plates of `AR` 0.5 to 2 with this
+    /// constant, and a free-wake lattice with wakes from the side edges
+    /// gives it from the geometry (research note 11: the lattice's lift
+    /// slope plus `π sin² α` lies 4 % to 7 % below the measured fit, with
+    /// Larson's `π / (1 + AR/2)` 6 % to 20 % below). Wider surfaces have
+    /// no measurement. There the force of each side edge stays what it is
+    /// at `AR` 2, so the constant falls as `2π / AR`: the edge vortex
+    /// reaches about one chord inward (our assumption).
+    pub vortex_lift: f64,
+}
+
+/// Stall angles of thin rectangular plates by aspect ratio, in degrees:
+/// the highest angle up to which the lift follows the attached-flow fit, as
+/// measured by Torres and Mueller (2004) at Reynolds numbers of 7e4 to 1e5.
+/// The values are read from their figure 6 by Ortiz, Rival and Wood (2015);
+/// research note 06 quotes the table. Between the rows the angle is
+/// interpolated; beyond them it stays. The model uses the ratio to the last
+/// row, so [`crate::AeroParams::stall_angle`] is the stall angle of a
+/// surface with an aspect ratio of 1.75 or more.
+const STALL_ANGLES: [(f64, f64); 6] = [(0.5, 35.0), (0.75, 33.0), (1.0, 28.0), (1.25, 20.0), (1.5, 15.0), (1.75, 14.0)];
+
+/// Up to this aspect ratio the side edges give the full vortex lift.
+const WIDEST_FULL_VORTEX_LIFT: f64 = 2.0;
+
+impl FiniteSpan {
+    pub(crate) fn new(aspect_ratio: f64) -> FiniteSpan {
+        let [.., (_, wide)] = STALL_ANGLES;
+        let stall_angle = match STALL_ANGLES.iter().position(|&(ratio, _)| aspect_ratio <= ratio) {
+            Some(0) => STALL_ANGLES[0].1,
+            Some(next) => {
+                let ((r0, a0), (r1, a1)) = (STALL_ANGLES[next - 1], STALL_ANGLES[next]);
+                a0 + (a1 - a0) * (aspect_ratio - r0) / (r1 - r0)
+            }
+            None => wide,
+        };
+        FiniteSpan {
+            circulation_share: aspect_ratio / (2.0 + (aspect_ratio * aspect_ratio + 4.0).sqrt()),
+            stall_delay: stall_angle / wide,
+            vortex_lift: PI * (WIDEST_FULL_VORTEX_LIFT / aspect_ratio).min(1.0),
+        }
     }
 }
 
@@ -507,6 +607,69 @@ pub(crate) mod tests {
         assert!(forwards.y > 0.0 && backwards.y > 0.0);
         // The reversed delta is a wing of the same aspect ratio.
         assert!((backwards.y / forwards.y - 1.0).abs() < 0.25);
+    }
+
+    /// A wing of chord 0.1 m and span 0.2 m in two halves, each raised by
+    /// `dihedral` degrees, with a keel of 0.02 m depth below the joint.
+    fn wing_with_keel(dihedral: f64) -> Vec<Panel> {
+        let (sine, cosine) = dihedral.to_radians().sin_cos();
+        let half = |side: f64| {
+            let corners = [(0.0, 0.0), (0.0, 0.1), (0.1, 0.1), (0.1, 0.0)];
+            let mut outline: Vec<DVec3> =
+                corners.iter().map(|&(x, z)| DVec3::new(x, z * sine, side * z * cosine)).collect();
+            let mut paper: Vec<DVec2> = corners.iter().map(|&(x, z)| DVec2::new(0.1 + side * z, x)).collect();
+            if side < 0.0 {
+                outline.reverse();
+                paper.reverse();
+            }
+            Panel::new(outline, paper, 0).expect("a wing half is a convex panel")
+        };
+        let keel = [(0.0, 0.0), (0.1, 0.0), (0.1, -0.02), (0.0, -0.02)];
+        let outline = keel.iter().map(|&(x, y)| DVec3::new(x, y, 0.0)).collect();
+        let paper = keel.iter().map(|&(x, y)| DVec2::new(0.3 + y, x)).collect();
+        vec![half(1.0), half(-1.0), Panel::new(outline, paper, 0).expect("the keel is a convex panel")]
+    }
+
+    #[test]
+    fn the_halves_of_a_wing_with_dihedral_have_the_span_of_the_whole_wing() {
+        // Each half alone has an aspect ratio of 1, the wing one of 2, the
+        // keel one of 0.02² / 0.002 = 0.2. The aspect ratio is read back
+        // from the share of the circulation, `s = AR / (2 + √(AR² + 4))`.
+        let aspect_ratio = |strip: &Strip| {
+            let share = strip.span.circulation_share;
+            4.0 * share / (1.0 - share * share)
+        };
+        let ratios = |dihedral: f64, wing: bool| -> Vec<f64> {
+            let lattice = lattice(&wing_with_keel(dihedral), DVec3::X);
+            lattice.strips.iter().filter(|s| (s.normal.y.abs() > 0.5) == wing).map(aspect_ratio).collect()
+        };
+        // Flat: the halves are one surface, and the keel at a right angle
+        // adds nothing to it or takes anything from it.
+        assert!(ratios(0.0, true).iter().all(|r| (r - 2.0).abs() < 1e-9));
+        assert!(ratios(0.0, false).iter().all(|r| (r - 0.2).abs() < 1e-9));
+        // Raised by 5°: two surfaces, each continued by the other one (and
+        // a little by the keel). The value changes smoothly from the flat
+        // wing.
+        assert!(ratios(5.0, true).iter().all(|r| (1.98..2.02).contains(r)), "{:?}", ratios(5.0, true));
+        // Folded up by 80°: the halves stand almost against each other and
+        // no longer widen each other.
+        assert!(ratios(80.0, true).iter().all(|r| (1.0..1.2).contains(r)), "{:?}", ratios(80.0, true));
+    }
+
+    #[test]
+    fn a_narrow_surface_stalls_later_and_carries_vortex_lift() {
+        // Torres and Mueller's stall angles: 14° from an aspect ratio of
+        // 1.75 on, 28° at 1, 35° at 0.5 and below, a straight line between
+        // the rows.
+        let delay = |aspect_ratio: f64| FiniteSpan::new(aspect_ratio).stall_delay;
+        assert_eq!([delay(6.0), delay(1.75), delay(1.0), delay(0.5), delay(0.1)], [1.0, 1.0, 2.0, 2.5, 2.5]);
+        assert!((delay(1.125) - 24.0 / 14.0).abs() < 1e-12);
+        // The side-edge constant: π up to an aspect ratio of 2, then the
+        // same force per edge.
+        let vortex = |aspect_ratio: f64| FiniteSpan::new(aspect_ratio).vortex_lift;
+        assert_eq!([vortex(0.0), vortex(0.5), vortex(2.0), vortex(4.0)], [PI, PI, PI, PI / 2.0]);
+        // Helmbold's lift slope over 2π.
+        assert!((FiniteSpan::new(3.0).circulation_share - 3.0 / (2.0 + 13f64.sqrt())).abs() < 1e-12);
     }
 
     #[test]
