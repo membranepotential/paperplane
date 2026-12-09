@@ -41,7 +41,7 @@ impl FlightModel {
             // A plate of paper always spans two directions, so all three
             // principal moments are positive and the inverse exists.
             inertia_inverse: inertia.inverse(),
-            surfaces: build_surfaces(plane.panels(), center_of_mass),
+            surfaces: build_surfaces(plane.panels(), plane.paper().thickness.metres(), center_of_mass),
             corners,
         })
     }

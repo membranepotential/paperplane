@@ -9,6 +9,11 @@ use paper_geom::{DVec2, DVec3};
 use crate::surface::Surface;
 use crate::{AeroParams, Environment};
 
+/// In-plane flow slower than this fraction of the air speed has no usable
+/// direction: the strips then run along the first axis of the surface. The
+/// value is far above rounding error and far below any flow that matters.
+const NO_FLOW_DIRECTION: f64 = 1e-9;
+
 /// The air load on one aerodynamic surface, for drawing force arrows and for
 /// summing up the total.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -79,7 +84,7 @@ pub(crate) fn surface_load(
     // first surface axis keeps the strips of a level wing along its chord.
     let at_centre = air_at(surface.centre());
     let flow = surface.in_plane(at_centre);
-    let flow = if flow.length() > 1e-9 * at_centre.length() { flow.normalize() } else { DVec2::X };
+    let flow = if flow.length() > NO_FLOW_DIRECTION * at_centre.length() { flow.normalize() } else { DVec2::X };
 
     let (width, lines) = surface.strips(flow, params.strips);
     let mut force = DVec3::ZERO;
@@ -208,7 +213,7 @@ mod tests {
     /// coming from the front at `degrees` angle of attack.
     fn plate_load(degrees: f64) -> SurfaceLoad {
         let plane = paper_fold::fixtures::weighted_plate(0);
-        let surfaces = crate::surface::build_surfaces(plane.panels(), DVec3::ZERO);
+        let surfaces = crate::surface::build_surfaces(plane.panels(), 1e-4, DVec3::ZERO);
         let alpha = degrees.to_radians();
         let air = DVec3::new(-alpha.cos(), alpha.sin(), 0.0) * 5.0;
         let params = AeroParams::default();

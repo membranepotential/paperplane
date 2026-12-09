@@ -69,6 +69,8 @@ q̇ = ½ · q ⊗ (0, ω)
 
 The air does not see single layers. A stack of 8 layers is one surface. An **aerodynamic surface** is a group of panels that lie in the same plane, for example the left wing, the right wing, the fuselage (the folded keel below the wings), or a winglet.
 
+Two panels belong to the same surface if they are parallel (within 0.5°), their planes lie at most 1 mm apart (1.5 paper thicknesses for paper thicker than that), and their outlines touch or overlap when seen along the normal. A surface is a set of panels connected by this rule, directly or through other panels. A stack of any height is therefore one surface, because each layer lies on the next, and the result does not depend on the order of the panels. Changed 2026-12-09: before, a panel joined a surface if it lay within 5 mm of the surface's first panel, so a stack thicker than 5 mm split in two and the air counted its area twice.
+
 For each surface we store its plane and the outlines of its panels in that plane. We do not compute the union of the outlines. [Strips and stations](#strips-and-stations) shows why this is not needed.
 
 ## D10: One rigid body with forces per strip
@@ -103,10 +105,12 @@ The force has two parts:
 
 ```text
 normal force   dF_n = ½ ρ |u|² · C_N(α) · w(ξ, α) · dA · sign(u_n) · n
-friction       dF_t = ½ ρ |u|² · C_f · dA · u_t / |u_t|
+friction       dF_t = ½ ρ |u| · C_f · dA · u_t
 ```
 
 `dA` is the area the station stands for. `ξ` is the station's position along the chord, 0 at the leading edge and 1 at the trailing edge.
+
+The friction is written with `|u| · u_t`, not with `|u|² · u_t / |u_t|` (changed 2026-12-09). Both agree in a glide, where the air moves almost along the surface. Only the first goes to zero as the in-plane flow vanishes. The second keeps its full size in a direction that rounding picks, which pushes a plate that falls flat sideways.
 
 ## D11: Normal force with a moving centre of pressure
 
@@ -219,10 +223,17 @@ Why such a small step: the plane weighs 5 g and the air forces are large in comp
 |---|---|
 | Speed | 2 to 35 m/s |
 | Elevation | angle of the velocity above the horizon |
-| Pitch offset | angle between nose direction and velocity, the initial angle of attack |
-| Bank and yaw offset | tilt and sideways angle at release |
+| Pitch offset | angle of the nose above the velocity: the angle of attack at release |
+| Yaw offset | angle of the nose to the right of the velocity: the air meets the plane from the left at this angle |
+| Bank | roll to the right about the velocity |
 | Spin | initial angular velocity |
 | Release height | default 1.8 m |
+
+The attitude is built in this order: pitch offset, yaw offset, then bank. The bank turns the whole plane about the direction of the velocity. It therefore changes neither the angle of attack nor the sideslip (the sideways angle between the velocity and the plane's centre plane). Changed 2026-12-09: before, the bank rolled the plane about its nose, so a pitch offset of 5° with 30° of bank gave an angle of attack of only 4.33° and a sideslip of 2.5°.
+
+**Hall.** A box with a length, a width, a height and the distance of the **throw line** from the back wall (default: 120 m, 30 m, 15 m, 2 m). The thrower stands on the throw line, at `X = 0` in the middle of the width. The hall reaches from `X = −throw line` to `X = length − throw line`.
+
+**Input checks.** A flight starts only if every number is finite and in its range (speed 0 to 60 m/s, spin up to 100 rad/s, positive hall sizes and so on) and if every corner of the plane lies inside the hall at release. Otherwise the simulation returns an error that names the quantity or the side of the hall. A recorded flight lasts at most 600 s.
 
 **Wind.** A function from position and time to air velocity. The first version returns zero: the scene is an indoor hall.
 

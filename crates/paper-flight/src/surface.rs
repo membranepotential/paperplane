@@ -5,10 +5,21 @@
 use paper_fold::Panel;
 use paper_geom::{Angle, ConvexPolygon, DVec2, DVec3, LENGTH_EPS, Line2};
 
-/// Panels whose planes lie closer together than this, in metres, form one
-/// surface. Stacked layers sit one paper thickness apart, so a stack of 30
-/// layers of copy paper is 3 mm thick and must still count as one plate.
-const STACK_TOLERANCE: f64 = 0.005;
+/// Two parallel panels that touch or overlap, and whose planes lie closer
+/// together than this, in metres, are one plate to the air: a gap of 1 mm is
+/// far below any chord. Layers of a stack lie one paper thickness apart
+/// (0.1 mm for copy paper), and where a layer is missing in between, a few
+/// thicknesses.
+const STACK_GAP: f64 = 0.001;
+
+/// For paper so thick that neighbouring layers lie further apart than
+/// [`STACK_GAP`]: the gap in paper thicknesses that still counts as one plate.
+const STACK_GAP_LAYERS: f64 = 1.5;
+
+/// Outlines that come closer than this, in metres, touch. Looser than
+/// `LENGTH_EPS` because the corners went through 3D rotations; it matches the
+/// tolerance `paper-fold` uses for the corners of a panel.
+const TOUCH_TOLERANCE: f64 = 1e-7;
 
 /// Panels whose normals differ by more than this never share a surface.
 /// Panels of one plane differ only by rounding.
@@ -98,9 +109,10 @@ impl Surface {
 }
 
 /// Groups the panels into surfaces. `center_of_mass` is in the plane frame of
-/// the panels; the surfaces are in the body frame.
-pub(crate) fn build_surfaces(panels: &[Panel], center_of_mass: DVec3) -> Vec<Surface> {
-    let groups = group_by_plane(panels);
+/// the panels; the surfaces are in the body frame. `thickness` is the
+/// thickness of the paper in metres.
+pub(crate) fn build_surfaces(panels: &[Panel], thickness: f64, center_of_mass: DVec3) -> Vec<Surface> {
+    let groups = group_by_plane(panels, STACK_GAP.max(STACK_GAP_LAYERS * thickness));
     let mut surfaces: Vec<Surface> = groups.iter().map(|group| surface(group, center_of_mass)).collect();
     for members in lifting_groups(&groups, &surfaces) {
         let aspect_ratio = aspect_ratio(&members, &groups, &surfaces);
@@ -111,23 +123,80 @@ pub(crate) fn build_surfaces(panels: &[Panel], center_of_mass: DVec3) -> Vec<Sur
     surfaces
 }
 
-/// Panels in the same plane, up to the thickness of a stack.
-fn group_by_plane(panels: &[Panel]) -> Vec<Vec<&Panel>> {
-    let mut groups: Vec<Vec<&Panel>> = Vec::new();
-    for panel in panels {
-        match groups.iter_mut().find(|group| same_plane(group[0], panel)) {
-            Some(group) => group.push(panel),
-            None => groups.push(vec![panel]),
+/// The panels that the air sees as one plate each: panels joined, directly or
+/// through other panels, by [`one_plate`]. A stack of any height is one group,
+/// because each layer lies on the next. The result does not depend on the
+/// order of the panels, except for the order of the groups and of their
+/// members, which follows the order of the panels.
+fn group_by_plane(panels: &[Panel], gap: f64) -> Vec<Vec<&Panel>> {
+    components(panels.len(), |i, j| one_plate(&panels[i], &panels[j], gap))
+        .into_iter()
+        .map(|members| members.into_iter().map(|i| &panels[i]).collect())
+        .collect()
+}
+
+/// True if the panels are parallel, lie at most `gap` apart, and touch or
+/// overlap when seen along their normal: neighbouring layers of a stack, or
+/// neighbouring pieces of one flat sheet.
+fn one_plate(a: &Panel, b: &Panel, gap: f64) -> bool {
+    let normal = a.normal();
+    let origin = a.outline()[0];
+    normal.dot(b.normal()).abs() >= PARALLEL_TOLERANCE.cos()
+        && b.outline().iter().all(|&corner| normal.dot(corner - origin).abs() <= gap)
+        && !separated(a, b)
+        && !separated(b, a)
+}
+
+/// True if one edge of `a` has all of `b` on its outer side, further away than
+/// [`TOUCH_TOLERANCE`]. Two convex outlines in one plane are apart exactly if
+/// this holds for an edge of one of them.
+fn separated(a: &Panel, b: &Panel) -> bool {
+    let outline = a.outline();
+    (0..outline.len()).any(|i| {
+        let (start, end) = (outline[i], outline[(i + 1) % outline.len()]);
+        // The outline runs counter-clockwise about the normal, so this points
+        // out of the panel.
+        let outward = (end - start).cross(a.normal()).normalize_or_zero();
+        b.outline().iter().all(|&corner| outward.dot(corner - start) > TOUCH_TOLERANCE)
+    })
+}
+
+/// Splits the indices `0..count` into groups: two indices share a group if
+/// `connected` holds for them directly or through other indices. Groups and
+/// members are in increasing order of index.
+fn components(count: usize, connected: impl Fn(usize, usize) -> bool) -> Vec<Vec<usize>> {
+    let mut leader: Vec<usize> = (0..count).collect();
+    fn root(leader: &mut [usize], i: usize) -> usize {
+        let mut i = i;
+        while leader[i] != i {
+            leader[i] = leader[leader[i]];
+            i = leader[i];
+        }
+        i
+    }
+    for i in 0..count {
+        for j in i + 1..count {
+            let (a, b) = (root(&mut leader, i), root(&mut leader, j));
+            if a != b && connected(i, j) {
+                // The smaller index leads, so the leader of a group is its
+                // first member.
+                leader[a.max(b)] = a.min(b);
+            }
+        }
+    }
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    let mut group_of_leader: Vec<Option<usize>> = vec![None; count];
+    for i in 0..count {
+        let r = root(&mut leader, i);
+        match group_of_leader[r] {
+            Some(k) => groups[k].push(i),
+            None => {
+                group_of_leader[r] = Some(groups.len());
+                groups.push(vec![i]);
+            }
         }
     }
     groups
-}
-
-fn same_plane(reference: &Panel, panel: &Panel) -> bool {
-    let normal = reference.normal();
-    let origin = reference.outline()[0];
-    normal.dot(panel.normal()).abs() >= PARALLEL_TOLERANCE.cos()
-        && panel.outline().iter().all(|&corner| normal.dot(corner - origin).abs() <= STACK_TOLERANCE)
 }
 
 fn surface(panels: &[&Panel], center_of_mass: DVec3) -> Surface {
@@ -179,37 +248,10 @@ fn drop_covered(outlines: Vec<ConvexPolygon>) -> Vec<ConvexPolygon> {
 /// Indices of surfaces that form one wing: joined by a hinge, directly or
 /// through other members, and tilted against each other by less than 45°.
 fn lifting_groups(groups: &[Vec<&Panel>], surfaces: &[Surface]) -> Vec<Vec<usize>> {
-    let mut leader: Vec<usize> = (0..surfaces.len()).collect();
-    fn root(leader: &mut [usize], i: usize) -> usize {
-        let mut i = i;
-        while leader[i] != i {
-            leader[i] = leader[leader[i]];
-            i = leader[i];
-        }
-        i
-    }
-    for i in 0..surfaces.len() {
-        for j in i + 1..surfaces.len() {
-            let level = surfaces[i].normal.dot(surfaces[j].normal).abs() > LIFTING_GROUP_TILT.cos();
-            if level && groups[i].iter().any(|a| groups[j].iter().any(|b| hinged(a, b))) {
-                let (a, b) = (root(&mut leader, i), root(&mut leader, j));
-                leader[b] = a;
-            }
-        }
-    }
-    let mut members: Vec<Vec<usize>> = Vec::new();
-    let mut roots: Vec<usize> = Vec::new();
-    for i in 0..surfaces.len() {
-        let r = root(&mut leader, i);
-        match roots.iter().position(|&known| known == r) {
-            Some(k) => members[k].push(i),
-            None => {
-                roots.push(r);
-                members.push(vec![i]);
-            }
-        }
-    }
-    members
+    components(surfaces.len(), |i, j| {
+        let level = surfaces[i].normal.dot(surfaces[j].normal).abs() > LIFTING_GROUP_TILT.cos();
+        level && groups[i].iter().any(|a| groups[j].iter().any(|b| hinged(a, b)))
+    })
 }
 
 /// True if the panels share a piece of edge on the paper: they are neighbours
@@ -255,7 +297,7 @@ mod tests {
     #[test]
     fn a_stack_is_one_surface() {
         let plane = weighted_plate(12);
-        let surfaces = build_surfaces(plane.panels(), DVec3::ZERO);
+        let surfaces = build_surfaces(plane.panels(), plane.paper().thickness.metres(), DVec3::ZERO);
         assert_eq!(surfaces.len(), 1);
         // The folded strips lie on the wing, so only the wing's outline is left.
         assert_eq!(surfaces[0].outlines.len(), 1);
@@ -264,9 +306,50 @@ mod tests {
     }
 
     #[test]
+    fn a_stack_of_any_height_is_one_surface_whatever_the_order_of_the_panels() {
+        // 51 layers are 5.1 mm thick.
+        let plane = weighted_plate(50);
+        let thickness = plane.paper().thickness.metres();
+        let mut panels = plane.panels().to_vec();
+        for _ in 0..3 {
+            let surfaces = build_surfaces(&panels, thickness, DVec3::ZERO);
+            assert_eq!(surfaces.len(), 1);
+            assert!((surfaces[0].area() - 0.05 * 0.15).abs() < 1e-12);
+            // Another order: the wing last, then the strips interleaved.
+            panels.reverse();
+            panels.swap(3, 40);
+        }
+    }
+
+    #[test]
+    fn parallel_panels_with_air_between_them_are_two_surfaces() {
+        let rect = |y: f64, x0: f64| {
+            Panel::new(
+                vec![
+                    DVec3::new(x0, y, 0.0),
+                    DVec3::new(x0, y, 0.1),
+                    DVec3::new(x0 + 0.1, y, 0.1),
+                    DVec3::new(x0 + 0.1, y, 0.0),
+                ],
+                vec![DVec2::ZERO, DVec2::X * 0.1, DVec2::ONE * 0.1, DVec2::Y * 0.1],
+                0,
+            )
+            .unwrap()
+        };
+        let count = |panels: &[Panel]| build_surfaces(panels, 1e-4, DVec3::ZERO).len();
+        // 3 mm of air between two sheets that cover each other.
+        assert_eq!(count(&[rect(0.0, 0.0), rect(0.003, 0.0)]), 2);
+        // Lying on each other.
+        assert_eq!(count(&[rect(0.0, 0.0), rect(0.0001, 0.0)]), 1);
+        // In one plane, edge to edge: one sheet. With a gap between them: two.
+        assert_eq!(count(&[rect(0.0, 0.0), rect(0.0, 0.1)]), 1);
+        assert_eq!(count(&[rect(0.0, 0.0), rect(0.0, 0.11)]), 2);
+    }
+
+    #[test]
     fn the_dart_has_a_wing_and_a_keel() {
         let plane = dart();
-        let surfaces = build_surfaces(plane.panels(), DVec3::ZERO);
+        let surfaces = build_surfaces(plane.panels(), plane.paper().thickness.metres(), DVec3::ZERO);
         assert_eq!(surfaces.len(), 2);
         let wing = surfaces.iter().find(|s| s.normal().y.abs() > 0.99).unwrap();
         let keel = surfaces.iter().find(|s| s.normal().z.abs() > 0.99).unwrap();
@@ -306,7 +389,7 @@ mod tests {
             0,
         )
         .unwrap();
-        let surfaces = build_surfaces(&[left_half, right_half], DVec3::ZERO);
+        let surfaces = build_surfaces(&[left_half, right_half], 1e-4, DVec3::ZERO);
         assert_eq!(surfaces.len(), 2);
         let span = half_z + half_z * tilt.cos();
         let expected = span * span / (2.0 * half_z * 2.0 * half_x);

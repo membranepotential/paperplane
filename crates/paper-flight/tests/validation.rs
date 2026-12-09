@@ -14,12 +14,14 @@ use paper_geom::{Angle, DVec3};
 fn fly(plane: &PlaneGeometry, throw: ThrowParams, environment: Environment, max_time: f64) -> Trajectory {
     let model = FlightModel::new(plane).expect("fixtures can fly");
     simulate(model, throw, environment, AeroParams::default(), max_time)
+        .expect("the throws of the validation are valid")
 }
 
 /// Standard air in a hall large enough that nothing but the floor ends a
 /// flight from `release_height` within the test's time.
 fn open_air() -> Environment {
-    Environment { hall: Hall { length: 10_000.0, width: 10_000.0, height: 1_000.0 }, ..Environment::default() }
+    let hall = Hall { length: 10_000.0, width: 10_000.0, height: 1_000.0, throw_line: 100.0 };
+    Environment { hall, ..Environment::default() }
 }
 
 fn throw(speed: f64, elevation: f64, pitch_offset: f64, release_height: f64) -> ThrowParams {
