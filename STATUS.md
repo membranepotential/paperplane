@@ -9,6 +9,7 @@ A paper airplane simulator with two stages: fold a sheet step by step, then thro
 - A: Fold core — `fold()`, `shape()`, rules, dart preset in `crates/paper-fold/` — agent running in a worktree — next: verify, review, merge.
 - B: Flight core — mass, force model, integrator, validation in `crates/paper-flight/`, tool in `crates/paper-cli/` — agent running in a worktree — next: verify, review, merge.
 - C: Renderer — wgpu renderer and window in `crates/paper-render/`, `crates/paper-app/` — agent running in a worktree — next: verify, review, merge.
+- R: Deeper research — four agents, each writes one note: `docs/research/06-aerodynamic-data.md`, `07-paper-structure.md`, `08-planes-and-throws.md`, `09-prior-art.md` — running — next: turn findings into proposed changes to the decisions.
 
 ## Done
 
@@ -25,4 +26,3 @@ A paper airplane simulator with two stages: fold a sheet step by step, then thro
 ## Open questions
 
 - Hosting of the web build: decided later.
-- Do the user's browsers support WebGPU? The user checks.
