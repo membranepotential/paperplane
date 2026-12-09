@@ -38,3 +38,4 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 ## Open questions
 
 - Hosting of the web build: decided later.
+- A release on Steam if the result is good: kept open by the rules in `docs/architecture/README.md` (portable native code, store services at the edge, clean licences). Named plane designs by other people need a legal check before a commercial release.

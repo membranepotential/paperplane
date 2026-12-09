@@ -126,6 +126,7 @@ The goal of this milestone: a person can test the program as a native app and in
 - Performance check, native and web.
 - A written test guide for the person who tests: how to start both builds and what to try.
 - Publish the web build once hosting is decided.
+- Keep the way to a [later release on Steam](architecture/README.md#a-later-release-on-steam) open: a Windows build in CI, a check of the dependency licences, the interface tested at 1280 by 800.
 
 ### M4: Depth
 
@@ -139,6 +140,7 @@ Independent items. Each is one workstream and can run in parallel with the other
 | Vortex lift for low aspect ratios and swept wings, a bent trailing edge as camber, ground effect | `paper-flight` | [research: aerodynamic data](research/06-aerodynamic-data.md#proposed-changes-to-the-force-model) |
 | Wind and an outdoor scene | `paper-flight`, `paper-render` | |
 | FOLD import | `paper-fold` | |
+| Steam release: store services behind the platform interface, controller input, sound, display settings | `paper-app` | [architecture: a later release on Steam](architecture/README.md#a-later-release-on-steam) |
 
 ## What an agent receives
 
