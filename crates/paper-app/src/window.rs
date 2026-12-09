@@ -81,7 +81,7 @@ impl Shell {
         let input = FrameInput {
             raw,
             size: running.surface.size(),
-            scale: window.scale_factor() as f32,
+            scale: pixels_per_point(window),
             dt,
             touch: coarse_pointer(),
         };
@@ -125,14 +125,20 @@ impl ApplicationHandler<Connected> for Shell {
         if self.window.is_some() {
             return;
         }
-        let [width, height] = self.options.size;
-        let attributes = Window::default_attributes()
-            .with_title(crate::ui::text::APP_NAME)
-            .with_inner_size(winit::dpi::LogicalSize::new(width, height));
+        let attributes = Window::default_attributes().with_title(crate::ui::text::APP_NAME);
+        #[cfg(not(target_arch = "wasm32"))]
+        let attributes = {
+            let [width, height] = self.options.size;
+            attributes.with_inner_size(winit::dpi::LogicalSize::new(width, height))
+        };
+        // In the browser the page's CSS sizes the canvas: an inner size would
+        // become an inline style that stops it from filling the window.
         #[cfg(target_arch = "wasm32")]
         let attributes = {
             use winit::platform::web::WindowAttributesExtWebSys;
-            attributes.with_canvas(crate::web::canvas()).with_append(crate::web::canvas().is_none())
+            let canvas = crate::web::canvas();
+            let append = canvas.is_none();
+            attributes.with_canvas(canvas).with_append(append)
         };
         let window = match event_loop.create_window(attributes) {
             Ok(window) => Arc::new(window),
@@ -218,6 +224,21 @@ fn release_pointer(egui: &mut egui_winit::State, ctx: &egui::Context) {
         });
     }
     events.push(egui::Event::PointerGone);
+}
+
+/// Physical pixels per point of the surface. Natively the window's scale
+/// factor; in the browser the canvas's own ratio of pixels to CSS pixels,
+/// which differs from `devicePixelRatio` where the browser keeps the canvas
+/// at fewer pixels, as Chromium's phone emulation does.
+fn pixels_per_point(window: &Window) -> f32 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        crate::web::canvas_pixels_per_point().unwrap_or(window.scale_factor() as f32)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        window.scale_factor() as f32
+    }
 }
 
 /// True if the main pointer is a finger. Natively the core switches to touch

@@ -11,6 +11,7 @@
 //! | `step` | `"fold"`, `"shape"` or `"throw"` |
 //! | `layout` | `"wide"` or `"narrow"` |
 //! | `sheetOpen` | whether the pull-up sheet is open |
+//! | `frames` | how many frames the program has drawn |
 //! | `controls` | test name to `{ x, y, width, height, enabled }` in CSS pixels |
 //!
 //! `index.html` adds `rect(name)`, which returns one entry of `controls`.
@@ -34,6 +35,12 @@ fn window() -> Option<web_sys::Window> {
 
 pub fn canvas() -> Option<web_sys::HtmlCanvasElement> {
     window()?.document()?.get_element_by_id(CANVAS_ID)?.dyn_into().ok()
+}
+
+/// Canvas pixels per CSS pixel, once the canvas has a size on the page.
+pub fn canvas_pixels_per_point() -> Option<f32> {
+    let canvas = canvas()?;
+    (canvas.client_width() > 0).then(|| canvas.width() as f32 / canvas.client_width() as f32)
 }
 
 /// The graphics API the page asks for with `?backend=webgpu` or
@@ -121,6 +128,8 @@ pub fn publish(core: &Core, gpu: &Gpu) {
     set(&target, "step", core.step().name().into());
     set(&target, "layout", layout.into());
     set(&target, "sheetOpen", core.sheet_open().into());
+    let frames = Reflect::get(&target, &"frames".into()).ok().and_then(|frames| frames.as_f64()).unwrap_or(0.0);
+    set(&target, "frames", (frames + 1.0).into());
     set(&target, "controls", controls.into());
     if !Reflect::get(&target, &"ready".into()).is_ok_and(|ready| ready.is_truthy()) {
         set(&target, "ready", true.into());

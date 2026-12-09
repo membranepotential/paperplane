@@ -5,14 +5,15 @@
 use std::time::Duration;
 
 use egui::{Key, Pos2, Vec2};
-use glam::DVec2;
-use paper_app::core::Core;
 use paper_app::fold_stage::Progress;
 use paper_app::headless::{Headless, ScriptError};
 use paper_app::plane::{Origin, Source};
-use paper_app::state::{App, Step};
+use paper_app::state::Step;
 use paper_app::ui::layout::Form;
-use paper_fold::{Direction, FlapChoice, LineSpec, PaperPoint, Preset};
+use paper_fold::Preset;
+
+mod common;
+use common::broken_dart;
 
 const DESKTOP: [f32; 2] = [1280.0, 800.0];
 const PHONE: [f32; 2] = [390.0, 844.0];
@@ -23,22 +24,6 @@ fn desktop() -> Headless {
 
 fn phone(scale: f32) -> Headless {
     Headless::new(PHONE[0], PHONE[1]).scale(scale).touch(true)
-}
-
-/// The Classic dart with a second step that folds along a line through one
-/// point twice, which no sheet can do.
-fn broken_dart() -> Core {
-    let mut app = App::new(Origin::Preset(Preset::ClassicDart));
-    let mut program = app.plane.program().clone();
-    let point = PaperPoint(DVec2::new(0.05, 0.05));
-    let bad = paper_fold::Step::Fold {
-        line: LineSpec::Through(point, point),
-        direction: Direction::Valley,
-        flaps: FlapChoice::All,
-    };
-    program.steps.insert(1, bad);
-    app.plane.set_program(program);
-    Core::new(app)
 }
 
 #[test]

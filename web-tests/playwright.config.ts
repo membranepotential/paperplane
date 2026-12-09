@@ -1,7 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
-/** Port of the static server that serves `static/` and, later, the web build. */
+/** Port of the static server that serves `static/`. */
 const PORT = 4173;
+/** Port of the static server that serves the web build in `../dist` (`trunk build --release`). */
+export const APP_PORT = 4174;
 
 /**
  * Firefox ships WebGPU on Linux behind two settings. The first switches it on,
@@ -21,11 +23,18 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  webServer: {
-    command: `python3 -m http.server ${PORT} --directory static`,
-    url: `http://localhost:${PORT}/probe.html`,
-    reuseExistingServer: true,
-  },
+  webServer: [
+    {
+      command: `python3 -m http.server ${PORT} --directory static`,
+      url: `http://localhost:${PORT}/probe.html`,
+      reuseExistingServer: true,
+    },
+    {
+      command: `python3 -m http.server ${APP_PORT} --directory ../dist`,
+      url: `http://localhost:${APP_PORT}/index.html`,
+      reuseExistingServer: true,
+    },
+  ],
   projects: [
     {
       // WebGPU on the real GPU. The main browser target on Linux.
