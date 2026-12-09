@@ -1,0 +1,50 @@
+window 1280x800 pixels
+control step-fold at 496.0 8.0 96.0x32.0
+control step-shape at 592.0 8.0 96.0x32.0
+control step-throw at 688.0 8.0 96.0x32.0
+control app-menu at 1230.0 8.0 38.0x32.0
+control plane-classic_dart at 12.0 147.0 199.0x240.0
+control plane-the_basic at 223.0 146.8 199.0x227.0
+control plane-heavy_nosed at 434.0 146.8 199.0x240.0
+control plane-nakamura_lock at 12.0 431.0 199.0x227.0
+control plane-the_stable at 223.0 430.8 199.0x227.0
+control plane-the_champ at 434.0 430.8 199.0x240.0
+control plane-suzanne at 645.0 430.8 199.0x227.0
+control plane-front_four at 856.0 430.8 199.0x240.0
+control plane-blank_sheet at 1067.0 431.0 199.0x227.0
+text "Paperplane" at 16.0 14.5 size 16 B612 Bold colour #1f2a2eff
+text "1  Fold" at 521.9 16.0 size 13 Proportional colour #1f2a2eff
+text "2  Shape" at 612.9 16.0 size 13 Proportional colour #1f2a2eff
+text "3  Throw" at 708.0 16.0 size 13 Proportional colour #1f2a2eff
+text "Choose a plane" at 12.0 60.0 size 16 B612 Bold colour #1f2a2eff
+text "Open a plane to look at it closely, fold it step by step, or throw it." at 12.0 87.0 size 13 Proportional colour #5e6a6bff
+text "Darts" at 12.0 123.0 size 13 Proportional colour #5e6a6bff
+text "Classic dart" at 20.0 294.0 size 13 B612 Bold colour #1f2a2eff
+text "Dart · does not fold" at 20.0 314.0 size 11 Proportional colour #5e6a6bff
+text "Step 2 cannot be folded. These two points are the same. Pick two different points." at 20.0 331.0 size 11 Proportional colour #5e6a6bff
+text "The Basic" at 231.0 293.8 size 13 B612 Bold colour #1f2a2eff
+text "Dart · 5 folds · 4.5 g" at 231.0 313.8 size 11 Proportional colour #5e6a6bff
+text "A long, narrow dart made with a handful of folds, for a gentle toss." at 231.0 330.8 size 11 Proportional colour #5e6a6bff
+text "Heavy-Nosed Plane" at 442.0 293.8 size 13 B612 Bold colour #1f2a2eff
+text "Dart · 10 folds · 4.7 g" at 442.0 313.8 size 11 Proportional colour #5e6a6bff
+text "A short dart with the point folded back for nose weight; it likes to loop." at 442.0 330.8 size 11 Proportional colour #5e6a6bff
+text "Gliders" at 12.0 407.0 size 13 Proportional colour #5e6a6bff
+text "Nakamura lock" at 20.0 578.0 size 13 B612 Bold colour #1f2a2eff
+text "Glider · 9 folds · 5.0 g" at 20.0 598.0 size 11 Proportional colour #5e6a6bff
+text "A glider whose blunt nose is locked by a small folded tip." at 20.0 615.0 size 11 Proportional colour #5e6a6bff
+text "The Stable" at 231.0 577.8 size 13 B612 Bold colour #1f2a2eff
+text "Glider · 9 folds · 4.5 g" at 231.0 597.8 size 11 Proportional colour #5e6a6bff
+text "A wide glider with a locked, blunt nose, for time aloft and loops." at 231.0 614.8 size 11 Proportional colour #5e6a6bff
+text "The Champ" at 442.0 577.8 size 13 B612 Bold colour #1f2a2eff
+text "Glider · 13 folds · 5.4 g" at 442.0 597.8 size 11 Proportional colour #5e6a6bff
+text "Ken Blackburn's time-aloft glider: a wide wing behind a nose rolled up eight times." at 442.0 614.8 size 11 Proportional colour #5e6a6bff
+text "Suzanne" at 653.0 577.8 size 13 B612 Bold colour #1f2a2eff
+text "Glider · 8 folds · 6.2 g" at 653.0 597.8 size 11 Proportional colour #5e6a6bff
+text "John Collins' glider of the 2012 distance record, 69.14 m." at 653.0 614.8 size 11 Proportional colour #5e6a6bff
+text "Front Four" at 864.0 577.8 size 13 B612 Bold colour #1f2a2eff
+text "Glider · 8 folds · 4.8 g" at 864.0 597.8 size 11 Proportional colour #5e6a6bff
+text "A short, wide glider after John Collins with upright winglets; it flies erratically." at 864.0 614.8 size 11 Proportional colour #5e6a6bff
+text "Start from a blank sheet" at 1067.0 407.0 size 13 Proportional colour #5e6a6bff
+text "Blank A4 sheet" at 1075.0 578.0 size 13 B612 Bold colour #1f2a2eff
+text "No folds · 5.0 g" at 1075.0 598.0 size 11 Proportional colour #5e6a6bff
+text "An unfolded sheet, for a plane of your own." at 1075.0 615.0 size 11 Proportional colour #5e6a6bff

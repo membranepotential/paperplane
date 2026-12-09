@@ -75,10 +75,14 @@ export async function open(page: Page): Promise<string[]> {
   return problems;
 }
 
-/** Opens the page and chooses the Classic dart in the gallery, which opens the Fold step. */
+/**
+ * Opens the page and chooses the Classic dart in the gallery: its card opens
+ * the plane's page, and "Fold it step by step" there opens the Fold step.
+ */
 export async function openDart(page: Page, testInfo: TestInfo): Promise<string[]> {
   const problems = await open(page);
   await press(page, "plane-classic_dart", testInfo);
+  await press(page, "gallery-fold", testInfo);
   await expect.poll(async () => (await state(page)).step).toBe("fold");
   await settle(page);
   return problems;

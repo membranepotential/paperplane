@@ -31,6 +31,8 @@ test("the program starts in the gallery and a plane opens in the Fold step", { t
   await saveScreenshot(page, `${testInfo.project.name}-gallery`);
 
   await press(page, "plane-classic_dart", testInfo);
+  expect((await state(page)).step, "a card opens the plane's page in the gallery").toBeNull();
+  await press(page, "gallery-fold", testInfo);
   await expect.poll(async () => (await state(page)).screen).toBe("fold");
   await settle(page);
   const app = await state(page);
@@ -64,6 +66,8 @@ test("an idle program stops drawing, in the gallery and in a step", { tag: "@sof
   };
   await idle("in the gallery");
   await press(page, "plane-classic_dart", testInfo);
+  await idle("on the page of a plane");
+  await press(page, "gallery-fold", testInfo);
   await expect.poll(async () => (await state(page)).step).toBe("fold");
   await idle("in the Fold step");
   expect(problems).toEqual([]);

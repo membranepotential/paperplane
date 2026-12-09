@@ -357,10 +357,19 @@ pub struct GalleryFrame<'a> {
 /// What the plane gallery hands back to the shell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct GalleryOutput {
-    /// The plane the player chose. The shell opens it in the Fold step.
-    pub open: Option<Origin>,
+    /// The plane the player chose, and the step to open it in.
+    pub open: Option<OpenPlane>,
     /// As [`ScreenOutput::animating`].
     pub animating: bool,
+}
+
+/// A plane chosen in the gallery: the shell replaces the plane by the one
+/// of `origin` and opens `step`. Throw opens only for a plane that folds
+/// and shapes; for another the Fold step opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpenPlane {
+    pub origin: Origin,
+    pub step: Step,
 }
 
 #[cfg(test)]

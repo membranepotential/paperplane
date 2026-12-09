@@ -1098,7 +1098,7 @@ pub fn plane_card(
                 painter.image(picture.texture, frame, uv, Color32::WHITE);
                 registry::record_picture(ui.ctx(), frame.intersect(ui.clip_rect()));
             }
-            PictureState::Pending | PictureState::Unavailable => {
+            PictureState::Pending => {
                 painter.rect_filled(frame, CornerRadius::ZERO, theme::GRID.gamma_multiply(theme::GRID_MINOR_OPACITY));
             }
         }
