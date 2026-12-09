@@ -123,6 +123,9 @@ pub enum LineSpec {
 - A landmark is a **point on the paper**, not a position on the packet. "The top left corner of the sheet" stays the same point however the paper was folded before. The packet knows where each paper point currently lies.
 - Every construction yields a directed line. The paper on its **left** is the part that moves. `PointOnto` and `EdgeOnto` orient the line so that the `moving` point or edge is on the left.
 - `EdgeOnto` chooses its line by geometry (changed 2026-12-09: the first version chose by the order of the two `moving` points, so the same edge written the other way round folded elsewhere or not at all). Two edges whose lines cross can be laid on each other along two lines, the two bisectors of the crossing. One lays the moving edge on the part of the target line where the target edge lies, the other on the far side of the crossing. `EdgeOnto` takes the first. It compares the middles of the two edges, so the order of the points of an edge does not matter. An edge whose middle lies on the crossing fits both ways and is refused as `LineUndefined`. Parallel edges fold along the line halfway between them.
+- **The finest detail is a hundredth of a millimetre**, a tenth of the thickness of copy paper. (Added 2026-12-09: the fuzz test found programs whose folds left pieces a few micrometres wide. Such pieces are smaller than the tolerances of the geometry code, a nanometre for lengths and a square micrometre for areas. They vanished in a cut or their edges passed for one line, and the packet came out with torn creases.) Two rules keep every piece larger:
+  - A point of a construction that lies closer than this to a corner of a facet means the corner. A coordinate written with five decimals lies some micrometres beside the corner it names.
+  - A line that passes a corner closer than this, without going through it, is moved onto the corner: through the two outermost corners on or near the line. A fold "point onto point" needs this on real paper sizes. The sides of A4 are in the ratio √2 only up to a millimetre, so corners that meet on an exact sheet lie some micrometres apart: in the Heavy-Nosed Plane, the fold of the point to the bottom edge passes the corners of two flaps at 7.6 µm. If the moved line still passes a corner too closely, the step is refused as `Sliver`, see [D8](#d8-the-fold-operation-enforces-the-rules).
 - These constructions are the first [Huzita–Justin axioms](../research/03-folding.md). The preset planes use them, and the snapping in the fold screen uses the same code: it offers the corners of all facets as landmarks.
 
 ## The packet
@@ -153,7 +156,7 @@ Input: a packet, a line in packet coordinates, a direction, and a flap choice.
 
 1. **Cut.** Every facet that the line crosses is split into two facets. The cut edge is a new crease.
 2. **Find the flaps.** Take all facets on the moving side of the line. Group them into sets that are connected without crossing the line. Each set is one flap. Example: after folding a sheet in half, a line parallel to the centre fold has two flaps on its outer side, one per layer. These become the two wings.
-3. **Choose.** The player picks which flaps move. The default is all of them.
+3. **Choose.** The player picks which flaps move: `FlapChoice::All`, the default, or `FlapChoice::Only` with a list of flap numbers. Flaps are numbered from the top of the packet down, so flap 0 is the one the player sees. The numbers depend on the packet: the upper wing of one plane is flap 0, on another plane it is flaps 0 and 1, because an earlier fold cut a layer loose.
 4. **Check.** See the rules below.
 5. **Move.** Mirror the placement of every moved facet across the line. Reverse their order. Put them on top (valley) or at the bottom (mountain).
 
@@ -161,12 +164,15 @@ Input: a packet, a line in packet coordinates, a direction, and a flap choice.
 
 | Rule | Meaning | Error |
 |---|---|---|
+| The line must be defined. | Two points of the construction coincide or lie off the sheet, the two edges of an `EdgeOnto` lie on one line, or a number is out of range. | `LineUndefined` |
 | The fold must move some paper and leave some. | A line with no paper on its moving side folds nothing. A fold that moves all the paper only turns the packet over. Paper on the other side of the line is not required: a flap that lies folded along the line can be folded back along it. | `LineMissesPaper` |
+| The fold must not cut off a sliver. | Both parts of a layer that the line crosses must be a hundredth of a millimetre wide, and no new corner may lie closer than that to an old one. See [D7](#d7-fold-lines-are-defined-by-landmarks) for the reason and for the lines that are moved onto a corner instead. | `Sliver` |
+| The chosen flaps must exist. | A flap number beyond the flaps on the moving side, or an empty list of flaps. | `NoSuchFlap { index }`, `NoFlapChosen` |
 | The flap must be free. | Every connection between a moved facet and a facet that stays must lie on the fold line. Otherwise the paper would tear. Step 2 guarantees this for whole flaps; the rule matters when later operations (tucks) select partial flaps. | `WouldTear` |
 | The flap must not be blocked. | For a valley fold, no facet that stays may lie on top of a moved facet. For a mountain fold, none may lie below. | `Blocked { by }` |
-| The fold must not be too thick. | A flap of `k` layers bends around a radius of about `k · thickness`. The fold is refused if the flap is narrower than a few times that radius. | `TooThick` |
+| The fold must not be too thick. | A flap of `k` layers bends around a radius of about `k · thickness`. `k` is the largest number of moving layers that lie on each other along the line. The fold is refused if no corner of the flap lies at least 3 radii from the line. The factor 3 is an estimate, see [open points](#open-points). | `TooThick { layers }` |
 
-Kawasaki's and Maekawa's theorems are not rules. Every packet satisfies them by construction. They are test oracles instead: a property test generates random legal fold sequences and checks both theorems on the resulting crease pattern.
+Kawasaki's and Maekawa's theorems are not rules. Every packet satisfies them by construction. They are test oracles instead, see [the fuzz test](#the-fuzz-test).
 
 ### What step-by-step folds cannot do (yet)
 
@@ -182,13 +188,27 @@ A flat packet does not fly. In the last stage the player opens some folds to an 
 
 ```rust
 pub struct Shape {
-    pub hinges: Vec<HingeAngle>,  // fold step id + angle between 0° and 180°
-    pub bends: Vec<Bend>,         // small bends, e.g. trailing edge up by 8°
+    pub hinges: Vec<HingeAngle>,   // fold step id + angle between 0° and 180°
+    pub bends: Vec<Bend>,          // small bends, e.g. trailing edge up by 8°
+    pub orientation: Orientation,  // where the nose is and which way is up
+}
+
+pub struct Bend {
+    pub line: LineSpec,
+    pub direction: Direction,
+    pub angle: Angle,       // 0° is not bent
+    pub flaps: FlapChoice,  // which flaps on the left of the line bend
+}
+
+pub struct Orientation {
+    pub axis: LineSpec,  // on the flat packet, from the tail toward the nose
+    pub up: Up,          // TowardViewer, AwayFromViewer, LeftOfAxis, RightOfAxis
 }
 ```
 
 - A **hinge angle** opens an existing fold step. Opening both wing folds to 90° gives the usual T shape. Opening them a little further gives dihedral.
-- A **bend** is a new line with a small angle that was never pressed flat. The most important one is the upward bend of the trailing edge, which acts as an elevator and is the main trim control of a paper plane.
+- A **bend** is a new line with a small angle that was never pressed flat. The most important one is the upward bend of the trailing edge, which acts as an elevator and is the main trim control of a paper plane. A bend chooses its flaps like a fold step. Its direction refers to the flat packet: a valley bend lifts the flap toward the viewer. The two wings of a plane with a keel open in opposite directions, so an elevator needs one bend per wing, each with its own flap.
+- The **orientation** places the plane in the frame that flight and rendering use: `+x` to the nose, `+y` up, `+z` to the right wing. The packet alone does not say where the nose is. The axis is a line on the flat packet; the point it is built from becomes the origin. `Up` names the side that faces up: the side of the packet toward the viewer or away from it, for planes whose wings stay in the plane of the packet, or the left or right of the axis, for planes with a keel, whose wings open out of the packet.
 
 **Which folds can be opened?** (Changed 2026-12-09: the first rule refused every fold that a later fold had moved, also when the later fold left its crease whole. The rule now looks at the crease itself.) The crease of a fold step is every edge on the sheet where paper that the step moved meets paper that it did not move. Later folds carry these edges along. The fold can be opened if, on the finished packet:
 
@@ -285,6 +305,18 @@ Record planes without a preset, because we found no fold sequence: the 2022 reco
 **The lock of the Nakamura lock and of The Stable lies lower than the instructions say.** The instructions fold the tip up "where the corners meet". On the flat packet, the corner flaps reach a few millimetres below that point on both sides of the centre line, so the crease would lie under them, and the tip would have to pass through them. The engine refuses that fold as `Blocked`, and it is right: on real paper the crease forms where the flaps stop covering the tip. The presets fold there, 7.7 mm (Nakamura lock) and 5.5 mm (The Stable) below the meeting point.
 
 **Tests.** Every preset and every program in `crates/paper-fold/tests/corpus/` has an entry in `tests/corpus/manifest.ron` that says what it must do: build, with the number of folds, the symmetry and the range of the centre of mass, or be refused with a given error. For every preset a second test checks that the mass equals the sheet mass.
+
+## The fuzz test
+
+The fuzz test builds random fold programs the way a player does: lines through landmarks (`Through`, `PointOnto`, `EdgeOnto`), along creases and through corners, with flap choices that are often wrong, and after every legal step a random shape with hinge angles, bends and an orientation. Every step may be illegal and every shape impossible; the engine must then refuse with an error and never panic. What it accepts is checked:
+
+| After | Check |
+|---|---|
+| Every legal step | The facets cover the sheet. No crease is torn: two facets joined on the sheet meet along the same edge in the packet. Maekawa's and Kawasaki's theorems hold at every inner corner of the crease pattern. |
+| Every shape that builds | Every panel is a valid `Panel`. Area and mass equal the sheet's. No two panels lie in the same place and none passes through another. This check works on the corners of the panels with sample points and shares no code with the collision check of the engine. A quarter of a degree more on a hinge moves no corner by more than the turn explains. |
+| Every program | The legal steps pass `FoldProgram::validate`, and the program folds to the same packet when it is written as text and read back. |
+
+A flat packet must always shape. The short run is part of `cargo test`; the long run of 20,000 programs is `cargo test -p paper-fold -- --ignored`. A program that fails is saved in `crates/paper-fold/tests/fuzz_findings/` and replayed by a test from then on.
 
 ## Open points
 

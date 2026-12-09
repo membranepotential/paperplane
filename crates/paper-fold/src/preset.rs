@@ -25,7 +25,7 @@ macro_rules! presets {
 
         impl Preset {
             /// Every preset, in the order in which the game lists them.
-            pub const ALL: &'static [Preset] = &[$(Preset::$variant,)+];
+            pub const ALL: [Preset; [$(Preset::$variant,)+].len()] = [$(Preset::$variant,)+];
 
             /// The name of the file in `presets/`, without `.ron`. It does
             /// not change when the name shown to the player does, so it
@@ -70,7 +70,7 @@ presets! {
 impl Preset {
     /// The preset with this [`Preset::id`].
     pub fn from_id(id: &str) -> Option<Preset> {
-        Preset::ALL.iter().copied().find(|preset| preset.id() == id)
+        Preset::ALL.into_iter().find(|preset| preset.id() == id)
     }
 
     /// The fold program of the preset.
@@ -114,7 +114,7 @@ mod tests {
 
     #[test]
     fn every_preset_builds_a_plane_of_the_whole_sheet() {
-        for &preset in Preset::ALL {
+        for preset in Preset::ALL {
             let program = parse_program(preset.source()).unwrap_or_else(|e| panic!("{}: {e}", preset.id()));
             let packet = fold(&program).unwrap_or_else(|e| panic!("{}: {e}", preset.id()));
             let plane = shape(&packet, &program.shape).unwrap_or_else(|e| panic!("{}: {e}", preset.id()));

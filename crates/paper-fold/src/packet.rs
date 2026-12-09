@@ -4,7 +4,8 @@ use paper_geom::{ConvexPolygon, DVec2, Isometry2, LENGTH_EPS, Line2, Side, Thick
 
 use crate::crease_pattern::{Assignment, CreasePattern};
 use crate::split::{
-    Bounds, Part, choose, cut, flap_groups, lies_on, require_a_fold, require_paper_on_both_sides, settle, shared_edge,
+    Bounds, FINEST_DETAIL, Part, choose, cut, flap_groups, lies_on, onto_near_corners, require_a_fold,
+    require_no_sliver, require_paper_on_both_sides, settle, shared_edge,
 };
 use crate::stack::{edge_lines, overlap};
 use crate::{Direction, FoldProgram, LineSpec, Paper, PaperError, PaperPoint, PlaneGeometry, ShapeError, Step, shape};
@@ -64,6 +65,13 @@ pub enum FoldError {
     LineUndefined,
     #[error("the fold line does not cross the paper")]
     LineMissesPaper,
+    /// The line would cut a piece narrower than a hundredth of a millimetre
+    /// off a layer it crosses: it runs along an edge at a very small angle,
+    /// or passes several corners that closely and cannot go through all of
+    /// them. Moving the line onto the corner or the edge, or away from it,
+    /// gives a fold.
+    #[error("the fold would cut off a sliver narrower than a hundredth of a millimetre")]
+    Sliver,
     #[error("there is no flap number {index} on the moving side")]
     NoSuchFlap { index: usize },
     #[error("no flap was chosen")]
@@ -170,6 +178,19 @@ impl Packet {
         self.facets.iter().find(|facet| facet.outline.contains(point.0)).map(|facet| facet.placement.apply(point.0))
     }
 
+    /// The corner of a facet that a point of a line construction means: the
+    /// nearest one within [`FINEST_DETAIL`], or the point itself. A
+    /// coordinate written with five or six decimals lies some micrometres
+    /// beside the corner it names; a line through it would cut a sliver off there.
+    fn snapped(&self, point: PaperPoint) -> PaperPoint {
+        let corners = self.facets.iter().flat_map(|facet| facet.outline.vertices());
+        let nearest = corners.min_by(|a, b| a.distance_squared(point.0).total_cmp(&b.distance_squared(point.0)));
+        match nearest {
+            Some(&corner) if corner.distance(point.0) < FINEST_DETAIL => PaperPoint(corner),
+            _ => point,
+        }
+    }
+
     /// Points a fold line can snap to, in paper coordinates: the corners of
     /// facets and the ends and crossings of guide lines.
     pub fn landmarks(&self) -> Vec<PaperPoint> {
@@ -202,11 +223,22 @@ impl Packet {
     }
 }
 
-/// Turns a line construction into a directed line on the packet. The paper on
-/// its left is the part that moves.
+/// Turns a line construction into the directed line on the packet that a
+/// fold, crease or bend along it uses. The paper on its left is the part
+/// that moves.
+///
+/// A line that passes a corner at less than a hundredth of a millimetre
+/// without going through it is moved onto the corner; if that is not
+/// possible for all such corners, the line is refused as
+/// [`FoldError::Sliver`].
 pub fn resolve_line(packet: &Packet, line: &LineSpec) -> Result<Line2, FoldError> {
+    onto_near_corners(&packet.facets, constructed_line(packet, line)?)
+}
+
+/// The line exactly as its construction gives it.
+pub(crate) fn constructed_line(packet: &Packet, line: &LineSpec) -> Result<Line2, FoldError> {
     line.validate(&packet.paper).map_err(|_| FoldError::LineUndefined)?;
-    let locate = |point: PaperPoint| packet.locate(point).ok_or(FoldError::LineUndefined);
+    let locate = |point: PaperPoint| packet.locate(packet.snapped(point)).ok_or(FoldError::LineUndefined);
     match *line {
         LineSpec::Through(a, b) => Line2::through(locate(a)?, locate(b)?).ok_or(FoldError::LineUndefined),
         LineSpec::PointOnto { moving, target } => {
@@ -285,6 +317,7 @@ pub fn fold_step(packet: &Packet, step: &Step) -> Result<Packet, FoldError> {
         Step::Fold { line, direction, flaps } => {
             let line = resolve_line(packet, line)?;
             let pieces = cut(&packet.facets, &line);
+            require_no_sliver(&packet.facets, &pieces, &line)?;
             let moving = choose(&flap_groups(&pieces, &line), flaps)?;
             require_a_fold(&pieces, &moving)?;
             let parts = settle(&packet.facets, pieces, &moving);
@@ -307,7 +340,9 @@ pub fn build(program: &FoldProgram) -> Result<PlaneGeometry, BuildError> {
 
 /// A crease step: the line leaves a guide on every facet it crosses.
 fn crease(packet: &Packet, line: &Line2) -> Result<Packet, FoldError> {
-    require_paper_on_both_sides(&cut(&packet.facets, line))?;
+    let pieces = cut(&packet.facets, line);
+    require_no_sliver(&packet.facets, &pieces, line)?;
+    require_paper_on_both_sides(&pieces)?;
     let guides = packet
         .facets
         .iter()

@@ -199,6 +199,61 @@ fn whole_flaps_never_tear() {
     assert!(fold_step(&packet, &across).is_ok());
 }
 
+/// The numbers of corners of the facets, smallest first.
+fn corner_counts(packet: &Packet) -> Vec<usize> {
+    let mut counts: Vec<usize> = packet.facets().iter().map(|facet| facet.outline.vertices().len()).collect();
+    counts.sort_unstable();
+    counts
+}
+
+#[test]
+fn a_line_right_beside_a_corner_goes_through_it() {
+    let sheet = Packet::unfolded(Paper::A4_80).unwrap();
+    // The diagonal from the bottom left corner, aimed beside the top right corner.
+    let aimed = |beside: f64| {
+        let direction = Angle::from_radians(H.atan2(W - beside));
+        fold(LineSpec::Free { point: DVec2::ZERO, direction }, Direction::Valley, FlapChoice::All)
+    };
+    assert_eq!(corner_counts(&fold_step(&sheet, &aimed(0.0)).unwrap()), [3, 3]);
+    // A tenth of a micrometre beside the corner, the fold goes through the
+    // corner all the same: two triangles, and no sliver.
+    assert_eq!(corner_counts(&fold_step(&sheet, &aimed(1e-7)).unwrap()), [3, 3]);
+    // A tenth of a millimetre beside it, the fold cuts the corner off.
+    assert_eq!(corner_counts(&fold_step(&sheet, &aimed(1e-4)).unwrap()), [3, 4]);
+    // A crease a tenth of a micrometre above the bottom edge is the edge.
+    assert_eq!(fold_step(&sheet, &Step::Crease(free(0.0, 1e-7, 0.0))), Err(FoldError::LineMissesPaper));
+}
+
+#[test]
+fn rule_the_fold_must_not_cut_off_a_sliver() {
+    let sheet = Packet::unfolded(Paper::A4_80).unwrap();
+    // A wedge of 1° folded over from the left edge. It ends in a point at
+    // the bottom left corner.
+    let wedge = fold(free(0.0, 0.0, 89.0), Direction::Valley, FlapChoice::All);
+    let packet = fold_step(&sheet, &wedge).unwrap();
+    // A line across the wedge at a height where it is 3 µm wide.
+    let across = |height: f64| fold(free(0.0, height, 0.0), Direction::Valley, FlapChoice::All);
+    assert_eq!(fold_step(&packet, &across(0.0002)), Err(FoldError::Sliver));
+    assert_eq!(fold_step(&packet, &Step::Crease(free(0.0, 0.0002, 0.0))), Err(FoldError::Sliver));
+    assert!(fold_step(&packet, &across(0.02)).is_ok());
+    // A line through the corner, along the left edge at a very small angle,
+    // is the edge.
+    let along_the_edge = fold(free(0.0, 0.0, 89.9994), Direction::Valley, FlapChoice::All);
+    assert_eq!(fold_step(&sheet, &along_the_edge), Err(FoldError::LineMissesPaper));
+}
+
+#[test]
+fn a_point_right_beside_a_corner_means_the_corner() {
+    let sheet = Packet::unfolded(Paper::A4_80).unwrap();
+    let diagonal = |corner: PaperPoint| resolve_line(&sheet, &LineSpec::Through(at(0.0, 0.0), corner)).unwrap();
+    // A coordinate rounded to five decimals.
+    assert_eq!(diagonal(at(W - 4e-6, H)), diagonal(at(W, H)));
+    assert_ne!(diagonal(at(W - 4e-5, H)), diagonal(at(W, H)));
+    // So the fold through it makes two triangles, and no sliver.
+    let step = fold(LineSpec::Through(at(0.0, 0.0), at(W - 4e-6, H)), Direction::Valley, FlapChoice::All);
+    assert_eq!(corner_counts(&fold_step(&sheet, &step).unwrap()), [3, 3]);
+}
+
 #[test]
 fn numbers_out_of_range_are_refused() {
     // A free line through a point too far away to compute with, after a

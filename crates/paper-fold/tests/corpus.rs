@@ -104,6 +104,7 @@ impl From<&ParseError> for ExpectedParseError {
 enum ExpectedFoldError {
     LineUndefined,
     LineMissesPaper,
+    Sliver,
     NoSuchFlap { index: usize },
     NoFlapChosen,
     WouldTear,
@@ -116,6 +117,7 @@ impl From<ExpectedFoldError> for FoldError {
         match error {
             ExpectedFoldError::LineUndefined => FoldError::LineUndefined,
             ExpectedFoldError::LineMissesPaper => FoldError::LineMissesPaper,
+            ExpectedFoldError::Sliver => FoldError::Sliver,
             ExpectedFoldError::NoSuchFlap { index } => FoldError::NoSuchFlap { index },
             ExpectedFoldError::NoFlapChosen => FoldError::NoFlapChosen,
             ExpectedFoldError::WouldTear => FoldError::WouldTear,

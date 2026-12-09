@@ -1,0 +1,81 @@
+// Found by the fuzz test (seed 3, before the rule against slivers). Folds
+// through corners a few micrometres apart; the crease pattern then failed
+// Kawasaki's theorem at a corner 1.1 µm inside the sheet.
+(
+    paper: (
+        size: (
+            width: 0.21,
+            height: 0.297,
+        ),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.0, 0.0)), ((0.21, 0.0))),
+                target: (((0.0, 0.297)), ((0.0, 0.0))),
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Fold(
+            line: PointOnto(
+                moving: ((0.0, 0.0)),
+                target: ((0.0, 0.297)),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.14849999999999994, 0.14849999999999994)), ((0.0, 0.0))),
+                target: (((0.0, 0.0)), ((0.14849999999999997, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.0, 0.1485)), ((0.06151071401240453, 0.1485))),
+                target: (((0.06151071401240453, 0.1485)), ((0.1485, 0.1485))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Through(((0.21, 0.0)), ((0.14849999999999997, 0.0))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Fold(
+            line: Through(((0.14849999999999997, 0.0)), ((0.21, 0.21000627612315922))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(
+                point: (0.06151071401240455, 0.14850000000000008),
+                direction: 295.4655990388533,
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Fold(
+            line: Through(((0.21, 0.21)), ((0.1324328603346893, 0.1003002205009403))),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+        orientation: (
+            axis: Free(
+                point: (0.0, 0.0),
+                direction: 90.0,
+            ),
+            up: TowardViewer,
+        ),
+    ),
+)

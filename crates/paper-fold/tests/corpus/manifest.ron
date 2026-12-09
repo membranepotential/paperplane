@@ -336,4 +336,15 @@
         about: "The text is cut off in the middle of a step.",
         expect: ParseFails(Syntax),
     ),
+    (
+        file: "tests/corpus/refuse_sliver.ron",
+        about: "A line across a wedge where it is 3 µm wide.",
+        expect: FoldFails(step: 1, error: Sliver),
+    ),
+    (
+        file: "tests/corpus/line_beside_corners.ron",
+        about: "A fold line 4 µm beside two corners goes through them.",
+        // The folded point lies on the front half, so the mass is forward.
+        expect: Builds(folds: 3, symmetric: true, centre_of_mass: (0.35, 0.45)),
+    ),
 ]

@@ -1,0 +1,29 @@
+// Refused on purpose: a wedge of 1° is folded over from the left edge, then a
+// line crosses it 0.2 mm above its point, where it is 3 µm wide. The cut
+// would leave a piece narrower than a hundredth of a millimetre.
+// Expected: Sliver at step 1. Paper: A4, 80 g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Fold a wedge over that starts at the bottom left corner.
+        Fold(
+            line: Free(point: (0.0, 0.0), direction: 89.0),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 1: Fold everything above a line 0.2 mm over the bottom edge.
+        Fold(
+            line: Free(point: (0.0, 0.0002), direction: 0.0),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

@@ -22,7 +22,8 @@ use paper_geom::{Angle, ConvexPolygon, DVec2, DVec3, LENGTH_EPS, Line2, Side};
 
 use crate::collide::{EDGE_MARGIN_IN_THICKNESSES, Sheet, find_collision};
 use crate::packet::StepRecord;
-use crate::split::{Bounds, choose, cut, flap_groups, require_a_fold, settle, shared_edge};
+use crate::packet::constructed_line;
+use crate::split::{Bounds, choose, cut, flap_groups, require_a_fold, require_no_sliver, settle, shared_edge};
 use crate::stack::{Level, levels};
 use crate::{
     Direction, Facet, FoldError, Orientation, Packet, Panel, PanelError, PlaneGeometry, Shape, Up, resolve_line,
@@ -418,6 +419,7 @@ fn cut_bends(packet: &Packet, shape: &Shape) -> Result<(Vec<Facet>, Vec<BendCut>
         }
         let line = resolve_line(&packet.with_facets(facets.clone()), &bend.line).map_err(error)?;
         let pieces = cut(&facets, &line);
+        require_no_sliver(&facets, &pieces, &line).map_err(error)?;
         let moving = choose(&flap_groups(&pieces, &line), &bend.flaps).map_err(error)?;
         require_a_fold(&pieces, &moving).map_err(error)?;
         let parts = settle(&facets, pieces, &moving);
@@ -521,7 +523,7 @@ fn motion(turn: &Turn, height: f64) -> DAffine3 {
 /// The motion from the packet frame to the plane frame: `+x` to the nose,
 /// `+y` up, `+z` to the right wing.
 fn plane_frame(packet: &Packet, orientation: &Orientation) -> Result<DAffine3, ShapeError> {
-    let axis = resolve_line(packet, &orientation.axis).map_err(ShapeError::Orientation)?;
+    let axis = constructed_line(packet, &orientation.axis).map_err(ShapeError::Orientation)?;
     let nose = axis.dir().extend(0.0);
     let up = match orientation.up {
         Up::TowardViewer => DVec3::Z,
