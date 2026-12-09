@@ -217,12 +217,15 @@ This is the centre of pressure that Li et al. (2022) measured on plates from sta
 A strip that turns about its span axis at the rate `ω_s` feels two more loads (Andersen, Pesavento and Wang 2005; Pomerenk and Ristroph 2025 as quoted in note 06):
 
 ```text
-Γ_R    = ½ · C_R · c² · ω_s                    circulation from turning, per span
+Γ_R    = ½ · C_R · s · c² · ω_s                circulation from turning, per span
+s      = AR / (2 + √(AR² + 4))                 share that a finite span keeps
 F_R    = ρ · Γ_R · width · (u × ŝ)             rotational lift, acts at mid-chord
 τ_drag = −ρ · C_90 · c⁴ · ω_s · |ω_s| / 64     per span, about ŝ
 ```
 
-`ŝ` is the span axis of the strip and `c` its chord. `C_R = 1.1` is the value Pomerenk and Ristroph fitted; Andersen et al. found 1.0 to 1.4. The rotational lift is perpendicular to the air stream at mid-chord and does no work. Because it acts at mid-chord, it gives a torque about a centre of mass that lies elsewhere. `τ_drag` is the plate drag `½ ρ C_90 |ω_s x| ω_s x` of each point at the distance `x` from mid-chord, times `x`, summed over the chord (Andersen et al., their equation 6.11). We opened Andersen et al. and checked the terms there.
+`ŝ` is the span axis of the strip and `c` its chord. `C_R = 1.1` is the value Pomerenk and Ristroph fitted; Andersen et al. found 1.0 to 1.4 (their table 4). The rotational lift is perpendicular to the air stream at mid-chord and does no work.
+
+Changed 2026-12-09: the **span factor** `s` is new. Both fits of `C_R` are for plates in plane flow: Andersen's plates fall between walls. On a surface with ends, vortices leave the ends and lower the circulation. `s` is Helmbold's lift slope over the `2π` of plane flow ([note 06](../research/06-aerodynamic-data.md), verified there), with `AR` the square of the surface's extent along `ŝ` over its area: 0.24 for a square, 0.54 at `AR` 3, 1 without ends. We use the factor of the lift slope because the cause is the same: the flow through the surface, from an angle of attack or from turning, sets the circulation, and the vortices from the ends reduce it. The lattice has the same factor built in. This is our reasoning; we found no measurement of `C_R` on plates with ends. Before, `C_R` acted in full on every surface, and a rocking sheet was carried by a force that costs no energy: an A4 sheet with two folded strips, thrown at 5 m/s from 1.8 m, was still in the air after 15 s. `½ ρ C_R c² · width` of that sheet is 7.95 g against a mass of 4.99 g; with `s = 0.21` (its aspect ratio is 0.89) it is 1.7 g, and the sheet lands after 2.7 s. We also tried flat sheets up to 0.42 m × 0.59 m at 60 g/m², thrown from 30 m at 5 to 15 m/s: none sinks more slowly than 0.67 m/s. A drag for the rotational lift, which we had planned as a second step, was therefore not needed. Because it acts at mid-chord, it gives a torque about a centre of mass that lies elsewhere. `τ_drag` is the plate drag `½ ρ C_90 |ω_s x| ω_s x` of each point at the distance `x` from mid-chord, times `x`, summed over the chord (Andersen et al., their equation 6.11). We opened Andersen et al. and checked the terms there.
 
 The attached part needs no extra term for turning: the lattice takes the air velocity at the three-quarter chord points, which is how thin-airfoil theory gets the lift of a pitching plate. In the notation above the lattice gives `C_R = π/2` times a factor for the finite span. The other half of Munk's value `π` belongs to the added mass.
 
@@ -274,7 +277,7 @@ Known limit: the lift of short and swept wings above about 8° to 10° is too lo
 |---|---|---|---|
 | `α_s` | stall angle | 14° | Li et al.; fits `AR` 1.5 to 2, lower aspect ratios stall later (note 06) |
 | `δ` | width of the transition | 6° | Li et al. |
-| `C_R` | rotational lift in separated flow | 1.1 | Pomerenk and Ristroph; Andersen et al. 1.0 to 1.4 |
+| `C_R` | rotational lift in separated plane flow; a surface with ends keeps the share `s` of it | 1.1 | Pomerenk and Ristroph; Andersen et al. 1.0 to 1.4; `s` from Helmbold's lift slope |
 | centre shift | rearward move of the attached force | 3.5 chords per rad² | Li et al. |
 | extra friction | constant added to the laminar friction | 0.008 | plates at Re 8e4, note 06 |
 | `C_90` | plate across the flow | from the shape, 1.15 to 2.0 | ESDU, note 06 |
@@ -442,11 +445,13 @@ Run the table with `cargo test -p paper-flight --release -- --nocapture --includ
 | Flat sheet falling face-down | Terminal speed where `½ ρ V² · A · C_90 = M · g` | 1.054255 m/s, formula 1.054255 m/s | passes |
 | Symmetric plane, symmetric throw | Stays in the vertical plane, no roll or yaw | 1.4e-14 m sideways (dart), 9.2e-14 m (plate) | passes |
 | Energy without wind, with the energy of the added mass | Never increases | falls in every step: tumbling plate, hard dart throw, glider, 11 test planes with 5 wild throws each | passes |
-| Phugoid (long, slow oscillation in glide) of a plate balanced at 0.17 chords ahead of mid-chord | Period `π · √2 · V / g` | 0.943 s, formula 0.932 s at 2.06 m/s | passes |
+| Phugoid (long, slow oscillation in glide) of a plate balanced at 0.17 chords ahead of mid-chord | Period `π · √2 · V / g` | 0.948 s, formula 0.932 s at 2.06 m/s | passes |
 | Phugoid of a plate balanced at 0.245 | Same | 2.05 s, formula 1.49 s at 3.29 m/s | known limit 1 |
-| Plate balanced at mid-chord | Tumbling (Li et al.: at 0 and 0.08) | tumbling, 29.6 turns in 10 s | passes |
-| Plate balanced at 0.075 | Tumbling | swinging with 1.2 turns in 10 s, pitch rate up to 25 rad/s | known limit 2 |
-| Plate balanced at 0.104 | Between tumbling and gliding | unsteady, pitch rate up to 13 rad/s | passes |
+| Plate balanced at mid-chord | Tumbling (Li et al.: at 0 and 0.08) | tumbling, 26.7 turns in 10 s | passes |
+| Sink speed of that tumbling plate | 0.35 to 0.70 of `√(2 M g / (ρ A))` (Andersen et al., tables 1 and 3) | 0.37; without rotational lift 0.72 | passes |
+| Descent angle of that tumbling plate | 24.4° to 37.1° (Andersen et al., table 3) | 23.3° | known limit 7 |
+| Plate balanced at 0.075 | Tumbling | swinging with 1.1 turns in 10 s, pitch rate up to 53 rad/s | known limit 2 |
+| Plate balanced at 0.104 | Between tumbling and gliding | unsteady, pitch rate up to 11 rad/s | passes |
 | Plate balanced at 0.129 | Bounding (Li et al.: at 0.14) | steady glide, descent 16° | known limit 2 |
 | Plate balanced at 0.245 | Gliding (Li et al.: at 0.24) | steady glide, descent 12° | passes |
 | Plate balanced at 0.318 | Diving (Li et al.: at 0.31) | dive, descent 88° | passes |
@@ -475,6 +480,7 @@ Known limits:
 4. **The flat dart is unstable in yaw**, see [Yaw and roll](#yaw-and-roll). The test stays ignored; the dart with fins passes it.
 5. **No vortex lift**, see [Vortex lift](#vortex-lift-not-in-this-step).
 6. **Fast spin with little forward speed.** The blend of the six lattices follows the velocity of the centre of mass, see [Six lattices](#six-lattices).
+7. **Tumbling and fluttering are right in kind only.** Andersen, Pesavento and Wang (2005) measured aluminium plates that fall in water between walls, 5 to 14 times as wide as thick. Their two tumbling plates sink at 0.35 and 0.70 of the speed scale `V = √(2 M g / (ρ A))` on paths 29.7° and 35.8° ± 1.3° below the horizon; their own computation of the second plate with an elliptical section gives 0.45 and 25.3° ± 0.9°. The test plate (aspect ratio 3, in air) sinks at 0.37 `V` on a path of 23.3°: the sink speed lies in the measured range, the path is 1° flatter than the flattest value. The row on the sink speed constrains the rotational lift: without it the plate sinks at 0.72 `V`. With `C_R` in full, as before 2026-12-09, the path was 38.5°, 1.4° steeper than the steepest value. Model plates without ends (45 times as long as wide, same paper) do not match Andersen's plates of the same dimensionless moment of inertia `I*`: at `I*` 0.48 the model plate rocks without turning over, at 0.29 it turns over slowly on a path of 11°, and it tumbles steadily only from 0.69 on (paths 22° to 34°, sink 0.23 to 0.32 `V`). Andersen's plates are thick and fall at a Reynolds number of 800, paper in air at 1e4, so we do not tune toward them. We read the paper in the copy from the address in note 06.
 
 ## Tunable parameters
 

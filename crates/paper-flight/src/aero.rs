@@ -191,9 +191,11 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripLoad {
         lever += (strip.centre + strip.upstream * (against * ahead)) * (share * separated);
         // A plate that turns about its span axis carries the circulation
         // `½ C_R c² ω`, which gives a force at mid-chord, across the air
-        // stream there; this force does no work. The plate drag of the
+        // stream there; this force does no work. `C_R` was fitted to plates
+        // in plane flow; a finite span keeps the share `span_factor` of that
+        // circulation, as it does for the lattice. The plate drag of the
         // turning alone brakes the turning.
-        let circulation = 0.5 * flow.params.rotational_lift * strip.chord.powi(2) * turning;
+        let circulation = 0.5 * flow.params.rotational_lift * strip.span_factor * strip.chord.powi(2) * turning;
         turning_force = span_axis.cross(u) * (-share * flow.density * circulation * strip.width);
         turning_couple = span_axis
             * (-share * 2.0 * plate * TURNING_DRAG * strip.chord.powi(4) * strip.width * turning * turning.abs());
@@ -277,6 +279,21 @@ mod tests {
         let scale = 0.5 * 1.225 * 36.0 * 0.02;
         println!("largest change over {step} rad: {:.4} of the dynamic pressure force", largest / scale);
         assert!(largest < 0.02 * scale);
+    }
+
+    #[test]
+    fn a_plate_that_turns_across_the_flow_keeps_the_rotational_lift_of_its_span() {
+        // Chord 0.1 m, span 0.2 m, held across air of 5 m/s and turning about
+        // its span axis at 3 rad/s. The flow is separated. A plate without
+        // ends would carry `Γ = ½ C_R c² ω`; aspect ratio 2 keeps the share
+        // `2 / (2 + √8)` of it. The force `ρ Γ u` per span lies in the plate.
+        let lattices = lattices(&rectangle(0.1, 0.2));
+        let params = AeroParams::default();
+        let (force, _) = loads(&lattices, DVec3::Y * 5.0, DVec3::Z * 3.0, &params);
+        let share = 2.0 / (2.0 + 8f64.sqrt());
+        let expected = 1.225 * 0.5 * params.rotational_lift * share * 0.1f64.powi(2) * 3.0 * 5.0 * 0.2;
+        println!("force {force}, expected in the plate {expected}");
+        assert!((force.x.abs() / expected - 1.0).abs() < 1e-6 && force.z.abs() < 1e-12);
     }
 
     #[test]

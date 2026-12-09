@@ -139,6 +139,9 @@ pub(crate) struct Strip {
     pub width: f64,
     /// Force coefficient of the surface held across the flow.
     pub plate_coefficient: f64,
+    /// The share of the circulation of plane flow that the surface keeps with
+    /// its finite span, see [`span_factor`].
+    pub span_factor: f64,
     /// The load from the strip's horseshoe vortices. `None` if the surface
     /// carries no vortices in this lattice.
     pub attached: Option<AttachedLoad>,
@@ -251,6 +254,7 @@ impl Lattice {
                         chord,
                         width: extent / count as f64,
                         plate_coefficient: surface.plate_coefficient(),
+                        span_factor: span_factor(extent * extent / areas[index]),
                         attached: None,
                     });
                     ranges.push(first..vortices.len());
@@ -265,6 +269,16 @@ impl Lattice {
         }
         Lattice { strips }
     }
+}
+
+/// The circulation about a wing of the given aspect ratio, as a share of the
+/// circulation about the same chord in plane flow: Helmbold's lift slope
+/// `2π·AR / (2 + √(AR² + 4))` over the `2π` of plane flow (verified in research
+/// note 06). The vortices that leave the ends of a finite span lower the
+/// circulation by this factor, whatever sets the flow through the surface:
+/// an angle of attack or a turning motion.
+fn span_factor(aspect_ratio: f64) -> f64 {
+    aspect_ratio / (2.0 + (aspect_ratio * aspect_ratio + 4.0).sqrt())
 }
 
 /// Solves for the strengths of the vortices, whose lines leave toward `wake`.

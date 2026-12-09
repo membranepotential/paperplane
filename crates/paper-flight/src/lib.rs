@@ -117,9 +117,13 @@ pub struct AeroParams {
     /// Li et al. (2022) to their measurements.
     pub pressure_centre_shift: f64,
     /// Circulation that a plate in separated flow gains from turning about
-    /// its span axis, no unit: `Γ = ½ · rotational_lift · c² · ω`. The value
-    /// fitted by Pomerenk and Ristroph (2025, as quoted in research note 06);
-    /// Andersen, Pesavento and Wang (2005) found 1.0 to 1.4.
+    /// its span axis, no unit: `Γ = ½ · rotational_lift · s · c² · ω`. The
+    /// value fitted by Pomerenk and Ristroph (2025, as quoted in research
+    /// note 06); Andersen, Pesavento and Wang (2005) found 1.0 to 1.4 (their
+    /// table 4). Both fits are for plates in plane flow. `s` is the share of
+    /// that circulation which a surface of finite span keeps,
+    /// `AR / (2 + √(AR² + 4))` with its aspect ratio `AR` (Helmbold's lift
+    /// slope over 2π): 0.24 for a square, 0.54 at `AR` 3, 1 without ends.
     pub rotational_lift: f64,
 }
 

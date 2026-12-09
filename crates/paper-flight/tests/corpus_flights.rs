@@ -51,14 +51,10 @@ const NOSE_FIRST: f64 = 60.0;
 const FLYING_SPEED: f64 = 3.0;
 
 /// Flights that glide better than paper can today, as `plane@speed` and,
-/// for a sloppy throw, `plane@speed sloppy`.
-/// Cause, as far as known (2026-12): in a rocking descent the lift from
-/// rotation carries the sheet.
-const KNOWN_TOO_EFFICIENT: &[&str] = &[
-    // Rocks at about 5 rad/s and 1 m/s and is still in the air at the cut-off.
-    "two_parallel_strips@5",
-    "two_parallel_strips@5 sloppy",
-];
+/// for a sloppy throw, `plane@speed sloppy`. None since 2026-12: before, the
+/// lift from turning carried rocking sheets with the full value of plane
+/// flow, and `two_parallel_strips@5` was still in the air after 15 s.
+const KNOWN_TOO_EFFICIENT: &[&str] = &[];
 
 /// Preset flights that do not stay nose first today, in the same notation.
 ///

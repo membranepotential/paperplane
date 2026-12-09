@@ -193,7 +193,7 @@ The numbers of the force model that have a measured range. Their sources are in 
 | `stall_width` | Width of the transition from attached to separated flow | `Angle` | 6° | above zero |
 | `extra_friction` | Added to the friction coefficient of laminar flow on both sides of the paper | none | 0.008 | not negative |
 | `pressure_centre_shift` | How fast the attached force moves back along the chord as the angle of attack grows | chords per rad² | 3.5 | not negative |
-| `rotational_lift` | Circulation a stalled plate gains from turning about its span axis, `Γ = ½ · rotational_lift · c² · ω` | none | 1.1 | not negative |
+| `rotational_lift` | Circulation a stalled plate in plane flow gains from turning about its span axis, `Γ = ½ · rotational_lift · c² · ω`. A surface of finite span keeps the share `AR / (2 + √(AR² + 4))` of it | none | 1.1 | not negative |
 
 The layout of the lattice (12 strips across the widest surface, 4 panels along each strip) and the drag coefficient of a plate across the flow are not parameters. The first follows from a convergence study, the second from the shape of each surface.
 
