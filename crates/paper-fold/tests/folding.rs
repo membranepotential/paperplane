@@ -55,8 +55,7 @@ fn a_mountain_fold_puts_the_flap_underneath() {
 #[test]
 fn a_line_parallel_to_a_fold_has_one_flap_per_layer() {
     let packet = folded_in_half();
-    let line = resolve_line(&packet, &free(0.15, 0.0, 270.0)).unwrap();
-    let found = flaps(&packet, &line);
+    let found = flaps(&packet, &free(0.15, 0.0, 270.0)).unwrap();
     assert_eq!(found.len(), 2);
     // Top first: the half that was folded over.
     assert_eq!(found[0].facets, [1]);
@@ -308,6 +307,50 @@ fn rule_the_fold_must_not_cut_off_a_sliver() {
     // is the edge.
     let along_the_edge = fold(free(0.0, 0.0, 89.9994), Direction::Valley, FlapChoice::All);
     assert_eq!(fold_step(&sheet, &along_the_edge), Err(FoldError::LineMissesPaper));
+}
+
+/// The position of the flap on `line` that holds `facet`.
+fn flap_with(packet: &Packet, line: &LineSpec, facet: usize) -> usize {
+    let found = flaps(packet, line).unwrap();
+    found.iter().position(|flap| flap.facets.contains(&facet)).expect("the facet has paper on the left of the line")
+}
+
+#[test]
+fn a_layer_that_stays_does_not_count_for_the_sliver_rule() {
+    // The sheet folded in half, then a wedge of 0.3° of the upper layer
+    // folded over along its free edge. The wedge ends in a point at (W, 0).
+    let wedge = fold(free(W, 0.0, 270.3), Direction::Valley, FlapChoice::Only(vec![0]));
+    let packet = fold_step(&folded_in_half(), &wedge).unwrap();
+    // A line that cuts the corner at (W, 0) off, a millimetre above it. It
+    // crosses the wedge where the wedge is 5 µm wide.
+    let line =
+        LineSpec::Free { point: DVec2::new(W, 0.001), direction: Angle::from_radians((-0.001_f64).atan2(-0.05)) };
+    // Every layer folded: the wedge would get a crease across its tip.
+    assert_eq!(fold_step(&packet, &fold(line, Direction::Valley, FlapChoice::All)), Err(FoldError::Sliver));
+    assert_eq!(fold_step(&packet, &Step::Crease(line)), Err(FoldError::Sliver));
+    // The corner of the lower layer alone, folded underneath: the wedge
+    // stays as it is, so it does not matter how the line crosses it.
+    let lower = flap_with(&packet, &line, 0);
+    let under = fold_step(&packet, &fold(line, Direction::Mountain, FlapChoice::Only(vec![lower]))).unwrap();
+    assert_eq!(under.facets().len(), packet.facets().len() + 1);
+}
+
+#[test]
+fn a_layer_that_stays_does_not_move_the_fold_line() {
+    // Two corners of different layers lie 20 µm apart. No line through the
+    // strip's corner at 160° passes the folded corner's tip well, so a
+    // fold of all layers is refused.
+    let packet = two_close_corners(2e-5);
+    let line = free(W, 0.1, 160.0);
+    assert_eq!(fold_step(&packet, &fold(line, Direction::Valley, FlapChoice::All)), Err(FoldError::Sliver));
+    // The sheet and the strip alone fold underneath along the line as it was
+    // asked for: the folded corner stays where it is.
+    let sheet = flap_with(&packet, &line, 0);
+    let under = fold_step(&packet, &fold(line, Direction::Mountain, FlapChoice::Only(vec![sheet]))).unwrap();
+    // A point of the strip lands where the mirror across the 160° line puts it.
+    let asked = Line2::new(DVec2::new(W, 0.1), DVec2::from_angle(160.0_f64.to_radians())).unwrap();
+    let before = packet.locate(at(0.1, 0.01)).unwrap();
+    assert!(under.locate(at(0.1, 0.01)).unwrap().distance(asked.reflect(before)) < 1e-12);
 }
 
 #[test]

@@ -39,7 +39,7 @@ Each stage returns a valid value or an error that says why not. No function pani
 A fold line is built from points of the paper, written in metres on the unfolded sheet. The paper on the left of the line moves.
 
 ```rust
-use paper_fold::{Direction, FlapChoice, FoldError, LineSpec, Packet, Paper, PaperPoint, Step, flaps, fold_step, resolve_line};
+use paper_fold::{Direction, FlapChoice, FoldError, LineSpec, Packet, Paper, PaperPoint, Step, flaps, fold_step};
 use paper_geom::DVec2;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -62,8 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The corner now lies on top of the top right corner, so the line has
     // two flaps on its moving side, one per layer. Flap 0 is the upper one.
     let corner = LineSpec::PointOnto { moving: at(0.0, 0.297), target: at(0.105, 0.192) };
-    let line = resolve_line(&packet, &corner)?;
-    assert_eq!(flaps(&packet, &line).len(), 2);
+    assert_eq!(flaps(&packet, &corner)?.len(), 2);
 
     let fold_corner = |flaps| Step::Fold { line: corner, direction: Direction::Valley, flaps };
     // A step that cannot be folded returns an error and changes nothing.
@@ -243,7 +242,7 @@ A line is one of four constructions. A point of the paper is written `((x, y))`,
 
 The paper on the **left** of the line moves. `PointOnto` and `EdgeOnto` direct their line so that the `moving` point or edge is on the left.
 
-A point within 0.01 mm of a corner means the corner. A line that passes a corner within 0.01 mm is moved onto the corner, if the moved line stays within 0.01 mm of the constructed line over the whole packet; if it does not, the step is refused as `Sliver`. So coordinates with five decimals are exact enough, and a fold puts every point of the paper within 0.02 mm of the place its construction asks for. With `PointOnto`, the moving point lands within 0.02 mm of the target.
+A point within 0.01 mm of a corner means the corner. A line that passes a corner within 0.01 mm is moved onto the corner, if the moved line stays within 0.01 mm of the constructed line over the whole packet; if it does not, the step is refused as `Sliver`. Only the layers that a fold moves count for this: a layer that stays gets no crease, so the line may pass its corners and cut across its tips as it likes. (A crease step marks every layer it crosses, so there all layers count.) So coordinates with five decimals are exact enough, and a fold puts every point of the paper within 0.02 mm of the place its construction asks for. With `PointOnto`, the moving point lands within 0.02 mm of the target.
 
 ### Preset planes
 
@@ -281,7 +280,7 @@ Folding: `fold_step` returns a `FoldError`. `fold` wraps it as `FoldFailure::Ste
 |---|---|
 | `LineUndefined` | The construction gives no line: two of its points coincide or lie off the sheet, the two edges of an `EdgeOnto` lie on one line, or a number is out of range |
 | `LineMissesPaper` | No paper would move, or all of it: the line passes beside the packet or along its edge |
-| `Sliver` | The line would cut a piece narrower than 0.01 mm off a layer: it runs along an edge at a very small angle, or passes several corners closely and no line within 0.01 mm of it goes through all of them |
+| `Sliver` | The line would cut a piece narrower than 0.01 mm off a layer that the fold moves: it runs along an edge at a very small angle, or passes several corners closely and no line within 0.01 mm of it goes through all of them |
 | `NoSuchFlap { index }` | `Only` names a flap that the line does not have |
 | `NoFlapChosen` | `Only` with an empty list |
 | `WouldTear` | A moving facet is joined to one that stays, away from the fold line. Whole flaps never tear. |

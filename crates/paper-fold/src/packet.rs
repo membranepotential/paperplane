@@ -4,8 +4,8 @@ use paper_geom::{ConvexPolygon, DVec2, Isometry2, LENGTH_EPS, Line2, Side, Thick
 
 use crate::crease_pattern::{Assignment, CreasePattern};
 use crate::split::{
-    Bounds, FINEST_DETAIL, Part, choose, cut, flap_groups, lies_on, onto_near_corners, require_a_fold,
-    require_no_sliver, require_paper_on_both_sides, settle, shared_edge,
+    Bounds, Cut, FINEST_DETAIL, Layers, Part, cut, cut_for, flap_groups, lies_on, numbering_line, onto_near_corners,
+    require_a_fold, require_no_sliver, require_paper_on_both_sides, settle, shared_edge,
 };
 use crate::stack::{edge_lines, overlap};
 use crate::{Direction, FoldProgram, LineSpec, Paper, PaperError, PaperPoint, PlaneGeometry, ShapeError, Step, shape};
@@ -234,7 +234,7 @@ impl Packet {
 /// hundredths of the place the construction asks for. If no such line goes
 /// through all these corners, the line is refused as [`FoldError::Sliver`].
 pub fn resolve_line(packet: &Packet, line: &LineSpec) -> Result<Line2, FoldError> {
-    onto_near_corners(&packet.facets, constructed_line(packet, line)?)
+    onto_near_corners(&packet.facets, Layers::All, constructed_line(packet, line)?)
 }
 
 /// The line exactly as its construction gives it.
@@ -311,13 +311,18 @@ fn edge_onto(moving: (DVec2, DVec2), target: (DVec2, DVec2)) -> Result<Line2, Fo
     Ok(if probe > 0.0 { fold } else { fold.reversed() })
 }
 
-/// The flaps on the left of `line`, ordered from the top of the packet down.
-pub fn flaps(packet: &Packet, line: &Line2) -> Vec<Flap> {
-    let pieces = cut(&packet.facets, line);
-    flap_groups(&pieces, line)
+/// The flaps that a fold or bend along `line` can choose from: the sets of
+/// facets with paper on the left of the line, ordered from the top of the
+/// packet down. [`FlapChoice::Only`] names them by their position here.
+///
+/// The list does not depend on which flaps are then chosen.
+pub fn flaps(packet: &Packet, line: &LineSpec) -> Result<Vec<Flap>, FoldError> {
+    let line = numbering_line(&packet.facets, constructed_line(packet, line)?);
+    let pieces = cut(&packet.facets, &line);
+    Ok(flap_groups(&pieces, &line)
         .into_iter()
-        .map(|group| Flap { facets: group.into_iter().map(|i| pieces[i].origin).collect() })
-        .collect()
+        .map(|group| Flap { facets: group.into_iter().map(|piece| pieces[piece].origin).collect() })
+        .collect())
 }
 
 /// Applies one step. Returns the new packet or the reason the step is impossible.
@@ -325,10 +330,7 @@ pub fn fold_step(packet: &Packet, step: &Step) -> Result<Packet, FoldError> {
     match step {
         Step::Crease(spec) => crease(packet, &resolve_line(packet, spec)?),
         Step::Fold { line, direction, flaps } => {
-            let line = resolve_line(packet, line)?;
-            let pieces = cut(&packet.facets, &line);
-            require_no_sliver(&packet.facets, &pieces, &line)?;
-            let moving = choose(&flap_groups(&pieces, &line), flaps)?;
+            let Cut { line, pieces, moving } = cut_for(&packet.facets, constructed_line(packet, line)?, flaps)?;
             require_a_fold(&pieces, &moving)?;
             let parts = settle(&packet.facets, pieces, &moving);
             move_parts(packet, parts, &line, *direction)

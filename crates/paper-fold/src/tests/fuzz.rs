@@ -16,8 +16,7 @@ use proptest::test_runner::{Config, RngAlgorithm, TestCaseError, TestRng, TestRu
 use super::{flat_foldability_violation, torn_crease};
 use crate::{
     Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LineSpec, Orientation, Packet, Panel, Paper, PaperPoint,
-    PlaneGeometry, Preset, Shape, ShapeError, SheetSize, Step, Up, flaps, fold, fold_step, parse_program, resolve_line,
-    shape,
+    PlaneGeometry, Preset, Shape, ShapeError, SheetSize, Step, Up, flaps, fold, fold_step, parse_program, shape,
 };
 
 /// A fold line, drawn before the packet is known. The numbers pick among the
@@ -117,7 +116,7 @@ impl FlapDraw {
         match self {
             FlapDraw::All => FlapChoice::All,
             FlapDraw::Numbers(numbers) => FlapChoice::Only(numbers.clone()),
-            FlapDraw::Among(picks) => match resolve_line(packet, line).map(|line| flaps(packet, &line).len()) {
+            FlapDraw::Among(picks) => match flaps(packet, line).map(|flaps| flaps.len()) {
                 Ok(count) if count > 0 => FlapChoice::Only(picks.iter().map(|pick| pick % count).collect()),
                 _ => FlapChoice::All,
             },

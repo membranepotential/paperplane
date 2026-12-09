@@ -23,11 +23,9 @@ use paper_geom::{Angle, ConvexPolygon, DVec2, DVec3, LENGTH_EPS, Line2, Side};
 use crate::collide::{EDGE_MARGIN_IN_THICKNESSES, Sheet, find_collision};
 use crate::packet::StepRecord;
 use crate::packet::constructed_line;
-use crate::split::{Bounds, choose, cut, flap_groups, require_a_fold, require_no_sliver, settle, shared_edge};
+use crate::split::{Bounds, Cut, cut_for, require_a_fold, settle, shared_edge};
 use crate::stack::{Level, levels};
-use crate::{
-    Direction, Facet, FoldError, Orientation, Packet, Panel, PanelError, PlaneGeometry, Shape, Up, resolve_line,
-};
+use crate::{Direction, Facet, FoldError, Orientation, Packet, Panel, PanelError, PlaneGeometry, Shape, Up};
 
 /// Why a packet cannot be opened into the requested shape (decision D9).
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -417,10 +415,8 @@ fn cut_bends(packet: &Packet, shape: &Shape) -> Result<(Vec<Facet>, Vec<BendCut>
         if !(0.0..=180.0).contains(&bend.angle.degrees()) {
             return Err(ShapeError::BendAngleOutOfRange { bend: index });
         }
-        let line = resolve_line(&packet.with_facets(facets.clone()), &bend.line).map_err(error)?;
-        let pieces = cut(&facets, &line);
-        require_no_sliver(&facets, &pieces, &line).map_err(error)?;
-        let moving = choose(&flap_groups(&pieces, &line), &bend.flaps).map_err(error)?;
+        let constructed = constructed_line(&packet.with_facets(facets.clone()), &bend.line).map_err(error)?;
+        let Cut { line, pieces, moving } = cut_for(&facets, constructed, &bend.flaps).map_err(error)?;
         require_a_fold(&pieces, &moving).map_err(error)?;
         let parts = settle(&facets, pieces, &moving);
         for earlier in &mut cuts {

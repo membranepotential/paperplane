@@ -104,15 +104,39 @@ struct NearCorner {
     grazed: bool,
 }
 
-/// The corners that `line` goes through or passes too closely:
+/// The facets of a packet that a rule looks at.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Layers<'a> {
+    /// A crease step marks every layer that its line crosses.
+    All,
+    /// The facets that a fold moves, wholly or in part, as positions in the
+    /// packet. Paper that stays where it is gets no crease from the fold, so
+    /// its corners say nothing about the fold line.
+    Moved(&'a BTreeSet<usize>),
+}
+
+impl Layers<'_> {
+    fn holds(&self, facet: usize) -> bool {
+        match self {
+            Layers::All => true,
+            Layers::Moved(moved) => moved.contains(&facet),
+        }
+    }
+
+    fn of<'f>(&self, facets: &'f [Facet]) -> impl Iterator<Item = &'f Facet> {
+        facets.iter().enumerate().filter(|&(facet, _)| self.holds(facet)).map(|(_, facet)| facet)
+    }
+}
+
+/// The corners of `layers` that `line` goes through or passes too closely:
 /// - a corner of a facet that the line crosses, at less than
 ///   [`FINEST_DETAIL`]: a cut would put a new corner right beside it;
 /// - any corner at less than [`LENGTH_EPS`]: such a corner counts as lying
 ///   on the line, and a fold would move it away from the paper it is joined
 ///   to, by twice its distance.
-fn near_corners(facets: &[Facet], line: &Line2) -> Vec<NearCorner> {
+fn near_corners(facets: &[Facet], layers: Layers, line: &Line2) -> Vec<NearCorner> {
     let mut near = Vec::new();
-    for facet in facets {
+    for facet in layers.of(facets) {
         let corners: Vec<(DVec2, f64)> = facet
             .outline
             .vertices()
@@ -128,8 +152,8 @@ fn near_corners(facets: &[Facet], line: &Line2) -> Vec<NearCorner> {
     near
 }
 
-fn grazes_a_corner(facets: &[Facet], line: &Line2) -> bool {
-    near_corners(facets, line).iter().any(|corner| corner.grazed)
+fn grazes_a_corner(facets: &[Facet], layers: Layers, line: &Line2) -> bool {
+    near_corners(facets, layers, line).iter().any(|corner| corner.grazed)
 }
 
 /// How far a fold along `moved` strays from a fold along `line`: half the
@@ -145,9 +169,9 @@ fn strays(facets: &[Facet], line: &Line2, moved: &Line2) -> f64 {
     corners.map(|corner| line.reflect(corner).distance(moved.reflect(corner)) / 2.0).fold(0.0, f64::max)
 }
 
-/// Moves a line that passes corners too closely onto them: through the two
-/// outermost of the corners on and near it, or, if they all lie in one
-/// place, through that place in the same direction.
+/// Moves a line that passes corners of `layers` too closely onto them:
+/// through the two outermost of the corners on and near it, or, if they all
+/// lie in one place, through that place in the same direction.
 ///
 /// The moved line is taken only if it stays within [`FINEST_DETAIL`] of the
 /// line as constructed over the whole packet, see [`strays`], which no
@@ -161,8 +185,8 @@ fn strays(facets: &[Facet], line: &Line2, moved: &Line2) -> f64 {
 /// impossible: the sides of A4 are in the ratio of the square root of two
 /// only up to a millimetre, so corners that meet on an exact sheet lie some
 /// micrometres apart.
-pub(crate) fn onto_near_corners(facets: &[Facet], line: Line2) -> Result<Line2, FoldError> {
-    let near = near_corners(facets, &line);
+pub(crate) fn onto_near_corners(facets: &[Facet], layers: Layers, line: Line2) -> Result<Line2, FoldError> {
+    let near = near_corners(facets, layers, &line);
     if !near.iter().any(|corner| corner.grazed) {
         return Ok(line);
     }
@@ -173,20 +197,17 @@ pub(crate) fn onto_near_corners(facets: &[Facet], line: Line2) -> Result<Line2, 
     let apart = line.param(last.at) - line.param(first.at) > FINEST_DETAIL;
     let moved = if apart { Line2::through(first.at, last.at) } else { Line2::new(first.at, line.dir()) };
     moved
-        .filter(|moved| strays(facets, &line, moved) < FINEST_DETAIL && !grazes_a_corner(facets, moved))
+        .filter(|moved| strays(facets, &line, moved) < FINEST_DETAIL && !grazes_a_corner(facets, layers, moved))
         .ok_or(FoldError::Sliver)
 }
 
-/// The line must not cut a sliver off any facet: it passes no corner too
-/// closely, see [`near_corners`], and both parts of every facet that it
-/// crosses are [`FINEST_DETAIL`] wide. A line through a corner at a very
-/// small angle to an edge fails, and one that crosses a pointed corner near
-/// its tip. `pieces` are the facets as [`cut`] by the line.
-pub(crate) fn require_no_sliver(facets: &[Facet], pieces: &[Piece], line: &Line2) -> Result<(), FoldError> {
-    if grazes_a_corner(facets, line) {
-        return Err(FoldError::Sliver);
-    }
-    for parts in pieces.chunk_by(|a, b| a.origin == b.origin) {
+/// A line must not cut a sliver off a facet of `layers`: both parts of
+/// every facet that it crosses are [`FINEST_DETAIL`] wide. A line through a
+/// corner at a very small angle to an edge fails, and one that crosses a
+/// pointed corner near its tip. `pieces` are the facets as [`cut`] by the
+/// line.
+fn require_wide_parts(facets: &[Facet], layers: Layers, pieces: &[Piece], line: &Line2) -> Result<(), FoldError> {
+    for parts in pieces.chunk_by(|a, b| a.origin == b.origin).filter(|parts| layers.holds(parts[0].origin)) {
         let facet = &facets[parts[0].origin];
         let mut distances =
             facet.outline.vertices().iter().map(|&corner| line.signed_distance(facet.placement.apply(corner)));
@@ -199,6 +220,68 @@ pub(crate) fn require_no_sliver(facets: &[Facet], pieces: &[Piece], line: &Line2
         }
     }
     Ok(())
+}
+
+/// The line of a crease step must not cut a sliver off any facet: it passes
+/// no corner too closely, see [`near_corners`], and leaves no narrow part,
+/// see [`require_wide_parts`].
+pub(crate) fn require_no_sliver(facets: &[Facet], pieces: &[Piece], line: &Line2) -> Result<(), FoldError> {
+    if grazes_a_corner(facets, Layers::All, line) {
+        return Err(FoldError::Sliver);
+    }
+    require_wide_parts(facets, Layers::All, pieces, line)
+}
+
+/// The packet cut for a fold or a bend.
+#[derive(Debug, Clone)]
+pub(crate) struct Cut {
+    /// The line of the fold, on the packet.
+    pub line: Line2,
+    /// All facets, split where `line` crosses them.
+    pub pieces: Vec<Piece>,
+    /// Positions in `pieces` of the pieces that move.
+    pub moving: BTreeSet<usize>,
+}
+
+/// The line on which the flaps of a fold are numbered: the constructed line,
+/// moved onto the near corners of all layers if one line serves them all.
+/// It does not depend on the choice of flaps, so the same construction
+/// offers the same flaps whichever of them the fold then takes.
+pub(crate) fn numbering_line(facets: &[Facet], constructed: Line2) -> Line2 {
+    onto_near_corners(facets, Layers::All, constructed).unwrap_or(constructed)
+}
+
+/// Cuts the packet along a constructed line for a fold or bend of the
+/// chosen flaps.
+///
+/// Only paper that the fold moves counts for the sliver rule: the line is
+/// moved onto the near corners of these facets, see [`onto_near_corners`],
+/// and must leave both parts of each of them [`FINEST_DETAIL`] wide. A layer
+/// that stays where it is gets no crease, so the line may pass its corners
+/// as closely as it likes.
+pub(crate) fn cut_for(facets: &[Facet], constructed: Line2, choice: &FlapChoice) -> Result<Cut, FoldError> {
+    let numbered = numbering_line(facets, constructed);
+    let pieces = cut(facets, &numbered);
+    let moving = choose(&flap_groups(&pieces, &numbered), choice)?;
+    let moved: BTreeSet<usize> = moving.iter().map(|&piece| pieces[piece].origin).collect();
+    let layers = Layers::Moved(&moved);
+    let found = if grazes_a_corner(facets, layers, &numbered) {
+        // No line serves all layers, so `numbered` is the constructed line.
+        // Move it onto the corners of the paper that the fold moves. The
+        // flaps on the moved line must be the same paper.
+        let line = onto_near_corners(facets, layers, constructed)?;
+        let pieces = cut(facets, &line);
+        let chosen = |group: &&Vec<usize>| group.iter().any(|&piece| moved.contains(&pieces[piece].origin));
+        let moving: BTreeSet<usize> = flap_groups(&pieces, &line).iter().filter(chosen).flatten().copied().collect();
+        if moving.iter().any(|&piece| !moved.contains(&pieces[piece].origin)) {
+            return Err(FoldError::Sliver);
+        }
+        Cut { line, pieces, moving }
+    } else {
+        Cut { line: numbered, pieces, moving }
+    };
+    require_wide_parts(facets, layers, &found.pieces, &found.line)?;
+    Ok(found)
 }
 
 /// A crease line must have paper on both sides, or it marks nothing.
