@@ -11,6 +11,7 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - B2: Force model revision — `crates/paper-flight/`, `crates/paper-cli/`, `docs/flight/README.md` — Fable agent running in a worktree — fixes the review findings; replaces the per-strip formulas for attached flow by a vortex lattice computed from the geometry (general for any folded shape: sweep, dihedral, winglets, keel); adds added mass; speeds up the simulation — next: verify, review, merge. Changes D10 and D11.
 - A2: Fold core follow-up — `crates/paper-fold/`, `docs/folding/README.md` — Fable agent in a worktree — review findings (bends pass through paper, false collision refusals, panics on bad files, panel count explosion), more presets, fuzz test — next: verify, review, merge.
 - S: App shell and interface kit — `crates/paper-app/`, small additions in `crates/paper-render/`, `web-tests/` — agent in a worktree — three steps, theme and widgets of D18, desktop and phone layout, headless test harness, web build with trunk, browser tests — next: verify, review, merge.
+- L: Shader linting — `crates/paper-render/shaders/`, `crates/paper-render/src/shader.rs`, a lint script, a browser test that compiles the shaders in Chromium — agent in a worktree — shader files that wgsl-analyzer reads without false errors, one lint command, spec validity checked by Chromium's compiler — next: verify, merge, add the rule to `crates/paper-render/CLAUDE.md`.
 - Review of the renderer (M1 workstream C) — read-only agent — next: fix findings in S or G.
 
 ## Done
