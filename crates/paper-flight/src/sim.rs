@@ -483,6 +483,11 @@ impl Contact {
 /// the release, and a flight ends with the first step that leaves the hall.
 fn first_contact(model: &FlightModel, hall: &Hall, before: &RigidState, after: &RigidState) -> Option<Contact> {
     let boundaries = boundaries(hall);
+    // Far from every side, no corner can have reached one: most steps of a
+    // flight end here.
+    if boundaries.iter().all(|boundary| boundary.depth(after.position) < -model.reach()) {
+        return None;
+    }
     model
         .corners()
         .iter()

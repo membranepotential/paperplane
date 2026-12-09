@@ -409,7 +409,7 @@ The attitude is built in this order: pitch offset, yaw offset, then bank. The ba
 
 **Wind.** A function from position and time to air velocity. The first version returns zero: the scene is an indoor hall.
 
-**Landing.** The flight ends when any corner of the plane touches the floor, a wall or the ceiling. The result is the horizontal distance from the throw line to the first point of contact, and the time aloft. Sliding and bouncing are not simulated.
+**Landing.** The flight ends when any corner of the plane touches the floor, a wall or the ceiling. While the centre of mass is farther from every side than the farthest corner is from the centre of mass, the corners are not looked at. The result is the horizontal distance from the throw line to the first point of contact, and the time aloft. Sliding and bouncing are not simulated.
 
 ## Added mass
 
@@ -497,7 +497,7 @@ Run the table with `cargo test -p paper-flight --release -- --nocapture --includ
 | Folded planes of the corpus, random throws | Finite numbers, no gain of energy | 1500 cases: all finite, energy falls in every step (before: `half_diagonal_opened_slightly` gained 2.8 % of its kinetic energy) | passes |
 | Mirror-symmetric planes in symmetric flow | No side force, no roll or yaw torque | at most 1.3e-16 of the air force | passes |
 | Flow direction turned in steps of 0.1° | Force changes continuously | at most 0.5 % of the largest force per step | passes |
-| Speed of the simulation, dart, release build | At least 40 times faster than real time | 45 to 48 times (2.8 times before 2026-12-09) | passes |
+| Speed of the simulation, dart, release build | At least 40 times faster than real time | 47 times (2.8 times before 2026-12-09). The presets, with more panels: 23 to 34 times, measured on a busy machine | passes |
 | Record presets with a strong throw | Same order of magnitude as the real record. This is a sanity check, not a target for tuning. | not tested yet | open |
 
 Known limits:
