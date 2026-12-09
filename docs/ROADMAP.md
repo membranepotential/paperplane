@@ -64,7 +64,7 @@ Notes for the three briefs:
 - Agents do not install tools. A missing tool (for example trunk for the web build) is reported.
 - Each agent commits on its own branch and does not merge.
 
-### M2: Game (four workstreams in parallel)
+### M2: Game (five workstreams in parallel)
 
 M2 starts when M1 is merged. `paper-app` is split by module so that three agents can work in it.
 
@@ -73,7 +73,10 @@ M2 starts when M1 is merged. `paper-app` is split by module so that three agents
 | **D: Fold screen** | `crates/paper-app/src/fold_stage/` | Draw a fold line with snapping to landmarks, choose flaps, valley or mountain, fold animation, undo, error messages that point at the blocking facet, shaping with hinge sliders and trailing-edge bend. | A person folds the classic dart from a blank sheet with the mouse only, and again by touch on a phone. |
 | **E: Throw screen** | `crates/paper-app/src/throw_stage/` | Aiming controls, live flight, chase and side cameras, trail, force arrows, result, replay with a time slider, debug panel for `AeroParams`. | A person throws a preset, sees distance and time, and replays the flight, with the mouse and by touch. |
 | **F: Presets and tuning** | `crates/paper-fold/presets/`, `crates/paper-flight/tests/` | Research the fold sequences of the planes in [folding: preset planes](folding/README.md#preset-planes). Write the ones that straight folds can express. Tune `AeroParams` against the validation table. Record golden trajectories. | Each preset passes its test. A written note lists which record planes need tucks or tape. |
+| **H: Stiffness check** | `crates/paper-flight/src/structure/` | Step 1 of [D17](flight/README.md#d17-structural-stiffness-in-two-steps): bending of wings and fuselage from beam formulas, the report, the load limit, and the flight ending "folded up in the air". | A strip fixed at one end sags as the beam formula says. The dart is stiffer along its length than the flat sheet by a large factor. A flat sheet thrown hard folds up; the dart thrown gently does not. |
 | **G: Look** | `crates/paper-render/` | Paper grain, translucency, crease shading, soft shadows, cutting mat, hall details, interface theme. | Image tests updated. A person approves the look from screenshots. |
+
+D shows the stiffness report of H while shaping. The main session fixes the type of the report before the wave starts, so D and H can work at the same time.
 
 D and E both need small changes to the shared stage switch in `paper-app/src/main.rs`. The main session owns that file and adds the two entry points before the wave starts.
 
@@ -94,7 +97,7 @@ Independent items. Each is one workstream and can run in parallel with the other
 | Item | Crate | Reference |
 |---|---|---|
 | Added mass | `paper-flight` | [flight: added mass](flight/README.md#added-mass) |
-| Crease springs and flexing wings | `paper-fold`, `paper-flight` (run alone, touches both) | [folding: crease springs](folding/README.md#crease-springs) |
+| Flexible plane: spring mesh with bending panels and crease springs | `paper-fold`, `paper-flight` (run alone, touches both) | Step 2 of [D17](flight/README.md#d17-structural-stiffness-in-two-steps) |
 | Tucks, reverse folds | `paper-fold`, then fold screen | [folding: what step-by-step folds cannot do](folding/README.md#what-step-by-step-folds-cannot-do-yet) |
 | Bending paper in the fold animation | `paper-render` | [folding, D5](folding/README.md#d5-step-by-step-folds-with-physical-behaviour-on-top) |
 | Vortex lift for swept wings | `paper-flight` | [flight: what the model leaves out](flight/README.md#what-the-model-leaves-out) |

@@ -8,6 +8,7 @@ Decisions on this page:
 - [D11: Normal force with a moving centre of pressure](#d11-normal-force-with-a-moving-centre-of-pressure)
 - [D12: Fixed-step integration](#d12-fixed-step-integration)
 - [D13: Validation before tuning](#d13-validation-before-tuning)
+- [D17: Structural stiffness in two steps](#d17-structural-stiffness-in-two-steps)
 
 Related: the input is the `PlaneGeometry` from [folding, D9](../folding/README.md#d9-shaping-opens-folds-to-hinge-angles). The crate is `paper-flight`, see [architecture, D4](../architecture/README.md#d4-pure-core-and-thin-shell). The decision to use no physics engine is [D3](../architecture/README.md#d3-no-physics-engine).
 Research: [aerodynamics](../research/02-aerodynamics.md), [records](../research/01-records.md).
@@ -158,7 +159,49 @@ The stations are spaced by `ξ = (1 − cos φ) / 2` with even steps in `φ`. Wi
 | Vortex lift on swept wings | Darts with a delta shape produce more lift at high angles than the model predicts. | Evaluate [Polhamus' formula](../research/02-aerodynamics.md#finite-wings-and-swept-wings) against data, then decide |
 | Interaction between surfaces | The wing changes the flow at the fuselage and the other way round. | Not planned |
 | Flow history | Real stall is delayed and has hysteresis. | Not planned |
-| Structure | The plane is treated as perfectly stiff. Real paper bends: a single layer that sticks out 8 cm sags by roughly a centimetre under its own weight (rough estimate, unverified). Folds are what make a plane stiff: the keel acts as a beam along the length, and layered leading edges act as ribs. Without a structural model, a floppy design flies as well as a stiff one, and a hard throw never deforms the wings. | Open, see `STATUS.md`. [Crease springs](../folding/README.md#crease-springs) cover only the rotation about fold lines, not the bending of the panels. |
+| Structure | The plane is treated as perfectly stiff, so a floppy design flies as well as a stiff one. | [D17](#d17-structural-stiffness-in-two-steps): a stiffness check first, a flexible plane later |
+
+## D17: Structural stiffness in two steps
+
+Decided 2026-12-09.
+
+Paper bends. A plane flies only because its folds make it stiff: the keel acts as a beam along the length, and the layered leading edges act as ribs in the wings. A model that treats the plane as perfectly stiff misses this. A floppy design would fly as well as a stiff one, and a hard throw would never deform the wings. A rough estimate shows the size of the effect: one layer of copy paper that sticks out 8 cm sags by about 1.5 cm under its own weight ([paper stiffness](../research/04-paper.md), unverified).
+
+We add structure in two steps. Until step 2 exists, the flight itself stays a rigid body ([D10](#d10-one-rigid-body-with-forces-per-strip)).
+
+### Step 1: stiffness check
+
+A static calculation on the shaped plane, with beam formulas. It runs when the player shapes the plane and at the start of a throw.
+
+| Part | Treated as | Stiffness | Load |
+|---|---|---|---|
+| Each wing | A beam fixed at its root fold, cut into strips along the span | Per strip: number of layers × `E · t³ / 12` × width. Layers are not glued, so their stiffness adds up; it does not grow with the cube of the stack height. | The air force of the force model on that strip |
+| The fuselage | A beam along `x`, cut into cross-sections | Per cross-section: `E` × second moment of area of all paper cut by the section, about its horizontal axis. A keel gives the section depth, and depth enters squared. | Weight minus air force, along `x` |
+
+`E` is the stiffness of the paper material (Young's modulus) and `t` the thickness of one layer.
+
+The result is a report: how far each wing tip and the nose bend in a steady glide, and the **load limit**, the air load at which a wing bends by more than a set angle (start value 30°).
+
+- The fold screen shows the report while shaping: "this wing sags 12 mm".
+- In flight, a plane whose load passes the load limit folds up: the flight ends with the result "folded up in the air". This is the simple stand-in for what step 2 simulates.
+
+Assumptions: small deflections, elastic paper, no buckling. `E` and the 30° limit are entries in the tunable parameters.
+
+### Step 2: flexible plane
+
+The plane becomes a mesh of springs, the bar-and-hinge model that Origami Simulator uses for folding ([research](../research/03-folding.md#physical-fold-simulation)):
+
+- The panels are split into triangles. Corners are points with mass.
+- Every edge is a stiff bar that keeps its length.
+- Every pair of neighbouring triangles is joined by a bending spring. Inside a panel the spring wants the paper flat and has the bending stiffness of the sheet. Across a fold line it has the stiffness and rest angle of the crease.
+- Layers that lie on each other share their points, with one set of springs per layer.
+- The air forces of the strips act on the points.
+
+One model then covers bending panels, flexing wings, the keel as a beam and a fuselage that gapes open. It replaces the earlier plan of springs at the fold lines only ([folding: crease springs](../folding/README.md#crease-springs)).
+
+The difficulty is numerical. Paper is light and stiff, so the mesh vibrates at high frequencies, and an explicit integrator would need steps far below the 0.5 ms of [D12](#d12-fixed-step-integration). Two ways out, to be decided when the step starts: an implicit integrator for the mesh, or keeping the rigid-body motion and solving only the slowly changing shape as an equilibrium at each step.
+
+Checks: a strip of paper fixed at one end sags as the beam formula predicts. For a stiff plane, step 2 gives the same flight as the rigid body. The sag that step 1 reports matches the sag step 2 computes.
 
 ## D12: Fixed-step integration
 

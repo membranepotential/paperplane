@@ -8,7 +8,7 @@ The foundation is built (milestone M0). Folding, flight and rendering are next, 
 
 | Document | Read it for |
 |---|---|
-| [Design decisions](#design-decisions) | The decision records D1 to D16, each kept with the topic it shapes. A change that departs from a decision updates the decision in the same commit, with reasons. |
+| [Design decisions](#design-decisions) | The decision records D1 to D17, each kept with the topic it shapes. A change that departs from a decision updates the decision in the same commit, with reasons. |
 | [architecture/](architecture/README.md) | Language, renderer, crates, data flow, conventions, tests, web build. |
 | [folding/](folding/README.md) | The plane model: fold steps, rules, layers, thickness, creases, preset planes. |
 | [flight/](flight/README.md) | The physics: mass, air forces, integration, validation. |
@@ -53,6 +53,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D14](rendering/README.md#d14-stylized-papercraft) | Stylized papercraft | [rendering/](rendering/README.md) |
 | [D15](rendering/README.md#d15-forward-renderer-within-webgl2-limits) | Forward renderer within WebGL2 limits | [rendering/](rendering/README.md) |
 | [D16](ROADMAP.md#d16-contracts-first-and-one-owner-per-file) | Contracts first and one owner per file | [ROADMAP.md](ROADMAP.md) |
+| [D17](flight/README.md#d17-structural-stiffness-in-two-steps) | Structural stiffness in two steps | [flight/](flight/README.md) |
 
 ## Topics
 
@@ -60,7 +61,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 |---|---|---|---|
 | [architecture/](architecture/README.md) | Stack, crates, data flow, conventions, tests, web | D1 to D4 | all |
 | [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9 | `paper-geom`, `paper-fold` |
-| [flight/](flight/README.md) | Mass properties, force model, integrator, throw and landing, validation | D10 to D13 | `paper-flight`, `paper-cli` |
+| [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17 | `paper-flight`, `paper-cli` |
 | [rendering/](rendering/README.md) | Look, render passes, paper mesh and shader, cameras | D14, D15 | `paper-render`, `paper-app` |
 
 ## Research

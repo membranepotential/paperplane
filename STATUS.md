@@ -12,17 +12,17 @@ A paper airplane simulator with two stages: fold a sheet step by step, then thro
 
 ## Done
 
-- 2026-12-09: Research and planning docs under `docs/` (hub, four topic folders, roadmap, five research notes, decisions D1 to D16).
+- 2026-12-09: Research and planning docs under `docs/` (hub, four topic folders, roadmap, five research notes, decisions D1 to D17).
 - 2026-12-09: Decided: D5 confirmed, no tape, long timber hall, name `paperplane`, native first, mobile browser as a target.
+- 2026-12-09: Decided D17: structural stiffness in two steps (stiffness check in M2 as workstream H, flexible plane in M4).
 - 2026-12-09: M0 Foundation: workspace, `paper-geom`, contracts (`Paper`, `PlaneGeometry`, fold and flight API stubs), three fixture planes, CI file.
 
 ## Next
 
 - Verify, review and merge A, B, C as they report.
-- Then M2: fold screen, throw screen, presets and tuning, look (see `docs/ROADMAP.md`).
+- Then M2: fold screen, throw screen, presets and tuning, look, stiffness check (see `docs/ROADMAP.md`).
 
 ## Open questions
 
 - Hosting of the web build: decided later.
 - Do the user's browsers support WebGPU? The user checks.
-- Structure: the model treats the plane as perfectly stiff, so the keel has no structural role. Proposal: a stiffness check when shaping (M2), then a flexible plane as a bar-and-hinge spring mesh instead of crease springs only (M4). Needs a decision.

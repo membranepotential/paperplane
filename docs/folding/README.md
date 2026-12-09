@@ -33,7 +33,7 @@ Physical simulation enters in three places. Each is a separate milestone in the 
 | Physical effect | What the player sees | Milestone |
 |---|---|---|
 | **Thickness.** Layers stack at real heights. A crease through many layers is a rounded bend, and too many layers cannot be folded. | A nose of 16 layers is 1.6 mm thick. A fold through too many layers is refused. | First version |
-| **Crease springs.** Every crease that is not pressed flat is a torsional spring with a rest angle and a stiffness. | Wings bend upward in a hard throw. A fuselage that nothing holds together gapes open. | Later |
+| **Stiffness and flex.** Paper bends, and folds make it stiff. First a static check of how much the shaped plane bends, later a plane that flexes in flight, with every crease a spring ([D17](../flight/README.md#d17-structural-stiffness-in-two-steps)). | The fold screen warns of a sagging wing. A plane thrown too hard folds up. Later: wings bend upward in a hard throw, and a fuselage that nothing holds together gapes open. | Check: with the fold screen. Flex: later |
 | **Bending paper while folding.** During a fold animation the flap curves like real paper, computed with a bar-and-hinge spring mesh. | Folding looks like paper, not like rigid plates on hinges. | Later, visual only |
 
 What we do not build: a free crease-pattern editor. We export the crease pattern of every plane as a FOLD file, so it can be opened in Origami Simulator.
@@ -200,7 +200,7 @@ The code is in `crates/paper-fold/src/geometry.rs`. Three hand-made planes in `f
 
 ## Crease springs
 
-A later milestone ([roadmap, M4](../ROADMAP.md#m4-depth)).
+A later milestone ([roadmap, M4](../ROADMAP.md#m4-depth)). The crease springs are one part of the flexible plane, step 2 of [D17](../flight/README.md#d17-structural-stiffness-in-two-steps), which also lets the panels themselves bend.
 
 Each hinge becomes a torsional spring:
 
@@ -212,7 +212,7 @@ torque = stiffness_per_length × crease_length × (angle − rest_angle)
 - The **stiffness** is a paper property. The measured value in [research: physical fold simulation](../research/03-folding.md#physical-fold-simulation) is a starting point.
 - A fold that was pressed flat and is not locked by a later fold also springs open a little. This is why real planes are taped or locked.
 
-In flight, the air force on a wing produces a torque about its hinge. The hinge angle follows this torque with a short time lag, and the geometry-dependent quantities (inertia, aerodynamic surfaces) are recomputed. This keeps the plane a rigid body with a few slowly changing angles and avoids simulating a full spring mesh in flight. The flight side is described in [flight: what the model leaves out](../flight/README.md#what-the-model-leaves-out).
+How the springs act in flight is described in [D17](../flight/README.md#d17-structural-stiffness-in-two-steps).
 
 ## Preset planes
 

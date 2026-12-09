@@ -6,7 +6,7 @@ Each crate and the `docs/` folder have their own `CLAUDE.md` with the rules that
 
 ## Read first
 
-- [docs/README.md](docs/README.md) is the hub of the documentation. It lists every design decision (D1 to D16) with a link to where it is explained.
+- [docs/README.md](docs/README.md) is the hub of the documentation. It lists every design decision (D1 to D17) with a link to where it is explained.
 - [docs/ROADMAP.md](docs/ROADMAP.md) holds the milestones and the rules for parallel work (D16).
 - [STATUS.md](STATUS.md) is the live dashboard: what runs now, what is done, what is next, open questions.
 
