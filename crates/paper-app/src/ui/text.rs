@@ -1,16 +1,28 @@
-//! Text of the shell: top bar, menu, sheet, and the reasons a plane cannot
-//! be thrown. Each screen keeps its own text in its `text.rs` (D18 "Words").
+//! Text the shell shows and text that more than one screen needs: the top
+//! bar, the sheet, the names of planes and steps, and the reasons a plane
+//! cannot be folded, shaped or thrown.
+//!
+//! A screen keeps the text only it shows in a `text.rs` in its own folder,
+//! as constants and small functions (D18 "Words"), and reads shared text
+//! from here.
 
 use paper_fold::{BuildError, FoldError, FoldFailure, ShapeError};
 
-use crate::plane::{Origin, Source};
+use crate::plane::{Origin, Source, Start};
 use crate::state::Step;
+use crate::ui::widgets::Unit;
 
 pub const APP_NAME: &str = "Paperplane";
-pub const MENU: &str = "Menu";
-pub const PLANE_MENU: &str = "Choose a plane";
-pub const SHEET_GRIP: &str = "Pull up the panels";
+pub const GALLERY: &str = "Choose a plane";
+pub const SHEET_GRIP: &str = "Show or hide the panels";
 pub const TICK: &str = "✓";
+pub const PLAY: &str = "Play";
+pub const PAUSE: &str = "Pause";
+
+/// Where a replay stands, such as "2.4 s of 5.1 s".
+pub fn time_of(time: f64, duration: f64) -> String {
+    format!("{} of {}", Unit::Seconds.format(time), Unit::Seconds.format(duration))
+}
 
 /// Shown in place of the program when it cannot draw at all.
 pub fn no_graphics(detail: &str) -> String {
@@ -38,12 +50,35 @@ pub fn origin_name(origin: Origin) -> &'static str {
     }
 }
 
-/// The name of the plane being built, as the plane menu shows it.
-pub fn source_name(source: &Source) -> &str {
-    match source {
-        Source::Menu(origin) => origin_name(*origin),
-        Source::File { name, .. } => name,
+/// What a plane of the gallery is built for, in one word. The blank sheet
+/// is not built for anything yet.
+pub fn origin_kind(origin: Origin) -> Option<&'static str> {
+    match origin {
+        Origin::Preset(preset) => Some(match preset.kind() {
+            paper_fold::PlaneKind::Dart => "Dart",
+            paper_fold::PlaneKind::Glider => "Glider",
+        }),
+        Origin::BlankSheet => None,
     }
+}
+
+/// One line about a plane of the gallery. The presets bring their own
+/// from `paper-fold`.
+pub fn origin_description(origin: Origin) -> &'static str {
+    match origin {
+        Origin::Preset(preset) => preset.description(),
+        Origin::BlankSheet => "An unfolded sheet, for a plane of your own.",
+    }
+}
+
+/// The name of the plane being built, as the top bar shows it. A plane the
+/// player has changed says so: it is no longer the plane of that name.
+pub fn source_name(source: Source<'_>) -> String {
+    let name = match source.start {
+        Start::Gallery(origin) => origin_name(*origin),
+        Start::File { name } | Start::Unreadable { name, .. } => name,
+    };
+    if source.changed { format!("{name}, changed") } else { name.to_owned() }
 }
 
 /// Why a fold program file shows as a blank sheet.
@@ -52,10 +87,12 @@ pub fn unreadable(name: &str, why: &str) -> String {
 }
 
 /// What stops the plane, if anything: an unreadable file, or why it cannot
-/// be thrown. The hint line shows it; `--screenshot` prints it.
+/// be thrown. The hint line shows it; `--screenshot` prints it. Once the
+/// player folds the blank sheet that stands in for an unreadable file, the
+/// file no longer describes the plane and its problem is gone.
 pub fn plane_problem(plane: &crate::plane::Plane) -> Option<String> {
     match plane.source() {
-        Source::File { name, unreadable: Some(why) } => Some(unreadable(name, why)),
+        Source { start: Start::Unreadable { name, why }, changed: false } => Some(unreadable(name, why)),
         _ => plane.flight_ready().err().map(throw_blocked),
     }
 }

@@ -15,6 +15,7 @@ The foundation is built (milestone M0). Folding, flight and rendering are next, 
 | [rendering/](rendering/README.md) | The look and the renderer. |
 | [interface/](interface/README.md) | Screens, layout, colours, type, fold and throw gestures, wording. |
 | [ROADMAP.md](ROADMAP.md) | Milestones, and how parallel subagents build them. |
+| [REQUESTS.md](REQUESTS.md) | Every request and idea of the owner, with its state and where it is written down or built. |
 | [research/](#research) | The facts the design rests on, with sources. |
 
 Outside this folder: [STATUS.md](../STATUS.md) is the live dashboard of the work and holds the open questions.

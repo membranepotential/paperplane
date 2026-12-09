@@ -48,9 +48,24 @@ pub struct Control {
 #[derive(Debug, Clone, Default)]
 pub struct Registry {
     controls: Vec<(TestId, Control)>,
+    surfaces: Vec<Rect>,
+    pictures: Vec<Rect>,
 }
 
 impl Registry {
+    /// The paper surfaces drawn in the frame: bars, panels, the sheet,
+    /// cards, dialogs. Inside them the picture is all interface, so the
+    /// picture tests compare them strictly; outside lies the 3D scene.
+    pub fn surfaces(&self) -> &[Rect] {
+        &self.surfaces
+    }
+
+    /// The rendered pictures drawn on paper surfaces in the frame, such as
+    /// the picture of a plane in the gallery: 3D scene again.
+    pub fn pictures(&self) -> &[Rect] {
+        &self.pictures
+    }
+
     /// The control called `name`. `None` if it was not drawn or is fully
     /// hidden, for example in a closed sheet.
     pub fn get(&self, name: &str) -> Option<Control> {
@@ -85,7 +100,7 @@ pub fn take(ctx: &egui::Context) -> Registry {
 /// Records the control behind `response` under `id` if any of it is visible.
 /// A disabled control senses only hover, so the caller says whether it is enabled.
 pub fn record(ui: &egui::Ui, id: TestId, response: &Response, enabled: bool) {
-    let rect = response.rect.intersect(ui.clip_rect()).intersect(ui.ctx().content_rect());
+    let rect = response.rect.intersect(ui.clip_rect()).intersect(ui.ctx().viewport_rect());
     if rect.is_positive() && ui.is_visible() {
         let control = Control { rect, enabled };
         ui.ctx().data_mut(|data| data.get_temp_mut_or_default::<Registry>(storage()).insert(id, control));
@@ -95,11 +110,24 @@ pub fn record(ui: &egui::Ui, id: TestId, response: &Response, enabled: bool) {
 /// Records a surface that is not a control, such as the open sheet, so
 /// tests can ask whether it shows.
 pub fn record_rect(ui: &egui::Ui, id: TestId, rect: Rect) {
-    let rect = rect.intersect(ui.ctx().content_rect());
+    let rect = rect.intersect(ui.ctx().viewport_rect());
     if rect.is_positive() {
         let control = Control { rect, enabled: true };
         ui.ctx().data_mut(|data| data.get_temp_mut_or_default::<Registry>(storage()).insert(id, control));
     }
+}
+
+/// Records a paper surface: an opaque part of the interface.
+pub fn record_surface(ctx: &egui::Context, rect: Rect) {
+    let rect = rect.intersect(ctx.viewport_rect());
+    if rect.is_positive() {
+        ctx.data_mut(|data| data.get_temp_mut_or_default::<Registry>(storage()).surfaces.push(rect));
+    }
+}
+
+/// Records a rendered picture drawn on a paper surface.
+pub fn record_picture(ctx: &egui::Context, rect: Rect) {
+    ctx.data_mut(|data| data.get_temp_mut_or_default::<Registry>(storage()).pictures.push(rect));
 }
 
 #[cfg(test)]

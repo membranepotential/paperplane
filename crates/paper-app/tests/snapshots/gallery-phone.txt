@@ -1,0 +1,21 @@
+window 780x1688 pixels
+control step-fold at 12.0 8.0 104.7x44.0
+control step-shape at 116.7 8.0 104.7x44.0
+control step-throw at 221.3 8.0 104.7x44.0
+control plane-classic_dart at 12.0 99.5 224.0x242.0
+control plane-nakamura_lock at 12.0 349.5 224.0x228.5
+control plane-the_stable at 12.0 586.0 224.0x228.5
+control plane-the_basic at 12.0 822.5 224.0x9.5
+text "1  Fold" at 42.2 22.0 size 13 Proportional colour #1f2a2eff
+text "2  Shape" at 141.9 22.0 size 13 Proportional colour #1f2a2eff
+text "3  Throw" at 245.7 22.0 size 13 Proportional colour #1f2a2eff
+text "Choose a plane" at 12.0 72.0 size 16 B612 Bold colour #1f2a2eff
+text "Classic dart" at 20.0 246.5 size 13 B612 Bold colour #1f2a2eff
+text "Dart" at 20.0 266.5 size 11 Proportional colour #5e6a6bff
+text "The dart everyone knows: narrow wings on a deep keel, fast and straight." at 20.0 284.0 size 11 Proportional colour #5e6a6bff
+text "Nakamura lock" at 20.0 496.5 size 13 B612 Bold colour #1f2a2eff
+text "Glider" at 20.0 516.5 size 11 Proportional colour #5e6a6bff
+text "A glider whose blunt nose is locked by a small folded tip." at 20.0 534.0 size 11 Proportional colour #5e6a6bff
+text "The Stable" at 20.0 733.0 size 13 B612 Bold colour #1f2a2eff
+text "Glider" at 20.0 753.0 size 11 Proportional colour #5e6a6bff
+text "A wide glider with a locked, blunt nose, for time aloft and loops." at 20.0 770.5 size 11 Proportional colour #5e6a6bff

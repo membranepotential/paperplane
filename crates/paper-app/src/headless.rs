@@ -19,11 +19,15 @@
 
 use std::time::Duration;
 
+use egui::epaint::MarginF32;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, TouchDeviceId, TouchId, TouchPhase, Vec2};
 use paper_render::{Camera, Gpu, GpuError, ImageError, Renderer, RgbaImage, UiFrame};
 
-use crate::core::{Core, FrameInput};
-use crate::state::Step;
+use crate::core::{Core, FrameInput, SceneFrame};
+use crate::pictures::PictureJob;
+use crate::plane::Origin;
+use crate::state::{App, Step};
+use crate::ui::dump::ShownText;
 use crate::ui::registry::Control;
 
 /// Seconds per frame of the runner.
@@ -62,9 +66,14 @@ pub struct Headless {
     events: Vec<Event>,
     /// The touch that also moves egui's pointer, as egui-winit does.
     pointer_touch: Option<u64>,
+    /// Insets the next frame tells egui, as a browser does when they change.
+    safe_area: Option<egui::SafeAreaInsets>,
     /// Texture changes since the last rendered frame: egui sends each once.
     textures: egui::TexturesDelta,
-    camera: Option<Camera>,
+    /// The 3D part of the last frame.
+    scene: Option<SceneFrame>,
+    /// Pictures the gallery asked for; a snapshot renders them.
+    picture_jobs: Vec<PictureJob>,
     /// When the last frame asked for the next one.
     repaint_after: Duration,
     gpu: Option<(Gpu, Renderer)>,
@@ -74,10 +83,17 @@ impl Headless {
     /// A window of `width` by `height` points at a pixel ratio of 1, with the
     /// Classic dart in the Fold step.
     pub fn new(width: f32, height: f32) -> Self {
-        Headless::with_core(Core::default(), width, height)
+        let dart = Origin::Preset(paper_fold::Preset::ClassicDart);
+        Headless::with_core(Core::new(App::new(dart)), width, height)
     }
 
-    pub fn with_core(core: Core, width: f32, height: f32) -> Self {
+    /// The program as it starts without options: in the plane gallery.
+    pub fn start(width: f32, height: f32) -> Self {
+        Headless::with_core(Core::new(App::start()), width, height)
+    }
+
+    pub fn with_core(mut core: Core, width: f32, height: f32) -> Self {
+        core.record_texts();
         let mut headless = Headless {
             core,
             size: Vec2::new(width, height),
@@ -86,8 +102,10 @@ impl Headless {
             time: 0.0,
             events: Vec::new(),
             pointer_touch: None,
+            safe_area: None,
             textures: egui::TexturesDelta::default(),
-            camera: None,
+            scene: None,
+            picture_jobs: Vec::new(),
             repaint_after: Duration::ZERO,
             gpu: None,
         };
@@ -117,13 +135,43 @@ impl Headless {
         &mut self.core
     }
 
-    pub fn step(&self) -> Step {
+    /// The parts of the window the device covers, in points: the notch and
+    /// the home bar of a phone.
+    pub fn safe_area(mut self, insets: MarginF32) -> Self {
+        self.safe_area = Some(egui::SafeAreaInsets(insets));
+        self.frames(2);
+        self
+    }
+
+    /// The step that is open. `None` in the gallery.
+    pub fn step(&self) -> Option<Step> {
         self.core.step()
     }
 
     /// The camera of the last frame.
     pub fn camera(&self) -> Option<Camera> {
-        self.camera
+        self.scene.as_ref().map(|scene| scene.camera)
+    }
+
+    /// The 3D part of the last frame: camera, paper and lines.
+    pub fn scene(&self) -> Option<&SceneFrame> {
+        self.scene.as_ref()
+    }
+
+    /// How many pictures the gallery has asked for that no snapshot has
+    /// rendered yet.
+    pub fn pending_pictures(&self) -> usize {
+        self.picture_jobs.len()
+    }
+
+    /// Every piece of text the last frame drew.
+    pub fn texts(&self) -> &[ShownText] {
+        self.core.texts()
+    }
+
+    /// True if the last frame drew `text` as one piece.
+    pub fn shows_text(&self, text: &str) -> bool {
+        self.texts().iter().any(|shown| shown.text == text)
     }
 
     /// How long the last frame lets the window sleep before it wants the
@@ -139,6 +187,11 @@ impl Headless {
 
     pub fn is_visible(&self, name: &str) -> bool {
         self.control(name).is_some()
+    }
+
+    /// Physical pixels per point.
+    pub fn pixels_per_point(&self) -> f32 {
+        self.scale
     }
 
     /// The size of the window in physical pixels.
@@ -161,6 +214,15 @@ impl Headless {
         self.frames((seconds / FRAME_TIME).ceil().max(1.0) as usize);
     }
 
+    /// One frame after `seconds` in which nothing was drawn, as when the
+    /// window was hidden.
+    pub fn pause(&mut self, seconds: f64) {
+        self.time += seconds;
+        let mut input = self.input();
+        input.dt += seconds;
+        self.run(input);
+    }
+
     /// Clicks the control called `name` with the mouse, in its middle.
     pub fn click(&mut self, name: &str) -> Result<(), ScriptError> {
         let at = self.target(name)?;
@@ -176,6 +238,20 @@ impl Headless {
         let at = self.target(name)?;
         self.touch_event(0, TouchPhase::Start, at);
         self.touch_event(0, TouchPhase::End, at);
+        self.frames(SETTLE_FRAMES);
+        Ok(())
+    }
+
+    /// Taps the control called `name` with a finger that stays down for
+    /// `seconds`. With 0 the finger comes down and goes up within one frame,
+    /// as on a device that draws slowly.
+    pub fn tap_lasting(&mut self, name: &str, seconds: f64) -> Result<(), ScriptError> {
+        let at = self.target(name)?;
+        self.push_touch(0, TouchPhase::Start, at);
+        if seconds > 0.0 {
+            self.advance(seconds);
+        }
+        self.push_touch(0, TouchPhase::End, at);
         self.frames(SETTLE_FRAMES);
         Ok(())
     }
@@ -233,6 +309,16 @@ impl Headless {
         self.touch_event(0, TouchPhase::End, to);
     }
 
+    /// A finger goes down at `from`, moves to `to`, and the system takes
+    /// the touch away there, as for a system gesture: no release follows.
+    pub fn touch_cancelled(&mut self, from: Pos2, to: Pos2) {
+        self.touch_event(0, TouchPhase::Start, from);
+        for i in 1..=DRAG_FRAMES {
+            self.touch_event(0, TouchPhase::Move, from.lerp(to, i as f32 / DRAG_FRAMES as f32));
+        }
+        self.touch_event(0, TouchPhase::Cancel, to);
+    }
+
     /// Two fingers around `centre`, their distance going from `from` to `to`
     /// points while their middle moves by `shift`.
     pub fn pinch(&mut self, centre: Pos2, from: f32, to: f32, shift: Vec2) {
@@ -268,9 +354,22 @@ impl Headless {
             let renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
             self.gpu = Some((gpu, renderer));
         }
+        let (gpu, renderer) = self.gpu.as_mut().expect("opened above");
+        let rendered_pictures = !self.picture_jobs.is_empty();
+        for job in self.picture_jobs.drain(..) {
+            match job.render(gpu, renderer) {
+                Ok(image) => self.core.picture_ready(job.origin, &image),
+                Err(_) => self.core.picture_failed(job.origin),
+            }
+        }
+        if rendered_pictures {
+            // The gallery lays the new pictures out.
+            self.frames(1);
+        }
         let input = self.input();
         let size = self.pixel_size();
         let mut frame = self.core.frame(input);
+        self.picture_jobs.append(&mut frame.picture_jobs);
         let mut textures = std::mem::take(&mut self.textures);
         textures.append(std::mem::take(&mut frame.ui.textures_delta));
         let ui = UiFrame {
@@ -279,7 +378,7 @@ impl Headless {
             pixels_per_point: frame.ui.pixels_per_point,
         };
         let (gpu, renderer) = self.gpu.as_mut().expect("opened above");
-        let image = renderer.render_frame_to_image(gpu, &frame.scene(), frame.view_rect, size, Some(ui))?;
+        let image = renderer.render_frame_to_image(gpu, &frame.scene.scene(), frame.scene.view_rect, size, Some(ui))?;
         Ok(image)
     }
 
@@ -307,8 +406,13 @@ impl Headless {
     }
 
     /// A touch event, and for the first finger down the pointer events
-    /// egui-winit adds, so that tests see what a phone browser causes.
+    /// egui-winit and the window shell add, so that tests see what a phone
+    /// browser causes.
     fn push_touch(&mut self, finger: u64, phase: TouchPhase, at: Pos2) {
+        if phase == TouchPhase::Cancel {
+            // The window shell ends the press that egui-winit leaves open.
+            self.events.extend(crate::window::release_events(self.core.egui_ctx(), Some(at)));
+        }
         self.events.push(Event::Touch {
             device_id: TouchDeviceId(0),
             id: TouchId(finger),
@@ -352,6 +456,7 @@ impl Headless {
             predicted_dt: FRAME_TIME as f32,
             events: std::mem::take(&mut self.events),
             focused: true,
+            safe_area_insets: self.safe_area.take(),
             ..Default::default()
         };
         FrameInput { raw, size: self.pixel_size(), scale: self.scale, dt: FRAME_TIME, touch: self.touch }
@@ -360,11 +465,16 @@ impl Headless {
     fn frames(&mut self, count: usize) {
         for _ in 0..count {
             let input = self.input();
-            let frame = self.core.frame(input);
-            self.camera = Some(frame.camera);
-            self.repaint_after = frame.repaint_after;
-            self.textures.append(frame.ui.textures_delta);
+            self.run(input);
         }
+    }
+
+    fn run(&mut self, input: FrameInput) {
+        let frame = self.core.frame(input);
+        self.scene = Some(frame.scene);
+        self.repaint_after = frame.repaint_after;
+        self.textures.append(frame.ui.textures_delta);
+        self.picture_jobs.extend(frame.picture_jobs);
     }
 }
 

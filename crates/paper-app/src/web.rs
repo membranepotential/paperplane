@@ -8,10 +8,12 @@
 //! |---|---|
 //! | `ready` | `true` once the first frame is drawn |
 //! | `backend` | `"webgpu"` or `"webgl2"` |
-//! | `step` | `"fold"`, `"shape"` or `"throw"` |
+//! | `screen` | `"gallery"`, `"fold"`, `"shape"` or `"throw"` |
+//! | `step` | `"fold"`, `"shape"` or `"throw"`; `null` in the gallery |
 //! | `layout` | `"wide"` or `"narrow"` |
-//! | `sheetOpen` | whether the pull-up sheet is open |
+//! | `sheetOpen` | whether the sheet of the narrow layout is open |
 //! | `frames` | how many frames the program has drawn |
+//! | `camera` | `{ eye: [x, y, z], target: [x, y, z] }` of the last step frame, in metres |
 //! | `controls` | test name to `{ x, y, width, height, enabled }` in CSS pixels |
 //!
 //! `index.html` adds `rect(name)`, which returns one entry of `controls`.
@@ -28,6 +30,8 @@ use crate::ui::layout::Form;
 const CANVAS_ID: &str = "paperplane";
 /// The element that shows "Loading" and fatal errors.
 const STATUS_ID: &str = "status";
+/// The element whose padding is the safe-area insets.
+const SAFE_AREA_ID: &str = "safe-area";
 
 fn window() -> Option<web_sys::Window> {
     web_sys::window()
@@ -63,22 +67,30 @@ pub fn coarse_pointer() -> bool {
         .is_some_and(|query| query.matches())
 }
 
-/// The safe-area insets in CSS pixels. `index.html` copies CSS's
-/// `env(safe-area-inset-*)` into the custom properties `--safe-*`, which
-/// script can read.
+/// The safe-area insets in CSS pixels: the padding of the hidden element
+/// `#safe-area`, which `index.html` sets to CSS's `env(safe-area-inset-*)`.
+/// A browser reports a used padding as a length in pixels, whatever it was
+/// written as; a custom property could come back as the unresolved text
+/// `env(...)`. Anything that is not such a length counts as no inset.
 pub fn safe_area() -> MarginF32 {
     let style = window().and_then(|window| {
-        let root = window.document()?.document_element()?;
-        window.get_computed_style(&root).ok().flatten()
+        let probe = window.document()?.get_element_by_id(SAFE_AREA_ID)?;
+        window.get_computed_style(&probe).ok().flatten()
     });
     let inset = |side: &str| {
         style
             .as_ref()
-            .and_then(|style| style.get_property_value(&format!("--safe-{side}")).ok())
-            .and_then(|value| value.trim().trim_end_matches("px").parse::<f32>().ok())
+            .and_then(|style| style.get_property_value(&format!("padding-{side}")).ok())
+            .and_then(|value| pixels(&value))
             .unwrap_or(0.0)
     };
     MarginF32 { left: inset("left"), right: inset("right"), top: inset("top"), bottom: inset("bottom") }
+}
+
+/// The number of a CSS length in pixels, such as `47px`.
+fn pixels(value: &str) -> Option<f32> {
+    let number = value.trim().strip_suffix("px")?.parse::<f32>().ok()?;
+    (number.is_finite() && number >= 0.0).then_some(number)
 }
 
 /// Shows `message` in the page instead of the canvas, or hides the status
@@ -124,8 +136,15 @@ pub fn publish(core: &Core, gpu: &Gpu) {
         Some(Form::Narrow) => "narrow",
         Some(Form::Wide) | None => "wide",
     };
+    let step = core.step().map(|step| step.name());
+    let triple = |v: paper_geom::DVec3| JsValue::from(js_sys::Array::of3(&v.x.into(), &v.y.into(), &v.z.into()));
+    let camera = Object::new();
+    set(&camera, "eye", triple(core.camera().eye));
+    set(&camera, "target", triple(core.camera().target));
     set(&target, "backend", backend.into());
-    set(&target, "step", core.step().name().into());
+    set(&target, "screen", step.unwrap_or("gallery").into());
+    set(&target, "step", step.map_or(JsValue::NULL, JsValue::from));
+    set(&target, "camera", camera.into());
     set(&target, "layout", layout.into());
     set(&target, "sheetOpen", core.sheet_open().into());
     let frames = Reflect::get(&target, &"frames".into()).ok().and_then(|frames| frames.as_f64()).unwrap_or(0.0);

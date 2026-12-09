@@ -6,10 +6,15 @@ Browser tests of the web build of `paperplane`, with [Playwright](https://playwr
 
 | File | Covers |
 |---|---|
-| `tests/app.spec.ts` | The program starts on the expected graphics API and draws a picture; the three steps can be chosen and each changes the view; a phone gets the narrow layout and a tap opens the pull-up sheet; the canvas fills the window and stays sharp after resizes. |
+| `tests/app.spec.ts` | The program starts in the plane gallery on the expected graphics API, and a plane opens in the Fold step with a picture; the plane button opens the gallery again; the three steps can be chosen and each changes the view; an idle program stops drawing; a phone gets the narrow layout and a tap opens the sheet; the canvas fills the window and stays sharp after resizes; safe-area insets move the controls clear of a notch and a home bar, once; the same drag turns the camera alike at one and two device pixels per CSS pixel. |
+| `tests/shaders.spec.ts` | Chromium's WGSL compiler accepts every shader of `paper-render` without an error or a warning. Runs in the `chromium-webgpu` profile only and needs no web build. Owned by the renderer; see the [paper-render README](../crates/paper-render/README.md). |
 | `tests/webgpu-probe.spec.ts` | What each browser offers, from `static/probe.html`: WebGPU with its adapter, WebGL2 with its renderer. |
 
 Every test of `app.spec.ts` fails on a console error, a page error, and a console warning from the program, wgpu or a shader. A panic in the program shows on the page and in the console, so it fails the test too.
+
+The program draws only on input and while something moves. The tests use that: after an action they wait until the count of drawn frames stands still (`settle`), instead of waiting a fixed time.
+
+No browser here has a notch. The safe-area test therefore gives the element that the program reads the insets from, `#safe-area` in `index.html`, the padding a notch would cause. It also checks that the browser reports that padding as a length in pixels, which the program relies on.
 
 ## Profiles
 
@@ -25,7 +30,7 @@ Two limits of headless browsers shape the tests:
 - Screenshots show WebGPU canvases black in Firefox and not at all in Chromium. The tests therefore copy the canvas inside the animation frame in which the program draws, before the browser shows it.
 - Chromium's CPU WebGPU adapter cannot be read even that way. The `chromium-webgpu` profile checks instead that frames keep coming and that nothing reports an error.
 
-Chromium's phone emulation keeps canvases at one pixel per CSS pixel. "Sharp" therefore means one canvas pixel per device pixel as the browser reports it, not `devicePixelRatio` times the CSS size.
+Playwright's emulated pixel ratio (the `phone` profile, and the second window of the drag test) changes `devicePixelRatio` and the pointer positions winit computes from it, but keeps canvases at one pixel per CSS pixel. "Sharp" therefore means one canvas pixel per device pixel as the browser reports it, not `devicePixelRatio` times the CSS size. The drag test still fails if the program divides pointer positions by anything but `devicePixelRatio`.
 
 ## Run
 
