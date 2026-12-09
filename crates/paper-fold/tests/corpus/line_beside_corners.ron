@@ -1,0 +1,45 @@
+// Test program: a fold line that passes two corners at a few micrometres.
+// The corners of the sheet are folded to the centre line, then the top is
+// folded down along a line written with five decimals, 4 µm above the line
+// through the two corners where the flaps meet the sides. The fold goes
+// through the corners, and no sliver is cut off. Paper: A4, 80 g/m²,
+// portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Crease the centre line.
+        Crease(Through(((0.105, 0.0)), ((0.105, 0.297)))),
+        // 1, 2: Fold both top corners to the centre line. The flaps meet the
+        // sides at y = 0.192.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.0, 0.297))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.21, 0.297))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 3: Fold the point down along a line 4 µm above these corners.
+        Fold(
+            line: Free(point: (0.0, 0.192004), direction: 0.0),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

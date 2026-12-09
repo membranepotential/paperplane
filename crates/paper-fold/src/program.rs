@@ -4,7 +4,7 @@
 use paper_geom::{Angle, DVec2};
 use serde::{Deserialize, Serialize};
 
-use crate::Paper;
+use crate::{Paper, PaperError};
 
 /// A point on the unfolded sheet, in paper coordinates (metres).
 ///
@@ -24,11 +24,60 @@ pub enum LineSpec {
     Through(PaperPoint, PaperPoint),
     /// The fold that puts `moving` onto `target`.
     PointOnto { moving: PaperPoint, target: PaperPoint },
-    /// The fold that puts the edge through the `moving` points onto the edge
-    /// through the `target` points.
+    /// The fold that puts the edge between the `moving` points onto the line
+    /// of the edge between the `target` points, on the part of that line
+    /// where the target edge lies. The order of the two points of an edge
+    /// does not matter.
     EdgeOnto { moving: (PaperPoint, PaperPoint), target: (PaperPoint, PaperPoint) },
     /// A line drawn freely, in packet coordinates.
     Free { point: DVec2, direction: Angle },
+}
+
+/// A [`LineSpec::Free`] line passes through a point at most this far from
+/// the origin of the packet, in metres. A packet stays within a few sheet
+/// sizes of the origin; far beyond that, coordinates lose the precision that
+/// the tolerances of the fold engine assume.
+pub const MAX_FREE_DISTANCE: f64 = 1e4;
+
+/// Why a [`LineSpec`] can never give a line, whatever the packet looks like.
+#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
+pub enum LineError {
+    #[error("the point ({x}, {y}) does not lie on the sheet")]
+    PointOffSheet { x: f64, y: f64 },
+    #[error("the point ({x}, {y}) of a free line lies more than {MAX_FREE_DISTANCE} m from the origin")]
+    FreePointTooFar { x: f64, y: f64 },
+    #[error("the direction of a free line is not a number")]
+    DirectionNotFinite,
+}
+
+impl LineSpec {
+    /// Checks the numbers of the construction: points of the paper lie on
+    /// the sheet, and a free line has a finite point and direction. Whether
+    /// the construction gives a line on a given packet is found by
+    /// [`crate::resolve_line`].
+    pub fn validate(&self, paper: &Paper) -> Result<(), LineError> {
+        let on_sheet = |PaperPoint(point): PaperPoint| {
+            if paper.contains(point) { Ok(()) } else { Err(LineError::PointOffSheet { x: point.x, y: point.y }) }
+        };
+        match *self {
+            LineSpec::Through(a, b) => on_sheet(a).and(on_sheet(b)),
+            LineSpec::PointOnto { moving, target } => on_sheet(moving).and(on_sheet(target)),
+            LineSpec::EdgeOnto { moving, target } => {
+                [moving.0, moving.1, target.0, target.1].into_iter().try_for_each(on_sheet)
+            }
+            LineSpec::Free { point, direction } => {
+                // A point that is not a number is not near the origin either.
+                let near = point.length() <= MAX_FREE_DISTANCE;
+                if !near {
+                    Err(LineError::FreePointTooFar { x: point.x, y: point.y })
+                } else if !direction.radians().is_finite() {
+                    Err(LineError::DirectionNotFinite)
+                } else {
+                    Ok(())
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,4 +183,59 @@ pub struct FoldProgram {
     pub paper: Paper,
     pub steps: Vec<Step>,
     pub shape: Shape,
+}
+
+/// Why a fold program is refused before any step is folded.
+#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
+pub enum ProgramError {
+    #[error("the paper: {0}")]
+    Paper(#[from] PaperError),
+    #[error("{count} steps, hinges and bends are more than the {} allowed", FoldProgram::MAX_ITEMS)]
+    TooLong { count: usize },
+    #[error("step {step}: {error}")]
+    Step { step: usize, error: LineError },
+    #[error("the angle of the hinge of step {step} is not a number")]
+    HingeAngle { step: usize },
+    #[error("bend {bend}: {error}")]
+    Bend { bend: usize, error: LineError },
+    #[error("the angle of bend {bend} is not a number")]
+    BendAngle { bend: usize },
+    #[error("the axis of the plane: {0}")]
+    Orientation(LineError),
+}
+
+impl FoldProgram {
+    /// The most steps, hinges and bends together that a program may have.
+    /// Real planes need a few dozen; the limit keeps a damaged file from
+    /// keeping the engine busy for minutes.
+    pub const MAX_ITEMS: usize = 1000;
+
+    /// Checks every number of the program: the paper is in range, every
+    /// point of the paper lies on the sheet, and every free point and every
+    /// angle is finite. [`crate::parse_program`] does this for a program
+    /// read from text.
+    ///
+    /// A valid program can still fail to fold or to shape: whether a step is
+    /// possible depends on the steps before it, see [`crate::fold`].
+    pub fn validate(&self) -> Result<(), ProgramError> {
+        self.paper.validate()?;
+        let count = self.steps.len() + self.shape.hinges.len() + self.shape.bends.len();
+        if count > FoldProgram::MAX_ITEMS {
+            return Err(ProgramError::TooLong { count });
+        }
+        for (step, item) in self.steps.iter().enumerate() {
+            let (Step::Crease(line) | Step::Fold { line, .. }) = item;
+            line.validate(&self.paper).map_err(|error| ProgramError::Step { step, error })?;
+        }
+        if let Some(hinge) = self.shape.hinges.iter().find(|hinge| !hinge.angle.radians().is_finite()) {
+            return Err(ProgramError::HingeAngle { step: hinge.step });
+        }
+        for (bend, item) in self.shape.bends.iter().enumerate() {
+            item.line.validate(&self.paper).map_err(|error| ProgramError::Bend { bend, error })?;
+            if !item.angle.radians().is_finite() {
+                return Err(ProgramError::BendAngle { bend });
+            }
+        }
+        self.shape.orientation.axis.validate(&self.paper).map_err(ProgramError::Orientation)
+    }
 }

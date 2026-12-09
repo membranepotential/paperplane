@@ -1,8 +1,7 @@
-// Known defect: a corner folded to the centre line, then the top half of the
-// sheet folded behind. The second fold moves the corner flap together with
-// the paper it hinges on and never crosses the corner's crease, so the corner
-// can still open; it is refused as locked. Correct: builds. Paper: A4, 80
-// g/m², portrait.
+// A corner folded to the centre line, then the top half of the sheet folded
+// behind. The second fold moves the corner flap together with the paper it
+// hinges on and never crosses the corner's crease, so the corner can still
+// open and the plane builds. Paper: A4, 80 g/m², portrait.
 (
     paper: (
         size: (width: 0.21, height: 0.297),

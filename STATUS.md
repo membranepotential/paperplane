@@ -9,11 +9,10 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 ## Now
 
 - Review of the force model (B2, merged) — review agent, read-only with experiments in the scratchpad — code review plus two behaviour findings from the main session's test flights of the corpus: flat darts swing sideways at 10 to 15 m/s, and fluttering sheets sink only 5 cm/s — next: fixes go into workstream F (tuning) or a B3.
-- A2: Fold core follow-up — `crates/paper-fold/`, `docs/folding/README.md` — Fable agent in a worktree — review findings (bends pass through paper, false collision refusals, panics on bad files, panel count explosion), more presets, fuzz test — next: verify, review, merge.
+- Review of the fold core follow-up (A2, merged) — review agent, read-only — next: fix what it finds before the fold screen builds on the engine.
 - S2: App shell follow-up — `crates/paper-app/`, `web-tests/` — agent in a worktree — fixes the review findings (safe-area insets applied twice, keyboard zoom breaks the layout, stale errors, panics on bad arguments) and widens the screen contract so that the fold screen, throw screen and gallery can be written in parallel without editing shared files — next: verify, merge, then start D, E, V.
 - G: Look — `crates/paper-render/` — agent in a worktree — paper material, shadows, cutting mat for the Fold step, hall details, and the open findings of the renderer review (listed in the roadmap) — next: approve the look from screenshots, merge.
 - H: Stiffness check — `crates/paper-flight/src/structure/` and its test file — agent in a worktree — step 1 of D17 as a static calculation that works for any folded shape; the flight ending "folded up in the air" is wired in later — next: verify, review, merge.
-- READMEs — every crate gets a README (rule in `CLAUDE.md`); done for `paper-geom`, `paper-render`, `paper-app`, `web-tests`; B2 and A2 write the remaining three.
 
 ## Done
 
@@ -33,6 +32,8 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - 2026-12-09: App shell reviewed: 10 defects (2 input bugs confirmed by experiment) and a screen contract too narrow for the planned screens; all assigned to S2.
 - 2026-12-09: Force model revision merged (B2): vortex lattice for attached flow, added mass, yaw and roll tests, input validation; 45 times real time for the dart (was 2.8). All 36 corpus planes fly without a crash at 5, 10 and 15 m/s. 209 tests pass, 4 ignored as known limits.
 - 2026-12-09: Research note 10 on a Steam release (`docs/research/10-steam-release.md`) with 19 proposed changes.
+- 2026-12-09: Fold core follow-up merged (A2): collision check on the finished shape, one panel per facet (a 1242-facet packet shapes in 40 ms instead of 42 s), typed errors instead of panics on bad files, eight presets in the app's plane menu, a fuzz test (140,000 random programs; it found and fixed three defects with features of about 1 µm). All six crates have their README. 246 tests pass.
+- 2026-12-09: Corpus flight test extended with throws released 3° off: thrown cleanly every preset flies straight, released off the classic dart, the Nakamura lock and The Basic swing out. Listed as known failures.
 - 2026-12-09: Interface design D18 (`docs/interface/`), M2 split into two steps in the roadmap.
 
 ## Next

@@ -28,6 +28,10 @@ const PRESET_DIR: &str = "../paper-fold/presets";
 const SPEEDS: [f64; 3] = [5.0, 10.0, 15.0];
 /// Every throw goes this far above the horizon, degrees.
 const ELEVATION: f64 = 10.0;
+/// A hand does not release a plane exactly straight. A sloppy throw has the
+/// nose this far to the right of the velocity and the plane rolled this far
+/// to the right, degrees.
+const SLOPPY: f64 = 3.0;
 /// A flight is cut off after this many seconds.
 const MAX_TIME: f64 = 15.0;
 
@@ -46,18 +50,52 @@ const NOSE_FIRST: f64 = 60.0;
 /// of a stall a plane has no direction of flight to speak of.
 const FLYING_SPEED: f64 = 3.0;
 
-/// Flights that glide better than paper can today, as `plane@speed`.
+/// Flights that glide better than paper can today, as `plane@speed` and,
+/// for a sloppy throw, `plane@speed sloppy`.
 /// Cause, as far as known (2026-12): in a rocking descent the lift from
 /// rotation carries the sheet.
 const KNOWN_TOO_EFFICIENT: &[&str] = &[
     // Rocks at about 5 rad/s and 1 m/s and is still in the air at the cut-off.
     "two_parallel_strips@5",
+    "two_parallel_strips@5 sloppy",
 ];
 
-/// Preset flights that do not stay nose first today, as `plane@speed`.
-/// Cause, as far as known (2026-12): a plane without an angle of attack has
-/// nothing that turns its nose back into the air; the keel turns it away.
-const KNOWN_NOT_NOSE_FIRST: &[&str] = &["classic_dart@15", "nakamura_lock@10", "nakamura_lock@15"];
+/// Preset flights that do not stay nose first today, in the same notation.
+///
+/// Thrown cleanly, every preset flies straight. Released 3° off, the planes
+/// with flat wings and no fins swing out within a second (the classic dart
+/// lands after 2.4 m instead of 8.9 m). Cause, as far as known (2026-12): a
+/// plane that flies without an angle of attack has nothing that turns its
+/// nose back into the air, and the side force on its keel acts ahead of the
+/// centre of mass and turns it further away.
+const KNOWN_NOT_NOSE_FIRST: &[&str] = &[
+    "classic_dart@10 sloppy",
+    "classic_dart@15 sloppy",
+    "nakamura_lock@10 sloppy",
+    "nakamura_lock@15 sloppy",
+    "the_basic@10 sloppy",
+    "the_basic@15 sloppy",
+];
+
+/// How the hand lets go of the plane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Release {
+    /// The nose along the velocity (but for the default pitch), wings level.
+    Clean,
+    /// Yawed and rolled by [`SLOPPY`].
+    Sloppy,
+}
+
+impl Release {
+    const ALL: [Release; 2] = [Release::Clean, Release::Sloppy];
+
+    fn label(self) -> &'static str {
+        match self {
+            Release::Clean => "clean",
+            Release::Sloppy => "sloppy",
+        }
+    }
+}
 
 struct Plane {
     name: String,
@@ -69,6 +107,7 @@ struct Flight {
     plane: String,
     preset: bool,
     speed: f64,
+    release: Release,
     finite: bool,
     /// Seconds flown, to the landing or to the cut-off.
     time: f64,
@@ -84,7 +123,10 @@ struct Flight {
 
 impl Flight {
     fn key(&self) -> String {
-        format!("{}@{}", self.plane, self.speed)
+        match self.release {
+            Release::Clean => format!("{}@{}", self.plane, self.speed),
+            Release::Sloppy => format!("{}@{} sloppy", self.plane, self.speed),
+        }
     }
 }
 
@@ -127,9 +169,19 @@ fn energy(model: &FlightModel, state: &RigidState, gravity: f64) -> f64 {
         + model.mass() * gravity * state.position.y
 }
 
-fn fly(plane: &Plane, speed: f64) -> Flight {
+fn fly(plane: &Plane, speed: f64, release: Release) -> Flight {
     let environment = Environment::default();
-    let throw = ThrowParams { speed, elevation: Angle::from_degrees(ELEVATION), ..ThrowParams::default() };
+    let off = Angle::from_degrees(match release {
+        Release::Clean => 0.0,
+        Release::Sloppy => SLOPPY,
+    });
+    let throw = ThrowParams {
+        speed,
+        elevation: Angle::from_degrees(ELEVATION),
+        yaw_offset: off,
+        bank: off,
+        ..ThrowParams::default()
+    };
     let Trajectory { sample_interval, samples, landing } =
         simulate(plane.model.clone(), throw, environment, AeroParams::default(), MAX_TIME)
             .unwrap_or_else(|error| panic!("{} at {speed} m/s: {error}", plane.name));
@@ -146,6 +198,7 @@ fn fly(plane: &Plane, speed: f64) -> Flight {
         plane: plane.name.clone(),
         preset: plane.preset,
         speed,
+        release,
         finite: samples.iter().all(|state| {
             state.position.is_finite()
                 && state.velocity.is_finite()
@@ -159,6 +212,11 @@ fn fly(plane: &Plane, speed: f64) -> Flight {
     }
 }
 
+/// The plane thrown at every speed, cleanly and sloppily.
+fn all_throws(plane: &Plane) -> Vec<Flight> {
+    Release::ALL.into_iter().flat_map(|release| SPEEDS.map(|speed| fly(plane, speed, release))).collect()
+}
+
 /// All flights, computed once for the three tests and in parallel.
 fn flights() -> &'static [Flight] {
     static FLIGHTS: std::sync::OnceLock<Vec<Flight>> = std::sync::OnceLock::new();
@@ -166,8 +224,7 @@ fn flights() -> &'static [Flight] {
         let planes = planes();
         assert!(planes.len() >= 30, "only {} corpus planes fold and shape", planes.len());
         let flights: Vec<Flight> = std::thread::scope(|scope| {
-            let handles: Vec<_> =
-                planes.iter().map(|plane| scope.spawn(move || SPEEDS.map(|speed| fly(plane, speed)))).collect();
+            let handles: Vec<_> = planes.iter().map(|plane| scope.spawn(move || all_throws(plane))).collect();
             handles.into_iter().flat_map(|handle| handle.join().expect("a flight panicked")).collect()
         });
         print_table(&flights);
@@ -178,8 +235,8 @@ fn flights() -> &'static [Flight] {
 /// Shown with `cargo test -p paper-flight --test corpus_flights -- --nocapture`.
 fn print_table(flights: &[Flight]) {
     println!(
-        "{:<34} {:>5} {:>8} {:>7}  {:<7} {:>9} {:>8}",
-        "plane", "m/s", "lands m", "time s", "on", "sink m/s", "nose °"
+        "{:<34} {:>5} {:<6} {:>8} {:>7}  {:<10} {:>9} {:>7}",
+        "plane", "m/s", "throw", "lands m", "time s", "on", "sink m/s", "nose °"
     );
     for flight in flights {
         let (distance, on) = match &flight.landing {
@@ -187,8 +244,15 @@ fn print_table(flights: &[Flight]) {
             None => ("-".to_owned(), "in the air".to_owned()),
         };
         println!(
-            "{:<34} {:>5} {:>8} {:>7.2}  {:<7} {:>9.2} {:>8.0}",
-            flight.plane, flight.speed, distance, flight.time, on, flight.equivalent_sink, flight.nose_off
+            "{:<34} {:>5} {:<6} {:>8} {:>7.2}  {:<10} {:>9.2} {:>7.0}",
+            flight.plane,
+            flight.speed,
+            flight.release.label(),
+            distance,
+            flight.time,
+            on,
+            flight.equivalent_sink,
+            flight.nose_off
         );
     }
 }

@@ -31,5 +31,6 @@ pub(crate) fn to_json(pattern: &CreasePattern) -> String {
         "edges_foldAngle": angles,
         "faces_vertices": pattern.faces,
     });
-    serde_json::to_string_pretty(&file).expect("a JSON value always serializes")
+    // The alternate form of a JSON value prints it on several lines.
+    format!("{file:#}")
 }
