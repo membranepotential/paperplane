@@ -11,7 +11,6 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - A: Fold core — `crates/paper-fold/` — agent done, acceptance commands pass (39 tests), review agent running — next: fix findings, merge.
 - C: Renderer — wgpu renderer and window in `crates/paper-render/`, `crates/paper-app/` — agent running in a worktree — next: verify, review, merge.
 - B2: Force model revision — `crates/paper-flight/`, `crates/paper-cli/`, `docs/flight/README.md` — Fable agent running in a worktree — fixes the review findings; replaces the per-strip formulas for attached flow by a vortex lattice computed from the geometry (general for any folded shape: sweep, dihedral, winglets, keel); adds added mass; speeds up the simulation — next: verify, review, merge. Changes D10 and D11.
-- R2: Second research pass — three agents retry the failed downloads of notes 06, 07, 08 with a real browser and correct the notes — running — next: commit.
 
 ## Done
 
@@ -22,6 +21,7 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - 2026-12-09: Research notes 06 to 09 (aerodynamic data, paper structure, planes and throws, prior art), each with a table of proposed changes.
 - 2026-12-09: Browser test project `web-tests/` (Playwright: Firefox with WebGPU, Chromium for the WebGL2 path, phone profile). `trunk` installed.
 - 2026-12-09: M1 workstream B merged: flight core and `paper-cli` (validation table as tests, 2 rows ignored as known limits). Reviewed: no sign, frame or integrator bug.
+- 2026-12-09: Second research pass with a real browser corrected notes 06, 07 and 08 (Suzanne is folded from a portrait sheet; finite-wing drag at high angles; mesh hinge stiffness).
 - 2026-12-09: Interface design D18 (`docs/interface/`), M2 split into two steps in the roadmap.
 
 ## Next
