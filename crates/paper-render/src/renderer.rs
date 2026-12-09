@@ -136,7 +136,7 @@ impl VertexBuffer {
         VertexBuffer { buffer, count: items.len() as u32 }
     }
 
-    fn draw(&self, pass: &mut wgpu::RenderPass, vertices_per_instance: Option<u32>) {
+    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass, vertices_per_instance: Option<u32>) {
         if self.count == 0 {
             return;
         }
@@ -459,7 +459,7 @@ impl Renderer {
         Ok(crate::RgbaImage::new(width, height, pixels).expect("four bytes per pixel by construction"))
     }
 
-    fn draw(
+    pub(crate) fn draw(
         &mut self,
         gpu: &Gpu,
         scene: &Scene,

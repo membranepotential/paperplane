@@ -1,6 +1,8 @@
 #![doc = include_str!("../README.md")]
 
 mod camera;
+#[cfg(test)]
+mod frame_time_test;
 mod gpu;
 mod hall;
 mod image;

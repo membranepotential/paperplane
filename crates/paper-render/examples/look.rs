@@ -1,0 +1,161 @@
+//! Renders a fixed set of views without a window, for checking the look by
+//! eye: the flat packet, the shaped plane close up, the throw view, a plane
+//! far down the hall, a stack of many layers, and a phone-sized picture.
+//!
+//! ```sh
+//! cargo run --release -p paper-render --example look -- <folder>
+//! ```
+
+use std::path::{Path, PathBuf};
+
+use paper_fold::{FoldProgram, LineSpec, Orientation, Packet, PlaneGeometry, Shape, Up, fold, parse_program, shape};
+use paper_geom::{Angle, DVec2, DVec3};
+use paper_render::{Camera, Exaggeration, Gpu, OrbitCamera, PlacedPlane, Pose, Renderer, Scene};
+
+const FIELD_OF_VIEW: Angle = Angle::from_degrees(40.0);
+const EXAGGERATION: f64 = 4.0;
+
+fn program(file: &str) -> FoldProgram {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../paper-fold").join(file);
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    parse_program(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// The packet as it lies flat, front up, as the app shows it in the Fold step.
+fn flat(packet: &Packet) -> PlaneGeometry {
+    let corners = packet.facets().iter().flat_map(|facet| facet.packet_outline().vertices().to_vec());
+    let (min, max) = corners
+        .fold((DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY)), |(min, max), p| (min.min(p), max.max(p)));
+    let axis = LineSpec::Free { point: (min + max) / 2.0, direction: Angle::from_degrees(90.0) };
+    let flat = Shape { hinges: Vec::new(), bends: Vec::new(), orientation: Orientation { axis, up: Up::TowardViewer } };
+    shape(packet, &flat).expect("a packet lies flat")
+}
+
+/// Centre and radius of a sphere around the geometry, in the plane frame.
+fn bounds(geometry: &PlaneGeometry) -> (DVec3, f64) {
+    let mut points = geometry.panels().iter().flat_map(|panel| panel.outline().iter().copied());
+    let first = points.next().expect("a plane has panels");
+    let (min, max) = points.fold((first, first), |(min, max), p| (min.min(p), max.max(p)));
+    ((min + max) / 2.0, (max - min).length() / 2.0)
+}
+
+/// A camera that looks at `target` from `yaw` and `pitch` at `distance`, as
+/// the app's orbit camera does.
+fn orbit(target: DVec3, distance: f64, yaw: f64, pitch: f64) -> Camera {
+    let mut orbit = OrbitCamera::new(target, distance, Angle::from_degrees(yaw), Angle::from_degrees(pitch));
+    orbit.fov_y = FIELD_OF_VIEW;
+    orbit.camera()
+}
+
+/// The distance at which a sphere of `radius` fills the view of `aspect`.
+fn fit(radius: f64, aspect: f64) -> f64 {
+    let half_y = FIELD_OF_VIEW.radians() / 2.0;
+    let half_x = (half_y.tan() * aspect).atan();
+    radius / half_y.min(half_x).sin()
+}
+
+struct View<'a> {
+    name: &'a str,
+    geometry: &'a PlaneGeometry,
+    pose: Pose,
+    camera: Camera,
+    size: [u32; 2],
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let folder = PathBuf::from(std::env::args().nth(1).ok_or("usage: look <folder>")?);
+    std::fs::create_dir_all(&folder)?;
+    let gpu = pollster::block_on(Gpu::headless())?;
+    let info = gpu.adapter_info();
+    println!("adapter: {} ({:?})", info.name, info.backend);
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    let exaggeration = Exaggeration::new(EXAGGERATION).ok_or("bad factor")?;
+
+    let dart = program("presets/classic_dart.ron");
+    let dart_packet = fold(&dart)?;
+    let dart_flat = flat(&dart_packet);
+    let dart_shaped = shape(&dart_packet, &dart.shape)?;
+    let rolled = program("tests/corpus/dart_nose_rolled_six_times.ron");
+    let rolled_flat = flat(&fold(&rolled)?);
+    let accordion = program("tests/corpus/accordion_12.ron");
+    let accordion_shaped = paper_fold::build(&accordion)?;
+
+    let wide = [1280, 800];
+    let aspect = 1280.0 / 800.0;
+    let fold_spot = DVec3::new(1.2, 0.002, 0.0);
+    let shape_spot = DVec3::new(1.2, 0.7, 0.0);
+    let throw_spot = DVec3::new(0.0, 1.5, 0.25);
+    let (centre, radius) = bounds(&dart_flat);
+    let (shaped_centre, shaped_radius) = bounds(&dart_shaped);
+    let (rolled_centre, _) = bounds(&rolled_flat);
+    let (accordion_centre, accordion_radius) = bounds(&accordion_shaped);
+    let far = DVec3::new(60.0, 1.1, 0.4);
+
+    let views = [
+        View {
+            name: "fold",
+            geometry: &dart_flat,
+            pose: Pose::at(fold_spot),
+            camera: orbit(fold_spot + centre, fit(radius, aspect) * 1.2, 0.0, 58.0),
+            size: wide,
+        },
+        View {
+            name: "shape-close",
+            geometry: &dart_shaped,
+            pose: Pose::at(shape_spot),
+            camera: orbit(shape_spot + shaped_centre, fit(shaped_radius, aspect) * 0.75, -38.0, 22.0),
+            size: wide,
+        },
+        View {
+            name: "throw",
+            geometry: &dart_shaped,
+            pose: Pose::at(throw_spot),
+            camera: orbit(throw_spot + shaped_centre, fit(shaped_radius, aspect) * 2.6, 14.0, 9.0),
+            size: wide,
+        },
+        View {
+            name: "flight-60m",
+            geometry: &dart_shaped,
+            pose: Pose::at(far),
+            camera: Camera { eye: DVec3::new(-1.2, 1.7, -0.3), target: far, fov_y: FIELD_OF_VIEW },
+            size: wide,
+        },
+        View {
+            name: "flight-60m-chase",
+            geometry: &dart_shaped,
+            pose: Pose::at(far),
+            camera: orbit(far, 1.6, 20.0, 12.0),
+            size: wide,
+        },
+        View {
+            name: "stack-rolled-nose",
+            geometry: &rolled_flat,
+            pose: Pose::at(fold_spot),
+            camera: orbit(fold_spot + rolled_centre + DVec3::X * 0.1, 0.12, 30.0, 25.0),
+            size: wide,
+        },
+        View {
+            name: "stack-accordion",
+            geometry: &accordion_shaped,
+            pose: Pose::at(shape_spot),
+            camera: orbit(shape_spot + accordion_centre, fit(accordion_radius, aspect) * 0.9, -38.0, 22.0),
+            size: wide,
+        },
+        View {
+            name: "phone-throw",
+            geometry: &dart_shaped,
+            pose: Pose::at(throw_spot),
+            camera: orbit(throw_spot + shaped_centre, fit(shaped_radius, 390.0 / 844.0) * 2.6, 14.0, 9.0),
+            size: [780, 1688],
+        },
+    ];
+    for view in views {
+        let plane = PlacedPlane { geometry: view.geometry, pose: view.pose, exaggeration };
+        let scene = Scene { camera: view.camera, plane: Some(plane), overlay: &[] };
+        let image = renderer.render_to_image(&gpu, &scene, view.size)?;
+        let path = folder.join(format!("{}.png", view.name));
+        image.save_png(&path)?;
+        println!("{}", path.display());
+    }
+    Ok(())
+}

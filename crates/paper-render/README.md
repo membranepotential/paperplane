@@ -59,6 +59,12 @@ image.save_png(std::path::Path::new("plane.png"))?;
 
 `cargo run -p paper-app -- --screenshot <file.png>` does the same with the start view of the app.
 
+To check the look by eye, the example `look` renders a fixed set of views into a folder: the flat packet, the shaped plane close up, the throw view, a plane 60 m down the hall, stacks of many layers and a phone-sized picture:
+
+```sh
+cargo run --release -p paper-render --example look -- <folder>
+```
+
 Add overlay lines, for example a red line along the throw:
 
 ```rust
@@ -189,5 +195,6 @@ cd web-tests && pnpm exec playwright test tests/shaders.spec.ts
 | Unit tests in `mesh.rs`, `camera.rs`, `hall.rs`, `scene.rs` | The paper mesh, the camera math, the hall's geometry (every triangle faces outward and stays inside), the scene types |
 | `image_test.rs` | Renders the dart headless and checks the mean colour of the lit wing and of its shadow, with a tolerance for GPU differences. Skips with a message when there is no GPU adapter. |
 | `shader.rs` | The naga check of every linked shader, the generated constants file, and the linker |
+| `frame_time_test.rs` | Ignored by default. Draws two scenes 300 times each into an offscreen target and prints the mean time per frame: `cargo test --release -p paper-render frame_time -- --ignored --nocapture` (add `WGPU_BACKEND=gl` for OpenGL) |
 | Doc tests | The examples in this README |
 | `web-tests/tests/shaders.spec.ts` | Chromium's compiler on every linked shader, on its software adapter. It writes the shaders with `cargo run -p paper-render --example write_shaders -- <folder>`. |
