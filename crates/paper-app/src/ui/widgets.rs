@@ -9,7 +9,8 @@
 //! | Buttons | [`primary_button`], [`secondary_button`], [`tool_button`], [`icon_button`], [`menu_button`], [`toggle`] |
 //! | Values | [`labelled_slider`], [`inline_slider`], [`gauge`], [`time_slider`] |
 //! | Lists | [`list_row`], [`menu_item`], [`choice_list`], [`tabs`], [`step_control`], [`plane_card`] |
-//! | Dialogs | [`confirm_dialog`] |
+//! | Menus | [`dropdown`] with [`menu_item`] |
+//! | Dialogs | [`confirm_dialog`], [`info_dialog`], [`notice`] |
 //! | Drawings | [`graph_paper`] with [`Canvas`], [`axis_labels`], [`paint_mark`], [`paint_ghost`], [`magnifier`] with [`Lens`], and the pens of `ui::pen` |
 
 use std::ops::RangeInclusive;
@@ -933,6 +934,86 @@ pub fn choice_list(ui: &mut Ui, name: &'static str, at: Pos2, title: &str, label
             choice
         })
     });
+    registry::record_surface(ui.ctx(), shown.response.rect);
+    shown.inner.inner
+}
+
+/// A menu that drops down from `under`, the button that opened it, with its
+/// right edges flush with the button's. Call it every frame while it is
+/// open; `contents` draws the entries with [`menu_item`]. Returns what
+/// `contents` returns, and whether the player pressed beside the menu and
+/// its button, which closes it.
+pub fn dropdown<R>(ui: &mut Ui, name: &'static str, under: Rect, contents: impl FnOnce(&mut Ui) -> R) -> (R, bool) {
+    let shown = floating(name, Order::Foreground).pivot(Align2::RIGHT_TOP).fixed_pos(under.right_bottom()).show(
+        ui.ctx(),
+        |ui| {
+            paper_frame().inner_margin(theme::SPACE_1).show(ui, |ui| {
+                ui.set_width(theme::MENU_WIDTH);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                contents(ui)
+            })
+        },
+    );
+    let menu = shown.response.rect;
+    registry::record_surface(ui.ctx(), menu);
+    let beside = ui.input(|input| {
+        input.pointer.any_pressed()
+            && input.pointer.press_origin().is_some_and(|at| !menu.contains(at) && !under.contains(at))
+    });
+    (shown.inner.inner, beside)
+}
+
+/// A card in the middle of the window with a title, any content and one
+/// button that closes it, such as the About panel. Everything behind it is
+/// dimmed and takes no input. Escape and a click beside the card close it
+/// too. Returns true in the frame the player closes it. Test name of the
+/// button: `<name>-close`.
+pub fn info_dialog(ui: &mut Ui, name: &'static str, title: &str, close: &str, contents: impl FnOnce(&mut Ui)) -> bool {
+    let metrics = metrics(ui);
+    let screen = ui.ctx().content_rect();
+    let width = theme::CARD_WIDTH.min(screen.width() - 4.0 * theme::SPACE_4);
+    let id = Id::unique(name);
+    let area = egui::Modal::default_area(id).fade_in(false);
+    let modal = egui::Modal::new(id).area(area).backdrop_color(theme::BACKDROP_DIM).frame(paper_frame());
+    let shown = modal.show(ui.ctx(), |ui| {
+        ui.set_width(width);
+        // Leave room for the title, the button and the margins.
+        let body = (screen.height() - 6.0 * theme::SPACE_6 - 2.0 * metrics.control_height).max(metrics.control_height);
+        panel_title(ui, title);
+        egui::ScrollArea::vertical().id_salt(name).max_height(body).auto_shrink([false, false]).show(ui, contents);
+        ui.add_space(theme::SPACE_2);
+        let size = Vec2::new(ui.available_width(), metrics.control_height);
+        button(ui, TestId::prefixed(name, "close"), close, Look::Primary, true, size).clicked()
+    });
+    registry::record_surface(ui.ctx(), shown.response.rect);
+    shown.inner || shown.should_close()
+}
+
+/// One calm line over the top of `within` that the player can dismiss, such
+/// as the warning that the browser draws without the graphics card. Returns
+/// true in the frame the player dismisses it. Test names: `<name>` for the
+/// line, `<name>-dismiss` for its button.
+pub fn notice(ui: &mut Ui, name: &'static str, within: Rect, text: &str, dismiss: &str) -> bool {
+    let metrics = metrics(ui);
+    let room = within.shrink(theme::SPACE_2);
+    let shown =
+        floating(name, Order::Middle).pivot(Align2::CENTER_TOP).fixed_pos(room.center_top()).show(ui.ctx(), |ui| {
+            paper_frame().inner_margin(theme::SPACE_2).show(ui, |ui| {
+                ui.set_width(room.width().min(2.0 * theme::CARD_WIDTH) - 2.0 * theme::SPACE_2);
+                ui.horizontal(|ui| {
+                    let font = FontId::proportional(theme::TEXT_BODY);
+                    let label = ui.painter().layout_no_wrap(dismiss.to_owned(), font, theme::INK);
+                    let button_width = label.size().x + 2.0 * metrics.button_padding;
+                    let text_width = (ui.available_width() - button_width - theme::SPACE_2).max(0.0);
+                    ui.allocate_ui(Vec2::new(text_width, 0.0), |ui| note(ui, text));
+                    let size = Vec2::new(button_width, metrics.control_height);
+                    button(ui, TestId::prefixed(name, "dismiss"), dismiss, Look::Tool { selected: false }, true, size)
+                        .clicked()
+                })
+                .inner
+            })
+        });
+    registry::record_rect(ui, TestId::new(name), shown.response.rect);
     registry::record_surface(ui.ctx(), shown.response.rect);
     shown.inner.inner
 }

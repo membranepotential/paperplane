@@ -28,6 +28,12 @@ fn phone(scale: f32) -> Headless {
     Headless::new(PHONE[0], PHONE[1]).scale(scale).touch(true)
 }
 
+/// Opens the gallery through the menu in the top bar.
+fn open_gallery(app: &mut Headless) {
+    app.click("app-menu").expect("the top bar has the menu");
+    app.click("menu-gallery").expect("the menu offers the gallery");
+}
+
 fn in_gallery(app: &Headless) -> bool {
     matches!(app.core().app().stage(), Stage::Gallery)
 }
@@ -38,7 +44,11 @@ fn the_program_starts_in_the_gallery_and_a_plane_opens_in_the_fold_step() {
     assert!(in_gallery(&app));
     assert_eq!(app.step(), None);
     assert!(!app.is_visible("view"), "the gallery covers the 3D view");
-    assert!(!app.is_visible("plane-menu"), "the gallery needs no way to itself");
+    app.click("app-menu").expect("the gallery has the menu");
+    assert!(app.is_visible("menu-about"));
+    assert!(!app.is_visible("menu-gallery"), "the gallery needs no way to itself");
+    app.click("app-menu").expect("a second click closes the menu");
+    assert!(!app.is_visible("menu-about"));
     for origin in Origin::all() {
         let name = origin.id();
         assert!(app.is_visible(&format!("plane-{name}")), "{name} is listed");
@@ -51,16 +61,16 @@ fn the_program_starts_in_the_gallery_and_a_plane_opens_in_the_fold_step() {
 }
 
 #[test]
-fn the_plane_button_opens_the_gallery_and_the_step_control_leaves_it() {
+fn the_menu_opens_the_gallery_and_the_step_control_leaves_it() {
     let mut app = desktop();
     app.click("step-shape").expect("the step control shows");
-    app.click("plane-menu").expect("the plane button shows");
+    open_gallery(&mut app);
     assert!(in_gallery(&app));
     assert_eq!(app.core().app().plane.source().unchanged_origin(), Some(DART), "the plane stays until one is chosen");
     app.click("step-throw").expect("the gallery keeps the step control");
     assert_eq!(app.step(), Some(Step::Throw), "back to the plane that was open");
 
-    app.click("plane-menu").expect("the plane button shows");
+    open_gallery(&mut app);
     app.click("plane-classic_dart").expect("the gallery lists the dart");
     assert_eq!(app.step(), Some(Step::Fold), "a chosen plane opens in the Fold step");
 }
@@ -71,7 +81,8 @@ fn the_gallery_works_on_a_phone() {
     assert!(app.is_visible("plane-classic_dart"));
     app.tap("plane-classic_dart").expect("the gallery lists the dart");
     assert_eq!(app.step(), Some(Step::Fold));
-    app.tap("plane-menu").expect("the phone's top bar has the plane button");
+    app.tap("app-menu").expect("the phone's top bar has the menu");
+    app.tap("menu-gallery").expect("the menu offers the gallery");
     assert!(in_gallery(&app));
 }
 
@@ -135,7 +146,7 @@ fn the_name_of_a_changed_plane_says_so() {
     app.core_mut().app_mut().plane.set_program(program);
     app.advance(0.1);
     assert!(app.shows_text("Classic dart, changed"), "{:?}", app.texts());
-    app.click("plane-menu").expect("the plane button shows");
+    open_gallery(&mut app);
     let marked = app.core().app().plane.source().unchanged_origin();
     assert_eq!(marked, None, "the gallery marks no entry as the open plane");
     let dart = DART.program();
@@ -189,7 +200,7 @@ fn the_steps_list_the_buttons_and_the_arrow_keys_walk_through_the_folds() {
     app.click("step-fold").expect("back");
     assert_eq!(progress(&app), Progress::After(3), "the walk is kept while shaping");
 
-    app.click("plane-menu").expect("the plane button shows");
+    open_gallery(&mut app);
     app.click("plane-classic_dart").expect("the gallery lists the dart");
     assert_eq!(progress(&app), Progress::Finished, "a plane from the gallery shows finished");
 }
@@ -397,4 +408,104 @@ fn an_idle_window_sleeps() {
         "nothing moves, so no frame is due: {:?}",
         app.repaint_after()
     );
+}
+
+/// The camera turns with the first point of a drag on the view: egui waits
+/// 6 points before it calls a press a drag, which swallowed the start of
+/// every turn. Buttons keep that threshold, so a shaky click still clicks.
+#[test]
+fn a_drag_on_the_view_turns_the_camera_at_once_and_buttons_keep_their_click() {
+    let mut app = desktop();
+    let view = app.control("view").expect("the view shows").rect.center();
+    let before = app.camera().expect("a frame ran").eye;
+    app.drag(view, view + Vec2::new(4.0, 0.0));
+    let after_short = app.camera().expect("a frame ran").eye;
+    assert!(before.distance(after_short) > 1e-3, "a drag of 4 points turns the camera");
+    app.drag(view, view + Vec2::new(4.0, 0.0));
+    let after_second = app.camera().expect("a frame ran").eye;
+    let (first, second) = (before.distance(after_short), after_short.distance(after_second));
+    assert!((first - second).abs() < 0.1 * first, "each drag turns by its whole path: {first} and {second}");
+
+    let shape = app.control("step-shape").expect("the step control shows").rect.center();
+    app.drag(shape, shape + Vec2::new(3.0, 0.0));
+    assert_eq!(app.step(), Some(Step::Shape), "a press that moves 3 points on a button is a click");
+}
+
+/// The Fold step takes place at the workbench, with the packet on the
+/// cutting mat and the camera on it; Shape and Throw in the hall.
+#[test]
+fn the_fold_step_is_at_the_workbench_and_the_others_in_the_hall() {
+    use paper_render::Setting;
+    let mut app = desktop();
+    let scene = app.scene().expect("a frame ran");
+    assert_eq!(scene.setting, Setting::Workbench);
+    let mat = Setting::Workbench.work_surface().expect("the bench has a mat");
+    let paper = scene.paper.as_ref().expect("the packet shows").pose.translation;
+    assert!((paper - mat).length() < 0.01, "the packet lies on the mat: {paper} and {mat}");
+    let target = app.camera().expect("a frame ran").target;
+    assert!(target.distance(mat) < 0.2, "the camera looks at the mat: {target}");
+    for step in ["step-shape", "step-throw"] {
+        app.click(step).expect("the step control shows");
+        assert_eq!(app.scene().expect("a frame ran").setting, Setting::Hall, "{step}");
+    }
+    app.click("step-fold").expect("the step control shows");
+    assert_eq!(app.scene().expect("a frame ran").setting, Setting::Workbench);
+}
+
+mod graphics {
+    use paper_app::graphics::{Api, Graphics};
+    use paper_app::ui::text;
+
+    use super::*;
+
+    fn software() -> Graphics {
+        Graphics { api: Api::WebGl2, adapter: "SwiftShader Device (Subzero)".to_owned(), software: true }
+    }
+
+    fn hardware() -> Graphics {
+        Graphics { api: Api::WebGpu, adapter: "NVIDIA GeForce GTX 1650".to_owned(), software: false }
+    }
+
+    fn shows(app: &Headless, part: &str) -> bool {
+        app.texts().iter().any(|shown| shown.text.contains(part))
+    }
+
+    #[test]
+    fn a_software_renderer_brings_a_warning_the_player_can_dismiss() {
+        for mut app in [desktop(), phone(3.0), Headless::start(DESKTOP[0], DESKTOP[1])] {
+            assert!(!app.is_visible("software-warning"), "no warning before the GPU is known");
+            app.core_mut().set_graphics(software());
+            app.advance(0.1);
+            assert!(app.is_visible("software-warning"));
+            assert!(shows(&app, "without the graphics card"), "{:?}", app.texts());
+            if app.core().layout().expect("a frame ran").form == Form::Narrow {
+                app.tap("software-warning-dismiss").expect("the warning can be dismissed");
+            } else {
+                app.click("software-warning-dismiss").expect("the warning can be dismissed");
+            }
+            assert!(!app.is_visible("software-warning"));
+        }
+        let mut app = desktop();
+        app.core_mut().set_graphics(hardware());
+        app.advance(0.1);
+        assert!(!app.is_visible("software-warning"), "a graphics card brings no warning");
+    }
+
+    #[test]
+    fn the_about_panel_names_the_program_the_adapter_and_the_font() {
+        let mut app = desktop();
+        app.core_mut().set_graphics(hardware());
+        app.click("app-menu").expect("the top bar has the menu");
+        app.click("menu-about").expect("the menu offers About");
+        assert!(!app.is_visible("menu-about"), "the menu closes");
+        assert!(shows(&app, &text::name_and_version()));
+        assert!(shows(&app, "Draws with WebGPU on NVIDIA GeForce GTX 1650."), "{:?}", app.texts());
+        assert!(shows(&app, "Copyright 2012 The B612 Project Authors"), "the licence's own notice");
+        assert!(shows(&app, "SIL Open Font License 1.1"));
+        // The panel measures its scrolling text in its first frames.
+        app.advance(0.1);
+        app.click("about-close").expect("the panel closes");
+        assert!(!app.is_visible("about-close"));
+        assert_eq!(app.step(), Some(Step::Fold), "About changes nothing else");
+    }
 }

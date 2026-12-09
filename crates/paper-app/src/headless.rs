@@ -378,6 +378,7 @@ impl Headless {
             pixels_per_point: frame.ui.pixels_per_point,
         };
         let (gpu, renderer) = self.gpu.as_mut().expect("opened above");
+        renderer.set_setting(frame.scene.setting);
         let image = renderer.render_frame_to_image(gpu, &frame.scene.scene(), frame.scene.view_rect, size, Some(ui))?;
         Ok(image)
     }

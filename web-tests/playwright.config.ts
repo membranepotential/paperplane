@@ -14,6 +14,14 @@ export const APP_PORT = 4174;
 export const HAS_WEB_BUILD = existsSync(fileURLToPath(new URL("../dist/index.html", import.meta.url)));
 
 /**
+ * What a profile promises: the graphics API the program must end up on, and
+ * whether it draws on a graphics card or, on purpose, in software. The tests
+ * read it as `testInfo.project.metadata` and fail when the browser breaks the
+ * promise (`tests/gpu.spec.ts`).
+ */
+export type Profile = { backend: "webgpu" | "webgl2"; adapter: "gpu" | "software" };
+
+/**
  * Firefox ships WebGPU on Linux behind two settings. The first switches it on,
  * the second accepts GPU drivers that Firefox has not approved yet.
  */
@@ -22,9 +30,33 @@ const firefoxWebGpuPrefs = {
   "gfx.webgpu.ignore-blocklist": true,
 };
 
+/**
+ * Headless Chromium draws WebGL with SwiftShader, on the processor, unless
+ * ANGLE is told to use Vulkan; then it draws on the graphics card that
+ * Vulkan offers. Measured on Linux with an NVIDIA GTX 1650 (see the README).
+ */
+const chromiumGpu = ["--use-angle=vulkan"];
+/**
+ * WebGPU on the graphics card in headless Chromium on Linux: WebGPU is behind
+ * a flag there, and needs Chromium's own Vulkan. `VulkanFromANGLE` lets
+ * Chromium share its Vulkan with ANGLE; without it WebGL is gone.
+ */
+const chromiumWebGpu = [...chromiumGpu, "--enable-features=Vulkan,VulkanFromANGLE", "--enable-unsafe-webgpu"];
+
+/**
+ * Timeouts per test. Each is an upper bound for a loaded machine, never a
+ * wait: tests poll until the program is done. Software rendering draws
+ * a frame of the program in about a second when other work shares the CPU.
+ */
+const GPU_TIMEOUT = 90_000;
+const SOFTWARE_TIMEOUT = 240_000;
+
 export default defineConfig({
   testDir: "tests",
   fullyParallel: true,
+  // Every browser of the app tests starts a GPU process and a renderer; more
+  // than four at a time only queue for the CPU on a loaded machine.
+  workers: 4,
   reporter: [["list"]],
   use: {
     baseURL: `http://localhost:${PORT}`,
@@ -36,6 +68,8 @@ export default defineConfig({
       command: `python3 -m http.server ${PORT} --directory static`,
       url: `http://localhost:${PORT}/probe.html`,
       reuseExistingServer: true,
+      stdout: "ignore",
+      stderr: "ignore",
     },
     ...(HAS_WEB_BUILD
       ? [
@@ -43,33 +77,53 @@ export default defineConfig({
             command: `python3 -m http.server ${APP_PORT} --directory ../dist`,
             url: `http://localhost:${APP_PORT}/index.html`,
             reuseExistingServer: true,
+            stdout: "ignore" as const,
+            stderr: "ignore" as const,
           },
         ]
       : []),
   ],
   projects: [
     {
-      // WebGPU on the real GPU. The main browser target on Linux.
-      name: "firefox-webgpu",
-      use: { ...devices["Desktop Firefox"], launchOptions: { firefoxUserPrefs: firefoxWebGpuPrefs } },
-    },
-    {
-      // Chromium as Playwright starts it: the path that must fall back to WebGL2.
-      name: "chromium-default",
+      // On purpose without the graphics card: Chromium as Playwright starts
+      // it draws with SwiftShader on the processor, as a machine without a
+      // usable GPU does. The program must still start, warn the player and
+      // work; only the tests tagged @software run here, one at a time. First
+      // in the list, so that its slow tests start first.
+      name: "chromium-software",
+      timeout: SOFTWARE_TIMEOUT,
+      grep: /@software/,
+      workers: 1,
+      metadata: { backend: "webgl2", adapter: "software" } satisfies Profile,
       use: { ...devices["Desktop Chrome"] },
     },
     {
-      // Chromium with WebGPU on the real GPU, as in a browser started with these flags.
-      name: "chromium-webgpu",
-      use: {
-        ...devices["Desktop Chrome"],
-        launchOptions: { args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan"] },
-      },
+      // WebGPU on the graphics card. The main browser target on Linux.
+      name: "firefox-webgpu",
+      timeout: GPU_TIMEOUT,
+      metadata: { backend: "webgpu", adapter: "gpu" } satisfies Profile,
+      use: { ...devices["Desktop Firefox"], launchOptions: { firefoxUserPrefs: firefoxWebGpuPrefs } },
     },
     {
-      // A phone: small screen, touch input.
+      // Chromium without WebGPU: the program's WebGL2 path, on the graphics card.
+      name: "chromium-webgl2",
+      timeout: GPU_TIMEOUT,
+      metadata: { backend: "webgl2", adapter: "gpu" } satisfies Profile,
+      use: { ...devices["Desktop Chrome"], launchOptions: { args: chromiumGpu } },
+    },
+    {
+      // Chromium with WebGPU on the graphics card. Its WGSL compiler checks every shader too.
+      name: "chromium-webgpu",
+      timeout: GPU_TIMEOUT,
+      metadata: { backend: "webgpu", adapter: "gpu" } satisfies Profile,
+      use: { ...devices["Desktop Chrome"], launchOptions: { args: chromiumWebGpu } },
+    },
+    {
+      // A phone: small screen, touch input, WebGL2 on the graphics card.
       name: "phone",
-      use: { ...devices["Pixel 7"] },
+      timeout: GPU_TIMEOUT,
+      metadata: { backend: "webgl2", adapter: "gpu" } satisfies Profile,
+      use: { ...devices["Pixel 7"], launchOptions: { args: chromiumGpu } },
     },
   ],
 });

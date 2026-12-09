@@ -6,6 +6,7 @@ pub mod fold_stage;
 pub mod gallery;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod golden;
+pub mod graphics;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod headless;
 pub mod pictures;

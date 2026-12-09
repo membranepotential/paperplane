@@ -26,7 +26,8 @@ The core holds the whole program and knows no window and no clock. Each frame it
 
 | Module | What it holds |
 |---|---|
-| `core` | `Core`: application state plus the shell's own state (camera offset, sheet), and `frame`, which runs one frame: layout, top bar, sheet, the open screen, and the scene made from what the screen returns. |
+| `core` | `Core`: application state plus the shell's own state (camera offset, sheet, menu, About panel, the software warning), and `frame`, which runs one frame: layout, top bar, sheet, the open screen, and the scene made from what the screen returns, in the setting of the step. |
+| `graphics` | `Graphics`: the graphics API and adapter the program draws with, in words a player reads, and whether the adapter is a software renderer. |
 | `state` | `App`, `Step` (Fold, Shape, Throw) and `Stage` (the gallery or a step). Throw opens only with a `FlightReady` plane. Says what moving between screens does to their state. |
 | `screen` | The contract between the shell and the screens: `ScreenFrame` in, `ScreenOutput` out; `GalleryFrame` and `GalleryOutput` for the gallery. See [Screens](#screens). |
 | `plane` | `Plane`: the fold program, the only stored state of a plane (D6), and everything derived from it: the packet after each step, flat panels, the shaped plane. `Origin` (a gallery entry) and `Source` (where the plane came from, and whether the player has changed it since). |
@@ -99,9 +100,9 @@ The shell stores `GalleryState`, `FoldState`, `ThrowState` and `ThrowStage` and 
 
 | Field | Meaning |
 |---|---|
-| `scene.paper` | The paper in the hall: `Placed { geometry: Arc<PlaneGeometry>, pose }`. The plane's own geometry (`Plane::flat_after`, `FlightReady::geometry`) is shared without a copy; a geometry the screen computed for this frame, such as one frame of a fold animation, goes in with `Arc::new`. `None` shows the empty hall. |
+| `scene.paper` | The paper in the hall, or in the Fold step on the workbench (see [The workbench](#the-workbench)): `Placed { geometry: Arc<PlaneGeometry>, pose }`. The plane's own geometry (`Plane::flat_after`, `FlightReady::geometry`) is shared without a copy; a geometry the screen computed for this frame, such as one frame of a fold animation, goes in with `Arc::new`. `None` shows the empty hall. |
 | `scene.ghost` | A flap where a fold would put it: convex outlines in the world, `GhostTone::Allowed` or `Refused`. |
-| `scene.lines` | Lines in the world, each with a pen of `ui::pen`: fold lines, the outline of a facet in the way, the throw arc, the trail, force arrows. `SceneContent::polyline`, `outline` and `arrow` add them. The shell draws them in the theme's colours and cuts dashed pens into dashes of the same length on screen at any distance. |
+| `scene.lines` | Lines in the world, each with a pen of `ui::pen`: fold lines, the outline of a facet in the way, the throw arc, the trail, force arrows. `SceneContent::polyline`, `outline` and `arrow` add them. The shell draws them in the theme's colours with the renderer's line patterns (`paper_render::LinePattern`): a pen with `Dash::Dashed` (valley) draws dashed, one with `Dash::DashDot` (mountain) dash-dot with round dots; the dashes are as long on screen as the pen's dashes in a drawing, at any distance. |
 | `scene.marks` | Dots on world points: `MarkKind::Landmark` and `MarkKind::SnapTarget`. |
 | `camera` | `CameraRequest::Orbit(Orbit { subject, yaw, pitch, room })`: the shell's orbit camera frames `subject` and the player turns, zooms and moves it; the player's changes last while the same step stays open, also when the subject moves, so an orbit around a flying plane is a chase camera. `CameraRequest::Set(Camera)`: a camera the screen places itself, such as a side view; the player cannot turn it. |
 | `pointer` | `Pointer::Camera` leaves this frame's pointer input on the view to the orbit camera. `Pointer::Screen` says the screen used it, for example to drag a corner of the sheet; the camera then stays still. |
@@ -150,6 +151,10 @@ A screen may not:
 The shell promises: `show` runs exactly once per frame while the screen is open and never otherwise; the areas do not overlap each other or the top bar; every panel, bar and floating widget takes the pointer from the 3D view behind it; `frame.view.projection` is the camera of the picture the player sees.
 
 Two rules of input hold for every control: a press that ends on the control it began on is a click however long it lasted, so no control can give a long press a meaning of its own; and a touch the system cancels counts as lifted, never as still down.
+
+#### The workbench
+
+The Fold step takes place at the workbench behind the throw line (`Setting::Workbench` of `paper-render`), Shape and Throw in the hall. A screen does not need to know: it lays flat paper on the floor around `screen::WORK_SPOT`, and the shell shows that spot of the floor on the bench's cutting mat. The shell moves the paper, ghost, lines, marks and camera that the screen returns by the same distance, and hands the screen a projection in the screen's own frame, so `frame.view.ray(pos).hit_plane(point, DVec3::Y)` still finds the paper at height 0. The setting changes in the frame after the step does, as a cut: a cross-fade would need two scenes drawn at once, which the renderer does not offer, and D18 has no fades.
 
 #### Time and drawing again
 
@@ -278,7 +283,7 @@ Options:
 |---|---|---|
 | `--screenshot` | `--screenshot fold.png` | Uses the headless runner. If the plane cannot be read, folded or shaped, the picture shows why, the reason goes to stderr, and the exit code is 1. |
 | `--step` | `--step throw` | A plane that cannot be thrown opens in the Shape step instead. |
-| `--plane` | `--plane blank_sheet` | The names are the ids of the presets of `paper-fold`, and `blank_sheet`; `--planes` lists them. The last of `--plane` and `--program` wins. |
+| `--plane` | `--plane blank_sheet` | The names are the ids of the presets of `paper-fold`, and `blank_sheet`; `--planes` lists them. Hyphens work as well as underscores: `classic-dart` is `classic_dart`. The last of `--plane` and `--program` wins. |
 | `--program` | `--program crates/paper-fold/presets/classic_dart.ron` | The file format is described in the `paper-fold` README. |
 | `--size` | `--size 390x844` | In points, each side from 1 to 8192. Below 720 points wide the narrow layout opens. |
 | `--scale` | `--scale 2` | 0.5 to 4. For screenshots; a window takes the screen's ratio. A screenshot may have at most 8192 pixels a side and 4096 by 4096 pixels in all (size times scale); a larger one is refused with a message. |
@@ -306,13 +311,15 @@ The page uses WebGPU where the browser offers it on a real GPU and WebGL2 otherw
 | `?backend=webgpu` | Use WebGPU even on a CPU fallback adapter. For tests of the WebGPU path. |
 | `?backend=webgl2` | Use WebGL2 even where WebGPU works. |
 
+The font B612 is under the SIL Open Font License 1.1, whose condition 2 asks that every copy of a program that bundles the font contains the copyright notice and the licence. The program compiles both in and shows them in the About panel; the web build also serves `OFL.txt` next to the program (`index.html` copies it into `dist/`).
+
 The page fills the visible part of the window (`100dvh`), keeps controls out of notches and rounded corners (`viewport-fit=cover` and the safe-area insets), and draws one canvas pixel per device pixel.
 
 ### Controls
 
 | Input | On the 3D view | Elsewhere |
 |---|---|---|
-| Mouse drag | Turns the view around the object. | Moves a slider. |
+| Mouse drag | Turns the view around the object, from the first point the pointer moves. | Moves a slider. A press that moves less than 6 points on a button still clicks it. |
 | Mouse wheel | Zooms. | Scrolls a panel. |
 | One finger | Turns the view. | Taps a control; drags the sheet's grip up or down. |
 | Two fingers | Pinch zooms, moving both moves the view. | |
@@ -321,7 +328,14 @@ The page fills the visible part of the window (`100dvh`), keeps controls out of 
 
 Panels, bars and the sheet take the pointer from the view, so a drag on them never turns the camera. Each step starts with a framing that shows its object whole, beside the panels; turning and zooming start fresh when a step is entered. Ctrl with plus or minus does not scale the interface; in the browser it zooms the page, which the program follows as a new pixel ratio.
 
-The program starts in the plane gallery. Choosing a plane opens it in the Fold step; the plane button at the right of the top bar opens the gallery again.
+The program starts in the plane gallery. Choosing a plane opens it in the Fold step. The menu at the right of the top bar opens the gallery again ("Choose a plane") and the About panel ("About Paperplane"): the program's name and version, the graphics API and adapter it draws with, and the credits with the font's notice and licence. On a desktop the menu's button shows the name of the plane being built.
+
+Two points of D18's wording, decided here for the shell (2026-12-09):
+
+- **On a phone undo and redo sit in the top bar**, between the steps and the menu, as the fold screen's two buttons. D18's "the top bar keeps only the three steps and a menu" therefore reads "the three steps, the screen's buttons and a menu".
+- **The step control drops its numbers when the cells get narrow.** It shows "1  Fold" while every cell has room for that label in bold, and "Fold" otherwise, as on a phone whose top bar also holds undo and redo. The order of the cells still shows the sequence.
+
+When the program draws without a graphics card (SwiftShader, llvmpipe, a fallback adapter), one line over the top of the view says so and what to try; "Dismiss" hides it until the program starts again.
 
 On a phone the side panels become one sheet at the bottom. Tap the grip or a tab to open it; tap the open tab or drag the grip down to close it. On a phone held sideways the sheet hangs from the top bar at the right, beside the view: drag its grip down to open it and up to close it.
 
@@ -332,7 +346,10 @@ Every control registers a stable name and its rectangle each frame. The headless
 | Name | Control |
 |---|---|
 | `step-fold`, `step-shape`, `step-throw` | The three-step control. |
-| `plane-menu` | The plane button in the top bar, which opens the gallery. |
+| `app-menu` | The menu button at the right of the top bar. |
+| `menu-gallery`, `menu-about` | The menu's entries "Choose a plane" (not in the gallery) and "About Paperplane". |
+| `about-close` | The button that closes the About panel. |
+| `software-warning`, `software-warning-dismiss` | The line that warns of a software renderer, and its button. |
 | `plane-<name>` | A plane in the gallery, such as `plane-classic_dart`. |
 | `view` | The 3D view. Not there in the gallery. |
 | `sheet-grip`, `sheet-body`, `tab-<name>` | The sheet of the narrow layout: grip, open body, tabs (`tab-steps`, `tab-pattern`, `tab-balance`, `tab-throw`, `tab-flight`). |
@@ -350,6 +367,10 @@ Every control registers a stable name and its rectangle each frame. The headless
 |---|---|
 | `ready` | `true` once the first frame is drawn. |
 | `backend` | `"webgpu"` or `"webgl2"`. |
+| `adapter` | The graphics adapter's name, such as `"NVIDIA GeForce GTX 1650"`. Chromium's WebGPU gives only vendor and architecture, such as `"NVIDIA Turing"`; `""` where the browser tells nothing. |
+| `software` | Whether the adapter draws on the processor: SwiftShader, llvmpipe, a fallback adapter. |
+| `softwareWarning` | Whether the warning line about a software renderer shows. |
+| `frameTime` | The mean time of the program's own draw over the last 30 frames, in milliseconds: the core's frame, the renderer's commands and handing them to the browser. The GPU's work runs after that and is not in it. `null` before the first frame. |
 | `screen` | `"gallery"`, `"fold"`, `"shape"` or `"throw"`. |
 | `step` | `"fold"`, `"shape"` or `"throw"`; `null` in the gallery. |
 | `layout` | `"wide"` or `"narrow"`. |
@@ -375,7 +396,7 @@ PAPERPLANE_UPDATE_SNAPSHOTS=1 cargo test -p paper-app      # rewrite every refer
 | `core/tests.rs` | The core fed by hand: safe-area insets move the layout once; layout, view rectangle and projection agree with what the renderer draws; the keyboard does not zoom the interface; the time step is cut. |
 | `ui/widgets/tests.rs` | Each widget in a bare egui context: what it draws (text, font, colour, place) and what it answers to a click. |
 | `probe/tests.rs` | The screen contract, with the test-only screen `probe`: own geometry and camera, animation and sleep afterwards, one call per frame, the top-bar button on a desktop and on phones, requests, lines and dashes, the orbit camera following a subject, the pointer taken by the screen, dialog, floating widgets, the replay bar. |
-| `tests/shell.rs` | The gallery and the plane button, steps, the name of a changed plane, an unreadable file, Throw closed for a broken plane, the walk through the steps, undo and redo in the top bar, layouts on resize, the sheet upright and sideways, controls outside notch and home bar, camera gestures, a cancelled touch, an idle window sleeps. |
+| `tests/shell.rs` | The gallery and the menu, the About panel, the warning for a software adapter (and none for a graphics card), the workbench in the Fold step and the hall in the others, a drag that turns the camera at once while buttons keep their click, steps, the name of a changed plane, an unreadable file, Throw closed for a broken plane, the walk through the steps, undo and redo in the top bar, layouts on resize, the sheet upright and sideways, controls outside notch and home bar, camera gestures, a cancelled touch, an idle window sleeps. |
 | `tests/snapshots.rs` | The gallery and each step on a desktop (1280 by 800) and a phone (390 by 844 at 2 pixels per point), the open sheet upright and sideways, a phone with a notch, a plane that does not fold. |
 | A test of this README | The options section above equals `paperplane --help`. |
 

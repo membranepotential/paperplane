@@ -8,12 +8,72 @@
 
 use paper_fold::{BuildError, FoldError, FoldFailure, ShapeError};
 
+use crate::graphics::Graphics;
 use crate::plane::{Origin, Source, Start};
 use crate::state::Step;
 use crate::ui::widgets::Unit;
 
 pub const APP_NAME: &str = "Paperplane";
 pub const GALLERY: &str = "Choose a plane";
+pub const MENU: &str = "Menu";
+pub const ABOUT: &str = "About Paperplane";
+pub const CLOSE: &str = "Close";
+pub const DISMISS: &str = "Dismiss";
+pub const CREDITS: &str = "Credits";
+
+/// The program's name and version, such as "Paperplane 0.1.0".
+pub fn name_and_version() -> String {
+    format!("{APP_NAME} {}", env!("CARGO_PKG_VERSION"))
+}
+
+/// What the program draws with, such as "Draws with WebGPU on NVIDIA GeForce
+/// GTX 1650." `None` before the graphics adapter is connected.
+pub fn draws_with(graphics: Option<&Graphics>) -> String {
+    match graphics {
+        None => "Connecting to the graphics adapter.".to_owned(),
+        Some(Graphics { api, adapter, software }) => {
+            let on = if adapter.is_empty() { String::new() } else { format!(" on {adapter}") };
+            let without = if *software { ", without the graphics card" } else { "" };
+            format!("Draws with {}{on}{without}.", api.name())
+        }
+    }
+}
+
+/// The credit for the font. The SIL Open Font License 1.1 asks that every
+/// copy of a program that bundles the font carries the copyright notice and
+/// the licence; the About panel shows both, the licence in full on request.
+pub const FONT_CREDIT: &str = "Text is set in B612, copyright 2012 The B612 Project Authors \
+    (https://github.com/polarsys/b612), used under the SIL Open Font License 1.1.";
+/// Where the full licence text is.
+pub const FONT_LICENCE_WHERE: &str = "The licence follows in full. The web version also serves it as OFL.txt, \
+    and the source code keeps it beside the font files.";
+/// The full text of the font's licence, as it ships with the font.
+const FONT_LICENCE: &str = include_str!("../../assets/fonts/OFL.txt");
+
+/// The font's licence as paragraphs that wrap to the panel's width: the
+/// file breaks its lines at 70 characters and underlines headings with
+/// dashes, which a narrow panel would break up again.
+pub fn font_licence() -> impl Iterator<Item = String> {
+    FONT_LICENCE.split("\n\n").filter_map(|paragraph| {
+        let lines: Vec<&str> = paragraph
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.chars().all(|c| c == '-'))
+            .collect();
+        (!lines.is_empty()).then(|| lines.join(" "))
+    })
+}
+
+/// The warning line for a software renderer: what it means and what to try.
+pub fn software_warning() -> &'static str {
+    if cfg!(target_arch = "wasm32") {
+        "Your browser draws without the graphics card, so the picture may stutter. \
+         Turn on hardware acceleration in the browser's settings, or try another browser."
+    } else {
+        "Paperplane draws without the graphics card here, so the picture may stutter. \
+         Installing the graphics card's driver usually helps."
+    }
+}
 pub const SHEET_GRIP: &str = "Show or hide the panels";
 pub const TICK: &str = "✓";
 pub const PLAY: &str = "Play";
