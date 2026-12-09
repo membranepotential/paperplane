@@ -21,20 +21,21 @@ Main types:
 
 - **`Gpu`** is the connection to the GPU, one per program. `Gpu::headless` needs no window; `Gpu::with_window` also returns the `WindowSurface` of a window the application created. This crate knows nothing about windows otherwise.
 - **`Scene`** is everything one frame shows: a `Camera`, an optional `PlacedPlane` (geometry, `Pose` and `Exaggeration` of the paper thickness) and a slice of `OverlayLine`s. The caller builds it every frame. Positions are `f64` in the world frame: `+X` down the hall, `+Y` up, `+Z` to the thrower's right, the floor at `Y = 0`.
-- **`Renderer`** holds pipelines, buffers and targets. `render_to_surface` draws a `Scene` and an optional `UiFrame` (egui output) into a window; `render_to_image` draws a `Scene` into an `RgbaImage`.
+- **`Renderer`** holds pipelines, buffers and targets. `render_to_surface` draws a `Scene` and an optional `UiFrame` (egui output) into a window; `render_to_image` draws a `Scene` into an `RgbaImage`. `set_max_pixels_per_point` caps the resolution of the scene on dense screens (default `Renderer::DEFAULT_MAX_PIXELS_PER_POINT`, 2): on a phone with 3 pixels per point the scene is drawn at two thirds of the resolution and scaled up, while the egui panels stay sharp.
 - **`Shader`** names the four shaders. `Shader::wgsl` returns the WGSL text the renderer compiles.
 
-How a `Scene` becomes a frame: the renderer rebuilds the paper mesh only when the geometry or the exaggeration changes, writes the overlay lines into an instance buffer and the camera, light and plane pose into the frame uniform. Then it records four passes:
+How a `Scene` becomes a frame: the renderer rebuilds the paper mesh only when the geometry or the exaggeration changes, writes the overlay lines into an instance buffer and the camera, light and plane pose into the frame uniform. Then it records three passes:
 
 ```text
  plane ──▶ 1 shadow ──▶ shadow map (2048², Depth32Float)
                               │
- hall, plane ──▶ 2 scene ◀────┘ ──▶ HDR colour + depth
+ hall, plane,                 ▼
+ overlay lines ──▶ 2 scene ──────▶ HDR colour (resolved; multisampled colour and depth are not stored)
                                           │
- overlay lines ──▶ 3 overlay ◀────────────┘ ──▶ resolved HDR texture
-                                                       │
- egui panels ──▶ 4 present ◀───────────────────────────┘ ──▶ window or image
+ egui panels ──▶ 3 present ◀──────────────┘ ──▶ window or image
 ```
+
+D15 names four passes, with the overlay as a pass of its own. The overlay lines are drawn last in the scene pass instead, so that the multisampled colour and depth stay on the chip of a tiled GPU (as in phones) and are never written to memory and read back.
 
 ## Usage
 
@@ -95,9 +96,8 @@ assert!(!wgsl.contains("import package::"));
 | Pass | Shader, entry points | Draws | Target and format |
 | --- | --- | --- | --- |
 | 1 shadow | `paper`: `vs_shadow`, no fragment stage | The plane's depth seen from the sun. The box is 1.2 m wide and 40 m deep, centred on the plane. | Shadow map, 2048 × 2048, `Depth32Float` |
-| 2 scene | `hall` and `paper`: `vs_main`, `fs_main` | The hall, then the plane, lit and shadowed, in linear light | HDR colour `Rgba16Float` (`Rgba8Unorm` where the GPU cannot render to it), 4× multisampled where supported; depth `Depth32Float`, reversed (cleared to 0, compare `Greater`) |
-| 3 overlay | `lines`: `vs_main`, `fs_main`, six vertices per line instance | Overlay lines, tested against the scene's depth but not writing it | The same HDR target; resolves the multisampled target into the HDR texture |
-| 4 present | `present`: `vs_main`, `fs_main`, one triangle over the screen | Tone mapping and vignette, then the egui panels | The output: the window's surface format, or `Rgba8UnormSrgb` (`Renderer::IMAGE_FORMAT`) for images |
+| 2 scene | `hall`, `paper`, then `lines` (six vertices per line instance): `vs_main`, `fs_main` | The hall, then the plane, lit and shadowed, in linear light times `EXPOSURE`; then the overlay lines, tested against the depth but not writing it | HDR colour `Rgba16Float` (`Rgba8UnormSrgb` where the GPU cannot render to it), 4× multisampled where supported and resolved at the end of the pass; depth `Depth32Float`, reversed (cleared to 0, compare `Greater`), not stored. The size is the output's, reduced by the resolution cap. |
+| 3 present | `present`: `vs_main`, `fs_main`, one triangle over the screen | Tone mapping and vignette, then the egui panels | The output: the window's surface format, or `Rgba8UnormSrgb` (`Renderer::IMAGE_FORMAT`) for images |
 
 Bind groups:
 
@@ -106,7 +106,8 @@ Bind groups:
 | 0, 0 | `frame`, `frame.wgsl` | Uniform `Frame`: `view_proj`, `light_view_proj`, `plane_model` (plane frame to world), `camera_position`, `sun_direction`, `viewport` (width, height, 1/width, 1/height in pixels). Rust: `FrameUniform` in `renderer.rs` | shadow, scene, overlay |
 | 1, 0 | `shadow_map`, `light.wesl` | The shadow map, `texture_depth_2d` | scene |
 | 1, 1 | `shadow_sampler`, `light.wesl` | Comparison sampler for it | scene |
-| 0, 0 | `hdr`, `present.wgsl` | The resolved HDR texture, read with `textureLoad` | present |
+| 0, 0 | `hdr`, `present.wgsl` | The resolved HDR texture | present |
+| 0, 1 | `hdr_sampler`, `present.wgsl` | Linear filter, which scales the scene up when the resolution cap made it smaller | present |
 
 ## Shaders
 
@@ -119,7 +120,7 @@ The files under `shaders/` are [WESL](https://wesl-lang.dev/) modules: WGSL plus
 | `paper.wesl` | The paper: matt, warm white, fibre grain in paper coordinates, dark lines along creases, light wrapped around the terminator and shining through the sheet. Also `vs_shadow` for the shadow pass. | `constants`, `frame`, `light`, `noise` |
 | `hall.wesl` | The hall: oak parquet with inlaid distance marks, wooden walls and roof, glulam arches, skylights and the window at the far end. All patterns are procedural, in world coordinates. | `constants`, `frame`, `light`, `noise` |
 | `lines.wesl` | Overlay lines as quads of constant pixel width, lifted a little toward the camera so fold lines on the paper win the depth test. | `frame` |
-| `present.wgsl` | Tone mapping (Khronos PBR Neutral) with a soft vignette. | none |
+| `present.wgsl` | Tone mapping (Khronos PBR Neutral) with a soft vignette. The exposure is applied by the scene shaders, not here. | none |
 | `light.wesl` | Shared light: soft sun shadows (`sun_visibility`), sky and bounce light (`ambient`), the skylights as a line light (`skylight`), haze (`apply_haze`) and the light colours. | `constants`, `frame`, `noise` |
 | `frame.wgsl` | The per-frame uniform `Frame` and its binding. | none |
 | `noise.wgsl` | Hashes, value noise, `fbm`, `detail_fade` (fades patterns finer than a pixel) and `pixel_noise`. | none |
@@ -158,6 +159,7 @@ UPDATE_SHADER_CONSTANTS=1 cargo test -p paper-render constants_file
 | `HALL_START`, `HALL_END`, `HALL_HALF_WIDTH` | `f32` | `HALL` in `hall.rs` | `hall.wesl` |
 | `HALL_RIDGE_HEIGHT` | `f32` | `HALL.ridge_height()` | `hall.wesl`, `light.wesl` |
 | `SHADOW_DEPTH`, `SHADOW_HALF_EXTENT`, `SHADOW_SOFTNESS` | `f32` | Constants in `renderer.rs` | `light.wesl` |
+| `EXPOSURE` | `f32` | `EXPOSURE` in `renderer.rs` | `hall.wesl`, `paper.wesl`, `lines.wesl`: each scales its output by it, so an 8-bit target clips only highlights |
 
 ### How the files become one shader
 

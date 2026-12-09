@@ -153,6 +153,7 @@ fn constants() -> String {
         ("SHADOW_DEPTH", renderer::SHADOW_DEPTH),
         ("SHADOW_HALF_EXTENT", renderer::SHADOW_HALF_EXTENT),
         ("SHADOW_SOFTNESS", renderer::SHADOW_SOFTNESS),
+        ("EXPOSURE", renderer::EXPOSURE),
     ]
     .map(|(name, value)| format!("const {name}: f32 = {:?};\n", value as f32));
     let header = "// Generated from the Rust constants by `constants()` in src/shader.rs. Do not edit.\n\

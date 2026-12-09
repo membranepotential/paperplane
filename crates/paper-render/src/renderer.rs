@@ -27,6 +27,11 @@ pub(crate) const SHADOW_DEPTH: f64 = 40.0;
 /// angle the skylights fill, seen from the floor.
 pub(crate) const SHADOW_SOFTNESS: f64 = 0.035;
 const SCENE_SAMPLES: u32 = 4;
+/// Scale from the scene's linear light to the range the tone mapper expects.
+/// The scene shaders apply it before they write, so that a target without
+/// float formats (8 bits per channel on some WebGL2 devices) clips only what
+/// the tone mapper would compress anyway.
+pub(crate) const EXPOSURE: f64 = 0.62;
 /// The colour the scene starts from. The hall covers every pixel, so this
 /// only shows if something is missing.
 const CLEAR_COLOUR: wgpu::Color = wgpu::Color { r: 0.6, g: 0.57, b: 0.52, a: 1.0 };
@@ -102,9 +107,9 @@ impl LineInstance {
     const ATTRIBUTES: [wgpu::VertexAttribute; 3] =
         wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4];
 
-    fn new(line: &OverlayLine) -> Self {
+    fn new(line: &OverlayLine, width_scale: f32) -> Self {
         LineInstance {
-            from_width: line.from.as_vec3().extend(line.width as f32).to_array(),
+            from_width: line.from.as_vec3().extend(line.width as f32 * width_scale).to_array(),
             to: line.to.as_vec3().extend(0.0).to_array(),
             colour: [line.colour.r as f32, line.colour.g as f32, line.colour.b as f32, 1.0],
         }
@@ -194,6 +199,8 @@ pub struct Renderer {
     lines: VertexBuffer,
     targets: Option<Targets>,
     egui: egui_wgpu::Renderer,
+    present_sampler: wgpu::Sampler,
+    max_pixels_per_point: f32,
 }
 
 impl std::fmt::Debug for Renderer {
@@ -252,16 +259,24 @@ impl Renderer {
         });
         let present_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("present"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
         });
 
         let frame_uniform = device.create_buffer(&wgpu::BufferDescriptor {
@@ -322,7 +337,33 @@ impl Renderer {
             lines: VertexBuffer::new::<LineInstance>(gpu, "overlay lines", &[]),
             targets: None,
             egui: egui_wgpu::Renderer::new(device, output_format, egui_wgpu::RendererOptions::default()),
+            present_sampler: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("present"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
+            max_pixels_per_point: Self::DEFAULT_MAX_PIXELS_PER_POINT,
         }
+    }
+
+    /// The default of [`Renderer::set_max_pixels_per_point`].
+    pub const DEFAULT_MAX_PIXELS_PER_POINT: f32 = 2.0;
+
+    /// Caps the resolution of the 3D scene on screens with many pixels per
+    /// point, such as phones with a device pixel ratio of 3: the scene is
+    /// drawn with at most `limit` pixels per point of the interface and
+    /// scaled up, while the egui panels keep the full resolution. A limit
+    /// below 1, and NaN, count as 1. The pixels per point come from the
+    /// [`UiFrame`]; a frame without one counts as 1 pixel per point.
+    pub fn set_max_pixels_per_point(&mut self, limit: f32) {
+        self.max_pixels_per_point = limit.max(1.0);
+    }
+
+    /// The size of the scene's targets for an output of `size` pixels.
+    fn scene_size(&self, size: [u32; 2], pixels_per_point: f32) -> [u32; 2] {
+        let scale = (self.max_pixels_per_point / pixels_per_point).min(1.0);
+        size.map(|side| ((side as f32 * scale).round() as u32).max(1))
     }
 
     /// Draws one frame into the window and presents it: the camera's view
@@ -471,9 +512,11 @@ impl Renderer {
         if let Some(plane) = &scene.plane {
             self.update_paper(gpu, plane);
         }
-        self.update_lines(gpu, scene.overlay);
-        self.update_targets(gpu, size);
-        let uniform = FrameUniform::new(scene, view_rect, size);
+        let scene_size = self.scene_size(size, ui.map_or(1.0, |ui| ui.pixels_per_point));
+        // Line widths are given in output pixels.
+        self.update_lines(gpu, scene.overlay, scene_size[0] as f32 / size[0].max(1) as f32);
+        self.update_targets(gpu, scene_size);
+        let uniform = FrameUniform::new(scene, view_rect, scene_size);
         gpu.queue.write_buffer(&self.frame_uniform, 0, bytemuck::bytes_of(&uniform));
 
         let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
@@ -489,7 +532,6 @@ impl Renderer {
         let paper = scene.plane.and(self.paper.as_ref());
         self.shadow_pass(&mut encoder, paper);
         self.scene_pass(&mut encoder, paper);
-        self.overlay_pass(&mut encoder);
         self.present_pass(&mut encoder, output, ui.map(|ui| (ui, &screen)));
 
         gpu.queue.submit(ui_commands.into_iter().chain([encoder.finish()]));
@@ -510,8 +552,8 @@ impl Renderer {
         }
     }
 
-    fn update_lines(&mut self, gpu: &Gpu, lines: &[OverlayLine]) {
-        let instances: Vec<LineInstance> = lines.iter().map(LineInstance::new).collect();
+    fn update_lines(&mut self, gpu: &Gpu, lines: &[OverlayLine], width_scale: f32) {
+        let instances: Vec<LineInstance> = lines.iter().map(|line| LineInstance::new(line, width_scale)).collect();
         let capacity = self.lines.buffer.size() as usize / std::mem::size_of::<LineInstance>();
         if instances.len() > capacity {
             let mut grown = instances.clone();
@@ -550,7 +592,10 @@ impl Renderer {
         let present_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("present"),
             layout: &self.present_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&hdr) }],
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&hdr) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.present_sampler) },
+            ],
         });
         self.targets = Some(Targets { size, multisampled, depth, hdr, present_group });
     }
@@ -577,26 +622,28 @@ impl Renderer {
         }
     }
 
-    /// The colour attachment of the scene and overlay passes.
-    fn scene_colour(&self) -> &wgpu::TextureView {
-        let targets = self.targets();
-        targets.multisampled.as_ref().unwrap_or(&targets.hdr)
-    }
-
-    /// Pass 2: hall and paper into the HDR target.
+    /// Pass 2: hall, paper and overlay lines into the HDR target. A
+    /// multisampled target resolves at the end of the pass and is not
+    /// stored, nor is the depth: on tiled GPUs, as in phones, they then never
+    /// leave the chip.
     fn scene_pass(&self, encoder: &mut wgpu::CommandEncoder, paper: Option<&PaperCache>) {
+        let targets = self.targets();
+        let (view, resolve_target, store) = match &targets.multisampled {
+            Some(multisampled) => (multisampled, Some(&targets.hdr), wgpu::StoreOp::Discard),
+            None => (&targets.hdr, None, wgpu::StoreOp::Store),
+        };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("scene"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: self.scene_colour(),
+                view,
                 depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(CLEAR_COLOUR), store: wgpu::StoreOp::Store },
+                resolve_target,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(CLEAR_COLOUR), store },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &self.targets().depth,
+                view: &targets.depth,
                 // Reversed depth: 0 is infinitely far.
-                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Store }),
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Discard }),
                 stencil_ops: None,
             }),
             ..Default::default()
@@ -609,35 +656,12 @@ impl Renderer {
             pass.set_pipeline(&self.pipelines.paper);
             paper.vertices.draw(&mut pass, None);
         }
-    }
-
-    /// Pass 3: overlay lines, tested against the scene's depth. Resolves the
-    /// multisampled scene into the HDR texture.
-    fn overlay_pass(&self, encoder: &mut wgpu::CommandEncoder) {
-        let targets = self.targets();
-        let resolve_target = targets.multisampled.as_ref().map(|_| &targets.hdr);
-        let colour_store = if resolve_target.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store };
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("overlay"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: self.scene_colour(),
-                depth_slice: None,
-                resolve_target,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: colour_store },
-            })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &targets.depth,
-                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Discard }),
-                stencil_ops: None,
-            }),
-            ..Default::default()
-        });
+        // Last, tested against the scene's depth but not writing it.
         pass.set_pipeline(&self.pipelines.lines);
-        pass.set_bind_group(0, &self.frame_group, &[]);
         self.lines.draw(&mut pass, Some(6));
     }
 
-    /// Pass 4: tone mapping into the output, then the egui panels.
+    /// Pass 3: tone mapping into the output, then the egui panels.
     fn present_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -670,14 +694,17 @@ impl Renderer {
 }
 
 /// The HDR format and sample count for the scene. WebGL2 without the float
-/// render extension can neither draw nor multisample half floats.
+/// render extension can neither draw nor multisample half floats. The
+/// fallback stores 8 bits with the sRGB curve, which spends them where the
+/// eye sees differences, so dark wood does not band. The scene shaders apply
+/// the exposure, so only highlights that tone mapping compresses clip.
 fn scene_target(adapter: &wgpu::Adapter) -> (wgpu::TextureFormat, u32) {
     let hdr = wgpu::TextureFormat::Rgba16Float;
     let needed = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
     let format = if adapter.get_texture_format_features(hdr).allowed_usages.contains(needed) {
         hdr
     } else {
-        wgpu::TextureFormat::Rgba8Unorm
+        wgpu::TextureFormat::Rgba8UnormSrgb
     };
     let colour = adapter.get_texture_format_features(format).flags;
     let depth = adapter.get_texture_format_features(DEPTH_FORMAT).flags;

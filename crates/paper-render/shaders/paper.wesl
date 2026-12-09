@@ -1,7 +1,7 @@
 // The paper: matt, warm white, with fibre grain in paper coordinates and
 // darker lines along creases.
 
-import package::constants::{SURFACE_BACK, SURFACE_RIM};
+import package::constants::{EXPOSURE, SURFACE_BACK, SURFACE_RIM};
 import package::frame::frame;
 import package::light::{SUN_COLOUR, ambient, apply_haze, skylight, sun_visibility};
 import package::noise::{detail_fade, fbm};
@@ -96,5 +96,5 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let light = SUN_COLOUR * visibility * (diffuse + through) + ambient(normal)
         + skylight(in.world, normal);
     let colour = albedo * light;
-    return vec4<f32>(apply_haze(colour, in.world), 1.0);
+    return vec4<f32>(apply_haze(colour, in.world) * EXPOSURE, 1.0);
 }

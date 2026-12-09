@@ -18,3 +18,4 @@ const HALL_RIDGE_HEIGHT: f32 = 15.0;
 const SHADOW_DEPTH: f32 = 40.0;
 const SHADOW_HALF_EXTENT: f32 = 0.6;
 const SHADOW_SOFTNESS: f32 = 0.035;
+const EXPOSURE: f32 = 0.62;

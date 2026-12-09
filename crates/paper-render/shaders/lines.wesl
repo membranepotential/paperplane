@@ -1,6 +1,7 @@
 // Overlay lines as thin quads of constant pixel width. One instance per
 // segment; six vertices per instance make the quad.
 
+import package::constants::EXPOSURE;
 import package::frame::frame;
 
 struct LineIn {
@@ -48,5 +49,5 @@ fn vs_main(@builtin(vertex_index) index: u32, line: LineIn) -> LineOut {
 
 @fragment
 fn fs_main(in: LineOut) -> @location(0) vec4<f32> {
-    return in.colour;
+    return vec4<f32>(in.colour.rgb * EXPOSURE, in.colour.a);
 }

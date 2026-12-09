@@ -3,6 +3,7 @@
 // procedural, in world coordinates.
 
 import package::constants::{
+    EXPOSURE,
     HALL_END,
     HALL_HALF_WIDTH,
     HALL_RIDGE_HEIGHT,
@@ -208,5 +209,5 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let sheen = shine * 0.06 * pow(max(dot(normal, half_vector), 0.0), 40.0) * SKYLIGHT_LINE;
 
     let colour = diffuse + sheen + emitted;
-    return vec4<f32>(apply_haze(colour, in.world), 1.0);
+    return vec4<f32>(apply_haze(colour, in.world) * EXPOSURE, 1.0);
 }
