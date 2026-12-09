@@ -1,0 +1,19 @@
+[package]
+name = "flow-proto"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+glam = "0.34"
+paper-flight = { path = "../../crates/paper-flight" }
+paper-fold = { path = "../../crates/paper-fold" }
+paper-geom = { path = "../../crates/paper-geom" }
+
+[profile.release]
+opt-level = 3
+debug = false
+codegen-units = 1
+lto = "thin"
+
+[workspace]
