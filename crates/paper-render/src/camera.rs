@@ -1,8 +1,59 @@
 //! Cameras: the view as plain data, and the orbit camera that input drives.
 
 use glam::dcamera::rh::{proj::directx, view::look_at_mat4};
-use glam::{DMat4, DVec4};
+use glam::{DMat4, DVec2, DVec4};
 use paper_geom::{Angle, DVec3};
+
+/// The part of the picture that the camera's view is fitted into, as
+/// fractions of the picture's width and height from its top left corner.
+///
+/// The scene still covers the whole picture. The camera's centre and field of
+/// view refer to this rectangle, so an application can frame an object in the
+/// space its panels leave free and let the scene continue behind the panels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewRect {
+    min: DVec2,
+    max: DVec2,
+}
+
+impl ViewRect {
+    /// The whole picture.
+    pub const FULL: ViewRect = ViewRect { min: DVec2::ZERO, max: DVec2::ONE };
+
+    /// `None` unless `min` lies left of and above `max` and both lie within
+    /// the picture.
+    pub fn new(min: DVec2, max: DVec2) -> Option<Self> {
+        let inside = |p: DVec2| (0.0..=1.0).contains(&p.x) && (0.0..=1.0).contains(&p.y);
+        (inside(min) && inside(max) && min.x < max.x && min.y < max.y).then_some(ViewRect { min, max })
+    }
+
+    pub fn min(&self) -> DVec2 {
+        self.min
+    }
+
+    pub fn max(&self) -> DVec2 {
+        self.max
+    }
+
+    /// Width over height of the rectangle in a picture of `picture_aspect`.
+    pub fn aspect(&self, picture_aspect: f64) -> f64 {
+        let size = self.max - self.min;
+        picture_aspect * size.x / size.y
+    }
+
+    /// Clip space of a camera that fills the picture to clip space of one
+    /// that fills this rectangle: scale, then move the centre.
+    fn fit(&self) -> DMat4 {
+        let size = self.max - self.min;
+        let centre = DVec2::new(self.min.x + self.max.x - 1.0, 1.0 - (self.min.y + self.max.y));
+        DMat4::from_cols(
+            DVec4::new(size.x, 0.0, 0.0, 0.0),
+            DVec4::new(0.0, size.y, 0.0, 0.0),
+            DVec4::Z,
+            DVec4::new(centre.x, centre.y, 0.0, 1.0),
+        )
+    }
+}
 
 /// A perspective camera with `+Y` as up. The eye must not lie straight above
 /// or below the target.
@@ -39,7 +90,18 @@ impl Camera {
     /// `y` from -1 to 1 across the screen (`y` up), `z` the depth. `None` if
     /// the point lies behind the near plane.
     pub fn to_ndc(&self, point: DVec3, aspect: f64) -> Option<DVec3> {
-        let clip = self.view_projection(aspect) * DVec4::from((point, 1.0));
+        self.to_ndc_in(point, ViewRect::FULL, aspect)
+    }
+
+    /// World to clip space for a view fitted into `rect` of a picture whose
+    /// width over height is `picture_aspect`.
+    pub fn view_projection_in(&self, rect: ViewRect, picture_aspect: f64) -> DMat4 {
+        rect.fit() * self.view_projection(rect.aspect(picture_aspect))
+    }
+
+    /// [`Camera::to_ndc`] for a view fitted into `rect` of the picture.
+    pub fn to_ndc_in(&self, point: DVec3, rect: ViewRect, picture_aspect: f64) -> Option<DVec3> {
+        let clip = self.view_projection_in(rect, picture_aspect) * DVec4::from((point, 1.0));
         (clip.w > Self::NEAR).then(|| clip.truncate() / clip.w)
     }
 }
@@ -163,6 +225,22 @@ mod tests {
         let far = camera.to_ndc(camera.target + DVec3::X * 100.0, 16.0 / 9.0).expect("in front");
         assert!(0.0 < far.z && far.z < centre.z && centre.z < 1.0);
         assert!(camera.to_ndc(camera.eye - DVec3::X, 1.0).is_none());
+    }
+
+    #[test]
+    fn a_view_rect_moves_the_target_to_its_centre_and_keeps_its_aspect() {
+        let camera = level_camera().camera();
+        // The right half of a 2:1 picture is a square.
+        let rect = ViewRect::new(DVec2::new(0.5, 0.0), DVec2::ONE).expect("valid rect");
+        let centre = camera.to_ndc_in(camera.target, rect, 2.0).expect("in front");
+        assert!((centre.x - 0.5).abs() < TOLERANCE && centre.y.abs() < TOLERANCE);
+        let right = camera.to_ndc_in(camera.target + DVec3::Z * 0.3, rect, 2.0).expect("in front");
+        let up = camera.to_ndc_in(camera.target + DVec3::Y * 0.3, rect, 2.0).expect("in front");
+        // Equal offsets in the world cover equal pixels: a unit of x spans twice the pixels of y.
+        assert!(((right.x - centre.x) * 2.0 - (up.y - centre.y)).abs() < TOLERANCE);
+        let full = camera.to_ndc_in(camera.target, ViewRect::FULL, 1.0).expect("in front");
+        assert_eq!(Some(full), camera.to_ndc(camera.target, 1.0));
+        assert!(ViewRect::new(DVec2::ONE, DVec2::ZERO).is_none());
     }
 
     #[test]

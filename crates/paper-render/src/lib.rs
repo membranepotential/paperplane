@@ -32,8 +32,8 @@ mod mesh;
 mod renderer;
 mod scene;
 
-pub use camera::{Camera, OrbitCamera};
-pub use gpu::{Gpu, GpuError, WindowSurface};
+pub use camera::{Camera, OrbitCamera, ViewRect};
+pub use gpu::{BackendChoice, Gpu, GpuError, WindowSurface};
 pub use image::{ImageError, RgbaImage};
 pub use renderer::{Renderer, UiFrame};
 pub use scene::{Colour, Exaggeration, OverlayLine, PlacedPlane, Pose, Scene};
