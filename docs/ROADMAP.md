@@ -56,6 +56,14 @@ M0 ends with a commit on `main` that every M1 worktree starts from.
 
 The three do not touch each other's files. A and B meet only at `PlaneGeometry`, B and C only at `Trajectory`, both fixed in M0.
 
+Notes for the three briefs:
+
+- The fold and flight signatures in `packet.rs` and `paper-flight/src/lib.rs` are targets. An agent may refine them and reports every deviation. The frozen files listed in `CLAUDE.md` are not negotiable.
+- The dart fixture has no upward bend at the trailing edge, so it has no trim and flies like a thrown dart. The flight validation therefore rests on the flat sheet and the weighted plate.
+- The renderer agent checks its work by drawing to an image and looking at the image, not by opening windows.
+- Agents do not install tools. A missing tool (for example trunk for the web build) is reported.
+- Each agent commits on its own branch and does not merge.
+
 ### M2: Game (four workstreams in parallel)
 
 M2 starts when M1 is merged. `paper-app` is split by module so that three agents can work in it.

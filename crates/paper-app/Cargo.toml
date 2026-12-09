@@ -6,7 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "paperairplane"
+name = "paperplane"
 path = "src/main.rs"
 
 [lints]

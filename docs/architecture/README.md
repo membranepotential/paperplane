@@ -138,7 +138,7 @@ Continuous integration runs format check, clippy, all tests, and the web build.
 
 ## Repository layout
 
-The project and its program are called `paperairplane`. The crates keep the shorter prefix `paper-`.
+The project and its program are called `paperplane`. The crates keep the shorter prefix `paper-`.
 
 ```text
 Cargo.toml            workspace

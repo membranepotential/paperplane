@@ -1,11 +1,11 @@
-# Paper Airplane Simulator
+# Paperplane
 
-A simulator with two stages:
+A paper airplane simulator with two stages:
 
 1. **Fold.** You get a blank sheet of paper and fold it step by step.
 2. **Throw.** You throw the folded plane and a physics simulation flies it.
 
-The project is in the planning phase. There is no code yet.
+The foundation is built: the workspace, the geometry crate and the contracts between crates. Folding, flight and rendering are next, see [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Documentation
 

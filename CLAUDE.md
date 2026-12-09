@@ -1,4 +1,4 @@
-# paperairplane
+# paperplane
 
 A paper airplane simulator: fold a sheet step by step, then throw it in a physics simulation. Rust workspace, own wgpu renderer, native first, web second.
 
@@ -18,7 +18,7 @@ A change that departs from a decision updates the decision in the same commit, w
 | `paper-fold` | Fold program, packet, fold rules, shaping, `PlaneGeometry`, fixtures | `docs/folding/README.md` |
 | `paper-flight` | Mass properties, air forces, integrator | `docs/flight/README.md` |
 | `paper-render` | wgpu renderer | `docs/rendering/README.md` |
-| `paper-app` | Window, input, the two stages; binary `paperairplane` | `docs/architecture/README.md` |
+| `paper-app` | Window, input, the two stages; binary `paperplane` | `docs/architecture/README.md` |
 | `paper-cli` | Command-line tool without graphics | `docs/architecture/README.md` |
 
 `paper-geom`, `paper-fold` and `paper-flight` must not depend on windows, GPUs or the browser.

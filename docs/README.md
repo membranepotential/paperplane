@@ -1,8 +1,8 @@
-# Paper airplane simulator: documentation
+# Paperplane documentation
 
-The simulator has two stages. In the fold stage the player folds a blank sheet step by step. In the throw stage a physics simulation flies the result. This folder holds the plan: why the simulator is built the way it is, how each part works, and in which order it gets built.
+Paperplane is a paper airplane simulator with two stages. In the fold stage the player folds a blank sheet step by step. In the throw stage a physics simulation flies the result. This folder holds the plan: why the simulator is built the way it is, how each part works, and in which order it gets built.
 
-The project is in the planning phase. There is no code yet.
+The foundation is built (milestone M0). Folding, flight and rendering are next, see [ROADMAP.md](ROADMAP.md).
 
 ## Start here
 
