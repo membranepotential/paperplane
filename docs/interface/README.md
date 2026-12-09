@@ -34,6 +34,14 @@ The player moves through three steps. The top bar shows them as one control, bec
 
 Going back is always possible and loses nothing. The fold program is the only stored state ([D6](../folding/README.md#d6-the-fold-program-is-the-only-stored-state)), so "Throw" rebuilds the plane from it each time.
 
+## The plane gallery
+
+The program starts with a gallery: every preset plane as a rendered picture with its name, its kind (dart or glider) and one line of description, plus a blank sheet. Choosing a plane opens it in the Fold step. The plane picker in the top bar opens the same gallery.
+
+The gallery is also how a person checks a preset by eye: walk through its folds with the steps list (selecting a step shows the paper as it was after that step), then turn the finished plane in the Shape step.
+
+Natively, `paperplane --program <file>` opens any fold program file the same way.
+
 ## Layout
 
 On a desktop the 3D view takes the middle. Panels stand at the sides and never cover the sheet or the plane.

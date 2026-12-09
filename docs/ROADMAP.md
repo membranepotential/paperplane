@@ -30,7 +30,7 @@ Back to the [docs index](README.md).
 ## Milestones
 
 ```text
-M0 Foundation ─▶ M1 Core (3 parallel) ─▶ M2 Game (3, then 5 parallel) ─▶ M3 Test, polish, release ─▶ M4 Depth (independent items)
+M0 Foundation ─▶ M1 Core (3 parallel) ─▶ M2 Game (3, then 6 parallel) ─▶ M3 Test, polish, release ─▶ M4 Depth (independent items)
 ```
 
 ### M0: Foundation (main session, not parallel)
@@ -76,7 +76,7 @@ M2 starts when M1 is merged.
 | **S: App shell and interface kit** | `crates/paper-app/` | The stage switch with the three steps, the theme and shared widgets of [D18](interface/README.md#d18-one-notebook-style-interface-for-all-screens), the layout for desktop and phone with empty panels, the web build with `trunk`, the first browser test. | The app starts natively and in the browser, shows the dart, and switches between the three steps. The browser test passes in Firefox (WebGPU) and Chromium (WebGL2), at desktop and phone size. |
 | **A2: Fold core follow-up** | `crates/paper-fold/` | Fixes from the review of M1, the classic presets that straight folds can express, a fuzz test over random fold programs. | Each preset folds, shapes and passes its test. The fuzz test finds no panic. |
 
-**Step 2: the screens** (five workstreams in parallel)
+**Step 2: the screens** (six workstreams in parallel)
 
 `paper-app` is split by module so that three agents can work in it. All of them use the widgets and words of [interface](interface/README.md) and do not style anything themselves.
 
@@ -86,6 +86,7 @@ M2 starts when M1 is merged.
 | **E: Throw screen** | `crates/paper-app/src/throw_stage/` | Throw controls, live flight, chase and side cameras, trail, the flight record drawing, the result card with the flight class and tip, "Throw again", "Throw it 20 times", replay with a time slider and force arrows, a debug panel for `AeroParams`. | A scripted input sequence throws a preset, reads distance and time, and replays the flight, with the mouse and by touch. |
 | **F: Tuning and flight classes** | `crates/paper-flight/tests/`, `crates/paper-flight/src/classify.rs` | Tune `AeroParams` against the validation table and the measured paper plane data. Classify a trajectory into the flight classes of [interface: throwing](interface/README.md#throwing). The balance values for the balance drawing. Golden trajectories for every preset. | Each preset's flight has the expected class. Golden trajectories are recorded. |
 | **H: Stiffness check** | `crates/paper-flight/src/structure/` | Step 1 of [D17](flight/README.md#d17-structural-stiffness-in-two-steps): bending of wings and fuselage from beam formulas with the values of [research: paper structure](research/07-paper-structure.md), the report, the load limit, and the flight ending "folded up in the air". | A strip fixed at one end sags as the beam formula says. The dart is stiffer along its length than the flat sheet by a large factor. A flat sheet thrown hard folds up; the dart thrown gently does not. |
+| **V: Plane gallery** | `crates/paper-app/src/gallery/` | A start screen that shows every preset plane as a rendered picture with its name, kind and one-line description; choosing one opens it. Each plane can be walked through step by step in the fold screen and turned freely in the shape view, so a person can check a preset by eye. | The gallery shows every preset at desktop and phone size. A headless script opens each plane and steps through its folds without an error. |
 | **G: Look** | `crates/paper-render/` | Paper grain, translucency, crease shading, soft shadows, cutting mat, hall details, fold previews and snap marks in the interface colours. | Image tests updated. The main session approves the look from screenshots. |
 
 G also closes the open findings of the review of the M1 renderer:
@@ -107,7 +108,6 @@ The goal of this milestone: a person can test the program as a native app and in
 **Wave 1: finish the product** (parallel, owned paths by module as in M2)
 
 - Save and load fold programs, natively and in the browser.
-- A start screen with the preset planes.
 - Interface polish: one visual theme, consistent spacing and wording, empty and error states, a layout that fits a phone screen.
 
 **Wave 2: hunt bugs** (parallel, each agent reads only and reports; the main session fixes or assigns fixes)
