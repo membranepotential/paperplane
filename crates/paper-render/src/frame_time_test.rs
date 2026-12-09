@@ -12,6 +12,7 @@ use std::time::Instant;
 use paper_fold::fixtures::dart;
 use paper_geom::{Angle, DVec3};
 
+use crate::renderer::{Encoding, Output};
 use crate::{Camera, Exaggeration, Gpu, PlacedPlane, Pose, Renderer, Scene, UiFrame, ViewRect};
 
 const FRAMES: u32 = 300;
@@ -34,12 +35,24 @@ fn measure(gpu: &Gpu, renderer: &mut Renderer, scene: &Scene, size: [u32; 2], pi
     let ui = UiFrame { primitives: Vec::new(), textures_delta: Default::default(), pixels_per_point };
     // Warm up: pipelines, targets and the paper mesh.
     for _ in 0..10 {
-        renderer.draw(gpu, scene, ViewRect::FULL, &view, size, Some(&ui));
+        renderer.draw(
+            gpu,
+            scene,
+            ViewRect::FULL,
+            Output { view: &view, size, encoding: Encoding::Hardware },
+            Some(&ui),
+        );
     }
     wait();
     let start = Instant::now();
     for _ in 0..FRAMES {
-        renderer.draw(gpu, scene, ViewRect::FULL, &view, size, Some(&ui));
+        renderer.draw(
+            gpu,
+            scene,
+            ViewRect::FULL,
+            Output { view: &view, size, encoding: Encoding::Hardware },
+            Some(&ui),
+        );
     }
     wait();
     start.elapsed().as_secs_f64() * 1000.0 / f64::from(FRAMES)

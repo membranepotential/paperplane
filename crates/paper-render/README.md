@@ -9,7 +9,7 @@ The renderer stays within WebGL2, so the same code runs natively, in browsers wi
 | Module | Content |
 | --- | --- |
 | `gpu` | `Gpu` (adapter, device, queue), `WindowSurface`, `GpuError` |
-| `renderer` | `Renderer`: the GPU state and the three render passes; `UiFrame` |
+| `renderer` | `Renderer`: the GPU state and the three render passes; `UiFrame`; `SceneTexture` |
 | `scene` | What one frame shows, as plain data: `Scene`, `PlacedPlane`, `Pose`, `Exaggeration`, `OverlayLine`, `LinePattern`, `Colour`; and `Setting`, where the scene takes place |
 | `camera` | `Camera` (eye, target, field of view) and `OrbitCamera`, which input drives |
 | `mesh` | The paper mesh: each panel of a `PlaneGeometry` becomes two faces, rims on its free edges and joints to the panels it meets at creases (see [Paper mesh](#paper-mesh)) |
@@ -19,9 +19,10 @@ The renderer stays within WebGL2, so the same code runs natively, in browsers wi
 
 Main types:
 
-- **`Gpu`** is the connection to the GPU, one per program. `Gpu::headless` needs no window; `Gpu::with_window` also returns the `WindowSurface` of a window the application created. This crate knows nothing about windows otherwise.
+- **`Gpu`** is the connection to the GPU, one per program. `Gpu::headless` needs no window; `Gpu::with_window` also returns the `WindowSurface` of a window the application created. This crate knows nothing about windows otherwise. `Gpu::max_texture_side` is the largest width or height of a texture the device supports.
 - **`Scene`** is everything one frame shows: a `Camera`, an optional `PlacedPlane` (geometry, `Pose` and `Exaggeration` of the paper thickness) and a slice of `OverlayLine`s. The caller builds it every frame. Positions are `f64` in the world frame: `+X` down the hall, `+Y` up, `+Z` to the thrower's right, the floor at `Y = 0`.
 - **`Renderer`** holds pipelines, buffers and targets. `render_to_surface` draws a `Scene` and an optional `UiFrame` (egui output) into a window; `render_to_image` draws a `Scene` into an `RgbaImage`. `set_max_pixels_per_point` caps the resolution of the scene on dense screens (default `Renderer::DEFAULT_MAX_PIXELS_PER_POINT`, 2): on a phone with 3 pixels per point the scene is drawn at two thirds of the resolution and scaled up, while the egui panels stay sharp.
+- **`SceneTexture`** is a picture of a scene that stays on the GPU, where egui shows it without reading it back: `Renderer::create_scene_texture` makes one, `Renderer::render_to_texture` draws a `Scene` into it as often as needed, and `SceneTexture::id` is the `egui::TextureId` to show it with. `Renderer::free_scene_texture` frees it. This gives the browser, where reading pixels back is asynchronous, the pictures of the plane gallery, and the fold preview its magnified view: the same scene with a second camera. The renderer keeps the render targets of the last three sizes it drew, so drawing a texture between the frames of a window costs no new targets.
 - **`OverlayLine`** is one straight segment drawn over the scene, with round caps, soft edges and a width in physical pixels. A segment whose ends coincide draws a dot, such as a snap mark. Its colour shows on screen exactly as given (an 8-bit sRGB colour comes back as the same 8 bits), not lit and not tone mapped, so the 3D view can use the interface's colours. Colours too bright and saturated for the tone mapping to reach keep their hue and lose brightness: pure red shows as 0.76 red. `OverlayLine::with_pattern` breaks a line up into dashes (`LinePattern::Dashed`, for valley folds) or dashes and dots (`LinePattern::DashDot`, for mountain folds), with dashes of a length in metres.
 - **`Setting`** says where the scene takes place: `Setting::Hall` (the default, the empty hall) or `Setting::Workbench`, the hall with a workbench behind the throw line: a green cutting mat with a centimetre grid on a birch table, under a warm lamp. `Renderer::set_setting` chooses it; it holds until changed, since `Scene` has no field for it. `Setting::work_surface` returns where a flat packet lies on the mat (`None` in the hall), so the app places the packet and aims the Fold step's camera there.
 - **`Shader`** names the four shaders. `Shader::wgsl` returns the WGSL text the renderer compiles.
@@ -62,6 +63,25 @@ image.save_png(std::path::Path::new("plane.png"))?;
 ```
 
 `cargo run -p paper-app -- --screenshot <file.png>` does the same with the start view of the app.
+
+Show a picture of the scene in an egui panel, also in the browser: draw it into a scene texture before the frame, and show the texture's id with `egui::Image`. A round magnified view is the same image with corners as round as it is wide.
+
+```rust,no_run
+use paper_render::{Gpu, Renderer, Scene, SceneTexture};
+
+fn picture(gpu: &Gpu, renderer: &mut Renderer, scene: &Scene) -> SceneTexture {
+    let side = 320.min(gpu.max_texture_side());
+    let texture = renderer.create_scene_texture(gpu, [side, side]);
+    renderer.render_to_texture(gpu, scene, &texture);
+    texture
+}
+
+fn show(ui: &mut egui::Ui, texture: &SceneTexture) {
+    let size = egui::vec2(160.0, 160.0);
+    let image = egui::Image::new(egui::load::SizedTexture::new(texture.id(), size)).corner_radius(80);
+    ui.add(image);
+}
+```
 
 To check the look by eye, the example `look` renders a fixed set of views into a folder: the flat packet, the shaped plane close up, the throw view, a plane 60 m down the hall, a plane low over the floor (its shadow and the blob below it), stacks of many layers, a phone-sized picture, and the shaped dart from above and from four sides (`sym-*.png`), where a symmetric plane must look symmetric:
 
@@ -138,7 +158,7 @@ What follows from the rule:
 | --- | --- | --- | --- |
 | 1 shadows | `hall`: `vs_shadow`, then `paper`: `vs_shadow`; no fragment stage | The depth seen from the sun of the hall's arches and purlins (and the workbench in its setting), into the hall's map: a box around the whole hall. Then the plane's, into the plane's map: a box 40 m deep, centred on the plane and fitted to it with a margin of 6 cm. | The shadow atlas, 2048 × 2048, `Depth32Float`: the hall's map in the top half (2048 × 1024), the plane's in the square below it at the left (1024 × 1024) |
 | 2 scene | `hall`, `paper`, then `lines` (six vertices per line instance): `vs_main`, `fs_main` | The hall (and the workbench in its setting), then the plane, lit and shadowed, in linear light times `EXPOSURE`; then the overlay lines, tested against the depth but not writing it, blended by their coverage | HDR colour `Rgba16Float` (`Rgba8UnormSrgb` where the GPU cannot render to it), 4× multisampled where supported and resolved at the end of the pass; depth `Depth32Float`, reversed (cleared to 0, compare `Greater`), not stored. The size is the output's, reduced by the resolution cap. |
-| 3 present | `present`: `vs_main`, `fs_main`, one triangle over the screen | Tone mapping and vignette, then the egui panels | The output: the window's surface format, or `Rgba8UnormSrgb` (`Renderer::IMAGE_FORMAT`) for images |
+| 3 present | `present`: `vs_main`, then `fs_main` (into a window or an image) or `fs_encoded` (into a scene texture); one triangle over the screen | Tone mapping and vignette, then the egui panels (not into a scene texture) | The output: the window's surface format, or `Rgba8UnormSrgb` (`Renderer::IMAGE_FORMAT`) for images, both viewed as sRGB so the hardware applies the sRGB curve; or `Rgba8Unorm` for a scene texture, as egui-wgpu samples it, where `fs_encoded` applies the curve because WebGL2 cannot view such a texture as sRGB |
 
 Bind groups:
 
@@ -161,8 +181,8 @@ The files under `shaders/` are [WESL](https://wesl-lang.dev/) modules: WGSL plus
 | `paper.wesl` | The paper: matt, warm white front, cooler back, darker cut edges; fibre grain, speckle and clouds in paper coordinates. A valley seen from its inside shows a dark groove and a shade that deepens as the fold closes; a mountain shows a light crest with a fine dark core. Beside the edge of a layer lying on a face the face darkens in a narrow band; on rims a fine line marks where layers meet. Light wraps a little around the terminator and shines through the sheet, less through each further layer. Also `vs_shadow` for the shadow pass. | `constants`, `frame`, `light`, `noise` |
 | `hall.wesl` | The hall: oak parquet, a little less orange than raw oak so it stays calm beside the interface; walnut distance marks (a line every metre across the 6 m lane, wider every 5 m with the distance in large seven-segment digits left of the lane, across the hall every 10 m), thin lines along the lane's edges, and the throw line as a pale maple inlay between walnut edges; wooden walls, a boarded roof with rafters every 1.5 m, glulam arches, skylights and a dimmed window at the far end; the workbench's birch table and its cutting mat (deep green, a centimetre grid that is stronger every 5 cm, two 45° lines, a plain border). All patterns are procedural, in world coordinates. Also `vs_shadow` for the hall's shadow map. | `constants`, `frame`, `light`, `noise` |
 | `lines.wesl` | Overlay lines as quads one pixel wider than the line on every side, lifted a little toward the camera so fold lines on the paper win the depth test. The fragment measures its distance in pixels to the segment, which gives round caps and a soft edge one pixel wide, and outputs the colour that the present pass turns back into the given one (`pbr_neutral_inverse`, divided by the `vignette`). | `display`, `frame` |
-| `present.wesl` | Tone mapping with a soft vignette. The exposure is applied by the scene shaders, not here. | `display` |
-| `display.wgsl` | From the scene's light to the display: `pbr_neutral` (Khronos PBR Neutral tone mapping), its inverse `pbr_neutral_inverse`, and `vignette`. | none |
+| `present.wesl` | Tone mapping with a soft vignette. The exposure is applied by the scene shaders, not here. `fs_main` leaves the sRGB curve to the output's view; `fs_encoded` applies it, for a scene texture. | `display` |
+| `display.wgsl` | From the scene's light to the display: `pbr_neutral` (Khronos PBR Neutral tone mapping), its inverse `pbr_neutral_inverse`, `srgb_encode` (the sRGB curve), and `vignette`. | none |
 | `light.wesl` | Shared light: the plane's soft sun shadow (`sun_visibility`, 16 comparisons, the penumbra widening with the distance behind the plane), the faint wide shadows of arches and purlins (`hall_visibility`, 8 comparisons), a soft dark blob below the plane on surfaces facing up so that its height reads (`contact_shadow`: the plane's outline seen straight up while it is close, an ellipse under its box once it is higher), sky and bounce light (`ambient`), the skylights as a line light (`skylight`), the workbench's warm lamp, shining down from a shade (`lamp_light`), haze (`apply_haze`, thin enough that a plane 60 m away keeps its contrast) and the light colours. Each surface tests its shadow a few texels of the map off itself, so the offsets follow the maps' resolution. | `constants`, `frame`, `noise` |
 | `frame.wgsl` | The per-frame uniform `Frame` and its binding. | none |
 | `noise.wgsl` | Hashes, value noise, `fbm`, `detail_fade` (fades patterns finer than a pixel) and `pixel_noise`. | none |
@@ -242,7 +262,7 @@ cd web-tests && pnpm exec playwright test tests/shaders.spec.ts
 | Tests | What they cover |
 | --- | --- |
 | Unit tests in `mesh.rs`, `camera.rs`, `hall.rs`, `scene.rs` | The paper mesh (orientation, layers above the first, panels facing down, crease flags and bend signs, the edge distance, layer counts, the darkened band, every plane of the fold corpus, the reused stacking; a mirror-symmetric plane gives a mirror-symmetric mesh, checked on every preset and corpus plane whose paper is symmetric; no vertex lies farther from the panels than the exaggerated stacks reach), the camera math, the hall's geometry (every triangle faces outward and stays inside; the workbench is closed boxes), the scene types and line patterns |
-| `image_test.rs` | Renders headless and checks the pictures by content, with a tolerance for GPU differences: the dart's lit wing and its shadow; overlay dots on the correct side of the picture (not mirrored) in the exact 8-bit colours they were given; the workbench's dark green mat with its grid under a sheet, and the oak floor in the same place without it; a stack of nine layers seen edge-on, which grows with the exaggeration and shows its folds as bands; the classic dart seen from straight above and from straight ahead, turned so that the sun lies in its plane of symmetry, whose silhouette and brightness equal their mirror images. Skips with a message when there is no GPU adapter. Set `PAPER_RENDER_TEST_IMAGES` to a folder to keep the pictures. |
+| `image_test.rs` | Renders headless and checks the pictures by content, with a tolerance for GPU differences: the dart's lit wing and its shadow; overlay dots on the correct side of the picture (not mirrored) in the exact 8-bit colours they were given; the workbench's dark green mat with its grid under a sheet, and the oak floor in the same place without it; a scene texture that holds the same picture as an image of the scene, within 2 steps of 8 bits, and that egui shows in a panel unchanged; a stack of nine layers seen edge-on, which grows with the exaggeration and shows its folds as bands; the classic dart seen from straight above and from straight ahead, turned so that the sun lies in its plane of symmetry, whose silhouette and brightness equal their mirror images. Skips with a message when there is no GPU adapter. Set `PAPER_RENDER_TEST_IMAGES` to a folder to keep the pictures. |
 | `shader.rs` | The naga check of every linked shader, the generated constants file, and the linker |
 | `frame_time_test.rs` | Ignored by default. Draws two scenes 300 times each into an offscreen target and prints the mean time per frame: `cargo test --release -p paper-render frame_time -- --ignored --nocapture` (add `WGPU_BACKEND=gl` for OpenGL) |
 | Doc tests | The examples in this README |

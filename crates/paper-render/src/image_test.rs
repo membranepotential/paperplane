@@ -291,6 +291,76 @@ fn a_symmetric_plane_looks_symmetric_from_above_and_ahead() {
     }
 }
 
+/// The largest difference of a colour channel between two pictures of the
+/// same size, in 8-bit steps, over the pixels `within` selects.
+fn largest_difference(a: &RgbaImage, b: &RgbaImage, within: impl Fn(u32, u32) -> bool) -> u8 {
+    (0..a.height())
+        .flat_map(|y| (0..a.width()).map(move |x| (x, y)))
+        .filter(|&(x, y)| within(x, y))
+        .flat_map(|(x, y)| {
+            let (p, q) = (a.pixel(x, y), b.pixel(x, y));
+            (0..3).map(move |c| p[c].abs_diff(q[c]))
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// A scene texture holds the picture that an image of the same scene shows,
+/// and egui draws it in a panel unchanged: the browser gets the gallery's
+/// pictures without reading pixels back. egui knows it until it is freed.
+#[test]
+fn a_scene_texture_holds_the_picture_and_egui_shows_it() {
+    let Some(gpu) = headless_gpu() else { return };
+    let geometry = dart();
+    let plane = PlacedPlane { geometry: &geometry, pose: Pose::at(PLANE_AT), exaggeration: Exaggeration::NONE };
+    let scene = Scene { camera: camera(), plane: Some(plane), overlay: &[] };
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    let texture = renderer.create_scene_texture(&gpu, SIZE);
+    assert_eq!(texture.size(), SIZE);
+    assert!(matches!(texture.id(), egui::TextureId::User(_)), "not a texture of ours: {:?}", texture.id());
+    renderer.render_to_texture(&gpu, &scene, &texture);
+    let image = renderer.render_to_image(&gpu, &scene, SIZE).expect("readback works");
+    let in_texture = renderer.read_scene_texture(&gpu, &texture);
+    keep(&in_texture, "image-test-scene-texture.png");
+    // The shader's sRGB curve and the hardware's round differently.
+    let off = largest_difference(&in_texture, &image, |_, _| true);
+    assert!(off <= 2, "the texture differs from the image by up to {off} steps");
+
+    // egui shows the texture over the left half of an empty hall.
+    let ctx = egui::Context::default();
+    let half = [SIZE[0] / 2, SIZE[1]];
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(SIZE[0] as f32, SIZE[1] as f32))),
+        ..Default::default()
+    };
+    let output = ctx.run_ui(input, |ui| {
+        let picture = egui::load::SizedTexture::new(texture.id(), egui::vec2(half[0] as f32, half[1] as f32));
+        let image = egui::Image::new(picture).uv(egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(0.5, 1.0)));
+        ui.put(egui::Rect::from_min_size(egui::Pos2::ZERO, picture.size), image);
+    });
+    let ui = crate::UiFrame {
+        primitives: ctx.tessellate(output.shapes, output.pixels_per_point),
+        textures_delta: output.textures_delta,
+        pixels_per_point: output.pixels_per_point,
+    };
+    let empty = Scene { camera: camera(), plane: None, overlay: &[] };
+    let shown = renderer.render_frame_to_image(&gpu, &empty, crate::ViewRect::FULL, SIZE, Some(ui)).expect("readback");
+    keep(&shown, "image-test-scene-texture-in-egui.png");
+    // Off the edges, where egui's filter blends in the next texel.
+    let inside = |x: u32, y: u32| x > 1 && x + 2 < half[0] && y > 1 && y + 2 < half[1];
+    let off = largest_difference(&shown, &in_texture, inside);
+    assert!(off <= 3, "egui shows the texture with differences up to {off} steps");
+    // The right half still shows the hall, without the plane.
+    let plane_pixel = pixel_of(PLANE_AT + ON_WING);
+    assert!(plane_pixel[0] > half[0], "the wing must lie in the right half for this check");
+    assert!(luminance(mean_colour(&shown, plane_pixel, 1)) < luminance(mean_colour(&image, plane_pixel, 1)) - 0.1);
+
+    let id = texture.id();
+    assert!(renderer.knows_texture(id));
+    renderer.free_scene_texture(texture);
+    assert!(!renderer.knows_texture(id));
+}
+
 /// A stack of layers seen edge-on reads as layers: with the thickness
 /// exaggerated it grows on screen by about that factor, and lines mark
 /// where the layers meet.
