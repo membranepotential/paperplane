@@ -8,11 +8,10 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 
 ## Now
 
-- A: Fold core — `fold()`, `shape()`, rules, dart preset in `crates/paper-fold/` — agent running in a worktree — next: verify, review, merge.
-- B: Flight core — `crates/paper-flight/`, `crates/paper-cli/` — agent done, acceptance commands pass (2 validation tests ignored: no tumbling, phugoid 24 % long near the quarter chord), review agent running — next: fix findings, merge.
+- A: Fold core — `crates/paper-fold/` — agent done, acceptance commands pass (39 tests), review agent running — next: fix findings, merge.
 - C: Renderer — wgpu renderer and window in `crates/paper-render/`, `crates/paper-app/` — agent running in a worktree — next: verify, review, merge.
+- B2: Force model revision — `crates/paper-flight/`, `crates/paper-cli/`, `docs/flight/README.md` — agent running in a worktree — fixes the review findings (yaw instability of the dart in hard throws, bank order, stack grouping, input checks), follows the measured data of research note 06, adds rotational lift and added mass, speeds up the simulation — next: verify, review, merge.
 - R2: Second research pass — three agents retry the failed downloads of notes 06, 07, 08 with a real browser and correct the notes — running — next: commit.
-- Force model revision — main session turns the proposals of note 06 and the limits found by B into changes to D10/D11 — after B is merged.
 
 ## Done
 
@@ -22,11 +21,13 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - 2026-12-09: M0 Foundation: workspace, `paper-geom`, contracts (`Paper`, `PlaneGeometry`, fold and flight API stubs), three fixture planes, CI file.
 - 2026-12-09: Research notes 06 to 09 (aerodynamic data, paper structure, planes and throws, prior art), each with a table of proposed changes.
 - 2026-12-09: Browser test project `web-tests/` (Playwright: Firefox with WebGPU, Chromium for the WebGL2 path, phone profile). `trunk` installed.
+- 2026-12-09: M1 workstream B merged: flight core and `paper-cli` (validation table as tests, 2 rows ignored as known limits). Reviewed: no sign, frame or integrator bug.
+- 2026-12-09: Interface design D18 (`docs/interface/`), M2 split into two steps in the roadmap.
 
 ## Next
 
-- Verify, review and merge A, B, C as they report.
-- Then M2: fold screen, throw screen, presets and tuning, look, stiffness check (see `docs/ROADMAP.md`).
+- Verify, review and merge A and C as they report.
+- M2 step 1: app shell and interface kit (after C), fold core follow-up (after A). Then M2 step 2: fold screen, throw screen, presets and tuning, look, stiffness check (see `docs/ROADMAP.md`).
 
 ## Open questions
 
