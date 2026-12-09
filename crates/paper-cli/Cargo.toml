@@ -13,3 +13,4 @@ paper-geom.workspace = true
 paper-fold.workspace = true
 paper-flight.workspace = true
 glam.workspace = true
+clap = { version = "4.6", features = ["derive"] }
