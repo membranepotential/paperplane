@@ -24,6 +24,9 @@ pub const PHYSICS_DT: f64 = 0.0005;
 pub struct ThrowParams {
     /// Speed at release in m/s.
     pub speed: f64,
+    /// Horizontal direction of the throw: 0 along the hall (`+X`), positive
+    /// toward the right (`+Z`). The velocity and the plane turn together.
+    pub heading: Angle,
     /// Angle of the velocity above the horizon.
     pub elevation: Angle,
     /// Angle of the nose above the velocity: the angle of attack at release.
@@ -43,6 +46,7 @@ impl Default for ThrowParams {
     fn default() -> Self {
         ThrowParams {
             speed: 5.0,
+            heading: Angle::ZERO,
             elevation: Angle::ZERO,
             pitch_offset: Angle::from_degrees(5.0),
             bank: Angle::ZERO,

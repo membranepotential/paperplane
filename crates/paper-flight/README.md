@@ -160,6 +160,7 @@ Every number is checked before a flight starts. A number that is not finite or l
 | Field | Meaning | Unit | Default | Range |
 | --- | --- | --- | --- | --- |
 | `speed` | Speed at release | m/s | 5 | 0 to 60 (`MAX_THROW_SPEED`) |
+| `heading` | Horizontal direction of the throw: 0 along the hall (`+X`), positive to the right (`+Z`). The velocity and the plane turn together | `Angle` | 0° | finite |
 | `elevation` | Angle of the velocity above the horizon | `Angle` | 0° | finite |
 | `pitch_offset` | Angle of the nose above the velocity: the angle of attack at release | `Angle` | 5° | finite |
 | `yaw_offset` | Angle of the nose to the right of the velocity: the air meets the plane from the left | `Angle` | 0° | finite |
@@ -167,7 +168,7 @@ Every number is checked before a flight starts. A number that is not finite or l
 | `spin` | Angular velocity at release, body frame | rad/s | zero | length at most 100 (`MAX_THROW_SPIN`) |
 | `release_height` | Height of the centre of mass above the floor | m | 1.8 | the whole plane inside the hall |
 
-The velocity at release lies in the vertical plane `Z = 0`. The attitude is built in the order pitch offset, yaw offset, bank.
+The velocity at release lies in the vertical plane that the heading turns away from `Z = 0`. The attitude is built in the order pitch offset, yaw offset, bank, relative to that plane and to the velocity. `Landing::distance` stays the distance along the hall (`X`), whatever the heading.
 
 ### `Environment` and `Hall`
 

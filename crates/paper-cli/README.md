@@ -31,7 +31,7 @@ cargo run --release -p paper-cli -- --plane dart --speed 15 --elevation 10
 
 ```text
 plane:     dart, 4.99 g, centre of mass at x = -12.0 mm
-throw:     15.0 m/s, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
+throw:     15.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
 landing:   the floor after 1.67 s, 15.80 m from the throw line (x 15.80, y -0.00, z +0.00 m)
 ```
 
@@ -47,7 +47,7 @@ cargo run --release -p paper-cli -- --plane weighted-plate --folds 6 --speed 2 -
 
 ```text
 plane:     weighted plate with 6 folds, 0.96 g, centre of mass at x = +8.4 mm
-throw:     2.0 m/s, elevation 0.0°, pitch 10.0°, bank 0.0°, yaw 0.0°, from 3.00 m
+throw:     2.0 m/s, heading 0.0°, elevation 0.0°, pitch 10.0°, bank 0.0°, yaw 0.0°, from 3.00 m
 landing:   the floor after 5.86 s, 11.56 m from the throw line (x 11.56, y 0.00, z -0.08 m)
 ```
 
@@ -61,7 +61,7 @@ cargo run --release -p paper-cli -- --plane dart --speed 15 --elevation 10 --csv
 
 ```text
 plane:     dart, 4.99 g, centre of mass at x = -12.0 mm
-throw:     15.0 m/s, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
+throw:     15.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
 landing:   the floor after 1.67 s, 15.80 m from the throw line (x 15.80, y -0.00, z +0.00 m)
 trajectory: 3351 samples written to flight.csv
 ```
@@ -84,7 +84,7 @@ cargo run --release -p paper-cli -- --speed 80
 
 ```text
 plane:     dart, 4.99 g, centre of mass at x = -12.0 mm
-throw:     80.0 m/s, elevation 0.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
+throw:     80.0 m/s, heading 0.0°, elevation 0.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
 error: the speed is 80; it must be 0 to 60 m/s
 ```
 
@@ -119,6 +119,11 @@ Options:
           Speed at release, m/s
 
           [default: 5]
+
+      --heading <HEADING>
+          Horizontal direction of the throw, degrees: 0 along the hall, positive to the right
+
+          [default: 0]
 
       --elevation <ELEVATION>
           Angle of the velocity above the horizon, degrees

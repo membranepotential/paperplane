@@ -373,12 +373,15 @@ The added mass does not make the step harder: it stands on the left-hand side of
 | Parameter | Meaning |
 |---|---|
 | Speed | 2 to 35 m/s |
+| Heading | horizontal direction of the throw: 0 along the hall, positive to the right (`+Z`) |
 | Elevation | angle of the velocity above the horizon |
 | Pitch offset | angle of the nose above the velocity: the angle of attack at release |
 | Yaw offset | angle of the nose to the right of the velocity: the air meets the plane from the left at this angle |
 | Bank | roll to the right about the velocity |
 | Spin | initial angular velocity |
 | Release height | default 1.8 m |
+
+The heading turns the whole throw about the vertical axis, the velocity and the plane together (added 2026-12-09 for the throw controls, where the pointer aims across the hall). A throw at heading `h` is the throw at heading 0 turned by `h`; a test checks this in open air. The distance of a landing stays the distance along the hall.
 
 The attitude is built in this order: pitch offset, yaw offset, then bank. The bank turns the whole plane about the direction of the velocity. It therefore changes neither the angle of attack nor the sideslip (the sideways angle between the velocity and the plane's centre plane). Changed 2026-12-09: before, the bank rolled the plane about its nose, so a pitch offset of 5° with 30° of bank gave an angle of attack of only 4.33° and a sideslip of 2.5°.
 

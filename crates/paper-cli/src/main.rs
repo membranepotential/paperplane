@@ -23,6 +23,9 @@ struct Args {
     /// Speed at release, m/s.
     #[arg(long, default_value_t = ThrowParams::default().speed)]
     speed: f64,
+    /// Horizontal direction of the throw, degrees: 0 along the hall, positive to the right.
+    #[arg(long, default_value_t = ThrowParams::default().heading.degrees(), allow_negative_numbers = true)]
+    heading: f64,
     /// Angle of the velocity above the horizon, degrees.
     #[arg(long, default_value_t = ThrowParams::default().elevation.degrees(), allow_negative_numbers = true)]
     elevation: f64,
@@ -76,6 +79,7 @@ fn run(args: &Args, geometry: &PlaneGeometry) -> Result<(), String> {
     let model = FlightModel::new(geometry).map_err(|e| e.to_string())?;
     let throw = ThrowParams {
         speed: args.speed,
+        heading: Angle::from_degrees(args.heading),
         elevation: Angle::from_degrees(args.elevation),
         pitch_offset: Angle::from_degrees(args.pitch),
         bank: Angle::from_degrees(args.bank),
@@ -91,8 +95,8 @@ fn run(args: &Args, geometry: &PlaneGeometry) -> Result<(), String> {
         com.x * 1e3
     );
     println!(
-        "throw:     {:.1} m/s, elevation {:.1}°, pitch {:.1}°, bank {:.1}°, yaw {:.1}°, from {:.2} m",
-        args.speed, args.elevation, args.pitch, args.bank, args.yaw, args.height
+        "throw:     {:.1} m/s, heading {:.1}°, elevation {:.1}°, pitch {:.1}°, bank {:.1}°, yaw {:.1}°, from {:.2} m",
+        args.speed, args.heading, args.elevation, args.pitch, args.bank, args.yaw, args.height
     );
     let trajectory = simulate(model, throw, Environment::default(), AeroParams::default(), args.max_time)
         .map_err(|e| e.to_string())?;

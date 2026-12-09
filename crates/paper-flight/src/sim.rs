@@ -45,6 +45,7 @@ pub const MAX_THROW_SPIN: f64 = 100.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quantity {
     Speed,
+    Heading,
     Elevation,
     PitchOffset,
     Bank,
@@ -71,7 +72,9 @@ impl Quantity {
     pub fn expected(self) -> &'static str {
         match self {
             Quantity::Speed => "0 to 60 m/s",
-            Quantity::Elevation | Quantity::PitchOffset | Quantity::Bank | Quantity::YawOffset => "a finite angle",
+            Quantity::Heading | Quantity::Elevation | Quantity::PitchOffset | Quantity::Bank | Quantity::YawOffset => {
+                "a finite angle"
+            }
             Quantity::Spin => "at most 100 rad/s",
             Quantity::ReleaseHeight => "a finite height",
             Quantity::AirDensity
@@ -95,6 +98,7 @@ impl fmt::Display for Quantity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Quantity::Speed => "the speed",
+            Quantity::Heading => "the heading",
             Quantity::Elevation => "the elevation",
             Quantity::PitchOffset => "the pitch offset",
             Quantity::Bank => "the bank",
@@ -139,6 +143,7 @@ fn check_input(throw: &ThrowParams, environment: &Environment, params: &AeroPara
     // Each quantity with its value and whether a finite value is in range.
     let checks = [
         (Quantity::Speed, throw.speed, (0.0..=MAX_THROW_SPEED).contains(&throw.speed)),
+        (Quantity::Heading, throw.heading.radians(), true),
         (Quantity::Elevation, throw.elevation.radians(), true),
         (Quantity::PitchOffset, throw.pitch_offset.radians(), true),
         (Quantity::Bank, throw.bank.radians(), true),
@@ -376,7 +381,7 @@ pub fn simulate(
 }
 
 /// The state at release. The velocity points `elevation` above the horizon
-/// along `+X`.
+/// in the vertical plane that `heading` turns away from `+X` toward `+Z`.
 ///
 /// The attitude is built in the wind frame, whose `x` axis points along the
 /// velocity and whose `y` axis points up in the vertical plane of the throw:
@@ -387,7 +392,9 @@ pub fn simulate(
 /// the angle of attack is `pitch_offset` and the air comes from the left at
 /// the angle `yaw_offset`, whatever the bank.
 fn release(throw: &ThrowParams) -> RigidState {
-    let wind_frame = DQuat::from_rotation_z(throw.elevation.radians());
+    // A positive turn about `Y` takes `X` toward `-Z`.
+    let wind_frame =
+        DQuat::from_rotation_y(-throw.heading.radians()) * DQuat::from_rotation_z(throw.elevation.radians());
     let velocity = wind_frame * DVec3::X * throw.speed;
     let orientation = wind_frame
         * DQuat::from_rotation_x(throw.bank.radians())
@@ -605,6 +612,55 @@ mod tests {
     }
 
     #[test]
+    fn the_heading_turns_the_whole_throw_about_the_vertical_axis() {
+        let throw = ThrowParams {
+            speed: 10.0,
+            elevation: Angle::from_degrees(20.0),
+            bank: Angle::from_degrees(15.0),
+            yaw_offset: Angle::from_degrees(3.0),
+            spin: DVec3::new(1.0, -2.0, 0.5),
+            release_height: 500.0,
+            ..ThrowParams::default()
+        };
+        let hall = Hall { length: 10_000.0, width: 10_000.0, height: 1_000.0, throw_line: 5_000.0 };
+        let open_air = Environment { hall, ..Environment::default() };
+        let fly = |heading: f64| {
+            let throw = ThrowParams { heading: Angle::from_degrees(heading), ..throw };
+            let simulation =
+                Simulation::new(FlightModel::new(&dart()).unwrap(), throw, open_air, AeroParams::default()).unwrap();
+            (release(&throw), fly_for(simulation, PHYSICS_DT, 1.5))
+        };
+        let (straight_release, straight) = fly(0.0);
+        assert!(straight_release.velocity.z == 0.0);
+        // A positive heading points to the right, toward `+Z`.
+        assert!(
+            (fly(90.0).0.velocity.normalize() - DVec3::new(0.0, 20f64.to_radians().sin(), 20f64.to_radians().cos()))
+                .length()
+                < 1e-12
+        );
+        for heading in [35.0, -120.0, 180.0] {
+            let turn = DQuat::from_rotation_y(-f64::to_radians(heading));
+            let turned = |state: &RigidState| RigidState {
+                position: turn * state.position,
+                velocity: turn * state.velocity,
+                orientation: turn * state.orientation,
+                angular_velocity: state.angular_velocity,
+            };
+            for (name, (expected, state)) in [
+                ("release", (turned(&straight_release), fly(heading).0)),
+                ("after 1.5 s", (turned(&straight), fly(heading).1)),
+            ] {
+                let difference = (state.position - expected.position).length()
+                    + (state.velocity - expected.velocity).length()
+                    + (state.orientation * expected.orientation.inverse()).xyz().length()
+                    + (state.angular_velocity - expected.angular_velocity).length();
+                eprintln!("heading {heading}°, {name}: differs from the turned straight throw by {difference:.1e}");
+                assert!(difference < 1e-9, "heading {heading}°, {name}");
+            }
+        }
+    }
+
+    #[test]
     fn bank_rolls_the_plane_to_the_right_about_the_velocity() {
         let banked = |bank: f64| ThrowParams {
             elevation: Angle::from_degrees(20.0),
@@ -641,6 +697,8 @@ mod tests {
         rejected(start(ThrowParams { speed: f64::INFINITY, ..throw }, environment, params), Quantity::Speed);
         let nan_bank = ThrowParams { bank: Angle::from_radians(f64::NAN), ..throw };
         rejected(start(nan_bank, environment, params), Quantity::Bank);
+        let nan_heading = ThrowParams { heading: Angle::from_radians(f64::INFINITY), ..throw };
+        rejected(start(nan_heading, environment, params), Quantity::Heading);
         let nan_spin = ThrowParams { spin: DVec3::new(0.0, f64::NAN, 0.0), ..throw };
         rejected(start(nan_spin, environment, params), Quantity::Spin);
         let nan_height = ThrowParams { release_height: f64::NAN, ..throw };
