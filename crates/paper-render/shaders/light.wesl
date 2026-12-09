@@ -27,7 +27,8 @@ const BOUNCE_COLOUR: vec3<f32> = vec3<f32>(0.16, 0.11, 0.07);
 // The ridge of skylights acts as a long light along the hall.
 const SKYLIGHT_LINE: vec3<f32> = vec3<f32>(3.6, 3.8, 4.2);
 const HAZE_COLOUR: vec3<f32> = vec3<f32>(0.78, 0.74, 0.68);
-const HAZE_DENSITY: f32 = 0.011;
+// Thin enough that a white plane 60 m away still stands out.
+const HAZE_DENSITY: f32 = 0.006;
 // The workbench lamp: a warm bulb of about 2700 K, its strength at 1 m.
 const LAMP_COLOUR: vec3<f32> = vec3<f32>(0.5, 0.34, 0.19);
 // Comparisons per soft shadow, on a sunflower spiral. The hall's shadows are
