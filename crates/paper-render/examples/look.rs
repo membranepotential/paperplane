@@ -1,8 +1,9 @@
 //! Renders a fixed set of views without a window, for checking the look by
 //! eye: the flat packet on the workbench and on the floor, the shaped plane
 //! close up, the throw view, a plane
-//! far down the hall, a plane low over the floor, stacks of many layers, and
-//! a phone-sized picture.
+//! far down the hall, a plane low over the floor, stacks of many layers, a
+//! phone-sized picture, and the shaped dart from above and from four sides,
+//! where a symmetric plane must look symmetric.
 //!
 //! ```sh
 //! cargo run --release -p paper-render --example look -- <folder>
@@ -237,7 +238,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             overlay: Vec::new(),
         },
     ];
-    for view in views {
+    // The dart from above and from four sides, where a symmetric plane must
+    // look symmetric.
+    let symmetry = [("sym-top", 0.0, 85.0), ("sym-yaw0", 0.0, 20.0), ("sym-yaw90", 90.0, 20.0)]
+        .into_iter()
+        .chain([("sym-yaw180", 180.0, 20.0), ("sym-yaw270", 270.0, 20.0)])
+        .map(|(name, yaw, pitch)| View {
+            name,
+            geometry: &dart_shaped,
+            pose: Pose::at(shape_spot),
+            camera: orbit(shape_spot + shaped_centre, fit(shaped_radius, aspect) * 0.8, yaw, pitch),
+            size: wide,
+            setting: Setting::Hall,
+            overlay: Vec::new(),
+        });
+    for view in views.into_iter().chain(symmetry) {
         renderer.set_setting(view.setting);
         let plane = PlacedPlane { geometry: view.geometry, pose: view.pose, exaggeration };
         let scene = Scene { camera: view.camera, plane: Some(plane), overlay: &view.overlay };

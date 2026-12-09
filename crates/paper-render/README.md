@@ -63,7 +63,7 @@ image.save_png(std::path::Path::new("plane.png"))?;
 
 `cargo run -p paper-app -- --screenshot <file.png>` does the same with the start view of the app.
 
-To check the look by eye, the example `look` renders a fixed set of views into a folder: the flat packet, the shaped plane close up, the throw view, a plane 60 m down the hall, a plane low over the floor (its shadow and the blob below it), stacks of many layers and a phone-sized picture:
+To check the look by eye, the example `look` renders a fixed set of views into a folder: the flat packet, the shaped plane close up, the throw view, a plane 60 m down the hall, a plane low over the floor (its shadow and the blob below it), stacks of many layers, a phone-sized picture, and the shaped dart from above and from four sides (`sym-*.png`), where a symmetric plane must look symmetric:
 
 ```sh
 cargo run --release -p paper-render --example look -- <folder>
