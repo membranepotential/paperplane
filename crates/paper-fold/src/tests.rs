@@ -1,0 +1,225 @@
+//! Tests that need the crate's internals: the flat-folding theorems as
+//! oracles, property tests over random fold sequences, the dart preset, and
+//! the tear rule, which whole flaps can never break.
+
+use paper_geom::{Angle, DVec2, DVec3, LENGTH_EPS, Line2};
+use proptest::prelude::*;
+
+use crate::split::{cut, lies_on, settle, shared_edge};
+use crate::{
+    CreaseKind, Direction, FlapChoice, FoldError, FoldProgram, HingeAngle, LineSpec, Packet, Paper, PlaneGeometry,
+    Preset, Shape, Step, fixtures, fold, fold_step, shape,
+};
+
+/// Checks Maekawa's and Kawasaki's theorems at every interior vertex of the
+/// crease pattern. Returns the first vertex that fails, with the reason.
+fn flat_foldability_violation(packet: &Packet) -> Option<String> {
+    let paper = packet.paper();
+    let interior = |p: DVec2| {
+        let eps = 1e-7;
+        p.x > eps && p.y > eps && p.x < paper.size.width - eps && p.y < paper.size.height - eps
+    };
+    let creases: Vec<_> = packet.creases().into_iter().filter(|c| c.kind != CreaseKind::Guide).collect();
+    let mut vertices: Vec<DVec2> = Vec::new();
+    for crease in &creases {
+        for p in [crease.from, crease.to] {
+            if interior(p) && !vertices.iter().any(|v| v.distance(p) < LENGTH_EPS) {
+                vertices.push(p);
+            }
+        }
+    }
+    for vertex in vertices {
+        let mut rays: Vec<(f64, CreaseKind)> = creases
+            .iter()
+            .filter_map(|c| {
+                let other = if c.from.distance(vertex) < LENGTH_EPS {
+                    c.to
+                } else if c.to.distance(vertex) < LENGTH_EPS {
+                    c.from
+                } else {
+                    return None;
+                };
+                let d = other - vertex;
+                Some((d.y.atan2(d.x), c.kind))
+            })
+            .collect();
+        let mountains = rays.iter().filter(|r| r.1 == CreaseKind::Mountain).count() as i64;
+        let valleys = rays.len() as i64 - mountains;
+        if (mountains - valleys).abs() != 2 {
+            return Some(format!("Maekawa fails at {vertex}: {mountains} mountain, {valleys} valley"));
+        }
+        rays.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let n = rays.len();
+        let sectors: Vec<f64> =
+            (0..n).map(|i| (rays[(i + 1) % n].0 - rays[i].0).rem_euclid(std::f64::consts::TAU)).collect();
+        let alternate: f64 = sectors.iter().step_by(2).sum();
+        if (alternate - std::f64::consts::PI).abs() > 1e-6 {
+            return Some(format!("Kawasaki fails at {vertex}: alternate angles sum to {alternate}"));
+        }
+    }
+    None
+}
+
+/// Facets that share an edge on the sheet must meet along it in the packet:
+/// the paper is neither torn nor stretched.
+fn torn_crease(packet: &Packet) -> Option<(usize, usize)> {
+    let facets = packet.facets();
+    for a in 0..facets.len() {
+        for b in a + 1..facets.len() {
+            if let Some((p, q)) = shared_edge(&facets[a].outline, &facets[b].outline) {
+                let (fa, fb) = (&facets[a].placement, &facets[b].placement);
+                if fa.apply(p).distance(fb.apply(p)) > 1e-9 || fa.apply(q).distance(fb.apply(q)) > 1e-9 {
+                    return Some((a, b));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn centre_of_mass(plane: &PlaneGeometry) -> DVec3 {
+    let weighted: DVec3 = plane.panels().iter().map(|p| p.centroid() * plane.panel_mass(p)).sum();
+    weighted / plane.mass()
+}
+
+/// A fold step drawn at random, relative to the packet it is applied to.
+#[derive(Debug, Clone)]
+struct Recipe {
+    /// Where the line passes, as a fraction of the packet's bounding box.
+    at: (f64, f64),
+    angle: f64,
+    crease: bool,
+    valley: bool,
+    only_top_flap: bool,
+}
+
+fn recipe() -> impl Strategy<Value = Recipe> {
+    (0.05..0.95_f64, 0.05..0.95_f64, 0.0..360.0_f64, prop::bool::weighted(0.15), any::<bool>(), any::<bool>()).prop_map(
+        |(x, y, angle, crease, valley, only_top_flap)| Recipe { at: (x, y), angle, crease, valley, only_top_flap },
+    )
+}
+
+impl Recipe {
+    fn step(&self, packet: &Packet) -> Step {
+        let corners = packet.facets().iter().flat_map(|f| f.packet_outline().vertices().to_vec());
+        let (min, max) = corners.fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+        let point = min + (max - min) * DVec2::new(self.at.0, self.at.1);
+        let line = LineSpec::Free { point, direction: Angle::from_degrees(self.angle) };
+        if self.crease {
+            Step::Crease(line)
+        } else {
+            Step::Fold {
+                line,
+                direction: if self.valley { Direction::Valley } else { Direction::Mountain },
+                flaps: if self.only_top_flap { FlapChoice::Only(vec![0]) } else { FlapChoice::All },
+            }
+        }
+    }
+}
+
+/// Applies the recipes that are legal and skips the others. Returns the
+/// program of legal steps and the packet after each of them.
+fn legal_sequence(recipes: &[Recipe]) -> (FoldProgram, Vec<Packet>) {
+    let paper = Paper::A4_80;
+    let mut packets = vec![Packet::unfolded(paper)];
+    let mut steps = Vec::new();
+    for recipe in recipes {
+        let current = packets.last().expect("starts with the sheet");
+        let step = recipe.step(current);
+        if let Ok(next) = fold_step(current, &step) {
+            steps.push(step);
+            packets.push(next);
+        }
+    }
+    (FoldProgram { paper, steps, shape: Shape::default() }, packets)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn folding_keeps_the_paper_whole(recipes in prop::collection::vec(recipe(), 1..8)) {
+        let (program, packets) = legal_sequence(&recipes);
+        let packet = packets.last().unwrap();
+        let paper = packet.paper();
+
+        let area: f64 = packet.facets().iter().map(|f| f.outline.area()).sum();
+        prop_assert!((area - paper.size.area()).abs() < 1e-9, "area {area}");
+        prop_assert_eq!(torn_crease(packet), None);
+        if let Some(violation) = flat_foldability_violation(packet) {
+            prop_assert!(false, "{}", violation);
+        }
+
+        let plane = shape(packet, &Shape::default()).expect("a flat packet always shapes");
+        prop_assert!((plane.mass() - paper.mass()).abs() < 1e-12);
+
+        // The last fold is never locked or blocked, so it always opens.
+        let last_fold = program.steps.iter().rposition(|s| matches!(s, Step::Fold { .. }));
+        if let Some(step) = last_fold {
+            let open = Shape { hinges: vec![HingeAngle { step, angle: Angle::from_degrees(90.0) }], ..Shape::default() };
+            let plane = shape(packet, &open).expect("the last fold opens");
+            prop_assert!((plane.mass() - paper.mass()).abs() < 1e-12);
+        }
+
+        let file: serde_json::Value = serde_json::from_str(&packet.to_fold_json()).expect("valid JSON");
+        prop_assert_eq!(file["edges_vertices"].as_array().map(Vec::len), file["edges_assignment"].as_array().map(Vec::len));
+    }
+
+    #[test]
+    fn undo_is_folding_one_step_less(recipes in prop::collection::vec(recipe(), 1..6)) {
+        let (program, packets) = legal_sequence(&recipes);
+        // `packets[n]` is the packet after the first `n` steps, folded one by one.
+        for (n, before) in packets.iter().enumerate() {
+            let prefix = FoldProgram { steps: program.steps[..n].to_vec(), ..program.clone() };
+            prop_assert_eq!(&fold(&prefix).expect("a prefix of a legal program is legal"), before);
+        }
+    }
+}
+
+#[test]
+fn the_dart_preset_matches_the_dart_fixture() {
+    let program = Preset::ClassicDart.program();
+    let packet = fold(&program).expect("the dart folds");
+    assert_eq!(flat_foldability_violation(&packet), None);
+    assert_eq!(torn_crease(&packet), None);
+
+    let plane = shape(&packet, &program.shape).expect("the dart shapes");
+    assert!((plane.mass() - plane.paper().mass()).abs() < 1e-12);
+    let fixture = fixtures::dart();
+    let offset = centre_of_mass(&plane).distance(centre_of_mass(&fixture));
+    assert!(offset < 0.001, "the centres of mass are {offset} m apart");
+
+    // Level wings and a vertical keel, as in the fixture.
+    for panel in plane.panels() {
+        let n = panel.normal();
+        assert!(n.y.abs() > 1.0 - 1e-9 || n.y.abs() < 1e-9, "a panel is tilted: normal {n}");
+    }
+    let half_span = plane.panels().iter().flat_map(|p| p.outline()).map(|c| c.z.abs()).fold(0.0, f64::max);
+    assert!((half_span - 0.08).abs() < 0.001, "half span {half_span}");
+}
+
+#[test]
+fn a_partial_flap_would_tear() {
+    // Fold a strip up along the bottom, then cut both layers with a line
+    // across it and try to move only the strip's part on the left.
+    let sheet = Packet::unfolded(Paper::A4_80);
+    let strip = Step::Fold {
+        line: LineSpec::Free { point: DVec2::new(0.0, 0.1), direction: Angle::from_degrees(180.0) },
+        direction: Direction::Valley,
+        flaps: FlapChoice::All,
+    };
+    let packet = fold_step(&sheet, &strip).unwrap();
+    let line = Line2::new(DVec2::new(0.1, 0.0), DVec2::Y).unwrap();
+    let pieces = cut(packet.facets(), &line);
+    let strip_left =
+        (0..pieces.len()).find(|&i| pieces[i].left && pieces[i].facet.moved_by == [0]).expect("the strip is cut");
+    // The strip's left part is joined to the sheet's left part along the
+    // strip's crease, which does not lie on the line.
+    let sheet_left = (0..pieces.len()).find(|&i| pieces[i].left && i != strip_left).unwrap();
+    let joint = shared_edge(&pieces[strip_left].facet.outline, &pieces[sheet_left].facet.outline).unwrap();
+    assert!(!lies_on(&pieces[strip_left].facet, joint, &line));
+
+    let parts = settle(packet.facets(), pieces, &[strip_left].into());
+    let result = crate::packet::move_parts(&packet, parts, &line, Direction::Valley);
+    assert_eq!(result, Err(FoldError::WouldTear));
+}

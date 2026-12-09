@@ -9,16 +9,27 @@
 //! [`Paper`], [`PlaneGeometry`] and the [`fixtures`] are the contract with the
 //! flight and rendering crates.
 
+mod crease_pattern;
 pub mod fixtures;
+mod fold_file;
 mod geometry;
 mod packet;
 mod paper;
+mod preset;
 mod program;
+mod shape;
+mod split;
+#[cfg(test)]
+mod tests;
 
 pub use geometry::{EdgeKind, Panel, PanelError, PaperSide, PlaneGeometry};
 pub use packet::{
-    BuildError, Crease, CreaseKind, Facet, Flap, FoldError, FoldFailure, Packet, ShapeError, build, flaps, fold,
-    fold_step, resolve_line, shape,
+    BuildError, Crease, CreaseKind, Facet, Flap, FoldError, FoldFailure, Packet, build, flaps, fold, fold_step,
+    resolve_line,
 };
 pub use paper::{Paper, SheetSize};
-pub use program::{Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LineSpec, PaperPoint, Shape, Step};
+pub use preset::{Preset, parse_program};
+pub use program::{
+    Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LineSpec, Orientation, PaperPoint, Shape, Step, Up,
+};
+pub use shape::{ShapeError, shape};
