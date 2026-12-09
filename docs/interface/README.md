@@ -80,7 +80,7 @@ Throw
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-On a phone in portrait the 3D view fills the screen. The top bar keeps only the three steps and a menu. The tool row sits at the bottom, above it one line of hint text. The side panels become one sheet that the player pulls up from the bottom, with tabs: Steps, Pattern, Balance on the fold screen; Throw, Flight on the throw screen. The layout switches at a window width of 720 points.
+On a phone in portrait the 3D view fills the screen. The top bar keeps the three steps, the screen's own buttons (undo and redo on the fold screen) and a menu. When the cells of the step control get too narrow for "1  Fold", they show "Fold"; the order of the cells still shows the sequence. The tool row sits at the bottom, above it one line of hint text. The side panels become one sheet that the player pulls up from the bottom, with tabs: Steps, Pattern, Balance on the fold screen; Throw, Flight on the throw screen. The layout switches at a window width of 720 points.
 
 Text is left-aligned. Numbers in tables are right-aligned.
 
@@ -121,8 +121,8 @@ Two faces from one family, bundled with the program:
 
 | Face | Use |
 |---|---|
-| B612 Regular and Bold | All text. B612 was designed for aircraft cockpit displays and stays legible at small sizes. |
-| B612 Mono Regular | Numbers that change while the player watches (distance, time, speed, angles), so that digits do not shift sideways. |
+| B612 Regular and Bold | All text, and every number that stands still while the player reads it: the sheet's size and weight, the value next to a slider, the numbers of a finished flight. B612 was designed for aircraft cockpit displays and stays legible at small sizes. |
+| B612 Mono Regular | Only numbers that change by themselves while the player watches: speed, height, distance and time during a flight or a replay. Digits of equal width keep such a number from shifting sideways. A number the player changes with a slider is not one of them: it moves only with the hand. |
 
 Licence: SIL Open Font License 1.1, which allows bundling in a commercial program. The licence text and the copyright notice ("The B612 Project Authors") ship with the font files. "B612" is a trademark of the Eclipse Foundation, so the program names the font only in its credits. Sources: the [font's repository](https://github.com/polarsys/b612) and the [Eclipse project page](https://projects.eclipse.org/node/15845), checked 2026-12-09. The files come from that repository, with its `OFL.txt` next to them.
 
@@ -148,6 +148,20 @@ Rules for all four:
 - **Refused folds explain themselves.** The preview turns `mountain` red, the facet in the way is outlined, and the hint line says why (see [words](#words)).
 - **Undo** removes the last step, **redo** restores it. Selecting an earlier step shows the paper as it was then; folding from there discards the later steps after one confirmation.
 - **Fold animation** takes 0.4 s. A setting turns it off.
+
+### Mirrored folds
+
+Requested by the owner on 2026-12-09: a plane is symmetric, so the player needs a way to make the same fold on both sides, for example the two wing folds of a dart or a pair of winglets.
+
+- **The mirror line.** Every sheet has one: the line that the plane's two halves mirror across. It starts as the long centre line of the sheet. The player can move it onto any crease with "Set as mirror line". It is drawn as a thin `pencil` line with a small mirror mark at its ends.
+- **A switch "Mirror" in the tool row, on by default.** With it on, every fold the player makes off the mirror line is followed at once by its partner: the same crease, mirrored on the sheet. The preview shows both ghosts before the player lets go. Both folds are one entry in the list of steps and one undo.
+- **What the partner is.** It is defined on the sheet, not on the screen, so it is right in every state of the paper:
+  - While the paper lies open across the mirror line (the corner folds of a dart), the partner is the fold along the mirrored line in the same direction.
+  - While the paper is folded in half along the mirror line (the wing folds of a dart), the two halves lie on each other. The partner is then the fold along the same line through the other half, in the opposite direction: one wing goes to the front, the other to the back.
+- **A fold along the mirror line itself** has no partner and is made once.
+- **When the partner is refused** (paper in the way, too thick), neither fold is made, and the hint says which side refuses and why. The player can switch "Mirror" off and fold one side alone.
+- **Shaping.** The two folds of a pair share one slider ("Wing angle"), so the plane stays symmetric. A small link button on the slider separates them for a plane that is bent on purpose.
+- **The sheet panel says whether the plane is symmetric.** "Symmetric" in `ink`, or "Not symmetric: fold 7 has no partner" in `mountain` red. Selecting the message selects that step.
 
 On a touch screen one finger on the paper folds, one finger beside the paper turns the view, two fingers move and zoom it. While a finger drags a landmark, a round magnified view appears above the finger, because the finger hides the point.
 

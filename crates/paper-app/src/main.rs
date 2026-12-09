@@ -7,7 +7,8 @@ fn main() -> std::process::ExitCode {
 
     use paper_app::cli::{self, Command};
 
-    let options = match cli::parse(std::env::args().skip(1)) {
+    // `args_os`: `args` panics on an argument that is not Unicode.
+    let options = match cli::parse(std::env::args_os().skip(1)) {
         Ok(Command::Run(options)) => options,
         Ok(Command::Help) => {
             print!("{}", cli::HELP);

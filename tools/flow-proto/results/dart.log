@@ -1,0 +1,36 @@
+keel alone present beta=1: F=0.00279 N at 0.207 of the length
+keel alone lattice, rear edge sheds beta=1: F=0.00321 N at 0.167 of the length
+keel alone lattice, bottom and rear shed beta=1: F=0.00395 N at 0.255 of the length
+keel alone present beta=3: F=0.00951 N at 0.236 of the length
+keel alone lattice, rear edge sheds beta=3: F=0.00960 N at 0.167 of the length
+keel alone lattice, bottom and rear shed beta=3: F=0.01467 N at 0.314 of the length
+keel alone present beta=5: F=0.01928 N at 0.275 of the length
+keel alone lattice, rear edge sheds beta=5: F=0.01595 N at 0.167 of the length
+keel alone lattice, bottom and rear shed beta=5: F=0.02456 N at 0.257 of the length
+keel alone present beta=10: F=0.08509 N at 0.366 of the length
+keel alone lattice, rear edge sheds beta=10: F=0.03146 N at 0.168 of the length
+keel alone lattice, bottom and rear shed beta=10: F=0.07947 N at 0.372 of the length
+keel alone present beta=20: F=0.50291 N at 0.414 of the length
+keel alone lattice, rear edge sheds beta=20: F=0.05985 N at 0.177 of the length
+keel alone lattice, bottom and rear shed beta=20: F=0.21639 N at 0.410 of the length
+keel alone present beta=30: F=0.74916 N at 0.432 of the length
+keel alone lattice, rear edge sheds beta=30: F=0.08311 N at 0.200 of the length
+keel alone lattice, bottom and rear shed beta=30: F=0.34935 N at 0.431 of the length
+wing+keel present beta=1: F=0.00547 N at 0.284 of the length
+wing+keel lattice, rear edge sheds beta=1: F=0.00495 N at 0.152 of the length
+wing+keel lattice, bottom and rear shed beta=1: F=0.00702 N at 0.203 of the length
+wing+keel present beta=3: F=0.01747 N at 0.297 of the length
+wing+keel lattice, rear edge sheds beta=3: F=0.01481 N at 0.152 of the length
+wing+keel lattice, bottom and rear shed beta=3: F=0.02973 N at 0.189 of the length
+wing+keel present beta=5: F=0.03235 N at 0.318 of the length
+wing+keel lattice, rear edge sheds beta=5: F=0.02461 N at 0.152 of the length
+wing+keel lattice, bottom and rear shed beta=5: F=0.07693 N at 0.356 of the length
+wing+keel present beta=10: F=0.10865 N at 0.379 of the length
+wing+keel lattice, rear edge sheds beta=10: F=0.04857 N at 0.154 of the length
+wing+keel lattice, bottom and rear shed beta=10: F=0.17549 N at 0.377 of the length
+wing+keel present beta=20: F=0.52967 N at 0.417 of the length
+wing+keel lattice, rear edge sheds beta=20: F=0.09259 N at 0.164 of the length
+wing+keel lattice, bottom and rear shed beta=20: F=0.43601 N at 0.453 of the length
+wing+keel present beta=30: F=0.78277 N at 0.433 of the length
+wing+keel lattice, rear edge sheds beta=30: F=0.12898 N at 0.189 of the length
+wing+keel lattice, bottom and rear shed beta=30: F=0.66137 N at 0.489 of the length

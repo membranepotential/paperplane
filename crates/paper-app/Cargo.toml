@@ -32,6 +32,9 @@ web-time = "1.1"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 egui-winit = "0.38"
 pollster = "1.0.3"
+# Reads the reference pictures of the snapshot tests (`golden`), which the
+# screens' own tests use. The same version as paper-render.
+png = "0.18.1"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # Without the default clipboard support: its crate has no browser backend.
@@ -52,5 +55,4 @@ web-sys = { version = "0.3", features = [
 ] }
 
 [dev-dependencies]
-png = "0.18.1"
 ron.workspace = true

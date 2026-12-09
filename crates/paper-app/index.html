@@ -9,13 +9,16 @@
   <meta name="theme-color" content="#edf1e7">
   <title>Paperplane</title>
   <link data-trunk rel="rust" href="Cargo.toml" data-bin="paperplane" data-type="main" />
+  <!-- The font's licence travels with the program (SIL OFL 1.1, condition 2). -->
+  <link data-trunk rel="copy-file" href="assets/fonts/OFL.txt" />
   <style>
-    :root {
-      /* Read by the program: script cannot read env() directly. */
-      --safe-top: env(safe-area-inset-top, 0px);
-      --safe-right: env(safe-area-inset-right, 0px);
-      --safe-bottom: env(safe-area-inset-bottom, 0px);
-      --safe-left: env(safe-area-inset-left, 0px);
+    /* Read by the program: script cannot read env() directly, but it can
+       read the padding the browser computes from it. */
+    #safe-area {
+      position: fixed; top: 0; left: 0; width: 0; height: 0;
+      visibility: hidden; pointer-events: none;
+      padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+               env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
     }
     html, body { margin: 0; height: 100%; overflow: hidden; background: #3a3129; }
     /* Fills the visible part of the page, also on phones whose browser bars
@@ -35,6 +38,7 @@
 </head>
 <body>
   <canvas id="paperplane" tabindex="0" aria-label="Paperplane"></canvas>
+  <div id="safe-area" aria-hidden="true"></div>
   <div id="status" role="status">Loading Paperplane…</div>
   <noscript>Paperplane needs JavaScript.</noscript>
   <script>
@@ -43,10 +47,16 @@
     window.paperplane = {
       ready: false,
       backend: null,
+      adapter: null,
+      software: null,
+      softwareWarning: false,
+      frameTime: null,
+      screen: null,
       step: null,
       layout: null,
       sheetOpen: false,
       frames: 0,
+      camera: null,
       controls: {},
       rect(name) { return this.controls[name] ?? null; },
     };

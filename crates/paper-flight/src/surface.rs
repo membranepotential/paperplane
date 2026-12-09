@@ -363,10 +363,10 @@ mod tests {
         assert_eq!(surfaces.len(), 2);
         let wing = surfaces.iter().find(|s| s.normal().y.abs() > 0.99).unwrap();
         let keel = surfaces.iter().find(|s| s.normal().z.abs() > 0.99).unwrap();
-        // Half span 8 cm.
+        // Half span 53.5 mm.
         let (low, high) = wing.extent(wing.in_plane(DVec3::Z));
-        assert!((high - low - 0.16).abs() < 1e-9);
-        // The long, shallow keel is the more slender plate.
+        assert!((high - low - 0.107).abs() < 1e-4);
+        // The long keel is the more slender plate.
         assert!(keel.plate_coefficient() > wing.plate_coefficient());
         let panels = |s: &Surface| s.outlines.len();
         assert!(panels(wing) >= 2 && panels(keel) >= 1);

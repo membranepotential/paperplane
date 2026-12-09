@@ -1,45 +1,66 @@
 //! The throw screen: the Throw step of D18.
 //!
-//! # Entry point
+//! # Entry points
 //!
 //! ```text
+//! pub const TOP_BAR_BUTTONS: usize
 //! pub fn show(
 //!     ui: &mut egui::Ui,
 //!     frame: &ScreenFrame<'_, ThrowTab>,
 //!     stage: &mut ThrowStage,
 //!     state: &mut ThrowState,
 //! ) -> ScreenOutput
+//! impl ThrowStage { pub fn enter(plane: FlightReady, state: &mut ThrowState) -> ThrowStage }
 //! ```
 //!
-//! The shell calls [`show`] once per frame while the throw stage is open.
-//! The screen:
+//! The shell calls [`show`] once per frame while the Throw step is open. The
+//! contract is described in the README, section "Screens", and in
+//! [`crate::screen`]. In short, this screen:
 //!
 //! - gets the plane as a [`FlightReady`] inside [`ThrowStage`]. A
 //!   `FlightReady` exists only for a program that folds and shapes, so this
-//!   screen never sees a broken plane. The stage is made anew each time the
-//!   player enters Throw, and dropped when they leave;
+//!   screen never sees a broken plane. The shell builds the stage with
+//!   [`ThrowStage::enter`] each time the player enters Throw, and drops it
+//!   when they leave;
 //! - keeps what should survive leaving and coming back (throw settings,
-//!   earlier flights, the open sheet tab) in [`ThrowState`];
+//!   earlier flights, the open sheet tab) in [`ThrowState`]. `enter` gets
+//!   that state too, for example to drop the flights of another plane;
 //! - fills `frame.areas` with `ui::widgets`: both side panels or the open
 //!   sheet tab, the tool row (the replay bar) and the hint line;
-//! - may claim the pointer on the 3D view (`claims_pointer`), and returns
-//!   overlay lines: the throw arc, the trail, force arrows.
+//! - returns what the 3D view shows: the plane and where it is, lines (the
+//!   throw arc, the trail, force arrows), and the camera: the shell's orbit
+//!   camera around the plane, or one it places itself. It sets `animating`
+//!   while a flight or a replay runs.
 //!
 //! The flight itself (`ThrowStage::Flying`, `ThrowStage::Landed` of the
-//! architecture doc) and the camera that follows the plane come with the
-//! throw screen. What is shown now is a placeholder for judging the layout.
+//! architecture doc) comes with the throw screen. What is shown now is a
+//! placeholder for judging the layout.
 
 pub mod text;
 
+use std::sync::Arc;
+
 use egui::Ui;
+use paper_geom::{Angle, DVec3};
+use paper_render::Pose;
 
 use crate::plane::FlightReady;
-use crate::screen::{PanelAreas, ScreenFrame, ScreenOutput};
+use crate::screen::{CameraRequest, PanelAreas, Placed, SceneContent, ScreenFrame, ScreenOutput};
 use crate::ui::registry::TestId;
 use crate::ui::theme;
 use crate::ui::widgets::{self, Tab, Tone, Unit};
+use crate::view::{Bounds, Orbit};
 
-/// The tabs of the pull-up sheet on a phone.
+/// How many buttons this screen puts into the top bar.
+pub const TOP_BAR_BUTTONS: usize = 0;
+
+/// At the throw line, in the thrower's right hand at shoulder height.
+const THROW_SPOT: DVec3 = DVec3::new(0.0, 1.5, 0.25);
+/// The camera stays this many times farther back than a tight fit, so the
+/// hall shows ahead of the plane.
+const ROOM: f64 = 2.6;
+
+/// The tabs of the sheet on a phone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ThrowTab {
     #[default]
@@ -70,7 +91,9 @@ pub enum ThrowStage {
 }
 
 impl ThrowStage {
-    pub fn new(plane: FlightReady) -> Self {
+    /// The stage as the player enters the Throw step with `plane`. `state`
+    /// is what the screen kept from earlier visits.
+    pub fn enter(plane: FlightReady, _state: &mut ThrowState) -> Self {
         ThrowStage::Aiming { plane }
     }
 
@@ -103,7 +126,7 @@ impl Default for ThrowState {
 pub fn show(
     ui: &mut Ui,
     frame: &ScreenFrame<'_, ThrowTab>,
-    _stage: &mut ThrowStage,
+    stage: &mut ThrowStage,
     state: &mut ThrowState,
 ) -> ScreenOutput {
     match frame.areas.panels {
@@ -129,7 +152,18 @@ pub fn show(
         widgets::tool_button(ui, TestId::new("replay"), text::REPLAY, false, false);
     });
     widgets::hint_line(ui, frame.areas.hint, text::NOT_YET, Tone::Guide);
-    ScreenOutput::default()
+    let (scene, camera) = scene(stage);
+    ScreenOutput::new(scene, camera)
+}
+
+/// The plane in the thrower's hand, seen over the shoulder, down the hall.
+fn scene(stage: &ThrowStage) -> (SceneContent, CameraRequest) {
+    let geometry = stage.plane().geometry();
+    let pose = Pose::at(THROW_SPOT);
+    let subject = Bounds::of(geometry, pose).unwrap_or(Bounds { centre: THROW_SPOT, radius: 0.0 });
+    let orbit = Orbit { subject, yaw: Angle::from_degrees(14.0), pitch: Angle::from_degrees(9.0), room: ROOM };
+    let paper = Placed { geometry: Arc::clone(geometry), pose };
+    (SceneContent { paper: Some(paper), ..SceneContent::default() }, CameraRequest::Orbit(orbit))
 }
 
 fn throw_controls(ui: &mut Ui, state: &mut ThrowState) {
@@ -156,7 +190,7 @@ fn throw_controls(ui: &mut Ui, state: &mut ThrowState) {
 
 fn flight(ui: &mut Ui) {
     for label in [text::DISTANCE, text::TIME, text::SPEED, text::ANGLE_OF_ATTACK] {
-        widgets::number_readout(ui, label, text::NO_VALUE);
+        widgets::live_readout(ui, label, text::NO_VALUE);
     }
     widgets::separator(ui);
     widgets::panel_title(ui, text::FLIGHT_RECORD);

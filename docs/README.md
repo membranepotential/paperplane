@@ -15,6 +15,7 @@ The foundation is built (milestone M0). Folding, flight and rendering are next, 
 | [rendering/](rendering/README.md) | The look and the renderer. |
 | [interface/](interface/README.md) | Screens, layout, colours, type, fold and throw gestures, wording. |
 | [ROADMAP.md](ROADMAP.md) | Milestones, and how parallel subagents build them. |
+| [REQUESTS.md](REQUESTS.md) | Every request and idea of the owner, with its state and where it is written down or built. |
 | [research/](#research) | The facts the design rests on, with sources. |
 
 Outside this folder: [STATUS.md](../STATUS.md) is the live dashboard of the work and holds the open questions.
@@ -83,6 +84,7 @@ Cite these notes from the topic pages. Do not argue against them without new evi
 | [08: planes and throws](research/08-planes-and-throws.md) | Fold sequences of classic and record planes, which fold operations they need, throw speeds and angles, the Guinness rules, trimming advice. |
 | [09: prior art](research/09-prior-art.md) | Existing paper plane simulators and build-then-fly games, glider design research, folding software, paper rendering. Ends with a table of ideas. |
 | [10: Steam release](research/10-steam-release.md) | What a release on Steam takes: steps, cost and waiting times, technical requirements per operating system, Rust bindings for Steamworks, Steam Deck, sound and gamepad libraries, a web build next to a Steam build, questions for a lawyer. Ends with a table of proposed changes. |
+| [11: Flow solvers](research/11-flow-solvers.md) | Whether a mesh with a solver for the air would be a better flight model: grid and particle solvers, vortex methods with a free wake, tables per plane, what X-Plane and other flight simulators do, and what a prototype measured (`tools/flow-proto/`). Ends with a recommendation and a table of proposed changes. |
 
 ## Conventions for this folder
 

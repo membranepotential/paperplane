@@ -6,8 +6,9 @@ import { expect, test } from "@playwright/test";
 /**
  * Compiles every shader with Chromium's WGSL compiler (Tint), which follows
  * the WGSL specification more strictly than naga: `a * b ^ c` compiled in
- * wgpu but not in Chrome. Runs on Chromium's software adapter, so it needs no
- * real GPU.
+ * wgpu but not in Chrome. Needs WebGPU but no graphics card: where the
+ * `chromium-webgpu` profile finds none, Chromium compiles on its software
+ * adapter.
  */
 
 const repository = fileURLToPath(new URL("../..", import.meta.url));

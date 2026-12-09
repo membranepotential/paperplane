@@ -5,11 +5,18 @@ type Probe = {
   error?: string;
   webgpu?:
     | { available: false; reason: string }
-    | { available: true; pixel: number[]; vendor: string; architecture: string; fallback: boolean | null };
+    | {
+        available: true;
+        pixel: number[];
+        vendor: string;
+        architecture: string;
+        description: string;
+        fallback: boolean | null;
+      };
   webgl2: { available: false } | { available: true; renderer: string };
 };
 
-test("report what the browser offers", async ({ page }, testInfo) => {
+test("report what the browser offers", { tag: "@software" }, async ({ page }, testInfo) => {
   await page.goto("/probe.html");
   const probe = await page.waitForFunction(() => (window as unknown as { probe?: Probe }).probe).then((h) => h.jsonValue());
   console.log(`${testInfo.project.name}: ${JSON.stringify(probe)}`);
