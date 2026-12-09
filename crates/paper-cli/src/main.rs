@@ -1,17 +1,25 @@
 //! `paper-cli`: throws a fixture plane or a folded one without graphics and
 //! reports the flight.
 
+mod words;
+
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::{Parser, ValueEnum};
-use paper_flight::{AeroParams, Environment, FlightModel, Landing, ThrowParams, Trajectory, simulate};
+use paper_flight::structure::{StiffnessParams, Structure};
+use paper_flight::{
+    AeroParams, BalanceVerdict, Ending, Environment, FlightModel, FlightReport, FoldUp, Handling, Landing, SpeedRange,
+    ThrowParams, Trajectory, YawStability, simulate, simulate_with_structure,
+};
 use paper_fold::{PlaneGeometry, fixtures, fold, parse_program, shape};
 use paper_geom::{Angle, DVec3};
+use serde::Serialize;
 
-/// Throw a plane in the simulated hall and print where it lands.
+/// Throw a plane in the simulated hall and print what happened.
 #[derive(Debug, Parser)]
 #[command(version)]
 struct Args {
@@ -48,9 +56,15 @@ struct Args {
     /// Stop the flight after this many seconds, at most 600.
     #[arg(long, default_value_t = 60.0)]
     max_time: f64,
+    /// Fly the plane as a stiff body: do not check whether the air folds it up.
+    #[arg(long)]
+    stiff: bool,
     /// Write the trajectory to this CSV file.
     #[arg(long)]
     csv: Option<PathBuf>,
+    /// Write the plane's handling values and the flight report to this JSON file.
+    #[arg(long)]
+    report: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -113,14 +127,74 @@ fn run(args: &Args, geometry: &PlaneGeometry) -> Result<(), String> {
         "throw:     {:.1} m/s, heading {:.1}°, elevation {:.1}°, pitch {:.1}°, bank {:.1}°, yaw {:.1}°, from {:.2} m",
         args.speed, args.heading, args.elevation, args.pitch, args.bank, args.yaw, args.height
     );
-    let trajectory = simulate(model, throw, Environment::default(), AeroParams::default(), args.max_time)
-        .map_err(|e| e.to_string())?;
+    let (environment, params) = (Environment::default(), AeroParams::default());
+    let handling = model.handling(&environment, &params);
+    let trajectory = if args.stiff {
+        simulate(model, throw, environment, params, args.max_time)
+    } else {
+        let structure = Structure::new(geometry, &model, StiffnessParams::default())
+            .map_err(|e| format!("the stiffness check cannot be set up ({e}); --stiff flies the plane without it"))?;
+        simulate_with_structure(Arc::new(structure), throw, environment, params, args.max_time)
+    }
+    .map_err(|e| e.to_string())?;
     println!("{}", summary(&trajectory));
+    let report = FlightReport::new(&trajectory, &handling, &params).expect("a trajectory starts with the release");
+    print!("{}", words::report(&report));
+    print!("{}", words::handling(&handling));
     if let Some(path) = &args.csv {
         write_csv(path, &trajectory).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
         println!("trajectory: {} samples written to {}", trajectory.samples.len(), path.display());
     }
+    if let Some(path) = &args.report {
+        let document = Document::new(describe(args), throw, &handling, &report);
+        write_report(path, &document).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        println!("report:    written to {}", path.display());
+    }
     Ok(())
+}
+
+/// What `--report` writes. Lengths are in metres, speeds in m/s, times in
+/// seconds, angles in degrees; positions along the plane are `x` in the plane
+/// frame of the geometry.
+#[derive(Debug, Serialize)]
+struct Document<'a> {
+    plane: String,
+    throw: ThrowParams,
+    handling: &'a Handling,
+    /// The values that `Handling` derives, for a reader without the library.
+    derived: Derived,
+    report: &'a FlightReport,
+}
+
+#[derive(Debug, Serialize)]
+struct Derived {
+    balance: BalanceVerdict,
+    static_margin: Option<f64>,
+    lift_in_use: Option<f64>,
+    throw_speeds: Option<SpeedRange>,
+    yaw: YawStability,
+    lopsided: bool,
+}
+
+impl<'a> Document<'a> {
+    fn new(plane: String, throw: ThrowParams, handling: &'a Handling, report: &'a FlightReport) -> Self {
+        let derived = Derived {
+            balance: handling.balance.verdict(),
+            static_margin: handling.balance.static_margin(),
+            lift_in_use: handling.lift_in_use(),
+            throw_speeds: handling.throw_speeds(),
+            yaw: handling.yaw_stability(),
+            lopsided: handling.lopsided(),
+        };
+        Document { plane, throw, handling, derived, report }
+    }
+}
+
+fn write_report(path: &Path, document: &Document) -> io::Result<()> {
+    let mut out = BufWriter::new(File::create(path)?);
+    serde_json::to_writer_pretty(&mut out, document)?;
+    writeln!(out)?;
+    out.flush()
 }
 
 fn describe(args: &Args) -> String {
@@ -135,12 +209,22 @@ fn describe(args: &Args) -> String {
 }
 
 fn summary(trajectory: &Trajectory) -> String {
-    match trajectory.landing() {
-        Some(Landing { time, point, distance, obstacle }) => {
+    match trajectory.ending {
+        Some(Ending::Landed(Landing { time, point, distance, obstacle })) => {
             format!(
                 "landing:   {obstacle} after {time:.2} s, {distance:.2} m from the throw line \
                  (x {:.2}, y {:.2}, z {:+.2} m)",
                 point.x, point.y, point.z
+            )
+        }
+        Some(Ending::FoldedUp(FoldUp { time, position, member, load_factor })) => {
+            format!(
+                "folded up: {} gave way after {time:.2} s under {load_factor:.1} times the weight \
+                 (x {:.2}, y {:.2}, z {:+.2} m)",
+                words::member(member),
+                position.x,
+                position.y,
+                position.z
             )
         }
         None => {
@@ -212,6 +296,48 @@ mod tests {
         let help = without_trailing_spaces(&Args::command().render_long_help().to_string());
         let readme = without_trailing_spaces(include_str!("../README.md"));
         assert!(readme.contains(help.trim_end()), "README.md must contain the output of --help:\n{help}");
+    }
+
+    fn preset(name: &str) -> String {
+        format!("{}/../paper-fold/presets/{name}.ron", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    /// The report file of a throw of a preset, parsed.
+    fn report_of(name: &str, arguments: &[&str]) -> serde_json::Value {
+        let (program, file) = (preset(name), std::env::temp_dir().join(format!("paper-cli-{name}.json")));
+        let fixed = ["paper-cli", "--program", &program, "--report", file.to_str().unwrap()];
+        let args = Args::try_parse_from([&fixed, arguments].concat()).unwrap();
+        assert_eq!(run(&args, &geometry(&args).unwrap()), Ok(()));
+        let text = fs::read_to_string(&file).unwrap();
+        fs::remove_file(&file).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    #[test]
+    fn the_report_file_holds_the_throw_the_handling_and_the_flight() {
+        let report = report_of("the_stable", &["--speed", "10", "--elevation", "10"]);
+        assert_eq!(report["plane"], "the_stable");
+        assert_eq!(report["throw"]["speed"], 10.0);
+        assert_eq!(report["throw"]["elevation"], 10.0);
+        assert_eq!(report["derived"]["balance"], "Balanced");
+        assert_eq!(report["derived"]["yaw"], "Restoring");
+        assert!(report["handling"]["balance"]["center_of_mass"].is_f64());
+        assert!(report["derived"]["throw_speeds"]["fastest"].as_f64().unwrap() > 5.0);
+        assert_eq!(report["report"]["class"], "Glide");
+        assert_eq!(report["report"]["tip"], serde_json::Value::Null);
+        let events = report["report"]["events"].as_array().unwrap();
+        assert_eq!(events.last().unwrap()["Touched"]["obstacle"], "Floor");
+        assert!(report["report"]["numbers"]["distance"].as_f64().unwrap() > 10.0);
+    }
+
+    #[test]
+    fn a_plane_that_folds_up_ends_its_flight_unless_it_is_flown_stiff() {
+        let hard = ["--speed", "15", "--elevation", "10"];
+        let folded = report_of("the_basic", &hard);
+        assert!(folded["report"]["class"]["FoldedUp"].is_object(), "{}", folded["report"]["class"]);
+        assert!(folded["report"]["tip"]["ThrowSlower"]["below"].as_f64().unwrap() < 15.0);
+        let stiff = report_of("the_basic", &[&hard[..], &["--stiff"]].concat());
+        assert!(stiff["report"]["class"]["FoldedUp"].is_null(), "{}", stiff["report"]["class"]);
     }
 
     #[test]

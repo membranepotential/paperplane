@@ -9,6 +9,8 @@ Decisions on this page:
 - [D12: Fixed-step integration](#d12-fixed-step-integration)
 - [D13: Validation before tuning](#d13-validation-before-tuning)
 - [D17: Structural stiffness in two steps](#d17-structural-stiffness-in-two-steps)
+- [D20: A flight report from the trajectory and the model](#d20-a-flight-report-from-the-trajectory-and-the-model)
+- [D21: Folded up in the air](#d21-folded-up-in-the-air)
 
 Related: the input is the `PlaneGeometry` from [folding, D9](../folding/README.md#d9-shaping-opens-folds-to-hinge-angles). The crate is `paper-flight`, see [architecture, D4](../architecture/README.md#d4-pure-core-and-thin-shell). The decision to use no physics engine is [D3](../architecture/README.md#d3-no-physics-engine).
 Research: [aerodynamics](../research/02-aerodynamics.md), [records](../research/01-records.md).
@@ -376,7 +378,7 @@ A static calculation on the shaped plane, with beam formulas. It runs when the p
 The result is a report: how far each wing tip and the nose bend in a steady glide, and the **load limit**, the air load at which a wing bends by more than a set angle (start value 30°).
 
 - The fold screen shows the report while shaping: "this wing sags 12 mm".
-- In flight, a plane whose load passes the load limit folds up: the flight ends with the result "folded up in the air". This is the simple stand-in for what step 2 simulates.
+- In flight, a plane whose load passes the load limit folds up: the flight ends with the result "folded up in the air". This is the simple stand-in for what step 2 simulates. [D21](#d21-folded-up-in-the-air) says when exactly the flight ends.
 
 Assumptions: small deflections, elastic paper, no buckling. `E` and the 30° limit are entries in the tunable parameters.
 
@@ -395,6 +397,41 @@ One model then covers bending panels, flexing wings, the keel as a beam and a fu
 The difficulty is numerical. Paper is light and stiff, so the mesh vibrates at high frequencies, and an explicit integrator would need steps far below the 0.5 ms of [D12](#d12-fixed-step-integration). Two ways out, to be decided when the step starts: an implicit integrator for the mesh, or keeping the rigid-body motion and solving only the slowly changing shape as an equilibrium at each step.
 
 Checks: a strip of paper fixed at one end sags as the beam formula predicts. For a stiff plane, step 2 gives the same flight as the rigid body. The sag that step 1 reports matches the sag step 2 computes.
+
+## D21: Folded up in the air
+
+Decided 2026-12-10. This is the "in flight" half of [step 1 of D17](#step-1-stiffness-check).
+
+A flight with the stiffness check ends when the air folds the plane up. `CheckedFlight` (and `simulate_with_structure`, which records one) flies the rigid body of [D10](#d10-one-rigid-body-with-forces-per-strip) and asks the `Structure` of the plane, built once per plane, what the air loads of the moment do to each member.
+
+**The rule.** The flight ends when one member has been in the state `FoldsUp` at every check for `FOLD_TIME` = 0.04 s without a break. The ending is `Ending::FoldedUp` with the time, the position, the member and the load factor (air force over weight). Nothing else ends a flight early:
+
+- A member that folds up for a shorter time, or whose state is `Undecided` (it folds with loose layers and holds with glued ones), is recorded as a `Strain`: the first check at which the verdict leaves "holds". The flight goes on. The report lists it as an event.
+- A landing in the same step has priority.
+- Until the ending the plane flies exactly as a stiff one. What the folded paper does afterwards is not simulated.
+
+**Why a time.** The check is static: it says how far a load bends a member that has had time to give way. Paper has mass. A flap 6 cm deep that turns about its crease swings with a period of `2π · √(m L³ / 3k)` = 0.12 s (`k` the crease stiffness of 0.015 N per metre of crease, 80 g/m²); the air that moves with it stretches that to about 0.16 s. A quarter of the period, the time to swing from flat to the far point, is 0.04 s. A plane released with its nose above its path turns into the wind faster than that: the overloads at the release of the dart-like presets last 5 to 16 ms. Without the time, those first milliseconds would decide the flight: `nakamura_lock` and `heavy_nosed` are strained at release from 8 and 9 m/s on, inside the speeds they take, and no real dart folds up in the hand. The 0.04 s is an estimate from one flap size and not a measurement; it is the one number of this decision to tune if hard throws of real planes turn out to fold sooner or later.
+
+**How often.** One check costs 17 to 34 µs, a physics step 32 to 80 µs (release build, the presets): 0.4 to 0.5 of a step, 0.9 for the plane with the most members (70). The flight checks at release and after every tenth step, 5 ms apart. That is an eighth of `FOLD_TIME` and short against the 15 ms of a release, and it adds about 5 % to the cost of a flight (9 % at most). A test must not depend on the clock, so these numbers are measured by hand and not asserted.
+
+**What it does to hard throws of the presets**, measured 2026-12-10 with throws 10° upward, the nose 5° above the path, in steps of 0.5 m/s up to 40 m/s:
+
+| Preset | Speeds it takes (D20) | First strain at | Folds up from |
+|---|---|---|---|
+| `classic_dart` | 6.6 to 14.3 m/s | 21 m/s | never |
+| `front_four` | 2.3 to 4.9 m/s | 13 m/s | never |
+| `heavy_nosed` | 9.0 to 19.4 m/s | 9 m/s | never |
+| `nakamura_lock` | 4.6 to 10.0 m/s | 8 m/s | never |
+| `suzanne` | none (nose-heavy) | 19.5 m/s | never |
+| `the_basic` | 2.5 to 5.5 m/s | 11 m/s | 14 m/s (10 m/s when released 3° off in yaw and roll) |
+| `the_champ` | 7.5 to 16.2 m/s | 13 m/s | never |
+| `the_stable` | 5.3 to 11.4 m/s | 15 m/s | never |
+
+Only The Basic folds up. Its wings stay loaded: it balances at an angle of attack of 9.7°, so released at 5° it does not turn its nose into the wind as the darts do, which balance at 1° to 3°. That happens at two and a half times the fastest speed it takes; Fold'N Fly asks for "a gentle toss, not a hard throw" for it, and a student's video analysis found it at 5.6 to 6.1 m/s in a gym ([note 08](../research/08-planes-and-throws.md)). At 6 m/s the preset glides and holds. The record throws of note 08 do not fold up either: The Champ at 27 m/s within 10° of vertical (strained with 23 times its weight at release if the nose is 5° off, then the ceiling of the 15 m hall), Suzanne level at 20 m/s, the classic dart at 30 m/s and 40°. A test holds that the check ends no flight of a preset that is thrown within its speeds.
+
+Of the 216 flights of the other corpus programs (5, 10 and 15 m/s, clean and 3° off), 63 fold up, 11 of them at 5 m/s. These are sheets folded once or twice, accordions and half-open folds: shapes with a wide flap of one layer and nothing that stiffens it. Note 08 quotes 5 m/s as the hand launch above which the wings of soft paper deform much, so this is right in kind. Darts of the corpus fold up only at 15 m/s, or at 10 m/s released crooked.
+
+Limits: the load is the static load of the moment and the time is one number for every member, although a longer flap is slower; the check knows no buckling ([assumptions in the crate README](../../crates/paper-flight/README.md#assumptions)); a plane that is strained but does not fold flies on unchanged, although real wings would bend up and change the flight. Step 2 of D17 replaces all of this.
 
 ## D12: Fixed-step integration
 
@@ -527,6 +564,12 @@ Run the table with `cargo test -p paper-flight --release -- --nocapture --includ
 | The eight presets, released 3° off | Land less than 15 % of their distance beside the line of the throw | all at 5 m/s; four presets at 10 and 15 m/s; `nakamura_lock`, `the_champ` 16 % to 21 %, `the_basic` 35 % and 44 %, `front_four` 96 % and 97 % | known limit 8 |
 | Classic dart, 9 m/s at 10° | Lands after 8 to 13 m (Fold'N Fly gives 12.5 m for a ten-year-old's throw, without a speed) | 8.01 m | passes, at the lower end |
 | Classic dart, nose 3° beside the velocity, 5 to 35 m/s | Lands less than 10 % of its distance beside the line | at most 1.8 % | passes |
+| Neutral point of a rectangular wing of aspect ratio 3, weight at three places | Near the quarter chord, the same for every weight | 23 % of the chord, equal to 1e-9 m | passes |
+| Planes released in the glide that `Handling` gives (two plates, a glider, a plane with a tail) | Stay in it | speed within 1 %, angle of attack within 0.2°, path within 0.6° over 3 s | passes |
+| Planes released in their glide with 3° of sideslip | The sideslip grows if the sideslip stiffness is negative and dies down if it is positive ([D20](#handling-values)) | more than 10° after 0.2 s (delta with a keel in front); below 0.5° after 0.4 s (the same with fins, and the folded dart) | passes |
+| Plate thrown level at the ends of its speed range and at 1.2 times its looping speed | Glides; rears up ([D20](#handling-values)) | path at most 30° up at both ends; beyond 45° above | passes |
+| Reports of made-up flights and of all corpus flights, recorded 2 and 10 times as coarsely | Same class, tip and events ([D20](#classes)) | equal | passes |
+| The eight presets with the stiffness check, thrown within their speeds | No flight ends folded up ([D21](#d21-folded-up-in-the-air)) | none | passes |
 | Record presets with a strong throw | Same order of magnitude as the real record. This is a sanity check, not a target for tuning. | not tested yet | open |
 
 Known limits:
@@ -538,8 +581,8 @@ Known limits:
 5. **The lift of a folded dart is still low**, see [Narrow surfaces](#narrow-surfaces). The wide dart of the corpus has a lift coefficient of 0.14, 0.51, 0.69 and 0.70 at 5°, 15°, 20° and 36°; Ng et al. (AIAA 2009-3958, water tunnel, Re 91,000) measured 0.17, 0.67, 0.88 and 1.35 (the first from their text, the others read from their Figure 8). The model's dart stalls near 25°, theirs near 36°. Its best lift-to-drag ratio is 4.1 at 8°, that of the published dart 3.3 at 10°; Ng's force balance gave about 4, with a drag they believe too high.
 6. **Fast spin with little forward speed.** The blend of the six lattices follows the velocity of the centre of mass, see [Six lattices](#six-lattices).
 7. **Tumbling and fluttering are right in kind only.** Andersen, Pesavento and Wang (2005) measured aluminium plates that fall in water between walls, 5 to 14 times as wide as thick. Their two tumbling plates sink at 0.35 and 0.70 of the speed scale `V = √(2 M g / (ρ A))` on paths 29.7° and 35.8° ± 1.3° below the horizon; their own computation of the second plate with an elliptical section gives 0.45 and 25.3° ± 0.9°. The test plate (aspect ratio 3, in air) sinks at 0.37 `V` on a path of 23.3°: the sink speed lies in the measured range, the path is 1° flatter than the flattest value. The row on the sink speed constrains the rotational lift: without it the plate sinks at 0.72 `V`. With `C_R` in full, as before 2026-12-09, the path was 38.5°, 1.4° steeper than the steepest value. Model plates without ends (45 times as long as wide, same paper) do not match Andersen's plates of the same dimensionless moment of inertia `I*`: at `I*` 0.48 the model plate rocks without turning over, at 0.29 it turns over slowly on a path of 11°, and it tumbles steadily only from 0.69 on (paths 22° to 34°, sink 0.23 to 0.32 `V`). Andersen's plates are thick and fall at a Reynolds number of 800, paper in air at 1e4, so we do not tune toward them. We read the paper in the copy from the address in note 06.
-8. **Gliders thrown hard and a little off land far beside the line.** `front_four` and `the_basic` glide at about 4 m/s. Thrown at 10 or 15 m/s with 5° of angle of attack they pull up with several times their weight; thrown cleanly they zoom or loop, and with 3° of bank that lift pulls them sideways and they spiral (`front_four` lands 11.7 m beside the line after a throw at 10 m/s). `nakamura_lock` and `the_champ` drift 16 % to 21 % of their distance at 10 and 15 m/s. All presets stay within 15 % at 5 m/s. Real gliders do the same in kind: in Stengel's simulation of a paper glider faster launches give larger swings and a loop, and Fold'N Fly tags The Basic as acrobatic ([note 08](../research/08-planes-and-throws.md)). We have no measured side drift of a real plane for a given release error, so the 15 % is a bound of ours and these flights are listed in the test, not fixed. A throw range per plane would say it to the player: up to about 5 m/s for `front_four` and `the_basic`, 7 m/s for `nakamura_lock`, 9 m/s for `the_champ`; the two slender darts and `the_stable` take any throw.
-9. **Flat planes without a bend have no glide.** Four presets (`heavy_nosed`, `nakamura_lock`, `suzanne`, `the_champ`) balance at zero lift, as the classic dart did before it got its bend: released high, they dive at 12 to 17 m/s. In a hall they fly as thrown darts. A real plane of these designs is trimmed by bending the trailing edge up. See [Trim of the classic dart](#trim-of-the-classic-dart).
+8. **Gliders thrown hard and a little off land far beside the line.** `front_four` and `the_basic` glide at about 4 m/s. Thrown at 10 or 15 m/s with 5° of angle of attack they pull up with several times their weight; thrown cleanly they zoom or loop, and with 3° of bank that lift pulls them sideways and they spiral (`front_four` lands 11.7 m beside the line after a throw at 10 m/s). `nakamura_lock` and `the_champ` drift 16 % to 21 % of their distance at 10 and 15 m/s. All presets stay within 15 % at 5 m/s. Real gliders do the same in kind: in Stengel's simulation of a paper glider faster launches give larger swings and a loop, and Fold'N Fly tags The Basic as acrobatic ([note 08](../research/08-planes-and-throws.md)). We have no measured side drift of a real plane for a given release error, so the 15 % is a bound of ours and these flights are listed in the test, not fixed. Since 2026-12-10 the model says for each of the four what it does and why, and the speeds each plane takes are data (`Handling::throw_speeds`): see [D20, the presets](#the-presets-balance-speeds-and-the-remaining-drift). In short: `front_four` and `the_basic` are thrown at two to four times the speed their lift carries them at, and a sideslip of `the_basic`, `nakamura_lock` and `the_champ` grows instead of dying down. The flight report names both to the player, with the tips "throw slower" and "more fin at the tail".
+9. **Flat planes without a bend glide steeply or not at all.** Four presets (`heavy_nosed`, `nakamura_lock`, `suzanne`, `the_champ`) balance close to zero lift, as the classic dart did before it got its bend. Measured 2026-12-10 ([D20, the presets](#the-presets-balance-speeds-and-the-remaining-drift)): `suzanne` balances at 0.2° and falls at 17 m/s, 82° below the horizon; `heavy_nosed` and `the_champ` balance at 1.1° and 1.3° and glide at 12.3 and 10.7 m/s on paths of 44° and 39°; `nakamura_lock` balances at 2.3° and glides at 7.2 m/s on 21°. They use 0 % to 9 % of their greatest lift. In a hall they fly as thrown darts. A real plane of these designs is trimmed by bending the trailing edge up, and the flight report gives that tip when one of them dives. See [Trim of the classic dart](#trim-of-the-classic-dart).
 
 ### Trim of the classic dart
 
@@ -555,6 +598,135 @@ The published classic dart with both rear corners of its wings bent up (a triang
 | 12° | 6.3 m/s | 2.3 | 9.7 m | 34 % at 15 m/s |
 
 The preset has the 4° bend (added at the merge of the flight fixes). It is the smallest of these with which the dart glides at the speed of a firm throw. No bend gives the glide ratio of about 5 at 4.9 m/s that Ng et al. report for their dart: the best lift-to-drag ratio of this dart in the model is 3.3, and with a bend it glides at 2.3 at most. Ng's dart is the wide one (span 0.16 m), and their number is the distance of hand throws over the launch height, which is not a steady glide.
+
+## D20: A flight report from the trajectory and the model
+
+Decided 2026-12-10.
+
+After a throw the interface says in one sentence what happened and gives one tip ([interface, D18](../interface/README.md)). The flight crate delivers that as typed data, without words, for any folded plane. Two values:
+
+- `Handling`, from `FlightModel::handling`, once per plane: what the force model says about the plane in steady, straight air.
+- `FlightReport`, from `FlightReport::new(&trajectory, &handling, &params)`, once per flight: one class, the events with their times, the numbers, and one tip or none.
+
+Every rule reads the trajectory and the force model. No rule names a kind of plane or a part of one ([D10](#d10-one-rigid-body-with-forces-per-strip), [D11](#d11-normal-force-with-a-moving-centre-of-pressure)): a tip follows from a condition such as "a sideslip of this plane grows", not from "this is a dart".
+
+### Handling values
+
+All are read off the same force model that flies the plane, at zero rotation.
+
+| Value | How it is found | Limits |
+|---|---|---|
+| Stall angle | The angle of attack of the greatest lift below 45°, by a scan in steps of 0.5° | None if nothing lifts |
+| Trim | The lowest angle of attack between −15° and the stall angle at which the pitching moment about the centre of mass is zero and falls with the angle. Worked out again at the glide speed it gives, because the friction depends on the speed | None if there is no such angle: the plane is tail-heavy |
+| Glide at trim | Speed and path angle at which lift and drag at the trim angle balance the weight | None if the plane has no lift at its trim. A test releases planes in this glide: speed stays within 1 %, the angle of attack within 0.2° |
+| Stall speed | The speed at which the greatest lift equals the weight | Level flight; a plane that sinks steeply is carried by its drag |
+| Neutral point | Where the extra lift of a small change of the angle of attack acts, near zero angle and at the trim angle | See below |
+| Balance verdict | Tail-heavy without a trim; balanced if the glide at trim covers at least as much ground as it loses height; nose-heavy otherwise | Follows from the trim, not from the static margin |
+| Speeds the plane takes | From the glide at trim, see below | Only for a balanced plane |
+| Yaw stiffness and sideslip stiffness | The yaw torque per radian of sideslip; and the same counting the roll, see below | The first half second after a sideslip. A slow spiral over seconds is not in it |
+| Lopsided | The air force of straight flight, or the extra lift of a small change of the angle of attack, acts more than 0.2 % of the width beside the centre (or turns the nose with 0.2 % of the length as the arm) | A symmetric plane has a millionth from rounding, the least uneven plane of the corpus a hundredth |
+
+**The balance value and where it is valid.** `Balance` is the value behind the balance drawing of the interface: nose, tail, centre of mass, neutral point, stall angle and trim, as positions along the plane. The neutral point is an idea of linear theory: one point at which the lift of any small change of angle acts. On a thin plate with sharp edges that point moves. Near zero angle of attack the vortex lattice sets it (23 % of the chord for a rectangular wing of aspect ratio 3, wherever the weight is; a test holds this). With a growing angle the separation bubble moves the lift back ([D11](#which-part-of-the-centre-of-pressure-is-geometry-which-is-measurement)), so a plane whose centre of mass lies behind the neutral point of small angles can still balance and glide: the plate of Li et al. does, and so do `front_four` and `the_basic`. The drawing should therefore show the verdict and the trim, and the neutral point only as "where the lift acts at small angles". Beyond the stall angle no neutral point describes the plane.
+
+**The speeds a plane takes.** A plane that keeps its trim angle of attack and is thrown level at the speed `v` flies Lanchester's phugoid. Without drag its path angle `θ` follows `cos θ = z / (3 z₁) + C / √z`, with `z` the height below the level where the plane would stand still, `z₁ = v₁² / 2g` and `v₁` the speed at which the lift at trim equals the weight. The steepest point of the path has `cos θ = (3C / (2 √z₁))^(2/3)`. A level release at `x = (v / v₁)²` gives `C = √(x z₁) · (1 − x/3)`. The path swings by at most 30° if `√x · (1 − x/3) ≥ 0.537`, which holds for `0.62 ≤ v / v₁ ≤ 1.34`; at `v / v₁ = √3` the path goes vertical and the plane loops. `SpeedRange` holds these three speeds. Stengel's simulated paper glider loops at about three times its glide speed with drag; the drag-free bound is lower, on the careful side. A test throws a plate level at both ends of its range (it glides) and at 1.2 times its looping speed (it rears up beyond 45°). A plane that balances close to its stall angle can stall inside its range; the tip then says so (below).
+
+**Sideslip stiffness.** The static yaw torque alone misjudges slender planes. A plane at an angle of attack `α` that rolls also changes its sideslip, so the sideslip `β` follows `β̈ = −q β · (N cos α − (I_yy / I_xx) · L sin α) / I_yy`, with `q` the dynamic pressure, `N` the yaw torque per radian of sideslip, `L` the roll torque per radian of sideslip (positive if it lowers the wing the plane slips toward) and `I` the moments of inertia about the roll and yaw axes. The bracket is the sideslip stiffness; a sideslip grows if it is negative. Tests release planes with 3° of sideslip in their glide: with a negative stiffness the sideslip reaches more than 10° in 0.2 s, with a positive one it falls below 0.5° in 0.4 s. `front_four` has a negative yaw stiffness and a positive sideslip stiffness: its wings roll it back.
+
+### Classes
+
+A flight has exactly one class: the first of this list whose rule holds. The rules look at the flight every 5 ms and at its last sample, so the report does not depend on how finely the flight was recorded (a property test on made-up flights and a test on all corpus flights keep every second and every tenth sample: same class, tip and events).
+
+| Class | Rule | Why this bound |
+|---|---|---|
+| `FoldedUp` | The flight ended because the plane folded up ([D21](#d21-folded-up-in-the-air)) | |
+| `HitCeiling`, `HitWall` | The flight ended there | |
+| `Tumble { turns }` | The plane turned over at least once, and at least as often tail first as nose first | "Up", seen from the plane, has gone three quarters of the way around the pitch axis in one direction; every further whole turn counts once more. A bound of a whole turn would cut through every loop that ends level. Tail first: the angle of attack was beyond 90° for more than a quarter of the way round. A plane that turns over in a steady stream of air flies tail first for half the turn, one that follows its path around never does |
+| `Loop { loops }` | The plane turned over nose first | |
+| `RolledOver { direction }` | The flight swerved, and the plane rolled over | Rolled over: "up" has gone a quarter turn around the roll axis; the plane stands on a wing tip and its wings carry none of its weight. Swerved: rolled over or turned away, unless a stall began more than 0.1 s before. In 0.1 s a plane flies a few of its own lengths; a stall closer to the swerve than that is part of it |
+| `TurnedAway { direction, turn }` | The flight swerved without a roll-over; or the plane never stalled and ended more than 15 % of its distance, and more than 1 m, beside the line of the throw | Turned away: the course over the floor has turned 45° from the line of the throw, so the plane flies more across than along. The 15 % is the bound of the corpus test for the presets; 1 m keeps a sheet that drops at the thrower's feet out. `turn` is the furthest the course turned; a full circle or more is a spiral |
+| `RepeatedStalls { stalls }` | Stalled twice or more | Stalled: the angle of attack left the range between plus and minus the stall angle of this plane. Over: it came back inside by the width of the stall transition (6°), so a plane that hovers at its stall angle stalls once |
+| `StallAndRecovery` | Stalled once and flew nose first again | |
+| `StallAndDrop` | Stalled once and was still stalled at the end | |
+| `Dive` | The path at the end was steeper than 45° below the horizon | The plane loses more height than it covers ground. The stand-in rule of the throw screen used 30° and named almost every preset flight a dive: thrown cleanly from 1.8 m, the presets that glide arrive 17° to 47° below the horizon, most of them 30° to 45°. A ball thrown the same way at 5 m/s arrives at 51° |
+| `Glide` | None of the above | The glide of a glider or the arc of a thrown dart |
+
+Directions that cannot be followed are not guessed: slower than 0.5 m/s a plane has no direction of flight, and an angle around an axis is followed only while the direction stands 30° or more away from that axis.
+
+The events are `Stalled`, `Recovered`, `Looped`, `TumbledOver`, `RolledOver`, `TurnedAway` (the last two at most once per flight), `Strained`, and as the last one `Touched` or `FoldedUp`. The numbers are the time in the air, the distance along the hall, how far beside the line of the throw the flight ended (positive to the right), the greatest height, speed, angle of attack and path angle at release and at the end, and the glide ratio from the highest point.
+
+### Tips
+
+One tip per flight, or none. The class says what went wrong, the handling values say why.
+
+| Class | Tip, first condition that holds |
+|---|---|
+| `Glide` | none |
+| `RolledOver`, `TurnedAway` | `EvenOutTheSides` if the plane is lopsided; `AddFinAtTail` if a sideslip of it grows; `ThrowSlower` if it was thrown above its fastest speed; else `ThrowStraighter` |
+| `Tumble` | `MoveWeightForward` if the plane is tail-heavy; `ThrowSlower` above its fastest speed; `ThrowFlatter` if the throw pointed more than 30° up or down; else `MoveWeightForward` |
+| `Loop` | The same three; else `ThrowSlower` without a speed |
+| The three stall classes | The same three; `ThrowFaster` below its slowest speed; else `MoveWeightForward`: the plane balances so close to its stall that a throw it should take stalls it |
+| `Dive` | `BendTrailingEdgeUp` if the plane is nose-heavy or uses less than a quarter of its greatest lift in its glide; `ThrowFlatter`; `ThrowFaster`; else `BendTrailingEdgeUp` |
+| `FoldedUp` | `ThrowSlower`, with the fastest speed the plane takes if the throw was above it |
+| `HitCeiling` | `ThrowFlatter` for a steep throw, `ThrowSlower` above the fastest speed, else `ThrowFlatter` |
+| `HitWall` | The tip of a swerve if the flight left the line of the throw; the tip of a tumble if it ended behind the throw line; else none |
+
+A plane that uses a small share of its lift flies at more than twice its stall speed; throwing it faster helps less than making it lift more, hence the bend. No rule of the model leads to "throw steeper", so there is no such tip. "More fin at the tail" means area that stands upright behind the centre of mass; the tests of [Yaw and roll](#yaw-and-roll) show that it turns a diverging dart into a stable one.
+
+### What the interface has to do
+
+The throw screen maps `FlightClass`, `FlightEvent` and `Tip` to words. The table of D18 has no row yet for a loop, for a stall without recovery, or for a plane that rolls over or turns away without spiralling; its "spiral" is a `TurnedAway` whose `turn` is a full circle or more. To report on a flight it stepped itself, the screen builds a `Trajectory` from the states it kept (a fixed interval apart, the state at the ending as the last one) and steps a `CheckedFlight` instead of asking the stiffness check on its own.
+
+### The corpus, read
+
+`cargo test -p paper-flight --test report -- --nocapture --test-threads 1` prints one row per flight: every corpus plane at 5, 10 and 15 m/s, thrown 10° upward, cleanly and with 3° of yaw offset and bank. Read 2026-12-10, 264 flights:
+
+| Class | Presets, stiff | Others, stiff | Presets, with the stiffness check | Others, with the stiffness check |
+|---|---|---|---|---|
+| `Glide` | 28 | 31 | 28 | 31 |
+| `Dive` | 5 | 21 | 5 | 21 |
+| `RolledOver` | 7 | 38 | 5 | 22 |
+| `TurnedAway` | 3 | 13 | 3 | 11 |
+| `HitWall` | 3 | 13 | 2 | 6 |
+| `StallAndRecovery` | 1 | 21 | 1 | 19 |
+| `Tumble` | 1 | 44 | 1 | 21 |
+| `Loop` | 0 | 21 | 0 | 12 |
+| `RepeatedStalls` | 0 | 6 | 0 | 5 |
+| `StallAndDrop` | 0 | 8 | 0 | 5 |
+| `FoldedUp` | 0 | 0 | 3 | 63 |
+
+What the reading found:
+
+- The classes agree with the events and numbers of every row. Thrown cleanly, the six presets that are not slow gliders glide at every speed, except the two that arrive steeper than 45° at 5 m/s.
+- The border between `Dive` and `Glide` at 45° runs through the slow throws of the darts. At 5 m/s they arrive 34° to 47° below the horizon: `classic_dart` (45.1°) and `suzanne` (47.2°) are dives, `heavy_nosed` (44.9°) is a glide. The classic dart thrown at 15 m/s arrives at 44.1°. A fraction of a degree decides here, and the word on the result card changes with it.
+- `front_four` thrown cleanly at 10 m/s climbs straight up to a stand at 4.8 m, slides back tail first, flips over and flies on. The rule calls this a tumble (one turn-over, tail first). A person might say "stalled and recovered".
+- `the_champ` released 3° off at 10 m/s is `TurnedAway` by the drift rule alone: 1.9 m beside the line after 12.0 m (16 %), while its course turned only 17°.
+- `the_basic` released 3° off at 5 m/s is `TurnedAway` because its course passed 45° 0.03 s before it landed, 0.7 m beside the line after 5.0 m.
+
+### The presets: balance, speeds and the remaining drift
+
+Read 2026-12-10 with `cargo test -p paper-flight --test handling -- --nocapture corpus`. Positions are shares of the length behind the nose.
+
+| Preset | Centre of mass | Neutral point, small angles | Stall | Trim | Glide at trim | Share of its lift in use | Verdict | Speeds it takes | Loops above | Sideslip |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `classic_dart` | 52.4 % | 61.4 % | 32.0° | 2.9° | 9.7 m/s, 35° down | 4 % | balanced | 6.6 to 14.3 m/s | 18.5 m/s | dies down |
+| `front_four` | 31.3 % | 18.6 % | 25.0° | 8.7° | 3.6 m/s, 15° | 33 % | balanced | 2.3 to 4.9 | 6.4 | dies down |
+| `heavy_nosed` | 34.6 % | 41.1 % | 24.5° | 1.1° | 12.3 m/s, 44° | 3 % | balanced, barely | 9.0 to 19.4 | 25.1 | grows |
+| `nakamura_lock` | 42.0 % | 41.3 % | 23.5° | 2.3° | 7.2 m/s, 21° | 9 % | balanced | 4.6 to 10.0 | 13.0 | grows |
+| `suzanne` | 41.1 % | 43.4 % | 28.0° | 0.2° | 17.2 m/s, 82° | 0 % | nose-heavy | none | | dies down |
+| `the_basic` | 52.5 % | 39.6 % | 32.0° | 9.7° | 4.0 m/s, 18° | 22 % | balanced | 2.5 to 5.5 | 7.1 | grows |
+| `the_champ` | 33.3 % | 33.9 % | 26.0° | 1.3° | 10.7 m/s, 39° | 3 % | balanced | 7.5 to 16.2 | 20.9 | grows |
+| `the_stable` | 41.6 % | 39.9 % | 27.5° | 2.8° | 8.1 m/s, 24° | 7 % | balanced | 5.3 to 11.4 | 14.8 | dies down |
+
+The speeds are data: `Handling::throw_speeds` gives them for any plane, and the interface can show them or set the default throw from them.
+
+Why four presets still land far beside the line when thrown hard and 3° off ([known limit 8](#d13-validation-before-tuning)). No coefficient was tuned for this; the model does two different things, and both are real in kind:
+
+- **`front_four`: thrown too fast.** It glides at 3.6 m/s and takes 2.3 to 4.9 m/s. At 10 and 15 m/s it is thrown at 2.7 and 4.1 times the speed at which its lift carries it, so at release, with the nose 5° above the path, it lifts with several times its weight (9 times at 15 m/s). Thrown cleanly it climbs to a stand and flips. With 3° of bank that lift has a sideways part: the course turns by 97° and the plane lands 11.7 m beside the line. Its sideslip dies down, so the tip is "throw slower, below 4.9 m/s". At 5 m/s it glides 9.5 m.
+- **`the_basic`: too fast, and a sideslip grows.** It takes 2.5 to 5.5 m/s. Its sideslip stiffness is the most negative of the presets: a keel of constant depth with as much side area ahead of the centre of mass as behind it ([known limit 4](#d13-validation-before-tuning)). Released 3° off it rolls over 0.23 s after a throw at 10 m/s and 0.14 s after one at 15 m/s; even at 5 m/s its course has turned 51° at the landing. With the stiffness check these hard throws end folded up. The tip is "more fin at the tail".
+- **`nakamura_lock`: a sideslip grows.** It is thrown inside its speeds at 10 m/s. Its sideslip stiffness is slightly negative; the sideslip grows at a rate proportional to the speed. At 5 m/s the flight is over before it shows (0.04 m beside the line). At 10 and 15 m/s the plane rolls over after 0.45 and 0.25 s and lands 1.6 and 2.1 m beside the line.
+- **`the_champ`: the same, weaker.** At 10 m/s it drifts 1.9 m in 12.0 m without rolling over; at 15 m/s it rolls over after 0.5 s and lands 2.9 m beside the line.
+
+`heavy_nosed` does the same as `nakamura_lock` (it rolls over after 0.28 and 0.18 s) but lands within the 15 % of the corpus test, so the test does not list it; the report names it. Whether the real planes of these four designs diverge is not measured ([known limit 4](#d13-validation-before-tuning)); a real fold has a keel that gapes and fins that the presets lack.
 
 ## Tunable parameters
 

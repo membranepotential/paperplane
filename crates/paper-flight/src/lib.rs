@@ -25,7 +25,7 @@ use paper_geom::{Angle, DQuat, DVec3};
 pub const PHYSICS_DT: f64 = 0.0005;
 
 /// How the plane is thrown.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct ThrowParams {
     /// Speed at release in m/s.
     pub speed: f64,

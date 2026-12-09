@@ -1992,6 +1992,8 @@ dependencies = [
  "paper-flight",
  "paper-fold",
  "paper-geom",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
