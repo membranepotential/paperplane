@@ -6,7 +6,7 @@
 
 use std::f64::consts::{PI, TAU};
 
-use paper_flight::{AeroParams, Obstacle, RigidState};
+use paper_flight::{AeroParams, Landing, Obstacle, RigidState};
 
 use super::flight::{End, Flown, angle_of_attack};
 
@@ -25,8 +25,8 @@ pub enum FlightClass {
     Spiral,
     /// A wall or the ceiling ended the flight.
     Hit(Barrier),
-    /// The wings folded in the air. A rigid plane cannot show it, so no
-    /// rule here finds it; it comes with the stiffness check of D17.
+    /// The wings folded in the air: the stiffness check of `paper-flight`
+    /// ended the flight (D17).
     FoldedUp,
 }
 
@@ -67,12 +67,11 @@ const SMOOTH_CHANGE: f64 = 0.6;
 
 /// The class of `flight`.
 pub fn classify(flight: &Flown) -> FlightClass {
-    if let End::Touched(landing) = flight.end {
-        match landing.obstacle {
-            Obstacle::Wall => return FlightClass::Hit(Barrier::Wall),
-            Obstacle::Ceiling => return FlightClass::Hit(Barrier::Ceiling),
-            Obstacle::Floor => {}
-        }
+    match flight.end {
+        End::FoldedUp => return FlightClass::FoldedUp,
+        End::Touched(Landing { obstacle: Obstacle::Wall, .. }) => return FlightClass::Hit(Barrier::Wall),
+        End::Touched(Landing { obstacle: Obstacle::Ceiling, .. }) => return FlightClass::Hit(Barrier::Ceiling),
+        End::Touched(Landing { obstacle: Obstacle::Floor, .. }) | End::CutOff => {}
     }
     let motion = Motion::of(flight);
     if motion.somersaults >= TAU {
@@ -185,7 +184,6 @@ impl Unwrapped {
 
 #[cfg(test)]
 mod tests {
-    use paper_flight::Landing;
     use paper_geom::{DQuat, DVec3};
 
     use super::*;
@@ -295,5 +293,7 @@ mod tests {
         let mut cut = flight(3.0, Obstacle::Floor, |_| moving(GLIDE, 5.0 * DEGREE, 0.0));
         cut.end = End::CutOff;
         assert_eq!(classify(&cut), FlightClass::CleanGlide, "a flight that was cut off is still classified");
+        cut.end = End::FoldedUp;
+        assert_eq!(classify(&cut), FlightClass::FoldedUp, "the stiffness check names its own end");
     }
 }

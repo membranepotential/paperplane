@@ -38,6 +38,7 @@ fn the_plane_in_the_hand_and_the_arc_follow_the_pointer() {
 
     let low_left = player.in_view(0.15, 0.1);
     player.app.mouse_move(low_left);
+    player.app.advance(FRAME);
     let aim = player.state().angles;
     assert!(aim.elevation.degrees() < 0.0 && aim.heading.degrees() < -15.0, "{aim:?}");
     let (nose, arc_end) = hand_and_arc(&player);
@@ -274,6 +275,9 @@ fn the_exact_values_throw_exactly_and_hold_the_last_throw() {
     player.land();
     player.app.click("throw-exact").expect("the switch is there");
     assert_eq!(player.state().mode, ThrowMode::AimAndHold);
+    // A press in the first moment after a landing is still the click that
+    // skipped the flight.
+    player.app.advance(0.5);
     player.press(aim);
     player.app.advance(FRAME);
     assert!(charging(&player), "a press on the hall charges the next throw from the result");

@@ -241,8 +241,11 @@ fn tool_row(ui: &mut Ui, rect: Rect, session: &Session) -> Option<Command> {
         };
     }
     widgets::tool_row(ui, "throw-tools", rect, |ui| {
+        // Each tool under its own name: the tools of two phases stand at the
+        // same place, and a press on one must not end as a click on the
+        // other when the phase changes under the pointer.
         let mut tool = |name: &'static str, label: &str, selected: bool| {
-            widgets::tool_button(ui, TestId::new(name), label, selected, true).clicked()
+            ui.push_id(name, |ui| widgets::tool_button(ui, TestId::new(name), label, selected, true).clicked()).inner
         };
         let from_phase = match &session.phase {
             Phase::Flying(flying) => {
@@ -278,12 +281,12 @@ fn result_card(ui: &mut Ui, view: Rect, landed: &Landed) -> Option<Command> {
         End::Touched(_) if distance < 0.0 => {
             Cow::Owned(format!("{} {}", text::sentence(landed.class), text::BEHIND_THE_LINE))
         }
-        End::Touched(_) => Cow::Borrowed(text::sentence(landed.class)),
+        End::Touched(_) | End::FoldedUp => Cow::Borrowed(text::sentence(landed.class)),
         End::CutOff => Cow::Owned(text::cut_off(flown.duration())),
     };
     let tip = match flown.end {
-        End::Touched(_) if !compact => text::tip(landed.class),
-        End::Touched(_) | End::CutOff => None,
+        End::Touched(_) | End::FoldedUp if !compact => text::tip(landed.class),
+        End::Touched(_) | End::FoldedUp | End::CutOff => None,
     };
     let anchor = card_anchor(view, Align2::RIGHT_BOTTOM, Align2::CENTER_BOTTOM);
     widgets::overlay(ui, "throw-result", view, anchor, |ui| {
@@ -318,7 +321,7 @@ fn result_card(ui: &mut Ui, view: Rect, landed: &Landed) -> Option<Command> {
 fn series_card(ui: &mut Ui, view: Rect, done: &SeriesDone) -> Option<Command> {
     let distances = done.throws.iter().filter_map(|throw| match throw.end {
         End::Touched(landing) => Some(landing.distance),
-        End::CutOff => None,
+        End::CutOff | End::FoldedUp => None,
     });
     let range = distances
         .fold(None, |range: Option<(f64, f64)>, distance| {

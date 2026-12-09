@@ -3,11 +3,11 @@
 use std::sync::{Arc, Mutex};
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, TouchDeviceId, TouchId, TouchPhase};
-use paper_flight::{Environment, FlightModel, Landing, Obstacle, RigidState};
+use paper_flight::{Environment, Landing, Obstacle, RigidState};
 use paper_geom::{DQuat, DVec3};
 
 use super::classify::{FlightClass, classify};
-use super::flight::{End, FAST_STEPS_PER_FRAME, Flight, Flown, STEPS_PER_FRAME, interval};
+use super::flight::{Airframe, End, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, STEPS_PER_FRAME, interval};
 use super::settings::{ReleaseAngles, Strength, ThrowMode, ThrowSettings};
 use super::{Flying, Landed, Phase, Session, ThrowOrigin, ThrowState, record};
 use crate::headless::Headless;
@@ -175,9 +175,12 @@ impl Player {
         self.app.click("throw").expect("the exact values have their button");
     }
 
-    /// Skips to the end of the flight in the air.
+    /// Skips to the end of the flight in the air. Not through the "Skip"
+    /// button: a flight may be too short to click it.
     fn land(&mut self) {
-        self.app.click("throw-skip").expect("a flight can be skipped");
+        if let Phase::Flying(flying) = &mut self.session().phase {
+            flying.pace = Pace::Fast;
+        }
         self.until_done(20.0);
     }
 
@@ -206,11 +209,15 @@ impl Player {
     }
 
     /// Lets time pass until the stage is no longer in a flight or a
-    /// series, for at most `seconds`.
+    /// series, for at most `seconds`, and the screen shows the end.
     fn until_done(&mut self, seconds: f64) {
         let frames = (seconds / FRAME).ceil() as usize;
         for _ in 0..frames {
             if !matches!(self.phase(), Phase::Flying(_) | Phase::Series(_)) {
+                // The panels draw the stage as the frame found it, and egui
+                // measures a new card for one frame before it shows it.
+                self.app.advance(0.0);
+                self.app.advance(0.0);
                 return;
             }
             self.app.advance(0.0);
@@ -253,7 +260,7 @@ fn the_flights_of_the_gallery_planes_are_printed() {
             println!("{:<22} cannot be thrown", origin.id());
             continue;
         };
-        let model = FlightModel::new(ready.geometry()).expect("a plane that folds has paper");
+        let model = Airframe::new(ready.geometry()).expect("a plane that folds has paper");
         for strength in Strength::ALL {
             let thrown = ThrowSettings { speed: strength.speed(), angles: ReleaseAngles::default() };
             let mut flight = Flight::start(&model, thrown, Environment::default()).expect("inside the hall");
@@ -271,6 +278,7 @@ fn the_flights_of_the_gallery_planes_are_printed() {
             let landed = match end {
                 End::Touched(landing) => format!("{:>6.1} m on the {:?}", landing.distance, landing.obstacle),
                 End::CutOff => "still flying".to_owned(),
+                End::FoldedUp => format!("{:>6.1} m, folded up", flown.last().position.x),
             };
             println!(
                 "{:<22} {:>4.0} m/s: {landed:<24} {:>5.1} s  {:<16} step {:>5.1} µs, frame {:>4.1} ms, fast frame {:>5.1} ms",

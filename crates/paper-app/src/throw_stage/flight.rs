@@ -7,9 +7,13 @@
 //! - [`Flown`] is a flight that has ended: its states every few
 //!   milliseconds, for the trail, the flight record and the replay.
 
+use std::sync::Arc;
+
+use paper_flight::structure::{StiffnessParams, Structure, Verdict};
 use paper_flight::{
-    AeroParams, Environment, FlightModel, Landing, PHYSICS_DT, RigidState, Simulation, SimulationError,
+    AeroParams, Environment, FlightModel, Landing, ModelError, PHYSICS_DT, RigidState, Simulation, SimulationError,
 };
+use paper_fold::PlaneGeometry;
 use paper_geom::{Angle, DQuat, DVec3};
 use paper_render::Pose;
 
@@ -39,6 +43,38 @@ pub const KEEP_EVERY: usize = 10;
 /// flight of a paper plane indoors lasted 31.2 s (research note 08).
 pub const CUT_OFF: f64 = 40.0;
 
+/// Every this many steps a flight asks whether the plane still holds its
+/// shape: ten times a second. The answer costs about as much as one step.
+pub const CHECK_SHAPE_EVERY: usize = 200;
+
+/// A plane as a flight needs it: how it flies, and how stiff it is.
+#[derive(Debug, Clone)]
+pub struct Airframe {
+    model: FlightModel,
+    /// `None` for a plane whose stiffness cannot be worked out: it flies as
+    /// a rigid one. Shared, because every flight of the plane reads it.
+    structure: Option<Arc<Structure>>,
+}
+
+impl Airframe {
+    pub fn new(plane: &PlaneGeometry) -> Result<Airframe, ModelError> {
+        let model = FlightModel::new(plane)?;
+        let structure = Structure::new(plane, &model, StiffnessParams::default()).ok().map(Arc::new);
+        Ok(Airframe { model, structure })
+    }
+
+    pub fn model(&self) -> &FlightModel {
+        &self.model
+    }
+}
+
+/// Whether the wings fold up under the air load of this moment (D17, step
+/// 1). Only a certain fold counts: on "undecided" the flight goes on. The
+/// one place that asks the stiffness check.
+fn folds_up(structure: &Structure, simulation: &Simulation) -> bool {
+    matches!(structure.check_flight(simulation), Ok(Verdict::FoldsUp { .. }))
+}
+
 /// How fast a flight in progress is computed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pace {
@@ -55,12 +91,16 @@ pub enum End {
     Touched(Landing),
     /// Still in the air after [`CUT_OFF`] seconds.
     CutOff,
+    /// The wings folded in the air. The flight model is of a rigid plane,
+    /// so the flight ends where they did.
+    FoldedUp,
 }
 
 /// A flight in progress.
 #[derive(Debug, Clone)]
 pub struct Flight {
     simulation: Simulation,
+    structure: Option<Arc<Structure>>,
     thrown: ThrowSettings,
     /// The states kept so far: at release and after every [`KEEP_EVERY`] steps.
     kept: Vec<RigidState>,
@@ -72,13 +112,14 @@ pub struct Flight {
 impl Flight {
     /// The flight at the moment of release.
     pub fn start(
-        model: &FlightModel,
+        airframe: &Airframe,
         thrown: ThrowSettings,
         environment: Environment,
     ) -> Result<Flight, SimulationError> {
-        let simulation = Simulation::new(model.clone(), thrown.params(), environment, AeroParams::default())?;
+        let model = airframe.model.clone();
+        let simulation = Simulation::new(model, thrown.params(), environment, AeroParams::default())?;
         let kept = vec![turned(simulation.state(), thrown.angles.heading)];
-        Ok(Flight { simulation, thrown, kept, steps: 0, owed: 0.0 })
+        Ok(Flight { simulation, structure: airframe.structure.clone(), thrown, kept, steps: 0, owed: 0.0 })
     }
 
     pub fn thrown(&self) -> ThrowSettings {
@@ -124,6 +165,11 @@ impl Flight {
             }
             if self.steps.is_multiple_of(KEEP_EVERY) {
                 self.kept.push(self.state());
+            }
+            let folded = self.steps.is_multiple_of(CHECK_SHAPE_EVERY)
+                && self.structure.as_deref().is_some_and(|structure| folds_up(structure, &self.simulation));
+            if folded {
+                return (ran + 1, Some(End::FoldedUp));
             }
         }
         (steps, (self.steps >= last).then_some(End::CutOff))
@@ -324,8 +370,8 @@ mod tests {
     use super::*;
     use crate::throw_stage::settings::ReleaseAngles;
 
-    fn model() -> FlightModel {
-        FlightModel::new(&dart()).expect("the dart flies")
+    fn model() -> Airframe {
+        Airframe::new(&dart()).expect("the dart flies")
     }
 
     fn throw(speed: f64, elevation: f64, heading: f64) -> ThrowSettings {
@@ -466,8 +512,8 @@ mod tests {
         let model = model();
         let flight = Flight::start(&model, throw(9.0, 10.0, 15.0), Environment::default()).expect("inside the hall");
         let state = flight.state();
-        let pose = pose(&state, &model);
-        assert!((pose.transform_point(model.center_of_mass()) - state.position).length() < 1e-12);
+        let pose = pose(&state, model.model());
+        assert!((pose.transform_point(model.model().center_of_mass()) - state.position).length() < 1e-12);
     }
 
     #[test]

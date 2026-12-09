@@ -1,1 +1,239 @@
-//! Errors and edges of the throw screen.
+//! Errors and edges of the throw screen: each ends in a sentence or a
+//! working screen, never in a panic.
+
+use paper_flight::{Environment, Hall, Landing, ModelError, Obstacle, Quantity, SimulationError};
+use paper_geom::Angle;
+
+use super::{FRAME, Player, glide};
+use crate::core::Core;
+use crate::headless::{Headless, ScriptError};
+use crate::plane::{Origin, Plane};
+use crate::state::{App, ScreenMut, Step};
+use crate::throw_stage::classify::{Barrier, FlightClass};
+use crate::throw_stage::flight::{CUT_OFF, End};
+use crate::throw_stage::{Aiming, Phase, ThrowStage, text};
+use crate::ui::widgets::Unit;
+
+fn refused(player: &Player) -> Option<&SimulationError> {
+    match player.phase() {
+        Phase::Aiming(Aiming { refused, .. }) => refused.as_ref(),
+        _ => None,
+    }
+}
+
+/// A plane whose folding fails has no shape to throw: the shell keeps the
+/// Throw step shut, so the throw screen never sees it.
+#[test]
+fn a_plane_that_cannot_be_built_does_not_reach_the_throw_step() {
+    let mut plane = Plane::new(Origin::Preset(paper_fold::Preset::ClassicDart));
+    plane.set_program(crate::plane::tests::broken_program());
+    let mut app = Headless::with_core(Core::new(App::with_plane(plane)), 1280.0, 800.0);
+    assert!(matches!(app.click("step-throw"), Err(ScriptError::Disabled(_))), "the step is shut");
+    assert!(matches!(app.core_mut().app_mut().go_to(Step::Throw), Err(paper_fold::BuildError::Fold(_))));
+    assert_eq!(app.step(), Some(Step::Fold));
+}
+
+#[test]
+fn a_plane_that_cannot_fly_says_why_and_leads_back_to_the_fold_step() {
+    for mut player in [Player::desktop(), Player::phone()] {
+        match player.app.core_mut().app_mut().screen_mut() {
+            ScreenMut::Throw { stage, .. } => {
+                *stage = ThrowStage { plane: stage.plane.clone(), session: Err(ModelError::Empty) };
+            }
+            _ => panic!("the Throw step is open"),
+        }
+        player.app.advance(0.1);
+        let sentence = text::cannot_fly(&ModelError::Empty);
+        let told = player.app.texts().iter().any(|shown| sentence.starts_with(shown.text.trim_end_matches('…')));
+        assert!(told, "the screen says why: {:?}", player.app.texts());
+        assert!(!player.app.is_visible("throw-series") && !player.app.is_visible("throw-exact"), "nothing to throw");
+        // A press on the hall does nothing.
+        player.app.tap_lasting("view", 0.3).expect("the view is there");
+        player.app.click("change-plane").expect("the way back is offered");
+        assert_eq!(player.app.step(), Some(Step::Fold));
+    }
+}
+
+#[test]
+fn a_throw_that_cannot_start_says_why_and_the_plane_stays_in_the_hand() {
+    let mut player = Player::desktop();
+    // The sliders keep every value of a throw in its range, so the hall
+    // stands in for a throw the flight model refuses.
+    player.session().environment.air_density = -1.0;
+    player.throw_exact();
+    assert!(matches!(refused(&player), Some(SimulationError::OutOfRange { quantity: Quantity::AirDensity, .. })));
+    player.app.advance(FRAME);
+    let sentence = text::cannot_start(refused(&player).expect("just refused"));
+    assert!(player.app.shows_text(&sentence), "the throw panel says why: {sentence}");
+    assert!(player.app.scene().is_some_and(|scene| scene.paper.is_some()), "the plane is still drawn");
+    assert_eq!(player.state().throws, 0);
+
+    // A throw that can start clears the sentence.
+    player.session().environment = Environment::default();
+    player.app.click("throw").expect("the button stays");
+    assert!(matches!(player.phase(), Phase::Flying(_)));
+    player.land();
+
+    // A hall too low for the hand: aim and hold, the exact values and the
+    // series all say so.
+    player.session().environment.hall = Hall { height: 1.0, ..Hall::default() };
+    player.app.click("throw").expect("the button stays");
+    assert!(matches!(refused(&player), Some(SimulationError::StartsOutsideHall { obstacle: Obstacle::Ceiling, .. })));
+    player.app.advance(FRAME);
+    assert!(player.app.scene().is_some_and(|scene| scene.paper.is_some()), "the plane is drawn level");
+    player.app.click("throw-series").expect("the tool row offers it");
+    assert!(refused(&player).is_some(), "a series that cannot start says why too");
+    player.app.click("throw-exact").expect("the switch is there");
+    player.app.tap_lasting("view", 0.3).expect("the view is there");
+    assert!(refused(&player).is_some() && player.state().log.throws().len() == 1, "nothing more was thrown");
+}
+
+#[test]
+fn a_flight_into_a_wall_or_the_ceiling_ends_there_and_says_so() {
+    let cases = [
+        (Hall { length: 6.0, ..Hall::default() }, 0.0, Obstacle::Wall, Barrier::Wall),
+        (Hall { height: 2.6, ..Hall::default() }, 60.0, Obstacle::Ceiling, Barrier::Ceiling),
+    ];
+    for (hall, elevation, obstacle, barrier) in cases {
+        let mut player = Player::desktop();
+        player.session().environment = Environment { hall, ..Environment::default() };
+        player.state().speed = 20.0;
+        player.state().angles.elevation = Angle::from_degrees(elevation);
+        player.throw_exact();
+        player.land();
+        let landed = player.landed();
+        let End::Touched(landing) = landed.flown.end else { panic!("the flight ends at the {obstacle:?}") };
+        assert_eq!((landing.obstacle, landed.class), (obstacle, FlightClass::Hit(barrier)));
+        assert!(player.app.shows_text(text::sentence(FlightClass::Hit(barrier))), "the card names the {obstacle:?}");
+        player.app.advance(2.0);
+        assert!(player.sees(landed_at(&player)), "the camera shows where it ended");
+        let eye = player.app.camera().expect("a frame was drawn").eye;
+        assert!(eye.x < hall.length - hall.throw_line && eye.y < hall.height, "from inside the hall: {eye}");
+    }
+}
+
+fn landed_at(player: &Player) -> paper_geom::DVec3 {
+    player.landed().flown.last().position
+}
+
+#[test]
+fn a_landing_behind_the_throw_line_is_named_with_its_distance() {
+    let mut player = Player::desktop();
+    let mut back = glide(1.5);
+    let point = paper_geom::DVec3::new(-1.2, 0.0, 0.3);
+    back.end = End::Touched(Landing { time: 1.5, point, distance: point.x, obstacle: Obstacle::Floor });
+    player.show_landed(back, FlightClass::Stalled);
+    assert!(player.app.shows_text(&Unit::Metres.format(-1.2)), "the distance is negative");
+    let sentence = format!("{} {}", text::sentence(FlightClass::Stalled), text::BEHIND_THE_LINE);
+    assert!(player.app.shows_text(&sentence), "{sentence}");
+    assert!(player.app.is_visible("throw-again"));
+}
+
+#[test]
+fn a_flight_that_never_lands_is_stopped_at_the_cut_off() {
+    let mut player = Player::desktop();
+    // Nothing pulls the plane down and no air slows it.
+    player.session().environment = Environment { gravity: 0.0, air_density: 0.0, ..Environment::default() };
+    player.state().speed = 2.0;
+    player.state().angles.elevation = Angle::ZERO;
+    player.throw_exact();
+    player.land();
+    let landed = player.landed();
+    assert_eq!(landed.flown.end, End::CutOff);
+    assert!((landed.flown.duration() - CUT_OFF).abs() < 1e-6);
+    assert!(player.app.shows_text(&text::cut_off(CUT_OFF)), "the card says that the flight was stopped");
+    assert!(player.app.shows_text(&Unit::Metres.format(landed.reading().distance)), "and how far it had come");
+    player.app.click("replay").expect("a stopped flight can be replayed");
+    player.app.advance(0.2);
+    player.app.click("replay-close").expect("the replay can be closed");
+    player.app.click("throw-again").expect("and thrown again");
+}
+
+#[test]
+fn leaving_the_step_in_mid_flight_and_coming_back_finds_the_plane_in_the_hand() {
+    let mut player = Player::desktop();
+    player.throw_exact();
+    player.land();
+    player.app.click("throw-again").expect("the card offers it");
+    player.app.advance(0.2);
+    assert!(matches!(player.phase(), Phase::Flying(_)));
+
+    player.app.click("step-shape").expect("the steps are in the top bar");
+    player.app.advance(0.3);
+    player.app.click("step-throw").expect("the dart can be thrown");
+    assert!(matches!(player.phase(), Phase::Aiming(_)), "the plane is back in the hand");
+    assert_eq!(player.state().log.throws().len(), 1, "the record keeps the flight that landed, not the one left");
+    assert_eq!(player.state().mode, crate::throw_stage::settings::ThrowMode::Exact, "and the settings stay");
+    player.app.click("throw").expect("and it throws");
+    assert!(matches!(player.phase(), Phase::Flying(_)));
+}
+
+#[test]
+fn another_plane_in_mid_flight_ends_the_flight_and_starts_a_new_record() {
+    let mut player = Player::desktop();
+    player.throw_exact();
+    player.land();
+    player.app.click("throw-again").expect("the card offers it");
+    player.app.advance(0.2);
+    let dart = player.app.core().app().thrown_plane().cloned().expect("the dart is thrown");
+
+    player.app.core_mut().app_mut().open_plane(Origin::BlankSheet);
+    player.app.advance(0.1);
+    assert_eq!(player.app.step(), Some(Step::Fold), "a new plane opens in the Fold step");
+    player.app.click("step-throw").expect("a sheet can be thrown");
+    assert!(matches!(player.phase(), Phase::Aiming(_)));
+    assert_ne!(player.app.core().app().thrown_plane(), Some(&dart));
+    assert!(player.state().log.throws().is_empty(), "the record of the dart does not show for the sheet");
+    player.app.click("throw").expect("the settings stayed exact");
+    player.land();
+    assert_eq!(player.state().log.throws().len(), 1);
+}
+
+#[test]
+fn resizing_the_window_in_mid_flight_keeps_the_flight_and_the_plane_in_view() {
+    let mut player = Player::desktop();
+    player.state().speed = 9.0;
+    player.throw_exact();
+    player.app.advance(0.2);
+    let before = player.flying().flight.time();
+    for (width, height) in [(900.0, 520.0), (390.0, 844.0), (1280.0, 800.0)] {
+        player.app.resize(width, height);
+        player.app.advance(FRAME);
+        let Phase::Flying(flying) = player.phase() else { break };
+        assert!(flying.flight.time() > before, "the flight went on");
+        assert!(player.sees(flying.flight.state().position), "{width}x{height}: the plane is in the picture");
+    }
+    player.until_done(60.0);
+    assert!(player.app.is_visible("throw-again"), "and it lands as in any window");
+}
+
+#[test]
+fn a_phone_with_the_sheet_open_throws_and_shows_its_result() {
+    for (mut player, sideways) in [(Player::phone(), false), (Player::phone_sideways(), true)] {
+        player.app.core_mut().set_sheet_open(true);
+        player.app.advance(0.5);
+        let view = player.view();
+        assert!(view.width() > 150.0 && view.height() > 150.0, "the hall keeps room beside the sheet: {view:?}");
+        assert!(player.app.is_visible("throw-exact"), "the throw panel is in reach");
+
+        let aim = player.in_view(0.5, 0.5);
+        player.finger_down(aim);
+        player.app.advance(0.4);
+        for name in ["charge-gauge", "throw-cancel"] {
+            let rect = player.app.control(name).unwrap_or_else(|| panic!("{name} shows")).rect;
+            assert!(view.contains_rect(rect), "{name} stands on the hall, not under the sheet: {rect:?}");
+        }
+        player.finger_up(aim);
+        assert!(matches!(player.phase(), Phase::Flying(_)), "sideways {sideways}");
+        player.land();
+        player.app.advance(0.5);
+        let view = player.view();
+        for control in ["throw-again", "replay", "change-plane"] {
+            let rect = player.app.control(control).unwrap_or_else(|| panic!("{control} is on the card")).rect;
+            assert!(view.contains_rect(rect), "sideways {sideways}: {control} at {rect:?} in {view:?}");
+            assert!(rect.height() >= 44.0, "a full touch target");
+        }
+        let distance = Unit::Metres.format(player.landed().reading().distance);
+        assert!(player.app.shows_text(&distance), "the card shows the distance");
+    }
+}

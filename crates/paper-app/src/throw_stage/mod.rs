@@ -53,13 +53,13 @@ mod record;
 use std::sync::Arc;
 
 use egui::{Event, Key, PointerButton, Pos2, Rect, TouchPhase, Ui};
-use paper_flight::{Environment, FlightModel, ModelError, RigidState, SimulationError, ThrowParams};
+use paper_flight::{Environment, ModelError, RigidState, SimulationError, ThrowParams};
 use paper_geom::{Angle, DVec3};
 use paper_render::{Camera, Pose};
 
 use self::camera::{CameraMode, Follow};
 use self::classify::{FlightClass, classify};
-use self::flight::{End, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, Path, Reading};
+use self::flight::{Airframe, End, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, Path, Reading};
 use self::panels::Command;
 use self::record::Log;
 use self::settings::{Charge, ReleaseAngles, ThrowMode, ThrowSettings, aim, released, scattered};
@@ -192,7 +192,7 @@ impl ThrowStage {
     /// if it is this plane's, and starts empty otherwise.
     pub fn enter(plane: FlightReady, state: &mut ThrowState) -> Self {
         state.log.open_for(&plane);
-        let session = FlightModel::new(plane.geometry()).map(|model| Box::new(Session::new(model, &plane)));
+        let session = Airframe::new(plane.geometry()).map(|airframe| Box::new(Session::new(airframe, &plane)));
         ThrowStage { plane, session }
     }
 
@@ -204,7 +204,7 @@ impl ThrowStage {
 /// One visit to the Throw step with a plane that can fly.
 #[derive(Debug, Clone)]
 struct Session {
-    model: FlightModel,
+    airframe: Airframe,
     environment: Environment,
     /// The radius of a sphere around the plane, for the cameras.
     radius: f64,
@@ -302,7 +302,7 @@ impl Landed {
         let last = Reading::of(self.flown.last(), self.flown.duration());
         match self.flown.end {
             End::Touched(landing) => Reading { distance: landing.distance, ..last },
-            End::CutOff => last,
+            End::CutOff | End::FoldedUp => last,
         }
     }
 }
@@ -456,10 +456,10 @@ fn hand_camera(radius: f64) -> CameraRequest {
 }
 
 impl Session {
-    fn new(model: FlightModel, plane: &FlightReady) -> Session {
+    fn new(airframe: Airframe, plane: &FlightReady) -> Session {
         let radius = Bounds::of(plane.geometry(), Pose::at(DVec3::ZERO)).map_or(0.0, |bounds| bounds.radius);
         Session {
-            model,
+            airframe,
             environment: Environment::default(),
             radius,
             phase: Phase::default(),
@@ -565,7 +565,7 @@ impl Session {
 
     /// Starts the flight of `thrown`, or says why it cannot start.
     fn launch(&mut self, state: &mut ThrowState, thrown: ThrowSettings, origin: ThrowOrigin, on_screen: &Camera) -> Phase {
-        match Flight::start(&self.model, thrown, self.environment) {
+        match Flight::start(&self.airframe, thrown, self.environment) {
             Ok(flight) => {
                 state.hold(thrown);
                 state.throws += 1;
@@ -767,7 +767,7 @@ impl Session {
                 Some(flight) => flight,
                 None => {
                     let thrown = scattered(series.base, series.seed, series.done.len());
-                    match Flight::start(&self.model, thrown, self.environment) {
+                    match Flight::start(&self.airframe, thrown, self.environment) {
                         Ok(flight) => flight,
                         Err(error) => return Phase::Aiming(Aiming { hand: Hand::Open, refused: Some(error) }),
                     }
@@ -811,7 +811,7 @@ impl Session {
         match &self.hand {
             Some((shown, state)) if *shown == pending => *state,
             _ => {
-                let state = Flight::start(&self.model, pending, self.environment).ok().map(|flight| flight.state());
+                let state = Flight::start(&self.airframe, pending, self.environment).ok().map(|flight| flight.state());
                 self.hand = Some((pending, state));
                 state
             }
@@ -820,9 +820,9 @@ impl Session {
 
     fn scene(&mut self, plane: &FlightReady, state: &ThrowState) -> SceneContent {
         let mut scene = SceneContent::default();
-        let level = Pose::at(release_point() - self.model.center_of_mass());
+        let level = Pose::at(release_point() - self.airframe.model().center_of_mass());
         // The plane of a flight; the cases below place the others.
-        let mut pose = self.flying_plane().map_or(level, |flying| flight::pose(&flying, &self.model));
+        let mut pose = self.flying_plane().map_or(level, |flying| flight::pose(&flying, self.airframe.model()));
         match &self.phase {
             Phase::Aiming(aiming) => {
                 let pending = pending(state, &aiming.hand);
@@ -832,7 +832,7 @@ impl Session {
                 };
                 if let Some(release) = self.in_hand(pending) {
                     scene.polyline(&arc(&release, self.environment.gravity), Pen::PENCIL);
-                    pose = flight::pose(&release, &self.model);
+                    pose = flight::pose(&release, self.airframe.model());
                     pose.translation -= release.velocity.normalize_or_zero() * DRAW_BACK * charge.fraction();
                 }
             }
@@ -957,7 +957,7 @@ fn arc(release: &RigidState, gravity: f64) -> Vec<DVec3> {
 fn touch_mark(end: &End) -> Option<Mark> {
     match end {
         End::Touched(landing) => Some(Mark { at: landing.point, kind: MarkKind::Landmark }),
-        End::CutOff => None,
+        End::CutOff | End::FoldedUp => None,
     }
 }
 
