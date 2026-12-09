@@ -8,7 +8,7 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 
 ## Now
 
-- Review of the force model (B2, merged) — review agent, read-only with experiments in the scratchpad — code review plus two behaviour findings from the main session's test flights of the corpus: flat darts swing sideways at 10 to 15 m/s, and fluttering sheets sink only 5 cm/s — next: fixes go into workstream F (tuning) or a B3.
+- B3: Flight fixes — `crates/paper-flight/` (not `src/structure/`), `crates/paper-cli/`, `docs/flight/README.md`, the classic dart preset and fixture — Fable agent in a worktree — from the physics review: rotational lift scaled with the span (ends the endless glide), the classic dart folded as published (keel deepening to the tail, which makes it yaw-stable), faster contact check, energy gain on one corpus shape, sharper rules in the corpus flight test — next: verify on the corpus table, merge.
 - Review of the fold core follow-up (A2, merged) — review agent, read-only — next: fix what it finds before the fold screen builds on the engine.
 - S2: App shell follow-up — `crates/paper-app/`, `web-tests/` — agent in a worktree — fixes the review findings (safe-area insets applied twice, keyboard zoom breaks the layout, stale errors, panics on bad arguments) and widens the screen contract so that the fold screen, throw screen and gallery can be written in parallel without editing shared files — next: verify, merge, then start D, E, V.
 - G: Look — `crates/paper-render/` — agent in a worktree — paper material, shadows, cutting mat for the Fold step, hall details, and the open findings of the renderer review (listed in the roadmap) — next: approve the look from screenshots, merge.
@@ -34,6 +34,7 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - 2026-12-09: Research note 10 on a Steam release (`docs/research/10-steam-release.md`) with 19 proposed changes.
 - 2026-12-09: Fold core follow-up merged (A2): collision check on the finished shape, one panel per facet (a 1242-facet packet shapes in 40 ms instead of 42 s), typed errors instead of panics on bad files, eight presets in the app's plane menu, a fuzz test (140,000 random programs; it found and fixed three defects with features of about 1 µm). All six crates have their README. 246 tests pass.
 - 2026-12-09: Corpus flight test extended with throws released 3° off: thrown cleanly every preset flies straight, released off the classic dart, the Nakamura lock and The Basic swing out. Listed as known failures.
+- 2026-12-09: Flight model reviewed: sound base, nothing structural. Causes found for both behaviour findings (rotational lift of separated flow three times too large for finite spans; the classic dart preset has a keel of constant depth, the published dart's keel deepens to the tail). Assigned to B3.
 - 2026-12-09: Interface design D18 (`docs/interface/`), M2 split into two steps in the roadmap.
 
 ## Next
