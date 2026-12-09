@@ -1,16 +1,19 @@
-//! Throw, integrator and landing. See `docs/flight/README.md`, sections
-//! "Equations of motion", "D12: Fixed-step integration" and "Throw, wind and
-//! landing".
+//! Throw, integrator and the end of a flight. See `docs/flight/README.md`,
+//! sections "Equations of motion", "D12: Fixed-step integration", "Throw,
+//! wind and landing" and "D21: A plane that folds up ends its flight".
 
 use std::fmt;
+use std::sync::Arc;
 
 use paper_geom::{DQuat, DVec3};
+use serde::Serialize;
 
 use crate::added_mass::{Mat6, apply, inverse};
 use crate::aero::{Flow, SurfaceLoad, air_load, air_loads};
+use crate::structure::{Member, MemberState, Structure, Verdict};
 use crate::{AeroParams, Environment, FlightModel, Hall, PHYSICS_DT, RigidState, ThrowParams};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Obstacle {
     Floor,
     Wall,
@@ -40,6 +43,26 @@ pub const MAX_THROW_SPEED: f64 = 60.0;
 /// Fastest spin at release the simulation accepts, in rad/s: 16 turns per
 /// second, far above what a hand gives a sheet of paper.
 pub const MAX_THROW_SPIN: f64 = 100.0;
+
+/// A member of the plane folds up once the stiffness check has said so
+/// without a break for this long, in seconds (D21).
+///
+/// The check is static: it says how far a load bends a member that has had
+/// time to give way. Paper has mass, and a wing needs about a quarter of the
+/// period of its own swing to get there. A flap 6 cm deep that turns about
+/// its crease (`crease_stiffness` 0.015 N, 80 g/m²) swings with a period of
+/// `2π · √(m L³ / 3k)` = 0.12 s; the air that moves with it (`π/4 · ρ c²`
+/// per span, about 0.7 of the paper's mass) stretches that to 0.16 s. A
+/// quarter of it is 0.04 s. A plane released with its nose above the
+/// velocity turns into the wind faster than that: the loads at release of
+/// the dart-like presets last 5 to 16 ms.
+pub const FOLD_TIME: f64 = 0.04;
+
+/// A checked flight looks at its stiffness after every this many steps,
+/// 5 ms apart: an eighth of [`FOLD_TIME`], and short against the 15 ms in
+/// which the load of a release dies down. One check costs about as much as
+/// half a step, so this adds about 5 % to a flight (see the doc, D21).
+const STIFFNESS_CHECK_STEPS: u32 = 10;
 
 /// A number that goes into a flight and is checked before the flight starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -184,8 +207,8 @@ fn check_start(model: &FlightModel, hall: &Hall, start: &RigidState) -> Result<(
     }
 }
 
-/// The end of a flight.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// The first contact with the hall.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Landing {
     /// Seconds since release.
     pub time: f64,
@@ -197,7 +220,120 @@ pub struct Landing {
     pub obstacle: Obstacle,
 }
 
-/// A flight in progress.
+/// A member of the plane gave way in the air (D17 step 1, D21). The flight
+/// ends there; what the crumpled paper does next is not simulated.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct FoldUp {
+    /// Seconds since release: [`FOLD_TIME`] after the member began to fold.
+    pub time: f64,
+    /// Where the centre of mass was, world frame.
+    pub position: DVec3,
+    /// The member that folded up. A part is an index into
+    /// [`Structure::parts`].
+    pub member: Member,
+    /// The air force on the whole plane at that moment divided by its
+    /// weight. Infinite without gravity.
+    pub load_factor: f64,
+}
+
+/// How a flight ended.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub enum Ending {
+    /// A corner of the plane touched the floor, a wall or the ceiling.
+    Landed(Landing),
+    /// The air load folded the plane up. Only a flight with a stiffness
+    /// check ([`CheckedFlight`]) can end this way.
+    FoldedUp(FoldUp),
+}
+
+impl Ending {
+    /// Seconds since release.
+    pub fn time(&self) -> f64 {
+        match self {
+            Ending::Landed(landing) => landing.time,
+            Ending::FoldedUp(fold_up) => fold_up.time,
+        }
+    }
+
+    /// Where the flight ended, world frame: the point of first contact, or
+    /// the centre of mass of a plane that folded up.
+    pub fn point(&self) -> DVec3 {
+        match self {
+            Ending::Landed(landing) => landing.point,
+            Ending::FoldedUp(fold_up) => fold_up.position,
+        }
+    }
+
+    /// The landing, if the flight ended with one.
+    pub fn landing(&self) -> Option<Landing> {
+        match self {
+            Ending::Landed(landing) => Some(*landing),
+            Ending::FoldedUp(_) => None,
+        }
+    }
+}
+
+/// A moment at which the stiffness check stopped being sure that the plane
+/// keeps its shape: a member is [`MemberState::Undecided`], or it folds up
+/// but has not done so for [`FOLD_TIME`]. One record per stretch of such
+/// checks; the flight goes on.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Strain {
+    /// Seconds since release.
+    pub time: f64,
+    /// The member that bends furthest.
+    pub member: Member,
+    /// The air force on the whole plane divided by its weight.
+    pub load_factor: f64,
+}
+
+/// The stiffness check of a flight in progress.
+#[derive(Debug, Clone)]
+struct Watch {
+    structure: Arc<Structure>,
+    /// For every member, in the order of [`Structure::members`]: since when
+    /// every check has found that it folds up.
+    folding_since: Vec<Option<f64>>,
+    /// Whether the last check found that every member holds.
+    holds: bool,
+    strains: Vec<Strain>,
+}
+
+impl Watch {
+    fn new(structure: Arc<Structure>) -> Watch {
+        let members = structure.members().count();
+        Watch { structure, folding_since: vec![None; members], holds: true, strains: Vec::new() }
+    }
+
+    /// Looks at the plane under `loads` at `time`. Returns the member that
+    /// has now folded up for [`FOLD_TIME`], if any, with the load factor.
+    fn check(&mut self, time: f64, loads: &[SurfaceLoad], weight: f64) -> Option<(Member, f64)> {
+        let (states, verdict) = self.structure.assess(loads);
+        let force = loads.iter().map(|load| load.force).sum::<DVec3>().length();
+        let load_factor = if weight > 0.0 { force / weight } else { f64::INFINITY };
+        for (since, state) in self.folding_since.iter_mut().zip(&states) {
+            *since = if *state == MemberState::FoldsUp { Some(since.unwrap_or(time)) } else { None };
+        }
+        let worst = match verdict {
+            Verdict::Holds => None,
+            Verdict::Undecided { member } | Verdict::FoldsUp { member } => Some(member),
+        };
+        if let (true, Some(member)) = (self.holds, worst) {
+            self.strains.push(Strain { time, member, load_factor });
+        }
+        self.holds = worst.is_none();
+        // Half a step of tolerance: the time is a sum of steps.
+        let folded = |since: &Option<f64>| since.is_some_and(|since| time - since >= FOLD_TIME - PHYSICS_DT / 2.0);
+        let members = self.structure.members().zip(&self.folding_since);
+        let mut given_way = members.filter(|(_, since)| folded(since)).map(|(member, _)| member);
+        // Of several members, the one that bends furthest.
+        let first = given_way.next()?;
+        let member = std::iter::once(first).chain(given_way).find(|member| Some(*member) == worst).unwrap_or(first);
+        Some((member, load_factor))
+    }
+}
+
+/// A flight in progress, of a plane that is taken as perfectly stiff.
 #[derive(Debug, Clone)]
 pub struct Simulation {
     model: FlightModel,
@@ -221,7 +357,7 @@ impl Simulation {
         params: AeroParams,
     ) -> Result<Self, SimulationError> {
         check_input(&throw, &environment, &params)?;
-        let state = release(&throw);
+        let state = throw.release();
         check_start(&model, &environment.hall, &state)?;
         let inverse_inertia = inverse(&total_inertia(&model, environment.air_density));
         Ok(Simulation { model, environment, params, inverse_inertia, state, time: 0.0, landing: None })
@@ -342,6 +478,77 @@ fn total_inertia(model: &FlightModel, air_density: f64) -> Mat6 {
     total
 }
 
+/// A flight in progress that ends when the plane touches the hall or when
+/// the air load folds it up (D21): the stiffness check of D17 looks at the
+/// plane at release and then every 5 ms, and a member that folds up at
+/// every check for [`FOLD_TIME`] ends the flight.
+#[derive(Debug, Clone)]
+pub struct CheckedFlight {
+    simulation: Simulation,
+    watch: Watch,
+    /// Steps until the next check.
+    steps_left: u32,
+    fold_up: Option<FoldUp>,
+}
+
+impl CheckedFlight {
+    /// The flight of the plane of `structure` at the moment of release.
+    /// Build the structure once per plane and share it between its flights.
+    /// Fails like [`Simulation::new`].
+    pub fn new(
+        structure: Arc<Structure>,
+        throw: ThrowParams,
+        environment: Environment,
+        params: AeroParams,
+    ) -> Result<Self, SimulationError> {
+        let simulation = Simulation::new(structure.model().clone(), throw, environment, params)?;
+        let mut flight = CheckedFlight { simulation, watch: Watch::new(structure), steps_left: 0, fold_up: None };
+        // The release counts: a load that is there from the first moment
+        // has lasted `FOLD_TIME` that much earlier.
+        flight.fold_up = flight.check();
+        Ok(flight)
+    }
+
+    /// Advances the flight by [`PHYSICS_DT`]. Returns the ending once the
+    /// flight is over; further calls change nothing.
+    pub fn step(&mut self) -> Option<Ending> {
+        if self.ending().is_none() && self.simulation.step().is_none() {
+            self.fold_up = self.check();
+        }
+        self.ending()
+    }
+
+    /// Runs the stiffness check on the current state if one is due.
+    fn check(&mut self) -> Option<FoldUp> {
+        if self.steps_left > 0 {
+            self.steps_left -= 1;
+            return None;
+        }
+        self.steps_left = STIFFNESS_CHECK_STEPS - 1;
+        let simulation = &self.simulation;
+        let weight = simulation.model.mass() * simulation.environment.gravity;
+        let (member, load_factor) = self.watch.check(simulation.time, &simulation.surface_loads(), weight)?;
+        Some(FoldUp { time: simulation.time, position: simulation.state.position, member, load_factor })
+    }
+
+    /// `None` while the plane is in the air.
+    pub fn ending(&self) -> Option<Ending> {
+        self.fold_up.map(Ending::FoldedUp).or(self.simulation.landing.map(Ending::Landed))
+    }
+
+    /// The flight of the plane as a rigid body: its state, its time, its
+    /// model.
+    pub fn simulation(&self) -> &Simulation {
+        &self.simulation
+    }
+
+    /// The moments so far at which the stiffness check stopped being sure
+    /// that the plane keeps its shape.
+    pub fn strains(&self) -> &[Strain] {
+        &self.watch.strains
+    }
+}
+
 /// A recorded flight.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Trajectory {
@@ -349,12 +556,27 @@ pub struct Trajectory {
     pub sample_interval: f64,
     /// The state at release and after every step.
     pub samples: Vec<RigidState>,
-    /// `None` if the flight was cut off before the plane touched anything.
-    pub landing: Option<Landing>,
+    /// `None` if the flight was cut off before it ended.
+    pub ending: Option<Ending>,
+    /// See [`Strain`]. Empty for a flight without a stiffness check.
+    pub strains: Vec<Strain>,
+}
+
+impl Trajectory {
+    /// The landing, if the flight ended with one.
+    pub fn landing(&self) -> Option<Landing> {
+        self.ending.and_then(|ending| ending.landing())
+    }
+
+    /// Seconds from release to the last sample.
+    pub fn duration(&self) -> f64 {
+        self.samples.len().saturating_sub(1) as f64 * self.sample_interval
+    }
 }
 
 /// Flies the plane until it lands or `max_time` seconds have passed.
-/// `max_time` is at most [`MAX_FLIGHT_TIME`].
+/// `max_time` is at most [`MAX_FLIGHT_TIME`]. The plane is taken as
+/// perfectly stiff; see [`simulate_with_structure`].
 pub fn simulate(
     model: FlightModel,
     throw: ThrowParams,
@@ -362,49 +584,85 @@ pub fn simulate(
     params: AeroParams,
     max_time: f64,
 ) -> Result<Trajectory, SimulationError> {
-    if !(0.0..=MAX_FLIGHT_TIME).contains(&max_time) {
-        return Err(SimulationError::OutOfRange { quantity: Quantity::MaxTime, value: max_time });
-    }
+    check_max_time(max_time)?;
     let mut simulation = Simulation::new(model, throw, environment, params)?;
-    let mut samples = vec![*simulation.state()];
+    let samples = record(*simulation.state(), max_time, || (simulation.step().is_some(), *simulation.state()));
+    let ending = simulation.landing().map(Ending::Landed);
+    Ok(Trajectory { sample_interval: PHYSICS_DT, samples, ending, strains: Vec::new() })
+}
+
+/// Flies the plane of `structure` until it lands, folds up
+/// ([`CheckedFlight`]) or `max_time` seconds have passed.
+pub fn simulate_with_structure(
+    structure: Arc<Structure>,
+    throw: ThrowParams,
+    environment: Environment,
+    params: AeroParams,
+    max_time: f64,
+) -> Result<Trajectory, SimulationError> {
+    check_max_time(max_time)?;
+    let mut flight = CheckedFlight::new(structure, throw, environment, params)?;
+    let samples =
+        record(*flight.simulation().state(), max_time, || (flight.step().is_some(), *flight.simulation().state()));
+    Ok(Trajectory { sample_interval: PHYSICS_DT, samples, ending: flight.ending(), strains: flight.strains().to_vec() })
+}
+
+fn check_max_time(max_time: f64) -> Result<(), SimulationError> {
+    if (0.0..=MAX_FLIGHT_TIME).contains(&max_time) {
+        Ok(())
+    } else {
+        Err(SimulationError::OutOfRange { quantity: Quantity::MaxTime, value: max_time })
+    }
+}
+
+/// The state at release and after every step of a flight. `step` advances
+/// the flight and returns whether it has ended, and the new state.
+fn record(release: RigidState, max_time: f64, mut step: impl FnMut() -> (bool, RigidState)) -> Vec<RigidState> {
+    let mut samples = vec![release];
     // Counting steps instead of comparing times avoids one step too many or
     // too few from rounding.
     let steps = (max_time / PHYSICS_DT).round() as usize;
     for _ in 0..steps {
-        let landing = simulation.step();
-        samples.push(*simulation.state());
-        if landing.is_some() {
+        let (ended, state) = step();
+        samples.push(state);
+        if ended {
             break;
         }
     }
-    Ok(Trajectory { sample_interval: PHYSICS_DT, samples, landing: simulation.landing() })
+    samples
 }
 
-/// The state at release. The velocity points `elevation` above the horizon
-/// in the vertical plane that `heading` turns away from `+X` toward `+Z`.
-///
-/// The attitude is built in the wind frame, whose `x` axis points along the
-/// velocity and whose `y` axis points up in the vertical plane of the throw:
-/// the nose is pitched up by `pitch_offset`, then turned to the right about
-/// the wind frame's `y` axis by `yaw_offset`, and last the whole plane is
-/// rolled to the right about the velocity by `bank`. A roll about the
-/// velocity does not change how the air meets the plane, so in the body frame
-/// the angle of attack is `pitch_offset` and the air comes from the left at
-/// the angle `yaw_offset`, whatever the bank.
-fn release(throw: &ThrowParams) -> RigidState {
-    // A positive turn about `Y` takes `X` toward `-Z`.
-    let wind_frame =
-        DQuat::from_rotation_y(-throw.heading.radians()) * DQuat::from_rotation_z(throw.elevation.radians());
-    let velocity = wind_frame * DVec3::X * throw.speed;
-    let orientation = wind_frame
-        * DQuat::from_rotation_x(throw.bank.radians())
-        * DQuat::from_rotation_y(-throw.yaw_offset.radians())
-        * DQuat::from_rotation_z(throw.pitch_offset.radians());
-    RigidState {
-        position: DVec3::new(0.0, throw.release_height, 0.0),
-        velocity,
-        orientation,
-        angular_velocity: throw.spin,
+impl ThrowParams {
+    /// The state at release. The velocity points `elevation` above the
+    /// horizon in the vertical plane that `heading` turns away from `+X`
+    /// toward `+Z`.
+    ///
+    /// The attitude is built in the wind frame, whose `x` axis points along
+    /// the velocity and whose `y` axis points up in the vertical plane of
+    /// the throw: the nose is pitched up by `pitch_offset`, then turned to
+    /// the right about the wind frame's `y` axis by `yaw_offset`, and last
+    /// the whole plane is rolled to the right about the velocity by `bank`.
+    /// A roll about the velocity does not change how the air meets the
+    /// plane, so in the body frame the angle of attack is `pitch_offset` and
+    /// the air comes from the left at the angle `yaw_offset`, whatever the
+    /// bank.
+    ///
+    /// The numbers are not checked here; [`Simulation::new`] does that.
+    pub fn release(&self) -> RigidState {
+        // A positive turn about `Y` takes `X` toward `-Z`.
+        let wind_frame =
+            DQuat::from_rotation_y(-self.heading.radians()) * DQuat::from_rotation_z(self.elevation.radians());
+        let velocity = wind_frame * DVec3::X * self.speed;
+        let orientation = wind_frame
+            * DQuat::from_rotation_x(self.bank.radians())
+            * DQuat::from_rotation_y(-self.yaw_offset.radians())
+            * DQuat::from_rotation_z(self.pitch_offset.radians());
+        RigidState {
+            position: DVec3::new(0.0, self.release_height, 0.0),
+            velocity,
+            orientation,
+            angular_velocity: self.spin,
+        }
     }
 }
 
@@ -601,7 +859,7 @@ mod tests {
             ..ThrowParams::default()
         };
         for bank in [0.0, 30.0, -75.0, 180.0] {
-            let state = release(&offsets(bank));
+            let state = offsets(bank).release();
             assert!((state.velocity.angle_between(DVec3::X) - 20f64.to_radians()).abs() < 1e-12);
             assert_eq!(state.position, DVec3::new(0.0, 1.8, 0.0));
             // The velocity of the plane through the air, body frame.
@@ -633,7 +891,7 @@ mod tests {
             let throw = ThrowParams { heading: Angle::from_degrees(heading), ..throw };
             let simulation =
                 Simulation::new(FlightModel::new(&dart()).unwrap(), throw, open_air, AeroParams::default()).unwrap();
-            (release(&throw), fly_for(simulation, PHYSICS_DT, 1.5))
+            (throw.release(), fly_for(simulation, PHYSICS_DT, 1.5))
         };
         let (straight_release, straight) = fly(0.0);
         assert!(straight_release.velocity.z == 0.0);
@@ -673,7 +931,7 @@ mod tests {
             bank: Angle::from_degrees(bank),
             ..ThrowParams::default()
         };
-        let state = release(&banked(30.0));
+        let state = banked(30.0).release();
         let right_wing = state.orientation * DVec3::Z;
         let velocity = state.velocity.normalize();
         // The wing stays square to the velocity and turns away from the
@@ -681,7 +939,7 @@ mod tests {
         assert!(right_wing.dot(velocity).abs() < 1e-12);
         assert!((right_wing.angle_between(DVec3::Z) - 30f64.to_radians()).abs() < 1e-12);
         assert!(right_wing.y < 0.0);
-        let level = release(&banked(0.0));
+        let level = banked(0.0).release();
         assert!((level.orientation * DVec3::Z).distance(DVec3::Z) < 1e-12);
     }
 

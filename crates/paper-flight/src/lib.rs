@@ -2,17 +2,21 @@
 
 mod added_mass;
 mod aero;
+mod handling;
 mod lattice;
 mod model;
+mod report;
 mod sim;
 pub mod structure;
 mod surface;
 
 pub use aero::SurfaceLoad;
+pub use handling::{Balance, BalanceVerdict, Glide, Handling, SpeedRange, Trim, YawStability};
 pub use model::{FlightModel, ModelError};
+pub use report::{FlightClass, FlightEvent, FlightNumbers, FlightReport, Moment, Sideways, Tip};
 pub use sim::{
-    Landing, MAX_FLIGHT_TIME, MAX_THROW_SPEED, MAX_THROW_SPIN, Obstacle, Quantity, Simulation, SimulationError,
-    Trajectory, simulate,
+    CheckedFlight, Ending, FOLD_TIME, FoldUp, Landing, MAX_FLIGHT_TIME, MAX_THROW_SPEED, MAX_THROW_SPIN, Obstacle,
+    Quantity, Simulation, SimulationError, Strain, Trajectory, simulate, simulate_with_structure,
 };
 
 use paper_geom::{Angle, DQuat, DVec3};
@@ -21,7 +25,7 @@ use paper_geom::{Angle, DQuat, DVec3};
 pub const PHYSICS_DT: f64 = 0.0005;
 
 /// How the plane is thrown.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct ThrowParams {
     /// Speed at release in m/s.
     pub speed: f64,

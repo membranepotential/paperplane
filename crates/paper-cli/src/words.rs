@@ -1,0 +1,195 @@
+//! The report of a flight and the handling values of a plane as lines of
+//! text. The types come from `paper-flight`; only the words are made here.
+
+use paper_flight::structure::{Half, Member};
+use paper_flight::{BalanceVerdict, FlightClass, FlightEvent, FlightReport, Handling, Sideways, Tip, YawStability};
+
+/// The member of the stiffness check that carried the load.
+pub fn member(member: Member) -> String {
+    match member {
+        Member::Part(index) => format!("part {index}"),
+        Member::Half(Half::Nose) => "the nose half".to_owned(),
+        Member::Half(Half::Tail) => "the tail half".to_owned(),
+        Member::Half(Half::Left) => "the left half".to_owned(),
+        Member::Half(Half::Right) => "the right half".to_owned(),
+    }
+}
+
+fn side(direction: Sideways) -> &'static str {
+    match direction {
+        Sideways::Left => "to the left",
+        Sideways::Right => "to the right",
+    }
+}
+
+fn times(count: u32) -> String {
+    match count {
+        1 => "once".to_owned(),
+        2 => "twice".to_owned(),
+        more => format!("{more} times"),
+    }
+}
+
+fn class(class: FlightClass) -> String {
+    match class {
+        FlightClass::FoldedUp { member: gave_way } => format!("folded up in the air at {}", member(gave_way)),
+        FlightClass::HitCeiling => "hit the ceiling".to_owned(),
+        FlightClass::HitWall => "hit a wall".to_owned(),
+        FlightClass::Tumble { turns } => format!("tumbled {}", times(turns)),
+        FlightClass::Loop { loops } => format!("looped {}", times(loops)),
+        FlightClass::RolledOver { direction } => format!("rolled over {}", side(direction)),
+        FlightClass::TurnedAway { direction, turn } => {
+            format!("turned away {}, its course by up to {:.0}°", side(direction), turn.degrees().abs())
+        }
+        FlightClass::RepeatedStalls { stalls } => format!("stalled {}", times(stalls)),
+        FlightClass::StallAndRecovery => "stalled once and recovered".to_owned(),
+        FlightClass::StallAndDrop => "stalled and dropped".to_owned(),
+        FlightClass::Dive => "dived".to_owned(),
+        FlightClass::Glide => "glided".to_owned(),
+    }
+}
+
+fn event(event: FlightEvent) -> String {
+    let what = match event {
+        FlightEvent::Stalled { .. } => "stalled".to_owned(),
+        FlightEvent::Recovered { .. } => "recovered".to_owned(),
+        FlightEvent::Looped { .. } => "looped".to_owned(),
+        FlightEvent::TumbledOver { .. } => "tumbled over".to_owned(),
+        FlightEvent::RolledOver { direction, .. } => format!("rolled over {}", side(direction)),
+        FlightEvent::TurnedAway { direction, .. } => format!("turned away {}", side(direction)),
+        FlightEvent::Strained { member: strained, load_factor, .. } => {
+            format!("strained at {} ({load_factor:.1} times the weight)", member(strained))
+        }
+        FlightEvent::Touched { obstacle, .. } => format!("touched {obstacle}"),
+        FlightEvent::FoldedUp { member: gave_way, load_factor, .. } => {
+            format!("folded up at {} ({load_factor:.1} times the weight)", member(gave_way))
+        }
+    };
+    format!("{:.2} s {what}", event.time())
+}
+
+fn tip(tip: Option<Tip>) -> String {
+    match tip {
+        None => "none".to_owned(),
+        Some(Tip::ThrowFaster { above }) => format!("throw faster, above {above:.1} m/s"),
+        Some(Tip::ThrowSlower { below: Some(below) }) => format!("throw slower, below {below:.1} m/s"),
+        Some(Tip::ThrowSlower { below: None }) => "throw slower".to_owned(),
+        Some(Tip::ThrowFlatter) => "throw closer to level".to_owned(),
+        Some(Tip::MoveWeightForward) => "put more weight into the nose".to_owned(),
+        Some(Tip::BendTrailingEdgeUp) => "bend the trailing edge up a little".to_owned(),
+        Some(Tip::ThrowStraighter) => "release the plane straighter".to_owned(),
+        Some(Tip::AddFinAtTail) => "give the plane more upright area at the tail".to_owned(),
+        Some(Tip::EvenOutTheSides) => "make the two sides alike".to_owned(),
+    }
+}
+
+/// The direction of flight against the horizon.
+fn path(climb: f64) -> String {
+    let side = if climb > 0.0 { "above" } else { "below" };
+    format!("{:.0}° {side} the horizon", climb.abs())
+}
+
+/// At most this many events are printed: the first ones and the last one.
+/// The report file has all of them.
+const EVENTS_SHOWN: usize = 8;
+
+/// The first events, how many were left out, and the last one.
+fn shortened(events: Vec<String>) -> Vec<String> {
+    if events.len() <= EVENTS_SHOWN {
+        return events;
+    }
+    let left_out = events.len() - EVENTS_SHOWN;
+    let first = events[..EVENTS_SHOWN - 1].iter().cloned();
+    first.chain([format!("{left_out} more"), events[events.len() - 1].clone()]).collect()
+}
+
+/// The lines `flight`, `events` and `tip`.
+pub fn report(report: &FlightReport) -> String {
+    let numbers = report.numbers;
+    let events: Vec<String> = report.events.iter().map(|&happened| event(happened)).collect();
+    format!(
+        "flight:    {}; {:.2} s in the air, {:.2} m high at most, {:.1} m/s and {} at the end\n\
+         events:    {}\n\
+         tip:       {}\n",
+        class(report.class),
+        numbers.time_aloft,
+        numbers.greatest_height,
+        numbers.end.speed,
+        path(numbers.end.climb.degrees()),
+        shortened(events).join("; "),
+        tip(report.tip),
+    )
+}
+
+/// The lines `balance`, `trim`, `speeds` and `yaw`.
+pub fn handling(handling: &Handling) -> String {
+    let balance = handling.balance;
+    // Positions as a share of the length behind the nose.
+    let behind_the_nose = |x: f64| 100.0 * (balance.nose - x) / balance.length();
+    let verdict = match balance.verdict() {
+        BalanceVerdict::NoseHeavy => "nose-heavy",
+        BalanceVerdict::Balanced => "balanced",
+        BalanceVerdict::TailHeavy => "tail-heavy",
+    };
+    let neutral_point = balance
+        .neutral_point
+        .map_or("no neutral point".to_owned(), |x| format!("neutral point at {:.1} %", behind_the_nose(x)));
+    let stall = balance
+        .stall_angle
+        .map_or("no lift at any angle".to_owned(), |angle| format!("stalls at {:.1}°", angle.degrees()));
+    let trim = balance.trim.map_or("no balance below the stall".to_owned(), |trim| {
+        let glide = trim.glide.map_or("no lift there".to_owned(), |glide| {
+            format!("glides at {:.1} m/s, {:.0}° below the horizon", glide.speed, glide.descent.degrees())
+        });
+        format!("balances at {:.1}° angle of attack, {glide}", trim.angle_of_attack.degrees())
+    });
+    let speeds = handling.throw_speeds().map_or("no range, the plane is not balanced".to_owned(), |speeds| {
+        format!("{:.1} to {:.1} m/s, loops above {:.1} m/s", speeds.slowest, speeds.fastest, speeds.loops_above)
+    });
+    let stall_speed =
+        handling.stall_speed.map_or(String::new(), |speed| format!("; cannot fly level below {speed:.1} m/s"));
+    let yaw = match handling.yaw_stability() {
+        YawStability::Restoring => "a sideslip dies down",
+        YawStability::Diverging => "a sideslip grows",
+    };
+    let sides = if handling.lopsided() { "the two sides differ" } else { "the two sides are alike" };
+    format!(
+        "balance:   {verdict}; centre of mass at {:.1} % of the length behind the nose, {neutral_point}\n\
+         trim:      {trim}; {stall}\n\
+         speeds:    {speeds}{stall_speed}\n\
+         yaw:       {yaw}; {sides}\n",
+        behind_the_nose(balance.center_of_mass),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use paper_flight::{AeroParams, Environment, FlightModel};
+    use paper_fold::fixtures;
+
+    #[test]
+    fn every_line_has_its_label_and_no_line_is_empty() {
+        for plane in [fixtures::flat_sheet(), fixtures::weighted_plate(6), fixtures::dart()] {
+            let model = FlightModel::new(&plane).unwrap();
+            let text = handling(&model.handling(&Environment::default(), &AeroParams::default()));
+            let labels: Vec<&str> = text.lines().map(|line| &line[..11]).collect();
+            assert_eq!(labels, ["balance:   ", "trim:      ", "speeds:    ", "yaw:       "]);
+            assert!(text.lines().all(|line| line.len() > 20), "{text}");
+        }
+    }
+
+    #[test]
+    fn counts_and_sides_are_worded() {
+        assert_eq!(class(FlightClass::Loop { loops: 1 }), "looped once");
+        assert_eq!(class(FlightClass::RepeatedStalls { stalls: 3 }), "stalled 3 times");
+        assert_eq!(class(FlightClass::RolledOver { direction: Sideways::Left }), "rolled over to the left");
+        assert_eq!(tip(Some(Tip::ThrowSlower { below: Some(5.46) })), "throw slower, below 5.5 m/s");
+        assert_eq!(event(FlightEvent::Stalled { time: 0.5 }), "0.50 s stalled");
+        assert_eq!(member(Member::Half(Half::Left)), "the left half");
+        let many: Vec<String> = (0..20).map(|i| i.to_string()).collect();
+        assert_eq!(shortened(many).join(" "), "0 1 2 3 4 5 6 12 more 19");
+        assert_eq!(shortened(vec!["a".to_owned()]), ["a"]);
+        assert_eq!((path(16.2), path(-34.0)), ("16° above the horizon".to_owned(), "34° below the horizon".to_owned()));
+    }
+}

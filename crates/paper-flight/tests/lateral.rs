@@ -30,7 +30,7 @@ fn sideways_at_landing(plane: &PlaneGeometry, speed: f64) -> f64 {
     let throw = ThrowParams { speed, elevation: Angle::from_degrees(10.0), ..ThrowParams::default() };
     let model = FlightModel::new(plane).unwrap();
     let trajectory = simulate(model, throw, Environment::default(), AeroParams::default(), 60.0).unwrap();
-    let landing = trajectory.landing.expect("the plane lands within a minute");
+    let landing = trajectory.landing().expect("the plane lands within a minute");
     eprintln!("  {speed} m/s: lands after {:.2} s, {:+.4} m beside the centre line", landing.time, landing.point.z);
     landing.point.z.abs()
 }

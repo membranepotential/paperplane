@@ -63,7 +63,7 @@ fn without_air_the_centre_of_mass_flies_an_exact_parabola() {
     // A spin makes the plane tumble; that must not move the centre of mass.
     let spun = ThrowParams { spin: DVec3::new(3.0, -2.0, 7.0), ..throw(10.0, 30.0, 0.0, 1.8) };
     let trajectory = fly(&dart(), spun, environment, 3.0);
-    assert!(trajectory.landing.is_some());
+    assert!(trajectory.landing().is_some());
     let v0 = DVec3::new(10.0 * 30f64.to_radians().cos(), 10.0 * 30f64.to_radians().sin(), 0.0);
     let error = after(&trajectory, 0.0)
         .map(|(t, s)| {
