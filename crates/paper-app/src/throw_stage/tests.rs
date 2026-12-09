@@ -263,7 +263,9 @@ fn the_flights_of_the_gallery_planes_are_printed() {
             println!("{:<22} cannot be thrown", origin.id());
             continue;
         };
+        let start = std::time::Instant::now();
         let model = Airframe::new(ready.geometry()).expect("a plane that folds has paper");
+        println!("{:<22} is ready to fly after {:.1} ms", origin.id(), start.elapsed().as_secs_f64() * 1e3);
         for strength in Strength::ALL {
             let thrown = ThrowSettings { speed: strength.speed(), angles: ReleaseAngles::default() };
             let mut flight = Flight::start(&model, thrown, Environment::default()).expect("inside the hall");
