@@ -124,7 +124,7 @@ Two faces from one family, bundled with the program:
 | B612 Regular and Bold | All text. B612 was designed for aircraft cockpit displays and stays legible at small sizes. |
 | B612 Mono Regular | Numbers that change while the player watches (distance, time, speed, angles), so that digits do not shift sideways. |
 
-The licence must be confirmed from the font's repository when the files are added (expected: SIL Open Font License; unverified).
+Licence: SIL Open Font License 1.1, which allows bundling in a commercial program. The licence text and the copyright notice ("The B612 Project Authors") ship with the font files. "B612" is a trademark of the Eclipse Foundation, so the program names the font only in its credits. Sources: the [font's repository](https://github.com/polarsys/b612) and the [Eclipse project page](https://projects.eclipse.org/node/15845), checked 2026-12-09. The files come from that repository, with its `OFL.txt` next to them.
 
 Sizes in points: 13 body, 11 secondary, 16 panel titles, 28 for the result of a flight. Sentence case everywhere. No text in capitals.
 
