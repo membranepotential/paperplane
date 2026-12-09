@@ -32,6 +32,7 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 ## Next
 
 - Fix the three contracts for M2 step 2 (stiffness report, flight class and balance values, screen entry points), then run D, E, F, G, H (see `docs/ROADMAP.md`).
+- `paper-geom` clean-up found while writing its README: `ConvexPolygon::rect` and the unit constructors panic on bad input, three different tolerances are in use, `Split` has public fields. Fix in the main session when no agent depends on it.
 - M3: test and polish waves. Test without windows wherever possible.
 
 ## Open questions

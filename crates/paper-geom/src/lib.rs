@@ -1,6 +1,4 @@
-//! Plane geometry for folding paper: lines, rigid motions and convex polygons in 2D.
-//!
-//! Everything here is pure and uses `f64`. Lengths are metres.
+#![doc = include_str!("../README.md")]
 
 mod isometry;
 mod line;
