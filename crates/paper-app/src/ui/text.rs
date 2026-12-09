@@ -180,10 +180,13 @@ pub fn fold_error(error: &FoldError) -> &'static str {
         FoldError::LineUndefined => "These two points are the same. Pick two different points.",
         FoldError::LineMissesPaper => "This line does not cross the paper.",
         FoldError::NoSuchFlap { .. } | FoldError::NoFlapChosen => "Choose a flap to fold.",
-        FoldError::WouldTear => "This would tear the paper: the flap is joined along the marked edge.",
+        FoldError::WouldTear { .. } => "This would tear the paper: the flap is joined along the marked edge.",
         FoldError::Blocked { .. } => "The marked layer is in the way. Fold it first, or choose more flaps.",
         FoldError::TooThick { .. } => "Too many layers to fold this close to the edge.",
-        FoldError::Sliver => "This line passes a corner by a hair. Move it onto the corner or clearly away from it.",
+        FoldError::Sliver { .. } => {
+            "This line passes a corner by a hair. Move it onto the corner or clearly away from it."
+        }
+        FoldError::TooManyFacets { .. } => "The paper has too many folds for one more.",
     }
 }
 
@@ -194,8 +197,10 @@ pub fn shape_error(error: &ShapeError) -> String {
         ShapeError::HingeAngleOutOfRange { step } => {
             format!("The fold of step {} must open between 0° and 180°.", step + 1)
         }
-        ShapeError::Locked { step } => format!("A later fold holds the fold of step {} shut.", step + 1),
-        ShapeError::Collides { step } => format!("Opening the fold of step {} pushes paper through paper.", step + 1),
+        ShapeError::Locked { step, .. } => format!("A later fold holds the fold of step {} shut.", step + 1),
+        ShapeError::Collides { step, .. } => {
+            format!("Opening the fold of step {} pushes paper through paper.", step + 1)
+        }
         ShapeError::LaidFlat { step } => {
             format!("A later fold laid the fold of step {} flat again, so it cannot open.", step + 1)
         }
