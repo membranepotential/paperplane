@@ -1,0 +1,59 @@
+# Checks of the dependency tree, run with `cargo deny check`.
+# Why: docs/architecture/README.md, "A later release on Steam".
+
+[graph]
+# Every platform the program is built for.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "wasm32-unknown-unknown",
+]
+all-features = true
+
+[advisories]
+# serde_json 1.0.154: three advisories, all in parsing (fixed in 1.0.157,
+# released 2026-12-07). The program only writes JSON (the FOLD export); the
+# tests parse that output again. Upgrade on 2026-12-14, when 1.0.157 is seven
+# days old, and delete these entries.
+ignore = [
+    { id = "RUSTSEC-2026-0649", reason = "RawValue is not used" },
+    { id = "RUSTSEC-2026-0650", reason = "no JSON from outside is parsed" },
+    { id = "RUSTSEC-2026-0659", reason = "no JSON from outside is parsed" },
+]
+
+[licenses]
+# Licences that allow distributing a closed, commercial build.
+# A crate that offers several licences passes if one of them is listed.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "BSL-1.0",
+    "Unicode-3.0",
+    # Fonts built into egui. Both require their notice in the credits.
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+]
+confidence-threshold = 0.8
+
+[licenses.private]
+# The workspace's own crates are not published.
+ignore = true
+
+[bans]
+# Several versions of one crate cost build time, not correctness, and they
+# come from the window and interface crates, not from our own choices.
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

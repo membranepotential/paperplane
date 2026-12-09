@@ -33,7 +33,8 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 
 - Fix the three contracts for M2 step 2 (stiffness report, flight class and balance values, screen entry points), then run D, E, F, G, H (see `docs/ROADMAP.md`).
 - `paper-geom` clean-up found while writing its README: `ConvexPolygon::rect` and the unit constructors panic on bad input, three different tolerances are in use, `Split` has public fields. Fix in the main session when no agent depends on it.
-- When S is merged: add to CI the wgsl-analyzer install (release 2026-11-02) with `tools/lint-shaders --only analyzer`, a Windows build, and Rust in the browser-test job.
+- When S is merged: add to CI the wgsl-analyzer install (release 2026-11-02) with `tools/lint-shaders --only analyzer`, a Windows build, `cargo deny check`, and Rust in the browser-test job.
+- On 2026-12-14: upgrade `serde_json` to 1.0.157 (three parsing advisories, fixed there; we do not parse outside JSON) and delete the three ignore entries in `deny.toml`.
 - M3: test and polish waves. Test without windows wherever possible.
 
 ## Open questions
