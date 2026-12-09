@@ -11,6 +11,9 @@ struct Frame {
     sun_direction: vec4<f32>,
     // Width, height, 1 / width, 1 / height of the target in pixels.
     viewport: vec4<f32>,
+    // The plane's paper: x the shown thickness, y the width of the darkened
+    // band beside a layer lying on a face, both in metres.
+    paper: vec4<f32>,
 }
 
 @group(0) @binding(0)

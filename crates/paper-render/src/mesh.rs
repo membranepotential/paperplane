@@ -1,24 +1,53 @@
-//! The paper mesh: from [`PlaneGeometry`] to triangles for the GPU.
+//! The paper mesh: from [`PlaneGeometry`] to triangles for the GPU (D15).
 //!
-//! Each panel becomes a front face, a back face and a wall around its rim. A
-//! wall on a sheet edge is a flat strip; a wall on a crease is a half-round
-//! cap, which is where the paper turns over. The mesh stays in the plane
-//! frame; the renderer places it with the plane's pose.
+//! Each panel becomes a front face and a back face, offset by half the shown
+//! thickness along its normal. Exaggerating the thickness spreads the stack:
+//! a panel moves away from the base of its stack by its rank times the extra
+//! thickness, so the faces of neighbouring layers touch instead of crossing.
+//!
+//! Where two panels meet along a crease, a joint follows the paper around the
+//! fold from one panel to the other, one curved surface per side of the paper.
+//! Where the panels lie at different heights of the stack, the joint spans
+//! the gap, so a fold over many layers stays closed. A sheet edge gets a flat
+//! wall; a crease without a partner panel gets a half-round cap.
+//!
+//! The faces are cut where other layers of the same stack begin, so each
+//! piece knows how many layers lie there (for the light that shines through)
+//! and how far it is from the edge of a layer lying on it (for the darkening
+//! between close layers). The mesh stays in the plane frame; the renderer
+//! places it with the plane's pose.
 
 use bytemuck::{Pod, Zeroable};
 use paper_fold::{EdgeKind, Panel, PaperSide, PlaneGeometry};
-use paper_geom::{DVec2, DVec3};
+use paper_geom::{ConvexPolygon, DVec2, DVec3, LENGTH_EPS, Line2};
 
 use crate::Exaggeration;
 
-/// Segments of the half-round cap on a crease.
+/// Segments of the half-round cap on a crease edge without a partner panel.
 const CAP_SEGMENTS: usize = 4;
+/// Segments of the curve of a joint around a fold.
+const JOINT_SEGMENTS: usize = 6;
+/// Parallel panels closer than this many paper thicknesses belong to one
+/// stack. A stack of 30 layers is already thick for a paper plane; separate
+/// parts of a plane lie farther apart.
+const STACK_REACH_LAYERS: f64 = 32.0;
+/// A fold opened less than this, in radians, is no fold: the two panels are
+/// pieces of one flat layer, cut where the layers below them change.
+const FLAT_ANGLE: f64 = 0.02;
+
+/// Width of the darkened band beside the edge of a layer lying on a face, in
+/// metres: a little more than a millimetre plus a few shown thicknesses, so
+/// the band grows with the step it stands for.
+pub(crate) fn cover_band(shown_thickness: f64) -> f64 {
+    0.0012 + 4.0 * shown_thickness
+}
 
 /// What part of the paper a vertex belongs to. The shader tints by it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Surface {
+    /// A face of the paper, also where it bends around a fold.
     Face(PaperSide),
-    /// The cut edge or the rounded crease, seen side-on.
+    /// The cut edge, or the rounded edge of a crease without a partner.
     Rim,
 }
 
@@ -53,17 +82,32 @@ pub(crate) struct PaperVertex {
     pub normal: [f32; 3],
     /// Paper coordinates in metres, for grain that stays continuous across folds.
     pub paper: [f32; 2],
-    /// Distance in metres to the one panel edge this triangle touches. The
-    /// shader darkens creases by it.
+    /// On a face: distance in metres to the one panel edge this triangle
+    /// touches; the shader draws creases by it. On a rim: 0 at one face, 1 at
+    /// the other, so the shader can mark where stacked layers meet.
     pub edge_distance: f32,
-    /// 1 if that edge is a crease, 0 if it is the edge of the sheet.
+    /// 1 if that edge is a crease, 0 if it is the edge of the sheet or the
+    /// line where one flat layer steps over the edge of another.
     pub crease: f32,
+    /// How far the paper turns at that crease, seen from this face: 0 for a
+    /// crease that lies flat, 1 for a fold pressed flat. Positive where the
+    /// crease is a ridge on this face (a mountain seen from here), negative
+    /// where it is a groove (a valley).
+    pub bend: f32,
+    /// How many layers of paper lie at this place, this one included.
+    pub layers: f32,
+    /// Distance in metres to the edge of the nearest layer lying on this
+    /// face, at most [`cover_band`].
+    pub covered: f32,
     /// [`Surface::code`].
     pub surface: f32,
 }
 
 impl PaperVertex {
-    pub const ATTRIBUTES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32, 4 => Float32, 5 => Float32];
+    pub const ATTRIBUTES: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
+        0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32, 4 => Float32,
+        5 => Float32, 6 => Float32, 7 => Float32, 8 => Float32
+    ];
 }
 
 /// A triangle list; every three vertices form one triangle, counter-clockwise
@@ -74,19 +118,192 @@ pub(crate) struct PaperMesh {
 }
 
 impl PaperMesh {
+    /// The mesh of `geometry` from scratch. The renderer keeps the stacking
+    /// instead and calls [`PaperMesh::with_stacking`].
+    #[cfg(test)]
     pub fn build(geometry: &PlaneGeometry, exaggeration: Exaggeration) -> Self {
-        let half_thickness = geometry.paper().thickness.metres() * exaggeration.factor() / 2.0;
-        let vertices = geometry
-            .panels()
-            .iter()
-            .flat_map(|panel| {
-                let kinds: Vec<EdgeKind> =
-                    (0..panel.outline().len()).map(|edge| geometry.edge_kind(panel, edge)).collect();
-                panel_triangles(panel, &kinds, half_thickness)
+        PaperMesh::with_stacking(geometry, exaggeration, &Stacking::analyse(geometry, exaggeration))
+    }
+
+    /// The mesh of `geometry`, with `stacking` worked out for it, or for a
+    /// geometry it [fits](Stacking::fits).
+    pub fn with_stacking(geometry: &PlaneGeometry, exaggeration: Exaggeration, stacking: &Stacking) -> Self {
+        let thickness = geometry.paper().thickness.metres();
+        let shown = Shown::new(thickness, exaggeration);
+        let panels = geometry.panels();
+        let placed: Vec<Placed> = panels.iter().map(|panel| Placed::new(panel, thickness, exaggeration)).collect();
+        let mut triangles = Vec::new();
+        for (index, panel) in panels.iter().enumerate() {
+            let stack = &stacking.panels[index];
+            let edges: Vec<EdgeInfo> = (0..stack.kinds.len())
+                .map(|edge| edge_info(panels, &stack.matches[edge], index, edge, stack.kinds[edge], thickness))
+                .collect();
+            triangles.extend(faces(panel, &placed[index], &edges, &stack.pieces, &shown));
+            for (edge, &kind) in stack.kinds.iter().enumerate() {
+                let mut covered: Vec<(f64, f64)> = stack.matches[edge].iter().map(|m| (m.a.from, m.a.to)).collect();
+                covered.sort_by(|x, y| x.0.total_cmp(&y.0));
+                for (from, to) in gaps(&covered) {
+                    let piece = EdgePiece { panel, placed: &placed[index], edge, from, to };
+                    triangles.extend(rim(&piece, kind, &shown, stack.max_layers));
+                }
+            }
+            for found in stack.matches.iter().flatten().filter(|m| m.a.panel < m.b.panel) {
+                triangles.extend(joint(panels, &placed, found, &shown, stack.max_layers));
+            }
+        }
+        // Cutting and the joints can leave slivers without area; they draw
+        // nothing. Tested after the narrowing to `f32`, which can flatten more.
+        let vertices = triangles
+            .into_iter()
+            .map(|triangle| oriented(triangle).map(Corner::vertex))
+            .filter(|[a, b, c]| {
+                let [a, b, c] = [a, b, c].map(|v| glam::Vec3::from(v.position));
+                (b - a).cross(c - a).length() > 1e-12
             })
             .flatten()
             .collect();
         PaperMesh { vertices }
+    }
+}
+
+/// How the panels of a plane lie on each other and join at creases: the
+/// slow part of building the mesh, for a plane of a thousand panels a
+/// noticeable fraction of a second.
+///
+/// It depends only on the panels' outlines on the paper, their ranks, and
+/// where they lie relative to the other panels of their stack. Shaping turns
+/// whole stacks about hinges and keeps all of these, so while the player
+/// moves a slider the renderer reuses it (see [`Stacking::fits`]).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Stacking {
+    band: f64,
+    panels: Vec<PanelStacking>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct PanelStacking {
+    paper: Vec<DVec2>,
+    rank: u32,
+    kinds: Vec<EdgeKind>,
+    /// For each edge, the creases of other panels that continue it.
+    matches: Vec<Vec<CreaseMatch>>,
+    /// The other panels of its stack that overlap it, as seen when this was
+    /// worked out.
+    covers: Vec<CoverRef>,
+    pieces: Vec<FacePiece>,
+    max_layers: u32,
+}
+
+/// Where another panel of the stack lay: its first corner in this panel's
+/// 2D frame, and its height along this panel's normal.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct CoverRef {
+    panel: usize,
+    corner: DVec2,
+    height: f64,
+}
+
+impl Stacking {
+    pub fn analyse(geometry: &PlaneGeometry, exaggeration: Exaggeration) -> Self {
+        let thickness = geometry.paper().thickness.metres();
+        let shown = Shown::new(thickness, exaggeration);
+        let panels = geometry.panels();
+        let placed: Vec<Placed> = panels.iter().map(|panel| Placed::new(panel, thickness, exaggeration)).collect();
+        let kinds: Vec<Vec<EdgeKind>> = panels
+            .iter()
+            .map(|panel| (0..panel.outline().len()).map(|edge| geometry.edge_kind(panel, edge)).collect())
+            .collect();
+        let mut matches: Vec<Vec<Vec<CreaseMatch>>> = kinds.iter().map(|k| vec![Vec::new(); k.len()]).collect();
+        for found in crease_matches(panels, &kinds) {
+            matches[found.a.panel][found.a.edge].push(found);
+        }
+        let covers = all_covers(panels, &placed, thickness * STACK_REACH_LAYERS);
+        let panels = panels
+            .iter()
+            .zip(kinds)
+            .zip(matches)
+            .zip(covers)
+            .enumerate()
+            .map(|(index, (((panel, kinds), matches), covers))| PanelStacking {
+                paper: panel.paper_points().to_vec(),
+                rank: panel.stack_rank(),
+                kinds,
+                matches,
+                pieces: pieces(panel, &placed[index], &covers, shown.band),
+                max_layers: 1 + covers.len() as u32,
+                covers: covers.iter().map(|cover| cover.reference).collect(),
+            })
+            .collect();
+        Stacking { band: shown.band, panels }
+    }
+
+    /// True if this stacking holds for `geometry`: the same panels on the
+    /// paper, the same exaggeration, and every panel of a stack still where
+    /// it lay relative to the others. A new stack that forms when two
+    /// separate parts come to lie on each other is not noticed; it only
+    /// misses the darkening and the layer count there.
+    pub fn fits(&self, geometry: &PlaneGeometry, exaggeration: Exaggeration) -> bool {
+        // Rigid motions of whole stacks move these by rounding only.
+        const MOVED: f64 = 1e-9;
+        let thickness = geometry.paper().thickness.metres();
+        let panels = geometry.panels();
+        self.band == Shown::new(thickness, exaggeration).band
+            && self.panels.len() == panels.len()
+            && self.panels.iter().zip(panels).all(|(stack, panel)| {
+                let frame = Placed::new(panel, thickness, exaggeration);
+                stack.rank == panel.stack_rank()
+                    && stack.paper == panel.paper_points()
+                    && stack.covers.iter().all(|cover| {
+                        let other = &panels[cover.panel];
+                        let height = panel.normal().dot(other.outline()[0] - panel.outline()[0]);
+                        (height - cover.height).abs() < MOVED
+                            && frame.flat(other.outline()[0]).distance(cover.corner) < MOVED
+                            && other.normal().dot(panel.normal()).abs() > 1.0 - MOVED
+                    })
+            })
+    }
+}
+
+/// The shown thickness: half of it, and the band of [`cover_band`].
+#[derive(Debug, Clone, Copy)]
+struct Shown {
+    half: f64,
+    band: f64,
+}
+
+impl Shown {
+    fn new(thickness: f64, exaggeration: Exaggeration) -> Self {
+        let shown = thickness * exaggeration.factor();
+        Shown { half: shown / 2.0, band: cover_band(shown) }
+    }
+}
+
+/// A panel moved to its place in the spread stack, with a 2D frame in its
+/// plane for cutting its faces.
+#[derive(Debug, Clone, Copy)]
+struct Placed {
+    /// Added to every point of the panel's outline.
+    offset: DVec3,
+    origin: DVec3,
+    u: DVec3,
+    v: DVec3,
+}
+
+impl Placed {
+    fn new(panel: &Panel, thickness: f64, exaggeration: Exaggeration) -> Self {
+        // The middle of layer `rank` lies (rank + 1/2) thicknesses above the
+        // base of its stack; shown thicker, it lies that much farther out.
+        let extra = (f64::from(panel.stack_rank()) + 0.5) * thickness * (exaggeration.factor() - 1.0);
+        let outline = panel.outline();
+        let u = (outline[1] - outline[0]).normalize();
+        Placed { offset: panel.normal() * extra, origin: outline[0], u, v: panel.normal().cross(u) }
+    }
+
+    /// A point of the panel's plane in its 2D frame. Counter-clockwise seen
+    /// from the normal stays counter-clockwise.
+    fn flat(&self, point: DVec3) -> DVec2 {
+        let d = point - self.origin;
+        DVec2::new(d.dot(self.u), d.dot(self.v))
     }
 }
 
@@ -98,6 +315,9 @@ struct Corner {
     paper: DVec2,
     edge_distance: f64,
     crease: bool,
+    bend: f64,
+    layers: u32,
+    covered: f64,
     surface: Surface,
 }
 
@@ -109,34 +329,507 @@ impl Corner {
             paper: self.paper.as_vec2().to_array(),
             edge_distance: self.edge_distance as f32,
             crease: if self.crease { 1.0 } else { 0.0 },
+            bend: self.bend as f32,
+            layers: self.layers as f32,
+            covered: self.covered as f32,
             surface: self.surface.code(),
         }
     }
 }
 
-fn panel_triangles(panel: &Panel, kinds: &[EdgeKind], half_thickness: f64) -> Vec<[PaperVertex; 3]> {
-    let normal = panel.normal();
-    let facing = panel.facing();
-    let away = match facing {
-        PaperSide::Front => PaperSide::Back,
-        PaperSide::Back => PaperSide::Front,
-    };
-    let front = face(panel, kinds, normal * half_thickness, normal, Surface::Face(facing));
-    let back = face(panel, kinds, -normal * half_thickness, -normal, Surface::Face(away));
-    let rim = (0..kinds.len()).flat_map(|edge| rim(panel, edge, kinds[edge], half_thickness));
-    front.chain(back).chain(rim).map(|triangle| triangle.map(Corner::vertex)).collect()
+/// Orders a triangle so it turns counter-clockwise seen from where its
+/// normals point.
+fn oriented(triangle: [Corner; 3]) -> [Corner; 3] {
+    let [a, b, c] = triangle;
+    let winding = (b.position - a.position).cross(c.position - a.position);
+    if winding.dot(a.normal + b.normal + c.normal) < 0.0 { [a, c, b] } else { [a, b, c] }
 }
 
-/// One face of a panel as a fan around its centre. Each triangle of the fan
-/// touches exactly one edge, so the distance to that edge is an attribute the
-/// GPU can interpolate exactly: it is linear across the triangle.
-fn face<'a>(
-    panel: &'a Panel,
-    kinds: &'a [EdgeKind],
-    offset: DVec3,
-    normal: DVec3,
-    surface: Surface,
-) -> impl Iterator<Item = [Corner; 3]> + 'a {
+/// One end of a crease match: an edge of a panel and a part of it, as
+/// fractions of the way from its first corner to the next.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct EdgePart {
+    panel: usize,
+    edge: usize,
+    from: f64,
+    to: f64,
+}
+
+/// Two panel edges that are the same crease of the paper, as far as they
+/// overlap. `a.from` and `b.from` are the same point of the paper.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct CreaseMatch {
+    a: EdgePart,
+    b: EdgePart,
+}
+
+/// The ends of an edge in paper coordinates.
+fn paper_edge(panel: &Panel, edge: usize) -> (DVec2, DVec2) {
+    let points = panel.paper_points();
+    (points[edge], points[(edge + 1) % points.len()])
+}
+
+fn paper_centre(panel: &Panel) -> DVec2 {
+    panel.paper_points().iter().sum::<DVec2>() / panel.paper_points().len() as f64
+}
+
+/// Every pair of crease edges that lie on the same line of the paper, overlap
+/// there and belong to panels on opposite sides of it, in both orders.
+///
+/// The edges are sorted by the direction of their line, so only edges of
+/// nearly the same direction are compared: a plane of a thousand panels has
+/// thousands of crease edges.
+fn crease_matches(panels: &[Panel], kinds: &[Vec<EdgeKind>]) -> Vec<CreaseMatch> {
+    // Paper coordinates come from exact reflections, far finer than these.
+    const ANGLE: f64 = 1e-6;
+    const OFFSET: f64 = 1e-6;
+    let centres: Vec<DVec2> = panels.iter().map(paper_centre).collect();
+    // (direction of the line in 0..π, its distance from the origin, panel, edge)
+    let mut lines: Vec<(f64, f64, usize, usize)> = Vec::new();
+    for (p, panel) in panels.iter().enumerate() {
+        for edge in (0..kinds[p].len()).filter(|&e| kinds[p][e] == EdgeKind::Crease) {
+            let (a, b) = paper_edge(panel, edge);
+            let Some(line) = Line2::through(a, b) else { continue };
+            let dir = if line.dir().y < 0.0 || (line.dir().y == 0.0 && line.dir().x < 0.0) {
+                -line.dir()
+            } else {
+                line.dir()
+            };
+            let angle = dir.y.atan2(dir.x);
+            let offset = dir.perp().dot(a);
+            lines.push((angle, offset, p, edge));
+            // Directions near π are also near 0, with the offset turned round.
+            if angle > std::f64::consts::PI - ANGLE {
+                lines.push((angle - std::f64::consts::PI, -offset, p, edge));
+            }
+        }
+    }
+    lines.sort_by(|x, y| x.0.total_cmp(&y.0));
+    let mut pairs = std::collections::BTreeSet::new();
+    for (i, &(angle, offset, p, edge)) in lines.iter().enumerate() {
+        for &(other_angle, other_offset, q, other_edge) in &lines[i + 1..] {
+            if other_angle - angle > ANGLE {
+                break;
+            }
+            if p != q && (offset - other_offset).abs() < OFFSET {
+                pairs.insert(((p, edge), (q, other_edge)));
+                pairs.insert(((q, other_edge), (p, edge)));
+            }
+        }
+    }
+    pairs
+        .into_iter()
+        .filter_map(|((p, edge), (q, other_edge))| shared_part(panels, &centres, (p, edge), (q, other_edge)))
+        .collect()
+}
+
+/// The part that two crease edges on one line of the paper share, if their
+/// panels lie on opposite sides of it.
+fn shared_part(
+    panels: &[Panel],
+    centres: &[DVec2],
+    (p, edge): (usize, usize),
+    (q, other_edge): (usize, usize),
+) -> Option<CreaseMatch> {
+    const ON_LINE: f64 = 1e-7;
+    let (a, b) = paper_edge(&panels[p], edge);
+    let line = Line2::through(a, b)?;
+    if line.signed_distance(centres[p]) * line.signed_distance(centres[q]) >= 0.0 {
+        return None;
+    }
+    let (c, d) = paper_edge(&panels[q], other_edge);
+    if line.signed_distance(c).abs() > ON_LINE || line.signed_distance(d).abs() > ON_LINE {
+        return None;
+    }
+    let length = a.distance(b);
+    let (sc, sd) = (line.param(c) - line.param(a), line.param(d) - line.param(a));
+    let (from, to) = (sc.min(sd).max(0.0), sc.max(sd).min(length));
+    if to - from <= ON_LINE {
+        return None;
+    }
+    // Fractions along each edge of the shared part.
+    let along_other = |s: f64| (line.at(line.param(a) + s) - c).length() / c.distance(d);
+    Some(CreaseMatch {
+        a: EdgePart { panel: p, edge, from: from / length, to: to / length },
+        b: EdgePart { panel: q, edge: other_edge, from: along_other(from), to: along_other(to) },
+    })
+}
+
+/// The parts of `0..1` that `covered` (sorted) leaves free.
+fn gaps(covered: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    const MIN_GAP: f64 = 1e-6;
+    let mut free = Vec::new();
+    let mut at = 0.0;
+    for &(from, to) in covered {
+        if from - at > MIN_GAP {
+            free.push((at, from));
+        }
+        at = f64::max(at, to);
+    }
+    if 1.0 - at > MIN_GAP {
+        free.push((at, 1.0));
+    }
+    free
+}
+
+/// What an edge means for the shading of the faces beside it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct EdgeInfo {
+    crease: bool,
+    /// [`PaperVertex::bend`] seen from the face along the panel's normal.
+    bend: f64,
+}
+
+/// Unit vector in the panel's plane, at right angles to `edge`, pointing out
+/// of the panel.
+fn outward(panel: &Panel, edge: usize) -> DVec3 {
+    let outline = panel.outline();
+    (outline[(edge + 1) % outline.len()] - outline[edge]).cross(panel.normal()).normalize()
+}
+
+/// `matches` are the creases that continue edge `edge` of panel `panel`.
+fn edge_info(
+    panels: &[Panel],
+    matches: &[CreaseMatch],
+    panel: usize,
+    edge: usize,
+    kind: EdgeKind,
+    thickness: f64,
+) -> EdgeInfo {
+    let longest = matches.iter().max_by(|x, y| (x.a.to - x.a.from).total_cmp(&(y.a.to - y.a.from)));
+    let Some(found) = longest else {
+        return EdgeInfo { crease: kind == EdgeKind::Crease, bend: 0.0 };
+    };
+    let (this, other) = (&panels[panel], &panels[found.b.panel]);
+    let (out_this, out_other) = (outward(this, edge), outward(other, found.b.edge));
+    // 0 where the paper goes straight on, π where it folds back on itself.
+    let angle = (-out_this.dot(out_other)).clamp(-1.0, 1.0).acos();
+    let at_edge = this.outline()[edge];
+    let to_other = other.centroid() - at_edge;
+    let height = this.normal().dot(other.outline()[found.b.edge] - at_edge);
+    if angle < FLAT_ANGLE && height.abs() > thickness / 2.0 {
+        // One flat layer stepping over the edge of the layer below: no crease.
+        return EdgeInfo { crease: false, bend: 0.0 };
+    }
+    // The other panel lies on this panel's normal side: the crease is a
+    // groove on the face along the normal.
+    let groove = this.normal().dot(to_other) > 0.0;
+    let amount = angle / std::f64::consts::PI;
+    EdgeInfo { crease: true, bend: if groove { -amount } else { amount } }
+}
+
+/// Another panel of the same stack that overlaps a panel, in the panel's 2D
+/// frame.
+#[derive(Debug, Clone)]
+struct Cover {
+    polygon: ConvexPolygon,
+    /// True if it lies on the normal side of the panel.
+    above: bool,
+    reference: CoverRef,
+}
+
+/// The box around `points`, grown by `margin` on every side.
+fn box3(points: &[DVec3], margin: f64) -> (DVec3, DVec3) {
+    let start = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
+    let (min, max) = points.iter().fold(start, |(min, max), &p| (min.min(p), max.max(p)));
+    (min - DVec3::splat(margin), max + DVec3::splat(margin))
+}
+
+/// The covers of every panel. Only panels whose boxes overlap are compared,
+/// found by sweeping the boxes along `x`.
+fn all_covers(panels: &[Panel], placed: &[Placed], reach: f64) -> Vec<Vec<Cover>> {
+    let boxes: Vec<(DVec3, DVec3)> = panels.iter().map(|panel| box3(panel.outline(), reach)).collect();
+    let mut order: Vec<usize> = (0..panels.len()).collect();
+    order.sort_by(|&a, &b| boxes[a].0.x.total_cmp(&boxes[b].0.x));
+    let mut near: Vec<Vec<usize>> = vec![Vec::new(); panels.len()];
+    for (k, &i) in order.iter().enumerate() {
+        for &j in &order[k + 1..] {
+            if boxes[j].0.x >= boxes[i].1.x {
+                break;
+            }
+            let ((a_min, a_max), (b_min, b_max)) = (boxes[i], boxes[j]);
+            if a_min.cmplt(b_max).all() && b_min.cmplt(a_max).all() {
+                near[i].push(j);
+                near[j].push(i);
+            }
+        }
+    }
+    // In panel order, so the covers and the cuts do not depend on where the
+    // plane lies.
+    near.iter_mut().for_each(|list| list.sort_unstable());
+    (0..panels.len()).map(|index| covers(panels, &placed[index], index, &near[index], reach)).collect()
+}
+
+/// The panels among `near` that belong to the stack of panel `index` and
+/// overlap it.
+fn covers(panels: &[Panel], frame: &Placed, index: usize, near: &[usize], reach: f64) -> Vec<Cover> {
+    // Normals of one stack are equal up to rounding; separate parts of a plane
+    // differ by far more.
+    const PARALLEL: f64 = 1e-6;
+    let panel = &panels[index];
+    let flat: Vec<DVec2> = panel.outline().iter().map(|&p| frame.flat(p)).collect();
+    let own_box = Box2::around(&flat);
+    let Ok(own) = ConvexPolygon::new(flat) else {
+        return Vec::new();
+    };
+    near.iter()
+        .map(|&other| (other, &panels[other]))
+        .filter(|(_, other)| other.normal().dot(panel.normal()).abs() > 1.0 - PARALLEL)
+        .filter_map(|(index, other)| {
+            let height = panel.normal().dot(other.outline()[0] - panel.outline()[0]);
+            if height.abs() > reach || height.abs() < 1e-12 {
+                return None;
+            }
+            let flat: Vec<DVec2> = other.outline().iter().map(|&p| frame.flat(p)).collect();
+            if !own_box.overlaps(&Box2::around(&flat)) {
+                return None;
+            }
+            if !overlap(&own, &flat) {
+                return None;
+            }
+            let reference = CoverRef { panel: index, corner: flat[0], height };
+            let polygon = ConvexPolygon::new(flat).ok()?;
+            Some(Cover { polygon, above: height > 0.0, reference })
+        })
+        .collect()
+}
+
+/// True if a convex polygon and convex corners share some area: no edge of
+/// either separates them. Allocates nothing, unlike a full intersection.
+fn overlap(polygon: &ConvexPolygon, corners: &[DVec2]) -> bool {
+    let separates = |a: DVec2, b: DVec2, inside: &[DVec2], other: &[DVec2]| {
+        let normal = (b - a).perp();
+        let length = normal.length();
+        if length < 1e-15 {
+            return false;
+        }
+        // The side of the edge where its own polygon lies.
+        let sign = inside
+            .iter()
+            .map(|&p| normal.dot(p - a))
+            .fold(0.0, |acc: f64, d| if d.abs() > acc.abs() { d } else { acc })
+            .signum();
+        other.iter().all(|&p| sign * normal.dot(p - a) / length <= LENGTH_EPS)
+    };
+    let own = polygon.vertices();
+    let edges = |points: &[DVec2]| {
+        let n = points.len();
+        (0..n).map(move |i| (points[i], points[(i + 1) % n])).collect::<Vec<_>>()
+    };
+    !edges(own).into_iter().any(|(a, b)| separates(a, b, own, corners))
+        && !edges(corners).into_iter().any(|(a, b)| separates(a, b, corners, own))
+}
+
+/// Distance from `point` to the outside of a convex polygon that does not
+/// contain it: the largest distance beyond one of its edges. Near a corner
+/// this is a little less than the true distance, which only rounds the
+/// corner of the darkened band.
+fn distance_outside(polygon: &ConvexPolygon, point: DVec2) -> f64 {
+    polygon
+        .edges()
+        .filter_map(|(a, b)| Line2::through(a, b))
+        .map(|edge| -edge.signed_distance(point))
+        .fold(0.0, f64::max)
+}
+
+/// An axis-aligned box around 2D points, to skip polygons that cannot meet.
+#[derive(Debug, Clone, Copy)]
+struct Box2 {
+    min: DVec2,
+    max: DVec2,
+}
+
+impl Box2 {
+    fn around(points: &[DVec2]) -> Self {
+        let start = Box2 { min: DVec2::splat(f64::INFINITY), max: DVec2::splat(f64::NEG_INFINITY) };
+        points.iter().fold(start, |b, &p| Box2 { min: b.min.min(p), max: b.max.max(p) })
+    }
+
+    /// True if `point` lies inside or on the boundary.
+    fn contains(&self, point: DVec2) -> bool {
+        (self.min.x..=self.max.x).contains(&point.x) && (self.min.y..=self.max.y).contains(&point.y)
+    }
+
+    /// True if the boxes share more than a boundary.
+    fn overlaps(&self, other: &Box2) -> bool {
+        self.min.x < other.max.x && other.min.x < self.max.x && self.min.y < other.max.y && other.min.y < self.max.y
+    }
+}
+
+/// `polygon` grown outward by `by` on every side.
+fn widened(polygon: &ConvexPolygon, by: f64) -> Option<ConvexPolygon> {
+    let vertices = polygon.vertices();
+    let n = vertices.len();
+    // Edges run counter-clockwise, so the outward normal is on the right.
+    let outward = |i: usize| -(vertices[(i + 1) % n] - vertices[i]).normalize().perp();
+    let grown = (0..n).map(|i| {
+        let (before, after) = (outward((i + n - 1) % n), outward(i));
+        // The corner moves along the bisector so both edges move by `by`.
+        vertices[i] + (before + after) * by / (1.0 + before.dot(after)).max(0.1)
+    });
+    ConvexPolygon::new(grown.collect()).ok()
+}
+
+/// Cuts each piece that overlaps `outline` into the part inside it and
+/// convex parts outside it. A piece that does not overlap stays whole, so
+/// pieces multiply only where layers actually overlap.
+fn cut_along(pieces: Vec<ConvexPolygon>, outline: &ConvexPolygon) -> Vec<ConvexPolygon> {
+    let outline_box = Box2::around(outline.vertices());
+    pieces
+        .into_iter()
+        .flat_map(|piece| {
+            if !outline_box.overlaps(&Box2::around(piece.vertices())) {
+                return vec![piece];
+            }
+            // Wholly inside, or wholly beyond one edge: nothing to cut. Most
+            // pieces are one or the other, and this test allocates nothing.
+            let mut inside = true;
+            for (a, b) in outline.edges() {
+                let Some(edge) = Line2::through(a, b) else { continue };
+                let distances = piece.vertices().iter().map(|&v| edge.signed_distance(v));
+                let (low, high) = distances.fold((f64::MAX, f64::MIN), |(lo, hi), d| (lo.min(d), hi.max(d)));
+                if high <= LENGTH_EPS {
+                    return vec![piece];
+                }
+                inside &= low >= -LENGTH_EPS;
+            }
+            if inside {
+                return vec![piece];
+            }
+            let mut parts = Vec::new();
+            let mut rest = piece.clone();
+            for (a, b) in outline.edges() {
+                let Some(edge) = Line2::through(a, b) else { continue };
+                let split = rest.split(&edge);
+                parts.extend(split.right);
+                match split.left {
+                    Some(inside) => rest = inside,
+                    None => return vec![piece],
+                }
+            }
+            if parts.is_empty() {
+                return vec![piece];
+            }
+            parts.push(rest);
+            parts
+        })
+        .collect()
+}
+
+/// Barycentric coordinates of `point` in the 2D triangle `t`.
+fn barycentric(t: [DVec2; 3], point: DVec2) -> [f64; 3] {
+    let area = (t[1] - t[0]).perp_dot(t[2] - t[0]);
+    let b = (point - t[0]).perp_dot(t[2] - t[0]) / area;
+    let c = (t[1] - t[0]).perp_dot(point - t[0]) / area;
+    [1.0 - b - c, b, c]
+}
+
+/// A part of a panel where the same layers lie.
+#[derive(Debug, Clone)]
+struct Region {
+    polygon: ConvexPolygon,
+    bounds: Box2,
+    /// Layers of paper here, the panel's own included.
+    layers: u32,
+    /// Whether a layer lies on the face along the normal, and against it.
+    hidden: [bool; 2],
+}
+
+/// A layer lying on one face, with the box its darkened band fits in.
+struct Neighbour<'a> {
+    polygon: &'a ConvexPolygon,
+    reach: Box2,
+}
+
+/// A convex part of one fan triangle of a panel's faces (see [`faces`]),
+/// where the same layers lie.
+#[derive(Debug, Clone, PartialEq)]
+struct FacePiece {
+    /// The fan triangle: the one on edge `fan` of the panel.
+    fan: usize,
+    /// The corners, counter-clockwise, as weights of the fan triangle's
+    /// corners: the panel's centre, and the start and end of edge `fan`.
+    corners: Vec<[f64; 3]>,
+    layers: u32,
+    /// Per face (along the normal, against it), per corner: the distance to
+    /// the nearest layer lying on that face, at most the band; 0 under one.
+    covered: [Vec<f64>; 2],
+}
+
+/// The fan triangles of a panel cut where the layers that overlap it begin
+/// and end, and where the darkened band beside them ends.
+///
+/// First the panel is cut into regions along those outlines; then each fan
+/// triangle is intersected with each region it meets.
+fn pieces(panel: &Panel, placed: &Placed, covers: &[Cover], band: f64) -> Vec<FacePiece> {
+    let outline = panel.outline();
+    let n = outline.len();
+    let flat_outline: Vec<DVec2> = outline.iter().map(|&p| placed.flat(p)).collect();
+    let Ok(whole) = ConvexPolygon::new(flat_outline.clone()) else { return Vec::new() };
+
+    let widened: Vec<Option<ConvexPolygon>> = covers.iter().map(|cover| widened(&cover.polygon, band)).collect();
+    let cuts = widened.iter().flatten().chain(covers.iter().map(|cover| &cover.polygon));
+    let regions: Vec<Region> = cuts
+        .fold(vec![whole], cut_along)
+        .into_iter()
+        .map(|polygon| {
+            let inside = polygon.centroid();
+            let lying = |above: bool| covers.iter().any(|c| c.above == above && c.polygon.contains(inside));
+            Region {
+                bounds: Box2::around(polygon.vertices()),
+                layers: 1 + covers.iter().filter(|cover| cover.polygon.contains(inside)).count() as u32,
+                hidden: [lying(true), lying(false)],
+                polygon,
+            }
+        })
+        .collect();
+    // The layers lying on each face: above for the face along the normal.
+    let neighbours: [Vec<Neighbour>; 2] = [true, false].map(|above| {
+        covers
+            .iter()
+            .zip(&widened)
+            .filter(|(cover, _)| cover.above == above)
+            .map(|(cover, wide)| Neighbour {
+                polygon: &cover.polygon,
+                reach: Box2::around(wide.as_ref().unwrap_or(&cover.polygon).vertices()),
+            })
+            .collect()
+    });
+    let covered = |k: usize, region: &Region, point: DVec2| {
+        if region.hidden[k] {
+            return 0.0;
+        }
+        neighbours[k]
+            .iter()
+            .filter(|neighbour| neighbour.reach.contains(point))
+            .map(|neighbour| distance_outside(neighbour.polygon, point))
+            .fold(band, f64::min)
+    };
+
+    let centre = flat_outline.iter().sum::<DVec2>() / n as f64;
+    let mut pieces = Vec::new();
+    for i in 0..n {
+        let flat = [centre, flat_outline[i], flat_outline[(i + 1) % n]];
+        let Ok(fan) = ConvexPolygon::new(flat.to_vec()) else { continue };
+        let fan_bounds = Box2::around(fan.vertices());
+        for region in regions.iter().filter(|region| region.bounds.overlaps(&fan_bounds)) {
+            let Some(piece) = region.polygon.intersection(&fan) else { continue };
+            let vertices = piece.vertices();
+            pieces.push(FacePiece {
+                fan: i,
+                corners: vertices.iter().map(|&point| barycentric(flat, point)).collect(),
+                layers: region.layers,
+                covered: [0, 1].map(|k| vertices.iter().map(|&point| covered(k, region, point)).collect()),
+            });
+        }
+    }
+    pieces
+}
+
+/// Both faces of a panel: the side along the normal and the side against
+/// it. Each is a fan around the panel's centre, so each triangle touches
+/// exactly one edge and the distance to that edge is linear across it.
+fn faces(panel: &Panel, placed: &Placed, edges: &[EdgeInfo], pieces: &[FacePiece], shown: &Shown) -> Vec<[Corner; 3]> {
     let outline = panel.outline();
     let paper = panel.paper_points();
     let n = outline.len();
@@ -144,70 +837,218 @@ fn face<'a>(
     // space to paper is affine, so the two means correspond.
     let centre = outline.iter().sum::<DVec3>() / n as f64;
     let paper_centre = paper.iter().sum::<DVec2>() / n as f64;
-    let flip = normal.dot(panel.normal()) < 0.0;
-    (0..n).map(move |i| {
-        let j = (i + 1) % n;
-        let along = (outline[j] - outline[i]).normalize();
-        let to_centre = centre - outline[i];
-        let distance = (to_centre - along * along.dot(to_centre)).length();
-        let crease = kinds[i] == EdgeKind::Crease;
-        let corner = |position: DVec3, paper: DVec2, edge_distance: f64| Corner {
-            position: position + offset,
-            normal,
-            paper,
-            edge_distance,
-            crease,
-            surface,
-        };
-        let middle = corner(centre, paper_centre, distance);
-        let (a, b) = (corner(outline[i], paper[i], 0.0), corner(outline[j], paper[j], 0.0));
-        // The back face is seen from the other side, so it turns the other way.
-        if flip { [middle, b, a] } else { [middle, a, b] }
-    })
+    // The distance from the centre to each edge.
+    let distances: Vec<f64> = (0..n)
+        .map(|i| {
+            let along = (outline[(i + 1) % n] - outline[i]).normalize();
+            let to_centre = centre - outline[i];
+            (to_centre - along * along.dot(to_centre)).length()
+        })
+        .collect();
+    let facing = panel.facing();
+    let away = match facing {
+        PaperSide::Front => PaperSide::Back,
+        PaperSide::Back => PaperSide::Front,
+    };
+    let mut triangles = Vec::new();
+    for piece in pieces {
+        let (i, j) = (piece.fan, (piece.fan + 1) % n);
+        let info = edges[i];
+        for (k, (side, paper_side)) in [(1.0, facing), (-1.0, away)].into_iter().enumerate() {
+            let normal = panel.normal() * side;
+            let offset = placed.offset + normal * shown.half;
+            let corner = |c: usize| {
+                let [w0, w1, w2] = piece.corners[c];
+                Corner {
+                    position: centre * w0 + outline[i] * w1 + outline[j] * w2 + offset,
+                    normal,
+                    paper: paper_centre * w0 + paper[i] * w1 + paper[j] * w2,
+                    edge_distance: distances[i] * w0,
+                    crease: info.crease,
+                    bend: info.bend * side,
+                    layers: piece.layers,
+                    covered: piece.covered[k][c],
+                    surface: Surface::Face(paper_side),
+                }
+            };
+            for c in 1..piece.corners.len() - 1 {
+                triangles.push([corner(0), corner(c), corner(c + 1)]);
+            }
+        }
+    }
+    triangles
 }
 
-/// The wall along one edge, from the front face to the back face.
-fn rim(panel: &Panel, edge: usize, kind: EdgeKind, half_thickness: f64) -> Vec<[Corner; 3]> {
-    let outline = panel.outline();
-    let paper = panel.paper_points();
-    let j = (edge + 1) % outline.len();
-    let normal = panel.normal();
-    // Counter-clockwise seen from the normal, so this points out of the panel.
-    let outward = (outline[j] - outline[edge]).cross(normal).normalize();
-    // Directions across the wall from the front face (first) to the back face
-    // (last), each with the surface normal there.
-    let profile: Vec<(DVec3, DVec3)> = match kind {
-        EdgeKind::SheetEdge => vec![(normal, outward), (-normal, outward)],
+/// A part of one edge of a panel, as fractions of the way along it.
+struct EdgePiece<'a> {
+    panel: &'a Panel,
+    placed: &'a Placed,
+    edge: usize,
+    from: f64,
+    to: f64,
+}
+
+impl EdgePiece<'_> {
+    /// The point at fraction `s` of the edge, in space and on the paper.
+    fn at(&self, s: f64) -> (DVec3, DVec2) {
+        let (outline, paper) = (self.panel.outline(), self.panel.paper_points());
+        let j = (self.edge + 1) % outline.len();
+        (outline[self.edge].lerp(outline[j], s) + self.placed.offset, paper[self.edge].lerp(paper[j], s))
+    }
+}
+
+/// The wall along a part of an edge, from the face along the normal to the
+/// other: flat on a sheet edge, half-round on a crease without a partner.
+fn rim(piece: &EdgePiece, kind: EdgeKind, shown: &Shown, layers: u32) -> Vec<[Corner; 3]> {
+    let normal = piece.panel.normal();
+    let out = outward(piece.panel, piece.edge);
+    // Directions across the wall from one face to the other, each with the
+    // surface normal there and the fraction of the way across.
+    let profile: Vec<(DVec3, DVec3, f64)> = match kind {
+        EdgeKind::SheetEdge => vec![(normal, out, 0.0), (-normal, out, 1.0)],
         EdgeKind::Crease => (0..=CAP_SEGMENTS)
             .map(|k| {
-                let angle = std::f64::consts::PI * k as f64 / CAP_SEGMENTS as f64;
-                let direction = normal * angle.cos() + outward * angle.sin();
-                (direction, direction)
+                let across = k as f64 / CAP_SEGMENTS as f64;
+                let angle = std::f64::consts::PI * across;
+                let direction = normal * angle.cos() + out * angle.sin();
+                (direction, direction, across)
             })
             .collect(),
     };
-    let corner = |at: usize, (direction, surface_normal): (DVec3, DVec3)| Corner {
-        position: outline[at] + direction * half_thickness,
-        normal: surface_normal,
-        paper: paper[at],
-        edge_distance: 0.0,
-        crease: kind == EdgeKind::Crease,
-        surface: Surface::Rim,
+    let corner = |s: f64, (direction, surface_normal, across): (DVec3, DVec3, f64)| {
+        let (position, paper) = piece.at(s);
+        Corner {
+            position: position + direction * shown.half,
+            normal: surface_normal,
+            paper,
+            edge_distance: across,
+            crease: kind == EdgeKind::Crease,
+            bend: 0.0,
+            layers,
+            covered: shown.band,
+            surface: Surface::Rim,
+        }
     };
     profile
         .windows(2)
         .flat_map(|pair| {
-            let (a0, a1) = (corner(edge, pair[0]), corner(edge, pair[1]));
-            let (b0, b1) = (corner(j, pair[0]), corner(j, pair[1]));
+            let (a0, a1) = (corner(piece.from, pair[0]), corner(piece.from, pair[1]));
+            let (b0, b1) = (corner(piece.to, pair[0]), corner(piece.to, pair[1]));
             [[a0, a1, b1], [a0, b1, b0]]
         })
         .collect()
 }
 
+/// The paper between two panels that meet at a crease: for each side of the
+/// paper, a curve from the face of one panel to the face of the other that
+/// shows the same side, swept along the shared part of the crease.
+///
+/// Each curve is a cubic Bézier that leaves the first panel straight out
+/// across its edge and enters the second the same way. Its handles grow from
+/// a third of the gap, which keeps a step between two flat layers straight,
+/// to two thirds, which turns a fold pressed flat into a half circle.
+///
+/// A wall closes each end of the joint between the two curves, as a rim
+/// closes a sheet edge.
+fn joint(panels: &[Panel], placed: &[Placed], found: &CreaseMatch, shown: &Shown, layers: u32) -> Vec<[Corner; 3]> {
+    let (a, b) = (&panels[found.a.panel], &panels[found.b.panel]);
+    let ends = [
+        EdgePiece { panel: a, placed: &placed[found.a.panel], edge: found.a.edge, from: found.a.from, to: found.a.to },
+        EdgePiece { panel: b, placed: &placed[found.b.panel], edge: found.b.edge, from: found.b.from, to: found.b.to },
+    ];
+    let (out_a, out_b) = (outward(a, found.a.edge), outward(b, found.b.edge));
+    let turn = out_a.dot(-out_b).clamp(-1.0, 1.0).acos();
+    let handle = 1.0 / 3.0 + turn / (3.0 * std::f64::consts::PI);
+    let axis = (a.outline()[(found.a.edge + 1) % a.outline().len()] - a.outline()[found.a.edge]).normalize();
+
+    let mut triangles = Vec::new();
+    let push = |triangles: &mut Vec<[Corner; 3]>, triangle: [Corner; 3]| {
+        let area = (triangle[1].position - triangle[0].position).cross(triangle[2].position - triangle[0].position);
+        if area.length() > 1e-14 {
+            triangles.push(triangle);
+        }
+    };
+    // The curves at both ends of the shared part, per side of the paper.
+    let mut ends_by_side = Vec::new();
+    for paper_side in [PaperSide::Front, PaperSide::Back] {
+        let sign = |panel: &Panel| if panel.facing() == paper_side { 1.0 } else { -1.0 };
+        let (face_a, face_b) = (a.normal() * sign(a), b.normal() * sign(b));
+        // The curve at fraction `s` of the shared part: points with normals.
+        let curve = |s: f64| -> Option<Vec<(DVec3, DVec3, DVec2)>> {
+            let (start, paper) = ends[0].at(ends[0].from + (ends[0].to - ends[0].from) * s);
+            let (end, _) = ends[1].at(ends[1].from + (ends[1].to - ends[1].from) * s);
+            let (p0, p3) = (start + face_a * shown.half, end + face_b * shown.half);
+            let gap = p0.distance(p3);
+            if gap < 1e-9 {
+                return None;
+            }
+            // Where the far face lies behind the way the curve leaves (only
+            // in approximate geometry, such as hand-made fixtures), a curve
+            // would loop; a straight strip closes the gap instead.
+            let ahead = (p3 - p0).dot(out_a) > -0.25 * gap && (p0 - p3).dot(out_b) > -0.25 * gap;
+            let reach = if ahead { gap * handle } else { 0.0 };
+            let (p1, p2) = (p0 + out_a * reach, p3 + out_b * reach);
+            let points = (0..=JOINT_SEGMENTS).map(|k| {
+                let t = k as f64 / JOINT_SEGMENTS as f64;
+                let u = 1.0 - t;
+                let point = p0 * (u * u * u) + p1 * (3.0 * u * u * t) + p2 * (3.0 * u * t * t) + p3 * (t * t * t);
+                let tangent = (p1 - p0) * (3.0 * u * u) + (p2 - p1) * (6.0 * u * t) + (p3 - p2) * (3.0 * t * t);
+                let tangent = if tangent.length() > 1e-12 { tangent } else { p3 - p0 };
+                let across = tangent.cross(axis).try_normalize().unwrap_or(face_a);
+                (point, across, paper)
+            });
+            let points: Vec<(DVec3, DVec3, DVec2)> = points.collect();
+            // Normals point away from the middle of the paper, as `face_a` does.
+            let flip = if points[0].1.dot(face_a) < 0.0 { -1.0 } else { 1.0 };
+            Some(points.into_iter().map(|(p, n, paper)| (p, n * flip, paper)).collect())
+        };
+        let (Some(first), Some(last)) = (curve(0.0), curve(1.0)) else { continue };
+        let corner = |(position, normal, paper): (DVec3, DVec3, DVec2)| Corner {
+            position,
+            normal,
+            paper,
+            edge_distance: 0.0,
+            crease: false,
+            bend: 0.0,
+            layers,
+            covered: shown.band,
+            surface: Surface::Face(paper_side),
+        };
+        for k in 0..JOINT_SEGMENTS {
+            let (a0, a1, b0, b1) = (corner(first[k]), corner(first[k + 1]), corner(last[k]), corner(last[k + 1]));
+            push(&mut triangles, [a0, a1, b1]);
+            push(&mut triangles, [a0, b1, b0]);
+        }
+        ends_by_side.push([first, last]);
+    }
+    let [front, back] = ends_by_side.as_slice() else { return triangles };
+    for (end, outward) in [(0, -axis), (1, axis)] {
+        let wall = |point: &(DVec3, DVec3, DVec2), across: f64| Corner {
+            position: point.0,
+            normal: outward,
+            paper: point.2,
+            edge_distance: across,
+            crease: false,
+            bend: 0.0,
+            layers,
+            covered: shown.band,
+            surface: Surface::Rim,
+        };
+        for k in 0..JOINT_SEGMENTS {
+            let (f0, f1) = (wall(&front[end][k], 0.0), wall(&front[end][k + 1], 0.0));
+            let (b0, b1) = (wall(&back[end][k], 1.0), wall(&back[end][k + 1], 1.0));
+            push(&mut triangles, [f0, f1, b1]);
+            push(&mut triangles, [f0, b1, b0]);
+        }
+    }
+    triangles
+}
+
 #[cfg(test)]
 mod tests {
     use paper_fold::fixtures::{dart, flat_sheet, weighted_plate};
-    use paper_geom::AREA_EPS;
+    use paper_fold::{Paper, SheetSize};
+    use paper_geom::{AREA_EPS, Grammage, Thickness};
 
     use super::*;
 
@@ -229,58 +1070,41 @@ mod tests {
         DVec3::from(vertex.normal.map(f64::from))
     }
 
+    fn is_face(vertex: &PaperVertex) -> bool {
+        vertex.surface != Surface::Rim.code()
+    }
+
     /// Twice the area times the unit normal of a triangle, from its winding.
     fn area_vector(triangle: &[PaperVertex]) -> DVec3 {
         let [a, b, c] = [0, 1, 2].map(|i| position(&triangle[i]));
         (b - a).cross(c - a)
     }
 
-    /// Triangles of one panel: two fans with one triangle per edge, two for a
-    /// flat wall on a sheet edge, two per cap segment on a crease.
-    fn expected_triangles(edges: usize, creases: usize) -> usize {
-        2 * edges + 2 * (edges - creases) + 2 * CAP_SEGMENTS * creases
+    /// The shown thickness of the fixtures' paper.
+    fn shown_thickness(geometry: &PlaneGeometry) -> f64 {
+        geometry.paper().thickness.metres() * EXAGGERATION
+    }
+
+    /// Face triangles that lie flat at height `y`, with a normal along `±Y`.
+    fn flat_faces_at(mesh: &PaperMesh, y: f64) -> Vec<&[PaperVertex]> {
+        triangles(mesh)
+            .filter(|t| t.iter().all(|v| is_face(v) && (position(v).y - y).abs() < 1e-7 && normal(v).y.abs() > 0.999))
+            .collect()
     }
 
     #[test]
-    fn a_flat_sheet_has_two_faces_and_four_flat_walls() {
-        let mesh = mesh(&flat_sheet());
-        assert_eq!(mesh.vertices.len() % 3, 0);
-        assert_eq!(mesh.vertices.len() / 3, expected_triangles(4, 0));
-        assert!(mesh.vertices.iter().all(|v| v.crease == 0.0));
-    }
-
-    #[test]
-    fn a_folded_strip_gets_a_rounded_crease() {
-        // Wing and one folded strip; each panel has one crease edge.
-        let mesh = mesh(&weighted_plate(1));
-        assert_eq!(mesh.vertices.len() / 3, 2 * expected_triangles(4, 1));
-    }
-
-    #[test]
-    fn every_triangle_has_area() {
+    fn every_triangle_has_area_and_turns_toward_its_normals() {
         for geometry in [flat_sheet(), weighted_plate(3), dart()] {
             let mesh = mesh(&geometry);
+            assert_eq!(mesh.vertices.len() % 3, 0);
             for triangle in triangles(&mesh) {
+                let area = area_vector(triangle);
                 // f32 positions, so the bound is far above the f64 tolerance.
-                assert!(area_vector(triangle).length() / 2.0 > AREA_EPS, "degenerate triangle {triangle:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn faces_carry_the_panel_normals_and_winding_agrees_with_normals() {
-        let geometry = dart();
-        let mesh = mesh(&geometry);
-        let panel_normals: Vec<DVec3> = geometry.panels().iter().map(Panel::normal).collect();
-        for triangle in triangles(&mesh) {
-            let winding = area_vector(triangle).normalize();
-            for vertex in triangle {
-                assert!(winding.dot(normal(vertex)) > 0.5, "winding disagrees with normal in {triangle:?}");
-                if vertex.surface != Surface::Rim.code() {
-                    let n = normal(vertex);
+                assert!(area.length() / 2.0 > AREA_EPS * 1e-3, "degenerate triangle {triangle:?}");
+                for vertex in triangle {
                     assert!(
-                        panel_normals.iter().any(|p| n.distance(*p) < 1e-6 || n.distance(-*p) < 1e-6),
-                        "face normal {n} is no panel normal"
+                        area.normalize().dot(normal(vertex)) > 0.0,
+                        "winding disagrees with normal in {triangle:?}"
                     );
                 }
             }
@@ -288,16 +1112,222 @@ mod tests {
     }
 
     #[test]
-    fn faces_sit_half_the_shown_thickness_off_the_middle_of_the_paper() {
+    fn a_flat_sheet_has_two_faces_and_four_flat_walls() {
         let geometry = flat_sheet();
-        let half = geometry.paper().thickness.metres() * EXAGGERATION / 2.0;
         let mesh = mesh(&geometry);
-        let heights: Vec<f64> =
-            mesh.vertices.iter().filter(|v| v.surface != Surface::Rim.code()).map(|v| position(v).y).collect();
-        assert!(heights.iter().all(|y| (y.abs() - half).abs() < 1e-7));
+        // Two fans of one triangle per edge, two triangles per wall.
+        assert_eq!(mesh.vertices.len() / 3, 2 * 4 + 2 * 4);
+        assert!(mesh.vertices.iter().all(|v| v.crease == 0.0 && v.layers == 1.0));
+        let t = shown_thickness(&geometry);
+        // The layer's middle moves out by half the extra thickness.
+        let middle = geometry.paper().thickness.metres() * (EXAGGERATION - 1.0) / 2.0;
+        assert_eq!(flat_faces_at(&mesh, middle + t / 2.0).len(), 4);
+        assert_eq!(flat_faces_at(&mesh, middle - t / 2.0).len(), 4);
         // The flat sheet shows its front upward.
-        let top = mesh.vertices.iter().find(|v| v.position[1] > 0.0 && v.surface != Surface::Rim.code());
-        assert_eq!(top.map(|v| v.surface), Some(Surface::Face(PaperSide::Front).code()));
+        let top = flat_faces_at(&mesh, middle + t / 2.0);
+        assert!(top.iter().flat_map(|t| t.iter()).all(|v| v.surface == Surface::Face(PaperSide::Front).code()));
+    }
+
+    #[test]
+    fn exaggeration_spreads_the_stack_so_layers_touch_without_crossing() {
+        let geometry = weighted_plate(3);
+        let mesh = mesh(&geometry);
+        let t = shown_thickness(&geometry);
+        // Layer j of the plate is shown from j to j + 1 shown thicknesses.
+        for layer in 0..=3 {
+            let (bottom, top) = (f64::from(layer) * t, f64::from(layer + 1) * t);
+            assert!(!flat_faces_at(&mesh, bottom).is_empty(), "no bottom face of layer {layer}");
+            assert!(!flat_faces_at(&mesh, top).is_empty(), "no top face of layer {layer}");
+        }
+        let highest = mesh.vertices.iter().map(|v| position(v).y).fold(f64::MIN, f64::max);
+        // The joints of the folds may bulge, but not above the stack.
+        assert!(highest < 4.0 * t + 1e-7, "the stack reaches {highest}");
+    }
+
+    #[test]
+    fn a_panel_facing_down_shows_the_other_side_upward_and_stacks_downward() {
+        let sheet = flat_sheet();
+        let panel = &sheet.panels()[0];
+        let mut outline = panel.outline().to_vec();
+        let mut paper = panel.paper_points().to_vec();
+        outline.reverse();
+        paper.reverse();
+        let down = Panel::new(outline, paper, 0).expect("a valid panel");
+        assert!(down.normal().y < -0.999);
+        let geometry = PlaneGeometry::new(*sheet.paper(), vec![down]);
+        let mesh = mesh(&geometry);
+        let t = shown_thickness(&geometry);
+        let middle = -geometry.paper().thickness.metres() * (EXAGGERATION - 1.0) / 2.0;
+        let lower = flat_faces_at(&mesh, middle - t / 2.0);
+        let upper = flat_faces_at(&mesh, middle + t / 2.0);
+        assert!(!lower.is_empty() && !upper.is_empty());
+        // Reversing both outlines keeps the paper's side along the normal: the
+        // face that looks down shows the back, so the front looks up.
+        let side_of = |faces: &[&[PaperVertex]]| faces[0][0].surface;
+        assert_eq!(side_of(&lower), Surface::Face(down_facing(&geometry)).code());
+        assert_ne!(side_of(&upper), side_of(&lower));
+        assert!(upper.iter().flat_map(|t| t.iter()).all(|v| normal(v).y > 0.999));
+    }
+
+    fn down_facing(geometry: &PlaneGeometry) -> PaperSide {
+        geometry.panels()[0].facing()
+    }
+
+    #[test]
+    fn the_edge_distance_runs_from_the_edge_to_the_centre() {
+        // The plate's wing: 5 cm along x, 15 cm along z, centred.
+        let geometry = weighted_plate(0);
+        let mesh = mesh(&geometry);
+        for vertex in mesh.vertices.iter().filter(|v| is_face(v)) {
+            let p = position(vertex);
+            let to_edge = f64::min(0.025 - p.x.abs(), 0.075 - p.z.abs());
+            let d = f64::from(vertex.edge_distance);
+            if p.x.abs() < 1e-7 && p.z.abs() < 1e-7 {
+                // The centre: half the chord to a long edge, half the span to a short one.
+                assert!((d - 0.025).abs() < 1e-6 || (d - 0.075).abs() < 1e-6, "centre at {d}");
+            } else {
+                assert!(d.abs() < 1e-7 && to_edge.abs() < 1e-7, "corner {p} at {d}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_fold_is_a_crease_with_a_joint_instead_of_two_caps() {
+        // The wing and one strip folded back over its leading edge.
+        let geometry = weighted_plate(1);
+        let mesh = mesh(&geometry);
+        let t = shown_thickness(&geometry);
+        let front = 0.025;
+        // Every face vertex flagged as beside a crease measures its distance
+        // from the fold, and only those carry a bend.
+        let face_vertices = || mesh.vertices.iter().filter(|v| is_face(v) && v.edge_distance > 0.0);
+        let creased: Vec<&PaperVertex> = face_vertices().filter(|v| v.crease == 1.0).collect();
+        assert!(!creased.is_empty(), "no face beside the fold");
+        for vertex in creased {
+            let p = position(vertex);
+            assert!(
+                (f64::from(vertex.edge_distance) - (front - p.x)).abs() < 1e-6,
+                "{vertex:?} is not beside the fold"
+            );
+            // Pressed flat: the strip lies on the wing's top face, a groove there.
+            let up = normal(vertex).y > 0.0;
+            // The middle of the layer this face belongs to: the wing at t / 2.
+            let below_strip = p.y - normal(vertex).y * t / 2.0 < t;
+            let expected = if up == below_strip { -1.0 } else { 1.0 };
+            assert!((f64::from(vertex.bend) - expected).abs() < 1e-3, "bend of {vertex:?}");
+        }
+        assert!(face_vertices().filter(|v| v.crease == 0.0).all(|v| v.bend == 0.0));
+        // No rounded caps: the joint around the fold replaces them.
+        assert!(!mesh.vertices.iter().any(|v| v.surface == Surface::Rim.code() && v.crease == 1.0));
+        // The joint stays within a half circle around the two layers.
+        let joint: Vec<DVec3> =
+            mesh.vertices.iter().filter(|v| is_face(v) && position(v).x > front + 1e-7).map(position).collect();
+        assert!(!joint.is_empty(), "no joint around the fold");
+        assert!(joint.iter().all(|p| p.x <= front + t + 1e-7 && (-1e-7..=2.0 * t + 1e-7).contains(&p.y)));
+    }
+
+    #[test]
+    fn the_layer_count_follows_the_folded_strips() {
+        let geometry = weighted_plate(3);
+        let mesh = mesh(&geometry);
+        // The wing's bottom face: four layers under the 5 mm strip at the
+        // front, one behind it.
+        for vertex in mesh.vertices.iter().filter(|v| is_face(v) && position(v).y.abs() < 1e-7) {
+            let x = position(vertex).x;
+            if x > 0.0205 {
+                assert_eq!(vertex.layers, 4.0, "at x = {x}");
+            } else if x < 0.0195 {
+                assert_eq!(vertex.layers, 1.0, "at x = {x}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_face_beside_a_layer_on_top_darkens_toward_its_edge() {
+        let geometry = weighted_plate(1);
+        let mesh = mesh(&geometry);
+        let t = shown_thickness(&geometry);
+        let band = cover_band(t);
+        let strip_edge = 0.02;
+        for vertex in mesh.vertices.iter().filter(|v| is_face(v) && (position(v).y - t).abs() < 1e-7) {
+            let x = position(vertex).x;
+            let covered = f64::from(vertex.covered);
+            if x < strip_edge - 1e-6 {
+                let expected = (strip_edge - x).min(band);
+                assert!((covered - expected).abs() < 1e-6, "at x = {x}: {covered}, expected {expected}");
+            }
+        }
+        // Somewhere the band is cut, so the darkening ends where it should.
+        assert!(mesh.vertices.iter().any(|v| (position(v).x - (strip_edge - band)).abs() < 1e-6));
+    }
+
+    /// Every plane of the fold corpus that builds, flat and shaped, gives a
+    /// mesh of triangles with area and finite numbers. Moving the shaping
+    /// sliders a little keeps the stacking, and the mesh built with it is the
+    /// same as one built from scratch, and quick.
+    #[test]
+    fn every_plane_of_the_corpus_gives_a_sound_mesh() {
+        use paper_fold::{LineSpec, Orientation, Shape, Up, fold, parse_program, shape};
+        use paper_geom::Angle;
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../paper-fold");
+        let files = std::fs::read_dir(folder.join("tests/corpus"))
+            .expect("the corpus folder")
+            .chain(std::fs::read_dir(folder.join("presets")).expect("the presets folder"))
+            .map(|entry| entry.expect("a directory entry").path())
+            .filter(|path| path.extension().is_some_and(|e| e == "ron") && !path.ends_with("manifest.ron"));
+        let exaggeration = Exaggeration::new(4.0).expect("a valid factor");
+        let (mut meshed, mut moved, mut reused) = (0, 0, 0);
+        for path in files {
+            let name = path.display();
+            let text = std::fs::read_to_string(&path).expect("readable");
+            let Ok(program) = parse_program(&text) else { continue };
+            let Ok(packet) = fold(&program) else { continue };
+            let middle = packet.facets()[0].packet_outline().centroid();
+            let flat = Shape {
+                hinges: Vec::new(),
+                bends: Vec::new(),
+                orientation: Orientation {
+                    axis: LineSpec::Free { point: middle, direction: paper_geom::Angle::from_degrees(90.0) },
+                    up: Up::TowardViewer,
+                },
+            };
+            for geometry in [shape(&packet, &flat).ok(), shape(&packet, &program.shape).ok()].into_iter().flatten() {
+                let mesh = PaperMesh::build(&geometry, exaggeration);
+                assert!(mesh.vertices.iter().all(|v| v.position.iter().chain(&v.normal).all(|c| c.is_finite())));
+                assert!(triangles(&mesh).all(|t| area_vector(t).length() > 0.0), "{name}");
+                meshed += 1;
+            }
+
+            // Every slider moved by a few degrees, as while the player drags.
+            let mut nudged = program.shape.clone();
+            nudged.hinges.iter_mut().for_each(|h| h.angle = Angle::from_degrees(h.angle.degrees() - 3.0));
+            nudged.bends.iter_mut().for_each(|b| b.angle = Angle::from_degrees(b.angle.degrees().max(3.0) - 3.0));
+            let (Ok(before), Ok(after)) = (shape(&packet, &program.shape), shape(&packet, &nudged)) else { continue };
+            if before == after {
+                continue;
+            }
+            moved += 1;
+            let stacking = Stacking::analyse(&before, exaggeration);
+            if !stacking.fits(&after, exaggeration) {
+                continue;
+            }
+            reused += 1;
+            let start = std::time::Instant::now();
+            let again = PaperMesh::with_stacking(&after, exaggeration, &stacking);
+            let seconds = start.elapsed().as_secs_f64();
+            // Loose enough for a debug build on a busy machine.
+            assert!(seconds < 0.25, "{name}: the mesh took {seconds} s with the stacking known");
+            let fresh = PaperMesh::build(&after, exaggeration);
+            assert_eq!(again.vertices.len(), fresh.vertices.len(), "{name}");
+            let apart = again
+                .vertices
+                .iter()
+                .zip(&fresh.vertices)
+                .map(|(a, b)| glam::Vec3::from(a.position).distance(glam::Vec3::from(b.position)));
+            assert!(apart.fold(0.0, f32::max) < 1e-6, "{name}: the known stacking moved vertices");
+        }
+        assert!(meshed > 20, "only {meshed} meshes built");
+        assert!(reused * 4 > moved * 3, "the stacking fitted after only {reused} of {moved} slider moves");
     }
 
     #[test]
@@ -309,6 +1339,23 @@ mod tests {
         for vertex in mesh(&geometry).vertices {
             let [u, v] = vertex.paper;
             assert!(on_sheet(u, size.width) && on_sheet(v, size.height), "({u}, {v}) lies off the sheet");
+        }
+    }
+
+    #[test]
+    fn a_sheet_of_another_size_keeps_its_faces_inside_its_outline() {
+        let paper = Paper {
+            size: SheetSize { width: 0.1, height: 0.1 },
+            grammage: Grammage::from_gsm(80.0),
+            thickness: Thickness::from_mm(0.1),
+        };
+        let outline = vec![DVec3::ZERO, DVec3::Z * 0.1, DVec3::new(0.1, 0.0, 0.1), DVec3::X * 0.1];
+        let points = vec![DVec2::ZERO, DVec2::X * 0.1, DVec2::ONE * 0.1, DVec2::Y * 0.1];
+        let panel = Panel::new(outline, points, 2).expect("a valid panel");
+        let mesh = mesh(&PlaneGeometry::new(paper, vec![panel]));
+        for vertex in mesh.vertices.iter().filter(|v| is_face(v)) {
+            let p = position(vertex);
+            assert!((-1e-7..=0.1 + 1e-7).contains(&p.x) && (-1e-7..=0.1 + 1e-7).contains(&p.z));
         }
     }
 }

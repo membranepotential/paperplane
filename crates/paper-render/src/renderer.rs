@@ -10,7 +10,7 @@ use paper_fold::PlaneGeometry;
 use paper_geom::DVec3;
 
 use crate::hall::{self, HALL, HallVertex};
-use crate::mesh::{PaperMesh, PaperVertex};
+use crate::mesh::{PaperMesh, PaperVertex, Stacking};
 use crate::shader::Shader;
 use crate::{Exaggeration, Gpu, OverlayLine, PlacedPlane, Scene, ViewRect, WindowSurface};
 
@@ -61,6 +61,9 @@ struct FrameUniform {
     camera_position: [f32; 4],
     sun_direction: [f32; 4],
     viewport: [f32; 4],
+    /// Shown thickness of the paper and the width of the darkened band beside
+    /// a layer lying on a face, in metres.
+    paper: [f32; 4],
 }
 
 impl FrameUniform {
@@ -79,6 +82,10 @@ impl FrameUniform {
             camera_position: vector(scene.camera.eye),
             sun_direction: vector(sun_direction()),
             viewport: [width as f32, height as f32, (1.0 / width) as f32, (1.0 / height) as f32],
+            paper: scene.plane.map_or([0.0; 4], |plane| {
+                let shown = plane.geometry.paper().thickness.metres() * plane.exaggeration.factor();
+                [shown as f32, crate::mesh::cover_band(shown) as f32, 0.0, 0.0]
+            }),
         }
     }
 }
@@ -158,6 +165,8 @@ impl VertexBuffer {
 struct PaperCache {
     geometry: PlaneGeometry,
     exaggeration: Exaggeration,
+    /// Kept while only the shape changes, since it is the slow part.
+    stacking: Stacking,
     vertices: VertexBuffer,
 }
 
@@ -538,18 +547,23 @@ impl Renderer {
     }
 
     fn update_paper(&mut self, gpu: &Gpu, plane: &PlacedPlane) {
-        let current = self
-            .paper
-            .as_ref()
-            .is_some_and(|cache| cache.exaggeration == plane.exaggeration && cache.geometry == *plane.geometry);
-        if !current {
-            let mesh = PaperMesh::build(plane.geometry, plane.exaggeration);
-            self.paper = Some(PaperCache {
-                geometry: plane.geometry.clone(),
-                exaggeration: plane.exaggeration,
-                vertices: VertexBuffer::new(gpu, "paper", &mesh.vertices),
-            });
+        let (geometry, exaggeration) = (plane.geometry, plane.exaggeration);
+        let current =
+            self.paper.as_ref().is_some_and(|cache| cache.exaggeration == exaggeration && cache.geometry == *geometry);
+        if current {
+            return;
         }
+        let stacking = match self.paper.take() {
+            Some(cache) if cache.stacking.fits(geometry, exaggeration) => cache.stacking,
+            _ => Stacking::analyse(geometry, exaggeration),
+        };
+        let mesh = PaperMesh::with_stacking(geometry, exaggeration, &stacking);
+        self.paper = Some(PaperCache {
+            geometry: geometry.clone(),
+            exaggeration,
+            stacking,
+            vertices: VertexBuffer::new(gpu, "paper", &mesh.vertices),
+        });
     }
 
     fn update_lines(&mut self, gpu: &Gpu, lines: &[OverlayLine], width_scale: f32) {
