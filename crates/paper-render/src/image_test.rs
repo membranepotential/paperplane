@@ -16,7 +16,7 @@ use crate::{
 const SIZE: [u32; 2] = [480, 270];
 const PLANE_AT: DVec3 = DVec3::new(0.6, 0.7, 0.0);
 /// A point on the right wing, in the plane frame.
-const ON_WING: DVec3 = DVec3::new(-0.03, 0.0, 0.04);
+const ON_WING: DVec3 = DVec3::new(0.0, 0.0, 0.018);
 /// The middle of the plane's rear half, where wings and keel overlap in the
 /// light's view, so its shadow is darkest.
 const SHADOW_CORE: DVec3 = DVec3::new(-0.09, 0.0, 0.0);
@@ -137,7 +137,7 @@ fn the_dart_is_drawn_lit_and_casts_a_shadow() {
     // The wing is lit paper: bright and nearly neutral.
     let wing = mean_colour(&with_plane, pixel_of(PLANE_AT + ON_WING), 2);
     assert!(luminance(wing) > 0.6, "the wing is dark: {wing:?}");
-    assert_close(wing, [0.83, 0.81, 0.76], "wing");
+    assert_close(wing, [0.89, 0.88, 0.85], "wing");
 
     // Under the plane, along the light, the floor is darker.
     let caster = PLANE_AT + SHADOW_CORE;

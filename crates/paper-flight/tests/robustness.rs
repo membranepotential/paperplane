@@ -9,8 +9,8 @@ mod common;
 use std::time::Instant;
 
 use common::{
-    Part, canard, dart_with, dart_with_open_keel, energy, glider_with, high_throw, lopsided, open_air, part, plane,
-    plane_with_tail, start,
+    Part, canard, corpus_planes, dart_with, dart_with_open_keel, energy, glider_with, high_throw, lopsided, open_air,
+    part, plane, plane_with_tail, start,
 };
 use paper_flight::{AeroParams, FlightModel, PHYSICS_DT, Simulation, ThrowParams, simulate};
 use paper_fold::PlaneGeometry;
@@ -22,13 +22,13 @@ use proptest::prelude::*;
 /// at release counts as rounding. The energy contains the height of 500 m.
 const ENERGY_NOISE: f64 = 1e-9;
 
-/// Bounds for random planes, as fractions of the kinetic energy at release:
-/// the largest rise of the energy in one step, and the largest amount by
-/// which the energy may exceed its value at release. The model does not rule
-/// out a rise (see the doc, D13). In 3000 random cases the largest rise in
-/// one step was 2.0e-4, and the energy never exceeded its value at release.
-const RANDOM_STEP_RISE: f64 = 2e-3;
-const RANDOM_GAIN: f64 = 1e-2;
+/// Bounds for random planes and random throws, as fractions of the kinetic
+/// energy at release: the largest rise of the energy in one step, and the
+/// largest amount by which the energy may exceed its value at release. Every
+/// air load takes energy out or does no work (see the doc, "Added mass"), so
+/// only the error of the time step can raise the energy.
+const RANDOM_STEP_RISE: f64 = ENERGY_NOISE;
+const RANDOM_GAIN: f64 = ENERGY_NOISE;
 
 fn symmetric_planes() -> Vec<(&'static str, PlaneGeometry)> {
     vec![
@@ -210,6 +210,42 @@ prop_compose! {
     }
 }
 
+/// The flight models of the corpus planes, built once.
+fn corpus_models() -> &'static [(String, FlightModel)] {
+    static MODELS: std::sync::OnceLock<Vec<(String, FlightModel)>> = std::sync::OnceLock::new();
+    MODELS.get_or_init(|| {
+        let planes = corpus_planes();
+        assert!(planes.len() >= 30, "only {} corpus planes fold and shape", planes.len());
+        planes
+            .into_iter()
+            .map(|plane| {
+                let model = FlightModel::new(&plane.geometry).unwrap_or_else(|error| panic!("{}: {error}", plane.name));
+                (plane.name, model)
+            })
+            .collect()
+    })
+}
+
+#[test]
+fn a_folded_sheet_that_spins_about_its_normal_gains_no_energy() {
+    // An A4 sheet folded along its diagonal and opened by 10°, thrown tail
+    // first with a fast spin about its normal. With this throw it gained
+    // 2.8 % of its kinetic energy within 30 ms, before the power of the
+    // attached loads was limited (see the doc, "The blend").
+    let (_, model) = corpus_models()
+        .iter()
+        .find(|(name, _)| name == "half_diagonal_opened_slightly")
+        .expect("the corpus holds the sheet folded along its diagonal");
+    let throw =
+        ThrowParams { spin: DVec3::new(-5.9478, 31.4837, -6.1124), ..high_throw(3.95, -0.2322, -172.759, -54.2398) };
+    let simulation = Simulation::new(model.clone(), throw, open_air(), AeroParams::default()).unwrap();
+    let (rise, gain) = largest_energy_rise(simulation, 3.0).expect("every number stays finite");
+    eprintln!(
+        "sheet folded along its diagonal: largest rise in one step {rise:.1e}, above the release value {gain:.1e}"
+    );
+    assert!(rise < ENERGY_NOISE && gain < ENERGY_NOISE);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(48))]
 
@@ -223,5 +259,19 @@ proptest! {
         let (rise, gain) = energy.unwrap();
         prop_assert!(rise < RANDOM_STEP_RISE, "the energy rose by {rise:.1e} of the kinetic energy in one step");
         prop_assert!(gain < RANDOM_GAIN, "the energy exceeded its value at release by {gain:.1e}");
+    }
+
+    #[test]
+    fn folded_planes_fly_with_finite_numbers_and_gain_no_energy_to_speak_of(
+        index in 0..corpus_models().len(),
+        throw in random_throw(),
+    ) {
+        let (name, model) = &corpus_models()[index];
+        let simulation = Simulation::new(model.clone(), throw, open_air(), AeroParams::default()).unwrap();
+        let energy = largest_energy_rise(simulation, 0.3);
+        prop_assert!(energy.is_some(), "{}: a number stopped being finite", name);
+        let (rise, gain) = energy.unwrap();
+        prop_assert!(rise < RANDOM_STEP_RISE, "{}: the energy rose by {rise:.1e} of the kinetic energy in one step", name);
+        prop_assert!(gain < RANDOM_GAIN, "{}: the energy exceeded its value at release by {gain:.1e}", name);
     }
 }

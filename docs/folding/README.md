@@ -289,7 +289,7 @@ Presets are fold programs stored as files in `crates/paper-fold/presets/`. We wr
 
 | Preset | Kind | Paper | Folds | Source of the fold sequence |
 |---|---|---|---|---|
-| Classic dart | Dart | A4, 80 g/m² | 7 | Common knowledge |
+| Classic dart | Dart | A4, 80 g/m² | 7 | Fold'N Fly, [Basic Dart](https://www.foldnfly.com/1.html): the wing folds run through the nose. The rear corners of the wings are bent up by 4° for trim. |
 | Nakamura lock | Glider | A4, 80 g/m² | 9 | Exploratorium, CSIRO Double Helix |
 | The Stable | Glider | US Letter, 75 g/m² | 9 | Fold'N Fly |
 | The Basic | Dart | US Letter, 75 g/m² | 5 | Fold'N Fly |

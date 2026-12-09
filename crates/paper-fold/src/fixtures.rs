@@ -51,21 +51,26 @@ pub fn weighted_plate(folds: u32) -> PlaneGeometry {
     PlaneGeometry::new(paper, (0..=folds).map(layer).collect())
 }
 
-/// The classic dart, folded from an A4 sheet of copy paper:
+/// The classic dart, folded from an A4 sheet of copy paper as Fold'N Fly
+/// publishes it ("Basic Dart", <https://www.foldnfly.com/1.html>):
 ///
 /// 1. Crease the sheet in half lengthwise.
 /// 2. Fold both top corners to the centre line.
 /// 3. Fold both slanted edges to the centre line.
 /// 4. Fold in half, the flaps inside.
-/// 5. Fold both wings down, 25 mm from the centre fold, and open them level.
+/// 5. Fold both wings down, each slanted edge onto the centre fold, and open
+///    them level.
+///
+/// The wing folds run through the nose, 11.25° from the centre fold, so the
+/// keel is a triangle that is 58 mm deep at the tail. The origin is the
+/// middle of the wing folds and `x` runs along them, as in the preset
+/// `classic_dart.ron`.
 ///
 /// All layers are present, so the mass equals the mass of the sheet and the
 /// nose is as heavy as on the real plane. The heights of the layers are
 /// approximate: each layer sits at its position in the stack, not on top of
 /// the layers that happen to lie below it.
 pub fn dart() -> PlaneGeometry {
-    /// Distance of the wing fold from the centre fold: the depth of the keel.
-    const KEEL: f64 = 0.025;
     let paper = Paper::A4_80;
     let t = paper.thickness.metres();
     let half_width = paper.size.width / 2.0;
@@ -96,7 +101,14 @@ pub fn dart() -> PlaneGeometry {
         (vec![nose, on_centre, side], Box::new(move |p| edge_fold.reflect(p))),
     ];
 
-    let wing_fold = Line2::new(DVec2::new(0.0, KEEL), DVec2::X).expect("unit direction");
+    // The wing fold halves the angle between the centre fold and the fold of
+    // step 3. `along` and `across` are the coordinates of a point of the
+    // half along the wing fold and at a right angle to it, toward the wing.
+    let wing_fold_direction = DVec2::from_angle(std::f64::consts::FRAC_PI_8 / 2.0);
+    let wing_fold = Line2::new(nose, wing_fold_direction).expect("unit direction");
+    let along = move |p: DVec2| wing_fold_direction.dot(p);
+    let across = move |p: DVec2| wing_fold_direction.perp_dot(p);
+    let middle = length / 2.0 / wing_fold_direction.x;
     let mut panels = Vec::new();
     for (rank, (corners, unfold)) in layers.iter().enumerate() {
         let layer = ConvexPolygon::new(corners.clone()).expect("each layer is a convex polygon");
@@ -108,15 +120,15 @@ pub fn dart() -> PlaneGeometry {
                 let flat = unfold(p);
                 DVec2::new(half_width + mirror * flat.y, length - flat.x)
             };
-            let x = |p: DVec2| length / 2.0 - p.x;
+            let x = |p: DVec2| middle - along(p);
             // The wing: level, layers stacking upward.
             let wing = split.left.as_ref().map(|part| {
-                let place = |p: DVec2| DVec3::new(x(p), height * t, mirror * (p.y - KEEL));
+                let place = |p: DVec2| DVec3::new(x(p), height * t, mirror * across(p));
                 (part, Box::new(place) as Box<dyn Fn(DVec2) -> DVec3>)
             });
             // The keel: vertical, the unfolded layer outermost.
             let keel = split.right.as_ref().map(|part| {
-                let place = |p: DVec2| DVec3::new(x(p), p.y - KEEL, mirror * (4.0 - height) * t);
+                let place = |p: DVec2| DVec3::new(x(p), across(p), mirror * (4.0 - height) * t);
                 (part, Box::new(place) as Box<dyn Fn(DVec2) -> DVec3>)
             });
             for (part, place) in wing.into_iter().chain(keel) {
@@ -179,11 +191,12 @@ mod tests {
         let plane = dart();
         let com = centre_of_mass(&plane);
         assert!(com.z.abs() < 1e-9, "centre of mass is off the centre plane: {com}");
-        // The nose is at x = +0.1485. The centre of mass lies about 16 cm
-        // behind it. The quarter-chord point of the wing lies about 17.5 cm
-        // behind the nose, so the plane is stable by a small margin.
-        let behind_nose = 0.1485 - com.x;
-        assert!((0.155..0.165).contains(&behind_nose), "centre of mass {behind_nose} m behind the nose");
+        // The nose is at x = +0.1514, the tail of the wings at -0.1604. The
+        // centre of mass lies 16.3 cm behind the nose, at 52 % of the length.
+        let nose = plane.panels().iter().flat_map(|p| p.outline()).map(|c| c.x).fold(f64::MIN, f64::max);
+        assert!((nose - 0.1514).abs() < 1e-4, "the nose is at {nose}");
+        let behind_nose = nose - com.x;
+        assert!((0.160..0.167).contains(&behind_nose), "centre of mass {behind_nose} m behind the nose");
     }
 
     #[test]
@@ -193,7 +206,11 @@ mod tests {
         let keel = plane.panels().iter().filter(|p| p.normal().y.abs() < 1e-9).count();
         assert_eq!(wings + keel, plane.panels().len());
         assert!(wings >= 4 && keel >= 4);
+        // The widest point of a wing is the end of the fold of step 3.
         let span = plane.panels().iter().flat_map(|p| p.outline()).map(|c| c.z).fold(0.0, f64::max);
-        assert!((span - 0.08).abs() < 1e-9, "half span is {span}");
+        assert!((span - 0.0535).abs() < 1e-4, "half span is {span}");
+        // The keel is a triangle: nothing at the nose, 58 mm deep at the tail.
+        let depth = plane.panels().iter().flat_map(|p| p.outline()).map(|c| -c.y).fold(0.0, f64::max);
+        assert!((depth - 0.0579).abs() < 1e-4, "the keel is {depth} deep");
     }
 }

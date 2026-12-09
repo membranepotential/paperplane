@@ -2,9 +2,58 @@
 //! from one sheet; the flight model only needs panels.
 #![allow(dead_code)]
 
+use std::fs;
+use std::path::{Path, PathBuf};
+
 use paper_flight::{AeroParams, Environment, FlightModel, Hall, RigidState, Simulation, ThrowParams};
-use paper_fold::{Panel, Paper, PlaneGeometry};
+use paper_fold::{Panel, Paper, PlaneGeometry, fold, parse_program, shape};
 use paper_geom::{Angle, DVec2, DVec3};
+
+/// The folder with the designs from published instructions, which fly well
+/// in reality, relative to this crate.
+const PRESET_DIR: &str = "../paper-fold/presets";
+/// The folders with fold programs, relative to this crate.
+const PROGRAM_DIRS: [&str; 2] = [PRESET_DIR, "../paper-fold/tests/corpus"];
+
+/// A plane that the fold engine made from a program of the corpus.
+pub struct CorpusPlane {
+    /// The file name of the program without its ending.
+    pub name: String,
+    /// Whether the program is one of the presets.
+    pub preset: bool,
+    pub geometry: PlaneGeometry,
+}
+
+/// Every program in the corpus that folds and shapes, in the order of the
+/// file names. The corpus test of `paper-fold` checks which ones must; a
+/// program that is refused has no plane to fly.
+pub fn corpus_planes() -> Vec<CorpusPlane> {
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files: Vec<(PathBuf, bool)> = PROGRAM_DIRS
+        .iter()
+        .flat_map(|dir| {
+            let folder = crate_root.join(dir);
+            let entries = fs::read_dir(&folder).unwrap_or_else(|error| panic!("{}: {error}", folder.display()));
+            entries.map(move |entry| (entry.expect("a readable folder entry").path(), *dir == PRESET_DIR))
+        })
+        .filter(|(path, _)| path.extension().is_some_and(|extension| extension == "ron"))
+        .collect();
+    files.sort();
+    let folded = |path: &Path| {
+        let program = parse_program(&fs::read_to_string(path).ok()?).ok()?;
+        shape(&fold(&program).ok()?, &program.shape).ok()
+    };
+    files
+        .into_iter()
+        .filter_map(|(path, preset)| {
+            Some(CorpusPlane {
+                name: path.file_stem()?.to_string_lossy().into_owned(),
+                preset,
+                geometry: folded(&path)?,
+            })
+        })
+        .collect()
+}
 
 /// A flat piece of paper: its corners in the plane frame and how many layers
 /// lie on each other.
