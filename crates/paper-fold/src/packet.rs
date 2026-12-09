@@ -291,7 +291,15 @@ fn edge_onto(moving: (DVec2, DVec2), target: (DVec2, DVec2)) -> Result<Line2, Fo
         // The fold along `u + v` lays the point at `s` along `u` on the
         // point at `s` along `v`; the fold along `u - v` on the point at `-s`.
         let same_way = (along_moving > 0.0) == (along_target > 0.0);
-        Line2::new(crossing, if same_way { u + v } else { u - v })
+        let (along, sign) = if same_way { (u + v, -1.0) } else { (u - v, 1.0) };
+        // The line starts at its point nearest to the middle of the moving
+        // edge, not at the crossing: two edges that are almost parallel
+        // cross thousands of kilometres away, and a mirror across a line
+        // that starts there is exact to nanometres only, which tears the
+        // paper apart at its creases.
+        let from_target = target_line.signed_distance(moving_middle);
+        let nearest = moving_middle + along.perp() * (sign * from_target / along.length_squared());
+        Line2::new(nearest, along)
     }
     .ok_or(FoldError::LineUndefined)?;
     // Orient the line so that the moving edge is on the left.
