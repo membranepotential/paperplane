@@ -373,11 +373,13 @@ fn a_ghost_shows_translucent_until_cleared() {
     let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
     let without = renderer.render_to_image(&gpu, &scene, SIZE).expect("readback works");
 
-    // The same dart beside the real one: the interface's ghost style.
-    let beside = DVec3::new(0.0, 0.0, 0.16);
+    // A flat sheet beside the dart, one layer everywhere, in the
+    // interface's ghost style.
+    let sheet = flat_sheet();
+    let beside = DVec3::new(0.05, -0.1, 0.3);
     let fill = [0xED, 0xF1, 0xE7];
     let ghost = Ghost {
-        plane: PlacedPlane { pose: Pose::at(PLANE_AT + beside), ..plane },
+        plane: PlacedPlane { geometry: &sheet, pose: Pose::at(PLANE_AT + beside), ..plane },
         fill: Colour::from_srgb8(fill[0], fill[1], fill[2]),
         outline: Colour::from_srgb8(0x1F, 0x2A, 0x2E),
         opacity: 0.45,
