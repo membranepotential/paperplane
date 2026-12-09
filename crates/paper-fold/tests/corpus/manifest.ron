@@ -352,4 +352,30 @@
         // The folded point lies on the front half, so the mass is forward.
         expect: Builds(folds: 3, symmetric: true, centre_of_mass: (0.35, 0.45)),
     ),
+    // Workstream A3, fold core fixes: the programs of the independent review.
+    (
+        file: "tests/corpus/refuse_snap_turns_line.ron",
+        about: "A line at 160° through one corner, 7 µm beside another: not the line through both.",
+        expect: FoldFails(step: 2, error: Sliver),
+    ),
+    (
+        file: "tests/corpus/refuse_snap_misses_target.ron",
+        about: "Point onto point, 7 µm beside a corner: the point must not land 49 mm off.",
+        expect: FoldFails(step: 2, error: Sliver),
+    ),
+    (
+        file: "tests/corpus/refuse_too_many_facets.ron",
+        about: "A large thin sheet whose 12th fold would cut it into 2,858 facets.",
+        expect: FoldFails(step: 11, error: TooManyFacets(facets: 2858)),
+    ),
+    (
+        file: "tests/corpus/unfold_then_stand_up.ron",
+        about: "A later fold opened flat frees the crease it crossed: the strip stands up.",
+        expect: Builds(folds: 2, symmetric: true, centre_of_mass: (0.55, 0.62)),
+    ),
+    (
+        file: "tests/corpus/unfold_then_pressed.ron",
+        about: "A later fold opened flat, the strip under it stays pressed.",
+        expect: Builds(folds: 2, symmetric: true, centre_of_mass: (0.53, 0.60)),
+    ),
 ]

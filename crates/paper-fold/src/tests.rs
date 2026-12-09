@@ -134,7 +134,7 @@ fn legal_sequence(recipes: &[Recipe]) -> (FoldProgram, Vec<Packet>) {
             packets.push(next);
         }
     }
-    (FoldProgram { paper, steps, shape: Shape::default() }, packets)
+    (FoldProgram { paper, steps, shape: Shape::default(), mirror: crate::MirrorLine::default() }, packets)
 }
 
 proptest! {
@@ -221,5 +221,37 @@ fn a_partial_flap_would_tear() {
 
     let parts = settle(packet.facets(), pieces, &[strip_left].into());
     let result = crate::packet::move_parts(&packet, parts, &line, Direction::Valley);
-    assert_eq!(result, Err(FoldError::WouldTear));
+    assert!(matches!(result, Err(FoldError::WouldTear { .. })));
+}
+
+#[test]
+fn edges_that_are_almost_parallel_fold_onto_each_other_exactly() {
+    // Found by a fuzz run as a whole flap that "would tear". Two folds at a
+    // tenth of a degree to the long side of a strip leave edges that are
+    // almost parallel: their lines cross 15,000 km away.
+    let free = |x: f64, y: f64, degrees: f64| LineSpec::Free {
+        point: DVec2::new(x, y),
+        direction: Angle::from_degrees(degrees),
+    };
+    let fold_along = |line: LineSpec, direction: Direction, flaps: FlapChoice| Step::Fold { line, direction, flaps };
+    let corner = |x: f64, y: f64| crate::PaperPoint(DVec2::new(x, y));
+    let paper = Paper { size: crate::SheetSize { width: 0.02, height: 0.05 }, ..Paper::A4_80 };
+    let steps = [
+        fold_along(free(0.02, 0.0, 90.05005422153036), Direction::Valley, FlapChoice::All),
+        fold_along(free(0.019956319440376354, 0.05, -89.89989163334154), Direction::Mountain, FlapChoice::All),
+        fold_along(
+            LineSpec::EdgeOnto {
+                moving: (corner(0.0, 0.05), corner(0.0, 0.0)),
+                target: (corner(0.019956319440376354, 0.05), corner(0.019956319507049906, 0.0)),
+            },
+            Direction::Mountain,
+            FlapChoice::All,
+        ),
+    ];
+    let packet = steps.iter().fold(Packet::unfolded(paper).unwrap(), |packet, step| fold_step(&packet, step).unwrap());
+    // The halves of the strip meet along their crease to a nanometre.
+    assert_eq!(torn_crease(&packet), None);
+    // So a fold of a whole flap across that crease tears nothing.
+    let across = free(0.013037063414084803, 0.017195033762461575, 162.48811117529291);
+    assert!(fold_step(&packet, &fold_along(across, Direction::Mountain, FlapChoice::Only(vec![0]))).is_ok());
 }
