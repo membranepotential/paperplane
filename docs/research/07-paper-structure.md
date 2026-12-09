@@ -1,6 +1,6 @@
 # Research: structure and mechanics of folded paper
 
-*Researched on 2026-12-09. Facts marked **unverified** come from one source only or from memory and must be checked before we rely on them. Numbers marked **own calculation** are derived here from the cited inputs.*
+*Researched on 2026-12-09, checked against primary sources on the same day (second pass). Facts marked **unverified** come from one source only or from memory. Numbers marked **own calculation** are derived here from the cited inputs. Corrections made in the second pass are listed in [Corrections after the second pass](#corrections-after-the-second-pass).*
 
 Back to the [docs index](../README.md).
 
@@ -16,36 +16,59 @@ Terms used throughout:
 
 ### Bending stiffness from data sheets
 
-Office paper data sheets report "stiffness" in mN per ISO 2493-1. This standard bends a clamped strip through a fixed angle of 15° and reports the force at a set distance, the **bending length**: 50 mm by default, 10 mm "for samples too weak" for 50 mm. Results at different bending lengths are not comparable (BSI summary of ISO 2493-1:2010). The range of the method is 20 to 10 000 mN.
+Office paper data sheets report "stiffness" in mN with the code ISO 2493 or ISO 2493-1. ISO 2493-1:2010 is a bending **resistance** test, a force, not a stiffness. Text of the standard (sample pages, iteh.ai):
 
-| Paper | Grammage | Thickness | ISO 2493 MD | ISO 2493 CD | Source |
-|---|---|---|---|---|---|
-| Lomax Copy Paper 80 | 80 ± 3 g/m² | 106 ± 3 µm | 110 ± 15 mN (typical) | 55 ± 15 mN (typical) | Lomax data sheet |
-| Navigator office paper (two grades) | 80 g/m² | 107 and 110 µm | ≥ 100 mN | ≥ 35 mN | Navigator data sheets via Lomax and Offix |
-| Photocopy paper, three grades | 80 g/m² | 102 to 109 µm | 122.5 to 145 mN | 55 to 68 mN | Global Sources data sheet (column labels garbled, larger value taken as MD) |
-| Navigator Presentation | 100 g/m² | 120 µm | ≥ 170 mN | ≥ 60 mN | Navigator data sheet |
+- Two-point loading: a strip is clamped at one end and the clamp turns at 5 °/s through a bending angle of 15° (7.5° allowed for boards that deform permanently). A knife with a 16 mm edge presses on the strip at the **bending length** `l` from the clamp axis.
+- Bending length: 50 mm by default; 10 mm "for samples having a bending resistance that is too low to measure with a bending length of 50 mm". "The results obtained when using different bending lengths will not be comparable."
+- Range: 20 to 10 000 mN. Force accuracy ±5 % for readings up to 100 mN, ±2 % above.
+- Clamp at least 38 mm wide. The test piece width is in clause 9, which the sample pages do not show. The 1992 edition of ISO 2493 (the combined predecessor) says: test pieces 38 mm ± 0.2 mm wide, at least 70 mm long, at least 10 pieces per direction; the clamp must accept 38 mm. The L&W Bending Tester data sheet (ABB) also gives "test piece width 38 mm, max thickness 3 mm". So `b` = 38 mm is confirmed for the 1992 edition and the L&W instrument; for the 2010 edition it is **likely** but not read.
+- The reading is a mean force. The standard itself does not convert it to a stiffness.
 
-Moisture content on these sheets is 3.5 to 5.0 %. Density follows from grammage and thickness: about 750 kg/m³ for 80 g/m² (own calculation).
+Data sheets for 80 g/m² office paper (all quote ISO 2493 or ISO 2493-1 in mN, both directions; none states the bending length or angle):
 
-**Conversion to `D`.** A clamped strip of width `b` bent at its free end at distance `l` through a small angle `α` (in radians) has, by beam theory:
+| Paper | Grammage | Thickness | Bending resistance MD | CD | Standard named | Source |
+|---|---|---|---|---|---|---|
+| Lomax Copy Paper 80 | 80 ± 3 g/m² | 106 ± 3 µm | 110 ± 15 mN (typical) | 55 ± 15 mN | ISO 2493 | Lomax data sheet |
+| International Paper "IP Basic" (extract 2017) | 80 ± 3 g/m² | 104 ± 3 µm | 106 ± 15 mN | 50 ± 15 mN | ISO 2493 (unit misprinted "m/N") | International Paper data sheet via Conrad |
+| MM "MMBLOOM Excellent" (extract 2024) | 80 g/m² | 112 ± 3 µm | 140 mN, tolerance −15 % | 65 mN, −15 % | ISO 2493-1 | MM data sheet |
+| Navigator Universal (Feb 2015) | 80 g/m² | 110 µm | ≥ 100 mN | ≥ 35 mN | ISO 2493 | Navigator data sheet via Igepa |
+| Navigator office paper (two other grades) | 80 g/m² | 107 and 110 µm | ≥ 100 mN | ≥ 35 mN | not re-read | Navigator data sheets via Lomax and Offix (first pass) |
+| Photocopy paper, three grades | 80 g/m² | 102 to 109 µm | 122.5 to 145 mN | 55 to 68 mN | not re-read | Global Sources data sheet (first pass; column labels garbled, larger value taken as MD) |
+| Navigator Presentation | 100 g/m² | 120 µm | ≥ 170 mN | ≥ 60 mN | not re-read | Navigator data sheet (first pass) |
+
+Mondi IQ data sheets (IQ Economy+, 103 µm; IQ Smooth, 98 µm) list caliper but no stiffness. Moisture content on the sheets is 3.5 to 5.0 %. Density follows from grammage and thickness: about 750 kg/m³ for 80 g/m² (own calculation).
+
+**Conversion to `D`.** The formula comes from the L&W data sheet (ABB, "Bending stiffness (DIN)", the method of DIN 53121 and ISO 5628 at 5°):
+
+```text
+S_b = 60 · F · l² / (π · φ · b)      S_b in mN·m, F in N, l and b in mm, φ in degrees
+```
+
+Beam theory for a clamped strip, bent at distance `l` through a small angle `α` (radians), gives the same expression, so `D = S_b` in N·m per metre of width:
 
 ```text
 D = F · l² / (3 · b · α)          (α in radians)
   = 60 · F · l² / (π · α° · b)    (α° in degrees)
 ```
 
-ISO 5628 holds the official formula for two-point bending; we could not read its text, so this is **own calculation** from cantilever beam theory. The test strip width `b = 38 mm` is taken from the summary of TAPPI T 556, a similar method (**unverified** for ISO 2493).
+Limits: L&W defines `S_b` for 5°. We apply it at 15°, where the strip rotates further and the small-angle formula is less exact; we did not quantify the error (**unverified**). Iggesund states that a conversion between bending stiffness and bending resistance "with any degree of accuracy" is not possible (search summary only).
 
-The data sheets do not state the bending length. A 50 mm length gives `D` about 9e-3 N·m for 110 mN, which needs `E` near 90 GPa, impossible for paper. A 10 mm length gives values that agree with tensile tests (below). So we assume the copy paper values are measured at 10 mm (**own inference**, consistent with the standard's rule that weak samples use 10 mm).
+The data sheets do not state the bending length. Two checks point to 10 mm (**own inference**, consistent with the standard's rule for weak samples):
 
-| Paper | `D` MD | `D` CD | Geometric mean | Apparent bending modulus `12·D/t³` MD / CD |
-|---|---|---|---|---|
-| Lomax 80 g/m², typical | 3.7e-4 N·m | 1.8e-4 N·m | 2.6e-4 N·m | 3.7 / 1.9 GPa |
-| Navigator 100 g/m², minimum | ≥ 5.7e-4 N·m | ≥ 2.0e-4 N·m | ≥ 3.4e-4 N·m | ≥ 4.0 / 1.4 GPa |
+- With `D` ≈ 3.7e-4 N·m, a 50 mm length would give `F` = 3·b·α·D/l² ≈ 4.4 mN, below the standard's 20 mN range. A 10 mm length gives 110 mN.
+- Reading 110 mN as 50 mm gives `D` ≈ 9e-3 N·m, which needs `E` near 90 GPa, impossible for paper. At 10 mm the apparent bending modulus is 3.7 GPa, close to tensile moduli.
 
-All **own calculation**, with `l` = 10 mm, `α` = 15°, `b` = 38 mm.
+Recomputed with `l` = 10 mm, `α` = 15°, `b` = 38 mm (own calculation, recomputed in the second pass; the first-pass values did not change):
 
-Result: our current value, `E` ≈ 3 GPa and `E·t³/12` ≈ 2.5e-4 N·m, matches the geometric mean of MD and CD for 80 g/m² paper. It hides a factor of 2 between the two directions.
+| Paper | `D` MD | `D` CD | Geometric mean | MD/CD | Apparent bending modulus `12·D/t³` MD / CD |
+|---|---|---|---|---|---|
+| Lomax 80 g/m², typical | 3.7e-4 N·m | 1.8e-4 N·m | 2.6e-4 N·m | 2.0 | 3.7 / 1.9 GPa |
+| IP Basic 80 g/m² | 3.6e-4 N·m | 1.7e-4 N·m | 2.4e-4 N·m | 2.1 | 3.8 / 1.8 GPa |
+| MMBLOOM Excellent 80 g/m² (stiff, 112 µm) | 4.7e-4 N·m | 2.2e-4 N·m | 3.2e-4 N·m | 2.2 | 4.0 / 1.9 GPa |
+| Navigator Universal 80 g/m², minimum | ≥ 3.4e-4 N·m | ≥ 1.2e-4 N·m | ≥ 2.0e-4 N·m | 2.9 | ≥ 3.0 / 1.1 GPa |
+| Navigator Presentation 100 g/m², minimum | ≥ 5.7e-4 N·m | ≥ 2.0e-4 N·m | ≥ 3.4e-4 N·m | 2.8 | ≥ 4.0 / 1.4 GPa |
+
+Result: our current value, `E` ≈ 3 GPa and `E·t³/12` ≈ 2.5e-4 N·m, matches the geometric mean of MD and CD for 80 g/m² paper (2.0e-4 to 3.2e-4 over four sheets). It hides a factor of about 2 between the two directions. The spread between sheets (MD 3.4e-4 to 4.7e-4) is small against the MD/CD factor.
 
 ### Young's modulus from tensile tests
 
@@ -61,7 +84,7 @@ One study measured copy paper ("Just", 65 g/m², 85 µm, 765 kg/m³) at 23 °C a
 - Tensile `E` (6.6 GPa MD) is higher than the apparent bending modulus from the data sheets (3.7 GPa MD). Both papers differ, so the gap is not a clean measurement. A likely reason is that measured thickness includes surface roughness, and `t³` amplifies this (**unverified**).
 - An Indian standard for copier paper (IS 14490) sets minimum tensile index 40 N·m/g MD and 25 N·m/g CD, and minimum Taber stiffness 2.0 MD and 1.0 CD.
 
-**Does the anisotropy matter for a plane?** Yes, by a factor of about 2 in sag. A cantilever's tip deflection is proportional to `1/D`. Wings bend about an axis along the plane's length, so their span-wise stiffness uses the paper direction that runs across the sheet. The keel bends about a cross axis, so its stiffness uses the direction along the sheet. Which of these is MD depends on how the sheet was cut. A4 copy paper is commonly "long grain", MD along the 297 mm side (**unverified**, from memory). Then wings use `D_CD` and the keel uses `E_MD`.
+**Does the anisotropy matter for a plane?** Yes, by a factor of about 2 in sag. A cantilever's tip deflection is proportional to `1/D`. Wings bend about an axis along the plane's length, so their span-wise stiffness uses the paper direction that runs across the sheet. The keel bends about a cross axis, so its stiffness uses the direction along the sheet. Which of these is MD depends on how the sheet was cut. A4 copy paper is commonly "long grain", MD along the 297 mm side. Sources: a book-arts worksheet (University of Brighton) says "Most A4 paper is long grain", with the grain direction parallel to the long edge; a printer manual (Brother) says "most plain paper for copying is long grain, some is short grain" and that short grain is too weak for the paper transport. Xerox support says an 8.5 × 11 label means grain along the 11 inch side. These are general statements, not measurements of reams; some reams are short grain, and a ream label ("grain long") or a fold test settles a given sheet. For US Letter we found only the labelling convention, no statement that Letter copy paper is long grain in general. Then wings use `D_CD` and the keel uses `E_MD`.
 
 Example (own calculation): one layer sticking out 8 cm sags under its own weight by `q·L⁴/(8·D)` = 1.1 cm with `D_MD`, 1.5 cm with the mean, 2.2 cm with `D_CD` (80 g/m², `q` = 0.785 N/m per metre of width). This confirms the 1.5 cm in [paper](04-paper.md).
 
@@ -108,14 +131,25 @@ Measured on Mylar (PET) strips, 30 mm wide, `E` = 4 GPa, `ν` = 0.38:
 - The response is linear and reversible after one loading cycle.
 - Folds left to relax had rest angles of 30° to 40°, independent of thickness.
 
-**For paper (own calculation, low confidence):** if paper follows the same scaling, `L*` ≈ 200 × 0.1 mm = 2 cm, and `κ ≈ D / L*` ≈ 2.6e-4 / 0.02 ≈ 0.013 N. No source measured a pressed crease in copy paper. Other paper values:
+Values `κ` and `L*` for Mylar confirmed from the paper (second pass). Filipov et al. 2017 (Appendix B, Table 1) collect `K_ℓ/L_F` (our `κ`) from nine experiments and compute `L* = L_F·k/K_ℓ` with `k = E·t³/(12·(1 − ν²))`, `ν` = 1/3. Rows for paper, read from the table image:
+
+| Experiment | Material | `t` | `E` (assumed or given) | `κ` (initial) | `L*` | Crease and test |
+|---|---|---|---|---|---|---|
+| Pradier et al. 2016 | ECF woodfree uncoated paper | 0.129 mm | 4 GPa | 0.042 N | 19 mm (`L*/t` ≈ 150) | folded by hand, loaded with a weight, cycled; linear, "stiffening when fold opens" |
+| Yasuda et al. 2013 | paper | 0.27 mm | 2.9 GPa (assumed) | 0.106 N | 50 mm (`L*/t` ≈ 185) | cycled |
+| Nagasawa et al. 2001, 2003, 2008 | paperboard | 0.37 to 0.46 mm | 1.0 to 3.5 GPa | 0.3 to 5.4 N | 1.6 to 64 mm | die crease, first loading, elasto-plastic |
+| Mentrasti et al. 2013 | paperboard | 0.4 mm | 3.5 GPa | 0.04 to 0.69 N | 30 to 667 mm | cut, dash cut, die crease |
+
+Filipov et al. find no strong correlation of `L*` with thickness. They choose `L*` = 25 mm for stiff folds (first loading, little creasing) and 80 mm for soft cycled folds at `t` = 0.36 mm. I could not open Pradier et al. itself (HAL bot wall), so the Pradier row is second-hand; the abstract confirms the model: a local hinge with a non-linear torsional spring.
+
+**For 80 g/m² paper (own calculation):** `L*` = 19 mm (Pradier) gives `κ = D / L*` ≈ 2.6e-4 / 0.019 ≈ 0.014 N. `L*/t` between 150 (Pradier) and 200 (Mylar) gives 0.013 to 0.018 N. These agree with the earlier scaling guess (0.013 N), now backed by one paper measurement (`L*/t` from two paper experiments: 150 and 185). Paperboard first loadings are far stiffer (0.3 to 5 N, `t` ≈ 0.4 mm) but are not reversible. Other paper values:
 
 | Sample | `κ` | Source |
 |---|---|---|
 | Perforated crease (cutting plotter) in 150 g/m² drawing paper, one face reinforced | 0.047 ± 0.011 N | Kresling arm study, arXiv 2008.07421, appendix 2 |
-| Soft and stiff creases of a TMP origami jumper (material not checked) | 0.019 and 0.095 (units as given in a search snippet) | arXiv 2010.13942, **unverified** |
+| Soft and stiff creases of a TMP origami jumper, creased PET (polyethylene terephthalate) sheet, not paper | 0.0186 and 0.0946 N/rad per unit length (also given as 0.0011 and 0.0057 N·m/rad for the tested sample) | arXiv 2010.13942, appendix table |
 
-The perforated crease is weakened by its holes, so it is not a model for a pressed crease. A range of 0.01 to 0.05 N is a reasonable start for copy paper.
+The perforated crease is weakened by its holes, so it is not a model for a pressed crease. A default of 0.015 N, with a range of 0.01 to 0.05 N, is a reasonable start for copy paper.
 
 ### Rest angle and pressing
 
@@ -125,8 +159,8 @@ The perforated crease is weakened by its holes, so it is not a model for a press
 
 ### Relaxation over time
 
-- After folding, the fold opens with a **logarithmic** law in time, both when released and when held under load. The slope does not depend on force or thickness. The "relaxation constant" is about 6 for paper and about 0.1 for Mylar (Farain 2020, abstract; the unit is not stated there). Paper creases relax far more than plastic ones.
-- Under constant strain, the force in a fold relaxes with a double logarithm in time, with memory effects (Jules et al. 2020). The force needed to reopen a fold falls logarithmically in time (Thiria and Adda-Bedia, PRL 2011, abstract only).
+- After folding, the fold opens with a **logarithmic** law in time, both when released and when held under load. The slope does not depend on force or thickness. The "relaxation constant" `a = (θ_f − θ_i)/ln(t_f/t_i)` is 5.7 ± 1.5 for printing paper and 0.01 for Mylar in the arXiv preprint (1905.09220); the published abstract (Phys. Rev. Applied 13, 014031) gives about 6 and 0.1. The two versions disagree on the Mylar value by a factor 10. The angle is apparently in degrees; I did not find the unit stated. Paper creases relax far more than plastic ones. The preprint also gives a minimum fold angle of about 36° for printing paper (118° for polyethylene, 0° for aluminium foil), after pressing between plates for 3 s.
+- Under constant strain, the force in a fold relaxes with a double logarithm in time, with memory effects (Jules et al. 2020). The force needed to reopen a fold at a given displacement falls logarithmically in time, an Arrhenius process, on both Mylar and paper (Thiria and Adda-Bedia, PRL 2011, abstract read; full text paywalled).
 - For the game: a flight lasts seconds, so the rest angle does not drift noticeably during a flight. The drift between folding and throwing (minutes) is a log law and is mostly done in the first seconds. A single "springback" at the end of shaping captures it.
 
 ### How a crease stiffens a beam
@@ -149,12 +183,12 @@ Limits found in the literature:
 
 ## Buckling and failure
 
-Simple estimates (standard plate theory; the coefficients are from memory, **unverified**):
+Simple estimates (standard plate theory; the coefficient 0.425 is confirmed by steel-structure texts, for example the NPTEL course on local buckling and Steel Australia's bk150, as seen in search summaries; the Euler cantilever factor is textbook):
 
 ```text
 Cantilever strip, width b, length L, axial load at the tip:   P_cr = π² · D · b / (4 · L²)
 Plate with one free edge (outstand), width b, thickness s,
-  compressed along the free edge, long plate:                  σ_cr ≈ 0.43 · π² · E / (12·(1 − ν²)) · (s / b)²
+  compressed along the free edge, long plate:                  σ_cr ≈ 0.425 · π² · E / (12·(1 − ν²)) · (s / b)²
 ```
 
 Example (own calculation): a single keel wall, 0.1 mm thick and 2 cm deep, with `E` = 3 GPa, buckles locally at `σ_cr` ≈ 29 kPa, a strain of 1e-5. A paper wall with a free edge in compression therefore wrinkles almost at once. Its depth carries load well only where the free edge is in tension, or where the edge is braced by more layers, a fold-over lip or tape. This may be one reason record designs lock or tape the keel (**hypothesis**, not found in a source).
@@ -165,32 +199,59 @@ For the load limit of D17 step 1, the relevant failure modes are: wing sag beyon
 
 ### Bar-and-hinge stiffness from material data
 
-Filipov, Tachi, Paulino (6OSME 2016) and the multi-layer origami paper (arXiv 2507.00341, citing Filipov et al. IJSS 2017):
+Primary source (read in full in the second pass): Filipov, Liu, Tachi, Schenk, Paulino, "Bar and hinge models for scalable analysis of origami", Int. J. Solids Struct. 124 (2017), equations (4), (5), (7) to (11). Symbols: `E` Young's modulus, `ν` Poisson's ratio, `t` thickness, `k = E·t³/(12·(1 − ν²))` the bending stiffness per unit width (our `D`, with the factor `1 − ν²`).
 
 ```text
-Bar (stretching):          K_S = E · A / L_S,   A = 0.36 · S · t / (C · (1 − ν)) · (h / L_S)^(1/3)   [2507.00341]
-Panel bending hinge:       K_B = C_B · E·t³/(12·(1 − ν²)) · (L_B / t)^(1/3)      C_B = 0.794 [6OSME 2016]; C_B = 1 [2507.00341]
-Fold hinge:                K_F = L_F / L* · E·t³/(12·(1 − ν²))                   L* chosen per material, e.g. 600·t [2507.00341]
+Bar (stretching), N5B8 panel, W × H rectangle:     K_S = E · A_e / L_e                        (4)
+  A_X = t · (H² − ν·W²) / (2·H·(1 − ν²))       horizontal bars
+  A_Y = t · (W² − ν·H²) / (2·W·(1 − ν²))       vertical bars
+  A_D = t · ν · (H² + W²)^(3/2) / (2·H·W·(1 − ν²))   diagonal bars                            (5)
+  (ν = 1/3 reproduces a homogeneous panel in shear; for a square panel A_X = 3·t·H/8, A_D ≈ 0.53·t·H)
+
+Panel bending hinge, restrained panel, small angle:
+  K_B = (0.55 − 0.42 · Σα / π) · k · (D_S / t)^(1/3)                                          (9)
+  D_S: short diagonal, Σα = α1+α2+α3+α4: sum of the four corner angles at the short diagonal
+  (π for a square panel, valid for π/2 < Σα < π). K_B is the torque per radian of the whole panel;
+  the N5B8 model puts K_B/2 on each of its two hinges. Large angles: M = θ^(4/3) · k · (D_S/t)^(1/3).
+
+Fold hinge:
+  K_ℓ = (L_F / L*) · k                                                                        (10)
+  K_m = (0.55 · k · (L_F / t)^(1/3))     (Eq. 9 with D_S → L_F and Σα = 0; 2.4·k for L_F = 30 mm, t = 0.36 mm)
+  K_F = 1 / (1/K_ℓ + 1/K_m)                                                                   (11)
+  L_F: fold length, L*: length scale of the crease (see Creases above)
 ```
 
-`S`, `C`: area and perimeter of the triangle, `h`: its height, `L_B`: length of the panel diagonal, `L_F`: fold length. The `(L/t)^(1/3)` factor models a coarse panel (one diagonal) that bends with localised curvature near the diagonal, because its edges are held. The authors say this "has not been validated" (6OSME 2016). We did not read the final IJSS 2017 formulas; the PDF link was dead.
+What changed against the first pass: the formulas `C_B = 0.794` (6OSME 2016) and `C_B = 1` with `(L_B/t)^(1/3)` are superseded by Eq. (9), which depends on the panel shape through `Σα` and has the factor 0.55 − 0.42·Σα/π, so 0.13 for a square panel. `K_F` is not `L_F/L*·k` alone: the final paper limits it by `K_m` in series (Eq. 11). The first-pass bar area `A = 0.36·S·t/(C·(1 − ν))·(h/L_S)^(1/3)` is not in the 2017 paper. It is Eq. (11) of Tu and Filipov (arXiv 2507.00341, "multi-layered spaced origami", a later paper), for triangular panels; that paper also writes `K_B = (L_B/t)^(1/3)·k` and `L*` = 600·t (stated as "creases much more flexible than the bending hinges", citing Lechenault et al.). With inextensible bars (compliance 0) the bar areas do not matter for us.
+
+MERLIN (Liu and Paulino, Proc. R. Soc. A 2017, read in full) gives no material-based formulas. Its rotational spring is `M = L(r)·k·(θ − θ₀)` (Eq. 2.43): `k` is the "rotational stiffness modulus per unit length along the axis", `L(r)` the hinge length, `θ₀` the neutral angle where the spring is stress-free. The user sets `k` for panels (`k_B⁰`) and folds (`k_F⁰`); the ratio `k_B⁰/k_F⁰` decides how rigid the origami is (10⁵ for rigid folding, 10 for panel bending in its examples). It adds a penalty section that stiffens the spring near 0 and 2π. So our `κ·ℓ·(φ − φ₀)` has the same form as MERLIN's law.
 
 Origami Simulator (Ghassaei, Demaine, Gershenfeld 2018) uses the same elements but does not aim at physical values: every node has mass 1, `EA` = 20, `k_fold` = `k_facet` = 0.7, `k_face` = 0.2 in its examples. It integrates explicitly (forward Euler) with `Δt < 1 / (2π·ω_max)`, `ω_max = √(k_axial / m_min)`, and adds damping with ratio 0.01 to 0.5. Its values cannot be reused for a physical paper plane.
 
-**Interior hinge stiffness for a fine mesh.** With a fine mesh, the bars hold the panel's in-plane shape, so the Filipov `(L/t)^(1/3)` correction is not needed. Use the discrete-shell form instead. Grinspun et al. ("Discrete Shells", SCA 2003, course notes 2008) write the bending energy per edge as:
+**Interior hinge stiffness for a fine mesh.** With a fine mesh, the bars hold the panel's in-plane shape, so the Filipov `(D_S/t)^(1/3)` correction is not needed. Use the discrete-shell form instead. Grinspun et al. ("Discrete Shells", SCA 2003, course notes 2008) write the bending energy per edge as (the form in the libuipc documentation, `E = κ·(θ − θ̄)²·L₀/h̄`, with `h̄ = A/(3·L₀)`, agrees):
 
 ```text
-W = K_θ · (θ − θ̄)² · |ē| / h̄        h̄ = one third of the mean height of the two triangles
+W = K_θ · (θ − θ̄)² · |e| / h̄        h̄ = A / (3·|e|) = one third of the mean height of the two triangles
+                                      A: summed area of the two triangles at edge e
 ```
 
-Matching it to a strip bent across the hinge gives (own calculation):
+**Correction.** The first pass matched this to a strip and got `k = 3·D·|e|²/(2·A)`. A numerical check (own calculation, script not kept in the repository) gives a different constant. It bends a cylinder of radius 0.5 m over a 40 × 40 patch of a regular mesh, sums `(θ − θ̄)²·|e|/h̄` over the interior edges and compares the sum with the continuum energy `½·D·c²·A_total` (`c` = 1/R is the curvature):
+
+| Mesh | `K_θ / D` | Dependence on bending direction |
+|---|---|---|
+| Equilateral triangles | 0.167 to 0.171 (1/6 within 3 %) | none (tested at 0°, 17°, 40°, 57°) |
+| Square cells, one diagonal each | 0.17 along an axis, 0.06 to 0.09 at 17° to 57° | strong: factor 3 |
+
+With `K_θ = D/6` and `E = ½·k_hinge·(θ − θ̄)²`:
 
 ```text
-k_hinge = 3 · D · |e|² / (2 · A)      A: summed area of the two triangles at edge e
+k_hinge = D · |e|² / A               (equilateral mesh; was 3·D·|e|²/(2·A), 1.5 times too stiff)
+alpha   = A / (D · |e|²)             XPBD compliance of the dihedral constraint C = θ − θ̄
 torque  = k_hinge · (θ − θ̄)
 ```
 
-The constant depends on the mesh, so fix it with the cantilever check that D17 already plans.
+Use near-equilateral triangles. A square-cell mesh with one diagonal is up to 3 times too soft for bending about the diagonal direction. The numerical check uses the cylinder (one principal curvature), so the Poisson term is not tested. The cantilever check that D17 already plans still calibrates the constant.
+
+**Comparison with Filipov Eq. (9).** The two do not use the same element: Eq. (9) is one hinge per whole restrained panel, our `k_hinge` is one hinge per edge of a fine mesh. For a square panel of side `s` = 3 cm, `t` = 0.1 mm, `E` = 3 GPa, a single diagonal hinge with our formula gives `k_hinge = 2·D` (`|e|² = 2·s²`, `A = s²`), and Eq. (9) gives about 1.0·`k` (own calculation: 0.13 × (42 mm / 0.1 mm)^(1/3) = 0.98, with `k` ≈ 1.1·`D` for `ν` = 0.3). They agree within a factor of 2 and scale with `D`; they are not the same formula and need not match. Filipov's panel is held by adjacent panels along its edges and bends over a ridge; a free sheet bends over its whole area.
 
 ### Time step: why explicit springs fail
 
@@ -219,12 +280,26 @@ Own calculation for 80 g/m² paper, `E` ≈ 3 GPa, `ρ` ≈ 750 kg/m³, `D` ≈ 
 | Discrete shells (Grinspun et al. 2003) | An energy, not a solver | Gives the bending energy per hinge; usable inside XPBD, implicit Euler or projective dynamics. |
 | Rigid body plus a few elastic modes ("mean axes", floating frame) | Linear modes from the stiffness matrix | Standard in flexible aircraft simulation (Keyes, Seiler, Schmidt 2018; Reschke dissertation). Cheap. Linear only: cannot fold up or snap, and the modes must be recomputed when the shape changes. |
 
+### XPBD formulas, checked against the papers
+
+XPBD (Macklin, Müller, Chentanez 2016, Eqs. 7, 9, 16, 17) and Small Steps (Macklin et al. 2019, Algorithm 1 and Eq. 2) confirm the formulas the note uses:
+
+```text
+alpha_tilde = alpha / Δt²               alpha = 1/k (compliance), Δt the step (the substep in Small Steps)
+Δλ = ( −C(x_i) − alpha_tilde · λ_i ) / ( ∇C · M⁻¹ · ∇Cᵀ + alpha_tilde )        per constraint
+Δx = M⁻¹ · ∇Cᵀ · Δλ                     x_pred = x_n + Δt · v_n + Δt² · M⁻¹ · f_ext
+```
+
+- Zero compliance gives a rigid constraint; the stiffness then no longer depends on step or iteration count (XPBD abstract).
+- Small Steps: split a step into `n` substeps of `Δt/n` with one XPBD iteration each; this "is not sensitive to matrix conditioning nor is it to overconstrained problems". Its Figure 1: cloth with 150k particles and 896k spring constraints, 12.4 ms per frame with 1 substep and 30 iterations (visible stretching), 13.5 ms per frame with 30 substeps of 1 iteration (much less stretching). Collision detection once per frame in both cases.
+- Neither paper gives a physical bending stiffness. XPBD lists "bending constraints" for its balloon cloth but no formula. The mapping from `D` to the dihedral compliance is the one derived above (discrete shells, checked numerically); it is not in an XPBD source. A phys-sim-book chapter on bending constraints (not opened: page not found) and the libuipc documentation describe dihedral constraints; libuipc gives the discrete-shell energy `κ·(θ − θ̄)²·L₀/h̄`.
+
 ### Recommendation for step 2
 
 Use **XPBD with substeps** on the bar-and-hinge mesh:
 
 - Bars: distance constraints with compliance 0 (paper does not stretch at these loads).
-- Hinges inside panels: dihedral-angle constraints with compliance `1 / k_hinge`, rest angle flat.
+- Hinges inside panels: dihedral-angle constraints with compliance `1 / k_hinge = A / (D·|e|²)`, rest angle flat. Use near-equilateral triangles.
 - Crease hinges: compliance `1 / (κ·ℓ)`, rest angle from shaping.
 - Air forces of the strips: external forces on the nodes in the prediction step.
 - Step: keep the 0.5 ms of D12 and start with 2 to 4 substeps of one iteration each. Raise substeps only if the cantilever check fails.
@@ -247,107 +322,131 @@ Risks: XPBD drops the geometric stiffness term (`K ≈ M`), which makes a stiff 
   measured, aspect ratio 1:  U*_c = 8.1 at M* = 0.74;  U*_c = 10.9 at M* = 1.94
   ```
 
-  Applied to a free single-layer flap of paper 5 cm long in the flow direction (`M*` ≈ 0.75): `U_c` ≈ 9 m/s (own calculation). A 3 cm flap: about 15 m/s. Their plate was clamped at its leading edge, which is not the same as a wing panel, so this is an order of magnitude only (**low confidence**). It suggests that loose single-layer edges flutter at hard throw speeds, and step 2 should reproduce this.
+  The definitions `U*`, `M*` and the two measured points are confirmed (Eloy et al. 2008, Section 2 and Figure 4 caption: two plates with `H*` = 1, `M*` = 0.74 and 1.94, measured `U*_c` = 8.1 and 10.9; the linear theory gives 7.2 and 10.4). Another run at `M*` = 0.6 shows hysteresis: flutter starts at `U*_c` = 10.3 and stops at 8 (Figure 2). So `U*_c` is about 8 to 10 near `M*` = 0.7.
+
+  Applied to a free single-layer flap of paper 5 cm long in the flow direction (`M*` ≈ 0.75, `D` = 2.6e-4 N·m, `m` = 0.08 kg/m²): `U_c` ≈ 9 m/s with `U*_c` = 8.1, up to 12 m/s with 10.3 (own calculation). A 3 cm flap (`M*` ≈ 0.45): about 15 m/s with `U*_c` = 8.1; no measurement exists at this `M*`, so this is an extrapolation. Their plate was clamped at its leading edge, which is not the same as a wing panel, so this is an order of magnitude only (**low confidence**). It suggests that loose single-layer edges flutter at hard throw speeds, and step 2 should reproduce this.
 - **Modal reduction.** A few bending modes on the rigid body (mean axes) is the standard flight-simulation approach for flexible aircraft. For us it would be cheap and stable, but it is linear: it cannot show a plane folding up, and the modes must be recomputed after each shaping. It is a good fit for an intermediate step between step 1 and step 2, not a replacement for step 2.
 
 ## Paper airplanes specifically
 
-- Guinness distance rules allow one A4 sheet of at most 100 g/m², no glue, cuts or tears, and one piece of clear tape 25 mm × 30 mm (fold'n fly, seen only in a search summary, **unverified**; Guinness 2026 article confirms the A4 and 100 g/m² limits).
-- Collins's Suzanne uses tape across the nose, on the underside, and across the top joining the wings (Make build guide, seen only in a search summary, **unverified**). One video summary says the tape covers seams, reinforces the structure and holds layers together. We found no source that explains its structural role in detail.
+- Guinness distance rules allow one A4 sheet of at most 100 g/m², no glue, cuts or tears, and one piece of clear tape 25 mm × 30 mm (fold'n fly page, read in full; the Guinness 2026 article confirms the A4 and 100 g/m² limits).
+- Collins's Suzanne uses tape. The Make build guide (read) says to cut the 25 mm-wide tape into strips 30 mm long, 3 about 2.25 mm wide and 7 about 1.5 mm wide, and to apply them in a numbered order shown in a picture; it recommends 100 g/m² A4 and says nothing about why the tape sits where it does. One video summary (search only, **unverified**) says the tape covers seams, reinforces the structure and holds layers together. We found no source that explains its structural role.
 - We found no published study of paper-plane structure: keel stiffness, layered leading edges or wing flutter. The reasoning in this note (keel depth, `n` versus `n³` layers, edge buckling, flutter estimate) is our own and should be tested.
 
 ## Proposed changes
 
 | # | Change | Step | Evidence | Confidence |
 |---|---|---|---|---|
-| 1 | Make `D` per layer the input instead of `E` and `t`. Defaults for 80 g/m²: `D_MD` = 3.7e-4 N·m, `D_CD` = 1.8e-4 N·m. For 100 g/m²: 5.7e-4 and 2.0e-4 N·m. | 1 and 2 | Data sheets converted with beam theory; geometric mean matches our old 2.5e-4 | Medium (bending length of data sheets inferred) |
-| 2 | Add a grain direction to the sheet (default MD along the long side). Wing span-wise bending uses the stiffness across the sheet, the keel the stiffness along it. | 1 | Factor 2 to 2.5 between MD and CD in all sources | Medium for the factor, low for the default direction |
+| 1 | Make `D` per layer the input instead of `E` and `t`. Defaults for 80 g/m²: `D_MD` = 3.7e-4 N·m, `D_CD` = 1.8e-4 N·m (four sheets: MD 3.4e-4 to 4.7e-4, CD 1.2e-4 to 2.2e-4). For 100 g/m²: 5.7e-4 and 2.0e-4 N·m. | 1 and 2 | Data sheets (4 of 80 g/m², all with MD and CD) converted with the L&W formula `60·F·l²/(π·φ·b)`; geometric mean matches our old 2.5e-4 | Medium (formula and 15°/50 mm/10 mm rules read in the standard; the 10 mm length of the data sheets is inferred from range and magnitude) |
+| 2 | Add a grain direction to the sheet (default MD along the long side). Wing span-wise bending uses the stiffness across the sheet, the keel the stiffness along it. | 1 | Factor 2.0 to 2.9 between MD and CD on all four data sheets; "most A4 paper is long grain" (Brighton), "most plain paper for copying is long grain" (Brother) | Medium for the factor, medium-low for the default direction (general statements, no ream survey; nothing found for US Letter beyond the label convention) |
 | 3 | For in-plane bending of keel walls use the tensile modulus, `E_MD` ≈ 6 GPa, `I = s·h³/12` per layer; loose layers add linearly with no loss. | 1 | JSEM 2009 tensile data; beam theory | Medium |
 | 4 | Keep `n·D` for out-of-plane bending of stacks as a lower bound. Optionally raise it for taped or locked stacks, up to `n³·D`. | 1 and 2 | Poincloux et al. 2021 | High for the bounds, low for any value between |
-| 5 | Add local buckling of compressed free edges and flattening of creased sections to the load limit. | 1 | Plate buckling formula (**unverified** coefficient); Walker and Seffen 2019 | Low |
-| 6 | Crease stiffness default `κ` = 0.013 N, range 0.01 to 0.05 N. | 2 | Scaling `L* ≈ 200·t` from Mylar; perforated-crease value 0.047 N | Low |
-| 7 | Rest angle = shaped angle, plus one springback when shaping ends; no drift during flight. | 2 | Jules et al. 2020; Farain 2020 (log relaxation) | Medium |
-| 8 | Step 2 method: XPBD with 2 to 4 substeps per 0.5 ms step, inextensible bars, compliant hinges. | 2 | Macklin et al. 2016, 2019; time-step estimate above | Medium-high |
-| 9 | Interior hinge stiffness `k = 3·D·|e|²/(2·A)`, calibrated by the cantilever check; not the Filipov `(L/t)^(1/3)` panel formula. | 2 | Grinspun et al. discrete shells; Filipov et al. 2016 | Medium |
+| 5 | Add local buckling of compressed free edges and flattening of creased sections to the load limit. | 1 | Plate buckling coefficient 0.425 for one free edge (steel-structure texts, search summaries); Walker and Seffen 2019 | Medium for the coefficient, low for the effect on a paper keel |
+| 6 | Crease stiffness default `κ` = 0.015 N (range 0.01 to 0.05 N); `L*` ≈ 150 to 200·t. | 2 | Pradier et al. 2016 and Yasuda et al. 2013 (`L*/t` ≈ 150 and 185, via Filipov et al. 2017 Table 1); Lechenault et al. 2014 (Mylar, `L*` ≈ 200·t); perforated crease 0.047 N | Medium-low (one measurement on paper, read second-hand; `E` of the paper was assumed in those studies) |
+| 7 | Rest angle = shaped angle, plus one springback when shaping ends; no drift during flight. | 2 | Jules et al. 2020; Farain 2020 (log relaxation, `a` = 5.7 ± 1.5 for printing paper) | Medium |
+| 8 | Step 2 method: XPBD with 2 to 4 substeps per 0.5 ms step, inextensible bars, compliant hinges. | 2 | XPBD formulas and Small Steps checked in the papers; time-step estimate above | Medium-high |
+| 9 | Interior hinge stiffness `k_hinge = D·|e|²/A` (compliance `A/(D·|e|²)`) on near-equilateral triangles, calibrated by the cantilever check; not the Filipov Eq. (9) panel formula. | 2 | Discrete shells energy; constant checked numerically (own calculation); Filipov et al. 2017 for comparison | Medium (changed from `3·D·|e|²/(2·A)`) |
 | 10 | Mesh edge 1 to 2 cm. | 2 | Time-step and mode estimate above | Medium |
 | 11 | Air forces as node forces, no explicit added-mass force. If added mass is wanted, add it to node masses. | 2 | FSI added-mass literature | Medium |
-| 12 | Add a flutter check to the step 2 tests: a single-layer 5 cm flap should flutter near 10 m/s. | 2 | Eloy et al. 2008, scaled | Low |
+| 12 | Add a flutter check to the step 2 tests: a single-layer 5 cm flap should flutter at 9 to 12 m/s. | 2 | Eloy et al. 2008, scaled (`U*_c` 8.1 to 10.3 at `M*` 0.6 to 0.74) | Low |
 | 13 | Consider rigid body plus a few linear modes as an optional step between 1 and 2. | 1.5 | Mean-axes literature | Low (not needed if step 2 works) |
 | 14 | Ignore humidity. | 1 and 2 | Back 1985; normal indoor range | Medium |
 
+## Corrections after the second pass
+
+| What | First pass | Now | Why |
+|---|---|---|---|
+| Interior hinge stiffness | `k = 3·D·|e|²/(2·A)` | `k = D·|e|²/A` | Numerical check on a cylinder bent over a regular mesh gives `K_θ = D/6`; the old constant was 1.5 times too high |
+| Filipov panel bending hinge | `C_B·k·(L_B/t)^(1/3)`, `C_B` = 0.794 or 1 | `(0.55 − 0.42·Σα/π)·k·(D_S/t)^(1/3)` | Read from the 2017 paper, Eq. (9) |
+| Filipov fold hinge | `L_F/L*·k` | `1/(1/K_ℓ + 1/K_m)` with `K_ℓ = L_F/L*·k` | Eq. (11) caps the stiffness by the panel |
+| Bar area | `0.36·S·t/(C·(1 − ν))·(h/L_S)^(1/3)`, credited to Filipov 2017 | Eq. (5): `A_X`, `A_Y`, `A_D` from `t`, `H`, `W`, `ν`; the first formula is from Tu and Filipov | Wrong attribution |
+| Plate buckling coefficient | 0.43, from memory | 0.425 | Steel-structure texts |
+| Relaxation constant, Mylar | about 0.1 | 0.01 (arXiv) or 0.1 (published abstract) | The two versions of Farain 2020 disagree; paper: 5.7 ± 1.5 (arXiv), about 6 (abstract) |
+| TMP jumper crease values | 0.019 and 0.095, material unknown | 0.0186 and 0.0946 N/rad per length, creased PET | Table in arXiv 2010.13942 |
+| Crease stiffness of paper | none; scaled from Mylar (0.013 N) | 0.015 N default with two paper experiments behind `L*/t` | Filipov et al. 2017 Table 1 |
+| `b` = 38 mm | unverified for ISO 2493 | confirmed for ISO 2493:1992 and the L&W instrument; 2010 clause 9 not read | ISO 2493:1992 sample pages, ABB data sheet |
+| ISO 2493-1 "bending length 10 mm for weak samples", 15°, 20 to 10 000 mN | from a BSI summary | confirmed in the standard's sample pages | iteh.ai sample PDF |
+| Stiffness values `D` | 3.7e-4 / 1.8e-4 (Lomax), 5.7e-4 / 2.0e-4 (Navigator 100 g/m²) | unchanged | Formula confirmed from the L&W data sheet; arithmetic redone |
+
 ## Open questions
 
-- At what bending length do copy paper data sheets measure ISO 2493 stiffness? One measurement or the ISO 5628 text would settle the conversion.
-- Is A4 copy paper long grain in general? This decides which direction the wings use.
-- Crease stiffness and rest angle of pressed creases in 80 g/m² copy paper: no measurement found. A simple test (fold, hang a weight at a known distance, photograph the angle) would replace the Mylar extrapolation.
+- At what bending length do copy paper data sheets measure ISO 2493 stiffness? Still not stated by any manufacturer. Ask a supplier, or measure one sheet. The 10 mm length rests on range and magnitude arguments.
+- How large is the error of applying the 5° formula `60·F·l²/(π·φ·b)` to the 15° reading at 10 mm bending length? We did not compute the large-rotation correction.
+- Is A4 and US Letter copy paper long grain in general? General statements support it for A4; no ream survey. A fold or tear test on the actual sheet settles it.
+- Crease stiffness and rest angle of pressed creases in 80 g/m² copy paper: the one paper measurement (Pradier et al. 2016) is on a thicker, 129 µm sheet and was read second-hand. A simple test (fold, hang a weight at a known distance, photograph the angle) would replace the scaling.
 - How much do friction, folded edges and the tape strip stiffen a real stack between `n` and `n³`?
 - Does the local edge buckling estimate match a real keel? A test with a weight at the nose of a folded keel would show it.
 - Does XPBD with one iteration per substep reach the right sag for our stiffness-to-mass ratio, or does it need more iterations? The cantilever check answers this.
+- Does the constant `K_θ = D/6` hold for bending with both curvatures (Poisson term)? The numerical check used a cylinder only.
 
 ## Failed downloads
 
-Pages and PDFs that did not load (404, 403, bot wall, timeout, or an HTML page instead of the PDF). A retry with a real browser should get them.
+Still failed after retrying with a real browser (Firefox, Chromium, Wayback). Everything not listed here was read in the second pass.
 
-| URL | What we wanted |
-|---|---|
-| <https://paulino.princeton.edu/journal_papers/2017/IJSS_17_BarAndHingeModelsForScalable.pdf> (404) | Final bar-and-hinge stiffness formulas of Filipov et al. 2017: `K_B` constant, `K_F` and recommended `L*` range |
-| <https://public.websites.umich.edu/~filipov/journal_papers/2017/IJSS_17_BarAndHingeModelsForScalable.pdf> (HTML, guessed URL) | Same as above |
-| <https://paulino.princeton.edu/journal_papers/2015/PNAS_15_OrigamiTubesAssebmledInto_support.pdf> (HTML) | Panel bending stiffness `C_B` and `(L²/t)^(1/3)` scaling in the PNAS 2015 supplement |
-| <https://hal.archives-ouvertes.fr/hal-01276578> (bot wall) | "An experimental study and model determination of the mechanical stiffness of paper folds": measured crease stiffness and rest angle of real paper |
-| <https://www.iso.org/standard/51696.html> (403) | ISO 2493-1 scope: test strip width, bending length for thin papers |
-| <https://standards.iteh.ai/catalog/standards/iso/630666ce-52b5-41c9-95b0-03fcb10dc915/iso-2493-1-2010> (empty) | ISO 2493-1 sample pages: strip width, link to ISO 5628 |
-| <https://webstore.ansi.org/preview-pages/ISO/preview_ISO+5628-2019.pdf> (HTML) | ISO 5628 clause 6.3: official formula for bending stiffness from two-point bending |
-| <https://webstore.ansi.org/preview-pages/ISO/preview_ISO+2493-1-2010.pdf> (not tried after the ISO 5628 preview failed) | ISO 2493-1 preview |
-| <https://mm.group/news/board-paper/pruefverfahren/bending-stiffness-lw-5/> (404, redirect of mm-boardpaper.com) | L&W 5° method and conversion between bending readings |
-| <https://new.abb.com/pulp-paper/abb-in-pulp-and-paper/products/lorentzen-wettre-products/laboratory-paper-testing/paper-strength-testing/l-w-bending-tester> (timeout) | L&W bending tester angles, lengths, strip width and conversion formula |
-| <https://igepa.be/media/af/c3/6f/1643419285/H-7548-1_TechnischeFicheRicohProOfficeLight.pdf> (HTML) | Further copy paper data sheet (stiffness MD/CD) |
-| <https://www.europapier.at/AT%20Produktdatenbl%C3%A4tter/Office/Target%20Executive_TDS_08_2024.pdf> (no text extracted) | Further copy paper data sheet |
-| <https://igepa.be/media/c8/b9/3a/1740097981/02-0002-0058_TF_Global_copy.pdf> (no text extracted) | Further copy paper data sheet |
-| <https://core.ac.uk/download/200998413.pdf> (HTML) | Creased strip mechanics (second source next to Walker and Seffen) |
-| <https://multires.caltech.edu/pubs/DS-CDROM.pdf> (HTML) | Original Discrete Shells paper; we used the 2008 course notes instead |
-| <https://diglib.eg.org/bitstreams/5ccd0aa4-edd9-48a1-8ed5-1c50d227a37a/download> (HTML) | Small Steps paper; we used the author's copy instead |
-| <https://link.aps.org/doi/10.1103/PhysRevLett.107.025506> (redirect not followed) | Thiria and Adda-Bedia 2011 abstract: material and log relaxation of fold opening force |
-| <https://www.dare.uva.nl/id/1f16a015-2a4d-4662-9f2a-a5a2d06fe8b6> (abstract only) | Full text of Farain 2020: unit of the relaxation constant, paper type |
-| <https://link.springer.com/article/10.1007/s10086-014-1398-y> (not fetched) | Ricoh Type 6200 copy paper: MD and CD Young's modulus, grammage |
-| <https://makezine.com/projects/worlds-best-paper-airplane/> (not fetched; search summary used) | Collins's tape placement and reason for it |
-| <https://foldnfly.com/lounge/world-record-paper-airplanes.php> (not fetched; search summary used) | Guinness rules text: tape size |
-| <https://arxiv.org/pdf/2010.13942> (not fetched; search snippet used) | Crease stiffness values, material and units of the TMP origami jumper |
+| URL | What we wanted | What was tried |
+|---|---|---|
+| <https://hal.archives-ouvertes.fr/hal-01276578> and its PDF <https://hal.science/hal-01276578/document> | Pradier et al. 2016: measured crease stiffness and rest angle of real paper | Abstract page loads. The PDF sits behind an Anubis bot check: Firefox with 15 s wait, Chromium with 40 s wait ("Access Denied"). Values taken second-hand from Filipov et al. 2017, Table 1. |
+| <https://paulino.princeton.edu/journal_papers/2017/IJSS_17_BarAndHingeModelsForScalable.pdf> | Filipov et al. 2017 | 404; Wayback gave HTML. Read instead from the Bristol repository copy (listed under Sources). |
+| <https://collaborate.princeton.edu/en/publications/bar-and-hinge-models-for-scalable-analysis-of-origami/> | record page | Cloudflare 403 |
+| <https://core.ac.uk/download/200998413.pdf> | Creased strip mechanics (second source) | Cloudflare 403 |
+| <https://www.europapier.at/AT%20Produktdatenbl%C3%A4tter/Office/Target%20Executive_TDS_08_2024.pdf>, <https://igepa.be/media/c8/b9/3a/1740097981/02-0002-0058_TF_Global_copy.pdf>, <https://igepa.be/media/af/c3/6f/1643419285/H-7548-1_TechnischeFicheRicohProOfficeLight.pdf> | further data sheets | 404 now (first pass: no text). Replaced by IP Basic, MMBLOOM Excellent and Navigator Universal. |
+| <https://trepo.tuni.fi/bitstream/10024/150235/1/Paper_bending_stiffness.pdf> | thesis on paper bending stiffness (typical values) | 403 in Chromium; "resource not found" in Firefox |
+| <https://link.springer.com/article/10.1007/s10086-014-1398-y> | Ricoh Type 6200 copy paper: `E` MD and CD | Loads; the abstract and method give 71.2 g/m², 95 µm, 745 kg/m³, but `E` is only in figures, not read |
+| <https://phys-sim-book.github.io/lec32.2-bending_constraints.html> | bending constraints in XPBD with physical stiffness | page not found |
+| ISO 5628 preview, the L&W page on mm.group, the Caltech Discrete Shells PDF, the Eurographics Small Steps PDF | see first pass | Not retried; replaced by the iteh.ai sample PDFs of ISO 2493-1 and -2, the ABB data sheet, the author's copies of Small Steps and XPBD (read), and the 2008 course notes |
+| ISO 2493-1:2010 clause 9 (test piece width) | width in the 2010 edition | Sample pages stop at clause 8; the ANSI preview PDF gives HTTP 403 |
 
 ## Sources
 
-- ISO 2493-1 scope (15°, 50 mm or 10 mm, 20 to 10 000 mN): <https://knowledge.bsigroup.com/products/paper-and-board-determination-of-bending-resistance-constant-rate-of-deflection>
+- ISO 2493-1:2010 sample pages (15°, 50 mm or 10 mm, clamp at least 38 mm, force accuracy): <https://cdn.standards.iteh.ai/samples/51696/27c736a7f5cc45ab801dcedd080dc1b8/ISO-2493-1-2010.pdf>; ISO page (abstract): <https://www.iso.org/standard/51696.html>
+- ISO 2493:1992, test piece 38 mm wide, 70 mm long: <https://cdn.standards.iteh.ai/samples/7416/f7035dea048f440fb5a95bc1acc15b52/ISO-2493-1992.pdf>
+- ISO 2493-2:2011 (Taber type, 38 mm, not comparable): <https://cdn.standards.iteh.ai/samples/52429/33e16a3ee5f9481b87b33a1ad19270e0/ISO-2493-2-2011.pdf>
+- L&W Bending Tester data sheet (ABB; 38 mm width, 15° / 5° angles, bending lengths, `S_b = 60·F·l²/(π·φ·b)`): <https://library.e.abb.com/public/93a239f3777748308e186f5a68bc180e/ABB_Bending%20datasheet_20220105_03.pdf>
+- BSI summary of ISO 2493-1 (first pass): <https://knowledge.bsigroup.com/products/paper-and-board-determination-of-bending-resistance-constant-rate-of-deflection>
+- International Paper IP Basic 80 g/m² data sheet: <https://asset.conrad.com/media10/add/160267/c1/-/en/000885055DS01/tehnicni-podatki-885055-papir-za-brizgalnelaserske-tiskalnikekopirnike-ip-basic-din-a4-80-gm2-500-listov-88070920-international-paper.pdf>
+- MMBLOOM Excellent 80 g/m² data sheet: <https://mm.group/wp-content/uploads/MMBLOOM-Excellent_ENG.pdf>
+- Navigator Universal 80 g/m² data sheet: <https://pim.igepa.nl/Office/Kopieerpapier/Multifunctioneel/Navigator/Navigator%20Universal%20Brand%20Datasheet.pdf>
+- Mondi IQ Economy+ data sheet (caliper only): <https://www.europapier.at/AT%20Produktdatenbl%C3%A4tter/Office/IQ/IQ%20Economy%20Plus_TDS_08_2026.pdf>
+- Grain direction, "Most A4 paper is long grain" (University of Brighton): <https://blogs.brighton.ac.uk/viscommtech/bookarts/worksheets-for-bookbinders/grain-direction>
+- Grain direction, "most plain paper for copying is long grain" (Brother user guide): <https://www.uvm.edu/cosmolab/om/brother/html/ug/appendix11_1_11.html>
+- Grain labels, 8.5x11 means grain along 11 inch (Xerox support): <https://support.xerox.com/en-us/article/en/2121824>
+- Grain definition (PrintWiki): <https://printwiki.org/Long-Grain>
+- Plate buckling coefficient 0.425 for an outstand (search summary of NPTEL and Steel Australia texts): <https://archive.nptel.ac.in/content/storage2/courses/105106113/5_cold_form_steel/3_local_buckling.pdf>, <https://www.steel.org.au/getattachment/46f21e2b-188d-433d-b838-d5e67788d51f/Stiffened-and-unstiffened-compression-elements-Local-buckling_bk150.pdf>
 - Lomax Copy Paper 80 data sheet: <https://cdn.lomax.dk/image/upload/dokumenter/1515200_4.pdf>
 - Navigator 80 g/m² data sheets: <https://cdn.lomax.dk/image/upload/dokumenter/70232760_1.pdf>, <https://cdn.lomax.dk/image/upload/dokumenter/70232740_1.pdf>, <https://media.offix.ch/datasheets/5609927079714_01_owiba_en.pdf>
 - Photocopy paper 80 g/m² data sheet: <https://p.globalsources.com/IMAGES/PDT/SPEC/883/K1195740883.pdf>
 - Navigator Presentation 100 g/m² data sheet: <https://pim.igepa.nl/Office/Kopieerpapier/Multifunctioneel/Navigator/Navigator%20Presentation%20Brand%20Datasheet.pdf>
+- Ricoh Type 6200 copy paper tensile tests (abstract and method read; 71.2 g/m², 95 µm): <https://link.springer.com/article/10.1007/s10086-014-1398-y>
 - Copy paper tensile moduli MD/CD (JSEM 2009): <https://www.jstage.jst.go.jp/article/jjsem/9/Special_Issue/9_Special_Issue_s86/_pdf>
 - Orthotropic constants of paper, MD about twice CD (Baum et al.): <https://bioresources.cnr.ncsu.edu/wp-content/uploads/2022/01/1981.1.453.pdf>
 - Indian standard IS 14490, plain copier paper: <https://law.resource.org/pub/in/bis/S02/is.14490.1997.pdf>
 - Humidity and paper stiffness (Back 1985): <https://bioresources.cnr.ncsu.edu/wp-content/uploads/2022/04/1985.2.497.pdf>
 - Humidity and sheet tensile force: <https://arxiv.org/pdf/2012.08597>
 - Stack of sheets, "What is the stiffness of a bent book?": <https://arxiv.org/abs/2012.01335>
-- Lechenault, Thiria, Adda-Bedia, mechanical response of a creased sheet: <https://arxiv.org/pdf/1404.1243>
+- Lechenault, Thiria, Adda-Bedia, mechanical response of a creased sheet (κ, φ₀, L* ≈ 200h read): <https://arxiv.org/pdf/1404.1243>
 - Jules, Lechenault, Adda-Bedia, plasticity and aging of folded sheets: <https://arxiv.org/pdf/2004.11825>
-- Farain, relaxation constant in folding (abstract): <https://www.dare.uva.nl/id/1f16a015-2a4d-4662-9f2a-a5a2d06fe8b6>
-- Thiria and Adda-Bedia 2011, unfolding relaxation (abstract via search): <https://dx.doi.org/10.1103/physrevlett.107.025506>
+- Farain, relaxation constant in folding (abstract): <https://www.dare.uva.nl/id/1f16a015-2a4d-4662-9f2a-a5a2d06fe8b6>; preprint (read): <https://arxiv.org/pdf/1905.09220>
+- Thiria and Adda-Bedia 2011, unfolding relaxation (abstract read, full text paywalled): <https://journals.aps.org/prl/abstract/10.1103/PhysRevLett.107.025506>
 - Kresling arm, crease stiffness of perforated paper crease: <https://arxiv.org/pdf/2008.07421>
-- TMP origami jumper crease values (search snippet only, **unverified**): <https://arxiv.org/pdf/2010.13942>
+- TMP origami jumper crease values (PET sheets, appendix table, read): <https://arxiv.org/pdf/2010.13942>
 - Paperboard creasing, FE study: <https://re.public.polimi.it/retrieve/e0c31c0c-0e6a-4599-e053-1705fe0aef77/2017_Domaneschi_Perego_Pack.Techn.Science_OA.pdf>
 - Walker and Seffen, flexural mechanics of creased strips: <https://ora.ox.ac.uk/objects/uuid:2fee4ddf-f9fb-41e7-9d60-1de3593e5f98/files/m1324a663e7a0446c25a6b02cdeff58ff>
 - Pini et al., two-dimensional bending stiffens thin sheets: <https://arxiv.org/pdf/1606.02709>
 - Taffetani et al., limits of curvature-induced rigidity: <https://arxiv.org/pdf/1907.09414>
 - Filipov, Tachi, Paulino, 6OSME 2016 (panel and fold stiffness): <https://public.websites.umich.edu/~filipov/journal_papers/2016/6OSME.pdf>
-- Multi-layer origami, bar-and-hinge parameters citing Filipov 2017: <https://arxiv.org/pdf/2507.00341>
-- Filipov et al. 2017, bar and hinge models (record page): <https://collaborate.princeton.edu/en/publications/bar-and-hinge-models-for-scalable-analysis-of-origami/>
-- Liu and Paulino, MERLIN (full text): <https://pmc.ncbi.nlm.nih.gov/articles/PMC5666233>
+- Tu and Filipov, multi-layered spaced origami (bar area Eq. 11, `K_B`, `K_F`, `L*` = 600·t): <https://arxiv.org/pdf/2507.00341>
+- Filipov, Liu, Tachi, Schenk, Paulino 2017, bar and hinge models (full text, Bristol repository copy; Eqs. 4 to 11, Appendix B Table 1): <https://research-information.bris.ac.uk/ws/files/113665521/IJSS2017.pdf>
+- Pradier et al. 2016, paper folds (abstract only): <https://hal.archives-ouvertes.fr/hal-01276578>
+- Discrete shell bending energy in libuipc documentation: <https://spirimirror.github.io/libuipc-doc/specification/constitutions/discrete_shell_bending>
+- Liu and Paulino, MERLIN (full text, Eq. 2.43 and Section 2f): <https://pmc.ncbi.nlm.nih.gov/articles/PMC5666233>
 - Ghassaei, Demaine, Gershenfeld, Origami Simulator: <https://erikdemaine.org/papers/OrigamiSimulator_Origami7/paper.pdf>
 - Grinspun et al., discrete shells (SIGGRAPH Asia 2008 course notes): <https://www.cs.princeton.edu/courses/archive/fall10/cos526/papers/grinspun08.pdf>
-- XPBD: <https://matthias-research.github.io/pages/publications/XPBD.pdf>
-- Small Steps in Physics Simulation: <https://mmacklin.com/smallsteps.pdf>
+- XPBD (Eqs. 7, 9, 16, 17 read): <https://matthias-research.github.io/pages/publications/XPBD.pdf>
+- Small Steps in Physics Simulation (Figure 1 and Algorithm 1 read): <https://mmacklin.com/smallsteps.pdf>
 - Projective dynamics: <https://users.cs.utah.edu/~ladislav/bouaziz14projective/bouaziz14projective.pdf>
 - Added-mass partitioned FSI: <https://arxiv.org/pdf/1308.5913>, <https://arxiv.org/pdf/1507.06041>
-- Eloy et al., flutter of cantilevered plates: <https://ar5iv.arxiv.org/html/0804.0774>
+- Eloy et al., flutter of cantilevered plates (definitions, Figures 2 and 4 read): <https://arxiv.org/pdf/0804.0774>
 - Mean axes for flexible aircraft: <https://dept.aem.umn.edu/~SeilerControl/Papers/2018/KeyesEtAl_18JA_NewtonianDevelopmentOfTheMeanAxisReferenceFrame.pdf>
-- Guinness rules summary (tape size; search summary only, **unverified**): <https://foldnfly.com/lounge/world-record-paper-airplanes.php>
+- Guinness rules summary (tape size, read): <https://foldnfly.com/lounge/world-record-paper-airplanes.php>
 - Guinness 2026 article on paper plane records: <https://www.guinnessworldrecords.com/news/2026/5/evolution-of-the-paper-plane-flight-and-how-far-its-actually-possible-to-throw-one>
-- Collins Suzanne build guide (search summary only, **unverified**): <https://makezine.com/projects/worlds-best-paper-airplane/>
+- Collins Suzanne build guide (read; tape strips, no rationale): <https://makezine.com/projects/worlds-best-paper-airplane/>
