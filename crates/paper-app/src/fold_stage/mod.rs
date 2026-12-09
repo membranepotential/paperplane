@@ -175,7 +175,7 @@ pub fn show(
                 crease_pattern(ui, state, plane);
                 widgets::separator(ui);
                 widgets::panel_title(ui, text::STEPS);
-                steps(ui, state, plane);
+                steps(ui, view, state, plane);
             });
             widgets::panel(ui, "fold-right", right, |ui| {
                 widgets::panel_title(ui, text::SHEET);
@@ -187,7 +187,7 @@ pub fn show(
         }
         PanelAreas::Sheet { tab, body: Some(body) } => {
             widgets::panel_body(ui, "fold-sheet", body, |ui| match tab {
-                FoldTab::Steps => steps(ui, state, plane),
+                FoldTab::Steps => steps(ui, view, state, plane),
                 FoldTab::Pattern => crease_pattern(ui, state, plane),
                 FoldTab::Balance => {
                     sheet(ui, plane);
@@ -276,16 +276,43 @@ fn shape_sliders(ui: &mut Ui, plane: &mut Plane) {
     }
 }
 
-/// The list of steps. Choosing a step shows the paper after it; row 0 is
-/// the unfolded sheet. Steps from the first that fails on cannot be shown.
-fn steps(ui: &mut Ui, state: &mut FoldState, plane: &Plane) {
+/// The list of steps. In the Fold step, choosing a step shows the paper
+/// after it, row 0 being the unfolded sheet; steps from the first that fails
+/// on cannot be shown. The Shape step always shows the finished plane, so
+/// there the list only lists.
+fn steps(ui: &mut Ui, view: FoldView, state: &mut FoldState, plane: &Plane) {
     let program = plane.program();
     if program.steps.is_empty() {
         widgets::note(ui, text::BLANK_SHEET);
         return;
     }
+    let walking = view == FoldView::Flat;
     let folded = plane.folded_steps();
-    let shown = state.progress.steps(folded);
+    // `None` while shaping: no row is the one shown.
+    let shown = walking.then(|| state.progress.steps(folded));
+    if let Some(shown) = shown {
+        walk_buttons(ui, state, shown, folded);
+        if widgets::list_row(ui, TestId::indexed("fold-step", 0), 0, text::UNFOLDED, shown == 0).clicked() {
+            state.progress = Progress::at(0, folded);
+        }
+    }
+    let failed = plane.fold_failure().map(|failure| failure.step);
+    for (index, step) in program.steps.iter().enumerate() {
+        let name = match step {
+            FoldStep::Crease(_) => text::CREASE,
+            FoldStep::Fold { direction, .. } => text::fold(*direction),
+        };
+        let label = if failed == Some(index) { format!("{name}: {}", text::CANNOT_FOLD) } else { name.to_owned() };
+        let number = index + 1;
+        let row = widgets::list_row(ui, TestId::indexed("fold-step", number), number, &label, shown == Some(number));
+        if walking && row.clicked() {
+            state.progress = Progress::at(number, folded);
+        }
+    }
+}
+
+/// Previous and Next, which step through the program.
+fn walk_buttons(ui: &mut Ui, state: &mut FoldState, shown: usize, folded: usize) {
     ui.horizontal(|ui| {
         let back = widgets::tool_button(ui, TestId::new("fold-previous"), text::PREVIOUS, false, shown > 0);
         if back.on_hover_text(text::PREVIOUS_TIP).clicked() {
@@ -296,21 +323,6 @@ fn steps(ui: &mut Ui, state: &mut FoldState, plane: &Plane) {
             state.progress = state.progress.next(folded);
         }
     });
-    if widgets::list_row(ui, TestId::indexed("fold-step", 0), 0, text::UNFOLDED, shown == 0).clicked() {
-        state.progress = Progress::at(0, folded);
-    }
-    let failed = plane.fold_failure().map(|failure| failure.step);
-    for (index, step) in program.steps.iter().enumerate() {
-        let name = match step {
-            FoldStep::Crease(_) => text::CREASE,
-            FoldStep::Fold { direction, .. } => text::fold(*direction),
-        };
-        let label = if failed == Some(index) { format!("{name}: {}", text::CANNOT_FOLD) } else { name.to_owned() };
-        let number = index + 1;
-        if widgets::list_row(ui, TestId::indexed("fold-step", number), number, &label, shown == number).clicked() {
-            state.progress = Progress::at(number, folded);
-        }
-    }
 }
 
 fn sheet(ui: &mut Ui, plane: &Plane) {

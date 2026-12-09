@@ -253,6 +253,14 @@ impl Headless {
         self.touch_event(0, TouchPhase::End, last[0]);
     }
 
+    /// The graphics adapter of the last snapshot, such as `NVIDIA GeForce GTX 1650 (Vulkan)`.
+    pub fn adapter(&self) -> Option<String> {
+        self.gpu.as_ref().map(|(gpu, _)| {
+            let info = gpu.adapter_info();
+            format!("{} ({:?})", info.name, info.backend)
+        })
+    }
+
     /// Renders the current state, as the window would show it.
     pub fn snapshot(&mut self) -> Result<RgbaImage, SnapshotError> {
         if self.gpu.is_none() {
