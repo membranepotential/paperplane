@@ -1,0 +1,48 @@
+window 1280x800 pixels
+control view at 280.0 48.0 720.0x680.0
+control step-fold at 496.0 8.0 96.0x32.0
+control step-shape at 592.0 8.0 96.0x32.0
+control step-throw at 688.0 8.0 96.0x32.0
+control app-menu at 1149.8 8.0 118.2x32.0
+control throw-exact at 20.0 95.0 121.3x32.0
+control flight-record at 1012.0 337.0 248.0x168.0
+control throw-series at 12.0 762.0 135.8x32.0
+control throw-again at 652.0 628.0 320.0x32.0
+control replay at 652.0 668.0 65.3x32.0
+control change-plane at 725.3 668.0 131.9x32.0
+text "Paperplane" at 16.0 14.5 size 16 B612 Bold colour #1f2a2eff
+text "1  Fold" at 521.9 16.0 size 13 Proportional colour #1f2a2eff
+text "2  Shape" at 612.9 16.0 size 13 Proportional colour #1f2a2eff
+text "3  Throw" at 708.0 16.0 size 13 B612 Bold colour #edf1e7ff
+text "Classic dart" at 1161.8 16.0 size 13 Proportional colour #1f2a2eff
+text "Throw" at 20.0 68.0 size 16 B612 Bold colour #1f2a2eff
+text "Exact values" at 20.0 103.0 size 13 Proportional colour #1f2a2eff
+text "Move the pointer over the hall to aim. Press and hold to charge, let go to throw." at 20.0 151.0 size 13 Proportional colour #1f2a2eff
+text "Angle" at 20.0 215.0 size 13 Proportional colour #5e6a6bff
+text "10°" at 268.0 215.0 size 13 Monospace colour #1f2a2eff
+text "Direction" at 20.0 255.0 size 13 Proportional colour #5e6a6bff
+text "straight" at 268.0 255.0 size 13 Monospace colour #1f2a2eff
+text "Flight" at 1012.0 68.0 size 16 B612 Bold colour #1f2a2eff
+text "Distance" at 1012.0 103.0 size 13 Proportional colour #5e6a6bff
+text "18.0 m" at 1260.0 103.0 size 13 Monospace colour #1f2a2eff
+text "Time" at 1012.0 143.0 size 13 Proportional colour #5e6a6bff
+text "3.0 s" at 1260.0 143.0 size 13 Monospace colour #1f2a2eff
+text "Speed" at 1012.0 183.0 size 13 Proportional colour #5e6a6bff
+text "6.4 m/s" at 1260.0 183.0 size 13 Monospace colour #1f2a2eff
+text "Angle of attack" at 1012.0 223.0 size 13 Proportional colour #5e6a6bff
+text "5°" at 1260.0 223.0 size 13 Monospace colour #1f2a2eff
+text "stall" at 1114.2 273.0 size 11 Proportional colour #5e6a6bff
+text "Flight record" at 1012.0 310.0 size 16 B612 Bold colour #1f2a2eff
+text "distance, to 20 m" at 1163.3 488.0 size 11 Proportional colour #5e6a6bff
+text "height, to 5 m" at 1016.0 341.0 size 11 Proportional colour #5e6a6bff
+text "Throw it 20 times" at 24.0 770.0 size 13 Proportional colour #1f2a2eff
+text "Press and hold on the hall to throw again." at 12.0 736.0 size 13 Proportional colour #1f2a2eff
+text "18.0 m" at 652.0 517.0 size 28 B612 Bold colour #1f2a2eff
+text "Distance" at 652.0 551.0 size 11 Proportional colour #5e6a6bff
+text "3.0 s" at 774.0 517.0 size 28 B612 Bold colour #1f2a2eff
+text "Time" at 774.0 551.0 size 11 Proportional colour #5e6a6bff
+text "Glided steadily." at 652.0 572.0 size 13 Proportional colour #1f2a2eff
+text "Thrown at 6.1 m/s, 10° up, nose 5° up." at 652.0 596.0 size 13 Proportional colour #5e6a6bff
+text "Throw again" at 774.0 636.0 size 13 Proportional colour #edf1e7ff
+text "Replay" at 664.0 676.0 size 13 Proportional colour #1f2a2eff
+text "Change the plane" at 737.3 676.0 size 13 Proportional colour #1f2a2eff
