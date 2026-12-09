@@ -155,7 +155,16 @@ Shaping uses sliders, one per fold that can open, named by what they do on a pla
 
 ## Throwing
 
-- **Throw controls.** Speed, angle above the horizon, tilt of the nose against the flight direction, bank. A drawn arc previews the first metres of the path without air forces. One filled button: "Throw". Keyboard: Space.
+There are two ways to throw. Both produce the same throw settings (`ThrowParams`), and the player switches between them with one toggle in the throw panel.
+
+- **Aim and hold** (the default, set by the owner on 2026-12-09; it works like the cue in a billiards game). The pointer in the 3D view aims: up and down set the angle above the horizon, left and right the direction across the hall. Pressing starts the throw and holding charges it: a gauge beside the pointer fills from a gentle toss to a hard throw in about 1.2 s and stays full. Letting go throws. The drawn arc and the plane in the hand follow the aim and the charge the whole time, so the player sees the throw before it happens.
+  - The gauge has three marks with plain names (toss, firm throw, hard throw) and shows the speed in m/s.
+  - A harder throw is less exact, as with a real arm: the release gets a small random error in direction and bank that grows with the strength. The result card states the values that were really thrown.
+  - Cancel: Escape, the right mouse button, or dragging onto the "Cancel" field that appears while charging.
+  - Touch: put a finger on the view, drag to aim, lift to throw. The gauge sits above the finger.
+  - Keyboard: hold Space to charge with the last aim, release to throw. Arrow keys move the aim.
+- **Exact.** Sliders with number fields for speed, angle above the horizon, tilt of the nose against the flight direction, and bank; one filled button "Throw". This is the mode for experiments: change one value, throw again, compare. After a throw by aim and hold the fields show the values of that throw, so a good throw can be repeated or changed by a small amount.
+- In both modes a drawn arc previews the first metres of the path without air forces.
 - **Flying.** The camera follows the plane. The flight panel shows distance, time, speed and angle of attack; the angle of attack has a small gauge with the stall angle marked.
 - **Landed.** A result card shows distance and time in large type, one sentence that names what happened, and one tip. Buttons: "Throw again" (same settings, immediately), "Replay", "Change the plane".
 - **What happened.** The program classifies each flight from its trajectory:
