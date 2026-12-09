@@ -3,17 +3,22 @@
 //!
 //! Every step may be illegal and every shape impossible. The engine must then
 //! refuse with an error. What it accepts must be whole paper: the checks are
-//! in [`check_packet`] and [`check_plane`]. The check for paper in the same
-//! place, [`overlapping_panels`], shares no code with the engine's own check.
+//! in [`check_packet`] and [`check_plane`]. Three of them share no code with
+//! the rules of the engine that they watch: [`layer_order_fault`] (the order
+//! of the layers of a packet), [`overlapping_panels`] (paper in the same
+//! place) and [`loose_seam`] (paper that is joined on the sheet stays joined
+//! in space).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use paper_geom::{Angle, DVec2, DVec3, Grammage, Thickness};
+use paper_geom::{Angle, ConvexPolygon, DVec2, DVec3, Grammage, Line2, Thickness};
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngAlgorithm, TestCaseError, TestRng, TestRunner};
 
 use super::{flat_foldability_violation, torn_crease};
+use crate::Facet;
+use crate::split::{Bounds, shared_edge};
 use crate::{
     Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LandmarkKind, LineSpec, MirrorLine, Orientation, Packet,
     Panel, Paper, PaperPoint, PlaneGeometry, Preset, Shape, ShapeError, SheetSize, Step, Up, flaps, fold, fold_step,
@@ -272,10 +277,150 @@ fn check_packet(packet: &Packet) -> Result<(), String> {
     if let Some((a, b)) = torn_crease(packet) {
         return Err(format!("the paper is torn between facets {a} and {b}"));
     }
-    match flat_foldability_violation(packet) {
-        Some(violation) => Err(violation),
+    if let Some(violation) = flat_foldability_violation(packet) {
+        return Err(violation);
+    }
+    match layer_order_fault(packet) {
+        Some(fault) => Err(fault),
         None => Ok(()),
     }
+}
+
+/// Two facets that are joined on the sheet, with the edge that they share
+/// as it lies on the packet.
+struct Seam {
+    /// Positions of the two facets, the lower one first.
+    lower: usize,
+    upper: usize,
+    line: Line2,
+    /// The edge, as positions along `line`.
+    from: f64,
+    to: f64,
+    /// Whether each facet lies on the left of `line`.
+    lower_left: bool,
+    upper_left: bool,
+}
+
+impl Seam {
+    /// True if the paper is folded onto itself here: both facets lie on the
+    /// same side. Else they lie side by side, as one flat piece of paper.
+    fn is_folded(&self) -> bool {
+        self.lower_left == self.upper_left
+    }
+
+    fn holds_between(&self, facet: usize) -> bool {
+        self.lower < facet && facet < self.upper
+    }
+}
+
+fn seams(packet: &Packet, outlines: &[ConvexPolygon]) -> Vec<Seam> {
+    let facets = packet.facets();
+    let bounds: Vec<Bounds> = facets.iter().map(|facet| Bounds::of(&facet.outline)).collect();
+    let mut seams = Vec::new();
+    for lower in 0..facets.len() {
+        for upper in lower + 1..facets.len() {
+            if !bounds[lower].touches(&bounds[upper]) {
+                continue;
+            }
+            let Some((p, q)) = shared_edge(&facets[lower].outline, &facets[upper].outline) else { continue };
+            let placement = &facets[lower].placement;
+            let Some(line) = Line2::through(placement.apply(p), placement.apply(q)) else { continue };
+            // The corner farthest from the line tells the side.
+            let left = |facet: usize| {
+                let distances = outlines[facet].vertices().iter().map(|&corner| line.signed_distance(corner));
+                distances.max_by(|a, b| a.abs().total_cmp(&b.abs())).is_some_and(|farthest| farthest > 0.0)
+            };
+            let (at_p, at_q) = (line.param(placement.apply(p)), line.param(placement.apply(q)));
+            seams.push(Seam {
+                lower,
+                upper,
+                line,
+                from: at_p.min(at_q),
+                to: at_p.max(at_q),
+                lower_left: left(lower),
+                upper_left: left(upper),
+            });
+        }
+    }
+    seams
+}
+
+/// Checks that the order of the facets is one in which paper can lie: no
+/// sheet passes through a fold or through another sheet. The facets of a
+/// packet are listed bottom to top, so the position of a facet is its height.
+///
+/// These are the conditions on the layers of a flat folding, at every crease
+/// and for every two creases on one stretch of the packet:
+/// - paper that runs across a folded crease does not lie between its layers;
+/// - two folded creases on the same side nest, or lie apart;
+/// - flat paper that crosses the line of a folded crease does not lie
+///   between its layers;
+/// - two flat pieces of paper that cross the same line do not cross each other.
+///
+/// The fold rules of the engine (blocked flaps, the order in which moved
+/// flaps land) are meant to keep them; this check shares no code with them.
+fn layer_order_fault(packet: &Packet) -> Option<String> {
+    const ON_THE_LINE: f64 = 1e-7;
+    const SHARED_LENGTH: f64 = 1e-6;
+    let outlines: Vec<ConvexPolygon> = packet.facets().iter().map(Facet::packet_outline).collect();
+    let seams = seams(packet, &outlines);
+    for (index, seam) in seams.iter().enumerate() {
+        if seam.is_folded() {
+            for (facet, outline) in outlines.iter().enumerate().take(seam.upper).skip(seam.lower + 1) {
+                let distance = |&corner: &DVec2| seam.line.signed_distance(corner);
+                let corners = outline.vertices();
+                let crosses = corners.iter().any(|corner| distance(corner) > ON_THE_LINE)
+                    && corners.iter().any(|corner| distance(corner) < -ON_THE_LINE);
+                let shared = outline.line_interval(&seam.line).filter(|_| crosses);
+                if shared.is_some_and(|(enter, exit)| exit.min(seam.to) - enter.max(seam.from) > SHARED_LENGTH) {
+                    return Some(format!(
+                        "facet {facet} runs across the crease between facets {} and {} and lies between them",
+                        seam.lower, seam.upper
+                    ));
+                }
+            }
+        }
+        for other in &seams[index + 1..] {
+            let (p, q) = (other.line.at(other.from), other.line.at(other.to));
+            if seam.line.signed_distance(p).abs() > ON_THE_LINE || seam.line.signed_distance(q).abs() > ON_THE_LINE {
+                continue;
+            }
+            let (at_p, at_q) = (seam.line.param(p), seam.line.param(q));
+            if at_p.max(at_q).min(seam.to) - at_p.min(at_q).max(seam.from) <= SHARED_LENGTH {
+                continue;
+            }
+            // The sides of the other seam, as seen along the line of this one.
+            let turned = seam.line.dir().dot(other.line.dir()) < 0.0;
+            let other_lower_left = other.lower_left != turned;
+            let fault = match (seam.is_folded(), other.is_folded()) {
+                (true, true) => {
+                    let (a, b, c, d) = (seam.lower, seam.upper, other.lower, other.upper);
+                    seam.lower_left == other_lower_left && ((a < c && c < b && b < d) || (c < a && a < d && d < b))
+                }
+                (true, false) => {
+                    seam.holds_between(if other_lower_left == seam.lower_left { other.lower } else { other.upper })
+                }
+                (false, true) => {
+                    other.holds_between(if seam.lower_left == other_lower_left { seam.lower } else { seam.upper })
+                }
+                (false, false) => {
+                    let sides = |lower_left: bool, seam: &Seam| {
+                        if lower_left { (seam.lower, seam.upper) } else { (seam.upper, seam.lower) }
+                    };
+                    let ((left, right), (other_left, other_right)) =
+                        (sides(seam.lower_left, seam), sides(other_lower_left, other));
+                    (left < other_left) != (right < other_right)
+                }
+            };
+            if fault {
+                return Some(format!(
+                    "the layers at the creases between facets {} and {} and between {} and {} pass through each other",
+                    seam.lower, seam.upper, other.lower, other.upper
+                ));
+            }
+        }
+    }
+    None
 }
 
 /// The finest detail of a fold, written out here so that a change of the
@@ -343,10 +488,107 @@ fn check_plane(plane: &PlaneGeometry) -> Result<(), String> {
     if (plane.mass() - paper.mass()).abs() > 1e-12 {
         return Err(format!("the plane weighs {} kg, the sheet {} kg", plane.mass(), paper.mass()));
     }
+    if let Some((a, b, gap)) = loose_seam(plane) {
+        return Err(format!("panels {a} and {b} are joined on the sheet and lie {gap} m apart"));
+    }
     match overlapping_panels(plane) {
         Some((a, b, how)) => Err(format!("panels {a} and {b} {how}")),
         None => Ok(()),
     }
+}
+
+/// Two panels that share an edge on the sheet and do not meet along it in
+/// space, with the distance between the two places of one point of the edge.
+///
+/// Layers that are folded onto each other lie at different heights, so the
+/// two places of a point of their crease are as far apart as the layers:
+/// less than the height of the highest pile of the packet. A fold or bend
+/// turns its flap about one axis at one height. A layer that lies a
+/// distance above or below that axis comes away from the paper it is
+/// joined to by up to twice that distance.
+fn loose_seam(plane: &PlaneGeometry) -> Option<(usize, usize, f64)> {
+    let panels = plane.panels();
+    let piled = panels.iter().map(Panel::stack_rank).max().unwrap_or(0);
+    let limit = 2.0 * (f64::from(piled) + 2.0) * plane.paper().thickness.metres();
+    let reach = |panel: &Panel| {
+        let points = panel.paper_points();
+        let low = points.iter().fold(DVec2::INFINITY, |low, &point| low.min(point));
+        let high = points.iter().fold(DVec2::NEG_INFINITY, |high, &point| high.max(point));
+        (low - DVec2::splat(1e-9), high + DVec2::splat(1e-9))
+    };
+    let reaches: Vec<(DVec2, DVec2)> = panels.iter().map(reach).collect();
+    let edges = |panel: &Panel| {
+        let (on_sheet, in_space) = (panel.paper_points().to_vec(), panel.outline().to_vec());
+        let count = on_sheet.len();
+        (0..count).map(move |i| ((on_sheet[i], on_sheet[(i + 1) % count]), (in_space[i], in_space[(i + 1) % count])))
+    };
+    for (a, first) in panels.iter().enumerate() {
+        for (b, second) in panels.iter().enumerate().skip(a + 1) {
+            let apart =
+                |axis: usize| reaches[a].0[axis] > reaches[b].1[axis] || reaches[b].0[axis] > reaches[a].1[axis];
+            if apart(0) || apart(1) {
+                continue;
+            }
+            for ((p, q), (p_space, q_space)) in edges(first) {
+                let length = p.distance(q);
+                let along = (q - p) / length;
+                for ((r, s), (r_space, s_space)) in edges(second) {
+                    if along.perp_dot(r - p).abs() > 1e-9 || along.perp_dot(s - p).abs() > 1e-9 {
+                        continue;
+                    }
+                    let (at_r, at_s) = (along.dot(r - p), along.dot(s - p));
+                    let (from, to) = (at_r.min(at_s).max(0.0), at_r.max(at_s).min(length));
+                    if to - from < 1e-6 {
+                        continue;
+                    }
+                    for at in [from, to] {
+                        let on_first = p_space + (q_space - p_space) * (at / length);
+                        let on_second = r_space + (s_space - r_space) * ((at - at_r) / (at_s - at_r));
+                        let gap = on_first.distance(on_second);
+                        if gap > limit {
+                            return Some((a, b, gap));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Checks the heights of the panels of a flat packet against the order of
+/// its facets: of two facets that lie on each other, the upper one lies at
+/// least a paper thickness higher. [`overlapping_panels`] cannot see a
+/// wrong order in a flat packet, where no panel stands at an angle.
+fn flat_height_fault(packet: &Packet, flat: &PlaneGeometry) -> Option<String> {
+    let (facets, panels) = (packet.facets(), flat.panels());
+    if facets.len() != panels.len() {
+        return Some(format!("{} panels from {} facets", panels.len(), facets.len()));
+    }
+    let outlines: Vec<ConvexPolygon> = facets.iter().map(Facet::packet_outline).collect();
+    let bounds: Vec<Bounds> = outlines.iter().map(Bounds::of).collect();
+    // All panels are parallel. Which way is up shows at the first two
+    // facets that lie on each other.
+    let normal = panels.first()?.normal();
+    let height = |panel: usize| panels[panel].centroid().dot(normal);
+    let thickness = flat.paper().thickness.metres();
+    let mut up = None;
+    for lower in 0..facets.len() {
+        for upper in lower + 1..facets.len() {
+            if !bounds[lower].overlaps(&bounds[upper]) || !outlines[lower].overlaps(&outlines[upper]) {
+                continue;
+            }
+            let rise = height(upper) - height(lower);
+            let up = *up.get_or_insert(rise.signum());
+            if rise * up < thickness * (1.0 - 1e-6) {
+                return Some(format!(
+                    "facet {upper} lies on facet {lower}, but its panel lies {} m above the other's",
+                    rise * up
+                ));
+            }
+        }
+    }
+    None
 }
 
 /// A panel prepared for [`overlapping_panels`].
@@ -459,6 +701,9 @@ fn largest_move(a: &PlaneGeometry, b: &PlaneGeometry) -> f64 {
 fn check_shape(packet: &Packet, drawn: &Shape, tally: &mut Tally) -> Result<(), String> {
     let flat = shape(packet, &Shape::default()).map_err(|error| format!("the flat packet does not shape: {error}"))?;
     check_plane(&flat).map_err(|why| format!("flat packet: {why}"))?;
+    if let Some(fault) = flat_height_fault(packet, &flat) {
+        return Err(format!("flat packet: {fault}"));
+    }
 
     let plane = match shape(packet, drawn) {
         Ok(plane) => plane,
@@ -708,4 +953,49 @@ fn the_check_for_overlapping_panels_finds_them() {
     // Standing on the edge of the level square, and beside it.
     assert_eq!(found(vec![level(0.0), upright(0.0)]), None);
     assert_eq!(found(vec![level(0.0), upright(0.2)]), None);
+}
+
+#[test]
+fn the_check_of_the_layer_order_finds_a_wrong_order() {
+    let free = |x: f64, y: f64, degrees: f64| LineSpec::Free {
+        point: DVec2::new(x, y),
+        direction: Angle::from_degrees(degrees),
+    };
+    let fold_along = |line: LineSpec| Step::Fold { line, direction: Direction::Valley, flaps: FlapChoice::All };
+    // The sheet folded in half twice: four layers, with two creases on each
+    // other at the second fold, one inside the other.
+    let sheet = Packet::unfolded(Paper::A4_80).unwrap();
+    let half = fold_step(&sheet, &fold_along(free(0.105, 0.0, 90.0))).unwrap();
+    let quarter = fold_step(&half, &fold_along(free(0.21, 0.15, 180.0))).unwrap();
+    assert_eq!(quarter.facets().len(), 4);
+    assert_eq!(layer_order_fault(&quarter), None);
+    // Two neighbouring layers swapped: the two creases now pass through
+    // each other, or a layer lies inside a fold that it runs across.
+    for swap in 0..3 {
+        let mut facets = quarter.facets().to_vec();
+        facets.swap(swap, swap + 1);
+        let wrong = quarter.with_facets(facets);
+        assert!(layer_order_fault(&wrong).is_some(), "layers {swap} and {} swapped", swap + 1);
+        // The paper is still whole and joined, so the other checks on a
+        // packet have nothing to find but the kind of the creases.
+        assert_eq!(torn_crease(&wrong), None);
+    }
+    // The heights of the flat shape follow the order of the facets.
+    let flat = shape(&quarter, &Shape::default()).unwrap();
+    assert_eq!(flat_height_fault(&quarter, &flat), None);
+    let mut panels = flat.panels().to_vec();
+    panels.swap(0, 1);
+    assert!(flat_height_fault(&quarter, &PlaneGeometry::new(*flat.paper(), panels)).is_some());
+}
+
+#[test]
+fn the_check_for_loose_seams_finds_a_panel_out_of_place() {
+    let program = Preset::ClassicDart.program();
+    let plane = shape(&fold(&program).unwrap(), &program.shape).unwrap();
+    assert_eq!(loose_seam(&plane), None);
+    // One panel moved by a centimetre: its creases come apart.
+    let mut panels = plane.panels().to_vec();
+    let moved = panels[3].outline().iter().map(|&corner| corner + DVec3::new(0.0, 0.01, 0.0)).collect();
+    panels[3] = Panel::new(moved, panels[3].paper_points().to_vec(), panels[3].stack_rank()).unwrap();
+    assert!(loose_seam(&PlaneGeometry::new(*plane.paper(), panels)).is_some());
 }
