@@ -1,0 +1,139 @@
+//! The core alone, fed frames by hand: safe-area insets, keyboard zoom, and
+//! the time step. The headless runner's tests cover the rest.
+
+use egui::epaint::MarginF32;
+use egui::{Event, Key, Modifiers, Rect, Vec2};
+use paper_fold::Preset;
+
+use super::*;
+use crate::plane::Origin;
+use crate::probe::{Probe, ProbeCamera};
+
+const PHONE: [u32; 2] = [390, 844];
+/// The notch and the home bar of an iPhone 14, in points.
+const NOTCH: MarginF32 = MarginF32 { left: 0.0, right: 0.0, top: 47.0, bottom: 34.0 };
+
+fn dart() -> Core {
+    Core::new(App::new(Origin::Preset(Preset::ClassicDart)))
+}
+
+fn input(size: [u32; 2], scale: f32, dt: f64, raw: egui::RawInput) -> FrameInput {
+    FrameInput { raw, size: size.map(|side| (side as f32 * scale) as u32), scale, dt, touch: true }
+}
+
+/// Runs one frame and returns its 3D part.
+fn run(core: &mut Core, input: FrameInput) -> SceneFrame {
+    let mut frame = core.frame(input);
+    // No renderer takes the font texture here.
+    frame.ui.textures_delta.clear();
+    frame.scene
+}
+
+/// Runs `count` frames of a phone at `scale` pixels per point with `safe` insets.
+fn frames(core: &mut Core, scale: f32, safe: MarginF32, count: usize) -> SceneFrame {
+    let mut last = None;
+    for _ in 0..count {
+        let raw = egui::RawInput { safe_area_insets: Some(egui::SafeAreaInsets(safe)), ..Default::default() };
+        last = Some(run(core, input(PHONE, scale, 1.0 / 60.0, raw)));
+    }
+    last.expect("at least one frame")
+}
+
+/// Each inset moves the layout once. The shell once took the insets out of
+/// egui's content rectangle, which egui had already shrunk by them, so the
+/// tool row stood two home bars above the edge.
+#[test]
+fn safe_area_insets_are_applied_once() {
+    for scale in [1.0, 3.0] {
+        let (mut plain, mut notched) = (dart(), dart());
+        frames(&mut plain, scale, MarginF32::ZERO, 3);
+        frames(&mut notched, scale, NOTCH, 3);
+        let (plain, notched) = (plain.layout().expect("a frame ran"), notched.layout().expect("a frame ran"));
+        let window = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(390.0, 844.0));
+        assert_eq!(notched.screen, window, "the layout covers the whole window at {scale}");
+        assert_eq!(notched.top_bar.top(), 0.0, "the bar's paper reaches under the notch");
+        assert_eq!(notched.bottom_bar.bottom(), 844.0);
+        assert_eq!(notched.steps.top() - plain.steps.top(), NOTCH.top);
+        assert_eq!(plain.tool_row.bottom() - notched.tool_row.bottom(), NOTCH.bottom);
+        assert_eq!(notched.view.top() - plain.view.top(), NOTCH.top);
+        assert_eq!(plain.view.bottom() - notched.view.bottom(), NOTCH.bottom);
+    }
+}
+
+/// The layout, the scene's view rectangle and the projection a screen gets
+/// describe the same picture: the paper the camera frames appears in the
+/// middle of the free view, where the renderer draws it.
+#[test]
+fn layout_view_rectangle_and_projection_agree_under_insets() {
+    for scale in [1.0, 2.0] {
+        let mut core = dart();
+        let scene = frames(&mut core, scale, NOTCH, 3);
+        let layout = *core.layout().expect("a frame ran");
+        let view = core.controls().get("view").expect("the view is a control").rect;
+        assert_eq!(view, layout.view, "the pointer's view is the layout's");
+
+        // The scene's rectangle is the layout's view as a share of the surface.
+        let size = layout.screen.size();
+        let expected = ViewRect::new(
+            glam::DVec2::new(f64::from(layout.view.left() / size.x), f64::from(layout.view.top() / size.y)),
+            glam::DVec2::new(f64::from(layout.view.right() / size.x), f64::from(layout.view.bottom() / size.y)),
+        )
+        .expect("the view is inside the window");
+        assert_eq!(scene.view_rect, expected);
+
+        // The renderer's own projection puts the camera's target in the
+        // middle of that rectangle, and so does the screen's projection.
+        let aspect = f64::from(size.x / size.y);
+        let ndc = scene.camera.to_ndc_in(scene.camera.target, scene.view_rect, aspect).expect("in front");
+        let rendered = egui::pos2(((ndc.x + 1.0) / 2.0) as f32 * size.x, ((1.0 - ndc.y) / 2.0) as f32 * size.y);
+        let projection = Projection { camera: scene.camera, view_rect: scene.view_rect, screen: layout.screen };
+        let told = projection.to_screen(scene.camera.target).expect("in front");
+        assert!(rendered.distance(layout.view.center()) < 0.5, "{rendered:?} in {:?} at {scale}", layout.view);
+        assert!(told.distance(rendered) < 1e-3, "{told:?} and {rendered:?}");
+
+        // And back: the line of sight through that position passes the target.
+        let ray = projection.ray(told);
+        let along = (scene.camera.target - ray.origin).dot(ray.direction);
+        assert!((ray.origin + ray.direction * along).distance(scene.camera.target) < 1e-6);
+    }
+}
+
+/// Ctrl and plus is egui's shortcut for a larger interface. The layout is
+/// made for the window's real size, so the shortcut is switched off.
+#[test]
+fn the_keyboard_does_not_zoom_the_interface() {
+    let zoom_in = |core: &mut Core| {
+        for key in [Key::Plus, Key::Equals, Key::Minus, Key::Plus, Key::Plus] {
+            for pressed in [true, false] {
+                let modifiers = Modifiers::COMMAND | Modifiers::CTRL;
+                let event = Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+                let raw = egui::RawInput { events: vec![event], ..Default::default() };
+                run(core, input([1280, 800], 1.0, 1.0 / 60.0, raw));
+            }
+        }
+        (core.egui_ctx().zoom_factor(), core.egui_ctx().pixels_per_point(), core.layout().map(|layout| layout.screen))
+    };
+    let mut core = dart();
+    let window = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1280.0, 800.0));
+    assert_eq!(zoom_in(&mut core), (1.0, 1.0, Some(window)));
+
+    // The same keys do zoom where egui's shortcut is on: the test sends
+    // what egui listens for.
+    let mut zooming = dart();
+    zooming.egui_ctx().options_mut(|options| options.zoom_with_keyboard = true);
+    let (zoom, pixels_per_point, _) = zoom_in(&mut zooming);
+    assert!(zoom > 1.0 && pixels_per_point > 1.0, "{zoom} {pixels_per_point}");
+}
+
+/// A screen sees at most `MAX_DT`, and never a time that is not a time.
+#[test]
+fn the_time_step_is_cut_and_cleaned() {
+    let mut app = App::new(Origin::Preset(Preset::ClassicDart));
+    app.open_probe(Probe::new(ProbeCamera::Side));
+    let mut core = Core::new(app);
+    for dt in [0.016, 600.0, -1.0, f64::NAN, f64::INFINITY, 0.05] {
+        run(&mut core, input([1280, 800], 1.0, dt, egui::RawInput::default()));
+    }
+    let seen = &core.app().probe().expect("the probe is open").steps;
+    assert_eq!(seen, &[0.016, MAX_DT, 0.0, 0.0, 0.0, 0.05]);
+}

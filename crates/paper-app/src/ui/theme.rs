@@ -48,9 +48,17 @@ pub fn bold() -> FontFamily {
     FontFamily::Name(BOLD_FAMILY.into())
 }
 
-/// Text style of a flight result: large B612 Mono.
+/// Text style of a flight result: large B612 Bold. The result stands still
+/// once the plane has landed, so it needs no fixed-width digits.
 pub fn result_style() -> TextStyle {
     TextStyle::Name(RESULT_STYLE.into())
+}
+
+/// A number that changes while the player watches, such as the distance
+/// during a flight: B612 Mono, so the digits do not shift sideways. Every
+/// other number is set in B612 Regular, whose digits sit closer (D18 "Type").
+pub fn live_number() -> FontId {
+    FontId::monospace(TEXT_BODY)
 }
 
 const BOLD_FAMILY: &str = "B612 Bold";
@@ -79,9 +87,13 @@ pub const PANEL_SHADOW: Shadow = Shadow { offset: [0, 2], blur: 14, spread: 0, c
 
 /// Below this window width the phone layout is used.
 pub const NARROW_BELOW: f32 = 720.0;
-/// Below this window height a wide layout packs tool row and hint line into one row.
+/// Width of a side panel where the window has room for it.
 pub const SIDE_PANEL_WIDTH: f32 = 272.0;
 pub const SIDE_PANEL_MIN_WIDTH: f32 = 208.0;
+/// A phone held sideways: the sheet beside the view takes this fraction of
+/// the window's width, at most `SIDE_SHEET_MAX_WIDTH`.
+pub const SIDE_SHEET_FRACTION: f32 = 0.42;
+pub const SIDE_SHEET_MAX_WIDTH: f32 = 320.0;
 /// The side panels shrink toward their minimum so the 3D view keeps this much.
 pub const VIEW_MIN_WIDTH: f32 = 360.0;
 /// Width of the three-step control in a wide layout.
@@ -118,9 +130,43 @@ pub const GRID_MAJOR_EVERY: usize = 5;
 pub const CREASE_WIDTH: f32 = 1.5;
 pub const NEWEST_CREASE_WIDTH: f32 = 2.25;
 pub const GUIDE_WIDTH: f32 = 1.0;
-pub const VALLEY_DASH: (f32, f32) = (6.0, 3.0);
-pub const MOUNTAIN_DASHES: [f32; 2] = [6.0, 1.5];
-pub const MOUNTAIN_GAPS: [f32; 2] = [2.5, 2.5];
+/// Each pair is the length of a dash and of the gap after it.
+pub const VALLEY_DASH: [(f32, f32); 1] = [(6.0, 3.0)];
+pub const MOUNTAIN_DASH: [(f32, f32); 2] = [(6.0, 2.5), (1.5, 2.5)];
+/// The most dashes one line is split into. A line that runs toward the
+/// camera can be very long on screen.
+pub const MAX_DASHES: usize = 256;
+
+// Marks and previews on the sheet (D18 "Folding by hand").
+
+/// Radius of the dot on a landmark, and of the larger `MARKER` dot on the
+/// landmark the pointer snaps to.
+pub const LANDMARK_RADIUS: f32 = 3.0;
+pub const SNAP_MARK_RADIUS: f32 = 7.0;
+/// How opaque the ghost of a flap is.
+pub const GHOST_OPACITY: f32 = 0.45;
+/// The round magnified view above a finger: its radius, how much it
+/// enlarges, and how far its centre floats above the finger.
+pub const MAGNIFIER_RADIUS: f32 = 56.0;
+pub const MAGNIFIER_ZOOM: f32 = 2.5;
+pub const MAGNIFIER_LIFT: f32 = 88.0;
+
+// Widgets.
+
+/// A switch: the size of its rail. The knob fills the rail's height.
+pub const SWITCH: Vec2 = Vec2::new(36.0, 20.0);
+/// Height of the rail of a gauge, and of the tick that marks a limit on it.
+pub const GAUGE_RAIL: f32 = 8.0;
+pub const GAUGE_TICK: f32 = 16.0;
+/// Width of a floating card or dialog over the 3D view.
+pub const CARD_WIDTH: f32 = 320.0;
+/// The darkening of everything behind a dialog.
+pub const BACKDROP_DIM: Color32 = Color32::from_rgba_unmultiplied_const(0x1F, 0x2A, 0x2E, 0x80);
+/// A card of the plane gallery: its width and the height of its picture.
+pub const PLANE_CARD_WIDTH: f32 = 224.0;
+pub const PLANE_CARD_PICTURE: f32 = 140.0;
+/// Width of the text beside the time slider, such as "2.4 s of 5.1 s".
+pub const TIME_READOUT_WIDTH: f32 = 112.0;
 
 /// Sizes that depend on the kind of pointer: touch needs 44-point targets.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -130,14 +176,16 @@ pub struct Metrics {
     pub control_height: f32,
     /// Horizontal padding inside buttons.
     pub button_padding: f32,
+    /// The pointer snaps to a landmark within this distance on screen (D18).
+    pub snap_distance: f32,
 }
 
 impl Metrics {
     pub fn new(touch: bool) -> Self {
         if touch {
-            Metrics { touch, control_height: 44.0, button_padding: SPACE_4 }
+            Metrics { touch, control_height: 44.0, button_padding: SPACE_4, snap_distance: 20.0 }
         } else {
-            Metrics { touch, control_height: 32.0, button_padding: SPACE_3 }
+            Metrics { touch, control_height: 32.0, button_padding: SPACE_3, snap_distance: 12.0 }
         }
     }
 
@@ -156,14 +204,26 @@ pub fn scene_colour(colour: Color32) -> paper_render::Colour {
 pub fn apply(ctx: &egui::Context) {
     ctx.set_fonts(fonts());
     ctx.set_theme(Theme::Light);
+    // The layout is made for one size of text. Egui's own zoom on Ctrl with
+    // plus or minus would scale the interface without telling the layout
+    // and push panels off the screen. A browser zooms the page instead,
+    // which reaches the program as a new pixel ratio.
+    ctx.options_mut(|options| {
+        options.zoom_with_keyboard = false;
+        // One pass per frame. Egui may otherwise run a frame's interface a
+        // second time with the same input, to hide a first frame in which a
+        // new window has no size yet. A screen that counts a click or adds
+        // the frame's time step would then do so twice.
+        options.max_passes = std::num::NonZeroUsize::MIN;
+    });
     ctx.style_mut_of(Theme::Light, |style| {
         style.text_styles = [
             (TextStyle::Small, FontId::proportional(TEXT_SMALL)),
             (TextStyle::Body, FontId::proportional(TEXT_BODY)),
             (TextStyle::Button, FontId::proportional(TEXT_BODY)),
             (TextStyle::Heading, FontId::new(TEXT_TITLE, bold())),
-            (TextStyle::Monospace, FontId::monospace(TEXT_BODY)),
-            (result_style(), FontId::monospace(TEXT_RESULT)),
+            (TextStyle::Monospace, live_number()),
+            (result_style(), FontId::new(TEXT_RESULT, bold())),
         ]
         .into();
         style.spacing.item_spacing = Vec2::new(SPACE_2, SPACE_2);

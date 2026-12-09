@@ -1,18 +1,30 @@
-//! The shared parts of every screen (D18): panel, panel title, buttons,
-//! labelled slider, number readout, hint line, graph-paper canvas, tabs, the
-//! three-step control. Screens build from these and do not style egui widgets
-//! themselves. Every control records a test name in the registry.
+//! The shared parts of every screen (D18). Screens build from these and do
+//! not style egui widgets themselves. Every control records a test name in
+//! the registry.
+//!
+//! | Kind | Widgets |
+//! |---|---|
+//! | Surfaces | [`panel`], [`panel_body`], [`bar`], [`row`], [`tool_row`], [`overlay`] |
+//! | Text | [`panel_title`], [`paragraph`], [`note`], [`verdict`], [`hint_line`], [`number_readout`], [`live_readout`], [`result_card`] |
+//! | Buttons | [`primary_button`], [`secondary_button`], [`tool_button`], [`icon_button`], [`menu_button`], [`toggle`] |
+//! | Values | [`labelled_slider`], [`inline_slider`], [`gauge`], [`time_slider`] |
+//! | Lists | [`list_row`], [`menu_item`], [`choice_list`], [`tabs`], [`step_control`], [`plane_card`] |
+//! | Dialogs | [`confirm_dialog`] |
+//! | Drawings | [`graph_paper`] with [`Canvas`], [`axis_labels`], [`paint_mark`], [`paint_ghost`], [`magnifier`] with [`Lens`], and the pens of `ui::pen` |
 
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use egui::accesskit::Role;
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, FontId, Galley, Id, Painter, Pos2, Rect, Response, Sense, Shape, Stroke,
-    StrokeKind, TextStyle, Ui, UiBuilder, Vec2, WidgetInfo,
+    Align2, Color32, CornerRadius, CursorIcon, FontId, Galley, Id, LayerId, Order, Painter, Pos2, Rect, Response,
+    Sense, Shape, Stroke, StrokeKind, TextStyle, Ui, UiBuilder, Vec2, WidgetInfo,
 };
 
+use crate::pictures::PictureState;
+use crate::screen::{GhostTone, MarkKind};
 use crate::state::Step;
+use crate::ui::pen::Pen;
 use crate::ui::registry::{self, TestId};
 use crate::ui::text;
 use crate::ui::theme::{self, Metrics};
@@ -24,22 +36,13 @@ pub fn panel<R>(ui: &mut Ui, name: &'static str, rect: Rect, contents: impl FnOn
     let painter = ui.painter();
     painter.add(theme::PANEL_SHADOW.as_shape(rect, CornerRadius::same(theme::CORNER)));
     painter.rect_filled(rect, CornerRadius::same(theme::CORNER), theme::PAPER);
+    registry::record_surface(ui.ctx(), rect);
     ui.interact(rect, Id::unique(name).with("background"), Sense::click_and_drag());
-    let inner = rect.shrink(theme::SPACE_3);
-    let mut child = ui.new_child(UiBuilder::new().id_salt(name).max_rect(inner));
-    child.set_clip_rect(rect.intersect(ui.clip_rect()));
-    egui::ScrollArea::vertical()
-        .id_salt(name)
-        .auto_shrink([false, false])
-        .show(&mut child, |ui| {
-            ui.set_width(ui.available_width());
-            contents(ui)
-        })
-        .inner
+    panel_body(ui, name, rect.shrink(theme::SPACE_3), contents)
 }
 
 /// Content inside a surface someone else drew, such as the body of the
-/// pull-up sheet: scrolls like a panel's, without background or shadow.
+/// sheet on a phone: scrolls like a panel's, without background or shadow.
 pub fn panel_body<R>(ui: &mut Ui, name: &'static str, rect: Rect, contents: impl FnOnce(&mut Ui) -> R) -> R {
     let mut child = ui.new_child(UiBuilder::new().id_salt(name).max_rect(rect));
     child.set_clip_rect(rect.intersect(ui.clip_rect()));
@@ -74,83 +77,67 @@ pub fn tool_gap(ui: &mut Ui) {
     ui.add_space(theme::SPACE_4);
 }
 
-/// A slider for the tool row: label, slider and value in one line.
-pub fn inline_slider(
-    ui: &mut Ui,
-    id: TestId,
-    label: &str,
-    value: &mut f64,
-    range: RangeInclusive<f64>,
-    unit: Unit,
-) -> Response {
-    let height = metrics(ui).control_height;
-    ui.label(egui::RichText::new(label).color(theme::PENCIL));
-    let response = ui
-        .scope(|ui| {
-            ui.spacing_mut().slider_width = theme::INLINE_SLIDER_WIDTH;
-            ui.spacing_mut().interact_size.y = height;
-            ui.add(egui::Slider::new(value, range).show_value(false))
-        })
-        .inner;
-    let response = response.on_hover_cursor(CursorIcon::PointingHand);
-    let readout = unit.format(*value);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(theme::READOUT_WIDTH, height), Sense::hover());
-    ui.painter().text(
-        rect.right_center(),
-        Align2::RIGHT_CENTER,
-        readout,
-        FontId::monospace(theme::TEXT_BODY),
-        theme::INK,
-    );
-    paint_focus(ui, &response);
-    registry::record(ui, id, &response, true);
-    ui.add_space(theme::SPACE_3);
-    response
-}
-
-/// A crease in a drawing, in the line convention of origami diagrams:
-/// valley dashed blue, mountain dash-dot red, guide thin pencil (D18).
-pub fn crease_line(painter: &Painter, from: Pos2, to: Pos2, kind: paper_fold::CreaseKind) {
-    use paper_fold::CreaseKind;
-    let path = [from, to];
-    match kind {
-        CreaseKind::Valley => {
-            let stroke = Stroke::new(theme::CREASE_WIDTH, theme::VALLEY);
-            painter.extend(Shape::dashed_line(&path, stroke, theme::VALLEY_DASH.0, theme::VALLEY_DASH.1));
-        }
-        CreaseKind::Mountain => {
-            let stroke = Stroke::new(theme::CREASE_WIDTH, theme::MOUNTAIN);
-            painter.extend(Shape::dashed_line_with_offset(
-                &path,
-                stroke,
-                &theme::MOUNTAIN_DASHES,
-                &theme::MOUNTAIN_GAPS,
-                0.0,
-            ));
-        }
-        CreaseKind::Guide => {
-            painter.line_segment(path, Stroke::new(theme::GUIDE_WIDTH, theme::PENCIL));
-        }
-    }
-}
-
 /// A strip of paper along an edge of the window, such as the top bar. Like a
 /// panel, but its content is laid out by the caller, without scrolling.
 pub fn bar(ui: &mut Ui, name: &'static str, rect: Rect) {
     let painter = ui.painter();
     painter.add(theme::PANEL_SHADOW.as_shape(rect, CornerRadius::ZERO));
     painter.rect_filled(rect, CornerRadius::ZERO, theme::PAPER);
+    registry::record_surface(ui.ctx(), rect);
     ui.interact(rect, Id::unique(name).with("background"), Sense::click_and_drag());
 }
 
 /// A child `Ui` that fills `rect`, laid out left to right and centred
-/// vertically: the content of a bar.
+/// vertically: the content of a bar, or of a screen's place in the top bar.
 pub fn row<R>(ui: &mut Ui, name: &'static str, rect: Rect, contents: impl FnOnce(&mut Ui) -> R) -> R {
     let mut child = ui.new_child(
         UiBuilder::new().id_salt(name).max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     child.set_clip_rect(rect.intersect(ui.clip_rect()));
+    child.spacing_mut().item_spacing.x = theme::SPACE_1;
     contents(&mut child)
+}
+
+/// A card of paper that floats over the 3D view, such as the result of a
+/// flight: placed at `anchor` of `within`, as high as its content. It takes
+/// the pointer from the view behind it.
+pub fn overlay<R>(
+    ui: &mut Ui,
+    name: &'static str,
+    within: Rect,
+    anchor: Align2,
+    contents: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let room = within.shrink(theme::SPACE_4);
+    let width = theme::CARD_WIDTH.min(room.width() - 2.0 * theme::SPACE_3).max(0.0);
+    let shown = floating(name, Order::Middle)
+        .pivot(anchor)
+        .fixed_pos(anchor.pos_in_rect(&room))
+        .constrain_to(within)
+        .show(ui.ctx(), |ui| {
+            paper_frame().show(ui, |ui| {
+                ui.set_width(width);
+                contents(ui)
+            })
+        });
+    registry::record_surface(ui.ctx(), shown.response.rect);
+    shown.inner.inner
+}
+
+/// An area that floats over the screen. It senses the pointer, so a drag on
+/// it does not turn the view behind it, and it is there at once: D18 has
+/// no fades.
+fn floating(name: &'static str, order: Order) -> egui::Area {
+    egui::Area::new(Id::unique(name)).order(order).sense(Sense::click_and_drag()).fade_in(false)
+}
+
+/// The frame of everything that floats: paper with a soft shadow.
+fn paper_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(theme::PAPER)
+        .shadow(theme::PANEL_SHADOW)
+        .corner_radius(CornerRadius::same(theme::CORNER))
+        .inner_margin(theme::SPACE_3)
 }
 
 /// The title of a panel or of a section in it.
@@ -166,9 +153,21 @@ pub fn separator(ui: &mut Ui) {
     ui.painter().hline(rect.x_range(), y, Stroke::new(theme::HAIRLINE, theme::GRID));
 }
 
+/// A paragraph of body text.
+pub fn paragraph(ui: &mut Ui, text: &str) {
+    ui.add(egui::Label::new(egui::RichText::new(text).color(theme::INK)).wrap());
+}
+
 /// A line of secondary text.
 pub fn note(ui: &mut Ui, text: &str) {
     ui.add(egui::Label::new(egui::RichText::new(text).color(theme::PENCIL)).wrap());
+}
+
+/// A one-sentence judgement in bold, such as "Nose-heavy: will dive" under
+/// the balance drawing. A problem is written in `mountain` red.
+pub fn verdict(ui: &mut Ui, text: &str, tone: Tone) {
+    let text = egui::RichText::new(text).family(theme::bold()).color(tone.colour());
+    ui.add(egui::Label::new(text).wrap());
 }
 
 /// The filled button of a screen's main action, such as "Throw".
@@ -178,18 +177,79 @@ pub fn primary_button(ui: &mut Ui, id: TestId, label: &str, enabled: bool) -> Re
     button(ui, id, label, Look::Primary, enabled, Vec2::new(width, metrics.control_height))
 }
 
+/// An outlined button as wide as its panel, for the actions beside the main
+/// one, such as "Replay".
+pub fn secondary_button(ui: &mut Ui, id: TestId, label: &str, enabled: bool) -> Response {
+    let metrics = metrics(ui);
+    let width = ui.available_width();
+    button(ui, id, label, Look::Tool { selected: false }, enabled, Vec2::new(width, metrics.control_height))
+}
+
 /// A button of the tool row. `selected` marks the active tool.
 pub fn tool_button(ui: &mut Ui, id: TestId, label: &str, selected: bool, enabled: bool) -> Response {
     let height = metrics(ui).control_height;
     button(ui, id, label, Look::Tool { selected }, enabled, Vec2::new(0.0, height))
 }
 
-/// One row of a list, such as a fold step. `number` is shown in mono on the left.
+/// A square button that shows only an icon, such as undo in the top bar.
+/// `name` is its tooltip and its accessible name.
+pub fn icon_button(ui: &mut Ui, id: TestId, icon: Icon, name: &str, enabled: bool) -> Response {
+    let side = metrics(ui).control_height;
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), sense);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
+    let response = response.on_hover_text(name);
+    let response = if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let active = enabled && (response.hovered() || response.is_pointer_button_down_on());
+        painter.rect_filled(rect, CornerRadius::same(theme::CORNER), if active { theme::GRID } else { theme::PAPER });
+        let colour = if enabled { theme::INK } else { theme::PENCIL };
+        paint_icon(painter, Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON)), icon, colour);
+        paint_focus(ui, &response);
+    }
+    registry::record(ui, id, &response, enabled);
+    response
+}
+
+/// A switch with its label, such as "Force arrows". A click flips `on`.
+pub fn toggle(ui: &mut Ui, id: TestId, label: &str, on: &mut bool) -> Response {
+    let height = metrics(ui).control_height;
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(theme::TEXT_BODY), theme::INK);
+    let size = Vec2::new(galley.size().x + theme::SPACE_2 + theme::SWITCH.x, height);
+    let (rect, mut response) = ui.allocate_exact_size(size, Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    let state = *on;
+    response.widget_info(|| WidgetInfo::selected(Role::Switch, true, state, label));
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let top = rect.center().y - galley.size().y / 2.0;
+        painter.galley(Pos2::new(rect.left(), top), galley, theme::INK);
+        let rail =
+            Rect::from_center_size(Pos2::new(rect.right() - theme::SWITCH.x / 2.0, rect.center().y), theme::SWITCH);
+        let radius = rail.height() / 2.0;
+        // The knob slides; where it stands says the state without colour.
+        let travel = ui.ctx().animate_bool(response.id, state);
+        let fill = if state { theme::VALLEY } else { theme::GRID };
+        painter.rect(rail, radius, fill, Stroke::new(theme::HAIRLINE, theme::INK), StrokeKind::Inside);
+        let knob = Pos2::new(egui::lerp((rail.left() + radius)..=(rail.right() - radius), travel), rail.center().y);
+        painter.circle(knob, radius - 2.0 * theme::HAIRLINE, theme::PAPER, Stroke::new(theme::HAIRLINE, theme::INK));
+        paint_focus(ui, &response);
+    }
+    registry::record(ui, id, &response, true);
+    response
+}
+
+/// One row of a list, such as a fold step, with its number on the left.
 pub fn list_row(ui: &mut Ui, id: TestId, number: usize, label: &str, selected: bool) -> Response {
     let metrics = metrics(ui);
     let width = ui.available_width();
     let number = format!("{number}");
-    let number_galley = ui.painter().layout_no_wrap(number, FontId::monospace(theme::TEXT_BODY), theme::PENCIL);
+    let number_galley = ui.painter().layout_no_wrap(number, FontId::proportional(theme::TEXT_BODY), theme::PENCIL);
     let indent = theme::SPACE_6;
     let label_galley = ui.painter().layout(
         label.to_owned(),
@@ -220,7 +280,7 @@ pub fn list_row(ui: &mut Ui, id: TestId, number: usize, label: &str, selected: b
     response
 }
 
-/// A label, the value with its unit in mono, and the slider below.
+/// A label, the value with its unit, and the slider below.
 pub fn labelled_slider(
     ui: &mut Ui,
     id: TestId,
@@ -244,32 +304,183 @@ pub fn labelled_slider(
     response
 }
 
-/// A label on the left and a number with its unit on the right, in mono so
-/// that changing digits do not shift (D18).
+/// A slider for the tool row: label, slider and value in one line.
+pub fn inline_slider(
+    ui: &mut Ui,
+    id: TestId,
+    label: &str,
+    value: &mut f64,
+    range: RangeInclusive<f64>,
+    unit: Unit,
+) -> Response {
+    let height = metrics(ui).control_height;
+    ui.label(egui::RichText::new(label).color(theme::PENCIL));
+    let response = ui
+        .scope(|ui| {
+            ui.spacing_mut().slider_width = theme::INLINE_SLIDER_WIDTH;
+            ui.spacing_mut().interact_size.y = height;
+            ui.add(egui::Slider::new(value, range).show_value(false))
+        })
+        .inner;
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    let readout = unit.format(*value);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(theme::READOUT_WIDTH, height), Sense::hover());
+    ui.painter().text(
+        rect.right_center(),
+        Align2::RIGHT_CENTER,
+        readout,
+        FontId::proportional(theme::TEXT_BODY),
+        theme::INK,
+    );
+    paint_focus(ui, &response);
+    registry::record(ui, id, &response, true);
+    ui.add_space(theme::SPACE_3);
+    response
+}
+
+/// A label on the left and a value with its unit on the right, for a value
+/// that stands still, such as the mass of the sheet.
 pub fn number_readout(ui: &mut Ui, label: &str, value: &str) {
+    readout(ui, label, value, FontId::proportional(theme::TEXT_BODY));
+}
+
+/// [`number_readout`] for a number that changes while the player watches,
+/// such as the distance during a flight: set in B612 Mono, so the digits do
+/// not shift sideways (D18 "Type").
+pub fn live_readout(ui: &mut Ui, label: &str, value: &str) {
+    readout(ui, label, value, theme::live_number());
+}
+
+fn readout(ui: &mut Ui, label: &str, value: &str, font: FontId) {
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new(label).color(theme::PENCIL));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(egui::RichText::new(value).monospace().color(theme::INK));
+            ui.label(egui::RichText::new(value).font(font).color(theme::INK));
         });
     });
 }
 
-/// Whether a hint is ordinary guidance or explains a problem.
+/// A live value on a scale, such as the angle of attack during a flight,
+/// with a `limit` marked on the scale and named, such as the stall angle.
+/// Beyond the limit the bar turns `mountain` red.
+pub fn gauge(ui: &mut Ui, label: &str, value: f64, range: RangeInclusive<f64>, unit: Unit, limit: Option<(f64, &str)>) {
+    live_readout(ui, label, &unit.format(value));
+    let height = theme::GAUGE_TICK + theme::TEXT_SMALL + theme::SPACE_1;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+    response.widget_info(|| WidgetInfo::slider(false, value, label));
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let painter = ui.painter();
+    let span = (range.end() - range.start()).max(f64::EPSILON);
+    let x_of = |v: f64| rect.left() + rect.width() * ((v - range.start()) / span).clamp(0.0, 1.0) as f32;
+    let rail = Rect::from_min_size(
+        Pos2::new(rect.left(), rect.top() + (theme::GAUGE_TICK - theme::GAUGE_RAIL) / 2.0),
+        Vec2::new(rect.width(), theme::GAUGE_RAIL),
+    );
+    let corner = CornerRadius::same(theme::CORNER);
+    painter.rect_filled(rail, corner, theme::GRID);
+    let beyond = limit.is_some_and(|(limit, _)| value > limit);
+    let filled = Rect::from_min_max(rail.min, Pos2::new(x_of(value), rail.bottom()));
+    painter.rect_filled(filled, corner, if beyond { theme::MOUNTAIN } else { theme::VALLEY });
+    if let Some((limit, name)) = limit {
+        let x = painter.round_to_pixel_center(x_of(limit));
+        painter.vline(x, rect.top()..=(rect.top() + theme::GAUGE_TICK), Stroke::new(theme::ICON_STROKE, theme::INK));
+        let anchor = if x > rect.center().x { Align2::RIGHT_TOP } else { Align2::LEFT_TOP };
+        let at = Pos2::new(x, rect.top() + theme::GAUGE_TICK + theme::SPACE_1 / 2.0);
+        painter.text(at, anchor, name, FontId::proportional(theme::TEXT_SMALL), theme::PENCIL);
+    }
+}
+
+/// What the player did with a [`time_slider`] in this frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TimeSlider {
+    /// Play or pause was pressed: the screen flips its `playing`.
+    pub toggled: bool,
+    /// The player moved the slider; `time` holds the new moment.
+    pub scrubbed: bool,
+}
+
+/// The replay bar (D18 "Replay"): play or pause, a slider over the time of a
+/// flight, and "2.4 s of 5.1 s". It fills `rect`, usually the tool row.
+/// Test names: `<name>` for the slider and `<name>-play` for the button.
+pub fn time_slider(
+    ui: &mut Ui,
+    name: &'static str,
+    rect: Rect,
+    playing: bool,
+    time: &mut f64,
+    duration: f64,
+) -> TimeSlider {
+    let metrics = metrics(ui);
+    row(ui, name, rect, |ui| {
+        ui.spacing_mut().item_spacing.x = theme::SPACE_2;
+        let (icon, label) = if playing { (Icon::Pause, text::PAUSE) } else { (Icon::Play, text::PLAY) };
+        let toggled = icon_button(ui, TestId::prefixed(name, "play"), icon, label, duration > 0.0).clicked();
+        let slider_width = (ui.available_width() - theme::TIME_READOUT_WIDTH - theme::SPACE_2).max(theme::SPACE_6);
+        let response = ui
+            .scope(|ui| {
+                ui.spacing_mut().slider_width = slider_width;
+                ui.spacing_mut().interact_size.y = metrics.control_height;
+                ui.add(egui::Slider::new(time, 0.0..=duration.max(0.0)).show_value(false))
+            })
+            .inner;
+        let response = response.on_hover_cursor(CursorIcon::PointingHand);
+        paint_focus(ui, &response);
+        registry::record(ui, TestId::new(name), &response, true);
+        let (readout, _) =
+            ui.allocate_exact_size(Vec2::new(theme::TIME_READOUT_WIDTH, metrics.control_height), Sense::hover());
+        ui.painter().text(
+            readout.right_center(),
+            Align2::RIGHT_CENTER,
+            text::time_of(*time, duration),
+            theme::live_number(),
+            theme::INK,
+        );
+        TimeSlider { toggled, scrubbed: response.changed() }
+    })
+}
+
+/// The result of a flight (D18 "Landed"): each value in large type over its
+/// label, one sentence that names what happened, and a tip if there is one.
+/// Put it into an [`overlay`] or a panel and add the buttons below it.
+pub fn result_card(ui: &mut Ui, values: &[(&str, &str)], sentence: &str, tip: Option<&str>) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = theme::SPACE_6;
+        for (label, value) in values {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ui.label(egui::RichText::new(*value).text_style(theme::result_style()).color(theme::INK));
+                ui.label(egui::RichText::new(*label).text_style(TextStyle::Small).color(theme::PENCIL));
+            });
+        }
+    });
+    paragraph(ui, sentence);
+    if let Some(tip) = tip {
+        note(ui, tip);
+    }
+}
+
+/// Whether a text is ordinary guidance or explains a problem.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
     Guide,
     Problem,
 }
 
-/// The one line of hint text above or beside the tool row. Long text wraps
-/// to a second line rather than being cut off.
+impl Tone {
+    fn colour(self) -> Color32 {
+        match self {
+            Tone::Guide => theme::INK,
+            Tone::Problem => theme::MOUNTAIN,
+        }
+    }
+}
+
+/// The one line of hint text above the tool row, cut with an ellipsis: a
+/// second line would run into the tools.
 pub fn hint_line(ui: &mut Ui, rect: Rect, text: &str, tone: Tone) {
-    let colour = match tone {
-        Tone::Guide => theme::INK,
-        Tone::Problem => theme::MOUNTAIN,
-    };
-    // One line, cut with an ellipsis: a second line would run into the tools.
+    let colour = tone.colour();
     let mut job =
         egui::text::LayoutJob::simple_singleline(text.to_owned(), FontId::proportional(theme::TEXT_BODY), colour);
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width());
@@ -278,12 +489,16 @@ pub fn hint_line(ui: &mut Ui, rect: Rect, text: &str, tone: Tone) {
     ui.painter().with_clip_rect(rect).galley(Pos2::new(rect.left(), top), galley, colour);
 }
 
-/// A drawing surface of graph paper (D18): the crease pattern and the flight
-/// record are drawn on it.
+/// A drawing surface of graph paper (D18): the crease pattern, the balance
+/// drawing and the flight record are drawn on it, with the pens of
+/// `ui::pen` and [`paint_mark`].
 pub struct Canvas {
     pub rect: Rect,
     /// Clipped to `rect`.
     pub painter: Painter,
+    /// Clicks and hover on the drawing, for example to select the step of
+    /// the crease under the pointer.
+    pub response: Response,
 }
 
 impl std::fmt::Debug for Canvas {
@@ -292,8 +507,16 @@ impl std::fmt::Debug for Canvas {
     }
 }
 
+impl Canvas {
+    /// A small label on the drawing, such as the name of a mark. `anchor`
+    /// says which corner of the text sits at `at`.
+    pub fn label(&self, at: Pos2, anchor: Align2, text: &str) {
+        self.painter.text(at, anchor, text, FontId::proportional(theme::TEXT_SMALL), theme::PENCIL);
+    }
+}
+
 pub fn graph_paper(ui: &mut Ui, height: f32) -> Canvas {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::click());
     let painter = ui.painter().with_clip_rect(rect);
     painter.rect_filled(rect, CornerRadius::ZERO, theme::PAPER);
     let minor = Stroke::new(theme::HAIRLINE, theme::GRID.gamma_multiply(theme::GRID_MINOR_OPACITY));
@@ -311,18 +534,180 @@ pub fn graph_paper(ui: &mut Ui, height: f32) -> Canvas {
         painter.hline(rect.x_range(), y, stroke);
     }
     painter.rect_stroke(rect, CornerRadius::ZERO, Stroke::new(theme::HAIRLINE, theme::GRID), StrokeKind::Inside);
-    Canvas { rect, painter }
+    Canvas { rect, painter, response }
 }
 
 /// Names of the axes of a drawing: across along the bottom, up at the top left.
 pub fn axis_labels(canvas: &Canvas, across: &str, up: &str) {
-    let font = FontId::proportional(theme::TEXT_SMALL);
     let inset = Vec2::splat(theme::SPACE_1);
-    canvas.painter.text(canvas.rect.right_bottom() - inset, Align2::RIGHT_BOTTOM, across, font.clone(), theme::PENCIL);
-    canvas.painter.text(canvas.rect.left_top() + inset, Align2::LEFT_TOP, up, font, theme::PENCIL);
+    canvas.label(canvas.rect.right_bottom() - inset, Align2::RIGHT_BOTTOM, across);
+    canvas.label(canvas.rect.left_top() + inset, Align2::LEFT_TOP, up);
 }
 
-/// A tab of a pull-up sheet: something with a label and a test name.
+/// A dot on a point of a drawing or of the sheet in the 3D view: a small ink
+/// dot on a landmark, a `marker` dot ringed in ink on the snap target (D18).
+pub fn paint_mark(painter: &Painter, at: Pos2, kind: MarkKind) {
+    match kind {
+        MarkKind::Landmark => {
+            painter.circle(at, theme::LANDMARK_RADIUS, theme::PAPER, Stroke::new(theme::ICON_STROKE, theme::INK));
+        }
+        MarkKind::SnapTarget => {
+            painter.circle(at, theme::SNAP_MARK_RADIUS, theme::MARKER, Stroke::new(theme::ICON_STROKE, theme::INK));
+            painter.circle_filled(at, theme::LANDMARK_RADIUS / 2.0, theme::INK);
+        }
+    }
+}
+
+/// One piece of a flap's ghost: a see-through sheet with an outline.
+/// `outline` must be convex.
+pub fn paint_ghost(painter: &Painter, outline: Vec<Pos2>, tone: GhostTone) {
+    let (fill, pen) = match tone {
+        GhostTone::Allowed => (theme::PAPER, Pen::INK),
+        GhostTone::Refused => (theme::MOUNTAIN, Pen::PROBLEM),
+    };
+    painter.add(Shape::convex_polygon(outline, fill.gamma_multiply(theme::GHOST_OPACITY), pen.stroke()));
+}
+
+/// The round magnified view above a finger (D18): while a finger drags a
+/// landmark, the finger hides the point, so the screen draws the sheet
+/// around the point again, enlarged, in this lens.
+///
+/// `focus` is the point under the finger and `within` the rectangle the
+/// lens must stay in, usually `frame.view.rect`. The lens is empty paper
+/// with a cross on the focus; the screen draws into it with the methods of
+/// [`Lens`], giving positions as they are in the view.
+pub fn magnifier(ui: &Ui, name: &'static str, focus: Pos2, within: Rect) -> Lens {
+    let radius = theme::MAGNIFIER_RADIUS;
+    let centre = lens_centre(focus, within);
+    let painter = ui.ctx().layer_painter(LayerId::new(Order::Tooltip, Id::unique(name)));
+    let bounds = Rect::from_center_size(centre, Vec2::splat(2.0 * radius));
+    painter.add(theme::PANEL_SHADOW.as_shape(bounds, CornerRadius::same(radius as u8)));
+    painter.circle_filled(centre, radius, theme::PAPER);
+    let lens = Lens { painter, centre, focus };
+    let arm = Vec2::splat(theme::LANDMARK_RADIUS * 2.0);
+    for arm in [Vec2::new(arm.x, 0.0), Vec2::new(0.0, arm.y)] {
+        lens.painter.line_segment([centre - arm, centre + arm], Pen::PENCIL.stroke());
+    }
+    lens.painter.circle_stroke(centre, radius, Stroke::new(theme::ICON_STROKE, theme::INK));
+    lens
+}
+
+/// Where the lens stands: above the finger, or beside it where the view
+/// leaves no room above.
+fn lens_centre(focus: Pos2, within: Rect) -> Pos2 {
+    let (radius, lift) = (theme::MAGNIFIER_RADIUS, theme::MAGNIFIER_LIFT);
+    let room = within.shrink(radius);
+    let above = focus - Vec2::new(0.0, lift);
+    if above.y >= room.top() {
+        return Pos2::new(above.x.clamp(room.left(), room.right().max(room.left())), above.y);
+    }
+    let side = if focus.x - lift >= room.left() { -lift } else { lift };
+    Pos2::new(focus.x + side, focus.y.max(room.top()))
+}
+
+/// The inside of a [`magnifier`]. Positions are given as they are in the
+/// view; the lens enlarges them around its focus and cuts everything at its
+/// rim.
+pub struct Lens {
+    painter: Painter,
+    centre: Pos2,
+    focus: Pos2,
+}
+
+impl std::fmt::Debug for Lens {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Lens").field("centre", &self.centre).field("focus", &self.focus).finish_non_exhaustive()
+    }
+}
+
+impl Lens {
+    /// The middle of the lens on screen.
+    pub fn centre(&self) -> Pos2 {
+        self.centre
+    }
+
+    fn enlarge(&self, at: Pos2) -> Pos2 {
+        self.centre + (at - self.focus) * theme::MAGNIFIER_ZOOM
+    }
+
+    /// A line of the sheet: an edge, a crease, the fold line being made.
+    pub fn line(&self, from: Pos2, to: Pos2, pen: Pen) {
+        let rim = theme::MAGNIFIER_RADIUS - theme::ICON_STROKE;
+        if let Some((from, to)) = clip_to_circle(self.enlarge(from), self.enlarge(to), self.centre, rim) {
+            pen.paint(&self.painter, &[from, to]);
+        }
+    }
+
+    /// A landmark or the snap target.
+    pub fn mark(&self, at: Pos2, kind: MarkKind) {
+        let at = self.enlarge(at);
+        if at.distance(self.centre) <= theme::MAGNIFIER_RADIUS - theme::SNAP_MARK_RADIUS {
+            paint_mark(&self.painter, at, kind);
+        }
+    }
+
+    /// A piece of a flap's ghost. `outline` must be convex.
+    pub fn ghost(&self, outline: &[Pos2], tone: GhostTone) {
+        let rim = theme::MAGNIFIER_RADIUS - theme::ICON_STROKE;
+        let enlarged: Vec<Pos2> = outline.iter().map(|&at| self.enlarge(at)).collect();
+        let cut = clip_polygon_to_circle(enlarged, self.centre, rim);
+        if cut.len() >= 3 {
+            paint_ghost(&self.painter, cut, tone);
+        }
+    }
+}
+
+/// The part of the segment from `from` to `to` inside the circle.
+fn clip_to_circle(from: Pos2, to: Pos2, centre: Pos2, radius: f32) -> Option<(Pos2, Pos2)> {
+    let (along, offset) = (to - from, from - centre);
+    let a = along.length_sq();
+    if a <= f32::EPSILON {
+        return (offset.length() <= radius).then_some((from, to));
+    }
+    let b = 2.0 * offset.dot(along);
+    let c = offset.length_sq() - radius * radius;
+    let discriminant = b * b - 4.0 * a * c;
+    if discriminant < 0.0 {
+        // The whole line passes beside the circle.
+        return None;
+    }
+    let root = discriminant.sqrt();
+    let (enter, leave) = (((-b - root) / (2.0 * a)).max(0.0), ((-b + root) / (2.0 * a)).min(1.0));
+    (enter < leave).then(|| (from + along * enter, from + along * leave))
+}
+
+/// How many corners stand in for the rim when a polygon is cut at it.
+const RIM_CORNERS: usize = 32;
+
+/// The part of a polygon inside the circle, the rim taken as a polygon of
+/// [`RIM_CORNERS`] corners (Sutherland–Hodgman clipping).
+fn clip_polygon_to_circle(polygon: Vec<Pos2>, centre: Pos2, radius: f32) -> Vec<Pos2> {
+    let corner = |i: usize| {
+        let angle = std::f32::consts::TAU * i as f32 / RIM_CORNERS as f32;
+        centre + radius * Vec2::angled(angle)
+    };
+    (0..RIM_CORNERS).fold(polygon, |polygon, i| {
+        let (a, b) = (corner(i), corner(i + 1));
+        // Positive on the inner side of the rim's edge from a to b.
+        let side = |p: Pos2| (b - a).x * (p - a).y - (b - a).y * (p - a).x;
+        let mut kept = Vec::with_capacity(polygon.len() + 1);
+        for (index, &current) in polygon.iter().enumerate() {
+            let previous = polygon[(index + polygon.len() - 1) % polygon.len()];
+            let (inside, was_inside) = (side(current) >= 0.0, side(previous) >= 0.0);
+            if inside != was_inside {
+                let t = side(previous) / (side(previous) - side(current));
+                kept.push(previous + (current - previous) * t);
+            }
+            if inside {
+                kept.push(current);
+            }
+        }
+        kept
+    })
+}
+
+/// A tab of the sheet that holds the panels on a phone: something with a
+/// label and a test name.
 pub trait Tab: Copy + Eq + 'static {
     const ALL: &'static [Self];
     fn label(self) -> &'static str;
@@ -366,17 +751,28 @@ pub fn tabs<T: Tab>(ui: &mut Ui, rect: Rect, current: T) -> Option<T> {
     clicked
 }
 
-/// The three steps as one control (D18): Fold, Shape, Throw. `blocked` says
-/// why Throw cannot be entered, if it cannot. Returns the step clicked.
-pub fn step_control(ui: &mut Ui, rect: Rect, current: Step, blocked: Option<&str>) -> Option<Step> {
+/// The three steps as one control (D18): Fold, Shape, Throw. `current` is
+/// the open step, if one is open. `blocked` says why Throw cannot be
+/// entered, if it cannot. Returns the step clicked.
+pub fn step_control(ui: &mut Ui, rect: Rect, current: Option<Step>, blocked: Option<&str>) -> Option<Step> {
     let width = rect.width() / Step::ALL.len() as f32;
     let mut clicked = None;
     let painter = ui.painter().clone();
     painter.rect_filled(rect, CornerRadius::same(theme::CORNER), theme::PAPER);
+    // "1  Fold" where every cell has room for it in bold, "Fold" where the
+    // screen's buttons leave the steps less of a phone's top bar.
+    let label = |i: usize, step: Step, numbered: bool| match numbered {
+        true => format!("{}  {}", i + 1, text::step_label(step)),
+        false => text::step_label(step).to_owned(),
+    };
+    let numbered = Step::ALL.iter().enumerate().all(|(i, &step)| {
+        let bold = FontId::new(theme::TEXT_BODY, theme::bold());
+        painter.layout_no_wrap(label(i, step, true), bold, theme::INK).size().x + theme::SPACE_2 <= width
+    });
     for (i, &step) in Step::ALL.iter().enumerate() {
         let cell = Rect::from_min_size(rect.min + Vec2::new(i as f32 * width, 0.0), Vec2::new(width, rect.height()));
         let enabled = step != Step::Throw || blocked.is_none();
-        let selected = step == current;
+        let selected = Some(step) == current;
         let id = Id::unique("step").with(step.test_id().as_str());
         let sense = if enabled { Sense::click() } else { Sense::hover() };
         let response = ui.interact(cell, id, sense);
@@ -399,8 +795,8 @@ pub fn step_control(ui: &mut Ui, rect: Rect, current: Step, blocked: Option<&str
         } else {
             FontId::proportional(theme::TEXT_BODY)
         };
-        let label = format!("{}  {}", i + 1, text::step_label(step));
-        painter.text(cell.center(), Align2::CENTER_CENTER, label, font, colour);
+        let galley = painter.layout_no_wrap(label(i, step, numbered), font, colour);
+        paint_centred(&painter, cell, galley, colour);
         if i > 0 {
             painter.vline(cell.left(), cell.y_range(), Stroke::new(theme::HAIRLINE, theme::INK));
         }
@@ -426,19 +822,33 @@ pub enum Icon {
     Menu,
     /// A small triangle pointing down: "opens a list".
     ChevronDown,
+    /// An arrow that turns back to the left.
+    Undo,
+    /// An arrow that turns forward to the right.
+    Redo,
+    Play,
+    Pause,
 }
 
-/// A button that opens a menu: an icon, and a label if given. The label of
-/// an icon-only button is its tooltip and its accessible name.
+/// A button that opens something: a label if given, and an icon. The name
+/// of an icon-only button is its tooltip and its accessible name.
 pub fn menu_button(ui: &mut Ui, id: TestId, label: Option<&str>, icon: Icon, name: &str) -> Response {
     let metrics = metrics(ui);
-    let galley = label
-        .map(|label| ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(theme::TEXT_BODY), theme::INK));
+    let room = ui.available_width() - theme::ICON - theme::SPACE_2 - 2.0 * metrics.button_padding;
+    let galley = label.map(|label| {
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            label.to_owned(),
+            FontId::proportional(theme::TEXT_BODY),
+            theme::INK,
+        );
+        job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
+        ui.painter().layout_job(job)
+    });
     let text_width = galley.as_ref().map_or(0.0, |g| g.size().x + theme::SPACE_2);
     let width = (text_width + theme::ICON + 2.0 * metrics.button_padding).max(metrics.control_height);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, metrics.control_height), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
-    let response = if label.is_none() { response.on_hover_text(name) } else { response };
+    let response = response.on_hover_text(name);
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
     let painter = ui.painter();
     let fill = if response.hovered() || response.is_pointer_button_down_on() { theme::GRID } else { theme::PAPER };
@@ -449,9 +859,11 @@ pub fn menu_button(ui: &mut Ui, id: TestId, label: Option<&str>, icon: Icon, nam
         let advance = galley.size().x + theme::SPACE_2;
         painter.galley(Pos2::new(x, top), galley, theme::INK);
         x += advance;
+    } else {
+        x = rect.center().x - theme::ICON / 2.0;
     }
     let icon_rect = Rect::from_center_size(Pos2::new(x + theme::ICON / 2.0, rect.center().y), Vec2::splat(theme::ICON));
-    paint_icon(painter, icon_rect, icon);
+    paint_icon(painter, icon_rect, icon, theme::INK);
     paint_focus(ui, &response);
     registry::record(ui, id, &response, true);
     response
@@ -486,6 +898,146 @@ pub fn menu_item(ui: &mut Ui, id: TestId, label: &str, checked: bool) -> Respons
         theme::INK,
     );
     paint_focus(ui, &response);
+    registry::record(ui, id, &response, true);
+    response
+}
+
+/// What the pointer does on a [`choice_list`] in this frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Choice {
+    /// The entry under the pointer: the preview follows it.
+    pub hovered: Option<usize>,
+    /// The entry that was clicked.
+    pub chosen: Option<usize>,
+}
+
+/// A small list that floats at `at`, such as the flaps a fold can move when
+/// more than one choice is legal (D18 "Which flaps move"). Test names:
+/// `<name>-0`, `<name>-1` and so on.
+pub fn choice_list(ui: &mut Ui, name: &'static str, at: Pos2, title: &str, labels: &[&str]) -> Choice {
+    let shown = floating(name, Order::Foreground).fixed_pos(at).show(ui.ctx(), |ui| {
+        paper_frame().inner_margin(theme::SPACE_1).show(ui, |ui| {
+            ui.set_width(theme::MENU_WIDTH);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.label(egui::RichText::new(title).text_style(TextStyle::Small).color(theme::PENCIL));
+            let mut choice = Choice::default();
+            for (index, label) in labels.iter().enumerate() {
+                let response = menu_item(ui, TestId::indexed(name, index), label, false);
+                if response.hovered() {
+                    choice.hovered = Some(index);
+                }
+                if response.clicked() {
+                    choice.chosen = Some(index);
+                }
+            }
+            choice
+        })
+    });
+    registry::record_surface(ui.ctx(), shown.response.rect);
+    shown.inner.inner
+}
+
+/// The player's answer to a [`confirm_dialog`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    Confirm,
+    Cancel,
+}
+
+/// A question the player must answer before going on, such as whether to
+/// discard the later steps (D18 "Undo"). Everything behind it is dimmed and
+/// takes no input. Call it every frame while the question is open; it
+/// returns the answer in the frame it is given. Escape and a click beside
+/// the dialog cancel. Test names: `<name>-confirm` and `<name>-cancel`.
+pub fn confirm_dialog(ui: &mut Ui, name: &'static str, question: &str, confirm: &str, cancel: &str) -> Option<Answer> {
+    let metrics = metrics(ui);
+    let width = theme::CARD_WIDTH.min(ui.ctx().content_rect().width() - 4.0 * theme::SPACE_4);
+    let id = Id::unique(name);
+    let area = egui::Modal::default_area(id).fade_in(false);
+    let modal = egui::Modal::new(id).area(area).backdrop_color(theme::BACKDROP_DIM).frame(paper_frame());
+    let shown = modal.show(ui.ctx(), |ui| {
+        ui.set_width(width);
+        paragraph(ui, question);
+        ui.add_space(theme::SPACE_2);
+        ui.horizontal(|ui| {
+            let size = Vec2::new((ui.available_width() - ui.spacing().item_spacing.x) / 2.0, metrics.control_height);
+            let look = Look::Tool { selected: false };
+            let cancelled = button(ui, TestId::prefixed(name, "cancel"), cancel, look, true, size).clicked();
+            let confirmed = button(ui, TestId::prefixed(name, "confirm"), confirm, Look::Primary, true, size).clicked();
+            match (confirmed, cancelled) {
+                (true, _) => Some(Answer::Confirm),
+                (false, true) => Some(Answer::Cancel),
+                (false, false) => None,
+            }
+        })
+        .inner
+    });
+    registry::record_surface(ui.ctx(), shown.response.rect);
+    shown.inner.or_else(|| shown.should_close().then_some(Answer::Cancel))
+}
+
+/// A plane in the gallery: its picture, its name, and its kind and one line
+/// of description where the plane has them. `current` marks the plane that
+/// is open. The whole card is one button.
+pub fn plane_card(
+    ui: &mut Ui,
+    id: TestId,
+    picture: PictureState,
+    name: &str,
+    kind: Option<&str>,
+    description: Option<&str>,
+    current: bool,
+) -> Response {
+    let width = theme::PLANE_CARD_WIDTH.min(ui.available_width());
+    let inner = width - 2.0 * theme::SPACE_2;
+    let painter = ui.painter().clone();
+    let name_galley = painter.layout(name.to_owned(), FontId::new(theme::TEXT_BODY, theme::bold()), theme::INK, inner);
+    let small =
+        |text: &str| painter.layout(text.to_owned(), FontId::proportional(theme::TEXT_SMALL), theme::PENCIL, inner);
+    let lines: Vec<Arc<Galley>> = kind.into_iter().chain(description).map(small).collect();
+    let text_height = name_galley.size().y + lines.iter().map(|line| line.size().y + theme::SPACE_1).sum::<f32>();
+    let height = theme::PLANE_CARD_PICTURE + text_height + 3.0 * theme::SPACE_2;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, current, name));
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    if ui.is_rect_visible(rect) {
+        let active = response.hovered() || response.is_pointer_button_down_on();
+        let border = if active { theme::INK } else { theme::GRID };
+        painter.rect(
+            rect,
+            CornerRadius::same(theme::CORNER),
+            theme::PAPER,
+            Stroke::new(theme::HAIRLINE, border),
+            StrokeKind::Inside,
+        );
+        let frame = Rect::from_min_size(rect.min, Vec2::new(width, theme::PLANE_CARD_PICTURE)).shrink(theme::HAIRLINE);
+        match picture {
+            PictureState::Ready(picture) => {
+                let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+                painter.image(picture.texture, frame, uv, Color32::WHITE);
+                registry::record_picture(ui.ctx(), frame.intersect(ui.clip_rect()));
+            }
+            PictureState::Pending | PictureState::Unavailable => {
+                painter.rect_filled(frame, CornerRadius::ZERO, theme::GRID.gamma_multiply(theme::GRID_MINOR_OPACITY));
+            }
+        }
+        let mut top = frame.bottom() + theme::SPACE_2;
+        let left = rect.left() + theme::SPACE_2;
+        if current {
+            // Highlighter behind the name of the open plane.
+            let behind = Rect::from_min_size(Pos2::new(left, top), name_galley.size()).expand(theme::SPACE_1 / 2.0);
+            painter.rect_filled(behind, CornerRadius::same(theme::CORNER), theme::MARKER);
+        }
+        let advance = name_galley.size().y;
+        painter.galley(Pos2::new(left, top), name_galley, theme::INK);
+        top += advance;
+        for line in lines {
+            let advance = line.size().y;
+            painter.galley(Pos2::new(left, top + theme::SPACE_1), line, theme::PENCIL);
+            top += advance + theme::SPACE_1;
+        }
+        paint_focus(ui, &response);
+    }
     registry::record(ui, id, &response, true);
     response
 }
@@ -615,8 +1167,9 @@ fn paint_focus(ui: &Ui, response: &Response) {
     }
 }
 
-fn paint_icon(painter: &Painter, rect: Rect, icon: Icon) {
-    let stroke = Stroke::new(theme::ICON_STROKE, theme::INK);
+fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, colour: Color32) {
+    let stroke = Stroke::new(theme::ICON_STROKE, colour);
+    let centre = rect.center();
     match icon {
         Icon::Menu => {
             let step = rect.height() / 3.0;
@@ -627,7 +1180,6 @@ fn paint_icon(painter: &Painter, rect: Rect, icon: Icon) {
         }
         Icon::ChevronDown => {
             let half = rect.width() / 4.0;
-            let centre = rect.center();
             let points = vec![
                 Pos2::new(centre.x - half, centre.y - half / 2.0),
                 Pos2::new(centre.x, centre.y + half / 2.0),
@@ -635,18 +1187,41 @@ fn paint_icon(painter: &Painter, rect: Rect, icon: Icon) {
             ];
             painter.add(Shape::line(points, stroke));
         }
+        Icon::Undo | Icon::Redo => {
+            // Three quarters of a circle with an arrow head at its upper
+            // end: on the left for undo, mirrored for redo.
+            let mirror = if icon == Icon::Undo { 1.0 } else { -1.0 };
+            let radius = rect.width() * 0.4;
+            let at = |degrees: f32| {
+                let (sin, cos) = degrees.to_radians().sin_cos();
+                centre + Vec2::new(mirror * radius * cos, -radius * sin)
+            };
+            let arc: Vec<Pos2> = (0..=22).map(|i| at(150.0 - 10.0 * i as f32)).collect();
+            let tip = arc[0];
+            painter.add(Shape::line(arc, stroke));
+            let head = rect.width() * 0.32;
+            for barb in [Vec2::new(mirror * head, -head * 0.15), Vec2::new(mirror * head * 0.1, -head)] {
+                painter.line_segment([tip, tip + barb], stroke);
+            }
+        }
+        Icon::Play => {
+            let half = rect.width() * 0.38;
+            let points = vec![
+                Pos2::new(centre.x - half * 0.8, centre.y - half),
+                Pos2::new(centre.x + half, centre.y),
+                Pos2::new(centre.x - half * 0.8, centre.y + half),
+            ];
+            painter.add(Shape::convex_polygon(points, colour, Stroke::NONE));
+        }
+        Icon::Pause => {
+            let bar = Vec2::new(rect.width() * 0.22, rect.height() * 0.76);
+            for side in [-1.0, 1.0] {
+                let middle = Pos2::new(centre.x + side * rect.width() * 0.2, centre.y);
+                painter.rect_filled(Rect::from_center_size(middle, bar), CornerRadius::ZERO, colour);
+            }
+        }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn numbers_carry_units_with_the_decimals_of_d18() {
-        assert_eq!(Unit::Metres.format(23.44), "23.4 m");
-        assert_eq!(Unit::Seconds.format(3.06), "3.1 s");
-        assert_eq!(Unit::Degrees.format(12.3), "12°");
-        assert_eq!(Unit::GramsPerSquareMetre.format(80.0), "80 g/m²");
-    }
-}
+mod tests;

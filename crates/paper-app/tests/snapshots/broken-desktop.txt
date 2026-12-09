@@ -1,0 +1,60 @@
+window 1280x800 pixels
+control view at 280.0 48.0 720.0x680.0
+control step-fold at 496.0 8.0 96.0x32.0
+control step-shape at 592.0 8.0 96.0x32.0
+control step-throw at 688.0 8.0 96.0x32.0 disabled
+control plane-menu at 1014.4 8.0 177.6x32.0
+control fold-step-1 at 20.0 314.0 248.0x32.0
+control fold-step-2 at 20.0 354.0 248.0x32.0
+control fold-step-3 at 20.0 394.0 248.0x32.0
+control fold-step-4 at 20.0 434.0 248.0x32.0
+control fold-step-5 at 20.0 474.0 248.0x32.0
+control fold-step-6 at 20.0 514.0 248.0x32.0
+control fold-step-7 at 20.0 554.0 248.0x32.0
+control fold-step-8 at 20.0 594.0 248.0x32.0
+control fold-step-9 at 20.0 634.0 248.0x32.0
+control hinge-6 at 59.7 762.0 112.0x32.0
+control hinge-7 at 287.3 762.0 112.0x32.0
+control undo at 1200.0 8.0 32.0x32.0 disabled
+control redo at 1236.0 8.0 32.0x32.0 disabled
+text "Paperplane" at 16.0 14.5 size 16 B612 Bold colour #1f2a2eff
+text "1  Fold" at 521.9 16.0 size 13 Proportional colour #1f2a2eff
+text "2  Shape" at 612.9 16.0 size 13 B612 Bold colour #edf1e7ff
+text "3  Throw" at 708.0 16.0 size 13 Proportional colour #5e6a6bff
+text "Classic dart, changed" at 1026.4 16.0 size 13 Proportional colour #1f2a2eff
+text "Crease pattern" at 20.0 68.0 size 16 B612 Bold colour #1f2a2eff
+text "Steps" at 20.0 287.0 size 16 B612 Bold colour #1f2a2eff
+text "1" at 24.0 322.0 size 13 Proportional colour #5e6a6bff
+text "Crease" at 44.0 322.0 size 13 Proportional colour #1f2a2eff
+text "2" at 24.0 362.0 size 13 Proportional colour #5e6a6bff
+text "Valley fold: cannot be folded" at 44.0 362.0 size 13 Proportional colour #1f2a2eff
+text "3" at 24.0 402.0 size 13 Proportional colour #5e6a6bff
+text "Valley fold" at 44.0 402.0 size 13 Proportional colour #1f2a2eff
+text "4" at 24.0 442.0 size 13 Proportional colour #5e6a6bff
+text "Valley fold" at 44.0 442.0 size 13 Proportional colour #1f2a2eff
+text "5" at 24.0 482.0 size 13 Proportional colour #5e6a6bff
+text "Valley fold" at 44.0 482.0 size 13 Proportional colour #1f2a2eff
+text "6" at 24.0 522.0 size 13 Proportional colour #5e6a6bff
+text "Valley fold" at 44.0 522.0 size 13 Proportional colour #1f2a2eff
+text "7" at 24.0 562.0 size 13 Proportional colour #5e6a6bff
+text "Valley fold" at 44.0 562.0 size 13 Proportional colour #1f2a2eff
+text "8" at 24.0 602.0 size 13 Proportional colour #5e6a6bff
+text "Valley fold" at 44.0 602.0 size 13 Proportional colour #1f2a2eff
+text "9" at 24.0 642.0 size 13 Proportional colour #5e6a6bff
+text "Mountain fold" at 44.0 642.0 size 13 Proportional colour #1f2a2eff
+text "Sheet" at 1012.0 68.0 size 16 B612 Bold colour #1f2a2eff
+text "Size" at 1012.0 103.0 size 13 Proportional colour #5e6a6bff
+text "A4" at 1260.0 103.0 size 13 Proportional colour #1f2a2eff
+text "Paper" at 1012.0 143.0 size 13 Proportional colour #5e6a6bff
+text "80 g/m²" at 1260.0 143.0 size 13 Proportional colour #1f2a2eff
+text "Mass" at 1012.0 183.0 size 13 Proportional colour #5e6a6bff
+text "5.0 g" at 1260.0 183.0 size 13 Proportional colour #1f2a2eff
+text "Panels" at 1012.0 223.0 size 13 Proportional colour #5e6a6bff
+text "1" at 1260.0 223.0 size 13 Proportional colour #1f2a2eff
+text "Balance" at 1012.0 271.0 size 16 B612 Bold colour #1f2a2eff
+text "The balance drawing appears here once the flight model reports it." at 1012.0 298.0 size 13 Proportional colour #5e6a6bff
+text "Fold 7" at 12.0 770.0 size 13 Proportional colour #5e6a6bff
+text "90°" at 198.8 770.0 size 13 Proportional colour #1f2a2eff
+text "Fold 8" at 239.7 770.0 size 13 Proportional colour #5e6a6bff
+text "90°" at 426.5 770.0 size 13 Proportional colour #1f2a2eff
+text "Step 2 cannot be folded. These two points are the same. Pick two different points." at 12.0 736.0 size 13 Proportional colour #b23a27ff

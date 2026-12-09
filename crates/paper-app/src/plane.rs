@@ -21,12 +21,13 @@ pub struct FlightReady {
 }
 
 impl FlightReady {
-    pub fn geometry(&self) -> &PlaneGeometry {
+    /// The shaped plane. Clone the `Arc` to hand it to the 3D view.
+    pub fn geometry(&self) -> &Arc<PlaneGeometry> {
         &self.geometry
     }
 }
 
-/// What the plane menu offers: every preset of `paper-fold`, and a blank sheet.
+/// What the plane gallery offers: every preset of `paper-fold`, and a blank sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
     Preset(Preset),
@@ -64,22 +65,46 @@ impl Origin {
     }
 }
 
-/// Where the plane being built came from.
+/// What the plane being built started as.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Source {
-    Menu(Origin),
-    /// A fold program file. If it could not be read, the plane is a blank
-    /// sheet and `unreadable` says why.
+pub enum Start {
+    Gallery(Origin),
+    /// A fold program file.
     File {
         name: String,
-        unreadable: Option<String>,
     },
+    /// A file that is no fold program. A blank sheet stands in for it.
+    Unreadable {
+        name: String,
+        why: String,
+    },
+}
+
+/// Where the plane being built came from, and whether it is still that plane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Source<'a> {
+    pub start: &'a Start,
+    /// True while the fold program differs from the one the plane started
+    /// with. Derived from the program, so undoing every change clears it.
+    pub changed: bool,
+}
+
+impl Source<'_> {
+    /// The gallery entry this plane still is, if it is one.
+    pub fn unchanged_origin(&self) -> Option<Origin> {
+        match (self.start, self.changed) {
+            (Start::Gallery(origin), false) => Some(*origin),
+            _ => None,
+        }
+    }
 }
 
 /// The fold program and what follows from it.
 #[derive(Debug, Clone)]
 pub struct Plane {
-    source: Source,
+    start: Start,
+    /// The program the plane started with: what `Source::changed` compares to.
+    start_program: FoldProgram,
     program: FoldProgram,
     derived: Derived,
 }
@@ -92,7 +117,7 @@ struct Derived {
     fold_failure: Option<FoldFailure>,
     /// `packets` pressed flat as 3D panels for the renderer, made when first
     /// shown: walking through the steps is rare, changing the program is not.
-    flats: Vec<OnceLock<Option<PlaneGeometry>>>,
+    flats: Vec<OnceLock<Option<Arc<PlaneGeometry>>>>,
     shaped: Result<FlightReady, BuildError>,
 }
 
@@ -139,27 +164,26 @@ fn flat_shape(packet: &Packet) -> Shape {
 
 impl Plane {
     pub fn new(origin: Origin) -> Self {
-        Plane::with_program(Source::Menu(origin), origin.program())
+        Plane::with_program(Start::Gallery(origin), origin.program())
     }
 
     /// The plane of a fold program file called `name` whose text is `text`.
     /// A text that is no fold program gives a blank sheet that says why.
     pub fn from_file(name: String, text: &str) -> Self {
         match parse_program(text) {
-            Ok(program) => Plane::with_program(Source::File { name, unreadable: None }, program),
+            Ok(program) => Plane::with_program(Start::File { name }, program),
             Err(error) => {
-                let unreadable = Some(error.to_string());
-                Plane::with_program(Source::File { name, unreadable }, Origin::BlankSheet.program())
+                Plane::with_program(Start::Unreadable { name, why: error.to_string() }, Origin::BlankSheet.program())
             }
         }
     }
 
-    fn with_program(source: Source, program: FoldProgram) -> Self {
-        Plane { source, derived: Derived::of(&program), program }
+    fn with_program(start: Start, program: FoldProgram) -> Self {
+        Plane { start, derived: Derived::of(&program), start_program: program.clone(), program }
     }
 
-    pub fn source(&self) -> &Source {
-        &self.source
+    pub fn source(&self) -> Source<'_> {
+        Source { start: &self.start, changed: self.program != self.start_program }
     }
 
     pub fn program(&self) -> &FoldProgram {
@@ -174,8 +198,7 @@ impl Plane {
 
     /// Starts over from `origin`.
     pub fn reset(&mut self, origin: Origin) {
-        self.source = Source::Menu(origin);
-        self.set_program(origin.program());
+        *self = Plane::new(origin);
     }
 
     /// The packet after the steps that fold. If a step fails, the packet as
@@ -195,10 +218,11 @@ impl Plane {
     }
 
     /// [`Plane::packet_after`] as flat 3D panels, the front facing `+y`.
-    pub fn flat_after(&self, steps: usize) -> Option<&PlaneGeometry> {
+    /// Clone the `Arc` to hand it to the 3D view.
+    pub fn flat_after(&self, steps: usize) -> Option<&Arc<PlaneGeometry>> {
         let steps = steps.min(self.folded_steps());
         let packet = &self.derived.packets[steps];
-        self.derived.flats[steps].get_or_init(|| shape(packet, &flat_shape(packet)).ok()).as_ref()
+        self.derived.flats[steps].get_or_init(|| shape(packet, &flat_shape(packet)).ok().map(Arc::new)).as_ref()
     }
 
     /// The first step that cannot be folded, if any.
@@ -207,7 +231,7 @@ impl Plane {
     }
 
     /// [`Plane::packet`] as flat 3D panels, the front facing `+y`.
-    pub fn flat(&self) -> Option<&PlaneGeometry> {
+    pub fn flat(&self) -> Option<&Arc<PlaneGeometry>> {
         self.flat_after(self.folded_steps())
     }
 
@@ -294,7 +318,7 @@ pub(crate) mod tests {
     #[test]
     fn a_file_that_is_no_program_gives_a_blank_sheet_that_says_why() {
         let plane = Plane::from_file("bad.ron".to_owned(), "(paper: oops");
-        let Source::File { name, unreadable: Some(why) } = plane.source() else { panic!("{:?}", plane.source()) };
+        let Start::Unreadable { name, why } = plane.source().start else { panic!("{:?}", plane.source()) };
         assert_eq!(name, "bad.ron");
         assert!(!why.is_empty());
         assert!(plane.program().steps.is_empty());
@@ -302,7 +326,24 @@ pub(crate) mod tests {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../paper-fold/presets/classic_dart.ron");
         let text = std::fs::read_to_string(path).expect("the preset file is in the repository");
         let plane = Plane::from_file("dart.ron".to_owned(), &text);
-        assert_eq!(plane.source(), &Source::File { name: "dart.ron".to_owned(), unreadable: None });
+        assert_eq!(plane.source(), Source { start: &Start::File { name: "dart.ron".to_owned() }, changed: false });
         assert_eq!(plane.program(), &Preset::ClassicDart.program());
+    }
+
+    /// The source of a plane changes when its program changes: after an
+    /// edit the plane is no longer "Classic dart", and the reason a file
+    /// could not be read no longer describes it.
+    #[test]
+    fn the_source_follows_the_program() {
+        let dart = Origin::Preset(Preset::ClassicDart);
+        let mut plane = Plane::new(dart);
+        assert_eq!(plane.source().unchanged_origin(), Some(dart));
+        let mut program = plane.program().clone();
+        program.steps.pop();
+        plane.set_program(program);
+        assert!(plane.source().changed);
+        assert_eq!(plane.source().unchanged_origin(), None);
+        plane.set_program(dart.program());
+        assert_eq!(plane.source().unchanged_origin(), Some(dart), "undoing every change is no change");
     }
 }

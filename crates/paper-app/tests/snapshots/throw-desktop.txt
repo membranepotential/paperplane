@@ -1,0 +1,38 @@
+window 1280x800 pixels
+control view at 280.0 48.0 720.0x680.0
+control step-fold at 496.0 8.0 96.0x32.0
+control step-shape at 592.0 8.0 96.0x32.0
+control step-throw at 688.0 8.0 96.0x32.0
+control plane-menu at 1149.8 8.0 118.2x32.0
+control throw-speed at 20.0 135.0 248.0x32.0
+control throw-angle at 20.0 215.0 248.0x32.0
+control throw-tilt at 20.0 295.0 248.0x32.0
+control throw at 20.0 343.0 248.0x32.0 disabled
+control replay at 12.0 762.0 65.3x32.0 disabled
+text "Paperplane" at 16.0 14.5 size 16 B612 Bold colour #1f2a2eff
+text "1  Fold" at 521.9 16.0 size 13 Proportional colour #1f2a2eff
+text "2  Shape" at 612.9 16.0 size 13 Proportional colour #1f2a2eff
+text "3  Throw" at 708.0 16.0 size 13 B612 Bold colour #edf1e7ff
+text "Classic dart" at 1161.8 16.0 size 13 Proportional colour #1f2a2eff
+text "Throw" at 20.0 68.0 size 16 B612 Bold colour #1f2a2eff
+text "Speed" at 20.0 103.0 size 13 Proportional colour #5e6a6bff
+text "6.0 m/s" at 268.0 103.0 size 13 Proportional colour #1f2a2eff
+text "Angle" at 20.0 183.0 size 13 Proportional colour #5e6a6bff
+text "5°" at 268.0 183.0 size 13 Proportional colour #1f2a2eff
+text "Tilt" at 20.0 263.0 size 13 Proportional colour #5e6a6bff
+text "0°" at 268.0 263.0 size 13 Proportional colour #1f2a2eff
+text "Throw" at 124.8 351.0 size 13 Proportional colour #5e6a6bff
+text "Flight" at 1012.0 68.0 size 16 B612 Bold colour #1f2a2eff
+text "Distance" at 1012.0 103.0 size 13 Proportional colour #5e6a6bff
+text "–" at 1260.0 103.0 size 13 Monospace colour #1f2a2eff
+text "Time" at 1012.0 143.0 size 13 Proportional colour #5e6a6bff
+text "–" at 1260.0 143.0 size 13 Monospace colour #1f2a2eff
+text "Speed" at 1012.0 183.0 size 13 Proportional colour #5e6a6bff
+text "–" at 1260.0 183.0 size 13 Monospace colour #1f2a2eff
+text "Angle of attack" at 1012.0 223.0 size 13 Proportional colour #5e6a6bff
+text "–" at 1260.0 223.0 size 13 Monospace colour #1f2a2eff
+text "Flight record" at 1012.0 271.0 size 16 B612 Bold colour #1f2a2eff
+text "distance" at 1212.8 449.0 size 11 Proportional colour #5e6a6bff
+text "height" at 1016.0 302.0 size 11 Proportional colour #5e6a6bff
+text "Replay" at 24.0 770.0 size 13 Proportional colour #5e6a6bff
+text "Throwing comes with the flight screen." at 12.0 736.0 size 13 Proportional colour #1f2a2eff

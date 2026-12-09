@@ -1,47 +1,24 @@
-//! Where each step puts the plane in the hall, and the camera that frames it.
+//! The shell's orbit camera: it frames what a screen asks it to frame, and
+//! the player turns, zooms and moves it.
 //!
-//! The camera is derived every frame: a framing that fits the step's object
-//! into the free part of the screen, plus the player's turns, zoom and moves
-//! since the step opened. A new window size therefore frames the object
-//! again by itself.
+//! The camera is derived every frame from two things: the screen's
+//! [`Orbit`] (what to look at, and from where), and the player's changes
+//! since the step opened ([`ViewOffset`]). A new window size or a new
+//! subject therefore frames the object again by itself, and the player's
+//! turn and zoom carry over.
 
 use paper_fold::PlaneGeometry;
 use paper_geom::{Angle, DVec3};
 use paper_render::{Camera, OrbitCamera, Pose};
 
-use crate::state::Step;
-
-/// The flat packet lies on the floor, a little lifted so its exaggerated
-/// thickness stays above the boards.
-const FOLD_SPOT: DVec3 = DVec3::new(1.2, 0.002, 0.0);
-/// The shaped plane hangs at hip height, near where it was folded.
-const SHAPE_SPOT: DVec3 = DVec3::new(1.2, 0.7, 0.0);
-/// At the throw line, in the thrower's right hand at shoulder height.
-const THROW_SPOT: DVec3 = DVec3::new(0.0, 1.5, 0.25);
-/// Vertical field of view of every step.
-const FIELD_OF_VIEW: Angle = Angle::from_degrees(40.0);
-/// How much room the object gets around it: 1 fits it exactly.
-const MARGIN: f64 = 1.2;
-/// The throw camera stays this many times farther back than a tight fit, so
-/// the hall shows ahead of the plane.
-const THROW_DISTANCE: f64 = 2.6;
+/// Vertical field of view of the orbit camera.
+pub const FIELD_OF_VIEW: Angle = Angle::from_degrees(40.0);
 /// Turning speed of a drag, per point.
 const RADIANS_PER_POINT: f64 = 0.008;
 /// Zoom per point of wheel scrolling: one wheel notch of 50 points moves 10 % closer.
 const ZOOM_PER_SCROLL_POINT: f64 = 0.997_895;
 /// Limits of the player's zoom, relative to the framing.
 const ZOOM_RANGE: (f64, f64) = (0.25, 6.0);
-/// The size assumed for a missing object: a sheet of paper.
-const DEFAULT_RADIUS: f64 = 0.18;
-
-/// Where the plane of `step` is in the world.
-pub fn pose(step: Step) -> Pose {
-    Pose::at(match step {
-        Step::Fold => FOLD_SPOT,
-        Step::Shape => SHAPE_SPOT,
-        Step::Throw => THROW_SPOT,
-    })
-}
 
 /// A sphere around an object, in the world frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -52,6 +29,7 @@ pub struct Bounds {
 
 impl Bounds {
     /// The sphere around the box of `geometry`'s corners, placed at `pose`.
+    /// `None` for a geometry without panels.
     pub fn of(geometry: &PlaneGeometry, pose: Pose) -> Option<Bounds> {
         let mut points = geometry.panels().iter().flat_map(|panel| panel.outline().iter().copied());
         let first = points.next()?;
@@ -60,32 +38,41 @@ impl Bounds {
     }
 }
 
-/// The camera a step starts with: a direction and a distance that fits the object.
+/// What a screen asks the shell's orbit camera to do: look at `subject` from
+/// a direction, from far enough to see it whole.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Orbit {
+    pub subject: Bounds,
+    /// Where the eye stands around the subject: at 0° behind it, looking
+    /// down the hall along `+X`; a positive angle moves the eye toward `+Z`,
+    /// the thrower's right.
+    pub yaw: Angle,
+    /// How high the eye stands above the subject, as an angle: positive
+    /// looks down on it.
+    pub pitch: Angle,
+    /// The distance, as a multiple of the one that fits the subject exactly
+    /// into the free part of the view. Above 1 leaves room around it.
+    pub room: f64,
+}
+
+impl Orbit {
+    /// The camera position that shows the subject in a view `aspect` times
+    /// as wide as high.
+    pub fn framing(&self, aspect: f64) -> Framing {
+        let half_y = FIELD_OF_VIEW.radians() / 2.0;
+        let half_x = (half_y.tan() * aspect.max(f64::EPSILON)).atan();
+        let fit = self.subject.radius / half_y.min(half_x).sin();
+        Framing { target: self.subject.centre, distance: fit * self.room, yaw: self.yaw, pitch: self.pitch }
+    }
+}
+
+/// The orbit camera before the player's changes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Framing {
     pub target: DVec3,
     pub distance: f64,
     pub yaw: Angle,
     pub pitch: Angle,
-}
-
-impl Framing {
-    /// Frames `bounds` for `step` in a view `aspect` times as wide as high.
-    pub fn new(step: Step, bounds: Option<Bounds>, aspect: f64) -> Framing {
-        let bounds = bounds.unwrap_or(Bounds { centre: pose(step).translation, radius: DEFAULT_RADIUS });
-        let half_y = FIELD_OF_VIEW.radians() / 2.0;
-        let half_x = (half_y.tan() * aspect.max(f64::EPSILON)).atan();
-        let fit = bounds.radius / half_y.min(half_x).sin();
-        let (yaw, pitch, distance) = match step {
-            // From the near end of the sheet, looking down at it like at a desk.
-            Step::Fold => (0.0, 58.0, fit * MARGIN),
-            // From the front left, a little above the wings.
-            Step::Shape => (-38.0, 22.0, fit * MARGIN),
-            // Over the thrower's shoulder, down the hall.
-            Step::Throw => (14.0, 9.0, fit * THROW_DISTANCE),
-        };
-        Framing { target: bounds.centre, distance, yaw: Angle::from_degrees(yaw), pitch: Angle::from_degrees(pitch) }
-    }
 }
 
 /// What the player changed about the view since the step opened.
@@ -160,19 +147,27 @@ mod tests {
     use super::*;
     use crate::plane::{Origin, Plane};
 
-    /// The sheet on the floor fits the view at a phone's and at a desktop's
+    fn orbit(subject: Bounds) -> Orbit {
+        Orbit { subject, yaw: Angle::from_degrees(-38.0), pitch: Angle::from_degrees(22.0), room: 1.2 }
+    }
+
+    const SPHERE: Bounds = Bounds { centre: DVec3::new(1.2, 0.7, 0.0), radius: 0.18 };
+
+    /// A sheet on the floor fits the view at a phone's and at a desktop's
     /// shape: every corner lands inside the picture.
     #[test]
-    fn the_fold_step_frames_the_whole_sheet_at_any_aspect() {
+    fn an_orbit_frames_its_whole_subject_at_any_aspect() {
         let plane = Plane::new(Origin::BlankSheet);
         let flat = plane.flat().expect("lies flat");
-        let bounds = Bounds::of(flat, pose(Step::Fold));
+        let pose = Pose::at(DVec3::new(1.2, 0.002, 0.0));
+        let subject = Bounds::of(flat, pose).expect("a sheet has corners");
+        let looking_down =
+            Orbit { subject, yaw: Angle::from_degrees(0.0), pitch: Angle::from_degrees(58.0), room: 1.2 };
         for aspect in [390.0 / 500.0, 16.0 / 9.0, 3.0] {
-            let framing = Framing::new(Step::Fold, bounds, aspect);
-            let camera = ViewOffset::default().camera(&framing);
+            let camera = ViewOffset::default().camera(&looking_down.framing(aspect));
             for panel in flat.panels() {
                 for &corner in panel.outline() {
-                    let ndc = camera.to_ndc_in(pose(Step::Fold).transform_point(corner), ViewRect::FULL, aspect);
+                    let ndc = camera.to_ndc_in(pose.transform_point(corner), ViewRect::FULL, aspect);
                     let ndc = ndc.expect("in front of the camera");
                     assert!(ndc.x.abs() < 0.95 && ndc.y.abs() < 0.95, "corner at {ndc} for aspect {aspect}");
                 }
@@ -182,7 +177,7 @@ mod tests {
 
     #[test]
     fn turning_stops_at_the_pitch_limits_without_storing_more() {
-        let framing = Framing::new(Step::Shape, None, 1.0);
+        let framing = orbit(SPHERE).framing(1.0);
         let mut offset = ViewOffset::default();
         offset.turn(&framing, [0.0, 1e6]);
         offset.turn(&framing, [0.0, -10.0]);
@@ -192,15 +187,24 @@ mod tests {
 
     #[test]
     fn panning_moves_the_target_across_the_screen() {
-        let framing = Framing::new(Step::Shape, None, 1.0);
+        let framing = orbit(SPHERE).framing(1.0);
         let mut offset = ViewOffset::default();
         let before = offset.camera(&framing);
         offset.pan(&framing, [100.0, 0.0], 500.0);
         let after = offset.camera(&framing);
-        let moved = after.target - before.target;
-        // A drag to the right pulls the scene right, so the target moves left on screen.
-        let screen = before.to_ndc_in(after.target, ViewRect::FULL, 1.0).expect("in front");
-        assert!(screen.x < 0.0, "{screen}");
-        assert!(moved.y.abs() < 1e-9 || moved.length() > 0.0);
+        // A drag to the right pulls the scene right, so the old target moves right on screen.
+        let screen = after.to_ndc_in(before.target, ViewRect::FULL, 1.0).expect("in front");
+        assert!(screen.x > 0.0, "{screen}");
+    }
+
+    /// The player's turn carries over when the subject moves, as it does
+    /// for a camera that follows a flying plane.
+    #[test]
+    fn the_offset_follows_a_moving_subject() {
+        let mut offset = ViewOffset::default();
+        offset.turn(&orbit(SPHERE).framing(1.0), [50.0, 0.0]);
+        let moved = Bounds { centre: SPHERE.centre + DVec3::X * 5.0, ..SPHERE };
+        let (here, there) = (offset.camera(&orbit(SPHERE).framing(1.0)), offset.camera(&orbit(moved).framing(1.0)));
+        assert!((there.eye - here.eye - DVec3::X * 5.0).length() < 1e-9);
     }
 }
