@@ -1,5 +1,6 @@
 //! Renders a fixed set of views without a window, for checking the look by
-//! eye: the flat packet, the shaped plane close up, the throw view, a plane
+//! eye: the flat packet on the workbench and on the floor, the shaped plane
+//! close up, the throw view, a plane
 //! far down the hall, a plane low over the floor, stacks of many layers, and
 //! a phone-sized picture.
 //!
@@ -11,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use paper_fold::{FoldProgram, LineSpec, Orientation, Packet, PlaneGeometry, Shape, Up, fold, parse_program, shape};
 use paper_geom::{Angle, DVec2, DVec3};
-use paper_render::{Camera, Exaggeration, Gpu, OrbitCamera, PlacedPlane, Pose, Renderer, Scene};
+use paper_render::{Camera, Exaggeration, Gpu, OrbitCamera, PlacedPlane, Pose, Renderer, Scene, Setting};
 
 const FIELD_OF_VIEW: Angle = Angle::from_degrees(40.0);
 const EXAGGERATION: f64 = 4.0;
@@ -61,6 +62,7 @@ struct View<'a> {
     pose: Pose,
     camera: Camera,
     size: [u32; 2],
+    setting: Setting,
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -93,13 +95,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let far = DVec3::new(60.0, 1.1, 0.4);
     let landing = DVec3::new(8.0, 0.3, 0.3);
 
+    let bench = Setting::Workbench.work_surface().ok_or("the workbench has a mat")?;
     let views = [
+        View {
+            name: "fold-bench",
+            geometry: &dart_flat,
+            pose: Pose::at(bench),
+            camera: orbit(bench + centre, fit(radius, aspect) * 1.2, 0.0, 58.0),
+            size: wide,
+            setting: Setting::Workbench,
+        },
+        View {
+            name: "fold-bench-wide",
+            geometry: &dart_flat,
+            pose: Pose::at(bench),
+            camera: orbit(bench + centre, fit(radius, aspect) * 3.0, -30.0, 40.0),
+            size: wide,
+            setting: Setting::Workbench,
+        },
         View {
             name: "fold",
             geometry: &dart_flat,
             pose: Pose::at(fold_spot),
             camera: orbit(fold_spot + centre, fit(radius, aspect) * 1.2, 0.0, 58.0),
             size: wide,
+            setting: Setting::Hall,
         },
         View {
             name: "shape-close",
@@ -107,6 +127,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             pose: Pose::at(shape_spot),
             camera: orbit(shape_spot + shaped_centre, fit(shaped_radius, aspect) * 0.75, -38.0, 22.0),
             size: wide,
+            setting: Setting::Hall,
         },
         View {
             name: "throw",
@@ -114,6 +135,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             pose: Pose::at(throw_spot),
             camera: orbit(throw_spot + shaped_centre, fit(shaped_radius, aspect) * 2.6, 14.0, 9.0),
             size: wide,
+            setting: Setting::Hall,
         },
         View {
             name: "flight-60m",
@@ -121,6 +143,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             pose: Pose::at(far),
             camera: Camera { eye: DVec3::new(-1.2, 1.7, -0.3), target: far, fov_y: FIELD_OF_VIEW },
             size: wide,
+            setting: Setting::Hall,
         },
         View {
             name: "flight-60m-chase",
@@ -128,6 +151,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             pose: Pose::at(far),
             camera: orbit(far, 1.6, 20.0, 12.0),
             size: wide,
+            setting: Setting::Hall,
         },
         View {
             name: "landing",
@@ -135,6 +159,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             pose: Pose::at(landing),
             camera: orbit(landing, 1.4, 25.0, 32.0),
             size: wide,
+            setting: Setting::Hall,
         },
         View {
             name: "stack-rolled-nose",
@@ -142,6 +167,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             pose: Pose::at(fold_spot),
             camera: orbit(fold_spot + rolled_centre + DVec3::X * 0.1, 0.12, 30.0, 25.0),
             size: wide,
+            setting: Setting::Hall,
         },
         View {
             name: "stack-accordion",
@@ -149,6 +175,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             pose: Pose::at(shape_spot),
             camera: orbit(shape_spot + accordion_centre, fit(accordion_radius, aspect) * 0.9, -38.0, 22.0),
             size: wide,
+            setting: Setting::Hall,
         },
         View {
             name: "phone-throw",
@@ -156,9 +183,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             pose: Pose::at(throw_spot),
             camera: orbit(throw_spot + shaped_centre, fit(shaped_radius, 390.0 / 844.0) * 2.6, 14.0, 9.0),
             size: [780, 1688],
+            setting: Setting::Hall,
         },
     ];
     for view in views {
+        renderer.set_setting(view.setting);
         let plane = PlacedPlane { geometry: view.geometry, pose: view.pose, exaggeration };
         let scene = Scene { camera: view.camera, plane: Some(plane), overlay: &[] };
         let image = renderer.render_to_image(&gpu, &scene, view.size)?;

@@ -28,6 +28,8 @@ const BOUNCE_COLOUR: vec3<f32> = vec3<f32>(0.16, 0.11, 0.07);
 const SKYLIGHT_LINE: vec3<f32> = vec3<f32>(3.6, 3.8, 4.2);
 const HAZE_COLOUR: vec3<f32> = vec3<f32>(0.78, 0.74, 0.68);
 const HAZE_DENSITY: f32 = 0.011;
+// The workbench lamp: a warm bulb of about 2700 K, its strength at 1 m.
+const LAMP_COLOUR: vec3<f32> = vec3<f32>(0.5, 0.34, 0.19);
 // Comparisons per soft shadow, on a sunflower spiral. The hall's shadows are
 // wide and faint, and cover most of the screen, so they take fewer.
 const TAPS: i32 = 16;
@@ -157,6 +159,19 @@ fn contact_shadow(world: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> f32 
     let ellipse = 1.0 - smoothstep(0.2, 1.0, length(offset / (0.7 * half.xz + reach)));
     let strength = CONTACT_STRENGTH / (1.0 + gap / CONTACT_HALF_HEIGHT);
     return strength * mix(outline, ellipse, spread) * smoothstep(0.5, 0.8, normal.y);
+}
+
+// The warm lamp over the workbench, as light arriving at a surface: a small
+// bulb in a shade that sends its light down, falling off with the square of
+// the distance. Off unless the setting is the workbench.
+fn lamp_light(world: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    let to_lamp = frame.lamp.xyz - world;
+    let distance = max(length(to_lamp), 0.1);
+    let direction = to_lamp / distance;
+    // The shade: full light straight below, none sideways.
+    let shade = smoothstep(0.2, 0.75, direction.y);
+    return LAMP_COLOUR * frame.lamp.w * shade * max(dot(normal, direction), 0.0)
+        / (distance * distance);
 }
 
 // Diffuse daylight from the sky above and the floor below.

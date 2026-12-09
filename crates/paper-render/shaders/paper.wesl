@@ -4,7 +4,15 @@
 
 import package::constants::{EXPOSURE, SURFACE_BACK, SURFACE_RIM};
 import package::frame::frame;
-import package::light::{SUN_COLOUR, ambient, apply_haze, hall_visibility, skylight, sun_visibility};
+import package::light::{
+    SUN_COLOUR,
+    ambient,
+    apply_haze,
+    hall_visibility,
+    lamp_light,
+    skylight,
+    sun_visibility
+};
 import package::noise::{detail_fade, fbm};
 
 struct VertexIn {
@@ -137,7 +145,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         * hall_visibility(in.world, in.clip.xy);
 
     let light = SUN_COLOUR * visibility * (diffuse + through) * mix(1.0, occlusion, 0.6)
-        + (ambient(normal) + skylight(in.world, normal)) * occlusion;
+        + (ambient(normal) + skylight(in.world, normal) + lamp_light(in.world, normal)) * occlusion;
     let colour = albedo * light;
     return vec4<f32>(apply_haze(colour, in.world) * EXPOSURE, 1.0);
 }

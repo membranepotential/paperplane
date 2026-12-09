@@ -23,6 +23,8 @@ struct Frame {
     // half its size (xyz).
     plane_centre: vec4<f32>,
     plane_half: vec4<f32>,
+    // The workbench's lamp: xyz its position, w its strength (0 when off).
+    lamp: vec4<f32>,
 }
 
 @group(0) @binding(0)

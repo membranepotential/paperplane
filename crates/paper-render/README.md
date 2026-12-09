@@ -10,10 +10,10 @@ The renderer stays within WebGL2, so the same code runs natively, in browsers wi
 | --- | --- |
 | `gpu` | `Gpu` (adapter, device, queue), `WindowSurface`, `GpuError` |
 | `renderer` | `Renderer`: the GPU state and the three render passes; `UiFrame` |
-| `scene` | What one frame shows, as plain data: `Scene`, `PlacedPlane`, `Pose`, `Exaggeration`, `OverlayLine`, `Colour` |
+| `scene` | What one frame shows, as plain data: `Scene`, `PlacedPlane`, `Pose`, `Exaggeration`, `OverlayLine`, `Colour`; and `Setting`, where the scene takes place |
 | `camera` | `Camera` (eye, target, field of view) and `OrbitCamera`, which input drives |
 | `mesh` | The paper mesh: each panel of a `PlaneGeometry` becomes two faces, rims on its free edges and joints to the panels it meets at creases (see [Paper mesh](#paper-mesh)) |
-| `hall` | The hall's size (`HALL`), its mesh and its materials |
+| `hall` | The hall's size (`HALL`), its mesh and its materials; the workbench (`BENCH`) and its mesh |
 | `image` | `RgbaImage`, a rendered picture in memory, and saving it as PNG |
 | `shader` | `Shader`: links the files under `shaders/` into the WGSL each pipeline compiles |
 
@@ -22,6 +22,7 @@ Main types:
 - **`Gpu`** is the connection to the GPU, one per program. `Gpu::headless` needs no window; `Gpu::with_window` also returns the `WindowSurface` of a window the application created. This crate knows nothing about windows otherwise.
 - **`Scene`** is everything one frame shows: a `Camera`, an optional `PlacedPlane` (geometry, `Pose` and `Exaggeration` of the paper thickness) and a slice of `OverlayLine`s. The caller builds it every frame. Positions are `f64` in the world frame: `+X` down the hall, `+Y` up, `+Z` to the thrower's right, the floor at `Y = 0`.
 - **`Renderer`** holds pipelines, buffers and targets. `render_to_surface` draws a `Scene` and an optional `UiFrame` (egui output) into a window; `render_to_image` draws a `Scene` into an `RgbaImage`. `set_max_pixels_per_point` caps the resolution of the scene on dense screens (default `Renderer::DEFAULT_MAX_PIXELS_PER_POINT`, 2): on a phone with 3 pixels per point the scene is drawn at two thirds of the resolution and scaled up, while the egui panels stay sharp.
+- **`Setting`** says where the scene takes place: `Setting::Hall` (the default, the empty hall) or `Setting::Workbench`, the hall with a workbench behind the throw line: a green cutting mat with a centimetre grid on a birch table, under a warm lamp. `Renderer::set_setting` chooses it; it holds until changed, since `Scene` has no field for it. `Setting::work_surface` returns where a flat packet lies on the mat (`None` in the hall), so the app places the packet and aims the Fold step's camera there.
 - **`Shader`** names the four shaders. `Shader::wgsl` returns the WGSL text the renderer compiles.
 
 How a `Scene` becomes a frame: the renderer rebuilds the paper mesh only when the geometry or the exaggeration changes (and keeps its slow part while only the shape changes, see [Paper mesh](#paper-mesh)), writes the overlay lines into an instance buffer and the camera, light and plane pose into the frame uniform. Then it records three passes:
@@ -67,6 +68,19 @@ To check the look by eye, the example `look` renders a fixed set of views into a
 cargo run --release -p paper-render --example look -- <folder>
 ```
 
+Show the Fold step on the workbench: put the packet on the mat.
+
+```rust,no_run
+# use paper_geom::DVec3;
+# use paper_render::{Pose, Renderer, Setting};
+# fn place(renderer: &mut Renderer) -> Pose {
+let setting = Setting::Workbench;
+renderer.set_setting(setting);
+let spot = setting.work_surface().unwrap_or(DVec3::new(1.2, 0.002, 0.0));
+Pose::at(spot)
+# }
+```
+
 Add overlay lines, for example a red line along the throw:
 
 ```rust
@@ -108,15 +122,15 @@ assert!(!wgsl.contains("import package::"));
 
 | Pass | Shader, entry points | Draws | Target and format |
 | --- | --- | --- | --- |
-| 1 shadows | `hall`: `vs_shadow`, then `paper`: `vs_shadow`; no fragment stage | The depth seen from the sun of the hall's arches and purlins, into the hall's map: a box around the whole hall. Then the plane's, into the plane's map: a box 40 m deep, centred on the plane and fitted to it with a margin of 6 cm. | The shadow atlas, 2048 × 2048, `Depth32Float`: the hall's map in the top half (2048 × 1024), the plane's in the square below it at the left (1024 × 1024) |
-| 2 scene | `hall`, `paper`, then `lines` (six vertices per line instance): `vs_main`, `fs_main` | The hall, then the plane, lit and shadowed, in linear light times `EXPOSURE`; then the overlay lines, tested against the depth but not writing it | HDR colour `Rgba16Float` (`Rgba8UnormSrgb` where the GPU cannot render to it), 4× multisampled where supported and resolved at the end of the pass; depth `Depth32Float`, reversed (cleared to 0, compare `Greater`), not stored. The size is the output's, reduced by the resolution cap. |
+| 1 shadows | `hall`: `vs_shadow`, then `paper`: `vs_shadow`; no fragment stage | The depth seen from the sun of the hall's arches and purlins (and the workbench in its setting), into the hall's map: a box around the whole hall. Then the plane's, into the plane's map: a box 40 m deep, centred on the plane and fitted to it with a margin of 6 cm. | The shadow atlas, 2048 × 2048, `Depth32Float`: the hall's map in the top half (2048 × 1024), the plane's in the square below it at the left (1024 × 1024) |
+| 2 scene | `hall`, `paper`, then `lines` (six vertices per line instance): `vs_main`, `fs_main` | The hall (and the workbench in its setting), then the plane, lit and shadowed, in linear light times `EXPOSURE`; then the overlay lines, tested against the depth but not writing it | HDR colour `Rgba16Float` (`Rgba8UnormSrgb` where the GPU cannot render to it), 4× multisampled where supported and resolved at the end of the pass; depth `Depth32Float`, reversed (cleared to 0, compare `Greater`), not stored. The size is the output's, reduced by the resolution cap. |
 | 3 present | `present`: `vs_main`, `fs_main`, one triangle over the screen | Tone mapping and vignette, then the egui panels | The output: the window's surface format, or `Rgba8UnormSrgb` (`Renderer::IMAGE_FORMAT`) for images |
 
 Bind groups:
 
 | Group, binding | WGSL name, file | Content | Used by |
 | --- | --- | --- | --- |
-| 0, 0 | `frame`, `frame.wgsl` | Uniform `Frame`: `view_proj`, `light_view_proj` (world to the plane's shadow map), `plane_model` (plane frame to world), `camera_position`, `sun_direction`, `viewport` (width, height, 1/width, 1/height in pixels), `paper` (x: shown thickness, y: width of the darkened band beside a layer, `cover_band` in `mesh.rs`; metres), `hall_light_view_proj` (world to the hall's shadow map), `shadow` (half the side of the plane's map, its texel, width and height of the hall's map; metres), `plane_centre` and `plane_half` (the axis-aligned box around the plane in the world). Rust: `FrameUniform` in `renderer.rs` | shadows, scene, overlay |
+| 0, 0 | `frame`, `frame.wgsl` | Uniform `Frame`: `view_proj`, `light_view_proj` (world to the plane's shadow map), `plane_model` (plane frame to world), `camera_position`, `sun_direction`, `viewport` (width, height, 1/width, 1/height in pixels), `paper` (x: shown thickness, y: width of the darkened band beside a layer, `cover_band` in `mesh.rs`; metres), `hall_light_view_proj` (world to the hall's shadow map), `shadow` (half the side of the plane's map, its texel, width and height of the hall's map; metres), `plane_centre` and `plane_half` (the axis-aligned box around the plane in the world), `lamp` (the workbench lamp's position, and its strength: 1 in `Setting::Workbench`, else 0). Rust: `FrameUniform` in `renderer.rs` | shadows, scene, overlay |
 | 1, 0 | `shadow_map`, `light.wesl` | The shadow atlas, `texture_depth_2d`. One texture for both maps: with two depth textures in this group, wgpu 30 on OpenGL read each map in place of the other. | scene |
 | 1, 1 | `shadow_sampler`, `light.wesl` | Comparison sampler for it | scene |
 | 0, 0 | `hdr`, `present.wgsl` | The resolved HDR texture | present |
@@ -131,10 +145,10 @@ The files under `shaders/` are [WESL](https://wesl-lang.dev/) modules: WGSL plus
 | File | What it holds | Imports |
 | --- | --- | --- |
 | `paper.wesl` | The paper: matt, warm white front, cooler back, darker cut edges; fibre grain, speckle and clouds in paper coordinates. A valley seen from its inside shows a dark groove and a shade that deepens as the fold closes; a mountain shows a light crest with a fine dark core. Beside the edge of a layer lying on a face the face darkens in a narrow band; on rims a fine line marks where layers meet. Light wraps a little around the terminator and shines through the sheet, less through each further layer. Also `vs_shadow` for the shadow pass. | `constants`, `frame`, `light`, `noise` |
-| `hall.wesl` | The hall: oak parquet with inlaid distance marks, wooden walls and roof, glulam arches, skylights and the window at the far end. All patterns are procedural, in world coordinates. Also `vs_shadow` for the hall's shadow map. | `constants`, `frame`, `light`, `noise` |
+| `hall.wesl` | The hall: oak parquet with inlaid distance marks, wooden walls and roof, glulam arches, skylights and the window at the far end; the workbench's birch table and its cutting mat (deep green, a centimetre grid that is stronger every 5 cm, two 45° lines, a plain border). All patterns are procedural, in world coordinates. Also `vs_shadow` for the hall's shadow map. | `constants`, `frame`, `light`, `noise` |
 | `lines.wesl` | Overlay lines as quads of constant pixel width, lifted a little toward the camera so fold lines on the paper win the depth test. | `frame` |
 | `present.wgsl` | Tone mapping (Khronos PBR Neutral) with a soft vignette. The exposure is applied by the scene shaders, not here. | none |
-| `light.wesl` | Shared light: the plane's soft sun shadow (`sun_visibility`, 16 comparisons, the penumbra widening with the distance behind the plane), the faint wide shadows of arches and purlins (`hall_visibility`, 8 comparisons), a soft dark blob below the plane on surfaces facing up so that its height reads (`contact_shadow`: the plane's outline seen straight up while it is close, an ellipse under its box once it is higher), sky and bounce light (`ambient`), the skylights as a line light (`skylight`), haze (`apply_haze`) and the light colours. Each surface tests its shadow a few texels of the map off itself, so the offsets follow the maps' resolution. | `constants`, `frame`, `noise` |
+| `light.wesl` | Shared light: the plane's soft sun shadow (`sun_visibility`, 16 comparisons, the penumbra widening with the distance behind the plane), the faint wide shadows of arches and purlins (`hall_visibility`, 8 comparisons), a soft dark blob below the plane on surfaces facing up so that its height reads (`contact_shadow`: the plane's outline seen straight up while it is close, an ellipse under its box once it is higher), sky and bounce light (`ambient`), the skylights as a line light (`skylight`), the workbench's warm lamp, shining down from a shade (`lamp_light`), haze (`apply_haze`) and the light colours. Each surface tests its shadow a few texels of the map off itself, so the offsets follow the maps' resolution. | `constants`, `frame`, `noise` |
 | `frame.wgsl` | The per-frame uniform `Frame` and its binding. | none |
 | `noise.wgsl` | Hashes, value noise, `fbm`, `detail_fade` (fades patterns finer than a pixel) and `pixel_noise`. | none |
 | `constants.wgsl` | The constants generated from Rust, see below. Generated; do not edit. | none |
@@ -171,7 +185,8 @@ UPDATE_SHADER_CONSTANTS=1 cargo test -p paper-render constants_file
 | Constants | Type | From | Used in |
 | --- | --- | --- | --- |
 | `SURFACE_FRONT`, `SURFACE_BACK`, `SURFACE_RIM` | `f32` | `Surface::code` in `mesh.rs` | `paper.wesl` |
-| `MATERIAL_FLOOR`, `_WALL`, `_CEILING`, `_BEAM`, `_SKYLIGHT`, `_END_WALL`, `_WINDOW` | `i32` | `Material::code` in `hall.rs` | `hall.wesl` |
+| `MATERIAL_FLOOR`, `_WALL`, `_CEILING`, `_BEAM`, `_SKYLIGHT`, `_END_WALL`, `_WINDOW`, `_BENCH`, `_MAT` | `i32` | `Material::code` in `hall.rs` | `hall.wesl` |
+| `MAT_CENTRE_X`, `MAT_CENTRE_Z`, `MAT_HALF_X`, `MAT_HALF_Z` | `f32` | `BENCH` in `hall.rs` | `hall.wesl` |
 | `HALL_START`, `HALL_END`, `HALL_HALF_WIDTH` | `f32` | `HALL` in `hall.rs` | `hall.wesl` |
 | `HALL_RIDGE_HEIGHT` | `f32` | `HALL.ridge_height()` | `hall.wesl`, `light.wesl` |
 | `SHADOW_DEPTH`, `SHADOW_SOFTNESS` | `f32` | Constants in `renderer.rs` | `light.wesl` |

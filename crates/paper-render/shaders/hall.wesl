@@ -9,11 +9,17 @@ import package::constants::{
     HALL_RIDGE_HEIGHT,
     HALL_START,
     MATERIAL_BEAM,
+    MATERIAL_BENCH,
     MATERIAL_CEILING,
     MATERIAL_FLOOR,
+    MATERIAL_MAT,
     MATERIAL_SKYLIGHT,
     MATERIAL_WALL,
-    MATERIAL_WINDOW
+    MATERIAL_WINDOW,
+    MAT_CENTRE_X,
+    MAT_CENTRE_Z,
+    MAT_HALF_X,
+    MAT_HALF_Z
 };
 import package::frame::frame;
 import package::light::{
@@ -24,6 +30,7 @@ import package::light::{
     contact_shadow,
     hall_texel,
     hall_visibility,
+    lamp_light,
     skylight,
     sun_visibility
 };
@@ -67,6 +74,10 @@ const ACCENT: vec3<f32> = vec3<f32>(0.62, 0.16, 0.06);
 const SPRUCE: vec3<f32> = vec3<f32>(0.55, 0.40, 0.25);
 const GLULAM: vec3<f32> = vec3<f32>(0.50, 0.32, 0.16);
 const PLASTER: vec3<f32> = vec3<f32>(0.62, 0.58, 0.52);
+const BIRCH: vec3<f32> = vec3<f32>(0.56, 0.42, 0.27);
+// A self-healing cutting mat: deep green with pale printed lines.
+const MAT_GREEN: vec3<f32> = vec3<f32>(0.035, 0.085, 0.07);
+const MAT_PRINT: vec3<f32> = vec3<f32>(0.58, 0.66, 0.56);
 const SKY: vec3<f32> = vec3<f32>(3.4, 3.6, 4.0);
 
 // Coverage, 0 to 1, of lines `width` wide that repeat every `period` along
@@ -148,6 +159,28 @@ fn parquet(world: vec3<f32>, blur: vec3<f32>) -> vec3<f32> {
     return floor_marks(world, blur, wood);
 }
 
+// The cutting mat's print: a centimetre grid, stronger every 5 cm, and two
+// 45° lines from the near corners, inside a plain border. `p` is metres from
+// the mat's middle along X and Z.
+fn cutting_mat(p: vec2<f32>, blur: vec2<f32>) -> vec3<f32> {
+    let half = vec2<f32>(MAT_HALF_X, MAT_HALF_Z);
+    let q = p + half;
+    let border = 0.015;
+    let inside_x = step(border, q.x) * step(q.x, 2.0 * half.x - border);
+    let inside_z = step(border, q.y) * step(q.y, 2.0 * half.y - border);
+    let inside = inside_x * inside_z;
+    let minor = max(grid_line(q.x, 0.01, 0.0005, blur.x), grid_line(q.y, 0.01, 0.0005, blur.y));
+    let major = max(grid_line(q.x, 0.05, 0.001, blur.x), grid_line(q.y, 0.05, 0.001, blur.y));
+    let diagonal_blur = length(blur);
+    let rising = abs(q.x - q.y) * 0.70710678;
+    let falling = abs(2.0 * half.x - q.x - q.y) * 0.70710678;
+    let diagonals = 1.0
+        - smoothstep(0.0004 - diagonal_blur, 0.0004 + diagonal_blur, min(rising, falling));
+    let print = inside * max(max(0.22 * minor, 0.55 * major), 0.4 * diagonals);
+    let mottle = 1.0 + 0.08 * (fbm(p * 90.0) - 0.5);
+    return mix(MAT_GREEN * mottle, MAT_PRINT, print);
+}
+
 // Mullions over a bright pane. `u` and `v` are metres across the glass.
 fn glazing(u: f32, v: f32, spacing: vec2<f32>, blur: vec2<f32>) -> vec3<f32> {
     let bars = max(grid_line(u, spacing.x, 0.08, blur.x), grid_line(v, spacing.y, 0.08, blur.y));
@@ -204,6 +237,15 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
                     vec2<f32>(blur.x, across_blur),
                 );
         }
+        case MATERIAL_BENCH {
+            // One sheet of plywood: boards 3 m wide, shifted so that their
+            // seams lie beyond the top's edges.
+            albedo = boards(along, across + 1.5, 3.0, BIRCH, along_blur, across_blur);
+        }
+        case MATERIAL_MAT {
+            albedo = cutting_mat(in.world.xz - vec2<f32>(MAT_CENTRE_X, MAT_CENTRE_Z), blur.xz);
+            shine = 0.4;
+        }
         case MATERIAL_WINDOW {
             albedo = vec3<f32>(0.0);
             emitted = glazing(in.world.z, in.world.y, vec2<f32>(1.8, 2.2), blur.zy) * 0.8;
@@ -221,7 +263,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let hall_shadow = hall_visibility(in.world + normal * 1.5 * hall_texel(), in.clip.xy);
         direct = SUN_COLOUR * n_dot_l * plane_shadow * hall_shadow;
     }
-    let indirect = (ambient(normal) + skylight(in.world, normal)) * corner_shade(in.world);
+    let indirect = (ambient(normal) + skylight(in.world, normal)) * corner_shade(in.world)
+        + lamp_light(in.world, normal);
     let diffuse = albedo * (direct + indirect)
         * (1.0 - contact_shadow(in.world, normal, in.clip.xy));
 

@@ -9,10 +9,10 @@ use glam::dcamera::rh::{proj::directx, view::look_at_mat4};
 use paper_fold::PlaneGeometry;
 use paper_geom::{DVec2, DVec3};
 
-use crate::hall::{self, HALL, HallVertex};
+use crate::hall::{self, BENCH, HALL, HallVertex};
 use crate::mesh::{PaperMesh, PaperVertex, Stacking};
 use crate::shader::Shader;
-use crate::{Exaggeration, Gpu, OverlayLine, PlacedPlane, Scene, ViewRect, WindowSurface};
+use crate::{Exaggeration, Gpu, OverlayLine, PlacedPlane, Scene, Setting, ViewRect, WindowSurface};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Side of the one depth texture that holds both shadow maps, in texels:
@@ -81,6 +81,8 @@ struct FrameUniform {
     /// half its size, for the blob below it.
     plane_centre: [f32; 4],
     plane_half: [f32; 4],
+    /// The workbench's lamp: its position, and its strength (0 when off).
+    lamp: [f32; 4],
 }
 
 impl FrameUniform {
@@ -90,6 +92,7 @@ impl FrameUniform {
         size: [u32; 2],
         bounds: Option<Bounds>,
         hall_shadow: &HallShadow,
+        setting: Setting,
     ) -> Self {
         let [width, height] = size.map(f64::from);
         let plane_model = scene.plane.map_or(DMat4::IDENTITY, |plane| {
@@ -124,6 +127,7 @@ impl FrameUniform {
             ],
             plane_centre: vector(centre),
             plane_half: vector(half),
+            lamp: BENCH.lamp.as_vec3().extend(if setting == Setting::Workbench { 1.0 } else { 0.0 }).to_array(),
         }
     }
 }
@@ -305,6 +309,9 @@ pub struct Renderer {
     hall: VertexBuffer,
     /// The parts of the hall that cast shadows: arches and purlins.
     hall_casters: VertexBuffer,
+    /// The workbench, drawn and casting in [`Setting::Workbench`].
+    bench: VertexBuffer,
+    setting: Setting,
     paper: Option<PaperCache>,
     lines: VertexBuffer,
     targets: Option<Targets>,
@@ -447,6 +454,8 @@ impl Renderer {
             pipelines,
             hall: VertexBuffer::new(gpu, "hall", &hall_mesh),
             hall_casters: VertexBuffer::new(gpu, "hall casters", &hall_casters),
+            bench: VertexBuffer::new(gpu, "workbench", &hall::bench_mesh(&BENCH)),
+            setting: Setting::default(),
             paper: None,
             lines: VertexBuffer::new::<LineInstance>(gpu, "overlay lines", &[]),
             targets: None,
@@ -459,6 +468,17 @@ impl Renderer {
             }),
             max_pixels_per_point: Self::DEFAULT_MAX_PIXELS_PER_POINT,
         }
+    }
+
+    /// Chooses where the scene takes place, from the next frame on. The
+    /// default is [`Setting::Hall`].
+    pub fn set_setting(&mut self, setting: Setting) {
+        self.setting = setting;
+    }
+
+    /// Where the scene takes place.
+    pub fn setting(&self) -> Setting {
+        self.setting
     }
 
     /// The default of [`Renderer::set_max_pixels_per_point`].
@@ -631,7 +651,8 @@ impl Renderer {
         self.update_lines(gpu, scene.overlay, scene_size[0] as f32 / size[0].max(1) as f32);
         self.update_targets(gpu, scene_size);
         let paper = scene.plane.and(self.paper.as_ref());
-        let uniform = FrameUniform::new(scene, view_rect, scene_size, paper.and_then(|p| p.bounds), &self.hall_shadow);
+        let bounds = paper.and_then(|p| p.bounds);
+        let uniform = FrameUniform::new(scene, view_rect, scene_size, bounds, &self.hall_shadow, self.setting);
         gpu.queue.write_buffer(&self.frame_uniform, 0, bytemuck::bytes_of(&uniform));
 
         let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
@@ -742,6 +763,9 @@ impl Renderer {
         pass.set_viewport(0.0, 0.0, SHADOW_ATLAS_SIZE as f32, HALL_SHADOW_HEIGHT as f32, 0.0, 1.0);
         pass.set_pipeline(&self.pipelines.hall_shadow);
         self.hall_casters.draw(&mut pass, None);
+        if self.setting == Setting::Workbench {
+            self.bench.draw(&mut pass, None);
+        }
         if let Some(paper) = paper {
             let side = PLANE_SHADOW_SIZE as f32;
             pass.set_viewport(0.0, HALL_SHADOW_HEIGHT as f32, side, side, 0.0, 1.0);
@@ -780,6 +804,9 @@ impl Renderer {
         pass.set_bind_group(1, &self.shading_group, &[]);
         pass.set_pipeline(&self.pipelines.hall);
         self.hall.draw(&mut pass, None);
+        if self.setting == Setting::Workbench {
+            self.bench.draw(&mut pass, None);
+        }
         if let Some(paper) = paper {
             pass.set_pipeline(&self.pipelines.paper);
             paper.vertices.draw(&mut pass, None);

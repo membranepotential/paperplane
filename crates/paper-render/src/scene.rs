@@ -113,3 +113,27 @@ mod tests {
         assert!((Colour::from_srgb8(188, 188, 188).r - 0.5).abs() < 0.01);
     }
 }
+
+/// Where the scene takes place. The renderer keeps it until it changes:
+/// [`Renderer::set_setting`](crate::Renderer::set_setting).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Setting {
+    /// The empty hall; a flat packet lies on the floor.
+    #[default]
+    Hall,
+    /// The hall with a workbench behind the throw line: a green cutting mat
+    /// with a grid on a birch table, under a warm lamp. For the Fold step.
+    Workbench,
+}
+
+impl Setting {
+    /// Where a flat packet lies: the middle of the cutting mat's upper face,
+    /// in the world frame, with the mat's long side along `X`. `None` in the
+    /// hall, which leaves the spot on the floor to the caller.
+    pub fn work_surface(self) -> Option<DVec3> {
+        match self {
+            Setting::Hall => None,
+            Setting::Workbench => Some(crate::hall::BENCH.mat_top()),
+        }
+    }
+}

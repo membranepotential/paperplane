@@ -50,6 +50,42 @@ impl HallShape {
     }
 }
 
+/// The workbench of [`Setting::Workbench`](crate::Setting::Workbench): a
+/// table behind the throw line with a cutting mat on it, in metres, in the
+/// world frame. The mat's long side runs along `X`, as the packet does in
+/// the Fold step.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct BenchShape {
+    /// The middle of the table top's upper face.
+    pub top: DVec3,
+    /// Half the table top's length (`X`) and depth (`Z`).
+    pub half_top: DVec2,
+    pub top_thickness: f64,
+    /// Half the mat's length (`X`) and depth (`Z`).
+    pub half_mat: DVec2,
+    pub mat_thickness: f64,
+    /// The warm lamp above the mat.
+    pub lamp: DVec3,
+}
+
+pub(crate) const BENCH: BenchShape = BenchShape {
+    top: DVec3::new(-3.5, 0.9, 0.0),
+    half_top: DVec2::new(0.8, 0.42),
+    top_thickness: 0.04,
+    half_mat: DVec2::new(0.3, 0.225),
+    mat_thickness: 0.002,
+    lamp: DVec3::new(-3.85, 1.6, -0.4),
+};
+
+const _: () = assert!(BENCH.top.x + BENCH.half_top.x < -1.0, "the bench stands behind the throw line");
+
+impl BenchShape {
+    /// The middle of the mat's upper face.
+    pub fn mat_top(&self) -> DVec3 {
+        self.top + DVec3::Y * self.mat_thickness
+    }
+}
+
 /// Material codes and the hall's size as WGSL constants, so the shader and
 /// the mesh agree.
 pub(crate) fn wgsl_constants(shape: &HallShape) -> String {
@@ -59,6 +95,10 @@ pub(crate) fn wgsl_constants(shape: &HallShape) -> String {
         ("HALL_END", shape.end),
         ("HALL_HALF_WIDTH", shape.half_width),
         ("HALL_RIDGE_HEIGHT", shape.ridge_height()),
+        ("MAT_CENTRE_X", BENCH.top.x),
+        ("MAT_CENTRE_Z", BENCH.top.z),
+        ("MAT_HALF_X", BENCH.half_mat.x),
+        ("MAT_HALF_Z", BENCH.half_mat.y),
     ]
     .map(|(name, value)| format!("const {name}: f32 = {:?};\n", value as f32));
     materials.chain(sizes).collect()
@@ -75,10 +115,14 @@ pub(crate) enum Material {
     Skylight,
     EndWall,
     Window,
+    /// The workbench's table: birch plywood.
+    Bench,
+    /// The cutting mat on the workbench.
+    Mat,
 }
 
 impl Material {
-    pub const ALL: [Material; 7] = [
+    pub const ALL: [Material; 9] = [
         Material::Floor,
         Material::Wall,
         Material::Ceiling,
@@ -86,6 +130,8 @@ impl Material {
         Material::Skylight,
         Material::EndWall,
         Material::Window,
+        Material::Bench,
+        Material::Mat,
     ];
 
     pub fn code(self) -> f32 {
@@ -97,6 +143,8 @@ impl Material {
             Material::Skylight => 4.0,
             Material::EndWall => 5.0,
             Material::Window => 6.0,
+            Material::Bench => 7.0,
+            Material::Mat => 8.0,
         }
     }
 
@@ -109,6 +157,8 @@ impl Material {
             Material::Skylight => "MATERIAL_SKYLIGHT",
             Material::EndWall => "MATERIAL_END_WALL",
             Material::Window => "MATERIAL_WINDOW",
+            Material::Bench => "MATERIAL_BENCH",
+            Material::Mat => "MATERIAL_MAT",
         }
     }
 }
@@ -167,6 +217,31 @@ impl Builder {
     fn flat_quad(&mut self, corners: [DVec3; 4], normal: DVec3, tangent: DVec3, material: Material) {
         self.quad(corners.map(|position| Point { position, normal }), tangent, material);
     }
+
+    /// An axis-aligned box from `low` to `high`, its faces turned outward.
+    fn cuboid(&mut self, low: DVec3, high: DVec3, tangent: DVec3, material: Material) {
+        let corner = |x: bool, y: bool, z: bool| {
+            DVec3::new(if x { high.x } else { low.x }, if y { high.y } else { low.y }, if z { high.z } else { low.z })
+        };
+        for axis in 0..3 {
+            for side in [false, true] {
+                // The four corners of the face where `axis` is at `side`, in
+                // order around it.
+                let at = |u: bool, v: bool| match axis {
+                    0 => corner(side, u, v),
+                    1 => corner(u, side, v),
+                    _ => corner(u, v, side),
+                };
+                let normal = DVec3::AXES[axis] * if side { 1.0 } else { -1.0 };
+                self.flat_quad(
+                    [at(false, false), at(true, false), at(true, true), at(false, true)],
+                    normal,
+                    tangent,
+                    material,
+                );
+            }
+        }
+    }
 }
 
 /// A point of the cross-section in (`Z`, `Y`), with the normal pointing into
@@ -219,6 +294,29 @@ pub(crate) fn hall_mesh(shape: &HallShape) -> Vec<HallVertex> {
         arch(&mut builder, x, &section);
     }
     purlins(&mut builder, shape);
+    builder.vertices
+}
+
+/// The workbench of `bench` as a triangle list in the world frame: a table
+/// top on four legs, and the cutting mat on it.
+pub(crate) fn bench_mesh(bench: &BenchShape) -> Vec<HallVertex> {
+    const LEG: f64 = 0.05;
+    const LEG_INSET: f64 = 0.06;
+    let mut builder = Builder::default();
+    let half_top = DVec3::new(bench.half_top.x, 0.0, bench.half_top.y);
+    let under = bench.top - DVec3::Y * bench.top_thickness;
+    builder.cuboid(under - half_top, bench.top + half_top, DVec3::X, Material::Bench);
+    for (sx, sz) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+        let centre = DVec3::new(
+            bench.top.x + sx * (bench.half_top.x - LEG_INSET),
+            0.0,
+            bench.top.z + sz * (bench.half_top.y - LEG_INSET),
+        );
+        let half = DVec3::new(LEG / 2.0, 0.0, LEG / 2.0);
+        builder.cuboid(centre - half, DVec3::new(centre.x, under.y, centre.z) + half, DVec3::Y, Material::Bench);
+    }
+    let half_mat = DVec3::new(bench.half_mat.x, 0.0, bench.half_mat.y);
+    builder.cuboid(bench.top - half_mat, bench.mat_top() + half_mat, DVec3::X, Material::Mat);
     builder.vertices
 }
 
@@ -396,6 +494,24 @@ mod tests {
                 "end wall at x = {x} covers {wall_area} of {section_area} m²"
             );
         }
+    }
+
+    #[test]
+    fn the_bench_is_closed_boxes_that_face_outward_and_hold_the_mat_on_top() {
+        let vertices = bench_mesh(&BENCH);
+        let mut mat_top_area = 0.0;
+        for triangle in vertices.chunks_exact(3) {
+            let [a, b, c] = [0, 1, 2].map(|i| position(&triangle[i]));
+            let normal = DVec3::from(triangle[0].normal.map(f64::from));
+            assert!((b - a).cross(c - a).normalize().dot(normal) > 0.99, "{triangle:?}");
+            assert!([a, b, c].iter().all(|p| p.y >= -1e-6 && p.y <= BENCH.mat_top().y + 1e-6));
+            if triangle[0].material == Material::Mat.code() && normal.y > 0.5 {
+                assert!([a, b, c].iter().all(|p| (p.y - BENCH.mat_top().y).abs() < 1e-6));
+                mat_top_area += (b - a).cross(c - a).length() / 2.0;
+            }
+        }
+        let expected = 4.0 * BENCH.half_mat.x * BENCH.half_mat.y;
+        assert!((mat_top_area - expected).abs() < 1e-6, "the mat's top has {mat_top_area} m², not {expected}");
     }
 
     #[test]
