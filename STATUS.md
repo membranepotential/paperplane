@@ -25,3 +25,4 @@ A paper airplane simulator with two stages: fold a sheet step by step, then thro
 
 - Hosting of the web build: decided later.
 - Do the user's browsers support WebGPU? The user checks.
+- Structure: the model treats the plane as perfectly stiff, so the keel has no structural role. Proposal: a stiffness check when shaping (M2), then a flexible plane as a bar-and-hinge spring mesh instead of crease springs only (M4). Needs a decision.

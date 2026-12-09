@@ -158,7 +158,7 @@ The stations are spaced by `ξ = (1 − cos φ) / 2` with even steps in `φ`. Wi
 | Vortex lift on swept wings | Darts with a delta shape produce more lift at high angles than the model predicts. | Evaluate [Polhamus' formula](../research/02-aerodynamics.md#finite-wings-and-swept-wings) against data, then decide |
 | Interaction between surfaces | The wing changes the flow at the fuselage and the other way round. | Not planned |
 | Flow history | Real stall is delayed and has hysteresis. | Not planned |
-| Flexing paper | Wings bend in a hard throw. | [Crease springs](../folding/README.md#crease-springs) |
+| Structure | The plane is treated as perfectly stiff. Real paper bends: a single layer that sticks out 8 cm sags by roughly a centimetre under its own weight (rough estimate, unverified). Folds are what make a plane stiff: the keel acts as a beam along the length, and layered leading edges act as ribs. Without a structural model, a floppy design flies as well as a stiff one, and a hard throw never deforms the wings. | Open, see `STATUS.md`. [Crease springs](../folding/README.md#crease-springs) cover only the rotation about fold lines, not the bending of the panels. |
 
 ## D12: Fixed-step integration
 
