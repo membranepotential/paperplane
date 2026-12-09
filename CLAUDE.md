@@ -8,6 +8,7 @@ Each crate and the `docs/` folder have their own `CLAUDE.md` with the rules that
 
 - [docs/README.md](docs/README.md) is the hub of the documentation. It lists every design decision (D1 to D18) with a link to where it is explained.
 - [docs/ROADMAP.md](docs/ROADMAP.md) holds the milestones and the rules for parallel work (D16).
+- [docs/REQUESTS.md](docs/REQUESTS.md) lists every request and idea of the owner with its state. When the owner asks for something or has an idea, add a row there in the same turn, before you start work on it, and keep the row's state true. This is the main session's job; an agent that receives an owner request reports it instead.
 - [STATUS.md](STATUS.md) is the live dashboard: what runs now, what is done, what is next, open questions.
 
 The decisions are binding. A change that departs from a decision updates the decision in the same commit, with reasons.

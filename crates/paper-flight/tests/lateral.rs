@@ -6,7 +6,7 @@
 mod common;
 
 use common::{attitude, dart_with, glider_with, high_throw, plane_with_tail, start};
-use paper_flight::{AeroParams, Environment, FlightModel, PHYSICS_DT, Simulation, ThrowParams, simulate};
+use paper_flight::{AeroParams, Environment, FlightModel, PHYSICS_DT, Simulation, SurfaceLoad, ThrowParams, simulate};
 use paper_fold::PlaneGeometry;
 use paper_fold::fixtures::dart;
 use paper_geom::Angle;
@@ -42,38 +42,64 @@ fn the_dart_thrown_symmetrically_at_5_and_15_metres_per_second_lands_on_the_cent
 }
 
 #[test]
-#[ignore = "known limit of the plane, not of the model: the flat dart is unstable in yaw at small angles of attack \
-            (see `the_side_force_on_the_keel_of_the_flat_dart_acts_ahead_of_the_centre_of_mass`). Thrown at 35 m/s \
-            it flies for 3.2 s, most of it at an angle of attack below 1°, and rounding errors of 1e-16 grow by e \
-            in about 0.07 s: it lands 0.22 m beside the centre line"]
 fn the_dart_thrown_symmetrically_at_35_metres_per_second_lands_on_the_centre_line() {
     assert!(sideways_at_landing(&dart(), 35.0) < 0.10);
 }
 
-#[test]
-fn the_side_force_on_the_keel_of_the_flat_dart_acts_ahead_of_the_centre_of_mass() {
-    // Air from the left at 3°, no angle of attack: the keel is pushed to the
-    // right (+z) at a point ahead of the centre of mass. That turns the nose
-    // to the right, further away from the wind (a torque about −y). The flat
-    // wing feels no force that could turn it back.
-    let simulation = start(&dart(), high_throw(15.0, 0.0, 3.0, 0.0));
+/// The surface with the largest side force, and the yaw torque of the whole
+/// plane, with air from the left at 3° and no angle of attack at 15 m/s.
+fn keel_and_yaw_torque(plane: &PlaneGeometry, name: &str) -> (SurfaceLoad, f64) {
+    let simulation = start(plane, high_throw(15.0, 0.0, 3.0, 0.0));
     let loads = simulation.surface_loads();
-    let keel = loads.iter().max_by(|a, b| a.force.z.abs().total_cmp(&b.force.z.abs())).unwrap();
+    let keel = *loads.iter().max_by(|a, b| a.force.z.abs().total_cmp(&b.force.z.abs())).unwrap();
     let yaw: f64 = loads.iter().map(|load| load.torque.y).sum();
     eprintln!(
-        "keel: side force {:.4} N, {:.1} cm ahead of the centre of mass; yaw torque of the plane {:.2e} N·m",
+        "{name}: side force on the keel {:.4} N, {:+.1} cm ahead of the centre of mass; yaw torque of the plane \
+         {:+.2e} N·m",
         keel.force.z,
         keel.centre_of_pressure.x * 100.0,
         yaw
     );
-    assert!(keel.force.z > 0.0 && keel.centre_of_pressure.x > 0.05);
+    (keel, yaw)
+}
+
+#[test]
+fn the_side_force_on_the_keel_of_the_dart_acts_behind_the_centre_of_mass() {
+    // The keel of the dart is a triangle that deepens to the tail. Air from
+    // the left pushes it to the right (+z) at a point behind the centre of
+    // mass. That turns the nose to the left, into the wind (a torque about
+    // +y).
+    let (keel, yaw) = keel_and_yaw_torque(&dart(), "dart");
+    assert!(keel.force.z > 0.0 && keel.centre_of_pressure.x < -0.01);
+    assert!(yaw > 0.0);
+}
+
+#[test]
+fn the_dart_released_with_a_yaw_offset_turns_into_the_wind() {
+    for speed in [5.0, 15.0, 35.0] {
+        let windows = envelope(start(&dart(), high_throw(speed, 3.0, 3.0, 0.0)), 0.5, 4);
+        eprintln!("dart, {speed} m/s, 3° yaw offset: largest sideslip and bank per half second {windows:.2?}");
+        assert!(windows[3].0 < 1.0, "the sideslip decays");
+    }
+}
+
+#[test]
+fn the_side_force_on_a_keel_of_constant_depth_acts_ahead_of_the_centre_of_mass() {
+    // A keel that is as deep at the nose as at the tail: the side force acts
+    // ahead of the centre of mass and turns the nose further away from the
+    // wind (a torque about −y). The flat wing feels no force that could
+    // turn it back.
+    let (keel, yaw) = keel_and_yaw_torque(&dart_with(0.0, false), "dart with a keel of constant depth");
+    assert!(keel.force.z > 0.0 && keel.centre_of_pressure.x > 0.02);
     assert!(yaw < 0.0);
 }
 
 #[test]
-fn the_flat_dart_released_with_a_yaw_offset_swings_further_out() {
-    let windows = envelope(start(&dart(), high_throw(15.0, 5.0, 3.0, 0.0)), 0.25, 2);
-    eprintln!("flat dart, 15 m/s, 3° yaw offset: largest sideslip per quarter second {windows:.1?}");
+fn a_dart_with_a_keel_of_constant_depth_released_with_a_yaw_offset_swings_further_out() {
+    let windows = envelope(start(&dart_with(0.0, false), high_throw(15.0, 5.0, 3.0, 0.0)), 0.25, 2);
+    eprintln!(
+        "dart with a keel of constant depth, 15 m/s, 3° yaw offset: largest sideslip per quarter second {windows:.1?}"
+    );
     assert!(windows[1].0 > 2.0 * 3.0);
 }
 

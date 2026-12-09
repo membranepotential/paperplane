@@ -13,8 +13,8 @@
 [
     (
         file: "presets/classic_dart.ron",
-        about: "The classic dart: corners and edges to the centre, keel 25 mm.",
-        expect: Builds(folds: 7, symmetric: true, centre_of_mass: (0.51, 0.57)),
+        about: "The classic dart as Fold'N Fly publishes it: corners and edges to the centre, wing folds through the nose.",
+        expect: Builds(folds: 7, symmetric: true, centre_of_mass: (0.49, 0.55)),
     ),
     (
         file: "presets/nakamura_lock.ron",
@@ -125,6 +125,11 @@
         file: "tests/corpus/dart_wide_nose.ron",
         about: "Dart with a blunt nose 80 mm wide.",
         expect: Builds(folds: 6, symmetric: true, centre_of_mass: (0.42, 0.48)),
+    ),
+    (
+        file: "tests/corpus/dart_keel_parallel.ron",
+        about: "Dart with wing folds parallel to the centre fold, keel 25 mm: wider than the classic dart.",
+        expect: Builds(folds: 7, symmetric: true, centre_of_mass: (0.51, 0.57)),
     ),
     (
         file: "tests/corpus/dart_deep_keel.ron",

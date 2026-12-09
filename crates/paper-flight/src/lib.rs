@@ -5,6 +5,7 @@ mod aero;
 mod lattice;
 mod model;
 mod sim;
+pub mod structure;
 mod surface;
 
 pub use aero::SurfaceLoad;
@@ -24,6 +25,9 @@ pub const PHYSICS_DT: f64 = 0.0005;
 pub struct ThrowParams {
     /// Speed at release in m/s.
     pub speed: f64,
+    /// Horizontal direction of the throw: 0 along the hall (`+X`), positive
+    /// toward the right (`+Z`). The velocity and the plane turn together.
+    pub heading: Angle,
     /// Angle of the velocity above the horizon.
     pub elevation: Angle,
     /// Angle of the nose above the velocity: the angle of attack at release.
@@ -43,6 +47,7 @@ impl Default for ThrowParams {
     fn default() -> Self {
         ThrowParams {
             speed: 5.0,
+            heading: Angle::ZERO,
             elevation: Angle::ZERO,
             pitch_offset: Angle::from_degrees(5.0),
             bank: Angle::ZERO,
@@ -101,7 +106,11 @@ impl Default for Environment {
 /// defaults are the start values from `docs/flight/README.md`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AeroParams {
-    /// Angle of attack at which the flow separates. From Li et al. (2022).
+    /// Angle of attack at which the flow separates from a surface with an
+    /// aspect ratio of 1.75 or more. From Li et al. (2022). A narrower
+    /// surface stalls later by a factor that Torres and Mueller (2004)
+    /// measured, up to 2.5 at an aspect ratio of 0.5 (see the doc, "Narrow
+    /// surfaces").
     pub stall_angle: Angle,
     /// Width of the transition from attached to separated flow. From Li et
     /// al. (2022).
@@ -117,9 +126,13 @@ pub struct AeroParams {
     /// Li et al. (2022) to their measurements.
     pub pressure_centre_shift: f64,
     /// Circulation that a plate in separated flow gains from turning about
-    /// its span axis, no unit: `Γ = ½ · rotational_lift · c² · ω`. The value
-    /// fitted by Pomerenk and Ristroph (2025, as quoted in research note 06);
-    /// Andersen, Pesavento and Wang (2005) found 1.0 to 1.4.
+    /// its span axis, no unit: `Γ = ½ · rotational_lift · s · c² · ω`. The
+    /// value fitted by Pomerenk and Ristroph (2025, as quoted in research
+    /// note 06); Andersen, Pesavento and Wang (2005) found 1.0 to 1.4 (their
+    /// table 4). Both fits are for plates in plane flow. `s` is the share of
+    /// that circulation which a surface of finite span keeps,
+    /// `AR / (2 + √(AR² + 4))` with its aspect ratio `AR` (Helmbold's lift
+    /// slope over 2π): 0.24 for a square, 0.54 at `AR` 3, 1 without ends.
     pub rotational_lift: f64,
 }
 

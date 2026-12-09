@@ -78,5 +78,11 @@ jobs:
         working-directory: web-tests
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: web-tests
-      - run: pnpm exec playwright test --project chromium-default --project chromium-webgpu --project phone
+      # A CI runner has no graphics card, so only the software profile can
+      # keep its promise about the adapter there.
+      - run: pnpm exec playwright test --project chromium-software
+        working-directory: web-tests
+      # The shader check needs WebGPU but no graphics card: Chromium compiles
+      # the shaders on its software adapter as well.
+      - run: pnpm exec playwright test tests/shaders.spec.ts --project chromium-webgpu
         working-directory: web-tests

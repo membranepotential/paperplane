@@ -51,9 +51,12 @@ fn every_facet_is_one_panel() {
         let plane = shape(&packet, &Shape::default()).unwrap();
         assert_eq!(plane.panels().len(), packet.facets().len(), "seed {seed}");
     }
+    // The dart has 16 facets. Each of its two bends cuts one facet in two.
     let dart = Preset::ClassicDart.program();
-    let plane = shape(&fold(&dart).unwrap(), &dart.shape).unwrap();
-    assert_eq!(plane.panels().len(), 16);
+    let packet = fold(&dart).unwrap();
+    let plane = shape(&packet, &dart.shape).unwrap();
+    assert_eq!(packet.facets().len(), 16);
+    assert_eq!(plane.panels().len(), packet.facets().len() + dart.shape.bends.len());
 }
 
 /// The sheet with `lines` creases along each side: a grid of

@@ -68,11 +68,11 @@ assert!((model.mass() - 0.00499).abs() < 1e-5);
 let throw = ThrowParams { speed: 15.0, elevation: Angle::from_degrees(10.0), ..ThrowParams::default() };
 let flight = simulate(model, throw, Environment::default(), AeroParams::default(), 60.0).unwrap();
 
-// It lands on the floor after 1.50 s, 14.38 m from the throw line.
+// It lands on the floor after 1.56 s, 15.11 m from the throw line.
 let landing = flight.landing.expect("the dart lands within a minute");
 assert_eq!(landing.obstacle, Obstacle::Floor);
-assert!((1.3..1.7).contains(&landing.time));
-assert!((13.0..16.0).contains(&landing.distance));
+assert!((1.4..1.8).contains(&landing.time));
+assert!((14.0..16.5).contains(&landing.distance));
 // One sample at release and one after every step of 0.5 ms.
 assert_eq!(flight.sample_interval, paper_flight::PHYSICS_DT);
 assert_eq!(flight.samples.len(), (landing.time / flight.sample_interval).ceil() as usize + 1);
@@ -160,6 +160,7 @@ Every number is checked before a flight starts. A number that is not finite or l
 | Field | Meaning | Unit | Default | Range |
 | --- | --- | --- | --- | --- |
 | `speed` | Speed at release | m/s | 5 | 0 to 60 (`MAX_THROW_SPEED`) |
+| `heading` | Horizontal direction of the throw: 0 along the hall (`+X`), positive to the right (`+Z`). The velocity and the plane turn together | `Angle` | 0° | finite |
 | `elevation` | Angle of the velocity above the horizon | `Angle` | 0° | finite |
 | `pitch_offset` | Angle of the nose above the velocity: the angle of attack at release | `Angle` | 5° | finite |
 | `yaw_offset` | Angle of the nose to the right of the velocity: the air meets the plane from the left | `Angle` | 0° | finite |
@@ -167,7 +168,7 @@ Every number is checked before a flight starts. A number that is not finite or l
 | `spin` | Angular velocity at release, body frame | rad/s | zero | length at most 100 (`MAX_THROW_SPIN`) |
 | `release_height` | Height of the centre of mass above the floor | m | 1.8 | the whole plane inside the hall |
 
-The velocity at release lies in the vertical plane `Z = 0`. The attitude is built in the order pitch offset, yaw offset, bank.
+The velocity at release lies in the vertical plane that the heading turns away from `Z = 0`. The attitude is built in the order pitch offset, yaw offset, bank, relative to that plane and to the velocity. `Landing::distance` stays the distance along the hall (`X`), whatever the heading.
 
 ### `Environment` and `Hall`
 
@@ -189,11 +190,11 @@ The numbers of the force model that have a measured range. Their sources are in 
 
 | Field | Meaning | Unit | Default | Range |
 | --- | --- | --- | --- | --- |
-| `stall_angle` | Angle of attack at which the flow separates | `Angle` | 14° | above zero |
+| `stall_angle` | Angle of attack at which the flow separates from a surface with an aspect ratio of 1.75 or more. Narrower surfaces stall later, up to 2.5 times this angle | `Angle` | 14° | above zero |
 | `stall_width` | Width of the transition from attached to separated flow | `Angle` | 6° | above zero |
 | `extra_friction` | Added to the friction coefficient of laminar flow on both sides of the paper | none | 0.008 | not negative |
 | `pressure_centre_shift` | How fast the attached force moves back along the chord as the angle of attack grows | chords per rad² | 3.5 | not negative |
-| `rotational_lift` | Circulation a stalled plate gains from turning about its span axis, `Γ = ½ · rotational_lift · c² · ω` | none | 1.1 | not negative |
+| `rotational_lift` | Circulation a stalled plate in plane flow gains from turning about its span axis, `Γ = ½ · rotational_lift · c² · ω`. A surface of finite span keeps the share `AR / (2 + √(AR² + 4))` of it | none | 1.1 | not negative |
 
 The layout of the lattice (12 strips across the widest surface, 4 panels along each strip) and the drag coefficient of a plate across the flow are not parameters. The first follows from a convergence study, the second from the shape of each surface.
 
@@ -246,10 +247,129 @@ cargo test -p paper-flight --test corpus_flights -- --nocapture   # prints the t
 | Unit tests | `src/*.rs` | Mass properties against textbook values; surfaces from stacked panels; the lattice against lift slopes of rectangular and delta wings, roll due to sideslip and the lift of a pitching wing; the plate model across the flow; the added mass of long and square plates; input checks, the throw attitude, the landing, halving the time step |
 | Validation | `tests/validation.rs` | The rows of D13 about flight in the vertical plane: parabola, terminal speed, symmetry, energy, phugoid, flight modes of a plate, glide ratio |
 | Yaw and roll | `tests/lateral.rs` | Where a dart lands beside the centre line, how sideslip and bank decay or grow with and without fins and dihedral |
-| Robustness | `tests/robustness.rs` | Eleven hand-built planes and random planes with wild throws: finite numbers, no gain of energy, no side force on a symmetric plane, forces that change continuously with the flow direction, and the speed of the simulation |
-| Folded planes | `tests/corpus_flights.rs` | Every plane of the fold program corpus (`crates/paper-fold/presets/`, `crates/paper-fold/tests/corpus/`) at 5, 10 and 15 m/s, released cleanly and 3° off in yaw and roll: finite numbers, no plane glides better than paper can, the preset planes fly nose first. Flights that break a rule today are listed in the test as known failures; the test fails for a new one and for a listed one that passes again |
+| Robustness | `tests/robustness.rs` | Eleven hand-built planes, random planes and the folded planes of the corpus with wild throws: finite numbers, no gain of energy, no side force on a symmetric plane, forces that change continuously with the flow direction, and the speed of the simulation |
+| Folded planes | `tests/corpus_flights.rs` | Every plane of the fold program corpus (`crates/paper-fold/presets/`, `crates/paper-fold/tests/corpus/`) at 5, 10 and 15 m/s, released cleanly and 3° off in yaw and roll: finite numbers, no plane comes down more slowly than paper can, a plane that tumbles does not glide far, the preset planes fly nose first and land near the line of the throw; and the classic dart thrown at 9 m/s lands after 8 to 13 m. Flights that break a rule today are listed in the test as known failures; the test fails for a new one and for a listed one that passes again |
 | Examples | this README | Compiled and run as doc tests |
 
 `tests/common/mod.rs` builds the test planes from flat parts: darts with and without fins and dihedral, gliders with winglets, a canard, a plane with a tail, a keel that gapes open. The random planes come from `proptest`; set `PROPTEST_CASES=3000` for a long run.
 
 The speed test prints how much faster than real time the dart flies. An optimised build must reach 40 times; a debug build is only checked against 0.5 times. The workspace optimises this crate, `paper-geom` and `glam` in debug builds too (`Cargo.toml`), because the flight tests would otherwise take minutes; the debug checks of the standard library and overflow checks stay on.
+
+## Stiffness check
+
+The module `structure` is step 1 of [D17](../../docs/flight/README.md#d17-structural-stiffness-in-two-steps). It is a static calculation on the shaped plane. It says how far the parts of the plane bend in flight and at which air load one of them folds up. The flight itself stays a rigid body. Nothing in the check names a kind of plane or a part of one; the members it checks follow from the folds.
+
+### What it computes
+
+Two kinds of **member** bend:
+
+- **Parts.** A fold line is where the paper of two flat pieces of the plane continues into each other at an angle. The paper on one side of the line is a part: it hangs from the line like a shelf from a wall. A wing hangs from its root fold, a winglet from its tip fold, a keel from the wings if it is the lighter side.
+- **Halves.** The whole plane is also a beam along its length (`x`) and across it (`z`), held at the section through its centre of mass. The nose, tail, left and right halves each bend under the load beyond that section.
+
+Each member is worked out twice. Once the layers of every stack are free to slip against each other, the softest they can be. Once they are glued into one, the stiffest. Real stacks lie between: friction and later folds that lock a stack stiffen it. For each member the check gives a `MemberState`:
+
+- `Holds(Bend)`: the member keeps its shape either way. `Bend` is the displacement and rotation of its far end, of the two ways the one that turns further. For a part the far end is its `tip`: the point straight across the fold line from its middle, as far out as the part reaches.
+- `FoldsUp`: it turns beyond the fold limit either way.
+- `Undecided`: one way it turns beyond the fold limit, the other way not. Whether it folds up depends on how firmly its layers grip, which the check cannot tell. The check is not valid there.
+
+A member beyond the fold limit gets no numbers: the beam formulas take its shape as unchanged, which it no longer is. A report also gives each member's `Limit`: the load below which it holds for certain and the load above which it folds up for certain, as a speed at the attitude of the flight condition and as a load factor (total air force over weight).
+
+### Rules
+
+**Plates and fold lines.** A plate is a flat piece of paper of one aerodynamic surface: panels whose paper runs into each other, flat or folded back, or that lie on each other. Paper that runs on flat is one plate even where no surface covers it. Two panels of one surface that only touch, such as level wings meeting above a keel, are two plates. Two panels are joined where they share a stretch of edge on the unfolded sheet. Joints between two plates along one line form a fold line; it lies where its creases lie on average.
+
+**Which side hangs.** If cutting a fold line splits the plane in two, the lighter side hangs from it. If the two plates stay joined some other way (a closed section, or a plate held by more than one fold line), the lighter of the two plates hangs, with whatever hangs from it alone. This ignores the other supports, so it overstates the bending; a small plate held by three fold lines counts as three parts. Two sides of the same mass both hang.
+
+**Stiffness of a section.** A member is a beam that runs straight across its fold line (a part) or along `±x` or `±z` (a half). It is cut into 48 stations. At each station a plane cuts every panel of the member into a thin wall, one paper thickness thick:
+
+- Walls whose paper runs into each other across the cut form one thin-walled section, such as an L, a T or a V. It bends about its own centroid, so depth counts with its square: a keel wall 2.5 cm deep is thousands of times stiffer than the same paper lying flat.
+- Separate sections only add their stiffness. With loose layers, layers that lie on each other slip: `n` layers give `n · D` (research note 07, Poincloux et al. 2021). With glued layers, walls that lie on each other bend as one: `n³ · D`.
+- A single flat layer of width `w` gives `D · w` with `D = E · t³ / 12`. `E` depends on the direction on the sheet in which the wall runs (machine or cross direction, see `modulus_machine`).
+- A panel almost parallel to the cut (within 26°) is left out. A station that cuts only such panels does not bend.
+- The layers of a stack turn around each other at a crease, so the fold engine places their edges up to the thickness of the stack apart, although the paper runs on. Within that distance of a station, the fullest section stands for the paper there.
+
+**Crease.** A part also turns about its fold line as a whole: the moment of its load about the line over `crease_stiffness · ℓ`, where `ℓ` is the total length of the creases of all layers in the line.
+
+**Load.** The air load is the force model's `SurfaceLoad` of each surface, taken as a pressure that is linear across the surface and has the surface's normal force and moment. Forces along the paper do not bend it. A point where `n` layers lie on each other carries `1/n` of its area as air load. A plane in flight is free: the air accelerates it and turns it, and every piece of paper carries the inertial load `−m · (a + α × r)` of the paper's own mass. These loads and the air load balance; only how the air load is spread against the mass bends the paper. Gravity pulls every gram alike, as the inertial load of a free fall does, so it bends nothing and does not appear in the check. In a steady glide this comes to the same as the weight of each part against its share of the lift.
+
+**Load limit.** Bending is linear in the air load, which grows with the square of the speed at a fixed attitude. So each member reaches the fold limit at one speed with loose layers and at one with glued layers. The report's `load_limit` is the member with the lowest `holds_below`.
+
+### Assumptions
+
+- Small deflections and elastic paper, up to the fold limit. Beyond it the check reports only `FoldsUp` or `Undecided`.
+- No buckling. A compressed free edge of paper wrinkles at very small strain (research note 07, "Buckling and failure"), so thin-walled sections are overstated where a free edge is in compression.
+- Beam theory: each section stays straight, so a member bends as a whole across its width. A floppy corner of a wide plate bends more than the report says.
+- No torsion, and no stiffness from curvature across a sheet.
+- The pressure is linear across each surface. The peak of real pressure at a leading edge is missing. A flat sheet of even mass therefore never bends: its inertial loads are linear across it too and cancel any linear pressure.
+- Only the paper's inertia counts, not the air that moves with it.
+
+### Parameters
+
+`StiffnessParams`, with public fields. `Structure::new` rejects a number outside its range with `StiffnessError::OutOfRange`.
+
+| Field | Meaning | Unit | Default | Range |
+| --- | --- | --- | --- | --- |
+| `modulus_machine` | Apparent bending modulus `12 · D / t³` along the machine direction. With the 0.1 mm of `Paper::A4_80` it gives `D` = 3.7e-4 N·m, the value research note 07 derives from data sheets of 80 g/m² copy paper. `D` grows with the cube of the paper's thickness | Pa | 4.44e9 | above zero |
+| `modulus_cross` | The same across the machine direction; `D` = 1.8e-4 N·m for 0.1 mm | Pa | 2.16e9 | above zero |
+| `machine_direction` | The side of the sheet the fibres run along: `LongSide` or `ShortSide`. Research note 07: most A4 copy paper is long grain | | `LongSide` | |
+| `crease_stiffness` | Torque per radian per metre of crease in one layer. Research note 07 proposes 0.015 N (range 0.01 to 0.05 N) from one measurement on paper | N | 0.015 | above zero |
+| `fold_limit` | A member whose far end turns further than this folds up (D17). Beyond 45° the beam formulas say nothing | `Angle` | 30° | above 0°, at most 45° |
+
+Between the two directions the modulus follows `1/√E(θ) = cos²θ/√E_md + sin²θ/√E_cd`. This is the usual formula for the off-axis modulus of an orthotropic sheet, with Huber's approximation for the shear modulus. For the copy paper of research note 07 it gives 3.9 GPa at 45°; the measured value there is 4.1 GPa.
+
+Fixed numbers, not parameters: 48 stations per member, load points about 3 mm apart, and the speed of 10 m/s at which the report evaluates the air load before scaling it.
+
+### Usage
+
+Build the `Structure` once per plane. A report then evaluates the force model once; a check during a flight costs a few matrix products per member.
+
+```rust
+use paper_flight::structure::{FlightCondition, Member, MemberState, StiffnessParams, Structure, Verdict};
+use paper_flight::{AeroParams, Environment, FlightModel, Simulation, ThrowParams};
+use paper_fold::fixtures::dart;
+use paper_geom::Angle;
+
+let plane = dart();
+let model = FlightModel::new(&plane).unwrap();
+let structure = Structure::new(&plane, &model, StiffnessParams::default()).unwrap();
+// Each wing is lighter than the rest of the plane, so both hang from the
+// keel. They reach 5.3 cm from their root folds.
+assert_eq!(structure.parts().len(), 2);
+assert!((structure.parts()[0].length() - 0.053).abs() < 0.001);
+
+// The steady glide at 5° angle of attack.
+let environment = Environment::default();
+let aero = AeroParams::default();
+let glide = FlightCondition::glide(&model, Angle::from_degrees(5.0), &environment, &aero).unwrap();
+let report = structure.report(&glide, &environment, &aero).unwrap();
+let wing = report.worst_part().unwrap();
+let MemberState::Holds(bend) = wing.state else { panic!("{wing:?}") };
+// The wing tips sag 1.7 mm. Their root folds turn by 0.9° of the 2.2° their
+// tips turn.
+assert!((bend.sag() - 0.0017).abs() < 0.0003);
+assert!((bend.hinge.length().to_degrees() - 0.9).abs() < 0.1);
+assert!((bend.angle().degrees() - 2.2).abs() < 0.2);
+
+// Flown faster at the same attitude, a wing folds up first.
+let limit = report.load_limit.unwrap();
+assert!(matches!(limit.member, Member::Part(_)));
+let (first, last) = (limit.limit.holds_below, limit.limit.folds_above.unwrap());
+// It holds below 23.8 m/s (14 g) for certain and folds up above 34.8 m/s
+// (30 g) for certain. In between it depends on how its layers grip.
+assert!((first.speed - 23.8).abs() < 0.5 && (first.load_factor - 14.0).abs() < 0.5);
+assert!((last.speed - 34.8).abs() < 0.5 && (last.load_factor - 30.0).abs() < 1.0);
+
+// During a flight: does the plane keep its shape at this step?
+let simulation = Simulation::new(model, ThrowParams::default(), environment, aero).unwrap();
+assert_eq!(structure.check_flight(&simulation).unwrap(), Verdict::Holds);
+```
+
+### Tests
+
+The unit tests in `src/structure/` check a strip under uniform pressure against the beam formulas and its crease, loose and glued layers (`3 · D` and `27 · D` for three layers), and that a keel makes a section thousands of times stiffer than flat paper. `tests/structure.rs` checks that gravity alone bends nothing, that a flat sheet keeps its shape, that the dart holds when thrown gently and folds up when thrown far too hard, that the report of the symmetric dart is symmetric, that cutting every panel in two changes no result by more than 2 %, that every preset holds in its own glide at 5° with a load limit above 1.5 g, and that every corpus plane gives a finite report. Print the numbers and the tables:
+
+```sh
+cargo test -p paper-flight --test structure -- --nocapture --test-threads 1
+```
+
+A strip of one layer of 80 g/m² paper that sticks out 8 cm, held level at its fold, sags 10.9 mm under its own weight by bending alone along the machine direction, as the formula `q · L⁴ / (8 · D)` says. Across the machine direction the formula gives 22 mm. Its crease adds 9.6° at the fold. D17 quotes "about 1.5 cm" for bending alone, unverified; that lies between the two directions.

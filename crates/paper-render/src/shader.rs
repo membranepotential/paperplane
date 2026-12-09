@@ -81,10 +81,11 @@ enum Module {
     Hall,
     Lines,
     Present,
+    Display,
 }
 
 impl Module {
-    const ALL: [Module; 8] = [
+    const ALL: [Module; 9] = [
         Module::Constants,
         Module::Frame,
         Module::Noise,
@@ -93,6 +94,7 @@ impl Module {
         Module::Hall,
         Module::Lines,
         Module::Present,
+        Module::Display,
     ];
 
     /// The name an import uses: `import package::<name>::…;`.
@@ -106,6 +108,7 @@ impl Module {
             Module::Hall => "hall",
             Module::Lines => "lines",
             Module::Present => "present",
+            Module::Display => "display",
         }
     }
 
@@ -118,7 +121,8 @@ impl Module {
             Module::Paper => "paper.wesl",
             Module::Hall => "hall.wesl",
             Module::Lines => "lines.wesl",
-            Module::Present => "present.wgsl",
+            Module::Present => "present.wesl",
+            Module::Display => "display.wgsl",
         }
     }
 
@@ -132,7 +136,8 @@ impl Module {
             Module::Paper => Cow::Borrowed(include_str!("../shaders/paper.wesl")),
             Module::Hall => Cow::Borrowed(include_str!("../shaders/hall.wesl")),
             Module::Lines => Cow::Borrowed(include_str!("../shaders/lines.wesl")),
-            Module::Present => Cow::Borrowed(include_str!("../shaders/present.wgsl")),
+            Module::Present => Cow::Borrowed(include_str!("../shaders/present.wesl")),
+            Module::Display => Cow::Borrowed(include_str!("../shaders/display.wgsl")),
         }
     }
 
@@ -151,8 +156,11 @@ const MARKER: &str = "// linked from shaders/";
 fn constants() -> String {
     let shadow = [
         ("SHADOW_DEPTH", renderer::SHADOW_DEPTH),
-        ("SHADOW_HALF_EXTENT", renderer::SHADOW_HALF_EXTENT),
+        ("SHADOW_ATLAS_SIZE", f64::from(renderer::SHADOW_ATLAS_SIZE)),
+        ("HALL_SHADOW_HEIGHT", f64::from(renderer::HALL_SHADOW_HEIGHT)),
+        ("PLANE_SHADOW_SIZE", f64::from(renderer::PLANE_SHADOW_SIZE)),
         ("SHADOW_SOFTNESS", renderer::SHADOW_SOFTNESS),
+        ("EXPOSURE", renderer::EXPOSURE),
     ]
     .map(|(name, value)| format!("const {name}: f32 = {:?};\n", value as f32));
     let header = "// Generated from the Rust constants by `constants()` in src/shader.rs. Do not edit.\n\

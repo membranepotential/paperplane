@@ -1,16 +1,94 @@
-//! Text of the shell: top bar, menu, sheet, and the reasons a plane cannot
-//! be thrown. Each screen keeps its own text in its `text.rs` (D18 "Words").
+//! Text the shell shows and text that more than one screen needs: the top
+//! bar, the sheet, the names of planes and steps, and the reasons a plane
+//! cannot be folded, shaped or thrown.
+//!
+//! A screen keeps the text only it shows in a `text.rs` in its own folder,
+//! as constants and small functions (D18 "Words"), and reads shared text
+//! from here.
 
 use paper_fold::{BuildError, FoldError, FoldFailure, ShapeError};
 
-use crate::plane::{Origin, Source};
+use crate::graphics::Graphics;
+use crate::plane::{Origin, Source, Start};
 use crate::state::Step;
+use crate::ui::widgets::Unit;
 
 pub const APP_NAME: &str = "Paperplane";
+pub const GALLERY: &str = "Choose a plane";
 pub const MENU: &str = "Menu";
-pub const PLANE_MENU: &str = "Choose a plane";
-pub const SHEET_GRIP: &str = "Pull up the panels";
+pub const ABOUT: &str = "About Paperplane";
+pub const CLOSE: &str = "Close";
+pub const DISMISS: &str = "Dismiss";
+pub const CREDITS: &str = "Credits";
+
+/// The program's name and version, such as "Paperplane 0.1.0".
+pub fn name_and_version() -> String {
+    format!("{APP_NAME} {}", env!("CARGO_PKG_VERSION"))
+}
+
+/// What the program draws with, such as "Draws with WebGPU on NVIDIA GeForce
+/// GTX 1650." `None` before the graphics adapter is connected.
+pub fn draws_with(graphics: Option<&Graphics>) -> String {
+    match graphics {
+        None => "Connecting to the graphics adapter.".to_owned(),
+        Some(Graphics { api, adapter, software }) => {
+            let on = if adapter.is_empty() { String::new() } else { format!(" on {adapter}") };
+            let without = if *software { ", without the graphics card" } else { "" };
+            format!("Draws with {}{on}{without}.", api.name())
+        }
+    }
+}
+
+/// The credit for the font. The SIL Open Font License 1.1 asks that every
+/// copy of a program that bundles the font carries the copyright notice and
+/// the licence; the About panel shows both, the licence in full on request.
+pub const FONT_CREDIT: &str = "Text is set in B612, copyright 2012 The B612 Project Authors \
+    (https://github.com/polarsys/b612), used under the SIL Open Font License 1.1.";
+/// Where the full licence text is.
+pub const FONT_LICENCE_WHERE: &str = "The licence follows in full. The web version also serves it as OFL.txt, \
+    and the source code keeps it beside the font files.";
+/// The full text of the font's licence, as it ships with the font.
+const FONT_LICENCE: &str = include_str!("../../assets/fonts/OFL.txt");
+
+/// The font's licence as paragraphs that wrap to the panel's width: the
+/// file breaks its lines at 70 characters and underlines headings with
+/// dashes, which a narrow panel would break up again.
+pub fn font_licence() -> impl Iterator<Item = String> {
+    paragraphs(FONT_LICENCE).into_iter()
+}
+
+/// The paragraphs of `text`: runs of lines between blank lines, each joined
+/// to one line, without lines that are only dashes. Works for both kinds of
+/// line ending, because a checkout may store the file with either.
+fn paragraphs(text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    lines
+        .split(|line| line.is_empty())
+        .map(|paragraph| paragraph.iter().copied().filter(|line| !line.chars().all(|c| c == '-')).collect::<Vec<_>>())
+        .filter(|paragraph| !paragraph.is_empty())
+        .map(|paragraph| paragraph.join(" "))
+        .collect()
+}
+
+/// The warning line for a software renderer: what it means and what to try.
+pub fn software_warning() -> &'static str {
+    if cfg!(target_arch = "wasm32") {
+        "Your browser draws without the graphics card, so the picture may stutter. \
+         Turn on hardware acceleration in the browser's settings, or try another browser."
+    } else {
+        "Paperplane draws without the graphics card here, so the picture may stutter. \
+         Installing the graphics card's driver usually helps."
+    }
+}
+pub const SHEET_GRIP: &str = "Show or hide the panels";
 pub const TICK: &str = "✓";
+pub const PLAY: &str = "Play";
+pub const PAUSE: &str = "Pause";
+
+/// Where a replay stands, such as "2.4 s of 5.1 s".
+pub fn time_of(time: f64, duration: f64) -> String {
+    format!("{} of {}", Unit::Seconds.format(time), Unit::Seconds.format(duration))
+}
 
 /// Shown in place of the program when it cannot draw at all.
 pub fn no_graphics(detail: &str) -> String {
@@ -38,12 +116,35 @@ pub fn origin_name(origin: Origin) -> &'static str {
     }
 }
 
-/// The name of the plane being built, as the plane menu shows it.
-pub fn source_name(source: &Source) -> &str {
-    match source {
-        Source::Menu(origin) => origin_name(*origin),
-        Source::File { name, .. } => name,
+/// What a plane of the gallery is built for, in one word. The blank sheet
+/// is not built for anything yet.
+pub fn origin_kind(origin: Origin) -> Option<&'static str> {
+    match origin {
+        Origin::Preset(preset) => Some(match preset.kind() {
+            paper_fold::PlaneKind::Dart => "Dart",
+            paper_fold::PlaneKind::Glider => "Glider",
+        }),
+        Origin::BlankSheet => None,
     }
+}
+
+/// One line about a plane of the gallery. The presets bring their own
+/// from `paper-fold`.
+pub fn origin_description(origin: Origin) -> &'static str {
+    match origin {
+        Origin::Preset(preset) => preset.description(),
+        Origin::BlankSheet => "An unfolded sheet, for a plane of your own.",
+    }
+}
+
+/// The name of the plane being built, as the top bar shows it. A plane the
+/// player has changed says so: it is no longer the plane of that name.
+pub fn source_name(source: Source<'_>) -> String {
+    let name = match source.start {
+        Start::Gallery(origin) => origin_name(*origin),
+        Start::File { name } | Start::Unreadable { name, .. } => name,
+    };
+    if source.changed { format!("{name}, changed") } else { name.to_owned() }
 }
 
 /// Why a fold program file shows as a blank sheet.
@@ -52,10 +153,12 @@ pub fn unreadable(name: &str, why: &str) -> String {
 }
 
 /// What stops the plane, if anything: an unreadable file, or why it cannot
-/// be thrown. The hint line shows it; `--screenshot` prints it.
+/// be thrown. The hint line shows it; `--screenshot` prints it. Once the
+/// player folds the blank sheet that stands in for an unreadable file, the
+/// file no longer describes the plane and its problem is gone.
 pub fn plane_problem(plane: &crate::plane::Plane) -> Option<String> {
     match plane.source() {
-        Source::File { name, unreadable: Some(why) } => Some(unreadable(name, why)),
+        Source { start: Start::Unreadable { name, why }, changed: false } => Some(unreadable(name, why)),
         _ => plane.flight_ready().err().map(throw_blocked),
     }
 }
@@ -102,5 +205,19 @@ pub fn shape_error(error: &ShapeError) -> String {
         ShapeError::BendCrosses { .. } => "A bend crosses an opened fold, so the paper would tear.".to_owned(),
         ShapeError::Orientation(error) => format!("The plane has no clear nose. {}", fold_error(error)),
         ShapeError::Panel(_) => "The plane came out broken. Please report this plane.".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::paragraphs;
+
+    #[test]
+    fn paragraphs_do_not_depend_on_the_line_ending() {
+        let unix = "Title\n-----\n\nFirst line\nsecond line\n\n\nLast\n";
+        let windows = unix.replace('\n', "\r\n");
+        let expected = ["Title", "First line second line", "Last"];
+        assert_eq!(paragraphs(unix), expected);
+        assert_eq!(paragraphs(&windows), expected);
     }
 }

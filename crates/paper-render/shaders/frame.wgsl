@@ -11,6 +11,20 @@ struct Frame {
     sun_direction: vec4<f32>,
     // Width, height, 1 / width, 1 / height of the target in pixels.
     viewport: vec4<f32>,
+    // The plane's paper: x the shown thickness, y the width of the darkened
+    // band beside a layer lying on a face, both in metres.
+    paper: vec4<f32>,
+    // World to the clip space of the hall's shadow map.
+    hall_light_view_proj: mat4x4<f32>,
+    // x: half the side of the plane's shadow map, y: its texel; z, w: width
+    // and height of the hall's shadow map. All in metres.
+    shadow: vec4<f32>,
+    // The box around the plane in the world, axis-aligned: its middle and
+    // half its size (xyz).
+    plane_centre: vec4<f32>,
+    plane_half: vec4<f32>,
+    // The workbench's lamp: xyz its position, w its strength (0 when off).
+    lamp: vec4<f32>,
 }
 
 @group(0) @binding(0)

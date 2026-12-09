@@ -217,12 +217,15 @@ This is the centre of pressure that Li et al. (2022) measured on plates from sta
 A strip that turns about its span axis at the rate `ω_s` feels two more loads (Andersen, Pesavento and Wang 2005; Pomerenk and Ristroph 2025 as quoted in note 06):
 
 ```text
-Γ_R    = ½ · C_R · c² · ω_s                    circulation from turning, per span
+Γ_R    = ½ · C_R · s · c² · ω_s                circulation from turning, per span
+s      = AR / (2 + √(AR² + 4))                 share that a finite span keeps
 F_R    = ρ · Γ_R · width · (u × ŝ)             rotational lift, acts at mid-chord
 τ_drag = −ρ · C_90 · c⁴ · ω_s · |ω_s| / 64     per span, about ŝ
 ```
 
-`ŝ` is the span axis of the strip and `c` its chord. `C_R = 1.1` is the value Pomerenk and Ristroph fitted; Andersen et al. found 1.0 to 1.4. The rotational lift is perpendicular to the air stream at mid-chord and does no work. Because it acts at mid-chord, it gives a torque about a centre of mass that lies elsewhere. `τ_drag` is the plate drag `½ ρ C_90 |ω_s x| ω_s x` of each point at the distance `x` from mid-chord, times `x`, summed over the chord (Andersen et al., their equation 6.11). We opened Andersen et al. and checked the terms there.
+`ŝ` is the span axis of the strip and `c` its chord. `C_R = 1.1` is the value Pomerenk and Ristroph fitted; Andersen et al. found 1.0 to 1.4 (their table 4). The rotational lift is perpendicular to the air stream at mid-chord and does no work.
+
+Changed 2026-12-09: the **span factor** `s` is new. Both fits of `C_R` are for plates in plane flow: Andersen's plates fall between walls. On a surface with ends, vortices leave the ends and lower the circulation. `s` is Helmbold's lift slope over the `2π` of plane flow ([note 06](../research/06-aerodynamic-data.md), verified there), with `AR` the square of the surface's extent along `ŝ` over its area: 0.24 for a square, 0.54 at `AR` 3, 1 without ends. We use the factor of the lift slope because the cause is the same: the flow through the surface, from an angle of attack or from turning, sets the circulation, and the vortices from the ends reduce it. The lattice has the same factor built in. This is our reasoning; we found no measurement of `C_R` on plates with ends. Before, `C_R` acted in full on every surface, and a rocking sheet was carried by a force that costs no energy: an A4 sheet with two folded strips, thrown at 5 m/s from 1.8 m, was still in the air after 15 s. `½ ρ C_R c² · width` of that sheet is 7.95 g against a mass of 4.99 g; with `s = 0.21` (its aspect ratio is 0.89) it is 1.7 g, and the sheet lands after 2.7 s. We also tried flat sheets up to 0.42 m × 0.59 m at 60 g/m², thrown from 30 m at 5 to 15 m/s: none sinks more slowly than 0.67 m/s. A drag for the rotational lift, which we had planned as a second step, was therefore not needed. Because it acts at mid-chord, it gives a torque about a centre of mass that lies elsewhere. `τ_drag` is the plate drag `½ ρ C_90 |ω_s x| ω_s x` of each point at the distance `x` from mid-chord, times `x`, summed over the chord (Andersen et al., their equation 6.11). We opened Andersen et al. and checked the terms there.
 
 The attached part needs no extra term for turning: the lattice takes the air velocity at the three-quarter chord points, which is how thin-airfoil theory gets the lift of a pitching plate. In the notation above the lattice gives `C_R = π/2` times a factor for the finite span. The other half of Munk's value `π` belongs to the added mass.
 
@@ -231,6 +234,7 @@ The attached part needs no extra term for turning: the lattice takes the air vel
 ```text
 f(θ) = ½ · [1 − tanh((θ − α_s) / δ)]          1 = attached flow, 0 = separated flow
 θ    = the largest of three angles
+α_s  = the stall angle of the surface, larger for a narrow surface (see "Narrow surfaces")
 ```
 
 1. The angle of attack `α` at mid-chord.
@@ -238,6 +242,8 @@ f(θ) = ½ · [1 − tanh((θ − α_s) / δ)]          1 = attached flow, 0 = s
 3. The angle at which a plate in plane flow would carry the load that the lattice puts on the strip: `asin(|N_att| / (π ρ |u|² A))`, from `C_N = 2π sin α`. On a single wing in a steady glide this stays below `α`, because a finite span lowers the load. It is larger where other surfaces close by load a strip far beyond what its own angle explains. Such a load is an artefact of the linear lattice, and the strip is counted as stalled.
 
 In a steady glide the first angle decides. Changed 2026-12-09: the second and third angle are new.
+
+**The attached loads never put in more energy than they take out.** (Added 2026-12-09.) A lattice solves for all of its strips together. Only all of its loads together are certain to take energy out of the motion: a strip in the upwash of another strip is pushed along, and the other strip pays for it with its drag. The blend then drops the load of each stalled strip on its own. If it drops the strips that pay and keeps the strips that gain, the plane gains energy from still air. The model therefore adds up the power `F · v + τ · ω` of the attached loads of all strips, separately for the loads that put energy into the motion (`P₊`) and for those that take energy out (`P₋`). If `P₊ > P₋`, every load of the first kind is multiplied by `P₋ / P₊`. In a glide the attached loads take energy out as a whole, through the drag due to lift, and nothing is scaled. The rule acts on planes that tumble or spin fast. The case that showed the error: an A4 sheet folded along its diagonal and opened by 10°, thrown tail first at 4 m/s with a spin of 31 rad/s about its normal. Its energy rose by 2.8 % of the kinetic energy at release within 30 ms; with all strips attached or all strips stalled it did not rise at all.
 
 ### Which part of the centre of pressure is geometry, which is measurement
 
@@ -262,19 +268,47 @@ C_f        = 2 × 1.328 / √Re + extra
 
 The friction is written with `|u| · u_t`, not with `|u|² · u_t / |u_t|`. Both agree in a glide, where the air moves almost along the surface. Only the first goes to zero as the in-plane flow vanishes.
 
-### Vortex lift: not in this step
+### Narrow surfaces
 
-Sharp swept edges and the side edges of short wings shed a vortex that adds lift at higher angles. Polhamus' suction analogy computes it from the suction that the edge would carry in attached flow. We decided not to add it now. The analogy needs the suction force along each edge. Mason warns that a coarse lattice gives this force unreliably in the near field, and on a folded plane the model would also need a rule for which edges shed a vortex and where the extra lift acts. We have no measurement of that for folded shapes ([note 06](../research/06-aerodynamic-data.md), open questions).
+Added 2026-12-09. Before, every surface stalled at 14° and carried no vortex lift. Both are right for a wing that is wider than its chord. The wings of most folded planes are narrower: aspect ratios of 0.6 to 1.2 for the eight presets.
 
-Known limit: the lift of short and swept wings above about 8° to 10° is too low. From the constants in note 06 (our calculation): at 10° a delta wing of `AR` 1.9 has about 19 % less lift than with vortex lift, one of `AR` 1.1 about 27 % less.
+**Aspect ratio of a surface.** `AR = b² / A`, with `b` the extent of the surface across the flow direction of the lattice and `A` its area. A surface that goes on beyond an end in nearly the same plane makes a wider wing: the two halves of a wing with dihedral, or two halves with a keel between them. The model adds the extent and the area of such a neighbour, weighted by the cosine of the angle by which the paper turns at the joint, and by zero if it turns by more than 90°. Two halves in one plane then get the aspect ratio of the whole wing, a keel or a winglet at a right angle adds nothing, and the value changes smoothly with the dihedral. A neighbour counts if it comes closer to the end than the joint distance of the lattice or than half a strip width. No rule names a wing or a keel.
+
+Three things follow from `AR`:
+
+| What | Rule | Source |
+|---|---|---|
+| Stall angle | `α_s · t(AR) / 14°`, with `t` from the table below, a straight line between the rows | Torres and Mueller (2004), thin rectangular plates at Re 7e4 to 1e5; values read from their figure 6 by Ortiz et al. (2015); [note 06](../research/06-aerodynamic-data.md). Second-hand: we did not open Torres and Mueller |
+| Vortex lift of the side edges | an extra normal force `½ ρ K_v A u_n |u_n|`, which is `C_N = K_v sin² α`, with `K_v = π` up to `AR` 2 and `2π / AR` beyond; it acts at mid-chord of each strip and is part of the attached load | Torres and Mueller fitted their plates of `AR` 0.5 to 2 with the constant π (note 06). A free-wake lattice with wakes from the side edges gives the same from the geometry alone ([note 11](../research/11-flow-solvers.md), section 4). Larson's `π / (1 + AR/2)`, which we used first, lies 6 % to 20 % below the measured fit. Beyond `AR` 2 there is no measurement: the force of each side edge stays what it is at `AR` 2 (our assumption) |
+| Share of the rotational lift | `s = AR / (2 + √(AR² + 4))`, as before, now with the same `AR` | Helmbold |
+
+| `AR` | up to 0.5 | 0.75 | 1.0 | 1.25 | 1.5 | 1.75 and more |
+|---|---|---|---|---|---|---|
+| `t`, stall angle | 35° | 33° | 28° | 20° | 15° | 14° |
+
+The width of the transition `δ` stays 6°; we found no measurement of how it changes with `AR`.
+
+**Compared with measurements and with the free-wake lattice of note 11.** Normal force coefficient of rectangular plates against the fit of Torres and Mueller, `K_p sin α cos α + π sin² α` with their `K_p`, up to their stall angle:
+
+| `AR` | Angles | Before 2026-12-09 (note 11) | Now |
+|---|---|---|---|
+| 0.5 | 2° to 30° | −15 % to −42 % | −3 % to −7 % (−23 % at 35°, where the blend has begun) |
+| 1 | 2° to 20° | −14 % to −45 % | −6 % to −8 % (−15 % at 25°) |
+| 2 | 2° to 10° | −9 % to −26 % | −5 % to −12 % |
+
+The rest is the lift slope of the lattice, which is 5 % to 9 % below the measured one. A delta wing of `AR` 1 lies within 1 % of Polhamus' formula (`K_p` 1.35, `K_v` 3.2) up to 20° and 27 % below it at 30° (16 % to 42 % below before).
+
+**What this changed.** Released 3° off, `nakamura_lock` and `the_basic` no longer swing out at 10 and 15 m/s: their noses stay within 11° and 17° of the flight direction (64° to 80° before). Which rule did it differs: with the stall angle of its wing set back to 14°, `the_basic` swings out again (nose 70° off at 10 m/s), so its narrow wing (`AR` 0.56) needs the later stall; `nakamura_lock` stays straight in the same test, so there the vortex lift decides. The wide dart of the corpus reaches 0.80, 0.76 and 0.78 of the lift that Ng et al. measured at 5°, 15° and 20° (0.69, 0.60, 0.61 before).
+
+**No separate rule for swept leading edges.** Polhamus' suction analogy gives a delta wing `K_v` of 3.14 to 3.45 at any aspect ratio below 4 (NASA TN D-3767, 1966). That is the π of the side-edge rule within 10 %, so one constant serves both edges, and the model does not need to decide which folded edge is a side edge and which a swept leading edge. Note 11 proposes a constant per free edge from the suction of the lattice; a coarse lattice gives that suction unreliably (Mason), and the table above does not ask for it. What stays open: the wide dart with its keel and its layers still has less lift than Ng et al. measured, see the row in [D13](#d13-validation-before-tuning), and a wing wider than `AR` 2 with swept edges gets less vortex lift here than Polhamus gives it.
 
 ### Parameters
 
 | Parameter | Meaning | Value | Origin |
 |---|---|---|---|
-| `α_s` | stall angle | 14° | Li et al.; fits `AR` 1.5 to 2, lower aspect ratios stall later (note 06) |
+| `α_s` | stall angle of a surface with `AR` 1.75 or more; narrower surfaces stall later, see [Narrow surfaces](#narrow-surfaces) | 14° | Li et al.; Torres and Mueller for the change with `AR` |
 | `δ` | width of the transition | 6° | Li et al. |
-| `C_R` | rotational lift in separated flow | 1.1 | Pomerenk and Ristroph; Andersen et al. 1.0 to 1.4 |
+| `C_R` | rotational lift in separated plane flow; a surface with ends keeps the share `s` of it | 1.1 | Pomerenk and Ristroph; Andersen et al. 1.0 to 1.4; `s` from Helmbold's lift slope |
 | centre shift | rearward move of the attached force | 3.5 chords per rad² | Li et al. |
 | extra friction | constant added to the laminar friction | 0.008 | plates at Re 8e4, note 06 |
 | `C_90` | plate across the flow | from the shape, 1.15 to 2.0 | ESDU, note 06 |
@@ -290,21 +324,33 @@ The sideways behaviour comes out of the lattice and the plate model. There is no
 - **Flat wing in sideslip.** The legs of the horseshoe vortices carry force when the air comes from the side. A flat rectangular wing rolls away from the wind with `C_lβ / C_L` of −0.83 at `AR` 1. Known limit: this is the value of classic theory. Linehan and Mohseni (2018) measured about half of it on thin plates, because the tip vortex on the windward side rolls up over the wing. The model's roll due to sideslip of flat low-`AR` wings is therefore about twice too strong.
 - **Fin.** A surface behind the centre of mass that stands across the sideslip turns the nose into the wind. A dart with two fins near the wing tips, released with a yaw offset of 3°, loses its sideslip at 5, 15 and 35 m/s (at most 0.02° after 2 s) and lands on the centre line.
 
-**The flat dart is unstable in yaw.** The dart of the fixtures has a flat wing and a keel that runs from the nose to the tail. At 15 m/s with 3° of sideslip and no angle of attack, the model gives a side force of 0.0150 N on the keel that acts 8.0 cm ahead of the centre of mass. The keel is a slender surface, so its force acts near a quarter of its length, and the centre of mass lies at 54 % of the length. The torque of −1.06e-3 N·m turns the nose further away from the wind. The size of the force fits slender-wing theory with the wing as an end plate (our calculation). Nothing on the flat dart acts against it at a small angle of attack: the roll due to sideslip helps only in proportion to the angle of attack, which is below 1° in a fast throw.
+**The keel decides whether a dart is stable in yaw.** A keel is a slender surface, so the side force on it acts near a quarter of its length when its depth is constant, and further back when it deepens to the tail. The centre of mass of a dart lies at 52 to 54 % of the length.
 
-Evidence in the tests: released with a yaw offset of 3° at 15 m/s, the flat dart reaches 39° of sideslip within a quarter of a second. A dart with 8° of dihedral and no fins does the same (29°). Thrown exactly straight, the dart stays on the centre line at 5 and 15 m/s (0.4 mm off). At 35 m/s it flies for 3.2 s, and rounding errors of 1e-16 grow by a factor of e about every 0.07 s: it lands 0.22 m beside the centre line. We count this as a property of the plane, not as an error of the model. The dart variant with fins lands within 0.1 mm of the centre line at all three speeds.
+- **The classic dart** (the dart of the fixtures and the preset since 2026-12-09, folded as Fold'N Fly publishes it) has a keel that is a triangle: nothing at the nose, 58 mm deep at the tail. At 15 m/s with 3° of sideslip and no angle of attack the side force on the keel is 0.069 N and acts 2.6 cm behind the centre of mass. The torque of +1.8e-3 N·m turns the nose into the wind. Released with a yaw offset of 3° at 5, 15 and 35 m/s, the dart loses its sideslip within half a second (below 0.2° after that). Thrown exactly straight it lands within 0.4 mm of the centre line at 5, 15 and 35 m/s.
+- **A dart with a keel of constant depth** (wing folds parallel to the centre fold, as in the fixture and the preset before 2026-12-09, and in the hand-made dart of the tests) is unstable in yaw. With the same flow the side force is 0.020 N and acts 5.0 cm ahead of the centre of mass. The torque of −0.90e-3 N·m turns the nose further away from the wind. The size of the force fits slender-wing theory with the wing as an end plate (our calculation). Nothing on a flat dart acts against it at a small angle of attack: the roll due to sideslip helps only in proportion to the angle of attack, which is below 1° in a fast throw. Released with a yaw offset of 3° at 15 m/s, this dart reaches 13° of sideslip and 46° of bank within a quarter of a second, and 8° of dihedral do not prevent it (14° and 70°). Before the rules for [narrow surfaces](#narrow-surfaces) its wing stalled on the way and the sideslip reached 45°. Two fins near the wing tips do: with them it lands within 0.1 mm of the centre line at all three speeds.
 
-Whether a real dart of this shape is unstable in the same way is open. Real darts fly with their keel halves slightly open and their wings bent up, and we found no measurement of a keel on a paper plane (note 06).
+**A better flow solver does not change this.** Note 11 computed a flat delta wing of 0.28 m × 0.16 m with a keel 25 mm deep at 15 m/s with a free-wake lattice that sheds a wake along the bottom edge of the keel. Side force and where it acts, as a share of the length behind the nose:
+
+| Sideslip | Model before 2026-12-09 | Model now | Free-wake lattice |
+|---|---|---|---|
+| 3° | 0.017 N at 0.30 | 0.023 N at 0.37 | 0.030 N at 0.19 (not converged) |
+| 5° | 0.032 N at 0.32 | 0.046 N at 0.41 | 0.077 N at 0.36 |
+| 10° | 0.109 N at 0.38 | 0.132 N at 0.48 | 0.175 N at 0.38 |
+| 20° | 0.530 N at 0.42 | 0.416 N at 0.56 | 0.436 N at 0.45 |
+
+The model now has three quarters of the free-wake force at 3° and 10° and puts it 0.05 to 0.10 of the length further back from 5° on, because its vortex force acts at mid-chord of each strip. In both, the force acts ahead of the centre of mass (54 % of the length) at small angles. The cure for a dart that swings out is the shape of its keel, not the solver. These numbers are computed, not measured.
+
+Whether a real dart with a keel of constant depth is unstable in the same way is open. Real darts fly with their keel halves slightly open and their wings bent up, and we found no measurement of the side force on a keel of a paper plane (note 06). Ng et al. (2009) name "stability in the yaw axis" as a use of the centre fold of their dart, without a measurement. The corpus plane `dart_keel_parallel` keeps this shape under test.
 
 ## What the model leaves out
 
 | Left out | Effect | Plan |
 |---|---|---|
-| Vortex lift on swept and short wings | Lift above about 8° to 10° is too low, by about 19 % at 10° for a delta wing of `AR` 1.9. | See [Vortex lift](#vortex-lift-not-in-this-step); decide when there is data for folded shapes |
+| A vortex constant per edge | One constant serves side edges and swept edges. The wide dart reaches three quarters of the measured lift at 15° and 20°. | See [Narrow surfaces](#narrow-surfaces); note 11 proposes to fill the constants per plane from a free-wake lattice if folded shapes stay wrong |
+| A free wake | Would not make the dart with a keel of constant depth stable in yaw. | See [Yaw and roll](#yaw-and-roll); note 11 decides against a free wake in the flight loop |
 | Rolled-up tip vortices | Roll due to sideslip of flat short wings is about twice too strong. | Not planned |
 | Flow history | Real stall is delayed and has hysteresis. A tumbling plate sheds vortices that the model replaces by formulas for a steady state. | Not planned |
 | Wake shape | The vortex lines leave straight along one of six fixed directions. A tail does not see the wing's wake move up and down with the angle of attack. | Not planned |
-| Stall by aspect ratio | Wings of `AR` below 1.5 stall later than 14° (note 06). | Open, tied to vortex lift |
 | Ground effect | No extra lift near the floor. | Not planned |
 | Structure | The plane is treated as perfectly stiff, so a floppy design flies as well as a stiff one. | [D17](#d17-structural-stiffness-in-two-steps): a stiffness check first, a flexible plane later |
 
@@ -367,12 +413,15 @@ The added mass does not make the step harder: it stands on the left-hand side of
 | Parameter | Meaning |
 |---|---|
 | Speed | 2 to 35 m/s |
+| Heading | horizontal direction of the throw: 0 along the hall, positive to the right (`+Z`) |
 | Elevation | angle of the velocity above the horizon |
 | Pitch offset | angle of the nose above the velocity: the angle of attack at release |
 | Yaw offset | angle of the nose to the right of the velocity: the air meets the plane from the left at this angle |
 | Bank | roll to the right about the velocity |
 | Spin | initial angular velocity |
 | Release height | default 1.8 m |
+
+The heading turns the whole throw about the vertical axis, the velocity and the plane together (added 2026-12-09 for the throw controls, where the pointer aims across the hall). A throw at heading `h` is the throw at heading 0 turned by `h`; a test checks this in open air. The distance of a landing stays the distance along the hall.
 
 The attitude is built in this order: pitch offset, yaw offset, then bank. The bank turns the whole plane about the direction of the velocity. It therefore changes neither the angle of attack nor the sideslip (the sideways angle between the velocity and the plane's centre plane). Changed 2026-12-09: before, the bank rolled the plane about its nose, so a pitch offset of 5° with 30° of bank gave an angle of attack of only 4.33° and a sideslip of 2.5°.
 
@@ -382,7 +431,7 @@ The attitude is built in this order: pitch offset, yaw offset, then bank. The ba
 
 **Wind.** A function from position and time to air velocity. The first version returns zero: the scene is an indoor hall.
 
-**Landing.** The flight ends when any corner of the plane touches the floor, a wall or the ceiling. The result is the horizontal distance from the throw line to the first point of contact, and the time aloft. Sliding and bouncing are not simulated.
+**Landing.** The flight ends when any corner of the plane touches the floor, a wall or the ceiling. While the centre of mass is farther from every side than the farthest corner is from the centre of mass, the corners are not looked at. The result is the horizontal distance from the throw line to the first point of contact, and the time aloft. Sliding and bouncing are not simulated.
 
 ## Added mass
 
@@ -424,7 +473,7 @@ d/dt (½ M |v|² + ½ ω · I ω + M g · height + ½ ρ · Wᵀ M_a W) = F · v
 
 The left side is the energy of the paper plus the kinetic energy of the air that moves with it. The right side is the power of the air loads of [D11](#d11-normal-force-with-a-moving-centre-of-pressure). The tests check that this energy never rises.
 
-The air loads themselves are not passive by construction. Friction and turning drag always take energy out, and rotational lift does no work. The lattice with several surfaces and the shifted centres of pressure have no such guarantee. Exact linear theory without edge suction takes energy out of the motion, so a rise is an error of the discrete model. Measured: on the 11 test planes with 5 wild throws each the energy fell in every single step. Over 3000 random planes with random throws the largest rise in one step was 2.0e-4 of the kinetic energy at release, and the energy never exceeded its value at release. The test for random planes allows 2e-3 per step and 1e-2 above the release value.
+Friction and turning drag always take energy out, and rotational lift does no work. The plate force takes energy out at the point where it is computed, mid-chord; it acts up to 0.2 chords ahead of it, so on a strip that turns fast this is not exact. The loads of the lattice take energy out as a whole in exact linear theory without edge suction, but not strip by strip, and the blend treats each strip on its own. Since 2026-12-09 the model limits the power of the attached loads ([The blend](#the-blend)). That was the one source of energy we found. Measured: on the 11 test planes with 5 wild throws each, on 1500 random planes with random throws and on 1500 random throws of the folded planes of the corpus the energy fell in every single step. Before the limit, the largest rise in one step was 2.0e-4 of the kinetic energy at release on random planes and 1.6e-3 on a corpus plane, which gained 2.8 % in one flight. The tests allow a rise of 1e-9, which is rounding.
 
 Known limit: sheets that lie close to each other but are not one surface each get their own added mass, although the air between them moves with both.
 
@@ -442,39 +491,70 @@ Run the table with `cargo test -p paper-flight --release -- --nocapture --includ
 | Flat sheet falling face-down | Terminal speed where `½ ρ V² · A · C_90 = M · g` | 1.054255 m/s, formula 1.054255 m/s | passes |
 | Symmetric plane, symmetric throw | Stays in the vertical plane, no roll or yaw | 1.4e-14 m sideways (dart), 9.2e-14 m (plate) | passes |
 | Energy without wind, with the energy of the added mass | Never increases | falls in every step: tumbling plate, hard dart throw, glider, 11 test planes with 5 wild throws each | passes |
-| Phugoid (long, slow oscillation in glide) of a plate balanced at 0.17 chords ahead of mid-chord | Period `π · √2 · V / g` | 0.943 s, formula 0.932 s at 2.06 m/s | passes |
-| Phugoid of a plate balanced at 0.245 | Same | 2.05 s, formula 1.49 s at 3.29 m/s | known limit 1 |
-| Plate balanced at mid-chord | Tumbling (Li et al.: at 0 and 0.08) | tumbling, 29.6 turns in 10 s | passes |
-| Plate balanced at 0.075 | Tumbling | swinging with 1.2 turns in 10 s, pitch rate up to 25 rad/s | known limit 2 |
-| Plate balanced at 0.104 | Between tumbling and gliding | unsteady, pitch rate up to 13 rad/s | passes |
+| Phugoid (long, slow oscillation in glide) of a plate balanced at 0.17 chords ahead of mid-chord | Period `π · √2 · V / g` | 0.979 s, formula 0.928 s at 2.05 m/s | passes |
+| Phugoid of a plate balanced at 0.245 | Same | 2.48 s, formula 1.65 s at 3.63 m/s | known limit 1 |
+| Plate balanced at mid-chord | Tumbling (Li et al.: at 0 and 0.08) | tumbling, 26.7 turns in 10 s | passes |
+| Sink speed of that tumbling plate | 0.35 to 0.70 of `√(2 M g / (ρ A))` (Andersen et al., tables 1 and 3) | 0.37; without rotational lift 0.72 | passes |
+| Descent angle of that tumbling plate | 24.4° to 37.1° (Andersen et al., table 3) | 23.3° | known limit 7 |
+| Plate balanced at 0.075 | Tumbling | swinging with 1.1 turns in 10 s, pitch rate up to 53 rad/s | known limit 2 |
+| Plate balanced at 0.104 | Between tumbling and gliding | unsteady, pitch rate up to 11 rad/s | passes |
 | Plate balanced at 0.129 | Bounding (Li et al.: at 0.14) | steady glide, descent 16° | known limit 2 |
 | Plate balanced at 0.245 | Gliding (Li et al.: at 0.24) | steady glide, descent 12° | passes |
 | Plate balanced at 0.318 | Diving (Li et al.: at 0.31) | dive, descent 88° | passes |
-| Glide ratio of a plain glider | Between 3 and 8 | 3.86 at 2.04 m/s | passes |
+| Glide ratio of a plain glider | Between 3 and 8 | 4.14 at 2.02 m/s | passes |
 | Halving the time step | Position after 1.5 s changes by less than 1 mm | 3.6e-8 m (plate), 2.5e-6 m (dart) | passes |
 | Lift slope of rectangular and delta wings | See the table in [D11](#attached-flow-the-vortex-lattice) | within 0.4 % of the converged lattice, within 0.13 of Polhamus' chart | passes |
 | Roll of a flat wing in sideslip | Classic theory | −0.83 against −0.75 (`AR` 1) | passes; known limit 3 |
 | Lift of a pitching wing | Thin-airfoil theory | 5 % low | passes |
-| Dart thrown straight at 5 and 15 m/s, elevation 10° | Lands within 0.10 m of the centre line | 0.4 mm | passes |
-| Dart thrown straight at 35 m/s | Same | 0.22 m after 3.2 s | known limit 4 |
-| Dart with fins thrown straight at 5, 15, 35 m/s | Same | below 0.1 mm | passes |
-| Dart with fins, released with 3° of yaw offset, 5, 15, 35 m/s | Sideslip decays | at most 0.02° after 2 s | passes |
+| Classic dart thrown straight at 5, 15 and 35 m/s, elevation 10° | Lands within 0.10 m of the centre line | 0.4 mm | passes |
+| Classic dart, released with 3° of yaw offset, 5, 15, 35 m/s | Sideslip decays | at most 0.09° after 1.5 s | passes |
+| Side force on the keel of the classic dart, 3° of sideslip | Acts behind the centre of mass | 2.6 cm behind | passes |
+| Lift of the wide dart of the corpus at 5°, 15°, 20° | Ng et al., water tunnel: 0.17, 0.67, 0.88 | 0.14, 0.51, 0.69: three quarters to four fifths | known limit 5; a test holds the three quarters |
+| Dart with a keel of constant depth, 3° of sideslip | (no measurement) | side force 5.0 cm ahead of the centre of mass; 13° of sideslip and 46° of bank after a quarter second | known limit 4 |
+| Dart with a keel of constant depth and fins, thrown straight at 5, 15, 35 m/s | Lands within 0.10 m of the centre line | below 0.1 mm | passes |
+| Dart with a keel of constant depth and fins, released with 3° of yaw offset, 5, 15, 35 m/s | Sideslip decays | at most 0.02° after 2 s | passes |
 | Plane with dihedral and a fin, released with 5° of bank | Rolls back toward level | 0.0° after 2.5 s (dart with fins), 0.6° after 4 s (plane with a tail) | passes |
 | 11 test planes (keel, winglets, canard, tail, dihedral, open keel, lopsided), 5 wild throws each | Finite numbers, no gain of energy | all finite, energy falls in every step | passes |
-| Random planes of three sheets (a wing, a sheet hinged to it at any angle, a sheet close above it), random throws | Finite numbers, energy rise within the bound of [Added mass](#added-mass) | 3000 cases: all finite, largest rise in one step 2.0e-4 | passes |
+| Random planes of three sheets (a wing, a sheet hinged to it at any angle, a sheet close above it), random throws | Finite numbers, no gain of energy | 1500 cases: all finite, energy falls in every step (before the power limit of the attached loads: largest rise in one step 2.0e-4) | passes |
+| Folded planes of the corpus, random throws | Finite numbers, no gain of energy | 1500 cases: all finite, energy falls in every step (before: `half_diagonal_opened_slightly` gained 2.8 % of its kinetic energy) | passes |
 | Mirror-symmetric planes in symmetric flow | No side force, no roll or yaw torque | at most 1.3e-16 of the air force | passes |
 | Flow direction turned in steps of 0.1° | Force changes continuously | at most 0.5 % of the largest force per step | passes |
-| Speed of the simulation, dart, release build | At least 40 times faster than real time | 45 to 48 times (2.8 times before 2026-12-09) | passes |
+| Speed of the simulation, dart, release build | At least 40 times faster than real time | 47 times (2.8 times before 2026-12-09). The presets, with more panels: 23 to 34 times, measured on a busy machine | passes |
+| Every folded plane of the corpus at 5, 10, 15 m/s, released cleanly and 3° off in yaw and roll (252 flights) | Finite numbers | all finite | passes |
+| The same flights, after their highest point | Energy given up at least as fast as a glider that sinks at 0.5 m/s (record for time aloft: 29.2 s from about 15 m) | slowest: 0.54 m/s (`line_beside_corners` at 15 m/s) | passes |
+| The same flights, those with more than one pitch turn | Travel at most 2.5 times the height lost after the highest point (tumbling plates: 1.3 to 2.2, Andersen et al.) | furthest: 2.34 times (`accordion_6` at 15 m/s, 1.9 turns) | passes |
+| The eight presets, same throws | Nose within 30° of the flight direction while faster than 3 m/s | at most 17° (`the_basic`); 64° to 80° for two presets before the rules for narrow surfaces | passes |
+| The eight presets, released 3° off | Land less than 15 % of their distance beside the line of the throw | all at 5 m/s; four presets at 10 and 15 m/s; `nakamura_lock`, `the_champ` 16 % to 21 %, `the_basic` 35 % and 44 %, `front_four` 96 % and 97 % | known limit 8 |
+| Classic dart, 9 m/s at 10° | Lands after 8 to 13 m (Fold'N Fly gives 12.5 m for a ten-year-old's throw, without a speed) | 8.01 m | passes, at the lower end |
+| Classic dart, nose 3° beside the velocity, 5 to 35 m/s | Lands less than 10 % of its distance beside the line | at most 1.8 % | passes |
 | Record presets with a strong throw | Same order of magnitude as the real record. This is a sanity check, not a target for tuning. | not tested yet | open |
 
 Known limits:
 
-1. **Phugoid near the quarter chord.** A plate balanced at 0.245 chords ahead of mid-chord has its centre of mass almost where the lift of the lattice acts. It has little pitch stiffness, so its angle of attack swings with the phugoid. Lanchester's formula assumes a fixed angle of attack. The period comes out 38 % long.
+1. **Phugoid near the quarter chord.** A plate balanced at 0.245 chords ahead of mid-chord has its centre of mass almost where the lift of the lattice acts. It has little pitch stiffness, so its angle of attack swings with the phugoid. Lanchester's formula assumes a fixed angle of attack. The period comes out 51 % long (38 % before the vortex lift of the side edges, 2026-12-09).
 2. **Borders between the flight modes.** The modes follow each other in the order Li et al. measured, but the borders lie closer to mid-chord: the model tumbles at 0, swings at 0.075 and 0.104, and glides from 0.129 on. Li et al. report tumbling up to 0.08 and bounding at 0.14. Their plates are two-dimensional and fall in water. The test plate has an aspect ratio of 3, a plate coefficient of 1.18 instead of 1.9, and a much larger ratio of its density to that of the fluid. We did not tune the stall angle or the rotational lift to move the borders.
 3. **Roll due to sideslip** of flat short wings is about twice the measured value, see [Yaw and roll](#yaw-and-roll).
-4. **The flat dart is unstable in yaw**, see [Yaw and roll](#yaw-and-roll). The test stays ignored; the dart with fins passes it.
-5. **No vortex lift**, see [Vortex lift](#vortex-lift-not-in-this-step).
+4. **A dart with a keel of constant depth is unstable in yaw**, see [Yaw and roll](#yaw-and-roll). Two tests state this behaviour. Whether the real plane does the same is open. The classic dart, whose keel deepens to the tail, is stable.
+5. **The lift of a folded dart is still low**, see [Narrow surfaces](#narrow-surfaces). The wide dart of the corpus has a lift coefficient of 0.14, 0.51, 0.69 and 0.70 at 5°, 15°, 20° and 36°; Ng et al. (AIAA 2009-3958, water tunnel, Re 91,000) measured 0.17, 0.67, 0.88 and 1.35 (the first from their text, the others read from their Figure 8). The model's dart stalls near 25°, theirs near 36°. Its best lift-to-drag ratio is 4.1 at 8°, that of the published dart 3.3 at 10°; Ng's force balance gave about 4, with a drag they believe too high.
 6. **Fast spin with little forward speed.** The blend of the six lattices follows the velocity of the centre of mass, see [Six lattices](#six-lattices).
+7. **Tumbling and fluttering are right in kind only.** Andersen, Pesavento and Wang (2005) measured aluminium plates that fall in water between walls, 5 to 14 times as wide as thick. Their two tumbling plates sink at 0.35 and 0.70 of the speed scale `V = √(2 M g / (ρ A))` on paths 29.7° and 35.8° ± 1.3° below the horizon; their own computation of the second plate with an elliptical section gives 0.45 and 25.3° ± 0.9°. The test plate (aspect ratio 3, in air) sinks at 0.37 `V` on a path of 23.3°: the sink speed lies in the measured range, the path is 1° flatter than the flattest value. The row on the sink speed constrains the rotational lift: without it the plate sinks at 0.72 `V`. With `C_R` in full, as before 2026-12-09, the path was 38.5°, 1.4° steeper than the steepest value. Model plates without ends (45 times as long as wide, same paper) do not match Andersen's plates of the same dimensionless moment of inertia `I*`: at `I*` 0.48 the model plate rocks without turning over, at 0.29 it turns over slowly on a path of 11°, and it tumbles steadily only from 0.69 on (paths 22° to 34°, sink 0.23 to 0.32 `V`). Andersen's plates are thick and fall at a Reynolds number of 800, paper in air at 1e4, so we do not tune toward them. We read the paper in the copy from the address in note 06.
+8. **Gliders thrown hard and a little off land far beside the line.** `front_four` and `the_basic` glide at about 4 m/s. Thrown at 10 or 15 m/s with 5° of angle of attack they pull up with several times their weight; thrown cleanly they zoom or loop, and with 3° of bank that lift pulls them sideways and they spiral (`front_four` lands 11.7 m beside the line after a throw at 10 m/s). `nakamura_lock` and `the_champ` drift 16 % to 21 % of their distance at 10 and 15 m/s. All presets stay within 15 % at 5 m/s. Real gliders do the same in kind: in Stengel's simulation of a paper glider faster launches give larger swings and a loop, and Fold'N Fly tags The Basic as acrobatic ([note 08](../research/08-planes-and-throws.md)). We have no measured side drift of a real plane for a given release error, so the 15 % is a bound of ours and these flights are listed in the test, not fixed. A throw range per plane would say it to the player: up to about 5 m/s for `front_four` and `the_basic`, 7 m/s for `nakamura_lock`, 9 m/s for `the_champ`; the two slender darts and `the_stable` take any throw.
+9. **Flat planes without a bend have no glide.** Four presets (`heavy_nosed`, `nakamura_lock`, `suzanne`, `the_champ`) balance at zero lift, as the classic dart did before it got its bend: released high, they dive at 12 to 17 m/s. In a hall they fly as thrown darts. A real plane of these designs is trimmed by bending the trailing edge up. See [Trim of the classic dart](#trim-of-the-classic-dart).
+
+### Trim of the classic dart
+
+The published classic dart with both rear corners of its wings bent up (a triangle of 40 mm along the trailing edge and 15 mm along the wing tip, as a `Bend` of the fold program), measured 2026-12-09:
+
+| Bend | Glides at | Glide ratio | 9 m/s at 10° lands after | Released 3° off: beside the line |
+|---|---|---|---|---|
+| 0° | no glide, dives at 14 m/s | - | 8.0 m | below 3 % up to 35 m/s |
+| 2° | 11.7 m/s | 0.85 | 8.4 m | below 10 % up to 35 m/s |
+| 4° | 9.7 m/s | 1.4 | 9.3 m | below 10 % up to 20 m/s, 12 % at 25 m/s |
+| 6° | 8.2 m/s | 1.9 | 10.1 m | below 10 % up to 15 m/s, 13 % at 20 m/s |
+| 8° | 7.3 m/s | 2.1 | 10.3 m | below 10 % up to 12 m/s, 11 % at 15 m/s |
+| 12° | 6.3 m/s | 2.3 | 9.7 m | 34 % at 15 m/s |
+
+The preset has the 4° bend (added at the merge of the flight fixes). It is the smallest of these with which the dart glides at the speed of a firm throw. No bend gives the glide ratio of about 5 at 4.9 m/s that Ng et al. report for their dart: the best lift-to-drag ratio of this dart in the model is 3.3, and with a bend it glides at 2.3 at most. Ng's dart is the wide one (span 0.16 m), and their number is the distance of hand throws over the launch height, which is not a steady glide.
 
 ## Tunable parameters
 

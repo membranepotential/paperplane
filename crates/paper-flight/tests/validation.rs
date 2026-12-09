@@ -6,18 +6,29 @@
 
 use std::f64::consts::PI;
 
-use paper_flight::{AeroParams, Environment, FlightModel, Hall, RigidState, ThrowParams, Trajectory, simulate};
+use paper_flight::{
+    AeroParams, Environment, FlightModel, Hall, RigidState, Simulation, ThrowParams, Trajectory, simulate,
+};
 use paper_fold::PlaneGeometry;
 use paper_fold::fixtures::{dart, flat_sheet, weighted_plate};
 use paper_geom::{Angle, DVec3};
 
 mod common;
-use common::energy;
+use common::{corpus_planes, energy};
 
 fn fly(plane: &PlaneGeometry, throw: ThrowParams, environment: Environment, max_time: f64) -> Trajectory {
+    fly_with(plane, throw, environment, AeroParams::default(), max_time)
+}
+
+fn fly_with(
+    plane: &PlaneGeometry,
+    throw: ThrowParams,
+    environment: Environment,
+    params: AeroParams,
+    max_time: f64,
+) -> Trajectory {
     let model = FlightModel::new(plane).expect("fixtures can fly");
-    simulate(model, throw, environment, AeroParams::default(), max_time)
-        .expect("the throws of the validation are valid")
+    simulate(model, throw, environment, params, max_time).expect("the throws of the validation are valid")
 }
 
 /// Standard air in a hall large enough that nothing but the floor ends a
@@ -172,7 +183,7 @@ fn the_phugoid_period_matches_lanchester() {
 #[ignore = "known model limit: this plate is balanced at 0.245 chords ahead of mid-chord, almost at the point \
             where the lift of the lattice acts on a wing of aspect ratio 3. It has little pitch stiffness, so its \
             angle of attack swings with the phugoid, which Lanchester's formula excludes; the period comes out \
-            38 % long (2.05 s against 1.49 s at 3.29 m/s)"]
+            51 % long (2.48 s against 1.65 s at 3.63 m/s)"]
 fn the_phugoid_period_matches_lanchester_for_a_glider_trimmed_near_the_quarter_chord() {
     let ratio = phugoid_ratio(&weighted_plate(12));
     assert!((ratio - 1.0).abs() < 0.10, "period is {ratio:.2} times Lanchester's");
@@ -245,8 +256,8 @@ fn a_plate_balanced_at_mid_chord_tumbles() {
 
 #[test]
 #[ignore = "known model limit: the modes follow each other in the measured order, but the borders lie closer to \
-            mid-chord than Li et al. measured. At 0.075 the plate swings (pitch rate up to 25 rad/s, descent \
-            84°, 1.2 turns in 10 s) instead of tumbling; it tumbles at 0. Li's plates are two-dimensional and \
+            mid-chord than Li et al. measured. At 0.075 the plate swings (pitch rate up to 53 rad/s, descent \
+            89°, 1.1 turns in 10 s) instead of tumbling; it tumbles at 0. Li's plates are two-dimensional and \
             fall in water; this plate has an aspect ratio of 3 and a plate coefficient of 1.18 instead of 1.9"]
 fn a_plate_balanced_near_mid_chord_tumbles() {
     assert_eq!(flight_mode(2), Mode::Tumbling);
@@ -273,4 +284,95 @@ fn a_plate_balanced_near_the_quarter_chord_glides() {
 #[test]
 fn a_plate_balanced_ahead_of_the_quarter_chord_dives() {
     assert_eq!(flight_mode(24), Mode::Diving);
+}
+
+/// How the plate without folds comes down once it tumbles steadily: the angle
+/// of its mean path below the horizon in degrees, and its mean sink speed as
+/// a share of `√(2·M·g / (ρ·A))`, the speed scale of Andersen, Pesavento and
+/// Wang (2005, their eq. 3.4, here for a plate much denser than the fluid).
+fn tumbling_descent(params: AeroParams) -> (f64, f64) {
+    let plane = weighted_plate(0);
+    let environment = open_air();
+    let trajectory = fly_with(&plane, throw(3.0, 0.0, 10.0, 500.0), environment, params, 15.0);
+    let (start, end) =
+        (after(&trajectory, 5.0).next().unwrap().1.position, trajectory.samples.last().unwrap().position);
+    let sink = (start.y - end.y) / 10.0;
+    let forward = (end - start).with_y(0.0).length() / 10.0;
+    let scale =
+        (2.0 * plane.mass() * environment.gravity / (environment.air_density * plane.paper().size.area())).sqrt();
+    (sink.atan2(forward).to_degrees(), sink / scale)
+}
+
+// Andersen, Pesavento and Wang (2005) let aluminium plates tumble in water,
+// between walls, so that the flow is plane. Tables 1 and 3: the two tumbling
+// plates sink at 8.1 and 11.5 cm/s, which is 0.35 and 0.70 of their speed
+// scale (23.2 and 16.4 cm/s), on paths 29.7° and 35.8° ± 1.3° below the
+// horizon. Their computation of the second plate with an elliptical section
+// gives 0.45 and 25.3° ± 0.9°. The plate here has ends (aspect ratio 3), is
+// thin, and falls in air, so the comparison is loose: the bounds are the
+// range of their values.
+
+#[test]
+fn a_tumbling_plate_sinks_as_slowly_as_measured() {
+    let (_, sink) = tumbling_descent(AeroParams::default());
+    // The lift from turning is what carries a tumbling plate (Andersen et
+    // al.: "the rotational lift dominates in tumbling"). Without it the plate
+    // comes down faster than any of the measured ones.
+    let (_, without) = tumbling_descent(AeroParams { rotational_lift: 0.0, ..AeroParams::default() });
+    eprintln!("tumbling plate: sinks at {sink:.2} of the speed scale, without rotational lift at {without:.2}");
+    assert!((0.35..=0.70).contains(&sink), "sinks at {sink:.2} of the speed scale");
+    assert!(without > 0.70, "without rotational lift the plate sinks at {without:.2} of the speed scale");
+}
+
+#[test]
+#[ignore = "known model limit: the plate comes down on a path 23.3° below the horizon, flatter than the 24.4° to \
+            37.1° of Andersen's tumbling plates. Their plates have no ends, are 5 to 8 times as wide as thick and \
+            fall in water; a model plate without ends tumbles only if it is narrower than theirs (see the doc, \
+            D13, known limit 7)"]
+fn a_tumbling_plate_descends_at_the_measured_angle() {
+    let (descent, _) = tumbling_descent(AeroParams::default());
+    assert!((24.4..=37.1).contains(&descent), "the path is {descent:.1}° below the horizon");
+}
+
+/// The lift coefficient of the wide dart of the corpus at each angle of
+/// attack, in degrees, on the wing area that Ng et al. state for their dart
+/// (0.023 m²; same sheet, same folds, span 0.16 m).
+fn lift_of_the_wide_dart(angles: &[f64]) -> Vec<f64> {
+    let planes = corpus_planes();
+    let dart = planes.iter().find(|plane| plane.name == "dart_keel_parallel").expect("the corpus holds the wide dart");
+    let model = FlightModel::new(&dart.geometry).unwrap();
+    let (speed, area) = (4.9, 0.023);
+    let lift = |angle: f64| {
+        let simulation =
+            Simulation::new(model.clone(), throw(speed, 0.0, angle, 500.0), open_air(), AeroParams::default()).unwrap();
+        let force: DVec3 = simulation.surface_loads().iter().map(|load| load.force).sum();
+        (simulation.state().orientation * force).y / (0.5 * open_air().air_density * speed * speed * area)
+    };
+    angles.iter().map(|&angle| lift(angle)).collect()
+}
+
+/// Ng, Kng, Mohamed-Ali and Lee (AIAA 2009-3958) measured a dart folded from
+/// A4 in a water tunnel at Re 91,000: lift coefficient 0.17 at 5° (their
+/// text), 0.67 at 15° and 0.88 at 20° (read from their Figure 8). The model
+/// stays below that, see the ignored row. The bound here holds what the
+/// rules for narrow surfaces brought: before them the model reached 0.69,
+/// 0.60 and 0.61 of the measured lift, with them 0.80, 0.76 and 0.78.
+#[test]
+fn the_lift_of_a_wide_dart_reaches_three_quarters_of_the_water_tunnel() {
+    let lift = lift_of_the_wide_dart(&[5.0, 15.0, 20.0]);
+    eprintln!("wide dart: lift coefficient at 5°, 15°, 20°: {lift:.3?}; Ng et al.: 0.17, 0.67, 0.88");
+    for (model, measured) in lift.iter().zip([0.17, 0.67, 0.88]) {
+        assert!((0.74..1.0).contains(&(model / measured)), "{lift:.3?}");
+    }
+}
+
+#[test]
+#[ignore = "known model limit: the lift of the wide dart is 0.14, 0.51, 0.69 and 0.70 at 5°, 15°, 20° and 36°, \
+            where Ng et al. measured 0.17, 0.67, 0.88 and 1.35 (the first from their text, the others read from \
+            their Figure 8). The model's dart stalls near 25°, theirs near 36° (see the doc, D13, known limit 5)"]
+fn the_lift_of_a_wide_dart_matches_the_water_tunnel() {
+    let lift = lift_of_the_wide_dart(&[5.0, 15.0, 20.0, 36.0]);
+    for (model, measured) in lift.iter().zip([0.17, 0.67, 0.88, 1.35]) {
+        assert!((model / measured - 1.0).abs() < 0.15, "{lift:.3?}");
+    }
 }

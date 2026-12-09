@@ -182,18 +182,20 @@ fn the_dart_preset_matches_the_dart_fixture() {
     let offset = centre_of_mass(&plane).distance(centre_of_mass(&fixture));
     assert!(offset < 0.001, "the centres of mass are {offset} m apart");
 
-    // Level wings and a vertical keel, as in the fixture.
+    // Level wings and a vertical keel, as in the fixture. The preset also
+    // bends the rear corners of its wings up by 4° for trim.
+    let bent = 4f64.to_radians().cos() - 1e-5;
     for panel in plane.panels() {
         let n = panel.normal();
-        assert!(n.y.abs() > 1.0 - 1e-9 || n.y.abs() < 1e-9, "a panel is tilted: normal {n}");
+        assert!(n.y.abs() > bent || n.y.abs() < 1e-9, "a panel is tilted: normal {n}");
     }
-    // Each wing is 80 mm wide and starts on the face of the keel. The keel
-    // is up to 16 layers thick at the nose, so the span is wider by up to
-    // that stack.
+    // Each wing is 53.5 mm wide at its widest point and starts on the face
+    // of the keel. The keel is up to 16 layers thick at the nose, so the
+    // span is wider by up to that stack.
     let sides = plane.panels().iter().flat_map(|p| p.outline()).map(|c| c.z);
     let (left, right) = sides.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), z| (lo.min(z), hi.max(z)));
     let stack = 16.0 * plane.paper().thickness.metres();
-    assert!((0.16..0.16 + stack).contains(&(right - left)), "span {}", right - left);
+    assert!((0.107..0.107 + stack).contains(&(right - left)), "span {}", right - left);
 }
 
 #[test]
