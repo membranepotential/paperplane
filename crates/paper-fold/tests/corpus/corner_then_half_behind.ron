@@ -1,0 +1,36 @@
+// Known defect: a corner folded to the centre line, then the top half of the
+// sheet folded behind. The second fold moves the corner flap together with
+// the paper it hinges on and never crosses the corner's crease, so the corner
+// can still open; it is refused as locked. Correct: builds. Paper: A4, 80
+// g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Fold the top left corner to the centre line.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.0, 0.297))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 1: Fold the top half behind, along the middle line.
+        Fold(
+            line: Through(((0.0, 0.1485)), ((0.21, 0.1485))),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // Stand the corner flap up.
+        hinges: [
+            (step: 0, angle: 90.0),
+        ],
+        bends: [],
+    ),
+)

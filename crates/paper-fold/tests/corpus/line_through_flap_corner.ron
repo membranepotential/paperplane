@@ -1,0 +1,39 @@
+// Test program: fold lines that pass exactly through the corner of an earlier
+// flap. Paper: A4, 80 g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Fold the top left corner to the centre line; it lands at (0.105,
+        // 0.192).
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.0, 0.297))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 1: Fold the top down along the line through the corner of that
+        // flap.
+        Fold(
+            line: Through(((0.0, 0.192)), ((0.21, 0.192))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 2: Fold the left half behind along the centre line, which touches
+        // the folded corner only at its tip.
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.05))),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

@@ -1,0 +1,28 @@
+// Refused on purpose: a flap number that does not exist. After the fold in
+// half, a line parallel to it has two flaps, 0 and 1. Expected: NoSuchFlap 2
+// at step 1. Paper: A4, 80 g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Fold the left half over the right along the centre line.
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.05))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 1: Name flaps 0 and 2.
+        Fold(
+            line: Through(((0.15, 0.2)), ((0.15, 0.0))),
+            direction: Valley,
+            flaps: Only([0, 2]),
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

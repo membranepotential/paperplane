@@ -1,0 +1,21 @@
+// Refused on purpose: the fold line lies beside the sheet. Expected:
+// LineMissesPaper at step 0. Paper: A4, 80 g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: A line 0.29 m to the right of the sheet.
+        Fold(
+            line: Free(point: (0.5, 0.5), direction: 90.0),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

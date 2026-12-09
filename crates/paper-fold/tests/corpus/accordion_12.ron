@@ -1,0 +1,88 @@
+// Test program: a flat wing whose leading edge (the top edge) is pleated
+// twelve times, 8 mm per pleat, valley and mountain in turn. Paper: A4, 100
+// g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 100.0,
+        thickness: 0.125,
+    ),
+    steps: [
+        // 0: Fold a 8.0 mm strip along the top edge onto the front.
+        Fold(
+            line: Through(((0.084, 0.289)), ((0.126, 0.289))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 1: Fold the pleats above y = 0.281 behind.
+        Fold(
+            line: Through(((0.084, 0.281)), ((0.126, 0.281))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        // 2: Fold the pleats above y = 0.273 onto the front.
+        Fold(
+            line: Through(((0.084, 0.273)), ((0.126, 0.273))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 3: Fold the pleats above y = 0.265 behind.
+        Fold(
+            line: Through(((0.084, 0.265)), ((0.126, 0.265))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        // 4: Fold the pleats above y = 0.257 onto the front.
+        Fold(
+            line: Through(((0.084, 0.257)), ((0.126, 0.257))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 5: Fold the pleats above y = 0.249 behind.
+        Fold(
+            line: Through(((0.084, 0.249)), ((0.126, 0.249))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        // 6: Fold the pleats above y = 0.241 onto the front.
+        Fold(
+            line: Through(((0.084, 0.241)), ((0.126, 0.241))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 7: Fold the pleats above y = 0.233 behind.
+        Fold(
+            line: Through(((0.084, 0.233)), ((0.126, 0.233))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        // 8: Fold the pleats above y = 0.225 onto the front.
+        Fold(
+            line: Through(((0.084, 0.225)), ((0.126, 0.225))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 9: Fold the pleats above y = 0.217 behind.
+        Fold(
+            line: Through(((0.084, 0.217)), ((0.126, 0.217))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        // 10: Fold the pleats above y = 0.209 onto the front.
+        Fold(
+            line: Through(((0.084, 0.209)), ((0.126, 0.209))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 11: Fold the pleats above y = 0.201 behind.
+        Fold(
+            line: Through(((0.084, 0.201)), ((0.126, 0.201))),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

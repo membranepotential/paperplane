@@ -1,0 +1,22 @@
+// Refused on purpose: a 5 mm strip of 2 mm cardboard is too narrow to fold.
+// Expected: TooThick with 1 layer at step 0. Paper: A4 cardboard, 400 g/m², 2
+// mm thick.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 400.0,
+        thickness: 2.0,
+    ),
+    steps: [
+        // 0: Fold a 5 mm strip along the bottom edge up.
+        Fold(
+            line: Through(((0.21, 0.005)), ((0.0, 0.005))),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

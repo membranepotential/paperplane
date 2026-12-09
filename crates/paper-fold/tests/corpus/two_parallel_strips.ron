@@ -1,0 +1,28 @@
+// Test program: two parallel folds, a 30 mm strip along the bottom edge and
+// one along the top edge, both folded up onto the front. Paper: A4, 80 g/m²,
+// portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Fold a 30 mm strip along the bottom edge up.
+        Fold(
+            line: Through(((0.21, 0.03)), ((0.0, 0.03))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 1: Fold a 30 mm strip along the top edge down.
+        Fold(
+            line: Through(((0.0, 0.267)), ((0.21, 0.267))),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

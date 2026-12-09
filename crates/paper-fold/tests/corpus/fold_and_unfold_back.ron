@@ -1,0 +1,31 @@
+// Known defect: a fold followed by its exact reverse. The second step lifts
+// the folded half back over the same line, which now runs along the packet's
+// outline; the engine refuses every such line as missing the paper. Correct:
+// the sheet lies flat again, with a crease. Paper: A4, 80 g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Fold the top half down over the middle line.
+        Fold(
+            line: Through(((0.0, 0.1485)), ((0.21, 0.1485))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 1: Fold it back up over the same line. Below the line lie two
+        // flaps: the folded half on top (0) and the bottom half of the sheet
+        // (1).
+        Fold(
+            line: Through(((0.21, 0.1485)), ((0.0, 0.1485))),
+            direction: Valley,
+            flaps: Only([0]),
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

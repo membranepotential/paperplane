@@ -1,0 +1,26 @@
+// Refused on purpose: a hinge on a guide crease, which was never folded.
+// Expected: NotAFold for step 0. Paper: A4, 80 g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Crease across the sheet, 100 mm above the bottom.
+        Crease(Through(((0.0, 0.1)), ((0.21, 0.1)))),
+        // 1: Fold the left half over the right.
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.05))),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // Try to open the crease of step 0.
+        hinges: [
+            (step: 0, angle: 90.0),
+        ],
+        bends: [],
+    ),
+)

@@ -1,0 +1,34 @@
+// Refused on purpose: after the sheet is folded in half, a corner folded
+// through both layers at the open edges pins them together, so the centre
+// fold cannot open. Expected: Locked for step 0. Paper: A4, 80 g/m²,
+// portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Fold the left half over the right along the centre line.
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.05))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 1: Fold the top corner at the open edges over, through both layers:
+        // the line runs from 40 mm left of the corner on the top edge to 40
+        // mm below it on the side.
+        Fold(
+            line: Through(((0.17, 0.297)), ((0.21, 0.257))),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // Try to open the centre fold.
+        hinges: [
+            (step: 0, angle: 90.0),
+        ],
+        bends: [],
+    ),
+)

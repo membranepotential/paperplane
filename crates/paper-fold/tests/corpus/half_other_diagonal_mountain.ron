@@ -1,0 +1,22 @@
+// Test program: the sheet folded behind itself along the other diagonal, kept
+// flat. Paper: A4, 80 g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Fold the lower left triangle behind the sheet, over the diagonal
+        // from the bottom right to the top left corner.
+        Fold(
+            line: Through(((0.21, 0.0)), ((0.0, 0.297))),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

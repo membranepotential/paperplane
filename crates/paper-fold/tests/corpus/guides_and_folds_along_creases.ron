@@ -1,0 +1,40 @@
+// Test program: guide creases mixed with folds, and folds that run exactly
+// along earlier creases. Paper: A4, 80 g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Crease the centre line.
+        Crease(Through(((0.105, 0.0)), ((0.105, 0.297)))),
+        // 1: Crease the diagonal from the top left corner to the right side,
+        // 210 mm below the top.
+        Crease(Through(((0.0, 0.297)), ((0.21, 0.087)))),
+        // 2: Fold the top right part down along that diagonal crease.
+        Fold(
+            line: Through(((0.0, 0.297)), ((0.21, 0.087))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 3: Crease across the packet, 50 mm above the bottom edge.
+        Crease(Through(((0.03, 0.05)), ((0.18, 0.05)))),
+        // 4: Fold the left half over along the centre crease.
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.05))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 5: Fold the bottom up along the crease of step 3.
+        Fold(
+            line: Through(((0.18, 0.05)), ((0.15, 0.05))),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)
