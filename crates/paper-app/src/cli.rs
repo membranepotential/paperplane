@@ -231,4 +231,11 @@ mod tests {
         assert!(matches!(parse(args("--size 10by20")), Err(CliError::BadValue { option: "--size", .. })));
         assert!(matches!(parse(args("--step fly")), Err(CliError::BadValue { option: "--step", .. })));
     }
+
+    /// The README lists the same options as `--help`.
+    #[test]
+    fn the_readme_shows_the_help_text() {
+        let readme = include_str!("../README.md");
+        assert!(readme.contains(HELP), "README.md must contain the output of --help verbatim:\n{HELP}");
+    }
 }

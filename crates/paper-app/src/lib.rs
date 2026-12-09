@@ -1,15 +1,4 @@
-//! The paperplane program: the three steps Fold, Shape and Throw, their
-//! interface, and the shells that run them in a window, in the browser and
-//! without a window. See `README.md`.
-//!
-//! - [`core::Core`] holds the application state and runs one frame from
-//!   one frame's input. It knows no window and no clock.
-//! - [`window`] is the winit shell, natively and in the browser.
-//! - [`headless::Headless`] drives the core with scripted input and renders
-//!   frames to images, for tests and `--screenshot`.
-//! - [`fold_stage`] and [`throw_stage`] are the two screens.
-//! - [`ui`] holds the theme, the shared widgets, the layout and the test
-//!   names of controls.
+#![doc = include_str!("../README.md")]
 
 pub mod cli;
 pub mod core;
