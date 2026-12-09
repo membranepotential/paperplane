@@ -13,7 +13,6 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - S2: App shell follow-up — `crates/paper-app/`, `web-tests/` — agent in a worktree — fixes the review findings (safe-area insets applied twice, keyboard zoom breaks the layout, stale errors, panics on bad arguments) and widens the screen contract so that the fold screen, throw screen and gallery can be written in parallel without editing shared files — next: verify, merge, then start D, E, V.
 - G: Look — `crates/paper-render/` — agent in a worktree — paper material, shadows, cutting mat for the Fold step, hall details, and the open findings of the renderer review (listed in the roadmap) — next: approve the look from screenshots, merge.
 - H: Stiffness check — `crates/paper-flight/src/structure/` and its test file — agent in a worktree — step 1 of D17 as a static calculation that works for any folded shape; the flight ending "folded up in the air" is wired in later — next: verify, review, merge.
-- Research: release on Steam — one agent, writes `docs/research/10-steam-release.md` — Steamworks terms and costs, Rust bindings, Steam Deck, sound and controller libraries, what a web build next to a Steam build means — next: check, commit, turn into roadmap items.
 - READMEs — every crate gets a README (rule in `CLAUDE.md`); done for `paper-geom`, `paper-render`, `paper-app`, `web-tests`; B2 and A2 write the remaining three.
 
 ## Done
@@ -33,6 +32,7 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - 2026-12-09: App shell merged (S): three steps in the D18 interface, desktop and phone layout, headless runner, web build with trunk, 18 browser tests in four profiles, snapshot tests; viewer features (`--program`, preset picker, step walk-through). `cargo deny` rules for licences and advisories. 175 tests pass.
 - 2026-12-09: App shell reviewed: 10 defects (2 input bugs confirmed by experiment) and a screen contract too narrow for the planned screens; all assigned to S2.
 - 2026-12-09: Force model revision merged (B2): vortex lattice for attached flow, added mass, yaw and roll tests, input validation; 45 times real time for the dart (was 2.8). All 36 corpus planes fly without a crash at 5, 10 and 15 m/s. 209 tests pass, 4 ignored as known limits.
+- 2026-12-09: Research note 10 on a Steam release (`docs/research/10-steam-release.md`) with 19 proposed changes.
 - 2026-12-09: Interface design D18 (`docs/interface/`), M2 split into two steps in the roadmap.
 
 ## Next
@@ -51,4 +51,4 @@ Order set by the owner on 2026-12-09: depth before features. Every merged part g
 
 - Hosting of the web build: decided later.
 - Story mode (idea): guided folding of record planes with their history, then own designs. Sketched as M5 in `docs/ROADMAP.md`; not planned yet.
-- A release on Steam if the result is good: kept open by the rules in `docs/architecture/README.md` (portable native code, store services at the edge, clean licences). Named plane designs by other people need a legal check before a commercial release.
+- A release on Steam if the result is good: kept open by the rules in `docs/architecture/README.md` (portable native code, store services at the edge, clean licences). Named plane designs by other people need a legal check before a commercial release. The Steamworks paperwork (agreement, 100 USD fee, bank, tax, identity) takes 15 to 30 days plus waiting periods of 3 and 2 weeks; the owner can start it early. Whether a free web version may exist next to a paid Steam version is a question for Steamworks support.
