@@ -1,0 +1,39 @@
+// Refused on purpose: two corners of different layers lie 20 µm apart, and
+// a fold line at 160° passes through one of them and 7 µm beside the other.
+// The line through both corners runs at 180°, 20° away from the line that is
+// asked for. The first fold engine folded along that line.
+// Expected: Sliver at step 2. Paper: A4, 80 g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Fold the bottom 50 mm up. The corner (0.21, 0.0) of the strip
+        // now lies at (0.21, 0.1) on the packet.
+        Fold(
+            line: Through(((0.21, 0.05)), ((0.0, 0.05))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 1: Fold the top right corner of the sheet down onto a point 20 µm
+        // left of that corner.
+        Fold(
+            line: PointOnto(moving: ((0.21, 0.297)), target: ((0.20998, 0.1))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 2: A line through the strip's corner at 160°, toward the place
+        // (0.116031, 0.134202) of the packet.
+        Fold(
+            line: Through(((0.21, 0.0)), ((0.116031, 0.134202))),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

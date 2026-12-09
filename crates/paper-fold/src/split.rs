@@ -132,13 +132,32 @@ fn grazes_a_corner(facets: &[Facet], line: &Line2) -> bool {
     near_corners(facets, line).iter().any(|corner| corner.grazed)
 }
 
+/// How far a fold along `moved` strays from a fold along `line`: half the
+/// distance between the two places where the folds put a point of the
+/// packet, at most. For a point on `line` that is its distance from `moved`;
+/// for a point beside `line` the turn between the two lines counts too, with
+/// the distance of the point as its lever.
+///
+/// The two places differ by a motion of the plane, so the distance between
+/// them is largest at a corner of the packet.
+fn strays(facets: &[Facet], line: &Line2, moved: &Line2) -> f64 {
+    let corners = facets.iter().flat_map(|facet| facet.outline.vertices().iter().map(|&v| facet.placement.apply(v)));
+    corners.map(|corner| line.reflect(corner).distance(moved.reflect(corner)) / 2.0).fold(0.0, f64::max)
+}
+
 /// Moves a line that passes corners too closely onto them: through the two
 /// outermost of the corners on and near it, or, if they all lie in one
-/// place, through that place in the same direction. The line moves by less
-/// than [`FINEST_DETAIL`], which no folder could tell. Fails if it still
-/// passes a corner too closely afterwards.
+/// place, through that place in the same direction.
 ///
-/// Without this, a fold "point onto point" on a sheet of A4 is often
+/// The moved line is taken only if it stays within [`FINEST_DETAIL`] of the
+/// line as constructed over the whole packet, see [`strays`], which no
+/// folder could tell. A fold along it then puts every point of the paper
+/// within twice [`FINEST_DETAIL`] of the place the construction asks for.
+/// Two near corners that lie close together can ask for a line that turns
+/// away from the constructed one; such a line is refused, and so is one
+/// that still passes a corner too closely.
+///
+/// Without the move, a fold "point onto point" on a sheet of A4 is often
 /// impossible: the sides of A4 are in the ratio of the square root of two
 /// only up to a millimetre, so corners that meet on an exact sheet lie some
 /// micrometres apart.
@@ -153,7 +172,9 @@ pub(crate) fn onto_near_corners(facets: &[Facet], line: Line2) -> Result<Line2, 
     };
     let apart = line.param(last.at) - line.param(first.at) > FINEST_DETAIL;
     let moved = if apart { Line2::through(first.at, last.at) } else { Line2::new(first.at, line.dir()) };
-    moved.filter(|moved| !grazes_a_corner(facets, moved)).ok_or(FoldError::Sliver)
+    moved
+        .filter(|moved| strays(facets, &line, moved) < FINEST_DETAIL && !grazes_a_corner(facets, moved))
+        .ok_or(FoldError::Sliver)
 }
 
 /// The line must not cut a sliver off any facet: it passes no corner too

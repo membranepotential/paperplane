@@ -274,6 +274,56 @@ fn check_packet(packet: &Packet) -> Result<(), String> {
     }
 }
 
+/// The finest detail of a fold, written out here so that a change of the
+/// engine's constant shows up as a failure.
+const HUNDREDTH_OF_A_MILLIMETRE: f64 = 1e-5;
+
+/// The check on the line of a fold: the paper was folded along the line that
+/// the step asks for, up to the finest detail.
+///
+/// The line that was folded is found from the result: a facet that the step
+/// moved lies mirrored across it. A fold along it must put every corner of
+/// the packet within two hundredths of a millimetre of the place where the
+/// line as constructed puts it. For a fold "point onto point" the moving
+/// point must then lie on the target. A point of the construction that lies
+/// closer than the finest detail to a corner means the corner, which allows
+/// each of the two points another hundredth.
+fn check_fold_line(before: &Packet, after: &Packet, line: &LineSpec) -> Result<(), String> {
+    let step = before.step_count();
+    let Ok(asked) = crate::packet::constructed_line(before, line) else {
+        return Err("the fold has no line".to_string());
+    };
+    let corners = || before.facets().iter().flat_map(|facet| facet.packet_outline().vertices().to_vec());
+    for moved in after.facets().iter().filter(|facet| facet.moved_by.last() == Some(&step)) {
+        let centre = moved.outline.centroid();
+        let Some(origin) = before.facets().iter().find(|facet| facet.outline.contains(centre)) else {
+            return Err("a moved facet comes from no facet".to_string());
+        };
+        let mirror = origin.placement.inverse().then(&moved.placement);
+        let off = corners().map(|corner| mirror.apply(corner).distance(asked.reflect(corner))).fold(0.0, f64::max);
+        if off > 2.0 * HUNDREDTH_OF_A_MILLIMETRE {
+            return Err(format!("the fold puts a corner {off} m from where its line puts it"));
+        }
+    }
+    if let LineSpec::PointOnto { moving, target } = *line {
+        let on_packet = |packet: &Packet, point: PaperPoint| packet.locate(point).ok_or("a point lies off the sheet");
+        let (from, to, landed) = (on_packet(before, moving)?, on_packet(before, target)?, on_packet(after, moving)?);
+        // A point beside a corner, but not on it, may stand for the corner.
+        let beside_a_corner = |point: PaperPoint| {
+            let corners = before.facets().iter().flat_map(|facet| facet.outline.vertices());
+            let nearest = corners.map(|corner| corner.distance(point.0)).fold(f64::INFINITY, f64::min);
+            nearest > 0.0 && nearest < HUNDREDTH_OF_A_MILLIMETRE
+        };
+        let allowed = [moving, target].into_iter().filter(|&point| beside_a_corner(point)).count() as f64 + 2.0;
+        // The point stays where it was if its flap was not chosen.
+        let miss = landed.distance(to);
+        if landed.distance(from) > 1e-9 && miss > allowed * HUNDREDTH_OF_A_MILLIMETRE {
+            return Err(format!("the moving point lands {miss} m beside its target"));
+        }
+    }
+    Ok(())
+}
+
 /// The checks on a shaped plane: every panel is a valid panel, all the paper
 /// is there, and no two panels share a place.
 fn check_plane(plane: &PlaneGeometry) -> Result<(), String> {
@@ -461,10 +511,21 @@ fn check_program(draw: &ProgramDraw, tally: &mut Tally) -> Result<(), String> {
         let step = step_draw.step(&packet);
         match fold_step(&packet, &step) {
             Ok(next) => {
-                packet = next;
-                if matches!(step, Step::Fold { .. }) {
+                if let Step::Fold { line, .. } = &step {
+                    check_fold_line(&packet, &next, line).map_err(|why| {
+                        let program = FoldProgram {
+                            paper: draw.paper,
+                            steps: steps.iter().chain([&step]).cloned().collect(),
+                            shape: Shape::default(),
+                        };
+                        format!(
+                            "{why}\n{}",
+                            ron::ser::to_string_pretty(&program, Default::default()).unwrap_or_default()
+                        )
+                    })?;
                     folds.push(steps.len());
                 }
+                packet = next;
                 steps.push(step.clone());
                 *tally.entry("step folded".to_string()).or_default() += 1;
             }
@@ -585,6 +646,30 @@ fn the_presets_have_no_two_panels_in_one_place() {
         let plane = shape(&packet, &program.shape).unwrap_or_else(|error| panic!("{}: {error}", preset.id()));
         check_plane(&plane).unwrap_or_else(|why| panic!("{}: {why}", preset.id()));
     }
+}
+
+#[test]
+fn the_check_of_the_fold_line_finds_a_line_that_was_turned() {
+    let free = |x: f64, y: f64, degrees: f64| LineSpec::Free {
+        point: DVec2::new(x, y),
+        direction: Angle::from_degrees(degrees),
+    };
+    let fold_along = |line: LineSpec| Step::Fold { line, direction: Direction::Valley, flaps: FlapChoice::All };
+    let sheet = Packet::unfolded(Paper::A4_80).unwrap();
+    let folded = fold_step(&sheet, &fold_along(free(0.21, 0.1, 180.0))).unwrap();
+    assert_eq!(check_fold_line(&sheet, &folded, &free(0.21, 0.1, 180.0)), Ok(()));
+    // The same packet does not come from a fold along a line turned by a
+    // hundredth of a degree: across the sheet that is 37 µm.
+    let turned = check_fold_line(&sheet, &folded, &free(0.21, 0.1, 180.01));
+    assert!(turned.is_err_and(|why| why.contains("from where its line puts it")));
+
+    // The bottom left corner folded onto the top right one, checked against
+    // a target a tenth of a millimetre away.
+    let at = |x: f64, y: f64| PaperPoint(DVec2::new(x, y));
+    let onto = |target: PaperPoint| LineSpec::PointOnto { moving: at(0.0, 0.0), target };
+    let folded = fold_step(&sheet, &fold_along(onto(at(0.21, 0.297)))).unwrap();
+    assert_eq!(check_fold_line(&sheet, &folded, &onto(at(0.21, 0.297))), Ok(()));
+    assert!(check_fold_line(&sheet, &folded, &onto(at(0.21, 0.2969))).is_err());
 }
 
 #[test]

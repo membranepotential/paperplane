@@ -243,7 +243,7 @@ A line is one of four constructions. A point of the paper is written `((x, y))`,
 
 The paper on the **left** of the line moves. `PointOnto` and `EdgeOnto` direct their line so that the `moving` point or edge is on the left.
 
-A point within 0.01 mm of a corner means the corner, and a line that passes a corner within 0.01 mm goes through it. So coordinates with five decimals are exact enough.
+A point within 0.01 mm of a corner means the corner. A line that passes a corner within 0.01 mm is moved onto the corner, if the moved line stays within 0.01 mm of the constructed line over the whole packet; if it does not, the step is refused as `Sliver`. So coordinates with five decimals are exact enough, and a fold puts every point of the paper within 0.02 mm of the place its construction asks for. With `PointOnto`, the moving point lands within 0.02 mm of the target.
 
 ### Preset planes
 
@@ -281,7 +281,7 @@ Folding: `fold_step` returns a `FoldError`. `fold` wraps it as `FoldFailure::Ste
 |---|---|
 | `LineUndefined` | The construction gives no line: two of its points coincide or lie off the sheet, the two edges of an `EdgeOnto` lie on one line, or a number is out of range |
 | `LineMissesPaper` | No paper would move, or all of it: the line passes beside the packet or along its edge |
-| `Sliver` | The line would cut a piece narrower than 0.01 mm off a layer: it runs along an edge at a very small angle, or passes several corners closely and cannot go through all of them |
+| `Sliver` | The line would cut a piece narrower than 0.01 mm off a layer: it runs along an edge at a very small angle, or passes several corners closely and no line within 0.01 mm of it goes through all of them |
 | `NoSuchFlap { index }` | `Only` names a flap that the line does not have |
 | `NoFlapChosen` | `Only` with an empty list |
 | `WouldTear` | A moving facet is joined to one that stays, away from the fold line. Whole flaps never tear. |
@@ -316,7 +316,7 @@ cargo test -p paper-fold -- --ignored    # the long runs, some minutes
 |---|---|
 | `tests/folding.rs`, `tests/shaping.rs` | The public API: each line construction, each fold rule and each shape rule with a test that triggers its error |
 | `tests/corpus.rs` | Every preset and every program in `tests/corpus/` against its entry in `tests/corpus/manifest.ron`: it builds, with a given number of folds, symmetry and centre of mass, or it is refused with a given error |
-| `src/tests/fuzz.rs` | The fuzz test: random programs built from landmarks, with random flap choices, hinge angles and bends. After every step it checks area, torn creases, Maekawa and Kawasaki; after every shape that the panels are valid, weigh one sheet and share no place. The long run folds 20,000 programs. `PAPER_FOLD_FUZZ_SEED=<number>` chooses other programs. |
+| `src/tests/fuzz.rs` | The fuzz test: random programs built from landmarks, with random flap choices, hinge angles and bends. After every step it checks area, torn creases, Maekawa and Kawasaki, and that the paper was folded along the line the step asks for, within 0.02 mm; after every shape that the panels are valid, weigh one sheet and share no place. The long run folds 20,000 programs. `PAPER_FOLD_FUZZ_SEED=<number>` chooses other programs. |
 | `tests/fuzz_findings/` | Programs that an earlier fuzz run failed on, replayed by `fuzz_findings_stay_fixed` |
 | `tests/timing.rs` | One panel per facet. The long run prints the times of the dart and of programs with more than 1000 facets: `cargo test -p paper-fold --release --test timing -- --ignored --nocapture`. |
 | `src/tests.rs` | A property test over legal fold sequences, the dart preset against the dart fixture, the tear rule |

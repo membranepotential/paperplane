@@ -6,7 +6,7 @@ use paper_fold::{
     PaperError, PaperPoint, ParseError, ProgramError, Shape, ShapeError, SheetSize, Step, flaps, fold_step,
     parse_program, resolve_line, shape,
 };
-use paper_geom::{Angle, DVec2, Grammage, Side, Thickness};
+use paper_geom::{Angle, DVec2, Grammage, Line2, Side, Thickness};
 
 const W: f64 = 0.210;
 const H: f64 = 0.297;
@@ -222,6 +222,74 @@ fn a_line_right_beside_a_corner_goes_through_it() {
     assert_eq!(corner_counts(&fold_step(&sheet, &aimed(1e-4)).unwrap()), [3, 4]);
     // A crease a tenth of a micrometre above the bottom edge is the edge.
     assert_eq!(fold_step(&sheet, &Step::Crease(free(0.0, 1e-7, 0.0))), Err(FoldError::LineMissesPaper));
+}
+
+/// The strip folded up from the bottom, and the top right corner of the
+/// sheet folded onto a point `beside` (metres) left of the strip's corner at
+/// (W, 0.1): two corners of different layers that lie this far apart.
+fn two_close_corners(beside: f64) -> Packet {
+    let strip = fold(LineSpec::Through(at(W, 0.05), at(0.0, 0.05)), Direction::Valley, FlapChoice::All);
+    let corner = LineSpec::PointOnto { moving: at(W, H), target: at(W - beside, 0.1) };
+    let packet = fold_step(&Packet::unfolded(Paper::A4_80).unwrap(), &strip).unwrap();
+    fold_step(&packet, &fold(corner, Direction::Valley, FlapChoice::All)).unwrap()
+}
+
+#[test]
+fn a_line_is_moved_onto_corners_only_if_it_stays_where_it_was_asked_for() {
+    // The two corners lie 20 µm apart. A line through the strip's corner in
+    // one of these directions crosses the folded corner and passes its tip
+    // at less than a hundredth of a millimetre. The line through both
+    // corners runs along the x axis, up to 30° away.
+    let packet = two_close_corners(2e-5);
+    for degrees in [152.0, 160.0, 170.0] {
+        let line = free(W, 0.1, degrees);
+        assert_eq!(resolve_line(&packet, &line), Err(FoldError::Sliver), "{degrees}°");
+        let step = fold(line, Direction::Valley, FlapChoice::All);
+        assert_eq!(fold_step(&packet, &step), Err(FoldError::Sliver), "{degrees}°");
+    }
+    // At 120° the line passes the other corner at 17 µm: far enough to
+    // leave it alone.
+    let clear = resolve_line(&packet, &free(W, 0.1, 120.0)).unwrap();
+    assert!(clear.dir().distance(DVec2::from_angle(120.0_f64.to_radians())) < 1e-12);
+
+    // Corners that lie far apart pull a line that passes both closely onto
+    // them: the line turns by a few micrometres over the packet. The corners
+    // of the strip lie at (0, 0.1) and (W, 0.1).
+    let packet = two_close_corners(0.05);
+    let beside = Line2::through(DVec2::new(0.0, 0.100004), DVec2::new(W, 0.099996)).unwrap();
+    let asked = LineSpec::Free { point: beside.point(), direction: Angle::from_radians(beside.dir().to_angle()) };
+    let moved = resolve_line(&packet, &asked).unwrap();
+    assert!(moved.signed_distance(DVec2::new(0.0, 0.1)).abs() < 1e-12);
+    assert!(moved.signed_distance(DVec2::new(W, 0.1)).abs() < 1e-12);
+}
+
+#[test]
+fn point_onto_lands_within_two_hundredths_of_a_millimetre() {
+    // The fold that puts (0.15, 0.06) on (0.18975, 0.169208) runs through
+    // the strip's corner at 160° and 7 µm beside the other corner. The line
+    // through both corners would put the point 49 mm beside its target.
+    let packet = two_close_corners(2e-5);
+    let onto = LineSpec::PointOnto { moving: at(0.15, 0.06), target: at(0.18975, 0.169208) };
+    assert_eq!(fold_step(&packet, &fold(onto, Direction::Valley, FlapChoice::All)), Err(FoldError::Sliver));
+
+    // On the Heavy-Nosed Plane the fold of the point to the bottom edge is
+    // moved onto the corners of two flaps, 7.6 µm away. The point still
+    // lands on its target within twice the finest detail.
+    let program = paper_fold::Preset::HeavyNosed.program();
+    let mut packet = Packet::unfolded(program.paper).unwrap();
+    let mut moved_lines = 0;
+    for step in &program.steps {
+        let next = fold_step(&packet, step).unwrap();
+        if let Step::Fold { line: LineSpec::PointOnto { moving, target }, .. } = *step {
+            let (from, to) = (packet.locate(moving).unwrap(), packet.locate(target).unwrap());
+            let exact = Line2::bisector(from, to).unwrap();
+            let folded = resolve_line(&packet, &LineSpec::PointOnto { moving, target }).unwrap();
+            moved_lines += usize::from(folded != exact);
+            assert!(next.locate(moving).unwrap().distance(to) < 2e-5);
+        }
+        packet = next;
+    }
+    assert!(moved_lines > 0, "no fold of the preset is moved onto corners any more");
 }
 
 #[test]

@@ -67,9 +67,9 @@ pub enum FoldError {
     LineMissesPaper,
     /// The line would cut a piece narrower than a hundredth of a millimetre
     /// off a layer it crosses: it runs along an edge at a very small angle,
-    /// or passes several corners that closely and cannot go through all of
-    /// them. Moving the line onto the corner or the edge, or away from it,
-    /// gives a fold.
+    /// or passes several corners that closely, and no line within a
+    /// hundredth of a millimetre of it goes through all of them. Moving the
+    /// line onto the corner or the edge, or away from it, gives a fold.
     #[error("the fold would cut off a sliver narrower than a hundredth of a millimetre")]
     Sliver,
     #[error("there is no flap number {index} on the moving side")]
@@ -228,9 +228,11 @@ impl Packet {
 /// that moves.
 ///
 /// A line that passes a corner at less than a hundredth of a millimetre
-/// without going through it is moved onto the corner; if that is not
-/// possible for all such corners, the line is refused as
-/// [`FoldError::Sliver`].
+/// without going through it is moved onto the corner. The moved line stays
+/// within a hundredth of a millimetre of the constructed one over the whole
+/// packet, so a fold along it puts every point of the paper within two
+/// hundredths of the place the construction asks for. If no such line goes
+/// through all these corners, the line is refused as [`FoldError::Sliver`].
 pub fn resolve_line(packet: &Packet, line: &LineSpec) -> Result<Line2, FoldError> {
     onto_near_corners(&packet.facets, constructed_line(packet, line)?)
 }
