@@ -48,8 +48,9 @@ const BACK_TINT: vec3<f32> = vec3<f32>(0.80, 0.80, 0.775);
 // The cut edge: denser and a little darker than the faces.
 const RIM_TINT: vec3<f32> = vec3<f32>(0.70, 0.67, 0.61);
 // How far light wraps around the terminator, imitating light that scatters
-// inside the paper.
-const WRAP: f32 = 0.2;
+// inside the paper. Small, so that faces at different angles to the sun
+// read as different faces.
+const WRAP: f32 = 0.05;
 // Share of the light from behind that comes through one sheet, and the share
 // each further layer lets through. Copy paper of 80 g/m² passes about a
 // third of the light.
@@ -57,8 +58,12 @@ const THROUGH: f32 = 0.32;
 const TRANSMIT: f32 = 0.3;
 // Width of the line along a crease, in metres.
 const CREASE_WIDTH: f32 = 0.0009;
-// Reach of the shade inside a fold that is nearly closed, in metres.
-const CREVICE_REACH: f32 = 0.018;
+// Reach of the shade inside a fold that is nearly closed, in metres: deep
+// enough to darken the inner faces of a dart's keel.
+const CREVICE_REACH: f32 = 0.045;
+// Darkness at the edge of a layer lying on a face, and inside a closed fold.
+const STEP_SHADE: f32 = 0.6;
+const CREVICE_SHADE: f32 = 0.5;
 // The ghost: the width of its outline on each side of an edge in pixels,
 // and how much the light shades its faces.
 const GHOST_OUTLINE: f32 = 1.0;
@@ -157,7 +162,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // Rims: a fine line where the faces of stacked layers meet.
     let seam_distance = min(in.edge_distance, 1.0 - in.edge_distance);
     let seam = is_rim * (1.0 - smoothstep(0.0, 0.2 + fwidth(in.edge_distance), seam_distance));
-    let occlusion = (1.0 - 0.45 * step_shade * step_shade) * (1.0 - 0.45 * crevice)
+    let occlusion = (1.0 - STEP_SHADE * step_shade * step_shade) * (1.0 - CREVICE_SHADE * crevice)
         * (1.0 - 0.3 * seam);
 
     let sun = frame.sun_direction.xyz;
