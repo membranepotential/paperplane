@@ -181,13 +181,16 @@ fn seven_segment(p: vec2<f32>, size: vec2<f32>, digit: i32, stroke: f32, blur: f
 }
 
 // Coverage of the distance `metres` written on the floor just beyond its
-// mark, left of the lane, upright for the thrower: the text's up is +X and
-// its right is +Z.
+// mark, inside the lane and ending just left of its middle: under the line
+// of sight of a camera behind the thrower's right shoulder, so that a
+// picture as narrow as a phone's in portrait shows it, and clear of the
+// plane's shadow, which falls to the right. Upright for the thrower: the
+// text's up is +X and its right is +Z.
 fn distance_number(world: vec3<f32>, metres: i32, blur: f32) -> f32 {
     // Large, as painted on a sports floor: seen from eye height the digits
-    // are foreshortened several times.
-    let cell = vec2<f32>(0.42, 0.9);
-    let gap = 0.18;
+    // are foreshortened about ten times at 15 m, so they are long.
+    let cell = vec2<f32>(0.75, 1.7);
+    let gap = 0.3;
     var count = 1;
     if metres >= 100 {
         count = 3;
@@ -195,7 +198,7 @@ fn distance_number(world: vec3<f32>, metres: i32, blur: f32) -> f32 {
         count = 2;
     }
     let width = f32(count) * cell.x + f32(count - 1) * gap;
-    let corner = vec2<f32>(-LANE_HALF_WIDTH - 0.3 - width, f32(metres) + 0.25);
+    let corner = vec2<f32>(-0.25 - width, f32(metres) + 0.3);
     let p = vec2<f32>(world.z, world.x) - corner;
     // Outside the text's box, with room for the strokes.
     if any(p < vec2<f32>(-0.1)) || any(p > vec2<f32>(width, cell.y) + 0.1) {
@@ -208,7 +211,7 @@ fn distance_number(world: vec3<f32>, metres: i32, blur: f32) -> f32 {
     }
     let digit = (metres / place) % 10;
     let local = p - vec2<f32>(f32(slot) * (cell.x + gap), 0.0);
-    return seven_segment(local, cell, digit, 0.07, blur);
+    return seven_segment(local, cell, digit, 0.12, blur);
 }
 
 // Distance marks in walnut: thin lines every metre across the lane, wider
@@ -248,7 +251,7 @@ fn floor_marks(world: vec3<f32>, blur: vec3<f32>, base: vec3<f32>) -> vec3<f32> 
     colour = mix(colour, mix(base, WALNUT, select(0.6, 1.0, index % 5 == 0)), line);
     let mark = i32(floor(world.x / 5.0)) * 5;
     if mark > 0 {
-        colour = mix(colour, WALNUT, 0.85 * distance_number(world, mark, across_blur));
+        colour = mix(colour, WALNUT, 0.9 * distance_number(world, mark, across_blur));
     }
     return colour;
 }
