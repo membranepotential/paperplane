@@ -234,6 +234,63 @@ fn the_workbench_shows_the_packet_on_a_green_mat() {
     assert!(luminance(mean_colour(&bench, pixel(mat), 3)) > 0.6, "the sheet is dark on the mat");
 }
 
+/// A mirror-symmetric plane looks mirror-symmetric from straight above and
+/// from straight ahead, with the thickness exaggerated as in the app. The
+/// dart is turned so that its nose points away from the sun: the sun then
+/// lies in its plane of symmetry and lights both wings alike, and its
+/// shadow falls along that plane. The test compares the silhouette (where
+/// the picture differs from the empty hall) and the brightness of the paper
+/// with their mirror images.
+#[test]
+fn a_symmetric_plane_looks_symmetric_from_above_and_ahead() {
+    let Some(gpu) = headless_gpu() else { return };
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../paper-fold/presets/classic_dart.ron");
+    let program = paper_fold::parse_program(&std::fs::read_to_string(path).expect("the preset")).expect("parses");
+    let geometry = paper_fold::build(&program).expect("the dart builds");
+    let away_from_sun = DVec3::new(-sun_direction().x, 0.0, -sun_direction().z).normalize();
+    let rotation = paper_geom::DQuat::from_rotation_arc(DVec3::X, away_from_sun);
+    let pose = Pose { rotation, translation: DVec3::new(2.0, 1.0, 0.0) };
+    let corners = geometry.panels().iter().flat_map(|panel| panel.outline().iter().copied());
+    let (min, max) = corners.fold((DVec3::MAX, DVec3::MIN), |(min, max), p| (min.min(p), max.max(p)));
+    let middle = pose.transform_point((min + max) / 2.0);
+    let size = [480, 360];
+    // In the plane of symmetry, so the picture's middle column is its image.
+    let views = [("above", rotation * DVec3::new(-0.001, 0.3, 0.0)), ("ahead", rotation * DVec3::new(0.3, 0.08, 0.0))];
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    for (name, offset) in views {
+        let camera = Camera { eye: middle + offset, target: middle, fov_y: Angle::from_degrees(50.0) };
+        let plane = PlacedPlane { geometry: &geometry, pose, exaggeration: Exaggeration::new(4.0).expect("valid") };
+        let mut render =
+            |plane| renderer.render_to_image(&gpu, &Scene { camera, plane, overlay: &[] }, size).expect("readback");
+        let (with_plane, empty) = (render(Some(plane)), render(None));
+        keep(&with_plane, &format!("image-test-symmetry-{name}.png"));
+
+        let mirrored = |[x, y]: [u32; 2]| [size[0] - 1 - x, y];
+        let paper = |p: [u32; 2]| {
+            let (a, b) = (with_plane.pixel(p[0], p[1]), empty.pixel(p[0], p[1]));
+            (0..3).any(|c| a[c].abs_diff(b[c]) > 25)
+        };
+        let pixels = (0..size[1]).flat_map(|y| (0..size[0]).map(move |x| [x, y]));
+        let (mut either, mut both, mut brightness) = (0, 0, 0.0);
+        for p in pixels {
+            match (paper(p), paper(mirrored(p))) {
+                (true, true) => {
+                    both += 1;
+                    let lum = |q: [u32; 2]| luminance(mean_colour(&with_plane, q, 0));
+                    brightness += (lum(p) - lum(mirrored(p))).abs();
+                }
+                (false, false) => {}
+                _ => either += 1,
+            }
+        }
+        let silhouette = f64::from(either) / f64::from(either + both);
+        let brightness = brightness / f64::from(both);
+        assert!(both > 2000, "{name}: the plane covers only {both} pixels");
+        assert!(silhouette < 0.015, "{name}: {silhouette} of the silhouette lacks its mirror image");
+        assert!(brightness < 0.015, "{name}: mirrored pixels differ in brightness by {brightness} on average");
+    }
+}
+
 /// A stack of layers seen edge-on reads as layers: with the thickness
 /// exaggerated it grows on screen by about that factor, and lines mark
 /// where the layers meet.
