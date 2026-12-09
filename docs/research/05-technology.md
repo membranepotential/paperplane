@@ -16,6 +16,20 @@ Used by: [architecture](../architecture/README.md), [rendering, D15](../renderin
 
 Consequence: the web build needs a WebGL2 fallback, at least for Linux browsers. wgpu offers one.
 
+## WebGPU on this machine
+
+Measured on 2026-12-09 on the development laptop (Intel UHD 630 and NVIDIA GTX 1650, X11) by a test page that ran a compute shader.
+
+| Browser | Result |
+|---|---|
+| Firefox 161 | WebGPU works. Firefox reports no adapter details, so which GPU it uses is unconfirmed. Two settings were on in the profile: `dom.webgpu.enabled` and `gfx.webgpu.ignore-blocklist`. |
+| Vivaldi 8.3 (Chromium 158), normal start | WebGPU is present, but every adapter is SwiftShader, a CPU fallback. |
+| Vivaldi with `--enable-unsafe-webgpu --enable-features=Vulkan` | WebGPU on the real GPUs. |
+
+A second measurement the same day: Firefox runs on the NVIDIA card only if the page requests the high-performance adapter. The default adapter is the Intel GPU, about 15 times slower in the test. Vivaldi's configuration now carries the two flags, so after a restart it uses the NVIDIA card by default.
+
+Consequences: the web build requests the high-performance adapter. On Linux Chromium it must detect a fallback adapter and then prefer WebGL2 on the real GPU. It must not rely on adapter details in Firefox.
+
 ## Sources
 
 - WebGPU browser support: <https://web.dev/blog/webgpu-supported-major-browsers>

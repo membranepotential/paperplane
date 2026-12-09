@@ -91,15 +91,20 @@ Undo removes the last step and runs the pipeline again. No undo stack exists.
 Instructions say "fold the corner to the centre line", not "fold along the line through (0.031, 0.112)". A `LineSpec` stores the construction, not the coordinates:
 
 ```rust
+/// A point on the unfolded sheet, in paper coordinates.
+pub struct PaperPoint(pub DVec2);
+
 pub enum LineSpec {
-    Through(Landmark, Landmark),       // the line through two points
-    PointOnto(Landmark, Landmark),     // the fold that puts one point on another
-    EdgeOnto(EdgeRef, EdgeRef),        // the fold that puts one line on another
-    Free { point: Vec2, direction: Angle },  // drawn freely by the player
+    Through(PaperPoint, PaperPoint),                    // the line through two points
+    PointOnto { moving: PaperPoint, target: PaperPoint }, // the fold that puts one point on another
+    EdgeOnto { moving: (PaperPoint, PaperPoint), target: (PaperPoint, PaperPoint) },
+    Free { point: DVec2, direction: Angle },            // drawn freely, in packet coordinates
 }
 ```
 
-A `Landmark` is a corner of the packet, a point where creases meet, or a point at a given fraction along an edge. These constructions are the first [Huzita–Justin axioms](../research/03-folding.md). The preset planes use them, and the snapping in the fold screen uses the same code.
+- A landmark is a **point on the paper**, not a position on the packet. "The top left corner of the sheet" stays the same point however the paper was folded before. The packet knows where each paper point currently lies.
+- Every construction yields a directed line. The paper on its **left** is the part that moves. `PointOnto` and `EdgeOnto` orient the line so that the `moving` point or edge is on the left.
+- These constructions are the first [Huzita–Justin axioms](../research/03-folding.md). The preset planes use them, and the snapping in the fold screen uses the same code: it offers the corners of all facets as landmarks.
 
 ## The packet
 
@@ -171,18 +176,20 @@ pub struct Shape {
 **Geometry.** Each facet gets a 3D pose: start from its packet placement and layer height, then rotate each opened flap about its hinge axis. The result is the boundary type that flight and rendering consume:
 
 ```rust
-pub struct PlaneGeometry {
-    pub paper: Paper,
-    pub panels: Vec<Panel>,
-}
+pub struct PlaneGeometry { paper: Paper, panels: Vec<Panel> }
 
+/// One flat piece of one layer of paper, placed in space.
 pub struct Panel {
-    pub outline: Vec<Vec3>,   // convex, planar, in metres, plane frame
-    pub normal: UnitVec3,     // points out of the printed side
-    pub stack_rank: u32,      // how many layers lie below within the same stack
-    pub hinge: Option<HingeId>,
+    outline: Vec<DVec3>,       // corners in the plane frame, metres
+    paper_points: Vec<DVec2>,  // the same corners on the unfolded sheet
+    normal: DVec3,             // layers stack in this direction
+    stack_rank: u32,           // number of layers below at the same place
 }
 ```
+
+`Panel::new` checks that the corners are planar and convex, and that every edge is as long in space as on the paper, because paper does not stretch. Two things are derived instead of stored: which side of the paper faces up (from the turning direction of `paper_points`), and whether an edge is a crease or part of the sheet's boundary (from where its paper points lie).
+
+The code is in `crates/paper-fold/src/geometry.rs`. Three hand-made planes in `fixtures.rs` (a flat sheet, a small wing with a weighted leading edge, and the classic dart) let flight and rendering be developed before folding exists.
 
 ## Thickness
 

@@ -52,7 +52,7 @@ M0 ends with a commit on `main` that every M1 worktree starts from.
 |---|---|---|---|
 | **A: Fold core** | `crates/paper-fold/` | `fold()` with cut, flap search, rules, move. `Crease` steps and landmarks. `shape()` with hinge angles and layer heights. Classic dart preset. FOLD export. | Property tests: area, mass and paper distances preserved, Kawasaki and Maekawa hold. Each rule has a test that triggers its error. The dart preset gives the same total mass and centre of mass as the dart fixture, within 1 mm. |
 | **B: Flight core** | `crates/paper-flight/`, `crates/paper-cli/` | Mass properties, aerodynamic surfaces, strips and stations, force model, integrator, landing. Command-line tool that flies a fixture and prints distance, time and a trajectory file. | The validation table in [flight, D13](flight/README.md#d13-validation-before-tuning), except the preset rows. |
-| **C: Renderer** | `crates/paper-render/`, `crates/paper-app/` | Window, the four passes ([D15](rendering/README.md#d15-forward-renderer-within-webgl2-limits)), paper mesh and shader on the fixtures, hall, orbit camera, drawing to an image. Web build with WebGL2 fallback. | Native window shows the dart fixture in the hall. Image test passes. The web build loads in a browser. |
+| **C: Renderer** | `crates/paper-render/`, `crates/paper-app/` | Window, the four passes ([D15](rendering/README.md#d15-forward-renderer-within-webgl2-limits)), paper mesh and shader on the fixtures, hall, orbit camera, drawing to an image. Web build with WebGL2 fallback. Orbit camera by mouse and by touch. | Native window shows the dart fixture in the hall. Image test passes. The web build loads in a browser. |
 
 The three do not touch each other's files. A and B meet only at `PlaneGeometry`, B and C only at `Trajectory`, both fixed in M0.
 
@@ -62,8 +62,8 @@ M2 starts when M1 is merged. `paper-app` is split by module so that three agents
 
 | Workstream | Owns | Builds | Acceptance |
 |---|---|---|---|
-| **D: Fold screen** | `crates/paper-app/src/fold_stage/` | Draw a fold line with snapping to landmarks, choose flaps, valley or mountain, fold animation, undo, error messages that point at the blocking facet, shaping with hinge sliders and trailing-edge bend. | A person folds the classic dart from a blank sheet with the mouse only. |
-| **E: Throw screen** | `crates/paper-app/src/throw_stage/` | Aiming controls, live flight, chase and side cameras, trail, force arrows, result, replay with a time slider, debug panel for `AeroParams`. | A person throws a preset, sees distance and time, and replays the flight. |
+| **D: Fold screen** | `crates/paper-app/src/fold_stage/` | Draw a fold line with snapping to landmarks, choose flaps, valley or mountain, fold animation, undo, error messages that point at the blocking facet, shaping with hinge sliders and trailing-edge bend. | A person folds the classic dart from a blank sheet with the mouse only, and again by touch on a phone. |
+| **E: Throw screen** | `crates/paper-app/src/throw_stage/` | Aiming controls, live flight, chase and side cameras, trail, force arrows, result, replay with a time slider, debug panel for `AeroParams`. | A person throws a preset, sees distance and time, and replays the flight, with the mouse and by touch. |
 | **F: Presets and tuning** | `crates/paper-fold/presets/`, `crates/paper-flight/tests/` | Research the fold sequences of the planes in [folding: preset planes](folding/README.md#preset-planes). Write the ones that straight folds can express. Tune `AeroParams` against the validation table. Record golden trajectories. | Each preset passes its test. A written note lists which record planes need tucks or tape. |
 | **G: Look** | `crates/paper-render/` | Paper grain, translucency, crease shading, soft shadows, cutting mat, hall details, interface theme. | Image tests updated. A person approves the look from screenshots. |
 

@@ -22,7 +22,7 @@ The mood is cozy but technical: a quiet workshop and a large timber hall, few el
 | Fold screen | A wooden workbench in the same hall, with a cutting mat and its grid as the work surface. The sheet lies on it. Fold lines and landmarks are drawn as pencil lines. |
 | Hall | A long timber hall, about 120 m, so that a record flight fits. Curved wooden beams carry the roof. Skylights along the ridge let in diffuse sunlight, with soft light shafts in the haze. Parquet floor with inlaid distance marks every metre. Warm wood tones, no clutter. |
 | Flight aids | A thin ribbon behind the plane. On request: arrows for lift, drag and weight, and markers for the centre of mass and centre of pressure. |
-| Interface | Few panels, paper-coloured, one accent colour. Numbers in a monospaced font. |
+| Interface | Few panels, paper-coloured, one accent colour. Numbers in a monospaced font. Usable by touch on a phone screen. |
 
 The flight aids are the "blueprint" idea from the earlier options, kept as a switch. They make the physics visible, which serves the goal of learning from the project.
 

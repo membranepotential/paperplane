@@ -1,0 +1,164 @@
+//! Quantities with a unit, so that degrees and radians or grams and kilograms
+//! cannot be mixed up. Files store them in the unit people use: degrees,
+//! g/m² and millimetres.
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
+
+/// An angle. Stored in radians.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Default)]
+pub struct Angle(f64);
+
+impl Angle {
+    pub const ZERO: Angle = Angle(0.0);
+    pub const HALF_TURN: Angle = Angle(std::f64::consts::PI);
+
+    pub const fn from_radians(radians: f64) -> Self {
+        Angle(radians)
+    }
+
+    pub const fn from_degrees(degrees: f64) -> Self {
+        Angle(degrees.to_radians())
+    }
+
+    pub const fn radians(self) -> f64 {
+        self.0
+    }
+
+    pub const fn degrees(self) -> f64 {
+        self.0.to_degrees()
+    }
+
+    pub fn sin(self) -> f64 {
+        self.0.sin()
+    }
+
+    pub fn cos(self) -> f64 {
+        self.0.cos()
+    }
+}
+
+/// Mass of paper per area. Stored in kg/m².
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+pub struct Grammage(f64);
+
+impl Grammage {
+    /// From grams per square metre, the unit printed on paper packs.
+    /// Returns `None` unless the value is positive and finite.
+    pub fn try_from_gsm(gsm: f64) -> Option<Self> {
+        (gsm.is_finite() && gsm > 0.0).then_some(Grammage(gsm / 1000.0))
+    }
+
+    /// Like [`Grammage::try_from_gsm`] for values written in the source code.
+    ///
+    /// # Panics
+    /// If the value is not positive and finite.
+    pub const fn from_gsm(gsm: f64) -> Self {
+        assert!(gsm.is_finite() && gsm > 0.0, "grammage must be positive");
+        Grammage(gsm / 1000.0)
+    }
+
+    pub const fn gsm(self) -> f64 {
+        self.0 * 1000.0
+    }
+
+    pub const fn kg_per_m2(self) -> f64 {
+        self.0
+    }
+}
+
+/// Thickness of one layer of paper. Stored in metres.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+pub struct Thickness(f64);
+
+impl Thickness {
+    /// Returns `None` unless the value is positive and finite.
+    pub fn try_from_mm(mm: f64) -> Option<Self> {
+        (mm.is_finite() && mm > 0.0).then_some(Thickness(mm / 1000.0))
+    }
+
+    /// Like [`Thickness::try_from_mm`] for values written in the source code.
+    ///
+    /// # Panics
+    /// If the value is not positive and finite.
+    pub const fn from_mm(mm: f64) -> Self {
+        assert!(mm.is_finite() && mm > 0.0, "thickness must be positive");
+        Thickness(mm / 1000.0)
+    }
+
+    pub const fn mm(self) -> f64 {
+        self.0 * 1000.0
+    }
+
+    pub const fn metres(self) -> f64 {
+        self.0
+    }
+}
+
+impl Serialize for Angle {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_f64(self.degrees())
+    }
+}
+
+impl<'de> Deserialize<'de> for Angle {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let degrees = f64::deserialize(deserializer)?;
+        if degrees.is_finite() {
+            Ok(Angle::from_degrees(degrees))
+        } else {
+            Err(D::Error::custom("angle must be finite"))
+        }
+    }
+}
+
+impl Serialize for Grammage {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_f64(self.gsm())
+    }
+}
+
+impl<'de> Deserialize<'de> for Grammage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Grammage::try_from_gsm(f64::deserialize(deserializer)?)
+            .ok_or_else(|| D::Error::custom("grammage must be positive, in g/m²"))
+    }
+}
+
+impl Serialize for Thickness {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_f64(self.mm())
+    }
+}
+
+impl<'de> Deserialize<'de> for Thickness {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Thickness::try_from_mm(f64::deserialize(deserializer)?)
+            .ok_or_else(|| D::Error::custom("thickness must be positive, in mm"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn angle_converts_between_degrees_and_radians() {
+        let angle = Angle::from_degrees(180.0);
+        assert!((angle.radians() - std::f64::consts::PI).abs() < 1e-15);
+        assert!((Angle::from_radians(angle.radians()).degrees() - 180.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn grammage_rejects_nonsense() {
+        assert!(Grammage::try_from_gsm(0.0).is_none());
+        assert!(Grammage::try_from_gsm(f64::NAN).is_none());
+        assert_eq!(Grammage::try_from_gsm(80.0), Some(Grammage::from_gsm(80.0)));
+        assert!((Grammage::from_gsm(80.0).kg_per_m2() - 0.08).abs() < 1e-15);
+    }
+
+    #[test]
+    fn thickness_is_stored_in_metres() {
+        assert!((Thickness::from_mm(0.1).metres() - 1e-4).abs() < 1e-18);
+        assert!(Thickness::try_from_mm(-1.0).is_none());
+    }
+}

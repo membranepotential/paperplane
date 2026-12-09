@@ -132,7 +132,9 @@ Continuous integration runs format check, clippy, all tests, and the web build.
 - Target `wasm32-unknown-unknown`, built with trunk into a folder of static files.
 - wgpu uses WebGPU where the browser has it and WebGL2 otherwise. To keep the WebGL2 path open, the renderer uses no compute shaders and no storage buffers ([D15](../rendering/README.md#d15-forward-renderer-within-webgl2-limits)).
 - The fold and physics code is identical on both targets. Only `paper-app` contains target-specific code: the start of the event loop and file access (files natively, browser storage on the web).
-- Hosting: any static host. GitHub Pages is the obvious choice once the repo is on GitHub.
+- **Mobile browsers** are a target. Input therefore goes through pointer events that cover mouse and touch alike, no action needs a keyboard or a right click, and the panels fit a narrow screen. The renderer has a low-detail setting for weak GPUs.
+- The web build asks the browser for the high-performance GPU. On the development laptop Firefox otherwise picks the integrated GPU, which was about 15 times slower ([measurement](../research/05-technology.md#webgpu-on-this-machine)). If the browser only offers a software adapter for WebGPU, the build uses WebGL2 instead.
+- Hosting: decided later. Any static host works. GitHub Pages is the obvious choice once the repo is on GitHub.
 
 ## Repository layout
 

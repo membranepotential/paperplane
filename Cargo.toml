@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+# Shared by several crates. A crate that needs something only for itself
+# declares it in its own Cargo.toml.
+[workspace.dependencies]
+paper-geom = { path = "crates/paper-geom" }
+paper-fold = { path = "crates/paper-fold" }
+paper-flight = { path = "crates/paper-flight" }
+paper-render = { path = "crates/paper-render" }
+
+glam = { version = "0.34", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+ron = "0.12"
+thiserror = "2"
+proptest = "1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
