@@ -2,6 +2,22 @@
 // glulam arches, skylights and a window at the far end. All patterns are
 // procedural, in world coordinates.
 
+import package::constants::{
+    HALL_END,
+    HALL_HALF_WIDTH,
+    HALL_RIDGE_HEIGHT,
+    HALL_START,
+    MATERIAL_BEAM,
+    MATERIAL_CEILING,
+    MATERIAL_FLOOR,
+    MATERIAL_SKYLIGHT,
+    MATERIAL_WALL,
+    MATERIAL_WINDOW,
+};
+import package::frame::frame;
+import package::light::{SKYLIGHT_LINE, SUN_COLOUR, ambient, apply_haze, skylight, sun_visibility};
+import package::noise::{detail_fade, fbm, hash2};
+
 struct VertexIn {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,

@@ -1,0 +1,16 @@
+// The per-frame uniform, shared by every scene and overlay shader. Matches
+// `FrameUniform` in `src/renderer.rs`.
+
+struct Frame {
+    view_proj: mat4x4<f32>,
+    light_view_proj: mat4x4<f32>,
+    // Plane frame to world. Rigid, so it also turns normals.
+    plane_model: mat4x4<f32>,
+    camera_position: vec4<f32>,
+    // Unit vector toward the key light.
+    sun_direction: vec4<f32>,
+    // Width, height, 1 / width, 1 / height of the target in pixels.
+    viewport: vec4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> frame: Frame;

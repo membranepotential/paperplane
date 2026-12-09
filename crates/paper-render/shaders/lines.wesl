@@ -1,6 +1,8 @@
 // Overlay lines as thin quads of constant pixel width. One instance per
 // segment; six vertices per instance make the quad.
 
+import package::frame::frame;
+
 struct LineIn {
     @location(0) from_width: vec4<f32>,
     @location(1) to: vec4<f32>,

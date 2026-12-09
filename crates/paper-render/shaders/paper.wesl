@@ -1,6 +1,11 @@
 // The paper: matt, warm white, with fibre grain in paper coordinates and
 // darker lines along creases.
 
+import package::constants::{SURFACE_BACK, SURFACE_RIM};
+import package::frame::frame;
+import package::light::{SUN_COLOUR, ambient, apply_haze, skylight, sun_visibility};
+import package::noise::{detail_fade, fbm};
+
 struct VertexIn {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,

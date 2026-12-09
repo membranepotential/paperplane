@@ -1,0 +1,6 @@
+# The WESL manifest: tells wgsl-analyzer (editor and tools/lint-shaders) where
+# the shader modules are, so that `import package::<module>::…` resolves.
+# The renderer links the modules itself, see src/shader.rs.
+edition = "2026_pre"
+package_manager = "cargo"
+root = "shaders"

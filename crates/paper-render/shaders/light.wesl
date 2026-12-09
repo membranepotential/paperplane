@@ -1,20 +1,10 @@
-// Shared by the paper and hall shaders: the frame uniform, the light of the
-// hall, shadows, haze and noise. The renderer puts generated constants
-// (materials, hall size) in front of this file.
+// The light of the hall, shared by the paper and hall shaders: sun with soft
+// shadows, sky, skylights and haze.
 
-struct Frame {
-    view_proj: mat4x4<f32>,
-    light_view_proj: mat4x4<f32>,
-    // Plane frame to world. Rigid, so it also turns normals.
-    plane_model: mat4x4<f32>,
-    camera_position: vec4<f32>,
-    // Unit vector toward the key light.
-    sun_direction: vec4<f32>,
-    // Width, height, 1 / width, 1 / height of the target in pixels.
-    viewport: vec4<f32>,
-};
+import package::constants::{HALL_RIDGE_HEIGHT, SHADOW_DEPTH, SHADOW_HALF_EXTENT, SHADOW_SOFTNESS};
+import package::frame::frame;
+import package::noise::pixel_noise;
 
-@group(0) @binding(0) var<uniform> frame: Frame;
 @group(1) @binding(0) var shadow_map: texture_depth_2d;
 @group(1) @binding(1) var shadow_sampler: sampler_comparison;
 
@@ -27,50 +17,6 @@ const BOUNCE_COLOUR: vec3<f32> = vec3<f32>(0.16, 0.11, 0.07);
 const SKYLIGHT_LINE: vec3<f32> = vec3<f32>(3.6, 3.8, 4.2);
 const HAZE_COLOUR: vec3<f32> = vec3<f32>(0.78, 0.74, 0.68);
 const HAZE_DENSITY: f32 = 0.011;
-
-fn hash2(p: vec2<i32>) -> f32 {
-    var h = (bitcast<u32>(p.x) * 0x8da6b343u) ^ (bitcast<u32>(p.y) * 0xd8163841u);
-    h = (h ^ (h >> 16u)) * 0x7feb352du;
-    h = (h ^ (h >> 15u)) * 0x846ca68bu;
-    h = h ^ (h >> 16u);
-    return f32(h >> 8u) / 16777216.0;
-}
-
-fn value_noise(p: vec2<f32>) -> f32 {
-    let cell = vec2<i32>(floor(p));
-    let f = fract(p);
-    let u = f * f * (3.0 - 2.0 * f);
-    let a = hash2(cell);
-    let b = hash2(cell + vec2<i32>(1, 0));
-    let c = hash2(cell + vec2<i32>(0, 1));
-    let d = hash2(cell + vec2<i32>(1, 1));
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-
-// Four octaves of value noise, 0 to 1.
-fn fbm(p: vec2<f32>) -> f32 {
-    var sum = 0.0;
-    var amplitude = 0.5;
-    var q = p;
-    for (var i = 0; i < 4; i = i + 1) {
-        sum = sum + amplitude * value_noise(q);
-        q = q * 2.03 + vec2<f32>(17.1, 9.7);
-        amplitude = amplitude * 0.5;
-    }
-    return sum / 0.9375;
-}
-
-// 1 for a pattern much coarser than a pixel, 0 for one finer than a pixel,
-// so detail fades out instead of shimmering.
-fn detail_fade(period: f32, footprint: f32) -> f32 {
-    return 1.0 - smoothstep(0.5, 2.0, footprint / period);
-}
-
-// A different value in 0..1 for neighbouring pixels, to rotate sample
-// patterns so that their steps turn into fine noise.
-fn pixel_noise(pixel: vec2<f32>) -> f32 {
-    return fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
-}
 
 // How much of the key light reaches a point: 1 lit, 0 in shadow. Outside
 // the shadow map nothing casts.
