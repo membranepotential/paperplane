@@ -23,7 +23,9 @@ Each stage returns a valid value or an error that says why not. No function pani
 | `paper` | `Paper`, `SheetSize` and the ranges a paper must lie in |
 | `program` | `FoldProgram`, `Step`, `LineSpec`, `FlapChoice`, `Shape`, `Bend`, `Orientation`, and `FoldProgram::validate` |
 | `preset` | `Preset`, the planes that ship with the game, and `parse_program` |
-| `packet` | `Packet`, `Facet`, `fold_step`, `fold`, `build`, `resolve_line`, `flaps`, `FoldError` |
+| `packet` | `Packet`, `Facet`, `fold_step`, `preview_step`, `fold`, `build`, `resolve_line`, `flaps`, `FoldError`, landmarks and the layers at a point |
+| `place` | `Location`, `Mark`: where on the paper an answer points |
+| `mirror` | Mirrored folds: `partner`, `partner_bend`, `fold_pair`, `symmetry` |
 | `split` | Cuts the facets along a fold line and groups them into flaps |
 | `shape` | `shape`: opens folds and bends, places every facet in space, `ShapeError` |
 | `stack` | The height of each facet in the pile of layers |
@@ -39,7 +41,7 @@ Each stage returns a valid value or an error that says why not. No function pani
 A fold line is built from points of the paper, written in metres on the unfolded sheet. The paper on the left of the line moves.
 
 ```rust
-use paper_fold::{Direction, FlapChoice, FoldError, LineSpec, Packet, Paper, PaperPoint, Step, flaps, fold_step, resolve_line};
+use paper_fold::{Direction, FlapChoice, FoldError, LineSpec, Packet, Paper, PaperPoint, Step, flaps, fold_step};
 use paper_geom::DVec2;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -62,8 +64,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The corner now lies on top of the top right corner, so the line has
     // two flaps on its moving side, one per layer. Flap 0 is the upper one.
     let corner = LineSpec::PointOnto { moving: at(0.0, 0.297), target: at(0.105, 0.192) };
-    let line = resolve_line(&packet, &corner)?;
-    assert_eq!(flaps(&packet, &line).len(), 2);
+    assert_eq!(flaps(&packet, &corner)?.len(), 2);
 
     let fold_corner = |flaps| Step::Fold { line: corner, direction: Direction::Valley, flaps };
     // A step that cannot be folded returns an error and changes nothing.
@@ -80,6 +81,69 @@ Two things to keep in mind when you write steps:
 
 - **A landmark is a point of the paper, not a place on the packet.** `(0.0, 0.297)` is the top left corner of the sheet wherever earlier folds carried it. A point on a flap that has moved lies somewhere else on the packet than its coordinates suggest; `Packet::locate` says where.
 - **Flap numbers depend on the packet.** `flaps` lists the flaps on the moving side of a line, from the top of the packet down. The upper wing of one plane is flap 0; on the classic dart it is flaps 0 and 1, because the corner flap inside is joined to the rest only at the centre fold. Ask `flaps` instead of guessing.
+
+### Ask what a fold would do
+
+The fold screen asks before it folds: where a line can snap, what a click hits, what would move, and where a refused fold fails. With a mirror line, one fold brings its partner.
+
+```rust
+use paper_fold::{
+    Direction, FlapChoice, FoldError, LandmarkKind, LineSpec, Mark, MirrorLine, Packet, PairError, Paper, PaperPoint,
+    PaperSide, Step, ViewFrom, fold_pair, preview_step,
+};
+use paper_geom::DVec2;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let sheet = Packet::unfolded(Paper::A4_80)?;
+
+    // The points a dragged line can snap to, with their place on the packet.
+    let landmarks = sheet.landmarks();
+    let corner = |x: f64, y: f64| {
+        let found = landmarks.iter().find(|mark| mark.point.0.distance(DVec2::new(x, y)) < 1e-9);
+        found.map(|mark| mark.point).ok_or("no such landmark")
+    };
+    let middles = landmarks.iter().filter(|mark| mark.kind == LandmarkKind::EdgeMidpoint).count();
+    assert_eq!(middles, 4);
+
+    // The bottom left corner onto the middle of the bottom edge: a preview
+    // tells what would move, before anything is folded.
+    let line = LineSpec::PointOnto { moving: corner(0.0, 0.0)?, target: corner(0.105, 0.0)? };
+    let step = Step::Fold { line, direction: Direction::Valley, flaps: FlapChoice::All };
+    let preview = preview_step(&sheet, &step)?;
+    assert_eq!((preview.flaps.len(), preview.moving.len()), (1, 1));
+    let piece = &preview.moving[0];
+    let lands_at = piece.outline.transformed(&piece.to); // draw this as the ghost of the flap
+    assert!(lands_at.vertices().iter().any(|v| v.distance(DVec2::new(0.105, 0.0)) < 1e-9));
+
+    // With the mirror line of the sheet, its long centre line, the fold
+    // brings its partner: the strip on the right, folded in the same way.
+    let pair = fold_pair(&sheet, &MirrorLine::default(), &step)?;
+    assert!(pair.partner.is_some());
+    assert_eq!(pair.after.facets().len(), 3);
+
+    // A click on a folded strip hits its back; under it lies the front.
+    let hit = pair.after.layers_at(DVec2::new(0.08, 0.2), ViewFrom::Above);
+    assert_eq!(hit.len(), 2);
+    assert_eq!(hit[0].showing, PaperSide::Back);
+
+    // A strip of 10 cm reaches over the centre line and lies on the strip
+    // that its partner would lift. The pair is refused as a whole, and the
+    // error says which fold failed, why, and where.
+    let at = |x: f64, y: f64| PaperPoint(DVec2::new(x, y));
+    let line = LineSpec::Through(at(0.1, 0.0), at(0.1, 0.297));
+    let wide = Step::Fold { line, direction: Direction::Valley, flaps: FlapChoice::All };
+    let Err(PairError::Partner { error: FoldError::Blocked { at: place, .. }, .. }) =
+        fold_pair(&sheet, &MirrorLine::default(), &wide)
+    else {
+        return Err("the partner is blocked".into());
+    };
+    let after_first = preview_step(&sheet, &wide)?.after;
+    assert!(matches!(place.on_packet(&after_first), Some(Mark::Point(_))));
+    Ok(())
+}
+```
+
+Editing a program: `FoldProgram::insert_step`, `remove_step`, `replace_step` and `truncate_steps` (for undo) keep the hinges of the shape on their folds and return the hinges whose fold is gone. `symmetry(&program)` tells whether a program is symmetric to its mirror line, lists the pairs of folds, and names the first step that has no partner.
 
 ### Load a preset, shape it, export it
 
@@ -132,7 +196,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Step 1 folded a corner in. The later folds cross its crease.
     let corner = Shape { hinges: vec![opened(1, 90.0)], ..program.shape.clone() };
-    assert_eq!(shape(&packet, &corner), Err(ShapeError::Locked { step: 1 }));
+    assert!(matches!(shape(&packet, &corner), Err(ShapeError::Locked { step: 1, by: Some(_) })));
     Ok(())
 }
 ```
@@ -231,6 +295,7 @@ A test builds this example, so it stays true.
 | `flaps` | `All`, or `Only([numbers])` of the flaps on the left of the line, counted from the top of the packet |
 | `shape.hinges` | Opens the fold of a step to an angle in degrees: 180 is pressed flat, 0 is fully opened. `step` is the position in `steps`, counted from 0. |
 | `shape.bends` | A bend along a new line that is never pressed flat; 0° is not bent. `flaps` may be left out and is then `All`. |
+| `mirror` | The line that the two halves of the plane mirror across: `LongCentreLine`, or `Through(a, b)` for two points of the paper. May be left out and is then `LongCentreLine`. |
 | `shape.orientation` | `axis`: a line on the flat packet from the tail toward the nose; its first point is the origin of the plane. `up`: `TowardViewer`, `AwayFromViewer`, `LeftOfAxis` or `RightOfAxis`. May be left out: the nose is then toward `+y` of the sheet, its front up. |
 
 A line is one of four constructions. A point of the paper is written `((x, y))`, in metres from the bottom left corner of the unfolded sheet.
@@ -244,7 +309,7 @@ A line is one of four constructions. A point of the paper is written `((x, y))`,
 
 The paper on the **left** of the line moves. `PointOnto` and `EdgeOnto` direct their line so that the `moving` point or edge is on the left.
 
-A point within 0.01 mm of a corner means the corner, and a line that passes a corner within 0.01 mm goes through it. So coordinates with five decimals are exact enough.
+A point within 0.01 mm of a corner means the corner. A line that passes a corner within 0.01 mm is moved onto the corner, if the moved line stays within 0.01 mm of the constructed line over the whole packet; if it does not, the step is refused as `Sliver`. Only the layers that a fold moves count for this: a layer that stays gets no crease, so the line may pass its corners and cut across its tips as it likes. (A crease step marks every layer it crosses, so there all layers count.) So coordinates with five decimals are exact enough, and a fold puts every point of the paper within 0.02 mm of the place its construction asks for. With `PointOnto`, the moving point lands within 0.02 mm of the target.
 
 ### Preset planes
 
@@ -275,19 +340,21 @@ Reading a program: `parse_program` returns a `ParseError`.
 | `ProgramError::Step { step, error }`, `Bend { bend, error }`, `Orientation(error)` | A line of that step, bend or of the axis can never be built. The `LineError` says why: `PointOffSheet`, `FreePointTooFar` (more than 10 km from the origin), `DirectionNotFinite`. |
 | `ProgramError::HingeAngle { step }`, `BendAngle { bend }` | The angle is not a finite number |
 | `ProgramError::TooLong { count }` | More than 1000 steps, hinges and bends together |
+| `ProgramError::MirrorLine(error)`, `NoMirrorLine` | A point of the mirror line lies off the sheet, or its two points coincide |
 
-Folding: `fold_step` returns a `FoldError`. `fold` wraps it as `FoldFailure::Step { step, error }` with the position of the step, or returns `FoldFailure::Paper(PaperError)` for a sheet out of range.
+Folding: `fold_step` and `preview_step` return a `FoldError`. A field `at` is a `Location`: a facet of the packet before the step and a point or segment on the sheet; `at.on_packet(&packet)` gives the place on the packet. `fold` wraps it as `FoldFailure::Step { step, error }` with the position of the step, or returns `FoldFailure::Paper(PaperError)` for a sheet out of range.
 
 | `FoldError` | Meaning |
 |---|---|
 | `LineUndefined` | The construction gives no line: two of its points coincide or lie off the sheet, the two edges of an `EdgeOnto` lie on one line, or a number is out of range |
 | `LineMissesPaper` | No paper would move, or all of it: the line passes beside the packet or along its edge |
-| `Sliver` | The line would cut a piece narrower than 0.01 mm off a layer: it runs along an edge at a very small angle, or passes several corners closely and cannot go through all of them |
+| `Sliver { at, instead }` | The line would cut a piece narrower than 0.01 mm off a layer that the fold moves: it runs along an edge at a very small angle, or passes several corners closely and no line within 0.01 mm of it goes through all of them |
 | `NoSuchFlap { index }` | `Only` names a flap that the line does not have |
 | `NoFlapChosen` | `Only` with an empty list |
-| `WouldTear` | A moving facet is joined to one that stays, away from the fold line. Whole flaps never tear. |
-| `Blocked { by }` | The facet at position `by` lies in the way: on top of the flap for a valley fold, under it for a mountain fold |
-| `TooThick { layers }` | The flap is too narrow to fold that many layers: it must reach 3 times `layers × thickness` past the line |
+| `WouldTear { at, held_by }` | A moving facet is joined to the facet `held_by`, which stays, along the edge `at`, away from the fold line. Whole flaps never tear. |
+| `Blocked { by, at }` | The facet at position `by` lies in the way: on top of the flap for a valley fold, under it for a mountain fold. `at` is a point of the flap that it covers. |
+| `TooThick { layers, at }` | The flap is too narrow to fold that many layers: it must reach 3 times `layers × thickness` past the line. `at` is the stretch of the line where the layers lie on each other. |
+| `TooManyFacets { facets }` | The fold or bend would cut the paper into more than `Packet::MAX_FACETS` (2,000) facets. The limit keeps a fold step below about 6 ms; the presets have 8 to 64 facets. |
 
 Shaping: `shape` returns a `ShapeError`.
 
@@ -296,15 +363,30 @@ Shaping: `shape` returns a `ShapeError`.
 | `NotAFold { step }` | A hinge names a step that does not exist or is a `Crease` |
 | `DuplicateHinge { step }` | Two hinges open the same step |
 | `HingeAngleOutOfRange { step }`, `BendAngleOutOfRange { bend }` | The angle is not between 0° and 180° |
-| `Locked { step }` | The fold cannot open: a later fold crossed its crease, folded it onto itself, or folded its flap into other paper. Also given when two opened folds would each turn a part of the other's flap. |
+| `Locked { step, by }` | The fold cannot open; `by` is the step of the fold that holds it, if one fold does: a later fold crossed its crease, folded it onto itself, or folded its flap into other paper. Also given when two opened folds would each turn a part of the other's flap. A later fold locks a crease only while it is closed: a hinge at exactly 0° is unfolded on the flat packet first, the latest such fold first, and the other folds open on the packet as it lies then. |
 | `LaidFlat { step }` | A later fold along the same line folded the flap back. There is no fold left to open. |
-| `Collides { step }`, `BendCollides { bend }` | In the requested shape, the flap of this fold or bend passes through other paper |
+| `Collides { step, at }`, `BendCollides { bend, at }` | In the requested shape, the flap of this fold or bend passes through other paper. `at` is a place on that paper, on the packet as folded. |
 | `Bend { bend, error }` | The line of the bend cannot be folded; `error` is a `FoldError` |
 | `BendCrosses { bend }` | The bend would turn a part of an opened flap or of an earlier bend's flap |
 | `Orientation(error)` | The axis is no line; `error` is a `FoldError` |
 | `Panel(error)` | An internal error: a panel came out invalid. It points to a defect of this crate. |
 
 `build` returns a `BuildError`, which is a `FoldFailure` or a `ShapeError`.
+
+Mirrored folds: `partner` and `partner_bend` return a `NoPartner`, `fold_pair` a `PairError`.
+
+| Error | Meaning |
+|---|---|
+| `NoPartner::OnMirrorLine`, `OwnMirrorImage` | The fold is symmetric alone and is made once: it runs along the mirror line, or its crease is its own mirror image. `fold_pair` folds it alone. |
+| `NoPartner::PacketNotSymmetric { at }` | The packet does not lie symmetric to the mirror line; `at` is a place whose mirror image lies elsewhere |
+| `NoPartner::NoSuchFlaps` | No choice of flaps moves exactly the mirror image of the paper that the fold moves |
+| `NoPartner::NotAMirrorImage` | The fold moves paper that the construction of its partner stands on, so the mirrored construction gives another crease |
+| `NoPartner::NoMirrorLine`, `Refused(error)` | The mirror line is no line; the fold itself is refused |
+| `PairError::First(error)` | The fold itself is refused |
+| `PairError::Partner { partner, error }` | The fold can be made, its partner cannot. Neither is made. |
+| `PairError::NoPartner(why)` | There is no partner, and the fold is not symmetric alone |
+
+Editing: `insert_step`, `remove_step` and `replace_step` return `NoSuchStep { step, steps }` for a position that the program does not have.
 
 ## How to test
 
@@ -316,10 +398,12 @@ cargo test -p paper-fold -- --ignored    # the long runs, some minutes
 | Tests | What they cover |
 |---|---|
 | `tests/folding.rs`, `tests/shaping.rs` | The public API: each line construction, each fold rule and each shape rule with a test that triggers its error |
+| `tests/fold_screen.rs` | What the fold screen asks: landmarks with kind and place, the layers at a point, a snapped line, the preview of a fold, the place in each refusal, editing the steps of a program |
+| `tests/mirroring.rs` | Mirrored folds: every preset is symmetric and folds one side at a time, the two programs with a lone fold name it, the partner in an open and in a folded packet, a refused pair |
 | `tests/corpus.rs` | Every preset and every program in `tests/corpus/` against its entry in `tests/corpus/manifest.ron`: it builds, with a given number of folds, symmetry and centre of mass, or it is refused with a given error |
-| `src/tests/fuzz.rs` | The fuzz test: random programs built from landmarks, with random flap choices, hinge angles and bends. After every step it checks area, torn creases, Maekawa and Kawasaki; after every shape that the panels are valid, weigh one sheet and share no place. The long run folds 20,000 programs. `PAPER_FOLD_FUZZ_SEED=<number>` chooses other programs. |
+| `src/tests/fuzz.rs` | The fuzz test: random programs built from landmarks, with random flap choices, hinge angles and bends. After every step it checks area, torn creases, the order of the layers, Maekawa and Kawasaki, and that the paper was folded along the line the step asks for, within 0.02 mm; after every shape that the panels are valid, weigh one sheet and share no place. The long run folds 20,000 programs. `PAPER_FOLD_FUZZ_SEED=<number>` chooses other programs. |
 | `tests/fuzz_findings/` | Programs that an earlier fuzz run failed on, replayed by `fuzz_findings_stay_fixed` |
-| `tests/timing.rs` | One panel per facet. The long run prints the times of the dart and of programs with more than 1000 facets: `cargo test -p paper-fold --release --test timing -- --ignored --nocapture`. |
+| `tests/timing.rs` | One panel per facet. The crease pattern of a grid of 80 by 80 creases is found in about a second in a test build (0.1 s in a release build, for 20,008 landmarks and 12,960 creases). The long run prints the times of the dart and of programs with more than 1000 facets: `cargo test -p paper-fold --release --test timing -- --ignored --nocapture`. |
 | `src/tests.rs` | A property test over legal fold sequences, the dart preset against the dart fixture, the tear rule |
 | This README | `cargo test` compiles and runs the Rust examples above and builds the example file |
 

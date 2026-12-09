@@ -307,7 +307,7 @@ mod tests {
     fn a_linked_shader_holds_each_module_once_after_its_imports() {
         let wgsl = Shader::Paper.wgsl();
         let files: Vec<&str> = wgsl.lines().filter_map(|line| line.strip_prefix(MARKER)).collect();
-        assert_eq!(files, ["constants.wgsl", "frame.wgsl", "noise.wgsl", "light.wesl", "paper.wesl"]);
+        assert_eq!(files, ["constants.wgsl", "display.wgsl", "frame.wgsl", "noise.wgsl", "light.wesl", "paper.wesl"]);
         assert!(!wgsl.lines().any(|line| line.starts_with("import ")));
     }
 
