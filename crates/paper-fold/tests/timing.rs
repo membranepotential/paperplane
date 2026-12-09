@@ -60,7 +60,7 @@ fn every_facet_is_one_panel() {
 /// release build for times that mean something:
 /// `cargo test -p paper-fold --release --test timing -- --ignored --nocapture`.
 #[test]
-#[ignore = "takes several seconds in a test build"]
+#[ignore = "takes over a minute in a test build"]
 fn long_programs_fold_and_shape_fast() {
     let dart = Preset::ClassicDart.program();
     let packet = fold(&dart).unwrap();
