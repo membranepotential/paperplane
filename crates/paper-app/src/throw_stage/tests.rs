@@ -222,7 +222,10 @@ impl Player {
             }
             self.app.advance(0.0);
         }
-        panic!("still {} after {seconds} s", if matches!(self.phase(), Phase::Flying(_)) { "flying" } else { "throwing" });
+        panic!(
+            "still {} after {seconds} s",
+            if matches!(self.phase(), Phase::Flying(_)) { "flying" } else { "throwing" }
+        );
     }
 }
 
@@ -275,17 +278,21 @@ fn the_flights_of_the_gallery_planes_are_printed() {
             };
             let each = start.elapsed().as_secs_f64() / steps.max(1) as f64;
             let flown = flight.flown(end);
+            let last = flown.last().velocity;
+            let down = (-last.y).atan2(last.with_y(0.0).length()).to_degrees();
+            let highest = flown.states().map(|(_, state)| state.position.y).fold(0.0, f64::max);
             let landed = match end {
                 End::Touched(landing) => format!("{:>6.1} m on the {:?}", landing.distance, landing.obstacle),
                 End::CutOff => "still flying".to_owned(),
                 End::FoldedUp => format!("{:>6.1} m, folded up", flown.last().position.x),
             };
             println!(
-                "{:<22} {:>4.0} m/s: {landed:<24} {:>5.1} s  {:<16} step {:>5.1} µs, frame {:>4.1} ms, fast frame {:>5.1} ms",
+                "{:<22} {:>4.0} m/s: {landed:<24} {:>5.1} s  {:<16} ends {down:>3.0}° down at {:>4.1} m/s, top {highest:>4.1} m, step {:>5.1} µs, frame {:>4.1} ms, fast frame {:>5.1} ms",
                 origin.id(),
                 thrown.speed,
                 flown.duration(),
                 format!("{:?}", classify(&flown)),
+                last.length(),
                 each * 1e6,
                 each * STEPS_PER_FRAME as f64 * 1e3,
                 each * FAST_STEPS_PER_FRAME as f64 * 1e3,

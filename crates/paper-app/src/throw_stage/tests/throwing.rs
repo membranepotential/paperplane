@@ -51,6 +51,7 @@ fn the_plane_in_the_hand_and_the_arc_follow_the_pointer() {
 fn holding_fills_the_gauge_and_letting_go_throws_what_it_showed() {
     let mut player = Player::desktop();
     let aim = player.in_view(0.5, 0.5);
+    let camera = player.app.camera();
     player.press(aim);
     assert!(player.app.is_visible("charge-gauge") && player.app.is_visible("throw-cancel"));
     let gauge = player.app.control("charge-gauge").expect("it shows").rect;
@@ -68,6 +69,11 @@ fn holding_fills_the_gauge_and_letting_go_throws_what_it_showed() {
         assert!(player.app.shows_text(crate::throw_stage::text::strength(mark)), "{mark:?} is named");
     }
 
+    // The pointer wanders while the button is down: that aims, and the
+    // view stays as it is.
+    player.app.mouse_move(aim + egui::vec2(30.0, -20.0));
+    player.app.mouse_move(aim);
+    assert_eq!(player.app.camera(), camera, "a held press is no drag on the view");
     player.app.advance(1.0);
     let full = fill(&player);
     player.app.advance(0.5);
@@ -164,6 +170,7 @@ fn a_finger_aims_by_dragging_and_throws_by_lifting_with_the_gauge_above_it() {
     let gauge = player.app.control("charge-gauge").expect("the gauge shows").rect;
     assert!(gauge.bottom() < start.y - 20.0 && gauge.x_range().contains(start.x), "above the finger: {gauge:?}");
     let before = player.state().angles;
+    let camera = player.app.camera();
 
     let to = player.in_view(0.8, 0.7);
     player.finger_to(to);
@@ -172,11 +179,10 @@ fn a_finger_aims_by_dragging_and_throws_by_lifting_with_the_gauge_above_it() {
     assert!(after.heading.degrees() > before.heading.degrees() + 10.0, "dragging right aims right");
     let gauge = player.app.control("charge-gauge").expect("the gauge shows").rect;
     assert!(gauge.bottom() < to.y && player.view().contains_rect(gauge), "the gauge follows the finger: {gauge:?}");
-    let camera = player.app.camera();
     assert!(charging(&player), "the drag belongs to the throw");
+    assert_eq!(player.app.camera(), camera, "and does not turn the view");
 
     player.finger_up(to);
-    assert_eq!(player.app.camera().map(|camera| camera.fov_y), camera.map(|camera| camera.fov_y));
     let thrown = player.flying().flight.thrown();
     assert!(thrown.speed > GENTLEST, "lifting throws with the charge of the hold: {} m/s", thrown.speed);
 }

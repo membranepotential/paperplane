@@ -15,7 +15,9 @@ use super::classify::FlightClass;
 use super::flight::{End, Pace, Path, Reading};
 use super::record::{self, Log};
 use super::settings::{ThrowMode, range};
-use super::{Aiming, Hand, Landed, Phase, Replay, SERIES_THROWS, Series, SeriesDone, Session, ThrowState, ThrowTab, text};
+use super::{
+    Aiming, Hand, Landed, Phase, Replay, SERIES_THROWS, Series, SeriesDone, Session, ThrowState, ThrowTab, text,
+};
 use crate::screen::{Areas, PanelAreas, ScreenFrame};
 use crate::ui::registry::TestId;
 use crate::ui::theme;
@@ -248,9 +250,7 @@ fn tool_row(ui: &mut Ui, rect: Rect, session: &Session) -> Option<Command> {
             ui.push_id(name, |ui| widgets::tool_button(ui, TestId::new(name), label, selected, true).clicked()).inner
         };
         let from_phase = match &session.phase {
-            Phase::Flying(flying) => {
-                tool("throw-skip", text::SKIP, flying.pace == Pace::Fast).then_some(Command::Skip)
-            }
+            Phase::Flying(flying) => tool("throw-skip", text::SKIP, flying.pace == Pace::Fast).then_some(Command::Skip),
             Phase::Series(_) => tool("throw-series-stop", text::STOP_SERIES, false).then_some(Command::StopSeries),
             Phase::Aiming(_) | Phase::Landed(_) | Phase::SeriesDone(_) => {
                 tool("throw-series", text::SERIES, false).then_some(Command::Series)
@@ -290,10 +290,8 @@ fn result_card(ui: &mut Ui, view: Rect, landed: &Landed) -> Option<Command> {
     };
     let anchor = card_anchor(view, Align2::RIGHT_BOTTOM, Align2::CENTER_BOTTOM);
     widgets::overlay(ui, "throw-result", view, anchor, |ui| {
-        let values = [
-            (text::DISTANCE, Unit::Metres.format(distance)),
-            (text::TIME, Unit::Seconds.format(flown.duration())),
-        ];
+        let values =
+            [(text::DISTANCE, Unit::Metres.format(distance)), (text::TIME, Unit::Seconds.format(flown.duration()))];
         widgets::result_card(ui, &values.each_ref().map(|(label, value)| (*label, value.as_str())), &sentence, tip);
         if !compact {
             widgets::note(ui, &text::thrown(&flown.thrown));
@@ -323,11 +321,14 @@ fn series_card(ui: &mut Ui, view: Rect, done: &SeriesDone) -> Option<Command> {
         End::Touched(landing) => Some(landing.distance),
         End::CutOff | End::FoldedUp => None,
     });
-    let range = distances
-        .fold(None, |range: Option<(f64, f64)>, distance| {
-            Some(range.map_or((distance, distance), |(shortest, longest)| (shortest.min(distance), longest.max(distance))))
-        })
-        .map_or_else(|| text::NONE_LANDED.to_owned(), |(shortest, longest)| text::range(shortest, longest));
+    let range =
+        distances
+            .fold(None, |range: Option<(f64, f64)>, distance| {
+                Some(range.map_or((distance, distance), |(shortest, longest)| {
+                    (shortest.min(distance), longest.max(distance))
+                }))
+            })
+            .map_or_else(|| text::NONE_LANDED.to_owned(), |(shortest, longest)| text::range(shortest, longest));
     let (class, count) = most_common(done.throws.iter().map(|throw| throw.class));
     let sentence = text::most_often(count, done.throws.len(), class);
     let compact = view.height() < COMPACT_BELOW;

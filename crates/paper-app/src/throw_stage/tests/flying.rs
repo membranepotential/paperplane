@@ -249,7 +249,8 @@ fn twenty_throws_are_computed_over_many_frames_and_give_a_range() {
     assert!(counted.windows(2).all(|pair| pair[0] <= pair[1]) && counted.contains(&1), "one after the other");
     let Phase::SeriesDone(done) = player.phase() else { panic!("the series is done") };
     assert_eq!(done.throws.len(), SERIES_THROWS);
-    let distances: Vec<f64> = done.throws.iter().filter_map(|throw| throw.path.points().last().map(|end| end.x)).collect();
+    let distances: Vec<f64> =
+        done.throws.iter().filter_map(|throw| throw.path.points().last().map(|end| end.x)).collect();
     let (shortest, longest) = distances.iter().fold((f64::MAX, f64::MIN), |(low, high), d| (low.min(*d), high.max(*d)));
     assert!(longest > shortest, "the throws differ: {distances:?}");
     assert_eq!(player.state().log.throws().len(), SERIES_THROWS, "all paths are in the flight record");

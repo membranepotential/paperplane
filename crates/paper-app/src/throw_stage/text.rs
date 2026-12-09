@@ -33,7 +33,8 @@ pub fn direction(heading: Angle) -> String {
 /// `angle` with the name of its side, or `None` if it rounds to zero.
 fn side(angle: Angle, negative: &str, positive: &str) -> Option<String> {
     let degrees = angle.degrees().round();
-    (degrees != 0.0).then(|| format!("{} {}", Unit::Degrees.format(degrees.abs()), if degrees < 0.0 { negative } else { positive }))
+    (degrees != 0.0)
+        .then(|| format!("{} {}", Unit::Degrees.format(degrees.abs()), if degrees < 0.0 { negative } else { positive }))
 }
 
 // The charge gauge.
@@ -228,12 +229,14 @@ mod tests {
     #[test]
     fn the_thrown_values_are_named_with_their_sides() {
         let degrees = Angle::from_degrees;
-        let angles = ReleaseAngles { elevation: degrees(12.2), heading: degrees(-1.4), tilt: degrees(5.0), bank: degrees(2.3) };
+        let angles =
+            ReleaseAngles { elevation: degrees(12.2), heading: degrees(-1.4), tilt: degrees(5.0), bank: degrees(2.3) };
         assert_eq!(
             thrown(&ThrowSettings { speed: 9.31, angles }),
             "Thrown at 9.3 m/s, 12° up, 1° left, nose 5° up, banked 2° right."
         );
-        let level = ReleaseAngles { elevation: degrees(0.2), heading: degrees(0.3), tilt: degrees(0.0), bank: degrees(-0.4) };
+        let level =
+            ReleaseAngles { elevation: degrees(0.2), heading: degrees(0.3), tilt: degrees(0.0), bank: degrees(-0.4) };
         assert_eq!(thrown(&ThrowSettings { speed: 5.0, angles: level }), "Thrown at 5.0 m/s, level.");
         assert_eq!(direction(degrees(0.4)), "straight");
         assert_eq!(direction(degrees(-7.0)), "7° left");

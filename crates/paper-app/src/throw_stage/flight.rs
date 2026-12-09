@@ -14,7 +14,7 @@ use paper_flight::{
     AeroParams, Environment, FlightModel, Landing, ModelError, PHYSICS_DT, RigidState, Simulation, SimulationError,
 };
 use paper_fold::PlaneGeometry;
-use paper_geom::{Angle, DQuat, DVec3};
+use paper_geom::{Angle, DVec3};
 use paper_render::Pose;
 
 use super::settings::ThrowSettings;
@@ -25,15 +25,16 @@ use super::settings::ThrowSettings;
 /// computes more than this.
 ///
 /// Measured with `the_flights_of_the_gallery_planes_are_printed` in
-/// `tests.rs` (a debug build with `paper-flight` optimised, as the
-/// workspace builds it; the machine had a load of 17 on 16 threads): one
-/// step takes 30 to 150 µs, depending on the plane and its speed. A full
-/// budget therefore takes 2.5 to 12 ms.
+/// `tests.rs` (a native debug build with `paper-flight` optimised, as the
+/// workspace builds it; the machine had a load of 5 to 17 on 16 threads):
+/// one step takes 10 to 45 µs, depending on the plane, and took 30 to
+/// 150 µs before the flight model got faster. A full budget therefore takes
+/// 0.8 to 3.6 ms (12 ms with the slower model). Not measured in a browser.
 pub const STEPS_PER_FRAME: usize = 80;
 /// The most steps a frame runs when the flight is not shown as it happens:
 /// when the player skips to the end, and in "Throw it 20 times". 0.2 s of
-/// flight, 12 to 60 ms by the same measurement: the window then draws
-/// fewer frames, and still answers.
+/// flight, 4 to 18 ms by the same measurement (60 ms with the slower
+/// model): the window then draws fewer frames, and still answers.
 pub const FAST_STEPS_PER_FRAME: usize = 400;
 /// Every this many steps a state is kept: every 5 ms, 200 a second. Enough
 /// for a replay in slow motion, and a flight of [`CUT_OFF`] seconds stays
@@ -118,7 +119,7 @@ impl Flight {
     ) -> Result<Flight, SimulationError> {
         let model = airframe.model.clone();
         let simulation = Simulation::new(model, thrown.params(), environment, AeroParams::default())?;
-        let kept = vec![turned(simulation.state(), thrown.angles.heading)];
+        let kept = vec![*simulation.state()];
         Ok(Flight { simulation, structure: airframe.structure.clone(), thrown, kept, steps: 0, owed: 0.0 })
     }
 
@@ -133,7 +134,7 @@ impl Flight {
 
     /// The plane now, in the hall.
     pub fn state(&self) -> RigidState {
-        turned(self.simulation.state(), self.thrown.angles.heading)
+        *self.simulation.state()
     }
 
     /// The states kept so far, [`interval`] seconds apart.
@@ -161,7 +162,7 @@ impl Flight {
             let landing = self.simulation.step();
             self.steps += 1;
             if let Some(landing) = landing {
-                return (ran + 1, Some(End::Touched(turned_landing(landing, self.thrown.angles.heading))));
+                return (ran + 1, Some(End::Touched(landing)));
             }
             if self.steps.is_multiple_of(KEEP_EVERY) {
                 self.kept.push(self.state());
@@ -338,31 +339,6 @@ pub fn pose(state: &RigidState, model: &FlightModel) -> Pose {
     Pose { rotation: state.orientation, translation: state.to_world(-model.center_of_mass()) }
 }
 
-// The direction across the hall. `ThrowParams` has no field for it yet, so
-// the simulation flies every throw straight down the hall, and these two
-// functions turn what it returns about the vertical line through the
-// thrower. The walls of the hall are therefore still those of a straight
-// throw. When `ThrowParams` gets its `heading`: set it in
-// `ThrowSettings::params`, and make these two return their input.
-
-/// `state` of a straight throw, as it is in the hall for a throw `heading`
-/// to the right.
-pub fn turned(state: &RigidState, heading: Angle) -> RigidState {
-    let turn = DQuat::from_rotation_y(-heading.radians());
-    RigidState {
-        position: turn * state.position,
-        velocity: turn * state.velocity,
-        orientation: turn * state.orientation,
-        // In the body frame, which turns with the plane.
-        angular_velocity: state.angular_velocity,
-    }
-}
-
-fn turned_landing(landing: Landing, heading: Angle) -> Landing {
-    let point = DQuat::from_rotation_y(-heading.radians()) * landing.point;
-    Landing { point, distance: point.x, ..landing }
-}
-
 #[cfg(test)]
 mod tests {
     use paper_fold::fixtures::dart;
@@ -372,6 +348,32 @@ mod tests {
 
     fn model() -> Airframe {
         Airframe::new(&dart()).expect("the dart flies")
+    }
+
+    /// The dart of paper far too soft to keep its shape.
+    fn soft_dart() -> Airframe {
+        let model = FlightModel::new(&dart()).expect("the dart flies");
+        let soft = StiffnessParams {
+            modulus_machine: 1e4,
+            modulus_cross: 1e4,
+            crease_stiffness: 1e-7,
+            ..StiffnessParams::default()
+        };
+        let structure = Structure::new(&dart(), &model, soft).expect("numbers in their ranges");
+        Airframe { model, structure: Some(Arc::new(structure)) }
+    }
+
+    #[test]
+    fn wings_that_fold_up_end_the_flight_at_the_next_check_of_the_shape() {
+        let mut flight = Flight::start(&soft_dart(), throw(20.0, 10.0, 0.0), Environment::default()).expect("inside");
+        let (ran, end) = flight.run(10 * CHECK_SHAPE_EVERY);
+        assert_eq!((ran, end), (CHECK_SHAPE_EVERY, Some(End::FoldedUp)), "soft paper folds in a hard throw");
+        let flown = flight.flown(End::FoldedUp);
+        assert!(flown.last().position.y > 1.0, "in the air: {}", flown.last().position);
+        assert_eq!(crate::throw_stage::classify::classify(&flown), crate::throw_stage::classify::FlightClass::FoldedUp);
+
+        let toss = fly(throw(5.0, 10.0, 0.0));
+        assert!(matches!(toss.end, End::Touched(_)), "copy paper holds in a toss: {:?}", toss.end);
     }
 
     fn throw(speed: f64, elevation: f64, heading: f64) -> ThrowSettings {
@@ -491,9 +493,10 @@ mod tests {
         let (End::Touched(ahead), End::Touched(aside)) = (straight.end, right.end) else { panic!("both land") };
         assert!(aside.point.z > 1.0, "a throw to the right lands on the right: {}", aside.point);
         assert!(aside.distance < ahead.distance, "and less far down the hall");
-        assert!((aside.point.length() - ahead.point.length()).abs() < 1e-9, "as far from the thrower");
+        assert!((aside.point.length() - ahead.point.length()).abs() < 1e-6, "as far from the thrower");
         assert_eq!(aside.distance, aside.point.x);
-        assert!((angle_of_attack(&right.state_at(0.3)).radians() - angle_of_attack(&straight.state_at(0.3)).radians()).abs() < 1e-9);
+        let attack = |flown: &Flown| angle_of_attack(&flown.state_at(0.3)).radians();
+        assert!((attack(&right) - attack(&straight)).abs() < 1e-6);
     }
 
     #[test]

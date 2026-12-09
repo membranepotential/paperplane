@@ -43,7 +43,7 @@ const FRAME: f64 = 0.8;
 const SHADOW_SHARE: f64 = 0.3;
 /// The camera stands this far above the line of flight, as a slope, and
 /// this far to the left of it, opposite the shadow.
-const RISE: f64 = 0.36;
+const RISE: f64 = 0.3;
 const ASIDE: f64 = 0.22;
 /// The camera keeps this far from the floor, the walls and the ceiling.
 const CLEARANCE: f64 = 0.3;

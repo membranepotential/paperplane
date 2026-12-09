@@ -91,14 +91,16 @@ fn a_throw_that_cannot_start_says_why_and_the_plane_stays_in_the_hand() {
 #[test]
 fn a_flight_into_a_wall_or_the_ceiling_ends_there_and_says_so() {
     let cases = [
-        (Hall { length: 6.0, ..Hall::default() }, 0.0, Obstacle::Wall, Barrier::Wall),
-        (Hall { height: 2.6, ..Hall::default() }, 60.0, Obstacle::Ceiling, Barrier::Ceiling),
+        (Hall { length: 6.0, ..Hall::default() }, 0.0, 0.0, Obstacle::Wall, Barrier::Wall),
+        (Hall { width: 4.0, ..Hall::default() }, 10.0, 30.0, Obstacle::Wall, Barrier::Wall),
+        (Hall { height: 2.6, ..Hall::default() }, 60.0, 0.0, Obstacle::Ceiling, Barrier::Ceiling),
     ];
-    for (hall, elevation, obstacle, barrier) in cases {
+    for (hall, elevation, heading, obstacle, barrier) in cases {
         let mut player = Player::desktop();
         player.session().environment = Environment { hall, ..Environment::default() };
         player.state().speed = 20.0;
         player.state().angles.elevation = Angle::from_degrees(elevation);
+        player.state().angles.heading = Angle::from_degrees(heading);
         player.throw_exact();
         player.land();
         let landed = player.landed();
@@ -108,7 +110,8 @@ fn a_flight_into_a_wall_or_the_ceiling_ends_there_and_says_so() {
         player.app.advance(2.0);
         assert!(player.sees(landed_at(&player)), "the camera shows where it ended");
         let eye = player.app.camera().expect("a frame was drawn").eye;
-        assert!(eye.x < hall.length - hall.throw_line && eye.y < hall.height, "from inside the hall: {eye}");
+        let inside = eye.x < hall.length - hall.throw_line && eye.y < hall.height && eye.z.abs() < hall.width / 2.0;
+        assert!(inside, "from inside the hall: {eye}");
     }
 }
 
@@ -127,6 +130,18 @@ fn a_landing_behind_the_throw_line_is_named_with_its_distance() {
     let sentence = format!("{} {}", text::sentence(FlightClass::Stalled), text::BEHIND_THE_LINE);
     assert!(player.app.shows_text(&sentence), "{sentence}");
     assert!(player.app.is_visible("throw-again"));
+}
+
+#[test]
+fn wings_that_fold_in_the_air_end_the_flight_with_that_sentence() {
+    let mut player = Player::desktop();
+    let mut folded = glide(1.0);
+    folded.end = End::FoldedUp;
+    let at = folded.last().position;
+    player.show_landed(folded, FlightClass::FoldedUp);
+    assert!(player.app.shows_text(text::sentence(FlightClass::FoldedUp)), "the card says what happened");
+    assert!(player.app.shows_text(&Unit::Metres.format(at.x)), "and how far the plane had come");
+    assert!(player.sees(at) && player.app.is_visible("throw-again"));
 }
 
 #[test]

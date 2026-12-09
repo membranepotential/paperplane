@@ -64,9 +64,7 @@ use self::panels::Command;
 use self::record::Log;
 use self::settings::{Charge, ReleaseAngles, ThrowMode, ThrowSettings, aim, released, scattered};
 use crate::plane::FlightReady;
-use crate::screen::{
-    CameraRequest, Mark, MarkKind, Placed, Pointer, Request, SceneContent, ScreenFrame, ScreenOutput,
-};
+use crate::screen::{CameraRequest, Mark, MarkKind, Placed, Pointer, Request, SceneContent, ScreenFrame, ScreenOutput};
 use crate::state::Step;
 use crate::ui::pen::Pen;
 use crate::ui::registry::TestId;
@@ -276,7 +274,10 @@ enum Trigger {
 enum ThrowOrigin {
     Exact,
     /// By aim and hold: what the player aimed, before the error of the arm.
-    Aimed { intended: ThrowSettings, charge: Charge },
+    Aimed {
+        intended: ThrowSettings,
+        charge: Charge,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -389,7 +390,8 @@ impl Controls {
         let fingers = ui.ctx().multi_touch().map_or(0, |touch| touch.num_touches);
         ui.input(|input| {
             let pointer = &input.pointer;
-            let taken_away = input.events.iter().any(|event| matches!(event, Event::Touch { phase: TouchPhase::Cancel, .. }));
+            let taken_away =
+                input.events.iter().any(|event| matches!(event, Event::Touch { phase: TouchPhase::Cancel, .. }));
             let presses = |key: Key| if keys_free { input.num_presses(key) as i32 } else { 0 };
             let wheel = hovered && (input.smooth_scroll_delta.y != 0.0 || input.zoom_delta() != 1.0);
             Controls {
@@ -410,7 +412,10 @@ impl Controls {
                     down: input.key_down(Key::Space),
                     released: input.key_released(Key::Space),
                 },
-                nudge: (presses(Key::ArrowRight) - presses(Key::ArrowLeft), presses(Key::ArrowUp) - presses(Key::ArrowDown)),
+                nudge: (
+                    presses(Key::ArrowRight) - presses(Key::ArrowLeft),
+                    presses(Key::ArrowUp) - presses(Key::ArrowDown),
+                ),
             }
         })
     }
@@ -564,7 +569,13 @@ impl Session {
     }
 
     /// Starts the flight of `thrown`, or says why it cannot start.
-    fn launch(&mut self, state: &mut ThrowState, thrown: ThrowSettings, origin: ThrowOrigin, on_screen: &Camera) -> Phase {
+    fn launch(
+        &mut self,
+        state: &mut ThrowState,
+        thrown: ThrowSettings,
+        origin: ThrowOrigin,
+        on_screen: &Camera,
+    ) -> Phase {
         match Flight::start(&self.airframe, thrown, self.environment) {
             Ok(flight) => {
                 state.hold(thrown);
@@ -578,7 +589,13 @@ impl Session {
     }
 
     /// Throws what the player aimed, with the error of a real arm.
-    fn release(&mut self, state: &mut ThrowState, intended: ThrowSettings, charge: Charge, on_screen: &Camera) -> Phase {
+    fn release(
+        &mut self,
+        state: &mut ThrowState,
+        intended: ThrowSettings,
+        charge: Charge,
+        on_screen: &Camera,
+    ) -> Phase {
         let thrown = released(intended, charge, state.throws);
         self.launch(state, thrown, ThrowOrigin::Aimed { intended, charge }, on_screen)
     }
@@ -629,7 +646,9 @@ impl Session {
                     (None, false) => None,
                 };
                 match by {
-                    Some(by) => Phase::Aiming(Aiming { hand: Hand::Charging(Charging { held: 0.0, by }), refused: None }),
+                    Some(by) => {
+                        Phase::Aiming(Aiming { hand: Hand::Charging(Charging { held: 0.0, by }), refused: None })
+                    }
                     None => Phase::Aiming(aiming),
                 }
             }
@@ -646,7 +665,9 @@ impl Session {
                         if let Some(at) = controls.pointer {
                             aim_at(state, at);
                         }
-                        if (controls.released || !controls.held) && controls.pointer.is_some_and(|at| cancel_field.contains(at)) {
+                        if (controls.released || !controls.held)
+                            && controls.pointer.is_some_and(|at| cancel_field.contains(at))
+                        {
                             return Phase::default();
                         }
                         controls.released || !controls.held
@@ -706,7 +727,8 @@ impl Session {
         if command == Some(Command::ThrowAgain) {
             return Some(self.again(state, origin, on_screen));
         }
-        let charge = |by: Trigger| Phase::Aiming(Aiming { hand: Hand::Charging(Charging { held: 0.0, by }), refused: None });
+        let charge =
+            |by: Trigger| Phase::Aiming(Aiming { hand: Hand::Charging(Charging { held: 0.0, by }), refused: None });
         match state.mode {
             ThrowMode::Exact => controls.space.pressed.then(|| self.again(state, origin, on_screen)),
             ThrowMode::AimAndHold => match (controls.pressed.filter(|_| rested), controls.space.pressed) {
@@ -850,8 +872,11 @@ impl Session {
             }
             Phase::Replay(replay) => {
                 let flown = &replay.landed.flown;
-                let so_far: Vec<DVec3> =
-                    flown.states().take_while(|(time, _)| *time <= replay.time).map(|(_, state)| state.position).collect();
+                let so_far: Vec<DVec3> = flown
+                    .states()
+                    .take_while(|(time, _)| *time <= replay.time)
+                    .map(|(_, state)| state.position)
+                    .collect();
                 let trail = Path::through(so_far.iter().copied(), so_far.len(), TRAIL_POINTS);
                 scene.polyline(trail.points(), Pen::PENCIL);
                 if let Some(last) = trail.points().last() {
@@ -891,8 +916,8 @@ impl Session {
             },
             (None, Phase::SeriesDone(done)) => {
                 let points = done.throws.iter().filter_map(|throw| throw.path.points().last());
-                let (low, high) =
-                    points.fold((release_point(), release_point()), |(low, high), point| (low.min(*point), high.max(*point)));
+                let (low, high) = points
+                    .fold((release_point(), release_point()), |(low, high), point| (low.min(*point), high.max(*point)));
                 let subject = Bounds { centre: (low + high) / 2.0, radius: (high - low).length() / 2.0 + self.radius };
                 CameraRequest::Orbit(Orbit { subject, yaw: HAND_YAW, pitch: SERIES_PITCH, room: SERIES_ROOM })
             }

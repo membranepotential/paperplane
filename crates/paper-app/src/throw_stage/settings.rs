@@ -54,13 +54,12 @@ pub struct ThrowSettings {
 }
 
 impl ThrowSettings {
-    /// The throw as `paper-flight` takes it. The direction across the hall
-    /// is not part of it yet: `flight::turned` applies it to the flight
-    /// until `ThrowParams` has a field for it.
+    /// The throw as `paper-flight` takes it.
     pub fn params(&self) -> ThrowParams {
         ThrowParams {
             speed: self.speed,
             elevation: self.angles.elevation,
+            heading: self.angles.heading,
             pitch_offset: self.angles.tilt,
             bank: self.angles.bank,
             ..ThrowParams::default()
@@ -200,11 +199,7 @@ pub mod aim {
     pub fn nudged(angles: ReleaseAngles, right: i32, up: i32) -> ReleaseAngles {
         let elevation = (angles.elevation.degrees() + f64::from(up) * KEY_STEP).clamp(LOWEST, HIGHEST);
         let heading = (angles.heading.degrees() + f64::from(right) * KEY_STEP).clamp(-WIDEST, WIDEST);
-        ReleaseAngles {
-            elevation: Angle::from_degrees(elevation),
-            heading: Angle::from_degrees(heading),
-            ..angles
-        }
+        ReleaseAngles { elevation: Angle::from_degrees(elevation), heading: Angle::from_degrees(heading), ..angles }
     }
 }
 
@@ -366,7 +361,9 @@ mod tests {
         assert!((moved.elevation.degrees() - start.elevation.degrees() - 2.0 * aim::KEY_STEP).abs() < 1e-9);
         assert_eq!((moved.tilt, moved.bank), (start.tilt, start.bank));
         let far = aim::nudged(start, 1000, -1000);
-        assert!((far.heading.degrees() - aim::WIDEST).abs() < 1e-9 && (far.elevation.degrees() - aim::LOWEST).abs() < 1e-9);
+        assert!(
+            (far.heading.degrees() - aim::WIDEST).abs() < 1e-9 && (far.elevation.degrees() - aim::LOWEST).abs() < 1e-9
+        );
     }
 
     #[test]
@@ -416,7 +413,9 @@ mod tests {
             },
         };
         let params = thrown.params();
-        assert_eq!((params.speed, params.elevation, params.pitch_offset, params.bank), (12.0, thrown.angles.elevation, thrown.angles.tilt, thrown.angles.bank));
+        let angles = thrown.angles;
+        assert_eq!((params.speed, params.elevation, params.heading), (12.0, angles.elevation, angles.heading));
+        assert_eq!((params.pitch_offset, params.bank), (angles.tilt, angles.bank));
         assert_eq!(params.release_height, ThrowParams::default().release_height);
     }
 }

@@ -7,7 +7,9 @@ use super::{Player, glide};
 use crate::golden;
 use crate::throw_stage::classify::FlightClass;
 use crate::throw_stage::settings::ThrowMode;
-use crate::throw_stage::{Landed, Phase, Replay, SERIES_LINE_POINTS, SERIES_THROWS, SeriesDone, SeriesThrow, ThrowOrigin};
+use crate::throw_stage::{
+    Landed, Phase, Replay, SERIES_LINE_POINTS, SERIES_THROWS, SeriesDone, SeriesThrow, ThrowOrigin,
+};
 
 const FOLDER: &str = "src/throw_stage/snapshots";
 
@@ -80,7 +82,8 @@ fn the_flight_panel_on_a_phone() {
 #[test]
 fn the_replay_on_a_desktop() {
     let mut player = Player::desktop();
-    let landed = Landed { flown: glide(3.0), class: FlightClass::CleanGlide, origin: ThrowOrigin::Exact, shown_for: 1.0 };
+    let landed =
+        Landed { flown: glide(3.0), class: FlightClass::CleanGlide, origin: ThrowOrigin::Exact, shown_for: 1.0 };
     let session = player.session();
     session.phase = Phase::Replay(Replay { landed, time: 1.4, playing: false, slow: true });
     session.cut = true;
