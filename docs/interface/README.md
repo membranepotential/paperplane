@@ -34,6 +34,14 @@ The player moves through three steps. The top bar shows them as one control, bec
 
 Going back is always possible and loses nothing. The fold program is the only stored state ([D6](../folding/README.md#d6-the-fold-program-is-the-only-stored-state)), so "Throw" rebuilds the plane from it each time.
 
+## The plane gallery
+
+The program starts with a gallery: every preset plane as a rendered picture with its name, its kind (dart or glider) and one line of description, plus a blank sheet. Choosing a plane opens it in the Fold step. The plane picker in the top bar opens the same gallery.
+
+The gallery is also how a person checks a preset by eye: walk through its folds with the steps list (selecting a step shows the paper as it was after that step), then turn the finished plane in the Shape step.
+
+Natively, `paperplane --program <file>` opens any fold program file the same way.
+
 ## Layout
 
 On a desktop the 3D view takes the middle. Panels stand at the sides and never cover the sheet or the plane.
@@ -116,7 +124,7 @@ Two faces from one family, bundled with the program:
 | B612 Regular and Bold | All text. B612 was designed for aircraft cockpit displays and stays legible at small sizes. |
 | B612 Mono Regular | Numbers that change while the player watches (distance, time, speed, angles), so that digits do not shift sideways. |
 
-The licence must be confirmed from the font's repository when the files are added (expected: SIL Open Font License; unverified).
+Licence: SIL Open Font License 1.1, which allows bundling in a commercial program. The licence text and the copyright notice ("The B612 Project Authors") ship with the font files. "B612" is a trademark of the Eclipse Foundation, so the program names the font only in its credits. Sources: the [font's repository](https://github.com/polarsys/b612) and the [Eclipse project page](https://projects.eclipse.org/node/15845), checked 2026-12-09. The files come from that repository, with its `OFL.txt` next to them.
 
 Sizes in points: 13 body, 11 secondary, 16 panel titles, 28 for the result of a flight. Sentence case everywhere. No text in capitals.
 

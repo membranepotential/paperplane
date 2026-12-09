@@ -1,0 +1,30 @@
+// Test program: the sheet folded along its diagonal and opened by 10°. A
+// rectangle's diagonal is no mirror line, so the two triangles do not cover
+// each other. Paper: A4, 80 g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Fold the upper left triangle over the diagonal from the bottom
+        // left to the top right corner.
+        Fold(
+            line: Through(((0.0, 0.0)), ((0.21, 0.297))),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // Open the fold by 10°. The axis runs along the diagonal.
+        hinges: [
+            (step: 0, angle: 170.0),
+        ],
+        bends: [],
+        orientation: (
+            axis: Through(((0.0, 0.0)), ((0.21, 0.297))),
+            up: TowardViewer,
+        ),
+    ),
+)

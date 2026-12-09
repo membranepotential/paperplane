@@ -1,0 +1,52 @@
+// Test program: a flat wing whose leading edge (the top edge) is pleated six
+// times, 10 mm per pleat, valley and mountain in turn. Paper: US Letter, 80
+// g/m², portrait.
+(
+    paper: (
+        size: (width: 0.2159, height: 0.2794),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Fold a 10.0 mm strip along the top edge onto the front.
+        Fold(
+            line: Through(((0.08636, 0.2694)), ((0.12954, 0.2694))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 1: Fold the pleats above y = 0.2594 behind.
+        Fold(
+            line: Through(((0.08636, 0.2594)), ((0.12954, 0.2594))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        // 2: Fold the pleats above y = 0.2494 onto the front.
+        Fold(
+            line: Through(((0.08636, 0.2494)), ((0.12954, 0.2494))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 3: Fold the pleats above y = 0.2394 behind.
+        Fold(
+            line: Through(((0.08636, 0.2394)), ((0.12954, 0.2394))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        // 4: Fold the pleats above y = 0.2294 onto the front.
+        Fold(
+            line: Through(((0.08636, 0.2294)), ((0.12954, 0.2294))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 5: Fold the pleats above y = 0.2194 behind.
+        Fold(
+            line: Through(((0.08636, 0.2194)), ((0.12954, 0.2194))),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

@@ -1,0 +1,286 @@
+// The fold program corpus: one entry per program in `presets/` and in this
+// folder, checked by `tests/corpus.rs`.
+//
+// `expect` is the correct behaviour:
+// - `Builds`: folds and shapes. `folds` counts the fold steps (creases not
+//   counted), `symmetric` says whether the shaped plane is a mirror image of
+//   itself, `centre_of_mass` is the range in which the centre of mass lies,
+//   as a fraction of the plane's length from the nose.
+// - `FoldFails`: the fold refuses the step with this index and this error.
+// - `ShapeFails`: the program folds, the shape is refused with this error.
+//
+// `defect` names a known defect of the engine that makes the program fail
+// its expectation today; the test reports it as a known failure.
+[
+    (
+        file: "presets/classic_dart.ron",
+        about: "The classic dart: corners and edges to the centre, keel 25 mm.",
+        expect: Builds(folds: 7, symmetric: true, centre_of_mass: (0.51, 0.57)),
+    ),
+    (
+        file: "presets/nakamura_lock.ron",
+        about: "Nakamura lock glider; the lock fold 7.7 mm below the instructed line.",
+        expect: Builds(folds: 9, symmetric: true, centre_of_mass: (0.39, 0.45)),
+    ),
+    (
+        file: "presets/the_stable.ron",
+        about: "Fold'N Fly's The Stable, a locked-nose glider on Letter paper.",
+        expect: Builds(folds: 9, symmetric: true, centre_of_mass: (0.39, 0.45)),
+    ),
+    (
+        file: "presets/the_basic.ron",
+        about: "Fold'N Fly's The Basic, a simple dart with wide wings.",
+        expect: Builds(folds: 5, symmetric: true, centre_of_mass: (0.49, 0.56)),
+    ),
+    (
+        file: "presets/heavy_nosed.ron",
+        about: "Fold'N Fly's Heavy-Nosed dart with the point folded back twice.",
+        expect: Builds(folds: 10, symmetric: true, centre_of_mass: (0.32, 0.38)),
+    ),
+    (
+        file: "presets/the_champ.ron",
+        about: "Ken Blackburn's Champ glider, nose rolled eight times.",
+        expect: Builds(folds: 13, symmetric: true, centre_of_mass: (0.30, 0.36)),
+    ),
+    (
+        file: "presets/suzanne.ron",
+        about: "John Collins' Suzanne, the 2012 distance record glider.",
+        expect: Builds(folds: 8, symmetric: true, centre_of_mass: (0.38, 0.44)),
+    ),
+    (
+        file: "presets/front_four.ron",
+        about: "Maker Camp's Front Four, a blunt dart with upright winglets.",
+        expect: Builds(folds: 8, symmetric: true, centre_of_mass: (0.28, 0.34)),
+    ),
+    (
+        file: "tests/corpus/half_vertical_opened_flat.ron",
+        about: "Fold in half along the long axis, opened to 0°.",
+        expect: Builds(folds: 1, symmetric: true, centre_of_mass: (0.47, 0.53)),
+    ),
+    (
+        file: "tests/corpus/half_horizontal_kept_folded.ron",
+        about: "Fold in half across with EdgeOnto, hinge kept at 180°.",
+        expect: Builds(folds: 1, symmetric: true, centre_of_mass: (0.47, 0.53)),
+    ),
+    (
+        file: "tests/corpus/half_diagonal_opened_slightly.ron",
+        about: "Fold along one diagonal, opened by 10°.",
+        expect: Builds(folds: 1, symmetric: false, centre_of_mass: (0.47, 0.53)),
+    ),
+    (
+        file: "tests/corpus/half_other_diagonal_mountain.ron",
+        about: "Mountain fold along the other diagonal, no shape.",
+        expect: Builds(folds: 1, symmetric: false, centre_of_mass: (0.36, 0.42)),
+    ),
+    (
+        file: "tests/corpus/two_parallel_strips.ron",
+        about: "Two parallel 30 mm strips at the top and bottom edges.",
+        expect: Builds(folds: 2, symmetric: true, centre_of_mass: (0.47, 0.53)),
+    ),
+    (
+        file: "tests/corpus/fold_and_unfold_back.ron",
+        about: "A fold and its exact reverse along the packet outline.",
+        expect: Builds(folds: 2, symmetric: true, centre_of_mass: (0.47, 0.53)),
+        defect: Some(FoldAlongOutline),
+    ),
+    (
+        file: "tests/corpus/accordion_2.ron",
+        about: "Leading edge pleated twice, 12 mm, valley and mountain.",
+        expect: Builds(folds: 2, symmetric: true, centre_of_mass: (0.43, 0.49)),
+    ),
+    (
+        file: "tests/corpus/accordion_6.ron",
+        about: "Leading edge pleated six times, 10 mm, Letter 80 g/m².",
+        expect: Builds(folds: 6, symmetric: true, centre_of_mass: (0.37, 0.43)),
+    ),
+    (
+        file: "tests/corpus/accordion_12.ron",
+        about: "Leading edge pleated twelve times, 8 mm, A4 100 g/m².",
+        expect: Builds(folds: 12, symmetric: true, centre_of_mass: (0.31, 0.38)),
+    ),
+    (
+        file: "tests/corpus/guides_and_folds_along_creases.ron",
+        about: "Guide creases mixed with folds; folds along earlier creases.",
+        expect: Builds(folds: 3, symmetric: false, centre_of_mass: (0.64, 0.70)),
+    ),
+    (
+        file: "tests/corpus/line_through_flap_corner.ron",
+        about: "Fold lines through the corner of an earlier flap.",
+        expect: Builds(folds: 3, symmetric: false, centre_of_mass: (0.37, 0.43)),
+    ),
+    (
+        file: "tests/corpus/free_lines.ron",
+        about: "Every fold line given as a Free line.",
+        expect: Builds(folds: 3, symmetric: false, centre_of_mass: (0.41, 0.47)),
+    ),
+    (
+        file: "tests/corpus/flaps_only_several.ron",
+        about: "FlapChoice Only with one flap and with two flaps.",
+        expect: Builds(folds: 3, symmetric: false, centre_of_mass: (0.47, 0.53)),
+    ),
+    (
+        file: "tests/corpus/dart_narrow_nose.ron",
+        about: "Dart with the edges folded to the centre a third time.",
+        expect: Builds(folds: 9, symmetric: true, centre_of_mass: (0.49, 0.55)),
+    ),
+    (
+        file: "tests/corpus/dart_wide_nose.ron",
+        about: "Dart with a blunt nose 80 mm wide.",
+        expect: Builds(folds: 6, symmetric: true, centre_of_mass: (0.42, 0.48)),
+    ),
+    (
+        file: "tests/corpus/dart_deep_keel.ron",
+        about: "Classic dart with a 45 mm keel.",
+        expect: Builds(folds: 7, symmetric: true, centre_of_mass: (0.51, 0.57)),
+    ),
+    (
+        file: "tests/corpus/dart_shallow_keel.ron",
+        about: "Classic dart with a 10 mm keel and 5° anhedral.",
+        expect: Builds(folds: 7, symmetric: true, centre_of_mass: (0.51, 0.57)),
+    ),
+    (
+        file: "tests/corpus/dart_winglets_up.ron",
+        about: "Classic dart with 20 mm winglets standing up; nested hinges.",
+        expect: Builds(folds: 9, symmetric: true, centre_of_mass: (0.51, 0.57)),
+    ),
+    (
+        file: "tests/corpus/dart_tips_down.ron",
+        about: "Classic dart with 20 mm tips folded behind on the open sheet, opened 60° downward.",
+        expect: Builds(folds: 9, symmetric: true, centre_of_mass: (0.51, 0.57)),
+        defect: Some(FalseLock),
+    ),
+    (
+        file: "tests/corpus/dart_elevators_up.ron",
+        about: "Classic dart with both elevators bent up 15°.",
+        expect: Builds(folds: 7, symmetric: true, centre_of_mass: (0.51, 0.57)),
+    ),
+    (
+        file: "tests/corpus/dart_elevators_unequal.ron",
+        about: "Classic dart with elevators bent up 30° and 5°: turns.",
+        expect: Builds(folds: 7, symmetric: false, centre_of_mass: (0.51, 0.57)),
+    ),
+    (
+        file: "tests/corpus/dart_letter_landscape.ron",
+        about: "Classic dart folds on a landscape Letter sheet, 100 g/m².",
+        expect: Builds(folds: 7, symmetric: true, centre_of_mass: (0.50, 0.56)),
+    ),
+    (
+        file: "tests/corpus/glider_layered_leading_edge.ron",
+        about: "Straight-wing glider with the leading edge rolled three times.",
+        expect: Builds(folds: 6, symmetric: true, centre_of_mass: (0.38, 0.44)),
+    ),
+    (
+        file: "tests/corpus/flying_wing_dihedral.ron",
+        about: "Flying wing without keel, A4 landscape, outer panels 10° up.",
+        expect: Builds(folds: 4, symmetric: true, centre_of_mass: (0.41, 0.46)),
+    ),
+    (
+        file: "tests/corpus/dart_one_wing_larger.ron",
+        about: "Dart whose wing folds lie 25 mm and 45 mm from the centre.",
+        expect: Builds(folds: 7, symmetric: false, centre_of_mass: (0.51, 0.57)),
+    ),
+    (
+        file: "tests/corpus/dart_nose_to_one_side.ron",
+        about: "Dart with its nose folded over to one side.",
+        expect: Builds(folds: 8, symmetric: false, centre_of_mass: (0.45, 0.51)),
+    ),
+    (
+        file: "tests/corpus/dart_tail_heavy.ron",
+        about: "Dart with the trailing edge rolled twice: centre of mass far back.",
+        expect: Builds(folds: 9, symmetric: true, centre_of_mass: (0.56, 0.62)),
+    ),
+    (
+        file: "tests/corpus/dart_nose_rolled_six_times.ron",
+        about: "Dart with the nose rolled over itself six times.",
+        expect: Builds(folds: 11, symmetric: true, centre_of_mass: (0.36, 0.42)),
+    ),
+    (
+        file: "tests/corpus/long_program_eighteen_steps.ron",
+        about: "18 steps: guides, blunt nose, rolled trailing edge, wings, winglets.",
+        expect: Builds(folds: 12, symmetric: true, centre_of_mass: (0.50, 0.56)),
+    ),
+    (
+        file: "tests/corpus/refuse_line_misses_paper.ron",
+        about: "A fold line beside the sheet.",
+        expect: FoldFails(step: 0, error: LineMissesPaper),
+    ),
+    (
+        file: "tests/corpus/refuse_line_undefined.ron",
+        about: "A fold line through one point twice.",
+        expect: FoldFails(step: 0, error: LineUndefined),
+    ),
+    (
+        file: "tests/corpus/refuse_blocked.ron",
+        about: "The lower layer folded up through the upper one.",
+        expect: FoldFails(step: 1, error: Blocked(by: 1)),
+    ),
+    (
+        file: "tests/corpus/refuse_too_thick.ron",
+        about: "A 5 mm strip of 2 mm cardboard.",
+        expect: FoldFails(step: 0, error: TooThick(layers: 1)),
+    ),
+    (
+        file: "tests/corpus/refuse_no_such_flap.ron",
+        about: "Flap 2 named where only flaps 0 and 1 exist.",
+        expect: FoldFails(step: 1, error: NoSuchFlap(index: 2)),
+    ),
+    (
+        file: "tests/corpus/refuse_no_flap_chosen.ron",
+        about: "An empty flap choice.",
+        expect: FoldFails(step: 1, error: NoFlapChosen),
+    ),
+    (
+        file: "tests/corpus/nakamura_lock_at_meeting_point.ron",
+        about: "The Nakamura lock fold at the instructed line, under the corner flaps.",
+        expect: FoldFails(step: 7, error: Blocked(by: 9)),
+    ),
+    (
+        file: "tests/corpus/refuse_hinge_on_crease.ron",
+        about: "A hinge on a guide crease.",
+        expect: ShapeFails(NotAFold(step: 0)),
+    ),
+    (
+        file: "tests/corpus/refuse_hinge_locked.ron",
+        about: "The centre fold pinned by a corner folded through both layers.",
+        expect: ShapeFails(Locked(step: 0)),
+    ),
+    (
+        file: "tests/corpus/refuse_shape_collides.ron",
+        about: "A strip opened through the paper folded over it.",
+        expect: ShapeFails(Collides(step: 0)),
+    ),
+    (
+        file: "tests/corpus/refuse_bend_crosses_hinge.ron",
+        about: "A bend across an opened hinge.",
+        expect: ShapeFails(BendCrosses(bend: 0)),
+    ),
+    (
+        file: "tests/corpus/refuse_orientation_undefined.ron",
+        about: "An orientation axis through one point twice.",
+        expect: ShapeFails(Orientation(LineUndefined)),
+    ),
+    (
+        file: "tests/corpus/paired_flaps_open_together.ron",
+        about: "Two strips from opposite sides stood up together; they do not touch.",
+        expect: Builds(folds: 2, symmetric: false, centre_of_mass: (0.47, 0.53)),
+        defect: Some(HingesCollideWithEachOther),
+    ),
+    (
+        file: "tests/corpus/bend_through_paper.ron",
+        about: "A bend that lifts the lower layer through the upper one.",
+        expect: ShapeFails(Bend(bend: 0, error: Blocked(by: 1))),
+        defect: Some(BendNotChecked),
+    ),
+    (
+        file: "tests/corpus/corner_then_half_behind.ron",
+        about: "A corner flap opened after the top half was folded behind.",
+        expect: Builds(folds: 2, symmetric: false, centre_of_mass: (0.45, 0.51)),
+        defect: Some(FalseLock),
+    ),
+    (
+        file: "tests/corpus/edge_onto_reversed_points.ron",
+        about: "The classic dart with each EdgeOnto's moving points swapped.",
+        expect: Builds(folds: 7, symmetric: true, centre_of_mass: (0.51, 0.57)),
+        defect: Some(EdgeOntoPointOrder),
+    ),
+]

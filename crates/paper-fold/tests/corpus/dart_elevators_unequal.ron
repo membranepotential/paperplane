@@ -1,0 +1,99 @@
+// Test program, asymmetric on purpose: the classic dart with the elevator of
+// one wing bent up by 30° and the other by 5°. Such a plane rolls and turns.
+// Paper: A4, 80 g/m², portrait; the nose is the top centre.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Crease the centre line.
+        Crease(Through(((0.105, 0.0)), ((0.105, 0.297)))),
+        // 1: Fold the top left corner to the centre line.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.0, 0.297))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 2: Fold the top right corner to the centre line.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.21, 0.297))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 3: Fold the left slanted edge to the centre line; it ends on the
+        // side at y = 0.192.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.0, 0.192))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 4: Fold the right slanted edge to the centre line.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.21, 0.192))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 5: Fold in half along the centre line, the left half over the
+        // right, so the flaps end up inside.
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.05))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 6: Fold the upper wing over, 25.0 mm from the centre fold.
+        Fold(
+            line: Through(((0.08, 0.1)), ((0.08, 0.0))),
+            direction: Valley,
+            flaps: Only([0, 1]),
+        ),
+        // 7: Fold the lower wing the other way, behind the packet, 25.0 mm
+        // from the centre fold.
+        Fold(
+            line: Through(((0.13, 0.1)), ((0.13, 0.0))),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // On the folded packet the line runs from (0.12, 0) to (0.05, 0.03)
+        // and cuts a triangle off each wing's trailing edge, 70 mm along the
+        // edge and 30 mm deep. Along this line flap 0 is the upper wing, flap
+        // 1 the keel, flap 2 the lower wing. Both wings level.
+        hinges: [
+            (step: 6, angle: 90.0),
+            (step: 7, angle: 90.0),
+        ],
+        bends: [
+            (
+                line: Through(((0.07, 0.0)), ((0.0, 0.03))),
+                direction: Valley,
+                angle: 30.0,
+                flaps: Only([0]),
+            ),
+            (
+                line: Through(((0.14, 0.0)), ((0.21, 0.03))),
+                direction: Mountain,
+                angle: 5.0,
+                flaps: Only([2]),
+            ),
+        ],
+        orientation: (
+            axis: Through(((0.13, 0.0)), ((0.13, 0.1))),
+            up: RightOfAxis,
+        ),
+    ),
+)

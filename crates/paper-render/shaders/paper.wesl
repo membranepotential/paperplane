@@ -1,6 +1,11 @@
 // The paper: matt, warm white, with fibre grain in paper coordinates and
 // darker lines along creases.
 
+import package::constants::{SURFACE_BACK, SURFACE_RIM};
+import package::frame::frame;
+import package::light::{SUN_COLOUR, ambient, apply_haze, skylight, sun_visibility};
+import package::noise::{detail_fade, fbm};
+
 struct VertexIn {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
@@ -8,7 +13,7 @@ struct VertexIn {
     @location(3) edge_distance: f32,
     @location(4) crease: f32,
     @location(5) surface: f32,
-};
+}
 
 struct VertexOut {
     @builtin(position) clip: vec4<f32>,
@@ -18,7 +23,7 @@ struct VertexOut {
     @location(3) edge_distance: f32,
     @location(4) crease: f32,
     @location(5) surface: f32,
-};
+}
 
 const FRONT_TINT: vec3<f32> = vec3<f32>(0.86, 0.83, 0.77);
 // The back is a little cooler and greyer, as on real copy paper.
@@ -53,7 +58,8 @@ fn vs_shadow(in: VertexIn) -> @builtin(position) vec4<f32> {
 fn grain(paper: vec2<f32>, footprint: f32) -> f32 {
     let fibres = fbm(paper * vec2<f32>(900.0, 2200.0)) - 0.5;
     let clouds = fbm(paper * 70.0) - 0.5;
-    return 0.06 * fibres * detail_fade(1.0 / 900.0, footprint) + 0.05 * clouds * detail_fade(1.0 / 70.0, footprint);
+    return 0.06 * fibres * detail_fade(1.0 / 900.0, footprint)
+        + 0.05 * clouds * detail_fade(1.0 / 70.0, footprint);
 }
 
 @fragment
@@ -64,9 +70,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 
     let normal = normalize(in.normal);
     var tint = FRONT_TINT;
-    if (in.surface > SURFACE_RIM - 0.5) {
+    if in.surface > SURFACE_RIM - 0.5 {
         tint = RIM_TINT;
-    } else if (in.surface > SURFACE_BACK - 0.5) {
+    } else if in.surface > SURFACE_BACK - 0.5 {
         tint = BACK_TINT;
     }
     var albedo = tint * (1.0 + grain(in.paper, footprint));
@@ -87,7 +93,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // the paper does not shadow itself where it only wraps light around.
     let visibility = sun_visibility(in.world + sun * 0.003, in.clip.xy);
 
-    let light = SUN_COLOUR * visibility * (diffuse + through) + ambient(normal) + skylight(in.world, normal);
+    let light = SUN_COLOUR * visibility * (diffuse + through) + ambient(normal)
+        + skylight(in.world, normal);
     let colour = albedo * light;
     return vec4<f32>(apply_haze(colour, in.world), 1.0);
 }

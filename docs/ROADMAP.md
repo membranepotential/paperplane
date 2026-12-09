@@ -30,7 +30,7 @@ Back to the [docs index](README.md).
 ## Milestones
 
 ```text
-M0 Foundation ─▶ M1 Core (3 parallel) ─▶ M2 Game (3, then 5 parallel) ─▶ M3 Test, polish, release ─▶ M4 Depth (independent items)
+M0 Foundation ─▶ M1 Core (3 parallel) ─▶ M2 Game (3, then 6 parallel) ─▶ M3 Test, polish, release ─▶ M4 Depth (independent items)
 ```
 
 ### M0: Foundation (main session, not parallel)
@@ -76,7 +76,7 @@ M2 starts when M1 is merged.
 | **S: App shell and interface kit** | `crates/paper-app/` | The stage switch with the three steps, the theme and shared widgets of [D18](interface/README.md#d18-one-notebook-style-interface-for-all-screens), the layout for desktop and phone with empty panels, the web build with `trunk`, the first browser test. | The app starts natively and in the browser, shows the dart, and switches between the three steps. The browser test passes in Firefox (WebGPU) and Chromium (WebGL2), at desktop and phone size. |
 | **A2: Fold core follow-up** | `crates/paper-fold/` | Fixes from the review of M1, the classic presets that straight folds can express, a fuzz test over random fold programs. | Each preset folds, shapes and passes its test. The fuzz test finds no panic. |
 
-**Step 2: the screens** (five workstreams in parallel)
+**Step 2: the screens** (six workstreams in parallel)
 
 `paper-app` is split by module so that three agents can work in it. All of them use the widgets and words of [interface](interface/README.md) and do not style anything themselves.
 
@@ -86,7 +86,18 @@ M2 starts when M1 is merged.
 | **E: Throw screen** | `crates/paper-app/src/throw_stage/` | Throw controls, live flight, chase and side cameras, trail, the flight record drawing, the result card with the flight class and tip, "Throw again", "Throw it 20 times", replay with a time slider and force arrows, a debug panel for `AeroParams`. | A scripted input sequence throws a preset, reads distance and time, and replays the flight, with the mouse and by touch. |
 | **F: Tuning and flight classes** | `crates/paper-flight/tests/`, `crates/paper-flight/src/classify.rs` | Tune `AeroParams` against the validation table and the measured paper plane data. Classify a trajectory into the flight classes of [interface: throwing](interface/README.md#throwing). The balance values for the balance drawing. Golden trajectories for every preset. | Each preset's flight has the expected class. Golden trajectories are recorded. |
 | **H: Stiffness check** | `crates/paper-flight/src/structure/` | Step 1 of [D17](flight/README.md#d17-structural-stiffness-in-two-steps): bending of wings and fuselage from beam formulas with the values of [research: paper structure](research/07-paper-structure.md), the report, the load limit, and the flight ending "folded up in the air". | A strip fixed at one end sags as the beam formula says. The dart is stiffer along its length than the flat sheet by a large factor. A flat sheet thrown hard folds up; the dart thrown gently does not. |
+| **V: Plane gallery** | `crates/paper-app/src/gallery/` | A start screen that shows every preset plane as a rendered picture with its name, kind and one-line description; choosing one opens it. Each plane can be walked through step by step in the fold screen and turned freely in the shape view, so a person can check a preset by eye. | The gallery shows every preset at desktop and phone size. A headless script opens each plane and steps through its folds without an error. |
 | **G: Look** | `crates/paper-render/` | Paper grain, translucency, crease shading, soft shadows, cutting mat, hall details, fold previews and snap marks in the interface colours. | Image tests updated. The main session approves the look from screenshots. |
+
+G also closes the open findings of the review of the M1 renderer:
+
+- Draw the overlay lines at the end of the scene pass and resolve there, so the multisampled colour and depth are not stored and loaded again (about 48 bytes per pixel each way, costly on phones). Cap the render resolution on high pixel densities. Redraw only when something changed.
+- Without float render targets (some WebGL2 devices) the scene is stored in 8 bits and clips before the exposure is applied: apply the exposure in the scene shaders or use a 10-bit format.
+- Thickness exaggeration thickens each layer but does not spread the stack; rims of stacked layers then overlap.
+- Shadow offsets are fixed (1 cm on the floor, 3 mm on paper), large for a 30 cm plane: scale them with the shadow map's texel size.
+- Gaps against [D15](rendering/README.md#d15-forward-renderer-within-webgl2-limits): the hall casts no shadow, translucency ignores the layer count, no darkening between close layers, crease caps are built per panel.
+- Tests: cover layers above the first, panels facing down, crease flags and the edge distance in the mesh; a test that mirrors the picture must fail.
+- Types: `Camera` and `Pose.rotation` have public fields that carry an invariant; material codes travel as `f32` and are compared with thresholds.
 
 The main session fixes three contracts before step 2 starts, so that the workstreams can run at the same time: the type of the stiffness report (D shows what H computes), the type of the flight class and balance values (E and D show what F computes), and the entry points of the two screens in the app shell.
 
@@ -97,7 +108,6 @@ The goal of this milestone: a person can test the program as a native app and in
 **Wave 1: finish the product** (parallel, owned paths by module as in M2)
 
 - Save and load fold programs, natively and in the browser.
-- A start screen with the preset planes.
 - Interface polish: one visual theme, consistent spacing and wording, empty and error states, a layout that fits a phone screen.
 
 **Wave 2: hunt bugs** (parallel, each agent reads only and reports; the main session fixes or assigns fixes)
@@ -116,6 +126,7 @@ The goal of this milestone: a person can test the program as a native app and in
 - Performance check, native and web.
 - A written test guide for the person who tests: how to start both builds and what to try.
 - Publish the web build once hosting is decided.
+- Keep the way to a [later release on Steam](architecture/README.md#a-later-release-on-steam) open: a Windows build in CI, a check of the dependency licences, the interface tested at 1280 by 800.
 
 ### M4: Depth
 
@@ -129,6 +140,19 @@ Independent items. Each is one workstream and can run in parallel with the other
 | Vortex lift for low aspect ratios and swept wings, a bent trailing edge as camber, ground effect | `paper-flight` | [research: aerodynamic data](research/06-aerodynamic-data.md#proposed-changes-to-the-force-model) |
 | Wind and an outdoor scene | `paper-flight`, `paper-render` | |
 | FOLD import | `paper-fold` | |
+| Steam release: store services behind the platform interface, controller input, sound, display settings | `paper-app` | [architecture: a later release on Steam](architecture/README.md#a-later-release-on-steam) |
+
+### M5: Story mode (idea, not planned yet)
+
+The owner's idea (2026-12-09) for turning the sandbox into a game, once folding and flight work well: a guided mode that leads the player through a few planes with some background story, for example how the world records improved over time. The player folds each record plane with guidance, throws it, and later designs planes of their own.
+
+Nothing is built for this now. What it means for work that is done earlier:
+
+- **Guided folding reuses the fold program.** A lesson is a fold program plus a text per step and a goal for the throw, in a file of its own. The fold screen then needs one more ability: show the next step of a given program as a target and check the player's fold against it. The fold screen's preview and the engine's fold lines by landmarks ([D7](folding/README.md#d7-fold-lines-are-defined-by-landmarks)) already work this way, so no change is needed now.
+- **Goals reuse the flight result.** Distance, time aloft and the flight class are computed for every throw anyway.
+- **Record planes need more fold operations.** Sky King needs a squash fold and a reverse fold, Suzanne needs tape. The M4 item "tucks, reverse folds" gains weight, and tape may come back as a question.
+- **The history is researched.** [Research: records](research/01-records.md) and [planes and throws](research/08-planes-and-throws.md) hold the record holders, dates and distances. The fold sequences of the 2022 and 2025 record planes are not published.
+- **Named designs by other people** need the same legal check as for a [release on Steam](architecture/README.md#a-later-release-on-steam), more so when they carry a story.
 
 ## What an agent receives
 

@@ -1,7 +1,8 @@
 // Tone mapping from the HDR scene to the output. The output view is sRGB, so
 // the hardware applies the sRGB curve on write.
 
-@group(0) @binding(0) var hdr: texture_2d<f32>;
+@group(0) @binding(0)
+var hdr: texture_2d<f32>;
 
 const EXPOSURE: f32 = 0.62;
 
@@ -19,12 +20,12 @@ fn pbr_neutral(colour_in: vec3<f32>) -> vec3<f32> {
     let desaturation = 0.15;
     let x = min(colour_in.r, min(colour_in.g, colour_in.b));
     var offset = 0.04;
-    if (x < 0.08) {
+    if x < 0.08 {
         offset = x - 6.25 * x * x;
     }
     var colour = colour_in - offset;
     let peak = max(colour.r, max(colour.g, colour.b));
-    if (peak < start_compression) {
+    if peak < start_compression {
         return colour;
     }
     let d = 1.0 - start_compression;

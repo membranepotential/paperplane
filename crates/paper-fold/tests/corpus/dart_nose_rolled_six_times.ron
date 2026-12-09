@@ -1,0 +1,100 @@
+// Test program: a dart whose nose is rolled over itself six times, 12 mm
+// each, after the corner folds. Many layers. Paper: A4, 80 g/m², portrait;
+// the nose is the top centre.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Crease the centre line.
+        Crease(Through(((0.105, 0.0)), ((0.105, 0.297)))),
+        // 1: Fold the top left corner to the centre line.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.0, 0.297))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 2: Fold the top right corner to the centre line.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.21, 0.297))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 3: Fold the tip down 12 mm.
+        Fold(
+            line: Through(((0.1, 0.285)), ((0.11, 0.285))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 4: Roll the nose down once more, to y = 0.273.
+        Fold(
+            line: Through(((0.1, 0.273)), ((0.11, 0.273))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 5: Roll the nose down once more, to y = 0.261.
+        Fold(
+            line: Through(((0.1, 0.261)), ((0.11, 0.261))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 6: Roll the nose down once more, to y = 0.249.
+        Fold(
+            line: Through(((0.1, 0.249)), ((0.11, 0.249))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 7: Roll the nose down once more, to y = 0.237.
+        Fold(
+            line: Through(((0.1, 0.237)), ((0.11, 0.237))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 8: Roll the nose down once more, to y = 0.225.
+        Fold(
+            line: Through(((0.1, 0.225)), ((0.11, 0.225))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 9: Fold in half along the centre line, the left half over the
+        // right, so the flaps end up inside.
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.05))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 10: Fold the upper wing over, 25.0 mm from the centre fold.
+        Fold(
+            line: Through(((0.08, 0.1)), ((0.08, 0.0))),
+            direction: Valley,
+            flaps: Only([0]),
+        ),
+        // 11: Fold the lower wing the other way, behind the packet, 25.0 mm
+        // from the centre fold.
+        Fold(
+            line: Through(((0.13, 0.1)), ((0.13, 0.0))),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // Both wings 2° above level.
+        hinges: [
+            (step: 10, angle: 88.0),
+            (step: 11, angle: 88.0),
+        ],
+        bends: [],
+        orientation: (
+            axis: Through(((0.13, 0.0)), ((0.13, 0.1))),
+            up: RightOfAxis,
+        ),
+    ),
+)

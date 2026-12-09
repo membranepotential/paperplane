@@ -11,7 +11,8 @@ use paper_geom::DVec3;
 use wgpu::util::DeviceExt;
 
 use crate::hall::{self, HALL, HallVertex};
-use crate::mesh::{self, PaperMesh, PaperVertex};
+use crate::mesh::{PaperMesh, PaperVertex};
+use crate::shader::Shader;
 use crate::{Exaggeration, Gpu, OverlayLine, PlacedPlane, Scene, WindowSurface};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -19,13 +20,13 @@ const SHADOW_MAP_SIZE: u32 = 2048;
 /// Half the side of the square the shadow map covers, in metres. Centred on
 /// the plane, which is the only caster: a caster and its shadow lie on the
 /// same light ray, so this needs to cover only the plane itself.
-const SHADOW_HALF_EXTENT: f64 = 0.6;
+pub(crate) const SHADOW_HALF_EXTENT: f64 = 0.6;
 /// Depth of the shadow map's box along the light, in metres, centred on the
 /// plane. Deep enough to reach the floor from a plane near the roof.
-const SHADOW_DEPTH: f64 = 40.0;
+pub(crate) const SHADOW_DEPTH: f64 = 40.0;
 /// Width of the penumbra per metre between caster and receiver: about the
 /// angle the skylights fill, seen from the floor.
-const SHADOW_SOFTNESS: f64 = 0.035;
+pub(crate) const SHADOW_SOFTNESS: f64 = 0.035;
 const SCENE_SAMPLES: u32 = 4;
 /// The colour the scene starts from. The hall covers every pixel, so this
 /// only shows if something is missing.
@@ -46,7 +47,7 @@ pub struct UiFrame {
     pub pixels_per_point: f32,
 }
 
-/// The per-frame uniform. Matches `Frame` in `shaders/common.wgsl`.
+/// The per-frame uniform. Matches `Frame` in `shaders/frame.wgsl`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 struct FrameUniform {
@@ -87,17 +88,6 @@ fn light_view_projection(focus: DVec3) -> DMat4 {
     let view = look_at_mat4(eye, focus, DVec3::X);
     let e = SHADOW_HALF_EXTENT;
     directx::orthographic(-e, e, -e, e, 0.0, SHADOW_DEPTH) * view
-}
-
-/// Constants the shaders share with this crate, written as WGSL.
-fn shader_constants() -> String {
-    let shadow = [
-        ("SHADOW_DEPTH", SHADOW_DEPTH),
-        ("SHADOW_HALF_EXTENT", SHADOW_HALF_EXTENT),
-        ("SHADOW_SOFTNESS", SHADOW_SOFTNESS),
-    ]
-    .map(|(name, value)| format!("const {name}: f32 = {:?};\n", value as f32));
-    mesh::wgsl_constants() + &hall::wgsl_constants(&HALL) + &shadow.concat()
 }
 
 /// One overlay line as the line shader reads it.
@@ -670,20 +660,10 @@ fn create_pipelines(
     hdr_format: wgpu::TextureFormat,
     samples: u32,
 ) -> Pipelines {
-    let module = |label: &str, body: &str| {
-        let source = format!("{}{}{}", shader_constants(), include_str!("../shaders/common.wgsl"), body);
-        device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        })
-    };
-    let paper_module = module("paper", include_str!("../shaders/paper.wgsl"));
-    let hall_module = module("hall", include_str!("../shaders/hall.wgsl"));
-    let lines_module = module("lines", include_str!("../shaders/lines.wgsl"));
-    let present_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("present"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/present.wgsl").into()),
-    });
+    let paper_module = Shader::Paper.create_module(device);
+    let hall_module = Shader::Hall.create_module(device);
+    let lines_module = Shader::Lines.create_module(device);
+    let present_module = Shader::Present.create_module(device);
 
     let layout = |label: &str, groups: &[Option<&wgpu::BindGroupLayout>]| {
         device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

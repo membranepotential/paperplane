@@ -1,0 +1,32 @@
+// Refused on purpose: with the centre fold opened, a bend through both halves
+// would tear the paper along the opened fold. Expected: BendCrosses for bend
+// 0. Paper: A4, 80 g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Fold the left half over the right along the centre line.
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.05))),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // Open the centre fold and bend 20 mm of both open edges.
+        hinges: [
+            (step: 0, angle: 90.0),
+        ],
+        bends: [
+            (
+                line: Through(((0.19, 0.2)), ((0.19, 0.0))),
+                direction: Valley,
+                angle: 10.0,
+                flaps: All,
+            ),
+        ],
+    ),
+)

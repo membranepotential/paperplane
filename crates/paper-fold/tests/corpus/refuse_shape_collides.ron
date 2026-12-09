@@ -1,0 +1,31 @@
+// Refused on purpose: a strip folded up along the bottom, then the top folded
+// down over it. The strip cannot open through the paper on top of it.
+// Expected: Collides for step 0. Paper: A4, 80 g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Fold the bottom 100 mm up.
+        Fold(
+            line: Through(((0.21, 0.1)), ((0.0, 0.1))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 1: Fold the top 77 mm down over it.
+        Fold(
+            line: Through(((0.0, 0.22)), ((0.21, 0.22))),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // Try to open the strip of step 0.
+        hinges: [
+            (step: 0, angle: 90.0),
+        ],
+        bends: [],
+    ),
+)

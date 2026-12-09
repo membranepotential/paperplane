@@ -9,7 +9,7 @@ use paper_fold::fixtures::dart;
 use paper_geom::{Angle, DVec3};
 
 use crate::renderer::sun_direction;
-use crate::{Camera, Exaggeration, Gpu, PlacedPlane, Pose, Renderer, RgbaImage, Scene};
+use crate::{Camera, Exaggeration, Gpu, GpuError, PlacedPlane, Pose, Renderer, RgbaImage, Scene};
 
 const SIZE: [u32; 2] = [480, 270];
 const PLANE_AT: DVec3 = DVec3::new(0.6, 0.7, 0.0);
@@ -60,10 +60,13 @@ fn assert_close(actual: [f64; 3], expected: [f64; 3], what: &str) {
 fn the_dart_is_drawn_lit_and_casts_a_shadow() {
     let gpu = match pollster::block_on(Gpu::headless()) {
         Ok(gpu) => gpu,
-        Err(error) => {
+        // Only a machine without any graphics adapter may skip. A device that
+        // fails to open is a bug in our set-up and must fail the test.
+        Err(error @ GpuError::NoAdapter(_)) => {
             eprintln!("SKIPPED the image test: {error}");
             return;
         }
+        Err(error) => panic!("cannot open the graphics device: {error}"),
     };
     let geometry = dart();
     let plane = PlacedPlane { geometry: &geometry, pose: Pose::at(PLANE_AT), exaggeration: Exaggeration::NONE };

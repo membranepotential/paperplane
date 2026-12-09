@@ -1,0 +1,28 @@
+// Test program: a flat wing whose leading edge (the top edge) is pleated
+// twice, 12 mm per pleat, valley and mountain in turn. The weight in front
+// makes it a glider. Paper: A4, 80 g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Fold a 12.0 mm strip along the top edge onto the front.
+        Fold(
+            line: Through(((0.084, 0.285)), ((0.126, 0.285))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 1: Fold the pleats above y = 0.273 behind.
+        Fold(
+            line: Through(((0.084, 0.273)), ((0.126, 0.273))),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

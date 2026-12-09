@@ -1,0 +1,27 @@
+// Refused on purpose: the axis of the plane is given by one point twice.
+// Expected: an Orientation error, LineUndefined. Paper: A4, 80 g/m²,
+// portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Fold the left half over the right along the centre line.
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.05))),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // The axis has no direction.
+        hinges: [],
+        bends: [],
+        orientation: (
+            axis: Through(((0.15, 0.1)), ((0.15, 0.1))),
+            up: TowardViewer,
+        ),
+    ),
+)

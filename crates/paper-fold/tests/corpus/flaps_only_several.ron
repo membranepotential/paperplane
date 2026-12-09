@@ -1,0 +1,35 @@
+// Test program: choosing flaps by number. After the sheet is folded in half,
+// a line parallel to the fold has one flap per layer. Paper: A4, 80 g/m²,
+// portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Fold the left half over the right.
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.05))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 1: Fold a 20 mm strip of the upper layer over, at the open edges.
+        // Flap 0 is the upper layer, flap 1 the lower.
+        Fold(
+            line: Through(((0.19, 0.2)), ((0.19, 0.0))),
+            direction: Valley,
+            flaps: Only([0]),
+        ),
+        // 2: Fold 40 mm of both layers over, naming both flaps.
+        Fold(
+            line: Through(((0.17, 0.2)), ((0.17, 0.0))),
+            direction: Valley,
+            flaps: Only([0, 1]),
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

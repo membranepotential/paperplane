@@ -1,0 +1,47 @@
+// Test program: a flying wing without keel. The leading edge (the top edge of
+// a landscape sheet) is rolled twice for weight in front; the outer 60 mm on
+// each side are raised by 10° for dihedral. Paper: A4, 80 g/m², landscape
+// (297 mm wide, 210 mm high).
+(
+    paper: (
+        size: (width: 0.297, height: 0.21),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Fold a 15 mm strip along the top edge (the leading edge) down.
+        Fold(
+            line: Through(((0.1, 0.195)), ((0.2, 0.195))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 1: Roll it down once more.
+        Fold(
+            line: Through(((0.1, 0.18)), ((0.2, 0.18))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 2: Fold the left 60 mm over onto the wing: the left outer panel.
+        Fold(
+            line: Through(((0.06, 0.0)), ((0.06, 0.05))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 3: Fold the right 60 mm over: the right outer panel.
+        Fold(
+            line: Through(((0.237, 0.05)), ((0.237, 0.0))),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // Open the outer panels almost flat: 10° of fold is left, so they
+        // rise 10° above the centre part. The default orientation puts the
+        // nose at the top edge.
+        hinges: [
+            (step: 2, angle: 10.0),
+            (step: 3, angle: 10.0),
+        ],
+        bends: [],
+    ),
+)
