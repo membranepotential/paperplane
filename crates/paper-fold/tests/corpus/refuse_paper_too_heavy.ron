@@ -1,0 +1,20 @@
+// Refused on purpose: paper of 5 kg/m².
+// Expected: the text is refused when it is read (PaperWeight).
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 5000.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.05))),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

@@ -98,14 +98,23 @@ struct Derived {
 
 impl Derived {
     fn of(program: &FoldProgram) -> Self {
-        let mut packets = vec![Packet::unfolded(program.paper)];
-        let mut fold_failure = None;
-        for (step, instruction) in program.steps.iter().enumerate() {
-            match fold_step(packets.last().expect("starts with the sheet"), instruction) {
-                Ok(next) => packets.push(next),
-                Err(error) => {
-                    fold_failure = Some(FoldFailure { step, error });
-                    break;
+        // A sheet that cannot exist is shown as the standard sheet, unfolded;
+        // the failure says why.
+        let (sheet, mut fold_failure) = match Packet::unfolded(program.paper) {
+            Ok(sheet) => (sheet, None),
+            Err(error) => {
+                (Packet::unfolded(Paper::A4_80).expect("the standard sheet is valid"), Some(FoldFailure::Paper(error)))
+            }
+        };
+        let mut packets = vec![sheet];
+        if fold_failure.is_none() {
+            for (step, instruction) in program.steps.iter().enumerate() {
+                match fold_step(packets.last().expect("starts with the sheet"), instruction) {
+                    Ok(next) => packets.push(next),
+                    Err(error) => {
+                        fold_failure = Some(FoldFailure::Step { step, error });
+                        break;
+                    }
                 }
             }
         }
@@ -262,7 +271,7 @@ pub(crate) mod tests {
         let mut plane = Plane::new(Origin::Preset(Preset::ClassicDart));
         plane.set_program(broken_program());
         let failure = plane.fold_failure().expect("step 1 fails");
-        assert_eq!(failure.step, 1);
+        assert!(matches!(failure, FoldFailure::Step { step: 1, .. }));
         assert_eq!(plane.packet().step_count(), 1);
         assert!(matches!(plane.flight_ready(), Err(BuildError::Fold(_))));
         plane.reset(Origin::Preset(Preset::ClassicDart));

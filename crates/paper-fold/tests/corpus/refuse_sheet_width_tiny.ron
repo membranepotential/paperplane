@@ -1,0 +1,20 @@
+// Refused on purpose: a sheet far narrower than any paper.
+// Expected: the text is refused when it is read (PaperSize).
+(
+    paper: (
+        size: (width: 1e-30, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.05))),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

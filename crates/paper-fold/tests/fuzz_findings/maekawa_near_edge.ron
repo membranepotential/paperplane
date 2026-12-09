@@ -1,0 +1,71 @@
+// Found by the fuzz test (seed 2, before the rule against slivers). The fold
+// lines pass corners at 1.5 to 6 µm and leave facets of about a square
+// micrometre, the area tolerance. The crease pattern then failed Maekawa's
+// theorem at a corner 1.5 µm inside the sheet.
+(
+    paper: (
+        size: (
+            width: 0.15,
+            height: 0.15,
+        ),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        Fold(
+            line: Free(
+                point: (0.011443463755096204, 0.11403230938567761),
+                direction: 196.54714131057148,
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(
+                point: (0.0, 0.11063235701648289),
+                direction: 17.772814764588134,
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Fold(
+            line: Through(((0.1436923123578806, 0.15)), ((0.0, 0.11063235701648289))),
+            direction: Mountain,
+            flaps: Only([
+                2,
+            ]),
+        ),
+        Fold(
+            line: Through(((0.0, 0.15)), ((0.15, 0.15))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.1436923123578806, 0.15)), ((0.14368671518975532, 0.14999846653371457))),
+                target: (((0.13248818557423983, 0.14999574646514044)), ((0.13249471537369234, 0.15))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: PointOnto(
+                moving: ((0.1436923123578806, 0.15)),
+                target: ((0.1436865087374075, 0.15)),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+        orientation: (
+            axis: Free(
+                point: (0.0, 0.0),
+                direction: 90.0,
+            ),
+            up: TowardViewer,
+        ),
+    ),
+)

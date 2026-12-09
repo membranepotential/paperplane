@@ -1,0 +1,25 @@
+// Refused on purpose: a fold line through a point beside the sheet.
+// Expected: the text is refused when it is read (Step(step: 1)).
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.05))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Through(((0.105, 0.1)), ((0.5, 0.1))),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

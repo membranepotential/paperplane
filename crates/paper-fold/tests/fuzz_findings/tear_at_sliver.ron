@@ -1,0 +1,72 @@
+// Found by the fuzz test (seed 1, before the rule against slivers). The last
+// step lays an edge onto an edge that lies 2 nm beside it. The fold line
+// passed corners at 1 nm; they counted as lying on it, and the fold tore
+// them 2 nm away from the paper they are joined to.
+(
+    paper: (
+        size: (
+            width: 0.21,
+            height: 0.297,
+        ),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.21, 0.0)), ((0.21, 0.297))),
+                target: (((0.21, 0.297)), ((0.0, 0.297))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: PointOnto(
+                moving: ((0.0, 0.087)),
+                target: ((0.21, 0.0)),
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Fold(
+            line: PointOnto(
+                moving: ((0.0, 0.0)),
+                target: ((0.21, 0.2969482758620696)),
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.025438634784840375, 0.297)), ((0.0, 0.297))),
+                target: (((0.21, 0.11243863478484017)), ((0.13863491705317443, 0.12468773081800766))),
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Fold(
+            line: Through(((0.07950444096133778, 0.16650444096133776)), ((0.13863491705317443, 0.12468773081800766))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.0, 0.17327890142527327)), ((0.0, 0.08701082675136845))),
+                target: (((0.0, 0.08698917177406605)), ((0.0, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+        orientation: (
+            axis: Free(
+                point: (0.0, 0.0),
+                direction: 90.0,
+            ),
+            up: TowardViewer,
+        ),
+    ),
+)

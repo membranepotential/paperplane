@@ -38,7 +38,7 @@
 pub mod text;
 
 use egui::{Key, Modifiers, Ui};
-use paper_fold::{Direction, Paper, PlaneGeometry, SheetSize, Step as FoldStep};
+use paper_fold::{Direction, FoldFailure, Paper, PlaneGeometry, SheetSize, Step as FoldStep};
 use paper_geom::DVec2;
 
 use crate::plane::Plane;
@@ -296,7 +296,10 @@ fn steps(ui: &mut Ui, view: FoldView, state: &mut FoldState, plane: &Plane) {
             state.progress = Progress::at(0, folded);
         }
     }
-    let failed = plane.fold_failure().map(|failure| failure.step);
+    let failed = plane.fold_failure().and_then(|failure| match failure {
+        FoldFailure::Step { step, .. } => Some(*step),
+        FoldFailure::Paper(_) => None,
+    });
     for (index, step) in program.steps.iter().enumerate() {
         let name = match step {
             FoldStep::Crease(_) => text::CREASE,

@@ -82,6 +82,7 @@ Cite these notes from the topic pages. Do not argue against them without new evi
 | [07: paper structure](research/07-paper-structure.md) | Stiffness of copy paper along and across the grain, stacked layers, creases, buckling, simulation methods for a flexible plane. Ends with proposed changes to D17. |
 | [08: planes and throws](research/08-planes-and-throws.md) | Fold sequences of classic and record planes, which fold operations they need, throw speeds and angles, the Guinness rules, trimming advice. |
 | [09: prior art](research/09-prior-art.md) | Existing paper plane simulators and build-then-fly games, glider design research, folding software, paper rendering. Ends with a table of ideas. |
+| [10: Steam release](research/10-steam-release.md) | What a release on Steam takes: steps, cost and waiting times, technical requirements per operating system, Rust bindings for Steamworks, Steam Deck, sound and gamepad libraries, a web build next to a Steam build, questions for a lawyer. Ends with a table of proposed changes. |
 
 ## Conventions for this folder
 

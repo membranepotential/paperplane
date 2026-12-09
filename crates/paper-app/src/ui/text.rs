@@ -1,7 +1,7 @@
 //! Text of the shell: top bar, menu, sheet, and the reasons a plane cannot
 //! be thrown. Each screen keeps its own text in its `text.rs` (D18 "Words").
 
-use paper_fold::{BuildError, FoldError, ShapeError};
+use paper_fold::{BuildError, FoldError, FoldFailure, ShapeError};
 
 use crate::plane::{Origin, Source};
 use crate::state::Step;
@@ -63,9 +63,10 @@ pub fn plane_problem(plane: &crate::plane::Plane) -> Option<String> {
 /// Why the Throw step is closed, in one or two sentences.
 pub fn throw_blocked(error: &BuildError) -> String {
     match error {
-        BuildError::Fold(failure) => {
-            format!("Step {} cannot be folded. {}", failure.step + 1, fold_error(&failure.error))
+        BuildError::Fold(FoldFailure::Step { step, error }) => {
+            format!("Step {} cannot be folded. {}", step + 1, fold_error(error))
         }
+        BuildError::Fold(FoldFailure::Paper(error)) => format!("This sheet cannot be folded: {error}."),
         BuildError::Shape(error) => format!("The plane cannot be shaped. {}", shape_error(error)),
     }
 }
@@ -79,6 +80,7 @@ pub fn fold_error(error: &FoldError) -> &'static str {
         FoldError::WouldTear => "This would tear the paper: the flap is joined along the marked edge.",
         FoldError::Blocked { .. } => "The marked layer is in the way. Fold it first, or choose more flaps.",
         FoldError::TooThick { .. } => "Too many layers to fold this close to the edge.",
+        FoldError::Sliver => "This line passes a corner by a hair. Move it onto the corner or clearly away from it.",
     }
 }
 
@@ -91,6 +93,10 @@ pub fn shape_error(error: &ShapeError) -> String {
         }
         ShapeError::Locked { step } => format!("A later fold holds the fold of step {} shut.", step + 1),
         ShapeError::Collides { step } => format!("Opening the fold of step {} pushes paper through paper.", step + 1),
+        ShapeError::LaidFlat { step } => {
+            format!("A later fold laid the fold of step {} flat again, so it cannot open.", step + 1)
+        }
+        ShapeError::BendCollides { .. } => "A bend pushes paper through paper.".to_owned(),
         ShapeError::Bend { error, .. } => format!("A bend cannot be made. {}", fold_error(error)),
         ShapeError::BendAngleOutOfRange { .. } => "A bend must lie between 0° and 180°.".to_owned(),
         ShapeError::BendCrosses { .. } => "A bend crosses an opened fold, so the paper would tear.".to_owned(),

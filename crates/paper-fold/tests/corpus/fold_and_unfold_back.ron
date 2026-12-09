@@ -1,7 +1,6 @@
-// Known defect: a fold followed by its exact reverse. The second step lifts
-// the folded half back over the same line, which now runs along the packet's
-// outline; the engine refuses every such line as missing the paper. Correct:
-// the sheet lies flat again, with a crease. Paper: A4, 80 g/m², portrait.
+// A fold followed by its exact reverse. The second step lifts the folded half
+// back over the same line, which now runs along the packet's outline. The
+// sheet lies flat again, with a crease. Paper: A4, 80 g/m², portrait.
 (
     paper: (
         size: (width: 0.21, height: 0.297),

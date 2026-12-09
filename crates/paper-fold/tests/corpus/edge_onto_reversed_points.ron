@@ -1,6 +1,6 @@
-// Known defect: the classic dart with the moving edge of each EdgeOnto named
-// in the other order. An edge is the same edge either way, but the engine
-// takes the other bisector. Correct: the same plane as the classic dart.
+// The classic dart with the two points of each EdgeOnto's moving edge named
+// in the other order. An edge is the same edge either way, so this is the
+// same plane as the classic dart.
 // Paper: A4, 80 g/m², portrait; the nose is the top centre.
 (
     paper: (
