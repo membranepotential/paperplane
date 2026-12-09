@@ -12,7 +12,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -23,6 +23,33 @@ jobs:
       - run: cargo clippy -p paper-app --target wasm32-unknown-unknown -- -D warnings
       # Without a GPU the render and snapshot tests print SKIPPED and pass.
       - run: cargo test --workspace
+      # The editor's shader checker and its formatter, pinned to one release
+      # because a newer one may format differently. The naga check is part of
+      # the tests above, the Chromium check part of the web job below.
+      - name: Install wgsl-analyzer
+        run: |
+          curl -sSfL https://github.com/wgsl-analyzer/wgsl-analyzer/releases/download/2026-11-02/wgsl-analyzer-x86_64-unknown-linux-gnu.gz | gunzip > "$RUNNER_TEMP/wgsl-analyzer"
+          chmod +x "$RUNNER_TEMP/wgsl-analyzer"
+          echo "WGSL_ANALYZER=$RUNNER_TEMP/wgsl-analyzer" >> "$GITHUB_ENV"
+      - run: tools/lint-shaders --only analyzer
+
+  # Licences, security advisories and sources of all dependencies (deny.toml).
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+
+  # The program must stay portable (docs/architecture/README.md, "A later
+  # release on Steam"). The runner has no GPU, so the render tests skip.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --workspace
+      - run: cargo test --workspace
 
   # The web build and the browser tests of web-tests/README.md. Firefox's
   # WebGPU needs a real GPU, which the runners lack; the three Chromium
@@ -30,7 +57,7 @@ jobs:
   web:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -39,12 +66,12 @@ jobs:
         with:
           tool: trunk
       - run: trunk build --release
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
           cache-dependency-path: web-tests/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile

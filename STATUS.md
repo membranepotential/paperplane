@@ -10,8 +10,8 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 
 - B2: Force model revision — `crates/paper-flight/`, `crates/paper-cli/`, `docs/flight/README.md` — Fable agent running in a worktree — fixes the review findings; replaces the per-strip formulas for attached flow by a vortex lattice computed from the geometry (general for any folded shape: sweep, dihedral, winglets, keel); adds added mass; speeds up the simulation — next: verify, review, merge. Changes D10 and D11.
 - A2: Fold core follow-up — `crates/paper-fold/`, `docs/folding/README.md` — Fable agent in a worktree — review findings (bends pass through paper, false collision refusals, panics on bad files, panel count explosion), more presets, fuzz test — next: verify, review, merge.
-- S: App shell and interface kit — `crates/paper-app/`, small additions in `crates/paper-render/`, `web-tests/` — agent in a worktree — three steps, theme and widgets of D18, desktop and phone layout, headless test harness, web build with trunk, browser tests — next: verify, review, merge.
-- READMEs — every crate gets a README (rule in `CLAUDE.md`); each running agent writes its crate's, one agent writes `paper-geom`'s — next: check and commit.
+- Review of the app shell (workstream S, merged as `07198ce`) — review agent, read-only — next: fix what it finds before the screens of M2 step 2 build on it.
+- READMEs — every crate gets a README (rule in `CLAUDE.md`); done for `paper-geom`, `paper-render`, `paper-app`, `web-tests`; B2 and A2 write the remaining three.
 
 ## Done
 
@@ -27,13 +27,14 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - 2026-12-09: Renderer reviewed: picture not mirrored, Vulkan and OpenGL give the same pixels. Fixed: hole in the end walls, OpenGL device failure hidden by a skipped test, a shader line that Chromium rejects. The rest is listed under workstream G in the roadmap.
 - 2026-12-09: Shader linting merged (L): shaders as WESL modules that wgsl-analyzer resolves, `tools/lint-shaders` (wgsl-analyzer, naga, Chromium's compiler), rule in `crates/paper-render/CLAUDE.md`. READMEs for `paper-geom` and `paper-render`.
 - 2026-12-09: Fold program corpus merged (P): 7 preset planes and 45 test programs with a manifest of expectations; 6 programs marked as known engine defects for A2.
+- 2026-12-09: App shell merged (S): three steps in the D18 interface, desktop and phone layout, headless runner, web build with trunk, 18 browser tests in four profiles, snapshot tests; viewer features (`--program`, preset picker, step walk-through). `cargo deny` rules for licences and advisories. 175 tests pass.
 - 2026-12-09: Interface design D18 (`docs/interface/`), M2 split into two steps in the roadmap.
 
 ## Next
 
 - Fix the three contracts for M2 step 2 (stiffness report, flight class and balance values, screen entry points), then run D, E, F, G, H (see `docs/ROADMAP.md`).
 - `paper-geom` clean-up found while writing its README: `ConvexPolygon::rect` and the unit constructors panic on bad input, three different tolerances are in use, `Split` has public fields. Fix in the main session when no agent depends on it.
-- When S is merged: add to CI the wgsl-analyzer install (release 2026-11-02) with `tools/lint-shaders --only analyzer`, a Windows build, `cargo deny check`, and Rust in the browser-test job.
+- CI (`.github/workflows/ci.yml`) has never run: the repository has no GitHub remote yet. Check the first run when it has one.
 - M3: test and polish waves. Test without windows wherever possible.
 
 ## Open questions
