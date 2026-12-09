@@ -20,5 +20,36 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy -p paper-app --target wasm32-unknown-unknown -- -D warnings
+      # Without a GPU the render and snapshot tests print SKIPPED and pass.
       - run: cargo test --workspace
-      - run: cargo build -p paper-app --target wasm32-unknown-unknown
+
+  # The web build and the browser tests of web-tests/README.md. Firefox's
+  # WebGPU needs a real GPU, which the runners lack; the three Chromium
+  # profiles run on Chromium's CPU fallback.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: trunk
+      - run: trunk build --release
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web-tests/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: web-tests
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: web-tests
+      - run: pnpm exec playwright test --project chromium-default --project chromium-webgpu --project phone
+        working-directory: web-tests

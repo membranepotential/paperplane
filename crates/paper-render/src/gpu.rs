@@ -36,17 +36,18 @@ impl Gpu {
     /// Opens the high-performance GPU for a window and creates the window's
     /// surface. `display` is the windowing system's display connection.
     ///
-    /// In the browser this prefers WebGPU and falls back to WebGL2 when
-    /// WebGPU is missing or runs only on a CPU fallback adapter.
+    /// With [`BackendChoice::Auto`] the browser prefers WebGPU and falls back
+    /// to WebGL2 when WebGPU is missing or runs only on a CPU fallback adapter.
     pub async fn with_window<D>(
         window: impl Into<wgpu::SurfaceTarget<'static>>,
         display: D,
         size: [u32; 2],
+        backend: BackendChoice,
     ) -> Result<(Gpu, WindowSurface), GpuError>
     where
         D: HasDisplayHandle + std::fmt::Debug + Clone + Send + Sync + 'static,
     {
-        let instance = instance_for_window(display).await;
+        let instance = instance_for_window(display, backend).await;
         let surface = instance.create_surface(window)?;
         let adapter = instance.request_adapter(&adapter_options(Some(&surface))).await?;
         let gpu = Gpu::open(adapter).await?;
@@ -73,13 +74,35 @@ impl Gpu {
     }
 }
 
+/// Which graphics API a window draws with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BackendChoice {
+    /// In the browser, WebGPU where it runs on a real GPU and WebGL2
+    /// otherwise. Natively, what the environment variable `WGPU_BACKEND`
+    /// names, or the platform's best API.
+    #[default]
+    Auto,
+    /// WebGPU in the browser, even on a CPU fallback adapter, so that tests
+    /// reach the browser's own shader compiler. Natively, the platform's
+    /// modern API (Vulkan, Metal or Direct3D 12).
+    WebGpu,
+    /// WebGL2 in the browser, OpenGL natively: the code path of the fallback.
+    WebGl2,
+}
+
 /// The instance a window draws with.
 #[cfg(not(target_arch = "wasm32"))]
-async fn instance_for_window<D>(display: D) -> wgpu::Instance
+async fn instance_for_window<D>(display: D, backend: BackendChoice) -> wgpu::Instance
 where
     D: HasDisplayHandle + std::fmt::Debug + Clone + Send + Sync + 'static,
 {
-    wgpu::Instance::new(native(wgpu::InstanceDescriptor::new_with_display_handle_from_env(Box::new(display))))
+    let mut descriptor = native(wgpu::InstanceDescriptor::new_with_display_handle_from_env(Box::new(display)));
+    match backend {
+        BackendChoice::Auto => {}
+        BackendChoice::WebGpu => descriptor.backends = wgpu::Backends::PRIMARY,
+        BackendChoice::WebGl2 => descriptor.backends = wgpu::Backends::GL,
+    }
+    wgpu::Instance::new(descriptor)
 }
 
 /// Adjusts the instance options that wgpu derives from the build and the
@@ -94,21 +117,25 @@ fn native(mut descriptor: wgpu::InstanceDescriptor) -> wgpu::InstanceDescriptor 
     descriptor
 }
 
-/// The instance a window draws with: WebGPU where the browser runs it on a
-/// real GPU, WebGL2 otherwise.
+/// The instance a window draws with in the browser.
 #[cfg(target_arch = "wasm32")]
-async fn instance_for_window<D>(display: D) -> wgpu::Instance
+async fn instance_for_window<D>(display: D, backend: BackendChoice) -> wgpu::Instance
 where
     D: HasDisplayHandle + std::fmt::Debug + Clone + Send + Sync + 'static,
 {
-    let descriptor = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(display.clone()));
-    let instance = wgpu::util::new_instance_with_webgpu_detection(descriptor).await;
-    if webgpu_runs_on_cpu(&instance).await {
-        let mut descriptor = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(display));
-        descriptor.backends = wgpu::Backends::GL;
+    let only = |backends: wgpu::Backends| {
+        let mut descriptor = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(display.clone()));
+        descriptor.backends = backends;
         wgpu::Instance::new(descriptor)
-    } else {
-        instance
+    };
+    match backend {
+        BackendChoice::WebGpu => only(wgpu::Backends::BROWSER_WEBGPU),
+        BackendChoice::WebGl2 => only(wgpu::Backends::GL),
+        BackendChoice::Auto => {
+            let descriptor = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(display.clone()));
+            let instance = wgpu::util::new_instance_with_webgpu_detection(descriptor).await;
+            if webgpu_runs_on_cpu(&instance).await { only(wgpu::Backends::GL) } else { instance }
+        }
     }
 }
 

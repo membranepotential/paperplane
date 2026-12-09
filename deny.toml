@@ -25,9 +25,6 @@ allow = [
     "Zlib",
     "BSL-1.0",
     "Unicode-3.0",
-    # Fonts built into egui. Both require their notice in the credits.
-    "OFL-1.1",
-    "Ubuntu-font-1.0",
 ]
 confidence-threshold = 0.8
 

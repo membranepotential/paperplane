@@ -1,0 +1,3 @@
+[build]
+target = "crates/paper-app/index.html"
+dist = "dist"

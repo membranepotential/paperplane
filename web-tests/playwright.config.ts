@@ -1,7 +1,17 @@
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
 import { defineConfig, devices } from "@playwright/test";
 
-/** Port of the static server that serves `static/` and, later, the web build. */
+/** Port of the static server that serves `static/`. */
 const PORT = 4173;
+/** Port of the static server that serves the web build in `../dist` (`trunk build --release`). */
+export const APP_PORT = 4174;
+/**
+ * Whether the web build exists. Its server starts only then, so the tests that
+ * need no app (the WebGPU probe, the shader check) run without a web build.
+ */
+export const HAS_WEB_BUILD = existsSync(fileURLToPath(new URL("../dist/index.html", import.meta.url)));
 
 /**
  * Firefox ships WebGPU on Linux behind two settings. The first switches it on,
@@ -21,11 +31,22 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  webServer: {
-    command: `python3 -m http.server ${PORT} --directory static`,
-    url: `http://localhost:${PORT}/probe.html`,
-    reuseExistingServer: true,
-  },
+  webServer: [
+    {
+      command: `python3 -m http.server ${PORT} --directory static`,
+      url: `http://localhost:${PORT}/probe.html`,
+      reuseExistingServer: true,
+    },
+    ...(HAS_WEB_BUILD
+      ? [
+          {
+            command: `python3 -m http.server ${APP_PORT} --directory ../dist`,
+            url: `http://localhost:${APP_PORT}/index.html`,
+            reuseExistingServer: true,
+          },
+        ]
+      : []),
+  ],
   projects: [
     {
       // WebGPU on the real GPU. The main browser target on Linux.

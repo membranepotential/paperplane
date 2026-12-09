@@ -1,0 +1,372 @@
+//! The fold screen: the Fold step (flat view) and the Shape step (shaped
+//! view) of D18.
+//!
+//! # Entry point
+//!
+//! ```text
+//! pub fn show(
+//!     ui: &mut egui::Ui,
+//!     frame: &ScreenFrame<'_, FoldTab>,
+//!     view: FoldView,
+//!     state: &mut FoldState,
+//!     plane: &mut Plane,
+//! ) -> ScreenOutput
+//! ```
+//!
+//! The shell calls [`show`] once per frame while the fold stage is open,
+//! after it has drawn the top bar, the bottom bar's background and, on a
+//! phone, the pull-up sheet with its tabs. The screen:
+//!
+//! - reads and changes the plane only through [`Plane::program`] and
+//!   [`Plane::set_program`]; packet, flat panels and the shaped plane follow
+//!   by themselves ([`Plane::packet`], [`Plane::flat`], [`Plane::flight_ready`]);
+//! - keeps its own state between frames and between visits in [`FoldState`]
+//!   (the shell stores it and never looks inside, except for `tab`);
+//! - tells the shell which paper the Fold step shows: [`shown_flat`], the
+//!   packet after the step chosen in the steps list;
+//! - fills `frame.areas`: both side panels or the open sheet tab, the tool
+//!   row and the hint line, using only `ui::widgets`;
+//! - gets the pointer on the 3D view as `frame.view.response`, with the
+//!   camera to project points ([`crate::screen::ViewInput::to_screen`]); it sets
+//!   `claims_pointer` when it uses a press for folding, so the camera stays;
+//! - returns overlay lines for the scene (fold previews, landmarks).
+//!
+//! Text lives in [`text`]. What is shown now is a placeholder with real data
+//! (steps, crease pattern, sheet), so the layout can be judged; the folding
+//! tools of D18 replace it.
+
+pub mod text;
+
+use egui::{Key, Modifiers, Ui};
+use paper_fold::{Direction, Paper, PlaneGeometry, SheetSize, Step as FoldStep};
+use paper_geom::DVec2;
+
+use crate::plane::Plane;
+use crate::screen::{PanelAreas, ScreenFrame, ScreenOutput};
+use crate::state::FoldView;
+use crate::ui::registry::TestId;
+use crate::ui::widgets::{self, Canvas, Tab, Tone, Unit};
+use crate::ui::{text as shell_text, theme};
+
+/// How far the Fold step shows the program: the finished packet, or the
+/// paper after its first steps, for walking through a fold sequence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Progress {
+    /// After every step that folds, also after steps added later.
+    #[default]
+    Finished,
+    /// After the first `n` steps; `0` is the unfolded sheet.
+    After(usize),
+}
+
+impl Progress {
+    /// The number of steps shown, out of the `folded` steps that fold.
+    pub fn steps(self, folded: usize) -> usize {
+        match self {
+            Progress::Finished => folded,
+            Progress::After(n) => n.min(folded),
+        }
+    }
+
+    fn at(steps: usize, folded: usize) -> Progress {
+        if steps >= folded { Progress::Finished } else { Progress::After(steps) }
+    }
+
+    fn previous(self, folded: usize) -> Progress {
+        Progress::After(self.steps(folded).saturating_sub(1))
+    }
+
+    fn next(self, folded: usize) -> Progress {
+        Progress::at(self.steps(folded) + 1, folded)
+    }
+}
+
+/// The paper the Fold step shows: the packet after the steps chosen in the
+/// steps list, pressed flat.
+pub fn shown_flat<'a>(state: &FoldState, plane: &'a Plane) -> Option<&'a PlaneGeometry> {
+    plane.flat_after(state.progress.steps(plane.folded_steps()))
+}
+
+/// The tabs of the pull-up sheet on a phone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FoldTab {
+    #[default]
+    Steps,
+    Pattern,
+    Balance,
+}
+
+impl Tab for FoldTab {
+    const ALL: &'static [FoldTab] = &[FoldTab::Steps, FoldTab::Pattern, FoldTab::Balance];
+
+    fn label(self) -> &'static str {
+        text::tab(self)
+    }
+
+    fn test_id(self) -> TestId {
+        TestId::new(match self {
+            FoldTab::Steps => "tab-steps",
+            FoldTab::Pattern => "tab-pattern",
+            FoldTab::Balance => "tab-balance",
+        })
+    }
+}
+
+/// The four ways to make a fold (D18 "Folding by hand").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FoldTool {
+    #[default]
+    PointToPoint,
+    EdgeToEdge,
+    TwoPoints,
+    Free,
+}
+
+impl FoldTool {
+    pub const ALL: [FoldTool; 4] = [FoldTool::PointToPoint, FoldTool::EdgeToEdge, FoldTool::TwoPoints, FoldTool::Free];
+
+    fn test_id(self) -> TestId {
+        TestId::new(match self {
+            FoldTool::PointToPoint => "tool-point-to-point",
+            FoldTool::EdgeToEdge => "tool-edge-to-edge",
+            FoldTool::TwoPoints => "tool-two-points",
+            FoldTool::Free => "tool-free",
+        })
+    }
+}
+
+/// What the fold screen keeps between frames and between visits.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FoldState {
+    /// The open tab of the pull-up sheet.
+    pub tab: FoldTab,
+    pub tool: FoldTool,
+    pub direction: Direction,
+    /// How far the Fold step shows the program.
+    pub progress: Progress,
+}
+
+impl Default for FoldState {
+    fn default() -> Self {
+        FoldState {
+            tab: FoldTab::default(),
+            tool: FoldTool::default(),
+            direction: Direction::Valley,
+            progress: Progress::Finished,
+        }
+    }
+}
+
+/// Draws the fold screen for one frame. See the module documentation.
+pub fn show(
+    ui: &mut Ui,
+    frame: &ScreenFrame<'_, FoldTab>,
+    view: FoldView,
+    state: &mut FoldState,
+    plane: &mut Plane,
+) -> ScreenOutput {
+    if view == FoldView::Flat {
+        walk_with_keys(ui, state, plane);
+    }
+    match frame.areas.panels {
+        PanelAreas::Sides { left, right } => {
+            widgets::panel(ui, "fold-left", left, |ui| {
+                widgets::panel_title(ui, text::CREASE_PATTERN);
+                crease_pattern(ui, state, plane);
+                widgets::separator(ui);
+                widgets::panel_title(ui, text::STEPS);
+                steps(ui, view, state, plane);
+            });
+            widgets::panel(ui, "fold-right", right, |ui| {
+                widgets::panel_title(ui, text::SHEET);
+                sheet(ui, plane);
+                widgets::separator(ui);
+                widgets::panel_title(ui, text::BALANCE);
+                widgets::note(ui, text::BALANCE_LATER);
+            });
+        }
+        PanelAreas::Sheet { tab, body: Some(body) } => {
+            widgets::panel_body(ui, "fold-sheet", body, |ui| match tab {
+                FoldTab::Steps => steps(ui, view, state, plane),
+                FoldTab::Pattern => crease_pattern(ui, state, plane),
+                FoldTab::Balance => {
+                    sheet(ui, plane);
+                    widgets::separator(ui);
+                    widgets::note(ui, text::BALANCE_LATER);
+                }
+            });
+        }
+        PanelAreas::Sheet { body: None, .. } => {}
+    }
+
+    widgets::tool_row(ui, "fold-tools", frame.areas.tool_row, |ui| match view {
+        FoldView::Flat => tools(ui, state),
+        FoldView::Shaped => shape_sliders(ui, plane),
+    });
+
+    let (hint, tone) = hint(view, state, plane);
+    widgets::hint_line(ui, frame.areas.hint, &hint, tone);
+    // The placeholder never folds, so it leaves the pointer to the camera.
+    ScreenOutput { overlay: Vec::new(), claims_pointer: false }
+}
+
+fn hint(view: FoldView, state: &FoldState, plane: &Plane) -> (String, Tone) {
+    if let Some(problem) = shell_text::plane_problem(plane) {
+        return (problem, Tone::Problem);
+    }
+    match (view, state.progress) {
+        (FoldView::Flat, Progress::After(steps)) => (text::progress(steps, plane.program().steps.len()), Tone::Guide),
+        (FoldView::Flat, Progress::Finished) => (text::tool_hint(state.tool).to_owned(), Tone::Guide),
+        (FoldView::Shaped, _) => (text::SHAPE_HINT.to_owned(), Tone::Guide),
+    }
+}
+
+/// The arrow keys walk through the steps.
+fn walk_with_keys(ui: &Ui, state: &mut FoldState, plane: &Plane) {
+    let folded = plane.folded_steps();
+    let (back, forward) = ui.input_mut(|input| {
+        let back =
+            input.consume_key(Modifiers::NONE, Key::ArrowLeft) | input.consume_key(Modifiers::NONE, Key::ArrowUp);
+        let forward =
+            input.consume_key(Modifiers::NONE, Key::ArrowRight) | input.consume_key(Modifiers::NONE, Key::ArrowDown);
+        (back, forward)
+    });
+    if back {
+        state.progress = state.progress.previous(folded);
+    }
+    if forward {
+        state.progress = state.progress.next(folded);
+    }
+}
+
+fn tools(ui: &mut Ui, state: &mut FoldState) {
+    for tool in FoldTool::ALL {
+        if widgets::tool_button(ui, tool.test_id(), text::tool(tool), state.tool == tool, true).clicked() {
+            state.tool = tool;
+        }
+    }
+    widgets::tool_gap(ui);
+    let directions = [
+        (Direction::Valley, text::VALLEY, text::VALLEY_TIP, "direction-valley"),
+        (Direction::Mountain, text::MOUNTAIN, text::MOUNTAIN_TIP, "direction-mountain"),
+    ];
+    for (direction, label, tip, id) in directions {
+        let response = widgets::tool_button(ui, TestId::new(id), label, state.direction == direction, true);
+        if response.on_hover_text(tip).clicked() {
+            state.direction = direction;
+        }
+    }
+}
+
+/// One slider per opened fold: its angle in degrees, 180° pressed flat.
+fn shape_sliders(ui: &mut Ui, plane: &mut Plane) {
+    let hinges = plane.program().shape.hinges.clone();
+    if hinges.is_empty() {
+        widgets::note(ui, text::NOTHING_OPENS);
+    }
+    for (index, hinge) in hinges.iter().enumerate() {
+        let mut degrees = hinge.angle.degrees();
+        let id = TestId::indexed("hinge", hinge.step);
+        if widgets::inline_slider(ui, id, &text::hinge(hinge.step), &mut degrees, 0.0..=180.0, Unit::Degrees).changed()
+        {
+            let mut program = plane.program().clone();
+            program.shape.hinges[index].angle = paper_geom::Angle::from_degrees(degrees);
+            plane.set_program(program);
+        }
+    }
+}
+
+/// The list of steps. In the Fold step, choosing a step shows the paper
+/// after it, row 0 being the unfolded sheet; steps from the first that fails
+/// on cannot be shown. The Shape step always shows the finished plane, so
+/// there the list only lists.
+fn steps(ui: &mut Ui, view: FoldView, state: &mut FoldState, plane: &Plane) {
+    let program = plane.program();
+    if program.steps.is_empty() {
+        widgets::note(ui, text::BLANK_SHEET);
+        return;
+    }
+    let walking = view == FoldView::Flat;
+    let folded = plane.folded_steps();
+    // `None` while shaping: no row is the one shown.
+    let shown = walking.then(|| state.progress.steps(folded));
+    if let Some(shown) = shown {
+        walk_buttons(ui, state, shown, folded);
+        if widgets::list_row(ui, TestId::indexed("fold-step", 0), 0, text::UNFOLDED, shown == 0).clicked() {
+            state.progress = Progress::at(0, folded);
+        }
+    }
+    let failed = plane.fold_failure().map(|failure| failure.step);
+    for (index, step) in program.steps.iter().enumerate() {
+        let name = match step {
+            FoldStep::Crease(_) => text::CREASE,
+            FoldStep::Fold { direction, .. } => text::fold(*direction),
+        };
+        let label = if failed == Some(index) { format!("{name}: {}", text::CANNOT_FOLD) } else { name.to_owned() };
+        let number = index + 1;
+        let row = widgets::list_row(ui, TestId::indexed("fold-step", number), number, &label, shown == Some(number));
+        if walking && row.clicked() {
+            state.progress = Progress::at(number, folded);
+        }
+    }
+}
+
+/// Previous and Next, which step through the program.
+fn walk_buttons(ui: &mut Ui, state: &mut FoldState, shown: usize, folded: usize) {
+    ui.horizontal(|ui| {
+        let back = widgets::tool_button(ui, TestId::new("fold-previous"), text::PREVIOUS, false, shown > 0);
+        if back.on_hover_text(text::PREVIOUS_TIP).clicked() {
+            state.progress = state.progress.previous(folded);
+        }
+        let forward = widgets::tool_button(ui, TestId::new("fold-next"), text::NEXT, false, shown < folded);
+        if forward.on_hover_text(text::NEXT_TIP).clicked() {
+            state.progress = state.progress.next(folded);
+        }
+    });
+}
+
+fn sheet(ui: &mut Ui, plane: &Plane) {
+    let paper = plane.program().paper;
+    widgets::number_readout(ui, text::SIZE, &sheet_size(paper.size));
+    widgets::number_readout(ui, text::PAPER, &Unit::GramsPerSquareMetre.format(paper.grammage.gsm()));
+    widgets::number_readout(ui, text::MASS, &Unit::Grams.format(paper.mass() * 1000.0));
+    let panels = match plane.flight_ready() {
+        Ok(ready) => ready.geometry().panels().len(),
+        Err(_) => plane.flat().map_or(0, |flat| flat.panels().len()),
+    };
+    widgets::number_readout(ui, text::PANELS, &panels.to_string());
+}
+
+fn sheet_size(size: SheetSize) -> String {
+    if size == SheetSize::A4 {
+        "A4".to_owned()
+    } else if size == SheetSize::LETTER {
+        "Letter".to_owned()
+    } else {
+        format!("{:.0} × {}", size.width * 1000.0, Unit::Millimetres.format(size.height * 1000.0))
+    }
+}
+
+/// The unfolded sheet with the creases of the steps shown, in the line
+/// conventions of origami diagrams (D18 "The three drawings").
+fn crease_pattern(ui: &mut Ui, state: &FoldState, plane: &Plane) {
+    let Canvas { rect, painter } = widgets::graph_paper(ui, theme::DRAWING_HEIGHT);
+    let paper: Paper = plane.program().paper;
+    let inner = rect.shrink(theme::SPACE_3);
+    let scale = (inner.width() / paper.size.width as f32).min(inner.height() / paper.size.height as f32);
+    let origin = inner.center() - egui::vec2(paper.size.width as f32, -(paper.size.height as f32)) * scale / 2.0;
+    // Paper y runs up, the screen's down.
+    let at = |p: DVec2| origin + egui::vec2(p.x as f32, -(p.y as f32)) * scale;
+    let corners = [
+        DVec2::ZERO,
+        DVec2::new(paper.size.width, 0.0),
+        DVec2::new(paper.size.width, paper.size.height),
+        DVec2::new(0.0, paper.size.height),
+    ];
+    let outline: Vec<egui::Pos2> = corners.iter().map(|&c| at(c)).collect();
+    painter.add(egui::Shape::closed_line(outline, egui::Stroke::new(theme::HAIRLINE, theme::INK)));
+    let packet = plane.packet_after(state.progress.steps(plane.folded_steps()));
+    for crease in packet.creases() {
+        widgets::crease_line(&painter, at(crease.from), at(crease.to), crease.kind);
+    }
+}

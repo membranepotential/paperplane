@@ -8,12 +8,11 @@ use glam::DMat4;
 use glam::dcamera::rh::{proj::directx, view::look_at_mat4};
 use paper_fold::PlaneGeometry;
 use paper_geom::DVec3;
-use wgpu::util::DeviceExt;
 
 use crate::hall::{self, HALL, HallVertex};
 use crate::mesh::{PaperMesh, PaperVertex};
 use crate::shader::Shader;
-use crate::{Exaggeration, Gpu, OverlayLine, PlacedPlane, Scene, WindowSurface};
+use crate::{Exaggeration, Gpu, OverlayLine, PlacedPlane, Scene, ViewRect, WindowSurface};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SHADOW_MAP_SIZE: u32 = 2048;
@@ -60,7 +59,7 @@ struct FrameUniform {
 }
 
 impl FrameUniform {
-    fn new(scene: &Scene, size: [u32; 2]) -> Self {
+    fn new(scene: &Scene, view_rect: ViewRect, size: [u32; 2]) -> Self {
         let [width, height] = size.map(f64::from);
         let focus = scene.plane.map_or(scene.camera.target, |plane| plane.pose.translation);
         let plane_model = scene.plane.map_or(DMat4::IDENTITY, |plane| {
@@ -69,7 +68,7 @@ impl FrameUniform {
         let matrix = |m: DMat4| m.as_mat4().to_cols_array_2d();
         let vector = |v: DVec3| v.as_vec3().extend(0.0).to_array();
         FrameUniform {
-            view_proj: matrix(scene.camera.view_projection(width / height)),
+            view_proj: matrix(scene.camera.view_projection_in(view_rect, width / height)),
             light_view_proj: matrix(light_view_projection(focus)),
             plane_model: matrix(plane_model),
             camera_position: vector(scene.camera.eye),
@@ -120,16 +119,20 @@ struct VertexBuffer {
 }
 
 impl VertexBuffer {
-    fn new<T: Pod>(device: &wgpu::Device, label: &str, items: &[T]) -> Self {
+    fn new<T: Pod>(gpu: &Gpu, label: &str, items: &[T]) -> Self {
         // wgpu rejects empty slices of a buffer, so an empty list still gets
         // a few bytes; `count` stays 0 and nothing is drawn.
         let bytes: &[u8] = bytemuck::cast_slice(items);
         let contents = if bytes.is_empty() { &[0; wgpu::COPY_BUFFER_ALIGNMENT as usize][..] } else { bytes };
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        // Written through the queue, not mapped at creation: Chromium refuses
+        // mapped buffers of more than a few kilobytes on its CPU adapter.
+        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some(label),
-            contents,
+            size: contents.len() as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
+        gpu.queue.write_buffer(&buffer, 0, contents);
         VertexBuffer { buffer, count: items.len() as u32 }
     }
 
@@ -314,17 +317,25 @@ impl Renderer {
             shadow_view,
             present_layout,
             pipelines,
-            hall: VertexBuffer::new(device, "hall", &hall::hall_mesh(&HALL)),
+            hall: VertexBuffer::new(gpu, "hall", &hall::hall_mesh(&HALL)),
             paper: None,
-            lines: VertexBuffer::new::<LineInstance>(device, "overlay lines", &[]),
+            lines: VertexBuffer::new::<LineInstance>(gpu, "overlay lines", &[]),
             targets: None,
             egui: egui_wgpu::Renderer::new(device, output_format, egui_wgpu::RendererOptions::default()),
         }
     }
 
-    /// Draws one frame into the window and presents it. Skips the frame
-    /// quietly when the window cannot take one, for example while minimised.
-    pub fn render_to_surface(&mut self, gpu: &Gpu, surface: &mut WindowSurface, scene: &Scene, ui: Option<UiFrame>) {
+    /// Draws one frame into the window and presents it: the camera's view
+    /// fitted into `view_rect`, the interface on top. Skips the frame quietly
+    /// when the window cannot take one, for example while minimised.
+    pub fn render_to_surface(
+        &mut self,
+        gpu: &Gpu,
+        surface: &mut WindowSurface,
+        scene: &Scene,
+        view_rect: ViewRect,
+        ui: Option<UiFrame>,
+    ) {
         let mut ui = ui;
         // egui sends each texture change only once, so apply it even when
         // the surface has no frame for us; otherwise the panel loses its font.
@@ -333,7 +344,7 @@ impl Renderer {
             let view = frame
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor { format: Some(surface.format()), ..Default::default() });
-            self.draw(gpu, scene, &view, surface.size(), ui.as_ref());
+            self.draw(gpu, scene, view_rect, &view, surface.size(), ui.as_ref());
             gpu.queue.present(frame);
         }
         for id in &freed {
@@ -364,7 +375,24 @@ impl Renderer {
         scene: &Scene,
         size: [u32; 2],
     ) -> Result<crate::RgbaImage, crate::ImageError> {
+        self.render_frame_to_image(gpu, scene, ViewRect::FULL, size, None)
+    }
+
+    /// Draws one frame into an image as a window would show it: the camera's
+    /// view fitted into `view_rect` and the interface on top, if given.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn render_frame_to_image(
+        &mut self,
+        gpu: &Gpu,
+        scene: &Scene,
+        view_rect: ViewRect,
+        size: [u32; 2],
+        ui: Option<UiFrame>,
+    ) -> Result<crate::RgbaImage, crate::ImageError> {
         use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm, Rgba8UnormSrgb};
+        let mut ui = ui;
+        // As for a window: textures change only once, so apply them first.
+        let freed = ui.as_mut().map(|ui| self.upload_textures(gpu, &mut ui.textures_delta)).unwrap_or_default();
         let swap_red_blue = match self.output_format {
             Rgba8Unorm | Rgba8UnormSrgb => false,
             Bgra8Unorm | Bgra8UnormSrgb => true,
@@ -382,7 +410,10 @@ impl Renderer {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        self.draw(gpu, scene, &texture.create_view(&Default::default()), [width, height], None);
+        self.draw(gpu, scene, view_rect, &texture.create_view(&Default::default()), [width, height], ui.as_ref());
+        for id in &freed {
+            self.egui.free_texture(id);
+        }
 
         // Rows in a copy must start at multiples of 256 bytes.
         let row_bytes = width * 4;
@@ -428,13 +459,22 @@ impl Renderer {
         Ok(crate::RgbaImage::new(width, height, pixels).expect("four bytes per pixel by construction"))
     }
 
-    fn draw(&mut self, gpu: &Gpu, scene: &Scene, output: &wgpu::TextureView, size: [u32; 2], ui: Option<&UiFrame>) {
+    fn draw(
+        &mut self,
+        gpu: &Gpu,
+        scene: &Scene,
+        view_rect: ViewRect,
+        output: &wgpu::TextureView,
+        size: [u32; 2],
+        ui: Option<&UiFrame>,
+    ) {
         if let Some(plane) = &scene.plane {
             self.update_paper(gpu, plane);
         }
         self.update_lines(gpu, scene.overlay);
         self.update_targets(gpu, size);
-        gpu.queue.write_buffer(&self.frame_uniform, 0, bytemuck::bytes_of(&FrameUniform::new(scene, size)));
+        let uniform = FrameUniform::new(scene, view_rect, size);
+        gpu.queue.write_buffer(&self.frame_uniform, 0, bytemuck::bytes_of(&uniform));
 
         let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         let screen = egui_wgpu::ScreenDescriptor {
@@ -465,7 +505,7 @@ impl Renderer {
             self.paper = Some(PaperCache {
                 geometry: plane.geometry.clone(),
                 exaggeration: plane.exaggeration,
-                vertices: VertexBuffer::new(&gpu.device, "paper", &mesh.vertices),
+                vertices: VertexBuffer::new(gpu, "paper", &mesh.vertices),
             });
         }
     }
@@ -476,7 +516,7 @@ impl Renderer {
         if instances.len() > capacity {
             let mut grown = instances.clone();
             grown.resize(instances.len().next_power_of_two(), LineInstance::zeroed());
-            self.lines = VertexBuffer::new(&gpu.device, "overlay lines", &grown);
+            self.lines = VertexBuffer::new(gpu, "overlay lines", &grown);
         } else if !instances.is_empty() {
             gpu.queue.write_buffer(&self.lines.buffer, 0, bytemuck::cast_slice(&instances));
         }
