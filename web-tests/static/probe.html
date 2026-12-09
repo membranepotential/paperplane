@@ -1,0 +1,55 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>WebGPU probe</title>
+<canvas id="gl" width="4" height="4"></canvas>
+<script type="module">
+  // Reports what this browser offers: WebGPU (and whether it really renders) and WebGL2.
+  // The test reads the result from `window.probe`.
+  async function probeWebGpu() {
+    if (!navigator.gpu) return { available: false, reason: "navigator.gpu is missing" };
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+    if (!adapter) return { available: false, reason: "no adapter" };
+    const info = adapter.info ?? {};
+    const device = await adapter.requestDevice();
+    // Clear a 1×1 texture to a known colour and read it back. This proves that
+    // rendering works, not only that the API exists.
+    const texture = device.createTexture({
+      size: [1, 1],
+      format: "rgba8unorm",
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+    });
+    const encoder = device.createCommandEncoder();
+    encoder
+      .beginRenderPass({
+        colorAttachments: [
+          { view: texture.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 1, g: 0.5, b: 0, a: 1 } },
+        ],
+      })
+      .end();
+    const buffer = device.createBuffer({ size: 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: 256 }, [1, 1]);
+    device.queue.submit([encoder.finish()]);
+    await buffer.mapAsync(GPUMapMode.READ);
+    const pixel = Array.from(new Uint8Array(buffer.getMappedRange()).slice(0, 4));
+    return {
+      available: true,
+      pixel,
+      vendor: info.vendor ?? "",
+      architecture: info.architecture ?? "",
+      fallback: adapter.isFallbackAdapter ?? info.isFallbackAdapter ?? null,
+    };
+  }
+
+  function probeWebGl2() {
+    const gl = document.getElementById("gl").getContext("webgl2");
+    if (!gl) return { available: false };
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    return { available: true, renderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : "" };
+  }
+
+  try {
+    window.probe = { webgpu: await probeWebGpu(), webgl2: probeWebGl2() };
+  } catch (error) {
+    window.probe = { error: String(error), webgl2: probeWebGl2() };
+  }
+</script>

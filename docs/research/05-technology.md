@@ -30,6 +30,19 @@ A second measurement the same day: Firefox runs on the NVIDIA card only if the p
 
 Consequences: the web build requests the high-performance adapter. On Linux Chromium it must detect a fallback adapter and then prefer WebGL2 on the real GPU. It must not rely on adapter details in Firefox.
 
+## Browsers for automated tests
+
+Measured on 2026-12-09 with Playwright 1.65 and the probe page in `web-tests/`, all headless.
+
+| Playwright browser | WebGPU | WebGL2 |
+|---|---|---|
+| Firefox 159, with the two WebGPU settings | Works and renders on a real GPU | Works |
+| Chromium, default | No adapter | Works, on the SwiftShader CPU renderer |
+| Chromium with `--enable-unsafe-webgpu --enable-features=Vulkan` | Only a fallback adapter (SwiftShader) | Works, on SwiftShader |
+| Chromium as a phone (Pixel 7 profile, touch) | No adapter | Works, on SwiftShader |
+
+Consequences: Firefox is the test browser for the WebGPU path. Chromium is the test browser for the WebGL2 path and for detecting a fallback adapter. Chromium tests run on the CPU, so they check correctness, not speed.
+
 ## Sources
 
 - WebGPU browser support: <https://web.dev/blog/webgpu-supported-major-browsers>
