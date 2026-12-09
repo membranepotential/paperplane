@@ -18,9 +18,7 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 
 ## Done
 
-- 2026-12-09: Research and planning docs under `docs/` (hub, four topic folders, roadmap, five research notes, decisions D1 to D17).
-- 2026-12-09: Decided: D5 confirmed, no tape, long timber hall, name `paperplane`, native first, mobile browser as a target.
-- 2026-12-09: Decided D17: structural stiffness in two steps (stiffness check in M2 as workstream H, flexible plane in M4).
+- 2026-12-09: Research and planning docs under `docs/` (hub, topic folders, roadmap, research notes, decisions D1 to D18). Decided: no tape, long timber hall, name `paperplane`, native first with the mobile browser as a target, structural stiffness in two steps (D17).
 - 2026-12-09: M0 Foundation: workspace, `paper-geom`, contracts (`Paper`, `PlaneGeometry`, fold and flight API stubs), three fixture planes, CI file.
 - 2026-12-09: Research notes 06 to 09 (aerodynamic data, paper structure, planes and throws, prior art), each with a table of proposed changes.
 - 2026-12-09: Browser test project `web-tests/` (Playwright: Firefox with WebGPU, Chromium for the WebGL2 path, phone profile). `trunk` installed.
