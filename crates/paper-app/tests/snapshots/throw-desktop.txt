@@ -3,7 +3,7 @@ control view at 280.0 48.0 720.0x680.0
 control step-fold at 496.0 8.0 96.0x32.0
 control step-shape at 592.0 8.0 96.0x32.0
 control step-throw at 688.0 8.0 96.0x32.0
-control plane-menu at 1149.8 8.0 118.2x32.0
+control app-menu at 1149.8 8.0 118.2x32.0
 control throw-speed at 20.0 135.0 248.0x32.0
 control throw-angle at 20.0 215.0 248.0x32.0
 control throw-tilt at 20.0 295.0 248.0x32.0

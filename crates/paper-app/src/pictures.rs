@@ -57,6 +57,8 @@ impl PictureJob {
             plane: self.scene.paper.as_ref().map(Placed::for_renderer),
             overlay: &[],
         };
+        // Pictures show the plane in the hall, whatever the window shows.
+        renderer.set_setting(paper_render::Setting::Hall);
         renderer.render_to_image(gpu, &scene, self.pixels)
     }
 }

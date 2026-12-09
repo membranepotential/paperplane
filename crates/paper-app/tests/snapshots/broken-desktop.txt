@@ -3,7 +3,7 @@ control view at 280.0 48.0 720.0x680.0
 control step-fold at 496.0 8.0 96.0x32.0
 control step-shape at 592.0 8.0 96.0x32.0
 control step-throw at 688.0 8.0 96.0x32.0 disabled
-control plane-menu at 1014.4 8.0 177.6x32.0
+control app-menu at 1014.4 8.0 177.6x32.0
 control fold-step-1 at 20.0 314.0 248.0x32.0
 control fold-step-2 at 20.0 354.0 248.0x32.0
 control fold-step-3 at 20.0 394.0 248.0x32.0

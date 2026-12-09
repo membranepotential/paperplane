@@ -1,6 +1,7 @@
 //! References of the whole program: the gallery and each step on a desktop
 //! and a phone, the open sheet upright and on its side, a phone with a
-//! notch, and the closed Throw step of a plane that does not fold.
+//! notch, the closed Throw step of a plane that does not fold, the About
+//! panel, and the warning line of a software renderer.
 //!
 //! Each reference in `tests/snapshots/` is a text list (`.txt`) that must
 //! match exactly, and a picture (`.png`) compared strictly inside the
@@ -17,6 +18,7 @@
 
 use egui::epaint::MarginF32;
 use paper_app::golden;
+use paper_app::graphics::{Api, Graphics};
 use paper_app::headless::Headless;
 
 mod common;
@@ -104,4 +106,33 @@ fn a_plane_that_does_not_fold() {
     let mut app = Headless::with_core(common::broken_dart(), 1280.0, 800.0);
     app.click("step-shape").expect("shape stays open");
     golden::check(FOLDER, "broken-desktop", &mut app);
+}
+
+/// The About panel, for a given adapter so that it does not depend on the
+/// machine.
+#[test]
+fn the_about_panel() {
+    let mut app = desktop();
+    app.core_mut().set_graphics(Graphics {
+        api: Api::WebGpu,
+        adapter: "NVIDIA GeForce GTX 1650".to_owned(),
+        software: false,
+    });
+    app.click("app-menu").expect("the top bar has the menu");
+    app.click("menu-about").expect("the menu offers About");
+    app.advance(0.1);
+    golden::check(FOLDER, "about-desktop", &mut app);
+}
+
+/// The warning line of a software renderer, on a phone in the Fold step.
+#[test]
+fn the_warning_of_a_software_renderer() {
+    let mut app = phone();
+    app.core_mut().set_graphics(Graphics {
+        api: Api::WebGl2,
+        adapter: "SwiftShader Device (Subzero)".to_owned(),
+        software: true,
+    });
+    app.advance(0.1);
+    golden::check(FOLDER, "software-warning-phone", &mut app);
 }

@@ -3,7 +3,7 @@ control view at 0.0 60.0 386.9x231.0
 control step-fold at 12.0 8.0 163.7x44.0
 control step-shape at 175.7 8.0 163.7x44.0
 control step-throw at 339.3 8.0 163.7x44.0
-control plane-menu at 611.0 8.0 44.0x44.0
+control app-menu at 611.0 8.0 44.0x44.0
 control sheet-grip at 398.9 275.0 256.1x16.0
 control tab-steps at 398.9 60.0 85.4x44.0
 control tab-pattern at 484.2 60.0 85.4x44.0

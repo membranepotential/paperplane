@@ -80,7 +80,7 @@ Throw
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-On a phone in portrait the 3D view fills the screen. The top bar keeps only the three steps and a menu. The tool row sits at the bottom, above it one line of hint text. The side panels become one sheet that the player pulls up from the bottom, with tabs: Steps, Pattern, Balance on the fold screen; Throw, Flight on the throw screen. The layout switches at a window width of 720 points.
+On a phone in portrait the 3D view fills the screen. The top bar keeps the three steps, the screen's own buttons (undo and redo on the fold screen) and a menu. When the cells of the step control get too narrow for "1  Fold", they show "Fold"; the order of the cells still shows the sequence. The tool row sits at the bottom, above it one line of hint text. The side panels become one sheet that the player pulls up from the bottom, with tabs: Steps, Pattern, Balance on the fold screen; Throw, Flight on the throw screen. The layout switches at a window width of 720 points.
 
 Text is left-aligned. Numbers in tables are right-aligned.
 

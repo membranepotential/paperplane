@@ -116,27 +116,6 @@ impl Pen {
     }
 }
 
-/// The pieces of a line of `length` points that a pen with `pattern` draws,
-/// as fractions of the line from 0 to 1. A solid pen draws one piece.
-pub fn dashes(length: f32, pattern: &[(f32, f32)]) -> Vec<(f32, f32)> {
-    let period: f32 = pattern.iter().map(|(dash, gap)| dash + gap).sum();
-    if pattern.is_empty() || period <= 0.0 || length <= 0.0 {
-        return vec![(0.0, 1.0)];
-    }
-    let mut pieces = Vec::new();
-    let mut at = 0.0;
-    'line: loop {
-        for (dash, gap) in pattern {
-            if at >= length || pieces.len() >= theme::MAX_DASHES {
-                break 'line;
-            }
-            pieces.push((at / length, ((at + dash) / length).min(1.0)));
-            at += dash + gap;
-        }
-    }
-    pieces
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,18 +125,5 @@ mod tests {
         assert_eq!(Pen::crease(CreaseKind::Valley).dash, Dash::Dashed);
         assert_eq!(Pen::crease(CreaseKind::Mountain).dash, Dash::DashDot);
         assert_ne!(Pen::VALLEY.pattern(), Pen::MOUNTAIN.pattern());
-    }
-
-    #[test]
-    fn dashes_cover_the_line_in_order_and_end_at_its_end() {
-        assert_eq!(dashes(100.0, Pen::INK.pattern()), vec![(0.0, 1.0)]);
-        let pieces = dashes(20.0, &[(6.0, 3.0)]);
-        assert_eq!(pieces.len(), 3);
-        assert!((pieces[0].1 - 0.3).abs() < 1e-6 && (pieces[1].0 - 0.45).abs() < 1e-6);
-        assert_eq!(pieces[2].1, 1.0, "the last dash is cut at the end");
-        for pair in pieces.windows(2) {
-            assert!(pair[0].1 < pair[1].0);
-        }
-        assert!(dashes(1e9, &[(6.0, 3.0)]).len() <= theme::MAX_DASHES, "a line through the camera stays bounded");
     }
 }

@@ -2,6 +2,7 @@ window 780x1688 pixels
 control step-fold at 12.0 8.0 104.7x44.0
 control step-shape at 116.7 8.0 104.7x44.0
 control step-throw at 221.3 8.0 104.7x44.0
+control app-menu at 334.0 8.0 44.0x44.0
 control plane-classic_dart at 12.0 99.5 224.0x242.0
 control plane-nakamura_lock at 12.0 349.5 224.0x228.5
 control plane-the_stable at 12.0 586.0 224.0x228.5

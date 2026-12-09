@@ -110,7 +110,7 @@ fn the_top_bar_holds_the_screens_button_on_a_desktop_and_on_a_phone() {
         let layout = *app.core().layout().expect("a frame ran");
         assert!(layout.top_bar.contains_rect(button), "{size:?}: {button:?}");
         assert!(button.width() >= layout.metrics.control_height - 0.5, "{size:?}: a full target");
-        for other in ["step-fold", "step-shape", "step-throw", "plane-menu"] {
+        for other in ["step-fold", "step-shape", "step-throw", "app-menu"] {
             let other_rect = app.control(other).unwrap_or_else(|| panic!("{other} shows at {size:?}")).rect;
             assert!(!other_rect.intersects(button.shrink(0.5)), "{size:?}: {other} overlaps the button");
             assert!(other_rect.width() >= 40.0, "{size:?}: {other} is {} wide", other_rect.width());
@@ -141,7 +141,7 @@ fn a_screen_asks_the_shell_for_the_gallery_or_a_step() {
 }
 
 #[test]
-fn lines_reach_the_renderer_in_the_theme_with_dashes_cut_on_screen() {
+fn lines_reach_the_renderer_in_the_theme_with_dashes_as_long_as_in_a_drawing() {
     for scale in [1.0, 2.0] {
         let mut probe = Probe::new(ProbeCamera::Side);
         probe.arrows = false;
@@ -152,11 +152,12 @@ fn lines_reach_the_renderer_in_the_theme_with_dashes_cut_on_screen() {
         let projection = projection(&app);
         let length = projection.to_screen(from).expect("seen").distance(projection.to_screen(to).expect("seen"));
 
-        // One dash and one gap of the valley pattern, in points.
-        let (dash, gap) = theme::VALLEY_DASH[0];
-        let expected = (length / (dash + gap)).ceil() as usize;
-        assert!(expected > 5, "the line is long enough to show dashes: {length} points");
-        assert_eq!(scene.lines.len(), expected, "{length} points at {scale}");
+        // The renderer's dashed pattern, with dashes as long on screen as
+        // the valley pen's in a drawing; they stretch a little so that the
+        // line ends with a whole dash.
+        let dash = theme::VALLEY_DASH[0].0;
+        assert!(length > 10.0 * dash, "the line is long enough to show dashes: {length} points");
+        assert!(scene.lines.len() > 5, "{length} points at {scale}: {} pieces", scene.lines.len());
         for line in &scene.lines {
             assert_eq!(line.colour, theme::scene_colour(theme::VALLEY));
             assert_eq!(line.width, f64::from(Pen::VALLEY.width() * scale), "the width is in pixels");
@@ -167,7 +168,7 @@ fn lines_reach_the_renderer_in_the_theme_with_dashes_cut_on_screen() {
             }
             let on_screen =
                 projection.to_screen(line.from).expect("seen").distance(projection.to_screen(line.to).expect("seen"));
-            assert!(on_screen <= dash + 0.01, "a dash is {dash} points long, not {on_screen}");
+            assert!((on_screen - dash).abs() < 0.25 * dash, "a dash is about {dash} points long, not {on_screen}");
         }
     }
 }

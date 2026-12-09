@@ -3,7 +3,7 @@ control view at 280.0 48.0 720.0x680.0
 control step-fold at 496.0 8.0 96.0x32.0
 control step-shape at 592.0 8.0 96.0x32.0
 control step-throw at 688.0 8.0 96.0x32.0
-control plane-menu at 1109.8 8.0 118.2x32.0
+control app-menu at 1109.8 8.0 118.2x32.0
 control probe-arrows at 20.0 95.0 122.3x32.0
 control probe-ask at 20.0 477.0 248.0x32.0
 control probe-undo at 1236.0 8.0 32.0x32.0

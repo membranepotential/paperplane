@@ -18,11 +18,20 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::window::{Window, WindowId};
 
 use crate::core::{Core, FrameInput};
+use crate::graphics::Graphics;
 use crate::pictures::PictureJob;
 
 /// The result of connecting to the GPU. Connecting is asynchronous in the
 /// browser, so it arrives as an event.
-pub type Connected = Result<(Gpu, WindowSurface), GpuError>;
+pub type Connected = Result<Connection, GpuError>;
+
+/// A connected GPU, the window's surface, and what they draw with.
+#[derive(Debug)]
+pub struct Connection {
+    gpu: Gpu,
+    surface: WindowSurface,
+    graphics: Graphics,
+}
 
 /// How the window starts.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -47,6 +56,10 @@ pub struct Shell {
     last_time: Option<f64>,
     /// Pictures the gallery asked for and that are not rendered yet.
     picture_jobs: VecDeque<PictureJob>,
+    /// How long the last frames took to draw, for the browser's test
+    /// interface.
+    #[cfg(target_arch = "wasm32")]
+    draw_times: crate::web::DrawTimes,
 }
 
 /// Everything that exists once the GPU is connected.
@@ -74,11 +87,15 @@ impl Shell {
             next_frame: None,
             last_time: None,
             picture_jobs: VecDeque::new(),
+            #[cfg(target_arch = "wasm32")]
+            draw_times: crate::web::DrawTimes::default(),
         }
     }
 
     fn redraw(&mut self, window: &Window, event_loop: &ActiveEventLoop) {
         let Some(running) = &mut self.running else { return };
+        #[cfg(target_arch = "wasm32")]
+        let started = Instant::now();
         // Follow the window's size here rather than on resize events: in the
         // browser the first resize arrives before the GPU is connected.
         let size = window.inner_size();
@@ -105,6 +122,7 @@ impl Shell {
         };
         let frame = self.core.frame(input);
         running.egui.handle_platform_output(window, frame.platform);
+        running.renderer.set_setting(frame.scene.setting);
         // The interface moves into the renderer, which applies its textures.
         running.renderer.render_to_surface(
             &running.gpu,
@@ -117,7 +135,10 @@ impl Shell {
         self.picture_jobs.extend(frame.picture_jobs);
         let pictured = picture(&mut self.core, running, &mut self.picture_jobs);
         #[cfg(target_arch = "wasm32")]
-        crate::web::publish(&self.core, &running.gpu);
+        {
+            self.draw_times.add(started.elapsed());
+            crate::web::publish(&self.core, &self.draw_times);
+        }
 
         if after.is_zero() || pictured {
             window.request_redraw();
@@ -183,20 +204,34 @@ impl ApplicationHandler<Connected> for Shell {
             self.options.backend,
         );
         let proxy = self.proxy.clone();
+        let connection = |(gpu, surface): (Gpu, WindowSurface)| {
+            let graphics = Graphics::from_info(&gpu.adapter_info());
+            Connection { gpu, surface, graphics }
+        };
         // The event loop is gone only when the program ends, so a failed
         // send has nobody left to tell.
         #[cfg(not(target_arch = "wasm32"))]
-        let _ = proxy.send_event(pollster::block_on(connecting));
+        let _ = proxy.send_event(pollster::block_on(connecting).map(connection));
         #[cfg(target_arch = "wasm32")]
         wasm_bindgen_futures::spawn_local(async move {
-            let _ = proxy.send_event(connecting.await);
+            let connected = match connecting.await.map(connection) {
+                // WebGPU in Chromium tells wgpu no adapter name.
+                Ok(mut connection) if connection.graphics.adapter.is_empty() => {
+                    let name = crate::web::webgpu_adapter_name().await;
+                    connection.graphics = connection.graphics.with_name(&name);
+                    Ok(connection)
+                }
+                other => other,
+            };
+            let _ = proxy.send_event(connected);
         });
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, connected: Connected) {
         let Some(window) = &self.window else { return };
         match connected {
-            Ok((gpu, surface)) => {
+            Ok(Connection { gpu, surface, graphics }) => {
+                self.core.set_graphics(graphics);
                 let renderer = Renderer::new(&gpu, surface.format());
                 let egui = egui_winit::State::new(
                     self.core.egui_ctx().clone(),
