@@ -5,8 +5,10 @@ mod crease_pattern;
 pub mod fixtures;
 mod fold_file;
 mod geometry;
+mod mirror;
 mod packet;
 mod paper;
+mod place;
 mod preset;
 mod program;
 mod shape;
@@ -16,14 +18,16 @@ mod stack;
 mod tests;
 
 pub use geometry::{EdgeKind, Panel, PanelError, PaperSide, PlaneGeometry};
+pub use mirror::{Asymmetry, NoPartner, PairError, PairFold, Symmetry, fold_pair, partner, symmetry};
 pub use packet::{
-    BuildError, Crease, CreaseKind, Facet, Flap, FoldError, FoldFailure, Packet, build, flaps, fold, fold_step,
-    resolve_line,
+    BuildError, Crease, CreaseKind, Facet, Flap, FoldError, FoldFailure, Landmark, LandmarkKind, Layer, MovingPiece,
+    Packet, Preview, ResolvedLine, ViewFrom, build, flaps, fold, fold_step, preview_step, resolve_line,
 };
 pub use paper::{Paper, PaperError, SheetSize};
+pub use place::{Location, Mark};
 pub use preset::{ParseError, PlaneKind, Preset, parse_program};
 pub use program::{
-    Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LineError, LineSpec, MAX_FREE_DISTANCE, Orientation,
-    PaperPoint, ProgramError, Shape, Step, Up,
+    Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LineError, LineSpec, MAX_FREE_DISTANCE, MirrorLine,
+    NoSuchStep, Orientation, PaperPoint, ProgramError, Shape, Step, Up,
 };
 pub use shape::{ShapeError, shape};

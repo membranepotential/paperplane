@@ -78,6 +78,7 @@ enum ExpectedParseError {
         bend: usize,
     },
     Orientation,
+    MirrorLine,
 }
 
 impl From<&ParseError> for ExpectedParseError {
@@ -95,12 +96,15 @@ impl From<&ParseError> for ExpectedParseError {
             ParseError::Invalid(ProgramError::Bend { bend, .. }) => ExpectedParseError::Bend { bend },
             ParseError::Invalid(ProgramError::BendAngle { bend }) => ExpectedParseError::BendAngle { bend },
             ParseError::Invalid(ProgramError::Orientation(_)) => ExpectedParseError::Orientation,
+            ParseError::Invalid(ProgramError::MirrorLine(_) | ProgramError::NoMirrorLine) => {
+                ExpectedParseError::MirrorLine
+            }
         }
     }
 }
 
-/// Mirrors [`FoldError`], which has no `Deserialize`.
-#[derive(Debug, Clone, Copy, Deserialize)]
+/// A [`FoldError`] without the place it names: what the manifest states.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 enum ExpectedFoldError {
     LineUndefined,
     LineMissesPaper,
@@ -113,24 +117,24 @@ enum ExpectedFoldError {
     TooManyFacets { facets: usize },
 }
 
-impl From<ExpectedFoldError> for FoldError {
-    fn from(error: ExpectedFoldError) -> Self {
-        match error {
-            ExpectedFoldError::LineUndefined => FoldError::LineUndefined,
-            ExpectedFoldError::LineMissesPaper => FoldError::LineMissesPaper,
-            ExpectedFoldError::Sliver => FoldError::Sliver,
-            ExpectedFoldError::NoSuchFlap { index } => FoldError::NoSuchFlap { index },
-            ExpectedFoldError::NoFlapChosen => FoldError::NoFlapChosen,
-            ExpectedFoldError::WouldTear => FoldError::WouldTear,
-            ExpectedFoldError::Blocked { by } => FoldError::Blocked { by },
-            ExpectedFoldError::TooThick { layers } => FoldError::TooThick { layers },
-            ExpectedFoldError::TooManyFacets { facets } => FoldError::TooManyFacets { facets },
+impl From<&FoldError> for ExpectedFoldError {
+    fn from(error: &FoldError) -> Self {
+        match *error {
+            FoldError::LineUndefined => ExpectedFoldError::LineUndefined,
+            FoldError::LineMissesPaper => ExpectedFoldError::LineMissesPaper,
+            FoldError::Sliver { .. } => ExpectedFoldError::Sliver,
+            FoldError::NoSuchFlap { index } => ExpectedFoldError::NoSuchFlap { index },
+            FoldError::NoFlapChosen => ExpectedFoldError::NoFlapChosen,
+            FoldError::WouldTear { .. } => ExpectedFoldError::WouldTear,
+            FoldError::Blocked { by, .. } => ExpectedFoldError::Blocked { by },
+            FoldError::TooThick { layers, .. } => ExpectedFoldError::TooThick { layers },
+            FoldError::TooManyFacets { facets } => ExpectedFoldError::TooManyFacets { facets },
         }
     }
 }
 
-/// Mirrors [`ShapeError`] without its internal `Panel` variant.
-#[derive(Debug, Clone, Copy, Deserialize)]
+/// A [`ShapeError`] without the place or the other fold it names.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 enum ExpectedShapeError {
     NotAFold { step: usize },
     DuplicateHinge { step: usize },
@@ -145,21 +149,23 @@ enum ExpectedShapeError {
     Orientation(ExpectedFoldError),
 }
 
-impl From<ExpectedShapeError> for ShapeError {
-    fn from(error: ExpectedShapeError) -> Self {
-        match error {
-            ExpectedShapeError::NotAFold { step } => ShapeError::NotAFold { step },
-            ExpectedShapeError::DuplicateHinge { step } => ShapeError::DuplicateHinge { step },
-            ExpectedShapeError::HingeAngleOutOfRange { step } => ShapeError::HingeAngleOutOfRange { step },
-            ExpectedShapeError::Locked { step } => ShapeError::Locked { step },
-            ExpectedShapeError::LaidFlat { step } => ShapeError::LaidFlat { step },
-            ExpectedShapeError::Collides { step } => ShapeError::Collides { step },
-            ExpectedShapeError::BendCollides { bend } => ShapeError::BendCollides { bend },
-            ExpectedShapeError::Bend { bend, error } => ShapeError::Bend { bend, error: error.into() },
-            ExpectedShapeError::BendAngleOutOfRange { bend } => ShapeError::BendAngleOutOfRange { bend },
-            ExpectedShapeError::BendCrosses { bend } => ShapeError::BendCrosses { bend },
-            ExpectedShapeError::Orientation(error) => ShapeError::Orientation(error.into()),
-        }
+impl ExpectedShapeError {
+    /// `None` for the internal error, which no manifest expects.
+    fn of(error: &ShapeError) -> Option<Self> {
+        Some(match *error {
+            ShapeError::NotAFold { step } => ExpectedShapeError::NotAFold { step },
+            ShapeError::DuplicateHinge { step } => ExpectedShapeError::DuplicateHinge { step },
+            ShapeError::HingeAngleOutOfRange { step } => ExpectedShapeError::HingeAngleOutOfRange { step },
+            ShapeError::Locked { step, .. } => ExpectedShapeError::Locked { step },
+            ShapeError::LaidFlat { step } => ExpectedShapeError::LaidFlat { step },
+            ShapeError::Collides { step, .. } => ExpectedShapeError::Collides { step },
+            ShapeError::BendCollides { bend, .. } => ExpectedShapeError::BendCollides { bend },
+            ShapeError::Bend { bend, ref error } => ExpectedShapeError::Bend { bend, error: error.into() },
+            ShapeError::BendAngleOutOfRange { bend } => ExpectedShapeError::BendAngleOutOfRange { bend },
+            ShapeError::BendCrosses { bend } => ExpectedShapeError::BendCrosses { bend },
+            ShapeError::Orientation(ref error) => ExpectedShapeError::Orientation(error.into()),
+            ShapeError::Panel(_) => return None,
+        })
     }
 }
 
@@ -252,7 +258,9 @@ fn check(path: &Path, expect: &Expectation) -> Result<(), String> {
         Expectation::ParseFails(_) => Ok(()),
         Expectation::FoldFails { step, error } => match folded {
             Ok(_) => Err(format!("folds, but step {step} should fail with {error:?}")),
-            Err(FoldFailure::Step { step: at, error: actual }) if at == *step && actual == FoldError::from(*error) => {
+            Err(FoldFailure::Step { step: at, error: actual })
+                if at == *step && ExpectedFoldError::from(&actual) == *error =>
+            {
                 Ok(())
             }
             Err(failure) => Err(format!("{failure:?}, expected step {step} to fail with {error:?}")),
@@ -261,7 +269,7 @@ fn check(path: &Path, expect: &Expectation) -> Result<(), String> {
             let packet = folded.map_err(|failure| format!("does not fold: {failure}"))?;
             match shape(&packet, &program.shape) {
                 Ok(_) => Err(format!("shapes, but should fail with {error:?}")),
-                Err(actual) if actual == ShapeError::from(*error) => Ok(()),
+                Err(actual) if ExpectedShapeError::of(&actual) == Some(*error) => Ok(()),
                 Err(actual) => Err(format!("{actual:?}, expected {error:?}")),
             }
         }

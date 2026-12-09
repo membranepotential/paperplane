@@ -2,8 +2,8 @@
 //! heights, the plane frame, and the FOLD export.
 
 use paper_fold::{
-    Bend, Direction, FlapChoice, FoldError, FoldProgram, HingeAngle, LineSpec, Orientation, Packet, Paper, PaperPoint,
-    PaperSide, PlaneGeometry, Preset, Shape, ShapeError, Step, Up, fixtures, fold, shape,
+    Bend, Direction, FlapChoice, FoldError, FoldProgram, HingeAngle, LineSpec, MirrorLine, Orientation, Packet, Paper,
+    PaperPoint, PaperSide, PlaneGeometry, Preset, Shape, ShapeError, Step, Up, fixtures, fold, shape,
 };
 use paper_geom::{Angle, DVec2, DVec3};
 
@@ -18,7 +18,7 @@ fn valley(line: LineSpec) -> Step {
 }
 
 fn folded(steps: Vec<Step>) -> Packet {
-    fold(&FoldProgram { paper: Paper::A4_80, steps, shape: Shape::default() }).unwrap()
+    fold(&FoldProgram { paper: Paper::A4_80, steps, shape: Shape::default(), mirror: MirrorLine::default() }).unwrap()
 }
 
 fn open(step: usize, degrees: f64) -> HingeAngle {
@@ -93,7 +93,7 @@ fn a_fold_locked_by_a_later_fold_does_not_open() {
     // centre fold.
     let corner = valley(free(0.18, 0.297, 45.0));
     let packet = folded(vec![half(), corner]);
-    assert_eq!(shape(&packet, &hinges(vec![open(0, 90.0)])), Err(ShapeError::Locked { step: 0 }));
+    assert!(matches!(shape(&packet, &hinges(vec![open(0, 90.0)])), Err(ShapeError::Locked { step: 0, .. })));
     assert!(shape(&packet, &hinges(vec![open(1, 90.0)])).is_ok());
 }
 
@@ -113,9 +113,12 @@ fn a_fold_is_locked_by_a_later_fold_only_while_that_is_closed() {
     let packet = folded(vec![strip, half()]);
     // In the folded packet the two halves of the strip's crease lie on each
     // other, folded opposite ways: the strip cannot stand up.
-    assert_eq!(shape(&packet, &hinges(vec![open(0, 90.0)])), Err(ShapeError::Locked { step: 0 }));
+    assert!(matches!(shape(&packet, &hinges(vec![open(0, 90.0)])), Err(ShapeError::Locked { step: 0, .. })));
     // Nor with the fold in half opened to a V, however flat.
-    assert_eq!(shape(&packet, &hinges(vec![open(1, 1.0), open(0, 90.0)])), Err(ShapeError::Locked { step: 0 }));
+    assert!(matches!(
+        shape(&packet, &hinges(vec![open(1, 1.0), open(0, 90.0)])),
+        Err(ShapeError::Locked { step: 0, .. })
+    ));
     // With the fold in half opened flat, the crease is straight again and
     // the strip stands up on the whole width of the sheet.
     let plane = shape(&packet, &hinges(vec![open(1, 0.0), open(0, 90.0)])).unwrap();
@@ -128,7 +131,7 @@ fn a_fold_is_locked_by_a_later_fold_only_while_that_is_closed() {
     assert_eq!(shape(&packet, &hinges(vec![open(0, 90.0), open(1, 0.0)])).unwrap(), plane);
     // The strip unfolded while the sheet stays folded in half: not by hand
     // either, the strip lies inside the fold.
-    assert_eq!(shape(&packet, &hinges(vec![open(0, 0.0)])), Err(ShapeError::Locked { step: 0 }));
+    assert!(matches!(shape(&packet, &hinges(vec![open(0, 0.0)])), Err(ShapeError::Locked { step: 0, .. })));
 }
 
 #[test]
@@ -136,7 +139,7 @@ fn a_fold_does_not_unfold_under_paper_that_lies_on_it() {
     // Two strips of 70 mm folded in from the left and from the right. The
     // right one lies on the left one.
     let packet = folded(vec![valley(free(0.07, 0.0, 90.0)), valley(free(0.14, 0.0, 270.0))]);
-    assert_eq!(shape(&packet, &hinges(vec![open(0, 0.0)])), Err(ShapeError::Collides { step: 0 }));
+    assert!(matches!(shape(&packet, &hinges(vec![open(0, 0.0)])), Err(ShapeError::Collides { step: 0, .. })));
     assert!(shape(&packet, &hinges(vec![open(1, 0.0)])).is_ok());
     assert!(shape(&packet, &hinges(vec![open(0, 0.0), open(1, 0.0)])).is_ok());
 }
@@ -181,7 +184,7 @@ fn a_fold_opens_when_no_later_fold_crosses_its_crease() {
     assert!(shape(&packet, &hinges(vec![open(0, 0.0), open(1, 0.0)])).is_ok());
     // Folded in front instead, the corner lies between the two halves.
     let packet = folded(vec![corner, half()]);
-    assert_eq!(shape(&packet, &hinges(vec![open(0, 90.0)])), Err(ShapeError::Collides { step: 0 }));
+    assert!(matches!(shape(&packet, &hinges(vec![open(0, 90.0)])), Err(ShapeError::Collides { step: 0, .. })));
     assert!(shape(&packet, &hinges(vec![open(0, 90.0), open(1, 0.0)])).is_ok());
 }
 
@@ -204,7 +207,7 @@ fn a_flap_whose_crease_is_covered_does_not_open() {
     let top = valley(free(0.0, 0.16, 0.0));
     let packet = folded(vec![strip, top]);
     for degrees in [0.0, 90.0, 179.0] {
-        assert_eq!(shape(&packet, &hinges(vec![open(0, degrees)])), Err(ShapeError::Collides { step: 0 }));
+        assert!(matches!(shape(&packet, &hinges(vec![open(0, degrees)])), Err(ShapeError::Collides { step: 0, .. })));
     }
     assert!(shape(&packet, &hinges(vec![open(1, 90.0)])).is_ok());
     // With the top out of the way, the strip opens.
@@ -228,7 +231,7 @@ fn flaps_that_end_up_apart_open_together() {
     assert!(shape(&packet, &hinges(vec![open(0, 90.0)])).is_ok());
     // Lifted by a tenth of a degree, the strip cuts through the top lying
     // on it, 57 mm from the crease.
-    assert_eq!(shape(&packet, &hinges(vec![open(0, 179.9)])), Err(ShapeError::Collides { step: 0 }));
+    assert!(matches!(shape(&packet, &hinges(vec![open(0, 179.9)])), Err(ShapeError::Collides { step: 0, .. })));
 }
 
 #[test]
@@ -246,7 +249,7 @@ fn two_opened_flaps_must_not_cross() {
     // Each lifted by 30°, they cross like scissors.
     assert!(matches!(both(150.0, 150.0), Err(ShapeError::Collides { .. })));
     // The lower strip cannot lift while the upper one lies on it.
-    assert_eq!(shape(&packet, &hinges(vec![open(0, 90.0)])), Err(ShapeError::Collides { step: 0 }));
+    assert!(matches!(shape(&packet, &hinges(vec![open(0, 90.0)])), Err(ShapeError::Collides { step: 0, .. })));
     assert!(shape(&packet, &hinges(vec![open(1, 90.0)])).is_ok());
 }
 
@@ -396,9 +399,9 @@ fn a_bend_must_not_pass_through_other_layers() {
         // The lower layer cannot bend up through the upper one, nor the
         // upper layer down through the lower one.
         let up_through = shape(&packet, &edge(Direction::Valley, only(1), degrees));
-        assert_eq!(up_through, Err(ShapeError::BendCollides { bend: 0 }), "{degrees}°");
+        assert!(matches!(up_through, Err(ShapeError::BendCollides { bend: 0, .. })), "{degrees}°");
         let down_through = shape(&packet, &edge(Direction::Mountain, only(0), degrees));
-        assert_eq!(down_through, Err(ShapeError::BendCollides { bend: 0 }), "{degrees}°");
+        assert!(matches!(down_through, Err(ShapeError::BendCollides { bend: 0, .. })), "{degrees}°");
         // Away from the other layer, or both layers together, is fine.
         assert!(shape(&packet, &edge(Direction::Valley, only(0), degrees)).is_ok());
         assert!(shape(&packet, &edge(Direction::Mountain, only(1), degrees)).is_ok());

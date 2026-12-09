@@ -60,12 +60,12 @@ impl Sheet {
     }
 }
 
-/// The bodies of the first two sheets of different bodies that collide, if any.
+/// The positions of the first two sheets of different bodies that collide, if any.
 pub(crate) fn find_collision(sheets: &[Sheet], thickness: f64) -> Option<(usize, usize)> {
     let reach = MIN_GAP_IN_THICKNESSES * thickness;
     sheets.iter().enumerate().find_map(|(i, a)| {
-        let hit = sheets[i + 1..].iter().find(|b| a.body != b.body && closer_than(a, b, reach))?;
-        Some((a.body, hit.body))
+        let hit = sheets[i + 1..].iter().position(|b| a.body != b.body && closer_than(a, b, reach))?;
+        Some((i, i + 1 + hit))
     })
 }
 

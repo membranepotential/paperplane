@@ -130,7 +130,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Step 1 folded a corner in. The later folds cross its crease.
     let corner = Shape { hinges: vec![opened(1, 90.0)], ..program.shape.clone() };
-    assert_eq!(shape(&packet, &corner), Err(ShapeError::Locked { step: 1 }));
+    assert!(matches!(shape(&packet, &corner), Err(ShapeError::Locked { step: 1, by: Some(_) })));
     Ok(())
 }
 ```

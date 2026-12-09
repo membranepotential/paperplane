@@ -134,7 +134,7 @@ fn legal_sequence(recipes: &[Recipe]) -> (FoldProgram, Vec<Packet>) {
             packets.push(next);
         }
     }
-    (FoldProgram { paper, steps, shape: Shape::default() }, packets)
+    (FoldProgram { paper, steps, shape: Shape::default(), mirror: crate::MirrorLine::default() }, packets)
 }
 
 proptest! {
@@ -219,7 +219,7 @@ fn a_partial_flap_would_tear() {
 
     let parts = settle(packet.facets(), pieces, &[strip_left].into());
     let result = crate::packet::move_parts(&packet, parts, &line, Direction::Valley);
-    assert_eq!(result, Err(FoldError::WouldTear));
+    assert!(matches!(result, Err(FoldError::WouldTear { .. })));
 }
 
 #[test]

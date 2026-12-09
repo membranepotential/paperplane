@@ -81,7 +81,9 @@ fn the_crease_pattern_of_a_fine_grid_is_found_fast() {
     let creases = packet.creases();
     let taken = start.elapsed();
     println!("grid of 80 by 80 creases: {} landmarks and {} creases in {taken:?}", landmarks.len(), creases.len());
-    assert_eq!(landmarks.len(), 82 * 82);
+    // The corners, ends and crossings, and the middle of every piece of a
+    // line between two of them.
+    assert_eq!(landmarks.len(), 82 * 82 + 2 * 81 * 82);
     // Each of the 2 × 80 lines is cut into 81 pieces.
     assert_eq!(creases.len(), 2 * 80 * 81);
     assert!(taken < Duration::from_secs(20), "the crease pattern took {taken:?}");

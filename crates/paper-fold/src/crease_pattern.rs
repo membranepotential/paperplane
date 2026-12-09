@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use paper_geom::{ConvexPolygon, DVec2, LENGTH_EPS, Line2};
 
 use crate::split::{Bounds, FINEST_DETAIL};
-use crate::{Facet, Packet, SheetSize};
+use crate::{Facet, Landmark, LandmarkKind, Packet, PaperPoint, SheetSize};
 
 /// What an edge of the crease pattern is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +29,8 @@ pub(crate) struct Edge {
     pub from: usize,
     pub to: usize,
     pub assignment: Assignment,
+    /// A face that the edge is a side of.
+    pub face: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -38,6 +40,8 @@ pub(crate) struct CreasePattern {
     /// Vertex positions, counter-clockwise. A vertex where another crease
     /// meets the side of a face is a corner of that face too.
     pub faces: Vec<Vec<usize>>,
+    /// For each face, the position of the facet that it is a part of.
+    pub facets: Vec<usize>,
 }
 
 impl CreasePattern {
@@ -91,10 +95,55 @@ impl CreasePattern {
                     }
                     _ => Assignment::Boundary,
                 };
-                Edge { from, to, assignment }
+                Edge { from, to, assignment, face: faces[0] }
             })
             .collect();
-        CreasePattern { vertices: grid.vertices, edges, faces }
+        let facets = polygons.iter().map(|&(_, facet)| facet).collect();
+        CreasePattern { vertices: grid.vertices, edges, faces, facets }
+    }
+
+    /// The landmarks of the pattern: its vertices, then the middles of its
+    /// edges.
+    pub fn landmarks(&self, packet: &Packet) -> Vec<Landmark> {
+        // A facet that holds each vertex, and whether the vertex lies on
+        // the edge of the sheet.
+        let mut facet_at = vec![0; self.vertices.len()];
+        for (ring, &facet) in self.faces.iter().zip(&self.facets) {
+            for &vertex in ring {
+                facet_at[vertex] = facet;
+            }
+        }
+        let mut on_the_edge = vec![false; self.vertices.len()];
+        for edge in self.edges.iter().filter(|edge| edge.assignment == Assignment::Boundary) {
+            on_the_edge[edge.from] = true;
+            on_the_edge[edge.to] = true;
+        }
+        let SheetSize { width, height } = packet.paper().size;
+        let sheet_corners = [DVec2::ZERO, DVec2::new(width, 0.0), DVec2::new(width, height), DVec2::new(0.0, height)];
+        // A point on a crease belongs to two facets; both place it alike.
+        let landmark = |facet: usize, point: DVec2, kind: LandmarkKind| Landmark {
+            point: PaperPoint(point),
+            on_packet: packet.facets()[facet].placement.apply(point),
+            kind,
+        };
+        let corners = self.vertices.iter().enumerate().map(|(vertex, &point)| {
+            let kind = if sheet_corners.iter().any(|corner| corner.distance(point) < FINEST_DETAIL) {
+                LandmarkKind::SheetCorner
+            } else if on_the_edge[vertex] {
+                LandmarkKind::CreaseEnd
+            } else {
+                LandmarkKind::CreaseCrossing
+            };
+            landmark(facet_at[vertex], point, kind)
+        });
+        let middles = self.edges.iter().map(|edge| {
+            let kind = match edge.assignment {
+                Assignment::Boundary => LandmarkKind::EdgeMidpoint,
+                Assignment::Mountain | Assignment::Valley | Assignment::Flat => LandmarkKind::CreaseMidpoint,
+            };
+            landmark(self.facets[edge.face], (self.vertices[edge.from] + self.vertices[edge.to]) / 2.0, kind)
+        });
+        corners.chain(middles).collect()
     }
 }
 

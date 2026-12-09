@@ -15,8 +15,9 @@ use proptest::test_runner::{Config, RngAlgorithm, TestCaseError, TestRng, TestRu
 
 use super::{flat_foldability_violation, torn_crease};
 use crate::{
-    Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LineSpec, Orientation, Packet, Panel, Paper, PaperPoint,
-    PlaneGeometry, Preset, Shape, ShapeError, SheetSize, Step, Up, flaps, fold, fold_step, parse_program, shape,
+    Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LandmarkKind, LineSpec, MirrorLine, Orientation, Packet,
+    Panel, Paper, PaperPoint, PlaneGeometry, Preset, Shape, ShapeError, SheetSize, Step, Up, flaps, fold, fold_step,
+    parse_program, shape,
 };
 
 /// A fold line, drawn before the packet is known. The numbers pick among the
@@ -50,7 +51,11 @@ fn line_draw() -> impl Strategy<Value = LineDraw> {
 
 impl LineDraw {
     fn line(&self, packet: &Packet) -> LineSpec {
-        let landmarks = packet.landmarks();
+        // The corners, ends and crossings; the middles between them would
+        // only repeat what "point onto point" constructs.
+        let is_corner = |kind| !matches!(kind, LandmarkKind::EdgeMidpoint | LandmarkKind::CreaseMidpoint);
+        let landmarks: Vec<PaperPoint> =
+            packet.landmarks().into_iter().filter(|mark| is_corner(mark.kind)).map(|mark| mark.point).collect();
         let landmark = |pick: usize| landmarks[pick % landmarks.len()];
         // Two picks name two different landmarks, except one time in 16.
         let pair = |a: usize, b: usize| {
@@ -522,6 +527,7 @@ fn check_program(draw: &ProgramDraw, tally: &mut Tally) -> Result<(), String> {
                             paper: draw.paper,
                             steps: steps.iter().chain([&step]).cloned().collect(),
                             shape: Shape::default(),
+                            mirror: MirrorLine::default(),
                         };
                         format!(
                             "{why}\n{}",
@@ -541,7 +547,12 @@ fn check_program(draw: &ProgramDraw, tally: &mut Tally) -> Result<(), String> {
         }
         // A failure names the program as text, ready for a file.
         let so_far = |shape: &Shape| {
-            let program = FoldProgram { paper: draw.paper, steps: steps.clone(), shape: shape.clone() };
+            let program = FoldProgram {
+                paper: draw.paper,
+                steps: steps.clone(),
+                shape: shape.clone(),
+                mirror: MirrorLine::default(),
+            };
             ron::ser::to_string_pretty(&program, ron::ser::PrettyConfig::default()).unwrap_or_default()
         };
         check_packet(&packet).map_err(|why| format!("{why}\n{}", so_far(&Shape::default())))?;
@@ -551,7 +562,7 @@ fn check_program(draw: &ProgramDraw, tally: &mut Tally) -> Result<(), String> {
 
     // The legal steps are a program. It passes the checks of a program read
     // from a file, and it folds to the same packet from its text.
-    let program = FoldProgram { paper: draw.paper, steps, shape: last_shape };
+    let program = FoldProgram { paper: draw.paper, steps, shape: last_shape, mirror: MirrorLine::default() };
     program.validate().map_err(|error| format!("the folded program is not valid: {error}"))?;
     let text = ron::to_string(&program).map_err(|error| error.to_string())?;
     let read = parse_program(&text).map_err(|error| format!("the program does not read back: {error}"))?;

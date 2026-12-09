@@ -4,11 +4,14 @@ use paper_geom::{ConvexPolygon, DVec2, Isometry2, LENGTH_EPS, Line2, Side, Thick
 
 use crate::crease_pattern::{Assignment, CreasePattern};
 use crate::split::{
-    Bounds, Cut, FINEST_DETAIL, Layers, Part, cut, cut_for, flap_groups, joined_pairs, lies_on, numbering_line,
-    onto_near_corners, require_a_fold, require_no_sliver, require_paper_on_both_sides, settle,
+    Bounds, Cut, FINEST_DETAIL, Part, cut, cut_all, cut_for, flap_groups, flaps_of, joined_pairs, lies_on,
+    numbering_line, require_a_fold, require_paper_on_both_sides, settle,
 };
 use crate::stack::{edge_lines, overlap};
-use crate::{Direction, FoldProgram, LineSpec, Paper, PaperError, PaperPoint, PlaneGeometry, ShapeError, Step, shape};
+use crate::{
+    Direction, FoldProgram, LineSpec, Location, Mark, Paper, PaperError, PaperPoint, PaperSide, PlaneGeometry,
+    ShapeError, Step, shape,
+};
 
 /// A region of the sheet that is never bent.
 #[derive(Debug, Clone, PartialEq)]
@@ -66,22 +69,34 @@ pub enum FoldError {
     #[error("the fold line does not cross the paper")]
     LineMissesPaper,
     /// The line would cut a piece narrower than a hundredth of a millimetre
-    /// off a layer it crosses: it runs along an edge at a very small angle,
-    /// or passes several corners that closely, and no line within a
-    /// hundredth of a millimetre of it goes through all of them. Moving the
-    /// line onto the corner or the edge, or away from it, gives a fold.
+    /// off a facet that the step creases: it runs along an edge at a very
+    /// small angle, or passes several corners that closely, and no line
+    /// within a hundredth of a millimetre of it goes through all of them.
+    ///
+    /// `at` is the corner that the line passes too closely, or the longest
+    /// edge of the narrow piece. `instead` is the nearest line that the same
+    /// step can take, on the packet: the constructed line moved onto that
+    /// corner, or laid along that edge. `None` if that line is refused too.
     #[error("the fold would cut off a sliver narrower than a hundredth of a millimetre")]
-    Sliver,
+    Sliver { at: Location, instead: Option<Line2> },
     #[error("there is no flap number {index} on the moving side")]
     NoSuchFlap { index: usize },
     #[error("no flap was chosen")]
     NoFlapChosen,
+    /// A facet that moves is joined to a facet that stays, away from the
+    /// fold line. `at` is the edge that joins them, on the moving facet;
+    /// `held_by` is the position of the staying facet.
     #[error("the paper would tear")]
-    WouldTear,
+    WouldTear { at: Location, held_by: usize },
+    /// The facet at position `by` lies in the way of the flap. `at` is a
+    /// point of the flap that it covers.
     #[error("facet {by} lies in the way of the flap")]
-    Blocked { by: usize },
+    Blocked { by: usize, at: Location },
+    /// `layers` layers of the flap lie on each other at the fold line, too
+    /// many for a flap this narrow. `at` is the stretch of the line where
+    /// they do.
     #[error("{layers} layers are too thick to fold here")]
-    TooThick { layers: usize },
+    TooThick { layers: usize, at: Location },
     /// The fold or bend would cut the paper into more than
     /// [`Packet::MAX_FACETS`] facets.
     #[error("{facets} facets are more than the {} that a packet can hold", Packet::MAX_FACETS)]
@@ -208,10 +223,36 @@ impl Packet {
         }
     }
 
-    /// Points a fold line can snap to, in paper coordinates: the corners of
-    /// facets and the ends and crossings of guide lines.
-    pub fn landmarks(&self) -> Vec<PaperPoint> {
-        CreasePattern::of(self).vertices.into_iter().map(PaperPoint).collect()
+    /// The points that a fold line can snap to (decision D7): the corners
+    /// of the sheet, the ends and crossings of creases and guide lines, and
+    /// the middles between two neighbours of these along an edge of the
+    /// sheet or a crease. The corners, ends and crossings come first.
+    ///
+    /// The time grows about in step with the number of landmarks; see the
+    /// folding doc for measurements.
+    pub fn landmarks(&self) -> Vec<Landmark> {
+        CreasePattern::of(self).landmarks(self)
+    }
+
+    /// The layers of paper at a point of the packet, the layer nearest to
+    /// the viewer first: the first entry is the paper that a click at `at`
+    /// hits. Empty if the point lies beside the packet.
+    pub fn layers_at(&self, at: DVec2, from: ViewFrom) -> Vec<Layer> {
+        let layer = |(position, facet): (usize, &Facet)| {
+            // The unfolded sheet lies front up; a facet that was turned
+            // over shows its back to a viewer above.
+            let showing = match (from, facet.placement.is_mirrored()) {
+                (ViewFrom::Above, false) | (ViewFrom::Below, true) => PaperSide::Front,
+                (ViewFrom::Above, true) | (ViewFrom::Below, false) => PaperSide::Back,
+            };
+            Layer { facet: position, point: PaperPoint(facet.placement.inverse().apply(at)), showing }
+        };
+        let bottom_up =
+            self.facets.iter().enumerate().filter(|(_, facet)| facet.packet_outline().contains(at)).map(layer);
+        match from {
+            ViewFrom::Above => bottom_up.rev().collect(),
+            ViewFrom::Below => bottom_up.collect(),
+        }
     }
 
     /// All creases on the unfolded sheet: the crease pattern. Long creases
@@ -240,9 +281,74 @@ impl Packet {
     }
 }
 
+/// What a landmark is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LandmarkKind {
+    /// One of the four corners of the sheet.
+    SheetCorner,
+    /// Where a crease or guide line meets the edge of the sheet.
+    CreaseEnd,
+    /// Where creases or guide lines meet or cross inside the sheet.
+    CreaseCrossing,
+    /// The middle of a stretch of the sheet's edge, between two neighbouring
+    /// corners and crease ends.
+    EdgeMidpoint,
+    /// The middle of a piece of a crease or guide line, between two
+    /// neighbouring ends and crossings.
+    CreaseMidpoint,
+}
+
+/// A point that a fold line can snap to (decision D7).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Landmark {
+    /// On the unfolded sheet. A line construction names the landmark by this.
+    pub point: PaperPoint,
+    /// Where the point lies on the packet.
+    pub on_packet: DVec2,
+    pub kind: LandmarkKind,
+}
+
+/// The side from which a packet is looked at. The unfolded sheet lies with
+/// its front toward a viewer above.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewFrom {
+    Above,
+    Below,
+}
+
+/// One layer of paper at a point of the packet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Layer {
+    /// Position of the facet in [`Packet::facets`].
+    pub facet: usize,
+    /// The point on the unfolded sheet.
+    pub point: PaperPoint,
+    /// The side of the paper that the viewer sees.
+    pub showing: PaperSide,
+}
+
+/// The line of a step on the packet, and how it came from its construction.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedLine {
+    /// The line exactly as the construction gives it.
+    pub constructed: Line2,
+    /// The line that the step uses. The paper on its left moves.
+    pub line: Line2,
+    /// The corners that the line was moved onto, one or two. Empty if the
+    /// step uses the constructed line as it is.
+    pub snapped_to: Vec<Location>,
+}
+
+impl ResolvedLine {
+    /// True if the line was moved onto corners.
+    pub fn is_snapped(&self) -> bool {
+        !self.snapped_to.is_empty()
+    }
+}
+
 /// Turns a line construction into the directed line on the packet that a
-/// fold, crease or bend along it uses. The paper on its left is the part
-/// that moves.
+/// crease step along it marks. The paper on its left is the part that a
+/// fold moves.
 ///
 /// A line that passes a corner at less than a hundredth of a millimetre
 /// without going through it is moved onto the corner. The moved line stays
@@ -250,8 +356,13 @@ impl Packet {
 /// packet, so a fold along it puts every point of the paper within two
 /// hundredths of the place the construction asks for. If no such line goes
 /// through all these corners, the line is refused as [`FoldError::Sliver`].
-pub fn resolve_line(packet: &Packet, line: &LineSpec) -> Result<Line2, FoldError> {
-    onto_near_corners(&packet.facets, Layers::All, constructed_line(packet, line)?)
+///
+/// A fold looks only at the paper it moves, so its line depends on the
+/// choice of flaps too: [`preview_step`] gives it.
+pub fn resolve_line(packet: &Packet, line: &LineSpec) -> Result<ResolvedLine, FoldError> {
+    let constructed = constructed_line(packet, line)?;
+    let Cut { line, onto, .. } = cut_all(&packet.facets, constructed)?;
+    Ok(ResolvedLine { constructed, line, snapped_to: onto })
 }
 
 /// The line exactly as its construction gives it.
@@ -334,26 +445,80 @@ fn edge_onto(moving: (DVec2, DVec2), target: (DVec2, DVec2)) -> Result<Line2, Fo
 ///
 /// The list does not depend on which flaps are then chosen.
 pub fn flaps(packet: &Packet, line: &LineSpec) -> Result<Vec<Flap>, FoldError> {
-    let line = numbering_line(&packet.facets, constructed_line(packet, line)?);
+    let line = numbering_line(&packet.facets, constructed_line(packet, line)?).line;
     let pieces = cut(&packet.facets, &line);
-    Ok(flap_groups(&pieces, &line)
-        .into_iter()
-        .map(|group| Flap { facets: group.into_iter().map(|piece| pieces[piece].origin).collect() })
-        .collect())
+    Ok(flaps_of(&pieces, &flap_groups(&pieces, &line)))
+}
+
+/// A piece of paper that a fold moves: a facet, or the part of a facet on
+/// the moving side of the fold line.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MovingPiece {
+    /// Position in [`Packet::facets`] of the facet it is, or is cut from.
+    pub facet: usize,
+    /// In paper coordinates.
+    pub outline: ConvexPolygon,
+    /// Where the piece lies before the fold: paper to packet coordinates.
+    pub from: Isometry2,
+    /// Where it lies after the fold: mirrored across the fold line.
+    pub to: Isometry2,
+}
+
+/// What a step would do, for a preview before the step is committed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Preview {
+    /// The line of the step and whether it was moved onto corners.
+    pub line: ResolvedLine,
+    /// The flaps that the line offers, from the top of the packet down. The
+    /// flap choice of the step names them by position. Empty for a crease step.
+    pub flaps: Vec<Flap>,
+    /// The pieces of paper that move, bottom to top as they lie before the
+    /// fold. Empty for a crease step.
+    pub moving: Vec<MovingPiece>,
+    /// The packet after the step.
+    pub after: Packet,
+}
+
+/// Tries one step and tells what it would do: the line it uses, the flaps
+/// it could choose from, the paper that moves, and the packet it gives.
+/// Returns the reason if the step is impossible.
+///
+/// [`fold_step`] is the same without the details.
+pub fn preview_step(packet: &Packet, step: &Step) -> Result<Preview, FoldError> {
+    match step {
+        Step::Crease(spec) => {
+            let constructed = constructed_line(packet, spec)?;
+            let Cut { line, onto, pieces, .. } = cut_all(&packet.facets, constructed)?;
+            let after = crease(packet, &pieces, &line)?;
+            let line = ResolvedLine { constructed, line, snapped_to: onto };
+            Ok(Preview { line, flaps: Vec::new(), moving: Vec::new(), after })
+        }
+        Step::Fold { line, direction, flaps } => {
+            let constructed = constructed_line(packet, line)?;
+            let Cut { line, onto, pieces, flaps, moving } = cut_for(&packet.facets, constructed, flaps)?;
+            require_a_fold(&pieces, &moving)?;
+            let parts = settle(&packet.facets, pieces, &moving);
+            require_few_facets(&parts)?;
+            let mirror = Isometry2::reflection(&line);
+            let moving = parts
+                .iter()
+                .filter(|part| part.moving)
+                .map(|part| MovingPiece {
+                    facet: part.origin,
+                    outline: part.facet.outline.clone(),
+                    from: part.facet.placement,
+                    to: part.facet.placement.then(&mirror),
+                })
+                .collect();
+            let after = move_parts(packet, parts, &line, *direction)?;
+            Ok(Preview { line: ResolvedLine { constructed, line, snapped_to: onto }, flaps, moving, after })
+        }
+    }
 }
 
 /// Applies one step. Returns the new packet or the reason the step is impossible.
 pub fn fold_step(packet: &Packet, step: &Step) -> Result<Packet, FoldError> {
-    match step {
-        Step::Crease(spec) => crease(packet, &resolve_line(packet, spec)?),
-        Step::Fold { line, direction, flaps } => {
-            let Cut { line, pieces, moving } = cut_for(&packet.facets, constructed_line(packet, line)?, flaps)?;
-            require_a_fold(&pieces, &moving)?;
-            let parts = settle(&packet.facets, pieces, &moving);
-            require_few_facets(&parts)?;
-            move_parts(packet, parts, &line, *direction)
-        }
-    }
+    preview_step(packet, step).map(|preview| preview.after)
 }
 
 /// A fold or bend must not cut the paper into more facets than a packet
@@ -375,10 +540,8 @@ pub fn build(program: &FoldProgram) -> Result<PlaneGeometry, BuildError> {
 }
 
 /// A crease step: the line leaves a guide on every facet it crosses.
-fn crease(packet: &Packet, line: &Line2) -> Result<Packet, FoldError> {
-    let pieces = cut(&packet.facets, line);
-    require_no_sliver(&packet.facets, &pieces, line)?;
-    require_paper_on_both_sides(&pieces)?;
+fn crease(packet: &Packet, pieces: &[crate::split::Piece], line: &Line2) -> Result<Packet, FoldError> {
+    require_paper_on_both_sides(pieces)?;
     let guides = packet
         .facets
         .iter()
@@ -434,12 +597,30 @@ pub(crate) fn move_parts(
 /// Every connection between a moving and a staying facet must lie on the
 /// fold line, or the paper would tear.
 fn check_tear(parts: &[Part], line: &Line2) -> Result<(), FoldError> {
-    let torn = joined_pairs(parts.iter().map(|part| &part.facet.outline)).into_iter().any(|joined| {
+    for joined in joined_pairs(parts.iter().map(|part| &part.facet.outline)) {
         let (lower, upper) = (&parts[joined.lower], &parts[joined.upper]);
-        let moving = if lower.moving { lower } else { upper };
-        lower.moving != upper.moving && !lies_on(&moving.facet, joined.edge, line)
-    });
-    if torn { Err(FoldError::WouldTear) } else { Ok(()) }
+        let (moving, staying) = if lower.moving { (lower, upper) } else { (upper, lower) };
+        if lower.moving != upper.moving && !lies_on(&moving.facet, joined.edge, line) {
+            let at = Location { facet: moving.origin, on_sheet: Mark::Segment(joined.edge.0, joined.edge.1) };
+            return Err(FoldError::WouldTear { at, held_by: staying.origin });
+        }
+    }
+    Ok(())
+}
+
+/// Paper that stays where it is and lies in the way of a flap.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct InTheWay {
+    /// Position of the facet in the way.
+    pub by: usize,
+    /// A point of the flap that the facet covers.
+    pub at: Location,
+}
+
+impl From<InTheWay> for FoldError {
+    fn from(InTheWay { by, at }: InTheWay) -> Self {
+        FoldError::Blocked { by, at }
+    }
 }
 
 /// A valley fold lifts the flap, so nothing that stays may lie on top of it;
@@ -449,7 +630,7 @@ pub(crate) fn check_blocked(
     outlines: &[ConvexPolygon],
     line: &Line2,
     direction: Direction,
-) -> Result<(), FoldError> {
+) -> Result<(), InTheWay> {
     // The flap lies on the left of the line, so only paper that reaches
     // over the line can lie on it or under it. A fold of all flaps leaves
     // no such paper, and most others leave little.
@@ -478,7 +659,10 @@ pub(crate) fn check_blocked(
                 && overlap((&outlines[*s], staying_edges), (&outlines[m], &edges))
         });
         if let Some((s, ..)) = in_the_way {
-            return Err(FoldError::Blocked { by: parts[*s].origin });
+            // A point of the flap under the facet in the way.
+            let shared = outlines[m].intersection(&outlines[*s]).map_or(outlines[m].centroid(), |both| both.centroid());
+            let on_sheet = Mark::Point(parts[m].facet.placement.inverse().apply(shared));
+            return Err(InTheWay { by: parts[*s].origin, at: Location { facet: parts[m].origin, on_sheet } });
         }
     }
     Ok(())
@@ -492,34 +676,47 @@ fn check_thickness(
     line: &Line2,
     thickness: Thickness,
 ) -> Result<(), FoldError> {
-    let moving = || parts.iter().zip(outlines).filter(|(part, _)| part.moving).map(|(_, outline)| outline);
-    // Each bending layer covers an interval of the line; the bend is as thick
-    // as the deepest stack of intervals.
-    let mut events: Vec<(f64, i32)> = moving()
-        .flat_map(|outline| outline.edges().find(|&(a, b)| line.side(a) == Side::On && line.side(b) == Side::On))
-        .flat_map(|(a, b)| {
-            let (ta, tb) = (line.param(a), line.param(b));
-            [(ta.min(tb), 1), (ta.max(tb), -1)]
+    let moving = || parts.iter().zip(outlines).filter(|(part, _)| part.moving);
+    // Each bending layer covers an interval of the line, between two
+    // positions along it.
+    let bending: Vec<(&Part, f64, f64)> = moving()
+        .filter_map(|(part, outline)| {
+            let (a, b) = outline.edges().find(|&(a, b)| line.side(a) == Side::On && line.side(b) == Side::On)?;
+            let (at_a, at_b) = (line.param(a), line.param(b));
+            Some((part, at_a.min(at_b), at_a.max(at_b)))
         })
         .collect();
+    // The bend is as thick as the deepest stack of intervals.
+    let mut events: Vec<(f64, i32)> = bending.iter().flat_map(|&(_, from, to)| [(from, 1), (to, -1)]).collect();
     // At equal positions an interval ends before the next begins: touching
     // layers do not stack.
     events.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    let layers = events
-        .iter()
-        .scan(0_i32, |depth, &(_, change)| {
-            *depth += change;
-            Some(*depth)
-        })
-        .max()
-        .unwrap_or(0);
-    let layers = usize::try_from(layers).unwrap_or(0);
-    let width = moving()
-        .flat_map(|outline| outline.vertices().iter().map(|&v| line.signed_distance(v).abs()))
-        .fold(0.0, f64::max);
-    if layers > 0 && width < MIN_FLAP_WIDTH_IN_RADII * layers as f64 * thickness.metres() {
-        Err(FoldError::TooThick { layers })
-    } else {
-        Ok(())
+    let mut depth = 0_i32;
+    // The deepest stack and where it begins.
+    let mut deepest = (0_i32, 0.0);
+    for &(position, change) in &events {
+        depth += change;
+        if depth > deepest.0 {
+            deepest = (depth, position);
+        }
     }
+    let layers = usize::try_from(deepest.0).unwrap_or(0);
+    let width = moving()
+        .flat_map(|(_, outline)| outline.vertices().iter().map(|&v| line.signed_distance(v).abs()))
+        .fold(0.0, f64::max);
+    if layers == 0 || width >= MIN_FLAP_WIDTH_IN_RADII * layers as f64 * thickness.metres() {
+        return Ok(());
+    }
+    // The stack ends where the next interval ends.
+    let from = deepest.1;
+    let to = events
+        .iter()
+        .find(|&&(position, change)| change < 0 && position > from)
+        .map_or(from, |&(position, _)| position);
+    let middle = (from + to) / 2.0;
+    let layer = bending.iter().find(|&&(_, start, end)| start <= middle && middle <= end);
+    let Some(&(part, ..)) = layer else { return Ok(()) };
+    let to_paper = part.facet.placement.inverse();
+    let on_sheet = Mark::Segment(to_paper.apply(line.at(from)), to_paper.apply(line.at(to)));
+    Err(FoldError::TooThick { layers, at: Location { facet: part.origin, on_sheet } })
 }
