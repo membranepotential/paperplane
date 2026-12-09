@@ -12,7 +12,9 @@ use paper_geom::{DVec2, DVec3};
 use crate::hall::{self, BENCH, HALL, HallVertex};
 use crate::mesh::{PaperMesh, PaperVertex, Stacking};
 use crate::shader::Shader;
-use crate::{Exaggeration, Gpu, OverlayLine, PlacedPlane, Scene, Setting, ViewRect, WindowSurface};
+use crate::{
+    Colour, Exaggeration, Ghost, Gpu, OverlayLine, PlacedPlane, Pose, Scene, Setting, ViewRect, WindowSurface,
+};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Side of the one depth texture that holds both shadow maps, in texels:
@@ -135,6 +137,11 @@ struct FrameUniform {
     plane_half: [f32; 4],
     /// The workbench's lamp: its position, and its strength (0 when off).
     lamp: [f32; 4],
+    /// The ghost's frame to world, its fill with the opacity, and its
+    /// outline.
+    ghost_model: [[f32; 4]; 4],
+    ghost_fill: [f32; 4],
+    ghost_outline: [f32; 4],
 }
 
 impl FrameUniform {
@@ -145,11 +152,11 @@ impl FrameUniform {
         bounds: Option<Bounds>,
         hall_shadow: &HallShadow,
         setting: Setting,
+        ghost: Option<&GhostCache>,
     ) -> Self {
         let [width, height] = size.map(f64::from);
-        let plane_model = scene.plane.map_or(DMat4::IDENTITY, |plane| {
-            DMat4::from_rotation_translation(plane.pose.rotation.normalize(), plane.pose.translation)
-        });
+        let model = |pose: Pose| DMat4::from_rotation_translation(pose.rotation.normalize(), pose.translation);
+        let plane_model = scene.plane.map_or(DMat4::IDENTITY, |plane| model(plane.pose));
         // The box around the plane in the world; without a plane, an empty
         // spot at the camera's target.
         let (centre, half) = match bounds {
@@ -180,6 +187,9 @@ impl FrameUniform {
             plane_centre: vector(centre),
             plane_half: vector(half),
             lamp: BENCH.lamp.as_vec3().extend(if setting == Setting::Workbench { 1.0 } else { 0.0 }).to_array(),
+            ghost_model: matrix(ghost.map_or(DMat4::IDENTITY, |ghost| model(ghost.pose))),
+            ghost_fill: ghost.map_or([0.0; 4], |ghost| ghost.fill),
+            ghost_outline: ghost.map_or([0.0; 4], |ghost| ghost.outline),
         }
     }
 }
@@ -323,6 +333,40 @@ struct PaperCache {
     bounds: Option<Bounds>,
 }
 
+impl PaperCache {
+    /// The mesh of `geometry` at `exaggeration`: `cache` if it shows that,
+    /// else a new one, which reuses the stacking of `cache` if it fits.
+    fn update(cache: Option<PaperCache>, gpu: &Gpu, geometry: &PlaneGeometry, exaggeration: Exaggeration) -> Self {
+        match cache {
+            Some(cache) if cache.exaggeration == exaggeration && cache.geometry == *geometry => cache,
+            cache => {
+                let stacking = match cache {
+                    Some(cache) if cache.stacking.fits(geometry, exaggeration) => cache.stacking,
+                    _ => Stacking::analyse(geometry, exaggeration),
+                };
+                let mesh = PaperMesh::with_stacking(geometry, exaggeration, &stacking);
+                PaperCache {
+                    geometry: geometry.clone(),
+                    exaggeration,
+                    stacking,
+                    vertices: VertexBuffer::new(gpu, "paper", &mesh.vertices),
+                    bounds: Bounds::around(&mesh.vertices),
+                }
+            }
+        }
+    }
+}
+
+/// The ghost drawn in every scene until it is cleared.
+#[derive(Debug)]
+struct GhostCache {
+    mesh: PaperCache,
+    pose: Pose,
+    /// Linear RGB and the opacity.
+    fill: [f32; 4],
+    outline: [f32; 4],
+}
+
 /// Render targets that depend on the output size.
 #[derive(Debug)]
 struct Targets {
@@ -341,6 +385,7 @@ struct Pipelines {
     hall_shadow: wgpu::RenderPipeline,
     hall: wgpu::RenderPipeline,
     paper: wgpu::RenderPipeline,
+    ghost: wgpu::RenderPipeline,
     lines: wgpu::RenderPipeline,
     present: wgpu::RenderPipeline,
     /// Present into a [`SceneTexture`], applying the sRGB curve itself.
@@ -367,6 +412,7 @@ pub struct Renderer {
     bench: VertexBuffer,
     setting: Setting,
     paper: Option<PaperCache>,
+    ghost: Option<GhostCache>,
     lines: VertexBuffer,
     /// The targets of the last sizes drawn, the current one first.
     targets: Vec<Targets>,
@@ -512,6 +558,7 @@ impl Renderer {
             bench: VertexBuffer::new(gpu, "workbench", &hall::bench_mesh(&BENCH)),
             setting: Setting::default(),
             paper: None,
+            ghost: None,
             lines: VertexBuffer::new::<LineInstance>(gpu, "overlay lines", &[]),
             targets: Vec::new(),
             egui: egui_wgpu::Renderer::new(device, output_format, egui_wgpu::RendererOptions::default()),
@@ -534,6 +581,24 @@ impl Renderer {
     /// Where the scene takes place.
     pub fn setting(&self) -> Setting {
         self.setting
+    }
+
+    /// Shows `ghost` in every scene drawn from now on, into a window, an
+    /// image or a scene texture, until it is set to `None`. Building the
+    /// ghost's mesh takes as long as that of a plane; setting the same
+    /// geometry again with only another pose or colour costs nothing.
+    pub fn set_ghost(&mut self, gpu: &Gpu, ghost: Option<Ghost>) {
+        let previous = self.ghost.take().map(|ghost| ghost.mesh);
+        self.ghost = ghost.map(|ghost| {
+            let Ghost { plane, fill, outline, opacity } = ghost;
+            let rgb = |c: Colour, alpha: f64| [c.r as f32, c.g as f32, c.b as f32, alpha.clamp(0.0, 1.0) as f32];
+            GhostCache {
+                mesh: PaperCache::update(previous, gpu, plane.geometry, plane.exaggeration),
+                pose: plane.pose,
+                fill: rgb(fill, opacity),
+                outline: rgb(outline, 1.0),
+            }
+        });
     }
 
     /// The default of [`Renderer::set_max_pixels_per_point`].
@@ -718,7 +783,8 @@ impl Renderer {
         self.update_targets(gpu, scene_size);
         let paper = scene.plane.and(self.paper.as_ref());
         let bounds = paper.and_then(|p| p.bounds);
-        let uniform = FrameUniform::new(scene, view_rect, scene_size, bounds, &self.hall_shadow, self.setting);
+        let ghost = self.ghost.as_ref();
+        let uniform = FrameUniform::new(scene, view_rect, scene_size, bounds, &self.hall_shadow, self.setting, ghost);
         gpu.queue.write_buffer(&self.frame_uniform, 0, bytemuck::bytes_of(&uniform));
 
         let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
@@ -739,24 +805,7 @@ impl Renderer {
     }
 
     fn update_paper(&mut self, gpu: &Gpu, plane: &PlacedPlane) {
-        let (geometry, exaggeration) = (plane.geometry, plane.exaggeration);
-        let current =
-            self.paper.as_ref().is_some_and(|cache| cache.exaggeration == exaggeration && cache.geometry == *geometry);
-        if current {
-            return;
-        }
-        let stacking = match self.paper.take() {
-            Some(cache) if cache.stacking.fits(geometry, exaggeration) => cache.stacking,
-            _ => Stacking::analyse(geometry, exaggeration),
-        };
-        let mesh = PaperMesh::with_stacking(geometry, exaggeration, &stacking);
-        self.paper = Some(PaperCache {
-            geometry: geometry.clone(),
-            exaggeration,
-            stacking,
-            vertices: VertexBuffer::new(gpu, "paper", &mesh.vertices),
-            bounds: Bounds::around(&mesh.vertices),
-        });
+        self.paper = Some(PaperCache::update(self.paper.take(), gpu, plane.geometry, plane.exaggeration));
     }
 
     fn update_lines(&mut self, gpu: &Gpu, lines: &[OverlayLine], width_scale: f32) {
@@ -844,7 +893,7 @@ impl Renderer {
         }
     }
 
-    /// Pass 2: hall, paper and overlay lines into the HDR target. A
+    /// Pass 2: hall, paper, ghost and overlay lines into the HDR target. A
     /// multisampled target resolves at the end of the pass and is not
     /// stored, nor is the depth: on tiled GPUs, as in phones, they then never
     /// leave the chip.
@@ -880,6 +929,11 @@ impl Renderer {
         if let Some(paper) = paper {
             pass.set_pipeline(&self.pipelines.paper);
             paper.vertices.draw(&mut pass, None);
+        }
+        // Translucent, so after everything it shows.
+        if let Some(ghost) = &self.ghost {
+            pass.set_pipeline(&self.pipelines.ghost);
+            ghost.mesh.vertices.draw(&mut pass, None);
         }
         // Last, tested against the scene's depth but not writing it.
         pass.set_pipeline(&self.pipelines.lines);
@@ -1130,12 +1184,26 @@ fn create_pipelines(
             module: &paper_module,
             vertex_entry: "vs_main",
             fragment_entry: "fs_main",
-            buffer: Some(paper_buffer),
+            buffer: Some(paper_buffer.clone()),
             target: Some(hdr_format),
             depth: Some(scene_depth(true, wgpu::CompareFunction::Greater)),
             samples,
             cull: Some(wgpu::Face::Back),
             blend: None,
+        }),
+        ghost: pipeline(PipelineSpec {
+            label: "ghost",
+            layout: &frame_only,
+            module: &paper_module,
+            vertex_entry: "vs_ghost",
+            fragment_entry: "fs_ghost",
+            buffer: Some(paper_buffer),
+            target: Some(hdr_format),
+            // Hidden by what lies in front, hiding nothing itself.
+            depth: Some(scene_depth(false, wgpu::CompareFunction::GreaterEqual)),
+            samples,
+            cull: Some(wgpu::Face::Back),
+            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
         }),
         lines: pipeline(PipelineSpec {
             label: "overlay lines",

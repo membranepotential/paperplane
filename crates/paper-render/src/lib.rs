@@ -17,5 +17,5 @@ pub use camera::{Camera, OrbitCamera, ViewRect};
 pub use gpu::{BackendChoice, Gpu, GpuError, WindowSurface};
 pub use image::{ImageError, RgbaImage};
 pub use renderer::{Renderer, SceneTexture, UiFrame};
-pub use scene::{Colour, Exaggeration, LinePattern, OverlayLine, PlacedPlane, Pose, Scene, Setting};
+pub use scene::{Colour, Exaggeration, Ghost, LinePattern, OverlayLine, PlacedPlane, Pose, Scene, Setting};
 pub use shader::Shader;

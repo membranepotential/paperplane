@@ -23,6 +23,21 @@ pub struct PlacedPlane<'a> {
     pub exaggeration: Exaggeration,
 }
 
+/// A translucent copy of a folded plane in the interface's ghost style, such
+/// as the place where a flap will lie after a fold. Its colours show on
+/// screen as given, like those of an overlay line; the light of the scene
+/// only shades its faces a little, so that its shape reads. It casts no
+/// shadow and hides nothing: the paper behind it shows through.
+#[derive(Debug, Clone, Copy)]
+pub struct Ghost<'a> {
+    pub plane: PlacedPlane<'a>,
+    pub fill: Colour,
+    /// The line along its edges and folds, opaque.
+    pub outline: Colour,
+    /// Of the fill: 0 is invisible, 1 opaque.
+    pub opacity: f64,
+}
+
 /// A rigid motion from the plane frame to the world frame: first rotate, then
 /// move. The world frame is the one of `paper-flight`: `+X` down the hall,
 /// `+Y` up, `+Z` to the thrower's right, the floor at `Y = 0`.

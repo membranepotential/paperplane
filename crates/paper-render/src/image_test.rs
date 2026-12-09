@@ -10,7 +10,8 @@ use paper_geom::{Angle, DVec3};
 
 use crate::renderer::sun_direction;
 use crate::{
-    Camera, Colour, Exaggeration, Gpu, GpuError, OverlayLine, PlacedPlane, Pose, Renderer, RgbaImage, Scene, Setting,
+    Camera, Colour, Exaggeration, Ghost, Gpu, GpuError, OverlayLine, PlacedPlane, Pose, Renderer, RgbaImage, Scene,
+    Setting,
 };
 
 const SIZE: [u32; 2] = [480, 270];
@@ -359,6 +360,57 @@ fn a_scene_texture_holds_the_picture_and_egui_shows_it() {
     assert!(renderer.knows_texture(id));
     renderer.free_scene_texture(texture);
     assert!(!renderer.knows_texture(id));
+}
+
+/// A ghost shows translucent over the hall with its own pose, in the
+/// colours it is given, and leaves the scene as it was once cleared.
+#[test]
+fn a_ghost_shows_translucent_until_cleared() {
+    let Some(gpu) = headless_gpu() else { return };
+    let geometry = dart();
+    let plane = PlacedPlane { geometry: &geometry, pose: Pose::at(PLANE_AT), exaggeration: Exaggeration::NONE };
+    let scene = Scene { camera: camera(), plane: Some(plane), overlay: &[] };
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    let without = renderer.render_to_image(&gpu, &scene, SIZE).expect("readback works");
+
+    // The same dart beside the real one: the interface's ghost style.
+    let beside = DVec3::new(0.0, 0.0, 0.16);
+    let fill = [0xED, 0xF1, 0xE7];
+    let ghost = Ghost {
+        plane: PlacedPlane { pose: Pose::at(PLANE_AT + beside), ..plane },
+        fill: Colour::from_srgb8(fill[0], fill[1], fill[2]),
+        outline: Colour::from_srgb8(0x1F, 0x2A, 0x2E),
+        opacity: 0.45,
+    };
+    renderer.set_ghost(&gpu, Some(ghost));
+    let with = renderer.render_to_image(&gpu, &scene, SIZE).expect("readback works");
+    keep(&with, "image-test-ghost.png");
+
+    // Over the floor, each changed pixel lies the share `share` of the way
+    // from the floor to the fill: about the opacity on the faces, below 0 on
+    // the dark outline.
+    let full = luminance(fill.map(|c| f64::from(c) / 255.0));
+    let pixels = (2..SIZE[1] - 2).flat_map(|y| (2..SIZE[0] - 2).map(move |x| [x, y]));
+    let mut shares: Vec<f64> = pixels
+        .filter(|&[x, y]| (0..3).any(|c| with.pixel(x, y)[c].abs_diff(without.pixel(x, y)[c]) > 25))
+        .map(|p| {
+            let floor = luminance(mean_colour(&without, p, 0));
+            (luminance(mean_colour(&with, p, 0)) - floor) / (full - floor)
+        })
+        .collect();
+    shares.sort_by(f64::total_cmp);
+    assert!(shares.len() > 1000, "the ghost covers only {} pixels", shares.len());
+    let median = shares[shares.len() / 2];
+    assert!((0.3..0.6).contains(&median), "the ghost covers the floor by {median}, not about 0.45");
+    let outline = shares.iter().filter(|&&share| share < 0.0).count() as f64 / shares.len() as f64;
+    assert!((0.02..0.4).contains(&outline), "{outline} of the ghost is outline");
+    // The real dart stays as it was.
+    let wing = pixel_of(PLANE_AT + ON_WING);
+    assert_close(mean_colour(&with, wing, 1), mean_colour(&without, wing, 1), "the real wing");
+
+    renderer.set_ghost(&gpu, None);
+    let cleared = renderer.render_to_image(&gpu, &scene, SIZE).expect("readback works");
+    assert!(cleared.pixels() == without.pixels(), "the cleared ghost leaves a trace");
 }
 
 /// A stack of layers seen edge-on reads as layers: with the thickness
