@@ -121,8 +121,8 @@ Two faces from one family, bundled with the program:
 
 | Face | Use |
 |---|---|
-| B612 Regular and Bold | All text. B612 was designed for aircraft cockpit displays and stays legible at small sizes. |
-| B612 Mono Regular | Numbers that change while the player watches (distance, time, speed, angles), so that digits do not shift sideways. |
+| B612 Regular and Bold | All text, and every number that stands still while the player reads it: the sheet's size and weight, the value next to a slider, the numbers of a finished flight. B612 was designed for aircraft cockpit displays and stays legible at small sizes. |
+| B612 Mono Regular | Only numbers that change by themselves while the player watches: speed, height, distance and time during a flight or a replay. Digits of equal width keep such a number from shifting sideways. A number the player changes with a slider is not one of them: it moves only with the hand. |
 
 Licence: SIL Open Font License 1.1, which allows bundling in a commercial program. The licence text and the copyright notice ("The B612 Project Authors") ship with the font files. "B612" is a trademark of the Eclipse Foundation, so the program names the font only in its credits. Sources: the [font's repository](https://github.com/polarsys/b612) and the [Eclipse project page](https://projects.eclipse.org/node/15845), checked 2026-12-09. The files come from that repository, with its `OFL.txt` next to them.
 
