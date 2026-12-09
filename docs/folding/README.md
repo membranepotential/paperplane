@@ -86,6 +86,24 @@ FoldProgram ──fold()──▶ Packet ──shape()──▶ PlaneGeometry �
 
 Undo removes the last step and runs the pipeline again. No undo stack exists.
 
+**Numbers are checked at the boundary.** (Added 2026-12-09: a file with a sheet of width 0 made the program stop with a panic.) A fold program comes from a file or from the fold screen, so every number in it can be wrong. No function of the fold engine panics on any input; a wrong number gives an error that says what is wrong.
+
+| Where | What is checked | Error |
+|---|---|---|
+| `parse_program` (reading a file) | The whole program, before anything is folded: the paper is in range; every point of the paper lies on the sheet; every free point and every angle is a finite number; at most 1000 steps, hinges and bends. | `ParseError::Syntax` for a text that is no fold program, `ParseError::Invalid(ProgramError)` for a number out of range |
+| `Packet::unfolded` and `fold` | The paper. | `PaperError` |
+| `resolve_line` (every fold step, crease step, bend and the orientation axis) | The numbers of the line construction. | `FoldError::LineUndefined` |
+| `shape` | Hinge and bend angles lie between 0° and 180°. | `HingeAngleOutOfRange`, `BendAngleOutOfRange` |
+
+The paper must fit real paper. The fixed tolerances of the engine (a nanometre for lengths) assume sheets of this size:
+
+| Property | Allowed |
+|---|---|
+| Each side of the sheet | 20 mm to 2 m |
+| Paper weight | 10 to 2000 g/m² |
+| Thickness | 0.01 to 5 mm |
+| Point of a `Free` line | at most 10 km from the origin of the packet |
+
 ## D7: Fold lines are defined by landmarks
 
 Instructions say "fold the corner to the centre line", not "fold along the line through (0.031, 0.112)". A `LineSpec` stores the construction, not the coordinates:

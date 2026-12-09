@@ -58,7 +58,7 @@ fn opening_a_fold_fully_lays_the_sheet_flat_again() {
 
 #[test]
 fn the_default_orientation_matches_the_flat_sheet_fixture() {
-    let plane = shape(&Packet::unfolded(Paper::A4_80), &Shape::default()).unwrap();
+    let plane = shape(&Packet::unfolded(Paper::A4_80).unwrap(), &Shape::default()).unwrap();
     let fixture = fixtures::flat_sheet();
     let (ours, theirs) = (&plane.panels()[0], &fixture.panels()[0]);
     assert!(ours.normal().distance(theirs.normal()) < 1e-12);
@@ -192,7 +192,7 @@ fn bend(line: LineSpec, degrees: f64) -> Bend {
 fn a_bend_tilts_the_edge() {
     // The strip below y = 0.02 is bent up by 10°.
     let strip = Shape { bends: vec![bend(free(0.0, 0.02, 180.0), 10.0)], ..Shape::default() };
-    let plane = shape(&Packet::unfolded(Paper::A4_80), &strip).unwrap();
+    let plane = shape(&Packet::unfolded(Paper::A4_80).unwrap(), &strip).unwrap();
     assert_eq!(plane.panels().len(), 2);
     let tilts: Vec<f64> = plane.panels().iter().map(|p| p.normal().angle_between(DVec3::Y).to_degrees()).collect();
     assert!(tilts.iter().any(|t| t.abs() < 1e-9) && tilts.iter().any(|t| (t - 10.0).abs() < 1e-9));

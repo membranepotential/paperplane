@@ -179,9 +179,11 @@ impl PlaneGeometry {
     }
 
     /// What the edge from corner `edge` to the next corner of `panel` is.
+    /// Corners are counted around the panel, so corner `n` of a panel with
+    /// `n` corners is corner 0 again.
     pub fn edge_kind(&self, panel: &Panel, edge: usize) -> EdgeKind {
         let points = panel.paper_points();
-        let (a, b) = (points[edge], points[(edge + 1) % points.len()]);
+        let (a, b) = (points[edge % points.len()], points[(edge % points.len() + 1) % points.len()]);
         if self.paper.on_sheet_edge(a, b) { EdgeKind::SheetEdge } else { EdgeKind::Crease }
     }
 }

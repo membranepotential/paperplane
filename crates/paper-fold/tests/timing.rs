@@ -24,7 +24,7 @@ impl Lcg {
 /// Folds free lines through the packet until `steps` of them were legal.
 fn random_packet(seed: u64, steps: usize) -> (Vec<Step>, Packet) {
     let mut rng = Lcg(seed);
-    let mut packet = Packet::unfolded(Paper::A4_80);
+    let mut packet = Packet::unfolded(Paper::A4_80).unwrap();
     let mut done = Vec::new();
     let mut tries = 0;
     while done.len() < steps && tries < steps * 20 {
@@ -78,7 +78,8 @@ fn long_programs_fold_and_shape_fast() {
     for seed in [9, 10, 11] {
         let (steps, packet) = random_packet(seed, 30);
         let start = Instant::now();
-        let again = steps.iter().try_fold(Packet::unfolded(Paper::A4_80), |packet, step| fold_step(&packet, step));
+        let again =
+            steps.iter().try_fold(Packet::unfolded(Paper::A4_80).unwrap(), |packet, step| fold_step(&packet, step));
         let folding = start.elapsed();
         assert_eq!(again.as_ref(), Ok(&packet));
         let start = Instant::now();

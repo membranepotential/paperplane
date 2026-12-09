@@ -7,7 +7,7 @@ use crate::split::{
     Bounds, Part, choose, cut, flap_groups, lies_on, require_a_fold, require_paper_on_both_sides, settle, shared_edge,
 };
 use crate::stack::{edge_lines, overlap};
-use crate::{Direction, FoldProgram, LineSpec, Paper, PaperPoint, PlaneGeometry, ShapeError, Step, shape};
+use crate::{Direction, FoldProgram, LineSpec, Paper, PaperError, PaperPoint, PlaneGeometry, ShapeError, Step, shape};
 
 /// A region of the sheet that is never bent.
 #[derive(Debug, Clone, PartialEq)]
@@ -57,6 +57,9 @@ pub struct Crease {
 /// Why a fold step is impossible (decision D8).
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum FoldError {
+    /// The construction of the line gives no line: two points of it
+    /// coincide or lie off the sheet, the two edges of an `EdgeOnto` are the
+    /// same line, or a free line has a point or direction out of range.
     #[error("the fold line is not defined: its points coincide or lie off the paper")]
     LineUndefined,
     #[error("the fold line does not cross the paper")]
@@ -73,12 +76,15 @@ pub enum FoldError {
     TooThick { layers: usize },
 }
 
-/// A fold program failed at one of its steps.
+/// Why a fold program cannot be folded.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
-#[error("step {step}: {error}")]
-pub struct FoldFailure {
-    pub step: usize,
-    pub error: FoldError,
+pub enum FoldFailure {
+    /// The sheet itself is out of range, so no step was tried.
+    #[error("the paper: {0}")]
+    Paper(#[from] PaperError),
+    /// The step at this position in [`FoldProgram::steps`] is impossible.
+    #[error("step {step}: {error}")]
+    Step { step: usize, error: FoldError },
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -116,10 +122,11 @@ pub struct Packet {
 const MIN_FLAP_WIDTH_IN_RADII: f64 = 3.0;
 
 impl Packet {
-    /// The unfolded sheet.
-    pub fn unfolded(paper: Paper) -> Self {
+    /// The unfolded sheet. Refuses a paper that fails [`Paper::validate`].
+    pub fn unfolded(paper: Paper) -> Result<Self, PaperError> {
+        paper.validate()?;
         let facets = vec![Facet { outline: paper.outline(), placement: Isometry2::IDENTITY, moved_by: Vec::new() }];
-        Packet { paper, facets, steps: Vec::new() }
+        Ok(Packet { paper, facets, steps: Vec::new() })
     }
 
     pub fn paper(&self) -> &Paper {
@@ -198,6 +205,7 @@ impl Packet {
 /// Turns a line construction into a directed line on the packet. The paper on
 /// its left is the part that moves.
 pub fn resolve_line(packet: &Packet, line: &LineSpec) -> Result<Line2, FoldError> {
+    line.validate(&packet.paper).map_err(|_| FoldError::LineUndefined)?;
     let locate = |point: PaperPoint| packet.locate(point).ok_or(FoldError::LineUndefined);
     match *line {
         LineSpec::Through(a, b) => Line2::through(locate(a)?, locate(b)?).ok_or(FoldError::LineUndefined),
@@ -269,8 +277,8 @@ pub fn fold_step(packet: &Packet, step: &Step) -> Result<Packet, FoldError> {
 
 /// Applies all steps of a program to the unfolded sheet.
 pub fn fold(program: &FoldProgram) -> Result<Packet, FoldFailure> {
-    program.steps.iter().enumerate().try_fold(Packet::unfolded(program.paper), |packet, (step, s)| {
-        fold_step(&packet, s).map_err(|error| FoldFailure { step, error })
+    program.steps.iter().enumerate().try_fold(Packet::unfolded(program.paper)?, |packet, (step, s)| {
+        fold_step(&packet, s).map_err(|error| FoldFailure::Step { step, error })
     })
 }
 

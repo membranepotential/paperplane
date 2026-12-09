@@ -1,0 +1,25 @@
+// Refused on purpose: a free line through a point too far away to compute with, after a slanted fold.
+// Expected: the text is refused when it is read (Step(step: 1)).
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        Fold(
+            line: Free(point: (0.1, 0.1), direction: 30.0),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(point: (1.5e308, 0.0), direction: 90.0),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

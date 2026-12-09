@@ -6,6 +6,8 @@
 //   counted), `symmetric` says whether the shaped plane is a mirror image of
 //   itself, `centre_of_mass` is the range in which the centre of mass lies,
 //   as a fraction of the plane's length from the nose.
+// - `ParseFails`: the text is refused when it is read: it is not a fold
+//   program, or a number in it is out of range.
 // - `FoldFails`: the fold refuses the step with this index and this error.
 // - `ShapeFails`: the program folds, the shape is refused with this error.
 //
@@ -277,5 +279,65 @@
         about: "The classic dart with each EdgeOnto's moving points swapped.",
         expect: Builds(folds: 7, symmetric: true, centre_of_mass: (0.51, 0.57)),
         defect: Some(EdgeOntoPointOrder),
+    ),
+    (
+        file: "tests/corpus/refuse_sheet_width_zero.ron",
+        about: "A sheet without width.",
+        expect: ParseFails(PaperSize),
+    ),
+    (
+        file: "tests/corpus/refuse_sheet_height_not_a_number.ron",
+        about: "A sheet whose height is not a number.",
+        expect: ParseFails(PaperSize),
+    ),
+    (
+        file: "tests/corpus/refuse_sheet_width_infinite.ron",
+        about: "A sheet of infinite width.",
+        expect: ParseFails(PaperSize),
+    ),
+    (
+        file: "tests/corpus/refuse_sheet_width_tiny.ron",
+        about: "A sheet far narrower than any paper.",
+        expect: ParseFails(PaperSize),
+    ),
+    (
+        file: "tests/corpus/refuse_sheet_too_large.ron",
+        about: "A sheet of 5 m height.",
+        expect: ParseFails(PaperSize),
+    ),
+    (
+        file: "tests/corpus/refuse_paper_too_heavy.ron",
+        about: "Paper of 5 kg/m².",
+        expect: ParseFails(PaperWeight),
+    ),
+    (
+        file: "tests/corpus/refuse_paper_weight_negative.ron",
+        about: "A paper weight below zero, which the number type refuses.",
+        expect: ParseFails(Syntax),
+    ),
+    (
+        file: "tests/corpus/refuse_paper_too_thin.ron",
+        about: "Paper of a tenth of a micrometre.",
+        expect: ParseFails(PaperThickness),
+    ),
+    (
+        file: "tests/corpus/refuse_point_off_sheet.ron",
+        about: "A fold line through a point beside the sheet.",
+        expect: ParseFails(Step(step: 1)),
+    ),
+    (
+        file: "tests/corpus/refuse_free_point_far_away.ron",
+        about: "A free line through a point too far away to compute with, after a slanted fold.",
+        expect: ParseFails(Step(step: 1)),
+    ),
+    (
+        file: "tests/corpus/refuse_bend_point_not_a_number.ron",
+        about: "A bend along a free line through a point that is not a number.",
+        expect: ParseFails(Bend(bend: 0)),
+    ),
+    (
+        file: "tests/corpus/refuse_not_a_program.ron",
+        about: "The text is cut off in the middle of a step.",
+        expect: ParseFails(Syntax),
     ),
 ]

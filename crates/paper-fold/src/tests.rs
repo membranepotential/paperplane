@@ -121,7 +121,7 @@ impl Recipe {
 /// program of legal steps and the packet after each of them.
 fn legal_sequence(recipes: &[Recipe]) -> (FoldProgram, Vec<Packet>) {
     let paper = Paper::A4_80;
-    let mut packets = vec![Packet::unfolded(paper)];
+    let mut packets = vec![Packet::unfolded(paper).unwrap()];
     let mut steps = Vec::new();
     for recipe in recipes {
         let current = packets.last().expect("starts with the sheet");
@@ -207,7 +207,7 @@ fn the_dart_preset_matches_the_dart_fixture() {
 fn a_partial_flap_would_tear() {
     // Fold a strip up along the bottom, then cut both layers with a line
     // across it and try to move only the strip's part on the left.
-    let sheet = Packet::unfolded(Paper::A4_80);
+    let sheet = Packet::unfolded(Paper::A4_80).unwrap();
     let strip = Step::Fold {
         line: LineSpec::Free { point: DVec2::new(0.0, 0.1), direction: Angle::from_degrees(180.0) },
         direction: Direction::Valley,

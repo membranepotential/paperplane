@@ -1,6 +1,8 @@
 //! The fold program corpus: every preset and every program in
 //! `tests/corpus/` runs through `parse_program`, `fold` and `shape`, and is
-//! checked against its entry in `tests/corpus/manifest.ron`.
+//! checked against its entry in `tests/corpus/manifest.ron`. A program must
+//! never make the engine panic; one that cannot be built must be refused
+//! with the error its entry names.
 //!
 //! An entry with a `defect` names a known defect of the engine that makes
 //! the program fail its (correct) expectation today. Such entries are
@@ -13,7 +15,10 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use paper_fold::{FoldError, FoldProgram, PlaneGeometry, ShapeError, Step, fold, parse_program, shape};
+use paper_fold::{
+    FoldError, FoldFailure, FoldProgram, PaperError, ParseError, PlaneGeometry, ProgramError, ShapeError, Step, fold,
+    parse_program, shape,
+};
 use paper_geom::DVec3;
 use serde::Deserialize;
 
@@ -50,6 +55,8 @@ enum Expectation {
         /// range of fractions of the plane's length from the nose.
         centre_of_mass: (f64, f64),
     },
+    /// The text is refused when it is read, before anything is folded.
+    ParseFails(ExpectedParseError),
     /// The fold refuses the step at this position.
     FoldFails { step: usize, error: ExpectedFoldError },
     /// The program folds, but the shape is refused.
@@ -75,6 +82,51 @@ enum Defect {
     /// `LineMissesPaper`, even when the chosen flaps lie on one side of it
     /// and the rest on the other, as when a fold is opened again.
     FoldAlongOutline,
+}
+
+/// What [`parse_program`] finds wrong with a text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+enum ExpectedParseError {
+    /// Not RON, not of the shape of a fold program, or a number that its
+    /// type refuses, such as a paper weight below zero.
+    Syntax,
+    PaperSize,
+    PaperWeight,
+    PaperThickness,
+    TooLong,
+    /// A point of the step's line lies off the sheet or is not finite.
+    Step {
+        step: usize,
+    },
+    HingeAngle {
+        step: usize,
+    },
+    Bend {
+        bend: usize,
+    },
+    BendAngle {
+        bend: usize,
+    },
+    Orientation,
+}
+
+impl From<&ParseError> for ExpectedParseError {
+    fn from(error: &ParseError) -> Self {
+        match *error {
+            ParseError::Syntax(_) => ExpectedParseError::Syntax,
+            ParseError::Invalid(ProgramError::Paper(PaperError::Size { .. })) => ExpectedParseError::PaperSize,
+            ParseError::Invalid(ProgramError::Paper(PaperError::Grammage { .. })) => ExpectedParseError::PaperWeight,
+            ParseError::Invalid(ProgramError::Paper(PaperError::Thickness { .. })) => {
+                ExpectedParseError::PaperThickness
+            }
+            ParseError::Invalid(ProgramError::TooLong { .. }) => ExpectedParseError::TooLong,
+            ParseError::Invalid(ProgramError::Step { step, .. }) => ExpectedParseError::Step { step },
+            ParseError::Invalid(ProgramError::HingeAngle { step }) => ExpectedParseError::HingeAngle { step },
+            ParseError::Invalid(ProgramError::Bend { bend, .. }) => ExpectedParseError::Bend { bend },
+            ParseError::Invalid(ProgramError::BendAngle { bend }) => ExpectedParseError::BendAngle { bend },
+            ParseError::Invalid(ProgramError::Orientation(_)) => ExpectedParseError::Orientation,
+        }
+    }
 }
 
 /// Mirrors [`FoldError`], which has no `Deserialize`.
@@ -218,12 +270,23 @@ fn every_program_meets_its_expectation() {
 /// Runs one program and compares it with its expectation.
 fn check(path: &Path, expect: &Expectation) -> Result<(), String> {
     let text = std::fs::read_to_string(path).map_err(|error| format!("cannot read: {error}"))?;
-    let program = parse_program(&text).map_err(|error| format!("does not parse: {error}"))?;
+    let parsed = parse_program(&text);
+    if let Expectation::ParseFails(expected) = expect {
+        return match parsed {
+            Ok(_) => Err(format!("parses, but should be refused with {expected:?}")),
+            Err(error) if ExpectedParseError::from(&error) == *expected => Ok(()),
+            Err(error) => Err(format!("refused with \"{error}\", expected {expected:?}")),
+        };
+    }
+    let program = parsed.map_err(|error| format!("does not parse: {error}"))?;
     let folded = fold(&program);
     match expect {
+        Expectation::ParseFails(_) => Ok(()),
         Expectation::FoldFails { step, error } => match folded {
             Ok(_) => Err(format!("folds, but step {step} should fail with {error:?}")),
-            Err(failure) if failure.step == *step && failure.error == FoldError::from(*error) => Ok(()),
+            Err(FoldFailure::Step { step: at, error: actual }) if at == *step && actual == FoldError::from(*error) => {
+                Ok(())
+            }
             Err(failure) => Err(format!("{failure:?}, expected step {step} to fail with {error:?}")),
         },
         Expectation::ShapeFails(error) => {

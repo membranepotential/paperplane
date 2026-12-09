@@ -1,6 +1,6 @@
 //! Preset planes: fold programs stored as RON files in `presets/`.
 
-use crate::FoldProgram;
+use crate::{FoldProgram, ProgramError};
 
 /// A plane that ships with the game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,9 +31,24 @@ impl Preset {
     }
 }
 
-/// Reads a fold program from its RON text, the format of preset and save files.
-pub fn parse_program(text: &str) -> Result<FoldProgram, ron::error::SpannedError> {
-    ron::from_str(text)
+/// Why a text is not a fold program.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum ParseError {
+    /// The text is not RON, or not of the shape of a fold program. The error
+    /// names the line and column.
+    #[error("{0}")]
+    Syntax(#[from] ron::error::SpannedError),
+    /// The text reads as a fold program, but a number in it is out of range.
+    #[error("{0}")]
+    Invalid(#[from] ProgramError),
+}
+
+/// Reads a fold program from its RON text, the format of preset and save
+/// files, and checks it with [`FoldProgram::validate`].
+pub fn parse_program(text: &str) -> Result<FoldProgram, ParseError> {
+    let program: FoldProgram = ron::from_str(text)?;
+    program.validate()?;
+    Ok(program)
 }
 
 #[cfg(test)]

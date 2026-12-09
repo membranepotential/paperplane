@@ -29,9 +29,10 @@ pub use packet::{
     BuildError, Crease, CreaseKind, Facet, Flap, FoldError, FoldFailure, Packet, build, flaps, fold, fold_step,
     resolve_line,
 };
-pub use paper::{Paper, SheetSize};
-pub use preset::{Preset, parse_program};
+pub use paper::{Paper, PaperError, SheetSize};
+pub use preset::{ParseError, Preset, parse_program};
 pub use program::{
-    Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LineSpec, Orientation, PaperPoint, Shape, Step, Up,
+    Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LineError, LineSpec, MAX_FREE_DISTANCE, Orientation,
+    PaperPoint, ProgramError, Shape, Step, Up,
 };
 pub use shape::{ShapeError, shape};

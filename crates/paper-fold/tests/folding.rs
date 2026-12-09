@@ -2,8 +2,9 @@
 //! per fold rule.
 
 use paper_fold::{
-    CreaseKind, Direction, FlapChoice, FoldError, LineSpec, Packet, Paper, PaperPoint, SheetSize, Step, flaps,
-    fold_step, resolve_line,
+    CreaseKind, Direction, FlapChoice, FoldError, FoldFailure, FoldProgram, HingeAngle, LineSpec, Packet, Paper,
+    PaperError, PaperPoint, ParseError, ProgramError, Shape, ShapeError, SheetSize, Step, flaps, fold_step,
+    parse_program, resolve_line, shape,
 };
 use paper_geom::{Angle, DVec2, Grammage, Side, Thickness};
 
@@ -26,7 +27,7 @@ fn fold(line: LineSpec, direction: Direction, flaps: FlapChoice) -> Step {
 /// The sheet folded in half: the left half lies face down on the right half.
 fn folded_in_half() -> Packet {
     let half = fold(free(W / 2.0, 0.0, 90.0), Direction::Valley, FlapChoice::All);
-    fold_step(&Packet::unfolded(Paper::A4_80), &half).unwrap()
+    fold_step(&Packet::unfolded(Paper::A4_80).unwrap(), &half).unwrap()
 }
 
 #[test]
@@ -46,7 +47,7 @@ fn a_valley_fold_puts_the_flap_face_down_on_top() {
 #[test]
 fn a_mountain_fold_puts_the_flap_underneath() {
     let half = fold(free(W / 2.0, 0.0, 90.0), Direction::Mountain, FlapChoice::All);
-    let packet = fold_step(&Packet::unfolded(Paper::A4_80), &half).unwrap();
+    let packet = fold_step(&Packet::unfolded(Paper::A4_80).unwrap(), &half).unwrap();
     assert_eq!(packet.facets()[0].moved_by, [0]);
     assert_eq!(packet.creases()[0].kind, CreaseKind::Mountain);
 }
@@ -64,7 +65,7 @@ fn a_line_parallel_to_a_fold_has_one_flap_per_layer() {
 
 #[test]
 fn point_onto_moves_the_point_onto_the_target() {
-    let packet = Packet::unfolded(Paper::A4_80);
+    let packet = Packet::unfolded(Paper::A4_80).unwrap();
     let line = resolve_line(&packet, &LineSpec::PointOnto { moving: at(0.0, H), target: at(W, 0.0) }).unwrap();
     assert_eq!(line.side(DVec2::new(0.0, H)), Side::Left);
     assert!(line.reflect(DVec2::new(0.0, H)).distance(DVec2::new(W, 0.0)) < 1e-12);
@@ -72,7 +73,7 @@ fn point_onto_moves_the_point_onto_the_target() {
 
 #[test]
 fn edge_onto_lays_the_top_edge_on_the_centre_line() {
-    let packet = Packet::unfolded(Paper::A4_80);
+    let packet = Packet::unfolded(Paper::A4_80).unwrap();
     let nose = at(W / 2.0, H);
     let spec = LineSpec::EdgeOnto { moving: (nose, at(0.0, H)), target: (nose, at(W / 2.0, 0.0)) };
     let line = resolve_line(&packet, &spec).unwrap();
@@ -83,7 +84,7 @@ fn edge_onto_lays_the_top_edge_on_the_centre_line() {
 
 #[test]
 fn edge_onto_a_parallel_edge_folds_halfway() {
-    let packet = Packet::unfolded(Paper::A4_80);
+    let packet = Packet::unfolded(Paper::A4_80).unwrap();
     let spec = LineSpec::EdgeOnto { moving: (at(0.0, 0.0), at(W, 0.0)), target: (at(0.0, H), at(W, H)) };
     let line = resolve_line(&packet, &spec).unwrap();
     assert!((line.point().y - H / 2.0).abs() < 1e-12);
@@ -92,7 +93,7 @@ fn edge_onto_a_parallel_edge_folds_halfway() {
 
 #[test]
 fn a_crease_leaves_a_guide_and_nothing_else() {
-    let sheet = Packet::unfolded(Paper::A4_80);
+    let sheet = Packet::unfolded(Paper::A4_80).unwrap();
     let packet = fold_step(&sheet, &Step::Crease(LineSpec::Through(at(W / 2.0, 0.0), at(W / 2.0, H)))).unwrap();
     assert_eq!(packet.facets(), sheet.facets());
     let creases = packet.creases();
@@ -108,7 +109,7 @@ fn a_crease_leaves_a_guide_and_nothing_else() {
 
 #[test]
 fn rule_the_line_must_be_defined() {
-    let packet = Packet::unfolded(Paper::A4_80);
+    let packet = Packet::unfolded(Paper::A4_80).unwrap();
     let same_point = fold(LineSpec::Through(at(0.1, 0.1), at(0.1, 0.1)), Direction::Valley, FlapChoice::All);
     assert_eq!(fold_step(&packet, &same_point), Err(FoldError::LineUndefined));
     let off_sheet = fold(LineSpec::Through(at(0.1, 0.1), at(0.5, 0.1)), Direction::Valley, FlapChoice::All);
@@ -117,7 +118,7 @@ fn rule_the_line_must_be_defined() {
 
 #[test]
 fn rule_the_line_must_cross_the_paper() {
-    let packet = Packet::unfolded(Paper::A4_80);
+    let packet = Packet::unfolded(Paper::A4_80).unwrap();
     let outside = fold(free(0.5, 0.5, 90.0), Direction::Valley, FlapChoice::All);
     assert_eq!(fold_step(&packet, &outside), Err(FoldError::LineMissesPaper));
     // Along the sheet's edge with all paper on the moving side: that would
@@ -154,14 +155,14 @@ fn rule_the_flap_must_not_be_blocked() {
 fn rule_the_fold_must_not_be_too_thick() {
     let cardboard =
         Paper { size: SheetSize::A4, grammage: Grammage::from_gsm(400.0), thickness: Thickness::from_mm(2.0) };
-    let packet = Packet::unfolded(cardboard);
+    let packet = Packet::unfolded(cardboard).unwrap();
     // Folding up a strip along the bottom edge; the strip is on the left of
     // a line that points in -x.
     let strip = |width: f64| fold(free(0.0, width, 180.0), Direction::Valley, FlapChoice::All);
     assert_eq!(fold_step(&packet, &strip(0.005)), Err(FoldError::TooThick { layers: 1 }));
     assert!(fold_step(&packet, &strip(0.007)).is_ok());
     // Thin paper folds the narrow strip.
-    assert!(fold_step(&Packet::unfolded(Paper::A4_80), &strip(0.005)).is_ok());
+    assert!(fold_step(&Packet::unfolded(Paper::A4_80).unwrap(), &strip(0.005)).is_ok());
 }
 
 /// The tear rule cannot be broken by whole flaps; its test is in the crate,
@@ -171,4 +172,56 @@ fn whole_flaps_never_tear() {
     let packet = folded_in_half();
     let across = fold(free(0.0, 0.1, 0.0), Direction::Valley, FlapChoice::All);
     assert!(fold_step(&packet, &across).is_ok());
+}
+
+#[test]
+fn numbers_out_of_range_are_refused() {
+    // A free line through a point too far away to compute with, after a
+    // slanted fold that turned the facets.
+    let slanted = fold_step(
+        &Packet::unfolded(Paper::A4_80).unwrap(),
+        &fold(free(0.1, 0.1, 30.0), Direction::Valley, FlapChoice::All),
+    )
+    .unwrap();
+    for point in [DVec2::new(1.5e308, 0.0), DVec2::NAN, DVec2::new(f64::INFINITY, 0.0), DVec2::new(1e5, 0.0)] {
+        let line = LineSpec::Free { point, direction: Angle::from_degrees(90.0) };
+        assert_eq!(resolve_line(&slanted, &line), Err(FoldError::LineUndefined), "{point}");
+        let step = fold(line, Direction::Valley, FlapChoice::All);
+        assert_eq!(fold_step(&slanted, &step), Err(FoldError::LineUndefined), "{point}");
+    }
+    let no_direction = LineSpec::Free { point: DVec2::ZERO, direction: Angle::from_radians(f64::NAN) };
+    assert_eq!(resolve_line(&slanted, &no_direction), Err(FoldError::LineUndefined));
+    let beside = LineSpec::Through(at(0.0, 0.1), at(0.5, 0.1));
+    assert_eq!(resolve_line(&slanted, &beside), Err(FoldError::LineUndefined));
+
+    // A sheet without a size.
+    for width in [0.0, -1.0, 1e-30, f64::NAN, f64::INFINITY] {
+        let paper = Paper { size: SheetSize { width, height: H }, ..Paper::A4_80 };
+        assert!(matches!(Packet::unfolded(paper), Err(PaperError::Size { .. })), "{width}");
+        let program = FoldProgram { paper, steps: Vec::new(), shape: Shape::default() };
+        assert!(matches!(paper_fold::fold(&program), Err(FoldFailure::Paper(PaperError::Size { .. }))), "{width}");
+        assert!(matches!(program.validate(), Err(ProgramError::Paper(PaperError::Size { .. }))), "{width}");
+    }
+
+    // An angle that is not a number.
+    let nan = HingeAngle { step: 0, angle: Angle::from_radians(f64::NAN) };
+    let opened = Shape { hinges: vec![nan], ..Shape::default() };
+    assert_eq!(shape(&folded_in_half(), &opened), Err(ShapeError::HingeAngleOutOfRange { step: 0 }));
+}
+
+#[test]
+fn a_text_that_is_no_fold_program_is_refused() {
+    assert!(matches!(parse_program(""), Err(ParseError::Syntax(_))));
+    assert!(matches!(parse_program("(paper: 3)"), Err(ParseError::Syntax(_))));
+    let sheet = |size: &str| {
+        format!("(paper: (size: {size}, grammage: 80.0, thickness: 0.1), steps: [], shape: (hinges: [], bends: []))")
+    };
+    assert!(parse_program(&sheet("(width: 0.21, height: 0.297)")).is_ok());
+    for size in ["(width: 0.0, height: 0.297)", "(width: 0.21, height: NaN)", "(width: inf, height: 0.297)"] {
+        let error = parse_program(&sheet(size)).unwrap_err();
+        assert!(matches!(error, ParseError::Invalid(ProgramError::Paper(PaperError::Size { .. }))), "{size}: {error}");
+    }
+    // The message says what is allowed.
+    let message = parse_program(&sheet("(width: 0.0, height: 0.297)")).unwrap_err().to_string();
+    assert_eq!(message, "the paper: a sheet of 0 m by 0.297 m: each side must be between 0.02 m and 2 m");
 }
