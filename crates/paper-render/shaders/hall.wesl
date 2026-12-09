@@ -2,12 +2,28 @@
 // glulam arches, skylights and a window at the far end. All patterns are
 // procedural, in world coordinates.
 
+import package::constants::{
+    HALL_END,
+    HALL_HALF_WIDTH,
+    HALL_RIDGE_HEIGHT,
+    HALL_START,
+    MATERIAL_BEAM,
+    MATERIAL_CEILING,
+    MATERIAL_FLOOR,
+    MATERIAL_SKYLIGHT,
+    MATERIAL_WALL,
+    MATERIAL_WINDOW
+};
+import package::frame::frame;
+import package::light::{SKYLIGHT_LINE, SUN_COLOUR, ambient, apply_haze, skylight, sun_visibility};
+import package::noise::{detail_fade, fbm, hash2};
+
 struct VertexIn {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) tangent: vec3<f32>,
     @location(3) material: f32,
-};
+}
 
 struct VertexOut {
     @builtin(position) clip: vec4<f32>,
@@ -15,7 +31,7 @@ struct VertexOut {
     @location(1) normal: vec3<f32>,
     @location(2) tangent: vec3<f32>,
     @location(3) material: f32,
-};
+}
 
 @vertex
 fn vs_main(in: VertexIn) -> VertexOut {
@@ -49,9 +65,17 @@ fn grid_line(x: f32, period: f32, width: f32, blur: f32) -> f32 {
 }
 
 // Wood with grain along `along` and boards across `across`, both in metres.
-fn boards(along: f32, across: f32, board_width: f32, base: vec3<f32>, along_blur: f32, across_blur: f32) -> vec3<f32> {
+fn boards(
+    along: f32,
+    across: f32,
+    board_width: f32,
+    base: vec3<f32>,
+    along_blur: f32,
+    across_blur: f32,
+) -> vec3<f32> {
     // Each board has its own tone; far away the tones average out.
-    let tone = (hash2(vec2<i32>(i32(floor(across / board_width)), 7)) - 0.5) * detail_fade(board_width, across_blur);
+    let tone = (hash2(vec2<i32>(i32(floor(across / board_width)), 7)) - 0.5)
+        * detail_fade(board_width, across_blur);
     let grain = fbm(vec2<f32>(along * 2.5 + tone * 40.0, across * 45.0));
     let streaks = detail_fade(0.03, max(along_blur, across_blur));
     let wood = base * (1.0 + 0.15 * tone) * (0.94 + 0.12 * grain * streaks);
@@ -63,26 +87,26 @@ fn boards(along: f32, across: f32, board_width: f32, base: vec3<f32>, along_blur
 // and the throw line at 0 in the accent colour.
 fn floor_marks(world: vec3<f32>, blur: vec3<f32>, base: vec3<f32>) -> vec3<f32> {
     let metre = round(world.x);
-    if (metre < 0.0 || metre > HALL_END - 2.0) {
+    if metre < 0.0 || metre > HALL_END - 2.0 {
         return base;
     }
     let index = i32(metre);
     var width = 0.015;
     var reach = 1.5;
-    if (index % 10 == 0) {
+    if index % 10 == 0 {
         width = 0.05;
         reach = HALL_HALF_WIDTH - 1.0;
-    } else if (index % 5 == 0) {
+    } else if index % 5 == 0 {
         width = 0.03;
         reach = 4.0;
     }
     let across = 1.0 - smoothstep(reach - blur.z, reach + blur.z, abs(world.z));
     let coverage = grid_line(world.x, 1.0, width, blur.x) * across;
     var inlay = mix(base, WALNUT, 0.7);
-    if (index % 5 == 0) {
+    if index % 5 == 0 {
         inlay = WALNUT;
     }
-    if (index == 0) {
+    if index == 0 {
         inlay = ACCENT;
     }
     return mix(base, inlay, coverage);
@@ -100,7 +124,10 @@ fn parquet(world: vec3<f32>, blur: vec3<f32>) -> vec3<f32> {
     let tone_fade = detail_fade(plank_width, max(blur.x, blur.z));
     var wood = mix(OAK_DARK, OAK_LIGHT, 0.6 + 0.4 * (tone - 0.5) * tone_fade);
     wood = wood * (0.9 + 0.2 * grain * detail_fade(0.02, max(blur.x, blur.z)));
-    let seams = max(grid_line(world.z, plank_width, 0.0015, blur.z), grid_line(along, plank_length, 0.0015, blur.x));
+    let seams = max(
+            grid_line(world.z, plank_width, 0.0015, blur.z),
+            grid_line(along, plank_length, 0.0015, blur.x),
+        );
     wood = wood * (1.0 - 0.45 * seams);
     return floor_marks(world, blur, wood);
 }
@@ -135,39 +162,44 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     var emitted = vec3<f32>(0.0);
     var shine = 0.0;
     switch material {
-        case MATERIAL_FLOOR: {
+        case MATERIAL_FLOOR {
             albedo = parquet(in.world, blur);
             shine = 1.0;
         }
-        case MATERIAL_WALL: {
+        case MATERIAL_WALL {
             albedo = boards(along, across, 0.18, SPRUCE * 0.9, along_blur, across_blur);
         }
-        case MATERIAL_CEILING: {
+        case MATERIAL_CEILING {
             albedo = boards(along, across, 0.12, SPRUCE, along_blur, across_blur);
         }
-        case MATERIAL_BEAM: {
+        case MATERIAL_BEAM {
             // Glued laminations show as fine lines along the beam.
             let lamina = grid_line(across, 0.042, 0.003, across_blur);
             let grain = fbm(vec2<f32>(along * 2.0, across * 40.0));
-            albedo = GLULAM * (1.0 - 0.25 * lamina) * (0.92 + 0.16 * grain * detail_fade(0.03, along_blur));
+            albedo = GLULAM * (1.0 - 0.25 * lamina)
+                * (0.92 + 0.16 * grain * detail_fade(0.03, along_blur));
         }
-        case MATERIAL_SKYLIGHT: {
+        case MATERIAL_SKYLIGHT {
             albedo = vec3<f32>(0.0);
-            emitted = glazing(in.world.x, across, vec2<f32>(1.2, 1.3), vec2<f32>(blur.x, across_blur));
+            emitted = glazing(
+                    in.world.x,
+                    across,
+                    vec2<f32>(1.2, 1.3),
+                    vec2<f32>(blur.x, across_blur),
+                );
         }
-        case MATERIAL_WINDOW: {
+        case MATERIAL_WINDOW {
             albedo = vec3<f32>(0.0);
             emitted = glazing(in.world.z, in.world.y, vec2<f32>(1.8, 2.2), blur.zy) * 0.8;
         }
-        default: {
-            albedo = boards(along, across, 0.2, SPRUCE * 0.85, along_blur, across_blur);
-        }
+        default { albedo = boards(along, across, 0.2, SPRUCE * 0.85, along_blur, across_blur); }
     }
 
     let sun = frame.sun_direction.xyz;
     let n_dot_l = max(dot(normal, sun), 0.0);
     let direct = SUN_COLOUR * n_dot_l * sun_visibility(in.world + normal * 0.01, in.clip.xy);
-    let diffuse = albedo * (direct + (ambient(normal) + skylight(in.world, normal)) * corner_shade(in.world));
+    let diffuse = albedo
+        * (direct + (ambient(normal) + skylight(in.world, normal)) * corner_shade(in.world));
 
     // A faint sheen of the varnished floor toward the skylights.
     let to_eye = normalize(frame.camera_position.xyz - in.world);

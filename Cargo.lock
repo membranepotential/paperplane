@@ -2038,6 +2038,7 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "glam",
+ "naga",
  "paper-fold",
  "paper-geom",
  "png",
