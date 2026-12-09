@@ -1,0 +1,134 @@
+// Refused on purpose: a sheet of 2 m by 2 m, a tenth as thick as writing
+// paper, folded 13 times. The folds cut it into 4,440 facets, and every
+// further fold took a tenth of a second or more, because some loops of the
+// fold engine compared every facet with every other one. Step 11 would
+// cut the 1,510 facets of the packet into 2,858, above the 2,000 that a
+// packet can hold (`Packet::MAX_FACETS`).
+// Expected: TooManyFacets at step 11. Paper: 2 m square, 10 g/m².
+(
+    paper: (
+        size: (
+            width: 2.0,
+            height: 2.0,
+        ),
+        grammage: 10.0,
+        thickness: 0.01,
+    ),
+    steps: [
+        Fold(
+            line: Free(
+                point: (1.0, 1.0007),
+                direction: 97.0,
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(
+                point: (1.5461441777461555, 1.1068192074336354),
+                direction: 7.0,
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(
+                point: (1.6064310476829573, 0.5819728476411502),
+                direction: 97.0,
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(
+                point: (1.8831347454492593, 0.5874259778611111),
+                direction: 7.0,
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(
+                point: (1.9223840455271162, 0.31120506350576754),
+                direction: 97.0,
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(
+                point: (2.068146839968564, 0.31183381673324284),
+                direction: 7.0,
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(
+                point: (2.089568783333569, 0.16489468326314896),
+                direction: 97.0,
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(
+                point: (2.1721398186551393, 0.17502844299113204),
+                direction: 7.0,
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(
+                point: (2.1825175857476817, 0.10093866014978911),
+                direction: 97.0,
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(
+                point: (2.2360638626408744, 0.10672168711309798),
+                direction: 7.0,
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(
+                point: (2.2421353377021083, 0.06849315044580692),
+                direction: 97.0,
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(
+                point: (2.283730763255036, 0.07344080657871896),
+                direction: 7.0,
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(
+                point: (2.2927252972410823, 0.0531244576199967),
+                direction: 97.0,
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+        orientation: (
+            axis: Free(
+                point: (0.0, 0.0),
+                direction: 90.0,
+            ),
+            up: TowardViewer,
+        ),
+    ),
+)

@@ -5,8 +5,8 @@
 use std::sync::{Arc, OnceLock};
 
 use paper_fold::{
-    BuildError, FoldFailure, FoldProgram, LineSpec, Orientation, Packet, Paper, PlaneGeometry, Preset, Shape, Up,
-    fold_step, parse_program, shape,
+    BuildError, FoldFailure, FoldProgram, LineSpec, MirrorLine, Orientation, Packet, Paper, PlaneGeometry, Preset,
+    Shape, Up, fold_step, parse_program, shape,
 };
 use paper_geom::{Angle, DVec2};
 
@@ -59,7 +59,12 @@ impl Origin {
     pub fn program(self) -> FoldProgram {
         match self {
             Origin::Preset(preset) => preset.program(),
-            Origin::BlankSheet => FoldProgram { paper: Paper::A4_80, steps: Vec::new(), shape: Shape::default() },
+            Origin::BlankSheet => FoldProgram {
+                paper: Paper::A4_80,
+                steps: Vec::new(),
+                shape: Shape::default(),
+                mirror: MirrorLine::default(),
+            },
         }
     }
 }

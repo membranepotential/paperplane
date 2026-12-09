@@ -8,7 +8,7 @@ The foundation is built (milestone M0). Folding, flight and rendering are next, 
 
 | Document | Read it for |
 |---|---|
-| [Design decisions](#design-decisions) | The decision records D1 to D18, each kept with the topic it shapes. A change that departs from a decision updates the decision in the same commit, with reasons. |
+| [Design decisions](#design-decisions) | The decision records D1 to D19, each kept with the topic it shapes. A change that departs from a decision updates the decision in the same commit, with reasons. |
 | [architecture/](architecture/README.md) | Language, renderer, crates, data flow, conventions, tests, web build. |
 | [folding/](folding/README.md) | The plane model: fold steps, rules, layers, thickness, creases, preset planes. |
 | [flight/](flight/README.md) | The physics: mass, air forces, integration, validation. |
@@ -57,6 +57,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D16](ROADMAP.md#d16-contracts-first-and-one-owner-per-file) | Contracts first and one owner per file | [ROADMAP.md](ROADMAP.md) |
 | [D17](flight/README.md#d17-structural-stiffness-in-two-steps) | Structural stiffness in two steps | [flight/](flight/README.md) |
 | [D18](interface/README.md#d18-one-notebook-style-interface-for-all-screens) | One notebook-style interface for all screens | [interface/](interface/README.md) |
+| [D19](folding/README.md#d19-mirrored-folds-are-defined-on-the-sheet) | Mirrored folds are defined on the sheet | [folding/](folding/README.md) |
 
 ## Topics
 

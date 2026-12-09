@@ -1,10 +1,10 @@
 //! The fold program: everything the player decided. It is the only stored
 //! state of a plane (decision D6); everything else is computed from it.
 
-use paper_geom::{Angle, DVec2};
+use paper_geom::{Angle, DVec2, Line2};
 use serde::{Deserialize, Serialize};
 
-use crate::{Paper, PaperError};
+use crate::{Paper, PaperError, SheetSize};
 
 /// A point on the unfolded sheet, in paper coordinates (metres).
 ///
@@ -178,11 +178,51 @@ pub struct Shape {
     pub orientation: Orientation,
 }
 
+/// The line on the paper that the two halves of a plane mirror across
+/// (decision D19).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub enum MirrorLine {
+    /// The centre line of the sheet that runs along its longer side.
+    #[default]
+    LongCentreLine,
+    /// The line through two points of the paper: a crease that the player
+    /// chose.
+    Through(PaperPoint, PaperPoint),
+}
+
+impl MirrorLine {
+    fn is_long_centre_line(&self) -> bool {
+        *self == MirrorLine::LongCentreLine
+    }
+
+    /// The line on the unfolded sheet. `None` if its two points coincide.
+    pub fn on_paper(&self, paper: &Paper) -> Option<Line2> {
+        let SheetSize { width, height } = paper.size;
+        match *self {
+            MirrorLine::LongCentreLine if width > height => Line2::new(DVec2::new(0.0, height / 2.0), DVec2::X),
+            MirrorLine::LongCentreLine => Line2::new(DVec2::new(width / 2.0, 0.0), DVec2::Y),
+            MirrorLine::Through(PaperPoint(from), PaperPoint(to)) => Line2::through(from, to),
+        }
+    }
+}
+
+/// A fold program. A file without `mirror` has the long centre line of the
+/// sheet as its mirror line.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FoldProgram {
     pub paper: Paper,
     pub steps: Vec<Step>,
     pub shape: Shape,
+    #[serde(default, skip_serializing_if = "MirrorLine::is_long_centre_line")]
+    pub mirror: MirrorLine,
+}
+
+/// An edit names a step that the program does not have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("there is no step {step}: the program has {steps} steps")]
+pub struct NoSuchStep {
+    pub step: usize,
+    pub steps: usize,
 }
 
 /// Why a fold program is refused before any step is folded.
@@ -202,12 +242,18 @@ pub enum ProgramError {
     BendAngle { bend: usize },
     #[error("the axis of the plane: {0}")]
     Orientation(LineError),
+    #[error("the mirror line: {0}")]
+    MirrorLine(LineError),
+    #[error("the two points of the mirror line coincide")]
+    NoMirrorLine,
 }
 
 impl FoldProgram {
     /// The most steps, hinges and bends together that a program may have.
     /// Real planes need a few dozen; the limit keeps a damaged file from
-    /// keeping the engine busy for minutes.
+    /// keeping the engine busy for minutes. The number of facets that the
+    /// steps may cut the paper into has its own limit,
+    /// [`crate::Packet::MAX_FACETS`].
     pub const MAX_ITEMS: usize = 1000;
 
     /// Checks every number of the program: the paper is in range, every
@@ -236,6 +282,74 @@ impl FoldProgram {
                 return Err(ProgramError::BendAngle { bend });
             }
         }
-        self.shape.orientation.axis.validate(&self.paper).map_err(ProgramError::Orientation)
+        self.shape.orientation.axis.validate(&self.paper).map_err(ProgramError::Orientation)?;
+        if let MirrorLine::Through(from, to) = self.mirror {
+            LineSpec::Through(from, to).validate(&self.paper).map_err(ProgramError::MirrorLine)?;
+        }
+        self.mirror.on_paper(&self.paper).map(|_| ()).ok_or(ProgramError::NoMirrorLine)
+    }
+
+    /// Puts `step` at position `at` and moves the later steps one position
+    /// on. The hinges of the shape go with their folds: a hinge of a moved
+    /// step names its new position.
+    ///
+    /// The bends and the axis of the shape are constructions on the paper
+    /// and stay as they are. Whether the later steps, the hinges and the
+    /// bends still work on the changed packet is found by folding and
+    /// shaping the program again.
+    pub fn insert_step(&mut self, at: usize, step: Step) -> Result<(), NoSuchStep> {
+        if at > self.steps.len() {
+            return Err(NoSuchStep { step: at, steps: self.steps.len() });
+        }
+        self.steps.insert(at, step);
+        self.move_hinges(|hinge| Some(if hinge >= at { hinge + 1 } else { hinge }));
+        Ok(())
+    }
+
+    /// Takes out the step at position `at` and moves the later steps one
+    /// position back. Returns the hinge of the removed step, if the shape
+    /// opened it: it is dropped. The other hinges go with their folds.
+    pub fn remove_step(&mut self, at: usize) -> Result<Vec<HingeAngle>, NoSuchStep> {
+        self.step_exists(at)?;
+        self.steps.remove(at);
+        Ok(self.move_hinges(|hinge| match hinge.cmp(&at) {
+            std::cmp::Ordering::Less => Some(hinge),
+            std::cmp::Ordering::Equal => None,
+            std::cmp::Ordering::Greater => Some(hinge - 1),
+        }))
+    }
+
+    /// Puts `step` in the place of the step at position `at`. A hinge of
+    /// that step stays if the new step is a fold too: the player moved the
+    /// line of the fold. Returns the hinge if it is dropped, because the new
+    /// step is a crease.
+    pub fn replace_step(&mut self, at: usize, step: Step) -> Result<Vec<HingeAngle>, NoSuchStep> {
+        self.step_exists(at)?;
+        let is_fold = matches!(step, Step::Fold { .. });
+        self.steps[at] = step;
+        Ok(self.move_hinges(|hinge| if hinge == at && !is_fold { None } else { Some(hinge) }))
+    }
+
+    /// Keeps the first `len` steps, for undo. Returns the hinges of the
+    /// steps that are gone: they are dropped.
+    pub fn truncate_steps(&mut self, len: usize) -> Vec<HingeAngle> {
+        self.steps.truncate(len);
+        self.move_hinges(|hinge| if hinge < len { Some(hinge) } else { None })
+    }
+
+    fn step_exists(&self, step: usize) -> Result<(), NoSuchStep> {
+        if step < self.steps.len() { Ok(()) } else { Err(NoSuchStep { step, steps: self.steps.len() }) }
+    }
+
+    /// Gives every hinge the new position of its step, and takes out and
+    /// returns the hinges whose step has none.
+    fn move_hinges(&mut self, new_position: impl Fn(usize) -> Option<usize>) -> Vec<HingeAngle> {
+        let (kept, dropped): (Vec<HingeAngle>, Vec<HingeAngle>) =
+            self.shape.hinges.iter().partition(|hinge| new_position(hinge.step).is_some());
+        self.shape.hinges = kept
+            .into_iter()
+            .filter_map(|hinge| Some(HingeAngle { step: new_position(hinge.step)?, ..hinge }))
+            .collect();
+        dropped
     }
 }

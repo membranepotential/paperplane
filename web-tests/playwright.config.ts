@@ -98,9 +98,13 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
     },
     {
-      // WebGPU on the graphics card. The main browser target on Linux.
+      // WebGPU on the graphics card. The main browser target on Linux. One at
+      // a time: of several Firefox started together, some get no WebGPU
+      // adapter (measured 2026-12-09: 3 to 6 of 10 tests fail with 4 workers,
+      // none with 1; also on a bare page without the program).
       name: "firefox-webgpu",
       timeout: GPU_TIMEOUT,
+      workers: 1,
       metadata: { backend: "webgpu", adapter: "gpu" } satisfies Profile,
       use: { ...devices["Desktop Firefox"], launchOptions: { firefoxUserPrefs: firefoxWebGpuPrefs } },
     },

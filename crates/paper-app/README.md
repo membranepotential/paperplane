@@ -327,6 +327,9 @@ The page fills the visible part of the window (`100dvh`), keeps controls out of 
 | Two fingers | Pinch zooms, moving both moves the view. | |
 | Left and up arrow keys | In the Fold step: the paper one step earlier. | |
 | Right and down arrow keys | In the Fold step: the paper one step later. | |
+| Press and hold | In the Throw step ("Aim and hold"): the pointer aims (up and down: the angle above the horizon; left and right: the direction across the hall), holding charges the throw, letting go throws. | |
+| Escape, right mouse button, "Cancel" | In the Throw step: calls a charging throw off. | |
+| Space | In the Throw step: hold to charge, let go to throw; the arrow keys aim. | |
 
 Panels, bars and the sheet take the pointer from the view, so a drag on them never turns the camera. Each step starts with a framing that shows its object whole, beside the panels; turning and zooming start fresh when a step is entered. Ctrl with plus or minus does not scale the interface; in the browser it zooms the page, which the program follows as a new pixel ratio.
 
