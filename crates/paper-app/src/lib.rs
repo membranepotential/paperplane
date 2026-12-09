@@ -1,49 +1,73 @@
-//! The paperplane program: window, input and panels on top of `paper-render`.
+//! The paperplane program: the three steps Fold, Shape and Throw, their
+//! interface, and the shells that run them in a window, in the browser and
+//! without a window. See `README.md`.
 //!
-//! Natively, `src/main.rs` starts it. In the browser, wasm-pack builds this
-//! library and [`start`] runs when the page loads (see `README.md`).
+//! - [`core::Core`] holds the application state and runs one frame from
+//!   one frame's input. It knows no window and no clock.
+//! - [`window`] is the winit shell, natively and in the browser.
+//! - [`headless::Headless`] drives the core with scripted input and renders
+//!   frames to images, for tests and `--screenshot`.
+//! - [`fold_stage`] and [`throw_stage`] are the two screens.
+//! - [`ui`] holds the theme, the shared widgets, the layout and the test
+//!   names of controls.
 
-mod app;
-mod gesture;
-mod style;
-mod viewer;
+pub mod cli;
+pub mod core;
+pub mod fold_stage;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod headless;
+pub mod plane;
+pub mod screen;
+pub mod state;
+pub mod throw_stage;
+pub mod ui;
+pub mod view;
+#[cfg(target_arch = "wasm32")]
+mod web;
+pub mod window;
 
+use paper_render::BackendChoice;
 use winit::event_loop::EventLoop;
 
-use crate::app::{App, Connected};
+use crate::cli::Options;
+use crate::window::{Connected, Shell, WindowOptions};
 
 /// Opens the window and runs until it closes. In the browser it returns at
 /// once and the page keeps the program running.
-pub fn run() -> Result<(), winit::error::EventLoopError> {
+pub fn run(options: &Options, backend: BackendChoice) -> Result<(), Box<dyn std::error::Error>> {
+    let started = options.start()?;
+    if let Some(problem) = &started.problem {
+        report(problem);
+    }
+    let core = started.core;
     let event_loop = EventLoop::<Connected>::with_user_event().build()?;
-    let app = App::new(event_loop.create_proxy());
+    let window = WindowOptions { size: options.size.map(f64::from), backend };
+    let shell = Shell::new(event_loop.create_proxy(), core, window);
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let mut app = app;
-        event_loop.run_app(&mut app)
+        let mut shell = shell;
+        event_loop.run_app(&mut shell)?;
     }
     #[cfg(target_arch = "wasm32")]
     {
         use winit::platform::web::EventLoopExtWebSys;
-        event_loop.spawn_app(app);
-        Ok(())
+        event_loop.spawn_app(shell);
     }
+    Ok(())
 }
 
-/// Renders the start view without a window and saves it as a PNG.
+/// Renders one frame as the options describe, without a window, and saves
+/// it as a PNG. Returns what is wrong with the plane, which the picture
+/// shows too.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn screenshot(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
-    use paper_render::{Gpu, Renderer};
-    const SIZE: [u32; 2] = [1280, 720];
-
-    let viewer = viewer::Viewer::default();
-    let geometry = viewer.fixture.geometry();
-    let overlay = viewer.overlay();
-    let gpu = pollster::block_on(Gpu::headless())?;
-    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
-    let image = renderer.render_to_image(&gpu, &viewer.scene(&geometry, &overlay), SIZE)?;
-    image.save_png(path)?;
-    Ok(())
+pub fn screenshot(options: &Options, path: &std::path::Path) -> Result<Option<String>, Box<dyn std::error::Error>> {
+    let [width, height] = options.size;
+    let started = options.start()?;
+    let mut app = headless::Headless::with_core(started.core, width, height).scale(options.scale).touch(options.touch);
+    // Let the sheet finish opening.
+    app.advance(0.5);
+    app.snapshot()?.save_png(path)?;
+    Ok(started.problem)
 }
 
 /// Tells the user about a problem: on the terminal, or in the browser console.
@@ -54,12 +78,18 @@ fn report(message: &str) {
     web_sys::console::error_1(&message.into());
 }
 
-/// Entry point in the browser.
+/// Reports a problem that stops the program. In the browser the page shows it.
+fn report_fatal(message: &str) {
+    report(message);
+    #[cfg(target_arch = "wasm32")]
+    web::set_status(Some(message));
+}
+
+/// Entry point in the browser; `main` calls it.
 #[cfg(target_arch = "wasm32")]
-#[wasm_bindgen::prelude::wasm_bindgen(start)]
 pub fn start() {
-    std::panic::set_hook(Box::new(|info| report(&info.to_string())));
-    if let Err(error) = run() {
-        report(&format!("cannot start: {error}"));
+    std::panic::set_hook(Box::new(|info| report_fatal(&info.to_string())));
+    if let Err(error) = run(&Options::default(), web::backend_choice()) {
+        report_fatal(&format!("cannot start: {error}"));
     }
 }

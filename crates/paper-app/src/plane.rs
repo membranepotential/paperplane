@@ -1,0 +1,308 @@
+//! The plane being built: its fold program, the only stored state (D6), and
+//! everything derived from it. The derived values are recomputed whenever the
+//! program changes and cannot be set on their own.
+
+use std::sync::{Arc, OnceLock};
+
+use paper_fold::{
+    BuildError, FoldFailure, FoldProgram, LineSpec, Orientation, Packet, Paper, PlaneGeometry, Preset, Shape, Up,
+    fold_step, parse_program, shape,
+};
+use paper_geom::{Angle, DVec2};
+
+/// A plane that folds and shapes without error. The only way to make one is
+/// [`Plane::flight_ready`], so the throw stage, which needs one, cannot be
+/// entered with a broken plane (architecture, "Application state").
+///
+/// Cheap to clone: the geometry is shared.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FlightReady {
+    geometry: Arc<PlaneGeometry>,
+}
+
+impl FlightReady {
+    pub fn geometry(&self) -> &PlaneGeometry {
+        &self.geometry
+    }
+}
+
+/// What the plane menu offers: every preset of `paper-fold`, and a blank sheet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    Preset(Preset),
+    /// An unfolded A4 sheet of copy paper.
+    BlankSheet,
+}
+
+impl Origin {
+    /// Every preset, then the blank sheet. A preset added to `paper-fold`
+    /// shows up here by itself.
+    pub fn all() -> impl Iterator<Item = Origin> {
+        Preset::ALL.into_iter().map(Origin::Preset).chain([Origin::BlankSheet])
+    }
+
+    /// The name on the command line and in test names: the display name in
+    /// lower case, words joined by `-`, such as `classic-dart`.
+    pub fn name(self) -> String {
+        crate::ui::text::origin_name(self)
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(str::to_lowercase)
+            .collect::<Vec<_>>()
+            .join("-")
+    }
+
+    pub fn from_name(name: &str) -> Option<Origin> {
+        Origin::all().find(|origin| origin.name() == name)
+    }
+
+    pub fn program(self) -> FoldProgram {
+        match self {
+            Origin::Preset(preset) => preset.program(),
+            Origin::BlankSheet => FoldProgram { paper: Paper::A4_80, steps: Vec::new(), shape: Shape::default() },
+        }
+    }
+}
+
+/// Where the plane being built came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    Menu(Origin),
+    /// A fold program file. If it could not be read, the plane is a blank
+    /// sheet and `unreadable` says why.
+    File {
+        name: String,
+        unreadable: Option<String>,
+    },
+}
+
+/// The fold program and what follows from it.
+#[derive(Debug, Clone)]
+pub struct Plane {
+    source: Source,
+    program: FoldProgram,
+    derived: Derived,
+}
+
+#[derive(Debug, Clone)]
+struct Derived {
+    /// The packet before the first step, then after each step that folds:
+    /// one more than the steps that fold.
+    packets: Vec<Packet>,
+    fold_failure: Option<FoldFailure>,
+    /// `packets` pressed flat as 3D panels for the renderer, made when first
+    /// shown: walking through the steps is rare, changing the program is not.
+    flats: Vec<OnceLock<Option<PlaneGeometry>>>,
+    shaped: Result<FlightReady, BuildError>,
+}
+
+impl Derived {
+    fn of(program: &FoldProgram) -> Self {
+        let mut packets = vec![Packet::unfolded(program.paper)];
+        let mut fold_failure = None;
+        for (step, instruction) in program.steps.iter().enumerate() {
+            match fold_step(packets.last().expect("starts with the sheet"), instruction) {
+                Ok(next) => packets.push(next),
+                Err(error) => {
+                    fold_failure = Some(FoldFailure { step, error });
+                    break;
+                }
+            }
+        }
+        let shaped = match &fold_failure {
+            Some(failure) => Err(BuildError::Fold(failure.clone())),
+            None => shape(packets.last().expect("starts with the sheet"), &program.shape)
+                .map(|geometry| FlightReady { geometry: Arc::new(geometry) })
+                .map_err(BuildError::Shape),
+        };
+        let flats = packets.iter().map(|_| OnceLock::new()).collect();
+        Derived { packets, fold_failure, flats, shaped }
+    }
+}
+
+/// The packet as it lies on the table: no fold opened, the front up, the
+/// middle of the packet at the origin, the sheet's `+y` toward the nose.
+fn flat_shape(packet: &Packet) -> Shape {
+    let corners = packet.facets().iter().flat_map(|facet| facet.packet_outline().vertices().to_vec());
+    let (min, max) = corners
+        .fold((DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY)), |(min, max), p| (min.min(p), max.max(p)));
+    let middle = if min.x <= max.x { (min + max) / 2.0 } else { DVec2::ZERO };
+    Shape {
+        hinges: Vec::new(),
+        bends: Vec::new(),
+        orientation: Orientation {
+            axis: LineSpec::Free { point: middle, direction: Angle::from_degrees(90.0) },
+            up: Up::TowardViewer,
+        },
+    }
+}
+
+impl Plane {
+    pub fn new(origin: Origin) -> Self {
+        Plane::with_program(Source::Menu(origin), origin.program())
+    }
+
+    /// The plane of a fold program file called `name` whose text is `text`.
+    /// A text that is no fold program gives a blank sheet that says why.
+    pub fn from_file(name: String, text: &str) -> Self {
+        match parse_program(text) {
+            Ok(program) => Plane::with_program(Source::File { name, unreadable: None }, program),
+            Err(error) => {
+                let unreadable = Some(error.to_string());
+                Plane::with_program(Source::File { name, unreadable }, Origin::BlankSheet.program())
+            }
+        }
+    }
+
+    fn with_program(source: Source, program: FoldProgram) -> Self {
+        Plane { source, derived: Derived::of(&program), program }
+    }
+
+    pub fn source(&self) -> &Source {
+        &self.source
+    }
+
+    pub fn program(&self) -> &FoldProgram {
+        &self.program
+    }
+
+    /// Replaces the program and derives everything anew.
+    pub fn set_program(&mut self, program: FoldProgram) {
+        self.derived = Derived::of(&program);
+        self.program = program;
+    }
+
+    /// Starts over from `origin`.
+    pub fn reset(&mut self, origin: Origin) {
+        self.source = Source::Menu(origin);
+        self.set_program(origin.program());
+    }
+
+    /// The packet after the steps that fold. If a step fails, the packet as
+    /// it was before that step.
+    pub fn packet(&self) -> &Packet {
+        self.packet_after(self.folded_steps())
+    }
+
+    /// How many steps from the start fold without error.
+    pub fn folded_steps(&self) -> usize {
+        self.derived.packets.len() - 1
+    }
+
+    /// The packet after the first `steps` steps, at most [`Plane::folded_steps`].
+    pub fn packet_after(&self, steps: usize) -> &Packet {
+        &self.derived.packets[steps.min(self.folded_steps())]
+    }
+
+    /// [`Plane::packet_after`] as flat 3D panels, the front facing `+y`.
+    pub fn flat_after(&self, steps: usize) -> Option<&PlaneGeometry> {
+        let steps = steps.min(self.folded_steps());
+        let packet = &self.derived.packets[steps];
+        self.derived.flats[steps].get_or_init(|| shape(packet, &flat_shape(packet)).ok()).as_ref()
+    }
+
+    /// The first step that cannot be folded, if any.
+    pub fn fold_failure(&self) -> Option<&FoldFailure> {
+        self.derived.fold_failure.as_ref()
+    }
+
+    /// [`Plane::packet`] as flat 3D panels, the front facing `+y`.
+    pub fn flat(&self) -> Option<&PlaneGeometry> {
+        self.flat_after(self.folded_steps())
+    }
+
+    /// The shaped plane, or why there is none.
+    pub fn flight_ready(&self) -> Result<&FlightReady, &BuildError> {
+        self.derived.shaped.as_ref()
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use paper_fold::{Direction, FlapChoice, PaperPoint, Step};
+
+    use super::*;
+
+    /// A program whose second step folds along a line through one point twice.
+    pub(crate) fn broken_program() -> FoldProgram {
+        let mut program = Origin::Preset(Preset::ClassicDart).program();
+        let point = PaperPoint(DVec2::new(0.05, 0.05));
+        program.steps.insert(
+            1,
+            Step::Fold { line: LineSpec::Through(point, point), direction: Direction::Valley, flaps: FlapChoice::All },
+        );
+        program
+    }
+
+    #[test]
+    fn the_dart_is_flight_ready_and_lies_flat() {
+        let plane = Plane::new(Origin::Preset(Preset::ClassicDart));
+        assert!(plane.fold_failure().is_none());
+        assert!(plane.flight_ready().is_ok());
+        let flat = plane.flat().expect("the packet lies flat");
+        // Pressed flat, every panel faces up or down.
+        for panel in flat.panels() {
+            assert!(panel.normal().y.abs() > 0.999, "panel normal {}", panel.normal());
+        }
+    }
+
+    #[test]
+    fn a_blank_sheet_is_a_flat_rectangle_around_the_origin() {
+        let plane = Plane::new(Origin::BlankSheet);
+        let flat = plane.flat().expect("a sheet lies flat");
+        let points: Vec<_> = flat.panels().iter().flat_map(|panel| panel.outline().to_vec()).collect();
+        let max_x = points.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max);
+        let min_x = points.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+        assert!((max_x + min_x).abs() < 1e-9, "centred along the nose axis");
+        assert!((max_x - min_x - Paper::A4_80.size.height).abs() < 1e-9, "the sheet's height runs to the nose");
+    }
+
+    #[test]
+    fn a_broken_step_keeps_the_packet_before_it_and_blocks_flight() {
+        let mut plane = Plane::new(Origin::Preset(Preset::ClassicDart));
+        plane.set_program(broken_program());
+        let failure = plane.fold_failure().expect("step 1 fails");
+        assert_eq!(failure.step, 1);
+        assert_eq!(plane.packet().step_count(), 1);
+        assert!(matches!(plane.flight_ready(), Err(BuildError::Fold(_))));
+        plane.reset(Origin::Preset(Preset::ClassicDart));
+        assert!(plane.flight_ready().is_ok(), "derived values follow the program");
+    }
+
+    #[test]
+    fn every_step_can_be_shown_flat() {
+        let plane = Plane::new(Origin::Preset(Preset::ClassicDart));
+        let steps = plane.program().steps.len();
+        assert_eq!(plane.folded_steps(), steps);
+        assert_eq!(plane.packet_after(0).step_count(), 0);
+        let sheet = plane.flat_after(0).expect("the sheet lies flat").panels().len();
+        let folded = plane.flat_after(steps).expect("the packet lies flat").panels().len();
+        assert_eq!(sheet, 1);
+        assert!(folded > sheet);
+        assert_eq!(plane.flat_after(steps + 5).map(|flat| flat.panels().len()), Some(folded), "clamped to the end");
+    }
+
+    #[test]
+    fn every_origin_has_its_own_name() {
+        let names: Vec<String> = Origin::all().map(Origin::name).collect();
+        assert!(names.contains(&"classic-dart".to_owned()) && names.contains(&"blank-a4-sheet".to_owned()));
+        for origin in Origin::all() {
+            assert_eq!(Origin::from_name(&origin.name()), Some(origin));
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_no_program_gives_a_blank_sheet_that_says_why() {
+        let plane = Plane::from_file("bad.ron".to_owned(), "(paper: oops");
+        let Source::File { name, unreadable: Some(why) } = plane.source() else { panic!("{:?}", plane.source()) };
+        assert_eq!(name, "bad.ron");
+        assert!(!why.is_empty());
+        assert!(plane.program().steps.is_empty());
+
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../paper-fold/presets/classic_dart.ron");
+        let text = std::fs::read_to_string(path).expect("the preset file is in the repository");
+        let plane = Plane::from_file("dart.ron".to_owned(), &text);
+        assert_eq!(plane.source(), &Source::File { name: "dart.ron".to_owned(), unreadable: None });
+        assert_eq!(plane.program(), &Preset::ClassicDart.program());
+    }
+}

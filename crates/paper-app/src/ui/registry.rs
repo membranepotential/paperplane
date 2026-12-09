@@ -1,0 +1,121 @@
+//! Test names of controls. Every widget of `widgets.rs` records its name and
+//! rectangle each frame, so a test script can click a control by name and
+//! ask whether it is visible, natively and in the browser.
+
+use std::borrow::Cow;
+
+use egui::{Id, Rect, Response};
+
+/// The stable name a test uses for a control, such as `step-throw`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TestId(Cow<'static, str>);
+
+impl TestId {
+    pub const fn new(name: &'static str) -> Self {
+        TestId(Cow::Borrowed(name))
+    }
+
+    /// One of a numbered series, such as `fold-step-3`.
+    pub fn indexed(series: &'static str, index: usize) -> Self {
+        TestId(Cow::Owned(format!("{series}-{index}")))
+    }
+
+    /// A name made of a kind and a name, such as `plane-blank-sheet`.
+    pub fn prefixed(kind: &'static str, name: &str) -> Self {
+        TestId(Cow::Owned(format!("{kind}-{name}")))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for TestId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Where a control was drawn in the last frame, in points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Control {
+    /// The visible part: clipped to its panel and the window.
+    pub rect: Rect,
+    pub enabled: bool,
+}
+
+/// The controls of one frame, in the order they were drawn.
+#[derive(Debug, Clone, Default)]
+pub struct Registry {
+    controls: Vec<(TestId, Control)>,
+}
+
+impl Registry {
+    /// The control called `name`. `None` if it was not drawn or is fully
+    /// hidden, for example in a closed sheet.
+    pub fn get(&self, name: &str) -> Option<Control> {
+        // A name drawn twice counts where it was drawn last, on top.
+        self.controls.iter().rev().find(|(id, _)| id.as_str() == name).map(|(_, control)| *control)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&TestId, &Control)> {
+        self.controls.iter().map(|(id, control)| (id, control))
+    }
+
+    fn insert(&mut self, id: TestId, control: Control) {
+        self.controls.push((id, control));
+    }
+}
+
+/// Where the registry of the frame being built lives in egui's memory.
+fn storage() -> Id {
+    Id::unique("paperplane test registry")
+}
+
+/// Starts the registry of a new frame.
+pub fn begin(ctx: &egui::Context) {
+    ctx.data_mut(|data| data.insert_temp(storage(), Registry::default()));
+}
+
+/// The registry of the frame just built.
+pub fn take(ctx: &egui::Context) -> Registry {
+    ctx.data_mut(|data| data.remove_temp::<Registry>(storage())).unwrap_or_default()
+}
+
+/// Records the control behind `response` under `id` if any of it is visible.
+/// A disabled control senses only hover, so the caller says whether it is enabled.
+pub fn record(ui: &egui::Ui, id: TestId, response: &Response, enabled: bool) {
+    let rect = response.rect.intersect(ui.clip_rect()).intersect(ui.ctx().content_rect());
+    if rect.is_positive() && ui.is_visible() {
+        let control = Control { rect, enabled };
+        ui.ctx().data_mut(|data| data.get_temp_mut_or_default::<Registry>(storage()).insert(id, control));
+    }
+}
+
+/// Records a surface that is not a control, such as the open sheet, so
+/// tests can ask whether it shows.
+pub fn record_rect(ui: &egui::Ui, id: TestId, rect: Rect) {
+    let rect = rect.intersect(ui.ctx().content_rect());
+    if rect.is_positive() {
+        let control = Control { rect, enabled: true };
+        ui.ctx().data_mut(|data| data.get_temp_mut_or_default::<Registry>(storage()).insert(id, control));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_drawn_control_of_a_name_wins() {
+        let mut registry = Registry::default();
+        let first = Control { rect: Rect::from_min_max([0.0, 0.0].into(), [1.0, 1.0].into()), enabled: true };
+        let second = Control { rect: Rect::from_min_max([5.0, 5.0].into(), [6.0, 6.0].into()), enabled: false };
+        registry.insert(TestId::new("a"), first);
+        registry.insert(TestId::indexed("b", 2), first);
+        registry.insert(TestId::new("a"), second);
+        assert_eq!(registry.get("a"), Some(second));
+        assert_eq!(registry.get("b-2"), Some(first));
+        assert_eq!(registry.get("c"), None);
+    }
+}

@@ -1,34 +1,45 @@
-//! The native entry point.
-//!
-//! ```text
-//! paperplane                          open the window
-//! paperplane --screenshot <file.png>  render the start view to a file and exit
-//! ```
+//! The native entry point. `paperplane --help` lists the options. In the
+//! browser, trunk builds this binary and `main` starts the library.
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> std::process::ExitCode {
     use std::process::ExitCode;
 
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let outcome = match args.as_slice() {
-        [] => paper_app::run().map_err(|error| error.to_string()),
-        [flag, path] if flag == "--screenshot" => {
-            paper_app::screenshot(std::path::Path::new(path)).map_err(|error| error.to_string())
+    use paper_app::cli::{self, Command};
+
+    let options = match cli::parse(std::env::args().skip(1)) {
+        Ok(Command::Run(options)) => options,
+        Ok(Command::Help) => {
+            print!("{}", cli::HELP);
+            return ExitCode::SUCCESS;
         }
-        _ => {
-            eprintln!("usage: paperplane [--screenshot <file.png>]");
+        Ok(Command::Planes) => {
+            print!("{}", cli::planes());
+            return ExitCode::SUCCESS;
+        }
+        Err(error) => {
+            eprintln!("paperplane: {error}\n\n{}", cli::HELP);
             return ExitCode::from(2);
         }
     };
-    match outcome {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("paperplane: {error}");
-            ExitCode::FAILURE
-        }
-    }
+    let outcome = match &options.screenshot {
+        // The picture is saved either way; a plane with a problem still fails.
+        Some(path) => paper_app::screenshot(&options, path).map(|problem| match problem {
+            Some(problem) => {
+                eprintln!("paperplane: {problem}");
+                ExitCode::FAILURE
+            }
+            None => ExitCode::SUCCESS,
+        }),
+        None => paper_app::run(&options, paper_render::BackendChoice::Auto).map(|()| ExitCode::SUCCESS),
+    };
+    outcome.unwrap_or_else(|error| {
+        eprintln!("paperplane: {error}");
+        ExitCode::FAILURE
+    })
 }
 
-/// In the browser the library's `start` runs instead; see `README.md`.
 #[cfg(target_arch = "wasm32")]
-fn main() {}
+fn main() {
+    paper_app::start();
+}
