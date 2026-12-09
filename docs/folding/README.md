@@ -9,6 +9,7 @@ Decisions on this page:
 - [D7: Fold lines are defined by landmarks](#d7-fold-lines-are-defined-by-landmarks)
 - [D8: The fold operation enforces the rules](#d8-the-fold-operation-enforces-the-rules)
 - [D9: Shaping opens folds to hinge angles](#d9-shaping-opens-folds-to-hinge-angles)
+- [D19: Mirrored folds are defined on the sheet](#d19-mirrored-folds-are-defined-on-the-sheet)
 
 Related: [flight](../flight/README.md) and [rendering](../rendering/README.md) consume the `PlaneGeometry` defined here. The crate is `paper-fold`, see [architecture, D4](../architecture/README.md#d4-pure-core-and-thin-shell).
 Research: [folding mathematics](../research/03-folding.md), [records](../research/01-records.md) for the preset planes, [paper](../research/04-paper.md).
@@ -129,7 +130,8 @@ pub enum LineSpec {
   - **The moved line stays within a hundredth of a millimetre of the constructed line, over the whole packet.** (Added 2026-12-09: the first rule had no such limit. Two corners of different layers that lie 20 µm apart turned a line through one of them by 20°, onto the line through both, and a fold "point onto point" then put its point 49 mm beside the target.) The distance is measured as half the distance between the two places where the two folds put a point of the packet. For a point on the line that is the distance between the lines; for a point beside the line the turn of the line counts as well. A moved line that strays farther is refused as `Sliver`. So every fold puts every point of the paper within 0.02 mm of the place its construction asks for, and the moving point of a fold "point onto point" lands within 0.02 mm of its target. The fuzz test checks both.
   - **Only paper that the fold moves counts.** (Added 2026-12-09: the first version looked at every layer that the line crosses, before it knew which flaps move. A corner of a layer at the bottom of the packet could so move the fold line of the top flap, or refuse the fold.) A fold creases the facets that it moves in part, and nothing else: a layer that stays where it is, stays whole. So the line is moved onto the near corners of the facets that the fold moves, and the sliver rule of [D8](#d8-the-fold-operation-enforces-the-rules) tests these facets only. A crease step marks every layer that its line crosses, so there all layers count.
   - **The flaps are numbered on a line that does not depend on the choice.** The flaps that a line offers must be known before the player picks some of them. They are found on the constructed line moved onto the near corners of all layers, if one line within the limit serves them all, and on the constructed line itself otherwise. In the first case that line is also the fold line, whichever flaps move: it differs from the constructed line by less than anyone could tell, and it is the same for every choice. In the second case the fold line is the constructed line moved onto the near corners of the chosen paper alone. The flaps on that line must be the same paper as the flaps that were chosen; if they are not, the step is refused as `Sliver`.
-- These constructions are the first [Huzita–Justin axioms](../research/03-folding.md). The preset planes use them, and the snapping in the fold screen uses the same code: it offers the corners of all facets as landmarks.
+- These constructions are the first [Huzita–Justin axioms](../research/03-folding.md). The preset planes use them, and the snapping in the fold screen uses the same code.
+- **The landmarks** that the fold screen offers are (`Packet::landmarks`, each with its kind and its place on the packet): the corners of the sheet, the ends of creases and guide lines on the sheet's edge, the points where creases meet or cross, and (added 2026-12-09) the **middles** between two neighbours of these along the sheet's edge or along a crease. A middle adds no new construction: the fold "point onto point" of the two neighbours creases through it. It saves the player that step, as a pinch mark does on real paper.
 
 ## The packet
 
@@ -270,6 +272,46 @@ pub struct Panel {
 
 The code is in `crates/paper-fold/src/geometry.rs`. Three hand-made planes in `fixtures.rs` (a flat sheet, a small wing with a weighted leading edge, and the classic dart) let flight and rendering be developed before folding exists.
 
+## D19: Mirrored folds are defined on the sheet
+
+A paper plane has two equal halves. The player folds one side and the engine adds the other (the switch "Mirror" of the [interface](../interface/README.md)). The engine defines this on the unfolded sheet, not on the screen:
+
+- **The mirror line** is a line on the paper and part of the fold program (`FoldProgram::mirror`). A file without it has the long centre line of the sheet, so every older file reads as before; the default is not written to a file. The player can set it to any crease (`MirrorLine::Through`).
+- **The partner of a fold** is the fold whose crease on the paper is the mirror image of the first fold's crease. `partner(packet, mirror, step)` gives it as a step for the packet after the first fold. How it looks on the packet depends on how the paper lies:
+  - While the paper lies open across the mirror line, the packet has the mirror line as an axis of symmetry. The partner folds along the mirrored line in the same direction.
+  - While the paper is folded in half along the mirror line, the two halves lie on each other. The partner folds along the same line, through the flaps of the other half, in the opposite direction.
+  - Both cases are one rule in the code. The packet maps onto itself when the sheet is mirrored (`packet_symmetry`): by a reflection in the first case, by the identity in the second. The partner's line is the image of the fold line under that map. Its flaps are those that hold the mirror image of the paper that the first fold moves.
+- **A fold without a partner** is refused with a `NoPartner` that says why. Two reasons mean that the fold is symmetric alone and is made once: it runs along the mirror line (`OnMirrorLine`), or its crease is its own mirror image (`OwnMirrorImage`: a fold across the mirror line at a right angle, or a fold through both halves of a sheet that is folded in half).
+- **The partner is checked against the sheet.** Its line is the mirrored construction, read on the packet after the first fold. If the first fold moved a point of that construction (a flap that reaches over the mirror line onto the other half), the line lies elsewhere. The engine compares the crease that the partner would make with the mirror image of the first crease, and refuses as `NotAMirrorImage` if they differ.
+- **A pair is one operation.** `fold_pair` makes both folds or neither. Its error says which fold failed: `PairError::First` or `PairError::Partner`, with the partner step and its `FoldError`.
+- **Bends have partners as folds do**: `partner_bend`.
+- **A program is symmetric** (`symmetry(program)`) if every fold has a partner or is its own mirror image, the shape opens the two folds of a pair to the same angle, and every bend has a partner with the same angle. The answer lists the pairs, which the shape step uses to link two hinges to one angle, and names the first step, pair of hinges or bend that breaks the symmetry.
+  - Two folds are partners if their creases cover mirrored stretches of the sheet and are folded the same way as seen on the front of the sheet. This holds in both cases above: on a sheet folded in half the two halves face opposite ways, and the partner is folded the opposite way.
+  - A crease that is its own mirror image is not asked for its direction. A fold through both halves of a sheet folded in half gives a valley on one half and a mountain on the other, and the two halves still lie on each other.
+  - Guide lines (crease steps) and the axis of the plane are not judged.
+
+Why on the sheet: a definition on the packet ("the fold mirrored on the screen") has no answer once the paper is folded in half, where both wings of a dart are folded along the same line of the packet. On the sheet the two wing creases are mirror images at every stage.
+
+All eight presets are reported symmetric, and each gives the same packet when only the first fold of every pair is given to `fold_pair`. The two bends of the classic dart are a pair. Tests: `crates/paper-fold/tests/mirroring.rs`.
+
+## What the fold screen asks
+
+The fold screen lets the player drag fold lines freely. It asks the engine on every move of the pointer, so each of these is one call that folds nothing permanently.
+
+| Question | Call | Answer |
+|---|---|---|
+| Where can the line snap? | `Packet::landmarks()` | Points on the paper with their kind and their place on the packet |
+| What does a click hit? | `Packet::layers_at(point, ViewFrom)` | The layers at a point of the packet, the nearest first, each with its facet, the point on the sheet and the side of the paper that shows |
+| Which line does this construction give? | `resolve_line(packet, line)` | The line as constructed, the line that a crease step uses, and the corners it was moved onto |
+| What would this step do? | `preview_step(packet, step)` | The line, the flaps to choose from, the pieces of paper that move (outline on the sheet, place before and after), and the packet after the step |
+| Why not? | the `FoldError` of the same call | A `Location` where the rule is broken |
+| And mirrored? | `fold_pair`, `partner` | See [D19](#d19-mirrored-folds-are-defined-on-the-sheet) |
+
+- **One way to say "here".** A `Location` is a facet of the packet and a `Mark` (a point or a segment) on the sheet. `Location::on_packet` gives the same place on the packet. A refused fold names: the corner or edge of the sliver, and the nearest line that the step could take in its place (the same line moved, without turning, onto the corner or past the narrow piece), if that line cuts off no sliver; the edge where the paper would tear and the facet that holds it; a point of the flap under the facet that blocks it; the stretch of the line where too many layers lie. A refused shape names the fold that locks a fold (`Locked { step, by }`) and a place on the paper that an opened flap runs into.
+- **Steps keep their positions as names.** (Decided 2026-12-09.) The hinges of the shape name a fold by the position of its step. The fold screen inserts, removes and replaces steps, so the positions change. `FoldProgram::insert_step`, `remove_step`, `replace_step` and `truncate_steps` move the hinges with their folds and return the hinges whose fold is gone. Stable identifiers per step would do the same job, at the price of a new field in every step of every file, and a file that a person writes would need made-up numbers. The hinges are the only references to steps; bends and the axis are constructions on the paper. So the file stays a plain list.
+
+Tests: `crates/paper-fold/tests/fold_screen.rs`.
+
 ## Thickness
 
 - **Layer height.** (Changed 2026-12-09.) Every facet is one flat panel with one height. A facet lies at least one paper thickness above every facet below it that it overlaps, so no two panels of the flat packet share a place. Its height follows from two counts: `below`, the length of the longest pile of overlapping facets under it, and `above`, the same over it. The middle of the paper lies `(below − above) / 2 × thickness` above the middle plane of the packet. `below` is the `stack_rank` of the panel.
@@ -325,11 +367,11 @@ The fuzz test builds random fold programs the way a player does: lines through l
 
 | After | Check |
 |---|---|
-| Every legal step | The facets cover the sheet. No crease is torn: two facets joined on the sheet meet along the same edge in the packet. Maekawa's and Kawasaki's theorems hold at every inner corner of the crease pattern. The paper was folded along the line that the step asks for: every corner lies within 0.02 mm of the place where that line puts it, and the moving point of a fold "point onto point" lies on its target ([D7](#d7-fold-lines-are-defined-by-landmarks)). The folded line is read from the facets that moved, not taken from the engine. |
-| Every shape that builds | Every panel is a valid `Panel`. Area and mass equal the sheet's. No two panels lie in the same place and none passes through another. This check works on the corners of the panels with sample points and shares no code with the collision check of the engine. A quarter of a degree more on a hinge moves no corner by more than the turn explains. |
+| Every legal step | The layers lie in an order that paper can lie in: no sheet between the layers of a fold that it runs across, no two folds through each other (added 2026-12-09; the check shares no code with the fold rules). The facets cover the sheet. No crease is torn: two facets joined on the sheet meet along the same edge in the packet. Maekawa's and Kawasaki's theorems hold at every inner corner of the crease pattern. The paper was folded along the line that the step asks for: every corner lies within 0.02 mm of the place where that line puts it, and the moving point of a fold "point onto point" lies on its target ([D7](#d7-fold-lines-are-defined-by-landmarks)). The folded line is read from the facets that moved, not taken from the engine. |
+| Every shape that builds | Panels that are joined on the sheet meet in space, up to twice the height of the pile, which is how far a turned flap of a thick pile comes away from its crease (added 2026-12-09). In the flat shape, a facet that lies on another has its panel at least a paper thickness higher (added 2026-12-09). Every panel is a valid `Panel`. Area and mass equal the sheet's. No two panels lie in the same place and none passes through another. This check works on the corners of the panels with sample points and shares no code with the collision check of the engine. A quarter of a degree more on a hinge moves no corner by more than the turn explains. |
 | Every program | The legal steps pass `FoldProgram::validate`, and the program folds to the same packet when it is written as text and read back. |
 
-A flat packet must always shape. The short run is part of `cargo test`; the long run of 20,000 programs is `cargo test -p paper-fold -- --ignored`. A program that fails is saved in `crates/paper-fold/tests/fuzz_findings/` and replayed by a test from then on.
+A flat packet must always shape. The short run is part of `cargo test`; the long run is `cargo test -p paper-fold --release -- --ignored`. As measured on 2026-12-09 it runs 20,000 programs with 81,410 folded steps and 28,631 built shapes in 71 s; each of the three checks added that day has a test that shows it can fail. A program that fails is saved in `crates/paper-fold/tests/fuzz_findings/` and replayed by a test from then on.
 
 ## Running times and limits
 

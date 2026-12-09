@@ -75,8 +75,9 @@ pub enum FoldError {
     ///
     /// `at` is the corner that the line passes too closely, or the longest
     /// edge of the narrow piece. `instead` is the nearest line that the same
-    /// step can take, on the packet: the constructed line moved onto that
-    /// corner, or laid along that edge. `None` if that line is refused too.
+    /// step can take, on the packet: the constructed line moved, without
+    /// turning, onto that corner or past the narrow piece. `None` if that
+    /// line cuts off a sliver too.
     #[error("the fold would cut off a sliver narrower than a hundredth of a millimetre")]
     Sliver { at: Location, instead: Option<Line2> },
     #[error("there is no flap number {index} on the moving side")]

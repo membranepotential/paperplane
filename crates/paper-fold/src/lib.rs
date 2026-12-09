@@ -18,7 +18,7 @@ mod stack;
 mod tests;
 
 pub use geometry::{EdgeKind, Panel, PanelError, PaperSide, PlaneGeometry};
-pub use mirror::{Asymmetry, NoPartner, PairError, PairFold, Symmetry, fold_pair, partner, symmetry};
+pub use mirror::{Asymmetry, NoPartner, PairError, PairFold, Symmetry, fold_pair, partner, partner_bend, symmetry};
 pub use packet::{
     BuildError, Crease, CreaseKind, Facet, Flap, FoldError, FoldFailure, Landmark, LandmarkKind, Layer, MovingPiece,
     Packet, Preview, ResolvedLine, ViewFrom, build, flaps, fold, fold_step, preview_step, resolve_line,

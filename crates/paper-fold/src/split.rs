@@ -350,17 +350,21 @@ impl From<FoldError> for CutError {
 
 impl CutError {
     /// The error for the caller. For a sliver it carries the nearest line
-    /// that `fits`: the constructed line moved onto the corner it passes,
-    /// or laid along the edge it runs along.
+    /// that `fits`: the constructed line moved, without turning, onto the
+    /// corner it passes, or onto the far end of the narrow piece, so that
+    /// the line passes the piece by.
     fn with_advice(self, facets: &[Facet], constructed: &Line2, fits: impl Fn(Line2) -> bool) -> FoldError {
         match self {
             CutError::Other(error) => error,
             CutError::Sliver(at) => {
-                let nearest = match at.on_sheet.placed(&facets[at.facet].placement) {
-                    Mark::Point(corner) => Line2::new(corner, constructed.dir()),
-                    Mark::Segment(from, to) => Line2::through(from, to)
-                        .map(|edge| if edge.dir().dot(constructed.dir()) < 0.0 { edge.reversed() } else { edge }),
+                let through = match at.on_sheet.placed(&facets[at.facet].placement) {
+                    Mark::Point(corner) => corner,
+                    Mark::Segment(from, to) => {
+                        let away = |point: DVec2| constructed.signed_distance(point).abs();
+                        if away(from) > away(to) { from } else { to }
+                    }
                 };
+                let nearest = Line2::new(through, constructed.dir());
                 FoldError::Sliver { at, instead: nearest.filter(|&line| fits(line)) }
             }
         }
