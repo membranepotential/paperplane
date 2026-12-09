@@ -56,6 +56,37 @@ fn every_facet_is_one_panel() {
     assert_eq!(plane.panels().len(), 16);
 }
 
+/// The sheet with `lines` creases along each side: a grid of
+/// `(lines + 1)²` faces.
+fn creased_grid(lines: usize) -> Packet {
+    let (size, at) = (Paper::A4_80.size, |i: usize| i as f64 / (lines + 1) as f64);
+    let upright = (1..=lines)
+        .map(|i| LineSpec::Free { point: DVec2::new(size.width * at(i), 0.0), direction: Angle::from_degrees(90.0) });
+    let level = (1..=lines)
+        .map(|i| LineSpec::Free { point: DVec2::new(0.0, size.height * at(i)), direction: Angle::from_degrees(0.0) });
+    upright
+        .chain(level)
+        .fold(Packet::unfolded(Paper::A4_80).unwrap(), |packet, line| fold_step(&packet, &Step::Crease(line)).unwrap())
+}
+
+/// The crease pattern is built anew for every query, so its cost must grow
+/// about in step with its size. The first version compared every corner
+/// with every other one: this grid took 1.3 s in a release build and far
+/// over a minute in a test build. It now takes 40 ms and about a second.
+#[test]
+fn the_crease_pattern_of_a_fine_grid_is_found_fast() {
+    let packet = creased_grid(80);
+    let start = Instant::now();
+    let landmarks = packet.landmarks();
+    let creases = packet.creases();
+    let taken = start.elapsed();
+    println!("grid of 80 by 80 creases: {} landmarks and {} creases in {taken:?}", landmarks.len(), creases.len());
+    assert_eq!(landmarks.len(), 82 * 82);
+    // Each of the 2 × 80 lines is cut into 81 pieces.
+    assert_eq!(creases.len(), 2 * 80 * 81);
+    assert!(taken < Duration::from_secs(20), "the crease pattern took {taken:?}");
+}
+
 /// Prints the numbers quoted in `docs/folding/README.md`. Run it in a
 /// release build for times that mean something:
 /// `cargo test -p paper-fold --release --test timing -- --ignored --nocapture`.

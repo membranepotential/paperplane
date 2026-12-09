@@ -18,8 +18,13 @@ pub(crate) struct Bounds {
 
 impl Bounds {
     pub fn of(polygon: &ConvexPolygon) -> Self {
-        let corners = polygon.vertices().iter();
-        let (min, max) = corners.fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+        Bounds::around(polygon.vertices().iter().copied())
+    }
+
+    /// The smallest rectangle that holds all the points.
+    pub fn around(points: impl IntoIterator<Item = DVec2>) -> Self {
+        let none = (DVec2::INFINITY, DVec2::NEG_INFINITY);
+        let (min, max) = points.into_iter().fold(none, |(lo, hi), point| (lo.min(point), hi.max(point)));
         Bounds { min, max }
     }
 
