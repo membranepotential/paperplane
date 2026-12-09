@@ -22,7 +22,7 @@ use paper_geom::{Angle, ConvexPolygon, DVec2, DVec3, LENGTH_EPS, Line2, Side};
 
 use crate::collide::{EDGE_MARGIN_IN_THICKNESSES, Sheet, find_collision};
 use crate::packet::StepRecord;
-use crate::packet::constructed_line;
+use crate::packet::{constructed_line, require_few_facets};
 use crate::split::{Bounds, Cut, cut_for, require_a_fold, settle, shared_edge};
 use crate::stack::{Level, levels};
 use crate::{Direction, Facet, FoldError, Orientation, Packet, Panel, PanelError, PlaneGeometry, Shape, Up};
@@ -419,6 +419,7 @@ fn cut_bends(packet: &Packet, shape: &Shape) -> Result<(Vec<Facet>, Vec<BendCut>
         let Cut { line, pieces, moving } = cut_for(&facets, constructed, &bend.flaps).map_err(error)?;
         require_a_fold(&pieces, &moving).map_err(error)?;
         let parts = settle(&facets, pieces, &moving);
+        require_few_facets(&parts).map_err(error)?;
         for earlier in &mut cuts {
             earlier.members = parts.iter().map(|part| earlier.members[part.origin]).collect();
         }

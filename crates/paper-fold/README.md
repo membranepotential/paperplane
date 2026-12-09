@@ -286,6 +286,7 @@ Folding: `fold_step` returns a `FoldError`. `fold` wraps it as `FoldFailure::Ste
 | `WouldTear` | A moving facet is joined to one that stays, away from the fold line. Whole flaps never tear. |
 | `Blocked { by }` | The facet at position `by` lies in the way: on top of the flap for a valley fold, under it for a mountain fold |
 | `TooThick { layers }` | The flap is too narrow to fold that many layers: it must reach 3 times `layers × thickness` past the line |
+| `TooManyFacets { facets }` | The fold or bend would cut the paper into more than `Packet::MAX_FACETS` (2,000) facets. The limit keeps a fold step below about 6 ms; the presets have 8 to 64 facets. |
 
 Shaping: `shape` returns a `ShapeError`.
 

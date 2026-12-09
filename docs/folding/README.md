@@ -174,6 +174,7 @@ Input: a packet, a line in packet coordinates, a direction, and a flap choice.
 | The chosen flaps must exist. | A flap number beyond the flaps on the moving side, or an empty list of flaps. | `NoSuchFlap { index }`, `NoFlapChosen` |
 | The flap must be free. | Every connection between a moved facet and a facet that stays must lie on the fold line. Otherwise the paper would tear. Step 2 guarantees this for whole flaps; the rule matters when later operations (tucks) select partial flaps. | `WouldTear` |
 | The flap must not be blocked. | For a valley fold, no facet that stays may lie on top of a moved facet. For a mountain fold, none may lie below. | `Blocked { by }` |
+| The packet must not have too many facets. | A fold or a bend that would cut the paper into more than 2,000 facets (`Packet::MAX_FACETS`) is refused. See [running times and limits](#running-times-and-limits). | `TooManyFacets { facets }` |
 | The fold must not be too thick. | A flap of `k` layers bends around a radius of about `k · thickness`. `k` is the largest number of moving layers that lie on each other along the line. The fold is refused if no corner of the flap lies at least 3 radii from the line. The factor 3 is an estimate, see [open points](#open-points). | `TooThick { layers }` |
 
 Kawasaki's and Maekawa's theorems are not rules. Every packet satisfies them by construction. They are test oracles instead, see [the fuzz test](#the-fuzz-test).
@@ -321,6 +322,33 @@ The fuzz test builds random fold programs the way a player does: lines through l
 | Every program | The legal steps pass `FoldProgram::validate`, and the program folds to the same packet when it is written as text and read back. |
 
 A flat packet must always shape. The short run is part of `cargo test`; the long run of 20,000 programs is `cargo test -p paper-fold -- --ignored`. A program that fails is saved in `crates/paper-fold/tests/fuzz_findings/` and replayed by a test from then on.
+
+## Running times and limits
+
+The fold screen folds again on every move of the pointer, so one fold step must take a few milliseconds at most. Two limits keep every query short, whatever a file holds:
+
+- `FoldProgram::MAX_ITEMS`: a program has at most 1,000 steps, hinges and bends together.
+- `Packet::MAX_FACETS`: a packet has at most 2,000 facets. (Added 2026-12-09: a legal file with a sheet of 2 m by 2 m, a tenth as thick as writing paper, came to 4,440 facets after 13 folds, and every further fold took 0.07 to 0.15 s.) The number is far above what paper holds: the presets have 8 to 64 facets, and random folds of a sheet of A4 come to a stop near 1,600 facets, where every further fold is refused as too thick. At the limit one fold step takes about 6 ms and the flat shape about 35 ms, in a release build on a desktop machine.
+
+Three loops of a fold step compared every facet with every other one (finding the flaps, the tear rule, the rule against blocked flaps). They now go over neighbours only:
+
+- Facets that are joined on the sheet are found by sorting their bounding boxes along one side of the sheet and comparing each with those that begin before it ends. Facets lie side by side on the sheet, so there are few such pairs.
+- Only paper that reaches over the fold line can lie in the way of a flap. A fold of all flaps leaves no such paper.
+
+The layer heights of the shaping stage still compare every facet with every one below it. In a pile, where every facet lies on every other, nothing less would do; the facet limit bounds the cost.
+
+Times in milliseconds, before and after the changes of 2026-12-09, measured one after the other on the same machine. "Step" is the last fold step of the program, "flat shape" the shape with no fold opened.
+
+| Program | Facets | Step, release | Step, test build | Flat shape, release | Landmarks, release |
+|---|---|---|---|---|---|
+| Classic dart | 16 | 0.01 → 0.02 | 0.08 → 0.14 | 0.02 → 0.03 | 0.01 → 0.04 |
+| The Champ | 64 | 0.06 → 0.09 | 0.34 → 0.60 | 0.11 → 0.13 | 0.14 → 0.19 |
+| Random program, seed 9 | 1,242 | 6.0 → 4.3 | 60 → 23 | 16 → 18 | 29 → 4.9 |
+| Random program, seed 10 | 1,416 | 7.5 → 5.8 | 67 → 24 | 17 → 22 | 40 → 5.7 |
+| Random program, seed 11 | 1,077 | 5.0 → 3.6 | 73 → 23 | 12 → 14 | 24 → 3.8 |
+| Large thin sheet, a refused fold | 4,440 | 23 to 54 → 9 to 15 | 179 to 691 → (not measured) | | |
+
+The small programs got slower by some hundredths of a millisecond: the new loops sort and allocate before they compare. The flat shape did not change; its two columns differ by the noise of the measurement. The last row is from before the facet limit; the same file is now refused at step 11 as `TooManyFacets` after 4 ms.
 
 ## Open points
 

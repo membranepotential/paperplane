@@ -39,6 +39,58 @@ impl Bounds {
     }
 }
 
+/// Calls `found` with the positions of every two rectangles that touch or
+/// overlap, the lower position first.
+///
+/// The rectangles are sorted along one axis and each is compared only with
+/// those that begin before it ends. Facets on the sheet lie side by side, so
+/// the cost grows about in step with their number, not with its square.
+/// Rectangles that all lie on each other, as the layers of a pile do on the
+/// packet, are still compared each with each.
+pub(crate) fn for_touching(bounds: &[Bounds], mut found: impl FnMut(usize, usize)) {
+    // Sweep along the axis on which the rectangles are short compared with
+    // the whole: long strips side by side all overlap along their length.
+    let all = Bounds::around(bounds.iter().flat_map(|b| [b.min, b.max]));
+    let lengths: DVec2 = bounds.iter().map(|b| b.max - b.min).sum();
+    let share = lengths / (all.max - all.min).max(DVec2::splat(LENGTH_EPS));
+    let along = |point: DVec2| if share.x <= share.y { point.x } else { point.y };
+    let mut order: Vec<usize> = (0..bounds.len()).collect();
+    order.sort_by(|&a, &b| along(bounds[a].min).total_cmp(&along(bounds[b].min)));
+    for (at, &first) in order.iter().enumerate() {
+        for &second in &order[at + 1..] {
+            if along(bounds[second].min) - along(bounds[first].max) > LENGTH_EPS {
+                break;
+            }
+            if bounds[first].touches(&bounds[second]) {
+                found(first.min(second), first.max(second));
+            }
+        }
+    }
+}
+
+/// Two facets that share an edge on the sheet.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Joined {
+    /// Positions in the list of outlines, `lower < upper`.
+    pub lower: usize,
+    pub upper: usize,
+    /// The shared segment, in paper coordinates.
+    pub edge: (DVec2, DVec2),
+}
+
+/// Every two of the outlines (in paper coordinates) that share an edge.
+pub(crate) fn joined_pairs<'a>(outlines: impl IntoIterator<Item = &'a ConvexPolygon>) -> Vec<Joined> {
+    let outlines: Vec<&ConvexPolygon> = outlines.into_iter().collect();
+    let bounds: Vec<Bounds> = outlines.iter().map(|outline| Bounds::of(outline)).collect();
+    let mut joined = Vec::new();
+    for_touching(&bounds, |lower, upper| {
+        if let Some(edge) = shared_edge(outlines[lower], outlines[upper]) {
+            joined.push(Joined { lower, upper, edge });
+        }
+    });
+    joined
+}
+
 /// A facet after the cut, or one part of it.
 #[derive(Debug, Clone)]
 pub(crate) struct Piece {
@@ -72,7 +124,8 @@ pub(crate) fn cut(facets: &[Facet], line: &Line2) -> Vec<Piece> {
             // A mirrored placement swaps left and right, so the side is
             // decided in packet coordinates.
             let left = line.signed_distance(facet.placement.apply(outline.centroid())) > 0.0;
-            pieces.push(Piece { facet: Facet { outline, ..facet.clone() }, origin, left });
+            let facet = Facet { outline, placement: facet.placement, moved_by: facet.moved_by.clone() };
+            pieces.push(Piece { facet, origin, left });
         }
     }
     pieces
@@ -350,16 +403,10 @@ pub(crate) fn flap_groups(pieces: &[Piece], line: &Line2) -> Vec<Vec<usize>> {
         }
         i
     }
-    let bounds: Vec<Bounds> = left.iter().map(|&piece| Bounds::of(&pieces[piece].facet.outline)).collect();
-    for i in 0..left.len() {
-        for j in i + 1..left.len() {
-            let (a, b) = (&pieces[left[i]].facet, &pieces[left[j]].facet);
-            let joined = bounds[i].touches(&bounds[j])
-                && shared_edge(&a.outline, &b.outline).is_some_and(|edge| !lies_on(a, edge, line));
-            if joined {
-                let (ri, rj) = (find(&mut root, i), find(&mut root, j));
-                root[ri] = rj;
-            }
+    for Joined { lower, upper, edge } in joined_pairs(left.iter().map(|&piece| &pieces[piece].facet.outline)) {
+        if !lies_on(&pieces[left[lower]].facet, edge, line) {
+            let (a, b) = (find(&mut root, lower), find(&mut root, upper));
+            root[a] = b;
         }
     }
     let mut groups: Vec<Vec<usize>> = Vec::new();

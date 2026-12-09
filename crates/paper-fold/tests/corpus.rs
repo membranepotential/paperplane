@@ -110,6 +110,7 @@ enum ExpectedFoldError {
     WouldTear,
     Blocked { by: usize },
     TooThick { layers: usize },
+    TooManyFacets { facets: usize },
 }
 
 impl From<ExpectedFoldError> for FoldError {
@@ -123,6 +124,7 @@ impl From<ExpectedFoldError> for FoldError {
             ExpectedFoldError::WouldTear => FoldError::WouldTear,
             ExpectedFoldError::Blocked { by } => FoldError::Blocked { by },
             ExpectedFoldError::TooThick { layers } => FoldError::TooThick { layers },
+            ExpectedFoldError::TooManyFacets { facets } => FoldError::TooManyFacets { facets },
         }
     }
 }

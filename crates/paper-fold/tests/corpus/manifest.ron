@@ -358,4 +358,9 @@
         about: "Point onto point, 7 µm beside a corner: the point must not land 49 mm off.",
         expect: FoldFails(step: 2, error: Sliver),
     ),
+    (
+        file: "tests/corpus/refuse_too_many_facets.ron",
+        about: "A large thin sheet whose 12th fold would cut it into 2,858 facets.",
+        expect: FoldFails(step: 11, error: TooManyFacets(facets: 2858)),
+    ),
 ]

@@ -207,7 +207,9 @@ pub enum ProgramError {
 impl FoldProgram {
     /// The most steps, hinges and bends together that a program may have.
     /// Real planes need a few dozen; the limit keeps a damaged file from
-    /// keeping the engine busy for minutes.
+    /// keeping the engine busy for minutes. The number of facets that the
+    /// steps may cut the paper into has its own limit,
+    /// [`crate::Packet::MAX_FACETS`].
     pub const MAX_ITEMS: usize = 1000;
 
     /// Checks every number of the program: the paper is in range, every

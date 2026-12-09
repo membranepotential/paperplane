@@ -4,8 +4,8 @@ use paper_geom::{ConvexPolygon, DVec2, Isometry2, LENGTH_EPS, Line2, Side, Thick
 
 use crate::crease_pattern::{Assignment, CreasePattern};
 use crate::split::{
-    Bounds, Cut, FINEST_DETAIL, Layers, Part, cut, cut_for, flap_groups, lies_on, numbering_line, onto_near_corners,
-    require_a_fold, require_no_sliver, require_paper_on_both_sides, settle, shared_edge,
+    Bounds, Cut, FINEST_DETAIL, Layers, Part, cut, cut_for, flap_groups, joined_pairs, lies_on, numbering_line,
+    onto_near_corners, require_a_fold, require_no_sliver, require_paper_on_both_sides, settle,
 };
 use crate::stack::{edge_lines, overlap};
 use crate::{Direction, FoldProgram, LineSpec, Paper, PaperError, PaperPoint, PlaneGeometry, ShapeError, Step, shape};
@@ -82,6 +82,10 @@ pub enum FoldError {
     Blocked { by: usize },
     #[error("{layers} layers are too thick to fold here")]
     TooThick { layers: usize },
+    /// The fold or bend would cut the paper into more than
+    /// [`Packet::MAX_FACETS`] facets.
+    #[error("{facets} facets are more than the {} that a packet can hold", Packet::MAX_FACETS)]
+    TooManyFacets { facets: usize },
 }
 
 /// Why a fold program cannot be folded.
@@ -130,6 +134,19 @@ pub struct Packet {
 const MIN_FLAP_WIDTH_IN_RADII: f64 = 3.0;
 
 impl Packet {
+    /// The most facets a packet can have. A fold or bend that would make
+    /// more is refused as [`FoldError::TooManyFacets`].
+    ///
+    /// The limit keeps every query fast enough for a fold screen that folds
+    /// again on every move of the pointer. One fold step takes about 3 µs
+    /// per facet, so 6 ms at the limit; the flat shape, whose cost grows
+    /// faster, takes about 35 ms there. It is far above what paper holds:
+    /// the preset planes have 8 to 64 facets, and random folds of a sheet of
+    /// A4 come to a stop near 1,600 facets, where every further fold is too
+    /// thick. Only sheets much larger and thinner than writing paper reach
+    /// the limit. See also [`FoldProgram::MAX_ITEMS`].
+    pub const MAX_FACETS: usize = 2000;
+
     /// The unfolded sheet. Refuses a paper that fails [`Paper::validate`].
     pub fn unfolded(paper: Paper) -> Result<Self, PaperError> {
         paper.validate()?;
@@ -333,9 +350,16 @@ pub fn fold_step(packet: &Packet, step: &Step) -> Result<Packet, FoldError> {
             let Cut { line, pieces, moving } = cut_for(&packet.facets, constructed_line(packet, line)?, flaps)?;
             require_a_fold(&pieces, &moving)?;
             let parts = settle(&packet.facets, pieces, &moving);
+            require_few_facets(&parts)?;
             move_parts(packet, parts, &line, *direction)
         }
     }
+}
+
+/// A fold or bend must not cut the paper into more facets than a packet
+/// can hold.
+pub(crate) fn require_few_facets(parts: &[Part]) -> Result<(), FoldError> {
+    if parts.len() > Packet::MAX_FACETS { Err(FoldError::TooManyFacets { facets: parts.len() }) } else { Ok(()) }
 }
 
 /// Applies all steps of a program to the unfolded sheet.
@@ -385,7 +409,7 @@ pub(crate) fn move_parts(
 ) -> Result<Packet, FoldError> {
     let outlines: Vec<ConvexPolygon> = parts.iter().map(|part| part.facet.packet_outline()).collect();
     check_tear(&parts, line)?;
-    check_blocked(&parts, &outlines, direction)?;
+    check_blocked(&parts, &outlines, line, direction)?;
     check_thickness(&parts, &outlines, line, packet.paper.thickness)?;
 
     let step = packet.steps.len();
@@ -410,40 +434,51 @@ pub(crate) fn move_parts(
 /// Every connection between a moving and a staying facet must lie on the
 /// fold line, or the paper would tear.
 fn check_tear(parts: &[Part], line: &Line2) -> Result<(), FoldError> {
-    // On the sheet, where facets that share an edge touch.
-    let bounds: Vec<Bounds> = parts.iter().map(|part| Bounds::of(&part.facet.outline)).collect();
-    let (moving, staying): (Vec<usize>, Vec<usize>) = (0..parts.len()).partition(|&part| parts[part].moving);
-    for &m in &moving {
-        for &s in &staying {
-            if bounds[m].touches(&bounds[s])
-                && let Some(edge) = shared_edge(&parts[m].facet.outline, &parts[s].facet.outline)
-                && !lies_on(&parts[m].facet, edge, line)
-            {
-                return Err(FoldError::WouldTear);
-            }
-        }
-    }
-    Ok(())
+    let torn = joined_pairs(parts.iter().map(|part| &part.facet.outline)).into_iter().any(|joined| {
+        let (lower, upper) = (&parts[joined.lower], &parts[joined.upper]);
+        let moving = if lower.moving { lower } else { upper };
+        lower.moving != upper.moving && !lies_on(&moving.facet, joined.edge, line)
+    });
+    if torn { Err(FoldError::WouldTear) } else { Ok(()) }
 }
 
 /// A valley fold lifts the flap, so nothing that stays may lie on top of it;
 /// a mountain fold lowers it, so nothing that stays may lie below it.
-fn check_blocked(parts: &[Part], outlines: &[ConvexPolygon], direction: Direction) -> Result<(), FoldError> {
-    let bounds: Vec<Bounds> = outlines.iter().map(Bounds::of).collect();
-    let edges: Vec<Vec<Line2>> = outlines.iter().map(edge_lines).collect();
+fn check_blocked(
+    parts: &[Part],
+    outlines: &[ConvexPolygon],
+    line: &Line2,
+    direction: Direction,
+) -> Result<(), FoldError> {
+    // The flap lies on the left of the line, so only paper that reaches
+    // over the line can lie on it or under it. A fold of all flaps leaves
+    // no such paper, and most others leave little.
+    let reaches_left = |part: usize| outlines[part].vertices().iter().any(|&v| line.signed_distance(v) > LENGTH_EPS);
+    let staying: Vec<usize> = (0..parts.len()).filter(|&s| !parts[s].moving && reaches_left(s)).collect();
+    if staying.is_empty() {
+        return Ok(());
+    }
+    let prepared = |part: usize| (Bounds::of(&outlines[part]), edge_lines(&outlines[part]));
+    let staying: Vec<(usize, Bounds, Vec<Line2>)> = staying
+        .into_iter()
+        .map(|s| {
+            let (bounds, edges) = prepared(s);
+            (s, bounds, edges)
+        })
+        .collect();
     for m in (0..parts.len()).filter(|&m| parts[m].moving) {
-        let in_the_way = parts.iter().enumerate().find(|&(s, staying)| {
+        let (bounds, edges) = prepared(m);
+        let in_the_way = staying.iter().find(|(s, staying_bounds, staying_edges)| {
             let on_its_path = match direction {
-                Direction::Valley => s > m,
-                Direction::Mountain => s < m,
+                Direction::Valley => *s > m,
+                Direction::Mountain => *s < m,
             };
-            !staying.moving
-                && on_its_path
-                && bounds[s].overlaps(&bounds[m])
-                && overlap((&outlines[s], &edges[s]), (&outlines[m], &edges[m]))
+            on_its_path
+                && staying_bounds.overlaps(&bounds)
+                && overlap((&outlines[*s], staying_edges), (&outlines[m], &edges))
         });
-        if let Some((_, staying)) = in_the_way {
-            return Err(FoldError::Blocked { by: staying.origin });
+        if let Some((s, ..)) = in_the_way {
+            return Err(FoldError::Blocked { by: parts[*s].origin });
         }
     }
     Ok(())

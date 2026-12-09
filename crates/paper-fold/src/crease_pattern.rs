@@ -170,8 +170,15 @@ impl VertexGrid {
         // Stations at most one cell apart along the segment: every vertex
         // on the segment lies within one cell of a station.
         let steps = (length / self.cell).ceil().max(1.0) as usize;
-        let mut inside: Vec<(f64, usize)> = (0..=steps)
-            .flat_map(|station| self.around(line.at(length * station as f64 / steps as f64)))
+        // Nine cells are looked into at every station. A pattern with fewer
+        // vertices than that is gone through as a whole.
+        let near: Vec<usize> = if 9 * (steps + 1) < self.vertices.len() {
+            (0..=steps).flat_map(|station| self.around(line.at(length * station as f64 / steps as f64))).collect()
+        } else {
+            (0..self.vertices.len()).collect()
+        };
+        let mut inside: Vec<(f64, usize)> = near
+            .into_iter()
             .filter_map(|vertex| {
                 let (at, along) = (self.vertices[vertex], line.param(self.vertices[vertex]));
                 let on_segment =
