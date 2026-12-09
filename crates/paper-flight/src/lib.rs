@@ -1,4 +1,5 @@
-//! The flight of a folded plane: one rigid body, air forces per strip.
+//! The flight of a folded plane: one rigid body, air forces from a vortex
+//! lattice fixed to the body and from a plate model for separated flow.
 //! See `docs/flight/README.md`.
 //!
 //! Frames: the world has `+X` down the hall in the throw direction, `+Y` up
@@ -12,14 +13,19 @@
 //! - [`SurfaceLoad`]: the air force on one surface (decisions D10 and D11).
 //! - [`Simulation`] and [`simulate`]: throw, integrator (D12) and landing.
 
+mod added_mass;
 mod aero;
+mod lattice;
 mod model;
 mod sim;
 mod surface;
 
 pub use aero::SurfaceLoad;
 pub use model::{FlightModel, ModelError};
-pub use sim::{Landing, Obstacle, Quantity, Simulation, SimulationError, Trajectory, simulate};
+pub use sim::{
+    Landing, MAX_FLIGHT_TIME, MAX_THROW_SPEED, MAX_THROW_SPIN, Obstacle, Quantity, Simulation, SimulationError,
+    Trajectory, simulate,
+};
 
 use paper_geom::{Angle, DQuat, DVec3};
 
@@ -108,32 +114,37 @@ impl Default for Environment {
 /// defaults are the start values from `docs/flight/README.md`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AeroParams {
-    /// Angle of attack at which the flow separates.
+    /// Angle of attack at which the flow separates. From Li et al. (2022).
     pub stall_angle: Angle,
-    /// Width of the transition from attached to separated flow.
+    /// Width of the transition from attached to separated flow. From Li et
+    /// al. (2022).
     pub stall_width: Angle,
-    /// Force coefficient of a plate held across the flow.
-    pub c90: f64,
-    /// Added to the laminar skin friction, for the blunt folded edges.
+    /// Added to the friction coefficient of laminar flow on both sides of the
+    /// paper, no unit: the drag of a real thin plate beyond laminar friction.
+    /// The measured drag coefficient of a thin flat plate at zero lift is
+    /// 0.0175 at a Reynolds number of 80 000 (research note 06); the laminar
+    /// friction of both sides is 0.0094 there.
     pub extra_friction: f64,
-    /// Strips per surface. Zero switches the air force off.
-    pub strips: usize,
-    /// Stations per strip. Zero switches the air force off.
-    pub stations: usize,
+    /// How fast the centre of pressure of attached flow moves back as the
+    /// angle of attack grows, in chords per radian squared. From the fit of
+    /// Li et al. (2022) to their measurements.
+    pub pressure_centre_shift: f64,
+    /// Circulation that a plate in separated flow gains from turning about
+    /// its span axis, no unit: `Γ = ½ · rotational_lift · c² · ω`. The value
+    /// fitted by Pomerenk and Ristroph (2025, as quoted in research note 06);
+    /// Andersen, Pesavento and Wang (2005) found 1.0 to 1.4.
+    pub rotational_lift: f64,
 }
 
 impl Default for AeroParams {
-    /// Stall angle, stall width and `c90` from Li et al. (2022). The doc names
-    /// no start value for `extra_friction`, so it starts at zero and is left
-    /// to tuning. 16 strips of 8 stations give 128 stations per surface.
+    /// The start values of `docs/flight/README.md`, decision D11.
     fn default() -> Self {
         AeroParams {
             stall_angle: Angle::from_degrees(14.0),
             stall_width: Angle::from_degrees(6.0),
-            c90: 1.9,
-            extra_friction: 0.0,
-            strips: 16,
-            stations: 8,
+            extra_friction: 0.008,
+            pressure_centre_shift: 3.5,
+            rotational_lift: 1.1,
         }
     }
 }

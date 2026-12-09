@@ -1,18 +1,48 @@
-//! The force model: normal force with a moving centre of pressure, and skin
-//! friction, summed over strips and stations. See `docs/flight/README.md`,
-//! decisions D10 and D11.
+//! The force model: on every strip the force of attached flow from the
+//! vortex lattice, the force of separated flow from the plate model, a blend
+//! of the two by the local angle of attack, and skin friction. See
+//! `docs/flight/README.md`, decisions D10 and D11.
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
-use paper_geom::{DVec2, DVec3};
+use paper_geom::DVec3;
 
-use crate::surface::Surface;
-use crate::{AeroParams, Environment};
+use crate::AeroParams;
+use crate::lattice::{DIRECTIONS, Lattice, Products, Strip, motion, products};
 
-/// In-plane flow slower than this fraction of the air speed has no usable
-/// direction: the strips then run along the first axis of the surface. The
-/// value is far above rounding error and far below any flow that matters.
-const NO_FLOW_DIRECTION: f64 = 1e-9;
+/// Air slower than this, in m/s, has no usable direction.
+const NO_FLOW: f64 = 1e-9;
+
+/// A lattice takes part while the air meets the centre of mass from within
+/// 60° of the lattice's direction: its weight is
+/// `max(0, cos θ − LATTICE_CONE)²`, with `θ` the angle between the two. From
+/// any direction at least one of the six lattices lies within 55°, and within
+/// 30° of a lattice no other one takes part.
+const LATTICE_CONE: f64 = 0.5;
+
+/// Normal force of a plate in separated flow (Lindenburg, as quoted in
+/// research note 06): `C_N = C_90 · sin α / (0.56 + 0.44 sin α)`.
+const LINDENBURG: (f64, f64) = (0.56, 0.44);
+
+/// Centre of pressure in separated flow, in chords ahead of mid-chord:
+/// `SEPARATED_CENTRE · (1 − α / 90°)`, measured on plates from stall to 90°
+/// (Li et al. 2022). Lindenburg's fit agrees within 0.02 chords from 45° to
+/// 90°, the range it was made for (see the doc, D11).
+const SEPARATED_CENTRE: f64 = 0.2;
+
+/// The correction of the centre of pressure moves the attached force by at
+/// most this many chords.
+const MAX_CENTRE_SHIFT: f64 = 0.5;
+
+/// Friction coefficient of one side of a plate in laminar flow (Blasius):
+/// `1.328 / √Re`.
+const BLASIUS: f64 = 1.328;
+
+/// A plate of chord `c` that turns at the rate `ω` about its mid-chord line
+/// in still air is braked by the couple `ρ C_90 c⁴ ω|ω| / 64` per span: the
+/// plate drag `½ ρ C_90 |ωx| ωx` at each distance `x`, times `x`, summed over
+/// the chord (Andersen et al. 2005, eq. 6.11).
+const TURNING_DRAG: f64 = 1.0 / 64.0;
 
 /// The air load on one aerodynamic surface, for drawing force arrows and for
 /// summing up the total.
@@ -22,225 +52,242 @@ pub struct SurfaceLoad {
     pub force: DVec3,
     /// About the centre of mass, body frame, N·m.
     pub torque: DVec3,
-    /// Body frame. The mean position of the stations, weighted by the size of
-    /// their normal force. It moves along the chord with the angle of attack
-    /// (decision D11). The surface's centre while no normal force acts.
+    /// Body frame. The mean position at which the normal forces of the
+    /// strips act, weighted by their size. It moves along the chord with the
+    /// angle of attack (decision D11). The surface's centre while no normal
+    /// force acts.
     pub centre_of_pressure: DVec3,
 }
 
-/// One station on a chord: where it sits and which share of the chord's load
-/// it carries, for a uniform load and for the load of attached flow.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Station {
-    /// Position along the chord: 0 at the leading edge, 1 at the trailing edge.
-    xi: f64,
-    /// Integral of the uniform load `w = 1` over the part of the chord the
-    /// station stands for. All of them sum to 1.
-    uniform: f64,
-    /// Integral of `w_att` over the same part. All of them sum to 1.
-    attached: f64,
+/// The air as the plane meets it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Flow<'a> {
+    /// Air velocity relative to the centre of mass, body frame.
+    pub air: DVec3,
+    /// Angular velocity of the body, body frame.
+    pub omega: DVec3,
+    pub density: f64,
+    pub viscosity: f64,
+    pub params: &'a AeroParams,
 }
 
-/// `count` stations at `ξ = (1 − cos φ) / 2`, evenly spaced in `φ`.
-///
-/// Station `k` stands for the interval `φ_k ± h/2` with `h = π / count`. With
-/// `ξ = (1 − cos φ) / 2` the load of attached flow becomes
-/// `w_att dξ = (1 + cos φ) / π dφ`, which has no peak, so both integrals are
-/// exact: `∫ dξ = sin φ_k · sin(h/2)` and `∫ w_att dξ = (h + 2 cos φ_k · sin(h/2)) / π`.
-pub(crate) fn chord_stations(count: usize) -> Vec<Station> {
-    let h = PI / count as f64;
-    (0..count)
-        .map(|k| {
-            let phi = (k as f64 + 0.5) * h;
-            Station {
-                xi: (1.0 - phi.cos()) / 2.0,
-                uniform: phi.sin() * (h / 2.0).sin(),
-                attached: (h + 2.0 * phi.cos() * (h / 2.0).sin()) / PI,
-            }
-        })
-        .collect()
+/// The air load on one strip.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct StripLoad {
+    pub surface: usize,
+    pub force: DVec3,
+    /// About the centre of mass.
+    pub torque: DVec3,
+    /// The part of the force along the normal of the strip.
+    pub normal_force: f64,
+    /// Sum of position times normal force. Divided by `normal_force` it is
+    /// the point where the normal force acts.
+    pub lever: DVec3,
 }
 
-/// The air load on one surface.
-///
-/// `air` is the air velocity relative to the centre of mass, `omega` the
-/// angular velocity, both in the body frame.
-pub(crate) fn surface_load(
-    surface: &Surface,
-    stations: &[Station],
-    air: DVec3,
-    omega: DVec3,
-    environment: &Environment,
-    params: &AeroParams,
-) -> SurfaceLoad {
-    let normal = surface.normal();
-    let lift_slope = lift_slope(surface.aspect_ratio());
-    let half_rho = 0.5 * environment.air_density;
-    // Air velocity relative to a point of the plane, body frame.
-    let air_at = |r: DVec3| air - omega.cross(r);
+/// How much each lattice counts for air with the given velocity relative to
+/// the centre of mass. The weights sum to one and change smoothly with the
+/// direction.
+pub(crate) fn lattice_weights(air: DVec3) -> [f64; 6] {
+    let speed = air.length();
+    if speed < NO_FLOW {
+        return [1.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    }
+    // The air moves along `air`, so it comes from the opposite direction.
+    let from = -air / speed;
+    let raw = DIRECTIONS.map(|direction| (from.dot(direction) - LATTICE_CONE).max(0.0).powi(2));
+    let sum: f64 = raw.iter().sum();
+    raw.map(|w| w / sum)
+}
 
-    // The flow direction comes from the air at the surface's centre. Without
-    // in-plane flow, as for a plate falling flat, any direction will do; the
-    // first surface axis keeps the strips of a level wing along its chord.
-    let at_centre = air_at(surface.centre());
-    let flow = surface.in_plane(at_centre);
-    let flow = if flow.length() > NO_FLOW_DIRECTION * at_centre.length() { flow.normalize() } else { DVec2::X };
-
-    let (width, lines) = surface.strips(flow, params.strips);
-    let mut force = DVec3::ZERO;
-    let mut torque = DVec3::ZERO;
-    let (mut pressure_weight, mut pressure_moment) = (0.0, DVec3::ZERO);
-    for line in lines {
-        for (leading, trailing) in surface.chords(&line) {
-            let chord = trailing - leading;
-            let area = chord * width;
-            for station in stations {
-                let r = surface.point(line.at(leading + station.xi * chord));
-                let u = air_at(r);
-                let speed = u.length();
-                if speed == 0.0 {
-                    continue;
-                }
-                let u_n = u.dot(normal);
-                let u_t = u - normal * u_n;
-                let alpha = u_n.abs().atan2(u_t.length());
-                let attached = attached_fraction(alpha, params);
-                let lambda = attached_load_share(alpha, attached);
-                let weight = station.uniform + lambda * (station.attached - station.uniform);
-                let c_n = normal_coefficient(alpha, attached, lift_slope, params.c90);
-                let normal_force = half_rho * speed * speed * c_n * weight * area;
-                // Friction acts along the in-plane air velocity. It is scaled
-                // with |u|·u_t, not with |u|²·u_t/|u_t| as written in D10
-                // ("Force at one station"). Both agree in a glide, but only
-                // this one goes to zero as the in-plane flow vanishes. The
-                // other keeps its full size in a direction that rounding
-                // picks, which pushes a plate falling flat sideways.
-                let reynolds = speed * chord / environment.kinematic_viscosity;
-                let c_f = laminar_friction(reynolds) + params.extra_friction;
-                let friction = u_t * (half_rho * speed * c_f * station.uniform * area);
-                let station_force = normal * (normal_force * u_n.signum()) + friction;
-                force += station_force;
-                torque += r.cross(station_force);
-                pressure_weight += normal_force;
-                pressure_moment += r * normal_force;
+/// Calls `each` with the load on every strip of every lattice that takes
+/// part. The loads are already weighted; their sum is the air load on the
+/// plane.
+pub(crate) fn air_loads(lattices: &[Lattice; 6], flow: &Flow, mut each: impl FnMut(StripLoad)) {
+    if flow.density <= 0.0 {
+        return;
+    }
+    let products = products(&motion(flow.air, flow.omega));
+    for (lattice, weight) in lattices.iter().zip(lattice_weights(flow.air)) {
+        if weight > 0.0 {
+            for strip in &lattice.strips {
+                each(strip_load(strip, flow, &products).scaled(weight));
             }
         }
     }
-    let centre_of_pressure = if pressure_weight > 0.0 { pressure_moment / pressure_weight } else { surface.centre() };
-    SurfaceLoad { force, torque, centre_of_pressure }
 }
 
-/// `f(α)`: 1 for attached flow, 0 for separated flow (D11).
+impl StripLoad {
+    fn scaled(self, weight: f64) -> StripLoad {
+        StripLoad {
+            force: self.force * weight,
+            torque: self.torque * weight,
+            normal_force: self.normal_force * weight,
+            lever: self.lever * weight,
+            ..self
+        }
+    }
+}
+
+fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripLoad {
+    let u = flow.air - flow.omega.cross(strip.centre);
+    let through = u.dot(strip.normal);
+    let tangential = u - strip.normal * through;
+    let in_plane = tangential.length();
+    let speed = (through * through + in_plane * in_plane).sqrt();
+    let flowing = speed >= NO_FLOW;
+    let alpha = if flowing { through.abs().atan2(in_plane) } else { FRAC_PI_2 };
+    let area = strip.chord * strip.width;
+
+    // The normal force of attached flow and its first moment.
+    let (attached, mut attached_lever) = strip.attached.as_ref().map_or((0.0, DVec3::ZERO), |load| {
+        let (force, lever) = load.at(products);
+        (force * flow.density, lever * flow.density)
+    });
+    // The lattice holds for a strip only while three angles are small (see
+    // the doc, D11): the angle of attack at mid-chord, the angle at which the
+    // air meets the edge that turns against it, and the angle at which a
+    // plate in plane flow would carry the load that the lattice puts on the
+    // strip, `C_N = 2π sin α`. The second one is larger on a plane that
+    // turns fast, the third one where other surfaces close by load the
+    // strip. In a steady glide the first one decides. The second is never
+    // smaller than the first, so the larger sine of the last two decides.
+    let span_axis = strip.normal.cross(strip.upstream);
+    let turning = flow.omega.dot(span_axis);
+    let attached_fraction = if strip.attached.is_none() || !flowing {
+        0.0
+    } else {
+        let at_edge = through.abs() + 0.5 * strip.chord * turning.abs();
+        let edge_sine = at_edge / (at_edge * at_edge + in_plane * in_plane).sqrt();
+        let load_sine = attached.abs() / (PI * flow.density * speed * speed * area);
+        attached_fraction(edge_sine.max(load_sine).min(1.0).asin(), flow.params)
+    };
+
+    // Normal force and its first moment, for attached and for separated flow.
+    let (mut normal_force, mut lever) = (0.0, DVec3::ZERO);
+    if attached_fraction > 0.0 {
+        // The measured centre of pressure moves back as the stall comes
+        // closer (Li et al. 2022); the lattice alone keeps it in place.
+        let back = (flow.params.pressure_centre_shift * alpha * alpha).min(MAX_CENTRE_SHIFT) * strip.chord;
+        attached_lever -= strip.upstream * (back * attached);
+        normal_force += attached_fraction * attached;
+        lever += attached_lever * attached_fraction;
+    }
+    // Forces of separated flow that do not act along the normal.
+    let (mut turning_force, mut turning_couple) = (DVec3::ZERO, DVec3::ZERO);
+    if attached_fraction < 1.0 {
+        let share = 1.0 - attached_fraction;
+        let plate = 0.5 * flow.density * strip.plate_coefficient;
+        let separated = if speed > 0.0 {
+            plate * area * speed * speed * through / (LINDENBURG.0 * speed + LINDENBURG.1 * through.abs())
+        } else {
+            0.0
+        };
+        // The force acts ahead of mid-chord, on the side the air comes from.
+        let upright = 1.0 - alpha / FRAC_PI_2;
+        let ahead = upright * SEPARATED_CENTRE * strip.chord;
+        let against = if in_plane > NO_FLOW { -u.dot(strip.upstream) / in_plane } else { 0.0 };
+        normal_force += share * separated;
+        lever += (strip.centre + strip.upstream * (against * ahead)) * (share * separated);
+        // A plate that turns about its span axis carries the circulation
+        // `½ C_R c² ω`, which gives a force at mid-chord, across the air
+        // stream there; this force does no work. The plate drag of the
+        // turning alone brakes the turning.
+        let circulation = 0.5 * flow.params.rotational_lift * strip.chord.powi(2) * turning;
+        turning_force = span_axis.cross(u) * (-share * flow.density * circulation * strip.width);
+        turning_couple = span_axis
+            * (-share * 2.0 * plate * TURNING_DRAG * strip.chord.powi(4) * strip.width * turning * turning.abs());
+    }
+
+    // Skin friction on both sides, along the flow over the paper.
+    let friction = if speed > 0.0 {
+        let reynolds = speed * strip.chord / flow.viscosity;
+        let coefficient = 2.0 * BLASIUS / reynolds.sqrt() + flow.params.extra_friction;
+        tangential * (0.5 * flow.density * speed * coefficient * area)
+    } else {
+        DVec3::ZERO
+    };
+
+    StripLoad {
+        surface: strip.surface,
+        force: strip.normal * normal_force + friction + turning_force,
+        torque: lever.cross(strip.normal) + strip.centre.cross(friction + turning_force) + turning_couple,
+        normal_force,
+        lever,
+    }
+}
+
+/// The share of attached flow at the angle of attack `alpha`, in radians:
+/// `f = ½·[1 − tanh((α − α_s) / δ)]` (Li et al. 2022), written as
+/// `1 / (1 + e^(2(α − α_s)/δ))`, which is the same function.
 fn attached_fraction(alpha: f64, params: &AeroParams) -> f64 {
-    0.5 * (1.0 - ((alpha - params.stall_angle.radians()) / params.stall_width.radians()).tanh())
-}
-
-/// `C_N(α)` (D11).
-fn normal_coefficient(alpha: f64, attached: f64, lift_slope: f64, c90: f64) -> f64 {
-    (attached * lift_slope + (1.0 - attached) * c90) * alpha.sin()
-}
-
-/// `ℓ(α)`: the centre of pressure measured by Li et al. (2022), as distance
-/// ahead of mid-chord in chords. `α` in radians. The numbers are their fit,
-/// see `docs/research/02-aerodynamics.md`.
-fn measured_centre_of_pressure(alpha: f64, attached: f64) -> f64 {
-    attached * (0.3 - 3.5 * alpha * alpha) + (1.0 - attached) * 0.2 * (1.0 - alpha / FRAC_PI_2)
-}
-
-/// `λ(α)`: how much of the load follows the attached-flow shape. The centre of
-/// pressure then sits `0.25·λ` ahead of mid-chord, matching `ℓ(α)` up to 0.25.
-fn attached_load_share(alpha: f64, attached: f64) -> f64 {
-    (4.0 * measured_centre_of_pressure(alpha, attached)).clamp(0.0, 1.0)
-}
-
-/// Helmbold's lift slope for a wing of the given aspect ratio (D11,
-/// unverified).
-pub(crate) fn lift_slope(aspect_ratio: f64) -> f64 {
-    2.0 * PI * aspect_ratio / (2.0 + (aspect_ratio * aspect_ratio + 4.0).sqrt())
-}
-
-/// Laminar skin friction of a flat plate, both sides (D11, unverified).
-fn laminar_friction(reynolds: f64) -> f64 {
-    2.0 * 1.328 / reynolds.sqrt()
+    1.0 / (1.0 + (2.0 * (alpha - params.stall_angle.radians()) / params.stall_width.radians()).exp())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lattice::tests::{air, lattice, rectangle};
 
-    fn centre(stations: &[Station], weight: impl Fn(&Station) -> f64) -> f64 {
-        stations.iter().map(|s| s.xi * weight(s)).sum::<f64>() / stations.iter().map(&weight).sum::<f64>()
+    fn loads(lattices: &[Lattice; 6], air: DVec3, omega: DVec3, params: &AeroParams) -> (DVec3, DVec3) {
+        let flow = Flow { air, omega, density: 1.225, viscosity: 1.46e-5, params };
+        let mut sum = (DVec3::ZERO, DVec3::ZERO);
+        air_loads(lattices, &flow, |load| sum = (sum.0 + load.force, sum.1 + load.torque));
+        sum
+    }
+
+    fn lattices(panels: &[paper_fold::Panel]) -> [Lattice; 6] {
+        DIRECTIONS.map(|from| lattice(panels, from))
     }
 
     #[test]
-    fn stations_integrate_both_loads_exactly() {
-        for count in [1, 4, 8, 32] {
-            let stations = chord_stations(count);
-            assert!((stations.iter().map(|s| s.uniform).sum::<f64>() - 1.0).abs() < 1e-12);
-            assert!((stations.iter().map(|s| s.attached).sum::<f64>() - 1.0).abs() < 1e-12);
+    fn the_weights_of_the_lattices_sum_to_one_for_every_direction() {
+        for i in 0..200 {
+            let (a, b) = (i as f64 * 0.37, i as f64 * 0.11);
+            let air = DVec3::new(a.cos() * b.cos(), a.sin() * b.cos(), b.sin()) * 3.0;
+            let weights = lattice_weights(air);
+            assert!((weights.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+            assert!(weights.iter().all(|w| (0.0..=1.0).contains(w)));
         }
+        // Air from within 30° of the nose uses the forward lattice alone.
+        assert_eq!(lattice_weights(air(25.0, 10.0) * 7.0), [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
     }
 
     #[test]
-    fn the_load_centre_moves_from_mid_chord_to_the_quarter_chord() {
-        let stations = chord_stations(8);
-        assert!((centre(&stations, |s| s.uniform) - 0.5).abs() < 1e-12);
-        // Exactly 0.25 needs infinitely many stations; 8 give 0.2516.
-        assert!((centre(&stations, |s| s.attached) - 0.25).abs() < 0.002);
+    fn a_plate_across_the_flow_feels_its_plate_coefficient() {
+        // Aspect ratio 2: 1.11 + 0.02·(2 + 1/2) = 1.16.
+        let lattices = lattices(&rectangle(0.1, 0.2));
+        let (force, torque) = loads(&lattices, DVec3::Y * 5.0, DVec3::ZERO, &AeroParams::default());
+        let expected = 0.5 * 1.225 * 25.0 * 0.02 * 1.16;
+        println!("force {force}, expected {expected}");
+        assert!((force.y / expected - 1.0).abs() < 1e-6 && force.x.abs() < 1e-12 && force.z.abs() < 1e-12);
+        assert!(torque.length() < 1e-9);
     }
 
     #[test]
-    fn attached_flow_has_the_centre_of_pressure_near_the_quarter_chord() {
+    fn the_force_changes_smoothly_through_every_direction() {
+        let lattices = lattices(&rectangle(0.1, 0.2));
         let params = AeroParams::default();
-        let share = |degrees: f64| {
-            let alpha = degrees.to_radians();
-            attached_load_share(alpha, attached_fraction(alpha, &params))
+        let at = |angle: f64| {
+            let air = DVec3::new(-angle.cos(), angle.sin(), 0.3 * (2.0 * angle).sin()).normalize() * 6.0;
+            loads(&lattices, air, DVec3::new(0.2, -0.1, 0.5), &params).0
         };
-        assert_eq!(share(3.0), 1.0);
-        assert!(share(30.0) < share(10.0));
-        assert!(share(90.0) < 1e-9);
+        let step = 1e-3;
+        let largest = (0..6283).map(|i| (at(i as f64 * step) - at((i + 1) as f64 * step)).length()).fold(0.0, f64::max);
+        let scale = 0.5 * 1.225 * 36.0 * 0.02;
+        println!("largest change over {step} rad: {:.4} of the dynamic pressure force", largest / scale);
+        assert!(largest < 0.02 * scale);
     }
 
     #[test]
-    fn a_plate_across_the_flow_has_the_coefficient_c90() {
-        let params = AeroParams::default();
-        let alpha = FRAC_PI_2;
-        let c_n = normal_coefficient(alpha, attached_fraction(alpha, &params), lift_slope(3.0), params.c90);
-        assert!((c_n - params.c90).abs() < 1e-9);
-    }
-
-    /// The surface load of the plain 5 cm plate, centred on the origin, in air
-    /// coming from the front at `degrees` angle of attack.
-    fn plate_load(degrees: f64) -> SurfaceLoad {
-        let plane = paper_fold::fixtures::weighted_plate(0);
-        let surfaces = crate::surface::build_surfaces(plane.panels(), 1e-4, DVec3::ZERO);
-        let alpha = degrees.to_radians();
-        let air = DVec3::new(-alpha.cos(), alpha.sin(), 0.0) * 5.0;
-        let params = AeroParams::default();
-        surface_load(&surfaces[0], &chord_stations(params.stations), air, DVec3::ZERO, &Environment::default(), &params)
-    }
-
-    #[test]
-    fn the_centre_of_pressure_moves_back_as_the_angle_of_attack_grows() {
-        let chord = 0.05;
-        let ahead_of_mid_chord = |degrees: f64| plate_load(degrees).centre_of_pressure.x / chord;
-        // 8 stations put the attached-flow centre at 0.2516 of the chord.
-        assert!((ahead_of_mid_chord(4.0) - 0.2484).abs() < 1e-3);
-        assert!(ahead_of_mid_chord(20.0) < ahead_of_mid_chord(10.0));
-        assert!(ahead_of_mid_chord(90.0).abs() < 1e-3);
-    }
-
-    #[test]
-    fn a_plate_at_an_angle_lifts_and_pitches_up() {
-        let load = plate_load(5.0);
-        assert!(load.force.y > 0.0 && load.force.x < 0.0);
-        assert!(load.torque.z > 0.0, "the centre of pressure lies ahead of the centre of the plate");
-        assert!(load.force.z.abs() < 1e-12 && load.torque.x.abs() < 1e-12 && load.torque.y.abs() < 1e-12);
-    }
-
-    #[test]
-    fn a_long_wing_approaches_the_lift_slope_of_thin_airfoil_theory() {
-        assert!((lift_slope(1e6) - 2.0 * PI).abs() < 1e-4);
-        assert!(lift_slope(1.0) < lift_slope(3.0));
+    fn a_spinning_plate_in_still_air_is_braked() {
+        let lattices = lattices(&rectangle(0.1, 0.2));
+        let omega = DVec3::new(0.0, 0.0, 20.0);
+        let (force, torque) = loads(&lattices, DVec3::ZERO, omega, &AeroParams::default());
+        // ∫ ½ ρ C |ω x| ω x · x dx over the chord, per span, against the spin.
+        let expected = 0.5 * 1.225 * 1.16 * 400.0 * 0.1f64.powi(4) / 32.0 * 0.2;
+        println!("torque {torque}, expected {expected}; force {force}");
+        assert!((-torque.z / expected - 1.0).abs() < 1e-6);
+        assert!(force.length() < 1e-12);
     }
 }

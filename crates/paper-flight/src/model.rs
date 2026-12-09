@@ -1,11 +1,13 @@
 //! What the simulation needs to know about a plane: mass properties, the
-//! aerodynamic surfaces and the corners that can touch the hall.
+//! vortex lattices, the added mass and the corners that can touch the hall.
 //! See `docs/flight/README.md`, section "Mass properties".
 
 use paper_fold::PlaneGeometry;
 use paper_geom::{DMat3, DVec3};
 
-use crate::surface::{Surface, build_surfaces};
+use crate::added_mass::{Mat6, added_mass};
+use crate::lattice::{DIRECTIONS, Lattice};
+use crate::surface::{Surface, build_surfaces, stack_gap};
 
 /// Why a geometry cannot fly.
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
@@ -15,14 +17,17 @@ pub enum ModelError {
 }
 
 /// Everything about a plane that the simulation needs and that does not change
-/// during a flight: mass properties and aerodynamic surfaces.
+/// during a flight: mass properties, aerodynamic surfaces, the vortex lattices
+/// on them and the added mass.
 #[derive(Debug, Clone)]
 pub struct FlightModel {
     mass: f64,
     center_of_mass: DVec3,
     inertia: DMat3,
-    inertia_inverse: DMat3,
     surfaces: Vec<Surface>,
+    /// One lattice for each of [`DIRECTIONS`].
+    lattices: [Lattice; 6],
+    added_mass: Mat6,
     corners: Vec<DVec3>,
 }
 
@@ -34,16 +39,13 @@ impl FlightModel {
         let (mass, center_of_mass, inertia) = mass_properties(plane);
         let corners =
             plane.panels().iter().flat_map(|panel| panel.outline()).map(|&corner| corner - center_of_mass).collect();
-        Ok(FlightModel {
-            mass,
-            center_of_mass,
-            inertia,
-            // A plate of paper always spans two directions, so all three
-            // principal moments are positive and the inverse exists.
-            inertia_inverse: inertia.inverse(),
-            surfaces: build_surfaces(plane.panels(), plane.paper().thickness.metres(), center_of_mass),
-            corners,
-        })
+        let thickness = plane.paper().thickness.metres();
+        let surfaces = build_surfaces(plane.panels(), thickness, center_of_mass);
+        // Surfaces that meet at a crease lie within a few paper thicknesses
+        // of each other there, like the layers of a stack.
+        let lattices = DIRECTIONS.map(|from| Lattice::new(&surfaces, from, stack_gap(thickness)));
+        let added_mass = added_mass(&surfaces);
+        Ok(FlightModel { mass, center_of_mass, inertia, surfaces, lattices, added_mass, corners })
     }
 
     /// Kilograms.
@@ -63,12 +65,21 @@ impl FlightModel {
         self.inertia
     }
 
-    pub(crate) fn inertia_inverse(&self) -> DMat3 {
-        self.inertia_inverse
+    /// The added mass of the plane per unit of air density: a symmetric
+    /// matrix that acts on the velocity of the centre of mass and the angular
+    /// velocity, both in the body frame, in this order. Multiplied by the air
+    /// density, half of `(v, ω) · matrix · (v, ω)` is the kinetic energy of
+    /// the air that moves with the plane.
+    pub fn added_mass(&self) -> [[f64; 6]; 6] {
+        self.added_mass
     }
 
     pub(crate) fn surfaces(&self) -> &[Surface] {
         &self.surfaces
+    }
+
+    pub(crate) fn lattices(&self) -> &[Lattice; 6] {
+        &self.lattices
     }
 
     /// The panel corners in the body frame: the points that can touch the hall.

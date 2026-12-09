@@ -6,7 +6,8 @@ use std::fmt;
 
 use paper_geom::{DQuat, DVec3};
 
-use crate::aero::{Station, SurfaceLoad, chord_stations, surface_load};
+use crate::added_mass::{Mat6, apply, inverse};
+use crate::aero::{Flow, SurfaceLoad, air_loads};
 use crate::{AeroParams, Environment, FlightModel, Hall, PHYSICS_DT, RigidState, ThrowParams};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,8 +60,9 @@ pub enum Quantity {
     ThrowLine,
     StallAngle,
     StallWidth,
-    C90,
     ExtraFriction,
+    PressureCentreShift,
+    RotationalLift,
     MaxTime,
 }
 
@@ -72,9 +74,11 @@ impl Quantity {
             Quantity::Elevation | Quantity::PitchOffset | Quantity::Bank | Quantity::YawOffset => "a finite angle",
             Quantity::Spin => "at most 100 rad/s",
             Quantity::ReleaseHeight => "a finite height",
-            Quantity::AirDensity | Quantity::Gravity | Quantity::C90 | Quantity::ExtraFriction => {
-                "a finite number, not negative"
-            }
+            Quantity::AirDensity
+            | Quantity::Gravity
+            | Quantity::ExtraFriction
+            | Quantity::PressureCentreShift
+            | Quantity::RotationalLift => "a finite number, not negative",
             Quantity::KinematicViscosity
             | Quantity::HallLength
             | Quantity::HallWidth
@@ -106,8 +110,9 @@ impl fmt::Display for Quantity {
             Quantity::ThrowLine => "the distance of the throw line from the back wall",
             Quantity::StallAngle => "the stall angle",
             Quantity::StallWidth => "the stall width",
-            Quantity::C90 => "the force coefficient across the flow",
             Quantity::ExtraFriction => "the extra friction",
+            Quantity::PressureCentreShift => "the shift of the centre of pressure",
+            Quantity::RotationalLift => "the rotational lift",
             Quantity::MaxTime => "the longest flight time",
         })
     }
@@ -149,8 +154,9 @@ fn check_input(throw: &ThrowParams, environment: &Environment, params: &AeroPara
         (Quantity::ThrowLine, hall.throw_line, hall.throw_line > 0.0 && hall.throw_line < hall.length),
         (Quantity::StallAngle, stall_angle, stall_angle > 0.0),
         (Quantity::StallWidth, stall_width, stall_width > 0.0),
-        (Quantity::C90, params.c90, params.c90 >= 0.0),
         (Quantity::ExtraFriction, params.extra_friction, params.extra_friction >= 0.0),
+        (Quantity::PressureCentreShift, params.pressure_centre_shift, params.pressure_centre_shift >= 0.0),
+        (Quantity::RotationalLift, params.rotational_lift, params.rotational_lift >= 0.0),
     ];
     match checks.iter().find(|(_, value, in_range)| !(value.is_finite() && *in_range)) {
         Some(&(quantity, value, _)) => Err(SimulationError::OutOfRange { quantity, value }),
@@ -192,7 +198,9 @@ pub struct Simulation {
     model: FlightModel,
     environment: Environment,
     params: AeroParams,
-    stations: Vec<Station>,
+    /// Inverse of the mass matrix of plane and added mass. It acts on force
+    /// and torque about the centre of mass, both in the body frame.
+    inverse_inertia: Mat6,
     state: RigidState,
     time: f64,
     landing: Option<Landing>,
@@ -210,8 +218,8 @@ impl Simulation {
         check_input(&throw, &environment, &params)?;
         let state = release(&throw);
         check_start(&model, &environment.hall, &state)?;
-        let stations = chord_stations(params.stations);
-        Ok(Simulation { model, environment, params, stations, state, time: 0.0, landing: None })
+        let inverse_inertia = inverse(&total_inertia(&model, environment.air_density));
+        Ok(Simulation { model, environment, params, inverse_inertia, state, time: 0.0, landing: None })
     }
 
     /// Advances the flight by [`PHYSICS_DT`]. Returns the landing once the
@@ -253,41 +261,84 @@ impl Simulation {
 
     /// The air load on each aerodynamic surface in the current state.
     pub fn surface_loads(&self) -> Vec<SurfaceLoad> {
-        let (air, omega) = self.body_air(&self.state);
-        self.model
-            .surfaces()
-            .iter()
-            .map(|surface| surface_load(surface, &self.stations, air, omega, &self.environment, &self.params))
+        // Per surface: force, torque, sum of the sizes of the normal forces,
+        // and sum of the points where they act, weighted by size.
+        let mut sums = vec![(DVec3::ZERO, DVec3::ZERO, 0.0, DVec3::ZERO); self.model.surfaces().len()];
+        air_loads(self.model.lattices(), &self.flow(&self.state), |load| {
+            let sum = &mut sums[load.surface];
+            *sum = (
+                sum.0 + load.force,
+                sum.1 + load.torque,
+                sum.2 + load.normal_force.abs(),
+                sum.3 + load.lever * load.normal_force.signum(),
+            );
+        });
+        let loads = sums.into_iter().zip(self.model.surfaces());
+        loads
+            .map(|((force, torque, size, lever), surface)| SurfaceLoad {
+                force,
+                torque,
+                centre_of_pressure: if size > 0.0 { lever / size } else { surface.centre() },
+            })
             .collect()
     }
 
-    /// Air velocity relative to the centre of mass and angular velocity, both
-    /// in the body frame. There is no wind yet.
-    fn body_air(&self, state: &RigidState) -> (DVec3, DVec3) {
+    /// The air as the plane meets it in `state`. There is no wind yet.
+    fn flow(&self, state: &RigidState) -> Flow<'_> {
         // Inside a Runge–Kutta step the quaternion drifts from unit length;
         // the rotation must not scale.
         let orientation = state.orientation.normalize();
-        (orientation.inverse() * -state.velocity, state.angular_velocity)
-    }
-
-    /// The right-hand side of the equations of motion.
-    fn rate(&self, state: &RigidState) -> Rate {
-        let (air, omega) = self.body_air(state);
-        let (force, torque) = self
-            .model
-            .surfaces()
-            .iter()
-            .map(|surface| surface_load(surface, &self.stations, air, omega, &self.environment, &self.params))
-            .fold((DVec3::ZERO, DVec3::ZERO), |(f, t), load| (f + load.force, t + load.torque));
-        let inertia = self.model.inertia();
-        let gravity = DVec3::new(0.0, -self.environment.gravity, 0.0);
-        Rate {
-            velocity: state.velocity,
-            acceleration: gravity + state.orientation.normalize() * force / self.model.mass(),
-            orientation: state.orientation * DQuat::from_xyzw(omega.x, omega.y, omega.z, 0.0) * 0.5,
-            angular_acceleration: self.model.inertia_inverse() * (torque - omega.cross(inertia * omega)),
+        Flow {
+            air: orientation.inverse() * -state.velocity,
+            omega: state.angular_velocity,
+            density: self.environment.air_density,
+            viscosity: self.environment.kinematic_viscosity,
+            params: &self.params,
         }
     }
+
+    /// The right-hand side of the equations of motion in the body frame. The
+    /// added mass counts as inertia only: `inverse_inertia` holds it (see the
+    /// doc, "Added mass").
+    fn rate(&self, state: &RigidState) -> Rate {
+        let flow = self.flow(state);
+        let (mut force, mut torque) = (DVec3::ZERO, DVec3::ZERO);
+        air_loads(self.model.lattices(), &flow, |load| {
+            force += load.force;
+            torque += load.torque;
+        });
+        let orientation = state.orientation.normalize();
+        let (v, omega) = (-flow.air, flow.omega);
+        let gravity = orientation.inverse() * DVec3::new(0.0, -self.environment.gravity, 0.0) * self.model.mass();
+        let force = force + gravity - omega.cross(v * self.model.mass());
+        let torque = torque - omega.cross(self.model.inertia() * omega);
+        let change = apply(&self.inverse_inertia, &[force.x, force.y, force.z, torque.x, torque.y, torque.z]);
+        // `change` holds the rates of the body-frame components. The world
+        // sees the velocity turn with the body as well.
+        let acceleration = DVec3::new(change[0], change[1], change[2]) + omega.cross(v);
+        Rate {
+            velocity: state.velocity,
+            acceleration: orientation * acceleration,
+            orientation: state.orientation * DQuat::from_xyzw(omega.x, omega.y, omega.z, 0.0) * 0.5,
+            angular_acceleration: DVec3::new(change[3], change[4], change[5]),
+        }
+    }
+}
+
+/// The mass matrix of the plane together with its added mass in air of the
+/// given density. It acts on the velocity of the centre of mass and the
+/// angular velocity, both in the body frame.
+fn total_inertia(model: &FlightModel, air_density: f64) -> Mat6 {
+    let mut total = model.added_mass().map(|row| row.map(|x| x * air_density));
+    let inertia = model.inertia().to_cols_array_2d();
+    for i in 0..3 {
+        total[i][i] += model.mass();
+        for j in 0..3 {
+            // The inertia tensor is symmetric, so rows and columns agree.
+            total[3 + i][3 + j] += inertia[i][j];
+        }
+    }
+    total
 }
 
 /// A recorded flight.
