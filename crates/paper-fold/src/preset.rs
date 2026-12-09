@@ -125,6 +125,29 @@ mod tests {
         }
     }
 
+    /// The example file in the README is a fold program that builds.
+    #[test]
+    fn the_readme_example_builds() {
+        let readme = include_str!("../README.md");
+        let (_, rest) = readme.split_once("```ron\n").expect("the README has an example file");
+        let (text, _) = rest.split_once("```").expect("the example ends");
+        let program = parse_program(text).expect("the example parses");
+        let plane = crate::build(&program).expect("the example builds");
+        // Four facets, and each elevator cuts one wing in two.
+        assert_eq!((program.steps.len(), plane.panels().len()), (3, 6));
+        // The two elevators are the panels that tilt about a line across the
+        // nose axis. Both are triangles that point up: two corners lie on the
+        // level wing, the free corner 7 mm above it.
+        let elevators: Vec<_> = plane.panels().iter().filter(|panel| panel.normal().x.abs() > 0.01).collect();
+        assert_eq!(elevators.len(), 2);
+        for elevator in elevators {
+            let mut heights: Vec<f64> = elevator.outline().iter().map(|corner| corner.y).collect();
+            heights.sort_by(f64::total_cmp);
+            let [low, middle, high] = heights[..] else { panic!("an elevator has {} corners", heights.len()) };
+            assert!(middle - low < 1e-9 && (high - middle - 0.0071).abs() < 0.0002, "heights {heights:?}");
+        }
+    }
+
     /// A file in `presets/` that no line registers would never reach the game.
     #[test]
     fn every_preset_file_is_registered() {

@@ -1,13 +1,4 @@
-//! Folding a sheet of paper into a plane.
-//!
-//! The pipeline, see `docs/folding/README.md`:
-//!
-//! ```text
-//! FoldProgram ──fold()──▶ Packet ──shape()──▶ PlaneGeometry
-//! ```
-//!
-//! [`Paper`], [`PlaneGeometry`] and the [`fixtures`] are the contract with the
-//! flight and rendering crates.
+#![doc = include_str!("../README.md")]
 
 mod collide;
 mod crease_pattern;
