@@ -6,7 +6,9 @@ A paper airplane simulator with two stages: fold a sheet step by step, then thro
 
 ## Now
 
-- Nothing is running. M0 is committed. The three M1 workstreams are ready to start.
+- A: Fold core — `fold()`, `shape()`, rules, dart preset in `crates/paper-fold/` — agent running in a worktree — next: verify, review, merge.
+- B: Flight core — mass, force model, integrator, validation in `crates/paper-flight/`, tool in `crates/paper-cli/` — agent running in a worktree — next: verify, review, merge.
+- C: Renderer — wgpu renderer and window in `crates/paper-render/`, `crates/paper-app/` — agent running in a worktree — next: verify, review, merge.
 
 ## Done
 
@@ -16,12 +18,8 @@ A paper airplane simulator with two stages: fold a sheet step by step, then thro
 
 ## Next
 
-- Start M1 in one message, each agent (`implementer-high`) in its own worktree, see `docs/ROADMAP.md`, section M1:
-  - A: Fold core — `crates/paper-fold/` without the frozen files.
-  - B: Flight core — `crates/paper-flight/`, `crates/paper-cli/`.
-  - C: Renderer — `crates/paper-render/`, `crates/paper-app/`.
-- Register each in `Now` before it starts. Verify, review and merge each as it reports.
-- Then M2: fold screen, throw screen, presets and tuning, look.
+- Verify, review and merge A, B, C as they report.
+- Then M2: fold screen, throw screen, presets and tuning, look (see `docs/ROADMAP.md`).
 
 ## Open questions
 
