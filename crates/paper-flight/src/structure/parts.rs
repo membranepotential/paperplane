@@ -21,6 +21,10 @@ const FOLD_LINE_REACH: f64 = 0.003;
 /// lie on each other. Panels that only touch share none.
 const OVERLAP: f64 = 1e-7;
 
+/// Two sides of a fold line whose masses differ by less than this share of
+/// the larger weigh the same: the rounding of the areas decides nothing.
+const SAME_MASS: f64 = 1e-9;
+
 /// Directions closer than this cosine are parallel.
 const PARALLEL: f64 = 0.9998; // about 1°
 
@@ -55,8 +59,8 @@ pub(super) struct Hanging {
 /// from one into the other, flat or folded back, or if they lie on each
 /// other. Two panels of a surface that only touch edge to edge without paper
 /// between them, such as level wings that meet above a keel, are two plates:
-/// the air sees one plate, but each hangs from its own fold. A panel without
-/// a surface is a plate of its own.
+/// the air sees one plate, but each hangs from its own fold. Panels whose
+/// paper runs on flat are one plate even where no surface covers them.
 pub(super) fn plates(
     surface_of: &[Option<usize>],
     outlines: &[Option<ConvexPolygon>],
@@ -78,7 +82,7 @@ pub(super) fn plates(
     let same_surface = |a: usize, b: usize| surface_of[a].is_some() && surface_of[a] == surface_of[b];
     for joint in joints {
         let [a, b] = joint.panels;
-        if same_surface(a, b) {
+        if same_surface(a, b) || joint.is_flat() {
             join(&mut leader, a, b);
         }
     }
@@ -153,17 +157,28 @@ pub(super) fn fold_lines(joints: &[Joint], plate_of: &[usize]) -> Vec<FoldLine> 
             }
         }
     }
+    // Each line lies where its creases lie on average, whichever came first.
+    for line in &mut lines {
+        let middle = |j: &Joint| (j.ends[0] + j.ends[1]) / 2.0;
+        let centre =
+            line.joints.iter().map(|&j| middle(&joints[j]) * joints[j].length()).sum::<DVec3>() / line.crease_length;
+        let along = |p: DVec3| (p - centre).dot(line.axis);
+        let reach = line.joints.iter().flat_map(|&j| joints[j].ends.map(along));
+        let (low, high) = reach.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), t| (lo.min(t), hi.max(t)));
+        line.ends = [centre + line.axis * low, centre + line.axis * high];
+    }
     lines
 }
 
-/// The part that hangs from each fold line.
+/// The parts that hang from each fold line.
 ///
 /// If cutting the fold line splits the plane in two, the lighter side
 /// hangs. If the two plates stay joined some other way (a closed section, or
 /// a plate held by more than one fold line), the lighter of the two plates
 /// hangs, with whatever hangs from it alone. This ignores the other fold
 /// lines that hold it, so it overstates the bending: the rule errs on the
-/// safe side.
+/// safe side. Two sides of the same mass both hang, each as a part of its
+/// own.
 pub(super) fn hanging(lines: &[FoldLine], plate_mass: &[f64]) -> Vec<Hanging> {
     let plates = plate_mass.len();
     let reach = |from: usize, skip_line: Option<usize>, skip_plate: Option<usize>| {
@@ -185,26 +200,34 @@ pub(super) fn hanging(lines: &[FoldLine], plate_mass: &[f64]) -> Vec<Hanging> {
         seen
     };
     let mass = |set: &[bool]| set.iter().zip(plate_mass).filter(|(inside, _)| **inside).map(|(_, m)| m).sum::<f64>();
-    lines
-        .iter()
-        .enumerate()
-        .map(|(fold, line)| {
-            let [a, b] = line.plates;
-            let side_a = reach(a, Some(fold), None);
-            if !side_a[b] {
-                let side_b = reach(b, Some(fold), None);
-                if mass(&side_b) <= mass(&side_a) {
-                    Hanging { fold, plates: side_b, adjacent: b }
-                } else {
-                    Hanging { fold, plates: side_a, adjacent: a }
+    // Which side is lighter; both if they weigh the same.
+    let lighter = |a: f64, b: f64| {
+        let tie = (a - b).abs() <= SAME_MASS * a.max(b);
+        [tie || a < b, tie || b < a]
+    };
+    let mut hangs = Vec::new();
+    for (fold, line) in lines.iter().enumerate() {
+        let [a, b] = line.plates;
+        let side_a = reach(a, Some(fold), None);
+        if !side_a[b] {
+            let side_b = reach(b, Some(fold), None);
+            let [light_a, light_b] = lighter(mass(&side_a), mass(&side_b));
+            for (light, plates, adjacent) in [(light_a, side_a, a), (light_b, side_b, b)] {
+                if light {
+                    hangs.push(Hanging { fold, plates, adjacent });
                 }
-            } else {
-                let (light, heavy) = if plate_mass[b] <= plate_mass[a] { (b, a) } else { (a, b) };
-                let held = reach(heavy, None, Some(light));
-                let around_light = reach(light, None, None);
-                let plates = around_light.iter().zip(&held).map(|(&near, &held)| near && !held).collect();
-                Hanging { fold, plates, adjacent: light }
             }
-        })
-        .collect()
+        } else {
+            let [light_a, light_b] = lighter(plate_mass[a], plate_mass[b]);
+            for (light, plate, other) in [(light_a, a, b), (light_b, b, a)] {
+                if light {
+                    let held = reach(other, None, Some(plate));
+                    let around = reach(plate, None, None);
+                    let plates = around.iter().zip(&held).map(|(&near, &held)| near && !held).collect();
+                    hangs.push(Hanging { fold, plates, adjacent: plate });
+                }
+            }
+        }
+    }
+    hangs
 }

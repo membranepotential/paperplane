@@ -2,20 +2,18 @@
 //! the load, so it is worked out once per plane as matrices; a check during a
 //! flight only multiplies them with the current load.
 //!
-//! The load has two kinds of input:
-//!
-//! - **Pressure** on each aerodynamic surface, three numbers: the force along
-//!   the surface normal, and its first moment about the surface centre along
-//!   the two surface axes. Between them the pressure is linear across the
-//!   surface. These are all that the force model's `SurfaceLoad` says about
-//!   how the force spreads over a surface.
-//! - **Gravity** in the body frame.
+//! The load is the **pressure** on each aerodynamic surface, three numbers:
+//! the force along the surface normal, and its first moment about the
+//! surface centre along the two surface axes. Between them the pressure is
+//! linear across the surface. These are all that the force model's
+//! `SurfaceLoad` says about how the force spreads over a surface. The
+//! inertial loads that the pressure causes come with it; see [`Relief`].
 
 use paper_geom::{ConvexPolygon, DMat2, DMat3, DVec2, DVec3};
 
 use super::joints::Joint;
 use super::panel::PanelFrame;
-use super::section::{Material, Section, outer, section, skew};
+use super::section::{Layers, Material, Section, outer, section, skew};
 
 /// Load points lie about this far apart, metres. Sections are exact; only
 /// the load is sampled.
@@ -24,12 +22,6 @@ const POINT_SPACING: f64 = 0.003;
 /// The beam is cut into this many stations between the support and its far
 /// end. Midpoint rule.
 const STATIONS: usize = 48;
-
-/// Where a section cuts no paper, or the paper of a section is almost
-/// nothing, the section is given the stiffness of this much width of one
-/// layer, metres, so that the numbers stay finite. Such a beam bends
-/// enormously, which is the honest answer.
-const LEAST_WIDTH: f64 = 0.001;
 
 /// An aerodynamic surface as the load sees it.
 #[derive(Debug, Clone, Copy)]
@@ -49,6 +41,8 @@ pub(super) struct LoadPoint {
     pub position: DVec3,
     /// kg.
     pub mass: f64,
+    /// The number of layers of its surface that lie on each other here.
+    pub layers: usize,
     /// The surface whose pressure acts here, and the force on this point
     /// along the surface normal per unit of each of its three pressure
     /// numbers.
@@ -103,6 +97,7 @@ pub(super) fn load_points(
             panel,
             position,
             mass: mass_per_area * area,
+            layers,
             air: surface_of[panel].and_then(|s| {
                 let fit = weights[s].as_ref()?;
                 let air_area = area / layers as f64;
@@ -212,28 +207,23 @@ fn pseudo_inverse(m: DMat2) -> DMat2 {
         .fold(DMat2::ZERO, |sum, (value, v)| sum + DMat2::from_cols(v * v.x, v * v.y) / *value)
 }
 
-/// A vector that depends linearly on the load.
+/// A vector that depends linearly on the air load.
 #[derive(Debug, Clone)]
 pub(super) struct Linear {
     /// For each surface that loads the beam: the matrix that turns its three
     /// pressure numbers into the vector.
     pub air: Vec<(usize, DMat3)>,
-    /// The matrix that turns gravity, body frame, into the vector.
-    pub weight: DMat3,
 }
 
 impl Linear {
-    pub const ZERO: Linear = Linear { air: Vec::new(), weight: DMat3::ZERO };
-
-    pub fn apply(&self, pressure: &[DVec3], gravity: DVec3) -> DVec3 {
-        self.air.iter().map(|(s, m)| *m * pressure[*s]).sum::<DVec3>() + self.weight * gravity
+    pub fn apply(&self, pressure: &[DVec3]) -> DVec3 {
+        self.air.iter().map(|(s, m)| *m * pressure[*s]).sum()
     }
 
     /// From one matrix per surface; surfaces that do not load the beam are
     /// left out.
-    fn new(air: Vec<DMat3>, weight: DMat3) -> Linear {
-        let air = air.into_iter().enumerate().filter(|(_, m)| *m != DMat3::ZERO).collect();
-        Linear { air, weight }
+    fn new(air: Vec<DMat3>) -> Linear {
+        Linear { air: air.into_iter().enumerate().filter(|(_, m)| *m != DMat3::ZERO).collect() }
     }
 }
 
@@ -269,31 +259,45 @@ pub(super) struct Plane<'a> {
     pub joints: &'a [Joint],
     pub points: &'a [LoadPoint],
     pub surfaces: &'a [SurfaceFrame],
-    /// Per surface: the angular acceleration of the plane, rad/s², per unit
-    /// of each pressure number. See [`turning`].
-    pub turning: &'a [DMat3],
+    /// Per surface: how the plane accelerates under its pressure.
+    pub relief: &'a [Relief],
     pub material: &'a Material,
+    /// The thickness of the thickest stack of layers, metres.
+    pub stack: f64,
 }
 
-/// The angular acceleration that the pressure on each surface gives the
-/// paper, per unit of each pressure number: `I⁻¹` times the torque about the
-/// centre of mass.
+/// How the whole plane accelerates under the pressure on one surface, per
+/// unit of each pressure number: its centre of mass (`linear`, m/s²) and its
+/// rotation about it (`angular`, rad/s²).
 ///
-/// The stiffness check holds the plane at its centre of mass against the net
-/// force, but lets it turn: a moment that the plane is not trimmed against
-/// turns it and does not bend it. Every piece of paper then carries the
-/// inertial load `−m·(α × r)`, and the loads on the paper balance about the
-/// centre of mass. Only the inertia of the paper counts, not the air that
-/// moves with it.
-pub(super) fn turning(points: &[LoadPoint], surfaces: &[SurfaceFrame], inertia: DMat3) -> Vec<DMat3> {
+/// A plane in flight is free. The air accelerates it, and every piece of
+/// paper carries the inertial load `−m·(a + α × r)`; together with the air
+/// load these balance, so only how the air load is spread against the mass
+/// bends the paper. Gravity pulls every gram alike, as the inertial load of
+/// a free fall does, so it bends nothing: a plane falling without air keeps
+/// its shape. Only the inertia of the paper counts, not the air that moves
+/// with it.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Relief {
+    pub linear: DMat3,
+    pub angular: DMat3,
+}
+
+/// The [`Relief`] of each surface. Positions are relative to the centre of
+/// mass, so a linear acceleration has no moment about it.
+pub(super) fn relief(points: &[LoadPoint], surfaces: &[SurfaceFrame], inertia: DMat3) -> Vec<Relief> {
+    let mass: f64 = points.iter().map(|p| p.mass).sum();
+    let mut force = vec![DMat3::ZERO; surfaces.len()];
     let mut torque = vec![DMat3::ZERO; surfaces.len()];
     for point in points {
         if let Some((s, per_unit)) = point.air {
-            torque[s] += skew(point.position) * outer(surfaces[s].normal, per_unit);
+            let push = outer(surfaces[s].normal, per_unit);
+            force[s] += push;
+            torque[s] += skew(point.position) * push;
         }
     }
     let inverse = inertia.inverse();
-    torque.into_iter().map(|t| inverse * t).collect()
+    force.into_iter().zip(torque).map(|(f, t)| Relief { linear: f / mass, angular: inverse * t }).collect()
 }
 
 /// The load beyond a section, summed so that its moment about any point
@@ -336,26 +340,24 @@ impl Beyond {
     }
 
     /// The moment about `centre` of the pressure on surface `s` and of the
-    /// inertial load that this pressure causes, per unit of each pressure
+    /// inertial loads that this pressure causes, per unit of each pressure
     /// number.
-    fn air_moment(&self, s: usize, centre: DVec3, normal: DVec3, turning: DMat3) -> DMat3 {
+    fn moment(&self, s: usize, centre: DVec3, normal: DVec3, relief: &Relief) -> DMat3 {
         let column = |m: usize| (self.first[s].col(m) - centre * self.force[s][m]).cross(normal);
         let pressure = DMat3::from_cols(column(0), column(1), column(2));
+        // Σ (r − c) × (−m·a) = −[Σ m·r − c·Σ m]×·a
+        let moving = -skew(self.mass_moment - centre * self.mass) * relief.linear;
         // Σ m·(r − c) × (r × α) = (Σ m·[r]×[r]× − [c]×[Σ m·r]×)·α
-        let inertial = self.mass_turning - skew(centre) * skew(self.mass_moment);
-        pressure + inertial * turning
-    }
-
-    /// The moment about `centre` of the weight, per unit of gravity.
-    fn weight_moment(&self, centre: DVec3) -> DMat3 {
-        skew(self.mass_moment - centre * self.mass)
+        let turning = (self.mass_turning - skew(centre) * skew(self.mass_moment)) * relief.angular;
+        pressure + moving + turning
     }
 }
 
 impl<'a> Beam<'a> {
-    /// The response, and the length of the beam in metres: how far its
-    /// paper reaches beyond the support.
-    pub fn response(&self, plane: &Plane<'a>) -> (Response, f64) {
+    /// The response with the layers of every stack loose or glued, and the
+    /// length of the beam in metres: how far its paper reaches beyond the
+    /// support.
+    pub fn response(&self, plane: &Plane<'a>, layers: Layers) -> (Response, f64) {
         let along = |p: DVec3| (p - self.origin).dot(self.axis);
         let mut points: Vec<(f64, &LoadPoint)> =
             plane.points.iter().filter(|p| self.member[p.panel]).map(|p| (along(p.position), p)).collect();
@@ -368,15 +370,20 @@ impl<'a> Beam<'a> {
             .iter()
             .filter(|j| j.joins_walls() && self.member[j.panels[0]] && self.member[j.panels[1]])
             .collect();
-        let floor = plane.material.layer_stiffness(plane.material.machine.min(plane.material.cross)) * LEAST_WIDTH;
         let across = DMat3::IDENTITY - outer(self.axis, self.axis);
+        let cut_at = |position: f64| {
+            let line = (self.origin, self.axis);
+            section(plane.frames, self.panels, &joints, line, position, plane.material, layers)
+                .map(|cut| (position, cut))
+        };
+        // How stiffly a section resists bending in both directions at once.
+        let fullness = |cut: &Section| (cut.stiffness + outer(self.axis, self.axis)).determinant();
         let turn_to_shift = -skew(self.axis); // κ ↦ κ × axis
 
         let surfaces = plane.surfaces.len();
         let mut beyond = Beyond::new(surfaces);
         let mut rotation = vec![DMat3::ZERO; surfaces];
         let mut deflection = vec![DMat3::ZERO; surfaces];
-        let (mut weight_rotation, mut weight_deflection) = (DMat3::ZERO, DMat3::ZERO);
         let mut next = 0;
 
         let step = length / STATIONS as f64;
@@ -387,27 +394,35 @@ impl<'a> Beam<'a> {
                     beyond.add(points[next].1);
                     next += 1;
                 }
-                let cut =
-                    section(plane.frames, self.panels, &joints, (self.origin, self.axis), position, plane.material)
-                        .unwrap_or(Section { centroid: self.origin + self.axis * position, stiffness: DMat3::ZERO });
-                let stiffness =
-                    cut.stiffness + outer(self.axis, self.axis) * (trace(cut.stiffness) + floor) + across * floor;
+                // The layers of a stack turn around each other at a crease,
+                // so their edges lie up to the thickness of the stack apart
+                // along the beam, although the paper runs on. Within that
+                // distance the fullest section stands for the paper there. A
+                // station with no paper at all, only panels across the beam,
+                // does not bend.
+                let Some((at, cut)) = [position - plane.stack, position, position + plane.stack]
+                    .into_iter()
+                    .filter_map(cut_at)
+                    .max_by(|a, b| fullness(&a.1).total_cmp(&fullness(&b.1)))
+                else {
+                    continue;
+                };
+                // The moment acts about the section at this station.
+                let centroid = cut.centroid + self.axis * (position - at);
+                let stiffness = cut.stiffness + outer(self.axis, self.axis) * trace(cut.stiffness);
                 // Curvature per moment, in the plane of the section only.
                 let compliance = stiffness.inverse() * across;
                 let lever = length - position;
                 for s in 0..surfaces {
-                    let moment = beyond.air_moment(s, cut.centroid, plane.surfaces[s].normal, plane.turning[s]);
+                    let moment = beyond.moment(s, centroid, plane.surfaces[s].normal, &plane.relief[s]);
                     let turn = compliance * moment * step;
                     rotation[s] += turn;
                     deflection[s] += turn_to_shift * turn * lever;
                 }
-                let turn = compliance * beyond.weight_moment(cut.centroid) * step;
-                weight_rotation += turn;
-                weight_deflection += turn_to_shift * turn * lever;
             }
         }
 
-        let mut hinge = Linear::ZERO;
+        let mut hinge = vec![DMat3::ZERO; surfaces];
         if let Some((hinge_axis, hinge_stiffness)) = self.hinge {
             for point in &points[next..] {
                 beyond.add(point.1);
@@ -416,23 +431,18 @@ impl<'a> Beam<'a> {
             // over the stiffness of its creases; its far end swings with it.
             let turn_per_moment = outer(hinge_axis, hinge_axis) / hinge_stiffness;
             let swing_per_moment = outer(hinge_axis.cross(self.axis * length), hinge_axis) / hinge_stiffness;
-            let mut hinge_air = vec![DMat3::ZERO; surfaces];
             for s in 0..surfaces {
-                let moment = beyond.air_moment(s, self.origin, plane.surfaces[s].normal, plane.turning[s]);
-                hinge_air[s] = turn_per_moment * moment;
-                rotation[s] += hinge_air[s];
+                let moment = beyond.moment(s, self.origin, plane.surfaces[s].normal, &plane.relief[s]);
+                hinge[s] = turn_per_moment * moment;
+                rotation[s] += hinge[s];
                 deflection[s] += swing_per_moment * moment;
             }
-            let moment = beyond.weight_moment(self.origin);
-            weight_rotation += turn_per_moment * moment;
-            weight_deflection += swing_per_moment * moment;
-            hinge = Linear::new(hinge_air, turn_per_moment * moment);
         }
 
         let response = Response {
-            rotation: Linear::new(rotation, weight_rotation),
-            deflection: Linear::new(deflection, weight_deflection),
-            hinge,
+            rotation: Linear::new(rotation),
+            deflection: Linear::new(deflection),
+            hinge: Linear::new(hinge),
         };
         (response, length)
     }
@@ -440,4 +450,123 @@ impl<'a> Beam<'a> {
 
 fn trace(m: DMat3) -> f64 {
     m.x_axis.x + m.y_axis.y + m.z_axis.z
+}
+
+#[cfg(test)]
+mod tests {
+    use paper_fold::Panel;
+
+    use super::*;
+
+    /// Width of the test strip along its fold line, and how far it sticks
+    /// out, metres.
+    const WIDTH: f64 = 0.05;
+    const REACH: f64 = 0.08;
+    /// Paper thickness, metres.
+    const T: f64 = 1e-4;
+
+    fn material() -> Material {
+        // 80 g/m² copy paper (research note 07); the strip runs along the
+        // machine direction.
+        Material {
+            machine: 3.7e-4 * 12.0 / T.powi(3),
+            cross: 1.8e-4 * 12.0 / T.powi(3),
+            machine_axis: DVec2::Y,
+            thickness: T,
+        }
+    }
+
+    /// `layers` layers of a strip that sticks out along `+z` from the line
+    /// `z = 0`, lying on each other, under a uniform pressure of one newton
+    /// in all, held at that line.
+    fn strip(layers: usize, crease: Option<f64>, glued: bool) -> Response {
+        let frames: Vec<PanelFrame> = (0..layers)
+            .map(|layer| {
+                let y = layer as f64 * T;
+                let corners = [(0.0, 0.0), (WIDTH, 0.0), (WIDTH, REACH), (0.0, REACH)];
+                let outline = corners.iter().map(|&(u, v)| DVec3::new(u, y, v)).collect();
+                let paper = corners.iter().map(|&(u, v)| DVec2::new(u, v)).collect();
+                PanelFrame::new(&Panel::new(outline, paper, layer as u32).unwrap(), DVec3::ZERO)
+            })
+            .collect();
+        let pieces: Vec<(usize, DVec3, f64)> = frames
+            .iter()
+            .enumerate()
+            .flat_map(|(panel, frame)| {
+                frame.triangles().flat_map(move |[a, b, c]| subdivide(a, b, c).map(move |(p, area)| (panel, p, area)))
+            })
+            .collect();
+        let total: f64 = pieces.iter().map(|p| p.2).sum();
+        let points: Vec<LoadPoint> = pieces
+            .iter()
+            .map(|&(panel, position, area)| LoadPoint {
+                panel,
+                position,
+                mass: 0.0,
+                layers,
+                air: Some((0, DVec3::new(area / total, 0.0, 0.0))),
+            })
+            .collect();
+        let surfaces = [SurfaceFrame { centre: DVec3::ZERO, normal: DVec3::Y, axes: [DVec3::X, DVec3::Z] }];
+        // Held, not free: no inertial loads.
+        let relief = [Relief { linear: DMat3::ZERO, angular: DMat3::ZERO }];
+        let material = material();
+        let stack = layers as f64 * T;
+        let plane = Plane {
+            frames: &frames,
+            joints: &[],
+            points: &points,
+            surfaces: &surfaces,
+            relief: &relief,
+            material: &material,
+            stack,
+        };
+        let panels: Vec<usize> = (0..layers).collect();
+        let member = vec![true; layers];
+        let beam = Beam {
+            origin: DVec3::new(WIDTH / 2.0, 0.0, 0.0),
+            axis: DVec3::Z,
+            panels: &panels,
+            member: &member,
+            hinge: crease.map(|kappa| (DVec3::X, kappa * WIDTH * layers as f64)),
+        };
+        let layers = if glued { Layers::Glued { reach: stack } } else { Layers::Loose };
+        beam.response(&plane, layers).0
+    }
+
+    /// Tip rotation and sag under a pressure of `q` N/m².
+    fn under(response: &Response, q: f64) -> (f64, f64) {
+        let pressure = [DVec3::new(q * WIDTH * REACH, 0.0, 0.0)];
+        (response.rotation.apply(&pressure).length(), response.deflection.apply(&pressure).length())
+    }
+
+    #[test]
+    fn a_strip_under_uniform_pressure_bends_as_the_beam_formulas_say() {
+        // The weight of 80 g/m² paper as a pressure: the strip of D17, held
+        // level at its fold.
+        let q = 0.08 * 9.81;
+        let d = 3.7e-4;
+        let (turn, sag) = under(&strip(1, None, false), q);
+        let (formula_turn, formula_sag) = (q * REACH.powi(3) / (6.0 * d), q * REACH.powi(4) / (8.0 * d));
+        assert!((turn / formula_turn - 1.0).abs() < 0.01, "{turn} vs {formula_turn}");
+        assert!((sag / formula_sag - 1.0).abs() < 0.01, "{sag} vs {formula_sag}");
+
+        // The crease adds `M / (κ·w)` at the fold, and the strip swings with it.
+        let kappa = 0.015;
+        let (turn, sag) = under(&strip(1, Some(kappa), false), q);
+        let hinge = q * REACH * REACH / (2.0 * kappa);
+        assert!((turn / (formula_turn + hinge) - 1.0).abs() < 0.01, "{turn}");
+        assert!((sag / (formula_sag + hinge * REACH) - 1.0).abs() < 0.01, "{sag}");
+    }
+
+    #[test]
+    fn loose_layers_add_their_stiffness_and_glued_ones_their_depth() {
+        let turn = |layers, glued| under(&strip(layers, None, glued), 1.0).0;
+        let one = turn(1, false);
+        // Three loose layers: 3·D. Glued: a laminate three times as thick, 27·D.
+        assert!((one / turn(3, false) - 3.0).abs() < 0.01, "{one} vs {}", turn(3, false));
+        assert!((one / turn(3, true) - 27.0).abs() < 0.3, "{one} vs {}", turn(3, true));
+        // One layer is the same either way.
+        assert!((turn(1, true) / one - 1.0).abs() < 1e-9);
+    }
 }

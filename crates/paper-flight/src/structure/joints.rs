@@ -21,12 +21,16 @@ const SHORTEST_JOINT: f64 = 1e-6;
 /// (research note 07, "Stacked layers"), so they do not form one section.
 const FOLDED_BACK: Angle = Angle::from_degrees(10.0);
 
+/// A fold opened to within this of half a turn is flat: the paper runs on.
+/// Matches the half degree within which the force model groups panels into
+/// one surface.
+const FLAT: Angle = Angle::from_degrees(0.5);
+
 /// A stretch of edge that two panels share on the sheet.
 #[derive(Debug, Clone)]
 pub(super) struct Joint {
     pub panels: [usize; 2],
-    /// The two ends of the stretch in the body frame, placed with the first
-    /// panel.
+    /// The two ends of the stretch in the body frame.
     pub ends: [DVec3; 2],
     /// Angle between the two panels at the joint: half a turn where the paper
     /// runs on flat, zero where it is folded back onto itself.
@@ -43,6 +47,12 @@ impl Joint {
     /// back onto each other slip and stay two walls.
     pub fn joins_walls(&self) -> bool {
         self.opening > FOLDED_BACK
+    }
+
+    /// True if the paper runs on flat across the joint: the two panels are
+    /// one flat piece of paper.
+    pub fn is_flat(&self) -> bool {
+        self.opening.degrees() > 180.0 - FLAT.degrees()
     }
 
     /// Unit vector along the joint.
@@ -98,5 +108,8 @@ fn joint(frames: &[PanelFrame], panels: [usize; 2], start: DVec2, end: DVec2) ->
     };
     let (first, second) = (&frames[panels[0]], &frames[panels[1]]);
     let cosine = inward(first).dot(inward(second)).clamp(-1.0, 1.0);
-    Joint { panels, ends: [first.to_space(start), first.to_space(end)], opening: Angle::from_radians(cosine.acos()) }
+    // The layers of a stack lie a little apart, so the two panels place the
+    // joint a little apart too; it lies between them.
+    let place = |p: DVec2| (first.to_space(p) + second.to_space(p)) / 2.0;
+    Joint { panels, ends: [place(start), place(end)], opening: Angle::from_radians(cosine.acos()) }
 }

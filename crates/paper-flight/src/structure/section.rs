@@ -14,6 +14,22 @@ use paper_geom::{DMat3, DVec2, DVec3};
 use super::joints::Joint;
 use super::panel::PanelFrame;
 
+/// How the layers of a stack work together. The truth lies between the two:
+/// friction and later folds that lock a stack make it stiffer than loose
+/// layers, and nothing makes it stiffer than glued ones.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Layers {
+    /// Layers that lie on each other slip, unless a crease that is not
+    /// folded back joins them across the cut: `n` layers give `n · D`.
+    Loose,
+    /// Walls that lie on each other, parallel and less than `reach` metres
+    /// apart, bend as one: `n` layers give `n³ · D`.
+    Glued { reach: f64 },
+}
+
+/// Walls whose normals lie closer than this cosine are parallel.
+const PARALLEL_WALLS: f64 = 0.999;
+
 /// A panel whose normal lies closer than this cosine to the beam axis is
 /// almost parallel to the cut, like a bulkhead. Its cut is no wall that runs
 /// along the beam, and it is left out. This errs on the safe side.
@@ -53,12 +69,6 @@ impl Material {
         let root = cos2 / self.machine.sqrt() + (1.0 - cos2) / self.cross.sqrt();
         1.0 / (root * root)
     }
-
-    /// Bending stiffness per width of one layer that bends along `direction`,
-    /// N·m.
-    pub fn layer_stiffness(&self, modulus: f64) -> f64 {
-        modulus * self.thickness.powi(3) / 12.0
-    }
 }
 
 /// A cross-section of a beam.
@@ -92,6 +102,7 @@ pub(super) fn section(
     (origin, axis): (DVec3, DVec3),
     position: f64,
     material: &Material,
+    layers: Layers,
 ) -> Option<Section> {
     let height = |p: DVec3| (p - origin).dot(axis) - position;
     let walls: Vec<Wall> =
@@ -109,14 +120,26 @@ pub(super) fn section(
         }
         i
     }
+    let join = |chain: &mut Vec<usize>, a: usize, b: usize| {
+        let (ra, rb) = (root(chain, a), root(chain, b));
+        chain[ra.max(rb)] = ra.min(rb);
+    };
     let wall_of = |panel: usize| walls.iter().position(|w| w.panel == panel);
     for joint in joints {
         if height(joint.ends[0]) * height(joint.ends[1]) > 0.0 {
             continue;
         }
         if let (Some(a), Some(b)) = (wall_of(joint.panels[0]), wall_of(joint.panels[1])) {
-            let (ra, rb) = (root(&mut chain, a), root(&mut chain, b));
-            chain[ra.max(rb)] = ra.min(rb);
+            join(&mut chain, a, b);
+        }
+    }
+    if let Layers::Glued { reach } = layers {
+        for a in 0..walls.len() {
+            for b in a + 1..walls.len() {
+                if on_each_other(&walls[a], &walls[b], reach) {
+                    join(&mut chain, a, b);
+                }
+            }
         }
     }
 
@@ -152,6 +175,22 @@ pub(super) fn section(
         stiffness += to_bending * second * to_bending.transpose();
     }
     Some(Section { centroid, stiffness })
+}
+
+/// True if two walls lie on each other: parallel, less than `reach` apart
+/// across, and overlapping along their length.
+fn on_each_other(a: &Wall, b: &Wall, reach: f64) -> bool {
+    if a.normal.dot(b.normal).abs() < PARALLEL_WALLS {
+        return false;
+    }
+    let apart = ((a.start + a.end) / 2.0 - (b.start + b.end) / 2.0).dot(a.normal).abs();
+    let along = (a.end - a.start).normalize();
+    let span = |w: &Wall| {
+        let (s, e) = ((w.start - a.start).dot(along), (w.end - a.start).dot(along));
+        (s.min(e), s.max(e))
+    };
+    let ((a0, a1), (b0, b1)) = (span(a), span(b));
+    apart < reach && a1.min(b1) > a0.max(b0)
 }
 
 /// The wall that the plane `height = 0` cuts from a panel.
@@ -195,4 +234,49 @@ pub(super) fn skew(v: DVec3) -> DMat3 {
 /// The matrix `u vᵀ`.
 pub(super) fn outer(u: DVec3, v: DVec3) -> DMat3 {
     DMat3::from_cols(u * v.x, u * v.y, u * v.z)
+}
+
+#[cfg(test)]
+mod tests {
+    use paper_fold::Panel;
+
+    use super::super::joints::joints;
+    use super::*;
+
+    const LENGTH: f64 = 0.1;
+    const WIDTH: f64 = 0.05;
+    const KEEL: f64 = 0.025;
+    const T: f64 = 1e-4;
+
+    /// A strip of paper on the sheet from `v0` to `v1`, placed by `place`.
+    fn strip(v0: f64, v1: f64, place: impl Fn(f64, f64) -> DVec3) -> PanelFrame {
+        let corners = [(0.0, v0), (LENGTH, v0), (LENGTH, v1), (0.0, v1)];
+        let outline = corners.iter().map(|&(u, v)| place(u, v)).collect();
+        let paper = corners.iter().map(|&(u, v)| DVec2::new(u, v)).collect();
+        PanelFrame::new(&Panel::new(outline, paper, 0).unwrap(), DVec3::ZERO)
+    }
+
+    #[test]
+    fn a_keel_makes_a_section_far_stiffer_than_flat_paper() {
+        let material = Material { machine: 4.44e9, cross: 2.16e9, machine_axis: DVec2::X, thickness: T };
+        // A flat strip along `x`, and a keel that hangs from its edge.
+        let keel = strip(0.0, KEEL, |u, v| DVec3::new(u, v - KEEL, 0.0));
+        let flat = strip(KEEL, KEEL + WIDTH, |u, v| DVec3::new(u, 0.0, v - KEEL));
+        let frames = [keel, flat];
+        let joints = joints(&frames);
+        assert_eq!(joints.len(), 1, "the keel and the strip share one edge");
+        let joints: Vec<_> = joints.iter().collect();
+        let line = (DVec3::ZERO, DVec3::X);
+        let bend = |members: &[usize]| {
+            let cut = section(&frames, members, &joints, line, LENGTH / 2.0, &material, Layers::Loose).unwrap();
+            DVec3::Z.dot(cut.stiffness * DVec3::Z)
+        };
+        let (alone, keeled) = (bend(&[1]), bend(&[0, 1]));
+        // The flat strip: E·t³·w/12.
+        let formula = material.machine * T.powi(3) * WIDTH / 12.0;
+        assert!((alone / formula - 1.0).abs() < 1e-9, "{alone} vs {formula}");
+        // With the keel the section is an L of depth 25 mm: thousands of
+        // times stiffer.
+        assert!(keeled > 1e4 * alone, "{keeled} vs {alone}");
+    }
 }

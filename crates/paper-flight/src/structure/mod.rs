@@ -1,8 +1,8 @@
 //! The stiffness check, step 1 of decision D17: how much the parts of a
-//! shaped plane bend under the air load and their weight, and at which air
-//! load the plane folds up. A static calculation with beam formulas; the
-//! flight itself stays a rigid body. See the crate README, section
-//! "Stiffness check", for the rules and assumptions.
+//! shaped plane bend in flight, and at which air load the plane folds up. A
+//! static calculation with beam formulas; the flight itself stays a rigid
+//! body. See the crate README, section "Stiffness check", for the rules and
+//! assumptions.
 //!
 //! Two kinds of **member** bend:
 //!
@@ -32,8 +32,8 @@ use crate::{AeroParams, Environment, FlightModel, Hall, Simulation, SimulationEr
 use joints::joints;
 use panel::PanelFrame;
 use parts::{fold_lines, hanging, plates};
-use response::{Beam, LoadPoint, Plane, Response, SurfaceFrame, load_points, surface_outlines, turning};
-use section::Material;
+use response::{Beam, LoadPoint, Plane, Response, SurfaceFrame, load_points, relief, surface_outlines};
+use section::{Layers, Material};
 
 /// The air loads of a [`StiffnessReport`] are computed at this speed, m/s,
 /// and scaled with the square of the speed. The force along each surface
@@ -70,7 +70,8 @@ pub struct StiffnessParams {
     /// Filipov et al. 2017). A fold line through `n` layers has `n` creases.
     pub crease_stiffness: f64,
     /// A member whose far end turns further than this folds up (D17, start
-    /// value 30°).
+    /// value 30°). At most 45°: the beam formulas take the shape of a member
+    /// as unchanged, which is far from true beyond that.
     pub fold_limit: Angle,
 }
 
@@ -130,7 +131,7 @@ impl FlightCondition {
         aero: &AeroParams,
     ) -> Result<FlightCondition, StiffnessError> {
         let level = FlightCondition { speed: REFERENCE_SPEED, angle_of_attack, flight_path: Angle::ZERO };
-        let (loads, _) = air_loads(model, &level, environment, aero)?;
+        let loads = air_loads(model, &level, environment, aero)?;
         let force: DVec3 = loads.iter().map(|load| load.force).sum();
         // In the body frame the air comes from ahead and below the nose, so
         // it flows backwards and up.
@@ -159,7 +160,7 @@ impl StiffnessQuantity {
     /// The range the quantity must lie in, for messages.
     pub fn expected(self) -> &'static str {
         match self {
-            StiffnessQuantity::FoldLimit => "above 0° and below 180°",
+            StiffnessQuantity::FoldLimit => "above 0° and at most 45°",
             StiffnessQuantity::Speed => "0 m/s or more",
             _ => "above zero",
         }
@@ -296,53 +297,80 @@ impl Bend {
     pub fn angle(&self) -> Angle {
         Angle::from_radians(self.rotation.length())
     }
+
+    fn scaled(&self, factor: f64) -> Bend {
+        Bend { deflection: self.deflection * factor, rotation: self.rotation * factor, hinge: self.hinge * factor }
+    }
 }
 
-/// How far every member bends under one load.
+/// How a member fares under one load.
+///
+/// The check works out every member twice: with the layers of each stack
+/// free to slip against each other, the softest they can be, and glued into
+/// one, the stiffest. Real stacks lie between: friction and later folds that
+/// lock a stack stiffen it. The beam formulas hold only while the member
+/// stays close to its shape, so a member that turns beyond the fold limit
+/// gets no numbers.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MemberState {
+    /// The member keeps its shape either way and bends by at most this much:
+    /// of the two bends, the one that turns further.
+    Holds(Bend),
+    /// One way the member turns beyond the fold limit, the other way it does
+    /// not. Whether it folds up depends on how firmly its layers grip each
+    /// other, which the check cannot tell: it is not valid here.
+    Undecided,
+    /// The member turns beyond the fold limit either way: it folds up.
+    FoldsUp,
+}
+
+impl MemberState {
+    /// The bend, for a member that holds.
+    pub fn bend(&self) -> Option<&Bend> {
+        match self {
+            MemberState::Holds(bend) => Some(bend),
+            MemberState::Undecided | MemberState::FoldsUp => None,
+        }
+    }
+}
+
+/// How every member fares under one load.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bending {
     /// One per [`Structure::parts`], in the same order.
-    pub parts: Vec<Bend>,
+    pub parts: Vec<MemberState>,
     /// In the order of [`Half::ALL`].
-    pub halves: [Bend; 4],
+    pub halves: [MemberState; 4],
 }
 
 impl Bending {
-    /// Every member with its bend.
-    pub fn members(&self) -> impl Iterator<Item = (Member, &Bend)> {
-        let parts = self.parts.iter().enumerate().map(|(i, bend)| (Member::Part(i), bend));
-        parts.chain(Half::ALL.into_iter().zip(&self.halves).map(|(half, bend)| (Member::Half(half), bend)))
+    /// Every member with its state.
+    pub fn members(&self) -> impl Iterator<Item = (Member, &MemberState)> {
+        let parts = self.parts.iter().enumerate().map(|(i, state)| (Member::Part(i), state));
+        parts.chain(Half::ALL.into_iter().zip(&self.halves).map(|(half, state)| (Member::Half(half), state)))
     }
 }
 
-/// The air load at which a member folds up, at the attitude of a flight
-/// condition.
+/// The load on a plane, as the speed at the attitude of a flight condition.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Limit {
-    /// The member turns further than the fold limit at every speed at this
-    /// attitude.
-    Always,
-    /// The member folds up once the plane flies faster than `speed`, m/s.
-    ///
-    /// Below that speed it holds, except perhaps when the plane is very
-    /// slow: the check holds the plane at its centre of mass against the net
-    /// force, so a slow plane carries its weight as if held there.
-    Speed {
-        speed: f64,
-        /// The total air force at that speed divided by the weight of the
-        /// plane. Infinite without gravity.
-        load_factor: f64,
-    },
+pub struct Threshold {
+    /// m/s.
+    pub speed: f64,
+    /// The total air force at that speed divided by the weight of the plane:
+    /// "the wing folds up at 3 g". Infinite without gravity.
+    pub load_factor: f64,
 }
 
-impl Limit {
-    /// The speed above which the member folds up; zero for [`Limit::Always`].
-    pub fn speed(self) -> f64 {
-        match self {
-            Limit::Always => 0.0,
-            Limit::Speed { speed, .. } => speed,
-        }
-    }
+/// The load at which a member folds up as the plane flies faster at the
+/// attitude of a flight condition: with loose or with glued layers,
+/// whichever comes first and last.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Limit {
+    /// Below this load the member holds for certain.
+    pub holds_below: Threshold,
+    /// Above this load it folds up for certain. `None` if one of the two
+    /// ways it does not bend at all.
+    pub folds_above: Option<Threshold>,
 }
 
 /// The weakest member and its limit.
@@ -352,12 +380,12 @@ pub struct LoadLimit {
     pub limit: Limit,
 }
 
-/// The bending of one member in a flight condition.
+/// How one member fares in a flight condition.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MemberReport {
     pub member: Member,
-    pub bend: Bend,
-    /// `None`: no speed at this attitude folds the member.
+    pub state: MemberState,
+    /// `None`: the air does not bend the member at this attitude.
     pub limit: Option<Limit>,
 }
 
@@ -369,15 +397,22 @@ pub struct StiffnessReport {
     pub parts: Vec<MemberReport>,
     /// In the order of [`Half::ALL`].
     pub halves: [MemberReport; 4],
-    /// The member that folds up first as the plane flies faster at the
-    /// attitude of the condition. `None` if no speed folds any member.
+    /// The member that can fold up first as the plane flies faster at the
+    /// attitude of the condition, by [`Limit::holds_below`]. `None` if the
+    /// air bends no member.
     pub load_limit: Option<LoadLimit>,
 }
 
 impl StiffnessReport {
-    /// The part whose tip moves furthest.
+    /// The part that fares worst: one that folds up, else one that is
+    /// undecided, else the one whose tip moves furthest.
     pub fn worst_part(&self) -> Option<&MemberReport> {
-        self.parts.iter().max_by(|a, b| a.bend.sag().total_cmp(&b.bend.sag()))
+        let badness = |report: &&MemberReport| match report.state {
+            MemberState::FoldsUp => f64::INFINITY,
+            MemberState::Undecided => f64::MAX,
+            MemberState::Holds(bend) => bend.sag(),
+        };
+        self.parts.iter().max_by(|a, b| badness(a).total_cmp(&badness(b)))
     }
 
     /// Every member.
@@ -387,15 +422,50 @@ impl StiffnessReport {
 }
 
 /// Whether the plane keeps its shape under one load.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
     Holds,
-    /// The member that turns furthest beyond the fold limit, and how far it
-    /// turns.
+    /// No member folds up for certain, but this one may: see
+    /// [`MemberState::Undecided`]. A flight should go on.
+    Undecided {
+        member: Member,
+    },
+    /// This member folds up: of those that do, the one that turns furthest.
     FoldsUp {
         member: Member,
-        angle: Angle,
     },
+}
+
+/// The bends of one member with loose and with glued layers.
+#[derive(Debug, Clone, Copy)]
+struct Bounds {
+    loose: Bend,
+    glued: Bend,
+}
+
+impl Bounds {
+    /// The bend that turns less and the one that turns further.
+    fn least_and_most(&self) -> (Bend, Bend) {
+        if self.loose.angle() >= self.glued.angle() { (self.glued, self.loose) } else { (self.loose, self.glued) }
+    }
+
+    fn state(&self, fold_limit: Angle) -> MemberState {
+        let (least, most) = self.least_and_most();
+        if most.angle() <= fold_limit {
+            MemberState::Holds(most)
+        } else if least.angle() > fold_limit {
+            MemberState::FoldsUp
+        } else {
+            MemberState::Undecided
+        }
+    }
+}
+
+/// How one member answers any load, with loose and with glued layers.
+#[derive(Debug, Clone)]
+struct Responses {
+    loose: Response,
+    glued: Response,
 }
 
 /// The stiffness of a plane, worked out once: its parts, and how each member
@@ -407,7 +477,7 @@ pub struct Structure {
     surfaces: Vec<SurfaceFrame>,
     parts: Vec<Part>,
     /// The parts, then the halves in the order of [`Half::ALL`].
-    responses: Vec<Response>,
+    responses: Vec<Responses>,
 }
 
 impl Structure {
@@ -456,14 +526,21 @@ impl Structure {
         }
 
         let points: Vec<LoadPoint> = load_points(&frames, &surface_of, &surfaces, &outlines, mass_per_area);
-        let turning = turning(&points, &surfaces, model.inertia());
+        let relief = relief(&points, &surfaces, model.inertia());
+        let stack = points.iter().map(|p| p.layers).max().unwrap_or(1) as f64 * material.thickness;
         let problem = Plane {
             frames: &frames,
             joints: &joints,
             points: &points,
             surfaces: &surfaces,
-            turning: &turning,
+            relief: &relief,
             material: &material,
+            stack,
+        };
+        let responses_of = |beam: &Beam| {
+            let (loose, length) = beam.response(&problem, Layers::Loose);
+            let (glued, _) = beam.response(&problem, Layers::Glued { reach: stack });
+            (Responses { loose, glued }, length)
         };
         let lines = fold_lines(&joints, &plate_of);
         let mut parts = Vec::new();
@@ -488,7 +565,7 @@ impl Structure {
             let axis = if inside < 0.0 { -across } else { across };
             let hinge = (line.axis, params.crease_stiffness * line.crease_length);
             let beam = Beam { origin, axis, panels: &panels, member: &member, hinge: Some(hinge) };
-            let (response, length) = beam.response(&problem);
+            let (response, length) = responses_of(&beam);
             parts.push(Part {
                 mass: panels.iter().map(|&i| frames[i].area * mass_per_area).sum(),
                 fold: line.ends.map(|end| end + center_of_mass),
@@ -503,7 +580,7 @@ impl Structure {
         for half in Half::ALL {
             let beam =
                 Beam { origin: DVec3::ZERO, axis: half.direction(), panels: &everything, member: &all, hinge: None };
-            responses.push(beam.response(&problem).0);
+            responses.push(responses_of(&beam).0);
         }
         Ok(Structure { model: model.clone(), params, surfaces, parts, responses })
     }
@@ -517,41 +594,51 @@ impl Structure {
         &self.params
     }
 
-    /// How far every member bends under `loads`, the air load on each
-    /// surface as [`Simulation::surface_loads`] gives it for the model of
-    /// this structure, and `gravity`, m/s², in the body frame.
+    /// How every member fares under `loads`, the air load on each surface as
+    /// [`Simulation::surface_loads`] gives it for the model of this
+    /// structure.
     ///
     /// Only the force along each surface normal and its first moment bend
     /// the paper; the pressure is taken as linear across each surface.
-    pub fn bending(&self, loads: &[SurfaceLoad], gravity: DVec3) -> Result<Bending, StiffnessError> {
-        let pressure = self.pressure(loads)?;
-        Ok(self.bend_under(&pressure, gravity))
+    /// Gravity does not appear: it pulls every gram alike and bends nothing.
+    pub fn bending(&self, loads: &[SurfaceLoad]) -> Result<Bending, StiffnessError> {
+        let bounds = self.bounds(&self.pressure(loads)?);
+        let states: Vec<MemberState> = bounds.iter().map(|b| b.state(self.params.fold_limit)).collect();
+        let (parts, halves) = states.split_at(self.parts.len());
+        Ok(Bending { parts: parts.to_vec(), halves: [halves[0], halves[1], halves[2], halves[3]] })
     }
 
-    /// Whether the plane keeps its shape under `loads` and `gravity`; see
+    /// Whether the plane keeps its shape under `loads`; see
     /// [`Structure::bending`]. Cheap enough to call at every step of a
     /// flight.
-    pub fn check(&self, loads: &[SurfaceLoad], gravity: DVec3) -> Result<Verdict, StiffnessError> {
-        let bending = self.bending(loads, gravity)?;
-        let worst = bending.members().max_by(|a, b| a.1.angle().radians().total_cmp(&b.1.angle().radians()));
-        Ok(match worst {
-            Some((member, bend)) if bend.angle() > self.params.fold_limit => {
-                Verdict::FoldsUp { member, angle: bend.angle() }
-            }
-            _ => Verdict::Holds,
+    pub fn check(&self, loads: &[SurfaceLoad]) -> Result<Verdict, StiffnessError> {
+        let bounds = self.bounds(&self.pressure(loads)?);
+        let members = self.members().zip(&bounds);
+        let limit = self.params.fold_limit;
+        // The member that turns furthest beyond the limit, taking of its two
+        // bends the least (`0`) or the most (`1`).
+        let worst = |which: usize| {
+            let angle = |b: &Bounds| {
+                let (least, most) = b.least_and_most();
+                [least, most][which].angle().radians()
+            };
+            let beyond = members.clone().filter(|(_, b)| angle(b) > limit.radians());
+            beyond.max_by(|a, b| angle(a.1).total_cmp(&angle(b.1))).map(|m| m.0)
+        };
+        Ok(match (worst(0), worst(1)) {
+            (Some(member), _) => Verdict::FoldsUp { member },
+            (None, Some(member)) => Verdict::Undecided { member },
+            (None, None) => Verdict::Holds,
         })
     }
 
-    /// [`Structure::check`] for the current state of a flight. `gravity` is
-    /// the acceleration of gravity, m/s², as in [`Environment::gravity`].
-    pub fn check_flight(&self, simulation: &Simulation, gravity: f64) -> Result<Verdict, StiffnessError> {
-        let to_body = simulation.state().orientation.normalize().inverse();
-        self.check(&simulation.surface_loads(), to_body * DVec3::new(0.0, -gravity, 0.0))
+    /// [`Structure::check`] for the current state of a flight.
+    pub fn check_flight(&self, simulation: &Simulation) -> Result<Verdict, StiffnessError> {
+        self.check(&simulation.surface_loads())
     }
 
-    /// The bending of every member in a steady flight, and the speed at
-    /// which each one folds up if the plane flies faster at the same
-    /// attitude.
+    /// How every member fares in a steady flight, and the speed at which
+    /// each one folds up if the plane flies faster at the same attitude.
     pub fn report(
         &self,
         condition: &FlightCondition,
@@ -562,46 +649,46 @@ impl Structure {
             return Err(StiffnessError::OutOfRange { quantity: StiffnessQuantity::Speed, value: condition.speed });
         }
         let at_reference = FlightCondition { speed: REFERENCE_SPEED, ..*condition };
-        let (loads, gravity) = air_loads(&self.model, &at_reference, environment, aero)?;
-        let pressure = self.pressure(&loads)?;
+        let loads = air_loads(&self.model, &at_reference, environment, aero)?;
         let air_force = loads.iter().map(|load| load.force).sum::<DVec3>().length();
         let weight = self.model.mass() * environment.gravity;
-
-        // Bending is linear in the load: the air part grows with the square
-        // of the speed, the weight part stays.
-        let by_air = self.bend_under(&pressure, DVec3::ZERO);
-        let by_weight = self.bend_under(&vec![DVec3::ZERO; pressure.len()], gravity);
+        // Bending is linear in the air load, which grows with the square of
+        // the speed.
         let scale = (condition.speed / REFERENCE_SPEED).powi(2);
-        let limit = self.params.fold_limit.radians();
-        let member_report = |member: Member, air: &Bend, own: &Bend| {
-            let bend = Bend {
-                deflection: air.deflection * scale + own.deflection,
-                rotation: air.rotation * scale + own.rotation,
-                hinge: air.hinge * scale + own.hinge,
-            };
-            let limit = match holds(air.rotation, own.rotation, limit) {
-                Holds::Always => None,
-                Holds::Never => Some(Limit::Always),
-                Holds::UpTo(x) => {
-                    let load_factor = if weight > 0.0 { air_force * x / weight } else { f64::INFINITY };
-                    Some(Limit::Speed { speed: REFERENCE_SPEED * x.sqrt(), load_factor })
-                }
-            };
-            MemberReport { member, bend, limit }
+        let fold_limit = self.params.fold_limit;
+        let threshold = |bend: &Bend| {
+            let turn = bend.angle().radians();
+            (turn > 0.0).then(|| {
+                let x = fold_limit.radians() / turn;
+                let load_factor = if weight > 0.0 { air_force * x / weight } else { f64::INFINITY };
+                Threshold { speed: REFERENCE_SPEED * x.sqrt(), load_factor }
+            })
         };
-        let members: Vec<MemberReport> = by_air
+        let members: Vec<MemberReport> = self
             .members()
-            .zip(by_weight.members())
-            .map(|((member, air), (_, own))| member_report(member, air, own))
+            .zip(self.bounds(&self.pressure(&loads)?))
+            .map(|(member, at_reference)| {
+                let bounds =
+                    Bounds { loose: at_reference.loose.scaled(scale), glued: at_reference.glued.scaled(scale) };
+                // The bend that turns further reaches the limit first.
+                let (least, most) = at_reference.least_and_most();
+                let limit = threshold(&most).map(|holds_below| Limit { holds_below, folds_above: threshold(&least) });
+                MemberReport { member, state: bounds.state(fold_limit), limit }
+            })
             .collect();
         let load_limit = members
             .iter()
             .filter_map(|m| m.limit.map(|limit| LoadLimit { member: m.member, limit }))
-            .min_by(|a, b| a.limit.speed().total_cmp(&b.limit.speed()));
+            .min_by(|a, b| a.limit.holds_below.speed.total_cmp(&b.limit.holds_below.speed));
         let mut members = members.into_iter();
         let parts = members.by_ref().take(self.parts.len()).collect();
         let halves = [(); 4].map(|_| members.next().expect("four halves"));
         Ok(StiffnessReport { condition: *condition, parts, halves, load_limit })
+    }
+
+    /// Every member, in the order of the responses.
+    fn members(&self) -> impl Iterator<Item = Member> + Clone + use<> {
+        (0..self.parts.len()).map(Member::Part).chain(Half::ALL.map(Member::Half))
     }
 
     fn pressure(&self, loads: &[SurfaceLoad]) -> Result<Vec<DVec3>, StiffnessError> {
@@ -622,60 +709,27 @@ impl Structure {
             .collect())
     }
 
-    fn bend_under(&self, pressure: &[DVec3], gravity: DVec3) -> Bending {
-        let bends: Vec<Bend> = self
-            .responses
-            .iter()
-            .map(|r| Bend {
-                deflection: r.deflection.apply(pressure, gravity),
-                rotation: r.rotation.apply(pressure, gravity),
-                hinge: r.hinge.apply(pressure, gravity),
-            })
-            .collect();
-        let (parts, halves) = bends.split_at(self.parts.len());
-        Bending { parts: parts.to_vec(), halves: [halves[0], halves[1], halves[2], halves[3]] }
+    fn bounds(&self, pressure: &[DVec3]) -> Vec<Bounds> {
+        let bend = |r: &Response| Bend {
+            deflection: r.deflection.apply(pressure),
+            rotation: r.rotation.apply(pressure),
+            hinge: r.hinge.apply(pressure),
+        };
+        self.responses.iter().map(|r| Bounds { loose: bend(&r.loose), glued: bend(&r.glued) }).collect()
     }
 }
 
-/// Where a member holds, as `x`, the square of the speed relative to the
-/// reference speed: its far end turns by `air·x + own`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Holds {
-    /// At every speed.
-    Always,
-    /// At no speed.
-    Never,
-    /// Up to this `x`, at least: `|air·x + own|` reaches the limit there and
-    /// stays above it for larger `x`.
-    UpTo(f64),
-}
-
-/// `|air·x + own|² ≤ limit²` is a convex quadratic in `x`, so a member holds
-/// on one interval of `x`, or nowhere. Its upper end is the load limit.
-fn holds(air: DVec3, own: DVec3, limit: f64) -> Holds {
-    let a = air.length_squared();
-    let (b, c) = (2.0 * air.dot(own), own.length_squared() - limit * limit);
-    if a == 0.0 {
-        return if c <= 0.0 { Holds::Always } else { Holds::Never };
-    }
-    let discriminant = b * b - 4.0 * a * c;
-    if discriminant < 0.0 {
-        return Holds::Never;
-    }
-    // Both roots, in the form that does not cancel.
-    let q = -0.5 * (b + b.signum() * discriminant.sqrt());
-    let roots = if q == 0.0 { [0.0, 0.0] } else { [q / a, c / q] };
-    let upper = roots[0].max(roots[1]);
-    if upper < 0.0 { Holds::Never } else { Holds::UpTo(upper) }
-}
+/// The largest fold limit. Beyond it a member has turned so far that the
+/// beam formulas, which take its shape as unchanged, say nothing.
+const LARGEST_FOLD_LIMIT: Angle = Angle::from_degrees(45.0);
 
 fn check_params(params: &StiffnessParams) -> Result<(), StiffnessError> {
-    let limit = params.fold_limit.radians();
+    let limit = params.fold_limit;
     let checks = [
         (StiffnessQuantity::ModulusMachine, params.modulus_machine, params.modulus_machine > 0.0),
         (StiffnessQuantity::ModulusCross, params.modulus_cross, params.modulus_cross > 0.0),
         (StiffnessQuantity::CreaseStiffness, params.crease_stiffness, params.crease_stiffness > 0.0),
-        (StiffnessQuantity::FoldLimit, limit, limit > 0.0 && limit < std::f64::consts::PI),
+        (StiffnessQuantity::FoldLimit, limit.radians(), limit > Angle::ZERO && limit <= LARGEST_FOLD_LIMIT),
     ];
     match checks.iter().find(|(_, value, in_range)| !(value.is_finite() && *in_range)) {
         Some(&(quantity, value, _)) => Err(StiffnessError::OutOfRange { quantity, value }),
@@ -683,14 +737,13 @@ fn check_params(params: &StiffnessParams) -> Result<(), StiffnessError> {
     }
 }
 
-/// The air load on every surface in a steady flight, from the force model,
-/// and gravity in the body frame.
+/// The air load on every surface in a steady flight, from the force model.
 fn air_loads(
     model: &FlightModel,
     condition: &FlightCondition,
     environment: &Environment,
     aero: &AeroParams,
-) -> Result<(Vec<SurfaceLoad>, DVec3), StiffnessError> {
+) -> Result<Vec<SurfaceLoad>, StiffnessError> {
     let throw = ThrowParams {
         speed: condition.speed,
         elevation: condition.flight_path,
@@ -699,31 +752,24 @@ fn air_loads(
     };
     // The hall plays no part; the default one has room for any plane.
     let environment = Environment { hall: Hall::default(), ..*environment };
-    let simulation = Simulation::new(model.clone(), throw, environment, *aero)?;
-    let to_body = simulation.state().orientation.inverse();
-    Ok((simulation.surface_loads(), to_body * DVec3::new(0.0, -environment.gravity, 0.0)))
+    Ok(Simulation::new(model.clone(), throw, environment, *aero)?.surface_loads())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn turning(degrees: f64) -> Bend {
+        Bend { rotation: DVec3::X * degrees.to_radians(), ..Bend::default() }
+    }
+
     #[test]
-    fn the_limit_is_where_the_turn_passes_the_limit_angle_for_good() {
-        let limit = 0.5;
-        let up_to = |air: DVec3, own: DVec3| match holds(air, own, limit) {
-            Holds::UpTo(x) => x,
-            other => panic!("{other:?}"),
-        };
-        // Air and weight bend the same way.
-        assert!((up_to(DVec3::X * 0.1, DVec3::X * 0.2) - 3.0).abs() < 1e-12);
-        // Opposite ways: the air first undoes the sag, then bends the other way.
-        assert!((up_to(DVec3::X * 0.1, DVec3::X * -0.2) - 7.0).abs() < 1e-12);
-        // The weight alone bends too far; some air load lifts it back.
-        assert!((up_to(DVec3::X, DVec3::X * -0.6) - 1.1).abs() < 1e-12);
-        // The air bends across the sag and never undoes it.
-        assert_eq!(holds(DVec3::X, DVec3::Y * 0.6, limit), Holds::Never);
-        assert_eq!(holds(DVec3::ZERO, DVec3::Y * 0.1, limit), Holds::Always);
+    fn a_member_folds_up_only_if_glued_layers_fold_too() {
+        let limit = Angle::from_degrees(30.0);
+        let state = |loose, glued| Bounds { loose: turning(loose), glued: turning(glued) }.state(limit);
+        assert_eq!(state(20.0, 5.0), MemberState::Holds(turning(20.0)));
+        assert_eq!(state(40.0, 5.0), MemberState::Undecided);
+        assert_eq!(state(90.0, 31.0), MemberState::FoldsUp);
     }
 
     #[test]

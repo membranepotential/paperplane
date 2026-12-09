@@ -1,213 +1,336 @@
-//! The stiffness check (D17, step 1): beam formulas on strips of paper,
-//! layers, keels, a thrown sheet and dart, symmetry, and every plane of the
-//! fold program corpus.
+//! The stiffness check (D17, step 1) on whole planes: gravity, keels, a
+//! thrown sheet and dart, symmetry, how the fold engine cuts the paper into
+//! panels, the folded presets in their glide, and every plane of the fold
+//! program corpus. The beam formulas themselves are tested in
+//! `src/structure/response.rs`.
 //!
 //! Print the numbers with `cargo test -p paper-flight --test structure -- --nocapture`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use paper_flight::structure::{FlightCondition, Limit, Member, StiffnessParams, StiffnessReport, Structure, Verdict};
-use paper_flight::{AeroParams, Environment, FlightModel, Simulation, ThrowParams};
+use paper_flight::structure::{
+    FlightCondition, LoadLimit, Member, MemberReport, MemberState, Part, StiffnessParams, StiffnessReport, Structure,
+    Verdict,
+};
+use paper_flight::{AeroParams, Environment, FlightModel, Simulation, SurfaceLoad, ThrowParams};
 use paper_fold::fixtures::{dart, flat_sheet};
-use paper_fold::{Panel, Paper, PlaneGeometry, SheetSize, fold, parse_program, shape};
-use paper_geom::{Angle, DVec2, DVec3, Grammage, Thickness};
+use paper_fold::{Panel, PlaneGeometry, fold, parse_program, shape};
+use paper_geom::{Angle, DMat2, DVec2, DVec3};
 
-/// Width of the test strips along the fold line, metres.
-const WIDTH: f64 = 0.05;
-/// Height of the wall the test strips hang from, metres. The wall is heavier
-/// than every strip, so the strip is the part that hangs.
-const WALL: f64 = 0.3;
-/// How far the test strips stick out, metres: the 8 cm of D17.
-const REACH: f64 = 0.08;
-
-fn paper(height: f64) -> Paper {
-    Paper {
-        size: SheetSize { width: WIDTH, height },
-        grammage: Grammage::from_gsm(80.0),
-        thickness: Thickness::from_mm(0.1),
-    }
-}
-
-/// A strip of the sheet, `v` from `v0` to `v1` on the paper, placed in space
-/// by `place(u, v)`.
-fn band(v0: f64, v1: f64, rank: u32, place: impl Fn(f64, f64) -> DVec3) -> Panel {
-    let corners = [(0.0, v0), (WIDTH, v0), (WIDTH, v1), (0.0, v1)];
-    let outline = corners.iter().map(|&(u, v)| place(u, v)).collect();
-    let on_paper = corners.iter().map(|&(u, v)| DVec2::new(u, v)).collect();
-    Panel::new(outline, on_paper, rank).expect("a valid band")
-}
-
-/// A sheet that hangs down as a wall from a fold line along `x` and then
-/// sticks out level along `+z` for [`REACH`], folded back onto itself so
-/// that `layers` layers lie on each other.
-fn shelf(layers: u32) -> PlaneGeometry {
-    let t = 0.0001;
-    let mut panels = vec![band(0.0, WALL, 0, |u, v| DVec3::new(u, v - WALL, 0.0))];
-    for layer in 0..layers {
-        let start = WALL + f64::from(layer) * REACH;
-        let y = f64::from(layer) * t;
-        // Every second layer runs back toward the wall.
-        let out = layer % 2 == 0;
-        panels.push(band(start, start + REACH, layer, move |u, v| {
-            let along = v - start;
-            DVec3::new(u, y, if out { along } else { REACH - along })
-        }));
-    }
-    PlaneGeometry::new(paper(WALL + f64::from(layers) * REACH), panels)
-}
-
-/// No air, the plane level, so the shelf carries only its weight.
-fn still_air() -> Environment {
-    Environment { air_density: 0.0, ..Environment::default() }
-}
+/// The angle of attack of the glides in this file, degrees.
+const GLIDE_ANGLE: f64 = 5.0;
 
 fn level(speed: f64, angle_of_attack: f64) -> FlightCondition {
     FlightCondition { speed, angle_of_attack: Angle::from_degrees(angle_of_attack), flight_path: Angle::ZERO }
 }
 
-fn report(
-    plane: &PlaneGeometry,
-    params: StiffnessParams,
-    condition: FlightCondition,
-    environment: &Environment,
-) -> StiffnessReport {
+fn structure(plane: &PlaneGeometry) -> (FlightModel, Structure) {
     let model = FlightModel::new(plane).expect("a flight model");
-    let structure = Structure::new(plane, &model, params).expect("a structure");
-    structure.report(&condition, environment, &AeroParams::default()).expect("a report")
+    let structure = Structure::new(plane, &model, StiffnessParams::default()).expect("a structure");
+    (model, structure)
 }
 
-fn stiff_creases() -> StiffnessParams {
-    StiffnessParams { crease_stiffness: 1e9, ..StiffnessParams::default() }
+/// The report in the steady glide at [`GLIDE_ANGLE`], or level at 5 m/s for
+/// a plane without lift at that angle.
+fn glide_report(plane: &PlaneGeometry) -> (Structure, StiffnessReport) {
+    let (model, structure) = structure(plane);
+    let (environment, aero) = (Environment::default(), AeroParams::default());
+    let condition = FlightCondition::glide(&model, Angle::from_degrees(GLIDE_ANGLE), &environment, &aero)
+        .unwrap_or(level(5.0, GLIDE_ANGLE));
+    let report = structure.report(&condition, &environment, &aero).expect("a report");
+    (structure, report)
 }
 
-#[test]
-fn a_strip_held_at_a_fold_sags_as_the_beam_formula_says() {
-    let params = StiffnessParams::default();
-    let d = params.modulus_machine * 1e-12 / 12.0; // one layer, 0.1 mm, along the machine direction
-    let q = 0.08 * Environment::default().gravity; // weight per area, N/m²
-
-    // Bending alone, with creases that do not give.
-    let bent = report(&shelf(1), stiff_creases(), level(0.0, 0.0), &still_air());
-    assert_eq!(bent.parts.len(), 1, "the strip is the one part");
-    let strip = &bent.parts[0];
-    let formula = q * REACH.powi(4) / (8.0 * d);
-    let slope = q * REACH.powi(3) / (6.0 * d);
-    println!(
-        "strip of 8 cm, one layer: sag {:.2} mm (q·L⁴/8D = {:.2} mm), tip turns {:.2}° ({:.2}°)",
-        strip.bend.sag() * 1e3,
-        formula * 1e3,
-        strip.bend.angle().degrees(),
-        slope.to_degrees()
-    );
-    assert!((strip.bend.sag() / formula - 1.0).abs() < 0.03, "{} vs {formula}", strip.bend.sag());
-    assert!((strip.bend.angle().radians() / slope - 1.0).abs() < 0.03);
-    // It sags downward.
-    assert!(strip.bend.deflection.y < 0.0);
-
-    // With the creases of the default: the fold turns by `M / (κ·w)`.
-    let both = report(&shelf(1), params, level(0.0, 0.0), &still_air());
-    let strip = &both.parts[0];
-    let turn = q * REACH * REACH / (2.0 * params.crease_stiffness);
-    println!(
-        "with a crease of {} N: the fold turns {:.1}° ({:.1}°), sag {:.1} mm ({:.1} mm)",
-        params.crease_stiffness,
-        strip.bend.hinge.length().to_degrees(),
-        turn.to_degrees(),
-        strip.bend.sag() * 1e3,
-        (formula + turn * REACH) * 1e3
-    );
-    assert!((strip.bend.hinge.length() / turn - 1.0).abs() < 0.03);
-    assert!((strip.bend.sag() / (formula + turn * REACH) - 1.0).abs() < 0.03);
+fn holding(report: &MemberReport) -> &paper_flight::structure::Bend {
+    report.state.bend().unwrap_or_else(|| panic!("{:?} does not hold: {:?}", report.member, report.state))
 }
 
 #[test]
-fn loose_layers_add_their_stiffness() {
-    // Under its own weight a stack of loose layers sags as much as one
-    // layer: weight and stiffness both grow with the number of layers. Glued
-    // layers would be 9 times stiffer and sag a ninth.
-    let one = report(&shelf(1), stiff_creases(), level(0.0, 0.0), &still_air()).parts[0].bend.sag();
-    let three = report(&shelf(3), stiff_creases(), level(0.0, 0.0), &still_air()).parts[0].bend.sag();
-    println!("own weight: one layer sags {:.2} mm, three loose layers {:.2} mm", one * 1e3, three * 1e3);
-    assert!((three / one - 1.0).abs() < 0.03, "{three} vs {one}");
-
-    // Under the same air load and no weight, three layers sag a third.
-    let weightless = Environment { gravity: 0.0, ..Environment::default() };
-    let air = |layers| report(&shelf(layers), stiff_creases(), level(10.0, 8.0), &weightless).parts[0].bend.sag();
-    let (one, three) = (air(1), air(3));
-    println!("air at 10 m/s: one layer sags {:.2} mm, three loose layers {:.2} mm", one * 1e3, three * 1e3);
-    assert!(one > 0.0);
-    assert!((three * 3.0 / one - 1.0).abs() < 0.05, "{three} vs {one}");
+fn gravity_alone_bends_nothing() {
+    // Without air a plane falls freely, every gram alike, and keeps its shape.
+    let (model, structure) = structure(&dart());
+    let simulation = Simulation::new(model, ThrowParams::default(), Environment::default(), AeroParams::default());
+    let surfaces = simulation.unwrap().surface_loads().len();
+    let still = SurfaceLoad { force: DVec3::ZERO, torque: DVec3::ZERO, centre_of_pressure: DVec3::ZERO };
+    let bending = structure.bending(&vec![still; surfaces]).unwrap();
+    for (member, state) in bending.members() {
+        assert_eq!(*state, MemberState::Holds(Default::default()), "{member:?}");
+    }
 }
 
 #[test]
-fn a_keel_makes_the_plane_far_stiffer_along_its_length() {
-    let lengthwise = |plane: &PlaneGeometry| {
-        let report = report(plane, StiffnessParams::default(), level(0.0, 0.0), &still_air());
-        let [nose, tail, ..] = &report.halves;
-        nose.bend.angle().degrees().max(tail.bend.angle().degrees())
-    };
-    let (sheet, keeled) = (lengthwise(&flat_sheet()), lengthwise(&dart()));
-    println!("held at the centre of mass, own weight: the flat sheet bends {sheet:.1}°, the dart {keeled:.4}°");
-    assert!(sheet > 100.0 * keeled, "{sheet} vs {keeled}");
+fn a_flat_sheet_keeps_its_shape_under_a_linear_pressure() {
+    // Its mass is spread evenly, so the inertial loads of a free flight are
+    // linear across it, and they cancel any linear pressure. The check
+    // cannot see a flat sheet bend; that needs the real, uneven pressure.
+    let verdict = verdict_at_release(&flat_sheet(), 15.0);
+    assert_eq!(verdict, Verdict::Holds);
 }
 
 fn verdict_at_release(plane: &PlaneGeometry, speed: f64) -> Verdict {
-    let model = FlightModel::new(plane).unwrap();
-    let structure = Structure::new(plane, &model, StiffnessParams::default()).unwrap();
+    let (model, structure) = structure(plane);
     let throw = ThrowParams { speed, ..ThrowParams::default() };
-    let environment = Environment::default();
-    let simulation = Simulation::new(model, throw, environment, AeroParams::default()).unwrap();
-    structure.check_flight(&simulation, environment.gravity).unwrap()
+    let simulation = Simulation::new(model, throw, Environment::default(), AeroParams::default()).unwrap();
+    structure.check_flight(&simulation).unwrap()
 }
 
 #[test]
-fn a_flat_sheet_thrown_hard_folds_up_and_a_dart_thrown_gently_does_not() {
-    let sheet = verdict_at_release(&flat_sheet(), 15.0);
-    let dart_gently = verdict_at_release(&dart(), 5.0);
-    println!("flat sheet at 15 m/s: {sheet:?}; dart at 5 m/s: {dart_gently:?}");
-    assert!(matches!(sheet, Verdict::FoldsUp { .. }));
-    assert_eq!(dart_gently, Verdict::Holds);
+fn a_dart_thrown_gently_holds_and_thrown_far_too_hard_folds_up() {
+    let (_, report) = glide_report(&dart());
+    let limit = report.load_limit.expect("air bends the dart").limit;
+    let folds_above = limit.folds_above.expect("glued layers bend too");
+    println!("dart fixture at {GLIDE_ANGLE}° angle of attack: {limit:?}");
+    // The throw releases the dart at the angle of attack of the report.
+    assert_eq!(ThrowParams::default().pitch_offset, Angle::from_degrees(GLIDE_ANGLE));
+    assert_eq!(verdict_at_release(&dart(), 5.0), Verdict::Holds);
+    let speed = folds_above.speed * 1.2;
+    assert!(matches!(verdict_at_release(&dart(), speed), Verdict::FoldsUp { .. }), "at {speed} m/s");
+    let between = (limit.holds_below.speed + folds_above.speed) / 2.0;
+    if folds_above.speed > limit.holds_below.speed * 1.05 {
+        assert!(matches!(verdict_at_release(&dart(), between), Verdict::Undecided { .. }), "at {between} m/s");
+    }
 }
 
 #[test]
 fn the_report_of_a_symmetric_plane_is_symmetric() {
-    let plane = dart();
-    let model = FlightModel::new(&plane).unwrap();
-    let environment = Environment::default();
-    let glide = FlightCondition::glide(&model, Angle::from_degrees(5.0), &environment, &AeroParams::default()).unwrap();
-    let structure = Structure::new(&plane, &model, StiffnessParams::default()).unwrap();
-    let report = structure.report(&glide, &environment, &AeroParams::default()).unwrap();
-    // The air loads of the force model are mirror images to 1e-18. The load
-    // points of the stiffness check decide by rounding whether a point on
-    // the very edge of a layer lies on it; that leaves 0.04 %.
+    let (structure, report) = glide_report(&dart());
+    // The load points decide by rounding whether a point on the very edge of
+    // a layer lies on it; that leaves a few hundredths of a percent.
     let alike = |a: f64, b: f64| (a - b).abs() <= 1e-3 * a.max(b) + 1e-12;
     let mirror = |v: DVec3| DVec3::new(v.x, v.y, -v.z);
     assert_eq!(structure.parts().len(), 2, "the two wings hang from the keel");
     for (i, part) in structure.parts().iter().enumerate() {
-        let mirrored = mirror(part.tip());
         let twin = structure
             .parts()
             .iter()
-            .position(|other| other.tip().distance(mirrored) < 1e-6)
+            .position(|other| other.tip().distance(mirror(part.tip())) < 1e-6)
             .unwrap_or_else(|| panic!("part {i} has no mirror image"));
-        let (a, b) = (&report.parts[i].bend, &report.parts[twin].bend);
+        let (a, b) = (holding(&report.parts[i]), holding(&report.parts[twin]));
         assert!(alike(a.sag(), b.sag()), "part {i}: {a:?} vs part {twin}: {b:?}");
         assert!(a.deflection.distance(mirror(b.deflection)) < 1e-3 * a.sag(), "part {i}: {a:?} vs part {twin}: {b:?}");
     }
     let [_, _, left, right] = &report.halves;
-    assert!(alike(left.bend.sag(), right.bend.sag()), "left {left:?} vs right {right:?}");
-    assert_eq!(left.limit.is_some(), right.limit.is_some());
+    assert!(alike(holding(left).sag(), holding(right).sag()), "left {left:?} vs right {right:?}");
+}
+
+/// Cuts every panel in two along a line through its centre on the paper:
+/// the same paper, in the same place, in more pieces.
+fn cut_in_two(plane: &PlaneGeometry, angle: f64) -> PlaneGeometry {
+    PlaneGeometry::new(*plane.paper(), plane.panels().iter().flat_map(|panel| halves(panel, angle)).collect())
+}
+
+fn halves(panel: &Panel, angle: f64) -> Vec<Panel> {
+    let (paper, space) = (panel.paper_points(), panel.outline());
+    // The paper of a panel lies in space as it lay on the sheet, turned and
+    // moved: an affine map from three of its corners.
+    let first = paper[1] - paper[0];
+    let far = (2..paper.len())
+        .max_by(|&a, &b| {
+            first.perp_dot(paper[a] - paper[0]).abs().total_cmp(&first.perp_dot(paper[b] - paper[0]).abs())
+        })
+        .expect("three corners");
+    let inverse = DMat2::from_cols(first, paper[far] - paper[0]).inverse();
+    let to_space = |p: DVec2| {
+        let w = inverse * (p - paper[0]);
+        space[0] + (space[1] - space[0]) * w.x + (space[far] - space[0]) * w.y
+    };
+    let centre = paper.iter().sum::<DVec2>() / paper.len() as f64;
+    let across = DVec2::from_angle(angle);
+    let pieces = [1.0, -1.0].map(|side| {
+        let inside = |p: DVec2| (p - centre).dot(across) * side;
+        // One step of Sutherland–Hodgman.
+        let mut piece = Vec::new();
+        for k in 0..paper.len() {
+            let (a, b) = (paper[k], paper[(k + 1) % paper.len()]);
+            if inside(a) >= 0.0 {
+                piece.push(a);
+            }
+            if (inside(a) >= 0.0) != (inside(b) >= 0.0) {
+                piece.push(a + (b - a) * (inside(a) / (inside(a) - inside(b))));
+            }
+        }
+        Panel::new(piece.iter().map(|&p| to_space(p)).collect(), piece, panel.stack_rank()).ok()
+    });
+    match pieces {
+        [Some(a), Some(b)] => vec![a, b],
+        _ => vec![panel.clone()],
+    }
+}
+
+#[test]
+fn cutting_panels_into_smaller_ones_changes_nothing() {
+    let mut planes = presets();
+    planes.push(("dart fixture".to_owned(), dart()));
+    for (name, plane) in &planes {
+        let cut = cut_in_two(plane, 0.37);
+        assert!(cut.panels().len() > plane.panels().len() * 3 / 2, "{name}: the panels were not cut");
+        let ((whole_structure, whole), (cut_structure, pieces)) = (glide_report(plane), glide_report(&cut));
+        assert_eq!(whole_structure.parts().len(), cut_structure.parts().len(), "{name}: the parts");
+        let alike = |a: f64, b: f64, floor: f64| (a - b).abs() <= 0.02 * a.abs().max(b.abs()) + floor;
+        let same = |a: &MemberReport, b: &MemberReport| match (a.state, b.state) {
+            (MemberState::Holds(a), MemberState::Holds(b)) => {
+                alike(a.angle().radians(), b.angle().radians(), 1e-4) && alike(a.sag(), b.sag(), 1e-5)
+            }
+            (a, b) => a == b,
+        };
+        // A part is the same part if it hangs from the same fold line and
+        // its paper has the same centre.
+        let centre = |plane: &PlaneGeometry, part: &Part| {
+            let panels = part.panels().iter().map(|&i| &plane.panels()[i]);
+            let area: f64 = panels.clone().map(Panel::area).sum();
+            panels.map(|p| p.centroid() * p.area()).sum::<DVec3>() / area
+        };
+        for (i, part) in whole_structure.parts().iter().enumerate() {
+            let twin = cut_structure
+                .parts()
+                .iter()
+                .position(|other| {
+                    other.tip().distance(part.tip()) < 1e-6 && centre(&cut, other).distance(centre(plane, part)) < 1e-6
+                })
+                .unwrap_or_else(|| panic!("{name}: part {i} is missing after the cut"));
+            let (a, b) = (&whole.parts[i], &pieces.parts[twin]);
+            assert!(same(a, b), "{name}: part {i}: {a:?} vs {b:?}");
+        }
+        for (a, b) in whole.halves.iter().zip(&pieces.halves) {
+            assert!(same(a, b), "{name}: {a:?} vs {b:?}");
+        }
+        let limit = |report: &StiffnessReport| report.load_limit.map(|l| l.limit.holds_below.load_factor);
+        let (a, b) = (limit(&whole), limit(&pieces));
+        assert!(a.zip(b).is_some_and(|(a, b)| alike(a, b, 0.0)), "{name}: load limit {a:?} vs {b:?}");
+        println!(
+            "{name}: {} panels cut into {}; load limit {:.3} g and {:.3} g",
+            plane.panels().len(),
+            cut.panels().len(),
+            a.unwrap(),
+            b.unwrap()
+        );
+    }
+}
+
+/// A load factor that leaves a clear margin over the 1 g of a steady glide:
+/// gusts, a pull-up out of a dive and a firm launch reach it.
+const MARGIN: f64 = 1.5;
+
+#[test]
+fn every_preset_holds_in_its_own_glide_with_a_margin() {
+    println!("{}", header());
+    for (name, plane) in presets() {
+        let (structure, report) = glide_report(&plane);
+        println!("{}", row(&name, &structure, &report));
+        for member in report.members() {
+            let bend = holding(member);
+            assert!(bend.angle() < Angle::from_degrees(20.0), "{name}: {:?} turns {:?}", member.member, bend.angle());
+        }
+        let LoadLimit { member, limit } = report.load_limit.expect("air bends the plane");
+        assert!(
+            limit.holds_below.load_factor > MARGIN,
+            "{name}: {member:?} may fold up at {:.2} g",
+            limit.holds_below.load_factor
+        );
+    }
+}
+
+#[test]
+fn every_corpus_plane_gives_a_finite_report() {
+    let planes = corpus();
+    assert!(planes.len() >= 40, "only {} corpus planes fold and shape", planes.len());
+    let rows: Vec<String> = std::thread::scope(|scope| {
+        let handles: Vec<_> = planes
+            .iter()
+            .map(|(name, plane)| {
+                scope.spawn(move || {
+                    let (structure, report) = glide_report(plane);
+                    for member in report.members() {
+                        if let Some(bend) = member.state.bend() {
+                            assert!(
+                                bend.deflection.is_finite() && bend.rotation.is_finite() && bend.hinge.is_finite(),
+                                "{name}: {:?} bends by {bend:?}",
+                                member.member
+                            );
+                        }
+                        if let Some(limit) = member.limit {
+                            let first = limit.holds_below;
+                            assert!(first.speed.is_finite() && first.speed > 0.0, "{name}: {member:?}");
+                            assert!(limit.folds_above.is_none_or(|last| last.speed >= first.speed), "{name}");
+                        }
+                    }
+                    row(name, &structure, &report)
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().expect("a report panicked")).collect()
+    });
+    println!("{}", header());
+    for row in rows {
+        println!("{row}");
+    }
+}
+
+fn header() -> String {
+    format!(
+        "{:<34} {:>5} {:>6} {:>5} {:>9} {:>6} {:>6} {:>6}  load limit: holds below; folds above; member",
+        "plane", "parts", "m/s", "path°", "worst mm", "turn°", "nose°", "side°"
+    )
+}
+
+/// One row of a table: the number of parts, the speed and flight path, the
+/// sag and turn of the part whose tip moves furthest, the larger turn of the
+/// nose and tail halves and of the left and right halves, and the loads
+/// below which the weakest member holds and above which it folds up.
+fn row(name: &str, structure: &Structure, report: &StiffnessReport) -> String {
+    let state = |report: &MemberReport| match report.state {
+        MemberState::Holds(bend) => format!("{:.2}", bend.angle().degrees()),
+        MemberState::Undecided => "undec.".to_owned(),
+        MemberState::FoldsUp => "folds".to_owned(),
+    };
+    let worst = report.worst_part();
+    let (sag, turn) = match worst.map(|w| w.state) {
+        Some(MemberState::Holds(bend)) => {
+            (format!("{:.2}", bend.sag() * 1e3), format!("{:.1}", bend.angle().degrees()))
+        }
+        Some(other) => (format!("{other:?}"), String::new()),
+        None => ("-".to_owned(), String::new()),
+    };
+    let [nose, tail, left, right] = &report.halves;
+    let pair = |a: &MemberReport, b: &MemberReport| {
+        let angle = |m: &MemberReport| m.state.bend().map_or(f64::INFINITY, |b| b.angle().degrees());
+        if angle(a) >= angle(b) { state(a) } else { state(b) }
+    };
+    let limit = match report.load_limit {
+        None => "none".to_owned(),
+        Some(LoadLimit { member, limit }) => {
+            let member = match member {
+                Member::Part(i) => format!("part {i} ({:.0} mm)", structure.parts()[i].length() * 1e3),
+                Member::Half(half) => format!("{half:?}"),
+            };
+            let last = limit.folds_above.map_or("never".to_owned(), |t| format!("{:.1} g", t.load_factor));
+            let first = limit.holds_below;
+            format!("{:.1} m/s, {:.1} g; {last}; {member}", first.speed, first.load_factor)
+        }
+    };
+    format!(
+        "{:<34} {:>5} {:>6.2} {:>5.1} {:>9} {:>6} {:>6} {:>6}  {}",
+        name,
+        report.parts.len(),
+        report.condition.speed,
+        report.condition.flight_path.degrees(),
+        sag,
+        turn,
+        pair(nose, tail),
+        pair(left, right),
+        limit
+    )
 }
 
 /// The folders with fold programs, relative to this crate.
-const PROGRAM_DIRS: [&str; 2] = ["../paper-fold/presets", "../paper-fold/tests/corpus"];
+const PRESETS: &str = "../paper-fold/presets";
+const CORPUS: &str = "../paper-fold/tests/corpus";
 
-fn corpus() -> Vec<(String, PlaneGeometry)> {
+fn programs(dir: &str) -> Vec<(String, PlaneGeometry)> {
     let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files: Vec<PathBuf> = PROGRAM_DIRS
-        .iter()
-        .flat_map(|dir| fs::read_dir(crate_root.join(dir)).expect("a corpus folder"))
+    let mut files: Vec<PathBuf> = fs::read_dir(crate_root.join(dir))
+        .expect("a program folder")
         .map(|entry| entry.expect("a readable entry").path())
         .filter(|path| path.extension().is_some_and(|extension| extension == "ron"))
         .collect();
@@ -222,88 +345,14 @@ fn corpus() -> Vec<(String, PlaneGeometry)> {
         .collect()
 }
 
-/// The angle of attack of the glide in the table, degrees.
-const GLIDE_ANGLE: f64 = 5.0;
-
-/// Every corpus plane in a steady glide at [`GLIDE_ANGLE`]. The table has
-/// one row per plane: the number of parts, the speed and flight path of the
-/// glide, the sag and turn of the part whose tip moves furthest, the larger
-/// turn of the nose and tail halves, the larger turn of the left and right
-/// halves, and the load limit at the attitude of the glide. A plane without
-/// lift at that angle is reported level at 5 m/s.
-#[test]
-fn every_corpus_plane_gives_a_finite_report() {
-    let planes = corpus();
-    assert!(planes.len() >= 30, "only {} corpus planes fold and shape", planes.len());
-    let environment = Environment::default();
-    let aero = AeroParams::default();
-    let rows: Vec<String> = std::thread::scope(|scope| {
-        let handles: Vec<_> = planes
-            .iter()
-            .map(|(name, plane)| {
-                scope.spawn(move || {
-                    let model = FlightModel::new(plane).unwrap_or_else(|e| panic!("{name}: {e}"));
-                    let structure = Structure::new(plane, &model, StiffnessParams::default())
-                        .unwrap_or_else(|e| panic!("{name}: {e}"));
-                    let condition =
-                        FlightCondition::glide(&model, Angle::from_degrees(GLIDE_ANGLE), &environment, &aero)
-                            .unwrap_or(level(5.0, GLIDE_ANGLE));
-                    let report =
-                        structure.report(&condition, &environment, &aero).unwrap_or_else(|e| panic!("{name}: {e}"));
-                    for member in report.members() {
-                        let bend = &member.bend;
-                        assert!(
-                            bend.deflection.is_finite() && bend.rotation.is_finite() && bend.hinge.is_finite(),
-                            "{name}: {:?} bends by {bend:?}",
-                            member.member
-                        );
-                        if let Some(Limit::Speed { speed, load_factor }) = member.limit {
-                            assert!(speed.is_finite() && speed > 0.0 && load_factor.is_finite(), "{name}: {member:?}");
-                        }
-                    }
-                    row(name, &structure, &report)
-                })
-            })
-            .collect();
-        handles.into_iter().map(|h| h.join().expect("a report panicked")).collect()
-    });
-    println!(
-        "{:<34} {:>5} {:>6} {:>5} {:>8} {:>7} {:>7} {:>7}  load limit",
-        "plane", "parts", "m/s", "path°", "worst mm", "worst°", "nose°", "side°"
-    );
-    for row in rows {
-        println!("{row}");
-    }
+fn presets() -> Vec<(String, PlaneGeometry)> {
+    let presets = programs(PRESETS);
+    assert_eq!(presets.len(), 8, "every preset folds and shapes");
+    presets
 }
 
-fn row(name: &str, structure: &Structure, report: &StiffnessReport) -> String {
-    let worst = report.worst_part();
-    let [nose, tail, left, right] = &report.halves;
-    let lengthwise = nose.bend.angle().degrees().max(tail.bend.angle().degrees());
-    let crosswise = left.bend.angle().degrees().max(right.bend.angle().degrees());
-    let limit = match report.load_limit {
-        None => "none".to_owned(),
-        Some(limit) => {
-            let member = match limit.member {
-                Member::Part(i) => format!("part {i} ({:.0} mm)", structure.parts()[i].length() * 1e3),
-                Member::Half(half) => format!("{half:?}"),
-            };
-            match limit.limit {
-                Limit::Always => format!("always, {member}"),
-                Limit::Speed { speed, load_factor } => format!("{speed:.1} m/s, {load_factor:.1} g, {member}"),
-            }
-        }
-    };
-    format!(
-        "{:<34} {:>5} {:>6.2} {:>5.1} {:>8.2} {:>7.1} {:>7.2} {:>7.2}  {}",
-        name,
-        report.parts.len(),
-        report.condition.speed,
-        report.condition.flight_path.degrees(),
-        worst.map_or(0.0, |w| w.bend.sag() * 1e3),
-        worst.map_or(0.0, |w| w.bend.angle().degrees()),
-        lengthwise,
-        crosswise,
-        limit
-    )
+fn corpus() -> Vec<(String, PlaneGeometry)> {
+    let mut planes = presets();
+    planes.extend(programs(CORPUS));
+    planes
 }
