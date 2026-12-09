@@ -80,15 +80,32 @@ D shows the stiffness report of H while shaping. The main session fixes the type
 
 D and E both need small changes to the shared stage switch in `paper-app/src/main.rs`. The main session owns that file and adds the two entry points before the wave starts.
 
-### M3: Release
+### M3: Test, polish, release
 
-Done in the main session with single agents as needed.
+The goal of this milestone: a person can test the program as a native app and in the browser, and most bugs have already been found. It has three waves.
+
+**Wave 1: finish the product** (parallel, owned paths by module as in M2)
 
 - Save and load fold programs, natively and in the browser.
 - A start screen with the preset planes.
-- Performance check of the web build.
-- Publish the web build.
-- A full review of the code base.
+- Interface polish: one visual theme, consistent spacing and wording, empty and error states, a layout that fits a phone screen.
+
+**Wave 2: hunt bugs** (parallel, each agent reads only and reports; the main session fixes or assigns fixes)
+
+| Hunt | How |
+|---|---|
+| Fold engine | Property tests with many more cases, plus a fuzz run over random fold sequences that checks every invariant and must never panic. |
+| Flight | The validation table, golden trajectories, and a sweep over throw parameters for every preset: no NaN, no energy gain, no flight that ends outside the hall. |
+| End to end without graphics | `paper-cli` folds and flies every preset; results are compared with stored ones. |
+| Native app | Scripted input drives the fold and throw screens. A screenshot at each step is compared with a stored one and looked at by the agent. |
+| Browser | The web build is driven in a real browser: load, fold a plane, throw it, replay. Console errors fail the test. Run with WebGPU and with the WebGL2 fallback, at desktop and at phone size with touch input. |
+| Code review | A review agent per crate, looking for bugs first, then for breaks of the conventions in `CLAUDE.md`. |
+
+**Wave 3: release**
+
+- Performance check, native and web.
+- A written test guide for the person who tests: how to start both builds and what to try.
+- Publish the web build once hosting is decided.
 
 ### M4: Depth
 
