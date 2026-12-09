@@ -2,11 +2,11 @@
 
 Paperplane is a paper airplane simulator: fold a sheet step by step, then throw it in a physics simulation. Rust workspace, own wgpu renderer, native first, web (desktop and mobile browsers) second.
 
-Each crate and the `docs/` folder have their own `CLAUDE.md` with the rules that apply only there. Read the one for the folder you work in.
+Each crate and the `docs/` folder have their own `CLAUDE.md` with the rules that apply only there. Read the one for the folder you work in. Each crate also has a `README.md` for people who use or change it, see [Crate READMEs](#crate-readmes).
 
 ## Read first
 
-- [docs/README.md](docs/README.md) is the hub of the documentation. It lists every design decision (D1 to D17) with a link to where it is explained.
+- [docs/README.md](docs/README.md) is the hub of the documentation. It lists every design decision (D1 to D18) with a link to where it is explained.
 - [docs/ROADMAP.md](docs/ROADMAP.md) holds the milestones and the rules for parallel work (D16).
 - [STATUS.md](STATUS.md) is the live dashboard: what runs now, what is done, what is next, open questions.
 
@@ -78,6 +78,30 @@ These files are the contract between crates. Change them only in the main sessio
 - **`unsafe`** is forbidden by a workspace lint.
 - **Comments and docs** explain why, in plain words and short sentences. Name the decision a piece of code implements, for example "D8".
 - **Tests** sit next to the code. Conservation laws and fold rules get property tests (proptest). Physics is checked against the validation table (D13) before any number is tuned.
+
+## Crate READMEs
+
+Every crate has a `README.md`. `CLAUDE.md` holds rules for whoever changes the crate; the README explains the crate to whoever uses or reads it. `docs/` explains why the design is as it is; the README links there and does not repeat it.
+
+A crate README contains, in this order:
+
+1. **What the crate is for**, in two or three sentences, and where it sits among the other crates.
+2. **Architecture:** the modules with one line each, the main types, and how data flows through them. A small diagram where it helps.
+3. **Usage examples** that show the main entry points with real values.
+4. **Reference for what the crate offers to the outside**, where it has such a surface:
+   - `paper-cli`: every command and option with its unit, default and an example call with its output.
+   - `paper-app`: how to start it natively and in the browser, every command-line option, controls for mouse, keyboard and touch, the headless test runner.
+   - `paper-render`: the render passes, and for each shader file what it draws, its inputs (uniforms, vertex attributes, constants generated from Rust) and how to lint it.
+   - `paper-fold`: the fold program file format with an example, the preset planes, the errors a fold can return.
+   - `paper-flight`: the parameters with units and defaults, and how to run the validation table.
+5. **How to test** the crate: the commands, and what each kind of test covers.
+
+Rules:
+
+- **Examples are compiled.** A library crate includes its README as crate documentation (`#![doc = include_str!("../README.md")]`), so `cargo test` compiles and runs every Rust example in it. A README example that cannot run as a doc test is marked `no_run` or `text` with a reason.
+- **Command-line documentation is checked.** A test compares the options section of the README with what `--help` prints.
+- **Keep it true.** A change to the public API, the command-line options, the file format, the shaders or the module layout updates the README in the same commit.
+- Write as in `docs/`: plain words, short sentences, defined terms, tables for reference data.
 
 ## Parallel work
 
