@@ -8,9 +8,10 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 
 ## Now
 
-- A: Fold core — `crates/paper-fold/` — agent done, acceptance commands pass (39 tests), review agent running — next: fix findings, merge.
-- C: Renderer — wgpu renderer and window in `crates/paper-render/`, `crates/paper-app/` — agent running in a worktree — next: verify, review, merge.
 - B2: Force model revision — `crates/paper-flight/`, `crates/paper-cli/`, `docs/flight/README.md` — Fable agent running in a worktree — fixes the review findings; replaces the per-strip formulas for attached flow by a vortex lattice computed from the geometry (general for any folded shape: sweep, dihedral, winglets, keel); adds added mass; speeds up the simulation — next: verify, review, merge. Changes D10 and D11.
+- A2: Fold core follow-up — `crates/paper-fold/`, `docs/folding/README.md` — Fable agent in a worktree — review findings (bends pass through paper, false collision refusals, panics on bad files, panel count explosion), more presets, fuzz test — next: verify, review, merge.
+- S: App shell and interface kit — `crates/paper-app/`, small additions in `crates/paper-render/`, `web-tests/` — agent in a worktree — three steps, theme and widgets of D18, desktop and phone layout, headless test harness, web build with trunk, browser tests — next: verify, review, merge.
+- Review of the renderer (M1 workstream C) — read-only agent — next: fix findings in S or G.
 
 ## Done
 
@@ -22,12 +23,13 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - 2026-12-09: Browser test project `web-tests/` (Playwright: Firefox with WebGPU, Chromium for the WebGL2 path, phone profile). `trunk` installed.
 - 2026-12-09: M1 workstream B merged: flight core and `paper-cli` (validation table as tests, 2 rows ignored as known limits). Reviewed: no sign, frame or integrator bug.
 - 2026-12-09: Second research pass with a real browser corrected notes 06, 07 and 08 (Suzanne is folded from a portrait sheet; finite-wing drag at high angles; mesh hinge stiffness).
+- 2026-12-09: M1 complete on `main`: fold core (A) and renderer with app window (C) merged; 110 tests pass, WebAssembly build passes.
 - 2026-12-09: Interface design D18 (`docs/interface/`), M2 split into two steps in the roadmap.
 
 ## Next
 
-- Verify, review and merge A and C as they report.
-- M2 step 1: app shell and interface kit (after C), fold core follow-up (after A). Then M2 step 2: fold screen, throw screen, presets and tuning, look, stiffness check (see `docs/ROADMAP.md`).
+- Fix the three contracts for M2 step 2 (stiffness report, flight class and balance values, screen entry points), then run D, E, F, G, H (see `docs/ROADMAP.md`).
+- M3: test and polish waves. Test without windows wherever possible.
 
 ## Open questions
 
