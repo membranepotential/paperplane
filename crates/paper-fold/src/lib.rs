@@ -9,6 +9,7 @@
 //! [`Paper`], [`PlaneGeometry`] and the [`fixtures`] are the contract with the
 //! flight and rendering crates.
 
+mod collide;
 mod crease_pattern;
 pub mod fixtures;
 mod fold_file;
@@ -19,6 +20,7 @@ mod preset;
 mod program;
 mod shape;
 mod split;
+mod stack;
 #[cfg(test)]
 mod tests;
 

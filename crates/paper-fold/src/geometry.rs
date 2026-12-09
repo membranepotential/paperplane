@@ -57,8 +57,8 @@ const PANEL_TOLERANCE: f64 = 1e-7;
 impl Panel {
     /// `outline` holds the corners in the plane frame, counter-clockwise when
     /// seen from the side the layers stack toward. `paper_points` holds the
-    /// same corners in paper coordinates. `stack_rank` is the number of layers
-    /// that lie below this one at the same place.
+    /// same corners in paper coordinates. For `stack_rank` see
+    /// [`Panel::stack_rank`].
     pub fn new(outline: Vec<DVec3>, paper_points: Vec<DVec2>, stack_rank: u32) -> Result<Self, PanelError> {
         let n = outline.len();
         if n < 3 || paper_points.len() != n {
@@ -107,7 +107,11 @@ impl Panel {
         self.normal
     }
 
-    /// The number of layers below this one at the same place.
+    /// The number of layers of paper below this panel at the same place
+    /// while the plane lies pressed flat, counted over the whole packet. The
+    /// panel's middle lies `(stack_rank + 0.5)` paper thicknesses above the
+    /// bottom of the flat packet. Opening a fold turns its flap as one rigid
+    /// body, so the panels of the flap keep their ranks and their distances.
     pub fn stack_rank(&self) -> u32 {
         self.stack_rank
     }

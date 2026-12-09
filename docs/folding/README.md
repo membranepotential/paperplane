@@ -142,7 +142,7 @@ Input: a packet, a line in packet coordinates, a direction, and a flap choice.
 
 | Rule | Meaning | Error |
 |---|---|---|
-| The line must cross the paper. | A line outside the packet folds nothing. | `LineMissesPaper` |
+| The fold must move some paper and leave some. | A line with no paper on its moving side folds nothing. A fold that moves all the paper only turns the packet over. Paper on the other side of the line is not required: a flap that lies folded along the line can be folded back along it. | `LineMissesPaper` |
 | The flap must be free. | Every connection between a moved facet and a facet that stays must lie on the fold line. Otherwise the paper would tear. Step 2 guarantees this for whole flaps; the rule matters when later operations (tucks) select partial flaps. | `WouldTear` |
 | The flap must not be blocked. | For a valley fold, no facet that stays may lie on top of a moved facet. For a mountain fold, none may lie below. | `Blocked { by }` |
 | The fold must not be too thick. | A flap of `k` layers bends around a radius of about `k · thickness`. The fold is refused if the flap is narrower than a few times that radius. | `TooThick` |
@@ -171,9 +171,35 @@ pub struct Shape {
 - A **hinge angle** opens an existing fold step. Opening both wing folds to 90° gives the usual T shape. Opening them a little further gives dihedral.
 - A **bend** is a new line with a small angle that was never pressed flat. The most important one is the upward bend of the trailing edge, which acts as an elevator and is the main trim control of a paper plane.
 
-**Which folds can be opened?** A fold step can be opened if every later fold step moved facets that lie entirely inside its flap or entirely outside it. If a later fold went through both the flap and the paper below it, the two are locked together. Example: after "fold in half, fold wing 1, fold wing 2", all three can be opened. If the nose is folded over after the fold in half, the centre fold is locked near the nose.
+**Which folds can be opened?** (Changed 2026-12-09: the first rule refused every fold that a later fold had moved, also when the later fold left its crease whole. The rule now looks at the crease itself.) The crease of a fold step is every edge on the sheet where paper that the step moved meets paper that it did not move. Later folds carry these edges along. The fold can be opened if, on the finished packet:
 
-**Geometry.** Each facet gets a 3D pose: start from its packet placement and layer height, then rotate each opened flap about its hinge axis. The result is the boundary type that flight and rendering consume:
+| Condition | If it fails | Error |
+|---|---|---|
+| All edges of the crease lie on one line. | A later fold crossed the crease and bent it. | `Locked { step }` |
+| At every edge, the flap lies on the paper it hangs on, not beside it. | A later fold along the same line folded the flap back. There is no fold left to open. | `LaidFlat { step }` |
+| At every edge, the flap lies on the same side of the line and is folded the same way (onto the paper it hangs on, or under it). | A later fold folded the crease onto itself. | `Locked { step }` |
+| Of two opened folds, one flap lies inside the other, or they share no paper. | Each fold would turn a part of the other's flap. | `Locked { step }` with the earlier step |
+
+Example: after "fold in half, fold wing 1, fold wing 2", all three can be opened. If the nose is folded over after the fold in half, the centre fold is locked. A corner that is folded first and then carried along by the fold in half still opens.
+
+A bend follows the last rule too: a bend that would turn a part of an opened flap or of another bend's flap is refused as `BendCrosses`.
+
+**Geometry.** Each facet gets a 3D pose: start from its packet placement and [layer height](#thickness), then turn each opened flap and each bend about its line. A flap inside another flap turns first, then both turn together. The flap of a fold turns about the face of the paper it hangs on: a flap that opens toward the viewer about the upper face, a flap that opens away about the lower face. Where the paper under the crease is thicker at one end than at the other, the axis takes the outermost height, so the flap never starts inside the paper it hangs on. Facets that turn together keep their heights from the flat packet, so the geometry changes smoothly as an angle leaves 180°.
+
+**No paper through paper.** (Added 2026-12-09: the first check looked at hinges only and compared outlines on the flat packet, so it let bends pass through other layers and refused flaps that end up apart.) One check covers hinges and bends. It looks at the finished shape, not at the way there:
+
+- **Paper on the crease.** Paper that lies on a flap right at its crease, on the side the flap turns to, is in the way at every angle. It only gets out of the way if a fold of its own turned it away from there.
+- **Everywhere else.** The middle surfaces of two layers that lie on each other are one paper thickness apart. Two pieces of paper collide if their middle surfaces come closer than half a thickness. Paper within two thicknesses of the edge of its facet is left out of this comparison, because the model is not exact there: a crease is a sharp line with one axis, on real paper it is a rounded strip.
+
+The error names the fold or bend that has to give way: `Collides { step }` or `BendCollides { bend }`.
+
+Three consequences:
+
+- A flap may end up next to paper that lay on it while flat. Example: a strip folded up, then the top folded down onto the strip's far end. The strip can stand at 90° while the top stays down. A player gets there by lifting the top for a moment.
+- A flap that is opened flat onto paper that has since been folded into its old place is refused. The model does not restack layers.
+- Slivers narrower than four paper thicknesses are not checked against each other.
+
+The result is the boundary type that flight and rendering consume:
 
 ```rust
 pub struct PlaneGeometry { paper: Paper, panels: Vec<Panel> }
@@ -183,7 +209,7 @@ pub struct Panel {
     outline: Vec<DVec3>,       // corners in the plane frame, metres
     paper_points: Vec<DVec2>,  // the same corners on the unfolded sheet
     normal: DVec3,             // layers stack in this direction
-    stack_rank: u32,           // number of layers below at the same place
+    stack_rank: u32,           // number of layers below at the same place in the flat packet
 }
 ```
 
@@ -193,7 +219,8 @@ The code is in `crates/paper-fold/src/geometry.rs`. Three hand-made planes in `f
 
 ## Thickness
 
-- **Layer height.** For each facet, count the facets below it that overlap it. The count times the paper thickness is its height. Where facets overlap only partly, the facet is split so that each piece has one height.
+- **Layer height.** For each place on a facet, count the layers of paper below it in the whole flat packet. This count is the `stack_rank`. The middle of the paper lies `(stack_rank + 0.5) × thickness` above the bottom of the packet. Where the count changes across a facet, the facet is split so that each panel has one height. No two panels of the flat packet share a place.
+- **Opened folds.** A flap that turns keeps the heights of its panels relative to each other. Laid flat at 0°, its panels can therefore lie up to the height of the stack above or below the sheet around them, a step of some tenths of a millimetre.
 - **Creases.** A crease that joins two heights is rendered as a short rounded strip. Its mass is ignored.
 - **Mass.** Every panel has mass `grammage × area`. The sum over all panels equals the sheet mass exactly. This is a test.
 - **Not modelled:** paper creep, the small sideways shift of outer layers in a thick fold. It is below a millimetre.

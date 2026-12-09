@@ -3,7 +3,9 @@
 use paper_geom::{ConvexPolygon, DVec2, Isometry2, LENGTH_EPS, Line2, Side, Thickness};
 
 use crate::crease_pattern::{Assignment, CreasePattern};
-use crate::split::{Part, choose, cut, flap_groups, lies_on, require_paper_on_both_sides, settle, shared_edge};
+use crate::split::{
+    Part, choose, cut, flap_groups, lies_on, require_a_fold, require_paper_on_both_sides, settle, shared_edge,
+};
 use crate::{Direction, FoldProgram, LineSpec, Paper, PaperPoint, PlaneGeometry, ShapeError, Step, shape};
 
 /// A region of the sheet that is never bent.
@@ -91,9 +93,9 @@ pub enum BuildError {
 pub(crate) enum StepRecord {
     /// Guide lines on the sheet, in paper coordinates.
     Crease { guides: Vec<(DVec2, DVec2)> },
-    /// The fold line in packet coordinates at the time of the fold. Its left
-    /// side moved.
-    Fold { line: Line2 },
+    /// A fold. Shaping finds its crease again from the facets, so that later
+    /// folds can carry the crease along.
+    Fold,
 }
 
 /// The paper after some fold steps, pressed flat.
@@ -149,7 +151,7 @@ impl Packet {
             .iter()
             .flat_map(|record| match record {
                 StepRecord::Crease { guides } => guides.as_slice(),
-                StepRecord::Fold { .. } => &[],
+                StepRecord::Fold => &[],
             })
             .copied()
     }
@@ -256,8 +258,8 @@ pub fn fold_step(packet: &Packet, step: &Step) -> Result<Packet, FoldError> {
         Step::Fold { line, direction, flaps } => {
             let line = resolve_line(packet, line)?;
             let pieces = cut(&packet.facets, &line);
-            require_paper_on_both_sides(&pieces)?;
             let moving = choose(&flap_groups(&pieces, &line), flaps)?;
+            require_a_fold(&pieces, &moving)?;
             let parts = settle(&packet.facets, pieces, &moving);
             move_parts(packet, parts, &line, *direction)
         }
@@ -327,7 +329,7 @@ pub(crate) fn move_parts(
         Direction::Mountain => moved.chain(staying).collect(),
     };
     let mut steps = packet.steps.clone();
-    steps.push(StepRecord::Fold { line: *line });
+    steps.push(StepRecord::Fold);
     Ok(Packet { paper: packet.paper, facets, steps })
 }
 
