@@ -1,0 +1,5 @@
+# One line ending on every platform: tests compare files with text built in
+# code, and shell scripts must keep LF on Windows.
+* text=auto eol=lf
+*.png binary
+*.ttf binary
