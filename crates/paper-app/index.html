@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- No browser zoom: pinch zooms the camera instead. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>paperplane</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #3a3129; }
+    /* winit appends the canvas; it fills the page and keeps touch gestures for itself. */
+    canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; outline: none; }
+  </style>
+</head>
+<body>
+  <script type="module">
+    import init from "./pkg/paper_app.js";
+    init();
+  </script>
+</body>
+</html>
