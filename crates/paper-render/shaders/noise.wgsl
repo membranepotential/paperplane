@@ -25,7 +25,7 @@ fn fbm(p: vec2<f32>) -> f32 {
     var sum = 0.0;
     var amplitude = 0.5;
     var q = p;
-    for (var i = 0; i < 4; i = i + 1) {
+    for(var i = 0; i < 4; i = i + 1) {
         sum = sum + amplitude * value_noise(q);
         q = q * 2.03 + vec2<f32>(17.1, 9.7);
         amplitude = amplitude * 0.5;

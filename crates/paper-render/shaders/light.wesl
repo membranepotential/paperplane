@@ -5,8 +5,10 @@ import package::constants::{HALL_RIDGE_HEIGHT, SHADOW_DEPTH, SHADOW_HALF_EXTENT,
 import package::frame::frame;
 import package::noise::pixel_noise;
 
-@group(1) @binding(0) var shadow_map: texture_depth_2d;
-@group(1) @binding(1) var shadow_sampler: sampler_comparison;
+@group(1) @binding(0)
+var shadow_map: texture_depth_2d;
+@group(1) @binding(1)
+var shadow_sampler: sampler_comparison;
 
 // Light, in linear HDR units. The key light is the soft sun through the
 // skylights; the sky and bounce terms are the diffuse daylight of the hall.
@@ -29,7 +31,7 @@ fn sun_visibility(world: vec3<f32>, pixel: vec2<f32>) -> f32 {
     let clip = frame.light_view_proj * vec4<f32>(world, 1.0);
     let ndc = clip.xyz / clip.w;
     let uv = ndc.xy * vec2<f32>(0.5, -0.5) + 0.5;
-    if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || ndc.z > 1.0 || ndc.z < 0.0) {
+    if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || ndc.z > 1.0 || ndc.z < 0.0 {
         return 1.0;
     }
     let behind = max(ndc.z - 0.5, 0.0) * SHADOW_DEPTH;
@@ -37,7 +39,7 @@ fn sun_visibility(world: vec3<f32>, pixel: vec2<f32>) -> f32 {
     let spin = pixel_noise(pixel) * 6.2831853;
     var lit = 0.0;
     // Sixteen comparisons on a sunflower spiral, which covers a disc evenly.
-    for (var i = 0; i < 16; i = i + 1) {
+    for(var i = 0; i < 16; i = i + 1) {
         let r = sqrt((f32(i) + 0.5) / 16.0) * radius;
         let angle = f32(i) * 2.3999632 + spin;
         let offset = vec2<f32>(cos(angle), sin(angle)) * r;

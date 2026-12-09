@@ -7,12 +7,12 @@ struct LineIn {
     @location(0) from_width: vec4<f32>,
     @location(1) to: vec4<f32>,
     @location(2) colour: vec4<f32>,
-};
+}
 
 struct LineOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) colour: vec4<f32>,
-};
+}
 
 // Lines sit this fraction of their distance in front of what they are
 // drawn on, so fold lines on the paper win the depth test.
@@ -32,7 +32,7 @@ fn vs_main(@builtin(vertex_index) index: u32, line: LineIn) -> LineOut {
     let a_screen = a.xy / a.w * pixels;
     let b_screen = b.xy / b.w * pixels;
     var direction = b_screen - a_screen;
-    if (dot(direction, direction) < 1e-6) {
+    if dot(direction, direction) < 1e-6 {
         direction = vec2<f32>(1.0, 0.0);
     }
     let normal = normalize(vec2<f32>(-direction.y, direction.x));

@@ -11,6 +11,7 @@ struct Frame {
     sun_direction: vec4<f32>,
     // Width, height, 1 / width, 1 / height of the target in pixels.
     viewport: vec4<f32>,
-};
+}
 
-@group(0) @binding(0) var<uniform> frame: Frame;
+@group(0) @binding(0)
+var<uniform> frame: Frame;
