@@ -105,7 +105,11 @@ impl Default for Environment {
 /// defaults are the start values from `docs/flight/README.md`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AeroParams {
-    /// Angle of attack at which the flow separates. From Li et al. (2022).
+    /// Angle of attack at which the flow separates from a surface with an
+    /// aspect ratio of 1.75 or more. From Li et al. (2022). A narrower
+    /// surface stalls later by a factor that Torres and Mueller (2004)
+    /// measured, up to 2.5 at an aspect ratio of 0.5 (see the doc, "Narrow
+    /// surfaces").
     pub stall_angle: Angle,
     /// Width of the transition from attached to separated flow. From Li et
     /// al. (2022).

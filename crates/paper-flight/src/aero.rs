@@ -242,7 +242,7 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
         let at_edge = through.abs() + 0.5 * strip.chord * turning.abs();
         let edge_sine = at_edge / (at_edge * at_edge + in_plane * in_plane).sqrt();
         let load_sine = attached.abs() / (PI * flow.density * speed * speed * area);
-        attached_fraction(edge_sine.max(load_sine).min(1.0).asin(), flow.params)
+        attached_fraction(edge_sine.max(load_sine).min(1.0).asin(), strip.span.stall_delay, flow.params)
     };
 
     // Normal force and its first moment, for attached and for separated flow.
@@ -252,8 +252,12 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
         // closer (Li et al. 2022); the lattice alone keeps it in place.
         let back = (flow.params.pressure_centre_shift * alpha * alpha).min(MAX_CENTRE_SHIFT) * strip.chord;
         attached_lever -= strip.upstream * (back * attached);
-        attached_force = attached_fraction * attached;
-        attached_lever *= attached_fraction;
+        // The vortices along the side edges of a narrow surface add a
+        // normal force, `C_N = K_v sin² α` (Polhamus, Lamar), spread evenly
+        // over the area.
+        let vortex = 0.5 * flow.density * strip.span.vortex_lift * area * through * through.abs();
+        attached_force = attached_fraction * (attached + vortex);
+        attached_lever = (attached_lever + strip.centre * vortex) * attached_fraction;
     } else {
         attached_lever = DVec3::ZERO;
     }
@@ -276,10 +280,11 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
         // A plate that turns about its span axis carries the circulation
         // `½ C_R c² ω`, which gives a force at mid-chord, across the air
         // stream there; this force does no work. `C_R` was fitted to plates
-        // in plane flow; a finite span keeps the share `span_factor` of that
-        // circulation, as it does for the lattice. The plate drag of the
-        // turning alone brakes the turning.
-        let circulation = 0.5 * flow.params.rotational_lift * strip.span_factor * strip.chord.powi(2) * turning;
+        // in plane flow; a finite span keeps a share of that circulation,
+        // as it does for the lattice. The plate drag of the turning alone
+        // brakes the turning.
+        let circulation =
+            0.5 * flow.params.rotational_lift * strip.span.circulation_share * strip.chord.powi(2) * turning;
         turning_force = span_axis.cross(u) * (-share * flow.density * circulation * strip.width);
         turning_couple = span_axis
             * (-share * 2.0 * plate * TURNING_DRAG * strip.chord.powi(4) * strip.width * turning * turning.abs());
@@ -314,9 +319,12 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
 
 /// The share of attached flow at the angle of attack `alpha`, in radians:
 /// `f = ½·[1 − tanh((α − α_s) / δ)]` (Li et al. 2022), written as
-/// `1 / (1 + e^(2(α − α_s)/δ))`, which is the same function.
-fn attached_fraction(alpha: f64, params: &AeroParams) -> f64 {
-    1.0 / (1.0 + (2.0 * (alpha - params.stall_angle.radians()) / params.stall_width.radians()).exp())
+/// `1 / (1 + e^(2(α − α_s)/δ))`, which is the same function. `stall_delay`
+/// is the stall angle `α_s` of the surface as a multiple of the stall angle
+/// of a wide surface.
+fn attached_fraction(alpha: f64, stall_delay: f64, params: &AeroParams) -> f64 {
+    let stall_angle = stall_delay * params.stall_angle.radians();
+    1.0 / (1.0 + (2.0 * (alpha - stall_angle) / params.stall_width.radians()).exp())
 }
 
 #[cfg(test)]

@@ -68,11 +68,11 @@ assert!((model.mass() - 0.00499).abs() < 1e-5);
 let throw = ThrowParams { speed: 15.0, elevation: Angle::from_degrees(10.0), ..ThrowParams::default() };
 let flight = simulate(model, throw, Environment::default(), AeroParams::default(), 60.0).unwrap();
 
-// It lands on the floor after 1.67 s, 15.80 m from the throw line.
+// It lands on the floor after 1.57 s, 15.19 m from the throw line.
 let landing = flight.landing.expect("the dart lands within a minute");
 assert_eq!(landing.obstacle, Obstacle::Floor);
-assert!((1.5..1.9).contains(&landing.time));
-assert!((14.5..17.0).contains(&landing.distance));
+assert!((1.4..1.8).contains(&landing.time));
+assert!((14.0..16.5).contains(&landing.distance));
 // One sample at release and one after every step of 0.5 ms.
 assert_eq!(flight.sample_interval, paper_flight::PHYSICS_DT);
 assert_eq!(flight.samples.len(), (landing.time / flight.sample_interval).ceil() as usize + 1);
@@ -190,7 +190,7 @@ The numbers of the force model that have a measured range. Their sources are in 
 
 | Field | Meaning | Unit | Default | Range |
 | --- | --- | --- | --- | --- |
-| `stall_angle` | Angle of attack at which the flow separates | `Angle` | 14° | above zero |
+| `stall_angle` | Angle of attack at which the flow separates from a surface with an aspect ratio of 1.75 or more. Narrower surfaces stall later, up to 2.5 times this angle | `Angle` | 14° | above zero |
 | `stall_width` | Width of the transition from attached to separated flow | `Angle` | 6° | above zero |
 | `extra_friction` | Added to the friction coefficient of laminar flow on both sides of the paper | none | 0.008 | not negative |
 | `pressure_centre_shift` | How fast the attached force moves back along the chord as the angle of attack grows | chords per rad² | 3.5 | not negative |

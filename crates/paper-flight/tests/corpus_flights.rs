@@ -51,15 +51,10 @@ const FLYING_SPEED: f64 = 3.0;
 const KNOWN_TOO_EFFICIENT: &[&str] = &[];
 
 /// Preset flights that do not stay nose first today, in the same notation.
-///
-/// Thrown cleanly, every preset flies straight. Released 3° off, the planes
-/// with flat wings and no fins swing out within a second (the classic dart
-/// lands after 2.4 m instead of 8.9 m). Cause, as far as known (2026-12): a
-/// plane that flies without an angle of attack has nothing that turns its
-/// nose back into the air, and the side force on its keel acts ahead of the
-/// centre of mass and turns it further away.
-const KNOWN_NOT_NOSE_FIRST: &[&str] =
-    &["nakamura_lock@10 sloppy", "nakamura_lock@15 sloppy", "the_basic@10 sloppy", "the_basic@15 sloppy"];
+/// None since 2026-12: before, the planes with a narrow wing swung out
+/// within a second when released 3° off, because the model let their wings
+/// stall at 14° like a wide wing (see the doc, "Narrow surfaces").
+const KNOWN_NOT_NOSE_FIRST: &[&str] = &[];
 
 /// How the hand lets go of the plane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

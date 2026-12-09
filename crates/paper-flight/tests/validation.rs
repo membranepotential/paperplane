@@ -6,13 +6,15 @@
 
 use std::f64::consts::PI;
 
-use paper_flight::{AeroParams, Environment, FlightModel, Hall, RigidState, ThrowParams, Trajectory, simulate};
+use paper_flight::{
+    AeroParams, Environment, FlightModel, Hall, RigidState, Simulation, ThrowParams, Trajectory, simulate,
+};
 use paper_fold::PlaneGeometry;
 use paper_fold::fixtures::{dart, flat_sheet, weighted_plate};
 use paper_geom::{Angle, DVec3};
 
 mod common;
-use common::energy;
+use common::{corpus_planes, energy};
 
 fn fly(plane: &PlaneGeometry, throw: ThrowParams, environment: Environment, max_time: f64) -> Trajectory {
     fly_with(plane, throw, environment, AeroParams::default(), max_time)
@@ -181,7 +183,7 @@ fn the_phugoid_period_matches_lanchester() {
 #[ignore = "known model limit: this plate is balanced at 0.245 chords ahead of mid-chord, almost at the point \
             where the lift of the lattice acts on a wing of aspect ratio 3. It has little pitch stiffness, so its \
             angle of attack swings with the phugoid, which Lanchester's formula excludes; the period comes out \
-            38 % long (2.05 s against 1.49 s at 3.29 m/s)"]
+            46 % long (2.30 s against 1.58 s at 3.49 m/s)"]
 fn the_phugoid_period_matches_lanchester_for_a_glider_trimmed_near_the_quarter_chord() {
     let ratio = phugoid_ratio(&weighted_plate(12));
     assert!((ratio - 1.0).abs() < 0.10, "period is {ratio:.2} times Lanchester's");
@@ -330,4 +332,45 @@ fn a_tumbling_plate_sinks_as_slowly_as_measured() {
 fn a_tumbling_plate_descends_at_the_measured_angle() {
     let (descent, _) = tumbling_descent(AeroParams::default());
     assert!((24.4..=37.1).contains(&descent), "the path is {descent:.1}° below the horizon");
+}
+
+/// The lift coefficient of the wide dart of the corpus at each angle of
+/// attack, in degrees, on the wing area that Ng et al. state for their dart
+/// (0.023 m²; same sheet, same folds, span 0.16 m).
+fn lift_of_the_wide_dart(angles: &[f64]) -> Vec<f64> {
+    let planes = corpus_planes();
+    let dart = planes.iter().find(|plane| plane.name == "dart_keel_parallel").expect("the corpus holds the wide dart");
+    let model = FlightModel::new(&dart.geometry).unwrap();
+    let (speed, area) = (4.9, 0.023);
+    let lift = |angle: f64| {
+        let simulation =
+            Simulation::new(model.clone(), throw(speed, 0.0, angle, 500.0), open_air(), AeroParams::default()).unwrap();
+        let force: DVec3 = simulation.surface_loads().iter().map(|load| load.force).sum();
+        (simulation.state().orientation * force).y / (0.5 * open_air().air_density * speed * speed * area)
+    };
+    angles.iter().map(|&angle| lift(angle)).collect()
+}
+
+/// Ng, Kng, Mohamed-Ali and Lee (AIAA 2009-3958) measured a dart folded from
+/// A4 in a water tunnel at Re 91,000: lift coefficient 0.17 at 5° (their
+/// text), 0.67 at 15° and 0.88 at 20° (read from their Figure 8). The model
+/// stays below that, see the ignored row. The bound here holds what the
+/// rules for narrow surfaces brought: before them the model reached 0.69,
+/// 0.60 and 0.61 of the measured lift, with them 0.75, 0.66 and 0.67.
+#[test]
+fn the_lift_of_a_wide_dart_reaches_two_thirds_of_the_water_tunnel() {
+    let lift = lift_of_the_wide_dart(&[5.0, 15.0, 20.0]);
+    eprintln!("wide dart: lift coefficient at 5°, 15°, 20°: {lift:.3?}; Ng et al.: 0.17, 0.67, 0.88");
+    for (model, measured) in lift.iter().zip([0.17, 0.67, 0.88]) {
+        assert!((0.64..1.0).contains(&(model / measured)), "{lift:.3?}");
+    }
+}
+
+#[test]
+#[ignore = "known model limit: the lift of the wide dart is 0.13, 0.44, 0.59 and 0.70 at 5°, 15°, 20° and 36°,             where Ng et al. measured 0.17, 0.67, 0.88 and 1.35 (the first from their text, the others read from             their Figure 8). The model has the vortex lift of side edges only; a swept leading edge sheds a             stronger vortex (see the doc, D13, known limit 5)"]
+fn the_lift_of_a_wide_dart_matches_the_water_tunnel() {
+    let lift = lift_of_the_wide_dart(&[5.0, 15.0, 20.0, 36.0]);
+    for (model, measured) in lift.iter().zip([0.17, 0.67, 0.88, 1.35]) {
+        assert!((model / measured - 1.0).abs() < 0.15, "{lift:.3?}");
+    }
 }
