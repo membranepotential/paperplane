@@ -265,20 +265,28 @@ How the springs act in flight is described in [D17](../flight/README.md#d17-stru
 
 ## Preset planes
 
-Presets are fold programs stored as files. The records behind them are in [research: records](../research/01-records.md). We write the geometry ourselves from the folding instructions; we copy no diagrams or text.
+Presets are fold programs stored as files in `crates/paper-fold/presets/`. We write the geometry ourselves from the folding instructions; we copy no diagrams or text. The head comment of each file names the source and says which numbers are our reading of it. The records behind some of them are in [research: records](../research/01-records.md).
 
-| Preset | Type | Needs | Status of the fold sequence |
-|---|---|---|---|
-| Classic dart | Dart | Straight folds only | Common knowledge, to be written |
-| Basic glider | Glider | Straight folds only | To be chosen and written |
-| Suzanne (Collins, 69.14 m, 2012) | Glider | Straight folds, guide creases, hinge angle varying along the wing. The original also uses tape; ours flies without. | Text of the steps known, exact positions need the diagrams or the book ([details](../research/01-records.md#suzanne-in-detail)) |
-| 2022 record dart (88.318 m) | Dart | Unknown | Fold sequence not found yet |
-| Sky King (Toda, 29.2 s, 2010) | Glider | Unknown, possibly tucks | Fold sequence not found yet |
-| "Research" (Liu Liwen, 98.43 m, 2025) | Unknown | Unknown | Fold sequence not found yet |
+| Preset | Kind | Paper | Folds | Source of the fold sequence |
+|---|---|---|---|---|
+| Classic dart | Dart | A4, 80 g/m² | 7 | Common knowledge |
+| Nakamura lock | Glider | A4, 80 g/m² | 9 | Exploratorium, CSIRO Double Helix |
+| The Stable | Glider | US Letter, 75 g/m² | 9 | Fold'N Fly |
+| The Basic | Dart | US Letter, 75 g/m² | 5 | Fold'N Fly |
+| Heavy-Nosed Plane | Dart | A4, 75 g/m² | 10 | Fold'N Fly |
+| The Champ (Blackburn) | Glider | US Letter, 90 g/m² | 13 | 10PaperAirplanes, Blackburn's own page |
+| Suzanne (Collins, 69.14 m, 2012) | Glider | A4, 100 g/m² | 8 | Make magazine. The original is taped, ours is not. One hinge angle per wing stands for a dihedral that varies along the wing. |
+| Front Four | Glider | US Letter, 80 g/m² | 8 | Maker Camp handout, after Collins |
 
-Each preset gets a test: the program folds without error, the mass equals the sheet mass, and the crease pattern passes Kawasaki and Maekawa.
+Record planes without a preset, because we found no fold sequence: the 2022 record dart (88.318 m), Sky King (Toda, 29.2 s, 2010), "Research" (Liu Liwen, 98.43 m, 2025).
+
+**One line registers a preset.** `Preset` in `crates/paper-fold/src/preset.rs` is built from a table with one line per file: the file name, the kind, the name shown to the player and a one-line description. The paper comes from the program. A test fails if a file in `presets/` has no line.
+
+**The lock of the Nakamura lock and of The Stable lies lower than the instructions say.** The instructions fold the tip up "where the corners meet". On the flat packet, the corner flaps reach a few millimetres below that point on both sides of the centre line, so the crease would lie under them, and the tip would have to pass through them. The engine refuses that fold as `Blocked`, and it is right: on real paper the crease forms where the flaps stop covering the tip. The presets fold there, 7.7 mm (Nakamura lock) and 5.5 mm (The Stable) below the meeting point.
+
+**Tests.** Every preset and every program in `crates/paper-fold/tests/corpus/` has an entry in `tests/corpus/manifest.ron` that says what it must do: build, with the number of folds, the symmetry and the range of the centre of mass, or be refused with a given error. For every preset a second test checks that the mass equals the sheet mass.
 
 ## Open points
 
 - The exact threshold of the `TooThick` rule needs a small experiment with real paper.
-- Suzanne's dihedral changes along the wing. A single hinge angle cannot express that. Either the wing gets a second bend line, or the first version uses one average angle.
+- Suzanne's dihedral changes along the wing. A single hinge angle cannot express that. The preset uses the mean angle. A second bend line along the wing would follow the original more closely.

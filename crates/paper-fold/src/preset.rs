@@ -1,33 +1,87 @@
-//! Preset planes: fold programs stored as RON files in `presets/`.
+//! Preset planes: fold programs stored as RON files in `presets/`, and the
+//! reader for that file format.
 
-use crate::{FoldProgram, ProgramError};
+use crate::{FoldProgram, Paper, ProgramError};
 
-/// A plane that ships with the game.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Preset {
-    /// The classic dart, see [`crate::fixtures::dart`].
-    ClassicDart,
+/// What a plane is built for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PlaneKind {
+    /// Narrow wings and a heavy nose: thrown hard, flies fast and far.
+    Dart,
+    /// Wide wings: thrown gently or upward, stays in the air for long.
+    Glider,
+}
+
+/// Declares the preset planes. One line registers one file of `presets/`:
+/// the variant, the file name without `.ron`, the kind, the name shown to
+/// the player, and a description of one line.
+macro_rules! presets {
+    ($($variant:ident, $file:literal, $kind:ident, $name:literal, $description:literal;)+) => {
+        /// A plane that ships with the game.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum Preset {
+            $(#[doc = $description] $variant,)+
+        }
+
+        impl Preset {
+            /// Every preset, in the order in which the game lists them.
+            pub const ALL: &'static [Preset] = &[$(Preset::$variant,)+];
+
+            /// The name of the file in `presets/`, without `.ron`. It does
+            /// not change when the name shown to the player does, so it
+            /// serves as the name of the preset on a command line.
+            pub fn id(self) -> &'static str {
+                match self { $(Preset::$variant => $file,)+ }
+            }
+
+            /// The name shown to the player.
+            pub fn name(self) -> &'static str {
+                match self { $(Preset::$variant => $name,)+ }
+            }
+
+            pub fn kind(self) -> PlaneKind {
+                match self { $(Preset::$variant => PlaneKind::$kind,)+ }
+            }
+
+            /// One line about the plane, shown next to its name.
+            pub fn description(self) -> &'static str {
+                match self { $(Preset::$variant => $description,)+ }
+            }
+
+            /// The text of the file.
+            fn source(self) -> &'static str {
+                match self { $(Preset::$variant => include_str!(concat!("../presets/", $file, ".ron")),)+ }
+            }
+        }
+    };
+}
+
+presets! {
+    ClassicDart, "classic_dart", Dart, "Classic dart", "The dart everyone knows: narrow wings on a deep keel, fast and straight.";
+    NakamuraLock, "nakamura_lock", Glider, "Nakamura lock", "A glider whose blunt nose is locked by a small folded tip.";
+    TheStable, "the_stable", Glider, "The Stable", "A wide glider with a locked, blunt nose, for time aloft and loops.";
+    TheBasic, "the_basic", Dart, "The Basic", "A long, narrow dart made with a handful of folds, for a gentle toss.";
+    HeavyNosed, "heavy_nosed", Dart, "Heavy-Nosed Plane", "A short dart with the point folded back for nose weight; it likes to loop.";
+    TheChamp, "the_champ", Glider, "The Champ", "Ken Blackburn's time-aloft glider: a wide wing behind a nose rolled up eight times.";
+    Suzanne, "suzanne", Glider, "Suzanne", "John Collins' glider of the 2012 distance record, 69.14 m.";
+    FrontFour, "front_four", Glider, "Front Four", "A short, wide glider after John Collins with upright winglets; it flies erratically.";
 }
 
 impl Preset {
-    pub const ALL: [Preset; 1] = [Preset::ClassicDart];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Preset::ClassicDart => "Classic dart",
-        }
-    }
-
-    fn source(self) -> &'static str {
-        match self {
-            Preset::ClassicDart => include_str!("../presets/classic_dart.ron"),
-        }
+    /// The preset with this [`Preset::id`].
+    pub fn from_id(id: &str) -> Option<Preset> {
+        Preset::ALL.iter().copied().find(|preset| preset.id() == id)
     }
 
     /// The fold program of the preset.
     pub fn program(self) -> FoldProgram {
-        // The files are part of the build and every one is parsed by a test.
+        // The files are part of the build, and a test parses every one.
         parse_program(self.source()).expect("a preset file is a valid fold program")
+    }
+
+    /// The sheet the preset is folded from.
+    pub fn paper(self) -> Paper {
+        self.program().paper
     }
 }
 
@@ -53,12 +107,35 @@ pub fn parse_program(text: &str) -> Result<FoldProgram, ParseError> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
+    use crate::{fold, shape};
 
     #[test]
-    fn every_preset_parses() {
-        for preset in Preset::ALL {
-            assert!(parse_program(preset.source()).is_ok(), "{} does not parse", preset.name());
+    fn every_preset_builds_a_plane_of_the_whole_sheet() {
+        for &preset in Preset::ALL {
+            let program = parse_program(preset.source()).unwrap_or_else(|e| panic!("{}: {e}", preset.id()));
+            let packet = fold(&program).unwrap_or_else(|e| panic!("{}: {e}", preset.id()));
+            let plane = shape(&packet, &program.shape).unwrap_or_else(|e| panic!("{}: {e}", preset.id()));
+            assert!((plane.mass() - program.paper.mass()).abs() < 1e-12, "{}", preset.id());
+            assert_eq!(preset.paper(), program.paper);
+            assert_eq!(Preset::from_id(preset.id()), Some(preset));
+            assert!(!preset.description().contains('\n'));
         }
+    }
+
+    /// A file in `presets/` that no line registers would never reach the game.
+    #[test]
+    fn every_preset_file_is_registered() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("presets");
+        let files: BTreeSet<String> = std::fs::read_dir(folder)
+            .expect("the presets folder is readable")
+            .filter_map(|entry| entry.ok()?.file_name().to_str()?.strip_suffix(".ron").map(str::to_string))
+            .collect();
+        let registered: BTreeSet<String> = Preset::ALL.iter().map(|preset| preset.id().to_string()).collect();
+        assert_eq!(files, registered);
+        let names: BTreeSet<&str> = Preset::ALL.iter().map(|preset| preset.name()).collect();
+        assert_eq!(names.len(), Preset::ALL.len(), "two presets share a name");
     }
 }

@@ -30,7 +30,7 @@ pub use packet::{
     resolve_line,
 };
 pub use paper::{Paper, PaperError, SheetSize};
-pub use preset::{ParseError, Preset, parse_program};
+pub use preset::{ParseError, PlaneKind, Preset, parse_program};
 pub use program::{
     Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LineError, LineSpec, MAX_FREE_DISTANCE, Orientation,
     PaperPoint, ProgramError, Shape, Step, Up,
