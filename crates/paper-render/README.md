@@ -119,7 +119,16 @@ assert!(!wgsl.contains("import package::"));
 - **A rim** on each part of an edge that no other panel continues: a flat wall on a sheet edge, a half-round on a crease whose partner is missing.
 - **A joint** to each panel that continues one of its creases on the paper. For each side of the paper it is a curve from this face to the face of the other panel that shows the same side, so a fold pressed flat becomes a half circle and a step between layers a short ramp. Walls close the joint's ends.
 
-**Exaggeration spreads the stack.** With `Exaggeration` above 1 each panel is drawn thicker and also moved out along its normal by `(rank + 1/2) × thickness × (factor − 1)`, so the layers of a stack still touch and never cross.
+**Exaggeration spreads each stack from one height.** With `Exaggeration` above 1 each panel is drawn thicker, and the layers that lie on each other move apart so that they still touch and never cross. A stack is a set of parallel panels that overlap or meet at a crease (a fold pressed flat, a layer stepping over the edge of another, a flat layer cut in pieces). It grows from one height, its anchor: the height of the plane frame's origin, or the middle of the stack's layer nearest to it when the plane through the origin misses the stack. Each layer moves away from the anchor by `(factor − 1)` times the paper that lies between the anchor and its middle.
+
+What follows from the rule:
+
+- A single layer does not move.
+- Gaps between separate parts of a stack keep their width.
+- A dart's keel, which the plane through the origin cuts, grows to both sides alike.
+- A flat packet, whose origin lies at its base, keeps its lowest layer in place and grows upward. Its lowest face sinks by half the extra thickness, 0.15 mm at a factor of 4.
+- A plane that is mirror-symmetric about a plane through its origin stays symmetric, because the rule uses only where the panels lie, not their ranks in the flat packet.
+- Joints follow the panels they join, so they stay closed.
 
 **Stacking.** Finding the layers that overlap and the creases that continue each other is the slow part: for a plane of a thousand panels a noticeable fraction of a second. It depends only on the panels on the paper and where the panels of a stack lie relative to each other, which shaping keeps (it turns whole stacks about hinges). So the renderer keeps it (`Stacking` in `mesh.rs`) and reuses it while `Stacking::fits` the new geometry; then a new mesh takes a few milliseconds. A stack that forms only by shaping, when two separate parts come to lie on each other, is not noticed until the folds change.
 
@@ -232,7 +241,7 @@ cd web-tests && pnpm exec playwright test tests/shaders.spec.ts
 
 | Tests | What they cover |
 | --- | --- |
-| Unit tests in `mesh.rs`, `camera.rs`, `hall.rs`, `scene.rs` | The paper mesh (orientation, layers above the first, panels facing down, crease flags and bend signs, the edge distance, layer counts, the darkened band, every plane of the fold corpus, the reused stacking), the camera math, the hall's geometry (every triangle faces outward and stays inside; the workbench is closed boxes), the scene types and line patterns |
+| Unit tests in `mesh.rs`, `camera.rs`, `hall.rs`, `scene.rs` | The paper mesh (orientation, layers above the first, panels facing down, crease flags and bend signs, the edge distance, layer counts, the darkened band, every plane of the fold corpus, the reused stacking; a mirror-symmetric plane gives a mirror-symmetric mesh, checked on every preset and corpus plane whose paper is symmetric; no vertex lies farther from the panels than the exaggerated stacks reach), the camera math, the hall's geometry (every triangle faces outward and stays inside; the workbench is closed boxes), the scene types and line patterns |
 | `image_test.rs` | Renders headless and checks the pictures by content, with a tolerance for GPU differences: the dart's lit wing and its shadow; overlay dots on the correct side of the picture (not mirrored) in the exact 8-bit colours they were given; the workbench's dark green mat with its grid under a sheet, and the oak floor in the same place without it; a stack of nine layers seen edge-on, which grows with the exaggeration and shows its folds as bands. Skips with a message when there is no GPU adapter. Set `PAPER_RENDER_TEST_IMAGES` to a folder to keep the pictures. |
 | `shader.rs` | The naga check of every linked shader, the generated constants file, and the linker |
 | `frame_time_test.rs` | Ignored by default. Draws two scenes 300 times each into an offscreen target and prints the mean time per frame: `cargo test --release -p paper-render frame_time -- --ignored --nocapture` (add `WGPU_BACKEND=gl` for OpenGL) |
