@@ -25,6 +25,7 @@ mod section;
 
 use paper_fold::{PlaneGeometry, SheetSize};
 use paper_geom::{Angle, DVec2, DVec3};
+use serde::Serialize;
 
 use crate::surface::stack_gap;
 use crate::{AeroParams, Environment, FlightModel, Hall, Simulation, SimulationError, SurfaceLoad, ThrowParams};
@@ -200,7 +201,7 @@ pub enum StiffnessError {
 
 /// One of the four halves of the whole plane as a beam, held at the section
 /// through the centre of mass.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Half {
     /// Ahead of the centre of mass (`+x`).
     Nose,
@@ -228,7 +229,7 @@ impl Half {
 
 /// Something that bends: a part that hangs from a fold line, or a half of
 /// the whole plane.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Member {
     /// Index into [`Structure::parts`] and [`Bending::parts`].
     Part(usize),
@@ -594,6 +595,11 @@ impl Structure {
         &self.params
     }
 
+    /// The flight model the structure was built for.
+    pub fn model(&self) -> &FlightModel {
+        &self.model
+    }
+
     /// How every member fares under `loads`, the air load on each surface as
     /// [`Simulation::surface_loads`] gives it for the model of this
     /// structure.
@@ -602,8 +608,8 @@ impl Structure {
     /// the paper; the pressure is taken as linear across each surface.
     /// Gravity does not appear: it pulls every gram alike and bends nothing.
     pub fn bending(&self, loads: &[SurfaceLoad]) -> Result<Bending, StiffnessError> {
-        let bounds = self.bounds(&self.pressure(loads)?);
-        let states: Vec<MemberState> = bounds.iter().map(|b| b.state(self.params.fold_limit)).collect();
+        self.fits(loads)?;
+        let (states, _) = self.assess(loads);
         let (parts, halves) = states.split_at(self.parts.len());
         Ok(Bending { parts: parts.to_vec(), halves: [halves[0], halves[1], halves[2], halves[3]] })
     }
@@ -612,8 +618,21 @@ impl Structure {
     /// [`Structure::bending`]. Cheap enough to call at every step of a
     /// flight.
     pub fn check(&self, loads: &[SurfaceLoad]) -> Result<Verdict, StiffnessError> {
-        let bounds = self.bounds(&self.pressure(loads)?);
-        let members = self.members().zip(&bounds);
+        self.fits(loads)?;
+        Ok(self.assess(loads).1)
+    }
+
+    /// The state of every member in the order of [`Structure::members`], and
+    /// the verdict on the whole plane. `loads` must be the surface loads of
+    /// the structure's own model.
+    pub(crate) fn assess(&self, loads: &[SurfaceLoad]) -> (Vec<MemberState>, Verdict) {
+        let bounds = self.bounds(&self.pressure(loads));
+        let states = bounds.iter().map(|b| b.state(self.params.fold_limit)).collect();
+        (states, self.verdict(&bounds))
+    }
+
+    fn verdict(&self, bounds: &[Bounds]) -> Verdict {
+        let members = self.members().zip(bounds);
         let limit = self.params.fold_limit;
         // The member that turns furthest beyond the limit, taking of its two
         // bends the least (`0`) or the most (`1`).
@@ -625,11 +644,11 @@ impl Structure {
             let beyond = members.clone().filter(|(_, b)| angle(b) > limit.radians());
             beyond.max_by(|a, b| angle(a.1).total_cmp(&angle(b.1))).map(|m| m.0)
         };
-        Ok(match (worst(0), worst(1)) {
+        match (worst(0), worst(1)) {
             (Some(member), _) => Verdict::FoldsUp { member },
             (None, Some(member)) => Verdict::Undecided { member },
             (None, None) => Verdict::Holds,
-        })
+        }
     }
 
     /// [`Structure::check`] for the current state of a flight.
@@ -666,7 +685,7 @@ impl Structure {
         };
         let members: Vec<MemberReport> = self
             .members()
-            .zip(self.bounds(&self.pressure(&loads)?))
+            .zip(self.bounds(&self.pressure(&loads)))
             .map(|(member, at_reference)| {
                 let bounds =
                     Bounds { loose: at_reference.loose.scaled(scale), glued: at_reference.glued.scaled(scale) };
@@ -686,17 +705,25 @@ impl Structure {
         Ok(StiffnessReport { condition: *condition, parts, halves, load_limit })
     }
 
-    /// Every member, in the order of the responses.
-    fn members(&self) -> impl Iterator<Item = Member> + Clone + use<> {
+    /// Every member, in the order of the responses: the parts, then the
+    /// halves in the order of [`Half::ALL`].
+    pub(crate) fn members(&self) -> impl Iterator<Item = Member> + Clone + use<> {
         (0..self.parts.len()).map(Member::Part).chain(Half::ALL.map(Member::Half))
     }
 
-    fn pressure(&self, loads: &[SurfaceLoad]) -> Result<Vec<DVec3>, StiffnessError> {
-        if loads.len() != self.surfaces.len() {
-            return Err(StiffnessError::LoadCount { expected: self.surfaces.len(), given: loads.len() });
+    /// Whether `loads` has one load per surface of the structure's model.
+    fn fits(&self, loads: &[SurfaceLoad]) -> Result<(), StiffnessError> {
+        if loads.len() == self.surfaces.len() {
+            Ok(())
+        } else {
+            Err(StiffnessError::LoadCount { expected: self.surfaces.len(), given: loads.len() })
         }
-        Ok(self
-            .surfaces
+    }
+
+    /// The pressure on each surface: its mean and its two slopes. `loads`
+    /// has one load per surface (see [`Structure::fits`]).
+    fn pressure(&self, loads: &[SurfaceLoad]) -> Vec<DVec3> {
+        self.surfaces
             .iter()
             .zip(loads)
             .map(|(surface, load)| {
@@ -706,7 +733,7 @@ impl Structure {
                 let moment = load.torque - surface.centre.cross(load.force);
                 DVec3::new(load.force.dot(surface.normal), -moment.dot(surface.axes[1]), moment.dot(surface.axes[0]))
             })
-            .collect())
+            .collect()
     }
 
     fn bounds(&self, pressure: &[DVec3]) -> Vec<Bounds> {

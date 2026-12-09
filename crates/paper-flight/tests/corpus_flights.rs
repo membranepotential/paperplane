@@ -202,9 +202,10 @@ fn fly(plane: &Plane, speed: f64, release: Release) -> Flight {
         bank: off,
         ..ThrowParams::default()
     };
-    let Trajectory { sample_interval, samples, landing } =
-        simulate(plane.model.clone(), throw, environment, AeroParams::default(), MAX_TIME)
-            .unwrap_or_else(|error| panic!("{} at {speed} m/s: {error}", plane.name));
+    let trajectory = simulate(plane.model.clone(), throw, environment, AeroParams::default(), MAX_TIME)
+        .unwrap_or_else(|error| panic!("{} at {speed} m/s: {error}", plane.name));
+    let landing = trajectory.landing();
+    let Trajectory { sample_interval, samples, .. } = trajectory;
 
     let time = (samples.len() - 1) as f64 * sample_interval;
     let (first, last) = (samples.first().expect("the release"), samples.last().expect("the release"));
@@ -376,7 +377,7 @@ fn the_classic_dart_flies_as_far_and_as_straight_as_the_published_one() {
             ..ThrowParams::default()
         };
         let trajectory = simulate(dart.model.clone(), throw, Environment::default(), AeroParams::default(), MAX_TIME);
-        trajectory.unwrap().landing.expect("the dart lands")
+        trajectory.unwrap().landing().expect("the dart lands")
     };
     let firm = throw(9.0, 0.0);
     eprintln!("classic dart, 9 m/s at 10°: lands after {:.2} m", firm.distance);

@@ -135,7 +135,7 @@ fn describe(args: &Args) -> String {
 }
 
 fn summary(trajectory: &Trajectory) -> String {
-    match trajectory.landing {
+    match trajectory.landing() {
         Some(Landing { time, point, distance, obstacle }) => {
             format!(
                 "landing:   {obstacle} after {time:.2} s, {distance:.2} m from the throw line \

@@ -69,7 +69,7 @@ let throw = ThrowParams { speed: 15.0, elevation: Angle::from_degrees(10.0), ..T
 let flight = simulate(model, throw, Environment::default(), AeroParams::default(), 60.0).unwrap();
 
 // It lands on the floor after 1.56 s, 15.11 m from the throw line.
-let landing = flight.landing.expect("the dart lands within a minute");
+let landing = flight.landing().expect("the dart lands within a minute");
 assert_eq!(landing.obstacle, Obstacle::Floor);
 assert!((1.4..1.8).contains(&landing.time));
 assert!((14.0..16.5).contains(&landing.distance));
@@ -134,7 +134,7 @@ let flight = simulate(model, throw, no_air, AeroParams::default(), 60.0).unwrap(
 // Thrown from 1.8 m at 45° with 10 m/s, the centre of mass would reach the
 // floor after 11.76 m. The lowest corner of the square touches a little
 // earlier.
-let landing = flight.landing.unwrap();
+let landing = flight.landing().unwrap();
 assert!((11.6..11.76).contains(&landing.distance));
 ```
 
