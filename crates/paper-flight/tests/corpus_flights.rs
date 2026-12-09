@@ -64,14 +64,8 @@ const KNOWN_TOO_EFFICIENT: &[&str] = &[];
 /// plane that flies without an angle of attack has nothing that turns its
 /// nose back into the air, and the side force on its keel acts ahead of the
 /// centre of mass and turns it further away.
-const KNOWN_NOT_NOSE_FIRST: &[&str] = &[
-    "classic_dart@10 sloppy",
-    "classic_dart@15 sloppy",
-    "nakamura_lock@10 sloppy",
-    "nakamura_lock@15 sloppy",
-    "the_basic@10 sloppy",
-    "the_basic@15 sloppy",
-];
+const KNOWN_NOT_NOSE_FIRST: &[&str] =
+    &["nakamura_lock@10 sloppy", "nakamura_lock@15 sloppy", "the_basic@10 sloppy", "the_basic@15 sloppy"];
 
 /// How the hand lets go of the plane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

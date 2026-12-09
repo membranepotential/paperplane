@@ -68,11 +68,11 @@ assert!((model.mass() - 0.00499).abs() < 1e-5);
 let throw = ThrowParams { speed: 15.0, elevation: Angle::from_degrees(10.0), ..ThrowParams::default() };
 let flight = simulate(model, throw, Environment::default(), AeroParams::default(), 60.0).unwrap();
 
-// It lands on the floor after 1.50 s, 14.38 m from the throw line.
+// It lands on the floor after 1.67 s, 15.80 m from the throw line.
 let landing = flight.landing.expect("the dart lands within a minute");
 assert_eq!(landing.obstacle, Obstacle::Floor);
-assert!((1.3..1.7).contains(&landing.time));
-assert!((13.0..16.0).contains(&landing.distance));
+assert!((1.5..1.9).contains(&landing.time));
+assert!((14.5..17.0).contains(&landing.distance));
 // One sample at release and one after every step of 0.5 ms.
 assert_eq!(flight.sample_interval, paper_flight::PHYSICS_DT);
 assert_eq!(flight.samples.len(), (landing.time / flight.sample_interval).ceil() as usize + 1);
