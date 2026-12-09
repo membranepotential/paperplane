@@ -8,7 +8,6 @@ use glam::DMat4;
 use glam::dcamera::rh::{proj::directx, view::look_at_mat4};
 use paper_fold::PlaneGeometry;
 use paper_geom::DVec3;
-use wgpu::util::DeviceExt;
 
 use crate::hall::{self, HALL, HallVertex};
 use crate::mesh::{self, PaperMesh, PaperVertex};
@@ -130,16 +129,20 @@ struct VertexBuffer {
 }
 
 impl VertexBuffer {
-    fn new<T: Pod>(device: &wgpu::Device, label: &str, items: &[T]) -> Self {
+    fn new<T: Pod>(gpu: &Gpu, label: &str, items: &[T]) -> Self {
         // wgpu rejects empty slices of a buffer, so an empty list still gets
         // a few bytes; `count` stays 0 and nothing is drawn.
         let bytes: &[u8] = bytemuck::cast_slice(items);
         let contents = if bytes.is_empty() { &[0; wgpu::COPY_BUFFER_ALIGNMENT as usize][..] } else { bytes };
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        // Written through the queue, not mapped at creation: Chromium refuses
+        // mapped buffers of more than a few kilobytes on its CPU adapter.
+        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some(label),
-            contents,
+            size: contents.len() as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
+        gpu.queue.write_buffer(&buffer, 0, contents);
         VertexBuffer { buffer, count: items.len() as u32 }
     }
 
@@ -324,9 +327,9 @@ impl Renderer {
             shadow_view,
             present_layout,
             pipelines,
-            hall: VertexBuffer::new(device, "hall", &hall::hall_mesh(&HALL)),
+            hall: VertexBuffer::new(gpu, "hall", &hall::hall_mesh(&HALL)),
             paper: None,
-            lines: VertexBuffer::new::<LineInstance>(device, "overlay lines", &[]),
+            lines: VertexBuffer::new::<LineInstance>(gpu, "overlay lines", &[]),
             targets: None,
             egui: egui_wgpu::Renderer::new(device, output_format, egui_wgpu::RendererOptions::default()),
         }
@@ -512,7 +515,7 @@ impl Renderer {
             self.paper = Some(PaperCache {
                 geometry: plane.geometry.clone(),
                 exaggeration: plane.exaggeration,
-                vertices: VertexBuffer::new(&gpu.device, "paper", &mesh.vertices),
+                vertices: VertexBuffer::new(gpu, "paper", &mesh.vertices),
             });
         }
     }
@@ -523,7 +526,7 @@ impl Renderer {
         if instances.len() > capacity {
             let mut grown = instances.clone();
             grown.resize(instances.len().next_power_of_two(), LineInstance::zeroed());
-            self.lines = VertexBuffer::new(&gpu.device, "overlay lines", &grown);
+            self.lines = VertexBuffer::new(gpu, "overlay lines", &grown);
         } else if !instances.is_empty() {
             gpu.queue.write_buffer(&self.lines.buffer, 0, bytemuck::cast_slice(&instances));
         }
