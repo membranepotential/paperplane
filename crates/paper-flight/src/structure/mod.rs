@@ -132,8 +132,9 @@ impl FlightCondition {
         let level = FlightCondition { speed: REFERENCE_SPEED, angle_of_attack, flight_path: Angle::ZERO };
         let (loads, _) = air_loads(model, &level, environment, aero)?;
         let force: DVec3 = loads.iter().map(|load| load.force).sum();
-        // In the body frame the air comes from ahead and below the nose.
-        let air = DVec3::new(-angle_of_attack.cos(), -angle_of_attack.sin(), 0.0);
+        // In the body frame the air comes from ahead and below the nose, so
+        // it flows backwards and up.
+        let air = DVec3::new(-angle_of_attack.cos(), angle_of_attack.sin(), 0.0);
         let (drag, lift) = (force.dot(air), force.dot(air.cross(DVec3::Z)));
         let weight = model.mass() * environment.gravity;
         if lift <= 0.0 || !lift.is_finite() {
