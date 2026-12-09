@@ -142,6 +142,18 @@ Independent items. Each is one workstream and can run in parallel with the other
 | FOLD import | `paper-fold` | |
 | Steam release: store services behind the platform interface, controller input, sound, display settings | `paper-app` | [architecture: a later release on Steam](architecture/README.md#a-later-release-on-steam) |
 
+### M5: Story mode (idea, not planned yet)
+
+The owner's idea (2026-12-09) for turning the sandbox into a game, once folding and flight work well: a guided mode that leads the player through a few planes with some background story, for example how the world records improved over time. The player folds each record plane with guidance, throws it, and later designs planes of their own.
+
+Nothing is built for this now. What it means for work that is done earlier:
+
+- **Guided folding reuses the fold program.** A lesson is a fold program plus a text per step and a goal for the throw, in a file of its own. The fold screen then needs one more ability: show the next step of a given program as a target and check the player's fold against it. The fold screen's preview and the engine's fold lines by landmarks ([D7](folding/README.md#d7-fold-lines-are-defined-by-landmarks)) already work this way, so no change is needed now.
+- **Goals reuse the flight result.** Distance, time aloft and the flight class are computed for every throw anyway.
+- **Record planes need more fold operations.** Sky King needs a squash fold and a reverse fold, Suzanne needs tape. The M4 item "tucks, reverse folds" gains weight, and tape may come back as a question.
+- **The history is researched.** [Research: records](research/01-records.md) and [planes and throws](research/08-planes-and-throws.md) hold the record holders, dates and distances. The fold sequences of the 2022 and 2025 record planes are not published.
+- **Named designs by other people** need the same legal check as for a [release on Steam](architecture/README.md#a-later-release-on-steam), more so when they carry a story.
+
 ## What an agent receives
 
 Each agent gets a brief with the same five parts:

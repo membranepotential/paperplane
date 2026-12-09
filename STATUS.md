@@ -38,4 +38,5 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 ## Open questions
 
 - Hosting of the web build: decided later.
+- Story mode (idea): guided folding of record planes with their history, then own designs. Sketched as M5 in `docs/ROADMAP.md`; not planned yet.
 - A release on Steam if the result is good: kept open by the rules in `docs/architecture/README.md` (portable native code, store services at the edge, clean licences). Named plane designs by other people need a legal check before a commercial release.
