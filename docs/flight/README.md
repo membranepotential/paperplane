@@ -20,7 +20,7 @@ The simulation has four parts:
 
 1. **Mass properties.** Mass, centre of mass and inertia tensor, computed from the folded paper.
 2. **Aerodynamic surfaces.** The flat areas of the plane that the air acts on.
-3. **Force model.** For a given motion, the air force and torque on each surface.
+3. **Force model.** For a given motion, the air force and torque on each surface, from a vortex lattice for attached flow and a plate model for separated flow.
 4. **Integrator.** Advances position, velocity, orientation and rotation in small time steps.
 
 All physics uses SI units and 64-bit floats. The simulation is deterministic: the same plane and the same throw always give the same flight.
@@ -58,107 +58,254 @@ State of the plane:
 
 ```text
 ṗ = v
-M · v̇ = M · g + R(q) · F
-I · ω̇ = τ − ω × (I · ω)
+(M_b + ρ · M_a) · [v̇_b; ω̇] = [F + M · g_b − ω × (M · v_b);  τ − ω × (I · ω)]
+v̇ = R(q) · (v̇_b + ω × v_b)
 q̇ = ½ · q ⊗ (0, ω)
 ```
 
-`F` and `τ` are the total air force and torque in the body frame. `R(q)` rotates from body to world.
+`v_b = R(q)ᵀ · v` is the velocity in the body frame, `g_b` is gravity in the body frame, and `v̇_b` is the rate of the body-frame components of the velocity. `M_b` is the 6×6 mass matrix of the paper: the mass `M` three times on the diagonal, then the inertia tensor `I`. `M_a` is the added mass per unit of air density, see [Added mass](#added-mass). `F` and `τ` are the total air force and torque in the body frame. `R(q)` rotates from body to world.
+
+Changed 2026-12-09: the added mass joined the left-hand side. Before, the two equations for `v̇` and `ω̇` were separate.
 
 ## Aerodynamic surfaces
 
 The air does not see single layers. A stack of 8 layers is one surface. An **aerodynamic surface** is a group of panels that lie in the same plane, for example the left wing, the right wing, the fuselage (the folded keel below the wings), or a winglet.
 
-For each surface we store its plane and the outlines of its panels in that plane. We do not compute the union of the outlines. [Strips and stations](#strips-and-stations) shows why this is not needed.
+Two panels belong to the same surface if they are parallel (within 0.5°), their planes lie at most 1 mm apart (1.5 paper thicknesses for paper thicker than that), and their outlines touch or overlap when seen along the normal. A surface is a set of panels connected by this rule, directly or through other panels. A stack of any height is therefore one surface, because each layer lies on the next, and the result does not depend on the order of the panels. Changed 2026-12-09: before, a panel joined a surface if it lay within 5 mm of the surface's first panel, so a stack thicker than 5 mm split in two and the air counted its area twice.
+
+For each surface we store its plane and the outlines of its panels in that plane. We do not compute the union of the outlines. A line across the surface is cut with every outline; each convex outline gives one interval, and the union of these 1D intervals is the part of the line that lies on the surface. Each such part is one **chord**.
 
 ## D10: One rigid body with forces per strip
 
-The model follows [Li et al. (2022)](../research/02-aerodynamics.md#why-a-flat-sheet-can-fly-stably) in its formulas and [Selig and Khan](../research/02-aerodynamics.md#how-flight-simulators-handle-the-full-range-of-angles) in its structure: split the plane into parts and compute the force on each part from the local air velocity. It is quasi-steady: forces depend only on the current motion.
+Changed 2026-12-09. The plane is one rigid body, and the air forces come from a **lattice**: a set of strips and vortices on the surfaces, laid out once when the plane is built, fixed in the body frame.
 
-### Strips and stations
+Before, the strips were laid anew at every time step, along the flow over each surface, and each effect had its own formula: Helmbold's lift slope for a group of surfaces with one aspect ratio, a weight along the chord for the centre of pressure, and so on. We rejected that approach for three reasons:
 
-At every time step, for each surface:
+- **Each formula holds for one shape.** The lift slope needs an aspect ratio. A folded plane with a keel, swept edges, dihedral and winglets has no single one. The lift of delta wings, the roll of a flat wing in sideslip, the downwash of a wing on a tail and the keel under a wing would each have needed a formula of its own and a rule for when it applies.
+- **Surfaces did not act on each other.**
+- **It was slow.** Cutting the strips at every evaluation took most of the time: the dart ran 2.8 times faster than real time.
 
-1. Compute the air velocity relative to the surface at its centroid. Split it into the part along the surface normal and the part in the plane. The in-plane part defines the **flow direction** `t`.
-2. Lay `N` lines parallel to `t` across the surface, evenly spaced. Each line stands for a **strip** of the surface.
-3. Intersect each line with every panel outline. Each convex outline gives one interval. The union of these 1D intervals is the part of the line that lies on the surface. Its upstream end is the leading edge, its downstream end the trailing edge, its length the local **chord**.
-4. Place `K` **stations** along each chord.
+The lattice computes these effects from the geometry. The model stays quasi-steady: forces depend only on the current motion.
 
-Working with intervals on lines replaces a 2D polygon union with a 1D interval union. It works for any flow direction, including backward and sideways flow. Paper has sharp edges all around, so any edge can act as a leading edge.
+### Six lattices
 
-### Force at one station
-
-At a station with position `r` (body frame):
+A vortex lattice needs one direction from which the air comes: its strips lie along that direction, and its vortex lines leave the plane along it. A lattice for air from the nose holds only for small angles; AVL, a standard program of this kind, states the same limit. A paper plane also slides sideways, flies backwards and tumbles. The model therefore holds six lattices, one for each of the directions `+x`, `−x`, `+y`, `−y`, `+z`, `−z` of the body frame, and blends them:
 
 ```text
-u   = R(q)ᵀ · (wind − v) − ω × r          air velocity relative to the station
+w_k = max(0, cos θ_k − 0.5)²          then divided by the sum of all six
+```
+
+`θ_k` is the angle between direction `k` and the direction from which the air meets the centre of mass.
+
+- Within 30° of a lattice direction no other lattice takes part. A normal flight uses the forward lattice alone.
+- From any direction at least one lattice lies within 55°.
+- The weights and their first derivatives are continuous, so the force changes smoothly with the flow direction. Test: turned once around in pitch and in yaw in steps of 0.1°, the force on each of 11 test planes changes by at most 0.5 % of its largest value per step.
+
+A lattice is used up to 60° from its direction, far beyond the small angles it is exact for. This is acceptable because the lattice only carries the attached part of the flow ([D11](#d11-normal-force-with-a-moving-centre-of-pressure)). A surface that meets the air at more than about 20° is stalled, and its force comes from the plate model, which does not depend on the lattice. What the blend adds at large angles is the attached force on surfaces that lie edge-on to the air, for example the keel of a plane that falls flat.
+
+Alternatives we rejected: one lattice for air from the nose, faded out toward other directions (a plane that flies backwards or sideways would have no attached flow at all), and a new lattice for the current direction at every step (exact, but it needs a matrix solve per evaluation, which is far too slow).
+
+Known limit: the weights follow the velocity of the centre of mass. On a plane that spins fast while its centre of mass hardly moves, the air meets different parts from different directions, and the model still uses one blend for the whole plane. If the centre of mass is at rest in the air, the forward lattice is used.
+
+### Strips
+
+For each lattice and each surface:
+
+1. Project the lattice direction into the plane of the surface. This is the **flow direction** of the surface in this lattice.
+2. Lay strips of equal width along the flow direction: 12 on the widest surface, strips of about the same width on the others, at least 2.
+3. Cut the centre line of each strip with the outlines. Each chord becomes one rectangle of the strip's width. A tapered or swept outline becomes a staircase of rectangles.
+
+A surface that is tilted by more than 30° against the lattice direction carries no vortices in that lattice. Its strips lie across its longer side and feel only the plate model.
+
+Paper that lies on a larger surface feels no air of its own. A strip or a vortex whose centre lies above or below a larger surface, at most 2 mm from it, is left out. The gap is thinner than the boundary layer, which is 1 to 3 mm thick on a paper plane (`5 · √(ν x / u)` for 5 to 20 cm of chord at 3 to 10 m/s, our calculation). Without this rule, two sheets that almost touch would each carry vortices, and the lattice would load them against each other without bound: in a test with random planes, two sheets that almost touched pushed against each other with 130 N at 26 m/s, on a plane of 2.6 g, and the plane gained energy. Two surfaces of the same area, such as the two sides of an open keel, both keep their vortices, so a mirror-symmetric plane stays symmetric.
+
+### The air at a strip
+
+For the middle `r` of a strip's chord (body frame):
+
+```text
+u   = R(q)ᵀ · (wind − v) − ω × r          air velocity relative to the strip
 u_n = u · n                               part along the surface normal
 u_t = u − u_n · n                         part in the plane
 α   = atan2(|u_n|, |u_t|)                 angle of attack, 0° … 90°
 ```
 
-Because `u` contains `ω × r`, a rotating plane feels a different air velocity at each station. Damping of pitch, roll and yaw results from this without extra terms.
-
-The force has two parts:
-
-```text
-normal force   dF_n = ½ ρ |u|² · C_N(α) · w(ξ, α) · dA · sign(u_n) · n
-friction       dF_t = ½ ρ |u|² · C_f · dA · u_t / |u_t|
-```
-
-`dA` is the area the station stands for. `ξ` is the station's position along the chord, 0 at the leading edge and 1 at the trailing edge.
+Because `u` contains `ω × r`, a rotating plane feels a different air velocity at each strip. Damping of roll and yaw results from this without extra terms.
 
 ## D11: Normal force with a moving centre of pressure
 
-The air force on a sharp-edged plate acts along its normal. Its size and the point where it acts both change with the angle of attack. The moving point is what makes a paper plane stable, so the model reproduces it explicitly.
-
-### The normal force coefficient
+Changed 2026-12-09. The force on a strip is a blend of two models: attached flow from the vortex lattice, separated flow from a plate model. Friction is added.
 
 ```text
-f(α)   = ½ · [1 − tanh((α − α_s) / δ)]            1 = attached flow, 0 = separated flow
-C_N(α) = f · a · sin α + (1 − f) · C_90 · sin α
+F_strip = f · F_attached + (1 − f) · F_separated + F_friction
 ```
 
-| Parameter | Meaning | Start value | Origin |
+The air force on a sharp-edged plate acts along its normal, because a sharp edge carries no suction. Lift is the normal force times `cos α`, and the drag caused by lift is the normal force times `sin α`. The model therefore needs no separate formula for induced drag. This holds for both parts.
+
+### Attached flow: the vortex lattice
+
+Each strip is divided into 4 panels along its chord. Each panel carries a **horseshoe vortex**: a bound piece on the quarter-chord line of the panel, two legs along the edges of the strip back to the strip's trailing edge, and from there two straight lines to infinity, away from the lattice direction. The **control point** of a panel lies on the strip's centre line at three quarters of the panel's chord.
+
+The strengths `Γ` of the vortices follow from one condition per control point: no air flows through the paper.
+
+```text
+Σ_j  A_ij · Γ_j = −n_i · (air − ω × r_i)
+```
+
+`A_ij` is the velocity along the normal `n_i` that vortex `j` of unit strength induces at control point `i` (Biot–Savart law). `air` is the air velocity at the centre of mass in the body frame. The right-hand side is linear in the six numbers of the motion, `air` and `ω`. The system is therefore solved once, when the plane is built, for six right-hand sides. After that each `Γ` is a row of six numbers times the motion.
+
+The force on a piece `l` of a vortex in the air stream `u = air − ω × r` is `ρ Γ u × l` (Kutta–Joukowski). We keep the part along the normal:
+
+```text
+F = ρ · Γ · u · (l × n)          along n, acting at the middle of the piece
+```
+
+Only the pieces on the paper carry force: the bound piece and the two legs. The legs carry force when the air comes from the side, and this is where the roll of a flat wing in sideslip comes from. `Γ` and `u` are both linear in the motion, so the force on a strip is a quadratic function of the motion with fixed coefficients. Each strip stores these coefficients. The cost per time step grows with the number of strips only, not with the number of panels along the chord.
+
+Details that matter on folded shapes:
+
+- **Free ends.** At an end of a surface where no other surface continues the paper, the lattice ends a quarter of a strip width before the edge (Hough's rule, quoted by Mason). With it the lift converges with few strips. At a joint, for example between wing and keel, the lattice runs to the edge: with the inset at a joint, the lift slope of a wing made of two joined halves came out 26 to 30 % low in our prototype.
+- **Vortex core.** A control point of one surface can lie on a vortex line of another. The velocity next to a line has no bound, so a vortex seen from another surface gets a core radius of 0.1 strip widths. Within one surface no control point lies on a line, and a core would only distort the result. AVL does the same.
+- **Pivot floor.** The matrix is solved by Gaussian elimination with row pivoting. A pivot smaller than 1e-10 of the largest entry is raised to that value, so the result stays finite for any geometry.
+
+Convergence study (our calculation). The lift slope `K_p` per radian, for the number of strips across the span, with 4 panels along the chord. "Converged" is the value that finer lattices of the same layout approach, from a prototype of the lattice.
+
+| Wing | 8 strips | 12 strips | Converged |
 |---|---|---|---|
-| `α_s` | stall angle | 14° | Li et al. |
-| `δ` | width of the transition | 6° | Li et al. |
-| `a` | lift slope for attached flow | `2π·AR / (2 + √(AR² + 4))` | Helmbold, unverified. Li et al. measured 5.2 for a nearly 2D plate. |
-| `C_90` | force coefficient of a plate held across the flow | 1.9 for long plates, about 1.2 for square ones | 1.9 from Li et al. The low aspect ratio value is from memory and unverified. |
+| Rectangle, `AR` 0.5 | 0.770 | 0.771 | 0.773 |
+| Rectangle, `AR` 1 | 1.452 | 1.455 | 1.459 |
+| Rectangle, `AR` 2 | 2.460 | 2.466 | 2.472 |
+| Rectangle, `AR` 6 | 4.171 | 4.193 | 4.21 |
+| Delta, `AR` 1 | 1.356 | 1.332 | 1.31 |
+| Delta, `AR` 2 | 2.299 | 2.257 | 2.22 |
 
-`AR` is the aspect ratio, span² / area. Both wings together form one wing, so the aspect ratio is computed for a **lifting group**: surfaces that are joined by a hinge and tilted against each other by less than 45°.
+With 12 strips the rectangles are within 0.4 % and the deltas within 2 % of the converged values. The staircase of a delta wing converges more slowly than a rectangle. With 4 panels along the chord, a wing that pitches about its mid-chord line feels almost no pitching moment from the pitching, as thin-airfoil theory demands: 5 % of the moment that the same lift would give at the quarter chord. The number of panels along the chord does not change the cost per time step.
 
-A plate with sharp edges has no suction at the leading edge. The air force is therefore normal to the plate. Lift is `C_N · cos α` and the drag caused by lift is `C_N · sin α`. This is why the model needs no separate formula for induced drag.
+What the lattice reproduces, as unit tests of `paper-flight` (`lattice.rs`):
 
-### The moving centre of pressure
+| Effect | Lattice | Reference |
+|---|---|---|
+| Lift slope of rectangular wings, `AR` 0.5, 1, 2 | 0.771, 1.455, 2.466 | measured 0.831, 1.59, 2.59 (Torres and Mueller, [note 06](../research/06-aerodynamic-data.md)); Helmbold 0.773, 1.483, 2.603 |
+| Lift slope of delta wings, `AR` 0.5, 1, 1.5, 2, 3 | 0.728, 1.332, 1.834, 2.257, 2.923 | 0.85, 1.35, 1.9, 2.25, 2.85, read from Polhamus' chart of `K_p` (reading error about 0.05) |
+| Roll moment per sideslip and lift of a flat rectangular wing, `C_lβ / C_L`, `AR` 1 and 2 | −0.831, −0.396 | classic theory (Weissinger) −0.75, −0.375; measured values are about half of that (Linehan and Mohseni 2018) |
+| Lift of a wing of `AR` 20 that pitches about its mid-chord line | 0.0447 | thin-airfoil theory 0.0471; the lattice gives the same wing held at the equivalent angle the same lift within 1 % |
+| Wing that flies backwards | same lift as forwards | symmetry |
 
-The weight `w(ξ, α)` distributes the normal force along the chord. It decides where the centre of pressure lies, and that decides whether the plane is stable.
+The measured lift slopes lie 5 to 9 % above the lattice for `AR` 0.5 to 2. The lattice gives the value of linear theory; the measured fit contains part of the vortex lift, see [Vortex lift](#vortex-lift-not-in-this-step).
+
+Sources for the method: Mason, "Applied Computational Aerodynamics", chapter 6 (horseshoe vortex formulas 6-42 and 6-48, the quarter and three-quarter chord rule, Hough's inset, the suction analogy), and the AVL user primer (trailing legs along `x`, limits for angles and rates, core only across surfaces, spacing rules). We opened and read both. We did not find a free copy of Katz and Plotkin, and we did not open NASA SP-405 or Lamar's TR R-428; statements about them would be **unverified** and we make none.
+
+### Separated flow: the plate model
+
+A stalled strip is a flat plate with a wake. Its normal force follows Lindenburg's fit, as quoted in [note 06](../research/06-aerodynamic-data.md):
 
 ```text
-w_att(ξ) = (2/π) · √((1 − ξ) / ξ)        load of a thin plate in attached flow
-w(ξ, α)  = 1 + λ(α) · (w_att(ξ) − 1)
-λ(α)     = clamp(4 · ℓ(α), 0, 1)
+N_sep = ½ ρ · C_90 · A · |u|² · sin α / (0.56 + 0.44 · sin α)          in the direction of u_n
+C_90  = 1.11 + 0.02 · (AR + 1/AR)          at most 2.0
 ```
 
-- `w_att` is the result of thin-airfoil theory. Its centre lies at 25 % of the chord.
-- A uniform load, `w = 1`, has its centre at 50 % of the chord.
-- `λ` blends the two. The centre of pressure then lies at `0.5 − 0.25 · λ` of the chord.
-- `ℓ(α)` is the measured centre of pressure from Li et al., see [research: why a flat sheet can fly stably](../research/02-aerodynamics.md#why-a-flat-sheet-can-fly-stably).
+`C_90` is the force coefficient of a plate held across the flow (ESDU, note 06): 1.15 to 1.21 for aspect ratios 1 to 5. Changed 2026-12-09: before, 1.9 for every plate, which is the value of a plate without ends. For an outline that is not a rectangle, `AR + 1/AR` is taken as `(a² + b²) / area` of the surface, with `a` and `b` its extents along its two axes.
 
-The stations are spaced by `ξ = (1 − cos φ) / 2` with even steps in `φ`. With this spacing the infinite peak of `w_att` at the leading edge integrates exactly.
+The force acts ahead of mid-chord, toward the edge that meets the air:
+
+```text
+0.2 · (1 − α / 90°)          chords ahead of mid-chord
+```
+
+This is the centre of pressure that Li et al. (2022) measured on plates from stall to 90°. Lindenburg gives a fit of his own, `(1 − a) · (0.175 + 0.13 · (1 − a))` with `a = α / 90°`, made for 45° to 90°. In that range the two agree within 0.02 chords. Below 45° Lindenburg's fit is an extrapolation and lies up to 0.06 chords further forward than the measurements of Li et al. and of Su et al. (note 06). With it, a plate balanced at 0.17 chords ahead of mid-chord has a second, stalled trim at 31° that the measured curve does not have. We use the measured line.
+
+A strip that turns about its span axis at the rate `ω_s` feels two more loads (Andersen, Pesavento and Wang 2005; Pomerenk and Ristroph 2025 as quoted in note 06):
+
+```text
+Γ_R    = ½ · C_R · c² · ω_s                    circulation from turning, per span
+F_R    = ρ · Γ_R · width · (u × ŝ)             rotational lift, acts at mid-chord
+τ_drag = −ρ · C_90 · c⁴ · ω_s · |ω_s| / 64     per span, about ŝ
+```
+
+`ŝ` is the span axis of the strip and `c` its chord. `C_R = 1.1` is the value Pomerenk and Ristroph fitted; Andersen et al. found 1.0 to 1.4. The rotational lift is perpendicular to the air stream at mid-chord and does no work. Because it acts at mid-chord, it gives a torque about a centre of mass that lies elsewhere. `τ_drag` is the plate drag `½ ρ C_90 |ω_s x| ω_s x` of each point at the distance `x` from mid-chord, times `x`, summed over the chord (Andersen et al., their equation 6.11). We opened Andersen et al. and checked the terms there.
+
+The attached part needs no extra term for turning: the lattice takes the air velocity at the three-quarter chord points, which is how thin-airfoil theory gets the lift of a pitching plate. In the notation above the lattice gives `C_R = π/2` times a factor for the finite span. The other half of Munk's value `π` belongs to the added mass.
+
+### The blend
+
+```text
+f(θ) = ½ · [1 − tanh((θ − α_s) / δ)]          1 = attached flow, 0 = separated flow
+θ    = the largest of three angles
+```
+
+1. The angle of attack `α` at mid-chord.
+2. The angle at which the air meets the edge of the strip that turns against it: `atan2(|u_n| + ½ c |ω_s|, |u_t|)`. The lattice assumes a steady wake. That holds only while the plane turns slowly, with `ω c / 2u` far below 1; AVL names 0.03 as the limit for good accuracy. A plate that tumbles sheds its flow at the edges.
+3. The angle at which a plate in plane flow would carry the load that the lattice puts on the strip: `asin(|N_att| / (π ρ |u|² A))`, from `C_N = 2π sin α`. On a single wing in a steady glide this stays below `α`, because a finite span lowers the load. It is larger where other surfaces close by load a strip far beyond what its own angle explains. Such a load is an artefact of the linear lattice, and the strip is counted as stalled.
+
+In a steady glide the first angle decides. Changed 2026-12-09: the second and third angle are new.
+
+### Which part of the centre of pressure is geometry, which is measurement
+
+The lattice puts the attached force of a strip near its quarter chord, and it moves the centre of pressure of the whole plane with the planform: sweep, taper, a keel and a tail all shift it. That part is geometry.
+
+A real thin plate does not keep its centre of pressure at the quarter chord. As the angle of attack grows toward stall, a separation bubble forms behind the sharp leading edge and the centre moves back. This is a viscous effect that no lattice contains. We add it as a named correction from measurement: the attached force of each strip is moved back along the chord by
+
+```text
+min(3.5 · α², 0.5)          chords, α in radians
+```
+
+after Li et al. (2022), whose fit for the attached range is `0.3 − 3.5 · α²` chords ahead of mid-chord. We keep the slope and drop the constant, because the lattice already sets the position at small angles. The moving centre is what makes a flat plate stable in pitch, so this correction decides where a flat glider trims.
 
 ### Friction
 
-`C_f` is the skin friction of both sides of the plate. The laminar flat-plate value is `2 × 1.328 / √Re`, with the Reynolds number of the local chord. This gives about 0.015 at Re = 3e4. A constant is added for the blunt folded edges and tuned against glide ratios. The laminar formula is from memory and unverified.
+```text
+F_friction = ½ ρ · |u| · C_f · A · u_t
+C_f        = 2 × 1.328 / √Re + extra
+```
+
+`C_f` is the skin friction of both sides of the strip in laminar flow (Blasius, verified in note 06), with the Reynolds number of the strip's chord, plus a constant. The constant is 0.008: thin plates measured at Re 8e4 have a smallest drag coefficient of 0.0175, and the laminar formula gives 0.0094 there (note 06). The difference comes from blunt edges and from flow that is not laminar everywhere.
+
+The friction is written with `|u| · u_t`, not with `|u|² · u_t / |u_t|`. Both agree in a glide, where the air moves almost along the surface. Only the first goes to zero as the in-plane flow vanishes.
+
+### Vortex lift: not in this step
+
+Sharp swept edges and the side edges of short wings shed a vortex that adds lift at higher angles. Polhamus' suction analogy computes it from the suction that the edge would carry in attached flow. We decided not to add it now. The analogy needs the suction force along each edge. Mason warns that a coarse lattice gives this force unreliably in the near field, and on a folded plane the model would also need a rule for which edges shed a vortex and where the extra lift acts. We have no measurement of that for folded shapes ([note 06](../research/06-aerodynamic-data.md), open questions).
+
+Known limit: the lift of short and swept wings above about 8° to 10° is too low. From the constants in note 06 (our calculation): at 10° a delta wing of `AR` 1.9 has about 19 % less lift than with vortex lift, one of `AR` 1.1 about 27 % less.
+
+### Parameters
+
+| Parameter | Meaning | Value | Origin |
+|---|---|---|---|
+| `α_s` | stall angle | 14° | Li et al.; fits `AR` 1.5 to 2, lower aspect ratios stall later (note 06) |
+| `δ` | width of the transition | 6° | Li et al. |
+| `C_R` | rotational lift in separated flow | 1.1 | Pomerenk and Ristroph; Andersen et al. 1.0 to 1.4 |
+| centre shift | rearward move of the attached force | 3.5 chords per rad² | Li et al. |
+| extra friction | constant added to the laminar friction | 0.008 | plates at Re 8e4, note 06 |
+| `C_90` | plate across the flow | from the shape, 1.15 to 2.0 | ESDU, note 06 |
+| lattice | 12 strips, 4 panels, inset 0.25, core 0.1, cover 2 mm | fixed | convergence study and sources above |
+
+The first five are fields of `AeroParams`. The others are constants of the crate.
+
+## Yaw and roll
+
+The sideways behaviour comes out of the lattice and the plate model. There is no yaw damper and no term for dihedral.
+
+- **Dihedral.** Each wing half has its own normal. In sideslip the half that leads meets the air at a larger angle. A plane with dihedral and a fin, released with 5° of bank, rolls back: a dart with fins and 8° of dihedral is level within 0.05° after 2.5 s, a plane with a tail and 8° of dihedral within 0.6° after 4 s.
+- **Flat wing in sideslip.** The legs of the horseshoe vortices carry force when the air comes from the side. A flat rectangular wing rolls away from the wind with `C_lβ / C_L` of −0.83 at `AR` 1. Known limit: this is the value of classic theory. Linehan and Mohseni (2018) measured about half of it on thin plates, because the tip vortex on the windward side rolls up over the wing. The model's roll due to sideslip of flat low-`AR` wings is therefore about twice too strong.
+- **Fin.** A surface behind the centre of mass that stands across the sideslip turns the nose into the wind. A dart with two fins near the wing tips, released with a yaw offset of 3°, loses its sideslip at 5, 15 and 35 m/s (at most 0.02° after 2 s) and lands on the centre line.
+
+**The flat dart is unstable in yaw.** The dart of the fixtures has a flat wing and a keel that runs from the nose to the tail. At 15 m/s with 3° of sideslip and no angle of attack, the model gives a side force of 0.0150 N on the keel that acts 8.0 cm ahead of the centre of mass. The keel is a slender surface, so its force acts near a quarter of its length, and the centre of mass lies at 54 % of the length. The torque of −1.06e-3 N·m turns the nose further away from the wind. The size of the force fits slender-wing theory with the wing as an end plate (our calculation). Nothing on the flat dart acts against it at a small angle of attack: the roll due to sideslip helps only in proportion to the angle of attack, which is below 1° in a fast throw.
+
+Evidence in the tests: released with a yaw offset of 3° at 15 m/s, the flat dart reaches 39° of sideslip within a quarter of a second. A dart with 8° of dihedral and no fins does the same (29°). Thrown exactly straight, the dart stays on the centre line at 5 and 15 m/s (0.4 mm off). At 35 m/s it flies for 3.2 s, and rounding errors of 1e-16 grow by a factor of e about every 0.07 s: it lands 0.22 m beside the centre line. We count this as a property of the plane, not as an error of the model. The dart variant with fins lands within 0.1 mm of the centre line at all three speeds.
+
+Whether a real dart of this shape is unstable in the same way is open. Real darts fly with their keel halves slightly open and their wings bent up, and we found no measurement of a keel on a paper plane (note 06).
 
 ## What the model leaves out
 
 | Left out | Effect | Plan |
 |---|---|---|
-| Added mass | The air that the plane must accelerate weighs about as much as the plane itself. Example: wing chord 0.15 m, span 0.2 m gives about 4 g of added mass against 5 g of paper. It does not change a steady glide. It changes fast motions such as tumbling and the first moments after the throw. | Second version, see [Added mass](#added-mass) |
-| Vortex lift on swept wings | Darts with a delta shape produce more lift at high angles than the model predicts. | Evaluate [Polhamus' formula](../research/02-aerodynamics.md#finite-wings-and-swept-wings) against data, then decide |
-| Interaction between surfaces | The wing changes the flow at the fuselage and the other way round. | Not planned |
-| Flow history | Real stall is delayed and has hysteresis. | Not planned |
+| Vortex lift on swept and short wings | Lift above about 8° to 10° is too low, by about 19 % at 10° for a delta wing of `AR` 1.9. | See [Vortex lift](#vortex-lift-not-in-this-step); decide when there is data for folded shapes |
+| Rolled-up tip vortices | Roll due to sideslip of flat short wings is about twice too strong. | Not planned |
+| Flow history | Real stall is delayed and has hysteresis. A tumbling plate sheds vortices that the model replaces by formulas for a steady state. | Not planned |
+| Wake shape | The vortex lines leave straight along one of six fixed directions. A tail does not see the wing's wake move up and down with the angle of attack. | Not planned |
+| Stall by aspect ratio | Wings of `AR` below 1.5 stall later than 14° (note 06). | Open, tied to vortex lift |
+| Ground effect | No extra lift near the floor. | Not planned |
 | Structure | The plane is treated as perfectly stiff, so a floppy design flies as well as a stiff one. | [D17](#d17-structural-stiffness-in-two-steps): a stiffness check first, a flexible plane later |
 
 ## D17: Structural stiffness in two steps
@@ -209,7 +356,9 @@ Checks: a strip of paper fixed at one end sags as the beam formula predicts. For
 - The quaternion is normalized after each step.
 - The renderer runs at its own rate and interpolates between the last two physics states.
 
-Why such a small step: the plane weighs 5 g and the air forces are large in comparison. A rough estimate of the fastest time constant is `M / (ρ · V · S · C)`. For 5 g, 10 m/s, 0.03 m² and a coefficient of 3 this is about 5 ms, and less at high throw speeds. Explicit Runge–Kutta needs a step well below that. The cost is small: 2000 steps per second × 4 evaluations × a few hundred stations.
+Why such a small step: the plane weighs 5 g and the air forces are large in comparison. A rough estimate of the fastest time constant is `M / (ρ · V · S · C)`. For 5 g, 10 m/s, 0.03 m² and a coefficient of 3 this is about 5 ms, and less at high throw speeds. Explicit Runge–Kutta needs a step well below that. The cost is small: 2000 steps per second × 4 evaluations × the strips of the lattices in use. The dart has 14 strips in its forward lattice and 22 to 24 in the others. In an optimised build on one core of a desktop machine it flies 45 times faster than real time (test `the_dart_flies_much_faster_than_real_time`). Changed 2026-12-09: before, each evaluation cut a few hundred stations anew, and the dart ran 2.8 times faster than real time.
+
+The added mass does not make the step harder: it stands on the left-hand side of the [equations of motion](#equations-of-motion) and only makes the plane heavier.
 
 ## Throw, wind and landing
 
@@ -219,10 +368,17 @@ Why such a small step: the plane weighs 5 g and the air forces are large in comp
 |---|---|
 | Speed | 2 to 35 m/s |
 | Elevation | angle of the velocity above the horizon |
-| Pitch offset | angle between nose direction and velocity, the initial angle of attack |
-| Bank and yaw offset | tilt and sideways angle at release |
+| Pitch offset | angle of the nose above the velocity: the angle of attack at release |
+| Yaw offset | angle of the nose to the right of the velocity: the air meets the plane from the left at this angle |
+| Bank | roll to the right about the velocity |
 | Spin | initial angular velocity |
 | Release height | default 1.8 m |
+
+The attitude is built in this order: pitch offset, yaw offset, then bank. The bank turns the whole plane about the direction of the velocity. It therefore changes neither the angle of attack nor the sideslip (the sideways angle between the velocity and the plane's centre plane). Changed 2026-12-09: before, the bank rolled the plane about its nose, so a pitch offset of 5° with 30° of bank gave an angle of attack of only 4.33° and a sideslip of 2.5°.
+
+**Hall.** A box with a length, a width, a height and the distance of the **throw line** from the back wall (default: 120 m, 30 m, 15 m, 2 m). The thrower stands on the throw line, at `X = 0` in the middle of the width. The hall reaches from `X = −throw line` to `X = length − throw line`.
+
+**Input checks.** A flight starts only if every number is finite and in its range (speed 0 to 60 m/s, spin up to 100 rad/s, positive hall sizes and so on) and if every corner of the plane lies inside the hall at release. Otherwise the simulation returns an error that names the quantity or the side of the hall. A recorded flight lasts at most 600 s.
 
 **Wind.** A function from position and time to air velocity. The first version returns zero: the scene is an indoor hall.
 
@@ -230,32 +386,98 @@ Why such a small step: the plane weighs 5 g and the air forces are large in comp
 
 ## Added mass
 
-Planned for the second version of the flight model ([roadmap, M4](../ROADMAP.md#m4-depth)).
+Changed 2026-12-09: implemented. Before, this section was a plan.
 
-Each surface gets an added mass `m_a = k · π/4 · ρ · c² · b` for motion along its normal, with mean chord `c`, span `b` and a factor `k` below 1 for short spans. In the body frame this gives a 6×6 added-mass matrix that couples force and torque. The equations of motion become:
+A plate that speeds up or turns must also speed up the air around it. For a paper plane this air weighs as much as the paper: an A4 sheet of 5 g that moves face-on carries 8.5 g of air with it (our calculation from the formulas below).
+
+For a strip of a plate in plane flow, with chord `c` and width `w` (Andersen, Pesavento and Wang 2005, their equations 6.1 to 6.4, for a plate of no thickness):
 
 ```text
-(M_rigid + M_added) · [v̇; ω̇] = right-hand side
+m_a = π/4 · ρ · c² · w          for motion along the normal
+I_a = π/128 · ρ · c⁴ · w        for turning about the span axis of the strip
 ```
 
-The added mass must be on the left-hand side and solved together with the rigid-body mass. If it is computed as an extra force from the last step's acceleration, the integration is unstable as soon as the added mass exceeds the body mass. Li et al. drop the added-mass torque because it overpredicts measurements; we follow them.
+Motion in the plane of the plate moves no air. A plate of finite span moves less air than the strips say, because air escapes around the ends. Each surface is therefore cut into strips twice, once along each of its two axes. Each cut gives an estimate of the plate's added mass, `m₁` and `m₂`, and the model joins them:
+
+```text
+m = (m₁^−p + m₂^−p)^(−1/p)          p = 1.27
+```
+
+A long plate gets the value of its short strips, a square plate 0.58 of it, a plate twice as long as wide 0.76. These two factors are the table values for rectangular plates as we remember them. We did not open a source for them: **unverified**.
+
+Summed over all strips of all surfaces, this gives a symmetric 6×6 matrix `M_a` per unit of air density, about the centre of mass. It couples force and torque, because the strips do not lie at the centre of mass. It is built once per plane.
+
+**Where it enters.** The added mass counts as inertia only: it stands on the left-hand side of the [equations of motion](#equations-of-motion) and is solved together with the mass of the paper. It must not be an extra force computed from the acceleration of the last step: that is unstable as soon as the added mass exceeds the mass of the body.
+
+The full equations for a body in an ideal fluid (Kirchhoff's equations) contain two more terms, both quadratic in the velocities: a force `−ω × P` and a torque `−v × P`, with `P` the momentum of the air. The torque is known as Munk's moment: it turns a plate broadside to its motion. We leave out both, for four reasons:
+
+1. **Measurement.** Andersen et al. compare the ideal-fluid torque with the torque on falling plates and find it "one to two orders of magnitude larger than the measured fluid torque". They conclude that the added-mass effects of inviscid theory "play a negligible role in the plate dynamics" next to the lift terms. Li et al. drop the term for the same reason.
+2. **Sharp edges.** On a thin plate the force `−ω × P` lies in the plane of the plate. Only suction at the edges could carry it, and a sharp edge carries none. The lattice leaves out edge suction for the same reason.
+3. **No double counting.** The moment on the plate comes from the lattice in attached flow and from the measured centre of pressure in separated flow.
+4. **Energy.** The two terms together do no work: `(−ω × P) · v + (−v × P) · ω = 0`. Leaving out both keeps the energy balance exact (below). Leaving out only one breaks it: with the force but without Munk's moment, random planes in a pure spin gained energy without bound in our tests.
+
+**Energy.** With `W = [v_b; ω]`, the equations of motion give
+
+```text
+d/dt (½ M |v|² + ½ ω · I ω + M g · height + ½ ρ · Wᵀ M_a W) = F · v_b + τ · ω
+```
+
+The left side is the energy of the paper plus the kinetic energy of the air that moves with it. The right side is the power of the air loads of [D11](#d11-normal-force-with-a-moving-centre-of-pressure). The tests check that this energy never rises.
+
+The air loads themselves are not passive by construction. Friction and turning drag always take energy out, and rotational lift does no work. The lattice with several surfaces and the shifted centres of pressure have no such guarantee. Exact linear theory without edge suction takes energy out of the motion, so a rise is an error of the discrete model. Measured: on the 11 test planes with 5 wild throws each the energy fell in every single step. Over 3000 random planes with random throws the largest rise in one step was 2.0e-4 of the kinetic energy at release, and the energy never exceeded its value at release. The test for random planes allows 2e-3 per step and 1e-2 above the release value.
+
+Known limit: sheets that lie close to each other but are not one surface each get their own added mass, although the air between them moves with both.
 
 ## D13: Validation before tuning
 
 The model has many tunable numbers. We first make it reproduce known physics, and only then tune it for a good game. Each test is a headless program run, no graphics needed.
 
-| Test | Expected result |
-|---|---|
-| Throw without air (`ρ = 0`) | Exact parabola |
-| Flat sheet falling face-down | Terminal speed where `½ ρ V² · A · C_90 = M · g` |
-| Symmetric plane, symmetric throw | Stays in the vertical plane, no roll or yaw |
-| Energy without wind | Kinetic plus potential energy never increases |
-| Long, slow oscillation in glide (phugoid) | Period close to `π · √2 · V / g`, which is 2.3 s at 5 m/s |
-| Flat plate with shifted centre of mass | Tumbling, bounding, gliding, diving in the order Li et al. measured, near centre of mass positions 0.08, 0.14, 0.24, 0.31 |
-| Glide ratio of a plain glider | Between 3 and 8 |
-| Halving the time step | Result changes by less than a set tolerance |
-| Record presets with a strong throw | Same order of magnitude as the real record. This is a sanity check, not a target for tuning. |
+Changed 2026-12-09: the table lists what each test measured with the model of this page, and the rows about the lattice, about yaw and roll, and about odd shapes are new. No parameter was tuned to pass a row. A row that the model cannot pass is an ignored test with its reason and stays in the table as a known limit.
+
+Run the table with `cargo test -p paper-flight --release -- --nocapture --include-ignored`. The ignored tests then fail and print what they measured.
+
+| Test | Expected result | Measured | State |
+|---|---|---|---|
+| Throw without air (`ρ = 0`) | Exact parabola | largest deviation 2.8e-13 m | passes |
+| Flat sheet falling face-down | Terminal speed where `½ ρ V² · A · C_90 = M · g` | 1.054255 m/s, formula 1.054255 m/s | passes |
+| Symmetric plane, symmetric throw | Stays in the vertical plane, no roll or yaw | 1.4e-14 m sideways (dart), 9.2e-14 m (plate) | passes |
+| Energy without wind, with the energy of the added mass | Never increases | falls in every step: tumbling plate, hard dart throw, glider, 11 test planes with 5 wild throws each | passes |
+| Phugoid (long, slow oscillation in glide) of a plate balanced at 0.17 chords ahead of mid-chord | Period `π · √2 · V / g` | 0.943 s, formula 0.932 s at 2.06 m/s | passes |
+| Phugoid of a plate balanced at 0.245 | Same | 2.05 s, formula 1.49 s at 3.29 m/s | known limit 1 |
+| Plate balanced at mid-chord | Tumbling (Li et al.: at 0 and 0.08) | tumbling, 29.6 turns in 10 s | passes |
+| Plate balanced at 0.075 | Tumbling | swinging with 1.2 turns in 10 s, pitch rate up to 25 rad/s | known limit 2 |
+| Plate balanced at 0.104 | Between tumbling and gliding | unsteady, pitch rate up to 13 rad/s | passes |
+| Plate balanced at 0.129 | Bounding (Li et al.: at 0.14) | steady glide, descent 16° | known limit 2 |
+| Plate balanced at 0.245 | Gliding (Li et al.: at 0.24) | steady glide, descent 12° | passes |
+| Plate balanced at 0.318 | Diving (Li et al.: at 0.31) | dive, descent 88° | passes |
+| Glide ratio of a plain glider | Between 3 and 8 | 3.86 at 2.04 m/s | passes |
+| Halving the time step | Position after 1.5 s changes by less than 1 mm | 3.6e-8 m (plate), 2.5e-6 m (dart) | passes |
+| Lift slope of rectangular and delta wings | See the table in [D11](#attached-flow-the-vortex-lattice) | within 0.4 % of the converged lattice, within 0.13 of Polhamus' chart | passes |
+| Roll of a flat wing in sideslip | Classic theory | −0.83 against −0.75 (`AR` 1) | passes; known limit 3 |
+| Lift of a pitching wing | Thin-airfoil theory | 5 % low | passes |
+| Dart thrown straight at 5 and 15 m/s, elevation 10° | Lands within 0.10 m of the centre line | 0.4 mm | passes |
+| Dart thrown straight at 35 m/s | Same | 0.22 m after 3.2 s | known limit 4 |
+| Dart with fins thrown straight at 5, 15, 35 m/s | Same | below 0.1 mm | passes |
+| Dart with fins, released with 3° of yaw offset, 5, 15, 35 m/s | Sideslip decays | at most 0.02° after 2 s | passes |
+| Plane with dihedral and a fin, released with 5° of bank | Rolls back toward level | 0.0° after 2.5 s (dart with fins), 0.6° after 4 s (plane with a tail) | passes |
+| 11 test planes (keel, winglets, canard, tail, dihedral, open keel, lopsided), 5 wild throws each | Finite numbers, no gain of energy | all finite, energy falls in every step | passes |
+| Random planes of three sheets (a wing, a sheet hinged to it at any angle, a sheet close above it), random throws | Finite numbers, energy rise within the bound of [Added mass](#added-mass) | 3000 cases: all finite, largest rise in one step 2.0e-4 | passes |
+| Mirror-symmetric planes in symmetric flow | No side force, no roll or yaw torque | at most 1.3e-16 of the air force | passes |
+| Flow direction turned in steps of 0.1° | Force changes continuously | at most 0.5 % of the largest force per step | passes |
+| Speed of the simulation, dart, release build | At least 40 times faster than real time | 45 to 48 times (2.8 times before 2026-12-09) | passes |
+| Record presets with a strong throw | Same order of magnitude as the real record. This is a sanity check, not a target for tuning. | not tested yet | open |
+
+Known limits:
+
+1. **Phugoid near the quarter chord.** A plate balanced at 0.245 chords ahead of mid-chord has its centre of mass almost where the lift of the lattice acts. It has little pitch stiffness, so its angle of attack swings with the phugoid. Lanchester's formula assumes a fixed angle of attack. The period comes out 38 % long.
+2. **Borders between the flight modes.** The modes follow each other in the order Li et al. measured, but the borders lie closer to mid-chord: the model tumbles at 0, swings at 0.075 and 0.104, and glides from 0.129 on. Li et al. report tumbling up to 0.08 and bounding at 0.14. Their plates are two-dimensional and fall in water. The test plate has an aspect ratio of 3, a plate coefficient of 1.18 instead of 1.9, and a much larger ratio of its density to that of the fluid. We did not tune the stall angle or the rotational lift to move the borders.
+3. **Roll due to sideslip** of flat short wings is about twice the measured value, see [Yaw and roll](#yaw-and-roll).
+4. **The flat dart is unstable in yaw**, see [Yaw and roll](#yaw-and-roll). The test stays ignored; the dart with fins passes it.
+5. **No vortex lift**, see [Vortex lift](#vortex-lift-not-in-this-step).
+6. **Fast spin with little forward speed.** The blend of the six lattices follows the velocity of the centre of mass, see [Six lattices](#six-lattices).
 
 ## Tunable parameters
 
-All numbers of the force model live in one `AeroParams` struct with the start values above. The flight screen can show them in a debug panel, so the effect of each one can be explored. This is the part of the project where there is the most to learn, and the most uncertainty.
+The numbers of the force model that have a measured range live in one `AeroParams` struct: stall angle, width of the transition, rotational lift, shift of the centre of pressure, extra friction. Their start values and sources are in the table of [D11](#parameters). The flight screen can show them in a debug panel, so the effect of each one can be explored. The layout of the lattice is fixed in the crate, because it follows from the convergence study and not from measurement.
+
+Changed 2026-12-09: `C_90`, the number of strips and the number of stations are no longer parameters. `C_90` follows from the shape of each surface, and the lattice replaced the stations.

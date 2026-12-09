@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, ValueEnum};
-use paper_flight::{AeroParams, Environment, FlightModel, Landing, Obstacle, ThrowParams, Trajectory, simulate};
+use paper_flight::{AeroParams, Environment, FlightModel, Landing, ThrowParams, Trajectory, simulate};
 use paper_fold::{PlaneGeometry, fixtures};
 use paper_geom::{Angle, DVec3};
 
@@ -17,8 +17,8 @@ struct Args {
     /// The plane to throw.
     #[arg(long, value_enum, default_value_t = Plane::Dart)]
     plane: Plane,
-    /// How often the leading edge of the weighted plate is folded over.
-    #[arg(long, default_value_t = 12)]
+    /// How often the leading edge of the weighted plate is folded over, 0 to 100.
+    #[arg(long, default_value_t = 12, value_parser = clap::value_parser!(u32).range(0..=100))]
     folds: u32,
     /// Speed at release, m/s.
     #[arg(long, default_value_t = ThrowParams::default().speed)]
@@ -36,9 +36,9 @@ struct Args {
     #[arg(long, default_value_t = ThrowParams::default().yaw_offset.degrees(), allow_negative_numbers = true)]
     yaw: f64,
     /// Height of the centre of mass at release, metres.
-    #[arg(long, default_value_t = ThrowParams::default().release_height)]
+    #[arg(long, default_value_t = ThrowParams::default().release_height, allow_negative_numbers = true)]
     height: f64,
-    /// Stop the flight after this many seconds.
+    /// Stop the flight after this many seconds, at most 600.
     #[arg(long, default_value_t = 60.0)]
     max_time: f64,
     /// Write the trajectory to this CSV file.
@@ -94,7 +94,8 @@ fn run(args: &Args, geometry: &PlaneGeometry) -> Result<(), String> {
         "throw:     {:.1} m/s, elevation {:.1}°, pitch {:.1}°, bank {:.1}°, yaw {:.1}°, from {:.2} m",
         args.speed, args.elevation, args.pitch, args.bank, args.yaw, args.height
     );
-    let trajectory = simulate(model, throw, Environment::default(), AeroParams::default(), args.max_time);
+    let trajectory = simulate(model, throw, Environment::default(), AeroParams::default(), args.max_time)
+        .map_err(|e| e.to_string())?;
     println!("{}", summary(&trajectory));
     if let Some(path) = &args.csv {
         write_csv(path, &trajectory).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
@@ -114,11 +115,6 @@ fn describe(args: &Args) -> String {
 fn summary(trajectory: &Trajectory) -> String {
     match trajectory.landing {
         Some(Landing { time, point, distance, obstacle }) => {
-            let obstacle = match obstacle {
-                Obstacle::Floor => "the floor",
-                Obstacle::Wall => "a wall",
-                Obstacle::Ceiling => "the ceiling",
-            };
             format!(
                 "landing:   {obstacle} after {time:.2} s, {distance:.2} m from the throw line \
                  (x {:.2}, y {:.2}, z {:+.2} m)",
@@ -168,6 +164,32 @@ mod tests {
     #[test]
     fn the_arguments_are_consistent() {
         Args::command().debug_assert();
+    }
+
+    fn run_with(arguments: &[&str]) -> Result<(), String> {
+        let args = Args::try_parse_from([&["paper-cli"], arguments].concat()).map_err(|e| e.to_string())?;
+        run(&args, &fixtures::dart())
+    }
+
+    #[test]
+    fn numbers_that_cannot_be_flown_give_a_message() {
+        assert!(run_with(&["--speed", "nan"]).unwrap_err().contains("the speed is NaN"));
+        assert!(run_with(&["--speed", "inf"]).unwrap_err().contains("the speed is inf"));
+        assert!(run_with(&["--max-time", "inf"]).unwrap_err().contains("the longest flight time"));
+        assert!(run_with(&["--height", "-1"]).unwrap_err().contains("beyond the floor"));
+        assert!(run_with(&["--height", "100"]).unwrap_err().contains("beyond the ceiling"));
+        assert!(run_with(&["--folds", "4000000000"]).is_err());
+        assert_eq!(run_with(&["--max-time", "0.01"]), Ok(()));
+    }
+
+    /// The README repeats what `--help` prints. Spaces at the ends of lines do
+    /// not count: `clap` writes them, an editor removes them.
+    #[test]
+    fn the_readme_shows_the_help_text() {
+        let without_trailing_spaces = |text: &str| text.lines().map(str::trim_end).collect::<Vec<_>>().join("\n");
+        let help = without_trailing_spaces(&Args::command().render_long_help().to_string());
+        let readme = without_trailing_spaces(include_str!("../README.md"));
+        assert!(readme.contains(help.trim_end()), "README.md must contain the output of --help:\n{help}");
     }
 
     #[test]

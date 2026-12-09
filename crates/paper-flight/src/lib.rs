@@ -1,25 +1,18 @@
-//! The flight of a folded plane: one rigid body, air forces per strip.
-//! See `docs/flight/README.md`.
-//!
-//! Frames: the world has `+X` down the hall in the throw direction, `+Y` up
-//! and `+Z` to the thrower's right. The body frame has its origin at the
-//! centre of mass and the axes of the plane frame: `+x` nose, `+y` up, `+z`
-//! right wing.
-//!
-//! The parts, in the order of the doc:
-//!
-//! - [`FlightModel`]: mass properties and aerodynamic surfaces of a plane.
-//! - [`SurfaceLoad`]: the air force on one surface (decisions D10 and D11).
-//! - [`Simulation`] and [`simulate`]: throw, integrator (D12) and landing.
+#![doc = include_str!("../README.md")]
 
+mod added_mass;
 mod aero;
+mod lattice;
 mod model;
 mod sim;
 mod surface;
 
 pub use aero::SurfaceLoad;
 pub use model::{FlightModel, ModelError};
-pub use sim::{Landing, Obstacle, Simulation, Trajectory, simulate};
+pub use sim::{
+    Landing, MAX_FLIGHT_TIME, MAX_THROW_SPEED, MAX_THROW_SPIN, Obstacle, Quantity, Simulation, SimulationError,
+    Trajectory, simulate,
+};
 
 use paper_geom::{Angle, DQuat, DVec3};
 
@@ -60,28 +53,28 @@ impl Default for ThrowParams {
     }
 }
 
-/// The hall. The thrower stands at `X = 0`, in the middle of the width.
+/// The hall. The thrower stands on the throw line at `X = 0`, in the middle of
+/// the width.
 ///
-/// The hall spans `X` from `-Hall::SPACE_BEHIND` to `length - Hall::SPACE_BEHIND`,
-/// `Y` from 0 (floor) to `height`, and `Z` from `-width / 2` to `width / 2`.
+/// The hall spans `X` from `-throw_line` to `length - throw_line`, `Y` from 0
+/// (floor) to `height`, and `Z` from `-width / 2` to `width / 2`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hall {
+    /// From the back wall to the front wall, metres.
     pub length: f64,
     pub width: f64,
     pub height: f64,
-}
-
-impl Hall {
     /// Distance in metres from the back wall to the throw line. The thrower
     /// needs some room behind the line, and a plane released at `X = 0` must
     /// not start inside the wall.
-    pub const SPACE_BEHIND: f64 = 2.0;
+    pub throw_line: f64,
 }
 
 impl Default for Hall {
-    /// The long timber hall of the game.
+    /// The long timber hall of the game, with the throw line 2 m in front of
+    /// the back wall.
     fn default() -> Self {
-        Hall { length: 120.0, width: 30.0, height: 15.0 }
+        Hall { length: 120.0, width: 30.0, height: 15.0, throw_line: 2.0 }
     }
 }
 
@@ -108,32 +101,37 @@ impl Default for Environment {
 /// defaults are the start values from `docs/flight/README.md`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AeroParams {
-    /// Angle of attack at which the flow separates.
+    /// Angle of attack at which the flow separates. From Li et al. (2022).
     pub stall_angle: Angle,
-    /// Width of the transition from attached to separated flow.
+    /// Width of the transition from attached to separated flow. From Li et
+    /// al. (2022).
     pub stall_width: Angle,
-    /// Force coefficient of a plate held across the flow.
-    pub c90: f64,
-    /// Added to the laminar skin friction, for the blunt folded edges.
+    /// Added to the friction coefficient of laminar flow on both sides of the
+    /// paper, no unit: the drag of a real thin plate beyond laminar friction.
+    /// The measured drag coefficient of a thin flat plate at zero lift is
+    /// 0.0175 at a Reynolds number of 80 000 (research note 06); the laminar
+    /// friction of both sides is 0.0094 there.
     pub extra_friction: f64,
-    /// Strips per surface. Zero switches the air force off.
-    pub strips: usize,
-    /// Stations per strip. Zero switches the air force off.
-    pub stations: usize,
+    /// How fast the centre of pressure of attached flow moves back as the
+    /// angle of attack grows, in chords per radian squared. From the fit of
+    /// Li et al. (2022) to their measurements.
+    pub pressure_centre_shift: f64,
+    /// Circulation that a plate in separated flow gains from turning about
+    /// its span axis, no unit: `Γ = ½ · rotational_lift · c² · ω`. The value
+    /// fitted by Pomerenk and Ristroph (2025, as quoted in research note 06);
+    /// Andersen, Pesavento and Wang (2005) found 1.0 to 1.4.
+    pub rotational_lift: f64,
 }
 
 impl Default for AeroParams {
-    /// Stall angle, stall width and `c90` from Li et al. (2022). The doc names
-    /// no start value for `extra_friction`, so it starts at zero and is left
-    /// to tuning. 16 strips of 8 stations give 128 stations per surface.
+    /// The start values of `docs/flight/README.md`, decision D11.
     fn default() -> Self {
         AeroParams {
             stall_angle: Angle::from_degrees(14.0),
             stall_width: Angle::from_degrees(6.0),
-            c90: 1.9,
-            extra_friction: 0.0,
-            strips: 16,
-            stations: 8,
+            extra_friction: 0.008,
+            pressure_centre_shift: 3.5,
+            rotational_lift: 1.1,
         }
     }
 }

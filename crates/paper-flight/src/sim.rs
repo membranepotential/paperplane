@@ -2,9 +2,12 @@
 //! "Equations of motion", "D12: Fixed-step integration" and "Throw, wind and
 //! landing".
 
+use std::fmt;
+
 use paper_geom::{DQuat, DVec3};
 
-use crate::aero::{Station, SurfaceLoad, chord_stations, surface_load};
+use crate::added_mass::{Mat6, apply, inverse};
+use crate::aero::{Flow, SurfaceLoad, air_loads};
 use crate::{AeroParams, Environment, FlightModel, Hall, PHYSICS_DT, RigidState, ThrowParams};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,6 +15,168 @@ pub enum Obstacle {
     Floor,
     Wall,
     Ceiling,
+}
+
+impl fmt::Display for Obstacle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Obstacle::Floor => "the floor",
+            Obstacle::Wall => "a wall",
+            Obstacle::Ceiling => "the ceiling",
+        })
+    }
+}
+
+/// Longest flight [`simulate`] records, in seconds. A trajectory holds one
+/// sample per step, so the limit bounds its memory: 600 s are 1.2 million
+/// samples. Indoor flights last under 30 s.
+pub const MAX_FLIGHT_TIME: f64 = 600.0;
+
+/// Fastest throw the simulation accepts, in m/s. The fixed step of D12 is
+/// chosen for throws up to 35 m/s; this limit leaves a margin and keeps the
+/// explicit integrator away from speeds where it diverges.
+pub const MAX_THROW_SPEED: f64 = 60.0;
+
+/// Fastest spin at release the simulation accepts, in rad/s: 16 turns per
+/// second, far above what a hand gives a sheet of paper.
+pub const MAX_THROW_SPIN: f64 = 100.0;
+
+/// A number that goes into a flight and is checked before the flight starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Quantity {
+    Speed,
+    Elevation,
+    PitchOffset,
+    Bank,
+    YawOffset,
+    Spin,
+    ReleaseHeight,
+    AirDensity,
+    KinematicViscosity,
+    Gravity,
+    HallLength,
+    HallWidth,
+    HallHeight,
+    ThrowLine,
+    StallAngle,
+    StallWidth,
+    ExtraFriction,
+    PressureCentreShift,
+    RotationalLift,
+    MaxTime,
+}
+
+impl Quantity {
+    /// The values the quantity may take, in words.
+    pub fn expected(self) -> &'static str {
+        match self {
+            Quantity::Speed => "0 to 60 m/s",
+            Quantity::Elevation | Quantity::PitchOffset | Quantity::Bank | Quantity::YawOffset => "a finite angle",
+            Quantity::Spin => "at most 100 rad/s",
+            Quantity::ReleaseHeight => "a finite height",
+            Quantity::AirDensity
+            | Quantity::Gravity
+            | Quantity::ExtraFriction
+            | Quantity::PressureCentreShift
+            | Quantity::RotationalLift => "a finite number, not negative",
+            Quantity::KinematicViscosity
+            | Quantity::HallLength
+            | Quantity::HallWidth
+            | Quantity::HallHeight
+            | Quantity::StallAngle
+            | Quantity::StallWidth => "a finite number above zero",
+            Quantity::ThrowLine => "above zero and below the length of the hall",
+            Quantity::MaxTime => "0 to 600 s",
+        }
+    }
+}
+
+impl fmt::Display for Quantity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Quantity::Speed => "the speed",
+            Quantity::Elevation => "the elevation",
+            Quantity::PitchOffset => "the pitch offset",
+            Quantity::Bank => "the bank",
+            Quantity::YawOffset => "the yaw offset",
+            Quantity::Spin => "the spin",
+            Quantity::ReleaseHeight => "the release height",
+            Quantity::AirDensity => "the air density",
+            Quantity::KinematicViscosity => "the kinematic viscosity",
+            Quantity::Gravity => "gravity",
+            Quantity::HallLength => "the length of the hall",
+            Quantity::HallWidth => "the width of the hall",
+            Quantity::HallHeight => "the height of the hall",
+            Quantity::ThrowLine => "the distance of the throw line from the back wall",
+            Quantity::StallAngle => "the stall angle",
+            Quantity::StallWidth => "the stall width",
+            Quantity::ExtraFriction => "the extra friction",
+            Quantity::PressureCentreShift => "the shift of the centre of pressure",
+            Quantity::RotationalLift => "the rotational lift",
+            Quantity::MaxTime => "the longest flight time",
+        })
+    }
+}
+
+/// Why a flight cannot start.
+#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
+pub enum SimulationError {
+    /// A number is not finite or lies outside its range. `value` is the
+    /// number in SI units and radians; for the spin it is the length of the
+    /// vector.
+    #[error("{quantity} is {value}; it must be {}", .quantity.expected())]
+    OutOfRange { quantity: Quantity, value: f64 },
+    /// At release a corner of the plane lies on or beyond a side of the hall.
+    #[error("the plane does not start inside the hall: a corner lies {depth:.3} m beyond {obstacle}")]
+    StartsOutsideHall { obstacle: Obstacle, depth: f64 },
+}
+
+/// Checks every number of a flight. The integrator of D12 is only defined for
+/// finite input in these ranges.
+fn check_input(throw: &ThrowParams, environment: &Environment, params: &AeroParams) -> Result<(), SimulationError> {
+    let hall = &environment.hall;
+    let (stall_angle, stall_width) = (params.stall_angle.radians(), params.stall_width.radians());
+    // Each quantity with its value and whether a finite value is in range.
+    let checks = [
+        (Quantity::Speed, throw.speed, (0.0..=MAX_THROW_SPEED).contains(&throw.speed)),
+        (Quantity::Elevation, throw.elevation.radians(), true),
+        (Quantity::PitchOffset, throw.pitch_offset.radians(), true),
+        (Quantity::Bank, throw.bank.radians(), true),
+        (Quantity::YawOffset, throw.yaw_offset.radians(), true),
+        (Quantity::Spin, throw.spin.length(), throw.spin.length() <= MAX_THROW_SPIN),
+        (Quantity::ReleaseHeight, throw.release_height, true),
+        (Quantity::AirDensity, environment.air_density, environment.air_density >= 0.0),
+        (Quantity::KinematicViscosity, environment.kinematic_viscosity, environment.kinematic_viscosity > 0.0),
+        (Quantity::Gravity, environment.gravity, environment.gravity >= 0.0),
+        (Quantity::HallLength, hall.length, hall.length > 0.0),
+        (Quantity::HallWidth, hall.width, hall.width > 0.0),
+        (Quantity::HallHeight, hall.height, hall.height > 0.0),
+        (Quantity::ThrowLine, hall.throw_line, hall.throw_line > 0.0 && hall.throw_line < hall.length),
+        (Quantity::StallAngle, stall_angle, stall_angle > 0.0),
+        (Quantity::StallWidth, stall_width, stall_width > 0.0),
+        (Quantity::ExtraFriction, params.extra_friction, params.extra_friction >= 0.0),
+        (Quantity::PressureCentreShift, params.pressure_centre_shift, params.pressure_centre_shift >= 0.0),
+        (Quantity::RotationalLift, params.rotational_lift, params.rotational_lift >= 0.0),
+    ];
+    match checks.iter().find(|(_, value, in_range)| !(value.is_finite() && *in_range)) {
+        Some(&(quantity, value, _)) => Err(SimulationError::OutOfRange { quantity, value }),
+        None => Ok(()),
+    }
+}
+
+/// Checks that every corner of the plane lies inside the hall at release.
+/// Reports the corner that lies furthest out.
+fn check_start(model: &FlightModel, hall: &Hall, start: &RigidState) -> Result<(), SimulationError> {
+    let boundaries = boundaries(hall);
+    let deepest = model
+        .corners()
+        .iter()
+        .flat_map(|&corner| boundaries.iter().map(move |b| (b.obstacle, b.depth(start.to_world(corner)))))
+        .max_by(|a, b| a.1.total_cmp(&b.1));
+    match deepest {
+        Some((obstacle, depth)) if depth >= 0.0 => Err(SimulationError::StartsOutsideHall { obstacle, depth }),
+        _ => Ok(()),
+    }
 }
 
 /// The end of a flight.
@@ -33,16 +198,28 @@ pub struct Simulation {
     model: FlightModel,
     environment: Environment,
     params: AeroParams,
-    stations: Vec<Station>,
+    /// Inverse of the mass matrix of plane and added mass. It acts on force
+    /// and torque about the centre of mass, both in the body frame.
+    inverse_inertia: Mat6,
     state: RigidState,
     time: f64,
     landing: Option<Landing>,
 }
 
 impl Simulation {
-    pub fn new(model: FlightModel, throw: ThrowParams, environment: Environment, params: AeroParams) -> Self {
-        let stations = chord_stations(params.stations);
-        Simulation { model, environment, params, stations, state: release(&throw), time: 0.0, landing: None }
+    /// A flight at the moment of release. Fails if a number of the input is
+    /// not usable or if the plane does not start inside the hall.
+    pub fn new(
+        model: FlightModel,
+        throw: ThrowParams,
+        environment: Environment,
+        params: AeroParams,
+    ) -> Result<Self, SimulationError> {
+        check_input(&throw, &environment, &params)?;
+        let state = release(&throw);
+        check_start(&model, &environment.hall, &state)?;
+        let inverse_inertia = inverse(&total_inertia(&model, environment.air_density));
+        Ok(Simulation { model, environment, params, inverse_inertia, state, time: 0.0, landing: None })
     }
 
     /// Advances the flight by [`PHYSICS_DT`]. Returns the landing once the
@@ -84,41 +261,84 @@ impl Simulation {
 
     /// The air load on each aerodynamic surface in the current state.
     pub fn surface_loads(&self) -> Vec<SurfaceLoad> {
-        let (air, omega) = self.body_air(&self.state);
-        self.model
-            .surfaces()
-            .iter()
-            .map(|surface| surface_load(surface, &self.stations, air, omega, &self.environment, &self.params))
+        // Per surface: force, torque, sum of the sizes of the normal forces,
+        // and sum of the points where they act, weighted by size.
+        let mut sums = vec![(DVec3::ZERO, DVec3::ZERO, 0.0, DVec3::ZERO); self.model.surfaces().len()];
+        air_loads(self.model.lattices(), &self.flow(&self.state), |load| {
+            let sum = &mut sums[load.surface];
+            *sum = (
+                sum.0 + load.force,
+                sum.1 + load.torque,
+                sum.2 + load.normal_force.abs(),
+                sum.3 + load.lever * load.normal_force.signum(),
+            );
+        });
+        let loads = sums.into_iter().zip(self.model.surfaces());
+        loads
+            .map(|((force, torque, size, lever), surface)| SurfaceLoad {
+                force,
+                torque,
+                centre_of_pressure: if size > 0.0 { lever / size } else { surface.centre() },
+            })
             .collect()
     }
 
-    /// Air velocity relative to the centre of mass and angular velocity, both
-    /// in the body frame. There is no wind yet.
-    fn body_air(&self, state: &RigidState) -> (DVec3, DVec3) {
+    /// The air as the plane meets it in `state`. There is no wind yet.
+    fn flow(&self, state: &RigidState) -> Flow<'_> {
         // Inside a Runge–Kutta step the quaternion drifts from unit length;
         // the rotation must not scale.
         let orientation = state.orientation.normalize();
-        (orientation.inverse() * -state.velocity, state.angular_velocity)
-    }
-
-    /// The right-hand side of the equations of motion.
-    fn rate(&self, state: &RigidState) -> Rate {
-        let (air, omega) = self.body_air(state);
-        let (force, torque) = self
-            .model
-            .surfaces()
-            .iter()
-            .map(|surface| surface_load(surface, &self.stations, air, omega, &self.environment, &self.params))
-            .fold((DVec3::ZERO, DVec3::ZERO), |(f, t), load| (f + load.force, t + load.torque));
-        let inertia = self.model.inertia();
-        let gravity = DVec3::new(0.0, -self.environment.gravity, 0.0);
-        Rate {
-            velocity: state.velocity,
-            acceleration: gravity + state.orientation.normalize() * force / self.model.mass(),
-            orientation: state.orientation * DQuat::from_xyzw(omega.x, omega.y, omega.z, 0.0) * 0.5,
-            angular_acceleration: self.model.inertia_inverse() * (torque - omega.cross(inertia * omega)),
+        Flow {
+            air: orientation.inverse() * -state.velocity,
+            omega: state.angular_velocity,
+            density: self.environment.air_density,
+            viscosity: self.environment.kinematic_viscosity,
+            params: &self.params,
         }
     }
+
+    /// The right-hand side of the equations of motion in the body frame. The
+    /// added mass counts as inertia only: `inverse_inertia` holds it (see the
+    /// doc, "Added mass").
+    fn rate(&self, state: &RigidState) -> Rate {
+        let flow = self.flow(state);
+        let (mut force, mut torque) = (DVec3::ZERO, DVec3::ZERO);
+        air_loads(self.model.lattices(), &flow, |load| {
+            force += load.force;
+            torque += load.torque;
+        });
+        let orientation = state.orientation.normalize();
+        let (v, omega) = (-flow.air, flow.omega);
+        let gravity = orientation.inverse() * DVec3::new(0.0, -self.environment.gravity, 0.0) * self.model.mass();
+        let force = force + gravity - omega.cross(v * self.model.mass());
+        let torque = torque - omega.cross(self.model.inertia() * omega);
+        let change = apply(&self.inverse_inertia, &[force.x, force.y, force.z, torque.x, torque.y, torque.z]);
+        // `change` holds the rates of the body-frame components. The world
+        // sees the velocity turn with the body as well.
+        let acceleration = DVec3::new(change[0], change[1], change[2]) + omega.cross(v);
+        Rate {
+            velocity: state.velocity,
+            acceleration: orientation * acceleration,
+            orientation: state.orientation * DQuat::from_xyzw(omega.x, omega.y, omega.z, 0.0) * 0.5,
+            angular_acceleration: DVec3::new(change[3], change[4], change[5]),
+        }
+    }
+}
+
+/// The mass matrix of the plane together with its added mass in air of the
+/// given density. It acts on the velocity of the centre of mass and the
+/// angular velocity, both in the body frame.
+fn total_inertia(model: &FlightModel, air_density: f64) -> Mat6 {
+    let mut total = model.added_mass().map(|row| row.map(|x| x * air_density));
+    let inertia = model.inertia().to_cols_array_2d();
+    for i in 0..3 {
+        total[i][i] += model.mass();
+        for j in 0..3 {
+            // The inertia tensor is symmetric, so rows and columns agree.
+            total[3 + i][3 + j] += inertia[i][j];
+        }
+    }
+    total
 }
 
 /// A recorded flight.
@@ -133,14 +353,18 @@ pub struct Trajectory {
 }
 
 /// Flies the plane until it lands or `max_time` seconds have passed.
+/// `max_time` is at most [`MAX_FLIGHT_TIME`].
 pub fn simulate(
     model: FlightModel,
     throw: ThrowParams,
     environment: Environment,
     params: AeroParams,
     max_time: f64,
-) -> Trajectory {
-    let mut simulation = Simulation::new(model, throw, environment, params);
+) -> Result<Trajectory, SimulationError> {
+    if !(0.0..=MAX_FLIGHT_TIME).contains(&max_time) {
+        return Err(SimulationError::OutOfRange { quantity: Quantity::MaxTime, value: max_time });
+    }
+    let mut simulation = Simulation::new(model, throw, environment, params)?;
     let mut samples = vec![*simulation.state()];
     // Counting steps instead of comparing times avoids one step too many or
     // too few from rounding.
@@ -152,17 +376,27 @@ pub fn simulate(
             break;
         }
     }
-    Trajectory { sample_interval: PHYSICS_DT, samples, landing: simulation.landing() }
+    Ok(Trajectory { sample_interval: PHYSICS_DT, samples, landing: simulation.landing() })
 }
 
 /// The state at release. The velocity points `elevation` above the horizon
-/// along `+X`. The nose is pitched up from it by `pitch_offset`, turned to the
-/// right about the vertical by `yaw_offset`, and rolled to the right by `bank`.
+/// along `+X`.
+///
+/// The attitude is built in the wind frame, whose `x` axis points along the
+/// velocity and whose `y` axis points up in the vertical plane of the throw:
+/// the nose is pitched up by `pitch_offset`, then turned to the right about
+/// the wind frame's `y` axis by `yaw_offset`, and last the whole plane is
+/// rolled to the right about the velocity by `bank`. A roll about the
+/// velocity does not change how the air meets the plane, so in the body frame
+/// the angle of attack is `pitch_offset` and the air comes from the left at
+/// the angle `yaw_offset`, whatever the bank.
 fn release(throw: &ThrowParams) -> RigidState {
-    let velocity = DQuat::from_rotation_z(throw.elevation.radians()) * DVec3::X * throw.speed;
-    let orientation = DQuat::from_rotation_y(-throw.yaw_offset.radians())
-        * DQuat::from_rotation_z(throw.elevation.radians() + throw.pitch_offset.radians())
-        * DQuat::from_rotation_x(throw.bank.radians());
+    let wind_frame = DQuat::from_rotation_z(throw.elevation.radians());
+    let velocity = wind_frame * DVec3::X * throw.speed;
+    let orientation = wind_frame
+        * DQuat::from_rotation_x(throw.bank.radians())
+        * DQuat::from_rotation_y(-throw.yaw_offset.radians())
+        * DQuat::from_rotation_z(throw.pitch_offset.radians());
     RigidState {
         position: DVec3::new(0.0, throw.release_height, 0.0),
         velocity,
@@ -242,6 +476,8 @@ impl Contact {
 
 /// The earliest contact of any corner during the step from `before` to
 /// `after`. Each corner is taken to move on a straight line within the step.
+/// Every corner lies inside the hall in `before`: [`Simulation::new`] checks
+/// the release, and a flight ends with the first step that leaves the hall.
 fn first_contact(model: &FlightModel, hall: &Hall, before: &RigidState, after: &RigidState) -> Option<Contact> {
     let boundaries = boundaries(hall);
     model
@@ -251,8 +487,8 @@ fn first_contact(model: &FlightModel, hall: &Hall, before: &RigidState, after: &
             let (from, to) = (before.to_world(corner), after.to_world(corner));
             boundaries.iter().filter_map(move |boundary| {
                 let (depth_from, depth_to) = (boundary.depth(from), boundary.depth(to));
-                (depth_to >= 0.0).then(|| {
-                    let fraction = if depth_from >= 0.0 { 0.0 } else { depth_from / (depth_from - depth_to) };
+                (depth_from < 0.0 && depth_to >= 0.0).then(|| {
+                    let fraction = depth_from / (depth_from - depth_to);
                     Contact { fraction, point: from.lerp(to, fraction), obstacle: boundary.obstacle }
                 })
             })
@@ -281,8 +517,8 @@ fn boundaries(hall: &Hall) -> [Boundary; 6] {
     [
         side(Obstacle::Floor, DVec3::NEG_Y, 0.0),
         side(Obstacle::Ceiling, DVec3::Y, hall.height),
-        side(Obstacle::Wall, DVec3::X, hall.length - Hall::SPACE_BEHIND),
-        side(Obstacle::Wall, DVec3::NEG_X, Hall::SPACE_BEHIND),
+        side(Obstacle::Wall, DVec3::X, hall.length - hall.throw_line),
+        side(Obstacle::Wall, DVec3::NEG_X, hall.throw_line),
         side(Obstacle::Wall, DVec3::Z, hall.width / 2.0),
         side(Obstacle::Wall, DVec3::NEG_Z, hall.width / 2.0),
     ]
@@ -296,7 +532,7 @@ mod tests {
 
     fn simulation(plane: &paper_fold::PlaneGeometry, throw: ThrowParams) -> Simulation {
         let model = FlightModel::new(plane).unwrap();
-        Simulation::new(model, throw, Environment::default(), AeroParams::default())
+        Simulation::new(model, throw, Environment::default(), AeroParams::default()).unwrap()
     }
 
     fn fly_for(mut simulation: Simulation, dt: f64, time: f64) -> RigidState {
@@ -347,24 +583,115 @@ mod tests {
     }
 
     #[test]
-    fn the_release_sets_angle_of_attack_bank_and_yaw() {
-        let throw = ThrowParams {
+    fn the_release_sets_angle_of_attack_and_sideslip_whatever_the_bank() {
+        let offsets = |bank: f64| ThrowParams {
             speed: 10.0,
             elevation: Angle::from_degrees(20.0),
             pitch_offset: Angle::from_degrees(5.0),
-            bank: Angle::from_degrees(30.0),
+            bank: Angle::from_degrees(bank),
             yaw_offset: Angle::from_degrees(10.0),
             ..ThrowParams::default()
         };
-        let state = release(&throw);
-        let nose = state.orientation * DVec3::X;
+        for bank in [0.0, 30.0, -75.0, 180.0] {
+            let state = release(&offsets(bank));
+            assert!((state.velocity.angle_between(DVec3::X) - 20f64.to_radians()).abs() < 1e-12);
+            assert_eq!(state.position, DVec3::new(0.0, 1.8, 0.0));
+            // The velocity of the plane through the air, body frame.
+            let v = state.orientation.inverse() * state.velocity;
+            // Angle of attack: the plane moves toward its own underside.
+            let angle_of_attack = (-v.y).atan2(v.x);
+            // Sideslip: positive if the plane moves toward its right wing.
+            // With the nose to the right of the velocity it moves to its left.
+            let sideslip = (v.z / v.length()).asin();
+            assert!((angle_of_attack - 5f64.to_radians()).abs() < 1e-12, "bank {bank}: {angle_of_attack}");
+            assert!((sideslip + 10f64.to_radians()).abs() < 1e-12, "bank {bank}: {sideslip}");
+        }
+    }
+
+    #[test]
+    fn bank_rolls_the_plane_to_the_right_about_the_velocity() {
+        let banked = |bank: f64| ThrowParams {
+            elevation: Angle::from_degrees(20.0),
+            pitch_offset: Angle::ZERO,
+            bank: Angle::from_degrees(bank),
+            ..ThrowParams::default()
+        };
+        let state = release(&banked(30.0));
         let right_wing = state.orientation * DVec3::Z;
-        assert!((state.velocity.angle_between(DVec3::X) - 20f64.to_radians()).abs() < 1e-12);
-        // Without yaw the nose would be 25° up; yawed, it turns right (+Z).
-        assert!((nose.y.asin() - 25f64.to_radians()).abs() < 1e-12);
-        assert!(nose.z > 0.0);
-        // Banked to the right: the right wing points down.
-        assert!(right_wing.y < -0.4);
-        assert_eq!(state.position, DVec3::new(0.0, 1.8, 0.0));
+        let velocity = state.velocity.normalize();
+        // The wing stays square to the velocity and turns away from the
+        // horizontal by the bank angle, the right tip down.
+        assert!(right_wing.dot(velocity).abs() < 1e-12);
+        assert!((right_wing.angle_between(DVec3::Z) - 30f64.to_radians()).abs() < 1e-12);
+        assert!(right_wing.y < 0.0);
+        let level = release(&banked(0.0));
+        assert!((level.orientation * DVec3::Z).distance(DVec3::Z) < 1e-12);
+    }
+
+    #[test]
+    fn numbers_that_are_not_finite_or_out_of_range_are_rejected() {
+        let model = FlightModel::new(&dart()).unwrap();
+        let start = |throw: ThrowParams, environment: Environment, params: AeroParams| {
+            Simulation::new(model.clone(), throw, environment, params).map(|_| ())
+        };
+        let (throw, environment, params) = (ThrowParams::default(), Environment::default(), AeroParams::default());
+        assert_eq!(start(throw, environment, params), Ok(()));
+        let rejected = |result: Result<(), SimulationError>, expected: Quantity| match result {
+            Err(SimulationError::OutOfRange { quantity, .. }) => assert_eq!(quantity, expected),
+            other => panic!("expected {expected:?} out of range, got {other:?}"),
+        };
+        rejected(start(ThrowParams { speed: f64::NAN, ..throw }, environment, params), Quantity::Speed);
+        rejected(start(ThrowParams { speed: -1.0, ..throw }, environment, params), Quantity::Speed);
+        rejected(start(ThrowParams { speed: f64::INFINITY, ..throw }, environment, params), Quantity::Speed);
+        let nan_bank = ThrowParams { bank: Angle::from_radians(f64::NAN), ..throw };
+        rejected(start(nan_bank, environment, params), Quantity::Bank);
+        let nan_spin = ThrowParams { spin: DVec3::new(0.0, f64::NAN, 0.0), ..throw };
+        rejected(start(nan_spin, environment, params), Quantity::Spin);
+        let nan_height = ThrowParams { release_height: f64::NAN, ..throw };
+        rejected(start(nan_height, environment, params), Quantity::ReleaseHeight);
+        rejected(start(throw, Environment { air_density: -1.0, ..environment }, params), Quantity::AirDensity);
+        let no_viscosity = Environment { kinematic_viscosity: 0.0, ..environment };
+        rejected(start(throw, no_viscosity, params), Quantity::KinematicViscosity);
+        let no_room = Hall { throw_line: 0.0, ..Hall::default() };
+        rejected(start(throw, Environment { hall: no_room, ..environment }, params), Quantity::ThrowLine);
+        rejected(start(throw, environment, AeroParams { stall_width: Angle::ZERO, ..params }), Quantity::StallWidth);
+        for max_time in [f64::NAN, f64::INFINITY, -1.0] {
+            let result = simulate(model.clone(), throw, environment, params, max_time).map(|_| ());
+            rejected(result, Quantity::MaxTime);
+        }
+    }
+
+    #[test]
+    fn a_plane_that_does_not_start_inside_the_hall_is_rejected() {
+        let model = FlightModel::new(&dart()).unwrap();
+        let start = |throw: ThrowParams, hall: Hall| {
+            let environment = Environment { hall, ..Environment::default() };
+            Simulation::new(model.clone(), throw, environment, AeroParams::default()).map(|_| ())
+        };
+        let outside = |result: Result<(), SimulationError>, expected: Obstacle| match result {
+            Err(SimulationError::StartsOutsideHall { obstacle, depth }) => {
+                assert_eq!(obstacle, expected);
+                assert!(depth >= 0.0);
+            }
+            other => panic!("expected a start beyond {expected:?}, got {other:?}"),
+        };
+        let throw = ThrowParams::default();
+        outside(start(ThrowParams { release_height: -1.0, ..throw }, Hall::default()), Obstacle::Floor);
+        // The centre of mass is above the floor, but the keel is not.
+        outside(start(ThrowParams { release_height: 0.01, ..throw }, Hall::default()), Obstacle::Floor);
+        outside(start(ThrowParams { release_height: 20.0, ..throw }, Hall::default()), Obstacle::Ceiling);
+        // The tail of the dart reaches 16 cm behind the centre of mass.
+        outside(start(throw, Hall { throw_line: 0.1, ..Hall::default() }), Obstacle::Wall);
+        assert_eq!(start(throw, Hall { throw_line: 0.5, ..Hall::default() }), Ok(()));
+    }
+
+    #[test]
+    fn the_throw_line_sets_where_the_walls_stand() {
+        let hall = Hall { length: 10.0, width: 4.0, height: 3.0, throw_line: 1.5 };
+        let walls = boundaries(&hall);
+        let inside = |p: DVec3| walls.iter().all(|wall| wall.depth(p) < 0.0);
+        assert!(inside(DVec3::new(-1.49, 1.0, 0.0)) && !inside(DVec3::new(-1.51, 1.0, 0.0)));
+        assert!(inside(DVec3::new(8.49, 1.0, 0.0)) && !inside(DVec3::new(8.51, 1.0, 0.0)));
+        assert!(inside(DVec3::new(0.0, 1.0, 1.99)) && !inside(DVec3::new(0.0, 1.0, -2.01)));
     }
 }
