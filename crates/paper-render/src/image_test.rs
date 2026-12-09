@@ -10,7 +10,8 @@ use paper_geom::{Angle, DVec3};
 
 use crate::renderer::sun_direction;
 use crate::{
-    Camera, Colour, Exaggeration, Gpu, GpuError, OverlayLine, PlacedPlane, Pose, Renderer, RgbaImage, Scene, Setting,
+    Camera, Colour, Exaggeration, Ghost, Gpu, GpuError, OverlayLine, PlacedPlane, Pose, Quality, Renderer, RgbaImage,
+    Scene, Setting,
 };
 
 const SIZE: [u32; 2] = [480, 270];
@@ -232,6 +233,211 @@ fn the_workbench_shows_the_packet_on_a_green_mat() {
     assert!(brightest > luminance(mean_colour(&bench, on_mat, 4)) + 0.08, "no grid on the mat");
     // The sheet stays paper white on the mat.
     assert!(luminance(mean_colour(&bench, pixel(mat), 3)) > 0.6, "the sheet is dark on the mat");
+}
+
+/// A mirror-symmetric plane looks mirror-symmetric from straight above and
+/// from straight ahead, with the thickness exaggerated as in the app. The
+/// dart is turned so that its nose points away from the sun: the sun then
+/// lies in its plane of symmetry and lights both wings alike, and its
+/// shadow falls along that plane. The test compares the silhouette (where
+/// the picture differs from the empty hall) and the brightness of the paper
+/// with their mirror images.
+#[test]
+fn a_symmetric_plane_looks_symmetric_from_above_and_ahead() {
+    let Some(gpu) = headless_gpu() else { return };
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../paper-fold/presets/classic_dart.ron");
+    let program = paper_fold::parse_program(&std::fs::read_to_string(path).expect("the preset")).expect("parses");
+    let geometry = paper_fold::build(&program).expect("the dart builds");
+    let away_from_sun = DVec3::new(-sun_direction().x, 0.0, -sun_direction().z).normalize();
+    let rotation = paper_geom::DQuat::from_rotation_arc(DVec3::X, away_from_sun);
+    let pose = Pose { rotation, translation: DVec3::new(2.0, 1.0, 0.0) };
+    let corners = geometry.panels().iter().flat_map(|panel| panel.outline().iter().copied());
+    let (min, max) = corners.fold((DVec3::MAX, DVec3::MIN), |(min, max), p| (min.min(p), max.max(p)));
+    let middle = pose.transform_point((min + max) / 2.0);
+    let size = [480, 360];
+    // In the plane of symmetry, so the picture's middle column is its image.
+    let views = [("above", rotation * DVec3::new(-0.001, 0.3, 0.0)), ("ahead", rotation * DVec3::new(0.3, 0.08, 0.0))];
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    for (name, offset) in views {
+        let camera = Camera { eye: middle + offset, target: middle, fov_y: Angle::from_degrees(50.0) };
+        let plane = PlacedPlane { geometry: &geometry, pose, exaggeration: Exaggeration::new(4.0).expect("valid") };
+        let mut render =
+            |plane| renderer.render_to_image(&gpu, &Scene { camera, plane, overlay: &[] }, size).expect("readback");
+        let (with_plane, empty) = (render(Some(plane)), render(None));
+        keep(&with_plane, &format!("image-test-symmetry-{name}.png"));
+
+        let mirrored = |[x, y]: [u32; 2]| [size[0] - 1 - x, y];
+        let paper = |p: [u32; 2]| {
+            let (a, b) = (with_plane.pixel(p[0], p[1]), empty.pixel(p[0], p[1]));
+            (0..3).any(|c| a[c].abs_diff(b[c]) > 25)
+        };
+        let pixels = (0..size[1]).flat_map(|y| (0..size[0]).map(move |x| [x, y]));
+        let (mut either, mut both, mut brightness) = (0, 0, 0.0);
+        for p in pixels {
+            match (paper(p), paper(mirrored(p))) {
+                (true, true) => {
+                    both += 1;
+                    let lum = |q: [u32; 2]| luminance(mean_colour(&with_plane, q, 0));
+                    brightness += (lum(p) - lum(mirrored(p))).abs();
+                }
+                (false, false) => {}
+                _ => either += 1,
+            }
+        }
+        let silhouette = f64::from(either) / f64::from(either + both);
+        let brightness = brightness / f64::from(both);
+        assert!(both > 2000, "{name}: the plane covers only {both} pixels");
+        assert!(silhouette < 0.015, "{name}: {silhouette} of the silhouette lacks its mirror image");
+        assert!(brightness < 0.015, "{name}: mirrored pixels differ in brightness by {brightness} on average");
+    }
+}
+
+/// The largest difference of a colour channel between two pictures of the
+/// same size, in 8-bit steps, over the pixels `within` selects.
+fn largest_difference(a: &RgbaImage, b: &RgbaImage, within: impl Fn(u32, u32) -> bool) -> u8 {
+    (0..a.height())
+        .flat_map(|y| (0..a.width()).map(move |x| (x, y)))
+        .filter(|&(x, y)| within(x, y))
+        .flat_map(|(x, y)| {
+            let (p, q) = (a.pixel(x, y), b.pixel(x, y));
+            (0..3).map(move |c| p[c].abs_diff(q[c]))
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// A scene texture holds the picture that an image of the same scene shows,
+/// and egui draws it in a panel unchanged: the browser gets the gallery's
+/// pictures without reading pixels back. egui knows it until it is freed.
+#[test]
+fn a_scene_texture_holds_the_picture_and_egui_shows_it() {
+    let Some(gpu) = headless_gpu() else { return };
+    let geometry = dart();
+    let plane = PlacedPlane { geometry: &geometry, pose: Pose::at(PLANE_AT), exaggeration: Exaggeration::NONE };
+    let scene = Scene { camera: camera(), plane: Some(plane), overlay: &[] };
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    let texture = renderer.create_scene_texture(&gpu, SIZE);
+    assert_eq!(texture.size(), SIZE);
+    assert!(matches!(texture.id(), egui::TextureId::User(_)), "not a texture of ours: {:?}", texture.id());
+    renderer.render_to_texture(&gpu, &scene, &texture);
+    let image = renderer.render_to_image(&gpu, &scene, SIZE).expect("readback works");
+    let in_texture = renderer.read_scene_texture(&gpu, &texture);
+    keep(&in_texture, "image-test-scene-texture.png");
+    // The shader's sRGB curve and the hardware's round differently.
+    let off = largest_difference(&in_texture, &image, |_, _| true);
+    assert!(off <= 2, "the texture differs from the image by up to {off} steps");
+
+    // egui shows the texture over the left half of an empty hall.
+    let ctx = egui::Context::default();
+    let half = [SIZE[0] / 2, SIZE[1]];
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(SIZE[0] as f32, SIZE[1] as f32))),
+        ..Default::default()
+    };
+    let output = ctx.run_ui(input, |ui| {
+        let picture = egui::load::SizedTexture::new(texture.id(), egui::vec2(half[0] as f32, half[1] as f32));
+        let image = egui::Image::new(picture).uv(egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(0.5, 1.0)));
+        ui.put(egui::Rect::from_min_size(egui::Pos2::ZERO, picture.size), image);
+    });
+    let ui = crate::UiFrame {
+        primitives: ctx.tessellate(output.shapes, output.pixels_per_point),
+        textures_delta: output.textures_delta,
+        pixels_per_point: output.pixels_per_point,
+    };
+    let empty = Scene { camera: camera(), plane: None, overlay: &[] };
+    let shown = renderer.render_frame_to_image(&gpu, &empty, crate::ViewRect::FULL, SIZE, Some(ui)).expect("readback");
+    keep(&shown, "image-test-scene-texture-in-egui.png");
+    // Off the edges, where egui's filter blends in the next texel.
+    let inside = |x: u32, y: u32| x > 1 && x + 2 < half[0] && y > 1 && y + 2 < half[1];
+    let off = largest_difference(&shown, &in_texture, inside);
+    assert!(off <= 3, "egui shows the texture with differences up to {off} steps");
+    // The right half still shows the hall, without the plane.
+    let plane_pixel = pixel_of(PLANE_AT + ON_WING);
+    assert!(plane_pixel[0] > half[0], "the wing must lie in the right half for this check");
+    assert!(luminance(mean_colour(&shown, plane_pixel, 1)) < luminance(mean_colour(&image, plane_pixel, 1)) - 0.1);
+
+    let id = texture.id();
+    assert!(renderer.knows_texture(id));
+    renderer.free_scene_texture(texture);
+    assert!(!renderer.knows_texture(id));
+}
+
+/// A ghost shows translucent over the hall with its own pose, in the
+/// colours it is given, and leaves the scene as it was once cleared.
+#[test]
+fn a_ghost_shows_translucent_until_cleared() {
+    let Some(gpu) = headless_gpu() else { return };
+    let geometry = dart();
+    let plane = PlacedPlane { geometry: &geometry, pose: Pose::at(PLANE_AT), exaggeration: Exaggeration::NONE };
+    let scene = Scene { camera: camera(), plane: Some(plane), overlay: &[] };
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    let without = renderer.render_to_image(&gpu, &scene, SIZE).expect("readback works");
+
+    // A flat sheet beside the dart, one layer everywhere, in the
+    // interface's ghost style.
+    let sheet = flat_sheet();
+    let beside = DVec3::new(0.05, -0.1, 0.3);
+    let fill = [0xED, 0xF1, 0xE7];
+    let ghost = Ghost {
+        plane: PlacedPlane { geometry: &sheet, pose: Pose::at(PLANE_AT + beside), ..plane },
+        fill: Colour::from_srgb8(fill[0], fill[1], fill[2]),
+        outline: Colour::from_srgb8(0x1F, 0x2A, 0x2E),
+        opacity: 0.45,
+    };
+    renderer.set_ghost(&gpu, Some(ghost));
+    let with = renderer.render_to_image(&gpu, &scene, SIZE).expect("readback works");
+    keep(&with, "image-test-ghost.png");
+
+    // Over the floor, each changed pixel lies the share `share` of the way
+    // from the floor to the fill: about the opacity on the faces, below 0 on
+    // the dark outline.
+    let full = luminance(fill.map(|c| f64::from(c) / 255.0));
+    let pixels = (2..SIZE[1] - 2).flat_map(|y| (2..SIZE[0] - 2).map(move |x| [x, y]));
+    let mut shares: Vec<f64> = pixels
+        .filter(|&[x, y]| (0..3).any(|c| with.pixel(x, y)[c].abs_diff(without.pixel(x, y)[c]) > 25))
+        .map(|p| {
+            let floor = luminance(mean_colour(&without, p, 0));
+            (luminance(mean_colour(&with, p, 0)) - floor) / (full - floor)
+        })
+        .collect();
+    shares.sort_by(f64::total_cmp);
+    assert!(shares.len() > 1000, "the ghost covers only {} pixels", shares.len());
+    let median = shares[shares.len() / 2];
+    assert!((0.3..0.6).contains(&median), "the ghost covers the floor by {median}, not about 0.45");
+    let outline = shares.iter().filter(|&&share| share < 0.0).count() as f64 / shares.len() as f64;
+    assert!((0.02..0.4).contains(&outline), "{outline} of the ghost is outline");
+    // The real dart stays as it was.
+    let wing = pixel_of(PLANE_AT + ON_WING);
+    assert_close(mean_colour(&with, wing, 1), mean_colour(&without, wing, 1), "the real wing");
+
+    renderer.set_ghost(&gpu, None);
+    let cleared = renderer.render_to_image(&gpu, &scene, SIZE).expect("readback works");
+    assert!(cleared.pixels() == without.pixels(), "the cleared ghost leaves a trace");
+}
+
+/// The low quality draws the same scene with coarser shadows and edges, and
+/// switching back gives the high quality's picture again.
+#[test]
+fn the_low_quality_draws_the_same_scene() {
+    let Some(gpu) = headless_gpu() else { return };
+    let geometry = dart();
+    let plane = PlacedPlane { geometry: &geometry, pose: Pose::at(PLANE_AT), exaggeration: Exaggeration::NONE };
+    let scene = Scene { camera: camera(), plane: Some(plane), overlay: &[] };
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    assert_eq!(renderer.quality(), Quality::High);
+    let high = renderer.render_to_image(&gpu, &scene, SIZE).expect("readback works");
+    renderer.set_quality(&gpu, Quality::Low);
+    let low = renderer.render_to_image(&gpu, &scene, SIZE).expect("readback works");
+    keep(&low, "image-test-low-quality.png");
+    let caster = PLANE_AT + SHADOW_CORE;
+    let shadow = caster - sun_direction() * (caster.y / sun_direction().y);
+    for (what, point) in [("wing", PLANE_AT + ON_WING), ("shadow", shadow)] {
+        let spot = pixel_of(point);
+        assert_close(mean_colour(&low, spot, 2), mean_colour(&high, spot, 2), what);
+    }
+    renderer.set_quality(&gpu, Quality::High);
+    let again = renderer.render_to_image(&gpu, &scene, SIZE).expect("readback works");
+    assert!(again.pixels() == high.pixels(), "the high quality changed after a switch");
 }
 
 /// A stack of layers seen edge-on reads as layers: with the thickness

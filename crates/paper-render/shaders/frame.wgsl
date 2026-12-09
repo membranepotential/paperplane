@@ -25,6 +25,14 @@ struct Frame {
     plane_half: vec4<f32>,
     // The workbench's lamp: xyz its position, w its strength (0 when off).
     lamp: vec4<f32>,
+    // The ghost's frame to world, its fill (rgb, w the opacity) and its
+    // outline, as shown on screen.
+    ghost_model: mat4x4<f32>,
+    ghost_fill: vec4<f32>,
+    ghost_outline: vec4<f32>,
+    // Set by the renderer's `Quality`: x the comparisons per soft shadow of
+    // the plane, y those of the hall, z 1 with haze and 0 without.
+    quality: vec4<f32>,
 }
 
 @group(0) @binding(0)
