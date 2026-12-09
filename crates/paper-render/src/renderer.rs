@@ -1,0 +1,827 @@
+//! GPU state and the four passes of D15: shadow, scene, overlay, present.
+//!
+//! Everything here stays within WebGL2: no compute shaders, no storage
+//! buffers, one colour target per pass.
+
+use bytemuck::{Pod, Zeroable};
+use glam::DMat4;
+use glam::dcamera::rh::{proj::directx, view::look_at_mat4};
+use paper_fold::PlaneGeometry;
+use paper_geom::DVec3;
+use wgpu::util::DeviceExt;
+
+use crate::hall::{self, HALL, HallVertex};
+use crate::mesh::{self, PaperMesh, PaperVertex};
+use crate::{Exaggeration, Gpu, OverlayLine, PlacedPlane, Scene, WindowSurface};
+
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+const SHADOW_MAP_SIZE: u32 = 2048;
+/// Half the side of the square the shadow map covers, in metres. Centred on
+/// the plane, which is the only caster: a caster and its shadow lie on the
+/// same light ray, so this needs to cover only the plane itself.
+const SHADOW_HALF_EXTENT: f64 = 0.6;
+/// Depth of the shadow map's box along the light, in metres, centred on the
+/// plane. Deep enough to reach the floor from a plane near the roof.
+const SHADOW_DEPTH: f64 = 40.0;
+/// Width of the penumbra per metre between caster and receiver: about the
+/// angle the skylights fill, seen from the floor.
+const SHADOW_SOFTNESS: f64 = 0.035;
+const SCENE_SAMPLES: u32 = 4;
+/// The colour the scene starts from. The hall covers every pixel, so this
+/// only shows if something is missing.
+const CLEAR_COLOUR: wgpu::Color = wgpu::Color { r: 0.6, g: 0.57, b: 0.52, a: 1.0 };
+
+/// Unit vector toward the key light: high, from behind the thrower and from
+/// the left (-Z), so shadows fall forward and to the right, where the start
+/// view sees them.
+pub(crate) fn sun_direction() -> DVec3 {
+    DVec3::new(-0.8, 1.0, -0.6).normalize()
+}
+
+/// The egui output of one frame, drawn on top of the scene.
+#[derive(Debug)]
+pub struct UiFrame {
+    pub primitives: Vec<egui::ClippedPrimitive>,
+    pub textures_delta: egui::TexturesDelta,
+    pub pixels_per_point: f32,
+}
+
+/// The per-frame uniform. Matches `Frame` in `shaders/common.wgsl`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+struct FrameUniform {
+    view_proj: [[f32; 4]; 4],
+    light_view_proj: [[f32; 4]; 4],
+    plane_model: [[f32; 4]; 4],
+    camera_position: [f32; 4],
+    sun_direction: [f32; 4],
+    viewport: [f32; 4],
+}
+
+impl FrameUniform {
+    fn new(scene: &Scene, size: [u32; 2]) -> Self {
+        let [width, height] = size.map(f64::from);
+        let focus = scene.plane.map_or(scene.camera.target, |plane| plane.pose.translation);
+        let plane_model = scene.plane.map_or(DMat4::IDENTITY, |plane| {
+            DMat4::from_rotation_translation(plane.pose.rotation.normalize(), plane.pose.translation)
+        });
+        let matrix = |m: DMat4| m.as_mat4().to_cols_array_2d();
+        let vector = |v: DVec3| v.as_vec3().extend(0.0).to_array();
+        FrameUniform {
+            view_proj: matrix(scene.camera.view_projection(width / height)),
+            light_view_proj: matrix(light_view_projection(focus)),
+            plane_model: matrix(plane_model),
+            camera_position: vector(scene.camera.eye),
+            sun_direction: vector(sun_direction()),
+            viewport: [width as f32, height as f32, (1.0 / width) as f32, (1.0 / height) as f32],
+        }
+    }
+}
+
+/// World to the shadow map's clip space: an orthographic box around `focus`,
+/// looking along the light. `focus` lands at depth 0.5.
+fn light_view_projection(focus: DVec3) -> DMat4 {
+    let sun = sun_direction();
+    let eye = focus + sun * SHADOW_DEPTH / 2.0;
+    // The light never shines along X, so X serves as "up".
+    let view = look_at_mat4(eye, focus, DVec3::X);
+    let e = SHADOW_HALF_EXTENT;
+    directx::orthographic(-e, e, -e, e, 0.0, SHADOW_DEPTH) * view
+}
+
+/// Constants the shaders share with this crate, written as WGSL.
+fn shader_constants() -> String {
+    let shadow = [
+        ("SHADOW_DEPTH", SHADOW_DEPTH),
+        ("SHADOW_HALF_EXTENT", SHADOW_HALF_EXTENT),
+        ("SHADOW_SOFTNESS", SHADOW_SOFTNESS),
+    ]
+    .map(|(name, value)| format!("const {name}: f32 = {:?};\n", value as f32));
+    mesh::wgsl_constants() + &hall::wgsl_constants(&HALL) + &shadow.concat()
+}
+
+/// One overlay line as the line shader reads it.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+struct LineInstance {
+    from_width: [f32; 4],
+    to: [f32; 4],
+    colour: [f32; 4],
+}
+
+impl LineInstance {
+    const ATTRIBUTES: [wgpu::VertexAttribute; 3] =
+        wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4];
+
+    fn new(line: &OverlayLine) -> Self {
+        LineInstance {
+            from_width: line.from.as_vec3().extend(line.width as f32).to_array(),
+            to: line.to.as_vec3().extend(0.0).to_array(),
+            colour: [line.colour.r as f32, line.colour.g as f32, line.colour.b as f32, 1.0],
+        }
+    }
+}
+
+/// A vertex buffer and how many vertices or instances it holds.
+#[derive(Debug)]
+struct VertexBuffer {
+    buffer: wgpu::Buffer,
+    count: u32,
+}
+
+impl VertexBuffer {
+    fn new<T: Pod>(device: &wgpu::Device, label: &str, items: &[T]) -> Self {
+        // wgpu rejects empty slices of a buffer, so an empty list still gets
+        // a few bytes; `count` stays 0 and nothing is drawn.
+        let bytes: &[u8] = bytemuck::cast_slice(items);
+        let contents = if bytes.is_empty() { &[0; wgpu::COPY_BUFFER_ALIGNMENT as usize][..] } else { bytes };
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(label),
+            contents,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        });
+        VertexBuffer { buffer, count: items.len() as u32 }
+    }
+
+    fn draw(&self, pass: &mut wgpu::RenderPass, vertices_per_instance: Option<u32>) {
+        if self.count == 0 {
+            return;
+        }
+        pass.set_vertex_buffer(0, self.buffer.slice(..));
+        match vertices_per_instance {
+            None => pass.draw(0..self.count, 0..1),
+            Some(vertices) => pass.draw(0..vertices, 0..self.count),
+        }
+    }
+}
+
+/// The GPU mesh of the plane last drawn, rebuilt when the plane changes.
+#[derive(Debug)]
+struct PaperCache {
+    geometry: PlaneGeometry,
+    exaggeration: Exaggeration,
+    vertices: VertexBuffer,
+}
+
+/// Render targets that depend on the output size.
+#[derive(Debug)]
+struct Targets {
+    size: [u32; 2],
+    /// The multisampled scene, if the GPU can multisample the HDR format.
+    multisampled: Option<wgpu::TextureView>,
+    depth: wgpu::TextureView,
+    /// The resolved HDR scene that the present pass tone maps.
+    hdr: wgpu::TextureView,
+    present_group: wgpu::BindGroup,
+}
+
+#[derive(Debug)]
+struct Pipelines {
+    paper_shadow: wgpu::RenderPipeline,
+    hall: wgpu::RenderPipeline,
+    paper: wgpu::RenderPipeline,
+    lines: wgpu::RenderPipeline,
+    present: wgpu::RenderPipeline,
+}
+
+/// Draws a [`Scene`] into a window surface or an image. Holds all GPU state:
+/// pipelines, the hall mesh, the cached paper mesh and the render targets.
+pub struct Renderer {
+    output_format: wgpu::TextureFormat,
+    hdr_format: wgpu::TextureFormat,
+    samples: u32,
+    frame_uniform: wgpu::Buffer,
+    frame_group: wgpu::BindGroup,
+    shading_group: wgpu::BindGroup,
+    shadow_view: wgpu::TextureView,
+    present_layout: wgpu::BindGroupLayout,
+    pipelines: Pipelines,
+    hall: VertexBuffer,
+    paper: Option<PaperCache>,
+    lines: VertexBuffer,
+    targets: Option<Targets>,
+    egui: egui_wgpu::Renderer,
+}
+
+impl std::fmt::Debug for Renderer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Renderer")
+            .field("output_format", &self.output_format)
+            .field("hdr_format", &self.hdr_format)
+            .field("samples", &self.samples)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Renderer {
+    /// The output format for images.
+    pub const IMAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+
+    /// A renderer that draws into targets of `output_format`: the
+    /// [`WindowSurface::format`] of a window, or [`Renderer::IMAGE_FORMAT`].
+    pub fn new(gpu: &Gpu, output_format: wgpu::TextureFormat) -> Self {
+        let device = &gpu.device;
+        let (hdr_format, samples) = scene_target(gpu.adapter());
+
+        let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("frame"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let shading_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("shading"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    count: None,
+                },
+            ],
+        });
+        let present_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("present"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            }],
+        });
+
+        let frame_uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("frame"),
+            size: std::mem::size_of::<FrameUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let frame_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("frame"),
+            layout: &frame_layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: frame_uniform.as_entire_binding() }],
+        });
+
+        let shadow_view = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("shadow map"),
+                size: wgpu::Extent3d { width: SHADOW_MAP_SIZE, height: SHADOW_MAP_SIZE, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: DEPTH_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("shadow"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
+        let shading_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("shading"),
+            layout: &shading_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&shadow_view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&shadow_sampler) },
+            ],
+        });
+
+        let layouts = Layouts { frame: &frame_layout, shading: &shading_layout, present: &present_layout };
+        let pipelines = create_pipelines(device, &layouts, output_format, hdr_format, samples);
+
+        Renderer {
+            output_format,
+            hdr_format,
+            samples,
+            frame_uniform,
+            frame_group,
+            shading_group,
+            shadow_view,
+            present_layout,
+            pipelines,
+            hall: VertexBuffer::new(device, "hall", &hall::hall_mesh(&HALL)),
+            paper: None,
+            lines: VertexBuffer::new::<LineInstance>(device, "overlay lines", &[]),
+            targets: None,
+            egui: egui_wgpu::Renderer::new(device, output_format, egui_wgpu::RendererOptions::default()),
+        }
+    }
+
+    /// Draws one frame into the window and presents it. Skips the frame
+    /// quietly when the window cannot take one, for example while minimised.
+    pub fn render_to_surface(&mut self, gpu: &Gpu, surface: &mut WindowSurface, scene: &Scene, ui: Option<UiFrame>) {
+        let mut ui = ui;
+        // egui sends each texture change only once, so apply it even when
+        // the surface has no frame for us; otherwise the panel loses its font.
+        let freed = ui.as_mut().map(|ui| self.upload_textures(gpu, &mut ui.textures_delta)).unwrap_or_default();
+        if let Some(frame) = surface.acquire(gpu) {
+            let view = frame
+                .texture
+                .create_view(&wgpu::TextureViewDescriptor { format: Some(surface.format()), ..Default::default() });
+            self.draw(gpu, scene, &view, surface.size(), ui.as_ref());
+            gpu.queue.present(frame);
+        }
+        for id in &freed {
+            self.egui.free_texture(id);
+        }
+    }
+
+    /// Uploads new and changed egui textures and returns the ones to free
+    /// once the frame is drawn. Leaves `delta` empty, as epaint requires
+    /// before it is dropped.
+    fn upload_textures(&mut self, gpu: &Gpu, delta: &mut egui::TexturesDelta) -> Vec<egui::TextureId> {
+        for (id, deltas) in std::mem::take(&mut delta.set) {
+            for image in &deltas {
+                self.egui.update_texture(&gpu.device, &gpu.queue, id, image);
+            }
+        }
+        std::mem::take(&mut delta.free).into_iter().collect()
+    }
+
+    /// Draws one frame into an image of `size` pixels.
+    ///
+    /// Native only: reading pixels back needs a blocking wait for the GPU,
+    /// which the browser does not allow.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn render_to_image(
+        &mut self,
+        gpu: &Gpu,
+        scene: &Scene,
+        size: [u32; 2],
+    ) -> Result<crate::RgbaImage, crate::ImageError> {
+        use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm, Rgba8UnormSrgb};
+        let swap_red_blue = match self.output_format {
+            Rgba8Unorm | Rgba8UnormSrgb => false,
+            Bgra8Unorm | Bgra8UnormSrgb => true,
+            other => return Err(crate::ImageError::UnreadableFormat(other)),
+        };
+        let [width, height] = size.map(|side| side.max(1));
+        let extent = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("image"),
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.output_format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        self.draw(gpu, scene, &texture.create_view(&Default::default()), [width, height], None);
+
+        // Rows in a copy must start at multiples of 256 bytes.
+        let row_bytes = width * 4;
+        let padded_row = row_bytes.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("image readback"),
+            size: u64::from(padded_row) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_row),
+                    rows_per_image: None,
+                },
+            },
+            extent,
+        );
+        gpu.queue.submit([encoder.finish()]);
+
+        let (sender, receiver) = std::sync::mpsc::channel();
+        buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| {
+            // The receiver waits below, so a failed send cannot happen.
+            let _ = sender.send(result);
+        });
+        let readback = |message: String| crate::ImageError::Readback(message);
+        gpu.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| readback(e.to_string()))?;
+        receiver.recv().map_err(|e| readback(e.to_string()))?.map_err(|e| readback(e.to_string()))?;
+
+        let mapped = buffer.slice(..).get_mapped_range().map_err(|e| readback(e.to_string()))?;
+        let mut pixels: Vec<u8> =
+            mapped.chunks_exact(padded_row as usize).flat_map(|row| &row[..row_bytes as usize]).copied().collect();
+        drop(mapped);
+        buffer.unmap();
+        if swap_red_blue {
+            pixels.chunks_exact_mut(4).for_each(|pixel| pixel.swap(0, 2));
+        }
+        Ok(crate::RgbaImage::new(width, height, pixels).expect("four bytes per pixel by construction"))
+    }
+
+    fn draw(&mut self, gpu: &Gpu, scene: &Scene, output: &wgpu::TextureView, size: [u32; 2], ui: Option<&UiFrame>) {
+        if let Some(plane) = &scene.plane {
+            self.update_paper(gpu, plane);
+        }
+        self.update_lines(gpu, scene.overlay);
+        self.update_targets(gpu, size);
+        gpu.queue.write_buffer(&self.frame_uniform, 0, bytemuck::bytes_of(&FrameUniform::new(scene, size)));
+
+        let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
+        let screen = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: size,
+            pixels_per_point: ui.map_or(1.0, |ui| ui.pixels_per_point),
+        };
+        let ui_commands = match ui {
+            Some(ui) => self.egui.update_buffers(&gpu.device, &gpu.queue, &mut encoder, &ui.primitives, &screen),
+            None => Vec::new(),
+        };
+
+        let paper = scene.plane.and(self.paper.as_ref());
+        self.shadow_pass(&mut encoder, paper);
+        self.scene_pass(&mut encoder, paper);
+        self.overlay_pass(&mut encoder);
+        self.present_pass(&mut encoder, output, ui.map(|ui| (ui, &screen)));
+
+        gpu.queue.submit(ui_commands.into_iter().chain([encoder.finish()]));
+    }
+
+    fn update_paper(&mut self, gpu: &Gpu, plane: &PlacedPlane) {
+        let current = self
+            .paper
+            .as_ref()
+            .is_some_and(|cache| cache.exaggeration == plane.exaggeration && cache.geometry == *plane.geometry);
+        if !current {
+            let mesh = PaperMesh::build(plane.geometry, plane.exaggeration);
+            self.paper = Some(PaperCache {
+                geometry: plane.geometry.clone(),
+                exaggeration: plane.exaggeration,
+                vertices: VertexBuffer::new(&gpu.device, "paper", &mesh.vertices),
+            });
+        }
+    }
+
+    fn update_lines(&mut self, gpu: &Gpu, lines: &[OverlayLine]) {
+        let instances: Vec<LineInstance> = lines.iter().map(LineInstance::new).collect();
+        let capacity = self.lines.buffer.size() as usize / std::mem::size_of::<LineInstance>();
+        if instances.len() > capacity {
+            let mut grown = instances.clone();
+            grown.resize(instances.len().next_power_of_two(), LineInstance::zeroed());
+            self.lines = VertexBuffer::new(&gpu.device, "overlay lines", &grown);
+        } else if !instances.is_empty() {
+            gpu.queue.write_buffer(&self.lines.buffer, 0, bytemuck::cast_slice(&instances));
+        }
+        self.lines.count = instances.len() as u32;
+    }
+
+    fn update_targets(&mut self, gpu: &Gpu, size: [u32; 2]) {
+        if self.targets.as_ref().is_some_and(|targets| targets.size == size) {
+            return;
+        }
+        let device = &gpu.device;
+        let extent = wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 };
+        let target = |label: &str, format: wgpu::TextureFormat, samples: u32, usage: wgpu::TextureUsages| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: extent,
+                    mip_level_count: 1,
+                    sample_count: samples,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage,
+                    view_formats: &[],
+                })
+                .create_view(&wgpu::TextureViewDescriptor::default())
+        };
+        let hdr = target("hdr", self.hdr_format, 1, wgpu::TextureUsages::TEXTURE_BINDING);
+        let multisampled = (self.samples > 1)
+            .then(|| target("hdr multisampled", self.hdr_format, self.samples, wgpu::TextureUsages::empty()));
+        let depth = target("depth", DEPTH_FORMAT, self.samples, wgpu::TextureUsages::empty());
+        let present_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("present"),
+            layout: &self.present_layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&hdr) }],
+        });
+        self.targets = Some(Targets { size, multisampled, depth, hdr, present_group });
+    }
+
+    fn targets(&self) -> &Targets {
+        self.targets.as_ref().expect("update_targets runs before every pass")
+    }
+
+    /// Pass 1: the plane's depth from the light.
+    fn shadow_pass(&self, encoder: &mut wgpu::CommandEncoder, paper: Option<&PaperCache>) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("shadow"),
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.shadow_view,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                stencil_ops: None,
+            }),
+            ..Default::default()
+        });
+        if let Some(paper) = paper {
+            pass.set_pipeline(&self.pipelines.paper_shadow);
+            pass.set_bind_group(0, &self.frame_group, &[]);
+            paper.vertices.draw(&mut pass, None);
+        }
+    }
+
+    /// The colour attachment of the scene and overlay passes.
+    fn scene_colour(&self) -> &wgpu::TextureView {
+        let targets = self.targets();
+        targets.multisampled.as_ref().unwrap_or(&targets.hdr)
+    }
+
+    /// Pass 2: hall and paper into the HDR target.
+    fn scene_pass(&self, encoder: &mut wgpu::CommandEncoder, paper: Option<&PaperCache>) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("scene"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: self.scene_colour(),
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(CLEAR_COLOUR), store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.targets().depth,
+                // Reversed depth: 0 is infinitely far.
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Store }),
+                stencil_ops: None,
+            }),
+            ..Default::default()
+        });
+        pass.set_bind_group(0, &self.frame_group, &[]);
+        pass.set_bind_group(1, &self.shading_group, &[]);
+        pass.set_pipeline(&self.pipelines.hall);
+        self.hall.draw(&mut pass, None);
+        if let Some(paper) = paper {
+            pass.set_pipeline(&self.pipelines.paper);
+            paper.vertices.draw(&mut pass, None);
+        }
+    }
+
+    /// Pass 3: overlay lines, tested against the scene's depth. Resolves the
+    /// multisampled scene into the HDR texture.
+    fn overlay_pass(&self, encoder: &mut wgpu::CommandEncoder) {
+        let targets = self.targets();
+        let resolve_target = targets.multisampled.as_ref().map(|_| &targets.hdr);
+        let colour_store = if resolve_target.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("overlay"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: self.scene_colour(),
+                depth_slice: None,
+                resolve_target,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: colour_store },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &targets.depth,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Discard }),
+                stencil_ops: None,
+            }),
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.pipelines.lines);
+        pass.set_bind_group(0, &self.frame_group, &[]);
+        self.lines.draw(&mut pass, Some(6));
+    }
+
+    /// Pass 4: tone mapping into the output, then the egui panels.
+    fn present_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        output: &wgpu::TextureView,
+        ui: Option<(&UiFrame, &egui_wgpu::ScreenDescriptor)>,
+    ) {
+        let mut pass = encoder
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("present"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: output,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            })
+            // egui wants a pass it may keep; the encoder is not touched while it lives.
+            .forget_lifetime();
+        pass.set_pipeline(&self.pipelines.present);
+        pass.set_bind_group(0, &self.targets().present_group, &[]);
+        pass.draw(0..3, 0..1);
+        if let Some((ui, screen)) = ui {
+            self.egui.render(&mut pass, &ui.primitives, screen);
+        }
+    }
+}
+
+/// The HDR format and sample count for the scene. WebGL2 without the float
+/// render extension can neither draw nor multisample half floats.
+fn scene_target(adapter: &wgpu::Adapter) -> (wgpu::TextureFormat, u32) {
+    let hdr = wgpu::TextureFormat::Rgba16Float;
+    let needed = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+    let format = if adapter.get_texture_format_features(hdr).allowed_usages.contains(needed) {
+        hdr
+    } else {
+        wgpu::TextureFormat::Rgba8Unorm
+    };
+    let colour = adapter.get_texture_format_features(format).flags;
+    let depth = adapter.get_texture_format_features(DEPTH_FORMAT).flags;
+    let multisample = colour.sample_count_supported(SCENE_SAMPLES)
+        && colour.contains(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE)
+        && depth.sample_count_supported(SCENE_SAMPLES);
+    (format, if multisample { SCENE_SAMPLES } else { 1 })
+}
+
+struct Layouts<'a> {
+    frame: &'a wgpu::BindGroupLayout,
+    shading: &'a wgpu::BindGroupLayout,
+    present: &'a wgpu::BindGroupLayout,
+}
+
+fn create_pipelines(
+    device: &wgpu::Device,
+    layouts: &Layouts,
+    output_format: wgpu::TextureFormat,
+    hdr_format: wgpu::TextureFormat,
+    samples: u32,
+) -> Pipelines {
+    let module = |label: &str, body: &str| {
+        let source = format!("{}{}{}", shader_constants(), include_str!("../shaders/common.wgsl"), body);
+        device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(label),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        })
+    };
+    let paper_module = module("paper", include_str!("../shaders/paper.wgsl"));
+    let hall_module = module("hall", include_str!("../shaders/hall.wgsl"));
+    let lines_module = module("lines", include_str!("../shaders/lines.wgsl"));
+    let present_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("present"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/present.wgsl").into()),
+    });
+
+    let layout = |label: &str, groups: &[Option<&wgpu::BindGroupLayout>]| {
+        device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some(label),
+            bind_group_layouts: groups,
+            immediate_size: 0,
+        })
+    };
+    let frame_only = layout("frame only", &[Some(layouts.frame)]);
+    let scene = layout("scene", &[Some(layouts.frame), Some(layouts.shading)]);
+    let present = layout("present", &[Some(layouts.present)]);
+
+    let paper_buffer = wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<PaperVertex>() as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &PaperVertex::ATTRIBUTES,
+    };
+    let hall_buffer = wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<HallVertex>() as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &HallVertex::ATTRIBUTES,
+    };
+    let line_buffer = wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<LineInstance>() as u64,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: &LineInstance::ATTRIBUTES,
+    };
+    let scene_depth = |write: bool, compare: wgpu::CompareFunction| wgpu::DepthStencilState {
+        format: DEPTH_FORMAT,
+        depth_write_enabled: Some(write),
+        depth_compare: Some(compare),
+        stencil: wgpu::StencilState::default(),
+        bias: wgpu::DepthBiasState::default(),
+    };
+
+    let pipeline = |spec: PipelineSpec| {
+        let buffers: Vec<Option<wgpu::VertexBufferLayout>> = spec.buffer.into_iter().map(Some).collect();
+        let targets: Vec<Option<wgpu::ColorTargetState>> = spec.target.into_iter().map(|f| Some(f.into())).collect();
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(spec.label),
+            layout: Some(spec.layout),
+            vertex: wgpu::VertexState {
+                module: spec.module,
+                entry_point: Some(spec.vertex_entry),
+                compilation_options: Default::default(),
+                buffers: &buffers,
+            },
+            primitive: wgpu::PrimitiveState { cull_mode: spec.cull, ..Default::default() },
+            depth_stencil: spec.depth,
+            multisample: wgpu::MultisampleState { count: spec.samples, ..Default::default() },
+            fragment: spec.target.map(|_| wgpu::FragmentState {
+                module: spec.module,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &targets,
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    };
+
+    Pipelines {
+        paper_shadow: pipeline(PipelineSpec {
+            label: "paper shadow",
+            layout: &frame_only,
+            module: &paper_module,
+            vertex_entry: "vs_shadow",
+            buffer: Some(paper_buffer.clone()),
+            target: None,
+            depth: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: wgpu::StencilState::default(),
+                // Slope bias keeps the paper from shadowing itself where it
+                // lies at a grazing angle to the light.
+                bias: wgpu::DepthBiasState { constant: 0, slope_scale: 1.5, clamp: 0.0 },
+            }),
+            samples: 1,
+            // Both faces cast, so thin edges do not leak light.
+            cull: None,
+        }),
+        hall: pipeline(PipelineSpec {
+            label: "hall",
+            layout: &scene,
+            module: &hall_module,
+            vertex_entry: "vs_main",
+            buffer: Some(hall_buffer),
+            target: Some(hdr_format),
+            depth: Some(scene_depth(true, wgpu::CompareFunction::Greater)),
+            samples,
+            cull: Some(wgpu::Face::Back),
+        }),
+        paper: pipeline(PipelineSpec {
+            label: "paper",
+            layout: &scene,
+            module: &paper_module,
+            vertex_entry: "vs_main",
+            buffer: Some(paper_buffer),
+            target: Some(hdr_format),
+            depth: Some(scene_depth(true, wgpu::CompareFunction::Greater)),
+            samples,
+            cull: Some(wgpu::Face::Back),
+        }),
+        lines: pipeline(PipelineSpec {
+            label: "overlay lines",
+            layout: &frame_only,
+            module: &lines_module,
+            vertex_entry: "vs_main",
+            buffer: Some(line_buffer),
+            target: Some(hdr_format),
+            depth: Some(scene_depth(false, wgpu::CompareFunction::GreaterEqual)),
+            samples,
+            cull: None,
+        }),
+        present: pipeline(PipelineSpec {
+            label: "present",
+            layout: &present,
+            module: &present_module,
+            vertex_entry: "vs_main",
+            buffer: None,
+            target: Some(output_format),
+            depth: None,
+            samples: 1,
+            cull: None,
+        }),
+    }
+}
+
+struct PipelineSpec<'a> {
+    label: &'a str,
+    layout: &'a wgpu::PipelineLayout,
+    module: &'a wgpu::ShaderModule,
+    vertex_entry: &'a str,
+    buffer: Option<wgpu::VertexBufferLayout<'a>>,
+    /// Colour format, or `None` for a depth-only pipeline.
+    target: Option<wgpu::TextureFormat>,
+    depth: Option<wgpu::DepthStencilState>,
+    samples: u32,
+    cull: Option<wgpu::Face>,
+}
