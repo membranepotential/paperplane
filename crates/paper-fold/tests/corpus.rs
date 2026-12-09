@@ -3,12 +3,6 @@
 //! checked against its entry in `tests/corpus/manifest.ron`. A program must
 //! never make the engine panic; one that cannot be built must be refused
 //! with the error its entry names.
-//!
-//! An entry with a `defect` names a known defect of the engine that makes
-//! the program fail its (correct) expectation today. Such entries are
-//! reported as known failures and do not fail the test. Once the defect is
-//! fixed and the program meets its expectation, the test fails until the
-//! `defect` field is removed, so the manifest stays true.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -36,12 +30,9 @@ struct Entry {
     file: String,
     about: String,
     expect: Expectation,
-    #[serde(default)]
-    defect: Option<Defect>,
 }
 
-/// What a program must do. For a program that hits a known defect, this is
-/// the correct behaviour, not today's.
+/// What a program must do.
 #[derive(Debug, Clone, Deserialize)]
 enum Expectation {
     /// Folds and shapes without error.
@@ -61,27 +52,6 @@ enum Expectation {
     FoldFails { step: usize, error: ExpectedFoldError },
     /// The program folds, but the shape is refused.
     ShapeFails(ExpectedShapeError),
-}
-
-/// Known defects of the engine (2026-12), each fixed in its own workstream.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-enum Defect {
-    /// Opening two folds at once is refused as a collision although the
-    /// opened flaps do not touch: each flap is checked against the other one
-    /// as if that stayed in place.
-    HingesCollideWithEachOther,
-    /// A bend is never checked for collisions, so it can pass through paper.
-    BendNotChecked,
-    /// A fold whose crease no later fold crosses is refused as locked when
-    /// a later fold moved its flap together with the paper it hinges on.
-    FalseLock,
-    /// `EdgeOnto` picks one of the two bisectors from the order of the two
-    /// moving points, so the same edge in the other order folds elsewhere.
-    EdgeOntoPointOrder,
-    /// A fold line along the packet's outline is refused as
-    /// `LineMissesPaper`, even when the chosen flaps lie on one side of it
-    /// and the rest on the other, as when a fold is opened again.
-    FoldAlongOutline,
 }
 
 /// What [`parse_program`] finds wrong with a text.
@@ -249,15 +219,9 @@ fn every_program_meets_its_expectation() {
     println!("{:<52} result", "program");
     for (entry, outcome) in entries.iter().zip(outcomes) {
         let outcome = outcome.unwrap_or_else(|| Err(format!("did not finish within {} s", TIME_BUDGET.as_secs())));
-        let line = match (outcome, entry.defect) {
-            (Ok(()), None) => "ok".to_string(),
-            (Err(why), None) => {
-                problems.push(format!("{}: {why}", entry.file));
-                format!("FAILED: {why}")
-            }
-            (Err(why), Some(defect)) => format!("known failure ({defect:?}): {why}"),
-            (Ok(()), Some(defect)) => {
-                let why = format!("meets its expectation, so {defect:?} no longer shows: remove the defect field");
+        let line = match outcome {
+            Ok(()) => "ok".to_string(),
+            Err(why) => {
                 problems.push(format!("{}: {why}", entry.file));
                 format!("FAILED: {why}")
             }

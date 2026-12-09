@@ -24,8 +24,10 @@ pub enum LineSpec {
     Through(PaperPoint, PaperPoint),
     /// The fold that puts `moving` onto `target`.
     PointOnto { moving: PaperPoint, target: PaperPoint },
-    /// The fold that puts the edge through the `moving` points onto the edge
-    /// through the `target` points.
+    /// The fold that puts the edge between the `moving` points onto the line
+    /// of the edge between the `target` points, on the part of that line
+    /// where the target edge lies. The order of the two points of an edge
+    /// does not matter.
     EdgeOnto { moving: (PaperPoint, PaperPoint), target: (PaperPoint, PaperPoint) },
     /// A line drawn freely, in packet coordinates.
     Free { point: DVec2, direction: Angle },

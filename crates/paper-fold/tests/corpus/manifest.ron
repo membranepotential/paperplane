@@ -10,9 +10,6 @@
 //   program, or a number in it is out of range.
 // - `FoldFails`: the fold refuses the step with this index and this error.
 // - `ShapeFails`: the program folds, the shape is refused with this error.
-//
-// `defect` names a known defect of the engine that makes the program fail
-// its expectation today; the test reports it as a known failure.
 [
     (
         file: "presets/classic_dart.ron",
@@ -278,7 +275,6 @@
         file: "tests/corpus/edge_onto_reversed_points.ron",
         about: "The classic dart with each EdgeOnto's moving points swapped.",
         expect: Builds(folds: 7, symmetric: true, centre_of_mass: (0.51, 0.57)),
-        defect: Some(EdgeOntoPointOrder),
     ),
     (
         file: "tests/corpus/refuse_sheet_width_zero.ron",

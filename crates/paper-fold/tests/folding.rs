@@ -83,6 +83,31 @@ fn edge_onto_lays_the_top_edge_on_the_centre_line() {
 }
 
 #[test]
+fn edge_onto_does_not_depend_on_the_order_of_the_points() {
+    let packet = Packet::unfolded(Paper::A4_80).unwrap();
+    let (nose, corner, tail) = (at(W / 2.0, H), at(0.0, H), at(W / 2.0, 0.0));
+    let expected = resolve_line(&packet, &LineSpec::EdgeOnto { moving: (nose, corner), target: (nose, tail) }).unwrap();
+    for (moving, target) in
+        [((corner, nose), (nose, tail)), ((nose, corner), (tail, nose)), ((corner, nose), (tail, nose))]
+    {
+        let line = resolve_line(&packet, &LineSpec::EdgeOnto { moving, target }).unwrap();
+        assert!(line.point().distance(expected.point()) < 1e-12 && line.dir().distance(expected.dir()) < 1e-12);
+    }
+    // The edges need not touch: the left half of the top edge onto the
+    // lower part of the right side. The lines cross in the top right corner.
+    let spec = LineSpec::EdgeOnto { moving: (at(0.0, H), at(0.05, H)), target: (at(W, 0.0), at(W, 0.1)) };
+    let line = resolve_line(&packet, &spec).unwrap();
+    // The fold runs through the corner at 45°, and the top edge lands on
+    // the right side below the corner, where the target edge lies.
+    assert!(line.signed_distance(DVec2::new(W, H)).abs() < 1e-12);
+    assert!(line.reflect(DVec2::new(0.0, H)).distance(DVec2::new(W, H - W)) < 1e-12);
+    assert_eq!(line.side(DVec2::new(0.0, H)), Side::Left);
+    // An edge with its middle on the crossing could be laid either way.
+    let across = LineSpec::EdgeOnto { moving: (at(0.0, 0.1), at(W, 0.1)), target: (at(W / 2.0, 0.0), at(W / 2.0, H)) };
+    assert_eq!(resolve_line(&packet, &across), Err(FoldError::LineUndefined));
+}
+
+#[test]
 fn edge_onto_a_parallel_edge_folds_halfway() {
     let packet = Packet::unfolded(Paper::A4_80).unwrap();
     let spec = LineSpec::EdgeOnto { moving: (at(0.0, 0.0), at(W, 0.0)), target: (at(0.0, H), at(W, H)) };

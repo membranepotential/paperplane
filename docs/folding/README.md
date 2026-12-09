@@ -122,6 +122,7 @@ pub enum LineSpec {
 
 - A landmark is a **point on the paper**, not a position on the packet. "The top left corner of the sheet" stays the same point however the paper was folded before. The packet knows where each paper point currently lies.
 - Every construction yields a directed line. The paper on its **left** is the part that moves. `PointOnto` and `EdgeOnto` orient the line so that the `moving` point or edge is on the left.
+- `EdgeOnto` chooses its line by geometry (changed 2026-12-09: the first version chose by the order of the two `moving` points, so the same edge written the other way round folded elsewhere or not at all). Two edges whose lines cross can be laid on each other along two lines, the two bisectors of the crossing. One lays the moving edge on the part of the target line where the target edge lies, the other on the far side of the crossing. `EdgeOnto` takes the first. It compares the middles of the two edges, so the order of the points of an edge does not matter. An edge whose middle lies on the crossing fits both ways and is refused as `LineUndefined`. Parallel edges fold along the line halfway between them.
 - These constructions are the first [Huzita–Justin axioms](../research/03-folding.md). The preset planes use them, and the snapping in the fold screen uses the same code: it offers the corners of all facets as landmarks.
 
 ## The packet
