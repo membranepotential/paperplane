@@ -12,17 +12,6 @@ targets = [
 ]
 all-features = true
 
-[advisories]
-# serde_json 1.0.154: three advisories, all in parsing (fixed in 1.0.157,
-# released 2026-12-07). The program only writes JSON (the FOLD export); the
-# tests parse that output again. Upgrade on 2026-12-14, when 1.0.157 is seven
-# days old, and delete these entries.
-ignore = [
-    { id = "RUSTSEC-2026-0649", reason = "RawValue is not used" },
-    { id = "RUSTSEC-2026-0650", reason = "no JSON from outside is parsed" },
-    { id = "RUSTSEC-2026-0659", reason = "no JSON from outside is parsed" },
-]
-
 [licenses]
 # Licences that allow distributing a closed, commercial build.
 # A crate that offers several licences passes if one of them is listed.
