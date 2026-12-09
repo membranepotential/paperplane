@@ -35,10 +35,14 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 
 ## Next
 
-- Fix the three contracts for M2 step 2 (stiffness report, flight class and balance values, screen entry points), then run D, E, F, G, H (see `docs/ROADMAP.md`).
-- `paper-geom` clean-up found while writing its README: `ConvexPolygon::rect` and the unit constructors panic on bad input, three different tolerances are in use, `Split` has public fields. Fix in the main session when no agent depends on it.
-- CI (`.github/workflows/ci.yml`) has never run: the repository has no GitHub remote yet. Check the first run when it has one.
-- M3: test and polish waves. Test without windows wherever possible.
+Order set by the owner on 2026-12-09: depth before features. Every merged part gets a review and a fix round before new scope starts.
+
+1. Flight model: fix what the physics review finds (flat darts turn away from their direction of flight, fluttering sheets glide too well, speed with many panels). Target: `crates/paper-flight/tests/corpus_flights.rs` with empty lists of known failures.
+2. Fold core (A2) and app shell follow-up (S2): verify, review, merge, fix.
+3. The two screens the core loop needs: fold screen (D) and throw screen (E). Then tuning and flight classes (F).
+4. Bug hunts on what exists (M3 wave 2): fold fuzz, corpus sweeps, headless app runs, browser profiles, code review per crate.
+5. Deferred until the core is good: designed plane gallery (V), stiffness check (H), `paper-geom` clean-up (panicking constructors, three tolerances, `Split` public fields) when no agent depends on it.
+- CI (`.github/workflows/ci.yml`) has never run: the repository has no GitHub remote yet.
 
 ## Open questions
 
