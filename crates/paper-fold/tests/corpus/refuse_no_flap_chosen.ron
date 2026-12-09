@@ -1,0 +1,27 @@
+// Refused on purpose: an empty choice of flaps. Expected: NoFlapChosen at
+// step 1. Paper: A4, 80 g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Fold the left half over the right along the centre line.
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.05))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 1: Name no flap at all.
+        Fold(
+            line: Through(((0.15, 0.2)), ((0.15, 0.0))),
+            direction: Valley,
+            flaps: Only([]),
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

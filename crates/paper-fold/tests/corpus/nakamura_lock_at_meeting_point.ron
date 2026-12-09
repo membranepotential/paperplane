@@ -1,0 +1,67 @@
+// Refused, and correctly so: the Nakamura lock with its lock fold where the
+// instructions put it, right below the point where the corners meet. In a
+// flat packet the tip there lies under the corner flaps, so folding it up
+// would pass through them. Expected: Blocked at step 7. The preset
+// nakamura_lock moves this fold 7.7 mm lower. Paper: A4, 80 g/m², portrait;
+// the nose is the top edge.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Crease the centre line.
+        Crease(Through(((0.105, 0.0)), ((0.105, 0.297)))),
+        // 1: Fold the top left corner to the centre line.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.0, 0.297))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 2: Fold the top right corner to the centre line.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.21, 0.297))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 3: Fold the point down along the line where the corner flaps meet
+        // the sides.
+        Fold(
+            line: Through(((0.0, 0.192)), ((0.21, 0.192))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 4: Crease a mark 30 mm above the tip.
+        Crease(Through(((0.0, 0.117)), ((0.21, 0.117)))),
+        // 5: Fold the top left corner of the packet onto the mark.
+        Fold(
+            line: PointOnto(moving: ((0.0, 0.192)), target: ((0.105, 0.117))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 6: The same with the top right corner.
+        Fold(
+            line: PointOnto(moving: ((0.21, 0.192)), target: ((0.105, 0.117))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 7: Fold the tip up over the corner flaps, along the mark. Flap 1 is
+        // the tip.
+        Fold(
+            line: Through(((0.15, 0.117)), ((0.06, 0.117))),
+            direction: Valley,
+            flaps: Only([1]),
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

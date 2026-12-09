@@ -1,0 +1,28 @@
+// Test program: the sheet folded in half across, with a hinge at 180°, which
+// keeps the fold pressed flat. Paper: A4, 80 g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Lay the bottom edge on the top edge: the fold runs halfway, at y
+        // = 0.1485.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.0, 0.0)), ((0.21, 0.0))),
+                target: (((0.0, 0.297)), ((0.21, 0.297))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // 180° leaves the fold as it is.
+        hinges: [
+            (step: 0, angle: 180.0),
+        ],
+        bends: [],
+    ),
+)

@@ -1,0 +1,29 @@
+// Refused on purpose: after the sheet is folded in half, the lower layer
+// cannot come up through the upper one. Expected: Blocked by facet 1 (the
+// upper layer) at step 1. Paper: A4, 80 g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Fold the left half over the right along the centre line.
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.05))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 1: Fold the lower layer's edge up, 45 mm from the centre fold. Flap
+        // 1 is the lower layer.
+        Fold(
+            line: Through(((0.15, 0.2)), ((0.15, 0.0))),
+            direction: Valley,
+            flaps: Only([1]),
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

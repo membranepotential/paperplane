@@ -1,0 +1,32 @@
+// Known defect: a bend that lifts the lower layer of a folded sheet up
+// through the upper layer. Bends are not checked for collisions, so it is
+// accepted. Correct: refused like the same fold would be, Blocked by facet 1
+// (the upper layer). Paper: A4, 80 g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Fold the left half over the right along the centre line.
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.05))),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // Bend 20 mm of the lower layer's open edge up by 30°. Flap 1 is the
+        // lower layer.
+        hinges: [],
+        bends: [
+            (
+                line: Through(((0.19, 0.2)), ((0.19, 0.0))),
+                direction: Valley,
+                angle: 30.0,
+                flaps: Only([1]),
+            ),
+        ],
+    ),
+)

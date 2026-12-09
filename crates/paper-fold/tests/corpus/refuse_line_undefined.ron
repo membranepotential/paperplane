@@ -1,0 +1,21 @@
+// Refused on purpose: the fold line is given by one point twice. Expected:
+// LineUndefined at step 0. Paper: A4, 80 g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Both points are the same, so they define no line.
+        Fold(
+            line: Through(((0.1, 0.1)), ((0.1, 0.1))),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)
