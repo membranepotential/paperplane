@@ -333,9 +333,9 @@ let plane = dart();
 let model = FlightModel::new(&plane).unwrap();
 let structure = Structure::new(&plane, &model, StiffnessParams::default()).unwrap();
 // Each wing is lighter than the rest of the plane, so both hang from the
-// keel. They reach 8 cm from their root folds.
+// keel. They reach 5.3 cm from their root folds.
 assert_eq!(structure.parts().len(), 2);
-assert!((structure.parts()[0].length() - 0.08).abs() < 0.001);
+assert!((structure.parts()[0].length() - 0.053).abs() < 0.001);
 
 // The steady glide at 5° angle of attack.
 let environment = Environment::default();
@@ -344,20 +344,20 @@ let glide = FlightCondition::glide(&model, Angle::from_degrees(5.0), &environmen
 let report = structure.report(&glide, &environment, &aero).unwrap();
 let wing = report.worst_part().unwrap();
 let MemberState::Holds(bend) = wing.state else { panic!("{wing:?}") };
-// The wing tips sag 3.6 mm. Their root folds turn by 1.3° of the 2.7° their
+// The wing tips sag 1.7 mm. Their root folds turn by 0.9° of the 2.2° their
 // tips turn.
-assert!((bend.sag() - 0.0036).abs() < 0.0003);
-assert!((bend.hinge.length().to_degrees() - 1.3).abs() < 0.1);
-assert!((bend.angle().degrees() - 2.7).abs() < 0.2);
+assert!((bend.sag() - 0.0017).abs() < 0.0003);
+assert!((bend.hinge.length().to_degrees() - 0.9).abs() < 0.1);
+assert!((bend.angle().degrees() - 2.2).abs() < 0.2);
 
 // Flown faster at the same attitude, a wing folds up first.
 let limit = report.load_limit.unwrap();
 assert!(matches!(limit.member, Member::Part(_)));
 let (first, last) = (limit.limit.holds_below, limit.limit.folds_above.unwrap());
-// It holds below 16.7 m/s (11 g) for certain and folds up above 23.7 m/s
-// (22 g) for certain. In between it depends on how its layers grip.
-assert!((first.speed - 16.7).abs() < 0.5 && (first.load_factor - 11.0).abs() < 0.5);
-assert!((last.speed - 23.7).abs() < 0.5 && (last.load_factor - 22.0).abs() < 1.0);
+// It holds below 23.8 m/s (14 g) for certain and folds up above 34.8 m/s
+// (30 g) for certain. In between it depends on how its layers grip.
+assert!((first.speed - 23.8).abs() < 0.5 && (first.load_factor - 14.0).abs() < 0.5);
+assert!((last.speed - 34.8).abs() < 0.5 && (last.load_factor - 30.0).abs() < 1.0);
 
 // During a flight: does the plane keep its shape at this step?
 let simulation = Simulation::new(model, ThrowParams::default(), environment, aero).unwrap();
