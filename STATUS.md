@@ -12,6 +12,8 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - A2: Fold core follow-up — `crates/paper-fold/`, `docs/folding/README.md` — Fable agent in a worktree — review findings (bends pass through paper, false collision refusals, panics on bad files, panel count explosion), more presets, fuzz test — next: verify, review, merge.
 - S2: App shell follow-up — `crates/paper-app/`, `web-tests/` — agent in a worktree — fixes the review findings (safe-area insets applied twice, keyboard zoom breaks the layout, stale errors, panics on bad arguments) and widens the screen contract so that the fold screen, throw screen and gallery can be written in parallel without editing shared files — next: verify, merge, then start D, E, V.
 - G: Look — `crates/paper-render/` — agent in a worktree — paper material, shadows, cutting mat for the Fold step, hall details, and the open findings of the renderer review (listed in the roadmap) — next: approve the look from screenshots, merge.
+- H: Stiffness check — `crates/paper-flight/src/structure/` and its test file — agent in a worktree — step 1 of D17 as a static calculation that works for any folded shape; the flight ending "folded up in the air" is wired in later — next: verify, review, merge.
+- Research: release on Steam — one agent, writes `docs/research/10-steam-release.md` — Steamworks terms and costs, Rust bindings, Steam Deck, sound and controller libraries, what a web build next to a Steam build means — next: check, commit, turn into roadmap items.
 - READMEs — every crate gets a README (rule in `CLAUDE.md`); done for `paper-geom`, `paper-render`, `paper-app`, `web-tests`; B2 and A2 write the remaining three.
 
 ## Done
@@ -41,7 +43,8 @@ Order set by the owner on 2026-12-09: depth before features. Every merged part g
 2. Fold core (A2) and app shell follow-up (S2): verify, review, merge, fix.
 3. The two screens the core loop needs: fold screen (D) and throw screen (E). Then tuning and flight classes (F).
 4. Bug hunts on what exists (M3 wave 2): fold fuzz, corpus sweeps, headless app runs, browser profiles, code review per crate.
-5. Deferred until the core is good: designed plane gallery (V), stiffness check (H), `paper-geom` clean-up (panicking constructors, three tolerances, `Split` public fields) when no agent depends on it.
+5. In parallel when there is capacity (owner, 2026-12-09: phase 1, not deferred): plane gallery (V, after S2 and A2), the Steam items after the research note. Only the story mode waits until the sandbox is tested.
+6. `paper-geom` clean-up (panicking constructors, three tolerances, `Split` public fields) when no agent depends on it.
 - CI (`.github/workflows/ci.yml`) has never run: the repository has no GitHub remote yet.
 
 ## Open questions
