@@ -4,6 +4,7 @@
 
 import package::constants::{
     EXPOSURE,
+    HALL_BAY,
     HALL_END,
     HALL_HALF_WIDTH,
     HALL_RIDGE_HEIGHT,
@@ -19,7 +20,9 @@ import package::constants::{
     MAT_CENTRE_X,
     MAT_CENTRE_Z,
     MAT_HALF_X,
-    MAT_HALF_Z
+    MAT_HALF_Z,
+    SKYLIGHT_HALF_WIDTH,
+    SKYLIGHT_MARGIN
 };
 import package::frame::frame;
 import package::light::{
@@ -75,7 +78,11 @@ const WALNUT: vec3<f32> = vec3<f32>(0.075, 0.045, 0.028);
 const MAPLE: vec3<f32> = vec3<f32>(0.66, 0.54, 0.37);
 // Half the width of the lane that the distance marks span.
 const LANE_HALF_WIDTH: f32 = 3.0;
-const SPRUCE: vec3<f32> = vec3<f32>(0.55, 0.40, 0.25);
+// Walls and roof boards painted in the interface's cool, pale tones (D18:
+// the grid's grey-green and the paper's white, darkened), so the warm floor
+// and the glulam arches stand out against them.
+const WALL_PAINT: vec3<f32> = vec3<f32>(0.44, 0.50, 0.41);
+const ROOF_PAINT: vec3<f32> = vec3<f32>(0.61, 0.63, 0.575);
 const GLULAM: vec3<f32> = vec3<f32>(0.50, 0.32, 0.16);
 const PLASTER: vec3<f32> = vec3<f32>(0.62, 0.58, 0.52);
 const BIRCH: vec3<f32> = vec3<f32>(0.56, 0.42, 0.27);
@@ -304,6 +311,30 @@ fn glazing(u: f32, v: f32, spacing: vec2<f32>, blur: vec2<f32>) -> vec3<f32> {
     return mix(SKY, vec3<f32>(0.05, 0.04, 0.035), bars);
 }
 
+// How much brighter the floor is where sunlight through a skylight lands.
+const SUNLIT_PATCH: f32 = 0.8;
+// Width of the soft edge of such a patch, in metres: the sun's disc seen
+// through a skylight 15 m up.
+const PATCH_EDGE: f32 = 0.6;
+
+// 1 where the sun shines through a skylight onto `world`, 0 where the roof
+// between them is closed: soft bright patches on the floor, one per bay,
+// beside the lane on the side away from the sun.
+fn skylight_patch(world: vec3<f32>) -> f32 {
+    let sun = frame.sun_direction.xyz;
+    let roof = world + sun * ((HALL_RIDGE_HEIGHT - world.y) / sun.y);
+    let across = 1.0 - smoothstep(
+            SKYLIGHT_HALF_WIDTH - PATCH_EDGE,
+            SKYLIGHT_HALF_WIDTH + PATCH_EDGE,
+            abs(roof.z),
+        );
+    let in_bay = roof.x - HALL_START - HALL_BAY * floor((roof.x - HALL_START) / HALL_BAY);
+    let from_arch = min(in_bay, HALL_BAY - in_bay);
+    let along = smoothstep(SKYLIGHT_MARGIN - PATCH_EDGE, SKYLIGHT_MARGIN + PATCH_EDGE, from_arch);
+    let under_roof = step(HALL_START, roof.x) * step(roof.x, HALL_END);
+    return across * along * under_roof;
+}
+
 // Stand-in for ambient occlusion where the floor meets the walls.
 fn corner_shade(world: vec3<f32>) -> f32 {
     let to_wall = HALL_HALF_WIDTH - abs(world.z);
@@ -333,10 +364,10 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             shine = 1.0;
         }
         case MATERIAL_WALL {
-            albedo = boards(along, across, 0.18, SPRUCE * 0.9, along_blur, across_blur);
+            albedo = boards(along, across, 0.18, WALL_PAINT, along_blur, across_blur);
         }
         case MATERIAL_CEILING {
-            albedo = boards(along, across, 0.12, SPRUCE, along_blur, across_blur);
+            albedo = boards(along, across, 0.12, ROOF_PAINT, along_blur, across_blur);
             // Rafters across the boards, between the arches.
             let rafter = grid_line(in.world.x, 1.5, 0.12, blur.x);
             albedo = mix(albedo, GLULAM * 0.8, rafter);
@@ -368,11 +399,11 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         }
         case MATERIAL_WINDOW {
             albedo = vec3<f32>(0.0);
-            // Dimmer than the sky through the skylights, so the far end
-            // does not glare behind the panels.
-            emitted = glazing(in.world.z, in.world.y, vec2<f32>(1.8, 2.2), blur.zy) * 0.45;
+            // Much dimmer than the sky through the skylights, so the far
+            // end shows a pale blue sky and does not glare.
+            emitted = glazing(in.world.z, in.world.y, vec2<f32>(1.8, 2.2), blur.zy) * 0.22;
         }
-        default { albedo = boards(along, across, 0.2, SPRUCE * 0.85, along_blur, across_blur); }
+        default { albedo = boards(along, across, 0.2, WALL_PAINT, along_blur, across_blur); }
     }
 
     let sun = frame.sun_direction.xyz;
@@ -384,6 +415,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let plane_shadow = sun_visibility(in.world + normal * 2.0 * frame.shadow.y, in.clip.xy);
         let hall_shadow = hall_visibility(in.world + normal * 1.5 * hall_texel(), in.clip.xy);
         direct = SUN_COLOUR * n_dot_l * plane_shadow * hall_shadow;
+        if material == MATERIAL_FLOOR {
+            direct = direct * (1.0 + SUNLIT_PATCH * skylight_patch(in.world));
+        }
     }
     let indirect = (ambient(normal) + skylight(in.world, normal)) * corner_shade(in.world)
         + lamp_light(in.world, normal);
