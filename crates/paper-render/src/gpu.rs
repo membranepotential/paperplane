@@ -69,6 +69,13 @@ impl Gpu {
         self.adapter.get_info()
     }
 
+    /// The largest width or height of a texture the device supports, in
+    /// pixels: at least 2048 under WebGL2, often 8192 or 16384. A
+    /// [`SceneTexture`](crate::SceneTexture) is never larger.
+    pub fn max_texture_side(&self) -> u32 {
+        self.device.limits().max_texture_dimension_2d
+    }
+
     pub(crate) fn adapter(&self) -> &wgpu::Adapter {
         &self.adapter
     }

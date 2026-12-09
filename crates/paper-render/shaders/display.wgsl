@@ -62,6 +62,14 @@ fn pbr_neutral_inverse(shown: vec3<f32>) -> vec3<f32> {
     return colour + offset;
 }
 
+// The sRGB curve, for an output that does not apply it on write.
+fn srgb_encode(linear: vec3<f32>) -> vec3<f32> {
+    let c = clamp(linear, vec3<f32>(0.0), vec3<f32>(1.0));
+    let low = c * 12.92;
+    let high = 1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - 0.055;
+    return select(high, low, c <= vec3<f32>(0.0031308));
+}
+
 // The darkening toward the corners; `uv` runs from 0 to 1 across the
 // picture.
 fn vignette(uv: vec2<f32>) -> f32 {

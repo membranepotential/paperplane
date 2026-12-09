@@ -1,8 +1,10 @@
 // The paper: matt, warm white, with fibre grain in paper coordinates, crease
 // lines that tell valley from mountain, darkening beside the edge of a layer
 // lying on another, and light that shines through thin parts of the sheet.
+// Also the ghost: a translucent copy of a plane in the interface's colours.
 
 import package::constants::{EXPOSURE, SURFACE_BACK, SURFACE_RIM};
+import package::display::{pbr_neutral_inverse, vignette};
 import package::frame::frame;
 import package::light::{
     SUN_COLOUR,
@@ -46,8 +48,9 @@ const BACK_TINT: vec3<f32> = vec3<f32>(0.80, 0.80, 0.775);
 // The cut edge: denser and a little darker than the faces.
 const RIM_TINT: vec3<f32> = vec3<f32>(0.70, 0.67, 0.61);
 // How far light wraps around the terminator, imitating light that scatters
-// inside the paper.
-const WRAP: f32 = 0.2;
+// inside the paper. Small, so that faces at different angles to the sun
+// read as different faces.
+const WRAP: f32 = 0.05;
 // Share of the light from behind that comes through one sheet, and the share
 // each further layer lets through. Copy paper of 80 g/m² passes about a
 // third of the light.
@@ -55,8 +58,19 @@ const THROUGH: f32 = 0.32;
 const TRANSMIT: f32 = 0.3;
 // Width of the line along a crease, in metres.
 const CREASE_WIDTH: f32 = 0.0009;
-// Reach of the shade inside a fold that is nearly closed, in metres.
-const CREVICE_REACH: f32 = 0.018;
+// Reach of the shade inside a fold that is nearly closed, in metres: deep
+// enough to darken the inner faces of a dart's keel.
+const CREVICE_REACH: f32 = 0.045;
+// Darkness at the edge of a layer lying on a face, and inside a closed fold.
+const STEP_SHADE: f32 = 0.6;
+const CREVICE_SHADE: f32 = 0.5;
+// The ghost: the width of its outline on each side of an edge in pixels,
+// and how much the light shades its faces.
+const GHOST_OUTLINE: f32 = 1.0;
+const GHOST_SHADING: f32 = 0.15;
+// The ghost sits this fraction of its distance in front of where it is, so
+// that it shows over paper it lies on.
+const GHOST_LIFT: f32 = 0.002;
 
 @vertex
 fn vs_main(in: VertexIn) -> VertexOut {
@@ -65,6 +79,24 @@ fn vs_main(in: VertexIn) -> VertexOut {
     out.clip = frame.view_proj * world;
     out.world = world.xyz;
     out.normal = (frame.plane_model * vec4<f32>(in.normal, 0.0)).xyz;
+    out.paper = in.paper;
+    out.edge_distance = in.edge_distance;
+    out.crease = in.crease;
+    out.bend = in.bend;
+    out.layers = in.layers;
+    out.covered = in.covered;
+    out.surface = in.surface;
+    return out;
+}
+
+@vertex
+fn vs_ghost(in: VertexIn) -> VertexOut {
+    let world = frame.ghost_model * vec4<f32>(in.position, 1.0);
+    let clip = frame.view_proj * world;
+    var out: VertexOut;
+    out.clip = vec4<f32>(clip.xy, clip.z * (1.0 + GHOST_LIFT), clip.w);
+    out.world = world.xyz;
+    out.normal = (frame.ghost_model * vec4<f32>(in.normal, 0.0)).xyz;
     out.paper = in.paper;
     out.edge_distance = in.edge_distance;
     out.crease = in.crease;
@@ -130,7 +162,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // Rims: a fine line where the faces of stacked layers meet.
     let seam_distance = min(in.edge_distance, 1.0 - in.edge_distance);
     let seam = is_rim * (1.0 - smoothstep(0.0, 0.2 + fwidth(in.edge_distance), seam_distance));
-    let occlusion = (1.0 - 0.45 * step_shade * step_shade) * (1.0 - 0.45 * crevice)
+    let occlusion = (1.0 - STEP_SHADE * step_shade * step_shade) * (1.0 - CREVICE_SHADE * crevice)
         * (1.0 - 0.3 * seam);
 
     let sun = frame.sun_direction.xyz;
@@ -148,4 +180,22 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         + (ambient(normal) + skylight(in.world, normal) + lamp_light(in.world, normal)) * occlusion;
     let colour = albedo * light;
     return vec4<f32>(apply_haze(colour, in.world) * EXPOSURE, 1.0);
+}
+
+// The ghost: its fill, a little darker where it faces away from the sun, with
+// the outline along every edge and fold and on the cut edges. Shown on
+// screen as given, like an overlay line.
+@fragment
+fn fs_ghost(in: VertexOut) -> @location(0) vec4<f32> {
+    let pixels = in.edge_distance / max(fwidth(in.edge_distance), 1e-9);
+    let is_rim = step(SURFACE_RIM - 0.5, in.surface);
+    let outline = max(is_rim, 1.0 - smoothstep(GHOST_OUTLINE - 0.5, GHOST_OUTLINE + 0.5, pixels));
+    let facing = abs(dot(normalize(in.normal), frame.sun_direction.xyz));
+    let fill = frame.ghost_fill.rgb * (1.0 - GHOST_SHADING * (1.0 - facing));
+    let colour = mix(fill, frame.ghost_outline.rgb, outline);
+    let uv = in.clip.xy * frame.viewport.zw;
+    return vec4<f32>(
+            pbr_neutral_inverse(colour) / vignette(uv),
+            mix(frame.ghost_fill.a, 1.0, outline),
+        );
 }

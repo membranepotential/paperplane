@@ -1,8 +1,9 @@
 // Tone mapping from the HDR scene to the output. The scene shaders have
-// applied the exposure already. The output view is sRGB, so the hardware
-// applies the sRGB curve on write.
+// applied the exposure already. A window's or an image's view is sRGB, so
+// the hardware applies the sRGB curve on write (`fs_main`); a scene texture
+// for egui is not, so `fs_encoded` applies it.
 
-import package::display::{pbr_neutral, vignette};
+import package::display::{pbr_neutral, srgb_encode, vignette};
 
 @group(0) @binding(0)
 var hdr: texture_2d<f32>;
@@ -25,11 +26,21 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOut {
     return out;
 }
 
-@fragment
-fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+// The tone-mapped colour, linear.
+fn shown(uv: vec2<f32>) -> vec3<f32> {
     // The scene may have fewer pixels than the output (the resolution cap);
     // the linear filter scales it up. At equal sizes it reads texel centres.
-    let colour = textureSampleLevel(hdr, hdr_sampler, in.uv, 0.0).rgb;
+    let colour = textureSampleLevel(hdr, hdr_sampler, uv, 0.0).rgb;
     // A soft vignette keeps the eye in the middle of the picture.
-    return vec4<f32>(pbr_neutral(max(colour * vignette(in.uv), vec3<f32>(0.0))), 1.0);
+    return pbr_neutral(max(colour * vignette(uv), vec3<f32>(0.0)));
+}
+
+@fragment
+fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(shown(in.uv), 1.0);
+}
+
+@fragment
+fn fs_encoded(in: VertexOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(srgb_encode(shown(in.uv)), 1.0);
 }

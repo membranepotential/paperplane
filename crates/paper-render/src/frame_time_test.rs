@@ -12,7 +12,8 @@ use std::time::Instant;
 use paper_fold::fixtures::dart;
 use paper_geom::{Angle, DVec3};
 
-use crate::{Camera, Exaggeration, Gpu, PlacedPlane, Pose, Renderer, Scene, UiFrame, ViewRect};
+use crate::renderer::{Encoding, Output};
+use crate::{Camera, Exaggeration, Gpu, PlacedPlane, Pose, Quality, Renderer, Scene, UiFrame, ViewRect};
 
 const FRAMES: u32 = 300;
 
@@ -34,12 +35,24 @@ fn measure(gpu: &Gpu, renderer: &mut Renderer, scene: &Scene, size: [u32; 2], pi
     let ui = UiFrame { primitives: Vec::new(), textures_delta: Default::default(), pixels_per_point };
     // Warm up: pipelines, targets and the paper mesh.
     for _ in 0..10 {
-        renderer.draw(gpu, scene, ViewRect::FULL, &view, size, Some(&ui));
+        renderer.draw(
+            gpu,
+            scene,
+            ViewRect::FULL,
+            Output { view: &view, size, encoding: Encoding::Hardware },
+            Some(&ui),
+        );
     }
     wait();
     let start = Instant::now();
     for _ in 0..FRAMES {
-        renderer.draw(gpu, scene, ViewRect::FULL, &view, size, Some(&ui));
+        renderer.draw(
+            gpu,
+            scene,
+            ViewRect::FULL,
+            Output { view: &view, size, encoding: Encoding::Hardware },
+            Some(&ui),
+        );
     }
     wait();
     start.elapsed().as_secs_f64() * 1000.0 / f64::from(FRAMES)
@@ -72,11 +85,15 @@ fn frame_time() {
         plane: Some(PlacedPlane { geometry: &geometry, pose: Pose::at(DVec3::new(0.0, 1.5, 0.25)), exaggeration }),
         overlay: &[],
     };
-    for (name, scene) in [("close", &close), ("hall", &hall)] {
-        // A desktop window, and a phone with 3 pixels per point.
-        for (size, pixels_per_point) in [([1280, 800], 1.0), ([1170, 2532], 3.0)] {
-            let ms = measure(&gpu, &mut renderer, scene, size, pixels_per_point);
-            println!("{name:>5} {}x{} at {pixels_per_point} px/pt: {ms:.2} ms per frame", size[0], size[1]);
+    for quality in [Quality::High, Quality::Low] {
+        renderer.set_quality(&gpu, quality);
+        for (name, scene) in [("close", &close), ("hall", &hall)] {
+            // A desktop window, and a phone with 3 pixels per point.
+            for (size, pixels_per_point) in [([1280, 800], 1.0), ([1170, 2532], 3.0)] {
+                let ms = measure(&gpu, &mut renderer, scene, size, pixels_per_point);
+                let [width, height] = size;
+                println!("{quality:?} {name:>5} {width}x{height} at {pixels_per_point} px/pt: {ms:.2} ms per frame");
+            }
         }
     }
 }

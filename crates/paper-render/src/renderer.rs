@@ -12,7 +12,9 @@ use paper_geom::{DVec2, DVec3};
 use crate::hall::{self, BENCH, HALL, HallVertex};
 use crate::mesh::{PaperMesh, PaperVertex, Stacking};
 use crate::shader::Shader;
-use crate::{Exaggeration, Gpu, OverlayLine, PlacedPlane, Scene, Setting, ViewRect, WindowSurface};
+use crate::{
+    Colour, Exaggeration, Ghost, Gpu, OverlayLine, PlacedPlane, Pose, Quality, Scene, Setting, ViewRect, WindowSurface,
+};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Side of the one depth texture that holds both shadow maps, in texels:
@@ -36,6 +38,14 @@ pub(crate) const SHADOW_DEPTH: f64 = 40.0;
 /// angle the skylights fill, seen from the floor.
 pub(crate) const SHADOW_SOFTNESS: f64 = 0.035;
 const SCENE_SAMPLES: u32 = 4;
+/// Render targets kept for this many output sizes, so that drawing scene
+/// textures between the frames of a window does not create targets anew
+/// each time: the window, a magnified view and the pictures of a gallery.
+const KEPT_TARGETS: usize = 3;
+/// The format of a [`SceneTexture`]: what egui-wgpu samples, holding colours
+/// with the sRGB curve applied. WebGL2 cannot view such a texture as sRGB,
+/// so the present pass applies the curve itself.
+const SCENE_TEXTURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// Scale from the scene's linear light to the range the tone mapper expects.
 /// The scene shaders apply it before they write, so that a target without
 /// float formats (8 bits per channel on some WebGL2 devices) clips only what
@@ -50,6 +60,50 @@ const CLEAR_COLOUR: wgpu::Color = wgpu::Color { r: 0.6, g: 0.57, b: 0.52, a: 1.0
 /// view sees them.
 pub(crate) fn sun_direction() -> DVec3 {
     DVec3::new(-0.8, 1.0, -0.6).normalize()
+}
+
+/// A picture of a scene that stays on the GPU, where egui shows it without
+/// reading it back: hand [`SceneTexture::id`] to an `egui::Image`. This is
+/// how the browser, where reading pixels back is asynchronous, gets pictures
+/// for a gallery, and how a magnified view of the scene is drawn in a panel.
+///
+/// [`Renderer::create_scene_texture`] makes one, [`Renderer::render_to_texture`]
+/// draws into it as often as needed, and [`Renderer::free_scene_texture`]
+/// frees it. The renderer that made it draws it; egui shows it only through
+/// that renderer.
+#[derive(Debug)]
+pub struct SceneTexture {
+    id: egui::TextureId,
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+}
+
+impl SceneTexture {
+    /// The id under which egui knows the picture.
+    pub fn id(&self) -> egui::TextureId {
+        self.id
+    }
+
+    /// Width and height in pixels.
+    pub fn size(&self) -> [u32; 2] {
+        [self.texture.width(), self.texture.height()]
+    }
+}
+
+/// How the present pass writes the output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Encoding {
+    /// The output is an sRGB view, which applies the sRGB curve on write.
+    Hardware,
+    /// The output is a [`SceneTexture`]; the shader applies the curve.
+    Shader,
+}
+
+/// Where a frame is drawn to.
+pub(crate) struct Output<'a> {
+    pub view: &'a wgpu::TextureView,
+    pub size: [u32; 2],
+    pub encoding: Encoding,
 }
 
 /// The egui output of one frame, drawn on top of the scene.
@@ -83,21 +137,25 @@ struct FrameUniform {
     plane_half: [f32; 4],
     /// The workbench's lamp: its position, and its strength (0 when off).
     lamp: [f32; 4],
+    /// The ghost's frame to world, its fill with the opacity, and its
+    /// outline.
+    ghost_model: [[f32; 4]; 4],
+    ghost_fill: [f32; 4],
+    ghost_outline: [f32; 4],
+    /// Set by [`Quality::uniform`].
+    quality: [f32; 4],
 }
 
 impl FrameUniform {
-    fn new(
-        scene: &Scene,
-        view_rect: ViewRect,
-        size: [u32; 2],
-        bounds: Option<Bounds>,
-        hall_shadow: &HallShadow,
-        setting: Setting,
-    ) -> Self {
+    /// For `scene` drawn by `renderer` at `size` pixels, after the renderer
+    /// has updated the plane's mesh.
+    fn new(renderer: &Renderer, scene: &Scene, view_rect: ViewRect, size: [u32; 2]) -> Self {
+        let Renderer { hall_shadow, setting, quality, .. } = renderer;
+        let ghost = renderer.ghost.as_ref();
+        let bounds = scene.plane.and(renderer.paper.as_ref()).and_then(|paper| paper.bounds);
         let [width, height] = size.map(f64::from);
-        let plane_model = scene.plane.map_or(DMat4::IDENTITY, |plane| {
-            DMat4::from_rotation_translation(plane.pose.rotation.normalize(), plane.pose.translation)
-        });
+        let model = |pose: Pose| DMat4::from_rotation_translation(pose.rotation.normalize(), pose.translation);
+        let plane_model = scene.plane.map_or(DMat4::IDENTITY, |plane| model(plane.pose));
         // The box around the plane in the world; without a plane, an empty
         // spot at the camera's target.
         let (centre, half) = match bounds {
@@ -127,7 +185,11 @@ impl FrameUniform {
             ],
             plane_centre: vector(centre),
             plane_half: vector(half),
-            lamp: BENCH.lamp.as_vec3().extend(if setting == Setting::Workbench { 1.0 } else { 0.0 }).to_array(),
+            lamp: BENCH.lamp.as_vec3().extend(if *setting == Setting::Workbench { 1.0 } else { 0.0 }).to_array(),
+            ghost_model: matrix(ghost.map_or(DMat4::IDENTITY, |ghost| model(ghost.pose))),
+            ghost_fill: ghost.map_or([0.0; 4], |ghost| ghost.fill),
+            ghost_outline: ghost.map_or([0.0; 4], |ghost| ghost.outline),
+            quality: quality.uniform(),
         }
     }
 }
@@ -271,6 +333,40 @@ struct PaperCache {
     bounds: Option<Bounds>,
 }
 
+impl PaperCache {
+    /// The mesh of `geometry` at `exaggeration`: `cache` if it shows that,
+    /// else a new one, which reuses the stacking of `cache` if it fits.
+    fn update(cache: Option<PaperCache>, gpu: &Gpu, geometry: &PlaneGeometry, exaggeration: Exaggeration) -> Self {
+        match cache {
+            Some(cache) if cache.exaggeration == exaggeration && cache.geometry == *geometry => cache,
+            cache => {
+                let stacking = match cache {
+                    Some(cache) if cache.stacking.fits(geometry, exaggeration) => cache.stacking,
+                    _ => Stacking::analyse(geometry, exaggeration),
+                };
+                let mesh = PaperMesh::with_stacking(geometry, exaggeration, &stacking);
+                PaperCache {
+                    geometry: geometry.clone(),
+                    exaggeration,
+                    stacking,
+                    vertices: VertexBuffer::new(gpu, "paper", &mesh.vertices),
+                    bounds: Bounds::around(&mesh.vertices),
+                }
+            }
+        }
+    }
+}
+
+/// The ghost drawn in every scene until it is cleared.
+#[derive(Debug)]
+struct GhostCache {
+    mesh: PaperCache,
+    pose: Pose,
+    /// Linear RGB and the opacity.
+    fill: [f32; 4],
+    outline: [f32; 4],
+}
+
 /// Render targets that depend on the output size.
 #[derive(Debug)]
 struct Targets {
@@ -289,8 +385,11 @@ struct Pipelines {
     hall_shadow: wgpu::RenderPipeline,
     hall: wgpu::RenderPipeline,
     paper: wgpu::RenderPipeline,
+    ghost: wgpu::RenderPipeline,
     lines: wgpu::RenderPipeline,
     present: wgpu::RenderPipeline,
+    /// Present into a [`SceneTexture`], applying the sRGB curve itself.
+    present_encoded: wgpu::RenderPipeline,
 }
 
 /// Draws a [`Scene`] into a window surface or an image. Holds all GPU state:
@@ -298,7 +397,11 @@ struct Pipelines {
 pub struct Renderer {
     output_format: wgpu::TextureFormat,
     hdr_format: wgpu::TextureFormat,
-    samples: u32,
+    /// The samples per pixel the GPU can give the scene.
+    max_samples: u32,
+    quality: Quality,
+    frame_layout: wgpu::BindGroupLayout,
+    shading_layout: wgpu::BindGroupLayout,
     frame_uniform: wgpu::Buffer,
     frame_group: wgpu::BindGroup,
     shading_group: wgpu::BindGroup,
@@ -313,8 +416,10 @@ pub struct Renderer {
     bench: VertexBuffer,
     setting: Setting,
     paper: Option<PaperCache>,
+    ghost: Option<GhostCache>,
     lines: VertexBuffer,
-    targets: Option<Targets>,
+    /// The targets of the last sizes drawn, the current one first.
+    targets: Vec<Targets>,
     egui: egui_wgpu::Renderer,
     present_sampler: wgpu::Sampler,
     max_pixels_per_point: f32,
@@ -325,7 +430,8 @@ impl std::fmt::Debug for Renderer {
         f.debug_struct("Renderer")
             .field("output_format", &self.output_format)
             .field("hdr_format", &self.hdr_format)
-            .field("samples", &self.samples)
+            .field("max_samples", &self.max_samples)
+            .field("quality", &self.quality)
             .finish_non_exhaustive()
     }
 }
@@ -338,7 +444,7 @@ impl Renderer {
     /// [`WindowSurface::format`] of a window, or [`Renderer::IMAGE_FORMAT`].
     pub fn new(gpu: &Gpu, output_format: wgpu::TextureFormat) -> Self {
         let device = &gpu.device;
-        let (hdr_format, samples) = scene_target(gpu.adapter());
+        let (hdr_format, max_samples) = scene_target(gpu.adapter());
 
         let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("frame"),
@@ -437,6 +543,8 @@ impl Renderer {
         });
 
         let layouts = Layouts { frame: &frame_layout, shading: &shading_layout, present: &present_layout };
+        let quality = Quality::default();
+        let samples = if quality.multisamples() { max_samples } else { 1 };
         let pipelines = create_pipelines(device, &layouts, output_format, hdr_format, samples);
         let hall_mesh = hall::hall_mesh(&HALL);
         let hall_casters = hall::casters(&hall_mesh);
@@ -444,7 +552,10 @@ impl Renderer {
         Renderer {
             output_format,
             hdr_format,
-            samples,
+            max_samples,
+            quality,
+            frame_layout,
+            shading_layout,
             frame_uniform,
             frame_group,
             shading_group,
@@ -457,8 +568,9 @@ impl Renderer {
             bench: VertexBuffer::new(gpu, "workbench", &hall::bench_mesh(&BENCH)),
             setting: Setting::default(),
             paper: None,
+            ghost: None,
             lines: VertexBuffer::new::<LineInstance>(gpu, "overlay lines", &[]),
-            targets: None,
+            targets: Vec::new(),
             egui: egui_wgpu::Renderer::new(device, output_format, egui_wgpu::RendererOptions::default()),
             present_sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("present"),
@@ -481,6 +593,51 @@ impl Renderer {
         self.setting
     }
 
+    /// Chooses how much work the renderer spends on each pixel, from the
+    /// next frame on. The default is [`Quality::High`]. Changing it builds
+    /// the pipelines anew, which takes a moment; setting the current level
+    /// costs nothing.
+    pub fn set_quality(&mut self, gpu: &Gpu, quality: Quality) {
+        if quality == self.quality {
+            return;
+        }
+        self.quality = quality;
+        let layouts =
+            Layouts { frame: &self.frame_layout, shading: &self.shading_layout, present: &self.present_layout };
+        // Only the sample count needs new pipelines; the rest is uniform.
+        let samples = self.samples();
+        self.pipelines = create_pipelines(&gpu.device, &layouts, self.output_format, self.hdr_format, samples);
+        // Their sample count may have changed.
+        self.targets.clear();
+    }
+
+    pub fn quality(&self) -> Quality {
+        self.quality
+    }
+
+    /// The samples per pixel of the scene.
+    fn samples(&self) -> u32 {
+        if self.quality.multisamples() { self.max_samples } else { 1 }
+    }
+
+    /// Shows `ghost` in every scene drawn from now on, into a window, an
+    /// image or a scene texture, until it is set to `None`. Building the
+    /// ghost's mesh takes as long as that of a plane; setting the same
+    /// geometry again with only another pose or colour costs nothing.
+    pub fn set_ghost(&mut self, gpu: &Gpu, ghost: Option<Ghost>) {
+        let previous = self.ghost.take().map(|ghost| ghost.mesh);
+        self.ghost = ghost.map(|ghost| {
+            let Ghost { plane, fill, outline, opacity } = ghost;
+            let rgb = |c: Colour, alpha: f64| [c.r as f32, c.g as f32, c.b as f32, alpha.clamp(0.0, 1.0) as f32];
+            GhostCache {
+                mesh: PaperCache::update(previous, gpu, plane.geometry, plane.exaggeration),
+                pose: plane.pose,
+                fill: rgb(fill, opacity),
+                outline: rgb(outline, 1.0),
+            }
+        });
+    }
+
     /// The default of [`Renderer::set_max_pixels_per_point`].
     pub const DEFAULT_MAX_PIXELS_PER_POINT: f32 = 2.0;
 
@@ -496,7 +653,7 @@ impl Renderer {
 
     /// The size of the scene's targets for an output of `size` pixels.
     fn scene_size(&self, size: [u32; 2], pixels_per_point: f32) -> [u32; 2] {
-        let scale = (self.max_pixels_per_point / pixels_per_point).min(1.0);
+        let scale = (self.max_pixels_per_point / pixels_per_point).min(1.0) * self.quality.scale();
         size.map(|side| ((side as f32 * scale).round() as u32).max(1))
     }
 
@@ -519,7 +676,8 @@ impl Renderer {
             let view = frame
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor { format: Some(surface.format()), ..Default::default() });
-            self.draw(gpu, scene, view_rect, &view, surface.size(), ui.as_ref());
+            let output = Output { view: &view, size: surface.size(), encoding: Encoding::Hardware };
+            self.draw(gpu, scene, view_rect, output, ui.as_ref());
             gpu.queue.present(frame);
         }
         for id in &freed {
@@ -585,74 +743,84 @@ impl Renderer {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        self.draw(gpu, scene, view_rect, &texture.create_view(&Default::default()), [width, height], ui.as_ref());
+        let view = texture.create_view(&Default::default());
+        let output = Output { view: &view, size: [width, height], encoding: Encoding::Hardware };
+        self.draw(gpu, scene, view_rect, output, ui.as_ref());
         for id in &freed {
             self.egui.free_texture(id);
         }
-
-        // Rows in a copy must start at multiples of 256 bytes.
-        let row_bytes = width * 4;
-        let padded_row = row_bytes.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("image readback"),
-            size: u64::from(padded_row) * u64::from(height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded_row),
-                    rows_per_image: None,
-                },
-            },
-            extent,
-        );
-        gpu.queue.submit([encoder.finish()]);
-
-        let (sender, receiver) = std::sync::mpsc::channel();
-        buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| {
-            // The receiver waits below, so a failed send cannot happen.
-            let _ = sender.send(result);
-        });
-        let readback = |message: String| crate::ImageError::Readback(message);
-        gpu.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| readback(e.to_string()))?;
-        receiver.recv().map_err(|e| readback(e.to_string()))?.map_err(|e| readback(e.to_string()))?;
-
-        let mapped = buffer.slice(..).get_mapped_range().map_err(|e| readback(e.to_string()))?;
-        let mut pixels: Vec<u8> =
-            mapped.chunks_exact(padded_row as usize).flat_map(|row| &row[..row_bytes as usize]).copied().collect();
-        drop(mapped);
-        buffer.unmap();
+        let mut pixels = read_back(gpu, &texture)?;
         if swap_red_blue {
             pixels.chunks_exact_mut(4).for_each(|pixel| pixel.swap(0, 2));
         }
         Ok(crate::RgbaImage::new(width, height, pixels).expect("four bytes per pixel by construction"))
     }
 
-    pub(crate) fn draw(
-        &mut self,
-        gpu: &Gpu,
-        scene: &Scene,
-        view_rect: ViewRect,
-        output: &wgpu::TextureView,
-        size: [u32; 2],
-        ui: Option<&UiFrame>,
-    ) {
+    /// A texture of `size` pixels that egui can show, each side at least 1
+    /// and at most [`Gpu::max_texture_side`]. It holds nothing until
+    /// [`Renderer::render_to_texture`] draws into it.
+    pub fn create_scene_texture(&mut self, gpu: &Gpu, size: [u32; 2]) -> SceneTexture {
+        let [width, height] = size.map(|side| side.clamp(1, gpu.max_texture_side()));
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("scene texture"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: SCENE_TEXTURE_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let id = self.egui.register_native_texture(&gpu.device, &view, wgpu::FilterMode::Linear);
+        SceneTexture { id, texture, view }
+    }
+
+    /// Draws `scene` into `texture`, which egui then shows. The camera's
+    /// view fills the texture; the scene's resolution follows the texture's
+    /// size and the [`Quality`], not [`Renderer::set_max_pixels_per_point`].
+    /// Call it before the frame that shows the texture is drawn: both go to
+    /// the GPU in order.
+    pub fn render_to_texture(&mut self, gpu: &Gpu, scene: &Scene, texture: &SceneTexture) {
+        let output = Output { view: &texture.view, size: texture.size(), encoding: Encoding::Shader };
+        self.draw(gpu, scene, ViewRect::FULL, output, None);
+    }
+
+    /// Frees `texture`: egui no longer knows its id, and the GPU memory is
+    /// released.
+    pub fn free_scene_texture(&mut self, texture: SceneTexture) {
+        self.egui.free_texture(&texture.id);
+        texture.texture.destroy();
+    }
+
+    /// The pixels of a scene texture, read back. For tests only: the
+    /// browser cannot wait for them.
+    #[cfg(test)]
+    pub(crate) fn read_scene_texture(&self, gpu: &Gpu, texture: &SceneTexture) -> crate::RgbaImage {
+        let [width, height] = texture.size();
+        let pixels = read_back(gpu, &texture.texture).expect("readback works");
+        crate::RgbaImage::new(width, height, pixels).expect("four bytes per pixel")
+    }
+
+    /// True if egui can show `id` through this renderer.
+    #[cfg(test)]
+    pub(crate) fn knows_texture(&self, id: egui::TextureId) -> bool {
+        self.egui.texture(&id).is_some()
+    }
+
+    pub(crate) fn draw(&mut self, gpu: &Gpu, scene: &Scene, view_rect: ViewRect, output: Output, ui: Option<&UiFrame>) {
         if let Some(plane) = &scene.plane {
             self.update_paper(gpu, plane);
         }
+        let size = output.size;
         let scene_size = self.scene_size(size, ui.map_or(1.0, |ui| ui.pixels_per_point));
         // Line widths are given in output pixels.
         self.update_lines(gpu, scene.overlay, scene_size[0] as f32 / size[0].max(1) as f32);
         self.update_targets(gpu, scene_size);
         let paper = scene.plane.and(self.paper.as_ref());
-        let bounds = paper.and_then(|p| p.bounds);
-        let uniform = FrameUniform::new(scene, view_rect, scene_size, bounds, &self.hall_shadow, self.setting);
+        let uniform = FrameUniform::new(self, scene, view_rect, scene_size);
         gpu.queue.write_buffer(&self.frame_uniform, 0, bytemuck::bytes_of(&uniform));
 
         let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
@@ -667,30 +835,13 @@ impl Renderer {
 
         self.shadow_pass(&mut encoder, paper);
         self.scene_pass(&mut encoder, paper);
-        self.present_pass(&mut encoder, output, ui.map(|ui| (ui, &screen)));
+        self.present_pass(&mut encoder, &output, ui.map(|ui| (ui, &screen)));
 
         gpu.queue.submit(ui_commands.into_iter().chain([encoder.finish()]));
     }
 
     fn update_paper(&mut self, gpu: &Gpu, plane: &PlacedPlane) {
-        let (geometry, exaggeration) = (plane.geometry, plane.exaggeration);
-        let current =
-            self.paper.as_ref().is_some_and(|cache| cache.exaggeration == exaggeration && cache.geometry == *geometry);
-        if current {
-            return;
-        }
-        let stacking = match self.paper.take() {
-            Some(cache) if cache.stacking.fits(geometry, exaggeration) => cache.stacking,
-            _ => Stacking::analyse(geometry, exaggeration),
-        };
-        let mesh = PaperMesh::with_stacking(geometry, exaggeration, &stacking);
-        self.paper = Some(PaperCache {
-            geometry: geometry.clone(),
-            exaggeration,
-            stacking,
-            vertices: VertexBuffer::new(gpu, "paper", &mesh.vertices),
-            bounds: Bounds::around(&mesh.vertices),
-        });
+        self.paper = Some(PaperCache::update(self.paper.take(), gpu, plane.geometry, plane.exaggeration));
     }
 
     fn update_lines(&mut self, gpu: &Gpu, lines: &[OverlayLine], width_scale: f32) {
@@ -706,8 +857,11 @@ impl Renderer {
         self.lines.count = instances.len() as u32;
     }
 
+    /// Puts the targets for `size` first, made anew if none are kept.
     fn update_targets(&mut self, gpu: &Gpu, size: [u32; 2]) {
-        if self.targets.as_ref().is_some_and(|targets| targets.size == size) {
+        if let Some(index) = self.targets.iter().position(|targets| targets.size == size) {
+            let targets = self.targets.remove(index);
+            self.targets.insert(0, targets);
             return;
         }
         let device = &gpu.device;
@@ -727,9 +881,10 @@ impl Renderer {
                 .create_view(&wgpu::TextureViewDescriptor::default())
         };
         let hdr = target("hdr", self.hdr_format, 1, wgpu::TextureUsages::TEXTURE_BINDING);
-        let multisampled = (self.samples > 1)
-            .then(|| target("hdr multisampled", self.hdr_format, self.samples, wgpu::TextureUsages::empty()));
-        let depth = target("depth", DEPTH_FORMAT, self.samples, wgpu::TextureUsages::empty());
+        let samples = self.samples();
+        let multisampled =
+            (samples > 1).then(|| target("hdr multisampled", self.hdr_format, samples, wgpu::TextureUsages::empty()));
+        let depth = target("depth", DEPTH_FORMAT, samples, wgpu::TextureUsages::empty());
         let present_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("present"),
             layout: &self.present_layout,
@@ -738,11 +893,12 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.present_sampler) },
             ],
         });
-        self.targets = Some(Targets { size, multisampled, depth, hdr, present_group });
+        self.targets.insert(0, Targets { size, multisampled, depth, hdr, present_group });
+        self.targets.truncate(KEPT_TARGETS);
     }
 
     fn targets(&self) -> &Targets {
-        self.targets.as_ref().expect("update_targets runs before every pass")
+        self.targets.first().expect("update_targets runs before every pass")
     }
 
     /// Pass 1: the depth from the light of the hall's arches and purlins,
@@ -774,7 +930,7 @@ impl Renderer {
         }
     }
 
-    /// Pass 2: hall, paper and overlay lines into the HDR target. A
+    /// Pass 2: hall, paper, ghost and overlay lines into the HDR target. A
     /// multisampled target resolves at the end of the pass and is not
     /// stored, nor is the depth: on tiled GPUs, as in phones, they then never
     /// leave the chip.
@@ -811,6 +967,11 @@ impl Renderer {
             pass.set_pipeline(&self.pipelines.paper);
             paper.vertices.draw(&mut pass, None);
         }
+        // Translucent, so after everything it shows.
+        if let Some(ghost) = &self.ghost {
+            pass.set_pipeline(&self.pipelines.ghost);
+            ghost.mesh.vertices.draw(&mut pass, None);
+        }
         // Last, tested against the scene's depth but not writing it.
         pass.set_pipeline(&self.pipelines.lines);
         self.lines.draw(&mut pass, Some(6));
@@ -820,14 +981,14 @@ impl Renderer {
     fn present_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        output: &wgpu::TextureView,
+        output: &Output,
         ui: Option<(&UiFrame, &egui_wgpu::ScreenDescriptor)>,
     ) {
         let mut pass = encoder
             .begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("present"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: output,
+                    view: output.view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -839,13 +1000,59 @@ impl Renderer {
             })
             // egui wants a pass it may keep; the encoder is not touched while it lives.
             .forget_lifetime();
-        pass.set_pipeline(&self.pipelines.present);
+        pass.set_pipeline(match output.encoding {
+            Encoding::Hardware => &self.pipelines.present,
+            Encoding::Shader => &self.pipelines.present_encoded,
+        });
         pass.set_bind_group(0, &self.targets().present_group, &[]);
         pass.draw(0..3, 0..1);
         if let Some((ui, screen)) = ui {
             self.egui.render(&mut pass, &ui.primitives, screen);
         }
     }
+}
+
+/// The pixels of a texture with four bytes per pixel, row by row. Waits for
+/// the GPU, which the browser does not allow.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_back(gpu: &Gpu, texture: &wgpu::Texture) -> Result<Vec<u8>, crate::ImageError> {
+    let (width, height) = (texture.width(), texture.height());
+    let extent = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+    // Rows in a copy must start at multiples of 256 bytes.
+    let row_bytes = width * 4;
+    let padded_row = row_bytes.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("image readback"),
+        size: u64::from(padded_row) * u64::from(height),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded_row), rows_per_image: None },
+        },
+        extent,
+    );
+    gpu.queue.submit([encoder.finish()]);
+
+    let (sender, receiver) = std::sync::mpsc::channel();
+    buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| {
+        // The receiver waits below, so a failed send cannot happen.
+        let _ = sender.send(result);
+    });
+    let readback = |message: String| crate::ImageError::Readback(message);
+    gpu.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| readback(e.to_string()))?;
+    receiver.recv().map_err(|e| readback(e.to_string()))?.map_err(|e| readback(e.to_string()))?;
+
+    let mapped = buffer.slice(..).get_mapped_range().map_err(|e| readback(e.to_string()))?;
+    let pixels: Vec<u8> =
+        mapped.chunks_exact(padded_row as usize).flat_map(|row| &row[..row_bytes as usize]).copied().collect();
+    drop(mapped);
+    buffer.unmap();
+    Ok(pixels)
 }
 
 /// The HDR format and sample count for the scene. WebGL2 without the float
@@ -944,7 +1151,7 @@ fn create_pipelines(
             multisample: wgpu::MultisampleState { count: spec.samples, ..Default::default() },
             fragment: spec.target.map(|_| wgpu::FragmentState {
                 module: spec.module,
-                entry_point: Some("fs_main"),
+                entry_point: Some(spec.fragment_entry),
                 compilation_options: Default::default(),
                 targets: &targets,
             }),
@@ -959,6 +1166,7 @@ fn create_pipelines(
             layout: &frame_only,
             module: &paper_module,
             vertex_entry: "vs_shadow",
+            fragment_entry: "fs_main",
             buffer: Some(paper_buffer.clone()),
             target: None,
             depth: Some(wgpu::DepthStencilState {
@@ -980,6 +1188,7 @@ fn create_pipelines(
             layout: &frame_only,
             module: &hall_module,
             vertex_entry: "vs_shadow",
+            fragment_entry: "fs_main",
             buffer: Some(hall_buffer.clone()),
             target: None,
             depth: Some(wgpu::DepthStencilState {
@@ -998,6 +1207,7 @@ fn create_pipelines(
             layout: &scene,
             module: &hall_module,
             vertex_entry: "vs_main",
+            fragment_entry: "fs_main",
             buffer: Some(hall_buffer),
             target: Some(hdr_format),
             depth: Some(scene_depth(true, wgpu::CompareFunction::Greater)),
@@ -1010,18 +1220,34 @@ fn create_pipelines(
             layout: &scene,
             module: &paper_module,
             vertex_entry: "vs_main",
-            buffer: Some(paper_buffer),
+            fragment_entry: "fs_main",
+            buffer: Some(paper_buffer.clone()),
             target: Some(hdr_format),
             depth: Some(scene_depth(true, wgpu::CompareFunction::Greater)),
             samples,
             cull: Some(wgpu::Face::Back),
             blend: None,
         }),
+        ghost: pipeline(PipelineSpec {
+            label: "ghost",
+            layout: &frame_only,
+            module: &paper_module,
+            vertex_entry: "vs_ghost",
+            fragment_entry: "fs_ghost",
+            buffer: Some(paper_buffer),
+            target: Some(hdr_format),
+            // Hidden by what lies in front, hiding nothing itself.
+            depth: Some(scene_depth(false, wgpu::CompareFunction::GreaterEqual)),
+            samples,
+            cull: Some(wgpu::Face::Back),
+            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+        }),
         lines: pipeline(PipelineSpec {
             label: "overlay lines",
             layout: &frame_only,
             module: &lines_module,
             vertex_entry: "vs_main",
+            fragment_entry: "fs_main",
             buffer: Some(line_buffer),
             target: Some(hdr_format),
             depth: Some(scene_depth(false, wgpu::CompareFunction::GreaterEqual)),
@@ -1035,8 +1261,22 @@ fn create_pipelines(
             layout: &present,
             module: &present_module,
             vertex_entry: "vs_main",
+            fragment_entry: "fs_main",
             buffer: None,
             target: Some(output_format),
+            depth: None,
+            samples: 1,
+            cull: None,
+            blend: None,
+        }),
+        present_encoded: pipeline(PipelineSpec {
+            label: "present into a scene texture",
+            layout: &present,
+            module: &present_module,
+            vertex_entry: "vs_main",
+            fragment_entry: "fs_encoded",
+            buffer: None,
+            target: Some(SCENE_TEXTURE_FORMAT),
             depth: None,
             samples: 1,
             cull: None,
@@ -1050,6 +1290,8 @@ struct PipelineSpec<'a> {
     layout: &'a wgpu::PipelineLayout,
     module: &'a wgpu::ShaderModule,
     vertex_entry: &'a str,
+    /// Ignored for a depth-only pipeline.
+    fragment_entry: &'a str,
     buffer: Option<wgpu::VertexBufferLayout<'a>>,
     /// Colour format, or `None` for a depth-only pipeline.
     target: Option<wgpu::TextureFormat>,
