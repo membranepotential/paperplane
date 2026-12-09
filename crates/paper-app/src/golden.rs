@@ -54,9 +54,10 @@ const SHRINK: u32 = 2;
 /// The side of the blocks compared inside paper surfaces, in stored pixels.
 pub const CELL: u32 = 8;
 /// The mean difference per colour channel, 0 to 255, that a block inside a
-/// paper surface may have. Two graphics adapters differ by less than 1
-/// there; a missing letter changes its block by more than 10.
-const CELL_TOLERANCE: f64 = 3.0;
+/// paper surface may have. Measured on one machine, Vulkan and OpenGL
+/// differ by less than 0.05 there; a missing hairline of the graph paper
+/// changes its block by about 2, a missing letter by more than 10.
+const CELL_TOLERANCE: f64 = 1.5;
 /// Outside the paper surfaces: the mean difference per colour channel that
 /// still passes.
 const SCENE_MEAN_TOLERANCE: f64 = 2.0;

@@ -242,6 +242,32 @@ fn a_tap_on_the_grip_opens_the_sheet_and_a_drag_down_closes_it() {
     assert!(!app.core().sheet_open());
 }
 
+/// A sleeping window draws one frame for a whole tap when the finger is
+/// quick or the device slow: finger down and up arrive together.
+#[test]
+fn a_tap_within_one_frame_counts() {
+    let mut app = phone(3.0);
+    app.tap_lasting("step-shape", 0.0).expect("the step control shows Shape");
+    assert_eq!(app.step(), Some(Step::Shape));
+    app.tap_lasting("sheet-grip", 0.0).expect("the closed sheet shows its grip");
+    app.advance(0.5);
+    assert!(app.core().sheet_open());
+
+    let mut app = Headless::start(PHONE[0], PHONE[1]).scale(3.0).touch(true);
+    app.tap_lasting("plane-classic-dart", 0.0).expect("the gallery shows the dart");
+    assert_eq!(app.step(), Some(Step::Fold));
+}
+
+/// Egui by itself drops a press that lasts longer than 0.8 seconds. The
+/// program has nothing a long press could mean, and a slow finger or a
+/// slow device must not lose a tap.
+#[test]
+fn a_slow_tap_counts() {
+    let mut app = phone(3.0);
+    app.tap_lasting("step-shape", 2.0).expect("the step control shows Shape");
+    assert_eq!(app.step(), Some(Step::Shape));
+}
+
 /// A small phone held sideways once got a strip of 20 points of view above
 /// the open sheet.
 #[test]

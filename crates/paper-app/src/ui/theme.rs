@@ -215,6 +215,11 @@ pub fn apply(ctx: &egui::Context) {
         // new window has no size yet. A screen that counts a click or adds
         // the frame's time step would then do so twice.
         options.max_passes = std::num::NonZeroUsize::MIN;
+        // A press is a click however long it lasts. Egui by itself drops
+        // one after 0.8 seconds, to tell a long press apart; nothing here
+        // has a long press, and a slow finger or a slow frame would lose
+        // its tap.
+        options.input_options.max_click_duration = f64::INFINITY;
     });
     ctx.style_mut_of(Theme::Light, |style| {
         style.text_styles = [

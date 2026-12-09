@@ -384,7 +384,7 @@ A snapshot reference is two files; `golden::check` compares both.
 | File | Holds | Compared |
 |---|---|---|
 | `<name>.txt` | The window size, every control with its place, and every piece of text with its place, size, font and colour. | Exactly. Needs no graphics adapter. |
-| `<name>.png` | The picture at half size. | Inside the paper surfaces of the interface (bars, panels, the sheet, cards, dialogs): every block of 8 by 8 pixels may differ by at most 3 of 255 per colour channel on average. Elsewhere, where the 3D scene shows: at most 2 per channel on average and 0.5 % of the pixels changed by more than 48. |
+| `<name>.png` | The picture at half size. | Inside the paper surfaces of the interface (bars, panels, the sheet, cards, dialogs): every block of 8 by 8 pixels may differ by at most 1.5 of 255 per colour channel on average. Elsewhere, where the 3D scene shows: at most 2 per channel on average and 0.5 % of the pixels changed by more than 48. |
 
 So a label that vanishes, moves, or changes colour or font fails the text list, and a missing icon, line or fill fails the picture, on every graphics adapter; the scene may still differ a little between adapters. Without a graphics adapter the picture is skipped with a `SKIPPED` line. A failure writes the new text list, the picture and a difference image to `target/snapshot-failures/`.
 

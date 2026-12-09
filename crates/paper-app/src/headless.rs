@@ -242,6 +242,20 @@ impl Headless {
         Ok(())
     }
 
+    /// Taps the control called `name` with a finger that stays down for
+    /// `seconds`. With 0 the finger comes down and goes up within one frame,
+    /// as on a device that draws slowly.
+    pub fn tap_lasting(&mut self, name: &str, seconds: f64) -> Result<(), ScriptError> {
+        let at = self.target(name)?;
+        self.push_touch(0, TouchPhase::Start, at);
+        if seconds > 0.0 {
+            self.advance(seconds);
+        }
+        self.push_touch(0, TouchPhase::End, at);
+        self.frames(SETTLE_FRAMES);
+        Ok(())
+    }
+
     /// Presses `key` and lets it go.
     pub fn key(&mut self, key: Key) {
         for pressed in [true, false] {

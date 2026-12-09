@@ -218,6 +218,14 @@ impl ApplicationHandler<Connected> for Shell {
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _window: WindowId, event: WindowEvent) {
         let Some(window) = self.window.clone() else { return };
+        // A frame is not input. Egui-winit answers every window event it
+        // does not know with "repaint", also this one; passing it on would
+        // make each frame ask for the next, and the window would never
+        // sleep.
+        if matches!(event, WindowEvent::RedrawRequested) {
+            self.redraw(&window, event_loop);
+            return;
+        }
         if let Some(running) = &mut self.running {
             // Neither a lost focus nor a cancelled touch is followed by a
             // release. Without one the camera would keep turning with the
@@ -225,7 +233,10 @@ impl ApplicationHandler<Connected> for Shell {
             let ended = match &event {
                 WindowEvent::Focused(false) => Some(None),
                 WindowEvent::Touch(touch) if touch.phase == TouchPhase::Cancelled => {
-                    let at = touch.location.to_logical::<f32>(f64::from(pixels_per_point(&window)));
+                    // Winit counts positions in the pixels of its own scale
+                    // factor, and egui-winit divides by the same.
+                    let scale = egui_winit::pixels_per_point(self.core.egui_ctx(), &window);
+                    let at = touch.location.to_logical::<f32>(f64::from(scale));
                     Some(Some(egui::pos2(at.x, at.y)))
                 }
                 _ => None,
@@ -240,7 +251,6 @@ impl ApplicationHandler<Connected> for Shell {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => window.request_redraw(),
-            WindowEvent::RedrawRequested => self.redraw(&window, event_loop),
             _ => {}
         }
     }
@@ -251,7 +261,11 @@ impl ApplicationHandler<Connected> for Shell {
 /// the platform says; otherwise the button goes up where egui last saw the
 /// pointer, if egui holds it down.
 pub(crate) fn release_events(ctx: &egui::Context, at: Option<egui::Pos2>) -> Vec<egui::Event> {
-    let held_at = ctx.input(|input| input.pointer.latest_pos().filter(|_| input.pointer.primary_down()));
+    let held_at = ctx.input(|input| {
+        let pointer = &input.pointer;
+        // Once the pointer is gone, egui still knows where the press began.
+        pointer.latest_pos().or(pointer.press_origin()).filter(|_| pointer.primary_down())
+    });
     let release = at.or(held_at).map(|pos| egui::Event::PointerButton {
         pos,
         button: egui::PointerButton::Primary,
@@ -312,5 +326,70 @@ fn coarse_pointer() -> bool {
     #[cfg(not(target_arch = "wasm32"))]
     {
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Event, Modifiers, PointerButton, Pos2, RawInput};
+
+    use super::release_events;
+
+    fn pass(ctx: &egui::Context, events: Vec<Event>) {
+        let mut output = ctx.run_pass(RawInput { events, ..Default::default() }, |_| {});
+        // No renderer takes the font texture here.
+        output.textures_delta.clear();
+    }
+
+    fn button(pos: Pos2, pressed: bool) -> Event {
+        Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }
+    }
+
+    fn pressed_at(at: Pos2) -> egui::Context {
+        let ctx = egui::Context::default();
+        pass(&ctx, vec![Event::PointerMoved(at), button(at, true)]);
+        assert!(ctx.input(|input| input.pointer.primary_down()));
+        ctx
+    }
+
+    /// For a cancelled touch egui-winit sends that the pointer is gone, and
+    /// no release. Egui then keeps the button down, and the next pointer
+    /// move drags whatever was pressed.
+    #[test]
+    fn a_pointer_that_only_leaves_stays_pressed_in_egui() {
+        let ctx = pressed_at(Pos2::new(40.0, 50.0));
+        pass(&ctx, vec![Event::PointerGone]);
+        assert!(ctx.input(|input| input.pointer.primary_down()), "the reason the shell adds a release");
+    }
+
+    #[test]
+    fn the_shells_events_end_the_press() {
+        let (from, to) = (Pos2::new(40.0, 50.0), Pos2::new(90.0, 60.0));
+        // A cancelled touch says where it ended.
+        let ctx = pressed_at(from);
+        let events = release_events(&ctx, Some(to));
+        assert_eq!(events, [button(to, false), Event::PointerGone]);
+        pass(&ctx, events.into_iter().chain([Event::PointerGone]).collect());
+        assert!(!ctx.input(|input| input.pointer.any_down()));
+
+        // A lost focus does not: the button goes up where egui saw the pointer.
+        let ctx = pressed_at(from);
+        let events = release_events(&ctx, None);
+        assert_eq!(events, [button(from, false), Event::PointerGone]);
+        pass(&ctx, events);
+        assert!(!ctx.input(|input| input.pointer.any_down()));
+
+        // Also after the pointer has left.
+        let ctx = pressed_at(from);
+        pass(&ctx, vec![Event::PointerGone]);
+        pass(&ctx, release_events(&ctx, None));
+        assert!(!ctx.input(|input| input.pointer.any_down()));
+    }
+
+    #[test]
+    fn nothing_is_released_that_was_not_pressed() {
+        let ctx = egui::Context::default();
+        pass(&ctx, vec![Event::PointerMoved(Pos2::new(40.0, 50.0))]);
+        assert_eq!(release_events(&ctx, None), [Event::PointerGone]);
     }
 }
