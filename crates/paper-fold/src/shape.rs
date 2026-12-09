@@ -18,12 +18,12 @@
 use std::collections::BTreeMap;
 
 use glam::{DAffine3, DQuat};
-use paper_geom::{Angle, ConvexPolygon, DVec2, DVec3, LENGTH_EPS, Line2, Side};
+use paper_geom::{Angle, ConvexPolygon, DVec2, DVec3, Isometry2, LENGTH_EPS, Line2, Side};
 
 use crate::collide::{EDGE_MARGIN_IN_THICKNESSES, Sheet, find_collision};
 use crate::packet::StepRecord;
-use crate::packet::{constructed_line, require_few_facets};
-use crate::split::{Bounds, Cut, cut_for, require_a_fold, settle, shared_edge};
+use crate::packet::{check_blocked, constructed_line, require_few_facets};
+use crate::split::{Bounds, Cut, Part, cut_for, require_a_fold, settle, shared_edge};
 use crate::stack::{Level, levels};
 use crate::{Direction, Facet, FoldError, Orientation, Packet, Panel, PanelError, PlaneGeometry, Shape, Up};
 
@@ -103,9 +103,25 @@ struct Joint {
 
 /// Opens the flat packet into a 3D plane.
 pub fn shape(packet: &Packet, shape: &Shape) -> Result<PlaneGeometry, ShapeError> {
-    let hinges = opened_hinges(packet, shape)?;
-    let (facets, bends) = cut_bends(packet, shape)?;
+    let opened = opened_hinges(packet, shape)?;
+    let (cut, bends) = cut_bends(packet, shape)?;
     let frame = plane_frame(packet, &shape.orientation)?;
+
+    // A fold that is opened flat is unfolded on the flat packet, the latest
+    // first, as a hand would do it. The other folds and the bends then open
+    // on the packet as it lies after that: a crease is locked by a later
+    // fold only while that fold is closed.
+    let mut flat: Vec<usize> = opened.iter().filter(|hinge| hinge.is_flat()).map(|hinge| hinge.step).collect();
+    flat.sort_unstable_by(|a, b| b.cmp(a));
+    let start = Lay { origins: (0..cut.len()).collect(), facets: cut.clone() };
+    let lay = flat.into_iter().try_fold(start, |lay, step| lay.unfolded(step, &bends))?;
+    let bends: Vec<BendCut> = bends.iter().map(|bend| bend.carried(&cut, &lay)).collect();
+    let Lay { facets, origins } = lay;
+    let hinges = opened
+        .iter()
+        .filter(|hinge| !hinge.is_flat())
+        .map(|hinge| Ok((hinge.step, hinge_turn(&facets, hinge.step, hinge.turn_angle())?)))
+        .collect::<Result<Vec<(usize, Turn)>, ShapeError>>()?;
 
     let mut joints: Vec<Joint> = Vec::with_capacity(hinges.len() + bends.len());
     for (step, turn) in hinges {
@@ -144,7 +160,8 @@ pub fn shape(packet: &Packet, shape: &Shape) -> Result<PlaneGeometry, ShapeError
         }
     }
     let levels = levels(&outlines);
-    let roots: Vec<Vec<Root>> = joints.iter().map(|joint| roots(&facets, &outlines, joint)).collect();
+    let roots: Vec<Vec<Root>> =
+        joints.iter().map(|joint| roots(&facets, &outlines, &joint.members, &joint.turn.line)).collect();
     let motions: Vec<DAffine3> = joints
         .iter()
         .zip(&roots)
@@ -168,11 +185,15 @@ pub fn shape(packet: &Packet, shape: &Shape) -> Result<PlaneGeometry, ShapeError
     // A point of the flat packet, at a height, placed in the packet frame.
     let place = |facet: usize, at: DVec2, height: f64| poses[body_of[facet]].transform_point3(at.extend(height));
     let mut panels = Vec::with_capacity(facets.len());
-    for (facet, outline) in outlines.iter().enumerate() {
-        let (to_paper, height) = (facets[facet].placement.inverse(), levels[facet].height(thickness));
-        let corners = outline.vertices().iter();
-        let in_space = corners.map(|&v| frame.transform_point3(place(facet, v, height))).collect();
-        let paper_points = outline.vertices().iter().map(|&v| to_paper.apply(v)).collect();
+    for (facet, &origin) in origins.iter().enumerate() {
+        // The corners in the order they have on the packet as folded, also
+        // for a facet that was unfolded: a panel then is the same polygon,
+        // corner for corner, whether its fold is opened flat or almost flat.
+        let (folded, height) = (&cut[origin], levels[facet].height(thickness));
+        let to_paper = folded.placement.inverse();
+        let paper_points: Vec<DVec2> = folded.packet_outline().vertices().iter().map(|&v| to_paper.apply(v)).collect();
+        let on_the_lay = paper_points.iter().map(|&point| facets[facet].placement.apply(point));
+        let in_space = on_the_lay.map(|v| frame.transform_point3(place(facet, v, height))).collect();
         panels.push(Panel::new(in_space, paper_points, levels[facet].below)?);
     }
 
@@ -229,7 +250,11 @@ pub fn shape(packet: &Packet, shape: &Shape) -> Result<PlaneGeometry, ShapeError
             }
         }
     }
-    Ok(PlaneGeometry::new(*packet.paper(), panels))
+    // The panels in the order of the facets of the packet as folded, so
+    // that a panel is the same paper whichever folds are opened flat.
+    let mut panels: Vec<(usize, Panel)> = origins.into_iter().zip(panels).collect();
+    panels.sort_by_key(|&(origin, _)| origin);
+    Ok(PlaneGeometry::new(*packet.paper(), panels.into_iter().map(|(_, panel)| panel).collect()))
 }
 
 /// A stretch of a crease on the flat packet where the paper is folded onto
@@ -325,9 +350,30 @@ fn inset(outline: &ConvexPolygon, margin: f64) -> Option<ConvexPolygon> {
     })
 }
 
-/// The hinges that open, each with the turn of its flap. A hinge at 180°
-/// stays as folded and is left out.
-fn opened_hinges(packet: &Packet, shape: &Shape) -> Result<Vec<(usize, Turn)>, ShapeError> {
+/// A fold that the shape opens.
+#[derive(Debug, Clone, Copy)]
+struct Opened {
+    step: usize,
+    /// Between the two sides of the fold: below 180°.
+    angle: Angle,
+}
+
+impl Opened {
+    /// True if the fold is opened all the way: the paper lies flat there.
+    fn is_flat(&self) -> bool {
+        self.angle.radians() == 0.0
+    }
+
+    /// How far the flap turns back from where it lies in the flat packet,
+    /// in radians.
+    fn turn_angle(&self) -> f64 {
+        Angle::HALF_TURN.radians() - self.angle.radians()
+    }
+}
+
+/// The hinges that open, after checking the list. A hinge at 180° stays as
+/// folded and is left out.
+fn opened_hinges(packet: &Packet, shape: &Shape) -> Result<Vec<Opened>, ShapeError> {
     let mut opened = Vec::new();
     for hinge in &shape.hinges {
         let step = hinge.step;
@@ -341,12 +387,60 @@ fn opened_hinges(packet: &Packet, shape: &Shape) -> Result<Vec<(usize, Turn)>, S
             return Err(ShapeError::HingeAngleOutOfRange { step });
         }
         if hinge.angle.degrees() < 180.0 {
-            // 180° is pressed flat as folded, so the flap turns back by the rest.
-            let angle = Angle::HALF_TURN.radians() - hinge.angle.radians();
-            opened.push((step, hinge_turn(packet, step, angle)?));
+            opened.push(Opened { step, angle: hinge.angle });
         }
     }
     Ok(opened)
+}
+
+/// The facets of the packet, cut by the bends, while the folds that are
+/// opened flat are unfolded one after the other.
+#[derive(Debug, Clone)]
+struct Lay {
+    /// Bottom to top.
+    facets: Vec<Facet>,
+    /// For each facet, its position in the list before any fold was unfolded.
+    origins: Vec<usize>,
+}
+
+impl Lay {
+    /// Unfolds the fold of `step`: its flap turns over about its crease and
+    /// comes to lie on the other side of it, on top of the paper there if it
+    /// was folded on top, else below it. The flap must be free to open, by
+    /// the rules for any opened fold, and no paper that stays may lie on it.
+    fn unfolded(self, step: usize, bends: &[BendCut]) -> Result<Lay, ShapeError> {
+        let turn = hinge_turn(&self.facets, step, Angle::HALF_TURN.radians())?;
+        let members: Vec<bool> = self.facets.iter().map(|facet| facet.moved_by.contains(&step)).collect();
+        let outlines: Vec<ConvexPolygon> = self.facets.iter().map(Facet::packet_outline).collect();
+        if is_wrapped(&pressed_creases(&self.facets, &outlines), &members) {
+            return Err(ShapeError::Locked { step });
+        }
+        // A bend line that runs across the crease would be torn in two.
+        let turns_with = |bend: &BendCut| self.origins.iter().map(|&origin| bend.members[origin]).collect::<Vec<_>>();
+        if let Some(bend) = bends.iter().position(|bend| !nested_either_way(&turns_with(bend), &members)) {
+            return Err(ShapeError::BendCrosses { bend });
+        }
+        let parts: Vec<Part> = (self.facets.into_iter().zip(&members).enumerate())
+            .map(|(origin, (facet, &moving))| Part { facet, origin, moving })
+            .collect();
+        // Unfolding is a fold of the flap about the same line, the other
+        // way round: toward the viewer if the flap lies on top.
+        let line = if turn.left { turn.line } else { turn.line.reversed() };
+        let direction = if turn.rises { Direction::Valley } else { Direction::Mountain };
+        check_blocked(&parts, &outlines, &line, direction).map_err(|_| ShapeError::Collides { step })?;
+
+        let mirror = Isometry2::reflection(&line);
+        let (flap, rest): (Vec<Part>, Vec<Part>) = parts.into_iter().partition(|part| part.moving);
+        let flap = flap.into_iter().rev().map(|mut part| {
+            part.facet.placement = part.facet.placement.then(&mirror);
+            part.facet.moved_by.retain(|&moved_by| moved_by != step);
+            part
+        });
+        let parts: Vec<Part> =
+            if turn.rises { rest.into_iter().chain(flap).collect() } else { flap.chain(rest).collect() };
+        let origins = parts.iter().map(|part| self.origins[part.origin]).collect();
+        Ok(Lay { facets: parts.into_iter().map(|part| part.facet).collect(), origins })
+    }
 }
 
 /// Finds the crease of a fold step on the flat packet and how its flap opens.
@@ -356,8 +450,7 @@ fn opened_hinges(packet: &Packet, shape: &Shape) -> Result<Vec<(usize, Turn)>, S
 /// open as a hinge if all of them still lie on one line of the packet, with
 /// the flap on one side of it and folded the same way, either on top of the
 /// paper it hangs on or below it (decision D9).
-fn hinge_turn(packet: &Packet, step: usize, angle: f64) -> Result<Turn, ShapeError> {
-    let facets = packet.facets();
+fn hinge_turn(facets: &[Facet], step: usize, angle: f64) -> Result<Turn, ShapeError> {
     let bounds: Vec<Bounds> = facets.iter().map(|facet| Bounds::of(&facet.outline)).collect();
     // Each crease edge as a segment on the packet, with its two facets.
     let mut crease: Vec<(usize, usize, DVec2, DVec2)> = Vec::new();
@@ -402,6 +495,35 @@ struct BendCut {
     turn: Turn,
     /// One flag per facet.
     members: Vec<bool>,
+}
+
+impl BendCut {
+    /// The bend after the folds that are opened flat were unfolded: its
+    /// flags follow the facets to their new places, and its line goes with
+    /// the paper it lies on. Paper that was turned over bends the other way
+    /// round, seen from above.
+    ///
+    /// `cut` are the facets as the bends cut them, `lay` the same facets
+    /// after the unfolding.
+    fn carried(&self, cut: &[Facet], lay: &Lay) -> BendCut {
+        let members: Vec<bool> = lay.origins.iter().map(|&origin| self.members[origin]).collect();
+        // The line lies where the flap of the bend hangs on the other paper.
+        // All these places went the same way: an unfolded fold holds the
+        // whole bend or none of its line, see `Lay::unfolded`.
+        let outlines: Vec<ConvexPolygon> = cut.iter().map(Facet::packet_outline).collect();
+        let at_the_line = roots(cut, &outlines, &self.members, &self.turn.line).first().map(|root| root.flap);
+        let now = at_the_line.and_then(|origin| lay.origins.iter().position(|&o| o == origin).map(|at| (origin, at)));
+        let Some((origin, at)) = now else { return BendCut { turn: self.turn, members } };
+        let moved = cut[origin].placement.inverse().then(&lay.facets[at].placement);
+        let line = Line2::new(moved.apply(self.turn.line.point()), moved.apply_dir(self.turn.line.dir()));
+        let turn = Turn {
+            line: line.unwrap_or(self.turn.line),
+            left: self.turn.left != moved.is_mirrored(),
+            rises: self.turn.rises != moved.is_mirrored(),
+            angle: self.turn.angle,
+        };
+        BendCut { turn, members }
+    }
 }
 
 /// Cuts the flat packet along every bend line. Returns the cut facets and
@@ -452,6 +574,8 @@ fn nested_either_way(a: &[bool], b: &[bool]) -> bool {
 /// it: two facets that meet on the sheet along the joint's line.
 #[derive(Debug, Clone, Copy)]
 struct Root {
+    /// The facet of the flap.
+    flap: usize,
     /// The facet of the staying paper.
     rest: usize,
     /// Where the two facets meet, as positions along the joint's line.
@@ -459,10 +583,9 @@ struct Root {
     to: f64,
 }
 
-fn roots(facets: &[Facet], outlines: &[ConvexPolygon], joint: &Joint) -> Vec<Root> {
-    let line = &joint.turn.line;
+fn roots(facets: &[Facet], outlines: &[ConvexPolygon], members: &[bool], line: &Line2) -> Vec<Root> {
     let touching = |member: bool| {
-        let on_line = move |i: &usize| joint.members[*i] == member && edge_on(&outlines[*i], line).is_some();
+        let on_line = move |i: &usize| members[*i] == member && edge_on(&outlines[*i], line).is_some();
         (0..facets.len()).filter(on_line).collect::<Vec<_>>()
     };
     let (flaps, rests) = (touching(true), touching(false));
@@ -475,7 +598,7 @@ fn roots(facets: &[Facet], outlines: &[ConvexPolygon], joint: &Joint) -> Vec<Roo
                 .filter(|&(a, b)| line.side(a) == Side::On && line.side(b) == Side::On);
             if let Some((a, b)) = shared {
                 let (at_a, at_b) = (line.param(a), line.param(b));
-                roots.push(Root { rest, from: at_a.min(at_b), to: at_a.max(at_b) });
+                roots.push(Root { flap, rest, from: at_a.min(at_b), to: at_a.max(at_b) });
             }
         }
     }

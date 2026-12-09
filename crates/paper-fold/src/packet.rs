@@ -444,7 +444,7 @@ fn check_tear(parts: &[Part], line: &Line2) -> Result<(), FoldError> {
 
 /// A valley fold lifts the flap, so nothing that stays may lie on top of it;
 /// a mountain fold lowers it, so nothing that stays may lie below it.
-fn check_blocked(
+pub(crate) fn check_blocked(
     parts: &[Part],
     outlines: &[ConvexPolygon],
     line: &Line2,

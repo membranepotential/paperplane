@@ -1,0 +1,56 @@
+// Found by the fuzz test (seed 1) while folds opened flat learned to unfold.
+// The bend line runs along an edge of the flap of step 1, which is opened
+// flat. The bend was carried along with that flap, although its line lies
+// where the rest of the paper is cut; a corner came out 96 mm from where
+// the fold opened to 0.25° puts it.
+(
+    paper: (
+        size: (
+            width: 0.21,
+            height: 0.297,
+        ),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        Fold(
+            line: PointOnto(
+                moving: ((0.0, 0.297)),
+                target: ((0.0, 0.0)),
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.0, 0.1485)), ((0.0, 0.0))),
+                target: (((0.21, 0.1485)), ((0.0, 0.1485))),
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [
+            (
+                step: 1,
+                angle: 0.0,
+            ),
+        ],
+        bends: [
+            (
+                line: Through(((0.1485, 0.297)), ((0.0, 0.297))),
+                direction: Valley,
+                angle: 18.608260143776334,
+                flaps: All,
+            ),
+        ],
+        orientation: (
+            axis: Free(
+                point: (0.0, 0.0),
+                direction: 90.0,
+            ),
+            up: TowardViewer,
+        ),
+    ),
+)

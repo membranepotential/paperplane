@@ -295,7 +295,7 @@ Shaping: `shape` returns a `ShapeError`.
 | `NotAFold { step }` | A hinge names a step that does not exist or is a `Crease` |
 | `DuplicateHinge { step }` | Two hinges open the same step |
 | `HingeAngleOutOfRange { step }`, `BendAngleOutOfRange { bend }` | The angle is not between 0° and 180° |
-| `Locked { step }` | The fold cannot open: a later fold crossed its crease, folded it onto itself, or folded its flap into other paper. Also given when two opened folds would each turn a part of the other's flap. |
+| `Locked { step }` | The fold cannot open: a later fold crossed its crease, folded it onto itself, or folded its flap into other paper. Also given when two opened folds would each turn a part of the other's flap. A later fold locks a crease only while it is closed: a hinge at exactly 0° is unfolded on the flat packet first, the latest such fold first, and the other folds open on the packet as it lies then. |
 | `LaidFlat { step }` | A later fold along the same line folded the flap back. There is no fold left to open. |
 | `Collides { step }`, `BendCollides { bend }` | In the requested shape, the flap of this fold or bend passes through other paper |
 | `Bend { bend, error }` | The line of the bend cannot be folded; `error` is a `FoldError` |

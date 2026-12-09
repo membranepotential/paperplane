@@ -363,4 +363,14 @@
         about: "A large thin sheet whose 12th fold would cut it into 2,858 facets.",
         expect: FoldFails(step: 11, error: TooManyFacets(facets: 2858)),
     ),
+    (
+        file: "tests/corpus/unfold_then_stand_up.ron",
+        about: "A later fold opened flat frees the crease it crossed: the strip stands up.",
+        expect: Builds(folds: 2, symmetric: true, centre_of_mass: (0.55, 0.62)),
+    ),
+    (
+        file: "tests/corpus/unfold_then_pressed.ron",
+        about: "A later fold opened flat, the strip under it stays pressed.",
+        expect: Builds(folds: 2, symmetric: true, centre_of_mass: (0.53, 0.60)),
+    ),
 ]

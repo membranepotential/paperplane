@@ -97,6 +97,78 @@ fn a_fold_locked_by_a_later_fold_does_not_open() {
     assert!(shape(&packet, &hinges(vec![open(1, 90.0)])).is_ok());
 }
 
+/// Where a point of the paper lies in the plane: the corner of a panel at
+/// that point.
+fn place_of(plane: &PlaneGeometry, on_paper: DVec2) -> DVec3 {
+    let corners = plane.panels().iter().flat_map(|panel| panel.paper_points().iter().zip(panel.outline()));
+    let found = corners.filter(|(point, _)| point.distance(on_paper) < 1e-9).map(|(_, &place)| place).next();
+    found.expect("a panel has a corner at the point")
+}
+
+#[test]
+fn a_fold_is_locked_by_a_later_fold_only_while_that_is_closed() {
+    // A strip of 5 cm folded up along the bottom edge, then the sheet folded
+    // in half across the strip.
+    let strip = valley(LineSpec::Through(PaperPoint(DVec2::new(W, 0.05)), PaperPoint(DVec2::new(0.0, 0.05))));
+    let packet = folded(vec![strip, half()]);
+    // In the folded packet the two halves of the strip's crease lie on each
+    // other, folded opposite ways: the strip cannot stand up.
+    assert_eq!(shape(&packet, &hinges(vec![open(0, 90.0)])), Err(ShapeError::Locked { step: 0 }));
+    // Nor with the fold in half opened to a V, however flat.
+    assert_eq!(shape(&packet, &hinges(vec![open(1, 1.0), open(0, 90.0)])), Err(ShapeError::Locked { step: 0 }));
+    // With the fold in half opened flat, the crease is straight again and
+    // the strip stands up on the whole width of the sheet.
+    let plane = shape(&packet, &hinges(vec![open(1, 0.0), open(0, 90.0)])).unwrap();
+    for corner in [DVec2::new(0.0, 0.0), DVec2::new(W, 0.0)] {
+        assert!((place_of(&plane, corner).y - 0.05).abs() < 1e-3, "{corner}");
+    }
+    let span = place_of(&plane, DVec2::new(W, 0.297)).distance(place_of(&plane, DVec2::new(0.0, 0.297)));
+    assert!((span - W).abs() < 1e-9);
+    // The order in the list does not matter.
+    assert_eq!(shape(&packet, &hinges(vec![open(0, 90.0), open(1, 0.0)])).unwrap(), plane);
+    // The strip unfolded while the sheet stays folded in half: not by hand
+    // either, the strip lies inside the fold.
+    assert_eq!(shape(&packet, &hinges(vec![open(0, 0.0)])), Err(ShapeError::Locked { step: 0 }));
+}
+
+#[test]
+fn a_fold_does_not_unfold_under_paper_that_lies_on_it() {
+    // Two strips of 70 mm folded in from the left and from the right. The
+    // right one lies on the left one.
+    let packet = folded(vec![valley(free(0.07, 0.0, 90.0)), valley(free(0.14, 0.0, 270.0))]);
+    assert_eq!(shape(&packet, &hinges(vec![open(0, 0.0)])), Err(ShapeError::Collides { step: 0 }));
+    assert!(shape(&packet, &hinges(vec![open(1, 0.0)])).is_ok());
+    assert!(shape(&packet, &hinges(vec![open(0, 0.0), open(1, 0.0)])).is_ok());
+}
+
+#[test]
+fn a_bend_goes_with_the_paper_of_an_unfolded_fold() {
+    // The sheet folded in half. The corner of the upper layer at (W, 0) of
+    // the packet, the corner (0, 0) of the sheet, is bent up at a right
+    // angle along a line 3 cm from it.
+    let packet = folded(vec![half()]);
+    let corner = Bend {
+        line: free(W, 0.03, 225.0),
+        direction: Direction::Valley,
+        angle: Angle::from_degrees(90.0),
+        flaps: FlapChoice::Only(vec![0]),
+    };
+    let tip_height = 0.03 / 2.0_f64.sqrt();
+    let folded_shape = Shape { bends: vec![corner], ..Shape::default() };
+    let tip = place_of(&shape(&packet, &folded_shape).unwrap(), DVec2::ZERO);
+    assert!((tip.y - tip_height).abs() < 1e-3, "the tip stands {} above the packet", tip.y);
+    // With the fold opened flat, the bend lies on the left half of the
+    // sheet. That half was turned over, so the corner now points down.
+    let unfolded = Shape { hinges: vec![open(0, 0.0)], ..folded_shape };
+    let plane = shape(&packet, &unfolded).unwrap();
+    let tip = place_of(&plane, DVec2::ZERO);
+    assert!((tip.y + tip_height).abs() < 1e-3, "the tip stands {} above the sheet", tip.y);
+    // The bend line has not moved on the paper.
+    for on_the_line in [DVec2::new(0.03, 0.0), DVec2::new(0.0, 0.03)] {
+        assert!(place_of(&plane, on_the_line).y.abs() < 1e-3);
+    }
+}
+
 #[test]
 fn a_fold_opens_when_no_later_fold_crosses_its_crease() {
     // The top left corner folded down, then the left half folded behind

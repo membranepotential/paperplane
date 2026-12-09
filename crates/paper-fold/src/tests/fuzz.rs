@@ -481,8 +481,13 @@ fn check_shape(packet: &Packet, drawn: &Shape, tally: &mut Tally) -> Result<(), 
 
     // A small change of one angle moves the paper a little: no part jumps.
     // A point turns about an axis at most a sheet away.
+    // A fold opened flat is unfolded, and its layers get the heights of the
+    // packet as it lies then; a fold opened almost flat keeps the heights
+    // of the folded packet, turned over. The two differ by less than the
+    // height of all layers on each other.
     const NUDGE_DEGREES: f64 = 0.25;
     let reach = packet.paper().size.width + packet.paper().size.height;
+    let stack = packet.facets().len() as f64 * packet.paper().thickness.metres();
     for index in 0..drawn.hinges.len() {
         let mut nudged = drawn.clone();
         let degrees = nudged.hinges[index].angle.degrees();
@@ -490,7 +495,8 @@ fn check_shape(packet: &Packet, drawn: &Shape, tally: &mut Tally) -> Result<(), 
         nudged.hinges[index].angle = Angle::from_degrees(degrees + toward_middle);
         if let Ok(near) = shape(packet, &nudged) {
             let moved = largest_move(&plane, &near);
-            if moved > NUDGE_DEGREES.to_radians() * reach {
+            let unfolded = if degrees == 0.0 { stack } else { 0.0 };
+            if moved > NUDGE_DEGREES.to_radians() * reach + unfolded {
                 return Err(format!(
                     "shape {drawn:?}: {NUDGE_DEGREES}° more on hinge {index} moves a corner by {moved} m"
                 ));
