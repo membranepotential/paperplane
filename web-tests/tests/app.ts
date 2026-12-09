@@ -1,0 +1,193 @@
+/**
+ * Helpers that drive the program through its canvas and its test interface,
+ * `window.paperplane` (`crates/paper-app/src/web.rs`). Shared by the specs.
+ */
+import { writeFileSync } from "node:fs";
+import { expect, type Page, type TestInfo } from "@playwright/test";
+import { APP_PORT, HAS_WEB_BUILD, type Profile } from "../playwright.config";
+
+export type Rect = { x: number; y: number; width: number; height: number; enabled: boolean };
+export type AppState = {
+  ready: boolean;
+  backend: "webgpu" | "webgl2" | "other" | null;
+  /** The graphics adapter's name; `""` where the browser does not tell it. */
+  adapter: string | null;
+  /** Whether the adapter draws on the processor. */
+  software: boolean | null;
+  softwareWarning: boolean;
+  /** Mean time of the program's own draw over the last 30 frames, in milliseconds. */
+  frameTime: number | null;
+  screen: "gallery" | "fold" | "shape" | "throw" | null;
+  /** `null` in the gallery. */
+  step: "fold" | "shape" | "throw" | null;
+  layout: "wide" | "narrow" | null;
+  sheetOpen: boolean;
+  frames: number;
+  camera: { eye: [number, number, number]; target: [number, number, number] } | null;
+  controls: Record<string, Rect>;
+};
+
+/** What the profile of the running test promises (`playwright.config.ts`). */
+export function profile(testInfo: TestInfo): Profile {
+  const promised = testInfo.project.metadata as Partial<Profile>;
+  if (!promised.backend || !promised.adapter) throw new Error(`no promise for profile ${testInfo.project.name}`);
+  return promised as Profile;
+}
+
+/**
+ * Fails the test on every console error and page error, and on warnings that
+ * come from the program or its shaders. Browsers print their own warnings
+ * about experimental features; those are not ours.
+ */
+export function watchConsole(page: Page): string[] {
+  const problems: string[] = [];
+  page.on("pageerror", (error) => problems.push(`page error: ${error.message}`));
+  page.on("console", (message) => {
+    const text = message.text();
+    if (message.type() === "error") problems.push(`console error: ${text}`);
+    // Chromium's driver notes on performance, such as the stall when Playwright
+    // reads the canvas for a screenshot, are about the browser, not the program.
+    const driverNote = /GL Driver Message \([^)]*Performance/.test(text);
+    if (message.type() === "warning" && !driverNote && /paperplane|wgpu|wgsl|shader|pipeline|webgl/i.test(text)) {
+      problems.push(`console warning: ${text}`);
+    }
+  });
+  return problems;
+}
+
+export async function state(page: Page): Promise<AppState> {
+  return page.evaluate(() => {
+    const app = (window as unknown as { paperplane: AppState }).paperplane;
+    return JSON.parse(JSON.stringify(app)) as AppState;
+  });
+}
+
+/** Opens the page. The program starts in the plane gallery. */
+export async function open(page: Page): Promise<string[]> {
+  expect(HAS_WEB_BUILD, "no web build in dist/: run `trunk build --release` in the repository root first").toBe(true);
+  const problems = watchConsole(page);
+  await page.goto(`http://localhost:${APP_PORT}/index.html`);
+  // The bound is the test's own timeout: software rendering starts slowly.
+  await page.waitForFunction(() => (window as unknown as { paperplane: AppState }).paperplane.ready, null, {
+    timeout: 0,
+  });
+  await expect(page.locator("#status")).toBeHidden();
+  return problems;
+}
+
+/** Opens the page and chooses the Classic dart in the gallery, which opens the Fold step. */
+export async function openDart(page: Page, testInfo: TestInfo): Promise<string[]> {
+  const problems = await open(page);
+  await press(page, "plane-classic_dart", testInfo);
+  await expect.poll(async () => (await state(page)).step).toBe("fold");
+  await settle(page);
+  return problems;
+}
+
+/** Waits for `ticks` animation frames of the browser. */
+export async function animationFrames(page: Page, ticks: number) {
+  await page.evaluate(
+    (ticks) =>
+      new Promise<void>((done) => {
+        const tick = (left: number) => (left === 0 ? done() : requestAnimationFrame(() => tick(left - 1)));
+        tick(ticks);
+      }),
+    ticks,
+  );
+}
+
+/** Makes the program draw a frame without changing anything: a pointer move onto the top bar's corner. */
+export async function redraw(page: Page) {
+  await page.evaluate(() => {
+    const canvas = document.getElementById("paperplane") as HTMLCanvasElement;
+    const move = { clientX: 1, clientY: 1, bubbles: true, pointerType: "mouse", isPrimary: true };
+    canvas.dispatchEvent(new PointerEvent("pointermove", move));
+  });
+  await settle(page);
+}
+
+/**
+ * Lets the program draw the frames that follow an action, and waits until it
+ * sleeps again: it draws only on input and while something moves, so a
+ * frame count that stands still for some animation frames of the browser
+ * means that the action is done. Counted in the browser's frames, not in
+ * time, so a loaded machine only makes it slower.
+ */
+export async function settle(page: Page) {
+  await animationFrames(page, 2);
+  let last = -1;
+  const resting = async () => {
+    await animationFrames(page, 4);
+    const { frames } = await state(page);
+    const same = frames === last;
+    last = frames;
+    return same;
+  };
+  await expect.poll(resting, { intervals: [0], timeout: 0, message: "the program comes to rest" }).toBe(true);
+}
+
+/** Taps with a finger on a phone and clicks with the mouse elsewhere, in the middle of a control. */
+export async function press(page: Page, name: string, testInfo: TestInfo) {
+  const rect = (await state(page)).controls[name];
+  expect(rect, `control ${name} is on screen`).toBeTruthy();
+  const [x, y] = [rect.x + rect.width / 2, rect.y + rect.height / 2];
+  if (testInfo.project.use.hasTouch) await page.touchscreen.tap(x, y);
+  else await page.mouse.click(x, y);
+  await settle(page);
+}
+
+/** What `pixels` measures of the canvas. */
+export type Pixels = { luma: number[]; spread: number; png?: string };
+
+/**
+ * Measures the canvas as the program draws it, in the animation frame of a
+ * redraw: headless Firefox screenshots every WebGPU canvas as black, and a
+ * canvas is only readable until the browser shows the frame. A pointer move
+ * onto the top bar's corner makes the program draw again without changing
+ * anything. Returns the brightness of every fourth pixel inside `area` (CSS
+ * pixels) and its spread, and with `png` the whole canvas as a PNG data URL.
+ */
+export async function pixels(page: Page, area: { x: number; y: number; width: number; height: number }, png = false) {
+  return page.evaluate(
+    ({ area, png }) =>
+      new Promise<Pixels>((done) => {
+        const canvas = document.getElementById("paperplane") as HTMLCanvasElement;
+        const move = { clientX: 1, clientY: 1, bubbles: true, pointerType: "mouse", isPrimary: true };
+        canvas.dispatchEvent(new PointerEvent("pointermove", move));
+        // Runs after the program's own frame callback, before the frame is shown.
+        requestAnimationFrame(() => {
+          const copy = document.createElement("canvas");
+          copy.width = canvas.width;
+          copy.height = canvas.height;
+          const context = copy.getContext("2d", { willReadFrequently: true })!;
+          context.drawImage(canvas, 0, 0);
+          const ratio = canvas.width / canvas.clientWidth;
+          const x = Math.round(area.x * ratio);
+          const y = Math.round(area.y * ratio);
+          const width = Math.max(1, Math.min(Math.round(area.width * ratio), canvas.width - x));
+          const height = Math.max(1, Math.min(Math.round(area.height * ratio), canvas.height - y));
+          const rgba = context.getImageData(x, y, width, height).data;
+          const luma: number[] = [];
+          for (let row = 0; row < height; row += 4) {
+            for (let column = 0; column < width; column += 4) {
+              const i = 4 * (row * width + column);
+              luma.push(0.2126 * rgba[i] + 0.7152 * rgba[i + 1] + 0.0722 * rgba[i + 2]);
+            }
+          }
+          const mean = luma.reduce((a, b) => a + b, 0) / luma.length;
+          const spread = Math.sqrt(luma.reduce((a, b) => a + (b - mean) ** 2, 0) / luma.length);
+          done({ luma, spread, png: png ? copy.toDataURL("image/png") : undefined });
+        });
+      }),
+    { area, png },
+  );
+}
+
+const SCREENSHOTS = process.env.PAPERPLANE_SCREENSHOTS;
+
+/** Saves what the canvas shows as `browser-<name>.png` if PAPERPLANE_SCREENSHOTS names a folder. */
+export async function saveScreenshot(page: Page, name: string) {
+  if (!SCREENSHOTS) return;
+  const { png } = await pixels(page, { x: 0, y: 0, width: 1, height: 1 }, true);
+  writeFileSync(`${SCREENSHOTS}/browser-${name}.png`, Buffer.from(png!.split(",")[1], "base64"));
+}

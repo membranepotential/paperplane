@@ -8,6 +8,10 @@
 //! |---|---|
 //! | `ready` | `true` once the first frame is drawn |
 //! | `backend` | `"webgpu"` or `"webgl2"` |
+//! | `adapter` | the graphics adapter's name, such as `"NVIDIA GeForce GTX 1650"`; `""` if the browser does not tell |
+//! | `software` | whether the adapter draws on the processor (SwiftShader, llvmpipe, a fallback adapter) |
+//! | `softwareWarning` | whether the warning about a software renderer shows |
+//! | `frameTime` | the mean time of the program's own draw over the last 30 frames, in milliseconds |
 //! | `screen` | `"gallery"`, `"fold"`, `"shape"` or `"throw"` |
 //! | `step` | `"fold"`, `"shape"` or `"throw"`; `null` in the gallery |
 //! | `layout` | `"wide"` or `"narrow"` |
@@ -18,12 +22,16 @@
 //!
 //! `index.html` adds `rect(name)`, which returns one entry of `controls`.
 
+use std::collections::VecDeque;
+use std::time::Duration;
+
 use egui::epaint::MarginF32;
 use js_sys::{Object, Reflect};
-use paper_render::{BackendChoice, Gpu};
+use paper_render::BackendChoice;
 use wasm_bindgen::{JsCast, JsValue};
 
 use crate::core::Core;
+use crate::graphics::{self, Api};
 use crate::ui::layout::Form;
 
 /// The id of the canvas in `index.html`.
@@ -110,15 +118,67 @@ pub fn set_status(message: Option<&str>) {
     }
 }
 
+/// The name of the browser's WebGPU adapter from its `GPUAdapterInfo`,
+/// which wgpu passes on only in part: Chromium fills in only the vendor and
+/// the architecture. Empty if the browser offers no WebGPU adapter.
+pub async fn webgpu_adapter_name() -> String {
+    let get = |object: &JsValue, key: &str| Reflect::get(object, &key.into()).ok().filter(|v| !v.is_undefined());
+    let text = |object: &JsValue, key: &str| get(object, key).and_then(|value| value.as_string()).unwrap_or_default();
+    let Some(gpu) = window().and_then(|window| get(&window, "navigator")).and_then(|navigator| get(&navigator, "gpu"))
+    else {
+        return String::new();
+    };
+    // The same options as the renderer's request, so the same adapter.
+    let options = Object::new();
+    set(&options, "powerPreference", "high-performance".into());
+    let request = get(&gpu, "requestAdapter")
+        .and_then(|request| request.dyn_into::<js_sys::Function>().ok())
+        .and_then(|request| request.call1(&gpu, &options).ok())
+        .and_then(|promise| promise.dyn_into::<js_sys::Promise>().ok());
+    let Some(request) = request else { return String::new() };
+    let Some(info) = wasm_bindgen_futures::JsFuture::from(request).await.ok().and_then(|adapter| get(&adapter, "info"))
+    else {
+        return String::new();
+    };
+    graphics::webgpu_name(&text(&info, "vendor"), &text(&info, "architecture"), &text(&info, "description"))
+}
+
+/// How long the program's own draw took over the last frames: the core's
+/// frame, the renderer's commands, and handing them to the browser. The
+/// GPU's work runs after that and is not in it.
+#[derive(Debug, Default)]
+pub struct DrawTimes {
+    recent: VecDeque<Duration>,
+}
+
+impl DrawTimes {
+    /// How many frames the mean covers.
+    const KEPT: usize = 30;
+
+    pub fn add(&mut self, time: Duration) {
+        if self.recent.len() == Self::KEPT {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(time);
+    }
+
+    /// The mean in milliseconds.
+    fn mean(&self) -> Option<f64> {
+        let total: Duration = self.recent.iter().sum();
+        (!self.recent.is_empty()).then(|| total.as_secs_f64() * 1000.0 / self.recent.len() as f64)
+    }
+}
+
 /// Fills `window.paperplane` after a frame.
-pub fn publish(core: &Core, gpu: &Gpu) {
+pub fn publish(core: &Core, draw_times: &DrawTimes) {
     let Some(target) = window().and_then(|window| Reflect::get(&window, &"paperplane".into()).ok()) else { return };
     if !target.is_object() {
         return;
     }
-    let backend = match gpu.adapter_info().backend {
-        wgpu::Backend::BrowserWebGpu => "webgpu",
-        wgpu::Backend::Gl => "webgl2",
+    let graphics = core.graphics();
+    let backend = match graphics.map(|graphics| graphics.api) {
+        Some(Api::WebGpu) => "webgpu",
+        Some(Api::WebGl2) => "webgl2",
         _ => "other",
     };
     let controls = Object::new();
@@ -142,6 +202,10 @@ pub fn publish(core: &Core, gpu: &Gpu) {
     set(&camera, "eye", triple(core.camera().eye));
     set(&camera, "target", triple(core.camera().target));
     set(&target, "backend", backend.into());
+    set(&target, "adapter", graphics.map_or("", |graphics| graphics.adapter.as_str()).into());
+    set(&target, "software", graphics.is_some_and(|graphics| graphics.software).into());
+    set(&target, "frameTime", draw_times.mean().map_or(JsValue::NULL, JsValue::from));
+    set(&target, "softwareWarning", core.software_warning().into());
     set(&target, "screen", step.unwrap_or("gallery").into());
     set(&target, "step", step.map_or(JsValue::NULL, JsValue::from));
     set(&target, "camera", camera.into());

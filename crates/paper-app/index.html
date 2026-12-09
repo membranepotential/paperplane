@@ -9,6 +9,8 @@
   <meta name="theme-color" content="#edf1e7">
   <title>Paperplane</title>
   <link data-trunk rel="rust" href="Cargo.toml" data-bin="paperplane" data-type="main" />
+  <!-- The font's licence travels with the program (SIL OFL 1.1, condition 2). -->
+  <link data-trunk rel="copy-file" href="assets/fonts/OFL.txt" />
   <style>
     /* Read by the program: script cannot read env() directly, but it can
        read the padding the browser computes from it. */
@@ -45,6 +47,10 @@
     window.paperplane = {
       ready: false,
       backend: null,
+      adapter: null,
+      software: null,
+      softwareWarning: false,
+      frameTime: null,
       screen: null,
       step: null,
       layout: null,

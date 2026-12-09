@@ -12,25 +12,27 @@ use std::time::Duration;
 
 use egui::{Id, Pos2, Rect, Sense, Ui, Vec2, ViewportId};
 use paper_geom::DVec3;
-use paper_render::{Camera, OverlayLine, RgbaImage, Scene, UiFrame, ViewRect};
+use paper_render::{Camera, LinePattern, OverlayLine, RgbaImage, Scene, Setting, UiFrame, ViewRect};
 
 use crate::fold_stage::{self, FoldTab};
 use crate::gallery;
+use crate::graphics::Graphics;
 use crate::pictures::{PictureJob, Pictures};
 use crate::plane::Origin;
 use crate::screen::{
     Areas, CameraRequest, GalleryFrame, MAX_DT, PanelAreas, Placed, Pointer, Projection, Request, SceneContent,
-    SceneLine, ScreenFrame, ScreenOutput, ViewInput,
+    SceneLine, ScreenFrame, ScreenOutput, ViewInput, WORK_SPOT,
 };
-use crate::state::{App, ScreenMut, Stage, Step};
+use crate::state::{App, FoldView, ScreenMut, Stage, Step};
 use crate::throw_stage::{self, ThrowTab};
 use crate::ui::dump::{self, ShownText};
 use crate::ui::layout::{Form, Layout, Panels, Pull, Sheet};
+use crate::ui::pen::Dash;
 use crate::ui::registry::{self, Registry, TestId};
+use crate::ui::text;
 use crate::ui::theme::{self, Metrics};
 use crate::ui::widgets::{self, Icon, Tab};
-use crate::ui::{pen, text};
-use crate::view::{self, Framing, ViewOffset};
+use crate::view::{self, Bounds, Framing, ViewOffset};
 
 /// The camera behind the gallery, and of the first frame of every screen:
 /// from the throw line down the hall.
@@ -81,6 +83,10 @@ impl std::fmt::Debug for FrameOutput {
 /// The 3D part of a frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SceneFrame {
+    /// Where the scene takes place: the workbench in the Fold step, the
+    /// hall everywhere else. The shell hands it to the renderer with
+    /// `Renderer::set_setting` before it draws the frame.
+    pub setting: Setting,
     pub camera: Camera,
     /// Where the camera's picture is fitted, in the whole surface.
     pub view_rect: ViewRect,
@@ -105,12 +111,18 @@ pub struct Core {
     layout: Option<Layout>,
     /// The text of the last frame, if a test asked for it.
     texts: Option<Vec<ShownText>>,
+    /// What the program draws with, once the shell has connected the GPU.
+    graphics: Option<Graphics>,
 }
 
 /// State of the shell's own controls.
 #[derive(Debug, Clone)]
 struct Shell {
     sheet_open: bool,
+    menu_open: bool,
+    about_open: bool,
+    /// The player has dismissed the warning about a software renderer.
+    software_warning_dismissed: bool,
     /// The player's changes to the orbit camera since `view_of` opened.
     view: ViewOffset,
     view_of: Option<Step>,
@@ -122,7 +134,15 @@ impl Core {
     pub fn new(app: App) -> Self {
         let ctx = egui::Context::default();
         theme::apply(&ctx);
-        let shell = Shell { sheet_open: false, view: ViewOffset::default(), view_of: app.step(), camera: HALL_CAMERA };
+        let shell = Shell {
+            sheet_open: false,
+            menu_open: false,
+            about_open: false,
+            software_warning_dismissed: false,
+            view: ViewOffset::default(),
+            view_of: app.step(),
+            camera: HALL_CAMERA,
+        };
         Core {
             ctx,
             app,
@@ -131,7 +151,24 @@ impl Core {
             controls: Registry::default(),
             layout: None,
             texts: None,
+            graphics: None,
         }
+    }
+
+    /// Tells the core what the program draws with. The window shell calls
+    /// it once the GPU is connected; tests call it with any adapter.
+    pub fn set_graphics(&mut self, graphics: Graphics) {
+        self.graphics = Some(graphics);
+        self.ctx.request_repaint();
+    }
+
+    pub fn graphics(&self) -> Option<&Graphics> {
+        self.graphics.as_ref()
+    }
+
+    /// Whether the warning about a software renderer shows.
+    pub fn software_warning(&self) -> bool {
+        self.graphics.as_ref().is_some_and(|graphics| graphics.software) && !self.shell.software_warning_dismissed
     }
 
     /// The egui context, for a shell that translates platform events.
@@ -248,10 +285,43 @@ impl Core {
         let layout = Layout::new(screen, safe, metrics, sheet_open, slot_buttons(&self.app));
         self.layout = Some(layout);
 
-        ctx.root_ui(|ui| match self.app.stage() {
-            Stage::Gallery => self.gallery(ui, &layout, dt),
-            _ => self.step_screen(ui, &layout, dt),
+        ctx.root_ui(|ui| {
+            let (scene, below_top_bar) = match self.app.stage() {
+                Stage::Gallery => (self.gallery(ui, &layout, dt), layout.content),
+                _ => (self.step_screen(ui, &layout, dt), layout.view),
+            };
+            if self.software_warning()
+                && widgets::notice(ui, "software-warning", below_top_bar, text::software_warning(), text::DISMISS)
+            {
+                self.shell.software_warning_dismissed = true;
+            }
+            self.about(ui);
+            scene
         })
+    }
+
+    /// The About panel: name and version, what the program draws with, and
+    /// the credits with the font's notice and licence.
+    fn about(&mut self, ui: &mut Ui) {
+        if !self.shell.about_open {
+            return;
+        }
+        let graphics = self.graphics.as_ref();
+        let closed = widgets::info_dialog(ui, "about", text::ABOUT, text::CLOSE, |ui| {
+            widgets::paragraph(ui, &text::name_and_version());
+            widgets::paragraph(ui, &text::draws_with(graphics));
+            widgets::separator(ui);
+            widgets::panel_title(ui, text::CREDITS);
+            widgets::paragraph(ui, text::FONT_CREDIT);
+            widgets::note(ui, text::FONT_LICENCE_WHERE);
+            for paragraph in text::font_licence() {
+                widgets::note(ui, &paragraph);
+            }
+        });
+        if closed {
+            self.shell.about_open = false;
+            ui.ctx().request_repaint();
+        }
     }
 
     /// The gallery covers the view, so the hall behind it stays empty.
@@ -272,7 +342,13 @@ impl Core {
                 self.change_screen(ui.ctx(), request);
             }
         }
-        SceneFrame { camera: HALL_CAMERA, view_rect: ViewRect::FULL, paper: None, lines: Vec::new() }
+        SceneFrame {
+            setting: Setting::Hall,
+            camera: HALL_CAMERA,
+            view_rect: ViewRect::FULL,
+            paper: None,
+            lines: Vec::new(),
+        }
     }
 
     /// One of the three steps: the 3D view with the screen's panels around it.
@@ -281,32 +357,40 @@ impl Core {
             self.shell.view = ViewOffset::default();
             self.shell.view_of = self.app.step();
         }
+        let setting = setting(self.app.stage());
+        // The screen works in its own frame, where flat paper lies on the
+        // floor; the shell shows that floor on the setting's work surface.
+        let shift = floor_shift(setting);
         let pixels_per_point = ui.ctx().pixels_per_point();
         let view_rect = view_rect(layout);
         // Added first, so every panel and bar above it takes the pointer
         // before the view does.
         let response = ui.interact(layout.view, Id::unique("view"), Sense::click_and_drag());
         registry::record(ui, TestId::new("view"), &response, true);
+        let shown = self.shell.camera;
         let view = ViewInput {
             response,
             rect: layout.view,
-            projection: Projection { camera: self.shell.camera, view_rect, screen: layout.screen },
+            projection: Projection { camera: moved(shown, -shift), view_rect, screen: layout.screen },
             pixels_per_point,
         };
 
         let from_bar = self.top_bar(ui, layout);
         widgets::bar(ui, "bottom-bar", layout.bottom_bar);
         let ScreenOutput { scene, camera, pointer, animating, request } = self.screen(ui, layout, &view, dt);
+        let scene = shifted(scene, shift);
 
         let camera = match camera {
             CameraRequest::Orbit(orbit) => {
-                let framing = orbit.framing(f64::from(layout.view.width() / layout.view.height().max(1.0)));
+                let subject = Bounds { centre: orbit.subject.centre + shift, ..orbit.subject };
+                let aspect = f64::from(layout.view.width() / layout.view.height().max(1.0));
+                let framing = view::Orbit { subject, ..orbit }.framing(aspect);
                 if pointer == Pointer::Camera {
                     navigate(&mut self.shell.view, ui, &view.response, &framing, layout.view);
                 }
                 self.shell.view.camera(&framing)
             }
-            CameraRequest::Set(camera) => camera,
+            CameraRequest::Set(camera) => moved(camera, shift),
         };
         self.shell.camera = camera;
         let projection = Projection { camera, ..view.projection };
@@ -316,12 +400,13 @@ impl Core {
             ui.ctx().request_repaint();
         }
         // The screen has drawn this frame as what it was; the next frame
-        // shows the new one.
+        // shows the new one, and with it the new setting: a cut, as the
+        // camera's change between steps is one.
         if let Some(request) = from_bar.or(request) {
             self.change_screen(ui.ctx(), request);
         }
         let lines = overlay_lines(&scene.lines, &projection, pixels_per_point);
-        SceneFrame { camera, view_rect, paper: scene.paper, lines }
+        SceneFrame { setting, camera, view_rect, paper: scene.paper, lines }
     }
 
     fn change_screen(&mut self, ctx: &egui::Context, request: Request) {
@@ -336,8 +421,9 @@ impl Core {
         ctx.request_repaint();
     }
 
-    /// Draws the top bar. Returns the screen the player chose in it.
-    fn top_bar(&self, ui: &mut Ui, layout: &Layout) -> Option<Request> {
+    /// Draws the top bar and the menu. Returns the screen the player chose
+    /// in them.
+    fn top_bar(&mut self, ui: &mut Ui, layout: &Layout) -> Option<Request> {
         widgets::bar(ui, "top-bar", layout.top_bar);
         if layout.form == Form::Wide {
             let title = Rect::from_x_y_ranges(
@@ -348,23 +434,43 @@ impl Core {
         }
         let blocked = self.app.plane.flight_ready().err().map(text::throw_blocked);
         let step = widgets::step_control(ui, layout.steps, self.app.step(), blocked.as_deref());
-        // The gallery is where planes are chosen, so it needs no way to itself.
-        if matches!(self.app.stage(), Stage::Gallery) {
-            return step.map(Request::GoTo);
-        }
-        let name = text::source_name(self.app.plane.source());
-        let opened = widgets::row(ui, "menu", layout.menu, |ui| {
+        let in_gallery = matches!(self.app.stage(), Stage::Gallery);
+        // On a desktop the menu button names the plane being built; in the
+        // gallery, where planes are chosen, it shows the bare menu icon.
+        let name = (layout.form == Form::Wide && !in_gallery).then(|| text::source_name(self.app.plane.source()));
+        let button = widgets::row(ui, "menu", layout.menu, |ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let id = TestId::new("plane-menu");
-                match layout.form {
-                    Form::Wide => widgets::menu_button(ui, id, Some(&name), Icon::ChevronDown, text::GALLERY),
-                    Form::Narrow => widgets::menu_button(ui, id, None, Icon::Menu, text::GALLERY),
+                let id = TestId::new("app-menu");
+                match &name {
+                    Some(name) => widgets::menu_button(ui, id, Some(name), Icon::ChevronDown, text::MENU),
+                    None => widgets::menu_button(ui, id, None, Icon::Menu, text::MENU),
                 }
-                .clicked()
             })
             .inner
         });
-        if opened { Some(Request::OpenGallery) } else { step.map(Request::GoTo) }
+        if button.clicked() {
+            self.shell.menu_open = !self.shell.menu_open;
+        }
+        let mut chosen = None;
+        if self.shell.menu_open {
+            let (picked, beside) = widgets::dropdown(ui, "app-menu-list", button.rect, |ui| {
+                // The gallery needs no way to itself.
+                let gallery =
+                    !in_gallery && widgets::menu_item(ui, TestId::new("menu-gallery"), text::GALLERY, false).clicked();
+                let about = widgets::menu_item(ui, TestId::new("menu-about"), text::ABOUT, false).clicked();
+                (gallery, about)
+            });
+            match picked {
+                (true, _) => chosen = Some(Request::OpenGallery),
+                (false, true) => self.shell.about_open = true,
+                (false, false) => {}
+            }
+            if beside || picked != (false, false) {
+                self.shell.menu_open = false;
+                ui.ctx().request_repaint();
+            }
+        }
+        chosen.or(step.map(Request::GoTo))
     }
 
     fn screen(&mut self, ui: &mut Ui, layout: &Layout, view: &ViewInput, dt: f64) -> ScreenOutput {
@@ -424,8 +530,16 @@ fn navigate(offset: &mut ViewOffset, ui: &Ui, response: &egui::Response, framing
         }
         Some(_) => {}
         None => {
-            if response.dragged() {
-                let drag = response.drag_delta();
+            // The camera turns with the first point the pointer moves while
+            // pressed on the view. Egui calls a press a drag only after it
+            // has moved 6 points, so that a shaky click stays a click; for
+            // the camera that would swallow the start of every drag, while
+            // every button keeps the threshold.
+            // In the frame of the press the pointer may jump there from
+            // elsewhere, as a finger does; that jump is no drag.
+            let pressed_now = ui.input(|input| input.pointer.any_pressed());
+            if response.is_pointer_button_down_on() && !pressed_now {
+                let drag = ui.input(|input| input.pointer.delta());
                 offset.turn(framing, [f64::from(drag.x), f64::from(drag.y)]);
             }
             if response.hovered() {
@@ -473,27 +587,78 @@ fn paint_on_view(ui: &Ui, view: Rect, projection: &Projection, scene: &SceneCont
 }
 
 /// A screen's lines as the renderer draws them: in the theme's colours, the
-/// width in pixels, and a dashed pen cut into its dashes as the frame's
-/// camera sees the line.
+/// width in pixels, and a dashed pen broken up with the renderer's
+/// [`LinePattern`], its dashes as long on screen as the pen's dashes in a
+/// drawing, at any distance from the camera.
 fn overlay_lines(lines: &[SceneLine], projection: &Projection, pixels_per_point: f32) -> Vec<OverlayLine> {
-    let mut overlay = Vec::with_capacity(lines.len());
-    for line in lines {
-        let colour = theme::scene_colour(line.pen.colour());
-        let width = f64::from(line.pen.width() * pixels_per_point);
-        let on_screen = projection.to_screen(line.from).zip(projection.to_screen(line.to));
-        // A line that reaches behind the camera has no length on screen: solid.
-        let pieces = match on_screen {
-            Some((from, to)) => pen::dashes(from.distance(to), line.pen.pattern()),
-            None => vec![(0.0, 1.0)],
-        };
-        overlay.extend(pieces.into_iter().map(|(start, end)| OverlayLine {
-            from: line.from.lerp(line.to, f64::from(start)),
-            to: line.from.lerp(line.to, f64::from(end)),
-            colour,
-            width,
-        }));
+    lines
+        .iter()
+        .flat_map(|line| {
+            let colour = theme::scene_colour(line.pen.colour());
+            let width = f64::from(line.pen.width() * pixels_per_point);
+            let segment = OverlayLine { from: line.from, to: line.to, colour, width };
+            let pattern = match line.pen.dash {
+                Dash::Solid => LinePattern::Solid,
+                Dash::Dashed => LinePattern::Dashed,
+                Dash::DashDot => LinePattern::DashDot,
+            };
+            // Metres per point along the line, as the camera shows it. A
+            // line that reaches behind the camera has no length on screen
+            // and stays solid.
+            let length = line.from.distance(line.to);
+            let on_screen = projection.to_screen(line.from).zip(projection.to_screen(line.to));
+            let dash = match on_screen {
+                Some((from, to)) if from.distance(to) > 0.0 => {
+                    let metres_per_point = length / f64::from(from.distance(to));
+                    let dash_points = line.pen.pattern().first().map_or(0.0, |(dash, _)| f64::from(*dash));
+                    // Bounded, so that a line through the camera does not
+                    // break into countless dashes.
+                    (dash_points * metres_per_point).max(length / theme::MAX_DASHES as f64)
+                }
+                _ => 0.0,
+            };
+            segment.with_pattern(pattern, dash)
+        })
+        .collect()
+}
+
+/// Where the scene of a stage takes place (D18): the Fold step on the
+/// workbench, everything else in the hall.
+fn setting(stage: &Stage) -> Setting {
+    match stage {
+        Stage::Fold(FoldView::Flat) => Setting::Workbench,
+        _ => Setting::Hall,
     }
-    overlay
+}
+
+/// How far the shell moves what a screen returns: from [`WORK_SPOT`] on the
+/// floor onto the setting's work surface, or not at all in the hall.
+fn floor_shift(setting: Setting) -> DVec3 {
+    setting.work_surface().map_or(DVec3::ZERO, |surface| surface - WORK_SPOT)
+}
+
+fn moved(camera: Camera, by: DVec3) -> Camera {
+    Camera { eye: camera.eye + by, target: camera.target + by, ..camera }
+}
+
+/// A screen's scene moved by `by`, everything in it alike.
+fn shifted(scene: SceneContent, by: DVec3) -> SceneContent {
+    if by == DVec3::ZERO {
+        return scene;
+    }
+    let SceneContent { paper, ghost, lines, marks } = scene;
+    SceneContent {
+        paper: paper.map(|placed| Placed {
+            pose: paper_render::Pose { translation: placed.pose.translation + by, ..placed.pose },
+            ..placed
+        }),
+        ghost: ghost.map(|ghost| crate::screen::Ghost {
+            polygons: ghost.polygons.into_iter().map(|polygon| polygon.into_iter().map(|p| p + by).collect()).collect(),
+            ..ghost
+        }),
+        lines: lines.into_iter().map(|line| SceneLine { from: line.from + by, to: line.to + by, ..line }).collect(),
+        marks: marks.into_iter().map(|mark| crate::screen::Mark { at: mark.at + by, ..mark }).collect(),
+    }
 }
 
 fn areas<T: Tab>(layout: &Layout, tab: T) -> Areas<T> {

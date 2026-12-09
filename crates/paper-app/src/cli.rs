@@ -144,7 +144,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, CliErr
             }
             "--plane" => {
                 let name = value("--plane")?;
-                let origin = Origin::from_id(&name).ok_or(CliError::BadValue {
+                // `classic-dart` works as well as the id `classic_dart`.
+                let origin = Origin::from_id(&name.replace('-', "_")).ok_or(CliError::BadValue {
                     option: "--plane",
                     value: name,
                     expected: "a built-in plane (paperplane --planes lists them)",
@@ -245,6 +246,10 @@ mod tests {
         let Ok(Command::Run(options)) = parse(args("--plane classic_dart --program my.ron")) else { panic!() };
         assert_eq!(options.plane, Some(StartPlane::File("my.ron".into())), "the last plane option wins");
         assert_eq!(parse(args("--planes")), Ok(Command::Planes));
+        // `--planes` prints the ids with underscores; hyphens work too.
+        assert!(planes().starts_with("classic_dart\t"));
+        let Ok(Command::Run(options)) = parse(args("--plane classic-dart")) else { panic!() };
+        assert_eq!(options.plane, Some(StartPlane::BuiltIn(Origin::Preset(paper_fold::Preset::ClassicDart))));
     }
 
     #[test]

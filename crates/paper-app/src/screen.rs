@@ -31,6 +31,18 @@ use crate::view::Orbit;
 /// The longest time step a screen is told, in seconds. See [`ScreenFrame::dt`].
 pub const MAX_DT: f64 = 0.1;
 
+/// Where a screen lays the flat paper of the Fold step: this spot on the
+/// floor, at height 0.
+///
+/// The Fold step takes place at the workbench (`Setting::Workbench` of
+/// `paper-render`). The shell shows the floor around this spot on the
+/// bench's cutting mat: it moves the paper, the ghost, the lines, the marks
+/// and the camera a screen returns by the same distance, and hands the
+/// screen a projection in the screen's own frame. A screen therefore lays
+/// paper on the floor and finds it with `Ray::hit_plane` at height 0 in
+/// every step, and need not know where the bench stands.
+pub const WORK_SPOT: DVec3 = DVec3::new(1.2, 0.0, 0.0);
+
 /// One frame for a screen whose panels have tabs of type `T` on a phone.
 #[derive(Debug)]
 pub struct ScreenFrame<'a, T: Tab> {
