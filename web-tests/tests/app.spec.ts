@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Browser, type Page, type TestInfo } from "@playwright/test";
 import { APP_PORT, HAS_WEB_BUILD } from "../playwright.config";
 
 // Chromium draws in software here, and four profiles share the CPU.
@@ -10,10 +10,13 @@ type Rect = { x: number; y: number; width: number; height: number; enabled: bool
 type AppState = {
   ready: boolean;
   backend: "webgpu" | "webgl2" | "other" | null;
+  screen: "gallery" | "fold" | "shape" | "throw" | null;
+  /** `null` in the gallery. */
   step: "fold" | "shape" | "throw" | null;
   layout: "wide" | "narrow" | null;
   sheetOpen: boolean;
   frames: number;
+  camera: { eye: [number, number, number]; target: [number, number, number] } | null;
   controls: Record<string, Rect>;
 };
 
@@ -74,6 +77,7 @@ async function state(page: Page): Promise<AppState> {
   });
 }
 
+/** Opens the page. The program starts in the plane gallery. */
 async function open(page: Page, testInfo: TestInfo): Promise<string[]> {
   expect(HAS_WEB_BUILD, "no web build in dist/: run `trunk build --release` in the repository root first").toBe(true);
   const problems = watchConsole(page);
@@ -85,11 +89,40 @@ async function open(page: Page, testInfo: TestInfo): Promise<string[]> {
   return problems;
 }
 
-/** Lets the program draw the frames that follow an action. */
+/** Opens the page and chooses the Classic dart in the gallery, which opens the Fold step. */
+async function openDart(page: Page, testInfo: TestInfo): Promise<string[]> {
+  const problems = await open(page, testInfo);
+  await press(page, "plane-classic_dart", testInfo);
+  await expect.poll(async () => (await state(page)).step).toBe("fold");
+  await settle(page);
+  return problems;
+}
+
+/** Makes the program draw a frame without changing anything: a pointer move onto the top bar's corner. */
+async function redraw(page: Page) {
+  await page.evaluate(() => {
+    const canvas = document.getElementById("paperplane") as HTMLCanvasElement;
+    const move = { clientX: 1, clientY: 1, bubbles: true, pointerType: "mouse", isPrimary: true };
+    canvas.dispatchEvent(new PointerEvent("pointermove", move));
+  });
+  await settle(page);
+}
+
+/**
+ * Lets the program draw the frames that follow an action, and waits until it
+ * sleeps again: it draws only on input and while something moves, so a
+ * frame count that stands still means that the action is done.
+ */
 async function settle(page: Page) {
-  await page.evaluate(
-    () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100)))),
-  );
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  let last = -1;
+  const resting = async () => {
+    const { frames } = await state(page);
+    const same = frames === last;
+    last = frames;
+    return same;
+  };
+  await expect.poll(resting, { intervals: [120], timeout: 20_000, message: "the program comes to rest" }).toBe(true);
 }
 
 /** Taps with a finger on a phone and clicks with the mouse elsewhere, in the middle of a control. */
@@ -162,10 +195,21 @@ function meanDifference(a: number[], b: number[]) {
   return sum / a.length;
 }
 
-test("the program starts on the expected graphics API and draws", async ({ page }, testInfo) => {
+test("the program starts in the gallery and a plane opens in the Fold step", async ({ page }, testInfo) => {
   const problems = await open(page, testInfo);
+  const gallery = await state(page);
+  expect(gallery.backend).toBe(profile(testInfo).backend);
+  expect(gallery.screen).toBe("gallery");
+  expect(gallery.step).toBeNull();
+  expect(gallery.controls.view, "the gallery covers the 3D view").toBeUndefined();
+  // On a phone the later planes are below the screen's edge until the player scrolls.
+  expect(gallery.controls["plane-nakamura_lock"], "the gallery lists more than one plane").toBeTruthy();
+  if (canvasReadable(testInfo)) await saveScreenshot(page, `${testInfo.project.name}-gallery`);
+
+  await press(page, "plane-classic_dart", testInfo);
+  await expect.poll(async () => (await state(page)).screen).toBe("fold");
+  await settle(page);
   const app = await state(page);
-  expect(app.backend).toBe(profile(testInfo).backend);
   expect(app.step).toBe("fold");
 
   const view = app.controls.view;
@@ -183,8 +227,38 @@ test("the program starts on the expected graphics API and draws", async ({ page 
   expect(problems).toEqual([]);
 });
 
-test("the three steps can be chosen and each changes the view", async ({ page }, testInfo) => {
+/**
+ * The window draws only on input or while something moves. A frame that
+ * asks for the next one without a reason would drain a phone's battery.
+ */
+test("an idle program stops drawing, in the gallery and in a step", async ({ page }, testInfo) => {
   const problems = await open(page, testInfo);
+  const idle = async (where: string) => {
+    // Hover and press animations of egui end within a second.
+    await page.waitForTimeout(1500);
+    const drawn = (await state(page)).frames;
+    await page.waitForTimeout(1000);
+    expect((await state(page)).frames - drawn, `frames drawn in one idle second ${where}`).toBe(0);
+  };
+  await idle("in the gallery");
+  await press(page, "plane-classic_dart", testInfo);
+  await expect.poll(async () => (await state(page)).step).toBe("fold");
+  await idle("in the Fold step");
+  expect(problems).toEqual([]);
+});
+
+test("the plane button opens the gallery again", async ({ page }, testInfo) => {
+  const problems = await openDart(page, testInfo);
+  await press(page, "step-shape", testInfo);
+  await press(page, "plane-menu", testInfo);
+  await expect.poll(async () => (await state(page)).screen).toBe("gallery");
+  await press(page, "step-shape", testInfo);
+  await expect.poll(async () => (await state(page)).step, "the step control leaves the gallery").toBe("shape");
+  expect(problems).toEqual([]);
+});
+
+test("the three steps can be chosen and each changes the view", async ({ page }, testInfo) => {
+  const problems = await openDart(page, testInfo);
   const view = (await state(page)).controls.view;
   const readable = canvasReadable(testInfo);
   let before = readable ? (await pixels(page, view)).luma : [];
@@ -203,7 +277,7 @@ test("the three steps can be chosen and each changes the view", async ({ page },
 
 test("a phone shows the narrow layout and a tap opens the sheet", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "phone", "phone layout only");
-  const problems = await open(page, testInfo);
+  const problems = await openDart(page, testInfo);
   expect((await state(page)).layout).toBe("narrow");
   expect((await state(page)).controls["sheet-body"]).toBeUndefined();
   await press(page, "sheet-grip", testInfo);
@@ -214,7 +288,7 @@ test("a phone shows the narrow layout and a tap opens the sheet", async ({ page 
 });
 
 test("the canvas fills the window and stays sharp after a resize", async ({ page }, testInfo) => {
-  const problems = await open(page, testInfo);
+  const problems = await openDart(page, testInfo);
   const sizes = testInfo.project.use.isMobile
     ? [
         { width: 412, height: 839 },
@@ -256,4 +330,81 @@ test("the canvas fills the window and stays sharp after a resize", async ({ page
     expect(layout).toBe(size.width < 720 ? "narrow" : "wide");
   }
   expect(problems).toEqual([]);
+});
+
+/**
+ * The program reads the safe-area insets from the padding of `#safe-area`,
+ * which `index.html` sets to `env(safe-area-inset-*)`. No browser here has a
+ * notch, so the test gives that element the padding a notch would cause.
+ */
+test("safe-area insets move the controls clear, once", async ({ page }, testInfo) => {
+  const problems = await openDart(page, testInfo);
+  const read = () =>
+    page.evaluate(() => {
+      const style = getComputedStyle(document.getElementById("safe-area")!);
+      return [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft];
+    });
+  expect(await read(), "without a notch the browser resolves env() to lengths").toEqual(["0px", "0px", "0px", "0px"]);
+  const before = await state(page);
+  const height = await page.evaluate(() => window.innerHeight);
+
+  await page.addStyleTag({ content: "#safe-area { padding: 47px 0px 34px 0px !important; }" });
+  expect(await read()).toEqual(["47px", "0px", "34px", "0px"]);
+  await redraw(page);
+  const after = await state(page);
+  expect(after.controls["step-fold"].y - before.controls["step-fold"].y, "the top inset, applied once").toBeCloseTo(47, 3);
+  const bottom = (rect: Rect) => rect.y + rect.height;
+  expect(bottom(before.controls.view) - bottom(after.controls.view), "the bottom inset, applied once").toBeCloseTo(34, 3);
+  for (const [name, rect] of Object.entries(after.controls)) {
+    expect(rect.y, `${name} keeps clear of the notch`).toBeGreaterThanOrEqual(47 - 0.01);
+    expect(bottom(rect), `${name} keeps clear of the home bar`).toBeLessThanOrEqual(height - 34 + 0.01);
+  }
+  expect(problems).toEqual([]);
+});
+
+/** Opens the Fold step in a window of its own with `ratio` device pixels per CSS pixel and drags on the view. */
+async function eyeAfterDrag(browser: Browser, testInfo: TestInfo, ratio: number) {
+  const context = await browser.newContext({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: ratio });
+  const page = await context.newPage();
+  const problems = await openDart(page, testInfo);
+  const app = await state(page);
+  const view = app.controls.view;
+  const [x, y] = [view.x + view.width / 2, view.y + view.height / 2];
+  // One frame per event. Egui starts a drag after the first 6 points; how
+  // much of the path that swallows depends on how the events fall into
+  // frames, so each gets its own.
+  await page.mouse.move(x, y);
+  await settle(page);
+  await page.mouse.down();
+  await settle(page);
+  for (let step = 1; step <= 4; step++) {
+    await page.mouse.move(x + 30 * step, y + 8 * step);
+    await settle(page);
+  }
+  await page.mouse.up();
+  await settle(page);
+  const eye = (await state(page)).camera!.eye;
+  const devicePixelRatio = await page.evaluate(() => window.devicePixelRatio);
+  await context.close();
+  return { start: app.camera!.eye, eye, devicePixelRatio, problems };
+}
+
+/**
+ * Winit reports pointer positions in device pixels: CSS pixels times
+ * `devicePixelRatio`. The window shell divides them by the same ratio, so the
+ * same drag in CSS pixels must turn the camera by the same angle at every
+ * ratio; without the division, or with a division by another ratio, it
+ * would turn twice as far at a ratio of two.
+ */
+test("a drag turns the camera alike at one and two device pixels per CSS pixel", async ({ browser }, testInfo) => {
+  test.skip(testInfo.project.name === "phone", "the phone profile has one fixed pixel ratio and no mouse");
+  // Two windows, and Chromium draws each frame in software.
+  test.setTimeout(240_000);
+  const one = await eyeAfterDrag(browser, testInfo, 1);
+  const two = await eyeAfterDrag(browser, testInfo, 2);
+  expect([one.devicePixelRatio, two.devicePixelRatio], "the windows differ in their pixel ratio").toEqual([1, 2]);
+  const distance = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  expect(distance(one.start, one.eye), "the drag turns the camera").toBeGreaterThan(0.05);
+  expect(distance(one.eye, two.eye), "by the same angle at both ratios").toBeLessThan(1e-6);
+  expect([...one.problems, ...two.problems]).toEqual([]);
 });

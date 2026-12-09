@@ -121,8 +121,8 @@ Two faces from one family, bundled with the program:
 
 | Face | Use |
 |---|---|
-| B612 Regular and Bold | All text. B612 was designed for aircraft cockpit displays and stays legible at small sizes. |
-| B612 Mono Regular | Numbers that change while the player watches (distance, time, speed, angles), so that digits do not shift sideways. |
+| B612 Regular and Bold | All text, and every number that stands still while the player reads it: the sheet's size and weight, the value next to a slider, the numbers of a finished flight. B612 was designed for aircraft cockpit displays and stays legible at small sizes. |
+| B612 Mono Regular | Only numbers that change by themselves while the player watches: speed, height, distance and time during a flight or a replay. Digits of equal width keep such a number from shifting sideways. A number the player changes with a slider is not one of them: it moves only with the hand. |
 
 Licence: SIL Open Font License 1.1, which allows bundling in a commercial program. The licence text and the copyright notice ("The B612 Project Authors") ship with the font files. "B612" is a trademark of the Eclipse Foundation, so the program names the font only in its credits. Sources: the [font's repository](https://github.com/polarsys/b612) and the [Eclipse project page](https://projects.eclipse.org/node/15845), checked 2026-12-09. The files come from that repository, with its `OFL.txt` next to them.
 
@@ -149,13 +149,36 @@ Rules for all four:
 - **Undo** removes the last step, **redo** restores it. Selecting an earlier step shows the paper as it was then; folding from there discards the later steps after one confirmation.
 - **Fold animation** takes 0.4 s. A setting turns it off.
 
+### Mirrored folds
+
+Requested by the owner on 2026-12-09: a plane is symmetric, so the player needs a way to make the same fold on both sides, for example the two wing folds of a dart or a pair of winglets.
+
+- **The mirror line.** Every sheet has one: the line that the plane's two halves mirror across. It starts as the long centre line of the sheet. The player can move it onto any crease with "Set as mirror line". It is drawn as a thin `pencil` line with a small mirror mark at its ends.
+- **A switch "Mirror" in the tool row, on by default.** With it on, every fold the player makes off the mirror line is followed at once by its partner: the same crease, mirrored on the sheet. The preview shows both ghosts before the player lets go. Both folds are one entry in the list of steps and one undo.
+- **What the partner is.** It is defined on the sheet, not on the screen, so it is right in every state of the paper:
+  - While the paper lies open across the mirror line (the corner folds of a dart), the partner is the fold along the mirrored line in the same direction.
+  - While the paper is folded in half along the mirror line (the wing folds of a dart), the two halves lie on each other. The partner is then the fold along the same line through the other half, in the opposite direction: one wing goes to the front, the other to the back.
+- **A fold along the mirror line itself** has no partner and is made once.
+- **When the partner is refused** (paper in the way, too thick), neither fold is made, and the hint says which side refuses and why. The player can switch "Mirror" off and fold one side alone.
+- **Shaping.** The two folds of a pair share one slider ("Wing angle"), so the plane stays symmetric. A small link button on the slider separates them for a plane that is bent on purpose.
+- **The sheet panel says whether the plane is symmetric.** "Symmetric" in `ink`, or "Not symmetric: fold 7 has no partner" in `mountain` red. Selecting the message selects that step.
+
 On a touch screen one finger on the paper folds, one finger beside the paper turns the view, two fingers move and zoom it. While a finger drags a landmark, a round magnified view appears above the finger, because the finger hides the point.
 
 Shaping uses sliders, one per fold that can open, named by what they do on a plane where that is known ("Wing angle", "Keel"), plus "Bend trailing edge up". Each slider shows its value in degrees. The stiffness check of [D17](../flight/README.md#d17-structural-stiffness-in-two-steps) updates while a slider moves.
 
 ## Throwing
 
-- **Throw controls.** Speed, angle above the horizon, tilt of the nose against the flight direction, bank. A drawn arc previews the first metres of the path without air forces. One filled button: "Throw". Keyboard: Space.
+There are two ways to throw. Both produce the same throw settings (`ThrowParams`), and the player switches between them with one toggle in the throw panel.
+
+- **Aim and hold** (the default, set by the owner on 2026-12-09; it works like the cue in a billiards game). The pointer in the 3D view aims: up and down set the angle above the horizon, left and right the direction across the hall. Pressing starts the throw and holding charges it: a gauge beside the pointer fills from a gentle toss to a hard throw in about 1.2 s and stays full. Letting go throws. The drawn arc and the plane in the hand follow the aim and the charge the whole time, so the player sees the throw before it happens.
+  - The gauge has three marks with plain names (toss, firm throw, hard throw) and shows the speed in m/s.
+  - A harder throw is less exact, as with a real arm: the release gets a small random error in direction and bank that grows with the strength. The result card states the values that were really thrown.
+  - Cancel: Escape, the right mouse button, or dragging onto the "Cancel" field that appears while charging.
+  - Touch: put a finger on the view, drag to aim, lift to throw. The gauge sits above the finger.
+  - Keyboard: hold Space to charge with the last aim, release to throw. Arrow keys move the aim.
+- **Exact.** Sliders with number fields for speed, angle above the horizon, tilt of the nose against the flight direction, and bank; one filled button "Throw". This is the mode for experiments: change one value, throw again, compare. After a throw by aim and hold the fields show the values of that throw, so a good throw can be repeated or changed by a small amount.
+- In both modes a drawn arc previews the first metres of the path without air forces.
 - **Flying.** The camera follows the plane. The flight panel shows distance, time, speed and angle of attack; the angle of attack has a small gauge with the stall angle marked.
 - **Landed.** A result card shows distance and time in large type, one sentence that names what happened, and one tip. Buttons: "Throw again" (same settings, immediately), "Replay", "Change the plane".
 - **What happened.** The program classifies each flight from its trajectory:

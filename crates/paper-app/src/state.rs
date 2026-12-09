@@ -1,7 +1,21 @@
 //! The application state (architecture, "Application state"): the plane,
-//! which stage is open, and what each screen keeps between visits.
+//! which screen is open, and what each screen keeps between visits.
+//!
+//! What moving between screens does to their state:
+//!
+//! - The plane and each screen's own state (`GalleryState`, `FoldState`,
+//!   `ThrowState`) live outside the stage, so going from step to step and
+//!   into the gallery and back loses nothing.
+//! - Choosing the step that is already open does nothing.
+//! - Fold and Shape are one screen with one `FoldState`.
+//! - Entering Throw builds a new `ThrowStage` with `ThrowStage::enter`;
+//!   leaving Throw drops it, so a flight in progress ends there.
+//! - Opening another plane from the gallery replaces the fold program,
+//!   tells the fold screen with `FoldState::plane_replaced`, and opens the
+//!   Fold step.
 
 use crate::fold_stage::FoldState;
+use crate::gallery::GalleryState;
 use crate::plane::{FlightReady, Origin, Plane};
 use crate::throw_stage::{ThrowStage, ThrowState};
 use crate::ui::registry::TestId;
@@ -50,91 +64,135 @@ pub enum FoldView {
 
 #[derive(Debug, Clone)]
 pub enum Stage {
+    /// The plane gallery: the start screen, before the three steps.
+    Gallery,
     Fold(FoldView),
     Throw(ThrowStage),
+    /// A screen that exists only in this crate's tests, to prove the
+    /// contract of `screen`.
+    #[cfg(test)]
+    Probe(crate::probe::Probe),
 }
 
 impl Stage {
-    pub fn step(&self) -> Step {
+    /// The step that is open. `None` in the gallery.
+    pub fn step(&self) -> Option<Step> {
         match self {
-            Stage::Fold(FoldView::Flat) => Step::Fold,
-            Stage::Fold(FoldView::Shaped) => Step::Shape,
-            Stage::Throw(_) => Step::Throw,
+            Stage::Gallery => None,
+            Stage::Fold(FoldView::Flat) => Some(Step::Fold),
+            Stage::Fold(FoldView::Shaped) => Some(Step::Shape),
+            Stage::Throw(_) => Some(Step::Throw),
+            #[cfg(test)]
+            Stage::Probe(_) => None,
         }
     }
 }
 
 /// The open screen's share of the state. The fold screen may change the
-/// plane; the throw screen sees it only inside its stage.
+/// plane; the throw screen sees it only inside its stage; the gallery sees
+/// which entry is open.
 #[derive(Debug)]
 pub enum ScreenMut<'a> {
-    Fold { view: FoldView, state: &'a mut FoldState, plane: &'a mut Plane },
-    Throw { stage: &'a mut ThrowStage, state: &'a mut ThrowState },
+    Gallery {
+        state: &'a mut GalleryState,
+        /// The gallery entry that the plane being built still is, if any.
+        current: Option<Origin>,
+    },
+    Fold {
+        view: FoldView,
+        state: &'a mut FoldState,
+        plane: &'a mut Plane,
+    },
+    Throw {
+        stage: &'a mut ThrowStage,
+        state: &'a mut ThrowState,
+    },
+    #[cfg(test)]
+    Probe(&'a mut crate::probe::Probe),
 }
 
-/// Everything the program keeps. Going from step to step loses nothing: the
-/// plane and each screen's state live outside the stage.
+/// Everything the program keeps.
 #[derive(Debug, Clone)]
 pub struct App {
     pub plane: Plane,
+    pub gallery: GalleryState,
     pub fold: FoldState,
     pub throw: ThrowState,
     stage: Stage,
 }
 
-impl Default for App {
-    fn default() -> Self {
-        App::new(Origin::Preset(paper_fold::Preset::ClassicDart))
-    }
-}
-
 impl App {
+    /// The program as it starts: the gallery, with the Classic dart as the
+    /// plane until the player chooses one.
+    pub fn start() -> Self {
+        App { stage: Stage::Gallery, ..App::new(Origin::Preset(paper_fold::Preset::ClassicDart)) }
+    }
+
+    /// The Fold step with the plane of `origin`.
     pub fn new(origin: Origin) -> Self {
         App::with_plane(Plane::new(origin))
     }
 
-    /// Opens the Fold step with `plane`, such as one read from a file.
+    /// The Fold step with `plane`, such as one read from a file.
     pub fn with_plane(plane: Plane) -> Self {
-        App { plane, fold: FoldState::default(), throw: ThrowState::default(), stage: Stage::Fold(FoldView::Flat) }
+        App {
+            plane,
+            gallery: GalleryState::default(),
+            fold: FoldState::default(),
+            throw: ThrowState::default(),
+            stage: Stage::Fold(FoldView::Flat),
+        }
     }
 
     pub fn stage(&self) -> &Stage {
         &self.stage
     }
 
-    pub fn step(&self) -> Step {
+    /// The step that is open. `None` in the gallery.
+    pub fn step(&self) -> Option<Step> {
         self.stage.step()
     }
 
-    /// Opens `step`. Throw needs a plane that folds and shapes; without one
-    /// nothing changes and the error comes back.
+    /// Opens `step`; the open step stays as it is. Throw needs a plane that
+    /// folds and shapes; without one nothing changes and the error comes
+    /// back.
     pub fn go_to(&mut self, step: Step) -> Result<(), paper_fold::BuildError> {
+        if self.step() == Some(step) {
+            return Ok(());
+        }
         self.stage = match step {
             Step::Fold => Stage::Fold(FoldView::Flat),
             Step::Shape => Stage::Fold(FoldView::Shaped),
-            Step::Throw => Stage::Throw(ThrowStage::new(self.plane.flight_ready().cloned().map_err(Clone::clone)?)),
+            Step::Throw => {
+                let plane = self.plane.flight_ready().cloned().map_err(Clone::clone)?;
+                Stage::Throw(ThrowStage::enter(plane, &mut self.throw))
+            }
         };
         Ok(())
     }
 
-    /// Starts a new plane from `origin`. In the throw stage the new plane is
-    /// thrown if it can be; otherwise the shape step shows what is wrong.
-    pub fn start_plane(&mut self, origin: Origin) {
+    pub fn open_gallery(&mut self) {
+        self.stage = Stage::Gallery;
+    }
+
+    /// Replaces the plane by the one of `origin` and opens it in the Fold
+    /// step (D18 "The plane gallery").
+    pub fn open_plane(&mut self, origin: Origin) {
         self.plane.reset(origin);
-        self.fold = FoldState::default();
-        if let Stage::Throw(_) = self.stage {
-            self.stage = match self.plane.flight_ready() {
-                Ok(plane) => Stage::Throw(ThrowStage::new(plane.clone())),
-                Err(_) => Stage::Fold(FoldView::Shaped),
-            };
-        }
+        self.fold.plane_replaced();
+        self.stage = Stage::Fold(FoldView::Flat);
     }
 
     /// What the open screen may read and change.
     pub fn screen_mut(&mut self) -> ScreenMut<'_> {
         match &mut self.stage {
+            Stage::Gallery => {
+                ScreenMut::Gallery { state: &mut self.gallery, current: self.plane.source().unchanged_origin() }
+            }
             Stage::Fold(view) => ScreenMut::Fold { view: *view, state: &mut self.fold, plane: &mut self.plane },
             Stage::Throw(stage) => ScreenMut::Throw { stage, state: &mut self.throw },
+            #[cfg(test)]
+            Stage::Probe(probe) => ScreenMut::Probe(probe),
         }
     }
 
@@ -142,24 +200,51 @@ impl App {
     pub fn thrown_plane(&self) -> Option<&FlightReady> {
         match &self.stage {
             Stage::Throw(throw) => Some(throw.plane()),
-            Stage::Fold(_) => None,
+            _ => None,
+        }
+    }
+
+    /// Opens the test screen.
+    #[cfg(test)]
+    pub(crate) fn open_probe(&mut self, probe: crate::probe::Probe) {
+        self.stage = Stage::Probe(probe);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn probe(&self) -> Option<&crate::probe::Probe> {
+        match &self.stage {
+            Stage::Probe(probe) => Some(probe),
+            _ => None,
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use paper_fold::Preset;
+
     use super::*;
     use crate::plane::tests::broken_program;
 
+    fn dart() -> App {
+        App::new(Origin::Preset(Preset::ClassicDart))
+    }
+
+    #[test]
+    fn the_program_starts_in_the_gallery() {
+        let app = App::start();
+        assert!(matches!(app.stage(), Stage::Gallery));
+        assert_eq!(app.step(), None);
+    }
+
     #[test]
     fn steps_follow_each_other_and_going_back_keeps_the_program() {
-        let mut app = App::default();
-        assert_eq!(app.step(), Step::Fold);
+        let mut app = dart();
+        assert_eq!(app.step(), Some(Step::Fold));
         app.go_to(Step::Shape).expect("shape is always open");
-        assert_eq!(app.step(), Step::Shape);
+        assert_eq!(app.step(), Some(Step::Shape));
         app.go_to(Step::Throw).expect("the dart flies");
-        assert_eq!(app.step(), Step::Throw);
+        assert_eq!(app.step(), Some(Step::Throw));
         let program = app.plane.program().clone();
         app.go_to(Step::Fold).expect("fold is always open");
         assert_eq!(app.plane.program(), &program);
@@ -167,22 +252,39 @@ mod tests {
 
     #[test]
     fn a_broken_plane_cannot_be_thrown() {
-        let mut app = App::default();
+        let mut app = dart();
         app.plane.set_program(broken_program());
         assert!(app.go_to(Step::Throw).is_err());
-        assert_eq!(app.step(), Step::Fold, "the stage stays");
+        assert_eq!(app.step(), Some(Step::Fold), "the stage stays");
+    }
+
+    /// Choosing the open step must not build a new throw stage: that would
+    /// end a flight in progress.
+    #[test]
+    fn choosing_the_open_step_changes_nothing() {
+        let mut app = dart();
+        // A throw stage that a rebuild from the app's plane would not give.
+        let sheet = Plane::new(Origin::BlankSheet).flight_ready().expect("a sheet can be thrown").clone();
+        app.stage = Stage::Throw(ThrowStage::enter(sheet.clone(), &mut app.throw));
+        app.go_to(Step::Throw).expect("already there");
+        assert_eq!(app.thrown_plane(), Some(&sheet), "the open throw stage stays");
+        app.go_to(Step::Shape).expect("shape is always open");
+        app.go_to(Step::Throw).expect("the dart flies");
+        assert_eq!(app.thrown_plane(), app.plane.flight_ready().ok(), "coming back enters it anew");
     }
 
     #[test]
-    fn a_new_plane_in_the_throw_stage_is_thrown_at_once() {
-        let mut app = App::default();
+    fn a_plane_from_the_gallery_opens_in_the_fold_step_and_the_gallery_keeps_the_rest() {
+        let mut app = dart();
         app.go_to(Step::Throw).expect("the dart flies");
-        app.start_plane(Origin::BlankSheet);
-        assert_eq!(app.step(), Step::Throw);
-        assert_eq!(
-            app.thrown_plane().map(FlightReady::geometry),
-            app.plane.flight_ready().ok().map(FlightReady::geometry)
-        );
+        app.throw.speed = 9.0;
+        app.open_gallery();
+        assert_eq!(app.step(), None);
+        assert_eq!(app.plane.source().unchanged_origin(), Some(Origin::Preset(Preset::ClassicDart)));
+        app.open_plane(Origin::BlankSheet);
+        assert_eq!(app.step(), Some(Step::Fold));
+        assert_eq!(app.plane.source().unchanged_origin(), Some(Origin::BlankSheet));
+        assert_eq!(app.throw.speed, 9.0, "throw settings outlive a change of plane");
     }
 
     #[test]

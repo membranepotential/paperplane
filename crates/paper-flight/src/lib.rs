@@ -5,6 +5,7 @@ mod aero;
 mod lattice;
 mod model;
 mod sim;
+pub mod structure;
 mod surface;
 
 pub use aero::SurfaceLoad;

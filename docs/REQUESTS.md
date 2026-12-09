@@ -1,0 +1,76 @@
+# The owner's requests and ideas
+
+Every request, idea and decision of the project owner, in the order it came, with its state and the place where it is written down or built. This list exists so that no input gets lost between other work.
+
+Rules:
+
+- A new request gets a row here in the same turn in which it arrives, before any work on it starts.
+- A row is never deleted. Its state changes, and the link moves to where the work is.
+- The wording stays close to the owner's own words.
+- [STATUS.md](../STATUS.md) says what is running now; [ROADMAP.md](ROADMAP.md) says in which order things are built. This list says what was asked.
+
+States: **Done** (built and verified), **Partly** (some of it is on `main`), **In work** (an agent is on it), **Planned** (designed and in the roadmap, not started), **Idea** (recorded, not planned yet), **Open** (needs a decision or an action of the owner).
+
+## The product
+
+| # | Date | Request | State | Where |
+|---|---|---|---|---|
+| 1 | 2026-12-09 | A paper plane simulator with two stages, like Kerbal Space Program: fold a blank sheet by making creases, then throw it in a physical flight simulation. | Partly | Engine, flight model, renderer and app shell are on `main`. The fold screen and the throw screen are not built yet. [ROADMAP.md](ROADMAP.md) |
+| 2 | 2026-12-09 | Real creases, with the thickness of the paper. Only logical creases are allowed. | Partly | [folding](folding/README.md), D5 to D9. The engine refuses folds that paper cannot do. Open defects are with workstream A3. |
+| 3 | 2026-12-09 | Research paper planes. Include well-known and world record models. | Done | [research](research/), eight preset planes in `crates/paper-fold/presets/`. Each preset still has to be checked by eye against its source (row 31). |
+| 4 | 2026-12-09 | It should look good. Stylized papercraft look. | Partly | [rendering](rendering/README.md), [interface, D18](interface/README.md). Second look round is workstream G2. |
+| 5 | 2026-12-09 | A git repository with all documents as Markdown in `docs/`, a README as the hub, documents linked to each other. | Done | [README.md](README.md) |
+| 6 | 2026-12-09 | Beautiful code. A fun project to learn from. | Ongoing | Root `CLAUDE.md`, one `CLAUDE.md` and one README per crate, a review after every merged workstream. |
+| 7 | 2026-12-09 | Build with parallel subagents. The build plan is part of the documents. | Done | [ROADMAP.md, D16](ROADMAP.md#d16-contracts-first-and-one-owner-per-file) |
+| 8 | 2026-12-09 | A wgpu renderer. Publishable on the web. Runs locally without a browser for full speed. Works in a mobile browser. | Partly | [architecture](architecture/README.md). Native and web builds work and are tested in four browser profiles. Hosting is open (row 36). |
+| 9 | 2026-12-09 | Step-by-step folds, with the physical behaviour of paper as part of it. | Partly | [D5](folding/README.md). The bending of paper in the fold animation is an M4 item. |
+| 10 | 2026-12-09 | No tape for now. | Done | [folding](folding/README.md). May come back with the story mode: Suzanne needs tape. |
+| 11 | 2026-12-09 | The place: a long flight hall, a pretty wooden construction with much diffuse sunlight and a parquet floor. Cozy, inspires creativity. | Partly | Hall is on `main`. More separation of colours and light bands on the floor are with G2. |
+| 12 | 2026-12-09 | The style of the whole program: cozy but technical, fairly minimal, stylized but still realistic. | Partly | [D18](interface/README.md) |
+| 13 | 2026-12-09 | Project name `paperplane`. Rename the parent folder. | Done | |
+| 14 | 2026-12-09 | A global `CLAUDE.md` and one per crate. | Done | |
+| 15 | 2026-12-09 | A plane also has structural properties: the fold in the middle builds a keel. Model that, in two steps (D17). | In work | [D17](flight/README.md#d17-structural-stiffness-in-two-steps). Step 1, the stiffness check, is merged (`paper_flight::structure`): all presets hold in their own glide; it is not yet wired into the flight as the ending "folded up in the air" or into the shape step. Step 2, the flexible plane, is an M4 item. |
+| 16 | 2026-12-09 | Target: a well-tested app that the owner can try standalone and in the browser, with many bugs already caught in testing, a good look and a fairly polished interface. | In work | [STATUS.md](../STATUS.md), Goal |
+| 17 | 2026-12-09 | Use Playwright where a download fails. Test with Firefox and WebGPU. | Done | `web-tests/` |
+
+## Flight
+
+| # | Date | Request | State | Where |
+|---|---|---|---|---|
+| 18 | 2026-12-09 | A dart is stable because of its angled surfaces: when it yaws, one side meets the air more squarely and turns it back. Research it and fix the model. | In work | The physics review found the cause: the classic dart preset was folded with a keel of constant depth; the published dart's keel deepens to the tail, and that makes it yaw-stable. Sweep alone adds little. Workstream B3 folds the preset as published and adds rules for narrow surfaces. [flight](flight/README.md) |
+| 19 | 2026-12-09 | A comprehensive, general flight simulation that works with whatever model is thrown at it: a general engine, not one per plane type. | Partly | [D10, D11](flight/README.md); rule in `crates/paper-flight/CLAUDE.md`; test on all folded planes in `crates/paper-flight/tests/corpus_flights.rs`. |
+| 20 | 2026-12-09 | Idea: a mesh of the geometry and a finite element solver, or something more advanced, as the most general and exact flight model. | Done (study) | [Research note 11](research/11-flow-solvers.md) with a prototype in `tools/flow-proto/`. Result: a grid solver costs about half an hour of computing per second of flight on a phone; a vortex lattice with a free wake gets the lift of short wings from the geometry but is unstable when the flow separates and 35 to 800 times slower. Recommendation: keep the present structure and replace two fitted rules by formulas with sources (vortex lift per free edge, stall by aspect ratio); both went to workstream B3. Finite elements fit the paper itself: the flexible plane of D17 step 2. |
+| 21 | 2026-12-09 | Idea: X-Plane as a reference for aerodynamic solvers. | Done (study) | [Research note 11, "What flight simulators do"](research/11-flow-solvers.md#3-what-flight-simulators-do). X-Plane's blade elements are what the project's first flight model was; the lattice is more general for folded paper. One idea to take later: a delay of the downwash on surfaces behind others. |
+| 22 | 2026-12-09 | Pointer: the Siemens article on the "aerodynamics of a cow" picture, as inspiration. | Idea | The article has no method or numbers. Taken from it: a wind tunnel view with streamlines over the folded plane, an M4 item in [ROADMAP.md](ROADMAP.md). |
+
+## Interface and game
+
+| # | Date | Request | State | Where |
+|---|---|---|---|---|
+| 23 | 2026-12-09 | A viewer in the app to look at the preset planes and see that they are good. | Partly | The plane menu and the step walk-through are on `main`. The [plane gallery](interface/README.md#the-plane-gallery) has a placeholder screen; workstream V builds it. |
+| 24 | 2026-12-09 | Functional, pretty, and fun to use. | Ongoing | [STATUS.md](../STATUS.md), Goal. Screens are judged by feel as well: direct response, short loop, clear feedback. |
+| 25 | 2026-12-09 | Throw controls that are good, simple and fun: an exact mode, and a "billiard" mode where the pointer sets the angle, holding charges the strength and letting go throws. | In work | [interface: throwing](interface/README.md#throwing). Workstream E (throw screen) is running. |
+| 26 | 2026-12-09 | An interaction for symmetric folds, such as the two wing folds of a dart or winglets. | Planned | [interface: mirrored folds](interface/README.md#mirrored-folds). The engine part is with A3, the screen part with workstream D (fold screen). |
+| 27 | 2026-12-09 | The folds look visible on one side of the plane only; a plane should be folded symmetrically. (Later: in the newer screenshots both sides show creases.) | In work | The fold engine is exactly symmetric (measured). The renderer drew one wing about 5 mm higher than the other when it exaggerates the paper thickness. Workstream G2 fixes it and adds a symmetry test. |
+| 28 | 2026-12-09 | Later, once folding and flight work well: a tutorial or story mode that goes through some models with their story, for example how the world records improved; the player builds them, then their own. Deferred until the sandbox is tested. | Idea | [ROADMAP.md, M5](ROADMAP.md#m5-story-mode-idea-not-planned-yet) |
+| 29 | 2026-12-09 | If it is any good, maybe a release on Steam: it should also work as a Steam app later. | Planned | [architecture: a later release on Steam](architecture/README.md#a-later-release-on-steam), [research note 10](research/10-steam-release.md). |
+| 30 | 2026-12-09 | Plane gallery, stiffness check and the Steam items are phase 1 and can be done in parallel; only the story mode waits. | In work | [STATUS.md](../STATUS.md), Next |
+| 31 | 2026-12-09 | Some planes in the plane gallery look very crooked: verify them. | Planned | After G2 (the thickness exaggeration distorts planes with many layers): render every preset from several sides and compare it with its source, plane by plane. |
+
+## How to work
+
+| # | Date | Request | State | Where |
+|---|---|---|---|---|
+| 32 | 2026-12-09 | Work autonomously for a long time, keep the owner updated, keep going and do not stall. | Ongoing | |
+| 33 | 2026-12-09 | Improve in depth instead of adding more and more features. Keep iterating on the fold engine, the flight engine and the app. | Ongoing | [STATUS.md](../STATUS.md), Next: every merged part gets a review and a fix round before new scope starts. |
+| 34 | 2026-12-09 | Make sure everything is documented, especially the owner's ideas and requests. No input may get lost. | Done | This list. |
+| 35 | 2026-12-09 | `serde_json`: use the newest version, as a one-time exception to the rule that a dependency must be seven days old. | Done | `Cargo.toml` |
+| 39 | 2026-12-09 | Much CPU load and almost no GPU load on the owner's machine: use the GPU as much as possible for performance, and verify that the browsers use the GPU. | In work | Measured: the native app and Firefox draw on the graphics card; three of the four Chromium test profiles drew on a software renderer (CPU). Workstream S3 moves them to the graphics card, adds a test that fails on a silent fall to the CPU, and shows the adapter in the app with a warning on a software renderer. Most of the CPU load seen came from the agents' builds and tests. |
+
+## Open with the owner
+
+| # | Question | Since |
+|---|---|---|
+| 36 | Where the web build is hosted. | 2026-12-09 |
+| 37 | The project has no GitHub remote, so the CI file has never run. | 2026-12-09 |
+| 38 | Steam: when to start the paperwork (15 to 30 days plus waiting periods); whether a free web version may exist next to a paid Steam version (a question for Steamworks support); a legal check on named plane designs. | 2026-12-09 |

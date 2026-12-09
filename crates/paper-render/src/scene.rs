@@ -65,6 +65,9 @@ impl Exaggeration {
 }
 
 /// One straight segment of the overlay: trails, force arrows, fold lines.
+/// It has round caps; a segment whose ends coincide draws a dot as wide as
+/// the line, such as a snap mark. Its colour shows on screen as given,
+/// unchanged by the light of the scene.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OverlayLine {
     /// World frame, metres.
@@ -73,6 +76,60 @@ pub struct OverlayLine {
     pub colour: Colour,
     /// Width on screen in physical pixels.
     pub width: f64,
+}
+
+/// How a line is broken up along its length. Origami diagrams draw valley
+/// folds dashed and mountain folds dash-dotted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LinePattern {
+    #[default]
+    Solid,
+    /// Dashes with gaps 0.6 times as long.
+    Dashed,
+    /// A dash, a gap, a dot, a gap; each gap 0.4 times the dash.
+    DashDot,
+}
+
+impl LinePattern {
+    /// The gap after a dash and whether a dot follows, both relative to the
+    /// dash; `None` for a solid line.
+    fn gap(self) -> Option<(f64, bool)> {
+        match self {
+            LinePattern::Solid => None,
+            LinePattern::Dashed => Some((0.6, false)),
+            LinePattern::DashDot => Some((0.4, true)),
+        }
+    }
+}
+
+impl OverlayLine {
+    /// The line broken up into the segments of `pattern`, with dashes about
+    /// `dash` metres long. The dashes stretch a little so that the line
+    /// starts and ends with a whole dash; a line shorter than two dashes
+    /// stays solid, and so does any line when `dash` is not positive.
+    pub fn with_pattern(self, pattern: LinePattern, dash: f64) -> Vec<OverlayLine> {
+        let length = self.from.distance(self.to);
+        let Some((gap, dot)) = pattern.gap() else { return vec![self] };
+        if dash.is_nan() || dash <= 0.0 || length < 2.0 * dash {
+            return vec![self];
+        }
+        // Dash, gap, [dot, gap,] repeated, and a last dash.
+        let gaps = if dot { 2.0 } else { 1.0 };
+        let period = 1.0 + gaps * gap;
+        let repeats = ((length / dash - 1.0) / period).round().max(1.0);
+        let unit = length / (repeats * period + 1.0);
+        let point = |at: f64| self.from.lerp(self.to, at / length);
+        let piece = |from: f64, to: f64| OverlayLine { from: point(from), to: point(to), ..self };
+        (0..repeats as usize)
+            .flat_map(|i| {
+                let start = i as f64 * period * unit;
+                let dash = piece(start, start + unit);
+                let dot_at = start + unit * (1.0 + gap);
+                [Some(dash), dot.then(|| piece(dot_at, dot_at))].into_iter().flatten()
+            })
+            .chain([piece(length - unit, length)])
+            .collect()
+    }
 }
 
 /// A linear-light RGB colour. Components are 0 to 1 for surfaces; light and
@@ -106,10 +163,75 @@ mod tests {
         assert_eq!(Exaggeration::new(4.0).map(Exaggeration::factor), Some(4.0));
     }
 
+    fn line(length: f64) -> OverlayLine {
+        OverlayLine {
+            from: DVec3::ZERO,
+            to: DVec3::new(length, 0.0, 0.0),
+            colour: Colour { r: 1.0, g: 0.0, b: 0.0 },
+            width: 2.0,
+        }
+    }
+
+    #[test]
+    fn a_dashed_line_starts_and_ends_with_a_dash_and_keeps_its_style() {
+        let original = line(1.0);
+        let pieces = original.with_pattern(LinePattern::Dashed, 0.1);
+        // 1 m in 0.1 m dashes and 0.06 m gaps: 6.6 periods and a dash,
+        // rounded to seven dashes stretched to 0.094 m.
+        assert_eq!(pieces.len(), 7);
+        assert_eq!(pieces[0].from, original.from);
+        assert_eq!(pieces[6].to, original.to);
+        assert!(pieces.iter().all(|p| p.colour == original.colour && p.width == original.width));
+        let dash = pieces[0].from.distance(pieces[0].to);
+        let gap = pieces[0].to.distance(pieces[1].from);
+        assert!((gap / dash - 0.6).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_dash_dot_line_puts_a_dot_midway_between_dashes() {
+        let pieces = line(1.0).with_pattern(LinePattern::DashDot, 0.1);
+        let dots: Vec<_> = pieces.iter().filter(|p| p.from == p.to).collect();
+        assert_eq!(dots.len(), pieces.len() / 2);
+        let middle = (pieces[0].to + pieces[2].from) / 2.0;
+        assert!(pieces[1].from.distance(middle) < 1e-12);
+    }
+
+    #[test]
+    fn short_lines_and_bad_dashes_stay_solid() {
+        assert_eq!(line(0.15).with_pattern(LinePattern::Dashed, 0.1), vec![line(0.15)]);
+        assert_eq!(line(1.0).with_pattern(LinePattern::DashDot, 0.0), vec![line(1.0)]);
+        assert_eq!(line(1.0).with_pattern(LinePattern::Dashed, f64::NAN), vec![line(1.0)]);
+        assert_eq!(line(1.0).with_pattern(LinePattern::Solid, 0.1), vec![line(1.0)]);
+    }
+
     #[test]
     fn srgb_white_and_black_are_linear_white_and_black() {
         assert_eq!(Colour::from_srgb8(255, 255, 255), Colour { r: 1.0, g: 1.0, b: 1.0 });
         assert_eq!(Colour::from_srgb8(0, 0, 0), Colour { r: 0.0, g: 0.0, b: 0.0 });
         assert!((Colour::from_srgb8(188, 188, 188).r - 0.5).abs() < 0.01);
+    }
+}
+
+/// Where the scene takes place. The renderer keeps it until it changes:
+/// [`Renderer::set_setting`](crate::Renderer::set_setting).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Setting {
+    /// The empty hall; a flat packet lies on the floor.
+    #[default]
+    Hall,
+    /// The hall with a workbench behind the throw line: a green cutting mat
+    /// with a grid on a birch table, under a warm lamp. For the Fold step.
+    Workbench,
+}
+
+impl Setting {
+    /// Where a flat packet lies: the middle of the cutting mat's upper face,
+    /// in the world frame, with the mat's long side along `X`. `None` in the
+    /// hall, which leaves the spot on the floor to the caller.
+    pub fn work_surface(self) -> Option<DVec3> {
+        match self {
+            Setting::Hall => None,
+            Setting::Workbench => Some(crate::hall::BENCH.mat_top()),
+        }
     }
 }

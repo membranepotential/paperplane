@@ -1,4 +1,4 @@
-//! GPU state and the four passes of D15: shadow, scene, overlay, present.
+//! GPU state and the passes: shadows, scene with the overlay lines, present.
 //!
 //! Everything here stays within WebGL2: no compute shaders, no storage
 //! buffers, one colour target per pass.
@@ -7,26 +7,40 @@ use bytemuck::{Pod, Zeroable};
 use glam::DMat4;
 use glam::dcamera::rh::{proj::directx, view::look_at_mat4};
 use paper_fold::PlaneGeometry;
-use paper_geom::DVec3;
+use paper_geom::{DVec2, DVec3};
 
-use crate::hall::{self, HALL, HallVertex};
-use crate::mesh::{PaperMesh, PaperVertex};
+use crate::hall::{self, BENCH, HALL, HallVertex};
+use crate::mesh::{PaperMesh, PaperVertex, Stacking};
 use crate::shader::Shader;
-use crate::{Exaggeration, Gpu, OverlayLine, PlacedPlane, Scene, ViewRect, WindowSurface};
+use crate::{Exaggeration, Gpu, OverlayLine, PlacedPlane, Scene, Setting, ViewRect, WindowSurface};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-const SHADOW_MAP_SIZE: u32 = 2048;
-/// Half the side of the square the shadow map covers, in metres. Centred on
-/// the plane, which is the only caster: a caster and its shadow lie on the
-/// same light ray, so this needs to cover only the plane itself.
-pub(crate) const SHADOW_HALF_EXTENT: f64 = 0.6;
-/// Depth of the shadow map's box along the light, in metres, centred on the
-/// plane. Deep enough to reach the floor from a plane near the roof.
+/// Side of the one depth texture that holds both shadow maps, in texels:
+/// the largest WebGL2 allows. One texture rather than two keeps the shading
+/// bind group small; with two depth textures in it, wgpu 30 on OpenGL read
+/// each map in place of the other.
+pub(crate) const SHADOW_ATLAS_SIZE: u32 = 2048;
+/// The hall's shadow map: the top half of the atlas.
+pub(crate) const HALL_SHADOW_HEIGHT: u32 = 1024;
+/// The plane's shadow map: a square below the hall's, at the left. The map
+/// is fitted to the plane, so a 30 cm plane gets texels of about 0.4 mm.
+pub(crate) const PLANE_SHADOW_SIZE: u32 = 1024;
+/// Margin around the plane in its shadow map, in metres: wider than the
+/// widest blur of the plane's shadow, so the blur reads empty texels at the
+/// border and a receiver outside the map has no shadow to miss.
+const PLANE_SHADOW_MARGIN: f64 = 0.06;
+/// Depth of the plane shadow map's box along the light, in metres, centred
+/// on the plane. Deep enough to reach the floor from a plane near the roof.
 pub(crate) const SHADOW_DEPTH: f64 = 40.0;
 /// Width of the penumbra per metre between caster and receiver: about the
 /// angle the skylights fill, seen from the floor.
 pub(crate) const SHADOW_SOFTNESS: f64 = 0.035;
 const SCENE_SAMPLES: u32 = 4;
+/// Scale from the scene's linear light to the range the tone mapper expects.
+/// The scene shaders apply it before they write, so that a target without
+/// float formats (8 bits per channel on some WebGL2 devices) clips only what
+/// the tone mapper would compress anyway.
+pub(crate) const EXPOSURE: f64 = 0.62;
 /// The colour the scene starts from. The hall covers every pixel, so this
 /// only shows if something is missing.
 const CLEAR_COLOUR: wgpu::Color = wgpu::Color { r: 0.6, g: 0.57, b: 0.52, a: 1.0 };
@@ -56,37 +70,135 @@ struct FrameUniform {
     camera_position: [f32; 4],
     sun_direction: [f32; 4],
     viewport: [f32; 4],
+    /// Shown thickness of the paper and the width of the darkened band beside
+    /// a layer lying on a face, in metres.
+    paper: [f32; 4],
+    hall_light_view_proj: [[f32; 4]; 4],
+    /// Half the side of the plane's shadow map, its texel, and the width and
+    /// height of the hall's shadow map, in metres.
+    shadow: [f32; 4],
+    /// The axis-aligned box around the plane in the world: its middle and
+    /// half its size, for the blob below it.
+    plane_centre: [f32; 4],
+    plane_half: [f32; 4],
+    /// The workbench's lamp: its position, and its strength (0 when off).
+    lamp: [f32; 4],
 }
 
 impl FrameUniform {
-    fn new(scene: &Scene, view_rect: ViewRect, size: [u32; 2]) -> Self {
+    fn new(
+        scene: &Scene,
+        view_rect: ViewRect,
+        size: [u32; 2],
+        bounds: Option<Bounds>,
+        hall_shadow: &HallShadow,
+        setting: Setting,
+    ) -> Self {
         let [width, height] = size.map(f64::from);
-        let focus = scene.plane.map_or(scene.camera.target, |plane| plane.pose.translation);
         let plane_model = scene.plane.map_or(DMat4::IDENTITY, |plane| {
             DMat4::from_rotation_translation(plane.pose.rotation.normalize(), plane.pose.translation)
         });
+        // The box around the plane in the world; without a plane, an empty
+        // spot at the camera's target.
+        let (centre, half) = match bounds {
+            Some(bounds) => bounds.in_world(&plane_model),
+            None => (scene.camera.target, DVec3::ZERO),
+        };
+        let half_extent = half.length() + PLANE_SHADOW_MARGIN;
         let matrix = |m: DMat4| m.as_mat4().to_cols_array_2d();
         let vector = |v: DVec3| v.as_vec3().extend(0.0).to_array();
         FrameUniform {
             view_proj: matrix(scene.camera.view_projection_in(view_rect, width / height)),
-            light_view_proj: matrix(light_view_projection(focus)),
+            light_view_proj: matrix(light_view_projection(centre, half_extent)),
             plane_model: matrix(plane_model),
             camera_position: vector(scene.camera.eye),
             sun_direction: vector(sun_direction()),
             viewport: [width as f32, height as f32, (1.0 / width) as f32, (1.0 / height) as f32],
+            paper: scene.plane.map_or([0.0; 4], |plane| {
+                let shown = plane.geometry.paper().thickness.metres() * plane.exaggeration.factor();
+                [shown as f32, crate::mesh::cover_band(shown) as f32, 0.0, 0.0]
+            }),
+            hall_light_view_proj: matrix(hall_shadow.view_proj),
+            shadow: [
+                half_extent as f32,
+                (2.0 * half_extent / f64::from(PLANE_SHADOW_SIZE)) as f32,
+                hall_shadow.size.x as f32,
+                hall_shadow.size.y as f32,
+            ],
+            plane_centre: vector(centre),
+            plane_half: vector(half),
+            lamp: BENCH.lamp.as_vec3().extend(if setting == Setting::Workbench { 1.0 } else { 0.0 }).to_array(),
         }
     }
 }
 
-/// World to the shadow map's clip space: an orthographic box around `focus`,
-/// looking along the light. `focus` lands at depth 0.5.
-fn light_view_projection(focus: DVec3) -> DMat4 {
+/// The box around the paper mesh in the plane's frame.
+#[derive(Debug, Clone, Copy)]
+struct Bounds {
+    min: DVec3,
+    max: DVec3,
+}
+
+impl Bounds {
+    fn around(vertices: &[PaperVertex]) -> Option<Self> {
+        let mut points = vertices.iter().map(|v| glam::Vec3::from(v.position).as_dvec3());
+        let first = points.next()?;
+        Some(points.fold(Bounds { min: first, max: first }, |b, p| Bounds { min: b.min.min(p), max: b.max.max(p) }))
+    }
+
+    /// The middle and the half size of the axis-aligned box around this box
+    /// placed by `model`.
+    fn in_world(self, model: &DMat4) -> (DVec3, DVec3) {
+        let centre = model.transform_point3((self.min + self.max) / 2.0);
+        let half = (self.max - self.min) / 2.0;
+        // Each world axis gathers the absolute shares of the box's axes.
+        let axes = [model.x_axis.truncate(), model.y_axis.truncate(), model.z_axis.truncate()];
+        let world_half = axes.iter().zip(half.to_array()).map(|(axis, h)| axis.abs() * h).sum();
+        (centre, world_half)
+    }
+}
+
+/// World to the plane shadow map's clip space: an orthographic box of half
+/// side `half_extent` around `focus`, looking along the light. `focus` lands
+/// at depth 0.5.
+fn light_view_projection(focus: DVec3, half_extent: f64) -> DMat4 {
     let sun = sun_direction();
     let eye = focus + sun * SHADOW_DEPTH / 2.0;
     // The light never shines along X, so X serves as "up".
     let view = look_at_mat4(eye, focus, DVec3::X);
-    let e = SHADOW_HALF_EXTENT;
+    let e = half_extent;
     directx::orthographic(-e, e, -e, e, 0.0, SHADOW_DEPTH) * view
+}
+
+/// The hall's shadow map: drawn once, as only the fixed parts of the hall
+/// cast into it.
+#[derive(Debug, Clone, Copy)]
+struct HallShadow {
+    /// World to the map's clip space.
+    view_proj: DMat4,
+    /// Width and height of the map, in metres.
+    size: DVec2,
+}
+
+impl HallShadow {
+    /// An orthographic box along the light that holds the whole hall.
+    fn new() -> Self {
+        let sun = sun_direction();
+        let (low, high) =
+            (DVec3::new(HALL.start, 0.0, -HALL.half_width), DVec3::new(HALL.end, HALL.ridge_height(), HALL.half_width));
+        let centre = (low + high) / 2.0;
+        let reach = (high - low).length() / 2.0;
+        let view = look_at_mat4(centre + sun * reach, centre, DVec3::X);
+        let corners = (0..8).map(|i| {
+            let pick = |bit: usize, axis: usize| if i & bit == 0 { low[axis] } else { high[axis] };
+            view.transform_point3(DVec3::new(pick(1, 0), pick(2, 1), pick(4, 2)))
+        });
+        let (min, max) =
+            corners.fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(lo, hi), p| (lo.min(p), hi.max(p)));
+        // The view looks down -Z, so depth runs from -max.z to -min.z.
+        let projection = directx::orthographic(min.x, max.x, min.y, max.y, -max.z, -min.z);
+        HallShadow { view_proj: projection * view, size: (max - min).truncate() }
+    }
 }
 
 /// One overlay line as the line shader reads it.
@@ -102,9 +214,9 @@ impl LineInstance {
     const ATTRIBUTES: [wgpu::VertexAttribute; 3] =
         wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4];
 
-    fn new(line: &OverlayLine) -> Self {
+    fn new(line: &OverlayLine, width_scale: f32) -> Self {
         LineInstance {
-            from_width: line.from.as_vec3().extend(line.width as f32).to_array(),
+            from_width: line.from.as_vec3().extend(line.width as f32 * width_scale).to_array(),
             to: line.to.as_vec3().extend(0.0).to_array(),
             colour: [line.colour.r as f32, line.colour.g as f32, line.colour.b as f32, 1.0],
         }
@@ -136,7 +248,7 @@ impl VertexBuffer {
         VertexBuffer { buffer, count: items.len() as u32 }
     }
 
-    fn draw(&self, pass: &mut wgpu::RenderPass, vertices_per_instance: Option<u32>) {
+    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass, vertices_per_instance: Option<u32>) {
         if self.count == 0 {
             return;
         }
@@ -153,7 +265,10 @@ impl VertexBuffer {
 struct PaperCache {
     geometry: PlaneGeometry,
     exaggeration: Exaggeration,
+    /// Kept while only the shape changes, since it is the slow part.
+    stacking: Stacking,
     vertices: VertexBuffer,
+    bounds: Option<Bounds>,
 }
 
 /// Render targets that depend on the output size.
@@ -171,6 +286,7 @@ struct Targets {
 #[derive(Debug)]
 struct Pipelines {
     paper_shadow: wgpu::RenderPipeline,
+    hall_shadow: wgpu::RenderPipeline,
     hall: wgpu::RenderPipeline,
     paper: wgpu::RenderPipeline,
     lines: wgpu::RenderPipeline,
@@ -187,13 +303,21 @@ pub struct Renderer {
     frame_group: wgpu::BindGroup,
     shading_group: wgpu::BindGroup,
     shadow_view: wgpu::TextureView,
+    hall_shadow: HallShadow,
     present_layout: wgpu::BindGroupLayout,
     pipelines: Pipelines,
     hall: VertexBuffer,
+    /// The parts of the hall that cast shadows: arches and purlins.
+    hall_casters: VertexBuffer,
+    /// The workbench, drawn and casting in [`Setting::Workbench`].
+    bench: VertexBuffer,
+    setting: Setting,
     paper: Option<PaperCache>,
     lines: VertexBuffer,
     targets: Option<Targets>,
     egui: egui_wgpu::Renderer,
+    present_sampler: wgpu::Sampler,
+    max_pixels_per_point: f32,
 }
 
 impl std::fmt::Debug for Renderer {
@@ -252,16 +376,24 @@ impl Renderer {
         });
         let present_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("present"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
         });
 
         let frame_uniform = device.create_buffer(&wgpu::BufferDescriptor {
@@ -278,8 +410,8 @@ impl Renderer {
 
         let shadow_view = device
             .create_texture(&wgpu::TextureDescriptor {
-                label: Some("shadow map"),
-                size: wgpu::Extent3d { width: SHADOW_MAP_SIZE, height: SHADOW_MAP_SIZE, depth_or_array_layers: 1 },
+                label: Some("shadow maps"),
+                size: wgpu::Extent3d { width: SHADOW_ATLAS_SIZE, height: SHADOW_ATLAS_SIZE, depth_or_array_layers: 1 },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
@@ -306,6 +438,8 @@ impl Renderer {
 
         let layouts = Layouts { frame: &frame_layout, shading: &shading_layout, present: &present_layout };
         let pipelines = create_pipelines(device, &layouts, output_format, hdr_format, samples);
+        let hall_mesh = hall::hall_mesh(&HALL);
+        let hall_casters = hall::casters(&hall_mesh);
 
         Renderer {
             output_format,
@@ -315,14 +449,55 @@ impl Renderer {
             frame_group,
             shading_group,
             shadow_view,
+            hall_shadow: HallShadow::new(),
             present_layout,
             pipelines,
-            hall: VertexBuffer::new(gpu, "hall", &hall::hall_mesh(&HALL)),
+            hall: VertexBuffer::new(gpu, "hall", &hall_mesh),
+            hall_casters: VertexBuffer::new(gpu, "hall casters", &hall_casters),
+            bench: VertexBuffer::new(gpu, "workbench", &hall::bench_mesh(&BENCH)),
+            setting: Setting::default(),
             paper: None,
             lines: VertexBuffer::new::<LineInstance>(gpu, "overlay lines", &[]),
             targets: None,
             egui: egui_wgpu::Renderer::new(device, output_format, egui_wgpu::RendererOptions::default()),
+            present_sampler: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("present"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
+            max_pixels_per_point: Self::DEFAULT_MAX_PIXELS_PER_POINT,
         }
+    }
+
+    /// Chooses where the scene takes place, from the next frame on. The
+    /// default is [`Setting::Hall`].
+    pub fn set_setting(&mut self, setting: Setting) {
+        self.setting = setting;
+    }
+
+    /// Where the scene takes place.
+    pub fn setting(&self) -> Setting {
+        self.setting
+    }
+
+    /// The default of [`Renderer::set_max_pixels_per_point`].
+    pub const DEFAULT_MAX_PIXELS_PER_POINT: f32 = 2.0;
+
+    /// Caps the resolution of the 3D scene on screens with many pixels per
+    /// point, such as phones with a device pixel ratio of 3: the scene is
+    /// drawn with at most `limit` pixels per point of the interface and
+    /// scaled up, while the egui panels keep the full resolution. A limit
+    /// below 1, and NaN, count as 1. The pixels per point come from the
+    /// [`UiFrame`]; a frame without one counts as 1 pixel per point.
+    pub fn set_max_pixels_per_point(&mut self, limit: f32) {
+        self.max_pixels_per_point = limit.max(1.0);
+    }
+
+    /// The size of the scene's targets for an output of `size` pixels.
+    fn scene_size(&self, size: [u32; 2], pixels_per_point: f32) -> [u32; 2] {
+        let scale = (self.max_pixels_per_point / pixels_per_point).min(1.0);
+        size.map(|side| ((side as f32 * scale).round() as u32).max(1))
     }
 
     /// Draws one frame into the window and presents it: the camera's view
@@ -459,7 +634,7 @@ impl Renderer {
         Ok(crate::RgbaImage::new(width, height, pixels).expect("four bytes per pixel by construction"))
     }
 
-    fn draw(
+    pub(crate) fn draw(
         &mut self,
         gpu: &Gpu,
         scene: &Scene,
@@ -471,9 +646,13 @@ impl Renderer {
         if let Some(plane) = &scene.plane {
             self.update_paper(gpu, plane);
         }
-        self.update_lines(gpu, scene.overlay);
-        self.update_targets(gpu, size);
-        let uniform = FrameUniform::new(scene, view_rect, size);
+        let scene_size = self.scene_size(size, ui.map_or(1.0, |ui| ui.pixels_per_point));
+        // Line widths are given in output pixels.
+        self.update_lines(gpu, scene.overlay, scene_size[0] as f32 / size[0].max(1) as f32);
+        self.update_targets(gpu, scene_size);
+        let paper = scene.plane.and(self.paper.as_ref());
+        let bounds = paper.and_then(|p| p.bounds);
+        let uniform = FrameUniform::new(scene, view_rect, scene_size, bounds, &self.hall_shadow, self.setting);
         gpu.queue.write_buffer(&self.frame_uniform, 0, bytemuck::bytes_of(&uniform));
 
         let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
@@ -486,32 +665,36 @@ impl Renderer {
             None => Vec::new(),
         };
 
-        let paper = scene.plane.and(self.paper.as_ref());
         self.shadow_pass(&mut encoder, paper);
         self.scene_pass(&mut encoder, paper);
-        self.overlay_pass(&mut encoder);
         self.present_pass(&mut encoder, output, ui.map(|ui| (ui, &screen)));
 
         gpu.queue.submit(ui_commands.into_iter().chain([encoder.finish()]));
     }
 
     fn update_paper(&mut self, gpu: &Gpu, plane: &PlacedPlane) {
-        let current = self
-            .paper
-            .as_ref()
-            .is_some_and(|cache| cache.exaggeration == plane.exaggeration && cache.geometry == *plane.geometry);
-        if !current {
-            let mesh = PaperMesh::build(plane.geometry, plane.exaggeration);
-            self.paper = Some(PaperCache {
-                geometry: plane.geometry.clone(),
-                exaggeration: plane.exaggeration,
-                vertices: VertexBuffer::new(gpu, "paper", &mesh.vertices),
-            });
+        let (geometry, exaggeration) = (plane.geometry, plane.exaggeration);
+        let current =
+            self.paper.as_ref().is_some_and(|cache| cache.exaggeration == exaggeration && cache.geometry == *geometry);
+        if current {
+            return;
         }
+        let stacking = match self.paper.take() {
+            Some(cache) if cache.stacking.fits(geometry, exaggeration) => cache.stacking,
+            _ => Stacking::analyse(geometry, exaggeration),
+        };
+        let mesh = PaperMesh::with_stacking(geometry, exaggeration, &stacking);
+        self.paper = Some(PaperCache {
+            geometry: geometry.clone(),
+            exaggeration,
+            stacking,
+            vertices: VertexBuffer::new(gpu, "paper", &mesh.vertices),
+            bounds: Bounds::around(&mesh.vertices),
+        });
     }
 
-    fn update_lines(&mut self, gpu: &Gpu, lines: &[OverlayLine]) {
-        let instances: Vec<LineInstance> = lines.iter().map(LineInstance::new).collect();
+    fn update_lines(&mut self, gpu: &Gpu, lines: &[OverlayLine], width_scale: f32) {
+        let instances: Vec<LineInstance> = lines.iter().map(|line| LineInstance::new(line, width_scale)).collect();
         let capacity = self.lines.buffer.size() as usize / std::mem::size_of::<LineInstance>();
         if instances.len() > capacity {
             let mut grown = instances.clone();
@@ -550,7 +733,10 @@ impl Renderer {
         let present_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("present"),
             layout: &self.present_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&hdr) }],
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&hdr) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.present_sampler) },
+            ],
         });
         self.targets = Some(Targets { size, multisampled, depth, hdr, present_group });
     }
@@ -559,10 +745,13 @@ impl Renderer {
         self.targets.as_ref().expect("update_targets runs before every pass")
     }
 
-    /// Pass 1: the plane's depth from the light.
+    /// Pass 1: the depth from the light of the hall's arches and purlins,
+    /// and of the plane, each into its part of the shadow atlas. The hall's
+    /// part never changes, but drawing it again costs little and saves
+    /// clearing only the plane's part.
     fn shadow_pass(&self, encoder: &mut wgpu::CommandEncoder, paper: Option<&PaperCache>) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("shadow"),
+            label: Some("shadows"),
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &self.shadow_view,
                 depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
@@ -570,33 +759,43 @@ impl Renderer {
             }),
             ..Default::default()
         });
+        pass.set_bind_group(0, &self.frame_group, &[]);
+        pass.set_viewport(0.0, 0.0, SHADOW_ATLAS_SIZE as f32, HALL_SHADOW_HEIGHT as f32, 0.0, 1.0);
+        pass.set_pipeline(&self.pipelines.hall_shadow);
+        self.hall_casters.draw(&mut pass, None);
+        if self.setting == Setting::Workbench {
+            self.bench.draw(&mut pass, None);
+        }
         if let Some(paper) = paper {
+            let side = PLANE_SHADOW_SIZE as f32;
+            pass.set_viewport(0.0, HALL_SHADOW_HEIGHT as f32, side, side, 0.0, 1.0);
             pass.set_pipeline(&self.pipelines.paper_shadow);
-            pass.set_bind_group(0, &self.frame_group, &[]);
             paper.vertices.draw(&mut pass, None);
         }
     }
 
-    /// The colour attachment of the scene and overlay passes.
-    fn scene_colour(&self) -> &wgpu::TextureView {
-        let targets = self.targets();
-        targets.multisampled.as_ref().unwrap_or(&targets.hdr)
-    }
-
-    /// Pass 2: hall and paper into the HDR target.
+    /// Pass 2: hall, paper and overlay lines into the HDR target. A
+    /// multisampled target resolves at the end of the pass and is not
+    /// stored, nor is the depth: on tiled GPUs, as in phones, they then never
+    /// leave the chip.
     fn scene_pass(&self, encoder: &mut wgpu::CommandEncoder, paper: Option<&PaperCache>) {
+        let targets = self.targets();
+        let (view, resolve_target, store) = match &targets.multisampled {
+            Some(multisampled) => (multisampled, Some(&targets.hdr), wgpu::StoreOp::Discard),
+            None => (&targets.hdr, None, wgpu::StoreOp::Store),
+        };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("scene"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: self.scene_colour(),
+                view,
                 depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(CLEAR_COLOUR), store: wgpu::StoreOp::Store },
+                resolve_target,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(CLEAR_COLOUR), store },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &self.targets().depth,
+                view: &targets.depth,
                 // Reversed depth: 0 is infinitely far.
-                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Store }),
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Discard }),
                 stencil_ops: None,
             }),
             ..Default::default()
@@ -605,39 +804,19 @@ impl Renderer {
         pass.set_bind_group(1, &self.shading_group, &[]);
         pass.set_pipeline(&self.pipelines.hall);
         self.hall.draw(&mut pass, None);
+        if self.setting == Setting::Workbench {
+            self.bench.draw(&mut pass, None);
+        }
         if let Some(paper) = paper {
             pass.set_pipeline(&self.pipelines.paper);
             paper.vertices.draw(&mut pass, None);
         }
-    }
-
-    /// Pass 3: overlay lines, tested against the scene's depth. Resolves the
-    /// multisampled scene into the HDR texture.
-    fn overlay_pass(&self, encoder: &mut wgpu::CommandEncoder) {
-        let targets = self.targets();
-        let resolve_target = targets.multisampled.as_ref().map(|_| &targets.hdr);
-        let colour_store = if resolve_target.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store };
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("overlay"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: self.scene_colour(),
-                depth_slice: None,
-                resolve_target,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: colour_store },
-            })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &targets.depth,
-                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Discard }),
-                stencil_ops: None,
-            }),
-            ..Default::default()
-        });
+        // Last, tested against the scene's depth but not writing it.
         pass.set_pipeline(&self.pipelines.lines);
-        pass.set_bind_group(0, &self.frame_group, &[]);
         self.lines.draw(&mut pass, Some(6));
     }
 
-    /// Pass 4: tone mapping into the output, then the egui panels.
+    /// Pass 3: tone mapping into the output, then the egui panels.
     fn present_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -670,14 +849,17 @@ impl Renderer {
 }
 
 /// The HDR format and sample count for the scene. WebGL2 without the float
-/// render extension can neither draw nor multisample half floats.
+/// render extension can neither draw nor multisample half floats. The
+/// fallback stores 8 bits with the sRGB curve, which spends them where the
+/// eye sees differences, so dark wood does not band. The scene shaders apply
+/// the exposure, so only highlights that tone mapping compresses clip.
 fn scene_target(adapter: &wgpu::Adapter) -> (wgpu::TextureFormat, u32) {
     let hdr = wgpu::TextureFormat::Rgba16Float;
     let needed = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
     let format = if adapter.get_texture_format_features(hdr).allowed_usages.contains(needed) {
         hdr
     } else {
-        wgpu::TextureFormat::Rgba8Unorm
+        wgpu::TextureFormat::Rgba8UnormSrgb
     };
     let colour = adapter.get_texture_format_features(format).flags;
     let depth = adapter.get_texture_format_features(DEPTH_FORMAT).flags;
@@ -741,7 +923,13 @@ fn create_pipelines(
 
     let pipeline = |spec: PipelineSpec| {
         let buffers: Vec<Option<wgpu::VertexBufferLayout>> = spec.buffer.into_iter().map(Some).collect();
-        let targets: Vec<Option<wgpu::ColorTargetState>> = spec.target.into_iter().map(|f| Some(f.into())).collect();
+        let targets: Vec<Option<wgpu::ColorTargetState>> = spec
+            .target
+            .into_iter()
+            .map(|format| {
+                Some(wgpu::ColorTargetState { format, blend: spec.blend, write_mask: wgpu::ColorWrites::ALL })
+            })
+            .collect();
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(spec.label),
             layout: Some(spec.layout),
@@ -785,6 +973,25 @@ fn create_pipelines(
             samples: 1,
             // Both faces cast, so thin edges do not leak light.
             cull: None,
+            blend: None,
+        }),
+        hall_shadow: pipeline(PipelineSpec {
+            label: "hall shadow",
+            layout: &frame_only,
+            module: &hall_module,
+            vertex_entry: "vs_shadow",
+            buffer: Some(hall_buffer.clone()),
+            target: None,
+            depth: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState { constant: 0, slope_scale: 1.5, clamp: 0.0 },
+            }),
+            samples: 1,
+            cull: None,
+            blend: None,
         }),
         hall: pipeline(PipelineSpec {
             label: "hall",
@@ -796,6 +1003,7 @@ fn create_pipelines(
             depth: Some(scene_depth(true, wgpu::CompareFunction::Greater)),
             samples,
             cull: Some(wgpu::Face::Back),
+            blend: None,
         }),
         paper: pipeline(PipelineSpec {
             label: "paper",
@@ -807,6 +1015,7 @@ fn create_pipelines(
             depth: Some(scene_depth(true, wgpu::CompareFunction::Greater)),
             samples,
             cull: Some(wgpu::Face::Back),
+            blend: None,
         }),
         lines: pipeline(PipelineSpec {
             label: "overlay lines",
@@ -818,6 +1027,8 @@ fn create_pipelines(
             depth: Some(scene_depth(false, wgpu::CompareFunction::GreaterEqual)),
             samples,
             cull: None,
+            // The shader gives the soft edges and round caps as coverage.
+            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
         }),
         present: pipeline(PipelineSpec {
             label: "present",
@@ -829,6 +1040,7 @@ fn create_pipelines(
             depth: None,
             samples: 1,
             cull: None,
+            blend: None,
         }),
     }
 }
@@ -844,4 +1056,5 @@ struct PipelineSpec<'a> {
     depth: Option<wgpu::DepthStencilState>,
     samples: u32,
     cull: Option<wgpu::Face>,
+    blend: Option<wgpu::BlendState>,
 }

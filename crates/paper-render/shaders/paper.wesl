@@ -1,9 +1,18 @@
-// The paper: matt, warm white, with fibre grain in paper coordinates and
-// darker lines along creases.
+// The paper: matt, warm white, with fibre grain in paper coordinates, crease
+// lines that tell valley from mountain, darkening beside the edge of a layer
+// lying on another, and light that shines through thin parts of the sheet.
 
-import package::constants::{SURFACE_BACK, SURFACE_RIM};
+import package::constants::{EXPOSURE, SURFACE_BACK, SURFACE_RIM};
 import package::frame::frame;
-import package::light::{SUN_COLOUR, ambient, apply_haze, skylight, sun_visibility};
+import package::light::{
+    SUN_COLOUR,
+    ambient,
+    apply_haze,
+    hall_visibility,
+    lamp_light,
+    skylight,
+    sun_visibility
+};
 import package::noise::{detail_fade, fbm};
 
 struct VertexIn {
@@ -12,7 +21,10 @@ struct VertexIn {
     @location(2) paper: vec2<f32>,
     @location(3) edge_distance: f32,
     @location(4) crease: f32,
-    @location(5) surface: f32,
+    @location(5) bend: f32,
+    @location(6) layers: f32,
+    @location(7) covered: f32,
+    @location(8) surface: f32,
 }
 
 struct VertexOut {
@@ -22,18 +34,29 @@ struct VertexOut {
     @location(2) paper: vec2<f32>,
     @location(3) edge_distance: f32,
     @location(4) crease: f32,
-    @location(5) surface: f32,
+    @location(5) bend: f32,
+    @location(6) layers: f32,
+    @location(7) covered: f32,
+    @location(8) surface: f32,
 }
 
-const FRONT_TINT: vec3<f32> = vec3<f32>(0.86, 0.83, 0.77);
+const FRONT_TINT: vec3<f32> = vec3<f32>(0.84, 0.81, 0.75);
 // The back is a little cooler and greyer, as on real copy paper.
-const BACK_TINT: vec3<f32> = vec3<f32>(0.79, 0.79, 0.77);
-const RIM_TINT: vec3<f32> = vec3<f32>(0.74, 0.71, 0.65);
+const BACK_TINT: vec3<f32> = vec3<f32>(0.80, 0.80, 0.775);
+// The cut edge: denser and a little darker than the faces.
+const RIM_TINT: vec3<f32> = vec3<f32>(0.70, 0.67, 0.61);
 // How far light wraps around the terminator, imitating light that scatters
 // inside the paper.
-const WRAP: f32 = 0.5;
-// Width of the dark line along a crease, in metres.
-const CREASE_WIDTH: f32 = 0.0011;
+const WRAP: f32 = 0.2;
+// Share of the light from behind that comes through one sheet, and the share
+// each further layer lets through. Copy paper of 80 g/m² passes about a
+// third of the light.
+const THROUGH: f32 = 0.32;
+const TRANSMIT: f32 = 0.3;
+// Width of the line along a crease, in metres.
+const CREASE_WIDTH: f32 = 0.0009;
+// Reach of the shade inside a fold that is nearly closed, in metres.
+const CREVICE_REACH: f32 = 0.018;
 
 @vertex
 fn vs_main(in: VertexIn) -> VertexOut {
@@ -45,6 +68,9 @@ fn vs_main(in: VertexIn) -> VertexOut {
     out.paper = in.paper;
     out.edge_distance = in.edge_distance;
     out.crease = in.crease;
+    out.bend = in.bend;
+    out.layers = in.layers;
+    out.covered = in.covered;
     out.surface = in.surface;
     return out;
 }
@@ -54,12 +80,30 @@ fn vs_shadow(in: VertexIn) -> @builtin(position) vec4<f32> {
     return frame.light_view_proj * frame.plane_model * vec4<f32>(in.position, 1.0);
 }
 
-// Fibres along the paper's machine direction plus a coarser cloudiness.
+// Fibres along the paper's machine direction, a coarser cloudiness, and fine
+// speckle, each fading out before it gets finer than a pixel.
 fn grain(paper: vec2<f32>, footprint: f32) -> f32 {
-    let fibres = fbm(paper * vec2<f32>(900.0, 2200.0)) - 0.5;
-    let clouds = fbm(paper * 70.0) - 0.5;
-    return 0.06 * fibres * detail_fade(1.0 / 900.0, footprint)
-        + 0.05 * clouds * detail_fade(1.0 / 70.0, footprint);
+    let fibres = fbm(paper * vec2<f32>(1100.0, 2600.0)) - 0.5;
+    let speckle = fbm(paper * 4200.0) - 0.5;
+    let clouds = fbm(paper * 60.0) - 0.5;
+    return 0.05 * fibres * detail_fade(1.0 / 1100.0, footprint)
+        + 0.035 * speckle * detail_fade(1.0 / 4200.0, footprint)
+        + 0.045 * clouds * detail_fade(1.0 / 60.0, footprint);
+}
+
+// How a crease changes the colour of the face beside it: 1 leaves it alone.
+// A groove (a valley seen from this face) holds a thin dark line; a ridge (a
+// mountain) has a light crest with a fine dark core where the fibres broke.
+// A crease that lies flat leaves only a faint line.
+fn crease_shade(distance: f32, bend: f32, blur: f32) -> f32 {
+    let amount = abs(bend);
+    let line = 1.0 - smoothstep(0.0, CREASE_WIDTH + blur, distance);
+    let core = 1.0 - smoothstep(0.0, 0.35 * CREASE_WIDTH + blur, distance);
+    let crest = smoothstep(0.3 * CREASE_WIDTH, CREASE_WIDTH, distance)
+        * (1.0 - smoothstep(CREASE_WIDTH, 2.4 * CREASE_WIDTH + blur, distance));
+    let groove = 1.0 - (0.12 + 0.22 * amount) * line;
+    let ridge = (1.0 - (0.08 + 0.1 * amount) * core) * (1.0 + 0.07 * amount * crest);
+    return mix(groove, ridge, step(0.0, bend));
 }
 
 @fragment
@@ -67,34 +111,41 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // Derivatives first, while control flow is still uniform.
     let footprint = length(fwidth(in.paper));
     let edge_blur = fwidth(in.edge_distance);
+    let cover_blur = fwidth(in.covered);
 
     let normal = normalize(in.normal);
-    var tint = FRONT_TINT;
-    if in.surface > SURFACE_RIM - 0.5 {
-        tint = RIM_TINT;
-    } else if in.surface > SURFACE_BACK - 0.5 {
-        tint = BACK_TINT;
-    }
+    let is_rim = step(SURFACE_RIM - 0.5, in.surface);
+    let is_back = step(SURFACE_BACK - 0.5, in.surface) * (1.0 - is_rim);
+    let tint = mix(mix(FRONT_TINT, BACK_TINT, is_back), RIM_TINT, is_rim);
     var albedo = tint * (1.0 + grain(in.paper, footprint));
 
-    // A crease is a thin dark line with a faint light ridge just beside it.
-    let dark = 1.0 - smoothstep(0.0, CREASE_WIDTH + edge_blur, in.edge_distance);
-    let ridge = smoothstep(CREASE_WIDTH, 1.6 * CREASE_WIDTH, in.edge_distance)
-        * (1.0 - smoothstep(1.6 * CREASE_WIDTH, 2.6 * CREASE_WIDTH, in.edge_distance));
-    let is_face = 1.0 - step(SURFACE_RIM - 0.5, in.surface);
-    albedo = albedo * (1.0 - is_face * in.crease * (0.32 * dark - 0.06 * ridge));
+    // Faces: creases, and the shade inside a fold that is nearly closed.
+    let crease = in.crease * (1.0 - is_rim);
+    albedo = albedo * mix(1.0, crease_shade(in.edge_distance, in.bend, edge_blur), crease);
+    let crevice = crease * max(-in.bend, 0.0)
+        * (1.0 - smoothstep(0.0, CREVICE_REACH, in.edge_distance));
+    // Beside the edge of a layer lying on this face: a soft step shadow.
+    let band = frame.paper.y;
+    let step_shade = 1.0 - smoothstep(0.0, band + cover_blur, in.covered);
+    // Rims: a fine line where the faces of stacked layers meet.
+    let seam_distance = min(in.edge_distance, 1.0 - in.edge_distance);
+    let seam = is_rim * (1.0 - smoothstep(0.0, 0.2 + fwidth(in.edge_distance), seam_distance));
+    let occlusion = (1.0 - 0.45 * step_shade * step_shade) * (1.0 - 0.45 * crevice)
+        * (1.0 - 0.3 * seam);
 
     let sun = frame.sun_direction.xyz;
     let n_dot_l = dot(normal, sun);
     let diffuse = max((n_dot_l + WRAP) / (1.0 + WRAP), 0.0);
-    // Light that comes through the sheet from behind.
-    let through = max(-n_dot_l, 0.0) * 0.18;
-    // Test a point a little toward the sun, past the sheet's own layers, so
-    // the paper does not shadow itself where it only wraps light around.
-    let visibility = sun_visibility(in.world + sun * 0.003, in.clip.xy);
+    // Light from behind passes this layer and every layer stacked with it.
+    let through = max(-n_dot_l, 0.0) * THROUGH * pow(TRANSMIT, max(in.layers - 1.0, 0.0));
+    // Test a point past the sheet's own stack toward the sun, so the stack
+    // does not shadow the light that it wraps around or lets through.
+    let stack = in.layers * frame.paper.x / max(abs(n_dot_l), 0.25);
+    let visibility = sun_visibility(in.world + sun * (stack + 2.0 * frame.shadow.y), in.clip.xy)
+        * hall_visibility(in.world, in.clip.xy);
 
-    let light = SUN_COLOUR * visibility * (diffuse + through) + ambient(normal)
-        + skylight(in.world, normal);
+    let light = SUN_COLOUR * visibility * (diffuse + through) * mix(1.0, occlusion, 0.6)
+        + (ambient(normal) + skylight(in.world, normal) + lamp_light(in.world, normal)) * occlusion;
     let colour = albedo * light;
-    return vec4<f32>(apply_haze(colour, in.world), 1.0);
+    return vec4<f32>(apply_haze(colour, in.world) * EXPOSURE, 1.0);
 }

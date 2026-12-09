@@ -1,15 +1,17 @@
-//! Image test: draws the dart in the hall without a window and checks the
-//! picture by its content, loosely enough that another GPU or driver still
-//! passes. The expected colours were measured on the development machine.
-//! Skips when the machine has no GPU adapter.
+//! Image tests: draw scenes without a window and check the pictures by their
+//! content, loosely enough that another GPU or driver still passes. The
+//! expected colours were measured on the development machine. They skip when
+//! the machine has no GPU adapter.
 //!
 //! Set `PAPER_RENDER_TEST_IMAGES` to a folder to keep the pictures.
 
-use paper_fold::fixtures::dart;
+use paper_fold::fixtures::{dart, flat_sheet, weighted_plate};
 use paper_geom::{Angle, DVec3};
 
 use crate::renderer::sun_direction;
-use crate::{Camera, Exaggeration, Gpu, GpuError, PlacedPlane, Pose, Renderer, RgbaImage, Scene};
+use crate::{
+    Camera, Colour, Exaggeration, Gpu, GpuError, OverlayLine, PlacedPlane, Pose, Renderer, RgbaImage, Scene, Setting,
+};
 
 const SIZE: [u32; 2] = [480, 270];
 const PLANE_AT: DVec3 = DVec3::new(0.6, 0.7, 0.0);
@@ -56,18 +58,50 @@ fn assert_close(actual: [f64; 3], expected: [f64; 3], what: &str) {
     assert!(off < TOLERANCE, "{what}: mean colour {actual:?}, expected {expected:?} within {TOLERANCE}");
 }
 
-#[test]
-fn the_dart_is_drawn_lit_and_casts_a_shadow() {
-    let gpu = match pollster::block_on(Gpu::headless()) {
-        Ok(gpu) => gpu,
+/// The headless GPU, or `None` on a machine without any graphics adapter.
+fn headless_gpu() -> Option<Gpu> {
+    match pollster::block_on(Gpu::headless()) {
+        Ok(gpu) => Some(gpu),
         // Only a machine without any graphics adapter may skip. A device that
         // fails to open is a bug in our set-up and must fail the test.
         Err(error @ GpuError::NoAdapter(_)) => {
             eprintln!("SKIPPED the image test: {error}");
-            return;
+            None
         }
         Err(error) => panic!("cannot open the graphics device: {error}"),
-    };
+    }
+}
+
+/// Keeps a picture when `PAPER_RENDER_TEST_IMAGES` names a folder.
+fn keep(image: &RgbaImage, name: &str) {
+    if let Ok(dir) = std::env::var("PAPER_RENDER_TEST_IMAGES") {
+        image.save_png(&std::path::Path::new(&dir).join(name)).expect("writable");
+    }
+}
+
+/// The pixel's colour as 8-bit sRGB.
+fn rgb(image: &RgbaImage, [x, y]: [u32; 2]) -> [u8; 3] {
+    let [r, g, b, _] = image.pixel(x, y);
+    [r, g, b]
+}
+
+/// The centre of the pixels that have exactly the colour `rgb`.
+fn centre_of(image: &RgbaImage, colour: [u8; 3]) -> Option<[f64; 2]> {
+    let (mut sum, mut count) = ([0.0, 0.0], 0.0);
+    for y in 0..image.height() {
+        for x in 0..image.width() {
+            if rgb(image, [x, y]) == colour {
+                sum = [sum[0] + f64::from(x), sum[1] + f64::from(y)];
+                count += 1.0;
+            }
+        }
+    }
+    (count > 0.0).then(|| sum.map(|s| s / count))
+}
+
+#[test]
+fn the_dart_is_drawn_lit_and_casts_a_shadow() {
+    let Some(gpu) = headless_gpu() else { return };
     let geometry = dart();
     let plane = PlacedPlane { geometry: &geometry, pose: Pose::at(PLANE_AT), exaggeration: Exaggeration::NONE };
     let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
@@ -76,11 +110,8 @@ fn the_dart_is_drawn_lit_and_casts_a_shadow() {
     };
     let with_plane = render(Some(plane));
     let empty_hall = render(None);
-    if let Ok(dir) = std::env::var("PAPER_RENDER_TEST_IMAGES") {
-        let dir = std::path::Path::new(&dir);
-        with_plane.save_png(&dir.join("image-test-dart.png")).expect("writable");
-        empty_hall.save_png(&dir.join("image-test-hall.png")).expect("writable");
-    }
+    keep(&with_plane, "image-test-dart.png");
+    keep(&empty_hall, "image-test-hall.png");
 
     // Not blank: the hall alone is neither black nor white, and has structure.
     let lums: Vec<f64> = empty_hall
@@ -117,4 +148,140 @@ fn the_dart_is_drawn_lit_and_casts_a_shadow() {
 
     // The floor, far from plane and shadow, keeps its oak colour.
     assert_close(mean_colour(&empty_hall, [40, 250], 6), [0.58, 0.45, 0.31], "floor");
+}
+
+/// Overlay dots land where the world frame says, not mirrored, and show the
+/// exact 8-bit colour they were given: the line shader undoes the tone
+/// mapping and the vignette.
+#[test]
+fn overlay_dots_show_their_colour_exactly_and_on_the_correct_side() {
+    let Some(gpu) = headless_gpu() else { return };
+    // Down the hall from behind the throw line: +Z is to the right, +Y up.
+    let camera =
+        Camera { eye: DVec3::new(-2.0, 1.5, 0.0), target: DVec3::new(3.0, 1.5, 0.0), fov_y: Angle::from_degrees(50.0) };
+    let ahead = DVec3::new(3.0, 1.5, 0.0);
+    let dot = |at: DVec3, (r, g, b): (u8, u8, u8)| OverlayLine {
+        from: at,
+        to: at,
+        colour: Colour::from_srgb8(r, g, b),
+        width: 14.0,
+    };
+    // The interface's valley blue, mountain red and marker yellow.
+    let (right, up, left) = ((0x2B, 0x6C, 0xB0), (0xB2, 0x3A, 0x27), (0xF2, 0xD6, 0x4B));
+    let overlay = [
+        dot(ahead + DVec3::new(0.0, 0.0, 1.2), right),
+        dot(ahead + DVec3::new(0.0, 0.9, 0.0), up),
+        dot(ahead + DVec3::new(0.0, -0.4, -1.6), left),
+    ];
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    let image = renderer
+        .render_to_image(&gpu, &Scene { camera, plane: None, overlay: &overlay }, SIZE)
+        .expect("readback works");
+    keep(&image, "image-test-overlay.png");
+
+    let found =
+        |(r, g, b): (u8, u8, u8)| centre_of(&image, [r, g, b]).unwrap_or_else(|| panic!("no pixel of {r}, {g}, {b}"));
+    let middle = [f64::from(SIZE[0]) / 2.0, f64::from(SIZE[1]) / 2.0];
+    let [right_x, right_y] = found(right);
+    let [up_x, up_y] = found(up);
+    let [left_x, left_y] = found(left);
+    assert!(right_x > middle[0] + 20.0 && (right_y - middle[1]).abs() < 3.0, "+Z dot at {right_x}, {right_y}");
+    assert!(up_y < middle[1] - 20.0 && (up_x - middle[0]).abs() < 3.0, "+Y dot at {up_x}, {up_y}");
+    assert!(left_x < middle[0] - 20.0 && left_y > middle[1], "-Z, -Y dot at {left_x}, {left_y}");
+}
+
+/// The workbench puts a dark green cutting mat with a pale grid under the
+/// packet; the hall alone shows the oak floor there.
+#[test]
+fn the_workbench_shows_the_packet_on_a_green_mat() {
+    let Some(gpu) = headless_gpu() else { return };
+    let mat = Setting::Workbench.work_surface().expect("the workbench has a mat");
+    let sheet = flat_sheet();
+    // The sheet covers 30 x 21 cm of the mat's 60 x 45 cm; look straight
+    // down at it from a little behind.
+    let camera = Camera { eye: mat + DVec3::new(-0.25, 0.6, 0.0), target: mat, fov_y: Angle::from_degrees(50.0) };
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    let mut render = |setting: Setting| {
+        renderer.set_setting(setting);
+        let plane = PlacedPlane { geometry: &sheet, pose: Pose::at(mat), exaggeration: Exaggeration::NONE };
+        renderer
+            .render_to_image(&gpu, &Scene { camera, plane: Some(plane), overlay: &[] }, SIZE)
+            .expect("readback works")
+    };
+    let bench = render(Setting::Workbench);
+    let hall = render(Setting::Hall);
+    keep(&bench, "image-test-workbench.png");
+    keep(&hall, "image-test-workbench-hall.png");
+    assert_eq!(renderer.setting(), Setting::Hall);
+
+    let pixel = |point: DVec3| {
+        let ndc = camera.to_ndc(point, f64::from(SIZE[0]) / f64::from(SIZE[1])).expect("in front of the camera");
+        [((ndc.x + 1.0) / 2.0 * f64::from(SIZE[0])) as u32, ((1.0 - ndc.y) / 2.0 * f64::from(SIZE[1])) as u32]
+    };
+    // Between the sheet's edge (10.5 cm out) and the mat's (22.5 cm).
+    let on_mat = pixel(mat + DVec3::new(0.0, 0.0, 0.16));
+    let [r, g, b] = mean_colour(&bench, on_mat, 4);
+    assert!(g > r && g > 0.9 * b && luminance([r, g, b]) < 0.35, "the mat is not dark green: {:?}", [r, g, b]);
+    let [r, g, b] = mean_colour(&hall, on_mat, 4);
+    assert!(r > g && g > b, "without the bench the floor is not oak: {:?}", [r, g, b]);
+    // The grid: the brightest pixels near that spot stand well above the mean.
+    let brightest = (0..=8u32)
+        .flat_map(|dy| (0..=8u32).map(move |dx| [on_mat[0] + dx - 4, on_mat[1] + dy - 4]))
+        .map(|p| luminance(mean_colour(&bench, p, 0)))
+        .fold(0.0, f64::max);
+    assert!(brightest > luminance(mean_colour(&bench, on_mat, 4)) + 0.08, "no grid on the mat");
+    // The sheet stays paper white on the mat.
+    assert!(luminance(mean_colour(&bench, pixel(mat), 3)) > 0.6, "the sheet is dark on the mat");
+}
+
+/// A stack of layers seen edge-on reads as layers: with the thickness
+/// exaggerated it grows on screen by about that factor, and lines mark
+/// where the layers meet.
+#[test]
+fn a_stack_of_layers_grows_with_the_exaggeration_and_shows_its_layers() {
+    let Some(gpu) = headless_gpu() else { return };
+    const FOLDS: u32 = 8;
+    let plate = weighted_plate(FOLDS);
+    let at = DVec3::new(1.0, 0.5, 0.0);
+    // The folded leading edge, at +X, seen from 3 cm in front, level with
+    // the plate's lower face so that no face shows, only the edge.
+    let edge = at + DVec3::new(0.025, 0.0, 0.0);
+    let camera = Camera { eye: edge + DVec3::new(0.03, 0.0, 0.0), target: edge, fov_y: Angle::from_degrees(40.0) };
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    let mut render = |factor: Option<f64>| {
+        let plane = factor.map(|factor| PlacedPlane {
+            geometry: &plate,
+            pose: Pose::at(at),
+            exaggeration: Exaggeration::new(factor).expect("valid factor"),
+        });
+        renderer.render_to_image(&gpu, &Scene { camera, plane, overlay: &[] }, SIZE).expect("readback works")
+    };
+    let real = render(Some(1.0));
+    let thick = render(Some(4.0));
+    let empty = render(None);
+    keep(&real, "image-test-stack-real.png");
+    keep(&thick, "image-test-stack-thick.png");
+
+    // The rows of the middle column that the stack covers.
+    let middle = SIZE[0] / 2;
+    let stack_rows = |image: &RgbaImage| -> Vec<u32> {
+        (0..SIZE[1])
+            .filter(|&y| {
+                let (a, b) = (image.pixel(middle, y), empty.pixel(middle, y));
+                (0..3).any(|c| a[c].abs_diff(b[c]) > 12)
+            })
+            .collect()
+    };
+    let (real_rows, thick_rows) = (stack_rows(&real), stack_rows(&thick));
+    // Nine layers of 0.1 mm, 3 cm away: about 11 rows.
+    assert!((6..20).contains(&real_rows.len()), "the real stack is {} rows tall", real_rows.len());
+    let growth = thick_rows.len() as f64 / real_rows.len() as f64;
+    assert!((3.0..5.0).contains(&growth), "the stack grows from {} to {} rows", real_rows.len(), thick_rows.len());
+    // The plate's strips fold alternately at the front and the back, so the
+    // front shows a rounded fold for every second layer, lit at its top and
+    // shaded below: count the rows where the brightness jumps up.
+    let lums: Vec<f64> = (0..SIZE[1]).map(|y| luminance(mean_colour(&thick, [middle, y], 0))).collect();
+    let (top, bottom) = (thick_rows[0] as usize, thick_rows[thick_rows.len() - 1] as usize);
+    let folds = (top + 1..=bottom).filter(|&y| lums[y] > lums[y - 1] + 0.15).count();
+    assert!(folds >= FOLDS as usize / 2, "only {folds} folds show at the front of {} layers", FOLDS + 1);
 }

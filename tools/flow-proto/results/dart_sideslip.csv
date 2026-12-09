@@ -1,0 +1,37 @@
+config,model,beta,side_force_N,keel_force_N,behind_nose_m,behind_nose_share,roll_Nm
+keel alone,present,1,0.00279,0.00279,0.0581,0.207,0.000001
+keel alone,lattice, rear edge sheds,1,0.00321,0.00321,0.0466,0.167,0.000040
+keel alone,lattice, bottom and rear shed,1,0.00395,0.00395,0.0715,0.255,0.000041
+keel alone,present,3,0.00951,0.00951,0.0660,0.236,0.000004
+keel alone,lattice, rear edge sheds,3,0.00960,0.00960,0.0466,0.167,0.000120
+keel alone,lattice, bottom and rear shed,3,0.01467,0.01467,0.0880,0.314,0.000136
+keel alone,present,5,0.01928,0.01928,0.0769,0.275,0.000006
+keel alone,lattice, rear edge sheds,5,0.01595,0.01595,0.0467,0.167,0.000199
+keel alone,lattice, bottom and rear shed,5,0.02456,0.02456,0.0721,0.257,0.000169
+keel alone,present,10,0.08509,0.08509,0.1023,0.366,0.000012
+keel alone,lattice, rear edge sheds,10,0.03146,0.03146,0.0470,0.168,0.000393
+keel alone,lattice, bottom and rear shed,10,0.07947,0.07947,0.1041,0.372,0.000574
+keel alone,present,20,0.50291,0.50291,0.1158,0.414,0.000024
+keel alone,lattice, rear edge sheds,20,0.05985,0.05985,0.0496,0.177,0.000748
+keel alone,lattice, bottom and rear shed,20,0.21639,0.21639,0.1147,0.410,0.001326
+keel alone,present,30,0.74916,0.74916,0.1210,0.432,0.000032
+keel alone,lattice, rear edge sheds,30,0.08311,0.08311,0.0559,0.200,0.001039
+keel alone,lattice, bottom and rear shed,30,0.34935,0.34935,0.1206,0.431,0.002020
+wing+keel,present,1,0.00547,0.00465,0.0795,0.284,-0.000097
+wing+keel,lattice, rear edge sheds,1,0.00495,0.00495,0.0425,0.152,-0.000102
+wing+keel,lattice, bottom and rear shed,1,0.00702,0.00702,0.0569,0.203,-0.000159
+wing+keel,present,3,0.01747,0.01502,0.0831,0.297,-0.000283
+wing+keel,lattice, rear edge sheds,3,0.01481,0.01481,0.0425,0.152,-0.000304
+wing+keel,lattice, bottom and rear shed,3,0.02973,0.02973,0.0529,0.189,-0.000560
+wing+keel,present,5,0.03235,0.02827,0.0889,0.318,-0.000448
+wing+keel,lattice, rear edge sheds,5,0.02461,0.02461,0.0426,0.152,-0.000503
+wing+keel,lattice, bottom and rear shed,5,0.07693,0.07693,0.0998,0.356,-0.001377
+wing+keel,present,10,0.10865,0.10052,0.1062,0.379,-0.000587
+wing+keel,lattice, rear edge sheds,10,0.04857,0.04857,0.0430,0.154,-0.000971
+wing+keel,lattice, bottom and rear shed,10,0.17549,0.17549,0.1055,0.377,-0.003573
+wing+keel,present,20,0.52967,0.51366,0.1167,0.417,0.001026
+wing+keel,lattice, rear edge sheds,20,0.09259,0.09259,0.0459,0.164,-0.001665
+wing+keel,lattice, bottom and rear shed,20,0.43601,0.43601,0.1267,0.453,-0.011398
+wing+keel,present,30,0.78277,0.75937,0.1213,0.433,0.001817
+wing+keel,lattice, rear edge sheds,30,0.12898,0.12898,0.0529,0.189,-0.001826
+wing+keel,lattice, bottom and rear shed,30,0.66137,0.66137,0.1368,0.489,-0.028215

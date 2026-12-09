@@ -140,6 +140,7 @@ Independent items. Each is one workstream and can run in parallel with the other
 | Vortex lift for low aspect ratios and swept wings, a bent trailing edge as camber, ground effect | `paper-flight` | [research: aerodynamic data](research/06-aerodynamic-data.md#proposed-changes-to-the-force-model) |
 | Wind and an outdoor scene | `paper-flight`, `paper-render` | |
 | FOLD import | `paper-fold` | |
+| Wind tunnel view: the plane held in an air stream, with streamlines or smoke trails drawn from the velocity field that the vortex lattice already gives, to show why a plane behaves as it does (owner's pointer on 2026-12-09 to the well-known picture of a cow in a flow simulation) | `paper-flight` (velocity at a point), `paper-render`, `paper-app` | [flight, D11](flight/README.md) |
 | Steam release: store services behind the platform interface, controller input, sound, display settings | `paper-app` | [architecture: a later release on Steam](architecture/README.md#a-later-release-on-steam) |
 
 ### M5: Story mode (idea, not planned yet)
