@@ -253,7 +253,7 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
         let back = (flow.params.pressure_centre_shift * alpha * alpha).min(MAX_CENTRE_SHIFT) * strip.chord;
         attached_lever -= strip.upstream * (back * attached);
         // The vortices along the side edges of a narrow surface add a
-        // normal force, `C_N = K_v sin² α` (Polhamus, Lamar), spread evenly
+        // normal force, `C_N = K_v sin² α` (Polhamus; Torres and Mueller), spread evenly
         // over the area.
         let vortex = 0.5 * flow.density * strip.span.vortex_lift * area * through * through.abs();
         attached_force = attached_fraction * (attached + vortex);

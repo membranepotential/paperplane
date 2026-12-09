@@ -183,7 +183,7 @@ fn the_phugoid_period_matches_lanchester() {
 #[ignore = "known model limit: this plate is balanced at 0.245 chords ahead of mid-chord, almost at the point \
             where the lift of the lattice acts on a wing of aspect ratio 3. It has little pitch stiffness, so its \
             angle of attack swings with the phugoid, which Lanchester's formula excludes; the period comes out \
-            46 % long (2.30 s against 1.58 s at 3.49 m/s)"]
+            51 % long (2.48 s against 1.65 s at 3.63 m/s)"]
 fn the_phugoid_period_matches_lanchester_for_a_glider_trimmed_near_the_quarter_chord() {
     let ratio = phugoid_ratio(&weighted_plate(12));
     assert!((ratio - 1.0).abs() < 0.10, "period is {ratio:.2} times Lanchester's");
@@ -356,18 +356,20 @@ fn lift_of_the_wide_dart(angles: &[f64]) -> Vec<f64> {
 /// text), 0.67 at 15° and 0.88 at 20° (read from their Figure 8). The model
 /// stays below that, see the ignored row. The bound here holds what the
 /// rules for narrow surfaces brought: before them the model reached 0.69,
-/// 0.60 and 0.61 of the measured lift, with them 0.75, 0.66 and 0.67.
+/// 0.60 and 0.61 of the measured lift, with them 0.80, 0.76 and 0.78.
 #[test]
-fn the_lift_of_a_wide_dart_reaches_two_thirds_of_the_water_tunnel() {
+fn the_lift_of_a_wide_dart_reaches_three_quarters_of_the_water_tunnel() {
     let lift = lift_of_the_wide_dart(&[5.0, 15.0, 20.0]);
     eprintln!("wide dart: lift coefficient at 5°, 15°, 20°: {lift:.3?}; Ng et al.: 0.17, 0.67, 0.88");
     for (model, measured) in lift.iter().zip([0.17, 0.67, 0.88]) {
-        assert!((0.64..1.0).contains(&(model / measured)), "{lift:.3?}");
+        assert!((0.74..1.0).contains(&(model / measured)), "{lift:.3?}");
     }
 }
 
 #[test]
-#[ignore = "known model limit: the lift of the wide dart is 0.13, 0.44, 0.59 and 0.70 at 5°, 15°, 20° and 36°,             where Ng et al. measured 0.17, 0.67, 0.88 and 1.35 (the first from their text, the others read from             their Figure 8). The model has the vortex lift of side edges only; a swept leading edge sheds a             stronger vortex (see the doc, D13, known limit 5)"]
+#[ignore = "known model limit: the lift of the wide dart is 0.14, 0.51, 0.69 and 0.70 at 5°, 15°, 20° and 36°, \
+            where Ng et al. measured 0.17, 0.67, 0.88 and 1.35 (the first from their text, the others read from \
+            their Figure 8). The model's dart stalls near 25°, theirs near 36° (see the doc, D13, known limit 5)"]
 fn the_lift_of_a_wide_dart_matches_the_water_tunnel() {
     let lift = lift_of_the_wide_dart(&[5.0, 15.0, 20.0, 36.0]);
     for (model, measured) in lift.iter().zip([0.17, 0.67, 0.88, 1.35]) {

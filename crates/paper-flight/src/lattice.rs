@@ -323,12 +323,15 @@ pub(crate) struct FiniteSpan {
     /// up to larger angles, see [`STALL_ANGLES`].
     pub stall_delay: f64,
     /// The constant `K_v` of the lift that the vortices along the side edges
-    /// add, `C_N = K_v sin² α`: `π / (1 + AR/2)`. This is Larson's fit to the
-    /// values that Lamar computed for rectangular wings (NASA TR R-428,
-    /// 1974): `π` for a surface without width, half of it at `AR` 2. Research
-    /// note 06 compares it with Lamar's figure. Polhamus (NASA TN D-3767,
-    /// 1966) gives 3.14 to 3.45 for sharp delta wings of any aspect ratio
-    /// below 4, so a delta of `AR` 1 gets two thirds of its vortex lift here.
+    /// add, `C_N = K_v sin² α`: `π` up to an aspect ratio of 2. Torres and
+    /// Mueller (2004) fitted their plates of `AR` 0.5 to 2 with this
+    /// constant, and a free-wake lattice with wakes from the side edges
+    /// gives it from the geometry (research note 11: the lattice's lift
+    /// slope plus `π sin² α` lies 4 % to 7 % below the measured fit, with
+    /// Larson's `π / (1 + AR/2)` 6 % to 20 % below). Wider surfaces have
+    /// no measurement. There the force of each side edge stays what it is
+    /// at `AR` 2, so the constant falls as `2π / AR`: the edge vortex
+    /// reaches about one chord inward (our assumption).
     pub vortex_lift: f64,
 }
 
@@ -341,6 +344,9 @@ pub(crate) struct FiniteSpan {
 /// row, so [`crate::AeroParams::stall_angle`] is the stall angle of a
 /// surface with an aspect ratio of 1.75 or more.
 const STALL_ANGLES: [(f64, f64); 6] = [(0.5, 35.0), (0.75, 33.0), (1.0, 28.0), (1.25, 20.0), (1.5, 15.0), (1.75, 14.0)];
+
+/// Up to this aspect ratio the side edges give the full vortex lift.
+const WIDEST_FULL_VORTEX_LIFT: f64 = 2.0;
 
 impl FiniteSpan {
     pub(crate) fn new(aspect_ratio: f64) -> FiniteSpan {
@@ -356,7 +362,7 @@ impl FiniteSpan {
         FiniteSpan {
             circulation_share: aspect_ratio / (2.0 + (aspect_ratio * aspect_ratio + 4.0).sqrt()),
             stall_delay: stall_angle / wide,
-            vortex_lift: PI / (1.0 + aspect_ratio / 2.0),
+            vortex_lift: PI * (WIDEST_FULL_VORTEX_LIFT / aspect_ratio).min(1.0),
         }
     }
 }
@@ -628,8 +634,11 @@ pub(crate) mod tests {
     fn the_halves_of_a_wing_with_dihedral_have_the_span_of_the_whole_wing() {
         // Each half alone has an aspect ratio of 1, the wing one of 2, the
         // keel one of 0.02² / 0.002 = 0.2. The aspect ratio is read back
-        // from the vortex constant `π / (1 + AR/2)`.
-        let aspect_ratio = |strip: &Strip| 2.0 * (PI / strip.span.vortex_lift - 1.0);
+        // from the share of the circulation, `s = AR / (2 + √(AR² + 4))`.
+        let aspect_ratio = |strip: &Strip| {
+            let share = strip.span.circulation_share;
+            4.0 * share / (1.0 - share * share)
+        };
         let ratios = |dihedral: f64, wing: bool| -> Vec<f64> {
             let lattice = lattice(&wing_with_keel(dihedral), DVec3::X);
             lattice.strips.iter().filter(|s| (s.normal.y.abs() > 0.5) == wing).map(aspect_ratio).collect()
@@ -655,9 +664,10 @@ pub(crate) mod tests {
         let delay = |aspect_ratio: f64| FiniteSpan::new(aspect_ratio).stall_delay;
         assert_eq!([delay(6.0), delay(1.75), delay(1.0), delay(0.5), delay(0.1)], [1.0, 1.0, 2.0, 2.5, 2.5]);
         assert!((delay(1.125) - 24.0 / 14.0).abs() < 1e-12);
-        // Lamar's side-edge constant: π without width, half of it at 2.
+        // The side-edge constant: π up to an aspect ratio of 2, then the
+        // same force per edge.
         let vortex = |aspect_ratio: f64| FiniteSpan::new(aspect_ratio).vortex_lift;
-        assert!((vortex(0.0) - PI).abs() < 1e-12 && (vortex(2.0) - PI / 2.0).abs() < 1e-12);
+        assert_eq!([vortex(0.0), vortex(0.5), vortex(2.0), vortex(4.0)], [PI, PI, PI, PI / 2.0]);
         // Helmbold's lift slope over 2π.
         assert!((FiniteSpan::new(3.0).circulation_share - 3.0 / (2.0 + 13f64.sqrt())).abs() < 1e-12);
     }
