@@ -10,7 +10,7 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 
 - A: Fold core — `crates/paper-fold/` — agent done, acceptance commands pass (39 tests), review agent running — next: fix findings, merge.
 - C: Renderer — wgpu renderer and window in `crates/paper-render/`, `crates/paper-app/` — agent running in a worktree — next: verify, review, merge.
-- B2: Force model revision — `crates/paper-flight/`, `crates/paper-cli/`, `docs/flight/README.md` — agent running in a worktree — fixes the review findings (yaw instability of the dart in hard throws, bank order, stack grouping, input checks), follows the measured data of research note 06, adds rotational lift and added mass, speeds up the simulation — next: verify, review, merge.
+- B2: Force model revision — `crates/paper-flight/`, `crates/paper-cli/`, `docs/flight/README.md` — Fable agent running in a worktree — fixes the review findings; replaces the per-strip formulas for attached flow by a vortex lattice computed from the geometry (general for any folded shape: sweep, dihedral, winglets, keel); adds added mass; speeds up the simulation — next: verify, review, merge. Changes D10 and D11.
 - R2: Second research pass — three agents retry the failed downloads of notes 06, 07, 08 with a real browser and correct the notes — running — next: commit.
 
 ## Done
