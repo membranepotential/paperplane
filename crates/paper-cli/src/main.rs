@@ -182,6 +182,16 @@ mod tests {
         assert_eq!(run_with(&["--max-time", "0.01"]), Ok(()));
     }
 
+    /// The README repeats what `--help` prints. Spaces at the ends of lines do
+    /// not count: `clap` writes them, an editor removes them.
+    #[test]
+    fn the_readme_shows_the_help_text() {
+        let without_trailing_spaces = |text: &str| text.lines().map(str::trim_end).collect::<Vec<_>>().join("\n");
+        let help = without_trailing_spaces(&Args::command().render_long_help().to_string());
+        let readme = without_trailing_spaces(include_str!("../README.md"));
+        assert!(readme.contains(help.trim_end()), "README.md must contain the output of --help:\n{help}");
+    }
+
     #[test]
     fn negative_angles_parse() {
         let args = Args::try_parse_from(["paper-cli", "--plane", "weighted-plate", "--elevation", "-10"]).unwrap();

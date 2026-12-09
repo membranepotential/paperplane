@@ -1,17 +1,4 @@
-//! The flight of a folded plane: one rigid body, air forces from a vortex
-//! lattice fixed to the body and from a plate model for separated flow.
-//! See `docs/flight/README.md`.
-//!
-//! Frames: the world has `+X` down the hall in the throw direction, `+Y` up
-//! and `+Z` to the thrower's right. The body frame has its origin at the
-//! centre of mass and the axes of the plane frame: `+x` nose, `+y` up, `+z`
-//! right wing.
-//!
-//! The parts, in the order of the doc:
-//!
-//! - [`FlightModel`]: mass properties and aerodynamic surfaces of a plane.
-//! - [`SurfaceLoad`]: the air force on one surface (decisions D10 and D11).
-//! - [`Simulation`] and [`simulate`]: throw, integrator (D12) and landing.
+#![doc = include_str!("../README.md")]
 
 mod added_mass;
 mod aero;
