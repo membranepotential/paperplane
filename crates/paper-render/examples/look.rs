@@ -12,7 +12,10 @@ use std::path::{Path, PathBuf};
 
 use paper_fold::{FoldProgram, LineSpec, Orientation, Packet, PlaneGeometry, Shape, Up, fold, parse_program, shape};
 use paper_geom::{Angle, DVec2, DVec3};
-use paper_render::{Camera, Exaggeration, Gpu, OrbitCamera, PlacedPlane, Pose, Renderer, Scene, Setting};
+use paper_render::{
+    Camera, Colour, Exaggeration, Gpu, LinePattern, OrbitCamera, OverlayLine, PlacedPlane, Pose, Renderer, Scene,
+    Setting,
+};
 
 const FIELD_OF_VIEW: Angle = Angle::from_degrees(40.0);
 const EXAGGERATION: f64 = 4.0;
@@ -63,6 +66,43 @@ struct View<'a> {
     camera: Camera,
     size: [u32; 2],
     setting: Setting,
+    overlay: Vec<OverlayLine>,
+}
+
+// The interface's colours for the 3D view, from `docs/interface/README.md`.
+const VALLEY: (u8, u8, u8) = (0x2B, 0x6C, 0xB0);
+const MOUNTAIN: (u8, u8, u8) = (0xB2, 0x3A, 0x27);
+const MARKER: (u8, u8, u8) = (0xF2, 0xD6, 0x4B);
+const INK: (u8, u8, u8) = (0x1F, 0x2A, 0x2E);
+const PENCIL: (u8, u8, u8) = (0x5E, 0x6A, 0x6B);
+
+fn segment(from: DVec3, to: DVec3, (r, g, b): (u8, u8, u8), width: f64) -> OverlayLine {
+    OverlayLine { from, to, colour: Colour::from_srgb8(r, g, b), width }
+}
+
+/// Fold previews over a flat packet whose middle is at `middle`: a valley
+/// fold across, a mountain fold along, and snap marks at the ends of the
+/// valley fold, a marker dot on an ink dot.
+fn fold_preview(middle: DVec3, half: f64) -> Vec<OverlayLine> {
+    let lift = DVec3::Y * 0.001;
+    let across = (middle + lift - DVec3::Z * half, middle + lift + DVec3::Z * half);
+    let along = (middle + lift - DVec3::X * half, middle + lift + DVec3::X * half);
+    let mut lines = segment(across.0, across.1, VALLEY, 3.0).with_pattern(LinePattern::Dashed, 0.012);
+    lines.extend(segment(along.0, along.1, MOUNTAIN, 3.0).with_pattern(LinePattern::DashDot, 0.012));
+    for end in [across.0, across.1] {
+        lines.push(segment(end, end, INK, 16.0));
+        lines.push(segment(end, end, MARKER, 11.0));
+    }
+    lines
+}
+
+/// A flight's trail from `start`: a gentle glide that sinks and drifts.
+fn trail(start: DVec3) -> Vec<OverlayLine> {
+    let point = |i: usize| {
+        let t = i as f64 * 0.25;
+        start + DVec3::new(t, -0.04 * t * t, 0.015 * t * t)
+    };
+    (0..40).map(|i| segment(point(i), point(i + 1), PENCIL, 2.0)).collect()
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -104,6 +144,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             camera: orbit(bench + centre, fit(radius, aspect) * 1.2, 0.0, 58.0),
             size: wide,
             setting: Setting::Workbench,
+            overlay: fold_preview(bench + centre, radius * 0.6),
         },
         View {
             name: "fold-bench-wide",
@@ -112,6 +153,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             camera: orbit(bench + centre, fit(radius, aspect) * 3.0, -30.0, 40.0),
             size: wide,
             setting: Setting::Workbench,
+            overlay: Vec::new(),
         },
         View {
             name: "fold",
@@ -120,6 +162,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             camera: orbit(fold_spot + centre, fit(radius, aspect) * 1.2, 0.0, 58.0),
             size: wide,
             setting: Setting::Hall,
+            overlay: Vec::new(),
         },
         View {
             name: "shape-close",
@@ -128,6 +171,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             camera: orbit(shape_spot + shaped_centre, fit(shaped_radius, aspect) * 0.75, -38.0, 22.0),
             size: wide,
             setting: Setting::Hall,
+            overlay: Vec::new(),
         },
         View {
             name: "throw",
@@ -136,6 +180,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             camera: orbit(throw_spot + shaped_centre, fit(shaped_radius, aspect) * 2.6, 14.0, 9.0),
             size: wide,
             setting: Setting::Hall,
+            overlay: trail(throw_spot + shaped_centre + DVec3::X * 0.3),
         },
         View {
             name: "flight-60m",
@@ -144,6 +189,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             camera: Camera { eye: DVec3::new(-1.2, 1.7, -0.3), target: far, fov_y: FIELD_OF_VIEW },
             size: wide,
             setting: Setting::Hall,
+            overlay: Vec::new(),
         },
         View {
             name: "flight-60m-chase",
@@ -152,6 +198,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             camera: orbit(far, 1.6, 20.0, 12.0),
             size: wide,
             setting: Setting::Hall,
+            overlay: Vec::new(),
         },
         View {
             name: "landing",
@@ -160,6 +207,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             camera: orbit(landing, 1.4, 25.0, 32.0),
             size: wide,
             setting: Setting::Hall,
+            overlay: Vec::new(),
         },
         View {
             name: "stack-rolled-nose",
@@ -168,6 +216,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             camera: orbit(fold_spot + rolled_centre + DVec3::X * 0.1, 0.12, 30.0, 25.0),
             size: wide,
             setting: Setting::Hall,
+            overlay: Vec::new(),
         },
         View {
             name: "stack-accordion",
@@ -176,6 +225,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             camera: orbit(shape_spot + accordion_centre, fit(accordion_radius, aspect) * 0.9, -38.0, 22.0),
             size: wide,
             setting: Setting::Hall,
+            overlay: Vec::new(),
         },
         View {
             name: "phone-throw",
@@ -184,12 +234,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             camera: orbit(throw_spot + shaped_centre, fit(shaped_radius, 390.0 / 844.0) * 2.6, 14.0, 9.0),
             size: [780, 1688],
             setting: Setting::Hall,
+            overlay: Vec::new(),
         },
     ];
     for view in views {
         renderer.set_setting(view.setting);
         let plane = PlacedPlane { geometry: view.geometry, pose: view.pose, exaggeration };
-        let scene = Scene { camera: view.camera, plane: Some(plane), overlay: &[] };
+        let scene = Scene { camera: view.camera, plane: Some(plane), overlay: &view.overlay };
         let image = renderer.render_to_image(&gpu, &scene, view.size)?;
         let path = folder.join(format!("{}.png", view.name));
         image.save_png(&path)?;

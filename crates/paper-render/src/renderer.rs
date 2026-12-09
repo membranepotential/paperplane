@@ -923,7 +923,13 @@ fn create_pipelines(
 
     let pipeline = |spec: PipelineSpec| {
         let buffers: Vec<Option<wgpu::VertexBufferLayout>> = spec.buffer.into_iter().map(Some).collect();
-        let targets: Vec<Option<wgpu::ColorTargetState>> = spec.target.into_iter().map(|f| Some(f.into())).collect();
+        let targets: Vec<Option<wgpu::ColorTargetState>> = spec
+            .target
+            .into_iter()
+            .map(|format| {
+                Some(wgpu::ColorTargetState { format, blend: spec.blend, write_mask: wgpu::ColorWrites::ALL })
+            })
+            .collect();
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(spec.label),
             layout: Some(spec.layout),
@@ -967,6 +973,7 @@ fn create_pipelines(
             samples: 1,
             // Both faces cast, so thin edges do not leak light.
             cull: None,
+            blend: None,
         }),
         hall_shadow: pipeline(PipelineSpec {
             label: "hall shadow",
@@ -984,6 +991,7 @@ fn create_pipelines(
             }),
             samples: 1,
             cull: None,
+            blend: None,
         }),
         hall: pipeline(PipelineSpec {
             label: "hall",
@@ -995,6 +1003,7 @@ fn create_pipelines(
             depth: Some(scene_depth(true, wgpu::CompareFunction::Greater)),
             samples,
             cull: Some(wgpu::Face::Back),
+            blend: None,
         }),
         paper: pipeline(PipelineSpec {
             label: "paper",
@@ -1006,6 +1015,7 @@ fn create_pipelines(
             depth: Some(scene_depth(true, wgpu::CompareFunction::Greater)),
             samples,
             cull: Some(wgpu::Face::Back),
+            blend: None,
         }),
         lines: pipeline(PipelineSpec {
             label: "overlay lines",
@@ -1017,6 +1027,8 @@ fn create_pipelines(
             depth: Some(scene_depth(false, wgpu::CompareFunction::GreaterEqual)),
             samples,
             cull: None,
+            // The shader gives the soft edges and round caps as coverage.
+            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
         }),
         present: pipeline(PipelineSpec {
             label: "present",
@@ -1028,6 +1040,7 @@ fn create_pipelines(
             depth: None,
             samples: 1,
             cull: None,
+            blend: None,
         }),
     }
 }
@@ -1043,4 +1056,5 @@ struct PipelineSpec<'a> {
     depth: Option<wgpu::DepthStencilState>,
     samples: u32,
     cull: Option<wgpu::Face>,
+    blend: Option<wgpu::BlendState>,
 }

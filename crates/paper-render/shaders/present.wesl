@@ -2,6 +2,8 @@
 // applied the exposure already. The output view is sRGB, so the hardware
 // applies the sRGB curve on write.
 
+import package::display::{pbr_neutral, vignette};
+
 @group(0) @binding(0)
 var hdr: texture_2d<f32>;
 @group(0) @binding(1)
@@ -23,35 +25,11 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOut {
     return out;
 }
 
-// Khronos PBR Neutral: keeps hue and the brightness of base colours, and
-// rolls off only the highlights. Paper white stays paper white.
-fn pbr_neutral(colour_in: vec3<f32>) -> vec3<f32> {
-    let start_compression = 0.8 - 0.04;
-    let desaturation = 0.15;
-    let x = min(colour_in.r, min(colour_in.g, colour_in.b));
-    var offset = 0.04;
-    if x < 0.08 {
-        offset = x - 6.25 * x * x;
-    }
-    var colour = colour_in - offset;
-    let peak = max(colour.r, max(colour.g, colour.b));
-    if peak < start_compression {
-        return colour;
-    }
-    let d = 1.0 - start_compression;
-    let new_peak = 1.0 - d * d / (peak + d - start_compression);
-    colour = colour * (new_peak / peak);
-    let g = 1.0 - 1.0 / (desaturation * (peak - new_peak) + 1.0);
-    return mix(colour, vec3<f32>(new_peak), g);
-}
-
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // The scene may have fewer pixels than the output (the resolution cap);
     // the linear filter scales it up. At equal sizes it reads texel centres.
     let colour = textureSampleLevel(hdr, hdr_sampler, in.uv, 0.0).rgb;
     // A soft vignette keeps the eye in the middle of the picture.
-    let centred = in.uv - 0.5;
-    let vignette = 1.0 - 0.35 * dot(centred, centred);
-    return vec4<f32>(pbr_neutral(max(colour * vignette, vec3<f32>(0.0))), 1.0);
+    return vec4<f32>(pbr_neutral(max(colour * vignette(in.uv), vec3<f32>(0.0))), 1.0);
 }
