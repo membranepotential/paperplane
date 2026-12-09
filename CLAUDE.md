@@ -1,39 +1,33 @@
-# paperplane
+# CLAUDE.md
 
-A paper airplane simulator: fold a sheet step by step, then throw it in a physics simulation. Rust workspace, own wgpu renderer, native first, web second.
+Paperplane is a paper airplane simulator: fold a sheet step by step, then throw it in a physics simulation. Rust workspace, own wgpu renderer, native first, web (desktop and mobile browsers) second.
+
+Each crate and the `docs/` folder have their own `CLAUDE.md` with the rules that apply only there. Read the one for the folder you work in.
 
 ## Read first
 
-- `docs/README.md` is the hub of the documentation. It lists every design decision (D1 to D16) with a link.
-- `docs/ROADMAP.md` holds the milestones and the rules for parallel work (D16).
-- `STATUS.md` is the live dashboard.
+- [docs/README.md](docs/README.md) is the hub of the documentation. It lists every design decision (D1 to D16) with a link to where it is explained.
+- [docs/ROADMAP.md](docs/ROADMAP.md) holds the milestones and the rules for parallel work (D16).
+- [STATUS.md](STATUS.md) is the live dashboard: what runs now, what is done, what is next, open questions.
 
-A change that departs from a decision updates the decision in the same commit, with reasons.
+The decisions are binding. A change that departs from a decision updates the decision in the same commit, with reasons.
 
-## Crates
+## Project dashboard (STATUS.md)
 
-| Crate | Content | Doc |
-|---|---|---|
-| `paper-geom` | 2D lines, rigid motions, convex polygons, unit types | `docs/architecture/README.md` |
-| `paper-fold` | Fold program, packet, fold rules, shaping, `PlaneGeometry`, fixtures | `docs/folding/README.md` |
-| `paper-flight` | Mass properties, air forces, integrator | `docs/flight/README.md` |
-| `paper-render` | wgpu renderer | `docs/rendering/README.md` |
-| `paper-app` | Window, input, the two stages; binary `paperplane` | `docs/architecture/README.md` |
-| `paper-cli` | Command-line tool without graphics | `docs/architecture/README.md` |
+- Register every workstream in `Now` before its agent starts: name, objective, state, next step.
+- Move it to `Done` when it is merged.
+- Keep the file under 60 lines. Prune instead of appending.
 
-`paper-geom`, `paper-fold` and `paper-flight` must not depend on windows, GPUs or the browser.
+## Build and run
 
-## Frozen contract files
+```sh
+cargo run -p paper-app                      # the program, binary name: paperplane
+cargo run -p paper-cli -- --help            # the tool without graphics
+cargo test --workspace
+cargo build -p paper-app --target wasm32-unknown-unknown   # web build compiles
+```
 
-These files are the contract between crates. Change them only in the main session, never inside a workstream:
-
-- `crates/paper-geom/src/` (all of it)
-- `crates/paper-fold/src/paper.rs`, `geometry.rs`, `fixtures.rs`
-- `Cargo.toml` of the workspace
-
-## Checks
-
-Run these before reporting work as done:
+Checks to run before reporting work as done:
 
 ```sh
 cargo fmt --all --check
@@ -41,13 +35,61 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+## Architecture (enforced boundaries)
+
+```text
+paper-app ─────▶ paper-render ──┐
+    │                           ├──▶ paper-fold ──▶ paper-geom
+    └──────────▶ paper-flight ──┘
+paper-cli ─────▶ paper-flight, paper-fold
+```
+
+| Crate | Content | Doc |
+|---|---|---|
+| [paper-geom](crates/paper-geom/CLAUDE.md) | 2D lines, rigid motions, convex polygons, unit types | [architecture](docs/architecture/README.md) |
+| [paper-fold](crates/paper-fold/CLAUDE.md) | Fold program, packet, fold rules, shaping, `PlaneGeometry`, fixtures | [folding](docs/folding/README.md) |
+| [paper-flight](crates/paper-flight/CLAUDE.md) | Mass properties, air forces, integrator | [flight](docs/flight/README.md) |
+| [paper-render](crates/paper-render/CLAUDE.md) | wgpu renderer | [rendering](docs/rendering/README.md) |
+| [paper-app](crates/paper-app/CLAUDE.md) | Window, input, the two stages | [architecture](docs/architecture/README.md) |
+| [paper-cli](crates/paper-cli/CLAUDE.md) | Command-line tool without graphics | [architecture](docs/architecture/README.md) |
+
+- `paper-geom`, `paper-fold` and `paper-flight` are the core. They must not depend on windows, GPUs, the browser, clocks or the file system.
+- A crate depends only on the crates the arrows above point to. A new arrow is a design decision and needs a decision record.
+- `FoldProgram` is the only stored state of a plane (D6). `PlaneGeometry` is the one type that crosses from folding to flight and rendering (D9).
+
+### Frozen contract files
+
+These files are the contract between crates. Change them only in the main session, never inside a workstream:
+
+- `crates/paper-geom/src/` (all of it)
+- `crates/paper-fold/src/paper.rs`, `geometry.rs`, `fixtures.rs`
+- `Cargo.toml` of the workspace
+- `CLAUDE.md` files, `STATUS.md`, `docs/`
+
 ## Conventions
 
-- SI units and `f64` in geometry and physics. `f32` only in vertex data for the GPU.
-- Quantities with a unit use the types in `paper_geom`: `Angle`, `Grammage`, `Thickness`.
-- Geometry comparisons use `paper_geom::LENGTH_EPS` and `AREA_EPS`. No bare tolerances.
-- One error enum per operation. No panics for player mistakes.
-- Pure functions and plain data in the three core crates. No global state, no clocks, no randomness without a seed.
-- `unsafe` is forbidden by a workspace lint.
-- Comments explain why, in plain words.
-- A crate adds a dependency it alone needs to its own `Cargo.toml`.
+- **Types.** Model the domain precisely and make illegal states unrepresentable. Constructors check invariants and return a `Result`; fields that carry an invariant are private.
+- **Units.** SI units and `f64` in geometry and physics. `f32` only in vertex data for the GPU. Quantities with a unit use `paper_geom::{Angle, Grammage, Thickness}`.
+- **Tolerances.** Geometry comparisons use `paper_geom::LENGTH_EPS` and `AREA_EPS`. A different tolerance is a named constant with a comment that says why.
+- **Errors.** One error enum per operation, with the data the interface needs to explain the problem. No panics for player mistakes or bad files.
+- **Purity.** The core crates hold pure functions and plain data. No global state, no randomness without a seed.
+- **Derive, do not store.** If a value follows from others, compute it. Do not keep a second copy that can go stale.
+- **Dependencies.** A crate adds a dependency it alone needs to its own `Cargo.toml`. Shared ones live in the workspace `Cargo.toml`. wgpu 30, winit 0.30 and egui 0.38 belong together; do not raise one alone.
+- **`unsafe`** is forbidden by a workspace lint.
+- **Comments and docs** explain why, in plain words and short sentences. Name the decision a piece of code implements, for example "D8".
+- **Tests** sit next to the code. Conservation laws and fold rules get property tests (proptest). Physics is checked against the validation table (D13) before any number is tuned.
+
+## Parallel work
+
+The rules are decision [D16](docs/ROADMAP.md#d16-contracts-first-and-one-owner-per-file). In short:
+
+- The main session writes the contracts first and owns the shared files.
+- Each agent owns a set of paths, works in its own worktree and branch, and commits there. It does not merge.
+- An agent that needs a frozen file changed stops and reports.
+- The main session runs the acceptance commands itself, has the diff reviewed, then merges.
+
+## Committing
+
+- Commit only when asked, or as part of a workstream on its own branch.
+- Subject line in the imperative, body says why.
+- `STATUS.md` is committed on `main` only.
