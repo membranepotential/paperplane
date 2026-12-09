@@ -100,20 +100,86 @@ pub(crate) fn lattice_weights(air: DVec3) -> [f64; 6] {
     raw.map(|w| w / sum)
 }
 
-/// Calls `each` with the load on every strip of every lattice that takes
-/// part. The loads are already weighted; their sum is the air load on the
-/// plane.
-pub(crate) fn air_loads(lattices: &[Lattice; 6], flow: &Flow, mut each: impl FnMut(StripLoad)) {
-    if flow.density <= 0.0 {
-        return;
-    }
+/// The air load on one strip in two parts: what the lattice puts on it, and
+/// everything else (separated flow, turning, friction).
+#[derive(Debug, Clone, Copy)]
+struct StripParts {
+    attached: StripLoad,
+    rest: StripLoad,
+}
+
+/// The parts of the load on every strip of every lattice that takes part,
+/// already weighted.
+fn strip_parts<'a>(lattices: &'a [Lattice; 6], flow: &'a Flow) -> impl Iterator<Item = StripParts> + 'a {
     let products = products(&motion(flow.air, flow.omega));
-    for (lattice, weight) in lattices.iter().zip(lattice_weights(flow.air)) {
-        if weight > 0.0 {
-            for strip in &lattice.strips {
-                each(strip_load(strip, flow, &products).scaled(weight));
-            }
+    let weights = if flow.density > 0.0 { lattice_weights(flow.air) } else { [0.0; 6] };
+    lattices.iter().zip(weights).filter(|(_, weight)| *weight > 0.0).flat_map(move |(lattice, weight)| {
+        lattice.strips.iter().map(move |strip| {
+            let parts = strip_load(strip, flow, &products);
+            StripParts { attached: parts.attached.scaled(weight), rest: parts.rest.scaled(weight) }
+        })
+    })
+}
+
+/// The power of all attached loads that put energy into the motion and of all
+/// that take energy out, and the share of the first kind that is kept.
+///
+/// The lattice solves for all strips together, and only all of its loads
+/// together are certain to take energy out of the motion: a strip in the
+/// upwash of another one is pushed along, and the other one pays for it with
+/// its drag. The blend then drops the load of each stalled strip on its own.
+/// If it drops the strips that pay and keeps the ones that gain, the plane
+/// gains energy from still air. The loads that put energy in are therefore
+/// scaled down together until they put in no more than the others take out.
+/// In a glide the attached loads take energy out as a whole (the drag due to
+/// lift), and nothing is scaled.
+#[derive(Debug, Clone, Copy, Default)]
+struct AttachedPower {
+    put_in: f64,
+    taken_out: f64,
+}
+
+impl AttachedPower {
+    fn add(self, power: f64) -> AttachedPower {
+        if power > 0.0 {
+            AttachedPower { put_in: self.put_in + power, ..self }
+        } else {
+            AttachedPower { taken_out: self.taken_out - power, ..self }
         }
+    }
+
+    /// The factor for the attached loads that put energy in.
+    fn kept(self) -> f64 {
+        if self.put_in > self.taken_out { self.taken_out / self.put_in } else { 1.0 }
+    }
+}
+
+/// The air load on the plane: force and torque about the centre of mass, in
+/// the body frame.
+pub(crate) fn air_load(lattices: &[Lattice; 6], flow: &Flow) -> (DVec3, DVec3) {
+    // Sums of the loads that are kept in full and of the attached loads that
+    // put energy in.
+    let mut kept = (DVec3::ZERO, DVec3::ZERO);
+    let mut driving = (DVec3::ZERO, DVec3::ZERO);
+    let mut power = AttachedPower::default();
+    for StripParts { attached, rest } in strip_parts(lattices, flow) {
+        let attached_power = attached.power(flow);
+        power = power.add(attached_power);
+        kept = (kept.0 + rest.force, kept.1 + rest.torque);
+        let sum = if attached_power > 0.0 { &mut driving } else { &mut kept };
+        *sum = (sum.0 + attached.force, sum.1 + attached.torque);
+    }
+    (kept.0 + driving.0 * power.kept(), kept.1 + driving.1 * power.kept())
+}
+
+/// Calls `each` with the load on every strip of every lattice that takes
+/// part. The sum of the loads is [`air_load`].
+pub(crate) fn air_loads(lattices: &[Lattice; 6], flow: &Flow, mut each: impl FnMut(StripLoad)) {
+    let power =
+        strip_parts(lattices, flow).fold(AttachedPower::default(), |sum, parts| sum.add(parts.attached.power(flow)));
+    for StripParts { attached, rest } in strip_parts(lattices, flow) {
+        let share = if attached.power(flow) > 0.0 { power.kept() } else { 1.0 };
+        each(rest.plus(attached.scaled(share)));
     }
 }
 
@@ -127,9 +193,25 @@ impl StripLoad {
             ..self
         }
     }
+
+    fn plus(self, other: StripLoad) -> StripLoad {
+        StripLoad {
+            force: self.force + other.force,
+            torque: self.torque + other.torque,
+            normal_force: self.normal_force + other.normal_force,
+            lever: self.lever + other.lever,
+            ..self
+        }
+    }
+
+    /// The power that the load puts into the motion of the plane through
+    /// the air, in watts.
+    fn power(&self, flow: &Flow) -> f64 {
+        self.torque.dot(flow.omega) - self.force.dot(flow.air)
+    }
 }
 
-fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripLoad {
+fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
     let u = flow.air - flow.omega.cross(strip.centre);
     let through = u.dot(strip.normal);
     let tangential = u - strip.normal * through;
@@ -164,14 +246,16 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripLoad {
     };
 
     // Normal force and its first moment, for attached and for separated flow.
-    let (mut normal_force, mut lever) = (0.0, DVec3::ZERO);
+    let (mut attached_force, mut normal_force, mut lever) = (0.0, 0.0, DVec3::ZERO);
     if attached_fraction > 0.0 {
         // The measured centre of pressure moves back as the stall comes
         // closer (Li et al. 2022); the lattice alone keeps it in place.
         let back = (flow.params.pressure_centre_shift * alpha * alpha).min(MAX_CENTRE_SHIFT) * strip.chord;
         attached_lever -= strip.upstream * (back * attached);
-        normal_force += attached_fraction * attached;
-        lever += attached_lever * attached_fraction;
+        attached_force = attached_fraction * attached;
+        attached_lever *= attached_fraction;
+    } else {
+        attached_lever = DVec3::ZERO;
     }
     // Forces of separated flow that do not act along the normal.
     let (mut turning_force, mut turning_couple) = (DVec3::ZERO, DVec3::ZERO);
@@ -210,12 +294,21 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripLoad {
         DVec3::ZERO
     };
 
-    StripLoad {
-        surface: strip.surface,
-        force: strip.normal * normal_force + friction + turning_force,
-        torque: lever.cross(strip.normal) + strip.centre.cross(friction + turning_force) + turning_couple,
-        normal_force,
-        lever,
+    StripParts {
+        attached: StripLoad {
+            surface: strip.surface,
+            force: strip.normal * attached_force,
+            torque: attached_lever.cross(strip.normal),
+            normal_force: attached_force,
+            lever: attached_lever,
+        },
+        rest: StripLoad {
+            surface: strip.surface,
+            force: strip.normal * normal_force + friction + turning_force,
+            torque: lever.cross(strip.normal) + strip.centre.cross(friction + turning_force) + turning_couple,
+            normal_force,
+            lever,
+        },
     }
 }
 
@@ -294,6 +387,15 @@ mod tests {
         let expected = 1.225 * 0.5 * params.rotational_lift * share * 0.1f64.powi(2) * 3.0 * 5.0 * 0.2;
         println!("force {force}, expected in the plate {expected}");
         assert!((force.x.abs() / expected - 1.0).abs() < 1e-6 && force.z.abs() < 1e-12);
+    }
+
+    #[test]
+    fn attached_loads_that_put_energy_in_are_scaled_to_what_the_others_take_out() {
+        let power = [3.0, -0.5, 1.0, -1.5].into_iter().fold(AttachedPower::default(), AttachedPower::add);
+        assert_eq!((power.put_in, power.taken_out, power.kept()), (4.0, 2.0, 0.5));
+        // Loads that take out more than the others put in stay as they are.
+        assert_eq!([1.0, -3.0].into_iter().fold(AttachedPower::default(), AttachedPower::add).kept(), 1.0);
+        assert_eq!(AttachedPower::default().kept(), 1.0);
     }
 
     #[test]

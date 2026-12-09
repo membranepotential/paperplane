@@ -7,7 +7,7 @@ use std::fmt;
 use paper_geom::{DQuat, DVec3};
 
 use crate::added_mass::{Mat6, apply, inverse};
-use crate::aero::{Flow, SurfaceLoad, air_loads};
+use crate::aero::{Flow, SurfaceLoad, air_load, air_loads};
 use crate::{AeroParams, Environment, FlightModel, Hall, PHYSICS_DT, RigidState, ThrowParams};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -302,11 +302,7 @@ impl Simulation {
     /// doc, "Added mass").
     fn rate(&self, state: &RigidState) -> Rate {
         let flow = self.flow(state);
-        let (mut force, mut torque) = (DVec3::ZERO, DVec3::ZERO);
-        air_loads(self.model.lattices(), &flow, |load| {
-            force += load.force;
-            torque += load.torque;
-        });
+        let (force, torque) = air_load(self.model.lattices(), &flow);
         let orientation = state.orientation.normalize();
         let (v, omega) = (-flow.air, flow.omega);
         let gravity = orientation.inverse() * DVec3::new(0.0, -self.environment.gravity, 0.0) * self.model.mass();

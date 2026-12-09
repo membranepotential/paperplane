@@ -10,19 +10,13 @@
 //! was measured. The test fails for a new failure and for a listed one that
 //! passes again, so the lists stay true.
 
+mod common;
+
 use std::collections::BTreeSet;
-use std::fs;
-use std::path::{Path, PathBuf};
 
+use common::corpus_planes;
 use paper_flight::{AeroParams, Environment, FlightModel, Obstacle, RigidState, ThrowParams, Trajectory, simulate};
-use paper_fold::{PlaneGeometry, fold, parse_program, shape};
 use paper_geom::{Angle, DVec3};
-
-/// The folders with fold programs, relative to this crate.
-const PROGRAM_DIRS: [&str; 2] = ["../paper-fold/presets", "../paper-fold/tests/corpus"];
-/// The folder with the designs from published instructions, which fly well
-/// in reality.
-const PRESET_DIR: &str = "../paper-fold/presets";
 
 /// Release speeds, m/s: a gentle throw, a firm one and a hard one.
 const SPEEDS: [f64; 3] = [5.0, 10.0, 15.0];
@@ -120,35 +114,16 @@ impl Flight {
     }
 }
 
-/// Every program in the corpus that folds and shapes. The corpus test of
-/// `paper-fold` checks which ones must; a program that is refused has no
-/// plane to fly.
+/// The flight model of every corpus plane.
 fn planes() -> Vec<Plane> {
-    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files: Vec<(PathBuf, bool)> = PROGRAM_DIRS
-        .iter()
-        .flat_map(|dir| {
-            let folder = crate_root.join(dir);
-            let entries = fs::read_dir(&folder).unwrap_or_else(|error| panic!("{}: {error}", folder.display()));
-            entries.map(move |entry| (entry.expect("a readable folder entry").path(), *dir == PRESET_DIR))
-        })
-        .filter(|(path, _)| path.extension().is_some_and(|extension| extension == "ron"))
-        .collect();
-    files.sort();
-    files
+    corpus_planes()
         .into_iter()
-        .filter_map(|(path, preset)| {
-            let name = path.file_stem()?.to_string_lossy().into_owned();
-            let geometry = folded(&path)?;
-            let model = FlightModel::new(&geometry).unwrap_or_else(|error| panic!("{name}: no flight model: {error}"));
-            Some(Plane { name, preset, model })
+        .map(|plane| {
+            let model = FlightModel::new(&plane.geometry)
+                .unwrap_or_else(|error| panic!("{}: no flight model: {error}", plane.name));
+            Plane { name: plane.name, preset: plane.preset, model }
         })
         .collect()
-}
-
-fn folded(path: &Path) -> Option<PlaneGeometry> {
-    let program = parse_program(&fs::read_to_string(path).ok()?).ok()?;
-    shape(&fold(&program).ok()?, &program.shape).ok()
 }
 
 /// Kinetic energy of the centre of mass, of the rotation, and height energy.
