@@ -8,11 +8,12 @@ The foundation is built (milestone M0). Folding, flight and rendering are next, 
 
 | Document | Read it for |
 |---|---|
-| [Design decisions](#design-decisions) | The decision records D1 to D17, each kept with the topic it shapes. A change that departs from a decision updates the decision in the same commit, with reasons. |
+| [Design decisions](#design-decisions) | The decision records D1 to D18, each kept with the topic it shapes. A change that departs from a decision updates the decision in the same commit, with reasons. |
 | [architecture/](architecture/README.md) | Language, renderer, crates, data flow, conventions, tests, web build. |
 | [folding/](folding/README.md) | The plane model: fold steps, rules, layers, thickness, creases, preset planes. |
 | [flight/](flight/README.md) | The physics: mass, air forces, integration, validation. |
 | [rendering/](rendering/README.md) | The look and the renderer. |
+| [interface/](interface/README.md) | Screens, layout, colours, type, fold and throw gestures, wording. |
 | [ROADMAP.md](ROADMAP.md) | Milestones, and how parallel subagents build them. |
 | [research/](#research) | The facts the design rests on, with sources. |
 
@@ -54,6 +55,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D15](rendering/README.md#d15-forward-renderer-within-webgl2-limits) | Forward renderer within WebGL2 limits | [rendering/](rendering/README.md) |
 | [D16](ROADMAP.md#d16-contracts-first-and-one-owner-per-file) | Contracts first and one owner per file | [ROADMAP.md](ROADMAP.md) |
 | [D17](flight/README.md#d17-structural-stiffness-in-two-steps) | Structural stiffness in two steps | [flight/](flight/README.md) |
+| [D18](interface/README.md#d18-one-notebook-style-interface-for-all-screens) | One notebook-style interface for all screens | [interface/](interface/README.md) |
 
 ## Topics
 
@@ -63,6 +65,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9 | `paper-geom`, `paper-fold` |
 | [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17 | `paper-flight`, `paper-cli` |
 | [rendering/](rendering/README.md) | Look, render passes, paper mesh and shader, cameras | D14, D15 | `paper-render`, `paper-app` |
+| [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18 | `paper-app` |
 
 ## Research
 

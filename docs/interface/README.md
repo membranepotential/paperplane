@@ -1,0 +1,193 @@
+# Interface
+
+How the screens are laid out, how they look, how the player folds and throws, and how the program words what it says.
+
+Decision on this page:
+
+- [D18: One notebook-style interface for all screens](#d18-one-notebook-style-interface-for-all-screens)
+
+Related: the look of the 3D scene is [rendering, D14](../rendering/README.md#d14-stylized-papercraft). The fold gestures produce the fold lines of [folding, D7](../folding/README.md#d7-fold-lines-are-defined-by-landmarks). The application state is in [architecture](../architecture/README.md#application-state). The code is in `crates/paper-app/src/ui/`.
+Research: [prior art](../research/09-prior-art.md).
+Back to the [docs index](../README.md).
+
+## D18: One notebook-style interface for all screens
+
+**Decision.** The interface looks like the engineer's notebook that lies next to the workbench: panels of pale graph paper, dark ink, and the line conventions of origami diagrams. One theme, one set of widgets and one vocabulary serve every screen, on a desktop and on a phone.
+
+**Why.**
+
+- The 3D scene is warm: timber, sunlight, white paper. A cool, quiet paper tone for the panels separates the tools from the scene, and it reads as "technical" without a dark dashboard.
+- The subject has its own drawing language. Origami diagrams draw a valley fold as a dashed line and a mountain fold as a dash-dot line. Flight tests are plotted on graph paper. The interface uses these instead of inventing decoration.
+- Three workstreams build interface parts in parallel. Without one written design they would produce three styles.
+
+**Rejected.** egui's default dark theme (reads as a debug tool). A second, playful style for the start screen (two styles to maintain). Icons without labels (a new player cannot guess what "point onto point" looks like).
+
+## The three steps
+
+The player moves through three steps. The top bar shows them as one control, because they are a real sequence.
+
+| Step | What the player does | Stage in the code |
+|---|---|---|
+| **Fold** | Folds the flat sheet step by step. | `Stage::Fold`, flat view |
+| **Shape** | Opens the folds into a 3D plane: wing angle, keel, bent trailing edge. | `Stage::Fold`, shaped view |
+| **Throw** | Sets the throw, flies, reads the result, replays. | `Stage::Throw` |
+
+Going back is always possible and loses nothing. The fold program is the only stored state ([D6](../folding/README.md#d6-the-fold-program-is-the-only-stored-state)), so "Throw" rebuilds the plane from it each time.
+
+## Layout
+
+On a desktop the 3D view takes the middle. Panels stand at the sides and never cover the sheet or the plane.
+
+```text
+Fold and Shape
+┌─────────────────────────────────────────────────────────────────────┐
+│ Paperplane     [ Fold | Shape | Throw ]        Classic dart ▾  ↶ ↷  │
+├──────────────┬─────────────────────────────────────┬────────────────┤
+│ Crease       │                                     │ Sheet          │
+│ pattern      │                                     │ A4, 80 g/m²    │
+│ (drawing)    │           3D view of the            ├────────────────┤
+├──────────────┤           workbench                 │ Balance        │
+│ Steps        │                                     │ (drawing)      │
+│ 1 Crease     │                                     ├────────────────┤
+│ 2 Valley     │                                     │ Stiffness      │
+│ 3 Valley     │                                     │                │
+├──────────────┴─────────────────────────────────────┴────────────────┤
+│ [Point to point] [Edge to edge] [Two points] [Free]  Valley|Mountain│
+│ Drag a corner onto another point.                                   │
+└─────────────────────────────────────────────────────────────────────┘
+
+Throw
+┌─────────────────────────────────────────────────────────────────────┐
+│ Paperplane     [ Fold | Shape | Throw ]        Classic dart ▾       │
+├──────────────┬─────────────────────────────────────┬────────────────┤
+│ Throw        │                                     │ Flight         │
+│ Speed        │                                     │ distance, time │
+│ Angle        │           3D view of the hall       │ speed, angle   │
+│ Tilt         │                                     │ of attack      │
+│ [Throw]      │                                     ├────────────────┤
+│              │                                     │ Flight record  │
+│              │                                     │ (drawing)      │
+├──────────────┴─────────────────────────────────────┴────────────────┤
+│ ▶ ────────────●──────────────────────  2.4 s of 5.1 s               │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+On a phone in portrait the 3D view fills the screen. The top bar keeps only the three steps and a menu. The tool row sits at the bottom, above it one line of hint text. The side panels become one sheet that the player pulls up from the bottom, with tabs: Steps, Pattern, Balance on the fold screen; Throw, Flight on the throw screen. The layout switches at a window width of 720 points.
+
+Text is left-aligned. Numbers in tables are right-aligned.
+
+### The three drawings
+
+These carry the identity of the interface. Everything around them stays plain.
+
+- **Crease pattern.** The unfolded sheet with every crease made so far, on graph paper. Valley creases are dashed and blue, mountain creases dash-dot and red, guide creases thin and grey. The newest crease is drawn in full ink. Selecting a step highlights its creases; clicking a crease selects its step. This drawing is the plane's blueprint, and the player sees it grow.
+- **Balance.** A side view of the shaped plane with two marks: the centre of mass and the centre of pressure at a small angle of attack. Below it, the distance between them as a fraction of the mean chord and one sentence: "Nose-heavy: will dive", "Balanced: should glide", "Tail-heavy: will stall or tumble". The thresholds come from the flight model, not from the interface.
+- **Flight record.** Height against distance on graph paper, drawn while the plane flies. Earlier throws of the same plane stay as thin grey lines, so the player sees whether a change helped.
+
+## Colour
+
+One light theme. The values are named tokens in `ui/theme.rs`; no other file contains a colour.
+
+| Token | Value | Use |
+|---|---|---|
+| `paper` | `#EDF1E7` | Panel background: pale green-white graph paper |
+| `grid` | `#C9D6C2` | Grid lines in the three drawings, panel separators |
+| `ink` | `#1F2A2E` | Text, icons, filled primary buttons |
+| `pencil` | `#5E6A6B` | Secondary text, guide creases, earlier flights |
+| `valley` | `#2B6CB0` | Valley folds; also sliders and links |
+| `mountain` | `#B23A27` | Mountain folds; also errors |
+| `marker` | `#F2D64B` | Highlighter yellow: the snap target, the selected step, keyboard focus |
+
+Rules:
+
+- `valley` and `mountain` always come with their dash pattern, so the meaning never depends on colour alone.
+- `marker` is a fill behind ink, never a text colour.
+- A unit test computes the contrast of every text pair (`ink`, `pencil`, `valley`, `mountain` on `paper`; `paper` on `ink`) and fails below 4.5 to 1.
+- The 3D view uses the same `valley`, `mountain` and `marker` values for fold previews and snap marks, so the drawing and the sheet agree.
+
+Panels have square corners with a radius of 2 points, like cut paper, and one soft shadow onto the scene. Panels inside panels have no shadow and no border; a `grid` line separates them.
+
+## Type
+
+Two faces from one family, bundled with the program:
+
+| Face | Use |
+|---|---|
+| B612 Regular and Bold | All text. B612 was designed for aircraft cockpit displays and stays legible at small sizes. |
+| B612 Mono Regular | Numbers that change while the player watches (distance, time, speed, angles), so that digits do not shift sideways. |
+
+The licence must be confirmed from the font's repository when the files are added (expected: SIL Open Font License; unverified).
+
+Sizes in points: 13 body, 11 secondary, 16 panel titles, 28 for the result of a flight. Sentence case everywhere. No text in capitals.
+
+## Folding by hand
+
+The main gesture follows what people do with real paper and what a user study found ([prior art](../research/09-prior-art.md)): take a point and put it onto another point.
+
+| Tool | Gesture | Fold line ([D7](../folding/README.md#d7-fold-lines-are-defined-by-landmarks)) |
+|---|---|---|
+| Point to point | Drag a landmark onto another landmark. | `PointOnto` |
+| Edge to edge | Drag an edge onto another edge or crease. | `EdgeOnto` |
+| Two points | Click two landmarks; the fold runs through both. | `Through` |
+| Free | Drag a line across the sheet. | `Free` |
+
+Rules for all four:
+
+- **Snap.** The pointer snaps to a landmark within 12 points on screen (20 for touch). The snap target gets a `marker` dot. Landmarks are sheet corners, crease ends, crease crossings and edge midpoints.
+- **Preview before commit.** While dragging, the fold line is drawn on the sheet in its dash pattern, and the flap that would move is shown as a ghost in its new place. The fold happens on release. Releasing off a target cancels.
+- **Which side moves.** The side the player grabbed moves. For "Two points" and "Free" the smaller side moves; a button flips it.
+- **Which flaps move.** By default all flaps on the moving side. When more than one choice is legal, a small list offers them, with the ghost following the hovered choice.
+- **Refused folds explain themselves.** The preview turns `mountain` red, the facet in the way is outlined, and the hint line says why (see [words](#words)).
+- **Undo** removes the last step, **redo** restores it. Selecting an earlier step shows the paper as it was then; folding from there discards the later steps after one confirmation.
+- **Fold animation** takes 0.4 s. A setting turns it off.
+
+On a touch screen one finger on the paper folds, one finger beside the paper turns the view, two fingers move and zoom it. While a finger drags a landmark, a round magnified view appears above the finger, because the finger hides the point.
+
+Shaping uses sliders, one per fold that can open, named by what they do on a plane where that is known ("Wing angle", "Keel"), plus "Bend trailing edge up". Each slider shows its value in degrees. The stiffness check of [D17](../flight/README.md#d17-structural-stiffness-in-two-steps) updates while a slider moves.
+
+## Throwing
+
+- **Throw controls.** Speed, angle above the horizon, tilt of the nose against the flight direction, bank. A drawn arc previews the first metres of the path without air forces. One filled button: "Throw". Keyboard: Space.
+- **Flying.** The camera follows the plane. The flight panel shows distance, time, speed and angle of attack; the angle of attack has a small gauge with the stall angle marked.
+- **Landed.** A result card shows distance and time in large type, one sentence that names what happened, and one tip. Buttons: "Throw again" (same settings, immediately), "Replay", "Change the plane".
+- **What happened.** The program classifies each flight from its trajectory:
+
+| Class | Shown as | Tip |
+|---|---|---|
+| Clean glide | "Glided steadily." | none |
+| Stall, then recovery | "Stalled, then recovered." | "Throw flatter or slower, or move weight forward." |
+| Repeated stalls | "Climbed and stalled, again and again." | "Move weight forward, or bend the trailing edge down a little." |
+| Nose dive | "Dived into the floor." | "Bend the trailing edge up a little, or move weight back." |
+| Tumble | "Tumbled." | "The nose needs more weight: fold more layers into the front." |
+| Spiral | "Turned and spiralled down." | "Check that both wings have the same angle." |
+| Hit a wall or the ceiling | "Hit the ceiling." | "Throw flatter." |
+| Folded up | "The wings folded in the air." | "Throw slower, or stiffen the wing with a fold." |
+
+- **Throw it 20 times.** A second button repeats the throw with small random changes in speed and angles and draws all paths in the flight record. The result is a range, for example "18 to 23 m". A plane that flies well only with a perfect throw shows a wide range.
+- **Replay.** A time slider, play and pause, and a switch for force arrows.
+
+## Words
+
+- Sentence case. Plain verbs. A button says what it does: "Throw", "Throw again", "Undo fold".
+- One name per thing, the same in every panel: fold, crease, flap, sheet, plane, throw, flight. Valley and mountain are explained once, in the tooltip of their switch.
+- Numbers carry units: "23.4 m", "3.1 s", "12°". One decimal for metres and seconds.
+- A refused fold says what is in the way and what to do:
+
+| `FoldError` | Hint line |
+|---|---|
+| `LineUndefined` | "These two points are the same. Pick two different points." |
+| `LineMissesPaper` | "This line does not cross the paper." |
+| `NoSuchFlap`, `NoFlapChosen` | "Choose a flap to fold." |
+| `WouldTear` | "This would tear the paper: the flap is joined along the marked edge." |
+| `Blocked` | "The marked layer is in the way. Fold it first, or choose more flaps." |
+| `TooThick` | "Too many layers to fold this close to the edge." |
+
+- An empty state invites the next action. The steps list of a blank sheet reads: "A blank sheet. Drag a corner onto another point to make the first fold."
+
+## Rules for the code
+
+- `crates/paper-app/src/ui/theme.rs` holds every colour, size and spacing value, and applies them to egui once at start.
+- `crates/paper-app/src/ui/widgets.rs` holds the shared parts: panel, panel title, primary button, tool button, labelled slider, number readout, hint line, graph-paper canvas. The screens use these and do not style egui widgets themselves.
+- Every control has a text label or a tooltip, and can be reached with the keyboard. Focus is marked with `marker`.
+- Touch targets are at least 44 points high on a touch screen.
+- Interface text lives in one module per screen as constants, so it can be reviewed in one place.

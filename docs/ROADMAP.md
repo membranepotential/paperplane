@@ -30,7 +30,7 @@ Back to the [docs index](README.md).
 ## Milestones
 
 ```text
-M0 Foundation ─▶ M1 Core (3 parallel) ─▶ M2 Game (4 parallel) ─▶ M3 Release ─▶ M4 Depth (independent items)
+M0 Foundation ─▶ M1 Core (3 parallel) ─▶ M2 Game (3, then 5 parallel) ─▶ M3 Test, polish, release ─▶ M4 Depth (independent items)
 ```
 
 ### M0: Foundation (main session, not parallel)
@@ -64,21 +64,31 @@ Notes for the three briefs:
 - Agents do not install tools. A missing tool (for example trunk for the web build) is reported.
 - Each agent commits on its own branch and does not merge.
 
-### M2: Game (five workstreams in parallel)
+### M2: Game (two steps)
 
-M2 starts when M1 is merged. `paper-app` is split by module so that three agents can work in it.
+M2 starts when M1 is merged.
+
+**Step 1: revise and prepare** (three workstreams in parallel, disjoint crates)
 
 | Workstream | Owns | Builds | Acceptance |
 |---|---|---|---|
-| **D: Fold screen** | `crates/paper-app/src/fold_stage/` | Draw a fold line with snapping to landmarks, choose flaps, valley or mountain, fold animation, undo, error messages that point at the blocking facet, shaping with hinge sliders and trailing-edge bend. | A person folds the classic dart from a blank sheet with the mouse only, and again by touch on a phone. |
-| **E: Throw screen** | `crates/paper-app/src/throw_stage/` | Aiming controls, live flight, chase and side cameras, trail, force arrows, result, replay with a time slider, debug panel for `AeroParams`. | A person throws a preset, sees distance and time, and replays the flight, with the mouse and by touch. |
-| **F: Presets and tuning** | `crates/paper-fold/presets/`, `crates/paper-flight/tests/` | Research the fold sequences of the planes in [folding: preset planes](folding/README.md#preset-planes). Write the ones that straight folds can express. Tune `AeroParams` against the validation table. Record golden trajectories. | Each preset passes its test. A written note lists which record planes need tucks or tape. |
-| **H: Stiffness check** | `crates/paper-flight/src/structure/` | Step 1 of [D17](flight/README.md#d17-structural-stiffness-in-two-steps): bending of wings and fuselage from beam formulas, the report, the load limit, and the flight ending "folded up in the air". | A strip fixed at one end sags as the beam formula says. The dart is stiffer along its length than the flat sheet by a large factor. A flat sheet thrown hard folds up; the dart thrown gently does not. |
-| **G: Look** | `crates/paper-render/` | Paper grain, translucency, crease shading, soft shadows, cutting mat, hall details, interface theme. | Image tests updated. A person approves the look from screenshots. |
+| **B2: Force model revision** | `crates/paper-flight/` | The corrections from [research: aerodynamic data](research/06-aerodynamic-data.md) and the limits found in M1: the centre of pressure follows the measured curve without a cap, `C_90` and the stall angle depend on the aspect ratio, rotational lift and added mass so that a sheet balanced at mid-chord tumbles, a start value for edge drag. | Every row of the [validation table](flight/README.md#d13-validation-before-tuning) passes without an ignored test. |
+| **S: App shell and interface kit** | `crates/paper-app/` | The stage switch with the three steps, the theme and shared widgets of [D18](interface/README.md#d18-one-notebook-style-interface-for-all-screens), the layout for desktop and phone with empty panels, the web build with `trunk`, the first browser test. | The app starts natively and in the browser, shows the dart, and switches between the three steps. The browser test passes in Firefox (WebGPU) and Chromium (WebGL2), at desktop and phone size. |
+| **A2: Fold core follow-up** | `crates/paper-fold/` | Fixes from the review of M1, the classic presets that straight folds can express, a fuzz test over random fold programs. | Each preset folds, shapes and passes its test. The fuzz test finds no panic. |
 
-D shows the stiffness report of H while shaping. The main session fixes the type of the report before the wave starts, so D and H can work at the same time.
+**Step 2: the screens** (five workstreams in parallel)
 
-D and E both need small changes to the shared stage switch in `paper-app/src/main.rs`. The main session owns that file and adds the two entry points before the wave starts.
+`paper-app` is split by module so that three agents can work in it. All of them use the widgets and words of [interface](interface/README.md) and do not style anything themselves.
+
+| Workstream | Owns | Builds | Acceptance |
+|---|---|---|---|
+| **D: Fold screen** | `crates/paper-app/src/fold_stage/` | The four fold tools with snapping and preview, flap choice, valley or mountain, fold animation, undo and redo, hints for refused folds that mark the blocking facet, the crease pattern drawing, the steps list, shaping with sliders. | A scripted input sequence folds the classic dart from a blank sheet with the mouse, and again by touch at phone size. |
+| **E: Throw screen** | `crates/paper-app/src/throw_stage/` | Throw controls, live flight, chase and side cameras, trail, the flight record drawing, the result card with the flight class and tip, "Throw again", "Throw it 20 times", replay with a time slider and force arrows, a debug panel for `AeroParams`. | A scripted input sequence throws a preset, reads distance and time, and replays the flight, with the mouse and by touch. |
+| **F: Tuning and flight classes** | `crates/paper-flight/tests/`, `crates/paper-flight/src/classify.rs` | Tune `AeroParams` against the validation table and the measured paper plane data. Classify a trajectory into the flight classes of [interface: throwing](interface/README.md#throwing). The balance values for the balance drawing. Golden trajectories for every preset. | Each preset's flight has the expected class. Golden trajectories are recorded. |
+| **H: Stiffness check** | `crates/paper-flight/src/structure/` | Step 1 of [D17](flight/README.md#d17-structural-stiffness-in-two-steps): bending of wings and fuselage from beam formulas with the values of [research: paper structure](research/07-paper-structure.md), the report, the load limit, and the flight ending "folded up in the air". | A strip fixed at one end sags as the beam formula says. The dart is stiffer along its length than the flat sheet by a large factor. A flat sheet thrown hard folds up; the dart thrown gently does not. |
+| **G: Look** | `crates/paper-render/` | Paper grain, translucency, crease shading, soft shadows, cutting mat, hall details, fold previews and snap marks in the interface colours. | Image tests updated. The main session approves the look from screenshots. |
+
+The main session fixes three contracts before step 2 starts, so that the workstreams can run at the same time: the type of the stiffness report (D shows what H computes), the type of the flight class and balance values (E and D show what F computes), and the entry points of the two screens in the app shell.
 
 ### M3: Test, polish, release
 
@@ -113,11 +123,10 @@ Independent items. Each is one workstream and can run in parallel with the other
 
 | Item | Crate | Reference |
 |---|---|---|
-| Added mass | `paper-flight` | [flight: added mass](flight/README.md#added-mass) |
 | Flexible plane: spring mesh with bending panels and crease springs | `paper-fold`, `paper-flight` (run alone, touches both) | Step 2 of [D17](flight/README.md#d17-structural-stiffness-in-two-steps) |
 | Tucks, reverse folds | `paper-fold`, then fold screen | [folding: what step-by-step folds cannot do](folding/README.md#what-step-by-step-folds-cannot-do-yet) |
 | Bending paper in the fold animation | `paper-render` | [folding, D5](folding/README.md#d5-step-by-step-folds-with-physical-behaviour-on-top) |
-| Vortex lift for swept wings | `paper-flight` | [flight: what the model leaves out](flight/README.md#what-the-model-leaves-out) |
+| Vortex lift for low aspect ratios and swept wings, a bent trailing edge as camber, ground effect | `paper-flight` | [research: aerodynamic data](research/06-aerodynamic-data.md#proposed-changes-to-the-force-model) |
 | Wind and an outdoor scene | `paper-flight`, `paper-render` | |
 | FOLD import | `paper-fold` | |
 
