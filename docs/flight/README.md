@@ -520,6 +520,13 @@ Run the table with `cargo test -p paper-flight --release -- --nocapture --includ
 | Mirror-symmetric planes in symmetric flow | No side force, no roll or yaw torque | at most 1.3e-16 of the air force | passes |
 | Flow direction turned in steps of 0.1° | Force changes continuously | at most 0.5 % of the largest force per step | passes |
 | Speed of the simulation, dart, release build | At least 40 times faster than real time | 47 times (2.8 times before 2026-12-09). The presets, with more panels: 23 to 34 times, measured on a busy machine | passes |
+| Every folded plane of the corpus at 5, 10, 15 m/s, released cleanly and 3° off in yaw and roll (252 flights) | Finite numbers | all finite | passes |
+| The same flights, after their highest point | Energy given up at least as fast as a glider that sinks at 0.5 m/s (record for time aloft: 29.2 s from about 15 m) | slowest: 0.54 m/s (`line_beside_corners` at 15 m/s) | passes |
+| The same flights, those with more than one pitch turn | Travel at most 2.5 times the height lost after the highest point (tumbling plates: 1.3 to 2.2, Andersen et al.) | furthest: 2.34 times (`accordion_6` at 15 m/s, 1.9 turns) | passes |
+| The eight presets, same throws | Nose within 30° of the flight direction while faster than 3 m/s | at most 17° (`the_basic`); 64° to 80° for two presets before the rules for narrow surfaces | passes |
+| The eight presets, released 3° off | Land less than 15 % of their distance beside the line of the throw | all at 5 m/s; four presets at 10 and 15 m/s; `nakamura_lock`, `the_champ` 16 % to 21 %, `the_basic` 35 % and 44 %, `front_four` 96 % and 97 % | known limit 8 |
+| Classic dart, 9 m/s at 10° | Lands after 8 to 13 m (Fold'N Fly gives 12.5 m for a ten-year-old's throw, without a speed) | 8.01 m | passes, at the lower end |
+| Classic dart, nose 3° beside the velocity, 5 to 35 m/s | Lands less than 10 % of its distance beside the line | at most 1.8 % | passes |
 | Record presets with a strong throw | Same order of magnitude as the real record. This is a sanity check, not a target for tuning. | not tested yet | open |
 
 Known limits:
@@ -531,6 +538,23 @@ Known limits:
 5. **The lift of a folded dart is still low**, see [Narrow surfaces](#narrow-surfaces). The wide dart of the corpus has a lift coefficient of 0.14, 0.51, 0.69 and 0.70 at 5°, 15°, 20° and 36°; Ng et al. (AIAA 2009-3958, water tunnel, Re 91,000) measured 0.17, 0.67, 0.88 and 1.35 (the first from their text, the others read from their Figure 8). The model's dart stalls near 25°, theirs near 36°. Its best lift-to-drag ratio is 4.1 at 8°, that of the published dart 3.3 at 10°; Ng's force balance gave about 4, with a drag they believe too high.
 6. **Fast spin with little forward speed.** The blend of the six lattices follows the velocity of the centre of mass, see [Six lattices](#six-lattices).
 7. **Tumbling and fluttering are right in kind only.** Andersen, Pesavento and Wang (2005) measured aluminium plates that fall in water between walls, 5 to 14 times as wide as thick. Their two tumbling plates sink at 0.35 and 0.70 of the speed scale `V = √(2 M g / (ρ A))` on paths 29.7° and 35.8° ± 1.3° below the horizon; their own computation of the second plate with an elliptical section gives 0.45 and 25.3° ± 0.9°. The test plate (aspect ratio 3, in air) sinks at 0.37 `V` on a path of 23.3°: the sink speed lies in the measured range, the path is 1° flatter than the flattest value. The row on the sink speed constrains the rotational lift: without it the plate sinks at 0.72 `V`. With `C_R` in full, as before 2026-12-09, the path was 38.5°, 1.4° steeper than the steepest value. Model plates without ends (45 times as long as wide, same paper) do not match Andersen's plates of the same dimensionless moment of inertia `I*`: at `I*` 0.48 the model plate rocks without turning over, at 0.29 it turns over slowly on a path of 11°, and it tumbles steadily only from 0.69 on (paths 22° to 34°, sink 0.23 to 0.32 `V`). Andersen's plates are thick and fall at a Reynolds number of 800, paper in air at 1e4, so we do not tune toward them. We read the paper in the copy from the address in note 06.
+8. **Gliders thrown hard and a little off land far beside the line.** `front_four` and `the_basic` glide at about 4 m/s. Thrown at 10 or 15 m/s with 5° of angle of attack they pull up with several times their weight; thrown cleanly they zoom or loop, and with 3° of bank that lift pulls them sideways and they spiral (`front_four` lands 11.7 m beside the line after a throw at 10 m/s). `nakamura_lock` and `the_champ` drift 16 % to 21 % of their distance at 10 and 15 m/s. All presets stay within 15 % at 5 m/s. Real gliders do the same in kind: in Stengel's simulation of a paper glider faster launches give larger swings and a loop, and Fold'N Fly tags The Basic as acrobatic ([note 08](../research/08-planes-and-throws.md)). We have no measured side drift of a real plane for a given release error, so the 15 % is a bound of ours and these flights are listed in the test, not fixed. A throw range per plane would say it to the player: up to about 5 m/s for `front_four` and `the_basic`, 7 m/s for `nakamura_lock`, 9 m/s for `the_champ`; the two slender darts and `the_stable` take any throw.
+9. **Flat planes without a bend have no glide.** Five presets (`classic_dart`, `heavy_nosed`, `nakamura_lock`, `suzanne`, `the_champ`) balance at zero lift: released high, they dive at 12 to 17 m/s. In a hall they fly as thrown darts. A real plane of these designs is trimmed by bending the trailing edge up. See [Trim of the classic dart](#trim-of-the-classic-dart).
+
+### Trim of the classic dart
+
+The published classic dart with both rear corners of its wings bent up (a triangle of 40 mm along the trailing edge and 15 mm along the wing tip, as a `Bend` of the fold program), measured 2026-12-09:
+
+| Bend | Glides at | Glide ratio | 9 m/s at 10° lands after | Released 3° off: beside the line |
+|---|---|---|---|---|
+| 0° | no glide, dives at 14 m/s | - | 8.0 m | below 3 % up to 35 m/s |
+| 2° | 11.7 m/s | 0.85 | 8.4 m | below 10 % up to 35 m/s |
+| 4° | 9.7 m/s | 1.4 | 9.3 m | below 10 % up to 20 m/s, 12 % at 25 m/s |
+| 6° | 8.2 m/s | 1.9 | 10.1 m | below 10 % up to 15 m/s, 13 % at 20 m/s |
+| 8° | 7.3 m/s | 2.1 | 10.3 m | below 10 % up to 12 m/s, 11 % at 15 m/s |
+| 12° | 6.3 m/s | 2.3 | 9.7 m | 34 % at 15 m/s |
+
+The preset has no bend yet. 4° is the smallest of these with which the dart glides at the speed of a firm throw. No bend gives the glide ratio of about 5 at 4.9 m/s that Ng et al. report for their dart: the best lift-to-drag ratio of this dart in the model is 3.3, and with a bend it glides at 2.3 at most. Ng's dart is the wide one (span 0.16 m), and their number is the distance of hand throws over the launch height, which is not a steady glide.
 
 ## Tunable parameters
 

@@ -1,7 +1,8 @@
 //! Flies every folded plane of the fold program corpus and checks what must
 //! hold for anything a player can fold: the flight ends with finite numbers,
-//! no plane glides better than paper can, and the designs that are known to
-//! fly do so nose first.
+//! no plane comes down more slowly than paper can, a plane that tumbles does
+//! not glide far, and the designs that are known to fly do so nose first and
+//! straight, also when the hand lets go a little off.
 //!
 //! The hand-made fixtures of the other tests are flat parts. These planes
 //! come out of the fold engine: many panels, layers on layers, small flaps.
@@ -14,8 +15,8 @@ mod common;
 
 use std::collections::BTreeSet;
 
-use common::corpus_planes;
-use paper_flight::{AeroParams, Environment, FlightModel, Obstacle, RigidState, ThrowParams, Trajectory, simulate};
+use common::{corpus_planes, energy};
+use paper_flight::{AeroParams, Environment, FlightModel, Obstacle, ThrowParams, Trajectory, simulate};
 use paper_geom::{Angle, DVec3};
 
 /// Release speeds, m/s: a gentle throw, a firm one and a hard one.
@@ -31,30 +32,86 @@ const MAX_TIME: f64 = 15.0;
 
 /// No paper plane loses height more slowly than this in still air, m/s.
 ///
-/// A generous bound, not a measurement: the record for time aloft is 29.2 s
-/// (Takuo Toda, 2010, a glider built for nothing else), which from a launch
-/// to about 15 m is a mean sink of 0.5 m/s. A sheet of paper that falls
-/// freely sinks at about 1 m/s. Unverified: the launch height.
-const SLOWEST_SINK: f64 = 0.4;
+/// The record for time aloft is 29.2 s (Takuo Toda, 2010, a glider built
+/// for nothing else), which from a launch to about 15 m is a mean sink of
+/// 0.5 m/s. A sheet of paper that falls freely sinks at about 1 m/s.
+/// Unverified: the launch height.
+///
+/// The sink is measured from the highest point of the flight: the energy
+/// the plane gives up from there to the end, as the speed at which a steady
+/// glider of its weight would have to sink to give up as much. The energy
+/// includes that of the air that moves with the plane (the added mass). The
+/// climb does not count, because a hard throw loses most of its energy
+/// there and would hide a glide that is too good.
+const SLOWEST_SINK: f64 = 0.5;
+/// The sink is judged if the flight lasts at least this long after its
+/// highest point, in seconds. A flight that ends at a wall or the ceiling
+/// right after its top has no descent to judge.
+const SHORTEST_DESCENT: f64 = 0.25;
+
+/// A plane that turns over in pitch more often than this after release
+/// tumbles.
+const TUMBLING_TURNS: f64 = 1.0;
+/// A tumbling plane travels at most this many times the height it loses
+/// after its highest point. Tumbling plates come down on paths 24° to 37°
+/// below the horizon (Andersen, Pesavento and Wang 2005; see the doc, D13,
+/// known limit 7), which is 1.3 to 2.2 times the height.
+const TUMBLING_GLIDE: f64 = 2.5;
 
 /// A plane flies nose first while its nose stays within this angle of its
-/// direction of flight, degrees. Beyond it, it flies sideways or tail first.
-const NOSE_FIRST: f64 = 60.0;
+/// direction of flight, degrees. A plane that glides at a large angle of
+/// attack with a little sideslip stays below 20°; one that swings out
+/// passes 60° within a second.
+const NOSE_FIRST: f64 = 30.0;
 /// The nose rule holds while the plane is faster than this, m/s. At the top
 /// of a stall a plane has no direction of flight to speak of.
 const FLYING_SPEED: f64 = 3.0;
 
-/// Flights that glide better than paper can today, as `plane@speed` and,
-/// for a sloppy throw, `plane@speed sloppy`. None since 2026-12: before, the
-/// lift from turning carried rocking sheets with the full value of plane
-/// flow, and `two_parallel_strips@5` was still in the air after 15 s.
+/// A preset plane released [`SLOPPY`] degrees off lands at most this share
+/// of its distance beside the line of the throw. The distance is the
+/// straight line over the floor from the release to the landing.
+///
+/// The rule judges where the plane lands and not how far its heading turns:
+/// the landing point is what the player aims at, and the heading at the end
+/// of a flight swings with every stall. A plane that holds its bank of 3°
+/// drifts by a few per cent; one that spirals lands beside the thrower.
+const STRAIGHT: f64 = 0.15;
+
+/// Flights that come down more slowly than paper can today, as
+/// `plane@speed` and, for a sloppy throw, `plane@speed sloppy`. None since
+/// 2026-12: before, the lift from turning carried rocking sheets with the
+/// full value of plane flow, and `two_parallel_strips@5` was still in the
+/// air after 15 s.
 const KNOWN_TOO_EFFICIENT: &[&str] = &[];
+
+/// Flights that tumble and glide further than a tumbling plate can.
+const KNOWN_TUMBLING_GLIDES: &[&str] = &[];
 
 /// Preset flights that do not stay nose first today, in the same notation.
 /// None since 2026-12: before, the planes with a narrow wing swung out
 /// within a second when released 3° off, because the model let their wings
 /// stall at 14° like a wide wing (see the doc, "Narrow surfaces").
 const KNOWN_NOT_NOSE_FIRST: &[&str] = &[];
+
+/// Preset flights that land too far beside the line of the throw when
+/// released 3° off, measured 2026-12-09 (metres beside after metres over
+/// the floor): `front_four` 11.66 after 12.17 and 14.95 after 15.36,
+/// `nakamura_lock` 1.59 after 8.13 and 2.05 after 12.75, `the_basic` 2.08
+/// after 5.87 and 2.94 after 6.72, `the_champ` 1.91 after 12.14 and 2.86
+/// after 13.40. Thrown at 5 m/s all eight presets pass. `front_four` and
+/// `the_basic` glide at 4 m/s; thrown at 10 m/s and more they pull up
+/// hard, and the bank of 3° turns that lift sideways. See the doc, D13,
+/// known limit 8.
+const KNOWN_NOT_STRAIGHT: &[&str] = &[
+    "front_four@10 sloppy",
+    "front_four@15 sloppy",
+    "nakamura_lock@10 sloppy",
+    "nakamura_lock@15 sloppy",
+    "the_basic@10 sloppy",
+    "the_basic@15 sloppy",
+    "the_champ@10 sloppy",
+    "the_champ@15 sloppy",
+];
 
 /// How the hand lets go of the plane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,8 +150,19 @@ struct Flight {
     /// `None`: still in the air at the cut-off.
     landing: Option<(f64, Obstacle)>,
     /// The speed at which a steady glider of this weight would lose height
-    /// to give up energy as fast as this flight did on average, m/s.
-    equivalent_sink: f64,
+    /// to give up energy as fast as this flight did after its highest
+    /// point, m/s. `None` if the flight ends within [`SHORTEST_DESCENT`]
+    /// of its highest point.
+    sink: Option<f64>,
+    /// How far the plane travelled over the floor after its highest point,
+    /// as a multiple of the height it lost.
+    glide: f64,
+    /// How often the plane turned over in pitch.
+    pitch_turns: f64,
+    /// The distance over the floor from the release to the end, in metres,
+    /// and how far the end lies beside the line of the throw.
+    flown: f64,
+    beside: f64,
     /// The largest angle between the nose and the direction of flight while
     /// the plane was faster than [`FLYING_SPEED`], degrees.
     nose_off: f64,
@@ -121,14 +189,6 @@ fn planes() -> Vec<Plane> {
         .collect()
 }
 
-/// Kinetic energy of the centre of mass, of the rotation, and height energy.
-fn energy(model: &FlightModel, state: &RigidState, gravity: f64) -> f64 {
-    let spin = state.angular_velocity;
-    0.5 * model.mass() * state.velocity.length_squared()
-        + 0.5 * spin.dot(model.inertia() * spin)
-        + model.mass() * gravity * state.position.y
-}
-
 fn fly(plane: &Plane, speed: f64, release: Release) -> Flight {
     let environment = Environment::default();
     let off = Angle::from_degrees(match release {
@@ -148,7 +208,11 @@ fn fly(plane: &Plane, speed: f64, release: Release) -> Flight {
 
     let time = (samples.len() - 1) as f64 * sample_interval;
     let (first, last) = (samples.first().expect("the release"), samples.last().expect("the release"));
-    let lost = energy(&plane.model, first, environment.gravity) - energy(&plane.model, last, environment.gravity);
+    let (top_index, top) =
+        samples.iter().enumerate().max_by(|a, b| a.1.position.y.total_cmp(&b.1.position.y)).expect("the release");
+    let descent = (samples.len() - 1 - top_index) as f64 * sample_interval;
+    let lost = energy(&plane.model, &environment, top) - energy(&plane.model, &environment, last);
+    let over_floor = |from: DVec3, to: DVec3| (to - from).with_y(0.0).length();
     let nose_off = samples
         .iter()
         .filter(|state| state.velocity.length() > FLYING_SPEED)
@@ -167,7 +231,12 @@ fn fly(plane: &Plane, speed: f64, release: Release) -> Flight {
         }),
         time,
         landing: landing.map(|landing| (landing.distance, landing.obstacle)),
-        equivalent_sink: lost / (plane.model.mass() * environment.gravity * time),
+        sink: (descent >= SHORTEST_DESCENT).then(|| lost / (plane.model.mass() * environment.gravity * descent)),
+        glide: over_floor(top.position, last.position) / (top.position.y - last.position.y).max(1e-9),
+        pitch_turns: samples.iter().map(|state| state.angular_velocity.z).sum::<f64>().abs() * sample_interval
+            / std::f64::consts::TAU,
+        flown: over_floor(first.position, last.position),
+        beside: last.position.z.abs(),
         nose_off,
     }
 }
@@ -195,8 +264,8 @@ fn flights() -> &'static [Flight] {
 /// Shown with `cargo test -p paper-flight --test corpus_flights -- --nocapture`.
 fn print_table(flights: &[Flight]) {
     println!(
-        "{:<34} {:>5} {:<6} {:>8} {:>7}  {:<10} {:>9} {:>7}",
-        "plane", "m/s", "throw", "lands m", "time s", "on", "sink m/s", "nose °"
+        "{:<34} {:>5} {:<6} {:>8} {:>7}  {:<10} {:>8} {:>6} {:>6} {:>8} {:>6}",
+        "plane", "m/s", "throw", "lands m", "time s", "on", "sink m/s", "glide", "turns", "beside m", "nose °"
     );
     for flight in flights {
         let (distance, on) = match &flight.landing {
@@ -204,14 +273,17 @@ fn print_table(flights: &[Flight]) {
             None => ("-".to_owned(), "in the air".to_owned()),
         };
         println!(
-            "{:<34} {:>5} {:<6} {:>8} {:>7.2}  {:<10} {:>9.2} {:>7.0}",
+            "{:<34} {:>5} {:<6} {:>8} {:>7.2}  {:<10} {:>8} {:>6.2} {:>6.1} {:>8.2} {:>6.0}",
             flight.plane,
             flight.speed,
             flight.release.label(),
             distance,
             flight.time,
             on,
-            flight.equivalent_sink,
+            flight.sink.map_or("-".to_owned(), |sink| format!("{sink:.2}")),
+            flight.glide,
+            flight.pitch_turns,
+            flight.beside,
             flight.nose_off
         );
     }
@@ -243,16 +315,80 @@ fn every_corpus_plane_flies_to_a_finite_end() {
 }
 
 #[test]
-fn no_plane_glides_better_than_paper_can() {
-    let failing = flights()
-        .iter()
-        .filter(|flight| flight.equivalent_sink < SLOWEST_SINK)
-        .map(|flight| (flight.key(), format!("{:.2} m/s over {:.1} s", flight.equivalent_sink, flight.time)));
+fn no_plane_comes_down_more_slowly_than_paper_can() {
+    let failing = flights().iter().filter_map(|flight| {
+        let sink = flight.sink.filter(|&sink| sink < SLOWEST_SINK)?;
+        Some((flight.key(), format!("{sink:.2} m/s over {:.1} s", flight.time)))
+    });
     assert_known(
-        &format!("a flight gave up energy more slowly than a glider that sinks at {SLOWEST_SINK} m/s"),
+        &format!(
+            "after its highest point a flight gave up energy more slowly than a glider that sinks at {SLOWEST_SINK} m/s"
+        ),
         failing,
         KNOWN_TOO_EFFICIENT,
     );
+}
+
+#[test]
+fn a_plane_that_tumbles_does_not_glide_far() {
+    let failing = flights()
+        .iter()
+        .filter(|flight| flight.pitch_turns > TUMBLING_TURNS && flight.glide > TUMBLING_GLIDE)
+        .map(|flight| (flight.key(), format!("{:.1} pitch turns, glide {:.2}", flight.pitch_turns, flight.glide)));
+    assert_known(
+        &format!(
+            "a flight with more than {TUMBLING_TURNS} pitch turn travelled more than {TUMBLING_GLIDE} times the height it lost"
+        ),
+        failing,
+        KNOWN_TUMBLING_GLIDES,
+    );
+}
+
+#[test]
+fn the_preset_planes_land_near_the_line_of_the_throw_when_released_a_little_off() {
+    let failing = flights()
+        .iter()
+        .filter(|flight| flight.preset && flight.release == Release::Sloppy && flight.beside > STRAIGHT * flight.flown)
+        .map(|flight| (flight.key(), format!("{:.2} m beside after {:.2} m", flight.beside, flight.flown)));
+    assert_known(
+        &format!("a preset plane released {SLOPPY}° off landed more than {STRAIGHT} of its distance beside the line"),
+        failing,
+        KNOWN_NOT_STRAIGHT,
+    );
+}
+
+/// The classic dart as Fold'N Fly publishes it ("Basic Dart",
+/// https://www.foldnfly.com/1.html): the page gives 12.5 m for a throw by a
+/// ten-year-old, without a speed. A firm throw of 9 m/s at 10° above the
+/// horizon has to reach the same order: 8 to 13 m. A dart is also the plane
+/// that forgives a sloppy hand: with the nose 3° beside the velocity it
+/// lands less than a tenth of its distance beside the line, from a gentle
+/// throw to the hardest one.
+#[test]
+fn the_classic_dart_flies_as_far_and_as_straight_as_the_published_one() {
+    let planes = planes();
+    let dart = planes.iter().find(|plane| plane.name == "classic_dart").expect("the classic dart is a preset");
+    let throw = |speed: f64, yaw: f64| {
+        let throw = ThrowParams {
+            speed,
+            elevation: Angle::from_degrees(ELEVATION),
+            yaw_offset: Angle::from_degrees(yaw),
+            ..ThrowParams::default()
+        };
+        let trajectory = simulate(dart.model.clone(), throw, Environment::default(), AeroParams::default(), MAX_TIME);
+        trajectory.unwrap().landing.expect("the dart lands")
+    };
+    let firm = throw(9.0, 0.0);
+    eprintln!("classic dart, 9 m/s at 10°: lands after {:.2} m", firm.distance);
+    assert!((8.0..=13.0).contains(&firm.distance), "{:.2} m", firm.distance);
+    for speed in [5.0, 9.0, 15.0, 25.0, 35.0] {
+        let landing = throw(speed, SLOPPY);
+        eprintln!(
+            "classic dart, {speed} m/s, nose 3° off: {:+.2} m beside after {:.2} m",
+            landing.point.z, landing.distance
+        );
+        assert!(landing.point.z.abs() < 0.1 * landing.distance, "{speed} m/s");
+    }
 }
 
 #[test]
