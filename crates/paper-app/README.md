@@ -18,7 +18,7 @@ The core holds the whole program and knows no window and no clock. Each frame it
         |                     ├─ fold_stage::show   (Fold and Shape steps)
         |                     └─ throw_stage::show  (Throw step)
         v
-   FrameOutput: camera, view rectangle, paper, lines, egui shapes, picture jobs
+   FrameOutput: camera, view rectangle, paper, lines, egui shapes, picture work
                                        |
                                        v
                           paper_render::Renderer
@@ -31,8 +31,8 @@ The core holds the whole program and knows no window and no clock. Each frame it
 | `state` | `App`, `Step` (Fold, Shape, Throw) and `Stage` (the gallery or a step). Throw opens only with a `FlightReady` plane. Says what moving between screens does to their state. |
 | `screen` | The contract between the shell and the screens: `ScreenFrame` in, `ScreenOutput` out; `GalleryFrame` and `GalleryOutput` for the gallery. See [Screens](#screens). |
 | `plane` | `Plane`: the fold program, the only stored state of a plane (D6), and everything derived from it: the packet after each step, flat panels, the shaped plane. `Origin` (a gallery entry) and `Source` (where the plane came from, and whether the player has changed it since). |
-| `pictures` | `Pictures`: the pictures of planes the gallery asks for, which the shell renders and caches as textures. |
-| `gallery` | The plane gallery. Placeholder until the designed gallery arrives. |
+| `pictures` | `Pictures`: the pictures of planes the gallery asks for, one texture per `Slot`; `PictureTextures`, the shell's side, which renders them into `SceneTexture`s of the renderer. |
+| `gallery` | The plane gallery: the grid of cards, and the page of one plane with its turnable picture, fixed views, fold steps, facts and sources. |
 | `fold_stage` | The fold screen: crease pattern, steps list with the walk through the steps, sheet data, fold tools, hinge sliders. Placeholder for the folding itself. |
 | `throw_stage` | The throw screen: throw sliders, flight readouts and record. Placeholder until the flight screen arrives. |
 | `view` | The shell's orbit camera: `Orbit` (what a screen asks it to frame) and the player's turn, zoom and pan on top of it. |
@@ -109,7 +109,7 @@ The shell stores `GalleryState`, `FoldState`, `ThrowState` and `ThrowStage` and 
 | `animating` | True while something moves by itself. See [Time](#time-and-drawing-again). |
 | `request` | `Request::GoTo(step)` or `Request::OpenGallery`: the shell opens that screen in the next frame. |
 
-`GalleryOutput` has `open: Option<Origin>`, the plane the player chose, which the shell opens in the Fold step, and `animating`.
+`GalleryOutput` has `open: Option<OpenPlane>`, the plane the player chose and the step to open it in (`OpenPlane { origin, step }`; Throw opens only for a plane that flies, otherwise Fold), and `animating`.
 
 What D18 asks for, and the part of the contract that carries it:
 
@@ -176,7 +176,7 @@ Because the window sleeps, the real time between two frames can be minutes. `fra
 
 #### Pictures
 
-The gallery shows a picture of each plane. It asks for one with `frame.pictures.get(origin, size_in_points, || PictureScene { paper, camera })` and gets `PictureState::Ready(picture)`, `Pending` or `Unavailable`; `widgets::plane_card` takes that value. The closure runs only when a picture must be rendered. The shell renders the scene without the interface, one picture per frame, keeps it as a texture, and renders it again when the size in pixels changes. In the browser the renderer cannot read a picture back yet, so there every picture is `Unavailable` and a card shows plain paper in its place.
+The gallery shows pictures of planes. Each frame it asks for every picture it draws with `frame.pictures.get(slot, size_in_points, PictureScene { paper, camera, setting })` and gets `PictureState::Ready(picture)` or `Pending`; `widgets::plane_card` takes that value. A `Slot` is where a picture appears: the card of a plane, the large picture of a plane's page, a small one beside it. The shell renders the scene without the interface into a `SceneTexture` of the renderer, which egui shows without reading pixels back, so pictures work natively and in the browser alike. It renders one picture per frame, after drawing the frame; renders a slot again, into the same texture, when its scene changes (another geometry, camera or setting) or its size in pixels does; shows the older picture until then; and frees the texture of a slot that a frame did not ask for. The headless runner renders the pictures when it takes a snapshot.
 
 #### Text
 
@@ -222,7 +222,9 @@ assert!(app.shows_text("Steps"), "the sheet shows its tabs");
 // `Headless::start` opens the program as a player gets it: in the gallery.
 let mut app = Headless::start(1280.0, 800.0);
 assert_eq!(app.step(), None);
-app.click("plane-classic_dart")?;
+app.click("plane-classic_dart")?; // the dart's page in the gallery
+assert_eq!(app.step(), None);
+app.click("gallery-fold")?;
 assert_eq!(app.step(), Some(Step::Fold));
 # Ok::<(), paper_app::headless::ScriptError>(())
 ```
@@ -350,7 +352,10 @@ Every control registers a stable name and its rectangle each frame. The headless
 | `menu-gallery`, `menu-about` | The menu's entries "Choose a plane" (not in the gallery) and "About Paperplane". |
 | `about-close` | The button that closes the About panel. |
 | `software-warning`, `software-warning-dismiss` | The line that warns of a software renderer, and its button. |
-| `plane-<name>` | A plane in the gallery, such as `plane-classic_dart`. |
+| `plane-<name>` | A plane's card in the gallery, such as `plane-classic_dart`; it opens the plane's page. |
+| `gallery-back`, `gallery-fold`, `gallery-throw` | The page of a plane: back to the grid, "Fold it step by step", "Throw it". |
+| `gallery-view`, `gallery-view-<look>` | The large picture the player turns, and the fixed views below it: `above`, `side`, `front`, `behind`, `flat`. |
+| `gallery-step-previous`, `gallery-step-next` | The walk through the fold steps on a plane's page. |
 | `view` | The 3D view. Not there in the gallery. |
 | `sheet-grip`, `sheet-body`, `tab-<name>` | The sheet of the narrow layout: grip, open body, tabs (`tab-steps`, `tab-pattern`, `tab-balance`, `tab-throw`, `tab-flight`). |
 | `undo`, `redo` | The fold screen's buttons in the top bar. |

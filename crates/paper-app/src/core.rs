@@ -12,16 +12,15 @@ use std::time::Duration;
 
 use egui::{Id, Pos2, Rect, Sense, Ui, Vec2, ViewportId};
 use paper_geom::DVec3;
-use paper_render::{Camera, LinePattern, OverlayLine, RgbaImage, Scene, Setting, UiFrame, ViewRect};
+use paper_render::{Camera, LinePattern, OverlayLine, Scene, Setting, UiFrame, ViewRect};
 
 use crate::fold_stage::{self, FoldTab};
 use crate::gallery;
 use crate::graphics::Graphics;
-use crate::pictures::{PictureJob, Pictures};
-use crate::plane::Origin;
+use crate::pictures::{PictureJob, PictureWork, Pictures};
 use crate::screen::{
-    Areas, CameraRequest, GalleryFrame, MAX_DT, PanelAreas, Placed, Pointer, Projection, Request, SceneContent,
-    SceneLine, ScreenFrame, ScreenOutput, ViewInput, WORK_SPOT,
+    Areas, CameraRequest, GalleryFrame, MAX_DT, OpenPlane, PanelAreas, Placed, Pointer, Projection, Request,
+    SceneContent, SceneLine, ScreenFrame, ScreenOutput, ViewInput, WORK_SPOT,
 };
 use crate::state::{App, FoldView, ScreenMut, Stage, Step};
 use crate::throw_stage::{self, ThrowTab};
@@ -65,9 +64,10 @@ pub struct FrameOutput {
     /// When the next frame is due without new input. `Duration::MAX` if
     /// nothing moves.
     pub repaint_after: Duration,
-    /// Pictures the gallery asked for in this frame. The shell renders each
-    /// and answers with [`Core::picture_ready`] or [`Core::picture_failed`].
-    pub picture_jobs: Vec<PictureJob>,
+    /// What the shell does for the gallery's pictures after drawing this
+    /// frame: free textures, and render at most one picture, which it
+    /// hands back with [`Core::picture_ready`].
+    pub pictures: PictureWork,
 }
 
 impl std::fmt::Debug for FrameOutput {
@@ -75,7 +75,7 @@ impl std::fmt::Debug for FrameOutput {
         f.debug_struct("FrameOutput")
             .field("scene", &self.scene)
             .field("repaint_after", &self.repaint_after)
-            .field("picture_jobs", &self.picture_jobs)
+            .field("pictures", &self.pictures)
             .finish_non_exhaustive()
     }
 }
@@ -224,17 +224,16 @@ impl Core {
         self.texts.as_deref().unwrap_or_default()
     }
 
-    /// Stores the picture a shell rendered for a job of
-    /// [`FrameOutput::picture_jobs`].
-    pub fn picture_ready(&mut self, origin: Origin, image: &RgbaImage) {
-        self.pictures.ready(&self.ctx, origin, image);
+    /// Takes the picture a shell rendered into `texture` for the job of
+    /// [`FrameOutput::pictures`].
+    pub fn picture_ready(&mut self, job: PictureJob, texture: egui::TextureId) {
+        self.pictures.ready(job, texture);
         self.ctx.request_repaint();
     }
 
-    /// Notes that the shell cannot render the picture of `origin`.
-    pub fn picture_failed(&mut self, origin: Origin) {
-        self.pictures.failed(origin);
-        self.ctx.request_repaint();
+    /// How many pictures the last frame asked for that no shell has rendered yet.
+    pub fn pending_pictures(&self) -> usize {
+        self.pictures.waiting()
     }
 
     /// Runs one frame.
@@ -268,7 +267,7 @@ impl Core {
             ui,
             platform: output.platform_output,
             repaint_after,
-            picture_jobs: self.pictures.take_jobs(),
+            pictures: self.pictures.take_work(),
         }
     }
 
@@ -335,8 +334,10 @@ impl Core {
             if output.animating {
                 ui.ctx().request_repaint();
             }
-            if let Some(origin) = output.open {
+            if let Some(OpenPlane { origin, step }) = output.open {
                 self.app.open_plane(origin);
+                // Throw opens only for a plane that flies; otherwise Fold stays.
+                let _ = self.app.go_to(step);
                 ui.ctx().request_repaint();
             } else if let Some(request) = from_bar {
                 self.change_screen(ui.ctx(), request);

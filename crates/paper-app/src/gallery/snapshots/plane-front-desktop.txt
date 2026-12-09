@@ -1,0 +1,51 @@
+window 1280x800 pixels
+control step-fold at 496.0 8.0 96.0x32.0
+control step-shape at 592.0 8.0 96.0x32.0
+control step-throw at 688.0 8.0 96.0x32.0
+control app-menu at 1230.0 8.0 38.0x32.0
+control gallery-back at 12.0 60.0 52.9x32.0
+control gallery-view at 12.0 104.0 840.0x448.0
+control gallery-view-above at 12.0 584.0 161.0x180.0
+control gallery-view-side at 181.0 584.0 161.0x180.0
+control gallery-view-front at 350.0 584.0 161.0x180.0
+control gallery-view-behind at 519.0 584.0 161.0x180.0
+control gallery-view-flat at 688.0 584.0 161.0x180.0
+control gallery-fold at 868.0 104.0 400.0x32.0
+control gallery-throw at 868.0 144.0 400.0x32.0
+text "Paperplane" at 16.0 14.5 size 16 B612 Bold colour #1f2a2eff
+text "1  Fold" at 521.9 16.0 size 13 Proportional colour #1f2a2eff
+text "2  Shape" at 612.9 16.0 size 13 Proportional colour #1f2a2eff
+text "3  Throw" at 708.0 16.0 size 13 Proportional colour #1f2a2eff
+text "Back" at 24.0 68.0 size 13 Proportional colour #1f2a2eff
+text "Suzanne" at 76.9 66.5 size 16 B612 Bold colour #1f2a2eff
+text "John Collins' glider of the 2012 distance record, 69.14 m." at 151.8 68.0 size 13 Proportional colour #5e6a6bff
+text "Drag to turn, scroll or pinch to zoom." at 12.0 560.0 size 13 Proportional colour #5e6a6bff
+text "From above" at 20.0 731.0 size 13 B612 Bold colour #1f2a2eff
+text "From the side" at 189.0 731.0 size 13 B612 Bold colour #1f2a2eff
+text "From the front" at 358.0 731.0 size 13 B612 Bold colour #1f2a2eff
+text "From behind" at 527.0 731.0 size 13 B612 Bold colour #1f2a2eff
+text "Flat packet" at 696.0 731.0 size 13 B612 Bold colour #1f2a2eff
+text "Fold it step by step" at 1007.5 112.0 size 13 Proportional colour #edf1e7ff
+text "Throw it" at 1042.0 152.0 size 13 Proportional colour #edf1e7ff
+text "Facts" at 868.0 200.0 size 16 B612 Bold colour #1f2a2eff
+text "Paper" at 868.0 235.0 size 13 Proportional colour #5e6a6bff
+text "A4, 100 g/m²" at 1268.0 235.0 size 13 Proportional colour #1f2a2eff
+text "Mass" at 868.0 275.0 size 13 Proportional colour #5e6a6bff
+text "6.2 g" at 1268.0 275.0 size 13 Proportional colour #1f2a2eff
+text "Span" at 868.0 315.0 size 13 Proportional colour #5e6a6bff
+text "11.8 cm" at 1268.0 315.0 size 13 Proportional colour #1f2a2eff
+text "Length" at 868.0 355.0 size 13 Proportional colour #5e6a6bff
+text "21.7 cm" at 1268.0 355.0 size 13 Proportional colour #1f2a2eff
+text "Steps" at 868.0 395.0 size 13 Proportional colour #5e6a6bff
+text "8 folds, 2 creases" at 1268.0 395.0 size 13 Proportional colour #1f2a2eff
+text "About the design" at 868.0 443.0 size 16 B612 Bold colour #1f2a2eff
+text "Designer" at 868.0 478.0 size 13 Proportional colour #5e6a6bff
+text "John Collins" at 1268.0 478.0 size 13 Proportional colour #1f2a2eff
+text "Record" at 868.0 510.0 size 13 B612 Bold colour #1f2a2eff
+text "Distance record of 2012: 69.14 m, thrown by Joe Ayoob." at 868.0 534.0 size 13 Proportional colour #1f2a2eff
+text "Folding instructions" at 868.0 558.0 size 13 B612 Bold colour #1f2a2eff
+text "Make, “World's Best Paper Airplane”" at 868.0 582.0 size 13 Proportional colour #1f2a2eff
+text "https://makezine.com/projects/worlds-best-paper-airplane/" at 868.0 606.0 size 13 Proportional colour #5e6a6bff
+text "Uncertain" at 868.0 630.0 size 13 B612 Bold colour #1f2a2eff
+text "The source sets the end of the wing fold by eye; 72.5 % of the way to the outer corner is our reading of the step picture (70 to 75 %). The original is taped; ours is not. Collins sets 165° between the wings at the nose and 155° at mid-wing; we use 160° throughout." at 868.0 654.0 size 13 Proportional colour #5e6a6bff
+text "Fold steps" at 868.0 758.0 size 16 B612 Bold colour #1f2a2eff

@@ -1,0 +1,388 @@
+//! The gallery driven through the headless runner: the grid, the page of a
+//! plane, its two actions, the keyboard, a plane that does not fold, the
+//! snapshots, and the contact sheets for checking presets by eye.
+
+use std::path::{Path, PathBuf};
+
+use egui::{Key, Rect};
+use paper_fold::Preset;
+use paper_render::RgbaImage;
+
+use super::*;
+use crate::core::Core;
+use crate::golden;
+use crate::headless::Headless;
+use crate::plane::tests::broken_program;
+use crate::state::{App, Step};
+use crate::ui::{text as shell_text, theme};
+
+const DESKTOP: [f32; 2] = [1280.0, 800.0];
+const PHONE: [f32; 2] = [390.0, 844.0];
+const DART: Origin = Origin::Preset(Preset::ClassicDart);
+const SUZANNE: Origin = Origin::Preset(Preset::Suzanne);
+const SNAPSHOTS: &str = "src/gallery/snapshots";
+
+fn desktop() -> Headless {
+    Headless::start(DESKTOP[0], DESKTOP[1])
+}
+
+fn phone() -> Headless {
+    Headless::start(PHONE[0], PHONE[1]).scale(2.0).touch(true)
+}
+
+fn state(app: &Headless) -> &GalleryState {
+    &app.core().app().gallery
+}
+
+fn detail(app: &Headless) -> Detail {
+    match &state(app).page {
+        Page::Detail(detail) => *detail,
+        Page::Grid { .. } => panic!("the page of a plane is open, not the grid"),
+    }
+}
+
+fn focus(app: &Headless) -> Option<Origin> {
+    match &state(app).page {
+        Page::Grid { focus } => *focus,
+        Page::Detail(_) => panic!("the grid is open, not the page of a plane"),
+    }
+}
+
+fn card(origin: Origin) -> String {
+    format!("plane-{}", origin.id())
+}
+
+/// The gallery with the presets, but the dart's program broken at step 2.
+fn gallery_with_a_broken_dart() -> Headless {
+    let planes = Origin::all()
+        .map(|origin| {
+            let mut plane = Plane::new(origin);
+            if origin == DART {
+                plane.set_program(broken_program());
+            }
+            Entry { origin, plane }
+        })
+        .collect();
+    let mut app = App::start();
+    app.gallery = GalleryState::with_planes(planes);
+    Headless::with_core(Core::new(app), DESKTOP[0], DESKTOP[1])
+}
+
+#[test]
+fn every_plane_has_a_card_with_its_name_kind_and_facts_in_its_group() {
+    let app = desktop();
+    for origin in Origin::all() {
+        assert!(app.is_visible(&card(origin)), "{} has a card on the desktop without scrolling", origin.id());
+        assert!(app.shows_text(shell_text::origin_name(origin)), "{} shows its name", origin.id());
+    }
+    let entry = Entry { origin: SUZANNE, plane: Plane::new(SUZANNE) };
+    let (folds, _) = entry.step_counts();
+    let facts = text::card_facts(Some("Glider"), folds, entry.plane.program().paper.mass());
+    assert!(app.shows_text(&facts), "the kind and two facts: {facts}");
+    for heading in [text::kind_heading(paper_fold::PlaneKind::Dart), text::kind_heading(paper_fold::PlaneKind::Glider)]
+    {
+        assert!(app.shows_text(heading), "the quiet heading {heading}");
+    }
+    let darts = app.control(&card(DART)).expect("listed").rect;
+    let suzanne = app.control(&card(SUZANNE)).expect("listed").rect;
+    assert!(suzanne.top() > darts.bottom(), "gliders follow the darts");
+
+    let mut app = phone();
+    let first = app.control(&card(DART)).expect("listed").rect;
+    let second = app.control(&card(Origin::Preset(Preset::TheBasic))).expect("listed").rect;
+    assert!((first.top() - second.top()).abs() < 1.0, "two cards to a row on a phone");
+    assert!(first.height() >= 44.0 && first.width() > 150.0, "cards are touch targets: {first:?}");
+    let blank = card(Origin::BlankSheet);
+    assert!(!app.is_visible(&blank), "the phone's page scrolls");
+    app.scroll(first.center(), -4000.0);
+    assert!(app.is_visible(&blank), "and the last card comes into view");
+}
+
+#[test]
+fn a_card_opens_the_page_of_its_plane_and_back_returns_to_the_grid() {
+    let mut app = desktop();
+    app.click(&card(SUZANNE)).expect("listed");
+    assert_eq!(app.step(), None, "the page of a plane is part of the gallery");
+    assert_eq!(detail(&app).origin, SUZANNE);
+    for control in ["gallery-view", "gallery-fold", "gallery-throw", "gallery-view-front"] {
+        assert!(app.is_visible(control), "{control} on the page");
+    }
+    assert!(app.shows_text("John Collins"), "the designer, from the research notes");
+    assert!(app.shows_text("https://makezine.com/projects/worlds-best-paper-airplane/"), "the source's address");
+    assert!(app.shows_text(text::UNCERTAIN));
+    app.click("gallery-back").expect("the page has a way back");
+    assert_eq!(focus(&app), Some(SUZANNE), "back on the grid, at the plane just seen");
+}
+
+#[test]
+fn a_drag_turns_the_large_picture_and_a_fixed_view_sets_it() {
+    let mut app = desktop();
+    app.click(&card(DART)).expect("listed");
+    let view = app.control("gallery-view").expect("on the page").rect;
+    app.drag(view.center(), view.center() + egui::vec2(120.0, 40.0));
+    assert_ne!(detail(&app).turn, ViewOffset::default(), "a drag turns the picture");
+
+    for look in Look::FIXED {
+        app.click(&format!("gallery-view-{}", look.test_name())).expect("a button per fixed view");
+        assert_eq!((detail(&app).look, detail(&app).turn), (look, ViewOffset::default()), "{look:?}");
+    }
+
+    let mut app = phone();
+    app.tap(&card(DART)).expect("listed");
+    let view = app.control("gallery-view").expect("on the page").rect;
+    app.touch_drag(view.center(), view.center() + egui::vec2(0.0, -150.0));
+    assert_ne!(detail(&app).turn, ViewOffset::default(), "a finger turns the picture");
+    assert_eq!(app.control("gallery-view").expect("still there").rect, view, "and does not scroll the page");
+}
+
+/// Each fixed view looks from where its name says, at the plane, and
+/// frames it whole.
+#[test]
+fn the_fixed_views_look_from_where_they_say() {
+    let entry = Entry { origin: DART, plane: Plane::new(DART) };
+    let eye = |look| {
+        let camera = look_scene(&entry, look, 1.2).camera;
+        (camera.eye - camera.target).normalize()
+    };
+    assert!(eye(Look::Shaped(Viewpoint::Above)).y > 0.99);
+    assert!(eye(Look::Shaped(Viewpoint::Side)).z > 0.99, "from the right wing's side");
+    assert!(eye(Look::Shaped(Viewpoint::Front)).x > 0.99, "facing the nose, which points along +x");
+    assert!(eye(Look::Shaped(Viewpoint::Behind)).x < -0.99);
+    for look in Look::FIXED {
+        let scene = look_scene(&entry, look, 1.2);
+        let paper = scene.paper.as_ref().expect("the dart shows");
+        for corner in corners(paper) {
+            let ndc = scene.camera.to_ndc_in(corner, paper_render::ViewRect::FULL, 1.2).expect("in front");
+            assert!(ndc.x.abs() <= 1.0 && ndc.y.abs() <= 1.0, "{look:?} cuts off a corner at {ndc}");
+        }
+    }
+}
+
+#[test]
+fn the_fold_steps_walk_forward_and_back_one_at_a_time() {
+    let mut app = desktop();
+    app.click(&card(SUZANNE)).expect("listed");
+    // The walk sits low in the right column.
+    let side = app.control("gallery-fold").expect("on the page").rect;
+    app.scroll(side.center(), -2000.0);
+    let plane = Plane::new(SUZANNE);
+    let total = plane.program().steps.len();
+    assert!(app.shows_text(&text::step_caption(0, total, None)), "the walk starts at the unfolded sheet");
+    let mut shown = vec![detail(&app).step];
+    while app.control("gallery-step-next").expect("on the page").enabled {
+        app.click("gallery-step-next").expect("enabled");
+        let step = detail(&app).step;
+        shown.push(step);
+        let caption = text::step_caption(step, total, plane.program().steps.get(step - 1));
+        assert!(app.shows_text(&caption), "the step's kind in words: {caption}");
+    }
+    assert_eq!(shown, (0..=total).collect::<Vec<_>>(), "every step once, in order");
+    app.click("gallery-step-previous").expect("enabled at the end");
+    app.click("gallery-step-previous").expect("enabled");
+    assert_eq!(detail(&app).step, total - 2);
+    app.key(Key::ArrowRight);
+    assert_eq!(detail(&app).step, total - 1, "the right arrow key walks forward");
+    app.key(Key::ArrowLeft);
+    assert_eq!(detail(&app).step, total - 2, "the left one back");
+}
+
+#[test]
+fn fold_it_opens_the_fold_step_and_throw_it_the_throw_step_with_this_plane() {
+    let mut app = desktop();
+    app.click(&card(SUZANNE)).expect("listed");
+    app.click("gallery-throw").expect("Suzanne flies");
+    assert_eq!(app.step(), Some(Step::Throw));
+    let thrown = app.core().app().thrown_plane().expect("the throw stage is open");
+    let suzanne = Plane::new(SUZANNE);
+    let expected = suzanne.flight_ready().expect("flies").geometry();
+    assert_eq!(thrown.geometry(), expected, "the plane of the page is thrown");
+    assert_eq!(app.core().app().plane.source().unchanged_origin(), Some(SUZANNE));
+
+    let nakamura = Origin::Preset(Preset::NakamuraLock);
+    let mut app = desktop();
+    app.click(&card(nakamura)).expect("listed");
+    app.click("gallery-fold").expect("on the page");
+    assert_eq!(app.step(), Some(Step::Fold));
+    assert_eq!(app.core().app().plane.source().unchanged_origin(), Some(nakamura));
+}
+
+#[test]
+fn the_keyboard_moves_between_cards_and_opens_one() {
+    let mut app = desktop();
+    app.key(Key::ArrowRight);
+    let first =
+        Origin::all().find(|origin| matches!(origin, Origin::Preset(p) if p.kind() == paper_fold::PlaneKind::Dart));
+    assert_eq!(focus(&app), first, "the first arrow key stands on the first card");
+    app.key(Key::ArrowRight);
+    let second = focus(&app).expect("on a card");
+    assert_ne!(Some(second), first);
+    app.key(Key::ArrowDown);
+    let below = focus(&app).expect("on a card");
+    let rect = |origin: Origin| app.control(&card(origin)).expect("listed").rect;
+    assert!(rect(below).top() > rect(second).bottom(), "down goes to the row below");
+    assert!((rect(below).center().x - rect(second).center().x).abs() < rect(second).width(), "the nearest card");
+    app.key(Key::ArrowUp);
+    assert_eq!(focus(&app), Some(second), "and up comes back");
+    app.key(Key::Enter);
+    assert_eq!(detail(&app).origin, second, "Enter opens the card");
+    app.key(Key::Escape);
+    assert_eq!(focus(&app), Some(second), "Escape goes back to it");
+}
+
+#[test]
+fn a_plane_that_does_not_fold_has_a_card_that_says_why() {
+    let mut app = gallery_with_a_broken_dart();
+    let broken = Plane::new(DART);
+    let mut broken = broken;
+    broken.set_program(broken_program());
+    let error = broken.flight_ready().expect_err("broken");
+    assert!(app.is_visible(&card(DART)), "the card stays in the grid");
+    assert!(app.shows_text(&text::card_problem(Some("Dart"), text::Problem::Fold)));
+    assert!(app.shows_text(&shell_text::throw_blocked(error)), "the reason in words");
+
+    app.click(&card(DART)).expect("a broken plane opens too");
+    let throw = app.control("gallery-throw").expect("on the page");
+    assert!(!throw.enabled, "a plane that does not fold cannot be thrown");
+    assert!(app.shows_text(text::SHOWS_FLAT));
+    app.click("gallery-fold").expect("it can be folded, to repair it");
+    assert_eq!(app.step(), Some(Step::Fold));
+}
+
+/// The notes on each preset come from its file's head comment and the
+/// research notes. If the fold side changes a source, this fails and
+/// points at the text to update.
+#[test]
+fn every_preset_has_notes_whose_addresses_stand_in_its_file() {
+    let presets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../paper-fold/presets");
+    for preset in Preset::ALL {
+        let about = text::about(preset).unwrap_or_else(|| panic!("{} has no notes in gallery/text.rs", preset.id()));
+        let file = std::fs::read_to_string(presets.join(format!("{}.ron", preset.id()))).expect("the preset's file");
+        for source in about.sources {
+            assert!(file.contains(source.address), "{}: {} is not in the file", preset.id(), source.address);
+        }
+    }
+}
+
+#[test]
+fn snapshots_of_the_grid_and_a_plane() {
+    golden::check(SNAPSHOTS, "grid-desktop", &mut desktop());
+    let mut app = phone();
+    golden::check(SNAPSHOTS, "grid-phone", &mut app);
+    app.tap(&card(DART)).expect("listed");
+    golden::check(SNAPSHOTS, "plane-phone", &mut app);
+    let mut app = desktop();
+    app.click(&card(SUZANNE)).expect("listed");
+    golden::check(SNAPSHOTS, "plane-desktop", &mut app);
+    app.click("gallery-view-front").expect("a fixed view");
+    golden::check(SNAPSHOTS, "plane-front-desktop", &mut app);
+    let mut app = gallery_with_a_broken_dart();
+    golden::check(SNAPSHOTS, "grid-broken-dart", &mut app);
+}
+
+/// Pictures for a person to look at, if `PAPERPLANE_GALLERY_PICTURES`
+/// names a folder: the grid and a plane's page on a desktop and a phone,
+/// the walk at two steps, and the four fixed views.
+#[test]
+fn pictures_to_look_at() {
+    let Some(folder) = std::env::var_os("PAPERPLANE_GALLERY_PICTURES").map(PathBuf::from) else { return };
+    let save = |app: &mut Headless, name: &str| {
+        let picture = app.snapshot().expect("a graphics adapter");
+        picture.save_png(&folder.join(format!("{name}.png"))).expect("the folder is writable");
+    };
+    let mut app = desktop();
+    save(&mut app, "grid-desktop");
+    app.click(&card(SUZANNE)).expect("listed");
+    save(&mut app, "plane-desktop");
+    for look in Look::FIXED {
+        app.click(&format!("gallery-view-{}", look.test_name())).expect("a fixed view");
+        save(&mut app, &format!("plane-desktop-{}", look.test_name()));
+    }
+    let side = app.control("gallery-fold").expect("on the page").rect;
+    app.scroll(side.center(), -2000.0);
+    for steps in [3, 6] {
+        while detail(&app).step < steps {
+            app.click("gallery-step-next").expect("more steps");
+        }
+        save(&mut app, &format!("plane-desktop-step-{steps}"));
+    }
+    let mut app = phone();
+    save(&mut app, "grid-phone");
+    app.tap(&card(DART)).expect("listed");
+    save(&mut app, "plane-phone");
+    let fold = app.control("gallery-fold").expect("on the page").rect;
+    app.touch_drag(fold.center(), fold.center() - egui::vec2(0.0, 600.0));
+    save(&mut app, "plane-phone-scrolled");
+}
+
+/// The contact sheets: for each preset one PNG with the four fixed views of
+/// the shaped plane and the flat packet side by side, each labelled with
+/// the name of its view button, under the plane's name. Run it with
+///
+/// ```text
+/// PAPERPLANE_CONTACT_SHEETS=<folder> cargo test -p paper-app --lib contact_sheets -- --ignored
+/// ```
+#[test]
+#[ignore = "writes pictures for a person; needs a graphics adapter and PAPERPLANE_CONTACT_SHEETS"]
+fn contact_sheets() {
+    let folder =
+        PathBuf::from(std::env::var_os("PAPERPLANE_CONTACT_SHEETS").expect("PAPERPLANE_CONTACT_SHEETS names a folder"));
+    for preset in Preset::ALL {
+        let origin = Origin::Preset(preset);
+        let mut app = Headless::start(1100.0, 800.0).scale(1.5);
+        app.click(&card(origin)).expect("listed");
+        let header = app.control("gallery-back").expect("on the page").rect;
+        let header = Rect::from_min_max(egui::pos2(0.0, header.top() - 4.0), egui::pos2(1100.0, header.bottom() + 4.0));
+        let mut tiles = Vec::new();
+        for look in Look::FIXED {
+            let button = format!("gallery-view-{}", look.test_name());
+            app.click(&button).expect("a fixed view");
+            let picture = app.snapshot().expect("a graphics adapter");
+            let view = app.control("gallery-view").expect("on the page").rect;
+            let label = app.control(&button).expect("on the page").rect;
+            let label =
+                Rect::from_min_max(egui::pos2(label.left(), label.top() + theme::PLANE_CARD_PICTURE), label.max);
+            tiles.push((crop(&picture, view, 1.5), crop(&picture, label, 1.5)));
+        }
+        let picture = app.snapshot().expect("a graphics adapter");
+        let sheet = compose(&crop(&picture, header, 1.5), &tiles);
+        sheet.save_png(&folder.join(format!("{}.png", preset.id()))).expect("the folder is writable");
+    }
+}
+
+/// The part of `picture` inside `rect`, given in points.
+fn crop(picture: &RgbaImage, rect: Rect, scale: f32) -> RgbaImage {
+    let left = (rect.left() * scale).round().max(0.0) as u32;
+    let top = (rect.top() * scale).round().max(0.0) as u32;
+    let width = ((rect.width() * scale).round() as u32).min(picture.width() - left);
+    let height = ((rect.height() * scale).round() as u32).min(picture.height() - top);
+    let pixels = (0..height).flat_map(|y| (0..width).flat_map(move |x| picture.pixel(left + x, top + y))).collect();
+    RgbaImage::new(width, height, pixels).expect("four bytes per pixel")
+}
+
+/// The header across the top, then each view with its label below it, side by side.
+fn compose(header: &RgbaImage, tiles: &[(RgbaImage, RgbaImage)]) -> RgbaImage {
+    const GAP: u32 = 12;
+    const PAPER: [u8; 4] = [0xED, 0xF1, 0xE7, 0xFF];
+    let tiles_width = tiles.iter().map(|(view, _)| view.width() + GAP).sum::<u32>() + GAP;
+    let width = tiles_width.max(header.width());
+    let tile_height = tiles.iter().map(|(view, label)| view.height() + label.height()).max().unwrap_or(0);
+    let height = header.height() + tile_height + GAP;
+    let mut pixels = vec![0u8; (width * height * 4) as usize];
+    pixels.chunks_exact_mut(4).for_each(|pixel| pixel.copy_from_slice(&PAPER));
+    let mut blit = |image: &RgbaImage, at_x: u32, at_y: u32| {
+        for y in 0..image.height() {
+            for x in 0..image.width() {
+                let index = (((at_y + y) * width + at_x + x) * 4) as usize;
+                pixels[index..index + 4].copy_from_slice(&image.pixel(x, y));
+            }
+        }
+    };
+    blit(header, 0, 0);
+    let mut x = GAP;
+    for (view, label) in tiles {
+        blit(view, x, header.height());
+        blit(label, x, header.height() + view.height());
+        x += view.width() + GAP;
+    }
+    RgbaImage::new(width, height, pixels).expect("four bytes per pixel")
+}

@@ -1,0 +1,313 @@
+//! The page of one plane: everything a person needs to judge by eye whether
+//! a preset is folded and shaped right, and the two ways on from there.
+//!
+//! On a desktop the large picture and the fixed views fill the left, a
+//! column at the right holds the actions, the facts, what is known about
+//! the design, and the walk through the fold steps. On a phone it is one
+//! page that scrolls, with the large picture on top and the actions right
+//! below it, within reach of the thumb.
+
+use egui::{Color32, CornerRadius, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
+use paper_fold::Paper;
+use paper_geom::DVec2;
+
+use super::text;
+use super::{Detail, Entry, Look, stage, step_scene};
+use crate::pictures::{PictureState, Slot};
+use crate::plane::Origin;
+use crate::screen::{GalleryFrame, OpenPlane};
+use crate::state::Step;
+use crate::ui::pen::Pen;
+use crate::ui::registry::{self, TestId};
+use crate::ui::widgets::{self, Canvas, Tone, Unit};
+use crate::ui::{text as shell_text, theme};
+use crate::view::ViewOffset;
+
+/// What the player did on the page in this frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Action {
+    Stay,
+    Back,
+    Open(OpenPlane),
+}
+
+/// The width of the right column on a desktop, as a share of the page.
+const SIDE_SHARE: f32 = 0.32;
+const SIDE_WIDTH: std::ops::RangeInclusive<f32> = 300.0..=400.0;
+/// The large picture on a phone: its height as a share of its width.
+const NARROW_VIEW_SHAPE: f32 = 0.8;
+/// The smallest height of the large picture on a desktop.
+const MIN_VIEW_HEIGHT: f32 = 240.0;
+/// The picture of a fold step: its height as a share of its width.
+const STEP_PICTURE_SHAPE: f32 = 0.5;
+/// How many fixed views stand in a row on a phone.
+const NARROW_VIEW_COLUMNS: usize = 3;
+
+/// Draws the page of `entry`. See the module documentation.
+pub(super) fn show(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut Detail) -> Action {
+    let mut action = Action::Stay;
+    let area = frame.area.shrink(theme::SPACE_3);
+    if frame.area.width() >= theme::NARROW_BELOW {
+        let header_height = widgets::metrics(ui).control_height;
+        let header = Rect::from_min_size(area.min, Vec2::new(area.width(), header_height));
+        widgets::row(ui, "gallery-header", header, |ui| {
+            ui.spacing_mut().item_spacing.x = theme::SPACE_3;
+            back(ui, &mut action);
+            widgets::panel_title(ui, shell_text::origin_name(entry.origin));
+            widgets::note(ui, shell_text::origin_description(entry.origin));
+        });
+        let body = Rect::from_min_max(Pos2::new(area.left(), header.bottom() + theme::SPACE_3), area.max);
+        let side = (body.width() * SIDE_SHARE).clamp(*SIDE_WIDTH.start(), *SIDE_WIDTH.end());
+        let left = Rect::from_min_max(body.min, Pos2::new(body.right() - side - theme::SPACE_4, body.bottom()));
+        let right = Rect::from_min_max(Pos2::new(body.right() - side, body.top()), body.max);
+        widgets::panel_body(ui, "gallery-views", left, |ui| {
+            let height = (left.height() - theme::PLANE_CARD_PICTURE - 4.0 * theme::SPACE_6).max(MIN_VIEW_HEIGHT);
+            large_view(ui, frame, entry, detail, Vec2::new(ui.available_width(), height), true);
+            fixed_views(ui, frame, entry, detail, Look::FIXED.len());
+        });
+        widgets::panel_body(ui, "gallery-side", right, |ui| {
+            actions(ui, entry, &mut action);
+            facts(ui, entry);
+            about(ui, entry.origin);
+            fold_steps(ui, frame, entry, detail);
+        });
+    } else {
+        widgets::panel_body(ui, "gallery-page", area, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = theme::SPACE_3;
+                back(ui, &mut action);
+                widgets::panel_title(ui, shell_text::origin_name(entry.origin));
+            });
+            widgets::note(ui, shell_text::origin_description(entry.origin));
+            let width = ui.available_width();
+            large_view(ui, frame, entry, detail, Vec2::new(width, width * NARROW_VIEW_SHAPE), false);
+            actions(ui, entry, &mut action);
+            fixed_views(ui, frame, entry, detail, NARROW_VIEW_COLUMNS);
+            facts(ui, entry);
+            about(ui, entry.origin);
+            fold_steps(ui, frame, entry, detail);
+        });
+    }
+    keys(ui, entry, detail, &mut action);
+    action
+}
+
+fn back(ui: &mut Ui, action: &mut Action) {
+    if widgets::tool_button(ui, TestId::new("gallery-back"), text::BACK, false, true).clicked() {
+        *action = Action::Back;
+    }
+}
+
+/// Escape goes back; the left and right arrow keys walk through the steps.
+fn keys(ui: &Ui, entry: &Entry, detail: &mut Detail, action: &mut Action) {
+    let (escape, left, right) = ui.input(|input| {
+        (input.key_pressed(Key::Escape), input.key_pressed(Key::ArrowLeft), input.key_pressed(Key::ArrowRight))
+    });
+    if escape && *action == Action::Stay {
+        *action = Action::Back;
+    }
+    if left {
+        detail.step = detail.step.saturating_sub(1);
+    }
+    if right {
+        detail.step = (detail.step + 1).min(entry.plane.folded_steps());
+    }
+}
+
+/// The large picture, which the player turns with a drag and zooms with
+/// two fingers, and on a desktop with the wheel. A double click turns it
+/// back to the look chosen.
+fn large_view(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut Detail, size: Vec2, wheel: bool) {
+    let staged = stage(entry, detail.look);
+    let aspect = f64::from(size.x / size.y.max(1.0));
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    if response.dragged() {
+        let drag = response.drag_delta();
+        detail.turn.turn(&staged.framing(aspect), [f64::from(drag.x), f64::from(drag.y)]);
+    }
+    if response.hovered() {
+        let (pinch, scroll) = ui.input(|input| (input.zoom_delta(), input.smooth_scroll_delta.y));
+        if pinch != 1.0 {
+            detail.turn.zoom(1.0 / f64::from(pinch));
+        }
+        if wheel && scroll != 0.0 {
+            detail.turn.scroll(f64::from(scroll));
+        }
+    }
+    if response.double_clicked() {
+        detail.turn = ViewOffset::default();
+    }
+    let picture = frame.pictures.get(Slot::Large, size, staged.scene(&detail.turn, aspect));
+    paint_picture(ui, rect, picture);
+    registry::record(ui, TestId::new("gallery-view"), &response, true);
+    widgets::note(ui, text::TURN_HINT);
+    if entry.shaped().is_none() {
+        widgets::note(ui, text::SHOWS_FLAT);
+    }
+}
+
+/// A rendered picture in `rect`, or plain paper until it is ready.
+fn paint_picture(ui: &Ui, rect: Rect, picture: PictureState) {
+    let painter = ui.painter();
+    match picture {
+        PictureState::Ready(picture) => {
+            let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+            painter.image(picture.texture, rect, uv, Color32::WHITE);
+            registry::record_picture(ui.ctx(), rect.intersect(ui.clip_rect()));
+        }
+        PictureState::Pending => {
+            painter.rect_filled(rect, CornerRadius::ZERO, theme::GRID.gamma_multiply(theme::GRID_MINOR_OPACITY));
+        }
+    }
+    painter.rect_stroke(rect, CornerRadius::ZERO, Stroke::new(theme::HAIRLINE, theme::GRID), StrokeKind::Inside);
+}
+
+/// The fixed views, `columns` to a row: a click shows that view large.
+fn fixed_views(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut Detail, columns: usize) {
+    let gap = theme::SPACE_2;
+    let width = ((ui.available_width() - (columns as f32 - 1.0) * gap) / columns as f32).floor();
+    let size = Vec2::new(width, theme::PLANE_CARD_PICTURE);
+    let aspect = f64::from(size.x / size.y);
+    for (row, looks) in Look::FIXED.chunks(columns).enumerate() {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for (column, &look) in looks.iter().enumerate() {
+                let scene = super::look_scene(entry, look, aspect);
+                let picture = frame.pictures.get(Slot::Small(row * columns + column), size, scene);
+                let chosen = detail.look == look && detail.turn == ViewOffset::default();
+                let id = TestId::prefixed("gallery-view", look.test_name());
+                let clicked = ui
+                    .allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Min), |ui| {
+                        ui.set_max_width(width);
+                        widgets::plane_card(ui, id, picture, text::look(look), None, None, chosen).clicked()
+                    })
+                    .inner;
+                if clicked {
+                    detail.look = look;
+                    detail.turn = ViewOffset::default();
+                }
+            }
+        });
+        ui.add_space(gap);
+    }
+}
+
+/// The two ways on: fold the plane, or throw it if it flies.
+fn actions(ui: &mut Ui, entry: &Entry, action: &mut Action) {
+    let open = |step| Action::Open(OpenPlane { origin: entry.origin, step });
+    if widgets::primary_button(ui, TestId::new("gallery-fold"), text::FOLD_IT, true).clicked() {
+        *action = open(Step::Fold);
+    }
+    let flies = entry.plane.flight_ready();
+    if widgets::primary_button(ui, TestId::new("gallery-throw"), text::THROW_IT, flies.is_ok()).clicked() {
+        *action = open(Step::Throw);
+    }
+    if let Err(error) = flies {
+        widgets::verdict(ui, &shell_text::throw_blocked(error), Tone::Problem);
+    }
+}
+
+fn facts(ui: &mut Ui, entry: &Entry) {
+    widgets::separator(ui);
+    widgets::panel_title(ui, text::FACTS);
+    let paper: Paper = entry.plane.program().paper;
+    widgets::number_readout(ui, text::PAPER, &text::paper(paper.size, paper.grammage.gsm()));
+    widgets::number_readout(ui, text::MASS, &Unit::Grams.format(paper.mass() * 1000.0));
+    let (length, span) = match entry.length_and_span() {
+        Some((length, span)) => (text::centimetres(length), text::centimetres(span)),
+        None => (text::NOT_SHAPED.to_owned(), text::NOT_SHAPED.to_owned()),
+    };
+    widgets::number_readout(ui, text::SPAN, &span);
+    widgets::number_readout(ui, text::LENGTH, &length);
+    let (folds, creases) = entry.step_counts();
+    widgets::number_readout(ui, text::STEPS, &text::steps(folds, creases));
+}
+
+/// What is known about the design: designer, record, the folding
+/// instructions with their address, and what is uncertain.
+fn about(ui: &mut Ui, origin: Origin) {
+    widgets::separator(ui);
+    widgets::panel_title(ui, text::ABOUT);
+    let about = match origin {
+        Origin::Preset(preset) => text::about(preset),
+        Origin::BlankSheet => {
+            widgets::note(ui, text::OWN_PLANE);
+            return;
+        }
+    };
+    let Some(about) = about else {
+        widgets::note(ui, text::NO_NOTES);
+        return;
+    };
+    if let Some(designer) = about.designer {
+        widgets::number_readout(ui, text::DESIGNER, designer);
+    }
+    if let Some(record) = about.record {
+        widgets::verdict(ui, text::RECORD, Tone::Guide);
+        widgets::paragraph(ui, record);
+    }
+    widgets::verdict(ui, text::INSTRUCTIONS, Tone::Guide);
+    for source in about.sources {
+        widgets::paragraph(ui, source.title);
+        widgets::note(ui, source.address);
+    }
+    widgets::verdict(ui, text::UNCERTAIN, Tone::Guide);
+    widgets::note(ui, about.uncertain);
+}
+
+/// The walk through the fold steps: the paper after the step, the step's
+/// kind in words, and the creases so far.
+fn fold_steps(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut Detail) {
+    widgets::separator(ui);
+    widgets::panel_title(ui, text::FOLD_STEPS);
+    let plane = &entry.plane;
+    let steps = &plane.program().steps;
+    let folded = plane.folded_steps();
+    detail.step = detail.step.min(folded);
+
+    let width = ui.available_width();
+    let size = Vec2::new(width, (width * STEP_PICTURE_SHAPE).round());
+    let picture = frame.pictures.get(
+        Slot::Small(Look::FIXED.len()),
+        size,
+        step_scene(entry, detail.step, f64::from(width / size.y)),
+    );
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    paint_picture(ui, rect, picture);
+
+    ui.horizontal(|ui| {
+        let previous = TestId::new("gallery-step-previous");
+        if widgets::tool_button(ui, previous, text::PREVIOUS, false, detail.step > 0).clicked() {
+            detail.step -= 1;
+        }
+        let next = TestId::new("gallery-step-next");
+        if widgets::tool_button(ui, next, text::NEXT, false, detail.step < folded).clicked() {
+            detail.step += 1;
+        }
+    });
+    let step = detail.step.checked_sub(1).and_then(|index| steps.get(index));
+    widgets::paragraph(ui, &text::step_caption(detail.step, steps.len(), step));
+    if detail.step == folded && folded < steps.len() {
+        widgets::verdict(ui, &text::step_fails(folded), Tone::Problem);
+    }
+    widgets::note(ui, text::CREASES);
+    crease_pattern(ui, entry, detail.step);
+}
+
+/// The unfolded sheet with the creases of the first `steps` steps, in the
+/// line conventions of origami diagrams (D18 "The three drawings").
+fn crease_pattern(ui: &mut Ui, entry: &Entry, steps: usize) {
+    let Canvas { rect, painter, .. } = widgets::graph_paper(ui, theme::DRAWING_HEIGHT);
+    let size = entry.plane.program().paper.size;
+    let inner = rect.shrink(theme::SPACE_3);
+    let scale = (inner.width() / size.width as f32).min(inner.height() / size.height as f32);
+    let origin = inner.center() - egui::vec2(size.width as f32, -(size.height as f32)) * scale / 2.0;
+    // Paper y runs up, the screen's down.
+    let at = |p: DVec2| origin + egui::vec2(p.x as f32, -(p.y as f32)) * scale;
+    let corners =
+        [DVec2::ZERO, DVec2::new(size.width, 0.0), DVec2::new(size.width, size.height), DVec2::new(0.0, size.height)];
+    painter.add(egui::Shape::closed_line(corners.iter().map(|&corner| at(corner)).collect(), Pen::INK.stroke()));
+    for crease in entry.plane.packet_after(steps).creases() {
+        Pen::crease(crease.kind).paint(&painter, &[at(crease.from), at(crease.to)]);
+    }
+}
