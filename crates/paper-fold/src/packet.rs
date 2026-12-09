@@ -3,8 +3,12 @@
 use paper_geom::{ConvexPolygon, DVec2, Isometry2, LENGTH_EPS, Line2, Side, Thickness};
 
 use crate::crease_pattern::{Assignment, CreasePattern};
-use crate::split::{Part, choose, cut, flap_groups, lies_on, require_paper_on_both_sides, settle, shared_edge};
-use crate::{Direction, FoldProgram, LineSpec, Paper, PaperPoint, PlaneGeometry, ShapeError, Step, shape};
+use crate::split::{
+    Bounds, FINEST_DETAIL, Part, choose, cut, flap_groups, lies_on, onto_near_corners, require_a_fold,
+    require_no_sliver, require_paper_on_both_sides, settle, shared_edge,
+};
+use crate::stack::{edge_lines, overlap};
+use crate::{Direction, FoldProgram, LineSpec, Paper, PaperError, PaperPoint, PlaneGeometry, ShapeError, Step, shape};
 
 /// A region of the sheet that is never bent.
 #[derive(Debug, Clone, PartialEq)]
@@ -54,10 +58,20 @@ pub struct Crease {
 /// Why a fold step is impossible (decision D8).
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum FoldError {
+    /// The construction of the line gives no line: two points of it
+    /// coincide or lie off the sheet, the two edges of an `EdgeOnto` are the
+    /// same line, or a free line has a point or direction out of range.
     #[error("the fold line is not defined: its points coincide or lie off the paper")]
     LineUndefined,
     #[error("the fold line does not cross the paper")]
     LineMissesPaper,
+    /// The line would cut a piece narrower than a hundredth of a millimetre
+    /// off a layer it crosses: it runs along an edge at a very small angle,
+    /// or passes several corners that closely and cannot go through all of
+    /// them. Moving the line onto the corner or the edge, or away from it,
+    /// gives a fold.
+    #[error("the fold would cut off a sliver narrower than a hundredth of a millimetre")]
+    Sliver,
     #[error("there is no flap number {index} on the moving side")]
     NoSuchFlap { index: usize },
     #[error("no flap was chosen")]
@@ -70,12 +84,15 @@ pub enum FoldError {
     TooThick { layers: usize },
 }
 
-/// A fold program failed at one of its steps.
+/// Why a fold program cannot be folded.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
-#[error("step {step}: {error}")]
-pub struct FoldFailure {
-    pub step: usize,
-    pub error: FoldError,
+pub enum FoldFailure {
+    /// The sheet itself is out of range, so no step was tried.
+    #[error("the paper: {0}")]
+    Paper(#[from] PaperError),
+    /// The step at this position in [`FoldProgram::steps`] is impossible.
+    #[error("step {step}: {error}")]
+    Step { step: usize, error: FoldError },
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -91,9 +108,9 @@ pub enum BuildError {
 pub(crate) enum StepRecord {
     /// Guide lines on the sheet, in paper coordinates.
     Crease { guides: Vec<(DVec2, DVec2)> },
-    /// The fold line in packet coordinates at the time of the fold. Its left
-    /// side moved.
-    Fold { line: Line2 },
+    /// A fold. Shaping finds its crease again from the facets, so that later
+    /// folds can carry the crease along.
+    Fold,
 }
 
 /// The paper after some fold steps, pressed flat.
@@ -113,10 +130,11 @@ pub struct Packet {
 const MIN_FLAP_WIDTH_IN_RADII: f64 = 3.0;
 
 impl Packet {
-    /// The unfolded sheet.
-    pub fn unfolded(paper: Paper) -> Self {
+    /// The unfolded sheet. Refuses a paper that fails [`Paper::validate`].
+    pub fn unfolded(paper: Paper) -> Result<Self, PaperError> {
+        paper.validate()?;
         let facets = vec![Facet { outline: paper.outline(), placement: Isometry2::IDENTITY, moved_by: Vec::new() }];
-        Packet { paper, facets, steps: Vec::new() }
+        Ok(Packet { paper, facets, steps: Vec::new() })
     }
 
     pub fn paper(&self) -> &Paper {
@@ -149,7 +167,7 @@ impl Packet {
             .iter()
             .flat_map(|record| match record {
                 StepRecord::Crease { guides } => guides.as_slice(),
-                StepRecord::Fold { .. } => &[],
+                StepRecord::Fold => &[],
             })
             .copied()
     }
@@ -158,6 +176,19 @@ impl Packet {
     pub fn locate(&self, point: PaperPoint) -> Option<DVec2> {
         // A point on a crease belongs to two facets; both place it alike.
         self.facets.iter().find(|facet| facet.outline.contains(point.0)).map(|facet| facet.placement.apply(point.0))
+    }
+
+    /// The corner of a facet that a point of a line construction means: the
+    /// nearest one within [`FINEST_DETAIL`], or the point itself. A
+    /// coordinate written with five or six decimals lies some micrometres
+    /// beside the corner it names; a line through it would cut a sliver off there.
+    fn snapped(&self, point: PaperPoint) -> PaperPoint {
+        let corners = self.facets.iter().flat_map(|facet| facet.outline.vertices());
+        let nearest = corners.min_by(|a, b| a.distance_squared(point.0).total_cmp(&b.distance_squared(point.0)));
+        match nearest {
+            Some(&corner) if corner.distance(point.0) < FINEST_DETAIL => PaperPoint(corner),
+            _ => point,
+        }
     }
 
     /// Points a fold line can snap to, in paper coordinates: the corners of
@@ -192,10 +223,22 @@ impl Packet {
     }
 }
 
-/// Turns a line construction into a directed line on the packet. The paper on
-/// its left is the part that moves.
+/// Turns a line construction into the directed line on the packet that a
+/// fold, crease or bend along it uses. The paper on its left is the part
+/// that moves.
+///
+/// A line that passes a corner at less than a hundredth of a millimetre
+/// without going through it is moved onto the corner; if that is not
+/// possible for all such corners, the line is refused as
+/// [`FoldError::Sliver`].
 pub fn resolve_line(packet: &Packet, line: &LineSpec) -> Result<Line2, FoldError> {
-    let locate = |point: PaperPoint| packet.locate(point).ok_or(FoldError::LineUndefined);
+    onto_near_corners(&packet.facets, constructed_line(packet, line)?)
+}
+
+/// The line exactly as its construction gives it.
+pub(crate) fn constructed_line(packet: &Packet, line: &LineSpec) -> Result<Line2, FoldError> {
+    line.validate(&packet.paper).map_err(|_| FoldError::LineUndefined)?;
+    let locate = |point: PaperPoint| packet.locate(packet.snapped(point)).ok_or(FoldError::LineUndefined);
     match *line {
         LineSpec::Through(a, b) => Line2::through(locate(a)?, locate(b)?).ok_or(FoldError::LineUndefined),
         LineSpec::PointOnto { moving, target } => {
@@ -210,29 +253,47 @@ pub fn resolve_line(packet: &Packet, line: &LineSpec) -> Result<Line2, FoldError
     }
 }
 
+/// Two lines count as parallel if the sine of the angle between them is
+/// below this. Across a sheet of a metre they then stay within a nanometre
+/// ([`LENGTH_EPS`]) of being parallel; lines closer to parallel than that
+/// would cross too far away to compute the crossing.
+const PARALLEL_SINE: f64 = 1e-9;
+
 /// The fold line that lays the edge `moving` onto the line through `target`
 /// (Huzita–Justin axiom 3), with the moving edge on its left.
 ///
-/// Two lines that cross have two bisectors. We take the one that maps the
-/// direction of `moving` (first point to second) onto the direction of
-/// `target`, so the order of the points chooses between them. Parallel lines
-/// fold along the line halfway between them.
+/// Two lines that cross have two bisectors. Folding along either lays the
+/// moving line on the target line, but on opposite sides of the crossing.
+/// We take the one that lays the middle of the moving edge on the side of
+/// the crossing where the middle of the target edge lies. The order of the
+/// two points of an edge does not matter. Parallel lines fold along the line
+/// halfway between them.
 fn edge_onto(moving: (DVec2, DVec2), target: (DVec2, DVec2)) -> Result<Line2, FoldError> {
     let moving_line = Line2::through(moving.0, moving.1).ok_or(FoldError::LineUndefined)?;
     let target_line = Line2::through(target.0, target.1).ok_or(FoldError::LineUndefined)?;
     let (u, v) = (moving_line.dir(), target_line.dir());
+    let (moving_middle, target_middle) = ((moving.0 + moving.1) / 2.0, (target.0 + target.1) / 2.0);
     let sine = u.perp_dot(v);
-    let fold = if sine.abs() < 1e-12 {
+    let fold = if sine.abs() < PARALLEL_SINE {
         let foot = moving.0 - target_line.signed_distance(moving.0) * target_line.left_normal();
         Line2::new((moving.0 + foot) / 2.0, u)
     } else {
         // Where the two lines cross.
         let crossing = moving.0 + u * (v.perp_dot(moving.0 - target.0) / sine);
-        Line2::new(crossing, u + v)
+        // How far each middle lies from the crossing, along its own line.
+        let (along_moving, along_target) = (u.dot(moving_middle - crossing), v.dot(target_middle - crossing));
+        if along_moving.abs() < LENGTH_EPS || along_target.abs() < LENGTH_EPS {
+            // An edge with its middle on the crossing fits both ways.
+            return Err(FoldError::LineUndefined);
+        }
+        // The fold along `u + v` lays the point at `s` along `u` on the
+        // point at `s` along `v`; the fold along `u - v` on the point at `-s`.
+        let same_way = (along_moving > 0.0) == (along_target > 0.0);
+        Line2::new(crossing, if same_way { u + v } else { u - v })
     }
     .ok_or(FoldError::LineUndefined)?;
     // Orient the line so that the moving edge is on the left.
-    let probe = [(moving.0 + moving.1) / 2.0, moving.0, moving.1]
+    let probe = [moving_middle, moving.0, moving.1]
         .into_iter()
         .map(|p| fold.signed_distance(p))
         .find(|d| d.abs() > LENGTH_EPS)
@@ -256,8 +317,9 @@ pub fn fold_step(packet: &Packet, step: &Step) -> Result<Packet, FoldError> {
         Step::Fold { line, direction, flaps } => {
             let line = resolve_line(packet, line)?;
             let pieces = cut(&packet.facets, &line);
-            require_paper_on_both_sides(&pieces)?;
+            require_no_sliver(&packet.facets, &pieces, &line)?;
             let moving = choose(&flap_groups(&pieces, &line), flaps)?;
+            require_a_fold(&pieces, &moving)?;
             let parts = settle(&packet.facets, pieces, &moving);
             move_parts(packet, parts, &line, *direction)
         }
@@ -266,8 +328,8 @@ pub fn fold_step(packet: &Packet, step: &Step) -> Result<Packet, FoldError> {
 
 /// Applies all steps of a program to the unfolded sheet.
 pub fn fold(program: &FoldProgram) -> Result<Packet, FoldFailure> {
-    program.steps.iter().enumerate().try_fold(Packet::unfolded(program.paper), |packet, (step, s)| {
-        fold_step(&packet, s).map_err(|error| FoldFailure { step, error })
+    program.steps.iter().enumerate().try_fold(Packet::unfolded(program.paper)?, |packet, (step, s)| {
+        fold_step(&packet, s).map_err(|error| FoldFailure::Step { step, error })
     })
 }
 
@@ -278,7 +340,9 @@ pub fn build(program: &FoldProgram) -> Result<PlaneGeometry, BuildError> {
 
 /// A crease step: the line leaves a guide on every facet it crosses.
 fn crease(packet: &Packet, line: &Line2) -> Result<Packet, FoldError> {
-    require_paper_on_both_sides(&cut(&packet.facets, line))?;
+    let pieces = cut(&packet.facets, line);
+    require_no_sliver(&packet.facets, &pieces, line)?;
+    require_paper_on_both_sides(&pieces)?;
     let guides = packet
         .facets
         .iter()
@@ -327,18 +391,21 @@ pub(crate) fn move_parts(
         Direction::Mountain => moved.chain(staying).collect(),
     };
     let mut steps = packet.steps.clone();
-    steps.push(StepRecord::Fold { line: *line });
+    steps.push(StepRecord::Fold);
     Ok(Packet { paper: packet.paper, facets, steps })
 }
 
 /// Every connection between a moving and a staying facet must lie on the
 /// fold line, or the paper would tear.
 fn check_tear(parts: &[Part], line: &Line2) -> Result<(), FoldError> {
-    let (moving, staying): (Vec<&Part>, Vec<&Part>) = parts.iter().partition(|part| part.moving);
-    for m in &moving {
-        for s in &staying {
-            if let Some(edge) = shared_edge(&m.facet.outline, &s.facet.outline)
-                && !lies_on(&m.facet, edge, line)
+    // On the sheet, where facets that share an edge touch.
+    let bounds: Vec<Bounds> = parts.iter().map(|part| Bounds::of(&part.facet.outline)).collect();
+    let (moving, staying): (Vec<usize>, Vec<usize>) = (0..parts.len()).partition(|&part| parts[part].moving);
+    for &m in &moving {
+        for &s in &staying {
+            if bounds[m].touches(&bounds[s])
+                && let Some(edge) = shared_edge(&parts[m].facet.outline, &parts[s].facet.outline)
+                && !lies_on(&parts[m].facet, edge, line)
             {
                 return Err(FoldError::WouldTear);
             }
@@ -350,13 +417,18 @@ fn check_tear(parts: &[Part], line: &Line2) -> Result<(), FoldError> {
 /// A valley fold lifts the flap, so nothing that stays may lie on top of it;
 /// a mountain fold lowers it, so nothing that stays may lie below it.
 fn check_blocked(parts: &[Part], outlines: &[ConvexPolygon], direction: Direction) -> Result<(), FoldError> {
+    let bounds: Vec<Bounds> = outlines.iter().map(Bounds::of).collect();
+    let edges: Vec<Vec<Line2>> = outlines.iter().map(edge_lines).collect();
     for m in (0..parts.len()).filter(|&m| parts[m].moving) {
         let in_the_way = parts.iter().enumerate().find(|&(s, staying)| {
             let on_its_path = match direction {
                 Direction::Valley => s > m,
                 Direction::Mountain => s < m,
             };
-            !staying.moving && on_its_path && outlines[s].overlaps(&outlines[m])
+            !staying.moving
+                && on_its_path
+                && bounds[s].overlaps(&bounds[m])
+                && overlap((&outlines[s], &edges[s]), (&outlines[m], &edges[m]))
         });
         if let Some((_, staying)) = in_the_way {
             return Err(FoldError::Blocked { by: staying.origin });

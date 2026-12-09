@@ -1,15 +1,16 @@
 # paper-flight
 
-Flies a folded plane: one rigid body, air forces per strip. Spec: [docs/flight/README.md](../../docs/flight/README.md), decisions D10 to D13. Background: [docs/research/02-aerodynamics.md](../../docs/research/02-aerodynamics.md).
+Flies a folded plane: one rigid body, air forces computed from its geometry. Spec: [docs/flight/README.md](../../docs/flight/README.md), decisions D10 to D13. Background: [docs/research/02-aerodynamics.md](../../docs/research/02-aerodynamics.md).
 
 - **Input** is `paper_fold::PlaneGeometry`. This crate uses `paper-fold` only for that type and the fixtures.
 - **No physics engine (D3).** No rendering, no windows, no clocks. A flight is a pure function of plane, throw, environment and parameters.
 - **Deterministic.** `f64`, fixed step `PHYSICS_DT`, classic RK4 (D12). The same input gives the same trajectory, bit for bit, on the same platform.
 - **Frames.** World: `+X` downrange, `+Y` up, `+Z` to the thrower's right. Body: origin at the centre of mass, axes of the plane frame. Name the frame in a variable or a comment wherever both occur in one function.
 - **Tunable numbers** live in `AeroParams` and nowhere else. Each has a comment with its meaning, unit and origin.
+- **General, not per plane type (D10, D11).** The forces follow from the geometry: a vortex lattice for attached flow, a plate model for separated flow. No formula may name a kind of plane or a part of one ("dart", "keel", "winglet"). A correction taken from a measurement is a named parameter in `AeroParams` with its source.
+- **Test on folded planes, not only on fixtures.** A change of the model is flown on every plane of the corpus (`crates/paper-fold/presets/`, `crates/paper-fold/tests/corpus/`) at several speeds before it is reported as done: no crash, finite values, energy never rises, and the flights are plausible for paper (a sheet does not stay up for half a minute).
 - **Validation before tuning (D13).** The validation table in the spec exists as tests. If the model fails a row, keep the test honest: mark it `#[ignore]` with the reason and the measured number. Do not loosen a test or tune a number to make it pass without recording that in the spec.
-- **A change of physics** shows up as a diff in the golden trajectories and is approved by a person.
-- **Out of scope until their milestone:** added mass, vortex lift, crease springs, wind.
+- **Out of scope until their milestone:** vortex lift from sharp swept edges, a flexible plane (D17 step 2), wind.
 
 ```sh
 cargo test -p paper-flight

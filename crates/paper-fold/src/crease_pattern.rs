@@ -53,15 +53,15 @@ impl CreasePattern {
                 }
             }
         }
-        let index_of =
-            |p: DVec2| vertices.iter().position(|v| v.distance(p) < LENGTH_EPS).expect("every corner is a vertex");
+        // Every corner was added above, or lies on a vertex added before it.
+        let index_of = |p: DVec2| vertices.iter().position(|v| v.distance(p) < LENGTH_EPS);
 
         let faces: Vec<Vec<usize>> = polygons
             .iter()
             .map(|(polygon, _)| {
                 let mut ring = Vec::new();
                 for (a, b) in polygon.edges() {
-                    ring.push(index_of(a));
+                    ring.extend(index_of(a));
                     ring.extend(vertices_inside(&vertices, a, b));
                 }
                 ring

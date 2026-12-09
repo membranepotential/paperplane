@@ -28,3 +28,15 @@ missing_debug_implementations = "warn"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+# The flight tests integrate thousands of seconds of flight. Without
+# optimisation they take minutes, so the physics and its vector math are
+# optimised in debug and test builds too.
+[profile.dev.package.paper-flight]
+opt-level = 3
+
+[profile.dev.package.paper-geom]
+opt-level = 3
+
+[profile.dev.package.glam]
+opt-level = 3

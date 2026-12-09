@@ -286,7 +286,7 @@ fn picture(core: &mut Core, running: &mut Running, jobs: &mut VecDeque<PictureJo
         match job.render(&running.gpu, &mut running.renderer) {
             Ok(image) => core.picture_ready(job.origin, &image),
             Err(error) => {
-                crate::report(&format!("cannot render the picture of {}: {error}", job.origin.name()));
+                crate::report(&format!("cannot render the picture of {}: {error}", job.origin.id()));
                 core.picture_failed(job.origin);
             }
         }

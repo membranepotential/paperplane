@@ -147,7 +147,7 @@ impl Pictures {
     pub(crate) fn ready(&mut self, ctx: &egui::Context, origin: Origin, image: &RgbaImage) {
         let size = [image.width() as usize, image.height() as usize];
         let pixels = egui::ColorImage::from_rgba_unmultiplied(size, image.pixels());
-        let name = format!("picture of {}", origin.name());
+        let name = format!("picture of {}", origin.id());
         let texture = ctx.load_texture(name, pixels, egui::TextureOptions::LINEAR);
         let entry = self.entry(origin);
         let rendered = [image.width(), image.height()];

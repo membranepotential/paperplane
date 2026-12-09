@@ -215,7 +215,7 @@ assert!(app.shows_text("Steps"), "the sheet shows its tabs");
 // `Headless::start` opens the program as a player gets it: in the gallery.
 let mut app = Headless::start(1280.0, 800.0);
 assert_eq!(app.step(), None);
-app.click("plane-classic-dart")?;
+app.click("plane-classic_dart")?;
 assert_eq!(app.step(), Some(Step::Fold));
 # Ok::<(), paper_app::headless::ScriptError>(())
 ```
@@ -262,7 +262,7 @@ Without --step, --plane and --program the plane gallery opens.
 Options:
   --screenshot <file.png>  Render one frame without a window, save it as PNG, and exit.
   --step <step>            Open this step: fold, shape or throw. Default: fold.
-  --plane <name>           Start with a built-in plane, such as blank-a4-sheet. Default: classic-dart.
+  --plane <name>           Start with a built-in plane, such as blank_sheet. Default: classic_dart.
   --program <file.ron>     Start with the fold program in this file.
   --planes                 List the names of the built-in planes and exit.
   --size <width>x<height>  Window size in points, each side from 1 to 8192. Default: 1280x800.
@@ -276,7 +276,7 @@ Options:
 |---|---|---|
 | `--screenshot` | `--screenshot fold.png` | Uses the headless runner. If the plane cannot be read, folded or shaped, the picture shows why, the reason goes to stderr, and the exit code is 1. |
 | `--step` | `--step throw` | A plane that cannot be thrown opens in the Shape step instead. |
-| `--plane` | `--plane blank-a4-sheet` | Names come from the presets of `paper-fold`; `--planes` lists them. The last of `--plane` and `--program` wins. |
+| `--plane` | `--plane blank_sheet` | The names are the ids of the presets of `paper-fold`, and `blank_sheet`; `--planes` lists them. The last of `--plane` and `--program` wins. |
 | `--program` | `--program crates/paper-fold/presets/classic_dart.ron` | The file format is described in the `paper-fold` README. |
 | `--size` | `--size 390x844` | In points, each side from 1 to 8192. Below 720 points wide the narrow layout opens. |
 | `--scale` | `--scale 2` | 0.5 to 4. For screenshots; a window takes the screen's ratio. A screenshot may have at most 8192 pixels a side and 4096 by 4096 pixels in all (size times scale); a larger one is refused with a message. |
@@ -331,7 +331,7 @@ Every control registers a stable name and its rectangle each frame. The headless
 |---|---|
 | `step-fold`, `step-shape`, `step-throw` | The three-step control. |
 | `plane-menu` | The plane button in the top bar, which opens the gallery. |
-| `plane-<name>` | A plane in the gallery, such as `plane-classic-dart`. |
+| `plane-<name>` | A plane in the gallery, such as `plane-classic_dart`. |
 | `view` | The 3D view. Not there in the gallery. |
 | `sheet-grip`, `sheet-body`, `tab-<name>` | The sheet of the narrow layout: grip, open body, tabs (`tab-steps`, `tab-pattern`, `tab-balance`, `tab-throw`, `tab-flight`). |
 | `undo`, `redo` | The fold screen's buttons in the top bar. |

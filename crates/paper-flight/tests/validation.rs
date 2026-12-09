@@ -11,15 +11,20 @@ use paper_fold::PlaneGeometry;
 use paper_fold::fixtures::{dart, flat_sheet, weighted_plate};
 use paper_geom::{Angle, DVec3};
 
+mod common;
+use common::energy;
+
 fn fly(plane: &PlaneGeometry, throw: ThrowParams, environment: Environment, max_time: f64) -> Trajectory {
     let model = FlightModel::new(plane).expect("fixtures can fly");
     simulate(model, throw, environment, AeroParams::default(), max_time)
+        .expect("the throws of the validation are valid")
 }
 
 /// Standard air in a hall large enough that nothing but the floor ends a
 /// flight from `release_height` within the test's time.
 fn open_air() -> Environment {
-    Environment { hall: Hall { length: 10_000.0, width: 10_000.0, height: 1_000.0 }, ..Environment::default() }
+    let hall = Hall { length: 10_000.0, width: 10_000.0, height: 1_000.0, throw_line: 100.0 };
+    Environment { hall, ..Environment::default() }
 }
 
 fn throw(speed: f64, elevation: f64, pitch_offset: f64, release_height: f64) -> ThrowParams {
@@ -39,12 +44,6 @@ fn time_of(trajectory: &Trajectory, index: usize) -> f64 {
 /// Samples from `from` seconds on, with their time.
 fn after(trajectory: &Trajectory, from: f64) -> impl Iterator<Item = (f64, &RigidState)> {
     trajectory.samples.iter().enumerate().map(|(i, s)| (time_of(trajectory, i), s)).filter(move |(t, _)| *t >= from)
-}
-
-fn energy(model: &FlightModel, gravity: f64, state: &RigidState) -> f64 {
-    let omega = state.angular_velocity;
-    model.mass() * (0.5 * state.velocity.length_squared() + gravity * state.position.y)
-        + 0.5 * omega.dot(model.inertia() * omega)
 }
 
 #[test]
@@ -70,9 +69,12 @@ fn a_flat_sheet_falling_face_down_reaches_the_terminal_speed() {
     let plane = flat_sheet();
     let environment = open_air();
     let trajectory = fly(&plane, throw(0.0, 0.0, 0.0, 20.0), environment, 4.0);
-    let params = AeroParams::default();
-    let area = plane.paper().size.area();
-    let expected = (2.0 * plane.mass() * environment.gravity / (environment.air_density * area * params.c90)).sqrt();
+    let size = plane.paper().size;
+    let area = size.area();
+    // The force coefficient of a rectangular plate across the flow (ESDU).
+    let aspect = size.width / size.height;
+    let coefficient = 1.11 + 0.02 * (aspect + 1.0 / aspect);
+    let expected = (2.0 * plane.mass() * environment.gravity / (environment.air_density * area * coefficient)).sqrt();
     let last = trajectory.samples.last().unwrap();
     let measured = -last.velocity.y;
     let tilt = (last.orientation * DVec3::Y).angle_between(DVec3::Y);
@@ -115,7 +117,7 @@ fn without_wind_the_mechanical_energy_never_increases() {
     for (name, plane, throw) in cases {
         let model = FlightModel::new(&plane).unwrap();
         let trajectory = fly(&plane, throw, environment, 10.0);
-        let energies: Vec<f64> = trajectory.samples.iter().map(|s| energy(&model, environment.gravity, s)).collect();
+        let energies: Vec<f64> = trajectory.samples.iter().map(|s| energy(&model, &environment, s)).collect();
         let largest_rise = energies.windows(2).map(|pair| pair[1] - pair[0]).fold(f64::NEG_INFINITY, f64::max);
         let relative = largest_rise / energies[0];
         eprintln!("energy, {name}: largest rise in one step {relative:.1e} of the initial energy");
@@ -167,9 +169,10 @@ fn the_phugoid_period_matches_lanchester() {
 }
 
 #[test]
-#[ignore = "known model limit: λ = clamp(4ℓ, 0, 1) pins the centre of pressure at the quarter chord below \
-            α ≈ 6.5°, so a plate trimmed there has no pitch stiffness below its trim and its angle of attack \
-            swings with the phugoid (5° to 8°); the period comes out about 24 % long (1.56 s against 1.26 s)"]
+#[ignore = "known model limit: this plate is balanced at 0.245 chords ahead of mid-chord, almost at the point \
+            where the lift of the lattice acts on a wing of aspect ratio 3. It has little pitch stiffness, so its \
+            angle of attack swings with the phugoid, which Lanchester's formula excludes; the period comes out \
+            38 % long (2.05 s against 1.49 s at 3.29 m/s)"]
 fn the_phugoid_period_matches_lanchester_for_a_glider_trimmed_near_the_quarter_chord() {
     let ratio = phugoid_ratio(&weighted_plate(12));
     assert!((ratio - 1.0).abs() < 0.10, "period is {ratio:.2} times Lanchester's");
@@ -186,13 +189,19 @@ fn a_plain_glider_has_a_glide_ratio_between_3_and_8() {
     assert!((3.0..=8.0).contains(&ratio));
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// How a plate flies once the release has died away.
+#[derive(Debug, PartialEq)]
 enum Mode {
+    /// It keeps turning over in pitch.
     Tumbling,
+    /// It swings in pitch by more than 5 rad/s without turning over.
+    Unsteady,
+    /// Steady, on a path flatter than 30°.
     Gliding,
+    /// Steady, on a path steeper than 60°.
     Diving,
-    /// Neither: unsteady, bounding, or falling steeply without rotating.
-    Other,
+    /// Steady, on a path in between.
+    Sinking,
 }
 
 /// Drops the weighted plate with `folds` folds and classifies its flight
@@ -202,35 +211,58 @@ fn flight_mode(folds: u32) -> Mode {
     let samples: Vec<&RigidState> = after(&trajectory, 5.0).map(|(_, s)| s).collect();
     let dt = trajectory.sample_interval;
     let pitch_turns = samples.iter().map(|s| s.angular_velocity.z * dt).sum::<f64>().abs() / (2.0 * PI);
+    let swing = samples.iter().map(|s| s.angular_velocity.z.abs()).fold(0.0, f64::max);
     let (first, last) = (samples[0].position, samples[samples.len() - 1].position);
     let descent = (first.y - last.y).atan2((last - first).with_y(0.0).length()).to_degrees();
-    let mode = if pitch_turns > 1.0 {
+    let mode = if pitch_turns > 3.0 {
         Mode::Tumbling
+    } else if swing > 5.0 {
+        Mode::Unsteady
     } else if descent < 30.0 {
         Mode::Gliding
     } else if descent > 60.0 {
         Mode::Diving
     } else {
-        Mode::Other
+        Mode::Sinking
     };
     let centre_of_mass = FlightModel::new(&weighted_plate(folds)).unwrap().center_of_mass().x / 0.05;
     eprintln!(
-        "plate, {folds} folds, centre of mass {centre_of_mass:.3} chords ahead of mid-chord: \
-         {mode:?}, {pitch_turns:.1} pitch turns, descent {descent:.1}°"
+        "plate, {folds} folds, centre of mass {centre_of_mass:.3} chords ahead of mid-chord: {mode:?}, \
+         {pitch_turns:.1} pitch turns, pitch rate up to {swing:.1} rad/s, descent {descent:.1}°"
     );
     mode
 }
 
 // Li et al. (2022): tumbling at 0 and 0.08, bounding at 0.14, gliding at 0.24,
-// diving at 0.31. The plate with 2 folds has its centre of mass at 0.075, with
-// 12 folds at 0.245, with 24 folds at 0.318.
+// diving at 0.31, in chords ahead of mid-chord. The plate without folds has
+// its centre of mass at 0, with 2 folds at 0.075, with 3 at 0.104, with 4 at
+// 0.129, with 12 at 0.245, with 24 at 0.318.
 
 #[test]
-#[ignore = "known model limit: the quasi-steady strip model has no added mass and no lift from rotation, so \
-            rotation is only ever damped. A plate balanced near mid-chord settles into a steady fall at the angle \
-            where ℓ(α) meets the centre of mass (56° for 2 folds, 90° for none) instead of tumbling"]
+fn a_plate_balanced_at_mid_chord_tumbles() {
+    assert_eq!(flight_mode(0), Mode::Tumbling);
+}
+
+#[test]
+#[ignore = "known model limit: the modes follow each other in the measured order, but the borders lie closer to \
+            mid-chord than Li et al. measured. At 0.075 the plate swings (pitch rate up to 25 rad/s, descent \
+            84°, 1.2 turns in 10 s) instead of tumbling; it tumbles at 0. Li's plates are two-dimensional and \
+            fall in water; this plate has an aspect ratio of 3 and a plate coefficient of 1.18 instead of 1.9"]
 fn a_plate_balanced_near_mid_chord_tumbles() {
     assert_eq!(flight_mode(2), Mode::Tumbling);
+}
+
+#[test]
+fn a_plate_balanced_between_tumbling_and_gliding_flies_unsteadily() {
+    assert_eq!(flight_mode(3), Mode::Unsteady);
+}
+
+#[test]
+#[ignore = "known model limit, see `a_plate_balanced_near_mid_chord_tumbles`: at 0.129 the plate already \
+            glides steadily (descent 16°), while Li et al. report bounding flight at 0.14. Unsteady flight \
+            appears at 0.104"]
+fn a_plate_balanced_at_0_14_flies_unsteadily() {
+    assert_eq!(flight_mode(4), Mode::Unsteady);
 }
 
 #[test]

@@ -1,7 +1,6 @@
-// Known defect: two strips folded in from opposite sides, the second lying on
-// the first. Opened to 90° together they stand 70 mm apart and do not touch,
-// but each is checked against the other as if that stayed flat. Correct:
-// builds. Paper: A4, 80 g/m², portrait.
+// Two strips folded in from opposite sides, the second lying on the first.
+// Opened to 90° together they stand 70 mm apart and do not touch, so the
+// plane builds. Paper: A4, 80 g/m², portrait.
 (
     paper: (
         size: (width: 0.21, height: 0.297),

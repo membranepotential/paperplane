@@ -1,19 +1,18 @@
 //! The fold program corpus: every preset and every program in
 //! `tests/corpus/` runs through `parse_program`, `fold` and `shape`, and is
-//! checked against its entry in `tests/corpus/manifest.ron`.
-//!
-//! An entry with a `defect` names a known defect of the engine that makes
-//! the program fail its (correct) expectation today. Such entries are
-//! reported as known failures and do not fail the test. Once the defect is
-//! fixed and the program meets its expectation, the test fails until the
-//! `defect` field is removed, so the manifest stays true.
+//! checked against its entry in `tests/corpus/manifest.ron`. A program must
+//! never make the engine panic; one that cannot be built must be refused
+//! with the error its entry names.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use paper_fold::{FoldError, FoldProgram, PlaneGeometry, ShapeError, Step, fold, parse_program, shape};
+use paper_fold::{
+    FoldError, FoldFailure, FoldProgram, PaperError, ParseError, PlaneGeometry, ProgramError, ShapeError, Step, fold,
+    parse_program, shape,
+};
 use paper_geom::DVec3;
 use serde::Deserialize;
 
@@ -31,12 +30,9 @@ struct Entry {
     file: String,
     about: String,
     expect: Expectation,
-    #[serde(default)]
-    defect: Option<Defect>,
 }
 
-/// What a program must do. For a program that hits a known defect, this is
-/// the correct behaviour, not today's.
+/// What a program must do.
 #[derive(Debug, Clone, Deserialize)]
 enum Expectation {
     /// Folds and shapes without error.
@@ -50,31 +46,57 @@ enum Expectation {
         /// range of fractions of the plane's length from the nose.
         centre_of_mass: (f64, f64),
     },
+    /// The text is refused when it is read, before anything is folded.
+    ParseFails(ExpectedParseError),
     /// The fold refuses the step at this position.
     FoldFails { step: usize, error: ExpectedFoldError },
     /// The program folds, but the shape is refused.
     ShapeFails(ExpectedShapeError),
 }
 
-/// Known defects of the engine (2026-12), each fixed in its own workstream.
+/// What [`parse_program`] finds wrong with a text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-enum Defect {
-    /// Opening two folds at once is refused as a collision although the
-    /// opened flaps do not touch: each flap is checked against the other one
-    /// as if that stayed in place.
-    HingesCollideWithEachOther,
-    /// A bend is never checked for collisions, so it can pass through paper.
-    BendNotChecked,
-    /// A fold whose crease no later fold crosses is refused as locked when
-    /// a later fold moved its flap together with the paper it hinges on.
-    FalseLock,
-    /// `EdgeOnto` picks one of the two bisectors from the order of the two
-    /// moving points, so the same edge in the other order folds elsewhere.
-    EdgeOntoPointOrder,
-    /// A fold line along the packet's outline is refused as
-    /// `LineMissesPaper`, even when the chosen flaps lie on one side of it
-    /// and the rest on the other, as when a fold is opened again.
-    FoldAlongOutline,
+enum ExpectedParseError {
+    /// Not RON, not of the shape of a fold program, or a number that its
+    /// type refuses, such as a paper weight below zero.
+    Syntax,
+    PaperSize,
+    PaperWeight,
+    PaperThickness,
+    TooLong,
+    /// A point of the step's line lies off the sheet or is not finite.
+    Step {
+        step: usize,
+    },
+    HingeAngle {
+        step: usize,
+    },
+    Bend {
+        bend: usize,
+    },
+    BendAngle {
+        bend: usize,
+    },
+    Orientation,
+}
+
+impl From<&ParseError> for ExpectedParseError {
+    fn from(error: &ParseError) -> Self {
+        match *error {
+            ParseError::Syntax(_) => ExpectedParseError::Syntax,
+            ParseError::Invalid(ProgramError::Paper(PaperError::Size { .. })) => ExpectedParseError::PaperSize,
+            ParseError::Invalid(ProgramError::Paper(PaperError::Grammage { .. })) => ExpectedParseError::PaperWeight,
+            ParseError::Invalid(ProgramError::Paper(PaperError::Thickness { .. })) => {
+                ExpectedParseError::PaperThickness
+            }
+            ParseError::Invalid(ProgramError::TooLong { .. }) => ExpectedParseError::TooLong,
+            ParseError::Invalid(ProgramError::Step { step, .. }) => ExpectedParseError::Step { step },
+            ParseError::Invalid(ProgramError::HingeAngle { step }) => ExpectedParseError::HingeAngle { step },
+            ParseError::Invalid(ProgramError::Bend { bend, .. }) => ExpectedParseError::Bend { bend },
+            ParseError::Invalid(ProgramError::BendAngle { bend }) => ExpectedParseError::BendAngle { bend },
+            ParseError::Invalid(ProgramError::Orientation(_)) => ExpectedParseError::Orientation,
+        }
+    }
 }
 
 /// Mirrors [`FoldError`], which has no `Deserialize`.
@@ -82,6 +104,7 @@ enum Defect {
 enum ExpectedFoldError {
     LineUndefined,
     LineMissesPaper,
+    Sliver,
     NoSuchFlap { index: usize },
     NoFlapChosen,
     WouldTear,
@@ -94,6 +117,7 @@ impl From<ExpectedFoldError> for FoldError {
         match error {
             ExpectedFoldError::LineUndefined => FoldError::LineUndefined,
             ExpectedFoldError::LineMissesPaper => FoldError::LineMissesPaper,
+            ExpectedFoldError::Sliver => FoldError::Sliver,
             ExpectedFoldError::NoSuchFlap { index } => FoldError::NoSuchFlap { index },
             ExpectedFoldError::NoFlapChosen => FoldError::NoFlapChosen,
             ExpectedFoldError::WouldTear => FoldError::WouldTear,
@@ -110,7 +134,9 @@ enum ExpectedShapeError {
     DuplicateHinge { step: usize },
     HingeAngleOutOfRange { step: usize },
     Locked { step: usize },
+    LaidFlat { step: usize },
     Collides { step: usize },
+    BendCollides { bend: usize },
     Bend { bend: usize, error: ExpectedFoldError },
     BendAngleOutOfRange { bend: usize },
     BendCrosses { bend: usize },
@@ -124,7 +150,9 @@ impl From<ExpectedShapeError> for ShapeError {
             ExpectedShapeError::DuplicateHinge { step } => ShapeError::DuplicateHinge { step },
             ExpectedShapeError::HingeAngleOutOfRange { step } => ShapeError::HingeAngleOutOfRange { step },
             ExpectedShapeError::Locked { step } => ShapeError::Locked { step },
+            ExpectedShapeError::LaidFlat { step } => ShapeError::LaidFlat { step },
             ExpectedShapeError::Collides { step } => ShapeError::Collides { step },
+            ExpectedShapeError::BendCollides { bend } => ShapeError::BendCollides { bend },
             ExpectedShapeError::Bend { bend, error } => ShapeError::Bend { bend, error: error.into() },
             ExpectedShapeError::BendAngleOutOfRange { bend } => ShapeError::BendAngleOutOfRange { bend },
             ExpectedShapeError::BendCrosses { bend } => ShapeError::BendCrosses { bend },
@@ -193,15 +221,9 @@ fn every_program_meets_its_expectation() {
     println!("{:<52} result", "program");
     for (entry, outcome) in entries.iter().zip(outcomes) {
         let outcome = outcome.unwrap_or_else(|| Err(format!("did not finish within {} s", TIME_BUDGET.as_secs())));
-        let line = match (outcome, entry.defect) {
-            (Ok(()), None) => "ok".to_string(),
-            (Err(why), None) => {
-                problems.push(format!("{}: {why}", entry.file));
-                format!("FAILED: {why}")
-            }
-            (Err(why), Some(defect)) => format!("known failure ({defect:?}): {why}"),
-            (Ok(()), Some(defect)) => {
-                let why = format!("meets its expectation, so {defect:?} no longer shows: remove the defect field");
+        let line = match outcome {
+            Ok(()) => "ok".to_string(),
+            Err(why) => {
                 problems.push(format!("{}: {why}", entry.file));
                 format!("FAILED: {why}")
             }
@@ -214,12 +236,23 @@ fn every_program_meets_its_expectation() {
 /// Runs one program and compares it with its expectation.
 fn check(path: &Path, expect: &Expectation) -> Result<(), String> {
     let text = std::fs::read_to_string(path).map_err(|error| format!("cannot read: {error}"))?;
-    let program = parse_program(&text).map_err(|error| format!("does not parse: {error}"))?;
+    let parsed = parse_program(&text);
+    if let Expectation::ParseFails(expected) = expect {
+        return match parsed {
+            Ok(_) => Err(format!("parses, but should be refused with {expected:?}")),
+            Err(error) if ExpectedParseError::from(&error) == *expected => Ok(()),
+            Err(error) => Err(format!("refused with \"{error}\", expected {expected:?}")),
+        };
+    }
+    let program = parsed.map_err(|error| format!("does not parse: {error}"))?;
     let folded = fold(&program);
     match expect {
+        Expectation::ParseFails(_) => Ok(()),
         Expectation::FoldFails { step, error } => match folded {
             Ok(_) => Err(format!("folds, but step {step} should fail with {error:?}")),
-            Err(failure) if failure.step == *step && failure.error == FoldError::from(*error) => Ok(()),
+            Err(FoldFailure::Step { step: at, error: actual }) if at == *step && actual == FoldError::from(*error) => {
+                Ok(())
+            }
             Err(failure) => Err(format!("{failure:?}, expected step {step} to fail with {error:?}")),
         },
         Expectation::ShapeFails(error) => {
@@ -299,13 +332,13 @@ fn centre_of_mass_from_nose(plane: &PlaneGeometry) -> f64 {
 /// mirror images. The tilt catches a bend on one wing that moves too little
 /// paper to shift the mean position.
 fn is_mirror_symmetric(plane: &PlaneGeometry) -> bool {
-    /// Mean positions may differ by this much: the hinges turn about the
-    /// bottom of the stack, so the layers of the two wings sit a little
-    /// apart.
-    const POSITION_TOLERANCE: f64 = 1e-3;
+    /// Mean positions may differ by this much. A packet that is folded the
+    /// same way on both sides is stacked the same way on both sides; what is
+    /// left comes from coordinates in the program files, which are rounded.
+    const POSITION_TOLERANCE: f64 = 1e-4;
     /// The halves' areas, and each entry of their tilt sums, may differ by
     /// this fraction of the halves' area.
-    const AREA_TOLERANCE: f64 = 0.005;
+    const AREA_TOLERANCE: f64 = 1e-4;
     /// The band around the middle plane is at least this wide on each side.
     const MIN_BAND: f64 = 3e-3;
 

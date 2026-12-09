@@ -17,7 +17,7 @@ Without --step, --plane and --program the plane gallery opens.
 Options:
   --screenshot <file.png>  Render one frame without a window, save it as PNG, and exit.
   --step <step>            Open this step: fold, shape or throw. Default: fold.
-  --plane <name>           Start with a built-in plane, such as blank-a4-sheet. Default: classic-dart.
+  --plane <name>           Start with a built-in plane, such as blank_sheet. Default: classic_dart.
   --program <file.ron>     Start with the fold program in this file.
   --planes                 List the names of the built-in planes and exit.
   --size <width>x<height>  Window size in points, each side from 1 to 8192. Default: 1280x800.
@@ -106,7 +106,7 @@ pub struct Started {
 
 /// `paperplane --planes`: one built-in plane per line.
 pub fn planes() -> String {
-    Origin::all().map(|origin| format!("{}\t{}\n", origin.name(), text::origin_name(origin))).collect()
+    Origin::all().map(|origin| format!("{}\t{}\n", origin.id(), text::origin_name(origin))).collect()
 }
 
 /// Reads the arguments after the program's name, as `std::env::args_os`
@@ -144,7 +144,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, CliErr
             }
             "--plane" => {
                 let name = value("--plane")?;
-                let origin = Origin::from_name(&name).ok_or(CliError::BadValue {
+                let origin = Origin::from_id(&name).ok_or(CliError::BadValue {
                     option: "--plane",
                     value: name,
                     expected: "a built-in plane (paperplane --planes lists them)",
@@ -229,9 +229,8 @@ mod tests {
 
     #[test]
     fn every_option_is_read() {
-        let command = parse(args(
-            "--screenshot a.png --step throw --plane blank-a4-sheet --size 390x844 --scale 3 --touch --sheet",
-        ));
+        let command =
+            parse(args("--screenshot a.png --step throw --plane blank_sheet --size 390x844 --scale 3 --touch --sheet"));
         let expected = Options {
             screenshot: Some("a.png".into()),
             step: Some(Step::Throw),
@@ -243,7 +242,7 @@ mod tests {
         };
         assert_eq!(command, Ok(Command::Run(expected)));
         assert_eq!(parse(args("")), Ok(Command::Run(Options::default())));
-        let Ok(Command::Run(options)) = parse(args("--plane classic-dart --program my.ron")) else { panic!() };
+        let Ok(Command::Run(options)) = parse(args("--plane classic_dart --program my.ron")) else { panic!() };
         assert_eq!(options.plane, Some(StartPlane::File("my.ron".into())), "the last plane option wins");
         assert_eq!(parse(args("--planes")), Ok(Command::Planes));
     }
@@ -256,10 +255,10 @@ mod tests {
         };
         assert_eq!(step(""), None);
         assert_eq!(step("--size 390x844 --touch"), None);
-        assert_eq!(step("--plane blank-a4-sheet"), Some(Step::Fold));
+        assert_eq!(step("--plane blank_sheet"), Some(Step::Fold));
         assert_eq!(step("--step shape"), Some(Step::Shape));
         assert_eq!(step("--step throw"), Some(Step::Throw));
-        assert_eq!(step("--step throw --plane blank-a4-sheet"), Some(Step::Throw), "a flat sheet can be thrown");
+        assert_eq!(step("--step throw --plane blank_sheet"), Some(Step::Throw), "a flat sheet can be thrown");
     }
 
     #[test]

@@ -2,8 +2,8 @@
 //! heights, the plane frame, and the FOLD export.
 
 use paper_fold::{
-    Bend, Direction, FlapChoice, FoldError, FoldProgram, HingeAngle, LineSpec, Packet, Paper, PaperSide, Preset, Shape,
-    ShapeError, Step, fixtures, fold, shape,
+    Bend, Direction, FlapChoice, FoldError, FoldProgram, HingeAngle, LineSpec, Orientation, Packet, Paper, PaperPoint,
+    PaperSide, PlaneGeometry, Preset, Shape, ShapeError, Step, Up, fixtures, fold, shape,
 };
 use paper_geom::{Angle, DVec2, DVec3};
 
@@ -58,7 +58,7 @@ fn opening_a_fold_fully_lays_the_sheet_flat_again() {
 
 #[test]
 fn the_default_orientation_matches_the_flat_sheet_fixture() {
-    let plane = shape(&Packet::unfolded(Paper::A4_80), &Shape::default()).unwrap();
+    let plane = shape(&Packet::unfolded(Paper::A4_80).unwrap(), &Shape::default()).unwrap();
     let fixture = fixtures::flat_sheet();
     let (ours, theirs) = (&plane.panels()[0], &fixture.panels()[0]);
     assert!(ours.normal().distance(theirs.normal()) < 1e-12);
@@ -71,17 +71,20 @@ fn the_default_orientation_matches_the_flat_sheet_fixture() {
 
 #[test]
 fn layers_stack_where_they_overlap() {
-    // A strip along the bottom, then the sheet folded in half over it: the
-    // outer layer lies on three layers over the strips and on one elsewhere.
+    // A strip along the bottom, then the sheet folded in half over it: four
+    // layers where the strips lie, two elsewhere. Each facet is one flat
+    // panel: the two halves lie outside, with the strips between them.
     let strip = valley(free(0.0, 0.05, 180.0));
     let packet = folded(vec![strip, half()]);
     let plane = shape(&packet, &Shape::default()).unwrap();
-    let mut ranks: Vec<u32> = plane.panels().iter().map(|p| p.stack_rank()).collect();
-    ranks.sort();
-    assert_eq!(ranks, [0, 1, 1, 2, 3]);
     let t = Paper::A4_80.thickness.metres();
-    let top = plane.panels().iter().find(|p| p.stack_rank() == 3).unwrap();
-    assert!((top.centroid().y - 3.5 * t).abs() < 1e-12);
+    // Rank and height above the middle plane of the packet, in thicknesses.
+    let mut layers: Vec<(u32, f64)> =
+        plane.panels().iter().map(|p| (p.stack_rank(), (p.centroid().y / t * 2.0).round() / 2.0)).collect();
+    layers.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    assert_eq!(layers, [(0, -1.5), (1, -0.5), (2, 0.5), (3, 1.5)]);
+    let off_half_steps = |p: &paper_fold::Panel| (p.centroid().y / t * 2.0 - (p.centroid().y / t * 2.0).round()).abs();
+    assert!(plane.panels().iter().all(|p| off_half_steps(p) < 1e-9));
 }
 
 #[test]
@@ -95,13 +98,168 @@ fn a_fold_locked_by_a_later_fold_does_not_open() {
 }
 
 #[test]
-fn a_flap_under_other_paper_does_not_open() {
-    // A strip folded up along the bottom, then the top folded down over it.
+fn a_fold_opens_when_no_later_fold_crosses_its_crease() {
+    // The top left corner folded down, then the left half folded behind
+    // the right. The corner's crease moves with the left half and stays a
+    // straight line, so the corner still opens, away from the packet.
+    let corner = valley(free(0.0, 0.25, 45.0));
+    let behind = Step::Fold { line: free(W / 2.0, 0.0, 90.0), direction: Direction::Mountain, flaps: FlapChoice::All };
+    let packet = folded(vec![corner.clone(), behind]);
+    assert!(shape(&packet, &hinges(vec![open(0, 90.0)])).is_ok());
+    assert!(shape(&packet, &hinges(vec![open(0, 0.0), open(1, 0.0)])).is_ok());
+    // Folded in front instead, the corner lies between the two halves.
+    let packet = folded(vec![corner, half()]);
+    assert_eq!(shape(&packet, &hinges(vec![open(0, 90.0)])), Err(ShapeError::Collides { step: 0 }));
+    assert!(shape(&packet, &hinges(vec![open(0, 90.0), open(1, 0.0)])).is_ok());
+}
+
+#[test]
+fn a_fold_laid_flat_again_has_no_hinge() {
+    // A strip folded up along the bottom and folded back along the same line.
+    let strip = valley(free(0.0, 0.1, 180.0));
+    let back = Step::Fold { line: free(0.0, 0.1, 0.0), direction: Direction::Valley, flaps: FlapChoice::Only(vec![0]) };
+    let packet = folded(vec![strip, back]);
+    assert_eq!(packet.facets().iter().map(|f| f.packet_outline().area()).sum::<f64>(), Paper::A4_80.size.area());
+    assert_eq!(shape(&packet, &hinges(vec![open(0, 90.0)])), Err(ShapeError::LaidFlat { step: 0 }));
+    assert_eq!(shape(&packet, &hinges(vec![open(1, 90.0)])), Err(ShapeError::LaidFlat { step: 1 }));
+}
+
+#[test]
+fn a_flap_whose_crease_is_covered_does_not_open() {
+    // A strip folded up along the bottom, then the top folded down over the
+    // strip and its crease.
+    let strip = valley(free(0.0, 0.05, 180.0));
+    let top = valley(free(0.0, 0.16, 0.0));
+    let packet = folded(vec![strip, top]);
+    for degrees in [0.0, 90.0, 179.0] {
+        assert_eq!(shape(&packet, &hinges(vec![open(0, degrees)])), Err(ShapeError::Collides { step: 0 }));
+    }
+    assert!(shape(&packet, &hinges(vec![open(1, 90.0)])).is_ok());
+    // With the top out of the way, the strip opens.
+    assert!(shape(&packet, &hinges(vec![open(0, 90.0), open(1, 90.0)])).is_ok());
+    assert!(shape(&packet, &hinges(vec![open(0, 0.0), open(1, 0.0)])).is_ok());
+}
+
+#[test]
+fn flaps_that_end_up_apart_open_together() {
+    // A strip folded up along the bottom, then the top folded down onto the
+    // strip's far end. The top does not reach the strip's crease.
     let strip = valley(free(0.0, 0.1, 180.0));
     let top = valley(free(0.0, 0.22, 0.0));
     let packet = folded(vec![strip, top]);
+    for degrees in [0.0, 90.0] {
+        assert!(shape(&packet, &hinges(vec![open(0, degrees), open(1, degrees)])).is_ok(), "both at {degrees}°");
+    }
+    assert!(shape(&packet, &hinges(vec![open(1, 90.0)])).is_ok());
+    // Standing at a right angle, the strip is clear of the top. The check
+    // looks at the finished shape, not at the way there.
+    assert!(shape(&packet, &hinges(vec![open(0, 90.0)])).is_ok());
+    // Lifted by a tenth of a degree, the strip cuts through the top lying
+    // on it, 57 mm from the crease.
+    assert_eq!(shape(&packet, &hinges(vec![open(0, 179.9)])), Err(ShapeError::Collides { step: 0 }));
+}
+
+#[test]
+fn two_opened_flaps_must_not_cross() {
+    // Two strips of 70 mm folded in from the left and from the right. The
+    // right one lies on the left one.
+    let left = valley(free(0.07, 0.0, 90.0));
+    let right = valley(free(0.14, 0.0, 270.0));
+    let packet = folded(vec![left, right]);
+    let both = |lower: f64, upper: f64| shape(&packet, &hinges(vec![open(0, lower), open(1, upper)]));
+    // Upright, they stand 70 mm apart.
+    assert!(both(90.0, 90.0).is_ok());
+    // The lower strip leans toward the upper one and ends 9 mm before it.
+    assert!(both(150.0, 90.0).is_ok());
+    // Each lifted by 30°, they cross like scissors.
+    assert!(matches!(both(150.0, 150.0), Err(ShapeError::Collides { .. })));
+    // The lower strip cannot lift while the upper one lies on it.
     assert_eq!(shape(&packet, &hinges(vec![open(0, 90.0)])), Err(ShapeError::Collides { step: 0 }));
     assert!(shape(&packet, &hinges(vec![open(1, 90.0)])).is_ok());
+}
+
+/// True if the plane is the unfolded sheet again: any two corners are as far
+/// apart in space as on the paper, up to the height of a stack of layers.
+fn is_the_flat_sheet(plane: &PlaneGeometry) -> bool {
+    let corners: Vec<(DVec3, DVec2)> = plane
+        .panels()
+        .iter()
+        .flat_map(|panel| panel.outline().iter().copied().zip(panel.paper_points().iter().copied()))
+        .collect();
+    let stack = 8.0 * plane.paper().thickness.metres();
+    corners.iter().all(|(p, on_paper)| {
+        corners.iter().all(|(q, other)| (p.distance(*q) - on_paper.distance(*other)).abs() < stack)
+    })
+}
+
+#[test]
+fn opening_every_fold_gives_the_flat_sheet_again() {
+    // Folded in half, then one wing folded to each side: the wing of the
+    // upper half opens inside the centre fold.
+    let upper_wing =
+        Step::Fold { line: free(0.13, 0.0, 270.0), direction: Direction::Valley, flaps: FlapChoice::Only(vec![0]) };
+    let lower_wing =
+        Step::Fold { line: free(0.13, 0.0, 270.0), direction: Direction::Mountain, flaps: FlapChoice::All };
+    let packet = folded(vec![half(), upper_wing, lower_wing]);
+    assert_eq!(packet.facets().len(), 4);
+    let flat = shape(&packet, &hinges(vec![open(0, 0.0), open(1, 0.0), open(2, 0.0)])).unwrap();
+    assert!(is_the_flat_sheet(&flat));
+    // The wings alone: a strip of four layers with a wing on each side.
+    let wings = shape(&packet, &hinges(vec![open(1, 0.0), open(2, 0.0)])).unwrap();
+    assert!(!is_the_flat_sheet(&wings));
+    // Pressed flat is the same as not opened.
+    let pressed = shape(&packet, &hinges(vec![open(0, 180.0), open(1, 180.0), open(2, 180.0)])).unwrap();
+    assert_eq!(pressed, shape(&packet, &Shape::default()).unwrap());
+
+    // A corner folded in before the fold in half opens inside it too.
+    let corner = valley(free(0.0, 0.25, 45.0));
+    let behind = Step::Fold { line: free(W / 2.0, 0.0, 90.0), direction: Direction::Mountain, flaps: FlapChoice::All };
+    let packet = folded(vec![corner, behind]);
+    assert!(is_the_flat_sheet(&shape(&packet, &hinges(vec![open(0, 0.0), open(1, 0.0)])).unwrap()));
+}
+
+#[test]
+fn up_says_which_side_of_the_packet_faces_up() {
+    // The unfolded sheet, the nose at the middle of its top edge.
+    let sheet = Packet::unfolded(Paper::A4_80).unwrap();
+    let at = |x: f64, y: f64| PaperPoint(DVec2::new(x, y));
+    let framed = |up: Up| {
+        let orientation = Orientation { axis: LineSpec::Through(at(W / 2.0, 0.0), at(W / 2.0, 0.297)), up };
+        shape(&sheet, &Shape { orientation, ..Shape::default() }).unwrap()
+    };
+    // Where the top left corner of the sheet lies in the plane frame, and
+    // the direction in which the front of the sheet faces.
+    let seen = |up: Up| {
+        let plane = framed(up);
+        let panel = &plane.panels()[0];
+        let corner = panel.paper_points().iter().position(|p| p.distance(DVec2::new(0.0, 0.297)) < 1e-12).unwrap();
+        let front = if panel.facing() == PaperSide::Front { panel.normal() } else { -panel.normal() };
+        (panel.outline()[corner], front)
+    };
+    let close = |(corner, front): (DVec3, DVec3), expected_corner: DVec3, expected_front: DVec3| {
+        corner.distance(expected_corner) < 1e-9 && front.distance(expected_front) < 1e-9
+    };
+    // `+x` is the nose, `+y` is up, `+z` is the right wing. The origin is
+    // the tail end of the axis.
+    let half = W / 2.0;
+    assert!(close(seen(Up::TowardViewer), DVec3::new(0.297, 0.0, -half), DVec3::Y), "{:?}", seen(Up::TowardViewer));
+    // Seen from below, left and right change places.
+    assert!(close(seen(Up::AwayFromViewer), DVec3::new(0.297, 0.0, half), -DVec3::Y), "{:?}", seen(Up::AwayFromViewer));
+    // The sheet stands on edge like a keel, its left edge up.
+    assert!(close(seen(Up::LeftOfAxis), DVec3::new(0.297, half, 0.0), DVec3::Z), "{:?}", seen(Up::LeftOfAxis));
+    assert!(close(seen(Up::RightOfAxis), DVec3::new(0.297, -half, 0.0), -DVec3::Z), "{:?}", seen(Up::RightOfAxis));
+}
+
+#[test]
+fn a_valley_flap_rises_and_a_mountain_flap_drops() {
+    let behind = Step::Fold { line: free(W / 2.0, 0.0, 90.0), direction: Direction::Mountain, flaps: FlapChoice::All };
+    for (step, sign) in [(half(), 1.0), (behind, -1.0)] {
+        let plane = shape(&folded(vec![step]), &hinges(vec![open(0, 90.0)])).unwrap();
+        // Up is toward the viewer. The flap stands 105 mm high or deep.
+        let heights = plane.panels().iter().flat_map(|p| p.outline()).map(|c| c.y * sign);
+        let (lowest, highest) = heights.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), y| (lo.min(y), hi.max(y)));
+        assert!((highest - W / 2.0).abs() < 1e-3 && lowest > -1e-3, "{lowest} to {highest}");
+    }
 }
 
 #[test]
@@ -125,7 +283,7 @@ fn bend(line: LineSpec, degrees: f64) -> Bend {
 fn a_bend_tilts_the_edge() {
     // The strip below y = 0.02 is bent up by 10°.
     let strip = Shape { bends: vec![bend(free(0.0, 0.02, 180.0), 10.0)], ..Shape::default() };
-    let plane = shape(&Packet::unfolded(Paper::A4_80), &strip).unwrap();
+    let plane = shape(&Packet::unfolded(Paper::A4_80).unwrap(), &strip).unwrap();
     assert_eq!(plane.panels().len(), 2);
     let tilts: Vec<f64> = plane.panels().iter().map(|p| p.normal().angle_between(DVec3::Y).to_degrees()).collect();
     assert!(tilts.iter().any(|t| t.abs() < 1e-9) && tilts.iter().any(|t| (t - 10.0).abs() < 1e-9));
@@ -150,6 +308,36 @@ fn bends_are_checked() {
     assert_eq!(shape(&packet, &outside), Err(ShapeError::Bend { bend: 0, error: FoldError::LineMissesPaper }));
     let too_far = with(bend(edges, -5.0));
     assert_eq!(shape(&packet, &too_far), Err(ShapeError::BendAngleOutOfRange { bend: 0 }));
+}
+
+#[test]
+fn a_bend_must_not_pass_through_other_layers() {
+    // Folded in half, the packet has two layers. A line near the open edges
+    // has one flap per layer: the upper layer (0) and the lower one (1).
+    let packet = folded(vec![half()]);
+    let edge = |direction, flaps, degrees| Shape {
+        bends: vec![Bend { line: free(0.15, 0.0, 270.0), direction, angle: Angle::from_degrees(degrees), flaps }],
+        ..Shape::default()
+    };
+    let only = |flap| FlapChoice::Only(vec![flap]);
+    for degrees in [5.0, 90.0, 180.0] {
+        // The lower layer cannot bend up through the upper one, nor the
+        // upper layer down through the lower one.
+        let up_through = shape(&packet, &edge(Direction::Valley, only(1), degrees));
+        assert_eq!(up_through, Err(ShapeError::BendCollides { bend: 0 }), "{degrees}°");
+        let down_through = shape(&packet, &edge(Direction::Mountain, only(0), degrees));
+        assert_eq!(down_through, Err(ShapeError::BendCollides { bend: 0 }), "{degrees}°");
+        // Away from the other layer, or both layers together, is fine.
+        assert!(shape(&packet, &edge(Direction::Valley, only(0), degrees)).is_ok());
+        assert!(shape(&packet, &edge(Direction::Mountain, only(1), degrees)).is_ok());
+        assert!(shape(&packet, &edge(Direction::Valley, FlapChoice::All, degrees)).is_ok());
+    }
+    // A valley bend lifts the edge toward the viewer, a mountain bend lowers it.
+    for (direction, flap, sign) in [(Direction::Valley, 0, 1.0), (Direction::Mountain, 1, -1.0)] {
+        let plane = shape(&packet, &edge(direction, only(flap), 90.0)).unwrap();
+        let reach = plane.panels().iter().flat_map(|p| p.outline()).map(|c| c.y * sign).fold(0.0, f64::max);
+        assert!((reach - 0.06).abs() < 1e-3, "{direction:?}: {reach}");
+    }
 }
 
 #[test]

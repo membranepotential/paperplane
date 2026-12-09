@@ -1,6 +1,10 @@
 // Refused on purpose: a strip folded up along the bottom, then the top folded
-// down over it. The strip cannot open through the paper on top of it.
+// down over the strip and its crease. The strip cannot open through the
+// paper that lies on its crease.
 // Expected: Collides for step 0. Paper: A4, 80 g/m², portrait.
+//
+// If the top ended short of the strip's crease, the strip could stand at 90°
+// beside it: the check looks at the finished shape (decision D9).
 (
     paper: (
         size: (width: 0.21, height: 0.297),
@@ -8,15 +12,15 @@
         thickness: 0.1,
     ),
     steps: [
-        // 0: Fold the bottom 100 mm up.
+        // 0: Fold the bottom 50 mm up.
         Fold(
-            line: Through(((0.21, 0.1)), ((0.0, 0.1))),
+            line: Through(((0.21, 0.05)), ((0.0, 0.05))),
             direction: Valley,
             flaps: All,
         ),
-        // 1: Fold the top 77 mm down over it.
+        // 1: Fold the top 137 mm down over it, to 23 mm above the bottom.
         Fold(
-            line: Through(((0.0, 0.22)), ((0.21, 0.22))),
+            line: Through(((0.0, 0.16)), ((0.21, 0.16))),
             direction: Valley,
             flaps: All,
         ),

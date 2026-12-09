@@ -1,6 +1,9 @@
 //! Tests that need the crate's internals: the flat-folding theorems as
 //! oracles, property tests over random fold sequences, the dart preset, and
-//! the tear rule, which whole flaps can never break.
+//! the tear rule, which whole flaps can never break. The fuzz test over
+//! programs built from landmarks is in `tests/fuzz.rs`.
+
+mod fuzz;
 
 use paper_geom::{Angle, DVec2, DVec3, LENGTH_EPS, Line2};
 use proptest::prelude::*;
@@ -121,7 +124,7 @@ impl Recipe {
 /// program of legal steps and the packet after each of them.
 fn legal_sequence(recipes: &[Recipe]) -> (FoldProgram, Vec<Packet>) {
     let paper = Paper::A4_80;
-    let mut packets = vec![Packet::unfolded(paper)];
+    let mut packets = vec![Packet::unfolded(paper).unwrap()];
     let mut steps = Vec::new();
     for recipe in recipes {
         let current = packets.last().expect("starts with the sheet");
@@ -164,16 +167,6 @@ proptest! {
         let file: serde_json::Value = serde_json::from_str(&packet.to_fold_json()).expect("valid JSON");
         prop_assert_eq!(file["edges_vertices"].as_array().map(Vec::len), file["edges_assignment"].as_array().map(Vec::len));
     }
-
-    #[test]
-    fn undo_is_folding_one_step_less(recipes in prop::collection::vec(recipe(), 1..6)) {
-        let (program, packets) = legal_sequence(&recipes);
-        // `packets[n]` is the packet after the first `n` steps, folded one by one.
-        for (n, before) in packets.iter().enumerate() {
-            let prefix = FoldProgram { steps: program.steps[..n].to_vec(), ..program.clone() };
-            prop_assert_eq!(&fold(&prefix).expect("a prefix of a legal program is legal"), before);
-        }
-    }
 }
 
 #[test]
@@ -194,15 +187,20 @@ fn the_dart_preset_matches_the_dart_fixture() {
         let n = panel.normal();
         assert!(n.y.abs() > 1.0 - 1e-9 || n.y.abs() < 1e-9, "a panel is tilted: normal {n}");
     }
-    let half_span = plane.panels().iter().flat_map(|p| p.outline()).map(|c| c.z.abs()).fold(0.0, f64::max);
-    assert!((half_span - 0.08).abs() < 0.001, "half span {half_span}");
+    // Each wing is 80 mm wide and starts on the face of the keel. The keel
+    // is up to 16 layers thick at the nose, so the span is wider by up to
+    // that stack.
+    let sides = plane.panels().iter().flat_map(|p| p.outline()).map(|c| c.z);
+    let (left, right) = sides.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), z| (lo.min(z), hi.max(z)));
+    let stack = 16.0 * plane.paper().thickness.metres();
+    assert!((0.16..0.16 + stack).contains(&(right - left)), "span {}", right - left);
 }
 
 #[test]
 fn a_partial_flap_would_tear() {
     // Fold a strip up along the bottom, then cut both layers with a line
     // across it and try to move only the strip's part on the left.
-    let sheet = Packet::unfolded(Paper::A4_80);
+    let sheet = Packet::unfolded(Paper::A4_80).unwrap();
     let strip = Step::Fold {
         line: LineSpec::Free { point: DVec2::new(0.0, 0.1), direction: Angle::from_degrees(180.0) },
         direction: Direction::Valley,

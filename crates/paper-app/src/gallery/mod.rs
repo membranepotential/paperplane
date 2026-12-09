@@ -29,8 +29,8 @@
 //! - keeps what should survive between visits in [`GalleryState`].
 //!
 //! What is shown now is a placeholder: every plane as a card with its
-//! picture and name. The designed gallery, with each plane's kind and one
-//! line of description, replaces it.
+//! picture, name, kind and one line of description, in rows that wrap. The
+//! designed gallery replaces it.
 
 pub mod text;
 
@@ -68,13 +68,16 @@ pub fn show(
     let area = frame.area.shrink(theme::SPACE_3);
     widgets::panel_body(ui, "gallery", area, |ui| {
         widgets::panel_title(ui, text::TITLE);
-        ui.horizontal_wrapped(|ui| {
+        // Rows that wrap, with the cards of a row aligned at their tops.
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true), |ui| {
             let size = Vec2::new(theme::PLANE_CARD_WIDTH, theme::PLANE_CARD_PICTURE);
             for origin in Origin::all() {
                 let picture = frame.pictures.get(origin, size, || picture(origin, f64::from(size.x / size.y)));
-                let id = TestId::prefixed("plane", &origin.name());
+                let id = TestId::prefixed("plane", origin.id());
                 let name = shell_text::origin_name(origin);
-                if widgets::plane_card(ui, id, picture, name, None, None, current == Some(origin)).clicked() {
+                let kind = shell_text::origin_kind(origin);
+                let description = Some(shell_text::origin_description(origin));
+                if widgets::plane_card(ui, id, picture, name, kind, description, current == Some(origin)).clicked() {
                     output.open = Some(origin);
                 }
             }

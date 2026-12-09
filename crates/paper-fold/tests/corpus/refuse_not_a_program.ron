@@ -1,0 +1,11 @@
+// Refused on purpose: the text is cut off in the middle of a step.
+// Expected: the text is refused when it is read (Syntax).
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.05))),

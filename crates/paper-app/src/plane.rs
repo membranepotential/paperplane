@@ -42,19 +42,18 @@ impl Origin {
         Preset::ALL.into_iter().map(Origin::Preset).chain([Origin::BlankSheet])
     }
 
-    /// The name on the command line and in test names: the display name in
-    /// lower case, words joined by `-`, such as `classic-dart`.
-    pub fn name(self) -> String {
-        crate::ui::text::origin_name(self)
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|word| !word.is_empty())
-            .map(str::to_lowercase)
-            .collect::<Vec<_>>()
-            .join("-")
+    /// The name on the command line and in test names, such as
+    /// `classic_dart`. For a preset it is [`Preset::id`], which stays when
+    /// the name shown to the player changes.
+    pub fn id(self) -> &'static str {
+        match self {
+            Origin::Preset(preset) => preset.id(),
+            Origin::BlankSheet => "blank_sheet",
+        }
     }
 
-    pub fn from_name(name: &str) -> Option<Origin> {
-        Origin::all().find(|origin| origin.name() == name)
+    pub fn from_id(id: &str) -> Option<Origin> {
+        Origin::all().find(|origin| origin.id() == id)
     }
 
     pub fn program(self) -> FoldProgram {
@@ -123,14 +122,23 @@ struct Derived {
 
 impl Derived {
     fn of(program: &FoldProgram) -> Self {
-        let mut packets = vec![Packet::unfolded(program.paper)];
-        let mut fold_failure = None;
-        for (step, instruction) in program.steps.iter().enumerate() {
-            match fold_step(packets.last().expect("starts with the sheet"), instruction) {
-                Ok(next) => packets.push(next),
-                Err(error) => {
-                    fold_failure = Some(FoldFailure { step, error });
-                    break;
+        // A sheet that cannot exist is shown as the standard sheet, unfolded;
+        // the failure says why.
+        let (sheet, mut fold_failure) = match Packet::unfolded(program.paper) {
+            Ok(sheet) => (sheet, None),
+            Err(error) => {
+                (Packet::unfolded(Paper::A4_80).expect("the standard sheet is valid"), Some(FoldFailure::Paper(error)))
+            }
+        };
+        let mut packets = vec![sheet];
+        if fold_failure.is_none() {
+            for (step, instruction) in program.steps.iter().enumerate() {
+                match fold_step(packets.last().expect("starts with the sheet"), instruction) {
+                    Ok(next) => packets.push(next),
+                    Err(error) => {
+                        fold_failure = Some(FoldFailure::Step { step, error });
+                        break;
+                    }
                 }
             }
         }
@@ -286,7 +294,7 @@ pub(crate) mod tests {
         let mut plane = Plane::new(Origin::Preset(Preset::ClassicDart));
         plane.set_program(broken_program());
         let failure = plane.fold_failure().expect("step 1 fails");
-        assert_eq!(failure.step, 1);
+        assert!(matches!(failure, FoldFailure::Step { step: 1, .. }));
         assert_eq!(plane.packet().step_count(), 1);
         assert!(matches!(plane.flight_ready(), Err(BuildError::Fold(_))));
         plane.reset(Origin::Preset(Preset::ClassicDart));
@@ -307,11 +315,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn every_origin_has_its_own_name() {
-        let names: Vec<String> = Origin::all().map(Origin::name).collect();
-        assert!(names.contains(&"classic-dart".to_owned()) && names.contains(&"blank-a4-sheet".to_owned()));
+    fn every_origin_has_its_own_id() {
+        let ids: Vec<&str> = Origin::all().map(Origin::id).collect();
+        assert!(ids.contains(&"classic_dart") && ids.contains(&"blank_sheet"));
         for origin in Origin::all() {
-            assert_eq!(Origin::from_name(&origin.name()), Some(origin));
+            assert_eq!(Origin::from_id(origin.id()), Some(origin));
         }
     }
 

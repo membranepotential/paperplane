@@ -1,0 +1,255 @@
+# paper-flight
+
+Flies a folded plane. The crate takes a `PlaneGeometry` from `paper-fold` and a throw, and computes the flight as one rigid body in the air of a hall: the state every half millisecond, the air load on every surface, and where the plane lands. `paper-cli` and `paper-app` use it; it depends on `paper-geom` and `paper-fold` only.
+
+The crate is pure: no I/O, no clock, no randomness. The same input gives the same flight. Why the model is built this way, with sources and known limits, is explained in [docs/flight/README.md](../../docs/flight/README.md) (decisions D10 to D13). This page does not repeat it.
+
+## Architecture
+
+| Module | Content |
+| --- | --- |
+| crate root | The input types `ThrowParams`, `Hall`, `Environment`, `AeroParams`, the state `RigidState`, and the step length `PHYSICS_DT` |
+| `model` | `FlightModel`: mass, centre of mass and inertia of the paper, its aerodynamic surfaces, the vortex lattices, the added mass, and the corners that can touch the hall |
+| `surface` | Groups panels that lie on each other into aerodynamic surfaces and cuts lines across them |
+| `lattice` | One vortex lattice for one direction of the air: strips, horseshoe vortices, the solve, and the table that turns a motion into the attached force on a strip |
+| `aero` | The force model: blends the six lattices, and adds attached flow, separated flow and friction on every strip. Defines `SurfaceLoad` |
+| `added_mass` | The 6×6 added mass of the plane, and the small linear algebra for 6×6 matrices |
+| `sim` | The throw, the input checks, the Runge–Kutta step, the landing. Defines `Simulation`, `simulate`, `Trajectory`, `Landing` and the errors |
+
+Only `model`, `aero` and `sim` have public items; they are re-exported from the crate root.
+
+How data flows:
+
+```text
+PlaneGeometry
+    │  FlightModel::new        once per plane: mass properties, surfaces,
+    ▼                          six lattices solved, added mass
+FlightModel ─────┐
+ThrowParams ─────┤
+Environment ─────┤  Simulation::new      checks every number and that the
+AeroParams ──────┘      │                plane starts inside the hall
+                        ▼
+                   Simulation ── step() ──▶ RigidState after 0.5 ms, or the Landing
+                        │        surface_loads() ──▶ one SurfaceLoad per surface
+                        ▼
+simulate(...) runs the same steps until the landing and records them ──▶ Trajectory
+```
+
+Main types:
+
+- **`FlightModel`** holds everything about a plane that does not change during a flight. Building it is the expensive part (3 ms for the dart in an optimised build); a step is cheap.
+- **`ThrowParams`**, **`Environment`** (with **`Hall`**) and **`AeroParams`** are plain structs with public fields and defaults. Their fields are listed under [Parameters](#parameters).
+- **`RigidState`** is position, velocity, orientation and angular velocity at one moment.
+- **`Simulation`** is a flight in progress. `step` advances it by `PHYSICS_DT`.
+- **`Trajectory`** is a recorded flight: the state at release and after every step, and the `Landing` if there was one.
+- **`SurfaceLoad`** is the air force, the torque and the centre of pressure on one aerodynamic surface, for drawing arrows and for tests.
+- **`SimulationError`** and **`ModelError`** say why a flight cannot start.
+
+Frames and units:
+
+- **World frame:** `+X` down the hall in the throw direction, `+Y` up, `+Z` to the thrower's right. The thrower stands at `X = 0`, `Z = 0`.
+- **Body frame:** origin at the centre of mass, `+x` toward the nose, `+y` up, `+z` toward the right wing.
+- Position and velocity of a `RigidState` are in the world frame, the angular velocity is in the body frame, and the orientation rotates body to world. A `SurfaceLoad` is in the body frame.
+- Everything is SI and `f64`. Angles at the interface are `paper_geom::Angle`.
+
+## Usage
+
+Throw the dart of the fixtures and read where it lands:
+
+```rust
+use paper_flight::{AeroParams, Environment, FlightModel, Obstacle, ThrowParams, simulate};
+use paper_fold::fixtures::dart;
+use paper_geom::Angle;
+
+let model = FlightModel::new(&dart()).unwrap();
+// An A4 sheet of 80 g/m².
+assert!((model.mass() - 0.00499).abs() < 1e-5);
+
+let throw = ThrowParams { speed: 15.0, elevation: Angle::from_degrees(10.0), ..ThrowParams::default() };
+let flight = simulate(model, throw, Environment::default(), AeroParams::default(), 60.0).unwrap();
+
+// It lands on the floor after 1.50 s, 14.38 m from the throw line.
+let landing = flight.landing.expect("the dart lands within a minute");
+assert_eq!(landing.obstacle, Obstacle::Floor);
+assert!((1.3..1.7).contains(&landing.time));
+assert!((13.0..16.0).contains(&landing.distance));
+// One sample at release and one after every step of 0.5 ms.
+assert_eq!(flight.sample_interval, paper_flight::PHYSICS_DT);
+assert_eq!(flight.samples.len(), (landing.time / flight.sample_interval).ceil() as usize + 1);
+```
+
+Step a flight yourself and look at the air loads. This is what a renderer does:
+
+```rust
+use paper_flight::{AeroParams, Environment, FlightModel, Simulation, ThrowParams};
+use paper_fold::fixtures::weighted_plate;
+
+// A plate of 5 cm × 15 cm with its leading edge folded over 6 times.
+let model = FlightModel::new(&weighted_plate(6)).unwrap();
+let weight = model.mass() * Environment::default().gravity;
+// The default throw: 5 m/s, level, the nose 5° above the velocity.
+let mut simulation =
+    Simulation::new(model, ThrowParams::default(), Environment::default(), AeroParams::default()).unwrap();
+
+// The plate is one aerodynamic surface. At release the air pushes it up
+// (+y of the body frame) with 31 mN, three times its weight of 9.4 mN.
+let loads = simulation.surface_loads();
+assert_eq!(loads.len(), 1);
+assert!(loads[0].force.y > 2.0 * weight);
+// The force acts ahead of the centre of mass and lifts the nose.
+assert!(loads[0].centre_of_pressure.x > 0.0);
+assert!(loads[0].torque.z > 0.0);
+
+// Fly for a quarter of a second. The throw was too fast for this plate:
+// it pulls up, from 1.8 m to 2.3 m.
+for _ in 0..500 {
+    simulation.step();
+}
+assert!((simulation.time() - 0.25).abs() < 1e-9);
+assert!(simulation.landing().is_none());
+assert!(simulation.state().position.y > 2.0);
+```
+
+Build a plane by hand and change the environment. Without air the centre of mass flies a parabola:
+
+```rust
+use paper_flight::{AeroParams, Environment, FlightModel, ThrowParams, simulate};
+use paper_fold::{Panel, Paper, PlaneGeometry};
+use paper_geom::{Angle, DVec2, DVec3};
+
+// A flat square of 10 cm in the plane y = 0 of the plane frame. A panel has
+// its corners in space and the same corners on the unfolded sheet.
+let corners = [(0.0, 0.0), (0.0, 0.1), (0.1, 0.1), (0.1, 0.0)];
+let outline = corners.iter().map(|&(x, z)| DVec3::new(x, 0.0, z)).collect();
+let on_paper = corners.iter().map(|&(x, z)| DVec2::new(x, z)).collect();
+let plane = PlaneGeometry::new(Paper::A4_80, vec![Panel::new(outline, on_paper, 0).unwrap()]);
+let model = FlightModel::new(&plane).unwrap();
+// The centre of mass, in the plane frame.
+assert!(model.center_of_mass().distance(DVec3::new(0.05, 0.0, 0.05)) < 1e-12);
+
+let no_air = Environment { air_density: 0.0, ..Environment::default() };
+let throw = ThrowParams { speed: 10.0, elevation: Angle::from_degrees(45.0), ..ThrowParams::default() };
+let flight = simulate(model, throw, no_air, AeroParams::default(), 60.0).unwrap();
+
+// Thrown from 1.8 m at 45° with 10 m/s, the centre of mass would reach the
+// floor after 11.76 m. The lowest corner of the square touches a little
+// earlier.
+let landing = flight.landing.unwrap();
+assert!((11.6..11.76).contains(&landing.distance));
+```
+
+A flight that cannot start returns an error that names the number:
+
+```rust
+use paper_flight::{AeroParams, Environment, FlightModel, Quantity, SimulationError, ThrowParams, simulate};
+use paper_fold::fixtures::dart;
+
+let model = FlightModel::new(&dart()).unwrap();
+let throw = ThrowParams { speed: 80.0, ..ThrowParams::default() };
+let error = simulate(model, throw, Environment::default(), AeroParams::default(), 60.0).unwrap_err();
+assert_eq!(error, SimulationError::OutOfRange { quantity: Quantity::Speed, value: 80.0 });
+assert_eq!(error.to_string(), "the speed is 80; it must be 0 to 60 m/s");
+```
+
+## Parameters
+
+Every number is checked before a flight starts. A number that is not finite or lies outside its range gives `SimulationError::OutOfRange`.
+
+### `ThrowParams`
+
+| Field | Meaning | Unit | Default | Range |
+| --- | --- | --- | --- | --- |
+| `speed` | Speed at release | m/s | 5 | 0 to 60 (`MAX_THROW_SPEED`) |
+| `elevation` | Angle of the velocity above the horizon | `Angle` | 0° | finite |
+| `pitch_offset` | Angle of the nose above the velocity: the angle of attack at release | `Angle` | 5° | finite |
+| `yaw_offset` | Angle of the nose to the right of the velocity: the air meets the plane from the left | `Angle` | 0° | finite |
+| `bank` | Roll to the right about the velocity. It changes neither angle of attack nor sideslip | `Angle` | 0° | finite |
+| `spin` | Angular velocity at release, body frame | rad/s | zero | length at most 100 (`MAX_THROW_SPIN`) |
+| `release_height` | Height of the centre of mass above the floor | m | 1.8 | the whole plane inside the hall |
+
+The velocity at release lies in the vertical plane `Z = 0`. The attitude is built in the order pitch offset, yaw offset, bank.
+
+### `Environment` and `Hall`
+
+| Field | Meaning | Unit | Default | Range |
+| --- | --- | --- | --- | --- |
+| `air_density` | Density of the air. Zero switches the air off | kg/m³ | 1.225 | not negative |
+| `kinematic_viscosity` | Viscosity of the air | m²/s | 1.4607e-5 | above zero |
+| `gravity` | Acceleration of gravity, positive | m/s² | 9.80665 | not negative |
+| `hall.length` | From the back wall to the front wall | m | 120 | above zero |
+| `hall.width` | Side wall to side wall; the thrower stands in the middle | m | 30 | above zero |
+| `hall.height` | Floor to ceiling | m | 15 | above zero |
+| `hall.throw_line` | Distance of the throw line (`X = 0`) from the back wall | m | 2 | above zero, below the length |
+
+The hall spans `X` from `-throw_line` to `length - throw_line`, `Y` from 0 to `height`, and `Z` from `-width / 2` to `width / 2`. There is no wind. If a corner of the plane lies on or beyond a side of the hall at release, the flight does not start: `SimulationError::StartsOutsideHall`.
+
+### `AeroParams`
+
+The numbers of the force model that have a measured range. Their sources are in [docs/flight/README.md, Parameters](../../docs/flight/README.md#parameters).
+
+| Field | Meaning | Unit | Default | Range |
+| --- | --- | --- | --- | --- |
+| `stall_angle` | Angle of attack at which the flow separates | `Angle` | 14° | above zero |
+| `stall_width` | Width of the transition from attached to separated flow | `Angle` | 6° | above zero |
+| `extra_friction` | Added to the friction coefficient of laminar flow on both sides of the paper | none | 0.008 | not negative |
+| `pressure_centre_shift` | How fast the attached force moves back along the chord as the angle of attack grows | chords per rad² | 3.5 | not negative |
+| `rotational_lift` | Circulation a stalled plate gains from turning about its span axis, `Γ = ½ · rotational_lift · c² · ω` | none | 1.1 | not negative |
+
+The layout of the lattice (12 strips across the widest surface, 4 panels along each strip) and the drag coefficient of a plate across the flow are not parameters. The first follows from a convergence study, the second from the shape of each surface.
+
+### Constants
+
+| Constant | Value | Meaning |
+| --- | --- | --- |
+| `PHYSICS_DT` | 0.0005 s | Length of one step of `Simulation::step`, and the sample interval of a `Trajectory` |
+| `MAX_FLIGHT_TIME` | 600 s | Largest `max_time` that `simulate` accepts. A trajectory holds 2000 samples per second |
+| `MAX_THROW_SPEED` | 60 m/s | Fastest throw |
+| `MAX_THROW_SPIN` | 100 rad/s | Fastest spin at release |
+
+### Results
+
+| Item | Content |
+| --- | --- |
+| `Landing` | `time` in seconds since release, `point` of first contact in the world frame, `distance` along the hall from the throw line (negative behind it), and the `obstacle`: `Floor`, `Wall` or `Ceiling` |
+| `Trajectory` | `sample_interval`, `samples` (the state at release and after every step), `landing` (`None` if `max_time` ran out first) |
+| `SurfaceLoad` | `force` in newtons and `torque` about the centre of mass in N·m, both in the body frame, and `centre_of_pressure`: the mean point at which the normal forces of the surface act |
+| `FlightModel` | `mass()` in kg, `center_of_mass()` in the plane frame of the geometry, `inertia()` about the centre of mass in kg·m², `added_mass()` per unit of air density |
+
+The flight ends when a corner of the plane touches the floor, a wall or the ceiling. Sliding and bouncing are not simulated. After the landing, `step` changes nothing.
+
+## The validation table
+
+Decision D13 lists the physics the model must reproduce: a parabola without air, the terminal speed of a falling sheet, the phugoid period, the flight modes of a plate, lift slopes, behaviour in yaw and roll, and more. Each row is a test. Print what every row measures:
+
+```sh
+cargo test -p paper-flight --release -- --nocapture --test-threads 1
+```
+
+A row that the model cannot pass is a test marked `#[ignore]` with the reason and the measured number, and a known limit in the [table of D13](../../docs/flight/README.md#d13-validation-before-tuning). Run these as well, and see them fail with their numbers:
+
+```sh
+cargo test -p paper-flight --release -- --nocapture --test-threads 1 --include-ignored
+```
+
+Do not loosen a test or tune a parameter to pass a row without recording it in D13.
+
+## Tests
+
+```sh
+cargo test -p paper-flight              # everything, about 20 seconds
+cargo test -p paper-flight --release    # the same, and the speed target is checked
+cargo test -p paper-flight --test corpus_flights -- --nocapture   # prints the table of all corpus flights
+```
+
+| Kind | Where | Covers |
+| --- | --- | --- |
+| Unit tests | `src/*.rs` | Mass properties against textbook values; surfaces from stacked panels; the lattice against lift slopes of rectangular and delta wings, roll due to sideslip and the lift of a pitching wing; the plate model across the flow; the added mass of long and square plates; input checks, the throw attitude, the landing, halving the time step |
+| Validation | `tests/validation.rs` | The rows of D13 about flight in the vertical plane: parabola, terminal speed, symmetry, energy, phugoid, flight modes of a plate, glide ratio |
+| Yaw and roll | `tests/lateral.rs` | Where a dart lands beside the centre line, how sideslip and bank decay or grow with and without fins and dihedral |
+| Robustness | `tests/robustness.rs` | Eleven hand-built planes and random planes with wild throws: finite numbers, no gain of energy, no side force on a symmetric plane, forces that change continuously with the flow direction, and the speed of the simulation |
+| Folded planes | `tests/corpus_flights.rs` | Every plane of the fold program corpus (`crates/paper-fold/presets/`, `crates/paper-fold/tests/corpus/`) at 5, 10 and 15 m/s, released cleanly and 3° off in yaw and roll: finite numbers, no plane glides better than paper can, the preset planes fly nose first. Flights that break a rule today are listed in the test as known failures; the test fails for a new one and for a listed one that passes again |
+| Examples | this README | Compiled and run as doc tests |
+
+`tests/common/mod.rs` builds the test planes from flat parts: darts with and without fins and dihedral, gliders with winglets, a canard, a plane with a tail, a keel that gapes open. The random planes come from `proptest`; set `PROPTEST_CASES=3000` for a long run.
+
+The speed test prints how much faster than real time the dart flies. An optimised build must reach 40 times; a debug build is only checked against 0.5 times. The workspace optimises this crate, `paper-geom` and `glam` in debug builds too (`Cargo.toml`), because the flight tests would otherwise take minutes; the debug checks of the standard library and overflow checks stay on.

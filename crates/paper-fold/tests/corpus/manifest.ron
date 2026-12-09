@@ -6,11 +6,10 @@
 //   counted), `symmetric` says whether the shaped plane is a mirror image of
 //   itself, `centre_of_mass` is the range in which the centre of mass lies,
 //   as a fraction of the plane's length from the nose.
+// - `ParseFails`: the text is refused when it is read: it is not a fold
+//   program, or a number in it is out of range.
 // - `FoldFails`: the fold refuses the step with this index and this error.
 // - `ShapeFails`: the program folds, the shape is refused with this error.
-//
-// `defect` names a known defect of the engine that makes the program fail
-// its expectation today; the test reports it as a known failure.
 [
     (
         file: "presets/classic_dart.ron",
@@ -81,7 +80,6 @@
         file: "tests/corpus/fold_and_unfold_back.ron",
         about: "A fold and its exact reverse along the packet outline.",
         expect: Builds(folds: 2, symmetric: true, centre_of_mass: (0.47, 0.53)),
-        defect: Some(FoldAlongOutline),
     ),
     (
         file: "tests/corpus/accordion_2.ron",
@@ -147,7 +145,6 @@
         file: "tests/corpus/dart_tips_down.ron",
         about: "Classic dart with 20 mm tips folded behind on the open sheet, opened 60° downward.",
         expect: Builds(folds: 9, symmetric: true, centre_of_mass: (0.51, 0.57)),
-        defect: Some(FalseLock),
     ),
     (
         file: "tests/corpus/dart_elevators_up.ron",
@@ -246,7 +243,7 @@
     ),
     (
         file: "tests/corpus/refuse_shape_collides.ron",
-        about: "A strip opened through the paper folded over it.",
+        about: "A strip opened through the paper folded over its crease.",
         expect: ShapeFails(Collides(step: 0)),
     ),
     (
@@ -263,24 +260,91 @@
         file: "tests/corpus/paired_flaps_open_together.ron",
         about: "Two strips from opposite sides stood up together; they do not touch.",
         expect: Builds(folds: 2, symmetric: false, centre_of_mass: (0.47, 0.53)),
-        defect: Some(HingesCollideWithEachOther),
     ),
     (
         file: "tests/corpus/bend_through_paper.ron",
         about: "A bend that lifts the lower layer through the upper one.",
-        expect: ShapeFails(Bend(bend: 0, error: Blocked(by: 1))),
-        defect: Some(BendNotChecked),
+        expect: ShapeFails(BendCollides(bend: 0)),
     ),
     (
         file: "tests/corpus/corner_then_half_behind.ron",
         about: "A corner flap opened after the top half was folded behind.",
         expect: Builds(folds: 2, symmetric: false, centre_of_mass: (0.45, 0.51)),
-        defect: Some(FalseLock),
     ),
     (
         file: "tests/corpus/edge_onto_reversed_points.ron",
         about: "The classic dart with each EdgeOnto's moving points swapped.",
         expect: Builds(folds: 7, symmetric: true, centre_of_mass: (0.51, 0.57)),
-        defect: Some(EdgeOntoPointOrder),
+    ),
+    (
+        file: "tests/corpus/refuse_sheet_width_zero.ron",
+        about: "A sheet without width.",
+        expect: ParseFails(PaperSize),
+    ),
+    (
+        file: "tests/corpus/refuse_sheet_height_not_a_number.ron",
+        about: "A sheet whose height is not a number.",
+        expect: ParseFails(PaperSize),
+    ),
+    (
+        file: "tests/corpus/refuse_sheet_width_infinite.ron",
+        about: "A sheet of infinite width.",
+        expect: ParseFails(PaperSize),
+    ),
+    (
+        file: "tests/corpus/refuse_sheet_width_tiny.ron",
+        about: "A sheet far narrower than any paper.",
+        expect: ParseFails(PaperSize),
+    ),
+    (
+        file: "tests/corpus/refuse_sheet_too_large.ron",
+        about: "A sheet of 5 m height.",
+        expect: ParseFails(PaperSize),
+    ),
+    (
+        file: "tests/corpus/refuse_paper_too_heavy.ron",
+        about: "Paper of 5 kg/m².",
+        expect: ParseFails(PaperWeight),
+    ),
+    (
+        file: "tests/corpus/refuse_paper_weight_negative.ron",
+        about: "A paper weight below zero, which the number type refuses.",
+        expect: ParseFails(Syntax),
+    ),
+    (
+        file: "tests/corpus/refuse_paper_too_thin.ron",
+        about: "Paper of a tenth of a micrometre.",
+        expect: ParseFails(PaperThickness),
+    ),
+    (
+        file: "tests/corpus/refuse_point_off_sheet.ron",
+        about: "A fold line through a point beside the sheet.",
+        expect: ParseFails(Step(step: 1)),
+    ),
+    (
+        file: "tests/corpus/refuse_free_point_far_away.ron",
+        about: "A free line through a point too far away to compute with, after a slanted fold.",
+        expect: ParseFails(Step(step: 1)),
+    ),
+    (
+        file: "tests/corpus/refuse_bend_point_not_a_number.ron",
+        about: "A bend along a free line through a point that is not a number.",
+        expect: ParseFails(Bend(bend: 0)),
+    ),
+    (
+        file: "tests/corpus/refuse_not_a_program.ron",
+        about: "The text is cut off in the middle of a step.",
+        expect: ParseFails(Syntax),
+    ),
+    (
+        file: "tests/corpus/refuse_sliver.ron",
+        about: "A line across a wedge where it is 3 µm wide.",
+        expect: FoldFails(step: 1, error: Sliver),
+    ),
+    (
+        file: "tests/corpus/line_beside_corners.ron",
+        about: "A fold line 4 µm beside two corners goes through them.",
+        // The folded point lies on the front half, so the mass is forward.
+        expect: Builds(folds: 3, symmetric: true, centre_of_mass: (0.35, 0.45)),
     ),
 ]
