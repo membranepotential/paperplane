@@ -1,0 +1,83 @@
+# Paper airplane simulator: documentation
+
+The simulator has two stages. In the fold stage the player folds a blank sheet step by step. In the throw stage a physics simulation flies the result. This folder holds the plan: why the simulator is built the way it is, how each part works, and in which order it gets built.
+
+The project is in the planning phase. There is no code yet.
+
+## Start here
+
+| Document | Read it for |
+|---|---|
+| [Design decisions](#design-decisions) | The decision records D1 to D16, each kept with the topic it shapes. A change that departs from a decision updates the decision in the same commit, with reasons. |
+| [architecture/](architecture/README.md) | Language, renderer, crates, data flow, conventions, tests, web build. |
+| [folding/](folding/README.md) | The plane model: fold steps, rules, layers, thickness, creases, preset planes. |
+| [flight/](flight/README.md) | The physics: mass, air forces, integration, validation. |
+| [rendering/](rendering/README.md) | The look and the renderer. |
+| [ROADMAP.md](ROADMAP.md) | Milestones, and how parallel subagents build them. |
+| [research/](#research) | The facts the design rests on, with sources. |
+
+Outside this folder: [STATUS.md](../STATUS.md) is the live dashboard of the work and holds the open questions.
+
+Reading order for a first pass: this page, then [folding](folding/README.md), [flight](flight/README.md), [architecture](architecture/README.md), [ROADMAP.md](ROADMAP.md).
+
+## How the parts connect
+
+```text
+research/ ──────▶ decisions in the topic folders ──────▶ ROADMAP.md ──────▶ STATUS.md
+(facts, sources)  (what we build and why)                (order, workstreams)  (what runs now)
+
+folding/ ── PlaneGeometry ──▶ flight/ ── Trajectory ──▶ rendering/
+    └────────── PlaneGeometry ─────────────────────────────▲
+architecture/ defines the crates that hold each of them
+```
+
+## Design decisions
+
+Each decision lives with the topic it shapes. The numbers are stable, so code comments and commit messages can cite them, for example "D8".
+
+| # | Decision | Home |
+|---|---|---|
+| [D1](architecture/README.md#d1-rust) | Rust | [architecture/](architecture/README.md) |
+| [D2](architecture/README.md#d2-own-renderer-on-wgpu) | Own renderer on wgpu | [architecture/](architecture/README.md) |
+| [D3](architecture/README.md#d3-no-physics-engine) | No physics engine | [architecture/](architecture/README.md) |
+| [D4](architecture/README.md#d4-pure-core-and-thin-shell) | Pure core and thin shell | [architecture/](architecture/README.md) |
+| [D5](folding/README.md#d5-step-by-step-folds-with-physical-behaviour-on-top) | Step-by-step folds with physical behaviour on top | [folding/](folding/README.md) |
+| [D6](folding/README.md#d6-the-fold-program-is-the-only-stored-state) | The fold program is the only stored state | [folding/](folding/README.md) |
+| [D7](folding/README.md#d7-fold-lines-are-defined-by-landmarks) | Fold lines are defined by landmarks | [folding/](folding/README.md) |
+| [D8](folding/README.md#d8-the-fold-operation-enforces-the-rules) | The fold operation enforces the rules | [folding/](folding/README.md) |
+| [D9](folding/README.md#d9-shaping-opens-folds-to-hinge-angles) | Shaping opens folds to hinge angles | [folding/](folding/README.md) |
+| [D10](flight/README.md#d10-one-rigid-body-with-forces-per-strip) | One rigid body with forces per strip | [flight/](flight/README.md) |
+| [D11](flight/README.md#d11-normal-force-with-a-moving-centre-of-pressure) | Normal force with a moving centre of pressure | [flight/](flight/README.md) |
+| [D12](flight/README.md#d12-fixed-step-integration) | Fixed-step integration | [flight/](flight/README.md) |
+| [D13](flight/README.md#d13-validation-before-tuning) | Validation before tuning | [flight/](flight/README.md) |
+| [D14](rendering/README.md#d14-stylized-papercraft) | Stylized papercraft | [rendering/](rendering/README.md) |
+| [D15](rendering/README.md#d15-forward-renderer-within-webgl2-limits) | Forward renderer within WebGL2 limits | [rendering/](rendering/README.md) |
+| [D16](ROADMAP.md#d16-contracts-first-and-one-owner-per-file) | Contracts first and one owner per file | [ROADMAP.md](ROADMAP.md) |
+
+## Topics
+
+| Folder | Topic | Decisions | Crates |
+|---|---|---|---|
+| [architecture/](architecture/README.md) | Stack, crates, data flow, conventions, tests, web | D1 to D4 | all |
+| [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9 | `paper-geom`, `paper-fold` |
+| [flight/](flight/README.md) | Mass properties, force model, integrator, throw and landing, validation | D10 to D13 | `paper-flight`, `paper-cli` |
+| [rendering/](rendering/README.md) | Look, render passes, paper mesh and shader, cameras | D14, D15 | `paper-render`, `paper-app` |
+
+## Research
+
+Cite these notes from the topic pages. Do not argue against them without new evidence.
+
+| Note | Covers |
+|---|---|
+| [01: records](research/01-records.md) | Distance and duration records, the two flight strategies, Suzanne in detail. |
+| [02: aerodynamics](research/02-aerodynamics.md) | Flow regime, why a flat sheet flies stably, the force model of Li et al., finite and swept wings. |
+| [03: folding](research/03-folding.md) | Flat-fold theorems, simple folds, fold axioms, the FOLD format, spring simulation of folding, crease stiffness. |
+| [04: paper](research/04-paper.md) | Sizes, thickness, mass. |
+| [05: technology](research/05-technology.md) | wgpu and egui versions, the local toolchain, WebGPU browser support. |
+
+## Conventions for this folder
+
+- One folder per topic, with a `README.md` as its entry page. A topic that grows gets more files in its folder, listed in its `README.md`.
+- Each topic page starts with a summary, the list of its decisions, and links to related pages and research.
+- A new decision gets the next free number and a row in the table above.
+- Links point to the heading they mean, not only to the page.

@@ -1,0 +1,154 @@
+# Architecture
+
+The cross-cutting decisions: language, renderer, physics, and how the code is split into crates. Also the conventions that hold in every crate, the test levels, and the web build.
+
+Decisions on this page:
+
+- [D1: Rust](#d1-rust)
+- [D2: Own renderer on wgpu](#d2-own-renderer-on-wgpu)
+- [D3: No physics engine](#d3-no-physics-engine)
+- [D4: Pure core and thin shell](#d4-pure-core-and-thin-shell)
+
+Related: [folding](../folding/README.md), [flight](../flight/README.md), [rendering](../rendering/README.md), [roadmap](../ROADMAP.md).
+Research: [technology](../research/05-technology.md).
+Back to the [docs index](../README.md).
+
+## D1: Rust
+
+Rust, edition 2024, toolchain 1.95 or newer.
+
+- Strong types for geometry and units. Many fold and unit mistakes become compile errors.
+- One code base compiles to native code and to WebAssembly for the browser.
+
+## D2: Own renderer on wgpu
+
+We write a small renderer on wgpu and use no game engine. The renderer itself is described in [rendering](../rendering/README.md).
+
+- The scene is small: one plane, one hall, some lines. A custom paper shader matters more than engine features.
+- Writing the renderer is part of what we want to learn.
+- wgpu runs natively and in the browser. The native build is the primary target, for full performance; the browser build comes second, with WebGL2 as a fallback where WebGPU is missing ([research](../research/05-technology.md)).
+
+**Rejected: Bevy.** Bevy would give us rendering, input and asset loading at once. It also changes its API about every four months, and its renderer would hide the part we want to learn. Because the folding and physics crates do not depend on the renderer ([D4](#d4-pure-core-and-thin-shell)), a move to Bevy stays possible later.
+
+**Rejected: TypeScript with three.js.** The fastest way to a good-looking result, but with weaker types for the geometry and less to learn.
+
+## D3: No physics engine
+
+We write the flight physics ourselves, see [flight](../flight/README.md).
+
+A general engine such as Rapier solves contacts and joints between many bodies. We have one body and no contacts until the flight ends. The difficult part is the air force, and no engine provides that.
+
+## The rest of the stack
+
+| Part | Choice | Reason |
+|---|---|---|
+| Window and input | winit | The standard companion of wgpu. Works natively and in the browser. |
+| Interface panels | egui with egui-wgpu and egui-winit | Buttons, sliders and debug panels without writing a UI system. Restyled to fit the look. |
+| Vector maths | glam (`DVec2`, `DVec3`, `DQuat`) | Small, fast, 64-bit types available. |
+| Files | serde, with RON for fold programs | Readable text files for presets and saved planes. |
+| Tests | built-in test harness, proptest for property tests | Fold rules and conservation laws suit property tests well. |
+| Web build | wasm-bindgen and trunk | Produces a static site. trunk is not installed yet (`pacman -S trunk`). |
+
+**Versions.** We pin versions when we create the workspace, not in this document. One constraint is known: each egui-wgpu release works with exactly one wgpu major version. We therefore take the newest egui release and the wgpu version it requires, even if a newer wgpu exists.
+
+## D4: Pure core and thin shell
+
+The workspace has six crates. The rule: `paper-geom`, `paper-fold` and `paper-flight` know nothing about windows, GPUs or the browser. They hold all the logic and can be tested without graphics. The crates above them only draw and handle input.
+
+```text
+paper-app ─────▶ paper-render ──┐
+    │                           ├──▶ paper-fold ──▶ paper-geom
+    └──────────▶ paper-flight ──┘
+paper-cli ─────▶ paper-flight, paper-fold
+```
+
+| Crate | Content | Depends on |
+|---|---|---|
+| `paper-geom` | Convex polygons in 2D and 3D: split by a line, overlap test, area, triangulation. Lines, 2D isometries, tolerances. Unit newtypes. | glam |
+| `paper-fold` | `FoldProgram`, `Packet`, `fold()`, `shape()`, `PlaneGeometry`, fold rules, landmarks, FOLD export, preset files. | paper-geom |
+| `paper-flight` | Mass properties, aerodynamic surfaces, force model, integrator, throw, landing, `simulate()`. | paper-fold (only for `PlaneGeometry`), paper-geom |
+| `paper-render` | wgpu renderer: paper mesh, hall, shadows, lines, cameras. Draws to a window or to an image. | paper-fold, wgpu |
+| `paper-app` | Event loop, the two stages, input, panels, web entry point. | all of the above, winit, egui |
+| `paper-cli` | Command-line tool without graphics: fold a preset, fly it, print the result, write a trajectory file or an image. | paper-fold, paper-flight, paper-render (optional) |
+
+`paper-cli` exists so that tests, continuous integration and coding agents can check results without a window.
+
+## Data flow
+
+```text
+                 Fold stage                            Throw stage
+player input ─▶ FoldProgram ─▶ Packet ─▶ PlaneGeometry ─┬─▶ MassProperties ─┐
+                (source of truth)                       ├─▶ AeroSurfaces ───┼─▶ simulate ─▶ Trajectory
+                                                        │   ThrowParams ────┘        │
+                                                        └─▶ paper mesh ─▶ renderer ◀─┘
+```
+
+- The `FoldProgram` is the only stored state of a plane ([D6](../folding/README.md#d6-the-fold-program-is-the-only-stored-state)). Packet, geometry, mass and meshes are derived and recomputed when it changes.
+- `PlaneGeometry` is the one type that crosses from folding to flight and rendering ([D9](../folding/README.md#d9-shaping-opens-folds-to-hinge-angles)).
+- A flight is a pure function: `simulate(plane, throw, environment, params) -> Trajectory`. The flight screen calls a stepping version of it to show the flight live. A replay is the stored trajectory.
+
+## Application state
+
+```rust
+enum Stage {
+    Fold(FoldStage),     // editing the fold program, shaping
+    Throw(ThrowStage),
+}
+
+enum ThrowStage {
+    Aiming { plane: FlightReady, throw: ThrowParams },
+    Flying { sim: Simulation },
+    Landed { result: FlightResult, trajectory: Trajectory },
+}
+```
+
+`FlightReady` holds the geometry, mass properties and aerodynamic surfaces. It can only be built from a fold program that folds and shapes without error. The throw stage therefore cannot be entered with a broken plane.
+
+## Code conventions
+
+- **Units.** SI everywhere. Quantities with a unit get a newtype where confusion is likely: `Grammage`, `Thickness`, `Angle`. An `Angle` is built from degrees or radians explicitly.
+- **Precision.** `f64` in geometry and physics. `f32` only in vertex data for the GPU.
+- **Frames.** Defined in [flight: frames](../flight/README.md#frames). Types or names state the frame where both occur in one function.
+- **Tolerances.** Geometry comparisons use one named constant in `paper-geom`. No bare `1e-9` in the code.
+- **Errors.** Each crate has one error enum per operation (`FoldError`, `ShapeError`). Errors carry the data the interface needs to explain the problem, for example which facet blocks a fold. No panics for player mistakes.
+- **Purity.** `paper-geom`, `paper-fold` and `paper-flight` contain pure functions and plain data. No global state, no clocks, no randomness without a seed.
+- **Lints.** `cargo fmt`, `cargo clippy -- -D warnings`. `unsafe` is forbidden outside `paper-render`.
+
+## Tests
+
+| Level | What | Where |
+|---|---|---|
+| Unit | Polygon operations, single fold steps, mass of simple shapes, force on a single plate | Each crate |
+| Property | Random legal fold sequences keep area and mass, keep distances on the paper, and satisfy Kawasaki and Maekawa | `paper-fold` |
+| Physics validation | The table in [flight, D13](../flight/README.md#d13-validation-before-tuning) | `paper-flight` |
+| Presets | Every preset folds, shapes and flies without error | `paper-fold`, `paper-cli` |
+| Golden trajectories | Stored results of a few flights. A change in physics shows up as a diff that must be approved. | `paper-flight` |
+| Image | The renderer draws a fixed scene to an image, compared with a stored one within a tolerance | `paper-render` |
+
+Continuous integration runs format check, clippy, all tests, and the web build.
+
+## Web
+
+- Target `wasm32-unknown-unknown`, built with trunk into a folder of static files.
+- wgpu uses WebGPU where the browser has it and WebGL2 otherwise. To keep the WebGL2 path open, the renderer uses no compute shaders and no storage buffers ([D15](../rendering/README.md#d15-forward-renderer-within-webgl2-limits)).
+- The fold and physics code is identical on both targets. Only `paper-app` contains target-specific code: the start of the event loop and file access (files natively, browser storage on the web).
+- Hosting: any static host. GitHub Pages is the obvious choice once the repo is on GitHub.
+
+## Repository layout
+
+The project and its program are called `paperairplane`. The crates keep the shorter prefix `paper-`.
+
+```text
+Cargo.toml            workspace
+crates/
+  paper-geom/
+  paper-fold/
+    presets/          fold programs as .ron files
+  paper-flight/
+  paper-render/
+    shaders/          .wgsl files
+  paper-app/
+  paper-cli/
+docs/                 this documentation, start at docs/README.md
+STATUS.md             current state of the work
+```
