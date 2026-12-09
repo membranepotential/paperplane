@@ -1,7 +1,6 @@
-// Known defect: a bend that lifts the lower layer of a folded sheet up
-// through the upper layer. Bends are not checked for collisions, so it is
-// accepted. Correct: refused like the same fold would be, Blocked by facet 1
-// (the upper layer). Paper: A4, 80 g/m², portrait.
+// Refused on purpose: a bend that lifts the lower layer of a folded sheet up
+// through the upper layer.
+// Expected: BendCollides for bend 0. Paper: A4, 80 g/m², portrait.
 (
     paper: (
         size: (width: 0.21, height: 0.297),

@@ -107,10 +107,11 @@ impl Panel {
         self.normal
     }
 
-    /// The number of layers of paper below this panel at the same place
-    /// while the plane lies pressed flat, counted over the whole packet. The
-    /// panel's middle lies `(stack_rank + 0.5)` paper thicknesses above the
-    /// bottom of the flat packet. Opening a fold turns its flap as one rigid
+    /// The place of the panel in the stack while the plane lies pressed
+    /// flat: the length of the longest pile of panels below it, each lying
+    /// on the one before. Of two panels that overlap in the flat packet, the
+    /// one with the higher rank lies above the other. The height itself is
+    /// part of [`Panel::outline`]. Opening a fold turns its flap as one rigid
     /// body, so the panels of the flap keep their ranks and their distances.
     pub fn stack_rank(&self) -> u32 {
         self.stack_rank

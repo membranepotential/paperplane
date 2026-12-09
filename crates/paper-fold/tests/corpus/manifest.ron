@@ -81,7 +81,6 @@
         file: "tests/corpus/fold_and_unfold_back.ron",
         about: "A fold and its exact reverse along the packet outline.",
         expect: Builds(folds: 2, symmetric: true, centre_of_mass: (0.47, 0.53)),
-        defect: Some(FoldAlongOutline),
     ),
     (
         file: "tests/corpus/accordion_2.ron",
@@ -147,7 +146,6 @@
         file: "tests/corpus/dart_tips_down.ron",
         about: "Classic dart with 20 mm tips folded behind on the open sheet, opened 60° downward.",
         expect: Builds(folds: 9, symmetric: true, centre_of_mass: (0.51, 0.57)),
-        defect: Some(FalseLock),
     ),
     (
         file: "tests/corpus/dart_elevators_up.ron",
@@ -246,7 +244,7 @@
     ),
     (
         file: "tests/corpus/refuse_shape_collides.ron",
-        about: "A strip opened through the paper folded over it.",
+        about: "A strip opened through the paper folded over its crease.",
         expect: ShapeFails(Collides(step: 0)),
     ),
     (
@@ -263,19 +261,16 @@
         file: "tests/corpus/paired_flaps_open_together.ron",
         about: "Two strips from opposite sides stood up together; they do not touch.",
         expect: Builds(folds: 2, symmetric: false, centre_of_mass: (0.47, 0.53)),
-        defect: Some(HingesCollideWithEachOther),
     ),
     (
         file: "tests/corpus/bend_through_paper.ron",
         about: "A bend that lifts the lower layer through the upper one.",
-        expect: ShapeFails(Bend(bend: 0, error: Blocked(by: 1))),
-        defect: Some(BendNotChecked),
+        expect: ShapeFails(BendCollides(bend: 0)),
     ),
     (
         file: "tests/corpus/corner_then_half_behind.ron",
         about: "A corner flap opened after the top half was folded behind.",
         expect: Builds(folds: 2, symmetric: false, centre_of_mass: (0.45, 0.51)),
-        defect: Some(FalseLock),
     ),
     (
         file: "tests/corpus/edge_onto_reversed_points.ron",

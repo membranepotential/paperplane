@@ -4,8 +4,9 @@ use paper_geom::{ConvexPolygon, DVec2, Isometry2, LENGTH_EPS, Line2, Side, Thick
 
 use crate::crease_pattern::{Assignment, CreasePattern};
 use crate::split::{
-    Part, choose, cut, flap_groups, lies_on, require_a_fold, require_paper_on_both_sides, settle, shared_edge,
+    Bounds, Part, choose, cut, flap_groups, lies_on, require_a_fold, require_paper_on_both_sides, settle, shared_edge,
 };
+use crate::stack::{edge_lines, overlap};
 use crate::{Direction, FoldProgram, LineSpec, Paper, PaperPoint, PlaneGeometry, ShapeError, Step, shape};
 
 /// A region of the sheet that is never bent.
@@ -336,11 +337,14 @@ pub(crate) fn move_parts(
 /// Every connection between a moving and a staying facet must lie on the
 /// fold line, or the paper would tear.
 fn check_tear(parts: &[Part], line: &Line2) -> Result<(), FoldError> {
-    let (moving, staying): (Vec<&Part>, Vec<&Part>) = parts.iter().partition(|part| part.moving);
-    for m in &moving {
-        for s in &staying {
-            if let Some(edge) = shared_edge(&m.facet.outline, &s.facet.outline)
-                && !lies_on(&m.facet, edge, line)
+    // On the sheet, where facets that share an edge touch.
+    let bounds: Vec<Bounds> = parts.iter().map(|part| Bounds::of(&part.facet.outline)).collect();
+    let (moving, staying): (Vec<usize>, Vec<usize>) = (0..parts.len()).partition(|&part| parts[part].moving);
+    for &m in &moving {
+        for &s in &staying {
+            if bounds[m].touches(&bounds[s])
+                && let Some(edge) = shared_edge(&parts[m].facet.outline, &parts[s].facet.outline)
+                && !lies_on(&parts[m].facet, edge, line)
             {
                 return Err(FoldError::WouldTear);
             }
@@ -352,13 +356,18 @@ fn check_tear(parts: &[Part], line: &Line2) -> Result<(), FoldError> {
 /// A valley fold lifts the flap, so nothing that stays may lie on top of it;
 /// a mountain fold lowers it, so nothing that stays may lie below it.
 fn check_blocked(parts: &[Part], outlines: &[ConvexPolygon], direction: Direction) -> Result<(), FoldError> {
+    let bounds: Vec<Bounds> = outlines.iter().map(Bounds::of).collect();
+    let edges: Vec<Vec<Line2>> = outlines.iter().map(edge_lines).collect();
     for m in (0..parts.len()).filter(|&m| parts[m].moving) {
         let in_the_way = parts.iter().enumerate().find(|&(s, staying)| {
             let on_its_path = match direction {
                 Direction::Valley => s > m,
                 Direction::Mountain => s < m,
             };
-            !staying.moving && on_its_path && outlines[s].overlaps(&outlines[m])
+            !staying.moving
+                && on_its_path
+                && bounds[s].overlaps(&bounds[m])
+                && overlap((&outlines[s], &edges[s]), (&outlines[m], &edges[m]))
         });
         if let Some((_, staying)) = in_the_way {
             return Err(FoldError::Blocked { by: staying.origin });

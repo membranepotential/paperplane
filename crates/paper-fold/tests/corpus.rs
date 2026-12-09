@@ -110,7 +110,9 @@ enum ExpectedShapeError {
     DuplicateHinge { step: usize },
     HingeAngleOutOfRange { step: usize },
     Locked { step: usize },
+    LaidFlat { step: usize },
     Collides { step: usize },
+    BendCollides { bend: usize },
     Bend { bend: usize, error: ExpectedFoldError },
     BendAngleOutOfRange { bend: usize },
     BendCrosses { bend: usize },
@@ -124,7 +126,9 @@ impl From<ExpectedShapeError> for ShapeError {
             ExpectedShapeError::DuplicateHinge { step } => ShapeError::DuplicateHinge { step },
             ExpectedShapeError::HingeAngleOutOfRange { step } => ShapeError::HingeAngleOutOfRange { step },
             ExpectedShapeError::Locked { step } => ShapeError::Locked { step },
+            ExpectedShapeError::LaidFlat { step } => ShapeError::LaidFlat { step },
             ExpectedShapeError::Collides { step } => ShapeError::Collides { step },
+            ExpectedShapeError::BendCollides { bend } => ShapeError::BendCollides { bend },
             ExpectedShapeError::Bend { bend, error } => ShapeError::Bend { bend, error: error.into() },
             ExpectedShapeError::BendAngleOutOfRange { bend } => ShapeError::BendAngleOutOfRange { bend },
             ExpectedShapeError::BendCrosses { bend } => ShapeError::BendCrosses { bend },
@@ -299,13 +303,13 @@ fn centre_of_mass_from_nose(plane: &PlaneGeometry) -> f64 {
 /// mirror images. The tilt catches a bend on one wing that moves too little
 /// paper to shift the mean position.
 fn is_mirror_symmetric(plane: &PlaneGeometry) -> bool {
-    /// Mean positions may differ by this much: the hinges turn about the
-    /// bottom of the stack, so the layers of the two wings sit a little
-    /// apart.
-    const POSITION_TOLERANCE: f64 = 1e-3;
+    /// Mean positions may differ by this much. A packet that is folded the
+    /// same way on both sides is stacked the same way on both sides; what is
+    /// left comes from coordinates in the program files, which are rounded.
+    const POSITION_TOLERANCE: f64 = 1e-4;
     /// The halves' areas, and each entry of their tilt sums, may differ by
     /// this fraction of the halves' area.
-    const AREA_TOLERANCE: f64 = 0.005;
+    const AREA_TOLERANCE: f64 = 1e-4;
     /// The band around the middle plane is at least this wide on each side.
     const MIN_BAND: f64 = 3e-3;
 

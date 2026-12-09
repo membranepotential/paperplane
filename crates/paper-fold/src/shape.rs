@@ -1,8 +1,8 @@
 //! Shaping: opening the flat packet into a 3D plane (decision D9).
 //!
 //! The flat packet lies in a "packet frame": packet coordinates in `x` and
-//! `y`, the layers stacking toward `+z` from the bottom of the packet at
-//! `z = 0`. Each part of a facet lies at the height of the layers below it.
+//! `y`, the layers stacking toward `+z` around the middle plane of the
+//! packet at `z = 0`. Each facet is flat and has one height (see `stack`).
 //!
 //! Each opened fold and each bend is a joint: a set of facets that turns
 //! about a line of the packet. Joints nest (a later fold inside an earlier
@@ -12,8 +12,8 @@
 //! packet.
 //!
 //! One simplification remains, below the thickness of the stack: a joint has
-//! one straight axis at one height, although the stack it hangs on can be
-//! thicker at one end of the crease than at the other.
+//! one straight axis at one height, although the facets it hangs on can lie
+//! at different heights along the crease.
 
 use std::collections::BTreeMap;
 
@@ -23,7 +23,7 @@ use paper_geom::{Angle, ConvexPolygon, DVec2, DVec3, LENGTH_EPS, Line2, Side};
 use crate::collide::{EDGE_MARGIN_IN_THICKNESSES, Sheet, find_collision};
 use crate::packet::StepRecord;
 use crate::split::{Bounds, choose, cut, flap_groups, require_a_fold, settle, shared_edge};
-use crate::stack::{Piece, stacked_pieces};
+use crate::stack::{Level, levels};
 use crate::{
     Direction, Facet, FoldError, Orientation, Packet, Panel, PanelError, PlaneGeometry, Shape, Up, resolve_line,
 };
@@ -135,12 +135,21 @@ pub fn shape(packet: &Packet, shape: &Shape) -> Result<PlaneGeometry, ShapeError
 
     let thickness = packet.paper().thickness.metres();
     let outlines: Vec<ConvexPolygon> = facets.iter().map(Facet::packet_outline).collect();
-    let pieces = stacked_pieces(&outlines);
+    if !joints.is_empty() {
+        let pressed = pressed_creases(&facets, &outlines);
+        if let Some(joint) = joints.iter().find(|joint| is_wrapped(&pressed, &joint.members)) {
+            return Err(match joint.id {
+                JointId::Hinge { step } => ShapeError::Locked { step },
+                JointId::Bend { index } => ShapeError::BendCollides { bend: index },
+            });
+        }
+    }
+    let levels = levels(&outlines);
     let roots: Vec<Vec<Root>> = joints.iter().map(|joint| roots(&facets, &outlines, joint)).collect();
     let motions: Vec<DAffine3> = joints
         .iter()
         .zip(&roots)
-        .map(|(joint, roots)| motion(&joint.turn, axis_height(&joint.turn, roots, &pieces, thickness)))
+        .map(|(joint, roots)| motion(&joint.turn, axis_height(joint.turn.rises, roots, &levels, thickness)))
         .collect();
 
     // Facets with the same joints form one rigid body.
@@ -159,15 +168,13 @@ pub fn shape(packet: &Packet, shape: &Shape) -> Result<PlaneGeometry, ShapeError
 
     // A point of the flat packet, at a height, placed in the packet frame.
     let place = |facet: usize, at: DVec2, height: f64| poses[body_of[facet]].transform_point3(at.extend(height));
-    let mut panels = Vec::new();
-    for (facet, facet_pieces) in pieces.iter().enumerate() {
-        let to_paper = facets[facet].placement.inverse();
-        for piece in facet_pieces {
-            let corners = piece.outline.vertices().iter();
-            let outline = corners.map(|&v| frame.transform_point3(place(facet, v, piece.height(thickness)))).collect();
-            let paper_points = piece.outline.vertices().iter().map(|&v| to_paper.apply(v)).collect();
-            panels.push(Panel::new(outline, paper_points, piece.rank)?);
-        }
+    let mut panels = Vec::with_capacity(facets.len());
+    for (facet, outline) in outlines.iter().enumerate() {
+        let (to_paper, height) = (facets[facet].placement.inverse(), levels[facet].height(thickness));
+        let corners = outline.vertices().iter();
+        let in_space = corners.map(|&v| frame.transform_point3(place(facet, v, height))).collect();
+        let paper_points = outline.vertices().iter().map(|&v| to_paper.apply(v)).collect();
+        panels.push(Panel::new(in_space, paper_points, levels[facet].below)?);
     }
 
     // One body cannot collide with itself: it lies as in the flat packet.
@@ -179,7 +186,8 @@ pub fn shape(packet: &Packet, shape: &Shape) -> Result<PlaneGeometry, ShapeError
         // the flap at the crease is therefore in the way at any angle,
         // unless a joint of its own moved it away from there by more than
         // the stack is high.
-        let stack_height = pieces.iter().flatten().map(|piece| piece.top(thickness)).fold(0.0, f64::max);
+        let highest_pile = levels.iter().map(|level| level.pile()).max().unwrap_or(1);
+        let stack_height = f64::from(highest_pile) * thickness;
         let stays = |facet: usize, rest: usize, at: DVec2| {
             place(facet, at, 0.0).distance(place(rest, at, 0.0)) < stack_height + margin
         };
@@ -205,16 +213,13 @@ pub fn shape(packet: &Packet, shape: &Shape) -> Result<PlaneGeometry, ShapeError
             }
         }
 
-        let mut sheets = Vec::new();
-        for (facet, facet_pieces) in pieces.iter().enumerate() {
-            let Some(inner) = inset(&outlines[facet], margin) else { continue };
-            for piece in facet_pieces {
-                if let Some(part) = piece.outline.intersection(&inner) {
-                    let corners = part.vertices().iter().map(|&v| place(facet, v, piece.height(thickness))).collect();
-                    sheets.push(Sheet::new(body_of[facet], corners));
-                }
-            }
-        }
+        let sheets: Vec<Sheet> = (0..facets.len())
+            .filter_map(|facet| {
+                let (inner, height) = (inset(&outlines[facet], margin)?, levels[facet].height(thickness));
+                let corners = inner.vertices().iter().map(|&v| place(facet, v, height)).collect();
+                Some(Sheet::new(body_of[facet], corners))
+            })
+            .collect();
         if let Some((body, other)) = find_collision(&sheets, thickness) {
             let key_of = |body: usize| bodies.iter().find(|&(_, &b)| b == body).map(|(key, _)| key.as_slice());
             let (a, b) = (key_of(body).unwrap_or(&[]), key_of(other).unwrap_or(&[]));
@@ -226,6 +231,75 @@ pub fn shape(packet: &Packet, shape: &Shape) -> Result<PlaneGeometry, ShapeError
         }
     }
     Ok(PlaneGeometry::new(*packet.paper(), panels))
+}
+
+/// A stretch of a crease on the flat packet where the paper is folded onto
+/// itself: two facets that are joined on the sheet and lie on each other.
+#[derive(Debug, Clone, Copy)]
+struct PressedCrease {
+    /// The two facets, the lower one first.
+    facets: (usize, usize),
+    line: Line2,
+    /// The stretch, as positions along `line`.
+    from: f64,
+    to: f64,
+    /// True if the two facets lie on the left of `line`.
+    left: bool,
+}
+
+fn pressed_creases(facets: &[Facet], outlines: &[ConvexPolygon]) -> Vec<PressedCrease> {
+    let bounds: Vec<Bounds> = outlines.iter().map(Bounds::of).collect();
+    let mut creases = Vec::new();
+    for lower in 0..facets.len() {
+        for upper in lower + 1..facets.len() {
+            // The two parts of a facet that a bend cut are not folded.
+            if !bounds[lower].touches(&bounds[upper]) || facets[lower].moved_by == facets[upper].moved_by {
+                continue;
+            }
+            let placement = &facets[lower].placement;
+            let Some((a, b)) = shared_edge(&facets[lower].outline, &facets[upper].outline) else { continue };
+            let Some(line) = Line2::through(placement.apply(a), placement.apply(b)) else { continue };
+            let left = |facet: usize| line.signed_distance(outlines[facet].centroid()) > 0.0;
+            if left(lower) == left(upper) {
+                let (at_a, at_b) = (line.param(placement.apply(a)), line.param(placement.apply(b)));
+                let (from, to) = (at_a.min(at_b), at_a.max(at_b));
+                creases.push(PressedCrease { facets: (lower, upper), line, from, to, left: left(lower) });
+            }
+        }
+    }
+    creases
+}
+
+/// True if a crease inside the set of `members` and a crease outside it are
+/// folded into each other: they lie on the same stretch of the packet, and
+/// the two facets of one lie between the two facets of the other. The inner
+/// paper cannot leave the outer fold, so the set cannot turn away from the
+/// rest of the paper.
+fn is_wrapped(creases: &[PressedCrease], members: &[bool]) -> bool {
+    let all = |crease: &&PressedCrease, member: bool| {
+        members[crease.facets.0] == member && members[crease.facets.1] == member
+    };
+    let inside = |outer: &PressedCrease, inner: &PressedCrease| {
+        outer.facets.0 < inner.facets.0 && inner.facets.1 < outer.facets.1
+    };
+    creases.iter().filter(|crease| all(crease, true)).any(|own| {
+        creases.iter().filter(|crease| all(crease, false)).any(|other| {
+            let same_stretch = own.left
+                == (own.line.signed_distance(other.line.at(other.from) + other_side(other)) > 0.0)
+                && own.line.side(other.line.at(other.from)) == Side::On
+                && own.line.side(other.line.at(other.to)) == Side::On
+                && {
+                    let (a, b) = (own.line.param(other.line.at(other.from)), own.line.param(other.line.at(other.to)));
+                    a.max(b).min(own.to) - a.min(b).max(own.from) > LENGTH_EPS
+                };
+            same_stretch && (inside(own, other) || inside(other, own))
+        })
+    })
+}
+
+/// A step from the line of a pressed crease toward its two facets.
+fn other_side(crease: &PressedCrease) -> DVec2 {
+    crease.line.left_normal() * if crease.left { 1.0 } else { -1.0 }
 }
 
 /// The line of a joint, moved by `distance` into its flap.
@@ -417,20 +491,19 @@ fn edge_on(outline: &ConvexPolygon, line: &Line2) -> Option<(f64, f64)> {
     Some((at_a.min(at_b), at_a.max(at_b)))
 }
 
-/// The height of a joint's axis above the bottom of the flat packet.
+/// The height of a joint's axis above the middle plane of the flat packet.
 ///
 /// The axis lies on the face of the staying paper that the flap turns away
 /// from or closes over: on its upper face for a flap that rises, on its
-/// lower face for one that drops. Where the staying paper is thicker at one
-/// end of the crease, the axis takes the outermost height, so the flap never
+/// lower face for one that drops. Where the flap hangs on several facets at
+/// different heights, the axis takes the outermost one, so the flap never
 /// starts inside the paper it hangs on.
-fn axis_height(turn: &Turn, roots: &[Root], pieces: &[Vec<Piece>], thickness: f64) -> f64 {
-    let at_crease =
-        roots.iter().flat_map(|root| &pieces[root.rest]).filter(|piece| edge_on(&piece.outline, &turn.line).is_some());
-    if turn.rises {
-        at_crease.map(|piece| piece.top(thickness)).fold(0.0, f64::max)
+fn axis_height(rises: bool, roots: &[Root], levels: &[Level], thickness: f64) -> f64 {
+    let rests = roots.iter().map(|root| levels[root.rest]);
+    if rises {
+        rests.map(|level| level.top(thickness)).reduce(f64::max).unwrap_or(0.0)
     } else {
-        at_crease.map(|piece| piece.bottom(thickness)).reduce(f64::min).unwrap_or(0.0)
+        rests.map(|level| level.bottom(thickness)).reduce(f64::min).unwrap_or(0.0)
     }
 }
 

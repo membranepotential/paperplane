@@ -27,6 +27,11 @@ impl Bounds {
     pub fn touches(&self, other: &Bounds) -> bool {
         (self.min - other.max).max_element() <= LENGTH_EPS && (other.min - self.max).max_element() <= LENGTH_EPS
     }
+
+    /// True if the rectangles share some area.
+    pub fn overlaps(&self, other: &Bounds) -> bool {
+        (self.min - other.max).max_element() < -LENGTH_EPS && (other.min - self.max).max_element() < -LENGTH_EPS
+    }
 }
 
 /// A facet after the cut, or one part of it.

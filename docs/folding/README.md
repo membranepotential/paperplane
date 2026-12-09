@@ -178,13 +178,14 @@ pub struct Shape {
 | All edges of the crease lie on one line. | A later fold crossed the crease and bent it. | `Locked { step }` |
 | At every edge, the flap lies on the paper it hangs on, not beside it. | A later fold along the same line folded the flap back. There is no fold left to open. | `LaidFlat { step }` |
 | At every edge, the flap lies on the same side of the line and is folded the same way (onto the paper it hangs on, or under it). | A later fold folded the crease onto itself. | `Locked { step }` |
+| No crease inside the flap is folded into a crease of the remaining paper, or around one. | A later fold went through the flap and the paper under it together. Like a sheet in a folder, the inner paper cannot leave the outer fold. | `Locked { step }` |
 | Of two opened folds, one flap lies inside the other, or they share no paper. | Each fold would turn a part of the other's flap. | `Locked { step }` with the earlier step |
 
-Example: after "fold in half, fold wing 1, fold wing 2", all three can be opened. If the nose is folded over after the fold in half, the centre fold is locked. A corner that is folded first and then carried along by the fold in half still opens.
+Example: after "fold in half, fold wing 1, fold wing 2", all three can be opened. If the nose is folded over after the fold in half, through both layers, the centre fold is locked. A corner that is folded first and then carried along by the fold in half still opens.
 
-A bend follows the last rule too: a bend that would turn a part of an opened flap or of another bend's flap is refused as `BendCrosses`.
+A bend follows the last two rules too. A bend whose flap is folded into the remaining paper is refused as `BendCollides`, and a bend that would turn a part of an opened flap or of another bend's flap as `BendCrosses`.
 
-**Geometry.** Each facet gets a 3D pose: start from its packet placement and [layer height](#thickness), then turn each opened flap and each bend about its line. A flap inside another flap turns first, then both turn together. The flap of a fold turns about the face of the paper it hangs on: a flap that opens toward the viewer about the upper face, a flap that opens away about the lower face. Where the paper under the crease is thicker at one end than at the other, the axis takes the outermost height, so the flap never starts inside the paper it hangs on. Facets that turn together keep their heights from the flat packet, so the geometry changes smoothly as an angle leaves 180°.
+**Geometry.** Each facet gets a 3D pose: start from its packet placement and [layer height](#thickness), then turn each opened flap and each bend about its line. A flap inside another flap turns first, then both turn together. The flap of a fold turns about the face of the paper it hangs on: a flap that opens toward the viewer about the upper face, a flap that opens away about the lower face. Where the flap hangs on several facets at different heights, the axis takes the outermost height, so the flap never starts inside the paper it hangs on. Facets that turn together keep their heights from the flat packet, so the geometry changes smoothly as an angle leaves 180°.
 
 **No paper through paper.** (Added 2026-12-09: the first check looked at hinges only and compared outlines on the flat packet, so it let bends pass through other layers and refused flaps that end up apart.) One check covers hinges and bends. It looks at the finished shape, not at the way there:
 
@@ -209,7 +210,7 @@ pub struct Panel {
     outline: Vec<DVec3>,       // corners in the plane frame, metres
     paper_points: Vec<DVec2>,  // the same corners on the unfolded sheet
     normal: DVec3,             // layers stack in this direction
-    stack_rank: u32,           // number of layers below at the same place in the flat packet
+    stack_rank: u32,           // length of the longest pile of facets below it in the flat packet
 }
 ```
 
@@ -219,8 +220,10 @@ The code is in `crates/paper-fold/src/geometry.rs`. Three hand-made planes in `f
 
 ## Thickness
 
-- **Layer height.** For each place on a facet, count the layers of paper below it in the whole flat packet. This count is the `stack_rank`. The middle of the paper lies `(stack_rank + 0.5) × thickness` above the bottom of the packet. Where the count changes across a facet, the facet is split so that each panel has one height. No two panels of the flat packet share a place.
-- **Opened folds.** A flap that turns keeps the heights of its panels relative to each other. Laid flat at 0°, its panels can therefore lie up to the height of the stack above or below the sheet around them, a step of some tenths of a millimetre.
+- **Layer height.** (Changed 2026-12-09.) Every facet is one flat panel with one height. A facet lies at least one paper thickness above every facet below it that it overlaps, so no two panels of the flat packet share a place. Its height follows from two counts: `below`, the length of the longest pile of overlapping facets under it, and `above`, the same over it. The middle of the paper lies `(below − above) / 2 × thickness` above the middle plane of the packet. `below` is the `stack_rank` of the panel.
+- **Why the middle plane.** A packet that is folded the same way on both sides gets the same heights on both sides, mirrored. The wings of a symmetric plane then come out as mirror images. Counting from the bottom of the packet instead puts one wing on a flat table and the other on top of everything else.
+- **Why one height per facet.** The first version cut a facet wherever the number of layers under it changed and gave each piece its own height. That follows the paper more closely where a facet lies half on a thick pile. But a facet that `k` edges of other layers cross falls into about `k²` convex pieces: a random program of 12 steps gave 159 facets and 6,656 panels, one of 24 steps 1,242 facets and 221,810 panels in 42 s. With one height per facet the panels are the facets, and the second case takes 16 ms. The price: a facet rests on the highest pile under it and hovers over the rest of the paper there, by some tenths of a millimetre.
+- **Opened folds.** A flap that turns keeps the heights of its facets relative to each other. Laid flat at 0°, its facets can therefore lie up to the height of the stack above or below the sheet around them.
 - **Creases.** A crease that joins two heights is rendered as a short rounded strip. Its mass is ignored.
 - **Mass.** Every panel has mass `grammage × area`. The sum over all panels equals the sheet mass exactly. This is a test.
 - **Not modelled:** paper creep, the small sideways shift of outer layers in a thick fold. It is below a millimetre.
@@ -260,4 +263,3 @@ Each preset gets a test: the program folds without error, the mass equals the sh
 
 - The exact threshold of the `TooThick` rule needs a small experiment with real paper.
 - Suzanne's dihedral changes along the wing. A single hinge angle cannot express that. Either the wing gets a second bend line, or the first version uses one average angle.
-- Whether partially overlapping layers need a full planar subdivision or a simpler per-facet split is decided during implementation of the thickness step.

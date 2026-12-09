@@ -71,17 +71,20 @@ fn the_default_orientation_matches_the_flat_sheet_fixture() {
 
 #[test]
 fn layers_stack_where_they_overlap() {
-    // A strip along the bottom, then the sheet folded in half over it: the
-    // outer layer lies on three layers over the strips and on one elsewhere.
+    // A strip along the bottom, then the sheet folded in half over it: four
+    // layers where the strips lie, two elsewhere. Each facet is one flat
+    // panel: the two halves lie outside, with the strips between them.
     let strip = valley(free(0.0, 0.05, 180.0));
     let packet = folded(vec![strip, half()]);
     let plane = shape(&packet, &Shape::default()).unwrap();
-    let mut ranks: Vec<u32> = plane.panels().iter().map(|p| p.stack_rank()).collect();
-    ranks.sort();
-    assert_eq!(ranks, [0, 1, 1, 2, 3]);
     let t = Paper::A4_80.thickness.metres();
-    let top = plane.panels().iter().find(|p| p.stack_rank() == 3).unwrap();
-    assert!((top.centroid().y - 3.5 * t).abs() < 1e-12);
+    // Rank and height above the middle plane of the packet, in thicknesses.
+    let mut layers: Vec<(u32, f64)> =
+        plane.panels().iter().map(|p| (p.stack_rank(), (p.centroid().y / t * 2.0).round() / 2.0)).collect();
+    layers.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    assert_eq!(layers, [(0, -1.5), (1, -0.5), (2, 0.5), (3, 1.5)]);
+    let off_half_steps = |p: &paper_fold::Panel| (p.centroid().y / t * 2.0 - (p.centroid().y / t * 2.0).round()).abs();
+    assert!(plane.panels().iter().all(|p| off_half_steps(p) < 1e-9));
 }
 
 #[test]
