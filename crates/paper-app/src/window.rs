@@ -7,7 +7,6 @@
 //! The shell draws only when something changes: on input, while egui
 //! animates, and when the GPU connects.
 
-use std::collections::VecDeque;
 use std::sync::Arc;
 
 use paper_render::{BackendChoice, Gpu, GpuError, Renderer, WindowSurface};
@@ -19,7 +18,7 @@ use winit::window::{Window, WindowId};
 
 use crate::core::{Core, FrameInput};
 use crate::graphics::Graphics;
-use crate::pictures::PictureJob;
+use crate::pictures::PictureTextures;
 
 /// The result of connecting to the GPU. Connecting is asynchronous in the
 /// browser, so it arrives as an event.
@@ -54,8 +53,6 @@ pub struct Shell {
     /// When egui asked for the next frame.
     next_frame: Option<Instant>,
     last_time: Option<f64>,
-    /// Pictures the gallery asked for and that are not rendered yet.
-    picture_jobs: VecDeque<PictureJob>,
     /// How long the last frames took to draw, for the browser's test
     /// interface.
     #[cfg(target_arch = "wasm32")]
@@ -68,6 +65,8 @@ struct Running {
     surface: WindowSurface,
     renderer: Renderer,
     egui: egui_winit::State,
+    /// The textures of the gallery's pictures.
+    pictures: PictureTextures,
 }
 
 impl std::fmt::Debug for Running {
@@ -86,7 +85,6 @@ impl Shell {
             running: None,
             next_frame: None,
             last_time: None,
-            picture_jobs: VecDeque::new(),
             #[cfg(target_arch = "wasm32")]
             draw_times: crate::web::DrawTimes::default(),
         }
@@ -132,8 +130,13 @@ impl Shell {
             Some(frame.ui),
         );
         let after = frame.repaint_after;
-        self.picture_jobs.extend(frame.picture_jobs);
-        let pictured = picture(&mut self.core, running, &mut self.picture_jobs);
+        // One picture per frame, after the frame: the interface never waits
+        // for a row of pictures, and the next frame shows the new one.
+        let rendered = running.pictures.apply(&running.gpu, &mut running.renderer, frame.pictures);
+        let pictured = rendered.is_some();
+        if let Some((job, texture)) = rendered {
+            self.core.picture_ready(job, texture);
+        }
         #[cfg(target_arch = "wasm32")]
         {
             self.draw_times.add(started.elapsed());
@@ -241,7 +244,7 @@ impl ApplicationHandler<Connected> for Shell {
                     window.theme(),
                     None,
                 );
-                self.running = Some(Running { gpu, surface, renderer, egui });
+                self.running = Some(Running { gpu, surface, renderer, egui, pictures: PictureTextures::default() });
                 window.request_redraw();
             }
             Err(error) => {
@@ -308,32 +311,6 @@ pub(crate) fn release_events(ctx: &egui::Context, at: Option<egui::Pos2>) -> Vec
         modifiers: egui::Modifiers::NONE,
     });
     release.into_iter().chain([egui::Event::PointerGone]).collect()
-}
-
-/// Renders one picture the gallery asked for, so that a row of pictures
-/// never holds up a frame for long. True if the gallery has something new
-/// to show. The browser cannot read a rendered picture back, so there every
-/// job fails and the gallery shows the planes without pictures.
-fn picture(core: &mut Core, running: &mut Running, jobs: &mut VecDeque<PictureJob>) -> bool {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let Some(job) = jobs.pop_front() else { return false };
-        match job.render(&running.gpu, &mut running.renderer) {
-            Ok(image) => core.picture_ready(job.origin, &image),
-            Err(error) => {
-                crate::report(&format!("cannot render the picture of {}: {error}", job.origin.id()));
-                core.picture_failed(job.origin);
-            }
-        }
-        true
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = running;
-        let any = !jobs.is_empty();
-        jobs.drain(..).for_each(|job| core.picture_failed(job.origin));
-        any
-    }
 }
 
 /// Physical pixels per point of the surface. Natively the window's scale

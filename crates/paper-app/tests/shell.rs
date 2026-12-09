@@ -55,6 +55,8 @@ fn the_program_starts_in_the_gallery_and_a_plane_opens_in_the_fold_step() {
         assert!(app.shows_text(paper_app::ui::text::origin_name(origin)), "{name} shows its name");
     }
     app.click("plane-blank_sheet").expect("the gallery lists the blank sheet");
+    assert_eq!(app.step(), None, "a card opens the plane's page in the gallery");
+    app.click("gallery-fold").expect("the plane's page offers to fold it");
     assert_eq!(app.step(), Some(Step::Fold));
     assert_eq!(app.core().app().plane.source().unchanged_origin(), Some(Origin::BlankSheet));
     assert!(app.is_visible("view"));
@@ -72,6 +74,7 @@ fn the_menu_opens_the_gallery_and_the_step_control_leaves_it() {
 
     open_gallery(&mut app);
     app.click("plane-classic_dart").expect("the gallery lists the dart");
+    app.click("gallery-fold").expect("the dart's page offers to fold it");
     assert_eq!(app.step(), Some(Step::Fold), "a chosen plane opens in the Fold step");
 }
 
@@ -80,6 +83,7 @@ fn the_gallery_works_on_a_phone() {
     let mut app = Headless::start(PHONE[0], PHONE[1]).scale(3.0).touch(true);
     assert!(app.is_visible("plane-classic_dart"));
     app.tap("plane-classic_dart").expect("the gallery lists the dart");
+    app.tap("gallery-fold").expect("the dart's page offers to fold it");
     assert_eq!(app.step(), Some(Step::Fold));
     app.tap("app-menu").expect("the phone's top bar has the menu");
     app.tap("menu-gallery").expect("the menu offers the gallery");
@@ -202,6 +206,7 @@ fn the_steps_list_the_buttons_and_the_arrow_keys_walk_through_the_folds() {
 
     open_gallery(&mut app);
     app.click("plane-classic_dart").expect("the gallery lists the dart");
+    app.click("gallery-fold").expect("the dart's page offers to fold it");
     assert_eq!(progress(&app), Progress::Finished, "a plane from the gallery shows finished");
 }
 
@@ -266,6 +271,7 @@ fn a_tap_within_one_frame_counts() {
 
     let mut app = Headless::start(PHONE[0], PHONE[1]).scale(3.0).touch(true);
     app.tap_lasting("plane-classic_dart", 0.0).expect("the gallery shows the dart");
+    app.tap_lasting("gallery-fold", 0.0).expect("the dart's page offers to fold it");
     assert_eq!(app.step(), Some(Step::Fold));
 }
 

@@ -24,7 +24,7 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, TouchDeviceId, TouchId, T
 use paper_render::{Camera, Gpu, GpuError, ImageError, Renderer, RgbaImage, UiFrame};
 
 use crate::core::{Core, FrameInput, SceneFrame};
-use crate::pictures::PictureJob;
+use crate::pictures::{PictureJob, PictureTextures, PictureWork};
 use crate::plane::Origin;
 use crate::state::{App, Step};
 use crate::ui::dump::ShownText;
@@ -37,6 +37,8 @@ const FRAME_TIME: f64 = 1.0 / 60.0;
 const SETTLE_FRAMES: usize = 2;
 /// Frames a drag takes from start to end.
 const DRAG_FRAMES: usize = 12;
+/// The most pictures a snapshot renders before it draws the frame.
+const MAX_PICTURE_FRAMES: usize = 64;
 
 /// A script step failed.
 #[derive(Debug, thiserror::Error)]
@@ -72,8 +74,11 @@ pub struct Headless {
     textures: egui::TexturesDelta,
     /// The 3D part of the last frame.
     scene: Option<SceneFrame>,
-    /// Pictures the gallery asked for; a snapshot renders them.
-    picture_jobs: Vec<PictureJob>,
+    /// The picture the last frame asked for; a snapshot renders it, and
+    /// the ones that follow.
+    picture_job: Option<PictureJob>,
+    /// The textures of the pictures, once a snapshot has opened the GPU.
+    pictures: PictureTextures,
     /// When the last frame asked for the next one.
     repaint_after: Duration,
     gpu: Option<(Gpu, Renderer)>,
@@ -105,7 +110,8 @@ impl Headless {
             safe_area: None,
             textures: egui::TexturesDelta::default(),
             scene: None,
-            picture_jobs: Vec::new(),
+            picture_job: None,
+            pictures: PictureTextures::default(),
             repaint_after: Duration::ZERO,
             gpu: None,
         };
@@ -158,10 +164,10 @@ impl Headless {
         self.scene.as_ref()
     }
 
-    /// How many pictures the gallery has asked for that no snapshot has
+    /// How many pictures the last frame asked for that no snapshot has
     /// rendered yet.
     pub fn pending_pictures(&self) -> usize {
-        self.picture_jobs.len()
+        self.core.pending_pictures()
     }
 
     /// Every piece of text the last frame drew.
@@ -354,22 +360,20 @@ impl Headless {
             let renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
             self.gpu = Some((gpu, renderer));
         }
-        let (gpu, renderer) = self.gpu.as_mut().expect("opened above");
-        let rendered_pictures = !self.picture_jobs.is_empty();
-        for job in self.picture_jobs.drain(..) {
-            match job.render(gpu, renderer) {
-                Ok(image) => self.core.picture_ready(job.origin, &image),
-                Err(_) => self.core.picture_failed(job.origin),
-            }
-        }
-        if rendered_pictures {
-            // The gallery lays the new pictures out.
+        // One picture per frame, as in a window, until every picture the
+        // screen shows is rendered. A screen that asked for a new picture
+        // every frame would never be done; the bound ends that.
+        for _ in 0..MAX_PICTURE_FRAMES {
+            let Some(job) = self.picture_job.take() else { break };
+            let (gpu, renderer) = self.gpu.as_mut().expect("opened above");
+            let texture = self.pictures.render(gpu, renderer, &job);
+            self.core.picture_ready(job, texture);
             self.frames(1);
         }
         let input = self.input();
         let size = self.pixel_size();
         let mut frame = self.core.frame(input);
-        self.picture_jobs.append(&mut frame.picture_jobs);
+        self.picture_work(std::mem::take(&mut frame.pictures));
         let mut textures = std::mem::take(&mut self.textures);
         textures.append(std::mem::take(&mut frame.ui.textures_delta));
         let ui = UiFrame {
@@ -475,7 +479,16 @@ impl Headless {
         self.scene = Some(frame.scene);
         self.repaint_after = frame.repaint_after;
         self.textures.append(frame.ui.textures_delta);
-        self.picture_jobs.extend(frame.picture_jobs);
+        self.picture_work(frame.pictures);
+    }
+
+    /// Keeps the picture to render for the next snapshot, and frees the
+    /// textures no screen shows. Without a GPU no texture exists yet.
+    fn picture_work(&mut self, work: PictureWork) {
+        self.picture_job = work.job;
+        if let Some((_, renderer)) = &mut self.gpu {
+            self.pictures.free(renderer, &work.free);
+        }
     }
 }
 
