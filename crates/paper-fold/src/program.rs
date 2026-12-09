@@ -40,8 +40,9 @@ pub enum Direction {
 }
 
 /// Which flaps on the moving side take part in a fold.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum FlapChoice {
+    #[default]
     All,
     /// Positions in the list that [`crate::flaps`] returns for the fold line.
     Only(Vec<usize>),
@@ -66,11 +67,57 @@ pub struct HingeAngle {
 
 /// A slight bend along a new line that is never pressed flat, for example the
 /// trailing edge of a wing bent up as an elevator.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+///
+/// The bend is made on the flat packet, before any fold is opened. Its
+/// direction refers to the packet: a valley bend lifts the flap toward the
+/// viewer. Because the two wings of a plane usually open in opposite
+/// directions, an elevator needs one bend per wing, each with its own flap.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Bend {
     pub line: LineSpec,
     pub direction: Direction,
+    /// Between 0° (not bent) and 180°.
     pub angle: Angle,
+    /// The flaps on the left of the line that bend, as for a fold step.
+    #[serde(default)]
+    pub flaps: FlapChoice,
+}
+
+/// Which way is up in the finished plane, relative to the flat packet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Up {
+    /// The side of the packet that faces the viewer while folding, where
+    /// valley folds put their flaps. Right for planes whose wings stay in the
+    /// plane of the packet.
+    TowardViewer,
+    AwayFromViewer,
+    /// In the plane of the packet, to the left of the axis. Right for planes
+    /// with a keel, whose wings are opened out of the packet.
+    LeftOfAxis,
+    RightOfAxis,
+}
+
+/// How the shaped plane sits in the plane frame of [`crate::PlaneGeometry`]:
+/// `+x` to the nose, `+y` up, `+z` to the right wing.
+///
+/// The packet alone does not say where the nose is, so the program states it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Orientation {
+    /// A line on the flat packet that points from the tail toward the nose.
+    /// The point it is constructed from (the first point of
+    /// [`LineSpec::Through`]) becomes the origin of the plane frame.
+    pub axis: LineSpec,
+    pub up: Up,
+}
+
+impl Default for Orientation {
+    /// The nose toward `+y` of the unfolded sheet, the front of the sheet up.
+    fn default() -> Self {
+        Orientation {
+            axis: LineSpec::Free { point: DVec2::ZERO, direction: Angle::from_degrees(90.0) },
+            up: Up::TowardViewer,
+        }
+    }
 }
 
 /// How the flat packet is opened into a 3D plane (decision D9).
@@ -78,6 +125,8 @@ pub struct Bend {
 pub struct Shape {
     pub hinges: Vec<HingeAngle>,
     pub bends: Vec<Bend>,
+    #[serde(default)]
+    pub orientation: Orientation,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
