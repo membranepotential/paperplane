@@ -31,10 +31,6 @@ const HAZE_COLOUR: vec3<f32> = vec3<f32>(0.78, 0.74, 0.68);
 const HAZE_DENSITY: f32 = 0.006;
 // The workbench lamp: a warm bulb of about 2700 K, its strength at 1 m.
 const LAMP_COLOUR: vec3<f32> = vec3<f32>(0.5, 0.34, 0.19);
-// Comparisons per soft shadow, on a sunflower spiral. The hall's shadows are
-// wide and faint, and cover most of the screen, so they take fewer.
-const TAPS: i32 = 16;
-const HALL_TAPS: i32 = 8;
 // Darkness of the blob under a plane lying on the floor, and the height at
 // which it has faded to half of that.
 const CONTACT_STRENGTH: f32 = 0.45;
@@ -45,6 +41,17 @@ const HALL_SHADOW_STRENGTH: f32 = 0.55;
 
 // Where `world` falls in a shadow map with the transform `view_proj`:
 // xy the texture coordinates, z the depth.
+// Comparisons per soft shadow on a sunflower spiral, as the renderer's
+// `Quality` sets them. The hall's shadows are wide and faint, and cover most
+// of the screen, so they take fewer.
+fn shadow_taps() -> i32 {
+    return i32(frame.quality.x);
+}
+
+fn hall_shadow_taps() -> i32 {
+    return i32(frame.quality.y);
+}
+
 fn map_point(view_proj: mat4x4<f32>, world: vec3<f32>) -> vec3<f32> {
     let clip = view_proj * vec4<f32>(world, 1.0);
     let ndc = clip.xyz / clip.w;
@@ -93,11 +100,12 @@ fn sun_visibility(world: vec3<f32>, pixel: vec2<f32>) -> f32 {
         / (2.0 * frame.shadow.x);
     let spin = pixel_noise(pixel) * 6.2831853;
     var lit = 0.0;
-    for(var i = 0; i < TAPS; i = i + 1) {
-        let uv = in_plane_map(point.xy + spiral(i, TAPS, spin) * radius);
+    let taps = shadow_taps();
+    for(var i = 0; i < taps; i = i + 1) {
+        let uv = in_plane_map(point.xy + spiral(i, taps, spin) * radius);
         lit = lit + textureSampleCompareLevel(shadow_map, shadow_sampler, uv, point.z);
     }
-    return lit / f32(TAPS);
+    return lit / f32(taps);
 }
 
 // The larger side of a texel of the hall's shadow map, in metres.
@@ -115,11 +123,12 @@ fn hall_visibility(world: vec3<f32>, pixel: vec2<f32>) -> f32 {
     let radius = max(below * SHADOW_SOFTNESS, 2.0 * hall_texel()) / frame.shadow.zw;
     let spin = pixel_noise(pixel) * 6.2831853;
     var lit = 0.0;
-    for(var i = 0; i < HALL_TAPS; i = i + 1) {
-        let uv = in_hall_map(point.xy + spiral(i, HALL_TAPS, spin) * radius);
+    let taps = hall_shadow_taps();
+    for(var i = 0; i < taps; i = i + 1) {
+        let uv = in_hall_map(point.xy + spiral(i, taps, spin) * radius);
         lit = lit + textureSampleCompareLevel(shadow_map, shadow_sampler, uv, point.z);
     }
-    return 1.0 - HALL_SHADOW_STRENGTH * (1.0 - lit / f32(HALL_TAPS));
+    return 1.0 - HALL_SHADOW_STRENGTH * (1.0 - lit / f32(taps));
 }
 
 // A soft dark blob on surfaces that face up below the plane, so its height
@@ -148,13 +157,14 @@ fn contact_shadow(world: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> f32 
         let band = (half.y + 0.002) / max(frame.sun_direction.y, 0.2) / SHADOW_DEPTH;
         let radius = reach / (2.0 * frame.shadow.x);
         let spin = pixel_noise(pixel) * 6.2831853;
-        for(var i = 0; i < TAPS; i = i + 1) {
-            let uv = in_plane_map(point.xy + spiral(i, TAPS, spin) * radius);
+        let taps = shadow_taps();
+        for(var i = 0; i < taps; i = i + 1) {
+            let uv = in_plane_map(point.xy + spiral(i, taps, spin) * radius);
             outline =
                 outline + textureSampleCompareLevel(shadow_map, shadow_sampler, uv, point.z - band)
                 - textureSampleCompareLevel(shadow_map, shadow_sampler, uv, point.z + band);
         }
-        outline = clamp(outline / f32(TAPS), 0.0, 1.0);
+        outline = clamp(outline / f32(taps), 0.0, 1.0);
     }
     // The ellipse sits inside the box, which a plane's outline rarely fills.
     let ellipse = 1.0 - smoothstep(0.2, 1.0, length(offset / (0.7 * half.xz + reach)));
@@ -191,6 +201,9 @@ fn skylight(world: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
 
 // Haze: light scattered by the air in front of distant surfaces.
 fn apply_haze(colour: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    if frame.quality.z == 0.0 {
+        return colour;
+    }
     let distance = length(world - frame.camera_position.xyz);
     let amount = 1.0 - exp(-distance * HAZE_DENSITY);
     return mix(colour, HAZE_COLOUR, amount);

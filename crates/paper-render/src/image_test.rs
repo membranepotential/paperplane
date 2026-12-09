@@ -10,8 +10,8 @@ use paper_geom::{Angle, DVec3};
 
 use crate::renderer::sun_direction;
 use crate::{
-    Camera, Colour, Exaggeration, Ghost, Gpu, GpuError, OverlayLine, PlacedPlane, Pose, Renderer, RgbaImage, Scene,
-    Setting,
+    Camera, Colour, Exaggeration, Ghost, Gpu, GpuError, OverlayLine, PlacedPlane, Pose, Quality, Renderer, RgbaImage,
+    Scene, Setting,
 };
 
 const SIZE: [u32; 2] = [480, 270];
@@ -411,6 +411,31 @@ fn a_ghost_shows_translucent_until_cleared() {
     renderer.set_ghost(&gpu, None);
     let cleared = renderer.render_to_image(&gpu, &scene, SIZE).expect("readback works");
     assert!(cleared.pixels() == without.pixels(), "the cleared ghost leaves a trace");
+}
+
+/// The low quality draws the same scene with coarser shadows and edges, and
+/// switching back gives the high quality's picture again.
+#[test]
+fn the_low_quality_draws_the_same_scene() {
+    let Some(gpu) = headless_gpu() else { return };
+    let geometry = dart();
+    let plane = PlacedPlane { geometry: &geometry, pose: Pose::at(PLANE_AT), exaggeration: Exaggeration::NONE };
+    let scene = Scene { camera: camera(), plane: Some(plane), overlay: &[] };
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    assert_eq!(renderer.quality(), Quality::High);
+    let high = renderer.render_to_image(&gpu, &scene, SIZE).expect("readback works");
+    renderer.set_quality(&gpu, Quality::Low);
+    let low = renderer.render_to_image(&gpu, &scene, SIZE).expect("readback works");
+    keep(&low, "image-test-low-quality.png");
+    let caster = PLANE_AT + SHADOW_CORE;
+    let shadow = caster - sun_direction() * (caster.y / sun_direction().y);
+    for (what, point) in [("wing", PLANE_AT + ON_WING), ("shadow", shadow)] {
+        let spot = pixel_of(point);
+        assert_close(mean_colour(&low, spot, 2), mean_colour(&high, spot, 2), what);
+    }
+    renderer.set_quality(&gpu, Quality::High);
+    let again = renderer.render_to_image(&gpu, &scene, SIZE).expect("readback works");
+    assert!(again.pixels() == high.pixels(), "the high quality changed after a switch");
 }
 
 /// A stack of layers seen edge-on reads as layers: with the thickness

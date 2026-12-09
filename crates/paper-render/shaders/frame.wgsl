@@ -30,6 +30,9 @@ struct Frame {
     ghost_model: mat4x4<f32>,
     ghost_fill: vec4<f32>,
     ghost_outline: vec4<f32>,
+    // Set by the renderer's `Quality`: x the comparisons per soft shadow of
+    // the plane, y those of the hall, z 1 with haze and 0 without.
+    quality: vec4<f32>,
 }
 
 @group(0) @binding(0)

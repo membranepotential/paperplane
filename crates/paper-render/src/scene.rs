@@ -38,6 +38,48 @@ pub struct Ghost<'a> {
     pub opacity: f64,
 }
 
+/// How much work the renderer spends on each pixel. The difference shows
+/// in the softness of shadows, at the edges of the paper and in the far end
+/// of the hall.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Quality {
+    /// Soft shadows from 16 comparisons (8 for the hall's), 4× multisampling
+    /// where the GPU supports it, and haze in the distance.
+    #[default]
+    High,
+    /// For weak GPUs, such as integrated graphics in phones and laptops:
+    /// the scene at three quarters of the width and height (the interface
+    /// stays sharp), shadows from 4 comparisons (2 for the hall's), no
+    /// multisampling, no haze.
+    Low,
+}
+
+impl Quality {
+    /// The field `quality` of the frame uniform (`shaders/frame.wgsl`): the
+    /// comparisons per soft shadow of the plane and of the hall, and 1 with
+    /// haze.
+    pub(crate) fn uniform(self) -> [f32; 4] {
+        match self {
+            Quality::High => [16.0, 8.0, 1.0, 0.0],
+            Quality::Low => [4.0, 2.0, 0.0, 0.0],
+        }
+    }
+
+    /// Whether the scene is multisampled where the GPU supports it.
+    pub(crate) fn multisamples(self) -> bool {
+        self == Quality::High
+    }
+
+    /// The scene's width and height relative to the output's, before the
+    /// resolution cap.
+    pub(crate) fn scale(self) -> f32 {
+        match self {
+            Quality::High => 1.0,
+            Quality::Low => 0.75,
+        }
+    }
+}
+
 /// A rigid motion from the plane frame to the world frame: first rotate, then
 /// move. The world frame is the one of `paper-flight`: `+X` down the hall,
 /// `+Y` up, `+Z` to the thrower's right, the floor at `Y = 0`.

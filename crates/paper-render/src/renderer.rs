@@ -13,7 +13,7 @@ use crate::hall::{self, BENCH, HALL, HallVertex};
 use crate::mesh::{PaperMesh, PaperVertex, Stacking};
 use crate::shader::Shader;
 use crate::{
-    Colour, Exaggeration, Ghost, Gpu, OverlayLine, PlacedPlane, Pose, Scene, Setting, ViewRect, WindowSurface,
+    Colour, Exaggeration, Ghost, Gpu, OverlayLine, PlacedPlane, Pose, Quality, Scene, Setting, ViewRect, WindowSurface,
 };
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -142,18 +142,17 @@ struct FrameUniform {
     ghost_model: [[f32; 4]; 4],
     ghost_fill: [f32; 4],
     ghost_outline: [f32; 4],
+    /// Set by [`Quality::uniform`].
+    quality: [f32; 4],
 }
 
 impl FrameUniform {
-    fn new(
-        scene: &Scene,
-        view_rect: ViewRect,
-        size: [u32; 2],
-        bounds: Option<Bounds>,
-        hall_shadow: &HallShadow,
-        setting: Setting,
-        ghost: Option<&GhostCache>,
-    ) -> Self {
+    /// For `scene` drawn by `renderer` at `size` pixels, after the renderer
+    /// has updated the plane's mesh.
+    fn new(renderer: &Renderer, scene: &Scene, view_rect: ViewRect, size: [u32; 2]) -> Self {
+        let Renderer { hall_shadow, setting, quality, .. } = renderer;
+        let ghost = renderer.ghost.as_ref();
+        let bounds = scene.plane.and(renderer.paper.as_ref()).and_then(|paper| paper.bounds);
         let [width, height] = size.map(f64::from);
         let model = |pose: Pose| DMat4::from_rotation_translation(pose.rotation.normalize(), pose.translation);
         let plane_model = scene.plane.map_or(DMat4::IDENTITY, |plane| model(plane.pose));
@@ -186,10 +185,11 @@ impl FrameUniform {
             ],
             plane_centre: vector(centre),
             plane_half: vector(half),
-            lamp: BENCH.lamp.as_vec3().extend(if setting == Setting::Workbench { 1.0 } else { 0.0 }).to_array(),
+            lamp: BENCH.lamp.as_vec3().extend(if *setting == Setting::Workbench { 1.0 } else { 0.0 }).to_array(),
             ghost_model: matrix(ghost.map_or(DMat4::IDENTITY, |ghost| model(ghost.pose))),
             ghost_fill: ghost.map_or([0.0; 4], |ghost| ghost.fill),
             ghost_outline: ghost.map_or([0.0; 4], |ghost| ghost.outline),
+            quality: quality.uniform(),
         }
     }
 }
@@ -397,7 +397,11 @@ struct Pipelines {
 pub struct Renderer {
     output_format: wgpu::TextureFormat,
     hdr_format: wgpu::TextureFormat,
-    samples: u32,
+    /// The samples per pixel the GPU can give the scene.
+    max_samples: u32,
+    quality: Quality,
+    frame_layout: wgpu::BindGroupLayout,
+    shading_layout: wgpu::BindGroupLayout,
     frame_uniform: wgpu::Buffer,
     frame_group: wgpu::BindGroup,
     shading_group: wgpu::BindGroup,
@@ -426,7 +430,8 @@ impl std::fmt::Debug for Renderer {
         f.debug_struct("Renderer")
             .field("output_format", &self.output_format)
             .field("hdr_format", &self.hdr_format)
-            .field("samples", &self.samples)
+            .field("max_samples", &self.max_samples)
+            .field("quality", &self.quality)
             .finish_non_exhaustive()
     }
 }
@@ -439,7 +444,7 @@ impl Renderer {
     /// [`WindowSurface::format`] of a window, or [`Renderer::IMAGE_FORMAT`].
     pub fn new(gpu: &Gpu, output_format: wgpu::TextureFormat) -> Self {
         let device = &gpu.device;
-        let (hdr_format, samples) = scene_target(gpu.adapter());
+        let (hdr_format, max_samples) = scene_target(gpu.adapter());
 
         let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("frame"),
@@ -538,6 +543,8 @@ impl Renderer {
         });
 
         let layouts = Layouts { frame: &frame_layout, shading: &shading_layout, present: &present_layout };
+        let quality = Quality::default();
+        let samples = if quality.multisamples() { max_samples } else { 1 };
         let pipelines = create_pipelines(device, &layouts, output_format, hdr_format, samples);
         let hall_mesh = hall::hall_mesh(&HALL);
         let hall_casters = hall::casters(&hall_mesh);
@@ -545,7 +552,10 @@ impl Renderer {
         Renderer {
             output_format,
             hdr_format,
-            samples,
+            max_samples,
+            quality,
+            frame_layout,
+            shading_layout,
             frame_uniform,
             frame_group,
             shading_group,
@@ -583,6 +593,33 @@ impl Renderer {
         self.setting
     }
 
+    /// Chooses how much work the renderer spends on each pixel, from the
+    /// next frame on. The default is [`Quality::High`]. Changing it builds
+    /// the pipelines anew, which takes a moment; setting the current level
+    /// costs nothing.
+    pub fn set_quality(&mut self, gpu: &Gpu, quality: Quality) {
+        if quality == self.quality {
+            return;
+        }
+        self.quality = quality;
+        let layouts =
+            Layouts { frame: &self.frame_layout, shading: &self.shading_layout, present: &self.present_layout };
+        // Only the sample count needs new pipelines; the rest is uniform.
+        let samples = self.samples();
+        self.pipelines = create_pipelines(&gpu.device, &layouts, self.output_format, self.hdr_format, samples);
+        // Their sample count may have changed.
+        self.targets.clear();
+    }
+
+    pub fn quality(&self) -> Quality {
+        self.quality
+    }
+
+    /// The samples per pixel of the scene.
+    fn samples(&self) -> u32 {
+        if self.quality.multisamples() { self.max_samples } else { 1 }
+    }
+
     /// Shows `ghost` in every scene drawn from now on, into a window, an
     /// image or a scene texture, until it is set to `None`. Building the
     /// ghost's mesh takes as long as that of a plane; setting the same
@@ -616,7 +653,7 @@ impl Renderer {
 
     /// The size of the scene's targets for an output of `size` pixels.
     fn scene_size(&self, size: [u32; 2], pixels_per_point: f32) -> [u32; 2] {
-        let scale = (self.max_pixels_per_point / pixels_per_point).min(1.0);
+        let scale = (self.max_pixels_per_point / pixels_per_point).min(1.0) * self.quality.scale();
         size.map(|side| ((side as f32 * scale).round() as u32).max(1))
     }
 
@@ -743,8 +780,9 @@ impl Renderer {
 
     /// Draws `scene` into `texture`, which egui then shows. The camera's
     /// view fills the texture; the scene's resolution follows the texture's
-    /// size, not [`Renderer::set_max_pixels_per_point`]. Call it before the
-    /// frame that shows the texture is drawn: both go to the GPU in order.
+    /// size and the [`Quality`], not [`Renderer::set_max_pixels_per_point`].
+    /// Call it before the frame that shows the texture is drawn: both go to
+    /// the GPU in order.
     pub fn render_to_texture(&mut self, gpu: &Gpu, scene: &Scene, texture: &SceneTexture) {
         let output = Output { view: &texture.view, size: texture.size(), encoding: Encoding::Shader };
         self.draw(gpu, scene, ViewRect::FULL, output, None);
@@ -782,9 +820,7 @@ impl Renderer {
         self.update_lines(gpu, scene.overlay, scene_size[0] as f32 / size[0].max(1) as f32);
         self.update_targets(gpu, scene_size);
         let paper = scene.plane.and(self.paper.as_ref());
-        let bounds = paper.and_then(|p| p.bounds);
-        let ghost = self.ghost.as_ref();
-        let uniform = FrameUniform::new(scene, view_rect, scene_size, bounds, &self.hall_shadow, self.setting, ghost);
+        let uniform = FrameUniform::new(self, scene, view_rect, scene_size);
         gpu.queue.write_buffer(&self.frame_uniform, 0, bytemuck::bytes_of(&uniform));
 
         let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
@@ -845,9 +881,10 @@ impl Renderer {
                 .create_view(&wgpu::TextureViewDescriptor::default())
         };
         let hdr = target("hdr", self.hdr_format, 1, wgpu::TextureUsages::TEXTURE_BINDING);
-        let multisampled = (self.samples > 1)
-            .then(|| target("hdr multisampled", self.hdr_format, self.samples, wgpu::TextureUsages::empty()));
-        let depth = target("depth", DEPTH_FORMAT, self.samples, wgpu::TextureUsages::empty());
+        let samples = self.samples();
+        let multisampled =
+            (samples > 1).then(|| target("hdr multisampled", self.hdr_format, samples, wgpu::TextureUsages::empty()));
+        let depth = target("depth", DEPTH_FORMAT, samples, wgpu::TextureUsages::empty());
         let present_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("present"),
             layout: &self.present_layout,
