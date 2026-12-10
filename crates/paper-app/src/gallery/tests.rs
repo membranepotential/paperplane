@@ -85,6 +85,19 @@ fn gallery_with_a_broken_dart() -> Headless {
     Headless::with_core(Core::new(app), DESKTOP[0], DESKTOP[1])
 }
 
+/// Tucks and reverse folds fold paper, as in the step list: a saved Zip
+/// Dart has six folds, two tucks, two reverse folds and two creases
+/// (review R8).
+#[test]
+fn a_tuck_and_a_reverse_fold_count_as_folds() {
+    let program = paper_fold::parse_program(include_str!("../../../paper-fold/tests/corpus/zip_dart.ron"))
+        .expect("the Zip Dart reads");
+    let mut plane = Plane::new(Origin::BlankSheet);
+    plane.set_program(program);
+    let entry = Entry::new(Item::Gallery(Origin::BlankSheet), "Zip Dart".to_owned(), plane);
+    assert_eq!(entry.step_counts(), (10, 2));
+}
+
 #[test]
 fn every_plane_has_a_card_with_its_name_kind_and_facts_in_its_group() {
     let mut app = desktop();
