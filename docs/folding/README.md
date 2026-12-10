@@ -14,6 +14,7 @@ Decisions on this page:
 - [D19: Mirrored folds are defined on the sheet](#d19-mirrored-folds-are-defined-on-the-sheet)
 - [D27: What the fold screen decides for the player](#d27-what-the-fold-screen-decides-for-the-player)
 - [D40: A plane that does not fold says so first](#d40-a-plane-that-does-not-fold-says-so-first)
+- [D71: A fold line keeps a hundredth of a millimetre from guide lines](#d71-a-fold-line-keeps-a-hundredth-of-a-millimetre-from-guide-lines)
 
 Tucks and reverse folds have a page of their own, [tucks-and-reverse-folds.md](tucks-and-reverse-folds.md), with D43 to D45.
 
@@ -188,7 +189,7 @@ Input: a packet, a line in packet coordinates, a direction, and a flap choice.
 |---|---|---|
 | The line must be defined. | Two points of the construction coincide or lie off the sheet, the two edges of an `EdgeOnto` lie on one line, or a number is out of range. | `LineUndefined` |
 | The fold must move some paper and leave some. | A line with no paper on its moving side folds nothing. A fold that moves all the paper only turns the packet over. Paper on the other side of the line is not required: a flap that lies folded along the line can be folded back along it. | `LineMissesPaper` |
-| The fold must not cut off a sliver. | Both parts of a facet that the fold cuts must be a hundredth of a millimetre wide, and no new corner may lie closer than that to an old one. Layers that the fold does not move are not cut and do not count. See [D7](#d7-fold-lines-are-defined-by-landmarks) for the reason and for the lines that are moved onto a corner instead. | `Sliver` |
+| The fold must not cut off a sliver. | Both parts of a facet that the fold cuts must be a hundredth of a millimetre wide, and no new corner may lie closer than that to an old one. The same holds for the faces of the crease pattern, which guide lines divide ([D71](#d71-a-fold-line-keeps-a-hundredth-of-a-millimetre-from-guide-lines)): a line a hair beside a guide line is `NearGuide`. Layers that the fold does not move are not cut and do not count. See [D7](#d7-fold-lines-are-defined-by-landmarks) for the reason and for the lines that are moved onto a corner instead. | `Sliver` |
 | The chosen flaps must exist. | A flap number beyond the flaps on the moving side, or an empty list of flaps. | `NoSuchFlap { index }`, `NoFlapChosen` |
 | The flap must be free. | Every connection between a moved facet and a facet that stays must lie on the fold line. Otherwise the paper would tear. Step 2 guarantees this for whole flaps, and every kind of step moves whole flaps; the rule guards the move against a set of facets that is not made of whole flaps. | `WouldTear` |
 | The flap must not be blocked. | For a valley fold, no facet that stays may lie on top of a moved facet. For a mountain fold, none may lie below. | `Blocked { by }` |
@@ -365,6 +366,8 @@ Tests: `crates/paper-fold/tests/fold_screen.rs`.
 
 A plane without a keel and a flat sheet get the nose along the mirror line and up toward the viewer. The engine stores the result as `Up::Turned { pitch, roll }` beside the four named values. All eight presets get the orientation they were written with, and a dart folded by hand stands upright in every order of its sliders.
 
+(Changed 2026-12-10, after review R9.) A slider that changes nothing changes nothing in the program: a slider set to the angle it has, or moved away and back, leaves every preset and corpus plane as it was, so the plane is not marked as changed. The screen sets the one hinge in place (a hinge at 180° leaves the list) and keeps the stored axis and up while the nose and up they give lie within 0.1° of the ones it finds; only beyond that does it store what it found. So the way the axis is written can depend on the order of the sliders; where the nose points does not. Limit: the keel of the Nakamura Lock and of Suzanne, opened by 10°, turns the nose found by more than 0.1°, so moving it away and back stores the axis as `Free`.
+
 **The first shape** (`settle.rs`). A plane that has no fold open gets one when it is shaped first: every mirrored pair of folds that was made while the two halves lay on each other opens to 90°, where the engine allows it. These are the wings. The fold along the mirror line (the keel) and all other folds stay shut.
 
 **What an edit of the steps drops** (`settle::edited`). The shape names folds by their step and bends by a line and flaps of the finished packet. When a step is inserted, deleted, turned or folded anew at an earlier place, these names can come to mean other paper. One function decides what stays:
@@ -419,6 +422,25 @@ Tests: `fold_stage/orient.rs`, `settle.rs`, `pick.rs`, `number.rs`, `tests/revie
 Why the problem comes first: it is the one thing the player must act on before anything else counts, and the hint of a gesture repeats what the player has just done.
 
 Test: `fold_stage/tests/broken.rs` goes through every state on a desktop and on a phone of 320 by 480 points.
+
+## D71: A fold line keeps a hundredth of a millimetre from guide lines
+
+**Decision.** (Added 2026-12-10, after review R8.) The finest detail of D7 holds for the faces of the crease pattern too: the facets divided by the guide lines that crease steps left. A fold, tuck, reverse fold or crease, and the partner of a mirrored one, must leave both parts of every such face that its line crosses at least a hundredth of a millimetre wide.
+
+- The ends and crossings of guide lines are corners to move a line onto, under the limit of D7, as the corners of facets are.
+- Only the layers that the step moves count, as for corners: a layer that stays gets no crease. A crease step marks every layer, so there all count.
+- Bends do not count: a bend is never pressed flat and never enters the crease pattern.
+- The flaps of a line are numbered without guide lines, so the choice that a line offers does not change.
+- A line that still runs too close is refused as `NearGuide { guide, at, instead }`. `guide` is the step that left the guide line; `instead` is the guide line itself, if the step can fold along it. The fold screen says "This line runs a hair beside the guide line of step 3. Fold along it or clearly away from it." with the row of that step, and draws the guide line in grey.
+
+**Why.** The fuzz test (seeds 2 and 26) found folds that crossed a guide line at about 5·10⁻⁵ rad. The crease pattern got a face 4.4 µm wide, smaller than the tolerances of the geometry; there the fold's crease and the guide line passed for one line, a piece of the fold was recorded as a guide, and Maekawa's theorem failed. The rule of D7 looked at the corners of facets only, and a guide line lies inside a facet. A line within micrometres of a guide line is meant to be the guide line: on paper nobody folds beside a crease at that distance.
+
+**Rejected.**
+- Make guide lines edges of facets: every crease step would cut facets, and the engine would carry edges that are no creases through every rule.
+- Leave a guide line out of the crease pattern where a fold runs close to it: the pattern would lose a line the player made, and the landmarks on it.
+- Refuse such a line as `Sliver`: its words name a corner, and the player sees none.
+
+**Measure.** In the long fuzz run with seed 41 (20,000 programs, 68,514 accepted steps) the rule moved the line of 19 accepted steps and refused 49 steps; no accepted step left a face under 10 µm. Every preset and corpus plane folds and shapes bit-identically, and the classic dart folded from landmarks alone folds without a refusal (`the_classic_dart_folds_from_landmarks_alone`).
 
 ## Thickness
 
