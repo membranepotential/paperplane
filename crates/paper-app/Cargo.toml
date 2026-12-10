@@ -71,3 +71,8 @@ web-sys = { version = "0.3", features = [
 
 [dev-dependencies]
 proptest.workspace = true
+
+# The random player times a frame by the processor time of its thread, so
+# that a busy machine does not look like a slow program.
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { version = "1", features = ["time"] }

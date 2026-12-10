@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use paper_flight::{AeroParams, Environment, FlightModel, Hall, RigidState, Simulation, SurfaceLoad, ThrowParams};
-use paper_fold::{Panel, Paper, PlaneGeometry, fold, parse_program, shape};
+use paper_fold::{FoldProgram, Panel, Paper, PlaneGeometry, fold, parse_program, shape};
 use paper_geom::{Angle, DVec2, DVec3};
 
 /// The folder with the designs from published instructions, which fly well
@@ -51,6 +51,26 @@ pub fn corpus_planes() -> Vec<CorpusPlane> {
                 preset,
                 geometry: folded(&path)?,
             })
+        })
+        .collect()
+}
+
+/// The fold program of every preset, by file name without its ending, in
+/// the order of the names.
+pub fn preset_programs() -> Vec<(String, FoldProgram)> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join(PRESET_DIR);
+    let entries = fs::read_dir(&folder).unwrap_or_else(|error| panic!("{}: {error}", folder.display()));
+    let mut files: Vec<PathBuf> = entries
+        .map(|entry| entry.expect("a readable folder entry").path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "ron"))
+        .collect();
+    files.sort();
+    files
+        .into_iter()
+        .map(|path| {
+            let text = fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            let program = parse_program(&text).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            (path.file_stem().expect("a file name").to_string_lossy().into_owned(), program)
         })
         .collect()
 }
