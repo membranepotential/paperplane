@@ -14,6 +14,7 @@
 use std::borrow::Cow;
 
 use egui::{Align2, Rect, Stroke, Ui, Vec2};
+use paper_flight::flex::ReleaseShape;
 use paper_flight::{AeroParams, Ending, FlightClass, FlightEvent, FlightReport, SpeedRange, Tip};
 use paper_geom::Angle;
 
@@ -22,7 +23,7 @@ use super::record::{self, Log, Record};
 use super::settings::{Paper, ThrowMode, range};
 use super::{
     Aiming, Card, Hand, Landed, Look, Phase, Replay, SERIES_THROWS, Series, SeriesDone, SeriesThrow, Session,
-    ThrowState, ThrowTab, balance, text,
+    ThrowState, ThrowTab, balance, mark_angles, text,
 };
 use crate::screen::{Areas, PanelAreas, ScreenFrame};
 use crate::state::Step;
@@ -110,7 +111,10 @@ pub fn show(
     let view = frame.view.rect;
     let (from_card, card) = match &session.phase {
         Phase::Landed(Landed { card: Card::Hidden, .. }) => (None, None),
-        Phase::Landed(landed) => result_card(ui, view, landed, session),
+        Phase::Landed(landed) => {
+            let marked = session.folds_above(mark_angles(state), landed.flown.paper());
+            result_card(ui, view, landed, session, marked)
+        }
         Phase::SeriesDone(done) => series_card(ui, view, done, flight::is_flat_sheet(session.airframe.geometry())),
         Phase::Replay(replay) => replay_card(ui, view, replay, matches!(session.look, Look::Own { .. })),
         Phase::Aiming(_) | Phase::Flying(_) | Phase::Series(_) => (None, None),
@@ -210,6 +214,10 @@ fn throw_panel(ui: &mut Ui, session: &Session, state: &mut ThrowState, touch: bo
             widgets::live_readout(ui, text::ANGLE, &Unit::Degrees.format(state.aim.elevation.degrees()));
             widgets::live_readout(ui, text::DIRECTION, &text::direction(state.aim.heading));
             widgets::note(ui, &text::speeds(handling));
+            let marked = mark_angles(state);
+            if session.folds_above(marked, state.paper).is_some() {
+                widgets::note(ui, &text::fold_mark_for(marked.elevation));
+            }
             widgets::note(ui, text::release_error(handling.yaw_stability()));
             refused(ui);
             widgets::separator(ui);
@@ -242,14 +250,21 @@ fn throw_panel(ui: &mut Ui, session: &Session, state: &mut ThrowState, touch: bo
     }
 }
 
-/// The line under the switch "Paper bends" (D73, test name `throw-bends`)
-/// while it is on: what bending paper does, that its bending is being
-/// worked out, or why the plane flies stiff all the same.
+/// The line under the switch "Paper bends" (D73, test name `throw-bends`):
+/// that the bending model, which both papers need (D68), is being worked
+/// out; why the plane flies stiff and never folds up; or, while the switch
+/// is on, what bending paper does.
+///
+/// With the switch off the wait is told only where it blocks a frame, in
+/// the browser: natively the model comes on its thread, and a line shown
+/// for 0.75 s at every first visit of a plane would move the controls under
+/// it while the player reaches for them.
 fn paper_note(ui: &mut Ui, session: &Session, paper: Paper) {
     match (paper, session.airframe.readiness()) {
-        (Paper::Stiff, _) => {}
-        (Paper::Bending, Readiness::Waiting) => widgets::note(ui, text::PREPARING_BENDING),
-        (Paper::Bending, Readiness::Cannot(why)) => widgets::verdict(ui, text::cannot_bend(why), Tone::Problem),
+        (Paper::Stiff, Readiness::Waiting) if flight::RUNS_BESIDE => {}
+        (_, Readiness::Waiting) => widgets::note(ui, text::preparing(paper)),
+        (_, Readiness::Cannot(why)) => widgets::verdict(ui, text::cannot_bend(why), Tone::Problem),
+        (Paper::Stiff, Readiness::Ready) => {}
         (Paper::Bending, Readiness::Ready) => widgets::note(ui, text::PAPER_BENDS_NOTE),
     }
 }
@@ -504,8 +519,18 @@ pub(super) fn told(flown: &Flown) -> String {
 ///
 /// A plane that folded up as it left the hand never flew: its card states
 /// no distance and no time, which would read "1.0 m in 0.0 s". A card of a
-/// plane that folded up says from which speed a throw can do that.
-fn result_card(ui: &mut Ui, view: Rect, landed: &Landed, session: &Session) -> (Option<Command>, Option<Rect>) {
+/// plane that folded up says from which speed a throw can do that: `marked`,
+/// the mark "can fold up" for the flight's paper that the screen shows.
+///
+/// A flight of bending paper that left the hand unbent says so: it swung at
+/// the start as a real throw does not.
+fn result_card(
+    ui: &mut Ui,
+    view: Rect,
+    landed: &Landed,
+    session: &Session,
+    marked: Option<f64>,
+) -> (Option<Command>, Option<Rect>) {
     let compact = view.height() < COMPACT_BELOW;
     let flat_sheet = flight::is_flat_sheet(session.airframe.geometry());
     let flown = &landed.flown;
@@ -513,9 +538,11 @@ fn result_card(ui: &mut Ui, view: Rect, landed: &Landed, session: &Session) -> (
     let flew = !flown.ended_in_the_hand();
     let sentence = told(flown);
     let folds = match class {
-        FlightClass::FoldedUp { .. } => session.folds_above(flown.thrown.angles, flown.paper()).map(text::may_fold),
+        FlightClass::FoldedUp { .. } => marked.map(text::may_fold),
         _ => None,
     };
+    let unbent = (flown.paper() == Paper::Bending && flown.release_shape() == Some(ReleaseShape::Unsettled))
+        .then_some(text::LEFT_UNBENT.to_owned());
     let paper = text::paper_of(flown.most_bent());
     let change_in = step_to_change_in(tip.as_ref(), flat_sheet);
     let tip = tip.as_ref().map(|tip| text::advice(tip, flat_sheet));
@@ -528,7 +555,7 @@ fn result_card(ui: &mut Ui, view: Rect, landed: &Landed, session: &Session) -> (
             // Stiff paper is what every session starts with: the short card
             // names only the other.
             let bending = (flown.paper() == Paper::Bending).then_some(&paper);
-            for line in tip.iter().chain(&folds).chain(bending) {
+            for line in tip.iter().chain(&folds).chain(bending).chain(&unbent) {
                 widgets::note(ui, line);
             }
             let (again, replay, hide) = ui
@@ -558,6 +585,9 @@ fn result_card(ui: &mut Ui, view: Rect, landed: &Landed, session: &Session) -> (
         }
         widgets::note(ui, &text::thrown(&flown.thrown));
         widgets::note(ui, &paper);
+        if let Some(unbent) = &unbent {
+            widgets::note(ui, unbent);
+        }
         if let Some(measured) = text::measured(numbers) {
             widgets::note(ui, &measured);
         }
@@ -733,6 +763,7 @@ mod tests {
                 sentence: String::new(),
                 speed: 0.0,
                 bent: None,
+                release: None,
             },
         }
     }

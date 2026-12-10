@@ -3,7 +3,9 @@
 
 use egui::Pos2;
 use paper_flight::structure::{Half, Member};
-use paper_flight::{Ending, FlightClass, FlightEvent, FlightReport, Landing, Obstacle, Sideways, SpeedRange, Tip};
+use paper_flight::{
+    Ending, FlightClass, FlightEvent, FlightReport, FoldUp, Landing, Obstacle, Sideways, SpeedRange, Tip,
+};
 use paper_geom::Angle;
 
 use super::{FRAME, Player, glide_states};
@@ -291,47 +293,76 @@ fn a_plane_without_speeds_says_so_in_words() {
     assert!(player.app.shows_text(&line), "the exact values: {line}");
 }
 
-/// A throw too hard for the plane folds it up as it leaves the hand: The
-/// Stable at a full charge. The card says so plainly, with the speed above
-/// which a throw can do that, and it states no distance and no time: the
-/// plane never flew. The gauge and the speed slider mark that speed.
+/// A throw too hard for the plane folds it up: The Basic at a full charge,
+/// with stiff paper, by the rule of the bending model (D68). The card says
+/// so plainly, with the speed above which a throw can do that. The gauge
+/// and the speed slider mark that speed once the screen's test throws have
+/// found it, and aim and hold says which throw the mark is for.
 #[test]
-fn a_throw_too_hard_for_the_plane_says_so_and_states_no_flight() {
-    let mut player = desktop_with(paper_fold::Preset::TheStable);
+fn a_throw_too_hard_for_the_plane_says_so_with_the_speed_that_can_do_it() {
+    let mut player = desktop_with(paper_fold::Preset::TheBasic);
     let angles = ReleaseAngles::default();
-    let folds = player.session().folds_above(angles, Paper::Stiff).expect("the stiffness check gives the speed");
-    let speeds = player.handling().throw_speeds().expect("The Stable has speeds it glides at");
-    assert!(speeds.fastest < folds && folds < Strength::Hard.speed(), "{folds} m/s");
+    assert_eq!(player.session().folds_above(angles, Paper::Stiff), None, "not before the test throws");
+    player.app.advance(3.0);
+    let folds = player.session().folds_above(angles, Paper::Stiff).expect("the test throws found the speed");
+    assert!(folds < Strength::Hard.speed(), "{folds} m/s");
+    assert!(player.tells(&text::fold_mark_for(angles.elevation)), "aim and hold says which throw the mark is for");
 
-    // On the gauge, between the speeds it takes and the top.
+    // On the gauge, below the top.
     let aim = player.in_view(0.5, 0.5);
     player.press(aim);
     player.app.advance(0.2);
     let mark = player.app.control("charge-folds").expect("the gauge marks where a throw can fold it").rect;
     let gauge = player.app.control("charge-gauge").expect("the gauge shows").rect;
-    let band = player.app.control("charge-range").expect("the band of its speeds shows").rect;
-    assert!(gauge.contains_rect(mark) && mark.center().y < band.top(), "above the band: {mark:?} {band:?}");
+    assert!(gauge.contains_rect(mark), "{mark:?} {gauge:?}");
     assert!(player.app.shows_text(text::MAY_FOLD), "the mark has its name");
     player.app.advance(1.2);
     let fill = player.app.control("charge-fill").expect("the fill shows").rect;
     assert!(fill.top() < mark.center().y, "a full charge is beyond the mark");
     player.release(aim);
 
-    let flown = player.flying().flight.thrown();
-    assert_eq!(flown.speed, Strength::Hard.speed());
+    assert_eq!(player.flying().flight.thrown().speed, Strength::Hard.speed());
     player.land();
     let landed = &player.landed().flown;
-    assert!(landed.ended_in_the_hand(), "it folded up as it left the hand: {:?}", landed.ending());
     let class = landed.report().class;
-    let (distance, time) = (landed.report().numbers.distance, landed.duration());
-    assert!(matches!(class, FlightClass::FoldedUp { .. }), "{class:?}");
+    assert!(matches!(class, FlightClass::FoldedUp { member: Member::Part(_) }), "by the mesh's rule: {class:?}");
     let sentence = text::sentence(&class);
     assert!(sentence.contains("too hard"), "plainly: {sentence}");
     assert!(player.app.shows_text(&sentence), "the card says it: {sentence}");
-    let limit = text::may_fold(player.session().folds_above(flown.angles, Paper::Stiff).expect("as above"));
-    assert!(player.tells(&limit), "with the speed above which that happens: {limit}");
-    // The flight panel still reads the moment the plane folded up, as a
-    // replay does; the card states no result of a flight.
+    assert!(player.tells(&text::may_fold(folds)), "with the speed above which that can happen");
+    assert!(player.app.is_visible("throw-again"));
+
+    // The speed slider of the exact values marks it too, once searched for
+    // at the angles of the fields.
+    player.state().mode = ThrowMode::Exact;
+    player.app.advance(3.0);
+    assert!(player.app.shows_text(text::MAY_FOLD), "the slider names the mark");
+
+    // A plane that holds at every throw of the gauge has no such mark.
+    let mut dart = Player::desktop();
+    dart.app.advance(3.0);
+    assert_eq!(dart.session().folds_above(angles, Paper::Stiff), None);
+    let aim = dart.in_view(0.5, 0.5);
+    dart.press(aim);
+    dart.app.advance(1.3);
+    assert!(dart.app.is_visible("charge-gauge") && !dart.app.is_visible("charge-folds"));
+    assert!(!dart.tells(&text::fold_mark_for(angles.elevation)), "and no line about it");
+}
+
+/// A plane that folds up as it leaves the hand never flew: its card states
+/// no distance and no time, which would read "1.0 m in 0.0 s".
+#[test]
+fn a_plane_that_folds_up_in_the_hand_states_no_flight() {
+    let mut player = desktop_with(paper_fold::Preset::TheBasic);
+    let handling = player.handling();
+    let states = glide_states(paper_flight::FOLD_TIME);
+    let at = states.last().expect("a release").position;
+    let fold = FoldUp { time: paper_flight::FOLD_TIME, position: at, member: Member::Part(2), load_factor: 30.0 };
+    let landed = Flown::from_states(states, Some(Ending::FoldedUp(fold)), &handling);
+    assert!(landed.ended_in_the_hand());
+    let (distance, time) = (landed.report().numbers.distance, landed.duration());
+    player.show_landed(landed);
+    let sentence = text::sentence(&FlightClass::FoldedUp { member: Member::Part(2) });
     let card = player.app.control("throw-result").expect("the card shows").rect;
     let on_card: Vec<&str> =
         player.app.texts().iter().filter(|shown| card.contains(shown.pos)).map(|shown| shown.text.as_str()).collect();
@@ -339,21 +370,6 @@ fn a_throw_too_hard_for_the_plane_says_so_and_states_no_flight() {
     assert!(!on_card.contains(&Unit::Seconds.format(time).as_str()), "no time of a flight that never was: {on_card:?}");
     assert!(!on_card.contains(&Unit::Metres.format(distance).as_str()), "and no distance: {on_card:?}");
     assert!(!on_card.contains(&text::DISTANCE) && !on_card.contains(&text::TIME), "{on_card:?}");
-    assert!(player.app.is_visible("throw-again"));
-
-    // The speed slider of the exact values marks it too.
-    player.state().mode = ThrowMode::Exact;
-    player.app.advance(FRAME);
-    assert!(player.app.shows_text(text::MAY_FOLD), "the slider names the mark");
-
-    // A plane that holds at every throw of the gauge has no such mark.
-    let mut dart = Player::desktop();
-    dart.app.advance(FRAME);
-    assert!(dart.session().folds_above(angles, Paper::Stiff).is_none_or(|folds| folds > Strength::Hard.speed()));
-    let aim = dart.in_view(0.5, 0.5);
-    dart.press(aim);
-    dart.app.advance(1.3);
-    assert!(dart.app.is_visible("charge-gauge") && !dart.app.is_visible("charge-folds"));
 }
 
 #[test]

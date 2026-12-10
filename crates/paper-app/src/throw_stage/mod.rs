@@ -60,6 +60,7 @@ mod rest;
 use std::sync::Arc;
 
 use egui::{Event, Key, PointerButton, Pos2, Rect, TouchPhase, Ui, Vec2};
+use paper_flight::flex::ReleaseShape;
 use paper_flight::{
     Ending, Environment, FlightReport, ModelError, PHYSICS_DT, RigidState, SimulationError, ThrowParams,
 };
@@ -244,9 +245,9 @@ impl ThrowState {
     }
 
     /// What is still to work out before `plane` can be thrown without a
-    /// wait, if anything, with the switch "Paper bends" as it stands.
+    /// wait, if anything.
     pub fn missing_for(&self, plane: &FlightReady) -> Option<Missing> {
-        self.airframes.missing(plane, self.paper)
+        self.airframes.missing(plane)
     }
 
     /// Works out the next missing piece for `plane` and keeps it, so that
@@ -255,7 +256,7 @@ impl ThrowState {
     /// one piece, or starts the bending model beside the frames: see
     /// [`Missing`] and the README, "Slow starts".
     pub fn prepare(&mut self, plane: &FlightReady) {
-        self.airframes.prepare(plane, &hall_air(), self.paper);
+        self.airframes.prepare(plane, &hall_air());
     }
 }
 
@@ -306,6 +307,7 @@ impl ThrowStage {
                     flight: None,
                     thrown: Some(flying.flight.thrown().params()),
                     paper: Some(flying.flight.paper()),
+                    release: flying.flight.release_shape(),
                     series: None,
                     series_throws: Vec::new(),
                 });
@@ -317,9 +319,11 @@ impl ThrowStage {
         };
         let paper = flight.as_ref().map(|(flight, _)| flight.paper()).or(series.map(|(_, paper)| paper));
         let (flight, thrown) = flight.unzip();
+        let release = flight.as_ref().and_then(|flight| flight.release);
         let series_throws = series
             .map_or_else(Vec::new, |(done, _)| done.iter().map(|throw| (throw.thrown, throw.told.clone())).collect());
-        Some(Told { phase, flight, thrown, paper, series: series.map(|(done, _)| done.len()), series_throws })
+        let series = series.map(|(done, _)| done.len());
+        Some(Told { phase, flight, thrown, paper, release, series, series_throws })
     }
 }
 
@@ -336,6 +340,10 @@ pub struct Told {
     pub thrown: Option<paper_flight::ThrowParams>,
     /// How the paper of that flight behaves, or of the throws of a series.
     pub paper: Option<Paper>,
+    /// The shape that flight left the hand in (D61): bent in the balance of
+    /// the air load, or unbent if that balance could not be found. `None`
+    /// for a plane without a bending model.
+    pub release: Option<ReleaseShape>,
     /// How many throws of "Throw it 20 times" have been made, whatever
     /// became of them: landed, folded up or stopped in the air.
     pub series: Option<usize>,
@@ -356,6 +364,8 @@ pub struct ToldFlight {
     /// The largest turn of a part against its fold line over the flight,
     /// in degrees. `None` for stiff paper.
     pub bent: Option<f64>,
+    /// See [`Told::release`].
+    pub release: Option<ReleaseShape>,
 }
 
 impl ToldFlight {
@@ -366,6 +376,7 @@ impl ToldFlight {
             sentence: panels::told(flown),
             speed: flown.thrown.speed,
             bent: flown.most_bent().map(Angle::degrees),
+            release: flown.release_shape(),
         }
     }
 
@@ -817,6 +828,16 @@ fn hand_camera(radius: f64, aspect: f64) -> Camera {
     camera::framed(subject, HAND_YAW, HAND_PITCH, HAND_ROOM, aspect)
 }
 
+/// The release angles the mark "can fold up" is searched for and shown at:
+/// those of the exact fields, or by aim and hold those of a casual throw
+/// (`ReleaseAngles::default`).
+fn mark_angles(state: &ThrowState) -> ReleaseAngles {
+    match state.mode {
+        ThrowMode::Exact => state.angles,
+        ThrowMode::AimAndHold => ReleaseAngles::default(),
+    }
+}
+
 /// The line of a throw: its direction over the floor.
 fn along(thrown: &ThrowSettings) -> DVec3 {
     let (sin, cos) = thrown.angles.heading.radians().sin_cos();
@@ -848,7 +869,7 @@ impl Session {
     /// up in the hall, with the switch "Paper bends" at `paper`
     /// ([`Airframe::folds_above`]).
     fn folds_above(&self, angles: ReleaseAngles, paper: Paper) -> Option<f64> {
-        self.airframe.folds_above(angles, &self.environment, paper)
+        self.airframe.folds_above(angles, paper)
     }
 
     fn new(airframe: Airframe, environment: Environment, plane: &FlightReady) -> Session {
@@ -893,10 +914,7 @@ impl Session {
             let reach = frame.view.to_screen(release_point() + DVec3::Y * self.radius);
             let keep_free = reach.map(|reach| Rect::from_center_size(hand, Vec2::splat(2.0 * hand.distance(reach))));
             let speeds = self.airframe.handling().throw_speeds();
-            // Every throw by aim and hold has this tilt (`Aim::with`); its
-            // other angles follow the pointer, and bending paper is marked
-            // for those of a casual throw.
-            let folds = self.folds_above(ReleaseAngles::default(), state.paper);
+            let folds = self.folds_above(mark_angles(state), state.paper);
             let place = hud::gauge_rect(at, above, frame.view.rect, keep_free);
             hud::charge_gauge(ui, place, Charge::after(charging.held), self.gauge(), speeds, folds);
             if charging.by == Trigger::Pointer {
@@ -912,25 +930,19 @@ impl Session {
 
         // How stiff the plane is takes the longest to work out, so the
         // first frame of a visit is drawn without it and asks for a second.
-        // How it bends, if the switch asks for that, is worked out from the
-        // second frame on, beside the frames that follow (D73).
-        let bends = state.paper == Paper::Bending;
-        let mut waits = !self.airframe.is_stiffened() || (bends && self.airframe.readiness() == Readiness::Waiting);
+        // How it bends, which both papers need for their rule of folding up
+        // (D68), is worked out from the second frame on, beside the frames
+        // that follow (D73).
+        let mut waits = !self.airframe.is_stiffened() || self.airframe.readiness() == Readiness::Waiting;
         if self.shown {
             self.airframe.stiffen();
-            if bends {
-                self.airframe.prepare_bending(frame.dt);
-            }
+            self.airframe.prepare_bending(frame.dt);
         }
-        // The mark "can fold up" of bending paper is searched for in the
-        // frames in which no flight is computed.
+        // The mark "can fold up" is searched for in the frames in which no
+        // flight is computed.
         let quiet = !matches!(self.phase, Phase::Flying(_) | Phase::Series(_));
-        if bends && quiet {
-            let angles = match state.mode {
-                ThrowMode::Exact => state.angles,
-                ThrowMode::AimAndHold => ReleaseAngles::default(),
-            };
-            waits |= self.airframe.search_folds(angles, &self.environment);
+        if quiet {
+            waits |= self.airframe.search_folds(mark_angles(state), state.paper, &self.environment);
         }
         self.shown = true;
         state.airframes.keep(&self.airframe);
