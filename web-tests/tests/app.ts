@@ -36,6 +36,13 @@ export type AppState = {
   marks: { x: number; y: number; kind: "landmark" | "snap-target" }[];
 };
 
+/**
+ * The share of a test's timeout after which `settle` and `animationFrames` give up. Far more than
+ * any animation of the program takes, also in software, and early enough
+ * that the test fails with what `settle` says, not with a bare timeout.
+ */
+const SETTLE_SHARE = 1 / 3;
+
 /** What the profile of the running test promises (`playwright.config.ts`). */
 export function profile(testInfo: TestInfo): Profile {
   const promised = testInfo.project.metadata as Partial<Profile>;
@@ -77,9 +84,22 @@ export async function open(page: Page): Promise<string[]> {
   const problems = watchConsole(page);
   await page.goto(`http://localhost:${APP_PORT}/index.html`);
   // The bound is the test's own timeout: software rendering starts slowly.
-  await page.waitForFunction(() => (window as unknown as { paperplane: AppState }).paperplane.ready, null, {
-    timeout: 0,
-  });
+  // A program that cannot start says why in the page instead of "Loading";
+  // the test then fails at once with that sentence. Seen in Firefox while
+  // other programs used the graphics card: "the GPU adapter refused to
+  // open a device: OperationError: Not enough memory left".
+  const refusal = await page.waitForFunction(
+    () => {
+      if ((window as unknown as { paperplane: AppState }).paperplane.ready) return "";
+      const status = document.getElementById("status");
+      const text = status && !status.hidden ? (status.textContent ?? "") : "";
+      return text !== "" && !text.startsWith("Loading") ? text : false;
+    },
+    null,
+    { timeout: 0 },
+  );
+  const said = await refusal.jsonValue();
+  if (said !== "") throw new Error(`the program did not start. The page says: ${said}`);
   await expect(page.locator("#status")).toBeHidden();
   return problems;
 }
@@ -97,16 +117,32 @@ export async function openDart(page: Page, testInfo: TestInfo): Promise<string[]
   return problems;
 }
 
-/** Waits for `ticks` animation frames of the browser. */
+/**
+ * Waits for `ticks` animation frames of the browser. A browser whose
+ * compositor stands still gives none, and the program, which draws in
+ * animation frames, cannot draw then; the test fails with that sentence
+ * after a third of its timeout instead of running into the bare timeout.
+ * Seen once in Firefox while other programs used the graphics card.
+ */
 export async function animationFrames(page: Page, ticks: number) {
-  await page.evaluate(
-    (ticks) =>
-      new Promise<void>((done) => {
-        const tick = (left: number) => (left === 0 ? done() : requestAnimationFrame(() => tick(left - 1)));
+  const patience = test.info().timeout * SETTLE_SHARE;
+  const came = await page.evaluate(
+    ({ ticks, patience }) =>
+      new Promise<boolean>((done) => {
+        const stalled = setTimeout(() => done(false), patience);
+        const tick = (left: number) => {
+          if (left > 0) return requestAnimationFrame(() => tick(left - 1));
+          clearTimeout(stalled);
+          done(true);
+        };
         tick(ticks);
       }),
-    ticks,
+    { ticks, patience },
   );
+  if (!came) {
+    const seconds = Math.round(patience / 1000);
+    throw new Error(`the browser gave no ${ticks} animation frames in ${seconds} s: it does not draw, so the program cannot`);
+  }
 }
 
 /** Makes the program draw a frame without changing anything: a pointer move onto the top bar's corner. */
@@ -118,13 +154,6 @@ export async function redraw(page: Page) {
   });
   await settle(page);
 }
-
-/**
- * The share of a test's timeout after which `settle` gives up. Far more than
- * any animation of the program takes, also in software, and early enough
- * that the test fails with what `settle` says, not with a bare timeout.
- */
-const SETTLE_SHARE = 1 / 3;
 
 /**
  * Lets the program draw the frames that follow an action, and waits until it
