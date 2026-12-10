@@ -8,9 +8,9 @@ control sheet-grip at 12.0 656.0 366.0x44.0
 control tab-throw at 12.0 700.0 183.0x44.0
 control tab-flight at 195.0 700.0 183.0x44.0
 control throw-series at 12.0 794.0 143.8x44.0
-control charge-gauge at 138.5 159.0 152.0x157.0
-control charge-range at 182.5 230.6 16.0x45.4
-control charge-fill at 186.5 245.8 8.0x62.7
+control charge-gauge at 126.5 159.0 176.0x157.0
+control charge-range at 194.5 230.6 16.0x45.4
+control charge-fill at 198.5 245.8 8.0x62.7
 control throw-cancel at 16.0 624.0 96.0x44.0
 text "1  Fold" at 42.2 22.0 size 13 Proportional colour #1f2a2eff
 text "2  Shape" at 141.9 22.0 size 13 Proportional colour #1f2a2eff
@@ -20,8 +20,8 @@ text "Flight" at 268.3 714.0 size 13 Proportional colour #5e6a6bff
 text "Throw it 20 times" at 28.0 808.0 size 13 Proportional colour #1f2a2eff
 text "Lift to throw, or drag onto Cancel." at 12.0 760.0 size 13 Proportional colour #1f2a2eff
 text "Cancel" at 43.7 638.0 size 13 Proportional colour #1f2a2eff
-text "9.3 m/s" at 146.5 167.0 size 13 Monospace colour #1f2a2eff
-text "glides" at 147.2 246.6 size 11 Proportional colour #1f2a2eff
-text "toss" at 202.5 273.5 size 11 Proportional colour #1f2a2eff
-text "firm throw" at 202.5 241.5 size 11 Proportional colour #1f2a2eff
-text "hard throw" at 202.5 188.2 size 11 Proportional colour #5e6a6bff
+text "9.3 m/s" at 134.5 167.0 size 13 Monospace colour #1f2a2eff
+text "glides" at 159.2 246.6 size 11 Proportional colour #1f2a2eff
+text "toss" at 214.5 273.5 size 11 Proportional colour #1f2a2eff
+text "firm throw" at 214.5 241.5 size 11 Proportional colour #1f2a2eff
+text "hard throw" at 214.5 188.2 size 11 Proportional colour #5e6a6bff

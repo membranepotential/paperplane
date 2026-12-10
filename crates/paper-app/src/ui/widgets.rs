@@ -475,6 +475,15 @@ impl MarkNames {
     }
 }
 
+/// The number typed into a number field, read as egui reads it (spaces
+/// left out, "−" as a minus), or `None` for text that is no finite number:
+/// "nan", "inf" or "1e400" leave the value as it was, where egui would take
+/// them and clamp them to an end of the range.
+fn finite_number(text: &str) -> Option<f64> {
+    let text: String = text.chars().filter(|c| !c.is_whitespace()).map(|c| if c == '−' { '-' } else { c }).collect();
+    text.parse().ok().filter(|number: &f64| number.is_finite())
+}
+
 /// A slider with a field for the exact number: the label, the field with
 /// the value and its unit, and the slider below. The player drags the
 /// slider, or clicks the field and types. `scale` adds a band and named
@@ -504,7 +513,8 @@ pub fn number_slider(
                     .range(range.clone())
                     .speed(span / 200.0)
                     .fixed_decimals(unit.decimals())
-                    .suffix(unit.suffix());
+                    .suffix(unit.suffix())
+                    .custom_parser(finite_number);
                 ui.add(field)
             })
             .inner
@@ -760,8 +770,20 @@ pub fn time_slider(
 
 /// The result of a flight (D18 "Landed"): each value in large type over its
 /// label, one sentence that names what happened, and a tip if there is one.
-/// Put it into an [`overlay`] or a panel and add the buttons below it.
+/// Without values the card starts with the sentence. Put it into an
+/// [`overlay`] or a panel and add the buttons below it.
 pub fn result_card(ui: &mut Ui, values: &[(&str, &str)], sentence: &str, tip: Option<&str>) {
+    if !values.is_empty() {
+        values_row(ui, values);
+    }
+    paragraph(ui, sentence);
+    if let Some(tip) = tip {
+        note(ui, tip);
+    }
+}
+
+/// The values of a result card side by side, each over its label.
+fn values_row(ui: &mut Ui, values: &[(&str, &str)]) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = theme::SPACE_6;
         for (label, value) in values {
@@ -772,10 +794,6 @@ pub fn result_card(ui: &mut Ui, values: &[(&str, &str)], sentence: &str, tip: Op
             });
         }
     });
-    paragraph(ui, sentence);
-    if let Some(tip) = tip {
-        note(ui, tip);
-    }
 }
 
 /// Whether a text is ordinary guidance or explains a problem.

@@ -117,6 +117,25 @@ fn the_replay_card_stands_clear_of_the_warning_line() {
 
 /// The hint line is one line. What it says fits the narrowest window in
 /// every state of the screen.
+/// The hint of the exact values says where they are: at the left beside a
+/// wide view, and in the Throw tab where the panels are one sheet, also in
+/// a narrow or low window with a mouse.
+#[test]
+fn the_hint_of_the_exact_values_says_where_they_are() {
+    for (name, width, height, sheet) in
+        [("desktop", 1280.0, 800.0, false), ("narrow window", 600.0, 800.0, true), ("low window", 900.0, 440.0, true)]
+    {
+        let mut player = Player::at(Headless::new(width, height));
+        let form = player.app.core().layout().expect("a frame ran").form;
+        assert_eq!(form == Form::Narrow, sheet, "{name}: the panels are a sheet");
+        let hint = if sheet { text::HINT_EXACT_SHEET } else { text::HINT_EXACT };
+        player.state().mode = ThrowMode::Exact;
+        player.app.advance(FRAME);
+        assert!(player.app.shows_text(hint), "{name}: {hint}");
+        assert_eq!(player.tells("at the left"), !sheet, "{name}: only side panels stand at the left");
+    }
+}
+
 #[test]
 fn the_hints_fit_the_narrowest_phone() {
     for width in [320.0, 390.0] {

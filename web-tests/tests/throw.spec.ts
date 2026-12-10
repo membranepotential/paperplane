@@ -18,11 +18,11 @@ const HOLD = 400;
  * throw line (`text::sentence` in `crates/paper-app/src/throw_stage/text.rs`).
  */
 const SENTENCES = [
-  /^Glided steadily\.$/,
+  /^Glided to the floor\.$/,
   /^Dived into the floor\.$/,
   /^Stalled, then recovered\.$/,
   /^Stalled and dropped\.$/,
-  /^Stalled( twice| \d+ times)?, again and again\.$/,
+  /^Stalled( twice| \d+ times)\.$/,
   /^Looped( twice| \d+ times)?\.$/,
   /^Tumbled( twice| \d+ times)?\.$/,
   /^Rolled over to the (left|right)\.$/,
@@ -30,7 +30,7 @@ const SENTENCES = [
   /^Turned away to the (left|right)\.$/,
   /^Hit the wall\.$/,
   /^Hit the ceiling\.$/,
-  /^The paper folded up in the air\.$/,
+  /^Thrown too hard for this plane: the air folded the paper up\.$/,
 ];
 
 async function thrown(page: Page): Promise<ThrowState> {
@@ -136,7 +136,9 @@ test("Throw it 20 times throws twenty and shows the result", async ({ page }, te
   const problems = await openThrow(page, testInfo);
   await pressAndGo(page, "throw-series", testInfo);
   await reaches(page, "series-done");
-  expect((await thrown(page)).series, "all twenty landed").toBe(20);
+  // `series` counts the throws made, whether they landed or were stopped
+  // in the air (`ThrowStage::told`).
+  expect((await thrown(page)).series, "all twenty were thrown").toBe(20);
   expect((await state(page)).controls["throw-again"], "the card offers the next throw").toBeTruthy();
   expect(problems).toEqual([]);
 });

@@ -12,7 +12,7 @@ export type ThrowState = {
   phase: "aiming" | "charging" | "flying" | "landed" | "replay" | "series" | "series-done";
   /** The flight the result card or the replay is about: what the card says of it, and the speed really thrown. */
   flight: { distance: number; seconds: number; sentence: string; speed: number } | null;
-  /** How many throws of "Throw it 20 times" have landed. */
+  /** How many throws of "Throw it 20 times" have been made. */
   series: number | null;
 };
 export type AppState = {

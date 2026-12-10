@@ -20,7 +20,7 @@ text "Flight" at 739.8 74.0 size 13 Proportional colour #5e6a6bff
 text "Throw it 20 times" at 28.0 354.0 size 13 Proportional colour #1f2a2eff
 text "Tap for the next throw. Drag to look." at 12.0 314.0 size 13 Proportional colour #1f2a2eff
 text "18.0 m in 3.0 s" at 102.0 186.0 size 13 B612 Bold colour #1f2a2eff
-text "Glided steadily." at 102.0 210.0 size 13 Proportional colour #1f2a2eff
+text "Glided to the floor." at 102.0 210.0 size 13 Proportional colour #1f2a2eff
 text "Throw again" at 118.0 248.0 size 13 Proportional colour #edf1e7ff
 text "Replay" at 234.1 248.0 size 13 Proportional colour #1f2a2eff
 text "Hide" at 315.3 248.0 size 13 Proportional colour #1f2a2eff

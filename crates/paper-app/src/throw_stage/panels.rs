@@ -14,7 +14,7 @@
 use std::borrow::Cow;
 
 use egui::{Align2, Rect, Stroke, Ui, Vec2};
-use paper_flight::{AeroParams, FlightEvent, FlightReport, SpeedRange, Tip};
+use paper_flight::{AeroParams, FlightClass, FlightEvent, FlightReport, SpeedRange, Tip};
 use paper_geom::Angle;
 
 use super::flight::{self, Flown, Pace, Path, Reading};
@@ -110,12 +110,12 @@ pub fn show(
     let view = frame.view.rect;
     let (from_card, card) = match &session.phase {
         Phase::Landed(Landed { card: Card::Hidden, .. }) => (None, None),
-        Phase::Landed(landed) => result_card(ui, view, landed, flight::is_flat_sheet(session.airframe.geometry())),
+        Phase::Landed(landed) => result_card(ui, view, landed, session),
         Phase::SeriesDone(done) => series_card(ui, view, done, flight::is_flat_sheet(session.airframe.geometry())),
         Phase::Replay(replay) => replay_card(ui, view, replay, matches!(session.look, Look::Own { .. })),
         Phase::Aiming(_) | Phase::Flying(_) | Phase::Series(_) => (None, None),
     };
-    let (hint, tone) = hint(&session.phase, state.mode, touch);
+    let (hint, tone) = hint(&session.phase, state.mode, touch, narrow);
     widgets::hint_line(ui, frame.areas.hint, &hint, tone);
     Shown { command: from_panels.or(from_tools).or(from_card), card }
 }
@@ -144,9 +144,16 @@ pub fn grounded(ui: &mut Ui, areas: &Areas<ThrowTab>, sentence: &str) -> Option<
     })
 }
 
-/// Whether "Throw" with the exact fields can be pressed now.
+/// Whether "Throw" with the exact fields can be pressed now, the same in
+/// every layout. While a plane flies it can: it then skips to the end of
+/// that flight, as the space key does ([`super::Session::obey`]), so no
+/// flight is dropped before it lands in the record. During a series and a
+/// replay it cannot: they own the tool row, and a replay owns Space.
 fn can_throw(phase: &Phase) -> bool {
-    !matches!(phase, Phase::Series(_))
+    match phase {
+        Phase::Aiming(_) | Phase::Flying(_) | Phase::Landed(_) | Phase::SeriesDone(_) => true,
+        Phase::Series(_) | Phase::Replay(_) => false,
+    }
 }
 
 /// The throw panel: the switch between the two ways to throw, how to aim
@@ -196,7 +203,8 @@ fn throw_panel(ui: &mut Ui, session: &Session, state: &mut ThrowState, touch: bo
                 widgets::primary_button(ui, TestId::new("throw"), text::THROW, free).clicked()
             };
             widgets::separator(ui);
-            speed_slider(ui, &mut state.speed, handling.throw_speeds().as_ref());
+            let folds = session.folds_above(state.angles.tilt);
+            speed_slider(ui, &mut state.speed, handling.throw_speeds().as_ref(), folds);
             // Right under the band it explains.
             widgets::note(ui, &text::speeds(handling));
             widgets::note(ui, text::release_error(handling.yaw_stability()));
@@ -217,11 +225,18 @@ fn throw_panel(ui: &mut Ui, session: &Session, state: &mut ThrowState, touch: bo
 /// The slider and the number field of the release speed. `speeds` are the
 /// speeds the plane takes: a yellow band on the slider where it glides and
 /// a named mark where it starts to loop, at the places the slider's handle
-/// has for those speeds. Test names: `throw-speed`, `throw-speed-number`,
-/// `throw-speed-band` and `throw-speed-mark-1`.
-fn speed_slider(ui: &mut Ui, speed: &mut f64, speeds: Option<&SpeedRange>) {
-    let loops = speeds.map(|speeds| (speeds.loops_above, text::LOOPS)).filter(|(at, _)| range::SPEED.contains(at));
-    let scale = Scale { band: speeds.map(|speeds| speeds.slowest..=speeds.fastest), marks: loops.as_slice() };
+/// has for those speeds. `folds` is the speed above which a throw can fold
+/// the plane up ([`super::Session::folds_above`]), a second named mark. Test
+/// names: `throw-speed`, `throw-speed-number`, `throw-speed-band` and
+/// `throw-speed-mark-1`, `-2` for the marks in that order.
+fn speed_slider(ui: &mut Ui, speed: &mut f64, speeds: Option<&SpeedRange>, folds: Option<f64>) {
+    let loops = speeds.map(|speeds| (speeds.loops_above, text::LOOPS));
+    let marks: Vec<(f64, &str)> = loops
+        .into_iter()
+        .chain(folds.map(|at| (at, text::MAY_FOLD)))
+        .filter(|(at, _)| range::SPEED.contains(at))
+        .collect();
+    let scale = Scale { band: speeds.map(|speeds| speeds.slowest..=speeds.fastest), marks: &marks };
     let id = TestId::new("throw-speed");
     widgets::number_slider(ui, id, text::SPEED, speed, range::SPEED, Unit::MetresPerSecond, &scale);
 }
@@ -338,8 +353,7 @@ fn tool_row(ui: &mut Ui, rect: Rect, session: &Session, mode: ThrowMode, narrow:
         return replay_bar(ui, rect, replay);
     }
     widgets::tool_row(ui, "throw-tools", rect, |ui| {
-        let at_rest = matches!(session.phase, Phase::Aiming(_) | Phase::Landed(_) | Phase::SeriesDone(_));
-        let throw = narrow && mode == ThrowMode::Exact && at_rest && {
+        let throw = narrow && mode == ThrowMode::Exact && can_throw(&session.phase) && {
             let size = Vec2::new(BUTTON_IN_ROW, widgets::metrics(ui).control_height);
             ui.allocate_ui(size, |ui| widgets::primary_button(ui, TestId::new("throw"), text::THROW, true).clicked())
                 .inner
@@ -425,37 +439,50 @@ fn button_in_row(ui: &mut Ui, id: &'static str, label: &str) -> bool {
     ui.allocate_ui(size, |ui| widgets::primary_button(ui, TestId::new(id), label, true).clicked()).inner
 }
 
-/// The sentence of the card for a flight: what happened, from the report.
+/// The sentence of the card for a flight: what happened, from the report,
+/// and where it ended if that was behind the throw line.
 pub(super) fn told(flown: &Flown) -> String {
     let report = flown.report();
     match flown.ending() {
         None => text::cut_off(flown.duration()),
-        Some(_) if report.numbers.distance < 0.0 => {
-            format!("{} {}", text::sentence(&report.class), text::BEHIND_THE_LINE)
+        Some(ending) => {
+            let behind = report.numbers.distance < 0.0;
+            text::what_happened(&report.class, ending.landing().map(|landing| landing.obstacle).filter(|_| behind))
         }
-        Some(_) => text::sentence(&report.class),
     }
 }
 
 /// The result of a flight (D18 "Landed"). Every number on it is one of the
-/// flight report's.
+/// flight report's, or of the stiffness check of the plane.
 ///
 /// On a small view the card is short, so the landed plane shows above it:
 /// distance and time in one line, the sentence, the tip, and one row of
 /// buttons, one of which takes the card away.
-fn result_card(ui: &mut Ui, view: Rect, landed: &Landed, flat_sheet: bool) -> (Option<Command>, Option<Rect>) {
+///
+/// A plane that folded up as it left the hand never flew: its card states
+/// no distance and no time, which would read "1.0 m in 0.0 s". A card of a
+/// plane that folded up says from which speed a throw can do that.
+fn result_card(ui: &mut Ui, view: Rect, landed: &Landed, session: &Session) -> (Option<Command>, Option<Rect>) {
     let compact = view.height() < COMPACT_BELOW;
+    let flat_sheet = flight::is_flat_sheet(session.airframe.geometry());
     let flown = &landed.flown;
-    let FlightReport { numbers, tip, .. } = flown.report();
+    let FlightReport { numbers, tip, class, .. } = flown.report();
+    let flew = !flown.ended_in_the_hand();
     let sentence = told(flown);
+    let folds = match class {
+        FlightClass::FoldedUp { .. } => session.folds_above(flown.thrown.angles.tilt).map(text::may_fold),
+        _ => None,
+    };
     let change_in = step_to_change_in(tip.as_ref(), flat_sheet);
     let tip = tip.as_ref().map(|tip| text::advice(tip, flat_sheet));
     card(ui, "throw-result", view, |ui| {
         if compact {
-            widgets::verdict(ui, &text::result_line(numbers.distance, numbers.time_aloft), Tone::Guide);
+            if flew {
+                widgets::verdict(ui, &text::result_line(numbers.distance, numbers.time_aloft), Tone::Guide);
+            }
             widgets::paragraph(ui, &sentence);
-            if let Some(tip) = &tip {
-                widgets::note(ui, tip);
+            for line in tip.iter().chain(&folds) {
+                widgets::note(ui, line);
             }
             let (again, replay, hide) = ui
                 .horizontal(|ui| {
@@ -478,7 +505,10 @@ fn result_card(ui: &mut Ui, view: Rect, landed: &Landed, flat_sheet: bool) -> (O
             (text::TIME, Unit::Seconds.format(numbers.time_aloft)),
         ];
         let values = values.each_ref().map(|(label, value)| (*label, value.as_str()));
-        widgets::result_card(ui, &values, &sentence, tip.as_deref());
+        widgets::result_card(ui, if flew { &values } else { &[] }, &sentence, tip.as_deref());
+        if let Some(folds) = &folds {
+            widgets::note(ui, folds);
+        }
         widgets::note(ui, &text::thrown(&flown.thrown));
         if let Some(measured) = text::measured(numbers) {
             widgets::note(ui, &measured);
@@ -593,8 +623,9 @@ fn replay_card(ui: &mut Ui, view: Rect, replay: &Replay, own_view: bool) -> (Opt
 }
 
 /// The hint line: what the player can do now, what the replay just showed,
-/// or why a throw did not start.
-fn hint(phase: &Phase, mode: ThrowMode, touch: bool) -> (Cow<'static, str>, Tone) {
+/// or why a throw did not start. With the `sheet` of the narrow layout the
+/// exact values are in a tab, not at the left.
+fn hint(phase: &Phase, mode: ThrowMode, touch: bool, sheet: bool) -> (Cow<'static, str>, Tone) {
     let by_pointer = |mouse: &'static str, finger: &'static str| Cow::Borrowed(if touch { finger } else { mouse });
     let guide = match (phase, mode) {
         (Phase::Aiming(Aiming { refused: Some(error), .. }), _) => {
@@ -604,7 +635,9 @@ fn hint(phase: &Phase, mode: ThrowMode, touch: bool) -> (Cow<'static, str>, Tone
             by_pointer(text::HINT_CHARGING, text::HINT_CHARGING_TOUCH)
         }
         (Phase::Aiming(_), ThrowMode::AimAndHold) => by_pointer(text::HINT_AIM, text::HINT_AIM_TOUCH),
-        (Phase::Aiming(_), ThrowMode::Exact) => by_pointer(text::HINT_EXACT, text::HINT_EXACT_TOUCH),
+        (Phase::Aiming(_), ThrowMode::Exact) => {
+            by_pointer(if sheet { text::HINT_EXACT_SHEET } else { text::HINT_EXACT }, text::HINT_EXACT_TOUCH)
+        }
         (Phase::Flying(flying), _) if flying.pace == Pace::Fast => Cow::Borrowed(text::HINT_SKIPPING),
         (Phase::Flying(_), _) => by_pointer(text::HINT_FLYING, text::HINT_FLYING_TOUCH),
         (Phase::Landed(_), _) => by_pointer(text::HINT_LANDED, text::HINT_LANDED_TOUCH),
