@@ -1,0 +1,439 @@
+//! The air on the bent plane (D48): how the paper under every strip of the
+//! flight model's lattices moves in each mode, and the loads of the turned
+//! strips that follow from the shape coordinates.
+//!
+//! The lattices keep their places. The shape coordinates turn the normal
+//! and the upstream direction of each strip and of its vortices, and the
+//! paper moves through the air with their rates. The stored load of the
+//! stiff strip follows the rigid motion at every stage of the step; what the
+//! bending changes in it needs new vortex strengths, one solve per piece of
+//! a lattice, and is renewed every [`FLEX_AIR_EVERY`](super::FLEX_AIR_EVERY)
+//! steps ([`renew`]).
+//!
+//! A strip turns as one flat piece, as D48 decides, so the air does not see
+//! a mode that bends the paper inside a strip, along its chord: a trailing
+//! edge bent up, which a strip of the dart crosses, turns the whole strip by
+//! a part of its turn. Two finer ways were tried on the classic dart. Each
+//! vortex moving with a motion fitted to the paper under it, a quarter of
+//! the chord: the 42 Hz mode diverged in a throw at 15 m/s. Each vortex
+//! moving with the panel under it: the push of the glide load on the first
+//! mode matched the mesh within 0.1 % (per strip: 11 % low), but the air
+//! then damped the 42 Hz mode negatively, by twice the paper's own damping,
+//! and it diverged as well.
+
+use paper_geom::{DMat3, DQuat, DVec3};
+
+use super::MAX_SHAPE_COORDINATES;
+use super::mesh::Mesh;
+use super::modes::Mode;
+use super::motion::{RigidMotion, Weighted, fit};
+use crate::aero::{EnergyGuard, Flow, Pose, StripLoad, lattice_changes, lattice_weights, power, strip_parts};
+use crate::lattice::{Lattice, PaperMotion, Strip};
+
+/// A triangle of the mesh can lie under a strip only if its
+/// normal is within 37° of theirs: `|n · n'|` at least this. The flat parts
+/// of a strip that crosses a kink lie within the angle of the kink of its
+/// mean normal, and the kinks of the lattice's sheets are at most 40°
+/// (`PARTING`); a keel under a wing is at 90°.
+const PARALLEL: f64 = 0.8;
+
+/// Paper that lies further than this from every point of a region, metres,
+/// is not searched for the region: the samples of a strip lie on its paper,
+/// and twice the mesh edge leaves room for a strip that ends beside it.
+const SEARCH_SLACK: f64 = 0.024;
+
+/// How a piece of paper moves in one mode, as a flat piece: its point at the
+/// body point `x` moves by `at_origin + turn × x`, metres per metre of mode
+/// size, and it turns by `turn`, radians per metre.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct ModeMotion {
+    pub at_origin: DVec3,
+    pub turn: DVec3,
+}
+
+impl ModeMotion {
+    fn new(motion: &RigidMotion) -> ModeMotion {
+        ModeMotion { at_origin: motion.shift - motion.turn.cross(motion.centre), turn: motion.turn }
+    }
+
+    /// The displacement of the body point `x`.
+    pub fn at(&self, x: DVec3) -> DVec3 {
+        self.at_origin + self.turn.cross(x)
+    }
+
+    /// The work of a force `force` with the torque `torque` about the centre
+    /// of mass on this motion: the push of the load on the mode, N per
+    /// metre of mode size. `Q_k = F · φ_k + T · ψ_k` of D48, with the
+    /// displacement taken at the body origin.
+    pub fn work(&self, force: DVec3, torque: DVec3) -> f64 {
+        force.dot(self.at_origin) + torque.dot(self.turn)
+    }
+}
+
+/// How the paper under the strips of one lattice moves in each mode: per
+/// strip, per mode.
+pub(crate) type Footprint = Vec<Vec<ModeMotion>>;
+
+/// The footprint of each of `lattices` on the paper of `mesh` in the stiff
+/// shape, for the `modes`: the rigid motion that fits the mesh under each
+/// strip best, `φ_sk` and `ψ_sk` of D48.
+pub(crate) fn footprints(lattices: &[Lattice; 6], mesh: &Mesh, modes: &[Mode]) -> Vec<Footprint> {
+    let paper = MeshPaper::new(mesh);
+    let motions = |strip: &Strip| -> Vec<ModeMotion> {
+        let region = paper.region(&strip_samples(strip), strip.normal);
+        // Every sample gives weight to the corners of its triangle, so the
+        // fit fails only for a region whose points lie on one line; such a
+        // strip does not move.
+        let fitted = |mode: &Mode| fit(&region, &paper.rest, &mode.pattern);
+        modes.iter().map(|mode| fitted(mode).map_or(ModeMotion::default(), |m| ModeMotion::new(&m))).collect()
+    };
+    lattices.iter().map(|lattice| lattice.strips.iter().map(motions).collect()).collect()
+}
+
+/// Places on the paper of a strip: a grid of 6 along its chord and 3 across
+/// its width, in the plane of the strip.
+fn strip_samples(strip: &Strip) -> Vec<DVec3> {
+    let span = strip.normal.cross(strip.upstream);
+    let along = [-5.0, -3.0, -1.0, 1.0, 3.0, 5.0].map(|x| x / 12.0 * strip.chord);
+    let across = [-1.0, 0.0, 1.0].map(|y| y / 3.0 * strip.width);
+    along.iter().flat_map(|&x| across.map(|y| strip.centre + strip.upstream * x + span * y)).collect()
+}
+
+/// The triangles of the mesh with what the search for the paper under a
+/// region needs.
+struct MeshPaper<'a> {
+    mesh: &'a Mesh,
+    rest: Vec<DVec3>,
+    normals: Vec<DVec3>,
+    centroids: Vec<DVec3>,
+    /// The distance of the farthest corner from the centroid, per triangle.
+    radii: Vec<f64>,
+}
+
+impl<'a> MeshPaper<'a> {
+    fn new(mesh: &'a Mesh) -> MeshPaper<'a> {
+        let rest: Vec<DVec3> = mesh.points.iter().map(|p| p.rest).collect();
+        let corners = |t: usize| mesh.triangles[t].corners.map(|i| rest[i]);
+        let count = mesh.triangles.len();
+        let normals = (0..count)
+            .map(|t| {
+                let [a, b, c] = corners(t);
+                (b - a).cross(c - a).normalize_or_zero()
+            })
+            .collect();
+        let centroids: Vec<DVec3> = (0..count).map(|t| corners(t).iter().sum::<DVec3>() / 3.0).collect();
+        let radii =
+            (0..count).map(|t| corners(t).iter().map(|c| c.distance(centroids[t])).fold(0.0, f64::max)).collect();
+        MeshPaper { mesh, rest, normals, centroids, radii }
+    }
+
+    /// The mesh points under `samples` with the weight of each: for each
+    /// sample, the corners of the nearest triangle that lies about parallel
+    /// to `normal`, weighted by where on the triangle the nearest point
+    /// lies. Every sample counts alike, so the weights sum to their number.
+    fn region(&self, samples: &[DVec3], normal: DVec3) -> Vec<Weighted> {
+        let centre = samples.iter().sum::<DVec3>() / samples.len() as f64;
+        let reach = samples.iter().map(|s| s.distance(centre)).fold(0.0, f64::max) + SEARCH_SLACK;
+        let near = |t: &usize| self.centroids[*t].distance(centre) <= reach + self.radii[*t];
+        let all = 0..self.mesh.triangles.len();
+        let mut candidates: Vec<usize> =
+            all.clone().filter(|t| self.normals[*t].dot(normal).abs() >= PARALLEL).filter(near).collect();
+        if candidates.is_empty() {
+            candidates = all.collect();
+        }
+        samples
+            .iter()
+            .flat_map(|&sample| {
+                let (_, triangle, weights) = candidates
+                    .iter()
+                    .map(|&t| {
+                        let corners = self.mesh.triangles[t].corners.map(|i| self.rest[i]);
+                        let weights = closest_on_triangle(sample, corners);
+                        let nearest = corners[0] * weights[0] + corners[1] * weights[1] + corners[2] * weights[2];
+                        (nearest.distance_squared(sample), t, weights)
+                    })
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
+                    .expect("a mesh has triangles");
+                let corners = self.mesh.triangles[triangle].corners;
+                corners.into_iter().zip(weights).map(|(point, weight)| Weighted { point, weight })
+            })
+            .filter(|w| w.weight > 0.0)
+            .collect()
+    }
+}
+
+/// The barycentric weights of the point of the triangle `corners` that lies
+/// closest to `p` (Ericson, "Real-Time Collision Detection", 2005, 5.1.5).
+fn closest_on_triangle(p: DVec3, [a, b, c]: [DVec3; 3]) -> [f64; 3] {
+    let (ab, ac, ap) = (b - a, c - a, p - a);
+    let (d1, d2) = (ab.dot(ap), ac.dot(ap));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return [1.0, 0.0, 0.0];
+    }
+    let bp = p - b;
+    let (d3, d4) = (ab.dot(bp), ac.dot(bp));
+    if d3 >= 0.0 && d4 <= d3 {
+        return [0.0, 1.0, 0.0];
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        let v = d1 / (d1 - d3);
+        return [1.0 - v, v, 0.0];
+    }
+    let cp = p - c;
+    let (d5, d6) = (ab.dot(cp), ac.dot(cp));
+    if d6 >= 0.0 && d5 <= d6 {
+        return [0.0, 0.0, 1.0];
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        let w = d2 / (d2 - d6);
+        return [1.0 - w, 0.0, w];
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
+        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return [0.0, 1.0 - w, w];
+    }
+    let scale = 1.0 / (va + vb + vc);
+    let (v, w) = (vb * scale, vc * scale);
+    [1.0 - v - w, v, w]
+}
+
+/// The air that moves with the modes, per unit of air density, m³ per
+/// square metre of mode size: `a_kl` of D46, row-major. The strip formula of
+/// the stiff plane (`added_mass.rs`) on the strips of `lattice`, each by its
+/// share: a strip of chord `c` and width `w` carries `π/4 · c² w` along its
+/// normal and `π/128 · c⁴ w` about its span axis, as far as the mode moves
+/// and turns it there.
+pub(crate) fn air_mass(lattice: &Lattice, footprint: &Footprint, count: usize) -> Vec<f64> {
+    use std::f64::consts::PI;
+    let mut matrix = vec![0.0; count * count];
+    for (strip, modes) in lattice.strips.iter().zip(footprint) {
+        let span = strip.normal.cross(strip.upstream);
+        let through: Vec<f64> = modes.iter().map(|m| m.at(strip.centre).dot(strip.normal)).collect();
+        let spin: Vec<f64> = modes.iter().map(|m| m.turn.dot(span)).collect();
+        let mass = strip.share * PI / 4.0 * strip.chord.powi(2) * strip.width;
+        let inertia = strip.share * PI / 128.0 * strip.chord.powi(4) * strip.width;
+        for k in 0..count {
+            for l in 0..count {
+                matrix[k * count + l] += mass * through[k] * through[l] + inertia * spin[k] * spin[l];
+            }
+        }
+    }
+    matrix
+}
+
+/// How the paper of a region with the mode motions `modes` has moved at the
+/// shape coordinates `sizes`, metres, with the rates `rates`, m/s: turned by
+/// the exact rotation of `Σ q_k ψ_k` (D48), moving with `Σ q̇_k` times the
+/// motion of each mode.
+fn paper_motion(modes: &[ModeMotion], sizes: &[f64], rates: &[f64]) -> PaperMotion {
+    let (turn, velocity, spin) = modes.iter().zip(sizes).zip(rates).fold(
+        (DVec3::ZERO, DVec3::ZERO, DVec3::ZERO),
+        |(turn, velocity, spin), ((mode, size), rate)| {
+            (turn + mode.turn * *size, velocity + mode.at_origin * *rate, spin + mode.turn * *rate)
+        },
+    );
+    PaperMotion { rotation: DMat3::from_quat(DQuat::from_scaled_axis(turn)), velocity, spin }
+}
+
+/// The work of a load on the shape coordinates, N per metre of mode size,
+/// one entry per coordinate; the entries beyond the coordinates of the
+/// plane stay zero. A fixed array: the stages of a step make no allocation
+/// for it.
+pub(crate) type Work = [f64; MAX_SHAPE_COORDINATES];
+
+/// The changes of the lattice loads by the bending, per lattice and strip,
+/// at the moment of the last renewal (D48): of the force, N, and of its
+/// torque about the centre of mass, N·m, body frame. `None` for a lattice
+/// that took no part then; it counts with no change until the next renewal.
+#[derive(Debug, Clone)]
+pub(crate) struct Held([Option<Vec<(DVec3, DVec3)>>; 6]);
+
+impl Held {
+    /// No change: before the first renewal.
+    pub const NONE: Held = Held([None, None, None, None, None, None]);
+
+    fn change(&self, lattice: usize, strip: usize) -> (DVec3, DVec3) {
+        self.0[lattice].as_ref().map_or((DVec3::ZERO, DVec3::ZERO), |strips| strips[strip])
+    }
+}
+
+/// The lattices of a flight model with the footprints of the modes on them.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BentAir<'a> {
+    pub lattices: &'a [Lattice; 6],
+    pub footprints: &'a [Footprint],
+}
+
+/// The bending at one moment: sizes, metres, and rates, m/s, of the shape
+/// coordinates.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Bend<'a> {
+    pub sizes: &'a [f64],
+    pub rates: &'a [f64],
+}
+
+/// The changes of the lattice loads by the bending `bend` in the flow `flow`,
+/// for the lattices that take part in it (D48): one solve per piece of each.
+pub(crate) fn renew(air: BentAir, flow: &Flow, bend: Bend) -> Held {
+    let weights = if flow.density > 0.0 { lattice_weights(flow.air) } else { [0.0; 6] };
+    Held(std::array::from_fn(|index| {
+        (weights[index] > 0.0).then(|| renew_lattice(&air.lattices[index], &air.footprints[index], flow, bend))
+    }))
+}
+
+fn renew_lattice(lattice: &Lattice, footprint: &Footprint, flow: &Flow, bend: Bend) -> Vec<(DVec3, DVec3)> {
+    let strips: Vec<PaperMotion> = footprint.iter().map(|modes| paper_motion(modes, bend.sizes, bend.rates)).collect();
+    let bent: Vec<Vec<(DVec3, DVec3)>> = lattice
+        .vortices
+        .iter()
+        .map(|piece| {
+            // The vortices of a strip turn and move with it.
+            let paper: Vec<PaperMotion> = piece.vortices.iter().map(|v| strips[v.strip]).collect();
+            piece.bent_loads(flow.air, flow.omega, &paper)
+        })
+        .collect();
+    lattice_changes(lattice, flow, &bent)
+}
+
+/// The air load on a group of strips: force and torque about the centre of
+/// mass, body frame, and the work on each shape coordinate.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Load {
+    pub force: DVec3,
+    pub torque: DVec3,
+    pub work: Work,
+}
+
+impl Load {
+    const ZERO: Load = Load { force: DVec3::ZERO, torque: DVec3::ZERO, work: [0.0; MAX_SHAPE_COORDINATES] };
+
+    /// This load and that of a strip that moves with `modes`.
+    fn plus(mut self, strip: &StripLoad, modes: &[ModeMotion]) -> Load {
+        self.force += strip.force;
+        self.torque += strip.torque;
+        for (entry, mode) in self.work.iter_mut().zip(modes) {
+            *entry += mode.work(strip.force, strip.torque);
+        }
+        self
+    }
+
+    fn scaled(self, factor: f64) -> Load {
+        Load { force: self.force * factor, torque: self.torque * factor, work: self.work.map(|w| w * factor) }
+    }
+
+    /// The power that the load puts into the motion of the body and of the
+    /// paper, W.
+    fn power(&self, flow: &Flow, rates: &[f64]) -> f64 {
+        power((self.force, self.torque), flow) + self.work.iter().zip(rates).map(|(w, r)| w * r).sum::<f64>()
+    }
+}
+
+/// The pose of every strip at the bending `bend`, with the held changes.
+fn poses<'a>(air: BentAir<'a>, bend: Bend<'a>, held: &'a Held) -> impl Fn(usize, usize) -> Option<Pose> + Copy + 'a {
+    move |lattice: usize, strip: usize| {
+        let paper = paper_motion(&air.footprints[lattice][strip], bend.sizes, bend.rates);
+        Some(Pose::new(&air.lattices[lattice].strips[strip], &paper, held.change(lattice, strip)))
+    }
+}
+
+/// The air load on the bent plane, guarded as the stiff one (D11, "The
+/// blend"), with the work on the shape coordinates counted in the power of
+/// each group of loads: the guard counts the energy of the shape as well
+/// (D46). Also the share of the loads that the guard kept.
+pub(crate) fn bent_load(air: BentAir, flow: &Flow, bend: Bend, held: &Held) -> (Load, f64) {
+    let [attached, rest] = groups(air, flow, bend, held);
+    let guard = EnergyGuard::new(attached.power(flow, bend.rates), rest.power(flow, bend.rates));
+    let (attached, rest) = (attached.scaled(guard.attached), rest.scaled(guard.rest));
+    let mut work = attached.work;
+    work.iter_mut().zip(rest.work).for_each(|(a, b)| *a += b);
+    let load = Load { force: attached.force + rest.force, torque: attached.torque + rest.torque, work };
+    (load, guard.attached.min(guard.rest))
+}
+
+/// Calls `each` with the guarded load on every strip of the bent plane that
+/// takes part. The sum of the loads is the force and torque of
+/// [`bent_load`].
+pub(crate) fn bent_strip_loads(air: BentAir, flow: &Flow, bend: Bend, held: &Held, mut each: impl FnMut(StripLoad)) {
+    let [attached, rest] = groups(air, flow, bend, held);
+    let guard = EnergyGuard::new(attached.power(flow, bend.rates), rest.power(flow, bend.rates));
+    for parts in strip_parts(air.lattices, flow, poses(air, bend, held)) {
+        each(parts.rest.scaled(guard.rest).plus(parts.attached.scaled(guard.attached)));
+    }
+}
+
+/// The loads of the strips in their two groups, attached and the rest.
+fn groups(air: BentAir, flow: &Flow, bend: Bend, held: &Held) -> [Load; 2] {
+    strip_parts(air.lattices, flow, poses(air, bend, held)).fold([Load::ZERO; 2], |[attached, rest], parts| {
+        let modes = &air.footprints[parts.lattice][parts.strip];
+        [attached.plus(&parts.attached, modes), rest.plus(&parts.rest, modes)]
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_closest_point_of_a_triangle_is_found_inside_and_on_its_edges() {
+        let corners = [DVec3::ZERO, DVec3::X, DVec3::Y];
+        let at = |p: DVec3| {
+            let w = closest_on_triangle(p, corners);
+            corners[0] * w[0] + corners[1] * w[1] + corners[2] * w[2]
+        };
+        assert!(at(DVec3::new(0.2, 0.3, 0.5)).distance(DVec3::new(0.2, 0.3, 0.0)) < 1e-15);
+        assert!(at(DVec3::new(-1.0, -1.0, 0.0)).distance(DVec3::ZERO) < 1e-15);
+        assert!(at(DVec3::new(0.5, -1.0, 0.2)).distance(DVec3::new(0.5, 0.0, 0.0)) < 1e-15);
+        assert!(at(DVec3::new(1.0, 1.0, 0.0)).distance(DVec3::new(0.5, 0.5, 0.0)) < 1e-15);
+    }
+
+    /// The footprints of three "modes" that move the plane as a rigid
+    /// body: up, nose up, and rolled.
+    fn rigid_footprints(lattices: &[Lattice; 6]) -> Vec<Footprint> {
+        let modes = vec![
+            ModeMotion { at_origin: DVec3::Y, turn: DVec3::ZERO },
+            ModeMotion { at_origin: DVec3::ZERO, turn: DVec3::Z },
+            ModeMotion { at_origin: DVec3::ZERO, turn: DVec3::X },
+        ];
+        lattices.iter().map(|lattice| vec![modes.clone(); lattice.strips.len()]).collect()
+    }
+
+    /// Paper that moves with the rates of rigid "modes" meets the air as the
+    /// rigid plane does that moves so: the push on each mode is the
+    /// matching part of the force and torque of the stiff model in the air
+    /// of that motion.
+    #[test]
+    fn paper_that_moves_as_a_rigid_body_feels_the_air_of_the_stiff_plane() {
+        let plane = super::super::checks::preset("classic_dart");
+        let model = crate::FlightModel::new(&plane).unwrap();
+        let footprints = rigid_footprints(model.lattices());
+        let air = BentAir { lattices: model.lattices(), footprints: &footprints };
+        let params = crate::AeroParams::default();
+        let flow = Flow {
+            air: DVec3::new(-12.0, -1.3, 0.4),
+            omega: DVec3::new(0.2, -0.3, 0.5),
+            density: 1.225,
+            viscosity: 1.4607e-5,
+            params: &params,
+        };
+        let sizes = [0.0; 3];
+        let rates = [0.3, -0.7, 0.4];
+        let bend = Bend { sizes: &sizes, rates: &rates };
+        let held = renew(air, &flow, bend);
+        let (bent, _) = bent_load(air, &flow, bend, &held);
+        let moved = Flow {
+            air: flow.air - DVec3::Y * rates[0],
+            omega: flow.omega + DVec3::Z * rates[1] + DVec3::X * rates[2],
+            ..flow
+        };
+        let (force, torque) = crate::aero::air_load(model.lattices(), &moved);
+        let expected = [force.y, torque.z, torque.x];
+        println!("bent {:?}\nexpected {expected:?}\nforce {:?} against {force:?}", &bent.work[..3], bent.force);
+        for (got, want) in bent.work.iter().zip(expected) {
+            assert!((got - want).abs() < 1e-6 * force.length(), "{got} against {want}");
+        }
+        assert!(bent.force.distance(force) < 1e-6 * force.length());
+    }
+}

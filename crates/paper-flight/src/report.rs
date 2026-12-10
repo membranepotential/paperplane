@@ -101,7 +101,10 @@ impl Sideways {
 }
 
 /// What happened in a flight. Every flight has exactly one class: the first
-/// one in the order of this list whose rule holds.
+/// one in the order of this list whose rule holds, with one exception:
+/// [`FlightClass::HitWall`] is tested after the stalls, the swerves and the
+/// drift beside the line, just before [`FlightClass::Dive`]. A plane that
+/// does something on its way to a wall is named after that.
 ///
 /// Words used by the rules:
 ///
@@ -134,7 +137,9 @@ pub enum FlightClass {
     FoldedUp { member: Member },
     /// The flight ended at the ceiling.
     HitCeiling,
-    /// The flight ended at a wall.
+    /// The flight ended at a wall, and the plane did none of the things of
+    /// the classes from [`FlightClass::Tumble`] to
+    /// [`FlightClass::StallAndDrop`] on its way.
     HitWall,
     /// The plane tumbled at least once, and at least as often as it looped.
     Tumble { turns: u32 },

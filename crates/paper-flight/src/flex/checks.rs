@@ -19,7 +19,7 @@ use crate::{AeroParams, Environment, FlightModel, Simulation, ThrowParams};
 /// Standard gravity, m/s², for the loads of the hand-made strips.
 const GRAVITY: f64 = 9.80665;
 
-pub(super) fn preset(name: &str) -> PlaneGeometry {
+pub(crate) fn preset(name: &str) -> PlaneGeometry {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../paper-fold/presets").join(format!("{name}.ron"));
     let program = parse_program(&std::fs::read_to_string(&path).expect("a preset")).expect("a program");
     shape(&fold(&program).expect("it folds"), &program.shape).expect("it shapes")

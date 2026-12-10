@@ -17,11 +17,17 @@
 //! The geometry is rigid, so the matrix of the conditions is solved once. The
 //! result is a table: the strength of every vortex as a linear function of the
 //! six numbers that describe the motion.
+//!
+//! A bent plane (D48) turns the paper under the vortices but keeps them in
+//! place. The lattice keeps its vortices and the factored matrix for that:
+//! [`PieceVortices::bent_loads`] finds their strengths for turned paper with
+//! one solve.
 
 use std::f64::consts::PI;
 use std::ops::Range;
+use std::sync::Arc;
 
-use paper_geom::{Angle, ConvexPolygon, DVec2, DVec3, LENGTH_EPS};
+use paper_geom::{Angle, ConvexPolygon, DMat3, DVec2, DVec3, LENGTH_EPS};
 
 use crate::surface::{Rigid, SAME_AREA, Surface, chords, effective_area, effective_extent, joined, within};
 
@@ -257,6 +263,10 @@ pub(crate) struct Strip {
 #[derive(Debug, Clone)]
 pub(crate) struct Lattice {
     pub strips: Vec<Strip>,
+    /// The vortices of each piece of the band, for the loads of a bent plane
+    /// (D48). Shared between the clones of a flight model: the factors of a
+    /// piece hold `n²` numbers for its `n` vortices.
+    pub vortices: Arc<[PieceVortices]>,
 }
 
 /// A straight piece of a vortex on the paper.
@@ -540,20 +550,22 @@ impl Lattice {
                 _ => pieces.push((parting, share, layout)),
             }
         }
-        let strips = pieces
-            .into_iter()
-            .filter(|&(_, share, _)| share >= LEAST_SHARE)
-            .flat_map(|(parting, share, _)| {
-                let strips = Lattice::parted_at(surfaces, from, joint_reach, parting);
-                strips.into_iter().map(move |strip| Strip { share, ..strip })
-            })
-            .collect();
-        Lattice { strips }
+        let mut strips: Vec<Strip> = Vec::new();
+        let mut vortices: Vec<PieceVortices> = Vec::new();
+        for (parting, share, _) in pieces.into_iter().filter(|&(_, share, _)| share >= LEAST_SHARE) {
+            let (piece_strips, mut piece_vortices) = Lattice::parted_at(surfaces, from, joint_reach, parting);
+            // The vortices name their strips by their index in the lattice.
+            piece_vortices.vortices.iter_mut().for_each(|v| v.strip += strips.len());
+            strips.extend(piece_strips.into_iter().map(|strip| Strip { share, ..strip }));
+            vortices.push(piece_vortices);
+        }
+        Lattice { strips, vortices: vortices.into() }
     }
 
     /// The strips of the lattice for air from `from` with the parting angle
-    /// `parting`, in radians.
-    fn parted_at(surfaces: &[Surface], from: DVec3, joint_reach: f64, parting: f64) -> Vec<Strip> {
+    /// `parting`, in radians, and its vortices. A vortex names its strip by
+    /// its index in the returned strips.
+    fn parted_at(surfaces: &[Surface], from: DVec3, joint_reach: f64, parting: f64) -> (Vec<Strip>, PieceVortices) {
         let groups = joined(surfaces, parting.cos());
         let sheets: Vec<Sheet> = groups.iter().filter_map(|group| Sheet::new(surfaces, group, from, parting)).collect();
         let extent_of = |sheet: &Sheet| sheet.across.1 - sheet.across.0;
@@ -809,13 +821,21 @@ impl Lattice {
                 }
             }
         }
-        let circulations = circulations(&vortices, -from);
-        for (strip, range) in strips.iter_mut().zip(ranges) {
+        let factors = Factors::new(conditions(&vortices, -from), vortices.len());
+        let circulations = circulations(&vortices, &factors);
+        let mut kept: Vec<KeptVortex> = Vec::with_capacity(vortices.len());
+        for (index, (strip, range)) in strips.iter_mut().zip(ranges).enumerate() {
+            kept.extend(vortices[range.clone()].iter().map(|v| KeptVortex {
+                strip: index,
+                normal: v.normal,
+                control: v.control,
+                arms: arms(v),
+            }));
             if !range.is_empty() {
-                strip.attached = Some(attached_load(&vortices[range.clone()], &circulations[range]));
+                strip.attached = Some(attached_load(&kept[range.clone()], &circulations[range]));
             }
         }
-        strips
+        (strips, PieceVortices { vortices: kept, factors })
     }
 }
 
@@ -958,9 +978,10 @@ impl FiniteSpan {
     }
 }
 
-/// Solves for the strengths of the vortices, whose lines leave toward `wake`.
-/// The strength of each vortex is the product of its row with the motion.
-fn circulations(vortices: &[Vortex], wake: DVec3) -> Vec<Motion> {
+/// The matrix of the conditions of the vortices, whose lines leave toward
+/// `wake`: row `i` holds the velocity that each vortex of unit strength
+/// induces at the control point of vortex `i`, along its normal.
+fn conditions(vortices: &[Vortex], wake: DVec3) -> Vec<f64> {
     let n = vortices.len();
     let mut matrix = Vec::with_capacity(n * n);
     for at in vortices {
@@ -969,31 +990,150 @@ fn circulations(vortices: &[Vortex], wake: DVec3) -> Vec<Motion> {
             induced(at.control, vortex, wake, core).dot(at.normal)
         }));
     }
-    // No flow through the paper: the velocity the vortices induce along the
-    // normal cancels that of the motion, `air − ω × r`, at each control point.
-    let through = vortices.iter().map(|v| motion(-v.normal, v.control.cross(v.normal))).collect();
-    solve(matrix, through)
+    matrix
 }
 
-/// The load on the vortices of one strip. Kutta–Joukowski: a piece `l` of a
-/// vortex of strength `Γ` in the air stream `u` feels the force `ρ Γ u × l`.
-/// Of that the part along the normal `n` of the paper under the piece is
-/// kept, `ρ Γ u · (l × n)`: a sharp edge carries no suction. The force acts
-/// at the middle of the piece. Only the pieces on the paper carry force: the
-/// bound piece in full, and the two legs by [`LEG_SHARE`].
-fn attached_load(vortices: &[Vortex], circulations: &[Motion]) -> AttachedLoad {
+/// The strengths of the vortices: the strength of each is the product of its
+/// row with the motion. No flow through the paper: the velocity the vortices
+/// induce along the normal cancels that of the motion, `air − ω × r`, at each
+/// control point.
+fn circulations(vortices: &[Vortex], factors: &Factors) -> Vec<Motion> {
+    let mut through: Vec<Motion> = vortices.iter().map(|v| motion(-v.normal, v.control.cross(v.normal))).collect();
+    factors.solve(&mut through);
+    through
+}
+
+/// The pieces of a vortex that carry force. Kutta–Joukowski: a piece `l` of
+/// a vortex of strength `Γ` in the air stream `u` feels the force
+/// `ρ Γ u × l`. Of that the part along the normal `n` of the paper under the
+/// piece is kept, `ρ Γ u · (l × n)`: a sharp edge carries no suction. The
+/// force acts at the middle of the piece. Only the pieces on the paper carry
+/// force: the bound piece in full, and the two legs by [`LEG_SHARE`].
+fn arms(vortex: &Vortex) -> Vec<Arm> {
+    let pieces = std::iter::once((&vortex.bound, 1.0)).chain(vortex.legs.iter().map(|leg| (leg, LEG_SHARE)));
+    pieces
+        .map(|(piece, share)| Arm {
+            point: (piece.from + piece.to) / 2.0,
+            along: piece.to - piece.from,
+            share,
+            normal: piece.normal,
+        })
+        .collect()
+}
+
+/// The load on the vortices of one strip, see [`arms`].
+fn attached_load(vortices: &[KeptVortex], circulations: &[Motion]) -> AttachedLoad {
     let mut load = AttachedLoad([[0.0; 6]; 21]);
     for (v, circulation) in vortices.iter().zip(circulations) {
-        let pieces = std::iter::once((&v.bound, 1.0)).chain(v.legs.iter().map(|leg| (leg, LEG_SHARE)));
-        for (piece, share) in pieces {
-            let point = (piece.from + piece.to) / 2.0;
-            let arm = (piece.to - piece.from).cross(piece.normal) * share;
+        for piece in &v.arms {
+            let arm = piece.arm(piece.normal);
             // `u · arm` with the air stream `u = air − ω × point`.
-            let stream = motion(arm, -point.cross(arm));
-            load.add_force(circulation, &stream, point, piece.normal);
+            let stream = motion(arm, -piece.point.cross(arm));
+            load.add_force(circulation, &stream, piece.point, piece.normal);
         }
     }
     load
+}
+
+/// A piece of a vortex that carries force (see [`arms`]), body frame.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Arm {
+    /// Where the force acts: the middle of the piece.
+    pub point: DVec3,
+    /// The piece `l`, in the direction of the vortex, metres.
+    pub along: DVec3,
+    /// The share of the force that the piece carries.
+    pub share: f64,
+    /// The normal of the paper under the piece.
+    pub normal: DVec3,
+}
+
+impl Arm {
+    /// `(l × normal)` times the share: the force per unit of strength and
+    /// density is `(u · arm) normal`.
+    fn arm(&self, normal: DVec3) -> DVec3 {
+        self.along.cross(normal) * self.share
+    }
+}
+
+/// A vortex as the loads of a bent plane need it (D48).
+#[derive(Debug, Clone)]
+pub(crate) struct KeptVortex {
+    /// Index of its strip in [`Lattice::strips`].
+    pub strip: usize,
+    pub normal: DVec3,
+    pub control: DVec3,
+    pub arms: Vec<Arm>,
+}
+
+/// The vortices of the lattice for one piece of the band of parting angles
+/// (see [`Lattice::new`]) and the factored matrix of their conditions. Kept
+/// for the loads of a bent plane: its turned paper asks for new strengths of
+/// the same vortices, one solve with these factors (D48).
+#[derive(Debug, Clone)]
+pub(crate) struct PieceVortices {
+    pub vortices: Vec<KeptVortex>,
+    factors: Factors,
+}
+
+/// How the paper under a strip or a vortex has moved by bending (D48): it
+/// has turned by `rotation` and moves with the velocity
+/// `velocity + spin × x` at the body point `x`. The lattice keeps the places
+/// of its vortices; only their directions turn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct PaperMotion {
+    pub rotation: DMat3,
+    /// Velocity of the paper at the origin of the body frame, m/s.
+    pub velocity: DVec3,
+    /// Rate of turn of the paper, rad/s, body frame.
+    pub spin: DVec3,
+}
+
+impl PaperMotion {
+    /// m/s, body frame.
+    pub(crate) fn velocity_at(&self, x: DVec3) -> DVec3 {
+        self.velocity + self.spin.cross(x)
+    }
+}
+
+impl PieceVortices {
+    /// The force of attached flow on each vortex of the bent paper and its
+    /// torque about the centre of mass, body frame, per unit of air density.
+    /// `paper[i]` is how the paper under vortex `i` has moved. The air
+    /// velocity `air` at the centre of mass and the angular velocity `omega`
+    /// are in the body frame.
+    ///
+    /// No flow through the turned paper at the control points, which see the
+    /// air less the motion of the body and of the paper; the matrix of the
+    /// conditions stays: the vortices of a piece of paper that turns as a
+    /// whole turn with it, so what they induce along its normal does not
+    /// change. The force of each piece is that of [`arms`] with the turned
+    /// normal `n'` in place of `n`, `ρ Γ u · (l × n') n'`, and the piece `l`
+    /// where it was. Turning `l` with the paper as well lifts the dart's
+    /// wings, raised by 10°, by 0.940 of the level wings where the reshaped
+    /// dart lifts 0.913; with `l` kept, 0.930 (D48, "Checks").
+    pub(crate) fn bent_loads(&self, air: DVec3, omega: DVec3, paper: &[PaperMotion]) -> Vec<(DVec3, DVec3)> {
+        let stream = |p: &PaperMotion, at: DVec3| air - omega.cross(at) - p.velocity_at(at);
+        let mut strengths: Vec<[f64; 1]> = self
+            .vortices
+            .iter()
+            .zip(paper)
+            .map(|(v, p)| [-(p.rotation * v.normal).dot(stream(p, v.control))])
+            .collect();
+        self.factors.solve(&mut strengths);
+        self.vortices
+            .iter()
+            .zip(paper)
+            .zip(strengths)
+            .map(|((v, p), [strength])| {
+                v.arms.iter().fold((DVec3::ZERO, DVec3::ZERO), |(force, torque), piece| {
+                    let normal = p.rotation * piece.normal;
+                    let f = normal * (strength * stream(p, piece.point).dot(piece.arm(normal)));
+                    (force + f, torque + piece.point.cross(f))
+                })
+            })
+            .collect()
+    }
 }
 
 /// Velocity at `p` induced by a horseshoe vortex of unit strength.
@@ -1031,45 +1171,82 @@ fn ray(p: DVec3, a: DVec3, direction: DVec3, core: f64) -> DVec3 {
     cross * ((1.0 + direction.dot(r1) / d1) / (4.0 * PI * denominator))
 }
 
-/// Solves `matrix · x = rhs` for the six columns of `rhs` at once, by Gaussian
-/// elimination with row pivoting. `matrix` holds `n × n` numbers row by row.
-fn solve(mut matrix: Vec<f64>, mut rhs: Vec<Motion>) -> Vec<Motion> {
-    let n = rhs.len();
-    let floor = SINGULAR * matrix.iter().fold(0.0, |largest: f64, x| largest.max(x.abs()));
-    for col in 0..n {
-        let pivot_row =
-            (col..n).max_by(|&i, &j| matrix[i * n + col].abs().total_cmp(&matrix[j * n + col].abs())).unwrap_or(col);
-        if pivot_row != col {
-            for k in 0..n {
-                matrix.swap(col * n + k, pivot_row * n + k);
+/// A square matrix factored by Gaussian elimination with row pivoting,
+/// `P A = L U`, so that each further right-hand side costs `n²` (D48).
+#[derive(Debug, Clone)]
+struct Factors {
+    n: usize,
+    /// Row by row: `U` on and above the diagonal, the multipliers of `L`
+    /// below it. The rows are in their order after all swaps.
+    lu: Vec<f64>,
+    /// The row that elimination step `k` swapped with row `k`.
+    swaps: Vec<usize>,
+}
+
+impl Factors {
+    /// `matrix` holds `n × n` numbers row by row.
+    fn new(mut matrix: Vec<f64>, n: usize) -> Factors {
+        debug_assert_eq!(matrix.len(), n * n);
+        let floor = SINGULAR * matrix.iter().fold(0.0, |largest: f64, x| largest.max(x.abs()));
+        let mut swaps = Vec::with_capacity(n);
+        for col in 0..n {
+            let pivot_row = (col..n)
+                .max_by(|&i, &j| matrix[i * n + col].abs().total_cmp(&matrix[j * n + col].abs()))
+                .unwrap_or(col);
+            swaps.push(pivot_row);
+            if pivot_row != col {
+                for k in 0..n {
+                    matrix.swap(col * n + k, pivot_row * n + k);
+                }
             }
-            rhs.swap(col, pivot_row);
-        }
-        if matrix[col * n + col].abs() < floor {
-            matrix[col * n + col] = floor;
-        }
-        let (upper, lower) = matrix.split_at_mut((col + 1) * n);
-        let pivot = &upper[col * n..];
-        let (rhs_upper, rhs_lower) = rhs.split_at_mut(col + 1);
-        for (row, rhs_row) in lower.chunks_exact_mut(n).zip(rhs_lower) {
-            let factor = row[col] / pivot[col];
-            if factor != 0.0 {
-                row[col..].iter_mut().zip(&pivot[col..]).for_each(|(x, p)| *x -= factor * p);
-                rhs_row.iter_mut().zip(&rhs_upper[col]).for_each(|(x, p)| *x -= factor * p);
+            if matrix[col * n + col].abs() < floor {
+                matrix[col * n + col] = floor;
             }
+            let (upper, lower) = matrix.split_at_mut((col + 1) * n);
+            let pivot = &upper[col * n..];
+            for row in lower.chunks_exact_mut(n) {
+                let factor = row[col] / pivot[col];
+                row[col] = factor;
+                if factor != 0.0 {
+                    row[col + 1..].iter_mut().zip(&pivot[col + 1..]).for_each(|(x, p)| *x -= factor * p);
+                }
+            }
+        }
+        Factors { n, lu: matrix, swaps }
+    }
+
+    /// Solves `A x = rhs` in place for the `C` columns of `rhs` at once.
+    /// Every entry sees the same operations in the same order as in an
+    /// elimination that carries the right-hand side along, so the strengths
+    /// of the stiff lattice are what they were before the factors were
+    /// kept, bit for bit.
+    fn solve<const C: usize>(&self, rhs: &mut [[f64; C]]) {
+        let n = self.n;
+        debug_assert_eq!(rhs.len(), n);
+        for (col, &swap) in self.swaps.iter().enumerate() {
+            rhs.swap(col, swap);
+        }
+        for col in 0..n {
+            let (upper, lower) = rhs.split_at_mut(col + 1);
+            let solved = &upper[col];
+            for (k, row) in lower.iter_mut().enumerate() {
+                let factor = self.lu[(col + 1 + k) * n + col];
+                if factor != 0.0 {
+                    row.iter_mut().zip(solved).for_each(|(x, p)| *x -= factor * p);
+                }
+            }
+        }
+        for col in (0..n).rev() {
+            let (upper, lower) = rhs.split_at_mut(col + 1);
+            let row = &mut upper[col];
+            for (k, solved) in lower.iter().enumerate() {
+                let factor = self.lu[col * n + col + 1 + k];
+                row.iter_mut().zip(solved).for_each(|(x, s)| *x -= factor * s);
+            }
+            let pivot = self.lu[col * n + col];
+            row.iter_mut().for_each(|x| *x /= pivot);
         }
     }
-    for col in (0..n).rev() {
-        let (upper, lower) = rhs.split_at_mut(col + 1);
-        let row = &mut upper[col];
-        for (k, solved) in lower.iter().enumerate() {
-            let factor = matrix[col * n + col + 1 + k];
-            row.iter_mut().zip(solved).for_each(|(x, s)| *x -= factor * s);
-        }
-        let pivot = matrix[col * n + col];
-        row.iter_mut().for_each(|x| *x /= pivot);
-    }
-    rhs
 }
 
 #[cfg(test)]
@@ -1423,9 +1600,11 @@ pub(crate) mod tests {
 
     #[test]
     fn the_solver_survives_a_singular_matrix() {
-        let solved = solve(vec![1.0, 2.0, 2.0, 4.0], vec![[1.0; 6], [2.0; 6]]);
+        let mut solved = vec![[1.0; 6], [2.0; 6]];
+        Factors::new(vec![1.0, 2.0, 2.0, 4.0], 2).solve(&mut solved);
         assert!(solved.iter().flatten().all(|x| x.is_finite()));
-        let solved = solve(vec![2.0, 1.0, 1.0, 3.0], vec![[3.0; 6], [5.0; 6]]);
+        let mut solved = vec![[3.0; 6], [5.0; 6]];
+        Factors::new(vec![2.0, 1.0, 1.0, 3.0], 2).solve(&mut solved);
         assert!((solved[0][0] - 0.8).abs() < 1e-12 && (solved[1][5] - 1.4).abs() < 1e-12);
     }
 }
