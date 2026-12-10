@@ -34,6 +34,20 @@ pub(crate) fn joined_pairs<'a>(outlines: impl IntoIterator<Item = &'a ConvexPoly
     joined
 }
 
+/// The rectangle of each facet on the sheet, for [`may_share_edge`].
+pub(crate) fn sheet_bounds(facets: &[Facet]) -> Vec<Bounds> {
+    facets.iter().map(|facet| Bounds::of(&facet.outline)).collect()
+}
+
+/// False only for two facets that cannot share an edge, by their
+/// rectangles on the sheet: [`shared_edge`] allows a gap of [`LENGTH_EPS`]
+/// between the two edges, this test twice as much, which leaves room for
+/// rounding. It saves the exact test where facets pile up on the packet
+/// but lie far apart on the sheet.
+pub(crate) fn may_share_edge(a: &Bounds, b: &Bounds) -> bool {
+    a.within(b, 2.0 * LENGTH_EPS)
+}
+
 /// The segment that two facets share on the sheet, in paper coordinates.
 pub(crate) fn shared_edge(a: &ConvexPolygon, b: &ConvexPolygon) -> Option<(DVec2, DVec2)> {
     for (a1, a2) in a.edges() {

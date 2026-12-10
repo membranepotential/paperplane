@@ -6,7 +6,7 @@ use paper_geom::{ConvexPolygon, DVec2, LENGTH_EPS, Line2, Side};
 
 use super::ShapeError;
 use super::joint::{Joint, JointId};
-use crate::joined::shared_edge;
+use crate::joined::{may_share_edge, shared_edge, sheet_bounds};
 use crate::overlap::Bounds;
 use crate::{Facet, Location, Mark, Packet};
 
@@ -41,11 +41,15 @@ pub(super) struct PressedCrease {
 
 pub(super) fn pressed_creases(facets: &[Facet], outlines: &[ConvexPolygon]) -> Vec<PressedCrease> {
     let bounds: Vec<Bounds> = outlines.iter().map(Bounds::of).collect();
+    let on_sheet = sheet_bounds(facets);
     let mut creases = Vec::new();
     for lower in 0..facets.len() {
         for upper in lower + 1..facets.len() {
             // The two parts of a facet that a bend cut are not folded.
-            if !bounds[lower].touches(&bounds[upper]) || facets[lower].moved_by == facets[upper].moved_by {
+            if !bounds[lower].touches(&bounds[upper])
+                || facets[lower].moved_by == facets[upper].moved_by
+                || !may_share_edge(&on_sheet[lower], &on_sheet[upper])
+            {
                 continue;
             }
             let placement = &facets[lower].placement;

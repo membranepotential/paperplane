@@ -12,7 +12,7 @@ use super::ShapeError;
 use super::bend::BendCut;
 use super::stack::Level;
 use super::unfold::Opened;
-use crate::joined::shared_edge;
+use crate::joined::{may_share_edge, shared_edge, sheet_bounds};
 use crate::overlap::Bounds;
 use crate::{Facet, Location};
 
@@ -138,9 +138,10 @@ pub(super) fn roots(facets: &[Facet], outlines: &[ConvexPolygon], members: &[boo
         (0..facets.len()).filter(on_line).collect::<Vec<_>>()
     };
     let (flaps, rests) = (touching(true), touching(false));
+    let on_sheet = sheet_bounds(facets);
     let mut roots = Vec::new();
     for &flap in &flaps {
-        for &rest in &rests {
+        for &rest in rests.iter().filter(|&&rest| may_share_edge(&on_sheet[flap], &on_sheet[rest])) {
             let placement = &facets[flap].placement;
             let shared = shared_edge(&facets[flap].outline, &facets[rest].outline)
                 .map(|(a, b)| (placement.apply(a), placement.apply(b)))

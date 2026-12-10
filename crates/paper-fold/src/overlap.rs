@@ -31,7 +31,12 @@ impl Bounds {
 
     /// True if the rectangles overlap or touch.
     pub fn touches(&self, other: &Bounds) -> bool {
-        (self.min - other.max).max_element() <= LENGTH_EPS && (other.min - self.max).max_element() <= LENGTH_EPS
+        self.within(other, LENGTH_EPS)
+    }
+
+    /// True if the rectangles lie at most `gap` apart along each axis.
+    pub fn within(&self, other: &Bounds, gap: f64) -> bool {
+        (self.min - other.max).max_element() <= gap && (other.min - self.max).max_element() <= gap
     }
 
     /// True if the rectangles share some area.
