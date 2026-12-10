@@ -3,16 +3,16 @@
 use paper_geom::{ConvexPolygon, DVec2, Isometry2, LENGTH_EPS, Line2, Side, Thickness};
 
 use crate::crease_pattern::{Assignment, CreasePattern, GuideLine};
+use crate::cut::{
+    Cut, Part, cut, cut_all, cut_for, flap_groups, flaps_of, require_a_fold, require_paper_on_both_sides, settle,
+};
+use crate::detail::{FINEST_DETAIL, numbering_line};
 use crate::joined::{Joined, joined_pairs, lies_on};
 use crate::layers::{Crossing, lie_flat, passes_through};
 use crate::mirror::{CreasePiece, crease_of};
 use crate::motion::{Motion, NoSpineAt, Plan, halves};
 use crate::overlap::{Bounds, edge_lines, overlap};
 use crate::pile::{ThickestPlace, thickest_place};
-use crate::split::{
-    Cut, FINEST_DETAIL, Part, cut, cut_all, cut_for, flap_groups, flaps_of, numbering_line, require_a_fold,
-    require_paper_on_both_sides, settle,
-};
 use crate::{
     Direction, FoldProgram, LineSpec, Location, Mark, Paper, PaperError, PaperPoint, PaperSide, PlaneGeometry,
     ShapeError, Step, shape,
@@ -611,7 +611,7 @@ pub fn build(program: &FoldProgram) -> Result<PlaneGeometry, BuildError> {
 }
 
 /// A crease step: the line leaves a guide on every facet it crosses.
-fn crease(packet: &Packet, pieces: &[crate::split::Piece], line: &Line2) -> Result<Packet, FoldError> {
+fn crease(packet: &Packet, pieces: &[crate::cut::Piece], line: &Line2) -> Result<Packet, FoldError> {
     require_paper_on_both_sides(pieces)?;
     let guides = packet
         .facets

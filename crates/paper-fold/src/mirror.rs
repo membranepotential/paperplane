@@ -8,10 +8,11 @@
 use paper_geom::{Angle, ConvexPolygon, DVec2, Isometry2, Line2};
 
 use crate::crease_pattern::GuideLine;
+use crate::cut::{Cut, cut, cut_for, flap_groups, settle};
+use crate::detail::{FINEST_DETAIL, numbering_line};
 use crate::joined::{Joined, joined_pairs};
 use crate::motion::{Motion, halves};
 use crate::packet::{StepRecord, constructed_line};
-use crate::split::{Cut, FINEST_DETAIL, cut, cut_for, flap_groups, numbering_line, settle};
 use crate::{
     Bend, Direction, Facet, FlapChoice, FoldError, FoldFailure, FoldProgram, LineSpec, Location, Mark, MirrorLine,
     Packet, PaperPoint, Step, fold, fold_step, preview_step,

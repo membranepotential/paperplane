@@ -2,6 +2,8 @@
 
 mod collide;
 mod crease_pattern;
+mod cut;
+mod detail;
 pub mod fixtures;
 mod fold_file;
 mod geometry;
@@ -18,7 +20,6 @@ mod preset;
 pub mod probe;
 mod program;
 mod shape;
-mod split;
 mod stack;
 #[cfg(test)]
 mod tests;

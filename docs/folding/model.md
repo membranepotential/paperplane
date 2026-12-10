@@ -259,8 +259,8 @@ Floating-point numbers make "on the line" and "the same point" a matter of toler
 |---|---|---|---|
 | `LENGTH_EPS` ($\varepsilon_L$) | $10^{-9}$ m | `paper-geom` | Two points are the same; a point lies on a line (`Side::On`). A nanometre is far below anything paper can show and far above rounding errors of coordinates of a metre ($\approx 10^{-16}$ m). |
 | `AREA_EPS` ($\varepsilon_A$) | $10^{-12}$ m² | `paper-geom` | A polygon smaller than a square micrometre does not exist. `split` drops such parts. |
-| `FINEST_DETAIL` ($\delta$) | $10^{-5}$ m | `split.rs` | The finest detail a fold can make: a hundredth of a millimetre, a tenth of the thickness of copy paper. A point of a construction this close to a corner means the corner, and no fold cuts off a piece narrower than this. The two tolerances above decide wrongly on smaller pieces. |
-| `THROUGH_CORNER` | $\varepsilon_L / 10$ | `split.rs` | A line this close to a corner passes through it. Lines built from landmarks pass their corners up to rounding, far below this. |
+| `FINEST_DETAIL` ($\delta$) | $10^{-5}$ m | `detail.rs` | The finest detail a fold can make: a hundredth of a millimetre, a tenth of the thickness of copy paper. A point of a construction this close to a corner means the corner, and no fold cuts off a piece narrower than this. The two tolerances above decide wrongly on smaller pieces. |
+| `THROUGH_CORNER` | $\varepsilon_L / 10$ | `detail.rs` | A line this close to a corner passes through it. Lines built from landmarks pass their corners up to rounding, far below this. |
 | `PARALLEL_SINE` | $10^{-9}$ | `packet.rs` | Two edges of an `EdgeOnto` are parallel if the sine of their angle is below this. |
 | `MAX_FREE_DISTANCE` | $10^{4}$ m | `program.rs` | The point of a free line lies at most this far from the origin. |
 | `MIN_FLAP_WIDTH_IN_RADII` | 3 | `packet.rs` | A flap must reach three bend radii past the fold line ([rule `TooThick`](#74-the-rules)). An estimate. |
@@ -542,7 +542,7 @@ A line that fails the second test beside a guide line is the error `NearGuide { 
 
 None of the eight steps of the dart is moved: each line passes its corners up to rounding.
 
-Code: `constructed_line`, `edge_onto`, `Packet::snapped`, `resolve_line` in [`packet.rs`](../../crates/paper-fold/src/packet.rs); `near_corners`, `onto_near_corners`, `strays`, `require_wide_parts`, `cut_for`, `cut_all` in [`split.rs`](../../crates/paper-fold/src/split.rs); landmarks and `GuideLine` in [`crease_pattern.rs`](../../crates/paper-fold/src/crease_pattern.rs).
+Code: `constructed_line`, `edge_onto`, `Packet::snapped`, `resolve_line` in [`packet.rs`](../../crates/paper-fold/src/packet.rs); `near_corners`, `onto_near_corners`, `strays`, `require_wide_parts` in [`detail.rs`](../../crates/paper-fold/src/detail.rs); `cut_for`, `cut_all` in [`cut.rs`](../../crates/paper-fold/src/cut.rs); landmarks and `GuideLine` in [`crease_pattern.rs`](../../crates/paper-fold/src/crease_pattern.rs).
 Tests in [`tests/folding.rs`](../../crates/paper-fold/tests/folding.rs): `a_line_right_beside_a_corner_goes_through_it`, `a_line_is_moved_onto_corners_only_if_it_stays_where_it_was_asked_for`, `point_onto_lands_within_two_hundredths_of_a_millimetre`, `rule_the_fold_must_not_cut_off_a_sliver`, `a_fold_a_hair_beside_a_guide_line_is_moved_onto_it`, `rule_the_fold_must_not_run_a_hair_beside_a_guide_line`, `a_fold_beside_a_guide_line_is_offered_the_guide_line`, `a_bend_may_run_beside_a_guide_line`, `the_classic_dart_folds_from_landmarks_alone`; `edges_that_are_almost_parallel_fold_onto_each_other_exactly` in [`src/tests.rs`](../../crates/paper-fold/src/tests.rs). The fuzz check `check_fold_line` finds the folded line again from the result and requires every corner within 0.02 mm of the place the constructed line puts it.
 
 ## 7. One fold step
@@ -699,7 +699,7 @@ Figure 8 shows the eight steps of the dart, and the table below gives the number
 
 The line of steps 3 and 4 runs from the nose to the side of the sheet at $y = 43.51$ mm, at 22.5° to the centre line. The line of steps 6 and 7 runs through the nose at 11.25° to the centre fold. The folded dart has 16 facets, and at its thickest place, (111.96, 227) mm on the packet, all 16 lie on each other: 1.6 mm of paper.
 
-Code: `preview_step`, `fold_step`, `move_parts`, `check_tear`, `check_blocked`, `check_thickness` in [`packet.rs`](../../crates/paper-fold/src/packet.rs); `cut`, `flap_groups`, `choose`, `settle` in [`split.rs`](../../crates/paper-fold/src/split.rs); `joined_pairs` in [`joined.rs`](../../crates/paper-fold/src/joined.rs); `overlap` in [`overlap.rs`](../../crates/paper-fold/src/overlap.rs).
+Code: `preview_step`, `fold_step`, `move_parts`, `check_tear`, `check_blocked`, `check_thickness` in [`packet.rs`](../../crates/paper-fold/src/packet.rs); `cut`, `flap_groups`, `choose`, `settle` in [`cut.rs`](../../crates/paper-fold/src/cut.rs); `joined_pairs` in [`joined.rs`](../../crates/paper-fold/src/joined.rs); `overlap` in [`overlap.rs`](../../crates/paper-fold/src/overlap.rs).
 Tests: [`tests/folding.rs`](../../crates/paper-fold/tests/folding.rs) has one test per rule and per construction; the corpus has 11 programs that a fold must refuse with a given error at a given step ([section 14](#14-presets-and-the-corpus)).
 
 ## 8. What stays true after every step

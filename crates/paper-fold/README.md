@@ -26,7 +26,8 @@ Each stage returns a valid value or an error that says why not. No function pani
 | `packet` | `Packet`, `Facet`, `fold_step`, `preview_step`, `fold`, `build`, `resolve_line`, `flaps`, `FoldError`, landmarks and the layers at a point |
 | `place` | `Location`, `Mark`: where on the paper an answer points |
 | `mirror` | Mirrored folds: `partner`, `partner_bend`, `fold_pair`, `symmetry` |
-| `split` | Cuts the facets along a fold line and groups them into flaps |
+| `cut` | Cuts the facets along a fold line and groups them into flaps |
+| `detail` | The finest detail a fold can make: moves a line onto the corners it passes a hair away, refuses one that would cut a sliver (`Sliver`, `NearGuide`) |
 | `motion` | How a step moves its paper: the halves of a reverse fold, and where each half lands in the layers (fold, tuck, reverse fold) |
 | `layers` | The rule that a tuck or reverse fold puts no paper through paper (`PassesThrough`) |
 | `shape` | `shape`: opens folds and bends, places every facet in space, `ShapeError` |

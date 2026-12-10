@@ -31,9 +31,9 @@
 use paper_geom::{ConvexPolygon, DVec2, Isometry2, Line2};
 
 use crate::Facet;
+use crate::detail::FINEST_DETAIL;
 use crate::joined::Joined;
 use crate::overlap::Bounds;
-use crate::split::FINEST_DETAIL;
 
 /// A corner this close to the line of a crease lies on it. A fold puts the
 /// corners of its paper on its line up to rounding, some nanometres; nothing
