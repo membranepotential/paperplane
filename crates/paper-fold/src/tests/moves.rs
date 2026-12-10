@@ -135,6 +135,37 @@ fn a_mountain_tuck_lands_right_under_its_paper() {
     assert_eq!(order, [0, 1, 2], "roof, flap, sheet from the bottom up");
 }
 
+#[test]
+fn a_tuck_lands_under_the_whole_of_a_layer_that_lies_flat_across_a_crease() {
+    // The bottom strip folded behind, the sheet folded in half and opened
+    // again: the strip and the top part each lie flat across x = 0.105, the
+    // strip at the back. The back corner of the strip is tucked into the
+    // pocket between them. Its tip reaches across x = 0.105, so it must lie
+    // under both facets of the top part, which are one layer (review of the
+    // tucks, finding 1).
+    let half = free(WIDTH / 2.0, 0.0, 270.0);
+    let packet = folded(&[
+        fold(free(0.0, 0.15, 180.0), Direction::Mountain),
+        fold(half, Direction::Valley),
+        Step::Fold {
+            line: free(WIDTH / 2.0, 0.0, 90.0),
+            direction: Direction::Valley,
+            flaps: FlapChoice::Only(vec![0]),
+        },
+        Step::Tuck {
+            line: free(WIDTH, 0.16, 305.5376777919744),
+            direction: Direction::Valley,
+            flaps: FlapChoice::Only(vec![1]),
+        },
+    ]);
+    let (corner, outline) = layer_of(&packet, 0.2, 0.01);
+    let (lo, hi) = extent(&outline);
+    assert!(lo.x < WIDTH / 2.0 && hi.x > WIDTH / 2.0, "the tip reaches across the seam: {lo} to {hi}");
+    let strip = layer_of(&packet, 0.15, 0.1).0;
+    let top = [layer_of(&packet, 0.05, 0.25).0, layer_of(&packet, 0.15, 0.25).0];
+    assert!(strip < corner && top.iter().all(|&layer| corner < layer), "strip {strip}, corner {corner}, top {top:?}");
+}
+
 // Reverse folds.
 
 /// The sheet folded in half along its long centre line: the left half at
@@ -223,6 +254,36 @@ fn a_reverse_fold_the_wrong_way_for_its_angle_passes_through_paper() {
 }
 
 #[test]
+fn an_inside_reverse_fold_folds_beside_paper_it_does_not_touch() {
+    // Review of the tucks, finding 2. The bottom of each layer of the flap
+    // is a facet of its own; the tip lies between the layers in both cases.
+    let order = |packet: &Packet, points: [(f64, f64); 4]| points.map(|(x, y)| layer_of(packet, x, y).0);
+    let between = |[lower, l, u, upper]: [usize; 4]| lower < l.min(u) && l.max(u) < upper;
+
+    // The left edge folded in, 5 cm away from a flap of two layers at x =
+    // 0.15 to 0.17, whose tip is reversed.
+    let strip = folded(&[
+        fold(free(0.05, 0.0, 90.0), Direction::Valley),
+        fold(free(0.17, 0.0, 270.0), Direction::Valley),
+        Step::Fold { line: free(0.15, 0.0, 90.0), direction: Direction::Valley, flaps: FlapChoice::Only(vec![0]) },
+        Step::Reverse { line: free(0.15, 0.28, 45.0), way: ReverseWay::Inside, flaps: FlapChoice::Only(vec![0]) },
+    ]);
+    let layers = order(&strip, [(0.18, 0.1), (0.188, 0.296), (0.192, 0.296), (0.2, 0.1)]);
+    assert!(between(layers), "body, tip, tip, body: {layers:?}");
+
+    // A crease folded and laid back flat at y = 0.1 under the tip of a sheet
+    // folded in half.
+    let unfolded = folded(&[
+        fold(free(0.0, 0.1, 180.0), Direction::Valley),
+        Step::Fold { line: free(0.0, 0.1, 0.0), direction: Direction::Valley, flaps: FlapChoice::Only(vec![0]) },
+        fold(free(WIDTH / 2.0, 0.0, 270.0), Direction::Valley),
+        reverse(45.0, ReverseWay::Inside),
+    ]);
+    let layers = order(&unfolded, [(0.1, 0.15), (0.1, 0.29), (0.11, 0.29), (0.11, 0.15)]);
+    assert!(between(layers), "body, tip, tip, body: {layers:?}");
+}
+
+#[test]
 fn a_flap_without_a_spine_cannot_be_reversed() {
     // One layer of paper.
     let sheet = Packet::unfolded(Paper::A4_80).unwrap();
@@ -267,6 +328,7 @@ fn a_reverse_fold_cannot_open_and_holds_its_spine_shut() {
     let (bottom, meet, tip) = (point(V.x, 0.0), point(V.x, V.y), point(V.x, HEIGHT));
     let fin = (tip - meet).angle_between(meet - bottom).to_degrees();
     assert!((fin - 60.0).abs() < 0.01, "the fin stands at {fin}°");
+
 }
 
 #[test]

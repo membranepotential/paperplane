@@ -3,7 +3,7 @@
 use paper_geom::{ConvexPolygon, DVec2, Isometry2, LENGTH_EPS, Line2, Side, Thickness};
 
 use crate::crease_pattern::{Assignment, CreasePattern};
-use crate::layers::{Crossing, passes_through};
+use crate::layers::{Crossing, lie_flat, passes_through};
 use crate::mirror::{CreasePiece, crease_of};
 use crate::motion::{Motion, NoSpineAt, Plan, halves};
 use crate::pile::{ThickestPlace, thickest_place};
@@ -626,7 +626,12 @@ pub(crate) fn move_parts(packet: &Packet, parts: Vec<Part>, line: &Line2, motion
         FoldError::NoSpine { at: Location { facet: parts[piece].origin, on_sheet } }
     })?;
     let moving: Vec<bool> = parts.iter().map(|part| part.moving).collect();
-    let plan = Plan::new(&outlines, &moving, halves).map_err(|between| {
+    let flat = || {
+        let staying = joined.iter().filter(|pair| !moving[pair.lower] && !moving[pair.upper]);
+        let flat = staying.filter(|pair| lie_flat(&parts[pair.lower].facet.placement, &outlines, pair));
+        flat.map(|pair| (pair.lower, pair.upper)).collect()
+    };
+    let plan = Plan::new(&outlines, &moving, flat, halves).map_err(|between| {
         // The halves of a reverse fold would have to lie on both sides of
         // this layer: one of them would pass through it.
         let on_sheet = Mark::Point(parts[between].facet.outline.centroid());

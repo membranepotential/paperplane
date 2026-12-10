@@ -4,19 +4,31 @@
 //! A plain fold needs no such check: its flap lands outside all paper, and
 //! the rule against blocked flaps keeps its way free. A move that lands
 //! inside the packet can put a layer inside a fold that the layer runs
-//! across. These are the conditions of a flat folding, at every crease and
-//! for every two creases on one stretch of the packet:
+//! across, or between the two halves of a layer that lies flat across a
+//! crease.
 //!
-//! 1. paper that runs across a folded crease does not lie between its layers;
-//! 2. two folded creases on the same side of one line nest or lie apart;
-//! 3. flat paper on the line of a folded crease does not lie between its layers;
-//! 4. two flat creases on one line do not cross each other.
+//! The check works on **seams**: two facets joined on the sheet, as they lie
+//! on the packet. A seam is **folded** if both facets lie on one side of its
+//! line, and **flat** if they lie side by side, on opposite sides. Paper
+//! joined flat is one layer: what lies across the seam lies above both of
+//! its facets or below both, as it would for one facet. The placement of
+//! moved paper in `motion` keeps that rule with [`lie_flat`]. These are the
+//! noncrossing conditions of a flat folding (Akitaya, Demaine and Ku,
+//! "Computing Flat-Folded States", taco-tortilla, tortilla-tortilla and
+//! taco-taco), for every seam and every two seams on one stretch of a line:
 //!
+//! 1. paper that runs across a seam, folded or flat, does not lie between
+//!    its two facets;
+//! 2. two folded seams on the same side of one line nest or lie apart;
+//! 3. flat paper on the line of a folded seam does not lie between its layers;
+//! 4. two flat seams on one line do not cross each other.
+//!
+//! Two folded seams on opposite sides of one line ask nothing of each other.
 //! Only conditions that involve a moved facet are checked: the staying
 //! paper keeps its order, which was legal before the step. The fuzz test
-//! checks the same conditions with code of its own.
+//! checks the order with a check of its own, built from sample points.
 
-use paper_geom::{ConvexPolygon, DVec2, Line2};
+use paper_geom::{ConvexPolygon, DVec2, Isometry2, Line2};
 
 use crate::Facet;
 use crate::split::{Bounds, FINEST_DETAIL, Joined};
@@ -83,11 +95,12 @@ impl Seam {
 /// the pairs of facets that share an edge on the sheet.
 pub(crate) fn passes_through(facets: &[Facet], moved: &[bool], joined: &[Joined]) -> Option<Crossing> {
     let outlines: Vec<ConvexPolygon> = facets.iter().map(Facet::packet_outline).collect();
-    let seams: Vec<Seam> = joined.iter().filter_map(|joined| seam(facets, &outlines, joined)).collect();
+    let seams: Vec<Seam> =
+        joined.iter().filter_map(|joined| seam(&facets[joined.lower].placement, &outlines, joined)).collect();
     let moved_positions: Vec<usize> = (0..facets.len()).filter(|&facet| moved[facet]).collect();
 
-    // 1. Paper inside a folded crease that runs across it.
-    for seam in seams.iter().filter(|seam| seam.is_folded()) {
+    // 1. Paper between the two facets of a seam that runs across it.
+    for seam in &seams {
         let between: Box<dyn Iterator<Item = usize>> = if moved[seam.lower] || moved[seam.upper] {
             Box::new(seam.lower + 1..seam.upper)
         } else {
@@ -118,10 +131,17 @@ pub(crate) fn passes_through(facets: &[Facet], moved: &[bool], joined: &[Joined]
     None
 }
 
+/// True if two joined facets lie side by side on the packet: one layer of
+/// paper, which nothing may lie between where it runs across their seam.
+/// `outlines` are the facets on the packet, `placement` that of the lower
+/// facet of `joined`.
+pub(crate) fn lie_flat(placement: &Isometry2, outlines: &[ConvexPolygon], joined: &Joined) -> bool {
+    seam(placement, outlines, joined).is_some_and(|seam| !seam.is_folded())
+}
+
 /// The seam of two joined facets, or `None` if their edge is too short to
-/// give a line.
-fn seam(facets: &[Facet], outlines: &[ConvexPolygon], joined: &Joined) -> Option<Seam> {
-    let placement = &facets[joined.lower].placement;
+/// give a line. `placement` is that of the lower facet.
+fn seam(placement: &Isometry2, outlines: &[ConvexPolygon], joined: &Joined) -> Option<Seam> {
     let (a, b) = (placement.apply(joined.edge.0), placement.apply(joined.edge.1));
     let line = Line2::through(a, b)?;
     // The corner farthest from the line tells the side.
@@ -211,5 +231,31 @@ mod tests {
         let wanted = Crossing { by: 2, crease: 0, stretch: folded_edge };
         assert_eq!(conflict(&flat, &folded), Some(wanted), "the flat seam first");
         assert_eq!(conflict(&folded, &flat), Some(wanted), "the folded seam first");
+    }
+
+    /// A tucked corner put between the two facets of a layer that lies flat
+    /// across x = 0.105, as the engine once placed it (review of the tucks,
+    /// finding 1): it runs across their seam, so it passes through the layer.
+    #[test]
+    fn paper_between_the_facets_of_a_flat_seam_passes_through_it() {
+        let text = include_str!("../tests/fuzz_findings/tuck_between_a_flat_seam.ron");
+        let tucked = crate::fold(&crate::parse_program(text).unwrap()).unwrap();
+        let facets = tucked.facets();
+        let holding = |x: f64, y: f64| facets.iter().position(|facet| facet.outline.contains(DVec2::new(x, y)));
+        let (corner, left, right) =
+            (holding(0.2, 0.01).unwrap(), holding(0.05, 0.25).unwrap(), holding(0.15, 0.25).unwrap());
+        let check = |facets: &[Facet]| {
+            let joined = crate::split::joined_pairs(facets.iter().map(|facet| &facet.outline));
+            let moved: Vec<bool> = facets.iter().map(|facet| facet.moved_by.last() == Some(&3)).collect();
+            passes_through(facets, &moved, &joined)
+        };
+        assert_eq!(check(facets), None);
+        let mut wrong = facets.to_vec();
+        let moved = wrong.remove(corner);
+        wrong.insert(left.min(right), moved);
+        let at = wrong.iter().position(|facet| facet.moved_by.last() == Some(&3)).unwrap();
+        let crossing = check(&wrong).expect("the corner passes through the layer");
+        assert_eq!(crossing.by, at);
+        assert!((crossing.stretch.0.x - 0.105).abs() < 1e-9 && (crossing.stretch.1.x - 0.105).abs() < 1e-9);
     }
 }

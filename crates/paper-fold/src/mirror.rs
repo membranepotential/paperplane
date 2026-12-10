@@ -351,6 +351,17 @@ pub(crate) struct CreasePiece {
 }
 
 impl CreasePiece {
+    /// The two ends on the sheet.
+    #[cfg(test)]
+    pub fn ends(&self) -> (DVec2, DVec2) {
+        (self.from, self.to)
+    }
+
+    #[cfg(test)]
+    pub fn is_valley(&self) -> bool {
+        self.valley
+    }
+
     fn distance_to(&self, point: DVec2) -> f64 {
         let along = self.to - self.from;
         let at = ((point - self.from).dot(along) / along.length_squared()).clamp(0.0, 1.0);
