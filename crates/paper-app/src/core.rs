@@ -132,9 +132,9 @@ struct Shell {
     /// Seconds since the player last did something and the picture last
     /// moved. See [`getting_ready`].
     rest: f64,
-    /// The plane the player chose in the gallery while the plane in work
-    /// has changes of their own: the shell asks before it replaces that.
-    replacing: Option<OpenPlane>,
+    /// A press was down while a panel of the shell was open, and has not
+    /// ended. See [`Core::covered`].
+    panel_press: bool,
     /// The player's changes to the orbit camera since `view_of` opened.
     view: ViewOffset,
     view_of: Option<Step>,
@@ -153,7 +153,7 @@ impl Core {
             software_warning_dismissed: false,
             entering_throw: false,
             rest: 0.0,
-            replacing: None,
+            panel_press: false,
             view: ViewOffset::default(),
             view_of: app.step(),
             camera: HALL_CAMERA,
@@ -360,25 +360,67 @@ impl Core {
 
         // Decided before anything is drawn: a key that closes the menu in
         // this frame must not reach the screen in the same frame.
-        let covered = self.shell.panel_open();
+        let covered = self.covered(ctx);
         ctx.root_ui(|ui| {
-            let scene = match self.app.stage() {
-                Stage::Gallery => self.gallery(ui, &layout, dt, covered),
+            // The question comes before anything reads the keys: Enter and
+            // Escape answer it.
+            self.ask_to_replace(ui);
+            let (scene, menu_button) = match self.app.stage() {
+                Stage::Gallery { .. } => self.gallery(ui, &layout, dt, covered),
                 _ => self.step_screen(ui, &layout, dt, covered),
             };
             if warning {
+                let withheld = covered.chrome.then(|| Withheld::take(ui.ctx()));
                 let (bar, content) = (layout.notice_bar, layout.notice);
                 if widgets::notice(ui, "software-warning", bar, content, text::software_warning(), text::DISMISS) {
                     self.shell.software_warning_dismissed = true;
                     ui.ctx().request_repaint();
                 }
+                Withheld::give_back(withheld, ui.ctx());
             }
+            self.menu(ui, menu_button);
             if self.shell.entering_throw {
                 widgets::busy_note(ui, "one-moment", layout.content, text::ONE_MOMENT);
             }
             self.about(ui);
             scene
         })
+    }
+
+    /// What takes no input in this frame (see [`Covered`]). The panels of
+    /// the shell take all of it while one is open (the menu, the About
+    /// panel, the question before the gallery replaces a plane), and until
+    /// a press that was down while one was open has ended. A dialog of a
+    /// screen, such as the fold screen's question before it discards later
+    /// steps, takes the input of the shell's chrome around the screen.
+    ///
+    /// Why not leave it to egui: its dialogs are modal layers, but egui
+    /// finds the control under the pointer at the start of a frame, from
+    /// the controls of the frame before, and a layer that is new spends its
+    /// first frame unseen, measuring itself. So a dialog opened in one frame
+    /// blocks nothing until the third: a press in the frame after it opened
+    /// reached the top bar behind it, and its release clicked there.
+    fn covered(&mut self, ctx: &egui::Context) -> Covered {
+        let open = self.shell.menu_open || self.shell.about_open || self.app.replacing().is_some();
+        let screen = open || self.shell.panel_press;
+        self.shell.panel_press = screen && ctx.input(|input| input.pointer.any_down());
+        // The registry still holds the last frame's controls.
+        Covered { screen, chrome: screen || self.controls.dialog_shown() }
+    }
+
+    /// The question before the gallery replaces a plane the player changed.
+    fn ask_to_replace(&mut self, ui: &mut Ui) {
+        let Some(open) = self.app.replacing() else { return };
+        let answer = widgets::confirm_dialog(ui, "replace-plane", text::REPLACE_PLANE, text::REPLACE, text::KEEP_MINE);
+        if let Some(answer) = answer {
+            if let Some(question) = self.app.replacing_mut() {
+                *question = None;
+            }
+            if answer == Answer::Confirm {
+                self.open_from_gallery(open);
+            }
+            ui.ctx().request_repaint();
+        }
     }
 
     /// Opens `step`, which this frame was asked for. Fold and Shape open at
@@ -429,30 +471,16 @@ impl Core {
     }
 
     /// The gallery covers the view, so the hall behind it stays empty.
-    fn gallery(&mut self, ui: &mut Ui, layout: &Layout, dt: f64, covered: bool) -> SceneFrame {
+    /// Returns the scene and the place of the menu button.
+    fn gallery(&mut self, ui: &mut Ui, layout: &Layout, dt: f64, covered: Covered) -> (SceneFrame, Rect) {
         let below_top_bar = Rect::from_min_max(layout.top_bar.left_bottom(), layout.screen.max);
         widgets::bar(ui, "gallery", below_top_bar);
-        let from_bar = self.top_bar(ui, layout);
-        // The question comes before the gallery reads the keys: Enter and
-        // Escape answer it and reach nothing behind it.
-        if let Some(open) = self.shell.replacing {
-            let answer =
-                widgets::confirm_dialog(ui, "replace-plane", text::REPLACE_PLANE, text::REPLACE, text::KEEP_MINE);
-            if let Some(answer) = answer {
-                self.shell.replacing = None;
-                if answer == Answer::Confirm {
-                    self.open_from_gallery(open);
-                }
-                ui.ctx().request_repaint();
-            }
-        }
+        let top_bar = self.top_bar(ui, layout, covered);
         if let ScreenMut::Gallery { state, current } = self.app.screen_mut() {
             let frame = GalleryFrame { area: layout.content, pictures: &self.pictures, dt };
-            let withheld = covered.then(|| Withheld::take(ui.ctx()));
+            let withheld = covered.screen.then(|| Withheld::take(ui.ctx()));
             let output = gallery::show(ui, &frame, state, current);
-            if let Some(withheld) = withheld {
-                withheld.give_back(ui.ctx());
-            }
+            Withheld::give_back(withheld, ui.ctx());
             if output.animating {
                 ui.ctx().request_repaint();
             }
@@ -460,22 +488,25 @@ impl Core {
                 // A gallery plane as it came can be had again; the
                 // player's own changes cannot.
                 if self.app.plane.source().changed {
-                    self.shell.replacing = Some(open);
+                    if let Some(question) = self.app.replacing_mut() {
+                        *question = Some(open);
+                    }
                 } else {
                     self.open_from_gallery(open);
                 }
                 ui.ctx().request_repaint();
-            } else if let Some(request) = from_bar {
+            } else if let Some(request) = top_bar.request {
                 self.change_screen(ui.ctx(), request);
             }
         }
-        SceneFrame {
+        let scene = SceneFrame {
             setting: Setting::Hall,
             camera: HALL_CAMERA,
             view_rect: ViewRect::FULL,
             paper: None,
             lines: Vec::new(),
-        }
+        };
+        (scene, top_bar.menu)
     }
 
     /// Replaces the plane in work by the one the player chose in the gallery
@@ -491,8 +522,9 @@ impl Core {
         }
     }
 
-    /// One of the three steps: the 3D view with the screen's panels around it.
-    fn step_screen(&mut self, ui: &mut Ui, layout: &Layout, dt: f64, covered: bool) -> SceneFrame {
+    /// One of the three steps: the 3D view with the screen's panels around
+    /// it. Returns the scene and the place of the menu button.
+    fn step_screen(&mut self, ui: &mut Ui, layout: &Layout, dt: f64, covered: Covered) -> (SceneFrame, Rect) {
         if self.app.step() != self.shell.view_of {
             self.shell.view = ViewOffset::default();
             self.shell.view_of = self.app.step();
@@ -515,13 +547,11 @@ impl Core {
             pixels_per_point,
         };
 
-        let from_bar = self.top_bar(ui, layout);
+        let top_bar = self.top_bar(ui, layout, covered);
         widgets::bar(ui, "bottom-bar", layout.bottom_bar);
-        let withheld = covered.then(|| Withheld::take(ui.ctx()));
+        let withheld = covered.screen.then(|| Withheld::take(ui.ctx()));
         let ScreenOutput { scene, camera, pointer, animating, request } = self.screen(ui, layout, &view, dt);
-        if let Some(withheld) = withheld {
-            withheld.give_back(ui.ctx());
-        }
+        Withheld::give_back(withheld, ui.ctx());
         let scene = shifted(scene, shift);
 
         let camera = match camera {
@@ -533,7 +563,7 @@ impl Core {
                 let subject = Bounds { centre: orbit.subject.centre + shift, ..orbit.subject };
                 let aspect = f64::from(layout.view.width() / layout.view.height().max(1.0));
                 let framing = view::Orbit { subject, ..orbit }.framing(aspect);
-                if pointer == Pointer::Camera && !covered && !anew {
+                if pointer == Pointer::Camera && !covered.screen && !anew {
                     navigate(&mut self.shell.view, ui, &view.response, &framing, layout.view);
                 }
                 self.shell.view.camera(&framing)
@@ -550,11 +580,11 @@ impl Core {
         // The screen has drawn this frame as what it was; the next frame
         // shows the new one, and with it the new setting: a cut, as the
         // camera's change between steps is one.
-        if let Some(request) = from_bar.or(request) {
+        if let Some(request) = top_bar.request.or(request) {
             self.change_screen(ui.ctx(), request);
         }
         let lines = overlay_lines(&scene.lines, &projection, pixels_per_point);
-        SceneFrame { setting, camera, view_rect, paper: scene.paper, lines }
+        (SceneFrame { setting, camera, view_rect, paper: scene.paper, lines }, top_bar.menu)
     }
 
     fn change_screen(&mut self, ctx: &egui::Context, request: Request) {
@@ -565,9 +595,10 @@ impl Core {
         ctx.request_repaint();
     }
 
-    /// Draws the top bar and the menu. Returns the screen the player chose
-    /// in them.
-    fn top_bar(&mut self, ui: &mut Ui, layout: &Layout) -> Option<Request> {
+    /// Draws the top bar: the title, the steps and the menu button. Behind
+    /// a dialog it takes no input, and the player chooses nothing in it.
+    fn top_bar(&mut self, ui: &mut Ui, layout: &Layout, covered: Covered) -> TopBar {
+        let withheld = covered.chrome.then(|| Withheld::take(ui.ctx()));
         widgets::bar(ui, "top-bar", layout.top_bar);
         if layout.form == Form::Wide {
             let title = Rect::from_x_y_ranges(
@@ -581,7 +612,7 @@ impl Core {
         let fold = &self.app.fold;
         let blocked = plane.flight_ready().err().map(|error| text::throw_blocked(error, |step| fold.row_of_step(step)));
         let step = widgets::step_control(ui, layout.steps, self.app.step(), blocked.as_deref());
-        let in_gallery = matches!(self.app.stage(), Stage::Gallery);
+        let in_gallery = matches!(self.app.stage(), Stage::Gallery { .. });
         // On a desktop the menu button names the plane being built; in the
         // gallery, where planes are chosen, it shows the bare menu icon.
         let name = (layout.form == Form::Wide && !in_gallery).then(|| text::source_name(self.app.plane.source()));
@@ -595,29 +626,37 @@ impl Core {
             })
             .inner
         });
+        // While the menu is open the button lies behind it: a press on it
+        // closes the menu as a press anywhere beside the menu does.
         if button.clicked() {
-            self.shell.menu_open = !self.shell.menu_open;
+            self.shell.menu_open = true;
         }
-        let mut chosen = None;
-        if self.shell.menu_open {
-            let (picked, dismissed) = widgets::dropdown(ui, "app-menu-list", button.rect, |ui| {
-                // The gallery needs no way to itself.
-                let gallery =
-                    !in_gallery && widgets::menu_item(ui, TestId::new("menu-gallery"), text::GALLERY, false).clicked();
-                let about = widgets::menu_item(ui, TestId::new("menu-about"), text::ABOUT, false).clicked();
-                (gallery, about)
-            });
-            match picked {
-                (true, _) => chosen = Some(Request::OpenGallery),
-                (false, true) => self.shell.about_open = true,
-                (false, false) => {}
-            }
-            if dismissed || picked != (false, false) {
-                self.shell.menu_open = false;
-                ui.ctx().request_repaint();
-            }
+        Withheld::give_back(withheld, ui.ctx());
+        TopBar { request: step.map(Request::GoTo).filter(|_| !covered.chrome), menu: button.rect }
+    }
+
+    /// The menu, while it is open, below its button at `under`.
+    fn menu(&mut self, ui: &mut Ui, under: Rect) {
+        if !self.shell.menu_open {
+            return;
         }
-        chosen.or(step.map(Request::GoTo))
+        let in_gallery = matches!(self.app.stage(), Stage::Gallery { .. });
+        let (picked, dismissed) = widgets::dropdown(ui, "app-menu-list", under, |ui| {
+            // The gallery needs no way to itself.
+            let gallery =
+                !in_gallery && widgets::menu_item(ui, TestId::new("menu-gallery"), text::GALLERY, false).clicked();
+            let about = widgets::menu_item(ui, TestId::new("menu-about"), text::ABOUT, false).clicked();
+            (gallery, about)
+        });
+        match picked {
+            (true, _) => self.change_screen(ui.ctx(), Request::OpenGallery),
+            (false, true) => self.shell.about_open = true,
+            (false, false) => {}
+        }
+        if dismissed || picked != (false, false) {
+            self.shell.menu_open = false;
+            ui.ctx().request_repaint();
+        }
     }
 
     fn screen(&mut self, ui: &mut Ui, layout: &Layout, view: &ViewInput, dt: f64) -> ScreenOutput {
@@ -661,23 +700,34 @@ impl Core {
     }
 }
 
-impl Shell {
-    /// Whether a panel of the shell is open: the menu or the About panel.
-    /// The screen below then gets no input, see [`Withheld`].
-    fn panel_open(&self) -> bool {
-        self.menu_open || self.about_open || self.replacing.is_some()
-    }
+/// What takes no input in a frame, because a panel or a dialog lies over
+/// it. See [`Core::covered`].
+#[derive(Debug, Clone, Copy)]
+struct Covered {
+    /// The screen, and everything else behind the shell's panels.
+    screen: bool,
+    /// The shell's chrome around the screen: the top bar and the warning
+    /// line. Also behind a dialog of the screen.
+    chrome: bool,
 }
 
-/// The input a screen does not see while a panel of the shell is open over
-/// it: every event of the frame, the keys that are down, and the pointer.
+/// What the player chose in the top bar, and where its menu button is.
+struct TopBar {
+    request: Option<Request>,
+    menu: Rect,
+}
+
+/// The input that nothing behind the shell's panels sees while they take it
+/// ([`Core::covered`]): every event of the frame, the keys that are down,
+/// and the pointer.
 ///
-/// The panels themselves are modal layers of egui, so the widgets of the
-/// screen sense nothing anyway. A screen also reads the keyboard and the
-/// pointer from `ui.input` without a widget, as the gallery does for its
-/// arrow keys and the throw screen for Space; this takes those away for the
-/// time the screen runs, and gives them back to the panel, which is drawn
-/// after it. No screen has to know that a panel exists.
+/// A control clicks only on a release among the pointer's events, so
+/// without them no control of the top bar or the screen clicks. A screen
+/// also reads the keyboard and the pointer from `ui.input` without a
+/// control, as the gallery does for its arrow keys and the throw screen for
+/// Space; this takes those away too for the time the top bar and the screen
+/// run, and gives them back to the panels, which are drawn after them. No
+/// screen has to know that a panel exists.
 struct Withheld {
     events: Vec<egui::Event>,
     keys_down: HashSet<egui::Key>,
@@ -693,19 +743,22 @@ impl Withheld {
         })
     }
 
-    fn give_back(self, ctx: &egui::Context) {
-        ctx.input_mut(|input| {
-            input.events = self.events;
-            input.keys_down = self.keys_down;
-            input.pointer = self.pointer;
-        });
+    /// Gives back what [`Withheld::take`] took, if it took anything.
+    fn give_back(withheld: Option<Self>, ctx: &egui::Context) {
+        if let Some(Withheld { events, keys_down, pointer }) = withheld {
+            ctx.input_mut(|input| {
+                input.events = events;
+                input.keys_down = keys_down;
+                input.pointer = pointer;
+            });
+        }
     }
 }
 
 /// How many buttons the open screen puts into the top bar.
 fn slot_buttons(app: &App) -> usize {
     match app.stage() {
-        Stage::Gallery => 0,
+        Stage::Gallery { .. } => 0,
         Stage::Fold(_) => fold_stage::TOP_BAR_BUTTONS,
         Stage::Throw(_) => throw_stage::TOP_BAR_BUTTONS,
         #[cfg(test)]

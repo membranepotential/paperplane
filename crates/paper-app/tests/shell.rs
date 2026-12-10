@@ -7,10 +7,12 @@ use std::time::Duration;
 use egui::epaint::MarginF32;
 use egui::{Key, Pos2, Vec2};
 use paper_app::fold_stage::Progress;
+use paper_app::core::{Core, FrameInput};
 use paper_app::frames::{Cause, Frames};
 use paper_app::headless::{Headless, ScriptError};
+use paper_app::pictures::Slot;
 use paper_app::plane::Origin;
-use paper_app::state::{Stage, Step};
+use paper_app::state::{App, Stage, Step};
 use paper_app::throw_stage::flight::{Builds, builds};
 use paper_app::ui::layout::{Form, Panels, Pull};
 use paper_fold::Preset;
@@ -37,7 +39,7 @@ fn open_gallery(app: &mut Headless) {
 }
 
 fn in_gallery(app: &Headless) -> bool {
-    matches!(app.core().app().stage(), Stage::Gallery)
+    matches!(app.core().app().stage(), Stage::Gallery { .. })
 }
 
 #[test]
@@ -92,17 +94,41 @@ fn the_gallery_works_on_a_phone() {
     assert!(in_gallery(&app));
 }
 
+/// The core hands the shell one picture job per frame. A shell that renders
+/// every job, as the window does, is asked for each card's picture once:
+/// a picture that is current is not asked for again in later frames, and
+/// once all are there the window sleeps.
 #[test]
 fn the_gallery_asks_for_each_picture_once_and_then_sleeps() {
+    let mut core = Core::new(App::start());
+    let planes = Origin::all().count();
+    let mut jobs = Vec::new();
+    let mut last = Duration::ZERO;
+    for frame in 0..3 * planes {
+        let raw = egui::RawInput { time: Some(frame as f64 / 60.0), ..Default::default() };
+        let input = FrameInput { raw, size: [1280, 800], scale: 1.0, dt: 1.0 / 60.0, touch: false };
+        let mut output = core.frame(input);
+        output.ui.textures_delta.clear();
+        if let Some(job) = output.pictures.job {
+            jobs.push(job.slot);
+            core.picture_ready(job, egui::TextureId::User(jobs.len() as u64));
+        }
+        last = output.repaint_after;
+    }
+    assert_eq!(jobs.len(), planes, "one job per plane, not one per frame: {jobs:?}");
+    assert!(jobs.iter().all(|slot| matches!(slot, Slot::Card(_))), "{jobs:?}");
+    assert_eq!(core.pending_pictures(), 0);
+    assert!(last > Duration::from_secs(1), "with every picture there the window sleeps: {last:?}");
+}
+
+/// Without a shell that renders, the pictures wait, and their waiting does
+/// not keep the window awake.
+#[test]
+fn pictures_that_nobody_renders_do_not_keep_the_window_awake() {
     let mut app = Headless::start(DESKTOP[0], DESKTOP[1]);
     assert_eq!(app.pending_pictures(), Origin::all().count(), "one picture per plane");
     app.advance(1.0);
-    assert_eq!(app.pending_pictures(), Origin::all().count(), "asked once, not every frame");
-    assert!(
-        app.repaint_after() > Duration::from_secs(1),
-        "pictures that no one renders do not keep the window awake: {:?}",
-        app.repaint_after()
-    );
+    assert!(app.repaint_after() > Duration::from_secs(1), "{:?}", app.repaint_after());
 }
 
 #[test]
@@ -1081,6 +1107,77 @@ fn the_gallery_asks_before_it_replaces_a_plane_the_player_changed() {
     app.click("gallery-fold").expect("the page offers to fold the plane");
     assert!(!app.is_visible("replace-plane-confirm"));
     assert_eq!(app.step(), Some(Step::Fold));
+}
+
+/// Presses the control called `name` in the very next frame and lets it go
+/// in the frame after, as a quick player does.
+fn press_next_frame(app: &mut Headless, name: &str) {
+    let at = app.control(name).unwrap_or_else(|| panic!("{name} is drawn")).rect.center();
+    app.press(at);
+    app.release(at);
+    app.advance(0.1);
+}
+
+/// Clicks `name` and returns at once: the frame of the release is the last
+/// one run, so the next action falls into the first frame after it.
+fn click_without_settling(app: &mut Headless, name: &str) {
+    let at = app.control(name).unwrap_or_else(|| panic!("{name} is drawn")).rect.center();
+    app.move_to(at);
+    app.press(at);
+    app.release(at);
+}
+
+/// The review's steps: the question shows, and in the frame right after the
+/// click that asked it the player presses "Fold" in the top bar. Nothing
+/// behind the question may take that press. And if the gallery is left
+/// anyway, the question goes with it: it belongs to the gallery.
+#[test]
+fn nothing_behind_the_replace_question_takes_input_in_its_first_frame() {
+    let mut app = desktop();
+    let own = Origin::from_id("the_basic").expect("a plane of the gallery").program();
+    app.core_mut().app_mut().plane.set_program(own.clone());
+    open_gallery(&mut app);
+    app.click("plane-heavy_nosed").expect("the plane has a card");
+    click_without_settling(&mut app, "gallery-throw");
+    press_next_frame(&mut app, "step-fold");
+    assert_eq!(app.step(), None, "the press on Fold went to the question, not to the top bar");
+    assert!(app.is_visible("replace-plane-confirm"), "the question stays");
+    app.key(Key::Escape);
+    assert!(!app.is_visible("replace-plane-confirm"));
+
+    // Fold opens now, and takes its input.
+    app.click("step-fold").expect("the step control shows");
+    assert_eq!(app.step(), Some(Step::Fold));
+    assert!(app.is_visible("view"));
+    app.click("step-throw").expect("the plane flies");
+    app.key_down(Key::Space);
+    app.advance(0.3);
+    app.key_up(Key::Space);
+    app.advance(0.3);
+    let phase = |app: &Headless| match app.core().app().stage() {
+        Stage::Throw(stage) => stage.told().map(|told| told.phase),
+        _ => None,
+    };
+    assert_ne!(phase(&app), Some("aiming"), "Space throws in the Throw step");
+    open_gallery(&mut app);
+    assert!(!app.is_visible("replace-plane-confirm"), "no old question in the gallery");
+}
+
+/// The shell's other panels show in the frame that opens them, so from the
+/// next frame on nothing behind them takes a press: the menu, and the About
+/// panel opened from it.
+#[test]
+fn nothing_behind_the_menu_or_the_about_panel_takes_input_in_their_first_frame() {
+    let mut app = desktop();
+    click_without_settling(&mut app, "app-menu");
+    press_next_frame(&mut app, "step-shape");
+    assert_eq!(app.step(), Some(Step::Fold), "the press beside the menu only closes it");
+    assert!(!app.is_visible("menu-about"));
+
+    app.click("app-menu").expect("the top bar has the menu");
+    click_without_settling(&mut app, "menu-about");
+    press_next_frame(&mut app, "step-shape");
+    assert_eq!(app.step(), Some(Step::Fold), "the About panel takes the press, and a click beside it closes it");
 }
 
 /// The pass of a first-time player through the whole program, on a desktop,

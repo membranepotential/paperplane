@@ -1419,6 +1419,7 @@ pub fn info_dialog(ui: &mut Ui, name: &'static str, title: &str, close: &str, co
         button(ui, TestId::prefixed(name, "close"), close, Look::Primary, true, size).clicked()
     });
     registry::record_surface(ui.ctx(), shown.response.rect);
+    registry::record_dialog(ui.ctx());
     shown.inner || shown.should_close()
 }
 
@@ -1510,6 +1511,7 @@ pub fn confirm_dialog(ui: &mut Ui, name: &'static str, question: &str, confirm: 
         .inner
     });
     registry::record_surface(ui.ctx(), shown.response.rect);
+    registry::record_dialog(ui.ctx());
     // The question owns Enter and Escape: Enter confirms, Escape cancels,
     // and whatever reads the keys after this call in the frame does not
     // see them. A button that has the focus has taken its Enter already.

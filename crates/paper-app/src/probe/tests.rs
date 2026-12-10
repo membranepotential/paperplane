@@ -133,7 +133,7 @@ fn a_screen_asks_the_shell_for_the_gallery_or_a_step() {
     };
     let mut app = floating();
     app.click("probe-gallery").expect("the card shows its buttons");
-    assert!(matches!(app.core().app().stage(), Stage::Gallery));
+    assert!(matches!(app.core().app().stage(), Stage::Gallery { .. }));
 
     let mut app = floating();
     app.click("probe-again").expect("the card shows its buttons");
@@ -271,6 +271,25 @@ fn a_dialog_takes_the_input_and_gives_the_answer() {
     app.click("probe-ask").expect("the panel shows the button");
     app.key(Key::Escape);
     assert_eq!(probe(&app).answer, Some(Answer::Cancel), "Escape cancels");
+}
+
+/// A screen asks its question in the frame after the click, as the fold
+/// screen does, and egui's dialog blocks nothing in its first two frames.
+/// A press on the top bar in the frame after the click must still not
+/// change the step behind the question.
+#[test]
+fn the_top_bar_takes_no_press_behind_a_screens_dialog_in_its_first_frames() {
+    let mut app = open(Probe::new(ProbeCamera::Side), DESKTOP);
+    let ask = app.control("probe-ask").expect("the panel shows the button").rect.center();
+    let fold = app.control("step-fold").expect("the top bar shows").rect.center();
+    app.move_to(ask);
+    app.press(ask);
+    app.release(ask);
+    app.press(fold);
+    app.release(fold);
+    app.advance(0.1);
+    assert_eq!(app.step(), None, "the probe is still open");
+    assert!(probe(&app).asking || probe(&app).answer.is_some(), "the press went to the question");
 }
 
 fn open_about(app: &mut Headless) {
