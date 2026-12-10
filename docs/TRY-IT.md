@@ -63,6 +63,8 @@ Work on these is running or planned; see [STATUS.md](../STATUS.md).
 | Flight | The Stable, The Basic and the Heavy-Nosed Plane roll over or turn away when released a few degrees crooked. Record throws (Suzanne's 69 m) are out of reach: they need the paper to flex. |
 | Fold screen | Only the classic dart and The Basic can be folded completely by hand. The other six need a point at a measure ("20 mm from the edge") or a single flap inside a stack, which the screen cannot do yet. No step that turns the paper over. An earlier step's line cannot be changed, only deleted. Nothing can be saved yet. |
 | Fold screen | A plane folded by hand can end on its side in the Shape step if "Keel" is opened before "Wing angle". A fold made at an earlier step can leave bent corners that no longer fit; "Remove this bend" cures it. "Layers at the thickest place" is too high on five planes. |
+| Fold screen | In the Fold step most of a folded packet is drawn under the cutting mat (on The Champ only a strip stays visible), and the round marks float above the paper. |
+| Look | The plane's shadow on the floor is a grainy smudge; the far end of the hall is milky; the underside of paper looks like cardboard. |
 | Fold screen | The mirror line shows in the crease pattern only, not on the paper. On a phone the tool row runs off the right edge when a fold waits for "Fold", and hints say "click". |
 | Throw screen | Some sentences on the result card read wrong: a toss far below a plane's slowest speed is called "Glided steadily", and some throws above the marked loop speed do not loop. No force arrows in the replay. On a phone held sideways the Throw panel is cut. |
 | Not built | Story mode, sound, saving and sharing planes, Steam. |
