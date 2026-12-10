@@ -224,7 +224,8 @@ impl FrameUniform {
             Some(bounds) => bounds.in_world(&plane_model),
             None => (scene.camera.target, DVec3::ZERO),
         };
-        let (focus, half_extent) = plane_shadow_box(centre, bounds.map_or(0.0, Bounds::radius));
+        let origin = plane_model.w_axis.truncate();
+        let (focus, half_extent) = plane_shadow_box(centre, origin, bounds.map_or(0.0, Bounds::radius));
         let matrix = |m: DMat4| m.as_mat4().to_cols_array_2d();
         let vector = |v: DVec3| v.as_vec3().extend(0.0).to_array();
         FrameUniform {
@@ -302,23 +303,33 @@ fn light_view_projection(focus: DVec3, half_extent: f64) -> DMat4 {
 }
 
 /// The focus and the half side of the plane's shadow map for a plane in a
-/// ball of `radius` around `centre`.
+/// ball of `radius` around `centre`, whose frame has its origin at `origin`.
 ///
-/// The side takes one of a few sizes per doubling, and the focus lies on a
-/// grid of the coarsest level's texels across the light. A plane that moves
-/// or turns a little then keeps its texels where they are in the world, and
-/// the edge of its shadow does not crawl.
-fn plane_shadow_box(centre: DVec3, radius: f64) -> (DVec3, f64) {
+/// The side takes one of a few sizes per doubling, and the focus is the
+/// point nearest to `centre` on a grid of the coarsest level's texels across
+/// the light that moves with the plane. So the plane keeps its place on
+/// the texels of every level while it flies, and while a fold turns, as long
+/// as its middle stays on the same texel of the coarsest level; its shadow
+/// keeps its size and darkness and its edge does not crawl (D33). On a grid
+/// fixed in the hall, a plane slid across the few texels of the coarse
+/// levels that cover it, and the shadow of a high plane grew and shrank by
+/// whole texels from frame to frame.
+fn plane_shadow_box(centre: DVec3, origin: DVec3, radius: f64) -> (DVec3, f64) {
     const SIZES_PER_DOUBLING: f64 = 8.0;
     let wanted = (radius * PLANE_SHADOW_MARGIN).max(1e-3);
     let step = 2.0_f64.powf(wanted.log2().floor()) / SIZES_PER_DOUBLING;
     let half_extent = (wanted / step).ceil() * step;
-    let (_, coarsest) = plane_shadow_level(PLANE_SHADOW_LEVELS - 1);
-    let texel = 2.0 * half_extent / f64::from(coarsest);
+    let texel = 2.0 * half_extent / f64::from(PLANE_SHADOW_COARSEST);
     // The two directions across the light, as the map's view has them.
     let view = look_at_mat4(sun_direction(), DVec3::ZERO, DVec3::X);
     let across = [view.row(0).truncate(), view.row(1).truncate()];
-    let off_grid: DVec3 = across.iter().map(|axis| axis * (centre.dot(*axis).rem_euclid(texel) - texel / 2.0)).sum();
+    let from_origin = centre - origin;
+    // From the nearest point of the grid: at most half a texel. The grid's
+    // points lie half a texel off the origin, so a plane whose box is
+    // centred on its origin has its middle on the middle of a texel of the
+    // coarsest level, and darkens that texel at least.
+    let off_grid: DVec3 =
+        across.iter().map(|axis| axis * (from_origin.dot(*axis).rem_euclid(texel) - texel / 2.0)).sum();
     (centre - off_grid, half_extent)
 }
 

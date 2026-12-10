@@ -179,11 +179,15 @@ fn the_shadow_of_a_sheet_has_its_shape_and_a_narrow_soft_edge() {
         .count();
     assert!(changed <= 12, "{changed} pixels change when the sheet turns by 0.02°");
 
-    // Under the ridge, so that its shadow falls inside the hall.
+    // Under the ridge, so that its shadow falls inside the hall. There the
+    // sheet covers a few of the 4 × 4 texels of the coarsest level, and how
+    // dark its shadow is depends on how it lies on them (D75): 0.905 of the
+    // light with the map's grid on the plane, below 0.85 where the grid in
+    // the hall happened to lie. The shadow must not vanish.
     let high = Pose::at(DVec3::new(SPOT.x, 14.5, -2.0));
     let shadow = SheetShadow::draw(&mut renderer, &gpu, high, 1.2, "look-test-sheet-shadow-high.png");
     let deepest = shadow.shares.iter().copied().fold(f64::MAX, f64::min);
-    assert!(deepest < 0.85, "a sheet 14.5 m up leaves the floor {deepest:.3} of its light");
+    assert!(deepest < 0.95, "a sheet 14.5 m up leaves the floor {deepest:.3} of its light");
 }
 
 /// The soft edge of a sheet's shadow widens with the sheet's height, as the
@@ -208,6 +212,122 @@ fn the_soft_edge_of_a_shadow_grows_with_height() {
         assert!(higher > &(1.25 * lower), "the soft edge does not grow with height: {millimetres:?} mm");
     }
     assert!(widths[4] > 2.5 * widths[2], "from 1 to 4 m the soft edge grows too little: {millimetres:?} mm");
+}
+
+/// The shadow of a plane flying high keeps its darkness while the plane
+/// moves: the dart at 3 m and at 5 m, moved along the hall in steps of 5 mm,
+/// leaves the floor the same light from frame to frame, within 2 % (D33,
+/// D75). It changes by 0.05 %. When the plane's map lay on a grid fixed in
+/// the hall, the plane slid across the few texels of the coarse levels that
+/// covered it, and the shadow's darkness jumped by 6 % at 3 m and 28 % at
+/// 5 m.
+#[test]
+fn the_shadow_of_a_high_plane_keeps_its_darkness_while_the_plane_moves() {
+    /// Steps between two frames, and their number.
+    const STEP: f64 = 0.005;
+    const STEPS: usize = 20;
+    let Some(gpu) = headless_gpu() else { return };
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    let geometry = dart();
+    let floor = DVec3::new(SPOT.x, 0.0, SPOT.z);
+    // 1.2 m of floor: the shadow, its soft edge and the way it moves.
+    let camera = above(floor, 1.2 / (2.0 * 15.0_f64.to_radians().tan()), 30.0);
+    let without = draw(&mut renderer, &gpu, camera, None);
+    for height in [3.0, 5.0] {
+        let darkness: Vec<f64> = (0..STEPS)
+            .map(|step| {
+                let along = DVec3::X * (step as f64 - STEPS as f64 / 2.0) * STEP;
+                let pose = Pose::at(floor + sun_direction() * (height / sun_direction().y) + along);
+                let picture = draw(&mut renderer, &gpu, camera, placed(&geometry, pose));
+                keep(&picture, &format!("look-test-moving-{height:.0}m-{step}.png"));
+                all_pixels().map(|at| (1.0 - light(&picture, at) / light(&without, at).max(1e-3)).max(0.0)).sum()
+            })
+            .collect();
+        let mean = darkness.iter().sum::<f64>() / darkness.len() as f64;
+        let largest = darkness.windows(2).map(|pair| (pair[1] - pair[0]).abs() / mean).fold(0.0, f64::max);
+        assert!(mean > 100.0, "{height} m up the dart casts almost no shadow: {mean:.0}");
+        assert!(largest < 0.02, "{height} m up the shadow's darkness changes by {largest:.3} in a frame");
+    }
+}
+
+/// The soft edge of a high plane's shadow fades out smoothly all round: the
+/// blur of a coarse level of the plane's map reaches past the box the plane
+/// is drawn in, into the empty border around each level (D33). Without the
+/// border the shadow of the dart 9 m and 13 m up was cut off along a
+/// straight line where its blur left the map: a step of 19 % and 26 % of
+/// the light between two pixels, against at most 3 % with it.
+#[test]
+fn the_soft_edge_of_a_high_shadow_has_no_cut() {
+    let Some(gpu) = headless_gpu() else { return };
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    let geometry = dart();
+    let floor = DVec3::new(SPOT.x, 0.0, SPOT.z);
+    for height in [9.0, 13.0] {
+        // The shadow and its soft edge, 0.2 m wide at 9 m, fill the picture.
+        let camera = above(floor, 2.0 / (2.0 * 15.0_f64.to_radians().tan()), 30.0);
+        let pose = Pose::at(floor + sun_direction() * (height / sun_direction().y));
+        let picture = draw(&mut renderer, &gpu, camera, placed(&geometry, pose));
+        let without = draw(&mut renderer, &gpu, camera, None);
+        keep(&picture, &format!("look-test-high-shadow-{height:.0}m.png"));
+        let share = |at: [u32; 2]| light(&picture, at) / light(&without, at).max(1e-3);
+        let darkest = all_pixels().map(share).fold(f64::MAX, f64::min);
+        // The largest change of the shadow from one pixel to the next.
+        let steepest = pixels_in([0, 0], [SIZE[0] - 1, SIZE[1] - 1])
+            .map(|[x, y]| {
+                let here = share([x, y]);
+                (here - share([x + 1, y])).abs().max((here - share([x, y + 1])).abs())
+            })
+            .fold(0.0, f64::max);
+        assert!(darkest < 0.9, "{height} m up the dart leaves the floor {darkest:.3} of its light");
+        assert!(steepest < 0.08, "{height} m up the shadow changes by {steepest:.3} between two pixels");
+    }
+}
+
+/// The shadow an arch's post casts on the sunlit wall is as long as the
+/// post is deep: it ends where the light that grazes the post's front edge
+/// meets the wall. The floor and the walls test the hall's shadow map where
+/// they are, since nothing of them is drawn into it; only the beams, the
+/// bench and the mat, which are, move their test off the surface so that
+/// they do not shadow themselves. With that move on the wall too, the shadow
+/// ended 58 cm beside the post instead of 73 cm.
+#[test]
+fn the_shadow_of_a_post_on_the_wall_is_as_long_as_the_post_is_deep() {
+    let Some(gpu) = headless_gpu() else { return };
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    // The arch at x = 33 m: its post, 0.24 m wide, stands 0.55 m deep
+    // against the sunlit wall at z = 15 m. Its shadow falls on the wall
+    // toward +x, from its side face at 33.12 m to where the sun's ray past
+    // its front edge meets the wall.
+    let (face, wall, depth) = (33.12, 15.0, 0.55);
+    let sun = sun_direction();
+    let end = face + depth * sun.x / sun.z;
+    let camera = Camera {
+        eye: DVec3::new(33.7, 0.9, 12.0),
+        target: DVec3::new(33.7, 0.5, wall),
+        fov_y: Angle::from_degrees(40.0),
+    };
+    let picture = draw(&mut renderer, &gpu, camera, None);
+    keep(&picture, "look-test-post-shadow.png");
+    let aspect = f64::from(SIZE[0]) / f64::from(SIZE[1]);
+    // The light of the wall 0.6 m above the floor, at `x`.
+    let wall_light = |x: f64| {
+        let ndc = camera.to_ndc(DVec3::new(x, 0.6, wall), aspect).expect("in front of the camera");
+        let pixel = [(ndc.x + 1.0) / 2.0 * f64::from(SIZE[0]), (1.0 - ndc.y) / 2.0 * f64::from(SIZE[1])];
+        mean_light(&picture, pixel.map(|c| c as u32), 1)
+    };
+    // Centimetre by centimetre from inside the shadow into the open.
+    let lights: Vec<(f64, f64)> =
+        (20..=120).map(|cm| face + f64::from(cm) / 100.0).map(|x| (x, wall_light(x))).collect();
+    let inside = lights.iter().map(|&(_, light)| light).fold(f64::MAX, f64::min);
+    let open = lights[lights.len() - 1].1;
+    assert!(inside < 0.7 * open, "the post casts no shadow on the wall: {inside:.3} against {open:.3} in the open");
+    let half = lights.iter().rev().find(|&&(_, light)| light < (inside + open) / 2.0).expect("a shadow").0;
+    assert!(
+        (half - end).abs() < 0.04,
+        "the post's shadow ends {:.0} cm beside it, not {:.0} cm",
+        (half - face) * 100.0,
+        (end - face) * 100.0
+    );
 }
 
 /// The sheet seen from 9 cm, so that it fills the picture: its front, or
