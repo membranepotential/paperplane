@@ -6,26 +6,25 @@ The physics is explained in [docs/flight/README.md](../../docs/flight/README.md)
 
 ## Architecture
 
-The crate has two files. `src/main.rs`:
+The tool turns the command line into one typed value, does the work in plain functions, and prints at the edge:
 
-| Part | Content |
+| Module | Content |
 | --- | --- |
-| `Args`, `Plane` | The command line, parsed by `clap` |
-| `main` | Turns an error into a message and the exit code 1 |
-| `geometry` | Picks the fixture plane, or reads a fold program and calls `parse_program`, `fold` and `shape` |
-| `run` | Builds the `FlightModel`, its `Handling` values and its `Structure`, flies the plane with `paper_flight::simulate_with_structure` (or `simulate` with `--stiff`, or the flexible plane with `--bending`) in the default hall and air, builds the `FlightReport`, and prints the result |
-| `simulate_bending` | With `--bending`: flies the flexible plane (`FlexModel` with loose layers, `Simulation::flexible`) until it lands, folds up or reaches `--max-time`, and keeps the largest turn of a part against its fold line |
-| `summary` | The line about the landing or the fold-up |
-| `write_csv` | The trajectory as a CSV file |
-| `Document`, `Derived`, `write_report` | The JSON file of `--report`, written by `serde_json` from the types of `paper-flight` |
-
-`src/words.rs` turns the typed report (`FlightReport`) and the handling values (`Handling`) into lines of text. `paper-flight` gives no words, only data (decision D20); the app has its own wording.
+| `args` | `Args`, the command line as `clap` parses it, and its translation into a `Request`. Its doc comments are the text of `--help` |
+| `request` | `Request`: the plane (`PlaneSource`: a `Fixture` or a program file), the throw (`ThrowParams`), the paper (`Paper`: `Checked`, `Stiff` or `Bending`), the flight time and the files to write. It holds only what can be combined |
+| `flight` | `geometry` gets the plane: a fixture, or `parse_program`, `fold` and `shape` of a program. `fly` builds the `Handling` values, flies the plane in the default hall and air and builds the `FlightReport`. For `Bending` it flies the flexible plane (`FlexModel` with loose layers, `Simulation::flexible`) and keeps the largest turn of a part against its fold line |
+| `words` | Every line of text, from the typed values. `paper-flight` gives no words, only data (decision D20); the app has its own wording |
+| `files` | The CSV file of `--csv`, and the JSON file of `--report` (`Document`), written by `serde_json` from the types of `paper-flight` |
+| `error` | `Error`: why a run failed, with the message `main` prints |
+| `main` | `run` does the steps in order and prints each result as soon as it is known; `main` turns an error into a message and the exit code 1 |
 
 ```text
-command line ─▶ Args ─▶ fixture or folded plane ─▶ FlightModel ─┬▶ Handling ───────────────┐
-                                                                └▶ Structure ─▶ simulate_with_structure ─▶ Trajectory ─▶ FlightReport ─▶ ten lines of text
-                                                                                              └──▶ CSV file (--csv)        └──▶ JSON file (--report)
+command line ─▶ Args ─▶ Request ─▶ geometry ─▶ FlightModel ─▶ fly ─▶ Flight ─┬▶ words ─▶ lines of text
+                                    (fixture or folded program)                ├▶ files ─▶ CSV file (--csv)
+                                                                               └▶ files ─▶ JSON file (--report)
 ```
+
+The paper decides how the plane flies: `Checked` (the default) through `simulate_with_structure` with the stiffness check, `Stiff` (`--stiff`) through `simulate`, `Bending` (`--bending`) through the flexible plane.
 
 The tool takes angles in degrees and converts them to `paper_geom::Angle`. It does not check the numbers itself: `paper-flight` checks them, and the tool prints its error.
 
@@ -294,16 +293,23 @@ cargo test -p paper-cli
 
 | Test | Covers |
 | --- | --- |
-| `the_arguments_are_consistent` | The `clap` definition has no conflicting options |
-| `numbers_that_cannot_be_flown_give_a_message` | Bad numbers end in a message, not in a panic or an endless flight |
-| `a_fold_program_is_folded_and_thrown` | `--program` with a preset gives a plane that flies |
-| `the_report_file_holds_the_throw_the_handling_and_the_flight` | `--report` writes JSON with the throw, the handling values and the report of a preset's glide |
-| `a_plane_that_folds_up_ends_its_flight_unless_it_is_flown_stiff` | The Heavy-Nosed Plane at 20 m/s folds up and gets the tip to throw slower; with `--stiff` it does not fold up |
-| `bending_paper_bends_and_can_fold_up` | With `--bending` The Basic folds up at 15 m/s and the dart bends without folding up; `--bending` excludes `--stiff`, and a flight time without end is refused |
+| `args::tests::the_arguments_are_consistent` | The `clap` definition has no conflicting options |
+| `args::tests::the_readme_shows_the_help_text` | The block under [Options](#options) equals what `--help` prints |
+| `args::tests::without_options_the_dart_is_thrown_by_default` | The defaults: the dart, the default throw of `paper-flight`, paper that can fold up, 60 s, no files |
+| `args::tests::each_number_lands_in_its_field` | `--speed`, `--heading`, `--elevation`, `--pitch`, `--bank`, `--yaw`, `--height` and `--max-time` reach their field; `--elevation -10` is a number, not an option |
+| `args::tests::the_plane_comes_from_plane_folds_or_program` | `--plane`, `--folds` (only for the weighted plate, 0 to 100) and `--program`, which excludes both |
+| `args::tests::stiff_and_bending_choose_the_paper` | `--stiff` and `--bending`, which exclude each other |
+| `args::tests::csv_and_report_name_the_files` | `--csv` and `--report` |
+| `args::tests::help_and_version_print_and_stop` | `--help` and `--version` |
+| `tests::numbers_that_cannot_be_flown_give_a_message` | Bad numbers end in a message, not in a panic or an endless flight |
+| `tests::a_fold_program_is_folded_and_thrown` | `--program` with a preset gives a plane that flies |
+| `tests::a_program_that_cannot_be_used_gives_a_message` | A missing file, a file that is no fold program and a program that `paper-fold` refuses end in a message with the file name |
+| `tests::the_report_file_holds_the_throw_the_handling_and_the_flight` | `--report` writes JSON with the throw, the handling values and the report of a preset's glide |
+| `tests::the_csv_file_has_one_row_per_sample` | `--csv` writes the header and one row per physics step |
+| `tests::a_file_that_cannot_be_written_gives_a_message` | A file that cannot be written ends in a message with its path |
+| `tests::a_plane_that_folds_up_ends_its_flight_unless_it_is_flown_stiff` | The Heavy-Nosed Plane at 22 m/s folds up and gets the tip to throw slower; with `--stiff` it does not fold up |
+| `tests::bending_paper_bends_and_can_fold_up` | With `--bending` The Basic folds up at 15 m/s and the dart bends without folding up; a flight time without end is refused |
 | `words::tests::every_line_has_its_label_and_no_line_is_empty` | The four lines about the plane, for the three fixtures |
 | `words::tests::counts_and_sides_are_worded` | The words for classes, events, tips and members; a long list of events is shortened |
-| `a_program_that_cannot_be_used_gives_a_message` | A missing file and a file that is no fold program end in a message; `--program` excludes `--plane` and `--folds` |
-| `negative_angles_parse` | `--elevation -10` is a number, not an option |
-| `the_readme_shows_the_help_text` | The block under [Options](#options) equals what `--help` prints |
 
 The flight, the report and the handling values are tested in `paper-flight`.

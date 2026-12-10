@@ -1,11 +1,100 @@
-//! The report of a flight and the handling values of a plane as lines of
-//! text. The types come from `paper-flight`; only the words are made here.
+//! Every line the tool prints, made from typed values. The types come from
+//! `paper-flight`; only the words are made here (decision D20: the library
+//! gives data, each front end its own wording). Each line starts with its
+//! label, padded to eleven characters, so the output reads as a table.
+
+use std::path::Path;
 
 use paper_flight::structure::{Half, Member};
-use paper_flight::{BalanceVerdict, FlightClass, FlightEvent, FlightReport, Handling, Sideways, Tip, YawStability};
+use paper_flight::{
+    BalanceVerdict, Ending, FlightClass, FlightEvent, FlightModel, FlightReport, FoldUp, Handling, Landing, Sideways,
+    ThrowParams, Tip, Trajectory, YawStability,
+};
+use paper_geom::Angle;
+
+use crate::flight::Flight;
+
+/// The line `plane`: its name, mass and where its centre of mass lies.
+pub fn plane(name: &str, model: &FlightModel) -> String {
+    format!(
+        "plane:     {name}, {:.2} g, centre of mass at x = {:+.1} mm",
+        model.mass() * 1e3,
+        model.center_of_mass().x * 1e3
+    )
+}
+
+/// The line `throw`, in the units of the options.
+pub fn throw(throw: &ThrowParams) -> String {
+    format!(
+        "throw:     {:.1} m/s, heading {:.1}°, elevation {:.1}°, pitch {:.1}°, bank {:.1}°, yaw {:.1}°, from {:.2} m",
+        throw.speed,
+        throw.heading.degrees(),
+        throw.elevation.degrees(),
+        throw.pitch_offset.degrees(),
+        throw.bank.degrees(),
+        throw.yaw_offset.degrees(),
+        throw.release_height
+    )
+}
+
+/// The lines about a flight: how it ended, how far the paper bent, then
+/// [`report`] and [`handling`].
+pub fn flight(flight: &Flight) -> String {
+    let bent = flight.bent.map_or(String::new(), |bent| format!("{}\n", bending(bent)));
+    format!("{}\n{bent}{}{}", ending(&flight.trajectory), report(&flight.report), handling(&flight.handling))
+}
+
+/// The line about the landing, the fold-up, or where a flight that was cut
+/// off stopped.
+fn ending(trajectory: &Trajectory) -> String {
+    match trajectory.ending {
+        Some(Ending::Landed(Landing { time, point, distance, obstacle })) => {
+            format!(
+                "landing:   {obstacle} after {time:.2} s, {distance:.2} m from the throw line \
+                 (x {:.2}, y {:.2}, z {:+.2} m)",
+                point.x, point.y, point.z
+            )
+        }
+        Some(Ending::FoldedUp(FoldUp { time, position, member: gave_way, load_factor })) => {
+            format!(
+                "folded up: {} gave way after {time:.2} s under {load_factor:.1} times the weight \
+                 (x {:.2}, y {:.2}, z {:+.2} m)",
+                member(gave_way),
+                position.x,
+                position.y,
+                position.z
+            )
+        }
+        None => {
+            let last = trajectory.samples.last().map_or(paper_geom::DVec3::ZERO, |s| s.position);
+            format!(
+                "no landing within {:.2} s; last position x {:.2}, y {:.2}, z {:+.2} m",
+                trajectory.duration(),
+                last.x,
+                last.y,
+                last.z
+            )
+        }
+    }
+}
+
+/// The line `bending`: the largest turn of a part against its fold line.
+fn bending(bent: Angle) -> String {
+    format!("bending:   a part turned up to {:.1}° against its fold line", bent.degrees())
+}
+
+/// The line that says the CSV file of `--csv` was written.
+pub fn csv_written(samples: usize, path: &Path) -> String {
+    format!("trajectory: {samples} samples written to {}", path.display())
+}
+
+/// The line that says the JSON file of `--report` was written.
+pub fn report_written(path: &Path) -> String {
+    format!("report:    written to {}", path.display())
+}
 
 /// The member of the stiffness check that carried the load.
-pub fn member(member: Member) -> String {
+fn member(member: Member) -> String {
     match member {
         Member::Part(index) => format!("part {index}"),
         Member::Half(Half::Nose) => "the nose half".to_owned(),
