@@ -52,7 +52,7 @@ impl Player {
     fn new() -> Player {
         let (sink, log) = MemorySink::new();
         let journal = Journal::new(sink, About::now(Mode::Full, "test".into(), Wall::UTC));
-        let opening = Opening { start: Start::Gallery, sheet_open: false };
+        let opening = Opening { start: Start::Gallery, ..Opening::classic_dart() };
         let mut core = opening.core().expect("the gallery opens");
         core.record_texts();
         let mut recorder = Recorder::new(journal);

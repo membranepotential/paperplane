@@ -32,12 +32,16 @@ use winit::event::{StartCause, Touch, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy, OwnedDisplayHandle};
 use winit::window::{Window, WindowId};
 
-use crate::core::{Core, FrameInput, Storage};
+use crate::core::{Core, FrameInput};
 use crate::frames::{Cause, Frames};
 use crate::graphics::Graphics;
 use crate::graphics::faults::{self, Link, Reaction, Streak};
+use crate::journal::event::{Event, GpuFault};
+use crate::journal::{Opening, Recorder};
 use crate::pictures::PictureTextures;
 use crate::state::KeepWork;
+use crate::storage::text::Place;
+use crate::storage::{Files, Store};
 use crate::ui::text;
 
 /// What reaches the event loop about the GPU from outside a frame.
@@ -84,10 +88,11 @@ impl std::fmt::Debug for Drawing {
 impl Drawing {
     /// The renderer on `gpu` for a target of `format`, at the quality the
     /// adapter deserves (`Graphics::quality`), and with less if the GPU ran
-    /// out of memory before (`Core::lightened`). The core learns of the GPU;
-    /// `replacing` says that it drew with an earlier one, whose textures
-    /// are gone.
+    /// out of memory before (`Core::lightened`). The core learns of the GPU
+    /// through `recorder`; `replacing` says that it drew with an earlier
+    /// one, whose textures are gone.
     pub fn new(
+        recorder: &mut Recorder,
         core: &mut Core,
         gpu: &Gpu,
         format: wgpu::TextureFormat,
@@ -99,9 +104,9 @@ impl Drawing {
         if core.lightened() {
             lighten(gpu, &mut renderer);
         }
-        core.set_graphics(graphics);
+        recorder.set_graphics(core, graphics);
         if replacing {
-            core.gpu_replaced();
+            recorder.gpu_replaced(core);
         }
         Drawing { renderer, pictures: PictureTextures::default() }
     }
@@ -128,6 +133,8 @@ pub struct Shell {
     proxy: EventLoopProxy<GpuEvent>,
     options: WindowOptions,
     core: Core,
+    /// Every call into the core goes through it: the session journal.
+    recorder: Recorder,
     window: Option<Arc<Window>>,
     /// Egui-winit's view of the window, from the first connection on. It
     /// stays when the GPU is replaced.
@@ -175,11 +182,21 @@ impl std::fmt::Debug for Running {
 }
 
 impl Shell {
-    pub fn new(proxy: EventLoopProxy<GpuEvent>, core: Core, options: WindowOptions) -> Self {
+    /// The shell of `core`, which started as `opening` says. `recorder`
+    /// journals the session.
+    pub fn new(
+        proxy: EventLoopProxy<GpuEvent>,
+        mut recorder: Recorder,
+        opening: &Opening,
+        core: Core,
+        options: WindowOptions,
+    ) -> Self {
+        recorder.open(opening, &core);
         Shell {
             proxy,
             options,
             core,
+            recorder,
             window: None,
             egui: None,
             link: Link::default(),
@@ -232,7 +249,10 @@ impl Shell {
             dt,
             touch: self.options.touch || coarse_pointer(),
         };
-        let frame = self.core.frame(input);
+        let frame = self.recorder.frame(&mut self.core, input);
+        if frame.hand_over_log {
+            hand_over_log(&self.core, self.recorder.journal());
+        }
         // Egui knows which places in the program asked for this frame.
         self.frames.drawn(self.core.egui_ctx().repaint_causes().into_iter().map(Cause::from));
         // The browser has the same lines in its test interface.
@@ -269,8 +289,9 @@ impl Shell {
                 self.streak = streak;
                 picture_reaction = (Some(error.clone()), reaction);
             }
-            self.core.picture_ready(job, rendered);
+            self.recorder.picture_ready(&mut self.core, job, rendered);
         }
+        self.recorder.journal().frame_done();
         self.link.after_frame(&drawn);
         let retry = self.carry_out(reaction, drawn.err(), window, event_loop);
         let retry = self.carry_out(picture_reaction.1, picture_reaction.0, window, event_loop) || retry;
@@ -304,6 +325,16 @@ impl Shell {
         window: &Arc<Window>,
         event_loop: &ActiveEventLoop,
     ) -> bool {
+        let message = || error.as_ref().map_or_else(String::new, ToString::to_string);
+        let fault = match reaction {
+            Reaction::Rest | Reaction::DrawAgain => None,
+            Reaction::Report => error.as_ref().map(|_| GpuFault::Refused { message: message() }),
+            Reaction::Lighten | Reaction::TellOutOfMemory => Some(GpuFault::OutOfMemory { message: message() }),
+            Reaction::Reconnect => Some(GpuFault::Lost { message: message() }),
+        };
+        if let Some(fault) = fault {
+            self.recorder.journal().emit(Event::Gpu { fault });
+        }
         match reaction {
             Reaction::Rest | Reaction::DrawAgain => {}
             Reaction::Report => {
@@ -316,9 +347,9 @@ impl Shell {
                     drawing.pictures.clear(&mut drawing.renderer);
                     lighten(gpu, &mut drawing.renderer);
                 }
-                self.core.lighten();
+                self.recorder.lighten(&mut self.core);
             }
-            Reaction::TellOutOfMemory => self.core.tell_out_of_memory(),
+            Reaction::TellOutOfMemory => self.recorder.tell_out_of_memory(&mut self.core),
             Reaction::Reconnect => {
                 // Everything on the GPU goes with it. Egui-winit and the
                 // core stay; the core learns of the new GPU when it is there.
@@ -341,6 +372,7 @@ impl Shell {
                 connect(self.proxy.clone(), window.clone(), event_loop.owned_display_handle(), self.options.backend);
             }
             Link::GaveUp => {
+                self.recorder.journal().emit(Event::Gpu { fault: GpuFault::GaveUp });
                 crate::report_fatal(text::graphics_gone());
                 event_loop.exit();
             }
@@ -357,7 +389,7 @@ impl Shell {
             return;
         }
         let replacing = self.egui.is_some();
-        let drawing = Drawing::new(&mut self.core, &gpu, surface.format(), graphics, replacing);
+        let drawing = Drawing::new(&mut self.recorder, &mut self.core, &gpu, surface.format(), graphics, replacing);
         if !replacing {
             self.egui = Some(new_egui_state(self.core.egui_ctx(), window));
         }
@@ -373,6 +405,37 @@ impl Shell {
         crate::web::set_status(None);
         self.frames.ask(Cause::Connected);
         window.request_redraw();
+    }
+}
+
+impl Shell {
+    /// Keeps the plane in work now, and writes the journal out: the window
+    /// closes, or the page hides and may never come back.
+    fn keep_now(&mut self) {
+        self.recorder.keep_now(&mut self.core);
+        self.recorder.journal().flush();
+    }
+}
+
+/// The player asked in the panel "Session log" for the log of `core`, which
+/// `journal` writes: natively its folder opens in the file manager, in the
+/// browser it downloads.
+fn hand_over_log(core: &Core, journal: &crate::journal::Journal) {
+    let handed = match core.session_log() {
+        crate::journal::SessionLog::Off => Ok(()),
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::journal::SessionLog::Folder { folder } => {
+            journal.flush();
+            crate::storage::folder::SharedFolder::at(folder.into()).show()
+        }
+        #[cfg(target_arch = "wasm32")]
+        crate::journal::SessionLog::Browser => crate::journal::browser::download(journal),
+        // A log of the other platform never reaches this one.
+        #[allow(unreachable_patterns)]
+        _ => Ok(()),
+    };
+    if let Err(error) = handed {
+        crate::report(&format!("cannot hand over the session log: {error}"));
     }
 }
 
@@ -462,7 +525,8 @@ impl ApplicationHandler<GpuEvent> for Shell {
             }
         };
         self.window = Some(window.clone());
-        self.core.attach_storage(platform_storage(&window), self.options.keep_work);
+        let (store, files, place) = platform_storage(&window);
+        self.recorder.attach_storage(&mut self.core, store, files, place, seed(), self.options.keep_work);
         // WebGL loses its context with a driver reset, and gets it back.
         // Both reach the window as events, the loss before the context can
         // come back (winit hands an event sent from the page's own code
@@ -482,6 +546,7 @@ impl ApplicationHandler<GpuEvent> for Shell {
                 send(|| GpuEvent::ContextRestored),
             );
             crate::web::offer_lose_device(send(|| GpuEvent::LoseDevice));
+            crate::web::offer_session_log(self.recorder.journal().clone());
         }
         connect(self.proxy.clone(), window, event_loop.owned_display_handle(), self.options.backend);
     }
@@ -491,19 +556,25 @@ impl ApplicationHandler<GpuEvent> for Shell {
         match event {
             GpuEvent::Connected(connected) => match *connected {
                 Ok(connection) => self.connected(connection, &window),
-                Err(error) => match self.link.failed() {
-                    Some(reconnects) if reconnects.after_a_loss() => {
-                        crate::report(&error.to_string());
-                        crate::report_fatal(text::graphics_gone());
-                        event_loop.exit();
+                Err(error) => {
+                    let failed = self.link.failed();
+                    if failed.is_some() {
+                        self.recorder.journal().emit(Event::Gpu { fault: GpuFault::GaveUp });
                     }
-                    Some(_) => {
-                        crate::report_fatal(&text::no_graphics(&error.to_string()));
-                        event_loop.exit();
+                    match failed {
+                        Some(reconnects) if reconnects.after_a_loss() => {
+                            crate::report(&error.to_string());
+                            crate::report_fatal(text::graphics_gone());
+                            event_loop.exit();
+                        }
+                        Some(_) => {
+                            crate::report_fatal(&text::no_graphics(&error.to_string()));
+                            event_loop.exit();
+                        }
+                        // A connection the window no longer waits for.
+                        None => {}
                     }
-                    // A connection the window no longer waits for.
-                    None => {}
-                },
+                }
             },
             // Everything on the GPU goes at once: WebGL ignores deletes
             // while the context is lost, and warns of each one after it is
@@ -530,12 +601,12 @@ impl ApplicationHandler<GpuEvent> for Shell {
     /// The browser keeps the page for its back button: it may never come
     /// back.
     fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
-        self.core.keep_now();
+        self.keep_now();
     }
 
     /// The page is left, or the window closed.
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
-        self.core.keep_now();
+        self.keep_now();
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _window: WindowId, event: WindowEvent) {
@@ -581,17 +652,17 @@ impl ApplicationHandler<GpuEvent> for Shell {
         }
         match event {
             WindowEvent::CloseRequested => {
-                self.core.keep_now();
+                self.keep_now();
                 event_loop.exit();
             }
             // A hidden page may be ended without another frame, as a phone
             // does with a tab in the background.
-            WindowEvent::Occluded(true) => self.core.keep_now(),
+            WindowEvent::Occluded(true) => self.keep_now(),
             #[cfg(not(target_arch = "wasm32"))]
             WindowEvent::DroppedFile(path) => {
                 let file_name = path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
                 let text = crate::storage::folder::read_file(&path);
-                self.core.open_file(crate::storage::Picked { file_name, text });
+                self.recorder.open_file(&mut self.core, crate::storage::Picked { file_name, text });
                 self.frames.ask(Cause::Event(event_name(&WindowEvent::DroppedFile(path))));
                 window.request_redraw();
             }
@@ -610,10 +681,9 @@ impl ApplicationHandler<GpuEvent> for Shell {
 /// in the browser. A system without a data folder gets a store that says
 /// so whenever it is used.
 #[cfg(not(target_arch = "wasm32"))]
-fn platform_storage(_window: &Arc<Window>) -> Storage {
+fn platform_storage(_window: &Arc<Window>) -> (Box<dyn Store>, Box<dyn Files>, Place) {
+    use crate::storage::MemoryStore;
     use crate::storage::folder::{FolderStore, SharedFolder};
-    use crate::storage::text::Place;
-    use crate::storage::{Library, MemoryStore, Store};
     let (store, place): (Box<dyn Store>, Place) = match FolderStore::platform() {
         Ok(store) => {
             let place = Place::Folder(store.root().display().to_string());
@@ -624,20 +694,17 @@ fn platform_storage(_window: &Arc<Window>) -> Storage {
     // Without a documents folder, the folder of plane files is where the
     // program was started.
     let shared = SharedFolder::platform().unwrap_or_else(|| SharedFolder::at("Paperplane".into()));
-    Storage { library: Library::new(store, seed()), files: Box::new(shared), place }
+    (store, Box::new(shared), place)
 }
 
 /// In the browser a picked file is read after the frame that opened the
 /// picker; reading it wakes the window.
 #[cfg(target_arch = "wasm32")]
-fn platform_storage(window: &Arc<Window>) -> Storage {
-    use crate::storage::Library;
+fn platform_storage(window: &Arc<Window>) -> (Box<dyn Store>, Box<dyn Files>, Place) {
     use crate::storage::browser::{BrowserFiles, BrowserStore};
-    use crate::storage::text::Place;
     let wake = Arc::clone(window);
     let files = BrowserFiles::new(move || wake.request_redraw());
-    let library = Library::new(Box::new(BrowserStore::platform()), seed());
-    Storage { library, files: Box::new(files), place: Place::Browser }
+    (Box::new(BrowserStore::platform()), Box::new(files), Place::Browser)
 }
 
 /// A seed for the ids of new saved planes (D51), from the system's random

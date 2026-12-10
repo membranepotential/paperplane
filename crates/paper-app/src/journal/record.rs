@@ -4,10 +4,10 @@
 //! The core itself stays without a journal (D4). With the journal off each
 //! call is the core's call and one branch.
 
-use super::event::{Event, GpuFault, ShelfAction};
+use super::event::{Event, GpuFault};
 use super::feed::{Feed, Opening, PictureOutcome, PlaceRecord};
 use super::tape::{PickedRecord, TapedFiles, TapedStore};
-use super::{Journal, Observer};
+use super::{Journal, Noted, Observer};
 use crate::core::{Core, FrameInput, FrameOutput, Storage};
 use crate::graphics::Graphics;
 use crate::pictures::{PictureJob, Rendered};
@@ -46,9 +46,28 @@ impl Recorder {
         self.journal.frame(&input);
         self.observer.before(&self.journal, core, &input);
         let output = core.frame(input);
+        // What the screens noted comes first: the undo before the steps it
+        // took away, the line before the fold made of it.
+        for noted in &output.noted {
+            self.write(core, noted.clone());
+        }
         self.observer.after(&self.journal, core);
-        self.journal.frame_done();
         output
+    }
+
+    /// Writes what a screen noted.
+    fn write(&self, core: &Core, noted: Noted) {
+        let event = match noted {
+            Noted::FoldUndone => Event::FoldUndone,
+            Noted::FoldRedone => Event::FoldRedone,
+            Noted::LineOffered { at_step, steps, moves } => Event::LineOffered { at_step, steps, moves },
+            Noted::MoveChosen { how } => Event::MoveChosen { how },
+            Noted::FoldRefused(refused) => return self.journal.refused(core.app().plane.program(), refused),
+            Noted::ShapeRefused { control, reason } => Event::ShapeRefused { control, reason },
+            Noted::Shelf(action) => Event::Shelf { action },
+            Noted::Answered { dialog, answer } => Event::Answered { dialog: dialog.to_owned(), answer },
+        };
+        self.journal.emit(event);
     }
 
     /// `Core::picture_ready`.
@@ -92,9 +111,6 @@ impl Recorder {
     /// `Core::open_file`: a file dropped onto the window.
     pub fn open_file(&mut self, core: &mut Core, picked: Picked) {
         self.journal.feed(|| Feed::OpenFile { picked: PickedRecord::from(&picked) });
-        if self.journal.is_on() {
-            self.journal.emit(Event::Shelf { action: ShelfAction::OpenFile { name: picked.file_name.clone() } });
-        }
         core.open_file(picked);
     }
 

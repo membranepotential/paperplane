@@ -123,54 +123,39 @@ Windows: `%LOCALAPPDATA%\Paperplane\sessions`; macOS: `~/Library/Logs/Paperplane
 
 ## Words
 
-The player reads "session log". Proposed texts for part 2:
+The player reads "session log". The texts are in `journal/text.rs`:
 
 | Where | Text |
 |---|---|
-| Menu | "Session log" |
-| About panel, natively | "Session log: {folder}" with "Show the folder" |
-| About panel, browser | "Session log: kept in this tab" with "Download the session log" |
-| About panel, off | "Session log: off" |
+| Menu | "Session log", only while a log is kept |
+| Its panel | Where the log is ("This session is written to {folder} on this computer." or "... kept in this browser tab, until the tab closes. Nothing is sent anywhere."), what it holds, how to switch it off, and "Show the folder" or "Download the session log" |
+| About panel | The first sentence of the panel and "See the menu, "Session log"."; no line while the log is off |
+| Notice strip, first native session | "Paperplane keeps a log of this session on this computer. The menu says where." with "More", which opens the panel; it goes after 20 s. The browser shows no notice: its log stays in the tab. |
 
-## Part 2
+## How the shells use it
 
-Part 1 built the journal and its tests; no session writes one yet. Part 2 wires the shells and the screens. Each item names the file, the place and the change.
+Built in part 2 (2026-12-10). Where to find and read a log: [session-log.md](session-log.md).
 
-**The shells.**
+**The shells.** `lib.rs` opens the journal before the window: natively `Mode::native` from `--journal` and `PAPERPLANE_JOURNAL` (an unknown value is reported and the log is off), then `folder::open`; in the browser `Mode::browser` from `?journal=`, then `browser::open`. It installs the `log` bridge, gives the panic hook a clone of the journal (`Journal::panicked`, then the flush), and writes the mode into the `Opening`, which the reader commands and the panel use. `cli.rs` builds that `Opening` from the options (`Options::opening`), so the opening the journal writes and the core that starts cannot differ. The window (`window.rs`) holds a `Recorder` beside the `Core` and makes every call into the core through it, journals GPU faults (`gpu`: refused, out of memory, lost, gave up), calls `Journal::frame_done` after the frame is drawn (so a slow frame counts the drawing), and flushes the journal wherever it keeps the plane in work: close, hide, suspend, exit. The browser keeps the plane in work and flushes the ring when the page hides, so a reload keeps both. `web.rs` adds `sessionLog()` to the test interface.
 
-1. `src/cli.rs`
-   - `Options`: a field `journal: Option<journal::Mode>`, read from `--journal off|events|full` with `Mode::parse`; the help text names `PAPERPLANE_JOURNAL`.
-   - `Options::start` (line 222): build a `journal::feed::Opening` from `plane`, `step` and `sheet` (`Start::Gallery` when neither plane nor step is given, else `Start::Plane` with `OpeningPlane::Gallery { id }` or `OpeningPlane::File { name, text }`) and return `opening.core()` together with the opening, so that the opening the journal writes and the core that starts cannot differ. Restoring (`App::start`) keeps its path; the opening is then `Start::Gallery`.
-   - The reader's flags: `--journal-summary <session folder or file>` prints `journal::summary::summary`; `--journal-pictures <session> --out <folder> [--at throws|<frame>|<HH:MM[:SS]>]...` calls `journal::replay::pictures`. `latest` stands for the newest session.
-2. `src/lib.rs`, `run` (line 39) and `report_panics` (line 102)
-   - Before the window: `let mode = Mode::native(options.journal, std::env::var("PAPERPLANE_JOURNAL").ok().as_deref())?;` then `journal::folder::open(mode, &journal::folder::sessions_folder(std::env::var_os)?)`; a failure writes one line to stderr and goes on with `Journal::off()`.
-   - `journal::logger::install(journal.clone())`.
-   - The panic hook holds a clone of the journal and calls `journal.panicked(message, place)` before its own report.
-   - The `--screenshot` path journals nothing.
-3. `src/window.rs`
-   - The window's state holds a `journal::Recorder` beside the `Core`. Every call into the core goes through it: `Drawing::new` (lines 102, 104: `set_graphics`, `gpu_replaced`) takes `&mut Recorder`; line 235 `recorder.frame`; 272 `recorder.picture_ready`; 319 `recorder.lighten`; 321 `recorder.tell_out_of_memory`; 534, 539, 585, 590 `recorder.keep_now` followed by `journal.flush()`; 595 `recorder.open_file`.
-   - Line 466: `platform_storage` (lines 614 and 634) returns the store, the files and the place instead of a finished `Storage`; the window calls `recorder.attach_storage(core, store, files, place, seed(), restore)`. `Library::new` then has one caller, inside the recorder.
-   - The opening from `cli.rs` goes to `recorder.open` before the first frame.
-   - The match on `Reaction` (around line 315) emits `Event::Gpu { fault }`: `OutOfMemory`, `Lost`, `Refused`, `SurfaceLost`, `GaveUp`, with the GPU's message.
-   - `Journal::frame_done` runs after the frame is presented, not after `Core::frame`, so that a slow frame counts the drawing too: the recorder gets a method `frame_drawn` and `frame` stops calling `frame_done`.
-   - At the end of the event loop: `journal.flush()`.
-4. `src/web.rs`
-   - At the start: `Mode::browser(<the URL parameter "journal">)`, `journal::browser::open(mode)`, `logger::install`, the panic hook as natively.
-   - `pagehide` and `visibilitychange` to hidden: `journal.flush()` (where the window already calls `keep_now`).
-   - The browser test interface gets `sessionLog()`, which returns `journal.whole()`, so that `web-tests/` can check the browser sink.
+**What only a screen knows.** A screen calls `journal::note::note(ctx, Noted)`, which puts the note in egui's memory for this frame; `Core::frame` returns the notes in `FrameOutput::noted`, and `Recorder::frame` writes them before the observer looks at the frame. So the core and the screens hold no journal (D4), and a screen cannot make a `ThrowNumber`: the throws of a series are derived from the throw screen's `Told::series_throws`, which tells the values really thrown (with the arm's error) and each landing.
 
-**The core and the screens.** The core stays without a journal (D4). What only a screen knows it returns as data: `FrameOutput` gets a field `noted: Vec<journal::Noted>`, a new enum in `journal/` with `Noted::Event(Event)` for every kind but `thrown` and `landed`, and `Noted::SeriesThrow { params, landing }`, which the recorder turns into `Journal::thrown` and `Journal::landed`, so that no screen can make a `ThrowNumber`. `Recorder::frame` emits them after the frame.
+| Noted | Where | Event |
+|---|---|---|
+| `LineOffered` | `fold_stage/folding.rs`, once per new line (draft, kind or mirror changed), not while the pointer is down | `line_offered`: the step it follows, the steps it asks for, and each move of the list "What the line does" with the reason it is grey and the engine's error |
+| `MoveChosen` | the same, when the player picks another move | `move_chosen` |
+| `FoldRefused` | the same, when the proposal is refused | `fold_refused`: the step, the sentence, the engine's error (such as `PassesThrough`, `NoSpine`), the pointer's place on the sheet, and the kept file `planes/NNNN-refused.ron` with the steps before it and the refused steps |
+| `ShapeRefused` | `fold_stage/shaping.rs`, once per control | `shape_refused` |
+| `FoldUndone`, `FoldRedone` | `fold_stage/mod.rs` | `fold_undone`, `fold_redone` |
+| `Shelf` | `core/saving.rs` | `shelf`: save, save as a copy, to a file, rename, duplicate, delete, choose a file, open a file |
+| `Answered` | the four dialogs (`delete-plane`, `rename-plane`, `replace-plane`, `fold-discard`) | `answered` |
 
-5. `src/core.rs`
-   - `FrameOutput.noted`, filled from what the screens return.
-   - The menu (around line 779, `app-menu`): an entry "Session log" (`menu-session-log`). Natively it opens the sessions folder; in the browser it downloads the session (`journal::browser::download`). The core returns the wish as a shell request in `FrameOutput.platform`, like opening the plane folder; the core gets the folder's name through a new `Core::set_session_log(Option<String>)` for the About panel.
-   - The About panel: the line from "Words" below.
-6. `src/core/saving.rs`: "Save", "Save as a copy" and "Save to a file" note `Shelf { action: Save | SaveAsCopy | SaveToFile }` when the player asks, whatever the outcome; the outcome follows as `saved_as` (derived) or as a notice.
-7. `src/fold_stage/mod.rs`, `undo` (line 603) and `redo` (609): note `FoldUndone` and `FoldRedone`. The derived `folds_removed` or `fold_made` follow in the same frame.
-8. `src/fold_stage/folding.rs` and `propose.rs`: when the reason card first shows a refusal (`reason_card`, line 943; `propose::refusal`, line 473), note `FoldRefused { step, reason, at }` with the sentence of `fold_stage::text::refused_fold` and the pointer's place; once per refusal, not per frame (the screen keeps the last refusal it noted). `settle.rs` (`refused`, line 210) the same for a refused shape.
-9. `src/throw_stage/mod.rs`, `series` (line 1204): every throw of a series notes `Noted::SeriesThrow` with its `ThrowParams` and the landing. Today the observer sees the series' start and end only.
-10. `src/gallery/mod.rs`: rename, duplicate, delete and "Open a file" note `Shelf { action }` with the plane's id; every dialog notes `Answered { dialog, answer }` with the dialog's test name.
-11. `src/storage/`: nothing more; part 1 made `folder::write_atomically` and `browser::download` visible to the crate.
-12. `src/random_play/`: nothing; it journals nothing (D65).
+**Deviations from the plan.** The plan had a generic `Noted::Event(Event)`; the typed variants above are narrower and cannot carry a derived event by mistake. The menu entry opens a panel (where, what, how to switch it off, and the button) instead of acting at once, because the player should read where the log is before a folder opens or a file downloads. The browser shows no first notice. The random player now journals into memory for the replay check below; it still writes no files.
 
-**Tests of part 2.** `web-tests/`: one test with `?journal=full` that folds, reloads, and checks that `sessionLog()` still holds the events from before the reload. `tests/shell.rs`: `--journal off` writes no folder (into a temporary `XDG_STATE_HOME`). A test of each noted event through its screen.
+**The checks.**
+
+- `tests/journal_window.rs` starts the real binary in a virtual X display (`xvfb-run`, `xdotool`, `python-xlib`; skipped without them) with `--journal full` and its state and data folders in a temporary folder, closes it as a window manager does (`WM_DELETE_WINDOW`), and reads the session folder: the `session` event first, the adapter, the window's size, the opening and `keep_now` in the input record, and no cut line. A second run with `--journal off` writes no state folder.
+- `web-tests/tests/session-log.spec.ts` (WebGPU, WebGL2, phone): the ring fills, survives a reload with both page loads in one log, `sessionLog()` returns it, the download from the menu entry reads back with the program's reader (`paperplaneReadSessionLog`, the reader of `--journal-summary`), and `?journal=full` records the input.
+- `fold_stage/tests/journaled.rs`: a refused outside reverse fold is journaled with the grey moves, the chosen move, the sentence, `PassesThrough` and a kept program that `paper_fold::fold` refuses again with the same error.
+- `tests/journal_throw.rs`: a kept throw, given to `paper-cli` with the options of its `thrown` event, lands where the result card said (6.700 m in 1.402 s both).
+- `random_play::replay_check`: every standing run of the random player (seeds 0 to 17, 40 actions) is journaled into memory, replayed into a fresh core, and compared: every event but the clock (so every throw with its values and its landing), the kept files, and the state at the end. An ignored test runs longer (`PAPERPLANE_RANDOM_SEEDS`, `PAPERPLANE_RANDOM_LENGTH`; 60 seeds of 150 actions found no difference).

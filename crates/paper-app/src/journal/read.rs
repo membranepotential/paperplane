@@ -21,6 +21,35 @@ pub struct Session {
     pub cut: Vec<Part>,
 }
 
+/// A moment a reader asks a picture of (`paperplane --journal-pictures
+/// --at`), which a replay finds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Moment {
+    /// `throws`: the end of every throw, the frame of each `landed` event.
+    ThrowEnds,
+    /// A frame by its number.
+    Frame(u64),
+    /// The frame at a time of day on the player's clock, such as "14:30:12"
+    /// or "14:30".
+    Clock(String),
+}
+
+impl Moment {
+    /// `throws`, a frame number, or a time of day with two digits a part.
+    pub fn parse(text: &str) -> Option<Moment> {
+        let clock = |text: &str| {
+            let parts: Vec<&str> = text.split(':').collect();
+            (2..=3).contains(&parts.len())
+                && parts.iter().all(|part| part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_digit()))
+        };
+        match text {
+            "throws" => Some(Moment::ThrowEnds),
+            text if clock(text) => Some(Moment::Clock(text.to_owned())),
+            text => text.parse().ok().map(Moment::Frame),
+        }
+    }
+}
+
 /// Why a session could not be read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ReadSessionError {

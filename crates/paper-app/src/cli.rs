@@ -4,8 +4,12 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use crate::core::Core;
-use crate::plane::{Origin, Plane};
-use crate::state::{App, KeepWork, Step};
+use crate::journal::event::Screen;
+use crate::journal::feed::{OpeningPlane, Start};
+use crate::journal::read::Moment;
+use crate::journal::{Mode, Opening};
+use crate::plane::Origin;
+use crate::state::{KeepWork, Step};
 use crate::ui::text;
 
 /// What `paperplane --help` prints. The README repeats it; a test keeps the two equal.
@@ -25,7 +29,17 @@ Options:
   --touch                  Use the sizes for touch screens from the start.
   --sheet                  Open the sheet of the narrow layout in a screenshot.
   --frame-causes           Print for each frame the window draws who asked for it.
+  --journal <mode>         Keep a session log: off, events or full. Default: full, or what
+                           the variable PAPERPLANE_JOURNAL says.
   --help                   Print this help and exit.
+
+Reading a session log (<session> is `latest`, a session's folder, or a file the browser saved):
+  --journal-summary <session>
+                           Print the session as a numbered timeline and exit.
+  --journal-pictures <session> --out <folder> --at <moment> [--at <moment> ...]
+                           Replay the session and save a picture of each moment: `throws`
+                           (the end of every throw), a frame number, or a time of day
+                           such as 14:30 or 14:30:12.
 ";
 
 /// The longest side of a window, in points, and of a screenshot, in pixels.
@@ -40,6 +54,23 @@ pub enum Command {
     Help,
     /// List the built-in planes.
     Planes,
+    /// Print a session log as a timeline.
+    JournalSummary(SessionArg),
+    /// Replay a session log and save pictures of moments of it.
+    JournalPictures {
+        session: SessionArg,
+        out: PathBuf,
+        at: Vec<Moment>,
+    },
+}
+
+/// A session log named on the command line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionArg {
+    /// The newest session in the sessions folder.
+    Latest,
+    /// A session's folder, or the file the browser saved.
+    Path(PathBuf),
 }
 
 /// The plane to start with. The last of `--plane` and `--program` wins.
@@ -63,6 +94,8 @@ pub struct Options {
     pub sheet: bool,
     /// Print for each frame the window draws who asked for it.
     pub frame_causes: bool,
+    /// `--journal`: `None` leaves the choice to the variable and the default.
+    pub journal: Option<Mode>,
 }
 
 impl Default for Options {
@@ -76,6 +109,7 @@ impl Default for Options {
             touch: false,
             sheet: false,
             frame_causes: false,
+            journal: None,
         }
     }
 }
@@ -102,10 +136,23 @@ pub enum CliError {
 /// The program as the options open it, and what is wrong with its plane.
 #[derive(Debug)]
 pub struct Started {
+    /// How it started, for the session journal.
+    pub opening: Opening,
     pub core: Core,
     /// Why the plane cannot be read, folded or shaped. The interface shows
     /// it too; `--screenshot` prints it and fails.
     pub problem: Option<String>,
+}
+
+impl Started {
+    /// The program as `opening` starts it. An opening the command line
+    /// made always names a plane and a step that exist.
+    pub fn new(opening: Opening) -> Started {
+        let core = opening.core().expect("the command line names only planes and steps that exist");
+        let app = core.app();
+        let problem = text::plane_problem(&app.plane, |step| app.fold.row_of_step(step));
+        Started { opening, core, problem }
+    }
 }
 
 /// `paperplane --planes`: one built-in plane per line.
@@ -130,6 +177,11 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, CliErr
                 options.screenshot = Some(path("--screenshot")?);
                 continue;
             }
+            "--journal-summary" => return Ok(Command::JournalSummary(session_arg(path("--journal-summary")?))),
+            "--journal-pictures" => {
+                let session = session_arg(path("--journal-pictures")?);
+                return journal_pictures(session, args);
+            }
             _ => {}
         }
         let mut value = |option: &'static str| {
@@ -138,6 +190,14 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, CliErr
         match arg.as_str() {
             "--help" | "-h" => return Ok(Command::Help),
             "--planes" => return Ok(Command::Planes),
+            "--journal" => {
+                let name = value("--journal")?;
+                options.journal = Some(Mode::parse(&name).map_err(|_| CliError::BadValue {
+                    option: "--journal",
+                    value: name,
+                    expected: "off, events or full",
+                })?);
+            }
             "--step" => {
                 let name = value("--step")?;
                 options.step = Some(Step::from_name(&name).ok_or(CliError::BadValue {
@@ -193,6 +253,39 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, CliErr
     Ok(Command::Run(options))
 }
 
+/// `latest`, or a path.
+fn session_arg(path: PathBuf) -> SessionArg {
+    if path.as_os_str() == "latest" { SessionArg::Latest } else { SessionArg::Path(path) }
+}
+
+/// The rest of `--journal-pictures <session>`: `--out <folder>` once and
+/// `--at <moment>` at least once.
+fn journal_pictures(session: SessionArg, args: impl Iterator<Item = OsString>) -> Result<Command, CliError> {
+    let (mut out, mut at) = (None, Vec::new());
+    let mut args = args;
+    while let Some(arg) = args.next() {
+        let arg = arg.into_string().map_err(CliError::NotText)?;
+        match arg.as_str() {
+            "--out" => out = Some(PathBuf::from(args.next().ok_or(CliError::MissingValue("--out"))?)),
+            "--at" => {
+                let text =
+                    args.next().ok_or(CliError::MissingValue("--at"))?.into_string().map_err(CliError::NotText)?;
+                at.push(Moment::parse(&text).ok_or(CliError::BadValue {
+                    option: "--at",
+                    value: text,
+                    expected: "throws, a frame number, or a time of day such as 14:30 or 14:30:12",
+                })?);
+            }
+            _ => return Err(CliError::Unknown(arg)),
+        }
+    }
+    let out = out.ok_or(CliError::MissingValue("--out"))?;
+    if at.is_empty() {
+        return Err(CliError::MissingValue("--at"));
+    }
+    Ok(Command::JournalPictures { session, out, at })
+}
+
 impl Options {
     /// Whether the program starts as the player left it: with the plane in
     /// work as it was kept, which it keeps from then on (D52). Not after a
@@ -201,35 +294,39 @@ impl Options {
         if self.step.is_none() && self.plane.is_none() { KeepWork::Restore } else { KeepWork::Never }
     }
 
-    /// The program in the state the options ask for: the plane gallery, or
-    /// a step if the options name a step or a plane. A plane that cannot be
-    /// thrown opens in the Shape step instead of the Throw step.
-    pub fn start(&self) -> Result<Started, CliError> {
-        let app = if self.keep_work() == KeepWork::Restore {
-            App::start()
+    /// How the options start the program: the plane gallery, or a step if
+    /// the options name a step or a plane. A plane that cannot be thrown
+    /// opens in the Shape step instead of the Throw step. Without a session
+    /// log; the caller sets it.
+    pub fn opening(&self) -> Result<Opening, CliError> {
+        let start = if self.keep_work() == KeepWork::Restore {
+            Start::Gallery
         } else {
-            let mut app = match &self.plane {
-                Some(StartPlane::BuiltIn(origin)) => App::new(*origin),
-                Some(StartPlane::File(path)) => App::with_plane(read_program(path)?),
-                None => App::start(),
+            let plane = match &self.plane {
+                Some(StartPlane::BuiltIn(origin)) => OpeningPlane::Gallery { id: origin.id().to_owned() },
+                Some(StartPlane::File(path)) => {
+                    let (name, text) = read_program(path)?;
+                    OpeningPlane::File { name, text }
+                }
+                None => OpeningPlane::Gallery { id: Origin::Preset(paper_fold::Preset::ClassicDart).id().to_owned() },
             };
-            if app.go_to(self.step.unwrap_or(Step::Fold)).is_err() {
-                let _ = app.go_to(Step::Shape);
-            }
-            app
+            Start::Plane { plane, step: Screen::of(Some(self.step.unwrap_or(Step::Fold))) }
         };
-        let problem = text::plane_problem(&app.plane, |step| app.fold.row_of_step(step));
-        let mut core = Core::new(app);
-        core.set_sheet_open(self.sheet);
-        Ok(Started { core, problem })
+        Ok(Opening { start, sheet_open: self.sheet, ..Opening::classic_dart() })
+    }
+
+    /// The program in the state the options ask for, see [`Options::opening`].
+    pub fn start(&self) -> Result<Started, CliError> {
+        Ok(Started::new(self.opening()?))
     }
 }
 
-fn read_program(path: &Path) -> Result<Plane, CliError> {
+/// The name and the text of the fold program file at `path`.
+fn read_program(path: &Path) -> Result<(String, String), CliError> {
     let text = std::fs::read_to_string(path)
         .map_err(|error| CliError::Unreadable { path: path.display().to_string(), error: error.to_string() })?;
     let name = path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
-    Ok(Plane::from_file(name, &text))
+    Ok((name, text))
 }
 
 #[cfg(test)]
@@ -254,6 +351,7 @@ mod tests {
             touch: true,
             sheet: true,
             frame_causes: true,
+            journal: None,
         };
         assert_eq!(command, Ok(Command::Run(expected)));
         assert_eq!(parse(args("")), Ok(Command::Run(Options::default())));
@@ -340,6 +438,26 @@ mod tests {
         assert_eq!(parse(["--step".into(), odd.clone()]), Err(CliError::NotText(odd.clone())));
         let Ok(Command::Run(options)) = parse(["--program".into(), odd.clone()]) else { panic!("a path parses") };
         assert_eq!(options.plane, Some(StartPlane::File(PathBuf::from(odd))));
+    }
+
+    #[test]
+    fn a_session_log_is_named_for_reading_and_its_moments_too() {
+        assert_eq!(parse(args("--journal events")).map(|_| ()), Ok(()));
+        let Ok(Command::Run(options)) = parse(args("--journal off")) else { panic!() };
+        assert_eq!(options.journal, Some(Mode::Off));
+        assert!(matches!(parse(args("--journal some")), Err(CliError::BadValue { option: "--journal", .. })));
+        assert_eq!(parse(args("--journal-summary latest")), Ok(Command::JournalSummary(SessionArg::Latest)));
+        let pictures = parse(args("--journal-pictures s/2026 --out pics --at throws --at 412 --at 14:30:12"));
+        let at = vec![Moment::ThrowEnds, Moment::Frame(412), Moment::Clock("14:30:12".into())];
+        let expected = Command::JournalPictures { session: SessionArg::Path("s/2026".into()), out: "pics".into(), at };
+        assert_eq!(pictures, Ok(expected));
+        assert_eq!(parse(args("--journal-pictures latest --at throws")), Err(CliError::MissingValue("--out")));
+        assert_eq!(parse(args("--journal-pictures latest --out p")), Err(CliError::MissingValue("--at")));
+        assert!(parse(args("--journal-pictures latest --out p --at 1430")).is_ok(), "a frame number");
+        assert!(matches!(
+            parse(args("--journal-pictures latest --out p --at 14:3")),
+            Err(CliError::BadValue { option: "--at", .. })
+        ));
     }
 
     /// The README lists the same options as `--help`.

@@ -136,7 +136,7 @@ fn twenty_throws_on_a_desktop() {
     let throws: Vec<SeriesThrow> = (0..SERIES_THROWS)
         .map(|index| {
             let flown = player.glide(2.0 + 0.07 * index as f64);
-            SeriesThrow { path: flown.path(SERIES_LINE_POINTS), ending: flown.ending(), report: flown.report().clone() }
+            SeriesThrow::of(&flown, flown.path(SERIES_LINE_POINTS))
         })
         .collect();
     for throw in &throws {

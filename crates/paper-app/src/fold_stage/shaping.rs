@@ -297,8 +297,19 @@ pub fn show(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &mut FoldState
         _ => shaped(ui, frame, state, plane),
     };
     if let Some(command) = command {
+        let before = state.refused.as_ref().map(|refusal| refusal.control);
         state.apply(plane, command);
         output.animating = true;
+        // A slider held past what works is refused in every frame: the
+        // journal hears of it once per control.
+        if let Some(refusal) = state.refused.as_ref().filter(|refusal| Some(refusal.control) != before) {
+            let control = match refusal.control {
+                ShapeControl::Hinge(step) => format!("hinge of step {}", state.row_of_step(step)),
+                ShapeControl::Bend(bend) => format!("bend {}", bend + 1),
+            };
+            let reason = text::shape_refusal(&refusal.error, row_of(state));
+            crate::journal::note::note(ui.ctx(), crate::journal::Noted::ShapeRefused { control, reason });
+        }
     }
     output
 }

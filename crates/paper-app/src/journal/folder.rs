@@ -54,6 +54,14 @@ pub fn sessions_folder(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf
     app.map(|app| app.join("sessions"))
 }
 
+/// The newest session's folder under `sessions`, as the file [`LATEST`]
+/// names it, if it is there.
+pub fn latest(sessions: &Path) -> Option<PathBuf> {
+    let name = fs::read_to_string(sessions.join(LATEST)).ok()?;
+    let folder = sessions.join(name.trim());
+    (!name.trim().is_empty() && folder.is_dir()).then_some(folder)
+}
+
 /// Opens the journal of a session that starts now in `mode`: a new folder
 /// under `sessions`, old sessions removed. Returns the journal and the
 /// session's folder.

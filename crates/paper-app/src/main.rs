@@ -18,6 +18,32 @@ fn main() -> std::process::ExitCode {
             print!("{}", cli::planes());
             return ExitCode::SUCCESS;
         }
+        Ok(Command::JournalSummary(session)) => {
+            return match paper_app::journal_summary(&session) {
+                Ok(summary) => {
+                    print!("{summary}");
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("paperplane: {error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        Ok(Command::JournalPictures { session, out, at }) => {
+            return match paper_app::journal_pictures(&session, &out, &at) {
+                Ok(written) => {
+                    for file in written {
+                        println!("{}", file.display());
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("paperplane: {error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         Err(error) => {
             eprintln!("paperplane: {error}\n\n{}", cli::HELP);
             return ExitCode::from(2);

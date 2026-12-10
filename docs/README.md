@@ -9,7 +9,7 @@ The foundation is built (milestone M0). Folding, flight and rendering are next, 
 | Document | Read it for |
 |---|---|
 | [Design decisions](#design-decisions) | The decision records D1 to D37 and D40, each kept with the topic it shapes. A change that departs from a decision updates the decision in the same commit, with reasons. |
-| [architecture/](architecture/README.md) | Language, renderer, crates, data flow, conventions, tests, web build. |
+| [architecture/](architecture/README.md) | Language, renderer, crates, data flow, conventions, tests, web build. The session log: [design](architecture/logging.md), [where it is and how to read it](architecture/session-log.md). |
 | [folding/](folding/README.md) | The plane model: fold steps, rules, layers, thickness, creases, preset planes. How the engine computes it, with the mathematics: [folding/model.md](folding/model.md). |
 | [flight/](flight/README.md) | The physics: mass, air forces, integration, validation. How the model computes a flight, with the mathematics, and what it leaves out: [flight/model.md](flight/model.md). |
 | [rendering/](rendering/README.md) | The look and the renderer. How a frame is made, with the equations: [rendering/model.md](rendering/model.md). |

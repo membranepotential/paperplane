@@ -27,6 +27,14 @@ Back to the [documentation hub](README.md). Report what you find in any form; ev
 
 Over plain `http` from another device a browser offers no WebGPU, so the phone uses WebGL2. That is expected.
 
+## The session log
+
+Paperplane keeps a log of each session on your machine: what you did and what the program answered. Nothing is sent anywhere. The menu entry "Session log" says where it is. How to read one: [architecture/session-log.md](architecture/session-log.md).
+
+- Native program: one folder per session in `~/.local/state/paperplane/sessions/`; "Show the folder" opens it. To point us to a moment, give the time of day ("about 14:30") or what you did ("the third throw"). The newest 30 sessions stay.
+- Browser and phone: the log stays in the tab until you close it. "Download the session log" saves one file; send that file. On a phone the file is in Downloads (Android) or in the Files app (iPhone).
+- Switch it off: start with `--journal off`, or set `PAPERPLANE_JOURNAL=off`.
+
 ## A first round, ten minutes
 
 1. **Gallery.** Click a plane's card. Its page opens with a picture you can turn, five fixed views, its facts and its fold steps. Check here whether a plane looks crooked.

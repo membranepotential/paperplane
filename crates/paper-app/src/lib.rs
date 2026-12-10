@@ -30,19 +30,24 @@ pub mod window;
 use paper_render::BackendChoice;
 use winit::event_loop::EventLoop;
 
-use crate::cli::Options;
+use crate::cli::{Options, Started};
+use crate::journal::{Journal, Recorder, SessionLog};
 use crate::ui::text;
 use crate::window::{GpuEvent, Shell, WindowOptions};
 
 /// Opens the window and runs until it closes. In the browser it returns at
 /// once and the page keeps the program running.
 pub fn run(options: &Options, backend: BackendChoice) -> Result<(), Box<dyn std::error::Error>> {
-    report_panics();
-    let started = options.start()?;
+    let mut opening = options.opening()?;
+    let (journal, log, tell) = open_journal(options.journal);
+    report_panics(journal.clone());
+    journal::logger::install(journal.clone());
+    (opening.log, opening.tell_log) = (log, tell);
+    let started = Started::new(opening);
     if let Some(problem) = &started.problem {
         report(problem);
     }
-    let core = started.core;
+    let Started { opening, core, .. } = started;
     let event_loop = EventLoop::<GpuEvent>::with_user_event().build()?;
     let window = WindowOptions {
         size: options.size.map(f64::from),
@@ -51,11 +56,13 @@ pub fn run(options: &Options, backend: BackendChoice) -> Result<(), Box<dyn std:
         frame_causes: options.frame_causes,
         keep_work: options.keep_work(),
     };
-    let shell = Shell::new(event_loop.create_proxy(), core, window);
+    let shell = Shell::new(event_loop.create_proxy(), Recorder::new(journal.clone()), &opening, core, window);
     #[cfg(not(target_arch = "wasm32"))]
     {
         let mut shell = shell;
-        event_loop.run_app(&mut shell)?;
+        let ran = event_loop.run_app(&mut shell);
+        journal.flush();
+        ran?;
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -63,6 +70,103 @@ pub fn run(options: &Options, backend: BackendChoice) -> Result<(), Box<dyn std:
         event_loop.spawn_app(shell);
     }
     Ok(())
+}
+
+/// The journal of this session natively (D65): in the mode `--journal`,
+/// the variable or the default name, in a new folder of the state folder.
+/// Returns where it is kept, and whether it is the first session log on
+/// this machine, which the notice strip then tells of. A journal that
+/// cannot start is told of on the terminal; the program runs without.
+#[cfg(not(target_arch = "wasm32"))]
+fn open_journal(option: Option<journal::Mode>) -> (Journal, SessionLog, bool) {
+    use journal::{Mode, folder};
+    let off = (Journal::off(), SessionLog::Off, false);
+    let variable = std::env::var(journal::MODE_VARIABLE).ok();
+    let mode = match Mode::native(option, variable.as_deref()) {
+        Ok(mode) => mode,
+        // Who set the variable meant to change the default: no log then.
+        Err(error) => {
+            report(&format!("{error}; no session log is kept"));
+            Mode::Off
+        }
+    };
+    if mode == Mode::Off {
+        return off;
+    }
+    let Some(sessions) = folder::sessions_folder(|name| std::env::var_os(name)) else {
+        report("no session log is kept: the system names no folder for it (HOME is not set)");
+        return off;
+    };
+    let first = !sessions.join(folder::LATEST).exists();
+    match folder::open(mode, &sessions) {
+        Ok((journal, folder)) => (journal, SessionLog::Folder { folder: folder.display().to_string() }, first),
+        Err(error) => {
+            report(&format!("no session log is kept: cannot write to {}: {error}", sessions.display()));
+            off
+        }
+    }
+}
+
+/// The journal of this page: the event log always, the input record with
+/// `?journal=full` (D65). The option of the command line does not exist
+/// here. The notice strip says nothing of it: the log stays in the tab and
+/// goes with it; the menu entry "Session log" and the About panel say so.
+#[cfg(target_arch = "wasm32")]
+fn open_journal(_option: Option<journal::Mode>) -> (Journal, SessionLog, bool) {
+    let mode = journal::Mode::browser(web::url_parameter("journal").as_deref());
+    (journal::browser::open(mode), SessionLog::Browser, false)
+}
+
+/// `paperplane --journal-summary`: the session as a numbered timeline. A
+/// line cut by a crash is left out, and the summary says so.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn journal_summary(session: &cli::SessionArg) -> Result<String, Box<dyn std::error::Error>> {
+    let (path, session) = read_session(session)?;
+    let mut text = format!("Session {}\n", path.display());
+    for part in &session.cut {
+        text.push_str(&format!("(the last line of {part:?} was cut, as by a crash, and is left out)\n"));
+    }
+    text.push_str(&journal::summary::summary(&session.events));
+    Ok(text)
+}
+
+/// `paperplane --journal-pictures`: replays the session and saves a
+/// picture of each moment into `out`. Returns the files written.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn journal_pictures(
+    session: &cli::SessionArg,
+    out: &std::path::Path,
+    at: &[journal::read::Moment],
+) -> Result<Vec<std::path::PathBuf>, Box<dyn std::error::Error>> {
+    let (path, session) = read_session(session)?;
+    if session.feeds.is_empty() {
+        return Err(format!("{} has no input record: it was kept with --journal events", path.display()).into());
+    }
+    let written = journal::replay::pictures(&session, at, out)?;
+    Ok(written.into_iter().map(|(_, file)| file).collect())
+}
+
+/// The session `arg` names: its path and what it holds.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_session(
+    arg: &cli::SessionArg,
+) -> Result<(std::path::PathBuf, journal::read::Session), Box<dyn std::error::Error>> {
+    let path = match arg {
+        cli::SessionArg::Path(path) => path.clone(),
+        cli::SessionArg::Latest => {
+            let sessions = journal::folder::sessions_folder(|name| std::env::var_os(name))
+                .ok_or("the system names no folder for session logs (HOME is not set)")?;
+            journal::folder::latest(&sessions).ok_or_else(|| format!("no session log in {}", sessions.display()))?
+        }
+    };
+    let session = if path.is_dir() {
+        journal::read::folder(&path)?
+    } else {
+        let text =
+            std::fs::read_to_string(&path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+        journal::read::bundle(&text)?
+    };
+    Ok((path, session))
 }
 
 /// Renders one frame as the options describe, without a window, and saves
@@ -99,9 +203,16 @@ fn report_fatal(message: &str) {
 /// in the browser, on the terminal natively. The panic's own text goes
 /// before it to stderr, by Rust's own hook, which also prints a backtrace
 /// when asked; in the browser, where stderr goes nowhere, to the console.
-fn report_panics() {
+/// The journal gets it too, and is written out.
+fn report_panics(journal: Journal) {
     let rust_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        let message = match (info.payload().downcast_ref::<&str>(), info.payload().downcast_ref::<String>()) {
+            (Some(text), _) => (*text).to_owned(),
+            (None, Some(text)) => text.clone(),
+            (None, None) => "a panic without a message".to_owned(),
+        };
+        journal.panicked(message, info.location().map(ToString::to_string));
         rust_hook(info);
         #[cfg(target_arch = "wasm32")]
         report(&info.to_string());

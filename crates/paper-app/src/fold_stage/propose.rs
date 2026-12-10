@@ -357,6 +357,10 @@ pub struct Refusal {
     pub instead: Option<Line2>,
     /// The paper on the moving side of the line.
     pub would_move: Vec<Moved>,
+    /// The steps the engine was asked to make: the step, and its partner
+    /// when the partner is refused. After the program's steps shown, they
+    /// meet the same refusal again, as the journal keeps them.
+    pub asked: Vec<Step>,
 }
 
 /// What [`propose`] is asked.
@@ -399,7 +403,14 @@ pub fn propose(ask: &Ask<'_>) -> Proposal {
     let Some(direction) = ask.direction() else {
         return attempt(ask, Step::Crease(spec)).map(|made| offer(made, Flaps { chosen: FlapRun::top(0), total: 0 }));
     };
-    let total = flaps(ask.packet, &spec).map_err(|error| refusal(ask, Why::Fold(error), ask.packet))?.len().max(1);
+    let total = flaps(ask.packet, &spec)
+        .map_err(|error| {
+            // The line itself is refused: so is a step along it with any flaps.
+            let asked = vec![ask.pick.how.step(spec, direction, FlapChoice::All)];
+            refusal(ask, Why::Fold(error), ask.packet, asked)
+        })?
+        .len()
+        .max(1);
     let step = |run: FlapRun| ask.pick.how.step(spec, direction, run.choice(total));
     if let FlapPick::Run(run) = ask.pick.flaps
         && run.fits(total)
@@ -608,21 +619,25 @@ fn moved(piece: &MovingPiece) -> Moved {
 
 /// Tries one step, with its partner while "Mirror" is on.
 fn attempt(ask: &Ask<'_>, step: Step) -> Result<Made, Box<Refusal>> {
-    let first = preview_step(ask.packet, &step).map_err(|error| refusal(ask, Why::Fold(error), ask.packet))?;
+    let first = preview_step(ask.packet, &step)
+        .map_err(|error| refusal(ask, Why::Fold(error), ask.packet, vec![step.clone()]))?;
     let step = on_the_paper_that_moves(step, &ask.draft, ask.picks, &first.moving);
     let Some(mirror) = ask.mirror else { return Ok(Made { steps: vec![step], previews: vec![first] }) };
     match fold_pair(ask.packet, &mirror, &step) {
         Ok(pair) => match pair.partner {
             None => Ok(Made { steps: vec![step], previews: vec![first] }),
             Some(partner) => {
-                let second = preview_step(&first.after, &partner)
-                    .map_err(|error| refusal(ask, Why::Partner(error), &first.after))?;
+                let second = preview_step(&first.after, &partner).map_err(|error| {
+                    refusal(ask, Why::Partner(error), &first.after, vec![step.clone(), partner.clone()])
+                })?;
                 Ok(Made { steps: vec![step, partner], previews: vec![first, second] })
             }
         },
-        Err(PairError::First(error)) => Err(refusal(ask, Why::Fold(error), ask.packet)),
-        Err(PairError::NoPartner(none)) => Err(refusal(ask, Why::NoPartner(none), ask.packet)),
-        Err(PairError::Partner { error, .. }) => Err(refusal(ask, Why::Partner(error), &first.after)),
+        Err(PairError::First(error)) => Err(refusal(ask, Why::Fold(error), ask.packet, vec![step])),
+        Err(PairError::NoPartner(none)) => Err(refusal(ask, Why::NoPartner(none), ask.packet, vec![step])),
+        Err(PairError::Partner { error, partner }) => {
+            Err(refusal(ask, Why::Partner(error), &first.after, vec![step, *partner]))
+        }
     }
 }
 
@@ -689,7 +704,7 @@ fn place_of(error: &FoldError) -> Option<Location> {
 
 /// A refusal with what the view shows of it. `asked_of` is the packet the
 /// refused step was tried on: for a partner, the packet after the fold.
-fn refusal(ask: &Ask<'_>, why: Why, asked_of: &Packet) -> Box<Refusal> {
+fn refusal(ask: &Ask<'_>, why: Why, asked_of: &Packet, asked: Vec<Step>) -> Box<Refusal> {
     let place = match &why {
         Why::Fold(error) | Why::Partner(error) | Why::NoPartner(NoPartner::Refused(error)) => place_of(error),
         Why::NoPartner(NoPartner::PacketNotSymmetric { at }) => Some(*at),
@@ -707,6 +722,7 @@ fn refusal(ask: &Ask<'_>, why: Why, asked_of: &Packet) -> Box<Refusal> {
         at: place.and_then(|place| place.on_packet(asked_of)),
         instead,
         would_move: line.map_or_else(Vec::new, |line| left_of(ask.picks, &line)),
+        asked,
     })
 }
 

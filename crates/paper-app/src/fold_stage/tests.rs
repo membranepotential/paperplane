@@ -22,6 +22,7 @@ mod broken;
 mod dialogs;
 mod editing;
 mod folding;
+mod journaled;
 mod moves;
 mod phone;
 mod pictures;

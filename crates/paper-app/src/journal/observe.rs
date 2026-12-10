@@ -43,6 +43,8 @@ pub struct Observer {
     window: Option<([u32; 2], f32)>,
     /// The throw in the air, until it lands.
     throw: Option<ThrowNumber>,
+    /// The throws of the series that runs written so far.
+    series_written: usize,
 }
 
 #[derive(Debug)]
@@ -196,10 +198,19 @@ impl Observer {
     fn throws(&mut self, journal: &Journal, core: &Core, before: Option<&Told>, now: Option<&Told>) {
         let phase = |told: Option<&Told>| told.map(|told| told.phase);
         let (was, is) = (phase(before), phase(now));
+        let app = core.app();
+        // The throws of a series one by one, as they end: each is thrown
+        // and lands in the same frame of the journal.
+        if let Some(now) = now {
+            for (params, flight) in now.series_throws.iter().skip(self.series_written) {
+                let throw = journal.thrown(ThrowHow::Series, params, app.plane.program());
+                journal.landed(throw, Landing::from(flight));
+            }
+            self.series_written = now.series_throws.len();
+        }
         if was == is {
             return;
         }
-        let app = core.app();
         let settings = || ThrowSettings::from(&app.throw.settings().params());
         match is {
             Some("flying") => {
@@ -207,7 +218,8 @@ impl Observer {
                     ThrowMode::AimAndHold => ThrowHow::AimAndHold,
                     ThrowMode::Exact => ThrowHow::Exact,
                 };
-                let thrown = journal.thrown(how, &app.throw.settings().params(), app.plane.program());
+                let params = now.and_then(|told| told.thrown).unwrap_or_else(|| app.throw.settings().params());
+                let thrown = journal.thrown(how, &params, app.plane.program());
                 self.throw = Some(thrown);
             }
             Some("landed") => {

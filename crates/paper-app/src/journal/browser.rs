@@ -125,6 +125,33 @@ pub fn open(mode: Mode) -> Journal {
     Journal::new(BrowserSink::resume(mode == Mode::Full), about)
 }
 
+/// Reads `text`, a downloaded session log, as `paperplane --journal-summary`
+/// reads it ([`super::read::bundle`]). For the browser tests: returns what
+/// it holds as JSON, `{"kinds": [...], "feeds": n, "files": n, "cut": n}`
+/// with the kind of every event in order, or `{"error": "..."}`.
+#[wasm_bindgen::prelude::wasm_bindgen(js_name = paperplaneReadSessionLog)]
+pub fn read_session_log(text: &str) -> String {
+    let answer = match super::read::bundle(text) {
+        Ok(session) => {
+            let kinds: Vec<serde_json::Value> = session
+                .events
+                .iter()
+                .map(|entry| {
+                    serde_json::to_value(entry.event()).map_or(serde_json::Value::Null, |event| event["kind"].clone())
+                })
+                .collect();
+            serde_json::json!({
+                "kinds": kinds,
+                "feeds": session.feeds.len(),
+                "files": session.files.len(),
+                "cut": session.cut.len(),
+            })
+        }
+        Err(error) => serde_json::json!({ "error": error.to_string() }),
+    };
+    answer.to_string()
+}
+
 /// Hands the whole session to the player as a download, named by its time.
 pub fn download(journal: &Journal) -> Result<(), StoreError> {
     let text = journal.whole().ok_or(StoreError::Unavailable)?;

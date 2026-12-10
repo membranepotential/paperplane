@@ -10,6 +10,8 @@
 //! - This module runs actions against [`Headless`], one frame at a time,
 //!   and holds the standing run over a few seeds and the hunt over many
 //!   (ignored).
+//! - [`replay_check`] records the standing runs with the session journal and
+//!   replays each into a fresh core: a standing check of determinism (D64).
 //!
 //! A failure prints the seed, the check, and the short list of actions as
 //! Rust code to paste into a regression test. Defects that are known and
@@ -26,6 +28,7 @@
 mod actions;
 mod checks;
 mod known;
+mod replay_check;
 mod shrink;
 
 use std::collections::BTreeMap;
@@ -37,12 +40,14 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2};
 pub use self::actions::{Action, Device, Dice, Drag, Gesture, Middle, Place, Seen, WINDOWS, Window, control};
 use self::checks::{Check, Finding, Watch};
 use self::known::KNOWN;
-use crate::core::{Core, Storage};
 use crate::headless::Headless;
+use crate::journal::event::Screen;
+use crate::journal::feed::{OpeningPlane, Start};
+use crate::journal::{Journal, Opening, Recorder};
 use crate::plane::Origin;
-use crate::state::{App, KeepWork, Stage};
+use crate::state::{KeepWork, Stage};
 use crate::storage::text::Place as StorePlace;
-use crate::storage::{Library, MemoryFiles, MemoryStore, PlaneFile, PlaneName};
+use crate::storage::{Files, MemoryFiles, MemoryStore, PlaneFile, PlaneName, Store};
 
 /// How a run starts: the window, and the plane opened in the Fold step, or
 /// the gallery for `None`.
@@ -63,15 +68,28 @@ impl Setup {
         Setup { window, plane }
     }
 
-    fn open(self) -> Headless {
-        let [width, height] = self.window.size;
-        let app = match self.plane {
-            None => App::start(),
-            Some(origin) => App::new(origin),
+    /// The opening of the run, as the command line would make it.
+    fn opening(self) -> Opening {
+        let start = match self.plane {
+            None => Start::Gallery,
+            Some(origin) => {
+                Start::Plane { plane: OpeningPlane::Gallery { id: origin.id().to_owned() }, step: Screen::Fold }
+            }
         };
-        let mut core = Core::new(app);
-        core.attach_storage(storage(), KeepWork::Restore);
-        Headless::with_core(core, width, height).scale(self.window.scale).touch(self.window.touch)
+        Opening { start, ..Opening::classic_dart() }
+    }
+
+    /// The runner of the run, every call recorded by `journal`, as in the
+    /// window.
+    fn open(self, journal: Journal) -> Headless {
+        let [width, height] = self.window.size;
+        let opening = self.opening();
+        let mut core = opening.core().expect("the gallery's planes open");
+        let mut recorder = Recorder::new(journal);
+        recorder.open(&opening, &core);
+        let (store, files, place) = storage();
+        recorder.attach_storage(&mut core, store, files, place, 1, KeepWork::Restore);
+        Headless::recorded(core, recorder, width, height).scale(self.window.scale).touch(self.window.touch)
     }
 }
 
@@ -81,14 +99,14 @@ impl Setup {
 /// shelf, the list of files, the plane in work kept, and the sentences of
 /// the notice strip, also those about a full store and a file that does not
 /// open. Nothing goes to the disk.
-fn storage() -> Storage {
+fn storage() -> (Box<dyn Store>, Box<dyn Files>, StorePlace) {
     let name = PlaneName::new("Shared dart").expect("a name");
     let dart = PlaneFile { name, program: paper_fold::Preset::ClassicDart.program() }.to_text();
-    Storage {
-        library: Library::new(Box::new(MemoryStore::with_room(64 * 1024)), 1),
-        files: Box::new(MemoryFiles::listing(&[("Shared dart.paperplane", &dart), ("Notes.paperplane", "no plane")])),
-        place: StorePlace::Folder("/data/paperplane".to_owned()),
-    }
+    (
+        Box::new(MemoryStore::with_room(64 * 1024)),
+        Box::new(MemoryFiles::listing(&[("Shared dart.paperplane", &dart), ("Notes.paperplane", "no plane")])),
+        StorePlace::Folder("/data/paperplane".to_owned()),
+    )
 }
 
 /// A run that broke a check.
@@ -148,7 +166,11 @@ type Checked = Result<(), Finding>;
 
 impl Player {
     fn new(setup: Setup, tolerate: Tolerate) -> Player {
-        Player { app: setup.open(), watch: Watch::default(), tolerate, checked_program: None }
+        Player::recorded(setup, tolerate, Journal::off())
+    }
+
+    fn recorded(setup: Setup, tolerate: Tolerate, journal: Journal) -> Player {
+        Player { app: setup.open(journal), watch: Watch::default(), tolerate, checked_program: None }
     }
 
     /// What the last frame showed, for drawing the next action.
@@ -271,6 +293,20 @@ impl Player {
                     };
                     self.down(device, 0, at)?;
                     self.up(device, 0, at)?;
+                    let text = text.clone();
+                    self.frame(|app| app.send([Event::Text(text)]))?;
+                }
+            }
+            Action::Name { text } => {
+                // All of the field's text is replaced, or taken away.
+                self.modifiers(Modifiers::COMMAND)?;
+                self.key(Key::A, true, false, Modifiers::COMMAND)?;
+                self.key(Key::A, false, false, Modifiers::COMMAND)?;
+                self.modifiers(Modifiers::NONE)?;
+                if text.is_empty() {
+                    self.key(Key::Backspace, true, false, Modifiers::NONE)?;
+                    self.key(Key::Backspace, false, false, Modifiers::NONE)?;
+                } else {
                     let text = text.clone();
                     self.frame(|app| app.send([Event::Text(text)]))?;
                 }
@@ -509,12 +545,18 @@ fn step(player: &mut Player, action: &Action) -> Checked {
 /// Plays `length` actions drawn from `seed`. Returns the first failure, as
 /// it happened, not shrunk.
 pub fn play(seed: u64, length: usize) -> Option<Failure> {
+    play_recorded(seed, length, Journal::off()).err()
+}
+
+/// [`play`], with every call into the core recorded by `journal`. Returns
+/// the player at the end, or the first failure.
+fn play_recorded(seed: u64, length: usize, journal: Journal) -> Result<Player, Failure> {
     let setup = Setup::of(seed);
-    let mut player = match catch_unwind(AssertUnwindSafe(|| Player::new(setup, Tolerate::Known))) {
+    let mut player = match catch_unwind(AssertUnwindSafe(|| Player::recorded(setup, Tolerate::Known, journal))) {
         Ok(player) => player,
         Err(payload) => {
             let finding = Finding::new(Check::Panics, panic_message(payload.as_ref()));
-            return Some(Failure { seed: Some(seed), setup, actions: Vec::new(), finding });
+            return Err(Failure { seed: Some(seed), setup, actions: Vec::new(), finding });
         }
     };
     let mut dice = Dice::seeded(seed);
@@ -523,12 +565,15 @@ pub fn play(seed: u64, length: usize) -> Option<Failure> {
         let action = actions::draw(&mut dice, &player.seen());
         done.push(action.clone());
         if let Err(finding) = step(&mut player, &action) {
-            return Some(Failure { seed: Some(seed), setup, actions: done, finding });
+            return Err(Failure { seed: Some(seed), setup, actions: done, finding });
         }
     }
     // The end of a run: the program comes to rest.
     done.push(Action::Rest);
-    step(&mut player, &Action::Rest).err().map(|finding| Failure { seed: Some(seed), setup, actions: done, finding })
+    match step(&mut player, &Action::Rest) {
+        Ok(()) => Ok(player),
+        Err(finding) => Err(Failure { seed: Some(seed), setup, actions: done, finding }),
+    }
 }
 
 /// Plays `actions` from `setup`. Returns the first finding.

@@ -12,6 +12,9 @@ use egui::Ui;
 
 use super::Core;
 use crate::gallery::Choice;
+use crate::journal::Noted;
+use crate::journal::event::ShelfAction;
+use crate::journal::note;
 use crate::state::{KeepWork, Offer, Replacement, StartProblem, Step};
 use crate::storage::text::{self as words, Place};
 use crate::storage::{Files, Given, Library, Listed, MemoryFiles, Offered, OpenError, Picked, SaveError, StoreError};
@@ -102,6 +105,7 @@ impl Core {
     /// everything as it was, and the player reads why.
     pub fn open_file(&mut self, picked: Picked) {
         let Picked { file_name, text } = picked;
+        note::note(&self.ctx, Noted::Shelf(ShelfAction::OpenFile { name: file_name.clone() }));
         let added = text.and_then(|text| self.app.add_file(&text, &file_name));
         match added {
             Ok((id, name)) => {
@@ -176,6 +180,12 @@ impl Core {
 
     /// Does what the plane's menu or Ctrl+S chose.
     pub(super) fn save(&mut self, saving: Saving) {
+        let action = match saving {
+            Saving::Save => ShelfAction::Save,
+            Saving::Copy => ShelfAction::SaveAsCopy,
+            Saving::ToFile => ShelfAction::SaveToFile,
+        };
+        note::note(&self.ctx, Noted::Shelf(action));
         match saving {
             Saving::Save => match self.app.save() {
                 Ok(name) => self.tell_done(words::saved(&name), false),
@@ -196,6 +206,17 @@ impl Core {
 
     /// Does what the player chose in the gallery.
     pub(super) fn gallery_choice(&mut self, choice: Choice) {
+        let action = match &choice {
+            Choice::Open(_) | Choice::OpenSaved { .. } => None,
+            Choice::Rename { id, name } => Some(ShelfAction::Rename { id: id.to_string(), name: name.to_string() }),
+            Choice::Duplicate(id) => Some(ShelfAction::Duplicate { id: id.to_string() }),
+            Choice::Delete(id) => Some(ShelfAction::Delete { id: id.to_string() }),
+            Choice::SaveToFile(_) => Some(ShelfAction::SaveToFile),
+            Choice::OpenFile => Some(ShelfAction::ChooseFile),
+        };
+        if let Some(action) = action {
+            note::note(&self.ctx, Noted::Shelf(action));
+        }
         match choice {
             Choice::Open(open) => self.replace_or_ask(Replacement::Gallery(open)),
             Choice::OpenSaved { id, to } => self.replace_or_ask(Replacement::Saved { id, to }),
