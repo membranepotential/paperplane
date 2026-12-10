@@ -5,6 +5,12 @@
 //! of layers from one height, so the faces of neighbouring layers touch
 //! instead of crossing (see [`lifts`]).
 //!
+//! The vertices of a panel stay where the panel lay when the mesh was built.
+//! When panels only move, as a flap that turns about its fold does, the mesh
+//! keeps its vertices and hands out one rigid motion per panel
+//! ([`PaperMesh::follow`]); the vertex shader applies it. Only the joints
+//! between panels that moved against each other are made anew.
+//!
 //! Where two panels meet along a crease, a joint follows the paper around the
 //! fold from one panel to the other, one curved surface per side of the paper.
 //! Where the panels lie at different heights of the stack, the joint spans
@@ -17,7 +23,10 @@
 //! between close layers). The mesh stays in the plane frame; the renderer
 //! places it with the plane's pose.
 
+use std::ops::Range;
+
 use bytemuck::{Pod, Zeroable};
+use glam::{DAffine3, DMat3};
 use paper_fold::{EdgeKind, Panel, PaperSide, PlaneGeometry};
 use paper_geom::{ConvexPolygon, DVec2, DVec3, LENGTH_EPS, Line2};
 
@@ -27,6 +36,10 @@ use crate::Exaggeration;
 const CAP_SEGMENTS: usize = 4;
 /// Segments of the curve of a joint around a fold.
 const JOINT_SEGMENTS: usize = 6;
+/// The vertices of the largest joint: two curved sides and two end walls,
+/// each two triangles per segment. A joint that shows at all keeps this
+/// many, so it can be made anew in place when its fold turns.
+const JOINT_VERTICES: usize = 4 * JOINT_SEGMENTS * 2 * 3;
 /// Parallel panels closer than this many paper thicknesses belong to one
 /// stack. A stack of 30 layers is already thick for a paper plane; separate
 /// parts of a plane lie farther apart.
@@ -101,20 +114,117 @@ pub(crate) struct PaperVertex {
     pub covered: f32,
     /// [`Surface::code`].
     pub surface: f32,
+    /// The index of the panel whose motion carries this vertex to where it
+    /// lies now (see [`PaperMesh::motions`]): a whole number.
+    pub panel: f32,
 }
 
 impl PaperVertex {
-    pub const ATTRIBUTES: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
+    pub const ATTRIBUTES: [wgpu::VertexAttribute; 10] = wgpu::vertex_attr_array![
         0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32, 4 => Float32,
-        5 => Float32, 6 => Float32, 7 => Float32, 8 => Float32
+        5 => Float32, 6 => Float32, 7 => Float32, 8 => Float32, 9 => Float32
     ];
+
+    /// A vertex of a triangle without area, which draws nothing: it fills
+    /// the room a joint keeps for its largest form.
+    fn padding(panel: f32) -> Self {
+        PaperVertex { panel, ..PaperVertex::zeroed() }
+    }
+}
+
+/// A rigid motion as the vertex shader reads it: the three rows of the
+/// matrix that turns and moves a point.
+pub(crate) type MotionRows = [[f32; 4]; 3];
+
+/// Where a panel lies, with its lift: a frame in its plane. Two placements
+/// of the same panel give the rigid motion between them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Placement {
+    origin: DVec3,
+    /// The columns are two directions in the panel's plane and its normal.
+    axes: DMat3,
+}
+
+impl Placement {
+    fn new(panel: &Panel, lift: DVec3) -> Self {
+        let frame = PanelFrame::new(panel);
+        Placement { origin: frame.origin + lift, axes: DMat3::from_cols(frame.u, frame.v, panel.normal()) }
+    }
+
+    /// The motion that carries a panel lying here to `to`.
+    fn motion_to(&self, to: &Placement) -> DAffine3 {
+        let turn = to.axes * self.axes.transpose();
+        DAffine3 { matrix3: turn, translation: to.origin - turn * self.origin }
+    }
+
+    /// Where `other` lies as seen from here: its origin, its first direction
+    /// and its normal in this frame. Equal for two pairs of placements
+    /// exactly when the pairs differ by one rigid motion.
+    fn relative(&self, other: &Placement) -> [DVec3; 3] {
+        let into = self.axes.transpose();
+        [into * (other.origin - self.origin), into * other.axes.x_axis, into * other.axes.z_axis]
+    }
+}
+
+/// True if two results of [`Placement::relative`] differ by rounding only.
+fn same_relative(a: &[DVec3; 3], b: &[DVec3; 3]) -> bool {
+    // Rigid motions of whole parts move these by rounding only.
+    const MOVED: f64 = 1e-9;
+    a.iter().zip(b).all(|(a, b)| a.abs_diff_eq(*b, MOVED))
+}
+
+/// The face vertices of one panel, in runs that share an edge and a side.
+#[derive(Debug, Clone, PartialEq)]
+struct PanelFaces {
+    vertices: Range<usize>,
+    runs: Vec<FaceRun>,
+}
+
+/// Face vertices of one fan triangle and one side of the paper: they end
+/// before vertex `end` and start where the run before them ends.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct FaceRun {
+    end: usize,
+    /// The edge of the panel whose crease these vertices show.
+    edge: usize,
+    /// 1 on the face along the panel's normal, -1 on the other.
+    side: f64,
+}
+
+/// The room a joint has in the vertex list, and what it was made for.
+#[derive(Debug, Clone, PartialEq)]
+struct JointPlace {
+    found: CreaseMatch,
+    layers: u32,
+    vertices: Range<usize>,
+    /// [`Placement::relative`] of its two panels when it was made.
+    relative: [DVec3; 3],
+}
+
+/// What [`PaperMesh::follow`] did to the vertices.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Followed {
+    /// These ranges of vertices changed; the rest only moves with its panel.
+    Patched(Vec<Range<usize>>),
+    /// A joint outgrew its room, so every vertex was made anew.
+    Rebuilt,
 }
 
 /// A triangle list; every three vertices form one triangle, counter-clockwise
-/// seen from where the normals point.
+/// seen from where the normals point. A triangle whose corners coincide is
+/// padding and draws nothing.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PaperMesh {
+    /// Each vertex lies where its panel lay when the mesh was built.
     pub vertices: Vec<PaperVertex>,
+    /// Where each panel lay then.
+    built: Vec<Placement>,
+    /// From where each panel lay then to where it lies now.
+    motions: Vec<DAffine3>,
+    /// The box around each panel's vertices, where the panel lay then.
+    boxes: Vec<(DVec3, DVec3)>,
+    faces: Vec<PanelFaces>,
+    joints: Vec<JointPlace>,
 }
 
 impl PaperMesh {
@@ -126,45 +236,199 @@ impl PaperMesh {
     }
 
     /// The mesh of `geometry`, with `stacking` worked out for it, or for a
-    /// geometry it [fits](Stacking::fits).
+    /// geometry it [fits](Stacking::fits). Its vertices lie where the panels
+    /// of `geometry` lie, so every motion is the identity.
     pub fn with_stacking(geometry: &PlaneGeometry, exaggeration: Exaggeration, stacking: &Stacking) -> Self {
         let thickness = geometry.paper().thickness.metres();
         let shown = Shown::new(thickness, exaggeration);
         let panels = geometry.panels();
         let lifts = lifts(panels, stacking, thickness, exaggeration);
-        let mut triangles = Vec::new();
+        let built: Vec<Placement> =
+            panels.iter().zip(&lifts).map(|(panel, &lift)| Placement::new(panel, lift)).collect();
+        let in_place = DAffine3::IDENTITY;
+        let mut vertices = Vec::new();
+        let mut faces = Vec::with_capacity(panels.len());
+        let mut joints = Vec::new();
+        let mut boxes = Vec::with_capacity(panels.len());
         for (index, panel) in panels.iter().enumerate() {
             let stack = &stacking.panels[index];
-            let edges: Vec<EdgeInfo> = (0..stack.kinds.len())
-                .map(|edge| edge_info(panels, &stack.matches[edge], index, edge, stack.kinds[edge], thickness))
-                .collect();
-            triangles.extend(faces(panel, lifts[index], &edges, &stack.pieces, &shown));
+            let edges = edge_infos(panels, stack, index, thickness);
+            let first = vertices.len();
+            let mut runs = Vec::new();
+            for (edge, side, triangles) in faces_of(panel, lifts[index], &edges, &stack.pieces, &shown) {
+                push_triangles(&mut vertices, triangles, index, &in_place);
+                runs.push(FaceRun { end: vertices.len(), edge, side });
+            }
+            faces.push(PanelFaces { vertices: first..vertices.len(), runs });
             for (edge, &kind) in stack.kinds.iter().enumerate() {
                 let mut covered: Vec<(f64, f64)> = stack.matches[edge].iter().map(|m| (m.a.from, m.a.to)).collect();
                 covered.sort_by(|x, y| x.0.total_cmp(&y.0));
                 for (from, to) in gaps(&covered) {
                     let piece = EdgePiece { panel, lift: lifts[index], edge, from, to };
-                    triangles.extend(rim(&piece, kind, &shown, stack.max_layers));
+                    push_triangles(&mut vertices, rim(&piece, kind, &shown, stack.max_layers), index, &in_place);
                 }
             }
             for found in stack.matches.iter().flatten().filter(|m| m.a.panel < m.b.panel) {
                 let layers = stack.max_layers.max(stacking.panels[found.b.panel].max_layers);
-                triangles.extend(joint(panels, &lifts, found, &shown, layers));
+                let start = vertices.len();
+                push_triangles(&mut vertices, joint(panels, &lifts, found, &shown, layers), index, &in_place);
+                if vertices.len() > start {
+                    vertices.resize(start + JOINT_VERTICES, PaperVertex::padding(index as f32));
+                }
+                let relative = built[index].relative(&built[found.b.panel]);
+                joints.push(JointPlace { found: *found, layers, vertices: start..vertices.len(), relative });
             }
+            boxes.push(box_around(&vertices[first..]));
         }
-        // Cutting and the joints can leave slivers without area; they draw
-        // nothing. Tested after the narrowing to `f32`, which can flatten more.
-        let vertices = triangles
-            .into_iter()
-            .map(|triangle| oriented(triangle).map(Corner::vertex))
-            .filter(|[a, b, c]| {
-                let [a, b, c] = [a, b, c].map(|v| glam::Vec3::from(v.position));
-                (b - a).cross(c - a).length() > 1e-12
-            })
-            .flatten()
-            .collect();
-        PaperMesh { vertices }
+        PaperMesh { vertices, motions: vec![in_place; built.len()], built, boxes, faces, joints }
     }
+
+    /// Brings the mesh to `geometry`, which `stacking` must
+    /// [fit](Stacking::fits): the panels get their new motions, and what
+    /// lies between panels that moved against each other is made anew, in
+    /// the room it has. That is the joint around their fold, and the crease
+    /// lines on their faces, which show how far the fold is open.
+    pub fn follow(&mut self, geometry: &PlaneGeometry, exaggeration: Exaggeration, stacking: &Stacking) -> Followed {
+        let thickness = geometry.paper().thickness.metres();
+        let shown = Shown::new(thickness, exaggeration);
+        let panels = geometry.panels();
+        let lifts = lifts(panels, stacking, thickness, exaggeration);
+        let placed: Vec<Placement> =
+            panels.iter().zip(&lifts).map(|(panel, &lift)| Placement::new(panel, lift)).collect();
+        let motions: Vec<DAffine3> = self.built.iter().zip(&placed).map(|(from, to)| from.motion_to(to)).collect();
+        let mut changed = Vec::new();
+        let mut turned = vec![false; panels.len()];
+        for k in 0..self.joints.len() {
+            let place = &self.joints[k];
+            let (a, b) = (place.found.a.panel, place.found.b.panel);
+            let relative = placed[a].relative(&placed[b]);
+            if same_relative(&relative, &place.relative) {
+                continue;
+            }
+            let room = place.vertices.clone();
+            let mut fresh = Vec::new();
+            let triangles = joint(panels, &lifts, &place.found, &shown, place.layers);
+            push_triangles(&mut fresh, triangles, a, &motions[a].inverse());
+            if fresh.len() > room.len() {
+                *self = PaperMesh::with_stacking(geometry, exaggeration, stacking);
+                return Followed::Rebuilt;
+            }
+            let (low, high) = box_around(&fresh);
+            self.boxes[a] = (self.boxes[a].0.min(low), self.boxes[a].1.max(high));
+            fresh.resize(room.len(), PaperVertex::padding(a as f32));
+            self.vertices[room.clone()].copy_from_slice(&fresh);
+            changed.push(room);
+            self.joints[k].relative = relative;
+            (turned[a], turned[b]) = (true, true);
+        }
+        for index in (0..panels.len()).filter(|&index| turned[index]) {
+            let edges = edge_infos(panels, &stacking.panels[index], index, thickness);
+            let faces = &self.faces[index];
+            let mut start = faces.vertices.start;
+            for run in &faces.runs {
+                let info = edges[run.edge];
+                for vertex in &mut self.vertices[start..run.end] {
+                    vertex.crease = if info.crease { 1.0 } else { 0.0 };
+                    vertex.bend = (info.bend * run.side) as f32;
+                }
+                start = run.end;
+            }
+            changed.push(faces.vertices.clone());
+        }
+        self.motions = motions;
+        Followed::Patched(changed)
+    }
+
+    /// The motion of each panel from where its vertices lie to where the
+    /// panel lies now, in the plane frame.
+    pub fn motions(&self) -> impl ExactSizeIterator<Item = MotionRows> + '_ {
+        self.motions.iter().map(|motion| {
+            let (turn, shift) = (motion.matrix3, motion.translation);
+            [0, 1, 2].map(|row| {
+                [turn.x_axis[row] as f32, turn.y_axis[row] as f32, turn.z_axis[row] as f32, shift[row] as f32]
+            })
+        })
+    }
+
+    /// The corners of the boxes around the panels where they lie now, in
+    /// the plane frame: every vertex lies in their hull.
+    pub fn box_corners(&self) -> impl Iterator<Item = DVec3> + '_ {
+        self.boxes.iter().zip(&self.motions).filter(|((low, high), _)| low.cmple(*high).all()).flat_map(
+            |(&(low, high), motion)| {
+                (0..8).map(move |corner| {
+                    let pick = |bit: usize, axis: usize| if corner & bit == 0 { low[axis] } else { high[axis] };
+                    motion.transform_point3(DVec3::new(pick(1, 0), pick(2, 1), pick(4, 2)))
+                })
+            },
+        )
+    }
+
+    /// How many panels the mesh has motions for.
+    pub fn panels(&self) -> usize {
+        self.motions.len()
+    }
+
+    /// The vertices where they lie now, in the plane frame: what the vertex
+    /// shader makes of them, each with the index of panel 0, to be drawn
+    /// with a motion there that leaves it in place.
+    pub fn moved_vertices(&self) -> Vec<PaperVertex> {
+        self.vertices
+            .iter()
+            .map(|vertex| {
+                let motion = &self.motions[vertex.panel as usize];
+                let position = motion.transform_point3(glam::Vec3::from(vertex.position).as_dvec3());
+                let normal = motion.matrix3 * glam::Vec3::from(vertex.normal).as_dvec3();
+                PaperVertex {
+                    position: position.as_vec3().to_array(),
+                    normal: normal.as_vec3().to_array(),
+                    panel: 0.0,
+                    ..*vertex
+                }
+            })
+            .collect()
+    }
+}
+
+/// Appends `triangles` as vertices of panel `panel`, each brought by
+/// `to_built` to where the panel lay when the mesh was built.
+///
+/// Cutting and the joints can leave slivers without area; they draw nothing
+/// and are left out. Tested after the narrowing to `f32`, which can flatten
+/// more.
+fn push_triangles(vertices: &mut Vec<PaperVertex>, triangles: Vec<[Corner; 3]>, panel: usize, to_built: &DAffine3) {
+    let placed = |corner: Corner| Corner {
+        position: to_built.transform_point3(corner.position),
+        normal: to_built.matrix3 * corner.normal,
+        ..corner
+    };
+    let narrowed = triangles
+        .into_iter()
+        .map(|triangle| oriented(triangle.map(placed)).map(|corner| corner.vertex(panel as f32)))
+        .filter(|[a, b, c]| {
+            let [a, b, c] = [a, b, c].map(|v| glam::Vec3::from(v.position));
+            (b - a).cross(c - a).length() > 1e-12
+        });
+    vertices.extend(narrowed.flatten());
+}
+
+/// True for a triangle of [`PaperVertex::padding`].
+fn is_padding(triangle: &[PaperVertex]) -> bool {
+    triangle[0].position == triangle[1].position && triangle[1].position == triangle[2].position
+}
+
+/// The box around the triangles of `vertices`, padding left out; without a
+/// triangle it is a box without content, its low corner above its high one.
+fn box_around(vertices: &[PaperVertex]) -> (DVec3, DVec3) {
+    let shown = vertices.chunks_exact(3).filter(|triangle| !is_padding(triangle)).flatten();
+    let points = shown.map(|vertex| glam::Vec3::from(vertex.position).as_dvec3());
+    points.fold((DVec3::MAX, DVec3::MIN), |(low, high), point| (low.min(point), high.max(point)))
+}
+
+/// What each edge of panel `index` means for the shading of its faces.
+fn edge_infos(panels: &[Panel], stack: &PanelStacking, index: usize, thickness: f64) -> Vec<EdgeInfo> {
+    (0..stack.kinds.len())
+        .map(|edge| edge_info(panels, &stack.matches[edge], index, edge, stack.kinds[edge], thickness))
+        .collect()
 }
 
 /// How the panels of a plane lie on each other and join at creases: the
@@ -276,24 +540,118 @@ impl Shown {
     }
 }
 
+/// How one stack of layers spreads when the thickness is exaggerated.
+///
+/// Heights are measured along the stack's normal, turned so that it points
+/// up in the plane frame (`+Y`), from the plane through the frame's origin.
+/// The stack grows from one height, its anchor. Each layer moves away from
+/// the anchor by `factor - 1` times the paper between the anchor and its
+/// middle, so the paper is scaled by `factor` about the anchor while gaps
+/// keep their width.
+///
+/// The anchor of a stack that lies flat (normal along `Y`) is its bottom:
+/// the lower face of its lowest layer. The pile stands where the real pile
+/// stands and grows upward. The anchor of an upright stack (normal
+/// horizontal) is the height of the plane frame's origin, or the middle of
+/// the layer nearest to it when the plane through the origin misses the
+/// stack; a dart's keel then grows to both sides alike. A leaning stack
+/// takes the height between the two in proportion to how far it leans, so
+/// nothing jumps while a hinge turns.
+#[derive(Debug, Clone, PartialEq)]
+struct Spread {
+    /// The middles of the layers, lowest first.
+    levels: Vec<f64>,
+    thickness: f64,
+    anchor: f64,
+    /// `factor - 1`.
+    extra: f64,
+}
+
+impl Spread {
+    /// The spread of a stack with layers at `heights`, at least one, whose
+    /// normal has the share `up` (0 to 1) along `+Y`.
+    fn new(mut heights: Vec<f64>, thickness: f64, up: f64, exaggeration: Exaggeration) -> Self {
+        heights.sort_by(f64::total_cmp);
+        // Layers of one level differ by rounding only.
+        heights.dedup_by(|later, kept| *later - *kept < thickness / 4.0);
+        let (lowest, highest) = (heights[0], heights[heights.len() - 1]);
+        let bottom = lowest - thickness / 2.0;
+        let through_origin = 0.0_f64.clamp(lowest, highest);
+        let anchor = through_origin + (bottom - through_origin) * up;
+        Spread { levels: heights, thickness, anchor, extra: exaggeration.factor() - 1.0 }
+    }
+
+    /// The paper between the heights `low` and `high`: how much of that
+    /// range the layers fill. Layers of two piles that share a height count
+    /// once.
+    fn paper_between(&self, low: f64, high: f64) -> f64 {
+        let mut filled = 0.0;
+        let mut reached = low;
+        for &level in &self.levels {
+            let (from, to) = ((level - self.thickness / 2.0).max(reached), (level + self.thickness / 2.0).min(high));
+            if to > from {
+                filled += to - from;
+                reached = to;
+            }
+        }
+        filled
+    }
+
+    /// How far the layer with its middle at `height` moves along the normal.
+    fn lift(&self, height: f64) -> f64 {
+        let paper = self.paper_between(height.min(self.anchor), height.max(self.anchor));
+        if height < self.anchor { -paper * self.extra } else { paper * self.extra }
+    }
+}
+
+/// Where the paper of a flat packet is drawn when its thickness is
+/// exaggerated: the heights of its lowest and its highest face along `+Y` of
+/// the plane frame, in metres.
+///
+/// The bottom is the lower face of the lowest layer, where it really is: the
+/// exaggeration does not move it. The top lies `factor` times the height of
+/// the real pile above it. A caller that puts the packet on a surface places
+/// the plane frame's origin `bottom` below the surface, and draws marks on
+/// the paper at `top`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawnPile {
+    pub bottom: f64,
+    pub top: f64,
+}
+
+impl DrawnPile {
+    /// The pile of `flat` drawn with `exaggeration`. `None` unless `flat`
+    /// has panels and every one lies flat, its normal along `+Y` or `-Y`.
+    pub fn of(flat: &PlaneGeometry, exaggeration: Exaggeration) -> Option<DrawnPile> {
+        let panels = flat.panels();
+        if panels.is_empty() || panels.iter().any(|panel| panel.normal().y.abs() < 1.0 - PARALLEL) {
+            return None;
+        }
+        let thickness = flat.paper().thickness.metres();
+        // The paper is one piece, so a flat packet is one stack.
+        let heights = panels.iter().map(|panel| panel.outline()[0].y).collect();
+        let spread = Spread::new(heights, thickness, 1.0, exaggeration);
+        let (lowest, highest) = (spread.levels[0], spread.levels[spread.levels.len() - 1]);
+        let half = Shown::new(thickness, exaggeration).half;
+        Some(DrawnPile { bottom: lowest + spread.lift(lowest) - half, top: highest + spread.lift(highest) + half })
+    }
+
+    /// The height of the drawn pile.
+    pub fn height(self) -> f64 {
+        self.top - self.bottom
+    }
+}
+
 /// How far each panel moves when the thickness is exaggerated: added to
 /// every point of its outline.
 ///
 /// Panels that lie on each other form a stack: parallel panels that overlap
 /// within [`STACK_REACH_LAYERS`], or meet at a crease (a fold pressed flat, a
-/// layer stepping over the edge of another, a flat layer cut in pieces). A
-/// stack grows from one height, its anchor, and each layer moves away from
-/// the anchor by the extra thickness of the paper that lies between the
-/// anchor and its middle. So layers that touched still touch, gaps between
-/// separate parts keep their width, and a single layer does not move.
-///
-/// The anchor is the height of the plane frame's origin, or the middle of
-/// the stack's layer nearest to it when the origin's plane misses the stack.
-/// A stack the plane through the origin cuts, such as a dart's keel, grows
-/// from that plane to both sides; a flat packet, whose origin lies at its
-/// base, keeps its lowest layer in place and grows upward. The rule uses
+/// layer stepping over the edge of another, a flat layer cut in pieces).
+/// Each stack spreads by its own [`Spread`]. So layers that touched still
+/// touch and gaps between separate parts keep their width. The rule uses
 /// only where the panels lie, not their ranks in the flat packet, so a plane
-/// that is mirror-symmetric about a plane through its origin stays
+/// that is mirror-symmetric about an upright plane through its origin stays
 /// symmetric.
 fn lifts(panels: &[Panel], stacking: &Stacking, thickness: f64, exaggeration: Exaggeration) -> Vec<DVec3> {
     let extra = exaggeration.factor() - 1.0;
@@ -330,24 +688,15 @@ fn lifts(panels: &[Panel], stacking: &Stacking, thickness: f64, exaggeration: Ex
 
     let mut lifts = vec![DVec3::ZERO; panels.len()];
     for members in stacks.values() {
-        // Heights along one normal of the stack, from the plane through the
-        // origin. The lift does not depend on which of the two normals.
-        let normal = panels[members[0]].normal();
+        // Heights along the stack's normal that points up, from the plane
+        // through the origin.
+        let first = panels[members[0]].normal();
+        let normal = if first.y < 0.0 { -first } else { first };
         let height = |index: usize| normal.dot(panels[index].outline()[0]);
-        let mut levels: Vec<f64> = members.iter().map(|&index| height(index)).collect();
-        levels.sort_by(f64::total_cmp);
-        // Layers of one level differ by rounding only.
-        levels.dedup_by(|later, kept| *later - *kept < thickness / 4.0);
-        let anchor = 0.0_f64.clamp(levels[0], levels[levels.len() - 1]);
+        let heights = members.iter().map(|&index| height(index)).collect();
+        let spread = Spread::new(heights, thickness, normal.y, exaggeration);
         for &index in members {
-            let middle = height(index);
-            let (low, high) = (middle.min(anchor), middle.max(anchor));
-            let between: f64 = levels
-                .iter()
-                .map(|&level| ((level + thickness / 2.0).min(high) - (level - thickness / 2.0).max(low)).max(0.0))
-                .sum();
-            let side = if middle < anchor { -1.0 } else { 1.0 };
-            lifts[index] = normal * (side * between * extra);
+            lifts[index] = normal * spread.lift(height(index));
         }
     }
     lifts
@@ -395,7 +744,7 @@ struct Corner {
 }
 
 impl Corner {
-    fn vertex(self) -> PaperVertex {
+    fn vertex(self, panel: f32) -> PaperVertex {
         PaperVertex {
             position: self.position.as_vec3().to_array(),
             normal: self.normal.as_vec3().to_array(),
@@ -406,6 +755,7 @@ impl Corner {
             layers: self.layers as f32,
             covered: self.covered as f32,
             surface: self.surface.code(),
+            panel,
         }
     }
 }
@@ -899,7 +1249,17 @@ fn pieces(panel: &Panel, frame: &PanelFrame, covers: &[Cover], band: f64) -> Vec
 /// Both faces of a panel: the side along the normal and the side against
 /// it. Each is a fan around the panel's centre, so each triangle touches
 /// exactly one edge and the distance to that edge is linear across it.
-fn faces(panel: &Panel, lift: DVec3, edges: &[EdgeInfo], pieces: &[FacePiece], shown: &Shown) -> Vec<[Corner; 3]> {
+///
+/// The triangles come in runs that share the edge they touch and the side
+/// of the paper: `(edge, side, triangles)`, the side 1 along the normal and
+/// -1 against it.
+fn faces_of(
+    panel: &Panel,
+    lift: DVec3,
+    edges: &[EdgeInfo],
+    pieces: &[FacePiece],
+    shown: &Shown,
+) -> Vec<(usize, f64, Vec<[Corner; 3]>)> {
     let outline = panel.outline();
     let paper = panel.paper_points();
     let n = outline.len();
@@ -920,7 +1280,7 @@ fn faces(panel: &Panel, lift: DVec3, edges: &[EdgeInfo], pieces: &[FacePiece], s
         PaperSide::Front => PaperSide::Back,
         PaperSide::Back => PaperSide::Front,
     };
-    let mut triangles = Vec::new();
+    let mut runs = Vec::new();
     for piece in pieces {
         let (i, j) = (piece.fan, (piece.fan + 1) % n);
         let info = edges[i];
@@ -941,12 +1301,11 @@ fn faces(panel: &Panel, lift: DVec3, edges: &[EdgeInfo], pieces: &[FacePiece], s
                     surface: Surface::Face(paper_side),
                 }
             };
-            for c in 1..piece.corners.len() - 1 {
-                triangles.push([corner(0), corner(c), corner(c + 1)]);
-            }
+            let triangles = (1..piece.corners.len() - 1).map(|c| [corner(0), corner(c), corner(c + 1)]).collect();
+            runs.push((i, side, triangles));
         }
     }
-    triangles
+    runs
 }
 
 /// A part of one edge of a panel, as fractions of the way along it.
@@ -1080,19 +1439,27 @@ fn joint(panels: &[Panel], lifts: &[DVec3], found: &CreaseMatch, shown: &Shown, 
     // Normals point away from the middle of the paper. With both sides, the
     // middle lies between their curves. A straight strip across a step can
     // run nearly along the faces' normals, so the faces alone cannot tell.
+    // Where the two curves cross evenly, as the strips between layers whose
+    // shown thickness runs into each other can, the middle is on neither
+    // side. Then the face at one end of the curve decides: that of the panel
+    // that lies flatter, which is the same panel in a mirror image of the
+    // joint, whichever of the two the joint starts from.
+    const NO_SIDE: f64 = 1e-12;
     let middles: Vec<f64> = sides
         .iter()
         .enumerate()
-        .map(|(k, (paper_side, curves))| match sides.as_slice() {
-            [(_, front), (_, back)] => {
-                let other = if k == 0 { back } else { front };
-                let pairs = curves.iter().zip(other).flat_map(|(mine, theirs)| mine.iter().zip(theirs));
-                pairs.map(|(&(point, normal, _), &(far, _, _))| normal.dot(point - far)).sum()
-            }
-            _ => {
-                let face = if a.facing() == *paper_side { a.normal() } else { -a.normal() };
-                curves[0][0].1.dot(face)
-            }
+        .map(|(k, (paper_side, curves))| {
+            let face = |panel: &Panel| if panel.facing() == *paper_side { panel.normal() } else { -panel.normal() };
+            let from_face = if a.normal().y.abs() >= b.normal().y.abs() {
+                curves[0][0].1.dot(face(a))
+            } else {
+                curves[0][JOINT_SEGMENTS].1.dot(face(b))
+            };
+            let [(_, front), (_, back)] = sides.as_slice() else { return from_face };
+            let other = if k == 0 { back } else { front };
+            let pairs = curves.iter().zip(other).flat_map(|(mine, theirs)| mine.iter().zip(theirs));
+            let from_middle: f64 = pairs.map(|(&(point, normal, _), &(far, _, _))| normal.dot(point - far)).sum();
+            if from_middle.abs() > NO_SIDE { from_middle } else { from_face }
         })
         .collect();
     let mut ends_by_side = Vec::new();
@@ -1134,8 +1501,16 @@ fn joint(panels: &[Panel], lifts: &[DVec3], found: &CreaseMatch, shown: &Shown, 
         for k in 0..JOINT_SEGMENTS {
             let (f0, f1) = (wall(&front[end][k], 0.0), wall(&front[end][k + 1], 0.0));
             let (b0, b1) = (wall(&back[end][k], 1.0), wall(&back[end][k + 1], 1.0));
-            push(&mut triangles, [f0, f1, b1]);
-            push(&mut triangles, [f0, b1, b0]);
+            // Split along the shorter diagonal: the same two triangles
+            // whichever end the joint is walked from, so a mirrored joint
+            // gets a mirrored wall even where the two curves touch.
+            if f0.position.distance_squared(b1.position) <= f1.position.distance_squared(b0.position) {
+                push(&mut triangles, [f0, f1, b1]);
+                push(&mut triangles, [f0, b1, b0]);
+            } else {
+                push(&mut triangles, [f0, f1, b0]);
+                push(&mut triangles, [f1, b1, b0]);
+            }
         }
     }
     triangles
@@ -1155,8 +1530,14 @@ mod tests {
         PaperMesh::build(geometry, Exaggeration::new(EXAGGERATION).expect("valid factor"))
     }
 
+    /// The triangles that draw something: the padding of joints left out.
     fn triangles(mesh: &PaperMesh) -> impl Iterator<Item = &[PaperVertex]> {
-        mesh.vertices.chunks_exact(3)
+        mesh.vertices.chunks_exact(3).filter(|triangle| !is_padding(triangle))
+    }
+
+    /// The vertices of [`triangles`].
+    fn vertices(mesh: &PaperMesh) -> impl Iterator<Item = &PaperVertex> {
+        triangles(mesh).flatten()
     }
 
     fn position(vertex: &PaperVertex) -> DVec3 {
@@ -1182,11 +1563,11 @@ mod tests {
         geometry.paper().thickness.metres() * EXAGGERATION
     }
 
-    /// The middle of layer `j` of a weighted plate, shown thicker. Its lowest
-    /// layer stays where it is, and each further layer lies one shown
-    /// thickness higher.
+    /// The middle of layer `j` of a weighted plate, shown thicker. The pile
+    /// stands on the lower face of the wing, which lies at height 0, and
+    /// each layer is one shown thickness high.
     fn plate_layer(geometry: &PlaneGeometry, j: u32) -> f64 {
-        geometry.paper().thickness.metres() / 2.0 + f64::from(j) * shown_thickness(geometry)
+        (0.5 + f64::from(j)) * shown_thickness(geometry)
     }
 
     /// Face triangles that lie flat at height `y`, with a normal along `±Y`.
@@ -1221,10 +1602,10 @@ mod tests {
         let mesh = mesh(&geometry);
         // Two fans of one triangle per edge, two triangles per wall.
         assert_eq!(mesh.vertices.len() / 3, 2 * 4 + 2 * 4);
-        assert!(mesh.vertices.iter().all(|v| v.crease == 0.0 && v.layers == 1.0));
+        assert!(vertices(&mesh).all(|v| v.crease == 0.0 && v.layers == 1.0));
         let t = shown_thickness(&geometry);
-        // A single layer does not move: its faces lie around its middle.
-        let middle = 0.0;
+        // The lower face stays where it really is; the sheet grows upward.
+        let middle = (t - geometry.paper().thickness.metres()) / 2.0;
         assert_eq!(flat_faces_at(&mesh, middle + t / 2.0).len(), 4);
         assert_eq!(flat_faces_at(&mesh, middle - t / 2.0).len(), 4);
         // The flat sheet shows its front upward.
@@ -1244,13 +1625,13 @@ mod tests {
             assert!(!flat_faces_at(&mesh, bottom).is_empty(), "no bottom face of layer {layer}");
             assert!(!flat_faces_at(&mesh, top).is_empty(), "no top face of layer {layer}");
         }
-        let highest = mesh.vertices.iter().map(|v| position(v).y).fold(f64::MIN, f64::max);
+        let highest = vertices(&mesh).map(|v| position(v).y).fold(f64::MIN, f64::max);
         // The joints of the folds may bulge, but not above the stack.
         assert!(highest < plate_layer(&geometry, 3) + t / 2.0 + 1e-7, "the stack reaches {highest}");
     }
 
     #[test]
-    fn a_panel_facing_down_shows_the_other_side_upward_and_stacks_downward() {
+    fn a_panel_facing_down_shows_the_other_side_upward_and_stands_on_its_lower_face() {
         let sheet = flat_sheet();
         let panel = &sheet.panels()[0];
         let mut outline = panel.outline().to_vec();
@@ -1262,7 +1643,7 @@ mod tests {
         let geometry = PlaneGeometry::new(*sheet.paper(), vec![down]);
         let mesh = mesh(&geometry);
         let t = shown_thickness(&geometry);
-        let middle = 0.0;
+        let middle = (t - geometry.paper().thickness.metres()) / 2.0;
         let lower = flat_faces_at(&mesh, middle - t / 2.0);
         let upper = flat_faces_at(&mesh, middle + t / 2.0);
         assert!(!lower.is_empty() && !upper.is_empty());
@@ -1283,7 +1664,7 @@ mod tests {
         // The plate's wing: 5 cm along x, 15 cm along z, centred.
         let geometry = weighted_plate(0);
         let mesh = mesh(&geometry);
-        for vertex in mesh.vertices.iter().filter(|v| is_face(v)) {
+        for vertex in vertices(&mesh).filter(|v| is_face(v)) {
             let p = position(vertex);
             let to_edge = f64::min(0.025 - p.x.abs(), 0.075 - p.z.abs());
             let d = f64::from(vertex.edge_distance);
@@ -1305,7 +1686,7 @@ mod tests {
         let front = 0.025;
         // Every face vertex flagged as beside a crease measures its distance
         // from the fold, and only those carry a bend.
-        let face_vertices = || mesh.vertices.iter().filter(|v| is_face(v) && v.edge_distance > 0.0);
+        let face_vertices = || vertices(&mesh).filter(|v| is_face(v) && v.edge_distance > 0.0);
         let creased: Vec<&PaperVertex> = face_vertices().filter(|v| v.crease == 1.0).collect();
         assert!(!creased.is_empty(), "no face beside the fold");
         for vertex in creased {
@@ -1323,10 +1704,10 @@ mod tests {
         }
         assert!(face_vertices().filter(|v| v.crease == 0.0).all(|v| v.bend == 0.0));
         // No rounded caps: the joint around the fold replaces them.
-        assert!(!mesh.vertices.iter().any(|v| v.surface == Surface::Rim.code() && v.crease == 1.0));
+        assert!(!vertices(&mesh).any(|v| v.surface == Surface::Rim.code() && v.crease == 1.0));
         // The joint stays within a half circle around the two layers.
         let joint: Vec<DVec3> =
-            mesh.vertices.iter().filter(|v| is_face(v) && position(v).x > front + 1e-7).map(position).collect();
+            vertices(&mesh).filter(|v| is_face(v) && position(v).x > front + 1e-7).map(position).collect();
         assert!(!joint.is_empty(), "no joint around the fold");
         let (bottom, top) = (plate_layer(&geometry, 0) - t / 2.0, plate_layer(&geometry, 1) + t / 2.0);
         assert!(joint.iter().all(|p| p.x <= front + t + 1e-7 && (bottom - 1e-7..=top + 1e-7).contains(&p.y)));
@@ -1339,7 +1720,7 @@ mod tests {
         // The wing's bottom face: four layers under the 5 mm strip at the
         // front, one behind it.
         let bottom = plate_layer(&geometry, 0) - shown_thickness(&geometry) / 2.0;
-        for vertex in mesh.vertices.iter().filter(|v| is_face(v) && (position(v).y - bottom).abs() < 1e-7) {
+        for vertex in vertices(&mesh).filter(|v| is_face(v) && (position(v).y - bottom).abs() < 1e-7) {
             let x = position(vertex).x;
             if x > 0.0205 {
                 assert_eq!(vertex.layers, 4.0, "at x = {x}");
@@ -1357,7 +1738,7 @@ mod tests {
         let band = cover_band(t);
         let strip_edge = 0.02;
         let top = plate_layer(&geometry, 0) + t / 2.0;
-        for vertex in mesh.vertices.iter().filter(|v| is_face(v) && (position(v).y - top).abs() < 1e-7) {
+        for vertex in vertices(&mesh).filter(|v| is_face(v) && (position(v).y - top).abs() < 1e-7) {
             let x = position(vertex).x;
             let covered = f64::from(vertex.covered);
             if x < strip_edge - 1e-6 {
@@ -1366,7 +1747,120 @@ mod tests {
             }
         }
         // Somewhere the band is cut, so the darkening ends where it should.
-        assert!(mesh.vertices.iter().any(|v| (position(v).x - (strip_edge - band)).abs() < 1e-6));
+        assert!(vertices(&mesh).any(|v| (position(v).x - (strip_edge - band)).abs() < 1e-6));
+    }
+
+    /// A pile of paper lying flat stands on its real lower face, whatever
+    /// the exaggeration, and is the exaggeration times as high as the real
+    /// pile. [`DrawnPile`] says where the mesh then lies. Every preset at
+    /// every step.
+    #[test]
+    fn a_flat_packet_stands_on_its_lowest_face_and_grows_upward() {
+        use crate::frame_time_test::{flat, packets};
+        for preset in paper_fold::Preset::ALL {
+            for (step, packet) in packets(&preset.program()).iter().enumerate() {
+                let geometry = flat(packet);
+                let t = geometry.paper().thickness.metres();
+                let middles = || geometry.panels().iter().map(|panel| panel.outline()[0].y);
+                let real_bottom = middles().fold(f64::MAX, f64::min) - t / 2.0;
+                let real_height = middles().fold(f64::MIN, f64::max) + t / 2.0 - real_bottom;
+                for factor in [1.0, 4.0] {
+                    let exaggeration = Exaggeration::new(factor).expect("a valid factor");
+                    let pile = DrawnPile::of(&geometry, exaggeration).expect("the packet lies flat");
+                    let name = format!("{} step {step} at {factor}", preset.id());
+                    assert!((pile.bottom - real_bottom).abs() < 1e-9, "{name}: bottom {}", pile.bottom);
+                    assert!((pile.height() - factor * real_height).abs() < 1e-9, "{name}: height {}", pile.height());
+                    let mesh = PaperMesh::build(&geometry, exaggeration);
+                    let heights = || vertices(&mesh).map(|v| position(v).y);
+                    let (lowest, highest) = (heights().fold(f64::MAX, f64::min), heights().fold(f64::MIN, f64::max));
+                    assert!((lowest - pile.bottom).abs() < 1e-6, "{name}: the mesh starts at {lowest}");
+                    assert!((highest - pile.top).abs() < 1e-6, "{name}: the mesh ends at {highest}");
+                }
+            }
+        }
+        assert_eq!(DrawnPile::of(&dart(), Exaggeration::NONE), None, "a shaped plane is no pile");
+    }
+
+    /// An upright stack grows to both sides of the plane through the origin
+    /// alike, and a stack that leans grows from a height between that and
+    /// its bottom.
+    #[test]
+    fn a_stack_spreads_from_its_bottom_the_more_the_flatter_it_lies() {
+        let exaggeration = Exaggeration::new(4.0).expect("a valid factor");
+        let t = 1e-4;
+        let heights = vec![-1.5 * t, -0.5 * t, 0.5 * t, 1.5 * t];
+        let upright = Spread::new(heights.clone(), t, 0.0, exaggeration);
+        assert!((upright.lift(1.5 * t) + upright.lift(-1.5 * t)).abs() < 1e-12);
+        assert!((upright.lift(0.5 * t) - 1.5 * t).abs() < 1e-12);
+        let flat = Spread::new(heights.clone(), t, 1.0, exaggeration);
+        assert!((flat.lift(-1.5 * t) - 1.5 * t).abs() < 1e-12, "the lowest layer rises by half its extra thickness");
+        let leaning = Spread::new(heights, t, 0.5, exaggeration);
+        assert!(leaning.lift(0.5 * t) > upright.lift(0.5 * t) && leaning.lift(0.5 * t) < flat.lift(0.5 * t));
+    }
+
+    /// While a fold turns, the mesh keeps its vertices: the panels get new
+    /// motions, and only the joints around the fold and the crease lines
+    /// beside it are written anew. What the motions make of the vertices is
+    /// the mesh built from scratch.
+    #[test]
+    fn a_turning_fold_moves_panels_and_patches_only_its_joints() {
+        use crate::frame_time_test::turning_fold;
+        let exaggeration = shown_as_in_the_app();
+        for preset in [paper_fold::Preset::ClassicDart, paper_fold::Preset::TheChamp] {
+            let program = preset.program();
+            // Few frames, and of The Champ's many vertices every seventh:
+            // the comparison is slow in a debug build.
+            let (frames, every) = match preset {
+                paper_fold::Preset::TheChamp => (turning_fold(&program, program.steps.len(), 3), 7),
+                _ => (turning_fold(&program, program.steps.len(), 6), 1),
+            };
+            let stacking = Stacking::analyse(&frames[0], exaggeration);
+            let mut mesh = PaperMesh::with_stacking(&frames[0], exaggeration, &stacking);
+            let all = mesh.vertices.len();
+            for (k, frame) in frames.iter().enumerate().skip(1) {
+                let name = format!("{} frame {k}", preset.id());
+                assert!(stacking.fits(frame, exaggeration), "{name}: the stacking no longer fits");
+                let Followed::Patched(changed) = mesh.follow(frame, exaggeration, &stacking) else {
+                    panic!("{name}: the mesh was built anew");
+                };
+                let written: usize = changed.iter().map(|range| range.len()).sum();
+                assert!(written > 0 && written * 2 < all, "{name}: {written} of {all} vertices written");
+                // Compared as surfaces: which slivers are left out depends
+                // on where the paper lies, so the triangles do not pair up.
+                let placed: Vec<PaperVertex> = mesh
+                    .moved_vertices()
+                    .chunks_exact(3)
+                    .zip(mesh.vertices.chunks_exact(3))
+                    .filter(|(_, kept)| !is_padding(kept))
+                    .flat_map(|(moved, _)| moved.to_vec())
+                    .collect();
+                let fresh = PaperMesh::build(frame, exaggeration);
+                let built: Vec<PaperVertex> = vertices(&fresh).copied().collect();
+                for (these, those) in [(&placed, &built), (&built, &placed)] {
+                    let mut grid = Grid::new(2e-3);
+                    for triangle in those.chunks_exact(3) {
+                        grid.insert(box3(&[0, 1, 2].map(|i| position(&triangle[i])), 2e-6), triangle);
+                    }
+                    for vertex in these.iter().step_by(every) {
+                        let found = grid.near(position(vertex)).any(|triangle| {
+                            let corners = [0, 1, 2].map(|i| position(&triangle[i]));
+                            let w = closest_on_triangle(position(vertex), corners);
+                            let at = corners[0] * w[0] + corners[1] * w[1] + corners[2] * w[2];
+                            let there = (0..3).map(|i| normal(&triangle[i]) * w[i]).sum::<DVec3>().normalize_or_zero();
+                            at.distance(position(vertex)) < 2e-6
+                                && there.distance(normal(vertex)) < 1e-2
+                                && triangle[0].crease == vertex.crease
+                                && (triangle[0].bend - vertex.bend).abs() < 1e-3
+                        });
+                        assert!(found, "{name}: {vertex:?} lies on one mesh only");
+                    }
+                }
+                let corners: Vec<DVec3> = mesh.box_corners().collect();
+                let (low, high) = box3(&corners, 2e-6);
+                let inside = |v: &PaperVertex| position(v).cmpge(low).all() && position(v).cmple(high).all();
+                assert!(placed.iter().all(inside), "{name}: a vertex lies outside the boxes");
+            }
+        }
     }
 
     /// A fold program of the corpus or a preset that folds.
@@ -1430,7 +1924,7 @@ mod tests {
             let Folded { name, program, packet } = &folded;
             for geometry in folded.geometries() {
                 let mesh = PaperMesh::build(&geometry, exaggeration);
-                assert!(mesh.vertices.iter().all(|v| v.position.iter().chain(&v.normal).all(|c| c.is_finite())));
+                assert!(vertices(&mesh).all(|v| v.position.iter().chain(&v.normal).all(|c| c.is_finite())));
                 assert!(triangles(&mesh).all(|t| area_vector(t).length() > 0.0), "{name}");
                 meshed += 1;
             }
@@ -1586,7 +2080,7 @@ mod tests {
                 for triangle in triangles(&mesh) {
                     grid.insert(box3(&[0, 1, 2].map(|i| position(&triangle[i])), APART), triangle);
                 }
-                for vertex in &mesh.vertices {
+                for vertex in vertices(&mesh) {
                     let (image, image_normal) = (mirrored(position(vertex)), mirrored(normal(vertex)));
                     let partner = grid.near(image).any(|triangle| {
                         let corners = [0, 1, 2].map(|i| position(&triangle[i]));
@@ -1643,7 +2137,7 @@ mod tests {
                 for panel in geometry.panels() {
                     grid.insert(box3(panel.outline(), reach), panel);
                 }
-                for vertex in &mesh.vertices {
+                for vertex in vertices(&mesh) {
                     let point = position(vertex);
                     let distance =
                         grid.near(point).map(|panel| distance_to_panel(panel, point)).fold(f64::INFINITY, f64::min);
@@ -1665,7 +2159,8 @@ mod tests {
         let size = geometry.paper().size;
         // Widened by the rounding to f32.
         let on_sheet = |value: f32, length: f64| (-1e-6..=length + 1e-6).contains(&f64::from(value));
-        for vertex in mesh(&geometry).vertices {
+        let mesh = mesh(&geometry);
+        for vertex in vertices(&mesh) {
             let [u, v] = vertex.paper;
             assert!(on_sheet(u, size.width) && on_sheet(v, size.height), "({u}, {v}) lies off the sheet");
         }
@@ -1682,7 +2177,7 @@ mod tests {
         let points = vec![DVec2::ZERO, DVec2::X * 0.1, DVec2::ONE * 0.1, DVec2::Y * 0.1];
         let panel = Panel::new(outline, points, 2).expect("a valid panel");
         let mesh = mesh(&PlaneGeometry::new(paper, vec![panel]));
-        for vertex in mesh.vertices.iter().filter(|v| is_face(v)) {
+        for vertex in vertices(&mesh).filter(|v| is_face(v)) {
             let p = position(vertex);
             assert!((-1e-7..=0.1 + 1e-7).contains(&p.x) && (-1e-7..=0.1 + 1e-7).contains(&p.z));
         }

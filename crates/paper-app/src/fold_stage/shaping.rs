@@ -18,9 +18,9 @@ use paper_fold::{
     ViewFrom, flaps, partner_bend, resolve_line, shape,
 };
 use paper_geom::{Angle, DVec2, DVec3, Line2};
-use paper_render::Pose;
+use paper_render::{Exaggeration, Pose};
 
-use super::bench::{self, Bench};
+use super::bench::Bench;
 use super::folding::{self, Table, exaggeration, read_pointer};
 use super::gesture::{Gesture, Reach};
 use super::orient::{on_plane, orientation_of};
@@ -374,9 +374,9 @@ fn bending(
 ) -> (ScreenOutput, Option<Command>) {
     let packet = plane.packet();
     let flat = plane.flat();
-    let (layers, thicker) = flat.map_or((1, 1.0), |flat| (bench::layers(flat), exaggeration(flat)));
+    let thicker = flat.map_or(Exaggeration::NONE, exaggeration);
     let picks = Arc::clone(&state.sight.picks);
-    let table = Table { packet, bench: Bench::new(SHAPE_SPOT, packet, layers, thicker), picks: &picks };
+    let table = Table { packet, bench: Bench::new(SHAPE_SPOT, packet, flat.map(Arc::as_ref), thicker), picks: &picks };
     let metrics = widgets::metrics(ui);
     let to_window = |at: DVec2| table.to_window(frame.view, at);
     let on_packet = |at: Pos2| table.bench.pick(&frame.view.ray(at));

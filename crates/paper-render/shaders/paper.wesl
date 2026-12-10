@@ -3,12 +3,11 @@
 // lying on another, and light that shines through thin parts of the sheet.
 // Also the ghost: a translucent copy of a plane in the interface's colours.
 
-import package::constants::{EXPOSURE, SURFACE_BACK, SURFACE_RIM};
-import package::display::{pbr_neutral_inverse, vignette};
-import package::frame::frame;
+import package::constants::{EXPOSURE, MOTION_ROOM, SURFACE_BACK, SURFACE_RIM};
+import package::frame::{frame, overlay_colour, scene_colour};
 import package::light::{
+    SKY_COLOUR,
     SUN_COLOUR,
-    ambient,
     apply_haze,
     hall_visibility,
     lamp_light,
@@ -27,6 +26,29 @@ struct VertexIn {
     @location(6) layers: f32,
     @location(7) covered: f32,
     @location(8) surface: f32,
+    // The index of the vertex's panel, a whole number.
+    @location(9) panel: f32,
+}
+
+// A vertex where its panel lies now, in the plane frame.
+struct Placed {
+    position: vec4<f32>,
+    normal: vec4<f32>,
+}
+
+fn placed(in: VertexIn) -> Placed {
+    let motion = frame.motions[min(u32(in.panel + 0.5), MOTION_ROOM - 1u)];
+    let point = vec4<f32>(in.position, 1.0);
+    let normal = in.normal;
+    return Placed(
+            vec4<f32>(dot(motion.x, point), dot(motion.y, point), dot(motion.z, point), 1.0),
+            vec4<f32>(
+                dot(motion.x.xyz, normal),
+                dot(motion.y.xyz, normal),
+                dot(motion.z.xyz, normal),
+                0.0,
+            ),
+        );
 }
 
 struct VertexOut {
@@ -55,6 +77,10 @@ const WRAP: f32 = 0.05;
 // each further layer lets through. Copy paper of 80 g/m² passes about a
 // third of the light.
 const THROUGH: f32 = 0.32;
+// The diffuse light on a face that looks down: what the sunlit floor and the
+// pale walls send back. Cooler and brighter than the bounce the hall's own
+// surfaces get, so that the paper stays white seen from below.
+const UNDER_FILL: vec3<f32> = vec3<f32>(0.64, 0.67, 0.72);
 const TRANSMIT: f32 = 0.3;
 // Width of the line along a crease, in metres.
 const CREASE_WIDTH: f32 = 0.0009;
@@ -74,11 +100,12 @@ const GHOST_LIFT: f32 = 0.002;
 
 @vertex
 fn vs_main(in: VertexIn) -> VertexOut {
-    let world = frame.plane_model * vec4<f32>(in.position, 1.0);
+    let at = placed(in);
+    let world = frame.plane_model * at.position;
     var out: VertexOut;
     out.clip = frame.view_proj * world;
     out.world = world.xyz;
-    out.normal = (frame.plane_model * vec4<f32>(in.normal, 0.0)).xyz;
+    out.normal = (frame.plane_model * at.normal).xyz;
     out.paper = in.paper;
     out.edge_distance = in.edge_distance;
     out.crease = in.crease;
@@ -91,12 +118,13 @@ fn vs_main(in: VertexIn) -> VertexOut {
 
 @vertex
 fn vs_ghost(in: VertexIn) -> VertexOut {
-    let world = frame.ghost_model * vec4<f32>(in.position, 1.0);
+    let at = placed(in);
+    let world = frame.ghost_model * at.position;
     let clip = frame.view_proj * world;
     var out: VertexOut;
     out.clip = vec4<f32>(clip.xy, clip.z * (1.0 + GHOST_LIFT), clip.w);
     out.world = world.xyz;
-    out.normal = (frame.ghost_model * vec4<f32>(in.normal, 0.0)).xyz;
+    out.normal = (frame.ghost_model * at.normal).xyz;
     out.paper = in.paper;
     out.edge_distance = in.edge_distance;
     out.crease = in.crease;
@@ -109,7 +137,7 @@ fn vs_ghost(in: VertexIn) -> VertexOut {
 
 @vertex
 fn vs_shadow(in: VertexIn) -> @builtin(position) vec4<f32> {
-    return frame.light_view_proj * frame.plane_model * vec4<f32>(in.position, 1.0);
+    return frame.light_view_proj * frame.plane_model * placed(in).position;
 }
 
 // Fibres along the paper's machine direction, a coarser cloudiness, and fine
@@ -173,13 +201,14 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // Test a point past the sheet's own stack toward the sun, so the stack
     // does not shadow the light that it wraps around or lets through.
     let stack = in.layers * frame.paper.x / max(abs(n_dot_l), 0.25);
-    let visibility = sun_visibility(in.world + sun * (stack + 2.0 * frame.shadow.y), in.clip.xy)
-        * hall_visibility(in.world, in.clip.xy);
+    let visibility = sun_visibility(in.world + sun * (stack + 2.0 * frame.shadow.y))
+        * hall_visibility(in.world);
 
+    let fill = mix(UNDER_FILL, SKY_COLOUR, normal.y * 0.5 + 0.5);
     let light = SUN_COLOUR * visibility * (diffuse + through) * mix(1.0, occlusion, 0.6)
-        + (ambient(normal) + skylight(in.world, normal) + lamp_light(in.world, normal)) * occlusion;
+        + (fill + skylight(in.world, normal) + lamp_light(in.world, normal)) * occlusion;
     let colour = albedo * light;
-    return vec4<f32>(apply_haze(colour, in.world) * EXPOSURE, 1.0);
+    return vec4<f32>(scene_colour(apply_haze(colour, in.world) * EXPOSURE, in.clip.xy), 1.0);
 }
 
 // The ghost: its fill, a little darker where it faces away from the sun, with
@@ -193,9 +222,5 @@ fn fs_ghost(in: VertexOut) -> @location(0) vec4<f32> {
     let facing = abs(dot(normalize(in.normal), frame.sun_direction.xyz));
     let fill = frame.ghost_fill.rgb * (1.0 - GHOST_SHADING * (1.0 - facing));
     let colour = mix(fill, frame.ghost_outline.rgb, outline);
-    let uv = in.clip.xy * frame.viewport.zw;
-    return vec4<f32>(
-            pbr_neutral_inverse(colour) / vignette(uv),
-            mix(frame.ghost_fill.a, 1.0, outline),
-        );
+    return vec4<f32>(overlay_colour(colour, in.clip.xy), mix(frame.ghost_fill.a, 1.0, outline));
 }

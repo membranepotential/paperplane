@@ -22,12 +22,12 @@ const ON_WING: DVec3 = DVec3::new(0.0, 0.0, 0.018);
 /// light's view, so its shadow is darkest.
 const SHADOW_CORE: DVec3 = DVec3::new(-0.09, 0.0, 0.0);
 
-fn camera() -> Camera {
+pub(crate) fn camera() -> Camera {
     Camera { eye: DVec3::new(0.16, 0.86, -0.27), target: PLANE_AT - DVec3::Y * 0.08, fov_y: Angle::from_degrees(50.0) }
 }
 
 /// Mean colour, 0 to 1 per channel, of the square of pixels around `centre`.
-fn mean_colour(image: &RgbaImage, centre: [u32; 2], radius: u32) -> [f64; 3] {
+pub(crate) fn mean_colour(image: &RgbaImage, centre: [u32; 2], radius: u32) -> [f64; 3] {
     let mut sum = [0.0; 3];
     let mut count = 0.0;
     for y in centre[1] - radius..=centre[1] + radius {
@@ -40,7 +40,7 @@ fn mean_colour(image: &RgbaImage, centre: [u32; 2], radius: u32) -> [f64; 3] {
     sum.map(|s| s / count)
 }
 
-fn luminance([r, g, b]: [f64; 3]) -> f64 {
+pub(crate) fn luminance([r, g, b]: [f64; 3]) -> f64 {
     0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
@@ -60,7 +60,7 @@ fn assert_close(actual: [f64; 3], expected: [f64; 3], what: &str) {
 }
 
 /// The headless GPU, or `None` on a machine without any graphics adapter.
-fn headless_gpu() -> Option<Gpu> {
+pub(crate) fn headless_gpu() -> Option<Gpu> {
     match pollster::block_on(Gpu::headless()) {
         Ok(gpu) => Some(gpu),
         // Only a machine without any graphics adapter may skip. A device that
@@ -74,20 +74,20 @@ fn headless_gpu() -> Option<Gpu> {
 }
 
 /// Keeps a picture when `PAPER_RENDER_TEST_IMAGES` names a folder.
-fn keep(image: &RgbaImage, name: &str) {
+pub(crate) fn keep(image: &RgbaImage, name: &str) {
     if let Ok(dir) = std::env::var("PAPER_RENDER_TEST_IMAGES") {
         image.save_png(&std::path::Path::new(&dir).join(name)).expect("writable");
     }
 }
 
 /// The pixel's colour as 8-bit sRGB.
-fn rgb(image: &RgbaImage, [x, y]: [u32; 2]) -> [u8; 3] {
+pub(crate) fn rgb(image: &RgbaImage, [x, y]: [u32; 2]) -> [u8; 3] {
     let [r, g, b, _] = image.pixel(x, y);
     [r, g, b]
 }
 
 /// The centre of the pixels that have exactly the colour `rgb`.
-fn centre_of(image: &RgbaImage, colour: [u8; 3]) -> Option<[f64; 2]> {
+pub(crate) fn centre_of(image: &RgbaImage, colour: [u8; 3]) -> Option<[f64; 2]> {
     let (mut sum, mut count) = ([0.0, 0.0], 0.0);
     for y in 0..image.height() {
         for x in 0..image.width() {
@@ -271,6 +271,14 @@ fn a_symmetric_plane_looks_symmetric_from_above_and_ahead() {
             let (a, b) = (with_plane.pixel(p[0], p[1]), empty.pixel(p[0], p[1]));
             (0..3).any(|c| a[c].abs_diff(b[c]) > 25)
         };
+        // A pixel on the paper's edge mixes paper and background, and the
+        // background is not symmetric: such a pixel may count as paper on
+        // one side only. So a pixel lacks its mirror image only if no pixel
+        // around the mirrored place shows paper either.
+        let near_paper = |[x, y]: [u32; 2]| {
+            let around = |centre: u32, end: u32| centre.saturating_sub(1)..=(centre + 1).min(end - 1);
+            around(y, size[1]).any(|y| around(x, size[0]).any(|x| paper([x, y])))
+        };
         let pixels = (0..size[1]).flat_map(|y| (0..size[0]).map(move |x| [x, y]));
         let (mut either, mut both, mut brightness) = (0, 0, 0.0);
         for p in pixels {
@@ -280,21 +288,21 @@ fn a_symmetric_plane_looks_symmetric_from_above_and_ahead() {
                     let lum = |q: [u32; 2]| luminance(mean_colour(&with_plane, q, 0));
                     brightness += (lum(p) - lum(mirrored(p))).abs();
                 }
-                (false, false) => {}
-                _ => either += 1,
+                (true, false) if !near_paper(mirrored(p)) => either += 1,
+                _ => {}
             }
         }
         let silhouette = f64::from(either) / f64::from(either + both);
         let brightness = brightness / f64::from(both);
         assert!(both > 2000, "{name}: the plane covers only {both} pixels");
-        assert!(silhouette < 0.015, "{name}: {silhouette} of the silhouette lacks its mirror image");
+        assert!(silhouette < 0.003, "{name}: {silhouette} of the silhouette lacks its mirror image");
         assert!(brightness < 0.015, "{name}: mirrored pixels differ in brightness by {brightness} on average");
     }
 }
 
 /// The largest difference of a colour channel between two pictures of the
 /// same size, in 8-bit steps, over the pixels `within` selects.
-fn largest_difference(a: &RgbaImage, b: &RgbaImage, within: impl Fn(u32, u32) -> bool) -> u8 {
+pub(crate) fn largest_difference(a: &RgbaImage, b: &RgbaImage, within: impl Fn(u32, u32) -> bool) -> u8 {
     (0..a.height())
         .flat_map(|y| (0..a.width()).map(move |x| (x, y)))
         .filter(|&(x, y)| within(x, y))
@@ -319,7 +327,7 @@ fn a_scene_texture_holds_the_picture_and_egui_shows_it() {
     let texture = renderer.create_scene_texture(&gpu, SIZE);
     assert_eq!(texture.size(), SIZE);
     assert!(matches!(texture.id(), egui::TextureId::User(_)), "not a texture of ours: {:?}", texture.id());
-    renderer.render_to_texture(&gpu, &scene, &texture);
+    renderer.render_to_texture(&gpu, &scene, &texture).expect("the GPU draws");
     let image = renderer.render_to_image(&gpu, &scene, SIZE).expect("readback works");
     let in_texture = renderer.read_scene_texture(&gpu, &texture);
     keep(&in_texture, "image-test-scene-texture.png");

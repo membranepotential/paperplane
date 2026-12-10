@@ -43,25 +43,27 @@ pub struct Ghost<'a> {
 /// of the hall.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Quality {
-    /// Soft shadows from 16 comparisons (8 for the hall's), 4× multisampling
-    /// where the GPU supports it, and haze in the distance.
+    /// Shadows filtered over 3 × 3 comparisons and 4× multisampling where
+    /// the GPU supports it.
     #[default]
     High,
     /// For weak GPUs, such as integrated graphics in phones and laptops:
-    /// the scene at three quarters of the width and height (the interface
-    /// stays sharp), shadows from 4 comparisons (2 for the hall's), no
-    /// multisampling, no haze.
+    /// the same look for less work. The scene has three quarters of the
+    /// width and height (the interface stays sharp) and no multisampling,
+    /// and shadows are filtered over 2 × 2 comparisons, so their edges are
+    /// a little narrower. Nothing else differs: the light, the haze and the
+    /// paper are the same.
     Low,
 }
 
 impl Quality {
-    /// The field `quality` of the frame uniform (`shaders/frame.wgsl`): the
-    /// comparisons per soft shadow of the plane and of the hall, and 1 with
-    /// haze.
-    pub(crate) fn uniform(self) -> [f32; 4] {
+    /// The start of the field `quality` of the frame uniform
+    /// (`shaders/frame.wesl`): the comparisons along one side of the square a shadow is filtered over,
+    /// for the plane's shadow and for the hall's.
+    pub(crate) fn uniform(self) -> [f32; 2] {
         match self {
-            Quality::High => [16.0, 8.0, 1.0, 0.0],
-            Quality::Low => [4.0, 2.0, 0.0, 0.0],
+            Quality::High => [3.0, 3.0],
+            Quality::Low => [2.0, 2.0],
         }
     }
 

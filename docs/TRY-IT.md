@@ -64,8 +64,7 @@ Work on these is running or planned; see [STATUS.md](../STATUS.md).
 | Flight | Flights are still shorter than real ones: a firm throw lasts 2 to 2.7 s, and planes come down on a path of 14° to 22° where good paper gliders reach about 11°. The classic dart is balanced now, but a throw only a little above its speeds (6.0 to 8.7 m/s) still reads "dived". |
 | Flight | The Stable, The Basic and the Heavy-Nosed Plane roll over or turn away when released a few degrees crooked. The model says why (the keel pushes sideways ahead of the centre of mass); whether real ones do the same is not known: a throw of a real one would tell. Record throws (Suzanne's 69 m) are out of reach: they need the paper to flex. |
 | Fold screen | An earlier step's line cannot be changed, only deleted and folded again. Nothing can be saved yet. On a phone the card for a typed measure covers much of the paper. |
-| Fold screen | In the Fold step most of a folded packet is drawn under the cutting mat (on The Champ only a strip stays visible), and the round marks float above the paper. |
-| Look | The plane's shadow on the floor is a grainy smudge; the far end of the hall is milky; the underside of paper looks like cardboard. |
+| Look | Beside a crease that is pressed flat, a whole triangle of the paper is shaded dark, also where no layer lies on it. While a fold turns, the turning flap is drawn thicker by itself and meets the pile only when it lies flat. |
 | Fold screen | The mirror line shows in the crease pattern only, not on the paper. On a phone the tool row runs off the right edge when a fold waits for "Fold", and hints say "click". |
 | Throw screen | No force arrows in the replay. A click on "Throw it" within 0.3 s of opening a plane still waits up to half a second in the browser. |
 | Not built | Story mode, sound, saving and sharing planes, Steam. |

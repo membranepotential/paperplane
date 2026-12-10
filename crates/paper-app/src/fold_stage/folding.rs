@@ -6,7 +6,7 @@ use std::sync::Arc;
 use egui::{Align2, Key, Modifiers, Pos2, Ui};
 use paper_fold::{FoldFailure, HingeAngle, Packet, PlaneGeometry, Shape, Step, ViewFrom, shape};
 use paper_geom::{Angle, ConvexPolygon, DVec2, Line2};
-use paper_render::Pose;
+use paper_render::{Exaggeration, Pose};
 
 use super::bench::{self, Bench};
 use super::gesture::{Gesture, Grip, PointerInput, Reach};
@@ -62,8 +62,8 @@ const PITCH: Angle = Angle::from_degrees(58.0);
 const MIRROR_PEN: Pen = Pen::new(Ink::Pencil, Weight::Regular, Dash::DashDot);
 
 /// How many times thicker than real the renderer draws this paper.
-pub fn exaggeration(geometry: &Arc<PlaneGeometry>) -> f64 {
-    Placed { geometry: Arc::clone(geometry), pose: Pose::at(WORK_SPOT) }.for_renderer().exaggeration.factor()
+pub fn exaggeration(geometry: &Arc<PlaneGeometry>) -> Exaggeration {
+    Placed { geometry: Arc::clone(geometry), pose: Pose::at(WORK_SPOT) }.for_renderer().exaggeration
 }
 
 /// What the keys ask for in one frame.
@@ -222,10 +222,14 @@ fn draw(
 ) -> (ScreenOutput, Option<Command>) {
     let packet = plane.packet_after(shown);
     let flat = plane.flat_after(shown);
-    let (layers, thicker) = flat.map_or((1, 1.0), |flat| (bench::layers(flat), exaggeration(flat)));
+    let thicker = flat.map_or(Exaggeration::NONE, exaggeration);
     let picks = Arc::clone(&state.sight.picks);
     let (tool, kind, side) = (state.tool, state.kind, state.side);
-    let table = Table { packet, bench: Bench::new(WORK_SPOT, packet, layers, thicker).seen_from(side), picks: &picks };
+    let table = Table {
+        packet,
+        bench: Bench::new(WORK_SPOT, packet, flat.map(Arc::as_ref), thicker).seen_from(side),
+        picks: &picks,
+    };
     let metrics = widgets::metrics(ui);
     let narrow = matches!(frame.areas.panels, PanelAreas::Sheet { .. });
     let to_window = |at: DVec2| table.to_window(frame.view, at);
@@ -349,7 +353,7 @@ fn draw(
             let share = ease(elapsed / TURN_SECONDS);
             let framed = |steps: usize| {
                 let packet = plane.packet_after(steps);
-                Bench::new(WORK_SPOT, packet, 1, 1.0).seen_from(side).bounds(packet)
+                Bench::new(WORK_SPOT, packet, None, Exaggeration::NONE).seen_from(side).bounds(packet)
             };
             (turned(plane, from, to, share, side).or(lying), bench::between(framed(from), framed(to), share))
         }
@@ -388,7 +392,7 @@ fn turned(plane: &Plane, from: usize, to: usize, share: f64, side: ViewFrom) -> 
     let (packet, flat) = (plane.packet_after(high), plane.flat_after(high)?);
     // The middle of the paper goes from where it was to where it will be.
     let middle = |steps: usize| bench::middle(plane.packet_after(steps));
-    let bench = Bench::new(WORK_SPOT, packet, bench::layers(flat), exaggeration(flat))
+    let bench = Bench::new(WORK_SPOT, packet, Some(flat), exaggeration(flat))
         .seen_from(side)
         .centred_on(middle(from).lerp(middle(to), share));
     let geometry = shape(packet, &Shape { hinges, bends: Vec::new(), orientation: bench.orientation() }).ok()?;

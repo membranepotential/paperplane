@@ -259,7 +259,9 @@ impl PictureTextures {
         // The setting holds until changed; the shell sets the window's own
         // before it draws the next frame.
         renderer.set_setting(job.scene.setting);
-        renderer.render_to_texture(gpu, &job.scene.for_renderer(), &self.textures[index]);
+        renderer
+            .render_to_texture(gpu, &job.scene.for_renderer(), &self.textures[index])
+            .expect("the GPU draws the picture");
         self.textures[index].id()
     }
 

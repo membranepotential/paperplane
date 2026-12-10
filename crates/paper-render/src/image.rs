@@ -16,6 +16,9 @@ pub enum ImageError {
     UnreadableFormat(wgpu::TextureFormat),
     #[error("reading the picture back from the GPU failed: {0}")]
     Readback(String),
+    /// The GPU reported an error while the picture was drawn.
+    #[error(transparent)]
+    Gpu(#[from] crate::RenderError),
     #[error("cannot write the PNG file: {0}")]
     Png(#[from] png::EncodingError),
     #[error("cannot create the PNG file: {0}")]

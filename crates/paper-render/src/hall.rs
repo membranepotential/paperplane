@@ -365,29 +365,56 @@ fn shell(builder: &mut Builder, shape: &HallShape, section: &[SectionPoint]) {
     }
 }
 
-/// Both end walls fill the section. The far one gets a large window.
+/// Both end walls fill the section. The far one has a large window, cut out
+/// of the wall: the wall and the window share one plane and no point, so
+/// they cannot fight for depth, however far away and through however narrow
+/// a lens they are seen.
 fn end_walls(builder: &mut Builder, shape: &HallShape, section: &[SectionPoint]) {
-    let centre = DVec2::new(0.0, shape.wall_height);
-    for (x, inward) in [(shape.start, DVec3::X), (shape.end, -DVec3::X)] {
-        // A fan around `centre` over the closed outline: the section, plus
-        // the floor line from the right foot back to the left foot.
-        let outline = section.iter().map(|point| point.at);
-        for (from, to) in outline.clone().zip(outline.cycle().skip(1)) {
-            let corners = [centre, from, to].map(|p| Point { position: world(x, p), normal: inward });
-            builder.triangle(corners, DVec3::Y, Material::EndWall);
+    let outline: Vec<DVec2> = section.iter().map(|point| point.at).collect();
+    let mut fan = |x: f64, inward: DVec3, polygon: &[DVec2], material: Material| {
+        for pair in polygon.windows(2).skip(1) {
+            let corners = [polygon[0], pair[0], pair[1]].map(|p| Point { position: world(x, p), normal: inward });
+            builder.triangle(corners, DVec3::Y, material);
+        }
+    };
+    fan(shape.start, DVec3::X, &outline, Material::EndWall);
+    // Two lines across and two lines up cut the far wall into nine parts;
+    // the middle one is the window. Every cut runs through the whole wall,
+    // so neighbours share their corners and no gap opens between them.
+    let (half_width, bottom, top) = (shape.half_width * 0.55, shape.wall_height * 0.6, shape.ridge_height() * 0.8);
+    let across = [f64::NEG_INFINITY, -half_width, half_width, f64::INFINITY];
+    let up = [f64::NEG_INFINITY, bottom, top, f64::INFINITY];
+    for column in 0..3 {
+        for row in 0..3 {
+            let part = [
+                (DVec2::X, across[column]),
+                (-DVec2::X, -across[column + 1]),
+                (DVec2::Y, up[row]),
+                (-DVec2::Y, -up[row + 1]),
+            ]
+            .into_iter()
+            .filter(|(_, least)| least.is_finite())
+            .fold(outline.clone(), |polygon, (along, least)| cut(&polygon, along, least));
+            let material = if (column, row) == (1, 1) { Material::Window } else { Material::EndWall };
+            fan(shape.end, -DVec3::X, &part, material);
         }
     }
-    // A window a hand's width in front of the far wall, so it never fights
-    // with the wall for depth.
-    let x = shape.end - 0.05;
-    let (half_width, bottom, top) = (shape.half_width * 0.55, shape.wall_height * 0.6, shape.ridge_height() * 0.8);
-    let corners = [
-        DVec3::new(x, bottom, -half_width),
-        DVec3::new(x, bottom, half_width),
-        DVec3::new(x, top, half_width),
-        DVec3::new(x, top, -half_width),
-    ];
-    builder.flat_quad(corners, -DVec3::X, DVec3::Y, Material::Window);
+}
+
+/// The part of a convex polygon where `point.dot(along) >= least`.
+fn cut(polygon: &[DVec2], along: DVec2, least: f64) -> Vec<DVec2> {
+    let side = |point: DVec2| point.dot(along) - least;
+    let mut kept = Vec::with_capacity(polygon.len() + 1);
+    for (&from, &to) in polygon.iter().zip(polygon.iter().cycle().skip(1)) {
+        let (a, b) = (side(from), side(to));
+        if a >= 0.0 {
+            kept.push(from);
+        }
+        if (a >= 0.0) != (b >= 0.0) {
+            kept.push(from + (to - from) * (a / (a - b)));
+        }
+    }
+    kept
 }
 
 /// Depth of an arch, from the roof inward.
@@ -478,23 +505,32 @@ mod tests {
     }
 
     #[test]
-    fn each_end_wall_covers_the_whole_section() {
+    fn each_end_wall_covers_the_whole_section_and_the_far_one_shares_it_with_its_window() {
         // Area of the section: the rectangle of the walls plus half an ellipse.
         let section_area =
             2.0 * HALL.half_width * HALL.wall_height + std::f64::consts::FRAC_PI_2 * HALL.half_width * HALL.rise;
         let vertices = hall_mesh(&HALL);
-        for x in [HALL.start, HALL.end] {
-            let wall_area: f64 = vertices
+        let area_at = |x: f64, material: Material| -> f64 {
+            vertices
                 .chunks_exact(3)
-                .filter(|triangle| triangle.iter().all(|v| v.material == Material::EndWall.code()))
+                .filter(|triangle| triangle.iter().all(|v| v.material == material.code()))
                 .map(|triangle| [0, 1, 2].map(|i| position(&triangle[i])))
                 .filter(|corners| corners.iter().all(|p| (p.x - x).abs() < 1e-6))
                 .map(|[a, b, c]| (b - a).cross(c - a).length() / 2.0)
-                .sum();
+                .sum()
+        };
+        let window = area_at(HALL.end, Material::Window);
+        let wanted = 2.0 * 0.55 * HALL.half_width * (0.8 * HALL.ridge_height() - 0.6 * HALL.wall_height);
+        // The vertices are stored as `f32`.
+        assert!((window / wanted - 1.0).abs() < 1e-6, "the window has {window} of {wanted} m²");
+        // The wall and the window lie in one plane; were they to overlap,
+        // their areas would add up to more than the section.
+        for (x, glass) in [(HALL.start, 0.0), (HALL.end, window)] {
+            let covered = area_at(x, Material::EndWall) + glass;
             // The arc is drawn with straight segments, which lose a little area.
             assert!(
-                (wall_area / section_area - 1.0).abs() < 2e-3,
-                "end wall at x = {x} covers {wall_area} of {section_area} m²"
+                (covered / section_area - 1.0).abs() < 2e-3,
+                "end wall at x = {x} covers {covered} of {section_area} m²"
             );
         }
     }
