@@ -19,6 +19,7 @@ Decisions on this page:
 - [D28: The sideways derivatives, checked on plain wings](#d28-the-sideways-derivatives-checked-on-plain-wings)
 - [D29: Narrow wings keep their lift to a larger angle, and what limits the glide](#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide)
 - [D30: A bent facet has one height, a turned frame, sides one paper thickness apart](#d30-a-bent-facet-has-one-height-a-turned-frame-sides-one-paper-thickness-apart)
+- [D36: The class reads the path, the verdict decides every tip, a speed tip keeps its promise](#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-tip-keeps-its-promise)
 
 Related: the input is the `PlaneGeometry` from [folding, D9](../folding/README.md#d9-shaping-opens-folds-to-hinge-angles). The crate is `paper-flight`, see [architecture, D4](../architecture/README.md#d4-pure-core-and-thin-shell). The decision to use no physics engine is [D3](../architecture/README.md#d3-no-physics-engine).
 Research: [aerodynamics](../research/02-aerodynamics.md), [records](../research/01-records.md).
@@ -303,6 +304,8 @@ In a steady glide the first angle decides. Changed 2026-12-09: the second and th
 The factor depends on the two sums only. It is continuous, and it leaves 1 where the two powers begin to add up to less than a loss of 2 % of `L`. No load is switched by its own sign. The rule of 2026-12-09 compared the loads strip by strip and scaled every strip that put energy in: it acted in 52 of the 264 corpus flights although the energy would rise in only 4, and a strip changed sides when its power changed sign.
 
 Measured 2026-12-10: the guard acts in 4 of the 264 corpus flights, all of `paired_flaps_open_together` (5 and 15 m/s thrown cleanly, 5 and 10 m/s released 3° off). These are the 4 flights whose energy rises without it. It acts for 0.9 % to 3.1 % of their time in the air and moves their landings by 0.02 m, 5.67 m, 1.07 m and 0.49 m; no other landing moves. In 20000 random throws of the corpus planes it acts in 193: in 182 the two powers add up to a gain at the start of a step, in 11 to a loss within the 2 %. Without it the energy rises in 182. Three tests hold the rule: `paired_flaps_open_together` thrown at 5 m/s and released 3° off gains no energy (without the guard it gains 3.3e-4 of its kinetic energy in one step); along a path of motions that crosses the onset of the guard the load has no step (between neighbours of 3000 steps it changes by at most 8.6e-4 of the load, half as much as at twice the distance); and the factor itself for given powers. The 2 % are needed because the powers are balanced at the start of a step and the integration over the step adds an error: with 0 %, 11 of 6000 random throws gained up to 2.5e-8 of their kinetic energy in a step.
+
+**Measured again after D30 ([D36](#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-tip-keeps-its-promise)).** `Simulation::energy_guard` now counts the steps in which the guard acts and the smallest share of a group of loads it keeps. The guard acts in 3 of the 264 corpus flights, all of `guides_and_folds_along_creases` (15 m/s thrown cleanly, 10 and 15 m/s released 3° off), a plane that turns over in pitch and flies tail first. It acts in 0.92 %, 1.26 % and 0.35 % of their steps and keeps at least 0.26 of a group. `paired_flaps_open_together` no longer trips it; the 4 flights above are from before D30. `tests/corpus_flights.rs` lists the 3 flights with a bound on the share of steps each, and requires that the guard keeps at least 0.2 of a group in every flight.
 
 ### Which part of the centre of pressure is geometry, which is measurement
 
@@ -849,17 +852,17 @@ All are read off the same force model that flies the plane, at zero rotation.
 
 | Value | How it is found | Limits |
 |---|---|---|
-| Stall angle | The angle of attack of the greatest lift below 45°, by a scan in steps of 0.5° | None if nothing lifts |
+| Stall angle | The angle of attack of the greatest lift below 45°, by a scan in steps of 0.5° | None if nothing lifts. A lift counts only above `1e-9 · q · s²` (`q` the dynamic pressure, `s` the size of the plane), the one tolerance for rounding of all handling values ([D36](#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-tip-keeps-its-promise)) |
 | Trim | The lowest angle of attack between −15° and the stall angle at which the pitching moment about the centre of mass is zero and falls with the angle. Worked out again at the glide speed it gives, because the friction depends on the speed | None if there is no such angle: the plane is tail-heavy |
-| Glide at trim | Speed and path angle at which lift and drag at the trim angle balance the weight | None if the plane has no lift at its trim. A test releases planes in this glide: speed stays within 1 %, the angle of attack within 0.2° |
+| Glide at trim | Speed and path angle at which lift and drag at the trim angle balance the weight, at the final trim angle | None if the plane has no lift at its trim. A test releases planes in this glide: speed stays within 1 %, the angle of attack within 0.2° |
 | Stall speed | The speed at which the greatest lift equals the weight | Level flight; a plane that sinks steeply is carried by its drag |
-| Neutral point | Where the extra lift of a small change of the angle of attack acts, near zero angle and at the trim angle | See below |
-| Balance verdict | Tail-heavy without a trim; balanced if the glide at trim is flatter than 30° below the horizon; nose-heavy otherwise ([D26](#d26-the-report-names-the-cause)) | Follows from the trim, not from the static margin. A balanced plane can still take no speed gently |
+| Neutral point | Where the extra lift of a small change of the angle of attack acts, near zero angle and at the trim angle | See below. None for a plane without lift |
+| Balance verdict | Nose-heavy without lift; tail-heavy without a trim; balanced if the glide at trim is flatter than 30° below the horizon; otherwise tail-heavy if the trim lies on the slow side of the best glide, nose-heavy if on the fast side ([D26](#d26-the-report-names-the-cause), [D36](#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-tip-keeps-its-promise)) | Follows from the trim, not from the static margin. A balanced plane can still take no speed gently |
 | Pull-up and drag from lift | `Handling::pull_up`: the share of the turn of its path that the plane reaches when its lift pulls it up, 0 to 1. `Handling::drag_from_lift`: the share of the drag of the glide that grows with the square of the lift ([D24](#d24-the-speeds-a-plane-takes-from-the-phugoid-with-drag)) | From small changes about the trim |
 | Speeds the plane takes | From the glide at trim and the two values above ([D24](#d24-the-speeds-a-plane-takes-from-the-phugoid-with-drag)) | None for a plane without a glide and for one whose path dips by more than 30° from a level throw at any speed |
 | Yaw stiffness and sideslip stiffness | The yaw torque per radian of sideslip; and the same counting the roll, see below | The first half second after a sideslip. A slow spiral over seconds is not in it |
-| Bank after a release error | The largest bank within 1.5 s of a release with 3° of yaw and 3° of bank, flown in open air at the fastest speed the plane takes ([D25](#d25-what-a-small-error-of-the-release-does)) | One release error at one speed; stops counting at 30° |
-| Yaw stability | A small error dies down if the sideslip stiffness is positive and the bank after a release error stays below 30°; it grows otherwise ([D25](#d25-what-a-small-error-of-the-release-does)) | |
+| Bank after a release error | The largest bank within 1.5 s of a release with 3° of yaw and 3° of bank, flown in open air at the fastest speed the plane takes ([D25](#d25-what-a-small-error-of-the-release-does)) | One release error at one speed; stops counting at 30°. `BankAfterError::NotFlown` if the simulation refuses that release, for example a glide faster than the fastest throw |
+| Yaw stability | A small error dies down if the sideslip stiffness is positive and the bank after a release error stays below 30°; it grows otherwise, and also when no flight was flown ([D25](#d25-what-a-small-error-of-the-release-does)) | |
 | Lopsided | The air force of straight flight, or the extra lift of a small change of the angle of attack, acts more than 0.2 % of the width beside the centre (or turns the nose with 0.2 % of the length as the arm) | A symmetric plane has a millionth from rounding, the least uneven plane of the corpus a hundredth |
 
 **The balance value and where it is valid.** `Balance` is the value behind the balance drawing of the interface: nose, tail, centre of mass, neutral point, stall angle and trim, as positions along the plane. The neutral point is an idea of linear theory: one point at which the lift of any small change of angle acts. On a thin plate with sharp edges that point moves. Near zero angle of attack the vortex lattice sets it (23 % of the chord for a rectangular wing of aspect ratio 3, wherever the weight is; a test holds this). With a growing angle the separation bubble moves the lift back ([D11](#which-part-of-the-centre-of-pressure-is-geometry-which-is-measurement)), so a plane whose centre of mass lies behind the neutral point of small angles can still balance and glide: the plate of Li et al. does, and so do `front_four` and `the_basic`. The drawing should therefore show the verdict and the trim, and the neutral point only as "where the lift acts at small angles". Beyond the stall angle no neutral point describes the plane.
@@ -884,7 +887,7 @@ A flight has exactly one class: the first of this list whose rule holds. The rul
 | `StallAndRecovery` | Stalled once and flew nose first again | |
 | `StallAndDrop` | Stalled once and was still stalled at the end | |
 | `HitWall` | The flight ended at a wall and none of the above holds | A plane that loops, swerves or stalls and then meets a wall is named after what it did: the wall is where that took it, and the event `Touched` names it ([D26](#d26-the-report-names-the-cause)) |
-| `Dive` | The path at the end was steeper than 45° below the horizon; or steeper than 30°, unless the plane takes the speed of the throw | At 45° the plane loses more height than it covers ground. A ball thrown at 5 m/s from 1.8 m arrives at 51°. A plane thrown within its speeds at an angle of attack of zero dips before it flies and can arrive at 30° to 45° out of a short hall flight; a plane thrown slower than it takes, or one that takes no speed, arrives there because it falls ([D26](#d26-the-report-names-the-cause)) |
+| `Dive` | The path at the end was steeper than 30° below the horizon and the air carried less than half the weight on average over the flight; or the path at the end was steeper than 60° | The path alone decides, not the speeds the plane takes ([D36](#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-tip-keeps-its-promise), which also has the history of the rule) |
 | `Glide` | None of the above | |
 
 Directions that cannot be followed are not guessed: slower than 0.5 m/s a plane has no direction of flight, and an angle around an axis is followed only while the direction stands 30° or more away from that axis.
@@ -897,12 +900,12 @@ One tip per flight, or none. The class says what went wrong, the handling values
 
 | Class | Tip, first condition that holds |
 |---|---|
-| `Glide` | `ThrowFaster` if the throw was slower than the plane takes; else none |
+| `Glide` | The mend of the verdict if the plane is tail-heavy or nose-heavy; `ThrowFaster` if the throw was slower than the plane takes and a throw at its slowest speed carries further; `ThrowSlower` if it was faster than the plane takes and a throw at its fastest speed carries further; else none ([D36](#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-tip-keeps-its-promise)) |
 | `RolledOver`, `TurnedAway` | `EvenOutTheSides` if the plane is lopsided; `AddFinAtTail` if a small error of its release grows; `ThrowSlower` if it was thrown above its fastest speed; else `ThrowStraighter` |
 | `Tumble` | `MoveWeightForward` if the plane is tail-heavy; `ThrowSlower` above its fastest speed; `ThrowFlatter` if the throw pointed more than 30° up or down; else `MoveWeightForward` |
 | `Loop` | The same three; else `ThrowSlower` without a speed |
 | The three stall classes | The same three; `ThrowFaster` below its slowest speed; else `MoveWeightForward`: the plane balances so close to its stall that a throw it should take stalls it |
-| `Dive` | `BendTrailingEdgeUp` if the plane is nose-heavy; `MoveWeightForward` if it is balanced and takes no speed; `ThrowFaster` below its slowest speed; `ThrowSlower` above its fastest; `ThrowFlatter`; else `BendTrailingEdgeUp` |
+| `Dive` | The mend of the verdict (`BendTrailingEdgeUp` if nose-heavy, `MoveWeightForward` if tail-heavy); `MoveWeightForward` if it is balanced and takes no speed; `ThrowFaster` and `ThrowSlower` as for a glide, only where the named speed carries further; `ThrowFlatter`; else `BendTrailingEdgeUp` |
 | `FoldedUp` | `ThrowSlower`, with the fastest speed the plane takes if the throw was above it |
 | `HitCeiling` | `ThrowFlatter` for a steep throw, `ThrowSlower` above the fastest speed, else `ThrowFlatter` |
 | `HitWall` | The tip of a swerve if the flight ended far beside the line of the throw; the tip of a loop if it ended behind the throw line; else none |
@@ -912,6 +915,8 @@ One tip per flight, or none. The class says what went wrong, the handling values
 1. The plane before the throw, if a handling value blames the plane: lopsided, a small error grows, tail-heavy, nose-heavy. A fault of the plane spoils every throw, and a tip about the throw would send the player to try again in vain.
 2. Then the throw: its speed before its direction. The speeds a plane takes are a property of the plane, so a throw outside them fails however it is aimed.
 3. If neither the plane nor the throw is to blame by these values, the tip that mends the class in general: weight forward for a stall or a tumble, the trailing edge up for a dive.
+
+Since [D36](#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-tip-keeps-its-promise) no tip moves the balance against the verdict: a general tip that would (weight forward on a nose-heavy plane, the trailing edge up on a tail-heavy one) gives way to the verdict's own mend, and a plane without lift gets no tip about its balance.
 
 No rule of the model leads to "throw steeper", so there is no such tip. "More fin at the tail" means area that stands upright behind the centre of mass; the tests of [Yaw and roll](#yaw-and-roll) show that it turns a diverging dart into a stable one.
 
@@ -926,23 +931,32 @@ Since 2026-12-10 ([D24](#d24-the-speeds-a-plane-takes-from-the-phugoid-with-drag
 - **The yaw words.** `YawStability::Restoring` now means "a small error of the release dies down", `Diverging` "it grows". "A sideslip dies down" says less than the value now checks.
 - **No throw without an error.** A plane whose small errors grow must not be shown flying straight from a perfect throw ([D25](#d25-what-a-small-error-of-the-release-does)): every throw of the screen should carry a small error of the hand.
 
+Since [D36](#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-tip-keeps-its-promise) four more, again without a new variant:
+
+- **A glide can say "throw slower"**, and a glide of a tail-heavy or nose-heavy plane carries the verdict's mend.
+- **A dive is a fall, not a steep end.** "Dived" should say the plane came down steeply and fast; a flight that ends 30° to 60° down after a long glide is a glide now.
+- **A tail-heavy plane can have a trim and a glide.** One balanced close to its stall (`glider_layered_leading_edge`) is tail-heavy with a glide 33° steep. Words such as "tail-heavy: balances nowhere" are wrong for it.
+- **`Handling` has two new fields**: `gravity`, and `bank_after_error` is a `BankAfterError` in place of an `Angle`.
+
 ### The corpus, read
 
-`cargo test -p paper-flight --test report -- --nocapture --test-threads 1` prints one row per flight: every corpus plane at 5, 10 and 15 m/s, thrown 10° upward, cleanly and with 3° of yaw offset and bank. Read 2026-12-10 after D23 to D26 with the trimmed presets, 264 flights:
+`cargo test -p paper-flight --test report -- --nocapture --test-threads 1` prints one row per flight: every corpus plane at 5, 10 and 15 m/s, thrown 10° upward, cleanly and with 3° of yaw offset and bank. Read again 2026-12-10 after D36, 264 flights (in brackets the reading after D26, before D28 to D30 and D36; we did not split the change between them):
 
 | Class | Presets, stiff | Others, stiff | Presets, with the stiffness check | Others, with the stiffness check |
 |---|---|---|---|---|
-| `Glide` | 12 | 5 | 12 | 5 |
-| `Dive` | 13 | 46 | 12 | 46 |
-| `RolledOver` | 6 | 42 | 3 | 21 |
-| `TurnedAway` | 6 | 5 | 6 | 5 |
-| `HitWall` | 0 | 1 | 0 | 0 |
-| `StallAndRecovery` | 5 | 8 | 5 | 6 |
-| `Tumble` | 2 | 82 | 2 | 42 |
-| `Loop` | 2 | 17 | 2 | 10 |
-| `RepeatedStalls` | 2 | 5 | 2 | 3 |
-| `StallAndDrop` | 0 | 5 | 0 | 1 |
-| `FoldedUp` | 0 | 0 | 4 | 77 |
+| `Glide` | 25 (12) | 27 (5) | 25 (12) | 27 (5) |
+| `Dive` | 2 (13) | 26 (46) | 1 (12) | 26 (46) |
+| `RolledOver` | 8 (6) | 42 (42) | 5 (3) | 27 (21) |
+| `TurnedAway` | 3 (6) | 5 (5) | 3 (6) | 4 (5) |
+| `HitWall` | 0 (0) | 0 (1) | 0 (0) | 0 (0) |
+| `StallAndRecovery` | 6 (5) | 7 (8) | 6 (5) | 6 (6) |
+| `Tumble` | 1 (2) | 77 (82) | 1 (2) | 41 (42) |
+| `Loop` | 1 (2) | 21 (17) | 1 (2) | 8 (10) |
+| `RepeatedStalls` | 2 (2) | 6 (5) | 2 (2) | 3 (3) |
+| `StallAndDrop` | 0 (0) | 5 (5) | 0 (0) | 2 (1) |
+| `FoldedUp` | 0 (0) | 0 (0) | 4 (4) | 72 (77) |
+
+The dives of the presets that were throws outside their speeds are glides now: they came down 31° to 45° steep after a flight in which the air carried most of the weight. The list below explains the reading after D26.
 
 What moved against the reading before (28 and 32 glides, no dive of a preset, 48 tumbles of the others), and why:
 
@@ -1235,6 +1249,46 @@ The other five presets keep their numbers but `heavy_nosed`, which balances 0.1�
 **A frame written as turned.** A program names the plane frame by an axis and a direction for up. For a plane folded by hand the fold screen writes the frame it finds as `Up::Turned { pitch, roll }` ([folding](../folding/README.md)). The flight model has no part in this: its body axes are the plane frame of the `PlaneGeometry`, it reads the corners of the panels in that frame and nothing of the orientation of a program. `tests/frame.rs` holds it from end to end. The classic dart with its frame written in three more ways (the same axis and up turned by a quarter turn; the axis from nose to tail and the nose pitched over the top or under by half a turn) has the same balance and glide and lands where the preset lands, to 1e-6 m, from a clean throw and from one released 3° to the right; that throw ends on the right. With the keel up the same dart has no glide.
 
 **Sides one paper thickness apart.** `suzanne` is not mirror-symmetric by 0.13 mm ([D29](#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide)): its two nose flaps overlap, and the later one lies on the earlier one, as with real paper. The flight model has to count such a plane as one with two like sides. It does: `Handling::lopsided` asks whether the air force of straight flight acts more than 0.002 of the width beside the centre (or of the length, for the yaw). `suzanne` has 8.9e-6. A test sets a whole wing half of a dart one paper thickness higher, further out, and both: the largest offset is 1.3e-4 on a dart of 28 cm and 6.4e-4 on one of 5.6 cm, a tenth to a fifth of the step's share of the width. The bound stays as it is; the test and a note at the constant hold the case.
+
+## D36: The class reads the path, the verdict decides every tip, a speed tip keeps its promise
+
+Decided 2026-12-10, after a review of the flight report ([D20](#d20-a-flight-report-from-the-trajectory-and-the-model), [D26](#d26-the-report-names-the-cause)). Five rules.
+
+**1. A dive is read off the path.** A flight is a `Dive` if its path at the end is steeper than 30° below the horizon and the air carried less than half of its weight on average over the flight; or if its path at the end is steeper than 60°. The share carried is
+
+```
+carried = 1 − 2 · (y₀ − y₁ + v₀ · T) / (g · T²)
+```
+
+with `y₀` and `y₁` the heights at release and at the end, `v₀` the upward speed at release, `T` the time in the air and `g` gravity. It is one less the steady downward acceleration, over `g`, that takes a stone thrown the same way to the same height in the same time. A stone without drag has 0, a steady glide 1, a plane that pitches into the floor less than 0.
+
+Why: until now a path that ended 30° to 45° down was a dive if the throw lay outside the speeds the plane takes and a glide if inside. The class then flipped with the throw speed where the path did not change: the classic dart was a glide at 8.70 m/s and a dive at 8.75 m/s. The end angle and the share carried both change smoothly with the throw, so the new class changes only where one of them crosses its bound.
+
+The bounds are our choice. 30° is the bound of a gentle swing and of a balanced glide (`STEEP` in `handling.rs`, one constant for the three rules). 0.5 is read from the presets: thrown at 3 m/s, below the speeds they take, five presets carry 31 % to 58 %; thrown within their speeds they carry 50 % and more, the least on a lob 25° up. The bound lies where the two meet, so such lobs are close calls (see below). 60°: the steepest end of a glide of the presets is 45°; a plane that noses over out of a fast throw ends at 70° to 90°.
+
+Tests: `tests/report_rules.rs` has made-up flights on both sides of each bound and shows that the class no longer depends on the speeds the plane takes. `tests/report_grid.rs` throws each preset at 3 to 15 m/s in steps of 0.05 m/s, 10° up. Between neighbours the class may change from glide to dive or back only where the path crosses a bound of this rule, and no class changes between two throws whose distance, time and end angle agree within 1 cm, 5 ms and 0.1°. The sweep has 5 such changes, each at a bound. Any bound on a measure that changes smoothly must flip between some pair of neighbours; the test asks that the flip lies where the path changes, not that there is none.
+
+The cells near the bound of 0.5 are close calls (presets, speed and elevation, share carried, class): `classic_dart` 3 m/s level, 0.50, dive; `classic_dart` 5 m/s 25° up, 0.49, dive; `heavy_nosed` 5 m/s 25° up, 0.50, dive; `the_stable` 5 m/s 25° up, 0.51, glide; `suzanne` 7 m/s 25° up, 0.53, glide; `nakamura_lock` 3 m/s 10° up, 0.54, glide.
+
+**2. A speed tip keeps its promise.** For a `Glide` or a `Dive`, "throw faster" or "throw slower" names a speed only if the plane's own numbers carry a throw at that speed further than this flight went. The numbers are the point of Lanchester's phugoid with drag that stands for the plane in the speed range ([D24](#d24-the-speeds-a-plane-takes-from-the-phugoid-with-drag)), flown to the floor from the same height and elevation (`Handling::reach`). "Further" means further than both the flight and the point at the speed of the throw; a point that goes over the top has no reach. A glide can now get "throw slower" as well as "throw faster".
+
+In the point model a faster throw carries further until it goes over the top. So "throw slower" is given for a glide or a dive only where the point at the throw speed goes over the top. In the grid of the presets at 3 to 15 m/s and 0°, 10° and 25° up no glide gets it. The classic dart thrown at 9 to 15 m/s was a dive with "throw slower than 8.7 m/s" after 11 to 17 m; by its own numbers a throw at 8.7 m/s carries it no further. It is a glide without a tip now. The other classes keep their speed tips unchecked: there the speed names the cause of a stall or a loop, not a longer flight.
+
+**3. The verdict reads the side of the best glide.** A plane without lift is nose-heavy: it glides no flatter than it falls. Without a trim it is tail-heavy. With a glide flatter than 30° it is balanced. Otherwise it is tail-heavy if it balances on the slow side of its best glide and nose-heavy if on the fast side. The side test is `tan α_trim > tan γ / 2` for tail-heavy, with `α_trim` the trim angle and `γ` the glide angle. It rests on the textbook result that at the best glide the drag that grows with the lift equals the drag that does not (for example Anderson, *Introduction to Flight*, the conditions for the greatest `L/D`; not checked for this page). On a thin plate the part that grows with the lift is the tilt of the normal force, `tan α`, so at the best glide `tan γ = 2 tan α`. A test checks the side against the polar of every corpus plane; it agrees wherever the trim lies more than 1° from the best glide (the polar is read in steps of 0.5°).
+
+Before, every steep glide was nose-heavy, and the tip "bend the trailing edge up" pushed a plane trimmed close to its stall further toward it. The new rule changes one verdict of the 44 corpus planes: `glider_layered_leading_edge`, trimmed at 31.8°, stall 35°, best glide at 8.5°, glide 32.9° steep, from nose-heavy to tail-heavy.
+
+**4. The verdict decides every tip.** `Tip::contradicts` says which tip contradicts which verdict: weight forward on a nose-heavy plane, the trailing edge up on a tail-heavy one. The rule and the tests use that one function. In a glide and a dive the verdict's mend comes first ([D26](#d26-the-report-names-the-cause)); in every class a general tip that contradicts the verdict gives way to the mend. The review found 223 contradictions on its grid. `tests/report_grid.rs` throws every corpus plane at 8 speeds (2 to 20 m/s), 5 elevations (−20° to 45°) and 3 pitches (0°, 5°, 15°), 5280 throws, and requires none.
+
+**5. Smaller fixes.**
+
+- One tolerance for rounding (`ROUNDING` in `handling.rs`, `1e-9 · q · s²`) decides whether a force is lift: in the stall scan, the neutral point, the glide and the lift check. Without it, rounding gave an upright panel a stall at 2°. A plane without lift has no stall, neutral point, trim, glide or speeds, its numbers are finite, and the report gives it no tip about its balance.
+- `Handling::bank_after_error` is `BankAfterError::Flown(angle)` or `BankAfterError::NotFlown`. A yaw verdict without a flight is now a value of its own; `NotFlown` counts as "a small error grows".
+- `Balance::static_margin` is `None` for a plane without length.
+- The glide of the trim belongs to the final trim angle; before, it could be the glide of the angle of the pass before.
+- `Simulation::energy_guard` counts the guard of [D11](#the-blend): 3 of the 264 corpus flights, see there.
+
+What stays open: the speed tips of the stall, loop and tumble classes are not checked against the plane's numbers; the bound 0.5 rests on the eight presets; the grid tests add about two minutes to `cargo test -p paper-flight`.
 
 ## Tunable parameters
 

@@ -251,10 +251,18 @@ pub(crate) fn force_parts(lattices: &[Lattice; 6], flow: &Flow, chosen: impl Fn(
 /// The air load on the plane: force and torque about the centre of mass, in
 /// the body frame.
 pub(crate) fn air_load(lattices: &[Lattice; 6], flow: &Flow) -> (DVec3, DVec3) {
+    air_load_and_kept(lattices, flow).0
+}
+
+/// [`air_load`], and the share of the loads that the guard on the power of
+/// the air loads kept: 1 where it did not act, less where it scaled a group
+/// of loads down (the smaller factor of the two groups).
+pub(crate) fn air_load_and_kept(lattices: &[Lattice; 6], flow: &Flow) -> ((DVec3, DVec3), f64) {
     let sums = group_sums(lattices, flow);
     let guard = energy_guard(sums, flow);
     let [attached, rest] = sums;
-    (attached.0 * guard.attached + rest.0 * guard.rest, attached.1 * guard.attached + rest.1 * guard.rest)
+    let load = (attached.0 * guard.attached + rest.0 * guard.rest, attached.1 * guard.attached + rest.1 * guard.rest);
+    (load, guard.attached.min(guard.rest))
 }
 
 /// Calls `each` with the load on every strip of every lattice that takes

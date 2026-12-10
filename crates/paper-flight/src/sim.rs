@@ -2,6 +2,7 @@
 //! sections "Equations of motion", "D12: Fixed-step integration", "Throw,
 //! wind and landing" and "D21: A plane that folds up ends its flight".
 
+use std::cell::Cell;
 use std::fmt;
 use std::sync::Arc;
 
@@ -9,7 +10,7 @@ use paper_geom::{DQuat, DVec3};
 use serde::Serialize;
 
 use crate::added_mass::{Mat6, apply, inverse};
-use crate::aero::{Flow, SurfaceLoad, air_load, air_loads};
+use crate::aero::{Flow, SurfaceLoad, air_load_and_kept, air_loads};
 use crate::structure::{Member, MemberState, Structure, Verdict};
 use crate::{AeroParams, Environment, FlightModel, Hall, PHYSICS_DT, RigidState, ThrowParams};
 
@@ -352,6 +353,23 @@ pub struct Simulation {
     state: RigidState,
     time: f64,
     landing: Option<Landing>,
+    guard: GuardActivity,
+}
+
+/// How often and how strongly the guard on the power of the air loads (see
+/// the doc, "The blend") acted in a flight so far.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct GuardActivity {
+    /// The steps in which it scaled a group of loads down in at least one
+    /// of the four evaluations of the step.
+    pub steps: u32,
+    /// The smallest share of a group of loads that it kept: 1 if it never
+    /// acted, 0 if it removed a whole group.
+    pub least_kept: f64,
+}
+
+impl GuardActivity {
+    const NONE: GuardActivity = GuardActivity { steps: 0, least_kept: 1.0 };
 }
 
 impl Simulation {
@@ -367,7 +385,16 @@ impl Simulation {
         let state = throw.release();
         check_start(&model, &environment.hall, &state)?;
         let inverse_inertia = inverse(&total_inertia(&model, environment.air_density));
-        Ok(Simulation { model, environment, params, inverse_inertia, state, time: 0.0, landing: None })
+        Ok(Simulation {
+            model,
+            environment,
+            params,
+            inverse_inertia,
+            state,
+            time: 0.0,
+            landing: None,
+            guard: GuardActivity::NONE,
+        })
     }
 
     /// Advances the flight by [`PHYSICS_DT`]. Returns the landing once the
@@ -380,7 +407,16 @@ impl Simulation {
         if self.landing.is_some() {
             return self.landing;
         }
-        let next = rk4_step(&self.state, dt, |state| self.rate(state));
+        let kept = Cell::new(1.0_f64);
+        let next = rk4_step(&self.state, dt, |state| {
+            let (rate, share) = self.rate(state);
+            kept.set(kept.get().min(share));
+            rate
+        });
+        if kept.get() < 1.0 {
+            self.guard =
+                GuardActivity { steps: self.guard.steps + 1, least_kept: self.guard.least_kept.min(kept.get()) };
+        }
         self.landing = first_contact(&self.model, &self.environment.hall, &self.state, &next)
             .map(|contact| contact.at(self.time, dt));
         self.state = next;
@@ -401,6 +437,12 @@ impl Simulation {
 
     pub fn landing(&self) -> Option<Landing> {
         self.landing
+    }
+
+    /// How often and how strongly the guard on the power of the air loads
+    /// acted so far.
+    pub fn energy_guard(&self) -> GuardActivity {
+        self.guard
     }
 
     pub fn model(&self) -> &FlightModel {
@@ -447,10 +489,11 @@ impl Simulation {
 
     /// The right-hand side of the equations of motion in the body frame. The
     /// added mass counts as inertia only: `inverse_inertia` holds it (see the
-    /// doc, "Added mass").
-    fn rate(&self, state: &RigidState) -> Rate {
+    /// doc, "Added mass"). Also the share of the air loads that the guard on
+    /// their power kept.
+    fn rate(&self, state: &RigidState) -> (Rate, f64) {
         let flow = self.flow(state);
-        let (force, torque) = air_load(self.model.lattices(), &flow);
+        let ((force, torque), kept) = air_load_and_kept(self.model.lattices(), &flow);
         let orientation = state.orientation.normalize();
         let (v, omega) = (-flow.air, flow.omega);
         let gravity = orientation.inverse() * DVec3::new(0.0, -self.environment.gravity, 0.0) * self.model.mass();
@@ -460,12 +503,13 @@ impl Simulation {
         // `change` holds the rates of the body-frame components. The world
         // sees the velocity turn with the body as well.
         let acceleration = DVec3::new(change[0], change[1], change[2]) + omega.cross(v);
-        Rate {
+        let rate = Rate {
             velocity: state.velocity,
             acceleration: orientation * acceleration,
             orientation: state.orientation * DQuat::from_xyzw(omega.x, omega.y, omega.z, 0.0) * 0.5,
             angular_acceleration: DVec3::new(change[3], change[4], change[5]),
-        }
+        };
+        (rate, kept)
     }
 }
 

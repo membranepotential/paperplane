@@ -565,10 +565,8 @@ fn modes() {
             }
             println!("  roots: {}", seen.join("; "));
             println!(
-                "  yaw stiffness {:.1e}, sideslip stiffness {:.1e}, bank after a release 3° off {:.0}°",
-                handling.yaw_stiffness,
-                handling.sideslip_stiffness,
-                handling.bank_after_error.degrees(),
+                "  yaw stiffness {:.1e}, sideslip stiffness {:.1e}, bank after a release 3° off {:?}",
+                handling.yaw_stiffness, handling.sideslip_stiffness, handling.bank_after_error,
             );
         }
     }
@@ -948,7 +946,7 @@ fn throws() {
             let trim = handling.balance.trim;
             let glide = trim.and_then(|trim| trim.glide);
             println!(
-                "# {name}, {label}: balances at {}°, glides at {} m/s with a ratio of {}, speeds {}, {:?}, bank after an error {:.0}°",
+                "# {name}, {label}: balances at {}°, glides at {} m/s with a ratio of {}, speeds {}, {:?}, bank after an error {:?}",
                 trim.map_or("-".to_owned(), |t| format!("{:.1}", t.angle_of_attack.degrees())),
                 glide.map_or("-".to_owned(), |g| format!("{:.2}", g.speed)),
                 glide.map_or("-".to_owned(), |g| format!("{:.2}", g.ratio())),
@@ -956,7 +954,7 @@ fn throws() {
                     .throw_speeds()
                     .map_or("none".to_owned(), |s| format!("{:.1} to {:.1} m/s", s.slowest, s.fastest)),
                 handling.balance.verdict(),
-                handling.bank_after_error.degrees(),
+                handling.bank_after_error,
             );
             for &elevation in &elevations {
                 let row: Vec<String> = speeds

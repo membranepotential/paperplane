@@ -5,8 +5,8 @@
 
 use paper_flight::structure::Member;
 use paper_flight::{
-    AeroParams, Balance, Ending, FlightClass, FlightEvent, FlightReport, FoldUp, Glide, Handling, Landing, Obstacle,
-    PHYSICS_DT, Sideways, SpeedRange, Strain, ThrowParams, Tip, Trajectory, Trim,
+    AeroParams, Balance, BalanceVerdict, BankAfterError, Ending, FlightClass, FlightEvent, FlightReport, FoldUp, Glide,
+    Handling, Landing, Obstacle, PHYSICS_DT, Sideways, SpeedRange, Strain, ThrowParams, Tip, Trajectory, Trim,
 };
 use paper_geom::{Angle, DVec3};
 use proptest::prelude::*;
@@ -34,11 +34,18 @@ fn glider() -> Handling {
         roll_offset: 0.0,
         yaw_offset: 0.0,
         lift_offset: 0.0,
-        bank_after_error: Angle::from_degrees(3.0),
+        bank_after_error: BankAfterError::Flown(Angle::from_degrees(3.0)),
         pull_up: 1.0,
         drag_from_lift: 0.0,
+        gravity: GRAVITY,
     }
 }
+
+/// m/s².
+const GRAVITY: f64 = 9.80665;
+
+/// The height of the hand at release, metres.
+const HAND: f64 = 1.8;
 
 /// The speeds the glider takes.
 fn speeds() -> SpeedRange {
@@ -58,6 +65,22 @@ fn swinging() -> Handling {
 fn tail_heavy() -> Handling {
     let glider = glider();
     Handling { balance: Balance { trim: None, ..glider.balance }, ..glider }
+}
+
+/// The glider balanced so far back that it balances at 30° and comes down
+/// at 40°, above the angle of its flattest glide.
+fn trimmed_near_its_stall() -> Handling {
+    let glider = glider();
+    let glide = Glide { speed: 3.0, descent: Angle::from_degrees(40.0) };
+    let trim = Trim { angle_of_attack: Angle::from_degrees(24.0), glide: Some(glide), neutral_point: Some(0.10) };
+    Handling { balance: Balance { trim: Some(trim), ..glider.balance }, ..glider }
+}
+
+/// The glider with nothing that lifts it.
+fn without_lift() -> Handling {
+    let glider = glider();
+    let balance = Balance { neutral_point: None, stall_angle: None, trim: None, ..glider.balance };
+    Handling { balance, stall_speed: None, ..glider }
 }
 
 /// The glider balanced so far forward that it comes down at 60°.
@@ -100,8 +123,13 @@ fn bump(time: f64, from: f64, to: f64) -> f64 {
 /// A flight of `duration` seconds that follows `pose`, recorded at every
 /// physics step, released 100 m up and not ended.
 fn flight(duration: f64, pose: impl Fn(f64) -> Pose) -> Trajectory {
+    flight_from(100.0, duration, pose)
+}
+
+/// The same, released `height` metres up.
+fn flight_from(height: f64, duration: f64, pose: impl Fn(f64) -> Pose) -> Trajectory {
     let steps = (duration / PHYSICS_DT).round() as usize;
-    let mut position = DVec3::new(0.0, 100.0, 0.0);
+    let mut position = DVec3::new(0.0, height, 0.0);
     let samples = (0..=steps)
         .map(|step| {
             let pose = pose(step as f64 * PHYSICS_DT);
@@ -191,63 +219,164 @@ fn a_flight_that_ends_to_the_right_of_the_line_of_the_throw_has_a_positive_besid
     assert!(close(straight.beside, 0.0, 1e-9), "the line of the throw follows the throw: {straight:?}");
 }
 
-#[test]
-fn a_path_steeper_than_45_degrees_at_the_end_is_a_dive() {
-    let ending_at =
-        |climb: f64| landed(flight(2.0, move |time| Pose { climb: climb * ramp(time, 0.0, 1.0), ..GLIDING }));
-    assert_eq!(class(&ending_at(-46.0)), FlightClass::Dive);
-    assert_eq!(class(&ending_at(-44.0)), FlightClass::Glide);
+/// A made-up flight that falls: from `speed` the plane speeds up by 6 m/s
+/// while its path turns from `from` to `to` degrees, in `duration`
+/// seconds, released from the hand.
+fn falling(speed: f64, from: f64, to: f64, duration: f64) -> Trajectory {
+    landed(flight_from(HAND, duration, move |time| Pose {
+        speed: speed + 6.0 * ramp(time, 0.0, duration),
+        climb: from + (to - from) * ramp(time, 0.0, duration),
+        ..GLIDING
+    }))
 }
 
-/// The path of a throw the plane takes swings by up to 30° around its
-/// glide. Without such a throw a path steeper than 30° is the fall that the
-/// handling values predict.
+/// Released level from the hand at `speed`, the path turns 70° down in
+/// 0.6 s.
+fn nose_over_level(speed: f64) -> Trajectory {
+    nose_over(speed, 0.0)
+}
+
+/// Released from the hand at `speed` on a path `from` degrees up, the path
+/// turns to 70° down in 0.6 s.
+fn nose_over(speed: f64, from: f64) -> Trajectory {
+    landed(flight_from(HAND, 0.6, move |time| Pose {
+        speed,
+        climb: from - (70.0 + from) * ramp(time, 0.0, 0.6),
+        ..GLIDING
+    }))
+}
+
+/// The share of its weight the air carried in a made-up flight, worked out
+/// here as D36 defines it: one less the steady downward acceleration that
+/// takes a stone thrown the same way to the same height in the same time,
+/// over gravity.
+fn carried(flight: &Trajectory) -> f64 {
+    let (first, last) = (flight.samples[0], *flight.samples.last().expect("a release"));
+    let time = flight.duration();
+    1.0 - 2.0 * (first.position.y - last.position.y + first.velocity.y * time) / (time * time * GRAVITY)
+}
+
+/// D36: a dive comes down steeply and fast. A path that ends steep after a
+/// flight in which the air carried the plane is the end of an arc.
 #[test]
-fn a_path_steeper_than_30_degrees_at_the_end_is_a_dive_unless_the_plane_takes_the_throw() {
+fn a_flight_that_ends_steeply_and_fell_more_than_it_flew_is_a_dive() {
+    // Falls for a second and ends 50° down: the air carried little.
+    let fell = falling(4.0, 0.0, -50.0, 1.0);
+    assert!(carried(&fell) < 0.4, "{}", carried(&fell));
+    assert_eq!(class(&fell), FlightClass::Dive);
+    // The same fall that ends 25° down is no dive: it is not steep.
+    assert_eq!(class(&falling(4.0, 0.0, -25.0, 1.0)), FlightClass::Glide);
+    // Glides for two and a half seconds, then turns down to 50°: carried.
+    let arc = landed(flight_from(HAND, 3.0, |time| Pose { climb: -14.0 - 36.0 * ramp(time, 2.5, 3.0), ..GLIDING }));
+    assert!(carried(&arc) > 0.9, "{}", carried(&arc));
+    assert_eq!(class(&arc), FlightClass::Glide);
+    // Into the floor at 65°: a dive whatever came before.
+    let steep = landed(flight_from(HAND, 3.0, |time| Pose { climb: -14.0 - 51.0 * ramp(time, 2.5, 3.0), ..GLIDING }));
+    assert_eq!(class(&steep), FlightClass::Dive);
+}
+
+/// D36: the class reads the path alone. Before, a path that ended between
+/// 30° and 45° down was a glide or a dive by whether the release speed lay
+/// inside the speeds the plane takes.
+#[test]
+fn the_class_of_a_path_does_not_depend_on_the_speeds_the_plane_takes() {
+    let speeds = speeds();
     let ending_at_35 =
         |speed: f64| landed(flight(2.0, move |time| Pose { speed, climb: -35.0 * ramp(time, 0.0, 1.0), ..GLIDING }));
-    let speeds = speeds();
-    assert!(speeds.contains(4.0) && !speeds.contains(2.0) && !speeds.contains(8.0), "{speeds:?}");
-    assert_eq!(report(&ending_at_35(4.0), &glider()).class, FlightClass::Glide);
-    assert_eq!(report(&ending_at_35(2.0), &glider()).class, FlightClass::Dive, "thrown too slowly");
-    assert_eq!(report(&ending_at_35(8.0), &glider()).class, FlightClass::Dive, "thrown too fast");
-    assert_eq!(report(&ending_at_35(4.0), &nose_heavy()).class, FlightClass::Dive, "it glides no flatter");
-    assert_eq!(report(&ending_at_35(4.0), &swinging()).class, FlightClass::Dive, "it takes no speed");
-    let ending_at_25 = landed(flight(2.0, |time| Pose { speed: 2.0, climb: -25.0 * ramp(time, 0.0, 1.0), ..GLIDING }));
-    assert_eq!(report(&ending_at_25, &nose_heavy()).class, FlightClass::Glide);
+    for speed in [speeds.slowest - 0.05, speeds.slowest + 0.05, speeds.fastest - 0.05, speeds.fastest + 0.05, 8.0] {
+        for handling in [glider(), nose_heavy(), swinging(), tail_heavy()] {
+            assert_eq!(report(&ending_at_35(speed), &handling).class, FlightClass::Glide, "{speed} m/s");
+        }
+        let fell = falling(speed, 0.0, -50.0, 1.0);
+        assert_eq!(report(&fell, &glider()).class, report(&fell, &swinging()).class, "{speed} m/s");
+    }
 }
 
 /// A throw that was too slow began with a fall, even if the plane then
-/// found its glide.
+/// found its glide. A throw outside the speeds the plane takes gets a speed
+/// tip only where the plane's own numbers carry a throw at that speed
+/// further than this one went (D36).
 #[test]
-fn a_glide_out_of_a_throw_that_was_too_slow_gets_the_tip_to_throw_faster() {
-    let slow = report(&landed(flight(3.0, |_| Pose { speed: 2.0, ..GLIDING })), &glider());
-    assert_eq!(slow.class, FlightClass::Glide);
-    assert_eq!(slow.tip, Some(Tip::ThrowFaster { above: speeds().slowest }));
+fn a_glide_gets_a_speed_tip_only_where_the_named_speed_carries_further() {
+    let (glider, speeds) = (glider(), speeds());
+    let glide = |speed: f64, duration: f64| landed(flight_from(HAND, duration, move |_| Pose { speed, ..GLIDING }));
+    // Thrown too slowly and down soon.
+    let slow = report(&glide(2.0, 1.5), &glider);
+    assert_eq!((slow.class, slow.tip), (FlightClass::Glide, Some(Tip::ThrowFaster { above: speeds.slowest })));
     // A plane without speeds has no speed to name.
-    assert_eq!(report(&landed(flight(3.0, |_| Pose { speed: 2.0, ..GLIDING })), &swinging()).tip, None);
+    assert_eq!(report(&glide(2.0, 1.5), &swinging()).tip, None);
+    // Thrown so fast that the glider's own numbers send it over the top,
+    // and down soon: a throw at the fastest speed it takes carries further.
+    let fast = 14.0;
+    assert_eq!(glider.reach(fast, Angle::from_degrees(GLIDING.climb), HAND), None);
+    let short = report(&glide(fast, 0.5), &glider);
+    assert_eq!((short.class, short.tip), (FlightClass::Glide, Some(Tip::ThrowSlower { below: Some(speeds.fastest) })));
+    // The same throw down late: further than a throw at the fastest speed.
+    // No tip sends the player to fly shorter.
+    let far = report(&glide(fast, 3.0), &glider);
+    let at_fastest = glider.reach(speeds.fastest, far.numbers.release.climb, HAND);
+    assert!(at_fastest.is_some_and(|reach| reach < far.numbers.flown), "{at_fastest:?} {}", far.numbers.flown);
+    assert_eq!((far.class, far.tip), (FlightClass::Glide, None));
 }
 
 #[test]
 fn the_tip_for_a_dive_looks_at_the_plane_first_and_then_at_the_throw() {
-    let diving = |speed: f64, from: f64| {
-        landed(flight(2.0, move |time| Pose { speed, climb: from - (60.0 + from) * ramp(time, 0.0, 1.0), ..GLIDING }))
-    };
-    // The plane: it glides no flatter, or it swings too far around its glide.
-    assert_eq!(report(&diving(2.0, -40.0), &nose_heavy()).tip, Some(Tip::BendTrailingEdgeUp));
-    assert_eq!(report(&diving(2.0, -40.0), &swinging()).tip, Some(Tip::MoveWeightForward));
-    // The throw: its speed before its direction.
     let speeds = speeds();
-    assert_eq!(report(&diving(2.0, -40.0), &glider()).tip, Some(Tip::ThrowFaster { above: speeds.slowest }));
-    assert_eq!(report(&diving(8.0, -40.0), &glider()).tip, Some(Tip::ThrowSlower { below: Some(speeds.fastest) }));
-    assert_eq!(report(&diving(4.0, -40.0), &glider()).tip, Some(Tip::ThrowFlatter));
+    // The plane: it glides no flatter, or it swings too far around its glide.
+    assert_eq!(report(&nose_over_level(2.0), &nose_heavy()).tip, Some(Tip::BendTrailingEdgeUp));
+    assert_eq!(report(&nose_over_level(2.0), &swinging()).tip, Some(Tip::MoveWeightForward));
+    // The throw: its speed before its direction.
+    assert_eq!(report(&nose_over_level(2.0), &glider()).tip, Some(Tip::ThrowFaster { above: speeds.slowest }));
+    // Too fast: by the glider's own numbers, a level throw at 12 m/s goes
+    // over the top. One a little too fast would carry further than one at
+    // the fastest speed it takes, and gets the tip for a plain dive.
+    assert_eq!(report(&nose_over_level(12.0), &glider()).tip, Some(Tip::ThrowSlower { below: Some(speeds.fastest) }));
+    assert_eq!(report(&nose_over_level(6.5), &glider()).tip, Some(Tip::BendTrailingEdgeUp));
+    assert_eq!(report(&nose_over(4.0, 40.0), &glider()).tip, Some(Tip::ThrowFlatter));
     // Nothing wrong with the plane's balance or the throw: it needs more lift.
-    assert_eq!(report(&diving(4.0, 0.0), &glider()).tip, Some(Tip::BendTrailingEdgeUp));
+    assert_eq!(report(&nose_over_level(4.0), &glider()).tip, Some(Tip::BendTrailingEdgeUp));
     // A plane that uses little of its lift and is thrown too slowly is told
     // to throw faster all the same: it is balanced, so it glides once it
     // has its speed.
     let little_lift = Handling { stall_speed: Some(1.5), ..glider() };
-    assert!(matches!(report(&diving(2.0, 0.0), &little_lift).tip, Some(Tip::ThrowFaster { .. })));
+    assert!(matches!(report(&nose_over_level(2.0), &little_lift).tip, Some(Tip::ThrowFaster { .. })));
+}
+
+/// D26 and D36: the balance verdict decides for every class. A tail-heavy
+/// plane that dives is not told to bend its trailing edge up, a nose-heavy
+/// one that stalls or tumbles is not told to move weight forward: the
+/// verdict's own mend comes first.
+#[test]
+fn no_tip_moves_the_balance_against_the_verdict() {
+    let dive = nose_over_level(4.0);
+    for handling in [tail_heavy(), trimmed_near_its_stall()] {
+        assert_eq!(handling.balance.verdict(), BalanceVerdict::TailHeavy);
+        let report = report(&dive, &handling);
+        assert_eq!((report.class, report.tip), (FlightClass::Dive, Some(Tip::MoveWeightForward)));
+    }
+    let nose_heavy = nose_heavy();
+    let stalled = report(&landed(flight(3.0, pitching_up(45.0))), &nose_heavy);
+    assert_eq!((stalled.class, stalled.tip), (FlightClass::StallAndRecovery, Some(Tip::BendTrailingEdgeUp)));
+    let tumbled = report(&landed(flight(3.0, tumbling(1.0))), &nose_heavy);
+    assert_eq!(tumbled.tip, Some(Tip::BendTrailingEdgeUp), "{tumbled:?}");
+    // The two tips that move the balance, and the verdicts they contradict.
+    assert!(Tip::MoveWeightForward.contradicts(BalanceVerdict::NoseHeavy));
+    assert!(Tip::BendTrailingEdgeUp.contradicts(BalanceVerdict::TailHeavy));
+    assert!(!Tip::MoveWeightForward.contradicts(BalanceVerdict::TailHeavy));
+    assert!(!Tip::BendTrailingEdgeUp.contradicts(BalanceVerdict::Balanced));
+    assert!(!Tip::ThrowFlatter.contradicts(BalanceVerdict::NoseHeavy));
+}
+
+/// A plane without lift has no balance to mend: no tip about its weight or
+/// its trailing edge, whatever it did.
+#[test]
+fn a_plane_without_lift_gets_no_tip_about_its_balance() {
+    let without_lift = without_lift();
+    assert_eq!(without_lift.balance.verdict(), BalanceVerdict::NoseHeavy);
+    for flown in [nose_over_level(4.0), landed(flight(3.0, tumbling(1.0))), landed(flight(3.0, pitching_up(45.0)))] {
+        let report = report(&flown, &without_lift);
+        assert!(!matches!(report.tip, Some(Tip::MoveWeightForward | Tip::BendTrailingEdgeUp)), "{report:?}");
+    }
 }
 
 /// The angle of attack rises from 5° to `peak` and falls back, between the
@@ -581,8 +710,10 @@ proptest! {
         }
     }
 
-    /// Every flight has a class, whatever it does, and the events come in
-    /// the order of their times.
+    /// Every flight has a class, whatever it does and whatever the plane,
+    /// and the events come in the order of their times. No tip moves the
+    /// balance against the verdict (D26), and a speed tip for a glide
+    /// names a speed that the plane's own numbers carry further (D36).
     #[test]
     fn every_flight_has_a_report(
         attack in -400.0..400.0f64,
@@ -590,17 +721,32 @@ proptest! {
         heading in -120.0..120.0f64,
         climb in -60.0..400.0f64,
         speed in 0.0..20.0f64,
+        height in prop_oneof![Just(HAND), Just(100.0)],
+        plane in 0..6usize,
     ) {
+        let handling = [glider, swinging, tail_heavy, nose_heavy, trimmed_near_its_stall, without_lift][plane]();
         let pose = mixed(attack, bank, heading, climb);
-        let flown = landed(flight(2.0, move |time| Pose { speed, ..pose(time) }));
-        let report = report(&flown, &glider());
+        let flown = landed(flight_from(height, 2.0, move |time| Pose { speed, ..pose(time) }));
+        let report = report(&flown, &handling);
         prop_assert!(report.events.is_sorted_by(|a, b| a.time() <= b.time()));
         prop_assert!(report.numbers.flown.is_finite() && report.numbers.beside.is_finite());
-        // Only a glide needs no tip, and the only tip for a glide is to
-        // throw faster.
-        let fits = match report.class {
-            FlightClass::Glide => matches!(report.tip, None | Some(Tip::ThrowFaster { .. })),
-            _ => report.tip.is_some(),
+        let verdict = handling.balance.verdict();
+        prop_assert!(report.tip.is_none_or(|tip| !tip.contradicts(verdict)), "{:?} {:?}", verdict, report);
+        let release = report.numbers.release;
+        let reach = |speed: f64| handling.reach(speed, release.climb, height);
+        let reached = reach(release.speed).map_or(report.numbers.flown, |reach| reach.max(report.numbers.flown));
+        let further = |speed: f64| reach(speed).is_some_and(|reach| reach > reached);
+        let lifts = handling.balance.stall_angle.is_some();
+        // Only a glide needs no tip, or a plane without lift whose fault
+        // no throw mends.
+        let fits = match (report.class, report.tip) {
+            (FlightClass::Glide, Some(Tip::ThrowFaster { above })) => further(above),
+            (FlightClass::Glide, Some(Tip::ThrowSlower { below: Some(below) })) => further(below),
+            (FlightClass::Glide, Some(Tip::MoveWeightForward | Tip::BendTrailingEdgeUp)) => {
+                verdict != BalanceVerdict::Balanced
+            }
+            (FlightClass::Glide, tip) => tip.is_none(),
+            (_, tip) => tip.is_some() || !lifts,
         };
         prop_assert!(fits, "{:?}", report);
     }

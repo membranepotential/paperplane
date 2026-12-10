@@ -261,6 +261,8 @@ fn the_tip_of_a_corpus_flight_fits_its_plane() {
     for flight in flights() {
         let (handling, at) = (&flight.handling, flight.throw());
         for report in flight.reports() {
+            let verdict = handling.balance.verdict();
+            assert!(report.tip.is_none_or(|tip| !tip.contradicts(verdict)), "{at}: {:?} for {verdict:?}", report.tip);
             match report.tip {
                 None => assert!(
                     matches!(report.class, FlightClass::Glide | FlightClass::HitWall),

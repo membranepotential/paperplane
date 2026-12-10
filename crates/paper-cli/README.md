@@ -38,7 +38,7 @@ cargo run --release -p paper-cli -- --plane dart --speed 15 --elevation 10
 plane:     dart, 4.99 g, centre of mass at x = -12.0 mm
 throw:     15.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
 landing:   the floor after 1.69 s, 15.92 m from the throw line (x 15.92, y 0.00, z +0.00 m)
-flight:    dived; 1.69 s in the air, 2.73 m high at most, 8.4 m/s and 34° below the horizon at the end
+flight:    glided; 1.69 s in the air, 2.73 m high at most, 8.4 m/s and 34° below the horizon at the end
 events:    1.69 s touched the floor
 tip:       bend the trailing edge up a little
 balance:   nose-heavy; centre of mass at 52.4 % of the length behind the nose, neutral point at 56.3 %
@@ -53,12 +53,12 @@ yaw:       a small error of the release dies down; the two sides are alike
 - **flight:** the class of the flight (`FlightClass`: glided, dived, stalled, looped, tumbled, rolled over, turned away, hit a wall or the ceiling, folded up), the time in the air, the greatest height of the centre of mass, and speed and direction at the end.
 - **events:** what happened, with the time since release. At most eight are printed, the first seven and the last; the report file has all.
 - **tip:** the one change that would help most, or `none`.
-- **balance:** whether the plane is nose-heavy (its glide is steeper than 30°, or it has none), balanced or tail-heavy, and where its centre of mass and its neutral point lie, as a share of the length behind the nose. The neutral point is that of small angles of attack; a plate with sharp edges can balance with its centre of mass behind it (see `Balance` in `paper-flight`).
+- **balance:** whether the plane is nose-heavy (its glide is steeper than 30° and it balances on the fast side of its best glide, or it has no lift), balanced, or tail-heavy (it balances nowhere, or on the slow side of its best glide with a glide steeper than 30°), and where its centre of mass and its neutral point lie, as a share of the length behind the nose. The neutral point is that of small angles of attack; a plate with sharp edges can balance with its centre of mass behind it (see `Balance` in `paper-flight`).
 - **trim:** the angle of attack at which the plane balances, the steady glide at that angle, and the stall angle.
 - **speeds:** the release speeds the plane takes in a level throw (its path stays within 30° of the horizon), the speed above which it goes over the top, and the slowest speed of level flight. A plane that is not balanced has no range, and neither has a balanced one whose path dips by more than 30° from every level throw.
 - **yaw:** whether a small error of the release (3° of yaw and bank) dies down or grows into a roll-off, and whether the two sides of the plane are alike.
 
-The fixture dart is flat: without an upward bend it balances at zero lift, which the report calls nose-heavy. Thrown at 15 m/s it still flies 16 m, like a real dart, and comes down on a path of 34°: a dive, with the tip to bend the trailing edge up.
+The fixture dart is flat: without an upward bend it balances at zero lift, which the report calls nose-heavy. Thrown at 15 m/s it still flies 16 m, like a real dart, and comes down on a path of 34°. The air carried most of its weight on the way, so the flight is a glide, not a dive (decision D36). The tip is still to bend the trailing edge up: the fault of the plane comes first.
 
 A weighted plate, released gently from 3 m, glides for more than six seconds:
 
@@ -91,7 +91,7 @@ cargo run --release -p paper-cli -- --plane dart --speed 15 --elevation 10 --csv
 plane:     dart, 4.99 g, centre of mass at x = -12.0 mm
 throw:     15.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
 landing:   the floor after 1.69 s, 15.92 m from the throw line (x 15.92, y 0.00, z +0.00 m)
-flight:    dived; 1.69 s in the air, 2.73 m high at most, 8.4 m/s and 34° below the horizon at the end
+flight:    glided; 1.69 s in the air, 2.73 m high at most, 8.4 m/s and 34° below the horizon at the end
 events:    1.69 s touched the floor
 tip:       bend the trailing edge up a little
 balance:   nose-heavy; centre of mass at 52.4 % of the length behind the nose, neutral point at 56.3 %
@@ -174,7 +174,7 @@ The file of `--report` holds the throw, the handling values of the plane and the
 | --- | --- | --- |
 | `plane` | | The name printed in the first line |
 | `throw` | `ThrowParams` | The throw |
-| `handling` | `Handling` | Balance (nose, tail, centre of mass, neutral point, stall angle, trim with its glide), stall speed, yaw and sideslip stiffness, the three offsets of a lopsided plane, the bank after a release 3° off |
+| `handling` | `Handling` | Balance (nose, tail, centre of mass, neutral point, stall angle, trim with its glide), stall speed, yaw and sideslip stiffness, the three offsets of a lopsided plane, the bank after a release 3° off (`{"Flown": degrees}` or `"NotFlown"`), pull-up, drag from lift, gravity |
 | `derived` | results of the methods of `Handling` | `balance` (`NoseHeavy`, `Balanced`, `TailHeavy`), `static_margin`, `lift_in_use`, `throw_speeds`, `yaw` (`Restoring`, `Diverging`), `lopsided` |
 | `report` | `FlightReport` | `class`, `events`, `numbers`, `tip` |
 

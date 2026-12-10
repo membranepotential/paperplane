@@ -7,8 +7,8 @@ mod common;
 
 use common::{Part, attitude, corpus_planes, dart_with, glider_with, mirrored, open_air, part, plane, plane_with_tail};
 use paper_flight::{
-    AeroParams, BalanceVerdict, Environment, FlightClass, FlightModel, FlightReport, Handling, Simulation, ThrowParams,
-    Tip, Trajectory, YawStability, simulate,
+    AeroParams, Balance, BalanceVerdict, BankAfterError, Environment, FlightClass, FlightModel, FlightReport, Handling,
+    MAX_THROW_SPEED, Simulation, ThrowParams, Tip, Trajectory, YawStability, simulate,
 };
 use paper_fold::fixtures::{dart, weighted_plate};
 use paper_fold::{Paper, PlaneGeometry};
@@ -92,9 +92,9 @@ fn every_corpus_plane_has_usable_handling_values() {
             )),
         );
         println!(
-            "{:<32} banks by {:.0}° after a release 3° off: {:?}; pull-up {}, drag from lift {}",
+            "{:<32} bank after a release 3° off: {:?}, {:?}; pull-up {}, drag from lift {}",
             "",
-            handling.bank_after_error.degrees(),
+            handling.bank_after_error,
             handling.yaw_stability(),
             number(trim.map(|_| handling.pull_up), 2),
             number(trim.map(|_| handling.drag_from_lift), 2),
@@ -109,6 +109,12 @@ fn every_corpus_plane_has_usable_handling_values() {
         assert!(handling.lift_in_use().is_none_or(|share| share > 0.0 && share < 1.0 + 1e-6), "{name}");
         match (balance.verdict(), trim, glide) {
             (BalanceVerdict::TailHeavy, None, _) => assert!(speeds.is_none(), "{name}"),
+            // Balanced close to its stall, on the slow side of its flattest
+            // glide: steep and slow.
+            (BalanceVerdict::TailHeavy, Some(trim), Some(glide)) => {
+                assert!(glide.descent.degrees() >= 30.0, "{name}");
+                assert!(trim.angle_of_attack.radians().tan() > glide.descent.radians().tan() / 2.0, "{name}");
+            }
             (BalanceVerdict::NoseHeavy, Some(_), _) => {
                 assert!(speeds.is_none(), "{name}");
             }
@@ -494,4 +500,120 @@ fn a_clean_throw_of_a_preset_stays_in_its_plane_to_rounding_for_half_a_second() 
         }
     }
     assert!(equal_sided >= 7, "only {equal_sided} presets have sides that are equal to rounding");
+}
+
+/// D36: the verdict follows the side of the flattest glide on which the
+/// plane balances, not the steepness of its glide alone. A plane balanced
+/// close to its stall glides steeply too, but slowly, and weight in front
+/// mends it. Checked against the polar of every corpus plane; trims within
+/// 1° of the flattest glide are too close to call at the 0.5° steps of the
+/// polar.
+#[test]
+fn a_plane_balanced_on_the_slow_side_of_its_flattest_glide_is_tail_heavy() {
+    let (environment, params) = (Environment::default(), AeroParams::default());
+    let mut checked = 0;
+    for plane in corpus_planes() {
+        let model = FlightModel::new(&plane.geometry).expect("the corpus planes can fly");
+        let balance = model.handling(&environment, &params).balance;
+        let (Some(trim), Some(stall)) = (balance.trim, balance.stall_angle) else { continue };
+        let Some(glide) = trim.glide else { continue };
+        let angles: Vec<Angle> =
+            (0..=(4.0 * stall.degrees()) as i32).map(|k| Angle::from_degrees(0.5 * k as f64)).collect();
+        let polar = model.polar(&environment, &params, glide.speed, &angles);
+        let best = polar.best_glide().expect("a polar with points").angle_of_attack.degrees();
+        let trimmed = trim.angle_of_attack.degrees();
+        let name = &plane.name;
+        match balance.verdict() {
+            BalanceVerdict::Balanced => assert!(glide.descent.degrees() < 30.0, "{name}"),
+            BalanceVerdict::TailHeavy => assert!(trimmed > best - 1.0, "{name}: {trimmed}° against {best}°"),
+            BalanceVerdict::NoseHeavy => assert!(trimmed < best + 1.0, "{name}: {trimmed}° against {best}°"),
+        }
+        checked += 1;
+    }
+    assert!(checked > 20, "{checked}");
+    let layered =
+        corpus_planes().into_iter().find(|plane| plane.name == "glider_layered_leading_edge").expect("in the corpus");
+    assert_eq!(handling(&layered.geometry).balance.verdict(), BalanceVerdict::TailHeavy);
+}
+
+/// An upright panel of 20 cm by 5 cm: nothing lifts it, whatever its angle
+/// of attack. Rounding must not make lift of it.
+fn upright_panel() -> PlaneGeometry {
+    plane(&[part(&[[0.2, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.05, 0.0], [0.2, 0.05, 0.0]], 2)])
+}
+
+/// A plane without lift has no stall, no trim, no glide and no speeds, and
+/// the verdict names its fault the way a plane that glides no flatter than
+/// it falls has it: nose-heavy. Its flight gets a report with finite
+/// numbers, and no tip about a balance it does not have.
+#[test]
+fn a_plane_without_lift_has_no_glide_and_no_tip_about_its_balance() {
+    let plane = upright_panel();
+    let handling = handling(&plane);
+    let balance = handling.balance;
+    assert_eq!((balance.stall_angle, balance.neutral_point, balance.trim), (None, None, None));
+    assert_eq!(balance.verdict(), BalanceVerdict::NoseHeavy);
+    assert_eq!((handling.stall_speed, handling.throw_speeds(), handling.lift_in_use()), (None, None, None));
+    let numbers = [handling.yaw_stiffness, handling.sideslip_stiffness, handling.pull_up, handling.drag_from_lift];
+    assert!(numbers.iter().all(|number| number.is_finite()), "{handling:?}");
+    let throw = ThrowParams { speed: 5.0, ..ThrowParams::default() };
+    let model = FlightModel::new(&plane).expect("a panel can fly");
+    let trajectory =
+        simulate(model, throw, Environment::default(), AeroParams::default(), 10.0).expect("a valid throw");
+    let report = FlightReport::new(&trajectory, &handling, &AeroParams::default()).expect("a flight");
+    let flown = report.numbers;
+    assert!([flown.distance, flown.flown, flown.beside, flown.time_aloft].iter().all(|n| n.is_finite()), "{report:?}");
+    assert!(flown.flown < 20.0 && flown.time_aloft < 10.0, "{report:?}");
+    assert!(!matches!(report.tip, Some(Tip::MoveWeightForward | Tip::BendTrailingEdgeUp)), "{report:?}");
+}
+
+/// Where the simulation refuses the release that asks how a plane answers a
+/// small error, no flight says so: `NotFlown`, and nothing kept the plane
+/// level. Gravity ten thousand times the standard makes the glide of the
+/// plate a hundred times as fast, beyond the fastest throw.
+#[test]
+fn a_plane_whose_release_the_simulation_refuses_has_no_bank_after_an_error() {
+    let model = FlightModel::new(&weighted_plate(4)).expect("the plate can fly");
+    let heavy = Environment { gravity: 1e4 * Environment::default().gravity, ..Environment::default() };
+    let handling = model.handling(&heavy, &AeroParams::default());
+    let glide = handling.balance.trim.and_then(|trim| trim.glide).expect("the plate glides");
+    assert!(glide.speed > MAX_THROW_SPEED, "{glide:?}");
+    assert_eq!(handling.bank_after_error, BankAfterError::NotFlown);
+    assert_eq!(handling.yaw_stability(), YawStability::Diverging);
+    assert!(matches!(self::handling(&weighted_plate(4)).bank_after_error, BankAfterError::Flown(_)));
+}
+
+/// A plane with no length has no static margin: the margin is a share of
+/// the length.
+#[test]
+fn a_plane_without_length_has_no_static_margin() {
+    let balance = Balance {
+        nose: 0.1,
+        tail: 0.1,
+        center_of_mass: 0.1,
+        neutral_point: Some(0.05),
+        stall_angle: Some(Angle::from_degrees(20.0)),
+        trim: None,
+    };
+    assert_eq!(balance.static_margin(), None);
+    assert!(Balance { nose: 0.2, ..balance }.static_margin().is_some_and(f64::is_finite));
+}
+
+/// The glide of the trim is the glide at the trim's own angle of attack:
+/// lift over drag at that angle, from the polar at the speed of the glide.
+/// The friction differs a little between the speed of the last pass and the
+/// speed of the glide; 0.01° covers that.
+#[test]
+fn the_glide_of_the_trim_belongs_to_its_angle() {
+    let (environment, params) = (Environment::default(), AeroParams::default());
+    for plane in corpus_planes() {
+        let model = FlightModel::new(&plane.geometry).expect("the corpus planes can fly");
+        let Some(trim) = model.handling(&environment, &params).balance.trim else { continue };
+        let Some(glide) = trim.glide else { continue };
+        let polar = model.polar(&environment, &params, glide.speed, &[trim.angle_of_attack]);
+        let point = &polar.points[0];
+        let descent = point.drag.total().atan2(point.lift.total()).to_degrees();
+        let name = &plane.name;
+        assert!((descent - glide.descent.degrees()).abs() < 0.01, "{name}: {descent}° against {glide:?}");
+    }
 }
