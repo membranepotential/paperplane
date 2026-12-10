@@ -162,17 +162,19 @@ pub fn context_lost() -> bool {
 /// Watches the WebGL context of `window`'s canvas. A browser loses it with
 /// a driver reset, or when too many pages use the GPU, and offers it back
 /// only to a page that asked to keep it. While it is lost nothing is drawn
-/// and the page says that the program reconnects; when it is back,
+/// and the page says that the program reconnects; `lost` asks for the
+/// frame in which the window lets go of the GPU. When the context is back,
 /// `restored` connects anew. WebGPU says the same through its device
 /// (`device.lost`), which the renderer reports as a lost device.
-pub fn watch_webgl_context(window: &winit::window::Window, restored: impl Fn() + 'static) {
+pub fn watch_webgl_context(window: &winit::window::Window, lost: impl Fn() + 'static, restored: impl Fn() + 'static) {
     use winit::platform::web::WindowExtWebSys;
     let Some(canvas) = window.canvas() else { return };
-    let lost = Closure::<dyn Fn(web_sys::Event)>::new(|event: web_sys::Event| {
+    let lost = Closure::<dyn Fn(web_sys::Event)>::new(move |event: web_sys::Event| {
         // Without this the browser does not offer the context back.
         event.prevent_default();
         CONTEXT_LOST.set(true);
         set_status(Some(crate::ui::text::RECONNECTING));
+        lost();
     });
     let back = Closure::<dyn Fn()>::new(move || {
         CONTEXT_LOST.set(false);

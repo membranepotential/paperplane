@@ -122,11 +122,14 @@ impl Shell {
     }
 
     fn redraw(&mut self, window: &Arc<Window>, event_loop: &ActiveEventLoop) {
-        let (Some(running), Some(egui)) = (&mut self.running, &mut self.egui) else { return };
+        // Everything on the GPU goes while the WebGL context is lost: WebGL
+        // ignores the deletes then, and warns of each one after it is back.
         #[cfg(target_arch = "wasm32")]
         if crate::web::context_lost() {
+            self.running = None;
             return;
         }
+        let (Some(running), Some(egui)) = (&mut self.running, &mut self.egui) else { return };
         // The test interface's stand-in for a driver reset (`web.rs`).
         #[cfg(target_arch = "wasm32")]
         if crate::web::take_lose_device() {
@@ -359,10 +362,12 @@ impl ApplicationHandler<Connected> for Shell {
         {
             let (proxy, display, backend) =
                 (self.proxy.clone(), event_loop.owned_display_handle(), self.options.backend);
-            let again = window.clone();
-            crate::web::watch_webgl_context(&window, move || {
-                connect(proxy.clone(), again.clone(), display.clone(), backend);
-            });
+            let (lost, again) = (window.clone(), window.clone());
+            crate::web::watch_webgl_context(
+                &window,
+                move || lost.request_redraw(),
+                move || connect(proxy.clone(), again.clone(), display.clone(), backend),
+            );
         }
         connect(self.proxy.clone(), window, event_loop.owned_display_handle(), self.options.backend);
     }
