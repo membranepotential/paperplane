@@ -63,7 +63,7 @@ impl Grammage {
     /// From grams per square metre, the unit printed on paper packs.
     /// Returns `None` unless the value is positive and finite.
     pub fn try_from_gsm(gsm: f64) -> Option<Self> {
-        (gsm.is_finite() && gsm > 0.0).then_some(Grammage(gsm / 1000.0))
+        positive_and_finite(gsm).then_some(Grammage(gsm / 1000.0))
     }
 
     /// Like [`Grammage::try_from_gsm`] for values written in the source code.
@@ -71,7 +71,7 @@ impl Grammage {
     /// # Panics
     /// If the value is not positive and finite.
     pub const fn from_gsm(gsm: f64) -> Self {
-        assert!(gsm.is_finite() && gsm > 0.0, "grammage must be positive");
+        assert!(positive_and_finite(gsm), "grammage must be positive");
         Grammage(gsm / 1000.0)
     }
 
@@ -94,7 +94,7 @@ impl Thickness {
     /// From millimetres, the unit paper thickness is given in.
     /// Returns `None` unless the value is positive and finite.
     pub fn try_from_mm(mm: f64) -> Option<Self> {
-        (mm.is_finite() && mm > 0.0).then_some(Thickness(mm / 1000.0))
+        positive_and_finite(mm).then_some(Thickness(mm / 1000.0))
     }
 
     /// Like [`Thickness::try_from_mm`] for values written in the source code.
@@ -102,7 +102,7 @@ impl Thickness {
     /// # Panics
     /// If the value is not positive and finite.
     pub const fn from_mm(mm: f64) -> Self {
-        assert!(mm.is_finite() && mm > 0.0, "thickness must be positive");
+        assert!(positive_and_finite(mm), "thickness must be positive");
         Thickness(mm / 1000.0)
     }
 
@@ -115,6 +115,11 @@ impl Thickness {
     pub const fn metres(self) -> f64 {
         self.0
     }
+}
+
+/// The rule for a grammage and a thickness: a real amount of paper.
+const fn positive_and_finite(value: f64) -> bool {
+    value.is_finite() && value > 0.0
 }
 
 impl Serialize for Angle {
