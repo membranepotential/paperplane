@@ -1,0 +1,247 @@
+//! The input record replays (D64): a session that folds, shapes, throws
+//! and saves, recorded through the journal's `Recorder`, played into a
+//! fresh core, reaches the same state after every frame.
+
+use egui::{Event, Modifiers, PointerButton, Pos2};
+use paper_app::core::{Core, FrameInput};
+use paper_app::journal::event::{Event as Logged, Screen};
+use paper_app::journal::feed::{Opening, Start};
+use paper_app::journal::read;
+use paper_app::journal::replay::{Moment, PicturesError, Replay, frames_of, pictures};
+use paper_app::journal::{About, Journal, MemoryLog, MemorySink, Mode, Recorder};
+use paper_app::journal::{summary::summary, time::Wall};
+use paper_app::screen::MarkKind;
+use paper_app::storage::text::Place;
+use paper_app::storage::{MemoryFiles, MemoryStore};
+
+const FRAME_TIME: f64 = 1.0 / 60.0;
+const SIZE: [u32; 2] = [1280, 800];
+
+/// What the core shows after a frame, as text: equal texts, equal states.
+fn state(core: &Core, scene: &impl std::fmt::Debug) -> String {
+    let app = core.app();
+    let told = match app.stage() {
+        paper_app::state::Stage::Throw(stage) => format!("{:?}", stage.told()),
+        _ => String::new(),
+    };
+    format!(
+        "{:?}\n{:?}\n{:?}\n{told}\n{:?}\n{}\n{:?}\n{:?}",
+        core.step(),
+        app.plane.program(),
+        app.throw,
+        core.saving_notice(),
+        app.plane_name(),
+        core.texts(),
+        scene
+    )
+}
+
+/// A player at a window that does not exist, recorded by the journal.
+struct Player {
+    core: Core,
+    recorder: Recorder,
+    log: MemoryLog,
+    events: Vec<Event>,
+    time: f64,
+    /// The state after every frame.
+    states: Vec<String>,
+}
+
+impl Player {
+    fn new() -> Player {
+        let (sink, log) = MemorySink::new();
+        let journal = Journal::new(sink, About::now(Mode::Full, "test".into(), Wall::UTC));
+        let opening = Opening { start: Start::Gallery, sheet_open: false };
+        let mut core = opening.core().expect("the gallery opens");
+        core.record_texts();
+        let mut recorder = Recorder::new(journal);
+        recorder.open(&opening, &core);
+        recorder.attach_storage(
+            &mut core,
+            Box::new(MemoryStore::default()),
+            Box::new(MemoryFiles::default()),
+            Place::Folder("memory".into()),
+            42,
+            false,
+        );
+        let mut player = Player { core, recorder, log, events: Vec::new(), time: 0.0, states: Vec::new() };
+        player.frames(2);
+        player
+    }
+
+    fn frames(&mut self, count: usize) {
+        for _ in 0..count {
+            self.time += FRAME_TIME;
+            let raw = egui::RawInput {
+                time: Some(self.time),
+                predicted_dt: FRAME_TIME as f32,
+                events: std::mem::take(&mut self.events),
+                focused: true,
+                ..Default::default()
+            };
+            let input = FrameInput { raw, size: SIZE, scale: 1.0, dt: FRAME_TIME, touch: false };
+            let mut output = self.recorder.frame(&mut self.core, input);
+            output.ui.textures_delta.clear();
+            self.states.push(state(&self.core, &output.scene));
+        }
+    }
+
+    fn button(&mut self, at: Pos2, pressed: bool) {
+        self.events.push(Event::PointerMoved(at));
+        self.events.push(Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        self.frames(1);
+    }
+
+    fn click(&mut self, name: &str) {
+        let control = self.core.controls().get(name).unwrap_or_else(|| panic!("{name} shows"));
+        assert!(control.enabled, "{name} is enabled");
+        let at = control.rect.center();
+        self.events.push(Event::PointerMoved(at));
+        self.frames(1);
+        self.button(at, true);
+        self.button(at, false);
+        self.frames(2);
+    }
+
+    fn drag(&mut self, from: Pos2, to: Pos2) {
+        self.events.push(Event::PointerMoved(from));
+        self.frames(1);
+        self.button(from, true);
+        for i in 1..=12 {
+            self.events.push(Event::PointerMoved(from.lerp(to, i as f32 / 12.0)));
+            self.frames(1);
+        }
+        self.button(to, false);
+        self.frames(2);
+    }
+
+    fn advance(&mut self, seconds: f64) {
+        self.frames((seconds / FRAME_TIME).ceil() as usize);
+    }
+}
+
+/// Folds a blank sheet once, sets a hinge, throws, saves.
+fn play() -> Player {
+    let mut player = Player::new();
+    player.click("plane-blank_sheet");
+    player.click("gallery-fold");
+    // As in web-tests/tests/fold.spec.ts: from a corner of the far edge to
+    // its middle.
+    let mut landmarks: Vec<Pos2> = player
+        .core
+        .controls()
+        .marks()
+        .iter()
+        .filter(|(_, kind)| *kind == MarkKind::Landmark)
+        .map(|(at, _)| *at)
+        .collect();
+    landmarks.sort_by(|a, b| a.y.total_cmp(&b.y));
+    let mut far: Vec<Pos2> = landmarks.into_iter().take(3).collect();
+    far.sort_by(|a, b| a.x.total_cmp(&b.x));
+    player.drag(far[0], far[1]);
+    player.click("fold-commit");
+    player.advance(1.0);
+
+    player.click("step-shape");
+    player.advance(0.5);
+    let hinge = player
+        .core
+        .controls()
+        .iter()
+        .find(|(name, _)| name.as_str().starts_with("hinge-"))
+        .map(|(_, control)| control.rect)
+        .expect("the shape step shows a hinge's slider");
+    player.drag(hinge.lerp_inside(egui::vec2(0.4, 0.5)), hinge.lerp_inside(egui::vec2(0.7, 0.5)));
+    player.advance(1.0);
+
+    player.click("step-throw");
+    player.advance(0.5);
+    if player.core.controls().get("throw-exact").is_some_and(|control| !control.rect.is_negative()) {
+        player.click("throw-exact");
+    }
+    player.click("throw");
+    player.advance(12.0);
+
+    player.click("app-menu");
+    player.click("menu-save");
+    player.advance(1.0);
+    player.recorder.journal().flush();
+    player
+}
+
+#[test]
+fn a_recorded_session_replays_to_the_same_state_after_every_frame() {
+    let player = play();
+    let feeds = player.log.feeds();
+    let mut replay = Replay::new(feeds).expect("the record begins with its opening");
+    replay.core_mut().record_texts();
+    let mut states = Vec::new();
+    while let Some(played) = replay.step(&mut |_, recorded| recorded) {
+        if let paper_app::journal::replay::Played::Frame { mut output, .. } = played {
+            output.ui.textures_delta.clear();
+            states.push(state(replay.core(), &output.scene));
+        }
+    }
+    assert_eq!(states.len(), player.states.len(), "one replayed frame per frame");
+    println!("{} frames replayed", states.len());
+    if let Some(first) = states.iter().zip(&player.states).position(|(again, played)| again != played) {
+        panic!("frame {} differs:\nplayed:\n{}\nreplayed:\n{}", first + 1, player.states[first], states[first]);
+    }
+    assert!(replay.misses().is_empty(), "every question had its answer: {:?}", replay.misses());
+    assert!(replay.unrecorded().is_empty());
+
+    let entries = player.log.entries();
+    let kinds: Vec<&Logged> = entries.iter().map(|entry| entry.event()).collect();
+    assert!(kinds.iter().any(|event| matches!(event, Logged::FoldMade { .. })), "{kinds:#?}");
+    assert!(kinds.iter().any(|event| matches!(event, Logged::ShapeSettled { .. })), "{kinds:#?}");
+    assert!(kinds.iter().any(|event| matches!(event, Logged::Screen { screen: Screen::Throw })));
+    assert!(kinds.iter().any(|event| matches!(event, Logged::Thrown { .. })), "{kinds:#?}");
+    assert!(kinds.iter().any(|event| matches!(event, Logged::Landed { .. })), "{kinds:#?}");
+    assert!(kinds.iter().any(|event| matches!(event, Logged::Pressed { control, .. } if control == "menu-save")));
+    assert!(kinds.iter().any(|event| matches!(event, Logged::ProgramKept { .. })));
+    if std::env::var_os("PAPERPLANE_SHOW_JOURNAL").is_some() {
+        println!("{}", player.log.event_lines().join("\n"));
+        println!("{}", summary(&entries));
+    }
+}
+
+#[test]
+fn the_summary_numbers_throws_and_fold_steps_and_names_the_frames_of_throw_ends() {
+    let player = play();
+    let entries = player.log.entries();
+    let text = summary(&entries);
+    assert!(text.contains("fold step 2 made: Fold"), "{text}");
+    assert!(text.contains("saved as "), "{text}");
+    assert!(text.contains("throw 1: "), "{text}");
+    assert!(text.contains("throw 1 ended: "), "{text}");
+    assert!(text.contains("Totals: 2 fold steps made"), "{text}");
+    assert_eq!(text.matches("shape set").count(), 1, "only the hinge the player set: {text}");
+    let session = read::bundle(&player.recorder.journal().whole().expect("in memory")).expect("reads");
+    let frames = frames_of(&session, &[Moment::ThrowEnds, Moment::Frame(5)]);
+    assert_eq!(frames.get(&5).map(String::as_str), Some("frame-000005.png"));
+    assert!(frames.values().any(|name| name == "throw-1.png"), "{frames:?}");
+    assert!(session.files.iter().any(|(path, _)| path.ends_with("throw-1.ron")), "{:?}", session.files);
+
+    // Pictures: at the throw's end, and at the time of day of the save.
+    let saved =
+        entries.iter().find(|entry| matches!(entry.event(), Logged::SavedAs { .. })).expect("the save is logged");
+    let out = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("journal").join("pictures");
+    let _ = std::fs::remove_dir_all(&out);
+    let moments = [Moment::ThrowEnds, Moment::Clock(saved.clock().to_owned())];
+    match pictures(&session, &moments, &out) {
+        Ok(written) => {
+            assert_eq!(written.len(), 2, "{written:?}");
+            assert!(out.join("throw-1.png").exists());
+            assert!(out.join(format!("at-{}.png", saved.clock().replace(':', "-"))).exists());
+        }
+        Err(PicturesError::NoGpu(error)) => {
+            println!("SKIPPED the pictures of the replay: no graphics adapter ({error})")
+        }
+        Err(error) => panic!("the pictures of the replay: {error}"),
+    }
+}
