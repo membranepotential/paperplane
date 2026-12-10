@@ -4,13 +4,16 @@
 // printer paper.
 // Source: Fold'N Fly, "The Stable" <https://www.foldnfly.com/2.html>.
 // Uncertain: the corners meet "about 1 inch" above the point (steps 4, 5).
-// The wing fold (steps 8, 9) is not given as a number: we draw it from the
-// nose to the trailing edge 63.3 mm from the centre fold, so that the level
-// wings span the 12.5 cm that Fold'N Fly lists (derived; the widest points
-// are the side corners at y = 0.0596). The lock fold (step 6) lies 5.5 mm
-// below the point where the corners meet, see there. The dihedral of the
-// shape is our choice; Fold'N Fly suggests a Y-shaped wing if the plane
-// flips over.
+// The wing fold (steps 8, 9) is not given as a number in the words. Fold'N
+// Fly's printable template <https://www.foldnfly.com/data/2/print_sample_1.png>
+// draws it parallel to the centre fold, 41.6 mm from it (measured on the
+// template's preview picture, ±1 mm). The keel is therefore a strip of
+// constant depth behind the blunt nose. Folded so, the level plane is
+// 171 mm long (Fold'N Fly: 17 cm), spans 133 mm (12.5 cm) and has 136 cm²
+// of wing (129.2 cm²). The lock fold (step 6) lies 5.5 mm below the point
+// where the corners meet, see there. The dihedral of the shape is our
+// choice; Fold'N Fly suggests a Y-shaped wing if the plane flips over. The
+// bend of the rear corners is our choice, see there.
 //
 // Paper coordinates in metres: x along the 215.9 mm width, y along the
 // 279.4 mm height. The nose is the top edge. Landmarks: the corners first
@@ -77,16 +80,17 @@
             direction: Mountain,
             flaps: All,
         ),
-        // 8: Fold the upper wing over along the line from the nose to the
-        // trailing edge, 63.3 mm from the centre fold.
+        // 8: Fold the upper wing over, parallel to the centre fold and
+        // 41.6 mm from it. The upper half has two flaps there: the outer
+        // layer (0) and the folded-down top with the corner flaps on it (1).
         Fold(
-            line: Through(((0.10795, 0.17145)), ((0.17129, 0.0))),
+            line: Through(((0.14955, 0.1)), ((0.14955, 0.0))),
             direction: Valley,
-            flaps: Only([0]),
+            flaps: Only([0, 1]),
         ),
         // 9: Fold the lower wing the other way, behind the packet.
         Fold(
-            line: Through(((0.10795, 0.17145)), ((0.17129, 0.0))),
+            line: Through(((0.14955, 0.1)), ((0.14955, 0.0))),
             direction: Mountain,
             flaps: All,
         ),
@@ -97,12 +101,38 @@
             (step: 8, angle: 85.0),
             (step: 9, angle: 85.0),
         ],
-        bends: [],
+        // Both rear corners of the wings are bent up by 2°, each a triangle
+        // of 40 mm along the trailing edge and 15 mm along the wing tip, as
+        // on the classic dart. Fold'N Fly's trim page gives the advice ("If
+        // your airplane always heads for the floor, you can bend the
+        // elevators up a bit", https://www.foldnfly.com/lounge/steer-aim.php)
+        // and no angle; its page of The Stable bends "some flaps at the rear
+        // edge" up for flips and tricks. 2° is our choice: the smallest bend
+        // in steps of 2° after which the flight model (December 2026) finds
+        // the plane balanced. Without it the plane is nose-heavy and glides
+        // at 13.7 m/s, 59° below the horizon; with it at 9.0 m/s, 28° below,
+        // and it loops when thrown faster than 16.6 m/s. On the packet the
+        // keel lies between the two wings, so the corner of the left half is
+        // flap 2 and bends as a mountain.
+        bends: [
+            (
+                line: Through(((0.04, 0.0)), ((0.0, 0.015))),
+                direction: Mountain,
+                angle: 2.0,
+                flaps: Only([2]),
+            ),
+            (
+                line: Through(((0.1759, 0.0)), ((0.2159, 0.015))),
+                direction: Valley,
+                angle: 2.0,
+                flaps: Only([0]),
+            ),
+        ],
         // The axis runs along the wing fold of the right half toward the
-        // nose, so that the wings are level. The keel lies left of it on
-        // the packet and hangs below the wings, so up points to the right.
+        // nose. The keel lies left of it on the packet and hangs below the
+        // wings, so up points to the right.
         orientation: (
-            axis: Through(((0.17129, 0.0)), ((0.10795, 0.17145))),
+            axis: Through(((0.14955, 0.0)), ((0.14955, 0.1))),
             up: RightOfAxis,
         ),
     ),

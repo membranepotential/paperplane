@@ -226,17 +226,20 @@ pub fn about(preset: Preset) -> Option<About> {
                     address: "https://blog.doublehelix.csiro.au/nakamura-lock-plane/",
                 },
             ],
-            uncertain: "Both distances are “about” in the sources: the tip mark is 3 cm here, \
-                the Exploratorium marks it at about 2.5 cm. The lock fold lies 7.7 mm below the point \
-                where the corners meet. The dihedral is our choice.",
+            uncertain: "The tip mark is “about” 3 cm in CSIRO's text; the Exploratorium marks it at \
+                about 2.5 cm. The wing fold is not given as a line: we fold it 23 mm from the centre fold at \
+                the nose and 50 mm at the tail, our reading of the Exploratorium's step picture; CSIRO says \
+                “about two centimetres”. The lock fold lies 7.7 mm below the point where the corners meet. \
+                The dihedral and the size of the up-bend at the rear corners are our choice.",
         },
         Preset::TheStable => About {
             designer: None,
             record: None,
             sources: &[Source { title: "Fold'N Fly, “The Stable”", address: "https://www.foldnfly.com/2.html" }],
             uncertain: "The corners meet “about 1 inch” above the point. The wing fold is not given as a \
-                number: we draw it so that the level wings span the 12.5 cm Fold'N Fly lists. The lock fold \
-                lies 5.5 mm below the point where the corners meet. The dihedral is our choice.",
+                number: Fold'N Fly's template draws it parallel to the centre fold, 41.6 mm from it by our \
+                measure. The lock fold lies 5.5 mm below the point where the corners meet. The dihedral and \
+                the size of the up-bend at the rear corners are our choice.",
         },
         Preset::TheBasic => About {
             designer: None,
@@ -252,8 +255,10 @@ pub fn about(preset: Preset) -> Option<About> {
                 title: "Fold'N Fly, “Heavy-Nosed Plane”", address: "https://www.foldnfly.com/7.html"
             }],
             uncertain: "The point sticks out “about 5.5 cm” in step 6. The wing fold is not given as a \
-                number: 40 mm from the centre fold, so that the level wings span the 13 cm Fold'N Fly lists. \
-                The dihedral is our choice.",
+                number, and Fold'N Fly's template draws it at a slant. We fold it 34 mm from the centre fold \
+                at the nose and 44 mm at the tail, so that the plane has about the span, length and wing area \
+                Fold'N Fly lists for Letter. The dihedral and the size of the up-bend at the rear corners \
+                are our choice.",
         },
         Preset::TheChamp => About {
             designer: Some("Ken Blackburn"),
@@ -272,8 +277,9 @@ pub fn about(preset: Preset) -> Option<About> {
                 },
             ],
             uncertain: "The first step is our reading of the words and the small step pictures. The roll \
-                folds are “about 1/2 inch”, the wing folds “about 1 inch”. The sizes of dihedral and elevator \
-                are our choice, after Blackburn's trim advice.",
+                folds are “about 1/2 inch”, the wing folds “about 1 inch”. Blackburn's record plane has wing \
+                tip fins, which the Champ lacks. The sizes of dihedral and elevator are our choice, after \
+                Blackburn's page and the source's trim advice.",
         },
         Preset::Suzanne => About {
             designer: Some("John Collins"),
@@ -287,13 +293,14 @@ pub fn about(preset: Preset) -> Option<About> {
                 Collins sets 165° between the wings at the nose and 155° at mid-wing; we use 160° throughout.",
         },
         Preset::FrontFour => About {
-            designer: Some("After John Collins"),
+            designer: None,
             record: None,
             sources: &[Source {
-                title: "Maker Camp 2015, week 5 handout “Paper Airplanes”, inspired by Collins",
+                title: "Maker Camp 2015, week 5 handout “Paper Airplanes”",
                 address: "https://makercamp.com/wp-content/uploads/2015/07/W5D1.pdf",
             }],
-            uncertain: "The handout names no paper weight; we use 80 g/m². The wing and tip folds are \
+            uncertain: "The handout names no designer; it thanks John Collins for inspiration. It names no \
+                paper weight; we use 80 g/m². The wing and tip folds are \
                 measured with a thumb and a finger: 20 mm and 16 mm here. The winglets stand upright, our \
                 reading of the last pictures.",
         },

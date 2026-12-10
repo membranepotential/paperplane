@@ -10,8 +10,11 @@
 // of the narrow end to a mark on the same side 1/2 in (12.7 mm) from the
 // other end. The source gives the roll folds as "about 1/2 inch" and the wing
 // folds as "about 1 inch". Whether this is the plane of the 27.6 s record is
-// not certain. Dihedral and elevator are from Blackburn's trim advice; their
-// sizes are our choice.
+// not certain: Blackburn writes that his record plane has wing tip fins,
+// which the Champ lacks. Dihedral and elevator are from Blackburn's page,
+// which names the record plane's "up elevator"; their sizes are our choice.
+// 10PaperAirplanes adds: "If it dives, slightly angle the rear of the wings
+// up."
 //
 // Paper coordinates in metres: x along the 215.9 mm width, y along the
 // 279.4 mm height. The narrow end, which becomes the nose, is the top edge.
@@ -107,7 +110,31 @@
             (step: 11, angle: 82.0),
             (step: 12, angle: 82.0),
         ],
-        bends: [],
+        // Both rear corners of the wings are bent up by 2°, each a triangle
+        // of 40 mm along the trailing edge and 15 mm along the wing tip, as
+        // on the classic dart. 2° is our choice: the smallest step of 2°.
+        // In the flight model (December 2026) the plane without the bend is
+        // balanced already, but glides at 10.7 m/s, 38° below the horizon:
+        // it dives, as 10PaperAirplanes warns. With 2° it glides at 7.0 m/s,
+        // 21° below, and loops when thrown faster than 12.6 m/s (with 4° at
+        // 6.0 m/s and above 10.7 m/s). Blackburn throws it straight up, so
+        // a loop of a hard level throw is no fault of the trim. The right
+        // half lies on top of the packet, so the corner of the left half is
+        // flap 1 and bends as a mountain.
+        bends: [
+            (
+                line: Through(((0.04, 0.0)), ((0.0, 0.015))),
+                direction: Mountain,
+                angle: 2.0,
+                flaps: Only([1]),
+            ),
+            (
+                line: Through(((0.1759, 0.0)), ((0.2159, 0.015))),
+                direction: Valley,
+                angle: 2.0,
+                flaps: Only([0]),
+            ),
+        ],
         // The axis runs along the wing fold of the right half toward the
         // nose. The keel lies left of it on the packet and hangs below the
         // wings, so up points to the right.
