@@ -3,10 +3,12 @@
 use paper_geom::{ConvexPolygon, DVec2, Isometry2, LENGTH_EPS, Line2, Side, Thickness};
 
 use crate::crease_pattern::{Assignment, CreasePattern};
+use crate::layers::{Crossing, passes_through};
 use crate::mirror::{CreasePiece, crease_of};
+use crate::motion::{Motion, NoSpineAt, Plan, halves};
 use crate::pile::{ThickestPlace, thickest_place};
 use crate::split::{
-    Bounds, Cut, FINEST_DETAIL, Part, cut, cut_all, cut_for, flap_groups, flaps_of, joined_pairs, lies_on,
+    Bounds, Cut, FINEST_DETAIL, Joined, Part, cut, cut_all, cut_for, flap_groups, flaps_of, joined_pairs, lies_on,
     numbering_line, require_a_fold, require_paper_on_both_sides, settle,
 };
 use crate::stack::{edge_lines, overlap};
@@ -104,6 +106,17 @@ pub enum FoldError {
     /// [`Packet::MAX_FACETS`] facets.
     #[error("{facets} facets are more than the {} that a packet can hold", Packet::MAX_FACETS)]
     TooManyFacets { facets: usize },
+    /// A tuck or reverse fold would put paper through paper (D43): the
+    /// paper of facet `by` would lie between the two layers of a fold and
+    /// run across its crease, or two folds would pass through each other.
+    /// `at` is a stretch of that crease.
+    #[error("facet {by} would pass through a fold")]
+    PassesThrough { by: usize, at: Location },
+    /// The paper of a reverse fold is no flap folded onto itself along one
+    /// spine that meets the line, whose two halves each hang on paper that
+    /// stays (D44). `at` is a point of the flap, or the second spine.
+    #[error("the flap has no spine at the line to reverse")]
+    NoSpine { at: Location },
 }
 
 /// Why a fold program cannot be folded.
@@ -130,11 +143,11 @@ pub enum BuildError {
 pub(crate) enum StepRecord {
     /// Guide lines on the sheet, in paper coordinates.
     Crease { guides: Vec<(DVec2, DVec2)> },
-    /// A fold, with its crease on the sheet as it was made. Mirrored folds
-    /// judge the symmetry of the packet by these creases (D19). Shaping
-    /// finds the crease again from the facets, so that later folds can
-    /// carry it along.
-    Fold { crease: Vec<CreasePiece> },
+    /// A fold, tuck or reverse fold, with its crease on the sheet as it was
+    /// made. Mirrored folds judge the symmetry of the packet by these
+    /// creases and the kind of move (D19, D45). Shaping finds the crease
+    /// again from the facets, so that later folds can carry it along.
+    Fold { crease: Vec<CreasePiece>, motion: Motion },
 }
 
 /// The paper after some fold steps, pressed flat.
@@ -198,11 +211,11 @@ impl Packet {
         Packet { paper: self.paper, facets, steps: self.steps.clone() }
     }
 
-    /// The crease of each step on the sheet, as it was made: `None` for a
-    /// crease step, which leaves guide lines only.
-    pub(crate) fn fold_creases(&self) -> impl Iterator<Item = Option<&[CreasePiece]>> + '_ {
+    /// The crease of each step on the sheet, as it was made, with the kind
+    /// of move: `None` for a crease step, which leaves guide lines only.
+    pub(crate) fn fold_creases(&self) -> impl Iterator<Item = Option<(Motion, &[CreasePiece])>> + '_ {
         self.steps.iter().map(|record| match record {
-            StepRecord::Fold { crease } => Some(crease.as_slice()),
+            StepRecord::Fold { crease, motion } => Some((*motion, crease.as_slice())),
             StepRecord::Crease { .. } => None,
         })
     }
@@ -519,35 +532,30 @@ pub struct Preview {
 /// [`fold_step`] is the same without the details.
 pub fn preview_step(packet: &Packet, step: &Step) -> Result<Preview, FoldError> {
     crate::probe::count();
-    match step {
-        Step::Crease(spec) => {
-            let constructed = constructed_line(packet, spec)?;
-            let Cut { line, onto, pieces, .. } = cut_all(&packet.facets, constructed)?;
-            let after = crease(packet, &pieces, &line)?;
-            let line = ResolvedLine { constructed, line, snapped_to: onto };
-            Ok(Preview { line, flaps: Vec::new(), moving: Vec::new(), after })
-        }
-        Step::Fold { line, direction, flaps } => {
-            let constructed = constructed_line(packet, line)?;
-            let Cut { line, onto, pieces, flaps, moving } = cut_for(&packet.facets, constructed, flaps)?;
-            require_a_fold(&pieces, &moving)?;
-            let parts = settle(&packet.facets, pieces, &moving);
-            require_few_facets(&parts)?;
-            let mirror = Isometry2::reflection(&line);
-            let moving = parts
-                .iter()
-                .filter(|part| part.moving)
-                .map(|part| MovingPiece {
-                    facet: part.origin,
-                    outline: part.facet.outline.clone(),
-                    from: part.facet.placement,
-                    to: part.facet.placement.then(&mirror),
-                })
-                .collect();
-            let after = move_parts(packet, parts, &line, *direction)?;
-            Ok(Preview { line: ResolvedLine { constructed, line, snapped_to: onto }, flaps, moving, after })
-        }
-    }
+    let constructed = constructed_line(packet, step.line())?;
+    let Some((motion, choice)) = Motion::of(step) else {
+        let Cut { line, onto, pieces, .. } = cut_all(&packet.facets, constructed)?;
+        let after = crease(packet, &pieces, &line)?;
+        let line = ResolvedLine { constructed, line, snapped_to: onto };
+        return Ok(Preview { line, flaps: Vec::new(), moving: Vec::new(), after });
+    };
+    let Cut { line, onto, pieces, flaps, moving } = cut_for(&packet.facets, constructed, choice)?;
+    require_a_fold(&pieces, &moving)?;
+    let parts = settle(&packet.facets, pieces, &moving);
+    require_few_facets(&parts)?;
+    let mirror = Isometry2::reflection(&line);
+    let moving = parts
+        .iter()
+        .filter(|part| part.moving)
+        .map(|part| MovingPiece {
+            facet: part.origin,
+            outline: part.facet.outline.clone(),
+            from: part.facet.placement,
+            to: part.facet.placement.then(&mirror),
+        })
+        .collect();
+    let after = move_parts(packet, parts, &line, motion)?;
+    Ok(Preview { line: ResolvedLine { constructed, line, snapped_to: onto }, flaps, moving, after })
 }
 
 /// Applies one step. Returns the new packet or the reason the step is impossible.
@@ -596,43 +604,75 @@ fn crease(packet: &Packet, pieces: &[crate::split::Piece], line: &Line2) -> Resu
 }
 
 /// Checks the rules and moves the parts marked as moving: mirror them across
-/// the line, reverse their order, and put them on top (valley) or at the
-/// bottom (mountain).
-pub(crate) fn move_parts(
-    packet: &Packet,
-    parts: Vec<Part>,
-    line: &Line2,
-    direction: Direction,
-) -> Result<Packet, FoldError> {
+/// the line, turn each half of them over, and put it where its motion lands
+/// it (see `motion`): on top (valley fold), at the bottom (mountain fold),
+/// or against the paper it hangs on (tuck, reverse fold).
+pub(crate) fn move_parts(packet: &Packet, parts: Vec<Part>, line: &Line2, motion: Motion) -> Result<Packet, FoldError> {
     let outlines: Vec<ConvexPolygon> = parts.iter().map(|part| part.facet.packet_outline()).collect();
-    check_tear(&parts, line)?;
-    check_blocked(&parts, &outlines, line, direction)?;
+    let joined = joined_pairs(parts.iter().map(|part| &part.facet.outline));
+    check_tear(&parts, &joined, line)?;
+    let pieces: Vec<(&Facet, bool)> = parts.iter().map(|part| (&part.facet, part.moving)).collect();
+    let halves = halves(&pieces, &joined, line, motion).map_err(|NoSpineAt { piece, on_sheet }| {
+        FoldError::NoSpine { at: Location { facet: parts[piece].origin, on_sheet } }
+    })?;
+    let moving: Vec<bool> = parts.iter().map(|part| part.moving).collect();
+    let plan = Plan::new(&outlines, &moving, halves);
+    for (at, half) in plan.halves().iter().enumerate() {
+        check_blocked(&parts, &outlines, line, half.direction, &half.members, |staying| plan.passes(at, staying))?;
+    }
     check_thickness(&parts, &outlines, line, packet.paper.thickness)?;
 
-    let crease = crease_of(&parts.iter().map(|part| (&part.facet, part.moving)).collect::<Vec<_>>(), direction);
+    let mut turns: Vec<Option<Direction>> = vec![None; parts.len()];
+    for half in plan.halves() {
+        for &member in &half.members {
+            turns[member] = Some(half.direction);
+        }
+    }
+    let crease =
+        crease_of(&parts.iter().zip(&turns).map(|(part, &turn)| (&part.facet, turn)).collect::<Vec<_>>(), &joined);
     let step = packet.steps.len();
     let mirror = Isometry2::reflection(line);
-    let (moving, staying): (Vec<Part>, Vec<Part>) = parts.into_iter().partition(|part| part.moving);
-    let moved = moving.into_iter().rev().map(|part| {
-        let mut facet = part.facet;
-        facet.placement = facet.placement.then(&mirror);
-        facet.moved_by.push(step);
-        facet
-    });
-    let staying = staying.into_iter().map(|part| part.facet);
-    let facets = match direction {
-        Direction::Valley => staying.chain(moved).collect(),
-        Direction::Mountain => moved.chain(staying).collect(),
-    };
+    let order = plan.order(&moving);
+    let facets: Vec<Facet> = order
+        .iter()
+        .map(|&at| {
+            let mut facet = parts[at].facet.clone();
+            if parts[at].moving {
+                facet.placement = facet.placement.then(&mirror);
+                facet.moved_by.push(step);
+            }
+            facet
+        })
+        .collect();
+    if !matches!(motion, Motion::Fold(_)) {
+        // The facets in their new order, and the pairs of them that are
+        // joined, renumbered.
+        let mut new_position = vec![0; order.len()];
+        for (now, &before) in order.iter().enumerate() {
+            new_position[before] = now;
+        }
+        let renumbered: Vec<Joined> = joined
+            .iter()
+            .map(|pair| {
+                let (a, b) = (new_position[pair.lower], new_position[pair.upper]);
+                Joined { lower: a.min(b), upper: a.max(b), edge: pair.edge }
+            })
+            .collect();
+        let moved: Vec<bool> = order.iter().map(|&before| parts[before].moving).collect();
+        if let Some(Crossing { by, crease, stretch }) = passes_through(&facets, &moved, &renumbered) {
+            let at = Location { facet: parts[order[crease]].origin, on_sheet: Mark::Segment(stretch.0, stretch.1) };
+            return Err(FoldError::PassesThrough { by: parts[order[by]].origin, at });
+        }
+    }
     let mut steps = packet.steps.clone();
-    steps.push(StepRecord::Fold { crease });
+    steps.push(StepRecord::Fold { crease, motion });
     Ok(Packet { paper: packet.paper, facets, steps })
 }
 
 /// Every connection between a moving and a staying facet must lie on the
 /// fold line, or the paper would tear.
-fn check_tear(parts: &[Part], line: &Line2) -> Result<(), FoldError> {
-    for joined in joined_pairs(parts.iter().map(|part| &part.facet.outline)) {
+fn check_tear(parts: &[Part], joined: &[Joined], line: &Line2) -> Result<(), FoldError> {
+    for joined in joined {
         let (lower, upper) = (&parts[joined.lower], &parts[joined.upper]);
         let (moving, staying) = if lower.moving { (lower, upper) } else { (upper, lower) };
         if lower.moving != upper.moving && !lies_on(&moving.facet, joined.edge, line) {
@@ -660,17 +700,24 @@ impl From<InTheWay> for FoldError {
 
 /// A valley fold lifts the flap, so nothing that stays may lie on top of it;
 /// a mountain fold lowers it, so nothing that stays may lie below it.
+///
+/// `flap` are the positions of the moving parts that turn this way. A
+/// staying part for which `passes` is true is not in the way: it stays on
+/// the same side of the flap after the fold, as the roof of a pocket stays
+/// on a tucked flap (D43).
 pub(crate) fn check_blocked(
     parts: &[Part],
     outlines: &[ConvexPolygon],
     line: &Line2,
     direction: Direction,
+    flap: &[usize],
+    passes: impl Fn(usize) -> bool,
 ) -> Result<(), InTheWay> {
     // The flap lies on the left of the line, so only paper that reaches
     // over the line can lie on it or under it. A fold of all flaps leaves
     // no such paper, and most others leave little.
     let reaches_left = |part: usize| outlines[part].vertices().iter().any(|&v| line.signed_distance(v) > LENGTH_EPS);
-    let staying: Vec<usize> = (0..parts.len()).filter(|&s| !parts[s].moving && reaches_left(s)).collect();
+    let staying: Vec<usize> = (0..parts.len()).filter(|&s| !parts[s].moving && reaches_left(s) && !passes(s)).collect();
     if staying.is_empty() {
         return Ok(());
     }
@@ -682,7 +729,7 @@ pub(crate) fn check_blocked(
             (s, bounds, edges)
         })
         .collect();
-    for m in (0..parts.len()).filter(|&m| parts[m].moving) {
+    for &m in flap {
         let (bounds, edges) = prepared(m);
         let in_the_way = staying.iter().find(|(s, staying_bounds, staying_edges)| {
             let on_its_path = match direction {

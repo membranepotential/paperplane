@@ -115,6 +115,8 @@ enum ExpectedFoldError {
     Blocked { by: usize },
     TooThick { layers: usize },
     TooManyFacets { facets: usize },
+    PassesThrough { by: usize },
+    NoSpine,
 }
 
 impl From<&FoldError> for ExpectedFoldError {
@@ -129,6 +131,8 @@ impl From<&FoldError> for ExpectedFoldError {
             FoldError::Blocked { by, .. } => ExpectedFoldError::Blocked { by },
             FoldError::TooThick { layers, .. } => ExpectedFoldError::TooThick { layers },
             FoldError::TooManyFacets { facets } => ExpectedFoldError::TooManyFacets { facets },
+            FoldError::PassesThrough { by, .. } => ExpectedFoldError::PassesThrough { by },
+            FoldError::NoSpine { .. } => ExpectedFoldError::NoSpine,
         }
     }
 }

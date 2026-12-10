@@ -491,8 +491,22 @@ pub(crate) fn lies_on(facet: &Facet, (a, b): (DVec2, DVec2), line: &Line2) -> bo
 /// positions bottom to top; the flaps are ordered from the top of the packet down.
 pub(crate) fn flap_groups(pieces: &[Piece], line: &Line2) -> Vec<Vec<usize>> {
     let left: Vec<usize> = (0..pieces.len()).filter(|&i| pieces[i].left).collect();
-    // Union-find over positions in `left`.
-    let mut root: Vec<usize> = (0..left.len()).collect();
+    let links = joined_pairs(left.iter().map(|&piece| &pieces[piece].facet.outline))
+        .into_iter()
+        .filter(|joined| !lies_on(&pieces[left[joined.lower]].facet, joined.edge, line))
+        .map(|joined| (joined.lower, joined.upper));
+    let mut groups: Vec<Vec<usize>> =
+        components(left.len(), links).into_iter().map(|group| group.into_iter().map(|i| left[i]).collect()).collect();
+    // Each group is already ascending; the topmost piece decides the order.
+    groups.sort_by_key(|group| std::cmp::Reverse(group.last().copied()));
+    groups
+}
+
+/// The sets of the numbers `0..count` that `links` connect. Each set is
+/// ascending; the sets come in the order of their smallest numbers.
+pub(crate) fn components(count: usize, links: impl IntoIterator<Item = (usize, usize)>) -> Vec<Vec<usize>> {
+    // Union-find.
+    let mut root: Vec<usize> = (0..count).collect();
     fn find(root: &mut [usize], mut i: usize) -> usize {
         while root[i] != i {
             root[i] = root[root[i]];
@@ -500,24 +514,20 @@ pub(crate) fn flap_groups(pieces: &[Piece], line: &Line2) -> Vec<Vec<usize>> {
         }
         i
     }
-    for Joined { lower, upper, edge } in joined_pairs(left.iter().map(|&piece| &pieces[piece].facet.outline)) {
-        if !lies_on(&pieces[left[lower]].facet, edge, line) {
-            let (a, b) = (find(&mut root, lower), find(&mut root, upper));
-            root[a] = b;
-        }
+    for (a, b) in links {
+        let (a, b) = (find(&mut root, a), find(&mut root, b));
+        root[a] = b;
     }
     let mut groups: Vec<Vec<usize>> = Vec::new();
-    let mut group_of_root = vec![usize::MAX; left.len()];
-    for (i, &piece) in left.iter().enumerate() {
+    let mut group_of_root = vec![usize::MAX; count];
+    for i in 0..count {
         let r = find(&mut root, i);
         if group_of_root[r] == usize::MAX {
             group_of_root[r] = groups.len();
             groups.push(Vec::new());
         }
-        groups[group_of_root[r]].push(piece);
+        groups[group_of_root[r]].push(i);
     }
-    // Each group is already ascending; the topmost piece decides the order.
-    groups.sort_by_key(|group| std::cmp::Reverse(group.last().copied()));
     groups
 }
 

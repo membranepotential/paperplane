@@ -97,12 +97,44 @@ pub enum FlapChoice {
     Only(Vec<usize>),
 }
 
+/// Which way the tip of a reverse fold goes (D44).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReverseWay {
+    /// The tip is pushed in between the two layers of the flap.
+    Inside,
+    /// The tip is opened and wrapped around the outside of the two layers.
+    Outside,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Step {
     /// Fold and unfold again. Leaves a guide line and changes nothing else.
     Crease(LineSpec),
-    /// Fold flaps by 180° and press them flat.
+    /// Fold flaps by 180° and press them flat. They land outside all paper:
+    /// on top of it (valley) or under it (mountain).
     Fold { line: LineSpec, direction: Direction, flaps: FlapChoice },
+    /// Fold flaps by 180° into a pocket (D43). They land right on the paper
+    /// they hang on (valley) or right under it (mountain); the layers that
+    /// lie on that paper stay on top of them.
+    Tuck { line: LineSpec, direction: Direction, flaps: FlapChoice },
+    /// Reverse the tip of a flap that is folded onto itself along a spine
+    /// (D44). The two layers of the tip turn opposite ways, each against its
+    /// own layer, so the tip goes between the layers or around them.
+    Reverse { line: LineSpec, way: ReverseWay, flaps: FlapChoice },
+}
+
+impl Step {
+    /// The line of the step.
+    pub fn line(&self) -> &LineSpec {
+        match self {
+            Step::Crease(line) | Step::Fold { line, .. } | Step::Tuck { line, .. } | Step::Reverse { line, .. } => line,
+        }
+    }
+
+    /// True for every step that moves paper: all but a crease.
+    pub fn is_fold(&self) -> bool {
+        !matches!(self, Step::Crease(_))
+    }
 }
 
 /// Opens the fold made by one step to an angle.
@@ -282,8 +314,7 @@ impl FoldProgram {
             return Err(ProgramError::TooLong { count });
         }
         for (step, item) in self.steps.iter().enumerate() {
-            let (Step::Crease(line) | Step::Fold { line, .. }) = item;
-            line.validate(&self.paper).map_err(|error| ProgramError::Step { step, error })?;
+            item.line().validate(&self.paper).map_err(|error| ProgramError::Step { step, error })?;
         }
         if let Some(hinge) = self.shape.hinges.iter().find(|hinge| !hinge.angle.radians().is_finite()) {
             return Err(ProgramError::HingeAngle { step: hinge.step });
@@ -337,12 +368,12 @@ impl FoldProgram {
     }
 
     /// Puts `step` in the place of the step at position `at`. A hinge of
-    /// that step stays if the new step is a fold too: the player moved the
-    /// line of the fold. Returns the hinge if it is dropped, because the new
-    /// step is a crease.
+    /// that step stays if the new step moves paper too (a fold, tuck or
+    /// reverse fold): the player moved the line of the fold. Returns the
+    /// hinge if it is dropped, because the new step is a crease.
     pub fn replace_step(&mut self, at: usize, step: Step) -> Result<Vec<HingeAngle>, NoSuchStep> {
         self.step_exists(at)?;
-        let is_fold = matches!(step, Step::Fold { .. });
+        let is_fold = step.is_fold();
         self.steps[at] = step;
         Ok(self.move_hinges(|hinge| if hinge == at && !is_fold { None } else { Some(hinge) }))
     }
