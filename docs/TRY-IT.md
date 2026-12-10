@@ -72,7 +72,7 @@ Paperplane keeps a log of each session on your machine: what you did and what th
 
 ## One measurement on real paper
 
-The flight model can let the paper bend, and a plane thrown too hard then folds up. How stiff a folded dart really is, nobody has measured. Ten minutes with a dart, a ruler and a 1-cent coin settle it: the steps are in [flight/flexible-plane.md, "The owner's measurement"](flight/flexible-plane.md#the-owners-measurement). The program flies stiff planes until then.
+**Not yet (2026-12-10).** The flight model can let the paper bend, and a plane thrown too hard then folds up. How stiff a folded dart really is, nobody has measured, and a coin on a dart's wing can tell whether the model is too soft, about right or too stiff. A review found that the first version of the steps and their numbers did not match each other, so wait until this section names the corrected steps in [flight/flexible-plane.md](flight/flexible-plane.md).
 
 ## Known to be weak on 2026-12-10
 
