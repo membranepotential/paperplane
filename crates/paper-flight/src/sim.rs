@@ -1,6 +1,6 @@
 //! Throw, integrator and the end of a flight. See `docs/flight/README.md`,
 //! sections "Equations of motion", "D12: Fixed-step integration", "Throw,
-//! wind and landing" and "D21: A plane that folds up ends its flight", and for the flight of
+//! wind and landing" and "D21: Folded up in the air", and for the flight of
 //! a plane that bends `docs/flight/flexible-plane.md`, D46 to D49.
 
 use std::cell::Cell;
