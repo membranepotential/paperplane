@@ -16,6 +16,7 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - W3: Model documentation, rendering — new files `docs/rendering/model.md`, `docs/rendering/figures/` — writer in a worktree — next: spot-check, merge, link.
 - T1: Tucks and reverse folds in the fold engine (M4, owner's request 42) — `crates/paper-fold/` — implementer in a worktree — a design record, then fold steps whose flap lands between layers (tuck) and compound steps (inside and outside reverse fold), with property tests and the presets that need them; the fold screen follows after D4 — next: verify, review, merge.
 - X1: Flexible plane, design (M4, step 2 of D17, owner's request 42) — new file `docs/flight/flexible-plane.md` — designer in a worktree, no code on `main` — which numerical method, the types, the split of the work, the checks, what it does to the flights — next: I review the design, then the build starts.
+- P4: Saving and loading planes (owner's request 44) — new `crates/paper-app/src/storage/`, `gallery/`, `web.rs`, `state.rs`, `web-tests/`, new file `docs/interface/saving.md` — implementer in a worktree — work in progress is kept automatically, a shelf "My planes" in the gallery, files to share, natively and in the browser; the save controls in the top bar follow when K1 is merged — next: verify, merge.
 
 ## Done
 
@@ -38,14 +39,14 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 
 ## Next
 
-Order set by the owner on 2026-12-09: depth before features. Every merged part gets a review and a fix round before new scope starts.
+Plan of 2026-12-10 (the owner left the order to Claude; requests 42 and 44 set what matters). Every merged part still gets a review and a fix round.
 
-1. Merge what runs (K1, D4), then the review R5 and its fix round.
-2. Reviews still owed for merged work: the renderer fixes (G3), the presets against their sources (P2), the fix rounds A4, E4, B6, D3. A longer hunt by the random player after K1 and D4.
-3. Leftovers with a known owner area: fold screen (changing an earlier step's line, saving, the stiffness check in the Shape step, the measure card's field and slider into the kit), dark wedges beside pressed creases, roll-off of The Stable, The Basic and the Heavy-Nosed Plane.
-4. Bug hunts on the whole program: all presets in all browser profiles, a phone pass.
-5. The owner tries it: `docs/TRY-IT.md`.
-6. M4 in the owner's order (2026-12-10): flexible plane and tucks and reverse folds first (T1, X1 run); wind tunnel view and Steam later. Then `paper-geom` clean-up; story mode after the sandbox is tested.
+1. Merge K1 and D4 as they report; then P4 gets the top bar for its save controls. R5's findings go to one fix round in the shell.
+2. Merge the model documents W1 to W3 after a spot-check against the code; link them from the hub.
+3. When T1 is merged: the fold screen gets the tools for tucks and reverse folds (one agent, `fold_stage/`), and the fold model document is brought up to date.
+4. When X1's design is reviewed and T1 is merged: build the flexible plane by the design's own split of the files.
+5. Between rounds, when the graphics card is free: a long hunt by the random player, a full Firefox run. Reviews owed: G3, P2, A4, E4, B6, D3, then T1 and P4.
+6. Leftovers: fold screen (changing an earlier step's line, the stiffness check in the Shape step, the measure card into the kit), dark wedges beside pressed creases, roll-off of three presets (waits for the owner's trial and the flexible plane), `paper-geom` clean-up. Later: wind tunnel view, Steam, story mode.
 - CI (`.github/workflows/ci.yml`) has never run: the repository has no GitHub remote yet.
 
 ## Open questions
