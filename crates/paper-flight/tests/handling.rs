@@ -96,8 +96,8 @@ fn every_corpus_plane_has_usable_handling_values() {
             "",
             handling.bank_after_error.degrees(),
             handling.yaw_stability(),
-            number(trim.map(|trim| trim.pull_up), 2),
-            number(trim.map(|trim| trim.drag_from_lift), 2),
+            number(trim.map(|_| handling.pull_up), 2),
+            number(trim.map(|_| handling.drag_from_lift), 2),
         );
 
         let name = &plane.name;
@@ -118,7 +118,7 @@ fn every_corpus_plane_has_usable_handling_values() {
                 // The glide of a balanced plane is flatter than 30°, and it
                 // gives way to a pull-up by some share between none and all.
                 assert!(glide.descent.degrees() < 30.0 && glide.sink() > 0.0, "{name}");
-                assert!(trim.pull_up > 0.0 && trim.pull_up <= 1.0, "{name}: {}", trim.pull_up);
+                assert!(handling.pull_up > 0.0 && handling.pull_up <= 1.0, "{name}: {}", handling.pull_up);
                 // A balanced plane may take no speed: see `throw_speeds`.
                 if let Some(speeds) = speeds {
                     assert!(speeds.slowest < glide.level_speed() && glide.level_speed() < speeds.fastest, "{name}");

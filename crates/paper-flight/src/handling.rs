@@ -82,8 +82,8 @@ const STOPPED: f64 = 0.05;
 /// times the lift of the trim at the same speed. A plane that keeps its
 /// angle of attack has `λ = 1` (Lanchester 1908). A real one gives way
 /// while its path curves and reaches the share `pull_up` of the turn
-/// ([`Trim::pull_up`]); the share `drag_from_lift` of its drag grows with
-/// the square of its lift ([`Trim::drag_from_lift`]). With the speed `v` in
+/// ([`Handling::pull_up`]); the share `drag_from_lift` of its drag grows
+/// with the square of its lift ([`Handling::drag_from_lift`]). With the speed `v` in
 /// units of the level speed, the path angle `θ` and the time in units of
 /// level speed over gravity:
 ///
@@ -217,43 +217,23 @@ pub struct Trim {
     /// mass, or the plane would not balance here. `None` if a small change
     /// of the angle changes no lift.
     pub neutral_point: Option<f64>,
-    /// The share of the turn of its path that the plane reaches when it
-    /// flies faster than its level speed and its lift pulls it up, against
-    /// a point that keeps the angle of attack of the trim: 1 for a plane
-    /// that holds its angle, less for one that gives way. While the path
-    /// curves up the plane turns with it, the air meets its tail from
-    /// above and its nose from below, and the plane balances at a smaller
-    /// angle of attack with less lift. The effect is large for a plane
-    /// whose centre of mass lies close to its neutral point. From the
-    /// pitching moment and the lift per pitch rate and per angle of attack
-    /// at the trim; 1 for a plane without a glide.
-    pub pull_up: f64,
-    /// The share of the drag of the glide that grows with the square of the
-    /// lift, 0 to 1; the rest is the same at every lift. A plane that flies
-    /// faster than its glide needs less of its lift and loses that much of
-    /// this drag; one that flies slower pays more. From the lift and the
-    /// drag a little above and below the trim angle; 0 for a plane without
-    /// a glide.
-    pub drag_from_lift: f64,
 }
 
-impl Trim {
+impl Response {
     /// The slowest and the fastest gentle throw and the slowest throw that
     /// loops, as multiples of the level speed of the glide. `None` if the
-    /// plane has no glide or if its throw at the level speed is not gentle:
+    /// throw at the level speed is not gentle:
     /// the dip that leads into its glide is steeper than 30°. The level
     /// speed is tried because the dip is smallest near it: a slower throw
     /// has further to fall, a faster one dives out of its climb.
     fn speed_multiples(&self) -> Option<(f64, f64, f64)> {
-        let response =
-            Response { ratio: self.glide?.ratio(), pull_up: self.pull_up, drag_from_lift: self.drag_from_lift };
-        let gentle = |multiple: f64| gentle(multiple, &response);
+        let gentle = |multiple: f64| gentle(multiple, self);
         if !gentle(1.0) {
             return None;
         }
         let slowest = boundary(1.0, SPEED_MULTIPLES.0, gentle);
         let fastest = boundary(1.0, SPEED_MULTIPLES.1, gentle);
-        let stays_below = |multiple: f64| swing(multiple, &response).0 < OVER_THE_TOP;
+        let stays_below = |multiple: f64| swing(multiple, self).0 < OVER_THE_TOP;
         // A plane that does not go over the top below the end of the search
         // gets that end: `boundary` returns it.
         let loops_above = boundary(fastest, SPEED_MULTIPLES.1, stays_below);
@@ -416,6 +396,24 @@ pub struct Handling {
     /// the turn that follows count as they do in a throw. A plane whose
     /// error dies down stays near the 3° it started with.
     pub bank_after_error: Angle,
+    /// The share of the turn of its path that the plane reaches when it
+    /// flies faster than its level speed and its lift pulls it up, against
+    /// a point that keeps the angle of attack of the trim: 1 for a plane
+    /// that holds its angle, less for one that gives way. While the path
+    /// curves up the plane turns with it, the air meets its tail from
+    /// above and its nose from below, and the plane balances at a smaller
+    /// angle of attack with less lift. The effect is large for a plane
+    /// whose centre of mass lies close to its neutral point. From the
+    /// pitching moment and the lift per pitch rate and per angle of attack
+    /// at the trim; 1 for a plane without a glide.
+    pub pull_up: f64,
+    /// The share of the drag of the glide that grows with the square of the
+    /// lift, 0 to 1; the rest is the same at every lift. A plane that flies
+    /// faster than its glide needs less of its lift and loses that much of
+    /// this drag; one that flies slower pays more. From the lift and the
+    /// drag a little above and below the trim angle; 0 for a plane without
+    /// a glide.
+    pub drag_from_lift: f64,
 }
 
 impl Handling {
@@ -459,9 +457,10 @@ impl Handling {
     /// level speed: a nose-heavy plane, or one that holds its angle of
     /// attack so weakly that it swings far around its glide.
     pub fn throw_speeds(&self) -> Option<SpeedRange> {
-        let trim = self.balance.trim?;
-        let level = trim.glide?.level_speed();
-        let (slowest, fastest, loops_above) = trim.speed_multiples()?;
+        let glide = self.balance.trim?.glide?;
+        let level = glide.level_speed();
+        let response = Response { ratio: glide.ratio(), pull_up: self.pull_up, drag_from_lift: self.drag_from_lift };
+        let (slowest, fastest, loops_above) = response.speed_multiples()?;
         Some(SpeedRange { slowest: slowest * level, fastest: fastest * level, loops_above: loops_above * level })
     }
 }
@@ -586,12 +585,11 @@ impl Steady<'_> {
             angle = self.trim_angle(speed, stall).unwrap_or(angle);
         }
         let neutral_point = self.neutral_point(speed, angle).map(|ahead| self.model.center_of_mass().x + ahead);
-        let (pull_up, drag_from_lift) = glide.map_or((1.0, 0.0), |glide| self.response(glide, angle));
-        Some(Trim { angle_of_attack: Angle::from_radians(angle), glide, neutral_point, pull_up, drag_from_lift })
+        Some(Trim { angle_of_attack: Angle::from_radians(angle), glide, neutral_point })
     }
 
-    /// [`Trim::pull_up`] and [`Trim::drag_from_lift`] of the glide at the
-    /// trim `angle`.
+    /// [`Handling::pull_up`] and [`Handling::drag_from_lift`] of the glide
+    /// at the trim `angle`.
     ///
     /// A plane that follows a path curving up at the rate `q` pitches at
     /// that rate. It balances where the pitching moment of the rate is
@@ -699,7 +697,12 @@ impl FlightModel {
         let inertia = self.inertia();
         let sideslip_stiffness =
             yaw_stiffness * angle.cos() - inertia.y_axis.y / inertia.x_axis.x * roll_slope * angle.sin();
-        let bank_after_error = self.bank_after_error(environment, params, trim);
+        let glide = trim.and_then(|trim| trim.glide);
+        let (pull_up, drag_from_lift) = glide.map_or((1.0, 0.0), |glide| steady.response(glide, angle));
+        let fastest = glide
+            .and_then(|glide| Response { ratio: glide.ratio(), pull_up, drag_from_lift }.speed_multiples())
+            .map(|(_, fastest, _)| fastest);
+        let bank_after_error = self.bank_after_error(environment, params, trim, fastest);
         let (force, torque) = steady.load(speed, angle, 0.0);
         let share = |torque: f64, force: f64, arm: f64| {
             let scale = force * arm;
@@ -722,13 +725,21 @@ impl FlightModel {
             yaw_offset: share(-torque.y, force.length(), nose - tail),
             lift_offset: if lifts { share(above.1.x - below.1.x, more_lift, width) } else { 0.0 },
             bank_after_error,
+            pull_up,
+            drag_from_lift,
         }
     }
 
-    /// See [`Handling::bank_after_error`].
-    fn bank_after_error(&self, environment: &Environment, params: &AeroParams, trim: Option<Trim>) -> Angle {
+    /// See [`Handling::bank_after_error`]. `fastest` is the fastest speed
+    /// the plane takes, as a multiple of its level speed.
+    fn bank_after_error(
+        &self,
+        environment: &Environment,
+        params: &AeroParams,
+        trim: Option<Trim>,
+        fastest: Option<f64>,
+    ) -> Angle {
         let glide = trim.and_then(|trim| trim.glide);
-        let fastest = trim.and_then(|trim| trim.speed_multiples()).map(|(_, fastest, _)| fastest);
         let speed = match (glide, fastest) {
             // The fastest speed of [`Handling::throw_speeds`].
             (Some(glide), Some(fastest)) => fastest * glide.level_speed(),

@@ -18,13 +18,7 @@ use proptest::prelude::*;
 /// down.
 fn glider() -> Handling {
     let glide = Glide { speed: 4.0, descent: Angle::from_degrees(14.0) };
-    let trim = Trim {
-        angle_of_attack: Angle::from_degrees(5.0),
-        glide: Some(glide),
-        neutral_point: Some(0.10),
-        pull_up: 1.0,
-        drag_from_lift: 0.0,
-    };
+    let trim = Trim { angle_of_attack: Angle::from_degrees(5.0), glide: Some(glide), neutral_point: Some(0.10) };
     Handling {
         balance: Balance {
             nose: 0.20,
@@ -41,6 +35,8 @@ fn glider() -> Handling {
         yaw_offset: 0.0,
         lift_offset: 0.0,
         bank_after_error: Angle::from_degrees(3.0),
+        pull_up: 1.0,
+        drag_from_lift: 0.0,
     }
 }
 
@@ -68,13 +64,7 @@ fn tail_heavy() -> Handling {
 fn nose_heavy() -> Handling {
     let glider = glider();
     let glide = Glide { speed: 9.0, descent: Angle::from_degrees(60.0) };
-    let trim = Trim {
-        angle_of_attack: Angle::from_degrees(0.5),
-        glide: Some(glide),
-        neutral_point: Some(0.10),
-        pull_up: 1.0,
-        drag_from_lift: 0.0,
-    };
+    let trim = Trim { angle_of_attack: Angle::from_degrees(0.5), glide: Some(glide), neutral_point: Some(0.10) };
     Handling { balance: Balance { trim: Some(trim), ..glider.balance }, ..glider }
 }
 
