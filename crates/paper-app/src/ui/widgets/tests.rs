@@ -401,6 +401,65 @@ fn an_overlay_is_as_wide_as_the_caller_says_where_there_is_room() {
     assert!(view.contains_rect(wide), "no wider than its view: {wide:?}");
 }
 
+#[test]
+fn a_segmented_control_shows_the_choice_and_a_click_changes_it() {
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Kind {
+        Valley,
+        Mountain,
+        Crease,
+    }
+    let options = [(Kind::Valley, "Valley"), (Kind::Mountain, "Mountain"), (Kind::Crease, "Crease")];
+    let kind = Cell::new(Kind::Valley);
+    let changed = Cell::new(0);
+    let mut build = |ui: &mut Ui| {
+        let mut current = kind.get();
+        if segmented(ui, TestId::new("kind"), &options, &mut current).changed() {
+            changed.set(changed.get() + 1);
+        }
+        kind.set(current);
+    };
+    let mut bench = Bench::new(false);
+    bench.show(&mut build);
+    let cells: Vec<Rect> = (0..3).map(|index| bench.rect(&format!("kind-{index}"))).collect();
+    assert!(cells[0].right() == cells[1].left() && cells[1].right() == cells[2].left(), "joined cells: {cells:?}");
+    assert_eq!(bench.text("Valley").family, theme::bold(), "the choice is bold on ink");
+    assert_eq!(bench.text("Valley").colour, theme::PAPER);
+    assert_eq!(bench.text("Mountain").colour, theme::INK);
+
+    bench.click_at(cells[1].center(), &mut build);
+    assert_eq!((kind.get(), changed.get()), (Kind::Mountain, 1));
+    assert_eq!(bench.text("Mountain").colour, theme::PAPER);
+    assert_eq!(bench.rect("kind-1"), cells[1], "no cell moves when the choice does");
+    // A click on the choice itself changes nothing.
+    bench.click_at(cells[1].center(), &mut build);
+    assert_eq!(changed.get(), 1);
+
+    // On a touch screen every cell is high enough for a finger.
+    let mut touch = Bench::new(true);
+    touch.show(&mut build);
+    assert!(touch.rect("kind-0").height() >= 44.0);
+}
+
+#[test]
+fn a_choice_list_ticks_the_choice_in_force() {
+    let view = Bench::area();
+    let ticks = |selected: Option<usize>| {
+        let mut bench = Bench::new(false);
+        bench.show(|ui| {
+            choice_list_with(ui, "flaps", view.center(), "Which flaps move", &["1 flap", "2 flaps"], selected);
+        });
+        bench.texts().iter().filter(|text| text.text == text::TICK).map(|tick| tick.pos.y).collect::<Vec<f32>>()
+    };
+    assert!(ticks(None).is_empty(), "nothing is ticked until something is chosen");
+    let [tick] = ticks(Some(1))[..] else { panic!("one tick") };
+    let mut bench = Bench::new(false);
+    bench.show(|ui| {
+        choice_list_with(ui, "flaps", view.center(), "Which flaps move", &["1 flap", "2 flaps"], Some(1));
+    });
+    assert!(bench.rect("flaps-1").y_range().contains(tick), "the tick stands in the second row");
+}
+
 /// An overlay is invisible in the first frame egui sees it. A busy note is
 /// for the one frame before the program is busy, so it must show in that.
 #[test]

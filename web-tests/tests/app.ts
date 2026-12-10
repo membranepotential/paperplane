@@ -32,6 +32,8 @@ export type AppState = {
   frameCauses: string[];
   camera: { eye: [number, number, number]; target: [number, number, number] } | null;
   controls: Record<string, Rect>;
+  /** The dots of the 3D view, in CSS pixels: the points a fold can start from or snap to. */
+  marks: { x: number; y: number; kind: "landmark" | "snap-target" }[];
 };
 
 /** What the profile of the running test promises (`playwright.config.ts`). */

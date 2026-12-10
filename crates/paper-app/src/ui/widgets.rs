@@ -8,7 +8,7 @@
 //! | Text | [`panel_title`], [`paragraph`], [`note`], [`verdict`], [`hint_line`], [`number_readout`], [`live_readout`], [`result_card`] |
 //! | Buttons | [`primary_button`], [`secondary_button`], [`tool_button`], [`icon_button`], [`menu_button`], [`toggle`] |
 //! | Values | [`labelled_slider`], [`inline_slider`], [`number_slider`], [`gauge`], [`scale_gauge`], [`time_slider`]; a [`Scale`] gives the last two a band and named marks |
-//! | Lists | [`list_row`], [`menu_item`], [`choice_list`], [`tabs`], [`step_control`], [`plane_card`], [`plane_card_with`] |
+//! | Lists | [`list_row`], [`menu_item`], [`choice_list`], [`choice_list_with`], [`segmented`], [`tabs`], [`tabs_with`], [`step_control`], [`plane_card`], [`plane_card_with`] |
 //! | Pictures | [`picture`], and the picture of a [`plane_card`] |
 //! | Menus | [`dropdown`] with [`menu_item`] |
 //! | Dialogs | [`confirm_dialog`], [`info_dialog`], [`notice`], [`busy_note`] |
@@ -1018,6 +1018,13 @@ pub trait Tab: Copy + Eq + 'static {
 
 /// A row of tabs filling `rect`. Returns the tab that was clicked.
 pub fn tabs<T: Tab>(ui: &mut Ui, rect: Rect, current: T) -> Option<T> {
+    tabs_with(ui, rect, current, T::label)
+}
+
+/// [`tabs`] with labels the caller chooses, for a tab whose content has
+/// another name in another view: the first tab of the fold screen holds
+/// the steps in the Fold step and the sliders in the Shape step.
+pub fn tabs_with<T: Tab>(ui: &mut Ui, rect: Rect, current: T, label: impl Fn(T) -> &'static str) -> Option<T> {
     let width = rect.width() / T::ALL.len() as f32;
     let mut clicked = None;
     for (i, &tab) in T::ALL.iter().enumerate() {
@@ -1025,7 +1032,7 @@ pub fn tabs<T: Tab>(ui: &mut Ui, rect: Rect, current: T) -> Option<T> {
         let id = Id::unique("tab").with(tab.test_id().as_str());
         let response = ui.interact(cell, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
         let selected = tab == current;
-        response.widget_info(|| WidgetInfo::selected(Role::Tab, true, selected, tab.label()));
+        response.widget_info(|| WidgetInfo::selected(Role::Tab, true, selected, label(tab)));
         let painter = ui.painter();
         if response.hovered() && !selected {
             painter.rect_filled(cell, CornerRadius::same(theme::CORNER), theme::GRID);
@@ -1036,7 +1043,7 @@ pub fn tabs<T: Tab>(ui: &mut Ui, rect: Rect, current: T) -> Option<T> {
             FontId::proportional(theme::TEXT_BODY)
         };
         let colour = if selected { theme::INK } else { theme::PENCIL };
-        painter.text(cell.center(), Align2::CENTER_CENTER, tab.label(), font, colour);
+        painter.text(cell.center(), Align2::CENTER_CENTER, label(tab), font, colour);
         if selected {
             let underline = Rect::from_min_max(
                 Pos2::new(cell.left() + theme::SPACE_3, cell.bottom() - theme::SPACE_1 / 2.0 - theme::HAIRLINE * 2.0),
@@ -1115,6 +1122,69 @@ pub fn step_control(ui: &mut Ui, rect: Rect, current: Option<Step>, blocked: Opt
         StrokeKind::Inside,
     );
     clicked
+}
+
+/// A choice among a few options that exclude each other, as one control of
+/// joined cells: the chosen one is filled with ink, as in the three-step
+/// control. For up to about four short labels, such as valley, mountain
+/// and crease; a longer list is a [`dropdown`]. The control is as wide as
+/// its labels need and one control high. A click sets `current`; the
+/// response says `changed()` then. Test names: `<id>-0`, `<id>-1` and so on.
+pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, id: TestId, options: &[(T, &str)], current: &mut T) -> Response {
+    let metrics = metrics(ui);
+    let font = |selected: bool| match selected {
+        true => FontId::new(theme::TEXT_BODY, theme::bold()),
+        false => FontId::proportional(theme::TEXT_BODY),
+    };
+    // Every cell is as wide as its label in bold, so no cell moves when
+    // the choice does.
+    let widths: Vec<f32> = options
+        .iter()
+        .map(|(_, label)| {
+            let bold = ui.painter().layout_no_wrap((*label).to_owned(), font(true), theme::INK);
+            bold.size().x + 2.0 * metrics.button_padding
+        })
+        .collect();
+    let size = Vec2::new(widths.iter().sum(), metrics.control_height);
+    let (rect, mut whole) = ui.allocate_exact_size(size, Sense::hover());
+    let painter = ui.painter().clone();
+    painter.rect_filled(rect, CornerRadius::same(theme::CORNER), theme::PAPER);
+    let mut left = rect.left();
+    for (index, (&(option, label), width)) in options.iter().zip(&widths).enumerate() {
+        let cell = Rect::from_min_size(Pos2::new(left, rect.top()), Vec2::new(*width, rect.height()));
+        left = cell.right();
+        let cell_id = id.part(&index.to_string());
+        let selected = option == *current;
+        let response = ui
+            .interact(cell, Id::unique("segment").with(cell_id.as_str()), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand);
+        response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, selected, label));
+        let (fill, colour) = match selected {
+            true => (theme::INK, theme::PAPER),
+            false if response.is_pointer_button_down_on() => (theme::INK_HOVER, theme::PAPER),
+            false if response.hovered() => (theme::GRID, theme::INK),
+            false => (theme::PAPER, theme::INK),
+        };
+        painter.rect_filled(cell, CornerRadius::same(theme::CORNER), fill);
+        let galley = painter.layout_no_wrap(label.to_owned(), font(selected), colour);
+        paint_centred(&painter, cell, galley, colour);
+        if index > 0 {
+            painter.vline(cell.left(), cell.y_range(), Stroke::new(theme::HAIRLINE, theme::INK));
+        }
+        paint_focus(ui, &response);
+        registry::record(ui, cell_id, &response, true);
+        if response.clicked() && !selected {
+            *current = option;
+            whole.mark_changed();
+        }
+    }
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(theme::CORNER),
+        Stroke::new(theme::HAIRLINE, theme::INK),
+        StrokeKind::Inside,
+    );
+    whole
 }
 
 /// Painted icons. B612 has no glyphs for these.
@@ -1217,6 +1287,19 @@ pub struct Choice {
 /// more than one choice is legal (D18 "Which flaps move"). Test names:
 /// `<name>-0`, `<name>-1` and so on.
 pub fn choice_list(ui: &mut Ui, name: &'static str, at: Pos2, title: &str, labels: &[&str]) -> Choice {
+    choice_list_with(ui, name, at, title, labels, None)
+}
+
+/// [`choice_list`] that ticks the entry at `selected`: the choice in force,
+/// which the preview shows while the pointer is on no entry.
+pub fn choice_list_with(
+    ui: &mut Ui,
+    name: &'static str,
+    at: Pos2,
+    title: &str,
+    labels: &[&str],
+    selected: Option<usize>,
+) -> Choice {
     let shown = floating(name, Order::Foreground).fixed_pos(at).show(ui.ctx(), |ui| {
         paper_frame().inner_margin(theme::SPACE_1).show(ui, |ui| {
             ui.set_width(theme::MENU_WIDTH);
@@ -1224,7 +1307,7 @@ pub fn choice_list(ui: &mut Ui, name: &'static str, at: Pos2, title: &str, label
             ui.label(egui::RichText::new(title).text_style(TextStyle::Small).color(theme::PENCIL));
             let mut choice = Choice::default();
             for (index, label) in labels.iter().enumerate() {
-                let response = menu_item(ui, TestId::indexed(name, index), label, false);
+                let response = menu_item(ui, TestId::indexed(name, index), label, selected == Some(index));
                 if response.hovered() {
                     choice.hovered = Some(index);
                 }

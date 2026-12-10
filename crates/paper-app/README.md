@@ -409,6 +409,7 @@ Every control registers a stable name and its rectangle each frame. The headless
 | `frameCauses` | Who asked for each of the last 20 frames, oldest first, one text per frame, such as `"412: CursorMoved"` and `"413: repeat"`. See [Time](#time-and-drawing-again). |
 | `camera` | `{ eye: [x, y, z], target: [x, y, z] }` of the last frame that showed a step, in metres. |
 | `controls` | Test name to `{ x, y, width, height, enabled }` in CSS pixels. |
+| `marks` | The dots of the 3D view as `{ x, y, kind }` in CSS pixels, `kind` being `"landmark"` or `"snap-target"`: the points a fold can start from or snap to. They have no names; a test picks them by their place. |
 | `rect(name)` | One entry of `controls`, or `null`. |
 
 ## Testing

@@ -413,6 +413,25 @@ fn panels_take_the_pointer_from_the_view() {
     assert_eq!(app.camera().expect("a frame ran").eye, before, "a drag on a panel does not turn the view");
 }
 
+/// On a phone the first tab of the fold screen holds the steps in the Fold
+/// step and the sliders that shape the plane in the Shape step. It was
+/// called "Steps" in both.
+#[test]
+fn the_first_tab_of_the_sheet_is_named_after_what_it_holds_in_each_step() {
+    let mut app = phone(2.0);
+    let label = |app: &Headless| {
+        let tab = app.control("tab-steps").expect("the sheet has its tabs").rect;
+        let inside: Vec<String> =
+            app.texts().iter().filter(|text| tab.contains(text.pos)).map(|text| text.text.clone()).collect();
+        inside.join(" ")
+    };
+    assert_eq!(label(&app), "Steps");
+    app.tap("step-shape").expect("the Shape step opens");
+    assert_eq!(label(&app), "Shape");
+    app.tap("step-fold").expect("and back");
+    assert_eq!(label(&app), "Steps");
+}
+
 /// Entering the Throw step takes some tenths of a second, in which the
 /// program draws nothing. The frame before says so, and it is the frame
 /// the player looks at meanwhile.

@@ -199,6 +199,22 @@ pub fn publish(core: &Core, draw_times: &DrawTimes, frames: &crate::frames::Fram
         set(&entry, "enabled", control.enabled.into());
         set(&controls, name.as_str(), entry.into());
     }
+    let marks: js_sys::Array = core
+        .controls()
+        .marks()
+        .iter()
+        .map(|&(at, kind)| {
+            let entry = Object::new();
+            set(&entry, "x", at.x.into());
+            set(&entry, "y", at.y.into());
+            let kind = match kind {
+                crate::screen::MarkKind::Landmark => "landmark",
+                crate::screen::MarkKind::SnapTarget => "snap-target",
+            };
+            set(&entry, "kind", kind.into());
+            JsValue::from(entry)
+        })
+        .collect();
     let layout = match core.layout().map(|layout| layout.form) {
         Some(Form::Narrow) => "narrow",
         Some(Form::Wide) | None => "wide",
@@ -224,6 +240,7 @@ pub fn publish(core: &Core, draw_times: &DrawTimes, frames: &crate::frames::Fram
     let causes: js_sys::Array = frames.lines().map(JsValue::from).collect();
     set(&target, "frameCauses", causes.into());
     set(&target, "controls", controls.into());
+    set(&target, "marks", marks.into());
     if !Reflect::get(&target, &"ready".into()).is_ok_and(|ready| ready.is_truthy()) {
         set(&target, "ready", true.into());
         set_status(None);

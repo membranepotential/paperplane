@@ -541,14 +541,20 @@ impl Core {
         match self.app.screen_mut() {
             ScreenMut::Fold { view: fold_view, state, plane } => {
                 if let Some(sheet) = sheet {
-                    sheet_chrome(ui, &sheet, &mut state.tab, open);
+                    // In the Shape step the first tab holds the sliders
+                    // that shape the plane, under the title "Shape".
+                    let label = |tab: FoldTab| match (tab, fold_view) {
+                        (FoldTab::Steps, FoldView::Shaped) => fold_stage::text::SHAPE,
+                        _ => tab.label(),
+                    };
+                    sheet_chrome(ui, &sheet, &mut state.tab, open, label);
                 }
                 let frame = ScreenFrame { areas: areas::<FoldTab>(layout, state.tab), view, dt };
                 fold_stage::show(ui, &frame, fold_view, state, plane)
             }
             ScreenMut::Throw { stage, state } => {
                 if let Some(sheet) = sheet {
-                    sheet_chrome(ui, &sheet, &mut state.tab, open);
+                    sheet_chrome(ui, &sheet, &mut state.tab, open, ThrowTab::label);
                 }
                 let frame = ScreenFrame { areas: areas::<ThrowTab>(layout, state.tab), view, dt };
                 throw_stage::show(ui, &frame, stage, state)
@@ -556,7 +562,7 @@ impl Core {
             #[cfg(test)]
             ScreenMut::Probe(probe) => {
                 if let Some(sheet) = sheet {
-                    sheet_chrome(ui, &sheet, &mut probe.tab, open);
+                    sheet_chrome(ui, &sheet, &mut probe.tab, open, crate::probe::ProbeTab::label);
                 }
                 let areas = areas::<crate::probe::ProbeTab>(layout, probe.tab);
                 let frame = ScreenFrame { areas, view, dt };
@@ -680,9 +686,21 @@ fn paint_on_view(ui: &Ui, view: Rect, projection: &Projection, scene: &SceneCont
             }
         }
     }
+    // The renderer has drawn the lines into the picture, so the ghost lies
+    // on them and its outline hides a fold line along its edge. With a
+    // ghost in the scene the lines are drawn once more, on top of it: the
+    // same pens, and dashes that begin at the same end.
+    if scene.ghost.is_some() {
+        for line in &scene.lines {
+            if let (Some(from), Some(to)) = (projection.to_screen(line.from), projection.to_screen(line.to)) {
+                line.pen.paint(&painter, &[from, to]);
+            }
+        }
+    }
     for mark in &scene.marks {
         if let Some(at) = projection.to_screen(mark.at) {
             widgets::paint_mark(&painter, at, mark.kind);
+            registry::record_mark(ui.ctx(), at, mark.kind);
         }
     }
 }
@@ -772,7 +790,7 @@ fn areas<T: Tab>(layout: &Layout, tab: T) -> Areas<T> {
 
 /// The sheet's paper, grip and tabs. A tap on the grip or a tab opens it; a
 /// drag on the grip opens or closes it; a tap on the open tab closes it.
-fn sheet_chrome<T: Tab>(ui: &mut Ui, sheet: &Sheet, tab: &mut T, open: &mut bool) {
+fn sheet_chrome<T: Tab>(ui: &mut Ui, sheet: &Sheet, tab: &mut T, open: &mut bool, label: impl Fn(T) -> &'static str) {
     widgets::bar(ui, "sheet", sheet.rect);
     let grip = widgets::grip(ui, TestId::new("sheet-grip"), sheet.grip, sheet.grip_target, text::SHEET_GRIP);
     if grip.clicked() {
@@ -792,7 +810,7 @@ fn sheet_chrome<T: Tab>(ui: &mut Ui, sheet: &Sheet, tab: &mut T, open: &mut bool
             _ => {}
         }
     }
-    if let Some(clicked) = widgets::tabs(ui, sheet.tabs, *tab) {
+    if let Some(clicked) = widgets::tabs_with(ui, sheet.tabs, *tab, label) {
         *open = !(*open && clicked == *tab);
         *tab = clicked;
     }

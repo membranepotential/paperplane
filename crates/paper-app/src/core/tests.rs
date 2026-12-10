@@ -137,3 +137,41 @@ fn the_time_step_is_cut_and_cleaned() {
     let seen = &core.app().probe().expect("the probe is open").steps;
     assert_eq!(seen, &[0.016, MAX_DT, 0.0, 0.0, 0.0, 0.05]);
 }
+
+/// The ghost is a flat drawing on the picture. A fold line along its edge
+/// lay under the ghost's outline; it is now drawn once more, after the
+/// ghost. A scene without a ghost draws no line a second time.
+#[test]
+fn a_fold_line_is_drawn_above_the_ghost_that_lies_on_it() {
+    use crate::screen::{Ghost, GhostTone, SceneLine};
+    use crate::ui::pen::Pen;
+    use egui::Shape;
+
+    let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0));
+    let projection = Projection { camera: HALL_CAMERA, view_rect: ViewRect::FULL, screen };
+    let at = HALL_CAMERA.target;
+    let corner = |x: f64, z: f64| at + DVec3::new(x, 0.0, z);
+    let line = SceneLine { from: corner(-0.1, 0.0), to: corner(0.1, 0.0), pen: Pen::VALLEY };
+    let ghost =
+        Ghost { polygons: vec![vec![corner(-0.1, 0.0), corner(0.1, 0.0), corner(0.0, 0.1)]], tone: GhostTone::Allowed };
+    // What is painted, in order: true for a stroke in the valley pen's colour.
+    let painted = |scene: SceneContent| {
+        let ctx = egui::Context::default();
+        let raw = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut output = ctx.run_pass(raw, |ctx| ctx.root_ui(|ui| paint_on_view(ui, screen, &projection, &scene)));
+        // No renderer takes the font texture here.
+        output.textures_delta.clear();
+        let valley = Pen::VALLEY.colour();
+        let is_valley = |shape: &Shape| match shape {
+            Shape::LineSegment { stroke, .. } => stroke.color == valley,
+            Shape::Path(path) => path.stroke.color == egui::epaint::ColorMode::Solid(valley),
+            _ => false,
+        };
+        output.shapes.iter().map(|clipped| is_valley(&clipped.shape)).collect::<Vec<bool>>()
+    };
+    let with_ghost = painted(SceneContent { ghost: Some(ghost), lines: vec![line], ..SceneContent::default() });
+    assert!(with_ghost.len() > 1 && !with_ghost[0], "the ghost comes first: {with_ghost:?}");
+    assert!(with_ghost[1..].iter().any(|&valley| valley), "then the fold line, on top of it: {with_ghost:?}");
+    let without = painted(SceneContent { lines: vec![line], ..SceneContent::default() });
+    assert!(without.iter().all(|&valley| !valley), "without a ghost the renderer alone draws the line");
+}
