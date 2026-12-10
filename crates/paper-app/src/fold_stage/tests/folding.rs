@@ -111,7 +111,7 @@ fn kinds(player: &Player) -> Vec<What> {
 /// the corner folds, the slanted edges and the wings are one fold each.
 #[test]
 fn a_player_folds_and_shapes_the_classic_dart_from_a_blank_sheet() {
-    let preset = Preset::ClassicDart.program();
+    let preset = super::dart_with_bent_corners();
     let mut player = Player::desktop(Origin::BlankSheet);
     assert!(player.program().steps.is_empty());
     assert!(player.state().mirror, "Mirror is on from the start");

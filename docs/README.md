@@ -8,7 +8,7 @@ The foundation is built (milestone M0). Folding, flight and rendering are next, 
 
 | Document | Read it for |
 |---|---|
-| [Design decisions](#design-decisions) | The decision records D1 to D27, each kept with the topic it shapes. A change that departs from a decision updates the decision in the same commit, with reasons. |
+| [Design decisions](#design-decisions) | The decision records D1 to D30, each kept with the topic it shapes. A change that departs from a decision updates the decision in the same commit, with reasons. |
 | [architecture/](architecture/README.md) | Language, renderer, crates, data flow, conventions, tests, web build. |
 | [folding/](folding/README.md) | The plane model: fold steps, rules, layers, thickness, creases, preset planes. |
 | [flight/](flight/README.md) | The physics: mass, air forces, integration, validation. |
@@ -67,6 +67,9 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D25](flight/README.md#d25-what-a-small-error-of-the-release-does) | What a small error of the release does | [flight/](flight/README.md) |
 | [D26](flight/README.md#d26-the-report-names-the-cause) | The report names the cause | [flight/](flight/README.md) |
 | [D27](folding/README.md#d27-what-the-fold-screen-decides-for-the-player) | What the fold screen decides for the player | [folding/](folding/README.md) |
+| [D28](flight/README.md#d28-the-sideways-derivatives-checked-on-plain-wings) | The sideways derivatives, checked on plain wings | [flight/](flight/README.md) |
+| [D29](flight/README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide) | Narrow wings keep their lift to a larger angle, and what limits the glide | [flight/](flight/README.md) |
+| [D30](flight/README.md#d30-a-bent-facet-has-one-height-a-turned-frame-sides-one-paper-thickness-apart) | A bent facet has one height, a turned frame, sides one paper thickness apart | [flight/](flight/README.md) |
 
 ## Topics
 

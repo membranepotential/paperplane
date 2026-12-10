@@ -167,21 +167,21 @@ let (environment, params) = (Environment::default(), AeroParams::default());
 // Once per plane: how it balances and which throws it takes.
 let handling = model.handling(&environment, &params);
 assert_eq!(handling.balance.verdict(), BalanceVerdict::Balanced);
-// It glides at 2.0 m/s on a path 14° below the horizon ...
+// It glides at 1.7 m/s on a path 15° below the horizon ...
 let glide = handling.balance.trim.unwrap().glide.unwrap();
-assert!((glide.speed - 2.0).abs() < 0.1 && (glide.descent.degrees() - 14.0).abs() < 1.0);
-// ... and takes level throws of 1.4 to 2.9 m/s.
+assert!((glide.speed - 1.7).abs() < 0.1 && (glide.descent.degrees() - 15.4).abs() < 1.0);
+// ... and takes level throws of 1.3 to 2.4 m/s.
 let speeds = handling.throw_speeds().unwrap();
-assert!((speeds.slowest - 1.4).abs() < 0.1 && (speeds.fastest - 2.9).abs() < 0.1);
+assert!((speeds.slowest - 1.3).abs() < 0.1 && (speeds.fastest - 2.4).abs() < 0.1);
 
-// The default throw has 5 m/s: too fast. The plate rears up and goes over.
+// The default throw has 5 m/s: too fast. The plate rears up and stalls twice.
 let flight = simulate(model.clone(), ThrowParams::default(), environment, params, 60.0).unwrap();
 let report = FlightReport::new(&flight, &handling, &params).unwrap();
-assert_eq!(report.class, FlightClass::Tumble { turns: 1 });
+assert_eq!(report.class, FlightClass::RepeatedStalls { stalls: 2 });
 assert_eq!(report.tip, Some(Tip::ThrowSlower { below: Some(speeds.fastest) }));
 
 // Thrown at its glide speed it glides, and there is nothing to change.
-let gentle = ThrowParams { speed: 2.0, pitch_offset: Angle::from_degrees(9.0), ..ThrowParams::default() };
+let gentle = ThrowParams { speed: 1.7, pitch_offset: Angle::from_degrees(12.0), ..ThrowParams::default() };
 let flight = simulate(model, gentle, environment, params, 60.0).unwrap();
 let report = FlightReport::new(&flight, &handling, &params).unwrap();
 assert_eq!((report.class, report.tip), (FlightClass::Glide, None));
@@ -269,7 +269,7 @@ The numbers of the force model that have a measured range. Their sources are in 
 
 | Field | Meaning | Unit | Default | Range |
 | --- | --- | --- | --- | --- |
-| `stall_angle` | Angle of attack at which the flow separates from a surface with an aspect ratio of 1.75 or more. Narrower surfaces stall later, up to 2.5 times this angle | `Angle` | 14° | above zero |
+| `stall_angle` | Angle of attack at the middle of the change from attached to separated flow on a surface without ends. A surface with ends keeps its flow attached longer, by up to 30° at an aspect ratio of 0.5 and less | `Angle` | 14° | above zero |
 | `stall_width` | Width of the transition from attached to separated flow | `Angle` | 6° | above zero |
 | `extra_friction` | Added to the friction coefficient of laminar flow on both sides of the paper | none | 0.008 | not negative |
 | `pressure_centre_shift` | How fast the attached force moves back along the chord as the angle of attack grows | chords per rad² | 3.5 | not negative |
@@ -339,8 +339,10 @@ cargo test -p paper-flight --test handling -- --nocapture corpus   # prints the 
 | Yaw and roll | `tests/lateral.rs` | Where a dart lands beside the centre line, how sideslip and bank decay or grow with and without fins and dihedral |
 | Robustness | `tests/robustness.rs` | Eleven hand-built planes, random planes and the folded planes of the corpus with wild throws: finite numbers, no gain of energy, no side force on a symmetric plane, forces that change continuously with the flow direction, and the speed of the simulation |
 | Folded planes | `tests/corpus_flights.rs` | Every plane of the fold program corpus (`crates/paper-fold/presets/`, `crates/paper-fold/tests/corpus/`) at 5, 10 and 15 m/s, released cleanly and 3° off in yaw and roll: finite numbers, no plane comes down more slowly than paper can, a plane that tumbles does not glide far, the preset planes fly nose first and land near the line of the throw; and the classic dart thrown at 9 m/s lands after 8 to 13 m. Flights that break a rule today are listed in the test as known failures; the test fails for a new one and for a listed one that passes again |
-| Handling values | `tests/handling.rs` | Values with known answers: the neutral point of a rectangular wing lies near its quarter chord wherever the weight is; the plate of Li et al. balances only with weight in front; a plane released in the glide that `Handling` gives stays in it; the stall speed grows with the root of the weight; a sideslip grows or dies down as the sign of the sideslip stiffness says; a plane with unequal sides is lopsided; a level throw at the edges of the speed range glides and one far above it rears up; every corpus plane gets consistent values. Over the presets: the path swings by 30° at the ends of the speed range; a throw at a speed the plane takes glides and gets no tip, a slower one gets the tip to throw faster; where a small error of the release is said to die down, a release 3° off does not roll the plane off at any speed it takes |
+| Handling values | `tests/handling.rs` | Values with known answers: the neutral point of a rectangular wing lies near its quarter chord wherever the weight is; the plate of Li et al. balances only with weight in front; a plane released in the glide that `Handling` gives stays in it; the stall speed grows with the root of the weight; a sideslip grows or dies down as the sign of the sideslip stiffness says; a plane with unequal sides is lopsided, and one with a side that lies a paper thickness off is not (D30); a level throw at the edges of the speed range glides and one far above it rears up; every corpus plane gets consistent values. Over the presets: the path swings by 30° at the ends of the speed range; a throw at a speed the plane takes glides and gets no tip, a slower one gets the tip to throw faster; where a small error of the release is said to die down, a release 3° off does not roll the plane off at any speed it takes |
 | Trim of the presets | `tests/trim.rs` | A tool more than a test (`cargo test --release -p paper-flight --test trim -- --ignored --nocapture sweep`): bends the trailing edge of each preset up and down and prints balance, glide, speeds and flights for every setting, the polar of each plane with the share of each cause, and the flights that come closest to the sources. One test runs by default: the bend it makes is mirror-symmetric and moves the trim |
+| Sideways derivatives of plain wings | `tests/derivatives.rs` | Roll due to sideslip of rectangles with dihedral and of flat swept wings, roll damping, the side force of a keel below a wing, yaw moment and yaw damping of a fin, each against its source (D28). Two ignored tools print the full tables: `cargo test --release -p paper-flight --test derivatives -- --ignored --nocapture` |
+| The frame of a plane | `tests/frame.rs` | The classic dart with its frame written as `Up::Turned`, from either end of its axis, has the balance and the glide of the preset and lands where it lands, from a clean throw and from one released 3° to the right; with the keel up it has no glide (D30) |
 | Rules of the report | `tests/report_rules.rs` | Made-up flights, one per class and one on each side of every bound; the tips; and two property tests: class, tip and events do not change when the flight is recorded two and ten times as coarsely, and every flight has a report |
 | Reports of the corpus | `tests/report.rs` | Every corpus plane at 5, 10 and 15 m/s, clean and 3° off, stiff and with the stiffness check: the table of classes and tips (read by a person, summary in D20), the class does not change with the sampling, the tip fits the plane, the events are in order, and the stiffness check ends no flight of a preset that is thrown within its speeds |
 | Folded up | `tests/fold_up.rs` | A plane that holds flies exactly as a stiff one; a load shorter than `FOLD_TIME` strains the plane and does not end the flight; a throw of 8 m/s strains no preset; a preset thrown far too fast folds up `FOLD_TIME` after the overload began; an ended flight stays as it is |
@@ -439,20 +441,20 @@ let glide = FlightCondition::glide(&model, Angle::from_degrees(5.0), &environmen
 let report = structure.report(&glide, &environment, &aero).unwrap();
 let wing = report.worst_part().unwrap();
 let MemberState::Holds(bend) = wing.state else { panic!("{wing:?}") };
-// The wing tips sag 1.7 mm. Their root folds turn by 0.9° of the 2.2° their
+// The wing tips sag 1.6 mm. Their root folds turn by 0.9° of the 2.1° their
 // tips turn.
-assert!((bend.sag() - 0.0017).abs() < 0.0003);
+assert!((bend.sag() - 0.0016).abs() < 0.0003);
 assert!((bend.hinge.length().to_degrees() - 0.9).abs() < 0.1);
-assert!((bend.angle().degrees() - 2.2).abs() < 0.2);
+assert!((bend.angle().degrees() - 2.1).abs() < 0.2);
 
 // Flown faster at the same attitude, a wing folds up first.
 let limit = report.load_limit.unwrap();
 assert!(matches!(limit.member, Member::Part(_)));
 let (first, last) = (limit.limit.holds_below, limit.limit.folds_above.unwrap());
-// It holds below 23.8 m/s (14 g) for certain and folds up above 34.8 m/s
-// (30 g) for certain. In between it depends on how its layers grip.
-assert!((first.speed - 23.8).abs() < 0.5 && (first.load_factor - 14.0).abs() < 0.5);
-assert!((last.speed - 34.8).abs() < 0.5 && (last.load_factor - 30.0).abs() < 1.0);
+// It holds below 24.3 m/s (15 g) for certain and folds up above 35.3 m/s
+// (31 g) for certain. In between it depends on how its layers grip.
+assert!((first.speed - 24.3).abs() < 0.5 && (first.load_factor - 14.5).abs() < 0.5);
+assert!((last.speed - 35.3).abs() < 0.5 && (last.load_factor - 30.7).abs() < 1.0);
 
 // During a flight: does the plane keep its shape at this step?
 let simulation = Simulation::new(model, ThrowParams::default(), environment, aero).unwrap();

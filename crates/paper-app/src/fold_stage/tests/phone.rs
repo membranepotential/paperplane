@@ -21,7 +21,7 @@ const FINGER: f32 = 44.0;
 /// sheet. It is the preset's dart.
 #[test]
 fn a_finger_folds_and_shapes_the_classic_dart_on_a_phone() {
-    let preset = Preset::ClassicDart.program();
+    let preset = super::dart_with_bent_corners();
     let mut player = Player::phone(Origin::BlankSheet);
     assert!(player.app.control("tool-menu").is_some(), "the tools are a list on a phone");
     assert!(player.app.control("tool-edge-to-edge").is_none());

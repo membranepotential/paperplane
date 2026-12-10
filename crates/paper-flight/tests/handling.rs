@@ -5,14 +5,14 @@
 
 mod common;
 
-use common::{attitude, corpus_planes, dart_with, glider_with, mirrored, open_air, part, plane, plane_with_tail};
+use common::{Part, attitude, corpus_planes, dart_with, glider_with, mirrored, open_air, part, plane, plane_with_tail};
 use paper_flight::{
     AeroParams, BalanceVerdict, Environment, FlightClass, FlightModel, FlightReport, Handling, Simulation, ThrowParams,
     Tip, Trajectory, YawStability, simulate,
 };
-use paper_fold::PlaneGeometry;
 use paper_fold::fixtures::{dart, weighted_plate};
-use paper_geom::Angle;
+use paper_fold::{Paper, PlaneGeometry};
+use paper_geom::{Angle, DVec3};
 
 fn handling(plane: &PlaneGeometry) -> Handling {
     let model = FlightModel::new(plane).expect("the test planes can fly");
@@ -256,6 +256,50 @@ fn a_plane_with_unequal_sides_is_lopsided() {
     }
 }
 
+/// Two flaps that overlap lie on each other, so one side of a folded plane
+/// can sit one paper thickness beside its mirror image, as with real paper
+/// (`suzanne`: its two nose flaps). Such a plane has two sides that are
+/// alike: the step moves the air force by a tenth to a fifth of its own
+/// share of the width, 1e-4 on a dart of 28 cm and 6e-4 on one of 5.6 cm,
+/// against the 2e-3 from which a plane counts as lopsided.
+#[test]
+fn a_side_that_lies_one_paper_thickness_off_does_not_make_a_plane_lopsided() {
+    let thickness = Paper::A4_80.thickness.metres();
+    let largest = |handling: &Handling| {
+        [handling.roll_offset, handling.yaw_offset, handling.lift_offset].map(f64::abs).into_iter().fold(0.0, f64::max)
+    };
+    // A dart of 28 cm with its wings raised by 10°, and the same shape a
+    // fifth as large: the step is then five times as large against the plane.
+    for scale in [1.0, 0.2] {
+        let tilt = 10f64.to_radians();
+        let on_wing = |x: f64, z: f64| [x * scale, z * scale * tilt.sin(), z * scale * tilt.cos()];
+        let wing = part(&[on_wing(0.28, 0.0), on_wing(0.0, 0.0), on_wing(0.0, 0.08)], 1);
+        let ballast = part(&[on_wing(0.28, 0.0), on_wing(0.14, 0.0), on_wing(0.14, 0.04)], 4);
+        let deep = -0.025 * scale;
+        let keel = part(&[[0.28 * scale, 0.0, 0.0], [0.22 * scale, deep, 0.0], [0.0, deep, 0.0], [0.0, 0.0, 0.0]], 2);
+        // The left half is the mirror image of the right half as folded.
+        let with_right = |right_wing: Part, right_ballast: Part| {
+            handling(&plane(&[mirrored(&wing), right_wing, mirrored(&ballast), right_ballast, keel.clone()]))
+        };
+        let even = with_right(wing.clone(), ballast.clone());
+        assert!(largest(&even) < 1e-9, "scale {scale}: {:e}", largest(&even));
+        // The right half one thickness higher, further out, and both.
+        for step in [DVec3::Y, DVec3::Z, DVec3::Y + DVec3::Z] {
+            let moved = |part: &Part| Part {
+                corners: part.corners.iter().map(|&corner| corner + step * thickness).collect(),
+                ..part.clone()
+            };
+            let stepped = with_right(moved(&wing), moved(&ballast));
+            eprintln!("scale {scale}, step {step}: largest offset {:.1e}", largest(&stepped));
+            // Not rounding, and less than half of what counts as lopsided.
+            assert!(largest(&stepped) > 1e-6, "the step changes nothing: {:e}", largest(&stepped));
+            assert!(largest(&stepped) < 1e-3, "scale {scale}, step {step}: {:e}", largest(&stepped));
+            assert!(!stepped.lopsided());
+            assert_eq!(stepped.yaw_stability(), even.yaw_stability());
+        }
+    }
+}
+
 /// Lanchester's phugoid gives the speeds a plane takes (D20). The plate with
 /// eight folds balances at 7°, well below its stall at 15°, so it keeps its
 /// angle of attack through the swing as the theory assumes.
@@ -426,9 +470,11 @@ fn a_preset_whose_release_error_dies_down_keeps_its_wings_near_level_at_the_spee
 /// flight of such a plane depends on the last digit of a sum (D25: the
 /// game must not throw without an error).
 ///
-/// One preset, Suzanne, has sides that differ by more than rounding: its
-/// offsets are about 1e-5 where the others have 1e-13. It leaves the plane
-/// of its throw by a third of a millimetre in the half second.
+/// One preset, Suzanne, has sides that differ by more than rounding: two
+/// of its flaps overlap, so one layer lies a paper thickness beside its
+/// mirror image, as with real paper. Its offsets are about 1e-5 where the
+/// others have 1e-13, far from lopsided, and it leaves the plane of its
+/// throw by a third of a millimetre in the half second.
 #[test]
 fn a_clean_throw_of_a_preset_stays_in_its_plane_to_rounding_for_half_a_second() {
     let mut equal_sided = 0;

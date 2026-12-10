@@ -99,30 +99,38 @@
             (step: 6, angle: 90.0),
             (step: 7, angle: 90.0),
         ],
-        // Both rear corners of the wings are bent up by 4°, each a triangle
-        // of 40 mm along the trailing edge and 15 mm along the wing tip. The
-        // source gives the advice ("If your airplane always heads for the
-        // floor, you can bend the elevators up a bit",
-        // https://www.foldnfly.com/lounge/steer-aim.php) and no
-        // angle. Without a bend the flat dart of the flight model has no
-        // glide: released high, it dives. 4° is our choice. With it the
-        // plane stays a dart: the flight model calls it nose-heavy, and
-        // thrown hard it flies as far and as long as the source reports
-        // ("Throw it as hard as you can", https://www.foldnfly.com/1.html).
-        // A larger bend makes a glider of it. The numbers of the flight
-        // model are in docs/flight/README.md, "The trim of the presets".
+        // The trailing edge of both wings is bent up by 6°, each along the
+        // line from the rear end of the wing fold to the point 20 mm ahead
+        // of the rear corner of the wing tip, as on the other presets. The
+        // edge rises by 2.1 mm at the tip. The source gives the advice ("If
+        // your airplane always heads for the floor, you can bend the
+        // elevators up a bit",
+        // https://www.foldnfly.com/lounge/steer-aim.php) and no angle.
+        // Without a bend the flat dart of the flight model has no glide:
+        // released high, it dives. Angle and width are our choice: the
+        // smallest bend of this width with which the flight model finds the
+        // plane balanced and gives it a range of throw speeds (6.0 to
+        // 8.7 m/s). A level throw at 7 to 9 m/s then flies 7.5 to 11 m.
+        // Thrown hard ("Throw it as hard as you can",
+        // https://www.foldnfly.com/1.html) it reaches the distance the
+        // source reports, 12.5 m, and stays in the air longer than the
+        // 1.4 s of the source, because it climbs first. Until 2026-12 the
+        // bend was 4° on a corner of 40 mm by 15 mm, a rise of 1 mm: that
+        // matched the time of the source too, but the plane dived from
+        // every throw. The numbers of the flight model are in
+        // docs/flight/README.md, "The trim of the presets".
         bends: [
             (
-                line: Through(((0.04, 0.0)), ((0.0, 0.015))),
+                line: Through(((0.045923, 0.0)), ((0.0, 0.02))),
                 direction: Valley,
-                angle: 4.0,
+                angle: 6.0,
                 flaps: Only([0]),
             ),
             (
-                line: Through(((0.17, 0.0)), ((0.21, 0.015))),
+                line: Through(((0.164077, 0.0)), ((0.21, 0.02))),
                 direction: Mountain,
-                angle: 4.0,
-                flaps: Only([1]),
+                angle: 6.0,
+                flaps: Only([2]),
             ),
         ],
         // The axis runs along the wing fold of the right half to the nose.

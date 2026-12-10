@@ -665,7 +665,7 @@ mod tests {
 
     #[test]
     fn a_pair_of_bends_keeps_its_two_directions_when_the_angle_changes_sign() {
-        let dart = dart();
+        let dart = crate::fold_stage::tests::dart_with_bent_corners();
         let angles = |program: &FoldProgram| {
             let bends = &program.shape.bends;
             (signed_angle(&bends[0]).round(), signed_angle(&bends[1]).round())
@@ -680,7 +680,7 @@ mod tests {
     /// its edges bends both wings, each its own way, as the preset has it.
     #[test]
     fn a_bend_line_on_the_folded_dart_bends_both_wings_with_mirror_on() {
-        let preset = dart();
+        let preset = crate::fold_stage::tests::dart_with_bent_corners();
         let packet = fold(&preset).expect("the dart folds");
         let picks = Picks::of(&packet, Ticks::On, ViewFrom::Above);
         let anchor = |on_sheet: DVec2| {

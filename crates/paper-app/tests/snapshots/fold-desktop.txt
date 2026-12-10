@@ -69,7 +69,7 @@ text "Balance" at 1012.0 463.0 size 16 B612 Bold colour #1f2a2eff
 text "The plane from the side, nose to the left. The mark is its centre of mass, the tick where the lift acts in the glide." at 1012.0 582.0 size 13 Proportional colour #5e6a6bff
 text "Behind the nose" at 1012.0 646.0 size 13 Proportional colour #5e6a6bff
 text "163 mm" at 1260.0 646.0 size 13 Proportional colour #1f2a2eff
-text "Nose-heavy: will dive" at 1012.0 678.0 size 13 B612 Bold colour #b23a27ff
+text "Balanced: should glide" at 1012.0 678.0 size 13 B612 Bold colour #1f2a2eff
 text "Point to point" at 24.0 770.0 size 13 Proportional colour #edf1e7ff
 text "Edge to edge" at 142.4 770.0 size 13 Proportional colour #1f2a2eff
 text "Two points" at 257.0 770.0 size 13 Proportional colour #1f2a2eff

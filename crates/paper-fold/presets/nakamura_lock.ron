@@ -110,16 +110,19 @@
             (step: 9, angle: 85.0),
             (step: 10, angle: 85.0),
         ],
-        // Both rear corners of the wings are bent up by 2°, each a triangle
-        // of 40 mm along the trailing edge and 15 mm along the wing tip, as
-        // on the classic dart. The Exploratorium gives the advice: "If the
-        // nose drops and the plane dives into the ground, bend up the back
-        // of the wings. A little bend goes a long way." 2° is our choice:
-        // the smallest bend in steps of 2° after which the flight model
-        // finds the plane balanced. Without it the plane is nose-heavy and
-        // comes down like a dart; with it the plane glides at the speed of
-        // an easy throw. The Exploratorium says to toss it gently first.
-        // The numbers of the flight model are in
+        // Both rear corners of the wings are bent up by 10°, each a triangle
+        // of 40 mm along the trailing edge and 15 mm along the wing tip. The
+        // corner rises by 2.4 mm. The Exploratorium gives the advice: "If
+        // the nose drops and the plane dives into the ground, bend up the
+        // back of the wings. A little bend goes a long way." The angle is
+        // our choice. Without the bend the plane is nose-heavy and comes
+        // down like a dart; with it the plane balances at 5.8° and glides
+        // at 5.4 m/s, the speed of an easy throw. The Exploratorium says to
+        // toss it gently first. Until 2026-12 the angle was 2°: the fold
+        // engine then set the bent corner a step of several layers off the
+        // wing, and in the flight model that worked like a larger bend.
+        // Without that step, 10° gives the balance the plane had with it
+        // (6.0°). The numbers of the flight model are in
         // docs/flight/README.md, "The trim of the presets". The
         // right half lies on top of the packet, so the corner of the left
         // half is flap 1 and bends as a mountain.
@@ -127,13 +130,13 @@
             (
                 line: Through(((0.04, 0.0)), ((0.0, 0.015))),
                 direction: Mountain,
-                angle: 2.0,
+                angle: 10.0,
                 flaps: Only([1]),
             ),
             (
                 line: Through(((0.17, 0.0)), ((0.21, 0.015))),
                 direction: Valley,
-                angle: 2.0,
+                angle: 10.0,
                 flaps: Only([0]),
             ),
         ],

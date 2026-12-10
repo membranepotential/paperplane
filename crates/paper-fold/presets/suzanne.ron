@@ -98,10 +98,10 @@
             (step: 8, angle: 80.0),
             (step: 9, angle: 80.0),
         ],
-        // The rear edge of each wing is bent up by 4°: the triangle behind
+        // The rear edge of each wing is bent up by 8°: the triangle behind
         // the line from the rear end of the wing fold to the point 20 mm
         // ahead of the rear corner of the wing tip. The edge rises by
-        // 1.4 mm at the tip. Collins trims the plane at "the trailing edge
+        // 2.8 mm at the tip. Collins trims the plane at "the trailing edge
         // of the plane" and names no angle (Make, "World's Best Paper
         // Airplane", https://makezine.com/projects/worlds-best-paper-airplane/,
         // archived 2025-01-08); his plane is "a glider" that "climbs on its
@@ -109,21 +109,25 @@
         // flight". Angle and width are our choice: the glide speed of the
         // flight model is then close to the mean speed of the record flight
         // (69.14 m in 9 s by Collins' own account, 7.7 m/s). As folded,
-        // without the bend, the model finds the plane nose-heavy. The
-        // numbers are in
+        // without the bend, the model finds the plane nose-heavy. Until
+        // 2026-12 the angle was 4°: the fold engine then set the bent edge
+        // a step of several layers off the wing, and in the flight model
+        // that worked like a larger bend. Without that step, 8° gives the
+        // balance the plane had with it (5.2° against 5.4°), and a glide
+        // at 7.2 m/s. The numbers are in
         // docs/flight/README.md, "The trim of the presets".
         // On the packet the left half is flap 1 and bends as a mountain.
         bends: [
             (
                 line: Through(((0.028875, 0.0)), ((0.0, 0.02))),
                 direction: Mountain,
-                angle: 4.0,
+                angle: 8.0,
                 flaps: Only([1]),
             ),
             (
                 line: Through(((0.181125, 0.0)), ((0.21, 0.02))),
                 direction: Valley,
-                angle: 4.0,
+                angle: 8.0,
                 flaps: Only([0]),
             ),
         ],

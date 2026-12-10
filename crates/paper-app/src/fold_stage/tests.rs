@@ -394,3 +394,24 @@ fn frame_shift(mine: &PlaneGeometry, theirs: &PlaneGeometry) -> DVec3 {
     let centre = |geometry: &PlaneGeometry| super::panels::centre_of_mass(geometry).expect("the plane has mass");
     centre(mine) - centre(theirs)
 }
+
+/// The classic dart with the bends `folding::shape_the_dart` makes: the rear corner
+/// of each wing, 40 mm along the trailing edge and 15 mm along the tip, up
+/// by 4°. The preset's own trim bend is another one and changes with the
+/// flight model; these tests are about the screen.
+pub(crate) fn dart_with_bent_corners() -> paper_fold::FoldProgram {
+    use paper_fold::{Bend, Direction, FlapChoice, LineSpec, PaperPoint, Preset};
+    use paper_geom::{Angle, DVec2};
+    let mut dart = Preset::ClassicDart.program();
+    let corner = |from: (f64, f64), to: (f64, f64), direction, flap| Bend {
+        line: LineSpec::Through(PaperPoint(DVec2::new(from.0, from.1)), PaperPoint(DVec2::new(to.0, to.1))),
+        direction,
+        angle: Angle::from_degrees(4.0),
+        flaps: FlapChoice::Only(vec![flap]),
+    };
+    dart.shape.bends = vec![
+        corner((0.04, 0.0), (0.0, 0.015), Direction::Valley, 0),
+        corner((0.17, 0.0), (0.21, 0.015), Direction::Mountain, 1),
+    ];
+    dart
+}
