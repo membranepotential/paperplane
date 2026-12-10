@@ -45,6 +45,37 @@ impl Default for ReleaseAngles {
     }
 }
 
+/// Where a throw by aim and hold points: what the pointer or the arrow keys
+/// set. It is the player's and stays as they set it; the values that were
+/// really thrown, with the error of the arm, are another thing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Aim {
+    /// Of the velocity above the horizon.
+    pub elevation: Angle,
+    /// Of the velocity across the hall: positive to the thrower's right.
+    pub heading: Angle,
+}
+
+impl Default for Aim {
+    /// The aim of a casual throw, as in [`ReleaseAngles::default`].
+    fn default() -> Self {
+        let ReleaseAngles { elevation, heading, .. } = ReleaseAngles::default();
+        Aim { elevation, heading }
+    }
+}
+
+impl Aim {
+    /// What the player throws by aim and hold with `charge`, before the
+    /// error of the arm: this direction at the speed of the charge, the
+    /// nose as far above the path as the flight model's own throw has it,
+    /// the wings level. The tilt and bank of the exact fields are for the
+    /// exact values only.
+    pub fn with(self, charge: Charge) -> ThrowSettings {
+        let angles = ReleaseAngles { elevation: self.elevation, heading: self.heading, ..ReleaseAngles::default() };
+        ThrowSettings { speed: charge.speed(), angles }
+    }
+}
+
 /// Everything the player sets about a throw.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ThrowSettings {
@@ -180,9 +211,9 @@ pub mod aim {
     /// Degrees per press of an arrow key.
     pub const KEY_STEP: f64 = 1.0;
 
-    /// The elevation and heading for a pointer at `pos` in a view `view`. A
-    /// pointer beside the view aims as at the view's edge.
-    pub fn at(pos: Pos2, view: Rect) -> (Angle, Angle) {
+    /// The aim of a pointer at `pos` in a view `view`. A pointer beside the
+    /// view aims as at the view's edge.
+    pub fn at(pos: Pos2, view: Rect) -> Aim {
         let across = f64::from(((pos.x - view.left()) / view.width().max(1.0)).clamp(0.0, 1.0));
         let up = f64::from(((view.bottom() - pos.y) / view.height().max(1.0)).clamp(0.0, 1.0));
         let heading = (across * 2.0 - 1.0) * WIDEST;
@@ -191,15 +222,15 @@ pub mod aim {
             true => LOWEST + up * 2.0 * (MIDDLE - LOWEST),
             false => MIDDLE + (up - 0.5) * 2.0 * (HIGHEST - MIDDLE),
         };
-        (Angle::from_degrees(elevation), Angle::from_degrees(heading))
+        Aim { elevation: Angle::from_degrees(elevation), heading: Angle::from_degrees(heading) }
     }
 
     /// The aim moved by arrow keys: `right` and `up` count presses, negative
     /// for the other way. It stays inside what the pointer can reach.
-    pub fn nudged(angles: ReleaseAngles, right: i32, up: i32) -> ReleaseAngles {
-        let elevation = (angles.elevation.degrees() + f64::from(up) * KEY_STEP).clamp(LOWEST, HIGHEST);
-        let heading = (angles.heading.degrees() + f64::from(right) * KEY_STEP).clamp(-WIDEST, WIDEST);
-        ReleaseAngles { elevation: Angle::from_degrees(elevation), heading: Angle::from_degrees(heading), ..angles }
+    pub fn nudged(aim: Aim, right: i32, up: i32) -> Aim {
+        let elevation = (aim.elevation.degrees() + f64::from(up) * KEY_STEP).clamp(LOWEST, HIGHEST);
+        let heading = (aim.heading.degrees() + f64::from(right) * KEY_STEP).clamp(-WIDEST, WIDEST);
+        Aim { elevation: Angle::from_degrees(elevation), heading: Angle::from_degrees(heading) }
     }
 }
 
@@ -255,9 +286,18 @@ pub mod release_error {
 
 /// What the arm really throws when the player aims `intended` with `charge`:
 /// the same speed and tilt, with a small error in direction and bank that
-/// grows with the charge. The same `seed` gives the same error.
+/// grows with the charge.
+///
+/// The error follows from `seed`, the number of throws made so far, and
+/// from the aim and the charge themselves. The same actions therefore give
+/// the same throw, which tests need; and a person, who never holds the
+/// pointer on the same point for the same time twice, gets another error in
+/// every session, although each session starts to count at zero.
 pub fn released(intended: ThrowSettings, charge: Charge, seed: u64) -> ThrowSettings {
-    let mut dice = Dice::seeded(seed);
+    let of_the_hand = [intended.angles.elevation.radians(), intended.angles.heading.radians(), charge.fraction()]
+        .into_iter()
+        .fold(seed, |mixed, part| mixed.rotate_left(21) ^ part.to_bits());
+    let mut dice = Dice::seeded(of_the_hand);
     let direction = release_error::bound(release_error::DIRECTION, charge.fraction());
     let bank = release_error::bound(release_error::BANK, charge.fraction());
     let off = |angle: Angle, bound: f64, dice: &mut Dice| Angle::from_degrees(angle.degrees() + bound * dice.spread());
@@ -336,30 +376,33 @@ mod tests {
     #[test]
     fn the_pointer_aims_up_and_down_and_left_and_right() {
         let view = Rect::from_min_max(pos2(100.0, 50.0), pos2(900.0, 650.0));
-        let (low, left) = aim::at(view.left_bottom(), view);
-        let (high, right) = aim::at(view.right_top(), view);
+        let at = |pos: Pos2, view: Rect| {
+            let aim = aim::at(pos, view);
+            (aim.elevation, aim.heading)
+        };
+        let (low, left) = at(view.left_bottom(), view);
+        let (high, right) = at(view.right_top(), view);
         let near = |angle: Angle, degrees: f64| (angle.degrees() - degrees).abs() < 1e-9;
         assert!(near(low, aim::LOWEST) && near(high, aim::HIGHEST), "{low:?} {high:?}");
         assert!(near(left, -aim::WIDEST) && near(right, aim::WIDEST), "{left:?} {right:?}");
-        let (middle, straight) = aim::at(view.center() + egui::vec2(5.0, 0.0), view);
+        let (middle, straight) = at(view.center() + egui::vec2(5.0, 0.0), view);
         assert_eq!(straight, Angle::ZERO, "near the middle the aim is straight");
         assert!(near(middle, aim::MIDDLE), "the middle of the view is a flat throw: {middle:?}");
-        let (flat, _) = aim::at(view.center() + egui::vec2(0.0, 75.0), view);
-        let (steep, _) = aim::at(view.center() - egui::vec2(0.0, 75.0), view);
+        let (flat, _) = at(view.center() + egui::vec2(0.0, 75.0), view);
+        let (steep, _) = at(view.center() - egui::vec2(0.0, 75.0), view);
         assert!(near(flat, 5.0) && near(steep, 22.5), "flat throws have more room: {flat:?} {steep:?}");
-        let (beyond, _) = aim::at(pos2(500.0, -400.0), view);
+        let (beyond, _) = at(pos2(500.0, -400.0), view);
         assert!(near(beyond, aim::HIGHEST), "a pointer beside the view aims as at its edge");
-        let (nan, _) = aim::at(pos2(500.0, 300.0), Rect::from_min_max(pos2(0.0, 0.0), pos2(0.0, 0.0)));
+        let (nan, _) = at(pos2(500.0, 300.0), Rect::from_min_max(pos2(0.0, 0.0), pos2(0.0, 0.0)));
         assert!(nan.degrees().is_finite(), "a view without size still aims");
     }
 
     #[test]
     fn arrow_keys_move_the_aim_and_stop_at_its_limits() {
-        let start = ReleaseAngles::default();
+        let start = Aim::default();
         let moved = aim::nudged(start, -3, 2);
         assert!((moved.heading.degrees() + 3.0 * aim::KEY_STEP).abs() < 1e-9);
         assert!((moved.elevation.degrees() - start.elevation.degrees() - 2.0 * aim::KEY_STEP).abs() < 1e-9);
-        assert_eq!((moved.tilt, moved.bank), (start.tilt, start.bank));
         let far = aim::nudged(start, 1000, -1000);
         assert!(
             (far.heading.degrees() - aim::WIDEST).abs() < 1e-9 && (far.elevation.degrees() - aim::LOWEST).abs() < 1e-9
@@ -384,6 +427,33 @@ mod tests {
             }
             assert!(widest > 0.7 * direction, "the errors use their range: {widest} of {direction}");
         }
+    }
+
+    /// Every session counts its throws from zero. The error of the first
+    /// throw still differs between sessions, because no hand aims and holds
+    /// twice in exactly the same way.
+    #[test]
+    fn the_release_error_differs_with_the_aim_and_the_hold() {
+        let aim = Aim::default();
+        let first = released(aim.with(Charge::after(0.6)), Charge::after(0.6), 0);
+        let held_longer = released(aim.with(Charge::after(0.61)), Charge::after(0.61), 0);
+        let a_pixel_aside = Aim { heading: Angle::from_degrees(aim.heading.degrees() + 0.08), ..aim };
+        let aimed_aside = released(a_pixel_aside.with(Charge::after(0.6)), Charge::after(0.6), 0);
+        let error = |thrown: ThrowSettings, aim: Aim| {
+            (thrown.angles.elevation.degrees() - aim.elevation.degrees(), thrown.angles.bank.degrees())
+        };
+        assert_ne!(error(first, aim), error(held_longer, aim));
+        assert_ne!(error(first, aim), error(aimed_aside, a_pixel_aside));
+        assert_eq!(first, released(aim.with(Charge::after(0.6)), Charge::after(0.6), 0), "the same actions, the same");
+    }
+
+    #[test]
+    fn aim_and_hold_throws_the_aim_at_the_charge_with_the_model_s_tilt_and_level_wings() {
+        let aim = Aim { elevation: Angle::from_degrees(22.0), heading: Angle::from_degrees(-4.0) };
+        let thrown = aim.with(Strength::Firm.charge());
+        assert!((thrown.speed - Strength::Firm.speed()).abs() < 1e-9);
+        assert_eq!((thrown.angles.elevation, thrown.angles.heading), (aim.elevation, aim.heading));
+        assert_eq!((thrown.angles.tilt, thrown.angles.bank), (ThrowParams::default().pitch_offset, Angle::ZERO));
     }
 
     #[test]

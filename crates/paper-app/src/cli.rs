@@ -24,6 +24,7 @@ Options:
   --scale <ratio>          Pixels per point of a screenshot, like a phone's pixel ratio. Default: 1.
   --touch                  Use the sizes for touch screens from the start.
   --sheet                  Open the sheet of the narrow layout in a screenshot.
+  --frame-causes           Print for each frame the window draws who asked for it.
   --help                   Print this help and exit.
 ";
 
@@ -60,6 +61,8 @@ pub struct Options {
     pub scale: f32,
     pub touch: bool,
     pub sheet: bool,
+    /// Print for each frame the window draws who asked for it.
+    pub frame_causes: bool,
 }
 
 impl Default for Options {
@@ -72,6 +75,7 @@ impl Default for Options {
             scale: 1.0,
             touch: false,
             sheet: false,
+            frame_causes: false,
         }
     }
 }
@@ -176,6 +180,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, CliErr
             }
             "--touch" => options.touch = true,
             "--sheet" => options.sheet = true,
+            "--frame-causes" => options.frame_causes = true,
             _ => return Err(CliError::Unknown(arg)),
         }
     }
@@ -230,8 +235,9 @@ mod tests {
 
     #[test]
     fn every_option_is_read() {
-        let command =
-            parse(args("--screenshot a.png --step throw --plane blank_sheet --size 390x844 --scale 3 --touch --sheet"));
+        let command = parse(args(
+            "--screenshot a.png --step throw --plane blank_sheet --size 390x844 --scale 3 --touch --sheet --frame-causes",
+        ));
         let expected = Options {
             screenshot: Some("a.png".into()),
             step: Some(Step::Throw),
@@ -240,6 +246,7 @@ mod tests {
             scale: 3.0,
             touch: true,
             sheet: true,
+            frame_causes: true,
         };
         assert_eq!(command, Ok(Command::Run(expected)));
         assert_eq!(parse(args("")), Ok(Command::Run(Options::default())));

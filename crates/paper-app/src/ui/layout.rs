@@ -13,6 +13,10 @@
 //! The hint line keeps its own row in every layout: beside the tools it
 //! would cut off the last tool in a phone held sideways.
 //!
+//! A notice of the shell, such as the warning about a software renderer,
+//! has its own strip below the top bar. Everything a screen fills starts
+//! below it, so no card of a screen lies under it or over it.
+//!
 //! All rectangles are in points of the whole window, the same coordinates
 //! egui and the renderer use. The safe-area insets (notches, rounded
 //! corners, browser bars) come from egui's input, their one source: bars
@@ -52,6 +56,11 @@ pub struct Sheet {
     pub rect: Rect,
     /// The strip with the grip bar.
     pub grip: Rect,
+    /// Where the pointer pulls the sheet. With a mouse it is the strip. For
+    /// a finger it is as high as a control (D18: 44 points): it reaches out
+    /// of the sheet, over the edge the sheet is pulled by, and never into
+    /// the tabs, the body or the tool row.
+    pub grip_target: Rect,
     pub tabs: Rect,
     /// The content of the open tab. `None` while the sheet is closed.
     pub body: Option<Rect>,
@@ -72,6 +81,11 @@ pub struct Layout {
     /// The open screen's own controls in the top bar, such as undo and redo.
     /// Empty if the screen asked for none.
     pub slot: Rect,
+    /// The strip below the top bar for a notice of the shell, from edge to
+    /// edge of the window. No height if there is no notice.
+    pub notice_bar: Rect,
+    /// The notice's text and button inside that strip.
+    pub notice: Rect,
     /// Everything below the top bar, inside the safe area: what the plane
     /// gallery fills.
     pub content: Rect,
@@ -89,8 +103,16 @@ impl Layout {
     /// The layout of a window of `screen` points with `safe` insets.
     /// `sheet_open` runs from 0 (closed) to 1 (open) while the sheet moves.
     /// `slot_buttons` is how many buttons the open screen puts into the top
-    /// bar.
-    pub fn new(screen: Rect, safe: MarginF32, metrics: Metrics, sheet_open: f32, slot_buttons: usize) -> Layout {
+    /// bar. `notice_height` is how high the notice below the top bar is in a
+    /// place [`Layout::notice_width`] wide; 0 without a notice.
+    pub fn new(
+        screen: Rect,
+        safe: MarginF32,
+        metrics: Metrics,
+        sheet_open: f32,
+        slot_buttons: usize,
+        notice_height: f32,
+    ) -> Layout {
         let inner = Rect::from_min_max(
             screen.min + Vec2::new(safe.left, safe.top),
             screen.max - Vec2::new(safe.right, safe.bottom),
@@ -106,15 +128,29 @@ impl Layout {
             Pos2::new(inner.right() - theme::SPACE_3, inner.top() + bar),
         )
         .shrink2(Vec2::new(0.0, theme::SPACE_2));
-        let content = Rect::from_min_max(Pos2::new(inner.left(), top_bar.bottom()), inner.max);
+        let notice_strip = if notice_height > 0.0 { notice_height + 2.0 * theme::SPACE_2 } else { 0.0 };
+        let notice_bar = Rect::from_min_size(top_bar.left_bottom(), Vec2::new(screen.width(), notice_strip));
+        let notice = Rect::from_min_size(
+            Pos2::new(inner.left() + theme::SPACE_3, notice_bar.top() + theme::SPACE_2),
+            Vec2::new(Layout::notice_width(screen, safe), notice_height),
+        );
+        // Where the screen begins: below the top bar and the notice.
+        let top = notice_bar.bottom();
+        let content = Rect::from_min_max(Pos2::new(inner.left(), top), inner.max);
 
-        let bottom_height = bar + theme::HINT_HEIGHT;
+        // Two lines of hint where a line is short and the window is high:
+        // on an upright phone. On its side a phone has long lines and
+        // little height.
+        let on_its_side = screen.width() > screen.height();
+        let hint_height =
+            if form == Form::Narrow && !on_its_side { theme::HINT_HEIGHT_NARROW } else { theme::HINT_HEIGHT };
+        let bottom_height = bar + hint_height;
         let bottom_bar = Rect::from_min_max(Pos2::new(screen.min.x, inner.bottom() - bottom_height), screen.max);
         let bottom_content = Rect::from_min_max(
             Pos2::new(inner.left() + theme::SPACE_3, bottom_bar.top()),
             Pos2::new(inner.right() - theme::SPACE_3, inner.bottom()),
         );
-        let hint_bottom = bottom_content.top() + theme::HINT_HEIGHT + theme::SPACE_1;
+        let hint_bottom = bottom_content.top() + hint_height + theme::SPACE_1;
         let tool_row = Rect::from_min_max(Pos2::new(bottom_content.left(), hint_bottom), bottom_content.max)
             .shrink2(Vec2::new(0.0, theme::SPACE_1));
         let hint = Rect::from_min_max(
@@ -160,26 +196,21 @@ impl Layout {
             Form::Wide => {
                 let free = inner.width() - theme::VIEW_MIN_WIDTH;
                 let width = (free / 2.0).clamp(theme::SIDE_PANEL_MIN_WIDTH, theme::SIDE_PANEL_WIDTH);
-                let top = top_bar.bottom() + gap;
                 let bottom = bottom_bar.top() - gap;
                 let left = Rect::from_min_max(
-                    Pos2::new(inner.left() + gap, top),
+                    Pos2::new(inner.left() + gap, top + gap),
                     Pos2::new(inner.left() + gap + width, bottom),
                 );
                 let right = Rect::from_min_max(
-                    Pos2::new(inner.right() - gap - width, top),
+                    Pos2::new(inner.right() - gap - width, top + gap),
                     Pos2::new(inner.right() - gap, bottom),
                 );
-                let view = Rect::from_min_max(
-                    Pos2::new(left.right(), top_bar.bottom()),
-                    Pos2::new(right.left(), bottom_bar.top()),
-                );
+                let view = Rect::from_min_max(Pos2::new(left.right(), top), Pos2::new(right.left(), bottom_bar.top()));
                 (Panels::Sides { left, right }, view)
             }
             Form::Narrow => {
                 let closed = theme::SHEET_GRIP_STRIP + metrics.control_height;
-                let room = (bottom_bar.top() - top_bar.bottom()).max(closed);
-                let on_its_side = screen.width() > screen.height();
+                let room = (bottom_bar.top() - top).max(closed);
                 let open = if on_its_side { room } else { (screen.height() * theme::SHEET_OPEN_FRACTION).min(room) };
                 let height = closed + (open.max(closed) - closed) * sheet_open.clamp(0.0, 1.0);
                 let (rect, view, pull) = if on_its_side {
@@ -187,23 +218,17 @@ impl Layout {
                         .clamp(theme::SIDE_PANEL_MIN_WIDTH, theme::SIDE_SHEET_MAX_WIDTH)
                         + safe.right;
                     let left = screen.max.x - width;
-                    let rect = Rect::from_min_size(Pos2::new(left, top_bar.bottom()), Vec2::new(width, height));
+                    let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::new(width, height));
                     // The view never changes with the sheet, so the picture
                     // does not jump when the sheet opens.
-                    let view = Rect::from_min_max(
-                        Pos2::new(inner.left(), top_bar.bottom()),
-                        Pos2::new(left, bottom_bar.top()),
-                    );
+                    let view = Rect::from_min_max(Pos2::new(inner.left(), top), Pos2::new(left, bottom_bar.top()));
                     (rect, view, Pull::Down)
                 } else {
                     let rect = Rect::from_min_max(
                         Pos2::new(screen.min.x, bottom_bar.top() - height),
                         Pos2::new(screen.max.x, bottom_bar.top()),
                     );
-                    let view = Rect::from_min_max(
-                        Pos2::new(inner.left(), top_bar.bottom()),
-                        Pos2::new(inner.right(), rect.top()),
-                    );
+                    let view = Rect::from_min_max(Pos2::new(inner.left(), top), Pos2::new(inner.right(), rect.top()));
                     (rect, view, Pull::Up)
                 };
                 let content_x = (rect.left().max(inner.left()) + theme::SPACE_3)
@@ -218,6 +243,11 @@ impl Layout {
                     Pos2::new(*content_x.start(), grip_top),
                     Pos2::new(*content_x.end(), grip_top + theme::SHEET_GRIP_STRIP),
                 );
+                let reach = if metrics.touch { (metrics.control_height - grip.height()).max(0.0) } else { 0.0 };
+                let grip_target = match pull {
+                    Pull::Up => grip.with_min_y((grip.top() - reach).max(top)),
+                    Pull::Down => grip.with_max_y((grip.bottom() + reach).min(tool_row.top())),
+                };
                 let tabs = Rect::from_min_max(
                     Pos2::new(*content_x.start(), tabs_top),
                     Pos2::new(*content_x.end(), tabs_top + metrics.control_height),
@@ -232,11 +262,34 @@ impl Layout {
                         Pos2::new(*content_x.end(), body_bottom),
                     )
                 });
-                (Panels::Sheet(Sheet { rect, grip, tabs, body, pull }), view)
+                (Panels::Sheet(Sheet { rect, grip, grip_target, tabs, body, pull }), view)
             }
         };
 
-        Layout { form, metrics, screen, top_bar, steps, menu, slot, content, view, panels, bottom_bar, tool_row, hint }
+        Layout {
+            form,
+            metrics,
+            screen,
+            top_bar,
+            steps,
+            menu,
+            slot,
+            notice_bar,
+            notice,
+            content,
+            view,
+            panels,
+            bottom_bar,
+            tool_row,
+            hint,
+        }
+    }
+
+    /// How wide the text and button of a notice may be in a window of
+    /// `screen` points with `safe` insets. Its height depends on this width,
+    /// and the layout on its height.
+    pub fn notice_width(screen: Rect, safe: MarginF32) -> f32 {
+        (screen.width() - safe.left - safe.right - 2.0 * theme::SPACE_3).max(0.0)
     }
 }
 
@@ -246,7 +299,7 @@ mod tests {
 
     fn layout(width: f32, height: f32, touch: bool, sheet_open: f32) -> Layout {
         let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height));
-        Layout::new(screen, MarginF32::ZERO, Metrics::new(touch), sheet_open, 0)
+        Layout::new(screen, MarginF32::ZERO, Metrics::new(touch), sheet_open, 0, 0.0)
     }
 
     fn sheet(layout: &Layout) -> Sheet {
@@ -296,7 +349,7 @@ mod tests {
     fn safe_insets_move_content_but_not_the_bars() {
         let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(390.0, 844.0));
         let safe = MarginF32 { left: 0.0, right: 0.0, top: 47.0, bottom: 34.0 };
-        let layout = Layout::new(screen, safe, Metrics::new(true), 0.0, 0);
+        let layout = Layout::new(screen, safe, Metrics::new(true), 0.0, 0, 0.0);
         assert_eq!(layout.screen, screen, "the layout speaks of the whole window");
         assert_eq!(layout.top_bar.top(), 0.0);
         assert!(layout.steps.top() >= 47.0);
@@ -310,6 +363,16 @@ mod tests {
         let layout = layout(844.0, 390.0, true, 0.0);
         assert_eq!(layout.form, Form::Wide);
         assert!(layout.hint.bottom() <= layout.tool_row.top(), "the hint has its own row");
+        let phone = super::Layout::new(
+            Rect::from_min_size(Pos2::ZERO, Vec2::new(390.0, 844.0)),
+            egui::epaint::MarginF32::ZERO,
+            Metrics::new(true),
+            0.0,
+            0,
+            0.0,
+        );
+        assert!(phone.hint.height() >= 2.0 * theme::TEXT_BODY + theme::SPACE_2, "two lines of hint on a phone");
+        assert!(phone.hint.bottom() <= phone.tool_row.top());
         assert!(layout.view.height() > 200.0);
     }
 
@@ -334,13 +397,67 @@ mod tests {
         }
     }
 
+    /// The grip strip is 16 points high, which a finger misses.
+    #[test]
+    fn a_finger_gets_44_points_to_pull_the_sheet_by() {
+        for (width, height) in [(390.0, 844.0), (320.0, 568.0), (667.0, 375.0), (568.0, 320.0)] {
+            for sheet_open in [0.0, 0.5, 1.0] {
+                let layout = layout(width, height, true, sheet_open);
+                let sheet = sheet(&layout);
+                let target = sheet.grip_target;
+                assert!(target.height() >= 44.0, "{width}x{height} at {sheet_open}: {target:?}");
+                assert!(target.contains_rect(sheet.grip), "the target holds the strip");
+                let others = [Some(sheet.tabs), sheet.body, Some(layout.tool_row), Some(layout.top_bar)];
+                for other in others.into_iter().flatten() {
+                    assert!(!target.intersects(other.shrink(0.5)), "{width}x{height} at {sheet_open}: {other:?}");
+                }
+            }
+        }
+        let mouse = sheet(&layout(600.0, 800.0, false, 0.0));
+        assert_eq!(mouse.grip_target, mouse.grip, "a mouse pulls by the strip");
+    }
+
+    /// The warning about a software renderer once lay over the first cards
+    /// of the gallery and over a screen's cards in the view.
+    #[test]
+    fn a_notice_has_its_own_strip_that_nothing_of_a_screen_covers() {
+        for (width, height, touch) in [
+            (1280.0, 800.0, false),
+            (844.0, 390.0, true),
+            (390.0, 844.0, true),
+            (320.0, 568.0, true),
+            (568.0, 320.0, true),
+        ] {
+            let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height));
+            let metrics = Metrics::new(touch);
+            let without = Layout::new(screen, MarginF32::ZERO, metrics, 1.0, 0, 0.0);
+            let with = Layout::new(screen, MarginF32::ZERO, metrics, 1.0, 0, 60.0);
+            assert_eq!(without.notice_bar.height(), 0.0);
+            assert_eq!(without.content.top(), without.top_bar.bottom());
+            let bar = with.notice_bar;
+            assert_eq!((bar.top(), bar.left(), bar.right()), (with.top_bar.bottom(), 0.0, width));
+            assert!(bar.contains_rect(with.notice) && with.notice.height() == 60.0, "{width}: {:?}", with.notice);
+            assert_eq!(with.notice.width(), Layout::notice_width(screen, MarginF32::ZERO));
+            let mut places = vec![with.content, with.view, with.bottom_bar];
+            match with.panels {
+                Panels::Sides { left, right } => places.extend([left, right]),
+                Panels::Sheet(sheet) => places.extend([sheet.rect, sheet.grip_target]),
+            }
+            for place in places {
+                assert!(place.top() >= bar.bottom(), "{width}x{height}: {place:?} begins below the notice");
+            }
+            let closed = Layout::new(screen, MarginF32::ZERO, metrics, 0.0, 0, 60.0);
+            assert!(closed.view.height() >= 100.0, "{width}x{height}: a view is left: {:?}", closed.view);
+        }
+    }
+
     #[test]
     fn the_top_bar_makes_room_for_a_screens_buttons() {
         for (width, touch) in [(1280.0, false), (390.0, true), (320.0, true)] {
             let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 700.0));
             let metrics = Metrics::new(touch);
-            let none = Layout::new(screen, MarginF32::ZERO, metrics, 0.0, 0);
-            let two = Layout::new(screen, MarginF32::ZERO, metrics, 0.0, 2);
+            let none = Layout::new(screen, MarginF32::ZERO, metrics, 0.0, 0, 0.0);
+            let two = Layout::new(screen, MarginF32::ZERO, metrics, 0.0, 2, 0.0);
             assert_eq!(none.slot.width(), 0.0);
             assert!(two.slot.width() >= 2.0 * metrics.control_height, "{width}");
             for other in [two.steps, two.menu] {

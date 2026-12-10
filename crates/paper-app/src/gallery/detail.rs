@@ -1,24 +1,38 @@
 //! The page of one plane: everything a person needs to judge by eye whether
 //! a preset is folded and shaped right, and the two ways on from there.
 //!
-//! On a desktop the large picture and the fixed views fill the left, a
-//! column at the right holds the actions, the facts, what is known about
-//! the design, and the walk through the fold steps. On a phone it is one
-//! page that scrolls, with the large picture on top and the actions right
-//! below it, within reach of the thumb.
+//! # Layout
+//!
+//! - **Two columns** where the page is at least 720 points wide or lies on
+//!   its side (a phone held sideways): the large picture with the fixed
+//!   views in a row below it stands still at the left, and a column at the
+//!   right scrolls: the actions, the facts, what is known about the design,
+//!   and the walk through the fold steps.
+//! - **One column** on an upright phone: the whole page scrolls, with the
+//!   large picture on top, the fixed views below it, and the actions right
+//!   after, within reach of the thumb. The picture takes at most half of
+//!   the page's height, so there is always paper beside it to scroll by.
+//!
+//! The fixed views are cards with a picture each where the left column is
+//! high enough for them below a picture of a good size, and a row of names
+//! otherwise. Either way they are in view without scrolling.
+//!
+//! # Gestures
+//!
+//! Each place has one owner. On the large picture a drag or a finger turns
+//! it, two fingers and the wheel zoom it, and nothing scrolls. Everywhere
+//! else on the page a finger and the wheel scroll, and nothing turns.
 
-use egui::{Color32, CornerRadius, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
+use egui::{Key, Pos2, Rect, Sense, Ui, UiBuilder, Vec2};
 use paper_fold::Paper;
-use paper_geom::DVec2;
 
 use super::text;
-use super::{Detail, Entry, Look, stage, step_scene};
+use super::{Detail, Entry, Look, Viewpoint, stage, step_scene};
+use crate::fold_stage::{Emphasis, paint_crease_pattern};
 use crate::pictures::{PictureState, Slot};
 use crate::plane::Origin;
-use crate::screen::{GalleryFrame, OpenPlane};
-use crate::state::Step;
-use crate::ui::pen::Pen;
-use crate::ui::registry::{self, TestId};
+use crate::screen::{Destination, GalleryFrame, OpenPlane};
+use crate::ui::registry::TestId;
 use crate::ui::widgets::{self, Canvas, Tone, Unit};
 use crate::ui::{text as shell_text, theme};
 use crate::view::ViewOffset;
@@ -31,23 +45,27 @@ pub(super) enum Action {
     Open(OpenPlane),
 }
 
-/// The width of the right column on a desktop, as a share of the page.
+/// The width of the right column, as a share of the page and in points. On
+/// a small phone held sideways it takes at most half of the page.
 const SIDE_SHARE: f32 = 0.32;
 const SIDE_WIDTH: std::ops::RangeInclusive<f32> = 300.0..=400.0;
-/// The large picture on a phone: its height as a share of its width.
+const SIDE_MOST: f32 = 0.5;
+/// The large picture in one column: its height as a share of its width, and
+/// the most it takes of the page's height.
 const NARROW_VIEW_SHAPE: f32 = 0.8;
-/// The smallest height of the large picture on a desktop.
+const NARROW_VIEW_MOST: f32 = 0.5;
+/// The smallest height of the large picture beside which the fixed views
+/// get a picture each, and its caption a line.
 const MIN_VIEW_HEIGHT: f32 = 240.0;
 /// The picture of a fold step: its height as a share of its width.
 const STEP_PICTURE_SHAPE: f32 = 0.5;
-/// How many fixed views stand in a row on a phone.
-const NARROW_VIEW_COLUMNS: usize = 3;
 
 /// Draws the page of `entry`. See the module documentation.
 pub(super) fn show(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut Detail) -> Action {
     let mut action = Action::Stay;
     let area = frame.area.shrink(theme::SPACE_3);
-    if frame.area.width() >= theme::NARROW_BELOW {
+    let two_columns = frame.area.width() >= theme::NARROW_BELOW || area.width() > area.height();
+    if two_columns {
         let header_height = widgets::metrics(ui).control_height;
         let header = Rect::from_min_size(area.min, Vec2::new(area.width(), header_height));
         widgets::row(ui, "gallery-header", header, |ui| {
@@ -57,14 +75,14 @@ pub(super) fn show(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail:
             widgets::note(ui, shell_text::origin_description(entry.origin));
         });
         let body = Rect::from_min_max(Pos2::new(area.left(), header.bottom() + theme::SPACE_3), area.max);
-        let side = (body.width() * SIDE_SHARE).clamp(*SIDE_WIDTH.start(), *SIDE_WIDTH.end());
+        let side =
+            (body.width() * SIDE_SHARE).clamp(*SIDE_WIDTH.start(), *SIDE_WIDTH.end()).min(body.width() * SIDE_MOST);
         let left = Rect::from_min_max(body.min, Pos2::new(body.right() - side - theme::SPACE_4, body.bottom()));
         let right = Rect::from_min_max(Pos2::new(body.right() - side, body.top()), body.max);
-        widgets::panel_body(ui, "gallery-views", left, |ui| {
-            let height = (left.height() - theme::PLANE_CARD_PICTURE - 4.0 * theme::SPACE_6).max(MIN_VIEW_HEIGHT);
-            large_view(ui, frame, entry, detail, Vec2::new(ui.available_width(), height), true);
-            fixed_views(ui, frame, entry, detail, Look::FIXED.len());
-        });
+        // Not a scrolling panel: the picture and its views always fit.
+        let mut views = ui.new_child(UiBuilder::new().id_salt("gallery-views").max_rect(left));
+        views.set_clip_rect(left.intersect(ui.clip_rect()));
+        standing_views(&mut views, frame, entry, detail, left.size());
         widgets::panel_body(ui, "gallery-side", right, |ui| {
             actions(ui, entry, &mut action);
             facts(ui, entry);
@@ -80,9 +98,10 @@ pub(super) fn show(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail:
             });
             widgets::note(ui, shell_text::origin_description(entry.origin));
             let width = ui.available_width();
-            large_view(ui, frame, entry, detail, Vec2::new(width, width * NARROW_VIEW_SHAPE), false);
+            let height = (width * NARROW_VIEW_SHAPE).min(area.height() * NARROW_VIEW_MOST).round();
+            large_view(ui, frame, entry, detail, Vec2::new(width, height), true);
+            view_names(ui, detail);
             actions(ui, entry, &mut action);
-            fixed_views(ui, frame, entry, detail, NARROW_VIEW_COLUMNS);
             facts(ui, entry);
             about(ui, entry.origin);
             fold_steps(ui, frame, entry, detail);
@@ -114,96 +133,130 @@ fn keys(ui: &Ui, entry: &Entry, detail: &mut Detail, action: &mut Action) {
     }
 }
 
-/// The large picture, which the player turns with a drag and zooms with
-/// two fingers, and on a desktop with the wheel. A double click turns it
-/// back to the look chosen.
-fn large_view(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut Detail, size: Vec2, wheel: bool) {
+/// The large picture and the fixed views in a place of `size` points that
+/// does not scroll: the views in a row at the bottom, the picture in the
+/// rest. The views are cards with a picture each, and the picture has its
+/// caption, where that leaves the picture [`MIN_VIEW_HEIGHT`]; in a low
+/// window, such as a phone held sideways, the views are a row of names.
+fn standing_views(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut Detail, size: Vec2) {
+    let gap = ui.spacing().item_spacing.y;
+    let caption = ui.text_style_height(&egui::TextStyle::Body) + gap;
+    let cards = view_card_height(ui) + theme::SPACE_2;
+    let names = widgets::metrics(ui).control_height;
+    let roomy = size.y - cards - caption - gap >= MIN_VIEW_HEIGHT;
+    let below = if roomy { cards + caption } else { names };
+    let picture = Vec2::new(size.x, (size.y - below - gap).max(names).round());
+    large_view(ui, frame, entry, detail, picture, roomy);
+    if roomy {
+        view_cards(ui, frame, entry, detail);
+    } else {
+        view_names(ui, detail);
+    }
+}
+
+/// The large picture, which the player turns with a drag and zooms with two
+/// fingers or the wheel. A double click turns it back to the look chosen.
+/// The picture owns these gestures: the page never scrolls from here.
+fn large_view(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut Detail, size: Vec2, caption: bool) {
     let staged = stage(entry, detail.look);
     let aspect = f64::from(size.x / size.y.max(1.0));
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    // The scene of this frame is the state before this frame's input, as
+    // for every picture of the page; the next frame shows the change.
+    let scene = staged.scene(&detail.turn, aspect);
+    let framing = stage(entry, detail.look).framing(aspect);
+    let picture = frame.pictures.get(Slot::Large, size, scene);
+    let id = TestId::new("gallery-view");
+    let caption = caption.then_some(text::TURN_HINT);
+    let response = widgets::picture(ui, id, picture, size, text::LARGE_PICTURE, caption);
     if response.dragged() {
         let drag = response.drag_delta();
-        detail.turn.turn(&staged.framing(aspect), [f64::from(drag.x), f64::from(drag.y)]);
+        detail.turn.turn(&framing, [f64::from(drag.x), f64::from(drag.y)]);
     }
     if response.hovered() {
-        let (pinch, scroll) = ui.input(|input| (input.zoom_delta(), input.smooth_scroll_delta.y));
+        // Taken out of the input, so that the page around the picture does
+        // not scroll by the same turn of the wheel.
+        let (pinch, scroll) =
+            ui.input_mut(|input| (input.zoom_delta(), std::mem::take(&mut input.smooth_scroll_delta)));
         if pinch != 1.0 {
             detail.turn.zoom(1.0 / f64::from(pinch));
         }
-        if wheel && scroll != 0.0 {
-            detail.turn.scroll(f64::from(scroll));
+        if scroll.y != 0.0 {
+            detail.turn.scroll(f64::from(scroll.y));
         }
     }
     if response.double_clicked() {
         detail.turn = ViewOffset::default();
     }
-    let picture = frame.pictures.get(Slot::Large, size, staged.scene(&detail.turn, aspect));
-    paint_picture(ui, rect, picture);
-    registry::record(ui, TestId::new("gallery-view"), &response, true);
-    widgets::note(ui, text::TURN_HINT);
-    if entry.shaped().is_none() {
-        widgets::note(ui, text::SHOWS_FLAT);
+}
+
+/// The fixed view the large picture shows as chosen: none once the player
+/// has turned it.
+fn chosen_view(detail: &Detail) -> Option<Look> {
+    (detail.turn == ViewOffset::default()).then_some(detail.look)
+}
+
+/// The fixed views as a row of names: a tap shows that view large.
+fn view_names(ui: &mut Ui, detail: &mut Detail) {
+    let height = widgets::metrics(ui).control_height;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+    // The look of the cards is none of the fixed views, so it marks none.
+    let marked = chosen_view(detail).unwrap_or(Look::Shaped(Viewpoint::ThreeQuarter));
+    if let Some(look) = widgets::tabs(ui, rect, marked) {
+        detail.look = look;
+        detail.turn = ViewOffset::default();
     }
 }
 
-/// A rendered picture in `rect`, or plain paper until it is ready.
-fn paint_picture(ui: &Ui, rect: Rect, picture: PictureState) {
-    let painter = ui.painter();
-    match picture {
-        PictureState::Ready(picture) => {
-            let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-            painter.image(picture.texture, rect, uv, Color32::WHITE);
-            registry::record_picture(ui.ctx(), rect.intersect(ui.clip_rect()));
-        }
-        PictureState::Pending => {
-            painter.rect_filled(rect, CornerRadius::ZERO, theme::GRID.gamma_multiply(theme::GRID_MINOR_OPACITY));
-        }
-    }
-    painter.rect_stroke(rect, CornerRadius::ZERO, Stroke::new(theme::HAIRLINE, theme::GRID), StrokeKind::Inside);
+/// How high a card of [`view_cards`] is.
+fn view_card_height(ui: &Ui) -> f32 {
+    let name = ui.fonts_mut(|fonts| fonts.row_height(&egui::FontId::new(theme::TEXT_BODY, theme::bold())));
+    theme::PLANE_CARD_PICTURE + name + 3.0 * theme::SPACE_2
 }
 
-/// The fixed views, `columns` to a row: a click shows that view large.
-fn fixed_views(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut Detail, columns: usize) {
+/// The fixed views as cards with a picture each, in one row: a click shows
+/// that view large.
+fn view_cards(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut Detail) {
+    let columns = Look::FIXED.len();
     let gap = theme::SPACE_2;
     let width = ((ui.available_width() - (columns as f32 - 1.0) * gap) / columns as f32).floor();
     let size = Vec2::new(width, theme::PLANE_CARD_PICTURE);
     let aspect = f64::from(size.x / size.y);
-    for (row, looks) in Look::FIXED.chunks(columns).enumerate() {
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            for (column, &look) in looks.iter().enumerate() {
-                let scene = super::look_scene(entry, look, aspect);
-                let picture = frame.pictures.get(Slot::Small(row * columns + column), size, scene);
-                let chosen = detail.look == look && detail.turn == ViewOffset::default();
-                let id = TestId::prefixed("gallery-view", look.test_name());
-                let clicked = ui
-                    .allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Min), |ui| {
-                        ui.set_max_width(width);
-                        widgets::plane_card(ui, id, picture, text::look(look), None, None, chosen).clicked()
-                    })
-                    .inner;
-                if clicked {
-                    detail.look = look;
-                    detail.turn = ViewOffset::default();
-                }
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        for (column, &look) in Look::FIXED.iter().enumerate() {
+            let scene = super::look_scene(entry, look, aspect);
+            let picture: PictureState = frame.pictures.get(Slot::Small(column), size, scene);
+            let chosen = chosen_view(detail) == Some(look);
+            let id = TestId::prefixed("gallery-view", look.test_name());
+            let clicked = ui
+                .allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.set_max_width(width);
+                    widgets::plane_card(ui, id, picture, text::look(look), None, None, chosen).clicked()
+                })
+                .inner;
+            if clicked {
+                detail.look = look;
+                detail.turn = ViewOffset::default();
             }
-        });
-        ui.add_space(gap);
-    }
+        }
+    });
 }
 
 /// The two ways on: fold the plane, or throw it if it flies.
 fn actions(ui: &mut Ui, entry: &Entry, action: &mut Action) {
-    let open = |step| Action::Open(OpenPlane { origin: entry.origin, step });
+    let open = |to| Action::Open(OpenPlane { origin: entry.origin, to });
     if widgets::primary_button(ui, TestId::new("gallery-fold"), text::FOLD_IT, true).clicked() {
-        *action = open(Step::Fold);
+        *action = open(Destination::FoldFromStart);
     }
     let flies = entry.plane.flight_ready();
     if widgets::primary_button(ui, TestId::new("gallery-throw"), text::THROW_IT, flies.is_ok()).clicked() {
-        *action = open(Step::Throw);
+        *action = open(Destination::Throw);
     }
     if let Err(error) = flies {
         widgets::verdict(ui, &shell_text::throw_blocked(error), Tone::Problem);
+    }
+    if entry.shaped().is_none() {
+        widgets::note(ui, text::SHOWS_FLAT);
     }
 }
 
@@ -273,8 +326,7 @@ fn fold_steps(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut
         size,
         step_scene(entry, detail.step, f64::from(width / size.y)),
     );
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    paint_picture(ui, rect, picture);
+    widgets::picture(ui, TestId::new("gallery-step-picture"), picture, size, text::STEP_PICTURE, None);
 
     ui.horizontal(|ui| {
         let previous = TestId::new("gallery-step-previous");
@@ -295,20 +347,13 @@ fn fold_steps(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut
     crease_pattern(ui, entry, detail.step);
 }
 
-/// The unfolded sheet with the creases of the first `steps` steps, in the
-/// line conventions of origami diagrams (D18 "The three drawings").
+/// The unfolded sheet with the creases of the first `steps` steps and the
+/// mirror line, drawn as the Fold step draws its crease pattern.
 fn crease_pattern(ui: &mut Ui, entry: &Entry, steps: usize) {
     let Canvas { rect, painter, .. } = widgets::graph_paper(ui, theme::DRAWING_HEIGHT);
-    let size = entry.plane.program().paper.size;
-    let inner = rect.shrink(theme::SPACE_3);
-    let scale = (inner.width() / size.width as f32).min(inner.height() / size.height as f32);
-    let origin = inner.center() - egui::vec2(size.width as f32, -(size.height as f32)) * scale / 2.0;
-    // Paper y runs up, the screen's down.
-    let at = |p: DVec2| origin + egui::vec2(p.x as f32, -(p.y as f32)) * scale;
-    let corners =
-        [DVec2::ZERO, DVec2::new(size.width, 0.0), DVec2::new(size.width, size.height), DVec2::new(0.0, size.height)];
-    painter.add(egui::Shape::closed_line(corners.iter().map(|&corner| at(corner)).collect(), Pen::INK.stroke()));
-    for crease in entry.plane.packet_after(steps).creases() {
-        Pen::crease(crease.kind).paint(&painter, &[at(crease.from), at(crease.to)]);
-    }
+    let program = entry.plane.program();
+    let creases: Vec<_> =
+        entry.plane.packet_after(steps).creases().into_iter().map(|crease| (crease, Emphasis::Plain)).collect();
+    let mirror = program.mirror.on_paper(&program.paper);
+    paint_crease_pattern(&painter, rect, &program.paper, &creases, mirror.as_ref());
 }

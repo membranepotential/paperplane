@@ -4,13 +4,14 @@
 //!
 //! | Kind | Widgets |
 //! |---|---|
-//! | Surfaces | [`panel`], [`panel_body`], [`bar`], [`row`], [`tool_row`], [`overlay`] |
+//! | Surfaces | [`panel`], [`panel_body`], [`bar`], [`row`], [`tool_row`], [`overlay`], [`overlay_of_width`] |
 //! | Text | [`panel_title`], [`paragraph`], [`note`], [`verdict`], [`hint_line`], [`number_readout`], [`live_readout`], [`result_card`] |
 //! | Buttons | [`primary_button`], [`secondary_button`], [`tool_button`], [`icon_button`], [`menu_button`], [`toggle`] |
-//! | Values | [`labelled_slider`], [`inline_slider`], [`gauge`], [`time_slider`] |
-//! | Lists | [`list_row`], [`menu_item`], [`choice_list`], [`tabs`], [`step_control`], [`plane_card`] |
+//! | Values | [`labelled_slider`], [`inline_slider`], [`number_slider`], [`gauge`], [`scale_gauge`], [`time_slider`]; a [`Scale`] gives the last two a band and named marks |
+//! | Lists | [`list_row`], [`menu_item`], [`choice_list`], [`choice_list_with`], [`segmented`], [`tabs`], [`tabs_with`], [`step_control`], [`plane_card`], [`plane_card_with`] |
+//! | Pictures | [`picture`], and the picture of a [`plane_card`] |
 //! | Menus | [`dropdown`] with [`menu_item`] |
-//! | Dialogs | [`confirm_dialog`], [`info_dialog`], [`notice`] |
+//! | Dialogs | [`confirm_dialog`], [`info_dialog`], [`notice`], [`busy_note`] |
 //! | Drawings | [`graph_paper`] with [`Canvas`], [`axis_labels`], [`paint_mark`], [`paint_ghost`], [`magnifier`] with [`Lens`], and the pens of `ui::pen` |
 
 use std::ops::RangeInclusive;
@@ -38,20 +39,27 @@ pub fn panel<R>(ui: &mut Ui, name: &'static str, rect: Rect, contents: impl FnOn
     painter.add(theme::PANEL_SHADOW.as_shape(rect, CornerRadius::same(theme::CORNER)));
     painter.rect_filled(rect, CornerRadius::same(theme::CORNER), theme::PAPER);
     registry::record_surface(ui.ctx(), rect);
-    ui.interact(rect, Id::unique(name).with("background"), Sense::click_and_drag());
+    ui.interact(rect, Id::unique(name).with("background"), paper_sense());
     panel_body(ui, name, rect.shrink(theme::SPACE_3), contents)
 }
 
 /// Content inside a surface someone else drew, such as the body of the
 /// sheet on a phone: scrolls like a panel's, without background or shadow.
+/// The content fills `rect`. The scroll bar stands right of it, in a margin
+/// of [`theme::SCROLL_BAR_GUTTER`] that the caller leaves free, as the
+/// padding of every panel and of the sheet does: on the content it would
+/// cover the last digits of a value that ends at the right edge.
 pub fn panel_body<R>(ui: &mut Ui, name: &'static str, rect: Rect, contents: impl FnOnce(&mut Ui) -> R) -> R {
-    let mut child = ui.new_child(UiBuilder::new().id_salt(name).max_rect(rect));
-    child.set_clip_rect(rect.intersect(ui.clip_rect()));
+    let with_bar = rect.with_max_x(rect.right() + theme::SCROLL_BAR_GUTTER);
+    let mut child = ui.new_child(UiBuilder::new().id_salt(name).max_rect(with_bar));
+    child.set_clip_rect(with_bar.intersect(ui.clip_rect()));
+    child.spacing_mut().scroll.bar_width = theme::SCROLL_BAR_GUTTER;
     egui::ScrollArea::vertical()
         .id_salt(name)
         .auto_shrink([false, false])
         .show(&mut child, |ui| {
-            ui.set_width(ui.available_width());
+            ui.set_width(rect.width());
+            ui.set_clip_rect(ui.clip_rect().intersect(Rect::everything_left_of(rect.right())));
             contents(ui)
         })
         .inner
@@ -85,7 +93,14 @@ pub fn bar(ui: &mut Ui, name: &'static str, rect: Rect) {
     painter.add(theme::PANEL_SHADOW.as_shape(rect, CornerRadius::ZERO));
     painter.rect_filled(rect, CornerRadius::ZERO, theme::PAPER);
     registry::record_surface(ui.ctx(), rect);
-    ui.interact(rect, Id::unique(name).with("background"), Sense::click_and_drag());
+    ui.interact(rect, Id::unique(name).with("background"), paper_sense());
+}
+
+/// What bare paper senses: clicks and drags, so that neither reaches the 3D
+/// view behind it, but not the keyboard focus. The tab key stops only on
+/// controls, which show the focus ring.
+fn paper_sense() -> Sense {
+    Sense::CLICK | Sense::DRAG
 }
 
 /// A child `Ui` that fills `rect`, laid out left to right and centred
@@ -100,8 +115,8 @@ pub fn row<R>(ui: &mut Ui, name: &'static str, rect: Rect, contents: impl FnOnce
 }
 
 /// A card of paper that floats over the 3D view, such as the result of a
-/// flight: placed at `anchor` of `within`, as high as its content. It takes
-/// the pointer from the view behind it.
+/// flight: placed at `anchor` of `within`, as high as its content and
+/// [`theme::CARD_WIDTH`] wide. It takes the pointer from the view behind it.
 pub fn overlay<R>(
     ui: &mut Ui,
     name: &'static str,
@@ -109,8 +124,21 @@ pub fn overlay<R>(
     anchor: Align2,
     contents: impl FnOnce(&mut Ui) -> R,
 ) -> R {
+    overlay_of_width(ui, name, within, anchor, theme::CARD_WIDTH, contents)
+}
+
+/// [`overlay`] with a content `width` points wide, such as a narrow column
+/// of gauges beside the view. Narrower where `within` has less room.
+pub fn overlay_of_width<R>(
+    ui: &mut Ui,
+    name: &'static str,
+    within: Rect,
+    anchor: Align2,
+    width: f32,
+    contents: impl FnOnce(&mut Ui) -> R,
+) -> R {
     let room = within.shrink(theme::SPACE_4);
-    let width = theme::CARD_WIDTH.min(room.width() - 2.0 * theme::SPACE_3).max(0.0);
+    let width = width.min(room.width() - 2.0 * theme::SPACE_3).max(0.0);
     let shown = floating(name, Order::Middle)
         .pivot(anchor)
         .fixed_pos(anchor.pos_in_rect(&room))
@@ -125,11 +153,29 @@ pub fn overlay<R>(
     shown.inner.inner
 }
 
+/// A card in the middle of `within` that says what the program is busy
+/// with, such as "One moment". It shows in the very frame it is asked for,
+/// which an [`overlay`] does not the first time: egui measures a floating
+/// area for one frame before it shows it, and the frame after a busy note
+/// is the slow one. It takes no input.
+pub fn busy_note(ui: &Ui, name: &'static str, within: Rect, text: &str) {
+    let room = within.shrink(theme::SPACE_4);
+    let width = theme::CARD_WIDTH.min(room.width() - 2.0 * theme::SPACE_3).max(0.0);
+    let font = FontId::proportional(theme::TEXT_BODY);
+    let galley = ui.ctx().fonts_mut(|fonts| fonts.layout(text.to_owned(), font, theme::INK, width));
+    let content = egui::emath::GuiRounding::round_ui(Rect::from_center_size(room.center(), galley.size()));
+    let painter = ui.ctx().layer_painter(LayerId::new(Order::Foreground, Id::unique(name)));
+    let frame = paper_frame();
+    painter.add(frame.paint(content));
+    painter.galley(content.min, galley, theme::INK);
+    registry::record_surface(ui.ctx(), frame.widget_rect(content));
+}
+
 /// An area that floats over the screen. It senses the pointer, so a drag on
 /// it does not turn the view behind it, and it is there at once: D18 has
 /// no fades.
 fn floating(name: &'static str, order: Order) -> egui::Area {
-    egui::Area::new(Id::unique(name)).order(order).sense(Sense::click_and_drag()).fade_in(false)
+    egui::Area::new(Id::unique(name)).order(order).sense(paper_sense()).fade_in(false)
 }
 
 /// The frame of everything that floats: paper with a soft shadow.
@@ -339,6 +385,257 @@ pub fn inline_slider(
     response
 }
 
+/// What a scale shows besides its value: a band of values that are fine,
+/// and values with a name. Used by [`scale_gauge`] and [`number_slider`].
+/// `Scale::default()` shows neither.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Scale<'a> {
+    /// The values that are fine, such as the speeds a plane flies at: a
+    /// band of highlighter behind the rail. A gauge whose value lies
+    /// outside it turns `mountain` red.
+    pub band: Option<RangeInclusive<f64>>,
+    /// Values with a name, such as the stall angle: each a tick across the
+    /// rail with its name beside it.
+    pub marks: &'a [(f64, &'a str)],
+}
+
+impl Scale<'_> {
+    /// Whether `value` lies outside the band. Never without a band.
+    fn out_of_band(&self, value: f64) -> bool {
+        self.band.as_ref().is_some_and(|band| !band.contains(&value))
+    }
+}
+
+/// How far along `range` a value lies, from 0 to 1.
+fn share(range: &RangeInclusive<f64>, value: f64) -> f32 {
+    let span = (range.end() - range.start()).max(f64::EPSILON);
+    ((value - range.start()) / span).clamp(0.0, 1.0) as f32
+}
+
+/// The names of a scale's marks below a rail that lies across: each stands
+/// under its tick where there is room, and a row lower where it would run
+/// into the name before it.
+struct MarkNames {
+    /// Per mark: its tick, counted from the rail's left end; its name; the
+    /// name's left edge, counted the same way; its row.
+    names: Vec<(f32, Arc<Galley>, f32, usize)>,
+    row_height: f32,
+    rows: usize,
+}
+
+impl MarkNames {
+    /// The names for a rail `width` wide on which `x_of` places a value.
+    fn new(ui: &Ui, scale: &Scale<'_>, width: f32, x_of: impl Fn(f64) -> f32) -> Self {
+        let font = FontId::proportional(theme::TEXT_SMALL);
+        let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
+        let mut marks: Vec<(f32, Arc<Galley>)> = scale
+            .marks
+            .iter()
+            .map(|(at, name)| (x_of(*at), ui.painter().layout_no_wrap((*name).to_owned(), font.clone(), theme::PENCIL)))
+            .collect();
+        marks.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut row_ends: Vec<f32> = Vec::new();
+        let names = marks
+            .into_iter()
+            .map(|(tick, name)| {
+                let name_width = name.size().x;
+                let left = (tick - name_width / 2.0).clamp(0.0, (width - name_width).max(0.0));
+                let row = row_ends.iter().position(|end| end + theme::SPACE_1 <= left).unwrap_or(row_ends.len());
+                row_ends.resize(row_ends.len().max(row + 1), 0.0);
+                row_ends[row] = left + name_width;
+                (tick, name, left, row)
+            })
+            .collect();
+        MarkNames { names, row_height, rows: row_ends.len() }
+    }
+
+    fn height(&self) -> f32 {
+        self.rows as f32 * (self.row_height + theme::SPACE_1 / 2.0)
+    }
+
+    /// The ticks, for a rail that begins at `left` and is crossed over `across`.
+    fn ticks(&self, painter: &Painter, left: f32, across: egui::Rangef) -> Vec<Shape> {
+        let stroke = Stroke::new(theme::ICON_STROKE, theme::INK);
+        self.names
+            .iter()
+            .map(|(tick, ..)| {
+                let x = painter.round_to_pixel_center(left + tick);
+                Shape::line_segment([Pos2::new(x, across.min), Pos2::new(x, across.max)], stroke)
+            })
+            .collect()
+    }
+
+    /// Paints the names, with the first row at `top`.
+    fn paint(self, painter: &Painter, left: f32, top: f32) {
+        let row = self.row_height + theme::SPACE_1 / 2.0;
+        for (_, name, name_left, in_row) in self.names {
+            let at = Pos2::new(left + name_left, top + theme::SPACE_1 / 2.0 + in_row as f32 * row);
+            painter.galley(at, name, theme::PENCIL);
+        }
+    }
+}
+
+/// A slider with a field for the exact number: the label, the field with
+/// the value and its unit, and the slider below. The player drags the
+/// slider, or clicks the field and types. `scale` adds a band and named
+/// marks to the slider, such as the speeds a plane flies at;
+/// `Scale::default()` adds nothing. The response is the slider's and the
+/// field's together: `changed()` is true when either changed the value.
+/// Test names: `<id>` for the slider, `<id>-number` for the field.
+pub fn number_slider(
+    ui: &mut Ui,
+    id: TestId,
+    label: &str,
+    value: &mut f64,
+    range: RangeInclusive<f64>,
+    unit: Unit,
+    scale: &Scale<'_>,
+) -> Response {
+    let height = metrics(ui).control_height;
+    let span = (range.end() - range.start()).abs();
+    let field = ui
+        .horizontal(|ui| {
+            ui.label(egui::RichText::new(label).color(theme::PENCIL));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().interact_size = Vec2::new(theme::NUMBER_FIELD_WIDTH, height);
+                let field = egui::DragValue::new(value)
+                    .range(range.clone())
+                    .speed(span / 200.0)
+                    .fixed_decimals(unit.decimals())
+                    .suffix(unit.suffix());
+                ui.add(field)
+            })
+            .inner
+        })
+        .inner;
+    paint_focus(ui, &field);
+    registry::record(ui, id.part("number"), &field, true);
+
+    // The band and the ticks lie behind the slider's handle.
+    let behind = ui.painter().add(Shape::Noop);
+    let slider = ui
+        .scope(|ui| {
+            ui.spacing_mut().slider_width = ui.available_width();
+            ui.spacing_mut().interact_size.y = height;
+            ui.add(egui::Slider::new(value, range.clone()).show_value(false).text(""))
+        })
+        .inner;
+    let slider = slider.on_hover_cursor(CursorIcon::PointingHand);
+    let rect = slider.rect;
+    // Where egui's slider puts the middle of its handle for a value.
+    let reach = rect.height() / 2.5;
+    let reach = match ui.visuals().handle_shape {
+        egui::style::HandleShape::Circle => reach,
+        egui::style::HandleShape::Rect { aspect_ratio } => reach * aspect_ratio,
+    };
+    let x_of = |value: f64| reach + (rect.width() - 2.0 * reach) * share(&range, value);
+    let across =
+        egui::Rangef::new(rect.center().y - theme::GAUGE_TICK / 2.0, rect.center().y + theme::GAUGE_TICK / 2.0);
+    let names = MarkNames::new(ui, scale, rect.width(), x_of);
+    let mut shapes = Vec::new();
+    if let Some(band) = &scale.band {
+        let along = (rect.left() + x_of(*band.start()))..=(rect.left() + x_of(*band.end()));
+        let band = Rect::from_x_y_ranges(along, across);
+        shapes.push(Shape::rect_filled(band, CornerRadius::same(theme::CORNER), theme::MARKER));
+    }
+    shapes.extend(names.ticks(ui.painter(), rect.left(), across));
+    ui.painter().set(behind, Shape::Vec(shapes));
+    if names.rows > 0 {
+        let (below, _) = ui.allocate_exact_size(Vec2::new(rect.width(), names.height()), Sense::hover());
+        names.paint(ui.painter(), rect.left(), below.top());
+    }
+    paint_focus(ui, &slider);
+    registry::record(ui, id, &slider, true);
+    slider.union(field)
+}
+
+/// Which way a [`scale_gauge`] lies.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GaugeShape {
+    /// The rail lies across the panel, with the names of the marks below.
+    Across,
+    /// The rail stands `height` points high, such as a height or a speed
+    /// beside the view, with the names of the marks at its right.
+    Upright { height: f32 },
+}
+
+/// A live value on a scale with a band and any number of named marks, such
+/// as the speed of a flight with the speeds the plane flies at as the band
+/// and its stall speed as a mark. Outside the band the bar turns `mountain`
+/// red. [`gauge`] is the simple case of one limit.
+pub fn scale_gauge(
+    ui: &mut Ui,
+    label: &str,
+    value: f64,
+    range: RangeInclusive<f64>,
+    unit: Unit,
+    scale: &Scale<'_>,
+    shape: GaugeShape,
+) {
+    live_readout(ui, label, &unit.format(value));
+    let colour = if scale.out_of_band(value) { theme::MOUNTAIN } else { theme::VALLEY };
+    let corner = CornerRadius::same(theme::CORNER);
+    let inset = (theme::GAUGE_TICK - theme::GAUGE_RAIL) / 2.0;
+    match shape {
+        GaugeShape::Across => {
+            let width = ui.available_width();
+            let names = MarkNames::new(ui, scale, width, |value| width * share(&range, value));
+            let size = Vec2::new(width, theme::GAUGE_TICK + names.height());
+            let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+            response.widget_info(|| WidgetInfo::slider(false, value, label));
+            if !ui.is_rect_visible(rect) {
+                return;
+            }
+            let painter = ui.painter();
+            let x_of = |value: f64| rect.left() + rect.width() * share(&range, value);
+            let across = egui::Rangef::new(rect.top(), rect.top() + theme::GAUGE_TICK);
+            if let Some(band) = &scale.band {
+                let band = Rect::from_x_y_ranges(x_of(*band.start())..=x_of(*band.end()), across);
+                painter.rect_filled(band, corner, theme::MARKER);
+            }
+            let rail = Rect::from_x_y_ranges(rect.x_range(), across.shrink(inset));
+            painter.rect_filled(rail, corner, theme::GRID);
+            painter.rect_filled(rail.with_max_x(x_of(value)), corner, colour);
+            painter.extend(names.ticks(painter, rect.left(), across));
+            names.paint(painter, rect.left(), across.max);
+        }
+        GaugeShape::Upright { height } => {
+            let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+            response.widget_info(|| WidgetInfo::slider(false, value, label));
+            if !ui.is_rect_visible(rect) {
+                return;
+            }
+            let painter = ui.painter();
+            let font = FontId::proportional(theme::TEXT_SMALL);
+            let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
+            // Half a line is left free at both ends, for the name of a mark there.
+            let (top, bottom) = (rect.top() + row_height / 2.0, rect.bottom() - row_height / 2.0);
+            let y_of = |value: f64| bottom - (bottom - top) * share(&range, value);
+            let across = egui::Rangef::new(rect.left(), rect.left() + theme::GAUGE_TICK);
+            if let Some(band) = &scale.band {
+                let band = Rect::from_x_y_ranges(across, y_of(*band.end())..=y_of(*band.start()));
+                painter.rect_filled(band, corner, theme::MARKER);
+            }
+            let rail = Rect::from_x_y_ranges(across.shrink(inset), top..=bottom);
+            painter.rect_filled(rail, corner, theme::GRID);
+            painter.rect_filled(rail.with_min_y(y_of(value)), corner, colour);
+            // From the top down; a name moves down where it would run into
+            // the one above it.
+            let mut marks: Vec<(f32, &str)> = scale.marks.iter().map(|(at, name)| (y_of(*at), *name)).collect();
+            marks.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut free_from = f32::NEG_INFINITY;
+            for (y, name) in marks {
+                let y = painter.round_to_pixel_center(y);
+                painter.hline(across, y, Stroke::new(theme::ICON_STROKE, theme::INK));
+                let name_top = (y - row_height / 2.0).max(free_from);
+                let at = Pos2::new(across.max + theme::SPACE_1, name_top);
+                painter.text(at, Align2::LEFT_TOP, name, font.clone(), theme::PENCIL);
+                free_from = name_top + row_height;
+            }
+        }
+    }
+}
+
 /// A label on the left and a value with its unit on the right, for a value
 /// that stands still, such as the mass of the sheet.
 pub fn number_readout(ui: &mut Ui, label: &str, value: &str) {
@@ -394,12 +691,26 @@ pub fn gauge(ui: &mut Ui, label: &str, value: f64, range: RangeInclusive<f64>, u
 }
 
 /// What the player did with a [`time_slider`] in this frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TimeSlider {
     /// Play or pause was pressed: the screen flips its `playing`.
     pub toggled: bool,
     /// The player moved the slider; `time` holds the new moment.
     pub scrubbed: bool,
+    /// Where the slider is, for a screen that draws marks on it. The
+    /// handle's centre runs from one end to the other less
+    /// [`slider_handle_inset`] at each.
+    pub slider: Rect,
+}
+
+/// How far the centre of a slider's handle stays from the ends of the
+/// slider's rectangle: half the handle's width.
+pub fn slider_handle_inset(ui: &Ui, slider: Rect) -> f32 {
+    let aspect = match ui.style().visuals.handle_shape {
+        egui::style::HandleShape::Circle => 1.0,
+        egui::style::HandleShape::Rect { aspect_ratio } => aspect_ratio,
+    };
+    slider.height() / 2.5 * aspect
 }
 
 /// The replay bar (D18 "Replay"): play or pause, a slider over the time of a
@@ -438,7 +749,7 @@ pub fn time_slider(
             theme::live_number(),
             theme::INK,
         );
-        TimeSlider { toggled, scrubbed: response.changed() }
+        TimeSlider { toggled, scrubbed: response.changed(), slider: response.rect }
     })
 }
 
@@ -478,13 +789,17 @@ impl Tone {
     }
 }
 
-/// The one line of hint text above the tool row, cut with an ellipsis: a
-/// second line would run into the tools.
+/// The hint text above the tool row. It wraps into as many lines as `rect`
+/// is high: one in the wide layout, two in the narrow one, where a line is
+/// short. What still does not fit is cut with an ellipsis, because a
+/// further line would run into the tools.
 pub fn hint_line(ui: &mut Ui, rect: Rect, text: &str, tone: Tone) {
     let colour = tone.colour();
-    let mut job =
-        egui::text::LayoutJob::simple_singleline(text.to_owned(), FontId::proportional(theme::TEXT_BODY), colour);
-    job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width());
+    let font = FontId::proportional(theme::TEXT_BODY);
+    let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
+    let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, colour, rect.width());
+    job.wrap.max_rows = ((rect.height() / row_height).floor() as usize).max(1);
+    job.wrap.overflow_character = Some('…');
     let galley = ui.painter().layout_job(job);
     let top = rect.center().y - galley.size().y / 2.0;
     ui.painter().with_clip_rect(rect).galley(Pos2::new(rect.left(), top), galley, colour);
@@ -717,6 +1032,13 @@ pub trait Tab: Copy + Eq + 'static {
 
 /// A row of tabs filling `rect`. Returns the tab that was clicked.
 pub fn tabs<T: Tab>(ui: &mut Ui, rect: Rect, current: T) -> Option<T> {
+    tabs_with(ui, rect, current, T::label)
+}
+
+/// [`tabs`] with labels the caller chooses, for a tab whose content has
+/// another name in another view: the first tab of the fold screen holds
+/// the steps in the Fold step and the sliders in the Shape step.
+pub fn tabs_with<T: Tab>(ui: &mut Ui, rect: Rect, current: T, label: impl Fn(T) -> &'static str) -> Option<T> {
     let width = rect.width() / T::ALL.len() as f32;
     let mut clicked = None;
     for (i, &tab) in T::ALL.iter().enumerate() {
@@ -724,7 +1046,7 @@ pub fn tabs<T: Tab>(ui: &mut Ui, rect: Rect, current: T) -> Option<T> {
         let id = Id::unique("tab").with(tab.test_id().as_str());
         let response = ui.interact(cell, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
         let selected = tab == current;
-        response.widget_info(|| WidgetInfo::selected(Role::Tab, true, selected, tab.label()));
+        response.widget_info(|| WidgetInfo::selected(Role::Tab, true, selected, label(tab)));
         let painter = ui.painter();
         if response.hovered() && !selected {
             painter.rect_filled(cell, CornerRadius::same(theme::CORNER), theme::GRID);
@@ -735,7 +1057,7 @@ pub fn tabs<T: Tab>(ui: &mut Ui, rect: Rect, current: T) -> Option<T> {
             FontId::proportional(theme::TEXT_BODY)
         };
         let colour = if selected { theme::INK } else { theme::PENCIL };
-        painter.text(cell.center(), Align2::CENTER_CENTER, tab.label(), font, colour);
+        painter.text(cell.center(), Align2::CENTER_CENTER, label(tab), font, colour);
         if selected {
             let underline = Rect::from_min_max(
                 Pos2::new(cell.left() + theme::SPACE_3, cell.bottom() - theme::SPACE_1 / 2.0 - theme::HAIRLINE * 2.0),
@@ -816,6 +1138,69 @@ pub fn step_control(ui: &mut Ui, rect: Rect, current: Option<Step>, blocked: Opt
     clicked
 }
 
+/// A choice among a few options that exclude each other, as one control of
+/// joined cells: the chosen one is filled with ink, as in the three-step
+/// control. For up to about four short labels, such as valley, mountain
+/// and crease; a longer list is a [`dropdown`]. The control is as wide as
+/// its labels need and one control high. A click sets `current`; the
+/// response says `changed()` then. Test names: `<id>-0`, `<id>-1` and so on.
+pub fn segmented<T: Copy + PartialEq>(ui: &mut Ui, id: TestId, options: &[(T, &str)], current: &mut T) -> Response {
+    let metrics = metrics(ui);
+    let font = |selected: bool| match selected {
+        true => FontId::new(theme::TEXT_BODY, theme::bold()),
+        false => FontId::proportional(theme::TEXT_BODY),
+    };
+    // Every cell is as wide as its label in bold, so no cell moves when
+    // the choice does.
+    let widths: Vec<f32> = options
+        .iter()
+        .map(|(_, label)| {
+            let bold = ui.painter().layout_no_wrap((*label).to_owned(), font(true), theme::INK);
+            bold.size().x + 2.0 * metrics.button_padding
+        })
+        .collect();
+    let size = Vec2::new(widths.iter().sum(), metrics.control_height);
+    let (rect, mut whole) = ui.allocate_exact_size(size, Sense::hover());
+    let painter = ui.painter().clone();
+    painter.rect_filled(rect, CornerRadius::same(theme::CORNER), theme::PAPER);
+    let mut left = rect.left();
+    for (index, (&(option, label), width)) in options.iter().zip(&widths).enumerate() {
+        let cell = Rect::from_min_size(Pos2::new(left, rect.top()), Vec2::new(*width, rect.height()));
+        left = cell.right();
+        let cell_id = id.part(&index.to_string());
+        let selected = option == *current;
+        let response = ui
+            .interact(cell, Id::unique("segment").with(cell_id.as_str()), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand);
+        response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, selected, label));
+        let (fill, colour) = match selected {
+            true => (theme::INK, theme::PAPER),
+            false if response.is_pointer_button_down_on() => (theme::INK_HOVER, theme::PAPER),
+            false if response.hovered() => (theme::GRID, theme::INK),
+            false => (theme::PAPER, theme::INK),
+        };
+        painter.rect_filled(cell, CornerRadius::same(theme::CORNER), fill);
+        let galley = painter.layout_no_wrap(label.to_owned(), font(selected), colour);
+        paint_centred(&painter, cell, galley, colour);
+        if index > 0 {
+            painter.vline(cell.left(), cell.y_range(), Stroke::new(theme::HAIRLINE, theme::INK));
+        }
+        paint_focus(ui, &response);
+        registry::record(ui, cell_id, &response, true);
+        if response.clicked() && !selected {
+            *current = option;
+            whole.mark_changed();
+        }
+    }
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(theme::CORNER),
+        Stroke::new(theme::HAIRLINE, theme::INK),
+        StrokeKind::Inside,
+    );
+    whole
+}
+
 /// Painted icons. B612 has no glyphs for these.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
@@ -829,6 +1214,8 @@ pub enum Icon {
     Redo,
     Play,
     Pause,
+    /// Two strokes that cross: "close this".
+    Close,
 }
 
 /// A button that opens something: a label if given, and an icon. The name
@@ -916,6 +1303,19 @@ pub struct Choice {
 /// more than one choice is legal (D18 "Which flaps move"). Test names:
 /// `<name>-0`, `<name>-1` and so on.
 pub fn choice_list(ui: &mut Ui, name: &'static str, at: Pos2, title: &str, labels: &[&str]) -> Choice {
+    choice_list_with(ui, name, at, title, labels, None)
+}
+
+/// [`choice_list`] that ticks the entry at `selected`: the choice in force,
+/// which the preview shows while the pointer is on no entry.
+pub fn choice_list_with(
+    ui: &mut Ui,
+    name: &'static str,
+    at: Pos2,
+    title: &str,
+    labels: &[&str],
+    selected: Option<usize>,
+) -> Choice {
     let shown = floating(name, Order::Foreground).fixed_pos(at).show(ui.ctx(), |ui| {
         paper_frame().inner_margin(theme::SPACE_1).show(ui, |ui| {
             ui.set_width(theme::MENU_WIDTH);
@@ -923,7 +1323,7 @@ pub fn choice_list(ui: &mut Ui, name: &'static str, at: Pos2, title: &str, label
             ui.label(egui::RichText::new(title).text_style(TextStyle::Small).color(theme::PENCIL));
             let mut choice = Choice::default();
             for (index, label) in labels.iter().enumerate() {
-                let response = menu_item(ui, TestId::indexed(name, index), label, false);
+                let response = menu_item(ui, TestId::indexed(name, index), label, selected == Some(index));
                 if response.hovered() {
                     choice.hovered = Some(index);
                 }
@@ -940,27 +1340,42 @@ pub fn choice_list(ui: &mut Ui, name: &'static str, at: Pos2, title: &str, label
 
 /// A menu that drops down from `under`, the button that opened it, with its
 /// right edges flush with the button's. Call it every frame while it is
-/// open; `contents` draws the entries with [`menu_item`]. Returns what
-/// `contents` returns, and whether the player pressed beside the menu and
-/// its button, which closes it.
+/// open; `contents` draws the entries with [`menu_item`].
+///
+/// While the menu is open nothing behind it takes the pointer or the
+/// keyboard focus, as behind a dialog; the view behind it is not dimmed.
+/// Returns what `contents` returns, and whether the player dismissed the
+/// menu: with a press beside it, also on the button that opened it, or with
+/// Escape. The caller then closes it.
 pub fn dropdown<R>(ui: &mut Ui, name: &'static str, under: Rect, contents: impl FnOnce(&mut Ui) -> R) -> (R, bool) {
-    let shown = floating(name, Order::Foreground).pivot(Align2::RIGHT_TOP).fixed_pos(under.right_bottom()).show(
-        ui.ctx(),
-        |ui| {
-            paper_frame().inner_margin(theme::SPACE_1).show(ui, |ui| {
-                ui.set_width(theme::MENU_WIDTH);
-                ui.spacing_mut().item_spacing.y = 0.0;
-                contents(ui)
-            })
-        },
-    );
+    let id = Id::unique(name);
+    let area = egui::Area::new(id)
+        .kind(egui::UiKind::Modal)
+        .order(Order::Foreground)
+        .sense(Sense::hover())
+        .interactable(true)
+        .pivot(Align2::RIGHT_TOP)
+        .fixed_pos(under.right_bottom())
+        .fade_in(false);
+    let frame = paper_frame().inner_margin(theme::SPACE_1);
+    let modal = egui::Modal::new(id).area(area).backdrop_color(Color32::TRANSPARENT).frame(frame);
+    let shown = modal.show(ui.ctx(), |ui| {
+        ui.set_width(theme::MENU_WIDTH);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        contents(ui)
+    });
     let menu = shown.response.rect;
     registry::record_surface(ui.ctx(), menu);
-    let beside = ui.input(|input| {
-        input.pointer.any_pressed()
-            && input.pointer.press_origin().is_some_and(|at| !menu.contains(at) && !under.contains(at))
-    });
-    (shown.inner.inner, beside)
+    // A press closes the menu, not only a whole click: a drag that starts
+    // beside the menu shall not leave it open. In the frame the menu opens,
+    // the press that opened it is still in the input; the menu is the top
+    // layer only from its second frame on.
+    let pressed_beside = shown.is_top_modal
+        && ui.input(|input| {
+            input.pointer.any_pressed() && input.pointer.press_origin().is_some_and(|at| !menu.contains(at))
+        });
+    let dismissed = pressed_beside || shown.should_close();
+    (shown.inner, dismissed)
 }
 
 /// A card in the middle of the window with a title, any content and one
@@ -989,33 +1404,53 @@ pub fn info_dialog(ui: &mut Ui, name: &'static str, title: &str, close: &str, co
     shown.inner || shown.should_close()
 }
 
-/// One calm line over the top of `within` that the player can dismiss, such
-/// as the warning that the browser draws without the graphics card. Returns
-/// true in the frame the player dismisses it. Test names: `<name>` for the
-/// line, `<name>-dismiss` for its button.
-pub fn notice(ui: &mut Ui, name: &'static str, within: Rect, text: &str, dismiss: &str) -> bool {
+/// A calm notice the player can dismiss, such as the warning that the
+/// browser draws without the graphics card: its text with a button at the
+/// right. It fills `bar`, a strip of the layout that is its own
+/// ([`Layout::notice_bar`](crate::ui::layout::Layout)), with the text and
+/// the button in `content`, which is [`notice_height`] high. Returns true
+/// in the frame the player dismisses it. Test names: `<name>` for the
+/// strip, `<name>-dismiss` for its button.
+pub fn notice(ui: &mut Ui, name: &'static str, bar: Rect, content: Rect, text: &str, dismiss: &str) -> bool {
     let metrics = metrics(ui);
-    let room = within.shrink(theme::SPACE_2);
-    let shown =
-        floating(name, Order::Middle).pivot(Align2::CENTER_TOP).fixed_pos(room.center_top()).show(ui.ctx(), |ui| {
-            paper_frame().inner_margin(theme::SPACE_2).show(ui, |ui| {
-                ui.set_width(room.width().min(2.0 * theme::CARD_WIDTH) - 2.0 * theme::SPACE_2);
-                ui.horizontal(|ui| {
-                    let font = FontId::proportional(theme::TEXT_BODY);
-                    let label = ui.painter().layout_no_wrap(dismiss.to_owned(), font, theme::INK);
-                    let button_width = label.size().x + 2.0 * metrics.button_padding;
-                    let text_width = (ui.available_width() - button_width - theme::SPACE_2).max(0.0);
-                    ui.allocate_ui(Vec2::new(text_width, 0.0), |ui| note(ui, text));
-                    let size = Vec2::new(button_width, metrics.control_height);
-                    button(ui, TestId::prefixed(name, "dismiss"), dismiss, Look::Tool { selected: false }, true, size)
-                        .clicked()
-                })
-                .inner
-            })
-        });
-    registry::record_rect(ui, TestId::new(name), shown.response.rect);
-    registry::record_surface(ui.ctx(), shown.response.rect);
-    shown.inner.inner
+    let painter = ui.painter();
+    painter.rect_filled(bar, CornerRadius::ZERO, theme::PAPER);
+    painter.hline(bar.x_range(), bar.bottom() - theme::HAIRLINE / 2.0, Stroke::new(theme::HAIRLINE, theme::GRID));
+    registry::record_surface(ui.ctx(), bar);
+    ui.interact(bar, Id::unique(name).with("background"), paper_sense());
+    let parts = notice_parts(ui.ctx(), metrics, content.width(), text, dismiss);
+    let text_top = content.center().y - parts.text.size().y / 2.0;
+    painter.galley(Pos2::new(content.left(), text_top), parts.text, theme::PENCIL);
+    let place =
+        Rect::from_center_size(Pos2::new(content.right() - parts.button.x / 2.0, content.center().y), parts.button);
+    let mut child = ui.new_child(UiBuilder::new().id_salt(name).max_rect(place));
+    let id = TestId::prefixed(name, "dismiss");
+    let dismissed = button(&mut child, id, dismiss, Look::Tool { selected: false }, true, parts.button).clicked();
+    registry::record_rect(ui, TestId::new(name), bar);
+    dismissed
+}
+
+/// How high the text and button of a [`notice`] are in a place `width`
+/// points wide: the text wraps beside the button.
+pub fn notice_height(ctx: &egui::Context, metrics: Metrics, width: f32, text: &str, dismiss: &str) -> f32 {
+    let parts = notice_parts(ctx, metrics, width, text, dismiss);
+    parts.text.size().y.max(parts.button.y).ceil()
+}
+
+/// The wrapped text of a [`notice`] and the size of its button.
+struct NoticeParts {
+    text: std::sync::Arc<egui::Galley>,
+    button: Vec2,
+}
+
+fn notice_parts(ctx: &egui::Context, metrics: Metrics, width: f32, text: &str, dismiss: &str) -> NoticeParts {
+    let font = FontId::proportional(theme::TEXT_BODY);
+    ctx.fonts_mut(|fonts| {
+        let label = fonts.layout_no_wrap(dismiss.to_owned(), font.clone(), theme::INK);
+        let button = Vec2::new(label.size().x + 2.0 * metrics.button_padding, metrics.control_height);
+        let text_width = (width - button.x - theme::SPACE_3).max(0.0);
+        NoticeParts { text: fonts.layout(text.to_owned(), font, theme::PENCIL, text_width), button }
+    })
 }
 
 /// The player's answer to a [`confirm_dialog`].
@@ -1028,7 +1463,10 @@ pub enum Answer {
 /// A question the player must answer before going on, such as whether to
 /// discard the later steps (D18 "Undo"). Everything behind it is dimmed and
 /// takes no input. Call it every frame while the question is open; it
-/// returns the answer in the frame it is given. Escape and a click beside
+/// returns the answer in the frame it is given, and call it before the
+/// screen reads the keyboard: Enter confirms, and the dialog takes Enter
+/// and Escape out of the frame's input, so that the screen behind it does
+/// not act on them too. Escape and a click beside
 /// the dialog cancel. Test names: `<name>-confirm` and `<name>-cancel`.
 pub fn confirm_dialog(ui: &mut Ui, name: &'static str, question: &str, confirm: &str, cancel: &str) -> Option<Answer> {
     let metrics = metrics(ui);
@@ -1054,7 +1492,17 @@ pub fn confirm_dialog(ui: &mut Ui, name: &'static str, question: &str, confirm: 
         .inner
     });
     registry::record_surface(ui.ctx(), shown.response.rect);
-    shown.inner.or_else(|| shown.should_close().then_some(Answer::Cancel))
+    // The question owns Enter and Escape: Enter confirms, Escape cancels,
+    // and whatever reads the keys after this call in the frame does not
+    // see them. A button that has the focus has taken its Enter already.
+    let (enter, escape) = ui.input_mut(|input| {
+        let none = egui::Modifiers::NONE;
+        (input.consume_key(none, egui::Key::Enter), input.consume_key(none, egui::Key::Escape))
+    });
+    shown
+        .inner
+        .or_else(|| (shown.should_close() || escape).then_some(Answer::Cancel))
+        .or_else(|| enter.then_some(Answer::Confirm))
 }
 
 /// A plane in the gallery: its picture, its name, and its kind and one line
@@ -1069,15 +1517,67 @@ pub fn plane_card(
     description: Option<&str>,
     current: bool,
 ) -> Response {
+    plane_card_with(ui, id, picture, &PlaneCard { kind, description, current, ..PlaneCard::named(name) })
+}
+
+/// What a [`plane_card_with`] says below its picture. Build it from
+/// [`PlaneCard::named`], so that a field added later breaks no caller.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlaneCard<'a> {
+    pub name: &'a str,
+    pub kind: Option<&'a str>,
+    pub description: Option<&'a str>,
+    /// Whether the description is ordinary or names a problem, such as a
+    /// plane that cannot be folded: a problem is written in `mountain` red.
+    pub tone: Tone,
+    /// Values in a row below the text, each over its label, such as the
+    /// distance and the time of the plane's best flight: label, then value.
+    pub readouts: &'a [(&'a str, &'a str)],
+    /// Marks the plane that is open.
+    pub current: bool,
+}
+
+impl<'a> PlaneCard<'a> {
+    /// A card with the name only.
+    pub fn named(name: &'a str) -> Self {
+        PlaneCard { name, kind: None, description: None, tone: Tone::Guide, readouts: &[], current: false }
+    }
+}
+
+/// [`plane_card`] with everything a card can say: also a row of readouts,
+/// and a description that names a problem.
+pub fn plane_card_with(ui: &mut Ui, id: TestId, picture: PictureState, card: &PlaneCard<'_>) -> Response {
+    let PlaneCard { name, kind, description, tone, readouts, current } = *card;
     let width = theme::PLANE_CARD_WIDTH.min(ui.available_width());
     let inner = width - 2.0 * theme::SPACE_2;
     let painter = ui.painter().clone();
     let name_galley = painter.layout(name.to_owned(), FontId::new(theme::TEXT_BODY, theme::bold()), theme::INK, inner);
-    let small =
-        |text: &str| painter.layout(text.to_owned(), FontId::proportional(theme::TEXT_SMALL), theme::PENCIL, inner);
-    let lines: Vec<Arc<Galley>> = kind.into_iter().chain(description).map(small).collect();
+    let small = |text: &str, colour: Color32| {
+        painter.layout(text.to_owned(), FontId::proportional(theme::TEXT_SMALL), colour, inner)
+    };
+    let description_colour = match tone {
+        Tone::Guide => theme::PENCIL,
+        Tone::Problem => theme::MOUNTAIN,
+    };
+    let lines: Vec<Arc<Galley>> = kind
+        .map(|kind| small(kind, theme::PENCIL))
+        .into_iter()
+        .chain(description.map(|description| small(description, description_colour)))
+        .collect();
     let text_height = name_galley.size().y + lines.iter().map(|line| line.size().y + theme::SPACE_1).sum::<f32>();
-    let height = theme::PLANE_CARD_PICTURE + text_height + 3.0 * theme::SPACE_2;
+    // Each readout: its value in bold over its label, in a column of its own.
+    let column = inner / readouts.len().max(1) as f32;
+    let readouts: Vec<(Arc<Galley>, Arc<Galley>)> = readouts
+        .iter()
+        .map(|(label, value)| {
+            let value =
+                painter.layout((*value).to_owned(), FontId::new(theme::TEXT_BODY, theme::bold()), theme::INK, column);
+            (value, small(label, theme::PENCIL))
+        })
+        .collect();
+    let readouts_height =
+        readouts.iter().map(|(value, label)| theme::SPACE_2 + value.size().y + label.size().y).fold(0.0, f32::max);
+    let height = theme::PLANE_CARD_PICTURE + text_height + readouts_height + 3.0 * theme::SPACE_2;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, current, name));
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
@@ -1092,16 +1592,7 @@ pub fn plane_card(
             StrokeKind::Inside,
         );
         let frame = Rect::from_min_size(rect.min, Vec2::new(width, theme::PLANE_CARD_PICTURE)).shrink(theme::HAIRLINE);
-        match picture {
-            PictureState::Ready(picture) => {
-                let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-                painter.image(picture.texture, frame, uv, Color32::WHITE);
-                registry::record_picture(ui.ctx(), frame.intersect(ui.clip_rect()));
-            }
-            PictureState::Pending => {
-                painter.rect_filled(frame, CornerRadius::ZERO, theme::GRID.gamma_multiply(theme::GRID_MINOR_OPACITY));
-            }
-        }
+        paint_picture(ui, frame, picture);
         let mut top = frame.bottom() + theme::SPACE_2;
         let left = rect.left() + theme::SPACE_2;
         if current {
@@ -1117,19 +1608,70 @@ pub fn plane_card(
             painter.galley(Pos2::new(left, top + theme::SPACE_1), line, theme::PENCIL);
             top += advance + theme::SPACE_1;
         }
+        top += theme::SPACE_2;
+        for (index, (value, label)) in readouts.into_iter().enumerate() {
+            let at = Pos2::new(left + index as f32 * column, top);
+            let advance = value.size().y;
+            painter.galley(at, value, theme::INK);
+            painter.galley(at + Vec2::new(0.0, advance), label, theme::PENCIL);
+        }
         paint_focus(ui, &response);
     }
     registry::record(ui, id, &response, true);
     response
 }
 
-/// A grip that shows a sheet can be pulled. Returns its response, which
-/// senses clicks and drags.
-pub fn grip(ui: &mut Ui, id: TestId, rect: Rect, name: &str) -> Response {
-    let response = ui.interact(rect, Id::unique(id.as_str()), Sense::click_and_drag());
+/// A large rendered picture, `size` points, with one line of caption below
+/// it if `caption` is given, such as the picture of a plane the player
+/// turns. Plain paper until the picture is ready. The response is the
+/// picture's: it senses clicks and drags, which the caller gives a meaning,
+/// and can take the keyboard focus. `name` is its accessible name.
+pub fn picture(
+    ui: &mut Ui,
+    id: TestId,
+    picture: PictureState,
+    size: Vec2,
+    name: &str,
+    caption: Option<&str>,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, name));
+    if ui.is_rect_visible(rect) {
+        paint_picture(ui, rect, picture);
+        let border = if response.has_focus() { theme::INK } else { theme::GRID };
+        ui.painter().rect_stroke(rect, CornerRadius::ZERO, Stroke::new(theme::HAIRLINE, border), StrokeKind::Inside);
+        paint_focus(ui, &response);
+    }
+    registry::record(ui, id, &response, true);
+    if let Some(caption) = caption {
+        note(ui, caption);
+    }
+    response
+}
+
+/// A rendered picture in `rect`, or plain paper until it is ready.
+fn paint_picture(ui: &Ui, rect: Rect, picture: PictureState) {
+    match picture {
+        PictureState::Ready(picture) => {
+            let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+            ui.painter().image(picture.texture, rect, uv, Color32::WHITE);
+            registry::record_picture(ui.ctx(), rect.intersect(ui.clip_rect()));
+        }
+        PictureState::Pending => {
+            ui.painter().rect_filled(rect, CornerRadius::ZERO, theme::GRID.gamma_multiply(theme::GRID_MINOR_OPACITY));
+        }
+    }
+}
+
+/// A grip that shows a sheet can be pulled: a short bar in the middle of
+/// `strip`. The pointer takes it anywhere in `target`, which holds the
+/// strip and is larger for a finger (D18: 44 points). Returns its response,
+/// which senses clicks and drags.
+pub fn grip(ui: &mut Ui, id: TestId, strip: Rect, target: Rect, name: &str) -> Response {
+    let response = ui.interact(target, Id::unique(id.as_str()), Sense::click_and_drag());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     let response = response.on_hover_cursor(CursorIcon::ResizeVertical);
-    let bar = Rect::from_center_size(rect.center(), theme::SHEET_GRIP);
+    let bar = Rect::from_center_size(strip.center(), theme::SHEET_GRIP);
     let colour = if response.hovered() || response.dragged() { theme::INK } else { theme::PENCIL };
     ui.painter().rect_filled(bar, CornerRadius::same(theme::CORNER), colour);
     paint_focus(ui, &response);
@@ -1150,15 +1692,29 @@ pub enum Unit {
 }
 
 impl Unit {
+    /// The value with its unit, such as "12.4 m".
     pub fn format(self, value: f64) -> String {
+        format!("{value:.*}{}", self.decimals(), self.suffix())
+    }
+
+    /// How many digits are written after the point.
+    pub fn decimals(self) -> usize {
         match self {
-            Unit::Metres => format!("{value:.1} m"),
-            Unit::Seconds => format!("{value:.1} s"),
-            Unit::Degrees => format!("{value:.0}°"),
-            Unit::MetresPerSecond => format!("{value:.1} m/s"),
-            Unit::Grams => format!("{value:.1} g"),
-            Unit::Millimetres => format!("{value:.0} mm"),
-            Unit::GramsPerSquareMetre => format!("{value:.0} g/m²"),
+            Unit::Metres | Unit::Seconds | Unit::MetresPerSecond | Unit::Grams => 1,
+            Unit::Degrees | Unit::Millimetres | Unit::GramsPerSquareMetre => 0,
+        }
+    }
+
+    /// What follows the number, with the space where the unit takes one.
+    pub fn suffix(self) -> &'static str {
+        match self {
+            Unit::Metres => " m",
+            Unit::Seconds => " s",
+            Unit::Degrees => "°",
+            Unit::MetresPerSecond => " m/s",
+            Unit::Grams => " g",
+            Unit::Millimetres => " mm",
+            Unit::GramsPerSquareMetre => " g/m²",
         }
     }
 }
@@ -1300,6 +1856,12 @@ fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, colour: Color32) {
                 let middle = Pos2::new(centre.x + side * rect.width() * 0.2, centre.y);
                 painter.rect_filled(Rect::from_center_size(middle, bar), CornerRadius::ZERO, colour);
             }
+        }
+        Icon::Close => {
+            let arm = Vec2::splat(rect.height().min(rect.width()) * 0.32);
+            painter.line_segment([centre - arm, centre + arm], stroke);
+            let other = Vec2::new(arm.x, -arm.y);
+            painter.line_segment([centre - other, centre + other], stroke);
         }
     }
 }

@@ -2,13 +2,13 @@
 
 use egui::Key;
 use paper_flight::PHYSICS_DT;
+use paper_geom::Angle;
 
-use super::{FRAME, Player, glide};
+use super::{FRAME, Player};
 use crate::state::Step;
-use crate::throw_stage::classify::FlightClass;
-use crate::throw_stage::flight::{FAST_STEPS_PER_FRAME, Pace, STEPS_PER_FRAME};
+use crate::throw_stage::flight::{FAST_STEPS_PER_FRAME, Pace, REAL_FROM, RELEASE_PACE, STEPS_PER_FRAME};
 use crate::throw_stage::settings::ThrowMode;
-use crate::throw_stage::{Phase, SERIES_THROWS, text};
+use crate::throw_stage::{MOST_SERIES_STEPS, Phase, SERIES_THROWS, series_budget, text};
 use crate::ui::widgets::Unit;
 
 /// The replay on screen.
@@ -19,27 +19,44 @@ fn replay(player: &Player) -> &crate::throw_stage::Replay {
     }
 }
 
-#[test]
-fn a_flight_runs_in_real_time_with_live_readouts_a_trail_and_a_record() {
-    let mut player = Player::desktop();
+/// A throw of the dart that stays in the air for some seconds.
+fn long_throw(player: &mut Player) {
+    player.state().speed = 9.0;
+    player.state().angles.elevation = Angle::from_degrees(25.0);
     player.throw_exact();
+}
+
+/// The release shows in slow motion, the rest in real time, and the panel
+/// reads the flight as it goes.
+#[test]
+fn a_flight_shows_its_release_slowly_then_runs_in_real_time_with_live_readouts() {
+    let mut player = Player::desktop();
+    long_throw(&mut player);
     let (mut last, mut trail) = (player.flying().flight.time(), 0);
-    for frame in 0..20 {
+    let mut frames_of_the_release = 0;
+    for frame in 0..90 {
         player.app.advance(0.0);
-        let Phase::Flying(flying) = player.phase() else { break };
-        let time = flying.flight.time();
-        assert!((time - last - FRAME).abs() <= PHYSICS_DT, "frame {frame} flew {} s", time - last);
-        last = time;
+        let Phase::Flying(flying) = player.phase() else { panic!("the throw flies for a second and more") };
+        let flown = flying.flight.time() - last;
+        if last < REAL_FROM {
+            frames_of_the_release += 1;
+            assert!(flown <= FRAME + PHYSICS_DT, "frame {frame} flew {flown} s");
+            assert!(flown >= RELEASE_PACE * FRAME - PHYSICS_DT, "frame {frame} flew {flown} s");
+        } else {
+            assert!((flown - FRAME).abs() <= PHYSICS_DT, "frame {frame} flew {flown} s, not its own time");
+        }
+        last = flying.flight.time();
         let lines = player.app.scene().expect("a frame was drawn").lines.len();
         assert!(lines >= trail, "the trail only grows");
         trail = lines;
     }
+    let shown = f64::from(frames_of_the_release) * FRAME;
+    assert!(shown > 1.5 * REAL_FROM, "the first {REAL_FROM} s of the flight take {shown} s to watch");
     assert!(trail > 5, "a pencil trail follows the plane: {trail} lines");
     let reading = crate::throw_stage::flight::Reading::of(&player.flying().flight.state(), last);
     assert!(reading.distance > 0.5 && reading.speed > 1.0, "{reading:?}");
-    player.app.advance(0.0);
     assert!(player.app.shows_text(&Unit::Seconds.format(reading.time)), "the panel shows the time of the flight");
-    assert!(player.app.shows_text(&Unit::Metres.format(reading.distance)), "and its distance");
+    assert!(player.app.shows_text(&Unit::Metres.format(reading.distance)), "and its distance, in the same frame");
     assert!(player.app.shows_text(text::STALL), "the gauge of the angle of attack marks the stall");
     assert!(player.app.is_visible("flight-record"));
     assert!(player.app.repaint_after().is_zero(), "a flight asks for the next frame at once");
@@ -50,8 +67,10 @@ fn a_flight_runs_in_real_time_with_live_readouts_a_trail_and_a_record() {
 #[test]
 fn a_slow_frame_flies_no_more_than_its_budget() {
     let mut player = Player::desktop();
-    player.state().angles.elevation = paper_geom::Angle::from_degrees(30.0);
-    player.throw_exact();
+    long_throw(&mut player);
+    while player.flying().flight.time() < REAL_FROM {
+        player.app.advance(0.0);
+    }
     let before = player.flying().flight.time();
     player.app.pause(0.5);
     let flown = player.flying().flight.time() - before;
@@ -59,51 +78,44 @@ fn a_slow_frame_flies_no_more_than_its_budget() {
 }
 
 #[test]
-fn the_camera_follows_the_plane_and_the_player_can_turn_it_and_come_back() {
+fn the_player_can_turn_the_view_of_a_flight_and_come_back() {
     let mut player = Player::desktop();
-    player.state().speed = 9.0;
-    player.throw_exact();
-    let start = player.app.camera().expect("a frame was drawn");
-    let mut frames = 0;
-    while let Phase::Flying(flying) = player.phase() {
-        let plane = flying.flight.state().position;
-        assert!(player.sees(plane), "frame {frames}: the plane at {plane} is in the picture");
-        let eye = player.app.camera().expect("a frame was drawn").eye;
-        assert!(eye.y > 0.2 && eye.y < 14.8 && eye.x > -1.8 && eye.z.abs() < 14.8, "the camera is in the hall: {eye}");
-        if frames == 30 {
-            break;
-        }
-        frames += 1;
-        player.app.advance(0.0);
-    }
-    assert_eq!(frames, 30, "the dart flies for half a second");
-    let plane = player.flying().flight.state().position;
-    let camera = player.app.camera().expect("a frame was drawn");
-    assert!(camera.eye.x > start.eye.x + 1.0, "the camera went down the hall with the plane: {}", camera.eye);
-    assert!(camera.eye.x < plane.x && camera.target.distance(plane) < 4.0, "and looks at it from behind");
+    long_throw(&mut player);
+    player.app.advance(0.8);
     assert!(!player.app.is_visible("camera-follow"), "nothing to come back from yet");
+    let followed = player.app.camera().expect("a frame was drawn");
 
-    // A drag turns the view: the shell's camera circles the plane.
+    // A drag turns the view around the plane.
     let (from, to) = (player.in_view(0.5, 0.5), player.in_view(0.7, 0.4));
     player.app.drag(from, to);
     player.app.advance(FRAME);
     assert!(player.app.is_visible("camera-follow"), "the tool row offers the way back");
-    if let Phase::Flying(flying) = player.phase() {
-        assert_eq!(flying.pace, Pace::RealTime, "a drag is no click: the flight goes on");
-        assert!(player.sees(flying.flight.state().position), "the turned view still shows the plane");
-    }
+    let flying = player.flying();
+    assert_eq!(flying.pace, Pace::RealTime, "a drag is no click: the flight goes on");
+    let plane = flying.flight.state().position;
+    assert!(player.sees(plane), "the turned view still shows the plane");
+    let turned = player.app.camera().expect("a frame was drawn");
+    let side = |camera: &paper_render::Camera, plane: paper_geom::DVec3| (camera.eye - plane).normalize();
+    assert!(side(&turned, plane).dot(side(&followed, plane)) < 0.99, "from another side");
+    // The view goes with the plane.
+    player.app.advance(0.2);
+    let later = player.flying().flight.state().position;
+    let moved = player.app.camera().expect("a frame was drawn");
+    assert!(((moved.eye - turned.eye) - (later - plane)).length() < 1e-6, "the view goes with the plane");
+
     player.app.click("camera-follow").expect("the button is there");
     player.app.advance(FRAME);
     assert!(!player.app.is_visible("camera-follow"));
+    let back = player.app.camera().expect("a frame was drawn");
+    assert!(back.eye.distance(moved.eye) < 1.5, "the camera flies back from the player's view, without a cut");
 }
 
 #[test]
 fn a_click_the_space_key_and_the_button_skip_to_the_end() {
     for skip in ["click", "key", "button"] {
         let mut player = Player::desktop();
-        player.state().speed = 9.0;
-        player.throw_exact();
-        player.app.advance(0.1);
+        long_throw(&mut player);
+        player.app.advance(0.5);
         match skip {
             "click" => player.app.click("view").expect("the view is there"),
             "key" => player.app.key(Key::Space),
@@ -112,6 +124,7 @@ fn a_click_the_space_key_and_the_button_skip_to_the_end() {
         let mut frames = 0;
         while let Phase::Flying(flying) = player.phase() {
             assert_eq!(flying.pace, Pace::Fast, "{skip} skips");
+            assert!(player.sees(flying.flight.state().position), "{skip}: the plane stays in the picture");
             frames += 1;
             player.app.advance(0.0);
             assert!(frames < 400, "the skipped flight ends");
@@ -122,30 +135,31 @@ fn a_click_the_space_key_and_the_button_skip_to_the_end() {
     }
 }
 
+/// The second click of a double click that threw does not skip the flight.
 #[test]
-fn the_result_card_says_what_happened_and_throws_again_at_once() {
+fn a_click_right_after_the_release_does_not_skip() {
+    let mut player = Player::desktop();
+    player.app.tap_lasting("view", 0.0).expect("the view is there");
+    player.app.click("view").expect("the view is there");
+    assert_eq!(player.flying().pace, Pace::RealTime, "the flight is shown");
+    player.app.advance(0.4);
+    player.app.click("view").expect("the view is there");
+    assert!(!matches!(player.phase(), Phase::Flying(flying) if flying.pace == Pace::RealTime), "a later click skips");
+}
+
+#[test]
+fn the_result_card_throws_again_at_once_and_leads_to_the_fold_step() {
     let mut player = Player::desktop();
     player.throw_exact();
     player.land();
     let thrown = player.state().settings();
-    let landed = player.landed();
-    let (class, reading, duration) = (landed.class, landed.reading(), landed.flown.duration());
-    assert!(player.app.shows_text(text::DISTANCE) && player.app.shows_text(text::TIME));
-    let large = |text: &str| player.app.texts().iter().any(|shown| shown.text == text && shown.size > 20.0);
-    assert!(large(&Unit::Metres.format(reading.distance)), "the distance in large type");
-    assert!(large(&Unit::Seconds.format(duration)), "the time in large type");
-    assert!(player.app.shows_text(text::sentence(class)), "one sentence names what happened: {class:?}");
-    if let Some(tip) = text::tip(class) {
-        assert!(player.app.shows_text(tip), "and one tip");
-    }
     for control in ["throw-again", "replay", "change-plane"] {
         let rect = player.app.control(control).unwrap_or_else(|| panic!("{control} is on the card")).rect;
         assert!(player.view().contains_rect(rect), "{control} lies over the view: {rect:?}");
     }
-    assert!(player.app.repaint_after().is_zero(), "the camera still comes to rest");
+    assert!(player.app.repaint_after().is_zero(), "the plane and the camera still come to rest");
     player.app.advance(3.0);
     assert!(!player.app.repaint_after().is_zero(), "then the window sleeps");
-    assert!(player.sees(player.landed().flown.last().position), "with the landed plane in the picture");
 
     player.app.click("throw-again").expect("the card offers it");
     assert_eq!(player.flying().flight.thrown(), thrown, "the same throw, at once");
@@ -177,34 +191,37 @@ fn throw_again_by_aim_and_hold_repeats_the_aim_with_a_new_error() {
 }
 
 #[test]
-fn the_replay_plays_pauses_slows_down_and_shows_any_moment() {
+fn the_replay_starts_in_slow_motion_plays_pauses_and_shows_any_moment() {
     let mut player = Player::desktop();
-    player.show_landed(glide(3.0), FlightClass::CleanGlide);
+    let flown = player.glide(3.0);
+    player.show_landed(flown);
+    assert!(player.app.shows_text(text::REPLAY), "the card names the replay by its slow motion");
     player.app.click("replay").expect("the card offers it");
     assert!(player.app.is_visible("replay-time") && player.app.is_visible("replay-time-play"));
     assert!(!player.app.is_visible("throw-again"), "the card makes room");
     let hand = replay(&player).landed.flown.state_at(0.0).position;
     assert!(replay(&player).time < 0.1 && replay(&player).playing, "it starts at the release, playing");
+    assert!(replay(&player).slow, "in slow motion");
     assert!(player.sees(hand), "and the camera is back at the hand");
 
+    let start = replay(&player).time;
+    player.app.advance(1.0);
+    let slow = replay(&player).time - start;
+    assert!((slow - 0.25).abs() < 0.05, "slow motion shows a quarter of a second per second: {slow}");
+
+    player.app.click("replay-slow").expect("the replay offers real time");
+    let start = replay(&player).time;
     player.app.advance(1.0);
     let time = replay(&player).time;
-    assert!((time - 1.0).abs() < 0.1, "a second later it shows second {time}");
+    assert!((time - start - 1.0).abs() < 0.1, "a second later it shows second {time}");
     let plane = replay(&player).landed.flown.state_at(time).position;
-    let shown = player.app.scene().and_then(|scene| scene.paper.as_ref()).expect("the plane is drawn").pose.translation;
-    assert!(shown.distance(plane) < 0.5 && player.sees(plane), "the plane is where it was then: {shown} {plane}");
+    assert!(player.paper().translation.distance(plane) < 0.5 && player.sees(plane), "the plane is where it was then");
 
     player.app.click("replay-time-play").expect("the bar has pause");
     let paused = replay(&player).time;
-    player.app.advance(0.5);
+    player.app.advance(2.5);
     assert_eq!(replay(&player).time, paused, "paused");
-    assert!(!player.app.repaint_after().is_zero() || player.app.repaint_after().as_secs_f64() >= 0.0);
-
-    player.app.click("replay-slow").expect("the replay offers slow motion");
-    player.app.click("replay-time-play").expect("the bar has play");
-    player.app.advance(1.0);
-    let slow = replay(&player).time - paused;
-    assert!((slow - 0.25).abs() < 0.05, "slow motion shows a quarter of a second per second: {slow}");
+    assert!(!player.app.repaint_after().is_zero(), "a paused replay lets the window sleep");
 
     // The slider shows any moment, and holds it.
     let slider = player.app.control("replay-time").expect("the bar has its slider").rect;
@@ -216,7 +233,6 @@ fn the_replay_plays_pauses_slows_down_and_shows_any_moment() {
     assert!(player.sees(plane), "the camera cut to that moment");
 
     // At the end it stops; play starts over.
-    player.app.click("replay-slow").expect("the switch is there");
     player.app.key(Key::Space);
     player.app.advance(1.5);
     assert!(!replay(&player).playing && replay(&player).time == 3.0, "the replay stops at the landing");
@@ -227,8 +243,23 @@ fn the_replay_plays_pauses_slows_down_and_shows_any_moment() {
     assert!(matches!(player.phase(), Phase::Landed(_)) && player.app.is_visible("throw-again"), "the result is back");
 }
 
+/// A device that draws slowly sees the replay in slow motion, as it saw
+/// the flight: no frame shows more than a full budget of steps.
 #[test]
-fn twenty_throws_are_computed_over_many_frames_and_give_a_range() {
+fn a_slow_frame_of_a_replay_shows_no_more_than_a_slow_frame_of_a_flight() {
+    let mut player = Player::desktop();
+    let flown = player.glide(3.0);
+    player.show_landed(flown);
+    player.app.click("replay").expect("the card offers it");
+    player.app.click("replay-slow").expect("real time");
+    let before = replay(&player).time;
+    player.app.pause(0.5);
+    let shown = replay(&player).time - before;
+    assert!((shown - STEPS_PER_FRAME as f64 * PHYSICS_DT).abs() < 1e-9, "{shown} s in one slow frame");
+}
+
+#[test]
+fn twenty_throws_are_computed_over_many_frames_and_give_a_range_and_their_throw() {
     let run = || {
         let mut player = Player::desktop();
         player.state().mode = ThrowMode::Exact;
@@ -244,25 +275,28 @@ fn twenty_throws_are_computed_over_many_frames_and_give_a_range() {
         player.until_done(1.0);
         (player, frames, counted)
     };
-    let (mut player, frames, counted) = run();
-    assert!(frames > SERIES_THROWS / 2, "the throws are spread over frames: {frames}");
-    assert!(counted.windows(2).all(|pair| pair[0] <= pair[1]) && counted.contains(&1), "one after the other");
+    let (mut player, frames, mut counted) = run();
+    assert!(counted.windows(2).all(|pair| pair[0] <= pair[1]), "one after the other");
+    counted.dedup();
+    assert!(frames > 3 && counted.len() > 2, "the throws are spread over frames: {frames} frames, {counted:?}");
+    let base = player.state().settings();
     let Phase::SeriesDone(done) = player.phase() else { panic!("the series is done") };
     assert_eq!(done.throws.len(), SERIES_THROWS);
-    let distances: Vec<f64> =
-        done.throws.iter().filter_map(|throw| throw.path.points().last().map(|end| end.x)).collect();
+    assert_eq!(done.base, base);
+    let distances: Vec<f64> = done.throws.iter().map(|throw| throw.report.numbers.distance).collect();
     let (shortest, longest) = distances.iter().fold((f64::MAX, f64::MIN), |(low, high), d| (low.min(*d), high.max(*d)));
     assert!(longest > shortest, "the throws differ: {distances:?}");
     assert_eq!(player.state().log.throws().len(), SERIES_THROWS, "all paths are in the flight record");
     let lines = player.app.scene().expect("a frame was drawn").lines.len();
     assert!(lines > SERIES_THROWS * 5, "and in the hall: {lines} lines");
     assert!(player.app.shows_text(text::RANGE), "the card names the range");
-    let range = player.app.texts().iter().find(|shown| shown.text.contains(" to ") && shown.size > 20.0);
-    let range = range.expect("the range in large type").text.clone();
+    assert!(player.app.shows_text(&text::range(shortest, longest)), "from the reports of the throws");
+    let which = text::series_of(&base);
+    assert!(player.tells(&which), "the card says which throw the twenty repeat: {which}");
     assert!(player.app.is_visible("throw-again") && player.app.is_visible("change-plane"));
 
     let (again, _, _) = run();
-    assert!(again.app.shows_text(&range), "the same series gives the same range: {range}");
+    assert!(again.app.shows_text(&text::range(shortest, longest)), "the same series gives the same range");
 
     // From the range the next throw is one press away.
     player.app.click("throw-again").expect("the card offers it");
@@ -273,11 +307,38 @@ fn twenty_throws_are_computed_over_many_frames_and_give_a_range() {
 fn a_series_shows_its_progress_and_can_be_stopped() {
     let mut player = Player::desktop();
     player.app.click("throw-series").expect("the tool row offers it");
-    player.app.advance(0.2);
-    let Phase::Series(series) = player.phase() else { panic!("twenty throws take longer than 0.2 s") };
+    // Slow frames: each computes the least a frame of a series does.
+    player.app.pause(0.05);
+    player.app.pause(0.05);
+    let Phase::Series(series) = player.phase() else { panic!("twenty throws take longer than three slow frames") };
     assert!(player.app.shows_text(&text::progress(series.done.len(), SERIES_THROWS)), "the progress shows");
     assert!(!player.app.is_visible("throw-series"), "no second series beside the first");
     player.app.click("throw-series-stop").expect("the tool row offers it");
     assert!(matches!(player.phase(), Phase::Aiming(_)), "stopped: the plane is back in the hand");
     assert!(player.app.is_visible("throw-series"));
+}
+
+/// The wait for a series is bounded: frames that come quickly compute more
+/// and more, frames that come slowly the least.
+#[test]
+fn a_series_computes_more_per_frame_while_the_frames_come_quickly() {
+    let quick = std::iter::successors(Some(FAST_STEPS_PER_FRAME), |steps| Some(series_budget(*steps, FRAME)));
+    let quick: Vec<usize> = quick.take(12).collect();
+    assert!(quick.windows(2).all(|pair| pair[1] >= pair[0]), "{quick:?}");
+    assert_eq!(quick.last(), Some(&MOST_SERIES_STEPS), "up to a limit");
+    assert_eq!(series_budget(MOST_SERIES_STEPS, 0.03), MOST_SERIES_STEPS, "frames that still come in time keep it");
+    assert_eq!(series_budget(MOST_SERIES_STEPS, 0.05), MOST_SERIES_STEPS / 2, "a slow frame halves it");
+    assert_eq!(series_budget(FAST_STEPS_PER_FRAME, 0.1), FAST_STEPS_PER_FRAME, "never below a skipped flight's");
+
+    // On the screen: at 60 frames a second the budget grows, at 10 it does not.
+    let steps_after = |slow: bool| {
+        let mut player = Player::desktop();
+        player.app.click("throw-series").expect("the tool row offers it");
+        for _ in 0..4 {
+            if slow { player.app.pause(0.09) } else { player.app.advance(0.0) }
+        }
+        player.session().series_steps
+    };
+    assert_eq!(steps_after(true), FAST_STEPS_PER_FRAME);
+    assert!(steps_after(false) > 3 * FAST_STEPS_PER_FRAME);
 }

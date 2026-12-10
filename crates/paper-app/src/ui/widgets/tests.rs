@@ -205,6 +205,320 @@ fn a_gauge_shows_its_value_its_limit_and_turns_red_beyond_it() {
     assert_eq!(share, 1.0, "a value off the scale fills the rail and no more");
 }
 
+/// The fills of a frame in the highlighter's colour that are as high as a
+/// tick: the band of a scale lying across.
+fn bands_across(bench: &Bench) -> Vec<Rect> {
+    let band = |fill: &RectShape| fill.fill == theme::MARKER && (fill.rect.height() - theme::GAUGE_TICK).abs() < 0.01;
+    bench.fills().into_iter().filter(band).map(|fill| fill.rect).collect()
+}
+
+#[test]
+fn a_number_slider_has_a_field_for_the_exact_number_a_band_and_named_marks() {
+    let mut bench = Bench::new(true);
+    let (value, changes) = (Cell::new(6.0), Cell::new(0));
+    let scale = Scale { band: Some(4.0..=9.0), marks: &[(3.0, "stall"), (12.0, "too fast")] };
+    let build = |ui: &mut Ui| {
+        let mut now = value.get();
+        let id = TestId::new("speed");
+        let response = number_slider(ui, id, "Speed", &mut now, 1.0..=15.0, Unit::MetresPerSecond, &scale);
+        value.set(now);
+        changes.set(changes.get() + usize::from(response.changed()));
+    };
+    bench.show(build);
+    let (field, slider) = (bench.rect("speed-number"), bench.rect("speed"));
+    assert!(field.height() >= 44.0 && field.width() >= 44.0, "a finger reaches the number field: {field:?}");
+    // Egui sets the number and its unit as two pieces of text.
+    let (number, unit) = (bench.text("6.0"), bench.text(" m/s"));
+    assert!(field.contains(number.pos) && field.contains(unit.pos), "the field shows the value with its unit");
+    assert!(unit.pos.x > number.pos.x);
+    assert!(field.bottom() <= slider.top() + 0.5 && field.right() <= Bench::area().right() + 0.5);
+    assert_eq!(bench.text("Speed").colour, theme::PENCIL);
+
+    // The band lies where the slider puts those values: a click on its
+    // ends sets them.
+    let [band] = bands_across(&bench)[..] else { panic!("one band, not {:?}", bands_across(&bench)) };
+    assert!(slider.contains_rect(band.shrink(0.5)), "the band lies on the slider: {band:?} on {slider:?}");
+    bench.click_at(Pos2::new(band.left(), slider.center().y), build);
+    assert!((value.get() - 4.0).abs() < 0.05, "the band begins at 4: {}", value.get());
+    assert!(changes.get() >= 1, "the response says that the value changed");
+    bench.click_at(Pos2::new(band.right(), slider.center().y), build);
+    assert!((value.get() - 9.0).abs() < 0.05, "the band ends at 9: {}", value.get());
+
+    // The names of the marks stand below the slider, in the order of their values.
+    let (stall, fast) = (bench.text("stall"), bench.text("too fast"));
+    assert_eq!((stall.size, stall.colour), (theme::TEXT_SMALL, theme::PENCIL));
+    assert!(stall.pos.y >= slider.bottom() - 0.5 && stall.pos.x < band.left() && fast.pos.x > band.right());
+
+    // Without a scale it is a slider with a number field, and no higher.
+    let mut plain = Bench::new(true);
+    plain.show(|ui| {
+        let id = TestId::new("speed");
+        number_slider(ui, id, "Speed", &mut 6.0, 1.0..=15.0, Unit::MetresPerSecond, &Scale::default());
+        list_row(ui, TestId::new("below"), 1, "Below", false);
+    });
+    assert!(bands_across(&plain).is_empty());
+    assert!((plain.rect("below").top() - plain.rect("speed").bottom()).abs() <= 8.0, "nothing below a plain slider");
+}
+
+#[test]
+fn a_scale_gauge_shows_a_band_and_every_named_mark_and_turns_red_outside_the_band() {
+    let scale = Scale { band: Some(6.0..=12.0), marks: &[(15.0, "stall"), (9.0, "best glide"), (9.5, "trim")] };
+    let shown = |value: f64| {
+        let mut bench = Bench::new(false);
+        bench.show(|ui| {
+            scale_gauge(ui, "Angle of attack", value, 0.0..=30.0, Unit::Degrees, &scale, GaugeShape::Across)
+        });
+        bench
+    };
+    let bench = shown(7.5);
+    let bars: Vec<RectShape> =
+        bench.fills().into_iter().filter(|fill| (fill.rect.height() - theme::GAUGE_RAIL).abs() < 0.01).collect();
+    let [rail, filled] = bars.as_slice() else { panic!("a rail and its fill, not {bars:?}") };
+    assert!((filled.rect.width() / rail.rect.width() - 0.25).abs() < 1e-4, "7.5 of 30 fills a quarter");
+    assert_eq!(filled.fill, theme::VALLEY, "inside the band");
+    let [band] = bands_across(&bench)[..] else { panic!("one band") };
+    let along = |x: f32| (x - rail.rect.left()) / rail.rect.width();
+    assert!((along(band.left()) - 0.2).abs() < 1e-3 && (along(band.right()) - 0.4).abs() < 1e-3, "{band:?}");
+    assert_eq!(bench.text(&Unit::Degrees.format(7.5)).family, FontFamily::Monospace, "the value runs");
+
+    // Every mark has its name; two that are close stand in two rows.
+    let (stall, glide, trim) = (bench.text("stall"), bench.text("best glide"), bench.text("trim"));
+    assert!((along(stall.pos.x) - 0.5).abs() < 0.1, "a name stands under its tick: {stall:?}");
+    assert!(glide.pos.y >= rail.rect.bottom() && (trim.pos.y - glide.pos.y).abs() > theme::TEXT_SMALL - 1.0);
+    for name in [&stall, &glide, &trim] {
+        assert!(name.pos.x >= rail.rect.left() - 0.5 && name.pos.x < rail.rect.right(), "{name:?}");
+    }
+
+    let colour = |value: f64| {
+        let fills = shown(value).fills();
+        let filled = fills.iter().filter(|fill| (fill.rect.height() - theme::GAUGE_RAIL).abs() < 0.01).nth(1);
+        filled.expect("a fill").fill
+    };
+    assert_eq!(colour(20.0), theme::MOUNTAIN, "above the band");
+    assert_eq!(colour(2.0), theme::MOUNTAIN, "below the band");
+    let mut plain = Bench::new(false);
+    plain.show(|ui| scale_gauge(ui, "Speed", 99.0, 0.0..=30.0, Unit::Metres, &Scale::default(), GaugeShape::Across));
+    assert!(bands_across(&plain).is_empty());
+    assert!(plain.fills().iter().all(|fill| fill.fill != theme::MOUNTAIN), "without a band nothing is a problem");
+}
+
+#[test]
+fn a_scale_gauge_stands_upright() {
+    let mut bench = Bench::new(false);
+    let scale = Scale { band: Some(1.0..=2.0), marks: &[(2.0, "release"), (0.0, "floor")] };
+    bench.show(|ui| {
+        scale_gauge(ui, "Height", 1.0, 0.0..=4.0, Unit::Metres, &scale, GaugeShape::Upright { height: 200.0 });
+        list_row(ui, TestId::new("below"), 1, "Below", false);
+    });
+    let bars: Vec<RectShape> =
+        bench.fills().into_iter().filter(|fill| (fill.rect.width() - theme::GAUGE_RAIL).abs() < 0.01).collect();
+    let [rail, filled] = bars.as_slice() else { panic!("a rail and its fill, not {bars:?}") };
+    assert!(rail.rect.height() > 180.0 && rail.rect.height() <= 200.0, "the rail stands: {:?}", rail.rect);
+    assert_eq!(filled.rect.bottom(), rail.rect.bottom(), "the bar grows from the bottom");
+    assert!((filled.rect.height() / rail.rect.height() - 0.25).abs() < 1e-3, "1 of 4 fills a quarter");
+    assert_eq!(filled.fill, theme::VALLEY, "the ends of the band belong to it");
+    let band = bench.fills().into_iter().find(|fill| fill.fill == theme::MARKER).expect("the band").rect;
+    assert!(
+        (band.width() - theme::GAUGE_TICK).abs() < 0.01 && (band.height() / rail.rect.height() - 0.25).abs() < 1e-3
+    );
+    assert!((band.bottom() - filled.rect.top()).abs() < 0.01, "the band begins at 1, where the bar ends");
+    let (release, floor) = (bench.text("release"), bench.text("floor"));
+    assert!(release.pos.x > rail.rect.right() && floor.pos.x > rail.rect.right(), "names stand right of the rail");
+    assert!(release.pos.y < floor.pos.y, "the higher value stands higher");
+    assert!(bench.rect("below").top() >= rail.rect.bottom(), "the gauge takes its height");
+}
+
+#[test]
+fn a_plane_card_shows_readouts_in_a_row_and_a_problem_in_red() {
+    let shown = |card: PlaneCard<'_>| {
+        let mut bench = Bench::new(false);
+        bench.show(|ui| {
+            plane_card_with(ui, TestId::new("plane-dart"), PictureState::Pending, &card);
+        });
+        bench
+    };
+    let plain =
+        PlaneCard { kind: Some("Dart"), description: Some("Fast and far."), ..PlaneCard::named("Classic dart") };
+    let readouts = [("Best distance", "12.4 m"), ("Time aloft", "3.1 s")];
+    let (without, with) = (shown(plain), shown(PlaneCard { readouts: &readouts, ..plain }));
+    assert_eq!(without.text("Fast and far.").colour, theme::PENCIL);
+    let card = with.rect("plane-dart");
+    assert!(card.height() > without.rect("plane-dart").height() + theme::TEXT_BODY, "the readouts take a row");
+    let (value, label) = (with.text("12.4 m"), with.text("Best distance"));
+    assert_eq!((value.family.clone(), value.colour), (theme::bold(), theme::INK));
+    assert_eq!((label.size, label.colour), (theme::TEXT_SMALL, theme::PENCIL));
+    assert!(
+        value.pos.y > with.text("Fast and far.").pos.y && label.pos.y > value.pos.y,
+        "value over label, below the text"
+    );
+    let second = with.text("3.1 s");
+    assert!((second.pos.y - value.pos.y).abs() < 0.5 && second.pos.x > value.pos.x + 40.0, "side by side");
+    assert!(card.contains(with.text("Time aloft").pos));
+
+    let broken = shown(PlaneCard { description: Some("Step 3 cannot be folded."), tone: Tone::Problem, ..plain });
+    assert_eq!(broken.text("Step 3 cannot be folded.").colour, theme::MOUNTAIN);
+    assert_eq!(broken.text("Dart").colour, theme::PENCIL, "the kind stays quiet");
+}
+
+#[test]
+fn a_picture_is_as_large_as_asked_has_a_caption_and_senses_the_pointer() {
+    let mut bench = Bench::new(false);
+    let mut clicks = 0;
+    let ready = PictureState::Ready(Picture { texture: egui::TextureId::User(7), size: Vec2::new(300.0, 180.0) });
+    bench.click("large", |ui| {
+        let size = Vec2::new(300.0, 180.0);
+        let response = picture(ui, TestId::new("large"), ready, size, "Picture of the plane", Some("Drag to turn."));
+        clicks += usize::from(response.clicked());
+    });
+    assert_eq!(clicks, 1, "the caller gives a click its meaning");
+    let rect = bench.rect("large");
+    assert_eq!(rect.size(), Vec2::new(300.0, 180.0));
+    assert_eq!(bench.registry.pictures(), [rect], "the picture fills its place");
+    let caption = bench.text("Drag to turn.");
+    assert!(caption.pos.y >= rect.bottom() && caption.colour == theme::PENCIL, "the caption stands below: {caption:?}");
+
+    let mut bench = Bench::new(false);
+    bench.show(|ui| {
+        picture(ui, TestId::new("large"), PictureState::Pending, Vec2::new(300.0, 180.0), "Picture", None);
+    });
+    assert!(bench.registry.pictures().is_empty(), "a picture not rendered yet is paper");
+    assert_eq!(bench.rect("large").size(), Vec2::new(300.0, 180.0), "and keeps its place");
+}
+
+#[test]
+fn an_overlay_is_as_wide_as_the_caller_says_where_there_is_room() {
+    let surface = |view: Rect, width: f32| {
+        let mut bench = Bench::new(false);
+        bench.show(|ui| overlay_of_width(ui, "card", view, Align2::RIGHT_CENTER, width, |ui| paragraph(ui, "Height")));
+        let [card] = bench.registry.surfaces() else { panic!("one surface") };
+        *card
+    };
+    let view = Rect::from_min_size(Pos2::new(20.0, 100.0), Vec2::new(360.0, 400.0));
+    let narrow = surface(view, 96.0);
+    assert!((narrow.width() - (96.0 + 2.0 * theme::SPACE_3)).abs() < 1.0, "96 points of content: {narrow:?}");
+    assert!(view.contains_rect(narrow) && narrow.right() > view.right() - 2.0 * theme::SPACE_4);
+    let wide = surface(view, 5000.0);
+    assert!(view.contains_rect(wide), "no wider than its view: {wide:?}");
+}
+
+#[test]
+fn a_segmented_control_shows_the_choice_and_a_click_changes_it() {
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Kind {
+        Valley,
+        Mountain,
+        Crease,
+    }
+    let options = [(Kind::Valley, "Valley"), (Kind::Mountain, "Mountain"), (Kind::Crease, "Crease")];
+    let kind = Cell::new(Kind::Valley);
+    let changed = Cell::new(0);
+    let mut build = |ui: &mut Ui| {
+        let mut current = kind.get();
+        if segmented(ui, TestId::new("kind"), &options, &mut current).changed() {
+            changed.set(changed.get() + 1);
+        }
+        kind.set(current);
+    };
+    let mut bench = Bench::new(false);
+    bench.show(&mut build);
+    let cells: Vec<Rect> = (0..3).map(|index| bench.rect(&format!("kind-{index}"))).collect();
+    assert!(cells[0].right() == cells[1].left() && cells[1].right() == cells[2].left(), "joined cells: {cells:?}");
+    assert_eq!(bench.text("Valley").family, theme::bold(), "the choice is bold on ink");
+    assert_eq!(bench.text("Valley").colour, theme::PAPER);
+    assert_eq!(bench.text("Mountain").colour, theme::INK);
+
+    bench.click_at(cells[1].center(), &mut build);
+    assert_eq!((kind.get(), changed.get()), (Kind::Mountain, 1));
+    assert_eq!(bench.text("Mountain").colour, theme::PAPER);
+    assert_eq!(bench.rect("kind-1"), cells[1], "no cell moves when the choice does");
+    // A click on the choice itself changes nothing.
+    bench.click_at(cells[1].center(), &mut build);
+    assert_eq!(changed.get(), 1);
+
+    // On a touch screen every cell is high enough for a finger.
+    let mut touch = Bench::new(true);
+    touch.show(&mut build);
+    assert!(touch.rect("kind-0").height() >= 44.0);
+}
+
+#[test]
+fn a_choice_list_ticks_the_choice_in_force() {
+    let view = Bench::area();
+    let ticks = |selected: Option<usize>| {
+        let mut bench = Bench::new(false);
+        bench.show(|ui| {
+            choice_list_with(ui, "flaps", view.center(), "Which flaps move", &["1 flap", "2 flaps"], selected);
+        });
+        bench.texts().iter().filter(|text| text.text == text::TICK).map(|tick| tick.pos.y).collect::<Vec<f32>>()
+    };
+    assert!(ticks(None).is_empty(), "nothing is ticked until something is chosen");
+    let [tick] = ticks(Some(1))[..] else { panic!("one tick") };
+    let mut bench = Bench::new(false);
+    bench.show(|ui| {
+        choice_list_with(ui, "flaps", view.center(), "Which flaps move", &["1 flap", "2 flaps"], Some(1));
+    });
+    assert!(bench.rect("flaps-1").y_range().contains(tick), "the tick stands in the second row");
+}
+
+/// An overlay is invisible in the first frame egui sees it. A busy note is
+/// for the one frame before the program is busy, so it must show in that.
+#[test]
+fn a_busy_note_shows_in_the_first_frame_it_is_asked_for() {
+    let view = Rect::from_min_size(Pos2::new(20.0, 100.0), Vec2::new(360.0, 400.0));
+    let mut bench = Bench::new(false);
+    bench.frame(&mut |ui| busy_note(ui, "busy", view, "One moment: getting the plane ready to fly."));
+    let texts = dump::texts(&bench.shapes);
+    let [text] = texts.as_slice() else { panic!("one text in the first frame: {texts:?}") };
+    assert_eq!(text.text, "One moment: getting the plane ready to fly.");
+    assert_eq!(text.colour, theme::INK);
+    let [card] = bench.registry.surfaces() else { panic!("one surface") };
+    assert!(view.contains_rect(*card) && card.contains(text.pos), "the text on its card in the view: {card:?}");
+    assert!((card.center().x - view.center().x).abs() < 1.0 && (card.center().y - view.center().y).abs() < 1.0);
+
+    // In a narrow place the text wraps and the card stays inside.
+    let narrow = Rect::from_min_size(Pos2::new(20.0, 100.0), Vec2::new(160.0, 400.0));
+    bench.frame(&mut |ui| busy_note(ui, "busy", narrow, "One moment: getting the plane ready to fly."));
+    let [card] = bench.registry.surfaces() else { panic!("one surface") };
+    assert!(narrow.contains_rect(*card), "{card:?}");
+}
+
+/// On a phone the scroll bar lay on the right edge of the content, over
+/// the last digits of values that end there.
+#[test]
+fn the_scroll_bar_of_a_panel_stands_beside_its_content() {
+    let mut bench = Bench::new(true);
+    let body = Rect::from_min_size(Bench::area().min, Vec2::new(200.0, 120.0));
+    let build = |ui: &mut Ui| {
+        panel_body(ui, "body", body, |ui| {
+            secondary_button(ui, TestId::new("wide"), "As wide as the panel", true);
+            for _ in 0..12 {
+                number_readout(ui, "Mass", "4.9 g");
+            }
+        });
+    };
+    // The bar shows while the pointer is on the panel.
+    bench.events.push(Event::PointerMoved(body.center()));
+    for _ in 0..30 {
+        bench.frame(&mut { build });
+    }
+    assert_eq!(bench.rect("wide").x_range(), body.x_range(), "the content keeps the whole width");
+    let bars: Vec<Rect> = bench
+        .fills()
+        .into_iter()
+        .map(|fill| fill.rect)
+        .filter(|rect| rect.width() <= theme::SCROLL_BAR_GUTTER + 0.5 && rect.height() > 20.0)
+        .collect();
+    assert!(!bars.is_empty(), "the panel scrolls, so it shows its bar");
+    for bar in bars {
+        assert!(
+            bar.left() >= body.right() - 0.01,
+            "the bar at {bar:?} lies on the content, which ends at {}",
+            body.right()
+        );
+        assert!(bar.right() <= body.right() + theme::SCROLL_BAR_GUTTER + 0.01, "{bar:?} stays in its margin");
+    }
+}
+
 #[test]
 fn a_time_slider_reports_play_and_scrubbing() {
     let mut bench = Bench::new(false);
@@ -296,6 +610,69 @@ fn a_confirm_dialog_answers_once() {
     assert!(confirm.height() >= 44.0 && cancel.width() == confirm.width());
     let [dialog] = bench.registry.surfaces() else { panic!("one surface") };
     assert!(dialog.contains_rect(confirm) && dialog.contains(bench.text("Discard the later steps?").pos));
+}
+
+/// Escape closed the question and also reached the screen behind it, and
+/// Enter did nothing. The question owns both keys.
+#[test]
+fn a_confirm_dialog_owns_enter_and_escape() {
+    let press = |key: egui::Key| {
+        let mut bench = Bench::new(false);
+        let answers = std::cell::RefCell::new(Vec::new());
+        let seen_behind = Cell::new(false);
+        let mut build = |ui: &mut Ui| {
+            answers.borrow_mut().extend(confirm_dialog(ui, "discard", "Discard the later steps?", "Discard", "Keep"));
+            // The screen reads its keys after the dialog.
+            if ui.input(|input| input.key_pressed(key)) {
+                seen_behind.set(true);
+            }
+        };
+        bench.show(&mut build);
+        for pressed in [true, false] {
+            bench.events.push(Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            });
+            bench.frame(&mut build);
+        }
+        (answers.into_inner(), seen_behind.get())
+    };
+    assert_eq!(press(egui::Key::Enter), (vec![Answer::Confirm], false), "Enter confirms and goes no further");
+    assert_eq!(press(egui::Key::Escape), (vec![Answer::Cancel], false), "Escape cancels and goes no further");
+}
+
+#[test]
+fn the_time_slider_says_where_its_slider_is_and_a_close_icon_is_two_strokes() {
+    let mut bench = Bench::new(false);
+    let rect = Rect::from_min_size(Bench::area().min, Vec2::new(360.0, 32.0));
+    let found = Cell::new(Rect::NOTHING);
+    bench.show(|ui| {
+        let mut time = 1.0;
+        found.set(time_slider(ui, "replay", rect, false, &mut time, 5.0).slider);
+    });
+    assert_eq!(found.get(), bench.rect("replay"), "the slider's own rectangle");
+    assert!(rect.contains_rect(found.get()) && found.get().width() > 100.0);
+
+    let mut bench = Bench::new(false);
+    bench.show(|ui| {
+        icon_button(ui, TestId::new("close"), Icon::Close, "Close", true);
+    });
+    let button = bench.rect("close");
+    let strokes: Vec<[Pos2; 2]> = bench
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Shape::LineSegment { points, .. } => Some(*points),
+            _ => None,
+        })
+        .collect();
+    let [one, other] = strokes[..] else { panic!("two strokes: {strokes:?}") };
+    let middle = |stroke: [Pos2; 2]| stroke[0] + (stroke[1] - stroke[0]) / 2.0;
+    assert!(middle(one).distance(button.center()) < 0.5 && middle(other).distance(button.center()) < 0.5);
+    assert!(button.contains(one[0]) && button.contains(other[1]), "inside the button");
 }
 
 #[test]
@@ -426,14 +803,25 @@ fn a_verdict_is_bold_and_a_problem_is_red() {
 }
 
 #[test]
-fn the_hint_line_stays_one_line() {
-    let mut bench = Bench::new(false);
-    let rect = Rect::from_min_size(Bench::area().min, Vec2::new(200.0, 24.0));
+fn the_hint_takes_the_lines_its_place_has_and_no_more() {
     let long = "Drag a corner onto another point to make the first fold of this sheet of paper.";
-    bench.show(|ui| hint_line(ui, rect, long, Tone::Problem));
-    let [hint] = bench.texts().try_into().expect("one piece of text");
-    assert_eq!(hint.colour, theme::MOUNTAIN);
-    assert!(hint.text.ends_with('…') && hint.text.len() < long.len(), "{:?}", hint.text);
+    let shown = |size: Vec2| {
+        let mut bench = Bench::new(false);
+        let rect = Rect::from_min_size(Bench::area().min, size);
+        bench.show(|ui| hint_line(ui, rect, long, Tone::Problem));
+        let [hint] = bench.texts().try_into().expect("one piece of text");
+        assert_eq!(hint.colour, theme::MOUNTAIN);
+        hint.text
+    };
+    // The wide layout's one line.
+    let one = shown(Vec2::new(200.0, theme::HINT_HEIGHT));
+    assert!(one.ends_with('…') && one.len() < long.len() / 2, "{one:?}");
+    // The narrow layout's two lines hold about twice as much.
+    let two = shown(Vec2::new(200.0, theme::HINT_HEIGHT_NARROW));
+    assert!(two.len() > one.len() + 10 && two.ends_with('…'), "{two:?}");
+    // And a hint that fits in two lines is whole.
+    let whole = shown(Vec2::new(300.0, theme::HINT_HEIGHT_NARROW));
+    assert_eq!(whole.replace('\n', " ").split_whitespace().collect::<Vec<_>>().join(" "), long);
 }
 
 #[test]

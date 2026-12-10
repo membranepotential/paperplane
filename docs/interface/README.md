@@ -187,8 +187,8 @@ There are two ways to throw. Both produce the same throw settings (`ThrowParams`
   - Keyboard: hold Space to charge with the last aim, release to throw. Arrow keys move the aim.
 - **Exact.** Sliders with number fields for speed, angle above the horizon, tilt of the nose against the flight direction, and bank; one filled button "Throw". This is the mode for experiments: change one value, throw again, compare. After a throw by aim and hold the fields show the values of that throw, so a good throw can be repeated or changed by a small amount.
 - In both modes a drawn arc previews the first metres of the path without air forces.
-- **Flying.** The camera follows the plane. The flight panel shows distance, time, speed and angle of attack; the angle of attack has a small gauge with the stall angle marked.
-- **Landed.** A result card shows distance and time in large type, one sentence that names what happened, and one tip. Buttons: "Throw again" (same settings, immediately), "Replay", "Change the plane".
+- **Flying.** The camera follows the plane from the lit side; the release is shown slowed down (0.3 times for 0.12 s) and eases to real time, because a throw is over quickly. The landed plane comes to rest on the floor. The flight panel shows distance, time, speed and angle of attack; the angle of attack has a small gauge with the stall angle marked.
+- **Landed.** A result card shows distance and time in large type, one sentence that names what happened, and one tip. Buttons: "Throw again" (same settings, immediately), "Slow-motion replay", "Change the plane". After a landing a drag in the view turns it; a still press, Space or "Throw again" starts the next throw.
 - **What happened.** `paper-flight` names each flight and gives one tip ([D20](../flight/README.md#d20-a-flight-report-from-the-trajectory-and-the-model)); the screen only puts both into words. The tip comes from the plane's own values (balance, the speeds it takes, whether a sideslip grows) and from the throw, so the same class can carry different tips. The classes and the sentences they start from (changed 2026-12-10: the table follows the classes of the flight report):
 
 | Class | Shown as | Tips it can carry |
@@ -197,14 +197,14 @@ There are two ways to throw. Both produce the same throw settings (`ThrowParams`
 | Dive | "Dived into the floor." | "Bend the trailing edge up a little." / "Throw it flatter." / "Throw it faster, above 6 m/s." |
 | Stall and recovery | "Stalled, then recovered." | "Move weight forward." / "Throw it slower, below 5 m/s." / "Throw it flatter." |
 | Stall and drop | "Stalled and dropped." | as above |
-| Repeated stalls | "Climbed and stalled, again and again." | as above |
-| Loop | "Looped." | as above |
-| Tumble | "Tumbled." | "Move weight forward: fold more layers into the nose." |
+| Repeated stalls | "Stalled 3 times, again and again." | as above |
+| Loop | "Looped." / "Looped twice." | as above |
+| Tumble | "Tumbled 3 times." | "Move weight forward: fold more layers into the nose." |
 | Rolled over | "Rolled over to the left." | "The two sides differ: make them alike." / "It needs more fin at the tail." / "Throw it straighter." |
-| Turned away | "Turned away to the right." | as above |
+| Turned away | "Turned away to the right." A course that went all the way around: "Spiralled down to the right." | as above |
 | Hit a wall | "Hit the wall." | by cause, as above; none when it reached the far wall |
 | Hit the ceiling | "Hit the ceiling." | "Throw it flatter." |
-| Folded up | "The wings folded in the air." | "Throw it slower." |
+| Folded up | "The paper folded up in the air." | "Throw it slower." |
 
 - **The speeds a plane takes.** Where the player sets the strength (the charge gauge, the exact slider), a band marks the speeds this plane takes and a mark shows where it starts to loop, both computed from the plane.
 
@@ -220,7 +220,7 @@ There are two ways to throw. Both produce the same throw settings (`ThrowParams`
 
 | `FoldError` | Hint line |
 |---|---|
-| `LineUndefined` | "These two points are the same. Pick two different points." |
+| `LineUndefined` | "These two points or edges are the same. Pick two different ones." |
 | `LineMissesPaper` | "This line does not cross the paper." |
 | `NoSuchFlap`, `NoFlapChosen` | "Choose a flap to fold." |
 | `WouldTear` | "This would tear the paper: the flap is joined along the marked edge." |

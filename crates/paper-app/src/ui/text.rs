@@ -19,6 +19,8 @@ pub const MENU: &str = "Menu";
 pub const ABOUT: &str = "About Paperplane";
 pub const CLOSE: &str = "Close";
 pub const DISMISS: &str = "Dismiss";
+/// Shown while the Throw step opens: the program works out how the plane flies.
+pub const ONE_MOMENT: &str = "One moment: getting the plane ready to fly.";
 pub const CREDITS: &str = "Credits";
 
 /// The program's name and version, such as "Paperplane 0.1.0".
@@ -177,7 +179,7 @@ pub fn throw_blocked(error: &BuildError) -> String {
 /// The hint line for a refused fold (D18 "Words").
 pub fn fold_error(error: &FoldError) -> &'static str {
     match error {
-        FoldError::LineUndefined => "These two points are the same. Pick two different points.",
+        FoldError::LineUndefined => "These two points or edges are the same. Pick two different ones.",
         FoldError::LineMissesPaper => "This line does not cross the paper.",
         FoldError::NoSuchFlap { .. } | FoldError::NoFlapChosen => "Choose a flap to fold.",
         FoldError::WouldTear { .. } => "This would tear the paper: the flap is joined along the marked edge.",

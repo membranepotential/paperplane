@@ -100,6 +100,9 @@ pub const VIEW_MIN_WIDTH: f32 = 360.0;
 pub const STEPS_WIDTH: f32 = 288.0;
 /// Height of the hint line.
 pub const HINT_HEIGHT: f32 = 24.0;
+/// Its height on an upright phone: room for two lines, because the window
+/// is too narrow there for most hints in one.
+pub const HINT_HEIGHT_NARROW: f32 = 40.0;
 /// The open sheet of the phone layout covers this fraction of the window.
 pub const SHEET_OPEN_FRACTION: f32 = 0.56;
 /// The grab bar on top of the sheet.
@@ -116,6 +119,11 @@ pub const ICON_STROKE: f32 = 1.5;
 /// Width of a slider in the tool row, and of the value beside it.
 pub const INLINE_SLIDER_WIDTH: f32 = 112.0;
 pub const READOUT_WIDTH: f32 = 40.0;
+/// Width of the field for the exact number above a slider.
+pub const NUMBER_FIELD_WIDTH: f32 = 72.0;
+/// The margin right of a scrolling panel's content that its scroll bar
+/// stands in, so that it never covers the content.
+pub const SCROLL_BAR_GUTTER: f32 = SPACE_2;
 /// Width of the plane menu.
 pub const MENU_WIDTH: f32 = 220.0;
 

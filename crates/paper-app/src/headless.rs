@@ -68,6 +68,8 @@ pub struct Headless {
     events: Vec<Event>,
     /// The touch that also moves egui's pointer, as egui-winit does.
     pointer_touch: Option<u64>,
+    /// Whether the window has the keyboard focus.
+    focused: bool,
     /// Insets the next frame tells egui, as a browser does when they change.
     safe_area: Option<egui::SafeAreaInsets>,
     /// Texture changes since the last rendered frame: egui sends each once.
@@ -107,6 +109,7 @@ impl Headless {
             time: 0.0,
             events: Vec::new(),
             pointer_touch: None,
+            focused: true,
             safe_area: None,
             textures: egui::TexturesDelta::default(),
             scene: None,
@@ -264,21 +267,101 @@ impl Headless {
 
     /// Presses `key` and lets it go.
     pub fn key(&mut self, key: Key) {
-        for pressed in [true, false] {
-            self.events.push(Event::Key {
-                key,
-                physical_key: None,
-                pressed,
-                repeat: false,
-                modifiers: Modifiers::NONE,
-            });
-            self.frames(1);
-        }
+        self.key_down(key);
+        self.key_up(key);
     }
 
-    pub fn mouse_move(&mut self, to: Pos2) {
+    /// `key` goes down and stays down until [`Headless::key_up`], as while
+    /// the player holds Space to charge a throw. One frame.
+    pub fn key_down(&mut self, key: Key) {
+        self.key_event(key, true);
+    }
+
+    /// `key` goes up. One frame.
+    pub fn key_up(&mut self, key: Key) {
+        self.key_event(key, false);
+    }
+
+    fn key_event(&mut self, key: Key, pressed: bool) {
+        self.events.push(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE });
+        self.frames(1);
+    }
+
+    /// The mouse goes to `to`. One frame.
+    pub fn move_to(&mut self, to: Pos2) {
         self.events.push(Event::PointerMoved(to));
         self.frames(1);
+    }
+
+    /// As [`Headless::move_to`].
+    pub fn mouse_move(&mut self, to: Pos2) {
+        self.move_to(to);
+    }
+
+    /// The mouse goes to `at` and its left button goes down and stays down
+    /// until [`Headless::release`]. One frame.
+    pub fn press(&mut self, at: Pos2) {
+        self.press_button(PointerButton::Primary, at);
+    }
+
+    /// The mouse goes to `at` and its left button goes up. One frame.
+    pub fn release(&mut self, at: Pos2) {
+        self.release_button(PointerButton::Primary, at);
+    }
+
+    /// [`Headless::press`] with another button, such as the right one.
+    pub fn press_button(&mut self, button: PointerButton, at: Pos2) {
+        self.events.push(Event::PointerMoved(at));
+        self.button_event(button, at, true);
+    }
+
+    /// [`Headless::release`] with another button.
+    pub fn release_button(&mut self, button: PointerButton, at: Pos2) {
+        self.events.push(Event::PointerMoved(at));
+        self.button_event(button, at, false);
+    }
+
+    /// The mouse leaves the window. A button that is down stays down, as in
+    /// a window. One frame.
+    pub fn pointer_leaves(&mut self) {
+        self.events.push(Event::PointerGone);
+        self.frames(1);
+    }
+
+    /// The window loses the keyboard focus (`false`) or gets it back. A lost
+    /// focus ends a press, as in the window shell: no release follows it.
+    /// One frame.
+    pub fn set_focused(&mut self, focused: bool) {
+        if !focused {
+            self.events.extend(crate::window::release_events(self.core.egui_ctx(), None));
+            self.pointer_touch = None;
+        }
+        self.focused = focused;
+        self.events.push(Event::WindowFocused(focused));
+        self.frames(1);
+    }
+
+    /// Finger number `finger` comes down at `at` and stays until
+    /// [`Headless::finger_up`]. The first finger down also moves egui's
+    /// pointer, as in a browser; a second one only touches. One frame.
+    pub fn finger_down(&mut self, finger: u64, at: Pos2) {
+        self.touch_event(finger, TouchPhase::Start, at);
+    }
+
+    /// Finger number `finger` moves to `at`. One frame.
+    pub fn finger_to(&mut self, finger: u64, at: Pos2) {
+        self.touch_event(finger, TouchPhase::Move, at);
+    }
+
+    /// Finger number `finger` lifts at `at`. One frame.
+    pub fn finger_up(&mut self, finger: u64, at: Pos2) {
+        self.touch_event(finger, TouchPhase::End, at);
+    }
+
+    /// The system takes finger number `finger` away at `at`, as for a
+    /// system gesture: no release follows. One frame.
+    pub fn finger_cancelled(&mut self, finger: u64, at: Pos2) {
+        self.touch_event(finger, TouchPhase::Cancel, at);
     }
 
     /// Drags with the left mouse button.
@@ -396,12 +479,11 @@ impl Headless {
     }
 
     fn mouse_button(&mut self, at: Pos2, pressed: bool) {
-        self.events.push(Event::PointerButton {
-            pos: at,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
+        self.button_event(PointerButton::Primary, at, pressed);
+    }
+
+    fn button_event(&mut self, button: PointerButton, at: Pos2, pressed: bool) {
+        self.events.push(Event::PointerButton { pos: at, button, pressed, modifiers: Modifiers::NONE });
         self.frames(1);
     }
 
@@ -460,7 +542,7 @@ impl Headless {
             time: Some(self.time),
             predicted_dt: FRAME_TIME as f32,
             events: std::mem::take(&mut self.events),
-            focused: true,
+            focused: self.focused,
             safe_area_insets: self.safe_area.take(),
             ..Default::default()
         };

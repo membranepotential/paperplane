@@ -3,7 +3,7 @@
  * `window.paperplane` (`crates/paper-app/src/web.rs`). Shared by the specs.
  */
 import { writeFileSync } from "node:fs";
-import { expect, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { APP_PORT, HAS_WEB_BUILD, type Profile } from "../playwright.config";
 
 export type Rect = { x: number; y: number; width: number; height: number; enabled: boolean };
@@ -17,15 +17,31 @@ export type AppState = {
   softwareWarning: boolean;
   /** Mean time of the program's own draw over the last 30 frames, in milliseconds. */
   frameTime: number | null;
+  /** Each of those draws in milliseconds, oldest first; the last entry is frame number `frames`. */
+  frameTimes: number[];
   screen: "gallery" | "fold" | "shape" | "throw" | null;
   /** `null` in the gallery. */
   step: "fold" | "shape" | "throw" | null;
   layout: "wide" | "narrow" | null;
   sheetOpen: boolean;
   frames: number;
+  /**
+   * Who asked for each of the last 20 frames, oldest first, such as
+   * `412: CursorMoved, next` (`crates/paper-app/src/frames.rs`).
+   */
+  frameCauses: string[];
   camera: { eye: [number, number, number]; target: [number, number, number] } | null;
   controls: Record<string, Rect>;
+  /** The dots of the 3D view, in CSS pixels: the points a fold can start from or snap to. */
+  marks: { x: number; y: number; kind: "landmark" | "snap-target" }[];
 };
+
+/**
+ * The share of a test's timeout after which `settle` and `animationFrames` give up. Far more than
+ * any animation of the program takes, also in software, and early enough
+ * that the test fails with what `settle` says, not with a bare timeout.
+ */
+const SETTLE_SHARE = 1 / 3;
 
 /** What the profile of the running test promises (`playwright.config.ts`). */
 export function profile(testInfo: TestInfo): Profile {
@@ -68,9 +84,23 @@ export async function open(page: Page): Promise<string[]> {
   const problems = watchConsole(page);
   await page.goto(`http://localhost:${APP_PORT}/index.html`);
   // The bound is the test's own timeout: software rendering starts slowly.
-  await page.waitForFunction(() => (window as unknown as { paperplane: AppState }).paperplane.ready, null, {
-    timeout: 0,
-  });
+  // A program that cannot start says why in the page instead of "Loading";
+  // the test then fails at once with that sentence. Seen in Firefox while
+  // other programs used the graphics card: "the GPU adapter refused to
+  // open a device: OperationError: Not enough memory left".
+  const refusal = await page.waitForFunction(
+    () => {
+      // The answer must be truthy for Playwright to stop waiting.
+      if ((window as unknown as { paperplane: AppState }).paperplane.ready) return "ready";
+      const status = document.getElementById("status");
+      const text = status && !status.hidden ? (status.textContent ?? "") : "";
+      return text !== "" && !text.startsWith("Loading") ? text : false;
+    },
+    null,
+    { timeout: 0 },
+  );
+  const said = await refusal.jsonValue();
+  if (said !== "ready") throw new Error(`the program did not start. The page says: ${said}`);
   await expect(page.locator("#status")).toBeHidden();
   return problems;
 }
@@ -88,16 +118,32 @@ export async function openDart(page: Page, testInfo: TestInfo): Promise<string[]
   return problems;
 }
 
-/** Waits for `ticks` animation frames of the browser. */
+/**
+ * Waits for `ticks` animation frames of the browser. A browser whose
+ * compositor stands still gives none, and the program, which draws in
+ * animation frames, cannot draw then; the test fails with that sentence
+ * after a third of its timeout instead of running into the bare timeout.
+ * Seen once in Firefox while other programs used the graphics card.
+ */
 export async function animationFrames(page: Page, ticks: number) {
-  await page.evaluate(
-    (ticks) =>
-      new Promise<void>((done) => {
-        const tick = (left: number) => (left === 0 ? done() : requestAnimationFrame(() => tick(left - 1)));
+  const patience = test.info().timeout * SETTLE_SHARE;
+  const came = await page.evaluate(
+    ({ ticks, patience }) =>
+      new Promise<boolean>((done) => {
+        const stalled = setTimeout(() => done(false), patience);
+        const tick = (left: number) => {
+          if (left > 0) return requestAnimationFrame(() => tick(left - 1));
+          clearTimeout(stalled);
+          done(true);
+        };
         tick(ticks);
       }),
-    ticks,
+    { ticks, patience },
   );
+  if (!came) {
+    const seconds = Math.round(patience / 1000);
+    throw new Error(`the browser gave no ${ticks} animation frames in ${seconds} s: it does not draw, so the program cannot`);
+  }
 }
 
 /** Makes the program draw a frame without changing anything: a pointer move onto the top bar's corner. */
@@ -116,18 +162,27 @@ export async function redraw(page: Page) {
  * frame count that stands still for some animation frames of the browser
  * means that the action is done. Counted in the browser's frames, not in
  * time, so a loaded machine only makes it slower.
+ *
+ * A program that never comes to rest fails the test here, after a third of
+ * the test's timeout, with the program's own record of who asked for its
+ * last frames.
  */
 export async function settle(page: Page) {
+  const giveUp = Date.now() + test.info().timeout * SETTLE_SHARE;
   await animationFrames(page, 2);
   let last = -1;
-  const resting = async () => {
+  while (Date.now() < giveUp) {
     await animationFrames(page, 4);
     const { frames } = await state(page);
-    const same = frames === last;
+    if (frames === last) return;
     last = frames;
-    return same;
-  };
-  await expect.poll(resting, { intervals: [0], timeout: 0, message: "the program comes to rest" }).toBe(true);
+  }
+  const { frames, frameCauses } = await state(page);
+  const seconds = Math.round((test.info().timeout * SETTLE_SHARE) / 1000);
+  throw new Error(
+    `the program does not come to rest: after ${seconds} s it has drawn ${frames} frames and still draws. ` +
+      `Who asked for the last ${frameCauses.length} frames (frame: causes):\n${frameCauses.join("\n")}`,
+  );
 }
 
 /** Taps with a finger on a phone and clicks with the mouse elsewhere, in the middle of a control. */

@@ -1,25 +1,29 @@
 window 780x1688 pixels
-control view at 0.0 60.0 390.0x640.0
+control view at 0.0 60.0 390.0x624.0
 control step-fold at 12.0 8.0 104.7x44.0
 control step-shape at 116.7 8.0 104.7x44.0
 control step-throw at 221.3 8.0 104.7x44.0
 control app-menu at 334.0 8.0 44.0x44.0
-control sheet-grip at 12.0 700.0 366.0x16.0
-control tab-throw at 12.0 716.0 183.0x44.0
-control tab-flight at 195.0 716.0 183.0x44.0
+control sheet-grip at 12.0 656.0 366.0x44.0
+control tab-throw at 12.0 700.0 183.0x44.0
+control tab-flight at 195.0 700.0 183.0x44.0
 control throw-series at 12.0 794.0 143.8x44.0
-control charge-gauge at 158.5 167.0 112.0x157.0
-control charge-fill at 166.5 253.8 8.0x62.7
-control throw-cancel at 16.0 640.0 96.0x44.0
+control charge-gauge at 138.5 159.0 152.0x157.0
+control charge-range at 182.5 237.5 16.0x42.1
+control charge-loops at 182.5 222.8 12.0x1.0
+control charge-fill at 186.5 245.8 8.0x62.7
+control throw-cancel at 16.0 624.0 96.0x44.0
 text "1  Fold" at 42.2 22.0 size 13 Proportional colour #1f2a2eff
 text "2  Shape" at 141.9 22.0 size 13 Proportional colour #1f2a2eff
 text "3  Throw" at 245.7 22.0 size 13 B612 Bold colour #edf1e7ff
-text "Throw" at 84.3 730.0 size 13 B612 Bold colour #1f2a2eff
-text "Flight" at 268.3 730.0 size 13 Proportional colour #5e6a6bff
+text "Throw" at 84.3 714.0 size 13 B612 Bold colour #1f2a2eff
+text "Flight" at 268.3 714.0 size 13 Proportional colour #5e6a6bff
 text "Throw it 20 times" at 28.0 808.0 size 13 Proportional colour #1f2a2eff
-text "Lift to throw. Drag onto Cancel to call it off." at 12.0 768.0 size 13 Proportional colour #1f2a2eff
-text "Cancel" at 43.7 654.0 size 13 Proportional colour #1f2a2eff
-text "9.3 m/s" at 166.5 175.0 size 13 Monospace colour #1f2a2eff
-text "toss" at 182.5 281.5 size 11 Proportional colour #1f2a2eff
-text "firm throw" at 182.5 249.5 size 11 Proportional colour #1f2a2eff
-text "hard throw" at 182.5 196.2 size 11 Proportional colour #5e6a6bff
+text "Lift to throw, or drag onto Cancel." at 12.0 760.0 size 13 Proportional colour #1f2a2eff
+text "Cancel" at 43.7 638.0 size 13 Proportional colour #1f2a2eff
+text "9.3 m/s" at 146.5 167.0 size 13 Monospace colour #1f2a2eff
+text "glides" at 147.2 251.8 size 11 Proportional colour #1f2a2eff
+text "loops" at 149.9 209.8 size 11 Proportional colour #5e6a6bff
+text "toss" at 202.5 273.5 size 11 Proportional colour #1f2a2eff
+text "firm throw" at 202.5 241.5 size 11 Proportional colour #1f2a2eff
+text "hard throw" at 202.5 188.2 size 11 Proportional colour #5e6a6bff

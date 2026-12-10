@@ -5,7 +5,9 @@
 //! Input reaches the core in points: egui-winit divides by the window's
 //! scale factor, so a finger path turns the camera alike at any pixel ratio.
 //! The shell draws only when something changes: on input, while egui
-//! animates, and when the GPU connects.
+//! animates, and when the GPU connects. `frames` records who asked for each
+//! frame, and has the rule for the one frame drawn again before the window
+//! sleeps.
 
 use std::sync::Arc;
 
@@ -17,6 +19,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::window::{Window, WindowId};
 
 use crate::core::{Core, FrameInput};
+use crate::frames::{Cause, Frames};
 use crate::graphics::Graphics;
 use crate::pictures::PictureTextures;
 
@@ -41,6 +44,9 @@ pub struct WindowOptions {
     /// Use the sizes for touch screens from the start. Without it they
     /// come with the first touch, or in the browser with a coarse pointer.
     pub touch: bool,
+    /// Print for each frame who asked for it, on the terminal. The browser
+    /// ignores it: there the test interface has the same lines.
+    pub frame_causes: bool,
 }
 
 #[derive(Debug)]
@@ -53,6 +59,8 @@ pub struct Shell {
     /// When egui asked for the next frame.
     next_frame: Option<Instant>,
     last_time: Option<f64>,
+    /// Who asked for the last frames.
+    frames: Frames,
     /// How long the last frames took to draw, for the browser's test
     /// interface.
     #[cfg(target_arch = "wasm32")]
@@ -85,6 +93,7 @@ impl Shell {
             running: None,
             next_frame: None,
             last_time: None,
+            frames: Frames::default(),
             #[cfg(target_arch = "wasm32")]
             draw_times: crate::web::DrawTimes::default(),
         }
@@ -119,6 +128,15 @@ impl Shell {
             touch: self.options.touch || coarse_pointer(),
         };
         let frame = self.core.frame(input);
+        // Egui knows which places in the program asked for this frame.
+        self.frames.drawn(self.core.egui_ctx().repaint_causes().into_iter().map(Cause::from));
+        // The browser has the same lines in its test interface.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.options.frame_causes
+            && let Some(line) = self.frames.last_line()
+        {
+            eprintln!("frame {line}");
+        }
         running.egui.handle_platform_output(window, frame.platform);
         running.renderer.set_setting(frame.scene.setting);
         // The interface moves into the renderer, which applies its textures.
@@ -140,14 +158,24 @@ impl Shell {
         #[cfg(target_arch = "wasm32")]
         {
             self.draw_times.add(started.elapsed());
-            crate::web::publish(&self.core, &self.draw_times);
+            crate::web::publish(&self.core, &self.draw_times, &self.frames);
         }
 
         if after.is_zero() || pictured {
+            if after.is_zero() {
+                self.frames.ask(Cause::Next);
+            }
+            if pictured {
+                self.frames.ask(Cause::Picture);
+            }
             window.request_redraw();
             self.next_frame = None;
         } else {
             self.next_frame = Instant::now().checked_add(after);
+            // The renderer may have skipped this frame without a word.
+            if self.frames.repeat_before_sleep() {
+                window.request_redraw();
+            }
         }
         self.schedule(event_loop);
     }
@@ -165,6 +193,7 @@ impl ApplicationHandler<Connected> for Shell {
         if let StartCause::ResumeTimeReached { .. } = cause {
             self.next_frame = None;
             if let Some(window) = &self.window {
+                self.frames.ask(Cause::Timer);
                 window.request_redraw();
             }
         }
@@ -245,6 +274,7 @@ impl ApplicationHandler<Connected> for Shell {
                     None,
                 );
                 self.running = Some(Running { gpu, surface, renderer, egui, pictures: PictureTextures::default() });
+                self.frames.ask(Cause::Connected);
                 window.request_redraw();
             }
             Err(error) => {
@@ -282,15 +312,81 @@ impl ApplicationHandler<Connected> for Shell {
             if let Some(at) = ended {
                 running.egui.egui_input_mut().events.extend(release_events(self.core.egui_ctx(), at));
             }
-            if running.egui.on_window_event(&window, &event).repaint {
+            // Egui-winit gets every event, so that it keeps what it knows
+            // of the window. It answers most of them with "repaint".
+            if running.egui.on_window_event(&window, &event).repaint && !changes_nothing(&event) {
+                self.frames.ask(Cause::Event(event_name(&event)));
                 window.request_redraw();
             }
         }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => window.request_redraw(),
+            // Also before the GPU is connected, when egui-winit is not there yet.
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                self.frames.ask(Cause::Event(event_name(&event)));
+                window.request_redraw();
+            }
             _ => {}
         }
+    }
+}
+
+/// True for the window events egui-winit answers with "repaint" although
+/// nothing the program draws can differ after them:
+///
+/// - `CursorEntered` says only that the pointer is over the window; where,
+///   says the `CursorMoved` that follows, and that one asks for a frame.
+/// - `TouchpadPressure` is how hard a finger presses a trackpad. Neither
+///   egui-winit nor the program reads it, and a trackpad sends it in a
+///   stream.
+/// - `Occluded(true)` says the window is hidden: nobody sees a frame, and
+///   the surface gives none. `Occluded(false)` asks for one.
+/// - `CloseRequested` and `Destroyed` end the program.
+///
+/// Egui-winit itself asks for no frame after `Moved`, `AxisMotion`,
+/// `ActivationTokenDone` and the pan, rotation and double-tap gestures.
+fn changes_nothing(event: &WindowEvent) -> bool {
+    matches!(
+        event,
+        WindowEvent::CursorEntered { .. }
+            | WindowEvent::TouchpadPressure { .. }
+            | WindowEvent::Occluded(true)
+            | WindowEvent::CloseRequested
+            | WindowEvent::Destroyed
+    )
+}
+
+/// Winit's name for a window event, for the record of who asked for a frame.
+fn event_name(event: &WindowEvent) -> &'static str {
+    match event {
+        WindowEvent::ActivationTokenDone { .. } => "ActivationTokenDone",
+        WindowEvent::Resized(_) => "Resized",
+        WindowEvent::Moved(_) => "Moved",
+        WindowEvent::CloseRequested => "CloseRequested",
+        WindowEvent::Destroyed => "Destroyed",
+        WindowEvent::DroppedFile(_) => "DroppedFile",
+        WindowEvent::HoveredFile(_) => "HoveredFile",
+        WindowEvent::HoveredFileCancelled => "HoveredFileCancelled",
+        WindowEvent::Focused(_) => "Focused",
+        WindowEvent::KeyboardInput { .. } => "KeyboardInput",
+        WindowEvent::ModifiersChanged(_) => "ModifiersChanged",
+        WindowEvent::Ime(_) => "Ime",
+        WindowEvent::CursorMoved { .. } => "CursorMoved",
+        WindowEvent::CursorEntered { .. } => "CursorEntered",
+        WindowEvent::CursorLeft { .. } => "CursorLeft",
+        WindowEvent::MouseWheel { .. } => "MouseWheel",
+        WindowEvent::MouseInput { .. } => "MouseInput",
+        WindowEvent::PinchGesture { .. } => "PinchGesture",
+        WindowEvent::PanGesture { .. } => "PanGesture",
+        WindowEvent::DoubleTapGesture { .. } => "DoubleTapGesture",
+        WindowEvent::RotationGesture { .. } => "RotationGesture",
+        WindowEvent::TouchpadPressure { .. } => "TouchpadPressure",
+        WindowEvent::AxisMotion { .. } => "AxisMotion",
+        WindowEvent::Touch(_) => "Touch",
+        WindowEvent::ScaleFactorChanged { .. } => "ScaleFactorChanged",
+        WindowEvent::ThemeChanged(_) => "ThemeChanged",
+        WindowEvent::Occluded(_) => "Occluded",
+        WindowEvent::RedrawRequested => "RedrawRequested",
     }
 }
 
@@ -344,8 +440,40 @@ fn coarse_pointer() -> bool {
 #[cfg(test)]
 mod tests {
     use egui::{Event, Modifiers, PointerButton, Pos2, RawInput};
+    use winit::dpi::{PhysicalPosition, PhysicalSize};
+    use winit::event::{DeviceId, WindowEvent};
 
-    use super::release_events;
+    use super::{changes_nothing, event_name, release_events};
+
+    /// A window event asks for a frame unless nothing drawn can differ
+    /// after it. Input and everything about the surface always asks.
+    #[test]
+    fn only_window_events_that_change_nothing_ask_for_no_frame() {
+        let device = DeviceId::dummy();
+        let quiet = [
+            WindowEvent::CursorEntered { device_id: device },
+            WindowEvent::TouchpadPressure { device_id: device, pressure: 0.5, stage: 1 },
+            WindowEvent::Occluded(true),
+            WindowEvent::CloseRequested,
+            WindowEvent::Destroyed,
+        ];
+        for event in &quiet {
+            assert!(changes_nothing(event), "{}", event_name(event));
+        }
+        let asks = [
+            WindowEvent::CursorMoved { device_id: device, position: PhysicalPosition::new(4.0, 5.0) },
+            WindowEvent::CursorLeft { device_id: device },
+            WindowEvent::Occluded(false),
+            WindowEvent::Focused(true),
+            WindowEvent::Focused(false),
+            WindowEvent::Resized(PhysicalSize::new(640, 480)),
+            WindowEvent::RedrawRequested,
+        ];
+        for event in &asks {
+            assert!(!changes_nothing(event), "{}", event_name(event));
+        }
+        assert_eq!(event_name(&asks[0]), "CursorMoved");
+    }
 
     fn pass(ctx: &egui::Context, events: Vec<Event>) {
         let mut output = ctx.run_pass(RawInput { events, ..Default::default() }, |_| {});

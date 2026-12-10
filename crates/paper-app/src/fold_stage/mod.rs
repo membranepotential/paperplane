@@ -47,6 +47,8 @@ mod bench;
 mod folding;
 mod gesture;
 mod panels;
+// The gallery shows the crease pattern of a plane with the same drawing.
+pub(crate) use panels::{Emphasis, paint_crease_pattern};
 mod pick;
 mod propose;
 mod shaping;

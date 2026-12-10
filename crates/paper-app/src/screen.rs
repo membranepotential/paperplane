@@ -316,6 +316,13 @@ pub enum CameraRequest {
     /// the same step stays open, also when the subject moves, so an orbit
     /// around a flying plane follows it at the angle the player chose.
     Orbit(Orbit),
+    /// [`CameraRequest::Orbit`], started anew: the shell first forgets the
+    /// player's turn, zoom and move, so this frame shows the orbit exactly
+    /// as the screen asks for it. A screen returns it in the one frame in
+    /// which it cuts to another subject, such as from the flying plane back
+    /// to the hand that aims, and `Orbit` from the next frame on. The
+    /// pointer does not turn the camera in a frame that returns it.
+    OrbitAnew(Orbit),
     /// A camera the screen places itself, such as a side view of a flight.
     /// The player cannot turn it.
     Set(Camera),
@@ -364,12 +371,23 @@ pub struct GalleryOutput {
 }
 
 /// A plane chosen in the gallery: the shell replaces the plane by the one
-/// of `origin` and opens `step`. Throw opens only for a plane that folds
-/// and shapes; for another the Fold step opens.
+/// of `origin` and opens the step of `to`. Throw opens only for a plane
+/// that folds and shapes; for another the Fold step opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OpenPlane {
     pub origin: Origin,
-    pub step: Step,
+    pub to: Destination,
+}
+
+/// Where the gallery sends the player with a plane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Destination {
+    /// The Fold step at step 0: the bare sheet, to walk through the plane's
+    /// steps one by one. The shell says so to the Fold screen with
+    /// `FoldState::start_at_the_sheet`.
+    FoldFromStart,
+    /// The Throw step, with the finished plane.
+    Throw,
 }
 
 #[cfg(test)]

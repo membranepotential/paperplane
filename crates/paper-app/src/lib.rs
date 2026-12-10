@@ -3,6 +3,7 @@
 pub mod cli;
 pub mod core;
 pub mod fold_stage;
+pub mod frames;
 pub mod gallery;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod golden;
@@ -37,7 +38,12 @@ pub fn run(options: &Options, backend: BackendChoice) -> Result<(), Box<dyn std:
     }
     let core = started.core;
     let event_loop = EventLoop::<Connected>::with_user_event().build()?;
-    let window = WindowOptions { size: options.size.map(f64::from), backend, touch: options.touch };
+    let window = WindowOptions {
+        size: options.size.map(f64::from),
+        backend,
+        touch: options.touch,
+        frame_causes: options.frame_causes,
+    };
     let shell = Shell::new(event_loop.create_proxy(), core, window);
     #[cfg(not(target_arch = "wasm32"))]
     {
