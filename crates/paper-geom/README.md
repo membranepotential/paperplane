@@ -162,6 +162,7 @@ assert!((sheet.mm() - 0.1).abs() < 1e-15);
 | `param(p)` | Position of `p` along the line, measured from `point()`. |
 | `at(t)` | The point at position `t`. Inverse of `param`. |
 | `reflect(p)` | The mirror image of `p` across the line. |
+| `transformed(&motion)` | The line moved by an `Isometry2`. A mirror swaps its sides. `None` if the moved point is too far away to compute with. |
 
 ### `Isometry2`
 

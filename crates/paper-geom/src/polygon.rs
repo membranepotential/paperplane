@@ -1,3 +1,15 @@
+//! Convex polygons: the facets of folded paper, and the cuts, overlaps and
+//! moves that folding needs.
+//!
+//! Invariant: a [`ConvexPolygon`] has at least three corners, no two
+//! neighbouring corners closer than [`LENGTH_EPS`], its corners in
+//! counter-clockwise order, convexity up to [`LENGTH_EPS`] (no corner turns
+//! right by more than that), and an area of at least [`AREA_EPS`]. [`ConvexPolygon::new`] checks all of this,
+//! and every operation that makes a new polygon either goes through it or
+//! keeps the invariant by construction ([`ConvexPolygon::transformed`]).
+//!
+//! Corners are in metres, in whatever plane frame the caller works in.
+
 use crate::{AREA_EPS, DVec2, Isometry2, LENGTH_EPS, Line2, PARALLEL_EPS, Side};
 
 /// A convex polygon with its corners in counter-clockwise order.
@@ -33,6 +45,9 @@ pub struct Split {
 
 impl ConvexPolygon {
     /// Builds a polygon from its corners, given in either turning direction.
+    /// Corners that repeat their neighbour (closer than [`LENGTH_EPS`]) are
+    /// dropped first; then the corners must make a valid polygon (see the
+    /// module documentation), or the error says which rule they break.
     pub fn new(mut vertices: Vec<DVec2>) -> Result<Self, PolygonError> {
         dedup_ring(&mut vertices);
         if vertices.len() < 3 {
@@ -81,10 +96,10 @@ impl ConvexPolygon {
     /// The edges as (start, end), counter-clockwise. The inside is on the left
     /// of every edge.
     pub fn edges(&self) -> impl Iterator<Item = (DVec2, DVec2)> + '_ {
-        let n = self.vertices.len();
-        (0..n).map(move |i| (self.vertices[i], self.vertices[(i + 1) % n]))
+        ring_edges(&self.vertices)
     }
 
+    /// The area in m², always at least [`AREA_EPS`].
     pub fn area(&self) -> f64 {
         signed_area(&self.vertices)
     }
@@ -95,9 +110,16 @@ impl ConvexPolygon {
         weighted / (6.0 * self.area())
     }
 
-    /// True if `p` lies inside or on the boundary.
+    /// True if `p` lies inside or on the boundary. A point counts as on the
+    /// boundary if it lies outside an edge by at most [`LENGTH_EPS`].
     pub fn contains(&self, p: DVec2) -> bool {
-        self.edges().all(|(a, b)| (b - a).perp_dot(p - a) >= -LENGTH_EPS * (b - a).length())
+        self.edges().all(|(a, b)| {
+            let inside = (b - a).perp_dot(p - a);
+            // The same test as `inside >= -LENGTH_EPS * length`, but a point
+            // strictly inside needs no square root. This is the hot path of
+            // the stiffness check, which asks it about a million times.
+            inside >= 0.0 || inside >= -LENGTH_EPS * (b - a).length()
+        })
     }
 
     /// Triangles that together cover the polygon. All share the first corner.
@@ -106,7 +128,9 @@ impl ConvexPolygon {
         self.vertices[1..].windows(2).map(move |pair| [first, pair[0], pair[1]])
     }
 
-    /// Cuts the polygon along `line`.
+    /// Cuts the polygon along `line`. Corners closer to the line than
+    /// [`LENGTH_EPS`] go into both parts; a part with less area than
+    /// [`AREA_EPS`], or one that is no valid polygon, is `None`.
     pub fn split(&self, line: &Line2) -> Split {
         let mut left = Vec::with_capacity(self.vertices.len() + 2);
         let mut right = Vec::with_capacity(self.vertices.len() + 2);
@@ -168,7 +192,8 @@ impl ConvexPolygon {
         (exit - enter > LENGTH_EPS).then_some((enter, exit))
     }
 
-    /// The polygon moved by `motion`.
+    /// The polygon moved by `motion`, still counter-clockwise: a mirror would
+    /// turn the order around, so the corners are then reversed.
     pub fn transformed(&self, motion: &Isometry2) -> ConvexPolygon {
         let mut vertices: Vec<DVec2> = self.vertices.iter().map(|&v| motion.apply(v)).collect();
         if motion.is_mirrored() {
@@ -179,10 +204,17 @@ impl ConvexPolygon {
     }
 }
 
-/// Positive for counter-clockwise order.
+/// The area enclosed by the ring of `vertices`, in m² (shoelace formula):
+/// positive for counter-clockwise order, negative for clockwise.
 fn signed_area(vertices: &[DVec2]) -> f64 {
+    ring_edges(vertices).map(|(a, b)| a.perp_dot(b)).sum::<f64>() / 2.0
+}
+
+/// The edges of the closed ring of `vertices` as (start, end): each corner
+/// with the next one, and the last corner with the first.
+fn ring_edges(vertices: &[DVec2]) -> impl Iterator<Item = (DVec2, DVec2)> + '_ {
     let n = vertices.len();
-    (0..n).map(|i| vertices[i].perp_dot(vertices[(i + 1) % n])).sum::<f64>() / 2.0
+    (0..n).map(move |i| (vertices[i], vertices[(i + 1) % n]))
 }
 
 /// Removes corners that coincide with the corner before them, treating the
@@ -267,6 +299,30 @@ mod tests {
         assert!(sheet.line_interval(&along_edge).is_some());
     }
 
+    /// The fan of triangles covers the polygon once: their areas add up to
+    /// its area, and each has the same turning direction as the polygon.
+    #[test]
+    fn triangles_cover_the_polygon() {
+        let hexagon: Vec<DVec2> =
+            (0..6).map(|i| DVec2::from_angle(f64::from(i) * std::f64::consts::FRAC_PI_3) * 0.1).collect();
+        let polygon = ConvexPolygon::new(hexagon).unwrap();
+        let areas: Vec<f64> = polygon.triangles().map(|[a, b, c]| (b - a).perp_dot(c - a) / 2.0).collect();
+        assert_eq!(areas.len(), 4);
+        assert!(areas.iter().all(|&area| area > 0.0));
+        assert!((areas.iter().sum::<f64>() - polygon.area()).abs() < 1e-15);
+    }
+
+    /// The boundary belongs to the polygon, up to [`LENGTH_EPS`] outside it.
+    #[test]
+    fn contains_takes_the_boundary_and_a_hair_beyond() {
+        let square = ConvexPolygon::rect(1.0, 1.0);
+        assert!(square.contains(DVec2::new(0.5, 0.5)));
+        assert!(square.contains(DVec2::new(1.0, 0.3)) && square.contains(DVec2::ONE));
+        assert!(square.contains(DVec2::new(1.0 + 0.5 * LENGTH_EPS, 0.3)));
+        assert!(!square.contains(DVec2::new(1.0 + 2.0 * LENGTH_EPS, 0.3)));
+        assert!(!square.contains(DVec2::new(-0.1, 0.5)));
+    }
+
     #[test]
     fn mirrored_polygon_stays_counter_clockwise() {
         let mirror = Isometry2::reflection(&Line2::new(DVec2::ZERO, DVec2::Y).unwrap());
@@ -315,6 +371,25 @@ mod tests {
                 prop_assert!(sheet.contains(line.at((enter + exit) / 2.0)));
                 let Split { left, right } = sheet.split(&line);
                 prop_assert!(left.is_some() && right.is_some());
+            }
+        }
+
+        /// `contains` skips the square root for points strictly inside an
+        /// edge; the answer is the one of the plain test, also for points
+        /// within a hair of an edge.
+        #[test]
+        fn contains_answers_as_the_plain_edge_test(
+            line in any_line(),
+            x in -0.05..0.3_f64,
+            y in -0.05..0.35_f64,
+            hair in -2e-9..2e-9_f64,
+        ) {
+            let Some(part) = a4().split(&line).left else { return Ok(()); };
+            let plain = |p: DVec2| part.edges().all(|(a, b)| (b - a).perp_dot(p - a) >= -LENGTH_EPS * (b - a).length());
+            let (a, b) = part.edges().next().unwrap();
+            let near_an_edge = a.lerp(b, 0.5) - (b - a).perp().normalize() * hair;
+            for p in [DVec2::new(x, y), near_an_edge] {
+                prop_assert_eq!(part.contains(p), plain(p));
             }
         }
 
