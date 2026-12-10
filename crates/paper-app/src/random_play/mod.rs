@@ -154,9 +154,9 @@ impl Player {
     /// Runs `frame`, which runs one frame (two for a new window size), and
     /// the checks after it.
     fn frame(&mut self, frame: impl FnOnce(&mut Headless)) -> Checked {
-        let start = Instant::now();
+        let start = work_time();
         frame(&mut self.app);
-        let took = start.elapsed();
+        let took = work_time().saturating_sub(start);
         let found = checks::after_frame(&self.app, &mut self.watch, took);
         self.first_new(found)
     }
@@ -452,6 +452,24 @@ impl Player {
 }
 
 /// The message of a panic.
+/// The processor time this thread has used so far. A frame is timed by it
+/// and not by the clock on the wall, so that a machine busy with other work
+/// does not make a frame look slow. Time the thread waits, for the graphics
+/// card or for another thread, does not count.
+#[cfg(unix)]
+fn work_time() -> Duration {
+    let used = rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime);
+    Duration::new(used.tv_sec.unsigned_abs(), used.tv_nsec.unsigned_abs() as u32)
+}
+
+/// Where the thread's processor time cannot be read: the time since the
+/// first call.
+#[cfg(not(unix))]
+fn work_time() -> Duration {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed()
+}
+
 fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     payload
         .downcast_ref::<&str>()
