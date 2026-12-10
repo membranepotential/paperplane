@@ -70,14 +70,25 @@ fn the_beams_of_the_hall_shade_the_floor() {
     let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
     let image = draw(&mut renderer, &gpu, above(DVec3::new(30.0, 0.0, 4.0), 14.0, 50.0), None);
     keep(&image, "look-test-beam-shadows.png");
-    // `+X` runs up the picture: the mean of each row of pixels is the light
-    // of a strip across the hall. The planks even out over a row.
-    let rows: Vec<f64> = (10..SIZE[1] - 10)
-        .map(|y| (60..SIZE[0] - 60).map(|x| light(&image, [x, y])).sum::<f64>() / f64::from(SIZE[0] - 120))
+    // `+X` runs up the picture: the mean of a row of pixels is the light of
+    // a strip across the hall, and the planks even out over it. The columns
+    // are those beside the lane of the numbers. The inlaid lines across the
+    // hall are a pixel or two wide, the shadows many: the median of seven
+    // rows drops the lines and keeps the shadows.
+    let rows: Vec<f64> = (0..SIZE[1]).map(|y| (250..430).map(|x| light(&image, [x, y])).sum::<f64>() / 180.0).collect();
+    let strips: Vec<f64> = rows
+        .windows(7)
+        .map(|around| {
+            let mut sorted = around.to_vec();
+            sorted.sort_by(f64::total_cmp);
+            sorted[3]
+        })
         .collect();
-    let (darkest, brightest) = rows.iter().fold((f64::MAX, 0.0_f64), |(low, high), &row| (low.min(row), high.max(row)));
-    eprintln!("beam shadows: {darkest:.3} to {brightest:.3}");
-    assert!(darkest < 0.8 * brightest, "strips of the floor have {darkest:.3} to {brightest:.3} of light");
+    let (darkest, brightest) =
+        strips.iter().fold((f64::MAX, 0.0_f64), |(low, high), &strip| (low.min(strip), high.max(strip)));
+    // Without the shadows the strips differ too, by the light of the
+    // skylights: the darkest then has 0.72 of the brightest, with them 0.49.
+    assert!(darkest < 0.6 * brightest, "strips of the floor have {darkest:.3} to {brightest:.3} of light");
 }
 
 /// The floor straight below a plane in flight is a little darker, so that
