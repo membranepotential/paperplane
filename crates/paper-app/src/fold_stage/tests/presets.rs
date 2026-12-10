@@ -26,6 +26,7 @@ use paper_geom::{DVec2, Line2};
 use super::{Player, same_packet};
 use crate::fold_stage::pick::{Anchor, Edge, Picks, Ticks};
 use crate::fold_stage::propose::{Draft, FlapRun};
+use crate::fold_stage::steps::Seen;
 use crate::fold_stage::{FoldTool, Kind};
 use crate::plane::Origin;
 
@@ -143,19 +144,26 @@ impl Player {
         Ok(())
     }
 
-    /// Makes one step of a program by hand, on the paper in the view.
-    fn make_by_hand(&mut self, step: &Step) -> Result<(), String> {
+    /// Makes one step of a program by hand, on the paper in the view, seen
+    /// from the side it is turned to: with "Mirror" on, the step and its
+    /// mirror image. `wanted` is the paper it is to give.
+    fn make_by_hand(&mut self, step: &Step, wanted: &Packet) -> Result<(), String> {
         let before = self.packet().clone();
         let preview = preview_step(&before, step).map_err(|error| format!("the step does not fold: {error}"))?;
         let line = preview.line.line;
+        let side = self.state().side;
+        // The kind as the player sees it from their side of the paper.
+        let seen = |direction: Direction| match Seen::from_stored(direction, side).direction() {
+            Direction::Valley => Kind::Valley,
+            Direction::Mountain => Kind::Mountain,
+        };
         let (kind, wanted_flaps) = match step {
             Step::Crease(_) => (Kind::Crease, None),
-            Step::Fold { direction: Direction::Valley, flaps, .. } => (Kind::Valley, Some(flaps)),
-            Step::Fold { direction: Direction::Mountain, flaps, .. } => (Kind::Mountain, Some(flaps)),
+            Step::Fold { direction, flaps, .. } => (seen(*direction), Some(flaps)),
         };
         self.tool(FoldTool::TwoPoints);
         self.kind(kind);
-        let picks = Picks::of(&before, Ticks::Off, ViewFrom::Above);
+        let picks = Picks::of(&before, Ticks::Off, side);
         let crossings = crossings(&picks, &line);
         // Marked points first, as a player takes them, and of those the
         // two farthest apart: they give the truest line.
@@ -207,28 +215,73 @@ impl Player {
         }
         self.push("fold-commit");
         self.settle();
-        same_packet(self.packet(), &preview.after, FOLDED_ALIKE)
+        same_packet(self.packet(), wanted, FOLDED_ALIKE)
     }
 }
 
-/// Folds every step of a preset by hand, from a blank sheet of its paper.
+/// How the player folds a preset by hand.
+#[derive(Debug, Clone, Copy)]
+struct Way {
+    /// "Mirror" on: each mirrored pair of the preset is one fold of the
+    /// player, and the engine makes its second fold.
+    mirror: bool,
+    /// The paper is turned over before the steps this is true for, and
+    /// turned back before the others.
+    below: fn(usize) -> bool,
+}
+
+/// Folds every step of a preset by hand, from a blank sheet of its paper,
+/// one fold at a time with "Mirror" off and the paper as it lies.
 fn fold_by_hand(preset: Preset) {
+    fold_by_hand_as(preset, Way { mirror: false, below: |_| false });
+}
+
+/// Folds every step of a preset by hand in `way`, and compares the paper
+/// with the preset's after every step.
+fn fold_by_hand_as(preset: Preset, way: Way) {
     let program = preset.program();
     let mut sheet = program.clone();
     sheet.truncate_steps(0);
     sheet.shape.bends.clear();
     let mut player = Player::desktop(Origin::BlankSheet);
     player.open(sheet);
-    player.mirror(false);
-    for (at, step) in program.steps.iter().enumerate() {
-        if let Err(why) = player.make_by_hand(step) {
-            panic!("{preset:?}, step {at}: {why}");
+    player.mirror(way.mirror);
+    let pairs = if way.mirror { paper_fold::symmetry(&program).expect("the preset folds").pairs } else { Vec::new() };
+    let mut at = 0;
+    while let Some(step) = program.steps.get(at) {
+        let below = (way.below)(at);
+        if below != (player.state().side == ViewFrom::Below) {
+            player.push("fold-turn-over");
+            player.settle();
         }
-        assert_eq!(player.program().steps.len(), at + 1, "{preset:?}, step {at}");
+        // With "Mirror" on, the first fold of a pair makes the second.
+        let made = if pairs.contains(&(at, at + 1)) { 2 } else { 1 };
+        let mut after = program.clone();
+        after.truncate_steps(at + made);
+        let wanted = paper_fold::fold(&after).expect("the preset folds");
+        if let Err(why) = player.make_by_hand(step, &wanted) {
+            panic!("{preset:?} {way:?}, step {at}: {why}");
+        }
+        at += made;
+        assert_eq!(player.program().steps.len(), at, "{preset:?} {way:?}, step {at}");
     }
     let whole: &Packet = player.plane().packet();
     let wanted = paper_fold::fold(&program).expect("the preset folds");
     same_packet(whole, &wanted, FOLDED_ALIKE).unwrap_or_else(|why| panic!("{preset:?}: {why}"));
+}
+
+/// The second review: every plane above was folded with "Mirror" off and
+/// the paper as it lies. The dart again, with "Mirror" on throughout.
+#[test]
+fn the_classic_dart_is_folded_by_hand_with_mirror_on() {
+    fold_by_hand_as(Preset::ClassicDart, Way { mirror: true, below: |_| false });
+}
+
+/// And The Champ, a pile of 54 layers at the nose, with every other step
+/// folded on the paper turned over.
+#[test]
+fn the_champ_is_folded_by_hand_partly_from_below() {
+    fold_by_hand_as(Preset::TheChamp, Way { mirror: false, below: |at| at % 2 == 1 });
 }
 
 #[test]

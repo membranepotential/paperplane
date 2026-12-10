@@ -15,7 +15,10 @@
 
 use std::sync::Arc;
 
-use paper_fold::{Bend, Crease, CreaseKind, MirrorLine, Packet, PaperPoint, ViewFrom, preview_step};
+use paper_fold::{
+    Asymmetry, Bend, Crease, CreaseKind, FoldProgram, MirrorLine, Packet, PaperPoint, Shape, ViewFrom, preview_step,
+    symmetry,
+};
 use paper_geom::{ConvexPolygon, DVec2, Line2};
 
 use super::panels::Emphasis;
@@ -102,6 +105,9 @@ pub struct Sight {
     pub hovered: Memo<Asked, super::propose::Proposal>,
     pub choices: Memo<Asked, Vec<super::propose::Choice>>,
     pub bend: Memo<AskedBend, super::shaping::BendProposal>,
+    /// The first fold of the paper shown that has no mirror image, see
+    /// [`Sight::lone_fold`].
+    lone_fold: Memo<(), Option<usize>>,
 }
 
 impl Sight {
@@ -131,7 +137,25 @@ impl Sight {
             hovered: Memo::default(),
             choices: Memo::default(),
             bend: Memo::default(),
+            lone_fold: Memo::default(),
         };
+    }
+
+    /// The step of the first fold of the paper shown that has no mirror
+    /// image and is not its own: the fold that keeps "Mirror" from finding
+    /// the mirror image of a new fold, when the engine answers
+    /// `NoPartner::PacketNotSymmetric`. Found the first time it is asked
+    /// for, as it folds the steps shown again.
+    pub fn lone_fold(&mut self, plane: &Plane) -> Option<usize> {
+        let steps = self.of?.steps;
+        *self.lone_fold.get((), || {
+            let mut shown = FoldProgram { shape: Shape::default(), ..plane.program().clone() };
+            shown.truncate_steps(steps);
+            match symmetry(&shown).ok()?.broken? {
+                Asymmetry::Step { step } => Some(step),
+                Asymmetry::Hinges { .. } | Asymmetry::Bend { .. } => None,
+            }
+        })
     }
 }
 

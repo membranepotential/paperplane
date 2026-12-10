@@ -104,11 +104,12 @@ fn a_fold_whose_mirror_image_is_in_its_way_is_refused_as_a_pair_and_folds_alone(
     assert_eq!(player.program().steps.len(), 1, "one fold, no partner");
     assert!(player.app.shows_text("Not symmetric: fold 1 has no partner"), "{:?}", player.app.texts());
 
-    // On paper that is no longer symmetric, nothing has a mirror image.
+    // On paper that is no longer symmetric, nothing has a mirror image:
+    // the refusal names the fold that broke the symmetry.
     player.push("fold-mirror");
     player.tool(FoldTool::PointToPoint);
     player.drag(player.at(W, 0.0), player.at(HALF, 0.0));
-    player.sees_a_refusal("The paper is not symmetric at the marked place");
+    player.sees_a_refusal("Step 1 has no mirror image");
     assert!(player.draws_a_problem(), "the place is marked");
 }
 

@@ -6,19 +6,69 @@
 //! makes, undoes, deletes and turns an entry as one thing (D18 "Mirrored
 //! folds").
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 use paper_flight::{AeroParams, Balance, Environment, FlightModel};
 use paper_fold::{
-    Direction, FoldProgram, HingeAngle, MirrorLine, NoPartner, Paper, Shape, ShapeError, Step, Symmetry, partner,
-    shape, symmetry,
+    Asymmetry, Bend, Direction, FoldProgram, HingeAngle, MirrorLine, NoPartner, Paper, Shape, ShapeError, Step,
+    Symmetry, ViewFrom, partner, shape, symmetry,
 };
-use paper_geom::Angle;
+use paper_geom::{Angle, DVec2};
 
+use super::orient::{Folded, toward_the_thick_end};
 use super::propose::halves_lie_on_each_other;
+use super::settle::Renumbering;
 use crate::plane::{FlightReady, Plane};
 
-/// What an entry of the step list makes.
+/// A fold direction as the player sees it from one side of the packet.
+///
+/// The program stores the direction of a fold as seen from above the
+/// packet (D27 "Turning the paper over"). From below a valley fold is a
+/// mountain fold. [`Seen::from_stored`] and [`Seen::stored`] are the one
+/// rule between the two; everything the player reads or chooses goes
+/// through them: the kind buttons, the step list, the button that turns a
+/// fold and the crease pattern.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Seen(Direction);
+
+impl Seen {
+    pub const VALLEY: Seen = Seen(Direction::Valley);
+    pub const MOUNTAIN: Seen = Seen(Direction::Mountain);
+
+    /// How the stored direction `stored` reads from `side`.
+    pub fn from_stored(stored: Direction, side: ViewFrom) -> Seen {
+        Seen(match side {
+            ViewFrom::Above => stored,
+            ViewFrom::Below => other_way(stored),
+        })
+    }
+
+    /// The direction to store for a fold seen this way from `side`.
+    pub fn stored(self, side: ViewFrom) -> Direction {
+        Seen::from_stored(self.0, side).0
+    }
+
+    /// The direction as the player sees it.
+    pub fn direction(self) -> Direction {
+        self.0
+    }
+
+    /// The other way, as seen from the same side.
+    pub fn turned(self) -> Seen {
+        Seen(other_way(self.0))
+    }
+}
+
+/// Valley for mountain.
+pub fn other_way(direction: Direction) -> Direction {
+    match direction {
+        Direction::Valley => Direction::Mountain,
+        Direction::Mountain => Direction::Valley,
+    }
+}
+
+/// What an entry of the step list makes, with the direction as stored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum What {
     Crease,
@@ -69,22 +119,66 @@ pub enum Drag {
     Bend(usize),
 }
 
-/// How many programs the way back holds.
+/// The pairs of folds whose two sides the Shape step shapes apart ("Both
+/// sides alike" off), named by the steps of both their folds.
+///
+/// It names folds by their steps, as the hinges of the shape do, so it
+/// goes where they go: an edit of the steps moves it with
+/// [`Apart::renumbered`], and the history keeps it with the program it
+/// belongs to ([`Snapshot`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Apart(BTreeSet<usize>);
+
+impl Apart {
+    /// True if the pair of these folds is shaped apart.
+    pub fn holds(&self, steps: &[usize]) -> bool {
+        steps.iter().any(|step| self.0.contains(step))
+    }
+
+    /// The same with the pair of `steps` shaped apart or alike.
+    pub fn with(&self, steps: &[usize], apart: bool) -> Apart {
+        let mut changed = self.clone();
+        for step in steps {
+            if apart {
+                changed.0.insert(*step);
+            } else {
+                changed.0.remove(step);
+            }
+        }
+        changed
+    }
+
+    /// The same after an edit of the steps: each fold where its paper went,
+    /// a fold whose paper is gone left out.
+    pub fn renumbered(&self, renumbering: &Renumbering) -> Apart {
+        Apart(self.0.iter().filter_map(|&step| renumbering.step(step)).collect())
+    }
+}
+
+/// What the player edits, as the history keeps it: the program, and the
+/// state of the screen that names its steps.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Snapshot {
+    pub program: FoldProgram,
+    pub apart: Apart,
+}
+
+/// How many snapshots the way back holds.
 const LONGEST_HISTORY: usize = 200;
 
-/// The programs before each edit, for undo, and those undone, for redo.
+/// The snapshots before each edit, for undo, and those undone, for redo.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct History {
-    past: Vec<FoldProgram>,
-    future: Vec<FoldProgram>,
+    past: Vec<Snapshot>,
+    future: Vec<Snapshot>,
     /// The drag whose first frame is already in `past`.
     dragging: Option<Drag>,
 }
 
 impl History {
-    /// Remembers the program before an edit.
-    pub fn record(&mut self, before: &FoldProgram) {
-        self.past.push(before.clone());
+    /// Remembers the state before an edit.
+    pub fn record(&mut self, before: Snapshot) {
+        self.past.push(before);
         if self.past.len() > LONGEST_HISTORY {
             self.past.remove(0);
         }
@@ -92,8 +186,8 @@ impl History {
         self.dragging = None;
     }
 
-    /// Remembers the program before the first frame of a drag.
-    pub fn record_drag(&mut self, drag: Drag, before: &FoldProgram) {
+    /// Remembers the state before the first frame of a drag.
+    pub fn record_drag(&mut self, drag: Drag, before: Snapshot) {
         if self.dragging != Some(drag) {
             self.record(before);
             self.dragging = Some(drag);
@@ -113,18 +207,18 @@ impl History {
         !self.future.is_empty()
     }
 
-    /// The program before the last edit. `None` without one, as for a
-    /// plane just opened.
-    pub fn undo(&mut self, current: &FoldProgram) -> Option<FoldProgram> {
+    /// The state before the last edit. `None` without one, as for a plane
+    /// just opened.
+    pub fn undo(&mut self, current: Snapshot) -> Option<Snapshot> {
         let before = self.past.pop()?;
-        self.future.push(current.clone());
+        self.future.push(current);
         self.dragging = None;
         Some(before)
     }
 
-    pub fn redo(&mut self, current: &FoldProgram) -> Option<FoldProgram> {
+    pub fn redo(&mut self, current: Snapshot) -> Option<Snapshot> {
         let after = self.future.pop()?;
-        self.past.push(current.clone());
+        self.past.push(current);
         self.dragging = None;
         Some(after)
     }
@@ -156,24 +250,45 @@ pub struct Shut {
     pub why: ShapeError,
 }
 
+/// The bends of a program as the mirror line pairs them.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct BendSymmetry {
+    pairs: Vec<(usize, usize)>,
+    /// The first bend without a partner.
+    lone: Option<usize>,
+}
+
+/// What the steps of a program are: everything but its shape.
+type Steps = (Paper, Vec<Step>, MirrorLine);
+
 /// What the screen derives from the program and shows in several places.
-/// Finding it folds the program again, so it is kept until the program
-/// changes.
+/// Finding it folds the program again, so each part is kept until what it
+/// depends on changes. Most of it depends on the steps alone; a slider of
+/// the Shape step changes only the shape, and its frame folds nothing.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Insight {
-    /// The program that `symmetry` and `entries` belong to.
+    /// The steps that `pairs`, `lone`, `entries`, `openings`, `shut` and
+    /// `thick` belong to.
+    steps_of: Option<Steps>,
+    /// The steps and bends that `bend_symmetry` belongs to.
+    bends_of: Option<(Steps, Vec<Bend>)>,
+    /// The program that `symmetry` belongs to.
     of: Option<FoldProgram>,
-    /// The steps that `openings` belong to.
-    openings_of: Option<(Paper, Vec<Step>, MirrorLine)>,
     /// `None` if the program does not fold.
     pub symmetry: Option<Symmetry>,
     /// The folds that are mirror images of each other, among the steps
     /// that fold.
     pairs: Vec<(usize, usize)>,
+    /// The first fold that has no partner and is not its own mirror image.
+    lone: Option<usize>,
+    /// `None` if the program does not fold.
+    bend_symmetry: Option<BendSymmetry>,
     pub entries: Vec<Entry>,
     pub openings: Vec<Opening>,
     /// The folds that stay shut, with the reason.
     pub shut: Vec<Shut>,
+    /// [`toward_the_thick_end`] of the finished packet.
+    thick: DVec2,
     /// Counts the changes of the steps, the paper and the mirror line.
     version: u64,
     /// The program that `balance` belongs to.
@@ -187,33 +302,78 @@ impl Insight {
     /// Brings everything up to date with the plane's program.
     pub fn refresh(&mut self, plane: &Plane) {
         let program = plane.program();
-        if self.of.as_ref() != Some(program) {
-            self.symmetry = symmetry(program).ok();
-            self.pairs = match &self.symmetry {
-                Some(symmetry) => symmetry.pairs.clone(),
-                // In a program with a step that does not fold, the steps
-                // before it keep their pairs, so their rows stay as they were.
-                None => {
-                    let mut folding = program.clone();
-                    folding.truncate_steps(plane.folded_steps());
-                    symmetry(&folding).map(|symmetry| symmetry.pairs).unwrap_or_default()
-                }
-            };
-            self.entries = entries(&program.steps, &self.pairs);
-            self.of = Some(program.clone());
+        if self.of.as_ref() == Some(program) {
+            return;
         }
-        let key = (program.paper, program.steps.clone(), program.mirror);
-        if self.openings_of.as_ref() != Some(&key) {
+        let folds = plane.fold_failure().is_none();
+        let steps: Steps = (program.paper, program.steps.clone(), program.mirror);
+        if self.steps_of.as_ref() != Some(&steps) {
+            // The pairs of the steps that fold: in a program with a step that
+            // does not fold, the steps before it keep their pairs, so their
+            // rows stay as they were.
+            let mut folding = FoldProgram { shape: Shape::default(), ..program.clone() };
+            folding.truncate_steps(plane.folded_steps());
+            let unshaped = symmetry(&folding).ok();
+            self.pairs = unshaped.as_ref().map(|symmetry| symmetry.pairs.clone()).unwrap_or_default();
+            self.lone = unshaped.and_then(|symmetry| match symmetry.broken {
+                Some(Asymmetry::Step { step }) => Some(step),
+                _ => None,
+            });
+            self.entries = entries(&program.steps, &self.pairs);
             (self.openings, self.shut) = openings(plane, &self.pairs);
-            self.openings_of = Some(key);
+            self.thick = toward_the_thick_end(plane.packet());
+            self.steps_of = Some(steps.clone());
             self.version += 1;
         }
+        let bent = (steps, program.shape.bends.clone());
+        if self.bends_of.as_ref() != Some(&bent) {
+            self.bend_symmetry = if !folds {
+                None
+            } else if program.shape.bends.is_empty() {
+                Some(BendSymmetry::default())
+            } else {
+                let without_hinges = Shape { hinges: Vec::new(), ..program.shape.clone() };
+                symmetry(&FoldProgram { shape: without_hinges, ..program.clone() }).ok().map(|symmetry| {
+                    let lone = match symmetry.broken {
+                        Some(Asymmetry::Bend { bend }) => Some(bend),
+                        _ => None,
+                    };
+                    BendSymmetry { pairs: symmetry.bend_pairs, lone }
+                })
+            };
+            self.bends_of = Some(bent);
+        }
+        // In the order of `paper_fold::symmetry`: a fold, the hinges, a bend.
+        self.symmetry = self.bend_symmetry.clone().map(|bends| {
+            let broken = self
+                .lone
+                .map(|step| Asymmetry::Step { step })
+                .or_else(|| uneven_hinges(&self.pairs, &program.shape.hinges))
+                .or(bends.lone.map(|bend| Asymmetry::Bend { bend }));
+            Symmetry { pairs: self.pairs.clone(), bend_pairs: bends.pairs, broken }
+        });
+        self.of = Some(program.clone());
     }
 
     /// A number that changes when the steps, the paper or the mirror line
     /// of the program change, and not when only its shape does.
     pub fn version(&self) -> u64 {
         self.version
+    }
+
+    /// The finished packet of the plane, with what the orientation needs of
+    /// it, kept with the steps.
+    pub fn folded<'a>(&self, plane: &'a Plane) -> Folded<'a> {
+        let program = plane.program();
+        let current =
+            self.steps_of.as_ref().is_some_and(|(paper, steps, _)| *paper == program.paper && *steps == program.steps);
+        if current { Folded { packet: plane.packet(), thick: self.thick } } else { Folded::of(plane.packet()) }
+    }
+
+    /// The first fold of the plane that has no partner and is not its own
+    /// mirror image, among the steps that fold.
+    pub fn lone_fold(&self) -> Option<usize> {
+        self.lone
     }
 
     /// Brings the balance up to date with the plane's shape. It costs a few
@@ -239,6 +399,26 @@ impl Insight {
         let pairs = self.symmetry.as_ref().map_or(&[][..], |symmetry| &symmetry.bend_pairs);
         pairs.iter().copied().find(|&(a, b)| a == bend || b == bend)
     }
+}
+
+/// Two angles of a shape count as equal up to this, in radians: the
+/// tolerance of `paper_fold::symmetry`.
+const SAME_ANGLE: f64 = 1e-9;
+
+/// The first pair of folds that the hinges open to different angles, or
+/// only one of them: the rule of `paper_fold::symmetry` (D19 "A program is
+/// symmetric"), which needs only the pairs. The screen applies it itself so
+/// that a slider frame does not fold the program again; a test holds the
+/// two to the same answers.
+fn uneven_hinges(pairs: &[(usize, usize)], hinges: &[HingeAngle]) -> Option<Asymmetry> {
+    let angle_of = |step: usize| hinges.iter().find(|hinge| hinge.step == step).map(|hinge| hinge.angle.radians());
+    let same = |a: Option<f64>, b: Option<f64>| match (a, b) {
+        (Some(a), Some(b)) => (a - b).abs() < SAME_ANGLE,
+        (None, None) => true,
+        _ => false,
+    };
+    let uneven = pairs.iter().find(|&&(step, partner)| !same(angle_of(step), angle_of(partner)));
+    uneven.map(|&(step, partner)| Asymmetry::Hinges { step, partner })
 }
 
 /// The angle at which a fold is tried to find out whether it opens.
@@ -319,28 +499,65 @@ mod tests {
         assert!(insight.openings.iter().all(|opening| opening.steps != [1, 2]), "the corner folds are held shut");
     }
 
+    /// The screen judges the hinges itself and keeps the rest of the answer
+    /// with the steps; it says what `paper_fold::symmetry` says.
+    #[test]
+    fn the_symmetry_of_the_screen_is_the_engines() {
+        for preset in Preset::ALL {
+            let mut plane = Plane::new(Origin::Preset(preset));
+            let mut insight = Insight::default();
+            let mut shapes = vec![plane.program().shape.clone()];
+            let mut uneven = plane.program().shape.clone();
+            if let Some(hinge) = uneven.hinges.first_mut() {
+                hinge.angle = Angle::from_degrees(hinge.angle.degrees() - 10.0);
+            }
+            shapes.push(uneven);
+            let mut one_bend = plane.program().shape.clone();
+            one_bend.bends.truncate(1);
+            shapes.push(one_bend);
+            shapes.push(Shape { hinges: Vec::new(), bends: Vec::new(), ..plane.program().shape.clone() });
+            for shaped in shapes {
+                plane.set_program(FoldProgram { shape: shaped, ..plane.program().clone() });
+                insight.refresh(&plane);
+                assert_eq!(insight.symmetry, symmetry(plane.program()).ok(), "{preset:?}: {:?}", plane.program().shape);
+            }
+        }
+    }
+
+    #[test]
+    fn a_stored_direction_reads_the_other_way_from_below() {
+        assert_eq!(Seen::from_stored(Direction::Mountain, ViewFrom::Above), Seen::MOUNTAIN);
+        assert_eq!(Seen::from_stored(Direction::Mountain, ViewFrom::Below), Seen::VALLEY);
+        for side in [ViewFrom::Above, ViewFrom::Below] {
+            for seen in [Seen::VALLEY, Seen::MOUNTAIN] {
+                assert_eq!(Seen::from_stored(seen.stored(side), side), seen, "the one rule both ways");
+            }
+        }
+    }
+
     #[test]
     fn undo_goes_back_one_edit_and_a_drag_is_one_edit() {
         let (plane, _) = dart();
-        let start = plane.program().clone();
+        let start = Snapshot { program: plane.program().clone(), apart: Apart::default() };
         let mut history = History::default();
-        let mut program = start.clone();
+        let mut now = start.clone();
         for degrees in [80.0, 70.0, 60.0] {
-            history.record_drag(Drag::Hinge(6), &program);
-            program.shape.hinges[0].angle = Angle::from_degrees(degrees);
+            history.record_drag(Drag::Hinge(6), now.clone());
+            now.program.shape.hinges[0].angle = Angle::from_degrees(degrees);
         }
         history.settle();
-        let dragged = program.clone();
-        history.record(&program);
-        program.truncate_steps(6);
+        let dragged = now.clone();
+        history.record(now.clone());
+        now.program.truncate_steps(6);
+        now.apart = now.apart.with(&[6, 7], true);
 
-        program = history.undo(&program).expect("the deletion is undone");
-        assert_eq!(program, dragged);
-        program = history.undo(&program).expect("the whole drag is undone");
-        assert_eq!(program, start);
+        now = history.undo(now).expect("the deletion is undone");
+        assert_eq!(now, dragged);
+        now = history.undo(now).expect("the whole drag is undone");
+        assert_eq!(now, start);
         assert!(!history.can_undo() && history.can_redo());
-        assert_eq!(history.undo(&program), None, "a plane just opened has no edit to take back");
-        program = history.redo(&program).expect("the drag again");
-        assert_eq!(program, dragged);
+        assert_eq!(history.undo(now.clone()), None, "a plane just opened has no edit to take back");
+        now = history.redo(now).expect("the drag again");
+        assert_eq!(now, dragged);
     }
 }
