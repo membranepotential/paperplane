@@ -30,3 +30,13 @@ const HALL_SHADOW_HEIGHT: f32 = 1024.0;
 const PLANE_SHADOW_SIZE: f32 = 1024.0;
 const SHADOW_SOFTNESS: f32 = 0.035;
 const EXPOSURE: f32 = 0.62;
+const CAMERA_NEAR: f32 = 0.01;
+const MOTION_ROOM: u32 = 256u;
+// A rigid motion: the three rows of the matrix that turns and moves a point.
+struct Motion {
+    x: vec4<f32>,
+    y: vec4<f32>,
+    z: vec4<f32>,
+}
+// The motions of a mesh's panels, the last member of `Frame`.
+alias Motions = array<Motion, 256>;

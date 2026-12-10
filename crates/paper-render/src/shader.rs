@@ -115,7 +115,7 @@ impl Module {
     fn file_name(self) -> &'static str {
         match self {
             Module::Constants => "constants.wgsl",
-            Module::Frame => "frame.wgsl",
+            Module::Frame => "frame.wesl",
             Module::Noise => "noise.wgsl",
             Module::Light => "light.wesl",
             Module::Paper => "paper.wesl",
@@ -130,7 +130,7 @@ impl Module {
         match self {
             // From Rust, not from the file: the Rust values are the source of truth.
             Module::Constants => Cow::Owned(constants()),
-            Module::Frame => Cow::Borrowed(include_str!("../shaders/frame.wgsl")),
+            Module::Frame => Cow::Borrowed(include_str!("../shaders/frame.wesl")),
             Module::Noise => Cow::Borrowed(include_str!("../shaders/noise.wgsl")),
             Module::Light => Cow::Borrowed(include_str!("../shaders/light.wesl")),
             Module::Paper => Cow::Borrowed(include_str!("../shaders/paper.wesl")),
@@ -165,7 +165,19 @@ fn constants() -> String {
     .map(|(name, value)| format!("const {name}: f32 = {:?};\n", value as f32));
     let header = "// Generated from the Rust constants by `constants()` in src/shader.rs. Do not edit.\n\
                   // Rewrite: UPDATE_SHADER_CONSTANTS=1 cargo test -p paper-render constants_file\n\n";
-    header.to_owned() + &mesh::wgsl_constants() + &hall::wgsl_constants(&hall::HALL) + &shadow.concat()
+    let camera = format!("const CAMERA_NEAR: f32 = {:?};\n", crate::Camera::NEAR as f32);
+    // The array's length as a number: wgsl-analyzer 0.11 takes no named
+    // constant there.
+    let motions = camera
+        + &format!(
+            "const MOTION_ROOM: u32 = {room}u;\n\
+             // A rigid motion: the three rows of the matrix that turns and moves a point.\n\
+             struct Motion {{\n    x: vec4<f32>,\n    y: vec4<f32>,\n    z: vec4<f32>,\n}}\n\
+             // The motions of a mesh's panels, the last member of `Frame`.\n\
+             alias Motions = array<Motion, {room}>;\n",
+            room = renderer::MOTION_ROOM
+        );
+    header.to_owned() + &mesh::wgsl_constants() + &hall::wgsl_constants(&hall::HALL) + &shadow.concat() + &motions
 }
 
 fn link(entry: Module) -> String {
@@ -307,7 +319,7 @@ mod tests {
     fn a_linked_shader_holds_each_module_once_after_its_imports() {
         let wgsl = Shader::Paper.wgsl();
         let files: Vec<&str> = wgsl.lines().filter_map(|line| line.strip_prefix(MARKER)).collect();
-        assert_eq!(files, ["constants.wgsl", "display.wgsl", "frame.wgsl", "noise.wgsl", "light.wesl", "paper.wesl"]);
+        assert_eq!(files, ["constants.wgsl", "display.wgsl", "frame.wesl", "noise.wgsl", "light.wesl", "paper.wesl"]);
         assert!(!wgsl.lines().any(|line| line.starts_with("import ")));
     }
 

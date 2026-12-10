@@ -10,9 +10,12 @@
 use std::time::Instant;
 
 use paper_fold::fixtures::dart;
-use paper_geom::{Angle, DVec3};
+use paper_fold::{
+    FoldProgram, HingeAngle, LineSpec, Orientation, Packet, PlaneGeometry, Preset, Shape, Up, fold_step, shape,
+};
+use paper_geom::{Angle, DVec2, DVec3};
 
-use crate::renderer::{Encoding, Output};
+use crate::renderer::{Encoding, Output, Purpose};
 use crate::{Camera, Exaggeration, Gpu, PlacedPlane, Pose, Quality, Renderer, Scene, UiFrame, ViewRect};
 
 const FRAMES: u32 = 300;
@@ -39,7 +42,7 @@ fn measure(gpu: &Gpu, renderer: &mut Renderer, scene: &Scene, size: [u32; 2], pi
             gpu,
             scene,
             ViewRect::FULL,
-            Output { view: &view, size, encoding: Encoding::Hardware },
+            Output { view: &view, size, encoding: Encoding::Hardware, purpose: Purpose::Picture },
             Some(&ui),
         );
     }
@@ -50,7 +53,7 @@ fn measure(gpu: &Gpu, renderer: &mut Renderer, scene: &Scene, size: [u32; 2], pi
             gpu,
             scene,
             ViewRect::FULL,
-            Output { view: &view, size, encoding: Encoding::Hardware },
+            Output { view: &view, size, encoding: Encoding::Hardware, purpose: Purpose::Picture },
             Some(&ui),
         );
     }
@@ -94,6 +97,129 @@ fn frame_time() {
                 let [width, height] = size;
                 println!("{quality:?} {name:>5} {width}x{height} at {pixels_per_point} px/pt: {ms:.2} ms per frame");
             }
+        }
+    }
+}
+
+/// The packets of `program`: the sheet, then the packet after each step.
+pub(crate) fn packets(program: &FoldProgram) -> Vec<Packet> {
+    let mut packets = vec![Packet::unfolded(program.paper).expect("a valid sheet")];
+    for step in &program.steps {
+        packets.push(fold_step(packets.last().expect("the sheet"), step).expect("the preset folds"));
+    }
+    packets
+}
+
+/// The middle of the box around a packet, in packet coordinates.
+fn middle(packet: &Packet) -> DVec2 {
+    let corners = packet.facets().iter().flat_map(|facet| facet.packet_outline().vertices().to_vec());
+    let (min, max) = corners.fold((DVec2::MAX, DVec2::MIN), |(min, max), p| (min.min(p), max.max(p)));
+    (min + max) / 2.0
+}
+
+/// A packet shaped as the app's Fold step shows it: its `middle` at the
+/// origin of the plane frame, the front of the sheet up.
+pub(crate) fn on_the_bench(packet: &Packet, middle: DVec2, hinges: Vec<HingeAngle>) -> Option<PlaneGeometry> {
+    let axis = LineSpec::Free { point: middle, direction: Angle::from_degrees(90.0) };
+    shape(packet, &Shape { hinges, bends: Vec::new(), orientation: Orientation { axis, up: Up::TowardViewer } }).ok()
+}
+
+/// A packet pressed flat, as the app's Fold step shows it.
+pub(crate) fn flat(packet: &Packet) -> PlaneGeometry {
+    on_the_bench(packet, middle(packet), Vec::new()).expect("a packet lies flat")
+}
+
+/// The paper while fold `step` (counted from 1) turns, as the app's Fold
+/// step shows it: the packet after the fold with that fold opened to each
+/// angle in turn, its middle moving from where it was to where it will be.
+pub(crate) fn turning_fold(program: &FoldProgram, step: usize, frames: u32) -> Vec<PlaneGeometry> {
+    let packets = packets(program);
+    let (from, to) = (middle(&packets[step - 1]), middle(&packets[step]));
+    (1..frames)
+        .filter_map(|i| {
+            let share = f64::from(i) / f64::from(frames);
+            let hinges = vec![HingeAngle { step: step - 1, angle: Angle::from_degrees(share * 180.0) }];
+            on_the_bench(&packets[step], from.lerp(to, share), hinges)
+        })
+        .collect()
+}
+
+/// Milliseconds the renderer takes for each of `geometries` in turn, drawn
+/// into a small target so that the paper's share of the frame shows.
+fn frame_times(gpu: &Gpu, renderer: &mut Renderer, geometries: &[PlaneGeometry]) -> Vec<f64> {
+    let size = [64, 64];
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("paper change target"),
+        size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: Renderer::IMAGE_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&Default::default());
+    let at = DVec3::new(1.2, 0.7, 0.0);
+    let camera = Camera { eye: DVec3::new(0.8, 1.0, -0.4), target: at, fov_y: Angle::from_degrees(40.0) };
+    let exaggeration = Exaggeration::new(4.0).expect("valid factor");
+    geometries
+        .iter()
+        .map(|geometry| {
+            let plane = PlacedPlane { geometry, pose: Pose::at(at), exaggeration };
+            let scene = Scene { camera, plane: Some(plane), overlay: &[] };
+            let start = Instant::now();
+            renderer.draw(
+                gpu,
+                &scene,
+                ViewRect::FULL,
+                Output { view: &view, size, encoding: Encoding::Hardware, purpose: Purpose::Picture },
+                None,
+            );
+            let ms = start.elapsed().as_secs_f64() * 1000.0;
+            gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("the GPU finishes");
+            ms
+        })
+        .collect()
+}
+
+/// What the CPU spends per frame while the paper changes: a fold that
+/// turns, a hinge that a slider moves, and the first frame after a step
+/// change, which analyses the packet anew.
+#[test]
+#[ignore = "measures; run by hand"]
+fn paper_change_time() {
+    let gpu = pollster::block_on(Gpu::headless()).expect("a GPU adapter");
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    let report = |what: &str, times: &[f64]| {
+        let rest = &times[1..];
+        let mean = rest.iter().sum::<f64>() / rest.len() as f64;
+        let worst = rest.iter().copied().fold(0.0, f64::max);
+        let frames = rest.len();
+        println!(
+            "{what}: first frame {:.1} ms, then mean {mean:.2} ms, worst {worst:.2} ms over {frames} frames",
+            times[0]
+        );
+    };
+    for preset in [Preset::ClassicDart, Preset::TheChamp] {
+        let program = preset.program();
+        let turning = turning_fold(&program, program.steps.len(), 40);
+        println!("{}: {} panels", preset.id(), turning[0].panels().len());
+        // The same paper again and again: what a frame costs without a change.
+        let still = vec![turning[0].clone(); 20];
+        report("  unchanged paper  ", &frame_times(&gpu, &mut renderer, &still));
+        report("  last fold turning", &frame_times(&gpu, &mut renderer, &turning));
+        let packets = packets(&program);
+        let packet = packets.last().expect("the sheet");
+        let slider: Vec<PlaneGeometry> = (0..40)
+            .filter_map(|i| {
+                let mut shaped = program.shape.clone();
+                let hinge = shaped.hinges.first_mut()?;
+                hinge.angle = Angle::from_degrees(hinge.angle.degrees() - 10.0 + f64::from(i) * 0.5);
+                shape(packet, &shaped).ok()
+            })
+            .collect();
+        if slider.len() > 1 {
+            report("  hinge slider     ", &frame_times(&gpu, &mut renderer, &slider));
         }
     }
 }

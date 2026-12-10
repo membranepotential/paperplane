@@ -55,7 +55,7 @@ pub enum Quality {
 }
 
 impl Quality {
-    /// The field `quality` of the frame uniform (`shaders/frame.wgsl`): the
+    /// The field `quality` of the frame uniform (`shaders/frame.wesl`): the
     /// comparisons per soft shadow of the plane and of the hall, and 1 with
     /// haze.
     pub(crate) fn uniform(self) -> [f32; 4] {

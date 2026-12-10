@@ -10,10 +10,11 @@ use paper_fold::PlaneGeometry;
 use paper_geom::{DVec2, DVec3};
 
 use crate::hall::{self, BENCH, HALL, HallVertex};
-use crate::mesh::{PaperMesh, PaperVertex, Stacking};
+use crate::mesh::{Followed, MotionRows, PaperMesh, PaperVertex, Stacking};
 use crate::shader::Shader;
 use crate::{
-    Colour, Exaggeration, Ghost, Gpu, OverlayLine, PlacedPlane, Pose, Quality, Scene, Setting, ViewRect, WindowSurface,
+    Colour, Exaggeration, FrameOutcome, Ghost, Gpu, OverlayLine, PlacedPlane, Pose, Quality, RenderError, Scene,
+    Setting, ViewRect, WindowSurface,
 };
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -38,10 +39,18 @@ pub(crate) const SHADOW_DEPTH: f64 = 40.0;
 /// angle the skylights fill, seen from the floor.
 pub(crate) const SHADOW_SOFTNESS: f64 = 0.035;
 const SCENE_SAMPLES: u32 = 4;
-/// Render targets kept for this many output sizes, so that drawing scene
-/// textures between the frames of a window does not create targets anew
-/// each time: the window, a magnified view and the pictures of a gallery.
-const KEPT_TARGETS: usize = 3;
+/// The panels whose motions fit the frame uniform, from which the vertex
+/// shader reads them: 256 motions of 48 bytes and the frame stay below the
+/// 16 KiB that WebGL2 grants a uniform buffer. The mesh of a plane with more
+/// panels is moved here, not by the shader (see [`PaperCache`]).
+pub(crate) const MOTION_ROOM: u32 = 256;
+/// Bytes of render targets kept for pictures (images and scene textures)
+/// besides the targets in use, so that drawing the pictures of a gallery or
+/// a magnified view between the frames of a window does not create targets
+/// anew each time. 64 MiB hold four sizes of 512 pixels square at
+/// [`Quality::High`]. A window's targets do not count: it keeps the one
+/// size it has.
+const PICTURE_TARGET_BUDGET: u64 = 64 << 20;
 /// The format of a [`SceneTexture`]: what egui-wgpu samples, holding colours
 /// with the sRGB curve applied. WebGL2 cannot view such a texture as sRGB,
 /// so the present pass applies the curve itself.
@@ -58,7 +67,7 @@ const CLEAR_COLOUR: wgpu::Color = wgpu::Color { r: 0.6, g: 0.57, b: 0.52, a: 1.0
 /// Unit vector toward the key light: high, from behind the thrower and from
 /// the left (-Z), so shadows fall forward and to the right, where the start
 /// view sees them.
-pub(crate) fn sun_direction() -> DVec3 {
+pub fn sun_direction() -> DVec3 {
     DVec3::new(-0.8, 1.0, -0.6).normalize()
 }
 
@@ -67,15 +76,25 @@ pub(crate) fn sun_direction() -> DVec3 {
 /// how the browser, where reading pixels back is asynchronous, gets pictures
 /// for a gallery, and how a magnified view of the scene is drawn in a panel.
 ///
-/// [`Renderer::create_scene_texture`] makes one, [`Renderer::render_to_texture`]
-/// draws into it as often as needed, and [`Renderer::free_scene_texture`]
-/// frees it. The renderer that made it draws it; egui shows it only through
-/// that renderer.
+/// [`Renderer::create_scene_texture`] makes one and [`Renderer::render_to_texture`]
+/// draws into it as often as needed. Dropping it frees its memory on the
+/// GPU, and egui forgets its id when the renderer is next used. The renderer
+/// that made it draws it; egui shows it only through that renderer.
 #[derive(Debug)]
 pub struct SceneTexture {
     id: egui::TextureId,
     texture: wgpu::Texture,
     view: wgpu::TextureView,
+    /// Tells the renderer that made this texture that its id is free.
+    released: std::sync::mpsc::Sender<egui::TextureId>,
+}
+
+impl Drop for SceneTexture {
+    fn drop(&mut self) {
+        self.texture.destroy();
+        // A renderer that is gone has freed the id with everything else.
+        let _ = self.released.send(self.id);
+    }
 }
 
 impl SceneTexture {
@@ -99,11 +118,22 @@ pub(crate) enum Encoding {
     Shader,
 }
 
+/// Whose frame is drawn, which decides how long its render targets are kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Purpose {
+    /// A frame of the window: the targets of the size it had before are
+    /// freed at once.
+    Window,
+    /// An image or a scene texture: kept within [`PICTURE_TARGET_BUDGET`].
+    Picture,
+}
+
 /// Where a frame is drawn to.
 pub(crate) struct Output<'a> {
     pub view: &'a wgpu::TextureView,
     pub size: [u32; 2],
     pub encoding: Encoding,
+    pub purpose: Purpose,
 }
 
 /// The egui output of one frame, drawn on top of the scene.
@@ -114,7 +144,8 @@ pub struct UiFrame {
     pub pixels_per_point: f32,
 }
 
-/// The per-frame uniform. Matches `Frame` in `shaders/frame.wgsl`.
+/// The per-frame uniform. Matches `Frame` in `shaders/frame.wesl` up to its
+/// motions, which a [`FrameBlock`] holds behind it.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 struct FrameUniform {
@@ -132,7 +163,8 @@ struct FrameUniform {
     /// height of the hall's shadow map, in metres.
     shadow: [f32; 4],
     /// The axis-aligned box around the plane in the world: its middle and
-    /// half its size, for the blob below it.
+    /// half its size, for the blob below it. The fourth number of the middle
+    /// is 1 with a plane and 0 without.
     plane_centre: [f32; 4],
     plane_half: [f32; 4],
     /// The workbench's lamp: its position, and its strength (0 when off).
@@ -183,7 +215,7 @@ impl FrameUniform {
                 hall_shadow.size.x as f32,
                 hall_shadow.size.y as f32,
             ],
-            plane_centre: vector(centre),
+            plane_centre: centre.as_vec3().extend(if bounds.is_some() { 1.0 } else { 0.0 }).to_array(),
             plane_half: vector(half),
             lamp: BENCH.lamp.as_vec3().extend(if *setting == Setting::Workbench { 1.0 } else { 0.0 }).to_array(),
             ghost_model: matrix(ghost.map_or(DMat4::IDENTITY, |ghost| model(ghost.pose))),
@@ -202,8 +234,7 @@ struct Bounds {
 }
 
 impl Bounds {
-    fn around(vertices: &[PaperVertex]) -> Option<Self> {
-        let mut points = vertices.iter().map(|v| glam::Vec3::from(v.position).as_dvec3());
+    fn around(mut points: impl Iterator<Item = DVec3>) -> Option<Self> {
         let first = points.next()?;
         Some(points.fold(Bounds { min: first, max: first }, |b, p| Bounds { min: b.min.min(p), max: b.max.max(p) }))
     }
@@ -294,20 +325,45 @@ struct VertexBuffer {
 
 impl VertexBuffer {
     fn new<T: Pod>(gpu: &Gpu, label: &str, items: &[T]) -> Self {
-        // wgpu rejects empty slices of a buffer, so an empty list still gets
-        // a few bytes; `count` stays 0 and nothing is drawn.
         let bytes: &[u8] = bytemuck::cast_slice(items);
-        let contents = if bytes.is_empty() { &[0; wgpu::COPY_BUFFER_ALIGNMENT as usize][..] } else { bytes };
+        let mut buffer = VertexBuffer { buffer: Self::with_room(gpu, label, bytes.len() as u64), count: 0 };
+        buffer.set(gpu, label, items);
+        buffer
+    }
+
+    /// An empty buffer that holds `bytes` bytes.
+    fn with_room(gpu: &Gpu, label: &str, bytes: u64) -> wgpu::Buffer {
         // Written through the queue, not mapped at creation: Chromium refuses
         // mapped buffers of more than a few kilobytes on its CPU adapter.
-        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some(label),
-            size: contents.len() as u64,
+            // wgpu rejects empty slices of a buffer, so an empty list still
+            // gets a few bytes; `count` stays 0 and nothing is drawn.
+            size: bytes.max(wgpu::COPY_BUFFER_ALIGNMENT),
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
-        });
-        gpu.queue.write_buffer(&buffer, 0, contents);
-        VertexBuffer { buffer, count: items.len() as u32 }
+        })
+    }
+
+    /// Puts `items` into the buffer. If they do not fit, a larger buffer
+    /// takes its place, with room to grow; returns true then.
+    fn set<T: Pod>(&mut self, gpu: &Gpu, label: &str, items: &[T]) -> bool {
+        let bytes: &[u8] = bytemuck::cast_slice(items);
+        let grown = bytes.len() as u64 > self.buffer.size();
+        if grown {
+            self.buffer = Self::with_room(gpu, label, (bytes.len() as u64).next_power_of_two());
+        }
+        if !bytes.is_empty() {
+            gpu.queue.write_buffer(&self.buffer, 0, bytes);
+        }
+        self.count = items.len() as u32;
+        grown
+    }
+
+    /// Writes `items` over the ones from index `first` on.
+    fn patch<T: Pod>(&self, gpu: &Gpu, first: usize, items: &[T]) {
+        let offset = (first * std::mem::size_of::<T>()) as u64;
+        gpu.queue.write_buffer(&self.buffer, offset, bytemuck::cast_slice(items));
     }
 
     pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass, vertices_per_instance: Option<u32>) {
@@ -322,37 +378,145 @@ impl VertexBuffer {
     }
 }
 
-/// The GPU mesh of the plane last drawn, rebuilt when the plane changes.
+/// What the renderer has spent on paper meshes since it was made. A plane
+/// that only moves, or whose folds only turn, adds nothing after its first
+/// frame; a test or a diagnostic view can check that.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PaperWork {
+    /// Times the layers of a plane were analysed: the slow part, needed when
+    /// the panels or the way they lie on each other change.
+    pub analyses: u32,
+    /// Times every vertex of a mesh was made anew.
+    pub meshes: u32,
+    /// Buffers created on the GPU.
+    pub allocations: u32,
+}
+
+/// What a paper mesh needs from the renderer to reach the GPU.
+struct PaperContext<'a> {
+    gpu: &'a Gpu,
+    frame_layout: &'a wgpu::BindGroupLayout,
+    work: &'a mut PaperWork,
+}
+
+/// The uniform block `Frame` on the GPU, group 0 of every scene pipeline:
+/// the [`FrameUniform`], then the motions of one mesh's panels,
+/// [`MOTION_ROOM`] of them. Each paper mesh has its own block and is drawn
+/// with it; the renderer has one more for what is no paper.
+#[derive(Debug)]
+struct FrameBlock {
+    buffer: wgpu::Buffer,
+    group: wgpu::BindGroup,
+}
+
+impl FrameBlock {
+    const FRAME_BYTES: u64 = std::mem::size_of::<FrameUniform>() as u64;
+
+    fn new(gpu: &Gpu, layout: &wgpu::BindGroupLayout) -> Self {
+        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("frame and panel motions"),
+            size: Self::FRAME_BYTES + u64::from(MOTION_ROOM) * std::mem::size_of::<MotionRows>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("frame and panel motions"),
+            layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
+        });
+        FrameBlock { buffer, group }
+    }
+
+    fn write_frame(&self, gpu: &Gpu, frame: &FrameUniform) {
+        gpu.queue.write_buffer(&self.buffer, 0, bytemuck::bytes_of(frame));
+    }
+
+    /// Writes `motions`, at most [`MOTION_ROOM`].
+    fn write_motions(&self, gpu: &Gpu, motions: &[MotionRows]) {
+        gpu.queue.write_buffer(&self.buffer, Self::FRAME_BYTES, bytemuck::cast_slice(motions));
+    }
+}
+
+/// The mesh of the plane last drawn, here and on the GPU. It follows the
+/// plane while its panels only move; when the panels or the way they lie on
+/// each other change, it is made anew in the buffers it has.
+///
+/// The vertex shader moves each vertex with its panel. A plane with more
+/// panels than [`MOTION_ROOM`] gets its vertices moved here and written
+/// whole whenever a panel moves, which still saves making the mesh anew.
 #[derive(Debug)]
 struct PaperCache {
     geometry: PlaneGeometry,
     exaggeration: Exaggeration,
     /// Kept while only the shape changes, since it is the slow part.
     stacking: Stacking,
+    mesh: PaperMesh,
     vertices: VertexBuffer,
+    /// The frame uniform this mesh is drawn with: it holds the motions.
+    block: FrameBlock,
     bounds: Option<Bounds>,
 }
 
 impl PaperCache {
-    /// The mesh of `geometry` at `exaggeration`: `cache` if it shows that,
-    /// else a new one, which reuses the stacking of `cache` if it fits.
-    fn update(cache: Option<PaperCache>, gpu: &Gpu, geometry: &PlaneGeometry, exaggeration: Exaggeration) -> Self {
-        match cache {
-            Some(cache) if cache.exaggeration == exaggeration && cache.geometry == *geometry => cache,
-            cache => {
-                let stacking = match cache {
-                    Some(cache) if cache.stacking.fits(geometry, exaggeration) => cache.stacking,
-                    _ => Stacking::analyse(geometry, exaggeration),
-                };
-                let mesh = PaperMesh::with_stacking(geometry, exaggeration, &stacking);
-                PaperCache {
-                    geometry: geometry.clone(),
-                    exaggeration,
-                    stacking,
-                    vertices: VertexBuffer::new(gpu, "paper", &mesh.vertices),
-                    bounds: Bounds::around(&mesh.vertices),
+    /// The mesh of `geometry` at `exaggeration`: `cache` if it shows that.
+    /// Else `cache` brought to it, with as little work as the change needs.
+    fn update(
+        cache: Option<PaperCache>,
+        on: &mut PaperContext,
+        geometry: &PlaneGeometry,
+        exaggeration: Exaggeration,
+    ) -> Self {
+        let mut cache = match cache {
+            Some(cache) if cache.exaggeration == exaggeration && cache.geometry == *geometry => return cache,
+            Some(mut cache) if cache.stacking.fits(geometry, exaggeration) => {
+                match cache.mesh.follow(geometry, exaggeration, &cache.stacking) {
+                    Followed::Patched(changed) if cache.mesh.panels() <= MOTION_ROOM as usize => {
+                        for range in changed {
+                            cache.vertices.patch(on.gpu, range.start, &cache.mesh.vertices[range]);
+                        }
+                    }
+                    // Every vertex is written below.
+                    Followed::Patched(_) => {}
+                    Followed::Rebuilt => {
+                        on.work.meshes += 1;
+                        let grown = cache.vertices.set(on.gpu, "paper", &cache.mesh.vertices);
+                        on.work.allocations += u32::from(grown);
+                    }
                 }
+                cache
             }
+            cache => {
+                on.work.analyses += 1;
+                on.work.meshes += 1;
+                let stacking = Stacking::analyse(geometry, exaggeration);
+                let mesh = PaperMesh::with_stacking(geometry, exaggeration, &stacking);
+                // The buffers of the mesh before serve again; the vertex
+                // buffer grows if it must.
+                let (vertices, block) = match cache {
+                    Some(PaperCache { mut vertices, block, .. }) => {
+                        on.work.allocations += u32::from(vertices.set(on.gpu, "paper", &mesh.vertices));
+                        (vertices, block)
+                    }
+                    None => {
+                        on.work.allocations += 2;
+                        (VertexBuffer::new(on.gpu, "paper", &mesh.vertices), FrameBlock::new(on.gpu, on.frame_layout))
+                    }
+                };
+                PaperCache { geometry: geometry.clone(), exaggeration, stacking, mesh, vertices, block, bounds: None }
+            }
+        };
+        if cache.mesh.panels() <= MOTION_ROOM as usize {
+            cache.block.write_motions(on.gpu, &cache.mesh.motions().collect::<Vec<_>>());
+        } else {
+            let grown = cache.vertices.set(on.gpu, "paper", &cache.mesh.moved_vertices());
+            on.work.allocations += u32::from(grown);
+            cache.block.write_motions(on.gpu, &[[[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]]);
+        }
+        PaperCache {
+            geometry: geometry.clone(),
+            exaggeration,
+            bounds: Bounds::around(cache.mesh.box_corners()),
+            ..cache
         }
     }
 }
@@ -371,6 +535,10 @@ struct GhostCache {
 #[derive(Debug)]
 struct Targets {
     size: [u32; 2],
+    /// The memory the targets take on the GPU.
+    bytes: u64,
+    /// True once a frame of the window has used them.
+    window: bool,
     /// The multisampled scene, if the GPU can multisample the HDR format.
     multisampled: Option<wgpu::TextureView>,
     depth: wgpu::TextureView,
@@ -402,8 +570,8 @@ pub struct Renderer {
     quality: Quality,
     frame_layout: wgpu::BindGroupLayout,
     shading_layout: wgpu::BindGroupLayout,
-    frame_uniform: wgpu::Buffer,
-    frame_group: wgpu::BindGroup,
+    /// The frame uniform for what is no paper; its motions are never read.
+    frame: FrameBlock,
     shading_group: wgpu::BindGroup,
     shadow_view: wgpu::TextureView,
     hall_shadow: HallShadow,
@@ -416,11 +584,16 @@ pub struct Renderer {
     bench: VertexBuffer,
     setting: Setting,
     paper: Option<PaperCache>,
+    paper_work: PaperWork,
     ghost: Option<GhostCache>,
     lines: VertexBuffer,
     /// The targets of the last sizes drawn, the current one first.
     targets: Vec<Targets>,
     egui: egui_wgpu::Renderer,
+    /// The ids of scene textures that were dropped, and the end that each
+    /// scene texture gets a copy of.
+    released: std::sync::mpsc::Receiver<egui::TextureId>,
+    release: std::sync::mpsc::Sender<egui::TextureId>,
     present_sampler: wgpu::Sampler,
     max_pixels_per_point: f32,
 }
@@ -502,17 +675,7 @@ impl Renderer {
             ],
         });
 
-        let frame_uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("frame"),
-            size: std::mem::size_of::<FrameUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let frame_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("frame"),
-            layout: &frame_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: frame_uniform.as_entire_binding() }],
-        });
+        let frame = FrameBlock::new(gpu, &frame_layout);
 
         let shadow_view = device
             .create_texture(&wgpu::TextureDescriptor {
@@ -548,6 +711,7 @@ impl Renderer {
         let pipelines = create_pipelines(device, &layouts, output_format, hdr_format, samples);
         let hall_mesh = hall::hall_mesh(&HALL);
         let hall_casters = hall::casters(&hall_mesh);
+        let (release, released) = std::sync::mpsc::channel();
 
         Renderer {
             output_format,
@@ -556,8 +720,7 @@ impl Renderer {
             quality,
             frame_layout,
             shading_layout,
-            frame_uniform,
-            frame_group,
+            frame,
             shading_group,
             shadow_view,
             hall_shadow: HallShadow::new(),
@@ -568,10 +731,13 @@ impl Renderer {
             bench: VertexBuffer::new(gpu, "workbench", &hall::bench_mesh(&BENCH)),
             setting: Setting::default(),
             paper: None,
+            paper_work: PaperWork::default(),
             ghost: None,
             lines: VertexBuffer::new::<LineInstance>(gpu, "overlay lines", &[]),
             targets: Vec::new(),
             egui: egui_wgpu::Renderer::new(device, output_format, egui_wgpu::RendererOptions::default()),
+            released,
+            release,
             present_sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("present"),
                 mag_filter: wgpu::FilterMode::Linear,
@@ -626,11 +792,12 @@ impl Renderer {
     /// geometry again with only another pose or colour costs nothing.
     pub fn set_ghost(&mut self, gpu: &Gpu, ghost: Option<Ghost>) {
         let previous = self.ghost.take().map(|ghost| ghost.mesh);
+        let mut on = PaperContext { gpu, frame_layout: &self.frame_layout, work: &mut self.paper_work };
         self.ghost = ghost.map(|ghost| {
             let Ghost { plane, fill, outline, opacity } = ghost;
             let rgb = |c: Colour, alpha: f64| [c.r as f32, c.g as f32, c.b as f32, alpha.clamp(0.0, 1.0) as f32];
             GhostCache {
-                mesh: PaperCache::update(previous, gpu, plane.geometry, plane.exaggeration),
+                mesh: PaperCache::update(previous, &mut on, plane.geometry, plane.exaggeration),
                 pose: plane.pose,
                 fill: rgb(fill, opacity),
                 outline: rgb(outline, 1.0),
@@ -658,8 +825,10 @@ impl Renderer {
     }
 
     /// Draws one frame into the window and presents it: the camera's view
-    /// fitted into `view_rect`, the interface on top. Skips the frame quietly
-    /// when the window cannot take one, for example while minimised.
+    /// fitted into `view_rect`, the interface on top. Tells whether the
+    /// frame was drawn, or why the window had none to draw into (see
+    /// [`SkipReason`](crate::SkipReason) for what to do), or what the GPU
+    /// reported (see [`RenderError`]).
     pub fn render_to_surface(
         &mut self,
         gpu: &Gpu,
@@ -667,21 +836,34 @@ impl Renderer {
         scene: &Scene,
         view_rect: ViewRect,
         ui: Option<UiFrame>,
-    ) {
+    ) -> Result<FrameOutcome, RenderError> {
         let mut ui = ui;
         // egui sends each texture change only once, so apply it even when
         // the surface has no frame for us; otherwise the panel loses its font.
         let freed = ui.as_mut().map(|ui| self.upload_textures(gpu, &mut ui.textures_delta)).unwrap_or_default();
-        if let Some(frame) = surface.acquire(gpu) {
-            let view = frame
-                .texture
-                .create_view(&wgpu::TextureViewDescriptor { format: Some(surface.format()), ..Default::default() });
-            let output = Output { view: &view, size: surface.size(), encoding: Encoding::Hardware };
-            self.draw(gpu, scene, view_rect, output, ui.as_ref());
-            gpu.queue.present(frame);
-        }
+        let outcome = match surface.acquire(gpu) {
+            Ok(frame) => {
+                let view = frame
+                    .texture
+                    .create_view(&wgpu::TextureViewDescriptor { format: Some(surface.format()), ..Default::default() });
+                let (size, encoding) = (surface.size(), Encoding::Hardware);
+                let output = Output { view: &view, size, encoding, purpose: Purpose::Window };
+                self.draw(gpu, scene, view_rect, output, ui.as_ref());
+                gpu.queue.present(frame);
+                FrameOutcome::Drawn
+            }
+            Err(reason) => FrameOutcome::Skipped(reason),
+        };
         for id in &freed {
             self.egui.free_texture(id);
+        }
+        gpu.check().map(|()| outcome)
+    }
+
+    /// Lets egui forget the scene textures that were dropped.
+    fn free_released(&mut self) {
+        for id in self.released.try_iter() {
+            self.egui.free_texture(&id);
         }
     }
 
@@ -697,7 +879,8 @@ impl Renderer {
         std::mem::take(&mut delta.free).into_iter().collect()
     }
 
-    /// Draws one frame into an image of `size` pixels.
+    /// Draws one frame into an image of `size` pixels, fitted to what the
+    /// GPU can draw ([`Gpu::fit`]); the image tells its size.
     ///
     /// Native only: reading pixels back needs a blocking wait for the GPU,
     /// which the browser does not allow.
@@ -722,6 +905,7 @@ impl Renderer {
         size: [u32; 2],
         ui: Option<UiFrame>,
     ) -> Result<crate::RgbaImage, crate::ImageError> {
+        use crate::ImageError;
         use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm, Rgba8UnormSrgb};
         let mut ui = ui;
         // As for a window: textures change only once, so apply them first.
@@ -731,7 +915,7 @@ impl Renderer {
             Bgra8Unorm | Bgra8UnormSrgb => true,
             other => return Err(crate::ImageError::UnreadableFormat(other)),
         };
-        let [width, height] = size.map(|side| side.max(1));
+        let [width, height] = gpu.fit(size);
         let extent = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("image"),
@@ -744,23 +928,34 @@ impl Renderer {
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
-        let output = Output { view: &view, size: [width, height], encoding: Encoding::Hardware };
-        self.draw(gpu, scene, view_rect, output, ui.as_ref());
+        let (size, encoding) = ([width, height], Encoding::Hardware);
+        self.draw(
+            gpu,
+            scene,
+            view_rect,
+            Output { view: &view, size, encoding, purpose: Purpose::Picture },
+            ui.as_ref(),
+        );
         for id in &freed {
             self.egui.free_texture(id);
         }
-        let mut pixels = read_back(gpu, &texture)?;
+        gpu.check()?;
+        // A device that is lost says so only when it is waited for; that,
+        // not the failed readback, is then the cause.
+        let mut pixels = read_back(gpu, &texture).map_err(|error| gpu.take_error().map_or(error, ImageError::Gpu))?;
         if swap_red_blue {
             pixels.chunks_exact_mut(4).for_each(|pixel| pixel.swap(0, 2));
         }
         Ok(crate::RgbaImage::new(width, height, pixels).expect("four bytes per pixel by construction"))
     }
 
-    /// A texture of `size` pixels that egui can show, each side at least 1
-    /// and at most [`Gpu::max_texture_side`]. It holds nothing until
-    /// [`Renderer::render_to_texture`] draws into it.
+    /// A texture of `size` pixels that egui can show, fitted to what the GPU
+    /// can draw ([`Gpu::fit`]). It holds nothing until
+    /// [`Renderer::render_to_texture`] draws into it, which also returns
+    /// what went wrong here, if anything.
     pub fn create_scene_texture(&mut self, gpu: &Gpu, size: [u32; 2]) -> SceneTexture {
-        let [width, height] = size.map(|side| side.clamp(1, gpu.max_texture_side()));
+        self.free_released();
+        let [width, height] = gpu.fit(size);
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("scene texture"),
             size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
@@ -775,7 +970,7 @@ impl Renderer {
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let id = self.egui.register_native_texture(&gpu.device, &view, wgpu::FilterMode::Linear);
-        SceneTexture { id, texture, view }
+        SceneTexture { id, texture, view, released: self.release.clone() }
     }
 
     /// Draws `scene` into `texture`, which egui then shows. The camera's
@@ -783,16 +978,26 @@ impl Renderer {
     /// size and the [`Quality`], not [`Renderer::set_max_pixels_per_point`].
     /// Call it before the frame that shows the texture is drawn: both go to
     /// the GPU in order.
-    pub fn render_to_texture(&mut self, gpu: &Gpu, scene: &Scene, texture: &SceneTexture) {
-        let output = Output { view: &texture.view, size: texture.size(), encoding: Encoding::Shader };
+    pub fn render_to_texture(&mut self, gpu: &Gpu, scene: &Scene, texture: &SceneTexture) -> Result<(), RenderError> {
+        let (size, encoding) = (texture.size(), Encoding::Shader);
+        let output = Output { view: &texture.view, size, encoding, purpose: Purpose::Picture };
         self.draw(gpu, scene, ViewRect::FULL, output, None);
+        gpu.check()
     }
 
-    /// Frees `texture`: egui no longer knows its id, and the GPU memory is
-    /// released.
+    /// Frees `texture` at once: its memory on the GPU, and its id in egui.
+    /// Dropping the texture does the same, only that egui forgets the id
+    /// when this renderer is next used.
     pub fn free_scene_texture(&mut self, texture: SceneTexture) {
-        self.egui.free_texture(&texture.id);
-        texture.texture.destroy();
+        drop(texture);
+        self.free_released();
+    }
+
+    /// The sizes whose render targets are kept, the one in use first, each
+    /// with the bytes it takes.
+    #[cfg(test)]
+    pub(crate) fn kept_targets(&self) -> Vec<([u32; 2], u64)> {
+        self.targets.iter().map(|targets| (targets.size, targets.bytes)).collect()
     }
 
     /// The pixels of a scene texture, read back. For tests only: the
@@ -811,6 +1016,7 @@ impl Renderer {
     }
 
     pub(crate) fn draw(&mut self, gpu: &Gpu, scene: &Scene, view_rect: ViewRect, output: Output, ui: Option<&UiFrame>) {
+        self.free_released();
         if let Some(plane) = &scene.plane {
             self.update_paper(gpu, plane);
         }
@@ -818,10 +1024,15 @@ impl Renderer {
         let scene_size = self.scene_size(size, ui.map_or(1.0, |ui| ui.pixels_per_point));
         // Line widths are given in output pixels.
         self.update_lines(gpu, scene.overlay, scene_size[0] as f32 / size[0].max(1) as f32);
-        self.update_targets(gpu, scene_size);
+        self.update_targets(gpu, scene_size, output.purpose);
         let paper = scene.plane.and(self.paper.as_ref());
         let uniform = FrameUniform::new(self, scene, view_rect, scene_size);
-        gpu.queue.write_buffer(&self.frame_uniform, 0, bytemuck::bytes_of(&uniform));
+        let ghost = self.ghost.as_ref().map(|ghost| &ghost.mesh);
+        for block in
+            [Some(&self.frame), paper.map(|paper| &paper.block), ghost.map(|ghost| &ghost.block)].into_iter().flatten()
+        {
+            block.write_frame(gpu, &uniform);
+        }
 
         let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         let screen = egui_wgpu::ScreenDescriptor {
@@ -841,29 +1052,49 @@ impl Renderer {
     }
 
     fn update_paper(&mut self, gpu: &Gpu, plane: &PlacedPlane) {
-        self.paper = Some(PaperCache::update(self.paper.take(), gpu, plane.geometry, plane.exaggeration));
+        let mut on = PaperContext { gpu, frame_layout: &self.frame_layout, work: &mut self.paper_work };
+        self.paper = Some(PaperCache::update(self.paper.take(), &mut on, plane.geometry, plane.exaggeration));
+    }
+
+    /// What the paper meshes have cost since this renderer was made.
+    pub fn paper_work(&self) -> PaperWork {
+        self.paper_work
     }
 
     fn update_lines(&mut self, gpu: &Gpu, lines: &[OverlayLine], width_scale: f32) {
         let instances: Vec<LineInstance> = lines.iter().map(|line| LineInstance::new(line, width_scale)).collect();
-        let capacity = self.lines.buffer.size() as usize / std::mem::size_of::<LineInstance>();
-        if instances.len() > capacity {
-            let mut grown = instances.clone();
-            grown.resize(instances.len().next_power_of_two(), LineInstance::zeroed());
-            self.lines = VertexBuffer::new(gpu, "overlay lines", &grown);
-        } else if !instances.is_empty() {
-            gpu.queue.write_buffer(&self.lines.buffer, 0, bytemuck::cast_slice(&instances));
-        }
-        self.lines.count = instances.len() as u32;
+        self.lines.set(gpu, "overlay lines", &instances);
     }
 
-    /// Puts the targets for `size` first, made anew if none are kept.
-    fn update_targets(&mut self, gpu: &Gpu, size: [u32; 2]) {
-        if let Some(index) = self.targets.iter().position(|targets| targets.size == size) {
-            let targets = self.targets.remove(index);
-            self.targets.insert(0, targets);
-            return;
+    /// Puts the targets for `size` first, made anew if none are kept, and
+    /// frees the targets that are no longer worth their memory.
+    fn update_targets(&mut self, gpu: &Gpu, size: [u32; 2], purpose: Purpose) {
+        let window = purpose == Purpose::Window;
+        if window {
+            // A window has one size: what it had before is of no use.
+            self.targets.retain(|targets| !targets.window || targets.size == size);
         }
+        let mut targets = match self.targets.iter().position(|targets| targets.size == size) {
+            Some(index) => self.targets.remove(index),
+            None => self.create_targets(gpu, size),
+        };
+        targets.window |= window;
+        self.targets.insert(0, targets);
+        // The pictures' targets beyond the budget go, the ones longest
+        // unused first.
+        let mut pictures = 0;
+        let mut index = 0;
+        self.targets.retain(|targets| {
+            index += 1;
+            if index == 1 || targets.window {
+                return true;
+            }
+            pictures += targets.bytes;
+            pictures <= PICTURE_TARGET_BUDGET
+        });
+    }
+
+    fn create_targets(&self, gpu: &Gpu, size: [u32; 2]) -> Targets {
         let device = &gpu.device;
         let extent = wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 };
         let target = |label: &str, format: wgpu::TextureFormat, samples: u32, usage: wgpu::TextureUsages| {
@@ -893,8 +1124,12 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.present_sampler) },
             ],
         });
-        self.targets.insert(0, Targets { size, multisampled, depth, hdr, present_group });
-        self.targets.truncate(KEPT_TARGETS);
+        let pixel = |format: wgpu::TextureFormat| u64::from(format.block_copy_size(None).unwrap_or(4));
+        let colour_samples = if samples > 1 { u64::from(samples) + 1 } else { 1 };
+        let bytes = u64::from(size[0])
+            * u64::from(size[1])
+            * (pixel(self.hdr_format) * colour_samples + pixel(DEPTH_FORMAT) * u64::from(samples));
+        Targets { size, bytes, window: false, multisampled, depth, hdr, present_group }
     }
 
     fn targets(&self) -> &Targets {
@@ -915,7 +1150,7 @@ impl Renderer {
             }),
             ..Default::default()
         });
-        pass.set_bind_group(0, &self.frame_group, &[]);
+        pass.set_bind_group(0, &self.frame.group, &[]);
         pass.set_viewport(0.0, 0.0, SHADOW_ATLAS_SIZE as f32, HALL_SHADOW_HEIGHT as f32, 0.0, 1.0);
         pass.set_pipeline(&self.pipelines.hall_shadow);
         self.hall_casters.draw(&mut pass, None);
@@ -926,11 +1161,14 @@ impl Renderer {
             let side = PLANE_SHADOW_SIZE as f32;
             pass.set_viewport(0.0, HALL_SHADOW_HEIGHT as f32, side, side, 0.0, 1.0);
             pass.set_pipeline(&self.pipelines.paper_shadow);
+            pass.set_bind_group(0, &paper.block.group, &[]);
             paper.vertices.draw(&mut pass, None);
         }
     }
 
-    /// Pass 2: hall, paper, ghost and overlay lines into the HDR target. A
+    /// Pass 2: paper, workbench, hall, then ghost and overlay lines into the
+    /// HDR target. What is opaque is drawn front to back, so that the hall,
+    /// which fills the picture, is shaded only where nothing covers it. A
     /// multisampled target resolves at the end of the pass and is not
     /// stored, nor is the depth: on tiled GPUs, as in phones, they then never
     /// leave the chip.
@@ -956,23 +1194,26 @@ impl Renderer {
             }),
             ..Default::default()
         });
-        pass.set_bind_group(0, &self.frame_group, &[]);
         pass.set_bind_group(1, &self.shading_group, &[]);
+        if let Some(paper) = paper {
+            pass.set_pipeline(&self.pipelines.paper);
+            pass.set_bind_group(0, &paper.block.group, &[]);
+            paper.vertices.draw(&mut pass, None);
+        }
+        pass.set_bind_group(0, &self.frame.group, &[]);
         pass.set_pipeline(&self.pipelines.hall);
-        self.hall.draw(&mut pass, None);
         if self.setting == Setting::Workbench {
             self.bench.draw(&mut pass, None);
         }
-        if let Some(paper) = paper {
-            pass.set_pipeline(&self.pipelines.paper);
-            paper.vertices.draw(&mut pass, None);
-        }
+        self.hall.draw(&mut pass, None);
         // Translucent, so after everything it shows.
         if let Some(ghost) = &self.ghost {
             pass.set_pipeline(&self.pipelines.ghost);
+            pass.set_bind_group(0, &ghost.mesh.block.group, &[]);
             ghost.mesh.vertices.draw(&mut pass, None);
         }
         // Last, tested against the scene's depth but not writing it.
+        pass.set_bind_group(0, &self.frame.group, &[]);
         pass.set_pipeline(&self.pipelines.lines);
         self.lines.draw(&mut pass, Some(6));
     }

@@ -3,7 +3,7 @@
 // lying on another, and light that shines through thin parts of the sheet.
 // Also the ghost: a translucent copy of a plane in the interface's colours.
 
-import package::constants::{EXPOSURE, SURFACE_BACK, SURFACE_RIM};
+import package::constants::{EXPOSURE, MOTION_ROOM, SURFACE_BACK, SURFACE_RIM};
 import package::display::{pbr_neutral_inverse, vignette};
 import package::frame::frame;
 import package::light::{
@@ -27,6 +27,29 @@ struct VertexIn {
     @location(6) layers: f32,
     @location(7) covered: f32,
     @location(8) surface: f32,
+    // The index of the vertex's panel, a whole number.
+    @location(9) panel: f32,
+}
+
+// A vertex where its panel lies now, in the plane frame.
+struct Placed {
+    position: vec4<f32>,
+    normal: vec4<f32>,
+}
+
+fn placed(in: VertexIn) -> Placed {
+    let motion = frame.motions[min(u32(in.panel + 0.5), MOTION_ROOM - 1u)];
+    let point = vec4<f32>(in.position, 1.0);
+    let normal = in.normal;
+    return Placed(
+            vec4<f32>(dot(motion.x, point), dot(motion.y, point), dot(motion.z, point), 1.0),
+            vec4<f32>(
+                dot(motion.x.xyz, normal),
+                dot(motion.y.xyz, normal),
+                dot(motion.z.xyz, normal),
+                0.0,
+            ),
+        );
 }
 
 struct VertexOut {
@@ -74,11 +97,12 @@ const GHOST_LIFT: f32 = 0.002;
 
 @vertex
 fn vs_main(in: VertexIn) -> VertexOut {
-    let world = frame.plane_model * vec4<f32>(in.position, 1.0);
+    let at = placed(in);
+    let world = frame.plane_model * at.position;
     var out: VertexOut;
     out.clip = frame.view_proj * world;
     out.world = world.xyz;
-    out.normal = (frame.plane_model * vec4<f32>(in.normal, 0.0)).xyz;
+    out.normal = (frame.plane_model * at.normal).xyz;
     out.paper = in.paper;
     out.edge_distance = in.edge_distance;
     out.crease = in.crease;
@@ -91,12 +115,13 @@ fn vs_main(in: VertexIn) -> VertexOut {
 
 @vertex
 fn vs_ghost(in: VertexIn) -> VertexOut {
-    let world = frame.ghost_model * vec4<f32>(in.position, 1.0);
+    let at = placed(in);
+    let world = frame.ghost_model * at.position;
     let clip = frame.view_proj * world;
     var out: VertexOut;
     out.clip = vec4<f32>(clip.xy, clip.z * (1.0 + GHOST_LIFT), clip.w);
     out.world = world.xyz;
-    out.normal = (frame.ghost_model * vec4<f32>(in.normal, 0.0)).xyz;
+    out.normal = (frame.ghost_model * at.normal).xyz;
     out.paper = in.paper;
     out.edge_distance = in.edge_distance;
     out.crease = in.crease;
@@ -109,7 +134,7 @@ fn vs_ghost(in: VertexIn) -> VertexOut {
 
 @vertex
 fn vs_shadow(in: VertexIn) -> @builtin(position) vec4<f32> {
-    return frame.light_view_proj * frame.plane_model * vec4<f32>(in.position, 1.0);
+    return frame.light_view_proj * frame.plane_model * placed(in).position;
 }
 
 // Fibres along the paper's machine direction, a coarser cloudiness, and fine

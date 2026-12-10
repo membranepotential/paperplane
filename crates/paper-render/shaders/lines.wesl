@@ -6,6 +6,7 @@
 // The colour shows on screen as given: the fragment undoes the tone mapping
 // and the vignette of the present pass.
 
+import package::constants::CAMERA_NEAR;
 import package::display::{pbr_neutral_inverse, vignette};
 import package::frame::frame;
 
@@ -42,8 +43,22 @@ fn vs_main(@builtin(vertex_index) index: u32, line: LineIn) -> LineOut {
     let end = ends[index];
     let side = sides[index];
 
-    let a = frame.view_proj * vec4<f32>(line.from_width.xyz, 1.0);
-    let b = frame.view_proj * vec4<f32>(line.to.xyz, 1.0);
+    var a = frame.view_proj * vec4<f32>(line.from_width.xyz, 1.0);
+    var b = frame.view_proj * vec4<f32>(line.to.xyz, 1.0);
+    // The clip w is the distance in front of the camera. An end behind the
+    // camera has no place on screen, so the segment is cut where it passes
+    // the near plane, before anything is divided by w.
+    var out: LineOut;
+    if a.w < CAMERA_NEAR && b.w < CAMERA_NEAR {
+        // Wholly behind the camera: a corner outside the clip volume.
+        out.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0);
+        return out;
+    }
+    if a.w < CAMERA_NEAR {
+        a = mix(a, b, (CAMERA_NEAR - a.w) / (b.w - a.w));
+    } else if b.w < CAMERA_NEAR {
+        b = mix(b, a, (CAMERA_NEAR - b.w) / (a.w - b.w));
+    }
     // Pixels per unit of normalized device coordinates.
     let scale = 0.5 * frame.viewport.xy;
     let span = (b.xy / b.w - a.xy / a.w) * scale;
@@ -59,7 +74,6 @@ fn vs_main(@builtin(vertex_index) index: u32, line: LineIn) -> LineOut {
     let clip = mix(a, b, end);
     let out_px = (2.0 * end - 1.0) * reach;
     let offset_px = along * out_px + across * side * reach;
-    var out: LineOut;
     out.clip = vec4<f32>(clip.xy + offset_px / scale * clip.w, clip.z * (1.0 + DEPTH_LIFT), clip.w);
     out.colour = line.colour;
     let local = vec2<f32>(end * length_px + out_px, side * reach);

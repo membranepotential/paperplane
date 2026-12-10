@@ -145,7 +145,9 @@ fn contact_shadow(world: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> f32 
     let reach = 0.004 + 0.4 * gap;
     let size = max(max(half.x, half.z), 0.01);
     let offset = world.xz - centre.xz;
-    if normal.y < 0.5 || world.y > centre.y || any(abs(offset) > half.xz + reach) {
+    // `plane_centre.w` is 0 in a scene without a plane.
+    if frame.plane_centre.w == 0.0 || normal.y < 0.5 || world.y > centre.y
+        || any(abs(offset) > half.xz + reach) {
         return 0.0;
     }
     // How far the blob has spread: 0 sharp, 1 a plain ellipse.
