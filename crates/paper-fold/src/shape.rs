@@ -91,31 +91,11 @@ impl JointId {
     }
 }
 
-/// A place on the paper as a place on the packet as folded. The shaping
-/// stage cuts the facets of the packet smaller and unfolds some; the paper
-/// stays the same.
-///
-/// The place is named on the first facet that holds its middle. A middle
-/// that rounding puts a hair outside the paper goes to the nearest facet,
-/// never to an arbitrary one.
-fn in_packet(packet: &Packet, on_sheet: Mark) -> Location {
-    let middle = on_sheet.middle();
-    // How far the middle lies outside a facet; zero where the facet holds
-    // it, as `ConvexPolygon::contains` decides.
-    let outside = |facet: &Facet| {
-        let beyond = |(a, b): (DVec2, DVec2)| (b - a).perp_dot(a - middle) / (b - a).length();
-        (facet.outline.edges().map(beyond).fold(f64::NEG_INFINITY, f64::max) - LENGTH_EPS).max(0.0)
-    };
-    // The first of equally near facets; a packet has at least one.
-    let nearest = packet.facets().iter().map(outside).enumerate().min_by(|(_, a), (_, b)| a.total_cmp(b));
-    Location { facet: nearest.map_or(0, |(facet, _)| facet), on_sheet }
-}
-
 /// A stretch of a pressed crease as a place on the packet as folded.
 fn crease_in_packet(packet: &Packet, facets: &[Facet], crease: &PressedCrease) -> Location {
     let to_paper = facets[crease.facets.0].placement.inverse();
     let (from, to) = (to_paper.apply(crease.line.at(crease.from)), to_paper.apply(crease.line.at(crease.to)));
-    in_packet(packet, Mark::Segment(from, to))
+    Location::of(packet, Mark::Segment(from, to))
 }
 
 /// The step that folded a pressed crease: the latest one that moved one of
@@ -282,7 +262,7 @@ pub fn shape(packet: &Packet, shape: &Shape) -> Result<PlaneGeometry, ShapeError
                         .map(|probe| Mark::Point(facets[facet].placement.inverse().apply(probe)))
                 });
                 if let Some(on_sheet) = in_the_way {
-                    return Err(joint.id.collides(in_packet(packet, on_sheet)));
+                    return Err(joint.id.collides(Location::of(packet, on_sheet)));
                 }
             }
         }
@@ -305,7 +285,7 @@ pub fn shape(packet: &Packet, shape: &Shape) -> Result<PlaneGeometry, ShapeError
             // sheet that it does not turn.
             if let Some(joint) = (0..joints.len()).find(|j| a.contains(j) != b.contains(j)) {
                 let other = of_facet[if a.contains(&joint) { second } else { first }];
-                let at = in_packet(packet, Mark::Point(facets[other].outline.centroid()));
+                let at = Location::of(packet, Mark::Point(facets[other].outline.centroid()));
                 return Err(joints[joint].id.collides(at));
             }
         }
@@ -437,7 +417,7 @@ fn opened_hinges(packet: &Packet, shape: &Shape) -> Result<Vec<Opened>, ShapeErr
     let mut opened = Vec::new();
     for hinge in &shape.hinges {
         let step = hinge.step;
-        let Some(StepRecord::Fold) = packet.steps().get(step) else {
+        let Some(StepRecord::Fold { .. }) = packet.steps().get(step) else {
             return Err(ShapeError::NotAFold { step });
         };
         if shape.hinges.iter().filter(|h| h.step == step).count() > 1 {
@@ -489,7 +469,7 @@ impl Lay {
         let line = if turn.left { turn.line } else { turn.line.reversed() };
         let direction = if turn.rises { Direction::Valley } else { Direction::Mountain };
         check_blocked(&parts, &outlines, &line, direction)
-            .map_err(|in_the_way| ShapeError::Collides { step, at: in_packet(packet, in_the_way.at.on_sheet) })?;
+            .map_err(|in_the_way| ShapeError::Collides { step, at: Location::of(packet, in_the_way.at.on_sheet) })?;
 
         let mirror = Isometry2::reflection(&line);
         let (flap, rest): (Vec<Part>, Vec<Part>) = parts.into_iter().partition(|part| part.moving);
@@ -615,7 +595,9 @@ fn cut_bends(packet: &Packet, shape: &Shape) -> Result<CutPacket, ShapeError> {
         // A refusal names a facet as cut by the bends before this one.
         let error = |error| {
             let error = match error {
-                FoldError::Sliver { at, instead } => FoldError::Sliver { at: in_packet(packet, at.on_sheet), instead },
+                FoldError::Sliver { at, instead } => {
+                    FoldError::Sliver { at: Location::of(packet, at.on_sheet), instead }
+                }
                 other => other,
             };
             ShapeError::Bend { bend: index, error }
@@ -752,23 +734,4 @@ fn plane_frame(packet: &Packet, orientation: &Orientation) -> Result<DAffine3, S
     let rotation = glam::DMat3::from_cols(nose, up, right).transpose();
     let origin = axis.point().extend(0.0);
     Ok(DAffine3::from_mat3_translation(rotation, -(rotation * origin)))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{Preset, fold};
-
-    #[test]
-    fn a_place_a_hair_off_the_paper_is_named_on_the_nearest_facet() {
-        let packet = fold(&Preset::ClassicDart.program()).unwrap();
-        let holder = |point: DVec2| packet.facets().iter().position(|facet| facet.outline.contains(point));
-        // Inside the paper: the facet that holds the place.
-        let inside = DVec2::new(0.2, 0.01);
-        assert_eq!(Some(in_packet(&packet, Mark::Point(inside)).facet), holder(inside));
-        // A micrometre right of the sheet: the facet at that edge.
-        let outside = Mark::Point(inside + DVec2::new(0.01 + 1e-6, 0.0));
-        assert_eq!(Some(in_packet(&packet, outside).facet), holder(DVec2::new(0.21, 0.01)));
-        assert_ne!(holder(DVec2::new(0.21, 0.01)), Some(0));
-    }
 }

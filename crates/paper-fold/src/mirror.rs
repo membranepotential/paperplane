@@ -11,7 +11,7 @@ use crate::packet::{StepRecord, constructed_line};
 use crate::split::{Cut, FINEST_DETAIL, cut, cut_for, flap_groups, joined_pairs, numbering_line, settle};
 use crate::{
     Bend, Direction, Facet, FlapChoice, FoldError, FoldFailure, FoldProgram, LineSpec, Location, Mark, MirrorLine,
-    Packet, PaperPoint, SheetSize, Step, fold_step, preview_step,
+    Packet, PaperPoint, Step, fold, fold_step, preview_step,
 };
 
 /// Why a step has no partner.
@@ -27,9 +27,9 @@ pub enum NoPartner {
     #[error("the fold is its own mirror image")]
     OwnMirrorImage,
     /// The packet does not lie symmetric to the mirror line, so the mirror
-    /// image of a fold is no fold of this packet. `at` is a place whose
-    /// mirror image lies elsewhere than the symmetry puts it: a fold that
-    /// was made on one side only.
+    /// image of a fold is no fold of this packet: an earlier fold has no
+    /// partner and is not its own mirror image, judged on the sheet as
+    /// [`symmetry`] judges it. `at` is a stretch of that fold's crease.
     #[error("the packet is not symmetric to the mirror line")]
     PacketNotSymmetric { at: Location },
     /// No choice of flaps moves the mirror image of the paper that the step
@@ -61,32 +61,31 @@ impl NoPartner {
 /// placed by `p` has its mirror image placed by "mirror, then `p`, then
 /// this". It is a reflection of the packet while the paper lies open across
 /// the mirror line, and the identity while it is folded in half along it.
+///
+/// Whether the packet is symmetric at all is judged on the sheet, by the
+/// creases of its folds, with the rule of [`symmetry`]: each crease has a
+/// partner or is its own mirror image (D19). So a packet is symmetric
+/// exactly when the program that folded it is. A comparison of the facets
+/// on the packet would judge otherwise: a fold line moved onto a corner
+/// (D7) can leave the two halves some micrometres apart, where their
+/// creases on the sheet are mirror images. The error names a place on the
+/// first crease that has no partner. The map is read off the first facet
+/// and the facet that holds its mirror image.
 fn packet_symmetry(packet: &Packet, across: &Line2) -> Result<Isometry2, NoPartner> {
-    let mirror = Isometry2::reflection(across);
-    let image_of = |facet: usize| {
-        let Facet { outline, placement, .. } = &packet.facets()[facet];
-        let centre = outline.centroid();
-        let not_symmetric = NoPartner::PacketNotSymmetric { at: Location { facet, on_sheet: Mark::Point(centre) } };
-        let image = packet.facets().iter().find(|other| other.outline.contains(mirror.apply(centre)));
-        image
-            .map(|image| (placement.apply(centre), placement.inverse().then(&mirror).then(&image.placement)))
-            .ok_or(not_symmetric)
-    };
-    let (_, symmetry) = image_of(0)?;
-    for facet in 1..packet.facets().len() {
-        let (centre, own) = image_of(facet)?;
-        // Two motions of the same handedness that agree at two points agree
-        // everywhere: the centre and a corner.
-        let Facet { outline, placement, .. } = &packet.facets()[facet];
-        let corner = placement.apply(outline.vertices()[0]);
-        if [centre, corner].iter().any(|&point| symmetry.apply(point).distance(own.apply(point)) > FINEST_DETAIL)
-            || symmetry.is_mirrored() != own.is_mirrored()
-        {
-            let on_sheet = Mark::Point(outline.centroid());
-            return Err(NoPartner::PacketNotSymmetric { at: Location { facet, on_sheet } });
-        }
+    let creases: Vec<Option<&[CreasePiece]>> = packet.fold_creases().collect();
+    if let (_, Some(lone)) = pair_up(&creases, across) {
+        let longest = creases[lone]
+            .unwrap_or_default()
+            .iter()
+            .max_by(|a, b| a.from.distance(a.to).total_cmp(&b.from.distance(b.to)));
+        let on_sheet = longest
+            .map_or(Mark::Point(packet.facets()[0].outline.centroid()), |piece| Mark::Segment(piece.from, piece.to));
+        return Err(NoPartner::PacketNotSymmetric { at: Location::of(packet, on_sheet) });
     }
-    Ok(symmetry)
+    let mirror = Isometry2::reflection(across);
+    let first = &packet.facets()[0];
+    let image = Location::of(packet, Mark::Point(mirror.apply(first.outline.centroid()))).facet;
+    Ok(first.placement.inverse().then(&mirror).then(&packet.facets()[image].placement))
 }
 
 /// The construction of the mirror image of a line.
@@ -143,14 +142,13 @@ fn search(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<Search, N
     let symmetry = packet_symmetry(packet, &across)?;
     let preview = preview_step(packet, step).map_err(NoPartner::Refused)?;
     let partner = match step {
-        Step::Crease(spec) => match alone(&guides_of_last_step(&preview.after), &across, packet.paper().size) {
+        Step::Crease(spec) => match alone(&guides_of_last_step(&preview.after), &across) {
             Some(alone) => Err(alone.into()),
             None => Ok(Step::Crease(mirrored(spec, &across, &symmetry))),
         },
-        Step::Fold { line: spec, direction, flaps } => {
+        Step::Fold { line: spec, direction, .. } => {
             let moving = preview.moving.iter().map(|piece| piece.outline.clone()).collect();
-            let cut = cut_for(packet.facets(), preview.line.constructed, flaps).map_err(NoPartner::Refused)?;
-            let crease = crease_of(&cut, *direction);
+            let crease = preview.after.fold_creases().last().flatten().unwrap_or_default();
             let made = Made { spec, direction: *direction, moving, crease, after: &preview.after };
             made.partner(&across, &symmetry).map(|(line, direction, flaps)| Step::Fold { line, direction, flaps })
         }
@@ -165,7 +163,7 @@ fn guides_of_last_step(packet: &Packet) -> Vec<CreasePiece> {
         Some(StepRecord::Crease { guides }) => {
             guides.iter().map(|&(from, to)| CreasePiece { from, to, valley: true }).collect()
         }
-        Some(StepRecord::Fold) | None => Vec::new(),
+        Some(StepRecord::Fold { .. }) | None => Vec::new(),
     }
 }
 
@@ -185,8 +183,8 @@ pub fn partner_bend(packet: &Packet, mirror: &MirrorLine, earlier: &[Bend], bend
     let (cut, facets) = cut_bend(packet, &facets, bend).map_err(NoPartner::Refused)?;
     let moving = cut.moving.iter().map(|&piece| cut.pieces[piece].facet.outline.clone()).collect();
     let after = packet.with_facets(facets);
-    let crease = crease_of(&cut, bend.direction);
-    let made = Made { spec: &bend.line, direction: bend.direction, moving, crease, after: &after };
+    let crease = crease_of_cut(&cut, bend.direction);
+    let made = Made { spec: &bend.line, direction: bend.direction, moving, crease: &crease, after: &after };
     let (line, direction, flaps) = made.partner(&across, &symmetry)?;
     Ok(Bend { line, direction, angle: bend.angle, flaps })
 }
@@ -226,25 +224,8 @@ impl From<Alone> for NoPartner {
 /// It is decided on the sheet, as D19 defines mirrored folds. A line that
 /// is the mirror line of the packet can still crease one flap only, whose
 /// mirror image is another flap.
-///
-/// The image must also run parallel to the crease. The fold turns paper
-/// about the crease; if the crease and its image differ by an angle `a`,
-/// a point of the paper at a distance `d` from them lands `2·a·d` away
-/// from the mirror image of where its partner lands. So `a` must keep that
-/// below [`FINEST_DETAIL`] over the whole sheet, or the packet afterwards
-/// is not symmetric, though each end of the crease lies on its image.
-fn alone(crease: &[CreasePiece], across: &Line2, sheet: SheetSize) -> Option<Alone> {
-    let image = image_of(crease, across);
-    if !same_crease(&image, crease, false) {
-        return None;
-    }
-    let largest_sine = FINEST_DETAIL / (2.0 * (sheet.width + sheet.height));
-    let parallel = image.iter().all(|piece| {
-        let middle = (piece.from + piece.to) / 2.0;
-        let holders = crease.iter().filter(|other| other.distance_to(middle) < FINEST_DETAIL);
-        holders.map(|other| piece.sine_to(other).abs()).fold(f64::INFINITY, f64::min) < largest_sine
-    });
-    if !parallel {
+fn alone(crease: &[CreasePiece], across: &Line2) -> Option<Alone> {
+    if !same_crease(&image_of(crease, across), crease, false) {
         return None;
     }
     let on_line = |point: DVec2| across.signed_distance(point).abs() < FINEST_DETAIL;
@@ -259,7 +240,7 @@ struct Made<'a> {
     /// The paper that it moves, on the sheet.
     moving: Vec<ConvexPolygon>,
     /// The crease that it makes.
-    crease: Vec<CreasePiece>,
+    crease: &'a [CreasePiece],
     /// The packet after it. The flaps of the partner are numbered on it.
     after: &'a Packet,
 }
@@ -267,7 +248,7 @@ struct Made<'a> {
 impl Made<'_> {
     /// The line, direction and flaps of the partner.
     fn partner(&self, across: &Line2, symmetry: &Isometry2) -> Result<(LineSpec, Direction, FlapChoice), NoPartner> {
-        if let Some(alone) = alone(&self.crease, across, self.after.paper().size) {
+        if let Some(alone) = alone(self.crease, across) {
             return Err(alone.into());
         }
         // The paper that the partner must move, on the sheet.
@@ -304,7 +285,7 @@ impl Made<'_> {
         // The construction is read on the packet after the first fold. If
         // that fold moved a point of it, the line lies elsewhere.
         if let Ok(cut) = cut_for(self.after.facets(), constructed, &flaps)
-            && !same_crease(&image_of(&self.crease, across), &crease_of(&cut, direction), true)
+            && !same_crease(&image_of(self.crease, across), &crease_of_cut(&cut, direction), true)
         {
             return Err(NoPartner::NotAMirrorImage);
         }
@@ -355,8 +336,8 @@ pub fn fold_pair(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<Pa
 }
 
 /// A piece of the crease that a fold or bend makes, on the sheet.
-#[derive(Debug, Clone, Copy)]
-struct CreasePiece {
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct CreasePiece {
     from: DVec2,
     to: DVec2,
     /// True if the crease is a valley as seen on the front of the sheet.
@@ -369,28 +350,32 @@ impl CreasePiece {
         let at = ((point - self.from).dot(along) / along.length_squared()).clamp(0.0, 1.0);
         point.distance(self.from + along * at)
     }
-
-    /// The sine of the angle from this piece to another.
-    fn sine_to(&self, other: &CreasePiece) -> f64 {
-        (self.to - self.from).normalize().perp_dot((other.to - other.from).normalize())
-    }
 }
 
 /// The crease of a fold or bend: every edge where paper that it moves is
-/// joined to paper that stays.
-fn crease_of(cut: &Cut, direction: Direction) -> Vec<CreasePiece> {
-    let joined = joined_pairs(cut.pieces.iter().map(|piece| &piece.facet.outline));
-    let pieces = joined.into_iter().filter_map(|joined| {
-        let lower_moves = cut.moving.contains(&joined.lower);
-        if lower_moves == cut.moving.contains(&joined.upper) {
+/// joined to paper that stays. `pieces` are the facets cut along its line,
+/// each with true if it moves.
+pub(crate) fn crease_of(pieces: &[(&Facet, bool)], direction: Direction) -> Vec<CreasePiece> {
+    let joined = joined_pairs(pieces.iter().map(|(facet, _)| &facet.outline));
+    let crease = joined.into_iter().filter_map(|joined| {
+        let (lower, lower_moves) = pieces[joined.lower];
+        let (upper, upper_moves) = pieces[joined.upper];
+        if lower_moves == upper_moves {
             return None;
         }
-        let staying = &cut.pieces[if lower_moves { joined.upper } else { joined.lower }].facet;
+        let staying = if lower_moves { upper } else { lower };
         // Paper that lies face down sees the fold from the other side.
         let valley = (direction == Direction::Valley) != staying.placement.is_mirrored();
         Some(CreasePiece { from: joined.edge.0, to: joined.edge.1, valley })
     });
-    pieces.collect()
+    crease.collect()
+}
+
+/// The crease of a cut along the line of a fold or bend.
+fn crease_of_cut(cut: &Cut, direction: Direction) -> Vec<CreasePiece> {
+    let pieces: Vec<(&Facet, bool)> =
+        cut.pieces.iter().enumerate().map(|(index, piece)| (&piece.facet, cut.moving.contains(&index))).collect();
+    crease_of(&pieces, direction)
 }
 
 /// True if two creases cover the same stretches of the sheet. The pieces of
@@ -422,25 +407,20 @@ fn image_of(crease: &[CreasePiece], across: &Line2) -> Vec<CreasePiece> {
 /// Pairs up creases with their mirror images. Returns the pairs, the earlier
 /// crease first, and the first crease that has no partner and is not its own
 /// mirror image. `None` entries are skipped.
-fn pair_up(
-    creases: &[Option<Vec<CreasePiece>>],
-    across: &Line2,
-    sheet: SheetSize,
-) -> (Vec<(usize, usize)>, Option<usize>) {
+fn pair_up(creases: &[Option<&[CreasePiece]>], across: &Line2) -> (Vec<(usize, usize)>, Option<usize>) {
     let mut pairs: Vec<(usize, usize)> = Vec::new();
     let mut lone = None;
     for (first, crease) in creases.iter().enumerate() {
-        let Some(crease) = crease else { continue };
+        let Some(crease) = *crease else { continue };
         if pairs.iter().any(|&(_, partner)| partner == first) {
             continue;
         }
         let image = image_of(crease, across);
         let later = (first + 1..creases.len()).filter(|later| pairs.iter().all(|&(_, partner)| partner != *later));
-        let partner =
-            { later }.find(|&later| creases[later].as_ref().is_some_and(|other| same_crease(&image, other, true)));
+        let partner = { later }.find(|&later| creases[later].is_some_and(|other| same_crease(&image, other, true)));
         match partner {
             Some(partner) => pairs.push((first, partner)),
-            None if alone(crease, across, sheet).is_some() => {}
+            None if alone(crease, across).is_some() => {}
             None => lone = lone.or(Some(first)),
         }
     }
@@ -503,27 +483,16 @@ impl Symmetry {
 /// of the plane. Returns the reason if the program cannot be folded.
 pub fn symmetry(program: &FoldProgram) -> Result<Symmetry, FoldFailure> {
     crate::probe::count();
-    let mut packet = Packet::unfolded(program.paper)?;
+    let packet = fold(program)?;
     let across = program.mirror.on_paper(&program.paper);
-    let mut creases: Vec<Option<Vec<CreasePiece>>> = Vec::with_capacity(program.steps.len());
-    for (index, step) in program.steps.iter().enumerate() {
-        let failure = |error| FoldFailure::Step { step: index, error };
-        creases.push(match step {
-            Step::Crease(_) => None,
-            Step::Fold { line, direction, flaps } => {
-                let constructed = constructed_line(&packet, line).map_err(failure)?;
-                Some(crease_of(&cut_for(packet.facets(), constructed, flaps).map_err(failure)?, *direction))
-            }
-        });
-        packet = fold_step(&packet, step).map_err(failure)?;
-    }
+    let creases: Vec<Option<&[CreasePiece]>> = packet.fold_creases().collect();
     let Some(across) = across else {
         // Without a mirror line, the first fold already has no partner.
         let first = creases.iter().position(Option::is_some);
         let broken = first.map(|step| Asymmetry::Step { step });
         return Ok(Symmetry { pairs: Vec::new(), bend_pairs: Vec::new(), broken });
     };
-    let (pairs, lone_step) = pair_up(&creases, &across, program.paper.size);
+    let (pairs, lone_step) = pair_up(&creases, &across);
 
     let angle_of = |step: usize| program.shape.hinges.iter().find(|hinge| hinge.step == step).map(|hinge| hinge.angle);
     let same = |a: Option<Angle>, b: Option<Angle>| match (a, b) {
@@ -540,10 +509,11 @@ pub fn symmetry(program: &FoldProgram) -> Result<Symmetry, FoldFailure> {
     for bend in &program.shape.bends {
         bends.push(cut_bend(&packet, &facets, bend).ok().map(|(cut, after)| {
             facets = after;
-            crease_of(&cut, bend.direction)
+            crease_of_cut(&cut, bend.direction)
         }));
     }
-    let (bend_pairs, lone_bend) = pair_up(&bends, &across, program.paper.size);
+    let bends: Vec<Option<&[CreasePiece]>> = bends.iter().map(Option::as_deref).collect();
+    let (bend_pairs, lone_bend) = pair_up(&bends, &across);
     let bend_angle = |bend: usize| Some(program.shape.bends[bend].angle);
     let uneven_bend = bend_pairs.iter().find(|&&(bend, partner)| !same(bend_angle(bend), bend_angle(partner)));
     let uncut = bends.iter().position(Option::is_none);
@@ -557,39 +527,3 @@ pub fn symmetry(program: &FoldProgram) -> Result<Symmetry, FoldFailure> {
 
 /// Two angles of a shape count as equal up to this, in radians.
 const ANGLE_EPS: f64 = 1e-9;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::Paper;
-
-    #[test]
-    fn a_facet_turned_about_its_centre_breaks_the_symmetry() {
-        // Three strips of A4: the middle one on the mirror line, the right
-        // one turned a quarter about its own centre. Its centre lies where
-        // the symmetry puts it, its corners do not.
-        let sheet = Packet::unfolded(Paper::A4_80).unwrap();
-        let strip = |from: f64, to: f64| {
-            ConvexPolygon::new(vec![
-                DVec2::new(from, 0.0),
-                DVec2::new(to, 0.0),
-                DVec2::new(to, 0.297),
-                DVec2::new(from, 0.297),
-            ])
-            .unwrap()
-        };
-        let centre = DVec2::new(0.175, 0.1485);
-        let turn = Isometry2::reflection(&Line2::new(centre, DVec2::X).unwrap())
-            .then(&Isometry2::reflection(&Line2::new(centre, DVec2::ONE).unwrap()));
-        let facet = |outline, placement| Facet { outline, placement, moved_by: Vec::new() };
-        let facets = vec![
-            facet(strip(0.07, 0.14), Isometry2::IDENTITY),
-            facet(strip(0.0, 0.07), Isometry2::IDENTITY),
-            facet(strip(0.14, 0.21), turn),
-        ];
-        let across = MirrorLine::default().on_paper(sheet.paper()).unwrap();
-        assert!(packet_symmetry(&sheet, &across).is_ok());
-        let turned = packet_symmetry(&sheet.with_facets(facets), &across);
-        assert!(matches!(turned, Err(NoPartner::PacketNotSymmetric { .. })), "{turned:?}");
-    }
-}

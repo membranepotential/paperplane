@@ -380,7 +380,7 @@ Mirrored folds: `partner` and `partner_bend` return a `NoPartner`, `fold_pair` a
 | Error | Meaning |
 |---|---|
 | `NoPartner::OnMirrorLine`, `OwnMirrorImage` | The fold is symmetric alone and is made once: its crease on the sheet lies on the mirror line, or is its own mirror image. `fold_pair` folds it alone. A fold along the mirror line of the packet that creases one flap only is neither: its crease lies on that flap, away from the mirror line of the sheet. |
-| `NoPartner::PacketNotSymmetric { at }` | The packet does not lie symmetric to the mirror line; `at` is a place whose mirror image lies elsewhere |
+| `NoPartner::PacketNotSymmetric { at }` | The packet does not lie symmetric to the mirror line: a fold made earlier has no partner and is not its own mirror image, judged on the sheet as `symmetry` judges it. `at` is a stretch of that fold's crease. |
 | `NoPartner::NoSuchFlaps` | No choice of flaps moves exactly the mirror image of the paper that the fold moves |
 | `NoPartner::NotAMirrorImage` | The fold moves paper that the construction of its partner stands on, so the mirrored construction gives another crease |
 | `NoPartner::NoMirrorLine`, `Refused(error)` | The mirror line is no line; the fold itself is refused |
