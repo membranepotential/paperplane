@@ -2,20 +2,25 @@
 
 mod camera;
 #[cfg(test)]
+mod fix_test;
+#[cfg(test)]
 mod frame_time_test;
 mod gpu;
 mod hall;
 mod image;
 #[cfg(test)]
 mod image_test;
+#[cfg(test)]
+mod look_test;
 mod mesh;
 mod renderer;
 mod scene;
 mod shader;
 
 pub use camera::{Camera, OrbitCamera, ViewRect};
-pub use gpu::{BackendChoice, Gpu, GpuError, WindowSurface};
+pub use gpu::{BackendChoice, FrameOutcome, Gpu, GpuError, RenderError, SkipReason, WindowSurface};
 pub use image::{ImageError, RgbaImage};
-pub use renderer::{Renderer, SceneTexture, UiFrame};
+pub use mesh::DrawnPile;
+pub use renderer::{PaperWork, Renderer, SceneTexture, UiFrame, sun_direction};
 pub use scene::{Colour, Exaggeration, Ghost, LinePattern, OverlayLine, PlacedPlane, Pose, Quality, Scene, Setting};
 pub use shader::Shader;

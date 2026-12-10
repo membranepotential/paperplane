@@ -44,3 +44,16 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 fn fs_encoded(in: VertexOut) -> @location(0) vec4<f32> {
     return vec4<f32>(srgb_encode(shown(in.uv)), 1.0);
 }
+
+// For a scene target that holds what the display shows already
+// (`SceneColour::Display` in `src/renderer.rs`): the copy, scaled like
+// `shown`.
+@fragment
+fn fs_copy(in: VertexOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(textureSampleLevel(hdr, hdr_sampler, in.uv, 0.0).rgb, 1.0);
+}
+
+@fragment
+fn fs_copy_encoded(in: VertexOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(srgb_encode(textureSampleLevel(hdr, hdr_sampler, in.uv, 0.0).rgb), 1.0);
+}

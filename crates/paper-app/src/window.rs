@@ -140,13 +140,16 @@ impl Shell {
         running.egui.handle_platform_output(window, frame.platform);
         running.renderer.set_setting(frame.scene.setting);
         // The interface moves into the renderer, which applies its textures.
-        running.renderer.render_to_surface(
-            &running.gpu,
-            &mut running.surface,
-            &frame.scene.scene(),
-            frame.scene.view_rect,
-            Some(frame.ui),
-        );
+        let _outcome = running
+            .renderer
+            .render_to_surface(
+                &running.gpu,
+                &mut running.surface,
+                &frame.scene.scene(),
+                frame.scene.view_rect,
+                Some(frame.ui),
+            )
+            .expect("the GPU draws the frame");
         let after = frame.repaint_after;
         // One picture per frame, after the frame: the interface never waits
         // for a row of pictures, and the next frame shows the new one.
