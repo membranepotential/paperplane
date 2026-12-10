@@ -11,7 +11,6 @@ use serde::{Deserialize, Serialize};
 
 use super::event::Entry;
 use super::feed::Feed;
-use crate::storage::StoreError;
 
 /// What a sink is handed to keep.
 #[derive(Debug)]
@@ -32,8 +31,9 @@ pub trait Sink: Send + std::fmt::Debug {
     fn write(&mut self, record: Record);
     /// Writes everything handed over so far. May wait briefly.
     fn flush(&mut self);
-    /// The first failure, if any.
-    fn trouble(&self) -> Option<StoreError>;
+    /// The first failure, if any: what could not be written, and why, such
+    /// as "cannot write planes/0002-throw-1.ron: forbidden".
+    fn trouble(&self) -> Option<String>;
     /// The whole session as one file, where the sink keeps it in memory.
     fn whole(&self) -> Option<String> {
         None
@@ -49,6 +49,14 @@ pub fn line<T: Serialize>(value: &T) -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Section {
     pub section: Part,
+    /// Lines that went out at the head of this part before the download:
+    /// the browser's event log keeps only its last lines (D65).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub dropped: u64,
+}
+
+fn is_zero(count: &u64) -> bool {
+    *count == 0
 }
 
 /// The parts of a downloaded session, in this order.
@@ -60,6 +68,17 @@ pub enum Part {
     Files,
 }
 
+impl Part {
+    /// The part as a reader names it.
+    pub fn words(self) -> &'static str {
+        match self {
+            Part::Events => "event log",
+            Part::Input => "input record",
+            Part::Files => "kept planes",
+        }
+    }
+}
+
 /// A text file in a downloaded session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileLine {
@@ -68,26 +87,28 @@ pub struct FileLine {
 }
 
 /// A whole session as one file of JSON Lines: a [`Section`] line before
-/// each part, then the lines of the event log, of the input record, and one
-/// [`FileLine`] per kept state.
+/// each part, then the lines of the event log, of which the first
+/// `dropped` went out before, of the input record, and one [`FileLine`]
+/// per kept state.
 pub fn bundle<'a>(
     events: impl IntoIterator<Item = &'a str>,
+    dropped: u64,
     feeds: impl IntoIterator<Item = &'a str>,
     files: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> String {
     let mut text = String::new();
-    let mut part = |part: Part, lines: &mut dyn Iterator<Item = String>| {
-        text.push_str(&line(&Section { section: part }));
+    let mut part = |section: Section, lines: &mut dyn Iterator<Item = String>| {
+        text.push_str(&line(&section));
         text.push('\n');
         for line in lines {
             text.push_str(&line);
             text.push('\n');
         }
     };
-    part(Part::Events, &mut events.into_iter().map(str::to_owned));
-    part(Part::Input, &mut feeds.into_iter().map(str::to_owned));
+    part(Section { section: Part::Events, dropped }, &mut events.into_iter().map(str::to_owned));
+    part(Section { section: Part::Input, dropped: 0 }, &mut feeds.into_iter().map(str::to_owned));
     let files = files.into_iter().map(|(path, text)| line(&FileLine { path: path.to_owned(), text: text.to_owned() }));
-    part(Part::Files, &mut files.collect::<Vec<_>>().into_iter());
+    part(Section { section: Part::Files, dropped: 0 }, &mut files.collect::<Vec<_>>().into_iter());
     text
 }
 
@@ -132,14 +153,14 @@ impl Sink for MemorySink {
 
     fn flush(&mut self) {}
 
-    fn trouble(&self) -> Option<StoreError> {
+    fn trouble(&self) -> Option<String> {
         None
     }
 
     fn whole(&self) -> Option<String> {
         let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
         let texts = kept.files.iter().map(|(path, text)| (path.as_str(), text.as_str()));
-        Some(bundle(kept.events.iter().map(String::as_str), kept.feeds.iter().map(String::as_str), texts))
+        Some(bundle(kept.events.iter().map(String::as_str), 0, kept.feeds.iter().map(String::as_str), texts))
     }
 }
 
@@ -156,6 +177,13 @@ impl MemoryLog {
     /// The event log, read back from its lines.
     pub fn entries(&self) -> Vec<Entry> {
         self.kept().events.iter().map(|line| serde_json::from_str(line).expect("an entry reads back")).collect()
+    }
+
+    /// The event log from its line `from` (from 0) on, read back.
+    pub fn entries_since(&self, from: usize) -> Vec<Entry> {
+        let kept = self.kept();
+        let lines = kept.events.get(from..).unwrap_or_default();
+        lines.iter().map(|line| serde_json::from_str(line).expect("an entry reads back")).collect()
     }
 
     /// The input record, read back from its lines.

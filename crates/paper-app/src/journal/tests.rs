@@ -18,6 +18,9 @@ fn modes_come_from_the_option_then_the_variable_then_the_default() {
     assert_eq!(Mode::native(None, Some("events")), Ok(Mode::Events));
     assert_eq!(Mode::native(None, None), Ok(Mode::Full), "on during the owner's testing (D65)");
     assert_eq!(Mode::native(None, Some("loud")), Err(UnknownMode("loud".into())));
+    // Finding 12 of the review R10: `PAPERPLANE_JOURNAL=` switched the log off.
+    assert_eq!(Mode::native(None, Some("")), Ok(Mode::Full), "a variable set to nothing chooses nothing");
+    assert_eq!(Mode::native(None, Some("  ")), Ok(Mode::Full));
     assert_eq!(Mode::browser(Some("full")), Mode::Full);
     assert_eq!(Mode::browser(Some("off")), Mode::Events, "the browser keeps its event log");
     assert_eq!(Mode::browser(None), Mode::Events);
@@ -99,4 +102,43 @@ fn a_panic_inside_the_journal_does_not_wait_for_its_own_lock() {
     journal.panicked("boom".into(), Some("here.rs:1".into()));
     let panics = log.entries().into_iter().filter(|entry| matches!(entry.event(), Event::Panic { .. })).count();
     assert_eq!(panics, 1, "only the one that could take the lock");
+}
+
+/// R9's finding 9: the gallery reads every saved plane each time it opens.
+/// A text read again goes on tape once and by its key after that, and a
+/// replay hands out the same text.
+#[test]
+fn a_text_read_again_goes_on_tape_once_and_plays_back() {
+    use crate::storage::{Key, MemoryStore, Store};
+    use tape::{Answers, PlayedStore, StoreAnswer, TapedStore};
+    let (sink, log) = MemorySink::new();
+    let mut inner = MemoryStore::default();
+    inner.write(Key::Work, "a plane").expect("written");
+    let mut store = TapedStore::new(Box::new(inner), Journal::new(sink, about(Mode::Full)));
+    let reads = |store: &dyn Store| (0..3).map(|_| store.read(Key::Work).expect("reads")).collect::<Vec<_>>();
+    let before = reads(&store);
+    store.write(Key::Work, "changed").expect("written");
+    let after = reads(&store);
+
+    let feeds = log.feeds();
+    let taped: Vec<&StoreAnswer> = feeds
+        .iter()
+        .filter_map(|feed| match feed {
+            Feed::Store { answer } => Some(answer),
+            _ => None,
+        })
+        .collect();
+    let texts = taped.iter().filter(|answer| matches!(answer, StoreAnswer::Read { answer: Ok(Some(_)), .. })).count();
+    let again = taped.iter().filter(|answer| matches!(answer, StoreAnswer::ReadAgain { .. })).count();
+    assert_eq!((texts, again), (2, 4), "each text once, then by its key: {taped:#?}");
+
+    let mut answers = Answers::default();
+    for feed in &feeds {
+        answers.push(feed);
+    }
+    let mut played = PlayedStore::new(std::sync::Arc::new(std::sync::Mutex::new(answers)));
+    assert_eq!(reads(&played), before);
+    played.write(Key::Work, "changed").expect("the write is answered");
+    assert_eq!(reads(&played), after);
+    assert_eq!(after, vec![Some("changed".to_owned()); 3]);
 }

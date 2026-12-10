@@ -4,7 +4,7 @@
 //! [`TapedFiles`]), and a replay hands the core the same answers in the same
 //! order ([`PlayedStore`], [`PlayedFiles`]) without a disk.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -21,14 +21,31 @@ use crate::storage::{Key, OpenError, Outgoing, PlaneId, ReadError, Store, StoreE
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum StoreAnswer {
-    Read { key: KeyRecord, answer: Result<Option<String>, StoreErrorName> },
-    Write { key: KeyRecord, answer: Result<(), StoreErrorName> },
-    Remove { key: KeyRecord, answer: Result<(), StoreErrorName> },
-    Planes { answer: Result<Vec<String>, StoreErrorName> },
+    Read {
+        key: KeyRecord,
+        answer: Result<Option<String>, StoreErrorName>,
+    },
+    /// A read of `key` that gave the same text as the last `read` of it
+    /// on tape. The gallery reads every saved plane each time it opens;
+    /// each text goes on tape once (format 2).
+    ReadAgain {
+        key: KeyRecord,
+    },
+    Write {
+        key: KeyRecord,
+        answer: Result<(), StoreErrorName>,
+    },
+    Remove {
+        key: KeyRecord,
+        answer: Result<(), StoreErrorName>,
+    },
+    Planes {
+        answer: Result<Vec<String>, StoreErrorName>,
+    },
 }
 
 /// [`Key`] as the journal writes it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum KeyRecord {
     Work,
@@ -147,16 +164,21 @@ fn error_of<T>(answer: &Result<T, StoreError>) -> Result<(), StoreErrorName> {
     answer.as_ref().map(|_| ()).map_err(Into::into)
 }
 
+/// The text the last read of each key put on tape, which a read that
+/// gives the same text refers to.
+type LastRead = Mutex<HashMap<KeyRecord, String>>;
+
 /// A store whose every answer goes into the input record.
 #[derive(Debug)]
 pub struct TapedStore {
     inner: Box<dyn Store>,
     journal: Journal,
+    last_read: LastRead,
 }
 
 impl TapedStore {
     pub fn new(inner: Box<dyn Store>, journal: Journal) -> TapedStore {
-        TapedStore { inner, journal }
+        TapedStore { inner, journal, last_read: LastRead::default() }
     }
 
     fn tape(&self, answer: StoreAnswer) {
@@ -176,7 +198,18 @@ impl Store for TapedStore {
         let answer = self.inner.read(key);
         self.note(&answer);
         if self.journal.records_input() {
-            self.tape(StoreAnswer::Read { key: key.into(), answer: answer.clone().map_err(|error| (&error).into()) });
+            let key = KeyRecord::from(key);
+            let mut last_read = self.last_read.lock().unwrap_or_else(PoisonError::into_inner);
+            let taped = match &answer {
+                Ok(Some(text)) if last_read.get(&key) == Some(text) => StoreAnswer::ReadAgain { key },
+                Ok(Some(text)) => {
+                    last_read.insert(key.clone(), text.clone());
+                    StoreAnswer::Read { key, answer: Ok(Some(text.clone())) }
+                }
+                other => StoreAnswer::Read { key, answer: other.clone().map_err(|error| (&error).into()) },
+            };
+            drop(last_read);
+            self.tape(taped);
         }
         answer
     }
@@ -329,11 +362,12 @@ fn lock(answers: &SharedAnswers) -> std::sync::MutexGuard<'_, Answers> {
 #[derive(Debug)]
 pub struct PlayedStore {
     answers: SharedAnswers,
+    last_read: LastRead,
 }
 
 impl PlayedStore {
     pub fn new(answers: SharedAnswers) -> PlayedStore {
-        PlayedStore { answers }
+        PlayedStore { answers, last_read: LastRead::default() }
     }
 
     /// The next answer if `fits` takes it, or a miss.
@@ -368,8 +402,17 @@ impl Store for PlayedStore {
     fn read(&self, key: Key) -> Result<Option<String>, StoreError> {
         let record = KeyRecord::from(key);
         let asked = || format!("read {record:?}");
+        let mut last_read = self.last_read.lock().unwrap_or_else(PoisonError::into_inner);
         self.next(asked, |answer| match answer {
-            StoreAnswer::Read { key, answer } if key == record => Ok(answer.map_err(Into::into)),
+            StoreAnswer::Read { key, answer } if key == record => {
+                if let Ok(Some(text)) = &answer {
+                    last_read.insert(key, text.clone());
+                }
+                Ok(answer.map_err(Into::into))
+            }
+            StoreAnswer::ReadAgain { key } if key == record && last_read.contains_key(&key) => {
+                Ok(Ok(last_read.get(&key).cloned()))
+            }
             other => Err(other),
         })
         .unwrap_or_else(|| Err(missing()))

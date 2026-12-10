@@ -294,7 +294,7 @@ The program writes down what happens in a session, so that a later reader can fi
 | `Recorder` | Stands between a shell and the `Core`: one method per entry point of the core, which writes the call into the input record and forwards it. Around each frame its `Observer` writes the events that follow from what the core shows. |
 | `folder::open` | The native sink: a folder per session under `$XDG_STATE_HOME/paperplane/sessions/`, named by its local start, with `events.jsonl`, `input.jsonl` and `planes/`; `latest` names the newest. |
 | `browser::open`, `browser::download` | The browser's sink: a ring kept in `sessionStorage`, and the whole session as one file. |
-| `read`, `summary`, `replay` | The reader's tool: read a session folder or a downloaded file; a timeline with the time of day, numbered fold steps and throws; a replay into a fresh core, with pictures at every throw's end and at a frame or a time of day. |
+| `read`, `summary`, `replay` | The reader's tool: read a session folder or a downloaded file, leaving out and naming a damaged line; a timeline per page load with the time of day, the rows of the step list and numbered throws, and how the session ended; a replay into a fresh core, checked against the recorded events (`replay::Check`), with pictures at every throw's end and at a frame or a time of day. |
 
 Every event line holds `t` (seconds since the first frame, the program's clock), `frame` and `clock` (the time of day on the player's clock), then the event with its `kind`:
 
@@ -304,9 +304,9 @@ Every event line holds `t` (seconds since the first frame, the program's clock),
 
 `jq 'select(.kind == "landed")' events.jsonl` lists every landing. A throw's kept state names in its header the `paper-cli` call that flies it again, with `--bending` for a throw of bending paper. The `thrown` event names the paper (`"stiff"` or `"bending"`, the switch "Paper bends" of D73; an older journal without it reads as stiff), and the `landing` of a `landed` event holds `bent`, the largest bend of a part in degrees, for bending paper only.
 
-The window shell keeps the core and a `Recorder` side by side and makes every call into the core through the recorder (`window.rs`); `lib.rs` opens the journal at the start (`--journal`, `PAPERPLANE_JOURNAL`, natively on by default; in the browser always, with the input record on `?journal=full`), hands it to the `log` facade and to the panic hook. What only a screen knows, such as the moves of the list "What the line does" or an undo, the screen notes as `journal::Noted` in egui's memory for the frame; the core returns the notes in `FrameOutput::noted`, and the recorder writes them. The menu entry "Session log", a line of the About panel, and a notice in the first session tell the player where the log is and how to switch it off (`core/session_log.rs`, texts in `journal/text.rs`).
+The window shell keeps the core and a `Recorder` side by side and makes every call into the core through the recorder (`window.rs`); `lib.rs` opens the journal at the start (`--journal`, `PAPERPLANE_JOURNAL`, natively on by default; in the browser always, with the input record on `?journal=full`), hands it to the `log` facade and to the panic hook. What only a screen knows, such as the moves of the list "What the line does" or an undo, the screen notes as `journal::Noted` in egui's memory for the frame; the core returns the notes in `FrameOutput::noted`, and the recorder writes them. The menu entry "Session log", a line of the About panel, and a notice in the first session tell the player where the log is and how to switch it off (`core/session_log.rs`, texts in `journal/text.rs`). The menu entry reads "Session log (off)" when the log is switched off or cannot start, and "Session log (incomplete)" once a file of the session could not be written; that failure is also a `trouble` event and a notice. The window writes `ended` when the program closes in order. `build.rs` puts the commit into the build (`PAPERPLANE_COMMIT`, from `git`, with `-dirty` for uncommitted changes, else `unknown`), and the `session` event names it.
 
-`paperplane --journal-summary latest` prints the newest session as a timeline; `--journal-pictures latest --out <folder> --at throws` replays it and saves a picture of every throw's end. The page for the owner and for a later reader is [docs/architecture/session-log.md](../../docs/architecture/session-log.md).
+`paperplane --journal-summary latest` prints the newest session as a timeline; `--journal-pictures latest --out <folder> --at throws` replays it and saves a picture of every throw's end. Where the replay leaves the recorded session, it says at which frame and what differs, names the later pictures `*-unreliable.png`, and fails unless `--even-if-diverged`. The page for the owner and for a later reader is [docs/architecture/session-log.md](../../docs/architecture/session-log.md).
 
 ### Units
 
@@ -400,7 +400,9 @@ Reading a session log (<session> is `latest`, a session's folder, or a file the 
   --journal-pictures <session> --out <folder> --at <moment> [--at <moment> ...]
                            Replay the session and save a picture of each moment: `throws`
                            (the end of every throw), a frame number, or a time of day
-                           such as 14:30 or 14:30:12.
+                           such as 14:30 or 14:30:12. Where the replay leaves the recorded
+                           session, it says so, names later pictures *-unreliable.png,
+                           stops and fails; with --even-if-diverged it replays on.
 ```
 
 | Option | Example | Notes |
@@ -414,9 +416,9 @@ Reading a session log (<session> is `latest`, a session's folder, or a file the 
 | `--touch` | `--touch` | A window and a screenshot use the larger controls of D18 for fingers. Without it a window switches to them at the first touch; the browser also does when the main pointer is a finger. |
 
 | `--frame-causes` | `--frame-causes` | One line per frame on stderr, such as `frame 412: CursorMoved`. For finding out why a window does not stop drawing; see [Time](#time-and-drawing-again). |
-| `--journal` | `--journal off` | Natively the session log is on by default: `full` writes the events, the kept fold programs and the input record. `events` leaves out the input record, `off` keeps no log. Without the option the variable `PAPERPLANE_JOURNAL` decides; a value it does not know keeps no log. The folder is `$XDG_STATE_HOME/paperplane/sessions/` (else `~/.local/state/paperplane/sessions/`). |
+| `--journal` | `--journal off` | Natively the session log is on by default: `full` writes the events, the kept fold programs and the input record. `events` leaves out the input record, `off` keeps no log. Without the option the variable `PAPERPLANE_JOURNAL` decides (empty counts as unset); a value it does not know keeps no log, and the menu entry says "Session log (off)" with the reason. The folder is `$XDG_STATE_HOME/paperplane/sessions/` (else `~/.local/state/paperplane/sessions/`). |
 | `--journal-summary` | `--journal-summary latest` | Prints a session as a numbered timeline with the time of day. `latest` is the newest session; a session's folder or a file the browser saved work too. |
-| `--journal-pictures` | `--journal-pictures latest --out pics --at throws --at 14:30` | Replays a session kept with `full` on a GPU and writes `throw-N.png`, `frame-NNNNNN.png` or `at-HH-MM[-SS].png` into the folder, as the window showed it. |
+| `--journal-pictures` | `--journal-pictures latest --out pics --at throws --at 14:30` | Replays a session kept with `full` on a GPU and writes `throw-N.png`, `frame-NNNNNN.png` or `at-HH-MM[-SS].png` into the folder, as the window showed it. It checks the replay against the recorded events; where they differ it says so on stderr, names later pictures `*-unreliable.png` and exits with 1, unless `--even-if-diverged`. A file the browser saved with several page loads replays its last one. |
 
 A wrong option, a value that is not text, and a size no graphics device can draw end the program with a message and exit code 2.
 

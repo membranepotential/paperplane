@@ -1,8 +1,12 @@
 //! The input record played into a fresh core (D64). On the build that
 //! wrote it, the core reaches the same state after every frame; the test
-//! `tests/journal_replay.rs` checks that. [`pictures`] replays a session
-//! with a GPU and writes the frames a reader asks for: the end of every
-//! throw, a frame by its number, or a moment by its time of day.
+//! `tests/journal_replay.rs` checks that. On another build, or with a
+//! record that misses something, it may not: [`Check`] compares the events
+//! the replay writes with the recorded ones and finds where it left the
+//! session. [`pictures`] replays a session with a GPU and writes the frames
+//! a reader asks for: the end of every throw, a frame by its number, or a
+//! moment by its time of day; it says loudly when the replay left the
+//! session, and names the pictures from there on unreliable.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -10,11 +14,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use paper_render::{Gpu, Renderer, UiFrame};
 
-use super::event::Event;
+use super::event::{About, Entry, Event};
 use super::feed::{Feed, OpeningError};
 use super::read::Session;
 use super::tape::{Answers, Miss, PlayedFiles, PlayedStore, SharedAnswers};
-use super::{Journal, Recorder};
+use super::time::Wall;
+use super::{Journal, MemoryLog, MemorySink, Mode, Recorder};
 use crate::core::{Core, FrameOutput};
 use crate::pictures::{PictureJob, PictureTextures, Rendered};
 use crate::state::KeepWork;
@@ -172,6 +177,10 @@ impl Replay {
                 self.recorder.open_file(&mut self.core, picked.into());
                 Played::Call
             }
+            Feed::LogIncomplete { what } => {
+                self.recorder.log_incomplete(&mut self.core, what);
+                Played::Call
+            }
             Feed::Store { .. } | Feed::Files { .. } => Played::Call,
         };
         let misses = self.answers.lock().unwrap_or_else(PoisonError::into_inner).take_misses();
@@ -193,28 +202,192 @@ impl Replay {
 
 pub use super::read::Moment;
 
-/// The frames `moments` name in `session`, each with the name of its
-/// picture, such as `throw-3.png`, `frame-000412.png` or `at-14-30-12.png`.
-pub fn frames_of(session: &Session, moments: &[Moment]) -> BTreeMap<u64, String> {
-    let mut frames = BTreeMap::new();
+/// Where a replay left the recorded session (D64): the first frame at
+/// which its events or its questions differ from the record's. From there
+/// on its pictures show another session.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Divergence {
+    pub frame: u64,
+    /// What differs: the event the record has and the one the replay
+    /// wrote, or the question the record has no answer for.
+    pub what: String,
+}
+
+/// An event as [`Check`] compares it: its frame and its JSON. `None` for
+/// one it does not compare.
+///
+/// A log of an older format (see [`super::event::FORMAT`]) lacks what
+/// later formats added: the notice of the first frame, the rows of the step
+/// list, the keys of a frame that types text; and it wrote `saved_as` for
+/// an opened file and named a control behind an open dialog as pressed.
+/// Against such a log the check compares only what both formats write
+/// alike: what the core did.
+fn compared(entry: &Entry, format: u32) -> Option<(u64, serde_json::Value)> {
+    const NEWER: [&str; 6] = ["notice", "saved_as", "pressed", "key", "typed", "trouble"];
+    const ADDED: [&str; 4] = ["row", "rows", "after_row", "part"];
+    if !entry.event().replayed() {
+        return None;
+    }
+    let mut value = serde_json::to_value(entry.event()).ok()?;
+    if format < super::event::FORMAT {
+        if value["kind"].as_str().is_some_and(|kind| NEWER.contains(&kind)) {
+            return None;
+        }
+        if let Some(fields) = value.as_object_mut() {
+            fields.retain(|key, _| !ADDED.contains(&key.as_str()));
+        }
+    }
+    Some((entry.frame(), value))
+}
+
+/// Compares the events a replay writes with the recorded ones as it goes:
+/// those a replay writes again ([`Event::replayed`]), in order, each in
+/// the same frame. The first difference is the [`Divergence`].
+#[derive(Debug)]
+pub struct Check {
+    /// The format of the recorded log.
+    format: u32,
+    recorded: Vec<(u64, serde_json::Value)>,
+    /// The next recorded event to meet.
+    next: usize,
+    replayed: MemoryLog,
+    /// The replayed lines compared so far.
+    seen: usize,
+    divergence: Option<Divergence>,
+}
+
+impl Check {
+    /// A check of a replay against `recorded`, the events of the page load
+    /// whose input record it plays, and the journal the replay keeps.
+    pub fn new(recorded: &[Entry]) -> (Check, Journal) {
+        let (sink, replayed) = MemorySink::new();
+        let journal = Journal::new(sink, About::now(Mode::Events, "a replay".into(), Wall::UTC));
+        let format = match recorded.first().map(Entry::event) {
+            Some(Event::Session(about)) => about.format,
+            _ => super::event::FORMAT,
+        };
+        let recorded = recorded.iter().filter_map(|entry| compared(entry, format)).collect();
+        (Check { format, recorded, next: 0, replayed, seen: 0, divergence: None }, journal)
+    }
+
+    pub fn divergence(&self) -> Option<&Divergence> {
+        self.divergence.as_ref()
+    }
+
+    /// Compares what `replay` did since the last call; `played` is what it
+    /// just did. Returns the divergence once found.
+    pub fn after(&mut self, replay: &Replay, played: &Played) -> Option<&Divergence> {
+        if self.divergence.is_none() {
+            self.divergence = self.compare(replay, played);
+        }
+        self.divergence.as_ref()
+    }
+
+    fn compare(&mut self, replay: &Replay, played: &Played) -> Option<Divergence> {
+        if let Some((frame, miss)) = replay.misses().first() {
+            let next = miss.next.as_deref().unwrap_or("nothing more");
+            let what = format!("the program asked the store or the files: {}; the record answers {next}", miss.asked);
+            return Some(Divergence { frame: *frame, what });
+        }
+        let lines = self.replayed.entries_since(self.seen);
+        self.seen += lines.len();
+        for (frame, again) in lines.iter().filter_map(|entry| compared(entry, self.format)) {
+            match self.recorded.get(self.next) {
+                Some((at, recorded)) if *at == frame && *recorded == again => self.next += 1,
+                Some((at, recorded)) if *at == frame && recorded["kind"] == again["kind"] => {
+                    let kind = again["kind"].as_str().unwrap_or("event");
+                    let (path, was, is) = first_difference(recorded, &again, String::new());
+                    let what =
+                        format!("{kind} at frame {frame} differs in {path}: the record has {was}, the replay {is}");
+                    return Some(Divergence { frame, what });
+                }
+                Some((at, recorded)) => {
+                    let what =
+                        format!("the record has at frame {at} {recorded}; the replay wrote at frame {frame} {again}");
+                    return Some(Divergence { frame: frame.min(*at), what });
+                }
+                None => {
+                    let what = format!("the replay wrote at frame {frame} {again}; the record has no more");
+                    return Some(Divergence { frame, what });
+                }
+            }
+        }
+        // Once a frame runs, the frames before it are over.
+        if let Played::Frame { number, .. } = played
+            && let Some((at, recorded)) = self.recorded.get(self.next).filter(|(at, _)| at < number)
+        {
+            let what = format!("the record has at frame {at} {recorded}; the replay wrote nothing");
+            return Some(Divergence { frame: *at, what });
+        }
+        None
+    }
+}
+
+/// Where two different JSON values first differ: the path to it, such as
+/// `shape.orientation.axis`, and the two values there.
+fn first_difference(a: &serde_json::Value, b: &serde_json::Value, path: String) -> (String, String, String) {
+    use serde_json::Value;
+    let deeper = |key: &str| if path.is_empty() { key.to_owned() } else { format!("{path}.{key}") };
+    match (a, b) {
+        (Value::Object(a), Value::Object(b)) => {
+            let keys = a.keys().chain(b.keys().filter(|key| !a.contains_key(*key)));
+            for key in keys {
+                let (x, y) = (a.get(key).unwrap_or(&Value::Null), b.get(key).unwrap_or(&Value::Null));
+                if x != y {
+                    return first_difference(x, y, deeper(key));
+                }
+            }
+        }
+        (Value::Array(a), Value::Array(b)) if a.len() == b.len() => {
+            if let Some(index) = a.iter().zip(b).position(|(x, y)| x != y) {
+                return first_difference(&a[index], &b[index], deeper(&index.to_string()));
+            }
+        }
+        _ => {}
+    }
+    (if path.is_empty() { "the whole event".to_owned() } else { path }, a.to_string(), b.to_string())
+}
+
+/// The frames a reader asked pictures of, and the moments without one.
+#[derive(Debug, Default)]
+pub struct Frames {
+    /// Each frame with the name of its picture, such as `throw-3.png`,
+    /// `frame-000412.png` or `at-14-30-12.png`.
+    pub wanted: BTreeMap<u64, String>,
+    /// The moments that name no frame of the input record, and why.
+    pub skipped: Vec<String>,
+}
+
+/// The frames `moments` name in `session`: in its last page load, the one
+/// whose input record the file holds (see [`super::read::page_loads`]).
+pub fn frames_of(session: &Session, moments: &[Moment]) -> Frames {
+    let events = session.last_load();
+    let mut frames = Frames::default();
     for moment in moments {
         match moment {
             Moment::ThrowEnds => {
-                for entry in &session.events {
+                for entry in events {
                     if let Event::Landed { throw, .. } = entry.event() {
-                        frames.insert(entry.frame(), format!("throw-{}.png", throw.get()));
+                        frames.wanted.insert(entry.frame(), format!("throw-{}.png", throw.get()));
                     }
                 }
             }
             Moment::Frame(number) => {
-                frames.insert(*number, format!("frame-{number:06}.png"));
+                frames.wanted.insert(*number, format!("frame-{number:06}.png"));
             }
-            Moment::Clock(clock) => {
-                if let Some(number) = frame_at_clock(session, clock) {
-                    frames.insert(number, format!("at-{}.png", clock.replace(':', "-")));
+            Moment::Clock(clock) => match frame_at_clock(events, &session.feeds, clock) {
+                Some(number) => {
+                    frames.wanted.insert(number, format!("at-{}.png", clock.replace(':', "-")));
                 }
-            }
+                None => frames.skipped.push(format!("{clock}: before the start of the input record")),
+            },
         }
+    }
+    if session.events.len() > events.len() {
+        frames.skipped.push(format!(
+            "the file holds {} page loads; only the last one has an input record, and its frames count from 1",
+            super::read::page_loads(&session.events).len()
+        ));
     }
     frames
 }
@@ -230,11 +403,11 @@ fn seconds_of_day(clock: &str) -> Option<i64> {
 }
 
 /// The first frame at or after the time of day `clock`: from the last
-/// event at or before it, the program's clock says how far on it is.
-fn frame_at_clock(session: &Session, clock: &str) -> Option<u64> {
+/// event of `events` at or before it, the program's clock says how far on
+/// it is, counted in the frames of `feeds`.
+fn frame_at_clock(events: &[Entry], feeds: &[Feed], clock: &str) -> Option<u64> {
     let wanted = seconds_of_day(clock)?;
-    let before = session
-        .events
+    let before = events
         .iter()
         .rev()
         .filter_map(|entry| Some((entry, seconds_of_day(entry.clock())?)))
@@ -242,7 +415,7 @@ fn frame_at_clock(session: &Session, clock: &str) -> Option<u64> {
     let t = before.0.t() + (wanted - before.1) as f64;
     let mut elapsed = 0.0;
     let mut number = 0;
-    for feed in &session.feeds {
+    for feed in feeds {
         if let Feed::Frame(record) = feed {
             number += 1;
             elapsed += record.dt.max(0.0);
@@ -267,26 +440,75 @@ pub enum PicturesError {
     Folder(String),
 }
 
+/// What [`pictures`] did.
+#[derive(Debug, Default)]
+pub struct Pictures {
+    /// The files written, by frame. Those of frames at or after the
+    /// divergence are named `...-unreliable.png`.
+    pub written: Vec<(u64, PathBuf)>,
+    /// Where the replay left the recorded session, if it did.
+    pub divergence: Option<Divergence>,
+    /// The moments without a picture, and why.
+    pub skipped: Vec<String>,
+}
+
+/// The suffix of a picture taken after the replay left the session.
+pub const UNRELIABLE: &str = "-unreliable";
+
+/// `name` of a picture after the replay left the session: `throw-3.png`
+/// becomes `throw-3-unreliable.png`.
+fn unreliable(name: &str) -> String {
+    match name.strip_suffix(".png") {
+        Some(stem) => format!("{stem}{UNRELIABLE}.png"),
+        None => format!("{name}{UNRELIABLE}"),
+    }
+}
+
 /// Replays `session` with a GPU and writes a picture of each frame
-/// `moments` name into `out`, as the window showed it. Returns the files
-/// written, by frame.
-pub fn pictures(session: &Session, moments: &[Moment], out: &Path) -> Result<Vec<(u64, PathBuf)>, PicturesError> {
-    let wanted = frames_of(session, moments);
+/// `moments` name into `out`, as the window showed it, while it checks the
+/// replay against the recorded events ([`Check`]). Where the replay leaves
+/// the session, the pictures from that frame on are named unreliable, and
+/// the replay stops there unless `go_on`.
+pub fn pictures(session: &Session, moments: &[Moment], out: &Path, go_on: bool) -> Result<Pictures, PicturesError> {
+    let Frames { wanted, mut skipped } = frames_of(session, moments);
     std::fs::create_dir_all(out).map_err(|error| PicturesError::Folder(error.to_string()))?;
     let gpu = pollster::block_on(Gpu::headless()).map_err(PicturesError::NoGpu)?;
     let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
     let mut textures = PictureTextures::default();
     let mut delta = egui::TexturesDelta::default();
-    let mut replay = Replay::new(session.feeds.clone())?;
-    let mut written = Vec::new();
+    let (mut check, journal) = Check::new(session.last_load());
+    let mut replay = Replay::recorded(session.feeds.clone(), journal)?;
+    let mut written: Vec<(u64, PathBuf)> = Vec::new();
+    let mut last = 0;
     loop {
         let mut render = |job: &PictureJob, recorded: Rendered| match recorded {
             Ok(_) => textures.render(&gpu, &mut renderer, job),
             Err(error) => Err(error),
         };
-        let Some(played) = replay.step(&mut render) else { break };
+        let Some(mut played) = replay.step(&mut render) else { break };
+        // Every frame's texture changes go to the next picture, also those
+        // of a frame the replay stops at.
+        if let Played::Frame { output, .. } = &mut played {
+            delta.append(std::mem::take(&mut output.ui.textures_delta));
+        }
+        let diverged = check.after(&replay, &played).map(|divergence| divergence.frame);
+        if let Some(from) = diverged {
+            // Pictures already written at or after it show another session.
+            for (_, path) in written.iter_mut().filter(|(frame, _)| *frame >= from) {
+                let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+                if !name.ends_with(&format!("{UNRELIABLE}.png")) {
+                    let renamed = out.join(unreliable(&name));
+                    if std::fs::rename(&*path, &renamed).is_ok() {
+                        *path = renamed;
+                    }
+                }
+            }
+            if !go_on {
+                break;
+            }
+        }
         let Played::Frame { number, size, mut output, .. } = played else { continue };
-        delta.append(std::mem::take(&mut output.ui.textures_delta));
+        last = number;
         textures.free(&mut renderer, &output.pictures.free);
         let Some(name) = wanted.get(&number) else { continue };
         let ui = UiFrame {
@@ -297,6 +519,7 @@ pub fn pictures(session: &Session, moments: &[Moment], out: &Path) -> Result<Vec
         renderer.set_setting(output.scene.setting);
         let image =
             renderer.render_frame_to_image(&gpu, &output.scene.scene(), output.scene.view_rect, size, Some(ui))?;
+        let name = if diverged.is_some_and(|from| number >= from) { unreliable(name) } else { name.clone() };
         let path = out.join(name);
         image.save_png(&path)?;
         written.push((number, path));
@@ -306,5 +529,17 @@ pub fn pictures(session: &Session, moments: &[Moment], out: &Path) -> Result<Vec
     }
     // Changes after the last picture: no frame draws them any more.
     delta.clear();
-    Ok(written)
+    let divergence = check.divergence().cloned();
+    let after: Vec<&str> = wanted.range(last + 1..).map(|(_, name)| name.as_str()).collect();
+    if let [first, ..] = after[..] {
+        let why = match &divergence {
+            Some(divergence) if !go_on => {
+                format!("the replay stopped where it left the session, at frame {}", divergence.frame)
+            }
+            _ => format!("the input record ends at frame {last}"),
+        };
+        let more = if after.len() > 1 { format!(" and {} more", after.len() - 1) } else { String::new() };
+        skipped.push(format!("{first}{more}: {why}"));
+    }
+    Ok(Pictures { written, divergence, skipped })
 }

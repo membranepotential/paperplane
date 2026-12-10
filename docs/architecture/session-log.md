@@ -6,66 +6,72 @@ Back to the [architecture page](README.md) or the [docs index](../README.md).
 
 ## What is kept, and where
 
-Paperplane keeps a log of every session on the machine that runs it. Nothing is sent anywhere. The menu entry "Session log" says where the log of this session is and offers it; the About panel says it in one line.
+Paperplane keeps a log of every session on the machine that runs it. Nothing is sent anywhere. The menu entry "Session log" says where the log of this session is and offers it; the About panel says it in one line. The entry reads "Session log (off)" when no log is kept (switched off, or it could not start; its panel says why), and "Session log (incomplete)" once a file of the session could not be written; the notice strip says that too, with the reason.
 
 | Where Paperplane runs | Where the log is | How to get it |
 |---|---|---|
-| Natively (Linux) | `$XDG_STATE_HOME/paperplane/sessions/`, else `~/.local/state/paperplane/sessions/`; one folder per session, named by its local start, such as `2026-12-10T15-03-22` | Menu, "Session log", "Show the folder" opens the folder in the file manager. The file `latest` in `sessions/` names the newest session's folder. |
+| Natively (Linux) | `$XDG_STATE_HOME/paperplane/sessions/`, else `~/.local/state/paperplane/sessions/`; one folder per session, named by its local start, such as `2026-12-10T15-03-22`, with `-2` for a second one in the same second | Menu, "Session log", "Show the folder" opens the folder in the file manager. The file `latest` in `sessions/` names the folder of the session that started last; two programs started in the same second may each write it last. |
 | Natively (Windows, macOS) | `%LOCALAPPDATA%\Paperplane\sessions`; `~/Library/Logs/Paperplane/sessions` | As on Linux. |
-| In a browser | In the tab: the last events (1 MiB) in `sessionStorage`, which survives a reload but not the closed tab | Menu, "Session log", "Download the session log" downloads one file, `paperplane-session-<start>.jsonl`. |
+| In a browser | In the tab: the last events (1 MiB) in `sessionStorage`, which survives a reload but not the closed tab. A reload starts a new page load in the same log. | Menu, "Session log", "Download the session log" downloads one file, `paperplane-session-<time of the download>.jsonl`. |
 | On a phone (the browser build) | As in a browser | The same button. Android: the file is in the Downloads folder (the Files app); send it from there by mail or a messenger. iPhone: Safari asks whether to download; the file is then in the Files app under Downloads, and the share button sends it. Download before you close the tab. |
 
 The first native session that keeps a log says so once in the notice strip, with "More", which opens the panel. The browser says it only in the menu and in the About panel, because its log stays in the tab.
 
-**Switch it off.** Natively: start with `--journal off`, or set `PAPERPLANE_JOURNAL=off`. `--journal events` keeps the events and the kept planes but not the input record. In the browser the event log is always kept in the tab; `?journal=full` in the address adds the input record. Old native sessions go by themselves: the newest 30 stay, at most 512 MiB together.
+**Switch it off.** Natively: start with `--journal off`, or set `PAPERPLANE_JOURNAL=off` (an empty value counts as unset). `--journal events` keeps the events and the kept planes but not the input record. In the browser the event log is always kept in the tab; `?journal=full` in the address adds the input record. Old native sessions go by themselves: the newest 30 stay, at most 512 MiB together.
 
 ## The files of a session
 
 | File | What it holds |
 |---|---|
-| `events.jsonl` | The event log: one JSON object per line, with `t` (seconds since the start, the program's own clock), `frame`, `clock` (time of day) and `kind`. What the player did (`screen`, `pressed`, `key`, `typed`, `fold_made`, `line_offered`, `move_chosen`, `fold_refused`, `shape_settled`, `thrown`, `landed`, `shelf`, `answered` and more) and what the program answered (`notice`, `gpu`, `log`, `panic`, `slow_frame`). The list is in [logging.md](logging.md#d63-one-journal-per-session-in-three-layers). |
+| `events.jsonl` | The event log: one JSON object per line, with `t` (seconds since the start, the program's own clock), `frame`, `clock` (time of day) and `kind`. It begins with `session` (the build's commit, the log's `format`) and, when the program closed in order, ends with `ended`. What the player did (`screen`, `pressed`, `key`, `typed`, `fold_made` with the `row` of the step list, `line_offered`, `move_chosen`, `fold_refused`, `shape_settled`, `thrown`, `landed`, `shelf`, `answered` and more) and what the program answered (`notice`, `gpu`, `log`, `panic`, `slow_frame`, `trouble`). The list is in [logging.md](logging.md#d63-one-journal-per-session-in-three-layers). |
 | `input.jsonl` | The input record (mode `full`, the native default): every call into the core, so that a replay without a window reaches the same state. |
 | `planes/NNNN-rest.ron` | The fold program when it came to rest after a change. Opens with `paperplane --program <file>` or "Open a file". |
 | `planes/NNNN-throw-K.ron` | The fold program of throw K. Its header names the `paper-cli` call that throws it again; that call lands where the result card said (`tests/journal_throw.rs`). |
-| `planes/NNNN-refused.ron` | A line the fold screen refused: the steps before it and the refused step (with its mirror partner, if that one was refused). `paper_fold::fold` refuses it again with the same error (`fold_stage/tests/journaled.rs`), so a reader can hand it to the engine. |
+| `planes/NNNN-refused.ron` | A line the fold screen refused: the steps before it and the refused step (with its mirror image, if that one was refused). Its header says which part was refused and how to meet the refusal again. A refused fold or mirror image: `paper-cli --program <file>` and `paper_fold::fold` refuse it again with the same error (`fold_stage/tests/journaled.rs`). A fold whose mirror image has no flaps ("No flaps on the other side match this fold"): the file folds without a refusal, because the refusal is the mirror's; the header names the `paper_fold::fold_pair` call that meets it (`journal/kept.rs`, test with the review's file). |
 | `latest` (in `sessions/`) | The name of the newest session's folder. |
 
-A downloaded browser log is one file with the three parts in sections: the events, the input record and the kept planes. The commands below read it as they read a folder.
+A downloaded browser log is one file with the three parts in sections: the events, the input record and the kept planes. The commands below read it as they read a folder. After a reload it holds the events of each page load, each from its own `session` line, but the input record and the kept planes of the last page load only. When the tab's log ran full, the oldest lines went; the file then says how many, and keeps the first line of the last page load.
 
 ## The three commands
 
 `<session>` is a session's folder, a downloaded file, or `latest`, the newest session in `$XDG_STATE_HOME/paperplane/sessions`.
 
-**`paperplane --journal-summary <session>`** prints the timeline: one line per event that matters, with the time of day, the seconds since the start and the frame number, and totals at the end. An excerpt of a session the random player played:
+**`paperplane --journal-summary <session>`** prints the timeline: one line per event that matters, with the time of day, the seconds since the start and the frame number; then how the session ended, and totals. A line the file holds damaged, or cut by a crash, is left out, and a `NOTE:` line at the top says which. Folds are named by the row of the step list the player sees: a fold made with Mirror on is one row ("Valley folds, both sides"), though the program holds two steps. Slow frames close together make one line. A browser file after a reload gets one block per page load. A session recorded headless (`tests/journal_events.rs`, `record_a_session_for_the_recipe`):
 
 ```text
-Session of 2026-12-10T16:24:15+01:00: Paperplane 0.1.0 on linux x86_64, journal full.
+Session of 2026-12-10T21:29:59+01:00: Paperplane 0.1.0 (commit 55a2451b3931-dirty) on headless, journal full, format 2.
 
 Timeline: time of day, seconds since the start, frame.
-16:24:15       0.0 s  #0       opened the gallery's classic_dart
-16:24:16       1.7 s  #101     screen: Fold
-16:24:16      10.3 s  #619     line after step 0: Fold grey (Its mirror image does not fold.), Tuck grey (Its mirror image does not fold.), InsideReverse grey (Needs a flap folded in two, the line across its fold.), OutsideReverse grey (Needs a flap folded in two, the line across its fold.)
-16:24:16      10.3 s  #619     Fold line after step 0 refused: "This fold moves paper that its mirror image is built on. Switch Mirror off to fold one side only."; planes/0002-refused.ron
-16:24:16      17.1 s  #832     screen: Throw
-16:24:16      17.2 s  #838     throw 1: 3.00 m/s, 10.1° up, 0.1° across, nose 5.0°, bank -0.5° (AimAndHold); planes/0003-throw-1.ron
-16:24:16      18.6 s  #924     throw 1 ended: 2.75 m in 0.91 s; "Dived into the floor."
-16:24:18      43.5 s  #2398    series of throws at 3.00 m/s
-16:24:18      54.3 s  #2401    throw 2: 2.97 m/s, 18.5° up, 21.6° across, nose 5.7°, bank -2.0° (Series); planes/0006-throw-2.ron
-16:24:18      54.3 s  #2401    throw 2 ended: 2.24 m in 0.95 s; "Dived into the floor."
+21:29:59       0.0 s  #0       opened the gallery's classic_dart
+21:29:59       0.0 s  #0       screen: Gallery
+21:30:00       0.2 s  #10      opened the gallery's blank_sheet
+21:30:00       0.2 s  #10      screen: Fold
+21:30:01       2.4 s  #147     line on the unfolded sheet: Plain fold, Tuck, Inside reverse fold grey (Needs a flap folded in two, the line across its fold.), ...
+21:30:01       2.8 s  #168     row 1 made: Valley folds, both sides
+21:30:02       6.1 s  #365     line after row 1 refused: "No flaps on the other side match this fold. Switch Mirror off to fold one side only."; planes/0003-refused.ron
+21:30:05      13.5 s  #811     screen: Throw
+21:30:06      15.7 s  #941     throw 1: 6.00 m/s, 10.0° up, 0.0° across, nose 5.0°, bank 0.0° (Exact, Stiff paper); planes/0004-throw-1.ron
+21:30:08      18.4 s  #1101    throw 1 ended: 2.57 m in 2.14 s; "Looped."
 ...
-16:24:19      54.4 s  #2409    series ended after 20 throws
+21:30:23      40.2 s  #2412    throw 3 ended: 2.57 m in 2.14 s; "Looped."
+21:30:32      52.2 s  #3131    save
+21:30:32      52.2 s  #3131    saved as bdd732262feb6e95
+21:30:32      52.2 s  #3131    plane named "My plane"
+21:30:32      52.2 s  #3131    notice: "Saved “My plane” in My planes."
+21:30:34      54.2 s  #3253    the program closed
 
-Totals: 0 fold steps made, 0 changed, 0 removed, 1 refused; 21 throws, 21 landed; 0 notices; 0 GPU events; 0 panics; 0 warnings or errors; 0 slow frames (longest 0 ms).
+End: the program closed in order at 21:30:34, frame 3253.
+Totals: 1 fold made, 0 changed, 0 removed, 1 line refused; 3 throws, 3 landed; 1 notice; 0 GPU events; 0 panics; 0 warnings or errors; 0 slow frames (longest 0 ms).
 ```
 
-(The random player runs faster than a person, so its clock times bunch up; in a real session they spread out.)
+The end line says how the session ended: "the program closed in order", "the program panicked", or "none recorded": the log stops there because the program was killed or crashed, or it still runs. "SESSION LOG INCOMPLETE from here" marks where a file of the session could not be written. (A headless or random player runs faster than a person, so its clock times bunch up; in a real session they spread out.)
 
-**`paperplane --journal-pictures <session> --out <folder> --at <moment> [--at <moment> ...]`** replays the input record into a fresh core with the GPU and writes a picture of the window at each moment. A moment is `throws` (the end of every throw), a frame number such as `924`, or a time of day `HH:MM` or `HH:MM:SS` (the frame at that time: from the last event before it, counted on in the program's own clock). It needs the input record (mode `full`) and a GPU. It prints the files it wrote:
+**`paperplane --journal-pictures <session> --out <folder> --at <moment> [--at <moment> ...]`** replays the input record into a fresh core with the GPU and writes a picture of the window at each moment. A moment is `throws` (the end of every throw), a frame number such as `924`, or a time of day `HH:MM` or `HH:MM:SS` (the first frame at that time: from the last event before it, counted on in the program's own clock). It needs the input record (mode `full`) and a GPU. It prints the files it wrote. As it replays, it compares the events the replay writes with the recorded ones. Where they differ, the replay has left the session (another build, or a record that lost something): it says so on stderr with the frame and what differs, names the pictures from there on `*-unreliable.png`, stops, and exits with 1; `--even-if-diverged` replays on. It also warns when the session was recorded by another commit than the one that replays it.
 
 ```text
-$ paperplane --journal-pictures latest --out pictures --at 924 --at 16:24:18
-pictures/frame-000924.png
-pictures/at-16-24-18.png
+$ paperplane --journal-pictures latest --out pictures --at 2412 --at 365
+pictures/frame-000365.png
+pictures/frame-002412.png
 ```
 
 **`paper-cli --program <planes/NNNN-throw-K.ron> <options>`** throws a kept plane again without the interface. The options are in the file's header and in the `thrown` event (`settings`).
@@ -75,9 +81,14 @@ For anything else, `jq` reads the event log: `jq -c 'select(.kind == "fold_refus
 ## How to find the moment a comment talks about
 
 1. Find the session. If the comment came with a downloaded file, that file is the session. Natively, take the folder whose name is the day and start time of the comment's session; `latest` is the newest.
-2. Run `paperplane --journal-summary <session>` and find the moment: by the time of day ("about 14:30" is the column on the left), by the throw ("the third throw" is the line `throw 3`), or by what the player did ("the reverse fold was refused" is a line `... refused`).
-3. Note the frame number of that line (the `#` column).
-4. If the comment is about a picture ("it looked wrong"), run `paperplane --journal-pictures <session> --out <folder> --at <frame>`, and a few frames before it, and look at the pictures.
-5. If the comment is about a fold, open the kept file the line names (`planes/NNNN-refused.ron` or `-rest.ron`) with `paperplane --program <file>`, or hand it to `paper_fold::fold` in a test. The `fold_refused` event holds the engine's error and the step; `line_offered` holds the moves the list "What the line does" showed and why each grey one was grey.
-6. If the comment is about a flight, throw the kept file again with `paper-cli` and the options of its `thrown` event; the landing is in the `landed` event.
-7. If the summary shows nothing at that moment, read the events around the frame with `jq 'select(.frame >= F - 120 and .frame <= F + 60)' events.jsonl`: presses, keys and typed text are there.
+2. Run `paperplane --journal-summary <session>`. Read the `NOTE:` lines at the top and the `End:` line at the bottom first: they say whether lines are missing and how the session ended.
+3. Find the moment in the timeline:
+   - by the time of day ("about 21:30" is the column on the left);
+   - by the throw ("the third throw" is the line `throw 3`; throws count from the start of the session, the throws of a series included, so after a series "the third throw" may be another number: count the `throw` lines the comment means);
+   - by a fold ("the second fold" is the line `row 2 made`, the row the step list shows; a refused line is `line after row N refused`);
+   - by what the program said (a `notice:` line holds the sentence the player read).
+4. Note the frame number of that line (the `#` column). Use it, not the time of day, for pictures: a second holds many frames, and `--at HH:MM:SS` takes the first of them, which may come before the moment.
+5. If the comment is about a picture ("it looked wrong"), run `paperplane --journal-pictures <session> --out <folder> --at <frame>`, with a frame a few before it and one about 10 after it, and look at the pictures. If it says that the replay left the session, the pictures from that frame on do not show what the player saw.
+6. If the comment is about a fold, open the kept file the line names (`planes/NNNN-refused.ron` or `-rest.ron`) with `paperplane --program <file>`. The header of a refused file says how to meet the refusal again. The `fold_refused` event holds the engine's error and the steps; `line_offered` holds the moves the list "What the line does" showed and why each grey one was grey.
+7. If the comment is about a flight, run the `paper-cli` call in the header of the throw's kept file (`planes/NNNN-throw-K.ron`) from the session's folder; it lands where the `landed` event says.
+8. If the summary shows nothing at that moment, read the events around the frame with `jq 'select(.frame >= F - 120 and .frame <= F + 60)' events.jsonl`: presses, keys and typed text are there.

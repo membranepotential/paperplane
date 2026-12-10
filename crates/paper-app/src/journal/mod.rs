@@ -63,7 +63,6 @@ pub use record::Recorder;
 pub use sink::{MemoryLog, MemorySink, Record, Sink};
 
 use crate::core::FrameInput;
-use crate::storage::StoreError;
 
 /// A frame that takes longer than this in the shell is written down as
 /// slow: three frames at 60 per second, which a player notices.
@@ -107,9 +106,11 @@ impl Mode {
     }
 
     /// The mode natively: the option `--journal` if given, else the
-    /// variable [`MODE_VARIABLE`] if set, else [`Mode::NATIVE_DEFAULT`].
+    /// variable [`MODE_VARIABLE`] if set to something, else
+    /// [`Mode::NATIVE_DEFAULT`]. A variable set to nothing, as by
+    /// `PAPERPLANE_JOURNAL=` in a launcher, chooses nothing.
     pub fn native(option: Option<Mode>, variable: Option<&str>) -> Result<Mode, UnknownMode> {
-        match (option, variable) {
+        match (option, variable.filter(|text| !text.trim().is_empty())) {
             (Some(mode), _) => Ok(mode),
             (None, Some(text)) => Mode::parse(text),
             (None, None) => Ok(Mode::NATIVE_DEFAULT),
@@ -137,13 +138,26 @@ impl Mode {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(tag = "at", rename_all = "snake_case")]
 pub enum SessionLog {
-    /// No session log: the headless runner, the tests, `--journal off`.
+    /// No session log, and nothing to tell of it: the headless runner and
+    /// the tests.
     #[default]
     Off,
+    /// No session log, for a reason the menu entry "Session log" tells.
+    NotKept { why: NotKept },
     /// Natively: the session's folder.
     Folder { folder: String },
     /// In the browser: in the tab, until it closes.
     Browser,
+}
+
+/// Why a program that would keep a session log keeps none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+pub enum NotKept {
+    /// `--journal off`, or the variable [`MODE_VARIABLE`] says `off`.
+    SwitchedOff,
+    /// It could not start: the sentence that says why.
+    CannotStart { problem: String },
 }
 
 /// The journal of a session: a cheap handle that every part of the
@@ -296,24 +310,21 @@ impl Journal {
 
     /// The line that waits is refused (see [`Event::FoldRefused`]): keeps
     /// the first `at_step` steps of `program` with the refused `steps`
-    /// after them, and writes the event.
-    pub fn refused(&self, program: &FoldProgram, refusal: Refused) {
+    /// after them, and writes the event. The line follows the row
+    /// `after_row` of the step list.
+    pub fn refused(&self, program: &FoldProgram, refusal: Refused, after_row: Option<usize>) {
         let Some(mut state) = self.state() else { return };
-        let Refused { at_step, steps, reason, error, at } = refusal;
+        let Refused { at_step, part, steps, reason, error, at } = refusal;
         let file = (!steps.is_empty()).then(|| {
             let file = state.next_kept("refused");
             let kept: Vec<_> = program.steps.iter().take(at_step).chain(&steps).cloned().collect();
             let asked = FoldProgram { steps: kept, ..program.clone() };
-            let header = [
-                format!("The last {} step(s) are refused: {reason}", steps.len()),
-                format!("The engine said: {error}"),
-                "Fold it again without the interface: cargo run -p paper-cli -- --program <this file>".to_owned(),
-            ];
+            let header = kept::refused_header(part, &reason, &error);
             let text = kept::program_text(&asked, &kept::moment(state.t, state.frame), &header);
             state.sink.write(Record::File { path: file.clone(), text });
             file
         });
-        state.write_event(Event::FoldRefused { at_step, steps, reason, error, at, file });
+        state.write_event(Event::FoldRefused { at_step, after_row, part: Some(part), steps, reason, error, at, file });
     }
 
     /// The fold program came to rest after a change: writes its kept state
@@ -350,8 +361,8 @@ impl Journal {
         }
     }
 
-    /// The first thing the sink could not write, if any.
-    pub fn trouble(&self) -> Option<StoreError> {
+    /// The first thing the sink could not write, and why, if any.
+    pub fn trouble(&self) -> Option<String> {
         self.state().and_then(|state| state.sink.trouble())
     }
 
@@ -366,6 +377,8 @@ impl Journal {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Refused {
     pub at_step: usize,
+    /// What of the line the engine refused.
+    pub part: event::RefusedPart,
     pub steps: Vec<paper_fold::Step>,
     pub reason: String,
     pub error: String,

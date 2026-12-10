@@ -30,14 +30,9 @@ fn main() -> std::process::ExitCode {
                 }
             };
         }
-        Ok(Command::JournalPictures { session, out, at }) => {
-            return match paper_app::journal_pictures(&session, &out, &at) {
-                Ok(written) => {
-                    for file in written {
-                        println!("{}", file.display());
-                    }
-                    ExitCode::SUCCESS
-                }
+        Ok(Command::JournalPictures { session, out, at, go_on }) => {
+            return match paper_app::journal_pictures(&session, &out, &at, go_on) {
+                Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
                     eprintln!("paperplane: {error}");
                     ExitCode::FAILURE

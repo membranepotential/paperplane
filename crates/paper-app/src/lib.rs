@@ -79,31 +79,27 @@ pub fn run(options: &Options, backend: BackendChoice) -> Result<(), Box<dyn std:
 /// cannot start is told of on the terminal; the program runs without.
 #[cfg(not(target_arch = "wasm32"))]
 fn open_journal(option: Option<journal::Mode>) -> (Journal, SessionLog, bool) {
-    use journal::{Mode, folder};
-    let off = (Journal::off(), SessionLog::Off, false);
+    use journal::{Mode, NotKept, folder};
+    // Told on the terminal and in the menu entry "Session log": a program
+    // started from a launcher has no terminal anyone reads.
+    let cannot_start = |problem: String| {
+        report(&format!("no session log is kept: {problem}"));
+        (Journal::off(), SessionLog::NotKept { why: NotKept::CannotStart { problem } }, false)
+    };
     let variable = std::env::var(journal::MODE_VARIABLE).ok();
     let mode = match Mode::native(option, variable.as_deref()) {
+        Ok(Mode::Off) => return (Journal::off(), SessionLog::NotKept { why: NotKept::SwitchedOff }, false),
         Ok(mode) => mode,
         // Who set the variable meant to change the default: no log then.
-        Err(error) => {
-            report(&format!("{error}; no session log is kept"));
-            Mode::Off
-        }
+        Err(error) => return cannot_start(format!("{}={}", journal::MODE_VARIABLE, error)),
     };
-    if mode == Mode::Off {
-        return off;
-    }
     let Some(sessions) = folder::sessions_folder(|name| std::env::var_os(name)) else {
-        report("no session log is kept: the system names no folder for it (HOME is not set)");
-        return off;
+        return cannot_start("The system names no folder for it: HOME is not set.".to_owned());
     };
     let first = !sessions.join(folder::LATEST).exists();
     match folder::open(mode, &sessions) {
         Ok((journal, folder)) => (journal, SessionLog::Folder { folder: folder.display().to_string() }, first),
-        Err(error) => {
-            report(&format!("no session log is kept: cannot write to {}: {error}", sessions.display()));
-            off
-        }
+        Err(error) => cannot_start(format!("Paperplane cannot write to {}: {error}.", sessions.display())),
     }
 }
 
@@ -118,32 +114,73 @@ fn open_journal(_option: Option<journal::Mode>) -> (Journal, SessionLog, bool) {
 }
 
 /// `paperplane --journal-summary`: the session as a numbered timeline. A
-/// line cut by a crash is left out, and the summary says so.
+/// line cut by a crash or damaged is left out, and the summary says so
+/// first.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn journal_summary(session: &cli::SessionArg) -> Result<String, Box<dyn std::error::Error>> {
     let (path, session) = read_session(session)?;
     let mut text = format!("Session {}\n", path.display());
-    for part in &session.cut {
-        text.push_str(&format!("(the last line of {part:?} was cut, as by a crash, and is left out)\n"));
+    for note in session.notes() {
+        text.push_str(&format!("NOTE: {note}\n"));
     }
     text.push_str(&journal::summary::summary(&session.events));
     Ok(text)
 }
 
 /// `paperplane --journal-pictures`: replays the session and saves a
-/// picture of each moment into `out`. Returns the files written.
+/// picture of each moment into `out`, while it checks the replay against
+/// the recorded events. Prints the files written. Tells on stderr, loudly,
+/// what the reader must know: another build, moments without a picture,
+/// and where the replay left the recorded session; that last one is a
+/// failure unless `go_on`.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn journal_pictures(
     session: &cli::SessionArg,
     out: &std::path::Path,
     at: &[journal::read::Moment],
-) -> Result<Vec<std::path::PathBuf>, Box<dyn std::error::Error>> {
+    go_on: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use journal::event::{COMMIT, Event};
     let (path, session) = read_session(session)?;
     if session.feeds.is_empty() {
         return Err(format!("{} has no input record: it was kept with --journal events", path.display()).into());
     }
-    let written = journal::replay::pictures(&session, at, out)?;
-    Ok(written.into_iter().map(|(_, file)| file).collect())
+    for note in session.notes() {
+        eprintln!("paperplane: NOTE: {note}");
+    }
+    if let Some(Event::Session(about)) = session.last_load().first().map(|entry| entry.event()) {
+        let recorded = about.commit.as_deref().unwrap_or("unknown");
+        let unsure = |commit: &str| commit == "unknown" || commit.ends_with("-dirty");
+        if recorded != COMMIT || unsure(COMMIT) {
+            let same =
+                if recorded == COMMIT { ", but a build with uncommitted changes may differ from it" } else { "" };
+            eprintln!(
+                "paperplane: WARNING: the session was recorded by commit {recorded}; this is commit {COMMIT}{same}. \
+                 The replay may leave the session; it is checked as it goes."
+            );
+        }
+    }
+    let pictures = journal::replay::pictures(&session, at, out, go_on)?;
+    for (_, file) in &pictures.written {
+        println!("{}", file.display());
+    }
+    for skipped in &pictures.skipped {
+        eprintln!("paperplane: no picture for {skipped}");
+    }
+    let Some(divergence) = &pictures.divergence else { return Ok(()) };
+    eprintln!(
+        "paperplane: THE REPLAY LEFT THE RECORDED SESSION AT FRAME {}: {}\n\
+         paperplane: pictures of frame {} and later are named *{}.png and do not show what the player saw.",
+        divergence.frame,
+        divergence.what,
+        divergence.frame,
+        journal::replay::UNRELIABLE
+    );
+    if go_on {
+        Ok(())
+    } else {
+        Err("the replay stopped where it left the session; --even-if-diverged replays on".into())
+    }
 }
 
 /// The session `arg` names: its path and what it holds.

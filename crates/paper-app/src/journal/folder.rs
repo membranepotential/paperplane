@@ -80,7 +80,7 @@ pub fn open(mode: Mode, sessions: &Path) -> Result<(Journal, PathBuf), StoreErro
 pub struct FolderSink {
     to_writer: Option<Sender<Message>>,
     writer: Option<JoinHandle<()>>,
-    trouble: Arc<Mutex<Option<StoreError>>>,
+    trouble: Arc<Mutex<Option<String>>>,
 }
 
 #[derive(Debug)]
@@ -107,8 +107,7 @@ impl FolderSink {
             .unwrap_or_else(|| Err(StoreError::Failed(format!("no free name for a session at {stamp}"))))?;
         let name = folder.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         write_atomically(&sessions.join(LATEST), &format!("{name}\n")).map_err(|error| store_error(&error))?;
-        let events =
-            BufWriter::new(fs::File::create(folder.join("events.jsonl")).map_err(|error| store_error(&error))?);
+        let events = BufWriter::new(fs::File::create(folder.join(EVENTS)).map_err(|error| store_error(&error))?);
         let trouble = Arc::new(Mutex::new(None));
         let (to_writer, inbox) = mpsc::channel();
         let writer =
@@ -141,7 +140,7 @@ impl Sink for FolderSink {
         }
     }
 
-    fn trouble(&self) -> Option<StoreError> {
+    fn trouble(&self) -> Option<String> {
         self.trouble.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 }
@@ -162,7 +161,7 @@ struct Writer {
     events: BufWriter<fs::File>,
     /// Made with the first feed.
     input: Option<BufWriter<fs::File>>,
-    trouble: Arc<Mutex<Option<StoreError>>>,
+    trouble: Arc<Mutex<Option<String>>>,
     /// Something is written that is not flushed yet.
     dirty: bool,
 }
@@ -195,40 +194,55 @@ impl Writer {
         self.note(written);
     }
 
-    fn write(&mut self, record: Record) -> io::Result<()> {
+    /// Writes `record`; a failure names the file it concerns.
+    fn write(&mut self, record: Record) -> Result<(), String> {
         match record {
             Record::Event(entry) => {
                 self.dirty = true;
-                writeln!(self.events, "{}", line(&entry))
+                writeln!(self.events, "{}", line(&entry)).map_err(failed(EVENTS))
             }
             Record::Feed(feed) => {
                 self.dirty = true;
                 let input = match &mut self.input {
                     Some(input) => input,
-                    None => self.input.insert(BufWriter::new(fs::File::create(self.folder.join("input.jsonl"))?)),
+                    None => {
+                        let file = fs::File::create(self.folder.join(INPUT)).map_err(failed(INPUT))?;
+                        self.input.insert(BufWriter::new(file))
+                    }
                 };
-                writeln!(input, "{}", line(&feed))
+                writeln!(input, "{}", line(&feed)).map_err(failed(INPUT))
             }
             // A kept state goes to a temporary name and is renamed whole.
-            Record::File { path, text } => write_atomically(&self.folder.join(path), &text),
+            Record::File { path, text } => write_atomically(&self.folder.join(&path), &text).map_err(failed(&path)),
         }
     }
 
-    fn flush(&mut self) -> io::Result<()> {
+    fn flush(&mut self) -> Result<(), String> {
         self.dirty = false;
-        self.events.flush()?;
+        self.events.flush().map_err(failed(EVENTS))?;
         if let Some(input) = &mut self.input {
-            input.flush()?;
+            input.flush().map_err(failed(INPUT))?;
         }
         Ok(())
     }
 
     /// Keeps the first failure for [`Sink::trouble`].
-    fn note(&self, written: io::Result<()>) {
-        if let Err(error) = written {
-            self.trouble.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert(store_error(&error));
+    fn note(&self, written: Result<(), String>) {
+        if let Err(what) = written {
+            self.trouble.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert(what);
         }
     }
+}
+
+/// The event log of a session's folder.
+const EVENTS: &str = "events.jsonl";
+/// The input record of a session's folder.
+const INPUT: &str = "input.jsonl";
+
+/// What [`Sink::trouble`] says of a file of the session that could not be
+/// written: its path in the session, and the system's reason.
+fn failed(file: &str) -> impl FnOnce(io::Error) -> String + '_ {
+    move |error| format!("cannot write {file}: {error}")
 }
 
 /// Removes the sessions under `sessions` that [`retention::to_remove`]

@@ -270,7 +270,7 @@ impl Core {
             Notice::OutOfMemory => plain(text::OUT_OF_MEMORY),
             Notice::Software => plain(text::software_warning()),
             Notice::SessionLog => NoticeText {
-                text: crate::journal::text::first_notice(&self.log.log),
+                text: self.log.notice_text(),
                 action: Some(crate::journal::text::MORE),
                 dismiss: text::DISMISS,
             },
@@ -283,6 +283,12 @@ impl Core {
                 None => plain(""),
             },
         }
+    }
+
+    /// The sentence the notice strip shows, whichever notice it is: what
+    /// the session journal writes down (D63).
+    pub fn notice_shown(&self) -> Option<&str> {
+        self.notice().map(|notice| self.notice_text(notice).text)
     }
 
     /// What the player sees of a sentence about saving, if one shows.
