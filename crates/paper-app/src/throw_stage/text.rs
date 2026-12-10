@@ -29,6 +29,8 @@ pub const ANGLE: &str = "Angle";
 pub const DIRECTION: &str = "Direction";
 pub const TILT: &str = "Tilt";
 pub const BANK: &str = "Bank";
+// `SERIES`, `RANGE` and the hints of a series name its number of throws.
+const _: () = assert!(super::SERIES_THROWS == 20, "the texts of a series say 20 throws");
 pub const SERIES: &str = "Throw it 20 times";
 pub const STOP_SERIES: &str = "Stop";
 pub const AIM_HELP: &str = "Move the pointer over the hall to aim. Press and hold to charge, let go to throw.";
