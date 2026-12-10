@@ -139,6 +139,8 @@ fn keys(ui: &Ui, entry: &Entry, detail: &mut Detail, action: &mut Action) {
 /// caption, where that leaves the picture [`MIN_VIEW_HEIGHT`]; in a low
 /// window, such as a phone held sideways, the views are a row of names.
 fn standing_views(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut Detail, size: Vec2) {
+    // A window smaller than the page's margins leaves no room.
+    let size = size.max(Vec2::ZERO);
     let gap = ui.spacing().item_spacing.y;
     let caption = ui.text_style_height(&egui::TextStyle::Body) + gap;
     let cards = view_card_height(ui) + theme::SPACE_2;

@@ -273,6 +273,24 @@ fn a_dialog_takes_the_input_and_gives_the_answer() {
     assert_eq!(probe(&app).answer, Some(Answer::Cancel), "Escape cancels");
 }
 
+/// Every widget of the kit, and the probe's dialog, draws in a window of 1
+/// by 1 point up to 100 by 60 without a panic.
+#[test]
+fn every_widget_draws_in_a_tiny_window() {
+    for touch in [false, true] {
+        let mut app = open(Probe::new(ProbeCamera::Side), DESKTOP).touch(touch);
+        for asking in [false, true] {
+            probe_mut(&mut app).asking = asking;
+            for width in [1.0, 2.0, 7.0, 20.0, 44.0, 71.0, 100.0] {
+                for height in [1.0, 3.0, 12.0, 33.0, 60.0] {
+                    app.resize(width, height);
+                }
+            }
+            app.resize(DESKTOP[0], DESKTOP[1]);
+        }
+    }
+}
+
 /// A screen asks its question in the frame after the click, as the fold
 /// screen does, and egui's dialog blocks nothing in its first two frames.
 /// A press on the top bar in the frame after the click must still not

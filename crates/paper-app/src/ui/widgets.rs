@@ -51,6 +51,8 @@ pub fn panel<R>(ui: &mut Ui, name: &'static str, rect: Rect, contents: impl FnOn
 /// padding of every panel and of the sheet does: on the content it would
 /// cover the last digits of a value that ends at the right edge.
 pub fn panel_body<R>(ui: &mut Ui, name: &'static str, rect: Rect, contents: impl FnOnce(&mut Ui) -> R) -> R {
+    // In a window smaller than the layout's margins the place is empty.
+    let rect = rect.with_max_x(rect.right().max(rect.left())).with_max_y(rect.bottom().max(rect.top()));
     let with_bar = rect.with_max_x(rect.right() + theme::SCROLL_BAR_GUTTER);
     let mut child = ui.new_child(UiBuilder::new().id_salt(name).max_rect(with_bar));
     child.set_clip_rect(with_bar.intersect(ui.clip_rect()));
@@ -1404,7 +1406,7 @@ pub fn dropdown<R>(ui: &mut Ui, name: &'static str, under: Rect, contents: impl 
 pub fn info_dialog(ui: &mut Ui, name: &'static str, title: &str, close: &str, contents: impl FnOnce(&mut Ui)) -> bool {
     let metrics = metrics(ui);
     let screen = ui.ctx().content_rect();
-    let width = theme::CARD_WIDTH.min(screen.width() - 4.0 * theme::SPACE_4);
+    let width = dialog_width(screen);
     let id = Id::unique(name);
     let area = egui::Modal::default_area(id).fade_in(false);
     let modal = egui::Modal::new(id).area(area).backdrop_color(theme::BACKDROP_DIM).frame(paper_frame());
@@ -1472,6 +1474,12 @@ fn notice_parts(ctx: &egui::Context, metrics: Metrics, width: f32, text: &str, d
     })
 }
 
+/// The width of a dialog's content in a window of `screen`: a card's, or
+/// less in a narrow window, and never below nothing.
+fn dialog_width(screen: Rect) -> f32 {
+    theme::CARD_WIDTH.min(screen.width() - 4.0 * theme::SPACE_4).max(0.0)
+}
+
 /// The player's answer to a [`confirm_dialog`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answer {
@@ -1489,7 +1497,7 @@ pub enum Answer {
 /// the dialog cancel. Test names: `<name>-confirm` and `<name>-cancel`.
 pub fn confirm_dialog(ui: &mut Ui, name: &'static str, question: &str, confirm: &str, cancel: &str) -> Option<Answer> {
     let metrics = metrics(ui);
-    let width = theme::CARD_WIDTH.min(ui.ctx().content_rect().width() - 4.0 * theme::SPACE_4);
+    let width = dialog_width(ui.ctx().content_rect());
     let id = Id::unique(name);
     let area = egui::Modal::default_area(id).fade_in(false);
     let modal = egui::Modal::new(id).area(area).backdrop_color(theme::BACKDROP_DIM).frame(paper_frame());
@@ -1654,7 +1662,8 @@ pub fn picture(
     name: &str,
     caption: Option<&str>,
 ) -> Response {
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    // A window smaller than the layout's margins leaves no room.
+    let (rect, response) = ui.allocate_exact_size(size.max(Vec2::ZERO), Sense::click_and_drag());
     response.widget_info(|| WidgetInfo::labeled(Role::Image, true, name));
     if ui.is_rect_visible(rect) {
         paint_picture(ui, rect, picture);

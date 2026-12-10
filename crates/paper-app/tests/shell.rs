@@ -1180,6 +1180,66 @@ fn nothing_behind_the_menu_or_the_about_panel_takes_input_in_their_first_frame()
     assert_eq!(app.step(), Some(Step::Fold), "the About panel takes the press, and a click beside it closes it");
 }
 
+/// Draws the program at window sizes from 1 by 1 point up to 100 by 60, two
+/// frames each, then returns to the desktop size.
+fn through_tiny_sizes(app: &mut Headless, what: &str) {
+    for width in [1.0, 2.0, 7.0, 20.0, 44.0, 71.0, 100.0] {
+        for height in [1.0, 3.0, 12.0, 33.0, 60.0] {
+            eprintln!("{what} at {width} by {height}");
+            app.resize(width, height);
+        }
+    }
+    app.resize(DESKTOP[0], DESKTOP[1]);
+    // A floating panel takes a few frames to measure itself again.
+    app.advance(0.2);
+}
+
+/// A window can be made tiny, and Windows reports a minimised window as 0 by
+/// 0 pixels, which the core draws as 1 by 1. Every screen, panel and dialog
+/// draws at such sizes without a panic, also where debug builds check
+/// egui's sizes.
+#[test]
+fn every_screen_draws_in_a_tiny_window() {
+    let mut app = Headless::start(DESKTOP[0], DESKTOP[1]);
+    through_tiny_sizes(&mut app, "the gallery");
+    app.click("app-menu").expect("the top bar has the menu");
+    through_tiny_sizes(&mut app, "the menu");
+    app.click("menu-about").expect("the menu offers About");
+    through_tiny_sizes(&mut app, "the About panel");
+    app.click("about-close").expect("the panel has its button");
+    app.click("plane-classic_dart").expect("the gallery lists the dart");
+    assert!(app.is_visible("gallery-fold"), "the page is open");
+    through_tiny_sizes(&mut app, "a plane's page");
+    app.click("gallery-fold").expect("the page offers to fold");
+    through_tiny_sizes(&mut app, "the Fold step");
+    app.core_mut().set_sheet_open(true);
+    through_tiny_sizes(&mut app, "the Fold step with the sheet open");
+    app.core_mut().set_sheet_open(false);
+    app.click("step-shape").expect("the step control shows");
+    through_tiny_sizes(&mut app, "the Shape step");
+    app.click("step-throw").expect("the dart flies");
+    app.advance(0.2);
+    through_tiny_sizes(&mut app, "the Throw step");
+    app.key_down(Key::Space);
+    app.advance(0.4);
+    app.key_up(Key::Space);
+    app.advance(8.0);
+    let phase = match app.core().app().stage() {
+        Stage::Throw(stage) => stage.told().map(|told| told.phase),
+        _ => None,
+    };
+    assert_eq!(phase, Some("landed"), "the result card shows");
+    through_tiny_sizes(&mut app, "the Throw step with the result card");
+
+    let own = Origin::from_id("the_basic").expect("a plane of the gallery").program();
+    app.core_mut().app_mut().plane.set_program(own);
+    open_gallery(&mut app);
+    app.click("plane-heavy_nosed").expect("the plane has a card");
+    app.click("gallery-throw").expect("the page offers Throw");
+    assert!(app.is_visible("replace-plane-confirm"));
+    through_tiny_sizes(&mut app, "the question before a plane is replaced");
+}
+
 /// The pass of a first-time player through the whole program, on a desktop,
 /// a phone upright and a phone on its side: the gallery, a plane's page,
 /// "Throw it", ten throws of different strength, the replay, "Change the
@@ -1342,3 +1402,4 @@ fn a_first_time_player_goes_through_the_program() {
         station(&mut app, "the question before a plane is replaced", Scrolls::Page);
     }
 }
+
