@@ -86,12 +86,30 @@ pub enum Event {
     Key { key: String },
     /// Text typed into a field.
     Typed { text: String },
-    /// A fold step was added at `index` (from 0).
-    FoldMade { index: usize, step: Step },
-    /// The fold step at `index` was replaced by `step`.
-    FoldChanged { index: usize, step: Step },
+    /// A fold step was added at `index` of the program (from 0), in `row`
+    /// of the step list. A fold made with its mirror image is two steps in
+    /// one row: two events with the same row. Format 1 has no row.
+    FoldMade {
+        index: usize,
+        step: Step,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        row: Option<Row>,
+    },
+    /// The fold step at `index` was replaced by `step`, in `row`.
+    FoldChanged {
+        index: usize,
+        step: Step,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        row: Option<Row>,
+    },
     /// Fold steps were taken away from `from` on: deleted, or undone.
-    FoldsRemoved { from: usize, count: NonZeroUsize },
+    /// `rows` are the rows of the step list they stood in.
+    FoldsRemoved {
+        from: usize,
+        count: NonZeroUsize,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        rows: Vec<Row>,
+    },
     /// The player undid the last edit of the program.
     FoldUndone,
     /// The player redid an edit.
@@ -100,7 +118,15 @@ pub enum Event {
     /// it adds after the first `at_step` steps of the program (a fold and
     /// its mirror image, or none where it is refused), and each move of
     /// the list "What the line does", greyed out or not.
-    LineOffered { at_step: usize, steps: Vec<Step>, moves: Vec<MoveAnswer> },
+    /// `after_row` is the row of the step list the line follows (0: the
+    /// unfolded sheet); format 1 has none.
+    LineOffered {
+        at_step: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after_row: Option<usize>,
+        steps: Vec<Step>,
+        moves: Vec<MoveAnswer>,
+    },
     /// The player chose a move of the list for the line that waits.
     MoveChosen {
         #[serde(rename = "move")]
@@ -111,9 +137,15 @@ pub enum Event {
     /// one refused), the sentence the player reads, the engine's error,
     /// and the place it names, on the packet in metres. `file` keeps the
     /// program's first `at_step` steps and the asked ones after them:
-    /// `paper-cli --program` meets the same refusal.
+    /// `paper-cli --program` meets the same refusal where `part` is
+    /// [`RefusedPart::Fold`] or [`RefusedPart::MirrorImage`]; the file's
+    /// header says how to meet the other. `after_row` as in `line_offered`.
     FoldRefused {
         at_step: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after_row: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        part: Option<RefusedPart>,
         steps: Vec<Step>,
         reason: String,
         error: String,
@@ -175,16 +207,81 @@ pub enum Event {
     Panic { message: String, place: Option<String> },
     /// A record of the `log` facade.
     Log { level: Level, target: String, message: String },
-    /// The journal could not do all it should: what it lost.
+    /// The journal could not do all it should: what it lost. Written once,
+    /// at the first failure; what comes after it may be incomplete.
     Trouble { what: String },
+    /// The program closed in order: the window closed, or the page was
+    /// left. A session without it was killed, crashed, or still runs.
+    Ended,
 }
+
+impl Event {
+    /// Whether a replay of the input record writes this event again
+    /// (D64). The window writes the others itself: what the GPU did, slow
+    /// frames, records of the `log` facade, a panic and the end; the
+    /// `session` event is the replay's own.
+    pub fn replayed(&self) -> bool {
+        !matches!(
+            self,
+            Event::Session(_)
+                | Event::Gpu { .. }
+                | Event::SlowFrame { .. }
+                | Event::Log { .. }
+                | Event::Panic { .. }
+                | Event::Ended
+        )
+    }
+}
+
+/// A row of the fold screen's step list, as the player reads it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Row {
+    /// The number the list shows, from 1.
+    pub number: usize,
+    /// The name the list shows, such as "Valley folds, both sides".
+    pub name: String,
+}
+
+impl From<&crate::fold_stage::ListRow> for Row {
+    fn from(row: &crate::fold_stage::ListRow) -> Row {
+        Row { number: row.number, name: row.name.to_owned() }
+    }
+}
+
+/// What of a fold line the engine refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RefusedPart {
+    /// The fold itself.
+    Fold,
+    /// The fold can be made, its mirror image cannot: the event's steps
+    /// are both.
+    MirrorImage,
+    /// "Mirror" is on and the fold has no mirror image: the event's step
+    /// is the fold alone, which folds by itself.
+    NoMirrorImage,
+}
+
+/// The format of the journal's files that this build writes. Format 1
+/// (before 2026-12-11) has no `format` field, no rows of the step list, no
+/// `ended` event and no repeated store reads; this build reads it too.
+pub const FORMAT: u32 = 2;
+
+/// The commit this program was built from, as `build.rs` found it.
+pub const COMMIT: &str = env!("PAPERPLANE_COMMIT");
 
 /// The `session` event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct About {
+    /// The format of the files: [`FORMAT`] when this build wrote them, 1
+    /// where the field is missing.
+    #[serde(default = "format_one")]
+    pub format: u32,
     /// The program's version, such as "0.1.0".
     pub version: String,
-    /// The git commit the program was built from, if the build knew it.
+    /// The git commit the program was built from, such as "55a2451c3d4e",
+    /// with "-dirty" when the checkout had changes, or "unknown" outside a
+    /// checkout ([`COMMIT`]). Format 1 wrote null.
     pub commit: Option<String>,
     /// The system: "linux x86_64", or the browser's user agent.
     pub platform: String,
@@ -204,8 +301,9 @@ impl About {
     /// The session that starts now, on this build and system.
     pub fn now(mode: super::Mode, platform: String, wall: super::time::Wall) -> About {
         About {
+            format: FORMAT,
             version: env!("CARGO_PKG_VERSION").to_owned(),
-            commit: option_env!("PAPERPLANE_COMMIT").map(str::to_owned),
+            commit: Some(COMMIT.to_owned()),
             platform,
             mode,
             started: wall.local_iso(super::time::unix_now()),
@@ -213,6 +311,10 @@ impl About {
             typed_text_recorded: true,
         }
     }
+}
+
+fn format_one() -> u32 {
+    1
 }
 
 /// [`Api`] as the journal writes it.

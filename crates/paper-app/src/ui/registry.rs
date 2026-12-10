@@ -54,6 +54,9 @@ pub struct Control {
     /// Whether the player presses or drags it. Not so for a place that only
     /// has a name, such as a card, a drawing or the open sheet.
     pub pressed: bool,
+    /// The egui layer it was drawn on. A dialog's layer lies above the
+    /// screen's, and takes every press while it shows.
+    pub layer: egui::LayerId,
 }
 
 impl Control {
@@ -142,7 +145,13 @@ pub fn take(ctx: &egui::Context) -> Registry {
 pub fn record(ui: &egui::Ui, id: TestId, response: &Response, enabled: bool) {
     let rect = response.rect.intersect(ui.clip_rect()).intersect(ui.ctx().viewport_rect());
     if rect.is_positive() && ui.is_visible() {
-        let control = Control { rect, whole: response.rect, enabled, pressed: response.sense.interactive() };
+        let control = Control {
+            rect,
+            whole: response.rect,
+            enabled,
+            pressed: response.sense.interactive(),
+            layer: response.layer_id,
+        };
         ui.ctx().data_mut(|data| data.get_temp_mut_or_default::<Registry>(storage()).insert(id, control));
     }
 }
@@ -152,7 +161,7 @@ pub fn record(ui: &egui::Ui, id: TestId, response: &Response, enabled: bool) {
 pub fn record_rect(ui: &egui::Ui, id: TestId, whole: Rect) {
     let rect = whole.intersect(ui.ctx().viewport_rect());
     if rect.is_positive() {
-        let control = Control { rect, whole, enabled: true, pressed: false };
+        let control = Control { rect, whole, enabled: true, pressed: false, layer: ui.layer_id() };
         ui.ctx().data_mut(|data| data.get_temp_mut_or_default::<Registry>(storage()).insert(id, control));
     }
 }
@@ -193,7 +202,13 @@ mod tests {
     #[test]
     fn the_last_drawn_control_of_a_name_wins() {
         let mut registry = Registry::default();
-        let control = |rect: Rect, enabled: bool| Control { rect, whole: rect, enabled, pressed: true };
+        let control = |rect: Rect, enabled: bool| Control {
+            rect,
+            whole: rect,
+            enabled,
+            pressed: true,
+            layer: egui::LayerId::background(),
+        };
         let first = control(Rect::from_min_max([0.0, 0.0].into(), [1.0, 1.0].into()), true);
         let second = control(Rect::from_min_max([5.0, 5.0].into(), [6.0, 6.0].into()), false);
         registry.insert(TestId::new("a"), first);

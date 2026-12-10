@@ -122,6 +122,22 @@ pub fn entries(steps: &[Step], pairs: &[(usize, usize)]) -> Vec<Entry> {
     entries
 }
 
+/// The symmetry of the steps of `plane` that fold, without its shape: in a
+/// program with a step that does not fold, the steps before it keep their
+/// pairs, so their rows stay as they were.
+fn unshaped_symmetry(plane: &Plane) -> Option<Symmetry> {
+    let mut folding = FoldProgram { shape: Shape::default(), ..plane.program().clone() };
+    folding.truncate_steps(plane.folded_steps());
+    symmetry(&folding).ok()
+}
+
+/// The rows of the step list of `plane`, worked out afresh: what
+/// [`Insight::refresh`] keeps in `entries`, without the rest of its work.
+pub fn rows(plane: &Plane) -> Vec<Entry> {
+    let pairs = unshaped_symmetry(plane).map(|symmetry| symmetry.pairs).unwrap_or_default();
+    entries(&plane.program().steps, &pairs)
+}
+
 /// The entry that holds the step at position `step`.
 pub fn entry_of(entries: &[Entry], step: usize) -> Option<usize> {
     entries.iter().position(|entry| entry.steps.contains(&step))
@@ -353,12 +369,7 @@ impl Insight {
         let folds = plane.fold_failure().is_none();
         let steps: Steps = (program.paper, program.steps.clone(), program.mirror);
         if self.steps_of.as_ref() != Some(&steps) {
-            // The pairs of the steps that fold: in a program with a step that
-            // does not fold, the steps before it keep their pairs, so their
-            // rows stay as they were.
-            let mut folding = FoldProgram { shape: Shape::default(), ..program.clone() };
-            folding.truncate_steps(plane.folded_steps());
-            let unshaped = symmetry(&folding).ok();
+            let unshaped = unshaped_symmetry(plane);
             self.pairs = unshaped.as_ref().map(|symmetry| symmetry.pairs.clone()).unwrap_or_default();
             self.lone = unshaped.and_then(|symmetry| match symmetry.broken {
                 Some(Asymmetry::Step { step }) => Some(step),

@@ -96,6 +96,9 @@ fn the_native_program_writes_a_whole_session_folder_and_closes_it() {
 
     let events: Vec<&Event> = session.events.iter().map(|entry| entry.event()).collect();
     assert!(matches!(events.first(), Some(Event::Session(_))), "{events:#?}");
+    // Finding 3 of the review R10: a reader tells a closed session from a
+    // killed one.
+    assert!(matches!(events.last(), Some(Event::Ended)), "the log ends with `ended`: {events:#?}");
     let adapter = events.iter().find_map(|event| match event {
         Event::Graphics { adapter, .. } => Some(adapter.clone()),
         _ => None,

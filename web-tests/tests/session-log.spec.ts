@@ -14,7 +14,9 @@ import { open, press, redraw, settle } from "./app";
 const RING = "paperplane/journal";
 
 /** What `paperplaneReadSessionLog` says of a session log: what the reader found in it. */
-type Read = { kinds: string[]; feeds: number; files: number; cut: number } | { error: string };
+type Read =
+  | { kinds: string[]; feeds: number; files: number; cut: number; damaged: number; dropped: number; loads: number }
+  | { error: string };
 
 async function sessionLog(page: Page): Promise<string | null> {
   return page.evaluate(() => (window as unknown as { paperplane: { sessionLog(): string | null } }).paperplane.sessionLog());
@@ -74,6 +76,10 @@ test("the ring fills, survives a reload, and the download is a log the reader ac
   const downloaded = await read(page, text);
   expect(kinds(downloaded).slice(0, after.length), "the download holds the ring").toEqual(after);
   expect("cut" in downloaded && downloaded.cut, "no cut line").toBe(0);
+  // The reader tells the page loads apart, and says that nothing was dropped or damaged.
+  expect("loads" in downloaded && downloaded.loads, "two page loads").toBe(2);
+  expect("dropped" in downloaded && downloaded.dropped, "nothing dropped").toBe(0);
+  expect("damaged" in downloaded && downloaded.damaged, "nothing damaged").toBe(0);
   await testInfo.attach("session-log.jsonl", { body: text, contentType: "text/plain" });
   expect(problems).toEqual([]);
 });

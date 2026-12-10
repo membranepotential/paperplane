@@ -71,6 +71,40 @@ fn a_session_folder_reads_back_also_with_a_cut_last_line() {
     assert_eq!(second.file_name().and_then(|name| name.to_str()), Some("2026-12-10T14-03-22-2"));
 }
 
+/// Finding 4 of the review R10: a file of the session that cannot be
+/// written is said in the event log, in the notice strip and in the menu.
+#[test]
+fn a_write_that_fails_is_logged_and_the_player_reads_that_the_log_is_incomplete() {
+    let sessions = folder("trouble");
+    let (journal, session) = start(&sessions, 1_796_911_402);
+    // A file where the folder of kept states belongs: none can be written.
+    fs::write(session.join("planes"), "").expect("writes");
+    let opening = Opening::classic_dart();
+    let mut core: Core = opening.core().expect("the dart opens");
+    let mut recorder = Recorder::new(journal);
+    recorder.open(&opening, &core);
+    recorder.journal().keep_program(&paper_fold::Preset::ClassicDart.program());
+    recorder.journal().flush();
+    for n in 0..3 {
+        recorder.frame(&mut core, frame(f64::from(n) / 60.0, Pos2::new(10.0, 20.0))).ui.textures_delta.clear();
+    }
+    recorder.journal().flush();
+
+    let events = read::folder(&session).expect("reads").events;
+    let troubles: Vec<&str> = events
+        .iter()
+        .filter_map(|entry| match entry.event() {
+            Logged::Trouble { what } => Some(what.as_str()),
+            _ => None,
+        })
+        .collect();
+    let [what] = troubles[..] else { panic!("said once: {troubles:?}") };
+    assert!(what.starts_with("cannot write planes/0001-rest.ron: "), "{what}");
+    let notice = core.notice_shown().expect("the notice strip says so");
+    assert!(notice.starts_with("The session log could not write everything (cannot write planes/"), "{notice}");
+    assert!(notice.ends_with("It may be incomplete from now on."), "{notice}");
+}
+
 #[test]
 fn old_sessions_go_and_other_folders_stay() {
     let sessions = folder("retention");

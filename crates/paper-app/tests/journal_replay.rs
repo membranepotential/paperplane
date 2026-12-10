@@ -7,7 +7,7 @@ use paper_app::core::{Core, FrameInput};
 use paper_app::journal::event::{Event as Logged, Screen};
 use paper_app::journal::feed::{Opening, Start};
 use paper_app::journal::read;
-use paper_app::journal::replay::{Moment, PicturesError, Replay, frames_of, pictures};
+use paper_app::journal::replay::{Check, Divergence, Moment, PicturesError, Played, Replay, frames_of, pictures};
 use paper_app::journal::{About, Journal, MemoryLog, MemorySink, Mode, Recorder};
 use paper_app::journal::{summary::summary, time::Wall};
 use paper_app::screen::MarkKind;
@@ -183,7 +183,7 @@ fn a_recorded_session_replays_to_the_same_state_after_every_frame() {
     replay.core_mut().record_texts();
     let mut states = Vec::new();
     while let Some(played) = replay.step(&mut |_, recorded| recorded) {
-        if let paper_app::journal::replay::Played::Frame { mut output, .. } = played {
+        if let Played::Frame { mut output, .. } = played {
             output.ui.textures_delta.clear();
             states.push(state(replay.core(), &output.scene));
         }
@@ -211,21 +211,74 @@ fn a_recorded_session_replays_to_the_same_state_after_every_frame() {
     }
 }
 
+/// Replays `feeds` and checks the replay against `recorded` as it goes.
+fn diverges(
+    feeds: Vec<paper_app::journal::feed::Feed>,
+    recorded: &[paper_app::journal::event::Entry],
+) -> Option<Divergence> {
+    let (mut check, journal) = Check::new(recorded);
+    let mut replay = Replay::recorded(feeds, journal).expect("the record begins with its opening");
+    while let Some(mut played) = replay.step(&mut |_, recorded| recorded) {
+        check.after(&replay, &played);
+        if let Played::Frame { output, .. } = &mut played {
+            output.ui.textures_delta.clear();
+        }
+    }
+    check.divergence().cloned()
+}
+
+/// Finding 1 of the review R10: a replay that leaves the recorded session
+/// is found at the frame where it does, with what differs.
 #[test]
-fn the_summary_numbers_throws_and_fold_steps_and_names_the_frames_of_throw_ends() {
+fn a_replay_that_leaves_the_session_is_found_at_its_first_differing_frame() {
+    let player = play();
+    let entries = player.log.entries();
+    assert_eq!(diverges(player.log.feeds(), &entries), None, "the same build stays in the session");
+
+    // The record loses the input from a few frames before the fold on: the
+    // fold is never made again.
+    let folded = entries.iter().find(|entry| matches!(entry.event(), Logged::FoldMade { .. })).expect("a fold");
+    let from = folded.frame() - 2;
+    let mut frame = 0;
+    let feeds = player
+        .log
+        .feeds()
+        .into_iter()
+        .map(|feed| match feed {
+            paper_app::journal::feed::Feed::Frame(mut record) => {
+                frame += 1;
+                if frame >= from {
+                    record.events.clear();
+                }
+                paper_app::journal::feed::Feed::Frame(record)
+            }
+            other => other,
+        })
+        .collect();
+    let divergence = diverges(feeds, &entries).expect("the replay leaves the session");
+    assert!((from..=folded.frame()).contains(&divergence.frame), "{divergence:?}, input gone from frame {from}");
+    assert!(divergence.what.contains("the record has"), "{divergence:?}");
+}
+
+#[test]
+fn the_summary_numbers_throws_and_rows_and_names_the_frames_of_throw_ends() {
     let player = play();
     let entries = player.log.entries();
     let text = summary(&entries);
-    assert!(text.contains("fold step 2 made: Fold"), "{text}");
+    // Finding 2 of the review R10: a fold made with its mirror image is
+    // two steps of the program and one row of the step list.
+    assert!(text.contains("row 1 made: Valley folds, both sides"), "{text}");
+    assert!(!text.contains("row 2 made"), "{text}");
     assert!(text.contains("saved as "), "{text}");
     assert!(text.contains("throw 1: "), "{text}");
     assert!(text.contains("throw 1 ended: "), "{text}");
-    assert!(text.contains("Totals: 2 fold steps made"), "{text}");
+    assert!(text.contains("Totals: 1 fold made"), "{text}");
     assert_eq!(text.matches("shape set").count(), 1, "only the hinge the player set: {text}");
     let session = read::bundle(&player.recorder.journal().whole().expect("in memory")).expect("reads");
     let frames = frames_of(&session, &[Moment::ThrowEnds, Moment::Frame(5)]);
-    assert_eq!(frames.get(&5).map(String::as_str), Some("frame-000005.png"));
-    assert!(frames.values().any(|name| name == "throw-1.png"), "{frames:?}");
+    assert_eq!(frames.wanted.get(&5).map(String::as_str), Some("frame-000005.png"));
+    assert!(frames.wanted.values().any(|name| name == "throw-1.png"), "{frames:?}");
+    assert!(frames.skipped.is_empty(), "{frames:?}");
     assert!(session.files.iter().any(|(path, _)| path.ends_with("throw-1.ron")), "{:?}", session.files);
 
     // Pictures: at the throw's end, and at the time of day of the save.
@@ -234,9 +287,10 @@ fn the_summary_numbers_throws_and_fold_steps_and_names_the_frames_of_throw_ends(
     let out = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("journal").join("pictures");
     let _ = std::fs::remove_dir_all(&out);
     let moments = [Moment::ThrowEnds, Moment::Clock(saved.clock().to_owned())];
-    match pictures(&session, &moments, &out) {
-        Ok(written) => {
-            assert_eq!(written.len(), 2, "{written:?}");
+    match pictures(&session, &moments, &out, false) {
+        Ok(pictures) => {
+            assert_eq!(pictures.divergence, None, "the replay stays in the session");
+            assert_eq!(pictures.written.len(), 2, "{pictures:?}");
             assert!(out.join("throw-1.png").exists());
             assert!(out.join(format!("at-{}.png", saved.clock().replace(':', "-"))).exists());
         }

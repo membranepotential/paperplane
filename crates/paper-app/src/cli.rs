@@ -39,7 +39,9 @@ Reading a session log (<session> is `latest`, a session's folder, or a file the 
   --journal-pictures <session> --out <folder> --at <moment> [--at <moment> ...]
                            Replay the session and save a picture of each moment: `throws`
                            (the end of every throw), a frame number, or a time of day
-                           such as 14:30 or 14:30:12.
+                           such as 14:30 or 14:30:12. Where the replay leaves the recorded
+                           session, it says so, names later pictures *-unreliable.png,
+                           stops and fails; with --even-if-diverged it replays on.
 ";
 
 /// The longest side of a window, in points, and of a screenshot, in pixels.
@@ -61,6 +63,9 @@ pub enum Command {
         session: SessionArg,
         out: PathBuf,
         at: Vec<Moment>,
+        /// `--even-if-diverged`: replay on where the replay leaves the
+        /// recorded session.
+        go_on: bool,
     },
 }
 
@@ -261,12 +266,13 @@ fn session_arg(path: PathBuf) -> SessionArg {
 /// The rest of `--journal-pictures <session>`: `--out <folder>` once and
 /// `--at <moment>` at least once.
 fn journal_pictures(session: SessionArg, args: impl Iterator<Item = OsString>) -> Result<Command, CliError> {
-    let (mut out, mut at) = (None, Vec::new());
+    let (mut out, mut at, mut go_on) = (None, Vec::new(), false);
     let mut args = args;
     while let Some(arg) = args.next() {
         let arg = arg.into_string().map_err(CliError::NotText)?;
         match arg.as_str() {
             "--out" => out = Some(PathBuf::from(args.next().ok_or(CliError::MissingValue("--out"))?)),
+            "--even-if-diverged" => go_on = true,
             "--at" => {
                 let text =
                     args.next().ok_or(CliError::MissingValue("--at"))?.into_string().map_err(CliError::NotText)?;
@@ -283,7 +289,7 @@ fn journal_pictures(session: SessionArg, args: impl Iterator<Item = OsString>) -
     if at.is_empty() {
         return Err(CliError::MissingValue("--at"));
     }
-    Ok(Command::JournalPictures { session, out, at })
+    Ok(Command::JournalPictures { session, out, at, go_on })
 }
 
 impl Options {
@@ -449,8 +455,15 @@ mod tests {
         assert_eq!(parse(args("--journal-summary latest")), Ok(Command::JournalSummary(SessionArg::Latest)));
         let pictures = parse(args("--journal-pictures s/2026 --out pics --at throws --at 412 --at 14:30:12"));
         let at = vec![Moment::ThrowEnds, Moment::Frame(412), Moment::Clock("14:30:12".into())];
-        let expected = Command::JournalPictures { session: SessionArg::Path("s/2026".into()), out: "pics".into(), at };
+        let session = SessionArg::Path("s/2026".into());
+        let expected = Command::JournalPictures { session, out: "pics".into(), at, go_on: false };
         assert_eq!(pictures, Ok(expected));
+        let Ok(Command::JournalPictures { go_on, .. }) =
+            parse(args("--journal-pictures latest --even-if-diverged --out p --at 3"))
+        else {
+            panic!()
+        };
+        assert!(go_on);
         assert_eq!(parse(args("--journal-pictures latest --at throws")), Err(CliError::MissingValue("--out")));
         assert_eq!(parse(args("--journal-pictures latest --out p")), Err(CliError::MissingValue("--at")));
         assert!(parse(args("--journal-pictures latest --out p --at 1430")).is_ok(), "a frame number");

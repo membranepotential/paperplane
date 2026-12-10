@@ -604,9 +604,11 @@ impl ApplicationHandler<GpuEvent> for Shell {
         self.keep_now();
     }
 
-    /// The page is left, or the window closed.
+    /// The page is left, or the window closed: the session log says that
+    /// the program closed in order.
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         self.keep_now();
+        self.recorder.end();
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _window: WindowId, event: WindowEvent) {

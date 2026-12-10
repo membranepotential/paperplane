@@ -20,11 +20,13 @@ use crate::storage::{Files, Library, Picked, Store};
 pub struct Recorder {
     journal: Journal,
     observer: Observer,
+    /// The player has been told that the log is incomplete.
+    told_incomplete: bool,
 }
 
 impl Recorder {
     pub fn new(journal: Journal) -> Recorder {
-        Recorder { journal, observer: Observer::default() }
+        Recorder { journal, observer: Observer::default(), told_incomplete: false }
     }
 
     pub fn journal(&self) -> &Journal {
@@ -35,13 +37,18 @@ impl Recorder {
     /// and the plane and screen it shows.
     pub fn open(&mut self, opening: &Opening, core: &Core) {
         self.journal.feed(|| Feed::Opening(opening.clone()));
-        self.observer.after(&self.journal, core);
+        self.observer.after(&self.journal, core, &[]);
     }
 
     /// `Core::frame`.
     pub fn frame(&mut self, core: &mut Core, input: FrameInput) -> FrameOutput {
         if !self.journal.is_on() {
             return core.frame(input);
+        }
+        if !self.told_incomplete
+            && let Some(what) = self.journal.trouble()
+        {
+            self.log_incomplete(core, what);
         }
         self.journal.frame(&input);
         self.observer.before(&self.journal, core, &input);
@@ -51,7 +58,7 @@ impl Recorder {
         for noted in &output.noted {
             self.write(core, noted.clone());
         }
-        self.observer.after(&self.journal, core);
+        self.observer.after(&self.journal, core, &output.noted);
         output
     }
 
@@ -60,14 +67,42 @@ impl Recorder {
         let event = match noted {
             Noted::FoldUndone => Event::FoldUndone,
             Noted::FoldRedone => Event::FoldRedone,
-            Noted::LineOffered { at_step, steps, moves } => Event::LineOffered { at_step, steps, moves },
+            Noted::LineOffered { at_step, steps, moves } => {
+                Event::LineOffered { at_step, after_row: self.observer.row_after(at_step), steps, moves }
+            }
             Noted::MoveChosen { how } => Event::MoveChosen { how },
-            Noted::FoldRefused(refused) => return self.journal.refused(core.app().plane.program(), refused),
+            Noted::FoldRefused(refused) => {
+                let after_row = self.observer.row_after(refused.at_step);
+                return self.journal.refused(core.app().plane.program(), refused, after_row);
+            }
             Noted::ShapeRefused { control, reason } => Event::ShapeRefused { control, reason },
             Noted::Shelf(action) => Event::Shelf { action },
             Noted::Answered { dialog, answer } => Event::Answered { dialog: dialog.to_owned(), answer },
         };
         self.journal.emit(event);
+    }
+
+    /// `Core::session_log_incomplete`: the journal could not write `what`
+    /// (D65). The event says so, and the player reads it in the notice
+    /// strip and the menu; natively the terminal says it too, for a log
+    /// whose events are what could not be written.
+    pub fn log_incomplete(&mut self, core: &mut Core, what: String) {
+        self.told_incomplete = true;
+        self.journal.feed(|| Feed::LogIncomplete { what: what.clone() });
+        self.journal.emit(Event::Trouble { what: what.clone() });
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.journal.trouble().is_some() {
+            eprintln!("paperplane: the session log is incomplete: {what}");
+        }
+        core.session_log_incomplete(&what);
+    }
+
+    /// The program closes in order: the window closes, or the page is left
+    /// (D63). A session whose log has no `ended` event was killed, crashed
+    /// or still runs.
+    pub fn end(&mut self) {
+        self.journal.emit(Event::Ended);
+        self.journal.flush();
     }
 
     /// `Core::picture_ready`.

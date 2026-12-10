@@ -1,5 +1,5 @@
 //! The browser's sink (D65). The event log lives in a [`Ring`] of
-//! [`RING_BYTES`] and is copied to `sessionStorage` at most every
+//! [`BROWSER_BYTES`] and is copied to `sessionStorage` at most every
 //! [`SAVE_EVERY`] and when the page hides, so a reload keeps it; that
 //! storage has a quota of its own, apart from `localStorage`, where the
 //! saved planes are. The input record (`?journal=full`) stays in memory up
@@ -10,14 +10,11 @@ use std::time::Duration;
 
 use web_time::Instant;
 
-use super::ring::Ring;
+use super::ring::{BROWSER_BYTES, PageLog};
 use super::sink::{Record, Sink, bundle, line};
 use super::time::{self, Wall};
 use super::{About, Journal, Mode};
 use crate::storage::{Outgoing, StoreError};
-
-/// The most bytes of the event log the browser keeps.
-pub const RING_BYTES: usize = 1024 * 1024;
 /// The most bytes of the input record the browser keeps.
 pub const INPUT_BYTES: usize = 32 * 1024 * 1024;
 /// The most kept states the browser keeps; the oldest go first.
@@ -26,16 +23,19 @@ pub const KEPT_FILES: usize = 100;
 pub const SAVE_EVERY: Duration = Duration::from_secs(2);
 /// The key of the ring in `sessionStorage`.
 const KEY: &str = "paperplane/journal";
+/// The key of the number of lines the ring dropped, in `sessionStorage`.
+const DROPPED_KEY: &str = "paperplane/journal-dropped";
 
 /// The sink in the browser.
 #[derive(Debug)]
 pub struct BrowserSink {
-    ring: Ring,
-    /// The input record, if it is written, and whether it ran full.
+    log: PageLog,
+    /// The input record, if it is written: its lines and their bytes. It
+    /// stops at [`INPUT_BYTES`], and keeps what it has.
     input: Option<(Vec<String>, usize)>,
     files: std::collections::VecDeque<(String, String)>,
     saved: Option<Instant>,
-    trouble: Option<StoreError>,
+    trouble: Option<String>,
 }
 
 fn session_storage() -> Result<web_sys::Storage, StoreError> {
@@ -46,9 +46,11 @@ fn session_storage() -> Result<web_sys::Storage, StoreError> {
 impl BrowserSink {
     /// The sink, with the ring of this tab from before a reload.
     pub fn resume(input: bool) -> BrowserSink {
-        let before = session_storage().ok().and_then(|storage| storage.get_item(KEY).ok().flatten());
+        let storage = session_storage().ok();
+        let item = |key: &str| storage.as_ref().and_then(|storage| storage.get_item(key).ok().flatten());
+        let dropped = item(DROPPED_KEY).and_then(|count| count.parse().ok()).unwrap_or(0);
         BrowserSink {
-            ring: before.map_or_else(|| Ring::new(RING_BYTES), |text| Ring::from_text(&text, RING_BYTES)),
+            log: PageLog::resume(item(KEY).as_deref(), dropped, BROWSER_BYTES),
             input: input.then(|| (Vec::new(), 0)),
             files: Default::default(),
             saved: None,
@@ -58,10 +60,12 @@ impl BrowserSink {
 
     fn save(&mut self) {
         self.saved = Some(Instant::now());
-        let saved = session_storage()
-            .and_then(|storage| storage.set_item(KEY, &self.ring.text()).map_err(|_| StoreError::Full));
+        let saved = session_storage().and_then(|storage| {
+            storage.set_item(KEY, &self.log.text()).map_err(|_| StoreError::Full)?;
+            storage.set_item(DROPPED_KEY, &self.log.dropped().to_string()).map_err(|_| StoreError::Full)
+        });
         if let Err(error) = saved {
-            self.trouble.get_or_insert(error);
+            self.trouble.get_or_insert_with(|| format!("cannot keep the event log in this tab: {error}"));
         }
     }
 }
@@ -70,7 +74,7 @@ impl Sink for BrowserSink {
     fn write(&mut self, record: Record) {
         match record {
             Record::Event(entry) => {
-                self.ring.push(line(&entry));
+                self.log.push(line(&entry));
                 if self.saved.is_none_or(|saved| saved.elapsed() >= SAVE_EVERY) {
                     self.save();
                 }
@@ -79,8 +83,13 @@ impl Sink for BrowserSink {
                 if let Some((lines, bytes)) = &mut self.input {
                     let line = line(&feed);
                     if *bytes + line.len() + 1 > INPUT_BYTES {
-                        self.input = None;
-                        self.trouble.get_or_insert(StoreError::Full);
+                        // A record without its start cannot be replayed:
+                        // it keeps its start and stops.
+                        if self.trouble.is_none() {
+                            let mib = INPUT_BYTES / (1024 * 1024);
+                            self.trouble = Some(format!("the input record reached its {mib} MiB and stops here"));
+                        }
+                        *bytes = INPUT_BYTES;
                     } else {
                         *bytes += line.len() + 1;
                         lines.push(line);
@@ -100,14 +109,15 @@ impl Sink for BrowserSink {
         self.save();
     }
 
-    fn trouble(&self) -> Option<StoreError> {
+    fn trouble(&self) -> Option<String> {
         self.trouble.clone()
     }
 
     fn whole(&self) -> Option<String> {
         let feeds = self.input.iter().flat_map(|(lines, _)| lines.iter().map(String::as_str));
         let files = self.files.iter().map(|(path, text)| (path.as_str(), text.as_str()));
-        Some(bundle(self.ring.lines(), feeds, files))
+        let (events, dropped) = self.log.download();
+        Some(bundle(events, dropped, feeds, files))
     }
 }
 
@@ -145,6 +155,9 @@ pub fn read_session_log(text: &str) -> String {
                 "feeds": session.feeds.len(),
                 "files": session.files.len(),
                 "cut": session.cut.len(),
+                "damaged": session.damaged.len(),
+                "dropped": session.dropped,
+                "loads": super::read::page_loads(&session.events).len(),
             })
         }
         Err(error) => serde_json::json!({ "error": error.to_string() }),

@@ -44,6 +44,9 @@ pub enum Feed {
     AttachStorage { seed: u64, restore: bool, store_place: PlaceRecord, files_place: PlaceRecord },
     /// `Core::open_file`: a file dropped onto the window.
     OpenFile { picked: PickedRecord },
+    /// `Core::session_log_incomplete`: the journal could not write `what`,
+    /// and the player is told.
+    LogIncomplete { what: String },
     /// An answer of the store, during the call before it.
     Store { answer: StoreAnswer },
     /// An answer of the plane files, during the call before it.

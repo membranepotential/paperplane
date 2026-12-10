@@ -14,10 +14,13 @@ use std::num::NonZeroUsize;
 use egui::Event as EguiEvent;
 use paper_fold::{FoldProgram, Shape, Step};
 
-use super::Journal;
-use super::event::{Event, Landing, PlaneRef, Screen, ThrowHow, ThrowModeName, ThrowNumber, ThrowSettings};
+use super::event::{
+    Event, Landing, PlaneRef, Row, Screen, ShelfAction, ThrowHow, ThrowModeName, ThrowNumber, ThrowSettings,
+};
+use super::{Journal, Noted};
 use crate::core::{Core, FrameInput};
-use crate::state::Stage;
+use crate::fold_stage::ListRow;
+use crate::state::{FoldView, Stage};
 use crate::throw_stage::Told;
 use crate::throw_stage::settings::ThrowMode;
 
@@ -45,6 +48,9 @@ pub struct Observer {
     throw: Option<ThrowNumber>,
     /// The throws of the series that runs written so far.
     series_written: usize,
+    /// The rows of the step list of the program seen last: the journal
+    /// names fold steps by them, as the player reads them.
+    rows: Vec<ListRow>,
 }
 
 #[derive(Debug)]
@@ -71,7 +77,7 @@ impl Seen {
             plane: PlaneRef::of(app.plane.source().start, app.saved_as()),
             program: app.plane.program().clone(),
             name: app.plane_name(),
-            notice: core.saving_notice().map(str::to_owned),
+            notice: core.notice_shown().map(str::to_owned),
             told,
             mode: app.throw.mode.into(),
             lightened: core.lightened(),
@@ -80,6 +86,16 @@ impl Seen {
 }
 
 impl Observer {
+    /// The row of the step list that a line after the program's first
+    /// `at_step` steps follows, as the program seen last has its rows: 0
+    /// for the unfolded sheet.
+    pub fn row_after(&self, at_step: usize) -> Option<usize> {
+        match at_step.checked_sub(1) {
+            None => Some(0),
+            Some(last) => row_of(&self.rows, last).map(|row| row.number),
+        }
+    }
+
     /// Before the frame with `input` runs: the window's size, presses that
     /// end on a control of the last frame, keys and typed text.
     pub fn before(&mut self, journal: &Journal, core: &Core, input: &FrameInput) {
@@ -93,10 +109,15 @@ impl Observer {
             journal.emit(Event::Window { size: input.size, scale: input.scale });
         }
         let events = &input.raw.events;
+        // Text goes into a field only while one has the keyboard, as the
+        // frame before left it. There a key that types, such as "6", is
+        // the text it typed, and every other key, such as Ctrl+A or
+        // Backspace, is a key; elsewhere every key is a key, Space too.
+        let field = core.egui_ctx().egui_wants_keyboard_input();
         let typed: String = events
             .iter()
             .filter_map(|event| match event {
-                EguiEvent::Text(text) => Some(text.as_str()),
+                EguiEvent::Text(text) if field => Some(text.as_str()),
                 _ => None,
             })
             .collect();
@@ -107,7 +128,9 @@ impl Observer {
                         journal.emit(Event::Pressed { control, at: [pos.x, pos.y] });
                     }
                 }
-                EguiEvent::Key { key, pressed: true, repeat: false, modifiers, .. } if typed.is_empty() => {
+                EguiEvent::Key { key, pressed: true, repeat: false, modifiers, .. }
+                    if !(field && types(*key, *modifiers)) =>
+                {
                     journal.emit(Event::Key { key: key_name(*key, *modifiers) });
                 }
                 _ => {}
@@ -118,22 +141,37 @@ impl Observer {
         }
     }
 
-    /// After a frame: what changed in what the core shows.
-    pub fn after(&mut self, journal: &Journal, core: &Core) {
+    /// After a frame, whose screens noted `noted`: what changed in what the
+    /// core shows.
+    pub fn after(&mut self, journal: &Journal, core: &Core, noted: &[Noted]) {
         if !journal.is_on() {
             return;
         }
         let now = Seen::of(core);
         let busy = core.egui_ctx().input(|input| input.pointer.any_down() || !input.keys_down.is_empty());
         let before = self.seen.take();
+        // The rows of the step list, worked out only when the steps changed.
+        let steps_changed = before.as_ref().is_none_or(|before| !same_steps(&before.program, &now.program));
+        let rows_before = steps_changed.then(|| std::mem::replace(&mut self.rows, list_rows(core)));
         match &before {
             None => {
                 journal.emit(Event::Opened { plane: now.plane.clone() });
                 journal.emit(Event::Screen { screen: now.screen });
                 journal.emit(Event::Named { name: now.name.clone() });
+                if let Some(text) = &now.notice {
+                    journal.emit(Event::Notice { text: text.clone() });
+                }
                 self.settled = Some(now.program.shape.clone());
             }
-            Some(before) => self.changes(journal, core, before, &now, busy),
+            Some(before) => {
+                let saved = noted
+                    .iter()
+                    .any(|noted| matches!(noted, Noted::Shelf(ShelfAction::Save | ShelfAction::SaveAsCopy)));
+                let rows_now = std::mem::take(&mut self.rows);
+                let rows = (rows_before.as_deref().unwrap_or(&rows_now), &rows_now[..]);
+                self.changes(journal, core, Change { before, now: &now, busy, saved, rows });
+                self.rows = rows_now;
+            }
         }
         if before.as_ref().is_none_or(|before| before.program != now.program) {
             self.changed_at = self.t;
@@ -146,10 +184,13 @@ impl Observer {
         self.seen = Some(now);
     }
 
-    fn changes(&mut self, journal: &Journal, core: &Core, before: &Seen, now: &Seen, busy: bool) {
+    fn changes(&mut self, journal: &Journal, core: &Core, change: Change<'_>) {
+        let Change { before, now, busy, saved, rows: (rows_before, rows_now) } = change;
         match &now.plane {
-            // The same program under a saved plane's id: it was saved.
-            PlaneRef::Saved { id } if now.plane != before.plane && now.program == before.program => {
+            // The same program under a saved plane's id, after a save: it
+            // was saved. Opening a file puts it on the shelf too, and may
+            // bring the same program: that is an opening.
+            PlaneRef::Saved { id } if saved && now.plane != before.plane && now.program == before.program => {
                 journal.emit(Event::SavedAs { id: id.clone() });
             }
             _ if now.plane != before.plane => {
@@ -158,6 +199,7 @@ impl Observer {
             }
             _ if now.program != before.program => {
                 let edits = program_edits(&before.program, &now.program);
+                let edits: Vec<Event> = edits.into_iter().map(|edit| with_rows(edit, rows_before, rows_now)).collect();
                 // A fold step brings its hinge into the shape: no shape of
                 // the player's own.
                 if edits.iter().any(|edit| matches!(edit, Event::FoldMade { .. } | Event::FoldsRemoved { .. })) {
@@ -238,6 +280,56 @@ impl Observer {
     }
 }
 
+/// What [`Observer::changes`] compares.
+struct Change<'a> {
+    before: &'a Seen,
+    now: &'a Seen,
+    /// A button, finger or key is down.
+    busy: bool,
+    /// The frame's screens noted a save.
+    saved: bool,
+    /// The rows of the step list before the frame and after it.
+    rows: (&'a [ListRow], &'a [ListRow]),
+}
+
+/// Whether two programs have the same steps, on the same paper, with the
+/// same mirror line: the same rows of the step list.
+fn same_steps(a: &FoldProgram, b: &FoldProgram) -> bool {
+    a.paper == b.paper && a.mirror == b.mirror && a.steps == b.steps
+}
+
+/// The rows of the step list as the player reads them now: in the Fold
+/// step, named from the side the paper is turned to.
+fn list_rows(core: &Core) -> Vec<ListRow> {
+    let app = core.app();
+    let flat = matches!(app.stage(), Stage::Fold(FoldView::Flat));
+    app.fold.list_rows(&app.plane, flat)
+}
+
+/// The row of `rows` that holds the program's step `index`.
+fn row_of(rows: &[ListRow], index: usize) -> Option<Row> {
+    rows.iter().find(|row| row.steps.contains(&index)).map(Row::from)
+}
+
+/// `edit` with the rows of the step list it touched: a step made or
+/// changed in the rows after the frame, steps removed in the rows before.
+fn with_rows(edit: Event, before: &[ListRow], after: &[ListRow]) -> Event {
+    match edit {
+        Event::FoldMade { index, step, .. } => Event::FoldMade { index, step, row: row_of(after, index) },
+        Event::FoldChanged { index, step, .. } => Event::FoldChanged { index, step, row: row_of(after, index) },
+        Event::FoldsRemoved { from, count, .. } => {
+            let removed = from..from + count.get();
+            let rows = before
+                .iter()
+                .filter(|row| row.steps.start < removed.end && removed.start < row.steps.end)
+                .map(Row::from)
+                .collect();
+            Event::FoldsRemoved { from, count, rows }
+        }
+        other => other,
+    }
+}
+
 /// The edits that make `after` of `before`: steps taken away from the first
 /// that differs, then steps added; one step replaced is a change. Paper and
 /// mirror line each once if they changed.
@@ -257,26 +349,44 @@ fn step_edits(before: &[Step], after: &[Step]) -> Vec<Event> {
     let same = before.iter().zip(after).take_while(|(a, b)| a == b).count();
     let tail_same = |len: usize| before.len() == after.len() && before[len + 1..] == after[len + 1..];
     if before.len() == after.len() && same < before.len() && tail_same(same) {
-        return vec![Event::FoldChanged { index: same, step: after[same].clone() }];
+        return vec![Event::FoldChanged { index: same, step: after[same].clone(), row: None }];
     }
     let mut events = Vec::new();
     if let Some(count) = NonZeroUsize::new(before.len() - same) {
-        events.push(Event::FoldsRemoved { from: same, count });
+        events.push(Event::FoldsRemoved { from: same, count, rows: Vec::new() });
     }
-    events.extend(
-        after[same..].iter().enumerate().map(|(n, step)| Event::FoldMade { index: same + n, step: step.clone() }),
-    );
+    events.extend(after[same..].iter().enumerate().map(|(n, step)| Event::FoldMade {
+        index: same + n,
+        step: step.clone(),
+        row: None,
+    }));
     events
 }
 
 /// The pressable control under `at` in the last frame: the smallest, which
 /// lies on top of any that hold it.
 fn control_at(core: &Core, at: egui::Pos2) -> Option<String> {
+    // The layer on top at `at` takes the press: an open dialog covers the
+    // screen behind it, and a press beside it closes it (review R10, a
+    // click on a card behind the panel "Session log" was logged as one on
+    // the card).
+    let top = core.egui_ctx().layer_id_at(at);
     core.controls()
         .iter()
         .filter(|(_, control)| control.pressed && control.rect.contains(at))
+        .filter(|(_, control)| top.is_none_or(|top| control.layer == top))
         .min_by(|(_, a), (_, b)| a.rect.area().total_cmp(&b.rect.area()))
         .map(|(name, _)| name.as_str().to_owned())
+}
+
+/// Whether `key` with `modifiers` types a character into a field, as
+/// opposed to a command such as Ctrl+A, Backspace or an arrow.
+fn types(key: egui::Key, modifiers: egui::Modifiers) -> bool {
+    use egui::Key::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Space};
+    let command = modifiers.ctrl || modifiers.command || modifiers.mac_cmd || modifiers.alt;
+    let character = key == Space
+        || (!matches!(key, ArrowDown | ArrowLeft | ArrowRight | ArrowUp) && key.symbol_or_name().chars().count() == 1);
+    !command && character
 }
 
 /// A key as a player says it: "Ctrl+S", "Shift+Tab", "Left".
@@ -308,16 +418,23 @@ mod tests {
         let removed = program_edits(&dart, &fewer);
         assert_eq!(
             removed,
-            [Event::FoldsRemoved { from: 1, count: NonZeroUsize::new(steps.len() - 1).expect("some") }]
+            [Event::FoldsRemoved {
+                from: 1,
+                count: NonZeroUsize::new(steps.len() - 1).expect("some"),
+                rows: Vec::new()
+            }]
         );
 
         let made = program_edits(&fewer, &dart);
         assert_eq!(made.len(), steps.len() - 1);
-        assert!(matches!(&made[0], Event::FoldMade { index: 1, step } if *step == steps[1]));
+        assert!(matches!(&made[0], Event::FoldMade { index: 1, step, .. } if *step == steps[1]));
 
         let mut changed = dart.clone();
         changed.steps[1] = steps[2].clone();
-        assert_eq!(program_edits(&dart, &changed), [Event::FoldChanged { index: 1, step: steps[2].clone() }]);
+        assert_eq!(
+            program_edits(&dart, &changed),
+            [Event::FoldChanged { index: 1, step: steps[2].clone(), row: None }]
+        );
         assert!(program_edits(&dart, &dart).is_empty());
     }
 

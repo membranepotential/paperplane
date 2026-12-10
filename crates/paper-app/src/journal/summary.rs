@@ -1,41 +1,204 @@
 //! A session as a short text for a reader (D65): who ran what, then a
-//! timeline with the time of day on the player's clock, and the totals.
-//! Fold steps and throws carry their numbers, so "the third throw" or
-//! "about 14:30" is found at once. Presses, keys and the kept states stay
-//! in the event log; `jq` finds them there.
+//! timeline with the time of day on the player's clock, how it ended, and
+//! the totals. Fold steps carry the numbers and names of the step list's
+//! rows and throws their numbers, so "the third throw", "the second row"
+//! or "about 14:30" is found at once. Presses, keys and the kept states
+//! stay in the event log; `jq` finds them there.
+//!
+//! A file the browser downloaded after a reload holds the events of each
+//! page load, each from its own `session` event: the summary tells them
+//! apart, and says that only the last one has its input record and kept
+//! planes.
 
 use std::fmt::Write;
 
-use super::event::{Entry, Event, Level, PlaneRef, ShelfAction};
+use super::event::{About, Entry, Event, Level, PlaneRef, ShelfAction};
+use super::read::page_loads;
+use crate::fold_stage::move_name;
+
+/// Slow frames less than this many seconds apart make one line.
+const SLOW_BURST_GAP: f64 = 5.0;
 
 /// The summary of the session whose event log is `entries`.
 pub fn summary(entries: &[Entry]) -> String {
+    let loads = page_loads(entries);
     let mut text = String::new();
-    let mut totals = Totals::default();
-    for entry in entries {
-        if let Event::Session(about) = entry.event() {
-            let commit = about.commit.as_deref().map(|commit| format!(" ({commit})")).unwrap_or_default();
-            let _ = writeln!(
-                text,
-                "Session of {}: Paperplane {}{commit} on {}, journal {}.",
-                about.started,
-                about.version,
-                about.platform,
-                about.mode.name()
-            );
+    for (number, load) in loads.iter().enumerate() {
+        if loads.len() > 1 {
+            let _ = writeln!(text, "Page load {} of {}.", number + 1, loads.len());
+            if number + 1 < loads.len() {
+                text.push_str(
+                    "(Its input record and kept planes are not in the file: only the last page load's are.)\n",
+                );
+            }
         }
+        let last = number + 1 == loads.len();
+        part(&mut text, load, last);
+        if !last {
+            text.push('\n');
+        }
+    }
+    text
+}
+
+/// The summary of one page load: from its `session` event on, or from the
+/// first event the file still holds.
+fn part(text: &mut String, entries: &[Entry], last: bool) {
+    match entries.first().map(Entry::event) {
+        Some(Event::Session(about)) => {
+            let _ = writeln!(text, "{}", heading(about));
+        }
+        _ => text.push_str("The start of this session is not in the file: its first lines were dropped.\n"),
     }
     text.push_str("\nTimeline: time of day, seconds since the start, frame.\n");
+    let mut timeline = Timeline::default();
     for entry in entries {
-        totals.count(entry.event());
-        if let Some(line) = describe(entry.event()) {
-            let _ = writeln!(text, "{}  {:>8.1} s  #{:<6}  {line}", entry.clock(), entry.t(), entry.frame());
-        }
+        timeline.add(entry);
+    }
+    for line in &timeline.lines {
+        let _ = writeln!(text, "{}  {:>8.1} s  #{:<6}  {}", line.clock, line.t, line.frame, line.text);
     }
     text.push('\n');
-    text.push_str(&totals.line());
+    text.push_str(&end(entries, last));
     text.push('\n');
-    text
+    text.push_str(&timeline.totals.line());
+    text.push('\n');
+}
+
+/// The first line of a page load: who ran what.
+fn heading(about: &About) -> String {
+    let commit = about.commit.as_deref().map(|commit| format!(" (commit {commit})")).unwrap_or_default();
+    format!(
+        "Session of {}: Paperplane {}{commit} on {}, journal {}, format {}.",
+        about.started,
+        about.version,
+        about.platform,
+        about.mode.name(),
+        about.format
+    )
+}
+
+/// How the page load of `entries` ended. `last`: no page load follows in
+/// the file.
+fn end(entries: &[Entry], last: bool) -> String {
+    let ended = entries.iter().rev().find(|entry| matches!(entry.event(), Event::Ended));
+    let panicked = entries.iter().rev().find(|entry| matches!(entry.event(), Event::Panic { .. }));
+    match (ended, panicked, entries.last()) {
+        (Some(entry), _, _) => {
+            format!("End: the program closed in order at {}, frame {}.", entry.clock(), entry.frame())
+        }
+        (None, Some(entry), _) => {
+            format!("End: the program panicked at {}, frame {} (see PANIC above).", entry.clock(), entry.frame())
+        }
+        (None, None, Some(entry)) if last => format!(
+            "End: none recorded. The log stops at {}, frame {}: the program was killed or crashed there, or it still runs.",
+            entry.clock(),
+            entry.frame()
+        ),
+        (None, None, Some(entry)) => format!(
+            "End: none recorded. The log stops at {}, frame {}, before the next page load: the page was reloaded or crashed.",
+            entry.clock(),
+            entry.frame()
+        ),
+        (None, None, None) => "End: the log holds no event.".to_owned(),
+    }
+}
+
+/// A line of the timeline.
+#[derive(Debug)]
+struct Line {
+    clock: String,
+    t: f64,
+    frame: u64,
+    text: String,
+}
+
+impl Line {
+    fn at(entry: &Entry, text: String) -> Line {
+        Line { clock: entry.clock().to_owned(), t: entry.t(), frame: entry.frame(), text }
+    }
+}
+
+/// Slow frames that came close together: one line of the timeline, at the
+/// first of them, also when other lines come between them.
+#[derive(Debug)]
+struct SlowBurst {
+    /// Its line in [`Timeline::lines`].
+    line: usize,
+    count: usize,
+    longest: f64,
+    first_t: f64,
+    last_t: f64,
+}
+
+impl SlowBurst {
+    fn text(&self) -> String {
+        match self.count {
+            1 => format!("slow frame: {:.0} ms", self.longest),
+            n => format!("{n} slow frames in {:.1} s, the longest {:.0} ms", self.last_t - self.first_t, self.longest),
+        }
+    }
+}
+
+/// The lines of a timeline, as the events come.
+#[derive(Debug, Default)]
+struct Timeline {
+    lines: Vec<Line>,
+    totals: Totals,
+    slow: Option<SlowBurst>,
+    /// The row and frame of the last line about a made or changed row: a
+    /// fold and its mirror image are two steps of one row, and one line.
+    row_line: Option<(RowEdit, usize, u64)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RowEdit {
+    Made,
+    Changed,
+}
+
+impl Timeline {
+    fn add(&mut self, entry: &Entry) {
+        let event = entry.event();
+        self.totals.count(event);
+        if let Event::SlowFrame { cost_ms } = event {
+            self.slow_frame(entry, *cost_ms);
+            return;
+        }
+        let row_edit = match event {
+            Event::FoldMade { row: Some(row), .. } => Some((RowEdit::Made, row.number)),
+            Event::FoldChanged { row: Some(row), .. } => Some((RowEdit::Changed, row.number)),
+            _ => None,
+        };
+        if let Some((edit, row)) = row_edit {
+            let key = (edit, row, entry.frame());
+            if self.row_line == Some(key) {
+                return;
+            }
+            self.row_line = Some(key);
+            self.totals.row(edit);
+        }
+        if let Some(text) = describe(event) {
+            self.lines.push(Line::at(entry, text));
+        }
+    }
+
+    fn slow_frame(&mut self, entry: &Entry, cost_ms: f64) {
+        let burst = match &mut self.slow {
+            Some(burst) if entry.t() - burst.last_t <= SLOW_BURST_GAP => {
+                burst.count += 1;
+                burst.longest = burst.longest.max(cost_ms);
+                burst.last_t = entry.t();
+                burst
+            }
+            slow => {
+                self.lines.push(Line::at(entry, String::new()));
+                let line = self.lines.len() - 1;
+                slow.insert(SlowBurst { line, count: 1, longest: cost_ms, first_t: entry.t(), last_t: entry.t() })
+            }
+        };
+        self.lines[burst.line].text = burst.text();
+    }
 }
 
 #[derive(Debug, Default)]
@@ -55,11 +218,22 @@ struct Totals {
 }
 
 impl Totals {
+    /// A row made or changed: counted once for its steps.
+    fn row(&mut self, edit: RowEdit) {
+        match edit {
+            RowEdit::Made => self.made += 1,
+            RowEdit::Changed => self.changed += 1,
+        }
+    }
+
     fn count(&mut self, event: &Event) {
         match event {
-            Event::FoldMade { .. } => self.made += 1,
-            Event::FoldChanged { .. } => self.changed += 1,
-            Event::FoldsRemoved { count, .. } => self.removed += count.get(),
+            // Format 1 has no rows: each step counts.
+            Event::FoldMade { row: None, .. } => self.made += 1,
+            Event::FoldChanged { row: None, .. } => self.changed += 1,
+            Event::FoldsRemoved { count, rows, .. } => {
+                self.removed += if rows.is_empty() { count.get() } else { rows.len() }
+            }
             Event::FoldRefused { .. } => self.refused += 1,
             Event::Thrown { .. } => self.throws += 1,
             Event::Landed { .. } => self.landed += 1,
@@ -81,30 +255,49 @@ impl Totals {
 
     fn line(&self) -> String {
         format!(
-            "Totals: {} fold steps made, {} changed, {} removed, {} refused; {} throws, {} landed; {} notices; \
-             {} GPU events; {} panics; {} warnings or errors; {} slow frames (longest {:.0} ms).",
-            self.made,
+            "Totals: {} made, {} changed, {} removed, {} refused; {}, {} landed; {}; {}; {}; {}; {} (longest {:.0} ms).",
+            counted(self.made, "fold"),
             self.changed,
             self.removed,
-            self.refused,
-            self.throws,
+            counted(self.refused, "line"),
+            counted(self.throws, "throw"),
             self.landed,
-            self.notices,
-            self.gpu,
-            self.panics,
-            self.problems,
-            self.slow,
+            counted(self.notices, "notice"),
+            counted(self.gpu, "GPU event"),
+            counted(self.panics, "panic"),
+            counted(self.problems, "warning or error"),
+            counted(self.slow, "slow frame"),
             self.slowest
         )
     }
 }
 
+/// "1 fold", "2 folds", "0 warnings or errors".
+fn counted(count: usize, thing: &str) -> String {
+    match (count, thing.split_once(" or ")) {
+        (1, _) => format!("1 {thing}"),
+        (_, Some((one, other))) => format!("{count} {one}s or {other}s"),
+        _ => format!("{count} {thing}s"),
+    }
+}
+
 /// The kind of a fold step, as the program file names it: "Fold", "Crease".
+/// For format 1, which has no rows of the step list.
 fn step_kind(step: &paper_fold::Step) -> String {
     match serde_json::to_value(step) {
         Ok(serde_json::Value::Object(map)) => map.keys().next().cloned().unwrap_or_default(),
         Ok(serde_json::Value::String(name)) => name,
         _ => String::new(),
+    }
+}
+
+/// Where a line lies, as the step list says it: after a row, or on the
+/// unfolded sheet; format 1 by the steps of the program.
+fn line_place(at_step: usize, after_row: Option<usize>) -> String {
+    match after_row {
+        Some(0) => "line on the unfolded sheet".to_owned(),
+        Some(row) => format!("line after row {row}"),
+        None => format!("line after step {at_step}"),
     }
 }
 
@@ -124,29 +317,37 @@ fn describe(event: &Event) -> Option<String> {
         Event::SavedAs { id } => format!("saved as {id}"),
         Event::Screen { screen } => format!("screen: {screen:?}"),
         Event::Typed { text } => format!("typed {text:?}"),
-        Event::FoldMade { index, step } => format!("fold step {} made: {}", index + 1, step_kind(step)),
-        Event::FoldChanged { index, step } => format!("fold step {} changed: {}", index + 1, step_kind(step)),
-        Event::FoldsRemoved { from, count } => match count.get() {
+        Event::FoldMade { row: Some(row), .. } => format!("row {} made: {}", row.number, row.name),
+        Event::FoldMade { index, step, row: None } => format!("fold step {} made: {}", index + 1, step_kind(step)),
+        Event::FoldChanged { row: Some(row), .. } => format!("row {} changed: {}", row.number, row.name),
+        Event::FoldChanged { index, step, row: None } => {
+            format!("fold step {} changed: {}", index + 1, step_kind(step))
+        }
+        Event::FoldsRemoved { rows, .. } if !rows.is_empty() => match &rows[..] {
+            [row] => format!("row {} removed: {}", row.number, row.name),
+            [first, .., last] => format!("rows {} to {} removed", first.number, last.number),
+            [] => unreachable!("not empty"),
+        },
+        Event::FoldsRemoved { from, count, .. } => match count.get() {
             1 => format!("fold step {} removed", from + 1),
             n => format!("fold steps {} to {} removed", from + 1, from + n),
         },
         Event::FoldUndone => "undo".to_owned(),
         Event::FoldRedone => "redo".to_owned(),
-        Event::LineOffered { at_step, moves, .. } => {
+        Event::LineOffered { at_step, after_row, moves, .. } => {
             let moves: Vec<String> = moves
                 .iter()
                 .map(|answer| match &answer.grey {
-                    None => format!("{:?}", answer.how),
-                    Some(why) => format!("{:?} grey ({why})", answer.how),
+                    None => move_name(answer.how).to_owned(),
+                    Some(why) => format!("{} grey ({why})", move_name(answer.how)),
                 })
                 .collect();
-            format!("line after step {at_step}: {}", moves.join(", "))
+            format!("{}: {}", line_place(*at_step, *after_row), moves.join(", "))
         }
-        Event::MoveChosen { how } => format!("move chosen: {how:?}"),
-        Event::FoldRefused { at_step, steps, reason, file, .. } => {
-            let kind = steps.first().map(|step| format!("{} ", step_kind(step))).unwrap_or_default();
+        Event::MoveChosen { how } => format!("move chosen: {}", move_name(*how)),
+        Event::FoldRefused { at_step, after_row, reason, file, .. } => {
             let file = file.as_ref().map(|file| format!("; {file}")).unwrap_or_default();
-            format!("{kind}line after step {at_step} refused: {reason:?}{file}")
+            format!("{} refused: {reason:?}{file}", line_place(*at_step, *after_row))
         }
         Event::ShapeRefused { control, reason } => format!("shape refused at the {control}: {reason:?}"),
         Event::PaperChanged { paper } => format!("paper changed: {paper:?}"),
@@ -182,7 +383,8 @@ fn describe(event: &Event) -> Option<String> {
         Event::SlowFrame { cost_ms } => format!("slow frame: {cost_ms:.0} ms"),
         Event::Panic { message, place } => format!("PANIC at {}: {message}", place.as_deref().unwrap_or("?")),
         Event::Log { level, target, message } => format!("{level:?} from {target}: {message}"),
-        Event::Trouble { what } => format!("journal trouble: {what}"),
+        Event::Trouble { what } => format!("SESSION LOG INCOMPLETE from here: {what}"),
+        Event::Ended => "the program closed".to_owned(),
     })
 }
 
@@ -205,5 +407,39 @@ fn shelf_words(action: &ShelfAction) -> String {
         ShelfAction::Duplicate { id } => format!("duplicate {id}"),
         ShelfAction::Delete { id } => format!("delete {id}"),
         ShelfAction::OpenFile { name } => format!("open the file {name:?}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::journal::time::Wall;
+    use crate::journal::{Journal, MemorySink, Mode};
+
+    fn frame(dt: f64) -> crate::core::FrameInput {
+        crate::core::FrameInput { raw: egui::RawInput::default(), size: [640, 480], scale: 1.0, dt, touch: false }
+    }
+
+    #[test]
+    fn slow_frames_close_together_make_one_line_and_the_end_is_told() {
+        let (sink, log) = MemorySink::new();
+        let journal = Journal::new(sink, About::now(Mode::Events, "test".into(), Wall::UTC));
+        for cost_ms in [60.0, 90.0, 70.0, 80.0] {
+            journal.frame(&frame(0.5));
+            journal.emit(Event::SlowFrame { cost_ms });
+            // Finding 11 of the review R10: another line between them
+            // does not split them.
+            journal.emit(Event::Notice { text: "Saved.".into() });
+        }
+        journal.frame(&frame(10.0));
+        journal.emit(Event::SlowFrame { cost_ms: 55.0 });
+        let text = summary(&log.entries());
+        assert!(text.contains("4 slow frames in 1.5 s, the longest 90 ms"), "{text}");
+        assert!(text.contains("slow frame: 55 ms"), "{text}");
+        assert_eq!(text.matches("slow frame").count(), 3, "two lines and the totals: {text}");
+        assert!(text.contains("End: none recorded."), "{text}");
+
+        journal.emit(Event::Ended);
+        assert!(summary(&log.entries()).contains("End: the program closed in order at"));
     }
 }

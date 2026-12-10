@@ -39,7 +39,7 @@ pub fn steps(ui: &mut Ui, state: &FoldState, plane: &Plane, walk: Option<Walk>) 
     // The walk buttons show on a blank sheet too: the paper may be turned
     // over, and "Turn over" turns it back.
     let mut command = walk.and_then(|walk| walk_buttons(ui, state, walk.shown, folded));
-    let side = if walk.is_some() { state.side } else { ViewFrom::Above };
+    let side = state.list_side(walk.is_some());
     if side == ViewFrom::Below {
         widgets::note(ui, text::LIST_TURNED_OVER);
     }

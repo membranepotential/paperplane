@@ -436,7 +436,7 @@ fn note_line(
     shown: usize,
     narrow: bool,
 ) {
-    use crate::journal::event::MoveAnswer;
+    use crate::journal::event::{MoveAnswer, RefusedPart};
     use crate::journal::{Noted, Refused, note};
     let Some(asked) = asked else {
         state.journaled = None;
@@ -472,8 +472,13 @@ fn note_line(
             paper_fold::Mark::Point(at) => [at.x, at.y],
             paper_fold::Mark::Segment(from, to) => [(from.x + to.x) / 2.0, (from.y + to.y) / 2.0],
         });
-        let refused =
-            Refused { at_step: shown, steps: refusal.asked.clone(), reason, error: format!("{:?}", refusal.why), at };
+        let part = match refusal.why {
+            Why::Fold(_) => RefusedPart::Fold,
+            Why::Partner(_) => RefusedPart::MirrorImage,
+            Why::NoPartner(_) => RefusedPart::NoMirrorImage,
+        };
+        let (steps, error) = (refusal.asked.clone(), format!("{:?}", refusal.why));
+        let refused = Refused { at_step: shown, part, steps, reason, error, at };
         note::note(ctx, Noted::FoldRefused(refused));
     }
 }

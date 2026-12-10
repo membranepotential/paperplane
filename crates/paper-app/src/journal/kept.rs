@@ -6,7 +6,7 @@
 
 use paper_fold::FoldProgram;
 
-use super::event::{PaperName, ThrowNumber, ThrowSettings};
+use super::event::{PaperName, RefusedPart, ThrowNumber, ThrowSettings};
 
 /// The header line that says when a state was kept.
 pub fn moment(t: f64, frame: u64) -> String {
@@ -25,6 +25,38 @@ pub fn throw_header(throw: &ThrowNumber, settings: &ThrowSettings, paper: PaperN
             paper.cli_option()
         ),
     ]
+}
+
+/// The header of a refused line's kept state: what was refused, the
+/// player's sentence, the engine's error, and how to meet the refusal
+/// again without the interface. A fold without a mirror image folds by
+/// itself, so its file folds in `paper-cli`; only the mirror refuses it.
+pub fn refused_header(part: RefusedPart, reason: &str, error: &str) -> Vec<String> {
+    let cli = "cargo run -p paper-cli -- --program <this file>";
+    let said = format!("The engine said: {error}");
+    match part {
+        RefusedPart::Fold => vec![
+            format!("The last step is refused: {reason}"),
+            said,
+            format!("Fold it again without the interface, and meet the same refusal: {cli}"),
+        ],
+        RefusedPart::MirrorImage => vec![
+            format!(
+                "Mirror was on. The last two steps are a fold and its mirror image; the mirror image is refused: {reason}"
+            ),
+            said,
+            format!("Fold it again without the interface, and meet the same refusal: {cli}"),
+        ],
+        RefusedPart::NoMirrorImage => vec![
+            format!("Mirror was on, and the last step has no mirror image: {reason}"),
+            said,
+            "The last step folds alone: paper-cli and --program fold this file without a refusal.".to_owned(),
+            "The refusal is the mirror's. To meet it again, with `before` this program without its last step:"
+                .to_owned(),
+            "  paper_fold::fold_pair(&paper_fold::fold(&before)?, &before.mirror, &last_step)".to_owned(),
+            "returns the error above as Err(PairError::NoPartner(..)).".to_owned(),
+        ],
+    }
 }
 
 /// `program` as RON after a header of `// ` lines: `first`, then `more`.
@@ -62,5 +94,41 @@ mod tests {
             let back = paper_fold::parse_program(&text).expect("paper-cli and --program read it");
             assert_eq!(back, program, "{preset:?}");
         }
+    }
+
+    /// The program of `planes/0005-refused.ron` in the session of the
+    /// review R10: a fold whose mirror image has no flaps to fold.
+    const NO_MIRROR_IMAGE: &str = "(
+        paper: (size: (width: 0.21, height: 0.297), grammage: 80.0, thickness: 0.1),
+        steps: [
+            Fold(line: PointOnto(moving: ((0.0, 0.297)), target: ((0.0, 0.1485))), direction: Valley, flaps: All),
+            Fold(line: PointOnto(moving: ((0.0, 0.22275)), target: ((0.105, 0.297))), direction: Valley, flaps: All),
+            Fold(line: PointOnto(moving: ((0.21, 0.22275)), target: ((0.105, 0.297))), direction: Valley, flaps: All),
+            Fold(
+                line: PointOnto(moving: ((0.07875267857142856, 0.22275)), target: ((0.105, 0.0))),
+                direction: Valley,
+                flaps: All,
+            ),
+        ],
+        shape: (hinges: [], bends: [], orientation: (axis: Free(point: (0.105, 0.0), direction: 90.0), up: TowardViewer)),
+    )";
+
+    /// Finding 3 of the review R10: the kept state of a refused mirror
+    /// image says how to meet the refusal again, and that way meets it.
+    #[test]
+    fn a_kept_refusal_of_a_missing_mirror_image_says_how_to_meet_it_again() {
+        let program = paper_fold::parse_program(NO_MIRROR_IMAGE).expect("a program");
+        let header = refused_header(RefusedPart::NoMirrorImage, "No flaps on the other side match this fold.", "");
+        let text = program_text(&program, &moment(81.2, 146), &header);
+        assert!(text.contains("paper-cli and --program fold this file without a refusal"), "{text}");
+        assert!(text.contains("paper_fold::fold_pair(&paper_fold::fold(&before)?, &before.mirror, &last_step)"));
+
+        let kept = paper_fold::parse_program(&text).expect("paper-cli reads it");
+        assert!(paper_fold::fold(&kept).is_ok(), "paper-cli folds it without a refusal");
+        let mut before = kept.clone();
+        let last_step = before.steps.pop().expect("a last step");
+        let packet = paper_fold::fold(&before).expect("the steps before fold");
+        let pair = paper_fold::fold_pair(&packet, &before.mirror, &last_step);
+        assert!(matches!(pair, Err(paper_fold::PairError::NoPartner(_))), "{pair:?}");
     }
 }

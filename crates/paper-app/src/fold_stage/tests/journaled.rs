@@ -39,12 +39,16 @@ fn a_refused_move_is_journaled_with_a_program_the_engine_refuses_again() {
     let offered: Vec<_> = events
         .iter()
         .filter_map(|event| match event {
-            Event::LineOffered { at_step, steps, moves } => Some((*at_step, steps, moves)),
+            Event::LineOffered { at_step, after_row, steps, moves } => Some((*at_step, *after_row, steps, moves)),
             _ => None,
         })
         .collect();
-    let [(at_step, steps, moves)] = offered[..] else { panic!("one line, offered once: {offered:#?}") };
+    let [(at_step, after_row, steps, moves)] = offered[..] else { panic!("one line, offered once: {offered:#?}") };
     assert_eq!(at_step, 3);
+    // Finding 2 of the review R10: the line follows the row the step list
+    // shows, not a step of the program.
+    let row = player.app.core().app().fold.row_of_step(2);
+    assert_eq!(after_row, Some(row), "the row of the program's third step");
     assert_eq!(steps.len(), 2, "a fold and its mirror image");
     let outside = moves.iter().find(|answer| answer.how == MoveName::OutsideReverse).expect("every move is listed");
     assert_eq!(outside.grey.as_deref(), Some("This line makes only the inside one."));
@@ -54,14 +58,18 @@ fn a_refused_move_is_journaled_with_a_program_the_engine_refuses_again() {
     let refused: Vec<_> = events
         .iter()
         .filter_map(|event| match event {
-            Event::FoldRefused { at_step, steps, reason, error, at, file } => {
-                Some((at_step, steps, reason, error, at, file))
+            Event::FoldRefused { at_step, after_row, part, steps, reason, error, at, file } => {
+                Some((at_step, after_row, part, steps, reason, error, at, file))
             }
             _ => None,
         })
         .collect();
-    let [(at_step, steps, reason, error, at, file)] = refused[..] else { panic!("refused once: {refused:#?}") };
+    let [(at_step, after_row, part, steps, reason, error, at, file)] = refused[..] else {
+        panic!("refused once: {refused:#?}")
+    };
     assert_eq!(*at_step, 3);
+    assert_eq!(*after_row, Some(row));
+    assert!(part.is_some(), "what of the line was refused");
     assert!(reason.starts_with("The tip would pass through the marked paper."), "{reason}");
     assert!(error.contains("PassesThrough"), "{error}");
     assert!(at.is_some(), "the place the engine names");
