@@ -12,9 +12,10 @@
 
 use paper_geom::{ConvexPolygon, DVec2, DVec3, LENGTH_EPS, Line2};
 
-use super::ShapeError;
-use super::joint::{Bodies, Joint, Root, Turn};
+use super::error::ShapeError;
+use super::joint::{Bodies, Joint};
 use super::stack::Level;
+use super::turn::{Root, Turn};
 use crate::overlap::Bounds;
 use crate::{Facet, Location, Mark, Packet};
 

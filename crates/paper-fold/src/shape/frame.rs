@@ -4,8 +4,8 @@
 use glam::DAffine3;
 use paper_geom::{DVec2, DVec3, Isometry2};
 
-use super::ShapeError;
 use super::bend::BendCut;
+use super::error::ShapeError;
 use super::joint::{Bodies, Joint};
 use super::unfold::Lay;
 use crate::construction::constructed_line;

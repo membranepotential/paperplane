@@ -1,13 +1,13 @@
 //! The hinges a shape opens, and the folds opened flat (a hinge at 0°):
 //! these are unfolded on the flat packet first, the latest first, as a hand
-//! would do it (D9).
+//! would do it (D9). Each bend goes along with the paper it lies on.
 
 use paper_geom::{Angle, ConvexPolygon, Isometry2};
 
-use super::ShapeError;
 use super::bend::BendCut;
-use super::joint::{hinge_turn, nested_either_way};
+use super::error::ShapeError;
 use super::pressed::{folded_by, pressed_creases, wrapped_by};
+use super::turn::{Turn, hinge_turn, nested_either_way, roots};
 use crate::cut::Part;
 use crate::packet::StepRecord;
 use crate::rules::check_blocked;
@@ -107,6 +107,33 @@ impl Lay {
             if turn.rises { rest.into_iter().chain(flap).collect() } else { flap.chain(rest).collect() };
         let origins = parts.iter().map(|part| self.origins[part.origin]).collect();
         Ok(Lay { facets: parts.into_iter().map(|part| part.facet).collect(), origins })
+    }
+
+    /// The bend after the folds that are opened flat were unfolded: its
+    /// flags follow the facets to their new places, and its line goes with
+    /// the paper it lies on. Paper that was turned over bends the other way
+    /// round, seen from above.
+    ///
+    /// `cut` are the facets as the bends cut them, `self` the same facets
+    /// after the unfolding.
+    pub(super) fn carried(&self, bend: &BendCut, cut: &[Facet]) -> BendCut {
+        let members: Vec<bool> = self.origins.iter().map(|&origin| bend.members[origin]).collect();
+        // The line lies where the flap of the bend hangs on the other paper.
+        // All these places went the same way: an unfolded fold holds the
+        // whole bend or none of its line, see `Lay::unfolded`.
+        let outlines: Vec<ConvexPolygon> = cut.iter().map(Facet::packet_outline).collect();
+        let at_the_line = roots(cut, &outlines, &bend.members, &bend.turn.line).first().map(|root| root.flap);
+        let now = at_the_line.and_then(|origin| self.origins.iter().position(|&o| o == origin).map(|at| (origin, at)));
+        let Some((origin, at)) = now else { return BendCut { turn: bend.turn, members } };
+        let moved = cut[origin].placement.inverse().then(&self.facets[at].placement);
+        let line = bend.turn.line.transformed(&moved);
+        let turn = Turn {
+            line: line.unwrap_or(bend.turn.line),
+            left: bend.turn.left != moved.is_mirrored(),
+            rises: bend.turn.rises != moved.is_mirrored(),
+            angle: bend.turn.angle,
+        };
+        BendCut { turn, members }
     }
 }
 
