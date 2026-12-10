@@ -13,7 +13,6 @@ use super::bend::BendCut;
 use super::stack::Level;
 use super::unfold::Opened;
 use crate::joined::{may_share_edge, shared_edge, sheet_bounds};
-use crate::overlap::Bounds;
 use crate::{Facet, Location};
 
 /// Something that turns a set of facets about a line of the flat packet.
@@ -61,12 +60,12 @@ pub(super) struct Joint {
 /// the flap on one side of it and folded the same way, either on top of the
 /// paper it hangs on or below it (decision D9).
 pub(super) fn hinge_turn(facets: &[Facet], step: usize, angle: f64) -> Result<Turn, ShapeError> {
-    let bounds: Vec<Bounds> = facets.iter().map(|facet| Bounds::of(&facet.outline)).collect();
+    let bounds = sheet_bounds(facets);
     // Each crease edge as a segment on the packet, with its two facets.
     let mut crease: Vec<(usize, usize, DVec2, DVec2)> = Vec::new();
     for (flap, facet) in facets.iter().enumerate().filter(|(_, facet)| facet.moved_by.contains(&step)) {
         for (rest, other) in facets.iter().enumerate().filter(|(_, other)| !other.moved_by.contains(&step)) {
-            if bounds[flap].touches(&bounds[rest])
+            if may_share_edge(&bounds[flap], &bounds[rest])
                 && let Some((a, b)) = shared_edge(&facet.outline, &other.outline)
             {
                 crease.push((flap, rest, facet.placement.apply(a), facet.placement.apply(b)));
