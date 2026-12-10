@@ -281,3 +281,36 @@ fn a_bend_along_the_mirror_line_of_the_packet_is_judged_on_the_sheet() {
     let both = FoldProgram { shape: Shape { bends: vec![bend, partner], ..Shape::default() }, ..alone };
     assert_eq!(symmetry(&both).unwrap().broken, None);
 }
+
+#[test]
+fn a_pair_whose_partner_snaps_onto_the_first_crease_leaves_mirroring_on() {
+    // A4 folded in half across, two guide lines, and a corner fold whose
+    // crease ends 3 µm beside the centre line. Its partner's line passes
+    // 7 µm beside the end of that crease and is moved onto it, so the two
+    // creases meet. On the packet the second flap then lies 0.011 mm away
+    // from the mirror image of the first; on the sheet the creases are
+    // mirror images within 0.01 mm. (The fuzz test found it, seed 149.)
+    let text = "(paper: (size: (width: 0.21, height: 0.297), grammage: 80.0, thickness: 0.1), steps: [
+        Fold(line: PointOnto(moving: ((0.0, 0.297)), target: ((0.0, 0.0))), direction: Valley, flaps: All),
+        Crease(EdgeOnto(moving: (((0.0, 0.297)), ((0.0, 0.1485))), target: (((0.21, 0.1485)), ((0.0, 0.1485))))),
+        Crease(EdgeOnto(moving: (((0.21, 0.297)), ((0.21, 0.1485))), target: (((0.0, 0.1485)), ((0.21, 0.1485))))),
+        Fold(line: PointOnto(moving: ((0.21, 0.07425)), target: ((0.12675, 0.02175))), direction: Valley, flaps: All),
+    ], shape: (hinges: [], bends: []))";
+    let program = parse_program(text).unwrap();
+    let mirror = program.mirror;
+    let (corner, before) = program.steps.split_last().unwrap();
+    let packet = fold(&FoldProgram { steps: before.to_vec(), ..program.clone() }).unwrap();
+    // With "Mirror" on the pair is made, and the program is symmetric.
+    let pair = fold_pair(&packet, &mirror, corner).unwrap();
+    let steps = [program.steps.clone(), pair.partner.into_iter().collect()].concat();
+    assert_eq!(symmetry(&FoldProgram { steps, ..program.clone() }).unwrap().broken, None);
+    // So the next mirrored fold is not refused as if one side had a fold
+    // more: here a strip along the bottom edge, its own mirror image.
+    let strip = Step::Fold {
+        line: LineSpec::Through(at(W, 0.02), at(0.0, 0.02)),
+        direction: Direction::Valley,
+        flaps: FlapChoice::All,
+    };
+    let next = partner(&pair.after, &mirror, &strip);
+    assert!(!matches!(next, Err(NoPartner::PacketNotSymmetric { .. })), "{next:?}");
+}
