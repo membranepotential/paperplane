@@ -101,7 +101,22 @@ impl Flexibility {
     /// The displacement under `load`, newtons per point, body frame. A free
     /// mesh answers only the part of the load that does not accelerate it as
     /// a whole, and its answer has no rigid part (mean axes).
+    #[cfg(test)]
     pub fn deflection(&self, load: &[DVec3]) -> Vec<DVec3> {
+        self.deflections(std::slice::from_ref(&load.to_vec())).swap_remove(0)
+    }
+
+    /// [`Flexibility::deflection`] under each of `loads`, with one pass
+    /// over the factor for all of them.
+    pub fn deflections(&self, loads: &[Vec<DVec3>]) -> Vec<Vec<DVec3>> {
+        let relieved: Vec<Vec<DVec3>> = loads.iter().map(|load| self.relieved(load)).collect();
+        let mut answers = self.factor.solve_each(&relieved);
+        answers.iter_mut().for_each(|answer| self.remove_rigid(answer));
+        answers
+    }
+
+    /// `load` less the part that only accelerates a free mesh as a whole.
+    fn relieved(&self, load: &[DVec3]) -> Vec<DVec3> {
         let mut relieved = load.to_vec();
         if let Some(rigid) = &self.rigid {
             for r in rigid {
@@ -111,9 +126,7 @@ impl Flexibility {
                 relieved.iter_mut().zip(r).zip(&self.mass).for_each(|((f, r), m)| *f -= *r * (m * acceleration));
             }
         }
-        let mut answer = self.factor.solve(&relieved);
-        self.remove_rigid(&mut answer);
-        answer
+        relieved
     }
 
     /// Takes the rigid part out of a displacement, for a free mesh.
@@ -188,10 +201,8 @@ pub(crate) fn lowest_modes(flexibility: &Flexibility, stiffness: &BlockMatrix, c
     let mut block: Vec<Vec<DVec3>> = (0..width).map(|_| random_vector(flexibility)).collect();
     let mut values = vec![f64::INFINITY; width];
     for _ in 0..MOST_ROUNDS {
-        let mut next: Vec<Vec<DVec3>> = block
-            .iter()
-            .map(|v| flexibility.deflection(&v.iter().zip(mass).map(|(x, m)| *x * *m).collect::<Vec<_>>()))
-            .collect();
+        let loads: Vec<Vec<DVec3>> = block.iter().map(|v| v.iter().zip(mass).map(|(x, m)| *x * *m).collect()).collect();
+        let mut next = flexibility.deflections(&loads);
         orthonormalise(&mut next, mass, &mut random_vector, flexibility);
         let products: Vec<Vec<DVec3>> = next.iter().map(|v| stiffness.times(v)).collect();
         let reduced: Vec<f64> = (0..width * width)
