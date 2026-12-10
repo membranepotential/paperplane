@@ -30,7 +30,7 @@ Conventions:
 - **Directed lines.** A `Line2` has a direction. Its left side is where `signed_distance` is positive. Fold code relies on this: the paper on the left of a fold line moves. `reversed` swaps the sides.
 - **Counter-clockwise polygons.** `ConvexPolygon::new` accepts corners in either order and turns them counter-clockwise. The inside is on the left of every edge. `transformed` keeps the order counter-clockwise, also for a mirror.
 - **Convex only.** A polygon has at least three distinct corners, is convex and has an area above `AREA_EPS`. A straight cut of a convex polygon gives convex parts, so folding never leaves this set.
-- **Units.** Everything is SI and `f64`: metres, square metres, kilograms per square metre, radians.
+- **Units.** Everything is SI and `f64`: metres, square metres, kilograms per square metre, radians. One exception: `Angle` stores degrees, the unit of the files, so that an angle read from a file is exactly the number written; `radians()` converts on use.
 - **Serialization.** Only `Angle`, `Grammage` and `Thickness` implement serde. They write a plain number in the unit people use: degrees, g/m² and millimetres. Reading rejects non-finite values, and for `Grammage` and `Thickness` also values that are not positive. `Line2`, `Isometry2` and `ConvexPolygon` are not serializable: the fold program is the only stored state.
 
 ## Usage
@@ -195,7 +195,7 @@ assert!((sheet.mm() - 0.1).abs() < 1e-15);
 
 | Type | Stored as | Operations |
 | --- | --- | --- |
-| `Angle` | radians | `ZERO`, `HALF_TURN`, `from_radians`, `from_degrees`, `radians`, `degrees`, `sin`, `cos` |
+| `Angle` | degrees | `ZERO`, `HALF_TURN`, `from_radians`, `from_degrees`, `radians`, `degrees`, `sin`, `cos` |
 | `Grammage` | kg/m² | `from_gsm` (panics), `try_from_gsm`, `gsm`, `kg_per_m2` |
 | `Thickness` | metres | `from_mm` (panics), `try_from_mm`, `mm`, `metres` |
 
