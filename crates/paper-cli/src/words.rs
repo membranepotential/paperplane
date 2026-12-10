@@ -143,14 +143,22 @@ pub fn handling(handling: &Handling) -> String {
         });
         format!("balances at {:.1}° angle of attack, {glide}", trim.angle_of_attack.degrees())
     });
-    let speeds = handling.throw_speeds().map_or("no range, the plane is not balanced".to_owned(), |speeds| {
-        format!("{:.1} to {:.1} m/s, loops above {:.1} m/s", speeds.slowest, speeds.fastest, speeds.loops_above)
-    });
+    let speeds = match (handling.throw_speeds(), balance.verdict()) {
+        (Some(speeds), _) => {
+            format!("{:.1} to {:.1} m/s, loops above {:.1} m/s", speeds.slowest, speeds.fastest, speeds.loops_above)
+        }
+        (None, BalanceVerdict::Balanced) => {
+            "no range, the path dips by more than 30° from every level throw".to_owned()
+        }
+        (None, BalanceVerdict::NoseHeavy | BalanceVerdict::TailHeavy) => {
+            "no range, the plane is not balanced".to_owned()
+        }
+    };
     let stall_speed =
         handling.stall_speed.map_or(String::new(), |speed| format!("; cannot fly level below {speed:.1} m/s"));
     let yaw = match handling.yaw_stability() {
-        YawStability::Restoring => "a sideslip dies down",
-        YawStability::Diverging => "a sideslip grows",
+        YawStability::Restoring => "a small error of the release dies down",
+        YawStability::Diverging => "a small error of the release grows",
     };
     let sides = if handling.lopsided() { "the two sides differ" } else { "the two sides are alike" };
     format!(

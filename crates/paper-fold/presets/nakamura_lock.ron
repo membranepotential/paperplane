@@ -116,10 +116,11 @@
         // nose drops and the plane dives into the ground, bend up the back
         // of the wings. A little bend goes a long way." 2° is our choice:
         // the smallest bend in steps of 2° after which the flight model
-        // (December 2026) finds the plane balanced. Without it the plane is
-        // nose-heavy and glides at 11.9 m/s, 46° below the horizon; with it
-        // at 7.3 m/s, 22° below, and it loops when thrown faster than
-        // 13.2 m/s. The Exploratorium says to toss it gently first. The
+        // finds the plane balanced. Without it the plane is nose-heavy and
+        // comes down like a dart; with it the plane glides at the speed of
+        // an easy throw. The Exploratorium says to toss it gently first.
+        // The numbers of the flight model are in
+        // docs/flight/README.md, "The trim of the presets". The
         // right half lies on top of the packet, so the corner of the left
         // half is flap 1 and bends as a mountain.
         bends: [

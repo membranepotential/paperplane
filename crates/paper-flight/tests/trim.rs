@@ -1,4 +1,26 @@
-//! EXPERIMENT harness: what the model can do per plane over trim.
+//! A tool more than a test: what each preset plane does over its trim.
+//!
+//! The tool bends the rear of both wings of a preset up or down, as a hand
+//! does to trim a paper plane, and prints what the flight model says about
+//! the result. The bend is a wedge: the paper behind the line from the rear
+//! end of the wing fold to a point `depth` ahead of the rear corner of the
+//! wing tip, turned by `angle`. Both wings get the same bend.
+//!
+//! ```sh
+//! cargo test --release -p paper-flight --test trim -- --ignored --nocapture --exact sweep
+//! ```
+//!
+//! | Test | Prints | Environment variables |
+//! | --- | --- | --- |
+//! | `sweep` | Per preset and setting: balance, glide, speeds, yaw, and flights from a toss, a firm throw and a release 3° off; then the best glide ratio and the least sink | `PLANE` (names, comma-separated), `DEPTH` (mm), `ANGLE` (degrees, negative is down), `DIH` (dihedral, degrees) |
+//! | `polars` | Lift, drag and centre of pressure of each unbent preset over the angle of attack, with the share of each cause | `PLANE`, `ALPHA`, `SPEED` |
+//! | `plates` | The centre of pressure of flat rectangles and deltas, for the comparison of D23 | `ALPHA` |
+//! | `fit` | The throw that comes closest to the flight a source reports | `PLANE`, `SPEEDS`, `ELEVATIONS`, `HEIGHT` |
+//! | `bends` | The two bends of one setting, written as in a preset file | `PLANE`, `DEPTH`, `ANGLE` |
+//! | `added_mass_at_a_bend` | How far the added mass of each preset steps when the wedge is bent by 0.01° | `PLANE`, `DEPTH` |
+//!
+//! Results and how they were used: `docs/flight/README.md`, "The trim of
+//! the presets" and D23.
 
 mod common;
 
@@ -306,7 +328,7 @@ fn chosen() -> Vec<String> {
 }
 
 #[test]
-#[ignore = "exploration"]
+#[ignore = "a table for the doc, several minutes"]
 fn sweep() {
     println!(
         "plane          d mm    δ°  dih | trim° glide ratio  sink lift    speeds       yaw  sideslip | toss 5 m/s | firm 9 m/s | from glide | 3° off at 5: dist bank beside | 3° off at 9"
@@ -357,7 +379,7 @@ fn sweep() {
 }
 
 #[test]
-#[ignore = "exploration"]
+#[ignore = "a table for the doc"]
 fn polars() {
     let (environment, params) = (Environment::default(), params());
     for name in chosen() {
@@ -389,7 +411,11 @@ fn polars() {
             let (lift, drag) = (point.lift, point.drag);
             // Where the normal force acts, as a share of the length behind the nose.
             let normal = lift.total() * point.angle_of_attack.cos() + drag.total() * point.angle_of_attack.sin();
-            let xcp = (balance.nose - (balance.center_of_mass + point.pitching_moment / normal)) / balance.length();
+            let xcp = if normal.abs() > 1e-9 {
+                (balance.nose - (balance.center_of_mass + point.pitching_moment / normal)) / balance.length()
+            } else {
+                f64::NAN
+            };
             println!(
                 "{:>5.1} {:>6.3} {:>6.4} {:>6.2} | {:>8.3} {:>5.3} {:>5.3} {:>4.3} | {:>8.4} {:>6.4} {:>6.4} {:>6.4} {:>6.4} | {:>6.1} {:>8.4}",
                 point.angle_of_attack.degrees(),
@@ -415,7 +441,7 @@ fn polars() {
 /// Where the normal force acts on flat plates, as a share of the chord (of
 /// the root chord for a delta) behind the leading edge.
 #[test]
-#[ignore = "exploration"]
+#[ignore = "a table for the doc"]
 fn plates() {
     use common::{part, plane};
     let (environment, params) = (Environment::default(), params());
@@ -467,60 +493,6 @@ fn plates() {
             forces += &format!(" {:>6.3}", polar.coefficient(normal));
         }
         println!("   |{forces}");
-    }
-}
-
-#[test]
-#[ignore = "exploration"]
-fn symmetry_probe() {
-    for name in chosen() {
-        let program = preset(&name);
-        let plane = shape(&fold(&program).unwrap(), &program.shape).unwrap();
-        let model = FlightModel::new(&plane).unwrap();
-        let inertia = model.inertia();
-        println!(
-            "# {name}: cm z {:.3e} m; I_xz {:.3e}, I_yz {:.3e} of I_xx {:.3e}",
-            model.center_of_mass().z,
-            inertia.x_axis.z,
-            inertia.y_axis.z,
-            inertia.x_axis.x
-        );
-        let added = model.added_mass();
-        // The entries that couple a symmetric motion (vx, vy, wz) to an
-        // asymmetric one (vz, wx, wy).
-        let mut worst: f64 = 0.0;
-        for sym in [0, 1, 5] {
-            for asym in [2, 3, 4] {
-                worst = worst.max(added[sym][asym].abs());
-            }
-        }
-        let largest = added.iter().flatten().fold(0.0f64, |a, b| a.max(b.abs()));
-        println!("  added mass: largest coupling entry {worst:.3e}, largest entry {largest:.3e}");
-        let speed = list("SPEED", &[15.0])[0];
-        let t = ThrowParams { speed, elevation: Angle::from_degrees(10.0), ..ThrowParams::default() };
-        let mut simulation = paper_flight::Simulation::new(model.clone(), t, Environment::default(), params()).unwrap();
-        let mut next = 0.0;
-        for step in 0..20000 {
-            if simulation.step().is_some() {
-                break;
-            }
-            let state = simulation.state();
-            let time = step as f64 * 0.0005;
-            if time >= next {
-                next += 0.1;
-                let v = state.orientation.inverse() * state.velocity;
-                println!(
-                    "  t {time:.2}: z {:+.2e} m, vz(body) {:+.2e}, wx {:+.2e}, wy {:+.2e}, bank {:+.2e}°, speed {:.1}, aoa {:.1}°",
-                    state.position.z,
-                    v.z,
-                    state.angular_velocity.x,
-                    state.angular_velocity.y,
-                    (state.orientation * DVec3::Z).y.asin().to_degrees(),
-                    v.length(),
-                    (-v.y).atan2(v.x).to_degrees(),
-                );
-            }
-        }
     }
 }
 
@@ -618,170 +590,63 @@ fn bends() {
     }
 }
 
-/// How the bank grows after a release with the nose 3° beside the path and
-/// 3° of bank: in the glide, and thrown 10° up, at the speeds a plane takes.
+/// The added mass is summed surface by surface, each as a plate of its own
+/// (`src/added_mass.rs`). A bend cuts a wing into two surfaces, so the sum
+/// steps at the smallest bend. This prints the size of the step: the
+/// largest change of an entry of the matrix, as a share of the largest
+/// entry of its kind (force per acceleration, torque per acceleration,
+/// torque per angular acceleration).
 #[test]
-#[ignore = "exploration"]
-fn probe() {
-    use paper_flight::{Hall, Simulation};
-    let open =
-        Environment { hall: Hall { length: 2e4, width: 2e4, height: 2e4, throw_line: 1e4 }, ..Environment::default() };
-    let off = Angle::from_degrees(3.0);
+#[ignore = "a table for the doc"]
+fn added_mass_at_a_bend() {
+    let depth = list("DEPTH", &[20.0])[0];
     for name in chosen() {
         let program = preset(&name);
-        let plane = shape(&fold(&program).unwrap(), &program.shape).unwrap();
-        let model = FlightModel::new(&plane).unwrap();
-        let handling = model.handling(&Environment::default(), &params());
-        let Some(speeds) = handling.throw_speeds() else {
-            println!("{name}: takes no speeds");
+        let packet = fold(&program).unwrap();
+        let flat = Setting { depth: depth * 1e-3, angle: 0.0, dihedral: None };
+        let bent = Setting { angle: 0.01, ..flat };
+        let (Ok((_, flat)), Ok((_, bent))) = (shaped(&program, &packet, &flat), shaped(&program, &packet, &bent))
+        else {
+            println!("{name}: cannot be bent");
             continue;
         };
-        let trim = handling.balance.trim.unwrap();
-        let glide = trim.glide.unwrap();
-        println!("{name}: {:?}, sideslip stiffness {:.1e}", handling.yaw_stability(), handling.sideslip_stiffness);
-        for (label, speed) in [("slowest", speeds.slowest), ("glide", glide.speed), ("fastest", speeds.fastest)] {
-            let in_glide = ThrowParams {
-                speed,
-                elevation: Angle::from_radians(-glide.descent.radians()),
-                pitch_offset: trim.angle_of_attack,
-                yaw_offset: off,
-                bank: off,
-                release_height: 1e4,
-                ..ThrowParams::default()
-            };
-            let thrown = ThrowParams {
-                speed,
-                elevation: Angle::from_degrees(10.0),
-                yaw_offset: off,
-                bank: off,
-                release_height: 1e4,
-                ..ThrowParams::default()
-            };
-            let mut line = format!("  {label:<8} {speed:>5.2} m/s");
-            for throw in [in_glide, thrown] {
-                let mut simulation = Simulation::new(model.clone(), throw, open, params()).unwrap();
-                let (mut over, mut largest) = (None, [0.0f64; 4]);
-                while simulation.time() < 4.0 {
-                    simulation.step();
-                    let bank = (simulation.state().orientation * DVec3::Z).y.asin().to_degrees().abs();
-                    let second = (simulation.time() as usize).min(3);
-                    largest[second] = largest[second].max(bank);
-                    if bank > 30.0 && over.is_none() {
-                        over = Some(simulation.time());
-                    }
-                }
-                line += &format!(
-                    " | 30° after {:>5}, largest per second {:>3.0}° {:>3.0}° {:>3.0}° {:>3.0}°",
-                    over.map_or("never".to_owned(), |t| format!("{t:.2} s")),
-                    largest[0],
-                    largest[1],
-                    largest[2],
-                    largest[3]
-                );
-            }
-            // The real throw in the hall, for comparison.
-            let hall = fly(
-                &model,
-                &handling,
-                ThrowParams {
-                    speed,
-                    elevation: Angle::from_degrees(10.0),
-                    yaw_offset: off,
-                    bank: off,
-                    ..ThrowParams::default()
-                },
-            );
-            println!("{line} | in the hall: {:.1} m, {:.0}°, {}", hall.distance, hall.bank, hall.class);
-        }
-    }
-}
-
-/// The path of a point that keeps the lift coefficient and the glide ratio
-/// of the glide, thrown level at `k` times the level speed: the steepest
-/// climb and the steepest descent within one swing, degrees. Speeds in
-/// units of the level speed, times in units of level speed over gravity.
-fn point_path(k: f64, ratio: f64, pull_up: f64, share: f64) -> (f64, f64) {
-    let (mut v, mut theta, mut t): (f64, f64, f64) = (k, 0.0, 0.0);
-    let (mut up, mut down): (f64, f64) = (0.0, 0.0);
-    let dt = 1e-3;
-    while t < 9.0 && v > 0.05 && theta.abs() < std::f64::consts::PI {
-        let lift = pull_up + (1.0 - pull_up) * theta.cos() / (v * v);
-        let dv = -theta.sin() - v * v / ratio * (1.0 - share + share * lift * lift);
-        let dtheta = pull_up * (v * v - theta.cos()) / v;
-        v += dv * dt;
-        theta += dtheta * dt;
-        t += dt;
-        up = up.max(theta);
-        down = down.min(theta);
-    }
-    (up.to_degrees(), down.to_degrees())
-}
-
-/// Level throws at multiples of the level speed: what the flight does and
-/// what the point with drag does.
-#[test]
-#[ignore = "exploration"]
-fn band() {
-    use paper_flight::{Hall, Simulation};
-    let open =
-        Environment { hall: Hall { length: 2e4, width: 2e4, height: 2e4, throw_line: 1e4 }, ..Environment::default() };
-    for name in chosen() {
-        let program = preset(&name);
-        let plane = shape(&fold(&program).unwrap(), &program.shape).unwrap();
-        let model = FlightModel::new(&plane).unwrap();
-        let handling = model.handling(&Environment::default(), &params());
-        let Some(glide) = handling.balance.trim.and_then(|trim| trim.glide) else { continue };
-        let trim = handling.balance.trim.unwrap();
-        let level = glide.level_speed();
+        let (flat, bent) = (FlightModel::new(&flat).unwrap(), FlightModel::new(&bent).unwrap());
+        let (before, after) = (flat.added_mass(), bent.added_mass());
+        let step = |rows: std::ops::Range<usize>, columns: std::ops::Range<usize>| {
+            let entries = || rows.clone().flat_map(|row| columns.clone().map(move |column| (row, column)));
+            let largest = entries().map(|(r, c)| before[r][c].abs()).fold(0.0, f64::max);
+            entries().map(|(r, c)| (after[r][c] - before[r][c]).abs()).fold(0.0, f64::max) / largest
+        };
+        let glide = |model: &FlightModel| {
+            let handling = model.handling(&Environment::default(), &params());
+            handling.balance.trim.and_then(|trim| trim.glide).map_or(f64::NAN, |glide| glide.speed)
+        };
         println!(
-            "{name}: level speed {level:.2} m/s, glide ratio {:.2}, lift in use {:.2}, pull-up share {:.2}, {:?}, drag from lift {:.2}, takes {}",
-            glide.ratio(),
-            handling.lift_in_use().unwrap_or(0.0),
-            trim.pull_up,
-            handling.balance.verdict(),
-            trim.drag_from_lift,
-            handling.throw_speeds().map_or("no speeds".to_owned(), |s| format!(
-                "{:.2} to {:.2} m/s ({:.2} to {:.2} x), loops above {:.2} m/s ({:.2} x)",
-                s.slowest,
-                s.fastest,
-                s.slowest / level,
-                s.fastest / level,
-                s.loops_above,
-                s.loops_above / level
-            ))
+            "{name:<14} mass {:>5.1} %, coupling {:>5.1} %, inertia {:>5.1} %; glide speed {:.2} -> {:.2} m/s",
+            100.0 * step(0..3, 0..3),
+            100.0 * step(0..3, 3..6),
+            100.0 * step(3..6, 3..6),
+            glide(&flat),
+            glide(&bent),
         );
-        for k in list("K", &[0.4, 0.5, 0.62, 0.8, 1.0, 1.34, 1.5, 1.73, 2.0, 2.5, 3.0, 4.0]) {
-            let throw = ThrowParams {
-                speed: k * level,
-                elevation: Angle::ZERO,
-                pitch_offset: trim.angle_of_attack,
-                release_height: 1e4,
-                ..ThrowParams::default()
-            };
-            let mut simulation = Simulation::new(model.clone(), throw, open, params()).unwrap();
-            // One swing of the phugoid lasts π√2 · v₁ / g.
-            let swing = std::f64::consts::PI * 2f64.sqrt() * level / 9.80665;
-            let (mut up, mut down, mut turned): (f64, f64, f64) = (0.0, 0.0, 0.0);
-            let mut before = simulation.state().orientation;
-            while simulation.time() < 1.5 * swing {
-                simulation.step();
-                let state = simulation.state();
-                let path = state.velocity.y.atan2(state.velocity.x.hypot(state.velocity.z)).to_degrees();
-                let backward = state.velocity.x < 0.0;
-                let path = if backward { if path >= 0.0 { 180.0 - path } else { -180.0 - path } } else { path };
-                up = up.max(path);
-                down = down.min(path);
-                // Pitch turned so far, about the body's span axis.
-                let step = before.inverse() * state.orientation;
-                turned += 2.0 * step.z.atan2(step.w);
-                before = state.orientation;
-            }
-            let (point_up, point_down) = point_path(k, glide.ratio(), trim.pull_up, trim.drag_from_lift);
-            println!(
-                "  {k:>4.2} x = {:>5.2} m/s | flight: climbs {up:>4.0}°, descends {down:>5.0}°, pitch turned {:>5.0}° | point with drag: {point_up:>4.0}° {point_down:>5.0}°",
-                k * level,
-                turned.to_degrees()
-            );
-        }
     }
+}
+
+/// The contract of the tool, on one preset: the bend it makes leaves the
+/// plane mirror-symmetric, a bend up raises the angle at which the plane
+/// balances and a bend down lowers it.
+#[test]
+fn a_bend_of_the_rear_edge_keeps_both_sides_alike_and_moves_the_trim() {
+    let program = preset("the_stable");
+    let packet = fold(&program).unwrap();
+    let trim = |angle: f64| {
+        let setting = Setting { depth: 0.02, angle, dihedral: None };
+        let (shape, plane) = shaped(&program, &packet, &setting).expect("the preset can be bent");
+        assert_eq!(shape.bends.len(), if angle == 0.0 { 0 } else { 2 });
+        let handling = FlightModel::new(&plane).unwrap().handling(&Environment::default(), &AeroParams::default());
+        assert!(!handling.lopsided(), "bent by {angle}°: {handling:?}");
+        handling.balance.trim.expect("the preset balances").angle_of_attack.degrees()
+    };
+    let (down, flat, up) = (trim(-4.0), trim(0.0), trim(8.0));
+    assert!(down < flat && flat < up, "{down} {flat} {up}");
 }

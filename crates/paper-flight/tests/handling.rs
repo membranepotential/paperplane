@@ -123,6 +123,7 @@ fn every_corpus_plane_has_usable_handling_values() {
                 if let Some(speeds) = speeds {
                     assert!(speeds.slowest < glide.level_speed() && glide.level_speed() < speeds.fastest, "{name}");
                     assert!(speeds.fastest < speeds.loops_above && speeds.contains(glide.level_speed()), "{name}");
+                    assert!(speeds.loops_above <= 8.0 * glide.level_speed() + 1e-9, "{name}");
                 }
                 // Where the extra lift acts at the trim lies behind the
                 // centre of mass, or the plane would not balance there.
@@ -352,10 +353,8 @@ fn the_path_of_a_preset_swings_by_30_degrees_at_the_ends_of_its_speed_range() {
         assert!(dip > 30.0, "{name} at 0.8 of its slowest speed dips by only {dip:.0}°");
         let (up, down) = flown(&model, &handling, 1.25 * speeds.fastest);
         assert!(up.max(down) > 30.0, "{name} at 1.25 of its fastest speed: climbs {up:.0}°, dips {down:.0}°");
-        if speeds.loops_above.is_finite() {
-            let (up, _) = flown(&model, &handling, 1.15 * speeds.loops_above);
-            assert!(up > 60.0, "{name} above its looping speed climbs by only {up:.0}°");
-        }
+        let (up, _) = flown(&model, &handling, 1.15 * speeds.loops_above);
+        assert!(up > 60.0, "{name} above its looping speed climbs by only {up:.0}°");
     }
     assert!(with_speeds >= 5, "only {with_speeds} presets take a speed");
 }
@@ -381,11 +380,9 @@ fn a_preset_thrown_at_a_speed_it_takes_glides_and_gets_no_tip() {
         }
         let slow = report(&model, &handling, 0.8 * speeds.slowest, Environment::default());
         assert_eq!(slow.tip, Some(Tip::ThrowFaster { above: speeds.slowest }), "{name}");
-        if speeds.loops_above.is_finite() {
-            let fast = report(&model, &handling, 1.15 * speeds.loops_above, open_air());
-            assert!(!matches!(fast.class, FlightClass::Glide | FlightClass::Dive), "{name}: {:?}", fast.class);
-            assert!(matches!(fast.tip, Some(Tip::ThrowSlower { .. } | Tip::AddFinAtTail)), "{name}: {:?}", fast.tip);
-        }
+        let fast = report(&model, &handling, 1.15 * speeds.loops_above, open_air());
+        assert!(!matches!(fast.class, FlightClass::Glide | FlightClass::Dive), "{name}: {:?}", fast.class);
+        assert!(matches!(fast.tip, Some(Tip::ThrowSlower { .. } | Tip::AddFinAtTail)), "{name}: {:?}", fast.tip);
     }
 }
 
@@ -418,4 +415,37 @@ fn a_preset_whose_release_error_dies_down_keeps_its_wings_near_level_at_the_spee
         restoring.push(name);
     }
     assert!(restoring.len() >= 3, "only {restoring:?} are restoring");
+}
+
+/// A plane with two equal sides that is thrown without any error flies in
+/// the plane of its throw; nothing in the model pushes it out. Rounding
+/// does: the sides of a folded plane are equal to about 1e-17 m, and a
+/// plane on which a small error grows multiplies that, The Stable by ten
+/// every tenth of a second. So the first half second of a clean throw
+/// shows side motion of the size of rounding, and what comes later in the
+/// flight of such a plane depends on the last digit of a sum (D25: the
+/// game must not throw without an error).
+///
+/// One preset, Suzanne, has sides that differ by more than rounding: its
+/// offsets are about 1e-5 where the others have 1e-13. It leaves the plane
+/// of its throw by a third of a millimetre in the half second.
+#[test]
+fn a_clean_throw_of_a_preset_stays_in_its_plane_to_rounding_for_half_a_second() {
+    let mut equal_sided = 0;
+    for (name, model, handling) in presets() {
+        let throw = ThrowParams { speed: 15.0, elevation: Angle::from_degrees(10.0), ..ThrowParams::default() };
+        let flight = simulate(model, throw, open_air(), AeroParams::default(), 0.5).expect("a valid throw");
+        let beside = flight.samples.iter().map(|state| state.position.z.abs()).fold(0.0, f64::max);
+        let bank = flight.samples.iter().map(|state| attitude(state).2.abs()).fold(0.0, f64::max);
+        let offset = [handling.roll_offset, handling.yaw_offset, handling.lift_offset].map(f64::abs);
+        let offset = offset.into_iter().fold(0.0, f64::max);
+        eprintln!("{name}: largest offset {offset:.1e}, {beside:.1e} m beside, banked by {bank:.1e}°");
+        if offset < 1e-9 {
+            equal_sided += 1;
+            assert!(beside < 1e-9 && bank < 1e-6, "{name}: {beside:e} m beside, banked by {bank:e}°");
+        } else {
+            assert!(!handling.lopsided() && beside < 1e-3 && bank < 0.1, "{name}: {beside:e} m, {bank:e}°");
+        }
+    }
+    assert!(equal_sided >= 7, "only {equal_sided} presets have sides that are equal to rounding");
 }

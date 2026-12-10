@@ -254,11 +254,9 @@ impl Trim {
         let slowest = boundary(1.0, SPEED_MULTIPLES.0, gentle);
         let fastest = boundary(1.0, SPEED_MULTIPLES.1, gentle);
         let stays_below = |multiple: f64| swing(multiple, &response).0 < OVER_THE_TOP;
-        let loops_above = if stays_below(SPEED_MULTIPLES.1) {
-            f64::INFINITY
-        } else {
-            boundary(fastest, SPEED_MULTIPLES.1, stays_below)
-        };
+        // A plane that does not go over the top below the end of the search
+        // gets that end: `boundary` returns it.
+        let loops_above = boundary(fastest, SPEED_MULTIPLES.1, stays_below);
         Some((slowest, fastest, loops_above))
     }
 }
@@ -357,9 +355,11 @@ pub struct SpeedRange {
     /// Thrown level and faster than this, its path swings by more than 30°:
     /// it pulls up and then dives.
     pub fastest: f64,
-    /// Thrown level and faster than this, it goes over the top: it loops.
-    /// Infinite for a plane whose drag stops it before the top at every
-    /// speed up to 8 times its level speed.
+    /// Thrown level and faster than this, its path goes over the top: the
+    /// plane loops, or it stands on its tail and falls back. At most 8
+    /// times the level speed of the glide, where the search ends; a plane
+    /// whose drag stops it before the top at every speed below that gets
+    /// this value.
     pub loops_above: f64,
 }
 

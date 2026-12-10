@@ -105,13 +105,12 @@
         // floor, you can bend the elevators up a bit",
         // https://www.foldnfly.com/lounge/steer-aim.php) and no
         // angle. Without a bend the flat dart of the flight model has no
-        // glide: released high, it dives. 4° is the smallest bend in steps
-        // of 2° with which it glides at the speed of a firm throw (it trims
-        // at 9.7 m/s; with 2° at 11.7 m/s, with 6° at 8.2 m/s). Thrown at
-        // 9 m/s and 10° above the horizon it lands after 9.3 m (8.0 m
-        // without the bend), and released 3° off it drifts less than 10 %
-        // of its distance up to 20 m/s. See `docs/flight/README.md`, "Trim
-        // of the classic dart".
+        // glide: released high, it dives. 4° is our choice. With it the
+        // plane stays a dart: the flight model calls it nose-heavy, and
+        // thrown hard it flies as far and as long as the source reports
+        // ("Throw it as hard as you can", https://www.foldnfly.com/1.html).
+        // A larger bend makes a glider of it. The numbers of the flight
+        // model are in docs/flight/README.md, "The trim of the presets".
         bends: [
             (
                 line: Through(((0.04, 0.0)), ((0.0, 0.015))),

@@ -37,14 +37,14 @@ cargo run --release -p paper-cli -- --plane dart --speed 15 --elevation 10
 ```text
 plane:     dart, 4.99 g, centre of mass at x = -12.0 mm
 throw:     15.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
-landing:   the floor after 1.56 s, 15.11 m from the throw line (x 15.11, y 0.00, z +0.00 m)
-flight:    glided; 1.56 s in the air, 2.61 m high at most, 8.6 m/s and 34° below the horizon at the end
-events:    1.56 s touched the floor
-tip:       none
+landing:   the floor after 1.58 s, 15.22 m from the throw line (x 15.22, y 0.00, z +0.00 m)
+flight:    dived; 1.58 s in the air, 2.63 m high at most, 8.5 m/s and 34° below the horizon at the end
+events:    1.58 s touched the floor
+tip:       bend the trailing edge up a little
 balance:   nose-heavy; centre of mass at 52.4 % of the length behind the nose, neutral point at 57.1 %
 trim:      balances at 0.0° angle of attack, glides at 14.1 m/s, 89° below the horizon; stalls at 31.5°
 speeds:    no range, the plane is not balanced; cannot fly level below 2.1 m/s
-yaw:       a sideslip dies down; the two sides are alike
+yaw:       a small error of the release dies down; the two sides are alike
 ```
 
 - **plane:** the plane, its mass, and where its centre of mass lies along the length, in the frame of the fixture.
@@ -53,12 +53,12 @@ yaw:       a sideslip dies down; the two sides are alike
 - **flight:** the class of the flight (`FlightClass`: glided, dived, stalled, looped, tumbled, rolled over, turned away, hit a wall or the ceiling, folded up), the time in the air, the greatest height of the centre of mass, and speed and direction at the end.
 - **events:** what happened, with the time since release. At most eight are printed, the first seven and the last; the report file has all.
 - **tip:** the one change that would help most, or `none`.
-- **balance:** whether the plane is nose-heavy, balanced or tail-heavy, and where its centre of mass and its neutral point lie, as a share of the length behind the nose. The neutral point is that of small angles of attack; a plate with sharp edges can balance with its centre of mass behind it (see `Balance` in `paper-flight`).
+- **balance:** whether the plane is nose-heavy (its glide is steeper than 30°, or it has none), balanced or tail-heavy, and where its centre of mass and its neutral point lie, as a share of the length behind the nose. The neutral point is that of small angles of attack; a plate with sharp edges can balance with its centre of mass behind it (see `Balance` in `paper-flight`).
 - **trim:** the angle of attack at which the plane balances, the steady glide at that angle, and the stall angle.
-- **speeds:** the release speeds the plane takes in a level throw, the speed above which it loops, and the slowest speed of level flight. A plane that is not balanced has no range.
-- **yaw:** whether a sideslip dies down or grows, and whether the two sides of the plane are alike.
+- **speeds:** the release speeds the plane takes in a level throw (its path stays within 30° of the horizon), the speed above which it goes over the top, and the slowest speed of level flight. A plane that is not balanced has no range, and neither has a balanced one whose path dips by more than 30° from every level throw.
+- **yaw:** whether a small error of the release (3° of yaw and bank) dies down or grows into a roll-off, and whether the two sides of the plane are alike.
 
-The fixture dart is flat: without an upward bend it balances at zero lift, which the report calls nose-heavy. Thrown at 15 m/s it still arrives, like a real dart.
+The fixture dart is flat: without an upward bend it balances at zero lift, which the report calls nose-heavy. Thrown at 15 m/s it still flies 15 m, like a real dart, and comes down on a path of 34°: a dive, with the tip to bend the trailing edge up.
 
 A weighted plate, released gently from 3 m, glides for more than six seconds:
 
@@ -75,8 +75,8 @@ events:    6.33 s touched the floor
 tip:       none
 balance:   balanced; centre of mass at 33.1 % of the length behind the nose, neutral point at 23.2 %
 trim:      balances at 9.1° angle of attack, glides at 2.0 m/s, 14° below the horizon; stalls at 15.0°
-speeds:    1.3 to 2.7 m/s, loops above 3.6 m/s; cannot fly level below 1.8 m/s
-yaw:       a sideslip dies down; the two sides are alike
+speeds:    1.4 to 2.9 m/s, loops above 5.0 m/s; cannot fly level below 1.8 m/s
+yaw:       a small error of the release dies down; the two sides are alike
 ```
 
 The point of contact is a corner of the plane, here the tip of the left wing, 7.5 cm from the centre line.
@@ -90,15 +90,15 @@ cargo run --release -p paper-cli -- --plane dart --speed 15 --elevation 10 --csv
 ```text
 plane:     dart, 4.99 g, centre of mass at x = -12.0 mm
 throw:     15.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
-landing:   the floor after 1.56 s, 15.11 m from the throw line (x 15.11, y 0.00, z +0.00 m)
-flight:    glided; 1.56 s in the air, 2.61 m high at most, 8.6 m/s and 34° below the horizon at the end
-events:    1.56 s touched the floor
-tip:       none
+landing:   the floor after 1.58 s, 15.22 m from the throw line (x 15.22, y 0.00, z +0.00 m)
+flight:    dived; 1.58 s in the air, 2.63 m high at most, 8.5 m/s and 34° below the horizon at the end
+events:    1.58 s touched the floor
+tip:       bend the trailing edge up a little
 balance:   nose-heavy; centre of mass at 52.4 % of the length behind the nose, neutral point at 57.1 %
 trim:      balances at 0.0° angle of attack, glides at 14.1 m/s, 89° below the horizon; stalls at 31.5°
 speeds:    no range, the plane is not balanced; cannot fly level below 2.1 m/s
-yaw:       a sideslip dies down; the two sides are alike
-trajectory: 3118 samples written to flight.csv
+yaw:       a small error of the release dies down; the two sides are alike
+trajectory: 3156 samples written to flight.csv
 ```
 
 The file has one row per physics step of 0.5 ms, starting at release:
@@ -128,45 +128,45 @@ An option that `clap` cannot parse, such as `--folds 200`, ends with the exit co
 Fold a plane from a fold program and throw it. The presets lie in `crates/paper-fold/presets/`:
 
 ```sh
-cargo run --release -p paper-cli -- --program crates/paper-fold/presets/the_stable.ron --speed 10 --elevation 10
+cargo run --release -p paper-cli -- --program crates/paper-fold/presets/the_stable.ron --speed 6 --elevation 10
 ```
 
 ```text
 plane:     the_stable, 4.52 g, centre of mass at x = +97.0 mm
-throw:     10.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
-landing:   the floor after 1.78 s, 11.82 m from the throw line (x 11.82, y 0.00, z +0.00 m)
-flight:    glided; 1.78 s in the air, 2.55 m high at most, 7.3 m/s and 36° below the horizon at the end
-events:    1.78 s touched the floor
+throw:     6.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
+landing:   the floor after 1.56 s, 7.07 m from the throw line (x 7.07, y 0.00, z +0.00 m)
+flight:    glided; 1.56 s in the air, 2.08 m high at most, 5.9 m/s and 30° below the horizon at the end
+events:    1.56 s touched the floor
 tip:       none
-balance:   balanced; centre of mass at 43.4 % of the length behind the nose, neutral point at 49.7 %
-trim:      balances at 2.6° angle of attack, glides at 9.0 m/s, 28° below the horizon; stalls at 38.5°
-speeds:    5.9 to 12.8 m/s, loops above 16.6 m/s; cannot fly level below 2.8 m/s
-yaw:       a sideslip grows; the two sides are alike
+balance:   balanced; centre of mass at 43.4 % of the length behind the nose, neutral point at 52.3 %
+trim:      balances at 6.1° angle of attack, glides at 5.7 m/s, 18° below the horizon; stalls at 22.5°
+speeds:    4.3 to 8.0 m/s, loops above 17.1 m/s; cannot fly level below 2.8 m/s
+yaw:       a small error of the release grows; the two sides are alike
 ```
 
 The plane is named after the file. `--program` cannot be combined with `--plane` or `--folds`. A file that cannot be read, is not a fold program, or describes a fold that `paper-fold` refuses prints the file name with the reason and ends with the exit code 1.
 
-A plane that is thrown harder than its paper holds folds up in the air, and the flight ends there (decision D21). The Basic takes 2.5 to 5.5 m/s; at 15 m/s its wing gives way 0.04 s after the release:
+A plane that is thrown harder than its paper holds folds up in the air, and the flight ends there (decision D21). The Heavy-Nosed Plane takes 4.2 to 7.9 m/s; at 20 m/s its wing gives way 0.04 s after the release:
 
 ```sh
-cargo run --release -p paper-cli -- --program crates/paper-fold/presets/the_basic.ron --speed 15 --elevation 10 --report flight.json
+cargo run --release -p paper-cli -- --program crates/paper-fold/presets/heavy_nosed.ron --speed 20 --elevation 10 --report flight.json
 ```
 
 ```text
-plane:     the_basic, 4.52 g, centre of mass at x = +132.7 mm
-throw:     15.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
-folded up: part 1 gave way after 0.04 s under 5.5 times the weight (x 0.57, y 1.93, z +0.00 m)
-flight:    folded up in the air at part 1; 0.04 s in the air, 1.93 m high at most, 14.2 m/s and 16° above the horizon at the end
-events:    0.00 s strained at part 1 (6.0 times the weight); 0.04 s folded up at part 1 (5.5 times the weight)
-tip:       throw slower, below 5.5 m/s
-balance:   balanced; centre of mass at 52.5 % of the length behind the nose, neutral point at 39.6 %
-trim:      balances at 9.7° angle of attack, glides at 4.0 m/s, 18° below the horizon; stalls at 32.0°
-speeds:    2.5 to 5.5 m/s, loops above 7.1 m/s; cannot fly level below 1.9 m/s
-yaw:       a sideslip grows; the two sides are alike
+plane:     heavy_nosed, 4.52 g, centre of mass at x = +94.5 mm
+throw:     20.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
+folded up: part 2 gave way after 0.04 s under 9.0 times the weight (x 0.76, y 1.99, z +0.00 m)
+flight:    folded up in the air at part 2; 0.04 s in the air, 1.99 m high at most, 19.0 m/s and 19° above the horizon at the end
+events:    0.00 s strained at part 2 (8.4 times the weight); 0.04 s folded up at part 2 (9.0 times the weight)
+tip:       throw slower, below 7.9 m/s
+balance:   balanced; centre of mass at 35.4 % of the length behind the nose, neutral point at 45.0 %
+trim:      balances at 6.5° angle of attack, glides at 5.6 m/s, 17° below the horizon; stalls at 23.0°
+speeds:    4.2 to 7.9 m/s, loops above 16.8 m/s; cannot fly level below 2.8 m/s
+yaw:       a small error of the release grows; the two sides are alike
 report:    written to flight.json
 ```
 
-`part 1` is the index of the part in `Structure::parts` of `paper-flight`; a half of the whole plane is named `the left half`, `the nose half` and so on. `strained` means that the stiffness check was not sure for a moment that the plane keeps its shape; the flight goes on. With `--stiff` the plane is flown as a stiff body and never folds up: The Basic then climbs to 6.7 m, stalls, and flies back into the wall behind the thrower.
+`part 2` is the index of the part in `Structure::parts` of `paper-flight`; a half of the whole plane is named `the left half`, `the nose half` and so on. `strained` means that the stiffness check found a load that would fold the plane up if it lasted; the event is listed from the moment such a load begins. A load that the check cannot decide gets no line. With `--stiff` the plane is flown as a stiff body and never folds up: The Heavy-Nosed Plane then climbs to 9.5 m, loops once and lands after 14.9 m.
 
 The file of `--report` holds the throw, the handling values of the plane and the flight report, as `serde` writes the types of `paper-flight`:
 
@@ -174,7 +174,7 @@ The file of `--report` holds the throw, the handling values of the plane and the
 | --- | --- | --- |
 | `plane` | | The name printed in the first line |
 | `throw` | `ThrowParams` | The throw |
-| `handling` | `Handling` | Balance (nose, tail, centre of mass, neutral point, stall angle, trim with its glide), stall speed, yaw and sideslip stiffness, the three offsets of a lopsided plane |
+| `handling` | `Handling` | Balance (nose, tail, centre of mass, neutral point, stall angle, trim with its glide), stall speed, yaw and sideslip stiffness, the three offsets of a lopsided plane, the bank after a release 3° off |
 | `derived` | results of the methods of `Handling` | `balance` (`NoseHeavy`, `Balanced`, `TailHeavy`), `static_margin`, `lift_in_use`, `throw_speeds`, `yaw` (`Restoring`, `Diverging`), `lopsided` |
 | `report` | `FlightReport` | `class`, `events`, `numbers`, `tip` |
 
@@ -293,7 +293,7 @@ cargo test -p paper-cli
 | `numbers_that_cannot_be_flown_give_a_message` | Bad numbers end in a message, not in a panic or an endless flight |
 | `a_fold_program_is_folded_and_thrown` | `--program` with a preset gives a plane that flies |
 | `the_report_file_holds_the_throw_the_handling_and_the_flight` | `--report` writes JSON with the throw, the handling values and the report of a preset's glide |
-| `a_plane_that_folds_up_ends_its_flight_unless_it_is_flown_stiff` | The Basic at 15 m/s folds up and gets the tip to throw slower; with `--stiff` it does not fold up |
+| `a_plane_that_folds_up_ends_its_flight_unless_it_is_flown_stiff` | The Heavy-Nosed Plane at 20 m/s folds up and gets the tip to throw slower; with `--stiff` it does not fold up |
 | `words::tests::every_line_has_its_label_and_no_line_is_empty` | The four lines about the plane, for the three fixtures |
 | `words::tests::counts_and_sides_are_worded` | The words for classes, events, tips and members; a long list of events is shortened |
 | `a_program_that_cannot_be_used_gives_a_message` | A missing file and a file that is no fold program end in a message; `--program` excludes `--plane` and `--folds` |

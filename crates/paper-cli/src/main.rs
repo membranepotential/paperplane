@@ -315,9 +315,9 @@ mod tests {
 
     #[test]
     fn the_report_file_holds_the_throw_the_handling_and_the_flight() {
-        let report = report_of("nakamura_lock", &["--speed", "10", "--elevation", "10"]);
+        let report = report_of("nakamura_lock", &["--speed", "6", "--elevation", "10"]);
         assert_eq!(report["plane"], "nakamura_lock");
-        assert_eq!(report["throw"]["speed"], 10.0);
+        assert_eq!(report["throw"]["speed"], 6.0);
         assert_eq!(report["throw"]["elevation"], 10.0);
         assert_eq!(report["derived"]["balance"], "Balanced");
         assert_eq!(report["derived"]["yaw"], "Restoring");
@@ -327,16 +327,16 @@ mod tests {
         assert_eq!(report["report"]["tip"], serde_json::Value::Null);
         let events = report["report"]["events"].as_array().unwrap();
         assert_eq!(events.last().unwrap()["Touched"]["obstacle"], "Floor");
-        assert!(report["report"]["numbers"]["distance"].as_f64().unwrap() > 10.0);
+        assert!(report["report"]["numbers"]["distance"].as_f64().unwrap() > 6.0);
     }
 
     #[test]
     fn a_plane_that_folds_up_ends_its_flight_unless_it_is_flown_stiff() {
-        let hard = ["--speed", "15", "--elevation", "10"];
-        let folded = report_of("the_basic", &hard);
+        let hard = ["--speed", "20", "--elevation", "10"];
+        let folded = report_of("heavy_nosed", &hard);
         assert!(folded["report"]["class"]["FoldedUp"].is_object(), "{}", folded["report"]["class"]);
-        assert!(folded["report"]["tip"]["ThrowSlower"]["below"].as_f64().unwrap() < 15.0);
-        let stiff = report_of("the_basic", &[&hard[..], &["--stiff"]].concat());
+        assert!(folded["report"]["tip"]["ThrowSlower"]["below"].as_f64().unwrap() < 20.0);
+        let stiff = report_of("heavy_nosed", &[&hard[..], &["--stiff"]].concat());
         assert!(stiff["report"]["class"]["FoldedUp"].is_null(), "{}", stiff["report"]["class"]);
     }
 

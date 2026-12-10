@@ -5,6 +5,20 @@
 //! centre of mass and the angular velocity, both in the body frame.
 //! Momentum and angular momentum of the air about the centre of mass are
 //! `ρ · M · (v, ω)` with the matrix `M` that [`added_mass`] returns.
+//!
+//! **Known step.** The sum runs surface by surface, and each surface counts
+//! as a plate of its own. A bend cuts a wing into two surfaces, and two
+//! plates move less air than the one they were: the sum steps at the
+//! smallest bend. Measured 2026-12-10 on the presets, for a wedge 20 mm
+//! deep at each wing tip bent by 0.01° (`tests/trim.rs`,
+//! `added_mass_at_a_bend`): the largest entry for a force per acceleration
+//! falls by 0.5 % (classic dart) to 12 % (The Stable), the largest entry
+//! for a torque per angular acceleration by 1 % to 28 %. The steady glide
+//! does not depend on the added mass. The flights of The Stable and the
+//! Heavy-Nosed Plane from a toss and a firm throw change by 0.01 s at
+//! most across the step. Making the sum continuous needs the sheets of the
+//! lattice (surfaces that meet at 30° or less, D22) in place of single
+//! surfaces; that is open.
 
 use std::f64::consts::PI;
 
