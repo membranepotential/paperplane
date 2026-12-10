@@ -11,6 +11,9 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - K1: Kit and throw screen fixes from the random player's findings — `crates/paper-app/src/{ui/,view.rs,throw_stage/,lib.rs,core.rs,core/}`, the orbit camera in `paper-render` — implementer in a worktree — the throw camera turns NaN after a pinch (and why its target sinks below the floor), cards taller than a low view are cut (throw cards, measure card), readouts and number fields show "-0", the panic hook shows raw panic text, the plane button cuts the name at 720 points — next: verify, merge.
 - D4: Fold screen fixes — `crates/paper-app/src/fold_stage/`, `plane.rs` — implementer in a worktree — a fold in progress hides that a step no longer folds, the discard question takes input one frame late, the packet is shaped twice per slider frame — next: verify, merge.
 - R5: Review of the shell fixes and the GPU error reactions (S5), read-only in a worktree — next: its findings go to a fix round.
+- W1: Model documentation, flight (owner's request 40) — new file `docs/flight/model.md` and `docs/flight/figures/` — writer in a worktree — the mathematics from the folded shape to the flight report, every formula checked against the code — next: spot-check, merge, link from the hub.
+- W2: Model documentation, folding and geometry — new files `docs/folding/model.md`, `docs/folding/figures/` — writer in a worktree — next: spot-check, merge, link.
+- W3: Model documentation, rendering — new files `docs/rendering/model.md`, `docs/rendering/figures/` — writer in a worktree — next: spot-check, merge, link.
 
 ## Done
 
