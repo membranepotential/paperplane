@@ -16,6 +16,8 @@ Used by: [architecture](../architecture/README.md), [rendering, D15](../renderin
 
 Consequence: the web build needs a WebGL2 fallback, at least for Linux browsers. wgpu offers one.
 
+*Note of 2026-12-10:* the build uses wgpu 30.0.2 (with naga and wgpu-types 30.0.2), egui and egui-wgpu 0.38.0, glam 0.34.3 and winit 0.30.13, as `Cargo.lock` pins them. The versions in the table above are what docs.rs listed on 2026-12-09, not what the build uses.
+
 ## WebGPU on this machine
 
 Measured on 2026-12-09 on the development laptop (Intel UHD 630 and NVIDIA GTX 1650, X11) by a test page that ran a compute shader.

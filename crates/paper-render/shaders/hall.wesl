@@ -409,11 +409,17 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let sun = frame.sun_direction.xyz;
     let n_dot_l = max(dot(normal, sun), 0.0);
     // Each map's test point moves off the surface by a few of its texels.
-    // Surfaces that face away from the sun skip the shadow maps.
+    // In the hall's map only what is drawn into it needs that, the beams and
+    // the workbench, so that they do not shadow themselves; the floor and
+    // the walls test themselves, so the shadow of a post on the wall starts
+    // at the post. Surfaces that face away from the sun skip the shadow maps.
     var direct = vec3<f32>(0.0);
     if n_dot_l > 0.0 {
         let plane_shadow = sun_visibility(in.world + normal * 2.0 * frame.shadow.y);
-        let hall_shadow = hall_visibility(in.world + normal * 1.5 * hall_texel());
+        let casts = material == MATERIAL_BEAM || material == MATERIAL_BENCH
+            || material == MATERIAL_MAT;
+        let hall_shadow =
+            hall_visibility(in.world + normal * select(0.0, 1.5 * hall_texel(), casts));
         direct = SUN_COLOUR * n_dot_l * plane_shadow * hall_shadow;
         if material == MATERIAL_FLOOR {
             direct = direct * (1.0 + SUNLIT_PATCH * skylight_patch(in.world));

@@ -28,6 +28,10 @@ struct VertexIn {
     @location(8) surface: f32,
     // The index of the vertex's panel, a whole number.
     @location(9) panel: f32,
+    // For up to four folds that close over this face: the distance to the
+    // crease over the reach of the shade, and how far the fold is closed.
+    @location(10) crevice_distance: vec4<f32>,
+    @location(11) crevice_depth: vec4<f32>,
 }
 
 // A vertex where its panel lies now, in the plane frame.
@@ -62,6 +66,8 @@ struct VertexOut {
     @location(6) layers: f32,
     @location(7) covered: f32,
     @location(8) surface: f32,
+    @location(9) crevice_distance: vec4<f32>,
+    @location(10) crevice_depth: vec4<f32>,
 }
 
 const FRONT_TINT: vec3<f32> = vec3<f32>(0.84, 0.81, 0.75);
@@ -84,9 +90,6 @@ const UNDER_FILL: vec3<f32> = vec3<f32>(0.64, 0.67, 0.72);
 const TRANSMIT: f32 = 0.3;
 // Width of the line along a crease, in metres.
 const CREASE_WIDTH: f32 = 0.0009;
-// Reach of the shade inside a fold that is nearly closed, in metres: deep
-// enough to darken the inner faces of a dart's keel.
-const CREVICE_REACH: f32 = 0.045;
 // Darkness at the edge of a layer lying on a face, and inside a closed fold.
 const STEP_SHADE: f32 = 0.6;
 const CREVICE_SHADE: f32 = 0.5;
@@ -113,6 +116,8 @@ fn vs_main(in: VertexIn) -> VertexOut {
     out.layers = in.layers;
     out.covered = in.covered;
     out.surface = in.surface;
+    out.crevice_distance = in.crevice_distance;
+    out.crevice_depth = in.crevice_depth;
     return out;
 }
 
@@ -179,11 +184,14 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let tint = mix(mix(FRONT_TINT, BACK_TINT, is_back), RIM_TINT, is_rim);
     var albedo = tint * (1.0 + grain(in.paper, footprint));
 
-    // Faces: creases, and the shade inside a fold that is nearly closed.
+    // Faces: creases, and the shade inside folds that close over the face,
+    // deeper near each crease and the further the fold is closed. It reaches
+    // as far as the paper that hangs over the face (D66).
     let crease = in.crease * (1.0 - is_rim);
     albedo = albedo * mix(1.0, crease_shade(in.edge_distance, in.bend, edge_blur), crease);
-    let crevice = crease * max(-in.bend, 0.0)
-        * (1.0 - smoothstep(0.0, CREVICE_REACH, in.edge_distance));
+    let inside = in.crevice_depth
+        * (1.0 - smoothstep(vec4<f32>(0.0), vec4<f32>(1.0), in.crevice_distance));
+    let crevice = max(max(inside.x, inside.y), max(inside.z, inside.w));
     // Beside the edge of a layer lying on this face: a soft step shadow.
     let band = frame.paper.y;
     let step_shade = 1.0 - smoothstep(0.0, band + cover_blur, in.covered);

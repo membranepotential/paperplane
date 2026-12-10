@@ -16,7 +16,7 @@ use paper_fold::{
 use paper_geom::{Angle, DVec2, DVec3};
 
 use crate::renderer::{Encoding, Output, Purpose};
-use crate::{Camera, Exaggeration, Gpu, PlacedPlane, Pose, Quality, Renderer, Scene, UiFrame, ViewRect};
+use crate::{Camera, Exaggeration, Gpu, PlacedPlane, Pose, Quality, Renderer, Scene, Setting, UiFrame, ViewRect};
 
 const FRAMES: u32 = 300;
 
@@ -88,9 +88,22 @@ fn frame_time() {
         plane: Some(PlacedPlane { geometry: &geometry, pose: Pose::at(DVec3::new(0.0, 1.5, 0.25)), exaggeration }),
         overlay: &[],
     };
+    // The Fold step: the dart's packet on the mat, its last fold half open,
+    // seen from above at the side as the app's fold camera sees it.
+    let program = Preset::ClassicDart.program();
+    let turning = turning_fold(&program, program.steps.len(), 2);
+    let mat = Setting::Workbench.work_surface().expect("the workbench has a mat");
+    let fold = Scene {
+        camera: Camera { eye: mat + DVec3::new(-0.25, 0.3, 0.0), target: mat, fov_y: Angle::from_degrees(40.0) },
+        plane: Some(PlacedPlane { geometry: &turning[0], pose: Pose::at(mat + DVec3::Y * 0.001), exaggeration }),
+        overlay: &[],
+    };
     for quality in [Quality::High, Quality::Low] {
         renderer.set_quality(&gpu, quality);
-        for (name, scene) in [("close", &close), ("hall", &hall)] {
+        for (name, scene, setting) in
+            [("close", &close, Setting::Hall), ("hall", &hall, Setting::Hall), ("fold", &fold, Setting::Workbench)]
+        {
+            renderer.set_setting(setting);
             // A desktop window, and a phone with 3 pixels per point.
             for (size, pixels_per_point) in [([1280, 800], 1.0), ([1170, 2532], 3.0)] {
                 let ms = measure(&gpu, &mut renderer, scene, size, pixels_per_point);

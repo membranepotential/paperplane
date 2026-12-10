@@ -77,7 +77,7 @@ Lengths are in metres and angles in radians unless a unit is given. The CPU comp
 | $z_n$ | Distance of the near plane, 0.01 | `Camera::NEAR` |
 | $e$ | Half the side of the plane's map | `plane_shadow_box` |
 | $\tau_\ell$ | Width of a texel of level $\ell$ of the plane's map, $\tau_\ell = 4^\ell\,\tau_0$ | `Frame.shadow.y` is $\tau_0$ |
-| $\tau_h$ | The larger side of a texel of the hall's map | `hall_texel` |
+| $\tau_h$ | The side of a texel of the hall's map on the floor | `hall_texel`, `Frame.shadow.z` |
 | $S$ | Comparisons along one side of the shadow filter: 3 or 2 | `Quality::uniform` |
 | $V_P, V_H$ | Share of the key light that the plane, and the hall's beams, let through: 1 lit, 0 shadowed | `sun_visibility`, `hall_visibility` |
 | $X$ | Exposure, 0.62 | `EXPOSURE` |
@@ -238,25 +238,26 @@ $$\rho = \lVert \mathbf{p}_3 - \mathbf{p}_0 \rVert \left(\tfrac13 + \tfrac{\thet
 
 ### What a vertex holds
 
-One vertex is 15 floats, 60 bytes (`PaperVertex`). The mesh is a plain triangle list without an index buffer.
+One vertex is 23 floats, 92 bytes (`PaperVertex`). The mesh is a plain triangle list without an index buffer.
 
 | Field | Meaning | Used for |
 |---|---|---|
 | `position`, `normal` | In the plane frame, where the panel lay when the mesh was built | Geometry, light |
 | `paper` | The point on the flat sheet, in metres | Grain |
-| `edge_distance` | On a face: distance to the edge of this fan triangle, 0 on the edge and $d_i w_0$ inside, where $d_i$ is the distance from the centre to edge $i$. On a rim: 0 at one face, 1 at the other. | Crease lines, the shade inside a fold, the seam on rims |
+| `edge_distance` | On a face: distance to the edge of this fan triangle, 0 on the edge and $d_i w_0$ inside, where $d_i$ is the distance from the centre to edge $i$. On a rim: 0 at one face, 1 at the other. | Crease lines, the seam on rims |
 | `crease` | 1 if that edge is a crease, else 0 | Crease lines |
-| `bend` | How far the paper turns at that crease, seen from this face: $\pm\,\theta/\pi$, positive for a ridge, negative for a groove | Crease lines, the shade inside a fold |
+| `bend` | How far the paper turns at that crease, seen from this face: $\pm\,\theta/\pi$, positive for a ridge, negative for a groove | Crease lines |
 | `layers` | $L$: how many layers lie at this place, this one included | Light that shines through, the shadow offset |
 | `covered` | Distance to the edge of the nearest layer lying on this face, at most $\beta$; 0 under such a layer | The step shade |
 | `surface` | 0 front of the sheet, 1 back, 2 rim | Tint |
 | `panel` | Index of the panel that carries this vertex | The motion, see [Folding on screen](#folding-on-screen) |
+| `crevice_distance`, `crevice_depth` | For up to four folds that close over this face: $\delta_k$ and $q_k$ of equation (30); 0 for no fold | The shade inside a fold |
 
 `edge_info` sets `crease` and `bend` per edge. The angle is $\theta = \arccos(-\mathbf{o}_{\text{this}} \cdot \mathbf{o}_{\text{other}})$: 0 where the paper goes straight on, $\pi$ where it folds back on itself. An edge with $\theta < 0.02$ whose partner lies more than $t/2$ higher or lower is no crease: it is one flat layer stepping over the edge of the layer below (`FLAT_ANGLE`).
 
 ### Limits of the mesh
 
-- A fan triangle has the crease values of one edge only. The shade inside a closed fold therefore fills a wedge, see [where it is weak](#what-the-renderer-leaves-out-and-where-it-is-weak).
+- A fan triangle has the crease values of one edge only. So the crease line follows the fan triangle's edge, while the shade inside a fold has values of its own that follow the crease over the whole face (equation (30)).
 - Panels are flat. Curved paper is drawn as the panels `paper-fold` hands over.
 - A stack is found among parallel panels only. Two panels that are almost parallel are two stacks, each with its own anchor.
 - The exaggeration moves layers apart, so a drawn plane is up to $k$ times thicker than the simulated one. The flight model uses the real thickness.
@@ -313,7 +314,7 @@ The stacking is the slow part of the mesh: which edges are creases of which othe
 
 1. It computes the motion of every panel by equation (7).
 2. For each joint whose two panels moved against each other, it builds the joint anew by equation (6) and writes it into the same place in the vertex list. A joint keeps room for 144 vertices (`JOINT_VERTICES`), its largest form; the rest is padding, triangles without area. The joint is stored in the built frame of its first panel and moves with that panel's motion.
-3. It rewrites `crease` and `bend` on the faces of those panels, because the crease line shows how far the fold is open.
+3. It rewrites `crease`, `bend` and the shade inside folds (`crevice_distance`, `crevice_depth`) on the faces of those panels, because the crease line and the shade show how far the fold is open.
 
 A plane with more than 256 panels gets every vertex moved on the CPU and written whole (`PaperMesh::moved_vertices`), with one identity motion.
 
@@ -424,7 +425,7 @@ Tests in `src/camera.rs`: `zero_yaw_and_pitch_looks_down_the_hall`, `pitch_and_d
 
 ```mermaid
 flowchart TD
-  P1["Pass 1 shadows<br/>hall beams, bench, then the paper three times<br/>depth only"]
+  P1["Pass 1 shadows<br/>hall beams, bench, then the paper five times<br/>depth only"]
   AT["Shadow atlas<br/>2048 by 2048, Depth32Float"]
   P2["Pass 2 scene<br/>paper, bench, hall, ghost, lines"]
   MS["Colour and depth with 4 samples<br/>not stored"]
@@ -440,7 +441,7 @@ flowchart TD
 
 | Pass | Draws, in order | Target | Depth test |
 |---|---|---|---|
-| 1 shadows (`shadow_pass`) | The hall's arches and purlins, the bench in the workbench setting, into the hall's map. Then the paper into each of the three levels of the plane's map. No fragment shader. | Shadow atlas, cleared to 1 and stored | Standard depth: nearer to the light wins (`Less`) |
+| 1 shadows (`shadow_pass`) | The hall's arches and purlins, the bench in the workbench setting, into the hall's map. Then the paper into each of the five levels of the plane's map. No fragment shader. | Shadow atlas, cleared to 1 and stored | Standard depth: nearer to the light wins (`Less`) |
 | 2 scene (`scene_pass`) | Paper, bench, hall. Then the ghost and the overlay lines, blended, without writing depth. | Scene colour target, cleared to $(0.6, 0.57, 0.52)$; depth cleared to 0, not stored | Reversed depth: `Greater` for what is opaque, `GreaterEqual` for ghost and lines |
 | 3 present (`present_pass`) | One triangle that covers the picture: vignette, tone mapping, the sRGB curve. Then the interface (`egui_wgpu`). | The output, cleared to black | None |
 
@@ -513,7 +514,7 @@ The key light casts two kinds of shadow: the plane's, which must be sharp enough
 
 ![The layout of the shadow atlas](figures/shadow-atlas.svg)
 
-*Figure 11. The shadow atlas. The hall's map fills the top half. The plane's map is drawn three times below it, each level with a quarter of the side of the one before.*
+*Figure 11. The shadow atlas. The hall's map fills the top, 2048 × 1018 texels. The plane's map is drawn five times below it, each level with a quarter of the side of the one before and a border of 3 cleared texels.*
 
 The key light's direction is fixed: $\mathbf{l} = \frac{(-0.8,\ 1,\ -0.6)}{\lVert\cdot\rVert}$, 45° above the horizon, from behind the thrower and from the left (`sun_direction` in `src/renderer.rs`).
 
@@ -523,17 +524,17 @@ The map is an orthographic box along the light, fitted to the plane (Figure 12).
 
 ![The box of the plane's shadow map: from the side along the light, and seen along the light](figures/shadow-frustum.svg)
 
-*Figure 12. Left: the box is 40 m deep and the plane lies near its start, at depth 0.1, so everything that can receive the plane's shadow is inside. Right: across the light the box is a square around the ball that holds the plane, a quarter of the radius wider, and its middle sits on a grid of texels.*
+*Figure 12. Left: the box is 40 m deep and the plane lies near its start, at depth 0.1, so everything that can receive the plane's shadow is inside. Right: across the light the box is a square around the ball that holds the plane, a third of the radius wider, and its middle sits on a grid of the coarsest level's texels.*
 
 **The size** (`plane_shadow_box`). Let $r$ be the radius of the ball around the plane's box (`Bounds::radius`).
 
-$$w = \max(1.25\,r,\ 10^{-3}), \qquad \Delta = \frac{2^{\lfloor \log_2 w \rfloor}}{8}, \qquad e = \left\lceil \frac{w}{\Delta} \right\rceil \Delta \tag{17}$$
+$$w = \max\!\big(\tfrac43\,r,\ 10^{-3}\big), \qquad \Delta = \frac{2^{\lfloor \log_2 w \rfloor}}{8}, \qquad e = \left\lceil \frac{w}{\Delta} \right\rceil \Delta \tag{17}$$
 
-*The half side $e$ is the wanted half side $w$, rounded up to one of eight sizes per doubling.* $r$ belongs to the plane's shape, not its pose. A fold that turns changes $r$ a little, but $e$ stays, so the texels keep their size. The texels are $\tau_\ell = 2e / (1024 / 4^\ell)$ wide: for a plane with $r = 0.16$ m, $e = 0.203$ m and $\tau_0 = 0.40$ mm, $\tau_1 = 1.6$ mm, $\tau_2 = 6.3$ mm.
+*The half side $e$ is the wanted half side $w$, rounded up to one of eight sizes per doubling.* $r$ belongs to the plane's shape, not its pose. A fold that turns changes $r$ a little, but $e$ stays, so the texels keep their size. The margin $\tfrac43 = \frac{4}{4-1}$ comes from the coarsest level, which has 4 texels per side (`PLANE_SHADOW_MARGIN`): the snapping of equation (18) moves the plane by up to one of them, a quarter of the side, and the plane must stay inside. The texels are $\tau_\ell = 2e / (1024 / 4^\ell)$ wide, $\ell = 0, \dots, 4$: for a plane with $r = 0.16$ m, $e = 0.219$ m and $\tau_0 = 0.43$ mm, $\tau_1 = 1.7$ mm, $\tau_2 = 6.8$ mm, $\tau_3 = 27$ mm, $\tau_4 = 109$ mm.
 
 **The position.** The focus $\mathbf{c}_f$ is the middle of the plane's box in the world, moved onto a grid of the coarsest level's texels. With the two directions $\mathbf{a}_1, \mathbf{a}_2$ across the light:
 
-$$\mathbf{c}_f = \mathbf{c} - \sum_{j=1}^{2} \mathbf{a}_j \left( (\mathbf{c}\cdot\mathbf{a}_j \bmod \tau_2) - \tfrac{\tau_2}{2} \right) \tag{18}$$
+$$\mathbf{c}_f = \mathbf{c} - \sum_{j=1}^{2} \mathbf{a}_j \left( (\mathbf{c}\cdot\mathbf{a}_j \bmod \tau_4) - \tfrac{\tau_4}{2} \right) \tag{18}$$
 
 *The focus moves in steps of one texel of the coarsest level, so a plane that glides does not make the edge of its shadow crawl.*
 
@@ -543,19 +544,27 @@ $$M_L = O\,V_L, \qquad O = \begin{pmatrix} 1/e & 0 & 0 & 0 \\ 0 & 1/e & 0 & 0 \\
 
 *Across the light, $\pm e$ maps to $\pm 1$; along the light, the depth runs from 0 at the light's eye to 1 at 40 m behind it.* A world point reads the map at $uv = (0.5 + 0.5x,\ 0.5 - 0.5y)$ with the depth $z$ (`map_point` in `shaders/light.wesl`).
 
-The paper is drawn into the three levels with the same matrix and three viewports (`shadow_pass`, `plane_shadow_level`): sides 1024, 256 and 64 texels, starting at x = 0, 1024 and 1280 of row 1024.
+The paper is drawn into the five levels with the same matrix and five viewports (`shadow_pass`, `plane_shadow_level`): sides 1024, 256, 64, 16 and 4 texels. Each level's part of the atlas is its side plus a border of 3 texels on every side (`PLANE_SHADOW_PAD`), which is cleared to the far depth and never drawn into; the parts start at x = 0, 1030, 1292, 1362 and 1384, at row 1018. The border keeps the 3 × 3 filter at a level's edge from reading the next level: the coarsest level is only 4 texels wide.
 
 ### The hall's map
 
-The hall's map is fixed (`HallShadow::new`): an orthographic box along the light around the hall's box, from $(-9, 0, -15)$ to $(111, 15, 15)$, with +X as up. Only the arches and purlins are drawn into it (`casters` in `src/hall.rs`), and the bench in the workbench setting. The pass draws it again every frame: that costs little and saves clearing only the plane's part of the atlas.
+The hall's map is fixed (`HallShadow::new`, D67). It projects each point along the light onto the floor, so the map's axes are the floor's and its texels are square on the floor:
 
-Computed from the code, the map covers 33.4 m across the hall and 115.0 m along it. The viewport is 2048 texels wide and 1024 high, and the up direction +X puts the long side on the 1024 texels. A texel is therefore 1.6 cm across the hall and 11.2 cm along it, and $\tau_h = 11.2$ cm. The crate's README says "about 6 cm"; see [where it is weak](#what-the-renderer-leaves-out-and-where-it-is-weak).
+$$\begin{pmatrix} u \\ v \\ h \end{pmatrix} = \begin{pmatrix} x - \frac{l_x}{l_y}\,y \\[2pt] z - \frac{l_z}{l_y}\,y \\[2pt] \mathbf{x} \cdot \mathbf{l} \end{pmatrix} \tag{19a}$$
+
+*$(u, v)$ is where the light through the point meets the floor, and $h$ how far the point lies toward the light.* This is an oblique parallel projection: the light's rays are its lines of sight. The corners of the hall's box, from $(-9, 0, -15)$ to $(111, 15, 15)$, give its range on the floor, $u$ from $-9$ to $123$ m and $v$ from $-15$ to $24$ m. One texel side fits both into the hall's part of the atlas, 2048 × 1018 texels:
+
+$$\tau_h = \max\!\left(\frac{132\ \text{m}}{2048},\ \frac{39\ \text{m}}{1018}\right) = 6.45\ \text{cm} \tag{19b}$$
+
+*The hall's length decides the texel.* The map is centred on the range, and $h$ is mapped to depths from 0 to 1 over the range of the corners. Only the arches and purlins are drawn into it (`casters` in `src/hall.rs`), and the bench in the workbench setting. The pass draws it again every frame: that costs little and saves clearing only the plane's part of the atlas.
+
+Before 2026-12-10 the map looked at the hall from the light, with +X as up, which put the hall's 115 m on the map's 1024 rows: texels of 1.6 cm across the hall and 11.2 cm along it, seen from the light, which fall on the floor as 1.9 cm by 13.6 cm (`the_hall_map_has_square_texels_on_the_floor` on the old code). Shadow maps are usually fitted to what the camera sees, as in cascaded shadow maps [[S14]](#sources); the hall does not move, so one map for the whole of it is simpler and never moves its texels.
 
 ### The soft filter
 
 A single comparison against the map gives a hard, stair-stepped edge. The renderer averages several comparisons, which is called percentage-closer filtering [[S8]](#sources). The sampler is a comparison sampler with linear filtering (`shadow_sampler` in `Renderer::new`): each lookup compares the four nearest texels with the given depth and returns the mix of the four results. WebGPU allows this filtering but leaves its exact result to the implementation [[S9]](#sources). Figure 13 shows the pattern.
 
-![The sample pattern of the shadow filter at both quality levels, and the same pattern in the three levels of the map](figures/shadow-filter.svg)
+![The sample pattern of the shadow filter at both quality levels, and the same pattern in the levels of the map](figures/shadow-filter.svg)
 
 *Figure 13. Left and middle: the comparisons lie one texel apart around the point, so they leave no gaps, and the result changes smoothly as the point moves. Right: the pattern never grows. A wider penumbra reads a coarser level, where the same pattern covers a larger area.*
 
@@ -573,11 +582,13 @@ $$b = 40\,(z - 0.1)^+, \qquad W = 0.018\,b \tag{21}$$
 
 **The level** is the one whose filter is as wide as the penumbra (`level_for`):
 
-$$\ell = \operatorname{clamp}\!\left(\log_4 \max\!\left(\frac{W}{S\,\tau_0},\ 1\right),\ 0,\ 2\right) \tag{22}$$
+$$\ell = \operatorname{clamp}\!\left(\log_4 \max\!\left(\frac{W}{S\,\tau_0},\ 1\right),\ 0,\ 4\right) \tag{22}$$
 
-$$V_P = \operatorname{mix}\!\big(\Phi_{\lfloor\ell\rfloor},\ \Phi_{\min(\lfloor\ell\rfloor + 1,\ 2)},\ \ell - \lfloor\ell\rfloor\big) \tag{23}$$
+$$V_P = \operatorname{mix}\!\big(\Phi_{\lfloor\ell\rfloor},\ \Phi_{\min(\lfloor\ell\rfloor + 1,\ 4)},\ \ell - \lfloor\ell\rfloor\big) \tag{23}$$
 
-*The shadow is read in the two levels beside $\ell$ and mixed, so the width changes without a step.* A point outside the map, or with a depth outside $[0, 1]$, is lit: $V_P = 1$.
+*The shadow is read in the two levels beside $\ell$ and mixed, so the width changes without a step.* A point with a depth outside $[0, 1]$, or outside the coarser level's part of the atlas, border included, is lit: $V_P = 1$.
+
+This is the penumbra estimate of percentage-closer soft shadows [[S13]](#sources), $W = w_{\text{light}}\,(d_{\text{receiver}} - d_{\text{blocker}}) / d_{\text{blocker}}$, simplified for a light at infinity: the blocker's distance is the plane's middle, known from the box, so there is no blocker search, and the width grows linearly with $b$. Instead of a filter kernel that grows with $W$, the kernel stays $S \times S$ and the level grows. The widest filter, at level 4, is $W_{\max} = 256\,S\,\tau_0$: for the dart ($\tau_0 = 0.43$ mm) 33 cm at High and 22 cm at Low, reached $b = 18$ m and 12 m behind the plane, a plane 13 m and 8.6 m above the floor.
 
 **The hall's shadow** uses the same filter in the hall's map, with $S$ from the quality level, and never goes fully dark (`hall_visibility`, `HALL_SHADOW_STRENGTH`):
 
@@ -605,12 +616,13 @@ A surface compared against its own depth in the map shadows itself in a pattern 
 
 | Receiver | Point tested in the plane's map | Point tested in the hall's map | Code |
 |---|---|---|---|
-| Hall, bench | $\mathbf{x} + 2\,\tau_0\,\mathbf{n}$ | $\mathbf{x} + 1.5\,\tau_h\,\mathbf{n}$ | `fs_main` in `shaders/hall.wesl` |
+| Beams, bench, mat | $\mathbf{x} + 2\,\tau_0\,\mathbf{n}$ | $\mathbf{x} + 1.5\,\tau_h\,\mathbf{n}$ | `fs_main` in `shaders/hall.wesl` |
+| Floor, walls, roof | $\mathbf{x} + 2\,\tau_0\,\mathbf{n}$ | $\mathbf{x}$ | `fs_main` in `shaders/hall.wesl` |
 | Paper | $\mathbf{x} + (s + 2\,\tau_0)\,\mathbf{l}$ | $\mathbf{x}$ | `fs_main` in `shaders/paper.wesl` |
 
 $$s = \frac{L\,k\,t}{\max(\lvert \mathbf{n}\cdot\mathbf{l} \rvert,\ 0.25)} \tag{25}$$
 
-*$s$ is the way through the paper's own stack along the light: the layers times the shown thickness, divided by the cosine, which is kept at 0.25 or more.* The paper needs this larger step because light shines through it: a face that looks away from the light must not count its own stack as a blocker. Surfaces of the hall that face away from the light skip both lookups.
+*$s$ is the way through the paper's own stack along the light: the layers times the shown thickness, divided by the cosine, which is kept at 0.25 or more.* Only what is drawn into the hall's map can shadow itself in it, so the floor, the walls and the roof test their own point: an offset there only moved the shadows away from what casts them. With $1.5\,\tau_h = 17$ cm before D67, the shadow of an arch's post on the wall began well beside the post. The paper needs this larger step because light shines through it: a face that looks away from the light must not count its own stack as a blocker. Surfaces of the hall that face away from the light skip both lookups.
 
 ### The blob under the plane
 
@@ -625,13 +637,22 @@ $$B = \frac{0.45}{1 + g/0.6}\ \operatorname{mix}(B_{\text{outline}},\ B_{\text{e
 ### Limits of the shadows
 
 - The penumbra depends only on the distance behind the plane's middle, not on which part of the plane blocks the light. A long plane seen end-on from the light has one width for nose and tail.
-- The penumbra stops growing at the coarsest level. Equation (22) reaches level 2 at $W = 16\,S\,\tau_0$: for a plane with $r = 0.16$ m at High that is 1.9 cm, reached 1.06 m behind the plane, which is a plane about 0.75 m above the floor. A plane higher up casts a shadow no softer than that, though equation (21) asks for more.
-- The hall's map has unequal texels, 1.6 cm by 11.2 cm, with the coarse side across the shadows of the arches.
+- The penumbra stops growing at the coarsest level, at $W_{\max} = 256\,S\,\tau_0$: for the dart 33 cm at High, under a plane 13 m up; at Low 22 cm, under a plane 8.6 m up. Higher, it stays at that width. A plane larger than the dart has coarser texels and reaches it later.
+- Measured on a flat A4 sheet over the floor (`the_soft_edge_of_a_shadow_grows_with_height`, the middle 60 % of the soft edge, the pixels between 20 % and 80 % deep, at High; the same on Vulkan and OpenGL):
+
+  | Sheet above the floor | 0.1 m | 0.5 m | 1 m | 2 m | 4 m |
+  |---|---|---|---|---|---|
+  | $W$ of equation (21), the whole penumbra | 2.5 mm | 13 mm | 25 mm | 51 mm | 102 mm |
+  | Measured, five levels | 1.6 mm | 9.6 mm | 17.6 mm | 38.6 mm | 55.4 mm |
+  | Measured, three levels (before 2026-12-10) | 1.8 mm | 10.4 mm | 15.9 mm | 16.5 mm | 15.2 mm |
+
+  The middle 60 % of a linear edge would be 0.6 $W$; at 4 m the two soft edges of the 21 cm sheet begin to meet, so less is measured.
+- The hall's map has texels of 6.45 cm on the floor. A point that moves 1 m up a wall moves 1 m on the floor along the light, so on the walls the texels are about as large.
 - The filter's width in equation (20) assumes that a comparison sampler mixes four texels. An implementation that filters otherwise gives a slightly narrower or wider edge.
 - The paper receives the hall's shadow without an offset.
 - Only the plane, the beams and the bench cast shadows. The paper does not shadow itself in fine detail at the real thickness: the offset $s$ skips its own stack.
 
-Tests in `src/look_test.rs`: `the_beams_of_the_hall_shade_the_floor` (the darkest part of a strip of floor is below 0.6 of the brightest), `a_plane_in_flight_darkens_the_floor_straight_below_it` (the blob takes between 7 % and 40 %), `the_shadow_of_a_sheet_has_its_shape_and_a_narrow_soft_edge` (the shadow's area within 10 % of the sheet's, a soft edge of 3 to 25 mm, at most 12 pixels change when the sheet turns by 0.02°, and a sheet 14.5 m up still casts). `a_scene_without_a_plane_has_no_blob_on_the_floor` in `src/fix_test.rs`.
+Tests in `src/look_test.rs`: `the_beams_of_the_hall_shade_the_floor` (the darkest part of a strip of floor is below 0.6 of the brightest), `a_plane_in_flight_darkens_the_floor_straight_below_it` (the blob takes between 7 % and 40 %), `the_shadow_of_a_sheet_has_its_shape_and_a_narrow_soft_edge` (the shadow's area within 10 % of the sheet's, a soft edge of 3 to 25 mm, at most 12 pixels change when the sheet turns by 0.02°, and a sheet 14.5 m up still casts), `the_soft_edge_of_a_shadow_grows_with_height` (under 4 mm at 10 cm, at least 1.25 times wider at each of 0.5, 1, 2 and 4 m than at the height before, and 2.5 times wider at 4 m than at 1 m). In `src/renderer.rs`: `the_hall_map_has_square_texels_on_the_floor` (equal steps along and across the hall, at most 7 cm). `a_scene_without_a_plane_has_no_blob_on_the_floor` in `src/fix_test.rs`.
 
 ## Light and material
 
@@ -682,9 +703,21 @@ $$O = \big(1 - 0.6\,\sigma_{\text{step}}^2\big)\,\big(1 - 0.5\,\sigma_{\text{cre
 
 $$\sigma_{\text{step}} = 1 - \operatorname{ss}(0,\ \beta + \varepsilon,\ \texttt{covered})$$
 
-$$\sigma_{\text{crevice}} = \texttt{crease}\ (-\texttt{bend})^+\ \big(1 - \operatorname{ss}(0,\ 0.045,\ \texttt{edge\_distance})\big)$$
+$$\sigma_{\text{crevice}} = \max_k\ q_k\,\big(1 - \operatorname{ss}(0,\ 1,\ \delta_k)\big)$$
 
-*The step shade darkens a face beside the edge of a layer lying on it, over the band $\beta$. The crevice shade darkens a face within 45 mm of a crease that is a groove, the more the further the fold is closed. The seam shade draws a fine line on a rim where the faces of stacked layers meet.* $\varepsilon$ is the change of `covered` over one pixel, which keeps the band from flickering when it is thinner than a pixel. $\sigma_{\text{seam}}$ is $1 - \operatorname{ss}(0,\ 0.2 + \varepsilon',\ \min(a, 1-a))$ on rims, with $a$ the fraction across the rim, and 0 on faces. The key light takes only 60 % of the occlusion, since direct light reaches into corners that fill light does not.
+*The step shade darkens a face beside the edge of a layer lying on it, over the band $\beta$. The crevice shade darkens a face inside a fold that closes over it, the more the nearer the crease and the further the fold is closed, see equation (30). The seam shade draws a fine line on a rim where the faces of stacked layers meet.* $\varepsilon$ is the change of `covered` over one pixel, which keeps the band from flickering when it is thinner than a pixel. $\sigma_{\text{seam}}$ is $1 - \operatorname{ss}(0,\ 0.2 + \varepsilon',\ \min(a, 1-a))$ on rims, with $a$ the fraction across the rim, and 0 on faces. The key light takes only 60 % of the occlusion, since direct light reaches into corners that fill light does not.
+
+**The shade inside a fold** (`Crevices` in `src/mesh.rs`, D66). For each crease $k$ of a panel where the paper turns back over this face, with the fold closed by $q_k = \theta_k / \pi$, let $P_k$ be the panel on the other side, mirrored across the crease on the paper: where it would lie on this face if the fold were pressed flat. With $\mathbf{p}$ the point on the paper:
+
+$$\delta_k = \max\!\left(\frac{\operatorname{dist}(\mathbf{p},\ \text{crease}_k)}{R_k},\ \frac{\operatorname{out}(\mathbf{p},\ P_k)}{0.002\ \text{m}}\right), \qquad R_k = \min\!\big(0.045\ \text{m},\ \max_{\mathbf{q} \in P_k} \operatorname{dist}(\mathbf{q},\ \text{crease}_k)\big) \tag{30}$$
+
+*The shade reaches from the crease as far as the panel over the face does, at most 45 mm, and fades within 2 mm beyond that panel's sides.* $\operatorname{dist}$ is the distance to the crease's line and $\operatorname{out}$ the distance outside a convex polygon (0 inside). Both are measured on the paper, where folding changes no length, so they stay fixed while the fold turns and only $q_k$ changes (`PaperMesh::follow` patches it). The mesh cuts the faces along $P_k$ and along $P_k$ grown by 2 mm, so that the two terms are linear across each piece and interpolate exactly. A face keeps the four most closed such folds (`CREVICE_ROOM`). Pressed flat, the shaded part of a face lies under the flap, where no one sees it; the flap's edge then darkens the face beside it by the step shade, as any layer's edge does.
+
+Before 2026-12-10 the shade was $\texttt{crease}\,(-\texttt{bend})^+\,(1 - \operatorname{ss}(0, 0.045, \texttt{edge\_distance}))$, with the values of the one edge each fan triangle touches. On a panel beside a crease pressed flat, the fan triangle at the crease was shaded out to the panel's centre: a dark wedge beside the flap (Figure 16b).
+
+![Before and after: The Basic pressed flat, seen from above](figures/crevice-wedge.png)
+
+*Figure 16b. The Basic and Front Four pressed flat on the mat, before (left of each pair) and after D66. Before, a dark wedge stood beside the flap; after, the faces beside a flap are as light as the rest, apart from the narrow step shade at the flap's edge.*
 
 **The surface colour:**
 
@@ -737,9 +770,9 @@ $$\operatorname{haze}(\mathbf{C}) = \operatorname{mix}\!\big(\mathbf{C},\ (0.78,
 - There is one directional light and no light bounced between objects. The fill and the ambient terms are constants that depend only on the normal's height.
 - The occlusion comes from three mesh values, not from the scene. Paper near the floor or near the bench is not darkened by them; only the blob does that, and only on the hall's surfaces.
 - The paper has no highlight and no sheen.
-- The crevice shade is constant across a fan triangle's width, see [where it is weak](#what-the-renderer-leaves-out-and-where-it-is-weak).
+- The crevice shade knows only the panel across each crease, not the flap beyond it: a flap made of several panels shades the face only as far as its first panel reaches.
 
-Tests in `src/look_test.rs`: `paper_has_grain_a_greyer_back_and_the_picture_a_vignette`, `sunlight_shines_through_a_single_sheet` (a single sheet seen from below is more than 1.2 times brighter in the light than in shadow), `folded_layers_show_a_crease_a_step_and_a_crevice`, `haze_takes_contrast_from_the_far_end`, `the_numbers_on_the_floor_differ`. In `src/image_test.rs`: `the_dart_is_drawn_lit_and_casts_a_shadow`, `the_workbench_shows_the_packet_on_a_green_mat`, `a_symmetric_plane_looks_symmetric_from_above_and_ahead`.
+Tests in `src/look_test.rs`: `paper_has_grain_a_greyer_back_and_the_picture_a_vignette`, `sunlight_shines_through_a_single_sheet` (a single sheet seen from below is more than 1.2 times brighter in the light than in shadow), `folded_layers_show_a_crease_a_step_and_a_crevice` (beyond the strip pressed onto the plate, from 3.7 mm on, the plate keeps more than 0.95 of a flat sheet's light; it kept 0.64 with the wedge), `a_half_open_fold_shades_the_face_inside_it_as_far_as_its_flap` (with the plate's strip standing up, the plate within its 5 mm keeps less than 0.92 of a sheet's light, beyond 7 mm more than 0.97), `haze_takes_contrast_from_the_far_end`, `the_numbers_on_the_floor_differ`. In `src/image_test.rs`: `the_dart_is_drawn_lit_and_casts_a_shadow`, `the_workbench_shows_the_packet_on_a_green_mat`, `a_symmetric_plane_looks_symmetric_from_above_and_ahead`.
 
 ## Overlay: lines and the ghost
 
@@ -924,7 +957,7 @@ Tests: `sizes_are_fitted_and_gpu_errors_come_back_as_values`, `a_lost_device_is_
 
 | Pass | Draw calls with a plane in the hall | More |
 |---|---|---|
-| Shadows | 4: the hall's beams, the paper three times | +1 for the bench in the workbench setting |
+| Shadows | 6: the hall's beams, the paper five times | +1 for the bench in the workbench setting |
 | Scene | 3: paper, hall, lines (all lines are one instanced call) | +1 for the bench, +1 for a ghost; none for lines if there are none |
 | Present | 1, plus egui's | |
 
@@ -937,22 +970,23 @@ That is 8 draw calls for the scene, 10 at the workbench, whatever the plane.
 | Frame uniform | 496 bytes, once per block in use: one for the hall and lines, one for the paper, one for a ghost | Every frame |
 | Line instances | 48 bytes per line | Every frame |
 | Panel motions | 48 bytes per panel | When the plane's geometry changed |
-| Joints and crease values | The changed vertex ranges, 60 bytes per vertex | While a fold turns |
-| Whole paper mesh | 60 bytes per vertex | When panels or layers change |
+| Joints and crease values | The changed vertex ranges, 92 bytes per vertex | While a fold turns |
+| Whole paper mesh | 92 bytes per vertex | When panels or layers change |
 | egui's meshes and textures | As egui decides | Every frame |
 
 The hall's mesh, the bench's mesh, the shadow sampler and all pipelines are made once. `Renderer::set_quality` rebuilds the pipelines and drops the render targets.
 
 ### Measured times
 
-These numbers are from the crate's README; the two ignored tests in `src/frame_time_test.rs` print them again. They are frame times of the renderer alone, in release builds.
+Frame times of the renderer alone, in release builds, measured on 2026-12-10 by the ignored test `frame_time` in `src/frame_time_test.rs`, which renders three scenes: *close*, the dart on the mat; *hall*, a plane in flight seen down the hall; *fold*, the fold screen: the Classic Dart's packet on the mat with its last fold half open, the mat and the workbench around it. Vulkan, High / Low, in ms per frame:
 
-| Scene | GPU | `Quality::High` | `Quality::Low` |
-|---|---|---|---|
-| 1280 × 800, 1 pixel per point | Intel UHD 630 | about 10 ms | about 5 ms |
-| 1280 × 800, 1 pixel per point | GeForce GTX 1650 | 1.1 to 1.2 ms | 0.5 ms |
-| 1170 × 2532, 3 pixels per point, capped at 2 | Intel UHD 630 | 12 to 16 ms | 6 to 8 ms |
-| 1170 × 2532, 3 pixels per point, capped at 2 | GeForce GTX 1650 | 1.3 to 1.7 ms | 0.7 to 0.8 ms |
+| Scene | GeForce GTX 1650, 1280 × 800 | GeForce, 1170 × 2532 | Intel UHD 630, 1280 × 800 | Intel, 1170 × 2532 |
+|---|---|---|---|---|
+| close | 1.19 / 0.51 | 1.72 / 0.83 | 11.6 / 5.3 | 18.3 / 8.9 |
+| hall | 1.08 / 0.54 | 1.27 / 0.68 | 11.3 / 5.6 | 13.2 / 6.9 |
+| fold | 2.38 / 1.03 | 4.15 / 1.82 | 25.9 / 11.6 | 46.2 / 20.4 |
+
+1170 × 2532 is a phone at 3 pixels per point, capped at 2. On OpenGL the GeForce is within 0.1 ms of these, and the Intel 10 to 20 % faster at High. The five levels of the plane's map and the hall's map on the floor (D33, D66, D67) changed none of these by more than the 7 % by which two runs differ on this machine; before them the same test gave, for example, hall 1.08 / 0.54 and fold 2.33 / 1.00 on the GeForce and hall 10.9 / 5.3 and fold 26.0 / 11.4 on the Intel.
 
 | Change of the paper, The Champ, 64 panels, GeForce GTX 1650 | Time per frame |
 |---|---|
@@ -971,8 +1005,8 @@ The renderer's tests do not compare a picture with a stored one. They render sma
 
 | Kind | Where | What it checks |
 |---|---|---|
-| Geometry | `src/mesh.rs`, `src/hall.rs`, `src/camera.rs`, `src/scene.rs` | The mesh, the lifts, the cameras, dashes, colours, without a GPU |
-| Look | `src/look_test.rs` | 13 tests on pictures of 480 × 270: each effect on this page is measured as a ratio or a count between parts of a picture. [Tests of the look](README.md#tests-of-the-look) describes how planted faults showed that these tests fail when an effect is broken. |
+| Geometry | `src/mesh.rs`, `src/hall.rs`, `src/camera.rs`, `src/scene.rs`, `src/renderer.rs` | The mesh, the lifts, the shade inside folds pressed flat, the cameras, the hall's shadow map, dashes, colours, without a GPU |
+| Look | `src/look_test.rs` | 15 tests on pictures of 480 × 270: each effect on this page is measured as a ratio or a count between parts of a picture. [Tests of the look](README.md#tests-of-the-look) describes how planted faults showed that these tests fail when an effect is broken. |
 | Pictures | `src/image_test.rs` | The dart is lit and casts a shadow, overlay colours are exact, a symmetric plane looks symmetric, a scene texture equals the image, Low draws the same scene. `PAPER_RENDER_TEST_IMAGES=<folder>` keeps the pictures. |
 | Faults that were fixed | `src/fix_test.rs` | One test per fault that reached a picture or a frame once |
 | Frame times | `src/frame_time_test.rs` | Ignored by default; prints the numbers in [Cost](#cost) |
@@ -1001,10 +1035,11 @@ The gallery's pictures are scene textures, so the gallery's reference picture (F
 
 **Weak:**
 
-- **A dark wedge beside a pressed crease.** The crevice shade in equation (29) uses the `crease`, `bend` and `edge_distance` of the fan triangle. On a small panel the fan triangle of a closed crease is shaded to its centre, as a wedge between the two lines from the crease's ends to the panel's centre, whether or not another layer lies near (`fs_main` in `shaders/paper.wesl`, line 185; `faces_of` in `src/mesh.rs`). The shade also stops at those two lines instead of following the crease.
+- **The shade inside a fold sees one panel.** Equation (30) takes the panel across the crease as the flap. A flap of several panels shades the face only as far as the first reaches, and a fold whose partner panel is a narrow sliver gets a narrow shade. Fixed on 2026-12-10: the dark wedge beside a crease pressed flat (D66).
 - **The turning flap is thicker by itself.** While a fold turns, the flap is a stack of its own with its own anchor. It meets the pile only when it lies flat.
-- **The hall's shadow map has unequal texels.** 1.6 cm across the hall, 11.2 cm along it, because the up direction of the map's view puts the hall's long side on the short side of its part of the atlas (`HallShadow::new` in `src/renderer.rs`). The offset $1.5\,\tau_h$ is 17 cm.
-- **The widest penumbra is limited** by the coarsest level, about 2.5 cm for a plane of 30 cm at High.
+- **The hall's shadows are 6.45 cm texels.** The beams' shadows are soft enough to hide them, but a thin purlin's shadow far from the camera is blurred more than its penumbra asks. Fixed on 2026-12-10: texels of 1.6 cm by 11.2 cm (D67).
+- **The widest penumbra is limited** by the coarsest level: 33 cm for the dart at High, under a plane 13 m up; 22 cm at Low, under a plane 8.6 m up. Fixed on 2026-12-10: it stopped at 1.9 cm, under a plane 0.75 m up (D33).
+- **The coarsest levels are tiny.** The level of 4 × 4 texels holds the whole plane in a few texels, so a high plane's shadow is a soft blot whose shape is only roughly the plane's. That is what a penumbra of 30 cm does to a plane of 30 cm anyway.
 - **Edges against very bright surfaces** are smoothed less, since the samples are averaged before the tone mapping.
 - **The blob is a stand-in.** It fades with the gap by a fixed rule, slower than the sky the plane really hides would.
 - **A new fold step costs 35 to 50 ms** on its first frame for a plane of 64 panels: the stacking is analysed on the CPU.
@@ -1027,5 +1062,7 @@ Outside facts on this page, checked on 2026-12-10.
 | S10 | Wrap lighting: $\max(0, (\mathbf{n}\cdot\mathbf{l} + w)/(1 + w))$ | [Green, Real-Time Approximations to Subsurface Scattering, GPU Gems, chapter 16](https://developer.nvidia.com/gpugems/gpugems/part-iii-materials/chapter-16-real-time-approximations-subsurface-scattering) |
 | S11 | OpenGL ES 3.0 supports the interpolation qualifiers `smooth` and `flat`; `noperspective` needs this extension. **Unverified** for WebGL2 itself: no source found that says whether a browser offers the extension. | [NV_shader_noperspective_interpolation](https://registry.khronos.org/OpenGL/extensions/NV/NV_shader_noperspective_interpolation.txt) |
 | S12 | The Khronos PBR Neutral tone mapper: offset $x - x^2/0.16$ below 0.08, compression from 0.76, desaturation 0.15 | [Khronos, PBR Neutral specification](https://github.com/KhronosGroup/ToneMapping/blob/main/PBR_Neutral/README.md) |
+| S13 | Percentage-closer soft shadows: a blocker search, the penumbra width $w_{\text{penumbra}} = (d_{\text{receiver}} - d_{\text{blocker}})\,w_{\text{light}} / d_{\text{blocker}}$ from parallel planes, then percentage-closer filtering over a kernel of that width | [Fernando, Percentage-Closer Soft Shadows, NVIDIA, 2005](https://developer.download.nvidia.com/shaderlibrary/docs/shadow_PCSS.pdf) |
+| S14 | Fitting a shadow map's projection to the view, its near and far planes to the scene, and moving it in texel-sized steps so that edges do not shimmer | [Microsoft, Common Techniques to Improve Shadow Depth Maps](https://learn.microsoft.com/en-us/windows/win32/dxtecharts/common-techniques-to-improve-shadow-depth-maps) |
 
 The sRGB curve in equation (43) is the standard one of IEC 61966-2-1; it is stated from memory, without a link.

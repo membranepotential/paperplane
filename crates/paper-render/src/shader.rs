@@ -161,6 +161,7 @@ fn constants() -> String {
         ("PLANE_SHADOW_SIZE", f64::from(renderer::PLANE_SHADOW_SIZE)),
         ("PLANE_SHADOW_LEVELS", f64::from(renderer::PLANE_SHADOW_LEVELS)),
         ("PLANE_SHADOW_LEVEL_STEP", f64::from(renderer::PLANE_SHADOW_LEVEL_STEP)),
+        ("PLANE_SHADOW_PAD", f64::from(renderer::PLANE_SHADOW_PAD)),
         ("SHADOW_FOCUS", renderer::SHADOW_FOCUS),
         ("SHADOW_SOFTNESS", renderer::SHADOW_SOFTNESS),
         ("EXPOSURE", renderer::EXPOSURE),

@@ -26,7 +26,7 @@
 use std::ops::Range;
 
 use bytemuck::{Pod, Zeroable};
-use glam::{DAffine3, DMat3};
+use glam::{DAffine3, DMat2, DMat3};
 use paper_fold::{EdgeKind, Panel, PaperSide, PlaneGeometry};
 use paper_geom::{ConvexPolygon, DVec2, DVec3, LENGTH_EPS, Line2};
 
@@ -47,6 +47,19 @@ const STACK_REACH_LAYERS: f64 = 32.0;
 /// A fold opened less than this, in radians, is no fold: the two panels are
 /// pieces of one flat layer, cut where the layers below them change.
 const FLAT_ANGLE: f64 = 0.02;
+
+/// The farthest the shade inside a fold reaches from its crease, in metres:
+/// deep enough to darken the inner faces of a dart's keel. Nearer where the
+/// paper folded over the face is narrower (see [`Crevices`]).
+const CREVICE_REACH: f64 = 0.045;
+/// Width over which the shade inside a fold fades beyond the sides of the
+/// paper that hangs over the face, in metres: about the darkened band
+/// beside a layer's edge ([`cover_band`]), so a flap pressed flat shows no
+/// shade beside it that its edge does not already cast.
+const CREVICE_SIDE_FADE: f64 = 0.002;
+/// The folds a face's vertices can name for the shade inside them: the
+/// width of a `vec4`. A face inside more folds keeps the most closed ones.
+const CREVICE_ROOM: usize = 4;
 
 /// Width of the darkened band beside the edge of a layer lying on a face, in
 /// metres: a little more than a millimetre plus a few shown thicknesses, so
@@ -117,12 +130,23 @@ pub(crate) struct PaperVertex {
     /// The index of the panel whose motion carries this vertex to where it
     /// lies now (see [`PaperMesh::motions`]): a whole number.
     pub panel: f32,
+    /// On a face: for each fold that closes over it (see [`Crevices`]), the
+    /// distance from the fold's crease over the reach of its shade, or the
+    /// distance beyond the sides of the flap over the fade, whichever is
+    /// larger. The faces are cut along the flap's sides and where the fade
+    /// ends, so each term is linear across a piece, and the shade follows
+    /// the crease over the whole panel. 0 elsewhere.
+    pub crevice_distance: [f32; CREVICE_ROOM],
+    /// How far each of those folds is closed: 0 open flat, 1 pressed flat.
+    /// 0 for a place without a fold.
+    pub crevice_depth: [f32; CREVICE_ROOM],
 }
 
 impl PaperVertex {
-    pub const ATTRIBUTES: [wgpu::VertexAttribute; 10] = wgpu::vertex_attr_array![
+    pub const ATTRIBUTES: [wgpu::VertexAttribute; 12] = wgpu::vertex_attr_array![
         0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32, 4 => Float32,
-        5 => Float32, 6 => Float32, 7 => Float32, 8 => Float32, 9 => Float32
+        5 => Float32, 6 => Float32, 7 => Float32, 8 => Float32, 9 => Float32,
+        10 => Float32x4, 11 => Float32x4
     ];
 
     /// A vertex of a triangle without area, which draws nothing: it fills
@@ -323,13 +347,17 @@ impl PaperMesh {
         }
         for index in (0..panels.len()).filter(|&index| turned[index]) {
             let edges = edge_infos(panels, &stacking.panels[index], index, thickness);
+            let crevices = [1.0, -1.0].map(|side| Crevices::of(&panels[index], &edges, side));
             let faces = &self.faces[index];
             let mut start = faces.vertices.start;
             for run in &faces.runs {
-                let info = edges[run.edge];
+                let info = &edges[run.edge];
+                let crevices = &crevices[usize::from(run.side < 0.0)];
                 for vertex in &mut self.vertices[start..run.end] {
                     vertex.crease = if info.crease { 1.0 } else { 0.0 };
                     vertex.bend = (info.bend * run.side) as f32;
+                    (vertex.crevice_distance, vertex.crevice_depth) =
+                        crevices.at(glam::Vec2::from(vertex.paper).as_dvec2()).narrowed();
                 }
                 start = run.end;
             }
@@ -488,13 +516,20 @@ impl Stacking {
             .zip(matches)
             .zip(covers)
             .enumerate()
-            .map(|(index, (((panel, kinds), matches), covers))| PanelStacking {
-                paper: panel.paper_points().to_vec(),
-                kinds,
-                matches,
-                pieces: pieces(panel, &frames[index], &covers, shown.band),
-                max_layers: 1 + covers.len() as u32,
-                covers: covers.iter().map(|cover| cover.reference).collect(),
+            .map(|(index, (((panel, kinds), matches), covers))| {
+                let overhangs: Vec<ConvexPolygon> = (0..kinds.len())
+                    .map(|edge| edge_info(panels, &matches[edge], index, edge, kinds[edge], thickness))
+                    .filter(|info| info.crease)
+                    .filter_map(|info| frames[index].paper_polygon(panel, info.overhang.as_ref()?))
+                    .collect();
+                PanelStacking {
+                    paper: panel.paper_points().to_vec(),
+                    pieces: pieces(panel, &frames[index], &covers, shown.band, &overhangs),
+                    kinds,
+                    matches,
+                    max_layers: 1 + covers.len() as u32,
+                    covers: covers.iter().map(|cover| cover.reference).collect(),
+                }
             })
             .collect();
         Stacking { band: shown.band, panels }
@@ -727,6 +762,20 @@ impl PanelFrame {
         let d = point - self.origin;
         DVec2::new(d.dot(self.u), d.dot(self.v))
     }
+
+    /// A polygon on the paper of `panel`, the panel this frame belongs to,
+    /// in the frame. Folding keeps lengths, so the map is a turn, perhaps
+    /// mirrored, and a shift; three corners of the panel fix it.
+    fn paper_polygon(&self, panel: &Panel, polygon: &ConvexPolygon) -> Option<ConvexPolygon> {
+        let (paper, outline) = (panel.paper_points(), panel.outline());
+        let spread = |i: usize| (paper[1] - paper[0]).perp_dot(paper[i] - paper[0]).abs();
+        let far = (2..paper.len()).max_by(|&i, &j| spread(i).total_cmp(&spread(j)))?;
+        // The frame starts at the panel's first corner.
+        let from = DMat2::from_cols(paper[1] - paper[0], paper[far] - paper[0]);
+        let to = DMat2::from_cols(self.flat(outline[1]), self.flat(outline[far]));
+        let turn = to * from.inverse();
+        ConvexPolygon::new(polygon.vertices().iter().map(|&point| turn * (point - paper[0])).collect()).ok()
+    }
 }
 
 /// A vertex before it is narrowed to `f32`.
@@ -741,10 +790,12 @@ struct Corner {
     layers: u32,
     covered: f64,
     surface: Surface,
+    crevice: Crevice,
 }
 
 impl Corner {
     fn vertex(self, panel: f32) -> PaperVertex {
+        let (crevice_distance, crevice_depth) = self.crevice.narrowed();
         PaperVertex {
             position: self.position.as_vec3().to_array(),
             normal: self.normal.as_vec3().to_array(),
@@ -756,6 +807,8 @@ impl Corner {
             covered: self.covered as f32,
             surface: self.surface.code(),
             panel,
+            crevice_distance,
+            crevice_depth,
         }
     }
 }
@@ -896,11 +949,103 @@ fn gaps(covered: &[(f64, f64)]) -> Vec<(f64, f64)> {
 }
 
 /// What an edge means for the shading of the faces beside it.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct EdgeInfo {
     crease: bool,
     /// [`PaperVertex::bend`] seen from the face along the panel's normal.
     bend: f64,
+    /// For a crease with a panel on its other side: where that panel would
+    /// lie on this one if the fold were pressed flat (see [`overhang`]).
+    overhang: Option<ConvexPolygon>,
+}
+
+/// Where panel `other`, on the other side of edge `edge` of panel `this`,
+/// would lie on `this` if their fold were pressed flat: its outline on the
+/// paper mirrored across the crease. Folding changes no length on the
+/// paper, so this is exact, and it does not change while the fold turns.
+fn overhang(this: &Panel, edge: usize, other: &Panel) -> Option<ConvexPolygon> {
+    let (a, b) = paper_edge(this, edge);
+    let crease = Line2::through(a, b)?;
+    ConvexPolygon::new(other.paper_points().iter().map(|&point| crease.reflect(point)).collect()).ok()
+}
+
+/// A fold that closes over a face: its crease on the paper, the panel that
+/// hangs over the face as [`overhang`], the reach of the shade from the
+/// crease in metres, and how far the fold is closed (0 open flat, 1 pressed
+/// flat).
+#[derive(Debug, Clone, PartialEq)]
+struct ClosingFold {
+    crease: Line2,
+    overhang: ConvexPolygon,
+    reach: f64,
+    depth: f64,
+}
+
+/// The shade inside folds at one point of a face, as a vertex holds it:
+/// [`PaperVertex::crevice_distance`] and [`PaperVertex::crevice_depth`].
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct Crevice {
+    distance: [f64; CREVICE_ROOM],
+    depth: [f64; CREVICE_ROOM],
+}
+
+impl Crevice {
+    /// The two vertex fields, narrowed to `f32`.
+    fn narrowed(self) -> ([f32; CREVICE_ROOM], [f32; CREVICE_ROOM]) {
+        (self.distance.map(|distance| distance as f32), self.depth.map(|depth| depth as f32))
+    }
+}
+
+/// The folds that close over one face of a panel: its creases where the
+/// paper turns back toward this face, so that the panel on the other side
+/// hangs over it. Inside such a fold the face sees less of the sky, the
+/// nearer the crease and the further the fold is closed (D66).
+///
+/// The shade covers the part of the face that the panel would cover if the
+/// fold were pressed flat, its [`overhang`], up to [`CREVICE_REACH`] from
+/// the crease, and fades out across [`CREVICE_SIDE_FADE`] beyond its sides.
+/// It follows the crease over the whole face, not only over the fan
+/// triangle that touches it. Pressed flat, the shade lies under the flap,
+/// where no one sees it, and not beside it.
+#[derive(Debug, Clone, PartialEq, Default)]
+struct Crevices {
+    folds: Vec<ClosingFold>,
+}
+
+impl Crevices {
+    /// The folds that close over the face of `panel` on `side`: 1 along its
+    /// normal, -1 against it. `edges` are the panel's [`edge_infos`]. Of more
+    /// than [`CREVICE_ROOM`] folds it keeps the most closed.
+    fn of(panel: &Panel, edges: &[EdgeInfo], side: f64) -> Self {
+        let mut folds: Vec<ClosingFold> = (edges.iter().enumerate())
+            .filter(|(_, info)| info.crease && info.bend * side < 0.0)
+            .filter_map(|(edge, info)| {
+                let overhang = info.overhang.clone()?;
+                let (a, b) = paper_edge(panel, edge);
+                let crease = Line2::through(a, b)?;
+                let across = overhang.vertices().iter().map(|&point| crease.signed_distance(point).abs());
+                let reach = across.fold(0.0, f64::max).min(CREVICE_REACH);
+                (reach > LENGTH_EPS).then_some(ClosingFold { crease, overhang, reach, depth: -info.bend * side })
+            })
+            .collect();
+        folds.sort_by(|a, b| b.depth.total_cmp(&a.depth));
+        folds.truncate(CREVICE_ROOM);
+        Crevices { folds }
+    }
+
+    /// The shade at the point `paper` of the face, in paper coordinates:
+    /// per fold, the distance from the crease over the reach, or beyond the
+    /// overhang's sides over the fade, whichever is larger.
+    fn at(&self, paper: DVec2) -> Crevice {
+        let mut crevice = Crevice::default();
+        for (k, fold) in self.folds.iter().enumerate() {
+            let from_crease = fold.crease.signed_distance(paper).abs() / fold.reach;
+            let beside = distance_outside(&fold.overhang, paper) / CREVICE_SIDE_FADE;
+            crevice.distance[k] = from_crease.max(beside);
+            crevice.depth[k] = fold.depth;
+        }
+        crevice
+    }
 }
 
 /// Unit vector in the panel's plane, at right angles to `edge`, pointing out
@@ -921,7 +1066,7 @@ fn edge_info(
 ) -> EdgeInfo {
     let longest = matches.iter().max_by(|x, y| (x.a.to - x.a.from).total_cmp(&(y.a.to - y.a.from)));
     let Some(found) = longest else {
-        return EdgeInfo { crease: kind == EdgeKind::Crease, bend: 0.0 };
+        return EdgeInfo { crease: kind == EdgeKind::Crease, bend: 0.0, overhang: None };
     };
     let (this, other) = (&panels[panel], &panels[found.b.panel]);
     let (out_this, out_other) = (outward(this, edge), outward(other, found.b.edge));
@@ -932,13 +1077,13 @@ fn edge_info(
     let height = this.normal().dot(other.outline()[found.b.edge] - at_edge);
     if angle < FLAT_ANGLE && height.abs() > thickness / 2.0 {
         // One flat layer stepping over the edge of the layer below: no crease.
-        return EdgeInfo { crease: false, bend: 0.0 };
+        return EdgeInfo { crease: false, bend: 0.0, overhang: None };
     }
     // The other panel lies on this panel's normal side: the crease is a
     // groove on the face along the normal.
     let groove = this.normal().dot(to_other) > 0.0;
     let amount = angle / std::f64::consts::PI;
-    EdgeInfo { crease: true, bend: if groove { -amount } else { amount } }
+    EdgeInfo { crease: true, bend: if groove { -amount } else { amount }, overhang: overhang(this, edge, other) }
 }
 
 /// Another panel of the same stack that overlaps a panel, in the panel's 2D
@@ -1177,18 +1322,29 @@ struct FacePiece {
 }
 
 /// The fan triangles of a panel cut where the layers that overlap it begin
-/// and end, and where the darkened band beside them ends.
+/// and end, and where the darkened band beside them ends; also where the
+/// shade inside its folds ends, along their `overhangs` in the panel's 2D
+/// frame (see [`Crevices`]).
 ///
 /// First the panel is cut into regions along those outlines; then each fan
 /// triangle is intersected with each region it meets.
-fn pieces(panel: &Panel, frame: &PanelFrame, covers: &[Cover], band: f64) -> Vec<FacePiece> {
+fn pieces(
+    panel: &Panel,
+    frame: &PanelFrame,
+    covers: &[Cover],
+    band: f64,
+    overhangs: &[ConvexPolygon],
+) -> Vec<FacePiece> {
     let outline = panel.outline();
     let n = outline.len();
     let flat_outline: Vec<DVec2> = outline.iter().map(|&p| frame.flat(p)).collect();
     let Ok(whole) = ConvexPolygon::new(flat_outline.clone()) else { return Vec::new() };
 
+    let faded: Vec<Option<ConvexPolygon>> =
+        overhangs.iter().map(|overhang| widened(overhang, CREVICE_SIDE_FADE)).collect();
     let widened: Vec<Option<ConvexPolygon>> = covers.iter().map(|cover| widened(&cover.polygon, band)).collect();
-    let cuts = widened.iter().flatten().chain(covers.iter().map(|cover| &cover.polygon));
+    let cuts =
+        (widened.iter().chain(&faded).flatten()).chain(covers.iter().map(|cover| &cover.polygon)).chain(overhangs);
     let regions: Vec<Region> = cuts
         .fold(vec![whole], cut_along)
         .into_iter()
@@ -1280,25 +1436,28 @@ fn faces_of(
         PaperSide::Front => PaperSide::Back,
         PaperSide::Back => PaperSide::Front,
     };
+    let crevices = [1.0, -1.0].map(|side| Crevices::of(panel, edges, side));
     let mut runs = Vec::new();
     for piece in pieces {
         let (i, j) = (piece.fan, (piece.fan + 1) % n);
-        let info = edges[i];
+        let info = &edges[i];
         for (k, (side, paper_side)) in [(1.0, facing), (-1.0, away)].into_iter().enumerate() {
             let normal = panel.normal() * side;
             let offset = lift + normal * shown.half;
             let corner = |c: usize| {
                 let [w0, w1, w2] = piece.corners[c];
+                let on_paper = paper_centre * w0 + paper[i] * w1 + paper[j] * w2;
                 Corner {
                     position: centre * w0 + outline[i] * w1 + outline[j] * w2 + offset,
                     normal,
-                    paper: paper_centre * w0 + paper[i] * w1 + paper[j] * w2,
+                    paper: on_paper,
                     edge_distance: distances[i] * w0,
                     crease: info.crease,
                     bend: info.bend * side,
                     layers: piece.layers,
                     covered: piece.covered[k][c],
                     surface: Surface::Face(paper_side),
+                    crevice: crevices[k].at(on_paper),
                 }
             };
             let triangles = (1..piece.corners.len() - 1).map(|c| [corner(0), corner(c), corner(c + 1)]).collect();
@@ -1356,6 +1515,7 @@ fn rim(piece: &EdgePiece, kind: EdgeKind, shown: &Shown, layers: u32) -> Vec<[Co
             layers,
             covered: shown.band,
             surface: Surface::Rim,
+            crevice: Crevice::default(),
         }
     };
     profile
@@ -1477,6 +1637,7 @@ fn joint(panels: &[Panel], lifts: &[DVec3], found: &CreaseMatch, shown: &Shown, 
             layers,
             covered: shown.band,
             surface: Surface::Face(paper_side),
+            crevice: Crevice::default(),
         };
         for k in 0..JOINT_SEGMENTS {
             let (a0, a1, b0, b1) = (corner(first[k]), corner(first[k + 1]), corner(last[k]), corner(last[k + 1]));
@@ -1497,6 +1658,7 @@ fn joint(panels: &[Panel], lifts: &[DVec3], found: &CreaseMatch, shown: &Shown, 
             layers,
             covered: shown.band,
             surface: Surface::Rim,
+            crevice: Crevice::default(),
         };
         for k in 0..JOINT_SEGMENTS {
             let (f0, f1) = (wall(&front[end][k], 0.0), wall(&front[end][k + 1], 0.0));
@@ -2027,6 +2189,38 @@ mod tests {
     /// The thickness exaggerated four times, as the app shows a plane.
     fn shown_as_in_the_app() -> Exaggeration {
         Exaggeration::new(4.0).expect("a valid factor")
+    }
+
+    /// The shade inside folds at a vertex, as the paper shader works it out.
+    fn crevice_shade(vertex: &PaperVertex) -> f32 {
+        let smoothstep = |x: f32| {
+            let x = x.clamp(0.0, 1.0);
+            x * x * (3.0 - 2.0 * x)
+        };
+        (vertex.crevice_depth.iter().zip(vertex.crevice_distance))
+            .map(|(depth, distance)| depth * (1.0 - smoothstep(distance)))
+            .fold(0.0, f32::max)
+    }
+
+    /// Each preset pressed flat: the shade of a fold lies under its flap
+    /// (D66). A face where no layer lies on it, nor within the darkened
+    /// band beside one, is not shaded by any fold, however near a crease.
+    /// The faces that a closed fold shades still exist: under the flaps.
+    #[test]
+    fn pressed_flat_the_shade_of_a_fold_lies_under_its_flap() {
+        let exaggeration = shown_as_in_the_app();
+        let presets: Vec<Folded> = corpus().into_iter().filter(|folded| folded.name.starts_with("presets")).collect();
+        assert_eq!(presets.len(), paper_fold::Preset::ALL.len(), "every preset folds");
+        for folded in &presets {
+            let flat = &folded.geometries()[0];
+            let band = Shown::new(flat.paper().thickness.metres(), exaggeration).band as f32;
+            let mesh = PaperMesh::build(flat, exaggeration);
+            let open = vertices(&mesh).filter(|v| is_face(v) && v.covered >= band * 0.999);
+            let darkest = open.map(crevice_shade).fold(0.0, f32::max);
+            assert!(darkest < 0.02, "{}: a face in the open has {darkest:.3} of the shade of a fold", folded.name);
+            let shaded = vertices(&mesh).filter(|v| is_face(v) && crevice_shade(v) > 0.5).count();
+            assert!(shaded > 0, "{}: no fold shades the face it closes over", folded.name);
+        }
     }
 
     /// The point of a triangle closest to `point`, as weights of its corners.

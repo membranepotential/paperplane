@@ -127,7 +127,7 @@ The shell, not the core, owns the GPU. When the GPU fails, a pure rule (`graphic
 | Physics validation | The table in [flight, D13](../flight/README.md#d13-validation-before-tuning) | `paper-flight` |
 | Presets | Every preset folds, shapes and flies without error | `paper-fold`, `paper-cli` |
 | Golden trajectories | Stored results of a few flights. A change in physics shows up as a diff that must be approved. | `paper-flight` |
-| Image | The renderer draws a fixed scene to an image, compared with a stored one within a tolerance | `paper-render` |
+| Image | The renderer draws small scenes and compares parts of each picture with each other, so the tests hold on every backend; the app draws whole screens and compares them with stored pictures within a tolerance | `paper-render` (`look_test.rs`), `paper-app` (`golden.rs`) |
 
 Continuous integration runs format check, clippy, all tests, and the web build.
 
@@ -165,7 +165,7 @@ crates/
     presets/          fold programs as .ron files
   paper-flight/
   paper-render/
-    shaders/          .wgsl files
+    shaders/          .wesl and .wgsl modules, constants.wgsl generated from Rust
   paper-app/
   paper-cli/
 docs/                 this documentation, start at docs/README.md

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 380" width="780" height="380" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
-  <title>The sample pattern of the shadow filter at both quality levels, and the same pattern in the three levels of the map</title>
+  <title>The sample pattern of the shadow filter at both quality levels, and the same pattern in three neighbouring levels of the map</title>
   <text x="30" y="24" fill="#8590a0" font-weight="600">High: 3 × 3 comparisons</text>
   <text x="290" y="24" fill="#8590a0" font-weight="600">Low: 2 × 2 comparisons</text>
   <text x="550" y="24" fill="#8590a0" font-weight="600">The same pattern per level</text>
@@ -37,9 +37,9 @@
   <rect x="560" y="60" width="192" height="192" fill="#9a7fd6" fill-opacity="0.15" stroke="#9a7fd6" stroke-width="1.5"/>
   <rect x="560" y="60" width="48" height="48" fill="#4daf7c" fill-opacity="0.25" stroke="#4daf7c" stroke-width="1.5"/>
   <rect x="560" y="60" width="12" height="12" fill="#4a90d9" fill-opacity="0.5" stroke="#4a90d9" stroke-width="1.5"/>
-  <text x="550" y="276" fill="#4a90d9">level 0: 4 texels of width τ₀</text>
-  <text x="550" y="296" fill="#4daf7c">level 1: 4 texels of width 4 τ₀</text>
-  <text x="550" y="316" fill="#9a7fd6">level 2: 4 texels of width 16 τ₀</text>
+  <text x="550" y="276" fill="#4a90d9">level ℓ: 4 texels of width 4^ℓ τ₀</text>
+  <text x="550" y="296" fill="#4daf7c">level ℓ + 1: 4 texels 4 times wider</text>
+  <text x="550" y="316" fill="#9a7fd6">level ℓ + 2: 16 times wider</text>
   <text x="550" y="346" fill="#8590a0">A wider penumbra reads a coarser</text>
   <text x="550" y="364" fill="#8590a0">level with the same comparisons.</text>
 </svg>

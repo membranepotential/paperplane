@@ -20,7 +20,8 @@ struct Frame {
     // World to the clip space of the hall's shadow map.
     hall_light_view_proj: mat4x4<f32>,
     // x: half the side of the plane's shadow map, y: a texel of its finest
-    // level; z, w: width and height of the hall's shadow map. All in metres.
+    // level; z: the side of a texel of the hall's shadow map on the floor;
+    // w unused. All in metres.
     shadow: vec4<f32>,
     // The box around the plane in the world, axis-aligned: its middle and
     // half its size (xyz). `plane_centre.w` is 1 with a plane, 0 without.

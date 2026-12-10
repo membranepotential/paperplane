@@ -107,6 +107,53 @@ fn a_plane_in_flight_darkens_the_floor_straight_below_it() {
     assert!((0.6..0.93).contains(&ratio), "the floor below the plane has {ratio:.3} of its light");
 }
 
+/// The shadow of the flat sheet held at `pose`, seen from straight above
+/// with `field` metres of floor from top to bottom of the picture.
+struct SheetShadow {
+    picture: RgbaImage,
+    /// Per pixel, the share of its light the floor keeps.
+    shares: Vec<f64>,
+    /// The light the middle of the shadow keeps: the median of the darker
+    /// half of the picture's darkest pixels.
+    inside: f64,
+    metres_per_pixel: f64,
+}
+
+impl SheetShadow {
+    fn draw(renderer: &mut Renderer, gpu: &Gpu, pose: Pose, field: f64, name: &str) -> Self {
+        let sheet = flat_sheet();
+        // Where the light through the sheet's middle meets the floor.
+        let on_floor = pose.translation - sun_direction() * (pose.translation.y / sun_direction().y);
+        let camera = above(on_floor, field / (2.0 * 15.0_f64.to_radians().tan()), 30.0);
+        let picture = draw(renderer, gpu, camera, placed(&sheet, pose));
+        let without = draw(renderer, gpu, camera, None);
+        keep(&picture, name);
+        let shares: Vec<f64> = all_pixels().map(|at| light(&picture, at) / light(&without, at).max(1e-3)).collect();
+        let mut sorted = shares.clone();
+        sorted.sort_by(f64::total_cmp);
+        SheetShadow { picture, inside: sorted[1000], shares, metres_per_pixel: field / f64::from(SIZE[1]) }
+    }
+
+    /// How deep the shadow is at a pixel that keeps `share` of its light:
+    /// 0 in the open, 1 as deep as inside.
+    fn depth(&self, share: f64) -> f64 {
+        (1.0 - share) / (1.0 - self.inside)
+    }
+
+    /// The pixels in the shadow, at least half as deep as inside.
+    fn dark(&self) -> usize {
+        self.shares.iter().filter(|&&share| self.depth(share) > 0.5).count()
+    }
+
+    /// The width of the middle 60 % of the soft edge in metres: the pixels
+    /// between 20 % and 80 % deep, over the sheet's outline.
+    fn soft_edge(&self) -> f64 {
+        let edge = self.shares.iter().filter(|&&share| (0.2..=0.8).contains(&self.depth(share))).count();
+        let paper = flat_sheet().paper().size;
+        edge as f64 * self.metres_per_pixel / (2.0 * (paper.width + paper.height) / self.metres_per_pixel)
+    }
+}
+
 /// A sheet held 0.5 m above the floor casts a shadow of its own shape and
 /// size with a narrow soft edge; a sheet under the ridge still casts one;
 /// and the shadow does not crawl when the sheet turns by a hair.
@@ -114,34 +161,11 @@ fn a_plane_in_flight_darkens_the_floor_straight_below_it() {
 fn the_shadow_of_a_sheet_has_its_shape_and_a_narrow_soft_edge() {
     let Some(gpu) = headless_gpu() else { return };
     let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
-    let sheet = flat_sheet();
-    let sun = sun_direction();
-    // Where the light through `from` meets the floor.
-    let on_floor = |from: DVec3| from - sun * (from.y / sun.y);
-    // 1.2 m of floor from top to bottom of the picture.
-    let metres_per_pixel = 1.2 / f64::from(SIZE[1]);
-    let shadow = |renderer: &mut Renderer, pose: Pose, name: &str| {
-        let camera = above(on_floor(pose.translation), 1.2 / (2.0 * 15.0_f64.to_radians().tan()), 30.0);
-        let with = draw(renderer, &gpu, camera, placed(&sheet, pose));
-        let without = draw(renderer, &gpu, camera, None);
-        keep(&with, name);
-        let shares: Vec<f64> = all_pixels().map(|at| light(&with, at) / light(&without, at).max(1e-3)).collect();
-        (with, shares)
-    };
     let low = Pose::at(DVec3::new(SPOT.x, 0.5, SPOT.z));
-    let (picture, shares) = shadow(&mut renderer, low, "look-test-sheet-shadow.png");
-    // The light the middle of the shadow keeps: the median of the darker
-    // half of the picture's darkest pixels.
-    let mut sorted = shares.clone();
-    sorted.sort_by(f64::total_cmp);
-    let inside = sorted[1000];
-    let depth = |share: f64| (1.0 - share) / (1.0 - inside);
-    let dark = shares.iter().filter(|&&share| depth(share) > 0.5).count() as f64;
-    let edge = shares.iter().filter(|&&share| (0.2..=0.8).contains(&depth(share))).count() as f64;
-    let paper = sheet.paper().size;
-    let area = paper.width * paper.height / (metres_per_pixel * metres_per_pixel);
-    let around = 2.0 * (paper.width + paper.height) / metres_per_pixel;
-    let width = edge / around * metres_per_pixel;
+    let shadow = SheetShadow::draw(&mut renderer, &gpu, low, 1.2, "look-test-sheet-shadow.png");
+    let paper = flat_sheet().paper().size;
+    let area = paper.width * paper.height / shadow.metres_per_pixel.powi(2);
+    let (inside, dark, width) = (shadow.inside, shadow.dark() as f64, shadow.soft_edge());
     assert!(inside < 0.75, "the shadow keeps {inside:.3} of the light");
     assert!((0.9..1.1).contains(&(dark / area)), "the shadow covers {dark} pixels, the sheet {area:.0}");
     // The middle 60 % of the soft edge: soft, and far narrower than the sheet.
@@ -149,16 +173,41 @@ fn the_shadow_of_a_sheet_has_its_shape_and_a_narrow_soft_edge() {
 
     // Turned by 0.02°, the shadow moves by less than a pixel: few change.
     let turned = Pose { rotation: DQuat::from_rotation_y(0.02_f64.to_radians()), ..low };
-    let (other, _) = shadow(&mut renderer, turned, "look-test-sheet-shadow-turned.png");
-    let changed =
-        all_pixels().filter(|&at| (0..3).any(|c| rgb(&picture, at)[c].abs_diff(rgb(&other, at)[c]) > 12)).count();
+    let other = SheetShadow::draw(&mut renderer, &gpu, turned, 1.2, "look-test-sheet-shadow-turned.png");
+    let changed = all_pixels()
+        .filter(|&at| (0..3).any(|c| rgb(&shadow.picture, at)[c].abs_diff(rgb(&other.picture, at)[c]) > 12))
+        .count();
     assert!(changed <= 12, "{changed} pixels change when the sheet turns by 0.02°");
 
     // Under the ridge, so that its shadow falls inside the hall.
     let high = Pose::at(DVec3::new(SPOT.x, 14.5, -2.0));
-    let (_, shares) = shadow(&mut renderer, high, "look-test-sheet-shadow-high.png");
-    let deepest = shares.iter().copied().fold(f64::MAX, f64::min);
+    let shadow = SheetShadow::draw(&mut renderer, &gpu, high, 1.2, "look-test-sheet-shadow-high.png");
+    let deepest = shadow.shares.iter().copied().fold(f64::MAX, f64::min);
     assert!(deepest < 0.85, "a sheet 14.5 m up leaves the floor {deepest:.3} of its light");
+}
+
+/// The soft edge of a sheet's shadow widens with the sheet's height, as the
+/// penumbra of the sun does, from a crisp edge just above the floor to a
+/// wide one 4 m up (D33). Each picture shows the shadow and room for its
+/// edge at a few pixels per edge width.
+#[test]
+fn the_soft_edge_of_a_shadow_grows_with_height() {
+    let Some(gpu) = headless_gpu() else { return };
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    let widths = [0.1, 0.5, 1.0, 2.0, 4.0].map(|height| {
+        let pose = Pose::at(DVec3::new(SPOT.x, height, SPOT.z));
+        let field = 0.4 + 0.1 * height;
+        let name = format!("look-test-penumbra-{:03}cm.png", (height * 100.0).round());
+        SheetShadow::draw(&mut renderer, &gpu, pose, field, &name).soft_edge()
+    });
+    let millimetres = widths.map(|width| (width * 1000.0 * 10.0).round() / 10.0);
+    assert!(widths[0] < 0.004, "10 cm up the soft edge is {millimetres:?} mm wide");
+    // At 4 m the soft edges of the sheet's opposite sides begin to meet,
+    // which narrows the measured edge: the last step grows less.
+    for (lower, higher) in widths.iter().zip(&widths[1..]) {
+        assert!(higher > &(1.25 * lower), "the soft edge does not grow with height: {millimetres:?} mm");
+    }
+    assert!(widths[4] > 2.5 * widths[2], "from 1 to 4 m the soft edge grows too little: {millimetres:?} mm");
 }
 
 /// The sheet seen from 9 cm, so that it fills the picture: its front, or
@@ -250,13 +299,62 @@ fn folded_layers_show_a_crease_a_step_and_a_crevice() {
     assert!(crease < 0.9 * strip, "the crease has {crease:.3} of light, the strip {strip:.3}");
     let (beside, further) = (down[end + 5], down[end + 28]);
     assert!(beside < 0.8 * further, "beside the strip the plate has {beside:.3} of light, further on {further:.3}");
-    // The plate's faces are fans around its middle: the triangle at the
-    // fold fills the middle of the picture, its neighbours the lower corners.
-    let (at_fold, elsewhere) = (down[end + 60], mean_light(&image, [30, 250], 4));
-    assert!(
-        at_fold < 0.87 * elsewhere,
-        "toward the fold the plate has {at_fold:.3} of light, elsewhere {elsewhere:.3}"
-    );
+    // The fold is pressed flat: its shade lies under the strip and ends
+    // with it (D66). Beyond the strip's step, from 28 pixels (3.7 mm) on,
+    // the plate is as light as a flat sheet in its place. The plate's faces
+    // are fans around its middle, and the one at the fold fills the middle
+    // of the picture: a shade that spread over it would darken it all.
+    let sheet = flat_sheet();
+    let flat = draw(&mut renderer, &gpu, above(target, 0.05, 40.0), placed(&sheet, Pose::at(SPOT)));
+    let (darkest, row) = (end + 28..SIZE[1] as usize - 8)
+        .map(|y| (down[y] / (239..242).map(|x| light(&flat, [x, y as u32])).sum::<f64>() * 3.0, y))
+        .fold((f64::MAX, 0), |least, next| if next.0 < least.0 { next } else { least });
+    assert!(darkest > 0.95, "{} pixels beyond the strip the plate has {darkest:.3} of a sheet's light", row - end);
+}
+
+/// `weighted_plate(1)` with its strip stood up at right angles to the
+/// plate: turned about the crease at the plate's front edge by 90° from
+/// lying on the plate.
+fn plate_with_a_standing_strip() -> paper_fold::PlaneGeometry {
+    let plate = weighted_plate(1);
+    let [wing, strip] = plate.panels() else { panic!("the plate has a wing and one strip") };
+    let front = wing.outline().iter().map(|corner| corner.x).fold(f64::MIN, f64::max);
+    let hinge = DVec3::new(front, (wing.outline()[0].y + strip.outline()[0].y) / 2.0, 0.0);
+    let turn = DQuat::from_rotation_z(-PI / 2.0);
+    let outline = strip.outline().iter().map(|&corner| hinge + turn * (corner - hinge)).collect();
+    let stood = paper_fold::Panel::new(outline, strip.paper_points().to_vec(), strip.stack_rank())
+        .expect("the turned strip is a valid panel");
+    paper_fold::PlaneGeometry::new(*plate.paper(), vec![wing.clone(), stood])
+}
+
+/// A fold half open shades the face it closes over, the more the nearer
+/// the crease, and only as far as the flap over it reaches (D66). The
+/// plate's 5 mm strip stands up at its front edge; from above, the plate
+/// within the strip's width of the crease is darker than a flat sheet in
+/// its place, and farther away it is not.
+#[test]
+fn a_half_open_fold_shades_the_face_inside_it_as_far_as_its_flap() {
+    let Some(gpu) = headless_gpu() else { return };
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    let plate = plate_with_a_standing_strip();
+    let front = plate.panels()[0].outline().iter().map(|corner| corner.x).fold(f64::MIN, f64::max);
+    // 3.6 cm of the plate from top to bottom, the crease 5 mm above the
+    // middle; +X runs up the picture.
+    let target = SPOT + DVec3::X * (front - 0.005);
+    let (height, fov) = (0.05, 40.0_f64);
+    let metres_per_pixel = 2.0 * height * (fov / 2.0).to_radians().tan() / f64::from(SIZE[1]);
+    let row = |behind_crease: f64| (f64::from(MIDDLE[1]) - (0.005 - behind_crease) / metres_per_pixel).round() as u32;
+    let image = draw(&mut renderer, &gpu, above(target, height, fov), placed(&plate, Pose::at(SPOT)));
+    keep(&image, "look-test-plate-open.png");
+    let sheet = flat_sheet();
+    let flat = draw(&mut renderer, &gpu, above(target, height, fov), placed(&sheet, Pose::at(SPOT)));
+    let share = |y: u32| mean_light(&image, [MIDDLE[0], y], 2) / mean_light(&flat, [MIDDLE[0], y], 2);
+    // Between 1.5 and 3 mm from the crease: clear of the crease's line.
+    let inside = (row(0.0015)..=row(0.003)).map(share).fold(f64::MAX, f64::min);
+    // From 7 mm on: beyond the strip's 5 mm and the fade at its edge.
+    let beyond = (row(0.007)..SIZE[1] - 8).map(share).fold(f64::MAX, f64::min);
+    assert!(inside < 0.92, "inside the fold the plate has {inside:.3} of a sheet's light");
+    assert!(beyond > 0.97, "beyond the strip's reach the plate has {beyond:.3} of a sheet's light");
 }
 
 /// With multisampling, the edge of the paper against the dark wall has
