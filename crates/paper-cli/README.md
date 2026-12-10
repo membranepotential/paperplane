@@ -98,7 +98,7 @@ balance:   nose-heavy; centre of mass at 52.4 % of the length behind the nose, n
 trim:      balances at 0.0° angle of attack, glides at 14.1 m/s, 89° below the horizon; stalls at 36.0°
 speeds:    no range, the plane is not balanced; cannot fly level below 1.9 m/s
 yaw:       a small error of the release dies down; the two sides are alike
-trajectory: 3388 samples written to flight.csv
+trajectory: 3389 samples written to flight.csv
 ```
 
 The file has one row per physics step of 0.5 ms, starting at release:
@@ -311,5 +311,6 @@ cargo test -p paper-cli
 | `tests::bending_paper_bends_and_can_fold_up` | With `--bending` The Basic folds up at 15 m/s and the dart bends without folding up; a flight time without end is refused |
 | `words::tests::every_line_has_its_label_and_no_line_is_empty` | The four lines about the plane, for the three fixtures |
 | `words::tests::counts_and_sides_are_worded` | The words for classes, events, tips and members; a long list of events is shortened |
+| `the_examples_of_the_readme_print_what_it_shows` (in `tests/readme.rs`) | Every example call in this README, run with the built binary, prints the text shown after it and ends with the exit code 0, or 1 for a refused throw |
 
 The flight, the report and the handling values are tested in `paper-flight`.
