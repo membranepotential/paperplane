@@ -11,7 +11,7 @@ The foundation is built (milestone M0). Folding, flight and rendering are next, 
 | [Design decisions](#design-decisions) | The decision records D1 to D36, each kept with the topic it shapes. A change that departs from a decision updates the decision in the same commit, with reasons. |
 | [architecture/](architecture/README.md) | Language, renderer, crates, data flow, conventions, tests, web build. |
 | [folding/](folding/README.md) | The plane model: fold steps, rules, layers, thickness, creases, preset planes. How the engine computes it, with the mathematics: [folding/model.md](folding/model.md). |
-| [flight/](flight/README.md) | The physics: mass, air forces, integration, validation. |
+| [flight/](flight/README.md) | The physics: mass, air forces, integration, validation. How the model computes a flight, with the mathematics, and what it leaves out: [flight/model.md](flight/model.md). |
 | [rendering/](rendering/README.md) | The look and the renderer. How a frame is made, with the equations: [rendering/model.md](rendering/model.md). |
 | [interface/](interface/README.md) | Screens, layout, colours, type, fold and throw gestures, wording. |
 | [ROADMAP.md](ROADMAP.md) | Milestones, and how parallel subagents build them. |

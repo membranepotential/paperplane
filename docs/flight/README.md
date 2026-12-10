@@ -2,6 +2,8 @@
 
 A folded plane is thrown and flies as one rigid body. This page defines how mass, air forces and motion are computed, what the model leaves out, and how we check it.
 
+This page holds the decisions and their reasons, in the order they were made. [model.md](model.md) describes the model as it is now, in the order the computation runs, with the mathematics, figures, all parameters, and an analysis of what the model leaves out.
+
 Decisions on this page:
 
 - [D10: One rigid body with forces per strip](#d10-one-rigid-body-with-forces-per-strip)
