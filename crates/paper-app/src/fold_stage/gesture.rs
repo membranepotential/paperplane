@@ -31,6 +31,11 @@ const NEAR: f32 = 0.5;
 /// pointer: 4 points with a mouse, 7 with a finger.
 const ON_EDGE: f32 = 0.35;
 
+/// The share of the snap distance a pointer may move between going down
+/// and coming up and still have clicked: 6 points with a mouse, 10 with a
+/// finger.
+const CLICK_SLACK: f32 = 0.5;
+
 /// What the pointer holds: one of the two things a tool takes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Grip {
@@ -67,6 +72,13 @@ pub enum Gesture {
     /// window lost the keyboard. The rest of the press does nothing: it
     /// folds nothing and does not turn the view.
     Lost,
+    /// The pointer went down at `at`, on a point at a measure along an
+    /// edge. If it comes up where it went down, that was a click, which
+    /// chooses the point. If it moves away, the press is a drag on the
+    /// paper and turns the view: a folded packet has edges all over, and a
+    /// turn of the view must not catch on them. So the gesture does not
+    /// hold the pointer. `kept` is the line that waited before the press.
+    Touched { grip: Grip, at: Pos2, kept: Option<(Draft, FlapPick)> },
 }
 
 /// What the pointer did on the 3D view in one frame.
@@ -200,6 +212,7 @@ impl Gesture {
             return match self {
                 Gesture::Dragging { .. } | Gesture::Lost if input.held.is_some() && !input.released => Gesture::Lost,
                 Gesture::Dragging { .. } | Gesture::Lost => Gesture::Idle,
+                Gesture::Touched { kept, .. } => waiting_again(kept),
                 kept => kept,
             };
         }
@@ -211,6 +224,16 @@ impl Gesture {
         }
         if let (Gesture::Dragging { grip, .. }, Some(at)) = (gesture, input.held) {
             gesture = Gesture::Dragging { grip, pointer: at };
+        }
+        if let Gesture::Touched { grip, at, kept } = gesture {
+            // In the frame in which the pointer comes up it is no longer
+            // held: how far it moved was seen in the frames before.
+            let moved_away = input.held.is_some_and(|held| held.distance(at) > reach.within * CLICK_SLACK);
+            gesture = match (moved_away, input.released, input.held) {
+                (true, ..) | (false, false, None) => waiting_again(kept),
+                (false, true, _) => Gesture::Chosen(grip),
+                (false, false, Some(_)) => gesture,
+            };
         }
         if input.released {
             gesture = gesture.released(tool, reach);
@@ -232,10 +255,23 @@ impl Gesture {
                 },
             },
             // A press beside everything leaves a shown line as it is: it
-            // turns the view.
-            Gesture::Idle | Gesture::Proposed { .. } | Gesture::Dragging { .. } | Gesture::Lost => {
-                reach.grip_at(tool, at, None).map_or(self, |grip| Gesture::Dragging { grip, pointer: at })
-            }
+            // turns the view. So does a press on an edge, until it turns
+            // out to be a click.
+            Gesture::Idle
+            | Gesture::Proposed { .. }
+            | Gesture::Dragging { .. }
+            | Gesture::Lost
+            | Gesture::Touched { .. } => match reach.grip_at(tool, at, None) {
+                Some(grip @ Grip::Point(Anchor { measure: Some(_), .. })) => {
+                    let kept = match self {
+                        Gesture::Proposed { draft, flaps } => Some((draft, flaps)),
+                        _ => None,
+                    };
+                    Gesture::Touched { grip, at, kept }
+                }
+                Some(grip) => Gesture::Dragging { grip, pointer: at },
+                None => self,
+            },
         }
     }
 
@@ -261,6 +297,7 @@ impl Gesture {
     pub fn draft(&self, tool: FoldTool, reach: &Reach<'_>) -> Option<(Draft, FlapPick)> {
         match self {
             Gesture::Idle | Gesture::Chosen(_) | Gesture::Lost => None,
+            Gesture::Touched { kept, .. } => *kept,
             Gesture::Dragging { grip, pointer } => {
                 let second = reach.second_at(tool, *pointer, grip)?;
                 Some((reach.draft(tool, grip, &second)?, FlapPick::Suggested))
@@ -273,9 +310,24 @@ impl Gesture {
     pub fn first(&self) -> Option<Grip> {
         match self {
             Gesture::Chosen(grip) | Gesture::Dragging { grip, .. } => Some(*grip),
-            Gesture::Idle | Gesture::Proposed { .. } | Gesture::Lost => None,
+            Gesture::Idle | Gesture::Proposed { .. } | Gesture::Lost | Gesture::Touched { .. } => None,
         }
     }
+
+    /// The line that waits for its button, also behind a press that may
+    /// yet be a click.
+    pub fn waiting(&self) -> Option<(Draft, FlapPick)> {
+        match self {
+            Gesture::Proposed { draft, flaps } => Some((*draft, *flaps)),
+            Gesture::Touched { kept, .. } => *kept,
+            _ => None,
+        }
+    }
+}
+
+/// The gesture with the line that waited before a press, if one did.
+fn waiting_again(kept: Option<(Draft, FlapPick)>) -> Gesture {
+    kept.map_or(Gesture::Idle, |(draft, flaps)| Gesture::Proposed { draft, flaps })
 }
 
 fn proposed(draft: Option<Draft>) -> Gesture {
@@ -369,6 +421,33 @@ mod tests {
             assert_eq!(dropped, Gesture::Idle);
         }
         assert_eq!(Gesture::Idle.after(FoldTool::PointToPoint, &press(NOWHERE), &reach), Gesture::Idle);
+    }
+
+    /// A folded packet has edges all over. A drag that starts on one turns
+    /// the view; only a click there chooses the point on the edge.
+    #[test]
+    fn a_point_on_an_edge_is_chosen_by_a_click_and_a_drag_from_it_is_left_to_the_view() {
+        let picks = sheet();
+        let reach = reach_of(&picks);
+        let tool = FoldTool::TwoPoints;
+        let on_the_edge = Pos2::new(50.4, 1.0);
+        let touched = Gesture::Idle.after(tool, &press(on_the_edge), &reach);
+        assert!(matches!(touched, Gesture::Touched { .. }), "{touched:?}");
+        assert!(!touched.holds_the_pointer(), "the view may turn");
+        assert_eq!(touched.after(tool, &hold(on_the_edge + egui::vec2(30.0, 20.0)), &reach), Gesture::Idle);
+        let clicked =
+            touched.after(tool, &hold(on_the_edge + egui::vec2(1.0, 0.0)), &reach).after(tool, &LET_GO, &reach);
+        let Gesture::Chosen(Grip::Point(anchor)) = clicked else { panic!("a click chooses the point: {clicked:?}") };
+        assert!(anchor.measure.is_some());
+        // A line that waits stays while the view is turned from an edge.
+        let waiting = Gesture::Idle
+            .after(tool, &press(TOP_LEFT), &reach)
+            .after(tool, &hold(TOP_MIDDLE), &reach)
+            .after(tool, &LET_GO, &reach);
+        assert!(matches!(waiting, Gesture::Proposed { .. }), "{waiting:?}");
+        let turning = waiting.after(tool, &press(on_the_edge), &reach);
+        assert_eq!(turning.waiting(), waiting.waiting(), "the line shows during the press");
+        assert_eq!(turning.after(tool, &hold(NOWHERE), &reach), waiting);
     }
 
     /// A pointer that leaves the window over a point chooses no line there.

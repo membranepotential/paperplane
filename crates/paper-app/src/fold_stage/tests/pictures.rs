@@ -136,12 +136,10 @@ fn the_review_states(make: impl Fn(Origin) -> Player, device: &str) {
     player.tool(FoldTool::TwoPoints);
     player.kind(Kind::Crease);
     let (from, to) = (player.at_place(DVec2::new(0.0, 0.14)), player.at_place(DVec2::new(0.21, 0.14)));
-    player.down(from);
-    player.to(from + (to - from) * 0.5);
-    player.to(to);
+    player.click_at(from);
     player.app.advance(0.1);
-    save(&mut player, &format!("{device}-20-measure-dragging"));
-    player.up(to);
+    save(&mut player, &format!("{device}-20-measure-first-point"));
+    player.click_at(to);
     player.app.advance(0.1);
     if player.app.control("measure-0-number").is_some() {
         player.type_into("measure-0-number", "75");

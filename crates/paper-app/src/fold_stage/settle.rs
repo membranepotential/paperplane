@@ -1,5 +1,5 @@
 //! Edits of the steps of a program, and what of the shape stays after one
-//! (decision D23).
+//! (decision D27).
 //!
 //! The shape of a plane names folds by their step and bends by a line and
 //! flaps of the finished packet. When the steps change, these names can
@@ -204,6 +204,15 @@ fn first_hinges(program: &FoldProgram, run: &Run, end: &Packet) -> Vec<HingeAngl
         }
     }
     hinges
+}
+
+/// True if [`edited`] makes this edit. It folds the steps and shapes
+/// nothing, so the step list can ask it for the row it shows.
+pub fn can_be_made(program: &FoldProgram, edit: &Edit) -> bool {
+    let old = run(program);
+    let Some((steps, _)) = steps_after(program, &old, edit) else { return false };
+    let after = FoldProgram { steps, shape: Shape::default(), ..program.clone() };
+    !matches!(edit, Edit::Turn(_)) || run(&after).end.is_some()
 }
 
 /// The program after an edit of its steps, with what its shape keeps.

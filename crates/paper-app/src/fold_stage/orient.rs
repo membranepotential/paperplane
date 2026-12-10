@@ -1,4 +1,4 @@
-//! Where the nose of a plane is and which way is up (decision D23).
+//! Where the nose of a plane is and which way is up (decision D27).
 //!
 //! A program must say both. For a plane the player folds, the screen finds
 //! them from the plane as its folds stand open, without its bends:

@@ -138,7 +138,7 @@ Sizes in points: 13 body, 11 secondary, 16 panel titles, 28 for the result of a 
 
 ## Folding by hand
 
-The main gesture follows what people do with real paper and what a user study found ([prior art](../research/09-prior-art.md)): take a point and put it onto another point. The rules behind the gestures are decision [D23](../folding/README.md#d23-what-the-fold-screen-decides-for-the-player).
+The main gesture follows what people do with real paper and what a user study found ([prior art](../research/09-prior-art.md)): take a point and put it onto another point. The rules behind the gestures are decision [D27](../folding/README.md#d27-what-the-fold-screen-decides-for-the-player).
 
 | Tool | Gesture | Fold line ([D7](../folding/README.md#d7-fold-lines-are-defined-by-landmarks)) |
 |---|---|---|
@@ -150,7 +150,7 @@ The main gesture follows what people do with real paper and what a user study fo
 Rules for all four:
 
 - **Snap.** The pointer snaps to a landmark within 12 points on screen (20 for touch). The snap target gets a `marker` dot. Landmarks are sheet corners, crease ends, crease crossings and edge midpoints.
-- **A point at a measure.** (Added 2026-12-10.) Where no landmark is near, "Point to point" and "Two points" take a point on the edge or crease right under the pointer, if the player sees that edge. A drag that starts elsewhere on the paper turns the view. The edge is drawn in `marker` yellow from the end the measure counts from, and the hint line says the distance: "75.0 mm along the yellow edge." The pointer takes whole millimetres and prefers steps of 5 mm and quarters and thirds of the edge. While the line waits, a card shows each measure with a slider and a number field; the player types a number to set it exactly. The card lies in the corner of the view where it hides none of the points.
+- **A point at a measure.** (Added 2026-12-10.) Where no landmark is near, "Point to point" and "Two points" take a point on the edge or crease right under the pointer, if the player sees that edge. Such a point is chosen by a click, or as the end of a drag that starts on a marked point. A drag that starts on an edge or elsewhere on the paper turns the view: a folded packet has edges all over, and turning the view must not catch on them. The edge is drawn in `marker` yellow from the end the measure counts from, and the hint line says the distance: "75.0 mm along the yellow edge." The pointer takes whole millimetres and prefers steps of 5 mm and quarters and thirds of the edge. While the line waits, a card shows each measure with a slider and a number field; the player types a number to set it exactly. The card lies in the corner of the view where it hides none of the points.
 - **Edges on each other.** Where several edges lie on each other, the pointer takes the shortest. A second press on the same edge takes the next one.
 - **A free line snaps square.** Within 4° of parallel or square to an edge, a crease or the mirror line it is made exactly so, and the hint line says "Square to an edge." Alt held keeps the line as drawn and keeps its ends from snapping to landmarks.
 - **Preview before commit.** While dragging, the fold line is drawn on the sheet in its dash pattern, and the flap that would move is shown as a ghost in its new place. The fold happens on release. Releasing off a target cancels.

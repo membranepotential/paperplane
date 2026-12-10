@@ -112,7 +112,10 @@ impl Player {
     /// types the measures. On success the line waits.
     fn draw_the_line(&mut self, picks: &Picks, first: &Crossing, second: &Crossing) -> Result<(), String> {
         let (from, to) = (self.press_for(picks, first), self.press_for(picks, second));
-        self.drag(from, to);
+        // Two clicks: a point on an edge is chosen by a click, and a drag
+        // that starts on an edge turns the view.
+        self.click_at(from);
+        self.click_at(to);
         // The card with the measures shows in the frame after it is laid out.
         self.app.advance(0.0);
         for wanted in [first, second] {

@@ -456,7 +456,7 @@ fn bending(
         Gesture::Dragging { grip, pointer } => reach.grip_at(BEND_TOOL, pointer, Some(&grip)),
         Gesture::Chosen(first) => hover.and_then(|at| reach.grip_at(BEND_TOOL, at, Some(&first))),
         Gesture::Idle | Gesture::Proposed { .. } => hover.and_then(|at| reach.grip_at(BEND_TOOL, at, None)),
-        Gesture::Lost => None,
+        Gesture::Lost | Gesture::Touched { .. } => None,
     };
     let mut scene = SceneContent::default();
     if !waits {

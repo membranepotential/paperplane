@@ -279,7 +279,8 @@ fn every_control_of_every_state_fits_a_finger_on_three_phones() {
         // A point at a measure, with the card to type it.
         player.tool(FoldTool::TwoPoints);
         player.kind(Kind::Crease);
-        player.drag(player.at(0.0, 0.05), player.at(W, 0.05));
+        player.click_at(player.at(0.0, 0.05));
+        player.click_at(player.at(W, 0.05));
         player.app.advance(0.0);
         assert!(player.app.control("measure-0-number").is_some(), "{size:?}: {:?}", player.action());
         check(&player, "a line through measured points");

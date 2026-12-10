@@ -399,6 +399,19 @@ fn frame_times_of_a_sheet_with_sixty_creases_and_of_the_champ() {
         }
         println!("{name}, dragging: {:.2} ms per frame", start.elapsed().as_secs_f64() * 1000.0 / 30.0);
         player.up(to);
+        player.key(Key::Escape);
+        // A change of the step shown: the press on a row, with the frames
+        // that take it, and what it asks of the engine. Each step is new
+        // to the screen once.
+        // Only the rows that show in the list can be pressed.
+        let rows: Vec<String> =
+            player.state().insight.entries.iter().map(|entry| format!("fold-step-{}", entry.steps.end)).collect();
+        for row in rows.iter().filter(|row| player.app.control(row).is_some()).take(4).cloned().collect::<Vec<_>>() {
+            let (start, asked) = (Instant::now(), probe::calls());
+            player.push(&row);
+            let (took, asked) = (start.elapsed().as_secs_f64() * 1000.0, probe::calls() - asked);
+            println!("{name}, to the step of row {row}: {took:.2} ms, {asked} questions to the engine");
+        }
     }
 }
 
@@ -490,7 +503,10 @@ fn folds_that_stay_shut_say_so_and_the_balance_is_drawn() {
     player.push("step-shape");
     assert!(player.app.shows_text(&text::stay_shut(&[2, 3])), "{:?}", player.app.texts());
     assert!(!player.app.texts().iter().any(|shown| shown.text.contains("once the flight model")));
-    assert!(player.app.shows_text("Balanced: should glide"), "{:?}", player.app.texts());
+    // The verdict is the flight model's, in the words of the Throw step.
+    let balance = player.state().insight.balance.expect("the dart flies");
+    let verdict = crate::throw_stage::text::verdict(balance.verdict());
+    assert!(player.app.shows_text(verdict), "{verdict}: {:?}", player.app.texts());
 }
 
 /// The narrow tool row keeps no list open in a window made wide.
@@ -517,7 +533,8 @@ fn a_point_at_a_typed_measure_along_an_edge_gives_the_line_of_the_preset() {
     player.tool(FoldTool::TwoPoints);
     player.kind(Kind::Crease);
     let before = player.packet().clone();
-    player.drag(player.at_place(DVec2::new(0.0, 0.13)), player.at_place(DVec2::new(W, 0.13)));
+    player.click_at(player.at_place(DVec2::new(0.0, 0.13)));
+    player.click_at(player.at_place(DVec2::new(W, 0.13)));
     // The card with the measures shows in the frame after it is laid out.
     player.app.advance(0.0);
     assert!(player.app.control("measure-0-number").is_some(), "{:?} {:?}", player.action(), player.app.texts());

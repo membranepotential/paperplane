@@ -256,10 +256,7 @@ fn draw(
     let mirror = state.mirror.then_some(plane.program().mirror);
     let ask = |draft: Draft, flaps: FlapPick| Ask { packet, picks: &picks, draft, kind, mirror, flaps, side };
     let chosen = gesture.draft(tool, &reach);
-    let waiting = match gesture {
-        Gesture::Proposed { draft, flaps } => Some(Waiting { draft, flaps }),
-        _ => None,
-    };
+    let waiting = gesture.waiting().map(|(draft, flaps)| Waiting { draft, flaps });
     // The engine is asked once about a line: the answer is kept while the
     // line, the flaps, the kind and "Mirror" stay as they are.
     let proposal: Option<Proposal> = chosen.map(|(draft, flaps)| {
@@ -301,7 +298,7 @@ fn draw(
         Gesture::Dragging { grip, pointer } => reach.grip_at(tool, pointer, Some(&grip)),
         Gesture::Chosen(first) => hover.and_then(|at| reach.grip_at(tool, at, Some(&first))),
         Gesture::Idle | Gesture::Proposed { .. } => hover.and_then(|at| reach.grip_at(tool, at, None)),
-        Gesture::Lost => None,
+        Gesture::Lost | Gesture::Touched { .. } => None,
     };
     let (hint, tone) = hint(state, plane, &picks, gesture, aimed, proposal.as_ref(), shown, metrics.touch);
     widgets::hint_line(ui, frame.areas.hint, &hint, tone);

@@ -46,10 +46,33 @@ pub fn layers(flat: &PlaneGeometry) -> u32 {
     flat.panels().iter().map(|panel| panel.stack_rank() + 1).max().unwrap_or(1)
 }
 
+/// Where the drawn pile of a flat packet begins and ends, in metres above
+/// the origin of its pose.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct DrawnPile {
+    bottom: f64,
+    top: f64,
+}
+
+/// The heights of the pile as the renderer draws it: `layers` layers,
+/// `exaggeration` times as thick as they are.
+///
+/// This is the one place of the fold screen that knows them. It assumes
+/// that the drawn pile stands on its lowest layer, at the origin of the
+/// pose. The renderer does not do that yet (it spreads the pile from the
+/// height of the origin, while the engine centres the layer heights on the
+/// middle of the packet, so part of a thick packet is drawn under the mat
+/// and the marks float above the paper). `paper-render` is getting a
+/// function that says where the bottom and the top of the drawn pile are
+/// (workstream G3): once it is there, this function returns its answer.
+fn drawn_pile(packet: &Packet, layers: u32, exaggeration: f64) -> DrawnPile {
+    DrawnPile { bottom: 0.0, top: f64::from(layers) * packet.paper().thickness.metres() * exaggeration }
+}
+
 /// The mapping between packet coordinates and the world, for one packet.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bench {
-    /// Where `middle` lies, at the height of the underside of the packet.
+    /// Where `middle` lies: the origin of the pose of the packet.
     origin: DVec3,
     /// The point of the packet that lies on the spot, in packet coordinates.
     middle: DVec2,
@@ -61,14 +84,14 @@ pub struct Bench {
 
 impl Bench {
     /// A packet of `layers` layers lying on `spot`, drawn `exaggeration`
-    /// times as thick as it is. The renderer keeps the lowest layer of a
-    /// flat packet in place and lets the pile grow upward from it.
+    /// times as thick as it is. The bottom of the drawn pile lies just
+    /// above the work surface, and the lines and marks just above its top.
     pub fn new(spot: DVec3, packet: &Packet, layers: u32, exaggeration: f64) -> Bench {
-        let pile = f64::from(layers) * packet.paper().thickness.metres() * exaggeration;
+        let pile = drawn_pile(packet, layers, exaggeration);
         Bench {
-            origin: spot + DVec3::Y * CLEARANCE,
+            origin: spot + DVec3::Y * (CLEARANCE - pile.bottom),
             middle: middle(packet),
-            top: pile + CLEARANCE,
+            top: pile.top + CLEARANCE,
             side: ViewFrom::Above,
         }
     }

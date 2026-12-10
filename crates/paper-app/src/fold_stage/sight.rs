@@ -126,8 +126,7 @@ impl Sight {
             line_shown: last
                 .filter(|entry| entry.steps.len() == 1)
                 .and_then(|entry| line_on_paper(plane, entry.steps.start)),
-            turns: last
-                .is_some_and(|entry| settle::edited(plane.program(), &Edit::Turn(entry.steps.clone())).is_some()),
+            turns: last.is_some_and(|entry| settle::can_be_made(plane.program(), &Edit::Turn(entry.steps.clone()))),
             proposal: Memo::default(),
             hovered: Memo::default(),
             choices: Memo::default(),
