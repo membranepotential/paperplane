@@ -163,7 +163,7 @@ flowchart LR
 | bank $\phi$ | the right wing is down |
 | heading of a throw | to the thrower's right |
 
-The world frame is an inertial frame. The hall has no wind: the code has no term for moving air (`Simulation::flow` in `sim.rs`).
+The world frame is an inertial frame. The hall has no wind: the code has no term for moving air (`Simulation::flow` in `sim/mod.rs`).
 
 **Units.** The flight crate computes in SI units with 64-bit floats. Angles are radians inside; `ThrowParams` and the reports state which fields are degrees.
 
@@ -267,7 +267,7 @@ On a lifting sheet each strip is cut into 4 panels along the chord (`PANELS_ALON
 
 **What it computes and why.** Every force formula starts from the velocity of the air relative to the paper at the strip. This step gets it from the motion of the body.
 
-**Mathematics.** The simulation turns the velocity of the centre of mass into body axes and takes its negative (`Simulation::flow` in `sim.rs`):
+**Mathematics.** The simulation turns the velocity of the centre of mass into body axes and takes its negative (`Simulation::flow` in `sim/mod.rs`):
 
 $$\mathbf{U} = -\,\mathbf{q}^{-1}\,\mathbf{v}\,\mathbf{q} \tag{5}$$
 
@@ -307,7 +307,7 @@ In a glide only the lattice for air from the nose is in use. Between 30° and 60
 
 **Assumptions and limits.** The weights follow the velocity of the centre of mass. A plane that spins fast while its centre of mass hardly moves meets the air from different sides at different places, and the model still uses one blend ([Six lattices](README.md#six-lattices), known limit). The air is still: no wind, no gusts, no wake of the thrower.
 
-**Code and tests.** `Simulation::flow` (`sim.rs`), `strip_load` and `lattice_weights` (`aero.rs`). Test: `the_air_force_changes_continuously_with_the_direction_of_the_flow` (`tests/robustness.rs`). Decision record: [The air at a strip](README.md#the-air-at-a-strip).
+**Code and tests.** `Simulation::flow` (`sim/mod.rs`), `strip_load` and `lattice_weights` (`aero.rs`). Test: `the_air_force_changes_continuously_with_the_direction_of_the_flow` (`tests/robustness.rs`). Decision record: [The air at a strip](README.md#the-air-at-a-strip).
 
 **The classic dart** in its glide: $V$ = 6.95 m/s, $\bar{q}$ = 29.6 Pa. The Reynolds number is 3.1·10⁴ on the tip strip (chord 65 mm) and 1.3·10⁵ on the root strip (chord 282 mm).
 
@@ -568,7 +568,7 @@ Only the inertial part of the added mass enters the equations of motion (formula
 
 **Assumptions and limits.** The two table values 0.58 and 0.76 behind the exponent 1.27 are quoted from memory in the code and are **unverified** ([note 06](../research/06-aerodynamic-data.md#added-mass)). The sum runs surface by surface, so it steps when a bend cuts a wing in two: by 0.5 % (classic dart) to 12 % (The Stable) in the largest force entry (`added_mass.rs`, module comment; ignored test `added_mass_at_a_bend` in `tests/trim.rs`). Stacked sheets that are not one surface each get their own added mass.
 
-**Code and tests.** `added_mass.rs`; `strip_load` in `aero.rs`; `Simulation::rate` in `sim.rs`. Tests: `a_rectangle_damps_its_roll_as_polhamus_says` and `a_fin_behind_the_centre_of_mass_turns_the_nose_into_the_wind_and_damps_the_yaw` (`tests/derivatives.rs`), `a_tumbling_plate_sinks_as_slowly_as_measured` (`tests/validation.rs`), `a_folded_sheet_that_spins_about_its_normal_gains_no_energy` (`tests/robustness.rs`).
+**Code and tests.** `added_mass.rs`; `strip_load` in `aero.rs`; `Simulation::rate` in `sim/mod.rs`. Tests: `a_rectangle_damps_its_roll_as_polhamus_says` and `a_fin_behind_the_centre_of_mass_turns_the_nose_into_the_wind_and_damps_the_yaw` (`tests/derivatives.rs`), `a_tumbling_plate_sinks_as_slowly_as_measured` (`tests/validation.rs`), `a_folded_sheet_that_spins_about_its_normal_gains_no_energy` (`tests/robustness.rs`).
 
 **The classic dart.** The largest entries of $\rho\,\mathbf{M}_a$ at $\rho$ = 1.225 kg/m³:
 
@@ -586,7 +586,7 @@ Only the inertial part of the added mass enters the equations of motion (formula
 
 ### Forces and moments
 
-`Simulation::rate` in `sim.rs` sums the loads of all strips of the active lattices, weighted by (9), into one force $\mathbf{F}$ and one torque $\boldsymbol{\tau}$ about the centre of mass, both in body axes. Gravity in body axes is $\mathbf{g}_b = \mathbf{q}^{-1} (0, -g, 0)\, \mathbf{q}$. Newton's and Euler's equations in the turning body frame, with the added mass on the left:
+`Simulation::rate` in `sim/mod.rs` sums the loads of all strips of the active lattices, weighted by (9), into one force $\mathbf{F}$ and one torque $\boldsymbol{\tau}$ about the centre of mass, both in body axes. Gravity in body axes is $\mathbf{g}_b = \mathbf{q}^{-1} (0, -g, 0)\, \mathbf{q}$. Newton's and Euler's equations in the turning body frame, with the added mass on the left:
 
 $$\left( \begin{pmatrix} m\,\mathbf{1} & \mathbf{0} \\ \mathbf{0} & \mathbf{I} \end{pmatrix} + \rho\,\mathbf{M}_a \right) \begin{pmatrix} \dot{\mathbf{v}}_b \\ \dot{\boldsymbol{\omega}} \end{pmatrix} = \begin{pmatrix} \mathbf{F} + m\,\mathbf{g}_b - \boldsymbol{\omega} \times m\,\mathbf{v}_b \\ \boldsymbol{\tau} - \boldsymbol{\omega} \times \mathbf{I}\,\boldsymbol{\omega} \end{pmatrix} \tag{31}$$
 
@@ -614,7 +614,7 @@ The guard is a safety net, not physics. In the corpus of test flights it acts in
 
 ### The throw
 
-`ThrowParams` (`lib.rs`) describes the release; `ThrowParams::release` (`sim.rs`) turns it into the first state.
+`ThrowParams` (`throw.rs`) describes the release; `ThrowParams::release` turns it into the first state.
 
 ![The parameters of a throw in the world frame](figures/throw.svg)
 
@@ -651,7 +651,7 @@ The size of these errors is the project's choice; no measurement of the release 
 
 ### Landing and wall contact
 
-The hall is a box (`Hall` in `lib.rs`: 120 m long, 30 m wide, 15 m high by default; the thrower stands 2 m from the back wall). `first_contact` in `sim.rs` checks after each step whether a corner of the plane has passed a side of the box:
+The hall is a box (`Hall` in `lib.rs`: 120 m long, 30 m wide, 15 m high by default; the thrower stands 2 m from the back wall). `first_contact` in `sim/hall.rs` checks after each step whether a corner of the plane has passed a side of the box:
 
 1. If the centre of mass is farther from every side than the plane's reach (the distance of its farthest corner), nothing can touch.
 2. Otherwise every corner moves on a straight line from its place before the step to its place after it. A corner that lies inside before the step and outside after it touches the side at the fraction (distance before) / (distance before + distance after) of the step.
@@ -661,7 +661,7 @@ There is no bounce and no slide: the first contact is the end.
 
 **Assumptions and limits.** One rigid body: the paper does not flex during the flight ([section 10](#10-the-stiffness-check-and-folding-up-in-the-air) only checks whether it would). The hall is empty and its air is still. Contact is tested at the corners of the panels, which is exact for flat sides.
 
-**Code and tests.** `sim.rs` (`Simulation::rate`, `rk4_step`, `first_contact`, `ThrowParams::release`, `check_input`, `check_start`), `aero.rs` (`EnergyGuard`). Tests in `tests/validation.rs`: `without_air_the_centre_of_mass_flies_an_exact_parabola`, `a_symmetric_plane_thrown_symmetrically_stays_in_the_vertical_plane`, `without_wind_the_mechanical_energy_never_increases`; in `tests/robustness.rs`: `every_test_plane_flies_with_finite_numbers_and_without_gaining_energy`, `the_dart_flies_much_faster_than_real_time`; in `tests/frame.rs`: `a_dart_whose_frame_is_written_as_turned_flies_like_the_preset`.
+**Code and tests.** `sim/` (`Simulation::rate` in `mod.rs`, `rk4_step` in `integrator.rs`, `first_contact` and `check_start` in `hall.rs`, `check_input` in `input.rs`), `throw.rs` (`ThrowParams::release`), `aero.rs` (`EnergyGuard`). Tests in `tests/validation.rs`: `without_air_the_centre_of_mass_flies_an_exact_parabola`, `a_symmetric_plane_thrown_symmetrically_stays_in_the_vertical_plane`, `without_wind_the_mechanical_energy_never_increases`; in `tests/robustness.rs`: `every_test_plane_flies_with_finite_numbers_and_without_gaining_energy`, `the_dart_flies_much_faster_than_real_time`; in `tests/frame.rs`: `a_dart_whose_frame_is_written_as_turned_flies_like_the_preset`.
 
 **The classic dart.** Three throws from 1.8 m with a pitch offset of 5°:
 
@@ -743,11 +743,11 @@ $$\varphi_{hinge} = \frac{M_{fold}}{k_c\,L_c} \tag{38}$$
 
 The turn of a member is linear in the loads, so `Structure::new` computes the answer of every member to each load number of each surface once per plane, and a check during the flight (`Structure::assess`) only multiplies. All air loads grow with $V^2$, and so does the turn. `report` therefore computes the loads at 10 m/s once and scales: a member with the turn $\varphi_{10}$ at 10 m/s reaches the limit at $V = 10\,\text{m/s} \cdot \sqrt{\varphi_{max}/\varphi_{10}}$. The report states this speed for the loose bound (`holds_below`) and for the glued bound (`folds_above`), and the matching load factors, the air force over the weight.
 
-**During the flight** (`CheckedFlight` in `sim.rs`). The check runs at release and then every 10 steps, which is every 5 ms (`STIFFNESS_CHECK_STEPS`). A member that is in the state `FoldsUp` at every check for 0.04 s (`FOLD_TIME`) ends the flight with `Ending::FoldedUp`, which records the time, the place, the member and the load factor. A shorter stretch only adds a `Strain` event to the report: a peak load that passes faster than the paper can move does not fold the plane.
+**During the flight** (`CheckedFlight` in `sim/checked.rs`). The check runs at release and then every 10 steps, which is every 5 ms (`STIFFNESS_CHECK_STEPS`). A member that is in the state `FoldsUp` at every check for 0.04 s (`FOLD_TIME`) ends the flight with `Ending::FoldedUp`, which records the time, the place, the member and the load factor. A shorter stretch only adds a `Strain` event to the report: a peak load that passes faster than the paper can move does not fold the plane.
 
 **Assumptions and limits.** The check is linear and static: small deflections, no buckling, no flutter, no change of the air load by the deflection. The truth lies between the loose and the glued bound, and the two can be far apart for thick stacks. The crease stiffness is one number for all creases, fresh or worn. The fold limit and the fold time are the project's choices. No published study of the structure of paper planes was found to compare with ([note 07](../research/07-paper-structure.md#paper-airplanes-specifically)).
 
-**Code and tests.** `structure/mod.rs` (`StiffnessParams`, `report`), `structure/parts.rs`, `structure/section.rs`, `structure/response.rs`, `CheckedFlight` in `sim.rs`. Tests in `tests/structure.rs`: `gravity_alone_bends_nothing`, `a_flat_sheet_keeps_its_shape_under_a_linear_pressure`, `cutting_panels_into_smaller_ones_changes_nothing`, `every_preset_holds_in_its_own_glide_with_a_margin`; in `tests/fold_up.rs`: `a_plane_that_holds_flies_exactly_as_a_stiff_one`, `a_load_that_passes_sooner_than_the_fold_time_strains_the_plane_and_does_not_end_the_flight`, `a_plane_that_folds_up_for_the_fold_time_ends_its_flight_there`.
+**Code and tests.** `structure/mod.rs` (`StiffnessParams`, `report`), `structure/parts.rs`, `structure/section.rs`, `structure/response.rs`, `CheckedFlight` in `sim/checked.rs`. Tests in `tests/structure.rs`: `gravity_alone_bends_nothing`, `a_flat_sheet_keeps_its_shape_under_a_linear_pressure`, `cutting_panels_into_smaller_ones_changes_nothing`, `every_preset_holds_in_its_own_glide_with_a_margin`; in `tests/fold_up.rs`: `a_plane_that_holds_flies_exactly_as_a_stiff_one`, `a_load_that_passes_sooner_than_the_fold_time_strains_the_plane_and_does_not_end_the_flight`, `a_plane_that_folds_up_for_the_fold_time_ends_its_flight_there`.
 
 **The classic dart.** In its glide the wing parts sag by 2.1 mm at the tip and turn by 2.4° with loose layers and by 1.5° with glued ones; 1.4° of either is the turn of the crease. The wings are the member that limits the plane: they hold below 24.3 m/s (12 times the weight) and fold up above 31.3 m/s (20 times the weight). In flights the first `Strain` event appears at a throw of 29.5 m/s, and the dart never folds up below 40 m/s ([D21](README.md#d21-folded-up-in-the-air), table).
 
@@ -1077,7 +1077,7 @@ Every number that the model does not derive from the geometry, in one place. "Ch
 | `STRIPS` | 24 | strips per surface and direction | numerical |
 | `BLEND_EXPONENT` | 1.27 | formula (29) | fitted to 0.58 and 0.76 for plates of 1:1 and 2:1, values quoted from memory: **unverified** |
 
-**Time stepping and the throw** (`lib.rs`, `sim.rs`)
+**Time stepping and the throw** (`lib.rs`, `throw.rs`, `sim/`)
 
 | Name in code | Value | Unit | Meaning | Source |
 |---|---|---|---|---|
@@ -1087,7 +1087,7 @@ Every number that the model does not derive from the geometry, in one place. "Ch
 | `ThrowParams::default` | 5 m/s, pitch offset 5°, height 1.8 m | | default throw | [note 08](../research/08-planes-and-throws.md#throw-parameter-ranges-and-defaults) |
 | `Hall::default` | 120 × 30 × 15, throw line 2 | m | the hall | choice |
 
-**Stiffness** (`StiffnessParams::default`, `structure/`, `sim.rs`)
+**Stiffness** (`StiffnessParams::default`, `structure/`, `sim/checked.rs`)
 
 | Symbol | Name in code | Value | Unit | Source |
 |---|---|---|---|---|

@@ -8,18 +8,19 @@ The crate is pure: no I/O, no clock, no randomness. The same input gives the sam
 
 | Module | Content |
 | --- | --- |
-| crate root | The input types `ThrowParams`, `Hall`, `Environment`, `AeroParams`, the state `RigidState`, and the step length `PHYSICS_DT` |
+| crate root | The input types `Hall`, `Environment`, `AeroParams`, the state `RigidState`, and the step length `PHYSICS_DT` |
+| `throw` | `ThrowParams` and `ThrowParams::release`, the state at the moment of release |
 | `model` | `FlightModel`: mass, centre of mass and inertia of the paper, its aerodynamic surfaces, the vortex lattices, the added mass, and the corners that can touch the hall |
 | `surface` | Groups panels that lie on each other into aerodynamic surfaces and cuts lines across them |
 | `lattice` | One vortex lattice for one direction of the air: strips, horseshoe vortices, the solve, and the table that turns a motion into the attached force on a strip |
 | `aero` | The force model: blends the six lattices, and adds attached flow, separated flow and friction on every strip. Defines `SurfaceLoad` |
 | `added_mass` | The 6×6 added mass of the plane, and the small linear algebra for 6×6 matrices |
-| `sim` | The throw, the input checks, the Runge–Kutta step, the landing, and the flight with the stiffness check. Defines `Simulation`, `CheckedFlight`, `simulate`, `simulate_with_structure`, `Trajectory`, `Ending`, `Landing`, `FoldUp`, `Strain` and the errors |
+| `sim` | A flight in progress: `Simulation` (stiff, flexible or watched), `Ending`, `GuardActivity`. Its files: `input` (the limits, `Quantity`, `SimulationError`), `hall` (`Obstacle`, `Landing`, the first contact), `integrator` (the Runge–Kutta step), `fold_up` (`FOLD_TIME`, `FoldUp`, `Strain`), `checked` (`CheckedFlight`, the flight with the stiffness check), `record` (`Trajectory`, `simulate`, `simulate_with_structure`) |
 | `handling` | What the force model says about a plane before it is thrown: `Handling` with `Balance`, `Trim`, `Glide`, `SpeedRange` and `YawStability` (decision D20) |
 | `report` | What happened in a flight: `FlightReport` with `FlightClass`, `FlightEvent`, `FlightNumbers` and `Tip` (decision D20) |
 | `structure` | The stiffness check, see [Stiffness check](#stiffness-check) |
 
-`model`, `aero`, `sim`, `handling` and `report` re-export their public items from the crate root; `structure` is a public module.
+`model`, `aero`, `throw`, `sim`, `handling` and `report` re-export their public items from the crate root; `structure` is a public module.
 
 How data flows:
 

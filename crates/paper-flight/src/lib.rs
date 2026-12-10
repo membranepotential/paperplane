@@ -11,6 +11,7 @@ mod report;
 mod sim;
 pub mod structure;
 mod surface;
+mod throw;
 
 pub use aero::SurfaceLoad;
 pub use handling::{Balance, BalanceVerdict, BankAfterError, Glide, Handling, SpeedRange, Trim, YawStability};
@@ -21,49 +22,12 @@ pub use sim::{
     CheckedFlight, Ending, FOLD_TIME, FoldUp, GuardActivity, Landing, MAX_FLIGHT_TIME, MAX_THROW_SPEED, MAX_THROW_SPIN,
     Obstacle, Quantity, Simulation, SimulationError, Strain, Trajectory, simulate, simulate_with_structure,
 };
+pub use throw::ThrowParams;
 
 use paper_geom::{Angle, DQuat, DVec3};
 
 /// Length of one physics step in seconds (decision D12).
 pub const PHYSICS_DT: f64 = 0.0005;
-
-/// How the plane is thrown.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
-pub struct ThrowParams {
-    /// Speed at release in m/s.
-    pub speed: f64,
-    /// Horizontal direction of the throw: 0 along the hall (`+X`), positive
-    /// toward the right (`+Z`). The velocity and the plane turn together.
-    pub heading: Angle,
-    /// Angle of the velocity above the horizon.
-    pub elevation: Angle,
-    /// Angle of the nose above the velocity: the angle of attack at release.
-    pub pitch_offset: Angle,
-    /// Roll to the right at release.
-    pub bank: Angle,
-    /// Angle of the nose to the right of the velocity at release.
-    pub yaw_offset: Angle,
-    /// Angular velocity at release, body frame, rad/s.
-    pub spin: DVec3,
-    /// Height of the centre of mass above the floor at release, in metres.
-    pub release_height: f64,
-}
-
-impl Default for ThrowParams {
-    /// A gentle, level throw at walking pace with a little angle of attack.
-    fn default() -> Self {
-        ThrowParams {
-            speed: 5.0,
-            heading: Angle::ZERO,
-            elevation: Angle::ZERO,
-            pitch_offset: Angle::from_degrees(5.0),
-            bank: Angle::ZERO,
-            yaw_offset: Angle::ZERO,
-            spin: DVec3::ZERO,
-            release_height: 1.8,
-        }
-    }
-}
 
 /// The hall. The thrower stands on the throw line at `X = 0`, in the middle of
 /// the width.
