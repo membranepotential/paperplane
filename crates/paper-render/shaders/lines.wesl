@@ -7,8 +7,7 @@
 // and the vignette of the present pass.
 
 import package::constants::CAMERA_NEAR;
-import package::display::{pbr_neutral_inverse, vignette};
-import package::frame::frame;
+import package::frame::{frame, overlay_colour};
 
 struct LineIn {
     @location(0) from_width: vec4<f32>,
@@ -89,7 +88,5 @@ fn fs_main(in: LineOut) -> @location(0) vec4<f32> {
     let nearest = vec2<f32>(clamp(local.x, 0.0, in.size.x), 0.0);
     let distance = length(local - nearest);
     let coverage = clamp(in.size.y + 0.5 - distance, 0.0, 1.0);
-    let uv = in.clip.xy * frame.viewport.zw;
-    let colour = pbr_neutral_inverse(in.colour.rgb) / vignette(uv);
-    return vec4<f32>(colour, in.colour.a * coverage);
+    return vec4<f32>(overlay_colour(in.colour.rgb, in.clip.xy), in.colour.a * coverage);
 }

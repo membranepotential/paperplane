@@ -310,3 +310,31 @@ fn targets_are_kept_by_bytes_and_a_window_keeps_one_size() {
     assert!(kept.len() >= 3 && kept.len() < 6, "{kept:?}");
     assert_eq!(gpu.take_error(), None);
 }
+
+/// The window in the far wall is cut out of the wall, so the two never
+/// fight for depth: seen through a narrow lens from the other end, no
+/// pixel inside the window shows the wall's green paint.
+#[test]
+fn the_far_window_shows_whole_through_a_narrow_lens() {
+    let Some(gpu) = headless_gpu() else { return };
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    // As large as a desktop window: the fight shows in single pixels.
+    const SIZE: [u32; 2] = [1280, 720];
+    // From the near end of the hall, 120 m from the window.
+    let eye = DVec3::new(-8.5, 1.7, 0.0);
+    let camera = Camera { eye, target: DVec3::new(111.0, 7.2, 0.0), fov_y: Angle::from_degrees(12.0) };
+    let image =
+        renderer.render_to_image(&gpu, &Scene { camera, plane: None, overlay: &[] }, SIZE).expect("readback works");
+    keep(&image, "fix-test-far-window.png");
+    // Well inside the window, which fills the middle of the picture.
+    let inside = (240..480).flat_map(|y| (420..860).map(move |x| [x, y]));
+    let (mut panes, mut wall) = (0, 0);
+    for at in inside {
+        let [r, g, b] = rgb(&image, at).map(i32::from);
+        // The panes are a little blue, the wall is a little green.
+        panes += i32::from(b > g + 2 && g >= r);
+        wall += i32::from(g > b + 6);
+    }
+    assert!(panes > 60_000, "the window is not where the test looks: {panes} pixels of glass");
+    assert_eq!(wall, 0, "pixels inside the far window show the wall");
+}

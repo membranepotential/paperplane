@@ -38,9 +38,3 @@ fn fbm(p: vec2<f32>) -> f32 {
 fn detail_fade(period: f32, footprint: f32) -> f32 {
     return 1.0 - smoothstep(0.5, 2.0, footprint / period);
 }
-
-// A different value in 0..1 for neighbouring pixels, to rotate sample
-// patterns so that their steps turn into fine noise.
-fn pixel_noise(pixel: vec2<f32>) -> f32 {
-    return fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
-}

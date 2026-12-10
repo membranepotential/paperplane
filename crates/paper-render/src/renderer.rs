@@ -28,16 +28,28 @@ pub(crate) const HALL_SHADOW_HEIGHT: u32 = 1024;
 /// The plane's shadow map: a square below the hall's, at the left. The map
 /// is fitted to the plane, so a 30 cm plane gets texels of about 0.4 mm.
 pub(crate) const PLANE_SHADOW_SIZE: u32 = 1024;
-/// Margin around the plane in its shadow map, in metres: wider than the
-/// widest blur of the plane's shadow, so the blur reads empty texels at the
-/// border and a receiver outside the map has no shadow to miss.
-const PLANE_SHADOW_MARGIN: f64 = 0.06;
-/// Depth of the plane shadow map's box along the light, in metres, centred
-/// on the plane. Deep enough to reach the floor from a plane near the roof.
+/// The plane's shadow map is drawn this many times, each level with
+/// [`PLANE_SHADOW_LEVEL_STEP`] times larger texels than the one before, side
+/// by side in the atlas (see [`plane_shadow_level`]). A wide penumbra reads
+/// a coarse level with the same few comparisons a narrow one reads a fine
+/// level with: soft without noise.
+pub(crate) const PLANE_SHADOW_LEVELS: u32 = 3;
+pub(crate) const PLANE_SHADOW_LEVEL_STEP: u32 = 4;
+/// Half the side of the plane's shadow map over the radius of the plane:
+/// room for the widest blur at the coarsest level and for the snap of the
+/// map to its texels, so the blur reads empty texels at the border and a
+/// receiver outside the map has no shadow to miss.
+const PLANE_SHADOW_MARGIN: f64 = 1.25;
+/// Depth of the plane shadow map's box along the light, in metres. Deep
+/// enough to reach the floor from a plane under the ridge.
 pub(crate) const SHADOW_DEPTH: f64 = 40.0;
-/// Width of the penumbra per metre between caster and receiver: about the
-/// angle the skylights fill, seen from the floor.
-pub(crate) const SHADOW_SOFTNESS: f64 = 0.035;
+/// The depth in the plane's shadow map at which the middle of the plane
+/// lies: near the light's end of the box, because all that receives the
+/// plane's shadow lies behind the plane.
+pub(crate) const SHADOW_FOCUS: f64 = 0.1;
+/// Width of the plane's penumbra per metre between plane and receiver: tight
+/// on the paper and under a plane that lies, soft under one in flight.
+pub(crate) const SHADOW_SOFTNESS: f64 = 0.018;
 const SCENE_SAMPLES: u32 = 4;
 /// The panels whose motions fit the frame uniform, from which the vertex
 /// shader reads them: 256 motions of 48 bytes and the frame stay below the
@@ -194,12 +206,12 @@ impl FrameUniform {
             Some(bounds) => bounds.in_world(&plane_model),
             None => (scene.camera.target, DVec3::ZERO),
         };
-        let half_extent = half.length() + PLANE_SHADOW_MARGIN;
+        let (focus, half_extent) = plane_shadow_box(centre, bounds.map_or(0.0, Bounds::radius));
         let matrix = |m: DMat4| m.as_mat4().to_cols_array_2d();
         let vector = |v: DVec3| v.as_vec3().extend(0.0).to_array();
         FrameUniform {
             view_proj: matrix(scene.camera.view_projection_in(view_rect, width / height)),
-            light_view_proj: matrix(light_view_projection(centre, half_extent)),
+            light_view_proj: matrix(light_view_projection(focus, half_extent)),
             plane_model: matrix(plane_model),
             camera_position: vector(scene.camera.eye),
             sun_direction: vector(sun_direction()),
@@ -221,7 +233,10 @@ impl FrameUniform {
             ghost_model: matrix(ghost.map_or(DMat4::IDENTITY, |ghost| model(ghost.pose))),
             ghost_fill: ghost.map_or([0.0; 4], |ghost| ghost.fill),
             ghost_outline: ghost.map_or([0.0; 4], |ghost| ghost.outline),
-            quality: quality.uniform(),
+            quality: {
+                let [plane, hall] = quality.uniform();
+                [plane, hall, if renderer.scene_colour == SceneColour::Display { 1.0 } else { 0.0 }, 0.0]
+            },
         }
     }
 }
@@ -239,6 +254,11 @@ impl Bounds {
         Some(points.fold(Bounds { min: first, max: first }, |b, p| Bounds { min: b.min.min(p), max: b.max.max(p) }))
     }
 
+    /// The radius of the ball around the box, whatever its pose.
+    fn radius(self) -> f64 {
+        (self.max - self.min).length() / 2.0
+    }
+
     /// The middle and the half size of the axis-aligned box around this box
     /// placed by `model`.
     fn in_world(self, model: &DMat4) -> (DVec3, DVec3) {
@@ -253,14 +273,43 @@ impl Bounds {
 
 /// World to the plane shadow map's clip space: an orthographic box of half
 /// side `half_extent` around `focus`, looking along the light. `focus` lands
-/// at depth 0.5.
+/// at depth [`SHADOW_FOCUS`].
 fn light_view_projection(focus: DVec3, half_extent: f64) -> DMat4 {
     let sun = sun_direction();
-    let eye = focus + sun * SHADOW_DEPTH / 2.0;
+    let eye = focus + sun * SHADOW_DEPTH * SHADOW_FOCUS;
     // The light never shines along X, so X serves as "up".
     let view = look_at_mat4(eye, focus, DVec3::X);
     let e = half_extent;
     directx::orthographic(-e, e, -e, e, 0.0, SHADOW_DEPTH) * view
+}
+
+/// The focus and the half side of the plane's shadow map for a plane in a
+/// ball of `radius` around `centre`.
+///
+/// The side takes one of a few sizes per doubling, and the focus lies on a
+/// grid of the coarsest level's texels across the light. A plane that moves
+/// or turns a little then keeps its texels where they are in the world, and
+/// the edge of its shadow does not crawl.
+fn plane_shadow_box(centre: DVec3, radius: f64) -> (DVec3, f64) {
+    const SIZES_PER_DOUBLING: f64 = 8.0;
+    let wanted = (radius * PLANE_SHADOW_MARGIN).max(1e-3);
+    let step = 2.0_f64.powf(wanted.log2().floor()) / SIZES_PER_DOUBLING;
+    let half_extent = (wanted / step).ceil() * step;
+    let (_, coarsest) = plane_shadow_level(PLANE_SHADOW_LEVELS - 1);
+    let texel = 2.0 * half_extent / f64::from(coarsest);
+    // The two directions across the light, as the map's view has them.
+    let view = look_at_mat4(sun_direction(), DVec3::ZERO, DVec3::X);
+    let across = [view.row(0).truncate(), view.row(1).truncate()];
+    let off_grid: DVec3 = across.iter().map(|axis| axis * (centre.dot(*axis).rem_euclid(texel) - texel / 2.0)).sum();
+    (centre - off_grid, half_extent)
+}
+
+/// Where level `level` of the plane's shadow map lies in the atlas: the x of
+/// its left edge and its side, in texels. Every level starts at the row
+/// [`HALL_SHADOW_HEIGHT`]. `light.wesl` has the same rule.
+pub(crate) fn plane_shadow_level(level: u32) -> (u32, u32) {
+    let side = |level: u32| PLANE_SHADOW_SIZE / PLANE_SHADOW_LEVEL_STEP.pow(level);
+    ((0..level).map(side).sum(), side(level))
 }
 
 /// The hall's shadow map: drawn once, as only the fixed parts of the hall
@@ -564,7 +613,7 @@ struct Pipelines {
 /// pipelines, the hall mesh, the cached paper mesh and the render targets.
 pub struct Renderer {
     output_format: wgpu::TextureFormat,
-    hdr_format: wgpu::TextureFormat,
+    scene_colour: SceneColour,
     /// The samples per pixel the GPU can give the scene.
     max_samples: u32,
     quality: Quality,
@@ -602,7 +651,7 @@ impl std::fmt::Debug for Renderer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Renderer")
             .field("output_format", &self.output_format)
-            .field("hdr_format", &self.hdr_format)
+            .field("scene_colour", &self.scene_colour)
             .field("max_samples", &self.max_samples)
             .field("quality", &self.quality)
             .finish_non_exhaustive()
@@ -616,8 +665,14 @@ impl Renderer {
     /// A renderer that draws into targets of `output_format`: the
     /// [`WindowSurface::format`] of a window, or [`Renderer::IMAGE_FORMAT`].
     pub fn new(gpu: &Gpu, output_format: wgpu::TextureFormat) -> Self {
+        Self::with_scene_colour(gpu, output_format, SceneColour::of(gpu.adapter()))
+    }
+
+    /// [`Renderer::new`] with a scene target of the given kind, which the
+    /// device must support.
+    pub(crate) fn with_scene_colour(gpu: &Gpu, output_format: wgpu::TextureFormat, scene_colour: SceneColour) -> Self {
         let device = &gpu.device;
-        let (hdr_format, max_samples) = scene_target(gpu.adapter());
+        let max_samples = scene_colour.max_samples(gpu.adapter());
 
         let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("frame"),
@@ -708,14 +763,14 @@ impl Renderer {
         let layouts = Layouts { frame: &frame_layout, shading: &shading_layout, present: &present_layout };
         let quality = Quality::default();
         let samples = if quality.multisamples() { max_samples } else { 1 };
-        let pipelines = create_pipelines(device, &layouts, output_format, hdr_format, samples);
+        let pipelines = create_pipelines(device, &layouts, output_format, scene_colour, samples);
         let hall_mesh = hall::hall_mesh(&HALL);
         let hall_casters = hall::casters(&hall_mesh);
         let (release, released) = std::sync::mpsc::channel();
 
         Renderer {
             output_format,
-            hdr_format,
+            scene_colour,
             max_samples,
             quality,
             frame_layout,
@@ -772,7 +827,7 @@ impl Renderer {
             Layouts { frame: &self.frame_layout, shading: &self.shading_layout, present: &self.present_layout };
         // Only the sample count needs new pipelines; the rest is uniform.
         let samples = self.samples();
-        self.pipelines = create_pipelines(&gpu.device, &layouts, self.output_format, self.hdr_format, samples);
+        self.pipelines = create_pipelines(&gpu.device, &layouts, self.output_format, self.scene_colour, samples);
         // Their sample count may have changed.
         self.targets.clear();
     }
@@ -1111,10 +1166,10 @@ impl Renderer {
                 })
                 .create_view(&wgpu::TextureViewDescriptor::default())
         };
-        let hdr = target("hdr", self.hdr_format, 1, wgpu::TextureUsages::TEXTURE_BINDING);
+        let hdr = target("hdr", self.scene_colour.format(), 1, wgpu::TextureUsages::TEXTURE_BINDING);
         let samples = self.samples();
-        let multisampled =
-            (samples > 1).then(|| target("hdr multisampled", self.hdr_format, samples, wgpu::TextureUsages::empty()));
+        let multisampled = (samples > 1)
+            .then(|| target("hdr multisampled", self.scene_colour.format(), samples, wgpu::TextureUsages::empty()));
         let depth = target("depth", DEPTH_FORMAT, samples, wgpu::TextureUsages::empty());
         let present_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("present"),
@@ -1128,7 +1183,7 @@ impl Renderer {
         let colour_samples = if samples > 1 { u64::from(samples) + 1 } else { 1 };
         let bytes = u64::from(size[0])
             * u64::from(size[1])
-            * (pixel(self.hdr_format) * colour_samples + pixel(DEPTH_FORMAT) * u64::from(samples));
+            * (pixel(self.scene_colour.format()) * colour_samples + pixel(DEPTH_FORMAT) * u64::from(samples));
         Targets { size, bytes, window: false, multisampled, depth, hdr, present_group }
     }
 
@@ -1158,11 +1213,13 @@ impl Renderer {
             self.bench.draw(&mut pass, None);
         }
         if let Some(paper) = paper {
-            let side = PLANE_SHADOW_SIZE as f32;
-            pass.set_viewport(0.0, HALL_SHADOW_HEIGHT as f32, side, side, 0.0, 1.0);
             pass.set_pipeline(&self.pipelines.paper_shadow);
             pass.set_bind_group(0, &paper.block.group, &[]);
-            paper.vertices.draw(&mut pass, None);
+            for level in 0..PLANE_SHADOW_LEVELS {
+                let (left, side) = plane_shadow_level(level);
+                pass.set_viewport(left as f32, HALL_SHADOW_HEIGHT as f32, side as f32, side as f32, 0.0, 1.0);
+                paper.vertices.draw(&mut pass, None);
+            }
         }
     }
 
@@ -1296,25 +1353,49 @@ fn read_back(gpu: &Gpu, texture: &wgpu::Texture) -> Result<Vec<u8>, crate::Image
     Ok(pixels)
 }
 
-/// The HDR format and sample count for the scene. WebGL2 without the float
-/// render extension can neither draw nor multisample half floats. The
-/// fallback stores 8 bits with the sRGB curve, which spends them where the
-/// eye sees differences, so dark wood does not band. The scene shaders apply
-/// the exposure, so only highlights that tone mapping compresses clip.
-fn scene_target(adapter: &wgpu::Adapter) -> (wgpu::TextureFormat, u32) {
-    let hdr = wgpu::TextureFormat::Rgba16Float;
-    let needed = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-    let format = if adapter.get_texture_format_features(hdr).allowed_usages.contains(needed) {
-        hdr
-    } else {
-        wgpu::TextureFormat::Rgba8UnormSrgb
-    };
-    let colour = adapter.get_texture_format_features(format).flags;
-    let depth = adapter.get_texture_format_features(DEPTH_FORMAT).flags;
-    let multisample = colour.sample_count_supported(SCENE_SAMPLES)
-        && colour.contains(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE)
-        && depth.sample_count_supported(SCENE_SAMPLES);
-    (format, if multisample { SCENE_SAMPLES } else { 1 })
+/// How the scene's own target, which the present pass reads, holds colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SceneColour {
+    /// Half floats that hold the light itself, with the exposure applied.
+    /// The present pass maps it to the display.
+    Light,
+    /// 8 bits with the sRGB curve, for WebGL2 without the float render
+    /// extension, which can neither draw nor multisample half floats. The
+    /// scene shaders write what the display shows, tone mapping included,
+    /// and the present pass copies it: light brighter than 1 would be cut
+    /// off in this target before the tone mapping could roll it off. The
+    /// sRGB curve spends the 8 bits where the eye sees differences, so dark
+    /// wood does not band.
+    Display,
+}
+
+impl SceneColour {
+    /// What `adapter` can draw into and read from.
+    fn of(adapter: &wgpu::Adapter) -> Self {
+        let needed = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        if adapter.get_texture_format_features(SceneColour::Light.format()).allowed_usages.contains(needed) {
+            SceneColour::Light
+        } else {
+            SceneColour::Display
+        }
+    }
+
+    fn format(self) -> wgpu::TextureFormat {
+        match self {
+            SceneColour::Light => wgpu::TextureFormat::Rgba16Float,
+            SceneColour::Display => wgpu::TextureFormat::Rgba8UnormSrgb,
+        }
+    }
+
+    /// The most samples per pixel `adapter` gives a target of this kind.
+    fn max_samples(self, adapter: &wgpu::Adapter) -> u32 {
+        let colour = adapter.get_texture_format_features(self.format()).flags;
+        let depth = adapter.get_texture_format_features(DEPTH_FORMAT).flags;
+        let multisample = colour.sample_count_supported(SCENE_SAMPLES)
+            && colour.contains(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE)
+            && depth.sample_count_supported(SCENE_SAMPLES);
+        if multisample { SCENE_SAMPLES } else { 1 }
+    }
 }
 
 struct Layouts<'a> {
@@ -1327,7 +1408,7 @@ fn create_pipelines(
     device: &wgpu::Device,
     layouts: &Layouts,
     output_format: wgpu::TextureFormat,
-    hdr_format: wgpu::TextureFormat,
+    scene_colour: SceneColour,
     samples: u32,
 ) -> Pipelines {
     let paper_module = Shader::Paper.create_module(device);
@@ -1450,7 +1531,7 @@ fn create_pipelines(
             vertex_entry: "vs_main",
             fragment_entry: "fs_main",
             buffer: Some(hall_buffer),
-            target: Some(hdr_format),
+            target: Some(scene_colour.format()),
             depth: Some(scene_depth(true, wgpu::CompareFunction::Greater)),
             samples,
             cull: Some(wgpu::Face::Back),
@@ -1463,7 +1544,7 @@ fn create_pipelines(
             vertex_entry: "vs_main",
             fragment_entry: "fs_main",
             buffer: Some(paper_buffer.clone()),
-            target: Some(hdr_format),
+            target: Some(scene_colour.format()),
             depth: Some(scene_depth(true, wgpu::CompareFunction::Greater)),
             samples,
             cull: Some(wgpu::Face::Back),
@@ -1476,7 +1557,7 @@ fn create_pipelines(
             vertex_entry: "vs_ghost",
             fragment_entry: "fs_ghost",
             buffer: Some(paper_buffer),
-            target: Some(hdr_format),
+            target: Some(scene_colour.format()),
             // Hidden by what lies in front, hiding nothing itself.
             depth: Some(scene_depth(false, wgpu::CompareFunction::GreaterEqual)),
             samples,
@@ -1490,7 +1571,7 @@ fn create_pipelines(
             vertex_entry: "vs_main",
             fragment_entry: "fs_main",
             buffer: Some(line_buffer),
-            target: Some(hdr_format),
+            target: Some(scene_colour.format()),
             depth: Some(scene_depth(false, wgpu::CompareFunction::GreaterEqual)),
             samples,
             cull: None,
@@ -1502,7 +1583,10 @@ fn create_pipelines(
             layout: &present,
             module: &present_module,
             vertex_entry: "vs_main",
-            fragment_entry: "fs_main",
+            fragment_entry: match scene_colour {
+                SceneColour::Light => "fs_main",
+                SceneColour::Display => "fs_copy",
+            },
             buffer: None,
             target: Some(output_format),
             depth: None,
@@ -1515,7 +1599,10 @@ fn create_pipelines(
             layout: &present,
             module: &present_module,
             vertex_entry: "vs_main",
-            fragment_entry: "fs_encoded",
+            fragment_entry: match scene_colour {
+                SceneColour::Light => "fs_encoded",
+                SceneColour::Display => "fs_copy_encoded",
+            },
             buffer: None,
             target: Some(SCENE_TEXTURE_FORMAT),
             depth: None,

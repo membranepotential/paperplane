@@ -24,7 +24,7 @@ import package::constants::{
     SKYLIGHT_HALF_WIDTH,
     SKYLIGHT_MARGIN
 };
-import package::frame::frame;
+import package::frame::{frame, scene_colour};
 import package::light::{
     SKYLIGHT_LINE,
     SUN_COLOUR,
@@ -412,8 +412,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // Surfaces that face away from the sun skip the shadow maps.
     var direct = vec3<f32>(0.0);
     if n_dot_l > 0.0 {
-        let plane_shadow = sun_visibility(in.world + normal * 2.0 * frame.shadow.y, in.clip.xy);
-        let hall_shadow = hall_visibility(in.world + normal * 1.5 * hall_texel(), in.clip.xy);
+        let plane_shadow = sun_visibility(in.world + normal * 2.0 * frame.shadow.y);
+        let hall_shadow = hall_visibility(in.world + normal * 1.5 * hall_texel());
         direct = SUN_COLOUR * n_dot_l * plane_shadow * hall_shadow;
         if material == MATERIAL_FLOOR {
             direct = direct * (1.0 + SUNLIT_PATCH * skylight_patch(in.world));
@@ -421,8 +421,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     }
     let indirect = (ambient(normal) + skylight(in.world, normal)) * corner_shade(in.world)
         + lamp_light(in.world, normal);
-    let diffuse = albedo * (direct + indirect)
-        * (1.0 - contact_shadow(in.world, normal, in.clip.xy));
+    let diffuse = albedo * (direct + indirect) * (1.0 - contact_shadow(in.world, normal));
 
     // A faint sheen of the varnished floor toward the skylights.
     let to_eye = normalize(frame.camera_position.xyz - in.world);
@@ -431,5 +430,5 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let sheen = shine * 0.06 * pow(max(dot(normal, half_vector), 0.0), 40.0) * SKYLIGHT_LINE;
 
     let colour = diffuse + sheen + emitted;
-    return vec4<f32>(apply_haze(colour, in.world) * EXPOSURE, 1.0);
+    return vec4<f32>(scene_colour(apply_haze(colour, in.world) * EXPOSURE, in.clip.xy), 1.0);
 }

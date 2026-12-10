@@ -159,6 +159,9 @@ fn constants() -> String {
         ("SHADOW_ATLAS_SIZE", f64::from(renderer::SHADOW_ATLAS_SIZE)),
         ("HALL_SHADOW_HEIGHT", f64::from(renderer::HALL_SHADOW_HEIGHT)),
         ("PLANE_SHADOW_SIZE", f64::from(renderer::PLANE_SHADOW_SIZE)),
+        ("PLANE_SHADOW_LEVELS", f64::from(renderer::PLANE_SHADOW_LEVELS)),
+        ("PLANE_SHADOW_LEVEL_STEP", f64::from(renderer::PLANE_SHADOW_LEVEL_STEP)),
+        ("SHADOW_FOCUS", renderer::SHADOW_FOCUS),
         ("SHADOW_SOFTNESS", renderer::SHADOW_SOFTNESS),
         ("EXPOSURE", renderer::EXPOSURE),
     ]
@@ -319,7 +322,7 @@ mod tests {
     fn a_linked_shader_holds_each_module_once_after_its_imports() {
         let wgsl = Shader::Paper.wgsl();
         let files: Vec<&str> = wgsl.lines().filter_map(|line| line.strip_prefix(MARKER)).collect();
-        assert_eq!(files, ["constants.wgsl", "display.wgsl", "frame.wesl", "noise.wgsl", "light.wesl", "paper.wesl"]);
+        assert_eq!(files, ["constants.wgsl", "display.wgsl", "frame.wesl", "light.wesl", "noise.wgsl", "paper.wesl"]);
         assert!(!wgsl.lines().any(|line| line.starts_with("import ")));
     }
 

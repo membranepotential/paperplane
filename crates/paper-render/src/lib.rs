@@ -10,6 +10,8 @@ mod hall;
 mod image;
 #[cfg(test)]
 mod image_test;
+#[cfg(test)]
+mod look_test;
 mod mesh;
 mod renderer;
 mod scene;
