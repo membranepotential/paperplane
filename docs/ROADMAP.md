@@ -132,6 +132,8 @@ The goal of this milestone: a person can test the program as a native app and in
 
 Independent items. Each is one workstream and can run in parallel with the others if the owned paths differ.
 
+Order set by the owner on 2026-12-10: the flexible plane and tucks and reverse folds are the important items and are built first. The wind tunnel view is not essential to the game for now. The Steam release comes later, when it is relevant.
+
 | Item | Crate | Reference |
 |---|---|---|
 | Flexible plane: spring mesh with bending panels and crease springs | `paper-fold`, `paper-flight` (run alone, touches both) | Step 2 of [D17](flight/README.md#d17-structural-stiffness-in-two-steps) |

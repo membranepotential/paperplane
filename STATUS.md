@@ -14,6 +14,8 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - W1: Model documentation, flight (owner's request 40) — new file `docs/flight/model.md` and `docs/flight/figures/` — writer in a worktree — the mathematics from the folded shape to the flight report, every formula checked against the code — next: spot-check, merge, link from the hub.
 - W2: Model documentation, folding and geometry — new files `docs/folding/model.md`, `docs/folding/figures/` — writer in a worktree — next: spot-check, merge, link.
 - W3: Model documentation, rendering — new files `docs/rendering/model.md`, `docs/rendering/figures/` — writer in a worktree — next: spot-check, merge, link.
+- T1: Tucks and reverse folds in the fold engine (M4, owner's request 42) — `crates/paper-fold/` — implementer in a worktree — a design record, then fold steps whose flap lands between layers (tuck) and compound steps (inside and outside reverse fold), with property tests and the presets that need them; the fold screen follows after D4 — next: verify, review, merge.
+- X1: Flexible plane, design (M4, step 2 of D17, owner's request 42) — new file `docs/flight/flexible-plane.md` — designer in a worktree, no code on `main` — which numerical method, the types, the split of the work, the checks, what it does to the flights — next: I review the design, then the build starts.
 
 ## Done
 
@@ -43,7 +45,7 @@ Order set by the owner on 2026-12-09: depth before features. Every merged part g
 3. Leftovers with a known owner area: fold screen (changing an earlier step's line, saving, the stiffness check in the Shape step, the measure card's field and slider into the kit), dark wedges beside pressed creases, roll-off of The Stable, The Basic and the Heavy-Nosed Plane.
 4. Bug hunts on the whole program: all presets in all browser profiles, a phone pass.
 5. The owner tries it: `docs/TRY-IT.md`.
-6. Later: Steam items, `paper-geom` clean-up (panicking constructors, three tolerances, `Split` public fields), story mode after the sandbox is tested.
+6. M4 in the owner's order (2026-12-10): flexible plane and tucks and reverse folds first (T1, X1 run); wind tunnel view and Steam later. Then `paper-geom` clean-up; story mode after the sandbox is tested.
 - CI (`.github/workflows/ci.yml`) has never run: the repository has no GitHub remote yet.
 
 ## Open questions
