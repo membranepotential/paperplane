@@ -109,12 +109,12 @@ fn open_journal(option: Option<journal::Mode>) -> (Journal, SessionLog, bool) {
 
 /// The journal of this page: the event log always, the input record with
 /// `?journal=full` (D65). The option of the command line does not exist
-/// here. Returns whether the log is new in this tab.
+/// here. The notice strip says nothing of it: the log stays in the tab and
+/// goes with it; the menu entry "Session log" and the About panel say so.
 #[cfg(target_arch = "wasm32")]
 fn open_journal(_option: Option<journal::Mode>) -> (Journal, SessionLog, bool) {
     let mode = journal::Mode::browser(web::url_parameter("journal").as_deref());
-    let (journal, first) = journal::browser::open(mode);
-    (journal, SessionLog::Browser, first)
+    (journal::browser::open(mode), SessionLog::Browser, false)
 }
 
 /// `paperplane --journal-summary`: the session as a numbered timeline. A

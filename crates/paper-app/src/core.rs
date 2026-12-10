@@ -254,10 +254,10 @@ impl Core {
             Some(Notice::OutOfMemory)
         } else if self.shell.told.is_some() {
             Some(Notice::Saving)
-        } else if self.log.notice_left.is_some() {
-            Some(Notice::SessionLog)
         } else if software {
             Some(Notice::Software)
+        } else if self.log.notice_left.is_some() {
+            Some(Notice::SessionLog)
         } else {
             None
         }

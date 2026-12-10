@@ -50,11 +50,12 @@ fn python_xlib() -> bool {
 
 /// Runs the binary in a virtual display with `home` as its home and its
 /// XDG folders, lets it run, and asks its window to close as a window
-/// manager does. Returns the program's exit status and its stderr.
-fn run_in_a_virtual_display(home: &Path) -> (std::process::ExitStatus, String) {
+/// manager does. `journal` is the value of `--journal`. Returns the
+/// program's exit status and its stderr.
+fn run_in_a_virtual_display(home: &Path, journal: &str) -> (std::process::ExitStatus, String) {
     // `search --sync` waits for the window to appear.
     let script = format!(
-        r#""$0" --journal full & app=$!
+        r#""$0" --journal {journal} & app=$!
 window=$(xdotool search --sync --name '^Paperplane$' | head -n 1)
 sleep {RUN_SECONDS}
 python3 -c "$1" "$window"
@@ -84,7 +85,7 @@ fn the_native_program_writes_a_whole_session_folder_and_closes_it() {
     }
     let home = TempFolder(std::env::temp_dir().join(format!("paperplane-window-{}", std::process::id())));
     std::fs::create_dir_all(&home.0).expect("a temporary home");
-    let (status, stderr) = run_in_a_virtual_display(&home.0);
+    let (status, stderr) = run_in_a_virtual_display(&home.0, "full");
     assert!(status.success(), "the program ends well when its window closes: {status}\n{stderr}");
 
     let sessions = home.0.join("state/paperplane/sessions");
@@ -108,4 +109,11 @@ fn the_native_program_writes_a_whole_session_folder_and_closes_it() {
     assert_eq!(window, Some([1280, 800]), "the window's surface is journaled");
     assert!(matches!(session.feeds.first(), Some(Feed::Opening(_))), "the input record begins with the opening");
     assert!(session.feeds.iter().any(|feed| matches!(feed, Feed::KeepNow)), "the close keeps the plane in work");
+
+    // `--journal off` writes nothing into the state folder.
+    std::fs::remove_dir_all(home.0.join("state")).expect("the first run's state goes");
+    let (status, stderr) = run_in_a_virtual_display(&home.0, "off");
+    assert!(status.success(), "the program ends well without a log: {status}\n{stderr}");
+    assert!(!home.0.join("state/paperplane").exists(), "no session folder without a log");
+    assert!(home.0.join("data/paperplane").exists(), "the run itself kept the plane in work");
 }

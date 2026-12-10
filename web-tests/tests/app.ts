@@ -95,11 +95,11 @@ export async function state(page: Page): Promise<AppState> {
   });
 }
 
-/** Opens the page. The program starts in the plane gallery. */
-export async function open(page: Page): Promise<string[]> {
+/** Opens the page, with `query` such as `?journal=full`. The program starts in the plane gallery. */
+export async function open(page: Page, query = ""): Promise<string[]> {
   expect(HAS_WEB_BUILD, "no web build in dist/: run `trunk build --release` in the repository root first").toBe(true);
   const problems = watchConsole(page);
-  await page.goto(`http://localhost:${APP_PORT}/index.html`);
+  await page.goto(`http://localhost:${APP_PORT}/index.html${query}`);
   // The bound is the test's own timeout: software rendering starts slowly.
   // A program that cannot start says why in the page instead of "Loading";
   // the test then fails at once with that sentence. Seen in Firefox while

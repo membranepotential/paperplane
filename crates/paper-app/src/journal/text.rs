@@ -52,7 +52,7 @@ pub fn about_line(log: &SessionLog) -> Option<String> {
     }
 }
 
-/// The notice of the first session that keeps a log.
+/// The notice of the first session that keeps a log on this computer.
 pub fn first_notice(log: &SessionLog) -> &'static str {
     match log {
         SessionLog::Folder { .. } => "Paperplane keeps a log of this session on this computer. The menu says where.",
