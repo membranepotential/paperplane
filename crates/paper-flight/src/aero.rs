@@ -141,7 +141,7 @@ fn strip_parts<'a>(lattices: &'a [Lattice; 6], flow: &'a Flow) -> impl Iterator<
 /// in 4, the 4 in which the energy rises without it. In 20000 random throws
 /// of the corpus planes it acts in 193; in 182 of them the two powers sum
 /// to a gain at the start of a step, in the other 11 to a loss within the
-/// margin. Without it the energy rises in the same 182.
+/// margin. Without it the energy rises in 182.
 ///
 /// Both factors are continuous in the motion: they depend on the two sums
 /// only, they leave one as the sum of the powers passes the margin, and
