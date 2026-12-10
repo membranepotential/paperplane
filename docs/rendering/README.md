@@ -118,4 +118,4 @@ Why: the old low quality replaced the soft shadows by a stipple of 4 comparisons
 
 ## Tests of the look
 
-The renderer review planted 30 deliberate faults (a shadow removed, the haze off, the paper's back tinted like its front, and so on) and found that the tests missed 17. `look_test.rs` now measures each of these properties in a small picture. Rerun on the fixed renderer, the tests catch all 30, on Vulkan and on OpenGL.
+The renderer review planted 30 deliberate faults (a shadow removed, the haze off, the paper's back tinted like its front, and so on) and found that the tests missed 17. `look_test.rs` now measures each of these properties in a small picture. Rerun on the fixed renderer, the tests catch all 30 on Vulkan, and the 17 that were missed also on OpenGL (the other 13 were not rerun there).

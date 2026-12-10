@@ -271,6 +271,14 @@ fn a_symmetric_plane_looks_symmetric_from_above_and_ahead() {
             let (a, b) = (with_plane.pixel(p[0], p[1]), empty.pixel(p[0], p[1]));
             (0..3).any(|c| a[c].abs_diff(b[c]) > 25)
         };
+        // A pixel on the paper's edge mixes paper and background, and the
+        // background is not symmetric: such a pixel may count as paper on
+        // one side only. So a pixel lacks its mirror image only if no pixel
+        // around the mirrored place shows paper either.
+        let near_paper = |[x, y]: [u32; 2]| {
+            let around = |centre: u32, end: u32| centre.saturating_sub(1)..=(centre + 1).min(end - 1);
+            around(y, size[1]).any(|y| around(x, size[0]).any(|x| paper([x, y])))
+        };
         let pixels = (0..size[1]).flat_map(|y| (0..size[0]).map(move |x| [x, y]));
         let (mut either, mut both, mut brightness) = (0, 0, 0.0);
         for p in pixels {
@@ -280,14 +288,14 @@ fn a_symmetric_plane_looks_symmetric_from_above_and_ahead() {
                     let lum = |q: [u32; 2]| luminance(mean_colour(&with_plane, q, 0));
                     brightness += (lum(p) - lum(mirrored(p))).abs();
                 }
-                (false, false) => {}
-                _ => either += 1,
+                (true, false) if !near_paper(mirrored(p)) => either += 1,
+                _ => {}
             }
         }
         let silhouette = f64::from(either) / f64::from(either + both);
         let brightness = brightness / f64::from(both);
         assert!(both > 2000, "{name}: the plane covers only {both} pixels");
-        assert!(silhouette < 0.015, "{name}: {silhouette} of the silhouette lacks its mirror image");
+        assert!(silhouette < 0.003, "{name}: {silhouette} of the silhouette lacks its mirror image");
         assert!(brightness < 0.015, "{name}: mirrored pixels differ in brightness by {brightness} on average");
     }
 }
