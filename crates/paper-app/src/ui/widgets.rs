@@ -534,7 +534,10 @@ pub fn number_slider(
                     .fixed_decimals(unit.decimals())
                     .custom_formatter(|value, _| shown_number(value, unit.decimals()))
                     .suffix(unit.suffix())
-                    .custom_parser(typed_number);
+                    .custom_parser(typed_number)
+                    // A long typed text scrolls inside the field, which
+                    // otherwise grows out of its panel or card.
+                    .clip_text(true);
                 ui.add(field)
             })
             .inner

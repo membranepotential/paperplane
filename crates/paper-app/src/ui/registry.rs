@@ -171,6 +171,11 @@ pub fn record_dialog(ctx: &egui::Context) {
     ctx.data_mut(|data| data.get_temp_mut_or_default::<Registry>(storage()).dialog = true);
 }
 
+/// Whether a dialog was recorded so far in the frame being built.
+pub fn dialog_recorded(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<Registry>(storage()).is_some_and(|registry| registry.dialog))
+}
+
 /// Records a dot of the 3D view. See [`Registry::marks`].
 pub fn record_mark(ctx: &egui::Context, at: egui::Pos2, kind: crate::screen::MarkKind) {
     ctx.data_mut(|data| data.get_temp_mut_or_default::<Registry>(storage()).marks.push((at, kind)));

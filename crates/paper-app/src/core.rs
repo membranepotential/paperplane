@@ -449,7 +449,7 @@ impl Core {
                 _ => self.step_screen(ui, &layout, dt, covered),
             };
             if let Some(notice) = notice {
-                let withheld = covered.chrome.then(|| Withheld::take(ui.ctx()));
+                let withheld = (!chrome_free(ui, covered)).then(|| Withheld::take(ui.ctx()));
                 let (bar, content) = (layout.notice_bar, layout.notice);
                 if widgets::notice(ui, notice.name(), bar, content, notice.text(), text::DISMISS) {
                     match notice {
@@ -586,6 +586,7 @@ impl Core {
             } else if let Some(request) = top_bar.request {
                 self.change_screen(ui.ctx(), request);
             }
+            self.shell.menu_open |= top_bar.opens_menu;
         }
         let scene = SceneFrame {
             setting: Setting::Hall,
@@ -639,7 +640,11 @@ impl Core {
         let top_bar = self.top_bar(ui, layout, covered);
         widgets::bar(ui, "bottom-bar", layout.bottom_bar);
         let withheld = covered.screen.then(|| Withheld::take(ui.ctx()));
-        let ScreenOutput { scene, camera, pointer, animating, request } = self.screen(ui, layout, &view, dt);
+        let ScreenOutput { scene, camera, pointer, animating, request } = self.screen(ui, layout, &view, dt, covered);
+        // From here on the shell knows whether the screen drew a dialog in
+        // this frame. Behind it nothing of the shell takes input, also in
+        // the dialog's first frame, which egui does not block yet.
+        let chrome = chrome_free(ui, covered);
         Withheld::give_back(withheld, ui.ctx());
         let scene = shifted(scene, shift);
 
@@ -652,7 +657,7 @@ impl Core {
                 let subject = Bounds { centre: orbit.subject.centre + shift, ..orbit.subject };
                 let aspect = f64::from(layout.view.width() / layout.view.height().max(1.0));
                 let framing = view::Orbit { subject, ..orbit }.framing(aspect);
-                if pointer == Pointer::Camera && !covered.screen && !anew {
+                if pointer == Pointer::Camera && chrome && !anew {
                     navigate(&mut self.shell.view, ui, &view.response, &framing, layout.view);
                 }
                 self.shell.view.camera(&framing)
@@ -669,7 +674,8 @@ impl Core {
         // The screen has drawn this frame as what it was; the next frame
         // shows the new one, and with it the new setting: a cut, as the
         // camera's change between steps is one.
-        if let Some(request) = top_bar.request.or(request) {
+        self.shell.menu_open |= top_bar.opens_menu && chrome;
+        if let Some(request) = top_bar.request.filter(|_| chrome).or(request) {
             self.change_screen(ui.ctx(), request);
         }
         let lines = overlay_lines(&scene.lines, &projection, pixels_per_point);
@@ -717,11 +723,12 @@ impl Core {
         });
         // While the menu is open the button lies behind it: a press on it
         // closes the menu as a press anywhere beside the menu does.
-        if button.clicked() {
-            self.shell.menu_open = true;
-        }
         Withheld::give_back(withheld, ui.ctx());
-        TopBar { request: step.map(Request::GoTo).filter(|_| !covered.chrome), menu: button.rect }
+        TopBar {
+            request: step.map(Request::GoTo).filter(|_| !covered.chrome),
+            opens_menu: button.clicked() && !covered.chrome,
+            menu: button.rect,
+        }
     }
 
     /// The menu, while it is open, below its button at `under`.
@@ -748,7 +755,10 @@ impl Core {
         }
     }
 
-    fn screen(&mut self, ui: &mut Ui, layout: &Layout, view: &ViewInput, dt: f64) -> ScreenOutput {
+    /// Runs the open screen with the sheet around it. What the player did
+    /// to the sheet's grip and tabs counts only where nothing covers the
+    /// chrome ([`chrome_free`]), which is known after the screen ran.
+    fn screen(&mut self, ui: &mut Ui, layout: &Layout, view: &ViewInput, dt: f64, covered: Covered) -> ScreenOutput {
         let sheet = match layout.panels {
             Panels::Sheet(sheet) => Some(sheet),
             Panels::Sides { .. } => None,
@@ -756,33 +766,34 @@ impl Core {
         let open = &mut self.shell.sheet_open;
         match self.app.screen_mut() {
             ScreenMut::Fold { view: fold_view, state, plane } => {
-                if let Some(sheet) = sheet {
-                    // In the Shape step the first tab holds the sliders
-                    // that shape the plane, under the title "Shape".
-                    let label = |tab: FoldTab| match (tab, fold_view) {
-                        (FoldTab::Steps, FoldView::Shaped) => fold_stage::text::SHAPE,
-                        _ => tab.label(),
-                    };
-                    sheet_chrome(ui, &sheet, &mut state.tab, open, label);
-                }
+                // In the Shape step the first tab holds the sliders that
+                // shape the plane, under the title "Shape".
+                let label = |tab: FoldTab| match (tab, fold_view) {
+                    (FoldTab::Steps, FoldView::Shaped) => fold_stage::text::SHAPE,
+                    _ => tab.label(),
+                };
+                let chosen = sheet.and_then(|sheet| sheet_chrome(ui, &sheet, state.tab, *open, label));
                 let frame = ScreenFrame { areas: areas::<FoldTab>(layout, state.tab), view, dt };
-                fold_stage::show(ui, &frame, fold_view, state, plane)
+                let output = fold_stage::show(ui, &frame, fold_view, state, plane);
+                take_sheet_choice(ui, covered, chosen, &mut state.tab, open);
+                output
             }
             ScreenMut::Throw { stage, state } => {
-                if let Some(sheet) = sheet {
-                    sheet_chrome(ui, &sheet, &mut state.tab, open, ThrowTab::label);
-                }
+                let chosen = sheet.and_then(|sheet| sheet_chrome(ui, &sheet, state.tab, *open, ThrowTab::label));
                 let frame = ScreenFrame { areas: areas::<ThrowTab>(layout, state.tab), view, dt };
-                throw_stage::show(ui, &frame, stage, state)
+                let output = throw_stage::show(ui, &frame, stage, state);
+                take_sheet_choice(ui, covered, chosen, &mut state.tab, open);
+                output
             }
             #[cfg(test)]
             ScreenMut::Probe(probe) => {
-                if let Some(sheet) = sheet {
-                    sheet_chrome(ui, &sheet, &mut probe.tab, open, crate::probe::ProbeTab::label);
-                }
+                let label = crate::probe::ProbeTab::label;
+                let chosen = sheet.and_then(|sheet| sheet_chrome(ui, &sheet, probe.tab, *open, label));
                 let areas = areas::<crate::probe::ProbeTab>(layout, probe.tab);
                 let frame = ScreenFrame { areas, view, dt };
-                probe.show(ui, &frame)
+                let output = probe.show(ui, &frame);
+                take_sheet_choice(ui, covered, chosen, &mut probe.tab, open);
+                output
             }
             ScreenMut::Gallery { .. } => unreachable!("the gallery has its own frame"),
         }
@@ -796,14 +807,46 @@ struct Covered {
     /// The screen, and everything else behind the shell's panels.
     screen: bool,
     /// The shell's chrome around the screen: the top bar and the warning
-    /// line. Also behind a dialog of the screen.
+    /// line. Also behind a dialog the screen drew in the frame before; one
+    /// it draws in this frame counts through [`chrome_free`].
     chrome: bool,
 }
 
 /// What the player chose in the top bar, and where its menu button is.
 struct TopBar {
     request: Option<Request>,
+    /// The menu button was clicked.
+    opens_menu: bool,
     menu: Rect,
+}
+
+/// Whether the shell's chrome around the screen (top bar, the sheet's grip
+/// and tabs, the camera's gestures on the view) takes the player's input
+/// in this frame: not while a panel of the shell or a dialog of the screen
+/// covers it. A dialog the screen draws in this frame counts from that
+/// frame on, so the shell asks after the screen ran and applies what the
+/// chrome was told only then. Egui itself blocks nothing behind a new
+/// dialog in its first two frames.
+fn chrome_free(ui: &Ui, covered: Covered) -> bool {
+    !covered.chrome && !registry::dialog_recorded(ui.ctx())
+}
+
+/// What the player did to the sheet's grip and tabs in one frame: the tab
+/// to show, and whether the sheet is open.
+#[derive(Debug, Clone, Copy)]
+struct SheetChoice<T> {
+    tab: T,
+    open: bool,
+}
+
+/// Takes the player's choice on the sheet, made before the screen ran,
+/// where the chrome takes input ([`chrome_free`]). The next frame shows it.
+fn take_sheet_choice<T>(ui: &Ui, covered: Covered, chosen: Option<SheetChoice<T>>, tab: &mut T, open: &mut bool) {
+    if let Some(chosen) = chosen.filter(|_| chrome_free(ui, covered)) {
+        *tab = chosen.tab;
+        *open = chosen.open;
+        ui.ctx().request_repaint();
+    }
 }
 
 /// The input that nothing behind the shell's panels sees while they take it
@@ -1020,11 +1063,20 @@ fn areas<T: Tab>(layout: &Layout, tab: T) -> Areas<T> {
 
 /// The sheet's paper, grip and tabs. A tap on the grip or a tab opens it; a
 /// drag on the grip opens or closes it; a tap on the open tab closes it.
-fn sheet_chrome<T: Tab>(ui: &mut Ui, sheet: &Sheet, tab: &mut T, open: &mut bool, label: impl Fn(T) -> &'static str) {
+/// Returns what the player chose, which [`take_sheet_choice`] takes after
+/// the screen ran.
+fn sheet_chrome<T: Tab>(
+    ui: &mut Ui,
+    sheet: &Sheet,
+    tab: T,
+    open: bool,
+    label: impl Fn(T) -> &'static str,
+) -> Option<SheetChoice<T>> {
     widgets::bar(ui, "sheet", sheet.rect);
     let grip = widgets::grip(ui, TestId::new("sheet-grip"), sheet.grip, sheet.grip_target, text::SHEET_GRIP);
+    let mut chosen = None;
     if grip.clicked() {
-        *open = !*open;
+        chosen = Some(SheetChoice { tab, open: !open });
     }
     // Decided while the finger moves: after the release egui forgets the drag.
     if grip.dragged() {
@@ -1035,18 +1087,18 @@ fn sheet_chrome<T: Tab>(ui: &mut Ui, sheet: &Sheet, tab: &mut T, open: &mut bool
             Pull::Down => moved.y,
         });
         match toward_open {
-            Some(moved) if moved > theme::SHEET_DRAG_THRESHOLD => *open = true,
-            Some(moved) if moved < -theme::SHEET_DRAG_THRESHOLD => *open = false,
+            Some(moved) if moved > theme::SHEET_DRAG_THRESHOLD => chosen = Some(SheetChoice { tab, open: true }),
+            Some(moved) if moved < -theme::SHEET_DRAG_THRESHOLD => chosen = Some(SheetChoice { tab, open: false }),
             _ => {}
         }
     }
-    if let Some(clicked) = widgets::tabs_with(ui, sheet.tabs, *tab, label) {
-        *open = !(*open && clicked == *tab);
-        *tab = clicked;
+    if let Some(clicked) = widgets::tabs_with(ui, sheet.tabs, tab, label) {
+        chosen = Some(SheetChoice { tab: clicked, open: !(open && clicked == tab) });
     }
     if sheet.body.is_some() {
         registry::record_rect(ui, TestId::new("sheet-body"), sheet.rect);
     }
+    chosen
 }
 
 /// How long the player must have rested before the shell works a plane out
