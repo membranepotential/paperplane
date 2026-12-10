@@ -29,7 +29,7 @@ use crate::{
 /// The list does not depend on which flaps are then chosen.
 pub fn flaps(packet: &Packet, line: &LineSpec) -> Result<Vec<Flap>, FoldError> {
     crate::probe::count();
-    let line = numbering_line(packet.facets(), constructed_line(packet, line)?).line;
+    let line = numbering_line(packet.facets(), constructed_line(packet.paper(), packet.facets(), line)?).line;
     let pieces = cut(packet.facets(), &line);
     Ok(flaps_of(&pieces, &flap_groups(&pieces, &line)))
 }
@@ -70,7 +70,7 @@ pub struct Preview {
 /// [`fold_step`] is the same without the details.
 pub fn preview_step(packet: &Packet, step: &Step) -> Result<Preview, FoldError> {
     crate::probe::count();
-    let constructed = constructed_line(packet, step.line())?;
+    let constructed = constructed_line(packet.paper(), packet.facets(), step.line())?;
     let guides = GuideLine::all(packet);
     let Some((motion, choice)) = Motion::of(step) else {
         let Cut { line, onto, pieces, .. } = cut_all(packet.facets(), &guides, constructed)?;

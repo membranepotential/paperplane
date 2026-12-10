@@ -118,7 +118,9 @@ impl Packet {
         Packet { paper: self.paper, facets, steps }
     }
 
-    /// The same packet with other facets, for the bends of the shaping stage.
+    /// The same packet with other facets: for tests that build a packet
+    /// that breaks a rule.
+    #[cfg(test)]
     pub(crate) fn with_facets(&self, facets: Vec<Facet>) -> Packet {
         Packet { paper: self.paper, facets, steps: self.steps.clone() }
     }
@@ -146,8 +148,7 @@ impl Packet {
 
     /// Where a point of the paper lies on the packet. `None` if it is off the sheet.
     pub fn locate(&self, point: PaperPoint) -> Option<DVec2> {
-        // A point on a crease belongs to two facets; both place it alike.
-        self.facets.iter().find(|facet| facet.outline.contains(point.0)).map(|facet| facet.placement.apply(point.0))
+        locate(&self.facets, point)
     }
 
     /// The points that a fold line can snap to (decision D7): the corners
@@ -269,4 +270,11 @@ pub struct Layer {
     pub point: PaperPoint,
     /// The side of the paper that the viewer sees.
     pub showing: PaperSide,
+}
+
+/// Where a point of the paper lies on the facets. `None` if it is off the
+/// sheet.
+pub(crate) fn locate(facets: &[Facet], point: PaperPoint) -> Option<DVec2> {
+    // A point on a crease belongs to two facets; both place it alike.
+    facets.iter().find(|facet| facet.outline.contains(point.0)).map(|facet| facet.placement.apply(point.0))
 }

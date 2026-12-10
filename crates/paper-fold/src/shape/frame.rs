@@ -42,7 +42,7 @@ pub(super) fn lifted(motion: &Isometry2) -> DAffine3 {
 /// The motion from the packet frame to the plane frame: `+x` to the nose,
 /// `+y` up, `+z` to the right wing.
 pub(super) fn plane_frame(packet: &Packet, orientation: &Orientation) -> Result<DAffine3, ShapeError> {
-    let axis = constructed_line(packet, &orientation.axis).map_err(ShapeError::Orientation)?;
+    let axis = constructed_line(packet.paper(), packet.facets(), &orientation.axis).map_err(ShapeError::Orientation)?;
     let (along, left) = (axis.dir().extend(0.0), axis.left_normal().extend(0.0));
     let (nose, up) = match orientation.up {
         Up::TowardViewer => (along, DVec3::Z),

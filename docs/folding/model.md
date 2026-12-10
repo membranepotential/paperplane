@@ -462,7 +462,7 @@ A landmark is only an offer. A `LineSpec` stores plain points of the sheet, and 
 
 ### 6.2 The constructed line
 
-`constructed_line(packet, spec)` gives the line exactly as the construction defines it.
+`constructed_line(paper, facets, spec)` gives the line exactly as the construction defines it.
 
 1. Check the construction with `LineSpec::validate`. A failure is `FoldError::LineUndefined`.
 2. For each point of the sheet: if a corner of a facet lies within $\delta$ of it, take that corner instead (`snapped`). Then find where the point lies on the packet (`Packet::locate`).

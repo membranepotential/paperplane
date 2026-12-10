@@ -6,8 +6,7 @@ use paper_geom::{ConvexPolygon, Line2};
 use super::ShapeError;
 use super::joint::{Turn, nested_either_way, roots};
 use super::unfold::Lay;
-use crate::construction::constructed_line;
-use crate::cut::{Cut, cut_for, settle};
+use crate::cut::{Cut, cut_bend};
 use crate::rules::{require_a_fold, require_few_facets};
 use crate::{Direction, Facet, FoldError, Location, Packet, Shape};
 
@@ -78,10 +77,8 @@ pub(super) fn cut_bends(packet: &Packet, shape: &Shape) -> Result<CutPacket, Sha
         if !(0.0..=180.0).contains(&bend.angle.degrees()) {
             return Err(ShapeError::BendAngleOutOfRange { bend: index });
         }
-        let constructed = constructed_line(&packet.with_facets(facets.clone()), &bend.line).map_err(error)?;
-        let Cut { line, pieces, moving, .. } = cut_for(&facets, &[], constructed, &bend.flaps).map_err(error)?;
+        let (Cut { line, pieces, moving, .. }, parts) = cut_bend(packet.paper(), &facets, bend).map_err(error)?;
         require_a_fold(&pieces, &moving).map_err(error)?;
-        let parts = settle(&facets, pieces, &moving);
         require_few_facets(&parts).map_err(error)?;
         for earlier in &mut cuts {
             earlier.members = parts.iter().map(|part| earlier.members[part.origin]).collect();

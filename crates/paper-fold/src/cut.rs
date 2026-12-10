@@ -6,10 +6,11 @@ use std::collections::BTreeSet;
 
 use paper_geom::{ConvexPolygon, Line2, Split};
 
+use crate::construction::constructed_line;
 use crate::crease_pattern::GuideLine;
 use crate::detail::{Fault, Layers, Moved, grazed_corner, numbering_line, onto_near_corners, require_wide_parts};
 use crate::joined::{components, joined_pairs, lies_on};
-use crate::{Facet, FlapChoice, FoldError, Location, Mark};
+use crate::{Bend, Facet, FlapChoice, FoldError, Location, Mark, Paper};
 
 /// A set of facets that can only move together in a fold.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -242,4 +243,14 @@ pub(crate) fn settle(facets: &[Facet], pieces: Vec<Piece>, moving: &BTreeSet<usi
         }
     }
     parts
+}
+
+/// Cuts the facets along a bend of the shape, which needs no guide lines
+/// kept clear (D71). Returns the cut and the parts after it, in the order
+/// of [`settle`].
+pub(crate) fn cut_bend(paper: &Paper, facets: &[Facet], bend: &Bend) -> Result<(Cut, Vec<Part>), FoldError> {
+    let constructed = constructed_line(paper, facets, &bend.line)?;
+    let cut = cut_for(facets, &[], constructed, &bend.flaps)?;
+    let parts = settle(facets, cut.pieces.clone(), &cut.moving);
+    Ok((cut, parts))
 }

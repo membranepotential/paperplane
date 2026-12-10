@@ -9,7 +9,8 @@ use paper_geom::{DVec2, LENGTH_EPS, Line2};
 use crate::crease_pattern::GuideLine;
 use crate::cut::{Cut, cut_all};
 use crate::detail::FINEST_DETAIL;
-use crate::{Facet, FoldError, LineSpec, Location, Packet, PaperPoint};
+use crate::packet::locate;
+use crate::{Facet, FoldError, LineSpec, Location, Packet, Paper, PaperPoint};
 
 /// The line of a step on the packet, and how it came from its construction.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,15 +48,15 @@ impl ResolvedLine {
 /// choice of flaps too: [`crate::preview_step`] gives it.
 pub fn resolve_line(packet: &Packet, line: &LineSpec) -> Result<ResolvedLine, FoldError> {
     crate::probe::count();
-    let constructed = constructed_line(packet, line)?;
+    let constructed = constructed_line(packet.paper(), packet.facets(), line)?;
     let Cut { line, onto, .. } = cut_all(packet.facets(), &GuideLine::all(packet), constructed)?;
     Ok(ResolvedLine { constructed, line, snapped_to: onto })
 }
 
 /// The line exactly as its construction gives it.
-pub(crate) fn constructed_line(packet: &Packet, line: &LineSpec) -> Result<Line2, FoldError> {
-    line.validate(packet.paper()).map_err(|_| FoldError::LineUndefined)?;
-    let locate = |point: PaperPoint| packet.locate(snapped(packet.facets(), point)).ok_or(FoldError::LineUndefined);
+pub(crate) fn constructed_line(paper: &Paper, facets: &[Facet], line: &LineSpec) -> Result<Line2, FoldError> {
+    line.validate(paper).map_err(|_| FoldError::LineUndefined)?;
+    let locate = |point: PaperPoint| locate(facets, snapped(facets, point)).ok_or(FoldError::LineUndefined);
     match *line {
         LineSpec::Through(a, b) => Line2::through(locate(a)?, locate(b)?).ok_or(FoldError::LineUndefined),
         LineSpec::PointOnto { moving, target } => {
