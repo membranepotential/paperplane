@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 390" width="780" height="390" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <title>The orbit camera from above and from the side, with yaw, pitch, distance and the floor clearance</title>
+  <defs>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8590a0"/></marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4a90d9"/></marker>
+    <marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e0883a"/></marker>
+  </defs>
+
+  <!-- from above -->
+  <text x="20" y="24" fill="#8590a0" font-weight="600">From above: yaw ψ</text>
+  <circle cx="190" cy="200" r="120" fill="none" stroke="#8590a0" stroke-width="1" stroke-dasharray="4 4"/>
+  <g stroke="#8590a0" stroke-width="1.5" marker-end="url(#ag)">
+    <line x1="190" y1="200" x2="350" y2="200"/>
+    <line x1="190" y1="200" x2="190" y2="350"/>
+  </g>
+  <g fill="#8590a0">
+    <text x="262" y="192">+X down the hall</text>
+    <text x="198" y="356">+Z thrower's right</text>
+    <text x="24" y="196">ψ = 0</text>
+    <text x="232" y="92">radius d cos φ</text>
+  </g>
+  <line x1="190" y1="200" x2="70" y2="200" stroke="#8590a0" stroke-width="1" stroke-dasharray="4 4"/>
+  <circle cx="70" cy="200" r="3" fill="#8590a0"/>
+  <!-- the eye -->
+  <line x1="98.1" y1="277.1" x2="181" y2="207.5" stroke="#4a90d9" stroke-width="1.8" marker-end="url(#ab)"/>
+  <circle cx="98.1" cy="277.1" r="5" fill="#4a90d9"/>
+  <circle cx="190" cy="200" r="4" fill="#e0883a"/>
+  <path d="M130 200 A60 60 0 0 0 144 238.6" fill="none" stroke="#e0883a" stroke-width="1.5" marker-end="url(#ao)"/>
+  <text x="112" y="230" fill="#e0883a">ψ</text>
+  <text x="60" y="300" fill="#4a90d9">eye</text>
+  <text x="198" y="222" fill="#e0883a">target</text>
+
+  <!-- from the side -->
+  <text x="410" y="24" fill="#8590a0" font-weight="600">From the side: pitch φ, distance d</text>
+  <line x1="410" y1="320" x2="760" y2="320" stroke="#8590a0" stroke-width="1.5"/>
+  <line x1="410" y1="310" x2="760" y2="310" stroke="#e0883a" stroke-width="1" stroke-dasharray="5 4"/>
+  <text x="410" y="342" fill="#8590a0">floor, Y = 0</text>
+  <text x="500" y="342" fill="#e0883a">the eye stays 0.05 m above it</text>
+  <!-- limits -->
+  <g stroke="#8590a0" stroke-width="1" stroke-dasharray="4 4">
+    <line x1="610" y1="250" x2="595.2" y2="80.6"/>
+    <line x1="610" y1="250" x2="599.4" y2="310"/>
+    <line x1="610" y1="250" x2="440" y2="250"/>
+  </g>
+  <g fill="#8590a0">
+    <text x="604" y="74">φ = 85°</text>
+    <text x="618" y="300">φ = −80°</text>
+  </g>
+  <!-- the eye -->
+  <line x1="470.7" y1="152.5" x2="601" y2="243.7" stroke="#4a90d9" stroke-width="1.8" marker-end="url(#ab)"/>
+  <circle cx="470.7" cy="152.5" r="5" fill="#4a90d9"/>
+  <circle cx="610" cy="250" r="4" fill="#e0883a"/>
+  <path d="M540 250 A70 70 0 0 1 552.7 209.8" fill="none" stroke="#e0883a" stroke-width="1.5" marker-end="url(#ao)"/>
+  <text x="522" y="236" fill="#e0883a">φ</text>
+  <text x="434" y="144" fill="#4a90d9">eye</text>
+  <text x="620" y="254" fill="#e0883a">target</text>
+  <text x="520" y="184" fill="#4a90d9">d</text>
+  <line x1="730" y1="310" x2="730" y2="230" stroke="#8590a0" stroke-width="1.5" marker-end="url(#ag)"/>
+  <text x="700" y="224" fill="#8590a0">+Y up</text>
+  <text x="410" y="374" fill="#8590a0">Zoom multiplies d and keeps it between 0.1 m and 40 m.</text>
+</svg>
