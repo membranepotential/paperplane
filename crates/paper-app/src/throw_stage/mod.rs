@@ -20,14 +20,20 @@
 //! # How the screen works
 //!
 //! A frame runs in this order: read the pointer and the keys on the 3D view
-//! ([`Controls`]); advance the stage with them and with the frame's time
-//! ([`Session::advance`]); draw the panels, the tool row and the cards from
-//! the new stage, which return at most one [`Command`]; carry that out
-//! ([`Session::obey`]); then build the scene and the camera. The panels
-//! therefore show the same moment as the view and the charge gauge.
+//! ([`Controls`](controls::Controls)); advance the stage with them and with
+//! the frame's time ([`Session::advance`]); draw the panels, the tool row
+//! and the cards from the new stage, which return at most one [`Command`];
+//! carry that out ([`Session::obey`]); then build the scene and the camera.
+//! The panels therefore show the same moment as the view and the charge
+//! gauge.
 //!
 //! | Module | What it holds |
 //! |---|---|
+//! | `session` | One visit to the step: the frame in order, the transitions of the phase, the throws they start. |
+//! | `phase` | [`Phase`](phase::Phase), a variant per state of the step, and the data of each state. |
+//! | `controls` | What the player does on the 3D view and with the keys in one frame, read from egui once. |
+//! | `scene` | The 3D view of a session: the plane, the trail, the arc, earlier throws, the camera. |
+//! | `told` | What the stage tells the journal, the browser's test interface and the random player ([`Told`]). |
 //! | `settings` | The throw settings, the aim, the charge gauge's scale, the seeded release error and the scatter of a series. |
 //! | `flight` | A plane as a flight needs it, a flight in progress with its budget of physics steps per frame, and a finished flight with the report of `paper-flight` on it. Stiff or bending paper (D73) is chosen there, in `Stepper::new`. |
 //! | `rest` | How a landed plane comes to rest: shown, not measured. |
@@ -38,8 +44,8 @@
 //! | `panels` | The throw panel, the flight panel, the tool row, the cards. |
 //! | `text` | Every word the screen shows, and the words for the classes, events and tips of the flight report. |
 //!
-//! The stage is one enum, [`Phase`]: a plane in the hand, in flight, landed,
-//! replayed, or a series of twenty throws. What must survive leaving the
+//! The stage is one enum, [`Phase`](phase::Phase): a plane in the hand, in
+//! flight, landed, replayed, or a series of [`SERIES_THROWS`] throws. What must survive leaving the
 //! step (the settings, the flight record) is in [`ThrowState`].
 //!
 //! What happened in a flight is not decided here: class, events, numbers and
@@ -197,7 +203,7 @@ pub struct ThrowState {
     /// Where a throw by aim and hold points. It is what the player set with
     /// the pointer or the arrow keys, and no throw changes it. Every throw
     /// by aim and hold, the repeats too, throws it with a new error of the
-    /// arm (see [`ThrowOrigin`]).
+    /// arm (see [`ThrowOrigin`](phase::ThrowOrigin)).
     aim: Aim,
     /// The switch "Paper bends" (D73): how the next throw flies. It is kept
     /// in memory only, so every session starts with stiff paper.

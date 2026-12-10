@@ -494,7 +494,7 @@ impl Session {
     /// view or with the keys. The rule is the same for a mouse and a
     /// finger, and in both ways to throw:
     ///
-    /// - a drag turns the view (see [`Session::steer`]);
+    /// - a drag turns the view (see [`Session::take_over`]);
     /// - a press that comes up again without moving puts the plane back
     ///   into the hand, ready to aim or to set;
     /// - the space key throws: at once with exact values, and by aim and
@@ -585,9 +585,7 @@ impl Session {
             Phase::Series(series)
         }
     }
-}
 
-impl Session {
     /// While the plane is in the hand and the pointer aims and charges, the
     /// pointer on the view belongs to the throw. Otherwise it is the
     /// camera's: the shell turns the player's own view with it.

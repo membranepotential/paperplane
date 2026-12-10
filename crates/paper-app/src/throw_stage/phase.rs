@@ -94,7 +94,7 @@ pub(super) enum Trigger {
 /// times") makes it the same way.
 ///
 /// It holds no direction: a repeat by aim and hold always throws the
-/// player's aim ([`ThrowState`]'s `aim`, which no throw changes), never
+/// player's aim ([`ThrowState`](super::ThrowState)'s `aim`, which no throw changes), never
 /// the values of a throw that already carry an error of the arm.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum ThrowOrigin {
