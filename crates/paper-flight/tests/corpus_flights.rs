@@ -122,17 +122,17 @@ const KNOWN_TUMBLING_GLIDES: &[&str] = &[];
 
 /// Preset flights that do not stay nose first today, in the same notation.
 ///
-/// `heavy_nosed@15` is a throw at nearly twice the speed the plane takes
-/// (4.4 to 8.2 m/s): it rears up and stalls with its nose 35° above its
-/// path while it still moves at more than [`FLYING_SPEED`]. It does not
-/// swing out; its wing of aspect ratio 1.3 keeps its lift up to 29° since
-/// the stall angles of narrow wings were read anew (D28), so the stall of
-/// this climb reaches a larger angle than before (26°).
+/// None. `heavy_nosed@15`, a throw at nearly twice the speed the plane
+/// takes (4.4 to 8.2 m/s), comes closest: it rears up and stalls with its
+/// nose 23° above its path while it still moves at more than
+/// [`FLYING_SPEED`]. It was listed with 35° until the fold engine gave the
+/// parts of a bent facet one height (D29). That moved the balance of this
+/// plane by 0.1°; a stall at the top of a climb depends on as little.
 ///
 /// Until 2026-12 the planes with a narrow wing swung out within a second
 /// when released 3° off, because the model let their wings stall at 14°
 /// like a wide wing (see the doc, "Narrow surfaces").
-const KNOWN_NOT_NOSE_FIRST: &[&str] = &["heavy_nosed@15"];
+const KNOWN_NOT_NOSE_FIRST: &[&str] = &[];
 
 /// Preset flights that roll off when released 3° off, measured 2026-12-10
 /// with the presets trimmed as their sources describe (largest bank at 5,
@@ -143,10 +143,10 @@ const KNOWN_NOT_NOSE_FIRST: &[&str] = &["heavy_nosed@15"];
 /// | `classic_dart` | 7°, 6°, 6° | 6.0 to 8.7 m/s | dies down |
 /// | `front_four` | 12°, 46°, 36° | 2.2 to 2.7 m/s | dies down |
 /// | `heavy_nosed` | 23°, 45°, 74° | 4.4 to 8.2 m/s | grows |
-/// | `nakamura_lock` | 11°, 16°, 20° | 3.7 to 7.5 m/s | dies down |
-/// | `suzanne` | 4°, 4°, 6° | 5.2 to 9.8 m/s | dies down |
+/// | `nakamura_lock` | 11°, 16°, 19° | 3.8 to 7.8 m/s | dies down |
+/// | `suzanne` | 4°, 4°, 6° | 5.4 to 10.2 m/s | dies down |
 /// | `the_basic` | 36°, 67°, 50° | no speed gently | grows |
-/// | `the_champ` | 13°, 33°, 72° | 2.9 to 6.3 m/s | dies down |
+/// | `the_champ` | 14°, 31°, 74° | 2.9 to 6.3 m/s | dies down |
 /// | `the_stable` | 43°, 90°, 87° | 4.1 to 7.8 m/s | grows |
 ///
 /// Every listed flight but those of `the_basic` and `the_stable@5` is a
@@ -175,26 +175,23 @@ const KNOWN_ROLLED_OFF: &[&str] = &[
 /// Preset flights that land too far beside the line of the throw when
 /// released 3° off, measured 2026-12-10 (metres beside the line, and where
 /// along it the flight ended): `front_four` 3.26 at 4.82, 7.32 at 5.00 and
-/// 12.35 at 16.10; `heavy_nosed` 3.18 at 11.18 and 14.38 at 11.44;
-/// `nakamura_lock` 1.99 at 9.14; `the_basic` 1.63 at 3.90, 1.01 at 3.39 and
-/// 0.86 at 2.44; `the_champ` 2.22 at 12.80 and 5.28 at 12.79; `the_stable`
-/// 0.93 at 5.38 and 1.20 at 6.38. All but those of `the_basic` and
-/// `the_stable` are throws faster than the plane takes, see
-/// [`KNOWN_ROLLED_OFF`]. `nakamura_lock` keeps its wings within 20° at
-/// 15 m/s and drifts after the stall of its climb. `the_stable` rolls off
-/// at 5 m/s too and passes this rule there: it comes down short, 0.41 m
-/// beside the line after 3.90 m.
+/// 12.35 at 16.10; `heavy_nosed` 3.18 at 11.18 and 14.36 at 11.45;
+/// `the_basic` 1.63 at 3.90, 1.01 at 3.39 and 0.86 at 2.44; `the_champ`
+/// 14.92 at 12.18, at a side wall; `the_stable` 0.93 at 5.38 and 1.20 at
+/// 6.38. All but those of `the_basic` and `the_stable` are throws faster
+/// than the plane takes, see [`KNOWN_ROLLED_OFF`]. `the_champ` at 10 m/s
+/// banks by 31° and still lands 1.39 m beside the line after 11.90 m,
+/// inside this rule. `the_stable` rolls off at 5 m/s too and passes this
+/// rule there: it comes down short, 0.41 m beside the line after 3.90 m.
 const KNOWN_NOT_STRAIGHT: &[&str] = &[
     "front_four@5 sloppy",
     "front_four@10 sloppy",
     "front_four@15 sloppy",
     "heavy_nosed@10 sloppy",
     "heavy_nosed@15 sloppy",
-    "nakamura_lock@15 sloppy",
     "the_basic@5 sloppy",
     "the_basic@10 sloppy",
     "the_basic@15 sloppy",
-    "the_champ@10 sloppy",
     "the_champ@15 sloppy",
     "the_stable@10 sloppy",
     "the_stable@15 sloppy",

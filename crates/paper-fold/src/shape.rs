@@ -24,7 +24,7 @@ use crate::collide::{EDGE_MARGIN_IN_THICKNESSES, Sheet, find_collision};
 use crate::packet::StepRecord;
 use crate::packet::{check_blocked, constructed_line, require_few_facets};
 use crate::split::{Bounds, Cut, Part, cut_for, require_a_fold, settle, shared_edge};
-use crate::stack::{Level, levels};
+use crate::stack::{Level, levels_of_parts};
 use crate::{
     Direction, Facet, FoldError, Location, Mark, Orientation, Packet, Panel, PanelError, PlaneGeometry, Shape, Up,
 };
@@ -141,7 +141,7 @@ struct Joint {
 pub fn shape(packet: &Packet, shape: &Shape) -> Result<PlaneGeometry, ShapeError> {
     crate::probe::count();
     let opened = opened_hinges(packet, shape)?;
-    let (cut, bends) = cut_bends(packet, shape)?;
+    let CutPacket { facets: cut, bends, wholes } = cut_bends(packet, shape)?;
     let frame = plane_frame(packet, &shape.orientation)?;
 
     // A fold that is opened flat is unfolded on the flat packet, the latest
@@ -199,7 +199,9 @@ pub fn shape(packet: &Packet, shape: &Shape) -> Result<PlaneGeometry, ShapeError
             });
         }
     }
-    let levels = levels(&outlines);
+    // The parts into which the bends cut a facet lie at one height.
+    let wholes: Vec<usize> = origins.iter().map(|&origin| wholes[origin]).collect();
+    let levels = levels_of_parts(&outlines, &wholes);
     let roots: Vec<Vec<Root>> =
         joints.iter().map(|joint| roots(&facets, &outlines, &joint.members, &joint.turn.line)).collect();
     let motions: Vec<DAffine3> = joints
@@ -583,10 +585,20 @@ impl BendCut {
     }
 }
 
-/// Cuts the flat packet along every bend line. Returns the cut facets and
-/// what each bend turns.
-fn cut_bends(packet: &Packet, shape: &Shape) -> Result<(Vec<Facet>, Vec<BendCut>), ShapeError> {
+/// The flat packet, cut along every bend line.
+struct CutPacket {
+    /// The cut facets, bottom to top.
+    facets: Vec<Facet>,
+    /// What each bend turns.
+    bends: Vec<BendCut>,
+    /// For each cut facet, the facet of the packet it is a part of.
+    wholes: Vec<usize>,
+}
+
+/// Cuts the flat packet along every bend line.
+fn cut_bends(packet: &Packet, shape: &Shape) -> Result<CutPacket, ShapeError> {
     let mut facets = packet.facets().to_vec();
+    let mut wholes: Vec<usize> = (0..facets.len()).collect();
     // Rebuilt whenever a later bend cuts the facets again.
     let mut cuts: Vec<BendCut> = Vec::new();
     for (index, bend) in shape.bends.iter().enumerate() {
@@ -609,6 +621,7 @@ fn cut_bends(packet: &Packet, shape: &Shape) -> Result<(Vec<Facet>, Vec<BendCut>
         for earlier in &mut cuts {
             earlier.members = parts.iter().map(|part| earlier.members[part.origin]).collect();
         }
+        wholes = parts.iter().map(|part| wholes[part.origin]).collect();
         let members: Vec<bool> = parts.iter().map(|part| part.moving).collect();
         if cuts.iter().any(|earlier| !nested_either_way(&members, &earlier.members)) {
             return Err(ShapeError::BendCrosses { bend: index });
@@ -618,7 +631,7 @@ fn cut_bends(packet: &Packet, shape: &Shape) -> Result<(Vec<Facet>, Vec<BendCut>
         cuts.push(BendCut { turn, members });
         facets = parts.into_iter().map(|part| part.facet).collect();
     }
-    Ok((facets, cuts))
+    Ok(CutPacket { facets, bends: cuts, wholes })
 }
 
 /// True if the set `inner` lies inside `outer` or shares nothing with it.

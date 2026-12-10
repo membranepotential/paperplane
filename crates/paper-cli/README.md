@@ -155,18 +155,18 @@ cargo run --release -p paper-cli -- --program crates/paper-fold/presets/heavy_no
 ```text
 plane:     heavy_nosed, 4.52 g, centre of mass at x = +94.5 mm
 throw:     22.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
-folded up: part 2 gave way after 0.04 s under 10.1 times the weight (x 0.83, y 2.01, z +0.00 m)
-flight:    folded up in the air at part 2; 0.04 s in the air, 2.01 m high at most, 20.9 m/s and 19° above the horizon at the end
-events:    0.00 s strained at part 2 (10.0 times the weight); 0.04 s folded up at part 2 (10.1 times the weight)
+folded up: part 1 gave way after 0.04 s under 10.0 times the weight (x 0.83, y 2.01, z +0.00 m)
+flight:    folded up in the air at part 1; 0.04 s in the air, 2.01 m high at most, 20.9 m/s and 19° above the horizon at the end
+events:    0.00 s strained at part 1 (10.0 times the weight); 0.04 s folded up at part 1 (10.0 times the weight)
 tip:       throw slower, below 8.2 m/s
-balance:   balanced; centre of mass at 35.4 % of the length behind the nose, neutral point at 46.1 %
-trim:      balances at 6.3° angle of attack, glides at 5.8 m/s, 17° below the horizon; stalls at 28.0°
+balance:   balanced; centre of mass at 35.4 % of the length behind the nose, neutral point at 46.2 %
+trim:      balances at 6.2° angle of attack, glides at 5.8 m/s, 17° below the horizon; stalls at 28.0°
 speeds:    4.4 to 8.2 m/s, loops above 17.8 m/s; cannot fly level below 2.4 m/s
 yaw:       a small error of the release grows; the two sides are alike
 report:    written to flight.json
 ```
 
-`part 2` is the index of the part in `Structure::parts` of `paper-flight`; a half of the whole plane is named `the left half`, `the nose half` and so on. `strained` means that the stiffness check found a load that would fold the plane up if it lasted; the event is listed from the moment such a load begins. A load that the check cannot decide gets no line. With `--stiff` the plane is flown as a stiff body and never folds up: The Heavy-Nosed Plane then climbs to 9.5 m, loops once and lands after 14.9 m.
+`part 1` is the index of the part in `Structure::parts` of `paper-flight`; a half of the whole plane is named `the left half`, `the nose half` and so on. `strained` means that the stiffness check found a load that would fold the plane up if it lasted; the event is listed from the moment such a load begins. A load that the check cannot decide gets no line. With `--stiff` the plane is flown as a stiff body and never folds up: The Heavy-Nosed Plane then climbs to 9.5 m, loops once and lands after 14.9 m.
 
 The file of `--report` holds the throw, the handling values of the plane and the flight report, as `serde` writes the types of `paper-flight`:
 

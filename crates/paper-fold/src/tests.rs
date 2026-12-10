@@ -183,8 +183,8 @@ fn the_dart_preset_matches_the_dart_fixture() {
     assert!(offset < 0.001, "the centres of mass are {offset} m apart");
 
     // Level wings and a vertical keel, as in the fixture. The preset also
-    // bends the rear corners of its wings up by 4° for trim.
-    let bent = 4f64.to_radians().cos() - 1e-5;
+    // bends the rear corners of its wings up by 6° for trim.
+    let bent = 6f64.to_radians().cos() - 1e-5;
     for panel in plane.panels() {
         let n = panel.normal();
         assert!(n.y.abs() > bent || n.y.abs() < 1e-9, "a panel is tilted: normal {n}");

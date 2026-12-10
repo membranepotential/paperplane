@@ -171,6 +171,11 @@ const ROLLED_OFF: Angle = Angle::from_degrees(30.0);
 /// of its length as the arm. A plane with two equal sides has less than a
 /// millionth from rounding; the least uneven plane of the corpus, a dart
 /// with one wing folded wider than the other, has a hundredth.
+///
+/// A side that lies one paper thickness beside its mirror image stays below
+/// it: two flaps that overlap lie on each other, in the fold engine as with
+/// real paper. A whole wing half set off by one thickness has 1e-4 on a
+/// dart of 28 cm and 6e-4 on one of 5.6 cm (a test holds both).
 const LOPSIDED: f64 = 0.002;
 
 /// A steady glide: the plane moves straight at constant speed.

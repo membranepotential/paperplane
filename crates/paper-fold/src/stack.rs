@@ -8,6 +8,9 @@
 //! both sides comes out the same on both sides, with the middle of the
 //! thickest pile at height zero.
 //!
+//! The parts into which a bend line cuts a facet share the level of the
+//! facet: the paper goes on across a bend line, so it has no step there.
+//!
 //! A facet is not cut where the pile under it changes. Cutting it there
 //! would follow the paper more closely, but a facet that `k` edges of other
 //! layers cross falls into about `k²` convex pieces, which made hundreds of
@@ -52,26 +55,79 @@ impl Level {
 
 /// The level of each facet. `outlines` are the facets in packet coordinates,
 /// bottom to top.
+#[cfg(test)]
 pub(crate) fn levels(outlines: &[ConvexPolygon]) -> Vec<Level> {
+    let each_its_own: Vec<usize> = (0..outlines.len()).collect();
+    levels_of_parts(outlines, &each_its_own)
+}
+
+/// The level of each part of a facet. `outlines` are the parts in packet
+/// coordinates, bottom to top, and `whole[part]` names the facet that the
+/// part is cut from.
+///
+/// The parts of one facet share its level, as the paper goes on across the
+/// line that cuts them: a facet that a bend line cuts has no step there. A
+/// facet lies on another if a part of it lies on a part of the other.
+pub(crate) fn levels_of_parts(outlines: &[ConvexPolygon], whole: &[usize]) -> Vec<Level> {
     let bounds: Vec<Bounds> = outlines.iter().map(Bounds::of).collect();
     let edges: Vec<Vec<Line2>> = outlines.iter().map(edge_lines).collect();
     let lies_on = |upper: usize, lower: usize| {
         bounds[upper].overlaps(&bounds[lower])
             && overlap((&outlines[upper], &edges[upper]), (&outlines[lower], &edges[lower]))
     };
-    let mut levels = vec![Level { below: 0, above: 0 }; outlines.len()];
-    // The facets on which each facet lies, found once for both passes.
-    let supports: Vec<Vec<usize>> =
-        (0..outlines.len()).map(|upper| (0..upper).filter(|&lower| lies_on(upper, lower)).collect()).collect();
+    // The facets, numbered in the order in which their first parts lie.
+    let mut facets: Vec<usize> = Vec::new();
+    let facet_of: Vec<usize> = whole
+        .iter()
+        .map(|name| {
+            facets.iter().position(|seen| seen == name).unwrap_or_else(|| {
+                facets.push(*name);
+                facets.len() - 1
+            })
+        })
+        .collect();
+    // Each pair of a facet and a facet on which it lies, once: `known` marks
+    // the pairs found, so the parts of two facets are compared until one
+    // part lies on another and no further.
+    let count = facets.len();
+    let mut known = vec![false; count * count];
+    let mut pairs: Vec<(usize, usize)> = Vec::new();
     for upper in 0..outlines.len() {
-        levels[upper].below = supports[upper].iter().map(|&lower| levels[lower].below + 1).max().unwrap_or(0);
-    }
-    for upper in (0..outlines.len()).rev() {
-        for &lower in &supports[upper] {
-            levels[lower].above = levels[lower].above.max(levels[upper].above + 1);
+        for lower in 0..upper {
+            let pair = (facet_of[upper], facet_of[lower]);
+            if pair.0 != pair.1 && !known[pair.0 * count + pair.1] && lies_on(upper, lower) {
+                known[pair.0 * count + pair.1] = true;
+                pairs.push(pair);
+            }
         }
     }
-    levels
+    // The longest pile below and above each facet. The pairs are in the
+    // order of their upper parts, so one round from the bottom settles the
+    // piles below and one from the top the piles above, unless the parts of
+    // a facet lie far apart in the order. A pile is no longer than the
+    // facets are many, so that many rounds settle every order; the bound
+    // also ends the loop for parts that lie on each other both ways, which
+    // a packet does not have.
+    let mut levels = vec![Level { below: 0, above: 0 }; count];
+    for _ in 0..count {
+        let mut settled = true;
+        for &(upper, lower) in &pairs {
+            if levels[upper].below <= levels[lower].below {
+                levels[upper].below = levels[lower].below + 1;
+                settled = false;
+            }
+        }
+        for &(upper, lower) in pairs.iter().rev() {
+            if levels[lower].above <= levels[upper].above {
+                levels[lower].above = levels[upper].above + 1;
+                settled = false;
+            }
+        }
+        if settled {
+            break;
+        }
+    }
+    facet_of.into_iter().map(|facet| levels[facet]).collect()
 }
 
 /// The lines of a polygon's edges. The inside is on the left of each.
@@ -139,6 +195,22 @@ mod tests {
         // the mirror image of itself.
         let (sheet, strip) = (rect(0.0, 0.0, 0.2, 0.2), rect(0.0, 0.0, 0.2, 0.05));
         assert_eq!(heights(&[sheet.clone(), strip.clone(), strip, sheet]), [-1.5, -0.5, 0.5, 1.5]);
+    }
+
+    #[test]
+    fn the_parts_of_one_facet_share_its_height() {
+        // A long sheet whose left half lies on a pile of two squares, cut in
+        // the middle: the right part lies on nothing and keeps the height of
+        // the left part.
+        let pile = rect(0.0, 0.0, 0.1, 0.1);
+        let outlines = [pile.clone(), pile, rect(0.0, 0.0, 0.2, 0.1), rect(0.2, 0.0, 0.2, 0.1)];
+        let heights = |whole: &[usize]| -> Vec<f64> {
+            levels_of_parts(&outlines, whole).into_iter().map(|level| level.height(1.0)).collect()
+        };
+        assert_eq!(heights(&[0, 1, 2, 2]), [-1.0, 0.0, 1.0, 1.0]);
+        // As a facet of its own, the right part lies beside the pile, two
+        // thicknesses lower: the step that a bend line must not make.
+        assert_eq!(heights(&[0, 1, 2, 3]), [-1.0, 0.0, 1.0, 0.0]);
     }
 
     #[test]
