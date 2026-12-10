@@ -1,6 +1,12 @@
 //! The input record replays (D64): a session that folds, shapes, throws
 //! and saves, recorded through the journal's `Recorder`, played into a
 //! fresh core, reaches the same state after every frame.
+//!
+//! The state of a frame as text holds the throw screen's airframes with
+//! their flight and bending models, about a megabyte. The tests keep a
+//! digest of it per frame, never the texts: kept whole, the texts of one
+//! session took gigabytes. The text of a frame that differs is made again
+//! for the message.
 
 use egui::{Event, Modifiers, PointerButton, Pos2};
 use paper_app::core::{Core, FrameInput};
@@ -37,6 +43,26 @@ fn state(core: &Core, scene: &impl std::fmt::Debug) -> String {
     )
 }
 
+/// A digest of a frame's state text: equal digests, equal states (as far
+/// as a 64-bit hash tells). `DefaultHasher::new` has fixed keys, so the
+/// digest of a text is the same in a replay.
+fn digest(text: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// What a [`Player`] keeps of the states after its frames.
+enum Watch {
+    /// Nothing: the test reads the journal only.
+    Nothing,
+    /// The digest of the state after every frame.
+    Digests(Vec<u64>),
+    /// The text of the state after the frame of this index, counted from 0.
+    Text { frame: usize, text: Option<String> },
+}
+
 /// A player at a window that does not exist, recorded by the journal.
 struct Player {
     core: Core,
@@ -44,12 +70,12 @@ struct Player {
     log: MemoryLog,
     events: Vec<Event>,
     time: f64,
-    /// The state after every frame.
-    states: Vec<String>,
+    frames: usize,
+    watch: Watch,
 }
 
 impl Player {
-    fn new() -> Player {
+    fn new(watch: Watch) -> Player {
         let (sink, log) = MemorySink::new();
         let journal = Journal::new(sink, About::now(Mode::Full, "test".into(), Wall::UTC));
         let opening = Opening { start: Start::Gallery, ..Opening::classic_dart() };
@@ -65,7 +91,7 @@ impl Player {
             42,
             KeepWork::Never,
         );
-        let mut player = Player { core, recorder, log, events: Vec::new(), time: 0.0, states: Vec::new() };
+        let mut player = Player { core, recorder, log, events: Vec::new(), time: 0.0, frames: 0, watch };
         player.frames(2);
         player
     }
@@ -83,7 +109,15 @@ impl Player {
             let input = FrameInput { raw, size: SIZE, scale: 1.0, dt: FRAME_TIME, touch: false };
             let mut output = self.recorder.frame(&mut self.core, input);
             output.ui.textures_delta.clear();
-            self.states.push(state(&self.core, &output.scene));
+            match &mut self.watch {
+                Watch::Nothing => {}
+                Watch::Digests(digests) => digests.push(digest(&state(&self.core, &output.scene))),
+                Watch::Text { frame, text } if *frame == self.frames => {
+                    *text = Some(state(&self.core, &output.scene));
+                }
+                Watch::Text { .. } => {}
+            }
+            self.frames += 1;
         }
     }
 
@@ -126,9 +160,10 @@ impl Player {
     }
 }
 
-/// Folds a blank sheet once, sets a hinge, throws, saves.
-fn play() -> Player {
-    let mut player = Player::new();
+/// Folds a blank sheet once, sets a hinge, throws, saves; keeps of the
+/// states what `watch` asks for.
+fn play(watch: Watch) -> Player {
+    let mut player = Player::new(watch);
     player.click("plane-blank_sheet");
     player.click("gallery-fold");
     // As in web-tests/tests/fold.spec.ts: from a corner of the far edge to
@@ -177,21 +212,30 @@ fn play() -> Player {
 
 #[test]
 fn a_recorded_session_replays_to_the_same_state_after_every_frame() {
-    let player = play();
+    let player = play(Watch::Digests(Vec::new()));
+    let Watch::Digests(played) = &player.watch else { unreachable!("the player keeps digests") };
     let feeds = player.log.feeds();
     let mut replay = Replay::new(feeds).expect("the record begins with its opening");
     replay.core_mut().record_texts();
-    let mut states = Vec::new();
-    while let Some(played) = replay.step(&mut |_, recorded| recorded) {
-        if let Played::Frame { mut output, .. } = played {
+    let (mut frames, mut first_difference, mut longest) = (0, None, 0);
+    while let Some(played_again) = replay.step(&mut |_, recorded| recorded) {
+        if let Played::Frame { mut output, .. } = played_again {
             output.ui.textures_delta.clear();
-            states.push(state(replay.core(), &output.scene));
+            let text = state(replay.core(), &output.scene);
+            longest = longest.max(text.len());
+            if first_difference.is_none() && played.get(frames) != Some(&digest(&text)) {
+                first_difference = Some((frames, text));
+            }
+            frames += 1;
         }
     }
-    assert_eq!(states.len(), player.states.len(), "one replayed frame per frame");
-    println!("{} frames replayed", states.len());
-    if let Some(first) = states.iter().zip(&player.states).position(|(again, played)| again != played) {
-        panic!("frame {} differs:\nplayed:\n{}\nreplayed:\n{}", first + 1, player.states[first], states[first]);
+    assert_eq!(frames, played.len(), "one replayed frame per frame");
+    println!("{frames} frames replayed; the longest state text has {longest} bytes");
+    if let Some((first, replayed)) = first_difference {
+        let Watch::Text { text: Some(played), .. } = play(Watch::Text { frame: first, text: None }).watch else {
+            unreachable!("the frame was played")
+        };
+        panic!("frame {} differs:\nplayed:\n{played}\nreplayed:\n{replayed}", first + 1);
     }
     assert!(replay.misses().is_empty(), "every question had its answer: {:?}", replay.misses());
     assert!(replay.unrecorded().is_empty());
@@ -231,7 +275,7 @@ fn diverges(
 /// is found at the frame where it does, with what differs.
 #[test]
 fn a_replay_that_leaves_the_session_is_found_at_its_first_differing_frame() {
-    let player = play();
+    let player = play(Watch::Nothing);
     let entries = player.log.entries();
     assert_eq!(diverges(player.log.feeds(), &entries), None, "the same build stays in the session");
 
@@ -262,7 +306,7 @@ fn a_replay_that_leaves_the_session_is_found_at_its_first_differing_frame() {
 
 #[test]
 fn the_summary_numbers_throws_and_rows_and_names_the_frames_of_throw_ends() {
-    let player = play();
+    let player = play(Watch::Nothing);
     let entries = player.log.entries();
     let text = summary(&entries);
     // Finding 2 of the review R10: a fold made with its mirror image is
