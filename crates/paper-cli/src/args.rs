@@ -25,10 +25,10 @@ pub struct Args {
     #[arg(long, conflicts_with_all = ["plane", "folds"])]
     program: Option<PathBuf>,
     /// How often the leading edge of the weighted plate is folded over, 0 to 100.
-    #[arg(long, default_value_t = 12, value_parser = clap::value_parser!(u32).range(0..=100))]
+    #[arg(long, default_value_t = 12, value_parser = clap::value_parser!(u32).range(0..=100), allow_negative_numbers = true)]
     folds: u32,
     /// Speed at release, m/s.
-    #[arg(long, default_value_t = ThrowParams::default().speed)]
+    #[arg(long, default_value_t = ThrowParams::default().speed, allow_negative_numbers = true)]
     speed: f64,
     /// Horizontal direction of the throw, degrees: 0 along the hall, positive to the right.
     #[arg(long, default_value_t = ThrowParams::default().heading.degrees(), allow_negative_numbers = true)]
@@ -49,7 +49,7 @@ pub struct Args {
     #[arg(long, default_value_t = ThrowParams::default().release_height, allow_negative_numbers = true)]
     height: f64,
     /// Stop the flight after this many seconds, at most 600.
-    #[arg(long, default_value_t = 60.0)]
+    #[arg(long, default_value_t = 60.0, allow_negative_numbers = true)]
     max_time: f64,
     /// Fly the plane as a stiff body: do not check whether the air folds it up.
     #[arg(long)]
@@ -169,6 +169,9 @@ mod tests {
         assert_eq!((throw.speed, throw.heading.degrees(), throw.elevation.degrees()), (7.5, -2.0, -10.0));
         assert_eq!((throw.pitch_offset.degrees(), throw.bank.degrees(), throw.yaw_offset.degrees()), (4.0, 3.0, -1.5));
         assert_eq!((throw.release_height, throw.spin, request.max_time), (2.5, DVec3::ZERO, 12.0));
+        // A negative speed or time reaches `paper-flight`, which explains the range.
+        assert_eq!(self::request(&["--speed", "-1"]).unwrap().throw.speed, -1.0);
+        assert_eq!(self::request(&["--max-time", "-1"]).unwrap().max_time, -1.0);
     }
 
     /// `--plane` picks a fixture; `--folds` counts only for the weighted
@@ -185,7 +188,9 @@ mod tests {
         assert_eq!(six, PlaneSource::Fixture(Fixture::WeightedPlate { folds: 6 }));
         assert_eq!(plane(&["--plane", "dart", "--folds", "6"]).unwrap(), PlaneSource::Fixture(Fixture::Dart));
         assert_eq!(plane(&["--program", "a.ron"]).unwrap(), PlaneSource::Program("a.ron".into()));
-        assert_eq!(plane(&["--folds", "101"]).unwrap_err().kind(), clap::error::ErrorKind::ValueValidation);
+        for wrong in [&["--folds", "101"][..], &["--folds", "-1"]] {
+            assert_eq!(plane(wrong).unwrap_err().kind(), clap::error::ErrorKind::ValueValidation, "{wrong:?}");
+        }
         assert_eq!(plane(&["--plane", "boat"]).unwrap_err().kind(), clap::error::ErrorKind::InvalidValue);
         for both in [&["--program", "a.ron", "--plane", "dart"][..], &["--program", "a.ron", "--folds", "3"]] {
             assert_eq!(plane(both).unwrap_err().kind(), clap::error::ErrorKind::ArgumentConflict, "{both:?}");

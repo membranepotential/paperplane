@@ -68,7 +68,9 @@ mod tests {
     fn numbers_that_cannot_be_flown_give_a_message() {
         assert!(run_with(&["--speed", "nan"]).unwrap_err().contains("the speed is NaN"));
         assert!(run_with(&["--speed", "inf"]).unwrap_err().contains("the speed is inf"));
+        assert!(run_with(&["--speed", "-1"]).unwrap_err().contains("the speed is -1; it must be 0 to 60 m/s"));
         assert!(run_with(&["--max-time", "inf"]).unwrap_err().contains("the longest flight time"));
+        assert!(run_with(&["--max-time", "-1", "--stiff"]).unwrap_err().contains("the longest flight time"));
         assert!(run_with(&["--height", "-1"]).unwrap_err().contains("beyond the floor"));
         assert!(run_with(&["--height", "100"]).unwrap_err().contains("beyond the ceiling"));
         assert_eq!(run_with(&["--max-time", "0.01"]), Ok(()));
