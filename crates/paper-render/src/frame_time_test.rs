@@ -201,8 +201,13 @@ fn frame_times(gpu: &Gpu, renderer: &mut Renderer, geometries: &[PlaneGeometry])
 fn follow_time(turning: &[PlaneGeometry]) {
     use crate::mesh::{Followed, PaperMesh, Stacking};
     let exaggeration = Exaggeration::new(4.0).expect("valid factor");
+    let start = Instant::now();
     let stacking = Stacking::analyse(&turning[0], exaggeration);
+    let analysis = start.elapsed().as_secs_f64() * 1000.0;
+    let start = Instant::now();
     let mut mesh = PaperMesh::with_stacking(&turning[0], exaggeration, &stacking);
+    let build = start.elapsed().as_secs_f64() * 1000.0;
+    println!("  analysis, mesh   : {analysis:.1} ms, {build:.1} ms");
     let (mut vertices, mut shading) = (0, 0);
     let start = Instant::now();
     for geometry in &turning[1..] {

@@ -82,47 +82,53 @@ pub(super) fn widened(polygon: &ConvexPolygon, by: f64) -> Option<ConvexPolygon>
 /// Cuts each piece that overlaps `outline` into the part inside it and
 /// convex parts outside it. A piece that does not overlap stays whole, so
 /// pieces multiply only where layers actually overlap.
+///
+/// The hot loop of [`super::Stacking::analyse`]: the lines through the
+/// outline's sides are worked out once, and a piece that stays whole is
+/// moved, not put into a vector of its own.
 pub(super) fn cut_along(pieces: Vec<ConvexPolygon>, outline: &ConvexPolygon) -> Vec<ConvexPolygon> {
     let outline_box = Box2::around(outline.vertices());
-    pieces
-        .into_iter()
-        .flat_map(|piece| {
-            if !outline_box.overlaps(&Box2::around(piece.vertices())) {
-                return vec![piece];
-            }
-            // Wholly inside, or wholly beyond one edge: nothing to cut. Most
-            // pieces are one or the other, and this test allocates nothing.
-            let mut inside = true;
-            for (a, b) in outline.edges() {
-                let Some(edge) = Line2::through(a, b) else { continue };
-                let distances = piece.vertices().iter().map(|&v| edge.signed_distance(v));
-                let (low, high) = distances.fold((f64::MAX, f64::MIN), |(lo, hi), d| (lo.min(d), hi.max(d)));
-                if high <= LENGTH_EPS {
-                    return vec![piece];
-                }
-                inside &= low >= -LENGTH_EPS;
-            }
-            if inside {
-                return vec![piece];
-            }
-            let mut parts = Vec::new();
-            let mut rest = piece.clone();
-            for (a, b) in outline.edges() {
-                let Some(edge) = Line2::through(a, b) else { continue };
-                let split = rest.split(&edge);
+    let edges: Vec<Line2> = outline.edges().filter_map(|(a, b)| Line2::through(a, b)).collect();
+    let mut cut = Vec::with_capacity(pieces.len());
+    for piece in pieces {
+        if !outline_box.overlaps(&Box2::around(piece.vertices())) || !crosses(&piece, &edges) {
+            cut.push(piece);
+            continue;
+        }
+        let mut parts = Vec::new();
+        let mut rest = Some(piece.clone());
+        for edge in &edges {
+            let split = rest.as_ref().map(|rest| rest.split(edge));
+            rest = split.and_then(|split| {
                 parts.extend(split.right);
-                match split.left {
-                    Some(inside) => rest = inside,
-                    None => return vec![piece],
-                }
+                split.left
+            });
+        }
+        match rest {
+            Some(rest) if !parts.is_empty() => {
+                cut.extend(parts);
+                cut.push(rest);
             }
-            if parts.is_empty() {
-                return vec![piece];
-            }
-            parts.push(rest);
-            parts
-        })
-        .collect()
+            _ => cut.push(piece),
+        }
+    }
+    cut
+}
+
+/// True if the outline with these side `edges` cuts `piece`: the piece is
+/// neither wholly inside nor wholly beyond one side. Most pieces are one or
+/// the other, and this test allocates nothing.
+fn crosses(piece: &ConvexPolygon, edges: &[Line2]) -> bool {
+    let mut inside = true;
+    for edge in edges {
+        let distances = piece.vertices().iter().map(|&v| edge.signed_distance(v));
+        let (low, high) = distances.fold((f64::MAX, f64::MIN), |(lo, hi), d| (lo.min(d), hi.max(d)));
+        if high <= LENGTH_EPS {
+            return false;
+        }
+        inside &= low >= -LENGTH_EPS;
+    }
+    !inside
 }
 
 /// Barycentric coordinates of `point` in the 2D triangle `t`.
