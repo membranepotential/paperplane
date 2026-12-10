@@ -16,6 +16,7 @@ use super::read::Session;
 use super::tape::{Answers, Miss, PlayedFiles, PlayedStore, SharedAnswers};
 use crate::core::{Core, FrameOutput, Storage};
 use crate::pictures::{PictureJob, PictureTextures, Rendered};
+use crate::state::KeepWork;
 use crate::storage::Library;
 
 /// Why a replay cannot start.
@@ -153,7 +154,8 @@ impl Replay {
                     files: Box::new(files),
                     place: store_place.into(),
                 };
-                self.core.attach_storage(storage, restore);
+                let keep = if restore { KeepWork::Restore } else { KeepWork::Never };
+                self.core.attach_storage(storage, keep);
                 Played::Call
             }
             Feed::OpenFile { picked } => {

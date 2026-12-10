@@ -241,11 +241,14 @@ impl Layout {
                 let closed = theme::SHEET_GRIP_STRIP + metrics.control_height;
                 let room = (bottom_bar.top() - top).max(closed);
                 // A sheet on its side leaves the view as it is; one pulled
-                // up leaves room for the cards above it.
+                // up leaves room for the cards above it, and at least a
+                // control's height of view, also under a notice of several
+                // lines: room for the grip's target and a look at the plane.
                 let open = if on_its_side {
                     room
                 } else {
-                    (screen.height() * theme::SHEET_OPEN_FRACTION).min(room).min(room - card_height)
+                    let view = card_height.max(metrics.control_height);
+                    (screen.height() * theme::SHEET_OPEN_FRACTION).min(room).min(room - view)
                 };
                 let height = closed + (open.max(closed) - closed) * sheet_open.clamp(0.0, 1.0);
                 let (rect, view, pull) = if on_its_side {
@@ -497,6 +500,24 @@ mod tests {
             }
             let closed = Layout::new(screen, MarginF32::ZERO, metrics, 0.0, 0, 60.0, 0.0);
             assert!(closed.view.height() >= 100.0, "{width}x{height}: a view is left: {:?}", closed.view);
+        }
+    }
+
+    /// The random player: a sentence about saving of several lines under
+    /// the top bar of a small phone, and the sheet pulled up, left the view
+    /// 33 points high, or none, and the grip's target 16 points.
+    #[test]
+    fn an_open_sheet_under_a_notice_leaves_a_view_and_a_grip_a_finger_high() {
+        let metrics = Metrics::new(true);
+        for (width, height) in [(320.0, 480.0), (320.0, 568.0), (390.0, 844.0)] {
+            let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height));
+            for notice in [0.0, 44.0, 110.0] {
+                let layout = Layout::new(screen, MarginF32::ZERO, metrics, 1.0, 0, notice, 0.0);
+                let view = layout.view.height();
+                assert!(view >= metrics.control_height, "{width}x{height}, notice {notice}: the view is {view} high");
+                let grip = sheet(&layout).grip_target.height();
+                assert!(grip >= 44.0, "{width}x{height}, notice {notice}: the grip's target is {grip} high");
+            }
         }
     }
 

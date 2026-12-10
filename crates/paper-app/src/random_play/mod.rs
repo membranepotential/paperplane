@@ -37,10 +37,12 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2};
 pub use self::actions::{Action, Device, Dice, Drag, Gesture, Middle, Place, Seen, WINDOWS, Window, control};
 use self::checks::{Check, Finding, Watch};
 use self::known::KNOWN;
-use crate::core::Core;
+use crate::core::{Core, Storage};
 use crate::headless::Headless;
 use crate::plane::Origin;
-use crate::state::{App, Stage};
+use crate::state::{App, KeepWork, Stage};
+use crate::storage::text::Place as StorePlace;
+use crate::storage::{Library, MemoryFiles, MemoryStore, PlaneFile, PlaneName};
 
 /// How a run starts: the window, and the plane opened in the Fold step, or
 /// the gallery for `None`.
@@ -64,10 +66,28 @@ impl Setup {
     fn open(self) -> Headless {
         let [width, height] = self.window.size;
         let app = match self.plane {
-            None => Headless::start(width, height),
-            Some(origin) => Headless::with_core(Core::new(App::new(origin)), width, height),
+            None => App::start(),
+            Some(origin) => App::new(origin),
         };
-        app.scale(self.window.scale).touch(self.window.touch)
+        let mut core = Core::new(app);
+        core.attach_storage(storage(), KeepWork::Restore);
+        Headless::with_core(core, width, height).scale(self.window.scale).touch(self.window.touch)
+    }
+}
+
+/// Storage in memory, as the window gives the platform's: a store that a
+/// few saved planes fill, and a folder of plane files to open, one of which
+/// is no plane. So the player reaches the menu's entries about saving, the
+/// shelf, the list of files, the plane in work kept, and the sentences of
+/// the notice strip, also those about a full store and a file that does not
+/// open. Nothing goes to the disk.
+fn storage() -> Storage {
+    let name = PlaneName::new("Shared dart").expect("a name");
+    let dart = PlaneFile { name, program: paper_fold::Preset::ClassicDart.program() }.to_text();
+    Storage {
+        library: Library::new(Box::new(MemoryStore::with_room(64 * 1024)), 1),
+        files: Box::new(MemoryFiles::listing(&[("Shared dart.paperplane", &dart), ("Notes.paperplane", "no plane")])),
+        place: StorePlace::Folder("/data/paperplane".to_owned()),
     }
 }
 

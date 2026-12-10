@@ -5,18 +5,16 @@
 //!
 //! The core holds no platform code: the shell hands it a [`Storage`] with
 //! the platform's store and [`Files`] at the start. Until then, and always
-//! in the headless runner and the random player, it has the memory store,
-//! memory files, and keeps nothing.
+//! in the headless runner, it has the memory store, memory files, and keeps
+//! nothing. The random player attaches memory storage of its own.
 
 use egui::Ui;
 
 use super::Core;
 use crate::gallery::Choice;
-use crate::state::{Offer, Replacement, Step};
+use crate::state::{KeepWork, Offer, Replacement, StartProblem, Step};
 use crate::storage::text::{self as words, Place};
-use crate::storage::{
-    Files, Given, Library, Listed, MemoryFiles, Offered, OpenError, Picked, RestoreError, StoreError,
-};
+use crate::storage::{Files, Given, Library, Listed, MemoryFiles, Offered, OpenError, Picked, SaveError, StoreError};
 use crate::ui::registry::TestId;
 use crate::ui::widgets;
 
@@ -35,19 +33,16 @@ pub struct Storage {
 }
 
 /// What the core keeps of the storage besides the library, which the app
-/// holds.
+/// holds with whether the plane in work is kept.
 #[derive(Debug)]
 pub(super) struct Keeping {
     files: Box<dyn Files>,
     place: Place,
-    /// Whether the plane in work is written by itself (D52): only after a
-    /// start that restored it.
-    work: bool,
 }
 
 impl Default for Keeping {
     fn default() -> Self {
-        Keeping { files: Box::new(MemoryFiles::default()), place: Place::default(), work: false }
+        Keeping { files: Box::new(MemoryFiles::default()), place: Place::default() }
     }
 }
 
@@ -71,50 +66,31 @@ pub(super) enum Saving {
 }
 
 impl Core {
-    /// Takes the platform's storage: reads the shelf, and with `restore`
-    /// opens the plane in work as it was kept and keeps it from now on
-    /// (D52). Without `restore`, as after `--plane`, `--program` or
-    /// `--step`, the plane in work stays and is never written.
-    pub fn attach_storage(&mut self, storage: Storage, restore: bool) {
-        let Storage { mut library, files, place } = storage;
-        let mut problems = Vec::new();
-        if let Err(error) = library.reload() {
-            problems.push(words::store_failed(&error, &place));
-        }
-        let work = if restore {
-            match library.read_work() {
-                Ok(work) => work,
-                Err(RestoreError::Read(why)) => {
-                    problems.push(words::restore_failed(&why));
-                    None
-                }
-                Err(RestoreError::Store(error)) => {
-                    problems.push(words::store_failed(&error, &place));
-                    None
-                }
-            }
-        } else {
-            None
-        };
-        self.app.set_library(library);
-        if let Some(work) = work {
-            self.app.restore(work);
-        }
-        self.keeping = Keeping { files, place, work: restore };
+    /// Takes the platform's storage: reads the shelf, and with
+    /// [`KeepWork::Restore`] opens the plane in work as it was kept and
+    /// keeps it from now on (D52). With [`KeepWork::Never`], as after
+    /// `--plane`, `--program` or `--step`, the plane in work stays and is
+    /// never written.
+    pub fn attach_storage(&mut self, storage: Storage, keep: KeepWork) {
+        let Storage { library, files, place } = storage;
+        let problems = self.app.open_store(library, keep);
         // The first problem is the one the player reads; a store that
         // refuses to list refuses the rest for the same reason.
-        if let Some(problem) = problems.into_iter().next() {
-            self.tell_problem(problem);
+        if let Some(problem) = problems.first() {
+            let text = match problem {
+                StartProblem::Shelf(error) => words::store_failed(error, &place),
+                StartProblem::Work(_) => words::work_unread().to_owned(),
+                StartProblem::SetAside(why) => words::restore_failed(why),
+            };
+            self.tell_problem(text);
         }
+        self.keeping = Keeping { files, place };
         self.ctx.request_repaint();
     }
 
-    /// Writes the plane in work at once if it changed and the core keeps
-    /// it: before the window closes and when the page hides (D52).
+    /// Writes the plane in work at once if it changed and is kept: before
+    /// the window closes and when the page hides (D52).
     pub fn keep_now(&mut self) {
-        if !self.keeping.work {
-            return;
-        }
         if let Some(error) = self.app.keep_now() {
             self.store_failed(&error);
         }
@@ -158,9 +134,6 @@ impl Core {
     /// in how many seconds the next frame is due for it, if at all.
     pub(super) fn after_frame(&mut self, passed: f64) -> Option<f64> {
         let fading = self.shell.told.as_ref().and_then(|told| told.fades_in);
-        if !self.keeping.work {
-            return fading;
-        }
         let kept = self.app.keep(passed);
         if let Some(error) = kept.failure {
             self.store_failed(&error);
@@ -206,7 +179,8 @@ impl Core {
         match saving {
             Saving::Save => match self.app.save() {
                 Ok(name) => self.tell_done(words::saved(&name), false),
-                Err(error) => self.store_failed(&error),
+                Err(SaveError::Store(error)) => self.store_failed(&error),
+                Err(SaveError::Unreadable(why)) => self.tell_problem(words::save_refused(&why).to_owned()),
             },
             Saving::Copy => match self.app.save_as_copy() {
                 Ok(name) => self.tell_done(words::added(&name), false),

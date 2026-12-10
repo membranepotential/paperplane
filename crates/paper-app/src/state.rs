@@ -29,7 +29,9 @@ use crate::plane::{Changes, FlightReady, Origin, Plane, Start};
 use crate::screen::OpenPlane;
 use crate::storage::format::{PlaneFile, PlaneName};
 use crate::storage::keeping::{Decision, Keeper};
-use crate::storage::{Library, OpenError, Outgoing, PlaneId, Saved, Started, StoreError, Work};
+use crate::storage::{
+    Library, OpenError, Outgoing, PlaneId, ReadError, Restored, SaveError, Saved, Started, StoreError, Work,
+};
 use crate::throw_stage::{ThrowStage, ThrowState};
 use crate::ui::registry::TestId;
 use crate::ui::text;
@@ -153,13 +155,37 @@ pub struct App {
     pub throw: ThrowState,
     stage: Stage,
     /// The shelf "My planes" and the store behind it. In memory until the
-    /// shell gives the platform's store with [`App::set_library`].
+    /// shell gives the platform's store with [`App::open_store`].
     library: Library,
     /// The saved plane the plane in work is, if any (D51). It stays when
     /// that plane is deleted: "Save" then puts it back.
     saved_as: Option<SavedAs>,
-    /// When the plane in work was last written (D52).
-    keeper: Keeper,
+    /// When the plane in work was last written (D52). `None` while it is
+    /// never written: until [`App::open_store`] has read the store's record,
+    /// after a start that named a plane, and when the record could not be
+    /// read, so that nothing overwrites it.
+    keeper: Option<Keeper>,
+}
+
+/// Whether a start restores the plane in work and keeps it from then on
+/// (D52). A start that names a plane (`--plane`, `--program`, `--step`)
+/// does neither.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeepWork {
+    Restore,
+    Never,
+}
+
+/// What went wrong when the program took the platform's store.
+#[derive(Debug, Clone, PartialEq)]
+pub enum StartProblem {
+    /// The shelf could not be read.
+    Shelf(StoreError),
+    /// The record of the plane in work could not be read. It stays as it
+    /// is, and the plane in work is not kept.
+    Work(StoreError),
+    /// The record does not read; it was set aside.
+    SetAside(ReadError),
 }
 
 /// The saved plane the plane in work is.
@@ -232,7 +258,7 @@ impl App {
             stage: Stage::Fold(FoldView::Flat),
             library: Library::in_memory(),
             saved_as: None,
-            keeper: Keeper::default(),
+            keeper: None,
         }
     }
 
@@ -368,18 +394,43 @@ impl App {
         &self.library
     }
 
-    /// Takes the platform's library, read already. The plane in work
-    /// belongs to no saved plane of it until one is opened or restored.
-    pub fn set_library(&mut self, library: Library) {
+    /// Takes the platform's library and reads its shelf. With
+    /// [`KeepWork::Restore`] it also opens the plane in work as the store
+    /// keeps it, on the screen that was open, and keeps it from then on;
+    /// keeping starts only once the record was read, or set aside because
+    /// it does not read (D52). Returns what went wrong, the first problem
+    /// first.
+    pub fn open_store(&mut self, mut library: Library, keep: KeepWork) -> Vec<StartProblem> {
+        let mut problems = Vec::new();
+        if let Err(error) = library.reload() {
+            problems.push(StartProblem::Shelf(error));
+        }
         self.library = library;
         self.saved_as = None;
-        self.keeper = Keeper::default();
+        self.keeper = None;
+        if keep == KeepWork::Never {
+            return problems;
+        }
+        match self.library.read_work() {
+            Ok(Restored::Nothing) => self.keeper = Some(Keeper::default()),
+            Ok(Restored::Work(work)) => self.restore(*work),
+            Ok(Restored::SetAside(why)) => {
+                problems.push(StartProblem::SetAside(why));
+                self.keeper = Some(Keeper::default());
+            }
+            Err(error) => problems.push(StartProblem::Work(error)),
+        }
+        problems
     }
 
     /// Reads the shelf from the store anew, as another tab or window may
     /// have changed it. The shell calls it when the gallery opens.
     pub fn reload_shelf(&mut self) -> Result<(), StoreError> {
-        self.library.reload()
+        self.library.reload()?;
+        if let Some(saved) = &self.saved_as {
+            self.become_saved(saved.id);
+        }
+        Ok(())
     }
 
     /// The saved plane the plane in work is, if any.
@@ -442,9 +493,12 @@ impl App {
         self.library.get(saved.id).map_or_else(|| saved.name.clone(), |shelf| shelf.plane.name.clone())
     }
 
-    /// Makes the plane in work the saved plane `id`, as the shelf has it.
+    /// Makes the plane in work the saved plane `id`, named as the shelf
+    /// names it, or as before if the shelf does not have it.
     fn become_saved(&mut self, id: PlaneId) {
-        let name = self.library.get(id).map_or_else(PlaneName::untitled, |saved| saved.plane.name.clone());
+        let last = self.saved_as.as_ref().filter(|saved| saved.id == id).map(|saved| saved.name.clone());
+        let shelf = self.library.get(id).map(|saved| saved.plane.name.clone());
+        let name = shelf.or(last).unwrap_or_else(PlaneName::untitled);
         self.saved_as = Some(SavedAs { id, name });
     }
 
@@ -459,18 +513,21 @@ impl App {
         }
     }
 
-    /// "Save": a saved plane replaces itself; a plane of the player's own
-    /// goes onto the shelf as a new plane; a preset goes there as a copy,
-    /// as "Save as a copy" does. Returns the name it is saved under. On a
-    /// failure nothing changes.
-    pub fn save(&mut self) -> Result<PlaneName, StoreError> {
+    /// "Save": a saved plane replaces itself, under the name the store has
+    /// for it (another window may have renamed it); a plane of the player's
+    /// own goes onto the shelf as a new plane; a preset goes there as a
+    /// copy, as "Save as a copy" does. Returns the name it is saved under.
+    /// On a failure nothing changes; a stored plane this program cannot
+    /// read is never written over.
+    pub fn save(&mut self) -> Result<PlaneName, SaveError> {
         match &self.saved_as {
             Some(saved) => {
-                let (id, name) = (saved.id, self.saved_name(saved));
-                self.library.put(id, PlaneFile { name: name.clone(), program: self.plane.program().clone() })?;
+                let (id, last) = (saved.id, self.saved_name(saved));
+                let name = self.library.save(id, &last, self.plane.program())?;
+                self.become_saved(id);
                 Ok(name)
             }
-            None => self.save_as_copy(),
+            None => Ok(self.save_as_copy()?),
         }
     }
 
@@ -551,8 +608,8 @@ impl App {
 
     /// The record of the plane in work, as it is now.
     pub fn work(&self) -> Work {
-        let started = match (self.saved_as(), self.plane.source().start) {
-            (Some(id), _) => Started::Saved(id),
+        let started = match (&self.saved_as, self.plane.source().start) {
+            (Some(saved), _) => Started::Saved { id: saved.id, name: self.saved_name(saved) },
             (None, Start::Gallery(origin)) => Started::Gallery(*origin),
             (None, Start::File { name } | Start::Unreadable { name, .. }) => Started::File(name.clone()),
         };
@@ -560,8 +617,10 @@ impl App {
     }
 
     /// Opens the plane in work as `work` keeps it, on the screen that was
-    /// open. Throw opens only for a plane that flies; Shape otherwise.
-    pub fn restore(&mut self, work: Work) {
+    /// open, and keeps it from now on. Throw opens only for a plane that
+    /// flies; Shape otherwise. Only [`App::open_store`] calls it, after the
+    /// record was read.
+    fn restore(&mut self, work: Work) {
         self.saved_as = None;
         self.plane = match &work.started {
             Started::Gallery(origin) => {
@@ -569,10 +628,13 @@ impl App {
                 plane.set_program(work.program.clone());
                 plane
             }
-            Started::Saved(id) => {
-                self.become_saved(*id);
-                let name = self.saved_as.as_ref().map_or_else(PlaneName::untitled, |saved| saved.name.clone());
-                saved_plane(&name, &work.program)
+            Started::Saved { id, name } => {
+                // The shelf's name if it has the plane; the record's if it
+                // was deleted.
+                let saved = SavedAs { id: *id, name: name.clone() };
+                let shown = self.saved_name(&saved);
+                self.saved_as = Some(saved);
+                saved_plane(&shown, &work.program)
             }
             Started::File(name) => {
                 let name = PlaneName::new(name).unwrap_or_else(|_| PlaneName::untitled());
@@ -587,33 +649,38 @@ impl App {
         {
             let _ = self.go_to(Step::Shape);
         }
-        self.keeper = Keeper::started_from(work);
+        self.keeper = Some(Keeper::started_from(work));
     }
 
     /// Keeps the plane in work after a frame `passed` seconds after the
     /// last one (D52): writes it if it changed and the last write is long
-    /// enough ago.
+    /// enough ago. Nothing while the plane in work is not kept.
     pub fn keep(&mut self, passed: f64) -> Kept {
+        if self.keeper.is_none() {
+            return Kept::default();
+        }
         let work = self.work();
-        match self.keeper.after_frame(passed, &work) {
+        let Some(keeper) = self.keeper.as_mut() else { return Kept::default() };
+        match keeper.after_frame(passed, &work) {
             Decision::Nothing => Kept::default(),
             Decision::Wait(seconds) => Kept { wake_after: Some(seconds), failure: None },
             Decision::Write => {
                 let outcome = self.library.keep(&work);
-                Kept { wake_after: None, failure: self.keeper.wrote(work, outcome) }
+                let failure = self.keeper.as_mut().and_then(|keeper| keeper.wrote(work, outcome));
+                Kept { wake_after: None, failure }
             }
         }
     }
 
-    /// Writes the plane in work at once if it changed: before the program
-    /// closes and when the page hides (D52).
+    /// Writes the plane in work at once if it changed and is kept: before
+    /// the program closes and when the page hides (D52).
     pub fn keep_now(&mut self) -> Option<StoreError> {
         let work = self.work();
-        if !self.keeper.changed(&work) {
+        if !self.keeper.as_ref()?.changed(&work) {
             return None;
         }
         let outcome = self.library.keep(&work);
-        self.keeper.wrote(work, outcome)
+        self.keeper.as_mut()?.wrote(work, outcome)
     }
 
     /// Opens the test screen.
@@ -744,11 +811,16 @@ mod tests {
                 store.write(key, &text).unwrap();
             }
         }
-        let mut library = Library::new(Box::new(store), 99);
-        library.reload().unwrap();
         let mut fresh = App::start();
-        fresh.set_library(library);
+        let problems = fresh.open_store(Library::new(Box::new(store), 99), KeepWork::Restore);
+        assert_eq!(problems, []);
         fresh
+    }
+
+    /// `app` on a store of its own, its plane in work kept from now on.
+    fn kept(mut app: App, store: MemoryStore) -> App {
+        assert_eq!(app.open_store(Library::new(Box::new(store), 1), KeepWork::Restore), []);
+        app
     }
 
     #[test]
@@ -865,15 +937,13 @@ mod tests {
 
     #[test]
     fn the_plane_in_work_comes_back_after_a_restart_as_it_was() {
-        let mut app = App::new(Origin::Preset(Preset::NakamuraLock));
+        let mut app = kept(App::new(Origin::Preset(Preset::NakamuraLock)), MemoryStore::default());
         shortened(&mut app);
         app.go_to(Step::Shape).unwrap();
         app.fold.progress = Progress::After(2);
         assert!(app.keep(0.0).failure.is_none());
 
         let mut again = restart(&app);
-        let work = again.library.read_work().unwrap().expect("the plane in work was kept");
-        again.restore(work);
         assert_eq!(again.plane.program(), app.plane.program());
         assert_eq!(again.step(), Some(Step::Shape));
         assert_eq!(again.fold.progress, Progress::After(2));
@@ -888,9 +958,7 @@ mod tests {
         let id = again.saved_as();
         again.go_to(Step::Throw).unwrap();
         again.keep_now();
-        let mut third = restart(&again);
-        let work = third.library.read_work().unwrap().unwrap();
-        third.restore(work);
+        let third = restart(&again);
         assert_eq!((third.saved_as(), third.step(), third.unsaved()), (id, Some(Step::Throw), false));
     }
 
@@ -900,35 +968,38 @@ mod tests {
         app.go_to(Step::Throw).unwrap();
         let mut work = app.work();
         work.program = crate::plane::tests::broken_program();
+        let mut store = MemoryStore::default();
+        store.write(Key::Work, &work.to_text()).unwrap();
         let mut again = App::start();
-        again.restore(work);
+        assert_eq!(again.open_store(Library::new(Box::new(store), 1), KeepWork::Restore), []);
         assert_eq!(again.step(), Some(Step::Shape));
         assert!(again.plane.fold_failure().is_some(), "the plane says which step fails");
     }
 
     #[test]
     fn a_change_is_kept_once_an_interval_and_a_failure_told_once() {
-        let mut app = dart();
+        let mut app = kept(dart(), MemoryStore::default());
         assert_eq!(app.keep(0.0), Kept::default(), "the first write");
         reshaped(&mut app);
         let waiting = app.keep(0.5);
         assert!(waiting.wake_after.is_some_and(|after| after > 0.0), "{waiting:?}");
         assert_eq!(app.keep(2.0), Kept::default(), "written");
-        assert_eq!(app.library.read_work().unwrap(), Some(app.work()));
+        assert_eq!(app.library.read_work().unwrap(), Restored::Work(Box::new(app.work())));
 
-        app.set_library(Library::new(Box::new(MemoryStore::forbidden()), 1));
+        // A store with no room for a write.
+        let mut app = kept(dart(), MemoryStore::with_room(100));
+        reshaped(&mut app);
         let failed = app.keep(5.0);
-        assert_eq!(failed.failure, Some(StoreError::Forbidden));
+        assert_eq!(failed.failure, Some(StoreError::Full));
         reshaped(&mut app);
         assert_eq!(app.keep(5.0).failure, None, "told once");
-        assert_eq!(app.save(), Err(StoreError::Forbidden));
+        assert_eq!(app.save(), Err(SaveError::Store(StoreError::Full)));
         assert_eq!((app.saved_as(), app.library().planes().len()), (None, 0), "a failed save changes nothing");
     }
 
     #[test]
     fn a_full_store_refuses_a_save_and_keeps_what_it_held() {
-        let mut app = App::new(Origin::BlankSheet);
-        app.set_library(Library::new(Box::new(MemoryStore::with_room(30_000)), 1));
+        let mut app = kept(App::new(Origin::BlankSheet), MemoryStore::with_room(30_000));
         app.plane.set_program(Origin::Preset(Preset::TheBasic).program());
         app.save().unwrap();
         let mut copies = 0;

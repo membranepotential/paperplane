@@ -8,7 +8,7 @@ use paper_app::core::{Core, Storage};
 use paper_app::golden;
 use paper_app::headless::Headless;
 use paper_app::plane::Origin;
-use paper_app::state::App;
+use paper_app::state::{App, KeepWork};
 use paper_app::storage::text::Place;
 use paper_app::storage::{Library, MemoryFiles, MemoryStore, PlaneFile, PlaneName};
 use paper_fold::Preset;
@@ -27,7 +27,7 @@ fn with_shelf(app: App, width: f32, height: f32) -> Headless {
     let files = Box::new(MemoryFiles::default());
     core.attach_storage(
         Storage { library, files, place: Place::Folder("/home/ada/Documents/Paperplane".into()) },
-        false,
+        KeepWork::Never,
     );
     let app = Headless::with_core(core, width, height);
     if width < 400.0 { app.scale(2.0).touch(true) } else { app }

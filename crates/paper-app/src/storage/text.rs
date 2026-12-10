@@ -97,6 +97,27 @@ pub fn restore_failed(why: &ReadError) -> String {
     )
 }
 
+/// When the record of the plane in work could not be read at the start:
+/// it stays as it is, and this start keeps nothing by itself (D52).
+pub const fn work_unread() -> &'static str {
+    "Paperplane could not read the plane you were working on, so it leaves it as it was and does not keep \
+     this one by itself. Save your plane to keep it."
+}
+
+/// Why "Save" did not write over the stored plane, and what to do instead.
+pub const fn save_refused(why: &ReadError) -> &'static str {
+    match why {
+        ReadError::Newer { .. } | ReadError::UnknownKind { .. } => {
+            "A newer Paperplane has saved this plane meanwhile, so this one does not save over it. \
+             Choose Save as a copy to keep your changes."
+        }
+        ReadError::TooLarge | ReadError::NotAPlane | ReadError::Damaged(_) => {
+            "The stored plane can no longer be read, so Paperplane does not save over it. \
+             Choose Save as a copy to keep your changes."
+        }
+    }
+}
+
 /// After "Save".
 pub fn saved(name: &PlaneName) -> String {
     format!("Saved “{name}” in My planes.")

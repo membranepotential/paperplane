@@ -11,6 +11,7 @@ use super::{Journal, Observer};
 use crate::core::{Core, FrameInput, FrameOutput, Storage};
 use crate::graphics::Graphics;
 use crate::pictures::{PictureJob, Rendered};
+use crate::state::KeepWork;
 use crate::storage::text::Place;
 use crate::storage::{Files, Library, Picked, Store};
 
@@ -106,12 +107,12 @@ impl Recorder {
         files: Box<dyn Files>,
         place: Place,
         seed: u64,
-        restore: bool,
+        keep: KeepWork,
     ) {
         let files_place = files.place();
         self.journal.feed(|| Feed::AttachStorage {
             seed,
-            restore,
+            restore: keep == KeepWork::Restore,
             store_place: PlaceRecord::from(&place),
             files_place: PlaceRecord::from(&files_place),
         });
@@ -124,6 +125,6 @@ impl Recorder {
         } else {
             (store, files)
         };
-        core.attach_storage(Storage { library: Library::new(store, seed), files, place }, restore);
+        core.attach_storage(Storage { library: Library::new(store, seed), files, place }, keep);
     }
 }

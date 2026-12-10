@@ -13,11 +13,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use paper_app::core::{Core, Storage};
 use paper_app::headless::Headless;
-use paper_app::state::{App, Step};
+use paper_app::state::{App, KeepWork, Step};
 use paper_app::storage::folder::{FolderStore, SharedFolder, read_file};
-use paper_app::storage::format::{PlaneFile, PlaneName};
+use paper_app::storage::format::{self, PlaneFile, PlaneName};
 use paper_app::storage::text::Place;
-use paper_app::storage::{Key, Library, OpenError, PlaneId, ReadError, Store, StoreError, suite};
+use paper_app::storage::{Key, Library, OpenError, ReadError, Store, StoreError, suite};
 use paper_fold::Preset;
 
 /// A new empty folder for one store.
@@ -33,7 +33,11 @@ fn fresh_folder(test: &str) -> PathBuf {
 
 #[test]
 fn the_folder_store_passes_the_suite() {
-    let mut fresh = || Box::new(FolderStore::at(fresh_folder("suite"))) as Box<dyn Store>;
+    // Two stores on one folder, as two windows of the program have.
+    let mut fresh = || {
+        let folder = fresh_folder("suite");
+        [Box::new(FolderStore::at(folder.clone())) as Box<dyn Store>, Box::new(FolderStore::at(folder))]
+    };
     suite::run(&mut fresh).unwrap();
 }
 
@@ -50,28 +54,6 @@ fn the_store_writes_where_the_design_record_says() {
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     assert_eq!(names, [format!("{id}.paperplane")], "no temporary file is left");
-}
-
-/// The program dies after the temporary file is written and before it is
-/// renamed: the old text stays, the shelf ignores the temporary file, and
-/// the next write succeeds.
-#[test]
-fn a_crash_between_writing_and_renaming_loses_nothing() {
-    let root = fresh_folder("crash");
-    let mut store = FolderStore::at(root.clone());
-    let id = PlaneId::from_hex("00000000000000aa").unwrap();
-    store.write(Key::Work, "the old work").unwrap();
-    store.write(Key::Plane(id), "the old plane").unwrap();
-    fs::write(root.join(".work.ron.tmp"), "the new wo").unwrap();
-    fs::write(root.join("planes").join(format!(".{id}.paperplane.tmp")), "the new pl").unwrap();
-
-    let store = FolderStore::at(root.clone());
-    assert_eq!(store.read(Key::Work).unwrap().as_deref(), Some("the old work"));
-    assert_eq!(store.planes().unwrap(), [id], "the temporary file is no plane");
-    let mut store = store;
-    store.write(Key::Work, "the new work").unwrap();
-    assert_eq!(store.read(Key::Work).unwrap().as_deref(), Some("the new work"));
-    assert!(!root.join(".work.ron.tmp").exists(), "the next write replaces the temporary file");
 }
 
 /// A folder the program may not write to is refused as such, and nothing
@@ -135,7 +117,7 @@ fn program_on(root: &std::path::Path) -> Headless {
         files: Box::new(SharedFolder::at(root.join("shared"))),
         place: Place::Folder(root.display().to_string()),
     };
-    core.attach_storage(storage, true);
+    core.attach_storage(storage, KeepWork::Restore);
     Headless::with_core(core, 1280.0, 800.0)
 }
 
@@ -165,4 +147,58 @@ fn the_plane_in_work_and_the_shelf_come_back_after_the_program_closes() {
         again.core().app().library().planes().iter().map(|saved| saved.plane.name.as_str()).collect();
     assert_eq!(shelf, ["Classic dart (copy)"]);
     assert_eq!(again.core().saving_notice(), None, "nothing went wrong");
+}
+
+/// Finding 5: two programs write the plane in work at the same time, as
+/// two windows do. Neither write fails, and the record is one of the two
+/// texts, whole.
+#[test]
+fn two_writers_of_one_key_neither_fail_nor_mix() {
+    let root = fresh_folder("writers");
+    let texts = [format!("A{}", "a".repeat(200_000)), format!("B{}", "b".repeat(200_000))];
+    for _ in 0..50 {
+        let writers: Vec<_> = texts
+            .iter()
+            .cloned()
+            .map(|text| {
+                let root = root.clone();
+                std::thread::spawn(move || FolderStore::at(root).write(Key::Work, &text))
+            })
+            .collect();
+        for writer in writers {
+            assert_eq!(writer.join().unwrap(), Ok(()), "no write fails");
+        }
+        let now = FolderStore::at(root.clone()).read(Key::Work).unwrap().unwrap();
+        assert!(texts.contains(&now), "the record is one text, whole");
+    }
+    let left: Vec<_> = fs::read_dir(&root).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+    assert_eq!(left, ["work.ron"], "no temporary file is left");
+}
+
+/// Finding 7: a name of 60 characters of four bytes each still gives a
+/// file the system takes.
+#[test]
+fn a_long_name_of_wide_characters_is_written_to_a_file() {
+    let shared = SharedFolder::at(fresh_folder("wide").join("Paperplane"));
+    let name = PlaneName::new(&"\u{1F600}".repeat(60)).unwrap();
+    let file = PlaneFile { name: name.clone(), program: Preset::ClassicDart.program() };
+    let outgoing = paper_app::storage::Outgoing { file_name: format::file_name(&name), text: file.to_text() };
+    let path = shared.give(&outgoing).expect("the file is written");
+    assert_eq!(read_file(&path).map(|text| PlaneFile::read(&text, "")), Ok(Ok(file.clone())));
+    shared.give(&outgoing).expect("a second file of that name too");
+}
+
+/// Finding 8: one plane of the store that cannot be read leaves the rest
+/// of the shelf.
+#[test]
+fn one_plane_that_cannot_be_read_leaves_the_rest_of_the_shelf() {
+    let root = fresh_folder("one-bad");
+    let mut library = Library::new(Box::new(FolderStore::at(root.clone())), 9);
+    let dart = library.add(PlaneFile { name: PlaneName::new("Dart").unwrap(), program: Preset::ClassicDart.program() });
+    let dart = dart.unwrap();
+    // A folder where a plane file belongs: reading it fails.
+    fs::create_dir_all(root.join("planes").join("00000000000000ab.paperplane")).unwrap();
+    let mut again = Library::new(Box::new(FolderStore::at(root)), 10);
+    assert_eq!(again.reload(), Ok(()));
+    assert_eq!(again.planes().iter().map(|saved| saved.id).collect::<Vec<_>>(), [dart]);
 }

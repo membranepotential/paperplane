@@ -11,6 +11,7 @@ use paper_app::journal::replay::{Moment, PicturesError, Replay, frames_of, pictu
 use paper_app::journal::{About, Journal, MemoryLog, MemorySink, Mode, Recorder};
 use paper_app::journal::{summary::summary, time::Wall};
 use paper_app::screen::MarkKind;
+use paper_app::state::KeepWork;
 use paper_app::storage::text::Place;
 use paper_app::storage::{MemoryFiles, MemoryStore};
 
@@ -62,7 +63,7 @@ impl Player {
             Box::new(MemoryFiles::default()),
             Place::Folder("memory".into()),
             42,
-            false,
+            KeepWork::Never,
         );
         let mut player = Player { core, recorder, log, events: Vec::new(), time: 0.0, states: Vec::new() };
         player.frames(2);

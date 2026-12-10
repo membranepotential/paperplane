@@ -10,21 +10,31 @@
 use paper_fold::Preset;
 
 use super::format::{PlaneFile, PlaneName, ReadError};
-use super::library::{Library, OpenError, RestoreError};
+use super::library::{Library, OpenError, Restored, SaveError};
 use super::store::{Key, Store};
 use super::work::{Started, Work};
 use crate::fold_stage::Progress;
 use crate::plane::Origin;
 use crate::state::Step;
 
-/// Runs every check on stores that `fresh` makes, each empty. Returns the
-/// first check that fails, in words.
-pub fn run(fresh: &mut dyn FnMut() -> Box<dyn Store>) -> Result<(), String> {
-    keys(fresh())?;
-    shelf(fresh())?;
-    work(fresh(), fresh())?;
-    files(fresh(), fresh())?;
+/// Runs every check on stores that `fresh` makes. Each call makes a new,
+/// empty store and gives two handles on it, as two windows of the program
+/// have. Returns the first check that fails, in words.
+pub fn run(fresh: &mut dyn FnMut() -> [Box<dyn Store>; 2]) -> Result<(), String> {
+    let mut one = || {
+        let [store, _] = fresh();
+        store
+    };
+    keys(one())?;
+    shelf(one())?;
+    work(one(), one())?;
+    files(one(), one())?;
+    two_programs(fresh())?;
     Ok(())
+}
+
+fn saved(error: SaveError) -> String {
+    format!("the save failed: {error}")
 }
 
 fn check(holds: bool, what: &str) -> Result<(), String> {
@@ -78,7 +88,8 @@ fn shelf(store: Box<dyn Store>) -> Result<(), String> {
     // "Save" on a saved plane replaces it under the same id.
     let mut changed = Preset::TheBasic.program();
     changed.steps.pop();
-    library.put(glider, PlaneFile { name: name("long glider"), program: changed.clone() }).map_err(fail)?;
+    let kept = library.save(glider, &name("another name"), &changed).map_err(saved)?;
+    check(kept.as_str() == "long glider", "a save keeps the stored name")?;
     library.reload().map_err(fail)?;
     check(library.planes().len() == 2, "saving a saved plane again leaves one plane")?;
     check(library.program(glider) == Some(&changed), "the stored program is the new one")?;
@@ -106,7 +117,7 @@ fn shelf(store: Box<dyn Store>) -> Result<(), String> {
 fn work(store: Box<dyn Store>, mut store_with_newer: Box<dyn Store>) -> Result<(), String> {
     let fail = |error| format!("the store failed: {error}");
     let mut library = Library::new(store, 5);
-    check(library.read_work() == Ok(None), "a new store has no plane in work")?;
+    check(library.read_work() == Ok(Restored::Nothing), "a new store has no plane in work")?;
     let kept = Work {
         started: Started::Gallery(Origin::Preset(Preset::Suzanne)),
         program: Preset::Suzanne.program(),
@@ -114,7 +125,10 @@ fn work(store: Box<dyn Store>, mut store_with_newer: Box<dyn Store>) -> Result<(
         shown: Progress::After(3),
     };
     library.keep(&kept).map_err(fail)?;
-    check(library.read_work() == Ok(Some(kept.clone())), "the plane in work reads back as it was kept")?;
+    check(
+        library.read_work() == Ok(Restored::Work(Box::new(kept.clone()))),
+        "the plane in work reads back as it was kept",
+    )?;
 
     // A record of a newer program, in a store of its own: the library
     // writes no record but its own.
@@ -122,11 +136,11 @@ fn work(store: Box<dyn Store>, mut store_with_newer: Box<dyn Store>) -> Result<(
     store_with_newer.write(Key::Work, &newer).map_err(fail)?;
     let mut library = Library::new(store_with_newer, 6);
     check(
-        library.read_work() == Err(RestoreError::Read(ReadError::Newer { format: 9 })),
+        library.read_work() == Ok(Restored::SetAside(ReadError::Newer { format: 9 })),
         "a record of a newer program is refused",
     )?;
     check(library.store().read(Key::SetAside).map_err(fail)?.as_deref() == Some(newer.as_str()), "and set aside")?;
-    check(library.read_work() == Ok(None), "and nothing else reads it as the plane in work")
+    check(library.read_work() == Ok(Restored::Nothing), "and nothing else reads it as the plane in work")
 }
 
 /// A plane written to a file opens in another store as the same plane.
@@ -149,13 +163,66 @@ fn files(first: Box<dyn Store>, second: Box<dyn Store>) -> Result<(), String> {
     check(there.planes().len() == 2, "and changes nothing")
 }
 
+/// Two programs on one store, as two windows or two tabs (D52, "Two
+/// programs on one store"). Each sees what the other stored once it reads
+/// the shelf; a rename, a save and a copy work from the plane as stored,
+/// so none of them undoes what the other program stored before; a new
+/// plane never takes an id that is stored or that the program holds; the
+/// record of the plane in work is the one written last. Both draw the same
+/// ids, as tabs of a browser without good randomness would.
+fn two_programs([first, second]: [Box<dyn Store>; 2]) -> Result<(), String> {
+    let fail = |error| format!("the store failed: {error}");
+    let mut a = Library::new(first, 21);
+    let mut b = Library::new(second, 21);
+    let glider = a.add(plane("Glider", Preset::TheBasic)).map_err(fail)?;
+    b.reload().map_err(fail)?;
+    check(b.get(glider).is_some(), "a plane one program saved is on the other's shelf after it reads it")?;
+
+    let mut changed = Preset::TheBasic.program();
+    changed.steps.pop();
+    a.save(glider, &name("Glider"), &changed).map_err(saved)?;
+    b.rename(glider, name("Long glider")).map_err(fail)?;
+    a.reload().map_err(fail)?;
+    let stored = a.get(glider).ok_or("the plane is stored")?;
+    check(stored.plane.program == changed, "a rename keeps the program the other program saved")?;
+    check(stored.plane.name.as_str() == "Long glider", "and gives the name")?;
+    let kept = a.save(glider, &name("Glider"), &Preset::TheBasic.program()).map_err(saved)?;
+    check(kept.as_str() == "Long glider", "a save keeps the name the other program gave")?;
+
+    let copy = b.duplicate(glider).map_err(fail)?.ok_or("the plane is on the shelf")?;
+    check(copy != glider, "a copy never takes an id that is stored, also with the same ids drawn")?;
+    check(b.program(copy) == Some(&Preset::TheBasic.program()), "a copy has the program as stored")?;
+
+    a.delete(glider).map_err(fail)?;
+    let back = b.save(glider, &name("Long glider"), &changed).map_err(saved)?;
+    check(back.as_str() == "Long glider", "a save of a plane the other program deleted puts it back")?;
+    let fresh = a.add(plane("Dart", Preset::ClassicDart)).map_err(fail)?;
+    check(fresh != glider && fresh != copy, "a new plane never takes the id of a plane the program has seen")?;
+    a.reload().map_err(fail)?;
+    check(a.planes().len() == 3, "the shelf has the three planes")?;
+
+    let work = |preset: Preset| Work {
+        started: Started::Gallery(Origin::Preset(preset)),
+        program: preset.program(),
+        screen: Some(Step::Fold),
+        shown: Progress::Finished,
+    };
+    a.keep(&work(Preset::Suzanne)).map_err(fail)?;
+    b.keep(&work(Preset::TheChamp)).map_err(fail)?;
+    check(a.read_work() == Ok(Restored::Work(Box::new(work(Preset::TheChamp)))), "the record is the one written last")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::super::store::MemoryStore;
+    use super::super::store::{MemoryStore, SharedStore};
     use super::*;
 
     #[test]
     fn the_memory_store_passes_the_suite() {
-        run(&mut || Box::new(MemoryStore::default())).unwrap();
+        run(&mut || {
+            let store = SharedStore::of(MemoryStore::default());
+            [Box::new(store.clone()), Box::new(store)]
+        })
+        .unwrap();
     }
 }

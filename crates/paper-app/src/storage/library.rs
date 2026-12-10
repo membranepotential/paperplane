@@ -1,30 +1,28 @@
 //! The shelf "My planes" on top of a [`Store`] (D51), and the record of the
 //! plane in work (D52).
 //!
-//! The store is the source of truth. The library keeps a list of what it
-//! holds, read with [`Library::reload`] and kept in step with every write
-//! the library makes; another tab or window may change the store, so the
-//! shell reloads when the gallery opens.
+//! The store is the source of truth, and other programs may write it too:
+//! a second window, another tab (D52, "Two programs on one store"). The
+//! library keeps a list of what the store held when it last read it, for
+//! the gallery to show; [`Library::reload`] reads it anew, as the shell does
+//! when the gallery opens. Whatever changes a stored plane reads it from
+//! the store first, never from that list: "Save" keeps the name the store
+//! has, "Rename" the program, "Duplicate" copies the stored program, and a
+//! plane that this program cannot read is never written over.
+
+use std::collections::BTreeSet;
 
 use paper_fold::FoldProgram;
 
 use super::format::{self, MAX_NAME_CHARS, PlaneFile, PlaneName, ReadError};
 use super::store::{Ids, Key, MemoryStore, PlaneId, Store, StoreError};
-use super::work::Work;
+use super::work::{Started, Work};
 
 /// A plane on the shelf.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Saved {
     pub id: PlaneId,
     pub plane: PlaneFile,
-}
-
-/// A stored plane that does not read, such as one saved by a newer
-/// program. It stays in the store untouched and off the shelf.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Unreadable {
-    pub id: PlaneId,
-    pub why: ReadError,
 }
 
 /// A plane file to hand to the player: its file name and its text.
@@ -43,14 +41,34 @@ pub enum OpenError {
     Store(#[from] StoreError),
 }
 
-/// Why the plane in work could not be read at the start.
+/// Why "Save" left a saved plane as it was stored.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
-pub enum RestoreError {
-    /// The record does not read. It was set aside (D52).
-    #[error("{0}")]
-    Read(ReadError),
+pub enum SaveError {
+    /// The store holds a plane under the id that this program cannot read,
+    /// such as one a newer program saved meanwhile. It is not written over.
+    #[error("the stored plane does not read: {0}")]
+    Unreadable(ReadError),
     #[error("{0}")]
     Store(#[from] StoreError),
+}
+
+/// What the store held of the plane in work at the start (D52).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Restored {
+    /// No record: a first start, or one after a start that kept nothing.
+    Nothing,
+    Work(Box<Work>),
+    /// A record that does not read, such as one of a newer program. It was
+    /// set aside, so that nothing overwrites it, and the place of the
+    /// record is free.
+    SetAside(ReadError),
+}
+
+/// What the store holds under a saved plane's id now.
+enum Stored {
+    Plane(Box<PlaneFile>),
+    Gone,
+    Unreadable(ReadError),
 }
 
 /// The saved planes and the store they live in.
@@ -58,16 +76,21 @@ pub enum RestoreError {
 pub struct Library {
     store: Box<dyn Store>,
     ids: Ids,
-    /// Sorted by name, then by id.
+    /// What the store held when the library last read it, sorted by name,
+    /// then by id.
     shelf: Vec<Saved>,
-    unreadable: Vec<Unreadable>,
+    /// Every id the library saw in the store, wrote, or read in the record
+    /// of the plane in work. A new plane never gets one of them, so that it
+    /// never takes the place of a plane the program still holds, such as
+    /// the plane in work after it was deleted.
+    known: BTreeSet<PlaneId>,
 }
 
 impl Library {
     /// A library on `store`, empty until [`Library::reload`]. `seed` seeds
     /// the ids of new planes.
     pub fn new(store: Box<dyn Store>, seed: u64) -> Library {
-        Library { store, ids: Ids::new(seed), shelf: Vec::new(), unreadable: Vec::new() }
+        Library { store, ids: Ids::new(seed), shelf: Vec::new(), known: BTreeSet::new() }
     }
 
     /// An empty library in memory: what the program has until the shell
@@ -76,22 +99,19 @@ impl Library {
         Library::new(Box::new(MemoryStore::default()), 0)
     }
 
-    /// Reads the shelf from the store anew. On a failure the shelf stays as
-    /// it was.
+    /// Reads the shelf from the store anew. A plane that does not read, or
+    /// whose text the store cannot read, stays off the shelf and in the
+    /// store untouched; the rest is on the shelf. If the store cannot list
+    /// its planes, the shelf stays as it was.
     pub fn reload(&mut self) -> Result<(), StoreError> {
         let mut shelf = Vec::new();
-        let mut unreadable = Vec::new();
         for id in self.store.planes()? {
-            let Some(text) = self.store.read(Key::Plane(id))? else { continue };
-            match PlaneFile::read(&text, "") {
-                Ok(plane) => shelf.push(Saved { id, plane }),
-                Err(why) => unreadable.push(Unreadable { id, why }),
-            }
+            self.known.insert(id);
+            let plane = self.store.read(Key::Plane(id)).ok().flatten().and_then(|text| PlaneFile::read(&text, "").ok());
+            shelf.extend(plane.map(|plane| Saved { id, plane }));
         }
         shelf.sort_by(order);
-        unreadable.sort_by_key(|entry| entry.id);
         self.shelf = shelf;
-        self.unreadable = unreadable;
         Ok(())
     }
 
@@ -104,49 +124,48 @@ impl Library {
         self.shelf.iter().find(|saved| saved.id == id)
     }
 
-    /// Stored planes that do not read.
-    pub fn unreadable(&self) -> &[Unreadable] {
-        &self.unreadable
-    }
-
     /// Puts a new plane onto the shelf and returns its id.
     pub fn add(&mut self, plane: PlaneFile) -> Result<PlaneId, StoreError> {
         let id = self.fresh_id()?;
-        self.put(id, plane)?;
+        self.write_plane(id, plane)?;
         Ok(id)
     }
 
-    /// Stores `plane` under `id`: replaces the plane of that id, or puts it
-    /// back if it was deleted meanwhile.
-    pub fn put(&mut self, id: PlaneId, plane: PlaneFile) -> Result<(), StoreError> {
-        self.store.write(Key::Plane(id), &plane.to_text())?;
-        self.shelf.retain(|saved| saved.id != id);
-        self.unreadable.retain(|entry| entry.id != id);
-        let at = self.shelf.partition_point(|other| order(other, &Saved { id, plane: plane.clone() }).is_lt());
-        self.shelf.insert(at, Saved { id, plane });
-        Ok(())
+    /// "Save" of the saved plane `id`: stores `program` under its id, named
+    /// as the store names the plane now, or `last_name` if the store no
+    /// longer has it. Returns the name it is saved under.
+    pub fn save(&mut self, id: PlaneId, last_name: &PlaneName, program: &FoldProgram) -> Result<PlaneName, SaveError> {
+        let name = match self.fetch(id)? {
+            Stored::Plane(stored) => stored.name,
+            Stored::Gone => last_name.clone(),
+            Stored::Unreadable(why) => return Err(SaveError::Unreadable(why)),
+        };
+        self.write_plane(id, PlaneFile { name: name.clone(), program: program.clone() })?;
+        Ok(name)
     }
 
-    /// Gives the plane `id` a new name. A plane that is not on the shelf
-    /// stays as it is.
+    /// Gives the plane `id` a new name, with the program the store holds.
+    /// A plane the store no longer has, or that does not read, stays as it
+    /// is.
     pub fn rename(&mut self, id: PlaneId, name: PlaneName) -> Result<(), StoreError> {
-        let Some(saved) = self.get(id) else { return Ok(()) };
-        let plane = PlaneFile { name, program: saved.plane.program.clone() };
-        self.put(id, plane)
+        match self.fetch(id)? {
+            Stored::Plane(stored) => self.write_plane(id, PlaneFile { name, program: stored.program }),
+            Stored::Gone | Stored::Unreadable(_) => Ok(()),
+        }
     }
 
-    /// A copy of the plane `id` under a new id, named "… (copy)". `None` if
-    /// the plane is not on the shelf.
+    /// A copy of the plane `id` as the store holds it, under a new id, named
+    /// "… (copy)". `None` if the store no longer has the plane, or it does
+    /// not read.
     pub fn duplicate(&mut self, id: PlaneId) -> Result<Option<PlaneId>, StoreError> {
-        let Some(saved) = self.get(id) else { return Ok(None) };
-        let plane = PlaneFile { name: self.copy_name(&saved.plane.name), program: saved.plane.program.clone() };
+        let Stored::Plane(stored) = self.fetch(id)? else { return Ok(None) };
+        let plane = PlaneFile { name: self.copy_name(&stored.name), program: stored.program };
         self.add(plane).map(Some)
     }
 
     pub fn delete(&mut self, id: PlaneId) -> Result<(), StoreError> {
         self.store.remove(Key::Plane(id))?;
         self.shelf.retain(|saved| saved.id != id);
-        self.unreadable.retain(|entry| entry.id != id);
         Ok(())
     }
 
@@ -188,17 +207,23 @@ impl Library {
         (1..=self.shelf.len() + 1).map(named).find(|name| !taken(name)).unwrap_or_else(|| named(1))
     }
 
-    /// The record of the plane in work, if the store has one. A record that
-    /// does not read is set aside first, so that nothing overwrites it, and
-    /// its error comes back.
-    pub fn read_work(&mut self) -> Result<Option<Work>, RestoreError> {
-        let Some(text) = self.store.read(Key::Work)? else { return Ok(None) };
+    /// The record of the plane in work, as the store holds it. A record
+    /// that does not read is set aside first, so that nothing overwrites
+    /// it. On an error the record stays where it is, and the caller must
+    /// not write the plane in work over it (D52).
+    pub fn read_work(&mut self) -> Result<Restored, StoreError> {
+        let Some(text) = self.store.read(Key::Work)? else { return Ok(Restored::Nothing) };
         match Work::read(&text) {
-            Ok(work) => Ok(Some(work)),
+            Ok(work) => {
+                if let Started::Saved { id, .. } = &work.started {
+                    self.known.insert(*id);
+                }
+                Ok(Restored::Work(Box::new(work)))
+            }
             Err(why) => {
                 self.store.write(Key::SetAside, &text)?;
                 self.store.remove(Key::Work)?;
-                Err(RestoreError::Read(why))
+                Ok(Restored::SetAside(why))
             }
         }
     }
@@ -219,12 +244,45 @@ impl Library {
         self.get(id).map(|saved| &saved.plane.program)
     }
 
-    /// A new id that no stored plane has.
+    /// What the store holds under `id` now. The shelf takes it in: the
+    /// plane as stored, or no entry for a plane that is gone or does not
+    /// read.
+    fn fetch(&mut self, id: PlaneId) -> Result<Stored, StoreError> {
+        let stored = match self.store.read(Key::Plane(id))? {
+            None => Stored::Gone,
+            Some(text) => match PlaneFile::read(&text, "") {
+                Ok(plane) => Stored::Plane(Box::new(plane)),
+                Err(why) => Stored::Unreadable(why),
+            },
+        };
+        self.shelf.retain(|saved| saved.id != id);
+        if let Stored::Plane(plane) = &stored {
+            self.place(Saved { id, plane: plane.as_ref().clone() });
+        }
+        Ok(stored)
+    }
+
+    /// Stores `plane` under `id`, over whatever is there: only for a new id
+    /// and after [`Library::fetch`] found the plane readable or gone.
+    fn write_plane(&mut self, id: PlaneId, plane: PlaneFile) -> Result<(), StoreError> {
+        self.store.write(Key::Plane(id), &plane.to_text())?;
+        self.known.insert(id);
+        self.shelf.retain(|saved| saved.id != id);
+        self.place(Saved { id, plane });
+        Ok(())
+    }
+
+    /// Puts `saved` into the shelf in its order.
+    fn place(&mut self, saved: Saved) {
+        let at = self.shelf.partition_point(|other| order(other, &saved).is_lt());
+        self.shelf.insert(at, saved);
+    }
+
+    /// A new id that no stored plane has and the library has not seen.
     fn fresh_id(&mut self) -> Result<PlaneId, StoreError> {
         loop {
             let id = self.ids.draw();
-            let listed = self.get(id).is_some() || self.unreadable.iter().any(|entry| entry.id == id);
-            if !listed && self.store.read(Key::Plane(id))?.is_none() {
+            if !self.known.contains(&id) && self.store.read(Key::Plane(id))?.is_none() {
                 return Ok(id);
             }
         }

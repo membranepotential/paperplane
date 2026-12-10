@@ -55,6 +55,9 @@ pub enum Check {
     RecordLosesThrow,
     /// The result card states the distance and time the flight panel shows.
     CardDisagrees,
+    /// The sentence about saving in the notice strip is plain words: no
+    /// debug print, no type name, no message of the system.
+    SavingNoticeRaw,
 }
 
 /// A check that failed, and what it saw.
@@ -130,7 +133,18 @@ pub fn after_frame(app: &Headless, watch: &mut Watch, took: Duration) -> Vec<Fin
     found.extend(throw_offered_wrongly(app, watch.flew));
     watch.flew = app.core().app().plane.flight_ready().is_ok();
     found.extend(throw_watch(app, watch));
+    found.extend(saving_notice_raw(app));
     found
+}
+
+/// What only a debug print or a message of the system shows.
+const RAW: [&str; 7] = ["{", "}", "::", "Error", "os error", "Some(", "\n"];
+
+/// The sentence about saving, if it shows a raw error.
+fn saving_notice_raw(app: &Headless) -> Option<Finding> {
+    let text = app.core().saving_notice()?;
+    let raw = RAW.iter().find(|raw| text.contains(**raw))?;
+    Some(Finding::new(Check::SavingNoticeRaw, format!("the notice about saving shows {raw:?}: {text}")))
 }
 
 /// The program at rest. Returns what it should say and does not.
@@ -191,11 +205,29 @@ fn bad_numbers(app: &Headless, typing: bool) -> Vec<Finding> {
         .collect()
 }
 
-/// Whether `text` holds "NaN", an infinity or a negative zero.
+/// Whether `text` holds "NaN", an infinity or a negative zero. What it
+/// quotes in “…” does not count: there the program repeats what the player
+/// typed, such as "“inf” is no number".
 pub fn shows_bad_number(text: &str) -> bool {
+    let text = &unquoted(text);
     let words = text.split(|character: char| !character.is_alphanumeric());
     let named = words.clone().any(|word| matches!(word.to_lowercase().as_str(), "nan" | "inf" | "infinity"));
     named || text.contains('∞') || negative_zero(text)
+}
+
+/// `text` without the parts between “ and ”.
+fn unquoted(text: &str) -> String {
+    let mut quoted = false;
+    text.chars()
+        .filter(|character| {
+            match character {
+                '“' => quoted = true,
+                '”' => quoted = false,
+                _ => return !quoted,
+            }
+            false
+        })
+        .collect()
 }
 
 fn negative_zero(text: &str) -> bool {
@@ -534,10 +566,11 @@ mod tests {
 
     #[test]
     fn bad_numbers_are_nan_infinities_and_negative_zeros() {
-        for bad in ["NaN m", "inf", "-0", "−0°", "-0.0 m", "a -0.00 s", "speed: inf m/s", "∞"] {
+        for bad in ["NaN m", "inf", "-0", "−0°", "-0.0 m", "a -0.00 s", "speed: inf m/s", "∞", "“x” is -0 m"] {
             assert!(shows_bad_number(bad), "{bad}");
         }
-        for good in ["0", "0.0 m", "-0.1 m", "−10°", "information", "-05", "1-0", "Infinite glide", "-0."] {
+        let typed = "“inf” is no number. Type a distance such as 50 or 50,5 mm.";
+        for good in ["0", "0.0 m", "-0.1 m", "−10°", "information", "-05", "1-0", "Infinite glide", "-0.", typed] {
             assert!(!shows_bad_number(good), "{good}");
         }
     }

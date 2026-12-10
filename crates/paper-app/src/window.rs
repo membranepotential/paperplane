@@ -37,6 +37,7 @@ use crate::frames::{Cause, Frames};
 use crate::graphics::Graphics;
 use crate::graphics::faults::{self, Link, Reaction, Streak};
 use crate::pictures::PictureTextures;
+use crate::state::KeepWork;
 use crate::ui::text;
 
 /// What reaches the event loop about the GPU from outside a frame.
@@ -83,7 +84,7 @@ impl std::fmt::Debug for Drawing {
 impl Drawing {
     /// The renderer on `gpu` for a target of `format`, at the quality the
     /// adapter deserves (`Graphics::quality`), and with less if the GPU ran
-    /// out of memory before (`lightened`). The core learns of the GPU;
+    /// out of memory before (`Core::lightened`). The core learns of the GPU;
     /// `replacing` says that it drew with an earlier one, whose textures
     /// are gone.
     pub fn new(
@@ -91,12 +92,11 @@ impl Drawing {
         gpu: &Gpu,
         format: wgpu::TextureFormat,
         graphics: Graphics,
-        lightened: bool,
         replacing: bool,
     ) -> Drawing {
         let mut renderer = Renderer::new(gpu, format);
         renderer.set_quality(gpu, graphics.quality());
-        if lightened {
+        if core.lightened() {
             lighten(gpu, &mut renderer);
         }
         core.set_graphics(graphics);
@@ -119,9 +119,9 @@ pub struct WindowOptions {
     /// Print for each frame who asked for it, on the terminal. The browser
     /// ignores it: there the test interface has the same lines.
     pub frame_causes: bool,
-    /// Open the plane in work as it was kept, and keep it from now on
-    /// (D52). Not after a start that named a step or a plane.
-    pub restore: bool,
+    /// Whether the plane in work opens as it was kept and is kept from now
+    /// on (D52). Not after a start that named a step or a plane.
+    pub keep_work: KeepWork,
 }
 
 pub struct Shell {
@@ -198,7 +198,7 @@ impl Shell {
         // animation frames once one is drawn on a destroyed device. The
         // loss woke the window (`Gpu::on_lost`); it connects anew.
         if let Some(lost) = self.link.running().and_then(|running| running.gpu.lost()) {
-            let (streak, reaction) = faults::react(self.streak, &Err(lost.clone()));
+            let (streak, reaction) = faults::react(self.streak, self.core.lightened(), &Err(lost.clone()));
             self.streak = streak;
             self.carry_out(reaction, Some(lost), window, event_loop);
             return;
@@ -253,7 +253,7 @@ impl Shell {
             Some(frame.ui),
         );
         let after = frame.repaint_after;
-        let (streak, reaction) = faults::react(self.streak, &drawn);
+        let (streak, reaction) = faults::react(self.streak, self.core.lightened(), &drawn);
         self.streak = streak;
         drawing.pictures.free(&mut drawing.renderer, &frame.pictures.free);
         // One picture per frame, after the frame: the interface never waits
@@ -357,8 +357,7 @@ impl Shell {
             return;
         }
         let replacing = self.egui.is_some();
-        let lightened = self.core.lightened();
-        let drawing = Drawing::new(&mut self.core, &gpu, surface.format(), graphics, lightened, replacing);
+        let drawing = Drawing::new(&mut self.core, &gpu, surface.format(), graphics, replacing);
         if !replacing {
             self.egui = Some(new_egui_state(self.core.egui_ctx(), window));
         }
@@ -463,7 +462,7 @@ impl ApplicationHandler<GpuEvent> for Shell {
             }
         };
         self.window = Some(window.clone());
-        self.core.attach_storage(platform_storage(&window), self.options.restore);
+        self.core.attach_storage(platform_storage(&window), self.options.keep_work);
         // WebGL loses its context with a driver reset, and gets it back.
         // Both reach the window as events, the loss before the context can
         // come back (winit hands an event sent from the page's own code
@@ -641,16 +640,29 @@ fn platform_storage(window: &Arc<Window>) -> Storage {
     Storage { library, files: Box::new(files), place: Place::Browser }
 }
 
-/// A seed for the ids of new saved planes (D51): the time, and what tells
-/// two programs started at the same time apart, the process natively and
-/// the browser's random numbers in a page.
+/// A seed for the ids of new saved planes (D51), from the system's random
+/// numbers, so that two programs on one store, such as two tabs of one
+/// browser, draw ids of their own. Natively std's hash keys come from the
+/// system's random source.
+#[cfg(not(target_arch = "wasm32"))]
 fn seed() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    std::hash::RandomState::new().build_hasher().finish()
+}
+
+/// A seed for the ids of new saved planes (D51), from the browser's random
+/// numbers (`crypto.getRandomValues`). Std's own random source on this
+/// target gives the same numbers in every page. A browser without `crypto`
+/// gets the time and `Math.random` instead.
+#[cfg(target_arch = "wasm32")]
+fn seed() -> u64 {
+    let mut bytes = [0_u8; 8];
+    let crypto = web_sys::window().and_then(|window| window.crypto().ok());
+    if crypto.is_some_and(|crypto| crypto.get_random_values_with_u8_array(&mut bytes).is_ok()) {
+        return u64::from_le_bytes(bytes);
+    }
     let time = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |since| since.as_nanos());
-    #[cfg(not(target_arch = "wasm32"))]
-    let other = u64::from(std::process::id());
-    #[cfg(target_arch = "wasm32")]
-    let other = (js_sys::Math::random() * 2f64.powi(53)) as u64;
-    (time as u64) ^ other.rotate_left(32)
+    (time as u64) ^ ((js_sys::Math::random() * 2f64.powi(53)) as u64).rotate_left(32)
 }
 
 /// Egui-winit's state for `window`, made at the first connection.
