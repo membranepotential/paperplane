@@ -22,7 +22,9 @@ mod editing;
 mod folding;
 mod phone;
 mod pictures;
+mod presets;
 mod refusals;
+mod review;
 mod shaping;
 mod snapshots;
 
@@ -135,9 +137,24 @@ impl Player {
     }
 
     fn key(&mut self, key: Key) {
+        self.key_with(Modifiers::NONE, key);
+    }
+
+    /// A key pressed while `modifiers` are held, such as Ctrl+Z.
+    fn key_with(&mut self, modifiers: Modifiers, key: Key) {
         for pressed in [true, false] {
-            self.send([Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE }]);
+            self.send([Event::Key { key, physical_key: None, pressed, repeat: false, modifiers }]);
         }
+    }
+
+    /// Types a number into the field called `name`: a click on it, the
+    /// digits in place of what it held, and Enter.
+    fn type_into(&mut self, name: &str, text: &str) {
+        self.push(name);
+        self.key_with(Modifiers::COMMAND, Key::A);
+        self.send([Event::Text(text.to_owned())]);
+        self.key(Key::Enter);
+        self.app.advance(0.0);
     }
 
     /// Presses the control called `name`, as this player's device does.
@@ -212,7 +229,10 @@ impl Player {
     fn at_place(&self, on_packet: DVec2) -> Pos2 {
         let (packet, flat) = (self.packet(), self.flat());
         let spot = if self.shaping() { SHAPE_SPOT } else { WORK_SPOT };
-        self.window(Bench::new(spot, packet, bench::layers(flat), exaggeration(flat)).to_world(on_packet))
+        // The Shape step always looks at the packet from above.
+        let side = if self.shaping() { paper_fold::ViewFrom::Above } else { self.state().side };
+        let bench = Bench::new(spot, packet, bench::layers(flat), exaggeration(flat)).seen_from(side);
+        self.window(bench.to_world(on_packet))
     }
 
     /// Where a point of the sheet shows in the window.
@@ -341,6 +361,28 @@ fn same_panels(mine: &PlaneGeometry, theirs: &PlaneGeometry, shift: DVec3, toler
             if nearest > tolerance {
                 return Err(format!("a corner at {corner} lies {nearest} m from the nearest of its panel"));
             }
+        }
+    }
+    Ok(())
+}
+
+/// Two packets are the same paper folded the same way: every facet of the
+/// first has one of the second that covers the same part of the sheet and
+/// lies at the same place, within `tolerance` metres.
+fn same_packet(mine: &Packet, theirs: &Packet, tolerance: f64) -> Result<(), String> {
+    if mine.facets().len() != theirs.facets().len() {
+        return Err(format!("{} facets against {}", mine.facets().len(), theirs.facets().len()));
+    }
+    for facet in mine.facets() {
+        let on_sheet = facet.outline.centroid();
+        let apart = |other: &&paper_fold::Facet| other.outline.centroid().distance(on_sheet);
+        let partner = theirs.facets().iter().min_by(|a, b| apart(a).total_cmp(&apart(b))).expect("a packet has facets");
+        if apart(&partner) > tolerance || (partner.outline.area() - facet.outline.area()).abs() > tolerance * 0.3 {
+            return Err(format!("no facet around {on_sheet} of the sheet"));
+        }
+        let moved = partner.packet_outline().centroid().distance(facet.packet_outline().centroid());
+        if moved > tolerance {
+            return Err(format!("the facet around {on_sheet} of the sheet lies {moved} m away"));
         }
     }
     Ok(())

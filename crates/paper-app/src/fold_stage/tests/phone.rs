@@ -3,13 +3,15 @@
 
 use egui::Rect;
 use paper_fold::{Preset, build};
-use paper_geom::DVec3;
+use paper_geom::{DVec2, DVec3};
 
 use super::folding::{H, HALF, W, aim_the_corner_fold, crease_the_centre, fold_the_dart, shape_the_dart};
 use super::{Device, Player, frame_shift, same_panels};
 use crate::fold_stage::gesture::Gesture;
+use crate::fold_stage::propose::{Draft, FlapPick};
 use crate::fold_stage::{Action, FoldTool, Kind};
 use crate::plane::Origin;
+use crate::ui::theme;
 
 /// The smallest target a finger hits (D18 "Touch"), in points.
 const FINGER: f32 = 44.0;
@@ -31,7 +33,7 @@ fn a_finger_folds_and_shapes_the_classic_dart_on_a_phone() {
 
     shape_the_dart(&mut player);
     let (mine, theirs) = (build(player.program()).expect("shapes"), build(&preset).expect("shapes"));
-    same_panels(&mine, &theirs, DVec3::X * frame_shift(&mine, &theirs).x, 4e-6).expect("the same plane");
+    same_panels(&mine, &theirs, frame_shift(&mine, &theirs), 4e-6).expect("the same plane");
 
     // Undo is in the top bar, and takes the bend pair away as one.
     let bar = player.app.core().layout().expect("a frame ran").top_bar;
@@ -176,4 +178,153 @@ fn the_reason_of_a_refusal_hides_as_little_paper_as_the_view_allows() {
         );
         assert!(!card.contains(paper.center()), "the middle of the paper shows at {width}×{height}");
     }
+}
+
+/// The sizes of the phones the screen is laid out for: upright, small, and
+/// on its side.
+const PHONES: [(f32, f32); 3] = [(390.0, 844.0), (320.0, 568.0), (844.0, 390.0)];
+
+/// Every control drawn in the last frame lies in the window and is large
+/// enough for a finger. A control that its panel cuts while the panel
+/// scrolls is drawn in part: it counts if the part is at an edge of a
+/// paper surface, where the player scrolls it into sight. The tool row
+/// has no such excuse: what a state needs there shows whole.
+fn every_control_fits_a_finger(player: &Player, state: &str, (width, height): (f32, f32)) -> Vec<String> {
+    let window = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
+    let registry = player.app.core().controls();
+    let tool_row = player.app.core().layout().expect("a frame ran").tool_row;
+    let cut_by_its_panel = |rect: Rect| {
+        !tool_row.intersects(rect)
+            && registry.surfaces().iter().any(|surface| {
+                // A panel scrolls inside its padding.
+                let at_edge = |a: f32, b: f32| (a - b).abs() <= theme::SPACE_4 + 1.0;
+                surface.intersects(rect)
+                    && (at_edge(rect.bottom(), surface.bottom())
+                        || at_edge(rect.top(), surface.top())
+                        || at_edge(rect.right(), surface.right())
+                        || at_edge(rect.left(), surface.left()))
+            })
+    };
+    let mut wrong = Vec::new();
+    for (id, control) in registry.iter() {
+        let rect = control.rect;
+        let size = format!("{:.0}x{:.0} at {:.0},{:.0}", rect.width(), rect.height(), rect.left(), rect.top());
+        if !window.expand(0.5).contains_rect(rect) {
+            wrong.push(format!("{width}x{height} {state}: {id} leaves the window ({size})"));
+        } else if (rect.width() < FINGER - 0.5 || rect.height() < FINGER - 0.5) && !cut_by_its_panel(rect) {
+            wrong.push(format!("{width}x{height} {state}: {id} is too small ({size})"));
+        }
+    }
+    wrong
+}
+
+/// Brings the panels into sight: on a narrow phone they are in the sheet,
+/// on a phone on its side they lie beside the view.
+fn open_the_panels(player: &mut Player) {
+    if player.app.control("tab-steps").is_some() && !player.app.core().sheet_open() {
+        player.push("tab-steps");
+        player.app.advance(0.5);
+    }
+}
+
+/// Part 4 of the review: every control of the Fold and Shape steps, in
+/// every state they have, lies inside the window of a phone and is at
+/// least 44 points high and wide.
+#[test]
+fn every_control_of_every_state_fits_a_finger_on_three_phones() {
+    let mut wrong = Vec::new();
+    for size in PHONES {
+        let mut check = |player: &Player, state: &str| wrong.extend(every_control_fits_a_finger(player, state, size));
+        let mut player = Player::phone_of(Origin::BlankSheet, size.0, size.1);
+        check(&player, "a blank sheet");
+        // A phone on its side has room for the tools in a row.
+        if player.app.control("tool-menu").is_some() {
+            player.push("tool-menu");
+            check(&player, "the list of tools");
+            player.push("tool-choice-0");
+            player.push("kind-menu");
+            check(&player, "the list of kinds");
+            player.push("kind-choice-0");
+        }
+
+        // A line that is refused, and its reason.
+        player.tool(FoldTool::TwoPoints);
+        player.kind(Kind::Valley);
+        player.click_at(player.at(0.0, 0.0));
+        player.click_at(player.at(HALF, H));
+        check(&player, "a refused line");
+        player.push("fold-cancel");
+
+        // A line that waits, and the question about later steps.
+        crease_the_centre(&mut player);
+        aim_the_corner_fold(&mut player);
+        check(&player, "a line that waits");
+        // What the line needs shows whole, not scrolled out of the row.
+        for name in ["fold-commit", "fold-cancel", "fold-flip"] {
+            assert!(player.app.control(name).is_some(), "{name} shows at {size:?}");
+        }
+        player.push("fold-commit");
+        player.settle();
+        open_the_panels(&mut player);
+        check(&player, "the steps, one chosen");
+        player.push("fold-step-1");
+        player.close_the_sheet();
+        aim_the_corner_fold(&mut player);
+        player.push("fold-commit");
+        assert!(matches!(player.action(), Action::Confirming { .. }), "{:?}", player.action());
+        check(&player, "the question about later steps");
+        player.push("fold-discard-confirm");
+        player.settle();
+
+        // A point at a measure, with the card to type it.
+        player.tool(FoldTool::TwoPoints);
+        player.kind(Kind::Crease);
+        player.click_at(player.at(0.0, 0.05));
+        player.click_at(player.at(W, 0.05));
+        player.app.advance(0.0);
+        assert!(player.app.control("measure-0-number").is_some(), "{size:?}: {:?}", player.action());
+        check(&player, "a line through measured points");
+        player.push("fold-cancel");
+
+        // Several flaps under the line: the list of flaps.
+        // The lock of the Nakamura lock. A finger has no key that keeps a
+        // free line from the points near it, so the line is laid here.
+        let mut lock = Preset::NakamuraLock.program();
+        lock.truncate_steps(7);
+        let mut player = Player::phone_of(Origin::BlankSheet, size.0, size.1);
+        player.open(lock);
+        if player.state().mirror {
+            player.push("fold-mirror");
+        }
+        player.kind(Kind::Valley);
+        let draft = Draft::Free { from: DVec2::new(0.15, 0.1093), to: DVec2::new(0.06, 0.1093) };
+        player.app.core_mut().app_mut().fold.action =
+            Action::Line(Gesture::Proposed { draft, flaps: FlapPick::Suggested });
+        player.app.advance(0.0);
+        assert!(player.app.control("fold-flaps").is_some(), "{size:?}: {:?}", player.action());
+        check(&player, "a line under several flaps");
+        for name in ["fold-commit", "fold-cancel", "fold-flip", "fold-flaps"] {
+            assert!(player.app.control(name).is_some(), "{name} shows at {size:?}");
+        }
+        player.push("fold-flaps");
+        check(&player, "the list of flaps");
+        player.push("flap-choice-0");
+        player.push("fold-cancel");
+
+        // The Shape step: the sliders, a bend line, a bend.
+        let mut player = Player::phone_of(Origin::Preset(Preset::ClassicDart), size.0, size.1);
+        player.push("step-shape");
+        player.app.advance(0.5);
+        check(&player, "the Shape step");
+        open_the_panels(&mut player);
+        check(&player, "the sliders of the Shape step");
+        player.close_the_sheet();
+        player.push("bend-add");
+        player.app.advance(0.5);
+        check(&player, "the bend view");
+        player.click_at(player.at(0.08, 0.0));
+        player.click_at(player.at(0.0, 0.03));
+        check(&player, "a bend line that waits or is refused");
+    }
+    assert!(wrong.is_empty(), "{} controls:\n{}", wrong.len(), wrong.join("\n"));
 }

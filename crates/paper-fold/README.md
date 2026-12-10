@@ -29,6 +29,8 @@ Each stage returns a valid value or an error that says why not. No function pani
 | `split` | Cuts the facets along a fold line and groups them into flaps |
 | `shape` | `shape`: opens folds and bends, places every facet in space, `ShapeError` |
 | `stack` | The height of each facet in the pile of layers |
+| `pile` | `Packet::thickest_place`, `ThickestPlace`: the most layers that lie on each other at one place |
+| `probe` | `probe::calls()`: how often the questions of the fold screen were asked, for a test that a frame at rest asks none |
 | `collide` | The check that no paper passes through other paper |
 | `geometry` | `PlaneGeometry`, `Panel`: the output |
 | `crease_pattern`, `fold_file` | The creases on the unfolded sheet, and their export as a FOLD file |
@@ -296,7 +298,7 @@ A test builds this example, so it stays true.
 | `shape.hinges` | Opens the fold of a step to an angle in degrees: 180 is pressed flat, 0 is fully opened. `step` is the position in `steps`, counted from 0. |
 | `shape.bends` | A bend along a new line that is never pressed flat; 0° is not bent. `flaps` may be left out and is then `All`. |
 | `mirror` | The line that the two halves of the plane mirror across: `LongCentreLine`, or `Through(a, b)` for two points of the paper. May be left out and is then `LongCentreLine`. |
-| `shape.orientation` | `axis`: a line on the flat packet from the tail toward the nose; its first point is the origin of the plane. `up`: `TowardViewer`, `AwayFromViewer`, `LeftOfAxis` or `RightOfAxis`. May be left out: the nose is then toward `+y` of the sheet, its front up. |
+| `shape.orientation` | `axis`: a line on the flat packet from the tail toward the nose; its first point is the origin of the plane. `up`: `TowardViewer`, `AwayFromViewer`, `LeftOfAxis`, `RightOfAxis`, or `Turned(pitch: .., roll: ..)` in degrees for a plane whose upper side lies none of these ways (a plane folded by hand; the four names are the cases without pitch and with a roll of 0°, 180°, 90° and -90°). May be left out: the nose is then toward `+y` of the sheet, its front up. |
 
 A line is one of four constructions. A point of the paper is written `((x, y))`, in metres from the bottom left corner of the unfolded sheet.
 
@@ -320,7 +322,7 @@ A point within 0.01 mm of a corner means the corner. A line that passes a corner
 | `ClassicDart` | `classic_dart` | Dart | A4, 80 g/m² |
 | `NakamuraLock` | `nakamura_lock` | Glider | A4, 80 g/m² |
 | `TheStable` | `the_stable` | Glider | US Letter, 75 g/m² |
-| `TheBasic` | `the_basic` | Dart | US Letter, 75 g/m² |
+| `TheBasic` | `the_basic` | Glider | US Letter, 75 g/m² |
 | `HeavyNosed` | `heavy_nosed` | Dart | US Letter, 75 g/m² |
 | `TheChamp` | `the_champ` | Glider | US Letter, 90 g/m² |
 | `Suzanne` | `suzanne` | Glider | A4, 100 g/m² |

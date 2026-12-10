@@ -8,7 +8,7 @@ control sheet-grip at 12.0 656.0 366.0x44.0
 control tab-steps at 12.0 700.0 122.0x44.0
 control tab-pattern at 134.0 700.0 122.0x44.0
 control tab-balance at 256.0 700.0 122.0x44.0
-control undo at 234.0 8.0 44.0x44.0
+control undo at 234.0 8.0 44.0x44.0 disabled
 control redo at 282.0 8.0 44.0x44.0 disabled
 control bend-add at 12.0 794.0 118.8x44.0
 text "1  Fold" at 25.6 22.0 size 13 Proportional colour #1f2a2eff

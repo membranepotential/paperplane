@@ -5,9 +5,15 @@
 //! hall (`+X`), its `+x` to the right (`+Z`). A fold makes the packet
 //! smaller on one side, so its middle moves; while the paper turns, the
 //! bench moves with it ([`Bench::centred_on`]) and nothing jumps.
+//!
+//! A packet that is **turned over** is seen from below: it lies turned
+//! about the long axis of the bench, as a page is turned, so the sheet's
+//! `+x` points to the left (`-Z`) and its underside is up.
 
-use paper_fold::{LineSpec, Orientation, Packet, PlaneGeometry, Up};
-use paper_geom::{Angle, DVec2, DVec3};
+use std::f64::consts::PI;
+
+use paper_fold::{LineSpec, Orientation, Packet, PlaneGeometry, Up, ViewFrom};
+use paper_geom::{Angle, DQuat, DVec2, DVec3};
 use paper_render::Pose;
 
 use crate::screen::Ray;
@@ -40,24 +46,68 @@ pub fn layers(flat: &PlaneGeometry) -> u32 {
     flat.panels().iter().map(|panel| panel.stack_rank() + 1).max().unwrap_or(1)
 }
 
+/// Where the drawn pile of a flat packet begins and ends, in metres above
+/// the origin of its pose.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct DrawnPile {
+    bottom: f64,
+    top: f64,
+}
+
+/// The heights of the pile as the renderer draws it: `layers` layers,
+/// `exaggeration` times as thick as they are.
+///
+/// This is the one place of the fold screen that knows them. It assumes
+/// that the drawn pile stands on its lowest layer, at the origin of the
+/// pose. The renderer does not do that yet (it spreads the pile from the
+/// height of the origin, while the engine centres the layer heights on the
+/// middle of the packet, so part of a thick packet is drawn under the mat
+/// and the marks float above the paper). `paper-render` is getting a
+/// function that says where the bottom and the top of the drawn pile are
+/// (workstream G3): once it is there, this function returns its answer.
+fn drawn_pile(packet: &Packet, layers: u32, exaggeration: f64) -> DrawnPile {
+    DrawnPile { bottom: 0.0, top: f64::from(layers) * packet.paper().thickness.metres() * exaggeration }
+}
+
 /// The mapping between packet coordinates and the world, for one packet.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bench {
-    /// Where `middle` lies, at the height of the underside of the packet.
+    /// Where `middle` lies: the origin of the pose of the packet.
     origin: DVec3,
     /// The point of the packet that lies on the spot, in packet coordinates.
     middle: DVec2,
     /// How far above `origin` the lines and marks on the paper lie.
     top: f64,
+    /// The side of the packet that is up.
+    side: ViewFrom,
 }
 
 impl Bench {
     /// A packet of `layers` layers lying on `spot`, drawn `exaggeration`
-    /// times as thick as it is. The renderer keeps the lowest layer of a
-    /// flat packet in place and lets the pile grow upward from it.
+    /// times as thick as it is. The bottom of the drawn pile lies just
+    /// above the work surface, and the lines and marks just above its top.
     pub fn new(spot: DVec3, packet: &Packet, layers: u32, exaggeration: f64) -> Bench {
-        let pile = f64::from(layers) * packet.paper().thickness.metres() * exaggeration;
-        Bench { origin: spot + DVec3::Y * CLEARANCE, middle: middle(packet), top: pile + CLEARANCE }
+        let pile = drawn_pile(packet, layers, exaggeration);
+        Bench {
+            origin: spot + DVec3::Y * (CLEARANCE - pile.bottom),
+            middle: middle(packet),
+            top: pile.top + CLEARANCE,
+            side: ViewFrom::Above,
+        }
+    }
+
+    /// The bench with this side of the packet up.
+    pub fn seen_from(self, side: ViewFrom) -> Bench {
+        Bench { side, ..self }
+    }
+
+    /// `+1` if the sheet's `+x` points to the right, `-1` if the packet is
+    /// turned over.
+    fn handedness(self) -> f64 {
+        match self.side {
+            ViewFrom::Above => 1.0,
+            ViewFrom::Below => -1.0,
+        }
     }
 
     /// The bench with this point of the packet on the spot.
@@ -68,13 +118,18 @@ impl Bench {
     /// Where a point of the packet shows, on top of the paper.
     pub fn to_world(self, point: DVec2) -> DVec3 {
         let at = point - self.middle;
-        self.origin + DVec3::new(at.y, self.top, at.x)
+        self.origin + DVec3::new(at.y, self.top, at.x * self.handedness())
     }
 
     /// The point of the packet under a point of the world.
     pub fn to_packet(self, point: DVec3) -> DVec2 {
         let at = point - self.origin;
-        DVec2::new(at.z, at.x) + self.middle
+        DVec2::new(at.z * self.handedness(), at.x) + self.middle
+    }
+
+    /// How high a point of the world lies above the surface of the bench.
+    pub fn height_of(self, point: DVec3) -> f64 {
+        point.y - self.origin.y
     }
 
     /// The point of the packet that a line of sight meets.
@@ -96,7 +151,31 @@ impl Bench {
     /// The pose of a geometry shaped with [`Bench::orientation`], lifted by
     /// `lift` metres.
     pub fn pose_lifted_by(&self, lift: f64) -> Pose {
-        Pose::at(self.origin + DVec3::Y * lift)
+        let turn = match self.side {
+            ViewFrom::Above => 0.0,
+            ViewFrom::Below => PI,
+        };
+        self.turned_by(turn, lift)
+    }
+
+    /// The pose of the flat packet turned by `angle` about the long axis
+    /// of the bench, through the middle of the pile.
+    fn turned_by(&self, angle: f64, lift: f64) -> Pose {
+        let rotation = DQuat::from_rotation_x(angle);
+        let centre = DVec3::Y * (self.top - CLEARANCE) / 2.0;
+        Pose { rotation, translation: self.origin + centre - rotation * centre + DVec3::Y * lift }
+    }
+
+    /// The pose of the flat packet while it is turned over onto the side
+    /// of this bench: `share` runs from 0, where it still lies on its other
+    /// side, to 1. `half_width` is half the width of the packet, which it
+    /// is lifted by on the way so that no edge goes through the bench.
+    pub fn pose_turning_over(&self, share: f64, half_width: f64) -> Pose {
+        let angle = match self.side {
+            ViewFrom::Above => PI * (1.0 - share),
+            ViewFrom::Below => PI * share,
+        };
+        self.turned_by(angle, angle.sin().abs() * half_width)
     }
 
     /// The pose of `Plane::flat_after`'s geometry of the packet.
