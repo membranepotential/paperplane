@@ -53,7 +53,7 @@ Main types:
 - **`RigidState`** is position, velocity, orientation and angular velocity at one moment.
 - **`Simulation`** is a flight in progress. `step` advances it by `PHYSICS_DT`.
 - **`CheckedFlight`** is a `Simulation` with the stiffness check of a `Structure`: it ends at the landing, or earlier when a member of the plane folds up for `FOLD_TIME` (decision D21). A plane that holds flies exactly as in a `Simulation`.
-- **`Trajectory`** is a recorded flight: the state at release and after every step, the `Ending` if there was one (`Landed` or `FoldedUp`), and the `Strain`s: the moments at which the stiffness check stopped being sure that the plane keeps its shape.
+- **`Trajectory`** is a recorded flight: the state at release and after every step, the `Ending` if there was one (`Landed` or `FoldedUp`), and the `Strain`s: the moments from which a load would have folded the plane up, had it lasted for `FOLD_TIME`.
 - **`Handling`** holds what the force model says about a plane in steady, straight air: where it balances (`Balance`, the value behind the balance drawing of the interface), how it glides, when it stalls, which release speeds it takes, whether a sideslip grows, and whether its two sides differ.
 - **`FlightReport`** is what happened in a flight: one `FlightClass`, the `FlightEvent`s with their times, the `FlightNumbers`, and one `Tip` or none. It carries no words; the interface words it.
 - **`SurfaceLoad`** is the air force, the torque and the centre of pressure on one aerodynamic surface, for drawing arrows and for tests.
@@ -170,9 +170,9 @@ assert_eq!(handling.balance.verdict(), BalanceVerdict::Balanced);
 // It glides at 2.0 m/s on a path 14° below the horizon ...
 let glide = handling.balance.trim.unwrap().glide.unwrap();
 assert!((glide.speed - 2.0).abs() < 0.1 && (glide.descent.degrees() - 14.0).abs() < 1.0);
-// ... and takes level throws of 1.3 to 2.7 m/s.
+// ... and takes level throws of 1.4 to 2.9 m/s.
 let speeds = handling.throw_speeds().unwrap();
-assert!((speeds.slowest - 1.3).abs() < 0.1 && (speeds.fastest - 2.7).abs() < 0.1);
+assert!((speeds.slowest - 1.4).abs() < 0.1 && (speeds.fastest - 2.9).abs() < 0.1);
 
 // The default throw has 5 m/s: too fast. The plate rears up and goes over.
 let flight = simulate(model.clone(), ThrowParams::default(), environment, params, 60.0).unwrap();
@@ -187,7 +187,7 @@ let report = FlightReport::new(&flight, &handling, &params).unwrap();
 assert_eq!((report.class, report.tip), (FlightClass::Glide, None));
 ```
 
-Fly with the stiffness check. The flight ends when the air folds the plane up; a load that passes sooner than `FOLD_TIME` only strains it:
+Fly with the stiffness check. The flight ends when the air folds the plane up; a load that would fold it but passes sooner than `FOLD_TIME` only strains it:
 
 ```rust
 use std::sync::Arc;
@@ -201,14 +201,14 @@ let model = FlightModel::new(&plane).unwrap();
 // Once per plane.
 let structure = Arc::new(Structure::new(&plane, &model, StiffnessParams::default()).unwrap());
 
-// 30 m/s with the nose 5° above the path: at release the wings carry 22
+// 40 m/s with the nose 5° above the path: at release the wings carry 39
 // times the weight of the dart.
-let throw = ThrowParams { speed: 30.0, ..ThrowParams::default() };
+let throw = ThrowParams { speed: 40.0, ..ThrowParams::default() };
 let flight =
     simulate_with_structure(structure, throw, Environment::default(), AeroParams::default(), 60.0).unwrap();
 let strain = flight.strains[0];
 assert_eq!(strain.time, 0.0);
-assert!((strain.load_factor - 22.0).abs() < 2.0);
+assert!((strain.load_factor - 39.0).abs() < 3.0);
 // The dart turns its nose into the wind within milliseconds, sooner than
 // paper folds. The flight goes on to the floor.
 assert_eq!(flight.strains.len(), 1);
@@ -275,7 +275,7 @@ The numbers of the force model that have a measured range. Their sources are in 
 | `pressure_centre_shift` | How fast the attached force moves back along the chord as the angle of attack grows | chords per rad² | 3.5 | not negative |
 | `rotational_lift` | Circulation a stalled plate in plane flow gains from turning about its span axis, `Γ = ½ · rotational_lift · c² · ω`. A surface of finite span keeps the share `AR / (2 + √(AR² + 4))` of it | none | 1.1 | not negative |
 
-The layout of the lattice (12 strips across the widest surface, 4 panels along each strip) and the drag coefficient of a plate across the flow are not parameters. The first follows from a convergence study, the second from the shape of each surface.
+The layout of the lattice (12 strips across the widest sheet, 4 panels along each strip; a sheet is a group of surfaces that meet at 30° or less, decision D22) and the drag coefficient of a plate across the flow are not parameters. The first follows from a convergence study, the second from the shape of each surface.
 
 ### Constants
 
@@ -294,13 +294,13 @@ The layout of the lattice (12 strips across the widest surface, 4 panels along e
 | `Landing` | `time` in seconds since release, `point` of first contact in the world frame, `distance` along the hall from the throw line (negative behind it), and the `obstacle`: `Floor`, `Wall` or `Ceiling` |
 | `Ending` | `Landed(Landing)` or `FoldedUp(FoldUp)`; `time()`, `point()`, `landing()` |
 | `FoldUp` | `time`, `position` of the centre of mass, the `member` that gave way (`structure::Member`) and the `load_factor` (air force over weight) at that moment |
-| `Strain` | `time`, `member` and `load_factor` of a moment at which the stiffness check stopped saying "holds" |
+| `Strain` | `time`, `member` and `load_factor` of a moment from which the stiffness check found that a member folds up under the load of the moment. A load that the check cannot decide is no strain |
 | `Trajectory` | `sample_interval`, `samples` (the state at release and after every step; the last sample is the state at the ending), `ending` (`None` if `max_time` ran out first), `strains`; `landing()` and `duration()` |
-| `Handling` | `balance` (`Balance`: `nose`, `tail`, `center_of_mass`, `neutral_point`, `stall_angle`, `trim` with its `Glide`; `static_margin()`, `verdict()`), `stall_speed`, `yaw_stiffness`, `sideslip_stiffness`, `roll_offset`, `yaw_offset`, `lift_offset`; `yaw_stability()`, `lopsided()`, `lift_in_use()`, `throw_speeds()`. Units and limits of validity are in the doc comments and in D20 |
+| `Handling` | `balance` (`Balance`: `nose`, `tail`, `center_of_mass`, `neutral_point`, `stall_angle`, `trim` with its `Glide`; `static_margin()`, `verdict()`), `stall_speed`, `yaw_stiffness`, `sideslip_stiffness`, `roll_offset`, `yaw_offset`, `lift_offset`, `bank_after_error` (the largest bank in the 1.5 s after a release 3° off), `pull_up` and `drag_from_lift` (how the plane answers a throw faster or slower than its glide, decision D24); `yaw_stability()`, `lopsided()`, `lift_in_use()`, `throw_speeds()`. Units and limits of validity are in the doc comments and in D20, D24 and D25 |
 | `FlightReport` | `class`, `events`, `numbers`, `tip`. The rules of each class are in the doc comment of `FlightClass` and in D20 |
 | `ThrowParams::release()` | The `RigidState` at the moment of release, without a simulation and without checks |
 | `SurfaceLoad` | `force` in newtons and `torque` about the centre of mass in N·m, both in the body frame, and `centre_of_pressure`: the mean point at which the normal forces of the surface act |
-| `FlightModel` | `mass()` in kg, `center_of_mass()` in the plane frame of the geometry, `inertia()` about the centre of mass in kg·m², `added_mass()` per unit of air density |
+| `FlightModel` | `mass()` in kg, `center_of_mass()` in the plane frame of the geometry, `inertia()` about the centre of mass in kg·m², `added_mass()` per unit of air density, `strips_per_load()` (what one evaluation of the air force costs), `polar()` (lift, drag and centre of pressure over the angle of attack, with the share of each cause) |
 
 The flight ends when a corner of the plane touches the floor, a wall or the ceiling. Sliding and bouncing are not simulated. After the landing, `step` changes nothing. A `CheckedFlight` also ends when the plane folds up; what the folded paper does after that is not simulated.
 
@@ -339,15 +339,16 @@ cargo test -p paper-flight --test handling -- --nocapture corpus   # prints the 
 | Yaw and roll | `tests/lateral.rs` | Where a dart lands beside the centre line, how sideslip and bank decay or grow with and without fins and dihedral |
 | Robustness | `tests/robustness.rs` | Eleven hand-built planes, random planes and the folded planes of the corpus with wild throws: finite numbers, no gain of energy, no side force on a symmetric plane, forces that change continuously with the flow direction, and the speed of the simulation |
 | Folded planes | `tests/corpus_flights.rs` | Every plane of the fold program corpus (`crates/paper-fold/presets/`, `crates/paper-fold/tests/corpus/`) at 5, 10 and 15 m/s, released cleanly and 3° off in yaw and roll: finite numbers, no plane comes down more slowly than paper can, a plane that tumbles does not glide far, the preset planes fly nose first and land near the line of the throw; and the classic dart thrown at 9 m/s lands after 8 to 13 m. Flights that break a rule today are listed in the test as known failures; the test fails for a new one and for a listed one that passes again |
-| Handling values | `tests/handling.rs` | Values with known answers: the neutral point of a rectangular wing lies near its quarter chord wherever the weight is; the plate of Li et al. balances only with weight in front; a plane released in the glide that `Handling` gives stays in it; the stall speed grows with the root of the weight; a sideslip grows or dies down as the sign of the sideslip stiffness says; a plane with unequal sides is lopsided; a level throw at the edges of the speed range glides and one far above it rears up; every corpus plane gets consistent values |
+| Handling values | `tests/handling.rs` | Values with known answers: the neutral point of a rectangular wing lies near its quarter chord wherever the weight is; the plate of Li et al. balances only with weight in front; a plane released in the glide that `Handling` gives stays in it; the stall speed grows with the root of the weight; a sideslip grows or dies down as the sign of the sideslip stiffness says; a plane with unequal sides is lopsided; a level throw at the edges of the speed range glides and one far above it rears up; every corpus plane gets consistent values. Over the presets: the path swings by 30° at the ends of the speed range; a throw at a speed the plane takes glides and gets no tip, a slower one gets the tip to throw faster; where a small error of the release is said to die down, a release 3° off does not roll the plane off at any speed it takes |
+| Trim of the presets | `tests/trim.rs` | A tool more than a test (`cargo test --release -p paper-flight --test trim -- --ignored --nocapture sweep`): bends the trailing edge of each preset up and down and prints balance, glide, speeds and flights for every setting, the polar of each plane with the share of each cause, and the flights that come closest to the sources. One test runs by default: the bend it makes is mirror-symmetric and moves the trim |
 | Rules of the report | `tests/report_rules.rs` | Made-up flights, one per class and one on each side of every bound; the tips; and two property tests: class, tip and events do not change when the flight is recorded two and ten times as coarsely, and every flight has a report |
 | Reports of the corpus | `tests/report.rs` | Every corpus plane at 5, 10 and 15 m/s, clean and 3° off, stiff and with the stiffness check: the table of classes and tips (read by a person, summary in D20), the class does not change with the sampling, the tip fits the plane, the events are in order, and the stiffness check ends no flight of a preset that is thrown within its speeds |
-| Folded up | `tests/fold_up.rs` | A plane that holds flies exactly as a stiff one; a load shorter than `FOLD_TIME` strains the plane and does not end the flight; a preset thrown three times too fast folds up after `FOLD_TIME`; an ended flight stays as it is |
+| Folded up | `tests/fold_up.rs` | A plane that holds flies exactly as a stiff one; a load shorter than `FOLD_TIME` strains the plane and does not end the flight; a throw of 8 m/s strains no preset; a preset thrown far too fast folds up `FOLD_TIME` after the overload began; an ended flight stays as it is |
 | Examples | this README | Compiled and run as doc tests |
 
 `tests/common/mod.rs` builds the test planes from flat parts: darts with and without fins and dihedral, gliders with winglets, a canard, a plane with a tail, a keel that gapes open. The random planes come from `proptest`; set `PROPTEST_CASES=3000` for a long run.
 
-The speed test prints how much faster than real time the dart flies. An optimised build must reach 40 times; a debug build is only checked against 0.5 times. The workspace optimises this crate, `paper-geom` and `glam` in debug builds too (`Cargo.toml`), because the flight tests would otherwise take minutes; the debug checks of the standard library and overflow checks stay on.
+No test depends on how fast the machine runs. `tests/robustness.rs` bounds what a second of flight costs by a count: at most a million strip loads (`FlightModel::strips_per_load()` times four evaluations per step times 2000 steps). The planes of the corpus cost 208 000 to 912 000. One ignored test measures the time itself: the dart flies 46 times faster than real time on one core of a desktop machine, which is 42 ns per strip load (`cargo test --release -p paper-flight --test robustness -- --ignored --nocapture real_time`). The workspace optimises this crate, `paper-geom` and `glam` in debug builds too (`Cargo.toml`), because the flight tests would otherwise take minutes; the debug checks of the standard library and overflow checks stay on.
 
 ## Stiffness check
 

@@ -15,7 +15,7 @@
 // plane then has the measurements Fold'N Fly lists for Letter within 3 mm,
 // a span of 132.5 mm (13 cm), a length of 153.4 mm (15.6 cm) and 132.3 cm²
 // of wing (132.3 cm²). The dihedral of the shape is our choice, and so is the
-// bend of the rear corners, see there.
+// size of the bend of the rear edges, see there.
 //
 // Paper coordinates in metres: x along the 215.9 mm width, y along the
 // 279.4 mm height. The nose is the top centre (0.10795, 0.2794). After the
@@ -118,30 +118,33 @@
             (step: 9, angle: 85.0),
             (step: 10, angle: 85.0),
         ],
-        // Both rear corners of the wings are bent up by 4°, each a triangle
-        // of 40 mm along the trailing edge and 15 mm along the wing tip, as
-        // on the classic dart. The page of the plane gives no trim; Fold'N
-        // Fly's trim page does ("If your airplane always heads for the
-        // floor, you can bend the elevators up a bit",
-        // https://www.foldnfly.com/lounge/steer-aim.php) and no angle. 4° is
-        // our choice: the smallest bend in steps of 2° after which the
-        // flight model (December 2026) finds the plane balanced and asks for
-        // no more bend. Without it the plane is nose-heavy and glides at
-        // 14.8 m/s, 67° below the horizon; with 2° at 10.8 m/s, 36° below;
-        // with 4° at 9.0 m/s, 28° below, and it loops when thrown faster
-        // than 16.5 m/s. On the packet the keel lies between the two wings,
-        // so the corner of the left half is flap 2 and bends as a mountain.
+        // The rear edge of each wing is bent up by 8°: the triangle behind
+        // the line from the rear end of the wing fold to the point 20 mm
+        // ahead of the rear corner of the wing tip. The edge rises by 3 mm
+        // at the tip and by nothing at the fold. The page of the plane gives
+        // no trim. Blackburn does for planes of this kind: "Most 'square'
+        // paper airplanes have plenty of weight in the nose, and require
+        // some up elevator", and a paper plane gets it "by bending the back
+        // edge of the wing up to fly slower"
+        // (http://www.paperplane.org/paero.htm, archived 2013-01-03). No
+        // source gives an angle or a width. Both are our choice: the plane
+        // then glides at the speed of an easy throw and stays up as long as
+        // Fold'N Fly measured (7.4 m in 2.4 s, "thrown by a 10yr old"). The
+        // numbers of the flight model are in
+        // docs/flight/README.md, "The trim of the presets".
+        // On the packet the keel lies between the two wings, so the left
+        // half is flap 2 and bends as a mountain.
         bends: [
             (
-                line: Through(((0.04, 0.0)), ((0.0, 0.015))),
+                line: Through(((0.06395, 0.0)), ((0.0, 0.02))),
                 direction: Mountain,
-                angle: 4.0,
+                angle: 8.0,
                 flaps: Only([2]),
             ),
             (
-                line: Through(((0.1759, 0.0)), ((0.2159, 0.015))),
+                line: Through(((0.15195, 0.0)), ((0.2159, 0.02))),
                 direction: Valley,
-                angle: 4.0,
+                angle: 8.0,
                 flaps: Only([0]),
             ),
         ],

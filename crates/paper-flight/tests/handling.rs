@@ -8,7 +8,7 @@ mod common;
 use common::{attitude, corpus_planes, dart_with, glider_with, mirrored, open_air, part, plane, plane_with_tail};
 use paper_flight::{
     AeroParams, BalanceVerdict, Environment, FlightClass, FlightModel, FlightReport, Handling, Simulation, ThrowParams,
-    YawStability, simulate,
+    Tip, Trajectory, YawStability, simulate,
 };
 use paper_fold::PlaneGeometry;
 use paper_fold::fixtures::{dart, weighted_plate};
@@ -91,6 +91,14 @@ fn every_corpus_plane_has_usable_handling_values() {
                 s.slowest, s.fastest, s.loops_above
             )),
         );
+        println!(
+            "{:<32} banks by {:.0}° after a release 3° off: {:?}; pull-up {}, drag from lift {}",
+            "",
+            handling.bank_after_error.degrees(),
+            handling.yaw_stability(),
+            number(trim.map(|_| handling.pull_up), 2),
+            number(trim.map(|_| handling.drag_from_lift), 2),
+        );
 
         let name = &plane.name;
         assert!(balance.tail < balance.center_of_mass && balance.center_of_mass < balance.nose, "{name}");
@@ -101,16 +109,22 @@ fn every_corpus_plane_has_usable_handling_values() {
         assert!(handling.lift_in_use().is_none_or(|share| share > 0.0 && share < 1.0 + 1e-6), "{name}");
         match (balance.verdict(), trim, glide) {
             (BalanceVerdict::TailHeavy, None, _) => assert!(speeds.is_none(), "{name}"),
-            (BalanceVerdict::NoseHeavy, Some(_), glide) => {
-                assert!(speeds.is_none() && glide.is_none_or(|glide| glide.ratio() < 1.0), "{name}");
+            (BalanceVerdict::NoseHeavy, Some(_), _) => {
+                assert!(speeds.is_none(), "{name}");
             }
             (BalanceVerdict::Balanced, Some(trim), Some(glide)) => {
                 let stall = balance.stall_angle.expect("a plane that glides has lift");
                 assert!(trim.angle_of_attack.radians() <= stall.radians() + 1e-9, "{name}");
-                assert!(glide.ratio() >= 1.0 && glide.sink() > 0.0, "{name}");
-                let speeds = speeds.expect("a balanced plane takes some speeds");
-                assert!(speeds.slowest < glide.level_speed() && glide.level_speed() < speeds.fastest, "{name}");
-                assert!(speeds.fastest < speeds.loops_above && speeds.contains(glide.level_speed()), "{name}");
+                // The glide of a balanced plane is flatter than 30°, and it
+                // gives way to a pull-up by some share between none and all.
+                assert!(glide.descent.degrees() < 30.0 && glide.sink() > 0.0, "{name}");
+                assert!(handling.pull_up > 0.0 && handling.pull_up <= 1.0, "{name}: {}", handling.pull_up);
+                // A balanced plane may take no speed: see `throw_speeds`.
+                if let Some(speeds) = speeds {
+                    assert!(speeds.slowest < glide.level_speed() && glide.level_speed() < speeds.fastest, "{name}");
+                    assert!(speeds.fastest < speeds.loops_above && speeds.contains(glide.level_speed()), "{name}");
+                    assert!(speeds.loops_above <= 8.0 * glide.level_speed() + 1e-9, "{name}");
+                }
                 // Where the extra lift acts at the trim lies behind the
                 // centre of mass, or the plane would not balance there.
                 assert!(trim.neutral_point.is_some_and(|point| point < balance.center_of_mass), "{name}");
@@ -278,4 +292,160 @@ fn a_level_throw_inside_the_speed_range_glides_and_one_far_above_it_rears_up() {
     assert!(steepest_climb > 45.0, "{steepest_climb}°");
     assert_ne!(report.class, FlightClass::Glide);
     assert!(matches!(report.tip, Some(paper_flight::Tip::ThrowSlower { below: Some(_) })), "{:?}", report.tip);
+}
+
+/// The preset planes with their handling values.
+fn presets() -> Vec<(String, FlightModel, Handling)> {
+    let presets = corpus_planes().into_iter().filter(|plane| plane.preset);
+    presets
+        .map(|plane| {
+            let model = FlightModel::new(&plane.geometry).expect("the presets fly");
+            let handling = model.handling(&Environment::default(), &AeroParams::default());
+            (plane.name, model, handling)
+        })
+        .collect()
+}
+
+/// A level throw with the plane at its trim angle, as the speed range of
+/// the handling values assumes it.
+fn level_throw(handling: &Handling, speed: f64) -> ThrowParams {
+    let trim = handling.balance.trim.expect("the plane balances");
+    ThrowParams { speed, elevation: Angle::ZERO, pitch_offset: trim.angle_of_attack, ..ThrowParams::default() }
+}
+
+/// The steepest climb and the steepest descent of a flight, degrees.
+fn swing(trajectory: &Trajectory) -> (f64, f64) {
+    let paths = trajectory.samples.iter().map(|state| (state.velocity.y / state.velocity.length()).asin().to_degrees());
+    paths.fold((0.0, 0.0), |(up, down): (f64, f64), path| (up.max(path), down.max(-path)))
+}
+
+/// The speed range promises what the flight does (D24). In open air and
+/// from high up, where no floor cuts the swing short: at both ends of the
+/// range the path stays within the 30° of a gentle throw, give or take the
+/// 5° by which the point of the range may miss the flight, and well outside
+/// the range it does not. A balanced plane that takes no speed dips by more
+/// than a gentle throw allows even from its level speed.
+#[test]
+fn the_path_of_a_preset_swings_by_30_degrees_at_the_ends_of_its_speed_range() {
+    let flown = |model: &FlightModel, handling: &Handling, speed: f64| {
+        let throw = ThrowParams { release_height: 500.0, ..level_throw(handling, speed) };
+        let level = handling.balance.trim.and_then(|trim| trim.glide).expect("it glides").level_speed();
+        // One and a half swings of the phugoid.
+        let time = 1.5 * std::f64::consts::PI * 2f64.sqrt() * level / 9.80665;
+        swing(&simulate(model.clone(), throw, open_air(), AeroParams::default(), time).expect("a valid throw"))
+    };
+    let mut with_speeds = 0;
+    for (name, model, handling) in presets() {
+        let Some(glide) = handling.balance.trim.and_then(|trim| trim.glide) else { continue };
+        let Some(speeds) = handling.throw_speeds() else {
+            if handling.balance.verdict() == BalanceVerdict::Balanced {
+                let (_, down) = flown(&model, &handling, glide.level_speed());
+                assert!(down > 28.0, "{name} takes no speed, but dips by only {down:.0}° from its level speed");
+            }
+            continue;
+        };
+        with_speeds += 1;
+        for speed in [speeds.slowest, speeds.fastest] {
+            let (up, down) = flown(&model, &handling, speed);
+            assert!(up < 35.0 && down < 35.0, "{name} at {speed:.1} m/s: climbs {up:.0}°, dips {down:.0}°");
+        }
+        let (_, dip) = flown(&model, &handling, 0.8 * speeds.slowest);
+        assert!(dip > 30.0, "{name} at 0.8 of its slowest speed dips by only {dip:.0}°");
+        let (up, down) = flown(&model, &handling, 1.25 * speeds.fastest);
+        assert!(up.max(down) > 30.0, "{name} at 1.25 of its fastest speed: climbs {up:.0}°, dips {down:.0}°");
+        let (up, _) = flown(&model, &handling, 1.15 * speeds.loops_above);
+        assert!(up > 60.0, "{name} above its looping speed climbs by only {up:.0}°");
+    }
+    assert!(with_speeds >= 5, "only {with_speeds} presets take a speed");
+}
+
+/// The same in the hall, where the player throws: thrown level at a speed
+/// the plane takes, a preset glides and gets no tip. Thrown too slowly it
+/// is told to throw faster, whether it then dives into the floor, stalls
+/// as it falls or finds its glide. Thrown above its looping speed it does
+/// not glide.
+#[test]
+fn a_preset_thrown_at_a_speed_it_takes_glides_and_gets_no_tip() {
+    let report = |model: &FlightModel, handling: &Handling, speed: f64, environment: Environment| {
+        let trajectory =
+            simulate(model.clone(), level_throw(handling, speed), environment, AeroParams::default(), 15.0).unwrap();
+        FlightReport::new(&trajectory, handling, &AeroParams::default()).expect("a flight has its release")
+    };
+    for (name, model, handling) in presets() {
+        let Some(speeds) = handling.throw_speeds() else { continue };
+        let level = handling.balance.trim.and_then(|trim| trim.glide).expect("it glides").level_speed();
+        for speed in [speeds.slowest, level, speeds.fastest] {
+            let report = report(&model, &handling, speed, Environment::default());
+            assert_eq!((report.class, report.tip), (FlightClass::Glide, None), "{name} at {speed:.1} m/s");
+        }
+        let slow = report(&model, &handling, 0.8 * speeds.slowest, Environment::default());
+        assert_eq!(slow.tip, Some(Tip::ThrowFaster { above: speeds.slowest }), "{name}");
+        let fast = report(&model, &handling, 1.15 * speeds.loops_above, open_air());
+        assert!(!matches!(fast.class, FlightClass::Glide | FlightClass::Dive), "{name}: {:?}", fast.class);
+        assert!(matches!(fast.tip, Some(Tip::ThrowSlower { .. } | Tip::AddFinAtTail)), "{name}: {:?}", fast.tip);
+    }
+}
+
+/// Handling may say that a small error of the release dies down only for a
+/// plane that a release 3° off does not roll off: at no speed the plane
+/// takes, and a plane without such speeds at its glide speed.
+#[test]
+fn a_preset_whose_release_error_dies_down_keeps_its_wings_near_level_at_the_speeds_it_takes() {
+    let mut restoring = Vec::new();
+    for (name, model, handling) in presets() {
+        if handling.yaw_stability() != YawStability::Restoring {
+            continue;
+        }
+        let glide = handling.balance.trim.and_then(|trim| trim.glide).expect("the presets glide");
+        let speeds = match handling.throw_speeds() {
+            Some(speeds) => vec![speeds.slowest, glide.level_speed(), speeds.fastest],
+            None => vec![glide.speed],
+        };
+        for speed in speeds {
+            let off = Angle::from_degrees(3.0);
+            let throw = ThrowParams { yaw_offset: off, bank: off, ..level_throw(&handling, speed) };
+            let trajectory =
+                simulate(model.clone(), throw, Environment::default(), AeroParams::default(), 15.0).unwrap();
+            let bank = trajectory.samples.iter().map(|state| attitude(state).2.abs()).fold(0.0, f64::max);
+            let report = FlightReport::new(&trajectory, &handling, &AeroParams::default()).unwrap();
+            assert!(bank < 30.0, "{name} at {speed:.1} m/s banks by {bank:.0}°");
+            let swerved = matches!(report.class, FlightClass::RolledOver { .. } | FlightClass::TurnedAway { .. });
+            assert!(!swerved, "{name} at {speed:.1} m/s: {:?}", report.class);
+        }
+        restoring.push(name);
+    }
+    assert!(restoring.len() >= 3, "only {restoring:?} are restoring");
+}
+
+/// A plane with two equal sides that is thrown without any error flies in
+/// the plane of its throw; nothing in the model pushes it out. Rounding
+/// does: the sides of a folded plane are equal to about 1e-17 m, and a
+/// plane on which a small error grows multiplies that, The Stable by ten
+/// every tenth of a second. So the first half second of a clean throw
+/// shows side motion of the size of rounding, and what comes later in the
+/// flight of such a plane depends on the last digit of a sum (D25: the
+/// game must not throw without an error).
+///
+/// One preset, Suzanne, has sides that differ by more than rounding: its
+/// offsets are about 1e-5 where the others have 1e-13. It leaves the plane
+/// of its throw by a third of a millimetre in the half second.
+#[test]
+fn a_clean_throw_of_a_preset_stays_in_its_plane_to_rounding_for_half_a_second() {
+    let mut equal_sided = 0;
+    for (name, model, handling) in presets() {
+        let throw = ThrowParams { speed: 15.0, elevation: Angle::from_degrees(10.0), ..ThrowParams::default() };
+        let flight = simulate(model, throw, open_air(), AeroParams::default(), 0.5).expect("a valid throw");
+        let beside = flight.samples.iter().map(|state| state.position.z.abs()).fold(0.0, f64::max);
+        let bank = flight.samples.iter().map(|state| attitude(state).2.abs()).fold(0.0, f64::max);
+        let offset = [handling.roll_offset, handling.yaw_offset, handling.lift_offset].map(f64::abs);
+        let offset = offset.into_iter().fold(0.0, f64::max);
+        eprintln!("{name}: largest offset {offset:.1e}, {beside:.1e} m beside, banked by {bank:.1e}°");
+        if offset < 1e-9 {
+            equal_sided += 1;
+            assert!(beside < 1e-9 && bank < 1e-6, "{name}: {beside:e} m beside, banked by {bank:e}°");
+        } else {
+            assert!(!handling.lopsided() && beside < 1e-3 && bank < 0.1, "{name}: {beside:e} m, {bank:e}°");
+        }
+    }
+    assert!(equal_sided >= 7, "only {equal_sided} presets have sides that are equal to rounding");
 }

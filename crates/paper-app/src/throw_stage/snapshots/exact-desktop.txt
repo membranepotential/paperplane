@@ -7,8 +7,8 @@ control app-menu at 1149.8 8.0 118.2x32.0
 control throw-exact at 20.0 95.0 121.3x32.0
 control throw at 20.0 139.0 248.0x32.0
 control throw-speed at 20.0 235.0 248.0x32.0
-control speed-range at 50.7 275.0 40.6x8.0
-control speed-loops at 113.0 275.0 1.0x8.0
+control speed-range at 51.6 275.0 54.7x8.0
+control speed-loops at 226.0 275.0 1.0x8.0
 control throw-angle at 20.0 371.0 248.0x32.0
 control throw-direction at 20.0 451.0 248.0x32.0
 control throw-tilt at 20.0 531.0 248.0x32.0
@@ -29,7 +29,7 @@ text "Exact values" at 20.0 103.0 size 13 Proportional colour #1f2a2eff
 text "Throw" at 124.8 147.0 size 13 Proportional colour #edf1e7ff
 text "Speed" at 20.0 203.0 size 13 Proportional colour #5e6a6bff
 text "6.0 m/s" at 268.0 203.0 size 13 Proportional colour #1f2a2eff
-text "Yellow: it glides when thrown at 5.0 to 10.9 m/s. Above 14.1 m/s it loops." at 20.0 291.0 size 13 Proportional colour #5e6a6bff
+text "Yellow: it glides when thrown at 5.2 to 13.1 m/s. Above 30.4 m/s it loops." at 20.0 291.0 size 13 Proportional colour #5e6a6bff
 text "Angle" at 20.0 339.0 size 13 Proportional colour #5e6a6bff
 text "10°" at 268.0 339.0 size 13 Proportional colour #1f2a2eff
 text "Direction" at 20.0 419.0 size 13 Proportional colour #5e6a6bff

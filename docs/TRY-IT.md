@@ -59,8 +59,8 @@ Work on these is running or planned; see [STATUS.md](../STATUS.md).
 
 | Area | What |
 |---|---|
-| Flight | The presets fly too fast and too short: a toss ends after about one second, real ones float for two to four. The cause is under examination (trim of the presets, lift and drag of the model). |
-| Flight | The Stable, The Basic, Front Four and the Heavy-Nosed Plane roll over or turn away when released a few degrees crooked. |
+| Flight | Flights are still shorter than real ones: a firm throw lasts 2 to 3.4 s, and planes come down on a path of 14° to 19° where good paper gliders reach about 11°. The classic dart is called nose-heavy and "dives" at every throw; bending its trailing edge up in the Shape step helps, as the tip says. |
+| Flight | The Stable, The Basic and the Heavy-Nosed Plane roll over or turn away when released a few degrees crooked. Record throws (Suzanne's 69 m) are out of reach: they need the paper to flex. |
 | Fold screen | Only the classic dart and The Basic can be folded completely by hand. The other six need a point at a measure ("20 mm from the edge") or a single flap inside a stack, which the screen cannot do yet. No step that turns the paper over. An earlier step's line cannot be changed, only deleted. Nothing can be saved yet. |
 | Fold screen | A plane folded by hand can end on its side in the Shape step if "Keel" is opened before "Wing angle". A fold made at an earlier step can leave bent corners that no longer fit; "Remove this bend" cures it. "Layers at the thickest place" is too high on five planes. |
 | Fold screen | The mirror line shows in the crease pattern only, not on the paper. On a phone the tool row runs off the right edge when a fold waits for "Fold", and hints say "click". |

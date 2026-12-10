@@ -8,7 +8,7 @@ The foundation is built (milestone M0). Folding, flight and rendering are next, 
 
 | Document | Read it for |
 |---|---|
-| [Design decisions](#design-decisions) | The decision records D1 to D22, each kept with the topic it shapes. A change that departs from a decision updates the decision in the same commit, with reasons. |
+| [Design decisions](#design-decisions) | The decision records D1 to D26, each kept with the topic it shapes. A change that departs from a decision updates the decision in the same commit, with reasons. |
 | [architecture/](architecture/README.md) | Language, renderer, crates, data flow, conventions, tests, web build. |
 | [folding/](folding/README.md) | The plane model: fold steps, rules, layers, thickness, creases, preset planes. |
 | [flight/](flight/README.md) | The physics: mass, air forces, integration, validation. |
@@ -62,6 +62,10 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D20](flight/README.md#d20-a-flight-report-from-the-trajectory-and-the-model) | A flight report from the trajectory and the model | [flight/](flight/README.md) |
 | [D21](flight/README.md#d21-folded-up-in-the-air) | Folded up in the air | [flight/](flight/README.md) |
 | [D22](flight/README.md#d22-paper-that-goes-on-across-a-line-is-one-surface) | Paper that goes on across a line is one surface | [flight/](flight/README.md) |
+| [D23](flight/README.md#d23-on-a-narrow-surface-the-centre-of-pressure-moves-back-later) | On a narrow surface the centre of pressure moves back later | [flight/](flight/README.md) |
+| [D24](flight/README.md#d24-the-speeds-a-plane-takes-from-the-phugoid-with-drag) | The speeds a plane takes, from the phugoid with drag | [flight/](flight/README.md) |
+| [D25](flight/README.md#d25-what-a-small-error-of-the-release-does) | What a small error of the release does | [flight/](flight/README.md) |
+| [D26](flight/README.md#d26-the-report-names-the-cause) | The report names the cause | [flight/](flight/README.md) |
 
 ## Topics
 

@@ -277,7 +277,12 @@ fn the_tip_of_a_corpus_flight_fits_its_plane() {
                             | FlightClass::StallAndRecovery
                             | FlightClass::StallAndDrop
                     );
-                    assert!(pitched || handling.balance.verdict() == BalanceVerdict::TailHeavy, "{at}");
+                    // Or the plane dived, and it is balanced but takes
+                    // no speed gently.
+                    let swings = report.class == FlightClass::Dive
+                        && handling.balance.verdict() == BalanceVerdict::Balanced
+                        && handling.throw_speeds().is_none();
+                    assert!(pitched || swings || handling.balance.verdict() == BalanceVerdict::TailHeavy, "{at}");
                 }
                 Some(Tip::AddFinAtTail) => assert_eq!(handling.yaw_stability(), YawStability::Diverging, "{at}"),
                 Some(Tip::EvenOutTheSides) => assert!(handling.lopsided(), "{at}"),
@@ -310,13 +315,17 @@ fn the_stiffness_check_ends_no_flight_of_a_preset_that_is_thrown_within_its_spee
     for flight in flights().iter().filter(|flight| flight.preset) {
         let Some(checked) = &flight.checked else { continue };
         let FlightClass::FoldedUp { .. } = checked.class else { continue };
+        // A plane that takes no speed gently is carried at its level speed
+        // all the same; it must not fold up there.
+        let glide = flight.handling.balance.trim.and_then(|trim| trim.glide);
         let fastest = flight.handling.throw_speeds().map(|speeds| speeds.fastest);
+        let limit = fastest.or(glide.map(|glide| glide.level_speed()));
         assert!(
-            fastest.is_some_and(|fastest| flight.speed > fastest),
-            "{} folds up, but the plane takes up to {fastest:?} m/s",
+            limit.is_some_and(|limit| flight.speed > limit),
+            "{} folds up, but the plane takes up to {limit:?} m/s",
             flight.throw()
         );
-        assert!(matches!(checked.tip, Some(Tip::ThrowSlower { below: Some(_) })), "{}", flight.throw());
+        assert_eq!(checked.tip, Some(Tip::ThrowSlower { below: fastest }), "{}", flight.throw());
     }
     let folded =
         |flight: &&Flight| flight.checked.as_ref().is_some_and(|c| matches!(c.class, FlightClass::FoldedUp { .. }));

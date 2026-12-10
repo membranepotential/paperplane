@@ -168,7 +168,39 @@ fn the_air_force_changes_continuously_with_the_direction_of_the_flow() {
     }
 }
 
+/// A second of flight may cost at most this many strip loads
+/// ([`FlightModel::strips_per_load`]).
+///
+/// The count stands in for the time, which a test cannot measure without
+/// depending on what else the machine does. Measured 2026-12-10 on one core
+/// of a desktop machine with an optimised build (the ignored test below):
+/// the dart costs 520 000 strip loads per second of flight and flies 46
+/// times faster than real time, which is 42 ns per strip load. The planes
+/// of the corpus cost 208 000 (a sheet folded like an accordion) to 912 000
+/// (`front_four`). A million strip loads take 42 ms at that rate, so the
+/// bound keeps every plane more than 20 times faster than real time there.
+const STRIP_LOADS_PER_SECOND: f64 = 1e6;
+
 #[test]
+fn a_second_of_flight_costs_a_bounded_number_of_strip_loads() {
+    let per_second = |plane: &PlaneGeometry| {
+        let model = FlightModel::new(plane).expect("the plane flies");
+        4.0 * model.strips_per_load() as f64 / PHYSICS_DT
+    };
+    let dart = per_second(&dart());
+    eprintln!("dart: {dart:.0} strip loads per second of flight");
+    assert!(dart > 0.0 && dart <= STRIP_LOADS_PER_SECOND, "{dart}");
+    for plane in corpus_planes() {
+        let cost = per_second(&plane.geometry);
+        eprintln!("{}: {cost:.0} strip loads per second of flight", plane.name);
+        assert!(cost <= STRIP_LOADS_PER_SECOND, "{}: {cost}", plane.name);
+    }
+}
+
+/// The time itself, for a look at a quiet machine:
+/// `cargo test --release -p paper-flight --test robustness -- --ignored --nocapture real_time`.
+#[test]
+#[ignore = "measures wall-clock time, which depends on the load of the machine"]
 fn the_dart_flies_much_faster_than_real_time() {
     let model = FlightModel::new(&dart()).unwrap();
     let throw = ThrowParams { speed: 35.0, elevation: Angle::from_degrees(10.0), ..high_throw(35.0, 5.0, 0.0, 0.0) };
@@ -183,12 +215,14 @@ fn the_dart_flies_much_faster_than_real_time() {
             flight_time / started.elapsed().as_secs_f64()
         })
         .fold(0.0, f64::max);
-    eprintln!("dart, {flight_time} s of flight: {ratio:.0} times faster than real time");
+    let loads = flight_time * 4.0 * model.strips_per_load() as f64 / PHYSICS_DT;
+    eprintln!(
+        "dart, {flight_time} s of flight: {ratio:.0} times faster than real time, at most {:.0} ns per strip load",
+        1e9 * flight_time / ratio / loads
+    );
     // The target of 40 holds for an optimised build on one core of a desktop
-    // machine. A debug build is checked against a loose bound only, so that
-    // the test does not depend on the machine.
-    let required = if cfg!(debug_assertions) { 0.5 } else { 40.0 };
-    assert!(ratio > required);
+    // machine.
+    assert!(cfg!(debug_assertions) || ratio > 40.0);
 }
 
 /// A flat sheet of the given size in the plane `y = 0`, cut along the

@@ -72,7 +72,34 @@
             (step: 4, angle: 85.0),
             (step: 5, angle: 85.0),
         ],
-        bends: [],
+        // The rear edge of each wing is bent down by 6°: the triangle
+        // behind the line from the rear end of the wing fold to the point
+        // 40 mm ahead of the rear corner of the wing tip. The edge sinks by
+        // 4 mm at the tip. Fold'N Fly's page of The Basic gives this trim:
+        // "If it tends to fly sharply upwards, stall, and then drop straight
+        // down, try bending the back of the wings down just a little bit"
+        // (https://www.foldnfly.com/0.html). As folded, the flight model
+        // finds the plane as the page describes it: it balances near its
+        // stall, climbs out of a toss and drops. Angle and width are our
+        // choice: the smallest bend in steps of 2° with which a toss at
+        // 5 m/s glides to the floor. The numbers are in
+        // docs/flight/README.md, "The trim of the presets".
+        // On the packet the left half is flap 0; a bend down is a mountain
+        // there.
+        bends: [
+            (
+                line: Through(((0.053975, 0.0)), ((0.0, 0.04))),
+                direction: Mountain,
+                angle: 6.0,
+                flaps: Only([0]),
+            ),
+            (
+                line: Through(((0.161925, 0.0)), ((0.2159, 0.04))),
+                direction: Valley,
+                angle: 6.0,
+                flaps: Only([2]),
+            ),
+        ],
         // The axis runs along the wing fold of the right half toward the
         // nose. The keel lies left of it on the packet and hangs below the
         // wings, so up points to the right.
