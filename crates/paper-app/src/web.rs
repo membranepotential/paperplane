@@ -352,9 +352,15 @@ fn throw_told(core: &Core) -> JsValue {
         set(&entry, "seconds", flight.seconds.into());
         set(&entry, "sentence", flight.sentence.as_str().into());
         set(&entry, "speed", flight.speed.into());
+        set(&entry, "bent", flight.bent.map_or(JsValue::NULL, JsValue::from));
         entry.into()
     });
     set(&entry, "flight", flight);
+    let paper = told.paper.map(|paper| match paper {
+        crate::throw_stage::settings::Paper::Stiff => "stiff",
+        crate::throw_stage::settings::Paper::Bending => "bending",
+    });
+    set(&entry, "paper", paper.map_or(JsValue::NULL, JsValue::from));
     set(&entry, "series", told.series.map_or(JsValue::NULL, |landed| (landed as f64).into()));
     entry.into()
 }

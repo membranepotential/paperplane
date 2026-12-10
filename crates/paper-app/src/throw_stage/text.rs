@@ -13,7 +13,8 @@ use paper_flight::{
 use paper_geom::Angle;
 
 use super::ThrowTab;
-use super::settings::{Gauge, Strength, ThrowSettings};
+use super::flight::Unbendable;
+use super::settings::{Gauge, Paper, Strength, ThrowSettings};
 use crate::ui::number::shown_number;
 use crate::ui::widgets::Unit;
 
@@ -368,6 +369,45 @@ pub fn thrown(thrown: &ThrowSettings) -> String {
 /// The throw that the throws of a series repeat with small changes.
 pub fn series_of(base: &ThrowSettings) -> String {
     format!("Each close to {}.", described(base))
+}
+
+// The switch "Paper bends" (D73).
+pub const PAPER_BENDS: &str = "Paper bends";
+pub const PAPER_BENDS_NOTE: &str = "The wings give way under the air. Thrown too hard, the plane folds up.";
+/// While the bending of the plane is worked out (`Readiness::Waiting`).
+pub const PREPARING_BENDING: &str = "One moment: working out how this paper bends.";
+/// The flight panel's readout of the largest turn of a part so far.
+pub const BENT: &str = "Bent up to";
+
+/// Why a plane flies stiff with "Paper bends" on.
+pub fn cannot_bend(why: Unbendable) -> &'static str {
+    match why {
+        Unbendable::NoStiffness | Unbendable::Model(_) => {
+            "How this plane bends cannot be worked out, so it flies stiff."
+        }
+    }
+}
+
+/// How the paper of a flight behaved, on its card: `most` is the largest
+/// turn of a part against its fold line, `None` for stiff paper.
+pub fn paper_of(most: Option<Angle>) -> String {
+    match most {
+        None => "Stiff paper.".to_owned(),
+        Some(most) => format!("Bending paper: a part bent up to {} at its fold.", Unit::Degrees.format(most.degrees())),
+    }
+}
+
+/// How the paper of a series behaved, on its card, and how many of its
+/// `of` throws folded up.
+pub fn paper_of_series(paper: Paper, folded: usize, of: usize) -> String {
+    let paper = match paper {
+        Paper::Stiff => "Stiff paper.",
+        Paper::Bending => "Bending paper.",
+    };
+    match folded {
+        0 => format!("{paper} None folded up."),
+        folded => format!("{paper} {folded} of {of} folded up."),
+    }
 }
 
 // The hint line. The lines for touch fit a phone 320 points wide.

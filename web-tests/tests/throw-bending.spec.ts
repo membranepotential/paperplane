@@ -1,0 +1,111 @@
+/**
+ * The switch "Paper bends" in the browser (D73 in docs/interface/README.md):
+ * on, the bending is worked out and the next throw flies bending paper,
+ * bends, and lands with the bend on the card; off again, "Throw again"
+ * repeats the same throw with stiff paper.
+ *
+ * The browser has no second thread, so the bending is worked out inside a
+ * frame and the bending flight costs the frames it is computed in. The test
+ * measures both from the program's own draw times (`frameTimes`, which hold
+ * the physics of the frame) and writes them into the test's annotations.
+ */
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { open, press, settle, state, type ThrowState } from "./app";
+
+async function thrown(page: Page): Promise<ThrowState> {
+  const told = (await state(page)).throw;
+  expect(told, "the Throw step is open with a plane that flies").toBeTruthy();
+  return told as ThrowState;
+}
+
+/**
+ * The program's draw time of every frame drawn after `act` until `done` is
+ * true, in milliseconds, by frame number. Read often enough that no frame
+ * falls out of the last 30 that `frameTimes` holds.
+ */
+async function drawTimesUntil(
+  page: Page,
+  act: () => Promise<void>,
+  done: () => Promise<boolean>,
+): Promise<Map<number, number>> {
+  const times = new Map<number, number>();
+  const after = (await state(page)).frames;
+  await act();
+  const giveUp = Date.now() + (test.info().timeout * 2) / 3;
+  while (Date.now() < giveUp) {
+    const { frames, frameTimes } = await state(page);
+    frameTimes.forEach((ms, i) => {
+      const frame = frames - (frameTimes.length - 1 - i);
+      if (frame > after) times.set(frame, ms);
+    });
+    if (await done()) return times;
+    await page.waitForTimeout(50);
+  }
+  throw new Error("the throw screen did not get there in two thirds of the test's timeout");
+}
+
+function summary(times: Map<number, number>): string {
+  const all = [...times.values()];
+  const mean = all.reduce((sum, ms) => sum + ms, 0) / Math.max(all.length, 1);
+  return `${all.length} frames, mean ${mean.toFixed(1)} ms, longest ${Math.max(...all).toFixed(1)} ms`;
+}
+
+/** Presses a control without waiting for rest; on a phone it opens the sheet first if the control is in it. */
+async function tapNow(page: Page, name: string, testInfo: TestInfo) {
+  if (!(await state(page)).controls[name] && testInfo.project.use.hasTouch && !(await state(page)).sheetOpen) {
+    await press(page, "sheet-grip", testInfo);
+  }
+  const rect = (await state(page)).controls[name];
+  expect(rect, `control ${name} is on screen`).toBeTruthy();
+  const [x, y] = [rect.x + rect.width / 2, rect.y + rect.height / 2];
+  if (testInfo.project.use.hasTouch) await page.touchscreen.tap(x, y);
+  else await page.mouse.click(x, y);
+}
+
+const landed = (page: Page) => async () => (await thrown(page)).phase === "landed";
+
+test("paper that bends flies bent, and Throw again repeats the throw stiff @software", async ({ page }, testInfo) => {
+  const problems = await open(page);
+  await press(page, "plane-classic_dart", testInfo);
+  await press(page, "gallery-throw", testInfo);
+  await expect.poll(async () => (await state(page)).step).toBe("throw");
+  await settle(page);
+
+  await tapNow(page, "throw-exact", testInfo);
+  await settle(page);
+  // Switching on works the bending out, then the mark "can fold up", in
+  // the frames that follow; then the program sleeps again.
+  const switching = await drawTimesUntil(
+    page,
+    () => tapNow(page, "throw-bends", testInfo),
+    async () => (await state(page)).wakeAfter === null,
+  );
+  await settle(page);
+  testInfo.annotations.push({ type: "switching on", description: summary(switching) });
+
+  const bending = await drawTimesUntil(page, () => tapNow(page, "throw", testInfo), landed(page));
+  const card = await thrown(page);
+  const flown = `${card.flight?.seconds.toFixed(2)} s of flight at ${card.flight?.speed} m/s`;
+  testInfo.annotations.push({ type: "bending flight", description: `${summary(bending)}; ${flown}` });
+  expect(card.paper, "the flight flew bending paper").toBe("bending");
+  expect(card.flight?.bent, "and bent").toBeGreaterThan(0.5);
+  await settle(page);
+
+  // Off again: "Throw again" throws the same values with stiff paper.
+  await tapNow(page, "throw-bends", testInfo);
+  await settle(page);
+  const throwAgain = async () => {
+    await tapNow(page, "throw-again", testInfo);
+    // The card of the last throw goes before the next one lands.
+    await expect.poll(async () => (await thrown(page)).phase).not.toBe("landed");
+  };
+  const stiff = await drawTimesUntil(page, throwAgain, landed(page));
+  const again = await thrown(page);
+  const stiffFlown = `${again.flight?.seconds.toFixed(2)} s of flight`;
+  testInfo.annotations.push({ type: "stiff flight", description: `${summary(stiff)}; ${stiffFlown}` });
+  expect(again.paper, "the repeat flew stiff paper").toBe("stiff");
+  expect(again.flight?.bent ?? null, "which does not bend").toBeNull();
+  expect(again.flight?.speed, "the same speed, error of the arm included").toBe(card.flight?.speed);
+  for (const note of testInfo.annotations) console.log(`${testInfo.project.name}: ${note.type}: ${note.description}`);
+  expect(problems).toEqual([]);
+});

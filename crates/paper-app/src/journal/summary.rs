@@ -152,8 +152,8 @@ fn describe(event: &Event) -> Option<String> {
         Event::PaperChanged { paper } => format!("paper changed: {paper:?}"),
         Event::MirrorChanged { .. } => "mirror line changed".to_owned(),
         Event::ShapeSettled { .. } => "shape set".to_owned(),
-        Event::Thrown { throw, how, settings, file } => format!(
-            "throw {}: {:.2} m/s, {:.1}° up, {:.1}° across, nose {:.1}°, bank {:.1}° ({how:?}); {file}",
+        Event::Thrown { throw, how, settings, paper, file } => format!(
+            "throw {}: {:.2} m/s, {:.1}° up, {:.1}° across, nose {:.1}°, bank {:.1}° ({how:?}, {paper:?} paper); {file}",
             throw.get(),
             settings.speed,
             settings.elevation,
@@ -162,10 +162,11 @@ fn describe(event: &Event) -> Option<String> {
             settings.bank
         ),
         Event::Landed { throw, landing } => format!(
-            "throw {} ended: {:.2} m in {:.2} s; {:?}",
+            "throw {} ended: {:.2} m in {:.2} s{}; {:?}",
             throw.get(),
             landing.distance,
             landing.seconds,
+            landing.bent.map(|bent| format!(", bent up to {bent:.1}°")).unwrap_or_default(),
             landing.sentence
         ),
         Event::SeriesStarted { settings } => format!("series of throws at {:.2} m/s", settings.speed),

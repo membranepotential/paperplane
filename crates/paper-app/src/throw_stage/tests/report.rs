@@ -12,7 +12,7 @@ use crate::headless::Headless;
 use crate::plane::{Origin, Plane};
 use crate::state::App;
 use crate::throw_stage::flight::Flown;
-use crate::throw_stage::settings::{Charge, ReleaseAngles, Strength, ThrowMode, range};
+use crate::throw_stage::settings::{Charge, Paper, ReleaseAngles, Strength, ThrowMode, range};
 use crate::throw_stage::{Aiming, Hand, Phase, text};
 use crate::ui::widgets::Unit;
 
@@ -298,8 +298,8 @@ fn a_plane_without_speeds_says_so_in_words() {
 #[test]
 fn a_throw_too_hard_for_the_plane_says_so_and_states_no_flight() {
     let mut player = desktop_with(paper_fold::Preset::TheStable);
-    let tilt = ReleaseAngles::default().tilt;
-    let folds = player.session().folds_above(tilt).expect("the stiffness check gives the speed");
+    let angles = ReleaseAngles::default();
+    let folds = player.session().folds_above(angles, Paper::Stiff).expect("the stiffness check gives the speed");
     let speeds = player.handling().throw_speeds().expect("The Stable has speeds it glides at");
     assert!(speeds.fastest < folds && folds < Strength::Hard.speed(), "{folds} m/s");
 
@@ -328,7 +328,7 @@ fn a_throw_too_hard_for_the_plane_says_so_and_states_no_flight() {
     let sentence = text::sentence(&class);
     assert!(sentence.contains("too hard"), "plainly: {sentence}");
     assert!(player.app.shows_text(&sentence), "the card says it: {sentence}");
-    let limit = text::may_fold(player.session().folds_above(flown.angles.tilt).expect("as above"));
+    let limit = text::may_fold(player.session().folds_above(flown.angles, Paper::Stiff).expect("as above"));
     assert!(player.tells(&limit), "with the speed above which that happens: {limit}");
     // The flight panel still reads the moment the plane folded up, as a
     // replay does; the card states no result of a flight.
@@ -349,7 +349,7 @@ fn a_throw_too_hard_for_the_plane_says_so_and_states_no_flight() {
     // A plane that holds at every throw of the gauge has no such mark.
     let mut dart = Player::desktop();
     dart.app.advance(FRAME);
-    assert!(dart.session().folds_above(tilt).is_none_or(|folds| folds > Strength::Hard.speed()));
+    assert!(dart.session().folds_above(angles, Paper::Stiff).is_none_or(|folds| folds > Strength::Hard.speed()));
     let aim = dart.in_view(0.5, 0.5);
     dart.press(aim);
     dart.app.advance(1.3);

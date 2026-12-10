@@ -136,6 +136,10 @@ pub enum Event {
         throw: ThrowNumber,
         how: ThrowHow,
         settings: ThrowSettings,
+        /// How the paper behaves in the flight (D73). Journals written
+        /// before the switch "Paper bends" have none: their paper was stiff.
+        #[serde(default)]
+        paper: PaperName,
         /// The kept state: the plane, with the `paper-cli` call that throws it again.
         file: String,
     },
@@ -366,6 +370,36 @@ impl From<crate::throw_stage::settings::ThrowMode> for ThrowModeName {
     }
 }
 
+/// How the paper of a throw behaves: the switch "Paper bends" (D73), as the
+/// flight used it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PaperName {
+    #[default]
+    Stiff,
+    Bending,
+}
+
+impl From<crate::throw_stage::settings::Paper> for PaperName {
+    fn from(paper: crate::throw_stage::settings::Paper) -> PaperName {
+        use crate::throw_stage::settings::Paper;
+        match paper {
+            Paper::Stiff => PaperName::Stiff,
+            Paper::Bending => PaperName::Bending,
+        }
+    }
+}
+
+impl PaperName {
+    /// The option of `paper-cli` that flies the same paper: none for stiff.
+    pub fn cli_option(self) -> &'static str {
+        match self {
+            PaperName::Stiff => "",
+            PaperName::Bending => " --bending",
+        }
+    }
+}
+
 /// A throw as `paper-flight` takes it, in the units of `paper-cli`'s options.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ThrowSettings {
@@ -420,11 +454,21 @@ pub struct Landing {
     pub sentence: String,
     /// The speed really thrown, in m/s.
     pub speed: f64,
+    /// Bending paper: the largest turn of a part against its fold line over
+    /// the flight, in degrees. Absent for stiff paper.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bent: Option<f64>,
 }
 
 impl From<&crate::throw_stage::ToldFlight> for Landing {
     fn from(told: &crate::throw_stage::ToldFlight) -> Landing {
-        Landing { distance: told.distance, seconds: told.seconds, sentence: told.sentence.clone(), speed: told.speed }
+        Landing {
+            distance: told.distance,
+            seconds: told.seconds,
+            sentence: told.sentence.clone(),
+            speed: told.speed,
+            bent: told.bent,
+        }
     }
 }
 

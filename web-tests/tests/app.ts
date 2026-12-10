@@ -10,8 +10,14 @@ export type Rect = { x: number; y: number; width: number; height: number; enable
 /** What the throw screen is doing (`ThrowStage::told`). */
 export type ThrowState = {
   phase: "aiming" | "charging" | "flying" | "landed" | "replay" | "series" | "series-done";
-  /** The flight the result card or the replay is about: what the card says of it, and the speed really thrown. */
-  flight: { distance: number; seconds: number; sentence: string; speed: number } | null;
+  /**
+   * The flight the result card or the replay is about: what the card says of
+   * it, the speed really thrown, and how far a part bent at most in degrees
+   * (`null` for stiff paper).
+   */
+  flight: { distance: number; seconds: number; sentence: string; speed: number; bent: number | null } | null;
+  /** The paper of that flight, or of the throws of a series (the switch "Paper bends", D73). */
+  paper: "stiff" | "bending" | null;
   /** How many throws of "Throw it 20 times" have been made. */
   series: number | null;
 };

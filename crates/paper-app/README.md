@@ -208,6 +208,7 @@ Two moments take long enough to notice. Measured on 2026-12-10 with a release bu
 |---|---|---|---|
 | The gallery's first frame, which folds and shapes every plane | 17 to 53 ms for the first two frames | Firefox 64 to 196 ms, Chromium 120 to 590 ms, Chromium in software 310 to 860 ms. In Chromium 94 to 193 ms of it are the program's frame; the rest is the renderer's first draw. | In the browser the page's "Loading Paperplane…" stays until this frame is on screen. |
 | Working a plane out for flight: the flight model with the handling values (`flight::Airframe::new`), then the stiffness (`Airframe::stiffen`) | The model 5 to 18 ms, the stiffness 29 to 254 ms (the blank sheet the least, the Classic dart the most) | 210 to 380 ms for the frame that does both for the Classic dart, on the four graphics card profiles in two runs | Nothing, if the player looked at the plane first: see below. Otherwise the frame of the click says "One moment: getting the plane ready to fly." (`widgets::busy_note`), the next frame enters the step with the model, and the frame after it works out the stiffness with the hall already on screen. |
+| How the plane bends, with the switch "Paper bends" on (`Airframe::prepare_bending`, D73) | 0.2 to 1.5 s on a thread of its own (load average 34) | One frame of 600 to 970 ms for the Classic dart | Natively the line "One moment: working out how this paper bends." for at least 0.75 s of frames, which keep coming. In the browser the same line, then one frame that blocks. |
 | Entering the Throw step for a plane that is worked out | 0.3 to 3.5 ms for the frame of the click, 1 to 3 ms for the first frame of the step | 5 to 24 ms for the longest frame while the step opens (230 to 510 ms before the plane was worked out ahead) | The step opens in the frame of the click. |
 
 Each of the two pieces is one call into `paper-flight`, which the shell cannot split, and the browser build has no second thread. So the shell does the work when nobody waits for it:
@@ -298,10 +299,10 @@ The program writes down what happens in a session, so that a later reader can fi
 Every event line holds `t` (seconds since the first frame, the program's clock), `frame` and `clock` (the time of day on the player's clock), then the event with its `kind`:
 
 ```text
-{"t":21.6,"frame":1297,"clock":"15:04:01","kind":"thrown","throw":1,"how":"exact","settings":{...},"file":"planes/0004-throw-1.ron"}
+{"t":21.6,"frame":1297,"clock":"15:04:01","kind":"thrown","throw":1,"how":"exact","settings":{...},"paper":"bending","file":"planes/0004-throw-1.ron"}
 ```
 
-`jq 'select(.kind == "landed")' events.jsonl` lists every landing. A throw's kept state names in its header the `paper-cli` call that flies it again.
+`jq 'select(.kind == "landed")' events.jsonl` lists every landing. A throw's kept state names in its header the `paper-cli` call that flies it again, with `--bending` for a throw of bending paper. The `thrown` event names the paper (`"stiff"` or `"bending"`, the switch "Paper bends" of D73; an older journal without it reads as stiff), and the `landing` of a `landed` event holds `bent`, the largest bend of a part in degrees, for bending paper only.
 
 The window shell keeps the core and a `Recorder` side by side and makes every call into the core through the recorder (`window.rs`); `lib.rs` opens the journal at the start (`--journal`, `PAPERPLANE_JOURNAL`, natively on by default; in the browser always, with the input record on `?journal=full`), hands it to the `log` facade and to the panic hook. What only a screen knows, such as the moves of the list "What the line does" or an undo, the screen notes as `journal::Noted` in egui's memory for the frame; the core returns the notes in `FrameOutput::noted`, and the recorder writes them. The menu entry "Session log", a line of the About panel, and a notice in the first session tell the player where the log is and how to switch it off (`core/session_log.rs`, texts in `journal/text.rs`).
 
@@ -516,6 +517,7 @@ Every control registers a stable name and its rectangle each frame. The headless
 | `tool-<name>`, `direction-valley`, `direction-mountain` | The fold tools. |
 | `hinge-<step>` | The slider that opens the fold of a step (counted from 0). |
 | `throw-speed`, `throw-angle`, `throw-tilt`, `throw`, `replay` | The throw screen. |
+| `throw-bends` | The throw screen's switch "Paper bends" (D73). |
 
 ### Browser test interface
 
@@ -540,7 +542,7 @@ Every control registers a stable name and its rectangle each frame. The headless
 | `wakes` | How often the browser has woken the program's event loop. Set at each wake, not after a frame, so that an event loop that spins without drawing shows. |
 | `loseDevice()` | A function the program adds once it runs: destroys the GPU device at once, outside a frame, as a driver reset does. The program then connects anew by itself. |
 | `camera` | `{ eye: [x, y, z], target: [x, y, z] }` of the last frame that showed a step, in metres. |
-| `throw` | What the throw screen is doing (`ThrowStage::told`): `{ phase, flight, series }`. `phase` is `"aiming"`, `"charging"`, `"flying"`, `"landed"`, `"replay"`, `"series"` or `"series-done"`. `flight` is the flight the result card or the replay is about, as the card tells it: `{ distance, seconds, sentence, speed }`, with the speed really thrown; `null` otherwise. `series` is how many throws of "Throw it 20 times" have landed. The whole entry is `null` outside the Throw step. |
+| `throw` | What the throw screen is doing (`ThrowStage::told`): `{ phase, flight, paper, series }`. `phase` is `"aiming"`, `"charging"`, `"flying"`, `"landed"`, `"replay"`, `"series"` or `"series-done"`. `flight` is the flight the result card or the replay is about, as the card tells it: `{ distance, seconds, sentence, speed, bent }`, with the speed really thrown and the largest bend of a part in degrees (`null` for stiff paper); `null` otherwise. `paper` is `"stiff"` or `"bending"`: the paper of that flight, of the flight in the air, or of the throws of a series (the switch "Paper bends", D73); `null` while the player aims. `series` is how many throws of "Throw it 20 times" have landed. The whole entry is `null` outside the Throw step. |
 | `controls` | Test name to `{ x, y, width, height, enabled }` in CSS pixels. |
 | `marks` | The dots of the 3D view as `{ x, y, kind }` in CSS pixels, `kind` being `"landmark"` or `"snap-target"`: the points a fold can start from or snap to. They have no names; a test picks them by their place. |
 | `rect(name)` | One entry of `controls`, or `null`. |

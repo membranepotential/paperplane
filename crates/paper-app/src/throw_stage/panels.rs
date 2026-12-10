@@ -14,12 +14,12 @@
 use std::borrow::Cow;
 
 use egui::{Align2, Rect, Stroke, Ui, Vec2};
-use paper_flight::{AeroParams, FlightClass, FlightEvent, FlightReport, SpeedRange, Tip};
+use paper_flight::{AeroParams, Ending, FlightClass, FlightEvent, FlightReport, SpeedRange, Tip};
 use paper_geom::Angle;
 
-use super::flight::{self, Flown, Pace, Path, Reading};
+use super::flight::{self, Flown, Pace, Path, Readiness, Reading};
 use super::record::{self, Log, Record};
-use super::settings::{ThrowMode, range};
+use super::settings::{Paper, ThrowMode, range};
 use super::{
     Aiming, Card, Hand, Landed, Look, Phase, Replay, SERIES_THROWS, Series, SeriesDone, SeriesThrow, Session,
     ThrowState, ThrowTab, balance, text,
@@ -156,8 +156,9 @@ fn can_throw(phase: &Phase) -> bool {
     }
 }
 
-/// The throw panel: the switch between the two ways to throw, how to aim
-/// or the exact fields, the speeds the plane takes, and its balance.
+/// The throw panel: the switch "Paper bends" (D73), the switch between the
+/// two ways to throw, how to aim or the exact fields, the speeds the plane
+/// takes, and its balance.
 ///
 /// With the exact fields, "Throw" stands above them, where it shows without
 /// scrolling in every window (D18: the main action of a state is always in
@@ -169,12 +170,31 @@ fn can_throw(phase: &Phase) -> bool {
 /// direction, the tilt and the bank: a window 800 points high shows it
 /// without scrolling, and those three are set less often.
 fn throw_panel(ui: &mut Ui, session: &Session, state: &mut ThrowState, touch: bool, narrow: bool) -> Option<Command> {
-    if !narrow {
-        widgets::panel_title(ui, text::THROW);
-    }
+    // The switch "Paper bends" takes no row of its own: under it, the speed
+    // and the balance stay in sight without scrolling. It stands at the
+    // right of the title, or beside "Exact values" in the sheet of a phone,
+    // which has no title and room for both.
     let mut exact = state.mode == ThrowMode::Exact;
-    widgets::toggle(ui, TestId::new("throw-exact"), text::EXACT, &mut exact);
+    let mut bends = state.paper == Paper::Bending;
+    let bends_switch = |ui: &mut Ui, bends: &mut bool| {
+        widgets::toggle(ui, TestId::new("throw-bends"), text::PAPER_BENDS, bends);
+    };
+    if narrow {
+        ui.horizontal_wrapped(|ui| {
+            widgets::toggle(ui, TestId::new("throw-exact"), text::EXACT, &mut exact);
+            ui.add_space(theme::SPACE_3);
+            bends_switch(ui, &mut bends);
+        });
+    } else {
+        ui.horizontal(|ui| {
+            widgets::panel_title(ui, text::THROW);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| bends_switch(ui, &mut bends));
+        });
+        widgets::toggle(ui, TestId::new("throw-exact"), text::EXACT, &mut exact);
+    }
     state.mode = if exact { ThrowMode::Exact } else { ThrowMode::AimAndHold };
+    state.paper = if bends { Paper::Bending } else { Paper::Stiff };
+    paper_note(ui, session, state.paper);
     let handling = session.airframe.handling();
     let refused = |ui: &mut Ui| {
         if let Phase::Aiming(Aiming { refused: Some(error), .. }) = &session.phase {
@@ -203,7 +223,7 @@ fn throw_panel(ui: &mut Ui, session: &Session, state: &mut ThrowState, touch: bo
                 widgets::primary_button(ui, TestId::new("throw"), text::THROW, free).clicked()
             };
             widgets::separator(ui);
-            let folds = session.folds_above(state.angles.tilt);
+            let folds = session.folds_above(state.angles, state.paper);
             speed_slider(ui, &mut state.speed, handling.throw_speeds().as_ref(), folds);
             // Right under the band it explains.
             widgets::note(ui, &text::speeds(handling));
@@ -219,6 +239,18 @@ fn throw_panel(ui: &mut Ui, session: &Session, state: &mut ThrowState, touch: bo
             angle_slider(ui, "throw-bank", text::BANK, &mut angles.bank, range::BANK);
             throw.then_some(Command::Throw)
         }
+    }
+}
+
+/// The line under the switch "Paper bends" (D73, test name `throw-bends`)
+/// while it is on: what bending paper does, that its bending is being
+/// worked out, or why the plane flies stiff all the same.
+fn paper_note(ui: &mut Ui, session: &Session, paper: Paper) {
+    match (paper, session.airframe.readiness()) {
+        (Paper::Stiff, _) => {}
+        (Paper::Bending, Readiness::Waiting) => widgets::note(ui, text::PREPARING_BENDING),
+        (Paper::Bending, Readiness::Cannot(why)) => widgets::verdict(ui, text::cannot_bend(why), Tone::Problem),
+        (Paper::Bending, Readiness::Ready) => widgets::note(ui, text::PAPER_BENDS_NOTE),
     }
 }
 
@@ -300,6 +332,17 @@ fn flight_panel(ui: &mut Ui, session: &Session, state: &ThrowState, narrow: bool
     let attack = reading.map_or(0.0, |reading| reading.angle_of_attack.degrees());
     let scale = 0.0..=(stall * ATTACK_SCALE);
     widgets::gauge(ui, text::ANGLE_OF_ATTACK, attack, scale, Unit::Degrees, Some((stall, text::STALL)));
+    // How far bending paper has bent so far, for the plane the view shows.
+    let bent = match &session.phase {
+        Phase::Flying(flying) => flying.flight.most_bent(),
+        Phase::Landed(_) | Phase::Replay(_) => {
+            shown_flight(&session.phase).and_then(|(flown, time)| flown.bent_until(time))
+        }
+        Phase::Aiming(_) | Phase::Series(_) | Phase::SeriesDone(_) => None,
+    };
+    if let Some(bent) = bent {
+        widgets::live_readout(ui, text::BENT, &Unit::Degrees.format(bent.degrees()));
+    }
     if let Phase::Series(Series { done, .. }) = &session.phase {
         widgets::live_readout(ui, text::THROWS, &text::progress(done.len(), SERIES_THROWS));
     }
@@ -470,9 +513,10 @@ fn result_card(ui: &mut Ui, view: Rect, landed: &Landed, session: &Session) -> (
     let flew = !flown.ended_in_the_hand();
     let sentence = told(flown);
     let folds = match class {
-        FlightClass::FoldedUp { .. } => session.folds_above(flown.thrown.angles.tilt).map(text::may_fold),
+        FlightClass::FoldedUp { .. } => session.folds_above(flown.thrown.angles, flown.paper()).map(text::may_fold),
         _ => None,
     };
+    let paper = text::paper_of(flown.most_bent());
     let change_in = step_to_change_in(tip.as_ref(), flat_sheet);
     let tip = tip.as_ref().map(|tip| text::advice(tip, flat_sheet));
     card(ui, "throw-result", view, |ui| {
@@ -481,7 +525,10 @@ fn result_card(ui: &mut Ui, view: Rect, landed: &Landed, session: &Session) -> (
                 widgets::verdict(ui, &text::result_line(numbers.distance, numbers.time_aloft), Tone::Guide);
             }
             widgets::paragraph(ui, &sentence);
-            for line in tip.iter().chain(&folds) {
+            // Stiff paper is what every session starts with: the short card
+            // names only the other.
+            let bending = (flown.paper() == Paper::Bending).then_some(&paper);
+            for line in tip.iter().chain(&folds).chain(bending) {
                 widgets::note(ui, line);
             }
             let (again, replay, hide) = ui
@@ -510,6 +557,7 @@ fn result_card(ui: &mut Ui, view: Rect, landed: &Landed, session: &Session) -> (
             widgets::note(ui, folds);
         }
         widgets::note(ui, &text::thrown(&flown.thrown));
+        widgets::note(ui, &paper);
         if let Some(measured) = text::measured(numbers) {
             widgets::note(ui, &measured);
         }
@@ -557,6 +605,8 @@ fn series_card(ui: &mut Ui, view: Rect, done: &SeriesDone, flat_sheet: bool) -> 
             sentence.as_deref().unwrap_or_default(),
             tip.as_deref(),
         );
+        let folded = done.throws.iter().filter(|throw| matches!(throw.ending, Some(Ending::FoldedUp(_)))).count();
+        widgets::note(ui, &text::paper_of_series(done.paper, folded, done.throws.len()));
         if !compact {
             widgets::note(ui, &text::series_of(&done.base));
         }
@@ -677,7 +727,13 @@ mod tests {
             ending: None,
             report: FlightReport { class, events: Vec::new(), numbers, tip },
             thrown: paper_flight::ThrowParams::default(),
-            told: super::super::ToldFlight { distance: 5.0, seconds: 1.0, sentence: String::new(), speed: 0.0 },
+            told: super::super::ToldFlight {
+                distance: 5.0,
+                seconds: 1.0,
+                sentence: String::new(),
+                speed: 0.0,
+                bent: None,
+            },
         }
     }
 

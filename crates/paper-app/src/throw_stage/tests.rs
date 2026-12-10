@@ -3,16 +3,17 @@
 use std::sync::{Arc, Mutex};
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, TouchDeviceId, TouchId, TouchPhase};
-use paper_flight::{Ending, Environment, Handling, Landing, Obstacle, RigidState};
+use paper_flight::{Ending, Environment, Handling, Landing, Obstacle, PHYSICS_DT, RigidState};
 use paper_geom::{DQuat, DVec3};
 
 use super::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, STEPS_PER_FRAME, interval};
-use super::settings::{Aim, ReleaseAngles, Strength, ThrowMode, ThrowSettings};
-use super::{Flying, Landed, Phase, Session, ThrowOrigin, ThrowState, record, text};
+use super::settings::{Aim, Paper, ReleaseAngles, Strength, ThrowMode, ThrowSettings};
+use super::{Flying, Landed, Phase, Session, ThrowOrigin, ThrowState, panels, record, text};
 use crate::headless::Headless;
 use crate::plane::{Origin, Plane};
 use crate::state::{ScreenMut, Stage};
 
+mod bending;
 mod edges;
 mod flying;
 mod input;
@@ -324,7 +325,8 @@ fn the_flights_of_the_gallery_planes_are_printed() {
         println!("{:<16} {}", "", text::verdict(airframe.handling().balance.verdict()));
         for strength in Strength::ALL {
             let thrown = ThrowSettings { speed: strength.speed(), angles: ReleaseAngles::default() };
-            let mut flight = Flight::start(&mut airframe, thrown, Environment::default()).expect("inside the hall");
+            let mut flight =
+                Flight::start(&mut airframe, thrown, Environment::default(), Paper::Stiff).expect("inside the hall");
             let start = std::time::Instant::now();
             let mut steps = 0;
             let end = loop {
@@ -352,6 +354,59 @@ fn the_flights_of_the_gallery_planes_are_printed() {
                 each * STEPS_PER_FRAME as f64 * 1e3,
                 each * FAST_STEPS_PER_FRAME as f64 * 1e3,
             );
+        }
+    }
+}
+
+/// Prints, for every plane of the gallery, how long its bending model takes
+/// to work out, and its throws at 5, 10, 15 and 20 m/s with stiff and with
+/// bending paper as the screen flies them (D73): what the card says, how far
+/// a part bent, and what a second of the flight costs. Not a check: run it
+/// with `--ignored --nocapture` in a release build to measure.
+#[test]
+#[ignore = "prints a table for a person to read"]
+fn the_bending_of_the_gallery_planes_is_printed() {
+    let environment = Environment::default();
+    for origin in Origin::all() {
+        let plane = Plane::new(origin);
+        let Ok(ready) = plane.flight_ready() else { continue };
+        let mut airframe = Airframe::new(ready.geometry(), &environment).expect("a plane has paper");
+        airframe.stiffen();
+        let start = std::time::Instant::now();
+        let paper = airframe.ready_for(Paper::Bending);
+        let prepared = start.elapsed().as_secs_f64() * 1e3;
+        let angles = ReleaseAngles::default();
+        while airframe.search_folds(angles, &environment) {}
+        let folds = |paper: Paper| airframe.folds_above(angles, &environment, paper);
+        println!(
+            "{:<16} bending model {prepared:.0} ms, flies {paper:?}; can fold up above {:?} m/s stiff, {:?} m/s bending",
+            origin.id(),
+            folds(Paper::Stiff).map(|speed| (speed * 10.0).round() / 10.0),
+            folds(Paper::Bending).map(|speed| (speed * 10.0).round() / 10.0),
+        );
+        for speed in [5.0, 10.0, 15.0, 20.0] {
+            for paper in [Paper::Stiff, Paper::Bending] {
+                let thrown = ThrowSettings { speed, angles: ReleaseAngles::default() };
+                let mut flight = Flight::start(&mut airframe, thrown, environment, paper).expect("inside the hall");
+                let start = std::time::Instant::now();
+                let end = loop {
+                    if let (_, Some(end)) = flight.run(FAST_STEPS_PER_FRAME) {
+                        break end;
+                    }
+                };
+                let cost = start.elapsed().as_secs_f64();
+                let flown = flight.flown(end);
+                println!(
+                    "{:<16} {speed:>4.0} m/s {:<8} | {:>5.1} m | {:>4.1} s | bent {:>5} | {:<52} | {:.3} s per s of flight",
+                    "",
+                    format!("{paper:?}"),
+                    flown.report().numbers.distance,
+                    flown.duration(),
+                    flown.most_bent().map_or_else(|| "–".to_owned(), |bent| format!("{:.0}°", bent.degrees())),
+                    panels::told(&flown),
+                    cost / flown.duration().max(PHYSICS_DT),
+                );
+            }
         }
     }
 }

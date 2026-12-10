@@ -10,7 +10,8 @@ use paper_geom::Angle;
 
 use super::{FRAME, Player};
 use crate::golden;
-use crate::throw_stage::settings::ThrowMode;
+use crate::throw_stage::flight::Readiness;
+use crate::throw_stage::settings::{Paper, ThrowMode};
 use crate::throw_stage::{
     Landed, Phase, Replay, SERIES_LINE_POINTS, SERIES_THROWS, SeriesDone, SeriesThrow, ThrowOrigin,
 };
@@ -130,6 +131,48 @@ fn the_replay_on_a_desktop() {
     golden::check(FOLDER, "replay-desktop", &mut player.app);
 }
 
+/// The switch "Paper bends" on, once the bending is worked out (D73).
+fn bending(mut player: Player) -> Player {
+    player.state().paper = Paper::Bending;
+    player.app.advance(1.0);
+    assert_eq!(player.session().airframe.readiness(), Readiness::Ready);
+    player
+}
+
+#[test]
+fn paper_that_bends_on_a_desktop() {
+    let mut player = bending(desktop());
+    let aim = player.in_view(0.6, 0.6);
+    player.app.mouse_move(aim);
+    player.app.advance(0.2);
+    golden::check(FOLDER, "bending-desktop", &mut player.app);
+}
+
+#[test]
+fn paper_that_bends_on_a_phone() {
+    let mut player = bending(phone());
+    player.app.core_mut().set_sheet_open(true);
+    player.app.advance(0.5);
+    golden::check(FOLDER, "bending-phone", &mut player.app);
+}
+
+/// The dart thrown hard with bending paper, 0.9 s of frames after the
+/// release, with the camera beside it: its wings bent, as the flight bends
+/// them. Unlike the other
+/// pictures this is a real flight of `paper-flight`, since the bending can
+/// only come from there.
+#[test]
+fn a_bent_plane_in_flight_on_a_desktop() {
+    let mut player = bending(desktop());
+    player.state().mode = ThrowMode::Exact;
+    player.state().speed = 20.0;
+    player.app.advance(FRAME);
+    player.app.click("throw").expect("the exact values have their button");
+    player.app.advance(0.9);
+    assert!(player.flying().flight.most_bent().is_some_and(|bent| bent.degrees() > 5.0), "it bends");
+    golden::check(FOLDER, "bent-in-flight-desktop", &mut player.app);
+}
+
 #[test]
 fn twenty_throws_on_a_desktop() {
     let mut player = desktop();
@@ -143,7 +186,8 @@ fn twenty_throws_on_a_desktop() {
         player.state().log.add(throw.path.clone());
     }
     let base = player.state().settings();
-    player.session().phase = Phase::SeriesDone(SeriesDone { origin: ThrowOrigin::Exact, base, throws });
+    player.session().phase =
+        Phase::SeriesDone(SeriesDone { origin: ThrowOrigin::Exact, base, seed: 0, paper: Paper::Stiff, throws });
     player.app.advance(2.5);
     golden::check(FOLDER, "series-desktop", &mut player.app);
 }
