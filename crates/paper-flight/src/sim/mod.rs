@@ -30,7 +30,8 @@ use serde::Serialize;
 
 use crate::added_mass::{Mat6, apply, inverse};
 use crate::aero::{Flow, StripLoad, SurfaceLoad, air_load_and_kept, air_loads};
-use crate::flex::{FlexModel, Flexing, ReleaseShape, Shape};
+use crate::flex::{FOLD_LIMIT, FlexModel, Flexing, ReleaseShape, Shape};
+use crate::structure::Member;
 use crate::{AeroParams, Environment, FlightModel, PHYSICS_DT, RigidState, ThrowParams};
 
 pub use checked::CheckedFlight;
@@ -39,6 +40,7 @@ pub use hall::{Landing, Obstacle};
 pub use input::{MAX_FLIGHT_TIME, MAX_THROW_SPEED, MAX_THROW_SPIN, Quantity, SimulationError};
 pub use record::{Trajectory, simulate, simulate_with_structure};
 
+use fold_up::{FoldWatch, load_factor};
 use hall::{Contact, check_start, first_contact, near_hall};
 use input::check_input;
 use integrator::{Bent, BentRate, Rate, rk4_step};
@@ -108,7 +110,9 @@ pub struct Simulation {
 struct Bending {
     flexing: Flexing,
     air: Coupling,
-    strains: Vec<Strain>,
+    /// Since when each part of the structure has turned beyond
+    /// [`FOLD_LIMIT`](crate::flex::FOLD_LIMIT), and the strains.
+    folding: FoldWatch,
     fold_up: Option<FoldUp>,
 }
 
@@ -220,8 +224,9 @@ impl Simulation {
     ) -> Result<Self, SimulationError> {
         let mut simulation = Simulation::new(flex.structure().model().clone(), throw, environment, params)?;
         if flex.coordinates() > 0 {
+            let folding = FoldWatch::new(flex.structure().parts().len());
             let flexing = Flexing::new(flex, &simulation.flow(&simulation.state));
-            simulation.flex = Some(Bending { flexing, air, strains: Vec::new(), fold_up: None });
+            simulation.flex = Some(Bending { flexing, air, folding, fold_up: None });
         }
         Ok(simulation)
     }
@@ -243,7 +248,7 @@ impl Simulation {
     /// per stretch, as [`CheckedFlight::strains`] records them. Empty for a
     /// stiff flight.
     pub fn strains(&self) -> &[Strain] {
-        self.flex.as_ref().map_or(&[], |bending| &bending.strains)
+        self.flex.as_ref().map_or(&[], |bending| bending.folding.strains())
     }
 
     /// Advances the flight by [`PHYSICS_DT`]. Returns the landing once the
@@ -322,14 +327,19 @@ impl Simulation {
         self.time += dt;
         bending.flexing.set_shape(next.sizes, next.rates);
         if self.landing.is_none() {
-            let was_beyond = bending.flexing.beyond_limit();
-            let folded = bending.flexing.folded(self.time);
-            if let (false, Some(member)) = (was_beyond, bending.flexing.furthest_beyond()) {
-                let load_factor = self.load_factor(&bending);
-                bending.strains.push(Strain { time: self.time, member, load_factor });
-            }
+            // D49: a part folds up once it has turned beyond the fold limit
+            // for `FOLD_TIME`. Of several, the part that turned furthest.
+            let flex = bending.flexing.model();
+            let turns: Vec<f64> = flex.part_turns(bending.flexing.shape()).iter().map(|turn| turn.length()).collect();
+            let furthest = |parts: &mut dyn Iterator<Item = usize>| {
+                parts.max_by(|&a, &b| turns[a].total_cmp(&turns[b])).map(Member::Part)
+            };
+            let load_factor = || self.load_factor(&bending.flexing, bending.air);
+            let beyond = turns.iter().map(|turn| *turn > FOLD_LIMIT.radians());
+            let strain = |parts: &mut dyn Iterator<Item = usize>| Some((furthest(parts)?, load_factor()));
+            let folded = furthest(&mut bending.folding.look(self.time, beyond, strain));
             if let Some(member) = folded {
-                let load_factor = self.load_factor(&bending);
+                let load_factor = self.load_factor(&bending.flexing, bending.air);
                 bending.fold_up = Some(FoldUp { time: self.time, position: self.state.position, member, load_factor });
             }
         }
@@ -339,17 +349,21 @@ impl Simulation {
     /// The air force on the plane now divided by its weight: on the bent
     /// plane in a flexible flight, on the stiff one in a watched flight.
     /// Infinite without gravity.
-    fn load_factor(&self, bending: &Bending) -> f64 {
+    fn load_factor(&self, flexing: &Flexing, air: Coupling) -> f64 {
         let flow = self.flow(&self.state);
-        let force = match bending.air {
+        let force = match air {
             Coupling::Flown => {
-                let shape = bending.flexing.shape();
-                bending.flexing.load(&flow, shape.sizes(), shape.rates()).0.force
+                let shape = flexing.shape();
+                flexing.load(&flow, shape.sizes(), shape.rates()).0.force
             }
             Coupling::Watched => air_load_and_kept(self.model.lattices(), &flow).0.0,
         };
-        let weight = self.model.mass() * self.environment.gravity;
-        if weight > 0.0 { force.length() / weight } else { f64::INFINITY }
+        load_factor(force, self.weight())
+    }
+
+    /// Newtons.
+    fn weight(&self) -> f64 {
+        self.model.mass() * self.environment.gravity
     }
 
     /// The first contact with the hall of the stiff plane in the step to

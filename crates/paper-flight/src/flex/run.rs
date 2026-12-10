@@ -1,15 +1,14 @@
-//! The bending part of a flexible flight (D46, D49): the shape coordinates,
-//! their equations, the held change of the air load (D48), and folding up.
-//! The step itself, with the rigid body, is in `sim.rs`.
+//! The bending part of a flexible flight (D46): the shape coordinates, their
+//! equations, the held change of the air load (D48), and the shape at
+//! release (D61). The step itself, with the rigid body, and folding up
+//! (D49) are in `sim/mod.rs`.
 
 use std::sync::Arc;
 
 use super::air::{Bend, Held, Load, Work, bent_load, bent_strip_loads, renew};
 use super::modes::symmetric_eigen;
-use super::{FLEX_AIR_EVERY, FOLD_LIMIT, FlexModel, ReleaseShape, Shape};
+use super::{FLEX_AIR_EVERY, FlexModel, ReleaseShape, Shape};
 use crate::aero::{Flow, StripLoad};
-use crate::structure::Member;
-use crate::{FOLD_TIME, PHYSICS_DT};
 
 /// The damping ratio of the paper's own swing, `ζ` of D46 and D47: half the
 /// loss factor of 0.05 to 0.06 that sheets of pine fibre show at 100 Hz
@@ -49,9 +48,6 @@ pub(crate) struct Flexing {
     held: Held,
     /// Steps until the held change is renewed.
     renewal_in: u32,
-    /// Per part of the structure: since when it has turned further than
-    /// [`FOLD_LIMIT`] without a break, seconds.
-    beyond_since: Vec<Option<f64>>,
 }
 
 impl Flexing {
@@ -83,7 +79,6 @@ impl Flexing {
         Flexing {
             shape: Shape::new(sizes, vec![0.0; n]),
             release,
-            beyond_since: vec![None; model.structure().parts().len()],
             model,
             inverse_mass,
             held: Held::NONE,
@@ -101,20 +96,6 @@ impl Flexing {
 
     pub fn release(&self) -> ReleaseShape {
         self.release
-    }
-
-    /// Whether a part has turned further than [`FOLD_LIMIT`] at the last
-    /// call of [`Flexing::folded`].
-    pub fn beyond_limit(&self) -> bool {
-        self.beyond_since.iter().any(Option::is_some)
-    }
-
-    /// The part that has turned furthest beyond [`FOLD_LIMIT`] at the last
-    /// call of [`Flexing::folded`], if any.
-    pub fn furthest_beyond(&self) -> Option<Member> {
-        let turns = self.model.part_turns(&self.shape);
-        let beyond = (0..turns.len()).filter(|&part| self.beyond_since[part].is_some());
-        beyond.max_by(|&a, &b| turns[a].length().total_cmp(&turns[b].length())).map(Member::Part)
     }
 
     pub fn set_shape(&mut self, sizes: Vec<f64>, rates: Vec<f64>) {
@@ -164,23 +145,6 @@ impl Flexing {
             .collect();
         (0..n).map(|k| (0..n).map(|l| self.inverse_mass[k * n + l] * forces[l]).sum()).collect()
     }
-
-    /// Whether a part has now turned further than [`FOLD_LIMIT`] against the
-    /// paper across its fold line for [`FOLD_TIME`] without a break (D49),
-    /// at `time` seconds after release. Of several, the part that turned
-    /// furthest.
-    pub fn folded(&mut self, time: f64) -> Option<Member> {
-        let turns: Vec<f64> = self.model.part_turns(&self.shape).iter().map(|turn| turn.length()).collect();
-        for (since, turn) in self.beyond_since.iter_mut().zip(&turns) {
-            *since = if *turn > FOLD_LIMIT.radians() { Some(since.unwrap_or(time)) } else { None };
-        }
-        // Half a step of tolerance: the time is a sum of steps.
-        let folded = |since: &Option<f64>| since.is_some_and(|since| time - since >= FOLD_TIME - PHYSICS_DT / 2.0);
-        (0..turns.len())
-            .filter(|&part| folded(&self.beyond_since[part]))
-            .max_by(|&a, &b| turns[a].total_cmp(&turns[b]))
-            .map(Member::Part)
-    }
 }
 
 /// The sizes of the shape coordinates at which the modes of `model` balance
@@ -211,10 +175,10 @@ pub(super) fn balance(model: &FlexModel, flow: &Flow) -> Option<Vec<f64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::FlightModel;
     use crate::flex::Layers;
     use crate::flex::checks::preset;
     use crate::structure::{StiffnessParams, Structure};
+    use crate::{FlightModel, PHYSICS_DT};
 
     pub(crate) fn dart(layers: Layers) -> FlexModel {
         let plane = preset("classic_dart");

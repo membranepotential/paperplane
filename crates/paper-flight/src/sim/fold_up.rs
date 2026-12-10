@@ -4,6 +4,7 @@
 use paper_geom::DVec3;
 use serde::Serialize;
 
+use crate::PHYSICS_DT;
 use crate::structure::Member;
 
 /// A member of the plane folds up once the stiffness check has said so
@@ -52,4 +53,61 @@ pub struct Strain {
     pub member: Member,
     /// The air force on the whole plane divided by its weight.
     pub load_factor: f64,
+}
+
+/// Since when each member of a plane has been beyond what it holds without
+/// a break, and the strains so far: the clock of folding up that the
+/// stiffness check (D21) and the bending flight (D49) share. A member is
+/// named by its index in the plane's order of members.
+#[derive(Debug, Clone)]
+pub(super) struct FoldWatch {
+    since: Vec<Option<f64>>,
+    strains: Vec<Strain>,
+}
+
+impl FoldWatch {
+    pub(super) fn new(members: usize) -> FoldWatch {
+        FoldWatch { since: vec![None; members], strains: Vec::new() }
+    }
+
+    /// Notes at `time` which members are beyond what they hold, one entry
+    /// per member. When a member goes beyond after a look at which none
+    /// was, a strain begins: `strain`, given the members that are beyond,
+    /// names the member and the load factor of that moment. Returns the members that have now been beyond for
+    /// [`FOLD_TIME`] without a break, in their order.
+    pub(super) fn look(
+        &mut self,
+        time: f64,
+        beyond: impl IntoIterator<Item = bool>,
+        strain: impl FnOnce(&mut dyn Iterator<Item = usize>) -> Option<(Member, f64)>,
+    ) -> impl Iterator<Item = usize> + '_ {
+        let was_beyond = self.since.iter().any(Option::is_some);
+        for (since, beyond) in self.since.iter_mut().zip(beyond) {
+            *since = if beyond { Some(since.unwrap_or(time)) } else { None };
+        }
+        if !was_beyond
+            && self.since.iter().any(Option::is_some)
+            && let Some((member, load_factor)) = strain(&mut beyond_now(&self.since))
+        {
+            self.strains.push(Strain { time, member, load_factor });
+        }
+        // Half a step of tolerance: the time is a sum of steps.
+        let folded = move |since: &Option<f64>| since.is_some_and(|since| time - since >= FOLD_TIME - PHYSICS_DT / 2.0);
+        self.since.iter().enumerate().filter(move |(_, since)| folded(since)).map(|(member, _)| member)
+    }
+
+    pub(super) fn strains(&self) -> &[Strain] {
+        &self.strains
+    }
+}
+
+/// The members that are beyond what they hold.
+fn beyond_now(since: &[Option<f64>]) -> impl Iterator<Item = usize> + '_ {
+    since.iter().enumerate().filter(|(_, since)| since.is_some()).map(|(member, _)| member)
+}
+
+/// The air force on the whole plane divided by its weight. Infinite
+/// without gravity.
+pub(super) fn load_factor(force: DVec3, weight: f64) -> f64 {
+    if weight > 0.0 { force.length() / weight } else { f64::INFINITY }
 }
