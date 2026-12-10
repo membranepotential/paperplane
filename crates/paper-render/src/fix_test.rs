@@ -254,9 +254,9 @@ fn a_lost_device_is_an_error_and_stays_one() {
     let scene = Scene { camera: crate::image_test::camera(), plane: Some(plane), overlay: &[] };
     renderer.render_to_image(&gpu, &scene, [32, 32]).expect("readback works");
     let ctx = egui::Context::default();
-    let mut ui = || {
+    let ui = || {
         let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
-            egui::Area::new(egui::Id::new("text")).show(ctx, |ui| ui.label("A lost device draws no text."));
+            egui::Area::new(egui::Id::unique("text")).show(ctx, |ui| ui.label("A lost device draws no text."));
         });
         Some(crate::UiFrame {
             primitives: ctx.tessellate(output.shapes, output.pixels_per_point),
