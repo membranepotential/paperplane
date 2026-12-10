@@ -1,13 +1,96 @@
 //! The connection to the GPU, and the window surface the renderer draws on.
 
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
 use wgpu::rwh::HasDisplayHandle;
 
 /// Adapter, device and queue. One per program; renderers borrow it.
+///
+/// After the device is open, no GPU error panics: the device hands every
+/// error to this value, and the calls that draw return it as a
+/// [`RenderError`] (see there for what to do about each).
 #[derive(Debug)]
 pub struct Gpu {
     adapter: wgpu::Adapter,
     pub(crate) device: wgpu::Device,
     pub(crate) queue: wgpu::Queue,
+    faults: Arc<Mutex<Faults>>,
+}
+
+/// What the device has reported and no call has returned yet.
+#[derive(Debug, Default)]
+struct Faults {
+    /// The first error since the last one was returned.
+    error: Option<RenderError>,
+    /// Set when the device is lost. It stays lost.
+    lost: Option<RenderError>,
+}
+
+/// The faults behind a lock. A panic while it was held cannot leave them
+/// half written, so a poisoned lock is used as it is.
+fn faults(lock: &Mutex<Faults>) -> MutexGuard<'_, Faults> {
+    lock.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What went wrong on the GPU after the device was opened. The calls that
+/// draw return it: [`Renderer::render_to_surface`](crate::Renderer::render_to_surface),
+/// [`Renderer::render_to_texture`](crate::Renderer::render_to_texture) and,
+/// inside an [`ImageError`](crate::ImageError), the calls that draw an image.
+/// They also return what an earlier call that returns nothing has caused,
+/// such as [`Renderer::new`](crate::Renderer::new); [`Gpu::take_error`]
+/// reads it directly.
+///
+/// In the browser with WebGPU the device reports errors a moment after the
+/// call, so an error may come back from the frame after the one that caused
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum RenderError {
+    /// The GPU has no memory left for a texture or a buffer. The frame is
+    /// missing or incomplete. Free what can be freed and ask for less: drop
+    /// scene textures, choose [`Quality::Low`](crate::Quality::Low), lower
+    /// [`Renderer::set_max_pixels_per_point`](crate::Renderer::set_max_pixels_per_point),
+    /// then draw again.
+    #[error("the GPU is out of memory: {0}")]
+    OutOfMemory(String),
+    /// The device is gone: the driver was reset, the GPU was removed, or the
+    /// browser took the context away. Every later call returns this again
+    /// and draws nothing. Drop the renderer, the window surface and this
+    /// [`Gpu`], open a new one and build them anew, or ask the player to
+    /// start the program again.
+    #[error("the GPU device is lost ({reason:?}): {message}")]
+    DeviceLost { reason: wgpu::DeviceLostReason, message: String },
+    /// The GPU refused a call: a fault in this crate, or a limit of the
+    /// driver. The frame may be incomplete. Report it and keep drawing; if
+    /// every frame returns it, treat it like a lost device.
+    #[error("the GPU refused a call: {0}")]
+    Rejected(String),
+}
+
+/// What became of a frame for a window.
+#[must_use]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameOutcome {
+    /// The frame was drawn and handed to the window.
+    Drawn,
+    /// The window had no frame to draw into. Nothing is wrong.
+    Skipped(SkipReason),
+}
+
+/// Why a window had no frame to draw into, and what to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkipReason {
+    /// The window is hidden or minimised. Draw again when it shows.
+    Occluded,
+    /// The window system did not hand out a frame in time. Draw the next
+    /// frame as usual.
+    Timeout,
+    /// The surface no longer fitted the window, as during a resize. It has
+    /// been configured anew: draw again.
+    Outdated,
+    /// The window system took the surface away. It has been configured
+    /// anew: draw again. If this repeats, the window is gone; build the
+    /// [`Gpu`] and the surface anew.
+    Lost,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -61,7 +144,46 @@ impl Gpu {
         let required_limits = wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
         let descriptor = wgpu::DeviceDescriptor { label: Some("paperplane"), required_limits, ..Default::default() };
         let (device, queue) = adapter.request_device(&descriptor).await?;
-        Ok(Gpu { adapter, device, queue })
+        // Without these, wgpu panics on an error, and says nothing when the
+        // device is lost.
+        let reported = Arc::new(Mutex::new(Faults::default()));
+        let sink = Arc::clone(&reported);
+        device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
+            let error = match error {
+                wgpu::Error::OutOfMemory { .. } => RenderError::OutOfMemory(error.to_string()),
+                wgpu::Error::Validation { .. } | wgpu::Error::Internal { .. } => {
+                    RenderError::Rejected(error.to_string())
+                }
+            };
+            faults(&sink).error.get_or_insert(error);
+        }));
+        let sink = Arc::clone(&reported);
+        device.set_device_lost_callback(move |reason, message| {
+            faults(&sink).lost.get_or_insert(RenderError::DeviceLost { reason, message });
+        });
+        Ok(Gpu { adapter, device, queue, faults: reported })
+    }
+
+    /// The first error the device has reported since the last call of this,
+    /// or since a drawing call returned one. A lost device is returned every
+    /// time.
+    pub fn take_error(&self) -> Option<RenderError> {
+        let mut faults = faults(&self.faults);
+        let error = faults.error.take();
+        faults.lost.clone().or(error)
+    }
+
+    /// [`Gpu::take_error`] as the result of a call that draws.
+    pub(crate) fn check(&self) -> Result<(), RenderError> {
+        self.take_error().map_or(Ok(()), Err)
+    }
+
+    /// The size the renderer makes of a size asked for, in pixels: each side
+    /// at least 1 and at most [`Gpu::max_texture_side`]. This one rule holds
+    /// for images, scene textures and window surfaces; each tells the size
+    /// it got.
+    pub fn fit(&self, size: [u32; 2]) -> [u32; 2] {
+        size.map(|side| side.clamp(1, self.max_texture_side()))
     }
 
     /// Name and backend of the adapter in use.
@@ -198,8 +320,8 @@ impl WindowSurface {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
             color_space: wgpu::SurfaceColorSpace::Auto,
-            width: size[0].max(1),
-            height: size[1].max(1),
+            width: gpu.fit(size)[0],
+            height: gpu.fit(size)[1],
             present_mode: wgpu::PresentMode::AutoVsync,
             desired_maximum_frame_latency: 2,
             alpha_mode: capabilities.alpha_modes.first().copied().unwrap_or(wgpu::CompositeAlphaMode::Auto),
@@ -209,12 +331,14 @@ impl WindowSurface {
         Ok(WindowSurface { surface, config })
     }
 
-    /// Follows a change of the window's size in physical pixels.
+    /// Follows a change of the window's size in physical pixels. A window
+    /// larger than the GPU can draw gets a surface of the size
+    /// [`Gpu::fit`] gives, which the window system scales; [`WindowSurface::size`]
+    /// tells it.
     pub fn resize(&mut self, gpu: &Gpu, size: [u32; 2]) {
         // A minimised window has no pixels; keep the old size until it returns.
         if size[0] > 0 && size[1] > 0 {
-            self.config.width = size[0];
-            self.config.height = size[1];
+            [self.config.width, self.config.height] = gpu.fit(size);
             self.surface.configure(&gpu.device, &self.config);
         }
     }
@@ -228,21 +352,26 @@ impl WindowSurface {
         [self.config.width, self.config.height]
     }
 
-    /// The next texture to draw into, or `None` if this frame must be skipped.
-    pub(crate) fn acquire(&mut self, gpu: &Gpu) -> Option<wgpu::SurfaceTexture> {
+    /// The next texture to draw into, or why this frame must be skipped.
+    pub(crate) fn acquire(&mut self, gpu: &Gpu) -> Result<wgpu::SurfaceTexture, SkipReason> {
         match self.surface.get_current_texture() {
             // A suboptimal texture still shows correctly; the resize event
             // that usually follows configures the surface anew.
             wgpu::CurrentSurfaceTexture::Success(texture) | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
-                Some(texture)
+                Ok(texture)
             }
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+            wgpu::CurrentSurfaceTexture::Outdated => {
                 self.surface.configure(&gpu.device, &self.config);
-                None
+                Err(SkipReason::Outdated)
             }
-            wgpu::CurrentSurfaceTexture::Timeout
-            | wgpu::CurrentSurfaceTexture::Occluded
-            | wgpu::CurrentSurfaceTexture::Validation => None,
+            // With `Validation`, the device has reported the cause as an
+            // error, which the caller returns in place of this reason.
+            wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Validation => {
+                self.surface.configure(&gpu.device, &self.config);
+                Err(SkipReason::Lost)
+            }
+            wgpu::CurrentSurfaceTexture::Timeout => Err(SkipReason::Timeout),
+            wgpu::CurrentSurfaceTexture::Occluded => Err(SkipReason::Occluded),
         }
     }
 }

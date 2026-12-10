@@ -8,7 +8,7 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, TouchDeviceId, Touc
 use paper_fold::{FoldProgram, Packet, PaperPoint, PlaneGeometry};
 use paper_geom::{DVec2, DVec3};
 
-use super::bench::{self, Bench};
+use super::bench::Bench;
 use super::folding::exaggeration;
 use super::shaping::SHAPE_SPOT;
 use super::{Action, FoldState, FoldTool, Kind};
@@ -231,7 +231,7 @@ impl Player {
         let spot = if self.shaping() { SHAPE_SPOT } else { WORK_SPOT };
         // The Shape step always looks at the packet from above.
         let side = if self.shaping() { paper_fold::ViewFrom::Above } else { self.state().side };
-        let bench = Bench::new(spot, packet, bench::layers(flat), exaggeration(flat)).seen_from(side);
+        let bench = Bench::new(spot, packet, Some(flat), exaggeration(flat)).seen_from(side);
         self.window(bench.to_world(on_packet))
     }
 

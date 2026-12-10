@@ -8,7 +8,7 @@ The foundation is built (milestone M0). Folding, flight and rendering are next, 
 
 | Document | Read it for |
 |---|---|
-| [Design decisions](#design-decisions) | The decision records D1 to D30, each kept with the topic it shapes. A change that departs from a decision updates the decision in the same commit, with reasons. |
+| [Design decisions](#design-decisions) | The decision records D1 to D35, each kept with the topic it shapes. A change that departs from a decision updates the decision in the same commit, with reasons. |
 | [architecture/](architecture/README.md) | Language, renderer, crates, data flow, conventions, tests, web build. |
 | [folding/](folding/README.md) | The plane model: fold steps, rules, layers, thickness, creases, preset planes. |
 | [flight/](flight/README.md) | The physics: mass, air forces, integration, validation. |
@@ -70,6 +70,11 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D28](flight/README.md#d28-the-sideways-derivatives-checked-on-plain-wings) | The sideways derivatives, checked on plain wings | [flight/](flight/README.md) |
 | [D29](flight/README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide) | Narrow wings keep their lift to a larger angle, and what limits the glide | [flight/](flight/README.md) |
 | [D30](flight/README.md#d30-a-bent-facet-has-one-height-a-turned-frame-sides-one-paper-thickness-apart) | A bent facet has one height, a turned frame, sides one paper thickness apart | [flight/](flight/README.md) |
+| [D31](rendering/README.md#d31-a-flat-stack-stands-on-its-lowest-face) | A flat stack stands on its lowest face | [rendering/](rendering/README.md) |
+| [D32](rendering/README.md#d32-panels-move-on-the-gpu) | Panels move on the GPU | [rendering/](rendering/README.md) |
+| [D33](rendering/README.md#d33-soft-shadows-from-levels-of-the-shadow-map-without-noise) | Soft shadows from levels of the shadow map, without noise | [rendering/](rendering/README.md) |
+| [D34](rendering/README.md#d34-gpu-errors-are-values) | GPU errors are values | [rendering/](rendering/README.md) |
+| [D35](rendering/README.md#d35-low-quality-is-the-same-look) | Low quality is the same look | [rendering/](rendering/README.md) |
 
 ## Topics
 

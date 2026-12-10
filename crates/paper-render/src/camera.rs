@@ -55,8 +55,9 @@ impl ViewRect {
     }
 }
 
-/// A perspective camera with `+Y` as up. The eye must not lie straight above
-/// or below the target.
+/// A perspective camera with `+Y` as up. A camera that looks straight up or
+/// down has `+X`, the way down the hall, at the top of its picture; one
+/// whose eye is its target looks along `+X`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Camera {
     pub eye: DVec3,
@@ -72,7 +73,10 @@ impl Camera {
 
     /// World to view space, right-handed, looking along `-Z`.
     pub fn view(&self) -> DMat4 {
-        look_at_mat4(self.eye, self.target, DVec3::Y)
+        let forward = (self.target - self.eye).try_normalize().unwrap_or(DVec3::X);
+        // Straight up or down, `+Y` cannot say which way is up in the picture.
+        let up = if forward.cross(DVec3::Y).length_squared() < 1e-12 { DVec3::X } else { DVec3::Y };
+        look_at_mat4(self.eye, self.eye + forward, up)
     }
 
     /// View to clip space with reversed depth: the near plane maps to depth 1

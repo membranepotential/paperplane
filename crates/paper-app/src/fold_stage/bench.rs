@@ -14,7 +14,7 @@ use std::f64::consts::PI;
 
 use paper_fold::{LineSpec, Orientation, Packet, PlaneGeometry, Up, ViewFrom};
 use paper_geom::{Angle, DQuat, DVec2, DVec3};
-use paper_render::Pose;
+use paper_render::{DrawnPile, Exaggeration, Pose};
 
 use crate::screen::Ray;
 use crate::view::Bounds;
@@ -41,32 +41,15 @@ pub fn middle(packet: &Packet) -> DVec2 {
     (min + max) / 2.0
 }
 
-/// How many layers lie on each other where the pile is highest.
-pub fn layers(flat: &PlaneGeometry) -> u32 {
-    flat.panels().iter().map(|panel| panel.stack_rank() + 1).max().unwrap_or(1)
-}
-
-/// Where the drawn pile of a flat packet begins and ends, in metres above
-/// the origin of its pose.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct DrawnPile {
-    bottom: f64,
-    top: f64,
-}
-
-/// The heights of the pile as the renderer draws it: `layers` layers,
-/// `exaggeration` times as thick as they are.
-///
-/// This is the one place of the fold screen that knows them. It assumes
-/// that the drawn pile stands on its lowest layer, at the origin of the
-/// pose. The renderer does not do that yet (it spreads the pile from the
-/// height of the origin, while the engine centres the layer heights on the
-/// middle of the packet, so part of a thick packet is drawn under the mat
-/// and the marks float above the paper). `paper-render` is getting a
-/// function that says where the bottom and the top of the drawn pile are
-/// (workstream G3): once it is there, this function returns its answer.
-fn drawn_pile(packet: &Packet, layers: u32, exaggeration: f64) -> DrawnPile {
-    DrawnPile { bottom: 0.0, top: f64::from(layers) * packet.paper().thickness.metres() * exaggeration }
+/// Where the drawn pile of a packet begins and ends, in metres above the
+/// origin of its pose. The renderer says so for a flat geometry
+/// ([`DrawnPile::of`]); a packet without one is a single sheet around the
+/// height of the origin, which keeps its lower face when drawn thicker.
+fn drawn_pile(packet: &Packet, flat: Option<&PlaneGeometry>, exaggeration: Exaggeration) -> DrawnPile {
+    flat.and_then(|flat| DrawnPile::of(flat, exaggeration)).unwrap_or_else(|| {
+        let sheet = packet.paper().thickness.metres();
+        DrawnPile { bottom: -sheet / 2.0, top: -sheet / 2.0 + sheet * exaggeration.factor() }
+    })
 }
 
 /// The mapping between packet coordinates and the world, for one packet.
@@ -76,24 +59,29 @@ pub struct Bench {
     origin: DVec3,
     /// The point of the packet that lies on the spot, in packet coordinates.
     middle: DVec2,
-    /// How far above `origin` the lines and marks on the paper lie.
-    top: f64,
+    /// Where the drawn pile begins and ends above `origin`.
+    pile: DrawnPile,
     /// The side of the packet that is up.
     side: ViewFrom,
 }
 
 impl Bench {
-    /// A packet of `layers` layers lying on `spot`, drawn `exaggeration`
-    /// times as thick as it is. The bottom of the drawn pile lies just
+    /// A packet lying on `spot`, drawn with `exaggeration`. `flat` is its
+    /// flat geometry, if it has one. The bottom of the drawn pile lies just
     /// above the work surface, and the lines and marks just above its top.
-    pub fn new(spot: DVec3, packet: &Packet, layers: u32, exaggeration: f64) -> Bench {
-        let pile = drawn_pile(packet, layers, exaggeration);
+    pub fn new(spot: DVec3, packet: &Packet, flat: Option<&PlaneGeometry>, exaggeration: Exaggeration) -> Bench {
+        let pile = drawn_pile(packet, flat, exaggeration);
         Bench {
             origin: spot + DVec3::Y * (CLEARANCE - pile.bottom),
             middle: middle(packet),
-            top: pile.top + CLEARANCE,
+            pile,
             side: ViewFrom::Above,
         }
+    }
+
+    /// How far above `origin` the lines and marks on the paper lie.
+    fn marks(self) -> f64 {
+        self.pile.top + CLEARANCE
     }
 
     /// The bench with this side of the packet up.
@@ -118,7 +106,7 @@ impl Bench {
     /// Where a point of the packet shows, on top of the paper.
     pub fn to_world(self, point: DVec2) -> DVec3 {
         let at = point - self.middle;
-        self.origin + DVec3::new(at.y, self.top, at.x * self.handedness())
+        self.origin + DVec3::new(at.y, self.marks(), at.x * self.handedness())
     }
 
     /// The point of the packet under a point of the world.
@@ -134,7 +122,7 @@ impl Bench {
 
     /// The point of the packet that a line of sight meets.
     pub fn pick(&self, ray: &Ray) -> Option<DVec2> {
-        ray.hit_plane(self.origin + DVec3::Y * self.top, DVec3::Y).map(|hit| self.to_packet(hit))
+        ray.hit_plane(self.origin + DVec3::Y * self.marks(), DVec3::Y).map(|hit| self.to_packet(hit))
     }
 
     /// The orientation that shapes a packet into this frame: the plane
@@ -162,7 +150,7 @@ impl Bench {
     /// of the bench, through the middle of the pile.
     fn turned_by(&self, angle: f64, lift: f64) -> Pose {
         let rotation = DQuat::from_rotation_x(angle);
-        let centre = DVec3::Y * (self.top - CLEARANCE) / 2.0;
+        let centre = DVec3::Y * (self.pile.bottom + self.pile.top) / 2.0;
         Pose { rotation, translation: self.origin + centre - rotation * centre + DVec3::Y * lift }
     }
 
@@ -211,7 +199,7 @@ mod tests {
         for steps in 0..=plane.folded_steps() {
             let packet = plane.packet_after(steps);
             let flat = plane.flat_after(steps).expect("the packet lies flat");
-            let bench = Bench::new(WORK_SPOT, packet, layers(flat), 4.0);
+            let bench = Bench::new(WORK_SPOT, packet, Some(flat), four_times());
             let pose = bench.pose();
             for panel in flat.panels() {
                 for (corner, on_sheet) in panel.outline().iter().zip(panel.paper_points()) {
@@ -228,6 +216,10 @@ mod tests {
         }
     }
 
+    fn four_times() -> Exaggeration {
+        Exaggeration::new(4.0).expect("a factor of four is allowed")
+    }
+
     fn panel_middle(points: &[DVec2]) -> DVec2 {
         points.iter().sum::<DVec2>() / points.len() as f64
     }
@@ -235,7 +227,7 @@ mod tests {
     #[test]
     fn a_ray_from_above_finds_the_point_of_the_packet() {
         let plane = Plane::new(Origin::BlankSheet);
-        let bench = Bench::new(WORK_SPOT, plane.packet(), 1, 4.0);
+        let bench = Bench::new(WORK_SPOT, plane.packet(), None, four_times());
         let corner = DVec2::new(0.21, 0.297);
         let ray = Ray { origin: bench.to_world(corner) + DVec3::Y, direction: -DVec3::Y };
         assert!((bench.pick(&ray).expect("the ray points down") - corner).length() < 1e-12);
