@@ -2,16 +2,17 @@
 //! went wrong and measures what must show. They skip when the machine has no
 //! GPU adapter.
 
-use paper_fold::Preset;
+use glam::DQuat;
 use paper_fold::fixtures::{dart, flat_sheet};
+use paper_fold::{Panel, PlaneGeometry, Preset};
 use paper_geom::{Angle, DVec3};
 
 use crate::frame_time_test::{flat, packets, turning_fold};
 use crate::image_test::{centre_of, headless_gpu, keep, largest_difference, luminance, mean_colour, rgb};
 use crate::renderer::{Encoding, Output, Purpose};
 use crate::{
-    Camera, Colour, DrawnPile, Exaggeration, Gpu, ImageError, OverlayLine, PlacedPlane, Pose, RenderError, Renderer,
-    RgbaImage, Scene, Setting, ViewRect,
+    Camera, Colour, DrawnPile, Exaggeration, Gpu, ImageError, OverlayLine, PaperWork, PlacedPlane, Pose, RenderError,
+    Renderer, RgbaImage, Scene, Setting, ViewRect,
 };
 
 const SIZE: [u32; 2] = [480, 270];
@@ -86,7 +87,10 @@ fn a_packet_on_the_mat_stands_on_it_at_every_exaggeration() {
 
 /// A fold that turns costs the renderer no analysis of the layers, no mesh
 /// built anew and no buffer after its first frame, and the picture is the
-/// one a renderer draws that sees only the last frame.
+/// one a renderer draws that sees only the last frame. Each frame uploads
+/// at most an eighth of the mesh's bytes: the joints around the fold and the
+/// shading of the faces beside it (The Champ: 9 %; 30 % when every vertex of
+/// those faces was written whole).
 #[test]
 fn a_turning_fold_costs_no_analysis_and_no_buffer_after_its_first_frame() {
     let Some(gpu) = headless_gpu() else { return };
@@ -102,10 +106,18 @@ fn a_turning_fold_costs_no_analysis_and_no_buffer_after_its_first_frame() {
     draw(&mut renderer, &frames[0]);
     let first = renderer.paper_work();
     assert_eq!((first.analyses, first.meshes), (1, 1));
+    // The first frame wrote the whole mesh.
+    let mesh_bytes = first.vertex_bytes;
     let mut last = None;
+    let mut before = first;
     for frame in &frames[1..] {
         last = Some(draw(&mut renderer, frame));
-        assert_eq!(renderer.paper_work(), first, "a frame of the turning fold cost more than motions");
+        let work = renderer.paper_work();
+        let built = |work: PaperWork| (work.analyses, work.meshes, work.allocations);
+        assert_eq!(built(work), built(first), "a frame of the turning fold cost more than motions");
+        let uploaded = work.vertex_bytes - before.vertex_bytes;
+        assert!(uploaded * 8 <= mesh_bytes, "a frame uploads {uploaded} of the mesh's {mesh_bytes} bytes");
+        before = work;
     }
     let last = last.expect("several frames");
     keep(&last, "fix-test-turning-fold.png");
@@ -113,6 +125,54 @@ fn a_turning_fold_costs_no_analysis_and_no_buffer_after_its_first_frame() {
     let pixels = (0..SIZE[1]).flat_map(|y| (0..SIZE[0]).map(move |x| [x, y]));
     let off = pixels.filter(|&at| differs(&last, &fresh, at)).count();
     assert!(off < 60, "{off} pixels differ from a mesh built for the last frame");
+}
+
+/// `geometry` bent as a flexible plane bends in flight: each panel moved
+/// as a flat piece, the parts on either side of the keel turned about the
+/// plane's long axis by up to `turn`, and the layers of one stack by angles
+/// that differ by up to a milliradian, so loose layers move apart by about
+/// a tenth of a millimetre, as `paper_flight::flex::FlexModel::bent` moves
+/// those of The Champ in a throw at 15 to 28 m/s.
+fn bent(geometry: &PlaneGeometry, turn: Angle) -> PlaneGeometry {
+    let panels = geometry.panels().iter().enumerate().map(|(index, panel)| {
+        let centre = panel.outline().iter().sum::<DVec3>() / panel.outline().len() as f64;
+        let side = if centre.z.abs() < 0.01 { 0.0 } else { centre.z.signum() };
+        let loose = 1e-3 * (index % 3) as f64 * turn.radians() / Angle::from_degrees(20.0).radians();
+        let rotation = DQuat::from_rotation_x(side * turn.radians() + loose);
+        let outline = panel.outline().iter().map(|&corner| rotation * corner).collect();
+        Panel::new(outline, panel.paper_points().to_vec(), panel.stack_rank()).expect("a rigid motion keeps a panel")
+    });
+    PlaneGeometry::new(*geometry.paper(), panels.collect())
+}
+
+/// A plane that bends in flight, its panels moved as flat pieces and the
+/// layers of its stacks a little against each other, costs no analysis of
+/// the layers, no mesh built anew and no buffer after its first frame, as
+/// a turning fold does. Before, any layer that moved by more than 1 nm
+/// against the others had the layers analysed anew in every frame: The
+/// Champ took 22 ms a frame instead of 4.
+#[test]
+fn a_plane_that_bends_in_flight_costs_no_analysis_after_its_first_frame() {
+    let Some(gpu) = headless_gpu() else { return };
+    let program = Preset::TheChamp.program();
+    let rest = paper_fold::shape(packets(&program).last().expect("the folded packet"), &program.shape)
+        .expect("The Champ takes its shape");
+    let at = DVec3::new(0.6, 0.7, 0.0);
+    let camera = Camera { eye: at + DVec3::new(-0.25, 0.3, -0.35), target: at, fov_y: Angle::from_degrees(40.0) };
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    let built = |work: PaperWork| (work.analyses, work.meshes, work.allocations);
+    let (mut first, mut last) = (None, None);
+    for step in 0..=10 {
+        let geometry = bent(&rest, Angle::from_degrees(2.0 * f64::from(step)));
+        let plane = PlacedPlane { geometry: &geometry, pose: Pose::at(at), exaggeration: app_exaggeration() };
+        let scene = Scene { camera, plane: Some(plane), overlay: &[] };
+        last = Some(renderer.render_to_image(&gpu, &scene, SIZE).expect("readback"));
+        let work = built(renderer.paper_work());
+        let first = *first.get_or_insert(work);
+        assert_eq!(first.0, 1, "one analysis for the first frame");
+        assert_eq!(work, first, "frame {step} cost more than motions");
+    }
+    keep(&last.expect("frames"), "fix-test-bent-plane.png");
 }
 
 /// A line from a point in view to a point behind the camera shows as far as

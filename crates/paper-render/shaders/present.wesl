@@ -46,7 +46,7 @@ fn fs_encoded(in: VertexOut) -> @location(0) vec4<f32> {
 }
 
 // For a scene target that holds what the display shows already
-// (`SceneColour::Display` in `src/renderer.rs`): the copy, scaled like
+// (`SceneColour::Display` in `src/renderer/pipelines.rs`): the copy, scaled like
 // `shown`.
 @fragment
 fn fs_copy(in: VertexOut) -> @location(0) vec4<f32> {

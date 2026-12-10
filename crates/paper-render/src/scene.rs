@@ -57,14 +57,31 @@ pub enum Quality {
     Low,
 }
 
-impl Quality {
-    /// The start of the field `quality` of the frame uniform
-    /// (`shaders/frame.wesl`): the comparisons along one side of the square a shadow is filtered over,
-    /// for the plane's shadow and for the hall's.
-    pub(crate) fn uniform(self) -> [f32; 2] {
+/// The square of depth comparisons a shadow is filtered over (D35). Each
+/// comparison mixes four texels, so the wider square softens more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum ShadowFilter {
+    TwoByTwo,
+    ThreeByThree,
+}
+
+impl ShadowFilter {
+    /// The comparisons along one side of the square, as the shaders read it
+    /// from the field `quality` of the frame uniform (`shaders/frame.wesl`).
+    pub(crate) fn side(self) -> f32 {
         match self {
-            Quality::High => [3.0, 3.0],
-            Quality::Low => [2.0, 2.0],
+            ShadowFilter::TwoByTwo => 2.0,
+            ShadowFilter::ThreeByThree => 3.0,
+        }
+    }
+}
+
+impl Quality {
+    /// How the shadows are filtered: the plane's and the hall's alike.
+    pub(crate) fn shadow_filter(self) -> ShadowFilter {
+        match self {
+            Quality::High => ShadowFilter::ThreeByThree,
+            Quality::Low => ShadowFilter::TwoByTwo,
         }
     }
 

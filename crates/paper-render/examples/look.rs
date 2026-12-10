@@ -3,11 +3,16 @@
 //! close up, the throw view, a plane
 //! far down the hall, a plane low over the floor, stacks of many layers, a
 //! phone-sized picture, and the shaped dart from above and from four sides,
-//! where a symmetric plane must look symmetric.
+//! where a symmetric plane must look symmetric, and every preset pressed
+//! flat on the mat and shaped in the hall.
 //!
 //! ```sh
-//! cargo run --release -p paper-render --example look -- <folder>
+//! cargo run --release -p paper-render --example look -- <folder> [high|low]
 //! ```
+//!
+//! The pictures depend only on the renderer and the quality, so two folders
+//! rendered before and after a change that must not change the look can be
+//! compared byte for byte.
 
 use std::path::{Path, PathBuf};
 
@@ -17,8 +22,8 @@ use paper_fold::{
 };
 use paper_geom::{Angle, DVec2, DVec3};
 use paper_render::{
-    Camera, Colour, DrawnPile, Exaggeration, Gpu, LinePattern, OrbitCamera, OverlayLine, PlacedPlane, Pose, Renderer,
-    Scene, Setting,
+    Camera, Colour, DrawnPile, Exaggeration, Gpu, LinePattern, OrbitCamera, OverlayLine, PlacedPlane, Pose, Quality,
+    Renderer, Scene, Setting,
 };
 
 const FIELD_OF_VIEW: Angle = Angle::from_degrees(40.0);
@@ -122,12 +127,20 @@ fn trail(start: DVec3) -> Vec<OverlayLine> {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let folder = PathBuf::from(std::env::args().nth(1).ok_or("usage: look <folder>")?);
+    const USAGE: &str = "usage: look <folder> [high|low]";
+    let mut args = std::env::args().skip(1);
+    let folder = PathBuf::from(args.next().ok_or(USAGE)?);
+    let quality = match args.next().as_deref() {
+        None | Some("high") => Quality::High,
+        Some("low") => Quality::Low,
+        Some(_) => return Err(USAGE.into()),
+    };
     std::fs::create_dir_all(&folder)?;
     let gpu = pollster::block_on(Gpu::headless())?;
     let info = gpu.adapter_info();
     println!("adapter: {} ({:?})", info.name, info.backend);
     let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    renderer.set_quality(&gpu, quality);
     let exaggeration = Exaggeration::new(EXAGGERATION).ok_or("bad factor")?;
 
     let dart = program("presets/classic_dart.ron");
@@ -142,8 +155,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // packet. The last fold turns the lower wing behind the packet, into
     // the mat.
     let half_open = half_open_fold(&dart, 6, 90.0).ok_or("the dart's wing fold opens")?;
-    let presets = Preset::ALL.iter().map(|&preset| Ok((preset, flat(&fold(&preset.program())?))));
-    let presets: Vec<(Preset, PlaneGeometry)> = presets.collect::<Result<_, paper_fold::FoldFailure>>()?;
+    let presets = Preset::ALL.iter().map(|&preset| {
+        let program = preset.program();
+        let packet = fold(&program)?;
+        Ok((preset, flat(&packet), shape(&packet, &program.shape)?))
+    });
+    let presets: Vec<(Preset, PlaneGeometry, PlaneGeometry)> =
+        presets.collect::<Result<_, Box<dyn std::error::Error>>>()?;
 
     let wide = [1280, 800];
     let aspect = 1280.0 / 800.0;
@@ -274,7 +292,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             overlay: Vec::new(),
         });
     // Every preset pressed flat on the mat, from above and from the side.
-    let pressed = presets.iter().flat_map(|(preset, geometry)| {
+    let pressed = presets.iter().flat_map(|(preset, geometry, _)| {
         let (centre, radius) = bounds(geometry);
         let bottom = DrawnPile::of(geometry, exaggeration).map_or(0.0, |pile| pile.bottom);
         let pose = Pose::at(bench - DVec3::Y * bottom);
@@ -287,6 +305,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             setting: Setting::Workbench,
             overlay: Vec::new(),
         })
+    });
+    // Every preset shaped, in the hall where the Shape step shows it.
+    let shaped = presets.iter().map(|(preset, _, geometry)| {
+        let (centre, radius) = bounds(geometry);
+        View {
+            name: format!("shaped-{}", preset.id()),
+            geometry: Some(geometry),
+            pose: Pose::at(shape_spot),
+            camera: orbit(shape_spot + centre, fit(radius, aspect) * 0.9, -38.0, 22.0),
+            size: wide,
+            setting: Setting::Hall,
+            overlay: Vec::new(),
+        }
     });
     // The dart's last fold half open on the mat, as the Fold step shows it
     // while the fold turns.
@@ -333,7 +364,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         setting: Setting::Hall,
         overlay: Vec::new(),
     });
-    for view in views.into_iter().chain(symmetry).chain(pressed).chain(turning).chain(heights).chain(hall) {
+    let all = views.into_iter().chain(symmetry).chain(pressed).chain(shaped).chain(turning).chain(heights).chain(hall);
+    for view in all {
         renderer.set_setting(view.setting);
         let plane = view.geometry.map(|geometry| PlacedPlane { geometry, pose: view.pose, exaggeration });
         let scene = Scene { camera: view.camera, plane, overlay: &view.overlay };

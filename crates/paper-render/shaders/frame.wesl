@@ -1,5 +1,5 @@
 // The per-frame uniform, shared by every scene and overlay shader. Matches
-// `FrameUniform` in `src/renderer.rs`, with the motions behind it.
+// `FrameUniform` in `src/renderer/frame.rs`, with the motions behind it.
 
 import package::constants::Motions;
 import package::display::{pbr_neutral, pbr_neutral_inverse, vignette};
