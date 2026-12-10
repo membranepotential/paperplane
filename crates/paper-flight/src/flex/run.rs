@@ -173,16 +173,13 @@ pub(super) fn balance(model: &FlexModel, flow: &Flow) -> Option<Vec<f64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::PHYSICS_DT;
     use crate::flex::Layers;
-    use crate::flex::checks::preset;
-    use crate::structure::{StiffnessParams, Structure};
-    use crate::{FlightModel, PHYSICS_DT};
+    use crate::flex::checks::{flex_of, preset};
+    use crate::structure::StiffnessParams;
 
     pub(crate) fn dart(layers: Layers) -> FlexModel {
-        let plane = preset("classic_dart");
-        let model = FlightModel::new(&plane).unwrap();
-        let structure = Structure::new(&plane, &model, StiffnessParams::default()).unwrap();
-        FlexModel::new(&plane, structure, layers).unwrap()
+        flex_of(&preset("classic_dart"), StiffnessParams::default(), layers)
     }
 
     /// A throw of the table "Hard throws, flown" of the design page: from

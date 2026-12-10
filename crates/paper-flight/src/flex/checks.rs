@@ -26,6 +26,13 @@ pub(crate) fn preset(name: &str) -> PlaneGeometry {
     shape(&fold(&program).expect("it folds"), &program.shape).expect("it shapes")
 }
 
+/// The flexible model of `plane` with the stiffness `params`.
+pub(crate) fn flex_of(plane: &PlaneGeometry, params: StiffnessParams, layers: Layers) -> FlexModel {
+    let model = FlightModel::new(plane).unwrap();
+    let structure = Structure::new(plane, &model, params).unwrap();
+    FlexModel::new(plane, structure, layers).unwrap()
+}
+
 pub(super) const PRESETS: [&str; 8] =
     ["classic_dart", "front_four", "heavy_nosed", "nakamura_lock", "suzanne", "the_basic", "the_champ", "the_stable"];
 
@@ -667,9 +674,7 @@ fn the_wings_of_the_dart_held_at_their_fold_lines() {
 #[test]
 fn a_bent_dart_keeps_its_panels_and_its_part_turns_are_linear() {
     let plane = preset("classic_dart");
-    let model = FlightModel::new(&plane).unwrap();
-    let structure = Structure::new(&plane, &model, StiffnessParams::default()).unwrap();
-    let flex = FlexModel::new(&plane, structure, Layers::Loose).unwrap();
+    let flex = flex_of(&plane, StiffnessParams::default(), Layers::Loose);
     let n = flex.coordinates();
     // A few millimetres in every mode.
     let one = Shape::new(Coordinates::from_fn(n, |k| 0.002 * (k as f64 + 1.0)), Coordinates::zeros(n));

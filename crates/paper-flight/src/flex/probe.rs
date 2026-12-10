@@ -15,7 +15,7 @@ use paper_fold::PlaneGeometry;
 use paper_geom::{Angle, DMat3, DQuat, DVec3};
 
 use super::air::{Bend, ModeMotion, bent_load, closest_on_triangle, renew};
-use super::checks::{preset, preset_mesh, spread};
+use super::checks::{flex_of, preset, preset_mesh, spread};
 use super::model::MeshModel;
 use super::motion::Weighted;
 use super::run::balance;
@@ -34,9 +34,7 @@ fn dart() -> (PlaneGeometry, FlexModel) {
 
 fn dart_of(params: StiffnessParams) -> (PlaneGeometry, FlexModel) {
     let plane = preset("classic_dart");
-    let model = FlightModel::new(&plane).unwrap();
-    let structure = Structure::new(&plane, &model, params).unwrap();
-    let flex = FlexModel::new(&plane, structure, Layers::Loose).unwrap();
+    let flex = flex_of(&plane, params, Layers::Loose);
     (plane, flex)
 }
 
@@ -92,9 +90,7 @@ fn the_balance_at_release_of_every_preset_throw() {
     let mut count = 0;
     for name in super::checks::PRESETS {
         let plane = preset(name);
-        let model = FlightModel::new(&plane).unwrap();
-        let structure = Structure::new(&plane, &model, StiffnessParams::default()).unwrap();
-        let flex = Arc::new(FlexModel::new(&plane, structure, Layers::Loose).unwrap());
+        let flex = Arc::new(flex_of(&plane, StiffnessParams::default(), Layers::Loose));
         for speed in [5.0, 10.0, 15.0, 20.0, 25.0, 30.0] {
             for sloppy in [0.0, 3.0] {
                 let throw = ThrowParams {

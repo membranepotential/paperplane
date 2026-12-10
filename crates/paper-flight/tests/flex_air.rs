@@ -8,7 +8,7 @@ mod common;
 
 use std::sync::Arc;
 
-use common::corpus_planes;
+use common::presets;
 use paper_flight::flex::{FlexModel, Layers};
 use paper_flight::structure::{StiffnessParams, Structure};
 use paper_flight::{AeroParams, Environment, FlightModel, Simulation, ThrowParams};
@@ -27,7 +27,7 @@ fn the_bending_at_release_relieves_the_air_load_of_every_preset() {
         spin: DVec3::new(0.4, -0.3, 0.8),
         ..ThrowParams::default()
     };
-    for preset in corpus_planes().into_iter().filter(|p| p.preset) {
+    for preset in presets() {
         let model = FlightModel::new(&preset.geometry).expect("a flight model");
         let structure = Structure::new(&preset.geometry, &model, StiffnessParams::default()).expect("a structure");
         let flex = Arc::new(FlexModel::new(&preset.geometry, structure, Layers::Loose).expect("a flexible model"));

@@ -6,31 +6,20 @@ mod common;
 
 use std::time::Instant;
 
-use common::corpus_planes;
+use common::{corpus_planes, flex_model, presets};
 use paper_flight::FlightModel;
 use paper_flight::flex::{FlexError, FlexModel, Layers, MAX_SHAPE_COORDINATES, MODE_CAP};
 use paper_flight::structure::{StiffnessParams, Structure};
-use paper_fold::PlaneGeometry;
 
 /// The bent plane at rest is the stiff plane to rounding (D46), metres.
 const SAME_PLANE: f64 = 1e-9;
 
 /// The flexible model of `plane`, or why it has none.
-fn flex(plane: &PlaneGeometry, params: StiffnessParams, layers: Layers) -> Result<FlexModel, FlexError> {
-    let model = FlightModel::new(plane).expect("a flight model");
-    let structure = Structure::new(plane, &model, params).expect("a structure");
-    FlexModel::new(plane, structure, layers)
-}
-
-fn presets() -> Vec<common::CorpusPlane> {
-    corpus_planes().into_iter().filter(|p| p.preset).collect()
-}
-
 #[test]
 fn every_preset_has_modes_and_its_plane_at_rest_is_the_stiff_plane() {
     for preset in presets() {
         for layers in [Layers::Loose, Layers::Glued] {
-            let flex = flex(&preset.geometry, StiffnessParams::default(), layers).expect("a flexible model");
+            let flex = flex_model(&preset.geometry, StiffnessParams::default(), layers).expect("a flexible model");
             let frequencies = flex.frequencies();
             println!("{} {layers:?}: {:.1?} Hz", preset.name, frequencies);
             assert!((1..=MAX_SHAPE_COORDINATES).contains(&flex.coordinates()), "{}", preset.name);
@@ -65,7 +54,7 @@ fn paper_ten_thousand_times_stiffer_gives_no_shape_coordinates() {
         ..base
     };
     let dart = presets().into_iter().find(|p| p.name == "classic_dart").expect("the dart");
-    let flex = flex(&dart.geometry, stiff, Layers::Loose).expect("a flexible model");
+    let flex = flex_model(&dart.geometry, stiff, Layers::Loose).expect("a flexible model");
     assert_eq!(flex.coordinates(), 0);
     assert!(flex.frequencies().is_empty());
     let bent = flex.bent(&flex.at_rest());
@@ -92,7 +81,7 @@ fn the_dart_builds_its_modes_in_time() {
 fn every_corpus_plane_gets_modes_or_flies_stiff_for_a_known_reason() {
     let (mut built, mut no_mesh) = (0, Vec::new());
     for plane in corpus_planes() {
-        match flex(&plane.geometry, StiffnessParams::default(), Layers::Loose) {
+        match flex_model(&plane.geometry, StiffnessParams::default(), Layers::Loose) {
             Ok(_) => built += 1,
             Err(FlexError::Mesh { panel }) => no_mesh.push(format!("{} (panel {panel})", plane.name)),
             Err(other) => panic!("{}: {other}", plane.name),
@@ -109,8 +98,9 @@ fn every_corpus_plane_gets_modes_or_flies_stiff_for_a_known_reason() {
 fn the_same_plane_builds_the_same_modes_bit_for_bit() {
     for name in ["classic_dart", "the_basic"] {
         let plane = presets().into_iter().find(|p| p.name == name).expect("the preset").geometry;
-        let build =
-            || format!("{:?}", flex(&plane, StiffnessParams::default(), Layers::Loose).expect("a flexible model"));
+        let build = || {
+            format!("{:?}", flex_model(&plane, StiffnessParams::default(), Layers::Loose).expect("a flexible model"))
+        };
         let first = build();
         for _ in 0..2 {
             assert!(build() == first, "{name}: two builds of the model differ");

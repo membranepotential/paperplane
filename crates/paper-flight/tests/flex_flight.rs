@@ -12,9 +12,9 @@ mod common;
 use std::sync::Arc;
 use std::time::Instant;
 
-use common::corpus_planes;
+use common::{flex_model, preset, presets};
 use paper_flight::flex::{FlexModel, Layers, ReleaseShape};
-use paper_flight::structure::{StiffnessParams, Structure};
+use paper_flight::structure::StiffnessParams;
 use paper_flight::{
     AeroParams, CheckedFlight, Ending, Environment, FOLD_TIME, FlightModel, FlightReport, MAX_FLIGHT_TIME, PHYSICS_DT,
     RigidState, Simulation, ThrowParams, Trajectory,
@@ -23,14 +23,12 @@ use paper_fold::PlaneGeometry;
 use paper_geom::{Angle, DVec3};
 
 fn dart() -> PlaneGeometry {
-    corpus_planes().into_iter().find(|p| p.name == "classic_dart").expect("the classic dart").geometry
+    preset("classic_dart")
 }
 
 /// The flexible model of `plane` with the stiffness of `params`.
 fn flex(plane: &PlaneGeometry, params: StiffnessParams) -> Arc<FlexModel> {
-    let model = FlightModel::new(plane).expect("a flight model");
-    let structure = Structure::new(plane, &model, params).expect("a structure");
-    Arc::new(FlexModel::new(plane, structure, Layers::Loose).expect("a flexible model"))
+    Arc::new(flex_model(plane, params, Layers::Loose).expect("a flexible model"))
 }
 
 /// Paper and creases `factor` times as stiff as the default.
@@ -158,7 +156,7 @@ fn the_energy_guard_acts_no_more_often_on_the_flexible_dart() {
 /// its wings by 29° and lands: since D60 and D61 no throw of it folds up.
 #[test]
 fn the_basic_thrown_at_fifteen_metres_per_second_folds_up() {
-    let plane = corpus_planes().into_iter().find(|p| p.name == "the_basic").expect("the basic").geometry;
+    let plane = preset("the_basic");
     let basic = flex(&plane, StiffnessParams::default());
     let flown = flexible(&basic, throw(15.0, 0.0));
     let Some(Ending::FoldedUp(fold_up)) = flown.trajectory.ending else {
@@ -222,7 +220,7 @@ fn step_returns_the_landing_of_a_flexible_flight() {
 }
 
 fn the_basic() -> PlaneGeometry {
-    corpus_planes().into_iter().find(|p| p.name == "the_basic").expect("the basic").geometry
+    preset("the_basic")
 }
 
 fn watched(flex: &Arc<FlexModel>, throw: ThrowParams) -> Simulation {
@@ -374,7 +372,7 @@ fn the_flexible_flight_costs_at_most_a_fifth_of_its_flight_time() {
 fn table_of_the_presets() {
     let handling_params = AeroParams::default();
     println!("preset | throw | stiff: distance, time, class | flexible: distance, time, class, largest turn, ending");
-    for preset in corpus_planes().into_iter().filter(|p| p.preset) {
+    for preset in presets() {
         let flex = flex(&preset.geometry, StiffnessParams::default());
         let model = flex.structure().model().clone();
         let handling = model.handling(&Environment::default(), &handling_params);
@@ -422,7 +420,7 @@ fn table_of_folding_up() {
         simulation.ending()
     };
     println!("preset | throw | step-1 check (D21) | watched stiff (D68) | flexible");
-    for preset in corpus_planes().into_iter().filter(|p| p.preset) {
+    for preset in presets() {
         let flex = flex(&preset.geometry, StiffnessParams::default());
         let structure = Arc::new(flex.structure().clone());
         for speed in [10.0, 15.0, 20.0, 25.0, 30.0] {
@@ -453,7 +451,7 @@ fn table_of_folding_up() {
 #[ignore = "prints an investigation, asserts nothing"]
 fn how_far_a_sloppy_throw_goes_sideways() {
     for name in ["classic_dart", "heavy_nosed", "suzanne", "the_stable"] {
-        let plane = corpus_planes().into_iter().find(|p| p.name == name).expect("a preset").geometry;
+        let plane = preset(name);
         let flex = flex(&plane, StiffnessParams::default());
         let model = flex.structure().model().clone();
         for speed in [5.0, 10.0, 15.0] {

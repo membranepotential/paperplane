@@ -5,6 +5,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use paper_flight::flex::{FlexError, FlexModel, Layers};
+use paper_flight::structure::{StiffnessParams, Structure};
 use paper_flight::{AeroParams, Environment, FlightModel, Hall, RigidState, Simulation, SurfaceLoad, ThrowParams};
 use paper_fold::{FoldProgram, Panel, Paper, PlaneGeometry, fold, parse_program, shape};
 use paper_geom::{Angle, DVec2, DVec3};
@@ -22,6 +24,23 @@ pub struct CorpusPlane {
     /// Whether the program is one of the presets.
     pub preset: bool,
     pub geometry: PlaneGeometry,
+}
+
+/// The preset planes, folded and shaped.
+pub fn presets() -> Vec<CorpusPlane> {
+    corpus_planes().into_iter().filter(|plane| plane.preset).collect()
+}
+
+/// The preset of the program file `name`, folded and shaped.
+pub fn preset(name: &str) -> PlaneGeometry {
+    presets().into_iter().find(|plane| plane.name == name).unwrap_or_else(|| panic!("no preset {name}")).geometry
+}
+
+/// The flexible model of `plane` with the stiffness `params`.
+pub fn flex_model(plane: &PlaneGeometry, params: StiffnessParams, layers: Layers) -> Result<FlexModel, FlexError> {
+    let model = FlightModel::new(plane).expect("a flight model");
+    let structure = Structure::new(plane, &model, params).expect("a structure");
+    FlexModel::new(plane, structure, layers)
 }
 
 /// Every program in the corpus that folds and shapes, in the order of the
