@@ -1,3 +1,15 @@
+//! Convex polygons: the facets of folded paper, and the cuts, overlaps and
+//! moves that folding needs.
+//!
+//! Invariant: a [`ConvexPolygon`] has at least three corners, no two
+//! neighbouring corners closer than [`LENGTH_EPS`], its corners in
+//! counter-clockwise order, convexity up to [`LENGTH_EPS`] (no corner turns
+//! right by more than that), and an area of at least [`AREA_EPS`]. [`ConvexPolygon::new`] checks all of this,
+//! and every operation that makes a new polygon either goes through it or
+//! keeps the invariant by construction ([`ConvexPolygon::transformed`]).
+//!
+//! Corners are in metres, in whatever plane frame the caller works in.
+
 use crate::{AREA_EPS, DVec2, Isometry2, LENGTH_EPS, Line2, PARALLEL_EPS, Side};
 
 /// A convex polygon with its corners in counter-clockwise order.
@@ -33,6 +45,9 @@ pub struct Split {
 
 impl ConvexPolygon {
     /// Builds a polygon from its corners, given in either turning direction.
+    /// Corners that repeat their neighbour (closer than [`LENGTH_EPS`]) are
+    /// dropped first; then the corners must make a valid polygon (see the
+    /// module documentation), or the error says which rule they break.
     pub fn new(mut vertices: Vec<DVec2>) -> Result<Self, PolygonError> {
         dedup_ring(&mut vertices);
         if vertices.len() < 3 {
@@ -85,6 +100,7 @@ impl ConvexPolygon {
         (0..n).map(move |i| (self.vertices[i], self.vertices[(i + 1) % n]))
     }
 
+    /// The area in m², always at least [`AREA_EPS`].
     pub fn area(&self) -> f64 {
         signed_area(&self.vertices)
     }
@@ -95,7 +111,8 @@ impl ConvexPolygon {
         weighted / (6.0 * self.area())
     }
 
-    /// True if `p` lies inside or on the boundary.
+    /// True if `p` lies inside or on the boundary. A point counts as on the
+    /// boundary if it lies outside an edge by at most [`LENGTH_EPS`].
     pub fn contains(&self, p: DVec2) -> bool {
         self.edges().all(|(a, b)| (b - a).perp_dot(p - a) >= -LENGTH_EPS * (b - a).length())
     }
@@ -106,7 +123,9 @@ impl ConvexPolygon {
         self.vertices[1..].windows(2).map(move |pair| [first, pair[0], pair[1]])
     }
 
-    /// Cuts the polygon along `line`.
+    /// Cuts the polygon along `line`. Corners closer to the line than
+    /// [`LENGTH_EPS`] go into both parts; a part with less area than
+    /// [`AREA_EPS`], or one that is no valid polygon, is `None`.
     pub fn split(&self, line: &Line2) -> Split {
         let mut left = Vec::with_capacity(self.vertices.len() + 2);
         let mut right = Vec::with_capacity(self.vertices.len() + 2);
@@ -168,7 +187,8 @@ impl ConvexPolygon {
         (exit - enter > LENGTH_EPS).then_some((enter, exit))
     }
 
-    /// The polygon moved by `motion`.
+    /// The polygon moved by `motion`, still counter-clockwise: a mirror would
+    /// turn the order around, so the corners are then reversed.
     pub fn transformed(&self, motion: &Isometry2) -> ConvexPolygon {
         let mut vertices: Vec<DVec2> = self.vertices.iter().map(|&v| motion.apply(v)).collect();
         if motion.is_mirrored() {
@@ -179,7 +199,8 @@ impl ConvexPolygon {
     }
 }
 
-/// Positive for counter-clockwise order.
+/// The area enclosed by the ring of `vertices`, in m² (shoelace formula):
+/// positive for counter-clockwise order, negative for clockwise.
 fn signed_area(vertices: &[DVec2]) -> f64 {
     let n = vertices.len();
     (0..n).map(|i| vertices[i].perp_dot(vertices[(i + 1) % n])).sum::<f64>() / 2.0

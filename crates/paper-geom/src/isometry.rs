@@ -1,9 +1,17 @@
+//! Rigid motions of the plane: where a facet of folded paper lies.
+//!
+//! Invariant: the linear part of an [`Isometry2`] is orthogonal, up to
+//! rounding. Its fields are private and the only ways to build one are the
+//! identity, a mirror across a [`Line2`], composition and inversion, which all
+//! keep it orthogonal. A motion therefore keeps lengths and areas.
+
 use crate::{DMat2, DVec2, Line2};
 
 /// A rigid motion of the plane: a rotation, optionally a mirror, and a shift.
 ///
 /// A facet of folded paper keeps its shape, so its position in the folded
-/// packet is fully described by one of these.
+/// packet is fully described by one of these: it maps sheet coordinates to
+/// packet coordinates, both in metres.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Isometry2 {
     /// Orthogonal. Determinant +1 (rotation) or -1 (rotation and mirror).
@@ -12,6 +20,7 @@ pub struct Isometry2 {
 }
 
 impl Isometry2 {
+    /// The motion that changes nothing.
     pub const IDENTITY: Isometry2 = Isometry2 { linear: DMat2::IDENTITY, translation: DVec2::ZERO };
 
     /// The mirror image across `line`.
@@ -30,17 +39,21 @@ impl Isometry2 {
         Isometry2 { linear: next.linear * self.linear, translation: next.linear * self.translation + next.translation }
     }
 
+    /// The motion that undoes `self`: `self.then(&self.inverse())` is the
+    /// identity, up to rounding.
     pub fn inverse(&self) -> Self {
         // The inverse of an orthogonal matrix is its transpose.
         let linear = self.linear.transpose();
         Isometry2 { linear, translation: -(linear * self.translation) }
     }
 
+    /// Moves the point `p`: rotation and mirror, then the shift.
     pub fn apply(&self, p: DVec2) -> DVec2 {
         self.linear * p + self.translation
     }
 
-    /// Applies only the rotation and mirror, for directions.
+    /// Rotates and mirrors the direction `v`, without the shift. A unit
+    /// vector stays a unit vector, up to rounding.
     pub fn apply_dir(&self, v: DVec2) -> DVec2 {
         self.linear * v
     }

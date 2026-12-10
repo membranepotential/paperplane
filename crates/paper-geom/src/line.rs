@@ -1,9 +1,19 @@
+//! Directed lines in the plane, and on which side of one a point lies.
+//!
+//! Invariant: a [`Line2`] has a finite point and a finite direction of unit
+//! length. Its fields are private and every constructor checks this, so code
+//! that holds a `Line2` never divides by the length of its direction.
+//!
+//! Points and lengths are in metres, in whatever plane frame the caller works
+//! in: `paper-fold` uses the sheet and the folded packet.
+
 use crate::{DVec2, LENGTH_EPS};
 
 /// A directed, infinite line in the plane.
 ///
 /// The direction gives the line a left and a right side: standing on the line
-/// and looking along its direction, the left side is to the left.
+/// and looking along its direction, the left side is to the left. Fold code
+/// relies on this: the paper on the left of a fold line moves.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Line2 {
     point: DVec2,
@@ -21,13 +31,15 @@ pub enum Side {
 }
 
 impl Line2 {
-    /// The line through `point` along `dir`. `None` if `dir` has no length.
+    /// The line through `point` along `dir`; `dir` need not have unit length.
+    /// `None` if `dir` has no length or a coordinate is not finite.
     pub fn new(point: DVec2, dir: DVec2) -> Option<Self> {
         let dir = dir.try_normalize()?;
         (point.is_finite() && dir.is_finite()).then_some(Line2 { point, dir })
     }
 
-    /// The line from `a` toward `b`. `None` if the points coincide.
+    /// The line from `a` toward `b`. `None` if the points are closer than
+    /// [`LENGTH_EPS`] or a coordinate is not finite.
     pub fn through(a: DVec2, b: DVec2) -> Option<Self> {
         if a.distance(b) < LENGTH_EPS {
             return None;
@@ -37,7 +49,8 @@ impl Line2 {
 
     /// The line of points that are equally far from both points: folding along
     /// it puts `moving` onto `target`. `moving` lies on the left side.
-    /// `None` if the points coincide.
+    /// `None` if the points are closer than [`LENGTH_EPS`] or a coordinate is
+    /// not finite.
     pub fn bisector(moving: DVec2, target: DVec2) -> Option<Self> {
         if moving.distance(target) < LENGTH_EPS {
             return None;
@@ -46,6 +59,8 @@ impl Line2 {
         Line2::new((moving + target) / 2.0, (target - moving).perp())
     }
 
+    /// The point the line was built through, in metres. Positions along the
+    /// line ([`Line2::param`]) are measured from it.
     pub fn point(&self) -> DVec2 {
         self.point
     }
@@ -65,11 +80,14 @@ impl Line2 {
         Line2 { point: self.point, dir: -self.dir }
     }
 
-    /// Distance of `p` from the line: positive on the left, negative on the right.
+    /// Distance of `p` from the line in metres: positive on the left, negative
+    /// on the right.
     pub fn signed_distance(&self, p: DVec2) -> f64 {
         self.left_normal().dot(p - self.point)
     }
 
+    /// Where `p` lies: [`Side::On`] if it is closer to the line than
+    /// [`LENGTH_EPS`], otherwise the side its signed distance points to.
     pub fn side(&self, p: DVec2) -> Side {
         let d = self.signed_distance(p);
         if d > LENGTH_EPS {
@@ -81,7 +99,8 @@ impl Line2 {
         }
     }
 
-    /// Position of `p` along the line, measured from [`Line2::point`].
+    /// Position of `p` along the line in metres, measured from
+    /// [`Line2::point`] in the direction of [`Line2::dir`].
     pub fn param(&self, p: DVec2) -> f64 {
         self.dir.dot(p - self.point)
     }

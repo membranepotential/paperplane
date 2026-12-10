@@ -1,6 +1,10 @@
 //! Quantities with a unit, so that degrees and radians or grams and kilograms
 //! cannot be mixed up. Files store them in the unit people use: degrees,
 //! g/m² and millimetres.
+//!
+//! Invariants: an [`Angle`] read from a file is finite; a [`Grammage`] and a
+//! [`Thickness`] are always positive and finite. The fields are private, and
+//! every constructor and every `Deserialize` checks this.
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 
@@ -14,7 +18,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 pub struct Angle(f64);
 
 impl Angle {
+    /// No turn.
     pub const ZERO: Angle = Angle(0.0);
+    /// 180°: a fold that lays the paper flat onto itself.
     pub const HALF_TURN: Angle = Angle(180.0);
 
     /// Converts to degrees, which rounds: `from_radians(r).radians()` can
@@ -23,22 +29,27 @@ impl Angle {
         Angle(radians.to_degrees())
     }
 
+    /// Exact: the angle keeps the number it was given.
     pub const fn from_degrees(degrees: f64) -> Self {
         Angle(degrees)
     }
 
+    /// The angle in radians, the unit of the trigonometric functions.
     pub const fn radians(self) -> f64 {
         self.0.to_radians()
     }
 
+    /// The angle in degrees, exactly as stored.
     pub const fn degrees(self) -> f64 {
         self.0
     }
 
+    /// The sine, computed from [`Angle::radians`].
     pub fn sin(self) -> f64 {
         self.radians().sin()
     }
 
+    /// The cosine, computed from [`Angle::radians`].
     pub fn cos(self) -> f64 {
         self.radians().cos()
     }
@@ -64,10 +75,12 @@ impl Grammage {
         Grammage(gsm / 1000.0)
     }
 
+    /// In grams per square metre.
     pub const fn gsm(self) -> f64 {
         self.0 * 1000.0
     }
 
+    /// In kilograms per square metre, the SI unit that physics uses.
     pub const fn kg_per_m2(self) -> f64 {
         self.0
     }
@@ -78,6 +91,7 @@ impl Grammage {
 pub struct Thickness(f64);
 
 impl Thickness {
+    /// From millimetres, the unit paper thickness is given in.
     /// Returns `None` unless the value is positive and finite.
     pub fn try_from_mm(mm: f64) -> Option<Self> {
         (mm.is_finite() && mm > 0.0).then_some(Thickness(mm / 1000.0))
@@ -92,10 +106,12 @@ impl Thickness {
         Thickness(mm / 1000.0)
     }
 
+    /// In millimetres.
     pub const fn mm(self) -> f64 {
         self.0 * 1000.0
     }
 
+    /// In metres, the SI unit that geometry and physics use.
     pub const fn metres(self) -> f64 {
         self.0
     }
