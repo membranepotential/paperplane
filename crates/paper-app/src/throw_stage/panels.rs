@@ -676,6 +676,8 @@ mod tests {
             path: Path::default(),
             ending: None,
             report: FlightReport { class, events: Vec::new(), numbers, tip },
+            thrown: paper_flight::ThrowParams::default(),
+            told: super::super::ToldFlight { distance: 5.0, seconds: 1.0, sentence: String::new(), speed: 0.0 },
         }
     }
 

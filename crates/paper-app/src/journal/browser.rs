@@ -112,8 +112,10 @@ impl Sink for BrowserSink {
 }
 
 /// Opens the journal of this page in `mode`: the event log always, the
-/// input record with [`Mode::Full`].
-pub fn open(mode: Mode) -> Journal {
+/// input record with [`Mode::Full`]. Returns whether the log is new in this
+/// tab: no ring from before a reload.
+pub fn open(mode: Mode) -> (Journal, bool) {
+    let first = session_storage().ok().and_then(|storage| storage.get_item(KEY).ok().flatten()).is_none();
     // Through `Reflect`: the `Navigator` binding is not among the crate's
     // `web-sys` features, and this is its one use.
     let agent = web_sys::window()
@@ -122,7 +124,7 @@ pub fn open(mode: Mode) -> Journal {
         .and_then(|agent| agent.as_string())
         .unwrap_or_else(|| "a browser".to_owned());
     let about = About::now(mode, agent, Wall::local());
-    Journal::new(BrowserSink::resume(mode == Mode::Full), about)
+    (Journal::new(BrowserSink::resume(mode == Mode::Full), about), first)
 }
 
 /// Hands the whole session to the player as a download, named by its time.

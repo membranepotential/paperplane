@@ -132,10 +132,23 @@ fn describe(event: &Event) -> Option<String> {
         },
         Event::FoldUndone => "undo".to_owned(),
         Event::FoldRedone => "redo".to_owned(),
-        Event::FoldRefused { step, reason, .. } => {
-            let kind = step.as_ref().map(|step| format!("{} ", step_kind(step))).unwrap_or_default();
-            format!("{kind}fold refused: {reason:?}")
+        Event::LineOffered { at_step, moves, .. } => {
+            let moves: Vec<String> = moves
+                .iter()
+                .map(|answer| match &answer.grey {
+                    None => format!("{:?}", answer.how),
+                    Some(why) => format!("{:?} grey ({why})", answer.how),
+                })
+                .collect();
+            format!("line after step {at_step}: {}", moves.join(", "))
         }
+        Event::MoveChosen { how } => format!("move chosen: {how:?}"),
+        Event::FoldRefused { at_step, steps, reason, file, .. } => {
+            let kind = steps.first().map(|step| format!("{} ", step_kind(step))).unwrap_or_default();
+            let file = file.as_ref().map(|file| format!("; {file}")).unwrap_or_default();
+            format!("{kind}line after step {at_step} refused: {reason:?}{file}")
+        }
+        Event::ShapeRefused { control, reason } => format!("shape refused at the {control}: {reason:?}"),
         Event::PaperChanged { paper } => format!("paper changed: {paper:?}"),
         Event::MirrorChanged { .. } => "mirror line changed".to_owned(),
         Event::ShapeSettled { .. } => "shape set".to_owned(),
@@ -186,6 +199,7 @@ fn shelf_words(action: &ShelfAction) -> String {
         ShelfAction::Save => "save".to_owned(),
         ShelfAction::SaveAsCopy => "save as a copy".to_owned(),
         ShelfAction::SaveToFile => "save to a file".to_owned(),
+        ShelfAction::ChooseFile => "open a file".to_owned(),
         ShelfAction::Rename { id, name } => format!("rename {id} to {name:?}"),
         ShelfAction::Duplicate { id } => format!("duplicate {id}"),
         ShelfAction::Delete { id } => format!("delete {id}"),

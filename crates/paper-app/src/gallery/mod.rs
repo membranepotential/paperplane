@@ -639,6 +639,7 @@ fn ask(ui: &mut Ui, state: &mut GalleryState) -> Option<Choice> {
         Asking::Delete(_) => {
             let question = text::delete_question(&name);
             let answer = widgets::confirm_dialog(ui, "delete-plane", &question, text::DELETE, text::KEEP_IT)?;
+            crate::journal::note::answered(ui.ctx(), "delete-plane", answer);
             state.asking = None;
             (answer == Answer::Confirm).then(|| {
                 state.page = Page::default();
@@ -653,7 +654,9 @@ fn ask(ui: &mut Ui, state: &mut GalleryState) -> Option<Choice> {
                 confirm: text::RENAME,
                 cancel: text::CANCEL,
             };
-            match widgets::name_dialog(ui, "rename-plane", typed, question)? {
+            let answer = widgets::name_dialog(ui, "rename-plane", typed, question)?;
+            crate::journal::note::answered(ui.ctx(), "rename-plane", answer);
+            match answer {
                 Answer::Cancel => {
                     state.asking = None;
                     None

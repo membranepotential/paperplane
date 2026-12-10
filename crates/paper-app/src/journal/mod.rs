@@ -17,6 +17,8 @@
 //! | [`summary`] | A session as a short timeline for a reader. |
 //! | `replay` | Natively: the input record played into a fresh core, with pictures at the end of every throw and at given moments. |
 //! | [`logger`] | The records of the `log` facade as events. |
+//! | [`note`] | [`Noted`]: what only a screen knows, handed to the journal as data. |
+//! | [`text`] | What the program tells the player about the session log. |
 //! | [`time`] | Dates and the local time of day without a crate. |
 //!
 //! A [`Journal`] is a handle: cheap to clone, and when it is off every call
@@ -32,6 +34,7 @@ pub mod feed;
 pub mod folder;
 pub mod kept;
 pub mod logger;
+pub mod note;
 pub mod observe;
 pub mod read;
 pub mod record;
@@ -42,6 +45,7 @@ pub mod ring;
 pub mod sink;
 pub mod summary;
 pub mod tape;
+pub mod text;
 pub mod time;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -53,6 +57,7 @@ use web_time::Instant;
 
 pub use event::{About, Entry, Event, Landing, ThrowHow, ThrowNumber, ThrowSettings};
 pub use feed::{Feed, Opening};
+pub use note::Noted;
 pub use observe::Observer;
 pub use record::Recorder;
 pub use sink::{MemoryLog, MemorySink, Record, Sink};
@@ -124,6 +129,21 @@ impl Mode {
             Mode::Full => "full",
         }
     }
+}
+
+/// Where the session log of this session is kept, as the player reads it
+/// (D65): the core says so in the menu entry "Session log", in the About
+/// panel, and once in the notice strip.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(tag = "at", rename_all = "snake_case")]
+pub enum SessionLog {
+    /// No session log: the headless runner, the tests, `--journal off`.
+    #[default]
+    Off,
+    /// Natively: the session's folder.
+    Folder { folder: String },
+    /// In the browser: in the tab, until it closes.
+    Browser,
 }
 
 /// The journal of a session: a cheap handle that every part of the
@@ -268,6 +288,28 @@ impl Journal {
         self.emit(Event::Landed { throw, landing });
     }
 
+    /// The line that waits is refused (see [`Event::FoldRefused`]): keeps
+    /// the first `at_step` steps of `program` with the refused `steps`
+    /// after them, and writes the event.
+    pub fn refused(&self, program: &FoldProgram, refusal: Refused) {
+        let Some(mut state) = self.state() else { return };
+        let Refused { at_step, steps, reason, error, at } = refusal;
+        let file = (!steps.is_empty()).then(|| {
+            let file = state.next_kept("refused");
+            let kept: Vec<_> = program.steps.iter().take(at_step).chain(&steps).cloned().collect();
+            let asked = FoldProgram { steps: kept, ..program.clone() };
+            let header = [
+                format!("The last {} step(s) are refused: {reason}", steps.len()),
+                format!("The engine said: {error}"),
+                "Fold it again without the interface: cargo run -p paper-cli -- --program <this file>".to_owned(),
+            ];
+            let text = kept::program_text(&asked, &kept::moment(state.t, state.frame), &header);
+            state.sink.write(Record::File { path: file.clone(), text });
+            file
+        });
+        state.write_event(Event::FoldRefused { at_step, steps, reason, error, at, file });
+    }
+
     /// The fold program came to rest after a change: writes its kept state
     /// and the event that names it.
     pub fn keep_program(&self, program: &FoldProgram) {
@@ -312,6 +354,16 @@ impl Journal {
     pub fn whole(&self) -> Option<String> {
         self.state().and_then(|state| state.sink.whole())
     }
+}
+
+/// A refused fold line, as [`Journal::refused`] keeps it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Refused {
+    pub at_step: usize,
+    pub steps: Vec<paper_fold::Step>,
+    pub reason: String,
+    pub error: String,
+    pub at: Option<[f64; 2]>,
 }
 
 #[cfg(test)]

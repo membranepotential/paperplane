@@ -86,6 +86,7 @@ use self::propose::{Draft, FlapPick, FlapRun, Move, Pick};
 use self::settle::{Dropped, Edit};
 use self::sight::Sight;
 use self::steps::{Apart, Drag, History, Insight, Snapshot};
+use crate::journal::Noted;
 use crate::plane::Plane;
 use crate::screen::{ScreenFrame, ScreenOutput};
 use crate::state::FoldView;
@@ -372,6 +373,9 @@ pub struct FoldState {
     /// What the last edit of the steps took from the shape: the player is
     /// told until the next change, see [`FoldState::changed`].
     dropped: Option<Dropped>,
+    /// The line that waits as the journal was last told of it, see
+    /// `folding::note_line`.
+    journaled: Option<sight::Asked>,
 }
 
 /// How a change of what the player edits goes into the history.
@@ -402,6 +406,7 @@ impl Default for FoldState {
             apart: Apart::default(),
             refused: None,
             dropped: None,
+            journaled: None,
         }
     }
 }
@@ -617,16 +622,16 @@ impl FoldState {
     /// Undo takes back the last edit of the player. A plane just opened
     /// has none, and the button is off: its steps are walked through with
     /// "Previous" and taken out with "Delete this step".
-    fn undo(&mut self, plane: &mut Plane) {
-        if let Some(before) = self.history.undo(self.snapshot(plane)) {
-            self.put_back(plane, before);
-        }
+    /// Returns whether there was an edit to undo.
+    fn undo(&mut self, plane: &mut Plane) -> bool {
+        let before = self.history.undo(self.snapshot(plane));
+        before.map(|before| self.put_back(plane, before)).is_some()
     }
 
-    fn redo(&mut self, plane: &mut Plane) {
-        if let Some(after) = self.history.redo(self.snapshot(plane)) {
-            self.put_back(plane, after);
-        }
+    /// Returns whether there was an edit to redo.
+    fn redo(&mut self, plane: &mut Plane) -> bool {
+        let after = self.history.redo(self.snapshot(plane));
+        after.map(|after| self.put_back(plane, after)).is_some()
     }
 
     /// Gives the plane a program of the history. The view shows the paper
@@ -672,10 +677,13 @@ pub fn show(
         FoldView::Flat => folding::show(ui, frame, state, plane),
         FoldView::Shaped => shaping::show(ui, frame, state, plane),
     };
-    match history {
-        Some(Way::Back) => state.undo(plane),
-        Some(Way::Forward) => state.redo(plane),
-        None => {}
+    let noted = match history {
+        Some(Way::Back) => state.undo(plane).then_some(Noted::FoldUndone),
+        Some(Way::Forward) => state.redo(plane).then_some(Noted::FoldRedone),
+        None => None,
+    };
+    if let Some(noted) = noted {
+        crate::journal::note::note(ui.ctx(), noted);
     }
     // The frame after an edit shows its result.
     output.animating |= history.is_some();

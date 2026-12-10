@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use paper_app::core::{Core, FrameInput};
 use paper_app::graphics::Graphics;
 use paper_app::graphics::faults::{self, Link, Reaction, Streak};
+use paper_app::journal::Recorder;
 use paper_app::state::App;
 use paper_app::window::Drawing;
 use paper_render::{FrameOutcome, Gpu, ImageError, RenderError, Renderer, RgbaImage};
@@ -32,7 +33,8 @@ struct Running {
 fn connect(core: &mut Core, replacing: bool) -> Option<Running> {
     let gpu = pollster::block_on(Gpu::headless()).ok()?;
     let graphics = Graphics::from_info(&gpu.adapter_info());
-    let drawing = Drawing::new(core, &gpu, Renderer::IMAGE_FORMAT, graphics, replacing);
+    // Without a journal: the recorder passes every call on.
+    let drawing = Drawing::new(&mut Recorder::default(), core, &gpu, Renderer::IMAGE_FORMAT, graphics, replacing);
     Some(Running { gpu, drawing })
 }
 

@@ -69,6 +69,13 @@ pub struct Opening {
     /// The sheet of the narrow layout was open (`--sheet`).
     #[serde(default)]
     pub sheet_open: bool,
+    /// Where the session log is kept, as the menu says it.
+    #[serde(default)]
+    pub log: super::SessionLog,
+    /// The session log is new on this machine or in this tab: the notice
+    /// strip says so once.
+    #[serde(default)]
+    pub tell_log: bool,
 }
 
 /// The screen and the plane of the start.
@@ -105,7 +112,12 @@ impl Opening {
     /// The opening of `Headless::new`: the Classic dart in the Fold step.
     pub fn classic_dart() -> Opening {
         let id = Origin::Preset(paper_fold::Preset::ClassicDart).id().to_owned();
-        Opening { start: Start::Plane { plane: OpeningPlane::Gallery { id }, step: Screen::Fold }, sheet_open: false }
+        Opening {
+            start: Start::Plane { plane: OpeningPlane::Gallery { id }, step: Screen::Fold },
+            sheet_open: false,
+            log: super::SessionLog::Off,
+            tell_log: false,
+        }
     }
 
     /// The application state this opening starts with, as the command
@@ -132,6 +144,7 @@ impl Opening {
     pub fn core(&self) -> Result<crate::core::Core, OpeningError> {
         let mut core = crate::core::Core::new(self.app()?);
         core.set_sheet_open(self.sheet_open);
+        core.set_session_log(self.log.clone(), self.tell_log);
         Ok(core)
     }
 }
@@ -787,11 +800,11 @@ mod tests {
     fn an_opening_names_a_plane_of_the_gallery_or_fails() {
         let dart = Opening::classic_dart().app().expect("the dart opens");
         assert_eq!(dart.step(), Some(Step::Fold));
-        let gallery = Opening { start: Start::Gallery, sheet_open: false };
+        let gallery = Opening { start: Start::Gallery, ..Opening::classic_dart() };
         assert_eq!(gallery.app().expect("the gallery opens").step(), None);
         let unknown = Opening {
             start: Start::Plane { plane: OpeningPlane::Gallery { id: "no_plane".into() }, step: Screen::Shape },
-            sheet_open: false,
+            ..Opening::classic_dart()
         };
         assert_eq!(unknown.app().err(), Some(OpeningError::NoSuchPlane("no_plane".into())));
     }

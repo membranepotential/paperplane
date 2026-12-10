@@ -29,7 +29,9 @@
 //! `index.html` adds `rect(name)`, which returns one entry of `controls`.
 //! The program adds `loseDevice()`, which destroys the GPU device at once,
 //! outside a frame, as a driver reset does ([`offer_lose_device`]). The
-//! program then connects anew by itself.
+//! program then connects anew by itself. It adds `sessionLog()`, which
+//! returns the session journal of the tab as the text the download holds
+//! ([`offer_session_log`]), or `null` if no journal is kept.
 
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -75,13 +77,18 @@ pub fn canvas_pixels_per_point() -> Option<f32> {
 /// `?backend=webgl2`. Tests use it to reach a browser's WebGPU shader
 /// compiler even where it runs only on a CPU fallback adapter.
 pub fn backend_choice() -> BackendChoice {
-    let search = window().and_then(|window| window.location().search().ok()).unwrap_or_default();
-    let backend = web_sys::UrlSearchParams::new_with_str(&search).ok().and_then(|params| params.get("backend"));
-    match backend.as_deref() {
+    match url_parameter("backend").as_deref() {
         Some("webgpu") => BackendChoice::WebGpu,
         Some("webgl2") => BackendChoice::WebGl2,
         _ => BackendChoice::Auto,
     }
+}
+
+/// The value of the parameter `name` of the page's URL, such as `full`
+/// for `?journal=full`.
+pub fn url_parameter(name: &str) -> Option<String> {
+    let search = window().and_then(|window| window.location().search().ok()).unwrap_or_default();
+    web_sys::UrlSearchParams::new_with_str(&search).ok().and_then(|params| params.get(name))
 }
 
 /// True if the main pointer is a finger, as on phones and tablets.
@@ -151,6 +158,19 @@ pub fn offer_lose_device(lose: impl Fn() + 'static) {
     set(&target, "loseDevice", lose.as_ref().clone());
     // The page keeps it for as long as it lives.
     lose.forget();
+}
+
+/// Puts `sessionLog()` into the test interface: the whole session of
+/// `journal`, as [`crate::journal::browser::download`] hands it over.
+pub fn offer_session_log(journal: crate::journal::Journal) {
+    let Some(target) = window().and_then(|window| Reflect::get(&window, &"paperplane".into()).ok()) else { return };
+    let whole = Closure::<dyn Fn() -> JsValue>::new(move || {
+        journal.flush();
+        journal.whole().map_or(JsValue::NULL, |text| text.into())
+    });
+    set(&target, "sessionLog", whole.as_ref().clone());
+    // The page keeps it for as long as it lives.
+    whole.forget();
 }
 
 /// Watches the WebGL context of `window`'s canvas. A browser loses it with

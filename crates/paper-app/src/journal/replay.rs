@@ -14,10 +14,10 @@ use super::event::Event;
 use super::feed::{Feed, OpeningError};
 use super::read::Session;
 use super::tape::{Answers, Miss, PlayedFiles, PlayedStore, SharedAnswers};
-use crate::core::{Core, FrameOutput, Storage};
+use super::{Journal, Recorder};
+use crate::core::{Core, FrameOutput};
 use crate::pictures::{PictureJob, PictureTextures, Rendered};
 use crate::state::KeepWork;
-use crate::storage::Library;
 
 /// Why a replay cannot start.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -32,6 +32,9 @@ pub enum ReplayError {
 #[derive(Debug)]
 pub struct Replay {
     core: Core,
+    /// Every call goes through it: a replay may keep a journal of its own,
+    /// which a determinism check compares with the recorded one.
+    recorder: Recorder,
     feeds: std::vec::IntoIter<Feed>,
     answers: SharedAnswers,
     /// The number of the last frame, from 1.
@@ -59,11 +62,21 @@ pub enum Played {
 impl Replay {
     /// A replay of `feeds`, whose first is the opening.
     pub fn new(feeds: Vec<Feed>) -> Result<Replay, ReplayError> {
+        Replay::recorded(feeds, Journal::off())
+    }
+
+    /// A replay of `feeds` that keeps its own `journal`, as the window
+    /// does: on the build that recorded the feeds it writes the same
+    /// events.
+    pub fn recorded(feeds: Vec<Feed>, journal: Journal) -> Result<Replay, ReplayError> {
         let mut feeds = feeds.into_iter();
         let Some(Feed::Opening(opening)) = feeds.next() else { return Err(ReplayError::NoOpening) };
         let core = opening.core()?;
+        let mut recorder = Recorder::new(journal);
+        recorder.open(&opening, &core);
         Ok(Replay {
             core,
+            recorder,
             feeds,
             answers: Arc::new(Mutex::new(Answers::default())),
             frame: 0,
@@ -115,51 +128,48 @@ impl Replay {
                     _ => None,
                 });
                 self.unrecorded.extend(unrecorded);
-                let output = self.core.frame(record.input());
+                let output = self.recorder.frame(&mut self.core, record.input());
                 self.job.clone_from(&output.pictures.job);
                 Played::Frame { number: self.frame, t: self.t, size: record.size, output: Box::new(output) }
             }
             Feed::Graphics { api, adapter, software } => {
-                self.core.set_graphics(crate::graphics::Graphics { api: api.into(), adapter, software });
+                let graphics = crate::graphics::Graphics { api: api.into(), adapter, software };
+                self.recorder.set_graphics(&mut self.core, graphics);
                 Played::Call
             }
             Feed::Lighten => {
-                self.core.lighten();
+                self.recorder.lighten(&mut self.core);
                 Played::Call
             }
             Feed::OutOfMemory => {
-                self.core.tell_out_of_memory();
+                self.recorder.tell_out_of_memory(&mut self.core);
                 Played::Call
             }
             Feed::GpuReplaced => {
-                self.core.gpu_replaced();
+                self.recorder.gpu_replaced(&mut self.core);
                 Played::Call
             }
             Feed::KeepNow => {
-                self.core.keep_now();
+                self.recorder.keep_now(&mut self.core);
                 Played::Call
             }
             Feed::Picture { outcome } => {
                 if let Some(job) = self.job.take() {
                     let rendered = render(&job, outcome.into());
-                    self.core.picture_ready(job, rendered);
+                    self.recorder.picture_ready(&mut self.core, job, rendered);
                 }
                 Played::Call
             }
             Feed::AttachStorage { seed, restore, store_place, files_place } => {
                 let store = PlayedStore::new(Arc::clone(&self.answers));
                 let files = PlayedFiles::new(Arc::clone(&self.answers), files_place.into());
-                let storage = Storage {
-                    library: Library::new(Box::new(store), seed),
-                    files: Box::new(files),
-                    place: store_place.into(),
-                };
                 let keep = if restore { KeepWork::Restore } else { KeepWork::Never };
-                self.core.attach_storage(storage, keep);
+                let (store, files) = (Box::new(store), Box::new(files));
+                self.recorder.attach_storage(&mut self.core, store, files, store_place.into(), seed, keep);
                 Played::Call
             }
             Feed::OpenFile { picked } => {
-                self.core.open_file(picked.into());
+                self.recorder.open_file(&mut self.core, picked.into());
                 Played::Call
             }
             Feed::Store { .. } | Feed::Files { .. } => Played::Call,
@@ -181,17 +191,7 @@ impl Replay {
     }
 }
 
-/// A moment a reader asks a picture of.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Moment {
-    /// The end of every throw: the frame of each `landed` event.
-    ThrowEnds,
-    /// A frame by its number.
-    Frame(u64),
-    /// The frame at a time of day on the player's clock, such as "14:30:12"
-    /// or "14:30".
-    Clock(String),
-}
+pub use super::read::Moment;
 
 /// The frames `moments` name in `session`, each with the name of its
 /// picture, such as `throw-3.png`, `frame-000412.png` or `at-14-30-12.png`.

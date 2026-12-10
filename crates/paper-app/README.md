@@ -303,7 +303,9 @@ Every event line holds `t` (seconds since the first frame, the program's clock),
 
 `jq 'select(.kind == "landed")' events.jsonl` lists every landing. A throw's kept state names in its header the `paper-cli` call that flies it again.
 
-Until the shells are wired (part 2 of the journal, listed in the design record) no session writes a journal; the tests drive the `Recorder` with a memory sink (`MemorySink`).
+The window shell keeps the core and a `Recorder` side by side and makes every call into the core through the recorder (`window.rs`); `lib.rs` opens the journal at the start (`--journal`, `PAPERPLANE_JOURNAL`, natively on by default; in the browser always, with the input record on `?journal=full`), hands it to the `log` facade and to the panic hook. What only a screen knows, such as the moves of the list "What the line does" or an undo, the screen notes as `journal::Noted` in egui's memory for the frame; the core returns the notes in `FrameOutput::noted`, and the recorder writes them. The menu entry "Session log", a line of the About panel, and a notice in the first session tell the player where the log is and how to switch it off (`core/session_log.rs`, texts in `journal/text.rs`).
+
+`paperplane --journal-summary latest` prints the newest session as a timeline; `--journal-pictures latest --out <folder> --at throws` replays it and saves a picture of every throw's end. The page for the owner and for a later reader is [docs/architecture/session-log.md](../../docs/architecture/session-log.md).
 
 ### Units
 
@@ -387,7 +389,17 @@ Options:
   --touch                  Use the sizes for touch screens from the start.
   --sheet                  Open the sheet of the narrow layout in a screenshot.
   --frame-causes           Print for each frame the window draws who asked for it.
+  --journal <mode>         Keep a session log: off, events or full. Default: full, or what
+                           the variable PAPERPLANE_JOURNAL says.
   --help                   Print this help and exit.
+
+Reading a session log (<session> is `latest`, a session's folder, or a file the browser saved):
+  --journal-summary <session>
+                           Print the session as a numbered timeline and exit.
+  --journal-pictures <session> --out <folder> --at <moment> [--at <moment> ...]
+                           Replay the session and save a picture of each moment: `throws`
+                           (the end of every throw), a frame number, or a time of day
+                           such as 14:30 or 14:30:12.
 ```
 
 | Option | Example | Notes |
@@ -401,6 +413,9 @@ Options:
 | `--touch` | `--touch` | A window and a screenshot use the larger controls of D18 for fingers. Without it a window switches to them at the first touch; the browser also does when the main pointer is a finger. |
 
 | `--frame-causes` | `--frame-causes` | One line per frame on stderr, such as `frame 412: CursorMoved`. For finding out why a window does not stop drawing; see [Time](#time-and-drawing-again). |
+| `--journal` | `--journal off` | Natively the session log is on by default: `full` writes the events, the kept fold programs and the input record. `events` leaves out the input record, `off` keeps no log. Without the option the variable `PAPERPLANE_JOURNAL` decides; a value it does not know keeps no log. The folder is `$XDG_STATE_HOME/paperplane/sessions/` (else `~/.local/state/paperplane/sessions/`). |
+| `--journal-summary` | `--journal-summary latest` | Prints a session as a numbered timeline with the time of day. `latest` is the newest session; a session's folder or a file the browser saved work too. |
+| `--journal-pictures` | `--journal-pictures latest --out pics --at throws --at 14:30` | Replays a session kept with `full` on a GPU and writes `throw-N.png`, `frame-NNNNNN.png` or `at-HH-MM[-SS].png` into the folder, as the window showed it. |
 
 A wrong option, a value that is not text, and a size no graphics device can draw end the program with a message and exit code 2.
 

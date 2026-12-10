@@ -24,6 +24,7 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, TouchDeviceId, TouchId, T
 use paper_render::{Camera, Gpu, GpuError, ImageError, Renderer, RgbaImage, UiFrame};
 
 use crate::core::{Core, FrameInput, SceneFrame};
+use crate::journal::{Journal, Recorder};
 use crate::pictures::{PictureJob, PictureTextures, PictureWork};
 use crate::plane::Origin;
 use crate::state::{App, Step};
@@ -61,6 +62,9 @@ pub enum SnapshotError {
 #[derive(Debug)]
 pub struct Headless {
     core: Core,
+    /// The frames and the pictures go through it, as in the window: the
+    /// session journal, off unless [`Headless::recorded`] made the runner.
+    recorder: Recorder,
     size: Vec2,
     scale: f32,
     touch: bool,
@@ -99,10 +103,18 @@ impl Headless {
         Headless::with_core(Core::new(App::start()), width, height)
     }
 
-    pub fn with_core(mut core: Core, width: f32, height: f32) -> Self {
+    pub fn with_core(core: Core, width: f32, height: f32) -> Self {
+        Headless::recorded(core, Recorder::default(), width, height)
+    }
+
+    /// The runner of `core`, with every frame and every picture recorded
+    /// by `recorder`, as the window does. The recorder has heard how the
+    /// core started (`Recorder::open`), and the storage attached to it.
+    pub fn recorded(mut core: Core, recorder: Recorder, width: f32, height: f32) -> Self {
         core.record_texts();
         let mut headless = Headless {
             core,
+            recorder,
             size: Vec2::new(width, height),
             scale: 1.0,
             touch: false,
@@ -142,6 +154,10 @@ impl Headless {
 
     pub fn core_mut(&mut self) -> &mut Core {
         &mut self.core
+    }
+
+    pub fn journal(&self) -> &Journal {
+        self.recorder.journal()
     }
 
     /// The parts of the window the device covers, in points: the notch and
@@ -460,12 +476,12 @@ impl Headless {
             let Some(job) = self.picture_job.take() else { break };
             let (gpu, renderer) = self.gpu.as_mut().expect("opened above");
             let texture = self.pictures.render(gpu, renderer, &job);
-            self.core.picture_ready(job, texture);
+            self.recorder.picture_ready(&mut self.core, job, texture);
             self.frames(1);
         }
         let input = self.input();
         let size = self.pixel_size();
-        let mut frame = self.core.frame(input);
+        let mut frame = self.recorder.frame(&mut self.core, input);
         self.picture_work(std::mem::take(&mut frame.pictures));
         let mut textures = std::mem::take(&mut self.textures);
         textures.append(std::mem::take(&mut frame.ui.textures_delta));
@@ -567,7 +583,7 @@ impl Headless {
     }
 
     fn run(&mut self, input: FrameInput) {
-        let frame = self.core.frame(input);
+        let frame = self.recorder.frame(&mut self.core, input);
         self.scene = Some(frame.scene);
         self.repaint_after = frame.repaint_after;
         self.textures.append(frame.ui.textures_delta);

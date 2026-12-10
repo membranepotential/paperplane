@@ -20,11 +20,11 @@ fn through(from: (f64, f64), to: (f64, f64)) -> LineSpec {
 }
 
 pub(super) const INSIDE: Move = Move::Reverse(ReverseWay::Inside);
-const OUTSIDE: Move = Move::Reverse(ReverseWay::Outside);
+pub(super) const OUTSIDE: Move = Move::Reverse(ReverseWay::Outside);
 
 /// The Zip Dart folded as far as its first `steps` steps, in the Fold
 /// step, with "Mirror" on.
-fn zip_dart_after(player: Player, steps: usize) -> Player {
+pub(super) fn zip_dart_after(player: Player, steps: usize) -> Player {
     let mut player = player;
     let mut program = zip_dart();
     program.truncate_steps(steps);
@@ -55,7 +55,7 @@ impl Player {
 
     /// Makes the line that waits make `how`, as a line drawn with another
     /// move and then moved would: the list offers no move that is refused.
-    fn force_move(&mut self, how: Move) {
+    pub(super) fn force_move(&mut self, how: Move) {
         let state = &mut self.app.core_mut().app_mut().fold;
         let Action::Line(Gesture::Proposed { pick, .. }) = &mut state.action else {
             panic!("a line waits: {:?}", state.action);

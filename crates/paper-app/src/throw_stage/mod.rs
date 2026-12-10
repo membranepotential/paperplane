@@ -288,22 +288,28 @@ impl ThrowStage {
     /// plane that cannot fly at all.
     pub fn told(&self) -> Option<Told> {
         let session = self.session.as_ref().ok()?;
-        let of = |flown: &Flown| ToldFlight {
-            distance: flown.report().numbers.distance,
-            seconds: flown.duration(),
-            sentence: panels::told(flown),
-            speed: flown.thrown.speed,
-        };
+        let of = |flown: &Flown| (ToldFlight::of(flown), flown.thrown.params());
         let (phase, flight, series) = match &session.phase {
             Phase::Aiming(Aiming { hand: Hand::Charging(_), .. }) => ("charging", None, None),
             Phase::Aiming(_) => ("aiming", None, None),
-            Phase::Flying(_) => ("flying", None, None),
+            Phase::Flying(flying) => {
+                return Some(Told {
+                    phase: "flying",
+                    flight: None,
+                    thrown: Some(flying.flight.thrown().params()),
+                    series: None,
+                    series_throws: Vec::new(),
+                });
+            }
             Phase::Landed(landed) => ("landed", Some(of(&landed.flown)), None),
             Phase::Replay(replay) => ("replay", Some(of(&replay.landed.flown)), None),
-            Phase::Series(series) => ("series", None, Some(series.done.len())),
-            Phase::SeriesDone(done) => ("series-done", None, Some(done.throws.len())),
+            Phase::Series(series) => ("series", None, Some(&series.done)),
+            Phase::SeriesDone(done) => ("series-done", None, Some(&done.throws)),
         };
-        Some(Told { phase, flight, series })
+        let (flight, thrown) = flight.unzip();
+        let series_throws =
+            series.map_or_else(Vec::new, |done| done.iter().map(|throw| (throw.thrown, throw.told.clone())).collect());
+        Some(Told { phase, flight, thrown, series: series.map(Vec::len), series_throws })
     }
 }
 
@@ -315,9 +321,14 @@ pub struct Told {
     pub phase: &'static str,
     /// The flight that the result card or the replay is about.
     pub flight: Option<ToldFlight>,
+    /// The values really thrown, with the error of the arm: of the flight
+    /// in the air, on the result card or in the replay.
+    pub thrown: Option<paper_flight::ThrowParams>,
     /// How many throws of "Throw it 20 times" have been made, whatever
     /// became of them: landed, folded up or stopped in the air.
     pub series: Option<usize>,
+    /// Those throws, each as thrown and as it ended.
+    pub series_throws: Vec<(paper_flight::ThrowParams, ToldFlight)>,
 }
 
 /// A landed flight as the result card tells it.
@@ -330,6 +341,17 @@ pub struct ToldFlight {
     pub sentence: String,
     /// The speed that was really thrown, in m/s.
     pub speed: f64,
+}
+
+impl ToldFlight {
+    fn of(flown: &Flown) -> ToldFlight {
+        ToldFlight {
+            distance: flown.report().numbers.distance,
+            seconds: flown.duration(),
+            sentence: panels::told(flown),
+            speed: flown.thrown.speed,
+        }
+    }
 }
 
 /// One visit to the Throw step with a plane that can fly.
@@ -579,6 +601,23 @@ struct SeriesThrow {
     path: Path,
     ending: Option<Ending>,
     report: FlightReport,
+    /// The values thrown, scattered around the series' settings.
+    thrown: paper_flight::ThrowParams,
+    /// The throw as a result card would tell it.
+    told: ToldFlight,
+}
+
+impl SeriesThrow {
+    /// The throw that flew as `flown`, drawn as `path`.
+    fn of(flown: &Flown, path: Path) -> SeriesThrow {
+        SeriesThrow {
+            path,
+            ending: flown.ending(),
+            report: flown.report().clone(),
+            thrown: flown.thrown.params(),
+            told: ToldFlight::of(flown),
+        }
+    }
 }
 
 /// What the player does on the 3D view and with the keys in one frame.
@@ -1224,7 +1263,7 @@ impl Session {
                     let flown = flight.flown(end);
                     let path = flown.path(SERIES_LINE_POINTS);
                     state.log.add(path.clone());
-                    series.done.push(SeriesThrow { path, ending: flown.ending(), report: flown.report().clone() });
+                    series.done.push(SeriesThrow::of(&flown, path));
                 }
             }
         }

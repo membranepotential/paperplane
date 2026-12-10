@@ -179,6 +179,12 @@ pub enum Action {
         field: String,
         text: String,
     },
+    /// Replaces all the text of the field that has the keyboard, such as
+    /// the name in the dialog "Rename", with `text`; an empty `text` takes
+    /// it all away.
+    Name {
+        text: String,
+    },
     /// This many seconds pass, a frame at a time.
     Wait(f32),
     /// One frame after this many seconds without one, as when the window
@@ -244,6 +250,13 @@ pub struct Seen {
 /// may stumble over.
 const TYPED: [&str; 12] = ["7", "0", "", "nan", "-0", "1e400", "2,5", "-12.5", "inf", "999999999", "0.0000001", "abc"];
 
+/// Names typed into a name field: an empty one, blanks, one longer than a
+/// name may be, letters beyond ASCII. None holds what the check for bad
+/// numbers looks for, such as "inf": the program shows a name as typed,
+/// not in quotes, and a plane may be called that.
+const NAMES: [&str; 5] =
+    ["", "   ", "Glider", "Ünïcødé dart ✈", "A name much longer than any name field shows at once"];
+
 /// The next action of the random player.
 pub fn draw(dice: &mut Dice, seen: &Seen) -> Action {
     let device = match (seen.touch, dice.chance(0.8)) {
@@ -278,6 +291,9 @@ pub fn draw(dice: &mut Dice, seen: &Seen) -> Action {
             None => Action::Wait(0.0),
         },
         4 => key(dice),
+        5 if seen.controls.iter().any(|(name, ..)| name.ends_with("-field")) && dice.chance(0.8) => {
+            Action::Name { text: (*dice.pick(&NAMES).expect("some")).to_owned() }
+        }
         5 => {
             let fields: Vec<&String> =
                 seen.controls.iter().map(|(name, ..)| name).filter(|name| name.ends_with("-number")).collect();
@@ -465,6 +481,7 @@ impl fmt::Display for Code<'_> {
                 write!(f, "Action::Key {{ key: Key::{key:?}, held: Held::{held:?}, repeats: {repeats} }}")
             }
             Action::HoldKey(key, seconds) => write!(f, "Action::HoldKey(Key::{key:?}, {})", number(*seconds)),
+            Action::Name { text } => write!(f, "Action::Name {{ text: {text:?}.into() }}"),
             Action::Type { field, text } => {
                 write!(f, "Action::Type {{ field: {field:?}.into(), text: {text:?}.into() }}")
             }

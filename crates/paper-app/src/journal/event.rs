@@ -96,9 +96,33 @@ pub enum Event {
     FoldUndone,
     /// The player redid an edit.
     FoldRedone,
-    /// A fold was refused: the step proposed, the sentence the player read,
-    /// and where the pointer was, in points.
-    FoldRefused { step: Option<Step>, reason: String, at: Option<[f32; 2]> },
+    /// A fold line waits for the player's choice, once per line: the steps
+    /// it adds after the first `at_step` steps of the program (a fold and
+    /// its mirror image, or none where it is refused), and each move of
+    /// the list "What the line does", greyed out or not.
+    LineOffered { at_step: usize, steps: Vec<Step>, moves: Vec<MoveAnswer> },
+    /// The player chose a move of the list for the line that waits.
+    MoveChosen {
+        #[serde(rename = "move")]
+        how: MoveName,
+    },
+    /// The line that waits is refused: the steps asked for after the first
+    /// `at_step` steps (the step, and its mirror image where that is the
+    /// one refused), the sentence the player reads, the engine's error,
+    /// and the place it names, on the packet in metres. `file` keeps the
+    /// program's first `at_step` steps and the asked ones after them:
+    /// `paper-cli --program` meets the same refusal.
+    FoldRefused {
+        at_step: usize,
+        steps: Vec<Step>,
+        reason: String,
+        error: String,
+        at: Option<[f64; 2]>,
+        file: Option<String>,
+    },
+    /// A slider of the Shape step went no further: the control, such as
+    /// "hinge of step 3", and why.
+    ShapeRefused { control: String, reason: String },
     /// The sheet changed: its size or its paper.
     PaperChanged { paper: Paper },
     /// The line the two halves mirror across changed.
@@ -411,10 +435,43 @@ pub enum ShelfAction {
     Save,
     SaveAsCopy,
     SaveToFile,
-    Rename { id: String, name: String },
-    Duplicate { id: String },
-    Delete { id: String },
-    OpenFile { name: String },
+    /// "Open a file" in the gallery: the list of files or the picker.
+    ChooseFile,
+    Rename {
+        id: String,
+        name: String,
+    },
+    Duplicate {
+        id: String,
+    },
+    Delete {
+        id: String,
+    },
+    OpenFile {
+        name: String,
+    },
+}
+
+/// A move a fold line makes (D56).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MoveName {
+    Fold,
+    Tuck,
+    InsideReverse,
+    OutsideReverse,
+}
+
+/// A move of the list "What the line does" for one line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveAnswer {
+    #[serde(rename = "move")]
+    pub how: MoveName,
+    /// Why the entry is greyed out, as the list says it; `None` for a move
+    /// the line makes.
+    pub grey: Option<String>,
+    /// The engine's refusal behind a greyed-out entry, as Rust writes it.
+    pub error: Option<String>,
 }
 
 /// The answer to a dialog.
@@ -423,6 +480,15 @@ pub enum ShelfAction {
 pub enum Answer {
     Confirm,
     Cancel,
+}
+
+impl From<crate::ui::widgets::Answer> for Answer {
+    fn from(answer: crate::ui::widgets::Answer) -> Answer {
+        match answer {
+            crate::ui::widgets::Answer::Confirm => Answer::Confirm,
+            crate::ui::widgets::Answer::Cancel => Answer::Cancel,
+        }
+    }
 }
 
 /// What became of the GPU.

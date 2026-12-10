@@ -18,6 +18,7 @@ use paper_render::{Camera, LinePattern, OverlayLine, Scene, Setting, UiFrame, Vi
 use crate::fold_stage::{self, FoldTab};
 use crate::gallery;
 use crate::graphics::Graphics;
+use crate::journal::Noted;
 use crate::pictures::{PictureJob, PictureWork, Pictures, Rendered};
 use crate::plane::FlightReady;
 use crate::screen::{
@@ -38,6 +39,7 @@ use crate::ui::widgets::{self, Answer, Icon, NoticeAnswer, NoticeText, Tab};
 use crate::view::{self, Bounds, Framing, ViewOffset};
 
 mod saving;
+mod session_log;
 
 pub use saving::Storage;
 
@@ -76,6 +78,12 @@ pub struct FrameOutput {
     /// frame: free textures, and render at most one picture, which it
     /// hands back with [`Core::picture_ready`].
     pub pictures: PictureWork,
+    /// What the screens noted for the journal in this frame and in calls
+    /// since the last one. Without a journal the shell drops it.
+    pub noted: Vec<Noted>,
+    /// The player asked in the panel "Session log" for the folder
+    /// (natively) or the download (in the browser).
+    pub hand_over_log: bool,
 }
 
 impl std::fmt::Debug for FrameOutput {
@@ -126,6 +134,8 @@ pub struct Core {
     send_fonts_again: bool,
     /// Plane files, and whether the plane in work is kept.
     keeping: saving::Keeping,
+    /// Where the session log is kept, and what the panels show of it.
+    log: session_log::LogShown,
 }
 
 /// A line of the notice strip under the top bar. One shows at a time.
@@ -137,6 +147,8 @@ enum Notice {
     Saving,
     /// The adapter draws on the processor.
     Software,
+    /// A session log is kept, new on this machine or in this tab.
+    SessionLog,
 }
 
 impl Notice {
@@ -145,6 +157,7 @@ impl Notice {
             Notice::OutOfMemory => "memory-notice",
             Notice::Saving => "saving-notice",
             Notice::Software => "software-warning",
+            Notice::SessionLog => "session-log-notice",
         }
     }
 }
@@ -211,6 +224,7 @@ impl Core {
             graphics: None,
             send_fonts_again: false,
             keeping: saving::Keeping::default(),
+            log: session_log::LogShown::default(),
         }
     }
 
@@ -240,6 +254,8 @@ impl Core {
             Some(Notice::OutOfMemory)
         } else if self.shell.told.is_some() {
             Some(Notice::Saving)
+        } else if self.log.notice_left.is_some() {
+            Some(Notice::SessionLog)
         } else if software {
             Some(Notice::Software)
         } else {
@@ -253,6 +269,11 @@ impl Core {
         match notice {
             Notice::OutOfMemory => plain(text::OUT_OF_MEMORY),
             Notice::Software => plain(text::software_warning()),
+            Notice::SessionLog => NoticeText {
+                text: crate::journal::text::first_notice(&self.log.log),
+                action: Some(crate::journal::text::MORE),
+                dismiss: text::DISMISS,
+            },
             Notice::Saving => match &self.shell.told {
                 Some(told) => NoticeText {
                     text: &told.text,
@@ -384,6 +405,7 @@ impl Core {
             let _ = self.app.go_to(Step::Throw);
         }
         self.before_frame(passed);
+        self.log.before_frame(passed);
 
         let ctx = self.ctx.clone();
         let mut scene = None;
@@ -396,7 +418,11 @@ impl Core {
         let repaint_after =
             output.viewport_output.get(&ViewportId::ROOT).map_or(Duration::MAX, |viewport| viewport.repaint_delay);
         let repaint_after = self.get_ready_to_fly(passed, input, repaint_after);
-        let repaint_after = match self.after_frame(passed) {
+        let wake = match (self.after_frame(passed), self.log.notice_left) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        let repaint_after = match wake {
             Some(seconds) => repaint_after.min(Duration::from_secs_f64(seconds.max(0.0))),
             None => repaint_after,
         };
@@ -419,6 +445,8 @@ impl Core {
             platform: output.platform_output,
             repaint_after,
             pictures: self.pictures.take_work(),
+            noted: crate::journal::note::take(&ctx),
+            hand_over_log: std::mem::take(&mut self.log.hand_over),
         }
     }
 
@@ -512,6 +540,10 @@ impl Core {
                     (Notice::Software, Some(_)) => self.shell.software_warning_dismissed = true,
                     (Notice::Saving, Some(NoticeAnswer::Dismiss)) => self.shell.told = None,
                     (Notice::Saving, Some(NoticeAnswer::Action)) => self.show_folder(),
+                    (Notice::SessionLog, Some(answer)) => {
+                        self.log.notice_left = None;
+                        self.log.open = answer == NoticeAnswer::Action;
+                    }
                 }
                 if answer.is_some() {
                     ui.ctx().request_repaint();
@@ -522,6 +554,7 @@ impl Core {
                 widgets::busy_note(ui, "one-moment", layout.content, text::ONE_MOMENT);
             }
             self.about(ui);
+            self.session_log_panel(ui);
             self.choose_file(ui);
             scene
         })
@@ -543,6 +576,7 @@ impl Core {
     fn covered(&mut self, ctx: &egui::Context) -> Covered {
         let open = self.shell.menu_open
             || self.shell.about_open
+            || self.log.open
             || self.shell.choosing_file.is_some()
             || self.app.replacing().is_some();
         let screen = open || self.shell.panel_press;
@@ -565,6 +599,7 @@ impl Core {
             text::KEEP_MINE,
         );
         if let Some(answer) = answer {
+            crate::journal::note::answered(ui.ctx(), "replace-plane", answer);
             if let Some(replacement) = self.app.take_replacing()
                 && answer == Answer::Confirm
             {
@@ -604,9 +639,13 @@ impl Core {
             return;
         }
         let graphics = self.graphics.as_ref();
+        let log = &self.log.log;
         let closed = widgets::info_dialog(ui, "about", text::ABOUT, text::CLOSE, |ui| {
             widgets::paragraph(ui, &text::name_and_version());
             widgets::paragraph(ui, &text::draws_with(graphics));
+            if let Some(line) = crate::journal::text::about_line(log) {
+                widgets::paragraph(ui, &line);
+            }
             widgets::separator(ui);
             widgets::panel_title(ui, text::CREDITS);
             widgets::paragraph(ui, text::FONT_CREDIT);
@@ -804,21 +843,25 @@ impl Core {
             // The gallery needs no way to itself, and its planes are saved
             // from their steps.
             if in_gallery {
+                let log = self.session_log_item(ui);
                 let about = widgets::menu_item(ui, TestId::new("menu-about"), text::ABOUT, false, true).clicked();
-                return about.then_some(MenuChoice::About);
+                return log.then_some(MenuChoice::SessionLog).or(about.then_some(MenuChoice::About));
             }
             let gallery = widgets::menu_item(ui, TestId::new("menu-gallery"), text::GALLERY, false, true).clicked();
             let saving = self.saving_items(ui);
+            let log = self.session_log_item(ui);
             let about = widgets::menu_item(ui, TestId::new("menu-about"), text::ABOUT, false, true).clicked();
             gallery
                 .then_some(MenuChoice::Gallery)
                 .or(saving.map(MenuChoice::Saving))
+                .or(log.then_some(MenuChoice::SessionLog))
                 .or(about.then_some(MenuChoice::About))
         });
         match picked {
             Some(MenuChoice::Gallery) => self.change_screen(ui.ctx(), Request::OpenGallery),
             Some(MenuChoice::Saving(saving)) => self.save(saving),
             Some(MenuChoice::About) => self.shell.about_open = true,
+            Some(MenuChoice::SessionLog) => self.log.open = true,
             None => {}
         }
         if dismissed || picked.is_some() {
@@ -889,6 +932,7 @@ struct Covered {
 enum MenuChoice {
     Gallery,
     Saving(saving::Saving),
+    SessionLog,
     About,
 }
 
