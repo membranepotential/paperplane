@@ -43,7 +43,7 @@ fn detail(app: &Headless) -> Detail {
 
 fn focus(app: &Headless) -> Option<Origin> {
     match &state(app).page {
-        Page::Grid { focus } => *focus,
+        Page::Grid { focus } => focus.card(),
         Page::Detail(_) => panic!("the grid is open, not the page of a plane"),
     }
 }
@@ -227,6 +227,76 @@ fn the_keyboard_moves_between_cards_and_opens_one() {
     assert_eq!(detail(&app).origin, second, "Enter opens the card");
     app.key(Key::Escape);
     assert_eq!(focus(&app), Some(second), "Escape goes back to it");
+}
+
+/// What has the keyboard focus.
+fn focused(app: &Headless) -> Option<egui::Id> {
+    app.core().egui_ctx().memory(|memory| memory.focused())
+}
+
+/// The card the arrow keys stood on once took the keyboard focus back in
+/// every frame, so after an arrow key or Back the tab key was stuck there.
+#[test]
+fn the_tab_key_leaves_the_card_the_arrow_keys_stand_on_and_reaches_every_control() {
+    let mut app = desktop();
+    app.click(&card(SUZANNE)).expect("listed");
+    app.click("gallery-back").expect("the page has a way back");
+    app.advance(0.1);
+    let on_card = focused(&app);
+    assert!(on_card.is_some(), "back in the grid, the card just seen has the keyboard focus");
+
+    app.key(Key::Tab);
+    let next = focused(&app);
+    assert!(next.is_some() && next != on_card, "the tab key moves the focus on");
+    app.advance(0.3);
+    assert_eq!(focused(&app), next, "and the card does not take it back");
+    let after = focus(&app).expect("on a card");
+    assert_ne!(after, SUZANNE, "the arrow keys go on from the card the tab key reached");
+    app.key(Key::ArrowLeft);
+    assert_eq!(focus(&app), Some(SUZANNE), "one card back");
+
+    // Round the whole window: every card, the three steps and the menu,
+    // and nothing that shows no focus ring, such as the paper behind them.
+    let mut reached = std::collections::HashSet::new();
+    for _ in 0..3 * Origin::all().count() {
+        app.key(Key::Tab);
+        reached.extend(focused(&app));
+    }
+    assert_eq!(reached.len(), Origin::all().count() + 4, "the tab key stops on every control and nowhere else");
+
+    // The same after an arrow key.
+    let mut app = desktop();
+    app.key(Key::ArrowRight);
+    let on_card = focused(&app);
+    assert!(on_card.is_some(), "an arrow key puts the focus on a card");
+    app.key(Key::Tab);
+    app.advance(0.3);
+    assert!(focused(&app).is_some() && focused(&app) != on_card, "the tab key moves on from it");
+}
+
+/// With the focus on a control of the top bar, Enter is that control's:
+/// Enter on the menu's button once opened the page of a card as well.
+#[test]
+fn enter_belongs_to_the_control_that_has_the_focus() {
+    let mut app = desktop();
+    app.key(Key::ArrowRight);
+    let first = focus(&app).expect("the first arrow key stands on the first card");
+    // The tab key walks the top bar first: the three steps, then the menu.
+    for _ in 0..3 * Origin::all().count() {
+        app.key(Key::Tab);
+        if focus(&app) == Origin::all().last() {
+            break;
+        }
+    }
+    assert_eq!(focus(&app), Origin::all().last(), "the tab key reached the last card");
+    for _ in 0..4 {
+        app.key(Key::Tab);
+    }
+    assert!(focused(&app).is_some(), "the focus is on the menu's button");
+    app.key(Key::Enter);
+    assert!(app.is_visible("menu-about"), "Enter opens the menu");
+    assert!(matches!(state(&app).page, Page::Grid { .. }), "and no page behind it");
+    assert_ne!(Origin::all().last(), Some(first));
 }
 
 fn open_about(app: &mut Headless) {

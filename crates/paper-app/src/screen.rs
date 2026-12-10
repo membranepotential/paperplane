@@ -316,6 +316,13 @@ pub enum CameraRequest {
     /// the same step stays open, also when the subject moves, so an orbit
     /// around a flying plane follows it at the angle the player chose.
     Orbit(Orbit),
+    /// [`CameraRequest::Orbit`], started anew: the shell first forgets the
+    /// player's turn, zoom and move, so this frame shows the orbit exactly
+    /// as the screen asks for it. A screen returns it in the one frame in
+    /// which it cuts to another subject, such as from the flying plane back
+    /// to the hand that aims, and `Orbit` from the next frame on. The
+    /// pointer does not turn the camera in a frame that returns it.
+    OrbitAnew(Orbit),
     /// A camera the screen places itself, such as a side view of a flight.
     /// The player cannot turn it.
     Set(Camera),

@@ -77,6 +77,9 @@ pub struct Probe {
     pub floating: bool,
     /// Ask whether to discard, in a dialog.
     pub asking: bool,
+    /// Ask the shell once to start the orbit camera anew, as a screen does
+    /// when it cuts to another subject.
+    pub start_orbit_anew: bool,
 
     /// Seconds the probe has seen pass.
     pub elapsed: f64,
@@ -113,6 +116,7 @@ impl Probe {
             claim_pointer: false,
             floating: false,
             asking: false,
+            start_orbit_anew: false,
             elapsed: 0.0,
             steps: Vec::new(),
             undone: 0,
@@ -239,14 +243,16 @@ impl Probe {
         });
         self.shown = Some(paper);
 
+        let orbit = Orbit {
+            subject: Bounds { centre: spot, radius: 0.15 },
+            yaw: Angle::from_degrees(20.0),
+            pitch: Angle::from_degrees(15.0),
+            room: 1.5,
+        };
         let camera = match self.camera {
             ProbeCamera::Side => CameraRequest::Set(Probe::side_camera(spot)),
-            ProbeCamera::Orbit => CameraRequest::Orbit(Orbit {
-                subject: Bounds { centre: spot, radius: 0.15 },
-                yaw: Angle::from_degrees(20.0),
-                pitch: Angle::from_degrees(15.0),
-                room: 1.5,
-            }),
+            ProbeCamera::Orbit if std::mem::take(&mut self.start_orbit_anew) => CameraRequest::OrbitAnew(orbit),
+            ProbeCamera::Orbit => CameraRequest::Orbit(orbit),
         };
         let pointer = if self.claim_pointer { Pointer::Screen } else { Pointer::Camera };
         ScreenOutput { scene, camera, pointer, animating, request }

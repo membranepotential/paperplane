@@ -394,11 +394,15 @@ impl Core {
         let scene = shifted(scene, shift);
 
         let camera = match camera {
-            CameraRequest::Orbit(orbit) => {
+            CameraRequest::Orbit(orbit) | CameraRequest::OrbitAnew(orbit) => {
+                let anew = matches!(camera, CameraRequest::OrbitAnew(_));
+                if anew {
+                    self.shell.view = ViewOffset::default();
+                }
                 let subject = Bounds { centre: orbit.subject.centre + shift, ..orbit.subject };
                 let aspect = f64::from(layout.view.width() / layout.view.height().max(1.0));
                 let framing = view::Orbit { subject, ..orbit }.framing(aspect);
-                if pointer == Pointer::Camera && !covered {
+                if pointer == Pointer::Camera && !covered && !anew {
                     navigate(&mut self.shell.view, ui, &view.response, &framing, layout.view);
                 }
                 self.shell.view.camera(&framing)

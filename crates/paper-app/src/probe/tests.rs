@@ -203,6 +203,34 @@ fn the_orbit_camera_follows_a_moving_subject_and_keeps_the_players_turn() {
     assert!(arm_after.distance(turned) < 1e-9, "from the side the player chose");
 }
 
+/// The player's turn and zoom last while a step is open. A screen that cuts
+/// to another subject, as the throw screen does from the flying plane back
+/// to the hand, asks the shell to start anew: a view turned during a flight
+/// once spoiled the next aim.
+#[test]
+fn a_screen_asks_the_shell_to_forget_the_players_turn_and_zoom() {
+    let mut app = open(Probe::new(ProbeCamera::Orbit), DESKTOP);
+    let view = app.control("view").expect("the view is a control").rect;
+    let fresh = app.camera().expect("a frame ran");
+    app.drag(view.center(), view.center() + Vec2::new(120.0, 30.0));
+    app.scroll(view.center(), -200.0);
+    let turned = app.camera().expect("a frame ran");
+    assert!(turned.eye.distance(fresh.eye) > 0.05, "the player turned and zoomed the view");
+    app.advance(0.5);
+    assert_eq!(app.camera().expect("a frame ran"), turned, "which lasts while the screen asks for its orbit");
+
+    probe_mut(&mut app).start_orbit_anew = true;
+    app.advance(0.0);
+    assert_eq!(app.camera().expect("a frame ran"), fresh, "the camera is the screen's orbit again, in that frame");
+    app.advance(0.5);
+    assert_eq!(app.camera().expect("a frame ran"), fresh, "and stays so");
+    app.drag(view.center(), view.center() + Vec2::new(-80.0, 0.0));
+    let again = app.camera().expect("a frame ran");
+    assert!(again.eye.distance(fresh.eye) > 0.05, "the player turns the new view as before");
+    app.advance(0.2);
+    assert_eq!(app.camera().expect("a frame ran"), again);
+}
+
 #[test]
 fn a_screen_that_takes_the_pointer_keeps_the_camera_still_and_finds_the_floor() {
     let mut claiming = Probe::new(ProbeCamera::Orbit);

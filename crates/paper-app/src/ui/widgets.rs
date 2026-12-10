@@ -38,7 +38,7 @@ pub fn panel<R>(ui: &mut Ui, name: &'static str, rect: Rect, contents: impl FnOn
     painter.add(theme::PANEL_SHADOW.as_shape(rect, CornerRadius::same(theme::CORNER)));
     painter.rect_filled(rect, CornerRadius::same(theme::CORNER), theme::PAPER);
     registry::record_surface(ui.ctx(), rect);
-    ui.interact(rect, Id::unique(name).with("background"), Sense::click_and_drag());
+    ui.interact(rect, Id::unique(name).with("background"), paper_sense());
     panel_body(ui, name, rect.shrink(theme::SPACE_3), contents)
 }
 
@@ -85,7 +85,14 @@ pub fn bar(ui: &mut Ui, name: &'static str, rect: Rect) {
     painter.add(theme::PANEL_SHADOW.as_shape(rect, CornerRadius::ZERO));
     painter.rect_filled(rect, CornerRadius::ZERO, theme::PAPER);
     registry::record_surface(ui.ctx(), rect);
-    ui.interact(rect, Id::unique(name).with("background"), Sense::click_and_drag());
+    ui.interact(rect, Id::unique(name).with("background"), paper_sense());
+}
+
+/// What bare paper senses: clicks and drags, so that neither reaches the 3D
+/// view behind it, but not the keyboard focus. The tab key stops only on
+/// controls, which show the focus ring.
+fn paper_sense() -> Sense {
+    Sense::CLICK | Sense::DRAG
 }
 
 /// A child `Ui` that fills `rect`, laid out left to right and centred
@@ -129,7 +136,7 @@ pub fn overlay<R>(
 /// it does not turn the view behind it, and it is there at once: D18 has
 /// no fades.
 fn floating(name: &'static str, order: Order) -> egui::Area {
-    egui::Area::new(Id::unique(name)).order(order).sense(Sense::click_and_drag()).fade_in(false)
+    egui::Area::new(Id::unique(name)).order(order).sense(paper_sense()).fade_in(false)
 }
 
 /// The frame of everything that floats: paper with a soft shadow.
