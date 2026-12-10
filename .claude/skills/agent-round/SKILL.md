@@ -30,7 +30,7 @@ A build slot is one of eight fixed build folders, `target/slot-1` to `target/slo
 
 - The folder paths are fixed on purpose. sccache finds a dependency in its cache only when the build folder has the same path as before (measured: 25 s instead of 55 s for `paper-fold` with a warm cache; a different path gave hits for half of the crates only).
 - Slot 8 is the main session's, for verifying merges.
-- Reviewers that build little may share one slot; they then wait for each other's cargo lock.
+- One slot serves one source tree. Cargo names a crate's build output without its source path, so two trees in one slot can test each other's code: a reviewer's run once reported "ok" for tests of the other tree. Reviewers at the same commit may share a slot only if none builds a changed copy of the sources. Delete a slot's folder before another worktree uses it.
 - Before a round: `tools/build-slots --status`. If no pool is up, start `tools/build-slots` as a background task of the session.
 
 ## Before an agent starts
