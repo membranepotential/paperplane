@@ -457,7 +457,7 @@ fn note_line(
             .iter()
             .map(|(how, offered)| MoveAnswer {
                 how: move_name(*how),
-                grey: offered.as_ref().err().map(|not| text::not_here(not, *how).to_owned()),
+                grey: offered.as_ref().err().map(|not| text::not_here(not, *how, asked.kind).to_owned()),
                 error: offered.as_ref().err().map(|not| format!("{not:?}")),
             })
             .collect();

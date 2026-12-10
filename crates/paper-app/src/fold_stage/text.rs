@@ -227,7 +227,7 @@ pub fn move_note(how: Move, kind: Kind) -> &'static str {
     match (how, kind) {
         (Move::Fold, Kind::Mountain) => "The flap goes behind all the paper.",
         (Move::Fold, _) => "The flap lands on top of all the paper.",
-        (Move::Tuck, Kind::Mountain) => "The flap goes behind its own paper, in front of the rest.",
+        (Move::Tuck, Kind::Mountain) => "The flap slides between its paper and the layers behind it.",
         (Move::Tuck, _) => "The flap slides under the layers above it, as into a pocket.",
         (Move::Reverse(ReverseWay::Inside), _) => "The tip of a flap folded in two turns in, between its layers.",
         (Move::Reverse(ReverseWay::Outside), _) => "The tip of a flap folded in two turns out, around its layers.",
@@ -235,8 +235,11 @@ pub fn move_note(how: Move, kind: Kind) -> &'static str {
 }
 
 /// Why a move is greyed out in the list, in a few words under its name.
-pub fn not_here(not: &NotHere, how: Move) -> &'static str {
+/// `kind` is the direction of the line as the player sees it: a mountain
+/// tuck goes behind its paper, so it needs layers there.
+pub fn not_here(not: &NotHere, how: Move, kind: Kind) -> &'static str {
     match (not, how) {
+        (NotHere::NothingAbove, _) if kind == Kind::Mountain => "No layers lie behind the paper of this flap here.",
         (NotHere::NothingAbove, _) => "No layers lie above this flap here.",
         (NotHere::OtherWay, Move::Reverse(ReverseWay::Inside)) => "This line makes only the outside one.",
         (NotHere::OtherWay, _) => "This line makes only the inside one.",

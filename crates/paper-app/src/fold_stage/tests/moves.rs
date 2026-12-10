@@ -214,6 +214,20 @@ fn a_flat_sheet_has_nothing_to_tuck_under_and_nothing_to_reverse() {
     player.sees_a_refusal("A reverse fold needs a flap folded in two, with the line across its fold.");
 }
 
+/// A mountain tuck goes behind its paper: its words name the back, not the
+/// layers above (review R8). On the flat sheet nothing lies behind the
+/// paper, so the tuck is greyed out with that reason.
+#[test]
+fn a_mountain_tuck_speaks_of_the_paper_behind() {
+    let mut player = Player::desktop(Origin::BlankSheet);
+    player.mirror(false);
+    let Step::Fold { line, flaps, .. } = zip_dart().steps[2].clone() else { panic!("step 3 is a plain fold") };
+    player.draw_the_line_of(&Step::Fold { line, direction: Direction::Mountain, flaps }).expect("the line draws");
+    assert!(!player.offers(Move::Tuck));
+    assert!(player.app.shows_text("No layers lie behind the paper of this flap here."));
+    assert!(!player.app.shows_text("No layers lie above this flap here."));
+}
+
 /// The Shape step: the reverse folds and the fold of their spine stay shut,
 /// with the reason; the tucks open with their slider.
 #[test]
