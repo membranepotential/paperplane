@@ -10,10 +10,12 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::{Parser, ValueEnum};
+use paper_flight::flex::{FlexModel, Layers};
 use paper_flight::structure::{StiffnessParams, Structure};
 use paper_flight::{
-    AeroParams, BalanceVerdict, Ending, Environment, FlightModel, FlightReport, FoldUp, Handling, Landing, SpeedRange,
-    ThrowParams, Trajectory, YawStability, simulate, simulate_with_structure,
+    AeroParams, BalanceVerdict, Ending, Environment, FlightModel, FlightReport, FoldUp, Handling, Landing,
+    MAX_FLIGHT_TIME, PHYSICS_DT, Quantity, Simulation, SimulationError, SpeedRange, ThrowParams, Trajectory,
+    YawStability, simulate, simulate_with_structure,
 };
 use paper_fold::{PlaneGeometry, fixtures, fold, parse_program, shape};
 use paper_geom::{Angle, DVec3};
@@ -59,6 +61,12 @@ struct Args {
     /// Fly the plane as a stiff body: do not check whether the air folds it up.
     #[arg(long)]
     stiff: bool,
+    /// Let the paper bend in the air (the flexible plane, loose layers). The
+    /// plane folds up where a part turns more than 45° against its fold line
+    /// for 40 ms.
+    /// The throw screen's switch "Paper bends" flies this.
+    #[arg(long, conflicts_with = "stiff")]
+    bending: bool,
     /// Write the trajectory to this CSV file.
     #[arg(long)]
     csv: Option<PathBuf>,
@@ -129,15 +137,24 @@ fn run(args: &Args, geometry: &PlaneGeometry) -> Result<(), String> {
     );
     let (environment, params) = (Environment::default(), AeroParams::default());
     let handling = model.handling(&environment, &params);
-    let trajectory = if args.stiff {
-        simulate(model, throw, environment, params, args.max_time)
+    let (trajectory, bent) = if args.stiff {
+        (simulate(model, throw, environment, params, args.max_time).map_err(|e| e.to_string())?, None)
+    } else if args.bending {
+        let flex = FlexModel::new(geometry, structure(geometry, &model)?, Layers::Loose)
+            .map_err(|e| format!("the paper's bending cannot be worked out ({e}); leave out --bending"))?;
+        let (trajectory, bent) = simulate_bending(flex, throw, environment, params, args.max_time)?;
+        (trajectory, Some(bent))
     } else {
-        let structure = Structure::new(geometry, &model, StiffnessParams::default())
-            .map_err(|e| format!("the stiffness check cannot be set up ({e}); --stiff flies the plane without it"))?;
-        simulate_with_structure(Arc::new(structure), throw, environment, params, args.max_time)
-    }
-    .map_err(|e| e.to_string())?;
+        let structure = Arc::new(structure(geometry, &model)?);
+        (
+            simulate_with_structure(structure, throw, environment, params, args.max_time).map_err(|e| e.to_string())?,
+            None,
+        )
+    };
     println!("{}", summary(&trajectory));
+    if let Some(bent) = bent {
+        println!("bending:   a part turned up to {:.1}° against its fold line", bent.degrees());
+    }
     let report = FlightReport::new(&trajectory, &handling, &params).expect("a trajectory starts with the release");
     print!("{}", words::report(&report));
     print!("{}", words::handling(&handling));
@@ -151,6 +168,50 @@ fn run(args: &Args, geometry: &PlaneGeometry) -> Result<(), String> {
         println!("report:    written to {}", path.display());
     }
     Ok(())
+}
+
+/// How stiff the plane is, for the stiffness check and for bending paper.
+fn structure(geometry: &PlaneGeometry, model: &FlightModel) -> Result<Structure, String> {
+    Structure::new(geometry, model, StiffnessParams::default())
+        .map_err(|e| format!("the stiffness check cannot be set up ({e}); --stiff flies the plane without it"))
+}
+
+/// Flies the bending plane `flex` until it lands, folds up or `max_time`
+/// seconds have passed, as `simulate` does a stiff one. Also returns the
+/// largest turn of a part against its fold line over the flight.
+fn simulate_bending(
+    flex: FlexModel,
+    throw: ThrowParams,
+    environment: Environment,
+    params: AeroParams,
+    max_time: f64,
+) -> Result<(Trajectory, Angle), String> {
+    if !(0.0..=MAX_FLIGHT_TIME).contains(&max_time) {
+        let error = SimulationError::OutOfRange { quantity: Quantity::MaxTime, value: max_time };
+        return Err(error.to_string());
+    }
+    let flex = Arc::new(flex);
+    let mut simulation =
+        Simulation::flexible(Arc::clone(&flex), throw, environment, params).map_err(|e| e.to_string())?;
+    let turn = |simulation: &Simulation| {
+        simulation
+            .shape()
+            .map_or(0.0, |shape| flex.part_turns(shape).iter().map(|turn| turn.length()).fold(0.0, f64::max))
+    };
+    let mut samples = vec![*simulation.state()];
+    let mut most = turn(&simulation);
+    let mut ending = None;
+    // Counting steps, as `simulate` does: no step too many or too few.
+    for _ in 0..(max_time / PHYSICS_DT).round() as usize {
+        ending = simulation.advance();
+        samples.push(*simulation.state());
+        most = most.max(turn(&simulation));
+        if ending.is_some() {
+            break;
+        }
+    }
+    let trajectory = Trajectory { sample_interval: PHYSICS_DT, samples, ending, strains: Vec::new() };
+    Ok((trajectory, Angle::from_radians(most)))
 }
 
 /// What `--report` writes. Lengths are in metres, speeds in m/s, times in
@@ -338,6 +399,20 @@ mod tests {
         assert!(folded["report"]["tip"]["ThrowSlower"]["below"].as_f64().unwrap() < 22.0);
         let stiff = report_of("heavy_nosed", &[&hard[..], &["--stiff"]].concat());
         assert!(stiff["report"]["class"]["FoldedUp"].is_null(), "{}", stiff["report"]["class"]);
+    }
+
+    /// `--bending` flies the flexible plane: The Basic, which bends most,
+    /// folds up at 15 m/s, and the dart bends without folding up. It cannot
+    /// be asked for together with `--stiff`.
+    #[test]
+    fn bending_paper_bends_and_can_fold_up() {
+        let fast = ["--speed", "15", "--elevation", "10", "--max-time", "2", "--bending"];
+        let bending = report_of("the_basic", &fast);
+        assert!(bending["report"]["class"]["FoldedUp"].is_object(), "{}", bending["report"]["class"]);
+        let dart = report_of("classic_dart", &["--speed", "8", "--max-time", "2", "--bending"]);
+        assert!(dart["report"]["class"]["FoldedUp"].is_null(), "{}", dart["report"]["class"]);
+        assert!(Args::try_parse_from(["paper-cli", "--stiff", "--bending"]).is_err());
+        assert!(run_with(&["--bending", "--max-time", "inf"]).unwrap_err().contains("the longest flight time"));
     }
 
     #[test]

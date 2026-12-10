@@ -340,14 +340,16 @@ pub fn draw(dice: &mut Dice, seen: &Seen) -> Action {
 /// control and the menu are pressed less often than the rest, so a run
 /// stays on a screen long enough to get deep into it. The list of moves of
 /// a fold line and its entries are pressed more often: they show only
-/// while a line waits, and tucks and reverse folds are rare otherwise.
+/// while a line waits, and tucks and reverse folds are rare otherwise. So is
+/// the switch "Paper bends" of the throw screen (D73): one control among
+/// many there, it would leave most throws stiff.
 fn press_control(dice: &mut Dice, seen: &Seen, device: Device) -> Action {
     let weight = |name: &str, enabled: bool| {
         let shell = name.starts_with("step-") || name.starts_with("menu-") || name == "app-menu";
-        let moves = name == "fold-move" || name.starts_with("move-choice-");
+        let rare = name == "fold-move" || name.starts_with("move-choice-") || name == "throw-bends";
         let base = if shell {
             0.3
-        } else if moves {
+        } else if rare {
             3.0
         } else {
             1.0

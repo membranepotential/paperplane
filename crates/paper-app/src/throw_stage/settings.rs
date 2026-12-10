@@ -18,6 +18,20 @@ pub enum ThrowMode {
     Exact,
 }
 
+/// How the paper behaves in the air: the switch "Paper bends" (D73). Off
+/// at the start of every session, so that every throw is stiff until the
+/// player asks for the other way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Paper {
+    /// The plane is one rigid body; the stiffness check of D21 decides
+    /// whether it folds up.
+    #[default]
+    Stiff,
+    /// The paper bends under the air load and folds up when a part turns
+    /// too far (D46 to D49).
+    Bending,
+}
+
 /// The angles of a throw.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ReleaseAngles {

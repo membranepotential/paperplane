@@ -70,6 +70,12 @@ Paperplane keeps a log of each session on your machine: what you did and what th
 - Anything that looks wrong, is cut off, or is too small to hit on the phone.
 - Frame rate, fan noise, CPU and GPU load on your machine and in your browsers.
 
+## Compare stiff and bending paper
+
+In the Throw step, switch on "Paper bends" (top right of the throw panel; on a phone in the Throw tab, beside "Exact values"). After a moment the wings give way under the air, and a throw that is too hard folds the plane up. Throw, then flip the switch and press "Throw again": the same throw flies with the other paper. The card says how far the paper bent. The switch is off at every start.
+
+What we would like to hear: which of the two flies more like your real planes, and for which plane the difference surprised you.
+
 ## Measure how far a paper dart bends
 
 The throw screen can fly a plane whose paper bends. Nobody has measured how far a real paper dart gives way, so the model is checked against your dart: fold a classic dart from 80 g/m² copy paper, clamp its keel between two rulers, lay a 1-cent and a 2-cent coin on each wing, and photograph how far the wing's edge drops against a millimetre scale. A strip of the same paper hanging over a table edge measures the paper's own stiffness. It takes about half an hour and needs two rulers or slats of at least 50 cm, five binder clips, a pin, two coins and a phone.
@@ -90,3 +96,4 @@ Work on these is running or planned; see [STATUS.md](../STATUS.md).
 | Tucks and reverse folds | Left out for now: a flap with two spines, squash and sink folds; a reverse fold cannot be opened in the Shape step. The preview of a reverse fold shows only arrows and dashed outlines. A fold line that runs a hair (under a hundredth of a millimetre) beside an older guide line is refused and the program offers the guide line itself. |
 | Saving | Two tabs or windows on the same planes share one "plane in work": the next start opens the plane of the one that wrote last, so save a plane before you close a second window. Two changes of the same plane at the same instant in two windows can lose one of them. On the Nakamura Lock and Suzanne, opening the keel in the Shape step and setting it back still shows the plane as "changed". |
 | Not built | Story mode, sound, Steam. |
+| Bending paper | In the browser a bending flight plays slower than a stiff one (about 28 frames a second). The air does not see a tab that bends, so the trim change from that (about 0.9° at 20 m/s) is missing. Bending flights overstate the bending by 10 % to 20 % against the model the coin measurement checks. The 45° at which a plane counts as folded up is a limit of the model, not a measured value. The Heavy-Nosed plane's sideways path cannot be trusted with either paper. |

@@ -104,6 +104,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D69](flight/flexible-plane.md#d69-the-air-does-not-see-bending-inside-a-chord) | The air does not see bending inside a chord | [flight/](flight/flexible-plane.md) |
 | [D70](flight/flexible-plane.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated) | The flight keeps the 12 mm mesh, with its offset stated | [flight/](flight/flexible-plane.md) |
 | [D71](folding/README.md#d71-a-fold-line-keeps-a-hundredth-of-a-millimetre-from-guide-lines) | A fold line keeps a hundredth of a millimetre from guide lines | [folding/](folding/README.md) |
+| [D73](interface/README.md#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending) | A switch "Paper bends", off at the start, flies the same throw stiff or bending | [interface/](interface/README.md) |
 
 ## Topics
 

@@ -203,7 +203,8 @@ impl Observer {
         // and lands in the same frame of the journal.
         if let Some(now) = now {
             for (params, flight) in now.series_throws.iter().skip(self.series_written) {
-                let throw = journal.thrown(ThrowHow::Series, params, app.plane.program());
+                let paper = flight.paper().into();
+                let throw = journal.thrown(ThrowHow::Series, params, paper, app.plane.program());
                 journal.landed(throw, Landing::from(flight));
             }
             self.series_written = now.series_throws.len();
@@ -219,7 +220,8 @@ impl Observer {
                     ThrowMode::Exact => ThrowHow::Exact,
                 };
                 let params = now.and_then(|told| told.thrown).unwrap_or_else(|| app.throw.settings().params());
-                let thrown = journal.thrown(how, &params, app.plane.program());
+                let paper = now.and_then(|told| told.paper).unwrap_or(app.throw.paper).into();
+                let thrown = journal.thrown(how, &params, paper, app.plane.program());
                 self.throw = Some(thrown);
             }
             Some("landed") => {
