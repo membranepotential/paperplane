@@ -9,13 +9,13 @@ mod common;
 use std::time::Instant;
 
 use common::{
-    Part, canard, corpus_planes, dart_with, dart_with_open_keel, energy, glider_with, high_throw, lopsided, open_air,
-    part, plane, plane_with_tail, start,
+    Part, canard, corpus_planes, dart_with, dart_with_open_keel, energy, glider_with, high_throw, lopsided, mirrored,
+    open_air, part, plane, plane_with_tail, start,
 };
 use paper_flight::{AeroParams, FlightModel, PHYSICS_DT, Simulation, ThrowParams, simulate};
 use paper_fold::PlaneGeometry;
 use paper_fold::fixtures::{dart, weighted_plate};
-use paper_geom::{Angle, DVec3};
+use paper_geom::{Angle, DQuat, DVec3};
 use proptest::prelude::*;
 
 /// A rise of the energy in one step below this fraction of the kinetic energy
@@ -42,7 +42,31 @@ fn symmetric_planes() -> Vec<(&'static str, PlaneGeometry)> {
         ("plane with a tail", plane_with_tail(0.0)),
         ("keel open by 20°", dart_with_open_keel(20.0)),
         ("keel open by half a degree", dart_with_open_keel(0.5)),
+        ("dart as the fold engine makes it", dart_as_folded()),
     ]
+}
+
+/// A delta dart with what the fold engine adds to the hand-built ones: the
+/// wing halves are raised by 8° and lie 1 mm apart, as the keel between them
+/// is thick; three layers of ballast lie 0.3 mm above the front of each
+/// half, so that the surface of the wing lies between its layers; and the
+/// rear 4 cm of each half are bent up by 6°.
+fn dart_as_folded() -> PlaneGeometry {
+    let (dihedral, bend) = (8f64.to_radians(), 6f64.to_radians());
+    let along = DVec3::new(0.0, dihedral.sin(), dihedral.cos());
+    let up = DVec3::new(0.0, dihedral.cos(), -dihedral.sin());
+    // A point of the right half: `x` from the tail, `w` from the root.
+    let at = |x: f64, w: f64| DVec3::new(x, 0.0, 0.0005) + along * w;
+    // The leading edge runs from the nose to the tip at the tail.
+    let edge = |x: f64| 0.08 * (1.0 - x / 0.28);
+    let bent = |x: f64, w: f64| at(0.04, w) + (DVec3::X * bend.cos() - up * bend.sin()) * (x - 0.04);
+    let of = |corners: &[DVec3], layers: u32| Part { corners: corners.to_vec(), layers };
+    let wing = of(&[at(0.28, 0.0), at(0.04, 0.0), at(0.04, edge(0.04))], 1);
+    let ballast = of(&[at(0.28, 0.0), at(0.14, 0.0), at(0.14, edge(0.14))].map(|corner| corner + up * 0.0003), 3);
+    let elevator = of(&[bent(0.04, 0.0), bent(0.0, 0.0), bent(0.0, edge(0.0)), bent(0.04, edge(0.04))], 1);
+    let keel = part(&[[0.28, 0.0, 0.0], [0.22, -0.025, 0.0], [0.0, -0.025, 0.0], [0.0, 0.0, 0.0]], 2);
+    let halves = [wing, ballast, elevator].into_iter().flat_map(|half| [mirrored(&half), half]);
+    plane(&halves.chain([keel]).collect::<Vec<Part>>())
 }
 
 fn all_planes() -> Vec<(&'static str, PlaneGeometry)> {
@@ -167,6 +191,38 @@ fn the_dart_flies_much_faster_than_real_time() {
     assert!(ratio > required);
 }
 
+/// A flat sheet of the given size in the plane `y = 0`, cut along the
+/// straight line between two points of its rim, with the part on one side
+/// turned about that line by `bend` degrees. `from` and `to` say where the
+/// line starts and ends: the whole number is the edge, the fraction the
+/// position along it.
+fn bent_sheet(length: f64, width: f64, from: f64, to: f64, bend: f64) -> PlaneGeometry {
+    let corners = [DVec3::ZERO, DVec3::X * length, DVec3::new(length, 0.0, width), DVec3::Z * width];
+    let on_rim = |position: f64| {
+        let edge = position.floor() as usize;
+        corners[edge % 4].lerp(corners[(edge + 1) % 4], position.fract())
+    };
+    let (start, end) = (on_rim(from), on_rim(to));
+    // The corners of the sheet between two positions on its rim.
+    let between =
+        |from: f64, to: f64| (from.floor() as usize + 1..=to.floor() as usize).map(|corner| corners[corner % 4]);
+    let turn = DQuat::from_axis_angle((end - start).normalize(), bend.to_radians());
+    let kept: Vec<DVec3> = [end].into_iter().chain(between(to, from + 4.0)).chain([start]).collect();
+    let turned: Vec<DVec3> = [start].into_iter().chain(between(from, to)).chain([end]).collect();
+    let turned = turned.into_iter().map(|corner| start + turn * (corner - start)).collect();
+    plane(&[Part { corners: kept, layers: 1 }, Part { corners: turned, layers: 1 }])
+}
+
+/// The air force in newtons and the air torque over 10 cm, as one vector,
+/// on a plane that moves at 6 m/s with the nose `pitch` degrees above and
+/// `yaw` degrees beside its velocity.
+fn air_load(plane: &PlaneGeometry, pitch: f64, yaw: f64) -> [f64; 6] {
+    let loads = start(plane, high_throw(6.0, pitch, yaw, 0.0)).surface_loads();
+    let force: DVec3 = loads.iter().map(|load| load.force).sum();
+    let torque: DVec3 = loads.iter().map(|load| load.torque).sum::<DVec3>() / 0.1;
+    [force.x, force.y, force.z, torque.x, torque.y, torque.z]
+}
+
 /// A rectangle of the given size whose first edge lies on the `x` axis and
 /// which is turned about that edge by `tilt` degrees out of the plane `y = 0`,
 /// then moved by `offset`.
@@ -226,16 +282,18 @@ fn corpus_models() -> &'static [(String, FlightModel)] {
     })
 }
 
+fn corpus_model(name: &str) -> &'static FlightModel {
+    let found = corpus_models().iter().find(|(found, _)| found == name);
+    &found.unwrap_or_else(|| panic!("the corpus holds no plane {name}")).1
+}
+
 #[test]
 fn a_folded_sheet_that_spins_about_its_normal_gains_no_energy() {
     // An A4 sheet folded along its diagonal and opened by 10°, thrown tail
-    // first with a fast spin about its normal. With this throw it gained
-    // 2.8 % of its kinetic energy within 30 ms, before the power of the
-    // attached loads was limited (see the doc, "The blend").
-    let (_, model) = corpus_models()
-        .iter()
-        .find(|(name, _)| name == "half_diagonal_opened_slightly")
-        .expect("the corpus holds the sheet folded along its diagonal");
+    // first with a fast spin about its normal. With this throw it gains
+    // energy within 30 ms unless the power of all air loads together is
+    // held at a loss (see the doc, "The blend").
+    let model = corpus_model("half_diagonal_opened_slightly");
     let throw =
         ThrowParams { spin: DVec3::new(-5.9478, 31.4837, -6.1124), ..high_throw(3.95, -0.2322, -172.759, -54.2398) };
     let simulation = Simulation::new(model.clone(), throw, open_air(), AeroParams::default()).unwrap();
@@ -243,6 +301,30 @@ fn a_folded_sheet_that_spins_about_its_normal_gains_no_energy() {
     eprintln!(
         "sheet folded along its diagonal: largest rise in one step {rise:.1e}, above the release value {gain:.1e}"
     );
+    assert!(rise < ENERGY_NOISE && gain < ENERGY_NOISE);
+}
+
+#[test]
+fn flaps_that_open_together_gain_no_energy_in_an_ordinary_throw() {
+    // A sheet with two flaps that open to the same side, thrown as a player
+    // throws: 5 m/s, 10° above the horizon, nose and wings 3° off. It turns
+    // over in pitch several times. The lattice then pushes its turn along
+    // on some steps, by more than all other loads take out. Without the
+    // guard on the power of all air loads together (see the doc, "The
+    // blend") the energy rises in single steps, and this test fails.
+    let model = corpus_model("paired_flaps_open_together");
+    let off = Angle::from_degrees(3.0);
+    let throw = ThrowParams {
+        speed: 5.0,
+        elevation: Angle::from_degrees(10.0),
+        yaw_offset: off,
+        bank: off,
+        release_height: 500.0,
+        ..ThrowParams::default()
+    };
+    let simulation = Simulation::new(model.clone(), throw, open_air(), AeroParams::default()).unwrap();
+    let (rise, gain) = largest_energy_rise(simulation, 3.0).expect("every number stays finite");
+    eprintln!("flaps that open together: largest rise in one step {rise:.1e}, above the release value {gain:.1e}");
     assert!(rise < ENERGY_NOISE && gain < ENERGY_NOISE);
 }
 
@@ -259,6 +341,51 @@ proptest! {
         let (rise, gain) = energy.unwrap();
         prop_assert!(rise < RANDOM_STEP_RISE, "the energy rose by {rise:.1e} of the kinetic energy in one step");
         prop_assert!(gain < RANDOM_GAIN, "the energy exceeded its value at release by {gain:.1e}");
+    }
+
+    /// A sheet bent along any line is the flat sheet with a kink: the air
+    /// load changes in proportion to the bend, from the flat sheet on and to
+    /// both sides. A bend that made a second wing out of the bent part, with
+    /// an aspect ratio, a stall angle and strips of its own, would change
+    /// the load by a step.
+    #[test]
+    fn a_bend_along_any_line_changes_the_air_load_in_proportion_to_its_angle(
+        length in 0.1..0.3f64,
+        width in 0.05..0.2f64,
+        edge in 0usize..4,
+        across in 1usize..4,
+        (from, to) in (0.2..0.8f64, 0.2..0.8f64),
+        pitch in 3.0..12.0f64,
+        yaw in -8.0..8.0f64,
+    ) {
+        let load = |bend: f64| air_load(&bent_sheet(length, width, edge as f64 + from, (edge + across) as f64 + to, bend), pitch, yaw);
+        let flat = load(0.0);
+        let size = |load: [f64; 6]| load.iter().map(|x| x * x).sum::<f64>().sqrt();
+        let change = |bend: f64| -> [f64; 6] {
+            let bent = load(bend);
+            std::array::from_fn(|i| bent[i] - flat[i])
+        };
+        // What a bend of 2° changes, and the share of it that a bend of
+        // `bend` degrees should change.
+        let whole = change(2.0);
+        let off = |bend: f64| {
+            let part = change(bend);
+            size(std::array::from_fn(|i| part[i] - whole[i] * bend / 2.0))
+        };
+        // Rounding and the second order: a hundredth of what 2° change, and
+        // a thousandth of the load. A step would be far larger: before the
+        // sheet lattice, a bent corner of the classic dart changed its lift
+        // by 8 % at any angle.
+        let allowed = 0.1 * size(whole) + 0.003 * size(flat);
+        for bend in [0.6, 1.0, -0.6, -1.0] {
+            prop_assert!(off(bend) < allowed, "bend {bend}°: off by {:.2e}, allowed {allowed:.2e}", off(bend));
+        }
+        // Below half a degree the model takes the two parts as one flat
+        // sheet. The change is no larger than that of half a degree.
+        for bend in [0.01, 0.3, -0.3] {
+            let most = 0.25 * size(whole) + allowed;
+            prop_assert!(size(change(bend)) < most, "bend {bend}°: {:.2e}, allowed {most:.2e}", size(change(bend)));
+        }
     }
 
     #[test]
