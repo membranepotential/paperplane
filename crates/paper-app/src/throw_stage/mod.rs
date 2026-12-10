@@ -782,7 +782,7 @@ impl Session {
                 let series = Series { base: state.settings(), seed: state.throws, done: Vec::new(), current: None };
                 state.throws += SERIES_THROWS as u64;
                 self.series_steps = FAST_STEPS_PER_FRAME;
-                self.to_hand();
+                self.back_to_hand();
                 Phase::Series(series)
             }
             (Command::StopSeries, Phase::Series(_)) => Phase::default(),
@@ -839,7 +839,7 @@ impl Session {
 
     /// Puts the plane back into the hand, as far as the camera goes: the
     /// player's own view of the last flight ends with it.
-    fn to_hand(&mut self) {
+    fn back_to_hand(&mut self) {
         self.look = Look::Staged;
         self.chase = None;
     }
@@ -884,7 +884,7 @@ impl Session {
                 Phase::Flying(Flying { flight, origin, pace: Pace::RealTime, shown_for: 0.0 })
             }
             Err(error) => {
-                self.to_hand();
+                self.back_to_hand();
                 Phase::Aiming(Aiming { hand: Hand::Open, refused: Some(error) })
             }
         }
@@ -1047,7 +1047,7 @@ impl Session {
             return Some(match state.mode {
                 ThrowMode::Exact => self.launch(state, state.settings(), ThrowOrigin::Exact, on_screen),
                 ThrowMode::AimAndHold => {
-                    self.to_hand();
+                    self.back_to_hand();
                     Phase::Aiming(Aiming {
                         hand: Hand::Charging(Charging { held: 0.0, by: Trigger::Key }),
                         refused: None,
@@ -1056,7 +1056,7 @@ impl Session {
             });
         }
         (controls.clicked && rested).then(|| {
-            self.to_hand();
+            self.back_to_hand();
             Phase::default()
         })
     }

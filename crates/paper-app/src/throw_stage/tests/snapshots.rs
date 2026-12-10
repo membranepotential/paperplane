@@ -1,9 +1,14 @@
 //! Snapshots of the throw screen. The flights in them are made by hand
-//! ([`glide`]), so that a change of the flight model changes no reference.
+//! ([`glide`]) and the plane handles by fixed values ([`pinned`]), so that
+//! a change of the flight model or of the plane's trim changes no words
+//! and no mark of a reference.
 //!
 //! Rewrite the references with `PAPERPLANE_UPDATE_SNAPSHOTS=1`.
 
-use super::Player;
+use paper_flight::{Balance, BalanceVerdict, Glide, Handling, Trim};
+use paper_geom::Angle;
+
+use super::{FRAME, Player};
 use crate::golden;
 use crate::throw_stage::settings::ThrowMode;
 use crate::throw_stage::{
@@ -11,6 +16,40 @@ use crate::throw_stage::{
 };
 
 const FOLDER: &str = "src/throw_stage/snapshots";
+
+/// Lets the plane of `player` handle by fixed values: it balances, glides
+/// at 8 m/s and stalls at 12°. Only the places of its nose and its tail are
+/// the plane's own.
+fn pinned(mut player: Player) -> Player {
+    let real = player.handling();
+    let Balance { nose, tail, .. } = real.balance;
+    let at = |share: f64| tail + (nose - tail) * share;
+    let degrees = Angle::from_degrees;
+    let glide = Glide { speed: 8.0, descent: degrees(15.0) };
+    let trim = Trim { angle_of_attack: degrees(4.0), glide: Some(glide), neutral_point: Some(at(0.5)) };
+    let balance = Balance {
+        nose,
+        tail,
+        center_of_mass: at(0.56),
+        neutral_point: Some(at(0.48)),
+        stall_angle: Some(degrees(12.0)),
+        trim: Some(trim),
+    };
+    let handling = Handling { balance, stall_speed: Some(4.0), ..real };
+    assert_eq!(handling.balance.verdict(), BalanceVerdict::Balanced);
+    assert!(handling.throw_speeds().is_some(), "the gauge has its band");
+    player.session().airframe.handles_as(handling);
+    player.app.advance(FRAME);
+    player
+}
+
+fn desktop() -> Player {
+    pinned(Player::desktop())
+}
+
+fn phone() -> Player {
+    pinned(Player::phone())
+}
 
 /// A press in the middle of the view, held for 0.6 s.
 fn charged(mut player: Player, by: fn(&mut Player, egui::Pos2)) -> Player {
@@ -28,7 +67,7 @@ fn landed(mut player: Player) -> Player {
 
 #[test]
 fn aiming_on_a_desktop() {
-    let mut player = Player::desktop();
+    let mut player = desktop();
     let aim = player.in_view(0.6, 0.6);
     player.app.mouse_move(aim);
     player.app.advance(0.2);
@@ -37,17 +76,17 @@ fn aiming_on_a_desktop() {
 
 #[test]
 fn charging_on_a_desktop() {
-    golden::check(FOLDER, "charge-desktop", &mut charged(Player::desktop(), Player::press).app);
+    golden::check(FOLDER, "charge-desktop", &mut charged(desktop(), Player::press).app);
 }
 
 #[test]
 fn charging_on_a_phone() {
-    golden::check(FOLDER, "charge-phone", &mut charged(Player::phone(), Player::finger_down).app);
+    golden::check(FOLDER, "charge-phone", &mut charged(phone(), Player::finger_down).app);
 }
 
 #[test]
 fn the_exact_values_on_a_desktop() {
-    let mut player = Player::desktop();
+    let mut player = desktop();
     player.app.click("throw-exact").expect("the throw panel has the switch");
     player.app.advance(0.2);
     assert_eq!(player.state().mode, ThrowMode::Exact);
@@ -56,22 +95,22 @@ fn the_exact_values_on_a_desktop() {
 
 #[test]
 fn landed_on_a_desktop() {
-    golden::check(FOLDER, "landed-desktop", &mut landed(Player::desktop()).app);
+    golden::check(FOLDER, "landed-desktop", &mut landed(desktop()).app);
 }
 
 #[test]
 fn landed_on_a_phone() {
-    golden::check(FOLDER, "landed-phone", &mut landed(Player::phone()).app);
+    golden::check(FOLDER, "landed-phone", &mut landed(phone()).app);
 }
 
 #[test]
 fn landed_on_a_phone_on_its_side() {
-    golden::check(FOLDER, "landed-phone-sideways", &mut landed(Player::phone_sideways()).app);
+    golden::check(FOLDER, "landed-phone-sideways", &mut landed(pinned(Player::phone_sideways())).app);
 }
 
 #[test]
 fn the_flight_panel_on_a_phone() {
-    let mut player = landed(Player::phone());
+    let mut player = landed(phone());
     player.app.core_mut().set_sheet_open(true);
     player.app.advance(0.5);
     player.app.tap("tab-flight").expect("the sheet has the flight tab");
@@ -81,7 +120,7 @@ fn the_flight_panel_on_a_phone() {
 
 #[test]
 fn the_replay_on_a_desktop() {
-    let mut player = Player::desktop();
+    let mut player = desktop();
     let flown = player.glide(3.0);
     let session = player.session();
     let landed = Landed::new(flown, ThrowOrigin::Exact, &session.airframe);
@@ -93,7 +132,7 @@ fn the_replay_on_a_desktop() {
 
 #[test]
 fn twenty_throws_on_a_desktop() {
-    let mut player = Player::desktop();
+    let mut player = desktop();
     let throws: Vec<SeriesThrow> = (0..SERIES_THROWS)
         .map(|index| {
             let flown = player.glide(2.0 + 0.07 * index as f64);

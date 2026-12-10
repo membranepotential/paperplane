@@ -5,6 +5,10 @@ control step-shape at 592.0 8.0 96.0x32.0
 control step-throw at 688.0 8.0 96.0x32.0
 control app-menu at 1149.8 8.0 118.2x32.0
 control throw-exact at 20.0 95.0 121.3x32.0
+control balance at 20.0 370.0 248.0x96.0
+control balance-glide-lift at 144.0 408.5 1.0x10.0
+control balance-lift at 140.0 408.5 1.0x26.0
+control balance-mass at 155.0 407.5 2.0x2.0
 control flight-record at 1012.0 337.0 248.0x168.0
 control throw-series at 12.0 762.0 135.8x32.0
 text "Paperplane" at 16.0 14.5 size 16 B612 Bold colour #1f2a2eff
@@ -19,6 +23,18 @@ text "Angle" at 20.0 215.0 size 13 Proportional colour #5e6a6bff
 text "20°" at 268.0 215.0 size 13 Monospace colour #1f2a2eff
 text "Direction" at 20.0 255.0 size 13 Proportional colour #5e6a6bff
 text "6° right" at 268.0 255.0 size 13 Monospace colour #1f2a2eff
+text "Yellow: it glides when thrown at 5.0 to 10.9 m/s. Above 14.1 m/s it loops." at 20.0 287.0 size 13 Proportional colour #5e6a6bff
+text "Balance" at 20.0 343.0 size 16 B612 Bold colour #1f2a2eff
+text "tail" at 35.3 391.5 size 11 Proportional colour #5e6a6bff
+text "nose" at 231.9 391.5 size 11 Proportional colour #5e6a6bff
+text "lift in the glide" at 144.5 420.5 size 11 Proportional colour #5e6a6bff
+text "lift at small angles" at 90.9 436.5 size 11 Proportional colour #5e6a6bff
+text "centre of mass" at 117.1 373.5 size 11 Proportional colour #5e6a6bff
+text "Balanced: should glide" at 20.0 474.0 size 13 B612 Bold colour #1f2a2eff
+text "Balances at" at 20.0 506.0 size 13 Proportional colour #5e6a6bff
+text "4°" at 268.0 506.0 size 13 Proportional colour #1f2a2eff
+text "Glides at" at 20.0 546.0 size 13 Proportional colour #5e6a6bff
+text "8.0 m/s, 15° down" at 268.0 546.0 size 13 Proportional colour #1f2a2eff
 text "Flight" at 1012.0 68.0 size 16 B612 Bold colour #1f2a2eff
 text "Distance" at 1012.0 103.0 size 13 Proportional colour #5e6a6bff
 text "0.0 m" at 1260.0 103.0 size 13 Monospace colour #1f2a2eff
