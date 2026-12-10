@@ -266,3 +266,40 @@ fn a_program_file_keeps_its_mirror_line() {
     let none = FoldProgram { mirror: MirrorLine::Through(at(0.1, 0.1), at(0.1, 0.1)), ..dart };
     assert_eq!(none.validate(), Err(paper_fold::ProgramError::NoMirrorLine));
 }
+
+/// The thickest place of a packet is a place: as many layers as a click
+/// there hits, and no place of a fine grid over the packet has more. The
+/// longest chain of overlapping facets, which sets the layer heights, is
+/// longer on some planes.
+#[test]
+fn the_thickest_place_counts_the_layers_at_one_place() {
+    let mut chains_are_longer = false;
+    for preset in Preset::ALL {
+        let packet = fold(&preset.program()).unwrap();
+        let thickest = packet.thickest_place();
+        assert_eq!(packet.layers_at(thickest.at, ViewFrom::Above).len(), thickest.layers, "{preset:?}");
+
+        let corners = || packet.facets().iter().flat_map(|facet| facet.packet_outline().vertices().to_vec());
+        let min = corners().fold(DVec2::splat(f64::INFINITY), DVec2::min);
+        let max = corners().fold(DVec2::splat(f64::NEG_INFINITY), DVec2::max);
+        // Off the lines of a round grid, so that no place lies on a crease.
+        let sampled = (0..200 * 200)
+            .map(|at| min + (max - min) * (DVec2::new(f64::from(at % 200), f64::from(at / 200)) + 0.37) / 200.0)
+            .map(|place| packet.layers_at(place, ViewFrom::Above).len())
+            .max()
+            .unwrap();
+        assert!(thickest.layers >= sampled, "{preset:?}: {} against {sampled} sampled", thickest.layers);
+        assert!(thickest.layers <= sampled + 2, "{preset:?}: {} against {sampled} sampled", thickest.layers);
+
+        let flat = shape(&packet, &Shape::default()).unwrap();
+        let chain = flat.panels().iter().map(|panel| panel.stack_rank() as usize + 1).max().unwrap();
+        assert!(chain >= thickest.layers, "{preset:?}");
+        chains_are_longer |= chain > thickest.layers;
+    }
+    assert!(chains_are_longer, "on some preset the two numbers differ");
+    assert_eq!(sheet().thickest_place().layers, 1);
+    let halved = fold_step(&sheet(), &valley(free(W / 2.0, 0.0, 90.0), FlapChoice::All)).unwrap();
+    let thickest = halved.thickest_place();
+    assert_eq!(thickest.layers, 2);
+    assert!((thickest.at - DVec2::new(0.75 * W, H / 2.0)).length() < 1e-9, "the middle of the half: {}", thickest.at);
+}

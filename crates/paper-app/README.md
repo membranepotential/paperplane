@@ -91,7 +91,7 @@ The shell stores `GalleryState`, `FoldState`, `ThrowState` and `ThrowStage` and 
 | `frame.view.rect` | The free part of the view in points. |
 | `frame.view.projection` | The camera of the picture now on screen, with `to_screen(point)` (world to window) and `ray(pos)` (window to a line of sight in the world; `Ray::hit_plane` meets it with a plane such as the sheet on the floor). Also as `frame.view.to_screen` and `frame.view.ray`. |
 | `frame.dt` | Seconds since the last frame, at most `screen::MAX_DT` (0.1 s). See [Time](#time-and-drawing-again). |
-| `view`, `plane` (fold) | Which of the two steps is open, and the plane. The fold screen changes the plane only with `Plane::set_program`; the packet, the flat panels and the shaped plane follow by themselves. |
+| `view`, `plane` (fold) | Which of the two steps is open, and the plane. The fold screen changes the plane only with `Plane::set_program`; the packet, the flat panels and the shaped plane follow by themselves. A change of the shape alone (every frame of a dragged slider) keeps the folded packets and shapes the plane anew; another sheet or other steps fold everything anew. |
 | `stage`, `state` (throw) | The plane as a `FlightReady` inside the stage, so the throw screen never sees a plane that does not fold; and what the screen keeps between visits. |
 | `frame.area`, `frame.pictures`, `current` (gallery) | Everything below the top bar; the pictures of the planes (see [Pictures](#pictures)); and the gallery entry the plane being built still is, if any. |
 
@@ -189,7 +189,7 @@ Each of the two pieces is one call into `paper-flight`, which the shell cannot s
 
 - `flight::Airframes` (in `ThrowState`) keeps the airframe of every plane worked out so far, 16 at most; the one used longest ago goes. A plane is its shaped geometry: a plane the player changes and changes back, or opens again from the gallery, is found there and not worked out again. `flight::builds()` counts the two pieces of work per thread, and the tests count with it.
 - `Core::get_ready_to_fly` runs after every frame. When the player has rested for `REST_BEFORE_WORK` (0.3 s), it works out one piece for the plane that the open screen offers to throw (`App::next_to_fly`): the plane of the gallery's open page, the plane in the Shape step, and a gallery plane in the Fold step that nobody has changed. The next frame does the next piece. While a plane waits, the frame asks for a frame at the end of the rest, so the work happens in a window that would otherwise sleep.
-- Rest is: no key, no button, no wheel, no finger on the screen, and nothing that moves by itself. A pointer that only moves is rest. A plane the player is folding by hand is not worked out between two folds.
+- Rest is: no key, no button, no wheel, no finger on the screen, and nothing that moves by itself. While a button or a finger is down, as during the drag of a slider in the Shape step, the shell does not even ask whether the plane is ready. A pointer that only moves is rest. A plane the player is folding by hand is not worked out between two folds.
 - `Core::open_step` says "One moment" only for a plane whose flight model is missing.
 
 What remains is the frame that does the work: for up to a quarter of a second (half a second in the browser) the program does not answer, once per plane, 0.3 s after the player's last action. A player who acts in that moment sees their input late. A player who clicks "Throw it" within 0.3 s of opening a plane's page waits as before. Both need `paper-flight` to work the stiffness out in pieces or faster.
@@ -408,6 +408,10 @@ Every control registers a stable name and its rectangle each frame. The headless
 | `sheet-grip`, `sheet-body`, `tab-<name>` | The sheet of the narrow layout: grip, open body, tabs (`tab-steps`, `tab-pattern`, `tab-balance`, `tab-throw`, `tab-flight`). |
 | `undo`, `redo` | The fold screen's buttons in the top bar. |
 | `fold-previous`, `fold-next`, `fold-step-<n>` | The walk through the steps; `fold-step-0` is the unfolded sheet. |
+| `fold-turn-over` | "Turn over" in the Fold step's tool row: the paper is seen from its other side, to fold there. |
+| `fold-flaps`, `flap-choice-<n>` | Where several flaps lie on each other: the button that opens the choice of which flaps the fold moves, and the choices, counted from 0. In the Shape step the buttons are `fold-flaps-<n>`, one per fold. |
+| `fold-measure`, `measure-<n>`, `measure-<n>-number` | The card with the distances of a fold line along an edge: the card, the slider of its first (`0`) and second (`1`) point, and the field for the exact number. A view less than twice as high as the card shows the fields alone. |
+| `fold-refusal` | The card on the view that says why a fold line is refused. |
 | `tool-<name>`, `direction-valley`, `direction-mountain` | The fold tools. |
 | `hinge-<step>` | The slider that opens the fold of a step (counted from 0). |
 | `throw-speed`, `throw-angle`, `throw-tilt`, `throw`, `replay` | The throw screen. |

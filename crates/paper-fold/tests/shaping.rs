@@ -325,6 +325,49 @@ fn up_says_which_side_of_the_packet_faces_up() {
     assert!(close(seen(Up::RightOfAxis), DVec3::new(0.297, -half, 0.0), -DVec3::Z), "{:?}", seen(Up::RightOfAxis));
 }
 
+/// `Up::Turned` names any frame: without pitch its rolls of a quarter turn
+/// are the four named directions, and a pitch lifts the nose out of the
+/// packet.
+#[test]
+fn a_turned_frame_covers_the_named_ones_and_those_between() {
+    let dart = Preset::ClassicDart.program();
+    let packet = fold(&dart).unwrap();
+    let framed = |up: Up| {
+        let orientation = Orientation { axis: dart.shape.orientation.axis, up };
+        shape(&packet, &Shape { orientation, ..dart.shape.clone() }).unwrap()
+    };
+    let turned = |pitch: f64, roll: f64| {
+        framed(Up::Turned { pitch: Angle::from_degrees(pitch), roll: Angle::from_degrees(roll) })
+    };
+    let same = |a: &PlaneGeometry, b: &PlaneGeometry| {
+        let corners = |plane: &PlaneGeometry| -> Vec<DVec3> {
+            plane.panels().iter().flat_map(|panel| panel.outline().to_vec()).collect()
+        };
+        corners(a).iter().zip(corners(b)).all(|(a, b)| a.distance(b) < 1e-9)
+    };
+    assert!(same(&turned(0.0, 0.0), &framed(Up::TowardViewer)));
+    assert!(same(&turned(0.0, 90.0), &framed(Up::LeftOfAxis)));
+    assert!(same(&turned(0.0, -90.0), &framed(Up::RightOfAxis)));
+    assert!(same(&turned(0.0, 180.0), &framed(Up::AwayFromViewer)));
+
+    // The top left corner of the sheet lies 0.297 m ahead of the origin
+    // and half a width to the left of the axis.
+    let sheet = Packet::unfolded(Paper::A4_80).unwrap();
+    let axis = LineSpec::Through(PaperPoint(DVec2::new(W / 2.0, 0.0)), PaperPoint(DVec2::new(W / 2.0, 0.297)));
+    let (pitch, roll) = (30f64.to_radians(), 40f64.to_radians());
+    let up = Up::Turned { pitch: Angle::from_radians(pitch), roll: Angle::from_radians(roll) };
+    let plane = shape(&sheet, &Shape { orientation: Orientation { axis, up }, ..Shape::default() }).unwrap();
+    let corner = place_of(&plane, DVec2::new(0.0, 0.297));
+    assert!((corner.x - 0.297 * pitch.cos()).abs() < 1e-9, "the nose is pitched up: {corner}");
+    let height = -0.297 * pitch.sin() * roll.cos() + W / 2.0 * roll.sin();
+    assert!((corner.y - height).abs() < 1e-9, "up leans to the left of the axis: {corner}");
+    assert!((corner.length() - DVec2::new(W / 2.0, 0.297).length()).abs() < 1e-9, "the frame only turns: {corner}");
+
+    let not_a_number = Up::Turned { pitch: Angle::from_degrees(f64::NAN), roll: Angle::ZERO };
+    let refused = shape(&sheet, &Shape { orientation: Orientation { axis, up: not_a_number }, ..Shape::default() });
+    assert_eq!(refused, Err(ShapeError::Orientation(FoldError::LineUndefined)));
+}
+
 #[test]
 fn a_valley_flap_rises_and_a_mountain_flap_drops() {
     let behind = Step::Fold { line: free(W / 2.0, 0.0, 90.0), direction: Direction::Mountain, flaps: FlapChoice::All };

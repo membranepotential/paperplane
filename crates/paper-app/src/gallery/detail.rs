@@ -253,7 +253,7 @@ fn actions(ui: &mut Ui, entry: &Entry, action: &mut Action) {
         *action = open(Destination::Throw);
     }
     if let Err(error) = flies {
-        widgets::verdict(ui, &shell_text::throw_blocked(error, entry.plane.program()), Tone::Problem);
+        widgets::verdict(ui, &shell_text::throw_blocked(error, shell_text::position_number), Tone::Problem);
     }
     if entry.shaped().is_none() {
         widgets::note(ui, text::SHOWS_FLAT);

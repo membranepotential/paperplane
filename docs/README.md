@@ -8,7 +8,7 @@ The foundation is built (milestone M0). Folding, flight and rendering are next, 
 
 | Document | Read it for |
 |---|---|
-| [Design decisions](#design-decisions) | The decision records D1 to D26, each kept with the topic it shapes. A change that departs from a decision updates the decision in the same commit, with reasons. |
+| [Design decisions](#design-decisions) | The decision records D1 to D27, each kept with the topic it shapes. A change that departs from a decision updates the decision in the same commit, with reasons. |
 | [architecture/](architecture/README.md) | Language, renderer, crates, data flow, conventions, tests, web build. |
 | [folding/](folding/README.md) | The plane model: fold steps, rules, layers, thickness, creases, preset planes. |
 | [flight/](flight/README.md) | The physics: mass, air forces, integration, validation. |
@@ -66,6 +66,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D24](flight/README.md#d24-the-speeds-a-plane-takes-from-the-phugoid-with-drag) | The speeds a plane takes, from the phugoid with drag | [flight/](flight/README.md) |
 | [D25](flight/README.md#d25-what-a-small-error-of-the-release-does) | What a small error of the release does | [flight/](flight/README.md) |
 | [D26](flight/README.md#d26-the-report-names-the-cause) | The report names the cause | [flight/](flight/README.md) |
+| [D27](folding/README.md#d27-what-the-fold-screen-decides-for-the-player) | What the fold screen decides for the player | [folding/](folding/README.md) |
 
 ## Topics
 

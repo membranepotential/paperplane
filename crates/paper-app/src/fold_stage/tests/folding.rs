@@ -176,13 +176,16 @@ fn a_player_folds_and_shapes_the_classic_dart_from_a_blank_sheet() {
         assert!((mine.angle.degrees() - 4.0).abs() < 1e-9, "{:?}", mine.angle);
     }
 
-    // The nose and the upper side, which the screen found by itself.
-    let Orientation { axis: LineSpec::Through(tail, nose), up } = program.shape.orientation else {
-        panic!("the screen gives a dart an axis through two points: {:?}", program.shape.orientation)
+    // The nose and the upper side, which the screen found by itself: the
+    // axis runs along the wing fold, from the tail to the point of the dart.
+    let Orientation { axis: LineSpec::Free { point: tail, direction }, up } = program.shape.orientation else {
+        panic!("the screen gives a plane an axis on its packet: {:?}", program.shape.orientation)
     };
     assert_eq!(up, Up::RightOfAxis, "as the preset");
-    assert!(nose.0.distance(paper_geom::DVec2::new(HALF, H)) < 1e-9, "the nose is the point of the dart: {nose:?}");
-    assert!(tail.0.y < 0.01, "the axis starts at the tail: {tail:?}");
+    let wing_fold = paper_geom::DVec2::new(0.13454 - HALF, 0.1485 - H).normalize();
+    let along = paper_geom::DVec2::from_angle(direction.radians());
+    assert!(along.dot(-wing_fold) > 1.0 - 1e-9, "toward the point of the dart, along the wing fold: {along}");
+    assert!(tail.y < 0.01, "the axis starts at the tail: {tail:?}");
 
     // The shaped plane is the preset's within a micrometre, panel by panel,
     // when both are built in the preset's frame.
@@ -195,15 +198,16 @@ fn a_player_folds_and_shapes_the_classic_dart_from_a_blank_sheet() {
 
     // In the frame the screen found, the plane lies within 4 µm of the
     // preset's, moved along the axis: the preset's origin is the middle of
-    // the wing fold, the screen's its tail end. The 4 µm come from the
-    // preset, which writes its axis with five digits: its first point,
-    // (0.13454, 0.1485), lies 1.6 µm beside the wing fold, in the keel, so
-    // its axis points 0.0006° down from the fold. The screen takes the two
-    // ends of the fold itself.
+    // the wing fold, the screen's the tail end of the plane. The screen's
+    // axis lies some layers of paper higher than the fold, at the height
+    // where the faces of the wings meet the middle of the plane. The 4 µm
+    // come from the preset, which writes its axis with five digits: its
+    // first point, (0.13454, 0.1485), lies 1.6 µm beside the wing fold, in
+    // the keel, so its axis points 0.0006° down from the fold.
     let mine = build(&program).expect("the dart of the player shapes");
     let shift = frame_shift(&mine, &theirs);
-    assert!(shift.x > 0.1 && shift.y.abs() < 2e-6 && shift.z.abs() < 1e-9, "along the axis: {shift}");
-    same_panels(&mine, &theirs, DVec3::X * shift.x, 4e-6).expect("the same plane, in the screen's frame");
+    assert!(shift.x > 0.1 && shift.y.abs() < 5e-4 && shift.z.abs() < 1e-9, "along the axis: {shift}");
+    same_panels(&mine, &theirs, shift, 4e-6).expect("the same plane, in the screen's frame");
     assert!((mine.mass() - theirs.mass()).abs() < 1e-12);
 
     // And it can be thrown.
@@ -261,6 +265,6 @@ fn a_player_folds_and_shapes_the_basic_from_a_letter_sheet() {
         paper_fold::FoldProgram { shape: Shape { bends: Vec::new(), ..preset.shape.clone() }, ..preset.clone() };
     let (mine, theirs) = (build(&program).expect("shapes"), build(&unbent).expect("shapes"));
     let shift = frame_shift(&mine, &theirs);
-    assert!(shift.y.abs() < 1e-6 && shift.z.abs() < 1e-6, "both frames have the same axis: {shift}");
+    assert!(shift.y.abs() < 5e-4 && shift.z.abs() < 1e-6, "both frames have the same axis: {shift}");
     same_panels(&mine, &theirs, shift, 1e-6).expect("the same plane");
 }

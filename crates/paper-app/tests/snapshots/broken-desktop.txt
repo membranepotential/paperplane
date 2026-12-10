@@ -4,7 +4,7 @@ control step-fold at 496.0 8.0 96.0x32.0
 control step-shape at 592.0 8.0 96.0x32.0
 control step-throw at 688.0 8.0 96.0x32.0 disabled
 control app-menu at 1014.4 8.0 177.6x32.0
-control undo at 1200.0 8.0 32.0x32.0
+control undo at 1200.0 8.0 32.0x32.0 disabled
 control redo at 1236.0 8.0 32.0x32.0 disabled
 control bend-0 at 20.0 159.0 248.0x32.0
 control bend-remove-0 at 20.0 199.0 135.8x32.0

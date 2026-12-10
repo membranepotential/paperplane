@@ -198,7 +198,17 @@ struct ShapeDraw {
 fn shape_draw() -> impl Strategy<Value = ShapeDraw> {
     let bend = (line_draw(), direction_draw(), prop_oneof![3 => 0.0..30.0_f64, 1 => angle_draw()], flap_draw())
         .prop_map(|(line, direction, degrees, flaps)| BendDraw { line, direction, degrees, flaps });
-    let up = prop_oneof![Just(Up::TowardViewer), Just(Up::AwayFromViewer), Just(Up::LeftOfAxis), Just(Up::RightOfAxis)];
+    // Any pitch and roll, with the angles a screen writes most often: none.
+    let turn = || prop_oneof![1 => Just(0.0), 3 => -180.0..180.0_f64];
+    let turned = (turn(), turn())
+        .prop_map(|(pitch, roll)| Up::Turned { pitch: Angle::from_degrees(pitch), roll: Angle::from_degrees(roll) });
+    let up = prop_oneof![
+        1 => Just(Up::TowardViewer),
+        1 => Just(Up::AwayFromViewer),
+        1 => Just(Up::LeftOfAxis),
+        1 => Just(Up::RightOfAxis),
+        2 => turned,
+    ];
     (
         prop::collection::btree_map(0..8_usize, angle_draw(), 0..4),
         prop::option::weighted(0.08, (0..16_usize, angle_draw())),

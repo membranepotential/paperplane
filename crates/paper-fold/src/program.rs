@@ -133,7 +133,7 @@ pub struct Bend {
 }
 
 /// Which way is up in the finished plane, relative to the flat packet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Up {
     /// The side of the packet that faces the viewer while folding, where
     /// valley folds put their flaps. Right for planes whose wings stay in the
@@ -144,6 +144,18 @@ pub enum Up {
     /// with a keel, whose wings are opened out of the packet.
     LeftOfAxis,
     RightOfAxis,
+    /// Any other direction, for a plane whose two halves mirror across no
+    /// plane of the packet, such as one whose centre fold stands open.
+    ///
+    /// Start from [`Up::TowardViewer`]. `pitch` lifts the nose out of the
+    /// packet toward the viewer. `roll` then turns the plane about its
+    /// nose, so that up leans to the left of the axis. Without pitch, a
+    /// roll of 90° is [`Up::LeftOfAxis`], of -90° [`Up::RightOfAxis`] and
+    /// of 180° [`Up::AwayFromViewer`].
+    Turned {
+        pitch: Angle,
+        roll: Angle,
+    },
 }
 
 /// How the shaped plane sits in the plane frame of [`crate::PlaneGeometry`]:
@@ -283,6 +295,11 @@ impl FoldProgram {
             }
         }
         self.shape.orientation.axis.validate(&self.paper).map_err(ProgramError::Orientation)?;
+        if let Up::Turned { pitch, roll } = self.shape.orientation.up
+            && !(pitch.radians().is_finite() && roll.radians().is_finite())
+        {
+            return Err(ProgramError::Orientation(LineError::DirectionNotFinite));
+        }
         if let MirrorLine::Through(from, to) = self.mirror {
             LineSpec::Through(from, to).validate(&self.paper).map_err(ProgramError::MirrorLine)?;
         }

@@ -9,10 +9,11 @@ control tab-steps at 12.0 287.4 122.0x44.0
 control tab-pattern at 134.0 287.4 122.0x44.0
 control tab-balance at 256.0 287.4 122.0x44.0
 control sheet-body at 0.0 271.4 390.0x472.6
-control undo at 234.0 8.0 44.0x44.0
+control undo at 234.0 8.0 44.0x44.0 disabled
 control redo at 282.0 8.0 44.0x44.0 disabled
 control fold-previous at 12.0 335.5 84.0x44.0
 control fold-next at 104.0 335.5 61.2x44.0
+control fold-turn-over at 173.2 335.5 91.8x44.0
 control fold-step-0 at 12.0 387.5 366.0x44.0
 control fold-step-1 at 12.0 439.5 366.0x44.0
 control fold-step-3 at 12.0 491.5 366.0x44.0
@@ -32,6 +33,7 @@ text "Pattern" at 173.1 301.4 size 13 Proportional colour #5e6a6bff
 text "Balance" at 293.0 301.4 size 13 Proportional colour #5e6a6bff
 text "Previous" at 28.0 349.5 size 13 Proportional colour #1f2a2eff
 text "Next" at 120.0 349.5 size 13 Proportional colour #1f2a2eff
+text "Turn over" at 189.2 349.5 size 13 Proportional colour #1f2a2eff
 text "0" at 16.0 401.5 size 13 Proportional colour #5e6a6bff
 text "Unfolded sheet" at 36.0 401.5 size 13 Proportional colour #1f2a2eff
 text "1" at 16.0 453.5 size 13 Proportional colour #5e6a6bff

@@ -313,8 +313,15 @@ impl Core {
         // only a frame without input that asks for the next one is an
         // animation. One that runs while the pointer moves is not seen.
         let moving = input == Input::None && repaint_after.is_zero();
-        let holding = self.ctx.input(|input| input.pointer.any_down());
-        self.shell.rest = if input == Input::Act || holding || moving { 0.0 } else { self.shell.rest + passed };
+        // A held button or finger drags something: a slider of the Shape
+        // step makes another plane in every frame. Such a frame does not
+        // even ask whether its plane is ready, which compares the plane
+        // with the ones kept; the frame of the release asks again.
+        if self.ctx.input(|input| input.pointer.any_down()) {
+            self.shell.rest = 0.0;
+            return repaint_after;
+        }
+        self.shell.rest = if input == Input::Act || moving { 0.0 } else { self.shell.rest + passed };
         let waiting = self.app.next_to_fly().filter(|plane| self.app.throw.missing_for(plane).is_some()).cloned();
         match getting_ready(waiting.is_some(), self.shell.rest) {
             GettingReady::Nothing => repaint_after,
@@ -570,7 +577,9 @@ impl Core {
             widgets::row(ui, "title", title, |ui| widgets::panel_title(ui, text::APP_NAME));
         }
         let plane = &self.app.plane;
-        let blocked = plane.flight_ready().err().map(|error| text::throw_blocked(error, plane.program()));
+        // The step control names a step as the fold screen's list does.
+        let fold = &self.app.fold;
+        let blocked = plane.flight_ready().err().map(|error| text::throw_blocked(error, |step| fold.row_of_step(step)));
         let step = widgets::step_control(ui, layout.steps, self.app.step(), blocked.as_deref());
         let in_gallery = matches!(self.app.stage(), Stage::Gallery);
         // On a desktop the menu button names the plane being built; in the

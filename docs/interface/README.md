@@ -142,30 +142,39 @@ Sizes in points: 13 body, 11 secondary, 16 panel titles, 28 for the result of a 
 
 ## Folding by hand
 
-The main gesture follows what people do with real paper and what a user study found ([prior art](../research/09-prior-art.md)): take a point and put it onto another point.
+The main gesture follows what people do with real paper and what a user study found ([prior art](../research/09-prior-art.md)): take a point and put it onto another point. The rules behind the gestures are decision [D27](../folding/README.md#d27-what-the-fold-screen-decides-for-the-player).
 
 | Tool | Gesture | Fold line ([D7](../folding/README.md#d7-fold-lines-are-defined-by-landmarks)) |
 |---|---|---|
-| Point to point | Drag a landmark onto another landmark. | `PointOnto` |
+| Point to point | Drag a point onto another point. | `PointOnto` |
 | Edge to edge | Drag an edge onto another edge or crease. | `EdgeOnto` |
-| Two points | Click two landmarks; the fold runs through both. | `Through` |
+| Two points | Click two points; the fold runs through both. | `Through` |
 | Free | Drag a line across the sheet. | `Free` |
 
 Rules for all four:
 
 - **Snap.** The pointer snaps to a landmark within 12 points on screen (20 for touch). The snap target gets a `marker` dot. Landmarks are sheet corners, crease ends, crease crossings and edge midpoints.
+- **A point at a measure.** (Added 2026-12-10.) Where no landmark is near, "Point to point" and "Two points" take a point on the edge or crease right under the pointer, if the player sees that edge. Such a point is chosen by a click, or as the end of a drag that starts on a marked point. A drag that starts on an edge or elsewhere on the paper turns the view: a folded packet has edges all over, and turning the view must not catch on them. The edge is drawn in `marker` yellow from the end the measure counts from, and the hint line says the distance: "75.0 mm along the yellow edge." The pointer takes whole millimetres and prefers steps of 5 mm and quarters and thirds of the edge. While the line waits, a card shows each measure with a slider and a number field; the player types a number to set it exactly. The card lies in the corner of the view where it hides none of the points.
+- **Edges on each other.** Where several edges lie on each other, the pointer takes the shortest. A second press on the same edge takes the next one.
+- **A free line snaps square.** Within 4° of parallel or square to an edge, a crease or the mirror line it is made exactly so, and the hint line says "Square to an edge." Alt held keeps the line as drawn and keeps its ends from snapping to landmarks.
 - **Preview before commit.** While dragging, the fold line is drawn on the sheet in its dash pattern, and the flap that would move is shown as a ghost in its new place. The fold happens on release. Releasing off a target cancels.
 - **Which side moves.** The side the player grabbed moves. For "Two points" and "Free" the smaller side moves; a button flips it.
-- **Which flaps move.** By default all flaps on the moving side. When more than one choice is legal, a small list offers them, with the ghost following the hovered choice.
+- **Which flaps move.** By default as many as the engine accepts. When more than one choice is legal, a button in the tool row names the choice ("All flaps") and opens a list of every choice the engine accepts, in plain words with the area each moves ("Top flap: 12 cm²", "Bottom flap: 10 cm²", "Flaps 2 to 3 from the top"). The ghost follows the choice under the pointer.
 - **Refused folds explain themselves.** The preview turns `mountain` red, the facet in the way is outlined, and the hint line says why (see [words](#words)).
-- **Undo** removes the last step, **redo** restores it. Selecting an earlier step shows the paper as it was then; folding from there discards the later steps after one confirmation.
-- **Fold animation** takes 0.4 s. A setting turns it off.
+- **Turn over.** (Added 2026-12-10.) A button in the steps panel turns the paper over, with an animation. The player then folds on the underside: points mean the layer on top from there, and a valley fold is a valley as the player sees it. The hint line says "The paper is turned over: you see its underside." while it is. Turning over is a state of the view, not a step: the list of steps does not mark it.
+- **Undo** takes back the last edit of the player, **redo** restores it; both show the paper where the edit was. A plane just opened has nothing to undo, and the button is off. Selecting an earlier step shows the paper as it was then; folding from there discards the later steps after one confirmation.
+- **The question about later steps owns the keys.** While it is open, Enter confirms and Escape closes it; the arrow keys do not walk through the steps and Ctrl+Z does not undo.
+- **Fold animation** takes 0.4 s. A setting turns it off. While the paper turns, the tools take no press and show it, so a second click on "Fold" hits nothing; a press on the paper ends the animation and is taken.
+- **An edit of the steps keeps what it can of the shape.** Deleting or turning a step, or folding anew at an earlier step, keeps the angles and bends that still mean the same paper and drops the rest. The hint line says what went: "Removed 2 angles and 2 bends: the paper changed. Shape it again."
+- **A step that is not folded** because an earlier one fails is marked "(not folded)" in the list. A press on its row does nothing: there is no paper to show.
+
+Keys: arrow left and right walk through the steps, Enter folds the line that waits, Escape cancels a line or closes a list, Ctrl+Z and Ctrl+Shift+Z undo and redo.
 
 ### Mirrored folds
 
 Requested by the owner on 2026-12-09: a plane is symmetric, so the player needs a way to make the same fold on both sides, for example the two wing folds of a dart or a pair of winglets.
 
-- **The mirror line.** Every sheet has one: the line that the plane's two halves mirror across. It starts as the long centre line of the sheet. The player can move it onto any crease with "Set as mirror line". It is drawn as a thin `pencil` line with a small mirror mark at its ends.
+- **The mirror line.** Every sheet has one: the line that the plane's two halves mirror across. It starts as the long centre line of the sheet. The player can move it onto any crease with "Set as mirror line". While "Mirror" is on, it is drawn on the paper as a thin `pencil` dash-dot line, where the layer on top holds it (added 2026-12-10).
 - **A switch "Mirror" in the tool row, on by default.** With it on, every fold the player makes off the mirror line is followed at once by its partner: the same crease, mirrored on the sheet. The preview shows both ghosts before the player lets go. Both folds are one entry in the list of steps and one undo.
 - **What the partner is.** It is defined on the sheet, not on the screen, so it is right in every state of the paper:
   - While the paper lies open across the mirror line (the corner folds of a dart), the partner is the fold along the mirrored line in the same direction.
@@ -177,7 +186,9 @@ Requested by the owner on 2026-12-09: a plane is symmetric, so the player needs 
 
 On a touch screen one finger on the paper folds, one finger beside the paper turns the view, two fingers move and zoom it. While a finger drags a landmark, a round magnified view appears above the finger, because the finger hides the point.
 
-Shaping uses sliders, one per fold that can open, named by what they do on a plane where that is known ("Wing angle", "Keel"), plus "Bend trailing edge up". Each slider shows its value in degrees. The stiffness check of [D17](../flight/README.md#d17-structural-stiffness-in-two-steps) updates while a slider moves.
+Shaping uses sliders, one per fold that can open, named by what they do on a plane where that is known ("Wing angle", "Keel"), plus "Bend trailing edge up". Each slider shows its value in degrees. The stiffness check of [D17](../flight/README.md#d17-structural-stiffness-in-two-steps) updates while a slider moves. A fold that cannot open, because a later fold holds it or it lies flat under other paper, has no slider; a line above the sliders says which steps these are and why ("The folds of steps 2 and 3 stay shut: later folds hold them."). A shape that the paper refuses because of a bend says to remove the bend first. The balance drawing shows the plane from the side with its centre of mass and the place where the lift acts in the glide, and the verdict of the flight model ("Balanced: should glide"); it is worked out when the pointer is up, not while a slider moves.
+
+On a phone the tool row with a line waiting holds only what the line needs ("Fold", "Cancel", "Flip", "Flaps"). Hints say "Tap" on a touch screen and "Click" with a mouse.
 
 ## Throwing
 

@@ -8,8 +8,10 @@ mod geometry;
 mod mirror;
 mod packet;
 mod paper;
+mod pile;
 mod place;
 mod preset;
+pub mod probe;
 mod program;
 mod shape;
 mod split;
@@ -24,6 +26,7 @@ pub use packet::{
     Packet, Preview, ResolvedLine, ViewFrom, build, flaps, fold, fold_step, preview_step, resolve_line,
 };
 pub use paper::{Paper, PaperError, SheetSize};
+pub use pile::ThickestPlace;
 pub use place::{Location, Mark};
 pub use preset::{ParseError, PlaneKind, Preset, parse_program};
 pub use program::{
