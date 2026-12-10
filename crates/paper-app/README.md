@@ -288,6 +288,157 @@ A screen keeps its tests and its snapshot references in its own folder, such as 
 | V, plane gallery | `src/gallery/` | Everything below the top bar of the start screen. Chooses the plane. |
 | Shell | Everything else in this crate, and `web-tests/` | |
 
+### How the code works
+
+One section per screen, then the two shells. Each says what the screen takes in, its states and how they change, how one frame runs, where each part lives, where its words and tests are, and which decisions it carries out. Every screen follows the same split: the decisions are plain functions on plain data, and the egui code around them draws and reads input.
+
+#### The gallery
+
+**Inputs.** `gallery::show` takes the `GalleryFrame` (the areas of the layout and `frame.pictures`), its `GalleryState`, the saved planes as `&[Saved]`, and `current`, the entry the plane in work still is. It returns `Shown`: at most one `Choice` for the shell (open a plane in a step, rename, duplicate, delete, save to a file, open a file) and whether to draw again.
+
+**States.** `GalleryState` holds the page, the gallery's planes, the shelf "My planes", and a question while one is open.
+
+| State | What changes it | Next state |
+|---|---|---|
+| `Page::Grid` | a card opened by a click or Enter | `Page::Detail` of that plane |
+| `Page::Grid` | "Open a file" | the same page; `Choice::OpenFile` |
+| `Page::Detail` | "Back" | `Page::Grid`, the keyboard focus on that card |
+| `Page::Detail` | "Fold it step by step", "Throw it", "Duplicate", "Save to a file" | the same page; the `Choice` for the shell |
+| `Page::Detail` of a saved plane | "Delete" or "Rename" | the same page with `Asking::Delete` or `Asking::Rename` |
+| `Asking::Delete` | "Delete" / "Keep it" | `Page::Grid` and `Choice::Delete` / no question |
+| `Asking::Rename` | "Rename" with a name / "Cancel" | `Choice::Rename` / no question; an empty name keeps the dialog open, which says so |
+| `Page::Detail` of a saved plane deleted elsewhere, such as in another tab | the next frame | `Page::Grid` |
+
+**One frame.** `take_shelf` folds a saved plane only when its program changed; the gallery's own planes are folded once (`OnceLock`). The question is drawn first: it owns Enter and Escape, and the page behind it takes nothing in a frame in which it asks. Then `grid::show` or `detail::show` draws the page and returns an action, which sets the next page or becomes the `Choice`. The frame asks to be drawn again when the page or the question changed, because the pictures asked for in this frame showed the state before the change.
+
+| File | What it holds |
+|---|---|
+| `gallery/mod.rs` | `GalleryState`, `Page`, `Asking`, `Choice`, `show` and the question. |
+| `gallery/grid.rs` | The grid: a card per plane, grouped by kind, the shelf, the keyboard focus. |
+| `gallery/detail.rs` | The page of one plane: the turnable picture, the fixed views, the steps, the facts, the two actions. |
+| `gallery/text.rs` | Every word of the gallery. |
+
+**Tests.** `gallery/tests.rs` drives the gallery through the headless runner; `gallery/shelf_tests.rs` calls `show` in a bare egui context with a library of its own; `gallery/snapshots/` holds the grid on a desktop and a phone, the grid with a broken dart, and the page of a plane.
+
+**Decisions.** [The plane gallery](../../docs/interface/README.md#the-plane-gallery) (D18); the shelf and its questions are D51 in [saving.md](../../docs/interface/saving.md#d51-a-saved-plane-is-an-id-in-a-small-store).
+
+#### The Fold step
+
+**Inputs.** `fold_stage::show` takes the `ScreenFrame`, `FoldView::Flat`, its `FoldState` and the `Plane`. It changes the plane only through `Plane::set_program`, so the fold program stays the only stored state (D6).
+
+**States.** What the player is in the middle of is one value, `Action`:
+
+| `Action` | Meaning |
+|---|---|
+| `Line(Gesture<Pick>)` | Choosing a fold line; `Gesture::Idle` at rest. |
+| `Choosing(Menu)` | A list of the tool row is open: the tool, the kind of fold, the flaps, the moves of the line. |
+| `Confirming { .. }` | A fold at an earlier step waits for the answer whether the later steps may go. |
+
+The pointer moves a `Gesture` through these states (`Gesture::after`, one call per frame):
+
+| State | Pointer | Next state |
+|---|---|---|
+| `Idle`, `Proposed` | press on a point at a measure along an edge | `Touched`: a click or a turn of the view, not known yet |
+| `Idle`, `Proposed` | press on another point or an edge | `Dragging` |
+| `Idle`, `Proposed` | press beside everything | unchanged; the press turns the view |
+| `Touched` | comes up where it went down | `Chosen` |
+| `Touched` | moves away | the line that waited before, or `Idle`; the drag turns the view |
+| `Dragging` | let go on a second thing | `Proposed` with the line |
+| `Dragging` | let go where it was taken | `Chosen` |
+| `Chosen` | press on a second thing | `Proposed` |
+| `Dragging` | the press is taken away (focus lost, a second finger) | `Lost` until the pointer is up, then `Idle` |
+
+A proposed line waits for "Fold", Enter, another line, or Escape. `propose` turns it into the steps the engine accepts (with the mirrored partner and the flaps) or into the reason it refuses.
+
+**One frame.** `fold_stage::show` brings the state up to date with the plane, settles the history and works out the balance while the pointer is up, and draws undo and redo. Then `folding::show` runs: the question about later steps first (it owns Enter and Escape), then the keys, then `Sight::refresh`, which asks the engine only when the packet shown or the side it is seen from changed. `folding::draw` draws the panels, the tool row, the hint line and the view, and returns at most one `Command`; `FoldState::apply` carries it out. A question asked in this frame is drawn in this frame.
+
+| File | What it holds |
+|---|---|
+| `fold_stage/mod.rs` | `FoldState`, `Action`, `Command`, `FoldState::apply`, `show`, undo and redo. |
+| `fold_stage/pick.rs` | What the pointer can take hold of on a packet: points and edges. |
+| `fold_stage/gesture.rs` | `Gesture`: from pointer input to a line the player chose. |
+| `fold_stage/propose.rs` | From that line to the steps the engine accepts, or the refusal. |
+| `fold_stage/move_list.rs` | The list "What the line does" (D56). |
+| `fold_stage/steps.rs` | The program as a list of entries, undo and redo, the walk through the steps. |
+| `fold_stage/settle.rs` | An edit of the steps, and what of the shape stays after it. |
+| `fold_stage/sight.rs` | What is derived from the packet in the view, kept until it changes. |
+| `fold_stage/bench.rs` | Where the flat packet lies in the world. |
+| `fold_stage/hint.rs` | What the hint line says when the plane is broken (D40). |
+| `fold_stage/folding.rs` | The Fold step's frame and drawing. |
+| `fold_stage/panels.rs` | The step list, the crease pattern, the sheet readouts and the balance drawing, which both steps show. |
+| `fold_stage/text.rs` | Every word of the Fold and Shape steps. |
+
+**Tests.** `fold_stage/tests/` holds one file per subject: folding each preset by hand (`presets.rs`), editing, the moves, refusals, a broken plane, dialogs, the phone, the shape step, the journal's notes, and the findings of two reviews. `fold_stage/snapshots/` holds the main states on a desktop and a phone.
+
+**Decisions.** [Folding by hand](../../docs/interface/README.md#folding-by-hand) with [mirrored folds](../../docs/interface/README.md#mirrored-folds) and [tucks and reverse folds](../../docs/interface/README.md#tucks-and-reverse-folds); [D56](../../docs/interface/README.md#d56-a-fold-line-makes-a-fold-a-tuck-or-a-reverse-fold-from-a-list-the-engine-fills), [D57](../../docs/interface/README.md#d57-paper-that-goes-under-paper-is-previewed-as-a-dashed-outline-without-ghost); D27 and D40 in [docs/folding](../../docs/folding/README.md#d27-what-the-fold-screen-decides-for-the-player).
+
+#### The Shape step
+
+**Inputs.** The same `fold_stage::show` with `FoldView::Shaped`; leaving the Shape step ends any `Action` that belongs to the Fold step (`Action::in_view`).
+
+**States.** At rest the action is `Line(Gesture::Idle)` and the step shows the shaped plane with a slider per fold that can open and per bend. "Bend a corner" makes it `Action::Bending(Gesture<FlapPick>)`: the player draws the bend's line on the packet laid flat, with the same `Gesture` as a fold line; Enter makes the bend, Escape ends it. A slider moved past what the engine accepts keeps its last value that works; `FoldState::refused` holds a `ShapeRefusal` with the control (`ShapeControl::Hinge` or `Bend`) and the reason, which the control shows.
+
+**One frame.** `shaping::show` reads Escape and Enter, refreshes `Sight` for the packet seen from above, and draws either the shaped plane with its sliders (`shaped`) or the bend in progress (`bending`). The returned `Command` goes through `FoldState::apply`. A refusal new in this frame is noted once for the journal. The balance is worked out when the pointer is up, not while a slider moves.
+
+| File | What it holds |
+|---|---|
+| `fold_stage/shaping.rs` | The Shape step's frame, the sliders, the bend in progress. |
+| `fold_stage/orient.rs` | Where the nose of a shaped plane is and which way is up (D27). |
+| `fold_stage/settle.rs` | What of the shape an edit of the steps keeps. |
+| `fold_stage/panels.rs` | The balance drawing. |
+
+**Tests.** `fold_stage/tests/shaping.rs`, and the `shape-*` and `bend-*` pictures in `fold_stage/snapshots/`.
+
+**Decisions.** The paragraph on shaping in [Folding by hand](../../docs/interface/README.md#folding-by-hand); the balance drawing in [The three drawings](../../docs/interface/README.md#the-three-drawings).
+
+#### The Throw step
+
+**Inputs.** `throw_stage::show` takes the `ScreenFrame`, the `ThrowStage` of this visit and the `ThrowState`, which outlives the visit: the settings, the way to throw, the switch "Paper bends", the aim, the flight record and the airframes of the last 16 planes. The stage reads the plane (`FlightReady`) and never changes it. A plane that cannot fly gets a stage without a session, and the screen says why.
+
+**States.** `Session::phase` is one `Phase`:
+
+| `Phase` | What changes it | Next |
+|---|---|---|
+| `Aiming`, hand open | by aim and hold: a press on the view, or Space | `Aiming`, charging |
+| `Aiming`, hand open | with exact values: Space or "Throw" | `Flying` |
+| `Aiming`, charging | let go over the hall | `Flying`, with the charge the gauge showed |
+| `Aiming`, charging | let go on "Cancel" or beside the hall; the pointer leaves; the window loses the focus | `Aiming`, hand open |
+| `Flying` | the flight ends | `Landed` |
+| `Flying` | a click, Space, "Throw" or "Skip to the end" | `Flying`, at full speed to the end |
+| `Landed` | "Slow-motion replay", or a press on an event | `Replay` |
+| `Replay` | "Back to the result" | `Landed` |
+| `Landed`, `SeriesDone` | a still press / Space | `Aiming`, hand open / the next throw |
+| any | "Throw again" | `Flying` |
+| any | "Throw it 20 times" | `Series` |
+| `Series` | the last throw lands / "Stop" | `SeriesDone` / `Aiming` |
+| any that starts a flight | the flight model refuses the throw | `Aiming` with the reason |
+
+`ThrowStage::told` reports the phase as `ToldPhase`, with the flight on the card, to the journal, the browser's test interface and the random player.
+
+**One frame** (`Session::show`): read the input once (`Controls::read`); advance the phase with it and the frame's time (`Session::advance`); draw the panels, the tool row and the cards, which return at most one `Command`; carry it out (`Session::obey`); draw the charge gauge while charging; build the scene and the camera. Then, from the second frame of a visit on, the airframe works out its stiffness and starts its bending model beside the frames; in frames without a flight it searches for the speeds that fold the plane up. A flight runs at most a fixed number of physics steps per frame, so a slow device shows it in slow motion.
+
+| File | What it holds |
+|---|---|
+| `throw_stage/mod.rs` | `ThrowStage`, `ThrowState`, `show`, the constants of the stage. |
+| `throw_stage/session.rs` | `Session`: the frame in order, the transitions, the throws they start. |
+| `throw_stage/phase.rs` | `Phase` and the data of each state. |
+| `throw_stage/controls.rs` | `Controls`: the input of one frame. |
+| `throw_stage/scene.rs` | The 3D view: the plane, the trail, the arc, earlier throws, the camera. |
+| `throw_stage/told.rs` | `Told`, `ToldPhase`, `ToldFlight`. |
+| `throw_stage/flight/` | `Airframe` and `Airframes`, the bending model's work, the search for the mark "can fold up", `Flight` in progress, `Flown`. |
+| `throw_stage/settings.rs` | The throw settings, the aim, the charge, the error of the arm, the scatter of a series. |
+| `throw_stage/panels.rs`, `hud.rs`, `balance.rs`, `record.rs` | The panels and cards, the charge gauge and the cancel field, the balance drawing, the flight record. |
+| `throw_stage/camera.rs`, `rest.rs` | The camera that follows; how a landed plane comes to rest. |
+| `throw_stage/text.rs` | Every word of the Throw step, and the words for the flight report. |
+
+**Tests.** `throw_stage/tests/` holds the two ways to throw, input, flying, landing, the report, bending paper, layout, errors and edges, snapshots and pictures; `throw_stage/flight/tests.rs` tests the flights themselves. `throw_stage/snapshots/` holds the main states on a desktop and a phone.
+
+**Decisions.** [Throwing](../../docs/interface/README.md#throwing) (D18) and [D73](../../docs/interface/README.md#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending); the flight report is [D20](../../docs/flight/README.md#d20-a-flight-report-from-the-trajectory-and-the-model), the release shape [D61](../../docs/flight/flexible-plane.md#d61-the-flight-starts-in-the-shape-that-balances-the-release-load), the rule of folding up [D68](../../docs/flight/flexible-plane.md#d68-one-fold-up-rule-with-and-without-bending).
+
+#### The two shells
+
+The window (`window.rs`) and the headless runner (`headless.rs`) drive the same `Core`. The window turns winit events into egui input in points, draws only on input, animation or a state change (`frames.rs` records who asked), and handles a GPU that stops drawing through `graphics::faults`; the same code runs natively and in the browser, where `web.rs` adds the page's parts. The headless runner feeds scripted input at 60 frames a second, finds controls by test name, and renders a frame with the real renderer only for a snapshot. Both can run the core through the journal's `Recorder`, which writes every call; see [Session journal](#session-journal). Saving is in [Saving](#saving).
+
 ### Session journal
 
 The program writes down what happens in a session, so that a later reader can find the moment of a complaint, see what the player did and what the program answered, and play the session again without a window. The design is in [docs/architecture/logging.md](../../docs/architecture/logging.md) (D63 to D65); the code is in `src/journal/`. The player reads it as "session log". Nothing of it leaves the machine.
