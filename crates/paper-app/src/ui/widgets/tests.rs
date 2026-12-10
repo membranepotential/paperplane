@@ -181,6 +181,45 @@ fn static_numbers_are_set_in_the_text_face_and_live_numbers_in_mono() {
     assert!(value.pos.x > Bench::area().center().x, "{value:?}");
 }
 
+/// The place a piece of text takes on screen, from the drawn shapes.
+fn text_rect(shapes: &[ClippedShape], text: &str) -> Rect {
+    shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            Shape::Text(shape) if shape.galley.text() == text => Some(shape.galley.rect.translate(shape.pos.to_vec2())),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{text:?} is drawn"))
+}
+
+/// A label too long for its row wraps beside the value, or the value goes
+/// below it; the value never covers the label. The review found "Layers at
+/// the thickest place" run into its value in a side panel 208 points wide.
+#[test]
+fn a_readout_keeps_its_value_clear_of_a_long_label() {
+    let cases = [
+        ("Mass", "4.9 g", 160.0),
+        ("Layers at the thickest place", "16", 160.0),
+        ("Layers at the thickest place", "16", 90.0),
+        ("Centre of mass behind the nose", "123.4 mm", 120.0),
+        ("Thickness", "0.104 mm", 60.0),
+    ];
+    for (label, value, width) in cases {
+        for live in [false, true] {
+            let mut bench = Bench::new(false);
+            bench.show(|ui| {
+                ui.set_max_width(width);
+                if live { live_readout(ui, label, value) } else { number_readout(ui, label, value) }
+            });
+            let (label_rect, value_rect) = (text_rect(&bench.shapes, label), text_rect(&bench.shapes, value));
+            assert!(!label_rect.intersects(value_rect), "{label:?} and {value:?} in {width}: {label_rect:?} {value_rect:?}");
+            let right = Bench::area().left() + width;
+            assert!(value_rect.right() <= right + 0.5, "{value:?} stays in its row: {value_rect:?}");
+            assert!(label_rect.right() <= right + 0.5 || label.split_whitespace().count() == 1, "{label:?} wraps");
+        }
+    }
+}
+
 #[test]
 fn a_gauge_shows_its_value_its_limit_and_turns_red_beyond_it() {
     let rail = |value: f64| {

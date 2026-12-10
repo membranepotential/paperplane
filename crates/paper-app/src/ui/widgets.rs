@@ -657,13 +657,38 @@ pub fn live_readout(ui: &mut Ui, label: &str, value: &str) {
     readout(ui, label, value, theme::live_number());
 }
 
+/// A label and a value in one row, the value at the right. Where both do
+/// not fit side by side, the label wraps in the room the value leaves; where
+/// a word of the label does not fit there either, the value goes on a line
+/// of its own below the label. The value never covers the label.
 fn readout(ui: &mut Ui, label: &str, value: &str, font: FontId) {
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(label).color(theme::PENCIL));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(egui::RichText::new(value).font(font).color(theme::INK));
+    let label_text = egui::RichText::new(label).color(theme::PENCIL);
+    let value_text = egui::RichText::new(value).font(font.clone()).color(theme::INK);
+    let row = ui.available_width();
+    let gap = ui.spacing().item_spacing.x;
+    let label_font = TextStyle::Body.resolve(ui.style());
+    let width_of = |text: &str, font: &FontId| {
+        ui.ctx().fonts_mut(|fonts| fonts.layout_no_wrap(text.to_owned(), font.clone(), theme::INK).size().x)
+    };
+    let room = row - width_of(value, &font) - gap;
+    let longest_word = label.split_whitespace().map(|word| width_of(word, &label_font)).fold(0.0, f32::max);
+    if width_of(label, &label_font) <= room {
+        ui.horizontal(|ui| {
+            ui.label(label_text);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(value_text));
         });
-    });
+    } else if longest_word <= room {
+        ui.horizontal_top(|ui| {
+            ui.scope(|ui| {
+                ui.set_max_width(room);
+                ui.add(egui::Label::new(label_text).wrap());
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| ui.label(value_text));
+        });
+    } else {
+        ui.add(egui::Label::new(label_text).wrap());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(value_text));
+    }
 }
 
 /// A live value on a scale, such as the angle of attack during a flight,
