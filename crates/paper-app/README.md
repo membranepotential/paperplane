@@ -34,7 +34,7 @@ The core holds the whole program and knows no window and no clock. Each frame it
 | `pictures` | `Pictures`: the pictures of planes the gallery asks for, one texture per `Slot`; `PictureTextures`, the shell's side, which renders them into `SceneTexture`s of the renderer. |
 | `gallery` | The plane gallery: the grid of cards, and the page of one plane with its turnable picture, fixed views, fold steps, facts and sources. |
 | `fold_stage` | The fold screen. Fold step: choose a fold line by dragging between landmarks of the paper, see the paper that will move, fold a valley, a mountain or a crease, both sides at once with "Mirror"; choose what the line does from the moves the engine accepts for it (plain fold, tuck, inside or outside reverse fold), with what goes under paper outlined dashed; steps list with undo, redo, delete and the walk through the steps; crease pattern, sheet data, balance. Shape step: hinge sliders (both sides alike), bent corners. |
-| `throw_stage` | The throw screen: throw sliders, flight readouts and record. Placeholder until the flight screen arrives. |
+| `throw_stage` | The throw screen, the Throw step: a throw by aim and hold or with exact values, the switch "Paper bends" (D73), the flight with its following camera and readouts, the result card, the replay, "Throw it 20 times", the flight record and the balance drawing. |
 | `view` | The shell's orbit camera: `Orbit` (what a screen asks it to frame) and the player's turn, zoom and pan on top of it. |
 | `ui::theme` | Every colour, size and spacing of D18, the B612 fonts, and `apply`, which sets them on egui once. |
 | `ui::pen` | The pens every line is drawn with, on drawings and in the 3D view: ink, pencil, valley, mountain, problem, marker. |
@@ -49,7 +49,11 @@ The core holds the whole program and knows no window and no clock. Each frame it
 | `headless` | The headless runner. Native only. |
 | `golden` | Snapshot comparison for tests: a text list and a picture per reference. Native only. |
 | `web` | The browser's canvas, URL, safe-area insets, status message and test interface. Browser only. |
+| `storage` | Saving: the plane file, the stores, the shelf "My planes", the record of the plane in work. See [Saving](#saving). |
+| `journal` | The session journal: events, the input record, the kept planes, and the reader's summary and replay. See [Session journal](#session-journal). |
 | `cli` | The command line of the native program. |
+| `probe` | A screen that exists only in tests and uses every part of the screen contract. See [Tests of a screen](#tests-of-a-screen). |
+| `random_play` | The random player, test only. See [The random player](#the-random-player). |
 
 ### Screens
 
@@ -273,7 +277,7 @@ Each screen keeps its words in its own `text.rs`, as constants and small functio
 
 A screen keeps its tests and its snapshot references in its own folder, such as `src/fold_stage/tests.rs` and `src/fold_stage/snapshots/`. Tests drive the whole program with `headless::Headless` by test names, and compare with `golden::check("src/fold_stage/snapshots", "name", &mut app)`. Every control a screen draws gets a test name through the widget that draws it.
 
-`src/probe.rs` is a screen that exists only in tests. It uses every part of the contract: its own geometry and camera, an animation, lines, marks and a ghost, the top bar, a request, and the widgets the placeholder screens do not show yet. Read it as an example.
+`src/probe.rs` is a screen that exists only in tests. It uses every part of the contract: its own geometry and camera, an animation, lines, marks and a ghost, the top bar, a request, and widgets no screen uses in that form, such as a gauge on a scale. Read it as an example.
 
 #### Who owns what
 
@@ -299,10 +303,10 @@ The program writes down what happens in a session, so that a later reader can fi
 Every event line holds `t` (seconds since the first frame, the program's clock), `frame` and `clock` (the time of day on the player's clock), then the event with its `kind`:
 
 ```text
-{"t":21.6,"frame":1297,"clock":"15:04:01","kind":"thrown","throw":1,"how":"exact","settings":{...},"paper":"bending","file":"planes/0004-throw-1.ron"}
+{"t":21.6,"frame":1297,"clock":"15:04:01","kind":"thrown","throw":1,"how":"exact","settings":{...},"paper":"bending","release":"balanced","file":"planes/0004-throw-1.ron"}
 ```
 
-`jq 'select(.kind == "landed")' events.jsonl` lists every landing. A throw's kept state names in its header the `paper-cli` call that flies it again, with `--bending` for a throw of bending paper. The `thrown` event names the paper (`"stiff"` or `"bending"`, the switch "Paper bends" of D73; an older journal without it reads as stiff), and the `landing` of a `landed` event holds `bent`, the largest bend of a part in degrees, for bending paper only.
+`jq 'select(.kind == "landed")' events.jsonl` lists every landing. A throw's kept state names in its header the `paper-cli` call that flies it again, with `--bending` for a throw of bending paper. The `thrown` event names the paper (`"stiff"` or `"bending"`, the switch "Paper bends" of D73; an older journal without it reads as stiff) and the shape the plane left the hand in (`"release"`: `"balanced"` or `"unsettled"`, D61; left out for a plane without a bending model and in journals of format 2 and older, which replay without it). The summary adds the result card's sentence "It left the hand unbent: …" to a throw of bending paper that left the hand unsettled. The `landing` of a `landed` event holds `bent`, the largest bend of a part in degrees, for bending paper only.
 
 The window shell keeps the core and a `Recorder` side by side and makes every call into the core through the recorder (`window.rs`); `lib.rs` opens the journal at the start (`--journal`, `PAPERPLANE_JOURNAL`, natively on by default; in the browser always, with the input record on `?journal=full`), hands it to the `log` facade and to the panic hook. What only a screen knows, such as the moves of the list "What the line does" or an undo, the screen notes as `journal::Noted` in egui's memory for the frame; the core returns the notes in `FrameOutput::noted`, and the recorder writes them. The menu entry "Session log", a line of the About panel, and a notice in the first session tell the player where the log is and how to switch it off (`core/session_log.rs`, texts in `journal/text.rs`). The menu entry reads "Session log (off)" when the log is switched off or cannot start, and "Session log (incomplete)" once a file of the session could not be written; that failure is also a `trouble` event and a notice. The window writes `ended` when the program closes in order. `build.rs` puts the commit into the build (`PAPERPLANE_COMMIT`, from `git`, with `-dirty` for uncommitted changes, else `unknown`), and the `session` event names it.
 
@@ -518,8 +522,14 @@ Every control registers a stable name and its rectangle each frame. The headless
 | `fold-refusal` | The card on the view that says why a fold line is refused. |
 | `tool-<name>`, `direction-valley`, `direction-mountain` | The fold tools. |
 | `hinge-<step>` | The slider that opens the fold of a step (counted from 0). |
-| `throw-speed`, `throw-angle`, `throw-tilt`, `throw`, `replay` | The throw screen. |
-| `throw-bends` | The throw screen's switch "Paper bends" (D73). |
+| `throw-panel`, `flight-panel`, `throw-sheet`, `throw-tools` | The throw screen's two panels, its sheet body on a phone, and its tool row. |
+| `throw-exact`, `throw-bends` | The switches "Exact values" and "Paper bends" (D73). |
+| `throw-speed`, `throw-angle`, `throw-direction`, `throw-tilt`, `throw-bank`, `throw` | The exact values (see `<name>-number` above) and the button that throws them. |
+| `charge-gauge`, `charge-fill`, `charge-range`, `throw-cancel` | While a throw by aim and hold charges: the gauge beside the pointer, its filled part, the band of speeds the plane glides at, and the field that calls the throw off. |
+| `throw-skip`, `throw-series`, `throw-series-stop`, `card-show` | The tool row: skip to the end of a flight, "Throw it 20 times", stop the series, show the card again. |
+| `throw-result`, `throw-again`, `replay`, `change-plane`, `card-hide` | The result card of a flight or a series, and its buttons. |
+| `throw-replay`, `replay-time`, `replay-event-<n>`, `replay-slow`, `replay-close`, `camera-follow` | The replay: its card, the time slider with the events of the flight on it, counted from 1, slow motion, close, and the camera that follows the plane again. |
+| `flight-record`, `flight-event-<n>`, `balance`, `balance-mass` | The flight panel's record of throws and its list of events, counted from 1; the balance drawing and the centre of mass on it. |
 
 ### Browser test interface
 
@@ -544,7 +554,7 @@ Every control registers a stable name and its rectangle each frame. The headless
 | `wakes` | How often the browser has woken the program's event loop. Set at each wake, not after a frame, so that an event loop that spins without drawing shows. |
 | `loseDevice()` | A function the program adds once it runs: destroys the GPU device at once, outside a frame, as a driver reset does. The program then connects anew by itself. |
 | `camera` | `{ eye: [x, y, z], target: [x, y, z] }` of the last frame that showed a step, in metres. |
-| `throw` | What the throw screen is doing (`ThrowStage::told`): `{ phase, flight, paper, series }`. `phase` is `"aiming"`, `"charging"`, `"flying"`, `"landed"`, `"replay"`, `"series"` or `"series-done"`. `flight` is the flight the result card or the replay is about, as the card tells it: `{ distance, seconds, sentence, speed, bent }`, with the speed really thrown and the largest bend of a part in degrees (`null` for stiff paper); `null` otherwise. `paper` is `"stiff"` or `"bending"`: the paper of that flight, of the flight in the air, or of the throws of a series (the switch "Paper bends", D73); `null` while the player aims. `series` is how many throws of "Throw it 20 times" have landed. The whole entry is `null` outside the Throw step. |
+| `throw` | What the throw screen is doing (`ThrowStage::told`): `{ phase, flight, paper, release, series }`. `phase` is `"aiming"`, `"charging"`, `"flying"`, `"landed"`, `"replay"`, `"series"` or `"series-done"`. `flight` is the flight the result card or the replay is about, as the card tells it: `{ distance, seconds, sentence, speed, bent }`, with the speed really thrown and the largest bend of a part in degrees (`null` for stiff paper); `null` otherwise. `paper` is `"stiff"` or `"bending"`: the paper of that flight, of the flight in the air, or of the throws of a series (the switch "Paper bends", D73); `null` while the player aims. `release` is the shape the plane left the hand in (D61): `"balanced"`, bent in the balance of the air load, or `"unsettled"`, unbent because that balance could not be found; `null` for a plane without a bending model, while the player aims and during a series. `series` is how many throws of "Throw it 20 times" have been made, whatever became of them. The whole entry is `null` outside the Throw step. |
 | `controls` | Test name to `{ x, y, width, height, enabled }` in CSS pixels. |
 | `marks` | The dots of the 3D view as `{ x, y, kind }` in CSS pixels, `kind` being `"landmark"` or `"snap-target"`: the points a fold can start from or snap to. They have no names; a test picks them by their place. |
 | `rect(name)` | One entry of `controls`, or `null`. |
