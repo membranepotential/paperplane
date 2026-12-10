@@ -17,6 +17,7 @@
 //! | `layout` | `"wide"` or `"narrow"` |
 //! | `sheetOpen` | whether the sheet of the narrow layout is open |
 //! | `frames` | how many frames the program has drawn |
+//! | `wakeAfter` | milliseconds after the last frame at which the program draws again by itself; `0` for at once, `null` if it sleeps until the next input |
 //! | `camera` | `{ eye: [x, y, z], target: [x, y, z] }` of the last step frame, in metres |
 //! | `controls` | test name to `{ x, y, width, height, enabled }` in CSS pixels |
 //!
@@ -177,7 +178,7 @@ impl DrawTimes {
 }
 
 /// Fills `window.paperplane` after a frame.
-pub fn publish(core: &Core, draw_times: &DrawTimes, frames: &crate::frames::Frames) {
+pub fn publish(core: &Core, draw_times: &DrawTimes, frames: &crate::frames::Frames, then: crate::frames::Then) {
     let Some(target) = window().and_then(|window| Reflect::get(&window, &"paperplane".into()).ok()) else { return };
     if !target.is_object() {
         return;
@@ -239,6 +240,13 @@ pub fn publish(core: &Core, draw_times: &DrawTimes, frames: &crate::frames::Fram
     set(&target, "frames", (frames.count() as f64).into());
     let causes: js_sys::Array = frames.lines().map(JsValue::from).collect();
     set(&target, "frameCauses", causes.into());
+    // When the program draws again by itself: at once, after a time, never.
+    let wake_after = match (then.draw_now, then.wake_after) {
+        (true, _) => JsValue::from(0.0),
+        (false, Some(after)) => JsValue::from(after.as_secs_f64() * 1000.0),
+        (false, None) => JsValue::NULL,
+    };
+    set(&target, "wakeAfter", wake_after);
     set(&target, "throw", throw_told(core));
     set(&target, "controls", controls.into());
     set(&target, "marks", marks.into());

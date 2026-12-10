@@ -1204,7 +1204,7 @@ fn a_first_time_player_goes_through_the_program() {
         wait_for(&mut app, "throw-again");
         station(&mut app, "twenty throws", Scrolls::Nothing);
         act(&mut app, "change-plane");
-        station(&mut app, "fold after change the plane", Scrolls::ToolRow);
+        station(&mut app, "after change the plane", Scrolls::ToolRow);
 
         // Another plane.
         act(&mut app, "app-menu");

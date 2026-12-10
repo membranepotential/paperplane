@@ -155,15 +155,14 @@ impl Shell {
         if let Some((job, texture)) = rendered {
             self.core.picture_ready(job, texture);
         }
-        #[cfg(target_arch = "wasm32")]
-        {
-            self.draw_times.add(started.elapsed());
-            crate::web::publish(&self.core, &self.draw_times, &self.frames);
-        }
-
         // The rule is in `frames`: the next frame now, or a sleep, with the
         // last frame once more before it if the renderer may have skipped it.
         let then = self.frames.after_frame(after, pictured);
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.draw_times.add(started.elapsed());
+            crate::web::publish(&self.core, &self.draw_times, &self.frames, then);
+        }
         if then.draw_now {
             window.request_redraw();
         }
