@@ -8,6 +8,7 @@ use paper_fold::PlaneGeometry;
 use paper_geom::{DMat3, DVec3};
 
 use crate::added_mass::{Mat6, added_mass};
+use crate::aero::lattice_weights;
 use crate::lattice::{DIRECTIONS, Lattice};
 use crate::surface::{Surface, build_surfaces, stack_gap};
 
@@ -58,8 +59,13 @@ impl FlightModel {
         let thickness = plane.paper().thickness.metres();
         let surfaces = build_surfaces(plane.panels(), thickness, center_of_mass);
         // Surfaces that meet at a crease lie within a few paper thicknesses
-        // of each other there, like the layers of a stack.
-        let lattices = DIRECTIONS.map(|from| Lattice::new(&surfaces, from, stack_gap(thickness)));
+        // of each other there, like the layers of a stack. A flat piece of
+        // paper lies at one height, above the highest pile under it, and a
+        // bend cuts it in two pieces with a height each: the two can lie
+        // apart by the height of the highest pile of the plane.
+        let highest_pile = plane.panels().iter().map(|panel| panel.stack_rank() + 1).max().unwrap_or(1);
+        let joint_reach = stack_gap(thickness).max(f64::from(highest_pile) * thickness);
+        let lattices = DIRECTIONS.map(|from| Lattice::new(&surfaces, from, joint_reach));
         let added_mass = added_mass(&surfaces);
         Ok(FlightModel { mass, center_of_mass, inertia, surfaces, lattices, added_mass, corners, reach })
     }
@@ -88,6 +94,26 @@ impl FlightModel {
     /// the air that moves with the plane.
     pub fn added_mass(&self) -> [[f64; 6]; 6] {
         self.added_mass
+    }
+
+    /// The most strips whose loads one evaluation of the air force adds
+    /// up, over the directions the air can come from. A time step evaluates
+    /// the force four times, so a second of flight costs at most
+    /// `4 / PHYSICS_DT` times this many strip loads. This is the measure of
+    /// what a flight costs to compute that does not depend on the machine.
+    pub fn strips_per_load(&self) -> usize {
+        // The most lattices take part where the air comes from between
+        // them: along an axis, between two axes, between three.
+        let steps = [-1.0, 0.0, 1.0];
+        let from =
+            steps.into_iter().flat_map(|x| steps.into_iter().flat_map(move |y| steps.map(|z| DVec3::new(x, y, z))));
+        from.filter(|from| *from != DVec3::ZERO)
+            .map(|from| {
+                let taking_part = self.lattices.iter().zip(lattice_weights(-from)).filter(|(_, weight)| *weight > 0.0);
+                taking_part.map(|(lattice, _)| lattice.strips.len()).sum()
+            })
+            .max()
+            .unwrap_or(0)
     }
 
     pub(crate) fn surfaces(&self) -> &[Surface] {

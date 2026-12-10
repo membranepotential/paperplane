@@ -106,6 +106,14 @@ pub(crate) fn lattice_weights(air: DVec3) -> [f64; 6] {
 struct StripParts {
     attached: StripLoad,
     rest: StripLoad,
+    /// The part of the attached force that the vortices along the side edges
+    /// add. The other part comes from the lattice.
+    edge_vortices: DVec3,
+    /// The part of the other loads that is skin friction.
+    friction: DVec3,
+    /// The part of the other loads that comes from turning in separated
+    /// flow.
+    turning: DVec3,
 }
 
 /// The parts of the load on every strip of every lattice that takes part,
@@ -116,7 +124,13 @@ fn strip_parts<'a>(lattices: &'a [Lattice; 6], flow: &'a Flow) -> impl Iterator<
     lattices.iter().zip(weights).filter(|(_, weight)| *weight > 0.0).flat_map(move |(lattice, weight)| {
         lattice.strips.iter().map(move |strip| {
             let parts = strip_load(strip, flow, &products);
-            StripParts { attached: parts.attached.scaled(weight), rest: parts.rest.scaled(weight) }
+            StripParts {
+                attached: parts.attached.scaled(weight),
+                rest: parts.rest.scaled(weight),
+                edge_vortices: parts.edge_vortices * weight,
+                friction: parts.friction * weight,
+                turning: parts.turning * weight,
+            }
         })
     })
 }
@@ -197,6 +211,43 @@ fn energy_guard([attached, rest]: GroupSums, flow: &Flow) -> EnergyGuard {
     EnergyGuard::new(power(attached, flow), power(rest, flow))
 }
 
+/// The air force on a group of strips, by what causes it. Body frame,
+/// newtons. The five parts add up to the force on the group.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct ForceParts {
+    /// Attached flow: the vortices of the lattice.
+    pub lattice: DVec3,
+    /// Attached flow: the vortices along the side edges of narrow surfaces.
+    pub edge_vortices: DVec3,
+    /// The plate force of separated flow.
+    pub separated: DVec3,
+    /// Skin friction.
+    pub friction: DVec3,
+    /// The force from turning in separated flow.
+    pub turning: DVec3,
+}
+
+/// The air force on the strips whose normal `chosen` accepts, in parts.
+/// Summed over all strips the parts add up to the force of [`air_load`].
+pub(crate) fn force_parts(lattices: &[Lattice; 6], flow: &Flow, chosen: impl Fn(DVec3) -> bool) -> ForceParts {
+    let guard = energy_guard(group_sums(lattices, flow), flow);
+    let products = products(&motion(flow.air, flow.omega));
+    let weights = if flow.density > 0.0 { lattice_weights(flow.air) } else { [0.0; 6] };
+    let mut sum = ForceParts::default();
+    for (lattice, weight) in lattices.iter().zip(weights).filter(|(_, weight)| *weight > 0.0) {
+        for strip in lattice.strips.iter().filter(|strip| chosen(strip.normal)) {
+            let parts = strip_load(strip, flow, &products);
+            let (attached, rest) = (weight * guard.attached, weight * guard.rest);
+            sum.lattice += (parts.attached.force - parts.edge_vortices) * attached;
+            sum.edge_vortices += parts.edge_vortices * attached;
+            sum.separated += (parts.rest.force - parts.friction - parts.turning) * rest;
+            sum.friction += parts.friction * rest;
+            sum.turning += parts.turning * rest;
+        }
+    }
+    sum
+}
+
 /// The air load on the plane: force and torque about the centre of mass, in
 /// the body frame.
 pub(crate) fn air_load(lattices: &[Lattice; 6], flow: &Flow) -> (DVec3, DVec3) {
@@ -210,7 +261,7 @@ pub(crate) fn air_load(lattices: &[Lattice; 6], flow: &Flow) -> (DVec3, DVec3) {
 /// part. The sum of the loads is [`air_load`].
 pub(crate) fn air_loads(lattices: &[Lattice; 6], flow: &Flow, mut each: impl FnMut(StripLoad)) {
     let guard = energy_guard(group_sums(lattices, flow), flow);
-    for StripParts { attached, rest } in strip_parts(lattices, flow) {
+    for StripParts { attached, rest, .. } in strip_parts(lattices, flow) {
         each(rest.scaled(guard.rest).plus(attached.scaled(guard.attached)));
     }
 }
@@ -281,11 +332,16 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
     // The load of attached flow, and the normal force and its first moment
     // for separated flow.
     let mut attached_load = StripLoad::none(strip.surface);
+    let mut edge_vortices = DVec3::ZERO;
     let (mut normal_force, mut lever) = (0.0, DVec3::ZERO);
     if attached_fraction > 0.0 {
-        // The measured centre of pressure moves back as the stall comes
-        // closer (Li et al. 2022); the lattice alone keeps it in place.
-        let back = (flow.params.pressure_centre_shift * alpha * alpha).min(MAX_CENTRE_SHIFT) * strip.chord;
+        // The measured centre of pressure of a wide plate moves back as its
+        // stall comes closer (Li et al. 2022); the lattice alone keeps it in
+        // place. A narrow surface stalls `stall_delay` times later and
+        // reaches each stage of that approach as much later (D23).
+        let toward_stall = alpha / strip.span.stall_delay;
+        let back =
+            (flow.params.pressure_centre_shift * toward_stall * toward_stall).min(MAX_CENTRE_SHIFT) * strip.chord;
         // The vortices along the side edges of a narrow surface add a
         // normal force, `C_N = K_v sin² α` (Polhamus; Torres and Mueller), spread evenly
         // over the area.
@@ -298,6 +354,7 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
         let normal_force = force.dot(strip.normal);
         let lever = strip.normal.cross(torque) + strip.normal * (strip.normal.dot(strip.centre) * normal_force);
         attached_load = StripLoad { surface: strip.surface, force, torque, normal_force, lever };
+        edge_vortices = vortex * attached_fraction;
     }
     // Forces of separated flow that do not act along the normal.
     let (mut turning_force, mut turning_couple) = (DVec3::ZERO, DVec3::ZERO);
@@ -346,6 +403,9 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
             normal_force,
             lever,
         },
+        edge_vortices,
+        friction,
+        turning: turning_force,
     }
 }
 

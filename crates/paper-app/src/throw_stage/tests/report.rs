@@ -7,10 +7,24 @@ use paper_flight::{Ending, FlightClass, FlightEvent, FlightReport, Landing, Obst
 use paper_geom::Angle;
 
 use super::{FRAME, Player, glide_states};
+use crate::core::Core;
+use crate::headless::Headless;
+use crate::plane::{Origin, Plane};
+use crate::state::App;
 use crate::throw_stage::flight::Flown;
 use crate::throw_stage::settings::{Charge, Strength, ThrowMode, range};
 use crate::throw_stage::{Aiming, Hand, Phase, text};
 use crate::ui::widgets::Unit;
+
+/// Suzanne in the Throw step: a preset with a band of speeds it glides at.
+/// The classic dart has none: the flight model calls it nose-heavy.
+fn with_a_band(phone: bool) -> Player {
+    let core = Core::new(App::with_plane(Plane::new(Origin::Preset(paper_fold::Preset::Suzanne))));
+    Player::at(match phone {
+        false => Headless::with_core(core, 1280.0, 800.0),
+        true => Headless::with_core(core, 390.0, 844.0).scale(2.0).touch(true),
+    })
+}
 
 /// The replay on screen.
 fn replay(player: &Player) -> &crate::throw_stage::Replay {
@@ -159,9 +173,9 @@ fn the_panel_the_replay_and_the_card_show_one_distance() {
 
 #[test]
 fn the_charge_gauge_marks_the_speeds_the_plane_takes() {
-    let mut player = Player::desktop();
+    let mut player = with_a_band(false);
     let SpeedRange { slowest, fastest, loops_above } =
-        player.handling().throw_speeds().expect("the dart has speeds it glides at");
+        player.handling().throw_speeds().expect("Suzanne has speeds it glides at");
     assert!(
         Strength::Toss.speed() < slowest && fastest < loops_above,
         "the test needs a plane with a band on the gauge"
@@ -207,7 +221,7 @@ fn the_charge_gauge_marks_the_speeds_the_plane_takes() {
 /// stands for them: a click on the slider at the band's end sets that speed.
 #[test]
 fn the_speed_slider_marks_the_speeds_the_plane_takes_and_one_line_explains_them() {
-    for mut player in [Player::desktop(), Player::phone()] {
+    for mut player in [with_a_band(false), with_a_band(true)] {
         if !player.app.is_visible("throw-exact") {
             player.app.core_mut().set_sheet_open(true);
             player.app.advance(0.5);
@@ -215,7 +229,7 @@ fn the_speed_slider_marks_the_speeds_the_plane_takes_and_one_line_explains_them(
         player.state().mode = ThrowMode::Exact;
         player.app.advance(FRAME);
         let handling = player.handling();
-        let speeds = handling.throw_speeds().expect("the dart has speeds it glides at");
+        let speeds = handling.throw_speeds().expect("Suzanne has speeds it glides at");
         let slider = player.app.control("throw-speed").expect("the speed has its slider").rect;
         let band = player.app.control("throw-speed-band").expect("the band shows on it").rect;
         let loops = player.app.control("throw-speed-mark-1").expect("the mark of the loop shows").rect;
