@@ -229,6 +229,58 @@ fn the_keyboard_moves_between_cards_and_opens_one() {
     assert_eq!(focus(&app), Some(second), "Escape goes back to it");
 }
 
+fn open_about(app: &mut Headless) {
+    app.click("app-menu").expect("the top bar has the menu");
+    app.click("menu-about").expect("the menu offers About");
+    assert!(app.is_visible("about-close"), "the About panel is open");
+}
+
+/// On a plane's page Escape once closed About and went back to the grid as
+/// well, and with the menu open it left the page and the menu stayed.
+#[test]
+fn escape_closes_a_panel_of_the_shell_before_it_leaves_the_page() {
+    let mut app = desktop();
+    app.click(&card(SUZANNE)).expect("listed");
+    open_about(&mut app);
+    app.key(Key::ArrowRight);
+    assert_eq!(detail(&app).step, 0, "the arrow keys do not walk the steps behind the panel");
+    app.key(Key::Escape);
+    assert!(!app.is_visible("about-close"), "Escape closes the About panel");
+    assert_eq!(detail(&app).origin, SUZANNE, "and the page stays");
+
+    app.click("app-menu").expect("the top bar has the menu");
+    assert!(app.is_visible("menu-about"));
+    app.key(Key::Escape);
+    assert!(!app.is_visible("menu-about"), "Escape closes the menu");
+    assert_eq!(detail(&app).origin, SUZANNE, "and the page stays");
+
+    app.key(Key::Escape);
+    assert_eq!(focus(&app), Some(SUZANNE), "with nothing above the page, Escape goes back to the grid");
+}
+
+/// In the grid with About or the menu open, the arrow keys and Enter once
+/// opened a page behind it.
+#[test]
+fn the_grid_behind_a_panel_of_the_shell_takes_no_keys_and_no_click() {
+    let mut app = desktop();
+    open_about(&mut app);
+    app.key(Key::ArrowRight);
+    app.key(Key::Enter);
+    app.advance(0.1);
+    assert_eq!(focus(&app), None, "no card took the focus behind the panel");
+    assert!(app.is_visible("about-close"), "the panel is still open");
+    app.key(Key::Escape);
+
+    app.click("app-menu").expect("the top bar has the menu");
+    app.key(Key::ArrowRight);
+    assert_eq!(focus(&app), None, "nor behind the menu");
+    app.click(&card(DART)).expect("listed");
+    assert!(!app.is_visible("menu-about"), "a click on a card behind the menu closes the menu");
+    assert_eq!(focus(&app), None, "and opens no page");
+    app.click(&card(DART)).expect("listed");
+    assert_eq!(detail(&app).origin, DART, "the next click is the grid's");
+}
+
 #[test]
 fn a_plane_that_does_not_fold_has_a_card_that_says_why() {
     let mut app = gallery_with_a_broken_dart();

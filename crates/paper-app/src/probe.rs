@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use egui::{Align2, Pos2, Ui};
+use egui::{Align2, Key, Pos2, Ui};
 use paper_geom::DVec3;
 use paper_render::{Camera, Pose};
 
@@ -91,6 +91,15 @@ pub struct Probe {
     pub chosen: Option<usize>,
     /// Where presses on the view met the floor.
     pub floor_hits: Vec<DVec3>,
+    /// The keys the probe saw go down, read from `ui.input` as a screen does.
+    pub keys: Vec<Key>,
+    /// In how many frames the probe saw a key held down.
+    pub frames_with_a_key_down: usize,
+    /// In how many frames the probe saw a pointer button go down anywhere
+    /// in the window, read from `ui.input` without asking a widget.
+    pub presses: usize,
+    /// In how many frames the pointer was on the view, by the view's response.
+    pub frames_on_view: usize,
     /// The paper of the last frame.
     pub shown: Option<Placed>,
 }
@@ -113,6 +122,10 @@ impl Probe {
             answer: None,
             chosen: None,
             floor_hits: Vec::new(),
+            keys: Vec::new(),
+            frames_with_a_key_down: 0,
+            presses: 0,
+            frames_on_view: 0,
             shown: None,
         }
     }
@@ -133,6 +146,15 @@ impl Probe {
     pub fn show(&mut self, ui: &mut Ui, frame: &ScreenFrame<'_, ProbeTab>) -> ScreenOutput {
         self.steps.push(frame.dt);
         self.elapsed += frame.dt;
+        ui.input(|input| {
+            self.keys.extend(input.events.iter().filter_map(|event| match event {
+                egui::Event::Key { key, pressed: true, .. } => Some(*key),
+                _ => None,
+            }));
+            self.frames_with_a_key_down += usize::from(!input.keys_down.is_empty());
+            self.presses += usize::from(input.pointer.any_pressed());
+        });
+        self.frames_on_view += usize::from(frame.view.response.hovered());
         let animating = self.elapsed < self.animate_for;
 
         match frame.areas.panels {

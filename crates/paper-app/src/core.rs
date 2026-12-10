@@ -8,6 +8,7 @@
 //! the window out, draws the top bar and the sheet, calls the open screen,
 //! and turns what the screen returns into a scene for the renderer.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use egui::{Id, Pos2, Rect, Sense, Ui, Vec2, ViewportId};
@@ -284,10 +285,13 @@ impl Core {
         let layout = Layout::new(screen, safe, metrics, sheet_open, slot_buttons(&self.app));
         self.layout = Some(layout);
 
+        // Decided before anything is drawn: a key that closes the menu in
+        // this frame must not reach the screen in the same frame.
+        let covered = self.shell.panel_open();
         ctx.root_ui(|ui| {
             let (scene, below_top_bar) = match self.app.stage() {
-                Stage::Gallery => (self.gallery(ui, &layout, dt), layout.content),
-                _ => (self.step_screen(ui, &layout, dt), layout.view),
+                Stage::Gallery => (self.gallery(ui, &layout, dt, covered), layout.content),
+                _ => (self.step_screen(ui, &layout, dt, covered), layout.view),
             };
             if self.software_warning()
                 && widgets::notice(ui, "software-warning", below_top_bar, text::software_warning(), text::DISMISS)
@@ -324,13 +328,17 @@ impl Core {
     }
 
     /// The gallery covers the view, so the hall behind it stays empty.
-    fn gallery(&mut self, ui: &mut Ui, layout: &Layout, dt: f64) -> SceneFrame {
+    fn gallery(&mut self, ui: &mut Ui, layout: &Layout, dt: f64, covered: bool) -> SceneFrame {
         let below_top_bar = Rect::from_min_max(layout.top_bar.left_bottom(), layout.screen.max);
         widgets::bar(ui, "gallery", below_top_bar);
         let from_bar = self.top_bar(ui, layout);
         if let ScreenMut::Gallery { state, current } = self.app.screen_mut() {
             let frame = GalleryFrame { area: layout.content, pictures: &self.pictures, dt };
+            let withheld = covered.then(|| Withheld::take(ui.ctx()));
             let output = gallery::show(ui, &frame, state, current);
+            if let Some(withheld) = withheld {
+                withheld.give_back(ui.ctx());
+            }
             if output.animating {
                 ui.ctx().request_repaint();
             }
@@ -353,7 +361,7 @@ impl Core {
     }
 
     /// One of the three steps: the 3D view with the screen's panels around it.
-    fn step_screen(&mut self, ui: &mut Ui, layout: &Layout, dt: f64) -> SceneFrame {
+    fn step_screen(&mut self, ui: &mut Ui, layout: &Layout, dt: f64, covered: bool) -> SceneFrame {
         if self.app.step() != self.shell.view_of {
             self.shell.view = ViewOffset::default();
             self.shell.view_of = self.app.step();
@@ -378,7 +386,11 @@ impl Core {
 
         let from_bar = self.top_bar(ui, layout);
         widgets::bar(ui, "bottom-bar", layout.bottom_bar);
+        let withheld = covered.then(|| Withheld::take(ui.ctx()));
         let ScreenOutput { scene, camera, pointer, animating, request } = self.screen(ui, layout, &view, dt);
+        if let Some(withheld) = withheld {
+            withheld.give_back(ui.ctx());
+        }
         let scene = shifted(scene, shift);
 
         let camera = match camera {
@@ -386,7 +398,7 @@ impl Core {
                 let subject = Bounds { centre: orbit.subject.centre + shift, ..orbit.subject };
                 let aspect = f64::from(layout.view.width() / layout.view.height().max(1.0));
                 let framing = view::Orbit { subject, ..orbit }.framing(aspect);
-                if pointer == Pointer::Camera {
+                if pointer == Pointer::Camera && !covered {
                     navigate(&mut self.shell.view, ui, &view.response, &framing, layout.view);
                 }
                 self.shell.view.camera(&framing)
@@ -454,7 +466,7 @@ impl Core {
         }
         let mut chosen = None;
         if self.shell.menu_open {
-            let (picked, beside) = widgets::dropdown(ui, "app-menu-list", button.rect, |ui| {
+            let (picked, dismissed) = widgets::dropdown(ui, "app-menu-list", button.rect, |ui| {
                 // The gallery needs no way to itself.
                 let gallery =
                     !in_gallery && widgets::menu_item(ui, TestId::new("menu-gallery"), text::GALLERY, false).clicked();
@@ -466,7 +478,7 @@ impl Core {
                 (false, true) => self.shell.about_open = true,
                 (false, false) => {}
             }
-            if beside || picked != (false, false) {
+            if dismissed || picked != (false, false) {
                 self.shell.menu_open = false;
                 ui.ctx().request_repaint();
             }
@@ -505,6 +517,47 @@ impl Core {
             }
             ScreenMut::Gallery { .. } => unreachable!("the gallery has its own frame"),
         }
+    }
+}
+
+impl Shell {
+    /// Whether a panel of the shell is open: the menu or the About panel.
+    /// The screen below then gets no input, see [`Withheld`].
+    fn panel_open(&self) -> bool {
+        self.menu_open || self.about_open
+    }
+}
+
+/// The input a screen does not see while a panel of the shell is open over
+/// it: every event of the frame, the keys that are down, and the pointer.
+///
+/// The panels themselves are modal layers of egui, so the widgets of the
+/// screen sense nothing anyway. A screen also reads the keyboard and the
+/// pointer from `ui.input` without a widget, as the gallery does for its
+/// arrow keys and the throw screen for Space; this takes those away for the
+/// time the screen runs, and gives them back to the panel, which is drawn
+/// after it. No screen has to know that a panel exists.
+struct Withheld {
+    events: Vec<egui::Event>,
+    keys_down: HashSet<egui::Key>,
+    pointer: egui::PointerState,
+}
+
+impl Withheld {
+    fn take(ctx: &egui::Context) -> Self {
+        ctx.input_mut(|input| Withheld {
+            events: std::mem::take(&mut input.events),
+            keys_down: std::mem::take(&mut input.keys_down),
+            pointer: std::mem::take(&mut input.pointer),
+        })
+    }
+
+    fn give_back(self, ctx: &egui::Context) {
+        ctx.input_mut(|input| {
+            input.events = self.events;
+            input.keys_down = self.keys_down;
+            input.pointer = self.pointer;
+        });
     }
 }
 

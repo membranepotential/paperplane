@@ -940,27 +940,42 @@ pub fn choice_list(ui: &mut Ui, name: &'static str, at: Pos2, title: &str, label
 
 /// A menu that drops down from `under`, the button that opened it, with its
 /// right edges flush with the button's. Call it every frame while it is
-/// open; `contents` draws the entries with [`menu_item`]. Returns what
-/// `contents` returns, and whether the player pressed beside the menu and
-/// its button, which closes it.
+/// open; `contents` draws the entries with [`menu_item`].
+///
+/// While the menu is open nothing behind it takes the pointer or the
+/// keyboard focus, as behind a dialog; the view behind it is not dimmed.
+/// Returns what `contents` returns, and whether the player dismissed the
+/// menu: with a press beside it, also on the button that opened it, or with
+/// Escape. The caller then closes it.
 pub fn dropdown<R>(ui: &mut Ui, name: &'static str, under: Rect, contents: impl FnOnce(&mut Ui) -> R) -> (R, bool) {
-    let shown = floating(name, Order::Foreground).pivot(Align2::RIGHT_TOP).fixed_pos(under.right_bottom()).show(
-        ui.ctx(),
-        |ui| {
-            paper_frame().inner_margin(theme::SPACE_1).show(ui, |ui| {
-                ui.set_width(theme::MENU_WIDTH);
-                ui.spacing_mut().item_spacing.y = 0.0;
-                contents(ui)
-            })
-        },
-    );
+    let id = Id::unique(name);
+    let area = egui::Area::new(id)
+        .kind(egui::UiKind::Modal)
+        .order(Order::Foreground)
+        .sense(Sense::hover())
+        .interactable(true)
+        .pivot(Align2::RIGHT_TOP)
+        .fixed_pos(under.right_bottom())
+        .fade_in(false);
+    let frame = paper_frame().inner_margin(theme::SPACE_1);
+    let modal = egui::Modal::new(id).area(area).backdrop_color(Color32::TRANSPARENT).frame(frame);
+    let shown = modal.show(ui.ctx(), |ui| {
+        ui.set_width(theme::MENU_WIDTH);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        contents(ui)
+    });
     let menu = shown.response.rect;
     registry::record_surface(ui.ctx(), menu);
-    let beside = ui.input(|input| {
-        input.pointer.any_pressed()
-            && input.pointer.press_origin().is_some_and(|at| !menu.contains(at) && !under.contains(at))
-    });
-    (shown.inner.inner, beside)
+    // A press closes the menu, not only a whole click: a drag that starts
+    // beside the menu shall not leave it open. In the frame the menu opens,
+    // the press that opened it is still in the input; the menu is the top
+    // layer only from its second frame on.
+    let pressed_beside = shown.is_top_modal
+        && ui.input(|input| {
+            input.pointer.any_pressed() && input.pointer.press_origin().is_some_and(|at| !menu.contains(at))
+        });
+    let dismissed = pressed_beside || shown.should_close();
+    (shown.inner, dismissed)
 }
 
 /// A card in the middle of the window with a title, any content and one

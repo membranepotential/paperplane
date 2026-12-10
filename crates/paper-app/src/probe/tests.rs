@@ -245,6 +245,83 @@ fn a_dialog_takes_the_input_and_gives_the_answer() {
     assert_eq!(probe(&app).answer, Some(Answer::Cancel), "Escape cancels");
 }
 
+fn open_about(app: &mut Headless) {
+    app.click("app-menu").expect("the top bar has the menu");
+    app.click("menu-about").expect("the menu offers About");
+    assert!(app.is_visible("about-close"), "the About panel is open");
+}
+
+/// While a panel of the shell is open, the screen below gets no keys: with
+/// About open in the Throw step, Space once charged and threw behind it.
+#[test]
+fn a_screen_behind_the_about_panel_gets_no_keys_and_escape_closes_only_the_panel() {
+    let mut app = open(Probe::new(ProbeCamera::Orbit), DESKTOP);
+    app.key(Key::ArrowUp);
+    assert_eq!(probe(&app).keys, [Key::ArrowUp], "a screen reads the keys while nothing covers it");
+    let held = probe(&app).frames_with_a_key_down;
+
+    open_about(&mut app);
+    app.key_down(Key::Space);
+    app.advance(0.2);
+    app.key_up(Key::Space);
+    app.key(Key::Enter);
+    assert_eq!(probe(&app).keys, [Key::ArrowUp], "no key reaches the screen behind the panel");
+    assert_eq!(probe(&app).frames_with_a_key_down, held, "nor a key that is held down");
+    assert!(app.is_visible("about-close"), "the keys of a screen do not close the panel");
+
+    app.key(Key::Escape);
+    assert!(!app.is_visible("about-close"), "Escape closes the panel");
+    assert_eq!(probe(&app).keys, [Key::ArrowUp], "and does not reach the screen");
+    app.key(Key::Escape);
+    assert_eq!(probe(&app).keys, [Key::ArrowUp, Key::Escape], "the next Escape belongs to the screen again");
+}
+
+/// The menu is a panel of the shell too: Escape closes it, and a press
+/// beside it closes it without reaching the screen.
+#[test]
+fn a_screen_behind_the_menu_gets_no_keys_and_no_pointer() {
+    let mut app = open(Probe::new(ProbeCamera::Orbit), DESKTOP);
+    let view = app.control("view").expect("the view is a control").rect;
+    app.click("app-menu").expect("the top bar has the menu");
+    assert!(app.is_visible("menu-about"));
+    app.key(Key::Space);
+    app.key(Key::Escape);
+    assert!(!app.is_visible("menu-about"), "Escape closes the menu");
+    assert_eq!(probe(&app).keys, [], "the screen saw neither key");
+
+    app.click("app-menu").expect("the top bar has the menu");
+    let (before, presses, on_view) =
+        (app.camera().expect("a frame ran"), probe(&app).presses, probe(&app).frames_on_view);
+    app.move_to(view.center());
+    app.advance(0.1);
+    assert_eq!(probe(&app).frames_on_view, on_view, "the pointer over the view behind the menu is not on the view");
+    app.drag(view.center(), view.center() + Vec2::new(120.0, 30.0));
+    assert!(!app.is_visible("menu-about"), "a press beside the menu closes it");
+    assert_eq!(probe(&app).presses, presses, "the screen does not see that press");
+    assert_eq!(app.camera().expect("a frame ran"), before, "and the drag that follows it turns nothing");
+    assert!(probe(&app).floor_hits.is_empty());
+
+    app.drag(view.center(), view.center() + Vec2::new(120.0, 30.0));
+    assert_ne!(app.camera().expect("a frame ran"), before, "the next drag is the screen's again");
+    assert_eq!(probe(&app).presses, presses + 1);
+}
+
+/// The step control lies under the menu's layer: it takes no click while
+/// the menu is open.
+#[test]
+fn the_top_bar_behind_the_menu_takes_no_click() {
+    let mut app = Headless::new(DESKTOP[0], DESKTOP[1]);
+    app.click("app-menu").expect("the top bar has the menu");
+    app.click("step-shape").expect("the step control still shows");
+    assert_eq!(app.step(), Some(crate::state::Step::Fold), "the click closed the menu and nothing else");
+    assert!(!app.is_visible("menu-about"));
+    app.click("app-menu").expect("the top bar has the menu");
+    app.click("app-menu").expect("a second click closes the menu");
+    assert!(!app.is_visible("menu-about"));
+    app.click("step-shape").expect("the step control shows");
+    assert_eq!(app.step(), Some(crate::state::Step::Shape));
+}
+
 #[test]
 fn floating_widgets_take_the_pointer_from_the_view_and_report_choices() {
     let mut floating = Probe::new(ProbeCamera::Orbit);
