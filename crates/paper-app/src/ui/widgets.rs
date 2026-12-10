@@ -252,8 +252,11 @@ pub fn icon_button(ui: &mut Ui, id: TestId, icon: Icon, name: &str, enabled: boo
     let response = if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        let active = enabled && (response.hovered() || response.is_pointer_button_down_on());
-        painter.rect_filled(rect, CornerRadius::same(theme::CORNER), if active { theme::GRID } else { theme::PAPER });
+        // At rest the button is only its icon: a fill in the colour behind
+        // it left faint arcs at its rounded corners.
+        if enabled && (response.hovered() || response.is_pointer_button_down_on()) {
+            painter.rect_filled(rect, CornerRadius::same(theme::CORNER), theme::GRID);
+        }
         let colour = if enabled { theme::INK } else { theme::PENCIL };
         paint_icon(painter, Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON)), icon, colour);
         paint_focus(ui, &response);
@@ -1284,8 +1287,10 @@ pub fn menu_button(ui: &mut Ui, id: TestId, label: Option<&str>, icon: Icon, nam
     let response = response.on_hover_text(name);
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
     let painter = ui.painter();
-    let fill = if response.hovered() || response.is_pointer_button_down_on() { theme::GRID } else { theme::PAPER };
-    painter.rect_filled(rect, CornerRadius::same(theme::CORNER), fill);
+    // At rest only the label and the icon, as for an icon button.
+    if response.hovered() || response.is_pointer_button_down_on() {
+        painter.rect_filled(rect, CornerRadius::same(theme::CORNER), theme::GRID);
+    }
     let mut x = rect.left() + metrics.button_padding;
     if let Some(galley) = galley {
         let top = rect.center().y - galley.size().y / 2.0;

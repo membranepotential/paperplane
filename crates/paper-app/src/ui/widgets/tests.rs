@@ -156,8 +156,8 @@ fn every_icon_draws_something() {
         bench.show(|_| {});
         let empty = bench.shapes.len();
         bench.show(|ui| drop(icon_button(ui, TestId::new("icon"), icon, "An icon", true)));
-        // The button's background, and at least one shape of the icon.
-        assert!(bench.shapes.len() >= empty + 2, "{icon:?} draws {} shapes", bench.shapes.len() - empty);
+        // At least one shape of the icon; at rest the button has no fill.
+        assert!(bench.shapes.len() > empty, "{icon:?} draws {} shapes", bench.shapes.len() - empty);
     }
 }
 

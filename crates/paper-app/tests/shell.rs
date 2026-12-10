@@ -1082,7 +1082,9 @@ fn the_gallery_asks_before_it_replaces_a_plane_the_player_changed() {
     open_gallery(&mut app);
     app.click("plane-heavy_nosed").expect("the plane has a card");
     app.click("gallery-throw").expect("the page offers Throw");
-    assert!(app.shows_text("Replace the plane you changed? Its folds will be lost."));
+    let changes = app.core().app().plane.changes();
+    assert!(changes.folds, "{changes:?}");
+    assert!(app.shows_text(&paper_app::ui::text::replace_plane(changes)), "the question names what is lost");
     assert!(app.is_visible("replace-plane-confirm") && app.is_visible("replace-plane-cancel"));
     assert_eq!((app.step(), app.core().app().plane.program()), (None, &own), "nothing is replaced yet");
 
@@ -1107,6 +1109,20 @@ fn the_gallery_asks_before_it_replaces_a_plane_the_player_changed() {
 
 /// Presses the control called `name` in the very next frame and lets it go
 /// in the frame after, as a quick player does.
+/// The first Tab on a step focuses a control the player sees, not the 3D
+/// view, which shows no focus. The view's keys work without the focus.
+#[test]
+fn the_first_tab_skips_the_3d_view() {
+    let mut app = Headless::start(DESKTOP[0], DESKTOP[1]);
+    app.click("plane-classic_dart").expect("the dart has a card");
+    app.click("gallery-fold").expect("its page offers Fold");
+    app.key(Key::Tab);
+    let ctx = app.core().egui_ctx().clone();
+    let focused = ctx.memory(|memory| memory.focused()).expect("Tab focuses a control");
+    let rect = ctx.read_response(focused).expect("the control is drawn").rect;
+    assert_ne!(rect, app.control("view").expect("the view").rect, "the first Tab focused the view");
+}
+
 fn press_next_frame(app: &mut Headless, name: &str) {
     let at = app.control(name).unwrap_or_else(|| panic!("{name} is drawn")).rect.center();
     app.press(at);

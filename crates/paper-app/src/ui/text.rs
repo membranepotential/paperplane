@@ -9,7 +9,7 @@
 use paper_fold::{BuildError, FoldError, FoldFailure, ShapeError};
 
 use crate::graphics::Graphics;
-use crate::plane::{Origin, Source, Start};
+use crate::plane::{Changes, Origin, Source, Start};
 use crate::state::Step;
 use crate::ui::widgets::Unit;
 
@@ -22,8 +22,22 @@ pub const DISMISS: &str = "Dismiss";
 /// Shown while the Throw step opens: the program works out how the plane flies.
 pub const ONE_MOMENT: &str = "One moment: getting the plane ready to fly.";
 pub const CREDITS: &str = "Credits";
-/// Asked when the gallery would replace a plane the player has changed.
-pub const REPLACE_PLANE: &str = "Replace the plane you changed? Its folds will be lost.";
+/// Asked when the gallery would replace a plane the player has changed,
+/// such as "Replace the plane you changed? Your changes to its folds and
+/// its shape will be lost."
+pub fn replace_plane(changes: Changes) -> String {
+    let parts: Vec<&str> = [(changes.paper, "its paper"), (changes.folds, "its folds"), (changes.shape, "its shape")]
+        .into_iter()
+        .filter_map(|(changed, part)| changed.then_some(part))
+        .collect();
+    match parts.as_slice() {
+        [] => "Replace the plane you changed?".to_owned(),
+        [one] => format!("Replace the plane you changed? Your changes to {one} will be lost."),
+        [first @ .., last] => {
+            format!("Replace the plane you changed? Your changes to {} and {last} will be lost.", first.join(", "))
+        }
+    }
+}
 pub const REPLACE: &str = "Replace";
 pub const KEEP_MINE: &str = "Keep mine";
 
@@ -259,7 +273,18 @@ pub fn shape_error(error: &ShapeError) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::paragraphs;
+    use super::{Changes, paragraphs, replace_plane};
+
+    #[test]
+    fn the_replace_question_names_what_is_lost() {
+        let shape = Changes { shape: true, ..Changes::default() };
+        assert_eq!(replace_plane(shape), "Replace the plane you changed? Your changes to its shape will be lost.");
+        let all = Changes { paper: true, folds: true, shape: true };
+        assert_eq!(
+            replace_plane(all),
+            "Replace the plane you changed? Your changes to its paper, its folds and its shape will be lost."
+        );
+    }
 
     #[test]
     fn paragraphs_do_not_depend_on_the_line_ending() {

@@ -38,7 +38,7 @@ Going back is always possible and loses nothing. The fold program is the only st
 
 The program starts with a gallery: every preset plane as a rendered picture with its name, its kind, the number of folds, its mass and one line of description, grouped as darts and gliders, plus a blank sheet. The menu in the top bar opens the same gallery.
 
-Choosing a plane there replaces the plane in work. A gallery plane as it came can be had again, so that needs no question. A plane the player has changed cannot, so the program asks first: "Replace the plane you changed? Its folds will be lost.", with "Replace" and "Keep mine".
+Choosing a plane there replaces the plane in work. A gallery plane as it came can be had again, so that needs no question. A plane the player has changed cannot, so the program asks first and names what is lost, such as "Replace the plane you changed? Your changes to its shape will be lost.", with "Replace" and "Keep mine". Nothing behind the question, the menu or the About panel takes input while it shows, also not in its first frame.
 
 Choosing a plane opens its page (changed 2026-12-10; before, a card opened the Fold step at once). The page is how a person checks a preset by eye and decides what to do with it:
 
@@ -205,7 +205,7 @@ There are two ways to throw. Both produce the same throw settings (`ThrowParams`
   - "Throw" while a plane flies does what Space and a click do then: it skips to the end of that flight, which lands in the flight record; the next press throws. This holds in every layout, in the throw panel and in the tool row of the sheet. During "Throw it 20 times" and the replay the button is off.
   - The hint line says where the fields are: "Set the throw at the left, ..." beside a wide view, "Set the throw in the Throw tab, ..." where the panels are one sheet (a narrow or low window), "Set the throw, then press Throw." on a touch screen.
   - Exact means exact: the throw has the values of the fields and no error, and the same values give the same flight. With the bank at 0° a plane whose error grows therefore flies straight longer than it would from a hand.
-  - A number typed into a field is taken when the player presses Enter or leaves the field. A number beyond the slider's range becomes the end of the range; text that is no finite number ("nan", "inf", "1e400"), and an emptied field, leave the value as it was. While a field has the focus, Space belongs to it and throws nothing.
+  - A number typed into a field is taken when the player presses Enter or leaves the field. A number may have a decimal comma or point and a unit after it, such as "7,5 m/s" (`ui::number::typed_number`). A number beyond the slider's range becomes the end of the range; text that is no finite number ("nan", "inf", "1e400"), and an emptied field, leave the value as it was. While a field has the focus, Space belongs to it and throws nothing.
   - The panel is ordered by what a player looks at after a throw: speed and angle, then the balance drawing, then direction, tilt and bank, which are set less often. A window 800 points high shows the first three without scrolling.
 - In both modes a drawn arc previews the first metres of the path without air forces.
 - **Flying.** The camera follows the plane from the lit side; the release is shown slowed down (0.3 times for 0.12 s) and eases to real time, because a throw is over quickly. The landed plane comes to rest on the floor. The flight panel shows distance, time, speed and angle of attack; the angle of attack has a small gauge with the stall angle marked.

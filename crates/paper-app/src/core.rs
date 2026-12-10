@@ -491,7 +491,13 @@ impl Core {
     /// The question before the gallery replaces a plane the player changed.
     fn ask_to_replace(&mut self, ui: &mut Ui) {
         let Some(open) = self.app.replacing() else { return };
-        let answer = widgets::confirm_dialog(ui, "replace-plane", text::REPLACE_PLANE, text::REPLACE, text::KEEP_MINE);
+        let answer = widgets::confirm_dialog(
+            ui,
+            "replace-plane",
+            &text::replace_plane(self.app.plane.changes()),
+            text::REPLACE,
+            text::KEEP_MINE,
+        );
         if let Some(answer) = answer {
             if let Some(question) = self.app.replacing_mut() {
                 *question = None;
@@ -616,8 +622,9 @@ impl Core {
         let pixels_per_point = ui.ctx().pixels_per_point();
         let view_rect = view_rect(layout);
         // Added first, so every panel and bar above it takes the pointer
-        // before the view does.
-        let response = ui.interact(layout.view, Id::unique("view"), Sense::click_and_drag());
+        // before the view does. Not in the Tab order: it shows no focus, and
+        // its keys (Space throws) work while nothing has the focus.
+        let response = ui.interact(layout.view, Id::unique("view"), Sense::CLICK | Sense::DRAG);
         registry::record(ui, TestId::new("view"), &response, true);
         let shown = self.shell.camera;
         let view = ViewInput {
