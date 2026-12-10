@@ -33,7 +33,7 @@ The core holds the whole program and knows no window and no clock. Each frame it
 | `plane` | `Plane`: the fold program, the only stored state of a plane (D6), and everything derived from it: the packet after each step, flat panels, the shaped plane. `Origin` (a gallery entry) and `Source` (where the plane came from, and whether the player has changed it since). |
 | `pictures` | `Pictures`: the pictures of planes the gallery asks for, one texture per `Slot`; `PictureTextures`, the shell's side, which renders them into `SceneTexture`s of the renderer. |
 | `gallery` | The plane gallery: the grid of cards, and the page of one plane with its turnable picture, fixed views, fold steps, facts and sources. |
-| `fold_stage` | The fold screen: crease pattern, steps list with the walk through the steps, sheet data, fold tools, hinge sliders. Placeholder for the folding itself. |
+| `fold_stage` | The fold screen. Fold step: choose a fold line by dragging between landmarks of the paper, see the paper that will move, fold a valley, a mountain or a crease, both sides at once with "Mirror"; steps list with undo, redo, delete and the walk through the steps; crease pattern, sheet data, balance. Shape step: hinge sliders (both sides alike), bent corners. |
 | `throw_stage` | The throw screen: throw sliders, flight readouts and record. Placeholder until the flight screen arrives. |
 | `view` | The shell's orbit camera: `Orbit` (what a screen asks it to frame) and the player's turn, zoom and pan on top of it. |
 | `ui::theme` | Every colour, size and spacing of D18, the B612 fonts, and `apply`, which sets them on egui once. |

@@ -1,0 +1,179 @@
+//! The narrow layout with a finger: everything the desktop does, with the
+//! tools in lists, the panels in the sheet and undo in the top bar.
+
+use egui::Rect;
+use paper_fold::{Preset, build};
+use paper_geom::DVec3;
+
+use super::folding::{H, HALF, W, aim_the_corner_fold, crease_the_centre, fold_the_dart, shape_the_dart};
+use super::{Device, Player, frame_shift, same_panels};
+use crate::fold_stage::gesture::Gesture;
+use crate::fold_stage::{Action, FoldTool, Kind};
+use crate::plane::Origin;
+
+/// The smallest target a finger hits (D18 "Touch"), in points.
+const FINGER: f32 = 44.0;
+
+/// The dart, folded and shaped on a phone with one finger: the tools from
+/// their lists, the folds by dragging on the paper, the sliders in the
+/// sheet. It is the preset's dart.
+#[test]
+fn a_finger_folds_and_shapes_the_classic_dart_on_a_phone() {
+    let preset = Preset::ClassicDart.program();
+    let mut player = Player::phone(Origin::BlankSheet);
+    assert!(player.app.control("tool-menu").is_some(), "the tools are a list on a phone");
+    assert!(player.app.control("tool-edge-to-edge").is_none());
+    fold_the_dart(&mut player);
+    assert_eq!(player.program().steps.len(), 8);
+    let theirs = crate::plane::Plane::new(Origin::Preset(Preset::ClassicDart));
+    same_panels(player.plane().flat().expect("lies flat"), theirs.flat().expect("lies flat"), DVec3::ZERO, 1e-9)
+        .expect("the same packet");
+
+    shape_the_dart(&mut player);
+    let (mine, theirs) = (build(player.program()).expect("shapes"), build(&preset).expect("shapes"));
+    same_panels(&mine, &theirs, DVec3::X * frame_shift(&mine, &theirs).x, 4e-6).expect("the same plane");
+
+    // Undo is in the top bar, and takes the bend pair away as one.
+    let bar = player.app.core().layout().expect("a frame ran").top_bar;
+    let undo = player.app.control("undo").expect("undo shows on a phone").rect;
+    assert!(bar.contains_rect(undo), "undo is in the top bar: {undo:?} in {bar:?}");
+    player.push("undo");
+    player.push("undo");
+    assert!(player.program().shape.bends.is_empty());
+}
+
+/// What a finger presses is at least 44 points high and wide.
+#[test]
+fn the_controls_of_a_phone_are_large_enough_for_a_finger() {
+    let mut player = Player::phone(Origin::BlankSheet);
+    let large = |player: &Player, name: &str| {
+        let rect = player.app.control(name).unwrap_or_else(|| panic!("{name} shows")).rect;
+        assert!(rect.width() >= FINGER - 0.5 && rect.height() >= FINGER - 0.5, "{name} is {:?}", rect.size());
+    };
+    for name in ["tool-menu", "kind-menu", "fold-mirror", "undo", "redo"] {
+        large(&player, name);
+    }
+    player.push("tool-menu");
+    for choice in 0..4 {
+        large(&player, &format!("tool-choice-{choice}"));
+    }
+    player.push("tool-choice-0");
+    crease_the_centre(&mut player);
+    aim_the_corner_fold(&mut player);
+    for name in ["fold-commit", "fold-cancel", "fold-flip"] {
+        large(&player, name);
+    }
+    player.push("fold-commit");
+    player.settle();
+    player.push("tab-steps");
+    player.app.advance(0.5);
+    for name in ["fold-previous", "fold-next", "fold-step-0", "fold-step-3", "step-delete", "step-turn"] {
+        large(&player, name);
+    }
+}
+
+/// A finger takes a point within 20 points, a mouse within 12 (D18).
+#[test]
+fn a_finger_snaps_to_a_point_from_farther_away_than_a_mouse() {
+    let beside = egui::vec2(16.0, 0.0);
+    for (mut player, takes) in [(Player::phone(Origin::BlankSheet), true), (Player::desktop(Origin::BlankSheet), false)]
+    {
+        let metrics = player.app.core().layout().expect("a frame ran").metrics;
+        assert_eq!(metrics.touch, player.device == Device::Finger);
+        player.tool(FoldTool::PointToPoint);
+        let corner = player.at(0.0, H) - beside;
+        player.down(corner);
+        let dragging = matches!(player.action(), Action::Line(Gesture::Dragging { .. }));
+        assert_eq!(dragging, takes, "16 points beside a corner, with a {:?}", player.device);
+        player.up(corner);
+    }
+}
+
+/// While a finger drags a point, the view belongs to the fold: the camera
+/// does not turn. Beside the paper, a drag turns the camera.
+#[test]
+fn a_drag_on_a_point_folds_and_a_drag_beside_the_paper_turns_the_view() {
+    let mut player = Player::phone(Origin::BlankSheet);
+    player.tool(FoldTool::PointToPoint);
+    player.kind(Kind::Valley);
+    let before = player.app.camera().expect("a frame ran");
+    player.drag(player.at(0.0, H), player.at(HALF, H));
+    assert_eq!(player.app.camera().expect("a frame ran"), before, "the camera stays while a point is dragged");
+    assert!(matches!(player.action(), Action::Line(Gesture::Proposed { .. })), "{:?}", player.action());
+
+    let view = player.view();
+    let empty = view.left_top() + egui::vec2(20.0, 20.0);
+    player.drag(empty, empty + egui::vec2(60.0, 0.0));
+    assert_ne!(player.app.camera().expect("a frame ran"), before, "a drag beside the paper turns the view");
+    assert!(matches!(player.action(), Action::Line(Gesture::Proposed { .. })), "and the line still waits");
+}
+
+/// The button that makes the thing shown is in sight without scrolling, on
+/// a phone held upright, on a small phone, and on a phone on its side.
+#[test]
+fn the_main_button_of_each_state_shows_without_scrolling() {
+    for (width, height) in [(390.0, 844.0), (320.0, 568.0), (844.0, 390.0)] {
+        let mut player = Player::phone_of(Origin::BlankSheet, width, height);
+        let window = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
+        let in_sight = |player: &Player, name: &str| {
+            let control = player.app.control(name).unwrap_or_else(|| panic!("{name} shows at {width}×{height}"));
+            let row = player.app.core().layout().expect("a frame ran").tool_row;
+            assert!(window.contains_rect(control.rect), "{name} at {width}×{height}: {:?}", control.rect);
+            assert!(row.contains_rect(control.rect), "{name} lies whole in the tool row at {width}×{height}");
+        };
+        crease_the_centre(&mut player);
+        aim_the_corner_fold(&mut player);
+        in_sight(&player, "fold-commit");
+        player.push("fold-commit");
+        player.settle();
+        assert_eq!(player.program().steps.len(), 3, "at {width}×{height}");
+
+        player.push("step-shape");
+        in_sight(&player, "bend-add");
+        player.push("bend-add");
+        player.app.advance(0.5);
+        player.click_at(player.at(0.04, 0.0));
+        player.click_at(player.at(0.0, 0.015));
+        in_sight(&player, "bend-commit");
+    }
+}
+
+/// The card with the reason of a refusal lies beside the paper where the
+/// view has room. Where it has none, the hint line says the whole reason
+/// and no card shows; and where the hint line is too short as well, the
+/// card lies at the edge of the view and leaves the middle of the paper in
+/// sight.
+#[test]
+fn the_reason_of_a_refusal_hides_as_little_paper_as_the_view_allows() {
+    // The share of the paper the card may hide. A phone on its side has a
+    // view of 280 by 210 points and a hint line too short for this reason:
+    // the card of 240 by 104 points cannot lie beside the paper there.
+    for (width, height, allowed) in [(390.0, 844.0, 0.0), (320.0, 568.0, 0.15), (844.0, 390.0, 0.45)] {
+        let mut player = Player::phone_of(Origin::BlankSheet, width, height);
+        player.tool(FoldTool::TwoPoints);
+        player.kind(Kind::Valley);
+        player.click_at(player.at(0.0, 0.0));
+        player.click_at(player.at(HALF, H));
+        assert!(player.draws_a_problem(), "the refused line is red at {width}×{height}");
+        let view = player.view();
+        let whole = "Switch Mirror off to fold one side only.";
+        let reasons: Vec<_> =
+            player.app.texts().iter().filter(|text| text.text.starts_with("The mirror image")).cloned().collect();
+        let in_hint = reasons.iter().any(|text| !view.contains(text.pos) && text.text.ends_with(whole));
+        let Some(reason) = reasons.iter().find(|text| view.contains(text.pos)) else {
+            assert!(in_hint, "with no card, the hint line says it all at {width}×{height}: {reasons:?}");
+            continue;
+        };
+        let surfaces = player.app.core().controls().surfaces().to_vec();
+        let card = surfaces.into_iter().find(|surface| surface.contains(reason.pos)).expect("the reason is in a card");
+        assert!(view.contains_rect(card), "the card lies in the view at {width}×{height}: {card:?} in {view:?}");
+        let paper = Rect::from_points(&[player.at(0.0, 0.0), player.at(W, 0.0), player.at(W, H), player.at(0.0, H)]);
+        let hidden = card.intersect(paper);
+        let share = if hidden.is_positive() { hidden.area() / paper.area() } else { 0.0 };
+        assert!(
+            share <= allowed,
+            "the card hides {share:.2} of the paper at {width}×{height}: {card:?} over {paper:?}"
+        );
+        assert!(!card.contains(paper.center()), "the middle of the paper shows at {width}×{height}");
+    }
+}

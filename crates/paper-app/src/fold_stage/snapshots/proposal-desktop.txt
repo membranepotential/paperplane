@@ -1,0 +1,67 @@
+window 1280x800 pixels
+control view at 280.0 48.0 720.0x680.0
+control step-fold at 496.0 8.0 96.0x32.0
+control step-shape at 592.0 8.0 96.0x32.0
+control step-throw at 688.0 8.0 96.0x32.0
+control app-menu at 992.6 8.0 199.4x32.0
+control undo at 1200.0 8.0 32.0x32.0
+control redo at 1236.0 8.0 32.0x32.0 disabled
+control fold-previous at 20.0 95.0 76.0x32.0
+control fold-next at 104.0 95.0 53.2x32.0 disabled
+control fold-step-0 at 20.0 135.0 248.0x32.0
+control fold-step-1 at 20.0 175.0 248.0x32.0
+control step-delete at 20.0 215.0 121.5x32.0
+control mirror-set at 1012.0 447.0 132.9x32.0
+control fold-commit at 12.0 762.0 118.9x32.0
+control fold-cancel at 138.9 762.0 64.6x32.0
+control fold-flip at 211.5 762.0 89.0x32.0
+control direction-valley at 324.5 762.0 61.4x32.0
+control direction-mountain at 393.9 762.0 82.8x32.0
+control direction-crease at 484.7 762.0 64.6x32.0
+control fold-mirror at 573.3 762.0 83.0x32.0
+text "Paperplane" at 16.0 14.5 size 16 B612 Bold colour #1f2a2eff
+text "1  Fold" at 521.9 16.0 size 13 B612 Bold colour #edf1e7ff
+text "2  Shape" at 612.9 16.0 size 13 Proportional colour #1f2a2eff
+text "3  Throw" at 708.0 16.0 size 13 Proportional colour #1f2a2eff
+text "Blank A4 sheet, changed" at 1004.6 16.0 size 13 Proportional colour #1f2a2eff
+text "Steps" at 20.0 68.0 size 16 B612 Bold colour #1f2a2eff
+text "Previous" at 32.0 103.0 size 13 Proportional colour #1f2a2eff
+text "Next" at 116.0 103.0 size 13 Proportional colour #5e6a6bff
+text "0" at 24.0 143.0 size 13 Proportional colour #5e6a6bff
+text "Unfolded sheet" at 44.0 143.0 size 13 Proportional colour #1f2a2eff
+text "1" at 24.0 183.0 size 13 Proportional colour #5e6a6bff
+text "Crease" at 44.0 183.0 size 13 Proportional colour #1f2a2eff
+text "Delete this step" at 32.0 223.0 size 13 Proportional colour #1f2a2eff
+text "Crease pattern" at 20.0 271.0 size 16 B612 Bold colour #1f2a2eff
+text "Blue dashes: valley. Red dash-dot: mountain. Grey: guide line and mirror line. Yellow: the step shown." at 20.0 478.0 size 13 Proportional colour #5e6a6bff
+text "Sheet" at 1012.0 68.0 size 16 B612 Bold colour #1f2a2eff
+text "Size" at 1012.0 103.0 size 13 Proportional colour #5e6a6bff
+text "A4" at 1260.0 103.0 size 13 Proportional colour #1f2a2eff
+text "Paper" at 1012.0 143.0 size 13 Proportional colour #5e6a6bff
+text "80 g/m²" at 1260.0 143.0 size 13 Proportional colour #1f2a2eff
+text "Mass" at 1012.0 183.0 size 13 Proportional colour #5e6a6bff
+text "5.0 g" at 1260.0 183.0 size 13 Proportional colour #1f2a2eff
+text "Layers at the thickest place" at 1012.0 223.0 size 13 Proportional colour #5e6a6bff
+text "1" at 1260.0 223.0 size 13 Proportional colour #1f2a2eff
+text "Thickness there" at 1012.0 263.0 size 13 Proportional colour #5e6a6bff
+text "0.1 mm" at 1260.0 263.0 size 13 Proportional colour #1f2a2eff
+text "Length" at 1012.0 303.0 size 13 Proportional colour #5e6a6bff
+text "297 mm" at 1260.0 303.0 size 13 Proportional colour #1f2a2eff
+text "Span" at 1012.0 343.0 size 13 Proportional colour #5e6a6bff
+text "210 mm" at 1260.0 343.0 size 13 Proportional colour #1f2a2eff
+text "Symmetric" at 1012.0 379.0 size 13 B612 Bold colour #1f2a2eff
+text "Mirror line: the long centre line of the sheet." at 1012.0 407.0 size 13 Proportional colour #5e6a6bff
+text "Set as mirror line" at 1024.0 455.0 size 13 Proportional colour #1f2a2eff
+text "Balance" at 1012.0 503.0 size 16 B612 Bold colour #1f2a2eff
+text "The plane from the side, nose to the left. The mark is its centre of mass." at 1012.0 622.0 size 13 Proportional colour #5e6a6bff
+text "Behind the nose" at 1012.0 670.0 size 13 Proportional colour #5e6a6bff
+text "149 mm" at 1260.0 670.0 size 13 Proportional colour #1f2a2eff
+text "The centre of pressure joins the drawing once the flight model reports it." at 1012.0 702.0 size 13 Proportional colour #5e6a6bff
+text "Fold both sides" at 24.0 770.0 size 13 Proportional colour #edf1e7ff
+text "Cancel" at 150.9 770.0 size 13 Proportional colour #1f2a2eff
+text "Other side" at 223.5 770.0 size 13 Proportional colour #1f2a2eff
+text "Valley" at 336.5 770.0 size 13 Proportional colour #edf1e7ff
+text "Mountain" at 405.9 770.0 size 13 Proportional colour #1f2a2eff
+text "Crease" at 496.7 770.0 size 13 Proportional colour #1f2a2eff
+text "Mirror" at 573.3 770.0 size 13 Proportional colour #1f2a2eff
+text "A valley fold on both sides. Not folded yet." at 12.0 736.0 size 13 Proportional colour #1f2a2eff
