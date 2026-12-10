@@ -1012,33 +1012,53 @@ pub fn info_dialog(ui: &mut Ui, name: &'static str, title: &str, close: &str, co
     shown.inner || shown.should_close()
 }
 
-/// One calm line over the top of `within` that the player can dismiss, such
-/// as the warning that the browser draws without the graphics card. Returns
-/// true in the frame the player dismisses it. Test names: `<name>` for the
-/// line, `<name>-dismiss` for its button.
-pub fn notice(ui: &mut Ui, name: &'static str, within: Rect, text: &str, dismiss: &str) -> bool {
+/// A calm notice the player can dismiss, such as the warning that the
+/// browser draws without the graphics card: its text with a button at the
+/// right. It fills `bar`, a strip of the layout that is its own
+/// ([`Layout::notice_bar`](crate::ui::layout::Layout)), with the text and
+/// the button in `content`, which is [`notice_height`] high. Returns true
+/// in the frame the player dismisses it. Test names: `<name>` for the
+/// strip, `<name>-dismiss` for its button.
+pub fn notice(ui: &mut Ui, name: &'static str, bar: Rect, content: Rect, text: &str, dismiss: &str) -> bool {
     let metrics = metrics(ui);
-    let room = within.shrink(theme::SPACE_2);
-    let shown =
-        floating(name, Order::Middle).pivot(Align2::CENTER_TOP).fixed_pos(room.center_top()).show(ui.ctx(), |ui| {
-            paper_frame().inner_margin(theme::SPACE_2).show(ui, |ui| {
-                ui.set_width(room.width().min(2.0 * theme::CARD_WIDTH) - 2.0 * theme::SPACE_2);
-                ui.horizontal(|ui| {
-                    let font = FontId::proportional(theme::TEXT_BODY);
-                    let label = ui.painter().layout_no_wrap(dismiss.to_owned(), font, theme::INK);
-                    let button_width = label.size().x + 2.0 * metrics.button_padding;
-                    let text_width = (ui.available_width() - button_width - theme::SPACE_2).max(0.0);
-                    ui.allocate_ui(Vec2::new(text_width, 0.0), |ui| note(ui, text));
-                    let size = Vec2::new(button_width, metrics.control_height);
-                    button(ui, TestId::prefixed(name, "dismiss"), dismiss, Look::Tool { selected: false }, true, size)
-                        .clicked()
-                })
-                .inner
-            })
-        });
-    registry::record_rect(ui, TestId::new(name), shown.response.rect);
-    registry::record_surface(ui.ctx(), shown.response.rect);
-    shown.inner.inner
+    let painter = ui.painter();
+    painter.rect_filled(bar, CornerRadius::ZERO, theme::PAPER);
+    painter.hline(bar.x_range(), bar.bottom() - theme::HAIRLINE / 2.0, Stroke::new(theme::HAIRLINE, theme::GRID));
+    registry::record_surface(ui.ctx(), bar);
+    ui.interact(bar, Id::unique(name).with("background"), paper_sense());
+    let parts = notice_parts(ui.ctx(), metrics, content.width(), text, dismiss);
+    let text_top = content.center().y - parts.text.size().y / 2.0;
+    painter.galley(Pos2::new(content.left(), text_top), parts.text, theme::PENCIL);
+    let place =
+        Rect::from_center_size(Pos2::new(content.right() - parts.button.x / 2.0, content.center().y), parts.button);
+    let mut child = ui.new_child(UiBuilder::new().id_salt(name).max_rect(place));
+    let id = TestId::prefixed(name, "dismiss");
+    let dismissed = button(&mut child, id, dismiss, Look::Tool { selected: false }, true, parts.button).clicked();
+    registry::record_rect(ui, TestId::new(name), bar);
+    dismissed
+}
+
+/// How high the text and button of a [`notice`] are in a place `width`
+/// points wide: the text wraps beside the button.
+pub fn notice_height(ctx: &egui::Context, metrics: Metrics, width: f32, text: &str, dismiss: &str) -> f32 {
+    let parts = notice_parts(ctx, metrics, width, text, dismiss);
+    parts.text.size().y.max(parts.button.y).ceil()
+}
+
+/// The wrapped text of a [`notice`] and the size of its button.
+struct NoticeParts {
+    text: std::sync::Arc<egui::Galley>,
+    button: Vec2,
+}
+
+fn notice_parts(ctx: &egui::Context, metrics: Metrics, width: f32, text: &str, dismiss: &str) -> NoticeParts {
+    let font = FontId::proportional(theme::TEXT_BODY);
+    ctx.fonts_mut(|fonts| {
+        let label = fonts.layout_no_wrap(dismiss.to_owned(), font.clone(), theme::INK);
+        let button = Vec2::new(label.size().x + 2.0 * metrics.button_padding, metrics.control_height);
+        let text_width = (width - button.x - theme::SPACE_3).max(0.0);
+        NoticeParts { text: fonts.layout(text.to_owned(), font, theme::PENCIL, text_width), button }
+    })
 }
 
 /// The player's answer to a [`confirm_dialog`].
@@ -1179,13 +1199,15 @@ fn paint_picture(ui: &Ui, rect: Rect, picture: PictureState) {
     }
 }
 
-/// A grip that shows a sheet can be pulled. Returns its response, which
-/// senses clicks and drags.
-pub fn grip(ui: &mut Ui, id: TestId, rect: Rect, name: &str) -> Response {
-    let response = ui.interact(rect, Id::unique(id.as_str()), Sense::click_and_drag());
+/// A grip that shows a sheet can be pulled: a short bar in the middle of
+/// `strip`. The pointer takes it anywhere in `target`, which holds the
+/// strip and is larger for a finger (D18: 44 points). Returns its response,
+/// which senses clicks and drags.
+pub fn grip(ui: &mut Ui, id: TestId, strip: Rect, target: Rect, name: &str) -> Response {
+    let response = ui.interact(target, Id::unique(id.as_str()), Sense::click_and_drag());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     let response = response.on_hover_cursor(CursorIcon::ResizeVertical);
-    let bar = Rect::from_center_size(rect.center(), theme::SHEET_GRIP);
+    let bar = Rect::from_center_size(strip.center(), theme::SHEET_GRIP);
     let colour = if response.hovered() || response.dragged() { theme::INK } else { theme::PENCIL };
     ui.painter().rect_filled(bar, CornerRadius::same(theme::CORNER), colour);
     paint_focus(ui, &response);

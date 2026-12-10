@@ -497,6 +497,84 @@ mod graphics {
         assert!(!app.is_visible("software-warning"), "a graphics card brings no warning");
     }
 
+    /// The warning once floated over whatever the screen showed below the
+    /// top bar: the first cards of the gallery, a card in the view.
+    #[test]
+    fn the_warning_lies_on_nothing_a_screen_shows() {
+        for (size, touch) in
+            [([1280.0, 800.0], false), ([844.0, 390.0], true), ([390.0, 844.0], true), ([320.0, 568.0], true)]
+        {
+            let mut app = Headless::start(size[0], size[1]).touch(touch);
+            app.core_mut().set_graphics(software());
+            app.advance(0.1);
+            let warning = app.control("software-warning").expect("the warning shows").rect;
+            let dismiss = app.control("software-warning-dismiss").expect("with its button").rect;
+            assert!(warning.contains_rect(dismiss), "{size:?}: the button is on the warning");
+            assert!(dismiss.height() >= if touch { 44.0 } else { 24.0 }, "{size:?}: {dismiss:?}");
+            let text = app.texts().iter().find(|shown| shown.text.contains("graphics card")).expect("the text").pos;
+            assert!(warning.contains(text) && text.x < dismiss.left(), "{size:?}: the text stands beside the button");
+
+            // In the gallery: every card that shows lies below the warning.
+            let cards: Vec<_> = app
+                .core()
+                .controls()
+                .iter()
+                .filter(|(id, _)| id.as_str().starts_with("plane-"))
+                .map(|(id, control)| (id.as_str().to_owned(), control.rect))
+                .collect();
+            assert!(!cards.is_empty(), "{size:?}: cards show");
+            for (name, card) in cards {
+                assert!(!card.intersects(warning.shrink(0.5)), "{size:?}: {name} meets the warning");
+            }
+
+            // In a step: the view, the panels and the sheet begin below it.
+            app.core_mut().app_mut().open_plane(DART);
+            app.advance(0.1);
+            assert!(app.step().is_some(), "a step is open");
+            let layout = *app.core().layout().expect("a frame ran");
+            let warning = app.control("software-warning").expect("the warning stays").rect;
+            assert_eq!(warning, layout.notice_bar);
+            let surfaces = app.core().controls().surfaces().to_vec();
+            let below: Vec<_> = surfaces.into_iter().filter(|surface| *surface != warning).collect();
+            assert!(below.len() >= 2, "{size:?}: panels and bars show");
+            for surface in below {
+                let top_bar = surface.bottom() <= warning.top() + 0.5;
+                assert!(top_bar || surface.top() >= warning.bottom() - 0.5, "{size:?}: {surface:?} meets the warning");
+            }
+            for name in ["view", "sheet-grip"] {
+                if let Some(control) = app.control(name) {
+                    assert!(!control.rect.intersects(warning.shrink(0.5)), "{size:?}: {name} meets the warning");
+                }
+            }
+        }
+    }
+
+    /// The grip of the sheet was 16 points high for a finger.
+    #[test]
+    fn a_finger_pulls_the_sheet_by_a_grip_of_44_points() {
+        for size in [[390.0, 844.0], [320.0, 568.0], [568.0, 320.0]] {
+            let mut app = Headless::new(size[0], size[1]).touch(true);
+            let grip = app.control("sheet-grip").expect("a narrow layout has the sheet").rect;
+            assert!(grip.height() >= 44.0 && grip.width() >= 44.0, "{size:?}: {grip:?}");
+            for name in ["tab-steps", "tab-pattern"] {
+                let tab = app.control(name).expect("the tabs show").rect;
+                assert!(!tab.intersects(grip.shrink(0.5)), "{size:?}: the grip takes nothing from {name}");
+            }
+            // A finger at the far edge of the grip, outside the strip, opens the sheet.
+            let layout = *app.core().layout().expect("a frame ran");
+            let Panels::Sheet(sheet) = layout.panels else { panic!("narrow") };
+            let outside = match sheet.pull {
+                Pull::Up => egui::pos2(grip.center().x, grip.top() + 4.0),
+                Pull::Down => egui::pos2(grip.center().x, grip.bottom() - 4.0),
+            };
+            assert!(!sheet.grip.contains(outside));
+            app.finger_down(0, outside);
+            app.finger_up(0, outside);
+            app.advance(1.0);
+            assert!(app.is_visible("sheet-body"), "{size:?}: the tap opened the sheet");
+        }
+    }
+
     #[test]
     fn the_about_panel_names_the_program_the_adapter_and_the_font() {
         let mut app = desktop();

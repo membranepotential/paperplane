@@ -4,7 +4,7 @@ control step-fold at 12.0 8.0 104.7x44.0
 control step-shape at 116.7 8.0 104.7x44.0
 control step-throw at 221.3 8.0 104.7x44.0
 control app-menu at 334.0 8.0 44.0x44.0
-control sheet-grip at 12.0 700.0 366.0x16.0
+control sheet-grip at 12.0 672.0 366.0x44.0
 control tab-throw at 12.0 716.0 183.0x44.0
 control tab-flight at 195.0 716.0 183.0x44.0
 control throw-series at 12.0 794.0 143.8x44.0

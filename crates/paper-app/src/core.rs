@@ -282,21 +282,32 @@ impl Core {
         // Egui holds the insets; the layout places everything in the whole
         // window and keeps content out of them itself.
         let (screen, safe) = ctx.input(|input| (input.viewport_rect(), input.safe_area_insets().0));
-        let layout = Layout::new(screen, safe, metrics, sheet_open, slot_buttons(&self.app));
+        // The warning has a strip of the layout of its own, as high as its
+        // text needs at this width, so that no card of a screen meets it.
+        let warning = self.software_warning();
+        let notice_height = if warning {
+            let width = Layout::notice_width(screen, safe);
+            widgets::notice_height(ctx, metrics, width, text::software_warning(), text::DISMISS)
+        } else {
+            0.0
+        };
+        let layout = Layout::new(screen, safe, metrics, sheet_open, slot_buttons(&self.app), notice_height);
         self.layout = Some(layout);
 
         // Decided before anything is drawn: a key that closes the menu in
         // this frame must not reach the screen in the same frame.
         let covered = self.shell.panel_open();
         ctx.root_ui(|ui| {
-            let (scene, below_top_bar) = match self.app.stage() {
-                Stage::Gallery => (self.gallery(ui, &layout, dt, covered), layout.content),
-                _ => (self.step_screen(ui, &layout, dt, covered), layout.view),
+            let scene = match self.app.stage() {
+                Stage::Gallery => self.gallery(ui, &layout, dt, covered),
+                _ => self.step_screen(ui, &layout, dt, covered),
             };
-            if self.software_warning()
-                && widgets::notice(ui, "software-warning", below_top_bar, text::software_warning(), text::DISMISS)
-            {
-                self.shell.software_warning_dismissed = true;
+            if warning {
+                let (bar, content) = (layout.notice_bar, layout.notice);
+                if widgets::notice(ui, "software-warning", bar, content, text::software_warning(), text::DISMISS) {
+                    self.shell.software_warning_dismissed = true;
+                    ui.ctx().request_repaint();
+                }
             }
             self.about(ui);
             scene
@@ -731,7 +742,7 @@ fn areas<T: Tab>(layout: &Layout, tab: T) -> Areas<T> {
 /// drag on the grip opens or closes it; a tap on the open tab closes it.
 fn sheet_chrome<T: Tab>(ui: &mut Ui, sheet: &Sheet, tab: &mut T, open: &mut bool) {
     widgets::bar(ui, "sheet", sheet.rect);
-    let grip = widgets::grip(ui, TestId::new("sheet-grip"), sheet.grip, text::SHEET_GRIP);
+    let grip = widgets::grip(ui, TestId::new("sheet-grip"), sheet.grip, sheet.grip_target, text::SHEET_GRIP);
     if grip.clicked() {
         *open = !*open;
     }

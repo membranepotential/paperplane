@@ -410,6 +410,67 @@ fn the_widgets_look_as_stored() {
     golden::check("tests/snapshots", "widgets-phone-dialog", &mut app);
 }
 
+fn software() -> crate::graphics::Graphics {
+    use crate::graphics::{Api, Graphics};
+    Graphics { api: Api::WebGl2, adapter: "SwiftShader Device (Subzero)".to_owned(), software: true }
+}
+
+/// The probe with its cards in the view, in a window that draws without the
+/// graphics card.
+fn with_cards_and_the_warning(size: [f32; 2], touch: bool) -> Headless {
+    let mut floating = Probe::new(ProbeCamera::Side);
+    floating.floating = true;
+    let mut app = open(floating, size).touch(touch);
+    app.core_mut().set_graphics(software());
+    app.advance(0.2);
+    app
+}
+
+/// The warning about a software renderer once floated over the top of the
+/// view, on the cards a screen puts there.
+#[test]
+fn the_warning_keeps_clear_of_a_screens_cards() {
+    for (size, touch) in [(DESKTOP, false), ([844.0, 390.0], true), (PHONE, true), ([320.0, 568.0], true)] {
+        let app = with_cards_and_the_warning(size, touch);
+        let warning = app.control("software-warning").expect("the warning shows").rect;
+        assert!(app.is_visible("software-warning-dismiss"), "{size:?}: Dismiss is in reach");
+        let cards: Vec<_> = app
+            .core()
+            .controls()
+            .iter()
+            .filter(|(id, _)| id.as_str().starts_with("probe-"))
+            .map(|(id, control)| (id.as_str().to_owned(), control.rect))
+            .collect();
+        assert!(cards.len() >= 4, "{size:?}: the probe's cards show: {cards:?}");
+        for (name, card) in cards {
+            assert!(!card.intersects(warning.shrink(0.5)), "{size:?}: {name} at {card:?} meets the warning");
+        }
+        let view = app.core().layout().expect("a frame ran").view;
+        assert!(view.top() >= warning.bottom(), "{size:?}: the view begins below the warning");
+    }
+}
+
+/// Pictures for a person to look at, if `PAPERPLANE_SHELL_PICTURES` names a
+/// folder: the warning with a screen's cards.
+#[test]
+fn pictures_to_look_at() {
+    let Some(folder) = std::env::var_os("PAPERPLANE_SHELL_PICTURES").map(std::path::PathBuf::from) else { return };
+    let save = |app: &mut Headless, name: &str| {
+        let picture = app.snapshot().expect("a graphics adapter");
+        picture.save_png(&folder.join(format!("{name}.png"))).expect("the folder is writable");
+    };
+    for (size, touch) in [(DESKTOP, false), ([844.0, 390.0], true), (PHONE, true)] {
+        let mut app = with_cards_and_the_warning(size, touch);
+        app.set_scale(if touch { 2.0 } else { 1.0 });
+        save(&mut app, &format!("warning-cards-{}x{}", size[0], size[1]));
+        let mut app = Headless::start(size[0], size[1]).touch(touch);
+        app.core_mut().set_graphics(software());
+        app.set_scale(if touch { 2.0 } else { 1.0 });
+        app.advance(0.2);
+        save(&mut app, &format!("warning-gallery-{}x{}", size[0], size[1]));
+    }
+}
+
 /// Marks and the ghost are drawn where the frame's camera shows their world
 /// points.
 #[test]
