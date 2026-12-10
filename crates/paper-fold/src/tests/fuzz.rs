@@ -21,8 +21,8 @@ use proptest::test_runner::{Config, RngAlgorithm, TestCaseError, TestRng, TestRu
 use super::layering::layer_order_fault;
 use super::{flat_foldability_violation, torn_crease};
 use crate::Facet;
-use crate::motion::Motion;
 use crate::overlap::Bounds;
+use crate::program::Motion;
 use crate::{
     Bend, CreaseKind, Direction, FlapChoice, FoldProgram, HingeAngle, LandmarkKind, LineSpec, MirrorLine, NoPartner,
     Orientation, Packet, PairError, Panel, Paper, PaperPoint, PlaneGeometry, Preset, ReverseWay, Shape, ShapeError,
@@ -337,7 +337,7 @@ fn recorded_crease_fault(packet: &Packet) -> Option<String> {
     let Some(Some((motion, record))) = packet.fold_creases().last() else { return None };
     let creases = packet.creases();
     for piece in record {
-        let (from, to) = piece.ends();
+        let (from, to) = (piece.from, piece.to);
         // A point inside the piece that is no landmark.
         let inside = from + (to - from) * 0.3712;
         let found = creases.iter().find(|crease| {
@@ -349,10 +349,10 @@ fn recorded_crease_fault(packet: &Packet) -> Option<String> {
             Some(CreaseKind::Guide) => continue,
             Some(kind) => kind == CreaseKind::Valley,
         };
-        if valley != piece.is_valley() {
+        if valley != piece.valley {
             return Some(format!(
                 "{motion:?} recorded valley = {} at {inside}, the pattern the other kind",
-                piece.is_valley()
+                piece.valley
             ));
         }
     }

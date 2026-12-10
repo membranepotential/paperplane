@@ -5,9 +5,8 @@
 use paper_geom::{ConvexPolygon, DVec2, Isometry2};
 
 use crate::crease_pattern::{Assignment, CreasePattern};
-use crate::mirror::CreasePiece;
-use crate::motion::Motion;
 use crate::pile::{ThickestPlace, thickest_place};
+use crate::program::Motion;
 use crate::{Paper, PaperError, PaperPoint, PaperSide};
 
 /// A region of the sheet that is never bent.
@@ -57,6 +56,24 @@ pub(crate) enum StepRecord {
     /// creases and the kind of move (D19, D45). Shaping finds the crease
     /// again from the facets, so that later folds can carry it along.
     Fold { crease: Vec<CreasePiece>, motion: Motion },
+}
+
+/// A piece of the crease that a fold or bend makes, on the sheet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct CreasePiece {
+    pub from: DVec2,
+    pub to: DVec2,
+    /// True if the crease is a valley as seen on the front of the sheet.
+    pub valley: bool,
+}
+
+impl CreasePiece {
+    /// How far `point` lies from the piece.
+    pub fn distance_to(&self, point: DVec2) -> f64 {
+        let along = self.to - self.from;
+        let at = ((point - self.from).dot(along) / along.length_squared()).clamp(0.0, 1.0);
+        point.distance(self.from + along * at)
+    }
 }
 
 /// The paper after some fold steps, pressed flat.

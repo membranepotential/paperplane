@@ -28,7 +28,7 @@ mod tests;
 
 pub use construction::{ResolvedLine, resolve_line};
 pub use cut::Flap;
-pub use error::{BuildError, FoldError, FoldFailure};
+pub use error::{FoldError, FoldFailure};
 pub use geometry::{EdgeKind, Panel, PanelError, PaperSide, PlaneGeometry};
 pub use mirror::{Asymmetry, NoPartner, PairError, PairFold, Symmetry, fold_pair, partner, partner_bend, symmetry};
 pub use packet::{Crease, CreaseKind, Facet, Landmark, LandmarkKind, Layer, Packet, ViewFrom};
@@ -41,4 +41,4 @@ pub use program::{
     NoSuchStep, Orientation, PaperPoint, ProgramError, ReverseWay, Shape, Step, Up,
 };
 pub use shape::{ShapeError, shape};
-pub use step::{MovingPiece, Preview, build, flaps, fold, fold_step, preview_step};
+pub use step::{BuildError, MovingPiece, Preview, build, flaps, fold, fold_step, preview_step};

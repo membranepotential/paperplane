@@ -1,9 +1,8 @@
-//! Why a fold step or a fold program is refused (D8), and why a program
-//! cannot be built.
+//! Why a fold step or a fold program is refused (D8).
 
 use paper_geom::Line2;
 
-use crate::{Location, Packet, PaperError, ShapeError};
+use crate::{Location, Packet, PaperError};
 
 /// Why a fold step is impossible (decision D8).
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -95,12 +94,4 @@ pub enum FoldFailure {
     /// The step at this position in [`crate::FoldProgram::steps`] is impossible.
     #[error("step {step}: {error}")]
     Step { step: usize, error: FoldError },
-}
-
-#[derive(Debug, Clone, PartialEq, thiserror::Error)]
-pub enum BuildError {
-    #[error(transparent)]
-    Fold(#[from] FoldFailure),
-    #[error(transparent)]
-    Shape(#[from] ShapeError),
 }

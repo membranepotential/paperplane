@@ -11,15 +11,15 @@ use crate::cut::{Cut, Flap, Part, Piece, cut, cut_all, cut_for, flap_groups, fla
 use crate::detail::numbering_line;
 use crate::joined::{Joined, joined_pairs};
 use crate::layers::{Crossing, lie_flat, passes_through};
-use crate::mirror::crease_of;
-use crate::motion::{Motion, NoSpineAt, Plan, directions, halves};
-use crate::packet::StepRecord;
+use crate::motion::{NoSpineAt, Plan, directions, halves};
+use crate::packet::{CreasePiece, StepRecord};
+use crate::program::Motion;
 use crate::rules::{
     check_blocked, check_tear, check_thickness, require_a_fold, require_few_facets, require_paper_on_both_sides,
 };
 use crate::{
-    BuildError, Facet, FoldError, FoldFailure, FoldProgram, LineSpec, Location, Mark, Packet, PlaneGeometry, Step,
-    shape,
+    Direction, Facet, FoldError, FoldFailure, FoldProgram, LineSpec, Location, Mark, Packet, PlaneGeometry, ShapeError,
+    Step, shape,
 };
 
 /// The flaps that a fold or bend along `line` can choose from: the sets of
@@ -107,6 +107,16 @@ pub fn fold(program: &FoldProgram) -> Result<Packet, FoldFailure> {
     program.steps.iter().enumerate().try_fold(Packet::unfolded(program.paper)?, |packet, (step, s)| {
         fold_step(&packet, s).map_err(|error| FoldFailure::Step { step, error })
     })
+}
+
+/// Why [`build`] cannot make a plane of a program: it does not fold, or
+/// its packet does not open into the shape.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum BuildError {
+    #[error(transparent)]
+    Fold(#[from] FoldFailure),
+    #[error(transparent)]
+    Shape(#[from] ShapeError),
 }
 
 /// [`fold`] followed by [`shape()`].
@@ -201,4 +211,24 @@ pub(crate) fn move_parts(packet: &Packet, parts: Vec<Part>, line: &Line2, motion
         }
     }
     Ok(packet.after_step(facets, StepRecord::Fold { crease, motion }))
+}
+
+/// The crease of a fold or bend: every edge where paper that it moves is
+/// joined to paper that stays. `pieces` are the facets cut along its line,
+/// each with the way it turns if it moves (the two halves of a reverse fold
+/// turn opposite ways); `joined` are the pairs of them that share an edge.
+pub(crate) fn crease_of(pieces: &[(&Facet, Option<Direction>)], joined: &[Joined]) -> Vec<CreasePiece> {
+    let crease = joined.iter().filter_map(|joined| {
+        let (lower, lower_turns) = pieces[joined.lower];
+        let (upper, upper_turns) = pieces[joined.upper];
+        let (staying, direction) = match (lower_turns, upper_turns) {
+            (Some(direction), None) => (upper, direction),
+            (None, Some(direction)) => (lower, direction),
+            (Some(_), Some(_)) | (None, None) => return None,
+        };
+        // Paper that lies face down sees the fold from the other side.
+        let valley = (direction == Direction::Valley) != staying.placement.is_mirrored();
+        Some(CreasePiece { from: joined.edge.0, to: joined.edge.1, valley })
+    });
+    crease.collect()
 }
