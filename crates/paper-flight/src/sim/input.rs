@@ -6,7 +6,7 @@ use std::fmt;
 use super::Obstacle;
 use crate::{AeroParams, Environment, ThrowParams};
 
-/// Longest flight [`simulate`] records, in seconds. A trajectory holds one
+/// Longest flight [`simulate`](super::simulate) records, in seconds. A trajectory holds one
 /// sample per step, so the limit bounds its memory: 600 s are 1.2 million
 /// samples. Indoor flights last under 30 s.
 pub const MAX_FLIGHT_TIME: f64 = 600.0;

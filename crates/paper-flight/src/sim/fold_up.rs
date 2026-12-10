@@ -31,7 +31,7 @@ pub struct FoldUp {
     /// Where the centre of mass was, world frame.
     pub position: DVec3,
     /// The member that folded up. A part is an index into
-    /// [`Structure::parts`].
+    /// [`Structure::parts`](crate::structure::Structure::parts).
     pub member: Member,
     /// The air force on the whole plane at that moment divided by its
     /// weight. Infinite without gravity.
@@ -39,11 +39,11 @@ pub struct FoldUp {
 }
 
 /// A moment from which the stiffness check found that a member folds up
-/// under the load of the moment ([`MemberState::FoldsUp`]), but not yet for
+/// under the load of the moment ([`MemberState::FoldsUp`](crate::structure::MemberState::FoldsUp)), but not yet for
 /// [`FOLD_TIME`]: the plane was loaded beyond what it holds, and the load
 /// passed before the paper gave way. One record per stretch of such checks;
 /// the flight goes on. A member that the check cannot decide
-/// ([`MemberState::Undecided`]) is no strain: that the check does not know
+/// ([`MemberState::Undecided`](crate::structure::MemberState::Undecided)) is no strain: that the check does not know
 /// is not something the plane did.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Strain {

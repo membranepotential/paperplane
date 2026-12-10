@@ -106,7 +106,7 @@ impl Flexibility {
         self.deflections(std::slice::from_ref(&load.to_vec())).swap_remove(0)
     }
 
-    /// [`Flexibility::deflection`] under each of `loads`, with one pass
+    /// The displacement under each of `loads`, as `deflection` gives it,, with one pass
     /// over the factor for all of them.
     pub fn deflections(&self, loads: &[Vec<DVec3>]) -> Vec<Vec<DVec3>> {
         let relieved: Vec<Vec<DVec3>> = loads.iter().map(|load| self.relieved(load)).collect();

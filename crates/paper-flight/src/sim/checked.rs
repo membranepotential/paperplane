@@ -85,7 +85,7 @@ impl CheckedFlight {
         Ok(flight)
     }
 
-    /// Advances the flight by [`PHYSICS_DT`]. Returns the ending once the
+    /// Advances the flight by [`PHYSICS_DT`](crate::PHYSICS_DT). Returns the ending once the
     /// flight is over; further calls change nothing.
     pub fn step(&mut self) -> Option<Ending> {
         if self.ending().is_none() && self.simulation.step().is_none() {

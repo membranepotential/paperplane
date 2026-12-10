@@ -284,7 +284,7 @@ Convergence study (our calculation). The lift slope `K_p` per radian, for the nu
 
 With 12 strips the rectangles are within 0.4 % and the deltas within 2 % of the converged values. The staircase of a delta wing converges more slowly than a rectangle. The delta rows are from the lattice before D28, whose bound pieces lay across the strips; with the swept bound pieces 12 strips give 1.288 and 2.195, and we did not repeat the study. With 4 panels along the chord, a wing that pitches about its mid-chord line feels almost no pitching moment from the pitching, as thin-airfoil theory demands: 5 % of the moment that the same lift would give at the quarter chord. The number of panels along the chord does not change the cost per time step.
 
-What the lattice reproduces, as unit tests of `paper-flight` (`lattice.rs`):
+What the lattice reproduces, as unit tests of `paper-flight` (`lattice/mod.rs`):
 
 | Effect | Lattice | Reference |
 |---|---|---|

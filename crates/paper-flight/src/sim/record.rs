@@ -37,7 +37,7 @@ impl Trajectory {
 }
 
 /// Flies the plane until it lands or `max_time` seconds have passed.
-/// `max_time` is at most [`MAX_FLIGHT_TIME`]. The plane is taken as
+/// `max_time` is at most [`MAX_FLIGHT_TIME`](super::MAX_FLIGHT_TIME). The plane is taken as
 /// perfectly stiff; see [`simulate_with_structure`].
 pub fn simulate(
     model: FlightModel,

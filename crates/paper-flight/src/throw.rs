@@ -58,7 +58,7 @@ impl ThrowParams {
     /// the air comes from the left at the angle `yaw_offset`, whatever the
     /// bank.
     ///
-    /// The numbers are not checked here; [`Simulation::new`] does that.
+    /// The numbers are not checked here; [`Simulation::new`](crate::Simulation::new) does that.
     pub fn release(&self) -> RigidState {
         // A positive turn about `Y` takes `X` toward `-Z`.
         let wind_frame =

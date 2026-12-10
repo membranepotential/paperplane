@@ -219,8 +219,8 @@ The roll inertia is 16 times smaller than the other two: a dart is long and narr
 |---|---|---|
 | **Surface** | All panels that the air sees as one flat plate: parallel layers that lie on each other or touch in one plane | `Surface`, `surface.rs` |
 | **Joint** | A line along which the paper goes on from one surface into another, with a turn of less than a right angle | `joint`, `surface.rs` |
-| **Sheet** | Surfaces that are joined by turns of at most the parting angle, 20° to 40° (see below). The air flows across such a line without leaving the paper | `Sheet`, `lattice.rs` |
-| **Strip** | A band of a sheet along the flow, a few millimetres wide. Each strip gets one force | `Strip`, `lattice.rs` |
+| **Sheet** | Surfaces that are joined by turns of at most the parting angle, 20° to 40° (see below). The air flows across such a line without leaving the paper | `Sheet`, `lattice/sheet.rs` |
+| **Strip** | A band of a sheet along the flow, a few millimetres wide. Each strip gets one force | `Strip`, `lattice/mod.rs` |
 
 **Surfaces.** `group_by_plane` puts two panels into one surface if their normals differ by at most 0.5° (`PARALLEL_TOLERANCE`), their planes lie at most a stack gap apart (`stack_gap`: 1 mm, or 1.5 paper thicknesses if that is more), and their outlines touch or overlap. A stack of any height is one surface. The surface keeps the outlines that are not covered by another one, measures its area with 256 strips (`AREA_STRIPS`) so that overlapping layers count once, and gets two axes in its plane: the first is $+x$ projected into the plane (or $+y$ if that projection is shorter than 0.5).
 
@@ -234,7 +234,7 @@ The roll inertia is 16 times smaller than the other two: a dart is long and narr
 
 Geometrically: unfold the smaller surface about the joint into the plane of the larger one. The strips are laid on this flattened sheet. Each small panel of a strip then takes the normal that the real paper has under it, so the kink still deflects the air ([Bent facets](#bent-facets-a-kink-in-a-strip)).
 
-**Six lattices.** The direction of the flow decides which edge of a sheet is its leading edge. The model prepares six sets of strips, one for the air coming from each of $+x, -x, +y, -y, +z, -z$ in body axes (`DIRECTIONS` in `lattice.rs`; [Six lattices](README.md#six-lattices)). In a set, a sheet is **lifting** if its largest surface is tilted against the direction by at most the parting angle ($\arcsin |\hat{\mathbf{n}} \cdot \hat{\mathbf{d}}| \le \theta$). A lifting sheet gets vortices. A sheet that stands more across the flow gets strips for the plate model only. The flow direction on a sheet is the direction $\hat{\mathbf{d}}$ projected into the plane of its largest surface.
+**Six lattices.** The direction of the flow decides which edge of a sheet is its leading edge. The model prepares six sets of strips, one for the air coming from each of $+x, -x, +y, -y, +z, -z$ in body axes (`DIRECTIONS` in `lattice/mod.rs`; [Six lattices](README.md#six-lattices)). In a set, a sheet is **lifting** if its largest surface is tilted against the direction by at most the parting angle ($\arcsin |\hat{\mathbf{n}} \cdot \hat{\mathbf{d}}| \le \theta$). A lifting sheet gets vortices. A sheet that stands more across the flow gets strips for the plate model only. The flow direction on a sheet is the direction $\hat{\mathbf{d}}$ projected into the plane of its largest surface.
 
 **The parting angle is a band** ([D55](README.md#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way)). One angle $\theta$ decides both rules above. It is not one number: each lattice is the mean of the lattices for all $\theta$ in the band from 20° to 40° (`PARTING`), weighted by the smooth step
 
@@ -259,7 +259,7 @@ On a lifting sheet each strip is cut into 4 panels along the chord (`PANELS_ALON
 
 **Assumptions and limits.** Between 20° and 40° a joint is a blend of a kink in one wing and a line between two sheets; the values of the plane pass from one to the other smoothly, over the 20°. Two rules still switch at one value: a strip or vortex within 2 mm under a larger surface is left out (`COVER`), which makes the loads jump where a wing closes on the keel past about 126° of the shape screen's hinge slider, and the strip count is rounded up. Surfaces that meet in one point and cannot all be laid flat are unfolded about one joint each, and the rest gapes by fractions of a millimetre. The aspect ratio of an L-shaped sheet is still extent squared over area. The README lists these in [D22](README.md#d22-paper-that-goes-on-across-a-line-is-one-surface).
 
-**Code and tests.** `surface.rs` (`group_by_plane`, `surface`, `joint`, `connect`, `effective_extent`, `effective_area`, `joined`), `lattice.rs` (`Sheet::new`, `Lattice::new`). The unit tests of both files check single rules. `tests/robustness.rs` holds the two properties that matter most: `a_bend_along_any_line_changes_the_air_load_in_proportion_to_its_angle` (no jump when a flat sheet gets a small bend) and `the_air_force_changes_continuously_with_the_direction_of_the_flow` (no jump between the six lattices).
+**Code and tests.** `surface.rs` (`group_by_plane`, `surface`, `joint`, `connect`, `effective_extent`, `effective_area`, `joined`), `lattice/` (`Sheet::new`, `Lattice::new`). The unit tests of both files check single rules. `tests/robustness.rs` holds the two properties that matter most: `a_bend_along_any_line_changes_the_air_load_in_proportion_to_its_angle` (no jump when a flat sheet gets a small bend) and `the_air_force_changes_continuously_with_the_direction_of_the_flow` (no jump between the six lattices).
 
 **The classic dart.** 5 surfaces: two wing halves of 86.4 cm² each, two rear wedges of 4.6 cm² bent up by 6°, and the keel of 87.7 cm². 2 sheets: the wing (both halves and both wedges) and the keel. The lattice for air from the nose has 19 strips (12 on the wing, 7 on the keel) and 76 vortices. The lattices for air from above, below, left and right have 24 strips each, 12 of them lifting, and 48 vortices. A load evaluation touches at most 67 strips. The wing strips are 8.9 mm wide. The plan area (the wing strips projected onto the $x$-$z$ plane, `plan_area` in `polar.rs`) is $S$ = 189.4 cm².
 
@@ -325,7 +325,7 @@ Three terms:
 
 *Figure 4: left, one horseshoe vortex of the lattice: the bound piece at a quarter of the panel, the control point at three quarters, the legs along the strip edges and then straight back. Right, the geometry of formula (10): a straight piece from $A$ to $B$ and the point $P$ at which it moves the air.*
 
-**The geometry of one vortex** (`Lattice::new` in `lattice.rs`). On every panel of a lifting strip:
+**The geometry of one vortex** (`Lattice::new` in `lattice/mod.rs`). On every panel of a lifting strip:
 
 - the bound piece joins the points at a quarter of the panel's length on the two edges of the strip;
 - the control point lies on the centre line at three quarters of the panel's length;
@@ -338,7 +338,7 @@ The quarter and three-quarter points are the standard choice of vortex lattices,
 
 At a free side edge the lattice ends a quarter of a strip width inside the edge (`TIP_INSET`, after Hough): the vortex strips have the width $\text{extent} / (\text{count} + 0.25 \cdot \text{free ends})$. The strips of the plate model keep the width extent over count.
 
-**The velocity a vortex induces.** The **Biot-Savart law** gives the velocity that a piece of a vortex line causes at a point $P$. For a straight piece from $A$ to $B$ with $\mathbf{r}_0 = B - A$, $\mathbf{r}_1 = P - A$, $\mathbf{r}_2 = P - B$ (`segment` in `lattice.rs`):
+**The velocity a vortex induces.** The **Biot-Savart law** gives the velocity that a piece of a vortex line causes at a point $P$. For a straight piece from $A$ to $B$ with $\mathbf{r}_0 = B - A$, $\mathbf{r}_1 = P - A$, $\mathbf{r}_2 = P - B$ (`segment` in `lattice/vortex.rs`):
 
 $$\mathbf{v}_{AB}(P) = \frac{\Gamma}{4\pi}\; \frac{\mathbf{r}_1 \times \mathbf{r}_2}{|\mathbf{r}_1 \times \mathbf{r}_2|^2 + \epsilon^2 |\mathbf{r}_0|^2}\; \mathbf{r}_0 \cdot \left( \frac{\mathbf{r}_1}{|\mathbf{r}_1|} - \frac{\mathbf{r}_2}{|\mathbf{r}_2|} \right) \tag{10}$$
 
@@ -391,7 +391,7 @@ It acts at the centre of the strip. The form $K_v \sin^2\alpha$ is Polhamus' suc
 
 **Assumptions and limits.** Linear potential flow with a flat, fixed wake; one constant $K_v$ for side edges and swept leading edges; no thickness; the lattice of one flow direction does not know the angle of attack. The lattice result is used only while the flow is attached ([section 7](#the-blend)).
 
-**Code and tests.** `lattice.rs`: `Lattice::new`, `segment`, `ray`, `induced`, `circulations`, `attached_load`, `AttachedLoad::at`. The unit tests of the file compare lift slopes and moments of plain wings with published values; `tests/derivatives.rs` (`plain_wings`, `keels_and_fins`, and the six tests named after one derivative each) does the same for roll and yaw. [Section 13](#13-validation) has the numbers.
+**Code and tests.** `lattice/`: `Lattice::new` (`mod.rs`), `segment`, `ray`, `induced`, `circulations`, `attached_load` (`vortex.rs`), `AttachedLoad::at` (`load.rs`). The unit tests in `mod.rs` compare lift slopes and moments of plain wings with published values; `tests/derivatives.rs` (`plain_wings`, `keels_and_fins`, and the six tests named after one derivative each) does the same for roll and yaw. [Section 13](#13-validation) has the numbers.
 
 **The classic dart.** The wing sheet has $\mathit{AR}$ = 0.63, so $K_v = \pi$. In the glide at 5.0° the lattice gives a lift coefficient of 0.061 and the side-edge vortices 0.021 (`polar` in `polar.rs`).
 
@@ -465,7 +465,7 @@ $$\sin\alpha_b = \min\left( \max\left( \frac{u_e}{\sqrt{u_e^2 + |\mathbf{u}_t|^2
 
 ### The stall angle depends on the aspect ratio
 
-A narrow wing keeps its flow attached to a much larger angle than a wide one, because the vortices of its side edges feed fast air onto the upper face. The sheet's aspect ratio sets three numbers (`FiniteSpan::new` in `lattice.rs`; [D29](README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide), [Narrow surfaces](README.md#narrow-surfaces)):
+A narrow wing keeps its flow attached to a much larger angle than a wide one, because the vortices of its side edges feed fast air onto the upper face. The sheet's aspect ratio sets three numbers (`FiniteSpan::new` in `lattice/span.rs`; [D29](README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide), [Narrow surfaces](README.md#narrow-surfaces)):
 
 | $\mathit{AR}$ | ≤ 0.5 | 0.75 | 1.0 | 1.25 | 1.5 | 1.75 | 2.0 | > 2 |
 |---|---|---|---|---|---|---|---|---|
@@ -520,7 +520,7 @@ Measured thin plates have a least drag of 1.5 to 2 times the laminar value ([not
 
 A strip that crosses a joint has paper of two directions under it. The lattice handles this through the normals of its panels: a panel under the bent part gets the normal of the bent paper, so equation (12) asks for a different circulation there, and the load of the whole strip changes. This is how a bent-up trailing edge works as an elevator: it changes the lift of the wing ahead of it, not only its own.
 
-The air follows a gentle kink and separates from a sharp one. So each panel's normal is turned from the strip's normal toward the paper's normal by a reduced angle (`followed` in `lattice.rs`):
+The air follows a gentle kink and separates from a sharp one. So each panel's normal is turned from the strip's normal toward the paper's normal by a reduced angle (`followed` in `lattice/sheet.rs`):
 
 $$\vartheta_{eff} = \vartheta\,\left( 1 + \left( \frac{\vartheta_{kink}}{16^\circ} \right)^4 \right)^{-1/4} \tag{27}$$
 
@@ -534,7 +534,7 @@ The limit of 16° rests on data for airfoils with flaps, not for paper ([D22](RE
 
 **Assumptions and limits of this section.** The blend is a formula for a steady state: no delay of the stall under fast pitching, no hysteresis. The shift (25) is fitted to wide plates and scaled to narrow ones by an argument, not by a measurement. The side-edge vortex lift acts at mid-chord of each strip; on a real slender wing it acts further back, which is the largest known error in the model's centre of pressure ([D29](README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide)).
 
-**Code and tests.** `strip_load`, `attached_fraction` (`aero.rs`); `FiniteSpan::new`, `followed` (`lattice.rs`). Tests: the unit tests of `aero.rs` and `lattice.rs`; `tests/validation.rs` (`the_lift_of_a_wide_dart_reaches_five_sixths_of_the_water_tunnel`); `tests/trim.rs` (`a_bend_of_the_rear_edge_keeps_both_sides_alike_and_moves_the_trim`); `tests/handling.rs` (`a_plate_balances_only_with_weight_in_front`).
+**Code and tests.** `strip_load`, `attached_fraction` (`aero.rs`); `FiniteSpan::new` (`lattice/span.rs`), `followed` (`lattice/sheet.rs`). Tests: the unit tests of `aero.rs` and `lattice/mod.rs`; `tests/validation.rs` (`the_lift_of_a_wide_dart_reaches_five_sixths_of_the_water_tunnel`); `tests/trim.rs` (`a_bend_of_the_rear_edge_keeps_both_sides_alike_and_moves_the_trim`); `tests/handling.rs` (`a_plate_balances_only_with_weight_in_front`).
 
 ## 8. Rotation: damping, rotational lift, added mass, yaw and roll
 
@@ -1038,7 +1038,7 @@ Every number that the model does not derive from the geometry, in one place. "Ch
 | `JOINT_GAP` | 1/24 | – | reach of a joint as a share of $\sqrt{\text{area}}$ | choice |
 | `PLATE_COEFFICIENT_BASE`, `_SLOPE`, `_MAX` | 1.11, 0.02, 2.0 | – | $C_{90}$, formula (17) | ESDU 70015 through Ortiz et al., [note 06](../research/06-aerodynamic-data.md#drag-of-a-plate-across-the-flow-c_d90-corrected) |
 
-**The lattice** (`lattice.rs`)
+**The lattice** (`lattice/`)
 
 | Name in code | Value | Unit | Meaning | Source |
 |---|---|---|---|---|
@@ -1175,7 +1175,7 @@ All are choices. The speeds lean on [note 08](../research/08-planes-and-throws.m
 | the same, delta wing $\mathit{AR}$ 2 | 1.25 at 32° | 0.83 at 21° | a third low |
 | Best $L/D$ of plain plates, $\mathit{AR}$ 0.5, 1, 1.5, 2 | measured 2.8 to 3.6, 4.2 to 4.4, 5.4, 6.2 | 3.9, 4.7, 5.4, 5.9 | at or above the measurement |
 
-Sources of the measured values: [note 06](../research/06-aerodynamic-data.md#thin-flat-plates-and-low-aspect-ratio-wings-at-re-1e4-to-2e5); the rows are from [D13](README.md#d13-validation-before-tuning) and [D29](README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide). The lattice tests are unit tests in `lattice.rs` and `plain_wings` in `tests/derivatives.rs`.
+Sources of the measured values: [note 06](../research/06-aerodynamic-data.md#thin-flat-plates-and-low-aspect-ratio-wings-at-re-1e4-to-2e5); the rows are from [D13](README.md#d13-validation-before-tuning) and [D29](README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide). The lattice tests are unit tests in `lattice/mod.rs` and `plain_wings` in `tests/derivatives.rs`.
 
 ### Sideways derivatives
 

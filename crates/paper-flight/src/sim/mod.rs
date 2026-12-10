@@ -111,7 +111,7 @@ struct Bending {
     flexing: Flexing,
     air: Coupling,
     /// Since when each part of the structure has turned beyond
-    /// [`FOLD_LIMIT`](crate::flex::FOLD_LIMIT), and the strains.
+    /// [`FOLD_LIMIT`], and the strains.
     folding: FoldWatch,
     fold_up: Option<FoldUp>,
 }
@@ -244,7 +244,7 @@ impl Simulation {
     }
 
     /// The moments so far from which a part of a flexible or watched flight
-    /// had turned beyond [`FOLD_LIMIT`](crate::flex::FOLD_LIMIT): one record
+    /// had turned beyond [`FOLD_LIMIT`]: one record
     /// per stretch, as [`CheckedFlight::strains`] records them. Empty for a
     /// stiff flight.
     pub fn strains(&self) -> &[Strain] {

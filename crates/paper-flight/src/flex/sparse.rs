@@ -185,7 +185,7 @@ impl Skyline {
         self.solve_each(std::slice::from_ref(&b.to_vec())).swap_remove(0)
     }
 
-    /// [`Skyline::solve`] for each of `loads` at once. One pass over the
+    /// The solution of `K x = b` for each `b` of `loads` at once. One pass over the
     /// factor serves them all; each sees the operations of a solve of its
     /// own, in the same order.
     pub fn solve_each(&self, loads: &[Vec<DVec3>]) -> Vec<Vec<DVec3>> {

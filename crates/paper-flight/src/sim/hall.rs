@@ -86,7 +86,7 @@ pub(super) fn near_hall(hall: &Hall, after: &RigidState, reach: f64) -> bool {
 /// `after`, each a state with the corners of the plane in it, body frame,
 /// in the same order. Each corner is taken to move on a straight line within
 /// the step. Every corner lies inside the hall in `before`:
-/// [`Simulation::new`] checks the release, and a flight ends with the first
+/// [`Simulation::new`](super::Simulation::new) checks the release, and a flight ends with the first
 /// step that leaves the hall.
 pub(super) fn first_contact(
     hall: &Hall,
