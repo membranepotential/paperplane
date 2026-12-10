@@ -102,7 +102,7 @@ fn a_tuck_passes_the_roof_that_blocks_a_fold() {
     let roof = under_a_roof();
     let line = free(0.0, 0.12, 180.0);
     let flaps = FlapChoice::Only(vec![1]);
-    let fold = Step::Fold { line: line.clone(), direction: Direction::Valley, flaps: flaps.clone() };
+    let fold = Step::Fold { line, direction: Direction::Valley, flaps: flaps.clone() };
     assert!(matches!(fold_step(&roof, &fold), Err(FoldError::Blocked { by: 1, .. })));
 
     let tuck = Step::Tuck { line, direction: Direction::Valley, flaps };
