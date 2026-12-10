@@ -10,7 +10,8 @@ use std::collections::BTreeMap;
 
 use paper_geom::{ConvexPolygon, DVec2, LENGTH_EPS, Line2};
 
-use crate::split::{Bounds, FINEST_DETAIL};
+use crate::overlap::Bounds;
+use crate::split::FINEST_DETAIL;
 use crate::{Facet, Landmark, LandmarkKind, Packet, PaperPoint, SheetSize};
 
 /// What an edge of the crease pattern is.

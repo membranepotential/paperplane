@@ -16,9 +16,9 @@
 //! layers cross falls into about `k²` convex pieces, which made hundreds of
 //! panels per facet for packets with many layers.
 
-use paper_geom::{ConvexPolygon, Line2, Side};
+use paper_geom::{ConvexPolygon, Line2};
 
-use crate::split::Bounds;
+use crate::overlap::{Bounds, edge_lines, overlap};
 
 /// The place of a facet in the stack of the flat packet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,23 +130,6 @@ pub(crate) fn levels_of_parts(outlines: &[ConvexPolygon], whole: &[usize]) -> Ve
     facet_of.into_iter().map(|facet| levels[facet]).collect()
 }
 
-/// The lines of a polygon's edges. The inside is on the left of each.
-pub(crate) fn edge_lines(outline: &ConvexPolygon) -> Vec<Line2> {
-    outline.edges().filter_map(|(a, b)| Line2::through(a, b)).collect()
-}
-
-/// True if two convex polygons share some area. Each is given with the
-/// lines of its edges. Polygons that only touch do not overlap.
-///
-/// Two convex polygons lie apart exactly if an edge of one has the other
-/// polygon on its outer side.
-pub(crate) fn overlap(a: (&ConvexPolygon, &[Line2]), b: (&ConvexPolygon, &[Line2])) -> bool {
-    let apart = |(_, edges): (&ConvexPolygon, &[Line2]), (other, _): (&ConvexPolygon, &[Line2])| {
-        edges.iter().any(|edge| other.vertices().iter().all(|&corner| edge.side(corner) != Side::Left))
-    };
-    !apart(a, b) && !apart(b, a)
-}
-
 #[cfg(test)]
 mod tests {
     use paper_geom::DVec2;
@@ -211,14 +194,5 @@ mod tests {
         // As a facet of its own, the right part lies beside the pile, two
         // thicknesses lower: the step that a bend line must not make.
         assert_eq!(heights(&[0, 1, 2, 3]), [-1.0, 0.0, 1.0, 0.0]);
-    }
-
-    #[test]
-    fn touching_polygons_do_not_overlap() {
-        let lines = |polygon: &ConvexPolygon| edge_lines(polygon);
-        let (a, b, c) = (rect(0.0, 0.0, 0.1, 0.1), rect(0.1, 0.0, 0.1, 0.1), rect(0.05, 0.05, 0.1, 0.1));
-        assert!(!overlap((&a, &lines(&a)), (&b, &lines(&b))));
-        assert!(overlap((&a, &lines(&a)), (&c, &lines(&c))));
-        assert!(overlap((&c, &lines(&c)), (&b, &lines(&b))));
     }
 }

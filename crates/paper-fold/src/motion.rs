@@ -28,8 +28,8 @@ use std::collections::BTreeSet;
 
 use paper_geom::{ConvexPolygon, Line2, Side};
 
-use crate::split::{Bounds, Joined, components, for_touching, lies_on};
-use crate::stack::{edge_lines, overlap};
+use crate::overlap::{Bounds, edge_lines, for_touching, overlap};
+use crate::split::{Joined, components, lies_on};
 use crate::{Direction, Facet, FlapChoice, LineSpec, Mark, ReverseWay, Step};
 
 /// How a fold step moves its paper: the three kinds of step that move

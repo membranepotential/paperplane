@@ -23,7 +23,8 @@ use paper_geom::{Angle, ConvexPolygon, DVec2, DVec3, Isometry2, LENGTH_EPS, Line
 use crate::collide::{EDGE_MARGIN_IN_THICKNESSES, Sheet, find_collision};
 use crate::packet::StepRecord;
 use crate::packet::{check_blocked, constructed_line, require_few_facets};
-use crate::split::{Bounds, Cut, Part, cut_for, require_a_fold, settle, shared_edge};
+use crate::overlap::Bounds;
+use crate::split::{Cut, Part, cut_for, require_a_fold, settle, shared_edge};
 use crate::stack::{Level, levels_of_parts};
 use crate::{
     Direction, Facet, FoldError, Location, Mark, Orientation, Packet, Panel, PanelError, PlaneGeometry, Shape, Up,

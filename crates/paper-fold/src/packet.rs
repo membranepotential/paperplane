@@ -8,10 +8,10 @@ use crate::mirror::{CreasePiece, crease_of};
 use crate::motion::{Motion, NoSpineAt, Plan, halves};
 use crate::pile::{ThickestPlace, thickest_place};
 use crate::split::{
-    Bounds, Cut, FINEST_DETAIL, Joined, Part, cut, cut_all, cut_for, flap_groups, flaps_of, joined_pairs, lies_on,
+    Cut, FINEST_DETAIL, Joined, Part, cut, cut_all, cut_for, flap_groups, flaps_of, joined_pairs, lies_on,
     numbering_line, require_a_fold, require_paper_on_both_sides, settle,
 };
-use crate::stack::{edge_lines, overlap};
+use crate::overlap::{Bounds, edge_lines, overlap};
 use crate::{
     Direction, FoldProgram, LineSpec, Location, Mark, Paper, PaperError, PaperPoint, PaperSide, PlaneGeometry,
     ShapeError, Step, shape,

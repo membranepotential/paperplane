@@ -8,6 +8,7 @@ mod geometry;
 mod layers;
 mod mirror;
 mod motion;
+mod overlap;
 mod packet;
 mod paper;
 mod pile;

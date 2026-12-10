@@ -22,7 +22,7 @@ use super::layering::layer_order_fault;
 use super::{flat_foldability_violation, torn_crease};
 use crate::Facet;
 use crate::motion::Motion;
-use crate::split::Bounds;
+use crate::overlap::Bounds;
 use crate::{
     Bend, CreaseKind, Direction, FlapChoice, FoldProgram, HingeAngle, LandmarkKind, LineSpec, MirrorLine, NoPartner,
     Orientation, Packet, PairError, Panel, Paper, PaperPoint, PlaneGeometry, Preset, ReverseWay, Shape, ShapeError,

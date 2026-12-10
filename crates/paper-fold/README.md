@@ -31,6 +31,7 @@ Each stage returns a valid value or an error that says why not. No function pani
 | `layers` | The rule that a tuck or reverse fold puts no paper through paper (`PassesThrough`) |
 | `shape` | `shape`: opens folds and bends, places every facet in space, `ShapeError` |
 | `stack` | The height of each facet in the pile of layers |
+| `overlap` | Which polygons touch or share area: bounding rectangles, the sweep over them, the exact test for two convex polygons |
 | `pile` | `Packet::thickest_place`, `ThickestPlace`: the most layers that lie on each other at one place |
 | `probe` | `probe::calls()`: how often the questions of the fold screen were asked, for a test that a frame at rest asks none |
 | `collide` | The check that no paper passes through other paper |

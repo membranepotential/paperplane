@@ -699,7 +699,7 @@ Figure 8 shows the eight steps of the dart, and the table below gives the number
 
 The line of steps 3 and 4 runs from the nose to the side of the sheet at $y = 43.51$ mm, at 22.5° to the centre line. The line of steps 6 and 7 runs through the nose at 11.25° to the centre fold. The folded dart has 16 facets, and at its thickest place, (111.96, 227) mm on the packet, all 16 lie on each other: 1.6 mm of paper.
 
-Code: `preview_step`, `fold_step`, `move_parts`, `check_tear`, `check_blocked`, `check_thickness` in [`packet.rs`](../../crates/paper-fold/src/packet.rs); `cut`, `flap_groups`, `choose`, `settle`, `joined_pairs` in [`split.rs`](../../crates/paper-fold/src/split.rs); `overlap` in [`stack.rs`](../../crates/paper-fold/src/stack.rs).
+Code: `preview_step`, `fold_step`, `move_parts`, `check_tear`, `check_blocked`, `check_thickness` in [`packet.rs`](../../crates/paper-fold/src/packet.rs); `cut`, `flap_groups`, `choose`, `settle`, `joined_pairs` in [`split.rs`](../../crates/paper-fold/src/split.rs); `overlap` in [`overlap.rs`](../../crates/paper-fold/src/overlap.rs).
 Tests: [`tests/folding.rs`](../../crates/paper-fold/tests/folding.rs) has one test per rule and per construction; the corpus has 11 programs that a fold must refuse with a given error at a given step ([section 14](#14-presets-and-the-corpus)).
 
 ## 8. What stays true after every step

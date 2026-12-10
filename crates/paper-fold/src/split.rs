@@ -6,68 +6,8 @@ use std::collections::BTreeSet;
 use paper_geom::{ConvexPolygon, DVec2, LENGTH_EPS, Line2, Side, Split};
 
 use crate::crease_pattern::{GuideLine, split_by_guides};
+use crate::overlap::{Bounds, for_touching};
 use crate::{Facet, Flap, FlapChoice, FoldError, Location, Mark};
-
-/// The smallest rectangle along the coordinate axes that holds a polygon.
-/// Two polygons whose rectangles lie apart share neither area nor an edge,
-/// which saves the exact test for most pairs of facets.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Bounds {
-    min: DVec2,
-    max: DVec2,
-}
-
-impl Bounds {
-    pub fn of(polygon: &ConvexPolygon) -> Self {
-        Bounds::around(polygon.vertices().iter().copied())
-    }
-
-    /// The smallest rectangle that holds all the points.
-    pub fn around(points: impl IntoIterator<Item = DVec2>) -> Self {
-        let none = (DVec2::INFINITY, DVec2::NEG_INFINITY);
-        let (min, max) = points.into_iter().fold(none, |(lo, hi), point| (lo.min(point), hi.max(point)));
-        Bounds { min, max }
-    }
-
-    /// True if the rectangles overlap or touch.
-    pub fn touches(&self, other: &Bounds) -> bool {
-        (self.min - other.max).max_element() <= LENGTH_EPS && (other.min - self.max).max_element() <= LENGTH_EPS
-    }
-
-    /// True if the rectangles share some area.
-    pub fn overlaps(&self, other: &Bounds) -> bool {
-        (self.min - other.max).max_element() < -LENGTH_EPS && (other.min - self.max).max_element() < -LENGTH_EPS
-    }
-}
-
-/// Calls `found` with the positions of every two rectangles that touch or
-/// overlap, the lower position first.
-///
-/// The rectangles are sorted along one axis and each is compared only with
-/// those that begin before it ends. Facets on the sheet lie side by side, so
-/// the cost grows about in step with their number, not with its square.
-/// Rectangles that all lie on each other, as the layers of a pile do on the
-/// packet, are still compared each with each.
-pub(crate) fn for_touching(bounds: &[Bounds], mut found: impl FnMut(usize, usize)) {
-    // Sweep along the axis on which the rectangles are short compared with
-    // the whole: long strips side by side all overlap along their length.
-    let all = Bounds::around(bounds.iter().flat_map(|b| [b.min, b.max]));
-    let lengths: DVec2 = bounds.iter().map(|b| b.max - b.min).sum();
-    let share = lengths / (all.max - all.min).max(DVec2::splat(LENGTH_EPS));
-    let along = |point: DVec2| if share.x <= share.y { point.x } else { point.y };
-    let mut order: Vec<usize> = (0..bounds.len()).collect();
-    order.sort_by(|&a, &b| along(bounds[a].min).total_cmp(&along(bounds[b].min)));
-    for (at, &first) in order.iter().enumerate() {
-        for &second in &order[at + 1..] {
-            if along(bounds[second].min) - along(bounds[first].max) > LENGTH_EPS {
-                break;
-            }
-            if bounds[first].touches(&bounds[second]) {
-                found(first.min(second), first.max(second));
-            }
-        }
-    }
-}
 
 /// Two facets that share an edge on the sheet.
 #[derive(Debug, Clone, Copy)]
