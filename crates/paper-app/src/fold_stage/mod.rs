@@ -124,6 +124,31 @@ impl Progress {
     }
 }
 
+/// The name of a move as the list "What the line does" shows it, such as
+/// "Inside reverse fold": the session log's summary names moves by it.
+pub fn move_name(how: crate::journal::event::MoveName) -> &'static str {
+    use crate::journal::event::MoveName;
+    text::move_name(match how {
+        MoveName::Fold => Move::Fold,
+        MoveName::Tuck => Move::Tuck,
+        MoveName::InsideReverse => Move::Reverse(paper_fold::ReverseWay::Inside),
+        MoveName::OutsideReverse => Move::Reverse(paper_fold::ReverseWay::Outside),
+    })
+}
+
+/// One row of the step list, as the player reads it: see
+/// [`FoldState::list_rows`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListRow {
+    /// The number the list shows, from 1; 0 is the unfolded sheet.
+    pub number: usize,
+    /// The positions of its steps in the program: one, or two for a fold
+    /// and its mirror image.
+    pub steps: std::ops::Range<usize>,
+    /// The name the list shows, such as "Valley folds, both sides".
+    pub name: &'static str,
+}
+
 /// The tabs of the pull-up sheet on a phone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FoldTab {
@@ -418,6 +443,28 @@ impl FoldState {
     /// plus one. It belongs to the plane the screen showed last.
     pub fn row_of_step(&self, step: usize) -> usize {
         steps::entry_of(&self.insight.entries, step).unwrap_or(step) + 1
+    }
+
+    /// The side the step list names the folds from: the side the paper is
+    /// turned to in the Fold step (`flat`), from above in the Shape step.
+    fn list_side(&self, flat: bool) -> ViewFrom {
+        if flat { self.side } else { ViewFrom::Above }
+    }
+
+    /// The rows of the step list of `plane` as the player reads them in
+    /// the Fold step (`flat`) or the Shape step: numbered from 1 and named
+    /// as the list names them. Worked out afresh, so it is true at once
+    /// after a frame that changed the steps, where [`FoldState::row_of_step`]
+    /// is a frame behind. The session journal names steps by these rows.
+    pub fn list_rows(&self, plane: &Plane, flat: bool) -> Vec<ListRow> {
+        let side = self.list_side(flat);
+        let rows = steps::rows(plane).into_iter().enumerate();
+        rows.map(|(index, entry)| ListRow {
+            number: index + 1,
+            steps: entry.steps,
+            name: text::entry(entry.what, side),
+        })
+        .collect()
     }
 
     /// The gallery opened another plane: the walk through the steps starts
