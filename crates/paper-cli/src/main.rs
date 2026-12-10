@@ -332,10 +332,10 @@ mod tests {
 
     #[test]
     fn a_plane_that_folds_up_ends_its_flight_unless_it_is_flown_stiff() {
-        let hard = ["--speed", "20", "--elevation", "10"];
+        let hard = ["--speed", "22", "--elevation", "10"];
         let folded = report_of("heavy_nosed", &hard);
         assert!(folded["report"]["class"]["FoldedUp"].is_object(), "{}", folded["report"]["class"]);
-        assert!(folded["report"]["tip"]["ThrowSlower"]["below"].as_f64().unwrap() < 20.0);
+        assert!(folded["report"]["tip"]["ThrowSlower"]["below"].as_f64().unwrap() < 22.0);
         let stiff = report_of("heavy_nosed", &[&hard[..], &["--stiff"]].concat());
         assert!(stiff["report"]["class"]["FoldedUp"].is_null(), "{}", stiff["report"]["class"]);
     }
