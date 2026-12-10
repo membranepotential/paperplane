@@ -50,7 +50,7 @@ Back to the [docs index](../README.md).
 
 **Rejected.** Two more tools beside "Point to point" and the others: a tuck is no way to choose a line. Two more kinds beside Valley, Mountain and Crease: the kind is set before the line is drawn, and whether a tuck works depends on the line. Hiding the moves that do not work: the player would not learn that they exist, or why they are not offered here.
 
-**Limits.** The list asks the engine five times (one answer per move, plus the line itself), the first time a line waits; the answers are kept while the line, the kind and "Mirror" stay. The move list is built in `fold_stage/move_list.rs` from kit parts; its entry with a second line of small text is a candidate for the kit.
+**Limits.** The list asks the engine five times (one answer per move, plus the line itself), the first time a line waits; the answers are kept while the line, the kind and "Mirror" stay. On the Zip Dart, with "Mirror" on, the line and its moves take 0.2 ms at its reverse folds, 1.5 ms at its tucks and 5.4 ms at its wings (16 facets), in a release build on a desktop (`propose::tests::the_list_of_moves_is_fast`). A phone in the browser is several times slower, so about one frame once per new line, and nothing while the line rests. The move list is built in `fold_stage/move_list.rs` from kit parts; its entry with a second line of small text is a candidate for the kit.
 
 ## D57: Paper that goes under paper is previewed as a dashed outline, without ghost
 

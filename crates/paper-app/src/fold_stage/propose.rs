@@ -752,16 +752,25 @@ mod tests {
 
     /// What the list of moves costs the first time a line waits: the line
     /// itself and each move, with "Mirror" on, on the Zip Dart before its
-    /// reverse folds and before its tucks. Run it in a release build:
+    /// reverse folds, its tucks, its fold in half and its wings, along the
+    /// landmarks nearest to the lines of those steps. Run it in a release
+    /// build:
     /// `cargo test -p paper-app --release --lib propose::tests::the_list_of_moves_is_fast -- --ignored --nocapture`.
     #[test]
     #[ignore = "a timing, meaningful only in a release build"]
     fn the_list_of_moves_is_fast() {
         let program = paper_fold::parse_program(include_str!("../../../paper-fold/tests/corpus/zip_dart.ron"))
             .expect("the corpus reads");
+        let anchor = |picks: &Picks, packet: &Packet, on_sheet: DVec2| {
+            let place = packet.locate(PaperPoint(on_sheet)).expect("on the sheet");
+            let distance = |anchor: &&Anchor| anchor.on_packet.distance(place);
+            *picks.anchors().iter().min_by(|a, b| distance(a).total_cmp(&distance(b))).expect("landmarks")
+        };
         for (at, from, to) in [
             (3, DVec2::new(0.0, 0.087), DVec2::new(0.105, 0.192)),
             (7, DVec2::new(0.1575, 0.087), DVec2::new(0.1575, 0.0)),
+            (9, DVec2::new(0.105, 0.0), DVec2::new(0.105, 0.192)),
+            (10, DVec2::new(0.105, 0.192), DVec2::new(0.13125, 0.0)),
         ] {
             let packet = program.steps[..at]
                 .iter()
