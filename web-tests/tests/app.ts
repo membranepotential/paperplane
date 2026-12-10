@@ -90,7 +90,8 @@ export async function open(page: Page): Promise<string[]> {
   // open a device: OperationError: Not enough memory left".
   const refusal = await page.waitForFunction(
     () => {
-      if ((window as unknown as { paperplane: AppState }).paperplane.ready) return "";
+      // The answer must be truthy for Playwright to stop waiting.
+      if ((window as unknown as { paperplane: AppState }).paperplane.ready) return "ready";
       const status = document.getElementById("status");
       const text = status && !status.hidden ? (status.textContent ?? "") : "";
       return text !== "" && !text.startsWith("Loading") ? text : false;
@@ -99,7 +100,7 @@ export async function open(page: Page): Promise<string[]> {
     { timeout: 0 },
   );
   const said = await refusal.jsonValue();
-  if (said !== "") throw new Error(`the program did not start. The page says: ${said}`);
+  if (said !== "ready") throw new Error(`the program did not start. The page says: ${said}`);
   await expect(page.locator("#status")).toBeHidden();
   return problems;
 }

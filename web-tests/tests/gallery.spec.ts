@@ -24,7 +24,8 @@ test("the gallery's cards and a plane's page show pictures of the planes", async
   const problems = await open(page);
   await settle(page);
   const { controls } = await state(page);
-  for (const name of ["plane-classic_dart", "plane-the_basic"]) {
+  // The two darts: in the first rows of the grid in every layout.
+  for (const name of ["plane-classic_dart", "plane-heavy_nosed"]) {
     const card = controls[name];
     expect(card, `${name} is on screen`).toBeTruthy();
     const shown = await pixels(page, cardPicture(card));
