@@ -1,7 +1,7 @@
 //! Bends: turns along new lines that were never pressed flat (D9). The
 //! flat packet is cut along every bend line before any fold is opened.
 
-use paper_geom::{ConvexPolygon, Line2};
+use paper_geom::ConvexPolygon;
 
 use super::ShapeError;
 use super::joint::{Turn, nested_either_way, roots};
@@ -36,7 +36,7 @@ impl BendCut {
         let now = at_the_line.and_then(|origin| lay.origins.iter().position(|&o| o == origin).map(|at| (origin, at)));
         let Some((origin, at)) = now else { return BendCut { turn: self.turn, members } };
         let moved = cut[origin].placement.inverse().then(&lay.facets[at].placement);
-        let line = Line2::new(moved.apply(self.turn.line.point()), moved.apply_dir(self.turn.line.dir()));
+        let line = self.turn.line.transformed(&moved);
         let turn = Turn {
             line: line.unwrap_or(self.turn.line),
             left: self.turn.left != moved.is_mirrored(),

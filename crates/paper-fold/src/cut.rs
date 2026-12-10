@@ -39,7 +39,7 @@ pub(crate) fn cut(facets: &[Facet], line: &Line2) -> Vec<Piece> {
         // The line in paper coordinates. A rigid motion keeps a direction a
         // direction, so this fails only for a line too far away to compute
         // with; such a line does not cut the facet.
-        let parts: Vec<ConvexPolygon> = match Line2::new(to_paper.apply(line.point()), to_paper.apply_dir(line.dir())) {
+        let parts: Vec<ConvexPolygon> = match line.transformed(&to_paper) {
             Some(paper_line) => {
                 let Split { left, right } = facet.outline.split(&paper_line);
                 left.into_iter().chain(right).collect()

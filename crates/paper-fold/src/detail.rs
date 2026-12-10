@@ -296,7 +296,7 @@ pub(crate) fn require_wide_parts(
             return Err(Fault { at: Location { facet: origin, on_sheet }, guide: None });
         }
         let to_paper = facet.placement.inverse();
-        let Some(paper_line) = Line2::new(to_paper.apply(line.point()), to_paper.apply_dir(line.dir())) else {
+        let Some(paper_line) = line.transformed(&to_paper) else {
             continue;
         };
         for face in crossed_faces(facet, guides, line) {
@@ -350,7 +350,7 @@ impl Fault {
         // line does, so that the same side of it moves.
         let along_guide = guides.iter().filter(|guide| guide.step == step).find_map(|guide| {
             let beside = guide.line.signed_distance(at.on_sheet.middle()).abs() < FINEST_DETAIL;
-            let line = Line2::new(placement.apply(guide.line.point()), placement.apply_dir(guide.line.dir()))?;
+            let line = guide.line.transformed(placement)?;
             let line = if line.dir().dot(constructed.dir()) < 0.0 { line.reversed() } else { line };
             beside.then_some(line)
         });
