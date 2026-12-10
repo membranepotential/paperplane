@@ -9,6 +9,7 @@ use paper_geom::{ConvexPolygon, DVec2, DVec3, LENGTH_EPS, Line2};
 
 use super::flat::{distance_outside, paper_edge, sides};
 use super::stacking::{CreaseMatch, PanelStacking};
+use super::vertex::CREVICE_ROOM;
 
 /// A fold opened less than this, in radians, is no fold: the two panels are
 /// pieces of one flat layer, cut where the layers below them change.
@@ -26,11 +27,6 @@ const CREVICE_REACH: f64 = 0.045;
 ///
 /// [`Shown::band`]: super::shown::Shown::band
 pub(super) const CREVICE_SIDE_FADE: f64 = 0.002;
-
-/// The folds a face's vertices can name for the shade inside them: the
-/// width of a `vec4`. Of more folds a face keeps those whose shade shows
-/// (see [`CreviceSlots::choose`]).
-pub(super) const CREVICE_ROOM: usize = 4;
 
 /// A fold closed this far (see [`FoldShading::crevice_depth`]) is pressed
 /// flat: within [`FLAT_ANGLE`] of lying on the face. Its shade lies under its
@@ -153,17 +149,6 @@ pub(super) fn closing_folds(
         .collect()
 }
 
-/// The shade inside folds at one point of a face, as a vertex holds it:
-/// [`PaperVertex::crevice_distance`] and [`FoldShading::crevice_depth`].
-///
-/// [`PaperVertex::crevice_distance`]: super::vertex::PaperVertex::crevice_distance
-/// [`FoldShading::crevice_depth`]: super::vertex::FoldShading::crevice_depth
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub(super) struct Crevice {
-    pub(super) distance: [f64; CREVICE_ROOM],
-    pub(super) depth: [f64; CREVICE_ROOM],
-}
-
 /// Which of its panel's [`ClosingFold`]s each of the [`CREVICE_ROOM`] slots
 /// of one face shows, by their index among the panel's folds. A slot is
 /// given to a fold, not to how far it is closed, so while the fold turns its
@@ -192,12 +177,12 @@ impl CreviceSlots {
         CreviceSlots(slots)
     }
 
-    /// [`Crevice::distance`] at the point `paper` of the face.
+    /// [`Crevice::distance`](super::vertex::Crevice::distance) at the point `paper` of the face.
     pub(super) fn distances(&self, folds: &[ClosingFold], paper: DVec2) -> [f64; CREVICE_ROOM] {
         self.0.map(|slot| slot.map_or(0.0, |k| folds[k].distance(paper)))
     }
 
-    /// [`Crevice::depth`] on the face on `side`, whose edges bend by `bends`.
+    /// [`Crevice::depth`](super::vertex::Crevice::depth) on the face on `side`, whose edges bend by `bends`.
     pub(super) fn depths(&self, folds: &[ClosingFold], bends: &[EdgeBend], side: f64) -> [f64; CREVICE_ROOM] {
         self.0.map(|slot| slot.map_or(0.0, |k| ClosingFold::depth(&bends[folds[k].edge], side)))
     }

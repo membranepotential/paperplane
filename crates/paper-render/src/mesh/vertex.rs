@@ -8,7 +8,10 @@ use bytemuck::{Pod, Zeroable};
 use paper_fold::PaperSide;
 use paper_geom::{DVec2, DVec3};
 
-use super::crevice::{CREVICE_ROOM, Crevice};
+/// The folds a face's vertices can name for the shade inside them: the
+/// width of a `vec4`. Of more folds a face keeps those whose shade shows
+/// (see [`CreviceSlots::choose`](super::crevice::CreviceSlots::choose)).
+pub(super) const CREVICE_ROOM: usize = 4;
 
 /// What part of the paper a vertex belongs to. The shader tints by it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,6 +126,14 @@ impl FoldShading {
 /// A rigid motion as the vertex shader reads it: the three rows of the
 /// matrix that turns and moves a point.
 pub(crate) type MotionRows = [[f32; 4]; 3];
+
+/// The shade inside folds at one point of a face, as a vertex holds it:
+/// [`PaperVertex::crevice_distance`] and [`FoldShading::crevice_depth`].
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(super) struct Crevice {
+    pub(super) distance: [f64; CREVICE_ROOM],
+    pub(super) depth: [f64; CREVICE_ROOM],
+}
 
 /// A vertex before it is narrowed to `f32`.
 #[derive(Debug, Clone, Copy)]

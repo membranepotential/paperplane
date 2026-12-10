@@ -5,10 +5,10 @@
 use paper_fold::{EdgeKind, Panel, PaperSide};
 use paper_geom::{DVec2, DVec3};
 
-use super::crevice::{Crevice, outward};
+use super::crevice::outward;
 use super::shown::Shown;
 use super::stacking::CreaseMatch;
-use super::vertex::{Corner, Surface};
+use super::vertex::{Corner, Crevice, Surface};
 
 /// Segments of the half-round cap on a crease edge without a partner panel.
 const CAP_SEGMENTS: usize = 4;
