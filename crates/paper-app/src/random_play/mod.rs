@@ -5,9 +5,11 @@
 //! - [`actions`] draws the next action from a seed and the last frame.
 //! - [`checks`] says what is wrong after a frame or an action.
 //! - [`shrink`] cuts a failing list of actions down.
+//! - [`known`] lists the defects found and not fixed yet, each with its
+//!   regression test.
 //! - This module runs actions against [`Headless`], one frame at a time,
-//!   and holds the tests: a standing run over a few seeds, the hunt over
-//!   many (ignored), and one regression test per defect found.
+//!   and holds the standing run over a few seeds and the hunt over many
+//!   (ignored).
 //!
 //! A failure prints the seed, the check, and the short list of actions as
 //! Rust code to paste into a regression test. Defects that are known and
@@ -18,7 +20,7 @@
 //!
 //! ```text
 //! PAPERPLANE_RANDOM_SEEDS=0..500 PAPERPLANE_RANDOM_LENGTH=200 PAPERPLANE_RANDOM_THREADS=6 \
-//!     cargo test -p paper-app --release --lib random_play -- --ignored --nocapture
+//!     cargo test -p paper-app --release --lib random_play::hunt -- --ignored --nocapture
 //! ```
 
 mod actions;
