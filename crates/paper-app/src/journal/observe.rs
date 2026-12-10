@@ -22,8 +22,8 @@ use super::{Journal, Noted};
 use crate::core::{Core, FrameInput};
 use crate::fold_stage::ListRow;
 use crate::state::{FoldView, Stage};
-use crate::throw_stage::Told;
 use crate::throw_stage::settings::ThrowMode;
+use crate::throw_stage::{Told, ToldPhase};
 
 /// Seconds the fold program must stay unchanged, with no button, finger or
 /// key down, before its state is kept: a fold made and corrected at once
@@ -236,8 +236,8 @@ impl Observer {
         self.throws(journal, core, before.told.as_ref(), now.told.as_ref());
     }
 
-    /// A throw leaves the hand when the phase becomes "flying", and lands
-    /// when it becomes "landed"; a series starts and ends.
+    /// A throw leaves the hand when the phase becomes `Flying`, and lands
+    /// when it becomes `Landed`; a series starts and ends.
     fn throws(&mut self, journal: &Journal, core: &Core, before: Option<&Told>, now: Option<&Told>) {
         let phase = |told: Option<&Told>| told.map(|told| told.phase);
         let (was, is) = (phase(before), phase(now));
@@ -257,7 +257,7 @@ impl Observer {
         }
         let settings = || ThrowSettings::from(&app.throw.settings().params());
         match is {
-            Some("flying") => {
+            Some(ToldPhase::Flying) => {
                 let how = match app.throw.mode {
                     ThrowMode::AimAndHold => ThrowHow::AimAndHold,
                     ThrowMode::Exact => ThrowHow::Exact,
@@ -268,13 +268,13 @@ impl Observer {
                 let thrown = journal.thrown(how, &params, paper, release, app.plane.program());
                 self.throw = Some(thrown);
             }
-            Some("landed") => {
+            Some(ToldPhase::Landed) => {
                 if let (Some(throw), Some(flight)) = (self.throw.take(), now.and_then(|told| told.flight.as_ref())) {
                     journal.landed(throw, Landing::from(flight));
                 }
             }
-            Some("series") => journal.emit(Event::SeriesStarted { settings: settings() }),
-            Some("series-done") => {
+            Some(ToldPhase::Series) => journal.emit(Event::SeriesStarted { settings: settings() }),
+            Some(ToldPhase::SeriesDone) => {
                 journal.emit(Event::SeriesEnded { throws: now.and_then(|told| told.series).unwrap_or(0) });
             }
             _ => {}

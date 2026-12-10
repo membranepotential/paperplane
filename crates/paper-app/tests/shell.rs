@@ -13,6 +13,7 @@ use paper_app::headless::{Headless, ScriptError};
 use paper_app::pictures::Slot;
 use paper_app::plane::Origin;
 use paper_app::state::{App, Stage, Step};
+use paper_app::throw_stage::ToldPhase;
 use paper_app::throw_stage::flight::{Builds, builds};
 use paper_app::ui::layout::{Form, Panels, Pull};
 use paper_fold::Preset;
@@ -1171,7 +1172,7 @@ fn nothing_behind_the_replace_question_takes_input_in_its_first_frame() {
         Stage::Throw(stage) => stage.told().map(|told| told.phase),
         _ => None,
     };
-    assert_ne!(phase(&app), Some("aiming"), "Space throws in the Throw step");
+    assert_ne!(phase(&app), Some(ToldPhase::Aiming), "Space throws in the Throw step");
     open_gallery(&mut app);
     assert!(!app.is_visible("replace-plane-confirm"), "no old question in the gallery");
 }
@@ -1241,7 +1242,7 @@ fn every_screen_draws_in_a_tiny_window() {
         Stage::Throw(stage) => stage.told().map(|told| told.phase),
         _ => None,
     };
-    assert_eq!(phase, Some("landed"), "the result card shows");
+    assert_eq!(phase, Some(ToldPhase::Landed), "the result card shows");
     through_tiny_sizes(&mut app, "the Throw step with the result card");
 
     let own = Origin::from_id("the_basic").expect("a plane of the gallery").program();
@@ -1356,7 +1357,7 @@ fn a_first_time_player_goes_through_the_program() {
                     Stage::Throw(stage) => stage.told().map(|told| told.phase),
                     _ => None,
                 };
-                if told != Some("aiming") {
+                if told != Some(ToldPhase::Aiming) {
                     println!("{device} | a press on the hall after throw {throw} leaves the screen at {told:?}");
                 }
             }

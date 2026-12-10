@@ -351,7 +351,7 @@ fn throw_told(core: &Core) -> JsValue {
     let crate::state::Stage::Throw(stage) = core.app().stage() else { return JsValue::NULL };
     let Some(told) = stage.told() else { return JsValue::NULL };
     let entry = Object::new();
-    set(&entry, "phase", told.phase.into());
+    set(&entry, "phase", told.phase.name().into());
     let flight = told.flight.map_or(JsValue::NULL, |flight| {
         let entry = Object::new();
         set(&entry, "distance", flight.distance.into());

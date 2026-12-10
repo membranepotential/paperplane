@@ -299,11 +299,11 @@ impl ThrowStage {
         let session = self.session.as_ref().ok()?;
         let of = |flown: &Flown| (ToldFlight::of(flown), flown.thrown.params());
         let (phase, flight, series) = match &session.phase {
-            Phase::Aiming(Aiming { hand: Hand::Charging(_), .. }) => ("charging", None, None),
-            Phase::Aiming(_) => ("aiming", None, None),
+            Phase::Aiming(Aiming { hand: Hand::Charging(_), .. }) => (ToldPhase::Charging, None, None),
+            Phase::Aiming(_) => (ToldPhase::Aiming, None, None),
             Phase::Flying(flying) => {
                 return Some(Told {
-                    phase: "flying",
+                    phase: ToldPhase::Flying,
                     flight: None,
                     thrown: Some(flying.flight.thrown().params()),
                     paper: Some(flying.flight.paper()),
@@ -312,10 +312,10 @@ impl ThrowStage {
                     series_throws: Vec::new(),
                 });
             }
-            Phase::Landed(landed) => ("landed", Some(of(&landed.flown)), None),
-            Phase::Replay(replay) => ("replay", Some(of(&replay.landed.flown)), None),
-            Phase::Series(series) => ("series", None, Some((&series.done, series.paper))),
-            Phase::SeriesDone(done) => ("series-done", None, Some((&done.throws, done.paper))),
+            Phase::Landed(landed) => (ToldPhase::Landed, Some(of(&landed.flown)), None),
+            Phase::Replay(replay) => (ToldPhase::Replay, Some(of(&replay.landed.flown)), None),
+            Phase::Series(series) => (ToldPhase::Series, None, Some((&series.done, series.paper))),
+            Phase::SeriesDone(done) => (ToldPhase::SeriesDone, None, Some((&done.throws, done.paper))),
         };
         let paper = flight.as_ref().map(|(flight, _)| flight.paper()).or(series.map(|(_, paper)| paper));
         let (flight, thrown) = flight.unzip();
@@ -330,9 +330,7 @@ impl ThrowStage {
 /// See [`ThrowStage::told`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Told {
-    /// `aiming`, `charging`, `flying`, `landed`, `replay`, `series` or
-    /// `series-done`.
-    pub phase: &'static str,
+    pub phase: ToldPhase,
     /// The flight that the result card or the replay is about.
     pub flight: Option<ToldFlight>,
     /// The values really thrown, with the error of the arm: of the flight
@@ -349,6 +347,36 @@ pub struct Told {
     pub series: Option<usize>,
     /// Those throws, each as thrown and as it ended.
     pub series_throws: Vec<(paper_flight::ThrowParams, ToldFlight)>,
+}
+
+/// What the stage is doing, as [`Phase`] says it without its data: the
+/// plane in the hand (open or charging), in the air, landed, replayed, or a
+/// series under way or done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToldPhase {
+    Aiming,
+    Charging,
+    Flying,
+    Landed,
+    Replay,
+    Series,
+    SeriesDone,
+}
+
+impl ToldPhase {
+    /// The name the browser's test interface publishes, such as
+    /// `"series-done"`.
+    pub fn name(self) -> &'static str {
+        match self {
+            ToldPhase::Aiming => "aiming",
+            ToldPhase::Charging => "charging",
+            ToldPhase::Flying => "flying",
+            ToldPhase::Landed => "landed",
+            ToldPhase::Replay => "replay",
+            ToldPhase::Series => "series",
+            ToldPhase::SeriesDone => "series-done",
+        }
+    }
 }
 
 /// A landed flight as the result card tells it.

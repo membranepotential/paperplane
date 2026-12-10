@@ -12,6 +12,7 @@ use crate::fold_stage::text as fold_text;
 use crate::headless::Headless;
 use crate::plane::{FlightReady, Plane, Start};
 use crate::state::Stage;
+use crate::throw_stage::ToldPhase;
 use crate::throw_stage::text as throw_text;
 use crate::ui::dump::ShownText;
 use crate::ui::layout::{Layout, Panels};
@@ -96,7 +97,7 @@ impl Finding {
 #[derive(Debug, Clone, Default)]
 pub struct Watch {
     /// The phase of the throw screen in the last frame, while it is open.
-    pub(super) phase: Option<&'static str>,
+    pub(super) phase: Option<ToldPhase>,
     /// How many throws of the series the last frame told.
     series: usize,
     /// The plane whose throws the record holds, and how many of them
@@ -402,15 +403,15 @@ fn same_plane(a: &FlightReady, b: &FlightReady) -> bool {
 /// throw by the button may start from any phase; a landing comes only from
 /// a flight or a replay; a replay only from a landing; the end of a series
 /// only from the series.
-pub fn may_follow(from: &str, to: &str) -> bool {
+pub fn may_follow(from: ToldPhase, to: ToldPhase) -> bool {
+    use ToldPhase::*;
     from == to
         || match to {
-            "aiming" | "flying" | "series" => true,
-            "charging" => matches!(from, "aiming" | "landed" | "series-done"),
-            "landed" => matches!(from, "flying" | "replay"),
-            "replay" => from == "landed",
-            "series-done" => from == "series",
-            _ => false,
+            Aiming | Flying | Series => true,
+            Charging => matches!(from, Aiming | Landed | SeriesDone),
+            Landed => matches!(from, Flying | Replay),
+            Replay => from == Landed,
+            SeriesDone => from == Series,
         }
 }
 
@@ -427,7 +428,7 @@ fn throw_watch(app: &Headless, watch: &mut Watch) -> Vec<Finding> {
     if let Some(from) = watch.phase
         && !may_follow(from, told.phase)
     {
-        found.push(Finding::new(Check::ThrowPhaseJumps, format!("{from} → {}", told.phase)));
+        found.push(Finding::new(Check::ThrowPhaseJumps, format!("{} → {}", from.name(), told.phase.name())));
     }
 
     // The record of this plane.
@@ -436,9 +437,9 @@ fn throw_watch(app: &Headless, watch: &mut Watch) -> Vec<Finding> {
     if !kept {
         watch.record = Some((plane.clone(), 0));
     }
-    let landed = usize::from(watch.phase == Some("flying") && told.phase == "landed");
+    let landed = usize::from(watch.phase == Some(ToldPhase::Flying) && told.phase == ToldPhase::Landed);
     let series = told.series.unwrap_or(0);
-    let added = series.saturating_sub(if watch.phase.is_some_and(|phase| phase.starts_with("series")) {
+    let added = series.saturating_sub(if matches!(watch.phase, Some(ToldPhase::Series | ToldPhase::SeriesDone)) {
         watch.series
     } else {
         0
@@ -446,7 +447,7 @@ fn throw_watch(app: &Headless, watch: &mut Watch) -> Vec<Finding> {
     if let Some((_, count)) = &mut watch.record {
         *count += landed + added;
     }
-    let arrived = watch.phase != Some(told.phase) && matches!(told.phase, "landed" | "series-done");
+    let arrived = watch.phase != Some(told.phase) && matches!(told.phase, ToldPhase::Landed | ToldPhase::SeriesDone);
     if arrived && let Some((_, count)) = &watch.record {
         let expected = (*count).min(RECORD_SIZE);
         let held = record_length(app);
@@ -457,7 +458,7 @@ fn throw_watch(app: &Headless, watch: &mut Watch) -> Vec<Finding> {
             ));
         }
     }
-    if told.phase == "landed" {
+    if told.phase == ToldPhase::Landed {
         found.extend(card_disagrees(app));
     }
     watch.phase = Some(told.phase);
@@ -577,13 +578,14 @@ mod tests {
 
     #[test]
     fn a_landing_comes_from_a_flight_and_a_series_ends_only_from_a_series() {
-        assert!(may_follow("flying", "landed"));
-        assert!(may_follow("replay", "landed"));
-        assert!(!may_follow("aiming", "landed"));
-        assert!(!may_follow("flying", "replay"));
-        assert!(!may_follow("landed", "series-done"));
-        assert!(may_follow("charging", "aiming"));
-        assert!(!may_follow("flying", "charging"));
+        use ToldPhase::*;
+        assert!(may_follow(Flying, Landed));
+        assert!(may_follow(Replay, Landed));
+        assert!(!may_follow(Aiming, Landed));
+        assert!(!may_follow(Flying, Replay));
+        assert!(!may_follow(Landed, SeriesDone));
+        assert!(may_follow(Charging, Aiming));
+        assert!(!may_follow(Flying, Charging));
     }
 
     /// The checks of the throw screen read what they need: a throw with
@@ -601,7 +603,7 @@ mod tests {
             player.perform(&Action::Wait(0.5)).expect(name);
         }
         player.perform(&Action::Rest).expect("the flight lands and the program rests");
-        assert_eq!(player.watch.phase, Some("landed"));
+        assert_eq!(player.watch.phase, Some(ToldPhase::Landed));
         assert_eq!(player.watch.record.as_ref().map(|(_, count)| *count), Some(1));
         assert_eq!(record_length(&player.app), 1);
         let texts = player.app.texts();

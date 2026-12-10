@@ -10,7 +10,7 @@ use crate::state::Step;
 use crate::throw_stage::flight::{FAST_STEPS_PER_FRAME, Pace, REAL_FROM, RELEASE_PACE, STEPS_PER_FRAME};
 use crate::throw_stage::panels::step_to_change_in;
 use crate::throw_stage::settings::{ThrowMode, release_error};
-use crate::throw_stage::{MOST_SERIES_STEPS, Phase, SERIES_THROWS, series_budget, text};
+use crate::throw_stage::{MOST_SERIES_STEPS, Phase, SERIES_THROWS, ToldPhase, series_budget, text};
 use crate::ui::widgets::Unit;
 
 /// The replay on screen.
@@ -444,17 +444,17 @@ fn the_stage_tells_its_phase_and_the_landed_flight_as_the_card_does() {
         crate::state::Stage::Throw(stage) => stage.told().expect("the dart flies"),
         other => panic!("the Throw step is open, not {other:?}"),
     };
-    assert_eq!((told(&player).phase, told(&player).flight), ("aiming", None));
+    assert_eq!((told(&player).phase, told(&player).flight), (ToldPhase::Aiming, None));
     player.throw_exact();
-    assert_eq!(told(&player).phase, "flying");
+    assert_eq!(told(&player).phase, ToldPhase::Flying);
     player.land();
     let landed = told(&player);
     let flight = landed.flight.expect("a flight landed");
-    assert_eq!(landed.phase, "landed");
+    assert_eq!(landed.phase, ToldPhase::Landed);
     assert!(player.app.shows_text(&flight.sentence), "the card's sentence: {}", flight.sentence);
     assert!(player.tells(&crate::ui::widgets::Unit::Metres.format(flight.distance)), "the card's distance");
     assert_eq!(flight.speed, player.landed().flown.thrown.speed);
     player.app.click("throw-series").expect("the tool row offers twenty throws");
     player.until_done(60.0);
-    assert_eq!((told(&player).phase, told(&player).series), ("series-done", Some(SERIES_THROWS)));
+    assert_eq!((told(&player).phase, told(&player).series), (ToldPhase::SeriesDone, Some(SERIES_THROWS)));
 }
