@@ -238,22 +238,22 @@ $$\rho = \lVert \mathbf{p}_3 - \mathbf{p}_0 \rVert \left(\tfrac13 + \tfrac{\thet
 
 ### What a vertex holds
 
-One vertex is 23 floats, 92 bytes (`PaperVertex`). The mesh is a plain triangle list without an index buffer.
+One vertex is 23 floats, 92 bytes, in two vertex buffers ([D76](README.md#d76-what-a-turning-fold-changes-lies-in-a-vertex-buffer-of-its-own)): what stays while a fold turns, 17 floats (`PaperVertex`), and what the fold's angle sets, 6 floats (`FoldShading`, marked *shading* below). The mesh is a plain triangle list without an index buffer.
 
 | Field | Meaning | Used for |
 |---|---|---|
 | `position`, `normal` | In the plane frame, where the panel lay when the mesh was built | Geometry, light |
 | `paper` | The point on the flat sheet, in metres | Grain |
 | `edge_distance` | On a face: distance to the edge of this fan triangle, 0 on the edge and $d_i w_0$ inside, where $d_i$ is the distance from the centre to edge $i$. On a rim: 0 at one face, 1 at the other. | Crease lines, the seam on rims |
-| `crease` | 1 if that edge is a crease, else 0 | Crease lines |
-| `bend` | How far the paper turns at that crease, seen from this face: $\pm\,\theta/\pi$, positive for a ridge, negative for a groove | Crease lines |
+| `crease` (shading) | 1 if that edge is a crease, else 0 | Crease lines |
+| `bend` (shading) | How far the paper turns at that crease, seen from this face: $\pm\,\theta/\pi$, positive for a ridge, negative for a groove | Crease lines |
 | `layers` | $L$: how many layers lie at this place, this one included | Light that shines through, the shadow offset |
 | `covered` | Distance to the edge of the nearest layer lying on this face, at most $\beta$; 0 under such a layer | The step shade |
 | `surface` | 0 front of the sheet, 1 back, 2 rim | Tint |
 | `panel` | Index of the panel that carries this vertex | The motion, see [Folding on screen](#folding-on-screen) |
-| `crevice_distance`, `crevice_depth` | For up to four folds that close over this face: $\delta_k$ and $q_k$ of equation (30); 0 for no fold | The shade inside a fold |
+| `crevice_distance`, `crevice_depth` (shading) | For up to four folds that close over this face: $\delta_k$ and $q_k$ of equation (30); 0 for no fold | The shade inside a fold |
 
-`edge_info` sets `crease` and `bend` per edge. The angle is $\theta = \arccos(-\mathbf{o}_{\text{this}} \cdot \mathbf{o}_{\text{other}})$: 0 where the paper goes straight on, $\pi$ where it folds back on itself. An edge with $\theta < 0.02$ whose partner lies more than $t/2$ higher or lower is no crease: it is one flat layer stepping over the edge of the layer below (`FLAT_ANGLE`).
+`edge_bend` sets `crease` and `bend` per edge. The angle is $\theta = \arccos(-\mathbf{o}_{\text{this}} \cdot \mathbf{o}_{\text{other}})$: 0 where the paper goes straight on, $\pi$ where it folds back on itself. An edge with $\theta < 0.02$ whose partner lies more than $t/2$ higher or lower is no crease: it is one flat layer stepping over the edge of the layer below (`FLAT_ANGLE`).
 
 ### Limits of the mesh
 
@@ -298,11 +298,11 @@ flowchart TD
   Q1 -- yes --> K["Nothing to do"]
   Q1 -- no --> Q2{"Stacking still fits"}
   Q2 -- no --> B["Analyse the stacking and build the mesh<br/>write every vertex"]
-  Q2 -- yes --> F["PaperMesh follow<br/>new motions, changed joints, crease values"]
+  Q2 -- yes --> F["PaperMesh follow<br/>new motions, changed joints, fold shading"]
   F --> Q3{"A joint outgrew its room"}
   Q3 -- yes --> B2["Build the mesh with the kept stacking<br/>write every vertex"]
   Q3 -- no --> Q4{"At most 256 panels"}
-  Q4 -- yes --> W1["Write the changed vertex ranges<br/>and the motions"]
+  Q4 -- yes --> W1["Write the changed joints, the fold shading<br/>of their faces, and the motions"]
   Q4 -- no --> W2["Move every vertex on the CPU<br/>write every vertex"]
 ```
 
@@ -314,7 +314,7 @@ The stacking is the slow part of the mesh: which edges are creases of which othe
 
 1. It computes the motion of every panel by equation (7).
 2. For each joint whose two panels moved against each other, it builds the joint anew by equation (6) and writes it into the same place in the vertex list. A joint keeps room for 144 vertices (`JOINT_VERTICES`), its largest form; the rest is padding, triangles without area. The joint is stored in the built frame of its first panel and moves with that panel's motion.
-3. It rewrites `crease`, `bend` and the shade inside folds (`crevice_distance`, `crevice_depth`) on the faces of those panels, because the crease line and the shade show how far the fold is open.
+3. It rewrites the second buffer, `FoldShading` (`crease`, `bend`, `crevice_depth`), on the faces of those panels, because the crease line and the shade show how far the fold is open. The distances of the shade (`crevice_distance`) are measured on the flat paper and stay; only a face with more than four folds closing over it can give its slots to other folds as they turn (equation (30)), and then `follow` writes that face's distances anew.
 
 A plane with more than 256 panels gets every vertex moved on the CPU and written whole (`PaperMesh::moved_vertices`), with one identity motion.
 
@@ -324,7 +324,7 @@ A plane with more than 256 panels gets every vertex moved on the CPU and written
 - The turning flap is a stack of its own while it is not parallel to the pile. It is exaggerated about its own anchor and meets the pile only when it lies flat.
 - `Stacking::fits` checks that the stacks it knows still hold. A new stack that forms when two separate parts come to lie on each other is not noticed: that place misses the step shade and the layer count until the stacking is analysed again.
 
-Tests: `a_turning_fold_moves_panels_and_patches_only_its_joints` in `src/mesh.rs` compares the moved mesh with one built from scratch, surface against surface, within 2 µm. `a_turning_fold_costs_no_analysis_and_no_buffer_after_its_first_frame` in `src/fix_test.rs` holds the three counters of `Renderer::paper_work` at zero.
+Tests: `a_turning_fold_moves_panels_and_patches_only_its_joints` in `src/mesh.rs` compares the moved mesh with one built from scratch, surface against surface, within 2 µm. It also counts what each frame writes: of the fixed part of the vertices only whole joints, and of the shading only the faces of the panels that turned. `a_turning_fold_costs_no_analysis_and_no_buffer_after_its_first_frame` in `src/fix_test.rs` holds the three counters of `Renderer::paper_work` at zero and the bytes a frame uploads below an eighth of the mesh's (The Champ: 9 %). Counts, not times, so the tests hold on a loaded machine.
 
 ## Cameras
 
@@ -524,19 +524,19 @@ The map is an orthographic box along the light, fitted to the plane (Figure 12).
 
 ![The box of the plane's shadow map: from the side along the light, and seen along the light](figures/shadow-frustum.svg)
 
-*Figure 12. Left: the box is 40 m deep and the plane lies near its start, at depth 0.1, so everything that can receive the plane's shadow is inside. Right: across the light the box is a square around the ball that holds the plane, a third of the radius wider, and its middle sits on a grid of the coarsest level's texels.*
+*Figure 12. Left: the box is 40 m deep and the plane lies near its start, at depth 0.1, so everything that can receive the plane's shadow is inside. Right: across the light the box is a square around the ball that holds the plane, a third of the radius wider, and its middle sits on a grid of the coarsest level's texels that moves with the plane.*
 
 **The size** (`plane_shadow_box`). Let $r$ be the radius of the ball around the plane's box (`Bounds::radius`).
 
 $$w = \max\!\big(\tfrac43\,r,\ 10^{-3}\big), \qquad \Delta = \frac{2^{\lfloor \log_2 w \rfloor}}{8}, \qquad e = \left\lceil \frac{w}{\Delta} \right\rceil \Delta \tag{17}$$
 
-*The half side $e$ is the wanted half side $w$, rounded up to one of eight sizes per doubling.* $r$ belongs to the plane's shape, not its pose. A fold that turns changes $r$ a little, but $e$ stays, so the texels keep their size. The margin $\tfrac43 = \frac{4}{4-1}$ comes from the coarsest level, which has 4 texels per side (`PLANE_SHADOW_MARGIN`): the snapping of equation (18) moves the plane by up to one of them, a quarter of the side, and the plane must stay inside. The texels are $\tau_\ell = 2e / (1024 / 4^\ell)$ wide, $\ell = 0, \dots, 4$: for a plane with $r = 0.16$ m, $e = 0.219$ m and $\tau_0 = 0.43$ mm, $\tau_1 = 1.7$ mm, $\tau_2 = 6.8$ mm, $\tau_3 = 27$ mm, $\tau_4 = 109$ mm.
+*The half side $e$ is the wanted half side $w$, rounded up to one of eight sizes per doubling.* $r$ belongs to the plane's shape, not its pose. A fold that turns changes $r$ a little, but $e$ stays, so the texels keep their size. The margin $\tfrac43 = \frac{4}{4-1}$ comes from the coarsest level, which has 4 texels per side (`PLANE_SHADOW_MARGIN`): equation (18) moves the focus away from the plane's middle by up to half of one of them along each axis, $\tau_4/2 = e/4$, and the plane must stay inside: $r + e/4 \le e$. The texels are $\tau_\ell = 2e / (1024 / 4^\ell)$ wide, $\ell = 0, \dots, 4$: for a plane with $r = 0.16$ m, $e = 0.219$ m and $\tau_0 = 0.43$ mm, $\tau_1 = 1.7$ mm, $\tau_2 = 6.8$ mm, $\tau_3 = 27$ mm, $\tau_4 = 109$ mm.
 
-**The position.** The focus $\mathbf{c}_f$ is the middle of the plane's box in the world, moved onto a grid of the coarsest level's texels. With the two directions $\mathbf{a}_1, \mathbf{a}_2$ across the light:
+**The position.** The focus $\mathbf{c}_f$ is the middle $\mathbf{c}$ of the plane's box in the world, moved onto a grid of the coarsest level's texels that starts at the origin $\mathbf{o}$ of the plane frame in the world ([D75](README.md#d75-the-planes-shadow-map-moves-with-the-plane)). With the two directions $\mathbf{a}_1, \mathbf{a}_2$ across the light:
 
-$$\mathbf{c}_f = \mathbf{c} - \sum_{j=1}^{2} \mathbf{a}_j \left( (\mathbf{c}\cdot\mathbf{a}_j \bmod \tau_4) - \tfrac{\tau_4}{2} \right) \tag{18}$$
+$$\mathbf{c}_f = \mathbf{c} - \sum_{j=1}^{2} \mathbf{a}_j \left( ((\mathbf{c} - \mathbf{o})\cdot\mathbf{a}_j \bmod \tau_4) - \tfrac{\tau_4}{2} \right) \tag{18}$$
 
-*The focus moves in steps of one texel of the coarsest level, so a plane that glides does not make the edge of its shadow crawl.*
+*The grid moves with the plane, so a plane that flies keeps its place on the texels of every level and its shadow keeps its size and darkness. The focus moves against the plane only in steps of one texel of the coarsest level, when a turning fold moves the middle of the box that far.* On a grid fixed in the hall, a plane 5 m up changed the darkness of its shadow by up to 28 % between two frames 5 mm apart; now by 0.05 %.
 
 **The matrix** (`light_view_projection`). The light's eye is $\mathbf{c}_f + 4\,\mathbf{l}$ (4 m toward the light: `SHADOW_DEPTH` 40 m times `SHADOW_FOCUS` 0.1), looking at $\mathbf{c}_f$ with +X as up. With $V_L$ built like equation (12):
 
@@ -544,7 +544,7 @@ $$M_L = O\,V_L, \qquad O = \begin{pmatrix} 1/e & 0 & 0 & 0 \\ 0 & 1/e & 0 & 0 \\
 
 *Across the light, $\pm e$ maps to $\pm 1$; along the light, the depth runs from 0 at the light's eye to 1 at 40 m behind it.* A world point reads the map at $uv = (0.5 + 0.5x,\ 0.5 - 0.5y)$ with the depth $z$ (`map_point` in `shaders/light.wesl`).
 
-The paper is drawn into the five levels with the same matrix and five viewports (`shadow_pass`, `plane_shadow_level`): sides 1024, 256, 64, 16 and 4 texels. Each level's part of the atlas is its side plus a border of 3 texels on every side (`PLANE_SHADOW_PAD`), which is cleared to the far depth and never drawn into; the parts start at x = 0, 1030, 1292, 1362 and 1384, at row 1018. The border keeps the 3 × 3 filter at a level's edge from reading the next level: the coarsest level is only 4 texels wide.
+The paper is drawn into the five levels with the same matrix and five viewports (`shadow_pass`, `plane_shadow_level`): sides 1024, 256, 64, 16 and 4 texels. Each level's part of the atlas is its side plus a border of 3 texels on every side (`PLANE_SHADOW_PAD`), which is cleared to the far depth and never drawn into; the parts start at x = 0, 1030, 1292, 1362 and 1384, at row 1018. The border gives the blur of a level room beyond the box the plane is drawn in: the coarsest level is only 4 texels wide, and a plane fills it nearly to its edge. Without the border, a point just outside the map counted as lit while one just inside was half in shadow, and the shadow of a plane 9 m up was cut off along a straight line. Reading the next level is not the risk: `in_atlas` keeps every comparison half a texel inside its own part.
 
 ### The hall's map
 
@@ -707,11 +707,11 @@ $$\sigma_{\text{crevice}} = \max_k\ q_k\,\big(1 - \operatorname{ss}(0,\ 1,\ \del
 
 *The step shade darkens a face beside the edge of a layer lying on it, over the band $\beta$. The crevice shade darkens a face inside a fold that closes over it, the more the nearer the crease and the further the fold is closed, see equation (30). The seam shade draws a fine line on a rim where the faces of stacked layers meet.* $\varepsilon$ is the change of `covered` over one pixel, which keeps the band from flickering when it is thinner than a pixel. $\sigma_{\text{seam}}$ is $1 - \operatorname{ss}(0,\ 0.2 + \varepsilon',\ \min(a, 1-a))$ on rims, with $a$ the fraction across the rim, and 0 on faces. The key light takes only 60 % of the occlusion, since direct light reaches into corners that fill light does not.
 
-**The shade inside a fold** (`Crevices` in `src/mesh.rs`, D66). For each crease $k$ of a panel where the paper turns back over this face, with the fold closed by $q_k = \theta_k / \pi$, let $P_k$ be the panel on the other side, mirrored across the crease on the paper: where it would lie on this face if the fold were pressed flat. With $\mathbf{p}$ the point on the paper:
+**The shade inside a fold** (`ClosingFold` and `CreviceSlots` in `src/mesh.rs`, D66). For each crease $k$ of a panel where the paper turns back over this face, with the fold closed by $q_k = \theta_k / \pi$, let $P_k$ be the panel on the other side, mirrored across the crease on the paper: where it would lie on this face if the fold were pressed flat. With $\mathbf{p}$ the point on the paper:
 
 $$\delta_k = \max\!\left(\frac{\operatorname{dist}(\mathbf{p},\ \text{crease}_k)}{R_k},\ \frac{\operatorname{out}(\mathbf{p},\ P_k)}{0.002\ \text{m}}\right), \qquad R_k = \min\!\big(0.045\ \text{m},\ \max_{\mathbf{q} \in P_k} \operatorname{dist}(\mathbf{q},\ \text{crease}_k)\big) \tag{30}$$
 
-*The shade reaches from the crease as far as the panel over the face does, at most 45 mm, and fades within 2 mm beyond that panel's sides.* $\operatorname{dist}$ is the distance to the crease's line and $\operatorname{out}$ the distance outside a convex polygon (0 inside). Both are measured on the paper, where folding changes no length, so they stay fixed while the fold turns and only $q_k$ changes (`PaperMesh::follow` patches it). The mesh cuts the faces along $P_k$ and along $P_k$ grown by 2 mm, so that the two terms are linear across each piece and interpolate exactly. A face keeps the four most closed such folds (`CREVICE_ROOM`). Pressed flat, the shaded part of a face lies under the flap, where no one sees it; the flap's edge then darkens the face beside it by the step shade, as any layer's edge does.
+*The shade reaches from the crease as far as the panel over the face does, at most 45 mm, and fades within 2 mm beyond that panel's sides.* $\operatorname{dist}$ is the distance to the crease's line and $\operatorname{out}$ how far a point lies outside a convex polygon, measured as the largest distance beyond one of its sides' lines (0 inside); off a corner this is less than the straight distance to the corner. Both are measured on the paper, where folding changes no length, so the mesh works $\delta_k$ out once, when it is built, and while the fold turns only $q_k$ changes (`PaperMesh::follow` writes it into `FoldShading`, D76). The mesh cuts the faces along $P_k$ and along $P_k$ grown by 2 mm, so that the two terms are linear across each piece; within the 2 mm fade off a corner of $P_k$, $\operatorname{out}$ bends along the corner's bisector where the mesh has no cut, so there the interpolated shade departs a little from equation (30). A face has room for four such folds (`CREVICE_ROOM`); with more, it keeps first those whose shade shows, the folds not pressed flat, the most closed first, then those pressed flat, then those that open away from it (`CreviceSlots::choose`). Each fold keeps its slot on every vertex of the face. Pressed flat, the shaded part of a face lies under the flap, where no one sees it; the flap's edge then darkens the face beside it by the step shade, as any layer's edge does.
 
 Before 2026-12-10 the shade was $\texttt{crease}\,(-\texttt{bend})^+\,(1 - \operatorname{ss}(0, 0.045, \texttt{edge\_distance}))$, with the values of the one edge each fan triangle touches. On a panel beside a crease pressed flat, the fan triangle at the crease was shaded out to the panel's centre: a dark wedge beside the flap (Figure 16b).
 
@@ -970,8 +970,9 @@ That is 8 draw calls for the scene, 10 at the workbench, whatever the plane.
 | Frame uniform | 496 bytes, once per block in use: one for the hall and lines, one for the paper, one for a ghost | Every frame |
 | Line instances | 48 bytes per line | Every frame |
 | Panel motions | 48 bytes per panel | When the plane's geometry changed |
-| Joints and crease values | The changed vertex ranges, 92 bytes per vertex | While a fold turns |
-| Whole paper mesh | 92 bytes per vertex | When panels or layers change |
+| Joints | The changed joints, 68 bytes per vertex | While a fold turns |
+| Fold shading | The faces of the panels that turned, 24 bytes per vertex | While a fold turns |
+| Whole paper mesh | 92 bytes per vertex, in two buffers | When panels or layers change |
 | egui's meshes and textures | As egui decides | Every frame |
 
 The hall's mesh, the bench's mesh, the shadow sampler and all pipelines are made once. `Renderer::set_quality` rebuilds the pipelines and drops the render targets.
@@ -991,9 +992,12 @@ Frame times of the renderer alone, in release builds, measured on 2026-12-10 by 
 | Change of the paper, The Champ, 64 panels, GeForce GTX 1650 | Time per frame |
 |---|---|
 | A fold turning, mesh built anew each frame (before [D32](README.md#d32-panels-move-on-the-gpu)) | 21 ms mean, 33 ms worst |
-| A fold turning, panels moved on the GPU | 0.8 to 1.0 ms, 1.8 ms worst |
-| The hinge slider of the Shape step | 0.6 to 0.8 ms (10 ms before) |
+| A fold turning, panels moved on the GPU | 0.8 to 1.2 ms, 1.8 ms worst (D66 had made it 7 to 9 ms until D76) |
+| Of that, `PaperMesh::follow` alone | 0.4 to 0.6 ms; it writes 2016 joint vertices whole and the shading of 26 400, 0.77 MB |
+| The hinge slider of the Shape step | 0.9 to 1.5 ms (10 ms before D32; 6 to 8 ms with D66 until D76) |
 | A new fold step: full analysis on its first frame | 35 to 50 ms |
+
+The times of the second table were measured on 2026-12-10 on a machine loaded by other work (load average 30 to 60), each build run three times in turn with a build from before D66, which gave 1.0 to 1.3 ms for the turning fold and 0.9 to 1.7 ms for the slider in the same runs. On OpenGL the same runs vary too much under such load to rank the builds by a few milliseconds.
 
 Commands: `cargo test --release -p paper-render frame_time -- --ignored --nocapture` and `cargo test --release -p paper-render --lib paper_change_time -- --ignored --nocapture`.
 
@@ -1006,7 +1010,7 @@ The renderer's tests do not compare a picture with a stored one. They render sma
 | Kind | Where | What it checks |
 |---|---|---|
 | Geometry | `src/mesh.rs`, `src/hall.rs`, `src/camera.rs`, `src/scene.rs`, `src/renderer.rs` | The mesh, the lifts, the shade inside folds pressed flat, the cameras, the hall's shadow map, dashes, colours, without a GPU |
-| Look | `src/look_test.rs` | 15 tests on pictures of 480 × 270: each effect on this page is measured as a ratio or a count between parts of a picture. [Tests of the look](README.md#tests-of-the-look) describes how planted faults showed that these tests fail when an effect is broken. |
+| Look | `src/look_test.rs` | 18 tests on pictures of 480 × 270: each effect on this page is measured as a ratio or a count between parts of a picture. [Tests of the look](README.md#tests-of-the-look) describes how planted faults showed that these tests fail when an effect is broken. |
 | Pictures | `src/image_test.rs` | The dart is lit and casts a shadow, overlay colours are exact, a symmetric plane looks symmetric, a scene texture equals the image, Low draws the same scene. `PAPER_RENDER_TEST_IMAGES=<folder>` keeps the pictures. |
 | Faults that were fixed | `src/fix_test.rs` | One test per fault that reached a picture or a frame once |
 | Frame times | `src/frame_time_test.rs` | Ignored by default; prints the numbers in [Cost](#cost) |
