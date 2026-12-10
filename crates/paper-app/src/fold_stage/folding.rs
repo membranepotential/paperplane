@@ -10,6 +10,7 @@ use paper_render::{Exaggeration, Pose};
 
 use super::bench::{self, Bench};
 use super::gesture::{Gesture, Grip, PointerInput, Reach};
+use super::hint::{self, Said};
 use super::panels::{Measured, Walk};
 use super::pick::{Anchor, Picks, Ticks};
 use super::propose::{Ask, Choice, Draft, FlapPick, FlapRun, Kind, Moved, Proposal, Refusal, Why, choices, propose};
@@ -24,7 +25,7 @@ use crate::screen::{
 use crate::ui::number::typed_number;
 use crate::ui::pen::{Dash, Ink, Pen, Weight};
 use crate::ui::registry::{self, TestId};
-use crate::ui::widgets::{self, Tone, Unit};
+use crate::ui::widgets::{self, Answer, Tone, Unit};
 use crate::ui::{text as shell_text, theme};
 use crate::view::Orbit;
 
@@ -154,17 +155,20 @@ impl Table<'_> {
     }
 }
 
+/// The question whether the later steps may go, while it is open: its
+/// dialog, and the answer if the player gave one in this frame. `None`
+/// while no question is open.
+fn question(ui: &mut Ui, state: &FoldState, plane: &Plane) -> Option<Option<Answer>> {
+    let Action::Confirming { keep, .. } = &state.action else { return None };
+    let later = plane.program().steps.len().saturating_sub(*keep);
+    Some(widgets::confirm_dialog(ui, "fold-discard", &text::discard(later), text::DISCARD, text::KEEP))
+}
+
 /// Draws the Fold step for one frame.
 pub fn show(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &mut FoldState, plane: &mut Plane) -> ScreenOutput {
     // The question first: its dialog takes Enter and Escape for itself, and
     // while it is open no other key or control of the step acts.
-    let asked = match &state.action {
-        Action::Confirming { keep, .. } => {
-            let later = plane.program().steps.len().saturating_sub(*keep);
-            Some(widgets::confirm_dialog(ui, "fold-discard", &text::discard(later), text::DISCARD, text::KEEP))
-        }
-        _ => None,
-    };
+    let asked = question(ui, state, plane);
     let keys = match asked {
         Some(answer) => {
             if let Some(answer) = answer {
@@ -198,6 +202,15 @@ pub fn show(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &mut FoldState
         state.apply(plane, command);
         // The frame after a change shows its result.
         output.animating = true;
+    }
+    // A question asked in this frame shows in this frame. The shell learns
+    // of a dialog from the frame before (`registry::record_dialog`), so
+    // drawn a frame later it would let the top bar take a press in its
+    // first frame.
+    if asked.is_none()
+        && let Some(Some(answer)) = question(ui, state, plane)
+    {
+        state.apply(plane, Command::Answer(answer));
     }
     output.animating |= state.turning.is_some();
     output
@@ -246,7 +259,12 @@ fn draw(
     if !narrow && matches!(state.action, Action::Choosing(Menu::Tool | Menu::Kind(_))) {
         state.close_the_list();
     }
-    let mut pointer = Pointer::Camera;
+    // Behind the question the view does not turn. egui's modal layer takes
+    // the pointer only some frames after it opens (see `Core::covered`).
+    let mut pointer = match state.action {
+        Action::Confirming { .. } => Pointer::Screen,
+        _ => Pointer::Camera,
+    };
     if let Action::Line(gesture) = &mut state.action {
         let input = read_pointer(ui, frame.view);
         *gesture = gesture.after(tool, &input, &reach);
@@ -309,15 +327,18 @@ fn draw(
         Gesture::Idle | Gesture::Proposed { .. } => hover.and_then(|at| reach.grip_at(tool, at, None)),
         Gesture::Lost | Gesture::Touched { .. } => None,
     };
-    let (hint, tone) = hint(state, plane, &picks, gesture, aimed, proposal.as_ref(), shown, metrics.touch, lone);
-    widgets::hint_line(ui, frame.areas.hint, &hint, tone);
+    let line = hint::line(
+        fold_problem(state, plane),
+        doing(state, &picks, gesture, aimed, proposal.as_ref(), metrics.touch, lone),
+        || at_rest(state, plane, aimed, shown, metrics.touch),
+        |text| hint::fits(ui, frame.areas.hint, text),
+    );
+    widgets::hint_line(ui, frame.areas.hint, &line.text, line.tone);
     if let Some(Err(refusal)) = &proposal {
-        // The hint line says the reason. Where it is too short for it, a
-        // card beside the paper says it whole.
-        let font = egui::FontId::proportional(theme::TEXT_BODY);
-        let lines = (frame.areas.hint.height() / (theme::TEXT_BODY * 1.4)).floor().max(1.0);
-        let needed = ui.painter().layout_no_wrap(hint.clone(), font, theme::INK).size().x;
-        let in_hint = needed <= frame.areas.hint.width() * (lines - 0.15 * (lines - 1.0));
+        // The hint line says the reason. Where it is too short for it, or
+        // where the plane's own problem takes it, a card beside the paper
+        // says it whole.
+        let in_hint = line.doing_whole;
         if !(narrow && in_hint) {
             let room = if in_hint { Room::Needed } else { Room::Taken };
             reason_card(
@@ -830,25 +851,27 @@ fn card_corner(room: egui::Rect, size: egui::Vec2, keep_clear: &[Pos2]) -> Align
     corners.into_iter().min_by_key(hidden).unwrap_or(Align2::LEFT_TOP)
 }
 
-/// The one line of guidance: what stops the fold, or what to do next.
-#[expect(clippy::too_many_arguments, reason = "everything the hint depends on, in one place")]
-fn hint(
+/// The text of a point at a measure along an edge, if `grip` is one.
+fn measured(grip: Option<Grip>) -> Option<String> {
+    match grip {
+        Some(Grip::Point(Anchor { measure: Some(measure), .. })) => Some(text::measured(measure.length)),
+        _ => None,
+    }
+}
+
+/// What the hint line says about the fold line in the player's hand: a
+/// line that waits or is refused, a drag, a first point chosen. `None` at
+/// rest.
+fn doing(
     state: &FoldState,
-    plane: &Plane,
     picks: &Picks,
     gesture: Gesture,
     aimed: Option<Grip>,
     proposal: Option<&Proposal>,
-    shown: usize,
     touch: bool,
     lone: Option<usize>,
-) -> (String, Tone) {
-    let total = plane.program().steps.len();
-    let measured = |grip: Option<Grip>| match grip {
-        Some(Grip::Point(Anchor { measure: Some(measure), .. })) => Some(text::measured(measure.length)),
-        _ => None,
-    };
-    match (gesture, proposal) {
+) -> Option<Said> {
+    let said = match (gesture, proposal) {
         (_, Some(Err(refusal))) => {
             (text::refusal(&refusal.why, state.tool, refusal.instead.is_some(), lone), Tone::Problem)
         }
@@ -870,25 +893,29 @@ fn hint(
             Some(measured) => (format!("{measured} {}", text::second(state.tool, touch)), Tone::Guide),
             None => (text::second(state.tool, touch), Tone::Guide),
         },
-        _ => {
-            let entries = &state.insight.entries;
-            let last = shown.checked_sub(1).and_then(|step| entry_of(entries, step));
-            let one_side = last.is_some_and(|at| entries[at].steps.end != shown);
-            match (fold_problem(state, plane), state.dropped) {
-                (Some(problem), _) => (problem, Tone::Problem),
-                // What the last edit took from the shape, until the next.
-                (None, Some(dropped)) => (text::dropped(dropped), Tone::Guide),
-                (None, None) if shown < total => {
-                    (text::progress(last.map_or(0, |at| at + 1), entries.len(), one_side), Tone::Guide)
-                }
-                (None, None) if state.side == ViewFrom::Below => (text::TURNED_OVER.to_owned(), Tone::Guide),
-                (None, None) if total == 0 => (text::first_fold(state.tool, touch), Tone::Guide),
-                (None, None) => match measured(aimed) {
-                    Some(measured) => (measured, Tone::Guide),
-                    None => (text::tool_hint(state.tool, touch), Tone::Guide),
-                },
-            }
-        }
+        _ => return None,
+    };
+    Some(said)
+}
+
+/// What the hint line says at rest, on a plane that folds: what the last
+/// edit took from the shape, where the walk through the steps stands, or
+/// what to do next.
+fn at_rest(state: &FoldState, plane: &Plane, aimed: Option<Grip>, shown: usize, touch: bool) -> Said {
+    let total = plane.program().steps.len();
+    let entries = &state.insight.entries;
+    let last = shown.checked_sub(1).and_then(|step| entry_of(entries, step));
+    let one_side = last.is_some_and(|at| entries[at].steps.end != shown);
+    match state.dropped {
+        // What the last edit took from the shape, until the next.
+        Some(dropped) => (text::dropped(dropped), Tone::Guide),
+        None if shown < total => (text::progress(last.map_or(0, |at| at + 1), entries.len(), one_side), Tone::Guide),
+        None if state.side == ViewFrom::Below => (text::TURNED_OVER.to_owned(), Tone::Guide),
+        None if total == 0 => (text::first_fold(state.tool, touch), Tone::Guide),
+        None => match measured(aimed) {
+            Some(measured) => (measured, Tone::Guide),
+            None => (text::tool_hint(state.tool, touch), Tone::Guide),
+        },
     }
 }
 

@@ -10,9 +10,9 @@ The foundation is built (milestone M0). Folding, flight and rendering are next, 
 |---|---|
 | [Design decisions](#design-decisions) | The decision records D1 to D36, each kept with the topic it shapes. A change that departs from a decision updates the decision in the same commit, with reasons. |
 | [architecture/](architecture/README.md) | Language, renderer, crates, data flow, conventions, tests, web build. |
-| [folding/](folding/README.md) | The plane model: fold steps, rules, layers, thickness, creases, preset planes. |
-| [flight/](flight/README.md) | The physics: mass, air forces, integration, validation. |
-| [rendering/](rendering/README.md) | The look and the renderer. |
+| [folding/](folding/README.md) | The plane model: fold steps, rules, layers, thickness, creases, preset planes. How the engine computes it, with the mathematics: [folding/model.md](folding/model.md). |
+| [flight/](flight/README.md) | The physics: mass, air forces, integration, validation. How the model computes a flight, with the mathematics, and what it leaves out: [flight/model.md](flight/model.md). |
+| [rendering/](rendering/README.md) | The look and the renderer. How a frame is made, with the equations: [rendering/model.md](rendering/model.md). |
 | [interface/](interface/README.md) | Screens, layout, colours, type, fold and throw gestures, wording. |
 | [ROADMAP.md](ROADMAP.md) | Milestones, and how parallel subagents build them. |
 | [REQUESTS.md](REQUESTS.md) | Every request and idea of the owner, with its state and where it is written down or built. |
@@ -76,14 +76,19 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D34](rendering/README.md#d34-gpu-errors-are-values) | GPU errors are values | [rendering/](rendering/README.md) |
 | [D35](rendering/README.md#d35-low-quality-is-the-same-look) | Low quality is the same look | [rendering/](rendering/README.md) |
 | [D36](flight/README.md#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-tip-keeps-its-promise) | The class reads the path, the verdict decides every tip, a speed tip keeps its promise | [flight/](flight/README.md) |
+| [D40](folding/README.md#d40-a-plane-that-does-not-fold-says-so-first) | A plane that does not fold says so first | [folding/](folding/README.md) |
+| [D46](flight/flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates) | The flexible plane is the rigid body plus a few shape coordinates | [flight/](flight/flexible-plane.md) |
+| [D47](flight/flexible-plane.md#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane) | The structure is a mesh of springs that is solved once per plane | [flight/](flight/flexible-plane.md) |
+| [D48](flight/flexible-plane.md#d48-the-air-sees-the-bent-plane-through-turned-strips-on-the-fixed-lattice) | The air sees the bent plane through turned strips on the fixed lattice | [flight/](flight/flexible-plane.md) |
+| [D49](flight/flexible-plane.md#d49-folded-up-is-a-state-that-the-bending-reaches) | Folded up is a state that the bending reaches | [flight/](flight/flexible-plane.md) |
 
 ## Topics
 
 | Folder | Topic | Decisions | Crates |
 |---|---|---|---|
 | [architecture/](architecture/README.md) | Stack, crates, data flow, conventions, tests, web | D1 to D4 | all |
-| [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9 | `paper-geom`, `paper-fold` |
-| [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17 | `paper-flight`, `paper-cli` |
+| [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9, D19, D27, D40 | `paper-geom`, `paper-fold` |
+| [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17, D20 to D26, D28 to D30, D36, D46 to D49 | `paper-flight`, `paper-cli` |
 | [rendering/](rendering/README.md) | Look, render passes, paper mesh and shader, cameras | D14, D15 | `paper-render`, `paper-app` |
 | [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18 | `paper-app` |
 

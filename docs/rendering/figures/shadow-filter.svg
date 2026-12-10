@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 380" width="780" height="380" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <title>The sample pattern of the shadow filter at both quality levels, and the same pattern in the three levels of the map</title>
+  <text x="30" y="24" fill="#8590a0" font-weight="600">High: 3 × 3 comparisons</text>
+  <text x="290" y="24" fill="#8590a0" font-weight="600">Low: 2 × 2 comparisons</text>
+  <text x="550" y="24" fill="#8590a0" font-weight="600">The same pattern per level</text>
+
+  <!-- High -->
+  <rect x="66" y="96" width="144" height="144" fill="#e0883a" fill-opacity="0.18" stroke="none"/>
+  <path d="M30 60V276M66 60V276M102 60V276M138 60V276M174 60V276M210 60V276M246 60V276M30 60H246M30 96H246M30 132H246M30 168H246M30 204H246M30 240H246M30 276H246" stroke="#8590a0" stroke-width="1" fill="none"/>
+  <g fill="#e0883a">
+    <circle cx="112.8" cy="121.2" r="4"/><circle cx="148.8" cy="121.2" r="4"/><circle cx="184.8" cy="121.2" r="4"/>
+    <circle cx="112.8" cy="157.2" r="4"/><circle cx="184.8" cy="157.2" r="4"/>
+    <circle cx="112.8" cy="193.2" r="4"/><circle cx="148.8" cy="193.2" r="4"/><circle cx="184.8" cy="193.2" r="4"/>
+  </g>
+  <circle cx="148.8" cy="157.2" r="4" fill="#d8615c"/>
+  <circle cx="148.8" cy="157.2" r="8" fill="none" stroke="#d8615c" stroke-width="1.5"/>
+  <!-- one comparison's four texels -->
+  <rect x="66" y="96" width="72" height="72" fill="none" stroke="#4a90d9" stroke-width="2" stroke-dasharray="4 3"/>
+  <text x="30" y="300" fill="#8590a0">grid: texels of one level</text>
+  <text x="30" y="320" fill="#d8615c">ringed: the point that is shaded</text>
+  <text x="30" y="340" fill="#e0883a">dots: comparisons, one texel apart</text>
+  <text x="30" y="360" fill="#4a90d9">dashed: the 4 texels one comparison mixes</text>
+
+  <!-- Low -->
+  <rect x="362" y="96" width="108" height="108" fill="#e0883a" fill-opacity="0.18" stroke="none"/>
+  <path d="M290 60V276M326 60V276M362 60V276M398 60V276M434 60V276M470 60V276M506 60V276M290 60H506M290 96H506M290 132H506M290 168H506M290 204H506M290 240H506M290 276H506" stroke="#8590a0" stroke-width="1" fill="none"/>
+  <g fill="#e0883a">
+    <circle cx="390.8" cy="139.2" r="4"/><circle cx="426.8" cy="139.2" r="4"/>
+    <circle cx="390.8" cy="175.2" r="4"/><circle cx="426.8" cy="175.2" r="4"/>
+  </g>
+  <circle cx="408.8" cy="157.2" r="4" fill="#d8615c"/>
+  <circle cx="408.8" cy="157.2" r="8" fill="none" stroke="#d8615c" stroke-width="1.5"/>
+  <text x="290" y="300" fill="#e0883a">shaded: the texels that count,</text>
+  <text x="290" y="320" fill="#e0883a">side + 1 across</text>
+
+  <!-- levels -->
+  <rect x="560" y="60" width="192" height="192" fill="#9a7fd6" fill-opacity="0.15" stroke="#9a7fd6" stroke-width="1.5"/>
+  <rect x="560" y="60" width="48" height="48" fill="#4daf7c" fill-opacity="0.25" stroke="#4daf7c" stroke-width="1.5"/>
+  <rect x="560" y="60" width="12" height="12" fill="#4a90d9" fill-opacity="0.5" stroke="#4a90d9" stroke-width="1.5"/>
+  <text x="550" y="276" fill="#4a90d9">level 0: 4 texels of width τ₀</text>
+  <text x="550" y="296" fill="#4daf7c">level 1: 4 texels of width 4 τ₀</text>
+  <text x="550" y="316" fill="#9a7fd6">level 2: 4 texels of width 16 τ₀</text>
+  <text x="550" y="346" fill="#8590a0">A wider penumbra reads a coarser</text>
+  <text x="550" y="364" fill="#8590a0">level with the same comparisons.</text>
+</svg>

@@ -23,6 +23,7 @@ use paper_render::{Exaggeration, Pose};
 use super::bench::Bench;
 use super::folding::{self, Table, exaggeration, read_pointer};
 use super::gesture::{Gesture, Reach};
+use super::hint;
 use super::orient::{Folded, on_plane, orientation_of};
 use super::panels::Measured;
 use super::pick::{Picks, Ticks};
@@ -320,13 +321,14 @@ fn shaped(
     command = command.or(from_row);
     let problem = folding::fold_problem(state, plane)
         .or_else(|| shell_text::plane_problem(plane, |step| state.row_of_step(step)));
-    let (hint, tone) = match (&state.refused, problem) {
-        (Some(refusal), _) => (text::shape_refusal(&refusal.error, row_of(state)), Tone::Problem),
-        (None, Some(problem)) => (problem, Tone::Problem),
-        (None, None) if state.insight.openings.is_empty() => (text::NOTHING_OPENS.to_owned(), Tone::Guide),
-        (None, None) => (text::SHAPE_HINT.to_owned(), Tone::Guide),
+    let refused =
+        state.refused.as_ref().map(|refusal| (text::shape_refusal(&refusal.error, row_of(state)), Tone::Problem));
+    let rest = || {
+        let next = if state.insight.openings.is_empty() { text::NOTHING_OPENS } else { text::SHAPE_HINT };
+        (next.to_owned(), Tone::Guide)
     };
-    widgets::hint_line(ui, frame.areas.hint, &hint, tone);
+    let line = hint::line(problem, refused, rest, |text| hint::fits(ui, frame.areas.hint, text));
+    widgets::hint_line(ui, frame.areas.hint, &line.text, line.tone);
 
     let geometry = plane.flight_ready().ok().map(FlightReady::geometry).or(plane.flat());
     let pose = Pose::at(SHAPE_SPOT);
@@ -430,16 +432,22 @@ fn bending(
     if let (true, true, Some(Ok(offer))) = (commit, waits, &proposal) {
         command = Some(Command::Bend(offer.bends.clone()));
     }
-    let (hint, tone) = match (&proposal, gesture) {
+    let doing = match (&proposal, gesture) {
         (Some(Err(refusal)), _) => {
             let lone = state.insight.lone_fold().map(row_of(state));
-            (text::bend_refusal(&refusal.why, row_of(state), lone), Tone::Problem)
+            Some((text::bend_refusal(&refusal.why, row_of(state), lone), Tone::Problem))
         }
-        (Some(Ok(offer)), _) => (text::bend_waiting(offer.bends.len()).to_owned(), Tone::Guide),
-        (None, Gesture::Chosen(_) | Gesture::Dragging { .. }) => (text::BEND_SECOND.to_owned(), Tone::Guide),
-        (None, _) => (text::bend_first(metrics.touch), Tone::Guide),
+        (Some(Ok(offer)), _) => Some((text::bend_waiting(offer.bends.len()).to_owned(), Tone::Guide)),
+        (None, Gesture::Chosen(_) | Gesture::Dragging { .. }) => Some((text::BEND_SECOND.to_owned(), Tone::Guide)),
+        (None, _) => None,
     };
-    widgets::hint_line(ui, frame.areas.hint, &hint, tone);
+    let line = hint::line(
+        folding::fold_problem(state, plane),
+        doing,
+        || (text::bend_first(metrics.touch), Tone::Guide),
+        |text| hint::fits(ui, frame.areas.hint, text),
+    );
+    widgets::hint_line(ui, frame.areas.hint, &line.text, line.tone);
 
     let hover = frame.view.response.hover_pos().filter(|_| !metrics.touch && !gesture.holds_the_pointer());
     let aimed = match gesture {

@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 380" width="780" height="380" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <title>The view volume with reversed depth, and the view rectangle inside the picture</title>
+  <defs>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8590a0"/></marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4a90d9"/></marker>
+  </defs>
+
+  <!-- the view volume from the side -->
+  <text x="20" y="24" fill="#8590a0" font-weight="600">View volume from the side (not to scale)</text>
+  <polygon points="90,131.3 330,19.4 330,280.6 90,168.7" fill="#4a90d9" fill-opacity="0.15" stroke="none"/>
+  <g stroke="#4a90d9" stroke-width="1.5">
+    <line x1="50" y1="150" x2="330" y2="19.4"/>
+    <line x1="50" y1="150" x2="330" y2="280.6"/>
+    <line x1="90" y1="131.3" x2="90" y2="168.7" stroke-width="3"/>
+  </g>
+  <g stroke="#4a90d9" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#ab)">
+    <line x1="330" y1="19.4" x2="360" y2="5.4"/>
+    <line x1="330" y1="280.6" x2="360" y2="294.6"/>
+  </g>
+  <line x1="50" y1="150" x2="318" y2="150" stroke="#8590a0" stroke-width="1.2" stroke-dasharray="5 4" marker-end="url(#ag)"/>
+  <circle cx="50" cy="150" r="5" fill="#4a90d9"/>
+  <path d="M104.4 124.6 A60 60 0 0 1 104.4 175.4" fill="none" stroke="#e0883a" stroke-width="1.5"/>
+  <g fill="#8590a0">
+    <text x="24" y="136">eye</text>
+    <text x="240" y="142">view −z</text>
+    <text x="344" y="154">no far plane</text>
+  </g>
+  <text x="122" y="136" fill="#e0883a">fov_y</text>
+  <text x="62" y="196" fill="#4a90d9">near plane,</text>
+  <text x="62" y="214" fill="#4a90d9">n = 0.01 m</text>
+  <!-- depth axis -->
+  <line x1="50" y1="330" x2="400" y2="330" stroke="#8590a0" stroke-width="1.5" marker-end="url(#ag)"/>
+  <g stroke="#8590a0" stroke-width="1.5">
+    <line x1="90" y1="324" x2="90" y2="336"/>
+    <line x1="130" y1="324" x2="130" y2="336"/>
+    <line x1="250" y1="324" x2="250" y2="336"/>
+  </g>
+  <g fill="#8590a0" text-anchor="middle">
+    <text x="90" y="354">z = n</text>
+    <text x="130" y="354">2 n</text>
+    <text x="250" y="354">5 n</text>
+    <text x="90" y="316">1</text>
+    <text x="130" y="316">0.5</text>
+    <text x="250" y="316">0.2</text>
+    <text x="388" y="316">→ 0</text>
+  </g>
+  <text x="270" y="372" fill="#8590a0">depth = n / z</text>
+
+  <!-- the view rectangle -->
+  <text x="470" y="24" fill="#8590a0" font-weight="600">ViewRect inside the picture</text>
+  <rect x="470" y="50" width="290" height="180" fill="none" stroke="#8590a0" stroke-width="1.5"/>
+  <rect x="673" y="50" width="87" height="180" fill="#8590a0" fill-opacity="0.25" stroke="none"/>
+  <rect x="470" y="50" width="203" height="180" fill="#e0883a" fill-opacity="0.12" stroke="#e0883a" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <g stroke="#e0883a" stroke-width="1.5">
+    <line x1="561.5" y1="140" x2="581.5" y2="140"/>
+    <line x1="571.5" y1="130" x2="571.5" y2="150"/>
+  </g>
+  <circle cx="470" cy="50" r="4" fill="#e0883a"/>
+  <circle cx="673" cy="230" r="4" fill="#e0883a"/>
+  <g fill="#e0883a">
+    <text x="478" y="70">min = (0, 0)</text>
+    <text x="570" y="222">max = (0.7, 1)</text>
+    <text x="504" y="170">the target lands here</text>
+  </g>
+  <g fill="#8590a0">
+    <text x="690" y="144">panel</text>
+    <text x="470" y="256">The scene still fills the whole picture.</text>
+    <text x="470" y="276">The camera's centre and field of view</text>
+    <text x="470" y="296">refer to the dashed rectangle.</text>
+  </g>
+</svg>

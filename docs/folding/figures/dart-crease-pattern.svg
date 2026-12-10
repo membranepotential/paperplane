@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 580" width="800" height="580" role="img">
+  <title>The crease pattern of the classic dart</title>
+  <polygon points="80,540 426.5,540 426.5,49.95 80,49.95" fill="#5d9bd3" fill-opacity="0.1" stroke="#8a96a8" stroke-opacity="1" stroke-width="1.2" stroke-linejoin="round"/>
+  <polygon points="426.5,468.21 426.5,309.24 253.25,49.95" fill="#5d9bd3" fill-opacity="0.22" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="405.71" y="352.07" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">0</text>
+  <polygon points="426.5,165.71 426.5,121.71 253.25,49.95" fill="#d6a03c" fill-opacity="0.22" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="405.71" y="136.46" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">1</text>
+  <polygon points="426.5,121.71 426.5,84.41 253.25,49.95" fill="#5d9bd3" fill-opacity="0.22" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="405.71" y="100.69" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">2</text>
+  <polygon points="350.73,540 426.5,540 426.5,468.21 253.25,49.95" fill="#d6a03c" fill-opacity="0.22" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="380.74" y="477.27" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">3</text>
+  <polygon points="253.25,540 350.73,540 253.25,49.95" fill="#5d9bd3" fill-opacity="0.22" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="296.14" y="485.19" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">4</text>
+  <polygon points="426.5,84.41 426.5,49.95 253.25,49.95" fill="#d6a03c" fill-opacity="0.22" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="405.71" y="69.11" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">5</text>
+  <polygon points="426.5,223.2 426.5,165.71 253.25,49.95" fill="#5d9bd3" fill-opacity="0.22" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="405.71" y="181.12" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">6</text>
+  <polygon points="426.5,309.24 426.5,223.2 253.25,49.95" fill="#d6a03c" fill-opacity="0.22" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="405.71" y="244.27" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">7</text>
+  <polygon points="253.25,49.95 80,223.2 80,309.24" fill="#5d9bd3" fill-opacity="0.22" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="100.79" y="244.27" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">8</text>
+  <polygon points="253.25,49.95 80,165.71 80,223.2" fill="#d6a03c" fill-opacity="0.22" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="100.79" y="181.12" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">9</text>
+  <polygon points="253.25,49.95 80,49.95 80,84.41" fill="#5d9bd3" fill-opacity="0.22" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="100.79" y="69.11" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">10</text>
+  <polygon points="155.77,540 253.25,540 253.25,49.95" fill="#d6a03c" fill-opacity="0.22" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="210.36" y="485.19" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">11</text>
+  <polygon points="80,540 155.77,540 253.25,49.95 80,468.21" fill="#5d9bd3" fill-opacity="0.22" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="125.76" y="477.27" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">12</text>
+  <polygon points="253.25,49.95 80,84.41 80,121.71" fill="#d6a03c" fill-opacity="0.22" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="100.79" y="100.69" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">13</text>
+  <polygon points="253.25,49.95 80,121.71 80,165.71" fill="#5d9bd3" fill-opacity="0.22" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="100.79" y="136.46" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">14</text>
+  <polygon points="253.25,49.95 80,309.24 80,468.21" fill="#d6a03c" fill-opacity="0.22" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="100.79" y="352.07" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">15</text>
+  <line x1="426.5" y1="468.21" x2="253.25" y2="49.95" stroke="#4f8fd6" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="7 4"/>
+  <text x="432.5" y="472.21" font-size="11" fill="#4f8fd6" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 4</text>
+  <line x1="426.5" y1="309.24" x2="253.25" y2="49.95" stroke="#4f8fd6" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="7 4"/>
+  <text x="432.5" y="313.24" font-size="11" fill="#4f8fd6" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 7</text>
+  <line x1="253.25" y1="49.95" x2="426.5" y2="165.71" stroke="#e0685a" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="9 3 2 3"/>
+  <text x="432.5" y="169.71" font-size="11" fill="#e0685a" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 7</text>
+  <line x1="253.25" y1="49.95" x2="426.5" y2="121.71" stroke="#e0685a" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="9 3 2 3"/>
+  <text x="432.5" y="125.71" font-size="11" fill="#e0685a" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 4</text>
+  <line x1="253.25" y1="49.95" x2="426.5" y2="84.41" stroke="#4f8fd6" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="7 4"/>
+  <text x="432.5" y="88.41" font-size="11" fill="#4f8fd6" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 7</text>
+  <line x1="253.25" y1="49.95" x2="350.73" y2="540" stroke="#e0685a" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="9 3 2 3"/>
+  <text x="350.73" y="556" font-size="11" fill="#e0685a" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 7</text>
+  <line x1="253.25" y1="49.95" x2="253.25" y2="540" stroke="#4f8fd6" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="7 4"/>
+  <text x="253.25" y="556" font-size="11" fill="#4f8fd6" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 5</text>
+  <line x1="253.25" y1="49.95" x2="426.5" y2="223.2" stroke="#4f8fd6" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="7 4"/>
+  <text x="432.5" y="227.2" font-size="11" fill="#4f8fd6" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 2</text>
+  <line x1="253.25" y1="49.95" x2="80" y2="223.2" stroke="#4f8fd6" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="7 4"/>
+  <text x="74" y="227.2" font-size="11" fill="#4f8fd6" text-anchor="end" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 1</text>
+  <line x1="253.25" y1="49.95" x2="80" y2="309.24" stroke="#4f8fd6" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="7 4"/>
+  <text x="74" y="313.24" font-size="11" fill="#4f8fd6" text-anchor="end" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 6</text>
+  <line x1="253.25" y1="49.95" x2="80" y2="165.71" stroke="#e0685a" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="9 3 2 3"/>
+  <text x="74" y="169.71" font-size="11" fill="#e0685a" text-anchor="end" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 6</text>
+  <line x1="253.25" y1="49.95" x2="80" y2="84.41" stroke="#4f8fd6" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="7 4"/>
+  <text x="74" y="88.41" font-size="11" fill="#4f8fd6" text-anchor="end" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 6</text>
+  <line x1="253.25" y1="49.95" x2="155.77" y2="540" stroke="#e0685a" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="9 3 2 3"/>
+  <text x="155.77" y="556" font-size="11" fill="#e0685a" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 6</text>
+  <line x1="253.25" y1="49.95" x2="80" y2="468.21" stroke="#4f8fd6" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="7 4"/>
+  <text x="74" y="472.21" font-size="11" fill="#4f8fd6" text-anchor="end" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 3</text>
+  <line x1="253.25" y1="49.95" x2="80" y2="121.71" stroke="#e0685a" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="9 3 2 3"/>
+  <text x="74" y="125.71" font-size="11" fill="#e0685a" text-anchor="end" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 3</text>
+  <circle cx="253.25" cy="49.95" r="4" fill="#8a96a8" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <text x="253.25" y="39.95" font-size="12" fill="#8a96a8" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">nose (105, 297): all 15 creases end here</text>
+  <line x1="500" y1="66" x2="526" y2="66" stroke="#4f8fd6" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="7 4"/>
+  <text x="532" y="71" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">valley, seen on the front (9)</text>
+  <line x1="500" y1="88" x2="526" y2="88" stroke="#e0685a" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="9 3 2 3"/>
+  <text x="532" y="93" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">mountain (6)</text>
+  <polygon points="500,108 516,108 516,120 500,120" fill="#5d9bd3" fill-opacity="0.3" stroke="#8a96a8" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="522" y="119" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">facet lies front up in the packet</text>
+  <polygon points="500,130 516,130 516,142 500,142" fill="#d6a03c" fill-opacity="0.3" stroke="#8a96a8" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="522" y="141" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">facet lies back up</text>
+  <text x="500" y="176" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Numbers in the facets: position in the</text>
+  <text x="500" y="192" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">packet, 0 at the bottom.</text>
+  <text x="500" y="208" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif"></text>
+  <text x="500" y="224" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">At the end of each crease: the step that</text>
+  <text x="500" y="240" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">folded it. Pieces of crease per step:</text>
+  <text x="512" y="256" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 1: 1</text>
+  <text x="512" y="272" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 2: 1</text>
+  <text x="512" y="288" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 3: 2</text>
+  <text x="512" y="304" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 4: 2</text>
+  <text x="512" y="320" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 5: 1</text>
+  <text x="512" y="336" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 6: 4</text>
+  <text x="512" y="352" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 7: 4</text>
+  <text x="500" y="384" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Steps 3, 4, 6 and 7 cross paper that</text>
+  <text x="500" y="400" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">was folded before, so each leaves</text>
+  <text x="500" y="416" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">several creases on the sheet.</text>
+  <text x="500" y="448" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Coordinates in mm on the sheet,</text>
+  <text x="500" y="462" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">origin bottom left.</text>
+</svg>

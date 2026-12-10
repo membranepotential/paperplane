@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 340" width="780" height="340" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <title>A stack of layers in section, at its real thickness and with the thickness exaggerated</title>
+  <defs>
+    <marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e0883a"/></marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8590a0"/></marker>
+  </defs>
+  <g fill="#8590a0">
+    <text x="20" y="24" font-weight="600">(a) factor k = 1</text>
+    <text x="250" y="24" font-weight="600">(b) flat stack, k = 4</text>
+    <text x="560" y="24" font-weight="600">(c) upright stack, k = 4</text>
+  </g>
+
+  <!-- (a) real thickness -->
+  <line x1="20" y1="270" x2="220" y2="270" stroke="#8590a0" stroke-width="1.5"/>
+  <g fill="#4a90d9" fill-opacity="0.35" stroke="#4a90d9" stroke-width="1">
+    <rect x="30" y="262" width="180" height="8"/>
+    <rect x="30" y="254" width="120" height="8"/>
+    <rect x="30" y="246" width="70" height="8"/>
+  </g>
+  <g fill="#8590a0">
+    <text x="20" y="292">surface the pile stands on</text>
+    <text x="20" y="232">3 layers, each t thick</text>
+  </g>
+
+  <!-- (b) flat stack exaggerated -->
+  <line x1="250" y1="270" x2="530" y2="270" stroke="#e0883a" stroke-width="2"/>
+  <g fill="#4a90d9" fill-opacity="0.35" stroke="#4a90d9" stroke-width="1">
+    <rect x="300" y="238" width="180" height="32"/>
+    <rect x="300" y="206" width="120" height="32"/>
+    <rect x="300" y="174" width="70" height="32"/>
+  </g>
+  <!-- mid-planes -->
+  <g stroke="#4a90d9" stroke-width="1" stroke-dasharray="5 4">
+    <line x1="300" y1="254" x2="480" y2="254"/>
+    <line x1="300" y1="222" x2="420" y2="222"/>
+    <line x1="300" y1="190" x2="370" y2="190"/>
+  </g>
+  <!-- real stack, dotted -->
+  <g fill="none" stroke="#8590a0" stroke-width="1" stroke-dasharray="2 3">
+    <rect x="300" y="262" width="180" height="8"/>
+    <rect x="300" y="254" width="120" height="8"/>
+    <rect x="300" y="246" width="70" height="8"/>
+  </g>
+  <!-- lifts: from the real mid-plane to the drawn mid-plane -->
+  <g stroke="#e0883a" stroke-width="1.5" marker-end="url(#ao)">
+    <line x1="462" y1="266" x2="462" y2="255"/>
+    <line x1="402" y1="258" x2="402" y2="223"/>
+    <line x1="352" y1="250" x2="352" y2="191"/>
+  </g>
+  <g fill="#e0883a">
+    <text x="486" y="258">lift 1.5 t</text>
+    <text x="426" y="226">lift 4.5 t</text>
+    <text x="376" y="194">lift 7.5 t</text>
+    <text x="250" y="292">anchor a = DrawnPile.bottom:</text>
+    <text x="250" y="310">the lower face of the lowest layer</text>
+  </g>
+  <line x1="250" y1="174" x2="296" y2="174" stroke="#8590a0" stroke-width="1" stroke-dasharray="5 4"/>
+  <text x="250" y="166" fill="#8590a0">DrawnPile.top</text>
+  <line x1="286" y1="238" x2="286" y2="270" stroke="#8590a0" stroke-width="1.2" marker-start="url(#ag)" marker-end="url(#ag)"/>
+  <text x="258" y="258" fill="#8590a0">k t</text>
+  <text x="250" y="332" fill="#8590a0">dotted: the real pile</text>
+
+  <!-- (c) upright stack: a keel seen from the front -->
+  <line x1="660" y1="82" x2="660" y2="280" stroke="#e0883a" stroke-width="2" stroke-dasharray="7 4"/>
+  <g fill="#4a90d9" fill-opacity="0.35" stroke="#4a90d9" stroke-width="1">
+    <rect x="628" y="90" width="32" height="160"/>
+    <rect x="660" y="90" width="32" height="160"/>
+  </g>
+  <g fill="none" stroke="#8590a0" stroke-width="1" stroke-dasharray="2 3">
+    <rect x="652" y="90" width="8" height="160"/>
+    <rect x="660" y="90" width="8" height="160"/>
+  </g>
+  <g stroke="#e0883a" stroke-width="1.5" marker-end="url(#ao)">
+    <line x1="656" y1="170" x2="645" y2="170"/>
+    <line x1="664" y1="170" x2="675" y2="170"/>
+  </g>
+  <g fill="#e0883a">
+    <text x="560" y="304">anchor a = plane through the</text>
+    <text x="560" y="322">origin of the plane frame</text>
+  </g>
+  <g fill="#8590a0">
+    <text x="560" y="56">two layers of a keel,</text>
+    <text x="560" y="74">seen from the front</text>
+  </g>
+</svg>

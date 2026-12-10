@@ -2,6 +2,8 @@
 
 A folded plane is thrown and flies as one rigid body. This page defines how mass, air forces and motion are computed, what the model leaves out, and how we check it.
 
+This page holds the decisions and their reasons, in the order they were made. [model.md](model.md) describes the model as it is now, in the order the computation runs, with the mathematics, figures, all parameters, and an analysis of what the model leaves out.
+
 Decisions on this page:
 
 - [D10: One rigid body with forces per strip](#d10-one-rigid-body-with-forces-per-strip)
@@ -510,6 +512,8 @@ The result is a report: how far each wing tip and the nose bend in a steady glid
 Assumptions: small deflections, elastic paper, no buckling. `E` and the 30° limit are entries in the tunable parameters.
 
 ### Step 2: flexible plane
+
+The design of this step is on its own page: [flexible-plane.md](flexible-plane.md) (D46 to D49, 2026-12-10). It keeps the mesh below but does not integrate it in flight: the mesh is solved once per plane for its bending patterns, and the flight carries at most 8 shape coordinates beside the rigid body. The paragraphs below are the plan as it stood before that design.
 
 The plane becomes a mesh of springs, the bar-and-hinge model that Origami Simulator uses for folding ([research](../research/03-folding.md#physical-fold-simulation)):
 
