@@ -135,6 +135,14 @@ impl Arm {
     pub(super) fn arm(&self, normal: DVec3) -> DVec3 {
         self.along.cross(normal) * self.share
     }
+
+    /// The force on this piece on paper turned as `p` turns it, per unit of
+    /// air density: `Γ (u · (l × n')) n'` with the turned normal `n'`, the
+    /// vortex strength `strength` and the air `stream` at the piece.
+    fn bent_force(&self, strength: f64, stream: DVec3, p: &PaperMotion) -> DVec3 {
+        let normal = p.rotation * self.normal;
+        normal * (strength * stream.dot(self.arm(normal)))
+    }
 }
 
 /// A vortex as the loads of a bent plane need it (D48).
@@ -203,26 +211,38 @@ impl PieceVortices {
         strengths: &mut Vec<[f64; 1]>,
         each: &mut dyn FnMut(&KeptVortex, DVec3, DVec3),
     ) {
-        let stream = |p: &PaperMotion, at: DVec3| air - omega.cross(at) - p.velocity_at(at);
-        strengths.clear();
-        strengths.extend(self.vortices.iter().map(|v| {
-            let p = paper(v);
-            [-(p.rotation * v.normal).dot(stream(&p, v.control))]
-        }));
-        self.factors.solve(strengths);
+        self.bent_strengths(air, omega, self.vortices.iter().map(&paper), strengths);
         for (v, [strength]) in self.vortices.iter().zip(strengths.iter()) {
             let p = paper(v);
             let (force, torque) = v.arms.iter().fold((DVec3::ZERO, DVec3::ZERO), |(force, torque), piece| {
-                let normal = p.rotation * piece.normal;
-                let f = normal * (strength * stream(&p, piece.point).dot(piece.arm(normal)));
+                let f = piece.bent_force(*strength, stream(air, omega, &p, piece.point), &p);
                 (force + f, torque + piece.point.cross(f))
             });
             each(v, force, torque);
         }
     }
-}
 
-impl PieceVortices {
+    /// The strengths of the vortices on bent paper, into `strengths`:
+    /// no flow through the turned paper at the control points. `paper`
+    /// gives the motion of the paper at each control point, in the order of
+    /// the vortices.
+    fn bent_strengths(
+        &self,
+        air: DVec3,
+        omega: DVec3,
+        paper: impl Iterator<Item = PaperMotion>,
+        strengths: &mut Vec<[f64; 1]>,
+    ) {
+        strengths.clear();
+        strengths.extend(
+            self.vortices
+                .iter()
+                .zip(paper)
+                .map(|(v, p)| [-(p.rotation * v.normal).dot(stream(air, omega, &p, v.control))]),
+        );
+        self.factors.solve(strengths);
+    }
+
     /// FX3 probe: as [`PieceVortices::bent_loads`], but the condition of
     /// each vortex sees the paper at its control point, `control[i]`, and
     /// each piece of it the paper under the piece, `arms[i][j]`. The force
@@ -235,30 +255,27 @@ impl PieceVortices {
         control: &[PaperMotion],
         arms: &[Vec<PaperMotion>],
     ) -> Vec<Vec<DVec3>> {
-        let stream = |p: &PaperMotion, at: DVec3| air - omega.cross(at) - p.velocity_at(at);
-        let mut strengths: Vec<[f64; 1]> = self
-            .vortices
-            .iter()
-            .zip(control)
-            .map(|(v, p)| [-(p.rotation * v.normal).dot(stream(p, v.control))])
-            .collect();
-        self.factors.solve(&mut strengths);
+        let mut strengths = Vec::new();
+        self.bent_strengths(air, omega, control.iter().copied(), &mut strengths);
         self.vortices
             .iter()
             .zip(arms)
             .zip(strengths)
             .map(|((v, papers), [strength])| {
-                v.arms
-                    .iter()
-                    .zip(papers)
-                    .map(|(piece, p)| {
-                        let normal = p.rotation * piece.normal;
-                        normal * (strength * stream(p, piece.point).dot(piece.arm(normal)))
-                    })
-                    .collect()
+                let force = |(piece, p): (&Arm, &PaperMotion)| {
+                    piece.bent_force(strength, stream(air, omega, p, piece.point), p)
+                };
+                v.arms.iter().zip(papers).map(force).collect()
             })
             .collect()
     }
+}
+
+/// The air that the point `at` of paper that moves with `p` meets, body
+/// frame: the air velocity `air` at the centre of mass less the motion of
+/// the body, turning with `omega`, and of the paper.
+fn stream(air: DVec3, omega: DVec3, p: &PaperMotion, at: DVec3) -> DVec3 {
+    air - omega.cross(at) - p.velocity_at(at)
 }
 
 /// Velocity at `p` induced by a horseshoe vortex of unit strength.
