@@ -11,7 +11,7 @@ The renderer stays within WebGL2, so the same code runs natively, in browsers wi
 | `gpu` | `Gpu` (adapter, device, queue), `WindowSurface`, `GpuError` (no device at start), `RenderError` (what the GPU reported later), `FrameOutcome` and `SkipReason` (whether a window got its frame) |
 | `renderer` | `Renderer`: the GPU state and the three render passes; `UiFrame`; `SceneTexture` |
 | `scene` | What one frame shows, as plain data: `Scene`, `PlacedPlane`, `Pose`, `Exaggeration`, `OverlayLine`, `LinePattern`, `Colour`; and `Setting`, where the scene takes place |
-| `camera` | `Camera` (eye, target, field of view) and `OrbitCamera`, which input drives |
+| `camera` | `Camera` (eye, target, field of view) and `OrbitCamera`, which input drives: its eye stays above the floor and never straight above or below its target, wherever the target is; `right` and `up` are the axes of its picture |
 | `mesh` | The paper mesh: each panel of a `PlaneGeometry` becomes two faces, rims on its free edges and joints to the panels it meets at creases (see [Paper mesh](#paper-mesh)) |
 | `hall` | The hall's size (`HALL`), its mesh and its materials; the workbench (`BENCH`) and its mesh |
 | `image` | `RgbaImage`, a rendered picture in memory, and saving it as PNG |

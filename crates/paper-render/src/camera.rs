@@ -111,15 +111,32 @@ impl Camera {
 }
 
 /// A camera that circles a target, driven by drag and pinch.
+///
+/// Every state it can reach shows a picture, wherever the target is: the
+/// eye stays [`OrbitCamera::FLOOR_CLEARANCE`] above the floor at `Y = 0`,
+/// its pitch stays from [`OrbitCamera::MIN_PITCH`] to
+/// [`OrbitCamera::MAX_PITCH`], and the distance a zoom chooses stays from
+/// [`OrbitCamera::MIN_DISTANCE`] to [`OrbitCamera::MAX_DISTANCE`]. So the
+/// eye never stands straight above or below the target, where the picture
+/// has no "up". A turn or zoom by a value that is not a finite number
+/// changes nothing.
+///
+/// Near the floor the eye is lifted. A target below the floor, such as a
+/// point the app's following camera aims at under a landed plane, may need
+/// more than the steepest pitch: then the eye also stands back, as far as
+/// the steepest pitch needs to clear the floor.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OrbitCamera {
     pub target: DVec3,
     pub fov_y: Angle,
+    /// The distance the player chose. The eye may stand farther back, see
+    /// [`OrbitCamera::distance`].
     distance: f64,
     /// Rotation about `+Y` of the direction from the target to the eye. Zero
     /// puts the eye behind the target, on its `-X` side.
     yaw: Angle,
     /// Height of the eye above the target, as an angle. Positive looks down.
+    /// The eye may stand higher, see [`OrbitCamera::eye`].
     pitch: Angle,
 }
 
@@ -132,41 +149,79 @@ impl OrbitCamera {
     /// never looks at the hall from below.
     pub const FLOOR_CLEARANCE: f64 = 0.05;
 
+    /// A camera around `target`, which must be finite.
     pub fn new(target: DVec3, distance: f64, yaw: Angle, pitch: Angle) -> Self {
-        let mut camera = OrbitCamera { target, fov_y: Angle::from_degrees(50.0), distance: 1.0, yaw, pitch };
-        camera.orbit(Angle::ZERO, Angle::ZERO);
+        let mut camera = OrbitCamera {
+            target,
+            fov_y: Angle::from_degrees(50.0),
+            distance: 1.0,
+            yaw: Angle::ZERO,
+            pitch: Angle::ZERO,
+        };
+        camera.orbit(yaw, pitch);
         camera.zoom(distance);
         camera
     }
 
+    /// The distance from the eye to the target: the one chosen, or farther
+    /// where the eye has to stand back to clear the floor.
     pub fn distance(&self) -> f64 {
-        self.distance
+        self.shown().0
     }
 
     /// Turns the eye around the target. Positive `yaw` moves it toward `+Z`
     /// when it looks down the hall, positive `pitch` moves it up.
     pub fn orbit(&mut self, yaw: Angle, pitch: Angle) {
         let full_turn = std::f64::consts::TAU;
-        self.yaw = Angle::from_radians((self.yaw.radians() + yaw.radians()).rem_euclid(full_turn));
-        let pitch = self.pitch.radians() + pitch.radians();
-        self.pitch = Angle::from_radians(pitch.clamp(Self::MIN_PITCH.radians(), Self::MAX_PITCH.radians()));
+        if yaw.radians().is_finite() {
+            self.yaw = Angle::from_radians((self.yaw.radians() + yaw.radians()).rem_euclid(full_turn));
+        }
+        if pitch.radians().is_finite() {
+            let pitch = self.pitch.radians() + pitch.radians();
+            self.pitch = Angle::from_radians(pitch.clamp(Self::MIN_PITCH.radians(), Self::MAX_PITCH.radians()));
+        }
     }
 
-    /// Multiplies the distance to the target. Below 1 moves closer.
+    /// Multiplies the chosen distance to the target. Below 1 moves closer.
     pub fn zoom(&mut self, factor: f64) {
         if factor.is_finite() && factor > 0.0 {
             self.distance = (self.distance * factor).clamp(Self::MIN_DISTANCE, Self::MAX_DISTANCE);
         }
     }
 
+    /// The distance and the pitch in radians the eye is shown at. Derived,
+    /// not stored, so the chosen ones come back when the camera moves away
+    /// from the floor.
+    fn shown(&self) -> (f64, f64) {
+        // How far the eye must stand above the target to clear the floor.
+        let rise = Self::FLOOR_CLEARANCE - self.target.y;
+        let steepest = Self::MAX_PITCH.radians();
+        let distance = self.distance.max(rise / steepest.sin());
+        let lowest = (rise / distance).clamp(-1.0, 1.0).asin();
+        // `lowest` is at most `steepest` by the line before; `min` says so.
+        (distance, self.pitch.radians().max(lowest).min(steepest))
+    }
+
     pub fn eye(&self) -> DVec3 {
-        // Lift the eye just enough to stay above the floor. Derived here, not
-        // stored, so the stored pitch comes back when the camera moves away.
-        let lowest = ((Self::FLOOR_CLEARANCE - self.target.y) / self.distance).clamp(-1.0, 1.0).asin();
-        let pitch = self.pitch.radians().max(lowest);
+        let (distance, pitch) = self.shown();
         let (yaw_sin, yaw_cos) = self.yaw.radians().sin_cos();
         let (pitch_sin, pitch_cos) = pitch.sin_cos();
-        self.target + self.distance * DVec3::new(-pitch_cos * yaw_cos, pitch_sin, pitch_cos * yaw_sin)
+        self.target + distance * DVec3::new(-pitch_cos * yaw_cos, pitch_sin, pitch_cos * yaw_sin)
+    }
+
+    /// The direction of the picture's right edge in the world: level, and a
+    /// unit vector at right angles to the line of sight.
+    pub fn right(&self) -> DVec3 {
+        let (yaw_sin, yaw_cos) = self.yaw.radians().sin_cos();
+        DVec3::new(yaw_sin, 0.0, yaw_cos)
+    }
+
+    /// The direction of the picture's upper edge in the world: a unit vector
+    /// at right angles to [`OrbitCamera::right`] and to the line of sight.
+    pub fn up(&self) -> DVec3 {
+        let (yaw_sin, yaw_cos) = self.yaw.radians().sin_cos();
+        let (pitch_sin, pitch_cos) = self.shown().1.sin_cos();
+        DVec3::new(pitch_sin * yaw_cos, pitch_cos, -pitch_sin * yaw_sin)
     }
 
     pub fn camera(&self) -> Camera {
@@ -219,6 +274,47 @@ mod tests {
         orbit.orbit(Angle::ZERO, Angle::from_degrees(-80.0));
         assert!((orbit.eye().y - OrbitCamera::FLOOR_CLEARANCE).abs() < TOLERANCE);
         assert!((orbit.eye().distance(orbit.target) - 3.0).abs() < TOLERANCE);
+    }
+
+    /// A target deeper below the floor than the camera is far from it (the
+    /// case of a camera that turned NaN in the app): zoomed all the way in,
+    /// the eye stands back and keeps above the floor, at the steepest pitch,
+    /// not straight above the target.
+    #[test]
+    fn a_target_below_the_floor_keeps_the_eye_above_it_and_never_straight_above() {
+        let target = DVec3::new(0.8, -0.62, -0.4);
+        let mut orbit = OrbitCamera::new(target, 0.6, Angle::ZERO, Angle::from_degrees(-80.0));
+        orbit.zoom(1e-6);
+        let eye = orbit.eye();
+        assert!((eye.y - OrbitCamera::FLOOR_CLEARANCE).abs() < TOLERANCE, "{eye}");
+        let arm = eye - target;
+        assert!((arm.y / arm.length() - OrbitCamera::MAX_PITCH.sin()).abs() < TOLERANCE, "{arm}");
+        assert!((arm.length() - orbit.distance()).abs() < TOLERANCE);
+        orbit.zoom(1e6);
+        assert_eq!(orbit.distance(), OrbitCamera::MAX_DISTANCE, "far away the chosen distance comes back");
+    }
+
+    #[test]
+    fn a_turn_or_zoom_by_no_number_changes_nothing() {
+        let mut orbit = level_camera();
+        let before = orbit;
+        orbit.orbit(Angle::from_radians(f64::NAN), Angle::from_radians(f64::INFINITY));
+        orbit.zoom(f64::NEG_INFINITY);
+        assert_eq!(orbit, before);
+    }
+
+    /// `right` and `up` are the axes of the picture the camera draws, also
+    /// where the eye is lifted above the floor.
+    #[test]
+    fn right_and_up_are_the_axes_of_the_picture() {
+        let low =
+            OrbitCamera::new(DVec3::new(1.0, 0.0, 0.5), 0.3, Angle::from_degrees(130.0), Angle::from_degrees(-60.0));
+        for orbit in [level_camera(), low] {
+            let view = orbit.camera().view();
+            let on_screen = |direction: DVec3| view.transform_vector3(direction);
+            assert!(on_screen(orbit.right()).distance(DVec3::X) < TOLERANCE, "{}", on_screen(orbit.right()));
+            assert!(on_screen(orbit.up()).distance(DVec3::Y) < TOLERANCE, "{}", on_screen(orbit.up()));
+        }
     }
 
     #[test]

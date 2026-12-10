@@ -22,7 +22,7 @@ use crate::screen::{
     CameraRequest, Ghost, GhostTone, Mark, MarkKind, PanelAreas, Placed, Pointer, SceneContent, ScreenFrame,
     ScreenOutput, ViewInput, WORK_SPOT,
 };
-use crate::ui::number::typed_number;
+use crate::ui::number::{shown_number, typed_number};
 use crate::ui::pen::{Dash, Ink, Pen, Weight};
 use crate::ui::registry::{self, TestId};
 use crate::ui::widgets::{self, Answer, Tone, Unit};
@@ -331,7 +331,7 @@ fn draw(
         fold_problem(state, plane),
         doing(state, &picks, gesture, aimed, proposal.as_ref(), metrics.touch, lone),
         || at_rest(state, plane, aimed, shown, metrics.touch),
-        |text| hint::fits(ui, frame.areas.hint, text),
+        |text| widgets::hint_fits(ui, frame.areas.hint, text),
     );
     widgets::hint_line(ui, frame.areas.hint, &line.text, line.tone);
     if let Some(Err(refusal)) = &proposal {
@@ -788,7 +788,10 @@ fn number_field(
                     .range(range)
                     .speed(span / 200.0)
                     .fixed_decimals(unit.decimals())
+                    .custom_formatter(|value, _| shown_number(value, unit.decimals()))
                     .suffix(unit.suffix())
+                    // A long typed text scrolls inside the field.
+                    .clip_text(true)
                     // Read once, when the player is done typing.
                     .update_while_editing(false)
                     .custom_parser(|typed| {

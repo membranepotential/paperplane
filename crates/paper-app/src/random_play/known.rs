@@ -27,39 +27,7 @@ impl Known {
 }
 
 /// Every defect the standing run lets pass, each with its regression test.
-pub const KNOWN: &[Known] = &[
-    Known {
-        check: Check::SceneNotFinite,
-        places: &["eye: DVec3(NaN, NaN, NaN)"],
-        test: "known_a_pinch_over_a_target_below_the_floor_turns_the_camera_to_nan",
-    },
-    Known {
-        check: Check::ShowsBadNumber,
-        // A readout, the line of an earlier throw ("-0.0 m in 1.6 s"), or the
-        // range of a series ("-0.0 to 0.9 m").
-        places: &["\"-0°\"", "\"-0.0 m\"", "\"-0.0 s\"", "\"-0.0 m/s\"", "\"-0.0 m in ", "\"-0.0 to "],
-        test: "known_readouts_show_a_negative_zero",
-    },
-    Known { check: Check::ShowsBadNumber, places: &["\"-0\""], test: "known_number_fields_show_a_negative_zero" },
-    Known {
-        check: Check::ControlOutOfPlace,
-        places: &[
-            "throw-again is cut",
-            "replay is cut",
-            "card-hide is cut",
-            "change-plane is cut",
-            "replay-slow is cut",
-            "replay-close is cut",
-            "camera-follow is cut",
-        ],
-        test: "known_a_throw_card_reaches_over_the_top_bar_in_a_low_view",
-    },
-    Known {
-        check: Check::ControlOutOfPlace,
-        places: &["measure-0 is cut", "measure-1 is cut", "measure-0-number is cut", "measure-1-number is cut"],
-        test: "known_the_measure_card_is_cut_in_a_low_view",
-    },
-];
+pub const KNOWN: &[Known] = &[];
 
 /// Plays `actions` from `setup` with no defect let pass, and fails with the
 /// first finding.
@@ -194,7 +162,6 @@ fn known_a_fold_in_progress_hides_that_a_step_does_not_fold() {
 /// pan of the same pinch, `ViewOffset::pan` in `view.rs`, normalizes
 /// `forward × Y`, which is zero there: the camera turns NaN and stays so.
 #[test]
-#[ignore = "known defect: a pinch over a target below the floor turns the throw camera to NaN"]
 fn known_a_pinch_over_a_target_below_the_floor_turns_the_camera_to_nan() {
     let window = Window { size: [1280.0, 800.0], scale: 1.0, touch: false };
     let setup = Setup { window, plane: Some(Origin::Preset(paper_fold::Preset::TheStable)) };
@@ -241,7 +208,6 @@ fn known_a_pinch_over_a_target_below_the_floor_turns_the_camera_to_nan() {
 /// the Throw step of the blank sheet, after the pointer aimed a little
 /// below the horizon.
 #[test]
-#[ignore = "known defect: Unit::format writes a negative zero, such as -0° or -0.0 m"]
 fn known_readouts_show_a_negative_zero() {
     let setup =
         Setup { window: Window { size: [600.0, 800.0], scale: 1.0, touch: false }, plane: Some(Origin::BlankSheet) };
@@ -271,7 +237,6 @@ fn known_readouts_show_a_negative_zero() {
 /// `DragValue` with fixed decimals) show "-0" after a throw by aim and hold
 /// whose error of the arm left an angle just below zero.
 #[test]
-#[ignore = "known defect: number fields write a negative zero, such as -0"]
 fn known_number_fields_show_a_negative_zero() {
     let setup = Setup { window: Window { size: [1280.0, 800.0], scale: 2.0, touch: true }, plane: None };
     shows_no_defect(
@@ -292,7 +257,6 @@ fn known_number_fields_show_a_negative_zero() {
 /// stands from above the window over the top bar down into the view: its
 /// buttons are cut by the top bar, and it covers the steps.
 #[test]
-#[ignore = "known defect: a result or replay card taller than the view reaches over the top bar"]
 fn known_a_throw_card_reaches_over_the_top_bar_in_a_low_view() {
     let setup = Setup { window: Window { size: [1280.0, 800.0], scale: 2.0, touch: true }, plane: None };
     shows_no_defect(
@@ -312,7 +276,6 @@ fn known_a_throw_card_reaches_over_the_top_bar_in_a_low_view() {
 /// The same low view in the Fold step: the card with the distances of a
 /// fold line (`fold-measure`) is cut by the open sheet below it.
 #[test]
-#[ignore = "known defect: the measure card of a fold line is cut in a low view"]
 fn known_the_measure_card_is_cut_in_a_low_view() {
     let setup = Setup { window: Window { size: [390.0, 844.0], scale: 2.0, touch: true }, plane: None };
     shows_no_defect(

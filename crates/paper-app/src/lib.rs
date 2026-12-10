@@ -29,11 +29,13 @@ use paper_render::BackendChoice;
 use winit::event_loop::EventLoop;
 
 use crate::cli::Options;
+use crate::ui::text;
 use crate::window::{Connected, Shell, WindowOptions};
 
 /// Opens the window and runs until it closes. In the browser it returns at
 /// once and the page keeps the program running.
 pub fn run(options: &Options, backend: BackendChoice) -> Result<(), Box<dyn std::error::Error>> {
+    report_panics();
     let started = options.start()?;
     if let Some(problem) = &started.problem {
         report(problem);
@@ -89,10 +91,24 @@ fn report_fatal(message: &str) {
     web::set_status(Some(message));
 }
 
+/// From now on a panic tells the player in one sentence that the program
+/// stopped and what to do (`text::crashed`), where they look: on the page
+/// in the browser, on the terminal natively. The panic's own text goes
+/// before it to stderr, by Rust's own hook, which also prints a backtrace
+/// when asked; in the browser, where stderr goes nowhere, to the console.
+fn report_panics() {
+    let rust_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        rust_hook(info);
+        #[cfg(target_arch = "wasm32")]
+        report(&info.to_string());
+        report_fatal(text::crashed());
+    }));
+}
+
 /// Entry point in the browser; `main` calls it.
 #[cfg(target_arch = "wasm32")]
 pub fn start() {
-    std::panic::set_hook(Box::new(|info| report_fatal(&info.to_string())));
     if let Err(error) = run(&Options::default(), web::backend_choice()) {
         report_fatal(&format!("cannot start: {error}"));
     }

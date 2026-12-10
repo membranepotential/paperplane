@@ -14,6 +14,7 @@ use paper_geom::Angle;
 
 use super::ThrowTab;
 use super::settings::{Gauge, Strength, ThrowSettings};
+use crate::ui::number::shown_number;
 use crate::ui::widgets::Unit;
 
 pub const THROW: &str = "Throw";
@@ -73,12 +74,14 @@ pub fn speeds(handling: &Handling) -> String {
     let gentlest = Gauge::for_plane(speeds.as_ref()).gentlest();
     match (speeds, handling.balance.verdict()) {
         (Some(SpeedRange { slowest, fastest, loops_above }), _) if fastest < gentlest => format!(
-            "It glides only at {slowest:.1} to {}, slower than a hand throws. Above {} it rears up or loops.",
+            "It glides only at {} to {}, slower than a hand throws. Above {} it rears up or loops.",
+            shown_number(slowest, Unit::MetresPerSecond.decimals()),
             Unit::MetresPerSecond.format(fastest),
             Unit::MetresPerSecond.format(loops_above),
         ),
         (Some(SpeedRange { slowest, fastest, loops_above }), _) => format!(
-            "Yellow: it glides when thrown at {slowest:.1} to {}. Above {} it rears up or loops.",
+            "Yellow: it glides when thrown at {} to {}. Above {} it rears up or loops.",
+            shown_number(slowest, Unit::MetresPerSecond.decimals()),
             Unit::MetresPerSecond.format(fastest),
             Unit::MetresPerSecond.format(loops_above),
         ),
@@ -150,11 +153,11 @@ pub fn progress(done: usize, of: usize) -> String {
 
 /// The axes of the flight record with how far they reach.
 pub fn distance_axis(metres: f64) -> String {
-    format!("distance, to {metres:.0} m")
+    format!("distance, to {} m", shown_number(metres, 0))
 }
 
 pub fn height_axis(metres: f64) -> String {
-    format!("height, to {metres:.0} m")
+    format!("height, to {} m", shown_number(metres, 0))
 }
 
 // The tool row.
@@ -184,7 +187,7 @@ pub fn result_line(distance: f64, seconds: f64) -> String {
 
 /// A range of distances, such as "18.2 to 23.1 m".
 pub fn range(shortest: f64, longest: f64) -> String {
-    format!("{shortest:.1} to {}", Unit::Metres.format(longest))
+    format!("{} to {}", shown_number(shortest, Unit::Metres.decimals()), Unit::Metres.format(longest))
 }
 
 fn to_the(side: Sideways) -> &'static str {
@@ -269,7 +272,7 @@ pub fn tip(tip: &Tip) -> String {
 /// record and for the hint line of the replay.
 pub fn event(event: &FlightEvent) -> String {
     // The air force as a multiple of the plane's weight.
-    let load = |load_factor: f64| format!("{load_factor:.0} times its weight");
+    let load = |load_factor: f64| format!("{} times its weight", shown_number(load_factor, 0));
     match *event {
         FlightEvent::Stalled { time: _ } => "Stall begins".to_owned(),
         FlightEvent::Recovered { time: _ } => "Recovered".to_owned(),

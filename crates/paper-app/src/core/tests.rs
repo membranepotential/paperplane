@@ -195,3 +195,74 @@ fn a_fold_line_is_drawn_above_the_ghost_that_lies_on_it() {
     let without = painted(SceneContent { lines: vec![line], ..SceneContent::default() });
     assert!(without.iter().all(|&valley| !valley), "without a ghost the renderer alone draws the line");
 }
+
+/// A number field of the kit keeps its width while the player types a long
+/// text into it: the text scrolls inside, and the field does not reach out
+/// of its panel or card. The random player typed 300 digits.
+#[test]
+fn a_number_field_keeps_its_width_while_the_player_types() {
+    use crate::headless::Headless;
+
+    let mut app = App::new(Origin::Preset(Preset::ClassicDart));
+    app.open_probe(Probe::new(ProbeCamera::Side));
+    let mut app = Headless::with_core(Core::new(app), 1280.0, 800.0);
+    let before = app.control("probe-speed-number").expect("the field shows");
+    app.click("probe-speed-number").expect("the field is enabled");
+    app.send([Event::Text("8".repeat(300))]);
+    app.advance(0.1);
+    assert!(app.texts().iter().any(|shown| shown.text.contains("88888")), "the field took the text");
+    let typing = app.control("probe-speed-number").expect("the field shows");
+    assert!(typing.whole.width() <= before.whole.width() + 0.5, "{before:?} became {typing:?}");
+}
+
+/// Nothing of the shell behind a screen's dialog takes input, also in the
+/// frame the dialog first shows, which egui does not block yet: a press
+/// and release on the top bar, the sheet's grip or a tab, or a drag on the
+/// view, sent in that frame on a phone, change nothing.
+#[test]
+fn nothing_behind_a_screens_dialog_takes_a_press_in_its_first_frame() {
+    use crate::headless::Headless;
+    use crate::probe::ProbeTab;
+    use crate::state::ScreenMut;
+    use egui::{PointerButton, Pos2};
+
+    let button = |at: Pos2, pressed: bool| Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    for target in ["step-fold", "app-menu", "sheet-grip", "tab-drawing", "view"] {
+        let mut app = App::new(Origin::Preset(Preset::ClassicDart));
+        app.open_probe(Probe::new(ProbeCamera::Orbit));
+        let mut app = Headless::with_core(Core::new(app), PHONE[0] as f32, PHONE[1] as f32).touch(true);
+        let before = (app.core().sheet_open(), app.camera());
+        let at = match target {
+            "view" => app.core().layout().expect("a frame ran").view.center(),
+            name => app.control(name).unwrap_or_else(|| panic!("{name} shows")).rect.center(),
+        };
+        match app.core_mut().app_mut().screen_mut() {
+            ScreenMut::Probe(probe) => probe.asking = true,
+            other => panic!("the probe is open, not {other:?}"),
+        }
+        // The frame that draws the question for the first time.
+        let gesture = match target {
+            "view" => vec![Event::PointerMoved(at), button(at, true), Event::PointerMoved(at + Vec2::new(120.0, 40.0))],
+            _ => vec![Event::PointerMoved(at), button(at, true), button(at, false)],
+        };
+        app.send(gesture);
+        // Egui measures the new dialog unseen, so its buttons show only
+        // from the next frame on; the screen drew it all the same.
+        assert!(app.core().controls().dialog_shown(), "{target}: the question shows");
+        // Egui blocks the rest of the gesture behind the dialog only from
+        // the frame after next; a drag on the view goes on in between.
+        let end = if target == "view" { at + Vec2::new(240.0, 80.0) } else { at };
+        app.send([Event::PointerMoved(end)]);
+        app.send([button(end, false)]);
+        app.advance(0.2);
+        let probe = app.core().app().probe().unwrap_or_else(|| panic!("{target}: the probe is still open"));
+        assert_eq!(probe.tab, ProbeTab::Values, "{target}: the tab stays");
+        assert_eq!((app.core().sheet_open(), app.camera()), before, "{target}: the sheet and the camera stay");
+        assert!(!app.is_visible("menu-about"), "{target}: the menu stays closed");
+    }
+}

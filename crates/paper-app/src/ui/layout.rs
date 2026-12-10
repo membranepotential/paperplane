@@ -15,6 +15,13 @@
 //! The hint line keeps its own row in every layout: beside the tools it
 //! would cut off the last tool in a phone held sideways.
 //!
+//! A card that floats over the view, such as the result of a flight, is
+//! never cut. While one shows, the sheet pulled up from the bottom opens
+//! only so far that the view keeps the card's height
+//! (`widgets::take_card_height`), and its body scrolls in the rest. On an
+//! upright phone of 320 by 480 points with the sheet open the view is
+//! otherwise 51 points high, too low for any card with a button.
+//!
 //! A notice of the shell, such as the warning about a software renderer,
 //! has its own strip below the top bar. Everything a screen fills starts
 //! below it, so no card of a screen lies under it or over it.
@@ -117,7 +124,10 @@ impl Layout {
     /// `sheet_open` runs from 0 (closed) to 1 (open) while the sheet moves.
     /// `slot_buttons` is how many buttons the open screen puts into the top
     /// bar. `notice_height` is how high the notice below the top bar is in a
-    /// place [`Layout::notice_width`] wide; 0 without a notice.
+    /// place [`Layout::notice_width`] wide; 0 without a notice. `card_height`
+    /// is how high the view must be for the screen's floating cards, with
+    /// their margins; 0 without a card. A sheet pulled up leaves the view
+    /// that high where the window has room for it above the closed sheet.
     pub fn new(
         screen: Rect,
         safe: MarginF32,
@@ -125,6 +135,7 @@ impl Layout {
         sheet_open: f32,
         slot_buttons: usize,
         notice_height: f32,
+        card_height: f32,
     ) -> Layout {
         let inner = Rect::from_min_max(
             screen.min + Vec2::new(safe.left, safe.top),
@@ -224,7 +235,13 @@ impl Layout {
             Form::Narrow => {
                 let closed = theme::SHEET_GRIP_STRIP + metrics.control_height;
                 let room = (bottom_bar.top() - top).max(closed);
-                let open = if on_its_side { room } else { (screen.height() * theme::SHEET_OPEN_FRACTION).min(room) };
+                // A sheet on its side leaves the view as it is; one pulled
+                // up leaves room for the cards above it.
+                let open = if on_its_side {
+                    room
+                } else {
+                    (screen.height() * theme::SHEET_OPEN_FRACTION).min(room).min(room - card_height)
+                };
                 let height = closed + (open.max(closed) - closed) * sheet_open.clamp(0.0, 1.0);
                 let (rect, view, pull) = if on_its_side {
                     let width = (screen.width() * theme::SIDE_SHEET_FRACTION)
@@ -312,12 +329,32 @@ mod tests {
 
     fn layout(width: f32, height: f32, touch: bool, sheet_open: f32) -> Layout {
         let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height));
-        Layout::new(screen, MarginF32::ZERO, Metrics::new(touch), sheet_open, 0, 0.0)
+        Layout::new(screen, MarginF32::ZERO, Metrics::new(touch), sheet_open, 0, 0.0, 0.0)
     }
 
     fn sheet(layout: &Layout) -> Sheet {
         let Panels::Sheet(sheet) = layout.panels else { panic!("narrow layouts have a sheet") };
         sheet
+    }
+
+    /// On the smallest upright phone the open sheet leaves a view 51 points
+    /// high. With a card of 172 points the sheet opens only so far that the
+    /// view keeps them; a card taller than the room leaves the sheet
+    /// closed. A sheet on its side leaves the view as it is.
+    #[test]
+    fn a_sheet_pulled_up_leaves_the_view_as_high_as_its_cards() {
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(320.0, 480.0));
+        let with_card = |card: f32| Layout::new(screen, MarginF32::ZERO, Metrics::new(true), 1.0, 0, 0.0, card);
+        assert!(with_card(0.0).view.height() < 60.0, "{:?}", with_card(0.0).view);
+        let card = with_card(172.0);
+        assert!((card.view.height() - 172.0).abs() < 0.01, "{:?}", card.view);
+        assert!(sheet(&card).body.is_some(), "the sheet stays open");
+        let closed = layout(320.0, 480.0, true, 0.0);
+        assert_eq!(with_card(1000.0).view, closed.view, "the sheet is no lower than closed");
+
+        let sideways = Rect::from_min_size(Pos2::ZERO, Vec2::new(568.0, 320.0));
+        let at_side = |card: f32| Layout::new(sideways, MarginF32::ZERO, Metrics::new(true), 1.0, 0, 0.0, card);
+        assert_eq!(at_side(1000.0).view, at_side(0.0).view);
     }
 
     #[test]
@@ -364,7 +401,7 @@ mod tests {
     fn safe_insets_move_content_but_not_the_bars() {
         let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(390.0, 844.0));
         let safe = MarginF32 { left: 0.0, right: 0.0, top: 47.0, bottom: 34.0 };
-        let layout = Layout::new(screen, safe, Metrics::new(true), 0.0, 0, 0.0);
+        let layout = Layout::new(screen, safe, Metrics::new(true), 0.0, 0, 0.0, 0.0);
         assert_eq!(layout.screen, screen, "the layout speaks of the whole window");
         assert_eq!(layout.top_bar.top(), 0.0);
         assert!(layout.steps.top() >= 47.0);
@@ -437,8 +474,8 @@ mod tests {
         ] {
             let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height));
             let metrics = Metrics::new(touch);
-            let without = Layout::new(screen, MarginF32::ZERO, metrics, 1.0, 0, 0.0);
-            let with = Layout::new(screen, MarginF32::ZERO, metrics, 1.0, 0, 60.0);
+            let without = Layout::new(screen, MarginF32::ZERO, metrics, 1.0, 0, 0.0, 0.0);
+            let with = Layout::new(screen, MarginF32::ZERO, metrics, 1.0, 0, 60.0, 0.0);
             assert_eq!(without.notice_bar.height(), 0.0);
             assert_eq!(without.content.top(), without.top_bar.bottom());
             let bar = with.notice_bar;
@@ -453,7 +490,7 @@ mod tests {
             for place in places {
                 assert!(place.top() >= bar.bottom(), "{width}x{height}: {place:?} begins below the notice");
             }
-            let closed = Layout::new(screen, MarginF32::ZERO, metrics, 0.0, 0, 60.0);
+            let closed = Layout::new(screen, MarginF32::ZERO, metrics, 0.0, 0, 60.0, 0.0);
             assert!(closed.view.height() >= 100.0, "{width}x{height}: a view is left: {:?}", closed.view);
         }
     }
@@ -463,8 +500,8 @@ mod tests {
         for (width, touch) in [(1280.0, false), (390.0, true), (320.0, true)] {
             let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 700.0));
             let metrics = Metrics::new(touch);
-            let none = Layout::new(screen, MarginF32::ZERO, metrics, 0.0, 0, 0.0);
-            let two = Layout::new(screen, MarginF32::ZERO, metrics, 0.0, 2, 0.0);
+            let none = Layout::new(screen, MarginF32::ZERO, metrics, 0.0, 0, 0.0, 0.0);
+            let two = Layout::new(screen, MarginF32::ZERO, metrics, 0.0, 2, 0.0, 0.0);
             assert_eq!(none.slot.width(), 0.0);
             assert!(two.slot.width() >= 2.0 * metrics.control_height, "{width}");
             for other in [two.steps, two.menu] {

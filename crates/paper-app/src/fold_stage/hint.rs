@@ -7,9 +7,6 @@
 //! waits or a first point chosen, stays after it where the line has room
 //! for both, and goes where it has not. The problem never gives way.
 
-use egui::{FontId, Rect, Ui};
-
-use crate::ui::theme;
 use crate::ui::widgets::Tone;
 
 /// A text for the hint line, and whether it is guidance or a problem.
@@ -47,16 +44,6 @@ pub fn line(
             Line { text, tone, doing_whole: false }
         }
     }
-}
-
-/// Whether `text` shows whole in the hint line `rect`, wrapped into as many
-/// lines as `widgets::hint_line` gives it, with nothing cut.
-pub fn fits(ui: &Ui, rect: Rect, text: &str) -> bool {
-    let font = FontId::proportional(theme::TEXT_BODY);
-    let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
-    let rows = ((rect.height() / row_height).floor() as usize).max(1);
-    let galley = ui.painter().layout(text.to_owned(), font, theme::INK, rect.width());
-    galley.rows.len() <= rows
 }
 
 #[cfg(test)]

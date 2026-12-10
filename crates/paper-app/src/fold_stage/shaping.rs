@@ -327,7 +327,7 @@ fn shaped(
         let next = if state.insight.openings.is_empty() { text::NOTHING_OPENS } else { text::SHAPE_HINT };
         (next.to_owned(), Tone::Guide)
     };
-    let line = hint::line(problem, refused, rest, |text| hint::fits(ui, frame.areas.hint, text));
+    let line = hint::line(problem, refused, rest, |text| widgets::hint_fits(ui, frame.areas.hint, text));
     widgets::hint_line(ui, frame.areas.hint, &line.text, line.tone);
 
     let geometry = plane.flight_ready().ok().map(FlightReady::geometry).or(plane.flat());
@@ -445,7 +445,7 @@ fn bending(
         folding::fold_problem(state, plane),
         doing,
         || (text::bend_first(metrics.touch), Tone::Guide),
-        |text| hint::fits(ui, frame.areas.hint, text),
+        |text| widgets::hint_fits(ui, frame.areas.hint, text),
     );
     widgets::hint_line(ui, frame.areas.hint, &line.text, line.tone);
 

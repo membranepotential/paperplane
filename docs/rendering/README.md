@@ -76,6 +76,8 @@ A fold step is animated by rotating the flap about the fold line from 0° to 180
 | Flying | Chase camera, side-on tracking camera, or free orbit |
 | Landed | Slow orbit around the landing point, then replay with a time slider |
 
+The orbit camera that the player turns (`OrbitCamera`) shows a picture in every state it can reach, wherever its target is (added 2026-12-10, after the random player turned it to NaN). The eye stays 5 cm above the floor and from 80° below to 85° above the target; a zoom chooses a distance from 0.1 to 40 m. Near the floor the eye is lifted. A target below the floor may need more than 85°: then the eye also stands back, as far as 85° needs to clear the floor. Such a target is no fault: the throw screen's following camera aims below a landed plane, so that the plane shows above the middle, and the player's own view turns about that point. So the eye never stands straight above the target, where a picture has no "up". A turn or zoom by a value that is no number changes nothing. `OrbitCamera::right` and `up` give the axes of its picture without dividing by a length that can be zero.
+
 ## Headless rendering
 
 The renderer can draw into an image instead of a window. This serves three purposes: image tests, preview pictures of saved planes, and letting a coding agent look at what it built.
