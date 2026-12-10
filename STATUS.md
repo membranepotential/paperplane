@@ -9,7 +9,7 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 ## Now
 
 - D3: Fold screen fixes from its second review — `crates/paper-app/src/fold_stage/` — implementer in a worktree — turning a fold in half resets the wing angles and reports a false count, an arrow key drops the waiting line, no "Turn over" with no steps left, the steps list names folds made from below by the stored direction, "Both sides alike" goes stale by step number, a stale "Removed …" message, a slider frame on The Champ costs 44 ms (debug) — next: verify, merge.
-- Review of the shell and gallery — read-only reviewer — `crates/paper-app/src/` outside `fold_stage/` and `throw_stage/` since `5c47395` (S4, E3) — running — next: a fix round, with the shell's reactions to GPU errors.
+- S5: Shell fixes from its second review — `crates/paper-app/src/` outside `fold_stage/`, `throw_stage/`, `headless.rs`, `random_play*`; `web-tests/` — implementer in a worktree — the replace question can stay pending after the gallery is left and then every screen ignores input, a timer wake spins the browser's event loop (in a hidden tab until it shows again), label and value overlap in narrow side panels, reactions to GPU errors instead of a panic, a 1 × 1 window panics in debug builds — next: verify, merge.
 - H2: Bug hunt by random play — implementer in a worktree — a new test module in `crates/paper-app/` that plays seeded random sequences of player actions through the headless runner and checks invariants after every frame; it reports defects, it does not fix them — running — next: fix rounds per area.
 
 ## Done
