@@ -15,13 +15,24 @@
 //!   Fold step.
 //! - The question before the gallery replaces a plane the player changed is
 //!   part of the gallery's stage: leaving the gallery ends it.
+//!
+//! The app also holds the shelf "My planes" (`library`), which saved plane
+//! the plane in work is, and when the plane in work was last written
+//! (docs/interface/saving.md, D51 and D52). Whether the plane has unsaved
+//! changes is derived from the stored program, never kept as a flag.
+
+use paper_fold::{FoldProgram, Preset};
 
 use crate::fold_stage::FoldState;
 use crate::gallery::GalleryState;
-use crate::plane::{FlightReady, Origin, Plane};
+use crate::plane::{FlightReady, Origin, Plane, Start};
 use crate::screen::OpenPlane;
+use crate::storage::format::{NameError, PlaneFile, PlaneName};
+use crate::storage::keeping::{Decision, Keeper};
+use crate::storage::{Library, OpenError, Outgoing, PlaneId, Started, StoreError, Work};
 use crate::throw_stage::{ThrowStage, ThrowState};
 use crate::ui::registry::TestId;
+use crate::ui::text;
 
 /// The three steps of D18, in their order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -121,13 +132,78 @@ pub enum ScreenMut<'a> {
 }
 
 /// Everything the program keeps.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct App {
     pub plane: Plane,
     pub gallery: GalleryState,
     pub fold: FoldState,
     pub throw: ThrowState,
     stage: Stage,
+    /// The shelf "My planes" and the store behind it. In memory until the
+    /// shell gives the platform's store with [`App::set_library`].
+    library: Library,
+    /// The saved plane the plane in work is, if any (D51). It stays when
+    /// that plane is deleted: "Save" then puts it back.
+    saved_as: Option<SavedAs>,
+    /// When the plane in work was last written (D52).
+    keeper: Keeper,
+}
+
+/// The saved plane the plane in work is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SavedAs {
+    id: PlaneId,
+    /// Its name as this program last saw it on the shelf: the name the top
+    /// bar shows and "Save" puts back once the shelf no longer has it.
+    name: PlaneName,
+}
+
+/// Where the plane in work belongs, which decides what "Save" may do with
+/// it (D51, "What Save does").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Belongs {
+    /// A saved plane.
+    Shelf(PlaneId),
+    /// A preset of the gallery, which is never overwritten.
+    Preset(Preset),
+    /// The player's own: a blank sheet, or a fold program file.
+    Own,
+}
+
+/// How a button of the plane's menu shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Offer {
+    Hidden,
+    /// Shown, and off: there is nothing to do.
+    Off,
+    On,
+}
+
+/// What the menu offers for the plane in work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SaveOffer {
+    /// "Save".
+    pub save: Offer,
+    /// "Save as a copy".
+    pub copy: Offer,
+}
+
+/// Why a plane could not be renamed.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum RenameError {
+    #[error("{0}")]
+    Name(#[from] NameError),
+    #[error("{0}")]
+    Store(#[from] StoreError),
+}
+
+/// What keeping the plane in work did in a frame (D52).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Kept {
+    /// A frame is due after these seconds, to write a change then.
+    pub wake_after: Option<f64>,
+    /// A write failed in a way the player has not been told of yet.
+    pub failure: Option<StoreError>,
 }
 
 impl App {
@@ -150,6 +226,9 @@ impl App {
             fold: FoldState::default(),
             throw: ThrowState::default(),
             stage: Stage::Fold(FoldView::Flat),
+            library: Library::in_memory(),
+            saved_as: None,
+            keeper: Keeper::default(),
         }
     }
 
@@ -210,6 +289,7 @@ impl App {
     /// step (D18 "The plane gallery").
     pub fn open_plane(&mut self, origin: Origin) {
         self.plane.reset(origin);
+        self.saved_as = None;
         self.fold.plane_replaced();
         self.stage = Stage::Fold(FoldView::Flat);
     }
@@ -265,6 +345,243 @@ impl App {
         }
     }
 
+    /// The shelf "My planes".
+    pub fn library(&self) -> &Library {
+        &self.library
+    }
+
+    /// Takes the platform's library, read already. The plane in work
+    /// belongs to no saved plane of it until one is opened or restored.
+    pub fn set_library(&mut self, library: Library) {
+        self.library = library;
+        self.saved_as = None;
+        self.keeper = Keeper::default();
+    }
+
+    /// Reads the shelf from the store anew, as another tab or window may
+    /// have changed it. The shell calls it when the gallery opens.
+    pub fn reload_shelf(&mut self) -> Result<(), StoreError> {
+        self.library.reload()
+    }
+
+    /// The saved plane the plane in work is, if any.
+    pub fn saved_as(&self) -> Option<PlaneId> {
+        self.saved_as.as_ref().map(|saved| saved.id)
+    }
+
+    /// Where the plane in work belongs.
+    pub fn belongs(&self) -> Belongs {
+        match (self.saved_as(), self.plane.source().start) {
+            (Some(id), _) => Belongs::Shelf(id),
+            (None, Start::Gallery(Origin::Preset(preset))) => Belongs::Preset(*preset),
+            (None, _) => Belongs::Own,
+        }
+    }
+
+    /// Whether the plane in work has changes that are stored nowhere: a
+    /// saved plane whose program differs from the stored one, or that is
+    /// no longer on the shelf; any other plane that differs from what it
+    /// started as (D51, "Unsaved changes").
+    pub fn unsaved(&self) -> bool {
+        match self.saved_as() {
+            Some(id) => self.library.program(id) != Some(self.plane.program()),
+            None => self.plane.source().changed,
+        }
+    }
+
+    /// The name of the plane in work as the top bar shows it: "Long
+    /// glider", or "Long glider, changed" while it has unsaved changes.
+    pub fn plane_name(&self) -> String {
+        match &self.saved_as {
+            Some(saved) => {
+                let name = self.saved_name(saved);
+                if self.unsaved() { format!("{name}, changed") } else { name.to_string() }
+            }
+            None => text::source_name(self.plane.source()),
+        }
+    }
+
+    /// The name of the saved plane the plane in work is: its name on the
+    /// shelf, or the last name seen there if the shelf no longer has it.
+    fn saved_name(&self, saved: &SavedAs) -> PlaneName {
+        self.library.get(saved.id).map_or_else(|| saved.name.clone(), |shelf| shelf.plane.name.clone())
+    }
+
+    /// Makes the plane in work the saved plane `id`, as the shelf has it.
+    fn become_saved(&mut self, id: PlaneId) {
+        let name = self.library.get(id).map_or_else(PlaneName::untitled, |saved| saved.plane.name.clone());
+        self.saved_as = Some(SavedAs { id, name });
+    }
+
+    /// What the plane's menu offers (D51, "What Save does").
+    pub fn save_offer(&self) -> SaveOffer {
+        match self.belongs() {
+            Belongs::Shelf(_) => {
+                SaveOffer { save: if self.unsaved() { Offer::On } else { Offer::Off }, copy: Offer::On }
+            }
+            Belongs::Preset(_) => SaveOffer { save: Offer::Hidden, copy: Offer::On },
+            Belongs::Own => SaveOffer { save: Offer::On, copy: Offer::Hidden },
+        }
+    }
+
+    /// "Save": a saved plane replaces itself; a plane of the player's own
+    /// goes onto the shelf as a new plane; a preset goes there as a copy,
+    /// as "Save as a copy" does. Returns the name it is saved under. On a
+    /// failure nothing changes.
+    pub fn save(&mut self) -> Result<PlaneName, StoreError> {
+        match &self.saved_as {
+            Some(saved) => {
+                let (id, name) = (saved.id, self.saved_name(saved));
+                self.library.put(id, PlaneFile { name: name.clone(), program: self.plane.program().clone() })?;
+                Ok(name)
+            }
+            None => self.save_as_copy(),
+        }
+    }
+
+    /// "Save as a copy": the plane in work goes onto the shelf as a new
+    /// plane and becomes that plane. A saved plane it was stays as stored.
+    pub fn save_as_copy(&mut self) -> Result<PlaneName, StoreError> {
+        let name = match self.belongs() {
+            Belongs::Preset(_) | Belongs::Shelf(_) => self.library.copy_name(&self.name_for_file()),
+            Belongs::Own => self.library.new_name(&self.name_for_file()),
+        };
+        let id = self.library.add(PlaneFile { name: name.clone(), program: self.plane.program().clone() })?;
+        self.saved_as = Some(SavedAs { id, name: name.clone() });
+        Ok(name)
+    }
+
+    /// The name of the plane in work in a file: the saved plane's name,
+    /// the preset's, or for a plane of the player's own the name of its
+    /// file or "My plane".
+    fn name_for_file(&self) -> PlaneName {
+        let named = |name: &str| PlaneName::new(name).unwrap_or_else(|_| PlaneName::untitled());
+        match (&self.saved_as, self.plane.source().start) {
+            (Some(saved), _) => self.saved_name(saved),
+            (None, Start::Gallery(Origin::Preset(preset))) => named(text::preset_name(*preset)),
+            (None, Start::File { name } | Start::Unreadable { name, .. }) => PlaneName::of_file(name),
+            (None, Start::Gallery(Origin::BlankSheet)) => named(crate::storage::text::MY_PLANE),
+        }
+    }
+
+    /// The plane in work as a file to hand to the player: "Save to a file"
+    /// in the plane's menu, which writes it as it is, saved or not.
+    pub fn file_of_plane(&self) -> Outgoing {
+        let file = PlaneFile { name: self.name_for_file(), program: self.plane.program().clone() };
+        Outgoing { file_name: crate::storage::format::file_name(&file.name), text: file.to_text() }
+    }
+
+    /// Replaces the plane in work by the saved plane `id` and opens it in
+    /// the Fold step with every step folded. Returns `false`, and changes
+    /// nothing, if the shelf does not have it.
+    pub fn open_saved(&mut self, id: PlaneId) -> bool {
+        let Some(saved) = self.library.get(id) else { return false };
+        self.plane = saved_plane(&saved.plane.name, &saved.plane.program);
+        self.become_saved(id);
+        self.fold.plane_replaced();
+        self.stage = Stage::Fold(FoldView::Flat);
+        true
+    }
+
+    /// Renames the saved plane `id`.
+    pub fn rename(&mut self, id: PlaneId, name: &str) -> Result<PlaneName, RenameError> {
+        let name = PlaneName::new(name)?;
+        self.library.rename(id, name.clone())?;
+        if self.saved_as() == Some(id) {
+            self.become_saved(id);
+        }
+        Ok(name)
+    }
+
+    /// Puts a copy of the saved plane `id` onto the shelf. Returns its id
+    /// and name; `None` if the shelf does not have the plane.
+    pub fn duplicate(&mut self, id: PlaneId) -> Result<Option<(PlaneId, PlaneName)>, StoreError> {
+        let Some(copy) = self.library.duplicate(id)? else { return Ok(None) };
+        let name = self.library.get(copy).map_or_else(PlaneName::untitled, |saved| saved.plane.name.clone());
+        Ok(Some((copy, name)))
+    }
+
+    /// Deletes the saved plane `id`. If it is the plane in work, that stays
+    /// open with unsaved changes, and "Save" puts it back.
+    pub fn delete(&mut self, id: PlaneId) -> Result<(), StoreError> {
+        self.library.delete(id)
+    }
+
+    /// Opens a plane file: its plane goes onto the shelf and becomes the
+    /// plane in work. Returns its name.
+    pub fn open_file(&mut self, text: &str, file_name: &str) -> Result<PlaneName, OpenError> {
+        let id = self.library.open_file(text, file_name)?;
+        self.open_saved(id);
+        Ok(self.name_for_file())
+    }
+
+    /// The record of the plane in work, as it is now.
+    pub fn work(&self) -> Work {
+        let started = match (self.saved_as(), self.plane.source().start) {
+            (Some(id), _) => Started::Saved(id),
+            (None, Start::Gallery(origin)) => Started::Gallery(*origin),
+            (None, Start::File { name } | Start::Unreadable { name, .. }) => Started::File(name.clone()),
+        };
+        Work { started, program: self.plane.program().clone(), screen: self.step(), shown: self.fold.progress }
+    }
+
+    /// Opens the plane in work as `work` keeps it, on the screen that was
+    /// open. Throw opens only for a plane that flies; Shape otherwise.
+    pub fn restore(&mut self, work: Work) {
+        self.saved_as = None;
+        self.plane = match &work.started {
+            Started::Gallery(origin) => {
+                let mut plane = Plane::new(*origin);
+                plane.set_program(work.program.clone());
+                plane
+            }
+            Started::Saved(id) => {
+                self.become_saved(*id);
+                let name = self.saved_as.as_ref().map_or_else(PlaneName::untitled, |saved| saved.name.clone());
+                saved_plane(&name, &work.program)
+            }
+            Started::File(name) => {
+                let name = PlaneName::new(name).unwrap_or_else(|_| PlaneName::untitled());
+                saved_plane(&name, &work.program)
+            }
+        };
+        self.fold.plane_replaced();
+        self.fold.progress = work.shown;
+        self.stage = Stage::Gallery { replacing: None };
+        if let Some(step) = work.screen
+            && self.go_to(step).is_err()
+        {
+            let _ = self.go_to(Step::Shape);
+        }
+        self.keeper = Keeper::started_from(work);
+    }
+
+    /// Keeps the plane in work after a frame `passed` seconds after the
+    /// last one (D52): writes it if it changed and the last write is long
+    /// enough ago.
+    pub fn keep(&mut self, passed: f64) -> Kept {
+        let work = self.work();
+        match self.keeper.after_frame(passed, &work) {
+            Decision::Nothing => Kept::default(),
+            Decision::Wait(seconds) => Kept { wake_after: Some(seconds), failure: None },
+            Decision::Write => {
+                let outcome = self.library.keep(&work);
+                Kept { wake_after: None, failure: self.keeper.wrote(work, outcome) }
+            }
+        }
+    }
+
+    /// Writes the plane in work at once if it changed: before the program
+    /// closes and when the page hides (D52).
+    pub fn keep_now(&mut self) -> Option<StoreError> {
+        let work = self.work();
+        if !self.keeper.changed(&work) {
+            return None;
+        }
+        let outcome = self.library.keep(&work);
+        self.keeper.wrote(work, outcome)
+    }
+
     /// Opens the test screen.
     #[cfg(test)]
     pub(crate) fn open_probe(&mut self, probe: crate::probe::Probe) {
@@ -280,10 +597,18 @@ impl App {
     }
 }
 
+/// A plane opened from the shelf or from a file: it starts as a fold
+/// program file of its name, so that it has no gallery entry and its
+/// unchanged form is the program given.
+fn saved_plane(name: &PlaneName, program: &FoldProgram) -> Plane {
+    // A program writes and reads back exactly (D6); it was checked when
+    // its file was read.
+    let text = ron::to_string(program).expect("a fold program is plain data");
+    Plane::from_file(name.to_string(), &text)
+}
+
 #[cfg(test)]
 mod tests {
-    use paper_fold::Preset;
-
     use super::*;
     use crate::plane::tests::broken_program;
 
@@ -354,5 +679,232 @@ mod tests {
             assert_eq!(Step::from_name(step.name()), Some(step));
         }
         assert_eq!(Step::from_name("fly"), None);
+    }
+
+    use crate::fold_stage::Progress;
+    use crate::storage::{Key, MemoryStore, Store};
+
+    /// The program with its last step taken away: a change of the player's.
+    fn shortened(app: &mut App) {
+        let mut program = app.plane.program().clone();
+        program.steps.pop();
+        app.plane.set_program(program);
+    }
+
+    /// The same program with its first hinge opened 1° more.
+    fn reshaped(app: &mut App) {
+        let mut program = app.plane.program().clone();
+        let hinge = program.shape.hinges.first_mut().expect("the plane opens a fold");
+        hinge.angle = paper_geom::Angle::from_degrees(hinge.angle.degrees() - 1.0);
+        app.plane.set_program(program);
+    }
+
+    /// The program closed and started again on the same store: a new app
+    /// whose store holds every text of the old one's.
+    fn restart(app: &App) -> App {
+        let old = app.library().store();
+        let mut store = MemoryStore::default();
+        let keys = old.planes().unwrap().into_iter().map(Key::Plane).chain([Key::Work, Key::SetAside]);
+        for key in keys {
+            if let Some(text) = old.read(key).unwrap() {
+                store.write(key, &text).unwrap();
+            }
+        }
+        let mut library = Library::new(Box::new(store), 99);
+        library.reload().unwrap();
+        let mut fresh = App::start();
+        fresh.set_library(library);
+        fresh
+    }
+
+    #[test]
+    fn a_blank_sheet_is_saved_once_and_then_replaces_itself() {
+        let mut app = App::new(Origin::BlankSheet);
+        assert_eq!(app.save_offer(), SaveOffer { save: Offer::On, copy: Offer::Hidden });
+        app.plane.set_program(Origin::Preset(Preset::ClassicDart).program());
+        assert!(app.unsaved());
+        assert_eq!(app.save().unwrap().as_str(), "My plane");
+        assert!(!app.unsaved());
+        assert_eq!(app.plane_name(), "My plane");
+        assert_eq!(app.save_offer(), SaveOffer { save: Offer::Off, copy: Offer::On }, "nothing to save");
+
+        shortened(&mut app);
+        assert_eq!(app.plane_name(), "My plane, changed");
+        app.save().unwrap();
+        assert_eq!(app.library().planes().len(), 1, "saved twice, one plane");
+        assert_eq!(app.library().planes()[0].plane.program, *app.plane.program());
+
+        // Undoing every change since the save is no change.
+        let saved = app.plane.program().clone();
+        reshaped(&mut app);
+        assert!(app.unsaved());
+        app.plane.set_program(saved);
+        assert!(!app.unsaved());
+    }
+
+    #[test]
+    fn a_preset_is_never_overwritten() {
+        let mut app = dart();
+        assert_eq!(app.save_offer(), SaveOffer { save: Offer::Hidden, copy: Offer::On });
+        reshaped(&mut app);
+        let name = app.save().unwrap();
+        assert_eq!(name.as_str(), "Classic dart (copy)");
+        assert_eq!(app.belongs(), Belongs::Shelf(app.saved_as().unwrap()));
+        assert_ne!(app.library().planes()[0].plane.program, Preset::ClassicDart.program());
+        // From now on "Save" replaces the copy, never the preset.
+        reshaped(&mut app);
+        app.save().unwrap();
+        assert_eq!(app.library().planes().len(), 1);
+        assert_eq!(app.plane_name(), "Classic dart (copy)");
+        // Another copy of the preset gets a name of its own.
+        app.open_plane(Origin::Preset(Preset::ClassicDart));
+        assert_eq!(app.save_as_copy().unwrap().as_str(), "Classic dart (copy 2)");
+    }
+
+    #[test]
+    fn save_as_a_copy_gives_two_planes_and_leaves_the_first_as_stored() {
+        let mut app = App::new(Origin::BlankSheet);
+        app.plane.set_program(Origin::Preset(Preset::TheBasic).program());
+        app.save().unwrap();
+        let first = app.saved_as().unwrap();
+        let stored = app.plane.program().clone();
+        shortened(&mut app);
+        assert_eq!(app.save_as_copy().unwrap().as_str(), "My plane (copy)");
+        assert_ne!(app.saved_as(), Some(first), "the copy is the plane in work");
+        assert!(!app.unsaved());
+        assert_eq!(app.library().planes().len(), 2);
+        assert_eq!(app.library().program(first), Some(&stored));
+    }
+
+    #[test]
+    fn a_saved_plane_opens_renames_duplicates_and_deletes() {
+        let mut app = App::new(Origin::BlankSheet);
+        app.plane.set_program(Origin::Preset(Preset::Suzanne).program());
+        app.save().unwrap();
+        let id = app.saved_as().unwrap();
+        app.open_plane(Origin::BlankSheet);
+        assert_eq!(app.saved_as(), None);
+
+        assert!(app.open_saved(id));
+        assert_eq!((app.step(), app.saved_as()), (Some(Step::Fold), Some(id)));
+        assert_eq!(app.plane.program(), &Preset::Suzanne.program());
+        assert_eq!(app.plane.source().unchanged_origin(), None, "a saved plane is no gallery entry");
+        assert!(!app.unsaved());
+
+        assert_eq!(app.rename(id, "  Long\nglider "), Ok(PlaneName::new("Long glider").unwrap()));
+        assert_eq!(app.plane_name(), "Long glider", "the top bar follows the shelf");
+        assert_eq!(app.rename(id, " "), Err(RenameError::Name(NameError::Empty)));
+
+        let (copy, name) = app.duplicate(id).unwrap().unwrap();
+        assert_eq!(name.as_str(), "Long glider (copy)");
+        assert_eq!(app.library().program(copy), app.library().program(id));
+
+        app.delete(id).unwrap();
+        assert!(app.unsaved(), "the plane in work is no longer stored");
+        assert_eq!(app.plane_name(), "Long glider, changed");
+        app.save().unwrap();
+        assert_eq!(app.saved_as(), Some(id), "Save puts it back under its id");
+        assert_eq!(app.library().planes().len(), 2);
+        assert!(!app.open_saved(PlaneId::from_hex("0000000000000001").unwrap()), "no such plane");
+        assert_eq!(app.saved_as(), Some(id), "and nothing changed");
+    }
+
+    #[test]
+    fn a_plane_written_to_a_file_opens_in_a_fresh_store_as_the_same_plane() {
+        let mut app = dart();
+        reshaped(&mut app);
+        let file = app.file_of_plane();
+        assert_eq!(file.file_name, "Classic dart.paperplane");
+        let mut other = App::start();
+        assert_eq!(other.open_file(&file.text, &file.file_name).unwrap().as_str(), "Classic dart");
+        assert_eq!(other.plane.program(), app.plane.program());
+        assert_eq!(other.step(), Some(Step::Fold));
+        assert!(!other.unsaved(), "an opened file is on the shelf");
+        assert_eq!(other.library().planes().len(), 1);
+
+        let refused = other.open_file("(format: 3, name: \"x\")", "new.paperplane");
+        assert_eq!(refused, Err(OpenError::Read(crate::storage::ReadError::Newer { format: 3 })));
+        assert_eq!(other.library().planes().len(), 1, "a refused file changes nothing");
+        assert_eq!(other.plane.program(), app.plane.program());
+    }
+
+    #[test]
+    fn the_plane_in_work_comes_back_after_a_restart_as_it_was() {
+        let mut app = App::new(Origin::Preset(Preset::NakamuraLock));
+        shortened(&mut app);
+        app.go_to(Step::Shape).unwrap();
+        app.fold.progress = Progress::After(2);
+        assert!(app.keep(0.0).failure.is_none());
+
+        let mut again = restart(&app);
+        let work = again.library.read_work().unwrap().expect("the plane in work was kept");
+        again.restore(work);
+        assert_eq!(again.plane.program(), app.plane.program());
+        assert_eq!(again.step(), Some(Step::Shape));
+        assert_eq!(again.fold.progress, Progress::After(2));
+        assert_eq!(again.plane_name(), app.plane_name(), "Nakamura lock, changed");
+        assert!(again.unsaved());
+        assert_eq!(again.keep(10.0), Kept::default(), "what was restored needs no write");
+
+        // A saved plane comes back as that saved plane, here in the Throw
+        // step: the whole lock flies.
+        again.plane.set_program(Preset::NakamuraLock.program());
+        again.save().unwrap();
+        let id = again.saved_as();
+        again.go_to(Step::Throw).unwrap();
+        again.keep_now();
+        let mut third = restart(&again);
+        let work = third.library.read_work().unwrap().unwrap();
+        third.restore(work);
+        assert_eq!((third.saved_as(), third.step(), third.unsaved()), (id, Some(Step::Throw), false));
+    }
+
+    #[test]
+    fn a_plane_that_no_longer_flies_comes_back_in_the_shape_step() {
+        let mut app = dart();
+        app.go_to(Step::Throw).unwrap();
+        let mut work = app.work();
+        work.program = crate::plane::tests::broken_program();
+        let mut again = App::start();
+        again.restore(work);
+        assert_eq!(again.step(), Some(Step::Shape));
+        assert!(again.plane.fold_failure().is_some(), "the plane says which step fails");
+    }
+
+    #[test]
+    fn a_change_is_kept_once_an_interval_and_a_failure_told_once() {
+        let mut app = dart();
+        assert_eq!(app.keep(0.0), Kept::default(), "the first write");
+        reshaped(&mut app);
+        let waiting = app.keep(0.5);
+        assert!(waiting.wake_after.is_some_and(|after| after > 0.0), "{waiting:?}");
+        assert_eq!(app.keep(2.0), Kept::default(), "written");
+        assert_eq!(app.library.read_work().unwrap(), Some(app.work()));
+
+        app.set_library(Library::new(Box::new(MemoryStore::forbidden()), 1));
+        let failed = app.keep(5.0);
+        assert_eq!(failed.failure, Some(StoreError::Forbidden));
+        reshaped(&mut app);
+        assert_eq!(app.keep(5.0).failure, None, "told once");
+        assert_eq!(app.save(), Err(StoreError::Forbidden));
+        assert_eq!((app.saved_as(), app.library().planes().len()), (None, 0), "a failed save changes nothing");
+    }
+
+    #[test]
+    fn a_full_store_refuses_a_save_and_keeps_what_it_held() {
+        let mut app = App::new(Origin::BlankSheet);
+        app.set_library(Library::new(Box::new(MemoryStore::with_room(30_000)), 1));
+        app.plane.set_program(Origin::Preset(Preset::TheBasic).program());
+        app.save().unwrap();
+        let mut copies = 0;
+        let error = loop {
+            match app.save_as_copy() {
+                Ok(_) => copies += 1,
+                Err(error) => break error,
+            }
+        };
+        assert_eq!(error, StoreError::Full);
+        assert!(copies > 0);
+        assert_eq!(app.library().planes().len(), copies + 1, "every plane saved before is there");
     }
 }

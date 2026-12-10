@@ -40,11 +40,23 @@
 //! are rendered again only when their scene is no longer the same shared
 //! geometry. The pictures are rendered by the shell through
 //! `frame.pictures`; see [`crate::pictures`].
+//!
+//! # My planes
+//!
+//! The shelf of the player's saved planes (docs/interface/saving.md, D51)
+//! is a group of the grid after the blank sheet, its cards and pages drawn
+//! like the presets'. The shell hands the saved planes to [`show_with`]
+//! each frame; the gallery folds a saved plane once and again only when
+//! its program changes. A saved plane's page opens it, writes it to a file,
+//! duplicates it, and deletes it after a question; the gallery chooses, the
+//! shell does it ([`Choice`]).
 
 mod detail;
 mod grid;
 pub mod text;
 
+#[cfg(test)]
+mod shelf_tests;
 #[cfg(test)]
 mod tests;
 
@@ -55,35 +67,104 @@ use paper_fold::{FoldFailure, PlaneGeometry, Step as FoldStep, Symmetry};
 use paper_geom::{Angle, DVec3};
 use paper_render::{Pose, Setting};
 
-use crate::pictures::PictureScene;
+use crate::pictures::{PictureScene, PictureState, Slot};
 use crate::plane::{FlightReady, Origin, Plane};
-use crate::screen::{GalleryFrame, GalleryOutput, Placed};
+use crate::screen::{GalleryFrame, GalleryOutput, OpenPlane, Placed};
+use crate::state::Step;
+use crate::storage::{PlaneId, Saved};
 use crate::ui::registry::TestId;
-use crate::ui::widgets::Tab;
+use crate::ui::widgets::{self, Answer, Tab};
 use crate::view::{Bounds, FIELD_OF_VIEW, Framing, Orbit, ViewOffset};
 
-/// What the gallery keeps between visits: the open page, and the planes,
-/// folded once.
+/// A plane the gallery shows: an entry of the gallery, or a saved plane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Item {
+    Gallery(Origin),
+    Shelf(PlaneId),
+}
+
+impl Item {
+    /// The test name of its card: `plane-<id>` for a gallery plane, such as
+    /// `plane-classic_dart`, and `saved-<id>` for a saved plane.
+    pub fn test_id(self) -> TestId {
+        match self {
+            Item::Gallery(origin) => TestId::prefixed("plane", origin.id()),
+            Item::Shelf(id) => TestId::prefixed("saved", &id.to_string()),
+        }
+    }
+}
+
+/// What the player chose in the gallery in a frame, for the shell to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Choice {
+    /// A gallery plane, to open as it says.
+    Open(OpenPlane),
+    /// A saved plane, to open in the Fold step with every step folded or
+    /// in the Throw step.
+    OpenSaved {
+        id: PlaneId,
+        to: Step,
+    },
+    Duplicate(PlaneId),
+    /// After the player said yes to the question.
+    Delete(PlaneId),
+    SaveToFile(PlaneId),
+    /// "Open a file".
+    OpenFile,
+}
+
+/// What [`show_with`] returns.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    pub choice: Option<Choice>,
+    /// As `ScreenOutput::animating`.
+    pub animating: bool,
+}
+
+/// What the gallery keeps between visits: the open page, the planes,
+/// folded once, and the question before a saved plane is deleted.
 #[derive(Debug, Clone, Default)]
 pub struct GalleryState {
     page: Page,
     planes: OnceLock<Arc<[Entry]>>,
+    /// The saved planes as last handed to the gallery, folded.
+    shelf: Arc<[Entry]>,
+    /// The saved plane the player asked to delete, while the question asks.
+    deleting: Option<PlaneId>,
 }
 
 impl GalleryState {
     /// The planes of the gallery in the order of [`Origin::all`], folded
     /// when first asked for.
     fn planes(&self) -> Arc<[Entry]> {
-        let planes =
-            self.planes.get_or_init(|| Origin::all().map(|origin| Entry::new(origin, Plane::new(origin))).collect());
+        let planes = self.planes.get_or_init(|| Origin::all().map(Entry::of_origin).collect());
         Arc::clone(planes)
+    }
+
+    /// Takes the saved planes of this frame. A plane whose name and
+    /// program are as before keeps its folded entry, and with it its
+    /// pictures.
+    fn take_shelf(&mut self, saved: &[Saved]) {
+        let same = |entry: &Entry, saved: &Saved| {
+            entry.item == Item::Shelf(saved.id)
+                && entry.name == saved.plane.name.as_str()
+                && entry.plane.program() == &saved.plane.program
+        };
+        let unchanged = self.shelf.len() == saved.len() && self.shelf.iter().zip(saved).all(|(e, s)| same(e, s));
+        if unchanged {
+            return;
+        }
+        let entries = saved.iter().map(|saved| {
+            self.shelf.iter().find(|entry| same(entry, saved)).cloned().unwrap_or_else(|| Entry::of_saved(saved))
+        });
+        self.shelf = entries.collect();
     }
 
     /// Shows every plane again, with the card of the page that was open
     /// marked, as "Back" on that page does.
     pub fn show_all(&mut self) {
         if let Page::Detail(detail) = &self.page {
-            self.page = Page::Grid { focus: Focus::MoveTo(detail.origin) };
+            self.page = Page::Grid { focus: Focus::MoveTo(detail.item) };
         }
     }
 
@@ -91,7 +172,8 @@ impl GalleryState {
     /// and its plane flies.
     pub fn plane_on_the_page(&self) -> Option<&FlightReady> {
         let Page::Detail(detail) = &self.page else { return None };
-        let entry = self.planes.get()?.iter().find(|entry| entry.origin == detail.origin)?;
+        let gallery = self.planes.get().into_iter().flat_map(|planes| planes.iter());
+        let entry = gallery.chain(self.shelf.iter()).find(|entry| entry.item == detail.item)?;
         entry.plane.flight_ready().ok()
     }
 
@@ -99,7 +181,7 @@ impl GalleryState {
     /// preset whose program no longer folds.
     #[cfg(test)]
     fn with_planes(planes: Vec<Entry>) -> Self {
-        GalleryState { page: Page::default(), planes: OnceLock::from(Arc::from(planes)) }
+        GalleryState { planes: OnceLock::from(Arc::from(planes)), ..GalleryState::default() }
     }
 }
 
@@ -125,15 +207,15 @@ enum Focus {
     /// No card had the keyboard focus yet.
     Nowhere,
     /// This card has the keyboard focus, or had it last of all cards.
-    At(Origin),
+    At(Item),
     /// This card takes the keyboard focus when it is next drawn, once:
     /// after an arrow key, and coming back from the card's page.
-    MoveTo(Origin),
+    MoveTo(Item),
 }
 
 impl Focus {
     /// The card the arrow keys stand on.
-    fn card(self) -> Option<Origin> {
+    fn card(self) -> Option<Item> {
         match self {
             Focus::Nowhere => None,
             Focus::At(origin) | Focus::MoveTo(origin) => Some(origin),
@@ -144,7 +226,7 @@ impl Focus {
 /// The page of one plane.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Detail {
-    origin: Origin,
+    item: Item,
     /// What the large picture shows, before the player's turn.
     look: Look,
     /// The player's turn and zoom of the large picture since the look was
@@ -155,8 +237,8 @@ struct Detail {
 }
 
 impl Detail {
-    fn new(origin: Origin) -> Self {
-        Detail { origin, look: Look::Shaped(Viewpoint::ThreeQuarter), turn: ViewOffset::default(), step: 0 }
+    fn new(item: Item) -> Self {
+        Detail { item, look: Look::Shaped(Viewpoint::ThreeQuarter), turn: ViewOffset::default(), step: 0 }
     }
 }
 
@@ -241,7 +323,9 @@ impl Viewpoint {
 /// One plane of the gallery, folded once.
 #[derive(Debug, Clone)]
 struct Entry {
-    origin: Origin,
+    item: Item,
+    /// The name on its card and its page.
+    name: String,
     plane: Plane,
     /// Whether the program is symmetric to its mirror line, worked out once:
     /// it folds the program again.
@@ -249,9 +333,45 @@ struct Entry {
 }
 
 impl Entry {
-    fn new(origin: Origin, plane: Plane) -> Self {
+    fn new(item: Item, name: String, plane: Plane) -> Self {
         let symmetry = paper_fold::symmetry(plane.program());
-        Self { origin, plane, symmetry }
+        Self { item, name, plane, symmetry }
+    }
+
+    fn of_origin(origin: Origin) -> Self {
+        Entry::new(Item::Gallery(origin), crate::ui::text::origin_name(origin).to_owned(), Plane::new(origin))
+    }
+
+    fn of_saved(saved: &Saved) -> Self {
+        let mut plane = Plane::new(Origin::BlankSheet);
+        plane.set_program(saved.plane.program.clone());
+        Entry::new(Item::Shelf(saved.id), saved.plane.name.to_string(), plane)
+    }
+
+    /// The kind on its card, such as "Dart"; a plane of the player's own
+    /// has none.
+    fn kind(&self) -> Option<&'static str> {
+        match self.item {
+            Item::Gallery(origin) => crate::ui::text::origin_kind(origin),
+            Item::Shelf(_) => None,
+        }
+    }
+
+    /// The line under its name.
+    fn description(&self) -> &'static str {
+        match self.item {
+            Item::Gallery(origin) => crate::ui::text::origin_description(origin),
+            Item::Shelf(_) => text::SAVED_DESCRIPTION,
+        }
+    }
+
+    /// The picture on its card. A saved plane has no place for one yet;
+    /// its card shows plain paper (part 2 of the saving work adds it).
+    fn card_picture(&self, frame: &GalleryFrame<'_>, size: egui::Vec2, scene: PictureScene) -> PictureState {
+        match self.item {
+            Item::Gallery(origin) => frame.pictures.get(Slot::Card(origin), size, scene),
+            Item::Shelf(_) => PictureState::Pending,
+        }
     }
 
     /// The shaped plane, if the plane folds and shapes.
@@ -413,29 +533,94 @@ fn sheet_radius(entry: &Entry) -> f64 {
     let size = entry.plane.program().paper.size;
     size.width.hypot(size.height) / 2.0
 }
-/// Draws the gallery for one frame. See the module documentation.
+/// Draws the gallery for one frame without the shelf "My planes", as the
+/// shell calls it until it hands the gallery its saved planes.
+///
+/// Part 1 of the saving work only: the shell switches to [`show_with`],
+/// and this goes (docs/interface/saving.md).
 pub fn show(ui: &mut Ui, frame: &GalleryFrame<'_>, state: &mut GalleryState, current: Option<Origin>) -> GalleryOutput {
-    let planes = state.planes();
-    let before = state.page.clone();
-    let (page, open) = match &mut state.page {
-        Page::Grid { focus } => match grid::show(ui, frame, &planes, focus, current) {
-            Some(origin) => (Some(Page::Detail(Detail::new(origin))), None),
-            None => (None, None),
+    let shown = show_with(ui, frame, state, None, current.map(Item::Gallery));
+    let open = match shown.choice {
+        Some(Choice::Open(open)) => Some(open),
+        _ => None,
+    };
+    GalleryOutput { open, animating: shown.animating }
+}
+
+/// Draws the gallery for one frame. See the module documentation.
+///
+/// `shelf` holds the saved planes in the order of the shelf; `None` leaves
+/// the shelf out. `current` is the plane the plane in work still is: a
+/// gallery entry nobody changed, or a saved plane.
+pub fn show_with(
+    ui: &mut Ui,
+    frame: &GalleryFrame<'_>,
+    state: &mut GalleryState,
+    shelf: Option<&[Saved]>,
+    current: Option<Item>,
+) -> Shown {
+    state.take_shelf(shelf.unwrap_or_default());
+    // Shared, not cloned: a plane works out its shape once, into the entry
+    // the state keeps, and its pictures stay the same scene.
+    let (planes, saved) = (state.planes(), Arc::clone(&state.shelf));
+    let entries: Vec<&Entry> = planes.iter().chain(saved.iter()).collect();
+    let before = (state.page.clone(), state.deleting);
+    // A saved plane deleted elsewhere, as in another tab, has no page.
+    if let Page::Detail(detail) = &state.page
+        && !entries.iter().any(|entry| entry.item == detail.item)
+    {
+        state.page = Page::default();
+    }
+    // The question comes first: it owns Enter and Escape, and the page
+    // behind it takes nothing in a frame it asks.
+    let asking = state.deleting.is_some();
+    let mut choice = ask_to_delete(ui, state);
+    let (page, chosen) = match &mut state.page {
+        Page::Grid { focus } => match grid::show(ui, frame, &entries, shelf.is_some(), focus, current) {
+            grid::Action::Stay => (None, None),
+            grid::Action::Page(item) => (Some(Page::Detail(Detail::new(item))), None),
+            grid::Action::OpenFile => (None, Some(Choice::OpenFile)),
         },
         Page::Detail(detail) => {
-            let entry = planes.iter().find(|entry| entry.origin == detail.origin).expect("a page shows a listed plane");
+            let entry = *entries.iter().find(|entry| entry.item == detail.item).expect("a page shows a listed plane");
             match detail::show(ui, frame, entry, detail) {
+                _ if asking => (None, None),
                 detail::Action::Stay => (None, None),
-                detail::Action::Back => (Some(Page::Grid { focus: Focus::MoveTo(detail.origin) }), None),
-                detail::Action::Open(open) => (None, Some(open)),
+                detail::Action::Back => (Some(Page::Grid { focus: Focus::MoveTo(detail.item) }), None),
+                detail::Action::Choose(Choice::Delete(id)) => {
+                    state.deleting = Some(id);
+                    (None, None)
+                }
+                detail::Action::Choose(chosen) => (None, Some(chosen)),
             }
         }
     };
     if let Some(page) = page {
         state.page = page;
     }
+    choice = choice.or(chosen);
     // What the player changed in this frame, such as the step shown or the
     // turn of the large picture, is drawn in the next one: the pictures
     // asked for in this frame showed the state before the change.
-    GalleryOutput { open, animating: state.page != before }
+    Shown { choice, animating: (state.page.clone(), state.deleting) != before }
+}
+
+/// The question before a saved plane is deleted, while it asks. "Delete"
+/// chooses the deletion and goes back to the grid; "Keep it" changes
+/// nothing.
+fn ask_to_delete(ui: &mut Ui, state: &mut GalleryState) -> Option<Choice> {
+    let id = state.deleting?;
+    let name = state.shelf.iter().find(|entry| entry.item == Item::Shelf(id)).map(|entry| entry.name.clone());
+    let Some(name) = name else {
+        // Gone already.
+        state.deleting = None;
+        return None;
+    };
+    let question = text::delete_question(&name);
+    let answer = widgets::confirm_dialog(ui, "delete-plane", &question, text::DELETE, text::KEEP_IT)?;
+    state.deleting = None;
+    (answer == Answer::Confirm).then(|| {
+        state.page = Page::default();
+        Choice::Delete(id)
+    })
 }

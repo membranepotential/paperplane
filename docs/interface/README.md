@@ -7,6 +7,8 @@ Decision on this page:
 - [D18: One notebook-style interface for all screens](#d18-one-notebook-style-interface-for-all-screens)
 - [D37: A floating card is never cut; the sheet makes room](#d37-a-floating-card-is-never-cut-the-sheet-makes-room)
 
+Saving and loading planes has its own page: [saving.md](saving.md) (D50 to D52).
+
 Related: the look of the 3D scene is [rendering, D14](../rendering/README.md#d14-stylized-papercraft). The fold gestures produce the fold lines of [folding, D7](../folding/README.md#d7-fold-lines-are-defined-by-landmarks). The application state is in [architecture](../architecture/README.md#application-state). The code is in `crates/paper-app/src/ui/`.
 Research: [prior art](../research/09-prior-art.md).
 Back to the [docs index](../README.md).

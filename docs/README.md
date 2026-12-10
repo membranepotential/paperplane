@@ -85,6 +85,9 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D47](flight/flexible-plane.md#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane) | The structure is a mesh of springs that is solved once per plane | [flight/](flight/flexible-plane.md) |
 | [D48](flight/flexible-plane.md#d48-the-air-sees-the-bent-plane-through-turned-strips-on-the-fixed-lattice) | The air sees the bent plane through turned strips on the fixed lattice | [flight/](flight/flexible-plane.md) |
 | [D49](flight/flexible-plane.md#d49-folded-up-is-a-state-that-the-bending-reaches) | Folded up is a state that the bending reaches | [flight/](flight/flexible-plane.md) |
+| [D50](interface/saving.md#d50-a-plane-file-is-a-versioned-envelope-around-the-fold-program) | A plane file is a versioned envelope around the fold program | [interface/](interface/saving.md) |
+| [D51](interface/saving.md#d51-a-saved-plane-is-an-id-in-a-small-store) | A saved plane is an id in a small store | [interface/](interface/saving.md) |
+| [D52](interface/saving.md#d52-the-plane-in-work-is-kept-by-itself) | The plane in work is kept by itself | [interface/](interface/saving.md) |
 | [D53](rendering/README.md#d53-the-window-holds-the-gpu-in-one-state) | The window holds the GPU in one state | [rendering/](rendering/README.md) |
 
 ## Topics

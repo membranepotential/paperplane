@@ -1,0 +1,209 @@
+# Saving and sharing planes
+
+How the program keeps the plane the player works on, how a player puts planes on a shelf of their own, and how a plane travels as a file. Requested by the owner on 2026-12-10 (request 44): before this, a folded plane was gone when the program closed or the page reloaded.
+
+Decisions on this page:
+
+- [D50: A plane file is a versioned envelope around the fold program](#d50-a-plane-file-is-a-versioned-envelope-around-the-fold-program)
+- [D51: A saved plane is an id in a small store](#d51-a-saved-plane-is-an-id-in-a-small-store)
+- [D52: The plane in work is kept by itself](#d52-the-plane-in-work-is-kept-by-itself)
+
+Related: the fold program is the only stored state of a plane ([D6](../folding/README.md#d6-the-fold-program-is-the-only-stored-state)); platform services stay at the edge ([architecture, "A later release on Steam"](../architecture/README.md#a-later-release-on-steam)); the gallery and the words of the interface ([D18](README.md#d18-one-notebook-style-interface-for-all-screens)). The code is in `crates/paper-app/src/storage/`.
+Back to the [interface page](README.md) or the [docs index](../README.md).
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| **Plane in work** | The plane the program has open: in the Fold, Shape or Throw step, or behind the gallery. There is always exactly one. |
+| **My planes** | The shelf of the gallery with the planes the player saved. Each has a name, a picture and a page, like a preset. |
+| **Saved plane** | A plane on that shelf. |
+| **Plane file** | A text file that holds one plane: its name and its fold program. The same text is what the shelf stores and what a player sends to someone. |
+| **Store** | Where the program keeps the shelf and the plane in work: a folder natively, the browser's `localStorage` in the browser, memory in tests. |
+
+## D50: A plane file is a versioned envelope around the fold program
+
+**Decision.** A plane file is RON text with three fields: the version of the format, the plane's name, and the fold program in exactly the RON form of a preset file. Its extension is `.paperplane`. A program reads every older version and refuses a newer one with a plain sentence. New kinds of fold steps need no new version.
+
+What a file looks like in a text editor, shortened:
+
+```text
+// A paper plane folded in Paperplane. To fly it, open this file in
+// Paperplane: "Open a file" in the gallery, or drop it onto the window.
+(
+    format: 1,
+    name: "Long glider",
+    program: (
+        paper: (
+            size: (width: 0.21, height: 0.297),
+            grammage: 80.0,
+            thickness: 0.1,
+        ),
+        steps: [
+            Crease(Through(((0.105, 0.0)), ((0.105, 0.297)))),
+            Fold(
+                line: EdgeOnto(...),
+                direction: Valley,
+                flaps: All,
+            ),
+        ],
+        shape: (...),
+        mirror: (...),
+    ),
+)
+```
+
+The two comment lines tell a person who opens the file by accident what it is. The text is UTF-8 and at most 1 MiB; a program at the limit of 1000 steps (D6) takes about 300 kB.
+
+**What is not in the file.**
+
+- **No picture.** The picture follows from the program (D6). The gallery renders it, so a file cannot show a picture that differs from its plane.
+- **No time.** The core has no clock ([D4](../architecture/README.md#d4-pure-core-and-thin-shell)), and the time a file was saved says nothing about the plane. The shelf is ordered by name (see [D51](#d51-a-saved-plane-is-an-id-in-a-small-store)).
+- **No id.** The id belongs to the store, not to the plane (D51). A file opened twice gives two saved planes.
+
+**Reading a file**, in this order:
+
+1. A text larger than 1 MiB is refused: it is no plane.
+2. The reader reads the field `format` alone and skips the rest.
+   - A number above the version this program writes: refused, "saved by a newer Paperplane".
+   - The version this program writes: the whole file is read. A word in the program that names a kind of step, line or flap choice this program does not know is refused with that word: "uses a fold this Paperplane does not know (“Tuck”)". Numbers out of range are refused with the reason `paper-fold` gives (`ProgramError`). Anything else is "not a Paperplane plane".
+   - An older version: the reader of that version converts it to the current form. Version 1 is the first, so no converter exists yet.
+3. A text without a `format` field is read as a bare fold program, as in a preset file or a file for `--program`: format version 0. Its name is the file name without its extension. So every fold program written before this decision opens as a plane.
+
+**When the version goes up.** Only when an older program would read a newer file as a different plane: a field that changes the meaning of the program, or a new field that must not be ignored. A field an older program may ignore, such as a note, is added without a new version; the reader skips fields it does not know.
+
+**New kinds of fold steps** (tucks and reverse folds were added to `paper-fold` on 2026-12-10) are new variants of `paper_fold::Step` and appear in the file under their own name. The envelope does not change, and an older program refuses such a file with the name of the step kind. For this to hold, `paper-fold` adds a step kind as a new variant, never as a new field of an existing one: an older program would skip the field and fold a different plane.
+
+**Why RON and the program's own form.** The presets are RON already, the form round-trips exactly (D6, "A program read back from its file is the same program"), and a person can read and change it. A second form would be a second source of truth.
+
+**Rejected.** JSON (a second form of the program next to the presets). A binary format (no person can read or repair it). The extension `.ron` alone: a file manager could not tell a plane from any other RON file, and a later release can register `.paperplane` with the system. A picture inside the file (it could differ from the plane).
+
+## D51: A saved plane is an id in a small store
+
+**Decision.** A saved plane is known by an id that the shelf gives it once and never changes; the name is only what the player reads. Whether the plane in work has unsaved changes is derived by comparing its program with the program stored under its id. The store is a small interface with one implementation per platform.
+
+**Identity.** An id is a random 64-bit number, written as 16 hexadecimal digits, such as `3f09c2a1e0b4d771`. A plane gets one when it first goes onto the shelf: with "Save", "Save as a copy", "Duplicate" or "Open a file". The random numbers come from a generator that the shell seeds (D4: no randomness without a seed); the store checks that a new id is not taken. Two planes with the same name are two planes.
+
+**Unsaved changes.** The program knows which saved plane the plane in work is, if any. That plane has unsaved changes when its program differs from the program on the shelf under its id, or when the shelf no longer has that id. A plane from the gallery has changes when its program differs from the preset's (`Source::changed`, as before). No flag is stored that could go stale: undoing every change since the last save clears "changed".
+
+**What "Save" does.**
+
+| The plane in work | "Save" | "Save as a copy" |
+|---|---|---|
+| A saved plane | Replaces the stored program under the same id; the name stays. Offered while the plane has unsaved changes. | A new saved plane, "Long glider (copy)", which becomes the plane in work. The original stays as it was stored. |
+| A preset from the gallery | Not offered: a preset is never overwritten. | A new saved plane named after the preset, "Classic dart (copy)". |
+| A blank sheet, or a file opened with `--program` | A new saved plane: "My plane" (then "My plane 2" and so on), or the file's name. | Not offered: "Save" does the same. |
+
+So a preset can never be overwritten, and saving a saved plane twice leaves one plane on the shelf.
+
+**The shelf** lists the saved planes by name, A to Z, then by id. The card of the plane in work is marked, as the card of a preset is. A plane can be opened, renamed, duplicated, written to a file and deleted; deleting asks first. Opening a saved plane replaces the plane in work as choosing a preset does: the program asks first if the plane in work has unsaved changes. The shelf is a group of the gallery's grid after the blank sheet; a saved plane's page is a preset's page without the notes on the design.
+
+Deleting the saved plane that is the plane in work leaves that plane open, now with unsaved changes; "Save" puts it back under its id and its last name.
+
+**The store.** The core sees only this interface (`storage::Store`):
+
+| Operation | Does |
+|---|---|
+| `read(key)` | The text under a key, or none. |
+| `write(key, text)` | Stores the text under a key, whole or not at all. |
+| `remove(key)` | Removes a key; a missing key is no error. |
+| `planes()` | The ids of the saved planes. |
+
+A key is one of three: the plane in work, the record set aside (D52), or a saved plane's id. Every operation returns a `StoreError` as a value: `Full` (no room), `Forbidden` (not allowed to store), `Unavailable` (no storage at all) or `Failed` (anything else, with the system's message for the log). `storage::Library` builds the shelf on top: it reads every saved plane, keeps the list, and offers save, replace, rename, duplicate, delete, open a file and write a file.
+
+| Where | Implementation | Keys |
+|---|---|---|
+| Linux | A folder: `$XDG_DATA_HOME/paperplane` if that variable holds an absolute path, otherwise `~/.local/share/paperplane` ([XDG base directory specification](https://specifications.freedesktop.org/basedir-spec/latest/)) | `work.ron`, `set-aside.ron`, `planes/<id>.paperplane` |
+| Windows | `%APPDATA%\Paperplane` (the roaming application data folder) | as above |
+| macOS | `~/Library/Application Support/Paperplane` | as above |
+| Browser | `localStorage` | `paperplane/work`, `paperplane/set-aside`, `paperplane/plane/<id>` |
+| Tests, headless runner, random player | Memory | |
+
+No crate in the dependency tree gives the platform folders (checked in `Cargo.lock` on 2026-12-10: no `dirs`, `directories` or `etcetera`), and the rules above are a few lines, so the program follows them itself.
+
+**Writes are atomic natively.** The store writes the text to a temporary file in the same folder (`.<name>.tmp`), flushes it to the disk, and renames it over the old file. A crash before the rename leaves the old file whole and a temporary file that the next write replaces; nothing reads temporary files.
+
+**Why `localStorage` in the browser.** A plane is a few kilobytes, and `localStorage` holds about 5 MiB per site, room for hundreds of planes. It answers at once, as the frame loop and the store interface expect, and a write in the handler of a hiding page completes. IndexedDB holds more but answers later: the interface would have to wait, and a write started while the page hides may never finish. Its errors map plainly: a full storage throws `QuotaExceededError` (`Full`), a browser that blocks storage for the site throws `SecurityError` (`Forbidden`). A private window offers storage that the browser deletes when the window closes; the program cannot tell, and the shelf is gone with the window.
+
+**Files to share.**
+
+- In the browser, "Save to a file" downloads `<name>.paperplane`, and "Open a file" opens the browser's file picker for `.paperplane` and `.ron` files.
+- Natively, without a file dialog: "Save to a file" writes `<name>.paperplane` into the folder `Paperplane` in the player's documents folder (Linux: `XDG_DOCUMENTS_DIR` from `~/.config/user-dirs.dirs`, otherwise `~/Documents`; Windows `%USERPROFILE%\Documents`; macOS `~/Documents`), adding " 2" and so on to a name that is taken, and offers "Show the folder". "Open a file" lists the plane files in that folder. A file dropped onto the window opens too. A file dialog crate would pull a toolkit or a desktop portal client into the build for a choice the folder already gives.
+- An opened file becomes a new saved plane and the plane in work.
+
+**Rejected.** The name as identity (a rename would make a new plane, and two planes could not share a name). A "changed" flag set by every edit (it goes stale on undo, and the fold screen would need to set it). One file holding the whole shelf (a crash during a write could lose every plane).
+
+## D52: The plane in work is kept by itself
+
+**Decision.** The program writes the plane in work to the store by itself, a short time after every change and before it closes, and opens with it at the next start. No "Save" is needed for that.
+
+**The record** (`storage::Work`, the key "the plane in work") is RON with its own `format` field. It holds:
+
+- how the plane started: a preset (by its id), the blank sheet, a saved plane (by its id) or a file (by its name), so that the top bar names it as before and "changed" means the same;
+- the fold program;
+- the screen that was open: the gallery, Fold, Shape or Throw;
+- the fold step the Fold step showed: all of them, or the first n.
+
+**When it is written.**
+
+- After a frame in which the record differs from the one written last, but at most once every 2 seconds (`storage::keeping::INTERVAL`). A dragged slider changes the plane in every frame; it is written every 2 seconds while it moves, and once more after it stops. A crash loses at most the last 2 seconds.
+- At once, if it differs, when the window closes, and when the page hides or is left (`visibilitychange` to hidden, `pagehide`), which is the last moment a browser on a phone promises.
+- Never in the headless runner or the random player: they have the memory store, so their runs write nothing into the player's folder.
+- Never when the program was started with `--plane`, `--program` or `--step`: such a start is for a look or a test, and must not replace the plane the player keeps.
+
+The comparison is of two plain values. It costs about as much as comparing two programs of a few dozen steps, a few microseconds; the 2 seconds bound the writes, not the comparisons.
+
+**At the start.** Without `--plane`, `--program` and `--step`, the program opens the plane in work as it was kept, on the screen that was open. The Throw step opens only for a plane that flies; otherwise the Shape step does. A plane whose steps no longer fold opens anyway and says which step fails, as any plane does. A preset whose id no longer exists counts as the blank sheet; its program is kept.
+
+A record that cannot be read (it was written by a newer program, or is damaged) is not overwritten: it is moved to the key "set aside" first, the program opens the gallery, and the player reads why. The record set aside stays until the next record that cannot be read takes its place, so a newer program can still open it.
+
+**When the store refuses.** A failed write changes nothing in the program and loses nothing that was stored before. The notice strip under the top bar says once what failed and what to do; the next change tries again. A failed "Save" says the same, and the plane stays as it was, with its changes.
+
+**Two tabs.** All tabs of one browser share one store. The plane in work of the tab that wrote last is the one the next start opens. Each tab reads the shelf from the store whenever its gallery opens and after every write it makes, so a plane saved in one tab shows in the other the next time that one opens its gallery. Both can save the same saved plane; the last "Save" wins, and a plane deleted in one tab comes back if the other saves it. Two native windows of the program behave the same.
+
+**Rejected.** Writing in every frame (a dragged slider would write 60 times a second). Writing only on close (a crash or a phone that kills a hidden tab would lose everything). A record per tab (a reload of the page would not know its tab; `sessionStorage` would, but a second tab opened from the first copies it).
+
+## Words
+
+In the style of [D18](README.md#words): sentence case, plain verbs, a sentence that says what happened and what to do. `{name}` is the plane's name, `{file}` the file's name.
+
+| Where | Text |
+|---|---|
+| Menu in the top bar | "Save", "Save as a copy", "Save to a file" |
+| Top bar, the plane's name | "{name}", and "{name}, changed" while it has unsaved changes |
+| After "Save" (notice strip) | "Saved “{name}” in My planes." |
+| Gallery, the shelf's heading | "My planes" |
+| Gallery, an empty shelf | "Planes you save show here. Fold a plane, then choose Save in the menu." |
+| Gallery, open a file | "Open a file" |
+| Page of a saved plane | Under the name "One of your planes."; "Go on folding", "Throw it", "Rename", "Duplicate", "Save to a file", "Delete" |
+| Delete question | "Delete “{name}”? It cannot be brought back." with "Delete" and "Keep it" |
+| Rename | "Rename the plane", a field with the name, "Rename" and "Cancel"; an empty name: "Give the plane a name." |
+| After "Duplicate" | "Added “{name} (copy)” to My planes." |
+| After a file was opened | "Added “{name}” to My planes." |
+| After "Save to a file", native | "Wrote “{file}” to the folder {folder}." with "Show the folder" |
+| Native "Open a file", empty folder | "No plane files in {folder}. Put a .paperplane file there, or drop one onto the window." |
+| A file that is no plane | "“{file}” is not a Paperplane plane. Choose a file that ends in .paperplane." |
+| A file too large | "“{file}” is too large to be a plane. Choose a file that ends in .paperplane." |
+| A file from a newer version | "“{file}” was saved by a newer Paperplane. Update Paperplane to open it." |
+| A step kind this version does not know | "“{file}” uses a fold this Paperplane does not know (“{kind}”). Update Paperplane to open it." |
+| Numbers out of range | "“{file}” is damaged: {reason}. Ask for the file again." |
+| A plane whose steps no longer fold | The plane opens; the hint says which step fails, as for any plane ("Step 3 does not fold: …"). |
+| Store full, browser | "Paperplane could not save: the browser's storage for this page is full. Delete planes you no longer need from My planes." |
+| Store full, native | "Paperplane could not save: the disk is full. Free some space, then try again." |
+| Store forbidden, browser | "Paperplane could not save: this browser does not let the page store anything, as in a private window. Open Paperplane in a normal window to keep your planes." |
+| Store forbidden, native | "Paperplane could not save: it may not write to its folder {folder}. Check the folder's permissions." |
+| No storage at all | "Paperplane cannot keep planes here: there is no place to store them." |
+| Any other failure | "Paperplane could not save. Try again; if it keeps failing, restart Paperplane." (the system's message goes to the log) |
+| A kept plane that cannot be read | "The plane you were working on could not be opened: {reason}. It is kept aside, so a newer Paperplane can still open it." |
+
+A path is shown only natively, where the player can open it; the browser never shows one.
+
+## Tests
+
+| What | Where |
+|---|---|
+| Every preset and random programs of the fuzz test round-trip exactly through a plane file; a bare program reads as version 0; a newer version, an unknown step kind, numbers out of range and garbage are refused with the right error; no input panics (random bytes and mutated valid files). | `storage/format.rs` |
+| One suite for every store: save, list, rename, duplicate, delete, replace, the plane in work, the record set aside, errors as values. | `storage/suite.rs`; run on the memory store (unit tests), on the folder store in a temporary folder (`tests/storage.rs`, with a crash between write and rename and a folder without write permission), and on `localStorage` in the browser (`web-tests/tests/saving.spec.ts`). |
+| When the plane in work is written. | `storage/keeping.rs` |
+| Save, save as a copy, a preset never overwritten, export and import into a fresh store, restore. | `state.rs` |
+| The shelf in the gallery: cards by name after the blank sheet, an empty shelf, a saved plane's page and its actions, the delete question, a page whose plane another tab deleted. | `gallery/shelf_tests.rs` |
