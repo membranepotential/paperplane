@@ -3,7 +3,7 @@
  * `window.paperplane` (`crates/paper-app/src/web.rs`). Shared by the specs.
  */
 import { writeFileSync } from "node:fs";
-import { expect, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { APP_PORT, HAS_WEB_BUILD, type Profile } from "../playwright.config";
 
 export type Rect = { x: number; y: number; width: number; height: number; enabled: boolean };
@@ -17,12 +17,19 @@ export type AppState = {
   softwareWarning: boolean;
   /** Mean time of the program's own draw over the last 30 frames, in milliseconds. */
   frameTime: number | null;
+  /** Each of those draws in milliseconds, oldest first; the last entry is frame number `frames`. */
+  frameTimes: number[];
   screen: "gallery" | "fold" | "shape" | "throw" | null;
   /** `null` in the gallery. */
   step: "fold" | "shape" | "throw" | null;
   layout: "wide" | "narrow" | null;
   sheetOpen: boolean;
   frames: number;
+  /**
+   * Who asked for each of the last 20 frames, oldest first, such as
+   * `412: CursorMoved, next` (`crates/paper-app/src/frames.rs`).
+   */
+  frameCauses: string[];
   camera: { eye: [number, number, number]; target: [number, number, number] } | null;
   controls: Record<string, Rect>;
 };
@@ -111,23 +118,39 @@ export async function redraw(page: Page) {
 }
 
 /**
+ * The share of a test's timeout after which `settle` gives up. Far more than
+ * any animation of the program takes, also in software, and early enough
+ * that the test fails with what `settle` says, not with a bare timeout.
+ */
+const SETTLE_SHARE = 1 / 3;
+
+/**
  * Lets the program draw the frames that follow an action, and waits until it
  * sleeps again: it draws only on input and while something moves, so a
  * frame count that stands still for some animation frames of the browser
  * means that the action is done. Counted in the browser's frames, not in
  * time, so a loaded machine only makes it slower.
+ *
+ * A program that never comes to rest fails the test here, after a third of
+ * the test's timeout, with the program's own record of who asked for its
+ * last frames.
  */
 export async function settle(page: Page) {
+  const giveUp = Date.now() + test.info().timeout * SETTLE_SHARE;
   await animationFrames(page, 2);
   let last = -1;
-  const resting = async () => {
+  while (Date.now() < giveUp) {
     await animationFrames(page, 4);
     const { frames } = await state(page);
-    const same = frames === last;
+    if (frames === last) return;
     last = frames;
-    return same;
-  };
-  await expect.poll(resting, { intervals: [0], timeout: 0, message: "the program comes to rest" }).toBe(true);
+  }
+  const { frames, frameCauses } = await state(page);
+  const seconds = Math.round((test.info().timeout * SETTLE_SHARE) / 1000);
+  throw new Error(
+    `the program does not come to rest: after ${seconds} s it has drawn ${frames} frames and still draws. ` +
+      `Who asked for the last ${frameCauses.length} frames (frame: causes):\n${frameCauses.join("\n")}`,
+  );
 }
 
 /** Taps with a finger on a phone and clicks with the mouse elsewhere, in the middle of a control. */

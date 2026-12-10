@@ -44,6 +44,7 @@ The core holds the whole program and knows no window and no clock. Each frame it
 | `ui::dump` | Every piece of text a frame draws, for tests. |
 | `ui::text` | Text the shell shows and text that more than one screen needs; each screen keeps its own in its `text.rs`. |
 | `window` | The winit shell. Draws only on input, animation or a state change. |
+| `frames` | `Frames`: who asked for each of the window's last 20 frames, and the rule for the one frame the window draws again before it sleeps. See [Time](#time-and-drawing-again). |
 | `headless` | The headless runner. Native only. |
 | `golden` | Snapshot comparison for tests: a text list and a picture per reference. Native only. |
 | `web` | The browser's canvas, URL, safe-area insets, status message and test interface. Browser only. |
@@ -90,6 +91,7 @@ The shell stores `GalleryState`, `FoldState`, `ThrowState` and `ThrowStage` and 
 | `frame.view.rect` | The free part of the view in points. |
 | `frame.view.projection` | The camera of the picture now on screen, with `to_screen(point)` (world to window) and `ray(pos)` (window to a line of sight in the world; `Ray::hit_plane` meets it with a plane such as the sheet on the floor). Also as `frame.view.to_screen` and `frame.view.ray`. |
 | `frame.dt` | Seconds since the last frame, at most `screen::MAX_DT` (0.1 s). See [Time](#time-and-drawing-again). |
+| `frame.from_start` | True in one frame only: the first frame of the Fold step after the player chose "Fold it step by step" in the gallery (`Destination::FoldFromStart`). The fold screen then shows the bare sheet, step 0, so that the walk begins at the beginning. False in every other frame and for every other screen. |
 | `view`, `plane` (fold) | Which of the two steps is open, and the plane. The fold screen changes the plane only with `Plane::set_program`; the packet, the flat panels and the shaped plane follow by themselves. |
 | `stage`, `state` (throw) | The plane as a `FlightReady` inside the stage, so the throw screen never sees a plane that does not fold; and what the screen keeps between visits. |
 | `frame.area`, `frame.pictures`, `current` (gallery) | Everything below the top bar; the pictures of the planes (see [Pictures](#pictures)); and the gallery entry the plane being built still is, if any. |
@@ -104,12 +106,12 @@ The shell stores `GalleryState`, `FoldState`, `ThrowState` and `ThrowStage` and 
 | `scene.ghost` | A flap where a fold would put it: convex outlines in the world, `GhostTone::Allowed` or `Refused`. |
 | `scene.lines` | Lines in the world, each with a pen of `ui::pen`: fold lines, the outline of a facet in the way, the throw arc, the trail, force arrows. `SceneContent::polyline`, `outline` and `arrow` add them. The shell draws them in the theme's colours with the renderer's line patterns (`paper_render::LinePattern`): a pen with `Dash::Dashed` (valley) draws dashed, one with `Dash::DashDot` (mountain) dash-dot with round dots; the dashes are as long on screen as the pen's dashes in a drawing, at any distance. |
 | `scene.marks` | Dots on world points: `MarkKind::Landmark` and `MarkKind::SnapTarget`. |
-| `camera` | `CameraRequest::Orbit(Orbit { subject, yaw, pitch, room })`: the shell's orbit camera frames `subject` and the player turns, zooms and moves it; the player's changes last while the same step stays open, also when the subject moves, so an orbit around a flying plane is a chase camera. `CameraRequest::Set(Camera)`: a camera the screen places itself, such as a side view; the player cannot turn it. |
+| `camera` | `CameraRequest::Orbit(Orbit { subject, yaw, pitch, room })`: the shell's orbit camera frames `subject` and the player turns, zooms and moves it; the player's changes last while the same step stays open, also when the subject moves, so an orbit around a flying plane is a chase camera. `CameraRequest::OrbitAnew(Orbit)`: the same, but the shell first drops the player's turn, zoom and move; a screen returns it in the one frame in which it cuts to another subject or another view of it, and `Orbit` in the frames after. `CameraRequest::Set(Camera)`: a camera the screen places itself, such as a side view; the player cannot turn it. |
 | `pointer` | `Pointer::Camera` leaves this frame's pointer input on the view to the orbit camera. `Pointer::Screen` says the screen used it, for example to drag a corner of the sheet; the camera then stays still. |
 | `animating` | True while something moves by itself. See [Time](#time-and-drawing-again). |
 | `request` | `Request::GoTo(step)` or `Request::OpenGallery`: the shell opens that screen in the next frame. |
 
-`GalleryOutput` has `open: Option<OpenPlane>`, the plane the player chose and the step to open it in (`OpenPlane { origin, step }`; Throw opens only for a plane that flies, otherwise Fold), and `animating`.
+`GalleryOutput` has `open: Option<OpenPlane>`, the plane the player chose and where to open it (`OpenPlane { origin, to }`), and `animating`. `to` is a `Destination`: `FoldFromStart` opens the Fold step and tells the fold screen once, through `frame.from_start`, to show the bare sheet; `Throw` opens the Throw step, or the Fold step for a plane that does not fly.
 
 What D18 asks for, and the part of the contract that carries it:
 
@@ -124,17 +126,18 @@ What D18 asks for, and the part of the contract that carries it:
 | Plane in flight | `scene.paper` with the pose of the moment. |
 | Chase and side cameras | `CameraRequest::Orbit` around the plane's position, or `CameraRequest::Set`. |
 | Trail, throw arc, force arrows | `scene.lines`: `polyline` and `arrow`. |
-| Live values | `widgets::live_readout` and `widgets::gauge`. |
+| Live values | `widgets::live_readout`, `widgets::gauge`, and `widgets::scale_gauge` for a value on a scale with a good range and named marks. |
+| A number the player sets | `widgets::labelled_slider`, or `widgets::number_slider` when the player must also be able to type the exact number. |
 | Replay | `widgets::time_slider` in the tool row. |
 | Result of a flight | `widgets::overlay` with `widgets::result_card` and buttons. |
 | Balance drawing, flight record | `widgets::graph_paper` gives a `Canvas`; draw with the pens, `widgets::paint_mark` and `Canvas::label`. |
-| Plane gallery | `widgets::plane_card` with `frame.pictures`. |
+| Plane gallery | `widgets::plane_card` or `plane_card_with` and `widgets::picture`, with `frame.pictures`. |
 
 #### What a screen may and may not do
 
 A screen may:
 
-- draw in the areas it is given, and float `widgets::overlay`, `choice_list`, `confirm_dialog` and `magnifier` over the view;
+- draw in the areas it is given, and float `widgets::overlay`, `overlay_of_width`, `choice_list`, `confirm_dialog` and `magnifier` over the view;
 - read input from `ui` and from `frame.view.response`;
 - keep any state it likes in its own state type;
 - ask for another screen with `request`.
@@ -150,6 +153,10 @@ A screen may not:
 
 The shell promises: `show` runs exactly once per frame while the screen is open and never otherwise; the areas do not overlap each other or the top bar; every panel, bar and floating widget takes the pointer from the 3D view behind it; `frame.view.projection` is the camera of the picture the player sees.
 
+While the menu or the About panel of the shell is open, the screen behind it gets no input at all: `ui.input` holds no key that is down, no key event, no pointer position and no wheel, and `frame.view.response` senses nothing. A key that went down before the panel opened counts as released. A screen that reads keys with `ui.input(|i| i.key_down(..))` therefore needs no check of its own.
+
+The warning about a software renderer has its own strip of the layout (`Layout::notice_bar`), between the top bar and everything a screen draws in; the areas of a screen begin below it, so no card or panel of a screen can lie under the warning.
+
 Two rules of input hold for every control: a press that ends on the control it began on is a click however long it lasted, so no control can give a long press a meaning of its own; and a touch the system cancels counts as lifted, never as still down.
 
 #### The workbench
@@ -159,6 +166,12 @@ The Fold step takes place at the workbench behind the throw line (`Setting::Work
 #### Time and drawing again
 
 The window draws only when something changes: on input, or when the last frame asked for another. A screen asks by returning `animating: true`; the shell then draws the next frame at once. When the screen returns `false`, the window sleeps until the next input. Two tests prove it: `probe::tests::a_screen_animates_and_then_the_window_sleeps` for the core, and the browser test "an idle program stops drawing" for the window shell, which the headless runner does not go through.
+
+Before the window sleeps it draws its last frame once more. The renderer skips a frame without a word when the window's surface gives no picture to draw into (right after a resize, while the window is hidden, when the GPU is busy); the screen would then keep the old picture until the next input. The bound: one repeated frame each time the window goes to sleep after something from outside asked for a frame (a window event, a timer, the GPU connecting, a rendered picture). A repeated frame and the frames it asks for earn no further repeat, so a pointer move costs two frames, not one, and never more. Two skipped frames in a row still leave the old picture; closing that needs `Renderer::render_to_surface` to say whether it drew.
+
+`frames::Frames` records who asked for each of the last 20 frames: the window event by winit's name (`CursorMoved`), `timer` (the time an earlier frame asked for has come), `next` (the frame before asked for the next one at once: a screen that animates, or egui), `picture` (a picture of the gallery was rendered), `connected` (the GPU), `repeat`, and the places in the program that asked egui for a frame, as file and line. `paperplane --frame-causes` prints one line per frame to stderr, such as `frame 412: CursorMoved`; in the browser the same lines are `window.paperplane.frameCauses`, and the browser tests print them when the program does not come to rest.
+
+Five window events ask for no frame, because nothing the program draws can differ after them: `CursorEntered` (the `CursorMoved` that follows says where the pointer is, and asks), `TouchpadPressure` (nobody reads it, and a trackpad sends it in a stream), `Occluded(true)` (the window is hidden), `CloseRequested` and `Destroyed` (the program ends). Every other event that egui-winit answers with "repaint" still draws a frame: all pointer, touch, key and focus input, modifiers (egui shows them in drags), files dragged over the window, the theme, the size and the pixel ratio.
 
 Because the window sleeps, the real time between two frames can be minutes. `frame.dt` is therefore cut to `MAX_DT` (0.1 s), and never negative or not a number. A flight that adds `dt` stands still while nothing is drawn and goes on from there.
 
@@ -172,11 +185,11 @@ Because the window sleeps, the real time between two frames can be minutes. `fra
 | enters Throw | `ThrowStage::enter(plane, &mut state)` builds a new stage. Throw is offered only for a plane that folds and shapes. |
 | leaves Throw | The stage is dropped, so a flight in progress ends. What should survive belongs in `ThrowState`. |
 | opens the gallery | Nothing is lost; leaving it through the step control returns to the plane as it was. |
-| chooses a plane in the gallery | The fold program is replaced, `FoldState::plane_replaced` is called, and the Fold step opens. `ThrowState` stays. |
+| chooses a plane in the gallery | The fold program is replaced, `FoldState::plane_replaced` is called, and the step of the `Destination` opens: Fold with `frame.from_start` true in its first frame, or Throw. `ThrowState` stays. |
 
 #### Pictures
 
-The gallery shows pictures of planes. Each frame it asks for every picture it draws with `frame.pictures.get(slot, size_in_points, PictureScene { paper, camera, setting })` and gets `PictureState::Ready(picture)` or `Pending`; `widgets::plane_card` takes that value. A `Slot` is where a picture appears: the card of a plane, the large picture of a plane's page, a small one beside it. The shell renders the scene without the interface into a `SceneTexture` of the renderer, which egui shows without reading pixels back, so pictures work natively and in the browser alike. It renders one picture per frame, after drawing the frame; renders a slot again, into the same texture, when its scene changes (another geometry, camera or setting) or its size in pixels does; shows the older picture until then; and frees the texture of a slot that a frame did not ask for. The headless runner renders the pictures when it takes a snapshot.
+The gallery shows pictures of planes. Each frame it asks for every picture it draws with `frame.pictures.get(slot, size_in_points, PictureScene { paper, camera, setting })` and gets `PictureState::Ready(picture)` or `Pending`; `widgets::plane_card` and `widgets::picture` take that value. A `Slot` is where a picture appears: the card of a plane, the large picture of a plane's page, a small one beside it. The shell renders the scene without the interface into a `SceneTexture` of the renderer, which egui shows without reading pixels back, so pictures work natively and in the browser alike. It renders one picture per frame, after drawing the frame; renders a slot again, into the same texture, when its scene changes (another geometry, camera or setting) or its size in pixels does; shows the older picture until then; and frees the texture of a slot that a frame did not ask for. The headless runner renders the pictures when it takes a snapshot.
 
 #### Text
 
@@ -278,6 +291,7 @@ Options:
   --scale <ratio>          Pixels per point of a screenshot, like a phone's pixel ratio. Default: 1.
   --touch                  Use the sizes for touch screens from the start.
   --sheet                  Open the sheet of the narrow layout in a screenshot.
+  --frame-causes           Print for each frame the window draws who asked for it.
   --help                   Print this help and exit.
 ```
 
@@ -290,6 +304,8 @@ Options:
 | `--size` | `--size 390x844` | In points, each side from 1 to 8192. Below 720 points wide the narrow layout opens. |
 | `--scale` | `--scale 2` | 0.5 to 4. For screenshots; a window takes the screen's ratio. A screenshot may have at most 8192 pixels a side and 4096 by 4096 pixels in all (size times scale); a larger one is refused with a message. |
 | `--touch` | `--touch` | A window and a screenshot use the larger controls of D18 for fingers. Without it a window switches to them at the first touch; the browser also does when the main pointer is a finger. |
+
+| `--frame-causes` | `--frame-causes` | One line per frame on stderr, such as `frame 412: CursorMoved`. For finding out why a window does not stop drawing; see [Time](#time-and-drawing-again). |
 
 A wrong option, a value that is not text, and a size no graphics device can draw end the program with a message and exit code 2.
 
@@ -322,8 +338,10 @@ The page fills the visible part of the window (`100dvh`), keeps controls out of 
 | Input | On the 3D view | Elsewhere |
 |---|---|---|
 | Mouse drag | Turns the view around the object, from the first point the pointer moves. | Moves a slider. A press that moves less than 6 points on a button still clicks it. |
-| Mouse wheel | Zooms. | Scrolls a panel. |
-| One finger | Turns the view. | Taps a control; drags the sheet's grip up or down. |
+| Mouse wheel | Zooms. | Scrolls a panel. Over the large picture of a plane's page it zooms the picture and scrolls nothing. |
+| One finger | Turns the view. | Taps a control; drags the sheet's grip up or down. On a plane's page a finger on the large picture turns it, and a finger anywhere else scrolls the page. |
+| Tab, Shift+Tab | | Moves the focus to the next or previous control. In the gallery's grid the arrow keys move between the cards, and Tab leaves the cards for the top bar. |
+| Enter, Space | | Presses the control that has the focus. |
 | Two fingers | Pinch zooms, moving both moves the view. | |
 | Left and up arrow keys | In the Fold step: the paper one step earlier. | |
 | Right and down arrow keys | In the Fold step: the paper one step later. | |
@@ -333,16 +351,18 @@ The page fills the visible part of the window (`100dvh`), keeps controls out of 
 
 Panels, bars and the sheet take the pointer from the view, so a drag on them never turns the camera. Each step starts with a framing that shows its object whole, beside the panels; turning and zooming start fresh when a step is entered. Ctrl with plus or minus does not scale the interface; in the browser it zooms the page, which the program follows as a new pixel ratio.
 
-The program starts in the plane gallery. Choosing a plane opens it in the Fold step. The menu at the right of the top bar opens the gallery again ("Choose a plane") and the About panel ("About Paperplane"): the program's name and version, the graphics API and adapter it draws with, and the credits with the font's notice and licence. On a desktop the menu's button shows the name of the plane being built.
+The program starts in the plane gallery. Its grid shows the blank sheet first, the start of a player's own plane, then the darts and the gliders; a group with more cards than fit in a row goes on in the next row. A card opens the plane's page. There the large picture and its fixed views always show without scrolling: in a window that is wide or wider than tall (a desktop, a phone held sideways) they stand in a left column that does not scroll, with the facts and buttons in a right column that does; on an upright phone the picture takes at most half the height, the views follow as a row of names, and the rest scrolls below. "Fold it step by step" opens the plane in the Fold step at the bare sheet; "Throw it" opens the Throw step. The menu at the right of the top bar opens the gallery again ("Choose a plane") and the About panel ("About Paperplane"): the program's name and version, the graphics API and adapter it draws with, and the credits with the font's notice and licence. On a desktop the menu's button shows the name of the plane being built.
 
 Two points of D18's wording, decided here for the shell (2026-12-09):
 
 - **On a phone undo and redo sit in the top bar**, between the steps and the menu, as the fold screen's two buttons. D18's "the top bar keeps only the three steps and a menu" therefore reads "the three steps, the screen's buttons and a menu".
 - **The step control drops its numbers when the cells get narrow.** It shows "1  Fold" while every cell has room for that label in bold, and "Fold" otherwise, as on a phone whose top bar also holds undo and redo. The order of the cells still shows the sequence.
 
-When the program draws without a graphics card (SwiftShader, llvmpipe, a fallback adapter), one line over the top of the view says so and what to try; "Dismiss" hides it until the program starts again.
+When the program draws without a graphics card (SwiftShader, llvmpipe, a fallback adapter), a line below the top bar says so and what to try; "Dismiss" hides it until the program starts again. The line has its own strip of the window: everything else begins below it, so nothing covers it or its button.
 
-On a phone the side panels become one sheet at the bottom. Tap the grip or a tab to open it; tap the open tab or drag the grip down to close it. On a phone held sideways the sheet hangs from the top bar at the right, beside the view: drag its grip down to open it and up to close it.
+While the menu or the About panel is open, keys and the pointer belong to it alone; the screen behind it gets neither.
+
+On a phone the side panels become one sheet at the bottom. Its grip takes a finger on 44 points of height, more than it shows: the target reaches out of the sheet over the edge it is pulled by. Tap the grip or a tab to open it; tap the open tab or drag the grip down to close it. On a phone held sideways the sheet hangs from the top bar at the right, beside the view: drag its grip down to open it and up to close it.
 
 ### Test names
 
@@ -357,7 +377,9 @@ Every control registers a stable name and its rectangle each frame. The headless
 | `software-warning`, `software-warning-dismiss` | The line that warns of a software renderer, and its button. |
 | `plane-<name>` | A plane's card in the gallery, such as `plane-classic_dart`; it opens the plane's page. |
 | `gallery-back`, `gallery-fold`, `gallery-throw` | The page of a plane: back to the grid, "Fold it step by step", "Throw it". |
-| `gallery-view`, `gallery-view-<look>` | The large picture the player turns, and the fixed views below it: `above`, `side`, `front`, `behind`, `flat`. |
+| `gallery-view`, `gallery-view-<look>` | The large picture the player turns, and the fixed views below it: `above`, `side`, `front`, `behind`, `flat`. They are small pictures where the left column has room for them, and a row of names otherwise. |
+| `<name>-number` | The field for the exact number of a `widgets::number_slider` called `<name>`. |
+| `<name>-dismiss` | The button of a `widgets::notice` called `<name>`. |
 | `gallery-step-previous`, `gallery-step-next` | The walk through the fold steps on a plane's page. |
 | `view` | The 3D view. Not there in the gallery. |
 | `sheet-grip`, `sheet-body`, `tab-<name>` | The sheet of the narrow layout: grip, open body, tabs (`tab-steps`, `tab-pattern`, `tab-balance`, `tab-throw`, `tab-flight`). |
@@ -383,7 +405,9 @@ Every control registers a stable name and its rectangle each frame. The headless
 | `step` | `"fold"`, `"shape"` or `"throw"`; `null` in the gallery. |
 | `layout` | `"wide"` or `"narrow"`. |
 | `sheetOpen` | Whether the sheet of the narrow layout is open. |
+| `frameTimes` | Each of those draw times in milliseconds, oldest first; the last entry belongs to frame number `frames`. A frame that did work once stands out here. |
 | `frames` | How many frames the program has drawn. |
+| `frameCauses` | Who asked for each of the last 20 frames, oldest first, one text per frame, such as `"412: CursorMoved"` and `"413: repeat"`. See [Time](#time-and-drawing-again). |
 | `camera` | `{ eye: [x, y, z], target: [x, y, z] }` of the last frame that showed a step, in metres. |
 | `controls` | Test name to `{ x, y, width, height, enabled }` in CSS pixels. |
 | `rect(name)` | One entry of `controls`, or `null`. |
@@ -400,10 +424,10 @@ PAPERPLANE_UPDATE_SNAPSHOTS=1 cargo test -p paper-app      # rewrite every refer
 
 | Kind | Covers |
 |---|---|
-| Unit tests | Layout: the switch at 720 points, panels never cover the view, the sheet upright and on a phone held sideways, safe areas, touch sizes, room for a screen's buttons in the top bar. Theme: colour contrast of 4.5:1, the 4-point grid. Pens and dashes. The plane and its source. The camera. The command line, with sizes and arguments that once made the program panic. The pictures store. |
+| Unit tests | Layout: the switch at 720 points, panels never cover the view, the sheet upright and on a phone held sideways, safe areas, touch sizes, the 44 points of the sheet's grip, the strip of a notice, room for a screen's buttons in the top bar. Frames: the record of who asked, and the one repeat before sleep. Which window events ask for no frame. Theme: colour contrast of 4.5:1, the 4-point grid. Pens and dashes. The plane and its source. The camera. The command line, with sizes and arguments that once made the program panic. The pictures store. |
 | `core/tests.rs` | The core fed by hand: safe-area insets move the layout once; layout, view rectangle and projection agree with what the renderer draws; the keyboard does not zoom the interface; the time step is cut. |
 | `ui/widgets/tests.rs` | Each widget in a bare egui context: what it draws (text, font, colour, place) and what it answers to a click. |
-| `probe/tests.rs` | The screen contract, with the test-only screen `probe`: own geometry and camera, animation and sleep afterwards, one call per frame, the top-bar button on a desktop and on phones, requests, lines and dashes, the orbit camera following a subject, the pointer taken by the screen, dialog, floating widgets, the replay bar. |
+| `probe/tests.rs` | The screen contract, with the test-only screen `probe`: own geometry and camera, animation and sleep afterwards, one call per frame, the top-bar button on a desktop and on phones, requests, lines and dashes, the orbit camera following a subject, `OrbitAnew` dropping the player's turn, the pointer taken by the screen, no keys and no pointer for a screen behind the menu or the About panel, `from_start` told once, the warning clear of a screen's cards, dialog, floating widgets, the replay bar. |
 | `tests/shell.rs` | The gallery and the menu, the About panel, the warning for a software adapter (and none for a graphics card), the workbench in the Fold step and the hall in the others, a drag that turns the camera at once while buttons keep their click, steps, the name of a changed plane, an unreadable file, Throw closed for a broken plane, the walk through the steps, undo and redo in the top bar, layouts on resize, the sheet upright and sideways, controls outside notch and home bar, camera gestures, a cancelled touch, an idle window sleeps. |
 | `tests/snapshots.rs` | The gallery and each step on a desktop (1280 by 800) and a phone (390 by 844 at 2 pixels per point), the open sheet upright and sideways, a phone with a notch, a plane that does not fold. |
 | A test of this README | The options section above equals `paperplane --help`. |

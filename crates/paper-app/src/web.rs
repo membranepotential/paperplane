@@ -167,10 +167,17 @@ impl DrawTimes {
         let total: Duration = self.recent.iter().sum();
         (!self.recent.is_empty()).then(|| total.as_secs_f64() * 1000.0 / self.recent.len() as f64)
     }
+
+    /// Each time in milliseconds, oldest first. A frame that did work once
+    /// stands out here, such as the first frame of the gallery, which
+    /// folds every plane.
+    fn each(&self) -> impl Iterator<Item = f64> + '_ {
+        self.recent.iter().map(|time| time.as_secs_f64() * 1000.0)
+    }
 }
 
 /// Fills `window.paperplane` after a frame.
-pub fn publish(core: &Core, draw_times: &DrawTimes) {
+pub fn publish(core: &Core, draw_times: &DrawTimes, frames: &crate::frames::Frames) {
     let Some(target) = window().and_then(|window| Reflect::get(&window, &"paperplane".into()).ok()) else { return };
     if !target.is_object() {
         return;
@@ -205,14 +212,17 @@ pub fn publish(core: &Core, draw_times: &DrawTimes) {
     set(&target, "adapter", graphics.map_or("", |graphics| graphics.adapter.as_str()).into());
     set(&target, "software", graphics.is_some_and(|graphics| graphics.software).into());
     set(&target, "frameTime", draw_times.mean().map_or(JsValue::NULL, JsValue::from));
+    let times: js_sys::Array = draw_times.each().map(JsValue::from).collect();
+    set(&target, "frameTimes", times.into());
     set(&target, "softwareWarning", core.software_warning().into());
     set(&target, "screen", step.unwrap_or("gallery").into());
     set(&target, "step", step.map_or(JsValue::NULL, JsValue::from));
     set(&target, "camera", camera.into());
     set(&target, "layout", layout.into());
     set(&target, "sheetOpen", core.sheet_open().into());
-    let frames = Reflect::get(&target, &"frames".into()).ok().and_then(|frames| frames.as_f64()).unwrap_or(0.0);
-    set(&target, "frames", (frames + 1.0).into());
+    set(&target, "frames", (frames.count() as f64).into());
+    let causes: js_sys::Array = frames.lines().map(JsValue::from).collect();
+    set(&target, "frameCauses", causes.into());
     set(&target, "controls", controls.into());
     if !Reflect::get(&target, &"ready".into()).is_ok_and(|ready| ready.is_truthy()) {
         set(&target, "ready", true.into());

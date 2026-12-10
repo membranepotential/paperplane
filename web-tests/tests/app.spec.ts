@@ -61,8 +61,11 @@ test("an idle program stops drawing, in the gallery and in a step", { tag: "@sof
     return (await state(page)).frames - before;
   };
   const idle = async (where: string) => {
-    await expect.poll(() => drawnDuring(60), { intervals: [0], timeout: 0, message: `quiet ${where}` }).toBe(0);
-    expect(await drawnDuring(60), `frames drawn in 60 idle browser frames ${where}`).toBe(0);
+    // `settle` fails with who asked for the last frames if the program never rests.
+    await settle(page);
+    const drawn = await drawnDuring(60);
+    const causes = (await state(page)).frameCauses.slice(-Math.max(drawn, 1)).join("\n");
+    expect(drawn, `frames drawn in 60 idle browser frames ${where}; who asked:\n${causes}`).toBe(0);
   };
   await idle("in the gallery");
   await press(page, "plane-classic_dart", testInfo);
@@ -70,6 +73,28 @@ test("an idle program stops drawing, in the gallery and in a step", { tag: "@sof
   await press(page, "gallery-fold", testInfo);
   await expect.poll(async () => (await state(page)).step).toBe("fold");
   await idle("in the Fold step");
+  expect(problems).toEqual([]);
+});
+
+/**
+ * The program keeps a record of who asked for each frame (`frames.rs`), for
+ * the day frames do not stop. And because the renderer can skip a frame
+ * without a word, the window draws its last frame once more before it
+ * sleeps: once, however many frames came before.
+ */
+test("each frame has a cause on record, and the last one is drawn once more before the program sleeps", { tag: "@software" }, async ({ page }) => {
+  const problems = await open(page);
+  await settle(page);
+  const before = await state(page);
+  await redraw(page);
+  const after = await state(page);
+  const drawn = after.frames - before.frames;
+  expect(drawn, "a pointer move draws a frame and its repeat").toBeGreaterThanOrEqual(2);
+  expect(drawn, "the record holds them all").toBeLessThanOrEqual(after.frameCauses.length);
+  const causes = after.frameCauses.slice(-drawn);
+  expect(causes[0], "the first frame names the pointer move").toMatch(new RegExp(`^${before.frames + 1}: .*CursorMoved`));
+  expect(causes[causes.length - 1], "the last frame is the repeat").toBe(`${after.frames}: repeat`);
+  expect(causes.filter((line) => line.includes("repeat")), "one repeat, not a chain").toHaveLength(1);
   expect(problems).toEqual([]);
 });
 
