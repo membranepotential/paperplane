@@ -112,11 +112,12 @@ impl Default for Environment {
 /// defaults are the start values from `docs/flight/README.md`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AeroParams {
-    /// Angle of attack at which the flow separates from a surface with an
-    /// aspect ratio of 1.75 or more. From Li et al. (2022). A narrower
-    /// surface stalls later by a factor that Torres and Mueller (2004)
-    /// measured, up to 2.5 at an aspect ratio of 0.5 (see the doc, "Narrow
-    /// surfaces").
+    /// Angle of attack at the middle of the change from attached to
+    /// separated flow on a surface without ends. From Li et al. (2022). A
+    /// surface with ends keeps its flow attached longer, by the angles that
+    /// Torres and Mueller (2004) measured: 30° longer at an aspect ratio of
+    /// 0.5 and less, 8° longer at 2 (see the doc, "Narrow surfaces" and
+    /// D28).
     pub stall_angle: Angle,
     /// Width of the transition from attached to separated flow. From Li et
     /// al. (2022).
@@ -129,10 +130,11 @@ pub struct AeroParams {
     pub extra_friction: f64,
     /// How fast the centre of pressure of attached flow moves back as the
     /// angle of attack grows, in chords per radian squared, on a surface
-    /// with an aspect ratio of 1.75 or more. From the fit of Li et al.
-    /// (2022) to their measurements. A narrower surface stalls later by a
-    /// factor (see [`AeroParams::stall_angle`]), and the angle counts
-    /// divided by that factor (decision D23).
+    /// without ends. From the fit of Li et al. (2022) to their
+    /// measurements. A surface with ends stalls later (see
+    /// [`AeroParams::stall_angle`]), and its angle of attack counts
+    /// smaller in the ratio of the two stall angles (decisions D23 and
+    /// D28).
     pub pressure_centre_shift: f64,
     /// Circulation that a plate in separated flow gains from turning about
     /// its span axis, no unit: `Γ = ½ · rotational_lift · s · c² · ω`. The

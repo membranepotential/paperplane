@@ -167,21 +167,21 @@ let (environment, params) = (Environment::default(), AeroParams::default());
 // Once per plane: how it balances and which throws it takes.
 let handling = model.handling(&environment, &params);
 assert_eq!(handling.balance.verdict(), BalanceVerdict::Balanced);
-// It glides at 2.0 m/s on a path 14° below the horizon ...
+// It glides at 1.7 m/s on a path 15° below the horizon ...
 let glide = handling.balance.trim.unwrap().glide.unwrap();
-assert!((glide.speed - 2.0).abs() < 0.1 && (glide.descent.degrees() - 14.0).abs() < 1.0);
-// ... and takes level throws of 1.4 to 2.9 m/s.
+assert!((glide.speed - 1.7).abs() < 0.1 && (glide.descent.degrees() - 15.4).abs() < 1.0);
+// ... and takes level throws of 1.3 to 2.4 m/s.
 let speeds = handling.throw_speeds().unwrap();
-assert!((speeds.slowest - 1.4).abs() < 0.1 && (speeds.fastest - 2.9).abs() < 0.1);
+assert!((speeds.slowest - 1.3).abs() < 0.1 && (speeds.fastest - 2.4).abs() < 0.1);
 
-// The default throw has 5 m/s: too fast. The plate rears up and goes over.
+// The default throw has 5 m/s: too fast. The plate rears up and stalls twice.
 let flight = simulate(model.clone(), ThrowParams::default(), environment, params, 60.0).unwrap();
 let report = FlightReport::new(&flight, &handling, &params).unwrap();
-assert_eq!(report.class, FlightClass::Tumble { turns: 1 });
+assert_eq!(report.class, FlightClass::RepeatedStalls { stalls: 2 });
 assert_eq!(report.tip, Some(Tip::ThrowSlower { below: Some(speeds.fastest) }));
 
 // Thrown at its glide speed it glides, and there is nothing to change.
-let gentle = ThrowParams { speed: 2.0, pitch_offset: Angle::from_degrees(9.0), ..ThrowParams::default() };
+let gentle = ThrowParams { speed: 1.7, pitch_offset: Angle::from_degrees(12.0), ..ThrowParams::default() };
 let flight = simulate(model, gentle, environment, params, 60.0).unwrap();
 let report = FlightReport::new(&flight, &handling, &params).unwrap();
 assert_eq!((report.class, report.tip), (FlightClass::Glide, None));
@@ -269,7 +269,7 @@ The numbers of the force model that have a measured range. Their sources are in 
 
 | Field | Meaning | Unit | Default | Range |
 | --- | --- | --- | --- | --- |
-| `stall_angle` | Angle of attack at which the flow separates from a surface with an aspect ratio of 1.75 or more. Narrower surfaces stall later, up to 2.5 times this angle | `Angle` | 14° | above zero |
+| `stall_angle` | Angle of attack at the middle of the change from attached to separated flow on a surface without ends. A surface with ends keeps its flow attached longer, by up to 30° at an aspect ratio of 0.5 and less | `Angle` | 14° | above zero |
 | `stall_width` | Width of the transition from attached to separated flow | `Angle` | 6° | above zero |
 | `extra_friction` | Added to the friction coefficient of laminar flow on both sides of the paper | none | 0.008 | not negative |
 | `pressure_centre_shift` | How fast the attached force moves back along the chord as the angle of attack grows | chords per rad² | 3.5 | not negative |
@@ -439,20 +439,20 @@ let glide = FlightCondition::glide(&model, Angle::from_degrees(5.0), &environmen
 let report = structure.report(&glide, &environment, &aero).unwrap();
 let wing = report.worst_part().unwrap();
 let MemberState::Holds(bend) = wing.state else { panic!("{wing:?}") };
-// The wing tips sag 1.7 mm. Their root folds turn by 0.9° of the 2.2° their
+// The wing tips sag 1.6 mm. Their root folds turn by 0.9° of the 2.1° their
 // tips turn.
-assert!((bend.sag() - 0.0017).abs() < 0.0003);
+assert!((bend.sag() - 0.0016).abs() < 0.0003);
 assert!((bend.hinge.length().to_degrees() - 0.9).abs() < 0.1);
-assert!((bend.angle().degrees() - 2.2).abs() < 0.2);
+assert!((bend.angle().degrees() - 2.1).abs() < 0.2);
 
 // Flown faster at the same attitude, a wing folds up first.
 let limit = report.load_limit.unwrap();
 assert!(matches!(limit.member, Member::Part(_)));
 let (first, last) = (limit.limit.holds_below, limit.limit.folds_above.unwrap());
-// It holds below 23.8 m/s (14 g) for certain and folds up above 34.8 m/s
-// (30 g) for certain. In between it depends on how its layers grip.
-assert!((first.speed - 23.8).abs() < 0.5 && (first.load_factor - 14.0).abs() < 0.5);
-assert!((last.speed - 34.8).abs() < 0.5 && (last.load_factor - 30.0).abs() < 1.0);
+// It holds below 24.3 m/s (15 g) for certain and folds up above 35.3 m/s
+// (31 g) for certain. In between it depends on how its layers grip.
+assert!((first.speed - 24.3).abs() < 0.5 && (first.load_factor - 14.5).abs() < 0.5);
+assert!((last.speed - 35.3).abs() < 0.5 && (last.load_factor - 30.7).abs() < 1.0);
 
 // During a flight: does the plane keep its shape at this step?
 let simulation = Simulation::new(model, ThrowParams::default(), environment, aero).unwrap();

@@ -37,13 +37,13 @@ cargo run --release -p paper-cli -- --plane dart --speed 15 --elevation 10
 ```text
 plane:     dart, 4.99 g, centre of mass at x = -12.0 mm
 throw:     15.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
-landing:   the floor after 1.58 s, 15.22 m from the throw line (x 15.22, y 0.00, z +0.00 m)
-flight:    dived; 1.58 s in the air, 2.63 m high at most, 8.5 m/s and 34° below the horizon at the end
-events:    1.58 s touched the floor
+landing:   the floor after 1.69 s, 15.92 m from the throw line (x 15.92, y 0.00, z +0.00 m)
+flight:    dived; 1.69 s in the air, 2.73 m high at most, 8.4 m/s and 34° below the horizon at the end
+events:    1.69 s touched the floor
 tip:       bend the trailing edge up a little
-balance:   nose-heavy; centre of mass at 52.4 % of the length behind the nose, neutral point at 57.1 %
-trim:      balances at 0.0° angle of attack, glides at 14.1 m/s, 89° below the horizon; stalls at 31.5°
-speeds:    no range, the plane is not balanced; cannot fly level below 2.1 m/s
+balance:   nose-heavy; centre of mass at 52.4 % of the length behind the nose, neutral point at 56.3 %
+trim:      balances at 0.0° angle of attack, glides at 14.1 m/s, 89° below the horizon; stalls at 36.0°
+speeds:    no range, the plane is not balanced; cannot fly level below 1.9 m/s
 yaw:       a small error of the release dies down; the two sides are alike
 ```
 
@@ -58,7 +58,7 @@ yaw:       a small error of the release dies down; the two sides are alike
 - **speeds:** the release speeds the plane takes in a level throw (its path stays within 30° of the horizon), the speed above which it goes over the top, and the slowest speed of level flight. A plane that is not balanced has no range, and neither has a balanced one whose path dips by more than 30° from every level throw.
 - **yaw:** whether a small error of the release (3° of yaw and bank) dies down or grows into a roll-off, and whether the two sides of the plane are alike.
 
-The fixture dart is flat: without an upward bend it balances at zero lift, which the report calls nose-heavy. Thrown at 15 m/s it still flies 15 m, like a real dart, and comes down on a path of 34°: a dive, with the tip to bend the trailing edge up.
+The fixture dart is flat: without an upward bend it balances at zero lift, which the report calls nose-heavy. Thrown at 15 m/s it still flies 16 m, like a real dart, and comes down on a path of 34°: a dive, with the tip to bend the trailing edge up.
 
 A weighted plate, released gently from 3 m, glides for more than six seconds:
 
@@ -69,17 +69,17 @@ cargo run --release -p paper-cli -- --plane weighted-plate --folds 6 --speed 2 -
 ```text
 plane:     weighted plate with 6 folds, 0.96 g, centre of mass at x = +8.4 mm
 throw:     2.0 m/s, heading 0.0°, elevation 0.0°, pitch 10.0°, bank 0.0°, yaw 0.0°, from 3.00 m
-landing:   the floor after 6.33 s, 12.41 m from the throw line (x 12.41, y 0.00, z -0.08 m)
-flight:    glided; 6.33 s in the air, 3.00 m high at most, 2.0 m/s and 14° below the horizon at the end
-events:    6.33 s touched the floor
+landing:   the floor after 6.72 s, 11.07 m from the throw line (x 11.07, y 0.00, z -0.07 m)
+flight:    glided; 6.72 s in the air, 3.01 m high at most, 1.7 m/s and 15° below the horizon at the end
+events:    6.72 s touched the floor
 tip:       none
-balance:   balanced; centre of mass at 33.1 % of the length behind the nose, neutral point at 23.2 %
-trim:      balances at 9.1° angle of attack, glides at 2.0 m/s, 14° below the horizon; stalls at 15.0°
-speeds:    1.4 to 2.9 m/s, loops above 5.0 m/s; cannot fly level below 1.8 m/s
+balance:   balanced; centre of mass at 33.1 % of the length behind the nose, neutral point at 23.1 %
+trim:      balances at 12.0° angle of attack, glides at 1.7 m/s, 15° below the horizon; stalls at 17.5°
+speeds:    1.3 to 2.4 m/s, loops above 4.5 m/s; cannot fly level below 1.6 m/s
 yaw:       a small error of the release dies down; the two sides are alike
 ```
 
-The point of contact is a corner of the plane, here the tip of the left wing, 7.5 cm from the centre line.
+The point of contact is a corner of the plane, here the tip of the left wing, 7 cm from the centre line.
 
 Write the trajectory to a file:
 
@@ -90,15 +90,15 @@ cargo run --release -p paper-cli -- --plane dart --speed 15 --elevation 10 --csv
 ```text
 plane:     dart, 4.99 g, centre of mass at x = -12.0 mm
 throw:     15.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
-landing:   the floor after 1.58 s, 15.22 m from the throw line (x 15.22, y 0.00, z +0.00 m)
-flight:    dived; 1.58 s in the air, 2.63 m high at most, 8.5 m/s and 34° below the horizon at the end
-events:    1.58 s touched the floor
+landing:   the floor after 1.69 s, 15.92 m from the throw line (x 15.92, y 0.00, z +0.00 m)
+flight:    dived; 1.69 s in the air, 2.73 m high at most, 8.4 m/s and 34° below the horizon at the end
+events:    1.69 s touched the floor
 tip:       bend the trailing edge up a little
-balance:   nose-heavy; centre of mass at 52.4 % of the length behind the nose, neutral point at 57.1 %
-trim:      balances at 0.0° angle of attack, glides at 14.1 m/s, 89° below the horizon; stalls at 31.5°
-speeds:    no range, the plane is not balanced; cannot fly level below 2.1 m/s
+balance:   nose-heavy; centre of mass at 52.4 % of the length behind the nose, neutral point at 56.3 %
+trim:      balances at 0.0° angle of attack, glides at 14.1 m/s, 89° below the horizon; stalls at 36.0°
+speeds:    no range, the plane is not balanced; cannot fly level below 1.9 m/s
 yaw:       a small error of the release dies down; the two sides are alike
-trajectory: 3156 samples written to flight.csv
+trajectory: 3388 samples written to flight.csv
 ```
 
 The file has one row per physics step of 0.5 ms, starting at release:
@@ -134,34 +134,34 @@ cargo run --release -p paper-cli -- --program crates/paper-fold/presets/the_stab
 ```text
 plane:     the_stable, 4.52 g, centre of mass at x = +97.0 mm
 throw:     6.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
-landing:   the floor after 1.56 s, 7.07 m from the throw line (x 7.07, y 0.00, z +0.00 m)
-flight:    glided; 1.56 s in the air, 2.08 m high at most, 5.9 m/s and 30° below the horizon at the end
-events:    1.56 s touched the floor
+landing:   the floor after 1.62 s, 7.20 m from the throw line (x 7.20, y 0.00, z +0.00 m)
+flight:    glided; 1.62 s in the air, 2.12 m high at most, 5.8 m/s and 29° below the horizon at the end
+events:    1.62 s touched the floor
 tip:       none
-balance:   balanced; centre of mass at 43.4 % of the length behind the nose, neutral point at 52.3 %
-trim:      balances at 6.1° angle of attack, glides at 5.7 m/s, 18° below the horizon; stalls at 22.5°
-speeds:    4.3 to 8.0 m/s, loops above 17.1 m/s; cannot fly level below 2.8 m/s
+balance:   balanced; centre of mass at 43.4 % of the length behind the nose, neutral point at 51.7 %
+trim:      balances at 6.4° angle of attack, glides at 5.5 m/s, 17° below the horizon; stalls at 27.5°
+speeds:    4.1 to 7.8 m/s, loops above 16.5 m/s; cannot fly level below 2.3 m/s
 yaw:       a small error of the release grows; the two sides are alike
 ```
 
 The plane is named after the file. `--program` cannot be combined with `--plane` or `--folds`. A file that cannot be read, is not a fold program, or describes a fold that `paper-fold` refuses prints the file name with the reason and ends with the exit code 1.
 
-A plane that is thrown harder than its paper holds folds up in the air, and the flight ends there (decision D21). The Heavy-Nosed Plane takes 4.2 to 7.9 m/s; at 20 m/s its wing gives way 0.04 s after the release:
+A plane that is thrown harder than its paper holds folds up in the air, and the flight ends there (decision D21). The Heavy-Nosed Plane takes 4.4 to 8.2 m/s; at 22 m/s its wing gives way 0.04 s after the release:
 
 ```sh
-cargo run --release -p paper-cli -- --program crates/paper-fold/presets/heavy_nosed.ron --speed 20 --elevation 10 --report flight.json
+cargo run --release -p paper-cli -- --program crates/paper-fold/presets/heavy_nosed.ron --speed 22 --elevation 10 --report flight.json
 ```
 
 ```text
 plane:     heavy_nosed, 4.52 g, centre of mass at x = +94.5 mm
-throw:     20.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
-folded up: part 2 gave way after 0.04 s under 9.0 times the weight (x 0.76, y 1.99, z +0.00 m)
-flight:    folded up in the air at part 2; 0.04 s in the air, 1.99 m high at most, 19.0 m/s and 19° above the horizon at the end
-events:    0.00 s strained at part 2 (8.4 times the weight); 0.04 s folded up at part 2 (9.0 times the weight)
-tip:       throw slower, below 7.9 m/s
-balance:   balanced; centre of mass at 35.4 % of the length behind the nose, neutral point at 45.0 %
-trim:      balances at 6.5° angle of attack, glides at 5.6 m/s, 17° below the horizon; stalls at 23.0°
-speeds:    4.2 to 7.9 m/s, loops above 16.8 m/s; cannot fly level below 2.8 m/s
+throw:     22.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
+folded up: part 2 gave way after 0.04 s under 10.1 times the weight (x 0.83, y 2.01, z +0.00 m)
+flight:    folded up in the air at part 2; 0.04 s in the air, 2.01 m high at most, 20.9 m/s and 19° above the horizon at the end
+events:    0.00 s strained at part 2 (10.0 times the weight); 0.04 s folded up at part 2 (10.1 times the weight)
+tip:       throw slower, below 8.2 m/s
+balance:   balanced; centre of mass at 35.4 % of the length behind the nose, neutral point at 46.1 %
+trim:      balances at 6.3° angle of attack, glides at 5.8 m/s, 17° below the horizon; stalls at 28.0°
+speeds:    4.4 to 8.2 m/s, loops above 17.8 m/s; cannot fly level below 2.4 m/s
 yaw:       a small error of the release grows; the two sides are alike
 report:    written to flight.json
 ```

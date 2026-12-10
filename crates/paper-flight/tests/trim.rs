@@ -14,8 +14,13 @@
 //! | --- | --- | --- |
 //! | `sweep` | Per preset and setting: balance, glide, speeds, yaw, and flights from a toss, a firm throw and a release 3° off; then the best glide ratio and the least sink | `PLANE` (names, comma-separated), `DEPTH` (mm), `ANGLE` (degrees, negative is down), `DIH` (dihedral, degrees) |
 //! | `polars` | Lift, drag and centre of pressure of each unbent preset over the angle of attack, with the share of each cause | `PLANE`, `ALPHA`, `SPEED` |
+//! | `modes` | The sideways derivatives of each preset in its glide, what each surface adds to them, and the roots of the linearised sideways motion | `PLANE`, `DIH`, `DEPTH`, `ANGLE` |
+//! | `plate_polars` | Lift, greatest lift, drag and best glide of flat rectangles and deltas, for the comparison of D28 | `SPEED` |
 //! | `plates` | The centre of pressure of flat rectangles and deltas, for the comparison of D23 | `ALPHA` |
 //! | `fit` | The throw that comes closest to the flight a source reports | `PLANE`, `SPEEDS`, `ELEVATIONS`, `HEIGHT` |
+//! | `throws` | Clean throws of each preset over speed and angle, as published and with other wedges | `PLANE`, `SPEEDS`, `ELEVATIONS`, `HEIGHT`, `DEPTH`, `ANGLE` |
+//! | `budget` | What costs the glide: a hand estimate per preset against the model with one term left out at a time | `PLANE`, `SHIFT` |
+//! | `mirror_error` | How far each preset is from its mirror image, with and without its bends | `PLANE` |
 //! | `bends` | The two bends of one setting, written as in a preset file | `PLANE`, `DEPTH`, `ANGLE` |
 //! | `added_mass_at_a_bend` | How far the added mass of each preset steps when the wedge is bent by 0.01° | `PLANE`, `DEPTH` |
 //!
@@ -28,7 +33,8 @@ use std::fs;
 use std::path::Path;
 
 use paper_flight::{
-    AeroParams, Environment, FlightModel, FlightReport, Glide, Handling, ThrowParams, Trajectory, simulate,
+    AeroParams, Environment, FlightModel, FlightReport, Glide, Handling, Polar, PolarPoint, ThrowParams, Trajectory,
+    simulate,
 };
 use paper_fold::{
     Bend, Direction, EdgeKind, FlapChoice, FoldProgram, HingeAngle, LineSpec, Packet, PaperPoint, PlaneGeometry, Shape,
@@ -167,11 +173,12 @@ struct Setting {
     dihedral: Option<f64>,
 }
 
-fn shaped(program: &FoldProgram, packet: &Packet, setting: &Setting) -> Result<(Shape, PlaneGeometry), String> {
+/// The hinges of the program's shape with the wings raised to `dihedral`
+/// degrees. The wing folds are the pair of hinges that is opened closest to
+/// level.
+fn hinges_with(program: &FoldProgram, dihedral: Option<f64>) -> Result<Vec<HingeAngle>, String> {
     let mut hinges: Vec<HingeAngle> = program.shape.hinges.clone();
-    if let Some(dihedral) = setting.dihedral {
-        // The wing folds are the pair of hinges that is opened closest to
-        // level.
+    if let Some(dihedral) = dihedral {
         let pairs = symmetry(program).map_err(|e| e.to_string())?.pairs;
         let wing = pairs
             .iter()
@@ -187,6 +194,11 @@ fn shaped(program: &FoldProgram, packet: &Packet, setting: &Setting) -> Result<(
             hinge.angle = Angle::from_degrees(90.0 - dihedral);
         }
     }
+    Ok(hinges)
+}
+
+fn shaped(program: &FoldProgram, packet: &Packet, setting: &Setting) -> Result<(Shape, PlaneGeometry), String> {
+    let hinges = hinges_with(program, setting.dihedral)?;
     let unbent = Shape { hinges, bends: Vec::new(), orientation: program.shape.orientation };
     let base = shape(packet, &unbent).map_err(|e| e.to_string())?;
     if setting.angle == 0.0 {
@@ -438,6 +450,130 @@ fn polars() {
     }
 }
 
+/// How long a motion with the root `(real, imaginary)` takes to halve or to
+/// double, in words.
+fn pace(root: (f64, f64)) -> String {
+    let time = std::f64::consts::LN_2 / root.0.abs();
+    let trend = if root.0 < 0.0 { "halves" } else { "doubles" };
+    if root.1.abs() < 1e-6 {
+        format!("{trend} in {time:.2} s")
+    } else {
+        format!("swings in {:.2} s, {trend} in {time:.2} s", std::f64::consts::TAU / root.1.abs())
+    }
+}
+
+/// The sideways motion of each preset in its trimmed glide: the derivatives
+/// of the whole plane, what each surface adds to those of the sideslip, and
+/// the roots of the linearised motion.
+#[test]
+#[ignore = "a table for the doc"]
+fn modes() {
+    let (environment, params) = (Environment::default(), params());
+    for name in chosen() {
+        let program = preset(&name);
+        let packet = fold(&program).unwrap();
+        // The published shape, then every dihedral of `DIH` with the
+        // published bends, or with each wedge of `DEPTH` and `ANGLE`.
+        let mut shapes: Vec<(String, Result<PlaneGeometry, String>)> =
+            vec![("as published".to_owned(), shape(&packet, &program.shape).map_err(|e| e.to_string()))];
+        for dihedral in list("DIH", &[]) {
+            let angles = list("ANGLE", &[]);
+            if angles.is_empty() {
+                let bent = hinges_with(&program, Some(dihedral)).and_then(|hinges| {
+                    shape(&packet, &Shape { hinges, ..program.shape.clone() }).map_err(|e| e.to_string())
+                });
+                shapes.push((format!("dihedral {dihedral:.0}°"), bent));
+            }
+            for angle in angles {
+                let depth = list("DEPTH", &[20.0])[0];
+                let setting = Setting { depth: depth * 1e-3, angle, dihedral: Some(dihedral) };
+                shapes.push((
+                    format!("dihedral {dihedral:.0}°, wedge {depth:.0} mm by {angle:.0}°"),
+                    shaped(&program, &packet, &setting).map(|(_, plane)| plane),
+                ));
+            }
+        }
+        for (label, plane) in shapes {
+            let plane = match plane {
+                Ok(plane) => plane,
+                Err(refused) => {
+                    println!("# {name}, {label}: cannot be shaped: {refused}");
+                    continue;
+                }
+            };
+            let model = FlightModel::new(&plane).unwrap();
+            let handling = model.handling(&environment, &params);
+            let Some((trim, glide)) = handling.balance.trim.and_then(|trim| Some((trim, trim.glide?))) else {
+                println!("# {name}, {label}: no glide");
+                continue;
+            };
+            let corners = plane.panels().iter().flat_map(|panel| panel.outline().to_vec());
+            let span = 2.0 * corners.map(|corner| corner.z.abs()).fold(0.0, f64::max);
+            let wing = common::Wing { model: model.clone(), area: model.plan_area(), span, speed: glide.speed };
+            let at = common::Motion { alpha: trim.angle_of_attack.radians(), ..common::Motion::default() };
+            let inertia = model.inertia();
+            println!(
+                "# {name}, {label}: trim {:.1}°, {:.2} m/s, {:.1}° down; S {:.1} cm², b {:.0} mm, {:.2} g, Ixx {:.2e}, Iyy {:.2e}, Ixy {:.2e} kg m²",
+                trim.angle_of_attack.degrees(),
+                glide.speed,
+                glide.descent.degrees(),
+                wing.area * 1e4,
+                span * 1e3,
+                model.mass() * 1e3,
+                inertia.x_axis.x,
+                inertia.y_axis.y,
+                inertia.x_axis.y,
+            );
+            let (sideslip, rolling, yawing) = (wing.per_beta(at), wing.per_roll_rate(at), wing.per_yaw_rate(at));
+            println!(
+                "  CN {:.3} | CYβ {:+.4} Clβ {:+.4} Cnβ {:+.4} | CYp {:+.4} Clp {:+.4} Cnp {:+.4} | CYr {:+.4} Clr {:+.4} Cnr {:+.4}",
+                wing.load(at).normal,
+                sideslip.side,
+                sideslip.roll,
+                sideslip.yaw,
+                rolling.side,
+                rolling.roll,
+                rolling.yaw,
+                yawing.side,
+                yawing.roll,
+                yawing.yaw,
+            );
+            for (slope, centre) in wing.surfaces_per_beta(at) {
+                if slope.side.abs().max(slope.roll.abs()).max(slope.yaw.abs()) > 2e-4 {
+                    println!(
+                        "    surface at ({:>+6.1}, {:>+6.1}, {:>+6.1}) mm from the centre of mass: CNβ {:+.4} CYβ {:+.4} Clβ {:+.4} Cnβ {:+.4}",
+                        centre.x * 1e3,
+                        centre.y * 1e3,
+                        centre.z * 1e3,
+                        slope.normal,
+                        slope.side,
+                        slope.roll,
+                        slope.yaw,
+                    );
+                }
+            }
+            let throw = ThrowParams {
+                speed: glide.speed,
+                elevation: Angle::from_radians(-glide.descent.radians()),
+                pitch_offset: trim.angle_of_attack,
+                ..ThrowParams::default()
+            };
+            let roots = common::roots(&common::sideways_matrix(&model, throw));
+            let mut seen: Vec<String> = Vec::new();
+            for root in roots.iter().filter(|root| root.1 >= -1e-6) {
+                seen.push(format!("{:+.3}{:+.3}i 1/s: {}", root.0, root.1, pace(*root)));
+            }
+            println!("  roots: {}", seen.join("; "));
+            println!(
+                "  yaw stiffness {:.1e}, sideslip stiffness {:.1e}, bank after a release 3° off {:.0}°",
+                handling.yaw_stiffness,
+                handling.sideslip_stiffness,
+                handling.bank_after_error.degrees(),
+            );
+        }
+    }
+}
+
 /// Where the normal force acts on flat plates, as a share of the chord (of
 /// the root chord for a delta) behind the leading edge.
 #[test]
@@ -493,6 +629,225 @@ fn plates() {
             forces += &format!(" {:>6.3}", polar.coefficient(normal));
         }
         println!("   |{forces}");
+    }
+}
+
+/// Lift and drag of flat plates over the angle of attack, at the Reynolds
+/// number of the measurements they are compared with in the doc (D28): a
+/// chord of 9 cm at 8.7 m/s, Reynolds number 52 000.
+#[test]
+#[ignore = "a table for the doc"]
+fn plate_polars() {
+    use common::{part, plane};
+    let (environment, params) = (Environment::default(), params());
+    let speed = list("SPEED", &[8.7])[0];
+    let rectangle = |ar: f64| {
+        let (c, b) = (0.09, 0.09 * ar);
+        let corners = [[0.0, 0.0, -b / 2.0], [0.0, 0.0, b / 2.0], [c, 0.0, b / 2.0], [c, 0.0, -b / 2.0]];
+        (format!("rectangle AR {ar}"), plane(&[part(&corners, 1)]))
+    };
+    let delta = |ar: f64| {
+        let (c, b) = (0.09, 0.045 * ar);
+        (format!("delta AR {ar}"), plane(&[part(&[[0.0, 0.0, -b / 2.0], [0.0, 0.0, b / 2.0], [c, 0.0, 0.0]], 1)]))
+    };
+    let cases = [
+        rectangle(0.5),
+        rectangle(0.75),
+        rectangle(1.0),
+        rectangle(1.25),
+        rectangle(1.5),
+        rectangle(2.0),
+        rectangle(3.0),
+        rectangle(4.0),
+        rectangle(6.0),
+        delta(0.5),
+        delta(1.0),
+        delta(2.0),
+        delta(4.0),
+    ];
+    let shown = [5.0, 10.0, 15.0, 20.0, 30.0];
+    println!(
+        "plate              CL at 5°    10°    15°    20°    30° | greatest CL at | CD at 0° | best L/D at   CL | CD at 10°  20°  30° | (CD − CD0)/CL at 10° 20° 30°"
+    );
+    for (name, geometry) in cases {
+        let model = FlightModel::new(&geometry).unwrap();
+        let angles: Vec<Angle> = (0..=120).map(|i| Angle::from_degrees(i as f64 * 0.5)).collect();
+        let polar = model.polar(&environment, &params, speed, &angles);
+        let c = |force: f64| polar.coefficient(force);
+        let at = |degrees: f64| &polar.points[(degrees * 2.0).round() as usize];
+        let lifts: Vec<String> = shown.iter().map(|&a| format!("{:>6.2}", c(at(a).lift.total()))).collect();
+        let greatest = polar.points.iter().max_by(|a, b| a.lift.total().total_cmp(&b.lift.total())).unwrap();
+        let best = polar.best_glide().unwrap();
+        let zero = c(at(0.0).drag.total());
+        let drags: Vec<String> =
+            [10.0, 20.0, 30.0].iter().map(|&a| format!("{:>5.3}", c(at(a).drag.total()))).collect();
+        let slopes: Vec<String> = [10.0, 20.0, 30.0]
+            .iter()
+            .map(|&a| format!("{:>5.3}", (c(at(a).drag.total()) - zero) / c(at(a).lift.total())))
+            .collect();
+        println!(
+            "{name:<18} {} | {:>5.2} at {:>4.1}° | {zero:>8.4} | {:>5.2} at {:>4.1}° {:>4.2} | {} | {}",
+            lifts.join(" "),
+            c(greatest.lift.total()),
+            greatest.angle_of_attack.degrees(),
+            best.lift_to_drag(),
+            best.angle_of_attack.degrees(),
+            c(best.lift.total()),
+            drags.join(" "),
+            slopes.join(" "),
+        );
+    }
+}
+
+/// The area of the upright panels as seen from the side, m²: the cells of a
+/// grid of half a millimetre that one of them covers. Layers that lie on
+/// each other count once.
+fn side_area(plane: &PlaneGeometry) -> f64 {
+    const CELL: f64 = 5e-4;
+    let upright: Vec<Vec<DVec2>> = plane
+        .panels()
+        .iter()
+        .filter(|panel| panel.normal().z.abs() > panel.normal().y.abs())
+        .map(|panel| panel.outline().iter().map(|corner| DVec2::new(corner.x, corner.y)).collect())
+        .collect();
+    let corners = || upright.iter().flatten();
+    let low = corners().fold(DVec2::INFINITY, |low, corner| low.min(*corner));
+    let high = corners().fold(DVec2::NEG_INFINITY, |high, corner| high.max(*corner));
+    if upright.is_empty() {
+        return 0.0;
+    }
+    let inside = |outline: &Vec<DVec2>, point: DVec2| {
+        let turns = |i: usize| (outline[(i + 1) % outline.len()] - outline[i]).perp_dot(point - outline[i]);
+        (0..outline.len()).all(|i| turns(i) >= 0.0) || (0..outline.len()).all(|i| turns(i) <= 0.0)
+    };
+    let cells = |extent: f64| (extent / CELL).ceil() as usize;
+    let covered = (0..cells(high.x - low.x))
+        .flat_map(|i| (0..cells(high.y - low.y)).map(move |j| low + DVec2::new(i as f64 + 0.5, j as f64 + 0.5) * CELL))
+        .filter(|&point| upright.iter().any(|outline| inside(outline, point)))
+        .count();
+    covered as f64 * CELL * CELL
+}
+
+/// What costs the glide of each preset: a hand estimate for a flat plate of
+/// its aspect ratio at its Reynolds number, then the polar of the model
+/// without the bends, with one term left out at a time, then the plane as
+/// published. See the doc, D28.
+///
+/// The hand estimate: a thin plate without suction at its leading edge has
+/// its force along its normal, so the drag that comes with the lift is
+/// `C_L · tan α`, and with the lift slope `a` of Helmbold
+/// `C_D = C_D0 + C_L² / a`. That is a span efficiency of `e = a / (π · AR)`.
+/// The best glide ratio is then `½ · √(a / C_D0)` and the least sink
+/// `√(2 · W / (ρ · S)) · C_D / C_L^1.5` at `C_L = √(3 · C_D0 · a)`.
+#[test]
+#[ignore = "a table for the doc"]
+fn budget() {
+    let (environment, default) = (Environment::default(), params());
+    let angles: Vec<Angle> = (0..=80).map(|i| Angle::from_degrees(i as f64 * 0.5)).collect();
+    for name in chosen() {
+        let program = preset(&name);
+        let packet = fold(&program).unwrap();
+        let published = shape(&packet, &program.shape).unwrap();
+        let unbent = shape(&packet, &Shape { bends: Vec::new(), ..program.shape.clone() }).unwrap();
+        let (bent_model, model) = (FlightModel::new(&published).unwrap(), FlightModel::new(&unbent).unwrap());
+        let handling = bent_model.handling(&environment, &default);
+        let trim = handling.balance.trim;
+        let glide = trim.and_then(|trim| trim.glide);
+        let speed = glide.map_or(5.0, |glide| glide.speed);
+        let corners = unbent.panels().iter().flat_map(|panel| panel.outline().to_vec());
+        let span = 2.0 * corners.map(|corner| corner.z.abs()).fold(0.0, f64::max);
+        let area = model.plan_area();
+        let (aspect, chord) = (span * span / area, area / span);
+        let loading = model.mass() * environment.gravity / area;
+        let reynolds = speed * chord / environment.kinematic_viscosity;
+        let sheet = program.paper.size.area();
+        let side = side_area(&unbent);
+        println!(
+            "# {name}: S {:.0} cm², b {:.0} mm, AR {aspect:.2}, mean chord {:.0} mm, {:.2} g, W/S {loading:.2} N/m², at {speed:.2} m/s Re {reynolds:.0}; upright area from the side {:.0} cm²",
+            area * 1e4,
+            span * 1e3,
+            chord * 1e3,
+            model.mass() * 1e3,
+            side * 1e4,
+        );
+
+        // By hand.
+        let slope = std::f64::consts::TAU * aspect / (2.0 + (aspect * aspect + 4.0).sqrt());
+        let friction = 2.0 * 1.328 / reynolds.sqrt() + default.extra_friction;
+        // All layers of the sheet stacked at the front edge over the whole
+        // span, with a drag coefficient of 1 on their face: more than any
+        // of the presets has.
+        let edge = sheet / (area + side) * program.paper.thickness.mm() * 1e-3 * span / area;
+        let sink_scale = (2.0 * loading / environment.air_density).sqrt();
+        let hand = |label: &str, zero: f64| {
+            let lift = (3.0 * zero * slope).sqrt();
+            println!(
+                "  by hand, {label:<42} CD0 {zero:.4}  e {:.2}  best L/D {:>4.2} at CL {:.2}  least sink {:.2} m/s at CL {lift:.2}",
+                slope / (std::f64::consts::PI * aspect),
+                0.5 * (slope / zero).sqrt(),
+                (zero * slope).sqrt(),
+                sink_scale * (zero + lift * lift / slope) / lift.powf(1.5),
+            );
+        };
+        hand("a plate of this aspect ratio:", friction);
+        hand("with the friction of the upright area:", friction * (1.0 + side / area));
+        hand("with the edge of the stack too:", friction * (1.0 + side / area) + edge);
+
+        // The model without the bends, with one term left out at a time.
+        // Each closure gives the drag that counts.
+        type Counted = fn(&PolarPoint) -> f64;
+        let whole: Counted = |point| point.drag.total();
+        let runs: [(&str, AeroParams, Counted); 5] = [
+            ("the model, no bends:", default, whole),
+            ("without the drag of the upright surfaces:", default, |point| point.drag.total() - point.drag.upright),
+            ("without the drag of the edge vortices:", default, |point| point.drag.total() - point.drag.edge_vortices),
+            ("with laminar friction alone:", AeroParams { extra_friction: 0.0, ..default }, whole),
+            (
+                "with the flow attached at every angle:",
+                AeroParams { stall_angle: Angle::from_degrees(80.0), ..default },
+                whole,
+            ),
+        ];
+        let line = |label: &str, polar: &Polar, counted: Counted| {
+            let c = |force: f64| polar.coefficient(force);
+            let ratio = |point: &PolarPoint| point.lift.total() / counted(point);
+            let sink = |point: &PolarPoint| sink_scale * c(counted(point)) / c(point.lift.total()).powf(1.5);
+            let lifting = || polar.points.iter().filter(|point| point.lift.total() > 0.0);
+            let best = lifting().max_by(|a, b| ratio(a).total_cmp(&ratio(b))).unwrap();
+            let slowest = lifting().min_by(|a, b| sink(a).total_cmp(&sink(b))).unwrap();
+            let zero = &polar.points[0];
+            println!(
+                "  {label:<51} CD0 {:.4} (level {:.4}, upright {:.4})  best L/D {:>4.2} at {:>4.1}° CL {:.2}  least sink {:.2} m/s at {:>4.1}° CL {:.2}",
+                c(counted(zero)),
+                c(zero.drag.friction),
+                c(zero.drag.upright),
+                ratio(best),
+                best.angle_of_attack.degrees(),
+                c(best.lift.total()),
+                sink(slowest),
+                slowest.angle_of_attack.degrees(),
+                c(slowest.lift.total()),
+            );
+        };
+        for (label, params, counted) in runs {
+            line(label, &model.polar(&environment, &params, speed, &angles), counted);
+        }
+        line("the model, as published:", &bent_model.polar(&environment, &default, speed, &angles), whole);
+        let trimmed = |label: &str, params: &AeroParams| {
+            let trim = bent_model.handling(&environment, params).balance.trim;
+            match trim.and_then(|trim| Some((trim, trim.glide?))) {
+                Some((trim, glide)) => println!(
+                    "  {label:<51} balances at {:.1}°, {:.2} m/s, glide ratio {:.2}, sink {:.2} m/s",
+                    trim.angle_of_attack.degrees(),
+                    glide.speed,
+                    glide.ratio(),
+                    glide.sink(),
+                ),
+                None => println!("  {label:<51} no glide"),
+            }
+        };
+        trimmed("as published, where it balances:", &default);
+        trimmed("the same, centre of pressure not moving back:", &AeroParams { pressure_centre_shift: 0.0, ..default });
     }
 }
 
@@ -554,6 +909,145 @@ fn fit() {
             best.class,
             others.join("; ")
         );
+    }
+}
+
+/// Clean throws of each preset from a hand at `HEIGHT`: every speed of
+/// `SPEEDS` at every angle of `ELEVATIONS`, as published and with each wedge
+/// of `DEPTH` and `ANGLE`.
+#[test]
+#[ignore = "a table for the doc"]
+fn throws() {
+    let speeds = list("SPEEDS", &[5.0, 7.0, 9.0, 12.0]);
+    let elevations = list("ELEVATIONS", &[0.0, 10.0]);
+    let height = list("HEIGHT", &[1.5])[0];
+    for name in chosen() {
+        let program = preset(&name);
+        let packet = fold(&program).unwrap();
+        let mut shapes: Vec<(String, Result<PlaneGeometry, String>)> =
+            vec![("as published".to_owned(), shape(&packet, &program.shape).map_err(|e| e.to_string()))];
+        for depth in list("DEPTH", &[20.0]) {
+            for angle in list("ANGLE", &[]) {
+                let setting = Setting { depth: depth * 1e-3, angle, dihedral: None };
+                shapes.push((
+                    format!("wedge {depth:.0} mm by {angle:.0}°"),
+                    shaped(&program, &packet, &setting).map(|(_, plane)| plane),
+                ));
+            }
+        }
+        for (label, plane) in shapes {
+            let plane = match plane {
+                Ok(plane) => plane,
+                Err(refused) => {
+                    println!("# {name}, {label}: cannot be shaped: {refused}");
+                    continue;
+                }
+            };
+            let model = FlightModel::new(&plane).unwrap();
+            let handling = model.handling(&Environment::default(), &params());
+            let trim = handling.balance.trim;
+            let glide = trim.and_then(|trim| trim.glide);
+            println!(
+                "# {name}, {label}: balances at {}°, glides at {} m/s with a ratio of {}, speeds {}, {:?}, bank after an error {:.0}°",
+                trim.map_or("-".to_owned(), |t| format!("{:.1}", t.angle_of_attack.degrees())),
+                glide.map_or("-".to_owned(), |g| format!("{:.2}", g.speed)),
+                glide.map_or("-".to_owned(), |g| format!("{:.2}", g.ratio())),
+                handling
+                    .throw_speeds()
+                    .map_or("none".to_owned(), |s| format!("{:.1} to {:.1} m/s", s.slowest, s.fastest)),
+                handling.balance.verdict(),
+                handling.bank_after_error.degrees(),
+            );
+            for &elevation in &elevations {
+                let row: Vec<String> = speeds
+                    .iter()
+                    .map(|&speed| {
+                        let throw = ThrowParams {
+                            speed,
+                            elevation: Angle::from_degrees(elevation),
+                            release_height: height,
+                            ..ThrowParams::default()
+                        };
+                        let flown = fly(&model, &handling, throw);
+                        format!(
+                            "{speed:>4.1} m/s: {:>5.1} m {:>4.2} s {:<6.6}",
+                            flown.distance, flown.time, flown.class
+                        )
+                    })
+                    .collect();
+                println!("  {elevation:>3.0}° up | {}", row.join(" | "));
+            }
+        }
+    }
+}
+
+/// How far each preset is from its mirror image: the largest distance of a
+/// panel corner from the nearest mirrored corner, the centre of mass beside
+/// the plane of symmetry and the two products of inertia that a symmetric
+/// plane does not have. As published, without its bends, and without bends
+/// with the wings opened to a right angle.
+#[test]
+#[ignore = "a table for the doc"]
+fn mirror_error() {
+    println!("plane          shape                 | corner off, m | centre of mass z, m | Ixz, Iyz over Ixx");
+    for name in chosen() {
+        let program = preset(&name);
+        let packet = fold(&program).unwrap();
+        let unbent = Shape { bends: Vec::new(), ..program.shape.clone() };
+        let square = Shape {
+            hinges: unbent
+                .hinges
+                .iter()
+                .map(|hinge| HingeAngle { angle: Angle::from_degrees(90.0), ..*hinge })
+                .collect(),
+            ..unbent.clone()
+        };
+        for (label, shape_of) in
+            [("as published", &program.shape), ("no bends", &unbent), ("no bends, wings at 90°", &square)]
+        {
+            let plane = match shape(&packet, shape_of) {
+                Ok(plane) => plane,
+                Err(refused) => {
+                    println!("{name:<14} {label:<21} | cannot be shaped: {refused}");
+                    continue;
+                }
+            };
+            let corners: Vec<DVec3> = plane.panels().iter().flat_map(|panel| panel.outline().to_vec()).collect();
+            let off = |corner: &DVec3| {
+                let mirrored = DVec3::new(corner.x, corner.y, -corner.z);
+                corners.iter().map(|other| other.distance(mirrored)).fold(f64::INFINITY, f64::min)
+            };
+            let worst = corners.iter().map(off).fold(0.0, f64::max);
+            let model = FlightModel::new(&plane).unwrap();
+            let inertia = model.inertia();
+            println!(
+                "{name:<14} {label:<21} | {worst:>13.1e} | {:>19.1e} | {:+.1e}, {:+.1e}",
+                model.center_of_mass().z,
+                inertia.x_axis.z / inertia.x_axis.x,
+                inertia.y_axis.z / inertia.x_axis.x,
+            );
+            // The corners without a mirror image, with their place on the
+            // sheet and the rank of their panel in the stack.
+            for panel in plane.panels() {
+                for (corner, paper) in panel.outline().iter().zip(panel.paper_points()) {
+                    if off(corner) > 1e-9 && label == "no bends, wings at 90°" {
+                        println!(
+                            "    sheet ({:.4}, {:.4}), rank {:>2}, normal ({:+.2}, {:+.2}, {:+.2}): at ({:+.5}, {:+.5}, {:+.5}), {:.1e} m from a mirror image",
+                            paper.x,
+                            paper.y,
+                            panel.stack_rank(),
+                            panel.normal().x,
+                            panel.normal().y,
+                            panel.normal().z,
+                            corner.x,
+                            corner.y,
+                            corner.z,
+                            off(corner)
+                        );
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -98,21 +98,41 @@ const STRAIGHT: f64 = 0.15;
 /// see [`KNOWN_ROLLED_OFF`].
 const ROLLED_OFF: f64 = 30.0;
 
-/// Flights that come down more slowly than paper can today, as
-/// `plane@speed` and, for a sloppy throw, `plane@speed sloppy`. None since
-/// 2026-12: before, the lift from turning carried rocking sheets with the
-/// full value of plane flow, and `two_parallel_strips@5` was still in the
-/// air after 15 s.
-const KNOWN_TOO_EFFICIENT: &[&str] = &[];
+/// Flights that come down more slowly than [`SLOWEST_SINK`], as
+/// `plane@speed` and, for a sloppy throw, `plane@speed sloppy`.
+///
+/// `flying_wing_dihedral` is a single sheet with one rolled edge, 0.92 N/m²
+/// of wing loading, a third of what a folded plane has. Both flights tumble
+/// (1.7 and 7.2 turns) and sink at 0.46 and 0.48 m/s, which is 0.38 and 0.39
+/// of the speed scale of Andersen, Pesavento and Wang (2005), whose
+/// tumbling plates sink at 0.35 to 0.70 of it (`tests/validation.rs`). The
+/// bound of 0.5 m/s comes from a folded plane and does not hold for this
+/// sheet; the flights are listed so that the rule keeps its bound for all
+/// others. The first crossed it when the vortices along the side edges got
+/// half their force (D27), the second when wings of aspect ratio 1 to 2
+/// kept their lift to a larger angle (D28).
+///
+/// Until 2026-12 the lift from turning carried rocking sheets with the full
+/// value of plane flow, and `two_parallel_strips@5` was still in the air
+/// after 15 s.
+const KNOWN_TOO_EFFICIENT: &[&str] = &["flying_wing_dihedral@5", "flying_wing_dihedral@10"];
 
 /// Flights that tumble and glide further than a tumbling plate can.
 const KNOWN_TUMBLING_GLIDES: &[&str] = &[];
 
 /// Preset flights that do not stay nose first today, in the same notation.
-/// None since 2026-12: before, the planes with a narrow wing swung out
-/// within a second when released 3° off, because the model let their wings
-/// stall at 14° like a wide wing (see the doc, "Narrow surfaces").
-const KNOWN_NOT_NOSE_FIRST: &[&str] = &[];
+///
+/// `heavy_nosed@15` is a throw at nearly twice the speed the plane takes
+/// (4.4 to 8.2 m/s): it rears up and stalls with its nose 35° above its
+/// path while it still moves at more than [`FLYING_SPEED`]. It does not
+/// swing out; its wing of aspect ratio 1.3 keeps its lift up to 29° since
+/// the stall angles of narrow wings were read anew (D28), so the stall of
+/// this climb reaches a larger angle than before (26°).
+///
+/// Until 2026-12 the planes with a narrow wing swung out within a second
+/// when released 3° off, because the model let their wings stall at 14°
+/// like a wide wing (see the doc, "Narrow surfaces").
+const KNOWN_NOT_NOSE_FIRST: &[&str] = &["heavy_nosed@15"];
 
 /// Preset flights that roll off when released 3° off, measured 2026-12-10
 /// with the presets trimmed as their sources describe (largest bank at 5,
@@ -120,14 +140,14 @@ const KNOWN_NOT_NOSE_FIRST: &[&str] = &[];
 ///
 /// | Plane | Bank | Takes | Handling says |
 /// |---|---|---|---|
-/// | `classic_dart` | 7°, 7°, 7° | no speed gently (nose-heavy) | dies down |
-/// | `front_four` | 45°, 45°, 43° | 2.1 to 3.3 m/s | dies down |
-/// | `heavy_nosed` | 21°, 41°, 64° | 4.2 to 7.9 m/s | grows |
-/// | `nakamura_lock` | 11°, 16°, 18° | 4.0 to 7.9 m/s | dies down |
-/// | `suzanne` | 5°, 4°, 7° | 5.5 to 10.1 m/s | dies down |
-/// | `the_basic` | 34°, 77°, 66° | no speed gently | grows |
-/// | `the_champ` | 14°, 27°, 57° | 2.8 to 5.8 m/s | dies down |
-/// | `the_stable` | 44°, 89°, 86° | 4.3 to 8.0 m/s | grows |
+/// | `classic_dart` | 7°, 6°, 6° | 6.0 to 8.7 m/s | dies down |
+/// | `front_four` | 12°, 46°, 36° | 2.2 to 2.7 m/s | dies down |
+/// | `heavy_nosed` | 23°, 45°, 74° | 4.4 to 8.2 m/s | grows |
+/// | `nakamura_lock` | 11°, 16°, 20° | 3.7 to 7.5 m/s | dies down |
+/// | `suzanne` | 4°, 4°, 6° | 5.2 to 9.8 m/s | dies down |
+/// | `the_basic` | 36°, 67°, 50° | no speed gently | grows |
+/// | `the_champ` | 13°, 33°, 72° | 2.9 to 6.3 m/s | dies down |
+/// | `the_stable` | 43°, 90°, 87° | 4.1 to 7.8 m/s | grows |
 ///
 /// Every listed flight but those of `the_basic` and `the_stable@5` is a
 /// throw faster than the plane takes: it rears up, stalls and falls off to
@@ -135,10 +155,9 @@ const KNOWN_NOT_NOSE_FIRST: &[&str] = &[];
 /// handling says that a small error dies down stay below 30°
 /// (`tests/handling.rs` holds that as a rule). `the_stable` rolls off at
 /// every speed and `the_basic` from 5 m/s on, and handling says so. See the
-/// doc, D13, known limit 8, for what the model computes for these two and
-/// what is known about the real ones.
+/// doc, D27 and D13, known limit 8, for what the model computes for these
+/// two and what is known about the real ones.
 const KNOWN_ROLLED_OFF: &[&str] = &[
-    "front_four@5 sloppy",
     "front_four@10 sloppy",
     "front_four@15 sloppy",
     "heavy_nosed@10 sloppy",
@@ -146,6 +165,7 @@ const KNOWN_ROLLED_OFF: &[&str] = &[
     "the_basic@5 sloppy",
     "the_basic@10 sloppy",
     "the_basic@15 sloppy",
+    "the_champ@10 sloppy",
     "the_champ@15 sloppy",
     "the_stable@5 sloppy",
     "the_stable@10 sloppy",
@@ -154,16 +174,16 @@ const KNOWN_ROLLED_OFF: &[&str] = &[
 
 /// Preset flights that land too far beside the line of the throw when
 /// released 3° off, measured 2026-12-10 (metres beside the line, and where
-/// along it the flight ended): `front_four` 2.23 at 5.82, 6.39 at the wall
-/// behind the thrower and 14.21 at 13.40; `heavy_nosed` 3.00 at 10.88 and
-/// 13.55 at 12.92; `nakamura_lock` 2.44 at 10.55; `suzanne` 2.45 at 15.67;
-/// `the_basic` 1.51 at 4.47, 1.50 at 4.36 and 1.21 at 3.74; `the_champ`
-/// 10.09 at 22.85; `the_stable` 1.03 at 5.55 and 1.13 at 6.65. All but
-/// those of `the_basic` and `the_stable` are throws faster than the plane
-/// takes, see [`KNOWN_ROLLED_OFF`]. `nakamura_lock` and `suzanne` keep
-/// their wings within 18° and 7° at 15 m/s and drift after the stall of
-/// their climb. `the_stable` rolls off at 5 m/s too and passes this rule
-/// there: it comes down short, 0.40 m beside the line after 3.83 m.
+/// along it the flight ended): `front_four` 3.26 at 4.82, 7.32 at 5.00 and
+/// 12.35 at 16.10; `heavy_nosed` 3.18 at 11.18 and 14.38 at 11.44;
+/// `nakamura_lock` 1.99 at 9.14; `the_basic` 1.63 at 3.90, 1.01 at 3.39 and
+/// 0.86 at 2.44; `the_champ` 2.22 at 12.80 and 5.28 at 12.79; `the_stable`
+/// 0.93 at 5.38 and 1.20 at 6.38. All but those of `the_basic` and
+/// `the_stable` are throws faster than the plane takes, see
+/// [`KNOWN_ROLLED_OFF`]. `nakamura_lock` keeps its wings within 20° at
+/// 15 m/s and drifts after the stall of its climb. `the_stable` rolls off
+/// at 5 m/s too and passes this rule there: it comes down short, 0.41 m
+/// beside the line after 3.90 m.
 const KNOWN_NOT_STRAIGHT: &[&str] = &[
     "front_four@5 sloppy",
     "front_four@10 sloppy",
@@ -171,10 +191,10 @@ const KNOWN_NOT_STRAIGHT: &[&str] = &[
     "heavy_nosed@10 sloppy",
     "heavy_nosed@15 sloppy",
     "nakamura_lock@15 sloppy",
-    "suzanne@15 sloppy",
     "the_basic@5 sloppy",
     "the_basic@10 sloppy",
     "the_basic@15 sloppy",
+    "the_champ@10 sloppy",
     "the_champ@15 sloppy",
     "the_stable@10 sloppy",
     "the_stable@15 sloppy",
@@ -460,7 +480,11 @@ fn the_preset_planes_land_near_the_line_of_the_throw_when_released_a_little_off(
 /// horizon has to reach the same order: 8 to 13 m. A dart is also the plane
 /// that forgives a sloppy hand: with the nose 3° beside the velocity it
 /// lands less than a tenth of its distance beside the line, from a gentle
-/// throw to the hardest one.
+/// throw to one at 15 m/s, twice its glide speed. Until 2026-12 the rule
+/// went up to 35 m/s: the dart had a bend of 1 mm then and dived from
+/// every throw. With a bend that lets it glide (2.1 mm) a throw at 25 m/s
+/// carries 13 times its weight in lift, and it rears up and falls off to
+/// one side as every trimmed plane does.
 #[test]
 fn the_classic_dart_flies_as_far_and_as_straight_as_the_published_one() {
     let planes = planes();
@@ -478,7 +502,7 @@ fn the_classic_dart_flies_as_far_and_as_straight_as_the_published_one() {
     let firm = throw(9.0, 0.0);
     eprintln!("classic dart, 9 m/s at 10°: lands after {:.2} m", firm.distance);
     assert!((8.0..=13.0).contains(&firm.distance), "{:.2} m", firm.distance);
-    for speed in [5.0, 9.0, 15.0, 25.0, 35.0] {
+    for speed in [5.0, 9.0, 15.0] {
         let landing = throw(speed, SLOPPY);
         eprintln!(
             "classic dart, {speed} m/s, nose 3° off: {:+.2} m beside after {:.2} m",
