@@ -113,7 +113,13 @@ impl ConvexPolygon {
     /// True if `p` lies inside or on the boundary. A point counts as on the
     /// boundary if it lies outside an edge by at most [`LENGTH_EPS`].
     pub fn contains(&self, p: DVec2) -> bool {
-        self.edges().all(|(a, b)| (b - a).perp_dot(p - a) >= -LENGTH_EPS * (b - a).length())
+        self.edges().all(|(a, b)| {
+            let inside = (b - a).perp_dot(p - a);
+            // The same test as `inside >= -LENGTH_EPS * length`, but a point
+            // strictly inside needs no square root. This is the hot path of
+            // the stiffness check, which asks it about a million times.
+            inside >= 0.0 || inside >= -LENGTH_EPS * (b - a).length()
+        })
     }
 
     /// Triangles that together cover the polygon. All share the first corner.
@@ -341,6 +347,25 @@ mod tests {
                 prop_assert!(sheet.contains(line.at((enter + exit) / 2.0)));
                 let Split { left, right } = sheet.split(&line);
                 prop_assert!(left.is_some() && right.is_some());
+            }
+        }
+
+        /// `contains` skips the square root for points strictly inside an
+        /// edge; the answer is the one of the plain test, also for points
+        /// within a hair of an edge.
+        #[test]
+        fn contains_answers_as_the_plain_edge_test(
+            line in any_line(),
+            x in -0.05..0.3_f64,
+            y in -0.05..0.35_f64,
+            hair in -2e-9..2e-9_f64,
+        ) {
+            let Some(part) = a4().split(&line).left else { return Ok(()); };
+            let plain = |p: DVec2| part.edges().all(|(a, b)| (b - a).perp_dot(p - a) >= -LENGTH_EPS * (b - a).length());
+            let (a, b) = part.edges().next().unwrap();
+            let near_an_edge = a.lerp(b, 0.5) - (b - a).perp().normalize() * hair;
+            for p in [DVec2::new(x, y), near_an_edge] {
+                prop_assert_eq!(part.contains(p), plain(p));
             }
         }
 
