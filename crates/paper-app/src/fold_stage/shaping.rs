@@ -14,14 +14,14 @@ use std::sync::Arc;
 
 use egui::{Key, Modifiers, Pos2, Ui};
 use paper_fold::{
-    Bend, Direction, FoldError, FoldProgram, HingeAngle, LineSpec, Location, MirrorLine, NoPartner, Orientation,
-    Packet, PaperPoint, PlaneGeometry, Shape, ShapeError, Up, ViewFrom, flaps, fold_step, partner_bend, preview_step,
-    resolve_line, shape,
+    Bend, Direction, FoldError, FoldProgram, HingeAngle, Location, MirrorLine, NoPartner, Packet, Shape, ShapeError,
+    flaps, partner_bend, resolve_line, shape,
 };
-use paper_geom::{Angle, ConvexPolygon, DVec2, DVec3, Line2};
+use paper_geom::{Angle, DVec2, DVec3, Line2};
 use paper_render::Pose;
 
 use super::bench::{self, Bench};
+use super::orient::{on_plane, orientation_of};
 use super::folding::{self, Table, exaggeration, read_pointer};
 use super::gesture::{Gesture, Reach};
 use super::pick::{Picks, Ticks};
@@ -67,9 +67,10 @@ pub fn angle_of(program: &FoldProgram, step: usize) -> f64 {
 }
 
 /// The program with the folds at `steps` opened to `degrees`. A fold at
-/// 180° has no hinge. If the set of opened folds changes, the plane's nose
-/// is found again.
-pub fn with_hinges(program: &FoldProgram, steps: &[usize], degrees: f64) -> FoldProgram {
+/// 180° has no hinge. The nose and the upper side are found again: they
+/// follow from the angles, whatever the order in which they were set.
+/// `packet` is the program's finished packet.
+pub fn with_hinges(program: &FoldProgram, packet: &Packet, steps: &[usize], degrees: f64) -> FoldProgram {
     let degrees = degrees.round().clamp(0.0, SHUT);
     let mut changed = program.clone();
     changed.shape.hinges.retain(|hinge| !steps.contains(&hinge.step));
@@ -78,8 +79,7 @@ pub fn with_hinges(program: &FoldProgram, steps: &[usize], degrees: f64) -> Fold
         changed.shape.hinges.extend(steps.iter().map(|&step| HingeAngle { step, angle }));
     }
     changed.shape.hinges.sort_by_key(|hinge| hinge.step);
-    let opened = |program: &FoldProgram| program.shape.hinges.iter().map(|hinge| hinge.step).collect::<Vec<_>>();
-    if opened(&changed) == opened(program) { changed } else { with_its_nose_found(changed) }
+    with_its_nose_found(changed, packet)
 }
 
 /// The angle of a bend with its direction as a sign: a valley bend, which
@@ -118,83 +118,14 @@ pub fn with_bend_angle(program: &FoldProgram, bends: &[usize], degrees: f64) -> 
     changed
 }
 
-/// The program with its nose and its upper side found from its folds.
-///
-/// A program must say where the nose of the plane is. For a plane the
-/// player folds, the screen says it:
-///
-/// - The plane has a keel if the first fold that opens was made while the
-///   two halves of the sheet lay on each other. Its axis is the line of
-///   that fold, the root of the wings. The nose is the half of the packet
-///   along the axis where more layers lie on each other: paper planes are
-///   folded thick in front. (The centre of mass does not tell: a dart's
-///   lies behind the middle of its length.) Up is the side of the axis the
-///   wing was folded from, away from the keel.
-/// - Any other program keeps the axis it has.
-pub fn with_its_nose_found(mut program: FoldProgram) -> FoldProgram {
-    if let Some(orientation) = orientation_of(&program) {
+/// The program with its nose and its upper side found from the plane, see
+/// `orient`. A plane that does not shape keeps the ones it has. `packet`
+/// is the program's finished packet.
+pub fn with_its_nose_found(mut program: FoldProgram, packet: &Packet) -> FoldProgram {
+    if let Some(orientation) = orientation_of(packet, program.mirror, &program.shape.hinges) {
         program.shape.orientation = orientation;
     }
     program
-}
-
-fn orientation_of(program: &FoldProgram) -> Option<Orientation> {
-    let root = program.shape.hinges.iter().map(|hinge| hinge.step).min()?;
-    let mut packet = Packet::unfolded(program.paper).ok()?;
-    let mut before = None;
-    for (at, step) in program.steps.iter().enumerate() {
-        if at == root {
-            before = Some(packet.clone());
-        }
-        packet = fold_step(&packet, step).ok()?;
-    }
-    let before = before.filter(|before| halves_lie_on_each_other(before, &program.mirror))?;
-    let fold = preview_step(&before, program.steps.get(root)?).ok()?.line.line;
-    // Two points of the paper on the fold line: the ends of its longest
-    // stretch on one facet.
-    let stretches = before.facets().iter().filter_map(|facet| {
-        let (enter, exit) = facet.packet_outline().line_interval(&fold)?;
-        Some((facet, enter, exit))
-    });
-    let (facet, enter, exit) = stretches.max_by(|a, b| (a.2 - a.1).total_cmp(&(b.2 - b.1)))?;
-    let on_paper = |along: f64| PaperPoint(facet.placement.inverse().apply(fold.at(along)));
-    let (a, b) = (on_paper(enter), on_paper(exit));
-
-    // On the finished packet: the nose is the end where more layers lie.
-    let axis = Line2::through(packet.locate(a)?, packet.locate(b)?)?;
-    let (tail, nose) = if thicker_toward_the_end(&packet, &axis) { (a, b) } else { (b, a) };
-
-    // The wing lay on the left of its fold line before it was folded.
-    let toward_nose = before.locate(nose)? - before.locate(tail)?;
-    let up = if toward_nose.perp().dot(fold.left_normal()) > 0.0 { Up::LeftOfAxis } else { Up::RightOfAxis };
-    Some(Orientation { axis: LineSpec::Through(tail, nose), up })
-}
-
-/// How many places across and along a packet are asked for their layers.
-const SAMPLES: usize = 32;
-
-/// True if the half of the packet toward the end of `axis` holds more
-/// layers on average than the half toward its start.
-fn thicker_toward_the_end(packet: &Packet, axis: &Line2) -> bool {
-    let (min, max) = bench::extent(packet);
-    let places = (0..SAMPLES * SAMPLES).map(|at| {
-        let share = DVec2::new((at % SAMPLES) as f64 + 0.5, (at / SAMPLES) as f64 + 0.5) / SAMPLES as f64;
-        min + (max - min) * share
-    });
-    let covered: Vec<(f64, usize)> = places
-        .map(|place| (axis.param(place), packet.layers_at(place, ViewFrom::Above).len()))
-        .filter(|(_, layers)| *layers > 0)
-        .collect();
-    let along = || covered.iter().map(|(along, _)| *along);
-    let middle = (along().fold(f64::INFINITY, f64::min) + along().fold(f64::NEG_INFINITY, f64::max)) / 2.0;
-    let mean = |end: bool| {
-        let (layers, places) = covered
-            .iter()
-            .filter(|(along, _)| (*along >= middle) == end)
-            .fold((0usize, 0u32), |(layers, places), (_, here)| (layers + here, places + 1));
-        layers as f64 / f64::from(places.max(1))
-    };
-    mean(true) >= mean(false)
 }
 
 /// A bend that can be made.
@@ -278,25 +209,6 @@ pub fn propose_bend(
     Ok(BendOffer { bends, line, corner: left_of(picks, &line), flaps: Flaps { chosen, total, legal } })
 }
 
-/// Where a point of the paper is on a shaped plane, in the plane's frame.
-fn on_plane(geometry: &PlaneGeometry, point: DVec2) -> Option<DVec3> {
-    geometry.panels().iter().find_map(|panel| {
-        let (paper, space) = (panel.paper_points(), panel.outline());
-        if !ConvexPolygon::new(paper.to_vec()).ok()?.contains(point) {
-            return None;
-        }
-        // A panel is flat and rigid: the point keeps its place between
-        // three corners that do not lie on one line.
-        let (origin, first) = (paper[0], paper[1] - paper[0]);
-        let third = (2..paper.len()).find(|&corner| first.perp_dot(paper[corner] - origin).abs() > 1e-12)?;
-        let second = paper[third] - origin;
-        let at = point - origin;
-        let cross = first.perp_dot(second);
-        let (u, v) = (at.perp_dot(second) / cross, first.perp_dot(at) / cross);
-        Some(space[0] + (space[1] - space[0]) * u + (space[third] - space[0]) * v)
-    })
-}
-
 /// The place a refused shape names, on the paper.
 fn place_of(error: &ShapeError) -> Option<Location> {
     match error {
@@ -322,6 +234,7 @@ impl FoldState {
                 }
                 plane.set_program(program);
                 self.refused = None;
+                self.dropped = None;
             }
         }
     }
@@ -332,7 +245,7 @@ impl FoldState {
         match command {
             Command::Hinge { steps, degrees } => {
                 let Some(&first) = steps.first() else { return };
-                let changed = with_hinges(program, &steps, degrees);
+                let changed = with_hinges(program, plane.packet(), &steps, degrees);
                 self.reshape(plane, changed, ShapeControl::Hinge(first), Some(Drag::Hinge(first)));
             }
             Command::Apart { steps, apart } => {
@@ -341,7 +254,7 @@ impl FoldState {
                     self.apart.insert(first);
                 } else {
                     self.apart.remove(&first);
-                    let together = with_hinges(program, &steps, angle_of(program, first));
+                    let together = with_hinges(program, plane.packet(), &steps, angle_of(program, first));
                     self.reshape(plane, together, ShapeControl::Hinge(first), None);
                 }
             }
@@ -426,7 +339,7 @@ fn shaped(
     // A cross on the paper that is in the way of the refused change.
     let place = state.refused.as_ref().and_then(|refusal| place_of(&refusal.error));
     if let Some((geometry, place)) = geometry.zip(place)
-        && let Some(at) = on_plane(geometry, place.on_sheet.middle())
+        && let Some(at) = on_plane(geometry.panels(), place.on_sheet.middle())
     {
         let at = pose.transform_point(at);
         for arm in [DVec3::new(CROSS, 0.0, CROSS), DVec3::new(CROSS, 0.0, -CROSS), DVec3::new(0.0, CROSS, 0.0)] {
@@ -619,6 +532,9 @@ fn refusal_under(ui: &mut Ui, state: &FoldState, control: impl Fn(ShapeControl) 
 fn controls(ui: &mut Ui, state: &FoldState, plane: &Plane) -> Option<Command> {
     let program = plane.program();
     let mut command = None;
+    if let Some(dropped) = state.dropped {
+        widgets::verdict(ui, &text::dropped(dropped), Tone::Guide);
+    }
     if state.insight.openings.is_empty() {
         widgets::note(ui, text::NOTHING_OPENS);
     }
@@ -684,7 +600,7 @@ fn controls(ui: &mut Ui, state: &FoldState, plane: &Plane) -> Option<Command> {
 
 #[cfg(test)]
 mod tests {
-    use paper_fold::{Preset, build, fold};
+    use paper_fold::{PaperPoint, Preset, build, fold};
 
     use super::*;
 
@@ -695,44 +611,33 @@ mod tests {
     #[test]
     fn a_fold_at_180_degrees_has_no_hinge_and_whole_degrees_are_kept() {
         let dart = dart();
+        let packet = fold(&dart).expect("the dart folds");
         assert_eq!(angle_of(&dart, 6), 90.0);
         assert_eq!(angle_of(&dart, 5), SHUT);
-        let wider = with_hinges(&dart, &[6, 7], 100.4);
+        let wider = with_hinges(&dart, &packet, &[6, 7], 100.4);
         assert_eq!((angle_of(&wider, 6), angle_of(&wider, 7)), (100.0, 100.0));
-        assert_eq!(wider.shape.orientation, dart.shape.orientation, "the same folds open: the nose stays");
-        let shut = with_hinges(&dart, &[6, 7], 180.0);
+        assert_eq!(wider.shape.orientation.up, dart.shape.orientation.up, "the wings are still above the keel");
+        let shut = with_hinges(&dart, &packet, &[6, 7], 180.0);
         assert!(shut.shape.hinges.is_empty());
-        let one = with_hinges(&dart, &[7], 30.0);
+        let one = with_hinges(&dart, &packet, &[7], 30.0);
         assert_eq!(angle_of(&one, 6), 90.0);
         assert!((angle_of(&one, 7) - 30.0).abs() < 1e-9);
     }
 
-    /// The screen finds the nose of a dart the player folded where the
-    /// preset's author put it: at the pointed end, wings up.
+    /// The angles of a plane give its nose and its upper side, in whatever
+    /// order they are set.
     #[test]
-    fn the_nose_of_a_dart_without_an_axis_is_found_at_its_point() {
-        let preset = dart();
-        let mut bare = preset.clone();
+    fn the_orientation_does_not_depend_on_the_order_of_the_angles() {
+        let mut bare = dart();
         bare.shape = Shape::default();
-        let found = with_hinges(&bare, &[6, 7], 90.0);
-        let Orientation { axis: LineSpec::Through(tail, nose), up } = found.shape.orientation else {
-            panic!("a keel plane gets an axis through two points: {:?}", found.shape.orientation)
-        };
-        assert_eq!(up, preset.shape.orientation.up);
-        assert!(nose.0.distance(DVec2::new(0.105, 0.297)) < 1e-6, "the nose is the point of the dart: {nose:?}");
-        let LineSpec::Through(_, preset_nose) = preset.shape.orientation.axis else { panic!("the preset's axis") };
-        assert!(nose.0.distance(preset_nose.0) < 1e-6);
-        // The tail end of the axis lies on the wing fold, as the preset's does.
-        let packet = fold(&preset).expect("the dart folds");
-        let wing_fold = preview_step(
-            &paper_fold::fold(&FoldProgram { steps: preset.steps[..6].to_vec(), ..preset.clone() }).expect("folds"),
-            &preset.steps[6],
-        )
-        .expect("the wing folds")
-        .line
-        .line;
-        assert!(wing_fold.signed_distance(packet.locate(tail).expect("on the sheet")).abs() < 1e-6);
-        assert!(build(&found).is_ok(), "the dart shapes with the axis found");
+        let packet = fold(&bare).expect("the dart folds");
+        let set = |program: &FoldProgram, steps: &[usize], degrees: f64| with_hinges(program, &packet, steps, degrees);
+        let keel_first = set(&set(&bare, &[5], 90.0), &[6, 7], 60.0);
+        let wings_first = set(&set(&bare, &[6, 7], 60.0), &[5], 90.0);
+        assert_eq!(keel_first, wings_first);
+        assert!(build(&keel_first).is_ok(), "the dart shapes with the nose found");
+        let back = set(&set(&keel_first, &[5], 180.0), &[6, 7], 90.0);
+        assert_eq!(back, set(&bare, &[6, 7], 90.0), "and not on the angles it had before");
     }
 
     #[test]
@@ -791,9 +696,9 @@ mod tests {
         let geometry = build(&dart()).expect("the dart shapes");
         let panel = &geometry.panels()[0];
         let middle = panel.paper_points().iter().sum::<DVec2>() / panel.paper_points().len() as f64;
-        let found = on_plane(&geometry, middle).expect("the middle of a panel lies on it");
+        let found = on_plane(geometry.panels(), middle).expect("the middle of a panel lies on it");
         let wanted = panel.outline().iter().sum::<DVec3>() / panel.outline().len() as f64;
         assert!(found.distance(wanted) < 1e-9, "{found} against {wanted}");
-        assert!(on_plane(&geometry, DVec2::new(5.0, 5.0)).is_none());
+        assert!(on_plane(geometry.panels(), DVec2::new(5.0, 5.0)).is_none());
     }
 }

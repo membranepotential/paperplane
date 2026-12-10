@@ -3,9 +3,7 @@
 //! drawing.
 
 use egui::{Painter, Pos2, Rect, Ui};
-use paper_fold::{
-    Asymmetry, Crease, FoldFailure, MirrorLine, Paper, PaperPoint, PlaneGeometry, SheetSize, preview_step,
-};
+use paper_fold::{Asymmetry, Crease, FoldFailure, MirrorLine, Paper, PlaneGeometry, SheetSize};
 use paper_geom::{DVec2, DVec3, Line2};
 
 use super::steps::{Entry, What, entry_of};
@@ -49,11 +47,14 @@ pub fn steps(ui: &mut Ui, state: &FoldState, plane: &Plane, shown: Option<usize>
         };
         let selected = shown.is_some_and(|shown| entry.steps.start < shown && shown <= entry.steps.end);
         let id = TestId::indexed("fold-step", entry.steps.end);
+        // The paper after a step that is not folded cannot be shown: a
+        // press on its row shows the step that stops it.
+        let reachable = entry.steps.end.min(failed.map_or(usize::MAX, |(step, _)| step));
         if widgets::list_row(ui, id, index + 1, &label, selected).clicked() && shown.is_some() {
-            command = Some(Command::Show(entry.steps.end));
+            command = Some(Command::Show(reachable));
         }
         if selected && fails.is_none() {
-            command = edit_buttons(ui, entry).or(command);
+            command = edit_buttons(ui, entry, state.sight.turns).or(command);
         }
         if let Some((_, error)) = fails {
             widgets::verdict(ui, text::stale_step(error), Tone::Problem);
@@ -85,7 +86,7 @@ fn walk_buttons(ui: &mut Ui, shown: usize, folded: usize) -> Option<Command> {
 }
 
 /// Delete and turn, for the entry shown last.
-fn edit_buttons(ui: &mut Ui, entry: &Entry) -> Option<Command> {
+fn edit_buttons(ui: &mut Ui, entry: &Entry, turns: bool) -> Option<Command> {
     ui.horizontal_wrapped(|ui| {
         let mut command = None;
         if widgets::tool_button(ui, TestId::new("step-delete"), text::DELETE, false, true)
@@ -94,7 +95,9 @@ fn edit_buttons(ui: &mut Ui, entry: &Entry) -> Option<Command> {
         {
             command = Some(Command::Delete(entry.steps.clone()));
         }
-        if let What::Fold(direction) | What::Pair(direction) = entry.what
+        // Offered only where the paper folds with the fold made the other
+        // way: the engine was asked.
+        if let (true, What::Fold(direction) | What::Pair(direction)) = (turns, entry.what)
             && widgets::tool_button(ui, TestId::new("step-turn"), text::turn(direction), false, true).clicked()
         {
             command = Some(Command::Turn(entry.steps.clone()));
@@ -167,72 +170,57 @@ pub fn paint_crease_pattern(
     }
 }
 
-/// The creases of the paper after `shown` steps, those of the entry shown
-/// last marked as the newest.
-fn creases_shown(plane: &Plane, entries: &[Entry], shown: usize) -> Vec<(Crease, Emphasis)> {
-    let before = shown.checked_sub(1).and_then(|step| entry_of(entries, step)).map(|at| entries[at].steps.start);
-    let earlier = before.map_or_else(Vec::new, |before| plane.packet_after(before).creases());
-    // A crease the entry made lies on no crease of the same kind from before.
-    let is_old = |crease: &Crease| {
-        let middle = (crease.from + crease.to) / 2.0;
-        earlier.iter().any(|old| old.kind == crease.kind && distance_to_segment(middle, old.from, old.to) < 1e-6)
-    };
-    let creases = plane.packet_after(shown).creases();
-    let emphasis =
-        |crease: &Crease| if before.is_some() && !is_old(crease) { Emphasis::Newest } else { Emphasis::Plain };
-    creases.into_iter().map(|crease| (crease, emphasis(&crease))).collect()
-}
-
-fn distance_to_segment(point: DVec2, from: DVec2, to: DVec2) -> f64 {
-    let along = to - from;
-    let share = ((point - from).dot(along) / along.length_squared().max(f64::MIN_POSITIVE)).clamp(0.0, 1.0);
-    point.distance(from + along * share)
-}
-
-/// The crease pattern of the paper after `shown` steps.
-pub fn crease_pattern(ui: &mut Ui, state: &FoldState, plane: &Plane, shown: usize) {
+/// The crease pattern of the paper in the view.
+pub fn crease_pattern(ui: &mut Ui, state: &FoldState, plane: &Plane) {
     let Canvas { rect, painter, .. } = widgets::graph_paper(ui, theme::DRAWING_HEIGHT);
     let program = plane.program();
-    let creases = creases_shown(plane, &state.insight.entries, shown);
     let mirror = program.mirror.on_paper(&program.paper);
-    paint_crease_pattern(&painter, rect, &program.paper, &creases, mirror.as_ref());
+    paint_crease_pattern(&painter, rect, &program.paper, &state.sight.creases, mirror.as_ref());
     ui.add_space(theme::SPACE_1);
     widgets::note(ui, text::PATTERN_LEGEND);
 }
 
-/// The line of the step at `step` on the unfolded sheet, as two points of
-/// the paper: what "Set as mirror line" takes. `None` if the step cannot be
-/// folded.
-fn line_on_paper(plane: &Plane, step: usize) -> Option<(PaperPoint, PaperPoint)> {
-    let packet = plane.packet_after(step);
-    let line = preview_step(packet, plane.program().steps.get(step)?).ok()?.line.line;
-    // The longest stretch of the line on one facet; a line across several
-    // layers is straight on each, but not from one to the next.
-    let stretches = packet.facets().iter().filter_map(|facet| {
-        let (enter, exit) = facet.packet_outline().line_interval(&line)?;
-        Some((facet, enter, exit))
-    });
-    let (facet, enter, exit) = stretches.max_by(|a, b| (a.2 - a.1).total_cmp(&(b.2 - b.1)))?;
-    let on_paper = |along: f64| PaperPoint(facet.placement.inverse().apply(line.at(along)));
-    Some((on_paper(enter), on_paper(exit)))
+/// What the readouts of the sheet measure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Measured {
+    /// The Fold step: the flat paper after this many steps.
+    Packet(usize),
+    /// The Shape step: the shaped plane.
+    ShapedPlane,
 }
 
 /// The readouts of the sheet, whether the plane is symmetric, and the
-/// mirror line. `shown` is the number of steps of the paper in the view.
-pub fn sheet(ui: &mut Ui, state: &FoldState, plane: &Plane, shown: usize) -> Option<Command> {
+/// mirror line. Every number describes the paper in the view: the layers
+/// and the size of the packet shown in the Fold step, of the shaped plane
+/// in the Shape step. The mass is that of the sheet, which no fold changes.
+pub fn sheet(ui: &mut Ui, state: &FoldState, plane: &Plane, measured: Measured) -> Option<Command> {
     let program = plane.program();
     let paper = program.paper;
     widgets::number_readout(ui, text::SIZE, &sheet_size(paper.size));
     widgets::number_readout(ui, text::PAPER, &Unit::GramsPerSquareMetre.format(paper.grammage.gsm()));
     widgets::number_readout(ui, text::MASS, &Unit::Grams.format(paper.mass() * 1000.0));
-    let layers = plane.flat_after(shown).map_or(1, |flat| bench::layers(flat));
+    let layers = state.sight.layers.max(1);
     widgets::number_readout(ui, text::LAYERS, &layers.to_string());
-    widgets::number_readout(ui, text::THICKNESS, &text::millimetres(f64::from(layers) * paper.thickness.mm()));
-    if let Ok(ready) = plane.flight_ready() {
-        let (length, span) = size_of(ready.geometry());
-        widgets::number_readout(ui, text::LENGTH, &Unit::Millimetres.format(length * 1000.0));
-        widgets::number_readout(ui, text::SPAN, &Unit::Millimetres.format(span * 1000.0));
+    widgets::number_readout(ui, text::THICKNESS, &text::millimetres(layers as f64 * paper.thickness.mm()));
+    let millimetres = |metres: f64| Unit::Millimetres.format(metres * 1000.0);
+    match measured {
+        Measured::Packet(shown) => {
+            let (min, max) = bench::extent(plane.packet_after(shown));
+            widgets::number_readout(ui, text::LENGTH, &millimetres(max.y - min.y));
+            widgets::number_readout(ui, text::WIDTH, &millimetres(max.x - min.x));
+        }
+        Measured::ShapedPlane => {
+            if let Ok(ready) = plane.flight_ready() {
+                let (length, span) = size_of(ready.geometry());
+                widgets::number_readout(ui, text::LENGTH, &millimetres(length));
+                widgets::number_readout(ui, text::SPAN, &millimetres(span));
+            }
+        }
     }
+    let shown = match measured {
+        Measured::Packet(shown) => shown,
+        Measured::ShapedPlane => plane.folded_steps(),
+    };
 
     let mut command = None;
     let entries = &state.insight.entries;
@@ -262,10 +250,8 @@ pub fn sheet(ui: &mut Ui, state: &FoldState, plane: &Plane, shown: usize) -> Opt
     let centre = program.mirror == MirrorLine::LongCentreLine;
     widgets::note(ui, if centre { text::MIRROR_CENTRE } else { text::MIRROR_CHOSEN });
     // The entry shown last can become the mirror line, if it is one line.
-    let last = shown.checked_sub(1).and_then(|step| entry_of(entries, step)).map(|at| &entries[at]);
-    let candidate =
-        last.filter(|entry| entry.steps.len() == 1).and_then(|entry| line_on_paper(plane, entry.steps.start));
-    if let Some((from, to)) = candidate
+    let _ = shown;
+    if let Some((from, to)) = state.sight.line_shown
         && program.mirror != MirrorLine::Through(from, to)
         && widgets::tool_button(ui, TestId::new("mirror-set"), text::SET_MIRROR, false, true)
             .on_hover_text(text::SET_MIRROR_TIP)
@@ -344,7 +330,7 @@ pub fn balance(ui: &mut Ui, plane: &Plane) {
 
 #[cfg(test)]
 mod tests {
-    use paper_fold::{CreaseKind, Preset};
+    use paper_fold::Preset;
 
     use super::*;
     use crate::plane::Origin;
@@ -359,32 +345,6 @@ mod tests {
         let (width, height) = (top_right.x - bottom_left.x, bottom_left.y - top_right.y);
         assert!((width / height - 0.21 / 0.297).abs() < 1e-4);
         assert!(((bottom_left.x + top_right.x) / 2.0 - rect.center().x).abs() < 1e-3, "in the middle");
-    }
-
-    #[test]
-    fn the_creases_of_the_entry_shown_last_are_the_newest() {
-        let plane = Plane::new(Origin::Preset(Preset::ClassicDart));
-        let mut state = FoldState::default();
-        state.insight.refresh(&plane);
-        // After the first pair of corner folds: its two creases are new, the
-        // guide line down the middle is not.
-        let shown = creases_shown(&plane, &state.insight.entries, 3);
-        let newest: Vec<&Crease> =
-            shown.iter().filter(|(_, emphasis)| *emphasis == Emphasis::Newest).map(|(crease, _)| crease).collect();
-        assert_eq!(newest.len(), 2, "{shown:?}");
-        assert!(newest.iter().all(|crease| crease.kind == CreaseKind::Valley));
-        assert!(
-            shown.iter().any(|(crease, emphasis)| crease.kind == CreaseKind::Guide && *emphasis == Emphasis::Plain)
-        );
-        assert!(creases_shown(&plane, &state.insight.entries, 0).is_empty());
-    }
-
-    #[test]
-    fn the_centre_fold_of_the_dart_gives_the_centre_line_as_a_mirror_line() {
-        let plane = Plane::new(Origin::Preset(Preset::ClassicDart));
-        let (from, to) = line_on_paper(&plane, 5).expect("the centre fold folds");
-        assert!((from.0.x - 0.105).abs() < 1e-9 && (to.0.x - 0.105).abs() < 1e-9, "{from:?} {to:?}");
-        assert!((from.0.y - to.0.y).abs() > 0.1);
     }
 
     #[test]

@@ -3,6 +3,7 @@
 use paper_fold::{Asymmetry, Direction, FoldError, NoPartner, ShapeError};
 
 use super::propose::{Kind, Why};
+use super::settle::Dropped;
 use super::shaping::BendWhy;
 use super::steps::{Role, What};
 use super::{FoldTab, FoldTool};
@@ -363,4 +364,16 @@ pub fn shape_refusal(error: &ShapeError, row: impl Fn(usize) -> usize) -> String
         ShapeError::BendCollides { .. } => "This pushes a bent corner through paper.".to_owned(),
         other => shape_error(other),
     }
+}
+
+/// What an edit of the steps took from the shape of the plane.
+pub fn dropped(dropped: Dropped) -> String {
+    let count = |count: usize, one: &str| match count {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        count => Some(format!("{count} {one}s")),
+    };
+    let gone = [count(dropped.angles, "angle"), count(dropped.bends, "bend")];
+    let gone = gone.into_iter().flatten().collect::<Vec<_>>().join(" and ");
+    format!("Removed {gone}: the paper changed. Shape it again.")
 }

@@ -12,10 +12,11 @@ use paper_fold::{
     Direction, FoldProgram, HingeAngle, MirrorLine, NoPartner, Paper, Shape, ShapeError, Step, Symmetry, partner,
     shape, symmetry,
 };
+use paper_flight::{AeroParams, Balance, Environment, FlightModel};
 use paper_geom::Angle;
 
 use super::propose::halves_lie_on_each_other;
-use crate::plane::Plane;
+use crate::plane::{FlightReady, Plane};
 
 /// What an entry of the step list makes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,41 +57,6 @@ pub fn entries(steps: &[Step], pairs: &[(usize, usize)]) -> Vec<Entry> {
 /// The entry that holds the step at position `step`.
 pub fn entry_of(entries: &[Entry], step: usize) -> Option<usize> {
     entries.iter().position(|entry| entry.steps.contains(&step))
-}
-
-/// The program without the steps of `steps`. Hinges of later folds go with
-/// their folds.
-pub fn without(program: &FoldProgram, steps: Range<usize>) -> FoldProgram {
-    let mut program = program.clone();
-    for step in steps.rev() {
-        // A position beyond the program takes nothing out.
-        let _ = program.remove_step(step);
-    }
-    program
-}
-
-/// The program with the folds of `steps` made the other way: valley for
-/// mountain.
-pub fn turned(program: &FoldProgram, steps: Range<usize>) -> FoldProgram {
-    let mut program = program.clone();
-    for at in steps {
-        if let Some(Step::Fold { line, direction, flaps }) = program.steps.get(at).cloned() {
-            let direction = match direction {
-                Direction::Valley => Direction::Mountain,
-                Direction::Mountain => Direction::Valley,
-            };
-            let _ = program.replace_step(at, Step::Fold { line, direction, flaps });
-        }
-    }
-    program
-}
-
-/// The first `keep` steps of the program, and `steps` after them.
-pub fn folded_on(program: &FoldProgram, keep: usize, steps: &[Step]) -> FoldProgram {
-    let mut program = program.clone();
-    program.truncate_steps(keep);
-    program.steps.extend(steps.iter().cloned());
-    program
 }
 
 /// An edit that goes on over several frames, such as a slider being
@@ -147,14 +113,10 @@ impl History {
         !self.future.is_empty()
     }
 
-    /// The program before the last edit. Without one, as for a plane just
-    /// opened, `otherwise` says what undo gives.
-    pub fn undo(
-        &mut self,
-        current: &FoldProgram,
-        otherwise: impl FnOnce() -> Option<FoldProgram>,
-    ) -> Option<FoldProgram> {
-        let before = self.past.pop().or_else(otherwise)?;
+    /// The program before the last edit. `None` without one, as for a
+    /// plane just opened.
+    pub fn undo(&mut self, current: &FoldProgram) -> Option<FoldProgram> {
+        let before = self.past.pop()?;
         self.future.push(current.clone());
         self.dragging = None;
         Some(before)
@@ -186,6 +148,14 @@ pub struct Opening {
     pub role: Role,
 }
 
+/// A fold, or a pair of folds, that cannot open: the engine's reason is
+/// `ShapeError::Locked` or `ShapeError::LaidFlat`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shut {
+    pub steps: Vec<usize>,
+    pub why: ShapeError,
+}
+
 /// What the screen derives from the program and shows in several places.
 /// Finding it folds the program again, so it is kept until the program
 /// changes.
@@ -202,6 +172,15 @@ pub struct Insight {
     pairs: Vec<(usize, usize)>,
     pub entries: Vec<Entry>,
     pub openings: Vec<Opening>,
+    /// The folds that stay shut, with the reason.
+    pub shut: Vec<Shut>,
+    /// Counts the changes of the steps, the paper and the mirror line.
+    version: u64,
+    /// The program that `balance` belongs to.
+    balance_of: Option<FoldProgram>,
+    /// How the shaped plane balances in still air. `None` if it cannot be
+    /// shaped or does not fly.
+    pub balance: Option<Balance>,
 }
 
 impl Insight {
@@ -225,9 +204,34 @@ impl Insight {
         }
         let key = (program.paper, program.steps.clone(), program.mirror);
         if self.openings_of.as_ref() != Some(&key) {
-            self.openings = openings(plane, &self.pairs);
+            (self.openings, self.shut) = openings(plane, &self.pairs);
             self.openings_of = Some(key);
+            self.version += 1;
         }
+    }
+
+    /// A number that changes when the steps, the paper or the mirror line
+    /// of the program change, and not when only its shape does.
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    /// Brings the balance up to date with the plane's shape. It costs a few
+    /// hundred evaluations of the force model, so the screen asks for it
+    /// when the player has let go of a slider, not while it moves.
+    pub fn refresh_balance(&mut self, plane: &Plane) {
+        let program = plane.program();
+        if self.balance_of.as_ref() == Some(program) {
+            return;
+        }
+        let model = plane.flight_ready().ok().map(FlightReady::geometry).and_then(|plane| FlightModel::new(plane).ok());
+        self.balance = model.map(|model| model.handling(&Environment::default(), &AeroParams::default()).balance);
+        self.balance_of = Some(program.clone());
+    }
+
+    /// True if the balance belongs to the shape the plane has now.
+    pub fn balance_is_current(&self, plane: &Plane) -> bool {
+        self.balance_of.as_ref() == Some(plane.program())
     }
 
     /// The pair of the bend at `bend`, if it has one: the earlier first.
@@ -240,30 +244,38 @@ impl Insight {
 /// The angle at which a fold is tried to find out whether it opens.
 const TRIAL_ANGLE: Angle = Angle::from_degrees(90.0);
 
-/// The folds that can open, pairs together, in the order of their steps.
-fn openings(plane: &Plane, pairs: &[(usize, usize)]) -> Vec<Opening> {
+/// The folds that can open and those that stay shut, pairs together, in
+/// the order of their steps.
+fn openings(plane: &Plane, pairs: &[(usize, usize)]) -> (Vec<Opening>, Vec<Shut>) {
     let program = plane.program();
     if plane.fold_failure().is_some() {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
     let packet = plane.packet();
-    let opens = |steps: &[usize]| {
+    // Why the folds do not open, if they do not.
+    let shut = |steps: &[usize]| {
         let hinges = steps.iter().map(|&step| HingeAngle { step, angle: TRIAL_ANGLE }).collect();
         let tried = shape(packet, &Shape { hinges, bends: Vec::new(), orientation: program.shape.orientation });
         // A fold that runs into other paper at the trial angle still opens
         // by a smaller angle.
-        matches!(tried, Ok(_) | Err(ShapeError::Collides { .. }))
+        tried.err().filter(|error| !matches!(error, ShapeError::Collides { .. }))
     };
     let is_open = |step: usize| program.shape.hinges.iter().any(|hinge| hinge.step == step);
     let mut wings_named = false;
     let mut found = Vec::new();
+    let mut stay = Vec::new();
     for (at, step) in program.steps.iter().enumerate() {
         if !matches!(step, Step::Fold { .. }) || pairs.iter().any(|&(_, later)| later == at) {
             continue;
         }
         let pair = pairs.iter().find(|&&(earlier, _)| earlier == at);
         let steps: Vec<usize> = pair.map_or_else(|| vec![at], |&(a, b)| vec![a, b]);
-        if !(steps.iter().any(|&step| is_open(step)) || opens(&steps)) {
+        if !steps.iter().any(|&step| is_open(step))
+            && let Some(why) = shut(&steps)
+        {
+            if matches!(why, ShapeError::Locked { .. } | ShapeError::LaidFlat { .. }) {
+                stay.push(Shut { steps, why });
+            }
             continue;
         }
         let before = plane.packet_after(at);
@@ -277,7 +289,7 @@ fn openings(plane: &Plane, pairs: &[(usize, usize)]) -> Vec<Opening> {
         };
         found.push(Opening { steps, role });
     }
-    found
+    (found, stay)
 }
 
 #[cfg(test)]
@@ -308,29 +320,6 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_is_taken_out_and_turned_as_one() {
-        let (plane, insight) = dart();
-        let wings = insight.entries[4].steps.clone();
-        let shorter = without(plane.program(), wings.clone());
-        assert_eq!(shorter.steps.len(), 6);
-        assert!(shorter.shape.hinges.is_empty(), "the hinges of the wings go with them");
-
-        let other_way = turned(plane.program(), wings);
-        let directions: Vec<Direction> = other_way.steps[6..]
-            .iter()
-            .filter_map(|step| match step {
-                Step::Fold { direction, .. } => Some(*direction),
-                Step::Crease(_) => None,
-            })
-            .collect();
-        assert_eq!(directions, [Direction::Mountain, Direction::Valley]);
-        assert_eq!(other_way.shape.hinges.len(), 2, "turned folds keep their hinges");
-
-        let again = folded_on(&shorter, 5, &plane.program().steps[5..]);
-        assert_eq!(again.steps, plane.program().steps);
-    }
-
-    #[test]
     fn undo_goes_back_one_edit_and_a_drag_is_one_edit() {
         let (plane, _) = dart();
         let start = plane.program().clone();
@@ -343,18 +332,14 @@ mod tests {
         history.settle();
         let dragged = program.clone();
         history.record(&program);
-        program = without(&program, 6..8);
+        program.truncate_steps(6);
 
-        program = history.undo(&program, || None).expect("the deletion is undone");
+        program = history.undo(&program).expect("the deletion is undone");
         assert_eq!(program, dragged);
-        program = history.undo(&program, || None).expect("the whole drag is undone");
+        program = history.undo(&program).expect("the whole drag is undone");
         assert_eq!(program, start);
         assert!(!history.can_undo() && history.can_redo());
-        // A plane just opened has no edits: undo takes what the caller offers.
-        let offered = history.undo(&program, || Some(without(&start, 6..8))).expect("the offer");
-        assert_eq!(offered.steps.len(), 6);
-        program = history.redo(&offered).expect("back to the start");
-        assert_eq!(program, start);
+        assert_eq!(history.undo(&program), None, "a plane just opened has no edit to take back");
         program = history.redo(&program).expect("the drag again");
         assert_eq!(program, dragged);
     }

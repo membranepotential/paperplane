@@ -31,7 +31,7 @@ fn a_finger_folds_and_shapes_the_classic_dart_on_a_phone() {
 
     shape_the_dart(&mut player);
     let (mine, theirs) = (build(player.program()).expect("shapes"), build(&preset).expect("shapes"));
-    same_panels(&mine, &theirs, DVec3::X * frame_shift(&mine, &theirs).x, 4e-6).expect("the same plane");
+    same_panels(&mine, &theirs, frame_shift(&mine, &theirs), 4e-6).expect("the same plane");
 
     // Undo is in the top bar, and takes the bend pair away as one.
     let bar = player.app.core().layout().expect("a frame ran").top_bar;

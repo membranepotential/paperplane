@@ -1,12 +1,14 @@
 //! The Shape step: the sliders of the folds that open, the bends, and what
 //! the engine refuses.
 
-use paper_fold::{FoldProgram, Preset};
+use paper_fold::{FoldProgram, Preset, build};
+use paper_geom::DVec2;
 
 use super::Player;
+use super::folding::{H, HALF, W, fold_the_dart};
 use crate::fold_stage::gesture::Gesture;
 use crate::fold_stage::shaping::{angle_of, signed_angle};
-use crate::fold_stage::{Action, ShapeControl};
+use crate::fold_stage::{Action, ShapeControl, orient};
 use crate::plane::Origin;
 
 fn dart() -> Player {
@@ -154,4 +156,60 @@ fn a_bend_without_mirror_bends_one_side() {
     player.push("bend-commit");
     assert_eq!(player.program().shape.bends.len(), 1);
     assert!(player.app.shows_text("Not symmetric: bend 1 has no partner"), "{:?}", player.app.texts());
+}
+
+/// What is wrong with the way a hand-folded dart stands in its frame, if
+/// anything: the nose in front, the two halves of the sheet mirror images
+/// left and right, and with `wings_up` the wing tips above the keel.
+fn stands_wrong(program: &FoldProgram, wings_up: bool) -> Option<String> {
+    let plane = build(program).expect("the dart shapes");
+    let place = |x: f64, y: f64| orient::on_plane(plane.panels(), DVec2::new(x, y)).expect("on the sheet");
+    let nose = place(HALF, H - 0.001);
+    let front = plane.panels().iter().flat_map(|panel| panel.outline()).map(|corner| corner.x).fold(0.0, f64::max);
+    if front - nose.x > 0.002 {
+        return Some(format!("the point of the dart at {nose} is not in front, which is at {front}"));
+    }
+    // The engine turns each flap about one line at one height, and the two
+    // wings hang on the two sides of a keel some layers thick: an opened
+    // keel puts the wing tips up to a millimetre out of true.
+    let (left, right) = (place(0.001, 0.001), place(W - 0.001, 0.001));
+    let out_of_true = (left.x - right.x).abs().max((left.y - right.y).abs()).max((left.z + right.z).abs());
+    if out_of_true > 1.5e-3 {
+        return Some(format!("the wing tips at {left} and {right} are not mirror images"));
+    }
+    let keel = place(HALF + 0.0005, 0.001);
+    (wings_up && left.y < keel.y + 0.001).then(|| format!("the wing tip at {left} is not above the keel at {keel}"))
+}
+
+/// The nose and the upper side of a hand-folded dart do not depend on the
+/// order in which the player sets its angles: keel first or wings first,
+/// the plane stands the same way, and upright.
+#[test]
+fn a_hand_folded_dart_stands_upright_in_every_order_of_its_sliders() {
+    let shaped = |order: [(&str, f64); 2]| {
+        let mut player = Player::desktop(Origin::BlankSheet);
+        fold_the_dart(&mut player);
+        player.push("step-shape");
+        for (slider, degrees) in order {
+            player.slide(slider, degrees, WHOLE);
+        }
+        assert_eq!((angle_of(player.program(), 5), wings(player.program())), (90.0, (60.0, 60.0)));
+        player.program().clone()
+    };
+    let keel_first = shaped([("hinge-5", 90.0), ("hinge-6", 60.0)]);
+    let wings_first = shaped([("hinge-6", 60.0), ("hinge-5", 90.0)]);
+    assert_eq!(stands_wrong(&keel_first, true), None, "keel first");
+    assert_eq!(stands_wrong(&wings_first, true), None, "wings first");
+    assert_eq!(keel_first.shape.orientation, wings_first.shape.orientation);
+
+    // The finding of the review: the keel opened first left the dart on
+    // its side. Its wings, level until then, now hang down like a roof.
+    let mut player = Player::desktop(Origin::BlankSheet);
+    fold_the_dart(&mut player);
+    assert_eq!(wings(player.program()), (90.0, 90.0), "a plane just folded has its wings level");
+    player.push("step-shape");
+    assert_eq!(stands_wrong(player.program(), true), None, "as folded");
+    player.slide("hinge-5", 90.0, WHOLE);
+    assert_eq!(stands_wrong(player.program(), false), None, "the keel alone");
+    assert!(player.plane().flight_ready().is_ok());
 }

@@ -119,6 +119,7 @@ fn mirrored(line: &LineSpec, across: &Line2, symmetry: &Isometry2) -> LineSpec {
 ///
 /// The partner is not tried: [`fold_pair`] does that.
 pub fn partner(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<Step, NoPartner> {
+    crate::probe::count();
     let across = mirror.on_paper(packet.paper()).ok_or(NoPartner::NoMirrorLine)?;
     let symmetry = packet_symmetry(packet, &across)?;
     let preview = preview_step(packet, step).map_err(NoPartner::Refused)?;
@@ -148,6 +149,7 @@ pub fn partner(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<Step
 /// bends of `earlier`. The partner comes right after `bend`, and has the
 /// same angle.
 pub fn partner_bend(packet: &Packet, mirror: &MirrorLine, earlier: &[Bend], bend: &Bend) -> Result<Bend, NoPartner> {
+    crate::probe::count();
     let across = mirror.on_paper(packet.paper()).ok_or(NoPartner::NoMirrorLine)?;
     let symmetry = packet_symmetry(packet, &across)?;
     let mut facets = packet.facets().to_vec();
@@ -437,6 +439,7 @@ impl Symmetry {
 /// Crease steps leave guide lines only and are not judged, nor is the axis
 /// of the plane. Returns the reason if the program cannot be folded.
 pub fn symmetry(program: &FoldProgram) -> Result<Symmetry, FoldFailure> {
+    crate::probe::count();
     let mut packet = Packet::unfolded(program.paper)?;
     let across = program.mirror.on_paper(&program.paper);
     let mut creases: Vec<Option<Vec<CreasePiece>>> = Vec::with_capacity(program.steps.len());
