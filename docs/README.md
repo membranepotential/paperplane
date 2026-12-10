@@ -77,6 +77,10 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D35](rendering/README.md#d35-low-quality-is-the-same-look) | Low quality is the same look | [rendering/](rendering/README.md) |
 | [D36](flight/README.md#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-tip-keeps-its-promise) | The class reads the path, the verdict decides every tip, a speed tip keeps its promise | [flight/](flight/README.md) |
 | [D40](folding/README.md#d40-a-plane-that-does-not-fold-says-so-first) | A plane that does not fold says so first | [folding/](folding/README.md) |
+| [D46](flight/flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates) | The flexible plane is the rigid body plus a few shape coordinates | [flight/](flight/flexible-plane.md) |
+| [D47](flight/flexible-plane.md#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane) | The structure is a mesh of springs that is solved once per plane | [flight/](flight/flexible-plane.md) |
+| [D48](flight/flexible-plane.md#d48-the-air-sees-the-bent-plane-through-turned-strips-on-the-fixed-lattice) | The air sees the bent plane through turned strips on the fixed lattice | [flight/](flight/flexible-plane.md) |
+| [D49](flight/flexible-plane.md#d49-folded-up-is-a-state-that-the-bending-reaches) | Folded up is a state that the bending reaches | [flight/](flight/flexible-plane.md) |
 
 ## Topics
 
@@ -84,7 +88,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 |---|---|---|---|
 | [architecture/](architecture/README.md) | Stack, crates, data flow, conventions, tests, web | D1 to D4 | all |
 | [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9, D19, D27, D40 | `paper-geom`, `paper-fold` |
-| [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17 | `paper-flight`, `paper-cli` |
+| [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17, D20 to D26, D28 to D30, D36, D46 to D49 | `paper-flight`, `paper-cli` |
 | [rendering/](rendering/README.md) | Look, render passes, paper mesh and shader, cameras | D14, D15 | `paper-render`, `paper-app` |
 | [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18 | `paper-app` |
 

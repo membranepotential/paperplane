@@ -513,6 +513,8 @@ Assumptions: small deflections, elastic paper, no buckling. `E` and the 30° lim
 
 ### Step 2: flexible plane
 
+The design of this step is on its own page: [flexible-plane.md](flexible-plane.md) (D46 to D49, 2026-12-10). It keeps the mesh below but does not integrate it in flight: the mesh is solved once per plane for its bending patterns, and the flight carries at most 8 shape coordinates beside the rigid body. The paragraphs below are the plan as it stood before that design.
+
 The plane becomes a mesh of springs, the bar-and-hinge model that Origami Simulator uses for folding ([research](../research/03-folding.md#physical-fold-simulation)):
 
 - The panels are split into triangles. Corners are points with mass.
