@@ -161,7 +161,7 @@ What else follows from the rule:
 
 One known limit: a flap that turns during a fold is a stack of its own until it lies flat again. While it turns, it is exaggerated about its own anchor, and it meets the pile it folds onto exactly only at the end.
 
-**Stacking.** Finding the layers that overlap and the creases that continue each other is the slow part: for a plane of a thousand panels a noticeable fraction of a second. It depends only on the panels on the paper and where the panels of a stack lie relative to each other, which shaping keeps (it turns whole stacks about hinges). So the renderer keeps it (`Stacking` in `mesh.rs`) and reuses it while `Stacking::fits` the new geometry; then a new mesh takes a few milliseconds. A stack that forms only by shaping, when two separate parts come to lie on each other, is not noticed until the folds change.
+**Stacking.** Finding the layers that overlap and the creases that continue each other is the slow part: for a plane of a thousand panels a noticeable fraction of a second. It depends only on the panels on the paper and where the panels of a stack lie relative to each other, which shaping keeps (it turns whole stacks about hinges) and a plane that bends in flight keeps nearly (its loose layers move apart by a tenth of a millimetre at most). So the renderer keeps it (`Stacking` in `mesh/stacking.rs`) and reuses it while `Stacking::fits` the new geometry: while every corner of a layer lying on a panel stays within half the darkened band of where it lay, seen from that panel. Then the mesh follows, or a new one takes a few milliseconds. A stack that forms only by shaping, when two separate parts come to lie on each other, is not noticed until the folds change.
 
 ### Paper that moves
 

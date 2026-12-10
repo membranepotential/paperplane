@@ -29,6 +29,13 @@ impl PanelFrame {
         DVec2::new(d.dot(self.u), d.dot(self.v))
     }
 
+    /// A point anywhere in this frame: its place in the panel's plane, and
+    /// its height along the panel's normal.
+    pub(super) fn seen(&self, point: DVec3) -> DVec3 {
+        let d = point - self.origin;
+        DVec3::new(d.dot(self.u), d.dot(self.v), d.dot(self.u.cross(self.v)))
+    }
+
     /// A polygon on the paper of `panel`, the panel this frame belongs to,
     /// in the frame. Folding keeps lengths, so the map is a turn, perhaps
     /// mirrored, and a shift; three corners of the panel fix it.

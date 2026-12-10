@@ -48,13 +48,12 @@ pub(super) struct PanelStacking {
     pub(super) folds: Vec<ClosingFold>,
 }
 
-/// Where another panel of the stack lay: its first corner in this panel's
-/// 2D frame, and its height along this panel's normal.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Where another panel of the stack lay, seen from this panel: its corners
+/// in this panel's [`PanelFrame`], with their heights.
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct CoverRef {
     pub(super) panel: usize,
-    corner: DVec2,
-    height: f64,
+    corners: Vec<DVec3>,
 }
 
 impl Stacking {
@@ -88,7 +87,7 @@ impl Stacking {
                     kinds,
                     matches,
                     max_layers: 1 + covers.len() as u32,
-                    covers: covers.iter().map(|cover| cover.reference).collect(),
+                    covers: covers.iter().map(|cover| cover.reference.clone()).collect(),
                     folds,
                 }
             })
@@ -97,26 +96,33 @@ impl Stacking {
     }
 
     /// True if this stacking holds for `geometry`: the same panels on the
-    /// paper, the same exaggeration, and every panel of a stack still where
-    /// it lay relative to the others. A new stack that forms when two
-    /// separate parts come to lie on each other is not noticed; it only
-    /// misses the darkening and the layer count there.
+    /// paper, the same exaggeration, and every layer that lay on a panel
+    /// still lying there: each of its corners, seen from the panel, within
+    /// half the darkened band of where it lay. So a plane whose panels only
+    /// move keeps its stacking, also when the layers of a stack move a
+    /// little against each other, as those of a plane that bends in flight
+    /// do (by a tenth of a millimetre at most in the throws measured); its
+    /// darkening and layer counts are then off by less than half the band.
+    /// A flap that opens leaves the band within a degree or two, and the
+    /// stacking is worked out anew. A new stack that forms when two separate
+    /// parts come to lie on each other is not noticed; it only misses the
+    /// darkening and the layer count there.
     pub fn fits(&self, geometry: &PlaneGeometry, exaggeration: Exaggeration) -> bool {
-        // Rigid motions of whole stacks move these by rounding only.
-        const MOVED: f64 = 1e-9;
         let thickness = geometry.paper().thickness.metres();
         let panels = geometry.panels();
+        let moved = self.band / 2.0;
         self.band == Shown::new(thickness, exaggeration).band
             && self.panels.len() == panels.len()
             && self.panels.iter().zip(panels).all(|(stack, panel)| {
                 let frame = PanelFrame::new(panel);
                 stack.paper == panel.paper_points()
                     && stack.covers.iter().all(|cover| {
-                        let other = &panels[cover.panel];
-                        let height = panel.normal().dot(other.outline()[0] - panel.outline()[0]);
-                        (height - cover.height).abs() < MOVED
-                            && frame.flat(other.outline()[0]).distance(cover.corner) < MOVED
-                            && other.normal().dot(panel.normal()).abs() > 1.0 - MOVED
+                        let corners = panels[cover.panel].outline();
+                        corners.len() == cover.corners.len()
+                            && corners
+                                .iter()
+                                .zip(&cover.corners)
+                                .all(|(&now, &was)| frame.seen(now).distance(was) < moved)
                     })
             })
     }
@@ -288,7 +294,8 @@ pub(super) fn covers(panels: &[Panel], frame: &PanelFrame, index: usize, near: &
             if !overlap(&own, &flat) {
                 return None;
             }
-            let reference = CoverRef { panel: index, corner: flat[0], height };
+            let reference =
+                CoverRef { panel: index, corners: other.outline().iter().map(|&p| frame.seen(p)).collect() };
             let polygon = ConvexPolygon::new(flat).ok()?;
             Some(Cover { polygon, above: height > 0.0, reference })
         })
