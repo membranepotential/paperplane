@@ -9,7 +9,15 @@ use paper_geom::{ConvexPolygon, Line2, Split};
 use crate::crease_pattern::GuideLine;
 use crate::detail::{Fault, Layers, Moved, grazed_corner, numbering_line, onto_near_corners, require_wide_parts};
 use crate::joined::{components, joined_pairs, lies_on};
-use crate::{Facet, Flap, FlapChoice, FoldError, Location, Mark};
+use crate::{Facet, FlapChoice, FoldError, Location, Mark};
+
+/// A set of facets that can only move together in a fold.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Flap {
+    /// Positions in [`crate::Packet::facets`], bottom to top. A facet that the fold
+    /// line crosses belongs to the flap with its part on the left.
+    pub facets: Vec<usize>,
+}
 
 /// A facet after the cut, or one part of it.
 #[derive(Debug, Clone)]
@@ -140,7 +148,7 @@ fn try_cut_for(
 ///
 /// Only paper that the fold moves counts for the sliver rule: the line is
 /// moved onto the near corners of these facets, see [`onto_near_corners`],
-/// and must leave both parts of each of them [`FINEST_DETAIL`] wide. A layer
+/// and must leave both parts of each of them [`crate::detail::FINEST_DETAIL`] wide. A layer
 /// that stays where it is gets no crease, so the line may pass its corners
 /// as closely as it likes. A fold step passes the guide lines of its packet
 /// as `guides`, so that the rule holds for the faces of the crease pattern
@@ -170,25 +178,6 @@ pub(crate) fn cut_all(facets: &[Facet], guides: &[GuideLine], constructed: Line2
     try_cut_all(facets, guides, constructed).map_err(|error| {
         error.with_advice(facets, guides, &constructed, |line| try_cut_all(facets, guides, line).is_ok())
     })
-}
-
-/// A crease line must have paper on both sides, or it marks nothing.
-pub(crate) fn require_paper_on_both_sides(pieces: &[Piece]) -> Result<(), FoldError> {
-    if pieces.iter().any(|p| p.left) && pieces.iter().any(|p| !p.left) {
-        Ok(())
-    } else {
-        Err(FoldError::LineMissesPaper)
-    }
-}
-
-/// A fold must move some paper and leave some in place. A line with no
-/// paper on its left folds nothing, and moving all the paper would only turn
-/// the packet over.
-///
-/// Paper on the right of the line is not required: a flap that lies folded
-/// along the line can be folded back, although everything lies on the left.
-pub(crate) fn require_a_fold(pieces: &[Piece], moving: &BTreeSet<usize>) -> Result<(), FoldError> {
-    if moving.is_empty() || moving.len() == pieces.len() { Err(FoldError::LineMissesPaper) } else { Ok(()) }
 }
 
 /// Groups the pieces on the left of `line` into flaps: sets connected through

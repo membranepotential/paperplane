@@ -7,12 +7,13 @@
 
 use paper_geom::{Angle, ConvexPolygon, DVec2, Isometry2, Line2};
 
+use crate::construction::constructed_line;
 use crate::crease_pattern::GuideLine;
 use crate::cut::{Cut, cut, cut_for, flap_groups, settle};
 use crate::detail::{FINEST_DETAIL, numbering_line};
 use crate::joined::{Joined, joined_pairs};
 use crate::motion::{Motion, halves};
-use crate::packet::{StepRecord, constructed_line};
+use crate::packet::StepRecord;
 use crate::{
     Bend, Direction, Facet, FlapChoice, FoldError, FoldFailure, FoldProgram, LineSpec, Location, Mark, MirrorLine,
     Packet, PaperPoint, Step, fold, fold_step, preview_step,

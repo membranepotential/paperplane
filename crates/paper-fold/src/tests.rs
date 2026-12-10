@@ -230,7 +230,7 @@ fn a_partial_flap_would_tear() {
     assert!(!lies_on(&pieces[strip_left].facet, joint, &line));
 
     let parts = settle(packet.facets(), pieces, &[strip_left].into());
-    let result = crate::packet::move_parts(&packet, parts, &line, crate::motion::Motion::Fold(Direction::Valley));
+    let result = crate::step::move_parts(&packet, parts, &line, crate::motion::Motion::Fold(Direction::Valley));
     assert!(matches!(result, Err(FoldError::WouldTear { .. })));
 }
 

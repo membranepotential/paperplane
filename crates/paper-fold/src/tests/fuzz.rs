@@ -375,7 +375,7 @@ const HUNDREDTH_OF_A_MILLIMETRE: f64 = 1e-5;
 /// each of the two points another hundredth.
 fn check_fold_line(before: &Packet, after: &Packet, line: &LineSpec) -> Result<(), String> {
     let step = before.step_count();
-    let Ok(asked) = crate::packet::constructed_line(before, line) else {
+    let Ok(asked) = crate::construction::constructed_line(before, line) else {
         return Err("the fold has no line".to_string());
     };
     let corners = || before.facets().iter().flat_map(|facet| facet.packet_outline().vertices().to_vec());

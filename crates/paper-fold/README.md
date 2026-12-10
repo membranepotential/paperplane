@@ -23,7 +23,11 @@ Each stage returns a valid value or an error that says why not. No function pani
 | `paper` | `Paper`, `SheetSize` and the ranges a paper must lie in |
 | `program` | `FoldProgram`, `Step`, `ReverseWay`, `LineSpec`, `FlapChoice`, `Shape`, `Bend`, `Orientation`, and `FoldProgram::validate` |
 | `preset` | `Preset`, the planes that ship with the game, and `parse_program` |
-| `packet` | `Packet`, `Facet`, `fold_step`, `preview_step`, `fold`, `build`, `resolve_line`, `flaps`, `FoldError`, landmarks and the layers at a point |
+| `packet` | `Packet`, `Facet`: the folded paper and what a screen asks of it, landmarks, creases and the layers at a point |
+| `construction` | `resolve_line`, `ResolvedLine`: from a line construction to a line on the packet |
+| `step` | `fold_step`, `preview_step`, `fold`, `build`, `flaps`: one step and a whole program |
+| `rules` | The rules that refuse a step on the cut packet: tear, blocked, too thick, too many facets, no fold |
+| `error` | `FoldError`, `FoldFailure`, `BuildError` |
 | `place` | `Location`, `Mark`: where on the paper an answer points |
 | `mirror` | Mirrored folds: `partner`, `partner_bend`, `fold_pair`, `symmetry` |
 | `cut` | Cuts the facets along a fold line and groups them into flaps |

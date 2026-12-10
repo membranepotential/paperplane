@@ -21,11 +21,12 @@ use glam::{DAffine3, DQuat};
 use paper_geom::{Angle, ConvexPolygon, DVec2, DVec3, Isometry2, LENGTH_EPS, Line2, Side};
 
 use crate::collide::{EDGE_MARGIN_IN_THICKNESSES, Sheet, find_collision};
-use crate::cut::{Cut, Part, cut_for, require_a_fold, settle};
+use crate::construction::constructed_line;
+use crate::cut::{Cut, Part, cut_for, settle};
 use crate::joined::shared_edge;
 use crate::overlap::Bounds;
 use crate::packet::StepRecord;
-use crate::packet::{check_blocked, constructed_line, require_few_facets};
+use crate::rules::{check_blocked, require_a_fold, require_few_facets};
 use crate::stack::{Level, levels_of_parts};
 use crate::{
     Direction, Facet, FoldError, Location, Mark, Orientation, Packet, Panel, PanelError, PlaneGeometry, Shape, Up,
