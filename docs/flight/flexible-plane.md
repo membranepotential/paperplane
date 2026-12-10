@@ -6,14 +6,16 @@ This page is the design of step 2 of [D17](README.md#d17-structural-stiffness-in
 
 | Question | Answer | Where it comes from |
 |---|---|---|
-| Cost in flight | About 0.12 s of computing per second of flight for the classic dart on top of the stiff model, one thread, native | [Measured parts](#cost) |
-| Cost once per plane | About 0.5 s for the mesh and its bending patterns, at 578 points | Measured parts, [Cost](#cost) |
-| How much the classic dart bends in its glide | The wings turn up by 2.2° to 5.4°, the tips rise 1.4 to 3.6 mm | [Size of the effect](#size-of-the-effect-for-the-classic-dart) |
-| How much in a hard throw | 9° to 20° at 20 m/s, largest a tenth of a second after the release, then less | The same section |
-| What it changes | Hard throws climb less steeply. Planes roll out of a sideslip more strongly. The glide gets a little worse, not better | [What changes](#what-changes-in-the-flights-of-the-presets) |
+| Cost in flight | 0.035 to 0.046 s of computing per second of flight for the classic dart on top of the stiff model, one thread, native; 0.07 to 0.09 s in WebAssembly | [Cost](#cost), measured in the build |
+| Cost once per plane | 0.19 s for the mesh and its bending patterns of the classic dart, native; 0.65 to 0.75 s in WebAssembly | [Checks](#checks), measured in the build |
+| How much the classic dart bends in its glide | The parts turn by up to 5.3° (layers loose) or 5.0° (glued) against their fold lines | [Size of the effect](#size-of-the-effect-for-the-classic-dart), mesh of the build |
+| How much in a hard throw | At 20 m/s the wings turn by 55° for a moment with 8 modes, 24° with the first mode alone. At 30 m/s the dart folds up | [Hard throws, flown](#size-of-the-effect-for-the-classic-dart), flights of the build |
+| What it changes | Hard throws climb less steeply and fly further. Seven of the 48 corpus throws of the presets fold up. The prototype's other claims (roll out of a sideslip, a worse glide) were not measured in the build | [What changes](#what-changes-in-the-flights-of-the-presets) |
 | What it does not explain | The gap between the glide ratios of the model (2.5 to 4.2) and of real planes (about 5) | [What bending cannot explain](#what-bending-cannot-explain) |
 
-The two numbers in each range are the two bounds for stacked layers: layers that slip on each other (soft) and layers glued into one (stiff). Which one is closer to a real plane is an [open decision](#open-decisions).
+The prototype gave two numbers for each range, the two bounds for stacked layers: layers that slip on each other (soft) and layers glued into one (stiff). In the build the two bounds lie close together: the glued dart turns its parts by 5.0° in the glide against 5.3° loose, and swings at 12.9 Hz against 12.5 Hz. The prototype's glued numbers (16.7 Hz, 2.2°) came from an error in its ties between the layers. Which bound is closer to a real plane is an [open decision](#open-decisions) that matters less than this page first said.
+
+**State of this page.** The sections "What was measured" and "What changes" were written from throwaway prototypes before the build. Where the build (W1 to W3) measured a number again, the page gives the build's number and says so; the prototype's number is kept only where the build has none, and is marked as the prototype's.
 
 Decisions on this page:
 
@@ -60,39 +62,44 @@ Related:
 - Springback. The stiff shape is the rest shape: the shaping sliders describe the plane as it lies free on the table, as [crease springs](../folding/README.md#crease-springs) already says. A fold that slowly opens after the release is not modelled.
 - Flutter of a free edge at high speed. The modes above 250 Hz are dropped, and the air model has no unsteady part that could feed a flutter.
 - Large bending inside one panel. The display moves every panel as a flat piece.
+- A crease that runs across a strip of the flight model, such as a trailing edge bent up: the air sees the strip turn as one piece (D48, as built).
 - The change of the moments of inertia by bending. The modes do not move the centre of mass, and the moments of inertia change with the square of the bending only.
 
 **What the player sees and feels:**
 
-- In a hard throw the wings rise by 10° to 20° for a moment and come back as the plane slows. The plane climbs less steeply than the stiff plane and does not hit the ceiling as early.
-- In a gentle throw nothing visible happens: the wings stand 2° to 5° higher than shaped.
+- In a hard throw the wings rise for a moment and come back as the plane slows: by 14° at 10 m/s and 30° at 15 m/s for the classic dart in the build. The plane climbs less steeply than the stiff plane.
+- In a gentle throw little is visible: at 5 m/s the parts of the dart turn by 5° to 7°.
 - Planes that roll off after a crooked release do so more slowly, some of them ([measured for two presets](#released-crooked)).
 - A plane with soft wings, thrown too hard, folds its wings up and falls. The HUD can say how far the wings are bent.
 
 ## What was measured
 
-All numbers in this section come from prototypes outside the repository, built on commit 0745510 of the flight model: a mesh model with dense linear algebra, an XPBD solver, and flights of the real flight model with one added coordinate. One thread, native, release build.
+The numbers in this section come from prototypes outside the repository, built on commit 0745510 of the flight model: a mesh model with dense linear algebra, an XPBD solver, and flights of the real flight model with one added coordinate. One thread, native, release build. Numbers marked "build" were measured again on the built model (W1 to W3, December 2026).
 
 ### Time scales
 
 ![Periods of the motions of the classic dart, from 1 µs to 3 s](figures/flexible/time-scales.svg)
 
-The bending of the classic dart is slow. Its lowest mode swings at 12.3 Hz with loose layers and 16.7 Hz with glued layers. The first 14 modes lie below 91 Hz. The physics step of 0.5 ms resolves the fastest of them with 22 steps per swing.
+The figure is the prototype's (first mode at 12.3 Hz loose, 16.7 Hz glued); it was not redrawn. The build has 12.5 and 12.9 Hz.
 
-| Preset (mesh edge 14 mm, dart 12 mm) | Points | First mode, loose | First mode, glued | Share of the creases in the energy of the first mode, loose |
+The bending of the classic dart is slow. Its lowest mode swings at 12.5 Hz with loose layers and 12.9 Hz with glued layers (build). The 8 modes kept lie below 56 Hz (build). The physics step of 0.5 ms resolves the fastest of them with 36 steps per swing.
+
+| Preset (mesh edge 12 mm, build) | First mode, loose | First mode, glued | Prototype, loose | Prototype, glued |
 |---|---|---|---|---|
-| `classic_dart` | 578 | 12.3 Hz | 16.7 Hz | 0.60 |
-| `the_champ` | 414 | 6.3 Hz | 7.8 Hz | 0.57 |
-| `suzanne` | 430 | 14.0 Hz | 16.3 Hz | 0.29 |
-| `nakamura_lock` | 425 | 11.3 Hz | 13.6 Hz | 0.63 |
-| `heavy_nosed` | 397 | 10.2 Hz | 10.9 Hz | 0.62 |
-| `the_stable` | 375 | 10.7 Hz | 13.9 Hz | 0.74 |
-| `the_basic` | 382 | 7.8 Hz | 8.3 Hz | 0.16 |
-| `front_four` | 352 | 4.9 Hz | 6.0 Hz | 0.84 |
+| `classic_dart` | 12.5 Hz | 12.9 Hz | 12.3 Hz | 16.7 Hz |
+| `the_champ` | 6.7 Hz | 7.1 Hz | 6.3 Hz | 7.8 Hz |
+| `suzanne` | 16.7 Hz | 17.1 Hz | 14.0 Hz | 16.3 Hz |
+| `nakamura_lock` | 12.0 Hz | 12.2 Hz | 11.3 Hz | 13.6 Hz |
+| `heavy_nosed` | 10.9 Hz | 11.0 Hz | 10.2 Hz | 10.9 Hz |
+| `the_stable` | 11.8 Hz | 11.9 Hz | 10.7 Hz | 13.9 Hz |
+| `the_basic` | 7.5 Hz | 8.6 Hz | 7.8 Hz | 8.3 Hz |
+| `front_four` | 5.1 Hz | 5.1 Hz | 4.9 Hz | 6.0 Hz |
+
+The prototype's glued column is wrong: its ties between the layers had an error. The prototype also gave the points of each mesh and the share of the creases in the energy of the first mode (0.60 for the dart); the build did not measure them again.
 
 What makes a full mesh hard is not this bending. It is the stretching of the paper: a point of 8.6 mg on a bar of stiffness 4·10⁵ N/m swings at about 34 kHz. An explicit integrator must resolve that and needs steps of 1 to 10 µs (our estimate from the rule of Origami Simulator, `dt < 1/(2π·ω_max)`, [Ghassaei et al. 2018](https://erikdemaine.org/papers/OrigamiSimulator_Origami7/paper.pdf)). That is 50 to 500 times below the physics step. The stretching itself is of no interest: paper does not stretch visibly under flight loads.
 
-The air damps the bending strongly. A wing that moves up meets the air at a smaller angle and loses lift. For the first mode of the dart this gives a damping ratio of about 0.067 per m/s of flight speed (our estimate from the strip forces, not from the lattice). A damping ratio of 1 means the swing dies without one full oscillation. So from about 15 m/s the wings do not swing at all, they creep to their new place within 10 to 30 ms. In the glide at 7 m/s they swing once or twice. The shape therefore neither follows the load instantly nor rings for long: the model needs the dynamics of the shape, with the air damping in it.
+The air damps the bending strongly. A wing that moves up meets the air at a smaller angle and loses lift. For the first mode of the dart this gives a damping ratio of about 0.067 per m/s of flight speed (the prototype's estimate from the strip forces, not from the lattice). In the build, at 15 m/s with the nose 5° above the path, the air damps the first mode by `∂Q/∂q̇` = −0.020 N·s/m against 0.0014 N·s/m of the paper's own damping, so about 14 times as much. A damping ratio of 1 means the swing dies without one full oscillation. So from about 15 m/s the wings do not swing at all, they creep to their new place within 10 to 30 ms. In the glide at 7 m/s they swing once or twice. The shape therefore neither follows the load instantly nor rings for long: the model needs the dynamics of the shape, with the air damping in it.
 
 ### Three methods on the same mesh
 
@@ -110,6 +117,8 @@ The mesh of the classic dart has 578 points, 1068 triangles, 1645 edges and 1559
 The creased strip is the test that decides against XPBD. It is a strip of 100 mm with a crease along its length and two walls of 25 mm, standing at 15° from the vertical: a keel. The crease makes it 75 000 times stiffer than the same paper lying flat (beam formula: 0.50 µm of sag under its weight against 37.7 mm). XPBD reaches that stiffness only when its corrections have run through the mesh many times. With too few passes it leaves the strip soft, which the authors call artificial compliance ([XPBD paper](https://matthias-research.github.io/pages/publications/XPBD.pdf)). A paper plane is stiff because of exactly such creases.
 
 ![Computing time per second of flight for the methods](figures/flexible/cost.svg)
+
+The figure shows the prototype's estimate for the shape coordinates (0.12 s). The build measures 0.035 to 0.046 s natively ([Cost](#cost)); the figure was not redrawn.
 
 The linear mesh model, which the shape coordinates use, passes the same tests:
 
@@ -132,15 +141,18 @@ The stiff dart balances at 5.02°, glides at 6.95 m/s and has a glide ratio of 2
 
 | State | Load | Wings turn up, loose | Wings turn up, glued |
 |---|---|---|---|
-| Glide, 6.95 m/s | 1.0 | 5.4° (tip rises 3.6 mm) | 2.2° (tip rises 1.4 mm) |
+| Glide, build: largest part turn | 1.0 | 5.27° | 5.02° |
+| Glide, prototype | 1.0 | 5.4° (tip rises 3.6 mm) | 2.2° (tip rises 1.4 mm), wrong |
 | 10 m/s, nose 5° above the path | 2.0 | 11° | 4.5° |
 | 15 m/s, nose 5° above the path | 4.6 | 25° | 10° |
 | 20 m/s, nose 5° above the path | 8.1 | 45° | 18° |
 | 20 m/s, nose 2° above the path | 2.5 | 5.8° | 2.1° |
 
-These are linear answers. They do not count that a wing which turned up carries less load. With that relief the angles of the hard throws are about half as large, see the flights below.
+These are linear answers. They do not count that a wing which turned up carries less load. The rows below the glide are the prototype's; their glued column has the same error as the glide row.
 
 In the glide the bending has three parts:
+
+The three parts below are the prototype's; the build did not split the bending again, and the glued column is wrong.
 
 | Part | Size, loose | Size, glued | What it does to the air forces |
 |---|---|---|---|
@@ -150,7 +162,7 @@ In the glide the bending has three parts:
 
 Where the wing turn comes from: with the keel and the fold lines held, the wings turn by 1.1° only. With the whole plane free they turn by 5.4°. Four fifths of the turn come from the walls of the keel and the folds below the wings giving way, not from the wing or its own fold line. Among the creases, the two wing folds open by 3.5° on average and the folds at 88° by 1.9°.
 
-**Compared with step 1.** The stiffness check of step 1 treats each wing as a beam that hangs from its fold line. For the glide of the dart it reports a turn of 2.44° (1.38° of it in the crease) and a sag of 2.14 mm. The mesh gives 1.0 mm with the keel held and 1.4 to 3.6 mm with the plane free. On the plain flap of the table above the two agree within 15 %. On the dart they differ by a factor of two in both directions. Step 1 cannot see the keel give way, which explains the free case. Why the mesh with a held keel is stiffer than step 1 is not explained.
+**Compared with step 1.** The stiffness check of step 1 treats each wing as a beam that hangs from its fold line. For the glide of the dart it reports a turn of 2.44° (1.38° of it in the crease) and a sag of 2.14 mm. The prototype's mesh gave 1.0 mm with the keel held and 1.4 to 3.6 mm with the plane free. On the plain flap of the table above the two agree within 15 % (build: 8.1 % on a free flap). Step 1 cannot see the keel give way, which explains the free case. Why the mesh with a held keel was stiffer than step 1 was found in W1: the hinge lines of layers that lie 0.05 mm apart were held exactly, and held lines so close together lock each other.
 
 **What the wing turn changes in the air forces.** The flight model itself was asked, by reshaping the dart with other wing angles:
 
@@ -168,20 +180,22 @@ Between 14° and 16° the lift of the flight model jumps by 10 %. That is a thre
 
 **What the two smaller parts change.** A lengthwise bend of the wings by 1° (rear half trailing edge down) raises the lift at the stiff glide by 11 % and moves the balance from 5.02° to 3.92°: the dart then glides at 7.74 m/s with a glide ratio of 2.20. A trailing edge bent up by 5.4° instead of 6° gives 4.68°, 7.21 m/s and 2.40. The trim reacts more to half a degree of lengthwise bend than to 5° of wing turn.
 
-**Hard throws, flown.** The flight model flew the dart from 1.8 m, 10° upward, with one added coordinate: the wing angle. It follows the load with the frequency (10.5 Hz in air) and the damping of the first mode, and the air forces come from a table of flight models reshaped in steps of 5°. The two columns use 5.5° and 2.25° of wing turn per unit of load, the values of the mesh.
+**Hard throws, flown.** The prototype flew the dart from 1.8 m, 10° upward, with one added coordinate: the wing angle. It followed the load with the frequency (10.5 Hz in air) and the damping of the first mode, and the air forces came from a table of flight models reshaped in steps of 5°, with 5.5° (loose) of wing turn per unit of load. The build flew the same throws with the first mode alone and with all 8 modes, loose layers (`one_mode_turns_the_wings_as_the_one_coordinate_flights_did` in `src/flex/run.rs`). Wing: the larger turn of the two wings against their fold lines.
 
 ![A throw at 20 m/s: the path of the stiff and of the flexible dart, and the wing angle over time](figures/flexible/hard-throw.svg)
 
-| Throw speed, nose 5° above the path | Largest load | Stiff: distance, top | Glued: distance, largest wing turn | Loose: distance, largest wing turn |
-|---|---|---|---|---|
-| 7 m/s | 1.0 | 8.3 m, 2.1 m | 8.3 m, 2.6° | 8.2 m, 6.2° |
-| 10 m/s | 2.0 | 12.4 m, 3.3 m | 12.4 m, 3.6° | 12.3 m, 8.7° |
-| 15 m/s | 4.4 | 15.0 m, 6.4 m | 15.0 m, 5.9° | 15.5 m, 13.3° |
-| 20 m/s | 7.9 | 13.5 m, 9.7 m | 13.4 m, 9.4° | 16.0 m, 19.5° |
-| 25 m/s | 12.3 | 18.1 m, 12.6 m | 19.4 m, 12.8° | 13.7 m, 27.1° |
-| 30 m/s | 17.7 | hits the ceiling after 6.6 m | hits the ceiling after 7.6 m | 21.9 m, 35.1° |
+The figure shows the prototype's flight with one coordinate; it was not redrawn.
 
-These flights have the wing turn only, not the lengthwise bend.
+| Throw speed, nose 5° above the path | Stiff: distance, top (build) | Prototype, loose: distance, wing | Build, first mode: distance, top, wing | Build, 8 modes: distance, top, wing |
+|---|---|---|---|---|
+| 7 m/s | 8.3 m, 2.1 m | 8.2 m, 6.2° | 8.3 m, 2.2 m, 7.1° | 8.1 m, 2.1 m, 7.8° |
+| 10 m/s | 12.4 m, 3.3 m | 12.3 m, 8.7° | 12.0 m, 3.5 m, 10.8° | 12.7 m, 3.0 m, 13.9° |
+| 15 m/s | 15.0 m, 6.4 m | 15.5 m, 13.3° | 12.8 m, 6.8 m, 17.5° | 17.9 m, 5.5 m, 30.4° |
+| 20 m/s | 13.4 m, 9.7 m | 16.0 m, 19.5° | 9.9 m, 9.8 m, 24.3° | 21.9 m, 7.1 m, 55.2° |
+| 25 m/s | 18.0 m, 12.6 m | 13.7 m, 27.1° | 3.1 m, 11.4 m, 30.6° | 27.8 m, 5.3 m, 88.6° |
+| 30 m/s | hits the ceiling after 6.6 m | 21.9 m, 35.1° | −1.7 m, 11.0 m, 36.1° | folds up after 1.5 m |
+
+The first mode alone turns the wings by 3 % to 32 % more than the prototype, and the stiff column agrees with the prototype's within 0.1 m. The distances with the first mode do not agree above 10 m/s: the build's dart loops back (negative distance at 30 m/s) where the prototype's flew further. A likely cause, not checked: the first mode of the mesh also turns the trailing edges that are bent up, by about 0.4 times the wing turn, and they move the trim; the prototype's coordinate turned the wings only. With 8 modes the wings turn about twice as far as with one, the plane climbs less high and flies further; at 25 m/s a wing passes the fold limit for less than `FOLD_TIME`, at 30 m/s for longer.
 
 ### Released crooked
 
@@ -196,7 +210,7 @@ Two of the three presets that roll off ([D24 and the table of the presets](READM
 | | 3° (mesh, glued) | 20° | lands before | 53° |
 | | 7° (mesh, loose) | 49° | lands before | 55° |
 
-Wings that turn up calm `heavy_nosed` and do nothing for `the_stable`. For `heavy_nosed` the reshaped models show why: 8° of wing turn make its yaw torque per sideslip change sign, from −0.68 to +0.04 mN·m per radian, so the nose starts to turn into the wind. For `the_stable` it goes from −2.53 to −1.92 mN·m per radian only. `the_basic` was not flown.
+These are the prototype's flights; the rows "mesh, glued" used its wrong glued value, and the build did not fly these releases again (its corpus throws off by 3° are in [Measured in the build](#measured-in-the-build)). Wings that turn up calm `heavy_nosed` and do nothing for `the_stable`. For `heavy_nosed` the reshaped models show why: 8° of wing turn make its yaw torque per sideslip change sign, from −0.68 to +0.04 mN·m per radian, so the nose starts to turn into the wind. For `the_stable` it goes from −2.53 to −1.92 mN·m per radian only. `the_basic` was not flown.
 
 ### Cost
 
@@ -209,7 +223,17 @@ Wings that turn up calm `heavy_nosed` and do nothing for `the_stable`. For `heav
 | Factor of the stiffness matrix as a band matrix | Once per plane | 138 ms | 1734 unknowns, half width 230 |
 | One solve with it | About 120 times per plane | 2.37 ms | The same |
 
-The first two rows were measured on synthetic arithmetic of the right size, not in the flight model. The cost in WebAssembly was not measured. The budget of the build is twice the native time ([Checks](#checks)).
+The first two rows were measured on synthetic arithmetic of the right size, not in the flight model. The budget of the build is twice the native time ([Checks](#checks)).
+
+**Measured in the build (W3)**, classic dart, loose, 8 coordinates, one thread, release build, throws at 5 to 20 m/s, 10° upward:
+
+| What | Native | WebAssembly |
+|---|---|---|
+| Stiff flight, per second of flight | 0.029 to 0.032 s | 0.077 to 0.085 s |
+| Flexible flight, on top of the stiff one, per second of flight | 0.035 to 0.046 s | 0.074 to 0.090 s |
+| `FlexModel::new` | See [Checks](#checks) | 0.65 to 0.75 s |
+
+The WebAssembly numbers come from the module built for `wasm32-unknown-unknown` and run in Node 26 (V8, the engine of Chrome), not in a browser tab; two runs, the first run's flexible flight at 5 m/s cost 0.16 s once. The renewal of the air load, one solve per piece of a lattice every 4th step, and the turned strips at every stage are not timed apart. The kept factors of the lattice matrices take memory: see [Checks](#checks).
 
 ## D46: The flexible plane is the rigid body plus a few shape coordinates
 
@@ -259,7 +283,7 @@ The added mass of the modes uses the strip formula of the stiff plane:
 
 $$a_{kl} = \sum_{s} \frac{\pi}{4}\,\rho\,c_s^2\,w_s\,(n_s\cdot\varphi_{sk})(n_s\cdot\varphi_{sl})$$
 
-In words: every strip `s` with chord `c`, width `w` and normal `n` carries its air along as far as the mode moves it along its normal. `φ_sk` is the displacement of the strip in mode `k`. For the first mode of the dart this air is 37 % of the mode's own mass and lowers the frequency from 12.3 to 10.5 Hz.
+In words: every strip `s` with chord `c`, width `w` and normal `n` carries its air along as far as the mode moves it along its normal. `φ_sk` is the displacement of the strip in mode `k`. As built, the strips of the lattice for air from the nose are used, each by its share, and the turn of the strip about its span adds `π/128 ρ c⁴ w (ψ_sk·s)(ψ_sl·s)`, the second term of the strip formula. For the first mode of the dart (loose) this air is 66 % of the mode's own mass and lowers the frequency from 12.5 to 9.7 Hz (W3; the prototype had 37 % and 12.3 to 10.5 Hz).
 
 **What is neglected.** The turning of the plane acts on the shape (a spinning plane stretches outward) and the shape changes the moments of inertia. Both are second order: at 10 rad/s of spin against 77 rad/s of the lowest mode the first is 2 %. The added mass that couples the rigid motion to the modes is left out too.
 
@@ -283,7 +307,7 @@ In words: every strip `s` with chord `c`, width `w` and normal `n` carries its a
    1. Turn the normal and the upstream direction of every strip by the rotation that the shape coordinates give it, and add the speed of the strip from the rates of the shape coordinates to its air speed.
    2. Work out the attached load of each strip as today, add the stored change of step 1, work out the separated load with the turned strip, and blend the two as today.
    3. Sum the strip loads to the force and torque on the body, as today, and to the push `Q_k` on each shape coordinate.
-   4. Solve the rigid body for its acceleration as today, and the shape coordinates for theirs with the constant matrix `m_k δ_kl + a_kl`, which is factored once per plane.
+   4. Solve the rigid body for its acceleration as today, and the shape coordinates for theirs with the constant matrix `m_k δ_kl + a_kl`, which is inverted once per flight (it depends on the density of the air).
 3. Combine the four stages as today. The energy guard counts the energy of the shape as well.
 4. Test for folding up ([D49](#d49-folded-up-is-a-state-that-the-bending-reaches)).
 
@@ -388,14 +412,16 @@ In words: the force `F_s` of each strip pushes along the displacement of the mod
 
 **Why this holds for large wing turns.** A wing that turns up loses lift with the square of the angle, which a first-order coupling would miss. The exact rotation of the normals keeps it. Checked on the dart: the fixed lattice with all wing normals turned, against the plane reshaped with that wing angle.
 
-| Wing turn | Lift, reshaped | Lift, turned normals | Balance, reshaped | Balance, turned normals | Roll per sideslip, reshaped | Turned normals |
-|---|---|---|---|---|---|---|
-| 5° | 0.964 | 0.968 | 5.08° | 5.12° | 1.15 mN·m | 1.34 mN·m |
-| 10° | 0.913 | 0.919 | 5.17° | 5.28° | 1.70 mN·m | 2.04 mN·m |
-| 14° | 0.863 | 0.869 | 5.28° | 5.48° | 2.02 mN·m | 2.43 mN·m |
-| 30° | 0.587 | 0.610 | 5.27° | 7.17° | 1.48 mN·m | 2.25 mN·m |
+| Wing turn | Lift, reshaped | Lift, turned normals | Roll per sideslip, reshaped | Turned normals |
+|---|---|---|---|---|
+| 2° | 0.987 | 0.994 | 0.75 mN·m | 0.83 mN·m |
+| 5° | 0.964 | 0.977 | 1.14 mN·m | 1.35 mN·m |
+| 10° | 0.913 | 0.930 | 1.69 mN·m | 2.05 mN·m |
+| 14° | 0.834 | 0.878 | 1.73 mN·m | 2.44 mN·m |
+| 20° | 0.718 | 0.778 | 1.51 mN·m | 2.72 mN·m |
+| 30° | 0.587 | 0.577 | 1.47 mN·m | 2.22 mN·m |
 
-The lift agrees within 0.7 % up to 14° and within 4 % at 30°. The roll torque per sideslip is 17 % to 20 % too large up to 14°, because the wings stay where they were and only their direction turns. The balance drifts apart beyond 14°.
+Measured in the build (W2, `turned_normals_lift_as_the_reshaped_wings_do` in `aero.rs`), at the trim of the stiff dart, 5.02° and 6.95 m/s; lift as a share of the level wings; roll torque per radian of sideslip, in the sign of the table above. The lift agrees within 2 % up to 10° (the row of [Checks](#checks)), 5 % at 14°, 8 % at 20° and 2 % at 30°. The reshaped dart crosses the threshold of the flight model between 10° and 14° ([Findings in the flight model](#findings-in-the-flight-model)) in this build, not between 14° and 16° as in the prototype, which makes the 14° and 20° rows differ more. The roll torque per sideslip is 13 % to 21 % too large up to 10°, because the wings stay where they were and only their direction turns. The prototype's table had 0.968, 0.919, 0.869 and 0.610 for the lift with turned normals; it turned the pieces `l` of the vortices with the paper, which gives 0.940 at 10° in the build. The build keeps `l` where it was, as the formula above says. The balance with turned normals was not measured in the build.
 
 **Rejected.**
 
@@ -406,6 +432,16 @@ The lift agrees within 0.7 % up to 14° and within 4 % at 30°. The roll torque 
 | First-order change of the strip loads per mode | Misses the loss of lift with the square of the wing turn, which is what limits the bending in a hard throw |
 | Solve the lattice at every stage | 0.32 s per second of flight for the dart, 0.87 s for `front_four`, four times the chosen cost |
 
+**As built (W3).** Every strip turns and moves with the rigid motion that fits the mesh under it best, and the vortices of the strip turn and move with it, as decided. A strip runs along the chord, so a crease that crosses it, such as the trailing edge of the dart that is bent up by 6°, is not seen by the air: the tab turns the whole strip by a part of its turn. Two finer couplings were tried on the classic dart and dropped:
+
+| Each vortex moves with | Push of the glide load on the first mode, against the mesh | Throw at 15 m/s with 8 modes |
+|---|---|---|
+| The strip (built) | 0.89 | Lands after 17.9 m; the air damps every mode |
+| A motion fitted to the paper under the vortex, a quarter of the chord | Not measured | The mode at 42 Hz diverges, a part turns by 140° |
+| The panel under the vortex | 1.00 | The air damps the mode at 42 Hz negatively, by twice the paper's own damping; a part turns by 78° |
+
+The mesh column spreads the surface loads of the flight model over the mesh as step 1 does (linear pressure per surface); it is a reference, not the truth. The cause of the negative damping with the panel motion is not known. A quasi-steady lattice has no lag of the wake, so it may pump energy into a twisting mode, which an unsteady model would not, but this was not checked.
+
 No source was found that describes this coupling for a vortex lattice with stored load forms. The form above is our own derivation from the boundary condition, **unverified** against literature. Tools that couple a lattice to a structure exist ([ASWING](https://web.mit.edu/drela/Public/web/aswing/), [SHARPy](https://ic-sharpy.readthedocs.io/en/main/index.html), [OpenAeroStruct](https://mdolab-openaerostruct.readthedocs-hosted.com/en/latest/)); their pages do not state the coupling in a form we could compare.
 
 ## D49: Folded up is a state that the bending reaches
@@ -413,6 +449,8 @@ No source was found that describes this coupling for a vortex lattice with store
 Decided: a flexible flight ends as `Ending::FoldedUp` when a part of the plane has turned further than the fold limit against the paper on the other side of its fold line, for longer than `FOLD_TIME` (0.04 s). The parts are those of the stiffness check (`Structure::parts`). Their turn comes from the shape coordinates. The quasi-static check of D21 is not run on a flexible flight.
 
 For the flexible plane the fold limit is 45° (`flex::FOLD_LIMIT`). In D21 the limit of 30° marks where the beam formulas of step 1 stop to hold. Here the wing turn is modelled with its relief: the loose dart reaches 19.5° at 20 m/s and 35° at 30 m/s and comes back. Beyond 45° the linear structure and the fixed lattice are both far from true (the balance of the dart is off by 2° at 30° already), so the flight ends there, as D21 ends it, without simulating the crumpled paper.
+
+**As built (W3).** The flights of the build bend more than the prototype's one coordinate did, and the limit is reached in ordinary throws. With 8 modes the loose dart thrown at 30 m/s folds up 0.053 s after the release, and at 20 m/s a part turns by 55° for less than `FOLD_TIME` and the dart lands. Of the corpus throws (5, 10 and 15 m/s, 10° upward, clean and 3° off), the flexible presets fold up in seven: `nakamura_lock` and `the_stable` at 15 m/s, clean and off, and `the_basic` at 10 m/s off and at 15 m/s clean and off. Thrown clean at 20 m/s, `heavy_nosed`, `nakamura_lock`, `the_stable` and `the_basic` fold up ([the table of the presets](#measured-in-the-build)). All but one within 0.05 to 0.11 s of the release (`the_basic` at 10 m/s off: 0.34 s): a part that reaches the limit does so while the release load is largest. The turns at which these flights end (110° to 170°) are far outside the linear model; they say only that the limit was passed. Whether 45° is the right limit, and whether the release in the stiff shape (D46) is too hard a start, is open.
 
 `Structure` and its report stay. They answer a different question in the workshop: which part is the soft one, and from which speed.
 
@@ -436,11 +474,12 @@ impl FlexModel {
     /// 0 to `MAX_SHAPE_COORDINATES`. Zero: the plane is stiff and flies as `Simulation::new` flies it.
     pub fn coordinates(&self) -> usize;
     /// Frequency of each mode in still air, Hz, ascending, all below `MODE_CAP`.
-    pub fn frequencies(&self) -> &[f64];
+    pub fn frequencies(&self) -> Vec<f64>;
     /// The shape with no bending.
     pub fn at_rest(&self) -> Shape;
-    /// The plane bent by `shape`, body frame of the stiff plane: the same panels in the
-    /// same order, each moved as a flat piece. Every panel keeps the invariants of `Panel`.
+    /// The plane bent by `shape`, in the plane frame of the stiff plane (the frame of the
+    /// `PlaneGeometry` it was built from): the same panels in the same order, each moved
+    /// as a flat piece. Every panel keeps the invariants of `Panel`.
     pub fn bent(&self, shape: &Shape) -> PlaneGeometry;
     /// How far each part of `structure().parts()` has turned against the paper
     /// across its fold line: a rotation vector, radians, body frame.
@@ -465,6 +504,9 @@ pub enum FlexError {
     Mesh { panel: usize },
     /// The mass or the centre of mass of the mesh differs from the flight model's.
     MassMismatch,
+    /// The mesh can move in some way other than as a whole without storing
+    /// energy, at mesh point `point`: a mechanism, which has no modes.
+    Mechanism { point: usize },
 }
 
 pub const MAX_SHAPE_COORDINATES: usize = 8;
@@ -482,15 +524,19 @@ pub const FLEX_AIR_EVERY: u32 = 4;
 impl Simulation {
     /// A flight of a plane that bends. With `flex.coordinates() == 0` it is the flight of `Simulation::new`.
     pub fn flexible(flex: Arc<FlexModel>, throw: ThrowParams, environment: Environment, aero: AeroParams)
-        -> Result<Simulation, ModelError>;
+        -> Result<Simulation, SimulationError>;
     /// The bending now. `None` for a stiff flight.
     pub fn shape(&self) -> Option<&Shape>;
     /// Advances one step. A flexible flight can end by folding up.
     pub fn advance(&mut self) -> Option<Ending>;
+    /// How the flight ended; `None` while the plane is in the air.
+    pub fn ending(&self) -> Option<Ending>;
 }
 ```
 
-`Simulation::step` keeps returning `Option<Landing>` for stiff flights. `StiffnessParams::fold_limit` keeps its meaning for the stiffness check: where the beam formulas stop to hold. The flexible flight has its own constant, `flex::FOLD_LIMIT`.
+As built (W1 to W3), three things differ from the contract planned here: `frequencies` returns a `Vec`, `bent` works in the plane frame (the frame of the `PlaneGeometry`, which the renderer takes), and `FlexError` has a third case, `Mechanism`. `Simulation::flexible` fails as `Simulation::new` fails, with a `SimulationError`: the flight model inside the `FlexModel` is built already, so a `ModelError` cannot happen there. `ending` is new.
+
+`Simulation::step` keeps returning `Option<Landing>`, for flexible flights as well; a flexible flight that folded up returns `None` from then on. `StiffnessParams::fold_limit` keeps its meaning for the stiffness check: where the beam formulas stop to hold. The flexible flight has its own constant, `flex::FOLD_LIMIT`.
 
 Invariants:
 
@@ -504,29 +550,31 @@ Invariants:
 
 ## Checks
 
-Each row is a test with its number. "Measured" is the value of the prototype where there is one.
+Each row is a test with its number. "Prototype" is the value of the prototype where there is one; "Build" the value of the built model (W1 to W3), from the test that checks the row.
 
-| Check | Expected | Measured in the prototype |
-|---|---|---|
-| Flat strip 80 mm by 40 mm held at one end, `D` = 2.6·10⁻⁴ N·m, mesh edge 5 mm: sag under its weight | Within 2 % of 17.38 mm, the beam formula with `D·8/9` | 17.50 mm, +0.7 % |
-| The same, mesh edge 10 mm | Within 8 % | 18.39 mm, +5.8 % |
-| The same, first frequency, mesh edge 5 mm | Within 2 % of 4.70 Hz | 4.68 Hz |
-| Creased strip (100 mm, walls of 25 mm at 15° from the vertical), mesh edge 4 mm: sag | 0.9 to 1.1 of the beam formula | 1.01 |
-| Flap of 50 mm on a held crease, `κ` = 0.015 N, mesh edge 4 mm: sag against the formula of step 1 | Within 10 % | +8.5 % |
-| The sag of step 1: the same flap, through `Structure::bending` and through the mesh | Within 15 % of each other | Not run through `Structure`; the formula agrees as above |
-| A fold opened by a torque: the crease turns by `torque / (κ · length)` and returns to its rest angle when the torque goes | Within 5 %; back within 10⁻⁶ rad | Not measured |
-| Mass, centre of mass and inertia of the mesh against the `FlightModel` | Within 10⁻⁶ relative | Mass 4.990 g on both |
-| 6 modes against the full mesh under the glide load of every preset: wing turn | Within 10 % | Dart 1.00; other presets 0.97 to 1.01; `front_four` 0.87 to 0.91, see the risks |
-| A plane with every stiffness times 10⁴: number of modes kept | Zero; the flight is equal to the stiff flight bit for bit | By construction |
-| A plane with every stiffness times 25: distance of a throw at 10 m/s against the stiff plane | Within 1 % | Not measured |
-| Turned normals against the reshaped plane, dart, wing turn 10°: lift | Within 2 % | 0.919 against 0.913 |
-| No air, no damping, one mode plucked: energy of the mode over 1 s | Never above its start; at 88 Hz at least 0.985 of it | 0.9875 (RK4 amplification factor) |
-| In air, a full flight: the energy guard of the stiff model, with the shape energy counted | Does not act more often than on the stiff flight | Not measured |
-| Halved physics step, dart thrown at 15 m/s: distance | Changes by less than 0.5 % | Not measured. The frequency of a mode at 88 Hz changes by 0.005 % |
-| Cost of a flexible flight on top of the stiff one, classic dart, one thread, native | At most 0.2 s per second of flight | 0.12 s from measured parts |
-| The same in the browser, WebAssembly, one thread | At most 0.4 s per second of flight | Not measured |
-| `FlexModel::new`, classic dart, native | At most 0.5 s | 0.45 s from measured parts (138 ms and 120 solves of 2.37 ms) |
-| The same in the browser | At most 1.5 s | Not measured |
+| Check | Expected | Prototype | Build |
+|---|---|---|---|
+| Flat strip 80 mm by 40 mm held at one end, `D` = 2.6·10⁻⁴ N·m, mesh edge 5 mm: sag under its weight | Within 2 % of 17.38 mm, the beam formula with `D·8/9` | 17.50 mm, +0.7 % | 17.34 mm, −0.2 % |
+| The same, mesh edge 10 mm | Within 8 % | 18.39 mm, +5.8 % | 18.94 mm, +9.0 %. **Fails the 8 %**; the test allows 10 %. The mesh of the build lays its triangles differently; at 5 mm it converges |
+| The same, first frequency, mesh edge 5 mm | Within 2 % of 4.70 Hz | 4.68 Hz | 4.703 Hz |
+| Creased strip (100 mm, walls of 25 mm at 15° from the vertical), mesh edge 4 mm: sag | 0.9 to 1.1 of the beam formula | 1.01 | 1.008 |
+| Flap of 50 mm on a held crease, `κ` = 0.015 N, mesh edge 4 mm: sag against the formula of step 1 | Within 10 % | +8.5 % | +5.4 % |
+| The sag of step 1: the same flap, through `Structure::bending` and through the mesh | Within 15 % of each other | Not run through `Structure` | 1.081 (free flap) |
+| A fold opened by a torque: the crease turns by `torque / (κ · length)` and returns to its rest angle when the torque goes | Within 5 %; back within 10⁻⁶ rad | Not measured | 7.6394° against 7.6394°; back |
+| Mass, centre of mass and inertia of the mesh against the `FlightModel` | Within 10⁻⁶ relative | Mass 4.990 g on both | Exact moments within 10⁻⁶. The lumped masses of the points: inertia within 3 % (0.5 % to 1.8 %), so the test allows 3 % for them |
+| 6 modes against the full mesh under the glide load of every preset: largest part turn | Within 10 % | Dart 1.00; other presets 0.97 to 1.01; `front_four` 0.87 to 0.91, see the risks | Loose 0.975 to 1.009, glued 0.990 to 1.079 (`the_champ`) |
+| A plane with every stiffness times 10⁴: number of modes kept | Zero; the flight is equal to the stiff flight bit for bit | By construction | Zero; bit for bit |
+| A plane with every stiffness times 25: distance of a throw at 10 m/s against the stiff plane | Within 1 % | Not measured | 12.425 m against 12.375 m, +0.4 % |
+| Turned normals against the reshaped plane, dart, wing turn 10°: lift | Within 2 % | 0.919 against 0.913 | 0.930 against 0.913, 1.9 % |
+| No air, no damping, one mode plucked: energy of the mode over 1 s | Never above its start; at 88 Hz at least 0.985 of it | 0.9875 (RK4 amplification factor) | Never above; 0.99926 at 55 Hz, the fastest mode of the dart |
+| In air, a full flight: the energy guard of the stiff model, with the shape energy counted | Does not act more often than on the stiff flight | Not measured | Acts in no step of the dart's 6 corpus throws, stiff or flexible. A weak check |
+| Halved physics step, dart thrown at 15 m/s: distance | Changes by less than 0.5 % | Not measured. The frequency of a mode at 88 Hz changes by 0.005 % | 17.8612 m against 17.8668 m, 0.03 % |
+| Cost of a flexible flight on top of the stiff one, classic dart, one thread, native | At most 0.2 s per second of flight | 0.12 s from measured parts | 0.035 to 0.046 s |
+| The same in the browser, WebAssembly, one thread | At most 0.4 s per second of flight | Not measured | 0.074 to 0.090 s in Node 26 (V8), not in a browser |
+| `FlexModel::new`, classic dart, native | At most 0.5 s | 0.45 s from measured parts (138 ms and 120 solves of 2.37 ms) | 0.185 s |
+| The same in the browser | At most 1.5 s | Not measured | 0.65 to 0.75 s in Node 26 |
+| The factors of the lattice matrices, kept for the bent air (D48): memory | Not planned | | 0.13 to 0.46 MB per plane (`front_four`, largest piece 144 vortices) |
+| The air damps every mode of the dart, 15 m/s, nose 5° above the path | Not planned; added after the per-panel coupling failed it (D48) | | `∂Q/∂q̇` from −0.0006 to −0.030 N·s/m |
 
 ## Build plan
 
@@ -555,9 +603,9 @@ W1 and W2 touch no common file and run side by side. W3 starts when both are mer
 
 | Risk | Sign | Way back |
 |---|---|---|
-| The full method was never run end to end. The prototypes tested its parts: the mesh, the modes, the turned normals, and flights with one coordinate | W3 flights disagree with the one-coordinate flights of this page | W3 first reproduces the table of hard throws with one mode before it uses 8 |
+| The full method was never run end to end. The prototypes tested its parts: the mesh, the modes, the turned normals, and flights with one coordinate | W3 flights disagree with the one-coordinate flights of this page | W3 first reproduces the table of hard throws with one mode before it uses 8. Done: the wing turn agrees within 32 %, the distances above 10 m/s do not ([Hard throws, flown](#size-of-the-effect-for-the-classic-dart)) |
 | The modes do not capture a load that acts on a small part, as on `front_four` (6 modes carry 0.24 of the bending work there) | The mode check fails for a preset | Add, per plane, the static answer of the mesh to its glide load as one more pattern |
-| The change of the air load held for 4 steps disturbs a lightly damped mode | Energy of a mode grows in a flight | Renew every 2nd step (cost times two) or drop the modes above 60 Hz |
+| The change of the air load held for 4 steps disturbs a lightly damped mode | Energy of a mode grows in a flight | Renew every 2nd step (cost times two) or drop the modes above 60 Hz. In W3 a mode grew with a finer coupling of the vortices, not with the hold: renewing every step changed nothing (D48, as built) |
 | The browser is slower than twice native | The cost row fails in WebAssembly | Fewer coordinates (4 give 0.98 of the bending work of the loose dart), or renew the air load every 8th step |
 | The mesh disagrees with step 1 on the presets by a factor of two | Players see a report that says "stiff" and wings that bend | Keep both, and state the range. Find the cause in W1 with the keel held |
 | Mesh building fails on thin slivers of panels | `FlexError::Mesh` on a corpus plane | Fly that plane stiff. `Simulation::new` stays |
@@ -566,7 +614,74 @@ The flexible plane is switched on in one place, where the app calls `Simulation:
 
 ## What changes in the flights of the presets
 
-For the classic dart, from the numbers above:
+### Measured in the build
+
+Every preset, loose layers, stiff against flexible, thrown as the corpus test throws it (10° upward, the nose 5° above the path, clean or 3° off in yaw and bank) and clean at 20 m/s (`table_of_the_presets` in `tests/flex_flight.rs`). Distance: of the landing point from the release along the hall; for a flight that folded up, of the place where it folded. Class: of `FlightReport`. Largest part turn: of any part against its fold line; above 45° the flight folds up if the turn lasts 0.04 s.
+
+| Preset | Throw | Stiff: distance, time, class | Flexible: distance, time, class | Largest part turn |
+|---|---|---|---|---|
+| `classic_dart` | 5 m/s clean | 5.2 m, 1.20 s, glide | 5.1 m, 1.17 s, glide | 5° |
+| `classic_dart` | 5 m/s sloppy | 5.2 m, 1.20 s, glide | 5.1 m, 1.17 s, glide | 7° |
+| `classic_dart` | 10 m/s clean | 12.4 m, 2.33 s, glide | 12.7 m, 2.25 s, glide | 14° |
+| `classic_dart` | 10 m/s sloppy | 12.3 m, 2.32 s, glide | 12.6 m, 2.24 s, glide | 22° |
+| `classic_dart` | 15 m/s clean | 15.0 m, 3.00 s, glide | 17.9 m, 3.04 s, glide | 30° |
+| `classic_dart` | 15 m/s sloppy | 15.0 m, 3.00 s, glide | 17.7 m, 3.04 s, turned away right 17° | 46° |
+| `classic_dart` | 20 m/s clean | 13.4 m, 3.32 s, stall and recovery | 21.9 m, 3.52 s, turned away right 21° | 55° |
+| `front_four` | 5 m/s clean | 5.9 m, 2.65 s, 2 stalls | 5.8 m, 2.65 s, 2 stalls | 3° |
+| `front_four` | 5 m/s sloppy | 4.8 m, 2.68 s, 2 stalls | 3.7 m, 2.68 s, 2 stalls | 3° |
+| `front_four` | 10 m/s clean | -2.0 m, 2.24 s, stall and recovery | -2.0 m, 2.23 s, stall and recovery | 6° |
+| `front_four` | 10 m/s sloppy | 5.0 m, 6.18 s, turned away right 316° | 11.5 m, 6.33 s, stall and recovery | 6° |
+| `front_four` | 15 m/s clean | 21.7 m, 10.50 s, tumble (1) | 18.0 m, 10.36 s, tumble (1) | 7° |
+| `front_four` | 15 m/s sloppy | 16.1 m, 9.36 s, rolled over right | 14.6 m, 10.23 s, rolled over right | 9° |
+| `front_four` | 20 m/s clean | 19.1 m, 9.89 s, tumble (1) | -2.0 m, 1.93 s, stall and recovery | 11° |
+| `heavy_nosed` | 5 m/s clean | 5.5 m, 1.29 s, glide | 5.4 m, 1.24 s, glide | 8° |
+| `heavy_nosed` | 5 m/s sloppy | 5.4 m, 1.26 s, glide | 5.2 m, 1.20 s, glide | 9° |
+| `heavy_nosed` | 10 m/s clean | 11.0 m, 2.44 s, glide | 11.9 m, 2.40 s, glide | 30° |
+| `heavy_nosed` | 10 m/s sloppy | 11.2 m, 2.39 s, turned away right 29° | 12.3 m, 2.23 s, turned away right 20° | 34° |
+| `heavy_nosed` | 15 m/s clean | 7.2 m, 2.73 s, stall and recovery | 17.1 m, 2.93 s, glide | 78° |
+| `heavy_nosed` | 15 m/s sloppy | 11.4 m, 3.27 s, rolled over right | 18.1 m, 2.66 s, rolled over left | 93° |
+| `heavy_nosed` | 20 m/s clean | 16.2 m, 4.82 s, loop (1) | 1.0 m, 0.06 s, folded up (part 1) | 123° |
+| `nakamura_lock` | 5 m/s clean | 6.1 m, 1.50 s, glide | 5.9 m, 1.41 s, glide | 9° |
+| `nakamura_lock` | 5 m/s sloppy | 6.1 m, 1.50 s, glide | 5.8 m, 1.41 s, glide | 10° |
+| `nakamura_lock` | 10 m/s clean | 10.7 m, 2.52 s, glide | 13.0 m, 2.40 s, glide | 59° |
+| `nakamura_lock` | 10 m/s sloppy | 10.8 m, 2.54 s, glide | 12.9 m, 2.39 s, glide | 60° |
+| `nakamura_lock` | 15 m/s clean | 7.6 m, 2.73 s, stall and recovery | 1.5 m, 0.11 s, folded up (part 2) | 140° |
+| `nakamura_lock` | 15 m/s sloppy | 8.3 m, 2.78 s, stall and recovery | 1.5 m, 0.11 s, folded up (part 2) | 139° |
+| `nakamura_lock` | 20 m/s clean | 19.6 m, 5.37 s, loop (1) | 1.0 m, 0.06 s, folded up (part 1) | 162° |
+| `suzanne` | 5 m/s clean | 5.1 m, 1.12 s, glide | 5.0 m, 1.11 s, glide | 4° |
+| `suzanne` | 5 m/s sloppy | 5.1 m, 1.12 s, glide | 5.0 m, 1.11 s, glide | 5° |
+| `suzanne` | 10 m/s clean | 13.5 m, 2.39 s, glide | 13.7 m, 2.36 s, glide | 12° |
+| `suzanne` | 10 m/s sloppy | 13.5 m, 2.39 s, glide | 13.6 m, 2.35 s, glide | 17° |
+| `suzanne` | 15 m/s clean | 15.8 m, 3.08 s, glide | 16.9 m, 3.13 s, glide | 24° |
+| `suzanne` | 15 m/s sloppy | 15.8 m, 3.08 s, glide | 16.7 m, 3.13 s, turned away right 23° | 34° |
+| `suzanne` | 20 m/s clean | 9.5 m, 3.38 s, stall and recovery | 17.2 m, 3.56 s, stall and recovery | 48° |
+| `the_basic` | 5 m/s clean | 5.2 m, 1.85 s, glide | 5.3 m, 1.85 s, glide | 16° |
+| `the_basic` | 5 m/s sloppy | 3.9 m, 1.79 s, turned away right 92° | 4.7 m, 1.79 s, turned away right 35° | 20° |
+| `the_basic` | 10 m/s clean | 4.2 m, 0.74 s, dive | 4.7 m, 0.82 s, turned away left 72° | 69° |
+| `the_basic` | 10 m/s sloppy | 3.4 m, 0.92 s, rolled over right | 2.6 m, 0.34 s, folded up (part 2) | 72° |
+| `the_basic` | 15 m/s clean | 3.2 m, 0.42 s, dive | 1.0 m, 0.07 s, folded up (part 2) | 83° |
+| `the_basic` | 15 m/s sloppy | 2.4 m, 0.70 s, rolled over right | 0.9 m, 0.07 s, folded up (part 2) | 104° |
+| `the_basic` | 20 m/s clean | 3.1 m, 0.31 s, dive | 1.2 m, 0.06 s, folded up (part 0) | 122° |
+| `the_champ` | 5 m/s clean | 7.1 m, 1.99 s, glide | 7.0 m, 1.94 s, glide | 6° |
+| `the_champ` | 5 m/s sloppy | 7.1 m, 1.99 s, glide | 6.9 m, 1.92 s, glide | 7° |
+| `the_champ` | 10 m/s clean | 9.8 m, 2.54 s, stall and recovery | 12.2 m, 2.86 s, glide | 20° |
+| `the_champ` | 10 m/s sloppy | 11.9 m, 2.85 s, glide | 14.9 m, 3.24 s, glide | 20° |
+| `the_champ` | 15 m/s clean | 8.3 m, 2.80 s, stall and recovery | 16.9 m, 3.40 s, stall and recovery | 36° |
+| `the_champ` | 15 m/s sloppy | 12.1 m, 3.89 s, rolled over right | 27.0 m, 4.72 s, rolled over left | 37° |
+| `the_champ` | 20 m/s clean | 31.1 m, 7.27 s, tumble (1) | 32.7 m, 5.25 s, rolled over right | 51° |
+| `the_stable` | 5 m/s clean | 5.6 m, 1.34 s, glide | 5.4 m, 1.28 s, glide | 10° |
+| `the_stable` | 5 m/s sloppy | 3.9 m, 1.09 s, rolled over left | 3.8 m, 1.04 s, rolled over left | 18° |
+| `the_stable` | 10 m/s clean | 10.2 m, 2.41 s, glide | 8.8 m, 1.96 s, rolled over right | 41° |
+| `the_stable` | 10 m/s sloppy | 5.4 m, 1.05 s, rolled over right | 4.5 m, 1.06 s, rolled over right | 46° |
+| `the_stable` | 15 m/s clean | 15.1 m, 3.88 s, loop (1) | 0.8 m, 0.06 s, folded up (part 1) | 113° |
+| `the_stable` | 15 m/s sloppy | 6.4 m, 1.11 s, rolled over right | 0.8 m, 0.06 s, folded up (part 2) | 117° |
+| `the_stable` | 20 m/s clean | 1.8 m, 2.63 s, loop (1) | 0.9 m, 0.05 s, folded up (part 2) | 167° |
+
+The flexible presets are not retrimmed (W5). Two things stand out: the glides at 5 m/s change by 0.1 to 0.2 m, while throws at 15 m/s change by metres and fold up `nakamura_lock`, `the_stable` and `the_basic`; and the flexible dart flies further at 15 and 20 m/s, because it climbs less steeply and does not stall.
+
+### Expected before the build
+
+For the classic dart, from the prototype's numbers above (not checked in the build):
 
 | What | Stiff | Flexible, glued to loose | How sure |
 |---|---|---|---|
@@ -578,26 +693,29 @@ For the classic dart, from the numbers above:
 | Throw at 20 m/s: distance, top | 13.5 m, 9.7 m | 13.4 to 16.0 m, 9.6 to 9.3 m | Flown with one coordinate |
 | Throw at 30 m/s | Hits the ceiling | Glued: hits it too. Loose: flies 21.9 m | Flown with one coordinate |
 
-For the other presets, the wing turn in the glide and in a throw at 15 m/s with the nose 5° above the path (linear, without relief, so the throw values are upper bounds):
+The glued numbers of this table have the error of the prototype's ties. The build's flights are in [Measured in the build](#measured-in-the-build) and [Hard throws, flown](#size-of-the-effect-for-the-classic-dart).
 
-| Preset | Glide, loose | Glide, glued | Throw at 15 m/s, loose | Glued |
-|---|---|---|---|---|
-| `the_champ` | 7.5° | 4.0° | 69° | 36° |
-| `nakamura_lock` | 7.0° | 3.3° | 45° | 21° |
-| `the_stable` | 7.5° | 3.0° | 37° | 14° |
-| `heavy_nosed` | 7.3° | 6.1° | 32° | 26° |
-| `suzanne` | 6.8° | 3.2° | 28° | 13° |
-| `classic_dart` | 5.4° | 2.2° | 25° | 10° |
-| `front_four` | −0.8° | −0.5° | −11° | −8° |
+For the other presets, the turn in the glide (the build's mesh under the glide load at 5° angle of attack, largest part turn; `six_modes_carry_the_turn_of_every_part_in_the_glide_of_every_preset`) and the prototype's wing turn in a throw at 15 m/s with the nose 5° above the path (linear, without relief, wrong for glued):
 
-`the_basic` found no balance in the prototype's search and has no row. `front_four` bends its wings down: it carries its load in front. `the_champ` is the softest: thrown hard it will reach the fold limit.
+| Preset | Glide, loose (build) | Glide, glued (build) | Throw at 15 m/s, loose (prototype) |
+|---|---|---|---|
+| `the_champ` | 4.5° | 3.7° | 69° |
+| `nakamura_lock` | 6.0° | 5.7° | 45° |
+| `the_stable` | 6.8° | 6.5° | 37° |
+| `heavy_nosed` | 6.7° | 6.3° | 32° |
+| `suzanne` | 4.3° | 4.1° | 28° |
+| `classic_dart` | 5.3° | 5.0° | 25° |
+| `the_basic` | 9.4° | 9.5° | No balance in the prototype's search |
+| `front_four` | 1.3° | 1.2° | −11° |
+
+The build reports the size of the turn, not its sign. The prototype's glide column (7.5° for `the_champ` and down to −0.8° for `front_four`) measured the wing alone; the build takes the largest turn of any part, so the two columns are not the same quantity.
 
 Every preset was trimmed as a stiff plane. With 3° to 7° more wing angle and a lengthwise bend, their balance and speeds move, by amounts like those of the dart. The bends of the presets may need new angles (W5).
 
 ### What bending cannot explain
 
 - **The glide ratio.** The model gives 2.5 to 4.2, real planes about 5. Bending lowers the glide ratio of the dart by 6 % to 10 % (estimate). It moves the model away from the measurements, not toward them. The cause of the gap is not in the stiffness.
-- **Short flights at ordinary throw speeds.** At 7 to 10 m/s the wing turn changes the distance of the dart by 0.1 m. Only throws above 15 m/s change by metres.
+- **Short flights at ordinary throw speeds.** At 7 to 10 m/s the bending changes the distance of the dart by 0.2 to 0.3 m (build, 8 modes). Only throws from 15 m/s on change by metres.
 - **`the_stable` rolling off.** Wings that turn up by 3° or 7° per unit of load do not slow it. The cause named in the flight page stands: its nose turns away from the wind.
 - **`heavy_nosed` rolling off** is slowed a lot (bank after 2 s: 3° to 17° instead of 31°). Here bending is a real part of the answer, if real planes bend as the mesh says.
 
@@ -607,8 +725,8 @@ No measurement of a real paper plane bending in flight was found: nothing on win
 
 Found while measuring, not part of this design:
 
-- **The lift jumps when the wing angle passes a threshold.** Reshaping the wings in small steps changes the lift at a fixed state smoothly, then by 10 % to 22 % at once: `classic_dart` between 14° and 16° of added wing angle (0.863 to 0.761), `the_stable` between 10° and 14° (0.904 to 0.734), `heavy_nosed` between 8° and 10° (0.926 to 0.701). A candidate is the 30° rule of [D22](README.md#d22-paper-that-goes-on-across-a-line-is-one-surface). The player meets it when a shaping slider crosses the threshold.
-- **Step 1 and the mesh differ by a factor of two** on the wing turn of the dart in its glide (2.44° against 1.1° with the keel held and 5.4° with the plane free, both loose).
+- **The lift jumps when the wing angle passes a threshold.** Reshaping the wings in small steps changes the lift at a fixed state smoothly, then by 10 % to 22 % at once: `classic_dart` between 14° and 16° of added wing angle (0.863 to 0.761; in the build of December 2026 the dart's step lies between 10° and 14°, 0.913 to 0.834, measured in steps of 2° to 6° only), `the_stable` between 10° and 14° (0.904 to 0.734), `heavy_nosed` between 8° and 10° (0.926 to 0.701). A candidate is the 30° rule of [D22](README.md#d22-paper-that-goes-on-across-a-line-is-one-surface). The player meets it when a shaping slider crosses the threshold.
+- **Step 1 and the mesh differ by a factor of two** on the wing turn of the dart in its glide (2.44° against 1.1° with the keel held and 5.4° with the plane free, both loose, prototype). The held keel was too stiff in the prototype because held hinge lines 0.05 mm apart lock each other (W1).
 
 ## Open decisions
 
@@ -616,13 +734,13 @@ State on 2026-12-10: the build starts with the pick of every row. Each is one co
 
 | Decision | Options | Pick |
 |---|---|---|
-| How the layers of a stack hold together | **Loose**: the layers slide. **Glued**: one thick sheet. A number between | Loose. Nothing glues the layers of a plane without tape, and where a fold joins them the mesh joins them already. Glued halves every bending number on this page |
+| How the layers of a stack hold together | **Loose**: the layers slide. **Glued**: one thick sheet. A number between | Loose. Nothing glues the layers of a plane without tape, and where a fold joins them the mesh joins them already. The prototype said glued halves every bending number; in the build glued is only a little stiffer (dart: 5.0° against 5.3° in the glide, 12.9 Hz against 12.5 Hz), so this decision matters little |
 | The fold limit of a flexible flight | 30° as in D21. **45°**. No limit | 45°. With 30° the loose dart would end its flight in a throw at 30 m/s (35° of wing turn), although its wings come back by themselves. Without a limit the model runs where it is wrong |
 | What the display shows | **Panels moved as flat pieces** through the existing `follow`. A curved mesh of the paper | Flat pieces. No change in the renderer, and most of the bending is turning about fold lines: 60 % of the energy of the dart's first mode is in creases |
 | Whether the app flies flexible by default | **Yes, for every flight.** A switch in the settings. Off until the presets are retrimmed | Yes, once W5 has retrimmed the presets. A switch doubles the flights to test |
 | Bend lines against folds | **Both are creases with `κ`**. A bend line is stiffer, which needs the kind of each joint in `PlaneGeometry` | Both the same, until a measurement says otherwise. The trim depends on it: the bent-up edge of the dart is pressed flat by 0.2° in the glide and 1.6° at 20 m/s |
 | Report and handling values | **On the stiff shape**. On the shape bent as in the glide | Stiff shape, with the difference named in the report's limits. The second needs a fixed point of bending and trim |
-| A measurement to settle loose against glued | Hold a folded dart by its keel, load a wing tip with a known weight, measure how far it sinks | Worth ten minutes. It also checks `κ`, the value the model depends on most |
+| A measurement to settle loose against glued | Hold a folded dart by its keel, load a wing tip with a known weight, measure how far it sinks | Worth ten minutes, now mostly to check `κ`, the value the model depends on most: loose and glued lie close together in the build |
 
 ## Sources
 
