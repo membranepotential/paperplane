@@ -4,6 +4,7 @@
 //! programs built from landmarks is in `tests/fuzz.rs`.
 
 mod fuzz;
+mod moves;
 
 use paper_geom::{Angle, DVec2, DVec3, LENGTH_EPS, Line2};
 use proptest::prelude::*;

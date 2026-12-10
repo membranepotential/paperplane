@@ -286,7 +286,7 @@ fn variant(error: &impl std::fmt::Debug) -> String {
 
 /// The checks on a packet: all the paper is there, in one piece, and it
 /// lies flat.
-fn check_packet(packet: &Packet) -> Result<(), String> {
+pub(super) fn check_packet(packet: &Packet) -> Result<(), String> {
     let paper = packet.paper();
     let area: f64 = packet.facets().iter().map(|facet| facet.outline.area()).sum();
     if (area - paper.size.area()).abs() > 1e-9 {

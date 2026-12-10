@@ -118,7 +118,12 @@ The two halves cannot be folded one after the other with plain folds: each half 
 
 **Why the two new creases are mirror images in the spine.** Where the flap is folded onto itself, half `B` lies on half `A`, so the placement of `B` is the placement of `A` after a mirror in the spine `σ` on the sheet: `P_B = P_A ∘ R_σ`. The fold line `ℓ` on the packet makes the crease `P_A⁻¹(ℓ)` on `A` and `P_B⁻¹(ℓ) = R_σ(P_A⁻¹(ℓ))` on `B`. So the crease on `B` is the mirror image of the crease on `A` in the spine, whatever the line.
 
-**The angle condition.** The line must cross the spine, inside the flap, at a point `V`. A line parallel to the spine meets no spine: then the flap is not a flap with a spine at the line, and the step is refused (`NoSpine`). Any angle `θ` between the line and the spine of the tip, `0° < θ < 180°`, is legal, because the vertex at `V` is flat-foldable for every `θ`. On the sheet four creases meet at `V`: the spine of the body, the crease on `A`, the spine of the tip, and the crease on `B`. The sectors between them are `180° − θ`, `θ`, `θ`, `180° − θ`:
+**The angle condition.** The line must cross the spine, inside the flap, at a point `V`. A line parallel to the spine meets no spine: then the flap is not a flap with a spine at the line, and the step is refused (`NoSpine`). Let `θ` be the angle at `V` between the line and the spine of the tip, measured on the side of the tip. Then:
+
+- an **inside** reverse fold needs `θ ≤ 90°`: the tip turns back towards the body and lies between its layers;
+- an **outside** reverse fold needs `θ ≥ 90°`: the tip turns away from the body and wraps around it.
+
+On the sheet four creases meet at `V`: the spine of the body, the crease on `A`, the spine of the tip, and the crease on `B`. The sectors between them are `180° − θ`, `θ`, `θ`, `180° − θ`:
 
 ```text
                    spine of the tip (reversed)
@@ -131,8 +136,9 @@ The two halves cannot be folded one after the other with plain folds: each half 
                    spine of the body
 ```
 
-- **Kawasaki**: the alternate sectors sum to `(180° − θ) + θ = 180°`.
-- **Maekawa**: the spine of the body keeps its kind, the spine of the tip has the other kind, and the two new creases have the same kind as seen on the front of the sheet (one layer faces up, the other down, and they turn opposite ways). So three creases have one kind and one has the other: the difference is 2.
+- **Kawasaki**: the alternate sectors sum to `(180° − θ) + θ = 180°`, for every `θ`.
+- **Maekawa**: the spine of the body keeps its kind, the spine of the tip has the other kind, and the two new creases have the same kind as seen on the front of the sheet (one layer faces up, the other down, and they turn opposite ways). Inside, the new creases have the kind of the body's spine; outside, the kind of the tip's spine. So three creases have one kind and one has the other: the difference is 2.
+- **Big-little-big**: where a run of equal sectors is smaller than the sectors on both sides of it, the creases that bound the run must alternate between mountain and valley as far as they can ([Big-little-big lemma](https://en.wikipedia.org/wiki/Big-little-big_lemma), due to Kawasaki and Justin). For `θ < 90°` the small run is `θ, θ` around the spine of the tip; its three creases alternate only if the new creases differ from the spine of the tip: inside. For `θ > 90°` the run is around the spine of the body, which gives outside. This is the angle condition. Seen in the layers: the wrong way puts the paper of the body through the spine of the tip, or the tip through the spine of the body, and the engine refuses it as `PassesThrough`.
 
 For a fin the angle has a plain meaning: the spine of the tip turns by `2θ` from the line of the spine. A fold line at 45° to the spine makes the fin stand at a right angle to the body; at 30° the fin leans back by 30°.
 
@@ -148,7 +154,7 @@ The halves may hold more than one facet each: a tip creased before, or a half wi
 |---|---|---|
 | The flap has a spine at the line. | The three conditions above. `at` is a place on the moved paper where they fail: a point of the flap, or the second spine. | `NoSpine { at }` |
 | Each half is free, not blocked, not too thick. | The rules of a fold, per half: a half may pass under or over a layer that stays on the same side of it after the fold. | `WouldTear`, `Blocked`, `TooThick` |
-| No paper may pass through paper. | As for the tuck. Layers inside the flap that reach across the spine of the tip are caught here. | `PassesThrough { by, at }` |
+| No paper may pass through paper. | As for the tuck. A reverse fold the wrong way for its angle (see above) is caught here, and so are layers inside the flap that reach across the spine of the tip. | `PassesThrough { by, at }` |
 
 **Program.** A new step kind. A reverse fold has no direction: inside and outside say which half goes which way.
 
