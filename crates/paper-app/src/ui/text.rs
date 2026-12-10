@@ -179,7 +179,7 @@ pub fn throw_blocked(error: &BuildError) -> String {
 /// The hint line for a refused fold (D18 "Words").
 pub fn fold_error(error: &FoldError) -> &'static str {
     match error {
-        FoldError::LineUndefined => "These two points are the same. Pick two different points.",
+        FoldError::LineUndefined => "These two points or edges are the same. Pick two different ones.",
         FoldError::LineMissesPaper => "This line does not cross the paper.",
         FoldError::NoSuchFlap { .. } | FoldError::NoFlapChosen => "Choose a flap to fold.",
         FoldError::WouldTear { .. } => "This would tear the paper: the flap is joined along the marked edge.",

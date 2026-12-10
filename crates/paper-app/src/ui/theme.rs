@@ -100,6 +100,9 @@ pub const VIEW_MIN_WIDTH: f32 = 360.0;
 pub const STEPS_WIDTH: f32 = 288.0;
 /// Height of the hint line.
 pub const HINT_HEIGHT: f32 = 24.0;
+/// Its height on an upright phone: room for two lines, because the window
+/// is too narrow there for most hints in one.
+pub const HINT_HEIGHT_NARROW: f32 = 40.0;
 /// The open sheet of the phone layout covers this fraction of the window.
 pub const SHEET_OPEN_FRACTION: f32 = 0.56;
 /// The grab bar on top of the sheet.

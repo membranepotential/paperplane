@@ -775,13 +775,17 @@ impl Tone {
     }
 }
 
-/// The one line of hint text above the tool row, cut with an ellipsis: a
-/// second line would run into the tools.
+/// The hint text above the tool row. It wraps into as many lines as `rect`
+/// is high: one in the wide layout, two in the narrow one, where a line is
+/// short. What still does not fit is cut with an ellipsis, because a
+/// further line would run into the tools.
 pub fn hint_line(ui: &mut Ui, rect: Rect, text: &str, tone: Tone) {
     let colour = tone.colour();
-    let mut job =
-        egui::text::LayoutJob::simple_singleline(text.to_owned(), FontId::proportional(theme::TEXT_BODY), colour);
-    job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width());
+    let font = FontId::proportional(theme::TEXT_BODY);
+    let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
+    let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, colour, rect.width());
+    job.wrap.max_rows = ((rect.height() / row_height).floor() as usize).max(1);
+    job.wrap.overflow_character = Some('…');
     let galley = ui.painter().layout_job(job);
     let top = rect.center().y - galley.size().y / 2.0;
     ui.painter().with_clip_rect(rect).galley(Pos2::new(rect.left(), top), galley, colour);

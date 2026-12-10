@@ -1,13 +1,13 @@
 window 780x1688 pixels
-control view at 0.0 107.0 390.0x559.0
+control view at 0.0 107.0 390.0x543.0
 control step-fold at 12.0 55.0 71.3x44.0
 control step-shape at 83.3 55.0 71.3x44.0
 control step-throw at 154.7 55.0 71.3x44.0
 control app-menu at 334.0 55.0 44.0x44.0
-control sheet-grip at 12.0 638.0 366.0x44.0
-control tab-steps at 12.0 682.0 122.0x44.0
-control tab-pattern at 134.0 682.0 122.0x44.0
-control tab-balance at 256.0 682.0 122.0x44.0
+control sheet-grip at 12.0 622.0 366.0x44.0
+control tab-steps at 12.0 666.0 122.0x44.0
+control tab-pattern at 134.0 666.0 122.0x44.0
+control tab-balance at 256.0 666.0 122.0x44.0
 control undo at 234.0 55.0 44.0x44.0
 control redo at 282.0 55.0 44.0x44.0 disabled
 control tool-menu at 12.0 760.0 118.4x44.0
@@ -16,10 +16,10 @@ control fold-mirror at 231.8 760.0 83.0x44.0
 text "1  Fold" at 25.6 69.0 size 13 B612 Bold colour #edf1e7ff
 text "2  Shape" at 91.9 69.0 size 13 Proportional colour #1f2a2eff
 text "3  Throw" at 162.4 69.0 size 13 Proportional colour #1f2a2eff
-text "Steps" at 56.4 696.0 size 13 B612 Bold colour #1f2a2eff
-text "Pattern" at 173.1 696.0 size 13 Proportional colour #5e6a6bff
-text "Balance" at 293.0 696.0 size 13 Proportional colour #5e6a6bff
+text "Steps" at 56.4 680.0 size 13 B612 Bold colour #1f2a2eff
+text "Pattern" at 173.1 680.0 size 13 Proportional colour #5e6a6bff
+text "Balance" at 293.0 680.0 size 13 Proportional colour #5e6a6bff
 text "Point to point" at 28.0 774.0 size 13 Proportional colour #1f2a2eff
 text "Valley" at 170.4 774.0 size 13 Proportional colour #1f2a2eff
 text "Mirror" at 231.8 774.0 size 13 Proportional colour #1f2a2eff
-text "Drag a point onto another point. Or click the first, then …" at 12.0 734.0 size 13 Proportional colour #1f2a2eff
+text "Drag a point onto another point. Or click the first, then the second." at 12.0 718.0 size 13 Proportional colour #1f2a2eff

@@ -138,13 +138,19 @@ impl Layout {
         let top = notice_bar.bottom();
         let content = Rect::from_min_max(Pos2::new(inner.left(), top), inner.max);
 
-        let bottom_height = bar + theme::HINT_HEIGHT;
+        // Two lines of hint where a line is short and the window is high:
+        // on an upright phone. On its side a phone has long lines and
+        // little height.
+        let on_its_side = screen.width() > screen.height();
+        let hint_height =
+            if form == Form::Narrow && !on_its_side { theme::HINT_HEIGHT_NARROW } else { theme::HINT_HEIGHT };
+        let bottom_height = bar + hint_height;
         let bottom_bar = Rect::from_min_max(Pos2::new(screen.min.x, inner.bottom() - bottom_height), screen.max);
         let bottom_content = Rect::from_min_max(
             Pos2::new(inner.left() + theme::SPACE_3, bottom_bar.top()),
             Pos2::new(inner.right() - theme::SPACE_3, inner.bottom()),
         );
-        let hint_bottom = bottom_content.top() + theme::HINT_HEIGHT + theme::SPACE_1;
+        let hint_bottom = bottom_content.top() + hint_height + theme::SPACE_1;
         let tool_row = Rect::from_min_max(Pos2::new(bottom_content.left(), hint_bottom), bottom_content.max)
             .shrink2(Vec2::new(0.0, theme::SPACE_1));
         let hint = Rect::from_min_max(
@@ -205,7 +211,6 @@ impl Layout {
             Form::Narrow => {
                 let closed = theme::SHEET_GRIP_STRIP + metrics.control_height;
                 let room = (bottom_bar.top() - top).max(closed);
-                let on_its_side = screen.width() > screen.height();
                 let open = if on_its_side { room } else { (screen.height() * theme::SHEET_OPEN_FRACTION).min(room) };
                 let height = closed + (open.max(closed) - closed) * sheet_open.clamp(0.0, 1.0);
                 let (rect, view, pull) = if on_its_side {
@@ -358,6 +363,16 @@ mod tests {
         let layout = layout(844.0, 390.0, true, 0.0);
         assert_eq!(layout.form, Form::Wide);
         assert!(layout.hint.bottom() <= layout.tool_row.top(), "the hint has its own row");
+        let phone = super::Layout::new(
+            Rect::from_min_size(Pos2::ZERO, Vec2::new(390.0, 844.0)),
+            egui::epaint::MarginF32::ZERO,
+            Metrics::new(true),
+            0.0,
+            0,
+            0.0,
+        );
+        assert!(phone.hint.height() >= 2.0 * theme::TEXT_BODY + theme::SPACE_2, "two lines of hint on a phone");
+        assert!(phone.hint.bottom() <= phone.tool_row.top());
         assert!(layout.view.height() > 200.0);
     }
 

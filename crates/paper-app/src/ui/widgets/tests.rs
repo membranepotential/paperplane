@@ -681,14 +681,25 @@ fn a_verdict_is_bold_and_a_problem_is_red() {
 }
 
 #[test]
-fn the_hint_line_stays_one_line() {
-    let mut bench = Bench::new(false);
-    let rect = Rect::from_min_size(Bench::area().min, Vec2::new(200.0, 24.0));
+fn the_hint_takes_the_lines_its_place_has_and_no_more() {
     let long = "Drag a corner onto another point to make the first fold of this sheet of paper.";
-    bench.show(|ui| hint_line(ui, rect, long, Tone::Problem));
-    let [hint] = bench.texts().try_into().expect("one piece of text");
-    assert_eq!(hint.colour, theme::MOUNTAIN);
-    assert!(hint.text.ends_with('…') && hint.text.len() < long.len(), "{:?}", hint.text);
+    let shown = |size: Vec2| {
+        let mut bench = Bench::new(false);
+        let rect = Rect::from_min_size(Bench::area().min, size);
+        bench.show(|ui| hint_line(ui, rect, long, Tone::Problem));
+        let [hint] = bench.texts().try_into().expect("one piece of text");
+        assert_eq!(hint.colour, theme::MOUNTAIN);
+        hint.text
+    };
+    // The wide layout's one line.
+    let one = shown(Vec2::new(200.0, theme::HINT_HEIGHT));
+    assert!(one.ends_with('…') && one.len() < long.len() / 2, "{one:?}");
+    // The narrow layout's two lines hold about twice as much.
+    let two = shown(Vec2::new(200.0, theme::HINT_HEIGHT_NARROW));
+    assert!(two.len() > one.len() + 10 && two.ends_with('…'), "{two:?}");
+    // And a hint that fits in two lines is whole.
+    let whole = shown(Vec2::new(300.0, theme::HINT_HEIGHT_NARROW));
+    assert_eq!(whole.replace('\n', " ").split_whitespace().collect::<Vec<_>>().join(" "), long);
 }
 
 #[test]

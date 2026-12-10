@@ -220,7 +220,7 @@ There are two ways to throw. Both produce the same throw settings (`ThrowParams`
 
 | `FoldError` | Hint line |
 |---|---|
-| `LineUndefined` | "These two points are the same. Pick two different points." |
+| `LineUndefined` | "These two points or edges are the same. Pick two different ones." |
 | `LineMissesPaper` | "This line does not cross the paper." |
 | `NoSuchFlap`, `NoFlapChosen` | "Choose a flap to fold." |
 | `WouldTear` | "This would tear the paper: the flap is joined along the marked edge." |
