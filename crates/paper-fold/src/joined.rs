@@ -39,13 +39,24 @@ pub(crate) fn sheet_bounds(facets: &[Facet]) -> Vec<Bounds> {
     facets.iter().map(|facet| Bounds::of(&facet.outline)).collect()
 }
 
+/// How far apart, along each axis, [`may_share_edge`] lets the rectangles
+/// of two facets on the sheet lie.
+///
+/// Why this changes no result of [`shared_edge`]: it accepts two edges only
+/// if both ends of one lie less than [`LENGTH_EPS`] from the line of the
+/// other and the two overlap along that line. A point of the overlap on the
+/// one edge then lies less than [`LENGTH_EPS`] from a point of the other
+/// edge, so the two rectangles lie less than [`LENGTH_EPS`] apart along
+/// each axis. The second [`LENGTH_EPS`] is room for rounding, which on a
+/// sheet of a metre is about a million times smaller. So the test never
+/// drops a pair that [`shared_edge`] accepts.
+const SHARED_EDGE_GAP: f64 = 2.0 * LENGTH_EPS;
+
 /// False only for two facets that cannot share an edge, by their
-/// rectangles on the sheet: [`shared_edge`] allows a gap of [`LENGTH_EPS`]
-/// between the two edges, this test twice as much, which leaves room for
-/// rounding. It saves the exact test where facets pile up on the packet
-/// but lie far apart on the sheet.
+/// rectangles on the sheet, see [`SHARED_EDGE_GAP`]. It saves the exact
+/// test where facets pile up on the packet but lie far apart on the sheet.
 pub(crate) fn may_share_edge(a: &Bounds, b: &Bounds) -> bool {
-    a.within(b, 2.0 * LENGTH_EPS)
+    a.within(b, SHARED_EDGE_GAP)
 }
 
 /// The segment that two facets share on the sheet, in paper coordinates.
