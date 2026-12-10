@@ -60,9 +60,10 @@ pub(super) struct FoldSearch {
     /// of the slider is tried.
     pub(super) folds: Option<f64>,
     pub(super) rounds: usize,
-    /// The try in the air: its speed and its flight. `None` for a speed that
-    /// cannot be thrown, which counts as one that holds.
+    /// The speed of the try in the air.
     pub(super) try_speed: f64,
+    /// The flight of the try. `None` for a speed that cannot be thrown,
+    /// which counts as one that holds.
     pub(super) flight: Option<Stepper>,
 }
 

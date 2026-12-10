@@ -9,14 +9,9 @@ use paper_geom::{Angle, DVec3};
 use paper_render::Pose;
 
 use super::in_flight::{Bends, interval, most};
-use crate::throw_stage::settings::{Paper, ThrowSettings};
 #[cfg(test)]
-use {
-    super::bending::largest_turn,
-    crate::throw_stage::settings::ReleaseAngles,
-    paper_flight::flex::{FlexModel, Shape},
-    std::sync::Arc,
-};
+use crate::throw_stage::settings::ReleaseAngles;
+use crate::throw_stage::settings::{Paper, ThrowSettings};
 
 /// A flight that has ended.
 #[derive(Debug, Clone, PartialEq)]
@@ -30,7 +25,7 @@ pub struct Flown {
     pub(super) report: FlightReport,
     /// The bending of a flight of bending paper; `None` for stiff paper.
     pub(super) bends: Option<Bends>,
-    /// See [`Flight::release_shape`].
+    /// See [`Flight::release_shape`](super::Flight::release_shape).
     pub(super) release: Option<ReleaseShape>,
 }
 
@@ -58,18 +53,6 @@ impl Flown {
         Flown::new(thrown, trajectory, handling, None, None)
     }
 
-    /// This flight as one of bending paper of `flex`, for tests of what
-    /// shows a bent plane: each state with the shape `shapes` gives for its
-    /// share of the flight, from 0 at the release to 1 at the end.
-    #[cfg(test)]
-    pub fn bent_by(self, flex: &Arc<FlexModel>, shapes: impl Fn(f64) -> Shape) -> Flown {
-        let count = self.samples().len();
-        let shapes: Vec<Shape> =
-            (0..count).map(|index| shapes(index as f64 / count.saturating_sub(1).max(1) as f64)).collect();
-        let turns = shapes.iter().map(|shape| largest_turn(flex, shape)).collect();
-        Flown { bends: Some(Bends { flex: Arc::clone(flex), shapes, turns }), ..self }
-    }
-
     /// This flight as one that left the hand in the shape `release`, for
     /// tests of what the card says of it.
     #[cfg(test)]
@@ -91,7 +74,7 @@ impl Flown {
         self.bends.as_ref().map(|bends| most(&bends.turns))
     }
 
-    /// See [`Flight::release_shape`].
+    /// See [`Flight::release_shape`](super::Flight::release_shape).
     pub fn release_shape(&self) -> Option<ReleaseShape> {
         self.release
     }
@@ -131,7 +114,7 @@ impl Flown {
     }
 
     /// How the flight model ended the flight. `None` for a flight that was
-    /// still in the air after [`CUT_OFF`] seconds.
+    /// still in the air after [`CUT_OFF`](super::CUT_OFF) seconds.
     pub fn ending(&self) -> Option<Ending> {
         self.trajectory.ending
     }

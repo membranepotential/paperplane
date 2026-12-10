@@ -92,7 +92,7 @@ impl Stepper {
     /// The flight of `throw` of the plane of `model` with the switch "Paper
     /// bends" at `paper`: the one place that chooses how a flight is
     /// computed (D73, D68), for the player's throws and for the test throws
-    /// of [`FoldSearch`]. `flex` is the plane's bending model; without one
+    /// of [`FoldSearch`](super::fold_search::FoldSearch). `flex` is the plane's bending model; without one
     /// the plane flies rigid with either paper and never folds up. Fails
     /// like `Simulation::new`.
     pub(super) fn new(

@@ -11,7 +11,7 @@ use paper_fold::PlaneGeometry;
 
 /// Whether the work on a bending model runs beside the frames: natively on
 /// a thread of its own. The browser build has no second thread, so there
-/// the work runs in a frame of its own when [`Airframe::take_bending`]
+/// the work runs in a frame of its own when [`Airframe::take_bending`](super::Airframe::take_bending)
 /// takes it.
 pub const RUNS_BESIDE: bool = cfg!(not(target_arch = "wasm32"));
 
@@ -25,7 +25,7 @@ pub const RUNS_BESIDE: bool = cfg!(not(target_arch = "wasm32"));
 /// the work starts in the frame after the one that says "One moment".
 ///
 /// A throw does not wait for this time: it takes the model at once, and
-/// waits for the work if it runs (see [`Stepper::new`]).
+/// waits for the work if it runs (see [`Stepper::new`](super::in_flight::Stepper::new)).
 pub(super) const READY_AFTER: f64 = if RUNS_BESIDE { 0.75 } else { 0.0 };
 
 /// How far the bending of a plane is worked out (D73). Every throw needs it

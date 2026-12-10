@@ -3,8 +3,8 @@
 //!
 //! - [`Airframe`] is a plane as a flight needs it: its flight model, how it
 //!   handles (`paper_flight::Handling`), and how stiff it is.
-//! - [`Airframes`] keeps the airframe of every plane worked out so far, so
-//!   that no plane is worked out twice.
+//! - [`Airframes`] keeps the airframes of the last `KEPT_PLANES` planes,
+//!   so that going back and forth between planes works none out twice.
 //! - [`Flight`] is a flight in progress. [`Flight::advance`] runs as many
 //!   physics steps as the frame's time asks for, up to a fixed number, so a
 //!   slow device shows the flight in slow motion and never waits for it.
@@ -16,9 +16,21 @@
 //! bends"). Both fold up by one rule, that of the bending model (D68): a
 //! part that turns beyond `flex::FOLD_LIMIT` for `FOLD_TIME`. So every
 //! throw needs the plane's bending model, whichever the paper.
-//! [`Stepper::new`] is the one place that chooses how a throw flies; the
-//! test throws of [`FoldSearch`], which find the mark "can fold up", fly
-//! through it too.
+//! [`Stepper::new`](in_flight::Stepper::new) is the one place that
+//! chooses how a throw flies; the test throws of
+//! [`FoldSearch`](fold_search::FoldSearch), which find the mark "can fold
+//! up", fly through it too.
+//!
+//! | Module | What it holds |
+//! |---|---|
+//! | `airframe` | [`Airframe`] and [`Airframes`], and whether a sheet is still flat. |
+//! | `bending` | The work on a plane's bending model beside the frames, and how far it is ([`Readiness`]). |
+//! | `fold_search` | The search for the speeds that fold a plane up: the mark "can fold up". |
+//! | `in_flight` | [`Flight`] and its stepper, stiff or bending, and the budget of steps per frame ([`Pace`]). |
+//! | `flown` | [`Flown`], its [`Path`], and what the flight panel reads of one moment ([`Reading`]). |
+//!
+//! This module holds the pace of a flight and the counts of what was
+//! worked out ([`builds`]).
 
 mod airframe;
 mod bending;
