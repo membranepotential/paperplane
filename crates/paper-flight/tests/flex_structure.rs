@@ -101,3 +101,18 @@ fn every_corpus_plane_gets_modes_or_flies_stiff_for_a_known_reason() {
     println!("{built} planes with modes; no mesh: {no_mesh:?}");
     assert!(built > 0);
 }
+
+/// A recorded session replays a bending flight exactly only if the same
+/// plane always gets the same modes: nothing in the build may depend on the
+/// order in which a hash map hands out its entries.
+#[test]
+fn the_same_plane_builds_the_same_modes_bit_for_bit() {
+    for name in ["classic_dart", "the_basic"] {
+        let plane = presets().into_iter().find(|p| p.name == name).expect("the preset").geometry;
+        let build = || format!("{:?}", flex(&plane, StiffnessParams::default(), Layers::Loose).expect("a flexible model"));
+        let first = build();
+        for _ in 0..2 {
+            assert!(build() == first, "{name}: two builds of the model differ");
+        }
+    }
+}

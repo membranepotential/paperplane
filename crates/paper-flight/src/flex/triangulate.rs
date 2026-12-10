@@ -7,7 +7,7 @@
 //! neighbour (Lawson's algorithm). The polygon edges are never flipped, so
 //! the triangles cover the polygon exactly.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use paper_geom::DVec2;
 
@@ -30,7 +30,7 @@ pub(super) fn triangulate(outline: &[DVec2], inside: &[DVec2]) -> Option<Vec<[us
     let mut mesh = Triangles {
         points: &points,
         triangles: Vec::new(),
-        edges: HashMap::new(),
+        edges: BTreeMap::new(),
         flat: DEGENERATE * size * size,
         round: DEGENERATE * size.powi(4),
     };
@@ -56,7 +56,7 @@ struct Triangles<'a> {
     /// Counter-clockwise.
     triangles: Vec<[usize; 3]>,
     /// Each directed edge `(a, b)` of a triangle, to the triangle.
-    edges: HashMap<(usize, usize), usize>,
+    edges: BTreeMap<(usize, usize), usize>,
     /// [`DEGENERATE`] scaled to the polygon, m² and m⁴.
     flat: f64,
     round: f64,

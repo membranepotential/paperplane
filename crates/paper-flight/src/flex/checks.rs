@@ -172,11 +172,15 @@ fn beam_sag(q: f64, length: f64, d: f64) -> f64 {
 /// gave less), and +0.2 % at 5 mm, so the model converges.
 const COARSE_STRIP: f64 = 0.10;
 
+/// A strip of the mesh sags and swings as the beam formula says for the
+/// strip stiffness `D` it was given, the quantity data sheets measure (D47,
+/// changed in FX4). The hinge mesh bends like a plate with a Poisson's ratio
+/// of 1/3, whose narrow strip is softer than its hinges by `1 − 1/9`; until
+/// FX4 the hinges got `D` itself and a strip sagged 12 % more than the
+/// formula (R11, finding 8).
 #[test]
-fn a_flat_strip_sags_and_swings_as_a_plate_with_a_poisson_ratio_of_one_third() {
-    // A narrow strip of a plate with Poisson's ratio ν is softer than `D` by
-    // `1 − ν²`; the hinge mesh behaves as ν = 1/3 (D47, the linear mesh model).
-    let d = 2.6e-4 * 8.0 / 9.0;
+fn a_flat_strip_sags_and_swings_as_the_beam_formula_with_its_strip_stiffness() {
+    let d = 2.6e-4;
     let q = Paper::A4_80.grammage.kg_per_m2() * GRAVITY;
     let formula = beam_sag(q, 0.08, d);
     let frequency_formula = 1.875f64.powi(2) / std::f64::consts::TAU * (d / (q / GRAVITY * 0.08f64.powi(4))).sqrt();

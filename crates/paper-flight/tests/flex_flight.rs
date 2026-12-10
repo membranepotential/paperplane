@@ -13,14 +13,14 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use common::corpus_planes;
-use paper_flight::flex::{FlexModel, Layers};
+use paper_flight::flex::{FlexModel, Layers, ReleaseShape};
 use paper_flight::structure::{StiffnessParams, Structure};
 use paper_flight::{
-    AeroParams, Ending, Environment, FlightModel, FlightReport, MAX_FLIGHT_TIME, PHYSICS_DT, Simulation, ThrowParams,
-    Trajectory,
+    AeroParams, CheckedFlight, Ending, Environment, FOLD_TIME, FlightModel, FlightReport, MAX_FLIGHT_TIME, PHYSICS_DT,
+    RigidState, Simulation, ThrowParams, Trajectory,
 };
 use paper_fold::PlaneGeometry;
-use paper_geom::Angle;
+use paper_geom::{Angle, DVec3};
 
 fn dart() -> PlaneGeometry {
     corpus_planes().into_iter().find(|p| p.name == "classic_dart").expect("the classic dart").geometry
@@ -221,6 +221,123 @@ fn step_returns_the_landing_of_a_flexible_flight() {
     assert!(landing.distance > 1.0);
 }
 
+fn the_basic() -> PlaneGeometry {
+    corpus_planes().into_iter().find(|p| p.name == "the_basic").expect("the basic").geometry
+}
+
+fn watched(flex: &Arc<FlexModel>, throw: ThrowParams) -> Simulation {
+    Simulation::stiff_watched(flex.clone(), throw, Environment::default(), AeroParams::default()).unwrap()
+}
+
+/// D68: a stiff flight whose bending is watched flies the rigid body of
+/// `Simulation::new` bit for bit, step by step, and ends as it does unless
+/// a part folds up first. The dart at 10 m/s lands; `the_basic` at 15 m/s
+/// folds up on the way, by the rule of the flexible flight (D49), after a
+/// part has turned beyond the limit for `FOLD_TIME`.
+#[test]
+fn a_watched_stiff_flight_flies_as_the_stiff_flight_bit_for_bit() {
+    for (plane, speed, folds) in [(dart(), 10.0, false), (the_basic(), 15.0, true)] {
+        let flex = flex(&plane, StiffnessParams::default());
+        let model = flex.structure().model().clone();
+        let stiff = stiff(&model, throw(speed, 3.0));
+        let mut watched = watched(&flex, throw(speed, 3.0));
+        assert!(watched.shape().is_none(), "a watched flight draws the stiff plane");
+        assert_eq!(watched.release_shape(), Some(ReleaseShape::Balanced));
+        let mut steps = 0;
+        let ending = loop {
+            let ending = watched.advance();
+            steps += 1;
+            assert_eq!(watched.state(), &stiff.trajectory.samples[steps], "after {steps} steps");
+            if let Some(ending) = ending {
+                break ending;
+            }
+        };
+        println!("{speed} m/s: {ending:?}, strains {:?}", watched.strains());
+        match ending {
+            Ending::FoldedUp(fold_up) => {
+                assert!(folds);
+                assert!(fold_up.time < stiff.trajectory.ending.expect("an ending").time());
+                let first = watched.strains().first().expect("a part turned beyond the limit first");
+                assert!(first.time <= fold_up.time - FOLD_TIME + PHYSICS_DT / 2.0);
+            }
+            Ending::Landed(_) => {
+                assert!(!folds);
+                assert_eq!(Some(ending), stiff.trajectory.ending);
+                assert_eq!(watched.energy_guard().steps, stiff.guarded);
+            }
+        }
+    }
+}
+
+/// D61: a failed search for the balance at the release is a typed result,
+/// not a shape of zeros the caller has to recognise. `the_basic` at 30 m/s,
+/// 3° off, is the one throw of the presets where it fails; the dart at the
+/// same throw settles.
+#[test]
+fn the_release_shape_says_whether_the_balance_settled() {
+    let release = |plane: &PlaneGeometry| {
+        let flex = flex(plane, StiffnessParams::default());
+        Simulation::flexible(flex, throw(30.0, 3.0), Environment::default(), AeroParams::default())
+            .unwrap()
+            .release_shape()
+    };
+    assert_eq!(release(&the_basic()), Some(ReleaseShape::Unsettled));
+    assert_eq!(release(&dart()), Some(ReleaseShape::Balanced));
+    let model = FlightModel::new(&dart()).unwrap();
+    let stiff = Simulation::new(model, throw(30.0, 3.0), Environment::default(), AeroParams::default()).unwrap();
+    assert_eq!(stiff.release_shape(), None);
+}
+
+/// The corners of the bent panels, world frame, of a flexible flight in
+/// `state` with `shape`, and those of the stiff plane.
+fn corners(flex: &FlexModel, state: &RigidState, shape: &paper_flight::flex::Shape) -> [Vec<DVec3>; 2] {
+    let centre = flex.structure().model().center_of_mass();
+    let world = |plane: &PlaneGeometry| -> Vec<DVec3> {
+        plane.panels().iter().flat_map(|p| p.outline().iter().map(|&c| state.to_world(c - centre))).collect()
+    };
+    [world(&flex.bent(shape)), world(&flex.bent(&flex.at_rest()))]
+}
+
+/// FX4: a flexible flight lands when a corner of the bent plane, not of
+/// the stiff one, reaches the floor. The dart thrown hard at the floor,
+/// banked 60°, comes down where the bending has moved the corners: no bent
+/// corner lies below the floor before the landing step, and one does after
+/// it, while no stiff corner has reached the floor yet. With the stiff
+/// corners, as before FX4, the flight went on through the landing step.
+#[test]
+fn a_flexible_flight_lands_with_the_corners_of_the_bent_plane() {
+    let plane = dart();
+    let flex = flex(&plane, StiffnessParams::default());
+    let throw = ThrowParams {
+        bank: Angle::from_degrees(60.0),
+        elevation: Angle::from_degrees(-20.0),
+        release_height: 0.6,
+        ..throw(20.0, 0.0)
+    };
+    let mut simulation =
+        Simulation::flexible(flex.clone(), throw, Environment::default(), AeroParams::default()).unwrap();
+    let lowest = |points: &[DVec3]| points.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
+    let mut stiff_reached = None;
+    let landing = loop {
+        let ending = simulation.advance();
+        let [bent, stiff] = corners(&flex, simulation.state(), simulation.shape().expect("a flexible flight"));
+        if lowest(&stiff) <= 0.0 && stiff_reached.is_none() {
+            stiff_reached = Some(simulation.time());
+        }
+        match ending {
+            Some(Ending::Landed(landing)) => {
+                assert!(lowest(&bent) <= 0.0, "a bent corner reached the floor");
+                break landing;
+            }
+            Some(other) => panic!("ended as {other:?}"),
+            None => assert!(lowest(&bent) > 0.0, "no bent corner below the floor at {:.4} s", simulation.time()),
+        }
+    };
+    println!("landed at {:.4} s; a stiff corner reached the floor at {stiff_reached:?}", landing.time);
+    assert_eq!(stiff_reached, None);
+    assert!(landing.point.y.abs() < 1e-9);
+}
+
 /// D46, "Checks": the flexible dart costs at most 0.2 s of computing per
 /// second of flight on top of the stiff one, on one thread, native. Timing:
 /// run in release.
@@ -283,6 +400,71 @@ fn table_of_the_presets() {
                 class(&b),
                 b.largest_turn.to_degrees(),
                 if folded { "folds up" } else { "lands" },
+            );
+        }
+    }
+}
+
+/// The table of D68: how each preset's throws end under the step-1 check
+/// of D21 (`CheckedFlight`, what the app flies today), as a watched stiff
+/// flight and as a flexible flight, the last two by the fold rule of D49.
+#[test]
+#[ignore = "prints the table of D68"]
+fn table_of_folding_up() {
+    let (environment, params) = (Environment::default(), AeroParams::default());
+    let ended = |ending: Option<Ending>| match ending {
+        Some(Ending::FoldedUp(f)) => format!("folds at {:.2} s", f.time),
+        Some(Ending::Landed(l)) => format!("lands at {:.1} m", l.distance),
+        None => "in the air".to_string(),
+    };
+    let to_end = |mut simulation: Simulation| {
+        while simulation.advance().is_none() && simulation.time() < MAX_FLIGHT_TIME {}
+        simulation.ending()
+    };
+    println!("preset | throw | step-1 check (D21) | watched stiff (D68) | flexible");
+    for preset in corpus_planes().into_iter().filter(|p| p.preset) {
+        let flex = flex(&preset.geometry, StiffnessParams::default());
+        let structure = Arc::new(flex.structure().clone());
+        for speed in [10.0, 15.0, 20.0, 25.0, 30.0] {
+            for sloppy in [0.0, 3.0] {
+                let throw = throw(speed, sloppy);
+                let mut checked = CheckedFlight::new(structure.clone(), throw, environment, params).unwrap();
+                while checked.step().is_none() && checked.simulation().time() < MAX_FLIGHT_TIME {}
+                let watched = to_end(Simulation::stiff_watched(flex.clone(), throw, environment, params).unwrap());
+                let flown = to_end(Simulation::flexible(flex.clone(), throw, environment, params).unwrap());
+                println!(
+                    "{} | {speed} m/s {} | {} | {} | {}",
+                    preset.name,
+                    if sloppy > 0.0 { "3° off" } else { "clean" },
+                    ended(checked.ending()),
+                    ended(watched),
+                    ended(flown)
+                );
+            }
+        }
+    }
+}
+
+/// FX4, review R11 "would mislead him", point 4: turned normals make the
+/// roll per sideslip of a turned-up wing 13 % to 21 % too large (D48). How
+/// far a sloppy throw goes sideways, stiff and flexible: the bending's share
+/// of the difference bounds what that error can move.
+#[test]
+#[ignore = "prints an investigation, asserts nothing"]
+fn how_far_a_sloppy_throw_goes_sideways() {
+    for name in ["classic_dart", "heavy_nosed", "suzanne", "the_stable"] {
+        let plane = corpus_planes().into_iter().find(|p| p.name == name).expect("a preset").geometry;
+        let flex = flex(&plane, StiffnessParams::default());
+        let model = flex.structure().model().clone();
+        for speed in [5.0, 10.0, 15.0] {
+            let throw = throw(speed, 3.0);
+            let (a, b) = (stiff(&model, throw), flexible(&flex, throw));
+            let sideways = |f: &Flown| f.trajectory.ending.expect("an ending").point().z;
+            println!(
+                "{name} {speed} m/s 3° off: sideways stiff {:+.2} m, flexible {:+.2} m, largest turn {:.1}°",
+                sideways(&a),
+                sideways(&b),
+                b.largest_turn.to_degrees()
             );
         }
     }

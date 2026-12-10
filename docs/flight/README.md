@@ -563,7 +563,7 @@ Assumptions: small deflections, elastic paper, no buckling. `E` and the 30° lim
 
 ### Step 2: flexible plane
 
-The design of this step is on its own page: [flexible-plane.md](flexible-plane.md) (D46 to D49, 2026-12-10; D60 to D62 after FX3). It is built: `Simulation::flexible` flies a plane whose paper bends ([the crate README](../../crates/paper-flight/README.md#the-flexible-plane-flight)); the app does not use it yet. It keeps the mesh below but does not integrate it in flight: the mesh is solved once per plane for its bending patterns, and the flight carries at most 8 shape coordinates beside the rigid body. The classic dart thrown at 20 m/s turns its wings by 20°, as step 1 says. The paragraphs below are the plan as it stood before that design.
+The design of this step is on its own page: [flexible-plane.md](flexible-plane.md) (D46 to D49, 2026-12-10; D60 to D62 after FX3; D68 to D70 after FX4). It is built: `Simulation::flexible` flies a plane whose paper bends ([the crate README](../../crates/paper-flight/README.md#the-flexible-plane-flight)); the app does not use it yet. It keeps the mesh below but does not integrate it in flight: the mesh is solved once per plane for its bending patterns, and the flight carries at most 8 shape coordinates beside the rigid body. The classic dart thrown at 20 m/s turns its wings by 20°, as step 1 says. The paragraphs below are the plan as it stood before that design.
 
 The plane becomes a mesh of springs, the bar-and-hinge model that Origami Simulator uses for folding ([research](../research/03-folding.md#physical-fold-simulation)):
 
@@ -581,7 +581,7 @@ Checks: a strip of paper fixed at one end sags as the beam formula predicts. For
 
 ## D21: Folded up in the air
 
-Decided 2026-12-10. This is the "in flight" half of [step 1 of D17](#step-1-stiffness-check).
+Decided 2026-12-10. This is the "in flight" half of [step 1 of D17](#step-1-stiffness-check). For the throw screen, [D68](flexible-plane.md#d68-one-fold-up-rule-with-and-without-bending) (FX4) replaces this rule by the fold rule of the flexible plane, with and without bending, once the bending switch is built; `CheckedFlight` stays for the report, the command line and the corpus.
 
 A flight with the stiffness check ends when the air folds the plane up. `CheckedFlight` (and `simulate_with_structure`, which records one) flies the rigid body of [D10](#d10-one-rigid-body-with-forces-per-strip) and asks the `Structure` of the plane, built once per plane, what the air loads of the moment do to each member.
 

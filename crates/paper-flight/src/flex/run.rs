@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::air::{Bend, Held, Load, Work, bent_load, bent_strip_loads, renew};
 use super::modes::symmetric_eigen;
-use super::{FLEX_AIR_EVERY, FOLD_LIMIT, FlexModel, Shape};
+use super::{FLEX_AIR_EVERY, FOLD_LIMIT, FlexModel, ReleaseShape, Shape};
 use crate::aero::{Flow, StripLoad};
 use crate::structure::Member;
 use crate::{FOLD_TIME, PHYSICS_DT};
@@ -43,6 +43,8 @@ pub(crate) struct Flexing {
     /// row-major (D46).
     inverse_mass: Vec<f64>,
     shape: Shape,
+    /// Whether the flight started in the balance of D61.
+    release: ReleaseShape,
     /// The change of the air load by the bending (D48).
     held: Held,
     /// Steps until the held change is renewed.
@@ -74,9 +76,13 @@ impl Flexing {
                 (0..n).map(|k| vectors[i * n + k] * vectors[j * n + k] / values[k]).sum()
             })
             .collect();
-        let sizes = balance(&model, flow).unwrap_or_else(|| vec![0.0; n]);
+        let (sizes, release) = match balance(&model, flow) {
+            Some(sizes) => (sizes, ReleaseShape::Balanced),
+            None => (vec![0.0; n], ReleaseShape::Unsettled),
+        };
         Flexing {
             shape: Shape::new(sizes, vec![0.0; n]),
+            release,
             beyond_since: vec![None; model.structure().parts().len()],
             model,
             inverse_mass,
@@ -87,6 +93,28 @@ impl Flexing {
 
     pub fn shape(&self) -> &Shape {
         &self.shape
+    }
+
+    pub fn model(&self) -> &FlexModel {
+        &self.model
+    }
+
+    pub fn release(&self) -> ReleaseShape {
+        self.release
+    }
+
+    /// Whether a part has turned further than [`FOLD_LIMIT`] at the last
+    /// call of [`Flexing::folded`].
+    pub fn beyond_limit(&self) -> bool {
+        self.beyond_since.iter().any(Option::is_some)
+    }
+
+    /// The part that has turned furthest beyond [`FOLD_LIMIT`] at the last
+    /// call of [`Flexing::folded`], if any.
+    pub fn furthest_beyond(&self) -> Option<Member> {
+        let turns = self.model.part_turns(&self.shape);
+        let beyond = (0..turns.len()).filter(|&part| self.beyond_since[part].is_some());
+        beyond.max_by(|&a, &b| turns[a].length().total_cmp(&turns[b].length())).map(Member::Part)
     }
 
     pub fn set_shape(&mut self, sizes: Vec<f64>, rates: Vec<f64>) {

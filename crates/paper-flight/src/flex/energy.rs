@@ -5,7 +5,7 @@
 //! in the stiff shape. [`Springs::stiffness`] is its second derivative
 //! there, worked out by hand; a test compares the two by finite differences.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use paper_fold::Paper;
 use paper_geom::{DMat3, DVec2, DVec3};
@@ -49,12 +49,23 @@ const PARALLEL_LAYERS: f64 = 0.9995;
 /// layer's panel; on its edge it is held by the crease there.
 const INSIDE_LAYER: f64 = 1e-7;
 
+/// The Poisson's ratio with which a mesh of near-equal triangles with hinge
+/// springs bends (D47, "the linear mesh model"): a narrow strip of such a
+/// mesh is softer than the stiffness of its hinges by `1 − (1/3)²`. Not a
+/// property of the paper; [`POISSON_RATIO`] is.
+const HINGE_MESH_POISSON_RATIO: f64 = 1.0 / 3.0;
+
 /// The stiffness values of the paper, from [`StiffnessParams`] and the
 /// [`Paper`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct PaperStiffness {
-    /// Bending stiffness `D` for bending along the machine direction (an
-    /// edge across the fibres), N·m.
+    /// Bending stiffness of the hinges for bending along the machine
+    /// direction (an edge across the fibres), N·m. `StiffnessParams` gives
+    /// the stiffness `D` of a narrow strip, which is what data sheets
+    /// measure; the hinges get `D / (1 − ν²)` with the mesh's
+    /// [`HINGE_MESH_POISSON_RATIO`], so a strip of the mesh bends like a
+    /// strip of the paper (D47, changed in FX4: before, the mesh was 11 %
+    /// softer than the paper it was given).
     pub bending_machine: f64,
     /// The same across the machine direction, N·m.
     pub bending_cross: f64,
@@ -69,9 +80,10 @@ pub(crate) struct PaperStiffness {
 impl PaperStiffness {
     pub fn new(params: &StiffnessParams, paper: &Paper) -> PaperStiffness {
         let t = paper.thickness.metres();
+        let strip_to_hinge = 1.0 / (1.0 - HINGE_MESH_POISSON_RATIO * HINGE_MESH_POISSON_RATIO);
         PaperStiffness {
-            bending_machine: params.modulus_machine * t.powi(3) / 12.0,
-            bending_cross: params.modulus_cross * t.powi(3) / 12.0,
+            bending_machine: params.modulus_machine * t.powi(3) / 12.0 * strip_to_hinge,
+            bending_cross: params.modulus_cross * t.powi(3) / 12.0 * strip_to_hinge,
             machine_axis: params.machine_direction.axis(paper.size),
             stretch: STRETCH_MODULUS * t,
             crease: params.crease_stiffness,
@@ -391,7 +403,7 @@ type Side = (usize, usize);
 
 fn hinges(mesh: &Mesh, rest: &[DVec3], joints: &[Joint], paper: &PaperStiffness) -> Vec<Hinge> {
     // Per pair of panels: whether the paper runs on flat between them.
-    let flat: HashMap<[usize; 2], bool> = joints
+    let flat: BTreeMap<[usize; 2], bool> = joints
         .iter()
         .map(|j| {
             let [a, b] = j.panels;
@@ -399,7 +411,7 @@ fn hinges(mesh: &Mesh, rest: &[DVec3], joints: &[Joint], paper: &PaperStiffness)
         })
         .collect();
     // Per edge: each triangle on it and the corner of that triangle off it.
-    let mut sides: HashMap<[usize; 2], Vec<Side>> = HashMap::new();
+    let mut sides: BTreeMap<[usize; 2], Vec<Side>> = BTreeMap::new();
     for (index, t) in mesh.triangles.iter().enumerate() {
         for k in 0..3 {
             let (a, b, far) = (t.corners[k], t.corners[(k + 1) % 3], t.corners[(k + 2) % 3]);

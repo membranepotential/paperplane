@@ -70,9 +70,11 @@ Paperplane keeps a log of each session on your machine: what you did and what th
 - Anything that looks wrong, is cut off, or is too small to hit on the phone.
 - Frame rate, fan noise, CPU and GPU load on your machine and in your browsers.
 
-## One measurement on real paper
+## Measure how far a paper dart bends
 
-**Not yet (2026-12-10).** The flight model can let the paper bend, and a plane thrown too hard then folds up. How stiff a folded dart really is, nobody has measured, and a coin on a dart's wing can tell whether the model is too soft, about right or too stiff. A review found that the first version of the steps and their numbers did not match each other, so wait until this section names the corrected steps in [flight/flexible-plane.md](flight/flexible-plane.md).
+The throw screen can fly a plane whose paper bends. Nobody has measured how far a real paper dart gives way, so the model is checked against your dart: fold a classic dart from 80 g/m² copy paper, clamp its keel between two rulers, lay a 1-cent and a 2-cent coin on each wing, and photograph how far the wing's edge drops against a millimetre scale. A strip of the same paper hanging over a table edge measures the paper's own stiffness. It takes about half an hour and needs two rulers or slats of at least 50 cm, five binder clips, a pin, two coins and a phone.
+
+The result tells whether the model's paper is too soft, about right or too stiff. Send the readings and the photos; the steps, what to note and the model's values are in [The owner's measurement](flight/flexible-plane.md#the-owners-measurement). A reviewer checked the steps and the table with an independent calculation on 2026-12-10.
 
 ## Known to be weak on 2026-12-10
 

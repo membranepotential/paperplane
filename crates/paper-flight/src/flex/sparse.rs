@@ -7,7 +7,7 @@
 //! that column, so the factor fits the storage. The ordering keeps the rows
 //! short: points that share a spring get numbers close to each other.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 
 use paper_geom::{DMat3, DVec3};
 
@@ -23,7 +23,7 @@ impl BlockMatrix {
     /// The sum of `blocks`, each `(i, j, block)` added at row `i` and column
     /// `j`. The caller adds both `(i, j)` and `(j, i)`.
     pub fn from_blocks(points: usize, blocks: impl IntoIterator<Item = (usize, usize, DMat3)>) -> BlockMatrix {
-        let mut sums: HashMap<(usize, usize), DMat3> = HashMap::new();
+        let mut sums: BTreeMap<(usize, usize), DMat3> = BTreeMap::new();
         for (i, j, block) in blocks {
             *sums.entry((i, j)).or_insert(DMat3::ZERO) += block;
         }
