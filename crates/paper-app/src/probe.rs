@@ -106,9 +106,6 @@ pub struct Probe {
     pub presses: usize,
     /// In how many frames the pointer was on the view, by the view's response.
     pub frames_on_view: usize,
-    /// In how many frames the shell said that the step opened to be walked
-    /// through from the bare sheet.
-    pub frames_from_start: usize,
     /// The paper of the last frame.
     pub shown: Option<Placed>,
 }
@@ -137,7 +134,6 @@ impl Probe {
             frames_with_a_key_down: 0,
             presses: 0,
             frames_on_view: 0,
-            frames_from_start: 0,
             shown: None,
         }
     }
@@ -167,7 +163,6 @@ impl Probe {
             self.presses += usize::from(input.pointer.any_pressed());
         });
         self.frames_on_view += usize::from(frame.view.response.hovered());
-        self.frames_from_start += usize::from(frame.from_start);
         let animating = self.elapsed < self.animate_for;
 
         match frame.areas.panels {

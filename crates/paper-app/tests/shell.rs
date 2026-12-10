@@ -207,7 +207,16 @@ fn the_steps_list_the_buttons_and_the_arrow_keys_walk_through_the_folds() {
     open_gallery(&mut app);
     app.click("plane-classic_dart").expect("the gallery lists the dart");
     app.click("gallery-fold").expect("the dart's page offers to fold it");
-    assert_eq!(progress(&app), Progress::Finished, "a plane from the gallery shows finished");
+    assert_eq!(progress(&app), Progress::After(0), "\"Fold it step by step\" begins at the bare sheet");
+    assert!(app.control("fold-step-0").is_some_and(|step| step.enabled), "with every step still listed");
+
+    // "Throw it" opens the finished plane; back in the Fold step it is still finished.
+    // The gallery still shows the dart's page.
+    open_gallery(&mut app);
+    app.click("gallery-throw").expect("the dart's page offers to throw it");
+    assert_eq!(app.step(), Some(Step::Throw));
+    app.click("step-fold").expect("back to the Fold step");
+    assert_eq!(progress(&app), Progress::Finished, "a thrown plane is the finished one");
 }
 
 #[test]

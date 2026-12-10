@@ -55,12 +55,6 @@ pub struct ScreenFrame<'a, T: Tab> {
     /// still while nothing is drawn. A screen that needs the real time must
     /// not take it from here.
     pub dt: f64,
-    /// True in the first frame of the Fold step after the gallery opened it
-    /// with [`Destination::FoldFromStart`], "Fold it step by step": the
-    /// screen then shows the plane at step 0, the bare sheet with every
-    /// step still ahead, instead of the finished plane. False in every
-    /// other frame, and for every other way into a step.
-    pub from_start: bool,
 }
 
 /// The places of the layout a screen fills.
@@ -390,20 +384,10 @@ pub struct OpenPlane {
 pub enum Destination {
     /// The Fold step at step 0: the bare sheet, to walk through the plane's
     /// steps one by one. The shell says so to the Fold screen with
-    /// [`ScreenFrame::from_start`].
+    /// `FoldState::start_at_the_sheet`.
     FoldFromStart,
     /// The Throw step, with the finished plane.
     Throw,
-}
-
-impl Destination {
-    /// The step that opens.
-    pub fn step(self) -> Step {
-        match self {
-            Destination::FoldFromStart => Step::Fold,
-            Destination::Throw => Step::Throw,
-        }
-    }
 }
 
 #[cfg(test)]

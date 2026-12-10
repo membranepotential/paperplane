@@ -410,42 +410,6 @@ fn the_widgets_look_as_stored() {
     golden::check("tests/snapshots", "widgets-phone-dialog", &mut app);
 }
 
-/// "Fold it step by step" once opened the Fold step with the plane
-/// finished. The shell now tells the screen that opens, in its first frame
-/// and only there, to begin at the bare sheet.
-#[test]
-fn the_gallerys_fold_it_step_by_step_tells_the_screen_once_to_begin_at_the_bare_sheet() {
-    let dart = Origin::Preset(Preset::ClassicDart);
-    let mut app = Headless::start(DESKTOP[0], DESKTOP[1]);
-    app.click(&format!("plane-{}", dart.id())).expect("the gallery lists the dart");
-    // Frame by frame: the press, then the release, in which the gallery
-    // asks the shell to open the Fold step.
-    let button = app.control("gallery-fold").expect("the page offers to fold it").rect.center();
-    app.move_to(button);
-    app.press(button);
-    app.release(button);
-    assert!(matches!(app.core().app().stage(), Stage::Fold(_)), "the Fold step is open");
-    // The probe stands in for the Fold screen, to see what it is told.
-    app.core_mut().app_mut().open_probe(Probe::new(ProbeCamera::Side));
-    app.advance(0.1);
-    assert_eq!(probe(&app).frames_from_start, 1, "said in the first frame, and once");
-    assert!(probe(&app).steps.len() > 1, "more frames ran");
-
-    // Throw it, and a step opened from the top bar, begin as before.
-    let mut app = Headless::start(DESKTOP[0], DESKTOP[1]);
-    app.click(&format!("plane-{}", dart.id())).expect("the gallery lists the dart");
-    let button = app.control("gallery-throw").expect("the page offers to throw it").rect.center();
-    app.move_to(button);
-    app.press(button);
-    app.release(button);
-    // The frame of the click says "One moment"; the next one enters.
-    app.advance(0.0);
-    assert!(matches!(app.core().app().stage(), Stage::Throw(_)), "the Throw step is open");
-    app.core_mut().app_mut().open_probe(Probe::new(ProbeCamera::Side));
-    app.advance(0.1);
-    assert_eq!(probe(&app).frames_from_start, 0);
-}
-
 fn software() -> crate::graphics::Graphics {
     use crate::graphics::{Api, Graphics};
     Graphics { api: Api::WebGl2, adapter: "SwiftShader Device (Subzero)".to_owned(), software: true }

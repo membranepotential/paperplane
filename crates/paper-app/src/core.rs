@@ -124,10 +124,6 @@ struct Shell {
     about_open: bool,
     /// The player has dismissed the warning about a software renderer.
     software_warning_dismissed: bool,
-    /// The gallery opened the Fold step to be walked through from the bare
-    /// sheet, and the screen has not been told yet: see
-    /// [`ScreenFrame::from_start`].
-    fold_from_start: bool,
     /// The last frame was asked for the Throw step and said "One moment";
     /// this frame enters it. See [`Core::open_step`].
     entering_throw: bool,
@@ -147,7 +143,6 @@ impl Core {
             menu_open: false,
             about_open: false,
             software_warning_dismissed: false,
-            fold_from_start: false,
             entering_throw: false,
             view: ViewOffset::default(),
             view_of: app.step(),
@@ -389,10 +384,14 @@ impl Core {
                 ui.ctx().request_repaint();
             }
             if let Some(OpenPlane { origin, to }) = output.open {
-                self.app.open_plane(origin);
-                // Throw opens only for a plane that flies; otherwise Fold stays.
-                self.open_step(to.step());
-                self.shell.fold_from_start = to == Destination::FoldFromStart;
+                match to {
+                    Destination::FoldFromStart => self.app.open_plane_at_the_sheet(origin),
+                    Destination::Throw => {
+                        self.app.open_plane(origin);
+                        // Throw opens only for a plane that flies; otherwise Fold stays.
+                        self.open_step(Step::Throw);
+                    }
+                }
                 ui.ctx().request_repaint();
             } else if let Some(request) = from_bar {
                 self.change_screen(ui.ctx(), request);
@@ -539,21 +538,19 @@ impl Core {
             Panels::Sides { .. } => None,
         };
         let open = &mut self.shell.sheet_open;
-        // Said once, to the screen that shows next.
-        let from_start = std::mem::take(&mut self.shell.fold_from_start);
         match self.app.screen_mut() {
             ScreenMut::Fold { view: fold_view, state, plane } => {
                 if let Some(sheet) = sheet {
                     sheet_chrome(ui, &sheet, &mut state.tab, open);
                 }
-                let frame = ScreenFrame { areas: areas::<FoldTab>(layout, state.tab), view, dt, from_start };
+                let frame = ScreenFrame { areas: areas::<FoldTab>(layout, state.tab), view, dt };
                 fold_stage::show(ui, &frame, fold_view, state, plane)
             }
             ScreenMut::Throw { stage, state } => {
                 if let Some(sheet) = sheet {
                     sheet_chrome(ui, &sheet, &mut state.tab, open);
                 }
-                let frame = ScreenFrame { areas: areas::<ThrowTab>(layout, state.tab), view, dt, from_start: false };
+                let frame = ScreenFrame { areas: areas::<ThrowTab>(layout, state.tab), view, dt };
                 throw_stage::show(ui, &frame, stage, state)
             }
             #[cfg(test)]
@@ -562,7 +559,7 @@ impl Core {
                     sheet_chrome(ui, &sheet, &mut probe.tab, open);
                 }
                 let areas = areas::<crate::probe::ProbeTab>(layout, probe.tab);
-                let frame = ScreenFrame { areas, view, dt, from_start };
+                let frame = ScreenFrame { areas, view, dt };
                 probe.show(ui, &frame)
             }
             ScreenMut::Gallery { .. } => unreachable!("the gallery has its own frame"),

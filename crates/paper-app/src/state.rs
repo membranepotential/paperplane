@@ -183,6 +183,14 @@ impl App {
         self.stage = Stage::Fold(FoldView::Flat);
     }
 
+    /// [`App::open_plane`], with the walk through the steps at its start:
+    /// the Fold step shows the bare sheet of the plane, every step still
+    /// ahead (the gallery's "Fold it step by step").
+    pub fn open_plane_at_the_sheet(&mut self, origin: Origin) {
+        self.open_plane(origin);
+        self.fold.start_at_the_sheet();
+    }
+
     /// What the open screen may read and change.
     pub fn screen_mut(&mut self) -> ScreenMut<'_> {
         match &mut self.stage {

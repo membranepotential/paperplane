@@ -91,7 +91,6 @@ The shell stores `GalleryState`, `FoldState`, `ThrowState` and `ThrowStage` and 
 | `frame.view.rect` | The free part of the view in points. |
 | `frame.view.projection` | The camera of the picture now on screen, with `to_screen(point)` (world to window) and `ray(pos)` (window to a line of sight in the world; `Ray::hit_plane` meets it with a plane such as the sheet on the floor). Also as `frame.view.to_screen` and `frame.view.ray`. |
 | `frame.dt` | Seconds since the last frame, at most `screen::MAX_DT` (0.1 s). See [Time](#time-and-drawing-again). |
-| `frame.from_start` | True in one frame only: the first frame of the Fold step after the player chose "Fold it step by step" in the gallery (`Destination::FoldFromStart`). The fold screen then shows the bare sheet, step 0, so that the walk begins at the beginning. False in every other frame and for every other screen. |
 | `view`, `plane` (fold) | Which of the two steps is open, and the plane. The fold screen changes the plane only with `Plane::set_program`; the packet, the flat panels and the shaped plane follow by themselves. |
 | `stage`, `state` (throw) | The plane as a `FlightReady` inside the stage, so the throw screen never sees a plane that does not fold; and what the screen keeps between visits. |
 | `frame.area`, `frame.pictures`, `current` (gallery) | Everything below the top bar; the pictures of the planes (see [Pictures](#pictures)); and the gallery entry the plane being built still is, if any. |
@@ -111,7 +110,7 @@ The shell stores `GalleryState`, `FoldState`, `ThrowState` and `ThrowStage` and 
 | `animating` | True while something moves by itself. See [Time](#time-and-drawing-again). |
 | `request` | `Request::GoTo(step)` or `Request::OpenGallery`: the shell opens that screen in the next frame. |
 
-`GalleryOutput` has `open: Option<OpenPlane>`, the plane the player chose and where to open it (`OpenPlane { origin, to }`), and `animating`. `to` is a `Destination`: `FoldFromStart` opens the Fold step and tells the fold screen once, through `frame.from_start`, to show the bare sheet; `Throw` opens the Throw step, or the Fold step for a plane that does not fly.
+`GalleryOutput` has `open: Option<OpenPlane>`, the plane the player chose and where to open it (`OpenPlane { origin, to }`), and `animating`. `to` is a `Destination`: `FoldFromStart` opens the Fold step at the bare sheet, with every step still ahead (the shell calls `FoldState::start_at_the_sheet` after `plane_replaced`); `Throw` opens the Throw step, or the Fold step for a plane that does not fly.
 
 What D18 asks for, and the part of the contract that carries it:
 
@@ -185,7 +184,7 @@ Because the window sleeps, the real time between two frames can be minutes. `fra
 | enters Throw | `ThrowStage::enter(plane, &mut state)` builds a new stage. Throw is offered only for a plane that folds and shapes. |
 | leaves Throw | The stage is dropped, so a flight in progress ends. What should survive belongs in `ThrowState`. |
 | opens the gallery | Nothing is lost; leaving it through the step control returns to the plane as it was. |
-| chooses a plane in the gallery | The fold program is replaced, `FoldState::plane_replaced` is called, and the step of the `Destination` opens: Fold with `frame.from_start` true in its first frame, or Throw. `ThrowState` stays. |
+| chooses a plane in the gallery | The fold program is replaced, `FoldState::plane_replaced` is called, and the step of the `Destination` opens: Fold after `FoldState::start_at_the_sheet`, or Throw. `ThrowState` stays. |
 
 #### Pictures
 
@@ -427,7 +426,7 @@ PAPERPLANE_UPDATE_SNAPSHOTS=1 cargo test -p paper-app      # rewrite every refer
 | Unit tests | Layout: the switch at 720 points, panels never cover the view, the sheet upright and on a phone held sideways, safe areas, touch sizes, the 44 points of the sheet's grip, the strip of a notice, room for a screen's buttons in the top bar. Frames: the record of who asked, and the one repeat before sleep. Which window events ask for no frame. Theme: colour contrast of 4.5:1, the 4-point grid. Pens and dashes. The plane and its source. The camera. The command line, with sizes and arguments that once made the program panic. The pictures store. |
 | `core/tests.rs` | The core fed by hand: safe-area insets move the layout once; layout, view rectangle and projection agree with what the renderer draws; the keyboard does not zoom the interface; the time step is cut. |
 | `ui/widgets/tests.rs` | Each widget in a bare egui context: what it draws (text, font, colour, place) and what it answers to a click. |
-| `probe/tests.rs` | The screen contract, with the test-only screen `probe`: own geometry and camera, animation and sleep afterwards, one call per frame, the top-bar button on a desktop and on phones, requests, lines and dashes, the orbit camera following a subject, `OrbitAnew` dropping the player's turn, the pointer taken by the screen, no keys and no pointer for a screen behind the menu or the About panel, `from_start` told once, the warning clear of a screen's cards, dialog, floating widgets, the replay bar. |
+| `probe/tests.rs` | The screen contract, with the test-only screen `probe`: own geometry and camera, animation and sleep afterwards, one call per frame, the top-bar button on a desktop and on phones, requests, lines and dashes, the orbit camera following a subject, `OrbitAnew` dropping the player's turn, the pointer taken by the screen, no keys and no pointer for a screen behind the menu or the About panel, the warning clear of a screen's cards, dialog, floating widgets, the replay bar. |
 | `tests/shell.rs` | The gallery and the menu, the About panel, the warning for a software adapter (and none for a graphics card), the workbench in the Fold step and the hall in the others, a drag that turns the camera at once while buttons keep their click, steps, the name of a changed plane, an unreadable file, Throw closed for a broken plane, the walk through the steps, undo and redo in the top bar, layouts on resize, the sheet upright and sideways, controls outside notch and home bar, camera gestures, a cancelled touch, an idle window sleeps. |
 | `tests/snapshots.rs` | The gallery and each step on a desktop (1280 by 800) and a phone (390 by 844 at 2 pixels per point), the open sheet upright and sideways, a phone with a notch, a plane that does not fold. |
 | A test of this README | The options section above equals `paperplane --help`. |

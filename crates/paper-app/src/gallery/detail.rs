@@ -25,14 +25,13 @@
 
 use egui::{Key, Pos2, Rect, Sense, Ui, UiBuilder, Vec2};
 use paper_fold::Paper;
-use paper_geom::DVec2;
 
 use super::text;
 use super::{Detail, Entry, Look, Viewpoint, stage, step_scene};
+use crate::fold_stage::{Emphasis, paint_crease_pattern};
 use crate::pictures::{PictureState, Slot};
 use crate::plane::Origin;
 use crate::screen::{Destination, GalleryFrame, OpenPlane};
-use crate::ui::pen::Pen;
 use crate::ui::registry::TestId;
 use crate::ui::widgets::{self, Canvas, Tone, Unit};
 use crate::ui::{text as shell_text, theme};
@@ -348,20 +347,13 @@ fn fold_steps(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut
     crease_pattern(ui, entry, detail.step);
 }
 
-/// The unfolded sheet with the creases of the first `steps` steps, in the
-/// line conventions of origami diagrams (D18 "The three drawings").
+/// The unfolded sheet with the creases of the first `steps` steps and the
+/// mirror line, drawn as the Fold step draws its crease pattern.
 fn crease_pattern(ui: &mut Ui, entry: &Entry, steps: usize) {
     let Canvas { rect, painter, .. } = widgets::graph_paper(ui, theme::DRAWING_HEIGHT);
-    let size = entry.plane.program().paper.size;
-    let inner = rect.shrink(theme::SPACE_3);
-    let scale = (inner.width() / size.width as f32).min(inner.height() / size.height as f32);
-    let origin = inner.center() - egui::vec2(size.width as f32, -(size.height as f32)) * scale / 2.0;
-    // Paper y runs up, the screen's down.
-    let at = |p: DVec2| origin + egui::vec2(p.x as f32, -(p.y as f32)) * scale;
-    let corners =
-        [DVec2::ZERO, DVec2::new(size.width, 0.0), DVec2::new(size.width, size.height), DVec2::new(0.0, size.height)];
-    painter.add(egui::Shape::closed_line(corners.iter().map(|&corner| at(corner)).collect(), Pen::INK.stroke()));
-    for crease in entry.plane.packet_after(steps).creases() {
-        Pen::crease(crease.kind).paint(&painter, &[at(crease.from), at(crease.to)]);
-    }
+    let program = entry.plane.program();
+    let creases: Vec<_> =
+        entry.plane.packet_after(steps).creases().into_iter().map(|crease| (crease, Emphasis::Plain)).collect();
+    let mirror = program.mirror.on_paper(&program.paper);
+    paint_crease_pattern(&painter, rect, &program.paper, &creases, mirror.as_ref());
 }
