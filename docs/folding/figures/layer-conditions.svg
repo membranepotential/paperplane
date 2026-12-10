@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" width="900" height="300" role="img">
+  <title>The four conditions on the layer order of a flat folding, each broken</title>
+  <text x="30" y="40" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">1. paper inside a folded crease</text>
+  <text x="30" y="58" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">it runs across the crease line</text>
+  <line x1="60" y1="200" x2="170" y2="200" stroke="#5d9bd3" stroke-width="4.5" stroke-opacity="1" stroke-linecap="butt"/>
+  <line x1="60" y1="164" x2="170" y2="164" stroke="#5d9bd3" stroke-width="4.5" stroke-opacity="1" stroke-linecap="butt"/>
+  <line x1="87.5" y1="182" x2="236" y2="182" stroke="#5d9bd3" stroke-width="4.5" stroke-opacity="1" stroke-linecap="butt"/>
+  <text x="79.5" y="186" font-size="12" fill="#8a96a8" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">c</text>
+  <path d="M 170 200 A 12.6 18 0 0 0 170 164" fill="none" stroke="#8a96a8" stroke-width="2.2"/>
+  <line x1="87.5" y1="182" x2="236" y2="182" stroke="#e3963b" stroke-width="4.5" stroke-opacity="1" stroke-linecap="butt"/>
+  <line x1="170" y1="92" x2="170" y2="226" stroke="#c96bb0" stroke-width="1" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="3 4"/>
+  <text x="170" y="244" font-size="11" fill="#c96bb0" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">crease line</text>
+  <text x="252" y="40" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">2. two folded creases interleave</text>
+  <text x="252" y="58" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">same line, same side: they cross</text>
+  <line x1="282" y1="200" x2="392" y2="200" stroke="#5d9bd3" stroke-width="4.5" stroke-opacity="1" stroke-linecap="butt"/>
+  <line x1="282" y1="164" x2="392" y2="164" stroke="#5d9bd3" stroke-width="4.5" stroke-opacity="1" stroke-linecap="butt"/>
+  <line x1="304" y1="182" x2="392" y2="182" stroke="#5d9bd3" stroke-width="4.5" stroke-opacity="1" stroke-linecap="butt"/>
+  <line x1="304" y1="146" x2="392" y2="146" stroke="#5d9bd3" stroke-width="4.5" stroke-opacity="1" stroke-linecap="butt"/>
+  <path d="M 392 200 A 12.6 18 0 0 0 392 164" fill="none" stroke="#8a96a8" stroke-width="2.2"/>
+  <path d="M 392 182 A 12.6 18 0 0 0 392 146" fill="none" stroke="#8a96a8" stroke-width="2.2"/>
+  <circle cx="401" cy="173" r="6" fill="none" fill-opacity="1" stroke="#e3963b" stroke-width="2"/>
+  <line x1="392" y1="92" x2="392" y2="226" stroke="#c96bb0" stroke-width="1" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="3 4"/>
+  <text x="392" y="244" font-size="11" fill="#c96bb0" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">crease line</text>
+  <text x="474" y="40" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">3. flat crease inside a folded one</text>
+  <text x="474" y="58" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">its paper goes on past the loop</text>
+  <line x1="504" y1="200" x2="614" y2="200" stroke="#5d9bd3" stroke-width="4.5" stroke-opacity="1" stroke-linecap="butt"/>
+  <line x1="504" y1="164" x2="614" y2="164" stroke="#5d9bd3" stroke-width="4.5" stroke-opacity="1" stroke-linecap="butt"/>
+  <line x1="531.5" y1="182" x2="614" y2="182" stroke="#5d9bd3" stroke-width="4.5" stroke-opacity="1" stroke-linecap="butt"/>
+  <line x1="614" y1="182" x2="680" y2="182" stroke="#5d9bd3" stroke-width="4.5" stroke-opacity="1" stroke-linecap="butt"/>
+  <path d="M 614 200 A 12.6 18 0 0 0 614 164" fill="none" stroke="#8a96a8" stroke-width="2.2"/>
+  <line x1="614" y1="182" x2="614" y2="182" stroke="#8a96a8" stroke-width="2.2" stroke-opacity="1" stroke-linecap="round"/>
+  <line x1="531.5" y1="182" x2="614" y2="182" stroke="#e3963b" stroke-width="4.5" stroke-opacity="1" stroke-linecap="butt"/>
+  <line x1="614" y1="182" x2="680" y2="182" stroke="#e3963b" stroke-width="4.5" stroke-opacity="1" stroke-linecap="butt"/>
+  <line x1="614" y1="92" x2="614" y2="226" stroke="#c96bb0" stroke-width="1" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="3 4"/>
+  <text x="614" y="244" font-size="11" fill="#c96bb0" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">crease line</text>
+  <text x="696" y="40" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">4. two flat creases cross</text>
+  <text x="696" y="58" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">the order swaps at the line</text>
+  <line x1="726" y1="200" x2="836" y2="200" stroke="#5d9bd3" stroke-width="4.5" stroke-opacity="1" stroke-linecap="butt"/>
+  <text x="718" y="204" font-size="12" fill="#8a96a8" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">a</text>
+  <line x1="726" y1="182" x2="836" y2="182" stroke="#5d9bd3" stroke-width="4.5" stroke-opacity="1" stroke-linecap="butt"/>
+  <text x="718" y="186" font-size="12" fill="#8a96a8" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">b</text>
+  <line x1="836" y1="182" x2="924" y2="182" stroke="#5d9bd3" stroke-width="4.5" stroke-opacity="1" stroke-linecap="butt"/>
+  <line x1="836" y1="200" x2="924" y2="200" stroke="#5d9bd3" stroke-width="4.5" stroke-opacity="1" stroke-linecap="butt"/>
+  <line x1="835" y1="200" x2="850" y2="182" stroke="#e3963b" stroke-width="2.4" stroke-opacity="1" stroke-linecap="round"/>
+  <line x1="835" y1="182" x2="850" y2="200" stroke="#e3963b" stroke-width="2.4" stroke-opacity="1" stroke-linecap="round"/>
+  <text x="932" y="204" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">b</text>
+  <text x="932" y="186" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">a</text>
+  <line x1="836" y1="92" x2="836" y2="226" stroke="#c96bb0" stroke-width="1" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="3 4"/>
+  <text x="836" y="244" font-size="11" fill="#c96bb0" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">crease line</text>
+  <text x="30" y="278" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Sketches in section, not engine output: layers seen edge-on, a half loop is a folded crease. Orange: the paper that passes through paper.</text>
+</svg>

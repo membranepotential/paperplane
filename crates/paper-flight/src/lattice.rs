@@ -4,7 +4,7 @@
 //! A lattice is built for one direction from which the air comes. Each sheet
 //! is cut into strips along that direction and each strip into panels. A
 //! sheet is a group of surfaces that meet along lines where the paper turns
-//! by a small angle, see `SHEET_TURN`; a surface without such
+//! by a small angle, see `PARTING`; a surface without such
 //! a neighbour is a sheet of its own. The strips are laid out on the sheet
 //! unfolded into one plane and then put back onto the paper, so that a line
 //! where the paper turns is a kink in the strips that cross it. A panel
@@ -83,14 +83,44 @@ impl AttachedLoad {
 /// the nose, the tail, and the four sides.
 pub(crate) const DIRECTIONS: [DVec3; 6] = [DVec3::X, DVec3::NEG_X, DVec3::Y, DVec3::NEG_Y, DVec3::Z, DVec3::NEG_Z];
 
-/// Surfaces that meet along a line where the paper turns by at most this
-/// angle are one sheet: the lattice lays its strips across all of them, and
-/// the line is a kink in the strips. Surfaces that meet at a larger angle
-/// get strips of their own. It is also the angle from which a sheet that is
-/// tilted against the direction of the lattice carries no vortices, see
-/// [`MAX_TILT_SINE`]: a flap behind a wing stays part of the wing's strips
+/// The band of the parting angle (D22, D55). Surfaces that meet along a line
+/// where the paper turns by at most the parting angle are one sheet: the
+/// lattice lays its strips across all of them, and the line is a kink in the
+/// strips. Surfaces that meet at a larger angle get strips of their own. A
+/// sheet that is tilted against the direction of the lattice by more than
+/// the parting angle carries no vortices in that lattice: its flow is
+/// separated whenever the air comes from near that direction. The two rules
+/// share the angle, so a flap behind a wing stays part of the wing's strips
 /// for as long as it would carry vortices at all.
-const SHEET_TURN: Angle = Angle::from_degrees(30.0);
+///
+/// The parting angle is not one number. The lattice is the mean of the
+/// lattices for all parting angles in this band, weighted by [`parted`]. A
+/// joint or a tilt that passes through the band moves the weight from one
+/// lattice to the other step by step, so no load jumps. With one angle of
+/// 30°, the middle of the band, the loads jumped where a turn or a tilt
+/// passed it: the lift of the classic dart by 13 % where its wings were
+/// raised by 15°, so that the halves turned by 30° against each other.
+///
+/// The width is our choice. The two lattices on either side of an angle
+/// differ by up to a tenth of the lift of a wing (the dart above) and much
+/// more for a flap (D55): 20° spread that over ten steps of the shape
+/// screen's slider of hinges, which turns the halves of a wing by 2° per
+/// step. The band holds no turn of a joint and no tilt of the presets as
+/// they are folded: their turns lie between 0° and 20° (`suzanne`'s wing
+/// halves, raised by 10° each) and from 80° on (keels), so their loads are
+/// the same as with one angle of 30°.
+const PARTING: [Angle; 2] = [Angle::from_degrees(20.0), Angle::from_degrees(40.0)];
+
+/// Turns and tilts closer than this, in radians, are one: those of the two
+/// halves of a mirror-symmetric plane differ by rounding.
+const SAME_TURN: f64 = 1e-9;
+
+/// A piece of the band of a smaller weight than this is left out of the
+/// lattice: its loads would not show, and its strips would cost as much as
+/// the others. A turn that lies exactly on an end of the band, such as that
+/// of a winglet raised by 20°, would otherwise add a lattice of a weight of
+/// 10⁻¹⁶.
+const LEAST_SHARE: f64 = 1e-9;
 
 /// The largest angle by which the air turns at a kink in the paper, the `S`
 /// of [`followed`]. Fitted to the lift that plain flaps with a sealed gap
@@ -145,13 +175,29 @@ const EDGE_STEPS: usize = 4;
 
 /// The last of these lines lies inside the strip by this share of half its
 /// width: a step of the outline that lies exactly on the edge, such as the
-/// side of a body under a wing, belongs to one of the two strips there.
-const EDGE_INSET: f64 = 1e-3;
+/// side of a body under a wing, belongs to one of the two strips there. A
+/// hundredth, 40 to 50 µm on the presets, also keeps the line off the seam
+/// between two members of a sheet that ends on the edge, a gap of a few
+/// micrometres; with a thousandth the line fell into the seam or onto the
+/// paper beyond it by turns as a wing moved, and the pitch moment of the
+/// classic dart jumped by a third where one wing turned past 78° (D55).
+const EDGE_INSET: f64 = 1e-2;
 
-/// An end of the paper that moves along the strip by more than this times
-/// the distance across it is a step: an edge swept by more than 80°
-/// (`tan 80°`) runs along the flow, as a side edge does.
-const STEEPEST_EDGE: f64 = 5.67;
+/// Halvings by which the edge walk finds the side of a seam between two
+/// members of a sheet: 24 put it within a 16-millionth of the reach of a
+/// joint, far below any length the loads notice.
+const SEAM_BISECTIONS: usize = 24;
+
+/// An end of the paper that moves along the strip between two lines of the
+/// edge walk as an edge swept by more than the second angle does is a step:
+/// such an edge runs along the flow, as a side edge does. Up to the first
+/// angle the outline runs on, as it did with the one angle of 80° before
+/// D55; between the two the end goes part of the way, see [`follows`]. The
+/// band is our choice: 2° keep the ends of every edge of the presets where
+/// they were (the steepest that runs on is swept by 79.2°, the gentlest
+/// step by 82.0°) and spread the move of a bound vortex over several steps
+/// of a slider.
+const STEEPEST_EDGE: [Angle; 2] = [Angle::from_degrees(80.0), Angle::from_degrees(82.0)];
 
 /// Core radius of a vortex as seen from another sheet, as a fraction of the
 /// strip width of the vortex. Without a core the velocity next to a vortex
@@ -159,12 +205,6 @@ const STEEPEST_EDGE: f64 = 5.67;
 /// line of another. Within one sheet no control point lies on a line, and a
 /// core would only distort the result (AVL does the same).
 const CORE: f64 = 0.1;
-
-/// A sheet whose largest surface is tilted against the direction of the
-/// lattice by more than the angle with this sine (30°) carries no vortices in
-/// that lattice: its flow is separated whenever the air comes from near that
-/// direction.
-const MAX_TILT_SINE: f64 = 0.5;
 
 /// Paper that lies above or below a larger surface, closer to it than this,
 /// in metres, feels no air of its own: the gap is thinner than the boundary layer, which is 1 to
@@ -208,6 +248,10 @@ pub(crate) struct Strip {
     /// The load from the strip's horseshoe vortices. `None` if the sheet
     /// carries no vortices in this lattice.
     pub attached: Option<AttachedLoad>,
+    /// The weight of the parting angles whose lattice the strip belongs to,
+    /// see [`PARTING`]: its load counts by this share. 1 where no turn of a
+    /// joint and no tilt lies in the band.
+    pub share: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -284,8 +328,9 @@ struct Sheet<'a> {
 
 impl<'a> Sheet<'a> {
     /// The sheet of the surfaces with the indices `indices` for air from
-    /// `from`.
-    fn new(surfaces: &'a [Surface], indices: &[usize], from: DVec3) -> Option<Sheet<'a>> {
+    /// `from`. It carries vortices if it is tilted against `from` by at most
+    /// the angle `parting`, in radians.
+    fn new(surfaces: &'a [Surface], indices: &[usize], from: DVec3, parting: f64) -> Option<Sheet<'a>> {
         // The largest surface is the host. Of two that are equally large,
         // such as the halves of a wing, the one that the air meets first: the
         // lattice for air from the left is then the mirror image of the one
@@ -320,7 +365,7 @@ impl<'a> Sheet<'a> {
                 (lo.min(direction.dot(*v)), hi.max(direction.dot(*v)))
             })
         };
-        let lifting = host.normal().dot(from).abs() <= MAX_TILT_SINE;
+        let lifting = tilt(host, from) <= parting;
         let flow = if lifting {
             host.in_plane((from - host.normal() * host.normal().dot(from)).normalize())
         } else {
@@ -401,12 +446,116 @@ impl<'a> Sheet<'a> {
     }
 }
 
+/// A smooth step from 0 at `low` to 1 at `high`, `3t² − 2t³` of the place `t`
+/// between them; its slope is zero at both ends.
+fn smooth_step(x: f64, low: f64, high: f64) -> f64 {
+    let t = ((x - low) / (high - low)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The share of a move of an end of the paper between two lines of the edge
+/// walk that the end of a strip follows, for the move along the strip over
+/// the distance across, `slope`: 1 for an edge swept by up to the first
+/// angle of [`STEEPEST_EDGE`], 0 for a step, and a smooth step between.
+fn follows(slope: f64) -> f64 {
+    let [gentle, step] = STEEPEST_EDGE.map(Angle::radians);
+    1.0 - smooth_step(slope.abs().atan(), gentle, step)
+}
+
+/// The angle in radians by which the plane of `surface` is tilted against
+/// the direction `from`: 0 if it lies along it, a right angle across it.
+fn tilt(surface: &Surface, from: DVec3) -> f64 {
+    surface.normal().dot(from).abs().min(1.0).asin()
+}
+
+/// The share of the parting angles of the band [`PARTING`] that are smaller
+/// than `angle`, in radians: of the lattices of the band, the share in which
+/// a joint that turns by `angle` parts its surfaces, and in which a sheet
+/// tilted by `angle` carries no vortices. 0 below the band, 1 above it, and
+/// a smooth step between, so that the loads change smoothly at its ends as
+/// well.
+fn parted(angle: f64) -> f64 {
+    let [low, high] = PARTING.map(Angle::radians);
+    smooth_step(angle, low, high)
+}
+
+/// The sheets of a lattice: the indices of the surfaces of each, and
+/// whether it carries vortices.
+type Layout = Vec<(Vec<usize>, bool)>;
+
+/// The sheets of the lattice for air from `from` with the parting angle
+/// `parting`, in radians.
+fn layout(surfaces: &[Surface], from: DVec3, parting: f64) -> Layout {
+    let groups = joined(surfaces, parting.cos());
+    let lifting = |group: &[usize]| Sheet::new(surfaces, group, from, parting).is_some_and(|sheet| sheet.lifting);
+    groups
+        .into_iter()
+        .map(|group| {
+            let lifting = lifting(&group);
+            (group, lifting)
+        })
+        .collect()
+}
+
+/// The angles in the band [`PARTING`], in radians and in increasing order, at
+/// which the lattice for air from `from` changes: the turn of every joint,
+/// and the tilt of every surface, which decides whether a sheet that it
+/// hosts carries vortices.
+fn changes(surfaces: &[Surface], from: DVec3) -> Vec<f64> {
+    let [low, high] = PARTING.map(Angle::radians);
+    let turns = surfaces
+        .iter()
+        .enumerate()
+        .flat_map(|(i, surface)| (i + 1..surfaces.len()).filter_map(move |j| surface.joint(j)))
+        .map(f64::acos);
+    let tilts = surfaces.iter().map(|surface| tilt(surface, from));
+    let mut angles: Vec<f64> = turns.chain(tilts).filter(|&angle| angle > low && angle < high).collect();
+    angles.sort_by(f64::total_cmp);
+    angles.dedup_by(|later, earlier| *later - *earlier <= SAME_TURN);
+    angles
+}
+
 impl Lattice {
     /// The lattice for air that comes from the unit vector `from`. Two
     /// surfaces are joined where they come closer than `joint_reach` metres.
+    ///
+    /// The mean of the lattices for the parting angles of the band
+    /// [`PARTING`]: the turns and tilts in the band cut it into pieces, all
+    /// parting angles of a piece give the same lattice, and the strips of
+    /// that lattice count by the weight of the piece. Neighbouring pieces
+    /// with the same sheets are one, and a piece of a weight below
+    /// [`LEAST_SHARE`] is left out.
     pub(crate) fn new(surfaces: &[Surface], from: DVec3, joint_reach: f64) -> Lattice {
-        let groups = joined(surfaces, SHEET_TURN.cos());
-        let sheets: Vec<Sheet> = groups.iter().filter_map(|group| Sheet::new(surfaces, group, from)).collect();
+        let [low, high] = PARTING.map(Angle::radians);
+        let bounds: Vec<f64> =
+            std::iter::once(low).chain(changes(surfaces, from)).chain(std::iter::once(high)).collect();
+        // Each piece as a parting angle in it, its weight, and its sheets.
+        let mut pieces: Vec<(f64, f64, Layout)> = Vec::new();
+        for piece in bounds.windows(2) {
+            let parting = (piece[0] + piece[1]) / 2.0;
+            let share = parted(piece[1]) - parted(piece[0]);
+            let layout = layout(surfaces, from, parting);
+            match pieces.last_mut() {
+                Some((_, last_share, last)) if *last == layout => *last_share += share,
+                _ => pieces.push((parting, share, layout)),
+            }
+        }
+        let strips = pieces
+            .into_iter()
+            .filter(|&(_, share, _)| share >= LEAST_SHARE)
+            .flat_map(|(parting, share, _)| {
+                let strips = Lattice::parted_at(surfaces, from, joint_reach, parting);
+                strips.into_iter().map(move |strip| Strip { share, ..strip })
+            })
+            .collect();
+        Lattice { strips }
+    }
+
+    /// The strips of the lattice for air from `from` with the parting angle
+    /// `parting`, in radians.
+    fn parted_at(surfaces: &[Surface], from: DVec3, joint_reach: f64, parting: f64) -> Vec<Strip> {
+        let groups = joined(surfaces, parting.cos());
+        let sheets: Vec<Sheet> = groups.iter().filter_map(|group| Sheet::new(surfaces, group, from, parting)).collect();
         let extent_of = |sheet: &Sheet| sheet.across.1 - sheet.across.0;
         let widest = sheets.iter().filter(|sheet| sheet.lifting).map(extent_of).fold(0.0, f64::max);
         let mut strips = Vec::new();
@@ -535,7 +684,9 @@ impl Lattice {
                     // runs on from the centre line to the edge. An end that
                     // jumps on the way, or paper that stops, is a step in
                     // the outline: the strip then keeps the end of its
-                    // centre line, and its edge there is a side edge.
+                    // centre line, and its edge there is a side edge. An
+                    // end that moves almost as steeply as a step goes part
+                    // of the way, see [`follows`].
                     let ends_at = |edge: f64| -> (f64, f64) {
                         let stretch = |s: f64, near: (f64, f64)| {
                             let ends = |chain: &Vec<Piece>| Some((chain.first()?.start, chain.last()?.end));
@@ -545,18 +696,40 @@ impl Lattice {
                             stretches.max_by(|a, b| shared(a).total_cmp(&shared(b)))
                         };
                         let reach = (edge - middle) * (1.0 - EDGE_INSET);
-                        let limit = STEEPEST_EDGE * reach.abs() / EDGE_STEPS as f64;
-                        let mut ends = (Some(trailing), Some(leading));
+                        let spacing = reach.abs() / EDGE_STEPS as f64;
+                        // The paper at `s`, or else at the nearest line on
+                        // the way back to the centre if the gap there is
+                        // narrower than the reach of a joint: such a gap is
+                        // the seam between two members of the sheet, which
+                        // laying them flat opens by a fraction of a
+                        // millimetre as a joint turns (0.1 mm on `suzanne`
+                        // with one wing at 118°). Taking the paper at the
+                        // side of the seam keeps the ends moving smoothly as
+                        // the seam opens (D55).
+                        let paper_at = |s: f64, near: (f64, f64)| {
+                            stretch(s, near).or_else(|| {
+                                let mut inner = s - joint_reach * reach.signum();
+                                stretch(inner, near)?;
+                                let mut outer = s;
+                                for _ in 0..SEAM_BISECTIONS {
+                                    let half = (inner + outer) / 2.0;
+                                    if stretch(half, near).is_some() { inner = half } else { outer = half }
+                                }
+                                stretch(inner, near)
+                            })
+                        };
+                        let mut kept = (1.0, 1.0);
                         let mut last = (trailing, leading);
                         for step in 1..=EDGE_STEPS {
-                            let Some(next) = stretch(middle + reach * step as f64 / EDGE_STEPS as f64, last) else {
+                            let s = middle + reach * step as f64 / EDGE_STEPS as f64;
+                            let Some(next) = paper_at(s, last) else {
                                 return (trailing, leading);
                             };
-                            ends.0 = ends.0.filter(|_| (next.0 - last.0).abs() <= limit).map(|_| next.0);
-                            ends.1 = ends.1.filter(|_| (next.1 - last.1).abs() <= limit).map(|_| next.1);
+                            kept.0 *= follows((next.0 - last.0) / spacing);
+                            kept.1 *= follows((next.1 - last.1) / spacing);
                             last = next;
                         }
-                        (ends.0.unwrap_or(trailing), ends.1.unwrap_or(leading))
+                        (trailing + kept.0 * (last.0 - trailing), leading + kept.1 * (last.1 - leading))
                     };
                     if sheet.lifting {
                         let (ends_left, ends_right) = (ends_at(left), ends_at(right));
@@ -630,6 +803,7 @@ impl Lattice {
                         plate_coefficient: average(&|member| members[member].surface.plate_coefficient()),
                         span: FiniteSpan::new(average(&|member| aspect_ratios[member])),
                         attached: None,
+                        share: 1.0,
                     });
                     ranges.push(first..vortices.len());
                 }
@@ -641,7 +815,7 @@ impl Lattice {
                 strip.attached = Some(attached_load(&vortices[range.clone()], &circulations[range]));
             }
         }
-        Lattice { strips }
+        strips
     }
 }
 

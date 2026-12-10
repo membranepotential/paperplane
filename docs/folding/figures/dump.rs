@@ -12,8 +12,8 @@
 
 use paper_fold::{
     Bend, Direction, FlapChoice, FoldError, FoldProgram, HingeAngle, LineSpec, Location, Mark, MirrorLine, Packet,
-    Paper, PaperPoint, PaperSide, PlaneGeometry, Preset, Shape, ShapeError, SheetSize, Step, flaps, fold, fold_pair,
-    fold_step, parse_program, partner, preview_step, shape, symmetry,
+    Paper, PaperPoint, PaperSide, PlaneGeometry, Preset, ReverseWay, Shape, ShapeError, SheetSize, Step, flaps, fold,
+    fold_pair, fold_step, parse_program, partner, preview_step, shape, symmetry,
 };
 use paper_geom::{Angle, DVec2, DVec3, Grammage, Isometry2, Line2, Thickness};
 use serde_json::{Value, json};
@@ -138,9 +138,12 @@ fn steps(program: &FoldProgram) -> (Vec<Value>, Packet) {
     let mut folded = Packet::unfolded(program.paper).expect("the paper is in range");
     let mut out = Vec::new();
     for (index, step) in program.steps.iter().enumerate() {
+        // `direction` is the direction of a fold or tuck, the way of a reverse fold.
         let (spec, kind, direction, choice) = match step {
             Step::Crease(spec) => (spec, "Crease", None, None),
             Step::Fold { line, direction, flaps } => (line, "Fold", Some(format!("{direction:?}")), Some(flaps)),
+            Step::Tuck { line, direction, flaps } => (line, "Tuck", Some(format!("{direction:?}")), Some(flaps)),
+            Step::Reverse { line, way, flaps } => (line, "Reverse", Some(format!("{way:?}")), Some(flaps)),
         };
         let offered = flaps(&folded, spec).expect("the line is defined");
         let preview = preview_step(&folded, step).expect("the step folds");
@@ -238,10 +241,11 @@ fn refusal(file: &str) -> Value {
         match preview_step(&folded, step) {
             Ok(preview) => folded = preview.after,
             Err(error) => {
-                let (Step::Crease(spec) | Step::Fold { line: spec, .. }) = step;
+                let spec = step.line();
                 let at = match &error {
                     FoldError::Sliver { at, .. } | FoldError::WouldTear { at, .. } => Some(location(at, &folded)),
                     FoldError::Blocked { at, .. } | FoldError::TooThick { at, .. } => Some(location(at, &folded)),
+                    FoldError::PassesThrough { at, .. } | FoldError::NoSpine { at } => Some(location(at, &folded)),
                     _ => None,
                 };
                 let instead = match &error {
@@ -304,13 +308,14 @@ fn hinge_sections() -> Value {
         // x > 0.12: a flap 80 mm wide.
         let step = fold_along(free(0.12, 0.0, -90.0), direction);
         let folded = fold_step(&Packet::unfolded(card()).expect("card"), &step).expect("the card folds");
-        let axis = Shape { orientation: paper_fold::Orientation { axis: free(0.0, 0.05, 90.0), up: paper_fold::Up::TowardViewer }, ..Shape::default() };
+        let axis = Shape {
+            orientation: paper_fold::Orientation { axis: free(0.0, 0.05, 90.0), up: paper_fold::Up::TowardViewer },
+            ..Shape::default()
+        };
         let mut angles = serde_json::Map::new();
         for degrees in [180.0, 150.0, 120.0, 90.0, 60.0, 30.0, 0.0] {
-            let wanted = Shape {
-                hinges: vec![HingeAngle { step: 0, angle: Angle::from_degrees(degrees) }],
-                ..axis.clone()
-            };
+            let wanted =
+                Shape { hinges: vec![HingeAngle { step: 0, angle: Angle::from_degrees(degrees) }], ..axis.clone() };
             angles.insert(format!("{degrees}"), shaped(&folded, &wanted));
         }
         out.insert(name.to_string(), json!({ "packet": packet(&folded), "angles": angles }));
@@ -378,7 +383,8 @@ fn bend() -> Value {
 fn pairs() -> Value {
     let at = |x: f64, y: f64| PaperPoint(DVec2::new(x, y));
     let sheet = Packet::unfolded(Paper::A4_80).expect("A4");
-    let corner = fold_along(LineSpec::PointOnto { moving: at(0.0, 0.297), target: at(0.105, 0.192) }, Direction::Valley);
+    let corner =
+        fold_along(LineSpec::PointOnto { moving: at(0.0, 0.297), target: at(0.105, 0.192) }, Direction::Valley);
     let open = fold_pair(&sheet, &MirrorLine::default(), &corner).expect("the pair folds");
     let half = fold_step(&sheet, &fold_along(LineSpec::Through(at(0.105, 0.0), at(0.105, 0.297)), Direction::Valley))
         .expect("folds in half");
@@ -405,6 +411,176 @@ fn pairs() -> Value {
     })
 }
 
+/// The error of a step that the engine refuses, with the place it names.
+fn refused(before: &Packet, step: &Step) -> Value {
+    let Err(error) = fold_step(before, step) else { return json!({ "error": null }) };
+    let at = match &error {
+        FoldError::Sliver { at, .. } | FoldError::WouldTear { at, .. } | FoldError::Blocked { at, .. } => Some(at),
+        FoldError::TooThick { at, .. } | FoldError::PassesThrough { at, .. } | FoldError::NoSpine { at } => Some(at),
+        _ => None,
+    };
+    json!({ "error": format!("{error:?}"), "message": error.to_string(), "at": at.map(|at| location(at, before)) })
+}
+
+/// How far the facet that holds the paper point `tip` turned its paper
+/// direction +y, in degrees: for a reverse fold, the turn of its spine.
+fn tip_turn(after: &Packet, tip: DVec2) -> Option<f64> {
+    let facet = after.facets().iter().find(|facet| facet.outline.contains(tip))?;
+    Some(facet.placement.apply_dir(DVec2::Y).angle_to(DVec2::Y).abs().to_degrees())
+}
+
+/// Tucks and reverse folds (D43, D44) on A4, as the tests of
+/// `src/tests/moves.rs` fold them.
+fn moves() -> Value {
+    let a4 = || Packet::unfolded(Paper::A4_80).expect("A4");
+    let after = |packet: &Packet, step: &Step| fold_step(packet, step).expect("the move folds");
+    let width = 0.21;
+    // Tucks. The top of the sheet folded down along y = 0.2 is the roof of
+    // a pocket that opens downwards; the bottom 8 cm go into it.
+    let roof = after(&a4(), &fold_along(free(0.0, 0.2, 0.0), Direction::Valley));
+    let bottom = free(0.0, 0.08, 180.0);
+    let tuck = Step::Tuck { line: bottom, direction: Direction::Valley, flaps: FlapChoice::All };
+    let same_fold = fold_along(bottom, Direction::Valley);
+    // The line y = 0.12 cuts the roof too: flap 1 is the sheet below it.
+    let deep = free(0.0, 0.12, 180.0);
+    let deep_tuck = Step::Tuck { line: deep, direction: Direction::Valley, flaps: FlapChoice::Only(vec![1]) };
+    let deep_fold = Step::Fold { line: deep, direction: Direction::Valley, flaps: FlapChoice::Only(vec![1]) };
+    let behind = after(&a4(), &fold_along(free(0.0, 0.2, 0.0), Direction::Mountain));
+    let mountain_tuck = Step::Tuck { line: bottom, direction: Direction::Mountain, flaps: FlapChoice::All };
+
+    // Reverse folds. The sheet folded in half along its long centre line;
+    // the spine meets the fold line at V. The tip side of the line makes
+    // the angle theta with the spine above V.
+    let half = after(&a4(), &fold_along(free(width / 2.0, 0.0, 270.0), Direction::Valley));
+    let v = DVec2::new(width / 2.0, 0.2);
+    let reverse = |theta: f64, way: ReverseWay| Step::Reverse {
+        line: free(v.x, v.y, 270.0 + theta),
+        way,
+        flaps: FlapChoice::All,
+    };
+    let tip = DVec2::new(0.104, 0.296);
+    let turns: Vec<Value> = [
+        (20.0, ReverseWay::Inside),
+        (45.0, ReverseWay::Inside),
+        (60.0, ReverseWay::Inside),
+        (90.0, ReverseWay::Inside),
+        (90.0, ReverseWay::Outside),
+        (120.0, ReverseWay::Outside),
+        (135.0, ReverseWay::Outside),
+        (160.0, ReverseWay::Outside),
+    ]
+    .into_iter()
+    .map(|(theta, way)| {
+        json!({ "theta": theta, "way": format!("{way:?}"), "turn": tip_turn(&after(&half, &reverse(theta, way)), tip) })
+    })
+    .collect();
+
+    // A fin: the reverse fold at 30°, shaped flat, and its hinges refused.
+    let fin_program = FoldProgram {
+        paper: Paper::A4_80,
+        steps: vec![fold_along(free(width / 2.0, 0.0, 270.0), Direction::Valley), reverse(30.0, ReverseWay::Inside)],
+        shape: Shape::default(),
+        mirror: MirrorLine::default(),
+    };
+    let fin = fold(&fin_program).expect("the fin folds");
+    let open =
+        |step: usize| Shape { hinges: vec![HingeAngle { step, angle: Angle::from_degrees(90.0) }], ..Shape::default() };
+    let refusal_of = |wanted: &Shape| shape(&fin, wanted).err().map(|error| format!("{error:?}"));
+    let flat = shape(&fin, &Shape::default()).expect("the fin shapes");
+    let point = |x: f64, y: f64| {
+        let mut found = flat.panels().iter().flat_map(|panel| panel.paper_points().iter().zip(panel.outline()));
+        found.find(|(paper, _)| paper.distance(DVec2::new(x, y)) < 1e-9).map(|(_, &at)| at).expect("a corner")
+    };
+    let (foot, meet, top) = (point(v.x, 0.0), point(v.x, v.y), point(v.x, 0.297));
+    let fin_angle = (top - meet).angle_between(meet - foot).to_degrees();
+
+    // Two spines: the sheet folded in half twice, the corner where both end.
+    let quarters = after(&half, &fold_along(free(0.0, 0.15, 180.0), Direction::Valley));
+    let corner = Step::Reverse { line: free(0.08, 0.15, 45.0), way: ReverseWay::Inside, flaps: FlapChoice::All };
+    let strips = Step::Reverse { line: free(0.05, 0.0, 90.0), way: ReverseWay::Inside, flaps: FlapChoice::All };
+    let line_of = |packet: &Packet, step: &Step| line(&preview_step(packet, step).expect("folds").line.line);
+
+    json!({
+        "tuck": {
+            "roof": packet(&roof),
+            "line": line_of(&roof, &tuck),
+            "tucked": packet(&after(&roof, &tuck)),
+            "folded": packet(&after(&roof, &same_fold)),
+            "deep_fold": refused(&roof, &deep_fold),
+            "deep_tuck": refused(&roof, &deep_tuck),
+            "behind": packet(&behind),
+            "mountain_tucked": packet(&after(&behind, &mountain_tuck)),
+        },
+        "reverse": {
+            "half": packet(&half),
+            "v": v2(v),
+            "inside_45": packet(&after(&half, &reverse(45.0, ReverseWay::Inside))),
+            "inside_45_line": line_of(&half, &reverse(45.0, ReverseWay::Inside)),
+            "outside_135": packet(&after(&half, &reverse(135.0, ReverseWay::Outside))),
+            "outside_135_line": line_of(&half, &reverse(135.0, ReverseWay::Outside)),
+            "fold_45": packet(&after(&half, &fold_along(free(v.x, v.y, 315.0), Direction::Valley))),
+            "inside_135": refused(&half, &reverse(135.0, ReverseWay::Inside)),
+            "outside_45": refused(&half, &reverse(45.0, ReverseWay::Outside)),
+            "turns": turns,
+            "quarters": packet(&quarters),
+            "no_spine": {
+                "one_layer": refused(&a4(), &reverse(45.0, ReverseWay::Inside)),
+                "beside_the_spine": refused(&half, &strips),
+                "two_spines": refused(&quarters, &corner),
+            },
+        },
+        "fin": {
+            "packet": packet(&fin),
+            "open_reverse": refusal_of(&open(1)),
+            "open_spine": refusal_of(&open(0)),
+            "fin_angle": fin_angle,
+            "foot": v3(foot),
+            "meet": v3(meet),
+            "top": v3(top),
+        },
+    })
+}
+
+/// Fold'N Fly's Zip Dart from the corpus, the worked example of tucks and
+/// reverse folds.
+fn zip_dart() -> Value {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/zip_dart.ron");
+    let program = parse_program(&std::fs::read_to_string(path).expect("readable")).expect("parses");
+    let (steps, folded) = steps(&program);
+    let built = shape(&folded, &program.shape).expect("the Zip Dart shapes");
+    let found = symmetry(&program).expect("the Zip Dart folds");
+    let partner_of = |step: usize| {
+        let before = fold(&FoldProgram { steps: program.steps[..step].to_vec(), ..program.clone() }).expect("folds");
+        match partner(&before, &program.mirror, &program.steps[step]) {
+            Ok(partner) => format!("{partner:?}"),
+            Err(none) => format!("NoPartner::{none:?}"),
+        }
+    };
+    let xs: Vec<f64> = built.panels().iter().flat_map(|panel| panel.outline().iter().map(|c| c.x)).collect();
+    let (tail, nose) = xs.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &x| (lo.min(x), hi.max(x)));
+    let centre: f64 =
+        built.panels().iter().map(|panel| panel.centroid().x * panel.area()).sum::<f64>() / program.paper.size.area();
+    let opened_reverse =
+        Shape { hinges: vec![HingeAngle { step: 3, angle: Angle::from_degrees(90.0) }], ..program.shape.clone() };
+    let text = ron::to_string(&program).expect("the program writes as text");
+    json!({
+        "paper": { "width": program.paper.size.width, "height": program.paper.size.height,
+            "thickness": program.paper.thickness.metres() },
+        "steps": steps,
+        "packet": packet(&folded),
+        "plane": plane(&built),
+        "facets": folded.facets().len(),
+        "panels": built.panels().len(),
+        "folds": program.steps.iter().filter(|step| step.is_fold()).count(),
+        "centre_of_mass_from_nose": (nose - centre) / (nose - tail),
+        "length": nose - tail,
+        "symmetry": { "pairs": found.pairs, "bend_pairs": found.bend_pairs, "symmetric": found.is_symmetric() },
+        "partners": { "3": partner_of(3), "5": partner_of(5), "7": partner_of(7), "10": partner_of(10) },
+        "open_reverse": shape(&folded, &opened_reverse).err().map(|error| format!("{error:?}")),
+        "ron_round_trip": parse_program(&text).as_ref() == Ok(&program),
+    })
+}
+
 /// Every preset in short: sizes, pairs, the lines that were moved onto
 /// corners, and the crease pattern.
 fn presets() -> Value {
@@ -419,7 +595,7 @@ fn presets() -> Value {
             // A point of a construction within 0.01 mm of a corner means the
             // corner: the line of the engine then differs from the line
             // through the points as they are written in the file.
-            let (Step::Crease(spec) | Step::Fold { line: spec, .. }) = step;
+            let spec = step.line();
             if let Some(as_written) = constructed(&folded, spec) {
                 let corners = folded.facets().iter().flat_map(|facet| facet.packet_outline().vertices().to_vec());
                 let asked = preview.line.constructed;
@@ -435,8 +611,9 @@ fn presets() -> Value {
                 // packet from where the constructed line puts it, halved.
                 let corners = folded.facets().iter().flat_map(|facet| facet.packet_outline().vertices().to_vec());
                 let (asked, used) = (preview.line.constructed, preview.line.line);
-                let strays =
-                    corners.map(|corner| asked.reflect(corner).distance(used.reflect(corner)) / 2.0).fold(0.0, f64::max);
+                let strays = corners
+                    .map(|corner| asked.reflect(corner).distance(used.reflect(corner)) / 2.0)
+                    .fold(0.0, f64::max);
                 moved_lines.push(json!({
                     "step": index,
                     "strays": strays,
@@ -450,11 +627,11 @@ fn presets() -> Value {
         let built = shape(&folded, &program.shape).expect("a preset shapes");
         let found = symmetry(&program).expect("a preset folds");
         let thickest = folded.thickest_place();
-        let folds = program.steps.iter().filter(|step| matches!(step, Step::Fold { .. })).count();
+        let folds = program.steps.iter().filter(|step| step.is_fold()).count();
         let xs: Vec<f64> = built.panels().iter().flat_map(|panel| panel.outline().iter().map(|c| c.x)).collect();
         let (tail, nose) = xs.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &x| (lo.min(x), hi.max(x)));
-        let centre: f64 =
-            built.panels().iter().map(|panel| panel.centroid().x * panel.area()).sum::<f64>() / program.paper.size.area();
+        let centre: f64 = built.panels().iter().map(|panel| panel.centroid().x * panel.area()).sum::<f64>()
+            / program.paper.size.area();
         out.insert(
             preset.id().to_string(),
             json!({
@@ -510,6 +687,8 @@ fn main() {
         "bend": bend(),
         "pairs": pairs(),
         "presets": presets(),
+        "moves": moves(),
+        "zip_dart": zip_dart(),
     });
     // One line per entry of the first two levels: short enough to store,
     // and a change of one example changes few lines.

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 460" width="900" height="460" role="img">
+  <title>A fin made by an inside reverse fold at 30 degrees</title>
+  <polygon points="80,430 221.75,430 221.75,160 146.15,29.05 80,29.05" fill="#5d9bd3" fill-opacity="0.25" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round"/>
+  <polygon points="146.15,29.05 108.34,94.53 221.75,160" fill="#d6a03c" fill-opacity="0.25" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round"/>
+  <polygon points="146.15,29.05 108.34,94.53 221.75,160" fill="#5d9bd3" fill-opacity="0.25" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round"/>
+  <polygon points="221.75,160 146.15,29.05 80,29.05 80,430 221.75,430" fill="#d6a03c" fill-opacity="0.25" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round"/>
+  <line x1="221.75" y1="430" x2="221.75" y2="160" stroke="#4f8fd6" stroke-width="2.6" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="7 4"/>
+  <text x="229.75" y="349" font-size="12" fill="#4f8fd6" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">spine of the body</text>
+  <line x1="221.75" y1="160" x2="108.34" y2="94.52" stroke="#e0685a" stroke-width="2.6" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="9 3 2 3"/>
+  <line x1="221.75" y1="160" x2="221.75" y2="29.05" stroke="#8a96a8" stroke-width="1" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="2 4"/>
+  <text x="227.75" y="25.05" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">where the tip's spine lay</text>
+  <line x1="130.56" y1="2.05" x2="248.75" y2="206.77" stroke="#c96bb0" stroke-width="1.4" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="6 4"/>
+  <text x="254.75" y="218.77" font-size="12" fill="#c96bb0" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">fold line</text>
+  <path d="M 221.75 80 A 80 80 0 0 0 181.75 90.72" fill="none" stroke="#52b17e" stroke-width="2.2"/>
+  <text x="196.75" y="68" font-size="13" fill="#52b17e" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">θ = 30°</text>
+  <path d="M 221.75 112 A 48 48 0 0 0 180.18 136" fill="none" stroke="#e3963b" stroke-width="2.2"/>
+  <text x="163.75" y="110" font-size="13" fill="#e3963b" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">2θ = 60°</text>
+  <circle cx="221.75" cy="160" r="4" fill="#8a96a8" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <text x="229.75" y="178" font-size="13" fill="#8a96a8" text-anchor="start" font-weight="700" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">V</text>
+  <text x="520" y="60" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">The packet: A4 folded in half along its long</text>
+  <text x="520" y="77" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">centre line (spine at x = 105 mm), then the tip</text>
+  <text x="520" y="94" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">reversed inside along a line at θ = 30° to the</text>
+  <text x="520" y="111" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">spine of the tip, where the line crosses the flap.</text>
+  <text x="520" y="128" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif"></text>
+  <text x="520" y="145" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">The tip is mirrored across the fold line, so its</text>
+  <text x="520" y="162" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">spine turns by twice the angle between the two:</text>
+  <text x="520" y="179" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">2θ = 60°. Shaped flat, the engine places the</text>
+  <text x="520" y="196" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">spine of the tip at 60.0000° to the keel's.</text>
+  <text x="520" y="213" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif"></text>
+  <text x="520" y="230" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Opening the reverse fold:</text>
+  <text x="520" y="247" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">  Locked { step: 1, by: None }</text>
+  <text x="520" y="264" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Opening the fold in half while it is closed:</text>
+  <text x="520" y="281" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">  Locked { step: 0, by: Some(1) }</text>
+  <line x1="520" y1="336" x2="546" y2="336" stroke="#4f8fd6" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="7 4"/>
+  <text x="552" y="341" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">valley, seen on the front</text>
+  <line x1="520" y1="358" x2="546" y2="358" stroke="#e0685a" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="9 3 2 3"/>
+  <text x="552" y="363" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">mountain: the spine of the tip, reversed</text>
+  <text x="520" y="390" font-size="12" fill="#c96bb0" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">pink, dashed: the fold line through V</text>
+</svg>

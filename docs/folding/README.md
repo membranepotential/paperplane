@@ -12,7 +12,10 @@ Decisions on this page:
 - [D8: The fold operation enforces the rules](#d8-the-fold-operation-enforces-the-rules)
 - [D9: Shaping opens folds to hinge angles](#d9-shaping-opens-folds-to-hinge-angles)
 - [D19: Mirrored folds are defined on the sheet](#d19-mirrored-folds-are-defined-on-the-sheet)
+- [D27: What the fold screen decides for the player](#d27-what-the-fold-screen-decides-for-the-player)
 - [D40: A plane that does not fold says so first](#d40-a-plane-that-does-not-fold-says-so-first)
+
+Tucks and reverse folds have a page of their own, [tucks-and-reverse-folds.md](tucks-and-reverse-folds.md), with D43 to D45.
 
 Related: [flight](../flight/README.md) and [rendering](../rendering/README.md) consume the `PlaneGeometry` defined here. The crate is `paper-fold`, see [architecture, D4](../architecture/README.md#d4-pure-core-and-thin-shell).
 Research: [folding mathematics](../research/03-folding.md), [records](../research/01-records.md) for the preset planes, [paper](../research/04-paper.md).
@@ -62,6 +65,7 @@ pub struct FoldProgram {
     pub paper: Paper,
     pub steps: Vec<Step>,
     pub shape: Shape,
+    pub mirror: MirrorLine,    // D19; not written to the file while it is the long centre line
 }
 
 pub struct Paper {
@@ -73,11 +77,16 @@ pub struct Paper {
 pub enum Step {
     /// Fold and unfold again. Leaves a guide line, changes nothing else.
     Crease(LineSpec),
-    /// Fold a flap by 180° and press it flat.
+    /// Fold a flap by 180° and press it flat, on top of all paper or under it.
     Fold { line: LineSpec, direction: Direction, flaps: FlapChoice },
+    /// Fold a flap by 180° into a pocket, right on or under the paper it hangs on (D43).
+    Tuck { line: LineSpec, direction: Direction, flaps: FlapChoice },
+    /// Reverse the tip of a flap that is folded onto itself (D44).
+    Reverse { line: LineSpec, way: ReverseWay, flaps: FlapChoice },
 }
 
 pub enum Direction { Valley, Mountain }
+pub enum ReverseWay { Inside, Outside }
 ```
 
 The pipeline turns the program into a plane in three pure functions. Each returns a type that can only hold valid results:
@@ -142,13 +151,15 @@ pub enum LineSpec {
 
 ```rust
 pub struct Packet {
+    paper: Paper,
     facets: Vec<Facet>,       // ordered bottom to top
-    guides: Vec<GuideLine>,
+    steps: Vec<StepRecord>,   // one per step applied: its guide lines, or its crease and kind of move
 }
 
 pub struct Facet {
-    outline: ConvexPolygon,   // in paper coordinates
-    placement: Isometry2,     // paper coordinates → packet coordinates
+    pub outline: ConvexPolygon,   // in paper coordinates
+    pub placement: Isometry2,     // paper coordinates → packet coordinates
+    pub moved_by: Vec<usize>,     // the fold steps that moved this paper, oldest first
 }
 ```
 
@@ -157,7 +168,7 @@ pub struct Facet {
 - Two facets are **connected** if they share an edge on the sheet. This is computed from the outlines, not stored.
 - The **crease pattern** (the landmarks, the creases with their kind, the FOLD export) is computed from the facets and the guide lines on every query and never stored, as [D6](#d6-the-fold-program-is-the-only-stored-state) demands. (Changed 2026-12-09: the first version compared every corner with every other one and every edge with every corner. A legal program of 160 crease steps, a grid of 6,724 landmarks, took 1.3 s per query, and the time grew with the third power of the number of crease steps.) The corners are now sorted into the cells of a grid over the sheet, about one per cell, and looked up in the cells around a place. A facet is divided by its guide lines by halving: along the middle guide first, then each half along the guides that cross it. The cost so grows about in step with the number of landmarks: 36 ms for that grid, 170 ms for four times as many, in a release build. (These times are from before the middles became landmarks. With them that grid has 20,008 landmarks, and the query for landmarks and creases takes 95 ms.) A preset takes 0.03 to 0.4 ms, a packet of 1,200 facets about 10 ms. The pattern is the same for every query on one packet, so the fold screen asks once per step, not on every move of the pointer. A test in `tests/timing.rs` fails if the growth comes back.
 
-A single global order is enough because every fold step puts the moved flap on top of everything (valley) or below everything (mountain).
+A single global order is enough. A fold step puts the moved flap on top of everything (valley) or below everything (mountain). A tuck or a reverse fold puts its paper in between, at a place that one rule computes from the order before ([how the layer order is built](tucks-and-reverse-folds.md#how-the-layer-order-is-built)); the order of two facets that do not lie on each other means nothing physical, so any place among them is right.
 
 ## D8: The fold operation enforces the rules
 
@@ -179,22 +190,41 @@ Input: a packet, a line in packet coordinates, a direction, and a flap choice.
 | The fold must move some paper and leave some. | A line with no paper on its moving side folds nothing. A fold that moves all the paper only turns the packet over. Paper on the other side of the line is not required: a flap that lies folded along the line can be folded back along it. | `LineMissesPaper` |
 | The fold must not cut off a sliver. | Both parts of a facet that the fold cuts must be a hundredth of a millimetre wide, and no new corner may lie closer than that to an old one. Layers that the fold does not move are not cut and do not count. See [D7](#d7-fold-lines-are-defined-by-landmarks) for the reason and for the lines that are moved onto a corner instead. | `Sliver` |
 | The chosen flaps must exist. | A flap number beyond the flaps on the moving side, or an empty list of flaps. | `NoSuchFlap { index }`, `NoFlapChosen` |
-| The flap must be free. | Every connection between a moved facet and a facet that stays must lie on the fold line. Otherwise the paper would tear. Step 2 guarantees this for whole flaps; the rule matters when later operations (tucks) select partial flaps. | `WouldTear` |
+| The flap must be free. | Every connection between a moved facet and a facet that stays must lie on the fold line. Otherwise the paper would tear. Step 2 guarantees this for whole flaps, and every kind of step moves whole flaps; the rule guards the move against a set of facets that is not made of whole flaps. | `WouldTear` |
 | The flap must not be blocked. | For a valley fold, no facet that stays may lie on top of a moved facet. For a mountain fold, none may lie below. | `Blocked { by }` |
 | The packet must not have too many facets. | A fold or a bend that would cut the paper into more than 2,000 facets (`Packet::MAX_FACETS`) is refused. See [running times and limits](#running-times-and-limits). | `TooManyFacets { facets }` |
 | The fold must not be too thick. | A flap of `k` layers bends around a radius of about `k · thickness`. `k` is the largest number of moving layers that lie on each other along the line. The fold is refused if no corner of the flap lies at least 3 radii from the line. The factor 3 is an estimate, see [open points](#open-points). | `TooThick { layers }` |
+| No paper may pass through paper. | Tucks and reverse folds only: their paper lands inside the packet, so the engine checks the new layer order with the conditions of a flat folding ([D43](tucks-and-reverse-folds.md#the-rule-against-paper-through-paper)). A plain fold lands outside and needs no such check. | `PassesThrough { by, at }` |
+| A reverse fold needs a flap with a spine. | Reverse folds only: the moved paper is folded onto itself along exactly one crease that ends on the line, and falls into two halves there ([D44](tucks-and-reverse-folds.md#d44-a-reverse-fold-turns-the-two-halves-of-a-flap-opposite-ways)). | `NoSpine { at }` |
 
 Kawasaki's and Maekawa's theorems are not rules. Every packet satisfies them by construction. They are test oracles instead, see [the fuzz test](#the-fuzz-test).
 
 ### What step-by-step folds cannot do (yet)
 
-Tucks and reverse folds are built in the engine since 2026-12-10: see [tucks-and-reverse-folds.md](tucks-and-reverse-folds.md) (D43 to D45). The fold screen has no tools for them yet. The table below is the state before that.
+(Rewritten 2026-12-10.) The engine folds three kinds of move: the fold, the tuck and the reverse fold. The fold screen offers folds and crease steps only; its tools for the other two are in work. Some moves of origami stay out.
 
-| Operation | Used for | Plan |
+**What the engine can do.** Each move mirrors the paper it moves across the line, as a fold does. The moves differ in where that paper lands in the layers.
+
+| Move | What it does | Used for | Decision |
+|---|---|---|---|
+| Fold (`Step::Fold`) | The flap lands on top of all paper (valley) or under it (mountain). | Almost every step of a paper plane | [D8](#d8-the-fold-operation-enforces-the-rules) |
+| Tuck (`Step::Tuck`) | The flap lands right on the paper it hangs on (valley) or right under it (mountain): into the pocket between that paper and the layers on it. | Edges tucked under a layer, as in the Zip Dart | [D43](tucks-and-reverse-folds.md#d43-a-tuck-lands-against-the-paper-it-hangs-on) |
+| Reverse fold (`Step::Reverse`) | The two layers of a flap folded onto itself turn opposite ways: the tip goes between the layers (`Inside`) or around them (`Outside`). | Tail fins, noses, the waterbomb base | [D44](tucks-and-reverse-folds.md#d44-a-reverse-fold-turns-the-two-halves-of-a-flap-opposite-ways) |
+
+Mirrored folds, symmetry and shaping treat the new moves as [D45](tucks-and-reverse-folds.md#d45-tucks-and-reverse-folds-pair-and-open-like-folds-where-paper-allows) says: a tuck pairs with a tuck and opens like a fold; a reverse fold pairs with a reverse fold of the same way and never opens. The corpus has one plane that needs both moves, the Zip Dart (`crates/paper-fold/tests/corpus/zip_dart.ron`). [model.md](model.md) explains the mathematics of all three.
+
+**What the fold screen cannot do yet.** It has no tool for a tuck and none for a reverse fold; both are in work. A program with these steps folds and flies, and the step list shows them, for now under the name of a fold, but the player cannot make them on the screen.
+
+**What stays out.**
+
+| Move | Why | Where it is argued |
 |---|---|---|
-| Tuck a flap into a pocket | Locks such as the Nakamura lock variants | Later: a fold step whose flap lands between layers instead of on top |
-| Reverse fold | Tail fins, some noses | Later: a compound step |
-| Tape | Suzanne and other record planes | Left out (decided 2026-12-09). Its main job is to hold layers together, which only matters once crease springs exist. |
+| Reverse fold of a flap with two spines, or with more than two halves at the line | The engine cannot tell which layers go which way. It refuses such a flap as `NoSpine`; the player can reverse it in parts. | [What stays out](tucks-and-reverse-folds.md#what-stays-out) |
+| Reverse fold opened partly, or a keel opened with a reverse fold in it | Four creases meet at the tip and move together; one hinge angle per step cannot say that. | [D45, shaping](tucks-and-reverse-folds.md#shaping-d9) |
+| Squash fold, open sink | They open a flap into a new shape, which no mirror of facets gives. | [What stays out](tucks-and-reverse-folds.md#what-stays-out) |
+| Crimp as one step | A crimp is two reverse folds and can be made as two steps. | [What stays out](tucks-and-reverse-folds.md#what-stays-out) |
+| Tuck into a pocket that does not open onto the flap's own paper | No plane of the research needs it. | [What stays out](tucks-and-reverse-folds.md#what-stays-out) |
+| Tape | Left out (decided 2026-12-09). Its main job is to hold layers together, which only matters once crease springs exist. | this page |
 
 ## D9: Shaping opens folds to hinge angles
 
@@ -216,13 +246,13 @@ pub struct Bend {
 
 pub struct Orientation {
     pub axis: LineSpec,  // on the flat packet, from the tail toward the nose
-    pub up: Up,          // TowardViewer, AwayFromViewer, LeftOfAxis, RightOfAxis
+    pub up: Up,          // TowardViewer, AwayFromViewer, LeftOfAxis, RightOfAxis, Turned { pitch, roll }
 }
 ```
 
 - A **hinge angle** opens an existing fold step. Opening both wing folds to 90° gives the usual T shape. Opening them a little further gives dihedral.
 - A **bend** is a new line with a small angle that was never pressed flat. The most important one is the upward bend of the trailing edge, which acts as an elevator and is the main trim control of a paper plane. A bend chooses its flaps like a fold step. Its direction refers to the flat packet: a valley bend lifts the flap toward the viewer. The two wings of a plane with a keel open in opposite directions, so an elevator needs one bend per wing, each with its own flap.
-- The **orientation** places the plane in the frame that flight and rendering use: `+x` to the nose, `+y` up, `+z` to the right wing. The packet alone does not say where the nose is. The axis is a line on the flat packet; the point it is built from becomes the origin. `Up` names the side that faces up: the side of the packet toward the viewer or away from it, for planes whose wings stay in the plane of the packet, or the left or right of the axis, for planes with a keel, whose wings open out of the packet.
+- The **orientation** places the plane in the frame that flight and rendering use: `+x` to the nose, `+y` up, `+z` to the right wing. The packet alone does not say where the nose is. The axis is a line on the flat packet; the point it is built from becomes the origin. `Up` names the side that faces up: the side of the packet toward the viewer or away from it, for planes whose wings stay in the plane of the packet, or the left or right of the axis, for planes with a keel, whose wings open out of the packet. `Up::Turned { pitch, roll }` names any other direction; the fold screen finds it for a plane whose halves mirror across no plane of the packet ([D27](#d27-what-the-fold-screen-decides-for-the-player)).
 
 **Which folds can be opened?** (Changed 2026-12-09: the first rule refused every fold that a later fold had moved, also when the later fold left its crease whole. The rule now looks at the crease itself.) The crease of a fold step is every edge on the sheet where paper that the step moved meets paper that it did not move. Later folds carry these edges along. The fold can be opened if, on the finished packet:
 
@@ -456,7 +486,7 @@ A flat packet must always shape. The short run is part of `cargo test`; the long
 
 ## Running times and limits
 
-The fold screen folds again on every move of the pointer, so one fold step must take a few milliseconds at most. Two limits keep every query short, whatever a file holds:
+The fold screen asks the engine for a preview of the step whenever the line that the player drags changes ([what the fold screen asks](#what-the-fold-screen-asks)), so one fold step must take a few milliseconds at most. Two limits keep every query short, whatever a file holds:
 
 - `FoldProgram::MAX_ITEMS`: a program has at most 1,000 steps, hinges and bends together.
 - `Packet::MAX_FACETS`: a packet has at most 2,000 facets. (Added 2026-12-09: a legal file with a sheet of 2 m by 2 m, a tenth as thick as writing paper, came to 4,440 facets after 13 folds, and every further fold took 0.07 to 0.15 s.) The number is far above what paper holds: the presets have 8 to 64 facets, and random folds of a sheet of A4 come to a stop near 1,600 facets, where every further fold is refused as too thick. At the limit one fold step takes about 6 ms and the flat shape about 35 ms, in a release build on a desktop machine.
@@ -468,7 +498,7 @@ Three loops of a fold step compared every facet with every other one (finding th
 
 The layer heights of the shaping stage still compare every facet with every one below it. In a pile, where every facet lies on every other, nothing less would do; the facet limit bounds the cost.
 
-Times in milliseconds, before and after the changes of 2026-12-09, measured one after the other on the same machine. "Step" is the last fold step of the program, "flat shape" the shape with no fold opened.
+Times in milliseconds, before and after the changes of 2026-12-09, measured one after the other on the same machine. "Step" is the last fold step of the program, "flat shape" the shape with no fold opened. These numbers come from a measurement made that day, not from a test that can repeat it. The test `long_programs_fold_and_shape_fast` in `crates/paper-fold/tests/timing.rs` measures something else: a whole program, all its fold steps together, and its shape. Its numbers of 2026-12-10 are in [model.md, running times and limits](model.md#16-running-times-and-limits).
 
 | Program | Facets | Step, release | Step, test build | Flat shape, release | Landmarks, release |
 |---|---|---|---|---|---|

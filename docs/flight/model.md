@@ -219,7 +219,7 @@ The roll inertia is 16 times smaller than the other two: a dart is long and narr
 |---|---|---|
 | **Surface** | All panels that the air sees as one flat plate: parallel layers that lie on each other or touch in one plane | `Surface`, `surface.rs` |
 | **Joint** | A line along which the paper goes on from one surface into another, with a turn of less than a right angle | `joint`, `surface.rs` |
-| **Sheet** | Surfaces that are joined by turns of at most 30°. The air flows across such a line without leaving the paper | `Sheet`, `lattice.rs` |
+| **Sheet** | Surfaces that are joined by turns of at most the parting angle, 20° to 40° (see below). The air flows across such a line without leaving the paper | `Sheet`, `lattice.rs` |
 | **Strip** | A band of a sheet along the flow, a few millimetres wide. Each strip gets one force | `Strip`, `lattice.rs` |
 
 **Surfaces.** `group_by_plane` puts two panels into one surface if their normals differ by at most 0.5° (`PARALLEL_TOLERANCE`), their planes lie at most a stack gap apart (`stack_gap`: 1 mm, or 1.5 paper thicknesses if that is more), and their outlines touch or overlap. A stack of any height is one surface. The surface keeps the outlines that are not covered by another one, measures its area with 256 strips (`AREA_STRIPS`) so that overlapping layers count once, and gets two axes in its plane: the first is $+x$ projected into the plane (or $+y$ if that projection is shorter than 0.5).
@@ -230,11 +230,19 @@ The roll inertia is 16 times smaller than the other two: a dart is long and narr
 2. The joint stores the **continuity**: the cosine of the angle by which the paper turns there. A turn of 6° has 0.995; a right angle has 0 and is no joint.
 3. `connect` carries the continuity on across several joints: the continuity between two surfaces is the largest product of cosines along any chain of joints.
 4. Every size that the formulas below need is then taken across the joints. The **effective extent** of a surface is its extent widened by the joined paper, each piece weighted by its continuity; the **effective area** is the sum of continuity times area (`effective_extent`, `effective_area`). The aspect ratio and the plate coefficient of a wing with a bent corner are those of the whole wing.
-5. A **sheet** is a set of surfaces joined by turns of at most 30° (`SHEET_TURN`). One lattice of vortices spans a sheet, so the lift of the wing does not drop to zero at the kink and start again behind it.
+5. A **sheet** is a set of surfaces joined by turns of at most the **parting angle**. One lattice of vortices spans a sheet, so the lift of the wing does not drop to zero at the kink and start again behind it.
 
 Geometrically: unfold the smaller surface about the joint into the plane of the larger one. The strips are laid on this flattened sheet. Each small panel of a strip then takes the normal that the real paper has under it, so the kink still deflects the air ([Bent facets](#bent-facets-a-kink-in-a-strip)).
 
-**Six lattices.** The direction of the flow decides which edge of a sheet is its leading edge. The model prepares six sets of strips, one for the air coming from each of $+x, -x, +y, -y, +z, -z$ in body axes (`DIRECTIONS` in `lattice.rs`; [Six lattices](README.md#six-lattices)). In a set, a sheet is **lifting** if the direction lies within 30° of its plane ($|\hat{\mathbf{n}} \cdot \hat{\mathbf{d}}| \le 0.5$, `MAX_TILT_SINE`). A lifting sheet gets vortices. A sheet that stands more across the flow gets strips for the plate model only. The flow direction on a sheet is the direction $\hat{\mathbf{d}}$ projected into the plane of its largest surface.
+**Six lattices.** The direction of the flow decides which edge of a sheet is its leading edge. The model prepares six sets of strips, one for the air coming from each of $+x, -x, +y, -y, +z, -z$ in body axes (`DIRECTIONS` in `lattice.rs`; [Six lattices](README.md#six-lattices)). In a set, a sheet is **lifting** if its largest surface is tilted against the direction by at most the parting angle ($\arcsin |\hat{\mathbf{n}} \cdot \hat{\mathbf{d}}| \le \theta$). A lifting sheet gets vortices. A sheet that stands more across the flow gets strips for the plate model only. The flow direction on a sheet is the direction $\hat{\mathbf{d}}$ projected into the plane of its largest surface.
+
+**The parting angle is a band** ([D55](README.md#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way)). One angle $\theta$ decides both rules above. It is not one number: each lattice is the mean of the lattices for all $\theta$ in the band from 20° to 40° (`PARTING`), weighted by the smooth step
+
+$$P(a) = 3t^2 - 2t^3, \qquad t = \operatorname{clamp}\!\left(\frac{a - 20^\circ}{40^\circ - 20^\circ}, 0, 1\right) \tag{3a}$$
+
+*In words: $P(a)$ is the share of the parting angles below $a$. A joint that turns by $a$ is parted in that share of the lattices, and a sheet tilted by $a$ carries no vortices in it.*
+
+The turns and tilts that lie inside the band cut it into pieces (`changes`). All $\theta$ of a piece give the same sheets, so `Lattice::new` builds one lattice per piece, at the middle of the piece (`parted_at`), and each of its strips carries the weight of the piece, $P(\text{upper end}) - P(\text{lower end})$, as its `share`. Every load of the strip is multiplied by it. Neighbouring pieces with the same sheets are one; a piece of weight below $10^{-9}$ (`LEAST_SHARE`) is left out. A plane with no turn and no tilt in the band has one lattice per direction, as before; each turn or tilt in the band adds at most one.
 
 **Strips.** `Lattice::new` cuts every sheet into strips along the flow:
 
@@ -249,7 +257,7 @@ On a lifting sheet each strip is cut into 4 panels along the chord (`PANELS_ALON
 
 *Figure 2: the lattice for air from the nose on the classic dart. The wing sheet has 12 strips of 4 panels, the keel 7 strips of 4 panels. Each panel carries the bound piece of a vortex at a quarter of its length and a control point at three quarters. The strips run from the leading edge to the trailing edge, so their chords differ: 65 mm at the tip, 282 mm at the root.*
 
-**Assumptions and limits.** A turn of 29° is a kink in a wing, a turn of 31° makes two sheets; the values of the plane jump there. Surfaces that meet in one point and cannot all be laid flat are unfolded about one joint each, and the rest gapes by fractions of a millimetre. The aspect ratio of an L-shaped sheet is still extent squared over area. The README lists these in [D22](README.md#d22-paper-that-goes-on-across-a-line-is-one-surface).
+**Assumptions and limits.** Between 20° and 40° a joint is a blend of a kink in one wing and a line between two sheets; the values of the plane pass from one to the other smoothly, over the 20°. Two rules still switch at one value: a strip or vortex within 2 mm under a larger surface is left out (`COVER`), which makes the loads jump where a wing closes on the keel past about 126° of the shape screen's hinge slider, and the strip count is rounded up. Surfaces that meet in one point and cannot all be laid flat are unfolded about one joint each, and the rest gapes by fractions of a millimetre. The aspect ratio of an L-shaped sheet is still extent squared over area. The README lists these in [D22](README.md#d22-paper-that-goes-on-across-a-line-is-one-surface).
 
 **Code and tests.** `surface.rs` (`group_by_plane`, `surface`, `joint`, `connect`, `effective_extent`, `effective_area`, `joined`), `lattice.rs` (`Sheet::new`, `Lattice::new`). The unit tests of both files check single rules. `tests/robustness.rs` holds the two properties that matter most: `a_bend_along_any_line_changes_the_air_load_in_proportion_to_its_angle` (no jump when a flat sheet gets a small bend) and `the_air_force_changes_continuously_with_the_direction_of_the_flow` (no jump between the six lattices).
 
@@ -325,6 +333,8 @@ Three terms:
 - the panel's normal is the mean normal of the paper under the panel ([Bent facets](#bent-facets-a-kink-in-a-strip)).
 
 The quarter and three-quarter points are the standard choice of vortex lattices, because they give a flat plate in plane flow its exact lift. One vortex $\Gamma$ at the quarter chord induces the velocity $\Gamma / (2\pi \cdot c/2)$ at the three-quarter point; setting it equal to the onset flow through the plate, $V \sin\alpha$, gives $\Gamma = \pi c V \sin\alpha$ and the lift $\rho V \Gamma$ per span, which is $C_l = 2\pi \sin\alpha$, the result of thin-airfoil theory. The code cites Mason, *Applied Computational Aerodynamics*, [chapter 6](https://archive.aoe.vt.edu/mason/Mason_f/CAtxtChap6.pdf), for formulas (10) and (11) (his 6-48 and 6-42; the equation numbers were not checked again for this page).
+
+**Where a strip edge ends** (`ends_at` in `Lattice::new`). The leading and trailing end of the paper on a strip edge come from the **edge walk**: four lines along the flow between the centre line and the edge (`EDGE_STEPS`), the last 1 % of half a strip width inside the edge (`EDGE_INSET`). The ends move from line to line with the outline. A move as steep as an edge swept by more than 82° is a step in the outline, such as the side of a body under a wing, and the strip keeps the end of its centre line there; up to 80° the end follows the outline; between, it follows part of the way, by the smooth step of (3a) over the sweep angle (`STEEPEST_EDGE`). Paper that stops on the way is a step as well, unless the gap is narrower than the reach of a joint: that is the seam between two members of the sheet, and the walk takes the paper at its near side (`SEAM_BISECTIONS`). Before [D55](README.md#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way) both rules switched at one value, and the pitch moment jumped where the outline or a seam passed them.
 
 At a free side edge the lattice ends a quarter of a strip width inside the edge (`TIP_INSET`, after Hough): the vortex strips have the width $\text{extent} / (\text{count} + 0.25 \cdot \text{free ends})$. The strips of the plate model keep the width extent over count.
 
@@ -1032,8 +1042,9 @@ Every number that the model does not derive from the geometry, in one place. "Ch
 
 | Name in code | Value | Unit | Meaning | Source |
 |---|---|---|---|---|
-| `SHEET_TURN` | 30 | ° | largest turn inside one sheet | choice ([D22](README.md#d22-paper-that-goes-on-across-a-line-is-one-surface)) |
-| `MAX_TILT_SINE` | 0.5 | – | a sheet within 30° of the flow carries vortices | choice ([Six lattices](README.md#six-lattices)) |
+| `PARTING` | 20 to 40 | ° | band of the parting angle: largest turn inside one sheet, largest tilt of a lifting sheet, formula (3a) | choice: 30° in the middle as before; 20° wide spreads the change over ten slider steps ([D55](README.md#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way)) |
+| `SAME_TURN` | 1e-9 | rad | turns and tilts closer than this are one | rounding of mirror halves |
+| `LEAST_SHARE` | 1e-9 | – | a piece of the band with less weight is left out | choice: a turn exactly on an end of the band adds no lattice |
 | `STRIPS_ACROSS`, `MIN_STRIPS` | 12, 2 | – | strips on the widest sheet, least number | convergence study: within 0.4 % for rectangles, 2 % for deltas ([D13](README.md#d13-validation-before-tuning)) |
 | `PANELS_ALONG` | 4 | – | panels along a strip | the same |
 | `TIP_INSET` | 0.25 | strip widths | the lattice ends inside a free edge | Hough |
@@ -1041,7 +1052,9 @@ Every number that the model does not derive from the geometry, in one place. "Ch
 | `CORE` | 0.1 | strip widths | vortex core between sheets | choice |
 | `KINK_FOLLOWED` | 16 | ° | how far the air follows a kink, formula (27) | airfoil flap data ([D22](README.md#d22-paper-that-goes-on-across-a-line-is-one-surface)) |
 | `COVER` | 2 | mm | a strip this close under a larger surface is left out | choice |
-| `STEEPEST_EDGE` | 5.67 | – | tan 80°: a steeper edge is a step, not an edge | choice |
+| `STEEPEST_EDGE` | 80 to 82 | ° | sweep of an edge between two lines of the edge walk: up to 80° the strip end follows it, from 82° it is a step, a smooth step between | choice: 80° as before; the presets have none between 79.2° and 82.0° ([D55](README.md#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way)) |
+| `EDGE_STEPS`, `EDGE_INSET` | 4, 0.01 | –, half strip widths | lines of the edge walk; the last lies this far inside the strip edge | choice; 0.01 keeps the last line off the seam between members of a sheet (D55; 0.001 before) |
+| `SEAM_BISECTIONS` | 24 | – | halvings that find the side of a seam narrower than a joint's reach | choice |
 | `ATTACHED_UP_TO` | 35° to 13°, table in [section 7](#the-stall-angle-depends-on-the-aspect-ratio) | ° | stall angle against aspect ratio | Torres and Mueller; Mizoguchi et al.; Ananda et al. ([D29](README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide)) |
 | in `FiniteSpan::new` | $K_v = \pi \min(2/\mathit{AR}, 1)$ | – | side-edge vortex lift | Polhamus; Lamar; fitted to plates in D29 |
 

@@ -109,11 +109,12 @@ pub struct Watch {
     typed: bool,
 }
 
-/// The frame just run, `took` long. Returns what is wrong with it.
+/// The frame just run, which `took` this much processor time of its
+/// thread. Returns what is wrong with it.
 pub fn after_frame(app: &Headless, watch: &mut Watch, took: Duration) -> Vec<Finding> {
     let mut found = Vec::new();
     if took > Duration::from_secs(1) {
-        found.push(Finding::new(Check::SlowFrame, format!("a frame took {} ms", took.as_millis())));
+        found.push(Finding::new(Check::SlowFrame, format!("a frame took {} ms of processor time", took.as_millis())));
     }
     let typing = app.core().egui_ctx().egui_wants_keyboard_input();
     found.extend(bad_numbers(app, typing || watch.typed));

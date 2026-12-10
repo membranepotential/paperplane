@@ -1,0 +1,196 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 620" width="900" height="620" role="img">
+  <title>The twelve steps of the Zip Dart</title>
+  <text x="20" y="22" font-size="13" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">the packet before each step, with its line: the paper left of the arrow moves (green)</text>
+  <text x="22" y="60" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">0  crease</text>
+  <polygon points="22,240.32 139.6,240.32 139.6,74 22,74" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <line x1="16.4" y1="197.2" x2="145.2" y2="68.4" stroke="#c96bb0" stroke-width="1.6" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="5 4"/>
+  <text x="22" y="260.32" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">after: 1 facet, 1 layer</text>
+  <text x="167" y="60" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">1  crease</text>
+  <polygon points="167,240.32 284.6,240.32 284.6,74 167,74" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <line x1="290.2" y1="197.2" x2="161.4" y2="68.4" stroke="#c96bb0" stroke-width="1.6" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="5 4"/>
+  <text x="167" y="260.32" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">after: 1 facet, 1 layer</text>
+  <text x="312" y="60" font-size="12" fill="#4f8fd6" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">2  fold, valley</text>
+  <polygon points="312,240.32 429.6,240.32 429.6,74 312,74" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="429.6,132.8 429.6,74 312,74 312,132.8" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="306.4" y1="132.8" x2="435.2" y2="132.8" stroke="#c96bb0" stroke-width="1.6" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="435.2,132.8 428.2,129.65 428.2,135.95" fill="#c96bb0" fill-opacity="1" stroke="#c96bb0" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <text x="312" y="260.32" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">after: 2 facets, 2 layers</text>
+  <text x="457" y="60" font-size="12" fill="#e3963b" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">3  reverse, inside</text>
+  <polygon points="457,240.32 574.6,240.32 574.6,132.8 457,132.8" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="457,132.8 457,191.6 574.6,191.6 574.6,132.8" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="515.8,132.8 457,132.8 457,191.6" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="457,191.6 457,132.8 515.8,132.8" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="451.4" y1="197.2" x2="521.4" y2="127.2" stroke="#c96bb0" stroke-width="1.6" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="521.4,127.2 514.22,129.92 518.68,134.38" fill="#c96bb0" fill-opacity="1" stroke="#c96bb0" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <text x="457" y="260.32" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">after: 4 facets, 4 layers</text>
+  <text x="602" y="60" font-size="12" fill="#e3963b" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">4  reverse, inside</text>
+  <polygon points="602,240.32 719.6,240.32 719.6,132.8 660.8,132.8 602,191.6" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="602,191.6 660.8,191.6 660.8,132.8" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="602,191.6 660.8,191.6 660.8,132.8" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="660.8,132.8 602,191.6 719.6,191.6 719.6,132.8" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="719.6,191.6 719.6,132.8 660.8,132.8" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="719.6,132.8 719.6,191.6 660.8,132.8" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="655.2" y1="127.2" x2="725.2" y2="197.2" stroke="#c96bb0" stroke-width="1.6" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="725.2,197.2 722.48,190.02 718.02,194.48" fill="#c96bb0" fill-opacity="1" stroke="#c96bb0" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <text x="602" y="260.32" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">after: 6 facets, 4 layers</text>
+  <text x="747" y="60" font-size="12" fill="#4f8fd6" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">5  fold, valley</text>
+  <polygon points="747,240.32 864.6,240.32 864.6,191.6 805.8,132.8 747,191.6" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="805.8,132.8 805.8,191.6 864.6,191.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="747,191.6 805.8,191.6 805.8,132.8" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="747,191.6 805.8,191.6 805.8,132.8" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="805.8,191.6 864.6,191.6 805.8,132.8" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="805.8,132.8 747,191.6 864.6,191.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="805.8,191.6 864.6,191.6 835.2,162.2" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="864.6,191.6 805.8,191.6 835.2,162.2" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="870.2" y1="127.2" x2="751.48" y2="245.92" stroke="#c96bb0" stroke-width="1.6" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="751.48,245.92 758.66,243.2 754.2,238.74" fill="#c96bb0" fill-opacity="1" stroke="#c96bb0" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <text x="747" y="260.32" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">after: 8 facets, 6 layers</text>
+  <text x="747" y="274.32" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Only([0])</text>
+  <text x="22" y="340" font-size="12" fill="#4f8fd6" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">6  fold, valley</text>
+  <polygon points="22,520.32 139.6,520.32 139.6,471.6 80.8,412.8 22,471.6" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="80.8,412.8 80.8,471.6 139.6,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="22,471.6 80.8,471.6 80.8,412.8" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="22,471.6 80.8,471.6 80.8,412.8" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="80.8,471.6 110.2,442.2 80.8,412.8" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="110.2,442.2 80.8,412.8 22,471.6 80.8,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="80.8,412.8 80.8,471.6 110.2,442.2" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="110.2,442.2 80.8,412.8 80.8,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="22,471.6 80.8,471.6 51.4,442.2" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="80.8,471.6 22,471.6 51.4,442.2" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="135.12" y1="525.92" x2="16.4" y2="407.2" stroke="#c96bb0" stroke-width="1.6" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="16.4,407.2 19.12,414.38 23.58,409.92" fill="#c96bb0" fill-opacity="1" stroke="#c96bb0" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <text x="22" y="540.32" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">after: 10 facets, 6 layers</text>
+  <text x="22" y="554.32" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Only([0])</text>
+  <text x="167" y="340" font-size="12" fill="#52b17e" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">7  tuck, valley</text>
+  <polygon points="167,520.32 284.6,520.32 284.6,471.6 225.8,412.8 167,471.6" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="225.8,412.8 225.8,471.6 284.6,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="167,471.6 225.8,471.6 225.8,412.8" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="225.8,471.6 225.8,412.8 196.4,442.2" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="225.8,471.6 255.2,442.2 225.8,412.8" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="255.2,442.2 225.8,412.8 196.4,442.2 225.8,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="225.8,412.8 225.8,471.6 255.2,442.2" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="255.2,442.2 225.8,412.8 225.8,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="225.8,471.6 225.8,412.8 196.4,442.2" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="196.4,442.2 225.8,471.6 225.8,412.8" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="255.2,520.32 284.6,520.32 284.6,471.6 255.2,442.2" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="284.6,471.6 255.2,471.6 255.2,442.2" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="255.2" y1="407.2" x2="255.2" y2="525.92" stroke="#c96bb0" stroke-width="1.6" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="255.2,525.92 258.35,518.92 252.05,518.92" fill="#c96bb0" fill-opacity="1" stroke="#c96bb0" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <text x="167" y="540.32" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">after: 12 facets, 6 layers</text>
+  <text x="312" y="340" font-size="12" fill="#52b17e" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">8  tuck, valley</text>
+  <polygon points="312,520.32 400.2,520.32 400.2,442.2 370.8,412.8 312,471.6" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="400.2,442.2 370.8,412.8 370.8,471.6 400.2,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="370.8,471.6 400.2,471.6 400.2,442.2" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="400.2,442.2 370.8,471.6 370.8,520.32 400.2,520.32" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="312,471.6 370.8,471.6 370.8,412.8" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="370.8,471.6 370.8,412.8 341.4,442.2" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="370.8,471.6 400.2,442.2 370.8,412.8" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="400.2,442.2 370.8,412.8 341.4,442.2 370.8,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="370.8,412.8 370.8,471.6 400.2,442.2" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="400.2,442.2 370.8,412.8 370.8,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="370.8,471.6 370.8,412.8 341.4,442.2" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="341.4,442.2 370.8,471.6 370.8,412.8" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="312,520.32 341.4,520.32 341.4,442.2 312,471.6" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="341.4,471.6 312,471.6 341.4,442.2" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="341.4" y1="525.92" x2="341.4" y2="407.2" stroke="#c96bb0" stroke-width="1.6" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="341.4,407.2 338.25,414.2 344.55,414.2" fill="#c96bb0" fill-opacity="1" stroke="#c96bb0" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <text x="312" y="540.32" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">after: 14 facets, 6 layers</text>
+  <text x="457" y="340" font-size="12" fill="#e0685a" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">9  fold, mountain</text>
+  <polygon points="486.4,520.32 545.2,520.32 545.2,442.2 515.8,412.8 486.4,442.2" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="486.4,442.2 486.4,471.6 515.8,471.6 515.8,412.8" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="486.4,471.6 515.8,471.6 486.4,442.2" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="515.8,471.6 486.4,442.2 486.4,520.32 515.8,520.32" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="545.2,442.2 515.8,412.8 515.8,471.6 545.2,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="515.8,471.6 545.2,471.6 545.2,442.2" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="545.2,442.2 515.8,471.6 515.8,520.32 545.2,520.32" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="515.8,471.6 515.8,412.8 486.4,442.2" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="515.8,471.6 545.2,442.2 515.8,412.8" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="545.2,442.2 515.8,412.8 486.4,442.2 515.8,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="515.8,412.8 515.8,471.6 545.2,442.2" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="545.2,442.2 515.8,412.8 515.8,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="515.8,471.6 515.8,412.8 486.4,442.2" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="486.4,442.2 515.8,471.6 515.8,412.8" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="486.4,520.32 515.8,520.32 515.8,412.8 486.4,442.2" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="515.8,412.8 515.8,471.6 486.4,471.6 486.4,442.2" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="486.4,471.6 515.8,471.6 486.4,442.2" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="515.8,520.32 486.4,520.32 486.4,442.2 515.8,471.6" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="515.8,471.6 515.8,412.8 486.4,442.2" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="515.8,471.6 486.4,442.2 515.8,412.8" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="515.8,471.6 515.8,412.8 486.4,442.2" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="515.8,412.8 515.8,471.6 486.4,442.2" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="515.8" y1="525.92" x2="515.8" y2="407.2" stroke="#c96bb0" stroke-width="1.6" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="515.8,407.2 512.65,414.2 518.95,414.2" fill="#c96bb0" fill-opacity="1" stroke="#c96bb0" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <text x="457" y="540.32" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">after: 16 facets, 12 layers</text>
+  <text x="602" y="340" font-size="12" fill="#4f8fd6" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">10  fold, valley</text>
+  <polygon points="660.8,412.8 660.8,471.6 690.2,442.2" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="690.2,442.2 660.8,412.8 660.8,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="660.8,471.6 690.2,442.2 660.8,412.8" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="690.2,442.2 660.8,412.8 660.8,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="660.8,520.32 690.2,520.32 690.2,442.2 660.8,471.6" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="690.2,442.2 660.8,471.6 690.2,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="660.8,412.8 660.8,471.6 690.2,471.6 690.2,442.2" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="690.2,442.2 660.8,412.8 660.8,520.32 690.2,520.32" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="660.8,520.32 690.2,520.32 690.2,442.2 660.8,412.8" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="690.2,442.2 660.8,412.8 660.8,471.6 690.2,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="660.8,471.6 690.2,471.6 690.2,442.2" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="690.2,442.2 660.8,471.6 660.8,520.32 690.2,520.32" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="660.8,471.6 690.2,442.2 660.8,412.8" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="690.2,442.2 660.8,412.8 660.8,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="660.8,412.8 660.8,471.6 690.2,442.2" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="690.2,442.2 660.8,412.8 660.8,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="675.5,520.32 690.2,520.32 690.2,442.2 660.8,412.8" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="690.2,471.6 668.84,471.6 660.8,412.8 690.2,442.2" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="668.84,471.6 690.2,471.6 690.2,442.2 667.87,464.53" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="690.2,520.32 675.5,520.32 667.87,464.53 690.2,442.2" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="667.87,464.53 690.2,442.2 660.8,412.8" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="660.8,412.8 690.2,442.2 667.87,464.53" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="660.8,412.8 667.87,464.53 690.2,442.2" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="660.8,412.8 690.2,442.2 667.87,464.53" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="660.03" y1="407.2" x2="676.27" y2="525.92" stroke="#c96bb0" stroke-width="1.6" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="676.27,525.92 678.44,518.56 672.2,519.41" fill="#c96bb0" fill-opacity="1" stroke="#c96bb0" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <text x="602" y="540.32" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">after: 24 facets, 18 layers</text>
+  <text x="602" y="554.32" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Only([0, 1])</text>
+  <text x="747" y="340" font-size="12" fill="#e0685a" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">11  fold, mountain</text>
+  <polygon points="805.8,412.8 805.8,471.6 835.2,442.2" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="835.2,442.2 805.8,412.8 805.8,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="805.8,471.6 835.2,442.2 805.8,412.8" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="835.2,442.2 805.8,412.8 805.8,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="805.8,520.32 835.2,520.32 835.2,442.2 805.8,471.6" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="835.2,442.2 805.8,471.6 835.2,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="805.8,412.8 805.8,471.6 835.2,471.6 835.2,442.2" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="835.2,442.2 805.8,412.8 805.8,520.32 835.2,520.32" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="805.8,520.32 820.5,520.32 805.8,412.8" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="805.8,412.8 805.8,471.6 813.84,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="805.8,471.6 813.84,471.6 812.87,464.53" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="812.87,464.53 805.8,471.6 805.8,520.32 820.5,520.32" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="805.8,471.6 812.87,464.53 805.8,412.8" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="812.87,464.53 805.8,412.8 805.8,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="805.8,412.8 805.8,471.6 812.87,464.53" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="812.87,464.53 805.8,412.8 805.8,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="805.8,412.8 785.37,449.01 812.87,464.53" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="785.37,449.01 812.87,464.53 805.8,412.8" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="805.8,412.8 785.37,449.01 812.87,464.53" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="805.8,412.8 785.37,449.01 812.87,464.53" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="806.34,524.27 820.5,520.32 812.87,464.53 785.37,449.01" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="812.87,464.53 785.37,449.01 793.26,477.33 813.84,471.6" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="793.26,477.33 813.84,471.6 805.8,412.8 785.37,449.01" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="805.8,412.8 785.37,449.01 806.34,524.27 820.5,520.32" fill="#d6a03c" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <polygon points="805.8,412.8 812.87,464.53 835.2,442.2" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="805.8,412.8 835.2,442.2 812.87,464.53" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="812.87,464.53 835.2,442.2 805.8,412.8" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="805.8,412.8 835.2,442.2 812.87,464.53" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="820.5,520.32 835.2,520.32 835.2,442.2 812.87,464.53" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="835.2,471.6 813.84,471.6 812.87,464.53 835.2,442.2" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="805.8,412.8 813.84,471.6 835.2,471.6 835.2,442.2" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="835.2,520.32 820.5,520.32 805.8,412.8 835.2,442.2" fill="#52b17e" fill-opacity="0.4" stroke="none" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="805.03" y1="407.2" x2="821.81" y2="529.87" stroke="#c96bb0" stroke-width="1.6" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="821.81,529.87 823.98,522.5 817.74,523.36" fill="#c96bb0" fill-opacity="1" stroke="#c96bb0" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <text x="747" y="540.32" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">after: 32 facets, 24 layers</text>
+  <polygon points="20,586 36,586 36,598 20,598" fill="#5d9bd3" fill-opacity="0.3" stroke="#8a96a8" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="42" y="597" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">front up</text>
+  <polygon points="120,586 136,586 136,598 120,598" fill="#d6a03c" fill-opacity="0.3" stroke="#8a96a8" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="142" y="597" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">back up</text>
+  <polygon points="220,586 236,586 236,598 220,598" fill="#52b17e" fill-opacity="0.45" stroke="#8a96a8" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="242" y="597" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">moves in this step</text>
+  <text x="400" y="597" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Steps 3 and 4: inside reverse folds. Steps 7 and 8: tucks.</text>
+</svg>

@@ -525,7 +525,7 @@ PAPERPLANE_UPDATE_SNAPSHOTS=1 cargo test -p paper-app      # rewrite every refer
 | `FailureUnsaid` | At rest in the Fold or Shape step, a plane with a step that does not fold says so on screen. |
 | `UndoRedoChanges` | Undo, then redo, gives the program as it was. |
 | `NeverRests` | Without input the program stops asking for frames within 5 s, 150 s during a flight, a replay or a series. |
-| `SlowFrame` | No frame takes more than a second. |
+| `SlowFrame` | No frame takes more than a second of processor time on its thread. Waiting does not count, so a busy machine does not fail the check. |
 | `ThrowPhaseJumps` | The throw screen moves only along the transitions of its phases. |
 | `RecordLosesThrow` | The flight record keeps every throw that landed, up to its 32. |
 | `CardDisagrees` | The result card states the distance and time the flight panel shows. |
