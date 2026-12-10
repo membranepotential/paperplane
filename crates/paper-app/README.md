@@ -383,7 +383,7 @@ When the program draws without a graphics card (SwiftShader, llvmpipe, a fallbac
 
 While the menu, the About panel or a question of the shell is open, keys and the pointer belong to it alone; the screen behind it gets neither.
 
-Choosing a plane in the gallery replaces the plane in work. If the player has changed that plane, the program asks first: "Replace the plane you changed? Its folds will be lost." Enter or "Replace" replaces it; Escape, "Keep mine" or a click beside the question keeps it.
+"Choose a plane" in the menu shows every plane, also after the player left the gallery from the page of one plane; the card of that plane is marked. Choosing a plane in the gallery replaces the plane in work. If the player has changed that plane, the program asks first: "Replace the plane you changed? Its folds will be lost." Enter or "Replace" replaces it; Escape, "Keep mine" or a click beside the question keeps it.
 
 On a phone the side panels become one sheet at the bottom. Its grip takes a finger on 44 points of height, more than it shows: the target reaches out of the sheet over the edge it is pulled by. Tap the grip or a tab to open it; tap the open tab or drag the grip down to close it. A phone held sideways, and every window lower than 480 points, has the same sheet as one column: it hangs from the top bar at the right, beside the view; drag its grip down to open it and up to close it. The view there is the whole width less that column (524 of 844 points on a phone of 844 by 390), and it keeps its place when the sheet opens. In the sheet a panel has no title of its own, because the tab names it.
 

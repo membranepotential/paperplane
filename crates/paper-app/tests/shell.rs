@@ -213,8 +213,8 @@ fn the_steps_list_the_buttons_and_the_arrow_keys_walk_through_the_folds() {
     assert!(app.control("fold-step-0").is_some_and(|step| step.enabled), "with every step still listed");
 
     // "Throw it" opens the finished plane; back in the Fold step it is still finished.
-    // The gallery still shows the dart's page.
     open_gallery(&mut app);
+    app.click("plane-classic_dart").expect("the gallery lists the dart");
     app.click("gallery-throw").expect("the dart's page offers to throw it");
     assert_eq!(app.step(), Some(Step::Throw));
     app.click("step-fold").expect("back to the Fold step");
@@ -942,9 +942,7 @@ fn a_plane_the_player_looked_at_opens_the_throw_step_at_once_and_is_worked_out_o
     // Another plane from the gallery, and the dart once more.
     for (card, built) in [("plane-heavy_nosed", (3, 3)), ("plane-classic_dart", (3, 3))] {
         open_gallery(&mut app);
-        // The gallery opens on the page it was left at.
-        app.click("gallery-back").expect("the page leads back to all planes");
-        app.click(card).expect("the plane has a card");
+        app.click(card).expect("\"Choose a plane\" shows every plane, not the page it was left at");
         app.advance(1.0);
         app.click("gallery-throw").expect("the page offers Throw");
         assert_eq!(app.step(), Some(Step::Throw), "{card}");
@@ -1079,6 +1077,7 @@ fn the_gallery_asks_before_it_replaces_a_plane_the_player_changed() {
 
     // The plane is now a gallery plane as it came: no question.
     open_gallery(&mut app);
+    app.click("plane-the_basic").expect("the plane has a card");
     app.click("gallery-fold").expect("the page offers to fold the plane");
     assert!(!app.is_visible("replace-plane-confirm"));
     assert_eq!(app.step(), Some(Step::Fold));
@@ -1151,12 +1150,14 @@ fn a_first_time_player_goes_through_the_program() {
         // Ten throws, from a tap to a full gauge.
         for throw in 0..10 {
             let hold = 0.13 * throw as f64;
+            // Beside the result card, which lies over the middle of a low hall.
+            let hall = app.control("view").expect("the hall is on screen").rect;
+            let at = egui::pos2(hall.right() - 30.0, hall.top() + 0.35 * hall.height());
             if touch {
-                if let Err(error) = app.tap_lasting("view", hold) {
-                    println!("{device} | CANNOT throw {throw}: {error:?}");
-                }
+                app.finger_down(0, at);
+                app.advance(hold);
+                app.finger_up(0, at);
             } else {
-                let at = app.control("view").expect("the hall is on screen").rect.center();
                 app.press(at);
                 app.advance(hold);
                 app.release(at);
@@ -1173,11 +1174,21 @@ fn a_first_time_player_goes_through_the_program() {
             }
             if throw < 9 {
                 // The next throw: a press on the hall puts the plane back in the hand.
-                let again = if touch { app.tap("view") } else { app.click("view") };
-                if let Err(error) = again {
-                    println!("{device} | CANNOT take the plane up again: {error:?}");
+                if touch {
+                    app.finger_down(0, at);
+                    app.finger_up(0, at);
+                } else {
+                    app.press(at);
+                    app.release(at);
                 }
                 app.advance(0.3);
+                let told = match app.core().app().stage() {
+                    Stage::Throw(stage) => stage.told().map(|told| told.phase),
+                    _ => None,
+                };
+                if told != Some("aiming") {
+                    println!("{device} | a press on the hall after throw {throw} leaves the screen at {told:?}");
+                }
             }
         }
         if app.core().layout().is_some_and(|layout| layout.form == Form::Narrow) {
@@ -1200,14 +1211,12 @@ fn a_first_time_player_goes_through_the_program() {
         station(&mut app, "menu", Scrolls::ToolRow);
         act(&mut app, "menu-gallery");
         station(&mut app, "gallery again", Scrolls::Page);
-        act(&mut app, "gallery-back");
-        // Another plane, whichever of these has its card whole on this screen.
-        let other = ["plane-suzanne", "plane-the_basic", "plane-heavy_nosed"]
-            .into_iter()
-            .find(|name| app.control(name).is_some_and(|card| !card.is_cut()));
+        // Another plane, whichever of these has its card on this screen.
+        let other =
+            ["plane-suzanne", "plane-the_basic", "plane-heavy_nosed"].into_iter().find(|name| app.is_visible(name));
         match other {
             Some(card) => act(&mut app, card),
-            None => println!("{device} | CANNOT open another plane: none of the three cards is whole"),
+            None => println!("{device} | CANNOT open another plane: none of the three cards is on screen"),
         }
         station(&mut app, "page of another plane", Scrolls::Page);
         act(&mut app, "gallery-fold");

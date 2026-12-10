@@ -105,7 +105,16 @@ pub const LIFT_AT_SMALL_ANGLES: &str = "lift at small angles";
 /// The neutral point at the angle of attack the plane glides at.
 pub const LIFT_IN_THE_GLIDE: &str = "lift in the glide";
 pub const TRIM_ANGLE: &str = "Balances at";
-pub const GLIDE: &str = "Glides at";
+
+/// The name of the readout of the steady flight the plane settles into.
+/// That of a nose-heavy plane is steeper than 30°, which the verdict above
+/// it, the line about the speeds and the result card all call a dive.
+pub fn steady_flight(verdict: BalanceVerdict) -> &'static str {
+    match verdict {
+        BalanceVerdict::NoseHeavy => "Dives at",
+        BalanceVerdict::Balanced | BalanceVerdict::TailHeavy => "Glides at",
+    }
+}
 
 /// What the balance means for the flight (D18 "The three drawings").
 pub fn verdict(verdict: BalanceVerdict) -> &'static str {
@@ -328,7 +337,7 @@ pub fn series_of(base: &ThrowSettings) -> String {
 
 // The hint line. The lines for touch fit a phone 320 points wide.
 pub const HINT_AIM: &str = "Move to aim, press and hold to charge, let go to throw. Space and the arrow keys work too.";
-pub const HINT_AIM_TOUCH: &str = "Drag on the hall to aim, lift to throw.";
+pub const HINT_AIM_TOUCH: &str = "Drag to aim, hold to charge, lift to throw.";
 pub const HINT_EXACT: &str = "Set the throw at the left, then press Throw or Space. Drag the hall to look around.";
 pub const HINT_EXACT_TOUCH: &str = "Set the throw, then press Throw.";
 pub const HINT_CHARGING: &str = "Let go to throw. Escape, the right button or the Cancel field calls it off.";

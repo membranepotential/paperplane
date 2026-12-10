@@ -25,6 +25,7 @@ use super::{
     ThrowState, ThrowTab, balance, text,
 };
 use crate::screen::{Areas, PanelAreas, ScreenFrame};
+use crate::state::Step;
 use crate::ui::registry::{self, TestId};
 use crate::ui::theme;
 use crate::ui::widgets::{self, Scale, Tone, Unit};
@@ -41,7 +42,8 @@ pub enum Command {
     /// "Throw it 20 times".
     Series,
     StopSeries,
-    ChangePlane,
+    /// "Change the plane": open the step in which the change is made.
+    ChangePlane(Step),
     /// Back to the camera of the screen: the one that follows the plane, or
     /// the view of the hand.
     Follow,
@@ -137,7 +139,8 @@ pub fn grounded(ui: &mut Ui, areas: &Areas<ThrowTab>, sentence: &str) -> Option<
     // In the tool row, so it is there on a phone with the sheet closed too.
     widgets::tool_row(ui, "throw-tools", areas.tool_row, |ui| {
         let id = TestId::new("change-plane");
-        widgets::tool_button(ui, id, text::CHANGE_PLANE, false, true).clicked().then_some(Command::ChangePlane)
+        let change = widgets::tool_button(ui, id, text::CHANGE_PLANE, false, true).clicked();
+        change.then_some(Command::ChangePlane(Step::Fold))
     })
 }
 
@@ -445,6 +448,7 @@ fn result_card(ui: &mut Ui, view: Rect, landed: &Landed, flat_sheet: bool) -> (O
     let flown = &landed.flown;
     let FlightReport { numbers, tip, .. } = flown.report();
     let sentence = told(flown);
+    let change_in = step_to_change_in(tip.as_ref(), flat_sheet);
     let tip = tip.as_ref().map(|tip| text::advice(tip, flat_sheet));
     card(ui, "throw-result", view, |ui| {
         if compact {
@@ -491,7 +495,7 @@ fn result_card(ui: &mut Ui, view: Rect, landed: &Landed, flat_sheet: bool) -> (O
         match (again, replay, change) {
             (true, _, _) => Some(Command::ThrowAgain),
             (false, true, _) => Some(Command::Replay),
-            (false, false, true) => Some(Command::ChangePlane),
+            (false, false, true) => Some(Command::ChangePlane(change_in)),
             (false, false, false) => None,
         }
     })
@@ -512,7 +516,9 @@ fn series_card(ui: &mut Ui, view: Rect, done: &SeriesDone, flat_sheet: bool) -> 
             .map_or_else(|| text::NONE_LANDED.to_owned(), |(shortest, longest)| text::range(shortest, longest));
     let most = most_common(&done.throws);
     let sentence = most.as_ref().map(|(sentence, count, _)| text::most_often(*count, done.throws.len(), sentence));
-    let tip = most.and_then(|(_, _, tip)| tip).map(|tip| text::advice(&tip, flat_sheet));
+    let tip = most.and_then(|(_, _, tip)| tip);
+    let change_in = step_to_change_in(tip.as_ref(), flat_sheet);
+    let tip = tip.map(|tip| text::advice(&tip, flat_sheet));
     let compact = view.height() < COMPACT_BELOW;
     card(ui, "throw-result", view, |ui| {
         widgets::result_card(
@@ -530,10 +536,21 @@ fn series_card(ui: &mut Ui, view: Rect, done: &SeriesDone, flat_sheet: bool) -> 
         let change = widgets::tool_button(ui, id, text::CHANGE_PLANE, false, true).clicked();
         match (again, change) {
             (true, _) => Some(Command::ThrowAgain),
-            (false, true) => Some(Command::ChangePlane),
+            (false, true) => Some(Command::ChangePlane(change_in)),
             (false, false) => None,
         }
     })
+}
+
+/// The step "Change the plane" opens from a card with this tip: the step in
+/// which the player can do what the tip says. A bend is made in the Shape
+/// step. Everything else is folded, and so is a flat sheet, whose card
+/// says "fold it first" in place of such a tip ([`text::advice`]).
+pub(super) fn step_to_change_in(tip: Option<&Tip>, flat_sheet: bool) -> Step {
+    match tip {
+        Some(Tip::BendTrailingEdgeUp) if !flat_sheet => Step::Shape,
+        _ => Step::Fold,
+    }
 }
 
 /// What most of `throws` did, in the words of the card, how many did it,

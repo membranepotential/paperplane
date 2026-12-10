@@ -74,7 +74,6 @@ use self::rest::Rest;
 use self::settings::{Aim, Charge, Gauge, ReleaseAngles, ThrowMode, ThrowSettings, aim, released, scattered};
 use crate::plane::FlightReady;
 use crate::screen::{CameraRequest, Mark, MarkKind, Placed, Pointer, Request, SceneContent, ScreenFrame, ScreenOutput};
-use crate::state::Step;
 use crate::ui::pen::{Dash, Ink, Pen, Weight};
 use crate::ui::registry::TestId;
 use crate::ui::theme::Metrics;
@@ -690,7 +689,10 @@ fn grounded(ui: &mut Ui, frame: &ScreenFrame<'_, ThrowTab>, plane: &FlightReady,
     };
     let radius = Bounds::of(plane.geometry(), Pose::at(spot)).map_or(0.0, |bounds| bounds.radius);
     let camera = CameraRequest::Set(hand_camera(radius, aspect(frame.view.rect)));
-    let request = (command == Some(Command::ChangePlane)).then_some(Request::GoTo(Step::Fold));
+    let request = match command {
+        Some(Command::ChangePlane(step)) => Some(Request::GoTo(step)),
+        _ => None,
+    };
     ScreenOutput { request, ..ScreenOutput::new(scene, camera) }
 }
 
@@ -832,9 +834,9 @@ impl Session {
     fn obey(&mut self, command: Command, state: &mut ThrowState, on_screen: &Camera) -> Option<Request> {
         self.settle = SETTLE;
         self.phase = match (command, std::mem::take(&mut self.phase)) {
-            (Command::ChangePlane, phase) => {
+            (Command::ChangePlane(step), phase) => {
                 self.phase = phase;
-                return Some(Request::GoTo(Step::Fold));
+                return Some(Request::GoTo(step));
             }
             (Command::Follow, phase) => {
                 self.look = Look::Staged;

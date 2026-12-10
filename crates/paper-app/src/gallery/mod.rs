@@ -79,6 +79,14 @@ impl GalleryState {
         Arc::clone(planes)
     }
 
+    /// Shows every plane again, with the card of the page that was open
+    /// marked, as "Back" on that page does.
+    pub fn show_all(&mut self) {
+        if let Page::Detail(detail) = &self.page {
+            self.page = Page::Grid { focus: Focus::MoveTo(detail.origin) };
+        }
+    }
+
     /// The plane of the open page as it would be thrown, if a page is open
     /// and its plane flies.
     pub fn plane_on_the_page(&self) -> Option<&FlightReady> {

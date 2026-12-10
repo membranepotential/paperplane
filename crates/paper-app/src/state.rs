@@ -171,7 +171,10 @@ impl App {
         Ok(())
     }
 
+    /// "Choose a plane": the gallery with every plane, also for a player
+    /// who left it from the page of one.
     pub fn open_gallery(&mut self) {
+        self.gallery.show_all();
         self.stage = Stage::Gallery;
     }
 
