@@ -474,3 +474,55 @@ cargo test -p paper-flight --test structure -- --nocapture --test-threads 1
 ```
 
 A strip of one layer of 80 g/m² paper that sticks out 8 cm, held level at its fold, sags 10.9 mm under its own weight by bending alone along the machine direction, as the formula `q · L⁴ / (8 · D)` says. Across the machine direction the formula gives 22 mm. Its crease adds 9.6° at the fold. D17 quotes "about 1.5 cm" for bending alone, unverified; that lies between the two directions.
+
+## The flexible plane: structure
+
+Step 2 of D17, decisions D46 to D49 in `docs/flight/flexible-plane.md`. The module `flex` cuts the paper into a mesh, finds its lowest modes once per plane, and says how each panel and each part moves in them. The flight with these modes is a later step.
+
+### What it computes
+
+- **The mesh** (`flex/mesh.rs`, `flex/triangulate.rs`). Each panel is cut into triangles with edges of about 12 mm (`MESH_EDGE`): its outline gets points every 12 mm or less, the inside gets the points of an equilateral lattice that is anchored on the sheet, and a constrained Delaunay triangulation joins them. Panels that share paper (the joints of `structure::joints`) share the points on it. Each point carries a third of the mass of its triangles. The classic dart gets 578 points and 1068 triangles.
+- **The springs** (`flex/energy.rs`, D47). Each triangle resists stretching as a plate of `E·t = 4·10⁵ N/m` with Poisson's ratio 0.3. Each inner edge resists bending with `k = D(e)·|e|² / (A₁ + A₂)`, where `D(e)` mixes the bending stiffness of `StiffnessParams` along and across the machine direction by the direction of the edge. An edge on a crease adds the crease stiffness in series: `1/k = 1/k_paper + 1/(κ·|e|)`. A point of a stack is tied to the layer next to it with 1000 N/m: along the normal for loose layers, in all three directions for glued ones. The stiffness matrix is the exact second derivative of this energy at the stiff shape.
+- **The modes** (`flex/modes.rs`, `flex/sparse.rs`). The free mesh is held at six unknowns that stop the rigid motions and nothing else, factored once (skyline Cholesky after a reverse Cuthill–McKee ordering), and the load of each solve is relieved by the inertia of the plane (mean axes). Subspace iteration with 16 vectors finds the lowest modes. A mode moves neither the centre of mass nor the angular momentum, and its largest point motion is 1. The model keeps the lowest 8 below 250 Hz; a plane with none flies stiff.
+- **The bent plane** (`flex/motion.rs`, `flex/mod.rs`). Each panel follows the rigid motion that fits its points best in each mode, so a bent panel stays flat, convex and unstretched; the turn is applied exactly. `part_turns` gives the turn of each part of `Structure::parts` against the paper across its fold line.
+
+### Usage
+
+```rust
+use paper_flight::FlightModel;
+use paper_flight::flex::{FlexModel, Layers, MODE_CAP};
+use paper_flight::structure::{StiffnessParams, Structure};
+use paper_fold::fixtures::dart;
+
+let plane = dart();
+let model = FlightModel::new(&plane).unwrap();
+let structure = Structure::new(&plane, &model, StiffnessParams::default()).unwrap();
+let flex = FlexModel::new(&plane, structure, Layers::Loose).unwrap();
+assert_eq!(flex.coordinates(), 8);
+assert!(flex.frequencies().iter().all(|&f| f > 1.0 && f < MODE_CAP));
+
+// At rest the bent plane is the stiff plane, and no part has turned.
+let rest = flex.at_rest();
+let bent = flex.bent(&rest);
+for (moved, stiff) in bent.panels().iter().zip(plane.panels()) {
+    assert!(moved.outline().iter().zip(stiff.outline()).all(|(a, b)| a.distance(*b) < 1e-9));
+}
+assert!(flex.part_turns(&rest).iter().all(|turn| turn.length() == 0.0));
+```
+
+### Results
+
+The lowest frequency of each preset, loose and glued layers, in still air: `classic_dart` 12.5 and 12.9 Hz, `front_four` 5.1 and 5.1, `heavy_nosed` 10.9 and 11.0, `nakamura_lock` 12.0 and 12.2, `suzanne` 16.7 and 17.1, `the_basic` 7.5 and 8.6, `the_champ` 6.7 and 7.1, `the_stable` 11.8 and 11.9. Every plane of the corpus gets a mesh. `FlexModel::new` takes 0.4 s for the dart in a native release build.
+
+Glued layers make the planes only a little stiffer. A tie of 1000 N/m every 12 mm couples the stretching of two layers only over about 22 cm (`√(E·t / (k / area per point))`), longer than the stacks of a plane, so a glued stack bends almost as its layers bend alone. The stiffness check of step 1 treats a glued stack as one thick sheet, 27 times stiffer for three layers.
+
+With its keel held, the dart's wing turns less in the mesh than in step 1: 1.6° against 2.5° under the glide load. The wing is four layers, each hinged on its own keel crease, and the stack gap places these creases 0.05 mm apart. A fold-back joins the first layer to the last, so the layers cannot turn about their own creases without stretching the paper: with the paper made very stiff the wing turns by 0.02°, where the four creases alone would let it turn by 1.4°. Real creases are rounded and give way there; the mesh does not.
+
+### Tests
+
+`src/flex/checks.rs` holds the structure rows of the table "Checks" of the design: the stiffness matrix against finite differences of the energy, a flat strip (sag and first mode), a creased strip, a flap on a held crease and the same flap through the stiffness check, a fold opened by a torque, the mass and inertia of the mesh against the flight model, the momentum conditions of the modes, and six modes against the full mesh under the glide load of every preset. `tests/flex_structure.rs` checks through the public interface that every preset has modes and its plane at rest is the stiff plane, that paper 10⁴ times stiffer gives no modes, that the dart builds in time, and that every corpus plane gets a mesh. Print the numbers:
+
+```sh
+cargo test -p paper-flight --release flex -- --nocapture --test-threads 4
+cargo test -p paper-flight --release --lib flex::checks::the_wings -- --ignored --nocapture
+```
