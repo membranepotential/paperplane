@@ -41,8 +41,9 @@ pub const KNOWN: &[Known] = &[
     },
     Known {
         check: Check::ShowsBadNumber,
-        // A readout, or the line of an earlier throw: "-0.0 m in 1.6 s".
-        places: &["\"-0°\"", "\"-0.0 m\"", "\"-0.0 s\"", "\"-0.0 m/s\"", "\"-0.0 m in "],
+        // A readout, the line of an earlier throw ("-0.0 m in 1.6 s"), or the
+        // range of a series ("-0.0 to 0.9 m").
+        places: &["\"-0°\"", "\"-0.0 m\"", "\"-0.0 s\"", "\"-0.0 m/s\"", "\"-0.0 m in ", "\"-0.0 to "],
         test: "known_readouts_show_a_negative_zero",
     },
     Known { check: Check::ShowsBadNumber, places: &["\"-0\""], test: "known_number_fields_show_a_negative_zero" },
@@ -240,8 +241,10 @@ fn known_a_pinch_over_a_target_below_the_floor_turns_the_camera_to_nan() {
 }
 
 /// Readouts written with `ui::widgets::Unit::format` show "-0°" or "-0.0 m"
-/// for a small negative value, and so does the line of an earlier throw
-/// ("-0.0 m in 1.6 s", from `throw_stage::text`): here the aim's angle in
+/// for a small negative value, and so do the line of an earlier throw
+/// ("-0.0 m in 1.6 s") and the range of a series ("-0.0 to 0.9 m", from
+/// `range` in `throw_stage/text.rs`): Rust's `{:.1}` keeps the sign of a
+/// value that rounds to zero. Here the aim's angle in
 /// the Throw step of the blank sheet, after the pointer aimed a little
 /// below the horizon.
 #[test]
