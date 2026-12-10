@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" width="900" height="560" role="img">
+  <title>Folds that the rules refuse</title>
+  <text x="30" y="28" font-size="13" fill="#e3963b" text-anchor="start" font-weight="700" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">LineMissesPaper</text>
+  <text x="30" y="44" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">nothing lies on the left of the line</text>
+  <polygon points="40,260 157.18,260 157.18,94.27 40,94.27" fill="#5d9bd3" fill-opacity="0.3" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.9" stroke-linejoin="round"/>
+  <line x1="201.82" y1="260" x2="201.82" y2="94.27" stroke="#c96bb0" stroke-width="1.8" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="201.82,94.27 198.67,101.27 204.97,101.27" fill="#c96bb0" fill-opacity="1" stroke="#c96bb0" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <text x="209.82" y="176.3" font-size="11" fill="#c96bb0" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">x = 500 mm</text>
+  <text x="209.82" y="190.3" font-size="11" fill="#c96bb0" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">(drawn nearer)</text>
+  <text x="330" y="28" font-size="13" fill="#e3963b" text-anchor="start" font-weight="700" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Blocked { by: 1 }</text>
+  <text x="330" y="44" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">the upper layer lies on the flap</text>
+  <polygon points="330,260 388.59,260 388.59,94.27 330,94.27" fill="#5d9bd3" fill-opacity="0.3" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.9" stroke-linejoin="round"/>
+  <polygon points="388.59,94.27 330,94.27 330,260 388.59,260" fill="#d6a03c" fill-opacity="0.3" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.9" stroke-linejoin="round"/>
+  <polygon points="355.11,260 388.59,260 388.59,94.27 355.11,94.27" fill="#52b17e" fill-opacity="0.45" stroke="#52b17e" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="355.11" y1="94.27" x2="355.11" y2="260" stroke="#c96bb0" stroke-width="1.8" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="355.11,260 358.71,252 351.51,252" fill="#c96bb0" fill-opacity="1" stroke="#c96bb0" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <circle cx="371.85" cy="177.14" r="5" fill="#e3963b" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <text x="381.85" y="181.14" font-size="12" fill="#e3963b" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">at</text>
+  <text x="470" y="106" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">section, not to scale</text>
+  <line x1="470" y1="150" x2="565" y2="150" stroke="#5d9bd3" stroke-width="5" stroke-opacity="1" stroke-linecap="round"/>
+  <line x1="470" y1="141" x2="565" y2="141" stroke="#d6a03c" stroke-width="5" stroke-opacity="1" stroke-linecap="round"/>
+  <path d="M 470 150 A 4.5 4.5 0 0 1 470 141" fill="none" stroke="#8a96a8" stroke-width="1.5"/>
+  <line x1="525" y1="150" x2="565" y2="150" stroke="#52b17e" stroke-width="5" stroke-opacity="1" stroke-linecap="round"/>
+  <path d="M 545 158 C 580 180 590 110 540 124" fill="none" stroke="#e3963b" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <text x="470" y="196" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">valley: the flap must</text>
+  <text x="470" y="210" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">rise through facet 1</text>
+  <text x="620" y="28" font-size="13" fill="#e3963b" text-anchor="start" font-weight="700" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">TooThick { layers: 1 }</text>
+  <text x="620" y="44" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">a 5 mm strip of card 2 mm thick</text>
+  <polygon points="640,170 874,170 874,188 640,188" fill="#5d9bd3" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="640,170 685,170 685,188 640,188" fill="#52b17e" fill-opacity="0.55" stroke="#52b17e" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="685" y1="130" x2="685" y2="202" stroke="#c96bb0" stroke-width="1.8" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="6 4"/>
+  <text x="691" y="140" font-size="12" fill="#c96bb0" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">fold line</text>
+  <line x1="640" y1="218" x2="685" y2="218" stroke="#52b17e" stroke-width="1.5" stroke-opacity="1" stroke-linecap="round"/>
+  <text x="640" y="234" font-size="12" fill="#52b17e" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">flap: 5 mm</text>
+  <line x1="685" y1="250" x2="739" y2="250" stroke="#e3963b" stroke-width="1.5" stroke-opacity="1" stroke-linecap="round"/>
+  <text x="685" y="266" font-size="12" fill="#e3963b" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">needs 3 · 1 · 2 mm = 6 mm</text>
+  <text x="874" y="202" font-size="11" fill="#8a96a8" text-anchor="end" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">section, to scale</text>
+  <text x="30" y="318" font-size="13" fill="#e3963b" text-anchor="start" font-weight="700" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Sliver</text>
+  <text x="30" y="334" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">a cut through a wedge where it is 3.5 µm wide</text>
+  <polygon points="60,530 290,530 290,370 118.24,370" fill="#5d9bd3" fill-opacity="0.25" stroke="#8a96a8" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="60,530 194.26,370 118.24,370" fill="#d6a03c" fill-opacity="0.45" stroke="#8a96a8" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="60,530 96.92,486 76.01,486" fill="#e3963b" fill-opacity="0.7" stroke="#e3963b" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="30" y1="486" x2="310" y2="486" stroke="#c96bb0" stroke-width="1.8" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="310,486 303,482.85 303,489.15" fill="#c96bb0" fill-opacity="1" stroke="#c96bb0" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <text x="110.92" y="476" font-size="12" fill="#e3963b" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">the piece below the line: 3.5 µm wide</text>
+  <text x="160" y="516" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">0.2 mm above the corner</text>
+  <text x="156" y="394" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">wedge of 1°, folded over</text>
+  <text x="30" y="550" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">not to scale: the angles are drawn larger</text>
+  <text x="330" y="318" font-size="13" fill="#e3963b" text-anchor="start" font-weight="700" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">WouldTear</text>
+  <text x="330" y="334" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">a part of a flap, held by its own crease</text>
+  <polygon points="340,474.2 457.18,474.2 457.18,364.27 340,364.27" fill="#5d9bd3" fill-opacity="0.3" stroke="#8a96a8" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="340,474.2 457.18,474.2 457.18,418.4 340,418.4" fill="#d6a03c" fill-opacity="0.35" stroke="#8a96a8" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="340,474.2 395.8,474.2 395.8,418.4 340,418.4" fill="#52b17e" fill-opacity="0.5" stroke="#52b17e" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="395.8" y1="485.36" x2="395.8" y2="357.02" stroke="#c96bb0" stroke-width="1.8" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="395.8,357.02 392.65,364.02 398.95,364.02" fill="#c96bb0" fill-opacity="1" stroke="#c96bb0" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <line x1="340" y1="474.2" x2="395.8" y2="474.2" stroke="#e3963b" stroke-width="4" stroke-opacity="1" stroke-linecap="round"/>
+  <text x="340" y="492.2" font-size="12" fill="#e3963b" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">at: the strip's crease</text>
+  <text x="340" y="508.2" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">holds the moving part,</text>
+  <text x="340" y="522.2" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">and does not lie on the line</text>
+  <text x="401.38" y="390.5" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">sheet</text>
+  <text x="401.38" y="446.3" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">strip, stays</text>
+  <text x="620" y="318" font-size="13" fill="#e3963b" text-anchor="start" font-weight="700" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Sliver (the line would turn)</text>
+  <text x="620" y="334" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">two corners 20 µm apart</text>
+  <circle cx="780" cy="450" r="5" fill="#8a96a8" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <circle cx="710" cy="450" r="5" fill="#e3963b" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <text x="788" y="468" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">corner of the strip</text>
+  <text x="704" y="468" font-size="11" fill="#e3963b" text-anchor="end" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">tip of the flap</text>
+  <line x1="883.37" y1="487.62" x2="639.05" y2="398.7" stroke="#c96bb0" stroke-width="1.8" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="639.05,398.7 644.55,404.05 646.7,398.13" fill="#c96bb0" fill-opacity="1" stroke="#c96bb0" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <line x1="630" y1="450" x2="840" y2="450" stroke="#52b17e" stroke-width="1.6" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="6 4"/>
+  <text x="720" y="374" font-size="12" fill="#c96bb0" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">asked: 160°, 7 µm</text>
+  <text x="720" y="390" font-size="12" fill="#c96bb0" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">beside the tip</text>
+  <text x="620" y="494" font-size="12" fill="#52b17e" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">through both corners: 180°,</text>
+  <text x="620" y="510" font-size="12" fill="#52b17e" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">20° off, so it is refused</text>
+  <text x="620" y="534" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">not to scale</text>
+</svg>

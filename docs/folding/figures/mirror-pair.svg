@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 490" width="900" height="490" role="img">
+  <title>Mirrored pairs of folds on the sheet and on the packet</title>
+  <text x="40" y="28" font-size="13" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">(a) paper open across the mirror line</text>
+  <polygon points="40,420 281.5,420 281.5,78.45 40,78.45" fill="#5d9bd3" fill-opacity="0.18" stroke="#8a96a8" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="160.75" y1="433.8" x2="160.75" y2="64.65" stroke="#8a96a8" stroke-width="1.4" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="10 3 2 3"/>
+  <text x="166.75" y="72.65" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">mirror line m</text>
+  <line x1="40" y1="199.2" x2="160.75" y2="78.45" stroke="#52b17e" stroke-width="3" stroke-opacity="1" stroke-linecap="round"/>
+  <line x1="160.75" y1="78.45" x2="281.5" y2="199.2" stroke="#c96bb0" stroke-width="3" stroke-opacity="1" stroke-linecap="round"/>
+  <text x="85.5" y="152.25" font-size="12" fill="#52b17e" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 1</text>
+  <text x="236" y="152.25" font-size="12" fill="#c96bb0" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 2</text>
+  <text x="40" y="456" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">the creases are mirror images, both valley;</text>
+  <text x="40" y="472" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">on the packet: mirrored line, same direction</text>
+  <text x="330" y="28" font-size="13" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">(b) paper folded in half along m</text>
+  <polygon points="330,420 571.5,420 571.5,78.45 330,78.45" fill="#5d9bd3" fill-opacity="0.18" stroke="#8a96a8" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="450.75" y1="433.8" x2="450.75" y2="64.65" stroke="#8a96a8" stroke-width="1.4" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="10 3 2 3"/>
+  <text x="456.75" y="72.65" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">m</text>
+  <line x1="382.81" y1="420" x2="450.75" y2="78.45" stroke="#52b17e" stroke-width="3" stroke-opacity="1" stroke-linecap="round"/>
+  <line x1="450.75" y1="78.45" x2="330" y2="102.47" stroke="#52b17e" stroke-width="3" stroke-opacity="1" stroke-linecap="round"/>
+  <line x1="330" y1="159.13" x2="450.75" y2="78.45" stroke="#52b17e" stroke-width="3" stroke-opacity="1" stroke-linecap="round"/>
+  <line x1="450.75" y1="78.45" x2="330" y2="259.17" stroke="#52b17e" stroke-width="3" stroke-opacity="1" stroke-linecap="round"/>
+  <line x1="571.5" y1="259.17" x2="450.75" y2="78.45" stroke="#c96bb0" stroke-width="3" stroke-opacity="1" stroke-linecap="round"/>
+  <line x1="450.75" y1="78.45" x2="571.5" y2="159.13" stroke="#c96bb0" stroke-width="3" stroke-opacity="1" stroke-linecap="round"/>
+  <line x1="571.5" y1="102.47" x2="450.75" y2="78.45" stroke="#c96bb0" stroke-width="3" stroke-opacity="1" stroke-linecap="round"/>
+  <line x1="450.75" y1="78.45" x2="518.69" y2="420" stroke="#c96bb0" stroke-width="3" stroke-opacity="1" stroke-linecap="round"/>
+  <text x="364.5" y="351" font-size="12" fill="#52b17e" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 6</text>
+  <text x="537" y="351" font-size="12" fill="#c96bb0" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 7</text>
+  <text x="330" y="456" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">the creases of steps 6 and 7 on the sheet:</text>
+  <text x="330" y="472" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">mirror images again</text>
+  <text x="640" y="28" font-size="13" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">(c) steps 6 and 7 on the packet</text>
+  <polygon points="640,420 760.75,420 760.75,369.97 640,78.45" fill="#5d9bd3" fill-opacity="0.14" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.9" stroke-linejoin="round"/>
+  <polygon points="640,78.45 640,199.2 690.02,199.2" fill="#d6a03c" fill-opacity="0.14" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.9" stroke-linejoin="round"/>
+  <polygon points="640,249.22 690.02,199.2 640,78.45" fill="#5d9bd3" fill-opacity="0.14" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.9" stroke-linejoin="round"/>
+  <polygon points="640,78.45 640,249.22 760.75,369.97" fill="#d6a03c" fill-opacity="0.14" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.9" stroke-linejoin="round"/>
+  <polygon points="640,78.45 640,249.22 760.75,369.97" fill="#5d9bd3" fill-opacity="0.14" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.9" stroke-linejoin="round"/>
+  <polygon points="640,249.22 690.02,199.2 640,78.45" fill="#d6a03c" fill-opacity="0.14" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.9" stroke-linejoin="round"/>
+  <polygon points="640,78.45 640,199.2 690.02,199.2" fill="#5d9bd3" fill-opacity="0.14" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.9" stroke-linejoin="round"/>
+  <polygon points="760.75,369.97 640,78.45 640,420 760.75,420" fill="#d6a03c" fill-opacity="0.14" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.9" stroke-linejoin="round"/>
+  <line x1="640" y1="78.45" x2="707.94" y2="420" stroke="#c96bb0" stroke-width="1.8" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="707.94,420 709.91,411.45 702.85,412.86" fill="#c96bb0" fill-opacity="1" stroke="#c96bb0" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <line x1="640" y1="420" x2="640" y2="78.45" stroke="#8a96a8" stroke-width="2.2" stroke-opacity="1" stroke-linecap="round"/>
+  <text x="770" y="120" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">one line for both:</text>
+  <text x="770" y="138" font-size="12" fill="#52b17e" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 6 valley,</text>
+  <text x="770" y="154" font-size="12" fill="#52b17e" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">upper half</text>
+  <text x="770" y="176" font-size="12" fill="#c96bb0" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">step 7 mountain,</text>
+  <text x="770" y="192" font-size="12" fill="#c96bb0" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">lower half</text>
+  <text x="640" y="456" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">the packet symmetry is the identity:</text>
+  <text x="640" y="472" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">same line, other flaps, other direction</text>
+</svg>

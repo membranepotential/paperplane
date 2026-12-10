@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 330" width="560" height="330" role="img">
+  <title>Reflection of a point across a line</title>
+  <line x1="60" y1="251.6" x2="297.6" y2="14" stroke="#c96bb0" stroke-width="2" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="297.6,14 288.37,17.5 294.1,23.23" fill="#c96bb0" fill-opacity="1" stroke="#c96bb0" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <text x="305.6" y="20" font-size="14" fill="#c96bb0" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">ℓ</text>
+  <line x1="60" y1="20.6" x2="291" y2="251.6" stroke="#8a96a8" stroke-width="1" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="4 3"/>
+  <circle cx="60" cy="20.6" r="4" fill="#52b17e" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <circle cx="291" cy="251.6" r="4" fill="#5d9bd3" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <circle cx="175.5" cy="136.1" r="3" fill="#8a96a8" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <text x="70" y="14.6" font-size="12" fill="#52b17e" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">p = (0, 297)</text>
+  <text x="301" y="267.6" font-size="12" fill="#5d9bd3" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">p′ = (105, 192)</text>
+  <text x="191.5" y="140.1" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">foot p − s·n</text>
+  <line x1="233.25" y1="78.35" x2="279.92" y2="31.68" stroke="#c96bb0" stroke-width="2" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="279.92,31.68 272.74,34.4 277.2,38.86" fill="#c96bb0" fill-opacity="1" stroke="#c96bb0" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <line x1="233.25" y1="78.35" x2="186.58" y2="31.68" stroke="#52b17e" stroke-width="2" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="186.58,31.68 189.3,38.86 193.76,34.4" fill="#52b17e" fill-opacity="1" stroke="#52b17e" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <circle cx="233.25" cy="78.35" r="3.5" fill="#c96bb0" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <text x="287.92" y="45.68" font-size="14" fill="#c96bb0" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">d</text>
+  <text x="174.58" y="27.68" font-size="14" fill="#52b17e" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">n</text>
+  <text x="243.25" y="94.35" font-size="12" fill="#c96bb0" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">q = (78.75, 270.75)</text>
+  <text x="107.75" y="94.35" font-size="12" fill="#8a96a8" text-anchor="end" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">s = 74.25 mm</text>
+  <text x="380" y="40" font-size="14" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">p′ = p − 2·s·n</text>
+  <text x="380" y="62" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">s = n · (p − q)</text>
+  <text x="380" y="84" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">d = (0.7071, 0.7071)</text>
+  <text x="380" y="104" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">n = (-0.7071, 0.7071)</text>
+  <text x="380" y="124" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">coordinates in mm</text>
+</svg>

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 470" width="560" height="470" role="img">
+  <title>A convex polygon split by a directed line</title>
+  <polygon points="120,425 382.5,425 382.5,53.75 251.25,53.75 120,185" fill="#5d9bd3" fill-opacity="0.28" stroke="#8a96a8" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="251.25,53.75 120,53.75 120,185" fill="#52b17e" fill-opacity="0.45" stroke="#8a96a8" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <line x1="82.5" y1="222.5" x2="288.75" y2="16.25" stroke="#c96bb0" stroke-width="2" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="288.75,16.25 279.52,19.75 285.25,25.48" fill="#c96bb0" fill-opacity="1" stroke="#c96bb0" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <text x="296.75" y="18.25" font-size="12" fill="#c96bb0" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">line ℓ, direction d</text>
+  <circle cx="251.25" cy="53.75" r="4" fill="#c96bb0" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <circle cx="120" cy="185" r="4" fill="#c96bb0" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <text x="241.25" y="57.75" font-size="12" fill="#8a96a8" text-anchor="end" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">cut (105, 297)</text>
+  <text x="132" y="203" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">cut (0, 192)</text>
+  <line x1="218.44" y1="86.56" x2="191.92" y2="60.05" stroke="#52b17e" stroke-width="1.8" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="191.92,60.05 194.64,67.22 199.1,62.77" fill="#52b17e" fill-opacity="1" stroke="#52b17e" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <text x="200.92" y="66.05" font-size="14" fill="#52b17e" text-anchor="start" font-weight="700" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">n</text>
+  <circle cx="218.44" cy="86.56" r="3.2" fill="#c96bb0" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <line x1="120" y1="53.75" x2="185.62" y2="119.38" stroke="#8a96a8" stroke-width="1" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="3 3"/>
+  <circle cx="120" cy="53.75" r="3.2" fill="#8a96a8" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <text x="112" y="57.75" font-size="12" fill="#8a96a8" text-anchor="end" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">s = +74.2 mm</text>
+  <line x1="320" y1="275" x2="175" y2="130" stroke="#8a96a8" stroke-width="1" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="3 3"/>
+  <circle cx="320" cy="275" r="3.2" fill="#8a96a8" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <text x="328" y="279" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">s = -164.0 mm</text>
+  <text x="112" y="104" font-size="12" fill="#52b17e" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">left part</text>
+  <text x="112" y="120" font-size="12" fill="#52b17e" text-anchor="end" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">s &gt; 0</text>
+  <text x="251.25" y="387.5" font-size="12" fill="#8a96a8" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">right part, s &lt; 0</text>
+  <text x="120" y="443" font-size="12" fill="#8a96a8" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">(0, 0)</text>
+  <text x="382.5" y="443" font-size="12" fill="#8a96a8" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">(210, 0)</text>
+  <text x="390.5" y="57.75" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">(210, 297)</text>
+  <text x="400" y="150" font-size="12" fill="#52b17e" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">n: the left normal of ℓ</text>
+  <text x="400" y="168" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">s: signed distance</text>
+  <text x="400" y="186" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">coordinates in mm</text>
+</svg>
