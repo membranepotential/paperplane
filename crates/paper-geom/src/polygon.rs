@@ -299,6 +299,30 @@ mod tests {
         assert!(sheet.line_interval(&along_edge).is_some());
     }
 
+    /// The fan of triangles covers the polygon once: their areas add up to
+    /// its area, and each has the same turning direction as the polygon.
+    #[test]
+    fn triangles_cover_the_polygon() {
+        let hexagon: Vec<DVec2> =
+            (0..6).map(|i| DVec2::from_angle(f64::from(i) * std::f64::consts::FRAC_PI_3) * 0.1).collect();
+        let polygon = ConvexPolygon::new(hexagon).unwrap();
+        let areas: Vec<f64> = polygon.triangles().map(|[a, b, c]| (b - a).perp_dot(c - a) / 2.0).collect();
+        assert_eq!(areas.len(), 4);
+        assert!(areas.iter().all(|&area| area > 0.0));
+        assert!((areas.iter().sum::<f64>() - polygon.area()).abs() < 1e-15);
+    }
+
+    /// The boundary belongs to the polygon, up to [`LENGTH_EPS`] outside it.
+    #[test]
+    fn contains_takes_the_boundary_and_a_hair_beyond() {
+        let square = ConvexPolygon::rect(1.0, 1.0);
+        assert!(square.contains(DVec2::new(0.5, 0.5)));
+        assert!(square.contains(DVec2::new(1.0, 0.3)) && square.contains(DVec2::ONE));
+        assert!(square.contains(DVec2::new(1.0 + 0.5 * LENGTH_EPS, 0.3)));
+        assert!(!square.contains(DVec2::new(1.0 + 2.0 * LENGTH_EPS, 0.3)));
+        assert!(!square.contains(DVec2::new(-0.1, 0.5)));
+    }
+
     #[test]
     fn mirrored_polygon_stays_counter_clockwise() {
         let mirror = Isometry2::reflection(&Line2::new(DVec2::ZERO, DVec2::Y).unwrap());

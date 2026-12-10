@@ -203,6 +203,23 @@ mod tests {
         assert!((Grammage::from_gsm(80.0).kg_per_m2() - 0.08).abs() < 1e-15);
     }
 
+    /// Reading a number from a file is the boundary: what the types forbid
+    /// is refused there, and what they allow comes back unchanged.
+    #[test]
+    fn reading_refuses_what_the_types_forbid() {
+        use serde::de::{IntoDeserializer, value::Error};
+        fn read<T: Deserialize<'static>>(number: f64) -> Result<T, Error> {
+            T::deserialize(number.into_deserializer())
+        }
+        assert_eq!(read::<Angle>(12.0), Ok(Angle::from_degrees(12.0)));
+        assert_eq!(read::<Angle>(-400.0), Ok(Angle::from_degrees(-400.0)));
+        assert!(read::<Angle>(f64::NAN).is_err() && read::<Angle>(f64::INFINITY).is_err());
+        assert_eq!(read::<Grammage>(80.0), Ok(Grammage::from_gsm(80.0)));
+        assert!(read::<Grammage>(0.0).is_err() && read::<Grammage>(-80.0).is_err());
+        assert_eq!(read::<Thickness>(0.1), Ok(Thickness::from_mm(0.1)));
+        assert!(read::<Thickness>(f64::INFINITY).is_err() && read::<Thickness>(-0.1).is_err());
+    }
+
     #[test]
     fn thickness_is_stored_in_metres() {
         assert!((Thickness::from_mm(0.1).metres() - 1e-4).abs() < 1e-18);
