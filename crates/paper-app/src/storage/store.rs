@@ -97,8 +97,9 @@ pub struct MemoryStore {
     texts: BTreeMap<Key, String>,
     /// The most bytes it holds, to try a full store.
     room: Option<usize>,
-    /// Refuses every operation, to try a store that is not allowed.
-    forbidden: bool,
+    /// Refuses every operation with this error, to try a store that is
+    /// not allowed, or a system without one.
+    refusal: Option<StoreError>,
 }
 
 impl MemoryStore {
@@ -109,11 +110,16 @@ impl MemoryStore {
 
     /// A store that refuses everything, as a browser in a private window may.
     pub fn forbidden() -> MemoryStore {
-        MemoryStore { forbidden: true, ..MemoryStore::default() }
+        MemoryStore { refusal: Some(StoreError::Forbidden), ..MemoryStore::default() }
+    }
+
+    /// A store that is not there: what a system without a data folder has.
+    pub fn unavailable() -> MemoryStore {
+        MemoryStore { refusal: Some(StoreError::Unavailable), ..MemoryStore::default() }
     }
 
     fn allowed(&self) -> Result<(), StoreError> {
-        if self.forbidden { Err(StoreError::Forbidden) } else { Ok(()) }
+        self.refusal.clone().map_or(Ok(()), Err)
     }
 }
 

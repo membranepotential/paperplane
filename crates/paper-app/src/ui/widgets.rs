@@ -1345,17 +1345,20 @@ pub fn menu_button(ui: &mut Ui, id: TestId, label: Option<&str>, icon: Icon, nam
     response
 }
 
-/// One entry of a menu. `checked` marks the current choice with a tick.
-pub fn menu_item(ui: &mut Ui, id: TestId, label: &str, checked: bool) -> Response {
+/// One entry of a menu. `checked` marks the current choice with a tick. An
+/// entry that is not `enabled` shows in pencil and takes no click, as
+/// "Save" for a plane without unsaved changes.
+pub fn menu_item(ui: &mut Ui, id: TestId, label: &str, checked: bool, enabled: bool) -> Response {
     let metrics = metrics(ui);
-    let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), metrics.control_height), Sense::click());
-    response.widget_info(|| WidgetInfo::selected(Role::MenuItem, true, checked, label));
-    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), metrics.control_height), sense);
+    response.widget_info(|| WidgetInfo::selected(Role::MenuItem, enabled, checked, label));
+    let response = if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
     let painter = ui.painter();
-    if response.hovered() {
+    if enabled && response.hovered() {
         painter.rect_filled(rect, CornerRadius::same(theme::CORNER), theme::GRID);
     }
+    let colour = if enabled { theme::INK } else { theme::PENCIL };
     let left = rect.left() + theme::SPACE_2;
     if checked {
         painter.text(
@@ -1371,10 +1374,10 @@ pub fn menu_item(ui: &mut Ui, id: TestId, label: &str, checked: bool) -> Respons
         Align2::LEFT_CENTER,
         label,
         FontId::proportional(theme::TEXT_BODY),
-        theme::INK,
+        colour,
     );
     paint_focus(ui, &response);
-    registry::record(ui, id, &response, true);
+    registry::record(ui, id, &response, enabled);
     response
 }
 
@@ -1411,7 +1414,7 @@ pub fn choice_list_with(
             ui.label(egui::RichText::new(title).text_style(TextStyle::Small).color(theme::PENCIL));
             let mut choice = Choice::default();
             for (index, label) in labels.iter().enumerate() {
-                let response = menu_item(ui, TestId::indexed(name, index), label, selected == Some(index));
+                let response = menu_item(ui, TestId::indexed(name, index), label, selected == Some(index), true);
                 if response.hovered() {
                     choice.hovered = Some(index);
                 }
@@ -1493,52 +1496,83 @@ pub fn info_dialog(ui: &mut Ui, name: &'static str, title: &str, close: &str, co
     shown.inner || shown.should_close()
 }
 
+/// What a [`notice`] says and offers: its text, a button that does
+/// something about it if any (such as "Show the folder"), and the button
+/// that dismisses it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoticeText<'a> {
+    pub text: &'a str,
+    pub action: Option<&'a str>,
+    pub dismiss: &'a str,
+}
+
+/// The button of a [`notice`] the player pressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeAnswer {
+    Action,
+    Dismiss,
+}
+
 /// A calm notice the player can dismiss, such as the warning that the
-/// browser draws without the graphics card: its text with a button at the
-/// right. It fills `bar`, a strip of the layout that is its own
+/// browser draws without the graphics card: its text with its buttons at
+/// the right. It fills `bar`, a strip of the layout that is its own
 /// ([`Layout::notice_bar`](crate::ui::layout::Layout)), with the text and
-/// the button in `content`, which is [`notice_height`] high. Returns true
-/// in the frame the player dismisses it. Test names: `<name>` for the
-/// strip, `<name>-dismiss` for its button.
-pub fn notice(ui: &mut Ui, name: &'static str, bar: Rect, content: Rect, text: &str, dismiss: &str) -> bool {
+/// the buttons in `content`, which is [`notice_height`] high. Returns the
+/// button the player pressed in this frame. Test names: `<name>` for the
+/// strip, `<name>-action` and `<name>-dismiss` for its buttons.
+pub fn notice(ui: &mut Ui, name: &'static str, bar: Rect, content: Rect, says: NoticeText<'_>) -> Option<NoticeAnswer> {
     let metrics = metrics(ui);
     let painter = ui.painter();
     painter.rect_filled(bar, CornerRadius::ZERO, theme::PAPER);
     painter.hline(bar.x_range(), bar.bottom() - theme::HAIRLINE / 2.0, Stroke::new(theme::HAIRLINE, theme::GRID));
     registry::record_surface(ui.ctx(), bar);
     ui.interact(bar, Id::unique(name).with("background"), paper_sense());
-    let parts = notice_parts(ui.ctx(), metrics, content.width(), text, dismiss);
+    let parts = notice_parts(ui.ctx(), metrics, content.width(), says);
     let text_top = content.center().y - parts.text.size().y / 2.0;
     painter.galley(Pos2::new(content.left(), text_top), parts.text, theme::PENCIL);
     let place =
-        Rect::from_center_size(Pos2::new(content.right() - parts.button.x / 2.0, content.center().y), parts.button);
-    let mut child = ui.new_child(UiBuilder::new().id_salt(name).max_rect(place));
-    let id = TestId::prefixed(name, "dismiss");
-    let dismissed = button(&mut child, id, dismiss, Look::Tool { selected: false }, true, parts.button).clicked();
+        Rect::from_center_size(Pos2::new(content.right() - parts.buttons.x / 2.0, content.center().y), parts.buttons);
+    let mut child = ui.new_child(
+        UiBuilder::new().id_salt(name).max_rect(place).layout(egui::Layout::right_to_left(egui::Align::Center)),
+    );
+    child.spacing_mut().item_spacing.x = theme::SPACE_2;
+    let look = Look::Tool { selected: false };
+    let height = Vec2::new(0.0, metrics.control_height);
+    // Right to left: the button that dismisses stands at the right end.
+    let dismissed = button(&mut child, TestId::prefixed(name, "dismiss"), says.dismiss, look, true, height).clicked();
+    let acted = says.action.is_some_and(|action| {
+        button(&mut child, TestId::prefixed(name, "action"), action, look, true, height).clicked()
+    });
     registry::record_rect(ui, TestId::new(name), bar);
-    dismissed
+    match (acted, dismissed) {
+        (true, _) => Some(NoticeAnswer::Action),
+        (false, true) => Some(NoticeAnswer::Dismiss),
+        (false, false) => None,
+    }
 }
 
-/// How high the text and button of a [`notice`] are in a place `width`
-/// points wide: the text wraps beside the button.
-pub fn notice_height(ctx: &egui::Context, metrics: Metrics, width: f32, text: &str, dismiss: &str) -> f32 {
-    let parts = notice_parts(ctx, metrics, width, text, dismiss);
-    parts.text.size().y.max(parts.button.y).ceil()
+/// How high the text and buttons of a [`notice`] are in a place `width`
+/// points wide: the text wraps beside the buttons.
+pub fn notice_height(ctx: &egui::Context, metrics: Metrics, width: f32, says: NoticeText<'_>) -> f32 {
+    let parts = notice_parts(ctx, metrics, width, says);
+    parts.text.size().y.max(parts.buttons.y).ceil()
 }
 
-/// The wrapped text of a [`notice`] and the size of its button.
+/// The wrapped text of a [`notice`] and the size of its row of buttons.
 struct NoticeParts {
     text: std::sync::Arc<egui::Galley>,
-    button: Vec2,
+    buttons: Vec2,
 }
 
-fn notice_parts(ctx: &egui::Context, metrics: Metrics, width: f32, text: &str, dismiss: &str) -> NoticeParts {
+fn notice_parts(ctx: &egui::Context, metrics: Metrics, width: f32, says: NoticeText<'_>) -> NoticeParts {
     let font = FontId::proportional(theme::TEXT_BODY);
     ctx.fonts_mut(|fonts| {
-        let label = fonts.layout_no_wrap(dismiss.to_owned(), font.clone(), theme::INK);
-        let button = Vec2::new(label.size().x + 2.0 * metrics.button_padding, metrics.control_height);
-        let text_width = (width - button.x - theme::SPACE_3).max(0.0);
-        NoticeParts { text: fonts.layout(text.to_owned(), font, theme::PENCIL, text_width), button }
+        let mut button = |label: &str| fonts.layout_no_wrap(label.to_owned(), font.clone(), theme::INK).size().x;
+        let dismiss = button(says.dismiss) + 2.0 * metrics.button_padding;
+        let action = says.action.map_or(0.0, |action| button(action) + 2.0 * metrics.button_padding + theme::SPACE_2);
+        let buttons = Vec2::new(dismiss + action, metrics.control_height);
+        let text_width = (width - buttons.x - theme::SPACE_3).max(0.0);
+        NoticeParts { text: fonts.layout(says.text.to_owned(), font, theme::PENCIL, text_width), buttons }
     })
 }
 
@@ -1591,6 +1625,88 @@ pub fn confirm_dialog(ui: &mut Ui, name: &'static str, question: &str, confirm: 
     // The question owns Enter and Escape: Enter confirms, Escape cancels,
     // and whatever reads the keys after this call in the frame does not
     // see them. A button that has the focus has taken its Enter already.
+    let (enter, escape) = ui.input_mut(|input| {
+        let none = egui::Modifiers::NONE;
+        (input.consume_key(none, egui::Key::Enter), input.consume_key(none, egui::Key::Escape))
+    });
+    shown
+        .inner
+        .or_else(|| (shown.should_close() || escape).then_some(Answer::Cancel))
+        .or_else(|| enter.then_some(Answer::Confirm))
+}
+
+/// What a [`name_dialog`] asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NameQuestion<'a> {
+    pub title: &'a str,
+    /// What is wrong with the name in the field, shown under it.
+    pub problem: Option<&'a str>,
+    /// The most characters the field takes.
+    pub max_chars: usize,
+    pub confirm: &'a str,
+    pub cancel: &'a str,
+}
+
+/// A question that asks for a name, such as "Rename the plane": a title, a
+/// field with `value`, which has the keyboard focus while nothing else in
+/// the dialog has it, the problem with the name if any, and two buttons.
+/// Everything behind it is dimmed and takes no input. Call it every frame
+/// while it is open, before the screen reads the keyboard: Enter confirms,
+/// also in the field; Escape and a click beside the dialog cancel. Returns
+/// the answer in the frame it is given; whether a confirmed name is good is
+/// the caller's to decide. Test names: `<name>-field`, `<name>-confirm` and
+/// `<name>-cancel`.
+pub fn name_dialog(ui: &mut Ui, name: &'static str, value: &mut String, question: NameQuestion<'_>) -> Option<Answer> {
+    let metrics = metrics(ui);
+    let width = dialog_width(ui.ctx().content_rect());
+    let id = Id::unique(name);
+    let area = egui::Modal::default_area(id).fade_in(false);
+    let modal = egui::Modal::new(id).area(area).backdrop_color(theme::BACKDROP_DIM).frame(paper_frame());
+    let shown = modal.show(ui.ctx(), |ui| {
+        ui.set_width(width);
+        panel_title(ui, question.title);
+        let field = egui::TextEdit::singleline(value)
+            .id(id.with("field"))
+            .font(FontId::proportional(theme::TEXT_BODY))
+            .text_color(theme::INK)
+            .char_limit(question.max_chars)
+            .min_size(Vec2::new(0.0, metrics.control_height))
+            .align(Align2::LEFT_CENTER)
+            // A box with an ink line, as a tool button is. The blinking
+            // cursor shows that it has the keyboard.
+            .frame(
+                egui::Frame::NONE
+                    .stroke(Stroke::new(theme::HAIRLINE, theme::INK))
+                    .corner_radius(CornerRadius::same(theme::CORNER))
+                    .inner_margin(egui::Margin::symmetric(theme::SPACE_2 as i8, 0)),
+            )
+            .desired_width(f32::INFINITY);
+        let response = ui.add(field);
+        if ui.memory(|memory| memory.focused().is_none()) {
+            response.request_focus();
+        }
+        registry::record(ui, TestId::prefixed(name, "field"), &response, true);
+        if let Some(problem) = question.problem {
+            verdict(ui, problem, Tone::Problem);
+        }
+        ui.add_space(theme::SPACE_2);
+        ui.horizontal(|ui| {
+            let size = Vec2::new((ui.available_width() - ui.spacing().item_spacing.x) / 2.0, metrics.control_height);
+            let look = Look::Tool { selected: false };
+            let cancelled = button(ui, TestId::prefixed(name, "cancel"), question.cancel, look, true, size).clicked();
+            let confirmed =
+                button(ui, TestId::prefixed(name, "confirm"), question.confirm, Look::Primary, true, size).clicked();
+            match (confirmed, cancelled) {
+                (true, _) => Some(Answer::Confirm),
+                (false, true) => Some(Answer::Cancel),
+                (false, false) => None,
+            }
+        })
+        .inner
+    });
+    registry::record_surface(ui.ctx(), shown.response.rect);
+    registry::record_dialog(ui.ctx());
+    // As in `confirm_dialog`. The field leaves Enter in the input.
     let (enter, escape) = ui.input_mut(|input| {
         let none = egui::Modifiers::NONE;
         (input.consume_key(none, egui::Key::Enter), input.consume_key(none, egui::Key::Escape))

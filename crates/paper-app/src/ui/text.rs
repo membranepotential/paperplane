@@ -150,6 +150,12 @@ pub fn crashed() -> &'static str {
     }
 }
 
+/// Said in the page when the program could not start at all. The reason
+/// goes to the console.
+pub const fn cannot_start() -> &'static str {
+    "Paperplane could not start in this browser. Reload the page; if it happens again, try another browser."
+}
+
 /// Said when the GPU ran out of memory although the window draws with less.
 pub const OUT_OF_MEMORY: &str = "The graphics card is out of memory; pictures are simpler now.";
 

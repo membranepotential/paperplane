@@ -22,6 +22,9 @@
 //! | `wakeAfter` | milliseconds after the last frame at which the program draws again by itself; `0` for at once, `null` if it sleeps until the next input |
 //! | `camera` | `{ eye: [x, y, z], target: [x, y, z] }` of the last step frame, in metres |
 //! | `controls` | test name to `{ x, y, width, height, enabled }` in CSS pixels |
+//! | `planeName` | the plane's name as the top bar shows it, such as `"Long glider, changed"` |
+//! | `savedPlanes` | the names of the saved planes, in the order of the shelf |
+//! | `savingNotice` | the sentence of the notice strip about saving, or `null` |
 //!
 //! `index.html` adds `rect(name)`, which returns one entry of `controls`.
 //! The program adds `loseDevice()`, which destroys the GPU device at once,
@@ -304,6 +307,11 @@ pub fn publish(core: &Core, draw_times: &DrawTimes, frames: &crate::frames::Fram
     set(&target, "throw", throw_told(core));
     set(&target, "controls", controls.into());
     set(&target, "marks", marks.into());
+    set(&target, "planeName", core.app().plane_name().into());
+    let saved: js_sys::Array =
+        core.app().library().planes().iter().map(|saved| JsValue::from(saved.plane.name.as_str())).collect();
+    set(&target, "savedPlanes", saved.into());
+    set(&target, "savingNotice", core.saving_notice().map_or(JsValue::NULL, JsValue::from));
     if !Reflect::get(&target, &"ready".into()).is_ok_and(|ready| ready.is_truthy()) {
         set(&target, "ready", true.into());
         set_status(None);

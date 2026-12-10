@@ -1,0 +1,304 @@
+//! Saving through the whole program, headless: the menu, Ctrl+S, the
+//! shelf's choices, plane files, the notice strip, and the plane in work
+//! kept and restored (docs/interface/saving.md). Each core gets memory
+//! storage, as the window gets the platform's.
+
+use egui::{Event, Key, Modifiers};
+use paper_fold::Preset;
+
+use super::*;
+use crate::headless::Headless;
+use crate::plane::Origin;
+use crate::storage::text::Place;
+use crate::storage::{Key as StoreKey, Library, MemoryFiles, MemoryStore, Picked, PlaneId, Store};
+
+const DESKTOP: [f32; 2] = [1280.0, 800.0];
+const PHONE: [f32; 2] = [320.0, 568.0];
+
+/// The program with `app` on memory storage, in a window of `size`.
+fn with_storage(app: App, store: MemoryStore, files: MemoryFiles, restore: bool, size: [f32; 2]) -> Headless {
+    let mut core = Core::new(app);
+    let storage = Storage {
+        library: Library::new(Box::new(store), 7),
+        files: Box::new(files),
+        place: Place::Folder("/data/paperplane".to_owned()),
+    };
+    core.attach_storage(storage, restore);
+    Headless::with_core(core, size[0], size[1])
+}
+
+/// A blank sheet with a preset's folds: a plane of the player's own.
+fn own_plane() -> App {
+    let mut app = App::new(Origin::BlankSheet);
+    app.plane.set_program(Preset::TheBasic.program());
+    app
+}
+
+fn desktop(app: App) -> Headless {
+    with_storage(app, MemoryStore::default(), MemoryFiles::default(), false, DESKTOP)
+}
+
+/// Takes the last fold step away, as the fold screen's undo does.
+fn change(app: &mut Headless) {
+    let plane = &mut app.core_mut().app_mut().plane;
+    let mut program = plane.program().clone();
+    program.steps.pop();
+    plane.set_program(program);
+    app.advance(0.1);
+}
+
+fn menu(app: &mut Headless, entry: &str) {
+    app.click("app-menu").expect("the menu button shows");
+    app.click(entry).unwrap_or_else(|error| panic!("{entry}: {error:?}"));
+}
+
+fn notice(app: &Headless) -> &str {
+    app.core().saving_notice().unwrap_or("")
+}
+
+fn saved_ids(app: &Headless) -> Vec<PlaneId> {
+    app.core().app().library().planes().iter().map(|saved| saved.id).collect()
+}
+
+fn command(key: Key) -> Event {
+    Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND }
+}
+
+/// Opens the gallery and the page of the saved plane `id`.
+fn open_page(app: &mut Headless, id: PlaneId) {
+    if app.step().is_some() {
+        menu(app, "menu-gallery");
+    }
+    app.click(&format!("saved-{id}")).expect("the saved plane has a card");
+}
+
+#[test]
+fn save_then_change_then_save_again_keeps_one_plane() {
+    let mut app = desktop(own_plane());
+    assert_eq!(app.core().app().plane_name(), "Blank A4 sheet, changed");
+    menu(&mut app, "menu-save");
+    assert_eq!(notice(&app), "Saved “My plane” in My planes.");
+    assert!(app.is_visible("saving-notice"));
+    assert_eq!(app.core().app().plane_name(), "My plane");
+    // Nothing to save: the entry shows, and is off.
+    app.click("app-menu").unwrap();
+    assert!(!app.control("menu-save").expect("Save shows").enabled);
+    app.key(Key::Escape);
+
+    change(&mut app);
+    assert_eq!(app.core().app().plane_name(), "My plane, changed");
+    app.send([command(Key::S)]);
+    app.advance(0.1);
+    assert_eq!(app.core().app().plane_name(), "My plane", "Ctrl+S saved");
+    assert_eq!(saved_ids(&app).len(), 1, "the same plane, replaced");
+
+    // A confirmation goes by itself.
+    app.advance(saving::CONFIRMATION_SECONDS + 0.5);
+    assert!(!app.is_visible("saving-notice"));
+}
+
+#[test]
+fn a_preset_is_never_overwritten_and_save_as_a_copy_gives_a_second_plane() {
+    let mut app = desktop(App::new(Origin::Preset(Preset::ClassicDart)));
+    app.click("app-menu").unwrap();
+    assert!(!app.is_visible("menu-save"), "a preset offers no Save");
+    app.click("menu-save-copy").unwrap();
+    assert_eq!(notice(&app), "Added “Classic dart (copy)” to My planes.");
+    let first = app.core().app().saved_as().expect("the copy is the plane in work");
+
+    change(&mut app);
+    menu(&mut app, "menu-save-copy");
+    assert_eq!(notice(&app), "Added “Classic dart (copy 2)” to My planes.");
+    assert_eq!(saved_ids(&app).len(), 2);
+    assert_ne!(app.core().app().saved_as(), Some(first));
+    assert_eq!(app.core().app().library().program(first), Some(&Preset::ClassicDart.program()), "stored as it was");
+}
+
+#[test]
+fn a_saved_plane_is_renamed_in_its_dialog_with_the_keyboard() {
+    let mut app = desktop(own_plane());
+    menu(&mut app, "menu-save");
+    let id = app.core().app().saved_as().unwrap();
+    open_page(&mut app, id);
+    assert!(app.is_visible("gallery-rename"));
+
+    // Escape leaves the name as it was.
+    app.click("gallery-rename").unwrap();
+    app.advance(0.1);
+    assert!(app.is_visible("rename-plane-field"));
+    app.key(Key::Escape);
+    assert!(!app.is_visible("rename-plane-field"));
+    assert_eq!(app.core().app().library().get(id).unwrap().plane.name.as_str(), "My plane");
+
+    // An empty name is refused in the dialog, which says so.
+    app.click("gallery-rename").unwrap();
+    app.advance(0.1);
+    app.send([
+        command(Key::A),
+        Event::Key {
+            key: Key::Backspace,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        },
+    ]);
+    app.key(Key::Enter);
+    assert!(app.is_visible("rename-plane-field"), "the dialog stays");
+    assert!(app.shows_text(crate::storage::text::NAME_NEEDED));
+
+    app.send([Event::Text("Long glider".to_owned())]);
+    app.key(Key::Enter);
+    app.advance(0.1);
+    assert!(!app.is_visible("rename-plane-field"));
+    assert_eq!(app.core().app().library().get(id).unwrap().plane.name.as_str(), "Long glider");
+    assert_eq!(app.core().app().plane_name(), "Long glider", "the plane in work follows");
+}
+
+#[test]
+fn a_saved_plane_duplicates_deletes_and_opens_after_the_question() {
+    let mut app = desktop(own_plane());
+    menu(&mut app, "menu-save");
+    let id = app.core().app().saved_as().unwrap();
+    change(&mut app);
+    open_page(&mut app, id);
+
+    app.click("gallery-duplicate").unwrap();
+    assert_eq!(notice(&app), "Added “My plane (copy)” to My planes.");
+    assert_eq!(saved_ids(&app).len(), 2);
+
+    // The plane in work has unsaved changes: opening asks first.
+    app.click("gallery-fold").unwrap();
+    assert_eq!(app.step(), None, "still in the gallery");
+    app.advance(0.1);
+    assert!(app.is_visible("replace-plane-confirm"));
+    app.click("replace-plane-confirm").unwrap();
+    assert_eq!(app.step(), Some(Step::Fold));
+    assert_eq!(app.core().app().saved_as(), Some(id));
+    assert!(!app.core().app().unsaved(), "the stored plane opened");
+
+    open_page(&mut app, id);
+    app.click("gallery-delete").unwrap();
+    app.advance(0.1);
+    app.click("delete-plane-confirm").unwrap();
+    assert!(!saved_ids(&app).contains(&id));
+    assert_eq!(app.core().app().plane_name(), "My plane, changed", "the plane in work stays, unsaved");
+}
+
+#[test]
+fn plane_files_go_out_and_come_in() {
+    let dart = App::new(Origin::Preset(Preset::ClassicDart)).file_of_plane();
+    let files = MemoryFiles::listing(&[(dart.file_name.as_str(), dart.text.as_str())]);
+    let mut app = with_storage(App::start(), MemoryStore::default(), files, false, DESKTOP);
+    app.click("gallery-open-file").unwrap();
+    app.advance(0.1);
+    assert!(app.shows_text("Plane files in the memory:"));
+    app.click("open-file-0").unwrap();
+    assert_eq!(notice(&app), "Added “Classic dart” to My planes.");
+    assert_eq!(app.step(), Some(Step::Fold), "the file opened");
+    assert!(!app.is_visible("open-file-0"));
+
+    menu(&mut app, "menu-save-file");
+    assert_eq!(notice(&app), "Wrote “Classic dart.paperplane” to the folder the memory.");
+    assert!(app.is_visible("saving-notice-action"), "Show the folder");
+    app.click("saving-notice-dismiss").unwrap();
+    assert!(!app.is_visible("saving-notice"));
+
+    // Natively, an empty folder says where to put files.
+    let mut empty = desktop(App::start());
+    empty.click("gallery-open-file").unwrap();
+    assert!(notice(&empty).starts_with("No plane files in the memory."), "{}", notice(&empty));
+}
+
+#[test]
+fn a_picked_file_that_is_no_plane_is_refused_in_one_sentence() {
+    let picks = vec![Picked { file_name: "notes.txt".to_owned(), text: Ok("hello".to_owned()) }];
+    let mut app = with_storage(App::start(), MemoryStore::default(), MemoryFiles::picking(picks), false, DESKTOP);
+    app.click("gallery-open-file").unwrap();
+    app.advance(0.1);
+    assert_eq!(notice(&app), "“notes.txt” is not a Paperplane plane. Choose a file that ends in .paperplane.");
+    assert!(saved_ids(&app).is_empty());
+    assert_eq!(app.step(), None);
+    // A problem stays until the player dismisses it.
+    app.advance(saving::CONFIRMATION_SECONDS + 1.0);
+    assert!(app.is_visible("saving-notice-dismiss"));
+}
+
+#[test]
+fn a_full_store_says_so_and_loses_nothing() {
+    let mut app = with_storage(own_plane(), MemoryStore::with_room(10), MemoryFiles::default(), false, PHONE);
+    let before = app.core().app().plane.program().clone();
+    menu(&mut app, "menu-save");
+    assert_eq!(notice(&app), "Paperplane could not save: the disk is full. Free some space, then try again.");
+    assert!(app.core().app().unsaved(), "the plane stays as it was, with its changes");
+    assert_eq!(app.core().app().plane.program(), &before);
+    assert!(app.is_visible("saving-notice-dismiss"), "the notice fits a phone");
+}
+
+#[test]
+fn a_store_that_refuses_at_the_start_says_so() {
+    let app = with_storage(App::start(), MemoryStore::forbidden(), MemoryFiles::default(), true, DESKTOP);
+    assert_eq!(
+        notice(&app),
+        "Paperplane could not save: it may not write to its folder /data/paperplane. Check the folder's permissions."
+    );
+}
+
+/// The text the store holds under `key`.
+fn stored(app: &Headless, key: StoreKey) -> Option<String> {
+    app.core().app().library().store().read(key).unwrap()
+}
+
+#[test]
+fn the_plane_in_work_is_kept_and_comes_back_at_the_next_start() {
+    let mut app = with_storage(own_plane(), MemoryStore::default(), MemoryFiles::default(), true, DESKTOP);
+    app.core_mut().app_mut().go_to(Step::Shape).unwrap();
+    app.advance(2.5);
+    let work = stored(&app, StoreKey::Work).expect("the plane in work was written");
+
+    let mut store = MemoryStore::default();
+    store.write(StoreKey::Work, &work).unwrap();
+    let again = with_storage(App::start(), store, MemoryFiles::default(), true, DESKTOP);
+    assert_eq!(again.step(), Some(Step::Shape));
+    assert_eq!(again.core().app().plane.program(), &Preset::TheBasic.program());
+
+    // A start that named a plane restores nothing and writes nothing.
+    let mut store = MemoryStore::default();
+    store.write(StoreKey::Work, &work).unwrap();
+    let mut look =
+        with_storage(App::new(Origin::Preset(Preset::ClassicDart)), store, MemoryFiles::default(), false, DESKTOP);
+    change(&mut look);
+    look.advance(2.5);
+    look.core_mut().keep_now();
+    assert_eq!(stored(&look, StoreKey::Work), Some(work), "the kept plane is untouched");
+}
+
+#[test]
+fn a_kept_plane_that_does_not_read_is_set_aside_and_the_player_reads_why() {
+    let mut store = MemoryStore::default();
+    store.write(StoreKey::Work, "(format: 99)").unwrap();
+    let app = with_storage(App::start(), store, MemoryFiles::default(), true, DESKTOP);
+    assert!(notice(&app).starts_with("The plane you were working on could not be opened"), "{}", notice(&app));
+    assert_eq!(stored(&app, StoreKey::SetAside).as_deref(), Some("(format: 99)"));
+    assert_eq!(app.step(), None, "the gallery opens");
+}
+
+/// A long name is cut with an ellipsis in the menu button, which stays in
+/// its place: between the steps and the window's edge.
+#[test]
+fn a_long_name_never_overlaps_the_steps() {
+    let name = "A plane with a name as long as the program allows, sixty cha";
+    assert_eq!(name.chars().count(), 60);
+    for width in [320.0, 720.0, 1280.0] {
+        let mut app = desktop(own_plane());
+        menu(&mut app, "menu-save");
+        let id = app.core().app().saved_as().unwrap();
+        app.core_mut().app_mut().rename(id, crate::storage::PlaneName::new(name).unwrap()).unwrap();
+        app.resize(width, 800.0);
+        let layout = *app.core().layout().unwrap();
+        let button = app.control("app-menu").unwrap().rect;
+        let steps = app.control("step-fold").unwrap().rect.union(app.control("step-throw").unwrap().rect);
+        assert!(!button.intersects(steps.shrink(0.5)), "{width}: {button:?} meets the steps {steps:?}");
+        assert!(layout.top_bar.contains_rect(button), "{width}: {button:?} leaves the top bar");
+    }
+}

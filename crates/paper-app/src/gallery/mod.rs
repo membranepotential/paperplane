@@ -8,8 +8,9 @@
 //!     ui: &mut egui::Ui,
 //!     frame: &GalleryFrame<'_>,
 //!     state: &mut GalleryState,
-//!     current: Option<Origin>,
-//! ) -> GalleryOutput
+//!     shelf: &[Saved],
+//!     current: Option<Item>,
+//! ) -> Shown
 //! ```
 //!
 //! The shell calls [`show`] once per frame while the gallery is open, after
@@ -45,11 +46,11 @@
 //!
 //! The shelf of the player's saved planes (docs/interface/saving.md, D51)
 //! is a group of the grid after the blank sheet, its cards and pages drawn
-//! like the presets'. The shell hands the saved planes to [`show_with`]
-//! each frame; the gallery folds a saved plane once and again only when
-//! its program changes. A saved plane's page opens it, writes it to a file,
-//! duplicates it, and deletes it after a question; the gallery chooses, the
-//! shell does it ([`Choice`]).
+//! like the presets'. The shell hands the saved planes to [`show`] each
+//! frame; the gallery folds a saved plane once and again only when its
+//! program changes. A saved plane's page opens it, renames it after asking
+//! for the name, duplicates it, writes it to a file, and deletes it after a
+//! question; the gallery chooses, the shell does it ([`Choice`]).
 
 mod detail;
 mod grid;
@@ -69,11 +70,12 @@ use paper_render::{Pose, Setting};
 
 use crate::pictures::{PictureScene, PictureState, Slot};
 use crate::plane::{FlightReady, Origin, Plane};
-use crate::screen::{GalleryFrame, GalleryOutput, OpenPlane, Placed};
+use crate::screen::{GalleryFrame, OpenPlane, Placed};
 use crate::state::Step;
-use crate::storage::{PlaneId, Saved};
+use crate::storage::format::MAX_NAME_CHARS;
+use crate::storage::{PlaneId, PlaneName, Saved};
 use crate::ui::registry::TestId;
-use crate::ui::widgets::{self, Answer, Tab};
+use crate::ui::widgets::{self, Answer, NameQuestion, Tab};
 use crate::view::{Bounds, FIELD_OF_VIEW, Framing, Orbit, ViewOffset};
 
 /// A plane the gallery shows: an entry of the gallery, or a saved plane.
@@ -105,6 +107,11 @@ pub enum Choice {
         id: PlaneId,
         to: Step,
     },
+    /// After the player gave the name.
+    Rename {
+        id: PlaneId,
+        name: PlaneName,
+    },
     Duplicate(PlaneId),
     /// After the player said yes to the question.
     Delete(PlaneId),
@@ -113,7 +120,7 @@ pub enum Choice {
     OpenFile,
 }
 
-/// What [`show_with`] returns.
+/// What [`show`] returns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shown {
     pub choice: Option<Choice>,
@@ -122,15 +129,31 @@ pub struct Shown {
 }
 
 /// What the gallery keeps between visits: the open page, the planes,
-/// folded once, and the question before a saved plane is deleted.
+/// folded once, and a question about a saved plane while it asks.
 #[derive(Debug, Clone, Default)]
 pub struct GalleryState {
     page: Page,
     planes: OnceLock<Arc<[Entry]>>,
     /// The saved planes as last handed to the gallery, folded.
     shelf: Arc<[Entry]>,
-    /// The saved plane the player asked to delete, while the question asks.
-    deleting: Option<PlaneId>,
+    asking: Option<Asking>,
+}
+
+/// A question the gallery asks about a saved plane before the shell acts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Asking {
+    /// Whether to delete it.
+    Delete(PlaneId),
+    /// Its new name, as the player types it.
+    Rename { id: PlaneId, name: String },
+}
+
+impl Asking {
+    fn about(&self) -> PlaneId {
+        match self {
+            Asking::Delete(id) | Asking::Rename { id, .. } => *id,
+        }
+    }
 }
 
 impl GalleryState {
@@ -158,6 +181,12 @@ impl GalleryState {
             self.shelf.iter().find(|entry| same(entry, saved)).cloned().unwrap_or_else(|| Entry::of_saved(saved))
         });
         self.shelf = entries.collect();
+    }
+
+    /// Whether the gallery asks the player something, in a dialog that
+    /// covers everything else.
+    pub fn asking(&self) -> bool {
+        self.asking.is_some()
     }
 
     /// Shows every plane again, with the card of the page that was open
@@ -365,13 +394,9 @@ impl Entry {
         }
     }
 
-    /// The picture on its card. A saved plane has no place for one yet;
-    /// its card shows plain paper (part 2 of the saving work adds it).
+    /// The picture on its card.
     fn card_picture(&self, frame: &GalleryFrame<'_>, size: egui::Vec2, scene: PictureScene) -> PictureState {
-        match self.item {
-            Item::Gallery(origin) => frame.pictures.get(Slot::Card(origin), size, scene),
-            Item::Shelf(_) => PictureState::Pending,
-        }
+        frame.pictures.get(Slot::Card(self.item), size, scene)
     }
 
     /// The shaped plane, if the plane folds and shapes.
@@ -533,38 +558,24 @@ fn sheet_radius(entry: &Entry) -> f64 {
     let size = entry.plane.program().paper.size;
     size.width.hypot(size.height) / 2.0
 }
-/// Draws the gallery for one frame without the shelf "My planes", as the
-/// shell calls it until it hands the gallery its saved planes.
-///
-/// Part 1 of the saving work only: the shell switches to [`show_with`],
-/// and this goes (docs/interface/saving.md).
-pub fn show(ui: &mut Ui, frame: &GalleryFrame<'_>, state: &mut GalleryState, current: Option<Origin>) -> GalleryOutput {
-    let shown = show_with(ui, frame, state, None, current.map(Item::Gallery));
-    let open = match shown.choice {
-        Some(Choice::Open(open)) => Some(open),
-        _ => None,
-    };
-    GalleryOutput { open, animating: shown.animating }
-}
-
 /// Draws the gallery for one frame. See the module documentation.
 ///
-/// `shelf` holds the saved planes in the order of the shelf; `None` leaves
-/// the shelf out. `current` is the plane the plane in work still is: a
-/// gallery entry nobody changed, or a saved plane.
-pub fn show_with(
+/// `shelf` holds the saved planes in the order of the shelf. `current` is
+/// the plane the plane in work still is: a gallery entry nobody changed,
+/// or a saved plane without unsaved changes.
+pub fn show(
     ui: &mut Ui,
     frame: &GalleryFrame<'_>,
     state: &mut GalleryState,
-    shelf: Option<&[Saved]>,
+    shelf: &[Saved],
     current: Option<Item>,
 ) -> Shown {
-    state.take_shelf(shelf.unwrap_or_default());
+    state.take_shelf(shelf);
     // Shared, not cloned: a plane works out its shape once, into the entry
     // the state keeps, and its pictures stay the same scene.
     let (planes, saved) = (state.planes(), Arc::clone(&state.shelf));
     let entries: Vec<&Entry> = planes.iter().chain(saved.iter()).collect();
-    let before = (state.page.clone(), state.deleting);
+    let before = (state.page.clone(), state.asking.clone());
     // A saved plane deleted elsewhere, as in another tab, has no page.
     if let Page::Detail(detail) = &state.page
         && !entries.iter().any(|entry| entry.item == detail.item)
@@ -573,10 +584,11 @@ pub fn show_with(
     }
     // The question comes first: it owns Enter and Escape, and the page
     // behind it takes nothing in a frame it asks.
-    let asking = state.deleting.is_some();
-    let mut choice = ask_to_delete(ui, state);
+    let asking = state.asking.is_some();
+    let mut choice = ask(ui, state);
     let (page, chosen) = match &mut state.page {
-        Page::Grid { focus } => match grid::show(ui, frame, &entries, shelf.is_some(), focus, current) {
+        Page::Grid { focus } => match grid::show(ui, frame, &entries, focus, current) {
+            _ if asking => (None, None),
             grid::Action::Stay => (None, None),
             grid::Action::Page(item) => (Some(Page::Detail(Detail::new(item))), None),
             grid::Action::OpenFile => (None, Some(Choice::OpenFile)),
@@ -587,8 +599,12 @@ pub fn show_with(
                 _ if asking => (None, None),
                 detail::Action::Stay => (None, None),
                 detail::Action::Back => (Some(Page::Grid { focus: Focus::MoveTo(detail.item) }), None),
-                detail::Action::Choose(Choice::Delete(id)) => {
-                    state.deleting = Some(id);
+                detail::Action::AskToDelete(id) => {
+                    state.asking = Some(Asking::Delete(id));
+                    (None, None)
+                }
+                detail::Action::AskToRename(id) => {
+                    state.asking = Some(Asking::Rename { id, name: entry.name.clone() });
                     (None, None)
                 }
                 detail::Action::Choose(chosen) => (None, Some(chosen)),
@@ -602,25 +618,53 @@ pub fn show_with(
     // What the player changed in this frame, such as the step shown or the
     // turn of the large picture, is drawn in the next one: the pictures
     // asked for in this frame showed the state before the change.
-    Shown { choice, animating: (state.page.clone(), state.deleting) != before }
+    Shown { choice, animating: (state.page.clone(), state.asking.clone()) != before }
 }
 
-/// The question before a saved plane is deleted, while it asks. "Delete"
-/// chooses the deletion and goes back to the grid; "Keep it" changes
-/// nothing.
-fn ask_to_delete(ui: &mut Ui, state: &mut GalleryState) -> Option<Choice> {
-    let id = state.deleting?;
-    let name = state.shelf.iter().find(|entry| entry.item == Item::Shelf(id)).map(|entry| entry.name.clone());
-    let Some(name) = name else {
+/// The question about a saved plane, while it asks.
+///
+/// - Delete: "Delete" chooses the deletion and goes back to the grid;
+///   "Keep it" changes nothing.
+/// - Rename: "Rename" chooses the name in the field, unless it is empty,
+///   which the dialog then says; "Cancel" changes nothing.
+fn ask(ui: &mut Ui, state: &mut GalleryState) -> Option<Choice> {
+    let id = state.asking.as_ref()?.about();
+    let Some(name) = state.shelf.iter().find(|entry| entry.item == Item::Shelf(id)).map(|entry| entry.name.clone())
+    else {
         // Gone already.
-        state.deleting = None;
+        state.asking = None;
         return None;
     };
-    let question = text::delete_question(&name);
-    let answer = widgets::confirm_dialog(ui, "delete-plane", &question, text::DELETE, text::KEEP_IT)?;
-    state.deleting = None;
-    (answer == Answer::Confirm).then(|| {
-        state.page = Page::default();
-        Choice::Delete(id)
-    })
+    match state.asking.as_mut()? {
+        Asking::Delete(_) => {
+            let question = text::delete_question(&name);
+            let answer = widgets::confirm_dialog(ui, "delete-plane", &question, text::DELETE, text::KEEP_IT)?;
+            state.asking = None;
+            (answer == Answer::Confirm).then(|| {
+                state.page = Page::default();
+                Choice::Delete(id)
+            })
+        }
+        Asking::Rename { name: typed, .. } => {
+            let question = NameQuestion {
+                title: text::RENAME_TITLE,
+                problem: PlaneName::new(typed).is_err().then_some(text::NAME_NEEDED),
+                max_chars: MAX_NAME_CHARS,
+                confirm: text::RENAME,
+                cancel: text::CANCEL,
+            };
+            match widgets::name_dialog(ui, "rename-plane", typed, question)? {
+                Answer::Cancel => {
+                    state.asking = None;
+                    None
+                }
+                // An empty name stays in the dialog, which says so.
+                Answer::Confirm => {
+                    let name = PlaneName::new(typed).ok()?;
+                    state.asking = None;
+                    Some(Choice::Rename { id, name })
+                }
+            }
+        }
+    }
 }

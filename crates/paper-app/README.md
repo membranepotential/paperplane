@@ -29,7 +29,7 @@ The core holds the whole program and knows no window and no clock. Each frame it
 | `core` | `Core`: application state plus the shell's own state (camera offset, sheet, menu, About panel, the software warning), and `frame`, which runs one frame: layout, top bar, sheet, the open screen, and the scene made from what the screen returns, in the setting of the step. |
 | `graphics` | `Graphics`: the graphics API and adapter the program draws with, in words a player reads, and whether the adapter is a software renderer. |
 | `state` | `App`, `Step` (Fold, Shape, Throw) and `Stage` (the gallery or a step). Throw opens only with a `FlightReady` plane. Says what moving between screens does to their state. |
-| `screen` | The contract between the shell and the screens: `ScreenFrame` in, `ScreenOutput` out; `GalleryFrame` and `GalleryOutput` for the gallery. See [Screens](#screens). |
+| `screen` | The contract between the shell and the screens: `ScreenFrame` in, `ScreenOutput` out; `GalleryFrame` for the gallery, which returns `gallery::Shown`. See [Screens](#screens). |
 | `plane` | `Plane`: the fold program, the only stored state of a plane (D6), and everything derived from it: the packet after each step, flat panels, the shaped plane. `Origin` (a gallery entry) and `Source` (where the plane came from, and whether the player has changed it since). |
 | `pictures` | `Pictures`: the pictures of planes the gallery asks for, one texture per `Slot`; `PictureTextures`, the shell's side, which renders them into `SceneTexture`s of the renderer. |
 | `gallery` | The plane gallery: the grid of cards, and the page of one plane with its turnable picture, fixed views, fold steps, facts and sources. |
@@ -59,8 +59,8 @@ A screen is a folder under `src/` with one `show` function, which the shell call
 
 ```rust,ignore
 // src/gallery/mod.rs: the start screen, also opened by the plane button
-pub fn show(ui: &mut egui::Ui, frame: &GalleryFrame<'_>, state: &mut GalleryState, current: Option<Origin>)
-    -> GalleryOutput;
+pub fn show(ui: &mut egui::Ui, frame: &GalleryFrame<'_>, state: &mut GalleryState, shelf: &[Saved], current: Option<Item>)
+    -> Shown;
 
 // src/fold_stage/mod.rs: the Fold step (FoldView::Flat) and the Shape step (FoldView::Shaped)
 pub const TOP_BAR_BUTTONS: usize;
@@ -111,7 +111,7 @@ The shell stores `GalleryState`, `FoldState`, `ThrowState` and `ThrowStage` and 
 | `animating` | True while something moves by itself. See [Time](#time-and-drawing-again). |
 | `request` | `Request::GoTo(step)` or `Request::OpenGallery`: the shell opens that screen in the next frame. |
 
-`GalleryOutput` has `open: Option<OpenPlane>`, the plane the player chose and where to open it (`OpenPlane { origin, to }`), and `animating`. `to` is a `Destination`: `FoldFromStart` opens the Fold step at the bare sheet, with every step still ahead (the shell calls `FoldState::start_at_the_sheet` after `plane_replaced`); `Throw` opens the Throw step, or the Fold step for a plane that does not fly.
+`gallery::Shown` has `choice: Option<gallery::Choice>`, what the player chose for the shell to do, and `animating`. A choice opens a gallery plane (`Choice::Open(OpenPlane { origin, to })`) or a saved one (`Choice::OpenSaved { id, to }`), renames, duplicates, deletes or writes a saved plane, or opens a file ([Saving](#saving)). `to` of a gallery plane is a `Destination`: `FoldFromStart` opens the Fold step at the bare sheet, with every step still ahead (the shell calls `FoldState::start_at_the_sheet` after `plane_replaced`); `Throw` opens the Throw step, or the Fold step for a plane that does not fly.
 
 What D18 asks for, and the part of the contract that carries it:
 
@@ -246,11 +246,20 @@ The design is in [docs/interface/saving.md](../../docs/interface/saving.md) (D50
 | `library` | `Library`: the shelf "My planes" on a store, files in and out, and the record of the plane in work. |
 | `work`, `keeping` | `Work`, the record of the plane in work, and `Keeper`, which decides when it is written (at most every 2 s, and at once before closing). |
 | `folder` (native) | `FolderStore` in the data folder with atomic writes; `SharedFolder`, the folder of files to share; `read_file`. |
-| `browser` (browser) | `BrowserStore` on `localStorage`; `download`, `pick_file` and `take_picked` for files to share. |
+| `browser` (browser) | `BrowserStore` on `localStorage`; `BrowserFiles`: the download and the file picker. |
+| `files` | `Files`, plane files in and out: `SharedFolder` natively, `BrowserFiles` in the browser, `MemoryFiles` for the headless runner and the tests. |
 | `suite` | The checks every store passes; run on all three stores. |
 | `text` | What the player reads about saving. |
 
-`state::App` holds the `Library` (the memory store until the shell calls `App::set_library`) and which saved plane the plane in work is. It offers `save`, `save_as_copy`, `save_offer`, `unsaved`, `plane_name`, `open_saved`, `rename`, `duplicate`, `delete`, `open_file`, `file_of_plane`, `work`, `restore`, `keep` and `keep_now`. Whether the plane has unsaved changes is derived from the stored program. The gallery shows the shelf through `gallery::show_with`, which returns what the player chose (`gallery::Choice`) for the shell to do.
+`state::App` holds the `Library` (the memory store until the shell calls `App::set_library`) and which saved plane the plane in work is. It offers `save`, `save_as_copy`, `save_offer`, `unsaved`, `unsaved_changes`, `plane_name`, `open_saved`, `rename`, `duplicate`, `delete`, `add_file`, `file_of_plane`, `work`, `restore`, `keep` and `keep_now`. Whether the plane has unsaved changes is derived from the stored program. The gallery shows the shelf through `gallery::show`, which returns what the player chose (`gallery::Choice`) for the shell to do.
+
+The shell's side is `core/saving.rs`:
+
+- The window hands the core a `core::Storage` (the library on the platform's store, `Files`, and the folder to name in sentences) with `Core::attach_storage(storage, restore)`. With `restore` the core opens the plane in work as kept and writes it after frames (`App::keep`); `WindowOptions::restore` is false after `--plane`, `--program` or `--step`. The headless runner and the random player never attach storage, so they keep the memory store, memory files, and write nothing.
+- The menu offers "Save", "Save as a copy" and "Save to a file" outside the gallery, as `App::save_offer` says; Ctrl+S saves where "Save" is on.
+- The gallery's choices go through `App`; a plane that replaces one with unsaved changes asks first (`state::Replacement`, the question of the gallery's stage). A file dropped onto the window or picked in the browser goes onto the shelf and opens the same way (`Core::open_file`).
+- Every sentence about saving shows in the notice strip (test name `saving-notice`, its buttons `saving-notice-action` and `saving-notice-dismiss`): a confirmation fades after 5 seconds, a problem stays until dismissed.
+- The window has the plane in work written at once when it closes, when the page hides (`WindowEvent::Occluded(true)`, the browser's `visibilitychange`) and when the page is left or kept for the back button (`ApplicationHandler::exiting` and `suspended`, the browser's `pagehide`).
 
 The headless runner, the random player and every test use the memory store or a temporary folder, never the player's data folder.
 
@@ -440,10 +449,19 @@ Every control registers a stable name and its rectangle each frame. The headless
 | `step-fold`, `step-shape`, `step-throw` | The three-step control. |
 | `app-menu` | The menu button at the right of the top bar. |
 | `menu-gallery`, `menu-about` | The menu's entries "Choose a plane" (not in the gallery) and "About Paperplane". |
+| `menu-save`, `menu-save-copy`, `menu-save-file` | The menu's entries "Save", "Save as a copy" and "Save to a file", on the three steps only; "Save" is off without unsaved changes and missing where "Save as a copy" alone fits (a blank sheet). |
+| `saving-notice`, `saving-notice-action`, `saving-notice-dismiss` | The sentence about saving under the top bar, its button "Show the folder" (natively, after writing a file) and its dismiss button. |
+| `replace-plane-confirm`, `replace-plane-cancel` | The question before another plane replaces a plane with unsaved changes. |
+| `open-file-<n>`, `open-file-close` | Native "Open a file": the plane files of the shared folder, counted from 0, and "Cancel". |
 | `about-close` | The button that closes the About panel. |
 | `software-warning`, `software-warning-dismiss` | The line that warns of a software renderer, and its button. |
 | `plane-<name>` | A plane's card in the gallery, such as `plane-classic_dart`; it opens the plane's page. |
 | `gallery-back`, `gallery-fold`, `gallery-throw` | The page of a plane: back to the grid, "Fold it step by step", "Throw it". |
+| `saved-<id>` | A saved plane's card on the shelf "My planes", by its id, such as `saved-3f09c2a1e0b4d771`. |
+| `gallery-open-file` | "Open a file" in the gallery's grid. |
+| `gallery-rename`, `gallery-duplicate`, `gallery-save-to-file`, `gallery-delete` | A saved plane's page: its actions. |
+| `rename-plane-field`, `rename-plane-confirm`, `rename-plane-cancel` | The rename dialog: the name field, "Rename" and "Cancel". |
+| `delete-plane-confirm`, `delete-plane-cancel` | The question before a saved plane is deleted. |
 | `gallery-view`, `gallery-view-<look>` | The large picture the player turns, and the fixed views below it: `above`, `side`, `front`, `behind`, `flat`. They are small pictures where the left column has room for them, and a row of names otherwise. |
 | `<name>-number`, `<name>-band`, `<name>-mark-<n>` | Of a `widgets::number_slider` called `<name>`: the field for the exact number, the yellow band of its `Scale`, and its named marks, counted from 1. The throw screen's are `throw-speed`, `throw-angle`, `throw-direction`, `throw-tilt` and `throw-bank`; `throw-speed-band` are the speeds the plane glides at and `throw-speed-mark-1` the speed above which it rears up or loops. |
 | `<name>-dismiss` | The button of a `widgets::notice` called `<name>`. |
@@ -488,6 +506,9 @@ Every control registers a stable name and its rectangle each frame. The headless
 | `controls` | Test name to `{ x, y, width, height, enabled }` in CSS pixels. |
 | `marks` | The dots of the 3D view as `{ x, y, kind }` in CSS pixels, `kind` being `"landmark"` or `"snap-target"`: the points a fold can start from or snap to. They have no names; a test picks them by their place. |
 | `rect(name)` | One entry of `controls`, or `null`. |
+| `planeName` | The plane in work's name as the top bar shows it, whole, with ", changed" while it has unsaved changes, such as `"Classic dart (copy), changed"`. |
+| `savedPlanes` | The names of the saved planes on the shelf, A to Z. |
+| `savingNotice` | The sentence about saving under the top bar, or `null`. |
 
 ## Testing
 

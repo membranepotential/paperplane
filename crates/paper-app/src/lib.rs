@@ -48,6 +48,7 @@ pub fn run(options: &Options, backend: BackendChoice) -> Result<(), Box<dyn std:
         backend,
         touch: options.touch,
         frame_causes: options.frame_causes,
+        restore: options.restores(),
     };
     let shell = Shell::new(event_loop.create_proxy(), core, window);
     #[cfg(not(target_arch = "wasm32"))]
@@ -111,6 +112,7 @@ fn report_panics() {
 #[cfg(target_arch = "wasm32")]
 pub fn start() {
     if let Err(error) = run(&Options::default(), web::backend_choice()) {
-        report_fatal(&format!("cannot start: {error}"));
+        report(&format!("cannot start: {error}"));
+        report_fatal(text::cannot_start());
     }
 }

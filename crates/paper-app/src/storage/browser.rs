@@ -11,9 +11,11 @@ use std::rc::Rc;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 
+use super::files::{Files, Given, Listed, Offered, Picked};
 use super::format::{EXTENSION, MAX_BYTES, ReadError};
 use super::library::{OpenError, Outgoing};
 use super::store::{Key, PlaneId, Store, StoreError};
+use super::text::Place;
 
 /// The beginning of every key the program writes.
 const PREFIX: &str = "paperplane/";
@@ -88,7 +90,7 @@ impl Store for BrowserStore {
 }
 
 /// Hands `file` to the player as a download.
-pub fn download(file: &Outgoing) -> Result<(), StoreError> {
+fn download(file: &Outgoing) -> Result<(), StoreError> {
     let failed = |error: JsValue| StoreError::Failed(format!("{error:?}"));
     let window = web_sys::window().ok_or(StoreError::Unavailable)?;
     let document = window.document().ok_or(StoreError::Unavailable)?;
@@ -110,11 +112,51 @@ pub fn download(file: &Outgoing) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// A file the player picked: its name and its text, or why it is not read.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Picked {
-    pub file_name: String,
-    pub text: Result<String, OpenError>,
+/// The browser's side of plane files: the download and the file picker.
+pub struct BrowserFiles {
+    /// Wakes the program when a picked file has been read.
+    wake: Rc<dyn Fn()>,
+}
+
+impl BrowserFiles {
+    pub fn new(wake: impl Fn() + 'static) -> BrowserFiles {
+        BrowserFiles { wake: Rc::new(wake) }
+    }
+}
+
+impl std::fmt::Debug for BrowserFiles {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BrowserFiles").finish_non_exhaustive()
+    }
+}
+
+impl Files for BrowserFiles {
+    fn give(&mut self, file: &Outgoing) -> Result<Given, StoreError> {
+        download(file).map(|()| Given::Downloaded)
+    }
+
+    fn offer(&mut self) -> Result<Offered, StoreError> {
+        let wake = Rc::clone(&self.wake);
+        pick_file(move || wake()).map(|()| Offered::Picker)
+    }
+
+    /// The browser lists no files; it has its picker.
+    fn read(&self, _file: &Listed) -> Result<String, OpenError> {
+        Err(OpenError::Store(StoreError::Unavailable))
+    }
+
+    fn take_picked(&mut self) -> Vec<Picked> {
+        take_picked()
+    }
+
+    /// The browser shows no folder.
+    fn show_folder(&self) -> Result<(), StoreError> {
+        Err(StoreError::Unavailable)
+    }
+
+    fn place(&self) -> Place {
+        Place::Browser
+    }
 }
 
 thread_local! {
@@ -126,7 +168,7 @@ thread_local! {
 /// only shortly after a press of the player. Each file picked is read and
 /// waits for [`take_picked`]; `wake` is called then, so that the program
 /// draws a frame and takes it.
-pub fn pick_file(wake: impl Fn() + 'static) -> Result<(), StoreError> {
+fn pick_file(wake: impl Fn() + 'static) -> Result<(), StoreError> {
     let failed = |error: JsValue| StoreError::Failed(format!("{error:?}"));
     let document = web_sys::window().and_then(|window| window.document()).ok_or(StoreError::Unavailable)?;
     let input: web_sys::HtmlInputElement = match document.get_element_by_id(PICKER_ID) {
@@ -179,7 +221,7 @@ fn read_picked(file: web_sys::File, wake: Rc<dyn Fn()>) {
 }
 
 /// The files picked since the last call, oldest first.
-pub fn take_picked() -> Vec<Picked> {
+fn take_picked() -> Vec<Picked> {
     PICKED.with_borrow_mut(std::mem::take)
 }
 

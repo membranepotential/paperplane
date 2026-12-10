@@ -24,12 +24,12 @@
 use paper_fold::{FoldProgram, Preset};
 
 use crate::fold_stage::FoldState;
-use crate::gallery::GalleryState;
-use crate::plane::{FlightReady, Origin, Plane, Start};
+use crate::gallery::{GalleryState, Item};
+use crate::plane::{Changes, FlightReady, Origin, Plane, Start};
 use crate::screen::OpenPlane;
-use crate::storage::format::{NameError, PlaneFile, PlaneName};
+use crate::storage::format::{PlaneFile, PlaneName};
 use crate::storage::keeping::{Decision, Keeper};
-use crate::storage::{Library, OpenError, Outgoing, PlaneId, Started, StoreError, Work};
+use crate::storage::{Library, OpenError, Outgoing, PlaneId, Saved, Started, StoreError, Work};
 use crate::throw_stage::{ThrowStage, ThrowState};
 use crate::ui::registry::TestId;
 use crate::ui::text;
@@ -84,7 +84,7 @@ pub enum Stage {
     /// The question is asked on the gallery and lives in its stage, so no
     /// other screen can be left with it.
     Gallery {
-        replacing: Option<OpenPlane>,
+        replacing: Option<Replacement>,
     },
     Fold(FoldView),
     Throw(ThrowStage),
@@ -108,6 +108,16 @@ impl Stage {
     }
 }
 
+/// A plane the player chose in the gallery while the plane in work has
+/// unsaved changes: the shell asks before it replaces that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Replacement {
+    /// A plane of the gallery.
+    Gallery(OpenPlane),
+    /// A saved plane, to open in the step `to`: Fold or Throw.
+    Saved { id: PlaneId, to: Step },
+}
+
 /// The open screen's share of the state. The fold screen may change the
 /// plane; the throw screen sees it only inside its stage; the gallery sees
 /// which entry is open.
@@ -115,8 +125,11 @@ impl Stage {
 pub enum ScreenMut<'a> {
     Gallery {
         state: &'a mut GalleryState,
-        /// The gallery entry that the plane being built still is, if any.
-        current: Option<Origin>,
+        /// The saved planes, in the order of the shelf.
+        shelf: &'a [Saved],
+        /// The plane the plane in work still is, if any: a gallery entry
+        /// nobody changed, or a saved plane without unsaved changes.
+        current: Option<Item>,
     },
     Fold {
         view: FoldView,
@@ -186,15 +199,6 @@ pub struct SaveOffer {
     pub save: Offer,
     /// "Save as a copy".
     pub copy: Offer,
-}
-
-/// Why a plane could not be renamed.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum RenameError {
-    #[error("{0}")]
-    Name(#[from] NameError),
-    #[error("{0}")]
-    Store(#[from] StoreError),
 }
 
 /// What keeping the plane in work did in a frame (D52).
@@ -268,19 +272,29 @@ impl App {
 
     /// The plane the gallery asks to replace the changed plane with, while
     /// it asks.
-    pub fn replacing(&self) -> Option<OpenPlane> {
+    pub fn replacing(&self) -> Option<Replacement> {
         match self.stage {
             Stage::Gallery { replacing } => replacing,
             _ => None,
         }
     }
 
-    /// The question before the gallery replaces a plane the player changed,
-    /// for the shell to ask and answer. `None` outside the gallery, which
-    /// has no such question.
-    pub fn replacing_mut(&mut self) -> Option<&mut Option<OpenPlane>> {
+    /// Asks before the plane in work, which has unsaved changes, is
+    /// replaced by `replacement`. The question is the gallery's: it opens
+    /// the gallery if another screen is open, as for a file dropped onto
+    /// the window.
+    pub fn ask_to_replace(&mut self, replacement: Replacement) {
+        if !matches!(self.stage, Stage::Gallery { .. }) {
+            self.gallery.show_all();
+        }
+        self.stage = Stage::Gallery { replacing: Some(replacement) };
+    }
+
+    /// Ends the question before a replacement, and returns what it asked
+    /// about.
+    pub fn take_replacing(&mut self) -> Option<Replacement> {
         match &mut self.stage {
-            Stage::Gallery { replacing } => Some(replacing),
+            Stage::Gallery { replacing } => replacing.take(),
             _ => None,
         }
     }
@@ -326,9 +340,13 @@ impl App {
 
     /// What the open screen may read and change.
     pub fn screen_mut(&mut self) -> ScreenMut<'_> {
+        let current = match self.saved_as() {
+            Some(id) => (!self.unsaved()).then_some(Item::Shelf(id)),
+            None => self.plane.source().unchanged_origin().map(Item::Gallery),
+        };
         match &mut self.stage {
             Stage::Gallery { .. } => {
-                ScreenMut::Gallery { state: &mut self.gallery, current: self.plane.source().unchanged_origin() }
+                ScreenMut::Gallery { state: &mut self.gallery, shelf: self.library.planes(), current }
             }
             Stage::Fold(view) => ScreenMut::Fold { view: *view, state: &mut self.fold, plane: &mut self.plane },
             Stage::Throw(stage) => ScreenMut::Throw { stage, state: &mut self.throw },
@@ -386,6 +404,23 @@ impl App {
         match self.saved_as() {
             Some(id) => self.library.program(id) != Some(self.plane.program()),
             None => self.plane.source().changed,
+        }
+    }
+
+    /// Which parts of the plane in work replacing it loses: those that
+    /// differ from the stored program of a saved plane (all of them once
+    /// the shelf no longer has it), or from what any other plane started
+    /// as.
+    pub fn unsaved_changes(&self) -> Changes {
+        let Some(id) = self.saved_as() else { return self.plane.changes() };
+        let now = self.plane.program();
+        match self.library.program(id) {
+            Some(stored) => Changes {
+                paper: now.paper != stored.paper,
+                folds: now.steps != stored.steps || now.mirror != stored.mirror,
+                shape: now.shape != stored.shape,
+            },
+            None => Changes { paper: true, folds: true, shape: true },
         }
     }
 
@@ -484,13 +519,12 @@ impl App {
     }
 
     /// Renames the saved plane `id`.
-    pub fn rename(&mut self, id: PlaneId, name: &str) -> Result<PlaneName, RenameError> {
-        let name = PlaneName::new(name)?;
-        self.library.rename(id, name.clone())?;
+    pub fn rename(&mut self, id: PlaneId, name: PlaneName) -> Result<(), StoreError> {
+        self.library.rename(id, name)?;
         if self.saved_as() == Some(id) {
             self.become_saved(id);
         }
-        Ok(name)
+        Ok(())
     }
 
     /// Puts a copy of the saved plane `id` onto the shelf. Returns its id
@@ -507,12 +541,12 @@ impl App {
         self.library.delete(id)
     }
 
-    /// Opens a plane file: its plane goes onto the shelf and becomes the
-    /// plane in work. Returns its name.
-    pub fn open_file(&mut self, text: &str, file_name: &str) -> Result<PlaneName, OpenError> {
+    /// Puts the plane of a plane file onto the shelf. Returns its id and
+    /// name; the shell then opens it as it opens any saved plane.
+    pub fn add_file(&mut self, text: &str, file_name: &str) -> Result<(PlaneId, PlaneName), OpenError> {
         let id = self.library.open_file(text, file_name)?;
-        self.open_saved(id);
-        Ok(self.name_for_file())
+        let name = self.library.get(id).map_or_else(PlaneName::untitled, |saved| saved.plane.name.clone());
+        Ok((id, name))
     }
 
     /// The record of the plane in work, as it is now.
@@ -791,9 +825,8 @@ mod tests {
         assert_eq!(app.plane.source().unchanged_origin(), None, "a saved plane is no gallery entry");
         assert!(!app.unsaved());
 
-        assert_eq!(app.rename(id, "  Long\nglider "), Ok(PlaneName::new("Long glider").unwrap()));
+        app.rename(id, PlaneName::new("Long glider").unwrap()).unwrap();
         assert_eq!(app.plane_name(), "Long glider", "the top bar follows the shelf");
-        assert_eq!(app.rename(id, " "), Err(RenameError::Name(NameError::Empty)));
 
         let (copy, name) = app.duplicate(id).unwrap().unwrap();
         assert_eq!(name.as_str(), "Long glider (copy)");
@@ -816,13 +849,15 @@ mod tests {
         let file = app.file_of_plane();
         assert_eq!(file.file_name, "Classic dart.paperplane");
         let mut other = App::start();
-        assert_eq!(other.open_file(&file.text, &file.file_name).unwrap().as_str(), "Classic dart");
+        let (id, name) = other.add_file(&file.text, &file.file_name).unwrap();
+        assert_eq!(name.as_str(), "Classic dart");
+        assert!(other.open_saved(id));
         assert_eq!(other.plane.program(), app.plane.program());
         assert_eq!(other.step(), Some(Step::Fold));
         assert!(!other.unsaved(), "an opened file is on the shelf");
         assert_eq!(other.library().planes().len(), 1);
 
-        let refused = other.open_file("(format: 3, name: \"x\")", "new.paperplane");
+        let refused = other.add_file("(format: 3, name: \"x\")", "new.paperplane");
         assert_eq!(refused, Err(OpenError::Read(crate::storage::ReadError::Newer { format: 3 })));
         assert_eq!(other.library().planes().len(), 1, "a refused file changes nothing");
         assert_eq!(other.plane.program(), app.plane.program());

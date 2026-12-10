@@ -310,6 +310,13 @@ No. Pomerenk and Ristroph (2025) call the Li et al. model "the current state of 
 
 ## Effects the model ignores
 
+*Note of 2026-12-10, from the check of the flight docs against the code. This section and the table of proposed changes below describe the model of 2026-12-09. The model has moved past four statements; the text below stays as it was written.*
+
+- *"Zero roll moment for a flat, unswept wing in sideslip."* The legs of the horseshoe vortices now carry half their force, so a flat wing rolls out of a sideslip about as measured by Linehan and Mohseni ([D28](../flight/README.md#d28-the-sideways-derivatives-checked-on-plain-wings)).
+- *"The bent strip is a separate surface", with a lift change "a quarter of the theory".* A bent strip is now part of the surface of the paper that continues past the bend, and the air follows the kink by a fit to flap data ([D22](../flight/README.md#d22-paper-that-goes-on-across-a-line-is-one-surface)).
+- *Rotational lift as a proposal (change 6).* The model has it, with `C_R` = 1.1 and a span factor ([D11, Parameters](../flight/README.md#parameters)).
+- *`K_v = π / (1 + AR/2)` (change 3).* The code uses `K_v = π · min(2/AR, 1)`, fitted to plain plates ([D29](../flight/README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide)); the stall angle depends on the aspect ratio by a table of D29 (change 2).
+
 ### Dihedral and lateral stability
 
 - **Dihedral.** Our model gives each wing its own normal. In sideslip `β`, a wing tilted up by the dihedral angle `Γ` sees its angle of attack change by about `β · sin Γ`. This rolls the plane level, so the model already produces the dihedral effect without extra terms (our derivation).
