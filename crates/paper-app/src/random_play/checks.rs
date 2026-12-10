@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use egui::{Pos2, Rect};
 
+use crate::fold_stage::text as fold_text;
 use crate::headless::Headless;
 use crate::plane::{FlightReady, Plane, Start};
 use crate::state::Stage;
@@ -39,6 +40,9 @@ pub enum Check {
     /// Throw is offered only for a plane that flies, and the Throw step
     /// throws the plane in work.
     ThrowOfferedWrongly,
+    /// At rest in the Fold or Shape step, a plane whose steps do not fold
+    /// says so on screen.
+    FailureUnsaid,
     /// Undo then redo gives the program as it was.
     UndoRedoChanges,
     /// Without input the program stops asking for frames in time.
@@ -128,6 +132,24 @@ pub fn after_frame(app: &Headless, watch: &mut Watch, took: Duration) -> Vec<Fin
     found
 }
 
+/// The program at rest. Returns what it should say and does not.
+pub fn at_rest(app: &Headless) -> Option<Finding> {
+    failure_unsaid(app).map(|detail| Finding::new(Check::FailureUnsaid, detail))
+}
+
+/// A step that does not fold, in the Fold or Shape step, with no text on
+/// screen that says so: "Step 3 cannot be folded. …", which the hint line
+/// may cut short with an ellipsis on a small screen.
+fn failure_unsaid(app: &Headless) -> Option<String> {
+    let state = app.core().app();
+    let failure = state.plane.fold_failure()?;
+    if !matches!(state.stage(), Stage::Fold(_)) {
+        return None;
+    }
+    let says = |text: &str| text.contains(fold_text::CANNOT_FOLD) || (text.starts_with("Step ") && text.ends_with('…'));
+    (!app.texts().iter().any(|shown| says(&shown.text))).then(|| format!("{:?} with {failure}", app.step()))
+}
+
 /// The action just done. Returns what is wrong with the plane.
 pub fn after_action(plane: &Plane) -> Option<Finding> {
     plane_not_its_program(plane).map(|detail| Finding::new(Check::PlaneNotItsProgram, detail))
@@ -170,8 +192,7 @@ fn negative_zero(text: &str) -> bool {
         if !matches!(character, '-' | '−') || after_word {
             return false;
         }
-        let number: String =
-            characters[index + 1..].iter().take_while(|c| c.is_ascii_digit() || **c == '.').collect();
+        let number: String = characters[index + 1..].iter().take_while(|c| c.is_ascii_digit() || **c == '.').collect();
         number.starts_with('0') && number.chars().all(|c| c == '0' || c == '.') && !number.ends_with('.')
     })
 }
@@ -197,7 +218,9 @@ fn scrolling_areas(app: &Headless, layout: &Layout) -> Vec<Rect> {
 /// place for one frame. `cut_before` holds the controls cut in the last
 /// frame, and afterwards those of this one.
 fn controls_out_of_place(app: &Headless, layout: &Layout, cut_before: &mut Vec<String>) -> Vec<Finding> {
-    let finite = |rect: Rect| rect.min.x.is_finite() && rect.min.y.is_finite() && rect.max.x.is_finite() && rect.max.y.is_finite();
+    let finite = |rect: Rect| {
+        rect.min.x.is_finite() && rect.min.y.is_finite() && rect.max.x.is_finite() && rect.max.y.is_finite()
+    };
     let scrolling = scrolling_areas(app, layout);
     let mut found = Vec::new();
     let mut cut_now = Vec::new();
@@ -293,9 +316,8 @@ fn scene_not_finite(app: &Headless) -> Option<Finding> {
     let scene = app.scene()?;
     let camera = scene.camera;
     let camera_finite = camera.eye.is_finite() && camera.target.is_finite() && camera.fov_y.radians().is_finite();
-    let pose_finite = scene.paper.as_ref().is_none_or(|paper| {
-        paper.pose.translation.is_finite() && paper.pose.rotation.is_finite()
-    });
+    let pose_finite =
+        scene.paper.as_ref().is_none_or(|paper| paper.pose.translation.is_finite() && paper.pose.rotation.is_finite());
     match (camera_finite, pose_finite) {
         (true, true) => None,
         (false, _) => Some(Finding::new(Check::SceneNotFinite, format!("the camera: {camera:?}"))),
@@ -315,7 +337,9 @@ fn throw_offered_wrongly(app: &Headless, flew: bool) -> Option<Finding> {
     let offered = app.control("step-throw").is_some_and(|control| control.enabled);
     match (ready, state.stage()) {
         (Err(error), _) if offered && !flew => Some(format!("Throw is offered for a plane that does not fly: {error}")),
-        (Err(error), Stage::Throw(_)) => Some(format!("the Throw step is open with a plane that does not fly: {error}")),
+        (Err(error), Stage::Throw(_)) => {
+            Some(format!("the Throw step is open with a plane that does not fly: {error}"))
+        }
         (Ok(plane), Stage::Throw(stage)) if !same_plane(plane, stage.plane()) => {
             Some("the Throw step throws another plane than the one in work".to_owned())
         }
@@ -369,7 +393,11 @@ fn throw_watch(app: &Headless, watch: &mut Watch) -> Vec<Finding> {
     }
     let landed = usize::from(watch.phase == Some("flying") && told.phase == "landed");
     let series = told.series.unwrap_or(0);
-    let added = series.saturating_sub(if watch.phase.is_some_and(|phase| phase.starts_with("series")) { watch.series } else { 0 });
+    let added = series.saturating_sub(if watch.phase.is_some_and(|phase| phase.starts_with("series")) {
+        watch.series
+    } else {
+        0
+    });
     if let Some((_, count)) = &mut watch.record {
         *count += landed + added;
     }
@@ -420,7 +448,8 @@ fn card_disagrees(app: &Headless) -> Vec<Finding> {
     };
     let texts = app.texts();
     let in_card = |shown: &&ShownText| card.contains(shown.pos);
-    let in_panel = |shown: &&ShownText| !card.contains(shown.pos) && panels.iter().any(|panel| panel.contains(shown.pos));
+    let in_panel =
+        |shown: &&ShownText| !card.contains(shown.pos) && panels.iter().any(|panel| panel.contains(shown.pos));
     let mut found = Vec::new();
     for label in [throw_text::DISTANCE, throw_text::TIME] {
         let on_card = value_above(texts.iter().filter(in_card), label);
@@ -535,6 +564,21 @@ mod tests {
         let on_panel = value_beside(texts.iter().filter(|shown| !card.contains(shown.pos)), throw_text::DISTANCE);
         assert!(on_card.is_some_and(|value| value.ends_with(" m")), "{on_card:?}");
         assert_eq!(on_card, on_panel);
+    }
+
+    /// A plane with a step that does not fold, on a desktop and a phone:
+    /// the hint line says so, and the check finds the words.
+    #[test]
+    fn a_step_that_does_not_fold_is_said() {
+        for (width, height) in [(1280.0, 800.0), (320.0, 480.0)] {
+            let mut plane = Plane::new(crate::plane::Origin::Preset(paper_fold::Preset::ClassicDart));
+            plane.set_program(crate::plane::tests::broken_program());
+            let core = crate::core::Core::new(crate::state::App::with_plane(plane));
+            let mut app = Headless::with_core(core, width, height);
+            app.advance(1.0);
+            assert!(app.core().app().plane.fold_failure().is_some());
+            assert_eq!(at_rest(&app), None, "{width}×{height}");
+        }
     }
 
     #[test]

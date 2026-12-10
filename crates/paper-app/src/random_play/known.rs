@@ -82,7 +82,8 @@ fn drag(device: Device, by: [f32; 2], frames: u8) -> Gesture {
 #[test]
 #[ignore = "known defect: Unit::format writes a negative zero, such as -0° or -0.0 m"]
 fn known_readouts_show_a_negative_zero() {
-    let setup = Setup { window: Window { size: [600.0, 800.0], scale: 1.0, touch: false }, plane: Some(Origin::BlankSheet) };
+    let setup =
+        Setup { window: Window { size: [600.0, 800.0], scale: 1.0, touch: false }, plane: Some(Origin::BlankSheet) };
     shows_no_defect(
         setup,
         &[

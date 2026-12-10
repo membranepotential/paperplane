@@ -154,7 +154,10 @@ pub enum Gesture {
     /// The mouse wheel, by this many points; positive scrolls up.
     Wheel(f32),
     /// Two fingers whose distance goes from `from` to `to` points.
-    Pinch { from: f32, to: f32 },
+    Pinch {
+        from: f32,
+        to: f32,
+    },
     /// The zoom of a trackpad or of Ctrl and the wheel: this factor.
     Zoom(f32),
 }
@@ -164,11 +167,18 @@ pub enum Gesture {
 pub enum Action {
     Point(Place, Gesture),
     /// A key goes down, repeats `repeats` times, and goes up.
-    Key { key: Key, held: Held, repeats: u8 },
+    Key {
+        key: Key,
+        held: Held,
+        repeats: u8,
+    },
     /// A key stays down for this many seconds.
     HoldKey(Key, f32),
     /// Presses the field called `field` and types `text` into it.
-    Type { field: String, text: String },
+    Type {
+        field: String,
+        text: String,
+    },
     /// This many seconds pass, a frame at a time.
     Wait(f32),
     /// One frame after this many seconds without one, as when the window
@@ -232,8 +242,7 @@ pub struct Seen {
 
 /// Texts typed into fields: numbers, nothing, and what a number parser
 /// may stumble over.
-const TYPED: [&str; 12] =
-    ["7", "0", "", "nan", "-0", "1e400", "2,5", "-12.5", "inf", "999999999", "0.0000001", "abc"];
+const TYPED: [&str; 12] = ["7", "0", "", "nan", "-0", "1e400", "2,5", "-12.5", "inf", "999999999", "0.0000001", "abc"];
 
 /// The next action of the random player.
 pub fn draw(dice: &mut Dice, seen: &Seen) -> Action {
@@ -270,10 +279,12 @@ pub fn draw(dice: &mut Dice, seen: &Seen) -> Action {
         },
         4 => key(dice),
         5 => {
-            let fields: Vec<&String> = seen.controls.iter().map(|(name, ..)| name).filter(|name| name.ends_with("-number")).collect();
+            let fields: Vec<&String> =
+                seen.controls.iter().map(|(name, ..)| name).filter(|name| name.ends_with("-number")).collect();
             match dice.pick(&fields) {
                 Some(field) => {
-                    let text = if dice.chance(0.1) { "8".repeat(300) } else { (*dice.pick(&TYPED).expect("some")).to_owned() };
+                    let text =
+                        if dice.chance(0.1) { "8".repeat(300) } else { (*dice.pick(&TYPED).expect("some")).to_owned() };
                     Action::Type { field: (*field).clone(), text }
                 }
                 None => key(dice),
@@ -300,14 +311,8 @@ pub fn draw(dice: &mut Dice, seen: &Seen) -> Action {
                     let toward = if dice.chance(0.5) { 1.0 } else { -1.0 };
                     let by = [toward * (rect.width() + dice.between(0.0, 200.0)), dice.between(-10.0, 10.0)];
                     let start = dice.between(0.0, 1.0);
-                    let drag = Drag {
-                        device: device,
-                        by,
-                        frames: 6,
-                        alt: false,
-                        middle: Middle::Nothing,
-                        cancelled: false,
-                    };
+                    let drag =
+                        Drag { device, by, frames: 6, alt: false, middle: Middle::Nothing, cancelled: false };
                     Action::Point(Place::Control { name: name.clone(), at: [start, 0.5] }, Gesture::Drag(drag))
                 }
                 None => Action::Wait(0.0),
@@ -348,7 +353,8 @@ fn on_view(dice: &mut Dice, seen: &Seen, device: Device) -> Action {
         let at = [dice.between(0.0, seen.window.x), dice.between(0.0, seen.window.y)];
         return Action::Point(Place::Window(at), gesture(dice, device, seen.window));
     };
-    let anywhere = |dice: &mut Dice| Pos2::new(dice.between(view.left(), view.right()), dice.between(view.top(), view.bottom()));
+    let anywhere =
+        |dice: &mut Dice| Pos2::new(dice.between(view.left(), view.right()), dice.between(view.top(), view.bottom()));
     let near = |dice: &mut Dice, at: Pos2| at + Vec2::new(dice.between(-6.0, 6.0), dice.between(-6.0, 6.0));
     let mark = |dice: &mut Dice| dice.pick(&seen.marks).copied();
     let from = match (dice.weighted(&[5.0, 2.0, 2.0]), mark(dice), mark(dice)) {
@@ -451,7 +457,9 @@ impl fmt::Display for Code<'_> {
                 write!(f, "Action::Key {{ key: Key::{key:?}, held: Held::{held:?}, repeats: {repeats} }}")
             }
             Action::HoldKey(key, seconds) => write!(f, "Action::HoldKey(Key::{key:?}, {})", number(*seconds)),
-            Action::Type { field, text } => write!(f, "Action::Type {{ field: {field:?}.into(), text: {text:?}.into() }}"),
+            Action::Type { field, text } => {
+                write!(f, "Action::Type {{ field: {field:?}.into(), text: {text:?}.into() }}")
+            }
             Action::Wait(seconds) => write!(f, "Action::Wait({})", number(*seconds)),
             Action::Pause(seconds) => write!(f, "Action::Pause({})", number(*seconds)),
             Action::Resize(size) => write!(f, "Action::Resize({})", pair(*size)),

@@ -476,6 +476,7 @@ PAPERPLANE_UPDATE_SNAPSHOTS=1 cargo test -p paper-app      # rewrite every refer
 | `SceneNotFinite` | The camera and the pose of the paper are finite. |
 | `PlaneNotItsProgram` | The plane is what its program gives when written as RON, read back, folded and shaped anew. |
 | `ThrowOfferedWrongly` | Throw is offered only for a plane that flies, and the Throw step throws the plane in work. |
+| `FailureUnsaid` | At rest in the Fold or Shape step, a plane with a step that does not fold says so on screen. |
 | `UndoRedoChanges` | Undo, then redo, gives the program as it was. |
 | `NeverRests` | Without input the program stops asking for frames within 5 s, 150 s during a flight, a replay or a series. |
 | `SlowFrame` | No frame takes more than a second. |
@@ -483,7 +484,7 @@ PAPERPLANE_UPDATE_SNAPSHOTS=1 cargo test -p paper-app      # rewrite every refer
 | `RecordLosesThrow` | The flight record keeps every throw that landed, up to its 32. |
 | `CardDisagrees` | The result card states the distance and time the flight panel shows. |
 
-A failure is cut down to a short list of actions that still fails, and printed with its seed and check as Rust code to paste into a regression test. Defects found and not fixed yet are listed in `KNOWN` in `src/random_play/mod.rs`, each with its regression test, which is ignored with the reason `known defect`; the standing run lets exactly those pass.
+A failure is cut down to a short list of actions that still fails, and printed with its seed and check as Rust code to paste into a regression test. Defects found and not fixed yet are listed in `KNOWN` in `src/random_play/known.rs`, each with its regression test, which is ignored with the reason `known defect`; the standing run lets exactly those pass.
 
 ```sh
 cargo test -p paper-app --lib random_play                          # the standing run: a few seeds, under a minute

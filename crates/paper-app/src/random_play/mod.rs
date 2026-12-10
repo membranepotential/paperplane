@@ -161,7 +161,8 @@ impl Player {
 
     /// The first finding that is not a known defect, if the run lets those pass.
     fn first_new(&self, found: Vec<Finding>) -> Checked {
-        let known = |finding: &Finding| self.tolerate == Tolerate::Known && KNOWN.iter().any(|known| known.covers(finding));
+        let known =
+            |finding: &Finding| self.tolerate == Tolerate::Known && KNOWN.iter().any(|known| known.covers(finding));
         match found.into_iter().find(|finding| !known(finding)) {
             Some(finding) => Err(finding),
             None => Ok(()),
@@ -410,7 +411,7 @@ impl Player {
             let after = self.app.repaint_after();
             let blinks = self.app.core().egui_ctx().egui_wants_keyboard_input() && after >= BLINK;
             if after >= AWAKE || blinks {
-                return Ok(());
+                return self.first_new(checks::at_rest(&self.app).into_iter().collect());
             }
             let phase = match self.app.core().app().stage() {
                 Stage::Throw(stage) => stage.told().map(|told| told.phase),
@@ -504,7 +505,8 @@ pub fn replay(setup: Setup, actions: &[Action], tolerate_known: bool) -> Option<
 /// finding of the same signature.
 pub fn shrunk(failure: Failure) -> Failure {
     let signature = failure.finding.signature();
-    let fails = |actions: &[Action]| replay(failure.setup, actions, true).is_some_and(|found| found.signature() == signature);
+    let fails =
+        |actions: &[Action]| replay(failure.setup, actions, true).is_some_and(|found| found.signature() == signature);
     let actions = shrink::shrink(failure.actions.clone(), fails);
     let finding = replay(failure.setup, &actions, true).unwrap_or(failure.finding.clone());
     Failure { actions, finding, ..failure }
