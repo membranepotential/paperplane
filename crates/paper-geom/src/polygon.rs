@@ -1,4 +1,4 @@
-use crate::{AREA_EPS, DVec2, Isometry2, LENGTH_EPS, Line2, Side};
+use crate::{AREA_EPS, DVec2, Isometry2, LENGTH_EPS, Line2, PARALLEL_EPS, Side};
 
 /// A convex polygon with its corners in counter-clockwise order.
 ///
@@ -154,7 +154,7 @@ impl ConvexPolygon {
             let inward = (b - a).perp().normalize();
             let distance = inward.dot(line.point() - a);
             let rate = inward.dot(line.dir());
-            if rate.abs() < 1e-12 {
+            if rate.abs() < PARALLEL_EPS {
                 // Parallel to this edge: either inside for all positions or for none.
                 if distance < -LENGTH_EPS {
                     return None;

@@ -13,7 +13,7 @@ The crate is pure: no I/O, no state, no randomness. The reasons for this layout 
 | `polygon` | `ConvexPolygon`, its `split` along a line, `Split` and `PolygonError` |
 | `units` | `Angle`, `Grammage`, `Thickness` |
 
-The crate root also holds the two tolerances and re-exports the `glam` types `DVec2`, `DVec3`, `DMat2`, `DMat3` and `DQuat`. Other crates import these from `paper_geom`, so the whole workspace uses one `glam` version.
+The crate root also holds the three tolerances and re-exports the `glam` types `DVec2`, `DVec3`, `DMat2`, `DMat3` and `DQuat`. Other crates import these from `paper_geom`, so the whole workspace uses one `glam` version.
 
 Main types:
 
@@ -24,6 +24,7 @@ Main types:
 - **`PolygonError`** says why a list of points is not a polygon: `TooFewVertices`, `NoArea` or `NotConvex`.
 - **`LENGTH_EPS`** (1e-9 m): two points closer than this are the same point, and a point closer to a line than this is `Side::On`.
 - **`AREA_EPS`** (1e-12 m²): a polygon with less area is empty. `split` drops parts below it.
+- **`PARALLEL_EPS`** (1e-12, the sine of an angle): a line and a polygon edge with a smaller sine between them are parallel. `line_interval` uses it. Across a sheet 0.3 m wide two such lines drift apart by less than a picometre.
 
 Conventions:
 
