@@ -67,7 +67,7 @@ use paper_geom::{Angle, DVec3};
 use paper_render::{Camera, Pose};
 
 use self::camera::{Follow, OwnView, Shot, Stage};
-use self::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, Path, STEPS_PER_FRAME};
+use self::flight::{Airframe, Airframes, FAST_STEPS_PER_FRAME, Flight, Flown, Missing, Pace, Path, STEPS_PER_FRAME};
 use self::panels::Command;
 use self::record::Log;
 use self::rest::Rest;
@@ -198,6 +198,8 @@ pub struct ThrowState {
     throws: u64,
     /// The flight record: the throws of the plane last thrown.
     log: Log,
+    /// Every plane worked out for flight so far.
+    airframes: Airframes,
 }
 
 impl Default for ThrowState {
@@ -212,8 +214,14 @@ impl Default for ThrowState {
             aim: Aim::default(),
             throws: 0,
             log: Log::default(),
+            airframes: Airframes::default(),
         }
     }
+}
+
+/// The air and the hall of every throw.
+fn hall_air() -> Environment {
+    Environment::default()
 }
 
 impl ThrowState {
@@ -225,6 +233,20 @@ impl ThrowState {
     fn hold(&mut self, thrown: ThrowSettings) {
         self.speed = thrown.speed;
         self.angles = thrown.angles;
+    }
+
+    /// What is still to work out before `plane` can be thrown without a
+    /// wait, if anything.
+    pub fn missing_for(&self, plane: &FlightReady) -> Option<Missing> {
+        self.airframes.missing(plane)
+    }
+
+    /// Works out the next missing piece for `plane` and keeps it, so that
+    /// entering the Throw step with this plane finds it. The shell calls
+    /// this while the player rests on another screen. One call blocks for
+    /// one piece: see [`Missing`] and the README, "Slow starts".
+    pub fn prepare(&mut self, plane: &FlightReady) {
+        self.airframes.prepare(plane, &hall_air());
     }
 }
 
@@ -238,22 +260,20 @@ pub struct ThrowStage {
 
 impl ThrowStage {
     /// The stage as the player enters the Throw step with `plane`. `state`
-    /// is what the screen kept from earlier visits: the flight record and
-    /// the plane's flight model stay if they are this plane's, and start
-    /// anew otherwise.
+    /// is what the screen kept from earlier visits: the flight record stays
+    /// if it is this plane's and starts anew otherwise, and the plane's
+    /// airframe is taken from the ones kept.
     ///
-    /// For a new plane this works out the flight model and how the plane
-    /// handles, 3 to 23 ms for the planes of the gallery. How stiff the
-    /// plane is takes 16 to 107 ms more, so that waits for the second frame
-    /// (see [`Session::show`]): the first picture of the step is on screen
-    /// before it. Coming back with the same plane costs neither.
+    /// A plane that was thrown before, or that [`ThrowState::prepare`] got
+    /// ready, costs nothing here. For any other plane this works out the
+    /// flight model and how the plane handles, 3 to 10 ms for the planes of
+    /// the gallery. How stiff the plane is takes 15 to 93 ms more, so that
+    /// waits for the second frame (see [`Session::show`]): the first
+    /// picture of the step is on screen before it.
     pub fn enter(plane: FlightReady, state: &mut ThrowState) -> Self {
         state.log.open_for(&plane);
-        let environment = Environment::default();
-        let airframe = match state.log.airframe() {
-            Some(kept) => Ok(kept.clone()),
-            None => Airframe::new(plane.geometry(), &environment),
-        };
+        let environment = hall_air();
+        let airframe = state.airframes.open(&plane, &environment);
         let session = airframe.map(|airframe| Box::new(Session::new(airframe, environment, &plane)));
         ThrowStage { plane, session }
     }
@@ -722,8 +742,8 @@ impl Session {
             self.airframe.stiffen();
         }
         self.shown = true;
-        if self.airframe.is_stiffened() && !state.log.airframe().is_some_and(Airframe::is_stiffened) {
-            state.log.keep(self.airframe.clone());
+        if self.airframe.is_stiffened() && state.airframes.missing(plane) == Some(Missing::Stiffness) {
+            state.airframes.keep(self.airframe.clone());
         }
         ScreenOutput { scene, camera, pointer, animating: self.animating() || waits, request }
     }

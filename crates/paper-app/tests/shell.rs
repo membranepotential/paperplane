@@ -10,6 +10,7 @@ use paper_app::fold_stage::Progress;
 use paper_app::headless::{Headless, ScriptError};
 use paper_app::plane::Origin;
 use paper_app::state::{Stage, Step};
+use paper_app::throw_stage::flight::{Builds, builds};
 use paper_app::ui::layout::{Form, Panels, Pull};
 use paper_fold::Preset;
 
@@ -471,9 +472,10 @@ fn the_frame_before_the_throw_step_opens_says_one_moment() {
     assert_eq!(app.step(), Some(Step::Throw));
 }
 
-/// How long the two slow starts take: the first frames of the gallery, which
-/// fold and shape every plane, and entering the Throw step, which prepares
-/// the flight. It prints the times and asserts nothing about them. Run it with
+/// How long the slow starts take: the first frames of the gallery, which
+/// fold and shape every plane, and entering the Throw step, which needs the
+/// plane worked out for flight. It prints the times and asserts nothing
+/// about them. Run it with
 ///
 /// ```text
 /// cargo test -p paper-app --release --test shell -- --ignored start_times --nocapture
@@ -495,23 +497,39 @@ fn start_times() {
         println!("gallery, first two frames: {gallery:.1} ms; a later frame: {idle:.2} ms");
     }
     for origin in Origin::all() {
+        // A player who asks for Throw at once: the frame of the click says
+        // "One moment", the next enters the step with the flight model, and
+        // the one after works out the stiffness.
         let mut app = Headless::start(DESKTOP[0], DESKTOP[1]);
         app.core_mut().app_mut().open_plane(origin);
         app.advance(0.1);
-        // The plane is shaped when first asked for; entering builds the
-        // throw stage with the plane's airframe; the first frame shows it.
-        let mut flies = false;
-        let shape = milliseconds(&mut || flies = app.core_mut().app_mut().plane.flight_ready().is_ok());
-        if !flies {
+        if app.core().app().plane.flight_ready().is_err() {
             println!("{}: does not fly", origin.id());
             continue;
         }
         let enter = milliseconds(&mut || app.core_mut().app_mut().go_to(Step::Throw).expect("it flies"));
         let first = milliseconds(&mut || app.advance(0.0));
-        let next = milliseconds(&mut || app.advance(0.0));
+        let second = milliseconds(&mut || app.advance(0.0));
+        let later = milliseconds(&mut || app.advance(0.0));
+
+        // A player who looked at the plane's page first: the work is done
+        // in two frames of their rest, and the click opens the step.
+        let mut app = Headless::start(DESKTOP[0], DESKTOP[1]);
+        app.click(&format!("plane-{}", origin.id())).expect("the plane has a card");
+        let mut resting: Vec<f64> = (0..60).map(|_| milliseconds(&mut || app.advance(0.0))).collect();
+        resting.sort_by(|a, b| b.total_cmp(a));
+        let throw_it = app.control("gallery-throw").expect("the page offers Throw").rect.center();
+        app.press(throw_it);
+        let click = milliseconds(&mut || app.release(throw_it));
+        assert_eq!(app.step(), Some(Step::Throw));
+        let after = milliseconds(&mut || app.advance(0.0));
         println!(
-            "{}: shaping {shape:.1} ms, entering Throw {enter:.1} ms, its first frame {first:.1} ms; the next frame {next:.2} ms",
-            origin.id()
+            "{}: asked at once: entering {enter:.1} ms, first frame {first:.1} ms, second frame {second:.1} ms, \
+             a later frame {later:.2} ms; after a rest on its page: the two longest frames of the rest {:.1} and \
+             {:.1} ms, the frame of the click {click:.1} ms, the frame after {after:.1} ms",
+            origin.id(),
+            resting[0],
+            resting[1]
         );
     }
 }
@@ -845,4 +863,111 @@ fn a_phone_on_its_side_shows_the_fold_and_shape_steps_whole() {
         check_with_the_sheet(&mut app, "Shape", Scrolls::ToolRow, &mut found);
     }
     assert!(found.is_empty(), "{} faults:\n{}", found.len(), found.join("\n"));
+}
+
+/// What the program has worked out for flight since `before`: flight
+/// models, and stiffnesses.
+fn built_since(before: Builds) -> (u32, u32) {
+    let now = builds();
+    (now.models - before.models, now.stiffnesses - before.stiffnesses)
+}
+
+/// A plane is worked out for flight while the player looks at it, and once:
+/// "Throw it" then opens the Throw step in the frame of the click, without
+/// "One moment", and neither coming back to the plane nor changing it and
+/// changing it back works it out again.
+#[test]
+fn a_plane_the_player_looked_at_opens_the_throw_step_at_once_and_is_worked_out_once() {
+    const ONE_MOMENT: &str = "One moment: getting the plane ready to fly.";
+    let before = builds();
+    let mut app = Headless::start(DESKTOP[0], DESKTOP[1]);
+    app.advance(1.0);
+    assert_eq!(built_since(before), (0, 0), "the grid of all planes works none out");
+
+    // The page of a plane: after a moment of rest the plane is ready.
+    app.click("plane-classic_dart").expect("the dart has a card");
+    assert_eq!(built_since(before), (0, 0), "not in the frame of the click");
+    app.advance(1.0);
+    assert_eq!(built_since(before), (1, 1), "the model in one frame and the stiffness in another");
+    app.advance(1.0);
+    assert!(app.repaint_after() > Duration::from_secs(1), "then the window sleeps: {:?}", app.repaint_after());
+
+    let throw_it = app.control("gallery-throw").expect("the page offers Throw").rect.center();
+    app.press(throw_it);
+    app.release(throw_it);
+    assert_eq!(app.step(), Some(Step::Throw), "the step opens in the frame of the click");
+    assert!(!app.shows_text(ONE_MOMENT));
+    app.advance(1.0);
+    assert_eq!(built_since(before), (1, 1), "entering the step for a plane that is ready builds nothing");
+
+    // Shape and back, with a throw between: the same plane.
+    app.key(Key::Space);
+    app.advance(0.5);
+    for _ in 0..2 {
+        app.click("step-shape").expect("the step control shows");
+        app.advance(1.0);
+        app.click("step-throw").expect("the step control shows");
+        assert_eq!(app.step(), Some(Step::Throw), "at once");
+        app.advance(0.5);
+    }
+    assert_eq!(built_since(before), (1, 1));
+
+    // A changed plane is another plane. In the Shape step it is worked out
+    // while the player rests, so Throw opens at once for it too.
+    app.click("step-shape").expect("the step control shows");
+    let another = Origin::from_id("the_basic").expect("a plane of the gallery").program();
+    app.core_mut().app_mut().plane.set_program(another);
+    assert!(app.core().app().plane.flight_ready().is_ok(), "the changed plane flies");
+    app.advance(0.1);
+    assert_eq!(built_since(before), (1, 1), "a tenth of a second is no rest");
+    app.advance(1.0);
+    assert_eq!(built_since(before), (2, 2));
+    app.click("step-throw").expect("the step control shows");
+    assert_eq!(app.step(), Some(Step::Throw));
+    assert!(!app.shows_text(ONE_MOMENT));
+
+    // Changed back, it is the dart again, which is kept.
+    app.click("step-shape").expect("the step control shows");
+    app.core_mut().app_mut().plane.set_program(DART.program());
+    app.advance(1.0);
+    app.click("step-throw").expect("the step control shows");
+    app.advance(1.0);
+    assert_eq!(built_since(before), (2, 2), "no plane is worked out twice");
+
+    // Another plane from the gallery, and the dart once more.
+    for (card, built) in [("plane-heavy_nosed", (3, 3)), ("plane-classic_dart", (3, 3))] {
+        open_gallery(&mut app);
+        // The gallery opens on the page it was left at.
+        app.click("gallery-back").expect("the page leads back to all planes");
+        app.click(card).expect("the plane has a card");
+        app.advance(1.0);
+        app.click("gallery-throw").expect("the page offers Throw");
+        assert_eq!(app.step(), Some(Step::Throw), "{card}");
+        app.advance(1.0);
+        assert_eq!(built_since(before), built, "{card}");
+    }
+}
+
+/// A player who does not rest gets the plane worked out when they ask for
+/// the Throw step, as before: nothing is worked out while they are busy.
+#[test]
+fn nothing_is_worked_out_while_the_player_is_busy() {
+    let before = builds();
+    let mut app = Headless::start(DESKTOP[0], DESKTOP[1]);
+    app.click("plane-classic_dart").expect("the dart has a card");
+    // A key pressed again and again, and a button held.
+    let picture = app.control("gallery-view").expect("the page has the large picture").rect.center();
+    for _ in 0..40 {
+        app.key(Key::ArrowRight);
+    }
+    assert_eq!(built_since(before), (0, 0), "pressing keys is no rest");
+    app.press(picture);
+    app.advance(1.0);
+    assert_eq!(built_since(before), (0, 0), "nor is a held button");
+    app.release(picture);
+    // A pointer that only moves does not put the work off.
+    for step in 0..30 {
+        app.mouse_move(picture + Vec2::new(step as f32, 0.0));
+    }
+    assert_eq!(built_since(before), (1, 1), "the player reads the page, the pointer wanders");
 }

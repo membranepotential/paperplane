@@ -191,6 +191,28 @@ impl App {
         self.fold.start_at_the_sheet();
     }
 
+    /// The plane that the open screen offers to throw, where the player is
+    /// not at work on its form: the plane of the gallery's open page, the
+    /// plane in the Shape step, and a gallery plane in the Fold step that
+    /// nobody has changed. The shell gets this plane ready to fly while the
+    /// player rests (see `Core::frame`).
+    ///
+    /// `None` in the Throw step, whose plane is ready, and while the player
+    /// folds a plane of their own: every pause between two folds would work
+    /// out a plane that is not thrown.
+    pub fn next_to_fly(&self) -> Option<&FlightReady> {
+        match &self.stage {
+            Stage::Gallery => self.gallery.plane_on_the_page(),
+            Stage::Fold(FoldView::Shaped) => self.plane.flight_ready().ok(),
+            Stage::Fold(FoldView::Flat) => {
+                self.plane.source().unchanged_origin().and_then(|_| self.plane.flight_ready().ok())
+            }
+            Stage::Throw(_) => None,
+            #[cfg(test)]
+            Stage::Probe(_) => None,
+        }
+    }
+
     /// What the open screen may read and change.
     pub fn screen_mut(&mut self) -> ScreenMut<'_> {
         match &mut self.stage {

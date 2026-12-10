@@ -195,7 +195,7 @@ fn the_charge_gauge_covers_neither_the_plane_nor_the_finger() {
 fn entering_the_step_leaves_the_stiffness_for_the_second_frame_and_keeps_it_for_the_plane() {
     let mut player = Player::desktop();
     player.app.click("step-shape").expect("the steps are in the top bar");
-    player.state().log = Default::default();
+    player.state().airframes = Default::default();
     player.app.core_mut().app_mut().go_to(Step::Throw).expect("the dart can be thrown");
     assert!(!player.session().airframe.is_stiffened(), "entering works out the model and the handling only");
     player.app.pause(0.0);
@@ -204,7 +204,8 @@ fn entering_the_step_leaves_the_stiffness_for_the_second_frame_and_keeps_it_for_
     assert!(player.app.is_visible("balance") && player.app.scene().is_some_and(|scene| scene.paper.is_some()));
     player.app.pause(0.0);
     assert!(player.session().airframe.is_stiffened(), "the second frame works it out");
-    assert!(player.state().log.airframe().is_some_and(|kept| kept.is_stiffened()), "and the screen keeps it");
+    let plane = player.app.core().app().thrown_plane().expect("the Throw step is open").clone();
+    assert_eq!(player.state().missing_for(&plane), None, "and the screen keeps it");
     player.app.advance(2.0);
     assert!(!player.app.repaint_after().is_zero(), "then the window sleeps");
 
@@ -215,7 +216,7 @@ fn entering_the_step_leaves_the_stiffness_for_the_second_frame_and_keeps_it_for_
     // A throw in the very first frame does not wait for the second.
     let mut player = Player::desktop();
     player.app.click("step-shape").expect("the steps are in the top bar");
-    player.state().log = Default::default();
+    player.state().airframes = Default::default();
     player.state().mode = ThrowMode::Exact;
     player.app.core_mut().app_mut().go_to(Step::Throw).expect("the dart can be thrown");
     player.key_down(Key::Space);

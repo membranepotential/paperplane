@@ -3,6 +3,8 @@
 //!
 //! - [`Airframe`] is a plane as a flight needs it: its flight model, how it
 //!   handles (`paper_flight::Handling`), and how stiff it is.
+//! - [`Airframes`] keeps the airframe of every plane worked out so far, so
+//!   that no plane is worked out twice.
 //! - [`Flight`] is a flight in progress. [`Flight::advance`] runs as many
 //!   physics steps as the frame's time asks for, up to a fixed number, so a
 //!   slow device shows the flight in slow motion and never waits for it.
@@ -10,6 +12,7 @@
 //!   milliseconds, for the trail, the flight record and the replay, and the
 //!   report of `paper-flight` on it (D20): class, events, numbers, tip.
 
+use std::cell::Cell;
 use std::sync::Arc;
 
 use paper_flight::structure::{StiffnessParams, Structure};
@@ -22,6 +25,7 @@ use paper_geom::{Angle, DVec3};
 use paper_render::Pose;
 
 use super::settings::ThrowSettings;
+use crate::plane::FlightReady;
 
 /// The most physics steps one frame of a flight in real time runs: 40 ms of
 /// flight. A window that draws 25 frames a second or more shows the flight
@@ -69,13 +73,33 @@ pub fn release_pace(time: f64) -> f64 {
     RELEASE_PACE + (1.0 - RELEASE_PACE) * along * along * (3.0 - 2.0 * along)
 }
 
+/// How often this thread has done the two slow pieces of work on a plane
+/// since it started. Tests count with it that no plane is worked out twice,
+/// and `start_times` in `tests/shell.rs` reads what a start costs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Builds {
+    /// Flight models with their handling values ([`Airframe::new`]).
+    pub models: u32,
+    /// Stiffnesses ([`Airframe::stiffen`]).
+    pub stiffnesses: u32,
+}
+
+thread_local! {
+    static BUILDS: Cell<Builds> = const { Cell::new(Builds { models: 0, stiffnesses: 0 }) };
+}
+
+/// See [`Builds`].
+pub fn builds() -> Builds {
+    BUILDS.get()
+}
+
 /// How stiff a plane is, once that is worked out.
 #[derive(Debug, Clone)]
 enum Stiffness {
-    /// Not worked out yet. It takes 16 to 107 ms for the planes of the
-    /// gallery, against 1 to 15 ms for the flight model and 2 to 8 ms for
-    /// the handling values (measured as [`STEPS_PER_FRAME`] was), so the
-    /// screen does not do it in the frame that opens the step.
+    /// Not worked out yet. It takes 15 to 93 ms for the planes of the
+    /// gallery, against 3 to 10 ms for the flight model with the handling
+    /// values (a release build, see the README, "Slow starts"), so no frame
+    /// does both.
     Unknown,
     /// `None` for a plane whose stiffness cannot be worked out: it flies as
     /// a rigid one. Shared, because every flight of the plane reads it.
@@ -105,6 +129,7 @@ impl Airframe {
     /// The flight model and the handling values of `plane` in the air of
     /// `environment`. The stiffness follows with [`Airframe::stiffen`].
     pub fn new(plane: &Arc<PlaneGeometry>, environment: &Environment) -> Result<Airframe, ModelError> {
+        BUILDS.set(Builds { models: builds().models + 1, ..builds() });
         let model = FlightModel::new(plane)?;
         let handling = model.handling(environment, &AeroParams::default());
         Ok(Airframe { geometry: Arc::clone(plane), model, handling, stiffness: Stiffness::Unknown })
@@ -138,6 +163,7 @@ impl Airframe {
     /// Works out how stiff the plane is, unless that is known.
     pub fn stiffen(&mut self) {
         if !self.is_stiffened() {
+            BUILDS.set(Builds { stiffnesses: builds().stiffnesses + 1, ..builds() });
             let structure = Structure::new(&self.geometry, &self.model, StiffnessParams::default());
             self.stiffness = Stiffness::Known(structure.ok().map(Arc::new));
         }
@@ -149,6 +175,100 @@ impl Airframe {
             Stiffness::Known(structure) => structure.clone(),
             Stiffness::Unknown => None,
         }
+    }
+}
+
+/// The most planes whose airframe is kept: every plane of the gallery, and
+/// some that the player made of them.
+pub const KEPT_PLANES: usize = 16;
+
+/// What is still to work out before a plane flies without a wait. The two
+/// pieces are separate calls into `paper-flight`, and each one blocks the
+/// frame that makes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Missing {
+    /// The flight model and the handling values, and then the stiffness.
+    Model,
+    /// The stiffness alone.
+    Stiffness,
+}
+
+/// The airframes worked out so far, one for each plane, the plane used
+/// last at the end. A plane is the shaped geometry: two planes folded and
+/// shaped alike are one plane here, wherever they came from. So a plane the
+/// player throws, changes, and changes back is worked out once.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Airframes {
+    kept: Vec<Kept>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Kept {
+    plane: Arc<PlaneGeometry>,
+    /// The error of a plane that cannot fly at all is kept too: asking
+    /// again would give it again.
+    airframe: Result<Airframe, ModelError>,
+}
+
+impl Airframes {
+    /// Where the airframe of `plane` is kept. The search starts at the
+    /// plane used last, which is the one asked for in nearly every call.
+    fn place(&self, plane: &Arc<PlaneGeometry>) -> Option<usize> {
+        self.kept.iter().rposition(|kept| Arc::ptr_eq(&kept.plane, plane) || kept.plane == *plane)
+    }
+
+    /// What is still to work out for `plane`, if anything.
+    pub fn missing(&self, plane: &FlightReady) -> Option<Missing> {
+        match self.place(plane.geometry()).map(|place| &self.kept[place].airframe) {
+            None => Some(Missing::Model),
+            Some(Ok(airframe)) if !airframe.is_stiffened() => Some(Missing::Stiffness),
+            Some(_) => None,
+        }
+    }
+
+    /// Works out the next piece that [`Airframes::missing`] names for
+    /// `plane`, in the air of `environment`. Nothing if nothing is missing.
+    pub fn prepare(&mut self, plane: &FlightReady, environment: &Environment) {
+        match self.missing(plane) {
+            None => {}
+            Some(Missing::Model) => self.put(plane.geometry(), Airframe::new(plane.geometry(), environment)),
+            Some(Missing::Stiffness) => {
+                if let Some(Ok(airframe)) = self.place(plane.geometry()).map(|place| &mut self.kept[place].airframe) {
+                    airframe.stiffen();
+                }
+            }
+        }
+    }
+
+    /// The airframe of `plane` for a visit of the Throw step, or why the
+    /// plane cannot fly. The flight model is worked out here if it is
+    /// missing; the stiffness is left to whoever has the time.
+    pub fn open(&mut self, plane: &FlightReady, environment: &Environment) -> Result<Airframe, ModelError> {
+        if self.missing(plane) == Some(Missing::Model) {
+            self.prepare(plane, environment);
+        }
+        let place = self.place(plane.geometry()).expect("the plane was just prepared");
+        // The plane in use is the last to go when there are too many.
+        let kept = self.kept.remove(place);
+        let airframe = kept.airframe.clone();
+        self.kept.push(kept);
+        airframe
+    }
+
+    /// Keeps `airframe` in place of what was kept for its plane: a visit
+    /// hands back the airframe it worked the stiffness out for.
+    pub fn keep(&mut self, airframe: Airframe) {
+        let plane = Arc::clone(airframe.geometry());
+        self.put(&plane, Ok(airframe));
+    }
+
+    fn put(&mut self, plane: &Arc<PlaneGeometry>, airframe: Result<Airframe, ModelError>) {
+        if let Some(place) = self.place(plane) {
+            self.kept.remove(place);
+        }
+        self.kept.push(Kept { plane: Arc::clone(plane), airframe });
+        let extra = self.kept.len().saturating_sub(KEPT_PLANES);
+        self.kept.drain(..extra);
     }
 }
 
@@ -535,6 +655,7 @@ pub fn pose(state: &RigidState, model: &FlightModel) -> Pose {
 #[cfg(test)]
 mod tests {
     use paper_flight::{FlightClass, Obstacle};
+    use paper_fold::Paper;
     use paper_fold::fixtures::dart;
 
     use super::*;
@@ -624,6 +745,52 @@ mod tests {
         let known = airframe.structure().expect("the dart's stiffness can be worked out");
         airframe.stiffen();
         assert!(Arc::ptr_eq(&known, &airframe.structure().expect("still known")), "and not again");
+    }
+
+    /// The store of airframes: a plane is its shaped geometry, it is worked
+    /// out in two pieces and never again, and the store has an end.
+    #[test]
+    fn each_plane_has_one_airframe_that_is_worked_out_in_two_pieces_and_once() {
+        use crate::plane::{Origin, Plane};
+        let ready = |origin: Origin| Plane::new(origin).flight_ready().expect("the plane flies").clone();
+        let dart_of_the_gallery = Origin::Preset(paper_fold::Preset::ClassicDart);
+        // The same plane folded twice: two geometries that are equal.
+        let (one, other) = (ready(dart_of_the_gallery), ready(dart_of_the_gallery));
+        assert!(!Arc::ptr_eq(one.geometry(), other.geometry()));
+        let air = Environment::default();
+        let mut airframes = Airframes::default();
+        let before = builds();
+        let built = || (builds().models - before.models, builds().stiffnesses - before.stiffnesses);
+
+        assert_eq!(airframes.missing(&one), Some(Missing::Model));
+        airframes.prepare(&one, &air);
+        assert_eq!((airframes.missing(&other), built()), (Some(Missing::Stiffness), (1, 0)), "one piece a call");
+        airframes.prepare(&other, &air);
+        assert_eq!((airframes.missing(&one), built()), (None, (1, 1)));
+        airframes.prepare(&one, &air);
+        let opened = airframes.open(&other, &air).expect("the dart flies");
+        assert!(opened.is_stiffened() && Arc::ptr_eq(opened.geometry(), one.geometry()));
+        assert_eq!(built(), (1, 1), "nothing is worked out twice");
+
+        // A plane nobody prepared: opening works out the model alone, and
+        // the visit hands back the airframe it stiffened.
+        let sheet = ready(Origin::BlankSheet);
+        let mut opened = airframes.open(&sheet, &air).expect("a sheet flies");
+        assert_eq!((airframes.missing(&sheet), built()), (Some(Missing::Stiffness), (2, 1)));
+        opened.stiffen();
+        airframes.keep(opened);
+        assert_eq!((airframes.missing(&sheet), built()), (None, (2, 2)));
+
+        // More planes than are kept: the one used longest ago goes.
+        airframes.open(&one, &air).expect("the dart flies");
+        for extra in 1..KEPT_PLANES {
+            let grammage = paper_geom::Grammage::try_from_gsm(80.0 + extra as f64).expect("a paper weight");
+            let heavier = PlaneGeometry::new(Paper { grammage, ..*dart().paper() }, dart().panels().to_vec());
+            airframes.keep(Airframe::new(&Arc::new(heavier), &air).expect("it flies"));
+        }
+        assert_eq!(airframes.kept.len(), KEPT_PLANES);
+        assert_eq!(airframes.missing(&sheet), Some(Missing::Model), "the sheet was used before the dart");
+        assert_eq!(airframes.missing(&one), None, "the dart is the oldest that stays");
     }
 
     #[test]
