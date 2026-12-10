@@ -211,7 +211,7 @@ impl Options {
             }
             app
         };
-        let problem = text::plane_problem(&app.plane);
+        let problem = text::plane_problem(&app.plane, |step| app.fold.row_of_step(step));
         let mut core = Core::new(app);
         core.set_sheet_open(self.sheet);
         Ok(Started { core, problem })

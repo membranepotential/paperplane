@@ -138,6 +138,26 @@ fn the_time_step_is_cut_and_cleaned() {
     assert_eq!(seen, &[0.016, MAX_DT, 0.0, 0.0, 0.0, 0.05]);
 }
 
+/// The rule by which the shell works a plane out for flight: only when one
+/// waits, and only after the rest. A pointer that moves is rest; anything
+/// else the player does is not.
+#[test]
+fn a_plane_is_worked_out_after_a_rest_and_a_moving_pointer_is_rest() {
+    assert_eq!(getting_ready(false, 60.0), GettingReady::Nothing);
+    assert_eq!(getting_ready(true, 0.0), GettingReady::Wait(Duration::from_secs_f64(REST_BEFORE_WORK)));
+    assert_eq!(getting_ready(true, REST_BEFORE_WORK - 0.1), GettingReady::Wait(Duration::from_secs_f64(0.1)));
+    assert_eq!(getting_ready(true, REST_BEFORE_WORK), GettingReady::Work);
+    assert_eq!(getting_ready(true, 60.0), GettingReady::Work);
+
+    let moved = Event::PointerMoved(egui::Pos2::new(3.0, 4.0));
+    let key =
+        Event::Key { key: Key::Space, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+    assert_eq!(Input::of(&[]), Input::None);
+    assert_eq!(Input::of(&[moved.clone(), Event::PointerGone]), Input::PointerMoved);
+    assert_eq!(Input::of(&[moved, key]), Input::Act);
+    assert_eq!(Input::of(&[Event::Text("7".to_owned())]), Input::Act);
+}
+
 /// The ghost is a flat drawing on the picture. A fold line along its edge
 /// lay under the ghost's outline; it is now drawn once more, after the
 /// ghost. A scene without a ghost draws no line a second time.

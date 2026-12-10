@@ -56,7 +56,7 @@ use paper_geom::{Angle, DVec3};
 use paper_render::{Pose, Setting};
 
 use crate::pictures::PictureScene;
-use crate::plane::{Origin, Plane};
+use crate::plane::{FlightReady, Origin, Plane};
 use crate::screen::{GalleryFrame, GalleryOutput, Placed};
 use crate::ui::registry::TestId;
 use crate::ui::widgets::Tab;
@@ -77,6 +77,22 @@ impl GalleryState {
         let planes =
             self.planes.get_or_init(|| Origin::all().map(|origin| Entry::new(origin, Plane::new(origin))).collect());
         Arc::clone(planes)
+    }
+
+    /// Shows every plane again, with the card of the page that was open
+    /// marked, as "Back" on that page does.
+    pub fn show_all(&mut self) {
+        if let Page::Detail(detail) = &self.page {
+            self.page = Page::Grid { focus: Focus::MoveTo(detail.origin) };
+        }
+    }
+
+    /// The plane of the open page as it would be thrown, if a page is open
+    /// and its plane flies.
+    pub fn plane_on_the_page(&self) -> Option<&FlightReady> {
+        let Page::Detail(detail) = &self.page else { return None };
+        let entry = self.planes.get()?.iter().find(|entry| entry.origin == detail.origin)?;
+        entry.plane.flight_ready().ok()
     }
 
     /// A gallery of other planes than the presets', for tests: such as a

@@ -66,15 +66,14 @@ use paper_flight::{
 use paper_geom::{Angle, DVec3};
 use paper_render::{Camera, Pose};
 
-use self::camera::{Follow, FreeLook, Shot, Stage, Steering};
-use self::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, Path, STEPS_PER_FRAME};
+use self::camera::{Follow, OwnView, Shot, Stage};
+use self::flight::{Airframe, Airframes, FAST_STEPS_PER_FRAME, Flight, Flown, Missing, Pace, Path, STEPS_PER_FRAME};
 use self::panels::Command;
 use self::record::Log;
 use self::rest::Rest;
-use self::settings::{Aim, Charge, ReleaseAngles, ThrowMode, ThrowSettings, aim, released, scattered};
+use self::settings::{Aim, Charge, Gauge, ReleaseAngles, ThrowMode, ThrowSettings, aim, released, scattered};
 use crate::plane::FlightReady;
 use crate::screen::{CameraRequest, Mark, MarkKind, Placed, Pointer, Request, SceneContent, ScreenFrame, ScreenOutput};
-use crate::state::Step;
 use crate::ui::pen::{Dash, Ink, Pen, Weight};
 use crate::ui::registry::TestId;
 use crate::ui::theme::Metrics;
@@ -198,6 +197,8 @@ pub struct ThrowState {
     throws: u64,
     /// The flight record: the throws of the plane last thrown.
     log: Log,
+    /// Every plane worked out for flight so far.
+    airframes: Airframes,
 }
 
 impl Default for ThrowState {
@@ -212,8 +213,14 @@ impl Default for ThrowState {
             aim: Aim::default(),
             throws: 0,
             log: Log::default(),
+            airframes: Airframes::default(),
         }
     }
+}
+
+/// The air and the hall of every throw.
+fn hall_air() -> Environment {
+    Environment::default()
 }
 
 impl ThrowState {
@@ -225,6 +232,20 @@ impl ThrowState {
     fn hold(&mut self, thrown: ThrowSettings) {
         self.speed = thrown.speed;
         self.angles = thrown.angles;
+    }
+
+    /// What is still to work out before `plane` can be thrown without a
+    /// wait, if anything.
+    pub fn missing_for(&self, plane: &FlightReady) -> Option<Missing> {
+        self.airframes.missing(plane)
+    }
+
+    /// Works out the next missing piece for `plane` and keeps it, so that
+    /// entering the Throw step with this plane finds it. The shell calls
+    /// this while the player rests on another screen. One call blocks for
+    /// one piece: see [`Missing`] and the README, "Slow starts".
+    pub fn prepare(&mut self, plane: &FlightReady) {
+        self.airframes.prepare(plane, &hall_air());
     }
 }
 
@@ -238,22 +259,20 @@ pub struct ThrowStage {
 
 impl ThrowStage {
     /// The stage as the player enters the Throw step with `plane`. `state`
-    /// is what the screen kept from earlier visits: the flight record and
-    /// the plane's flight model stay if they are this plane's, and start
-    /// anew otherwise.
+    /// is what the screen kept from earlier visits: the flight record stays
+    /// if it is this plane's and starts anew otherwise, and the plane's
+    /// airframe is taken from the ones kept.
     ///
-    /// For a new plane this works out the flight model and how the plane
-    /// handles, 3 to 23 ms for the planes of the gallery. How stiff the
-    /// plane is takes 16 to 107 ms more, so that waits for the second frame
-    /// (see [`Session::show`]): the first picture of the step is on screen
-    /// before it. Coming back with the same plane costs neither.
+    /// A plane that was thrown before, or that [`ThrowState::prepare`] got
+    /// ready, costs nothing here. For any other plane this works out the
+    /// flight model and how the plane handles, 3 to 10 ms for the planes of
+    /// the gallery. How stiff the plane is takes 15 to 93 ms more, so that
+    /// waits for the second frame (see [`Session::show`]): the first
+    /// picture of the step is on screen before it.
     pub fn enter(plane: FlightReady, state: &mut ThrowState) -> Self {
         state.log.open_for(&plane);
-        let environment = Environment::default();
-        let airframe = match state.log.airframe() {
-            Some(kept) => Ok(kept.clone()),
-            None => Airframe::new(plane.geometry(), &environment),
-        };
+        let environment = hall_air();
+        let airframe = state.airframes.open(&plane, &environment);
         let session = airframe.map(|airframe| Box::new(Session::new(airframe, environment, &plane)));
         ThrowStage { plane, session }
     }
@@ -261,6 +280,53 @@ impl ThrowStage {
     pub fn plane(&self) -> &FlightReady {
         &self.plane
     }
+
+    /// What the stage is doing, for a test that drives the program from
+    /// outside (the browser's test interface publishes it). `None` for a
+    /// plane that cannot fly at all.
+    pub fn told(&self) -> Option<Told> {
+        let session = self.session.as_ref().ok()?;
+        let of = |flown: &Flown| ToldFlight {
+            distance: flown.report().numbers.distance,
+            seconds: flown.duration(),
+            sentence: panels::told(flown),
+            speed: flown.thrown.speed,
+        };
+        let (phase, flight, series) = match &session.phase {
+            Phase::Aiming(Aiming { hand: Hand::Charging(_), .. }) => ("charging", None, None),
+            Phase::Aiming(_) => ("aiming", None, None),
+            Phase::Flying(_) => ("flying", None, None),
+            Phase::Landed(landed) => ("landed", Some(of(&landed.flown)), None),
+            Phase::Replay(replay) => ("replay", Some(of(&replay.landed.flown)), None),
+            Phase::Series(series) => ("series", None, Some(series.done.len())),
+            Phase::SeriesDone(done) => ("series-done", None, Some(done.throws.len())),
+        };
+        Some(Told { phase, flight, series })
+    }
+}
+
+/// See [`ThrowStage::told`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Told {
+    /// `aiming`, `charging`, `flying`, `landed`, `replay`, `series` or
+    /// `series-done`.
+    pub phase: &'static str,
+    /// The flight that the result card or the replay is about.
+    pub flight: Option<ToldFlight>,
+    /// How many throws of "Throw it 20 times" have landed.
+    pub series: Option<usize>,
+}
+
+/// A landed flight as the result card tells it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToldFlight {
+    /// Metres from the throw line, as the card writes it.
+    pub distance: f64,
+    pub seconds: f64,
+    /// The card's sentence of what happened.
+    pub sentence: String,
+    /// The speed that was really thrown, in m/s.
+    pub speed: f64,
 }
 
 /// One visit to the Throw step with a plane that can fly.
@@ -297,7 +363,12 @@ enum Look {
     /// The player, since they turned, zoomed or moved the view. It lasts
     /// until the plane is back in the hand, a new flight starts, or the
     /// player asks for the screen's camera again.
-    Free(FreeLook),
+    Own {
+        view: OwnView,
+        /// The player took the view over in this frame: the shell's orbit
+        /// camera starts anew with it.
+        anew: bool,
+    },
 }
 
 /// What the stage is doing.
@@ -514,8 +585,9 @@ struct Controls {
     /// A press on the view that came up again without moving: a click, or
     /// a tap of a finger.
     clicked: bool,
-    /// What the player does to the view itself.
-    steering: Steering,
+    /// The player turns, zooms or moves the view itself: a drag, the
+    /// wheel, a zoom gesture or two fingers.
+    steers: bool,
     space: KeyHold,
     /// Presses of the arrow keys: to the right, and up.
     nudge: (i32, i32),
@@ -547,21 +619,16 @@ impl Controls {
             let taken_away = any(|event| matches!(event, Event::Touch { phase: TouchPhase::Cancel, .. }));
             let space = any(|event| matches!(event, Event::Key { key: Key::Space, pressed: true, repeat: false, .. }));
             let presses = |key: Key| if keys_free { input.num_presses(key) as i32 } else { 0 };
-            // As the shell's orbit camera reads them (`core::navigate`),
-            // but a drag turns the view only once egui calls it a drag: a
-            // click with a shaky hand skips the flight and leaves the
-            // camera with the plane.
-            let steering = match touches {
-                Some(touch) if on_view || dragged => {
-                    Steering { pinch: Some((touch.zoom_delta, touch.translation_delta)), ..Steering::NONE }
+            // What the shell's orbit camera takes as a turn, a zoom or a
+            // move (`core::navigate`). A drag counts only once egui calls
+            // it a drag: a click with a shaky hand skips the flight and
+            // leaves the camera with the plane.
+            let steers = match touches {
+                Some(_) => on_view || dragged,
+                None => {
+                    (dragged && pointer.delta() != Vec2::ZERO)
+                        || (hovered && (input.smooth_scroll_delta.y != 0.0 || input.zoom_delta() != 1.0))
                 }
-                Some(_) => Steering::NONE,
-                None => Steering {
-                    drag: if dragged { pointer.delta() } else { Vec2::ZERO },
-                    scroll: if hovered { input.smooth_scroll_delta.y } else { 0.0 },
-                    zoom: if hovered { input.zoom_delta() } else { 1.0 },
-                    pinch: None,
-                },
             };
             Controls {
                 view: frame.view.rect,
@@ -577,7 +644,7 @@ impl Controls {
                 gone: any(|event| matches!(event, Event::PointerGone)),
                 unfocused: !input.focused || any(|event| matches!(event, Event::WindowFocused(false))),
                 clicked,
-                steering,
+                steers,
                 space: KeyHold {
                     pressed: keys_free && space,
                     down: input.key_down(Key::Space),
@@ -622,7 +689,10 @@ fn grounded(ui: &mut Ui, frame: &ScreenFrame<'_, ThrowTab>, plane: &FlightReady,
     };
     let radius = Bounds::of(plane.geometry(), Pose::at(spot)).map_or(0.0, |bounds| bounds.radius);
     let camera = CameraRequest::Set(hand_camera(radius, aspect(frame.view.rect)));
-    let request = (command == Some(Command::ChangePlane)).then_some(Request::GoTo(Step::Fold));
+    let request = match command {
+        Some(Command::ChangePlane(step)) => Some(Request::GoTo(step)),
+        _ => None,
+    };
     ScreenOutput { request, ..ScreenOutput::new(scene, camera) }
 }
 
@@ -659,6 +729,11 @@ fn beside(view: Rect, card: Option<Rect>) -> (f64, f64) {
 }
 
 impl Session {
+    /// The charge gauge of the plane in the hand.
+    fn gauge(&self) -> Gauge {
+        Gauge::for_plane(self.airframe.handling().throw_speeds().as_ref())
+    }
+
     fn new(airframe: Airframe, environment: Environment, plane: &FlightReady) -> Session {
         let radius = Bounds::of(plane.geometry(), Pose::at(DVec3::ZERO)).map_or(0.0, |bounds| bounds.radius);
         Session {
@@ -702,7 +777,7 @@ impl Session {
             let keep_free = reach.map(|reach| Rect::from_center_size(hand, Vec2::splat(2.0 * hand.distance(reach))));
             let speeds = self.airframe.handling().throw_speeds();
             let place = hud::gauge_rect(at, above, frame.view.rect, keep_free);
-            hud::charge_gauge(ui, place, Charge::after(charging.held), speeds);
+            hud::charge_gauge(ui, place, Charge::after(charging.held), self.gauge(), speeds);
             if charging.by == Trigger::Pointer {
                 let field = hud::cancel_rect(frame.view.rect, metrics);
                 let calls_off = |at: Pos2| field.contains(at) || !frame.view.rect.contains(at);
@@ -712,6 +787,7 @@ impl Session {
 
         let scene = self.scene(plane, state);
         let camera = self.film(frame.dt, frame.view.rect, &on_screen);
+        let pointer = self.pointer(state.mode);
 
         // How stiff the plane is takes the longest to work out, so the
         // first frame of a visit is drawn without it and asks for a second.
@@ -720,23 +796,17 @@ impl Session {
             self.airframe.stiffen();
         }
         self.shown = true;
-        if self.airframe.is_stiffened() && !state.log.airframe().is_some_and(Airframe::is_stiffened) {
-            state.log.keep(self.airframe.clone());
+        if self.airframe.is_stiffened() && state.airframes.missing(plane) == Some(Missing::Stiffness) {
+            state.airframes.keep(self.airframe.clone());
         }
-        ScreenOutput {
-            scene,
-            camera: CameraRequest::Set(camera),
-            pointer: self.pointer(),
-            animating: self.animating() || waits,
-            request,
-        }
+        ScreenOutput { scene, camera, pointer, animating: self.animating() || waits, request }
     }
 
     /// One frame of the stage: what the player did on the view and with
     /// the keys, and `dt` seconds.
     fn advance(&mut self, state: &mut ThrowState, controls: &Controls, dt: f64, on_screen: &Camera, metrics: Metrics) {
         self.settle = (self.settle - dt).max(0.0);
-        self.steer(controls, state.mode, on_screen);
+        self.take_over(controls, state.mode, on_screen);
         self.phase = match std::mem::take(&mut self.phase) {
             Phase::Aiming(aiming) => {
                 let cancel_field = hud::cancel_rect(controls.view, metrics);
@@ -764,9 +834,9 @@ impl Session {
     fn obey(&mut self, command: Command, state: &mut ThrowState, on_screen: &Camera) -> Option<Request> {
         self.settle = SETTLE;
         self.phase = match (command, std::mem::take(&mut self.phase)) {
-            (Command::ChangePlane, phase) => {
+            (Command::ChangePlane(step), phase) => {
                 self.phase = phase;
-                return Some(Request::GoTo(Step::Fold));
+                return Some(Request::GoTo(step));
             }
             (Command::Follow, phase) => {
                 self.look = Look::Staged;
@@ -850,20 +920,16 @@ impl Session {
         !(matches!(self.phase, Phase::Aiming(_)) && mode == ThrowMode::AimAndHold)
     }
 
-    /// Lets the player turn, zoom and move the view.
-    fn steer(&mut self, controls: &Controls, mode: ThrowMode, on_screen: &Camera) {
-        if !controls.steering.any() || !self.may_turn(mode) {
-            return;
+    /// Hands the view to the player when they start to turn, zoom or move
+    /// it: they go on from the picture they see. From the next frame on the
+    /// shell's orbit camera turns it; the frame of the hand-over shows the
+    /// picture as it was.
+    fn take_over(&mut self, controls: &Controls, mode: ThrowMode, on_screen: &Camera) {
+        if self.look == Look::Staged && controls.steers && self.may_turn(mode) {
+            let view = OwnView::from(on_screen, self.subject(), aspect(controls.view));
+            self.look = Look::Own { view, anew: true };
+            self.chase = None;
         }
-        let subject = self.subject();
-        let mut own = match self.look {
-            Look::Free(own) => own,
-            // They go on from the picture they see.
-            Look::Staged => FreeLook::from(on_screen, subject),
-        };
-        own.steer(&controls.steering, subject, f64::from(controls.view.height()));
-        self.look = Look::Free(own);
-        self.chase = None;
     }
 
     /// Starts the flight of `thrown`, or says why it cannot start.
@@ -913,7 +979,7 @@ impl Session {
             }
             (ThrowMode::AimAndHold, ThrowOrigin::Exact) => {
                 let intended = state.settings();
-                self.release(state, intended, Charge::for_speed(intended.speed), on_screen)
+                self.release(state, intended, self.gauge().charge(intended.speed), on_screen)
             }
         }
     }
@@ -946,7 +1012,8 @@ impl Session {
                     // Down and up within one frame, as a tap is on a device
                     // that draws slowly: the gentlest toss.
                     (Some(_), _) if controls.released => {
-                        self.release(state, state.aim.with(Charge::EMPTY), Charge::EMPTY, on_screen)
+                        let gentlest = self.gauge().speed(Charge::EMPTY);
+                        self.release(state, state.aim.with(gentlest), Charge::EMPTY, on_screen)
                     }
                     (Some(_), _) => charging(0.0, Trigger::Pointer),
                     (None, true) => charging(0.0, Trigger::Key),
@@ -995,7 +1062,10 @@ impl Session {
                     }
                 };
                 match let_go {
-                    Some(true) => self.release(state, state.aim.with(charge), charge, on_screen),
+                    Some(true) => {
+                        let speed = self.gauge().speed(charge);
+                        self.release(state, state.aim.with(speed), charge, on_screen)
+                    }
                     Some(false) => Phase::default(),
                     None => charging(held + dt, by),
                 }
@@ -1178,7 +1248,7 @@ impl Session {
         }
         let pose = match &self.phase {
             Phase::Aiming(aiming) => {
-                let release = pending(state, &aiming.hand).params().release();
+                let release = pending(state, &aiming.hand, self.gauge()).params().release();
                 let charge = match aiming.hand {
                     Hand::Charging(charging) => Charge::after(charging.held),
                     Hand::Open => Charge::EMPTY,
@@ -1230,19 +1300,21 @@ impl Session {
     /// The camera of this frame. `on_screen` is the picture the player
     /// sees, from which the following camera starts.
     ///
-    /// The screen places every camera itself and never asks for the shell's
-    /// orbit camera: that one keeps the player's turn for as long as the
-    /// step is open, and a view turned during a flight would then show the
-    /// plane in the hand from above for every later throw.
-    fn film(&mut self, dt: f64, view: Rect, on_screen: &Camera) -> Camera {
+    /// The screen places its own cameras itself. The player's own view is
+    /// the shell's orbit camera, started anew whenever the player takes the
+    /// view over: that camera keeps the player's turn for as long as the
+    /// step is open, and a view turned during one flight would otherwise
+    /// show the plane in the hand from above for every later throw.
+    fn film(&mut self, dt: f64, view: Rect, on_screen: &Camera) -> CameraRequest {
         let aspect = aspect(view);
         let subject = self.subject();
-        if let Look::Free(own) = &self.look {
-            return own.camera(subject);
+        if let Look::Own { view, anew } = &mut self.look {
+            let orbit = view.orbit(subject);
+            return if std::mem::take(anew) { CameraRequest::OrbitAnew(orbit) } else { CameraRequest::Orbit(orbit) };
         }
         let hall = self.environment.hall;
         let stage = Stage { hall: &hall, aspect, radius: self.radius };
-        match (self.shot(view), &self.phase) {
+        CameraRequest::Set(match (self.shot(view), &self.phase) {
             (Some(shot), _) => {
                 let chase = self.chase.get_or_insert_with(|| Follow::from(on_screen));
                 if std::mem::take(&mut self.cut) {
@@ -1256,17 +1328,14 @@ impl Session {
                 camera::framed(done.bounds(self.radius), HAND_YAW, SERIES_PITCH, SERIES_ROOM, aspect)
             }
             (None, _) => hand_camera(self.radius, aspect),
-        }
+        })
     }
 
-    /// While a throw is charged, the pointer on the view belongs to the
-    /// throw. The screen places its own cameras, so the shell has no camera
-    /// to turn in the other frames either.
-    fn pointer(&self) -> Pointer {
-        match &self.phase {
-            Phase::Aiming(Aiming { hand: Hand::Charging(_), .. }) => Pointer::Screen,
-            _ => Pointer::Camera,
-        }
+    /// While the plane is in the hand and the pointer aims and charges, the
+    /// pointer on the view belongs to the throw. Otherwise it is the
+    /// camera's: the shell turns the player's own view with it.
+    fn pointer(&self, mode: ThrowMode) -> Pointer {
+        if self.may_turn(mode) { Pointer::Camera } else { Pointer::Screen }
     }
 
     fn animating(&self) -> bool {
@@ -1281,11 +1350,11 @@ impl Session {
 }
 
 /// The throw a release right now would make, before the error of the arm.
-fn pending(state: &ThrowState, hand: &Hand) -> ThrowSettings {
+fn pending(state: &ThrowState, hand: &Hand, gauge: Gauge) -> ThrowSettings {
     match (state.mode, hand) {
         (ThrowMode::Exact, _) => state.settings(),
-        (ThrowMode::AimAndHold, Hand::Charging(charging)) => state.aim.with(Charge::after(charging.held)),
-        (ThrowMode::AimAndHold, Hand::Open) => state.aim.with(Charge::EMPTY),
+        (ThrowMode::AimAndHold, Hand::Charging(charging)) => state.aim.with(gauge.speed(Charge::after(charging.held))),
+        (ThrowMode::AimAndHold, Hand::Open) => state.aim.with(gauge.speed(Charge::EMPTY)),
     }
 }
 

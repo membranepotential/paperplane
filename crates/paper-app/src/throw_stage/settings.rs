@@ -5,7 +5,7 @@
 //! Everything here is a pure function of its input and a seed.
 
 use egui::{Pos2, Rect};
-use paper_flight::ThrowParams;
+use paper_flight::{SpeedRange, ThrowParams};
 use paper_geom::Angle;
 
 /// The two ways to throw (D18).
@@ -65,14 +65,14 @@ impl Default for Aim {
 }
 
 impl Aim {
-    /// What the player throws by aim and hold with `charge`, before the
-    /// error of the arm: this direction at the speed of the charge, the
-    /// nose as far above the path as the flight model's own throw has it,
-    /// the wings level. The tilt and bank of the exact fields are for the
-    /// exact values only.
-    pub fn with(self, charge: Charge) -> ThrowSettings {
+    /// What the player throws by aim and hold at `speed` (the speed of the
+    /// charge, [`Gauge::speed`]), before the error of the arm: this
+    /// direction, the nose as far above the path as the flight model's own
+    /// throw has it, the wings level. The tilt and bank of the exact fields
+    /// are for the exact values only.
+    pub fn with(self, speed: f64) -> ThrowSettings {
         let angles = ReleaseAngles { elevation: self.elevation, heading: self.heading, ..ReleaseAngles::default() };
-        ThrowSettings { speed: charge.speed(), angles }
+        ThrowSettings { speed, angles }
     }
 }
 
@@ -137,25 +137,21 @@ impl Strength {
             Strength::Hard => 27.0,
         }
     }
-
-    /// Where the mark stands on the gauge.
-    pub fn charge(self) -> Charge {
-        Charge::for_speed(self.speed())
-    }
 }
 
-/// The slowest throw of the gauge, in m/s: the low end of ordinary flights
-/// in research note 08 ("the range over all flights is 3 to 6 m/s").
+/// The slowest throw of the gauge for a plane that takes ordinary throws,
+/// in m/s: the low end of ordinary flights in research note 08 ("the range
+/// over all flights is 3 to 6 m/s").
 pub const GENTLEST: f64 = 3.0;
+/// The slowest throw any gauge starts at, in m/s: the low end of the exact
+/// speed (research note 08 proposes 2 m/s). Slower, the paper drops out of
+/// the hand more than it is thrown.
+pub const SLOWEST_HAND: f64 = *range::SPEED.start();
 /// Seconds a press is held until the gauge is full (D18).
 pub const CHARGE_TIME: f64 = 1.2;
 
 /// How full the charge gauge is: 0 is the gentlest toss, 1 a hard throw.
-///
-/// The speed grows by the same factor for every tenth of the gauge, not by
-/// the same amount: the speeds a plane flies well at lie between 4 and 10
-/// m/s, and on an even scale from 3 to 27 m/s they would pass in the first
-/// third of a second. This way a firm throw is the middle of the gauge.
+/// Which speed that is, the plane's [`Gauge`] says.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
 pub struct Charge(f64);
 
@@ -168,25 +164,74 @@ impl Charge {
         Charge((seconds / CHARGE_TIME).clamp(0.0, 1.0))
     }
 
-    /// The charge that throws at `speed`, cut to the gauge.
-    pub fn for_speed(speed: f64) -> Charge {
-        let fraction = (speed / GENTLEST).ln() / (Strength::Hard.speed() / GENTLEST).ln();
-        Charge(if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 })
-    }
-
     /// From 0 to 1.
     pub fn fraction(self) -> f64 {
         self.0
     }
+}
 
-    /// Metres per second.
-    pub fn speed(self) -> f64 {
-        GENTLEST * (Strength::Hard.speed() / GENTLEST).powf(self.0)
+/// The speeds of the charge gauge for one plane: from its gentlest toss at
+/// the bottom to a hard throw ([`Strength::Hard`]) at the top.
+///
+/// The gentlest toss follows the plane. Most planes take [`GENTLEST`]; a
+/// plane that glides slower than that starts at the slowest speed it
+/// glides at, so that holding briefly throws what the plane takes; and no
+/// gauge starts below [`SLOWEST_HAND`].
+///
+/// The speed grows by the same factor for every tenth of the gauge, not by
+/// the same amount: the speeds a plane flies well at lie between 4 and 10
+/// m/s, and on an even scale from 3 to 27 m/s they would pass in the first
+/// third of a second. This way a firm throw is the middle of the gauge
+/// that starts at 3 m/s.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Gauge {
+    gentlest: f64,
+}
+
+impl Default for Gauge {
+    /// The gauge of a plane that takes ordinary throws.
+    fn default() -> Self {
+        Gauge { gentlest: GENTLEST }
+    }
+}
+
+impl Gauge {
+    /// The gauge for a plane that takes the release speeds `speeds`
+    /// (`Handling::throw_speeds`), or none.
+    pub fn for_plane(speeds: Option<&SpeedRange>) -> Gauge {
+        let slowest = speeds.map_or(GENTLEST, |speeds| speeds.slowest);
+        // `clamp` keeps a NaN; a gauge must not.
+        Gauge { gentlest: if slowest.is_finite() { slowest.clamp(SLOWEST_HAND, GENTLEST) } else { GENTLEST } }
     }
 
-    /// The strongest mark the charge has reached, if any.
-    pub fn reached(self) -> Option<Strength> {
-        Strength::ALL.into_iter().rev().find(|mark| mark.charge() <= self)
+    /// The speed of the gentlest toss, in m/s.
+    pub fn gentlest(self) -> f64 {
+        self.gentlest
+    }
+
+    fn span(self) -> f64 {
+        Strength::Hard.speed() / self.gentlest
+    }
+
+    /// What `charge` throws at, in m/s.
+    pub fn speed(self, charge: Charge) -> f64 {
+        self.gentlest * self.span().powf(charge.0)
+    }
+
+    /// The charge that throws at `speed`, cut to the gauge.
+    pub fn charge(self, speed: f64) -> Charge {
+        let fraction = (speed / self.gentlest).ln() / self.span().ln();
+        Charge(if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 })
+    }
+
+    /// Where the mark of `strength` stands.
+    pub fn mark(self, strength: Strength) -> Charge {
+        self.charge(strength.speed())
+    }
+
+    /// The strongest mark `charge` has reached, if any.
+    pub fn reached(self, charge: Charge) -> Option<Strength> {
+        Strength::ALL.into_iter().rev().find(|mark| self.mark(*mark) <= charge)
     }
 }
 
@@ -274,9 +319,19 @@ impl Dice {
 /// off in yaw and roll as the sloppy case. So a hard throw errs by up to 4°
 /// in direction and 6° in bank, well inside Blackburn's 10°, and a toss by
 /// up to half a degree and one degree.
+///
+/// No throw has its wings exactly level: the bank is at least the share
+/// [`release_error::LEAST`] of its bound, a quarter of a degree for the
+/// gentlest toss. A plane whose error grows (`YawStability::Diverging`)
+/// shows that from the release on. Released exactly level it flies straight
+/// for seconds, until the rounding of the arithmetic tips it to one side,
+/// which no hand can do and no player can read.
 pub mod release_error {
     pub const DIRECTION: (f64, f64) = (0.5, 4.0);
     pub const BANK: (f64, f64) = (1.0, 6.0);
+    /// The smallest bank error, as a share of the largest at the same
+    /// charge.
+    pub const LEAST: f64 = 0.25;
 
     /// The largest error at a charge of `fraction`.
     pub fn bound((gentle, hard): (f64, f64), fraction: f64) -> f64 {
@@ -286,7 +341,7 @@ pub mod release_error {
 
 /// What the arm really throws when the player aims `intended` with `charge`:
 /// the same speed and tilt, with a small error in direction and bank that
-/// grows with the charge.
+/// grows with the charge. The bank is never zero (see [`release_error`]).
 ///
 /// The error follows from `seed`, the number of throws made so far, and
 /// from the aim and the charge themselves. The same actions therefore give
@@ -301,14 +356,14 @@ pub fn released(intended: ThrowSettings, charge: Charge, seed: u64) -> ThrowSett
     let direction = release_error::bound(release_error::DIRECTION, charge.fraction());
     let bank = release_error::bound(release_error::BANK, charge.fraction());
     let off = |angle: Angle, bound: f64, dice: &mut Dice| Angle::from_degrees(angle.degrees() + bound * dice.spread());
+    let elevation = off(intended.angles.elevation, direction, &mut dice);
+    let heading = off(intended.angles.heading, direction, &mut dice);
+    let lean = dice.spread();
+    let lean = (release_error::LEAST + (1.0 - release_error::LEAST) * lean.abs()).copysign(lean);
+    let bank = Angle::from_degrees(intended.angles.bank.degrees() + bank * lean);
     ThrowSettings {
         speed: intended.speed,
-        angles: ReleaseAngles {
-            elevation: off(intended.angles.elevation, direction, &mut dice),
-            heading: off(intended.angles.heading, direction, &mut dice),
-            tilt: intended.angles.tilt,
-            bank: off(intended.angles.bank, bank, &mut dice),
-        },
+        angles: ReleaseAngles { elevation, heading, tilt: intended.angles.tilt, bank },
     }
 }
 
@@ -350,27 +405,53 @@ mod tests {
 
     #[test]
     fn the_gauge_fills_in_its_time_from_a_toss_to_a_hard_throw_and_stays_full() {
-        assert_eq!(Charge::after(0.0).speed(), GENTLEST);
-        assert!((Charge::after(CHARGE_TIME).speed() - Strength::Hard.speed()).abs() < 1e-9);
+        let gauge = Gauge::default();
+        assert_eq!(gauge.speed(Charge::after(0.0)), GENTLEST);
+        assert!((gauge.speed(Charge::after(CHARGE_TIME)) - Strength::Hard.speed()).abs() < 1e-9);
         assert_eq!(Charge::after(10.0), Charge::FULL, "it stays full");
         assert_eq!(Charge::after(-1.0), Charge::EMPTY);
-        let speeds: Vec<f64> = (0..=12).map(|tenth| Charge::after(f64::from(tenth) * 0.1).speed()).collect();
+        let speeds: Vec<f64> = (0..=12).map(|tenth| gauge.speed(Charge::after(f64::from(tenth) * 0.1))).collect();
         assert!(speeds.windows(2).all(|pair| pair[1] > pair[0]), "holding longer throws harder: {speeds:?}");
+    }
+
+    /// The gauge starts where the plane starts to glide, within what a
+    /// hand throws: never above the ordinary gentlest toss, never below
+    /// the slowest release. Its top is a hard throw for every plane.
+    #[test]
+    fn the_gauge_starts_at_the_slowest_speed_the_plane_glides_at_within_hand_speeds() {
+        let takes = |slowest: f64| SpeedRange { slowest, fastest: slowest + 3.0, loops_above: slowest + 6.0 };
+        assert_eq!(Gauge::for_plane(None), Gauge::default());
+        assert_eq!(Gauge::for_plane(Some(&takes(6.8))).gentlest(), GENTLEST, "a dart: the ordinary toss");
+        assert_eq!(Gauge::for_plane(Some(&takes(2.4))).gentlest(), 2.4, "a slow glider: its own slowest speed");
+        assert_eq!(Gauge::for_plane(Some(&takes(0.7))).gentlest(), SLOWEST_HAND, "no hand throws slower");
+        assert_eq!(Gauge::for_plane(Some(&takes(f64::NAN))), Gauge::default());
+        for slowest in [0.7, 2.4, 6.8] {
+            let gauge = Gauge::for_plane(Some(&takes(slowest)));
+            assert_eq!(gauge.speed(Charge::EMPTY), gauge.gentlest());
+            assert!((gauge.speed(Charge::FULL) - Strength::Hard.speed()).abs() < 1e-9);
+            let marks = Strength::ALL.map(|mark| gauge.mark(mark));
+            assert!(marks.windows(2).all(|pair| pair[0] < pair[1]) && marks[0] > Charge::EMPTY, "{marks:?}");
+            for speed in [2.0, 3.0, 5.0, 12.0, 27.0] {
+                let back = gauge.speed(gauge.charge(speed));
+                assert!((back - speed.max(gauge.gentlest())).abs() < 1e-9, "{speed} m/s on the gauge from {slowest}");
+            }
+        }
     }
 
     #[test]
     fn the_three_marks_stand_in_order_and_a_firm_throw_is_the_middle() {
-        let [toss, firm, hard] = Strength::ALL.map(|mark| mark.charge().fraction());
+        let gauge = Gauge::default();
+        let [toss, firm, hard] = Strength::ALL.map(|mark| gauge.mark(mark).fraction());
         assert!(0.0 < toss && toss < firm && firm < hard, "{toss} {firm} {hard}");
         assert!((firm - 0.5).abs() < 1e-9 && hard == 1.0);
         for mark in Strength::ALL {
-            assert!((mark.charge().speed() - mark.speed()).abs() < 1e-9, "a mark stands at its own speed");
+            assert!((gauge.speed(gauge.mark(mark)) - mark.speed()).abs() < 1e-9, "a mark stands at its own speed");
         }
-        assert_eq!(Charge::EMPTY.reached(), None);
-        assert_eq!(Charge::after(0.5 * CHARGE_TIME).reached(), Some(Strength::Firm));
-        assert_eq!(Charge::FULL.reached(), Some(Strength::Hard));
-        assert_eq!(Charge::for_speed(f64::NAN), Charge::EMPTY);
-        assert_eq!(Charge::for_speed(1000.0), Charge::FULL);
+        assert_eq!(gauge.reached(Charge::EMPTY), None);
+        assert_eq!(gauge.reached(Charge::after(0.5 * CHARGE_TIME)), Some(Strength::Firm));
+        assert_eq!(gauge.reached(Charge::FULL), Some(Strength::Hard));
+        assert_eq!(gauge.charge(f64::NAN), Charge::EMPTY);
+        assert_eq!(gauge.charge(1000.0), Charge::FULL);
     }
 
     #[test]
@@ -422,7 +503,8 @@ mod tests {
                 let up = (thrown.angles.elevation.degrees() - intended.angles.elevation.degrees()).abs();
                 let across = thrown.angles.heading.degrees().abs();
                 assert!(up <= direction && across <= direction, "seed {seed}: {up} {across}");
-                assert!(thrown.angles.bank.degrees().abs() <= bank, "seed {seed}");
+                let lean = thrown.angles.bank.degrees().abs();
+                assert!((release_error::LEAST * bank..=bank).contains(&lean), "seed {seed}: banked {lean}");
                 widest = widest.max(up);
             }
             assert!(widest > 0.7 * direction, "the errors use their range: {widest} of {direction}");
@@ -435,22 +517,41 @@ mod tests {
     #[test]
     fn the_release_error_differs_with_the_aim_and_the_hold() {
         let aim = Aim::default();
-        let first = released(aim.with(Charge::after(0.6)), Charge::after(0.6), 0);
-        let held_longer = released(aim.with(Charge::after(0.61)), Charge::after(0.61), 0);
+        let at = |charge: Charge| Gauge::default().speed(charge);
+        let first = released(aim.with(at(Charge::after(0.6))), Charge::after(0.6), 0);
+        let held_longer = released(aim.with(at(Charge::after(0.61))), Charge::after(0.61), 0);
         let a_pixel_aside = Aim { heading: Angle::from_degrees(aim.heading.degrees() + 0.08), ..aim };
-        let aimed_aside = released(a_pixel_aside.with(Charge::after(0.6)), Charge::after(0.6), 0);
+        let aimed_aside = released(a_pixel_aside.with(at(Charge::after(0.6))), Charge::after(0.6), 0);
         let error = |thrown: ThrowSettings, aim: Aim| {
             (thrown.angles.elevation.degrees() - aim.elevation.degrees(), thrown.angles.bank.degrees())
         };
         assert_ne!(error(first, aim), error(held_longer, aim));
         assert_ne!(error(first, aim), error(aimed_aside, a_pixel_aside));
-        assert_eq!(first, released(aim.with(Charge::after(0.6)), Charge::after(0.6), 0), "the same actions, the same");
+        let again = released(aim.with(at(Charge::after(0.6))), Charge::after(0.6), 0);
+        assert_eq!(first, again, "the same actions, the same");
+    }
+
+    /// Two throws with the same aim and the same hold, one after the other,
+    /// differ a little: the count of throws is part of the seed. Also the
+    /// gentlest toss, and to both sides.
+    #[test]
+    fn two_throws_with_the_same_aim_differ_slightly_and_none_is_exactly_level() {
+        let aim = Aim::default();
+        let toss = |throws: u64| released(aim.with(GENTLEST), Charge::EMPTY, throws);
+        let (first, second) = (toss(0), toss(1));
+        assert_ne!(first.angles, second.angles);
+        assert_eq!(first.speed, second.speed, "the speed is the charge's");
+        let apart = (first.angles.heading.degrees() - second.angles.heading.degrees()).abs();
+        assert!(apart <= 2.0 * release_error::DIRECTION.0, "slightly: {apart}° apart");
+        let banks: Vec<f64> = (0..200).map(|throws| toss(throws).angles.bank.degrees()).collect();
+        assert!(banks.iter().all(|bank| bank.abs() >= release_error::LEAST * release_error::BANK.0), "{banks:?}");
+        assert!(banks.iter().any(|bank| *bank > 0.0) && banks.iter().any(|bank| *bank < 0.0), "to both sides");
     }
 
     #[test]
     fn aim_and_hold_throws_the_aim_at_the_charge_with_the_model_s_tilt_and_level_wings() {
         let aim = Aim { elevation: Angle::from_degrees(22.0), heading: Angle::from_degrees(-4.0) };
-        let thrown = aim.with(Strength::Firm.charge());
+        let thrown = aim.with(Strength::Firm.speed());
         assert!((thrown.speed - Strength::Firm.speed()).abs() < 1e-9);
         assert_eq!((thrown.angles.elevation, thrown.angles.heading), (aim.elevation, aim.heading));
         assert_eq!((thrown.angles.tilt, thrown.angles.bank), (ThrowParams::default().pitch_offset, Angle::ZERO));

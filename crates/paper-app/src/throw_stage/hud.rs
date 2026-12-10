@@ -3,13 +3,13 @@
 //! the throw. The gauge shows the three marked strengths and the speeds
 //! this plane takes (D20). All of it is specific to throwing, so it is
 //! built here from the theme's tokens; the kit's `gauge` is a row of a
-//! panel with one mark.
+//! panel with one mark. The speed slider of the exact fields shows the
+//! same speeds with the kit's `number_slider`.
 
-use egui::style::HandleShape;
 use egui::{Align2, CornerRadius, FontId, Id, LayerId, Order, Pos2, Rangef, Rect, Stroke, StrokeKind, Ui, Vec2};
 use paper_flight::SpeedRange;
 
-use super::settings::{Charge, Strength};
+use super::settings::{Charge, Gauge, Strength};
 use super::text;
 use crate::ui::registry::{self, TestId};
 use crate::ui::theme::{self, Metrics};
@@ -88,16 +88,16 @@ fn filled(rail: Rect, charge: Charge) -> Rect {
     Rect::from_min_max(Pos2::new(rail.left(), top), rail.max)
 }
 
-/// The height on the rail of a throw at `speed`.
-fn level(rail: Rect, speed: f64) -> f32 {
-    filled(rail, Charge::for_speed(speed)).top()
+/// The height on the rail of `gauge` of a throw at `speed`.
+fn level(rail: Rect, gauge: Gauge, speed: f64) -> f32 {
+    filled(rail, gauge.charge(speed)).top()
 }
 
 /// The part of the rail's height that stands for the speeds from `slowest`
 /// to `fastest`. `None` if the gauge does not reach them: a plane so light
 /// that even the gentlest toss is too fast for it.
-fn band(rail: Rect, speeds: &SpeedRange) -> Option<Rangef> {
-    let (top, bottom) = (level(rail, speeds.fastest), level(rail, speeds.slowest));
+fn band(rail: Rect, gauge: Gauge, speeds: &SpeedRange) -> Option<Rangef> {
+    let (top, bottom) = (level(rail, gauge, speeds.fastest), level(rail, gauge, speeds.slowest));
     (bottom > top).then_some(Rangef::new(top, bottom))
 }
 
@@ -112,7 +112,8 @@ fn band(rail: Rect, speeds: &SpeedRange) -> Option<Rangef> {
 ///
 /// Test names: `charge-gauge` for the card, `charge-fill` for the filled
 /// part, `charge-range` for the band and `charge-loops` for the tick.
-pub fn charge_gauge(ui: &Ui, rect: Rect, charge: Charge, speeds: Option<SpeedRange>) {
+pub fn charge_gauge(ui: &Ui, rect: Rect, charge: Charge, gauge: Gauge, speeds: Option<SpeedRange>) {
+    let speed = gauge.speed(charge);
     let painter = ui.ctx().layer_painter(LayerId::new(Order::Tooltip, Id::unique("throw-charge")));
     let corner = CornerRadius::same(theme::CORNER);
     painter.add(theme::PANEL_SHADOW.as_shape(rect, corner));
@@ -125,7 +126,7 @@ pub fn charge_gauge(ui: &Ui, rect: Rect, charge: Charge, speeds: Option<SpeedRan
     painter.text(
         inner.left_top(),
         Align2::LEFT_TOP,
-        Unit::MetresPerSecond.format(charge.speed()),
+        Unit::MetresPerSecond.format(speed),
         theme::live_number(),
         theme::INK,
     );
@@ -140,20 +141,20 @@ pub fn charge_gauge(ui: &Ui, rect: Rect, charge: Charge, speeds: Option<SpeedRan
 
     if let Some(speeds) = speeds {
         let beside = rail.left() - BAND_BEYOND - theme::SPACE_1;
-        if let Some(band) = band(rail, &speeds) {
+        if let Some(band) = band(rail, gauge, &speeds) {
             let band = Rect::from_x_y_ranges(rail.x_range().expand(BAND_BEYOND), band);
             painter.rect_filled(band, corner, theme::MARKER);
             registry::record_rect(ui, TestId::new("charge-range"), band);
-            let colour = ink_if(speeds.contains(charge.speed()));
+            let colour = ink_if(speeds.contains(speed));
             painter.text(Pos2::new(beside, band.center().y), Align2::RIGHT_CENTER, text::GLIDES, small.clone(), colour);
         }
-        if Charge::for_speed(speeds.loops_above) < Charge::FULL {
-            let y = painter.round_to_pixel_center(level(rail, speeds.loops_above));
+        if gauge.charge(speeds.loops_above) < Charge::FULL {
+            let y = painter.round_to_pixel_center(level(rail, gauge, speeds.loops_above));
             let tick = (rail.left() - BAND_BEYOND)..=rail.right();
             painter.hline(tick.clone(), y, Stroke::new(theme::ICON_STROKE, theme::INK));
             let mark = Rect::from_x_y_ranges(tick, (y - 0.5)..=(y + 0.5));
             registry::record_rect(ui, TestId::new("charge-loops"), mark);
-            let colour = ink_if(charge.speed() > speeds.loops_above);
+            let colour = ink_if(speed > speeds.loops_above);
             painter.text(Pos2::new(beside, y), Align2::RIGHT_BOTTOM, text::LOOPS, small.clone(), colour);
         }
     }
@@ -163,12 +164,12 @@ pub fn charge_gauge(ui: &Ui, rect: Rect, charge: Charge, speeds: Option<SpeedRan
     painter.rect_filled(fill, corner, theme::VALLEY);
     registry::record_rect(ui, TestId::new("charge-fill"), fill.expand2(Vec2::new(0.0, 0.5)));
 
-    let reached = charge.reached();
+    let reached = gauge.reached(charge);
     for mark in Strength::ALL {
-        let y = painter.round_to_pixel_center(filled(rail, mark.charge()).top());
+        let y = painter.round_to_pixel_center(filled(rail, gauge.mark(mark)).top());
         let tick = rail.right()..=(rail.right() + theme::SPACE_1);
         painter.hline(tick, y, Stroke::new(theme::ICON_STROKE, theme::INK));
-        let is_reached = reached.is_some_and(|reached| mark.charge() <= reached.charge());
+        let is_reached = reached.is_some_and(|reached| gauge.mark(mark) <= gauge.mark(reached));
         // The top mark's name hangs below its tick, so it stays on the card.
         let anchor = if mark == Strength::Hard { Align2::LEFT_TOP } else { Align2::LEFT_CENTER };
         painter.text(
@@ -177,53 +178,6 @@ pub fn charge_gauge(ui: &Ui, rect: Rect, charge: Charge, speeds: Option<SpeedRan
             text::strength(mark),
             small.clone(),
             ink_if(is_reached),
-        );
-    }
-}
-
-/// How far from each end of a slider of the kit its handle stops. The
-/// handle of an egui slider travels between the two ends less its own half
-/// width: the slider's height over 2.5, times the aspect ratio of a handle
-/// that is a rectangle (`SliderGeometry::position_range` of egui 0.38). A
-/// slider of the kit is as high as a control.
-pub fn handle_inset(ui: &Ui) -> f32 {
-    let radius = crate::ui::widgets::metrics(ui).control_height / 2.5;
-    match ui.style().visuals.handle_shape {
-        HandleShape::Circle => radius,
-        HandleShape::Rect { aspect_ratio } => radius * aspect_ratio,
-    }
-}
-
-/// Where the handle of a slider stands for a value at `share` of its range,
-/// from 0 to 1: `across` is the slider's width on screen and `inset` is
-/// [`handle_inset`]. The tests of the speed strip and of the replay's marks
-/// click where this says a value is, so a kit that changes its slider
-/// fails them.
-pub fn slider_position(across: Rangef, inset: f32, share: f64) -> f32 {
-    egui::lerp(across.shrink(inset), share.clamp(0.0, 1.0) as f32)
-}
-
-/// A strip under the speed slider of the exact fields: the speeds the plane
-/// takes as a yellow band and a tick where it starts to loop, at the places
-/// the slider's handle has for those speeds. `slider` is the slider's
-/// place on screen and `range` its range of speeds. Test names:
-/// `speed-range` for the band and `speed-loops` for the tick.
-pub fn speed_strip(ui: &mut Ui, slider: Rangef, range: &std::ops::RangeInclusive<f64>, speeds: &SpeedRange) {
-    let inset = handle_inset(ui);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), theme::GAUGE_RAIL), egui::Sense::hover());
-    let share = |speed: f64| (speed - range.start()) / (range.end() - range.start());
-    let at = |speed: f64| slider_position(slider, inset, share(speed));
-    let painter = ui.painter();
-    let band = Rect::from_x_y_ranges(at(speeds.slowest)..=at(speeds.fastest), rect.y_range());
-    painter.rect_filled(band, CornerRadius::same(theme::CORNER), theme::MARKER);
-    registry::record_rect(ui, TestId::new("speed-range"), band);
-    if range.contains(&speeds.loops_above) {
-        let x = painter.round_to_pixel_center(at(speeds.loops_above));
-        painter.vline(x, rect.y_range(), Stroke::new(theme::ICON_STROKE, theme::INK));
-        registry::record_rect(
-            ui,
-            TestId::new("speed-loops"),
-            Rect::from_x_y_ranges((x - 0.5)..=(x + 0.5), rect.y_range()),
         );
     }
 }
@@ -317,7 +271,7 @@ mod tests {
         let rail = Rect::from_min_size(pos2(10.0, 20.0), Vec2::new(8.0, RAIL_HEIGHT));
         assert_eq!(filled(rail, Charge::EMPTY).height(), 0.0);
         assert_eq!(filled(rail, Charge::FULL), rail);
-        let half = filled(rail, Strength::Firm.charge());
+        let half = filled(rail, Gauge::default().mark(Strength::Firm));
         assert!((half.height() - RAIL_HEIGHT / 2.0).abs() < 0.01 && half.bottom() == rail.bottom());
     }
 
@@ -325,27 +279,26 @@ mod tests {
     fn the_band_of_a_plane_s_speeds_stands_at_those_speeds_on_the_rail() {
         let rail = Rect::from_min_size(pos2(10.0, 20.0), Vec2::new(8.0, RAIL_HEIGHT));
         let dart = SpeedRange { slowest: 5.0, fastest: 9.0, loops_above: 12.0 };
-        let band = band(rail, &dart).expect("the gauge reaches these speeds");
-        assert_eq!(band.max, filled(rail, Strength::Toss.charge()).top());
-        assert_eq!(band.min, filled(rail, Strength::Firm.charge()).top());
-        assert!(level(rail, dart.loops_above) < band.min, "it loops further up the rail");
-        // A plane that takes slower throws than the gauge has: the band
-        // starts at the bottom of the rail.
-        let glider = SpeedRange { slowest: 2.3, fastest: 4.9, loops_above: 6.4 };
-        let low = self::band(rail, &glider).expect("the gauge reaches its faster speeds");
-        assert_eq!(low.max, rail.bottom());
-        assert!(low.min < rail.bottom() - 10.0);
-        let feather = SpeedRange { slowest: 0.9, fastest: 2.0, loops_above: 2.6 };
-        assert_eq!(self::band(rail, &feather), None, "every throw of the gauge is too fast for it");
-    }
-
-    #[test]
-    fn a_slider_s_handle_travels_between_its_ends_less_its_half_width() {
-        let across = Rangef::new(100.0, 300.0);
-        assert_eq!(slider_position(across, 10.0, 0.0), 110.0);
-        assert_eq!(slider_position(across, 10.0, 1.0), 290.0);
-        assert_eq!(slider_position(across, 10.0, 0.5), 200.0);
-        assert_eq!(slider_position(across, 10.0, 7.0), 290.0);
+        let gauge = Gauge::for_plane(Some(&dart));
+        let band = band(rail, gauge, &dart).expect("the gauge reaches these speeds");
+        assert_eq!(band.max, filled(rail, gauge.mark(Strength::Toss)).top());
+        assert_eq!(band.min, filled(rail, gauge.mark(Strength::Firm)).top());
+        assert!(level(rail, gauge, dart.loops_above) < band.min, "it loops further up the rail");
+        // A plane that glides slower than the ordinary gentlest toss: its
+        // gauge starts at its slowest speed, and so does the band. The
+        // slowest of all starts where no hand throws slower.
+        for glider in [
+            SpeedRange { slowest: 2.3, fastest: 4.9, loops_above: 6.4 },
+            SpeedRange { slowest: 1.1, fastest: 4.9, loops_above: 6.4 },
+        ] {
+            let gauge = Gauge::for_plane(Some(&glider));
+            let low = self::band(rail, gauge, &glider).expect("the gauge reaches its speeds");
+            assert_eq!(low.max, rail.bottom(), "{glider:?}");
+            assert!(low.min < rail.bottom() - 10.0);
+        }
+        let feather = SpeedRange { slowest: 0.9, fastest: 1.8, loops_above: 2.6 };
+        let gauge = Gauge::for_plane(Some(&feather));
+        assert_eq!(self::band(rail, gauge, &feather), None, "every throw of the gauge is too fast for it");
     }
 
     #[test]

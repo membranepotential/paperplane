@@ -332,7 +332,8 @@ fn shaped(
             .then_some(Command::BendStart)
     });
     command = command.or(from_row);
-    let problem = folding::fold_problem(state, plane).or_else(|| shell_text::plane_problem(plane));
+    let problem = folding::fold_problem(state, plane)
+        .or_else(|| shell_text::plane_problem(plane, |step| state.row_of_step(step)));
     let (hint, tone) = match (&state.refused, problem) {
         (Some(refusal), _) => (text::shape_refusal(&refusal.error, row_of(state)), Tone::Problem),
         (None, Some(problem)) => (problem, Tone::Problem),

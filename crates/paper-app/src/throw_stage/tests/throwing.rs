@@ -5,7 +5,7 @@ use egui::Key;
 use paper_geom::DVec3;
 
 use super::{FRAME, Player};
-use crate::throw_stage::settings::{Charge, GENTLEST, ReleaseAngles, Strength, ThrowMode, release_error};
+use crate::throw_stage::settings::{GENTLEST, ReleaseAngles, Strength, ThrowMode, release_error};
 use crate::throw_stage::{Aiming, Hand, Phase};
 use crate::ui::widgets::Unit;
 
@@ -127,6 +127,40 @@ fn a_tap_within_one_frame_is_the_gentlest_toss() {
     assert!(thrown.speed >= GENTLEST && thrown.speed < Strength::Toss.speed(), "{} m/s", thrown.speed);
 }
 
+/// No hand throws without an error, and none makes the same error twice:
+/// two of the gentlest tosses at the same aim leave the hand a little
+/// differently, neither with its wings exactly level. With the exact
+/// values, exact means exact: the same throw again is the same flight.
+#[test]
+fn two_gentle_throws_at_the_same_aim_differ_slightly_and_exact_throws_do_not() {
+    let mut player = Player::desktop();
+    player.app.tap_lasting("view", 0.0).expect("the view is there");
+    let first = player.flying().flight.thrown();
+    player.land();
+    // "Throw again" throws the same aim with the same strength once more.
+    player.app.click("throw-again").expect("the card offers it");
+    let second = player.flying().flight.thrown();
+    assert_eq!(first.speed, second.speed);
+    assert_ne!(first.angles, second.angles, "another error each time");
+    for thrown in [first, second] {
+        let bank = thrown.angles.bank.degrees().abs();
+        assert!((0.25..=1.0).contains(&bank), "a small bank, never none: {bank}°");
+    }
+    let apart = (first.angles.heading.degrees() - second.angles.heading.degrees()).abs();
+    assert!(apart <= 1.0, "slightly: {apart}° apart");
+
+    let mut player = Player::desktop();
+    let wanted = player.state().settings();
+    player.throw_exact();
+    assert_eq!(player.flying().flight.thrown(), wanted);
+    player.land();
+    let first = *player.landed().flown.last();
+    player.app.click("throw-again").expect("the card offers it");
+    assert_eq!(player.flying().flight.thrown(), wanted);
+    player.land();
+    assert_eq!(*player.landed().flown.last(), first, "the same throw is the same flight");
+}
+
 #[test]
 fn escape_the_right_button_and_the_cancel_field_call_a_throw_off() {
     let mut player = Player::desktop();
@@ -228,7 +262,7 @@ fn space_charges_with_the_last_aim_and_the_arrow_keys_move_it() {
     player.key_up(Key::Space);
 
     let thrown = player.flying().flight.thrown();
-    let charge = Charge::for_speed(thrown.speed);
+    let charge = player.session().gauge().charge(thrown.speed);
     assert!((charge.fraction() - 0.55).abs() < 0.1, "about 0.65 s of hold: {} m/s", thrown.speed);
     let bound = release_error::bound(release_error::DIRECTION, charge.fraction());
     assert!((thrown.angles.heading.degrees() - aimed.heading.degrees()).abs() <= bound, "the aim of the keys");
@@ -257,11 +291,12 @@ fn the_exact_values_throw_exactly_and_hold_the_last_throw() {
 
     player.app.click("throw-exact").expect("the throw panel has the switch");
     assert_eq!(player.state().mode, ThrowMode::Exact);
-    for control in ["throw-speed", "throw-angle", "throw-direction", "throw-tilt", "throw-bank", "throw"] {
+    for control in ["throw-speed", "throw-speed-number", "throw-angle", "throw-angle-number", "throw"] {
         assert!(player.app.is_visible(control), "{control}");
     }
     assert_eq!(player.state().settings(), by_hand, "the fields hold the throw made by hand");
-    assert!(player.app.shows_text(&Unit::MetresPerSecond.format(by_hand.speed)));
+    // The field shows the number, and its unit beside it.
+    assert!(player.app.shows_text(&format!("{:.1}", by_hand.speed)));
 
     // One value changed with its slider, the rest as thrown.
     let slider = player.app.control("throw-angle").expect("it shows").rect;

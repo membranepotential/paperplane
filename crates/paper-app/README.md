@@ -39,7 +39,7 @@ The core holds the whole program and knows no window and no clock. Each frame it
 | `ui::theme` | Every colour, size and spacing of D18, the B612 fonts, and `apply`, which sets them on egui once. |
 | `ui::pen` | The pens every line is drawn with, on drawings and in the 3D view: ink, pencil, valley, mountain, problem, marker. |
 | `ui::widgets` | The shared widgets; the table at the top of the module lists them. |
-| `ui::layout` | Where everything goes: the wide layout with side panels, and the narrow one (below 720 points) with the sheet. |
+| `ui::layout` | Where everything goes: the wide layout with side panels, and the narrow one (a window below 720 points of width or below 480 of height) with the sheet. |
 | `ui::registry` | The test name and rectangle of every control drawn in a frame, and the paper surfaces of the frame. |
 | `ui::dump` | Every piece of text a frame draws, for tests. |
 | `ui::text` | Text the shell shows and text that more than one screen needs; each screen keeps its own in its `text.rs`. |
@@ -91,7 +91,7 @@ The shell stores `GalleryState`, `FoldState`, `ThrowState` and `ThrowStage` and 
 | `frame.view.rect` | The free part of the view in points. |
 | `frame.view.projection` | The camera of the picture now on screen, with `to_screen(point)` (world to window) and `ray(pos)` (window to a line of sight in the world; `Ray::hit_plane` meets it with a plane such as the sheet on the floor). Also as `frame.view.to_screen` and `frame.view.ray`. |
 | `frame.dt` | Seconds since the last frame, at most `screen::MAX_DT` (0.1 s). See [Time](#time-and-drawing-again). |
-| `view`, `plane` (fold) | Which of the two steps is open, and the plane. The fold screen changes the plane only with `Plane::set_program`; the packet, the flat panels and the shaped plane follow by themselves. |
+| `view`, `plane` (fold) | Which of the two steps is open, and the plane. The fold screen changes the plane only with `Plane::set_program`; the packet, the flat panels and the shaped plane follow by themselves. A change of the shape alone (every frame of a dragged slider) keeps the folded packets and shapes the plane anew; another sheet or other steps fold everything anew. |
 | `stage`, `state` (throw) | The plane as a `FlightReady` inside the stage, so the throw screen never sees a plane that does not fold; and what the screen keeps between visits. |
 | `frame.area`, `frame.pictures`, `current` (gallery) | Everything below the top bar; the pictures of the planes (see [Pictures](#pictures)); and the gallery entry the plane being built still is, if any. |
 
@@ -167,7 +167,7 @@ The Fold step takes place at the workbench behind the throw line (`Setting::Work
 
 The window draws only when something changes: on input, or when the last frame asked for another. A screen asks by returning `animating: true`; the shell then draws the next frame at once. When the screen returns `false`, the window sleeps until the next input. Two tests prove it: `probe::tests::a_screen_animates_and_then_the_window_sleeps` for the core, and the browser test "an idle program stops drawing" for the window shell, which the headless runner does not go through.
 
-Before the window sleeps it draws its last frame once more. The renderer skips a frame without a word when the window's surface gives no picture to draw into (right after a resize, while the window is hidden, when the GPU is busy); the screen would then keep the old picture until the next input. The bound: one repeated frame each time the window goes to sleep after something from outside asked for a frame (a window event, a timer, the GPU connecting, a rendered picture). A repeated frame and the frames it asks for earn no further repeat, so a pointer move costs two frames, not one, and never more. Two skipped frames in a row still leave the old picture; closing that needs `Renderer::render_to_surface` to say whether it drew.
+Before the window sleeps it draws its last frame once more. The renderer skips a frame without a word when the window's surface gives no picture to draw into (right after a resize, while the window is hidden, when the GPU is busy); the screen would then keep the old picture until the next input. The bound: one repeated frame each time the window goes to sleep after something from outside asked for a frame (a window event, a timer, the GPU connecting, a rendered picture). A repeated frame and the frames it asks for earn no further repeat, so a pointer move costs two frames, not one, and never more. Two skipped frames in a row still leave the old picture; closing that needs `Renderer::render_to_surface` to say whether it drew. The rule is `Frames::after_frame`, which the window calls after every frame; `the_frame_causes_name_who_asked_and_the_window_sleeps_after_one_repeat` in `tests/shell.rs` runs the real program under it without a window.
 
 `frames::Frames` records who asked for each of the last 20 frames: the window event by winit's name (`CursorMoved`), `timer` (the time an earlier frame asked for has come), `next` (the frame before asked for the next one at once: a screen that animates, or egui), `picture` (a picture of the gallery was rendered), `connected` (the GPU), `repeat`, and the places in the program that asked egui for a frame, as file and line. `paperplane --frame-causes` prints one line per frame to stderr, such as `frame 412: CursorMoved`; in the browser the same lines are `window.paperplane.frameCauses`, and the browser tests print them when the program does not come to rest.
 
@@ -177,14 +177,22 @@ Because the window sleeps, the real time between two frames can be minutes. `fra
 
 #### Slow starts
 
-Two moments take long enough to notice. Measured on 2026-12-10 with a release build on a machine under load from other work (load average 17 to 30, GTX 1650); `cargo test -p paper-app --release --test shell -- --ignored start_times --nocapture` and the browser test "the time of the two slow starts is recorded" print them again.
+Two moments take long enough to notice. Measured on 2026-12-10 with a release build (GTX 1650; load average 8 from other work, and about half these times on the idle machine); `cargo test -p paper-app --release --test shell -- --ignored start_times --nocapture` and the browser test "the time of the two slow starts is recorded" print them again.
 
 | Start | Native | Browser | What the player sees |
 |---|---|---|---|
-| The gallery's first frame, which folds and shapes every plane | 17 to 37 ms for the first two frames | Firefox 64 to 196 ms, Chromium 120 to 590 ms, Chromium in software 310 to 860 ms. In Chromium 94 to 193 ms of it are the program's frame; the rest is the renderer's first draw. | In the browser the page's "Loading Paperplane…" stays until this frame is on screen. |
-| Entering the Throw step, which builds the plane's airframe (`paper_flight::Airframe::new`) | 30 ms for the blank sheet, 70 to 270 ms for the presets; the first frame after it 1 to 2 ms | 230 to 510 ms for the Classic dart | The frame of the click says "One moment: getting the plane ready to fly." (`widgets::busy_note`), and the next frame enters the step, so the message is on screen while the program is busy. |
+| The gallery's first frame, which folds and shapes every plane | 17 to 53 ms for the first two frames | Firefox 64 to 196 ms, Chromium 120 to 590 ms, Chromium in software 310 to 860 ms. In Chromium 94 to 193 ms of it are the program's frame; the rest is the renderer's first draw. | In the browser the page's "Loading Paperplane…" stays until this frame is on screen. |
+| Working a plane out for flight: the flight model with the handling values (`flight::Airframe::new`), then the stiffness (`Airframe::stiffen`) | The model 5 to 18 ms, the stiffness 29 to 254 ms (the blank sheet the least, the Classic dart the most) | 210 to 380 ms for the frame that does both for the Classic dart, on the four graphics card profiles in two runs | Nothing, if the player looked at the plane first: see below. Otherwise the frame of the click says "One moment: getting the plane ready to fly." (`widgets::busy_note`), the next frame enters the step with the model, and the frame after it works out the stiffness with the hall already on screen. |
+| Entering the Throw step for a plane that is worked out | 0.3 to 3.5 ms for the frame of the click, 1 to 3 ms for the first frame of the step | 5 to 24 ms for the longest frame while the step opens (230 to 510 ms before the plane was worked out ahead) | The step opens in the frame of the click. |
 
-The wait for the Throw step is not spread over frames: it is one call into `paper-flight`, which the shell cannot split, and the browser build has no second thread. Making it short is work for the flight model.
+Each of the two pieces is one call into `paper-flight`, which the shell cannot split, and the browser build has no second thread. So the shell does the work when nobody waits for it:
+
+- `flight::Airframes` (in `ThrowState`) keeps the airframe of every plane worked out so far, 16 at most; the one used longest ago goes. A plane is its shaped geometry: a plane the player changes and changes back, or opens again from the gallery, is found there and not worked out again. `flight::builds()` counts the two pieces of work per thread, and the tests count with it.
+- `Core::get_ready_to_fly` runs after every frame. When the player has rested for `REST_BEFORE_WORK` (0.3 s), it works out one piece for the plane that the open screen offers to throw (`App::next_to_fly`): the plane of the gallery's open page, the plane in the Shape step, and a gallery plane in the Fold step that nobody has changed. The next frame does the next piece. While a plane waits, the frame asks for a frame at the end of the rest, so the work happens in a window that would otherwise sleep.
+- Rest is: no key, no button, no wheel, no finger on the screen, and nothing that moves by itself. While a button or a finger is down, as during the drag of a slider in the Shape step, the shell does not even ask whether the plane is ready. A pointer that only moves is rest. A plane the player is folding by hand is not worked out between two folds.
+- `Core::open_step` says "One moment" only for a plane whose flight model is missing.
+
+What remains is the frame that does the work: for up to a quarter of a second (half a second in the browser) the program does not answer, once per plane, 0.3 s after the player's last action. A player who acts in that moment sees their input late. A player who clicks "Throw it" within 0.3 s of opening a plane's page waits as before. Both need `paper-flight` to work the stiffness out in pieces or faster.
 
 #### Moving between screens
 
@@ -196,7 +204,7 @@ The wait for the Throw step is not spread over frames: it is one call into `pape
 | enters Throw | `ThrowStage::enter(plane, &mut state)` builds a new stage. Throw is offered only for a plane that folds and shapes. |
 | leaves Throw | The stage is dropped, so a flight in progress ends. What should survive belongs in `ThrowState`. |
 | opens the gallery | Nothing is lost; leaving it through the step control returns to the plane as it was. |
-| chooses a plane in the gallery | The fold program is replaced, `FoldState::plane_replaced` is called, and the step of the `Destination` opens: Fold after `FoldState::start_at_the_sheet`, or Throw. `ThrowState` stays. |
+| chooses a plane in the gallery | If the plane in work has changes of the player's own (`Source::changed`), the shell asks first with `widgets::confirm_dialog` (test names `replace-plane-confirm`, `replace-plane-cancel`), before the gallery reads the keys; "Keep mine" changes nothing. Otherwise, and after "Replace": the fold program is replaced, `FoldState::plane_replaced` is called, and the step of the `Destination` opens: Fold after `FoldState::start_at_the_sheet`, or Throw. `ThrowState` stays. |
 
 #### Pictures
 
@@ -312,7 +320,7 @@ Options:
 | `--step` | `--step throw` | A plane that cannot be thrown opens in the Shape step instead. |
 | `--plane` | `--plane blank_sheet` | The names are the ids of the presets of `paper-fold`, and `blank_sheet`; `--planes` lists them. Hyphens work as well as underscores: `classic-dart` is `classic_dart`. The last of `--plane` and `--program` wins. |
 | `--program` | `--program crates/paper-fold/presets/classic_dart.ron` | The file format is described in the `paper-fold` README. |
-| `--size` | `--size 390x844` | In points, each side from 1 to 8192. Below 720 points wide the narrow layout opens. |
+| `--size` | `--size 390x844` | In points, each side from 1 to 8192. Below 720 points of width or 480 of height the narrow layout opens. |
 | `--scale` | `--scale 2` | 0.5 to 4. For screenshots; a window takes the screen's ratio. A screenshot may have at most 8192 pixels a side and 4096 by 4096 pixels in all (size times scale); a larger one is refused with a message. |
 | `--touch` | `--touch` | A window and a screenshot use the larger controls of D18 for fingers. Without it a window switches to them at the first touch; the browser also does when the main pointer is a finger. |
 
@@ -369,13 +377,15 @@ Two points of D18's wording, decided here for the shell (2026-12-09):
 - **On a phone undo and redo sit in the top bar**, between the steps and the menu, as the fold screen's two buttons. D18's "the top bar keeps only the three steps and a menu" therefore reads "the three steps, the screen's buttons and a menu".
 - **The step control drops its numbers when the cells get narrow.** It shows "1  Fold" while every cell has room for that label in bold, and "Fold" otherwise, as on a phone whose top bar also holds undo and redo. The order of the cells still shows the sequence.
 
-Opening the Throw step takes a moment, because the program then works out how the plane flies; the program says "One moment: getting the plane ready to fly." meanwhile.
+The program works out how a plane flies while the player looks at it, so the Throw step usually opens at once. A player who asks for it sooner reads "One moment: getting the plane ready to fly." for a moment.
 
 When the program draws without a graphics card (SwiftShader, llvmpipe, a fallback adapter), a line below the top bar says so and what to try; "Dismiss" hides it until the program starts again. The line has its own strip of the window: everything else begins below it, so nothing covers it or its button.
 
-While the menu or the About panel is open, keys and the pointer belong to it alone; the screen behind it gets neither.
+While the menu, the About panel or a question of the shell is open, keys and the pointer belong to it alone; the screen behind it gets neither.
 
-On a phone the side panels become one sheet at the bottom. Its grip takes a finger on 44 points of height, more than it shows: the target reaches out of the sheet over the edge it is pulled by. Tap the grip or a tab to open it; tap the open tab or drag the grip down to close it. On a phone held sideways the sheet hangs from the top bar at the right, beside the view: drag its grip down to open it and up to close it.
+"Choose a plane" in the menu shows every plane, also after the player left the gallery from the page of one plane; the card of that plane is marked. Choosing a plane in the gallery replaces the plane in work. If the player has changed that plane, the program asks first: "Replace the plane you changed? Its folds will be lost." Enter or "Replace" replaces it; Escape, "Keep mine" or a click beside the question keeps it.
+
+On a phone the side panels become one sheet at the bottom. Its grip takes a finger on 44 points of height, more than it shows: the target reaches out of the sheet over the edge it is pulled by. Tap the grip or a tab to open it; tap the open tab or drag the grip down to close it. A phone held sideways, and every window lower than 480 points, has the same sheet as one column: it hangs from the top bar at the right, beside the view; drag its grip down to open it and up to close it. The view there is the whole width less that column (524 of 844 points on a phone of 844 by 390), and it keeps its place when the sheet opens. In the sheet a panel has no title of its own, because the tab names it.
 
 ### Test names
 
@@ -391,13 +401,17 @@ Every control registers a stable name and its rectangle each frame. The headless
 | `plane-<name>` | A plane's card in the gallery, such as `plane-classic_dart`; it opens the plane's page. |
 | `gallery-back`, `gallery-fold`, `gallery-throw` | The page of a plane: back to the grid, "Fold it step by step", "Throw it". |
 | `gallery-view`, `gallery-view-<look>` | The large picture the player turns, and the fixed views below it: `above`, `side`, `front`, `behind`, `flat`. They are small pictures where the left column has room for them, and a row of names otherwise. |
-| `<name>-number` | The field for the exact number of a `widgets::number_slider` called `<name>`. |
+| `<name>-number`, `<name>-band`, `<name>-mark-<n>` | Of a `widgets::number_slider` called `<name>`: the field for the exact number, the yellow band of its `Scale`, and its named marks, counted from 1. The throw screen's are `throw-speed`, `throw-angle`, `throw-direction`, `throw-tilt` and `throw-bank`; `throw-speed-band` are the speeds the plane glides at and `throw-speed-mark-1` the speed above which it rears up or loops. |
 | `<name>-dismiss` | The button of a `widgets::notice` called `<name>`. |
 | `gallery-step-previous`, `gallery-step-next` | The walk through the fold steps on a plane's page. |
 | `view` | The 3D view. Not there in the gallery. |
 | `sheet-grip`, `sheet-body`, `tab-<name>` | The sheet of the narrow layout: grip, open body, tabs (`tab-steps`, `tab-pattern`, `tab-balance`, `tab-throw`, `tab-flight`). |
 | `undo`, `redo` | The fold screen's buttons in the top bar. |
 | `fold-previous`, `fold-next`, `fold-step-<n>` | The walk through the steps; `fold-step-0` is the unfolded sheet. |
+| `fold-turn-over` | "Turn over" in the Fold step's tool row: the paper is seen from its other side, to fold there. |
+| `fold-flaps`, `flap-choice-<n>` | Where several flaps lie on each other: the button that opens the choice of which flaps the fold moves, and the choices, counted from 0. In the Shape step the buttons are `fold-flaps-<n>`, one per fold. |
+| `fold-measure`, `measure-<n>`, `measure-<n>-number` | The card with the distances of a fold line along an edge: the card, the slider of its first (`0`) and second (`1`) point, and the field for the exact number. A view less than twice as high as the card shows the fields alone. |
+| `fold-refusal` | The card on the view that says why a fold line is refused. |
 | `tool-<name>`, `direction-valley`, `direction-mountain` | The fold tools. |
 | `hinge-<step>` | The slider that opens the fold of a step (counted from 0). |
 | `throw-speed`, `throw-angle`, `throw-tilt`, `throw`, `replay` | The throw screen. |
@@ -420,8 +434,10 @@ Every control registers a stable name and its rectangle each frame. The headless
 | `sheetOpen` | Whether the sheet of the narrow layout is open. |
 | `frameTimes` | Each of those draw times in milliseconds, oldest first; the last entry belongs to frame number `frames`. A frame that did work once stands out here. |
 | `frames` | How many frames the program has drawn. |
+| `wakeAfter` | Milliseconds after the last frame at which the program draws again by itself: `0` for at once, `null` if it sleeps until the next input. The browser tests' `settle` waits while a frame is due within 400 ms, so a test sees the program after it has worked a plane out for flight. |
 | `frameCauses` | Who asked for each of the last 20 frames, oldest first, one text per frame, such as `"412: CursorMoved"` and `"413: repeat"`. See [Time](#time-and-drawing-again). |
 | `camera` | `{ eye: [x, y, z], target: [x, y, z] }` of the last frame that showed a step, in metres. |
+| `throw` | What the throw screen is doing (`ThrowStage::told`): `{ phase, flight, series }`. `phase` is `"aiming"`, `"charging"`, `"flying"`, `"landed"`, `"replay"`, `"series"` or `"series-done"`. `flight` is the flight the result card or the replay is about, as the card tells it: `{ distance, seconds, sentence, speed }`, with the speed really thrown; `null` otherwise. `series` is how many throws of "Throw it 20 times" have landed. The whole entry is `null` outside the Throw step. |
 | `controls` | Test name to `{ x, y, width, height, enabled }` in CSS pixels. |
 | `marks` | The dots of the 3D view as `{ x, y, kind }` in CSS pixels, `kind` being `"landmark"` or `"snap-target"`: the points a fold can start from or snap to. They have no names; a test picks them by their place. |
 | `rect(name)` | One entry of `controls`, or `null`. |
@@ -438,11 +454,11 @@ PAPERPLANE_UPDATE_SNAPSHOTS=1 cargo test -p paper-app      # rewrite every refer
 
 | Kind | Covers |
 |---|---|
-| Unit tests | Layout: the switch at 720 points, panels never cover the view, the sheet upright and on a phone held sideways, safe areas, touch sizes, the 44 points of the sheet's grip, the strip of a notice, room for a screen's buttons in the top bar. Frames: the record of who asked, and the one repeat before sleep. Which window events ask for no frame. Theme: colour contrast of 4.5:1, the 4-point grid. Pens and dashes. The plane and its source. The camera. The command line, with sizes and arguments that once made the program panic. The pictures store. |
+| Unit tests | Layout: the switch at 720 points of width and 480 of height, panels never cover the view, the sheet upright and on a phone held sideways, safe areas, touch sizes, the 44 points of the sheet's grip, the strip of a notice, room for a screen's buttons in the top bar. Frames: the record of who asked, and the one repeat before sleep. Which window events ask for no frame. Theme: colour contrast of 4.5:1, the 4-point grid. Pens and dashes. The plane and its source. The camera. The command line, with sizes and arguments that once made the program panic. The pictures store. |
 | `core/tests.rs` | The core fed by hand: safe-area insets move the layout once; layout, view rectangle and projection agree with what the renderer draws; the keyboard does not zoom the interface; the time step is cut. |
 | `ui/widgets/tests.rs` | Each widget in a bare egui context: what it draws (text, font, colour, place) and what it answers to a click. |
 | `probe/tests.rs` | The screen contract, with the test-only screen `probe`: own geometry and camera, animation and sleep afterwards, one call per frame, the top-bar button on a desktop and on phones, requests, lines and dashes, the orbit camera following a subject, `OrbitAnew` dropping the player's turn, the pointer taken by the screen, no keys and no pointer for a screen behind the menu or the About panel, the warning clear of a screen's cards, dialog, floating widgets, the replay bar. |
-| `tests/shell.rs` | The gallery and the menu, the About panel, the warning for a software adapter (and none for a graphics card), the workbench in the Fold step and the hall in the others, a drag that turns the camera at once while buttons keep their click, steps, the name of a changed plane, an unreadable file, Throw closed for a broken plane, the walk through the steps, undo and redo in the top bar, layouts on resize, the sheet upright and sideways, controls outside notch and home bar, camera gestures, a cancelled touch, an idle window sleeps. |
+| `tests/shell.rs` | The gallery and the menu, the About panel, the warning for a software adapter (and none for a graphics card), the workbench in the Fold step and the hall in the others, a drag that turns the camera at once while buttons keep their click, steps, the name of a changed plane, an unreadable file, Throw closed for a broken plane, the walk through the steps, undo and redo in the top bar, layouts on resize, the sheet upright and sideways, controls outside notch and home bar, camera gestures, a cancelled touch, an idle window sleeps. A phone on its side (844 by 390, 667 by 375, 568 by 320): every control whole and at least 44 points in the gallery, on a plane's page and in every state of the Throw step, and what the shell draws around the Fold and Shape steps. A plane the player looked at opens the Throw step at once and is worked out once, counted with `flight::builds()`; nothing is worked out while the player is busy. The question before the gallery replaces a changed plane. The frame causes and the one repeat before the window sleeps. Two ignored tests print for a person: `start_times` (the slow starts) and `a_first_time_player_goes_through_the_program`, which goes through the whole program on a desktop, a phone upright and a phone on its side, prints every text, every fault of a control and every slow action, and with `PAPERPLANE_PASS_PICTURES=<folder>` writes a picture of each station. |
 | `tests/snapshots.rs` | The gallery and each step on a desktop (1280 by 800) and a phone (390 by 844 at 2 pixels per point), the open sheet upright and sideways, a phone with a notch, a plane that does not fold. |
 | A test of this README | The options section above equals `paperplane --help`. |
 

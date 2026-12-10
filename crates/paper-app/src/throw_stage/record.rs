@@ -6,7 +6,7 @@
 use egui::{Align2, FontId, Pos2, Rect, Stroke, Ui};
 use paper_geom::DVec3;
 
-use super::flight::{Airframe, Path};
+use super::flight::Path;
 use super::text;
 use crate::plane::FlightReady;
 use crate::screen::MarkKind;
@@ -21,35 +21,22 @@ pub const EARLIER_THROWS: usize = 32;
 /// The most points one line of the record has.
 pub const LINE_POINTS: usize = 160;
 
-/// What the screen keeps of one plane: the throws that the record shows,
-/// and the plane as a flight needs it. Both survive leaving the Throw step
-/// and coming back with the same plane.
+/// The throws that the record shows: those of one plane. They survive
+/// leaving the Throw step and coming back with the same plane.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Log {
     /// The plane the throws belong to.
     plane: Option<FlightReady>,
     /// Oldest first.
     throws: Vec<Path>,
-    /// Worked out when the plane was first opened, so that coming back
-    /// costs nothing.
-    airframe: Option<Airframe>,
 }
 
 impl Log {
     /// The log for throws of `plane`: empty unless it already is that plane's.
     pub fn open_for(&mut self, plane: &FlightReady) {
         if self.plane.as_ref() != Some(plane) {
-            *self = Log { plane: Some(plane.clone()), throws: Vec::new(), airframe: None };
+            *self = Log { plane: Some(plane.clone()), throws: Vec::new() };
         }
-    }
-
-    /// The plane of this log as a flight needs it, if it was kept.
-    pub fn airframe(&self) -> Option<&Airframe> {
-        self.airframe.as_ref()
-    }
-
-    pub fn keep(&mut self, airframe: Airframe) {
-        self.airframe = Some(airframe);
     }
 
     pub fn add(&mut self, path: Path) {

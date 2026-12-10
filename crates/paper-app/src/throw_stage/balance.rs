@@ -108,7 +108,8 @@ pub fn show(ui: &mut Ui, balance: &Balance) {
         text::TRIM_ANGLE,
         &or_none(trim.map(|trim| Unit::Degrees.format(trim.angle_of_attack.degrees()))),
     );
-    widgets::number_readout(ui, text::GLIDE, &or_none(glide.map(|glide| text::glide(glide.speed, glide.descent))));
+    let steady = or_none(glide.map(|glide| text::glide(glide.speed, glide.descent)));
+    widgets::number_readout(ui, text::steady_flight(verdict), &steady);
 }
 
 /// A name on the drawing at `at`, moved sideways until all of it is on the

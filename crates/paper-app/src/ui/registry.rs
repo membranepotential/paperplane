@@ -47,7 +47,26 @@ impl std::fmt::Display for TestId {
 pub struct Control {
     /// The visible part: clipped to its panel and the window.
     pub rect: Rect,
+    /// The whole control, as large as it was laid out. Larger than `rect`
+    /// where a panel or the window cuts the control.
+    pub whole: Rect,
     pub enabled: bool,
+    /// Whether the player presses or drags it. Not so for a place that only
+    /// has a name, such as a card, a drawing or the open sheet.
+    pub pressed: bool,
+}
+
+impl Control {
+    /// Whether a panel or the window cuts the control, by more than the
+    /// half point by which a layout is rounded to whole pixels.
+    pub fn is_cut(&self) -> bool {
+        let (rect, whole) = (self.rect, self.whole);
+        let beyond = |shown: f32, laid_out: f32| (shown - laid_out).abs() > 0.5;
+        beyond(rect.left(), whole.left())
+            || beyond(rect.right(), whole.right())
+            || beyond(rect.top(), whole.top())
+            || beyond(rect.bottom(), whole.bottom())
+    }
 }
 
 /// The controls of one frame, in the order they were drawn.
@@ -116,17 +135,17 @@ pub fn take(ctx: &egui::Context) -> Registry {
 pub fn record(ui: &egui::Ui, id: TestId, response: &Response, enabled: bool) {
     let rect = response.rect.intersect(ui.clip_rect()).intersect(ui.ctx().viewport_rect());
     if rect.is_positive() && ui.is_visible() {
-        let control = Control { rect, enabled };
+        let control = Control { rect, whole: response.rect, enabled, pressed: response.sense.interactive() };
         ui.ctx().data_mut(|data| data.get_temp_mut_or_default::<Registry>(storage()).insert(id, control));
     }
 }
 
 /// Records a surface that is not a control, such as the open sheet, so
 /// tests can ask whether it shows.
-pub fn record_rect(ui: &egui::Ui, id: TestId, rect: Rect) {
-    let rect = rect.intersect(ui.ctx().viewport_rect());
+pub fn record_rect(ui: &egui::Ui, id: TestId, whole: Rect) {
+    let rect = whole.intersect(ui.ctx().viewport_rect());
     if rect.is_positive() {
-        let control = Control { rect, enabled: true };
+        let control = Control { rect, whole, enabled: true, pressed: false };
         ui.ctx().data_mut(|data| data.get_temp_mut_or_default::<Registry>(storage()).insert(id, control));
     }
 }
@@ -156,8 +175,9 @@ mod tests {
     #[test]
     fn the_last_drawn_control_of_a_name_wins() {
         let mut registry = Registry::default();
-        let first = Control { rect: Rect::from_min_max([0.0, 0.0].into(), [1.0, 1.0].into()), enabled: true };
-        let second = Control { rect: Rect::from_min_max([5.0, 5.0].into(), [6.0, 6.0].into()), enabled: false };
+        let control = |rect: Rect, enabled: bool| Control { rect, whole: rect, enabled, pressed: true };
+        let first = control(Rect::from_min_max([0.0, 0.0].into(), [1.0, 1.0].into()), true);
+        let second = control(Rect::from_min_max([5.0, 5.0].into(), [6.0, 6.0].into()), false);
         registry.insert(TestId::new("a"), first);
         registry.insert(TestId::indexed("b", 2), first);
         registry.insert(TestId::new("a"), second);

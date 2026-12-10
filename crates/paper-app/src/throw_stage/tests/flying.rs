@@ -1,12 +1,13 @@
 //! What happens to a flight: flying, landing, the replay and twenty throws.
 
 use egui::Key;
-use paper_flight::PHYSICS_DT;
+use paper_flight::{PHYSICS_DT, Tip};
 use paper_geom::Angle;
 
 use super::{FRAME, Player};
 use crate::state::Step;
 use crate::throw_stage::flight::{FAST_STEPS_PER_FRAME, Pace, REAL_FROM, RELEASE_PACE, STEPS_PER_FRAME};
+use crate::throw_stage::panels::step_to_change_in;
 use crate::throw_stage::settings::ThrowMode;
 use crate::throw_stage::{MOST_SERIES_STEPS, Phase, SERIES_THROWS, series_budget, text};
 use crate::ui::widgets::Unit;
@@ -148,7 +149,7 @@ fn a_click_right_after_the_release_does_not_skip() {
 }
 
 #[test]
-fn the_result_card_throws_again_at_once_and_leads_to_the_fold_step() {
+fn the_result_card_throws_again_at_once_and_leads_to_the_step_of_its_tip() {
     let mut player = Player::desktop();
     player.throw_exact();
     player.land();
@@ -167,8 +168,22 @@ fn the_result_card_throws_again_at_once_and_leads_to_the_fold_step() {
     player.land();
     assert_eq!(player.state().log.throws().len(), 2, "the record keeps both flights");
 
+    // The card's tip says what to change, and "Change the plane" opens
+    // the step where that is done: a bend in Shape, anything else in Fold.
+    let tip = player.landed().flown.report().tip;
     player.app.click("change-plane").expect("the card offers it");
-    assert_eq!(player.app.step(), Some(Step::Fold), "changing the plane leads to the Fold step");
+    assert_eq!(player.app.step(), Some(step_to_change_in(tip.as_ref(), false)), "the tip was {tip:?}");
+}
+
+/// The rule of "Change the plane": a bend is made in the Shape step and
+/// everything else in the Fold step. A flat sheet has nothing to bend yet.
+#[test]
+fn change_the_plane_opens_the_step_in_which_the_tip_is_followed() {
+    assert_eq!(step_to_change_in(Some(&Tip::BendTrailingEdgeUp), false), Step::Shape);
+    assert_eq!(step_to_change_in(Some(&Tip::BendTrailingEdgeUp), true), Step::Fold, "a sheet is folded first");
+    assert_eq!(step_to_change_in(Some(&Tip::MoveWeightForward), false), Step::Fold);
+    assert_eq!(step_to_change_in(Some(&Tip::ThrowFlatter), false), Step::Fold);
+    assert_eq!(step_to_change_in(None, false), Step::Fold);
 }
 
 /// By aim and hold, "Throw again" repeats the aim and the strength, and the
@@ -341,4 +356,28 @@ fn a_series_computes_more_per_frame_while_the_frames_come_quickly() {
     };
     assert_eq!(steps_after(true), FAST_STEPS_PER_FRAME);
     assert!(steps_after(false) > 3 * FAST_STEPS_PER_FRAME);
+}
+
+/// What a test from outside reads of the stage: the phase, and after a
+/// landing what the card says.
+#[test]
+fn the_stage_tells_its_phase_and_the_landed_flight_as_the_card_does() {
+    let mut player = Player::desktop();
+    let told = |player: &Player| match player.app.core().app().stage() {
+        crate::state::Stage::Throw(stage) => stage.told().expect("the dart flies"),
+        other => panic!("the Throw step is open, not {other:?}"),
+    };
+    assert_eq!((told(&player).phase, told(&player).flight), ("aiming", None));
+    player.throw_exact();
+    assert_eq!(told(&player).phase, "flying");
+    player.land();
+    let landed = told(&player);
+    let flight = landed.flight.expect("a flight landed");
+    assert_eq!(landed.phase, "landed");
+    assert!(player.app.shows_text(&flight.sentence), "the card's sentence: {}", flight.sentence);
+    assert!(player.tells(&crate::ui::widgets::Unit::Metres.format(flight.distance)), "the card's distance");
+    assert_eq!(flight.speed, player.landed().flown.thrown.speed);
+    player.app.click("throw-series").expect("the tool row offers twenty throws");
+    player.until_done(60.0);
+    assert_eq!((told(&player).phase, told(&player).series), ("series-done", Some(SERIES_THROWS)));
 }

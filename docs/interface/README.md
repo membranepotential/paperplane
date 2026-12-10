@@ -38,6 +38,8 @@ Going back is always possible and loses nothing. The fold program is the only st
 
 The program starts with a gallery: every preset plane as a rendered picture with its name, its kind, the number of folds, its mass and one line of description, grouped as darts and gliders, plus a blank sheet. The menu in the top bar opens the same gallery.
 
+Choosing a plane there replaces the plane in work. A gallery plane as it came can be had again, so that needs no question. A plane the player has changed cannot, so the program asks first: "Replace the plane you changed? Its folds will be lost.", with "Replace" and "Keep mine".
+
 Choosing a plane opens its page (changed 2026-12-10; before, a card opened the Fold step at once). The page is how a person checks a preset by eye and decides what to do with it:
 
 - a large picture of the plane that turns with a drag and zooms with the wheel or a pinch, and five fixed views: from above, from the side, from the front, from behind, and the flat packet;
@@ -89,6 +91,8 @@ Throw
 ```
 
 On a phone in portrait the 3D view fills the screen. The top bar keeps the three steps, the screen's own buttons (undo and redo on the fold screen) and a menu. When the cells of the step control get too narrow for "1  Fold", they show "Fold"; the order of the cells still shows the sequence. The tool row sits at the bottom, above it one line of hint text. The side panels become one sheet that the player pulls up from the bottom, with tabs: Steps, Pattern, Balance on the fold screen; Throw, Flight on the throw screen. The layout switches at a window width of 720 points.
+
+A window lower than 480 points gets the same sheet whatever its width: a phone held sideways (844 by 390 points) has no room for two side panels and a view between them. There the sheet is one column that hangs from the top bar at the right, 42 % of the width and at most 320 points; the view takes the rest of the width (524 of 844 points) and keeps its place when the column opens. Every control stays inside the window and is at least 44 points on a touch screen, down to 568 by 320 points. In the sheet a panel has no title of its own, because the tab names it.
 
 Text is left-aligned. Numbers in tables are right-aligned.
 
@@ -191,15 +195,18 @@ On a phone the tool row with a line waiting holds only what the line needs ("Fol
 There are two ways to throw. Both produce the same throw settings (`ThrowParams`), and the player switches between them with one toggle in the throw panel.
 
 - **Aim and hold** (the default, set by the owner on 2026-12-09; it works like the cue in a billiards game). The pointer in the 3D view aims: up and down set the angle above the horizon, left and right the direction across the hall. Pressing starts the throw and holding charges it: a gauge beside the pointer fills from a gentle toss to a hard throw in about 1.2 s and stays full. Letting go throws. The drawn arc and the plane in the hand follow the aim and the charge the whole time, so the player sees the throw before it happens.
-  - The gauge has three marks with plain names (toss, firm throw, hard throw) and shows the speed in m/s.
-  - A harder throw is less exact, as with a real arm: the release gets a small random error in direction and bank that grows with the strength. The result card states the values that were really thrown.
+  - The gauge has three marks with plain names (toss, firm throw, hard throw) and shows the speed in m/s. Its low end follows the plane: 3 m/s for most planes, and the slowest speed the plane glides at if that is lower, down to 2 m/s, below which no hand throws.
+  - No hand throws without an error, and a harder throw is less exact: the release gets a small random error in direction and bank that grows with the strength. The direction is off by up to 0.5° for the gentlest toss and up to 4° for a hard throw, the bank by up to 1° and up to 6°. The bank is never less than a quarter of that bound (0.25° for the gentlest toss): a plane whose error grows then shows it from the release on, where a throw with exactly level wings would fly straight for seconds until the rounding of the arithmetic tipped it over. The nose stays along the path sideways; an error there would need a sixth exact value. The error comes from a seeded generator (the count of throws, the aim and the charge), so the same actions give the same throw and "Throw again" gives the same aim and strength with another error. The result card states the values that were really thrown.
   - Cancel: Escape, the right mouse button, or dragging onto the "Cancel" field that appears while charging.
-  - Touch: put a finger on the view, drag to aim, lift to throw. The gauge sits above the finger.
+  - Touch: put a finger on the view, drag to aim, hold to charge, lift to throw. The gauge sits above the finger. The hint line says all three: "Drag to aim, hold to charge, lift to throw."
   - Keyboard: hold Space to charge with the last aim, release to throw. Arrow keys move the aim.
-- **Exact.** Sliders with number fields for speed, angle above the horizon, tilt of the nose against the flight direction, and bank; one filled button "Throw". This is the mode for experiments: change one value, throw again, compare. After a throw by aim and hold the fields show the values of that throw, so a good throw can be repeated or changed by a small amount.
+- **Exact.** Sliders with number fields for speed, angle above the horizon, direction, tilt of the nose against the flight direction, and bank; one filled button "Throw". This is the mode for experiments: change one value, throw again, compare. After a throw by aim and hold the fields show the values of that throw, so a good throw can be repeated or changed by a small amount.
+  - Exact means exact: the throw has the values of the fields and no error, and the same values give the same flight. With the bank at 0° a plane whose error grows therefore flies straight longer than it would from a hand.
+  - A number typed into a field is taken when the player presses Enter or leaves the field. A number beyond the slider's range becomes the end of the range; text that is no number, and an emptied field, leave the value as it was. While a field has the focus, Space belongs to it and throws nothing.
+  - The panel is ordered by what a player looks at after a throw: speed and angle, then the balance drawing, then direction, tilt and bank, which are set less often. A window 800 points high shows the first three without scrolling.
 - In both modes a drawn arc previews the first metres of the path without air forces.
 - **Flying.** The camera follows the plane from the lit side; the release is shown slowed down (0.3 times for 0.12 s) and eases to real time, because a throw is over quickly. The landed plane comes to rest on the floor. The flight panel shows distance, time, speed and angle of attack; the angle of attack has a small gauge with the stall angle marked.
-- **Landed.** A result card shows distance and time in large type, one sentence that names what happened, and one tip. Buttons: "Throw again" (same settings, immediately), "Slow-motion replay", "Change the plane". After a landing a drag in the view turns it; a still press, Space or "Throw again" starts the next throw.
+- **Landed.** A result card shows distance and time in large type, one sentence that names what happened, and one tip. Buttons: "Throw again" (same settings, immediately), "Slow-motion replay", "Change the plane". "Change the plane" opens the step in which the tip can be followed: the Shape step after "Bend the trailing edge up a little.", the Fold step otherwise. After a landing a drag in the view turns it; a still press, Space or "Throw again" starts the next throw.
 - **What happened.** `paper-flight` names each flight and gives one tip ([D20](../flight/README.md#d20-a-flight-report-from-the-trajectory-and-the-model)); the screen only puts both into words. The tip comes from the plane's own values (balance, the speeds it takes, whether a sideslip grows) and from the throw, so the same class can carry different tips. The classes and the sentences they start from (changed 2026-12-10: the table follows the classes of the flight report):
 
 | Class | Shown as | Tips it can carry |
@@ -217,7 +224,11 @@ There are two ways to throw. Both produce the same throw settings (`ThrowParams`
 | Hit the ceiling | "Hit the ceiling." | "Throw it flatter." |
 | Folded up | "The paper folded up in the air." | "Throw it slower." |
 
-- **The speeds a plane takes.** Where the player sets the strength (the charge gauge, the exact slider), a band marks the speeds this plane takes and a mark shows where it starts to loop, both computed from the plane.
+- **The speeds a plane takes.** Where the player sets the strength (the charge gauge, the exact slider), a band marks the speeds this plane takes and a mark shows where it starts to rear up or loop, both computed from the plane. One line below says the same in numbers, and a second line says what becomes of a small error of the release: it dies down, or it grows. Below the balance drawing the steady flight the plane settles into is named by what the verdict calls it: "Glides at 7.2 m/s, 19° down" for a balanced plane, "Dives at 9.8 m/s, 34° down" for a nose-heavy one, whose steady flight is steeper than 30°.
+
+- **A flat sheet.** A sheet that nobody folded can be thrown, and it tumbles down as a real one does; that is what folding is for. Where the flight report advises a change of the plane's form, the card says instead: "A flat sheet has no heavy nose. Fold it into a plane first."
+
+- **Looking around.** A drag, the wheel or two fingers on the view take it over from the screen's camera, starting from the picture on screen; "Follow the plane" in the tool row gives it back.
 
 - **Throw it 20 times.** A second button repeats the throw with small random changes in speed and angles and draws all paths in the flight record. The result is a range, for example "18 to 23 m". A plane that flies well only with a perfect throw shows a wide range.
 - **Replay.** A time slider, play and pause, and a switch for force arrows.

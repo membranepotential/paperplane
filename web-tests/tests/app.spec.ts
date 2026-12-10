@@ -177,7 +177,8 @@ test("the canvas fills the window and stays sharp after a resize", async ({ page
       )
       .toEqual({ fills: true, sharp: true });
     const layout = (await state(page)).layout;
-    expect(layout).toBe(size.width < 720 ? "narrow" : "wide");
+    // Narrow below 720 CSS pixels of width, and in every window lower than 480.
+    expect(layout).toBe(size.width < 720 || size.height < 480 ? "narrow" : "wide");
   }
   expect(problems).toEqual([]);
 });

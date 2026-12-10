@@ -25,6 +25,7 @@
 
 use std::collections::VecDeque;
 use std::fmt;
+use std::time::Duration;
 
 /// Who asked the window for a frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,6 +82,15 @@ impl fmt::Display for Cause {
     }
 }
 
+/// What the window does after a frame. See [`Frames::after_frame`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Then {
+    /// Draw the next frame now.
+    pub draw_now: bool,
+    /// If no event comes first, a frame is due after this time.
+    pub wake_after: Option<Duration>,
+}
+
 /// The record of the window's frames. See the module documentation.
 #[derive(Debug, Default)]
 pub struct Frames {
@@ -120,10 +130,32 @@ impl Frames {
         self.drawn.push_back((self.count, causes));
     }
 
+    /// The window's rule after each frame. The frame asked for the next
+    /// one after `after` (zero: at once; `Duration::MAX`: never), and
+    /// `pictured` says that a picture of the gallery was rendered after it,
+    /// which the next frame shows.
+    ///
+    /// Either of the two draws the next frame now. Otherwise the window
+    /// sleeps until `after` has passed, and before that it draws the last
+    /// frame once more if a repeat is earned (see the module documentation).
+    pub fn after_frame(&mut self, after: Duration, pictured: bool) -> Then {
+        if after.is_zero() || pictured {
+            if after.is_zero() {
+                self.ask(Cause::Next);
+            }
+            if pictured {
+                self.ask(Cause::Picture);
+            }
+            Then { draw_now: true, wake_after: None }
+        } else {
+            Then { draw_now: self.repeat_before_sleep(), wake_after: (after != Duration::MAX).then_some(after) }
+        }
+    }
+
     /// The window is about to sleep: nobody has asked for a frame at once.
     /// True if it draws the last frame once more first; the repeat is then
     /// asked for. See the module documentation for the bound.
-    pub fn repeat_before_sleep(&mut self) -> bool {
+    fn repeat_before_sleep(&mut self) -> bool {
         let repeat = std::mem::take(&mut self.repeat_earned);
         if repeat {
             add(&mut self.asking, Cause::Repeat);
@@ -169,15 +201,29 @@ fn line(number: u64, causes: &[Cause]) -> String {
 mod tests {
     use super::*;
 
-    /// Runs the window's rule after a frame: `at_once` says that the frame
-    /// asked for the next one. Returns whether another frame follows.
+    /// Draws a frame and runs the window's rule after it: `at_once` says
+    /// that the frame asked for the next one. Returns whether another
+    /// frame follows.
     fn after_frame(frames: &mut Frames, at_once: bool) -> bool {
         frames.drawn([]);
-        if at_once {
-            frames.ask(Cause::Next);
-            return true;
-        }
-        frames.repeat_before_sleep()
+        let after = if at_once { Duration::ZERO } else { Duration::MAX };
+        frames.after_frame(after, false).draw_now
+    }
+
+    #[test]
+    fn a_frame_that_asks_for_a_later_frame_sets_the_time_and_a_picture_draws_at_once() {
+        let mut frames = Frames::default();
+        frames.ask(Cause::Event("MouseInput"));
+        frames.drawn([]);
+        let later = Duration::from_millis(300);
+        assert_eq!(frames.after_frame(later, false), Then { draw_now: true, wake_after: Some(later) }, "the repeat");
+        frames.drawn([]);
+        assert_eq!(frames.after_frame(later, false), Then { draw_now: false, wake_after: Some(later) });
+        assert_eq!(frames.after_frame(Duration::MAX, false), Then { draw_now: false, wake_after: None });
+        assert_eq!(frames.after_frame(Duration::MAX, true), Then { draw_now: true, wake_after: None });
+        frames.drawn([]);
+        assert_eq!(frames.last_line().as_deref(), Some("3: picture"));
+        assert!(frames.after_frame(Duration::MAX, false).draw_now, "a picture is from outside: it earns a repeat");
     }
 
     #[test]

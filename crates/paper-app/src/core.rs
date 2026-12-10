@@ -19,11 +19,13 @@ use crate::fold_stage::{self, FoldTab};
 use crate::gallery;
 use crate::graphics::Graphics;
 use crate::pictures::{PictureJob, PictureWork, Pictures};
+use crate::plane::FlightReady;
 use crate::screen::{
     Areas, CameraRequest, Destination, GalleryFrame, MAX_DT, OpenPlane, PanelAreas, Placed, Pointer, Projection,
     Request, SceneContent, SceneLine, ScreenFrame, ScreenOutput, ViewInput, WORK_SPOT,
 };
 use crate::state::{App, FoldView, ScreenMut, Stage, Step};
+use crate::throw_stage::flight::Missing;
 use crate::throw_stage::{self, ThrowTab};
 use crate::ui::dump::{self, ShownText};
 use crate::ui::layout::{Form, Layout, Panels, Pull, Sheet};
@@ -31,7 +33,7 @@ use crate::ui::pen::Dash;
 use crate::ui::registry::{self, Registry, TestId};
 use crate::ui::text;
 use crate::ui::theme::{self, Metrics};
-use crate::ui::widgets::{self, Icon, Tab};
+use crate::ui::widgets::{self, Answer, Icon, Tab};
 use crate::view::{self, Bounds, Framing, ViewOffset};
 
 /// The camera behind the gallery, and of the first frame of every screen:
@@ -127,6 +129,12 @@ struct Shell {
     /// The last frame was asked for the Throw step and said "One moment";
     /// this frame enters it. See [`Core::open_step`].
     entering_throw: bool,
+    /// Seconds since the player last did something and the picture last
+    /// moved. See [`getting_ready`].
+    rest: f64,
+    /// The plane the player chose in the gallery while the plane in work
+    /// has changes of their own: the shell asks before it replaces that.
+    replacing: Option<OpenPlane>,
     /// The player's changes to the orbit camera since `view_of` opened.
     view: ViewOffset,
     view_of: Option<Step>,
@@ -144,6 +152,8 @@ impl Core {
             about_open: false,
             software_warning_dismissed: false,
             entering_throw: false,
+            rest: 0.0,
+            replacing: None,
             view: ViewOffset::default(),
             view_of: app.step(),
             camera: HALL_CAMERA,
@@ -250,7 +260,11 @@ impl Core {
         let points = Vec2::new(size[0].max(1) as f32, size[1].max(1) as f32) / scale;
         raw.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, points));
         raw.viewports.entry(ViewportId::ROOT).or_default().native_pixels_per_point = Some(scale);
-        let dt = if dt.is_finite() { dt.clamp(0.0, MAX_DT) } else { 0.0 };
+        // The screens see a pause cut down; the rest of the player is the
+        // whole pause.
+        let passed = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
+        let dt = passed.min(MAX_DT);
+        let input = Input::of(&raw.events);
         if std::mem::take(&mut self.shell.entering_throw) {
             // Asked for in the last frame, for a plane that flies.
             let _ = self.app.go_to(Step::Throw);
@@ -266,6 +280,7 @@ impl Core {
 
         let repaint_after =
             output.viewport_output.get(&ViewportId::ROOT).map_or(Duration::MAX, |viewport| viewport.repaint_delay);
+        let repaint_after = self.get_ready_to_fly(passed, input, repaint_after);
         let ui = UiFrame {
             primitives: ctx.tessellate(output.shapes, output.pixels_per_point),
             textures_delta: output.textures_delta,
@@ -277,6 +292,47 @@ impl Core {
             platform: output.platform_output,
             repaint_after,
             pictures: self.pictures.take_work(),
+        }
+    }
+
+    /// Gets the plane that the open screen offers to throw ready to fly,
+    /// one piece of work in a frame, once the player has rested for
+    /// [`REST_BEFORE_WORK`] seconds. Returns when the next frame is due:
+    /// `repaint_after`, or sooner if work waits.
+    ///
+    /// Why here: working a plane out blocks the frame that does it (see the
+    /// README, "Slow starts"). When the player asks for the Throw step, that
+    /// is a wait; while they look at the plane, nobody waits.
+    ///
+    /// Rest is: no key, no button, no wheel, no finger on the screen, and
+    /// nothing that moves by itself. The pictures of the gallery do not
+    /// count: the shell renders one after each frame, so those of a page
+    /// are on screen before the rest is over.
+    fn get_ready_to_fly(&mut self, passed: f64, input: Input, repaint_after: Duration) -> Duration {
+        // Egui asks for one more frame after every frame with input, so
+        // only a frame without input that asks for the next one is an
+        // animation. One that runs while the pointer moves is not seen.
+        let moving = input == Input::None && repaint_after.is_zero();
+        // A held button or finger drags something: a slider of the Shape
+        // step makes another plane in every frame. Such a frame does not
+        // even ask whether its plane is ready, which compares the plane
+        // with the ones kept; the frame of the release asks again.
+        if self.ctx.input(|input| input.pointer.any_down()) {
+            self.shell.rest = 0.0;
+            return repaint_after;
+        }
+        self.shell.rest = if input == Input::Act || moving { 0.0 } else { self.shell.rest + passed };
+        let waiting = self.app.next_to_fly().filter(|plane| self.app.throw.missing_for(plane).is_some()).cloned();
+        match getting_ready(waiting.is_some(), self.shell.rest) {
+            GettingReady::Nothing => repaint_after,
+            GettingReady::Wait(rest) => repaint_after.min(rest),
+            GettingReady::Work => {
+                if let Some(plane) = waiting {
+                    self.app.throw.prepare(&plane);
+                }
+                // The next frame looks for the next piece.
+                Duration::ZERO
+            }
         }
     }
 
@@ -326,15 +382,19 @@ impl Core {
     }
 
     /// Opens `step`, which this frame was asked for. Fold and Shape open at
-    /// once. Entering Throw takes a moment a player notices, because the
-    /// program then works out how the plane flies (some tenths of a second
-    /// for a plane with many folds; see the README, "Slow starts"). So this
-    /// frame only says "One moment", and the next one enters the step: the
+    /// once, and so does Throw for a plane that is ready to fly: one thrown
+    /// before, or one the shell got ready while the player rested
+    /// ([`Core::get_ready_to_fly`]). For any other plane entering Throw
+    /// takes a moment a player notices, because the program then works out
+    /// how the plane flies (see the README, "Slow starts"). So this frame
+    /// only says "One moment", and the next one enters the step: the
     /// player reads the message while the program is busy, instead of
     /// looking at a click that seems to have done nothing.
     fn open_step(&mut self, step: Step) {
-        let enters_throw =
-            step == Step::Throw && self.app.step() != Some(Step::Throw) && self.app.plane.flight_ready().is_ok();
+        let unprepared = |plane: &FlightReady| self.app.throw.missing_for(plane) == Some(Missing::Model);
+        let enters_throw = step == Step::Throw
+            && self.app.step() != Some(Step::Throw)
+            && self.app.plane.flight_ready().is_ok_and(unprepared);
         if enters_throw {
             self.shell.entering_throw = true;
         } else {
@@ -373,6 +433,19 @@ impl Core {
         let below_top_bar = Rect::from_min_max(layout.top_bar.left_bottom(), layout.screen.max);
         widgets::bar(ui, "gallery", below_top_bar);
         let from_bar = self.top_bar(ui, layout);
+        // The question comes before the gallery reads the keys: Enter and
+        // Escape answer it and reach nothing behind it.
+        if let Some(open) = self.shell.replacing {
+            let answer =
+                widgets::confirm_dialog(ui, "replace-plane", text::REPLACE_PLANE, text::REPLACE, text::KEEP_MINE);
+            if let Some(answer) = answer {
+                self.shell.replacing = None;
+                if answer == Answer::Confirm {
+                    self.open_from_gallery(open);
+                }
+                ui.ctx().request_repaint();
+            }
+        }
         if let ScreenMut::Gallery { state, current } = self.app.screen_mut() {
             let frame = GalleryFrame { area: layout.content, pictures: &self.pictures, dt };
             let withheld = covered.then(|| Withheld::take(ui.ctx()));
@@ -383,14 +456,13 @@ impl Core {
             if output.animating {
                 ui.ctx().request_repaint();
             }
-            if let Some(OpenPlane { origin, to }) = output.open {
-                match to {
-                    Destination::FoldFromStart => self.app.open_plane_at_the_sheet(origin),
-                    Destination::Throw => {
-                        self.app.open_plane(origin);
-                        // Throw opens only for a plane that flies; otherwise Fold stays.
-                        self.open_step(Step::Throw);
-                    }
+            if let Some(open) = output.open {
+                // A gallery plane as it came can be had again; the
+                // player's own changes cannot.
+                if self.app.plane.source().changed {
+                    self.shell.replacing = Some(open);
+                } else {
+                    self.open_from_gallery(open);
                 }
                 ui.ctx().request_repaint();
             } else if let Some(request) = from_bar {
@@ -403,6 +475,19 @@ impl Core {
             view_rect: ViewRect::FULL,
             paper: None,
             lines: Vec::new(),
+        }
+    }
+
+    /// Replaces the plane in work by the one the player chose in the gallery
+    /// and opens the step they chose it for.
+    fn open_from_gallery(&mut self, OpenPlane { origin, to }: OpenPlane) {
+        match to {
+            Destination::FoldFromStart => self.app.open_plane_at_the_sheet(origin),
+            Destination::Throw => {
+                self.app.open_plane(origin);
+                // Throw opens only for a plane that flies; otherwise Fold stays.
+                self.open_step(Step::Throw);
+            }
         }
     }
 
@@ -491,7 +576,10 @@ impl Core {
             );
             widgets::row(ui, "title", title, |ui| widgets::panel_title(ui, text::APP_NAME));
         }
-        let blocked = self.app.plane.flight_ready().err().map(text::throw_blocked);
+        let plane = &self.app.plane;
+        // The step control names a step as the fold screen's list does.
+        let fold = &self.app.fold;
+        let blocked = plane.flight_ready().err().map(|error| text::throw_blocked(error, |step| fold.row_of_step(step)));
         let step = widgets::step_control(ui, layout.steps, self.app.step(), blocked.as_deref());
         let in_gallery = matches!(self.app.stage(), Stage::Gallery);
         // On a desktop the menu button names the plane being built; in the
@@ -577,7 +665,7 @@ impl Shell {
     /// Whether a panel of the shell is open: the menu or the About panel.
     /// The screen below then gets no input, see [`Withheld`].
     fn panel_open(&self) -> bool {
-        self.menu_open || self.about_open
+        self.menu_open || self.about_open || self.replacing.is_some()
     }
 }
 
@@ -816,6 +904,61 @@ fn sheet_chrome<T: Tab>(ui: &mut Ui, sheet: &Sheet, tab: &mut T, open: &mut bool
     }
     if sheet.body.is_some() {
         registry::record_rect(ui, TestId::new("sheet-body"), sheet.rect);
+    }
+}
+
+/// How long the player must have rested before the shell works a plane out
+/// for flight, in seconds. Long enough that a pause inside a gesture is
+/// not taken for rest; short enough that the plane is ready when a player
+/// who looked at it reaches for "Throw".
+pub const REST_BEFORE_WORK: f64 = 0.3;
+
+/// What a frame does about a plane that is not ready to fly.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum GettingReady {
+    /// Every plane in reach is ready.
+    Nothing,
+    /// A plane waits; the player has not rested long enough. A frame is
+    /// due after this time.
+    Wait(Duration),
+    /// The frame does one piece of the work.
+    Work,
+}
+
+/// The rule of [`Core::get_ready_to_fly`]: `waiting` says that a plane is
+/// not ready, `rest` for how many seconds the player has rested.
+fn getting_ready(waiting: bool, rest: f64) -> GettingReady {
+    if !waiting {
+        GettingReady::Nothing
+    } else if rest >= REST_BEFORE_WORK {
+        GettingReady::Work
+    } else {
+        GettingReady::Wait(Duration::from_secs_f64(REST_BEFORE_WORK - rest))
+    }
+}
+
+/// What the player did in a frame, as far as their rest goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Input {
+    None,
+    /// The pointer moved and nothing else. That is still rest: a player
+    /// reads a page with the pointer wandering over it, and a frame that
+    /// takes longer then costs them nothing.
+    PointerMoved,
+    /// A key, a button, the wheel, a finger, text.
+    Act,
+}
+
+impl Input {
+    fn of(events: &[egui::Event]) -> Input {
+        let only_moves = |event: &egui::Event| {
+            matches!(event, egui::Event::PointerMoved(_) | egui::Event::MouseMoved(_) | egui::Event::PointerGone)
+        };
+        match events {
+            [] => Input::None,
+            events if events.iter().all(only_moves) => Input::PointerMoved,
+            _ => Input::Act,
+        }
     }
 }
 

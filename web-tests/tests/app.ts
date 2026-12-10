@@ -7,6 +7,14 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { APP_PORT, HAS_WEB_BUILD, type Profile } from "../playwright.config";
 
 export type Rect = { x: number; y: number; width: number; height: number; enabled: boolean };
+/** What the throw screen is doing (`ThrowStage::told`). */
+export type ThrowState = {
+  phase: "aiming" | "charging" | "flying" | "landed" | "replay" | "series" | "series-done";
+  /** The flight the result card or the replay is about: what the card says of it, and the speed really thrown. */
+  flight: { distance: number; seconds: number; sentence: string; speed: number } | null;
+  /** How many throws of "Throw it 20 times" have landed. */
+  series: number | null;
+};
 export type AppState = {
   ready: boolean;
   backend: "webgpu" | "webgl2" | "other" | null;
@@ -30,7 +38,14 @@ export type AppState = {
    * `412: CursorMoved, next` (`crates/paper-app/src/frames.rs`).
    */
   frameCauses: string[];
+  /**
+   * Milliseconds after the last frame at which the program draws again by
+   * itself: 0 for at once, `null` if it sleeps until the next input.
+   */
+  wakeAfter: number | null;
   camera: { eye: [number, number, number]; target: [number, number, number] } | null;
+  /** `null` outside the Throw step and for a plane that cannot fly. */
+  throw: ThrowState | null;
   controls: Record<string, Rect>;
   /** The dots of the 3D view, in CSS pixels: the points a fold can start from or snap to. */
   marks: { x: number; y: number; kind: "landmark" | "snap-target" }[];
@@ -168,13 +183,19 @@ export async function redraw(page: Page) {
  * last frames.
  */
 export async function settle(page: Page) {
+  /** Milliseconds: a frame the program has asked for within this time is still to come. */
+  const SOON = 400;
   const giveUp = Date.now() + test.info().timeout * SETTLE_SHARE;
   await animationFrames(page, 2);
   let last = -1;
   while (Date.now() < giveUp) {
     await animationFrames(page, 4);
-    const { frames } = await state(page);
-    if (frames === last) return;
+    const { frames, wakeAfter } = await state(page);
+    // At rest: no frame in four browser frames, and none due soon. The
+    // program works a plane out for flight 0.3 s after the last input, in a
+    // frame it wakes itself for; a text cursor that blinks or a tooltip
+    // that waits wakes it later than `SOON` and does not count.
+    if (frames === last && (wakeAfter === null || wakeAfter > SOON)) return;
     last = frames;
   }
   const { frames, frameCauses } = await state(page);

@@ -22,6 +22,10 @@ pub const DISMISS: &str = "Dismiss";
 /// Shown while the Throw step opens: the program works out how the plane flies.
 pub const ONE_MOMENT: &str = "One moment: getting the plane ready to fly.";
 pub const CREDITS: &str = "Credits";
+/// Asked when the gallery would replace a plane the player has changed.
+pub const REPLACE_PLANE: &str = "Replace the plane you changed? Its folds will be lost.";
+pub const REPLACE: &str = "Replace";
+pub const KEEP_MINE: &str = "Keep mine";
 
 /// The program's name and version, such as "Paperplane 0.1.0".
 pub fn name_and_version() -> String {
@@ -158,18 +162,29 @@ pub fn unreadable(name: &str, why: &str) -> String {
 /// be thrown. The hint line shows it; `--screenshot` prints it. Once the
 /// player folds the blank sheet that stands in for an unreadable file, the
 /// file no longer describes the plane and its problem is gone.
-pub fn plane_problem(plane: &crate::plane::Plane) -> Option<String> {
+pub fn plane_problem(plane: &crate::plane::Plane, row_of_step: impl Fn(usize) -> usize) -> Option<String> {
     match plane.source() {
         Source { start: Start::Unreadable { name, why }, changed: false } => Some(unreadable(name, why)),
-        _ => plane.flight_ready().err().map(throw_blocked),
+        _ => plane.flight_ready().err().map(|error| throw_blocked(error, row_of_step)),
     }
 }
 
-/// Why the Throw step is closed, in one or two sentences.
-pub fn throw_blocked(error: &BuildError) -> String {
+/// The number of a fold step where no step list says otherwise: its
+/// position in the program, counted from 1. The gallery numbers the steps
+/// of its planes so. For the plane in work the fold screen's list numbers
+/// rows, and a mirrored pair of folds shares one: there the number comes
+/// from `FoldState::row_of_step`.
+pub fn position_number(step: usize) -> usize {
+    step + 1
+}
+
+/// Why the Throw step is closed for a plane, in one or two sentences.
+/// `row_of_step` turns the position of a step in the program, counted from
+/// 0, into the number the player knows the step by.
+pub fn throw_blocked(error: &BuildError, row_of_step: impl Fn(usize) -> usize) -> String {
     match error {
         BuildError::Fold(FoldFailure::Step { step, error }) => {
-            format!("Step {} cannot be folded. {}", step + 1, fold_error(error))
+            format!("Step {} cannot be folded. {}", row_of_step(*step), fold_error(error))
         }
         BuildError::Fold(FoldFailure::Paper(error)) => format!("This sheet cannot be folded: {error}."),
         BuildError::Shape(error) => format!("The plane cannot be shaped. {}", shape_error(error)),

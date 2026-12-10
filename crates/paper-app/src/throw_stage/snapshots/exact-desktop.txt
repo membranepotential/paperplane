@@ -6,18 +6,17 @@ control step-throw at 688.0 8.0 96.0x32.0
 control app-menu at 1149.8 8.0 118.2x32.0
 control throw-exact at 20.0 95.0 121.3x32.0
 control throw at 20.0 139.0 248.0x32.0
+control throw-speed-number at 193.9 195.0 74.1x32.0
+control throw-speed-band at 53.1 243.0 48.4x16.0
+control throw-speed-mark-1 at 211.0 243.0 1.0x16.0
 control throw-speed at 20.0 235.0 248.0x32.0
-control speed-range at 53.1 275.0 48.4x8.0
-control speed-loops at 211.0 275.0 1.0x8.0
-control throw-angle at 20.0 371.0 248.0x32.0
-control throw-direction at 20.0 451.0 248.0x32.0
-control throw-tilt at 20.0 531.0 248.0x32.0
-control throw-bank at 20.0 611.0 248.0x32.0
-control balance at 20.0 694.0 248.0x14.0
-control balance-glide-lift at 144.0 732.5 1.0x10.0
-control balance-lift at 140.0 732.5 1.0x26.0
-control balance-mass at 155.0 731.5 2.0x2.0
-control flight-record at 1012.0 337.0 248.0x168.0
+control throw-angle-number at 196.0 378.4 72.0x32.0
+control throw-angle at 20.0 418.4 248.0x32.0
+control balance at 20.0 501.4 248.0x96.0
+control balance-glide-lift at 144.0 539.5 1.0x10.0
+control balance-lift at 140.0 539.5 1.0x26.0
+control balance-mass at 155.0 538.5 2.0x2.0
+control flight-record at 1012.0 95.0 248.0x168.0
 control throw-series at 12.0 762.0 135.8x32.0
 text "Paperplane" at 16.0 14.5 size 16 B612 Bold colour #1f2a2eff
 text "1  Fold" at 521.9 16.0 size 13 Proportional colour #1f2a2eff
@@ -28,30 +27,36 @@ text "Throw" at 20.0 68.0 size 16 B612 Bold colour #1f2a2eff
 text "Exact values" at 20.0 103.0 size 13 Proportional colour #1f2a2eff
 text "Throw" at 124.8 147.0 size 13 Proportional colour #edf1e7ff
 text "Speed" at 20.0 203.0 size 13 Proportional colour #5e6a6bff
-text "6.0 m/s" at 268.0 203.0 size 13 Proportional colour #1f2a2eff
-text "Yellow: it glides when thrown at 5.4 to 12.4 m/s. Above 28.2 m/s it loops." at 20.0 291.0 size 13 Proportional colour #5e6a6bff
-text "Angle" at 20.0 339.0 size 13 Proportional colour #5e6a6bff
-text "10°" at 268.0 339.0 size 13 Proportional colour #1f2a2eff
-text "Direction" at 20.0 419.0 size 13 Proportional colour #5e6a6bff
-text "0°" at 268.0 419.0 size 13 Proportional colour #1f2a2eff
-text "Tilt" at 20.0 499.0 size 13 Proportional colour #5e6a6bff
-text "5°" at 268.0 499.0 size 13 Proportional colour #1f2a2eff
-text "Bank" at 20.0 579.0 size 13 Proportional colour #5e6a6bff
-text "0°" at 268.0 579.0 size 13 Proportional colour #1f2a2eff
-text "Balance" at 20.0 667.0 size 16 B612 Bold colour #1f2a2eff
-text "centre of mass" at 117.1 697.5 size 11 Proportional colour #5e6a6bff
+text "6.0" at 205.9 203.0 size 13 Proportional colour #1f2a2eff
+text " m/s" at 226.8 203.0 size 13 Proportional colour #1f2a2eff
+text "rears up" at 189.9 277.0 size 11 Proportional colour #5e6a6bff
+text "Yellow: it glides when thrown at 5.4 to 12.4 m/s. Above 28.2 m/s it rears up or loops." at 20.0 298.4 size 13 Proportional colour #5e6a6bff
+text "A small error of the release dies down." at 20.0 354.4 size 13 Proportional colour #5e6a6bff
+text "Angle" at 20.0 386.4 size 13 Proportional colour #5e6a6bff
+text "10" at 221.6 386.4 size 13 Proportional colour #1f2a2eff
+text "°" at 238.5 386.4 size 13 Proportional colour #1f2a2eff
+text "Balance" at 20.0 474.4 size 16 B612 Bold colour #1f2a2eff
+text "tail" at 35.3 522.5 size 11 Proportional colour #5e6a6bff
+text "nose" at 231.9 522.5 size 11 Proportional colour #5e6a6bff
+text "lift in the glide" at 144.5 551.5 size 11 Proportional colour #5e6a6bff
+text "lift at small angles" at 90.9 567.5 size 11 Proportional colour #5e6a6bff
+text "centre of mass" at 117.1 504.5 size 11 Proportional colour #5e6a6bff
+text "Balanced: should glide" at 20.0 605.4 size 13 B612 Bold colour #1f2a2eff
+text "Balances at" at 20.0 637.4 size 13 Proportional colour #5e6a6bff
+text "4°" at 268.0 637.4 size 13 Proportional colour #1f2a2eff
+text "Glides at" at 20.0 677.4 size 13 Proportional colour #5e6a6bff
+text "8.0 m/s, 15° down" at 268.0 677.4 size 13 Proportional colour #1f2a2eff
 text "Flight" at 1012.0 68.0 size 16 B612 Bold colour #1f2a2eff
-text "Distance" at 1012.0 103.0 size 13 Proportional colour #5e6a6bff
-text "0.0 m" at 1260.0 103.0 size 13 Monospace colour #1f2a2eff
-text "Time" at 1012.0 143.0 size 13 Proportional colour #5e6a6bff
-text "0.0 s" at 1260.0 143.0 size 13 Monospace colour #1f2a2eff
-text "Speed" at 1012.0 183.0 size 13 Proportional colour #5e6a6bff
-text "6.0 m/s" at 1260.0 183.0 size 13 Monospace colour #1f2a2eff
-text "Angle of attack" at 1012.0 223.0 size 13 Proportional colour #5e6a6bff
-text "5°" at 1260.0 223.0 size 13 Monospace colour #1f2a2eff
-text "stall" at 1114.2 273.0 size 11 Proportional colour #5e6a6bff
-text "Flight record" at 1012.0 310.0 size 16 B612 Bold colour #1f2a2eff
-text "distance, to 10 m" at 1163.3 488.0 size 11 Proportional colour #5e6a6bff
-text "height, to 5 m" at 1016.0 341.0 size 11 Proportional colour #5e6a6bff
+text "distance, to 10 m" at 1163.3 246.0 size 11 Proportional colour #5e6a6bff
+text "height, to 5 m" at 1016.0 99.0 size 11 Proportional colour #5e6a6bff
+text "Distance" at 1012.0 295.0 size 13 Proportional colour #5e6a6bff
+text "0.0 m" at 1260.0 295.0 size 13 Monospace colour #1f2a2eff
+text "Time" at 1012.0 335.0 size 13 Proportional colour #5e6a6bff
+text "0.0 s" at 1260.0 335.0 size 13 Monospace colour #1f2a2eff
+text "Speed" at 1012.0 375.0 size 13 Proportional colour #5e6a6bff
+text "6.0 m/s" at 1260.0 375.0 size 13 Monospace colour #1f2a2eff
+text "Angle of attack" at 1012.0 415.0 size 13 Proportional colour #5e6a6bff
+text "5°" at 1260.0 415.0 size 13 Monospace colour #1f2a2eff
+text "stall" at 1114.2 465.0 size 11 Proportional colour #5e6a6bff
 text "Throw it 20 times" at 24.0 770.0 size 13 Proportional colour #1f2a2eff
 text "Set the throw at the left, then press Throw or Space. Drag the hall to look around." at 12.0 736.0 size 13 Proportional colour #1f2a2eff

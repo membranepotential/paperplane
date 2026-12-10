@@ -318,11 +318,15 @@ impl Player {
         }
     }
 
-    /// Pulls the sheet of a phone down again, off the view.
+    /// Pulls the sheet of a phone off the view again: down where it stands
+    /// on the bottom of an upright phone, up where it hangs from the top
+    /// bar of a phone on its side. The grip is at the edge it is pulled by.
     fn close_the_sheet(&mut self) {
         if self.device == Device::Finger && self.app.core().sheet_open() {
             let grip = self.app.control("sheet-grip").expect("the open sheet has a grip").rect.center();
-            self.app.touch_drag(grip, grip + egui::vec2(0.0, 300.0));
+            let body = self.app.control("sheet-body").expect("the open sheet has a body").rect.center();
+            let away = if grip.y > body.y { -300.0 } else { 300.0 };
+            self.app.touch_drag(grip, grip + egui::vec2(0.0, away));
             self.app.advance(0.5);
             assert!(!self.app.core().sheet_open(), "a pull on the grip closes the sheet");
         }

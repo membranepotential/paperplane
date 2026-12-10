@@ -8,17 +8,16 @@
 
 use paper_flight::{
     BalanceVerdict, FlightClass, FlightEvent, FlightNumbers, Handling, ModelError, Obstacle, Sideways, SimulationError,
-    SpeedRange, Tip,
+    SpeedRange, Tip, YawStability,
 };
 use paper_geom::Angle;
 
 use super::ThrowTab;
-use super::settings::{GENTLEST, Strength, ThrowSettings};
+use super::settings::{Gauge, Strength, ThrowSettings};
 use crate::ui::widgets::Unit;
 
 pub const THROW: &str = "Throw";
 pub const FLIGHT: &str = "Flight";
-pub const FLIGHT_RECORD: &str = "Flight record";
 pub const BALANCE: &str = "Balance";
 
 // The throw panel.
@@ -50,8 +49,9 @@ fn side(angle: Angle, negative: &str, positive: &str) -> Option<String> {
 pub const CANCEL: &str = "Cancel";
 /// Beside the band of the speeds the plane takes.
 pub const GLIDES: &str = "glides";
-/// Beside the mark of the speed above which the plane loops.
-pub const LOOPS: &str = "loops";
+/// Beside the mark of the speed above which the plane stands on its tail
+/// or goes over (`SpeedRange::loops_above`).
+pub const LOOPS: &str = "rears up";
 
 pub fn strength(strength: Strength) -> &'static str {
     match strength {
@@ -66,20 +66,31 @@ pub fn strength(strength: Strength) -> &'static str {
 /// glides slower than a hand throws has no band there, and the line says
 /// so. A plane without such speeds says why.
 pub fn speeds(handling: &Handling) -> String {
-    match (handling.throw_speeds(), handling.balance.verdict()) {
-        (Some(SpeedRange { slowest, fastest, loops_above }), _) if fastest < GENTLEST => format!(
-            "It glides only at {slowest:.1} to {}, slower than a hand throws. Above {} it loops.",
+    let speeds = handling.throw_speeds();
+    let gentlest = Gauge::for_plane(speeds.as_ref()).gentlest();
+    match (speeds, handling.balance.verdict()) {
+        (Some(SpeedRange { slowest, fastest, loops_above }), _) if fastest < gentlest => format!(
+            "It glides only at {slowest:.1} to {}, slower than a hand throws. Above {} it rears up or loops.",
             Unit::MetresPerSecond.format(fastest),
             Unit::MetresPerSecond.format(loops_above),
         ),
         (Some(SpeedRange { slowest, fastest, loops_above }), _) => format!(
-            "Yellow: it glides when thrown at {slowest:.1} to {}. Above {} it loops.",
+            "Yellow: it glides when thrown at {slowest:.1} to {}. Above {} it rears up or loops.",
             Unit::MetresPerSecond.format(fastest),
             Unit::MetresPerSecond.format(loops_above),
         ),
         (None, BalanceVerdict::NoseHeavy) => "No speed makes it glide: it is nose-heavy and dives.".to_owned(),
         (None, BalanceVerdict::TailHeavy) => "No speed makes it glide: it is tail-heavy and stalls.".to_owned(),
-        (None, BalanceVerdict::Balanced) => "The flight model gives no speeds for this plane.".to_owned(),
+        (None, BalanceVerdict::Balanced) => "It glides, but its path dips steeply first at every speed.".to_owned(),
+    }
+}
+
+/// What becomes of the small error every hand makes at the release: the
+/// plane straightens itself, or it turns further and further away.
+pub fn release_error(yaw: YawStability) -> &'static str {
+    match yaw {
+        YawStability::Restoring => "A small error of the release dies down.",
+        YawStability::Diverging => "A small error of the release grows.",
     }
 }
 
@@ -94,7 +105,16 @@ pub const LIFT_AT_SMALL_ANGLES: &str = "lift at small angles";
 /// The neutral point at the angle of attack the plane glides at.
 pub const LIFT_IN_THE_GLIDE: &str = "lift in the glide";
 pub const TRIM_ANGLE: &str = "Balances at";
-pub const GLIDE: &str = "Glides at";
+
+/// The name of the readout of the steady flight the plane settles into.
+/// That of a nose-heavy plane is steeper than 30°, which the verdict above
+/// it, the line about the speeds and the result card all call a dive.
+pub fn steady_flight(verdict: BalanceVerdict) -> &'static str {
+    match verdict {
+        BalanceVerdict::NoseHeavy => "Dives at",
+        BalanceVerdict::Balanced | BalanceVerdict::TailHeavy => "Glides at",
+    }
+}
 
 /// What the balance means for the flight (D18 "The three drawings").
 pub fn verdict(verdict: BalanceVerdict) -> &'static str {
@@ -203,6 +223,22 @@ pub fn sentence(class: &FlightClass) -> String {
     }
 }
 
+/// What to try next with a sheet that nobody folded.
+pub const FOLD_IT_FIRST: &str = "A flat sheet has no heavy nose. Fold it into a plane first.";
+
+/// What the card advises after a flight with `tip`. For a flat sheet (see
+/// `flight::is_flat_sheet`) every tip about the plane's form is the same
+/// one: such a sheet has no nose to fold more layers into and no trailing
+/// edge to speak of, and what it needs is folds. A tip about the throw
+/// stays, because it is true of a sheet too.
+pub fn advice(tip_of_the_report: &Tip, flat_sheet: bool) -> String {
+    let about_the_form = matches!(
+        tip_of_the_report,
+        Tip::MoveWeightForward | Tip::BendTrailingEdgeUp | Tip::AddFinAtTail | Tip::EvenOutTheSides
+    );
+    if flat_sheet && about_the_form { FOLD_IT_FIRST.to_owned() } else { tip(tip_of_the_report) }
+}
+
 /// What to try next, in one sentence, with the number where the tip has one.
 pub fn tip(tip: &Tip) -> String {
     match *tip {
@@ -301,7 +337,7 @@ pub fn series_of(base: &ThrowSettings) -> String {
 
 // The hint line. The lines for touch fit a phone 320 points wide.
 pub const HINT_AIM: &str = "Move to aim, press and hold to charge, let go to throw. Space and the arrow keys work too.";
-pub const HINT_AIM_TOUCH: &str = "Drag on the hall to aim, lift to throw.";
+pub const HINT_AIM_TOUCH: &str = "Drag to aim, hold to charge, lift to throw.";
 pub const HINT_EXACT: &str = "Set the throw at the left, then press Throw or Space. Drag the hall to look around.";
 pub const HINT_EXACT_TOUCH: &str = "Set the throw, then press Throw.";
 pub const HINT_CHARGING: &str = "Let go to throw. Escape, the right button or the Cancel field calls it off.";
@@ -357,7 +393,7 @@ mod tests {
     use paper_flight::structure::{Half, Member};
 
     use super::*;
-    use crate::throw_stage::settings::ReleaseAngles;
+    use crate::throw_stage::settings::{ReleaseAngles, SLOWEST_HAND};
 
     fn classes() -> Vec<FlightClass> {
         let turn = Angle::from_degrees(80.0);
@@ -417,6 +453,9 @@ mod tests {
             let told = tip(given);
             assert!(told.ends_with('.') && told.starts_with(char::is_uppercase), "{told}");
         }
+        assert_eq!(advice(&Tip::MoveWeightForward, true), FOLD_IT_FIRST, "a sheet has no nose to fold into");
+        assert_eq!(advice(&Tip::MoveWeightForward, false), tip(&Tip::MoveWeightForward));
+        assert_eq!(advice(&Tip::ThrowFlatter, true), tip(&Tip::ThrowFlatter), "a tip about the throw stays");
         assert_eq!(tip(&tips[0]), "Throw it faster, above 6.6 m/s.");
         assert_eq!(tip(&tips[1]), "Throw it slower, below 4.9 m/s.");
         assert_eq!(tip(&tips[2]), "Throw it slower.");
@@ -481,9 +520,9 @@ mod tests {
 
         assert_eq!(speeds(&with(None)), "No speed makes it glide: it is tail-heavy and stalls.");
         assert_eq!(speeds(&gliding(9.0, 60.0)), "No speed makes it glide: it is nose-heavy and dives.");
-        let feather = gliding(1.4, 15.0);
+        let feather = gliding(0.9, 15.0);
         let line = speeds(&feather);
-        assert!(feather.throw_speeds().is_some_and(|range| range.fastest < GENTLEST));
+        assert!(feather.throw_speeds().is_some_and(|range| range.fastest < SLOWEST_HAND), "no gauge reaches it");
         assert!(line.contains("slower than a hand throws") && !line.contains("Yellow"), "{line}");
     }
 
