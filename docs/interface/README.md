@@ -7,7 +7,7 @@ Decision on this page:
 - [D18: One notebook-style interface for all screens](#d18-one-notebook-style-interface-for-all-screens)
 - [D37: A floating card is never cut; the sheet makes room](#d37-a-floating-card-is-never-cut-the-sheet-makes-room)
 - [D56: A fold line makes a fold, a tuck or a reverse fold, from a list the engine fills](#d56-a-fold-line-makes-a-fold-a-tuck-or-a-reverse-fold-from-a-list-the-engine-fills)
-- [D57: Paper that goes under paper is previewed as a dashed outline](#d57-paper-that-goes-under-paper-is-previewed-as-a-dashed-outline)
+- [D57: Paper that goes under paper is previewed as a dashed outline, without ghost](#d57-paper-that-goes-under-paper-is-previewed-as-a-dashed-outline-without-ghost)
 
 Saving and loading planes has its own page: [saving.md](saving.md) (D50 to D52).
 
@@ -43,7 +43,7 @@ Back to the [docs index](../README.md).
 
 - The button is named after the move ("Plain fold", "Tuck") on a wide screen. On a phone it is "More", and the list ends with the entry of the flaps: the row of a 320-point phone holds four buttons ("Fold", "Cancel", "Flip", "More"), not five.
 - Valley and mountain stay the direction of the line. A tuck goes either way; a reverse fold has no direction, so a press on Valley or Mountain makes it a plain fold again, and Crease makes it a plain fold too.
-- When the plain fold of a line is refused and a tuck works, or a reverse fold is refused and the other way works, the reason on the hint line ends with "A tuck works here: press Plain fold and choose it." (on a phone: "press More").
+- When the plain fold of a line is refused and a tuck works, or a reverse fold is refused and the other way works, the reason on the hint line ends with "A tuck works here: press “Plain fold” and choose it." (on a phone: "press “More”"). The quotes mark the label of the button, which names the move that is refused.
 - Every new line starts as a plain fold: a tuck is the exception, and a move kept from the last line would surprise.
 
 **Why.** The brief asked for one workflow: a line by two landmarks, then the choice of direction and flaps. A tuck or a reverse fold differs from a fold only in where the flap ends, so it is one more choice of the line, made where the others are made. Asking the engine instead of restating its rules (D43, D44) keeps one source of truth: the list cannot offer what the engine refuses. The words under each name are where a player first meets the two moves, so they explain them without the words "roof" or "spine".
@@ -52,19 +52,21 @@ Back to the [docs index](../README.md).
 
 **Limits.** The list asks the engine five times (one answer per move, plus the line itself), the first time a line waits; the answers are kept while the line, the kind and "Mirror" stay. The move list is built in `fold_stage/move_list.rs` from kit parts; its entry with a second line of small text is a candidate for the kit.
 
-## D57: Paper that goes under paper is previewed as a dashed outline
+## D57: Paper that goes under paper is previewed as a dashed outline, without ghost
 
-**Decision.** (Added 2026-12-10.) The ghost of a fold lies over the picture, so it cannot show a flap under other paper. For a tuck or a reverse fold the preview draws, besides the ghost, the outline of every part of the moved paper that ends under paper that stays, as the player sees the packet, dashed in `pencil`: the convention of a technical drawing for a hidden edge. The hint line says so: "A tuck. Not folded yet. Dashed: under other paper." A refusal of a tuck or a reverse fold is shown like every refusal, at the place the engine names (`FoldError::PassesThrough` and `NoSpine` carry a `Location`): a red segment or cross there, the reason on the hint line first ([D40](../folding/README.md#d40-a-plane-that-does-not-fold-says-so-first)), and a card beside the paper where the hint line is too short.
+**Decision.** (Added 2026-12-10.) The ghost of a fold lies over the picture, so it cannot show a flap under other paper. For a tuck or a reverse fold the ghost fills only the moved paper that stays in sight: each moved layer with every staying layer nearer to the eye cut away, in convex pieces. Every part of the moved paper that ends under paper that stays is outlined dashed in `pencil`, the convention of a technical drawing for a hidden edge. The arrows from the flap to where it lands stay. So an inside reverse fold, whose tips end wholly between the layers, shows no ghost, only the dashed tips and the arrows (stored picture `reverse-desktop.png`). The hint line says so: "A tuck. Not folded yet. Dashed: under other paper." A refusal of a tuck or a reverse fold is shown like every refusal, at the place the engine names (`FoldError::PassesThrough` and `NoSpine` carry a `Location`): a red segment or cross there, the reason on the hint line first ([D40](../folding/README.md#d40-a-plane-that-does-not-fold-says-so-first)), and a card beside the paper where the hint line is too short.
 
 **Why.** The renderer draws the ghost flat over the scene and the fold lines over the ghost. A faithful preview would need the ghost drawn between the layers, which the renderer does not offer. A dashed outline is the honest hint: it says where the flap ends without claiming to show it.
 
-**Rejected.** Hiding the ghost of the covered parts: a convex outline cannot be cut out of the ghost, and a ghost with holes would look like torn paper.
+**Rejected.** The ghost over all the moved paper, with the dashed outline on top: tried first. The tips of a reverse fold then looked exactly like a plain fold, and their dashed outline lay on the ghost's own edge, where nobody could see it.
 
-**Limits.** A part counts as shown if any moved layer nearer to the eye overlaps it; a part only half covered by such a layer is not outlined.
+**Limits.** A hidden part counts as shown if any moved layer nearer to the eye overlaps it; a part only half covered by such a layer is not outlined. The paper is cut per step: with "Mirror" on, the partner's paper does not cut the first fold's ghost. A tuck whose flap meets the paper above only along an edge, as on the Zip Dart, hides nothing and shows no dashes, which is true of the engine's paper.
 
 ## The three steps
 
 The player moves through three steps. The top bar shows them as one control, because they are a real sequence.
+
+On a wide window the top bar also names the plane in work, as "{name}, changed" while it has unsaved changes, with an ellipsis for a name too long for its room. When the window is narrower than about 930 points, the step control moves left of the middle to make room for the name, but never over the title. The narrow top bar of an upright phone shows no name. The menu holds "Save", "Save as a copy" and "Save to a file"; [saving](saving.md) describes all of it.
 
 | Step | What the player does | Stage in the code |
 |---|---|---|

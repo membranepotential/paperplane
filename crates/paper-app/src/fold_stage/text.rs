@@ -240,8 +240,12 @@ pub fn not_here(not: &NotHere, how: Move) -> &'static str {
         (NotHere::NothingAbove, _) => "No layers lie above this flap here.",
         (NotHere::OtherWay, Move::Reverse(ReverseWay::Inside)) => "This line makes only the outside one.",
         (NotHere::OtherWay, _) => "This line makes only the inside one.",
-        (NotHere::Refused(Why::Fold(FoldError::NoSpine { .. })), _) => "Needs a flap folded in two, the line across its fold.",
-        (NotHere::Refused(Why::Fold(FoldError::PassesThrough { .. })), Move::Tuck) => "The flap would pass through paper.",
+        (NotHere::Refused(Why::Fold(FoldError::NoSpine { .. })), _) => {
+            "Needs a flap folded in two, the line across its fold."
+        }
+        (NotHere::Refused(Why::Fold(FoldError::PassesThrough { .. })), Move::Tuck) => {
+            "The flap would pass through paper."
+        }
         (NotHere::Refused(Why::Fold(FoldError::PassesThrough { .. })), _) => "The tip would pass through paper.",
         (NotHere::Refused(Why::Fold(FoldError::Blocked { .. })), _) => "Other paper is in the way.",
         (NotHere::Refused(Why::Fold(_)), _) => "Not along this line.",
@@ -254,9 +258,7 @@ pub fn not_here(not: &NotHere, how: Move) -> &'static str {
 /// spine is the fold of such a flap).
 fn move_refused(error: &FoldError, how: Move) -> &'static str {
     match (error, how) {
-        (FoldError::NoSpine { .. }, _) => {
-            "A reverse fold needs a flap folded in two, with the line across its fold."
-        }
+        (FoldError::NoSpine { .. }, _) => "A reverse fold needs a flap folded in two, with the line across its fold.",
         (_, Move::Tuck) => "To slide under the layers above, the flap would pass through the marked paper.",
         (_, Move::Reverse(_)) => "The tip would pass through the marked paper.",
         (_, Move::Fold) => fold_error(error),
@@ -272,7 +274,7 @@ pub fn instead(works: Move, button: &str) -> String {
         Move::Reverse(ReverseWay::Inside) => "An inside reverse fold",
         Move::Reverse(ReverseWay::Outside) => "An outside reverse fold",
     };
-    format!("{name} works here: press {button} and choose it.")
+    format!("{name} works here: press “{button}” and choose it.")
 }
 
 /// After the name of the row whose fold has no mirror image, while a new
@@ -476,9 +478,9 @@ pub fn stay_shut(shut: &[(usize, Held)], row: impl Fn(usize) -> usize) -> Vec<St
     };
     let reverse = shut.iter().filter_map(|&(at, held)| match held {
         Held::Later => None,
-        Held::Reverse(ReverseWay::Inside) => {
-            Some(format!("Step {at} is an inside reverse fold: its tip is caught between the layers, so it stays shut."))
-        }
+        Held::Reverse(ReverseWay::Inside) => Some(format!(
+            "Step {at} is an inside reverse fold: its tip is caught between the layers, so it stays shut."
+        )),
         Held::Reverse(ReverseWay::Outside) => {
             Some(format!("Step {at} is an outside reverse fold: its tip wraps around the layers, so it stays shut."))
         }

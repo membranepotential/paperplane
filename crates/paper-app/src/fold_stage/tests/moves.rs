@@ -1,0 +1,262 @@
+//! The moves of a fold line beyond a plain fold, the tuck and the reverse
+//! fold (D56, D57), as a player meets them on the Zip Dart: chosen from the
+//! list of the line, previewed, refused at their place, named in the step
+//! list, edited there, and shaped.
+
+use paper_fold::{Direction, FlapChoice, LineSpec, PaperPoint, ReverseWay, Step};
+use paper_geom::DVec2;
+
+use super::presets::zip_dart;
+use super::{Device, Player};
+use crate::fold_stage::gesture::Gesture;
+use crate::fold_stage::propose::Move;
+use crate::fold_stage::{Action, text};
+use crate::plane::Origin;
+use crate::ui::pen::Pen;
+use crate::ui::theme;
+
+fn through(from: (f64, f64), to: (f64, f64)) -> LineSpec {
+    LineSpec::Through(PaperPoint(DVec2::new(from.0, from.1)), PaperPoint(DVec2::new(to.0, to.1)))
+}
+
+pub(super) const INSIDE: Move = Move::Reverse(ReverseWay::Inside);
+const OUTSIDE: Move = Move::Reverse(ReverseWay::Outside);
+
+/// The Zip Dart folded as far as its first `steps` steps, in the Fold
+/// step, with "Mirror" on.
+fn zip_dart_after(player: Player, steps: usize) -> Player {
+    let mut player = player;
+    let mut program = zip_dart();
+    program.truncate_steps(steps);
+    player.open(program);
+    player.mirror(true);
+    player
+}
+
+/// The Zip Dart with the line of its step `at` drawn and waiting, with
+/// "Mirror" on.
+pub(super) fn the_line_of_step(player: Player, at: usize) -> Player {
+    let mut player = zip_dart_after(player, at);
+    player.draw_the_line_of(&zip_dart().steps[at]).expect("the line draws");
+    player
+}
+
+impl Player {
+    /// The entry of the list of moves for `how`: whether it can be chosen,
+    /// with the list open.
+    fn offers(&mut self, how: Move) -> bool {
+        if self.app.control("move-choice-0").is_none() {
+            self.push("fold-move");
+        }
+        assert!(self.app.shows_text(text::MOVES_TITLE), "the list of moves is open");
+        let index = Move::ALL.iter().position(|&this| this == how).expect("every move is listed");
+        self.app.control(&format!("move-choice-{index}")).expect("every move has its entry").enabled
+    }
+
+    /// Makes the line that waits make `how`, as a line drawn with another
+    /// move and then moved would: the list offers no move that is refused.
+    fn force_move(&mut self, how: Move) {
+        let state = &mut self.app.core_mut().app_mut().fold;
+        let Action::Line(Gesture::Proposed { pick, .. }) = &mut state.action else {
+            panic!("a line waits: {:?}", state.action);
+        };
+        pick.how = how;
+        // A card shows from its second frame on.
+        self.app.advance(0.0);
+        self.app.advance(0.0);
+    }
+
+    /// The pieces of line the view draws in pencil: guide lines, and the
+    /// dashed outline of paper under paper.
+    fn pencil_lines(&self) -> usize {
+        let pencil = theme::scene_colour(Pen::PENCIL.colour());
+        self.app.scene().expect("a frame ran").lines.iter().filter(|line| line.colour == pencil).count()
+    }
+
+    /// The moves of the steps of the program, from `from` on.
+    fn moves_from(&self, from: usize) -> Vec<Option<Move>> {
+        self.program().steps[from..].iter().map(Move::of).collect()
+    }
+}
+
+/// The side edges tucked under the diamond, as the Zip Dart does: chosen
+/// from the list, made as a pair, and then undone, redone, seen turned
+/// over, turned and deleted in the step list. The edges meet the diamond
+/// only along its lower edge, so no part of them lies under paper and the
+/// preview draws nothing dashed.
+#[test]
+fn a_tuck_is_chosen_and_made_as_a_pair() {
+    let mut player = the_line_of_step(Player::desktop(Origin::BlankSheet), 7);
+    assert!(player.offers(Move::Tuck), "the edges go under the diamond");
+    assert!(player.app.shows_text(text::move_note(Move::Tuck, crate::fold_stage::Kind::Valley)));
+    player.choose_move(Move::Tuck).expect("the list offers a tuck");
+    assert_eq!(player.hint_line(), ["Tucks on both sides. Not folded yet."]);
+    player.push("fold-commit");
+    player.settle();
+    assert_eq!(player.moves_from(7), [Some(Move::Tuck); 2], "a tuck and its mirror image");
+    assert!(player.app.shows_text("Tucks, both sides"));
+
+    player.push("undo");
+    assert_eq!(player.program().steps.len(), 7);
+    assert!(!player.app.shows_text("Tucks, both sides"));
+    player.push("redo");
+    player.settle();
+    assert_eq!(player.moves_from(7), [Some(Move::Tuck); 2]);
+
+    // Seen from behind, a tuck to the front goes behind.
+    player.push("fold-turn-over");
+    player.settle();
+    assert!(player.app.shows_text("Mountain tucks, both sides"), "{:?}", player.app.texts());
+    player.push("fold-turn-over");
+    player.settle();
+
+    assert!(player.app.shows_text("Make it a mountain tuck"));
+    player.push("step-turn");
+    player.settle();
+    let directions: Vec<Direction> = player.program().steps[7..]
+        .iter()
+        .map(|step| match step {
+            Step::Tuck { direction, .. } => *direction,
+            other => panic!("still a tuck: {other:?}"),
+        })
+        .collect();
+    assert_eq!(directions, [Direction::Mountain; 2]);
+    assert!(player.plane().fold_failure().is_none(), "the edges tuck behind as well");
+    assert!(player.app.shows_text("Mountain tucks, both sides"));
+    player.push("undo");
+    player.settle();
+
+    player.push("step-delete");
+    player.settle();
+    assert_eq!(player.program().steps.len(), 7, "both tucks go");
+}
+
+/// The sides of the waterbomb base pushed in: an inside reverse fold and
+/// its mirror image. The line makes no outside one, and the list says so;
+/// the step list cannot turn the pair and says why.
+#[test]
+fn a_reverse_fold_is_made_as_a_pair_and_says_why_it_does_not_turn() {
+    let mut player = the_line_of_step(Player::desktop(Origin::BlankSheet), 3);
+    assert!(player.offers(INSIDE));
+    assert!(!player.offers(OUTSIDE), "the angle of the line allows only the inside one");
+    assert!(player.app.shows_text("This line makes only the inside one."));
+    let plain = player.pencil_lines();
+    player.choose_move(INSIDE).expect("the list offers an inside reverse fold");
+    let hint = player.hint_line();
+    let waits = format!("Inside reverse folds, both sides. Not folded yet. {}", text::DASHED_UNDER);
+    assert_eq!(hint, [waits], "the tips go between the layers");
+    assert!(player.pencil_lines() > plain, "the tips are outlined dashed");
+    player.push("fold-commit");
+    player.settle();
+    assert_eq!(player.moves_from(3), [Some(INSIDE); 2]);
+    assert!(player.app.shows_text("Inside reverse folds, both sides"));
+    assert!(player.app.shows_text(text::TURN_REFUSED), "the outside way does not fold");
+    assert!(player.app.control("step-turn").is_none());
+
+    // Inside and outside are the same seen from either side.
+    player.push("fold-turn-over");
+    player.settle();
+    assert!(player.app.shows_text("Inside reverse folds, both sides"));
+    player.push("fold-turn-over");
+    player.settle();
+
+    player.push("undo");
+    assert_eq!(player.program().steps.len(), 3);
+    player.push("redo");
+    player.settle();
+    assert_eq!(player.moves_from(3), [Some(INSIDE); 2]);
+    player.push("step-delete");
+    player.settle();
+    assert_eq!(player.program().steps.len(), 3);
+}
+
+/// A reverse fold the wrong way for its line puts the tip through paper:
+/// refused at the place the engine names, with the way that works.
+#[test]
+fn a_reverse_fold_the_wrong_way_is_refused_at_its_place() {
+    for device in [Device::Mouse, Device::Finger] {
+        let player = match device {
+            Device::Mouse => Player::desktop(Origin::BlankSheet),
+            Device::Finger => Player::phone_of(Origin::BlankSheet, 320.0, 568.0),
+        };
+        let mut player = zip_dart_after(player, 3);
+        player.draw_the_line_of(&zip_dart().steps[3]).expect("the line draws");
+        player.force_move(OUTSIDE);
+        assert!(player.draws_a_problem(), "{device:?}: the place is marked");
+        player.sees_a_refusal("The tip would pass through the marked paper.");
+        let button = if device == Device::Mouse { "Outside reverse fold" } else { text::MORE };
+        let instead = text::instead(INSIDE, button);
+        assert!(
+            player.app.texts().iter().any(|shown| shown.text.contains(&instead)),
+            "{device:?}: the way that works is named: {:?}",
+            player.hint_line()
+        );
+        assert_eq!(player.program().steps.len(), 3);
+    }
+}
+
+/// On the flat sheet no paper lies above a flap and no flap is folded in
+/// two: the list greys out the tuck and the reverse folds with the reason,
+/// and a reverse fold that is asked for anyway is refused at its place.
+#[test]
+fn a_flat_sheet_has_nothing_to_tuck_under_and_nothing_to_reverse() {
+    let mut player = Player::desktop(Origin::BlankSheet);
+    player.mirror(false);
+    player.draw_the_line_of(&zip_dart().steps[2]).expect("the line draws");
+    assert!(player.offers(Move::Fold));
+    assert!(!player.offers(Move::Tuck));
+    assert!(player.app.shows_text("No layers lie above this flap here."));
+    assert!(!player.offers(INSIDE) && !player.offers(OUTSIDE));
+    assert!(player.app.shows_text("Needs a flap folded in two, the line across its fold."));
+    player.push("fold-move");
+    player.force_move(INSIDE);
+    assert!(player.draws_a_problem(), "the place is marked");
+    player.sees_a_refusal("A reverse fold needs a flap folded in two, with the line across its fold.");
+}
+
+/// The Shape step: the reverse folds and the fold of their spine stay shut,
+/// with the reason; the tucks open with their slider.
+#[test]
+fn reverse_folds_stay_shut_and_tucks_open_in_the_shape_step() {
+    let mut player = zip_dart_after(Player::desktop(Origin::BlankSheet), 9);
+    player.push("step-shape");
+    player.settle();
+    assert!(
+        player
+            .app
+            .shows_text("Step 4 is an inside reverse fold: its tip is caught between the layers, so it stays shut.")
+    );
+    assert!(player.app.shows_text("The reverse fold of step 4 holds the fold of step 3 shut."));
+    for step in 2..=4 {
+        assert!(player.app.control(&format!("hinge-{step}")).is_none(), "no slider for step {step}");
+    }
+    player.slide("hinge-7", 150.0, 0.0..=180.0);
+    let hinge = player.program().shape.hinges.iter().find(|hinge| hinge.step == 7).expect("the tuck opens");
+    assert!((hinge.angle.degrees() - 150.0).abs() < 1.0, "{hinge:?}");
+    assert!(player.state().refused.is_none(), "{:?}", player.state().refused);
+}
+
+/// A pocket: the left strip of the sheet folded over, and the right strip
+/// tucked under it. The tucked strip ends under the folded one, short of
+/// its crease, and the preview draws that part dashed.
+#[test]
+fn a_tuck_into_a_pocket_is_previewed_dashed() {
+    let mut player = Player::desktop(Origin::BlankSheet);
+    player.mirror(false);
+    let mut program = player.program().clone();
+    let left = through((0.06, 0.0), (0.06, 0.297));
+    program.steps.push(Step::Fold { line: left, direction: Direction::Valley, flaps: FlapChoice::All });
+    player.open(program);
+    let right = through((0.14, 0.297), (0.14, 0.0));
+    let tuck = Step::Tuck { line: right, direction: Direction::Valley, flaps: FlapChoice::All };
+    player.draw_the_line_of(&tuck).expect("the line draws");
+    let plain = player.pencil_lines();
+    player.choose_move(Move::Tuck).expect("the list offers a tuck");
+    let waits = format!("A tuck. Not folded yet. {}", text::DASHED_UNDER);
+    assert_eq!(player.hint_line(), [waits]);
+    assert!(player.pencil_lines() > plain, "the part under the folded strip is outlined dashed");
+    player.push("fold-commit");
+    player.settle();
+    assert_eq!(player.moves_from(1), [Some(Move::Tuck)]);
+    assert!(player.app.shows_text("Tuck"));
+}

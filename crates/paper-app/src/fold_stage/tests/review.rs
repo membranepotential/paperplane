@@ -49,11 +49,12 @@ impl Player {
         }
     }
 
-    /// Chooses these flaps in the list of the line that waits.
     /// Chooses what the line that waits does, in the list of moves.
     /// Refused if the list greys the move out, with what it says.
     pub(super) fn choose_move(&mut self, how: Move) -> Result<(), String> {
-        self.push("fold-move");
+        if self.app.control("move-choice-0").is_none() {
+            self.push("fold-move");
+        }
         let index = Move::ALL.iter().position(|&this| this == how).expect("every move is listed");
         let name = format!("move-choice-{index}");
         match self.app.control(&name) {
@@ -527,7 +528,11 @@ fn folds_that_stay_shut_say_so_and_the_balance_is_drawn() {
     // the first corner folds their line is not on the paper.
     let mut player = Player::desktop(Origin::Preset(Preset::ClassicDart));
     player.push("step-shape");
-    assert!(player.app.shows_text(&text::stay_shut(&[(2, Held::Later), (3, Held::Later)], |step| step)[0]), "{:?}", player.app.texts());
+    assert!(
+        player.app.shows_text(&text::stay_shut(&[(2, Held::Later), (3, Held::Later)], |step| step)[0]),
+        "{:?}",
+        player.app.texts()
+    );
     assert!(!player.app.texts().iter().any(|shown| shown.text.contains("once the flight model")));
     // The verdict is the flight model's, in the words of the Throw step.
     let balance = player.state().insight.balance.expect("the dart flies");

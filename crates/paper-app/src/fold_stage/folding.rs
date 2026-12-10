@@ -11,11 +11,12 @@ use paper_render::{Exaggeration, Pose};
 use super::bench::{self, Bench};
 use super::gesture::{Gesture, Grip, PointerInput, Reach};
 use super::hint::{self, Said};
+use super::move_list::{self, FlapsEntry};
 use super::panels::{Measured, Walk};
 use super::pick::{Anchor, Picks, Ticks};
-use super::move_list::{self, FlapsEntry};
 use super::propose::{
-    self, Ask, Choice, Draft, FlapPick, Kind, Move, Moved, Offered, Pick, Proposal, Refusal, Why, choices, moves, propose,
+    self, Ask, Choice, Draft, FlapPick, Kind, Move, Moved, Offered, Pick, Proposal, Refusal, Why, choices, moves,
+    propose,
 };
 use super::sight::Asked;
 use super::steps::entry_of;
@@ -1203,9 +1204,9 @@ fn middle_of(corners: &[DVec2]) -> DVec2 {
     corners.iter().sum::<DVec2>() / corners.len().max(1) as f64
 }
 
-fn ghost(table: &Table<'_>, moving: &[Moved], tone: GhostTone) -> Option<Ghost> {
+fn ghost<'a>(table: &Table<'_>, pieces: impl Iterator<Item = &'a Vec<DVec2>>, tone: GhostTone) -> Option<Ghost> {
     let polygons: Vec<Vec<paper_geom::DVec3>> =
-        moving.iter().map(|piece| piece.to.iter().map(|&corner| table.bench.to_world(corner)).collect()).collect();
+        pieces.map(|piece| piece.iter().map(|&corner| table.bench.to_world(corner)).collect()).collect();
     (!polygons.is_empty()).then_some(Ghost { polygons, tone })
 }
 
@@ -1225,10 +1226,10 @@ fn draw_proposal(scene: &mut SceneContent, table: &Table<'_>, proposal: &Proposa
                     scene.arrow(table.bench.to_world(from), table.bench.to_world(to), Pen::INK, eye);
                 }
             }
-            let moving: Vec<Moved> = offer.moving.iter().flatten().cloned().collect();
-            scene.ghost = ghost(table, &moving, GhostTone::Allowed);
-            // The ghost lies over all paper: where a tuck or a reverse fold
-            // puts the flap under other paper, a dashed outline says so.
+            // The ghost lies over all paper, so it fills only the moved
+            // paper in sight. Where a tuck or a reverse fold puts the flap
+            // under other paper, a dashed outline says so.
+            scene.ghost = ghost(table, offer.in_sight.iter(), GhostTone::Allowed);
             for outline in &offer.hidden {
                 let corners: Vec<paper_geom::DVec3> = outline.iter().map(|&at| table.bench.to_world(at)).collect();
                 if let Some(&first) = corners.first() {
@@ -1254,7 +1255,7 @@ fn draw_proposal(scene: &mut SceneContent, table: &Table<'_>, proposal: &Proposa
                 }
                 None => {}
             }
-            scene.ghost = ghost(table, &refusal.would_move, GhostTone::Refused);
+            scene.ghost = ghost(table, refusal.would_move.iter().map(|piece| &piece.to), GhostTone::Refused);
         }
     }
 }

@@ -519,7 +519,9 @@ impl FoldState {
                 self.close_the_list();
                 // Another kind of line moves other flaps, and a crease or a
                 // direction makes no reverse fold.
-                self.change_line(|draft, pick| (draft, Pick { how: pick.how.with_kind(kind), flaps: FlapPick::Suggested }));
+                self.change_line(|draft, pick| {
+                    (draft, Pick { how: pick.how.with_kind(kind), flaps: FlapPick::Suggested })
+                });
             }
             Command::Mirror(on) => self.mirror = on,
             Command::Menu(Some(menu)) => self.action = Action::Choosing(menu),

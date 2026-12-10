@@ -35,7 +35,7 @@ fn break_the_dart(player: &mut Player) {
 
 impl Player {
     /// The texts of the hint line.
-    fn hint_line(&self) -> Vec<String> {
+    pub(super) fn hint_line(&self) -> Vec<String> {
         let line = self.app.core().layout().expect("a frame ran").hint;
         let texts = self.app.texts().iter().filter(|shown| line.contains(shown.pos));
         texts.map(|shown| shown.text.clone()).collect()
@@ -99,7 +99,8 @@ fn a_plane_that_does_not_fold_says_so_in_every_state_of_the_hint_line() {
         assert!(player.app.control("fold-commit").is_some(), "the crease folds: {:?}", player.hint_line());
         player.says_it_does_not_fold("a line that waits");
         if player.device == Device::Mouse {
-            let after = player.hint_line().iter().any(|text| text.ends_with(text::waiting(Kind::Crease, Move::Fold, 1)));
+            let after =
+                player.hint_line().iter().any(|text| text.ends_with(text::waiting(Kind::Crease, Move::Fold, 1)));
             assert!(after, "a wide hint line has room for the line as well: {:?}", player.hint_line());
         }
         player.take(Action::Choosing(Menu::Flaps(Waiting { draft, pick })));

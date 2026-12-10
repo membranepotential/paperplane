@@ -321,10 +321,14 @@ pub struct Offer {
     /// The paper that each step moves.
     pub moving: Vec<Vec<Moved>>,
     pub flaps: Flaps,
-    /// Where the moved paper ends up under paper that stays, as the player
-    /// sees the packet: under the layers above it for a tuck, between the
-    /// layers of its flap for an inside reverse fold. Convex outlines on
-    /// the packet. Empty for a fold, whose flap lands outside.
+    /// The moved paper where it lands and stays in sight, as the player
+    /// sees the packet: what the ghost fills. Convex outlines on the
+    /// packet. All of it for a fold, whose flap lands on top.
+    pub in_sight: Vec<Vec<DVec2>>,
+    /// Where the moved paper ends up under paper that stays: under the
+    /// layers above it for a tuck, between the layers of its flap for an
+    /// inside reverse fold. Convex outlines on the packet. Empty for a
+    /// fold.
     pub hidden: Vec<Vec<DVec2>>,
     /// The packet after the steps.
     pub after: Packet,
@@ -526,24 +530,28 @@ struct Made {
 impl Made {
     fn offer(self, flaps: Flaps, ask: &Ask<'_>) -> Offer {
         let lines = self.previews.iter().map(|preview| preview.line.line).collect();
-        let moving = self.previews.iter().map(|preview| preview.moving.iter().map(moved).collect()).collect();
-        let hidden = match ask.pick.how {
-            Move::Fold => Vec::new(),
+        let moving: Vec<Vec<Moved>> =
+            self.previews.iter().map(|preview| preview.moving.iter().map(moved).collect()).collect();
+        let (in_sight, hidden) = match ask.pick.how {
+            Move::Fold => (moving.iter().flatten().map(|piece| piece.to.clone()).collect(), Vec::new()),
             Move::Tuck | Move::Reverse(_) => {
                 let before = std::iter::once(ask.packet).chain(self.previews.iter().map(|preview| &preview.after));
-                before.zip(&self.previews).flat_map(|(before, preview)| hidden(before, preview, ask.side)).collect()
+                let seen = before.zip(&self.previews).map(|(before, preview)| landing(before, preview, ask.side));
+                let (in_sight, hidden): (Vec<_>, Vec<_>) = seen.unzip();
+                (in_sight.concat(), hidden.concat())
             }
         };
         let after = self.previews.last().map_or_else(|| ask.packet.clone(), |preview| preview.after.clone());
-        Offer { steps: self.steps, lines, moving, flaps, hidden, after }
+        Offer { steps: self.steps, lines, moving, flaps, in_sight, hidden, after }
     }
 }
 
-/// The parts of the paper that a step moved and that lie under paper it
-/// did not move, seen from `side`, on the packet after the step: where a
-/// staying layer lies nearer the viewer than a moved one and covers it,
-/// and no moved layer nearer still covers that place.
-fn hidden(before: &Packet, preview: &Preview, side: ViewFrom) -> Vec<Vec<DVec2>> {
+/// Where the paper that a step moved lies, seen from `side`, on the packet
+/// after the step: the parts in sight, and the parts hidden. A part is
+/// hidden where a staying layer lies nearer the viewer than a moved one and
+/// covers it, and no moved layer nearer still covers that place. A part in
+/// sight is a moved layer with every staying layer nearer than it cut away.
+fn landing(before: &Packet, preview: &Preview, side: ViewFrom) -> (Vec<Vec<DVec2>>, Vec<Vec<DVec2>>) {
     let step = before.step_count();
     let facets = preview.after.facets();
     let outlines: Vec<ConvexPolygon> = facets.iter().map(paper_fold::Facet::packet_outline).collect();
@@ -563,6 +571,32 @@ fn hidden(before: &Packet, preview: &Preview, side: ViewFrom) -> Vec<Vec<DVec2>>
                 found.push(part.vertices().to_vec());
             }
         }
+    }
+    let in_sight = all.clone().filter(|&at| moved(at)).flat_map(|under| {
+        let covers = all.clone().filter(move |&cover| !moved(cover) && nearer(cover, under));
+        covers.fold(vec![outlines[under].clone()], |pieces, cover| {
+            pieces.into_iter().flat_map(|piece| outside(piece, &outlines[cover])).collect()
+        })
+    });
+    (in_sight.map(|piece| piece.vertices().to_vec()).collect(), found)
+}
+
+/// The parts of `piece` outside `cover`, as convex pieces: cut along each
+/// edge of the cover in turn, the part beyond the edge is outside.
+fn outside(piece: ConvexPolygon, cover: &ConvexPolygon) -> Vec<ConvexPolygon> {
+    if !piece.overlaps(cover) {
+        return vec![piece];
+    }
+    let mut rest = Some(piece);
+    let mut found = Vec::new();
+    // The corners of a polygon run anticlockwise: its inside lies on the
+    // left of each edge.
+    for (a, b) in cover.edges() {
+        let Some(line) = Line2::through(a, b) else { continue };
+        let Some(inside) = rest.take() else { break };
+        let split = inside.split(&line);
+        found.extend(split.right);
+        rest = split.left;
     }
     found
 }
@@ -714,6 +748,39 @@ mod tests {
     fn ask<'a>(packet: &'a Packet, picks: &'a Picks, draft: Draft, kind: Kind) -> Ask<'a> {
         let mirror = Some(MirrorLine::LongCentreLine);
         Ask { packet, picks, draft, kind, mirror, pick: Pick::default(), side: ViewFrom::Above }
+    }
+
+    /// What the list of moves costs the first time a line waits: the line
+    /// itself and each move, with "Mirror" on, on the Zip Dart before its
+    /// reverse folds and before its tucks. Run it in a release build:
+    /// `cargo test -p paper-app --release --lib propose::tests::the_list_of_moves_is_fast -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a timing, meaningful only in a release build"]
+    fn the_list_of_moves_is_fast() {
+        let program = paper_fold::parse_program(include_str!("../../../paper-fold/tests/corpus/zip_dart.ron"))
+            .expect("the corpus reads");
+        for (at, from, to) in [
+            (3, DVec2::new(0.0, 0.087), DVec2::new(0.105, 0.192)),
+            (7, DVec2::new(0.1575, 0.087), DVec2::new(0.1575, 0.0)),
+        ] {
+            let packet = program.steps[..at]
+                .iter()
+                .try_fold(Packet::unfolded(program.paper).expect("valid paper"), |packet, step| {
+                    fold_step(&packet, step)
+                })
+                .expect("the Zip Dart folds");
+            let picks = Picks::of(&packet, Ticks::Off, ViewFrom::Above);
+            let draft = Draft::Through { from: anchor(&picks, &packet, from), to: anchor(&picks, &packet, to) };
+            let ask = ask(&packet, &picks, draft, Kind::Valley);
+            let start = std::time::Instant::now();
+            let rounds = 20;
+            for _ in 0..rounds {
+                let _ = propose(&ask);
+                let _ = moves(&ask);
+            }
+            let taken = start.elapsed() / rounds;
+            println!("step {at}: {} facets, the line and its moves in {taken:?}", packet.facets().len());
+        }
     }
 
     /// The decisions of this module, without a pointer: what a player picks

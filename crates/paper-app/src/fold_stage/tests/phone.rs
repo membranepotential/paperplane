@@ -301,8 +301,7 @@ fn every_control_of_every_state_fits_a_finger_on_three_phones() {
         }
         player.kind(Kind::Valley);
         let draft = Draft::Free { from: DVec2::new(0.15, 0.1093), to: DVec2::new(0.06, 0.1093) };
-        player.app.core_mut().app_mut().fold.action =
-            Action::Line(Gesture::Proposed { draft, pick: Pick::default() });
+        player.app.core_mut().app_mut().fold.action = Action::Line(Gesture::Proposed { draft, pick: Pick::default() });
         player.app.advance(0.0);
         check(&player, "a line under several flaps");
         for name in ["fold-commit", "fold-cancel", "fold-flip", "fold-move"] {
