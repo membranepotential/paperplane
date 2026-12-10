@@ -287,6 +287,16 @@ impl Headless {
         self.frames(1);
     }
 
+    /// One frame with `events` as egui gets them from the platform, for
+    /// input that no other action makes: modifier keys held
+    /// (`Event::ModifiersChanged`), a key with modifiers, a key repeat,
+    /// typed text, a zoom gesture, a wheel turn without the frames that
+    /// [`Headless::scroll`] lets pass.
+    pub fn send(&mut self, events: impl IntoIterator<Item = Event>) {
+        self.events.extend(events);
+        self.frames(1);
+    }
+
     /// The mouse goes to `to`. One frame.
     pub fn move_to(&mut self, to: Pos2) {
         self.events.push(Event::PointerMoved(to));
