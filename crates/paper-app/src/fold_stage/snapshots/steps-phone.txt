@@ -1,52 +1,52 @@
 window 780x1688 pixels
-control view at 0.0 60.0 390.0x227.4
+control view at 0.0 60.0 390.0x211.4
 control step-fold at 12.0 8.0 71.3x44.0
 control step-shape at 83.3 8.0 71.3x44.0
 control step-throw at 154.7 8.0 71.3x44.0
 control app-menu at 334.0 8.0 44.0x44.0
-control sheet-grip at 12.0 287.4 366.0x16.0
-control tab-steps at 12.0 303.4 122.0x44.0
-control tab-pattern at 134.0 303.4 122.0x44.0
-control tab-balance at 256.0 303.4 122.0x44.0
-control sheet-body at 0.0 287.4 390.0x472.6
+control sheet-grip at 12.0 243.4 366.0x44.0
+control tab-steps at 12.0 287.4 122.0x44.0
+control tab-pattern at 134.0 287.4 122.0x44.0
+control tab-balance at 256.0 287.4 122.0x44.0
+control sheet-body at 0.0 271.4 390.0x472.6
 control undo at 234.0 8.0 44.0x44.0
 control redo at 282.0 8.0 44.0x44.0 disabled
-control fold-previous at 12.0 351.5 84.0x44.0
-control fold-next at 104.0 351.5 61.2x44.0
-control fold-step-0 at 12.0 403.5 366.0x44.0
-control fold-step-1 at 12.0 455.5 366.0x44.0
-control fold-step-3 at 12.0 507.5 366.0x44.0
-control fold-step-5 at 12.0 559.5 366.0x44.0
-control step-delete at 12.0 611.5 129.5x44.0
-control step-turn at 149.5 611.5 182.5x44.0
-control fold-step-6 at 12.0 663.5 366.0x44.0
-control fold-step-8 at 12.0 715.5 366.0x44.0
+control fold-previous at 12.0 335.5 84.0x44.0
+control fold-next at 104.0 335.5 61.2x44.0
+control fold-step-0 at 12.0 387.5 366.0x44.0
+control fold-step-1 at 12.0 439.5 366.0x44.0
+control fold-step-3 at 12.0 491.5 366.0x44.0
+control fold-step-5 at 12.0 543.5 366.0x44.0
+control step-delete at 12.0 595.5 129.5x44.0
+control step-turn at 149.5 595.5 182.5x44.0
+control fold-step-6 at 12.0 647.5 366.0x44.0
+control fold-step-8 at 12.0 699.5 366.0x44.0
 control tool-menu at 12.0 794.0 118.4x44.0
 control kind-menu at 154.4 794.0 69.4x44.0
 control fold-mirror at 231.8 794.0 83.0x44.0
 text "1  Fold" at 25.6 22.0 size 13 B612 Bold colour #edf1e7ff
 text "2  Shape" at 91.9 22.0 size 13 Proportional colour #1f2a2eff
 text "3  Throw" at 162.4 22.0 size 13 Proportional colour #1f2a2eff
-text "Steps" at 56.4 317.4 size 13 B612 Bold colour #1f2a2eff
-text "Pattern" at 173.1 317.4 size 13 Proportional colour #5e6a6bff
-text "Balance" at 293.0 317.4 size 13 Proportional colour #5e6a6bff
-text "Previous" at 28.0 365.5 size 13 Proportional colour #1f2a2eff
-text "Next" at 120.0 365.5 size 13 Proportional colour #1f2a2eff
-text "0" at 16.0 417.5 size 13 Proportional colour #5e6a6bff
-text "Unfolded sheet" at 36.0 417.5 size 13 Proportional colour #1f2a2eff
-text "1" at 16.0 469.5 size 13 Proportional colour #5e6a6bff
-text "Crease" at 36.0 469.5 size 13 Proportional colour #1f2a2eff
-text "2" at 16.0 521.5 size 13 Proportional colour #5e6a6bff
-text "Valley folds, both sides" at 36.0 521.5 size 13 Proportional colour #1f2a2eff
-text "3" at 16.0 573.5 size 13 Proportional colour #5e6a6bff
-text "Valley folds, both sides" at 36.0 573.5 size 13 Proportional colour #1f2a2eff
-text "Delete this step" at 28.0 625.5 size 13 Proportional colour #1f2a2eff
-text "Make it a mountain fold" at 165.5 625.5 size 13 Proportional colour #1f2a2eff
-text "4" at 16.0 677.5 size 13 Proportional colour #5e6a6bff
-text "Valley fold" at 36.0 677.5 size 13 Proportional colour #1f2a2eff
-text "5" at 16.0 729.5 size 13 Proportional colour #5e6a6bff
-text "Valley folds, both sides" at 36.0 729.5 size 13 Proportional colour #1f2a2eff
+text "Steps" at 56.4 301.4 size 13 B612 Bold colour #1f2a2eff
+text "Pattern" at 173.1 301.4 size 13 Proportional colour #5e6a6bff
+text "Balance" at 293.0 301.4 size 13 Proportional colour #5e6a6bff
+text "Previous" at 28.0 349.5 size 13 Proportional colour #1f2a2eff
+text "Next" at 120.0 349.5 size 13 Proportional colour #1f2a2eff
+text "0" at 16.0 401.5 size 13 Proportional colour #5e6a6bff
+text "Unfolded sheet" at 36.0 401.5 size 13 Proportional colour #1f2a2eff
+text "1" at 16.0 453.5 size 13 Proportional colour #5e6a6bff
+text "Crease" at 36.0 453.5 size 13 Proportional colour #1f2a2eff
+text "2" at 16.0 505.5 size 13 Proportional colour #5e6a6bff
+text "Valley folds, both sides" at 36.0 505.5 size 13 Proportional colour #1f2a2eff
+text "3" at 16.0 557.5 size 13 Proportional colour #5e6a6bff
+text "Valley folds, both sides" at 36.0 557.5 size 13 Proportional colour #1f2a2eff
+text "Delete this step" at 28.0 609.5 size 13 Proportional colour #1f2a2eff
+text "Make it a mountain fold" at 165.5 609.5 size 13 Proportional colour #1f2a2eff
+text "4" at 16.0 661.5 size 13 Proportional colour #5e6a6bff
+text "Valley fold" at 36.0 661.5 size 13 Proportional colour #1f2a2eff
+text "5" at 16.0 713.5 size 13 Proportional colour #5e6a6bff
+text "Valley folds, both sides" at 36.0 713.5 size 13 Proportional colour #1f2a2eff
 text "Point to point" at 28.0 808.0 size 13 Proportional colour #1f2a2eff
 text "Valley" at 170.4 808.0 size 13 Proportional colour #1f2a2eff
 text "Mirror" at 231.8 808.0 size 13 Proportional colour #1f2a2eff
-text "After step 3 of 5. A fold made here replaces the later st…" at 12.0 768.0 size 13 Proportional colour #1f2a2eff
+text "After step 3 of 5. A fold made here replaces the later steps." at 12.0 752.0 size 13 Proportional colour #1f2a2eff

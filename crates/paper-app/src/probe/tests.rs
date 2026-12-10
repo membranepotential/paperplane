@@ -203,6 +203,34 @@ fn the_orbit_camera_follows_a_moving_subject_and_keeps_the_players_turn() {
     assert!(arm_after.distance(turned) < 1e-9, "from the side the player chose");
 }
 
+/// The player's turn and zoom last while a step is open. A screen that cuts
+/// to another subject, as the throw screen does from the flying plane back
+/// to the hand, asks the shell to start anew: a view turned during a flight
+/// once spoiled the next aim.
+#[test]
+fn a_screen_asks_the_shell_to_forget_the_players_turn_and_zoom() {
+    let mut app = open(Probe::new(ProbeCamera::Orbit), DESKTOP);
+    let view = app.control("view").expect("the view is a control").rect;
+    let fresh = app.camera().expect("a frame ran");
+    app.drag(view.center(), view.center() + Vec2::new(120.0, 30.0));
+    app.scroll(view.center(), -200.0);
+    let turned = app.camera().expect("a frame ran");
+    assert!(turned.eye.distance(fresh.eye) > 0.05, "the player turned and zoomed the view");
+    app.advance(0.5);
+    assert_eq!(app.camera().expect("a frame ran"), turned, "which lasts while the screen asks for its orbit");
+
+    probe_mut(&mut app).start_orbit_anew = true;
+    app.advance(0.0);
+    assert_eq!(app.camera().expect("a frame ran"), fresh, "the camera is the screen's orbit again, in that frame");
+    app.advance(0.5);
+    assert_eq!(app.camera().expect("a frame ran"), fresh, "and stays so");
+    app.drag(view.center(), view.center() + Vec2::new(-80.0, 0.0));
+    let again = app.camera().expect("a frame ran");
+    assert!(again.eye.distance(fresh.eye) > 0.05, "the player turns the new view as before");
+    app.advance(0.2);
+    assert_eq!(app.camera().expect("a frame ran"), again);
+}
+
 #[test]
 fn a_screen_that_takes_the_pointer_keeps_the_camera_still_and_finds_the_floor() {
     let mut claiming = Probe::new(ProbeCamera::Orbit);
@@ -243,6 +271,83 @@ fn a_dialog_takes_the_input_and_gives_the_answer() {
     app.click("probe-ask").expect("the panel shows the button");
     app.key(Key::Escape);
     assert_eq!(probe(&app).answer, Some(Answer::Cancel), "Escape cancels");
+}
+
+fn open_about(app: &mut Headless) {
+    app.click("app-menu").expect("the top bar has the menu");
+    app.click("menu-about").expect("the menu offers About");
+    assert!(app.is_visible("about-close"), "the About panel is open");
+}
+
+/// While a panel of the shell is open, the screen below gets no keys: with
+/// About open in the Throw step, Space once charged and threw behind it.
+#[test]
+fn a_screen_behind_the_about_panel_gets_no_keys_and_escape_closes_only_the_panel() {
+    let mut app = open(Probe::new(ProbeCamera::Orbit), DESKTOP);
+    app.key(Key::ArrowUp);
+    assert_eq!(probe(&app).keys, [Key::ArrowUp], "a screen reads the keys while nothing covers it");
+    let held = probe(&app).frames_with_a_key_down;
+
+    open_about(&mut app);
+    app.key_down(Key::Space);
+    app.advance(0.2);
+    app.key_up(Key::Space);
+    app.key(Key::Enter);
+    assert_eq!(probe(&app).keys, [Key::ArrowUp], "no key reaches the screen behind the panel");
+    assert_eq!(probe(&app).frames_with_a_key_down, held, "nor a key that is held down");
+    assert!(app.is_visible("about-close"), "the keys of a screen do not close the panel");
+
+    app.key(Key::Escape);
+    assert!(!app.is_visible("about-close"), "Escape closes the panel");
+    assert_eq!(probe(&app).keys, [Key::ArrowUp], "and does not reach the screen");
+    app.key(Key::Escape);
+    assert_eq!(probe(&app).keys, [Key::ArrowUp, Key::Escape], "the next Escape belongs to the screen again");
+}
+
+/// The menu is a panel of the shell too: Escape closes it, and a press
+/// beside it closes it without reaching the screen.
+#[test]
+fn a_screen_behind_the_menu_gets_no_keys_and_no_pointer() {
+    let mut app = open(Probe::new(ProbeCamera::Orbit), DESKTOP);
+    let view = app.control("view").expect("the view is a control").rect;
+    app.click("app-menu").expect("the top bar has the menu");
+    assert!(app.is_visible("menu-about"));
+    app.key(Key::Space);
+    app.key(Key::Escape);
+    assert!(!app.is_visible("menu-about"), "Escape closes the menu");
+    assert_eq!(probe(&app).keys, [], "the screen saw neither key");
+
+    app.click("app-menu").expect("the top bar has the menu");
+    let (before, presses, on_view) =
+        (app.camera().expect("a frame ran"), probe(&app).presses, probe(&app).frames_on_view);
+    app.move_to(view.center());
+    app.advance(0.1);
+    assert_eq!(probe(&app).frames_on_view, on_view, "the pointer over the view behind the menu is not on the view");
+    app.drag(view.center(), view.center() + Vec2::new(120.0, 30.0));
+    assert!(!app.is_visible("menu-about"), "a press beside the menu closes it");
+    assert_eq!(probe(&app).presses, presses, "the screen does not see that press");
+    assert_eq!(app.camera().expect("a frame ran"), before, "and the drag that follows it turns nothing");
+    assert!(probe(&app).floor_hits.is_empty());
+
+    app.drag(view.center(), view.center() + Vec2::new(120.0, 30.0));
+    assert_ne!(app.camera().expect("a frame ran"), before, "the next drag is the screen's again");
+    assert_eq!(probe(&app).presses, presses + 1);
+}
+
+/// The step control lies under the menu's layer: it takes no click while
+/// the menu is open.
+#[test]
+fn the_top_bar_behind_the_menu_takes_no_click() {
+    let mut app = Headless::new(DESKTOP[0], DESKTOP[1]);
+    app.click("app-menu").expect("the top bar has the menu");
+    app.click("step-shape").expect("the step control still shows");
+    assert_eq!(app.step(), Some(crate::state::Step::Fold), "the click closed the menu and nothing else");
+    assert!(!app.is_visible("menu-about"));
+    app.click("app-menu").expect("the top bar has the menu");
+    app.click("app-menu").expect("a second click closes the menu");
+    assert!(!app.is_visible("menu-about"));
+    app.click("step-shape").expect("the step control shows");
+    assert_eq!(app.step(), Some(crate::state::Step::Shape));
 }
 
 #[test]
@@ -303,6 +408,81 @@ fn the_widgets_look_as_stored() {
     app.tap("probe-ask").expect("the sheet shows the values");
     assert!(app.is_visible("probe-discard-confirm"));
     golden::check("tests/snapshots", "widgets-phone-dialog", &mut app);
+}
+
+fn software() -> crate::graphics::Graphics {
+    use crate::graphics::{Api, Graphics};
+    Graphics { api: Api::WebGl2, adapter: "SwiftShader Device (Subzero)".to_owned(), software: true }
+}
+
+/// The probe with its cards in the view, in a window that draws without the
+/// graphics card.
+fn with_cards_and_the_warning(size: [f32; 2], touch: bool) -> Headless {
+    let mut floating = Probe::new(ProbeCamera::Side);
+    floating.floating = true;
+    let mut app = open(floating, size).touch(touch);
+    app.core_mut().set_graphics(software());
+    app.advance(0.2);
+    app
+}
+
+/// The warning about a software renderer once floated over the top of the
+/// view, on the cards a screen puts there.
+#[test]
+fn the_warning_keeps_clear_of_a_screens_cards() {
+    for (size, touch) in [(DESKTOP, false), ([844.0, 390.0], true), (PHONE, true), ([320.0, 568.0], true)] {
+        let app = with_cards_and_the_warning(size, touch);
+        let warning = app.control("software-warning").expect("the warning shows").rect;
+        assert!(app.is_visible("software-warning-dismiss"), "{size:?}: Dismiss is in reach");
+        let cards: Vec<_> = app
+            .core()
+            .controls()
+            .iter()
+            .filter(|(id, _)| id.as_str().starts_with("probe-"))
+            .map(|(id, control)| (id.as_str().to_owned(), control.rect))
+            .collect();
+        assert!(cards.len() >= 4, "{size:?}: the probe's cards show: {cards:?}");
+        for (name, card) in cards {
+            assert!(!card.intersects(warning.shrink(0.5)), "{size:?}: {name} at {card:?} meets the warning");
+        }
+        let view = app.core().layout().expect("a frame ran").view;
+        assert!(view.top() >= warning.bottom(), "{size:?}: the view begins below the warning");
+    }
+}
+
+/// Pictures for a person to look at, if `PAPERPLANE_SHELL_PICTURES` names a
+/// folder: the warning with a screen's cards.
+#[test]
+fn pictures_to_look_at() {
+    let Some(folder) = std::env::var_os("PAPERPLANE_SHELL_PICTURES").map(std::path::PathBuf::from) else { return };
+    let save = |app: &mut Headless, name: &str| {
+        let picture = app.snapshot().expect("a graphics adapter");
+        picture.save_png(&folder.join(format!("{name}.png"))).expect("the folder is writable");
+    };
+    // The widgets of the kit: on a desktop, and both tabs of the sheet on a phone.
+    let mut floating = Probe::new(ProbeCamera::Side);
+    floating.floating = true;
+    save(&mut open(floating, DESKTOP), "widgets-desktop");
+    for tab in ["tab-values", "tab-drawing"] {
+        let mut app = open(Probe::new(ProbeCamera::Side), PHONE).scale(2.0).touch(true);
+        app.tap(tab).expect("the sheet shows the probe's tabs");
+        app.advance(0.5);
+        save(&mut app, &format!("widgets-phone-{tab}"));
+        let body = app.control("sheet-body").expect("the sheet is open").rect;
+        app.touch_drag(body.center(), body.center() - egui::vec2(0.0, 300.0));
+        app.advance(0.5);
+        save(&mut app, &format!("widgets-phone-{tab}-scrolled"));
+    }
+    for (size, touch) in [(DESKTOP, false), ([844.0, 390.0], true), (PHONE, true)] {
+        let mut app = with_cards_and_the_warning(size, touch);
+        app.set_scale(if touch { 2.0 } else { 1.0 });
+        save(&mut app, &format!("warning-cards-{}x{}", size[0], size[1]));
+        let mut app = Headless::start(size[0], size[1]).touch(touch);
+        app.core_mut().set_graphics(software());
+        app.set_scale(if touch { 2.0 } else { 1.0 });
+        app.advance(0.2);
+        save(&mut app, &format!("warning-gallery-{}x{}", size[0], size[1]));
+    }
 }
 
 /// Marks and the ghost are drawn where the frame's camera shows their world

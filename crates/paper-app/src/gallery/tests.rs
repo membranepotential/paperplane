@@ -43,13 +43,19 @@ fn detail(app: &Headless) -> Detail {
 
 fn focus(app: &Headless) -> Option<Origin> {
     match &state(app).page {
-        Page::Grid { focus } => *focus,
+        Page::Grid { focus } => focus.card(),
         Page::Detail(_) => panic!("the grid is open, not the page of a plane"),
     }
 }
 
 fn card(origin: Origin) -> String {
     format!("plane-{}", origin.id())
+}
+
+/// The cards of the grid in the order they are drawn.
+fn cards_in_order(app: &Headless) -> Vec<Origin> {
+    let controls = app.core().controls();
+    controls.iter().filter_map(|(id, _)| Origin::all().find(|origin| card(*origin) == id.as_str())).collect()
 }
 
 /// The gallery with the presets, but the dart's program broken at step 2.
@@ -70,10 +76,16 @@ fn gallery_with_a_broken_dart() -> Headless {
 
 #[test]
 fn every_plane_has_a_card_with_its_name_kind_and_facts_in_its_group() {
-    let app = desktop();
+    let mut app = desktop();
+    let grid = app.core().layout().expect("a frame ran").content;
     for origin in Origin::all() {
-        assert!(app.is_visible(&card(origin)), "{} has a card on the desktop without scrolling", origin.id());
+        // A group may hold more cards than the window shows at once.
+        if !app.is_visible(&card(origin)) {
+            app.scroll(grid.center(), -4000.0);
+        }
+        assert!(app.is_visible(&card(origin)), "{} has a card", origin.id());
         assert!(app.shows_text(shell_text::origin_name(origin)), "{} shows its name", origin.id());
+        app.scroll(grid.center(), 4000.0);
     }
     let entry = Entry::new(SUZANNE, Plane::new(SUZANNE));
     let (folds, _) = entry.step_counts();
@@ -86,16 +98,45 @@ fn every_plane_has_a_card_with_its_name_kind_and_facts_in_its_group() {
     let darts = app.control(&card(DART)).expect("listed").rect;
     let suzanne = app.control(&card(SUZANNE)).expect("listed").rect;
     assert!(suzanne.top() > darts.bottom(), "gliders follow the darts");
+    assert_eq!(cards_in_order(&app).first(), Some(&Origin::BlankSheet), "a player's own plane starts first");
+    assert!(app.shows_text(text::START_FRESH));
 
     let mut app = phone();
+    assert!(app.is_visible(&card(Origin::BlankSheet)), "the blank sheet shows on a phone without scrolling");
     let first = app.control(&card(DART)).expect("listed").rect;
-    let second = app.control(&card(Origin::Preset(Preset::TheBasic))).expect("listed").rect;
+    let second = app.control(&card(Origin::Preset(Preset::HeavyNosed))).expect("listed").rect;
     assert!((first.top() - second.top()).abs() < 1.0, "two cards to a row on a phone");
     assert!(first.height() >= 44.0 && first.width() > 150.0, "cards are touch targets: {first:?}");
-    let blank = card(Origin::BlankSheet);
-    assert!(!app.is_visible(&blank), "the phone's page scrolls");
+    let last = card(*cards_in_order(&app).last().expect("cards show"));
+    let unseen = Origin::all().find(|origin| !app.is_visible(&card(*origin))).expect("the phone's page scrolls");
     app.scroll(first.center(), -4000.0);
-    assert!(app.is_visible(&blank), "and the last card comes into view");
+    assert!(app.is_visible(&card(unseen)) && app.is_visible(&last), "and the last card comes into view");
+}
+
+/// A group once had to fit the window: with six gliders the blank sheet,
+/// then the last card, lay below a desktop window.
+#[test]
+fn a_group_with_more_cards_than_a_row_holds_goes_on_in_the_next_row() {
+    let planes: Vec<Entry> = Origin::all().map(|origin| Entry::new(origin, Plane::new(origin))).collect();
+    let gliders: Vec<&Entry> = planes.iter().filter(|entry| entry.origin != Origin::BlankSheet).collect();
+    let blank: Vec<&Entry> = planes.iter().filter(|entry| entry.origin == Origin::BlankSheet).collect();
+    assert!(gliders.len() >= 7, "enough planes to wrap twice");
+    let rows = grid::rows(&[("Start", blank), ("Many", gliders.clone())], 3);
+    let lengths: Vec<usize> = rows.iter().map(Vec::len).collect();
+    let mut expected = vec![1];
+    expected.extend(gliders.chunks(3).map(<[&Entry]>::len));
+    assert_eq!(lengths, expected, "the long group does not fit beside the first and wraps by itself");
+    let headings: Vec<&str> = rows.iter().flatten().filter_map(|(heading, _)| *heading).collect();
+    assert_eq!(headings, ["Start", "Many"], "one heading per group, on its first card");
+    let drawn: Vec<Origin> = rows.iter().flatten().map(|(_, entry)| entry.origin).collect();
+    assert_eq!(drawn.len(), planes.len(), "every plane has its card");
+
+    // Short groups share a row; the grid of the presets begins with the blank sheet.
+    let groups = grid::groups(&planes);
+    assert_eq!(groups[0].1.iter().map(|entry| entry.origin).collect::<Vec<_>>(), [Origin::BlankSheet]);
+    let rows = grid::rows(&groups, 6);
+    assert_eq!(rows[0].first().map(|(_, entry)| entry.origin), Some(Origin::BlankSheet));
+    assert!(rows[0].len() > 1, "the darts stand beside the blank sheet where a row holds both");
 }
 
 #[test]
@@ -133,6 +174,104 @@ fn a_drag_turns_the_large_picture_and_a_fixed_view_sets_it() {
     app.touch_drag(view.center(), view.center() + egui::vec2(0.0, -150.0));
     assert_ne!(detail(&app).turn, ViewOffset::default(), "a finger turns the picture");
     assert_eq!(app.control("gallery-view").expect("still there").rect, view, "and does not scroll the page");
+}
+
+/// The page of the dart in a window of `size` points.
+fn page_at(size: [f32; 2], touch: bool) -> Headless {
+    let mut app = Headless::start(size[0], size[1]).touch(touch);
+    if touch {
+        app.tap(&card(DART)).expect("listed");
+    } else {
+        app.click(&card(DART)).expect("listed");
+    }
+    app.advance(0.2);
+    app
+}
+
+/// A phone held sideways, upright, a small phone both ways, and two
+/// desktop windows.
+const PAGE_SIZES: [([f32; 2], bool); 6] = [
+    ([844.0, 390.0], true),
+    ([390.0, 844.0], true),
+    ([320.0, 568.0], true),
+    ([568.0, 320.0], true),
+    ([1280.0, 800.0], false),
+    ([1000.0, 600.0], false),
+];
+
+/// On a phone held sideways the turnable picture once filled the page's
+/// left part, and the fixed views lay below it where no finger got to.
+#[test]
+fn the_picture_and_its_fixed_views_show_without_scrolling_at_every_size() {
+    for (size, touch) in PAGE_SIZES {
+        let app = page_at(size, touch);
+        let page = app.core().layout().expect("a frame ran").content;
+        let view = app.control("gallery-view").unwrap_or_else(|| panic!("{size:?}: the picture shows")).rect;
+        assert!(page.contains_rect(view), "{size:?}: the picture {view:?} is on the page {page:?}");
+        assert!(view.height() >= 120.0 && view.width() >= 160.0, "{size:?}: a picture to look at: {view:?}");
+        assert!(view.height() <= 0.72 * page.height(), "{size:?}: paper to scroll by is left beside {view:?}");
+        assert!(app.is_visible("gallery-back"), "{size:?}: the way back shows");
+        let mut cells = Vec::new();
+        for look in Look::FIXED {
+            let name = format!("gallery-view-{}", look.test_name());
+            let cell = app.control(&name).unwrap_or_else(|| panic!("{size:?}: {name} shows without scrolling")).rect;
+            assert!(page.expand(0.5).contains_rect(cell), "{size:?}: {name} at {cell:?} is on the page");
+            assert!(!cell.intersects(view.shrink(0.5)), "{size:?}: {name} lies beside the picture");
+            assert!(cell.top() >= view.bottom() - 0.5, "{size:?}: {name} stands below the picture");
+            let least = if touch { 44.0 } else { 24.0 };
+            assert!(cell.height() >= least && cell.width() >= 44.0, "{size:?}: {name} is a target: {cell:?}");
+            cells.push(cell);
+        }
+        for pair in cells.windows(2) {
+            assert!(pair[0].right() <= pair[1].left() + 0.5, "{size:?}: the views stand side by side");
+        }
+    }
+}
+
+/// One owner per place: a finger on the picture turns it and never scrolls
+/// the page; a finger beside it scrolls the page and never turns it.
+#[test]
+fn a_finger_on_the_picture_turns_it_and_a_finger_beside_it_scrolls_the_page() {
+    for (size, touch) in PAGE_SIZES.into_iter().filter(|(_, touch)| *touch) {
+        let mut app = page_at(size, touch);
+        let view = app.control("gallery-view").expect("on the page").rect;
+        let above = app.control("gallery-view-above").expect("on the page").rect;
+        app.touch_drag(view.center() + egui::vec2(0.0, 40.0), view.center() - egui::vec2(0.0, 40.0));
+        app.advance(0.2);
+        assert_ne!(detail(&app).turn, ViewOffset::default(), "{size:?}: a finger turns the picture");
+        assert_eq!(app.control("gallery-view").expect("still there").rect, view, "{size:?}: and scrolls nothing");
+        assert_eq!(app.control("gallery-view-above").expect("still there").rect, above, "{size:?}");
+
+        // A finger that moves on a button does not press it: it scrolls
+        // the column the button is in.
+        let turn = detail(&app).turn;
+        let fold = app.control("gallery-fold").expect("the actions show").rect;
+        app.touch_drag(fold.center(), fold.center() - egui::vec2(0.0, 60.0));
+        app.advance(0.2);
+        assert_eq!(detail(&app).turn, turn, "{size:?}: a finger beside the picture does not turn it");
+        let moved = app.control("gallery-fold").map(|control| control.rect);
+        assert_ne!(moved, Some(fold), "{size:?}: it scrolls the page");
+    }
+}
+
+/// The wheel over the picture once zoomed it and, in a low window, scrolled
+/// the page as well; in a narrow window it only scrolled.
+#[test]
+fn the_wheel_over_the_picture_zooms_it_and_scrolls_nothing() {
+    for size in [[1280.0, 800.0], [1000.0, 600.0], [760.0, 420.0], [600.0, 700.0]] {
+        let mut app = page_at(size, false);
+        let view = app.control("gallery-view").expect("on the page").rect;
+        let fold = app.control("gallery-fold").expect("the actions show").rect;
+        app.scroll(view.center(), -120.0);
+        assert_ne!(detail(&app).turn, ViewOffset::default(), "{size:?}: the wheel zooms the picture");
+        assert_eq!(app.control("gallery-view").expect("still there").rect, view, "{size:?}: and scrolls nothing");
+        assert_eq!(app.control("gallery-fold").map(|control| control.rect), Some(fold), "{size:?}");
+
+        let turn = detail(&app).turn;
+        app.scroll(fold.center(), -120.0);
+        assert_eq!(detail(&app).turn, turn, "{size:?}: beside the picture the wheel zooms nothing");
+        assert_ne!(app.control("gallery-fold").map(|control| control.rect), Some(fold), "{size:?}: it scrolls");
+    }
 }
 
 /// Each fixed view looks from where its name says, at the plane, and
@@ -210,8 +349,7 @@ fn fold_it_opens_the_fold_step_and_throw_it_the_throw_step_with_this_plane() {
 fn the_keyboard_moves_between_cards_and_opens_one() {
     let mut app = desktop();
     app.key(Key::ArrowRight);
-    let first =
-        Origin::all().find(|origin| matches!(origin, Origin::Preset(p) if p.kind() == paper_fold::PlaneKind::Dart));
+    let first = cards_in_order(&app).first().copied();
     assert_eq!(focus(&app), first, "the first arrow key stands on the first card");
     app.key(Key::ArrowRight);
     let second = focus(&app).expect("on a card");
@@ -227,6 +365,129 @@ fn the_keyboard_moves_between_cards_and_opens_one() {
     assert_eq!(detail(&app).origin, second, "Enter opens the card");
     app.key(Key::Escape);
     assert_eq!(focus(&app), Some(second), "Escape goes back to it");
+}
+
+/// What has the keyboard focus.
+fn focused(app: &Headless) -> Option<egui::Id> {
+    app.core().egui_ctx().memory(|memory| memory.focused())
+}
+
+/// The card the arrow keys stood on once took the keyboard focus back in
+/// every frame, so after an arrow key or Back the tab key was stuck there.
+#[test]
+fn the_tab_key_leaves_the_card_the_arrow_keys_stand_on_and_reaches_every_control() {
+    let mut app = desktop();
+    app.click(&card(SUZANNE)).expect("listed");
+    app.click("gallery-back").expect("the page has a way back");
+    app.advance(0.1);
+    let on_card = focused(&app);
+    assert!(on_card.is_some(), "back in the grid, the card just seen has the keyboard focus");
+
+    app.key(Key::Tab);
+    let next = focused(&app);
+    assert!(next.is_some() && next != on_card, "the tab key moves the focus on");
+    app.advance(0.3);
+    assert_eq!(focused(&app), next, "and the card does not take it back");
+    let after = focus(&app).expect("on a card");
+    assert_ne!(after, SUZANNE, "the arrow keys go on from the card the tab key reached");
+    app.key(Key::ArrowLeft);
+    assert_eq!(focus(&app), Some(SUZANNE), "one card back");
+
+    // Round the whole window: every card, the three steps and the menu,
+    // and nothing that shows no focus ring, such as the paper behind them.
+    let mut reached = std::collections::HashSet::new();
+    for _ in 0..3 * Origin::all().count() {
+        app.key(Key::Tab);
+        reached.extend(focused(&app));
+    }
+    assert_eq!(reached.len(), Origin::all().count() + 4, "the tab key stops on every control and nowhere else");
+
+    // The same after an arrow key.
+    let mut app = desktop();
+    app.key(Key::ArrowRight);
+    let on_card = focused(&app);
+    assert!(on_card.is_some(), "an arrow key puts the focus on a card");
+    app.key(Key::Tab);
+    app.advance(0.3);
+    assert!(focused(&app).is_some() && focused(&app) != on_card, "the tab key moves on from it");
+}
+
+/// With the focus on a control of the top bar, Enter is that control's:
+/// Enter on the menu's button once opened the page of a card as well.
+#[test]
+fn enter_belongs_to_the_control_that_has_the_focus() {
+    let mut app = desktop();
+    app.key(Key::ArrowRight);
+    let first = focus(&app).expect("the first arrow key stands on the first card");
+    let last = cards_in_order(&app).last().copied();
+    // The tab key walks the top bar first: the three steps, then the menu.
+    for _ in 0..3 * Origin::all().count() {
+        app.key(Key::Tab);
+        if focus(&app) == last {
+            break;
+        }
+    }
+    assert_eq!(focus(&app), last, "the tab key reached the last card");
+    for _ in 0..4 {
+        app.key(Key::Tab);
+    }
+    assert!(focused(&app).is_some(), "the focus is on the menu's button");
+    app.key(Key::Enter);
+    assert!(app.is_visible("menu-about"), "Enter opens the menu");
+    assert!(matches!(state(&app).page, Page::Grid { .. }), "and no page behind it");
+    assert_ne!(last, Some(first));
+}
+
+fn open_about(app: &mut Headless) {
+    app.click("app-menu").expect("the top bar has the menu");
+    app.click("menu-about").expect("the menu offers About");
+    assert!(app.is_visible("about-close"), "the About panel is open");
+}
+
+/// On a plane's page Escape once closed About and went back to the grid as
+/// well, and with the menu open it left the page and the menu stayed.
+#[test]
+fn escape_closes_a_panel_of_the_shell_before_it_leaves_the_page() {
+    let mut app = desktop();
+    app.click(&card(SUZANNE)).expect("listed");
+    open_about(&mut app);
+    app.key(Key::ArrowRight);
+    assert_eq!(detail(&app).step, 0, "the arrow keys do not walk the steps behind the panel");
+    app.key(Key::Escape);
+    assert!(!app.is_visible("about-close"), "Escape closes the About panel");
+    assert_eq!(detail(&app).origin, SUZANNE, "and the page stays");
+
+    app.click("app-menu").expect("the top bar has the menu");
+    assert!(app.is_visible("menu-about"));
+    app.key(Key::Escape);
+    assert!(!app.is_visible("menu-about"), "Escape closes the menu");
+    assert_eq!(detail(&app).origin, SUZANNE, "and the page stays");
+
+    app.key(Key::Escape);
+    assert_eq!(focus(&app), Some(SUZANNE), "with nothing above the page, Escape goes back to the grid");
+}
+
+/// In the grid with About or the menu open, the arrow keys and Enter once
+/// opened a page behind it.
+#[test]
+fn the_grid_behind_a_panel_of_the_shell_takes_no_keys_and_no_click() {
+    let mut app = desktop();
+    open_about(&mut app);
+    app.key(Key::ArrowRight);
+    app.key(Key::Enter);
+    app.advance(0.1);
+    assert_eq!(focus(&app), None, "no card took the focus behind the panel");
+    assert!(app.is_visible("about-close"), "the panel is still open");
+    app.key(Key::Escape);
+
+    app.click("app-menu").expect("the top bar has the menu");
+    app.key(Key::ArrowRight);
+    assert_eq!(focus(&app), None, "nor behind the menu");
+    app.click(&card(DART)).expect("listed");
+    assert!(!app.is_visible("menu-about"), "a click on a card behind the menu closes the menu");
+    assert_eq!(focus(&app), None, "and opens no page");
+    app.click(&card(DART)).expect("listed");
+    assert_eq!(detail(&app).origin, DART, "the next click is the grid's");
 }
 
 #[test]
@@ -312,6 +573,11 @@ fn pictures_to_look_at() {
     let fold = app.control("gallery-fold").expect("on the page").rect;
     app.touch_drag(fold.center(), fold.center() - egui::vec2(0.0, 600.0));
     save(&mut app, "plane-phone-scrolled");
+    for (size, touch) in PAGE_SIZES {
+        let mut app = page_at(size, touch);
+        app.set_scale(if touch { 2.0 } else { 1.0 });
+        save(&mut app, &format!("plane-page-{}x{}", size[0], size[1]));
+    }
 }
 
 /// The contact sheets: for each preset one PNG with the four fixed views of

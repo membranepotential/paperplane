@@ -207,7 +207,16 @@ fn the_steps_list_the_buttons_and_the_arrow_keys_walk_through_the_folds() {
     open_gallery(&mut app);
     app.click("plane-classic_dart").expect("the gallery lists the dart");
     app.click("gallery-fold").expect("the dart's page offers to fold it");
-    assert_eq!(progress(&app), Progress::Finished, "a plane from the gallery shows finished");
+    assert_eq!(progress(&app), Progress::After(0), "\"Fold it step by step\" begins at the bare sheet");
+    assert!(app.control("fold-step-0").is_some_and(|step| step.enabled), "with every step still listed");
+
+    // "Throw it" opens the finished plane; back in the Fold step it is still finished.
+    // The gallery still shows the dart's page.
+    open_gallery(&mut app);
+    app.click("gallery-throw").expect("the dart's page offers to throw it");
+    assert_eq!(app.step(), Some(Step::Throw));
+    app.click("step-fold").expect("back to the Fold step");
+    assert_eq!(progress(&app), Progress::Finished, "a thrown plane is the finished one");
 }
 
 #[test]
@@ -404,6 +413,109 @@ fn panels_take_the_pointer_from_the_view() {
     assert_eq!(app.camera().expect("a frame ran").eye, before, "a drag on a panel does not turn the view");
 }
 
+/// On a phone the first tab of the fold screen holds the steps in the Fold
+/// step and the sliders that shape the plane in the Shape step. It was
+/// called "Steps" in both.
+#[test]
+fn the_first_tab_of_the_sheet_is_named_after_what_it_holds_in_each_step() {
+    let mut app = phone(2.0);
+    let label = |app: &Headless| {
+        let tab = app.control("tab-steps").expect("the sheet has its tabs").rect;
+        let inside: Vec<String> =
+            app.texts().iter().filter(|text| tab.contains(text.pos)).map(|text| text.text.clone()).collect();
+        inside.join(" ")
+    };
+    assert_eq!(label(&app), "Steps");
+    app.tap("step-shape").expect("the Shape step opens");
+    assert_eq!(label(&app), "Shape");
+    app.tap("step-fold").expect("and back");
+    assert_eq!(label(&app), "Steps");
+}
+
+/// Entering the Throw step takes some tenths of a second, in which the
+/// program draws nothing. The frame before says so, and it is the frame
+/// the player looks at meanwhile.
+#[test]
+fn the_frame_before_the_throw_step_opens_says_one_moment() {
+    const ONE_MOMENT: &str = "One moment: getting the plane ready to fly.";
+    let mut app = desktop();
+    let throw = app.control("step-throw").expect("the step control").rect.center();
+    app.press(throw);
+    assert!(!app.shows_text(ONE_MOMENT));
+    // The frame of the click: still the Fold step, with the message.
+    app.release(throw);
+    assert_eq!(app.step(), Some(Step::Fold), "the step opens in the next frame");
+    assert!(app.shows_text(ONE_MOMENT), "{:?}", app.texts());
+    assert!(app.repaint_after().is_zero(), "and the next frame comes at once");
+    app.advance(0.0);
+    assert_eq!(app.step(), Some(Step::Throw));
+    assert!(!app.shows_text(ONE_MOMENT), "the message goes with the wait");
+
+    // Fold and Shape open at once, without a message.
+    let shape = app.control("step-shape").expect("the step control").rect.center();
+    app.press(shape);
+    app.release(shape);
+    assert!(!app.shows_text(ONE_MOMENT));
+    app.advance(0.0);
+    assert_eq!(app.step(), Some(Step::Shape));
+
+    // "Throw it" in the gallery says it too, over the plane's page.
+    let mut app = Headless::start(DESKTOP[0], DESKTOP[1]);
+    app.click("plane-classic_dart").expect("the dart has a card");
+    let throw_it = app.control("gallery-throw").expect("the page offers Throw").rect.center();
+    app.press(throw_it);
+    app.release(throw_it);
+    assert!(app.shows_text(ONE_MOMENT));
+    assert!(app.shows_text("Throw it"), "over the page the player clicked on");
+    app.advance(0.0);
+    assert_eq!(app.step(), Some(Step::Throw));
+}
+
+/// How long the two slow starts take: the first frames of the gallery, which
+/// fold and shape every plane, and entering the Throw step, which prepares
+/// the flight. It prints the times and asserts nothing about them. Run it with
+///
+/// ```text
+/// cargo test -p paper-app --release --test shell -- --ignored start_times --nocapture
+/// ```
+#[test]
+#[ignore = "prints times for a person to read; run it with --release"]
+fn start_times() {
+    let milliseconds = |work: &mut dyn FnMut()| {
+        let start = std::time::Instant::now();
+        work();
+        start.elapsed().as_secs_f64() * 1000.0
+    };
+    for _ in 0..3 {
+        // `Headless::start` runs the gallery's first two frames.
+        let mut app = None;
+        let gallery = milliseconds(&mut || app = Some(Headless::start(DESKTOP[0], DESKTOP[1])));
+        let mut app = app.expect("started");
+        let idle = milliseconds(&mut || app.advance(0.0));
+        println!("gallery, first two frames: {gallery:.1} ms; a later frame: {idle:.2} ms");
+    }
+    for origin in Origin::all() {
+        let mut app = Headless::start(DESKTOP[0], DESKTOP[1]);
+        app.core_mut().app_mut().open_plane(origin);
+        app.advance(0.1);
+        // The plane is shaped when first asked for; entering builds the
+        // throw stage with the plane's airframe; the first frame shows it.
+        let mut flies = false;
+        let shape = milliseconds(&mut || flies = app.core_mut().app_mut().plane.flight_ready().is_ok());
+        if !flies {
+            println!("{}: does not fly", origin.id());
+            continue;
+        }
+        let enter = milliseconds(&mut || app.core_mut().app_mut().go_to(Step::Throw).expect("it flies"));
+        let first = milliseconds(&mut || app.advance(0.0));
+        let next = milliseconds(&mut || app.advance(0.0));
+        println!(
+            "{}: shaping {shape:.1} ms, entering Throw {enter:.1} ms, its first frame {first:.1} ms; the next frame {next:.2} ms",
+            origin.id()
+        );
+    }
+}
+
 #[test]
 fn an_idle_window_sleeps() {
     let mut app = desktop();
@@ -495,6 +607,84 @@ mod graphics {
         app.core_mut().set_graphics(hardware());
         app.advance(0.1);
         assert!(!app.is_visible("software-warning"), "a graphics card brings no warning");
+    }
+
+    /// The warning once floated over whatever the screen showed below the
+    /// top bar: the first cards of the gallery, a card in the view.
+    #[test]
+    fn the_warning_lies_on_nothing_a_screen_shows() {
+        for (size, touch) in
+            [([1280.0, 800.0], false), ([844.0, 390.0], true), ([390.0, 844.0], true), ([320.0, 568.0], true)]
+        {
+            let mut app = Headless::start(size[0], size[1]).touch(touch);
+            app.core_mut().set_graphics(software());
+            app.advance(0.1);
+            let warning = app.control("software-warning").expect("the warning shows").rect;
+            let dismiss = app.control("software-warning-dismiss").expect("with its button").rect;
+            assert!(warning.contains_rect(dismiss), "{size:?}: the button is on the warning");
+            assert!(dismiss.height() >= if touch { 44.0 } else { 24.0 }, "{size:?}: {dismiss:?}");
+            let text = app.texts().iter().find(|shown| shown.text.contains("graphics card")).expect("the text").pos;
+            assert!(warning.contains(text) && text.x < dismiss.left(), "{size:?}: the text stands beside the button");
+
+            // In the gallery: every card that shows lies below the warning.
+            let cards: Vec<_> = app
+                .core()
+                .controls()
+                .iter()
+                .filter(|(id, _)| id.as_str().starts_with("plane-"))
+                .map(|(id, control)| (id.as_str().to_owned(), control.rect))
+                .collect();
+            assert!(!cards.is_empty(), "{size:?}: cards show");
+            for (name, card) in cards {
+                assert!(!card.intersects(warning.shrink(0.5)), "{size:?}: {name} meets the warning");
+            }
+
+            // In a step: the view, the panels and the sheet begin below it.
+            app.core_mut().app_mut().open_plane(DART);
+            app.advance(0.1);
+            assert!(app.step().is_some(), "a step is open");
+            let layout = *app.core().layout().expect("a frame ran");
+            let warning = app.control("software-warning").expect("the warning stays").rect;
+            assert_eq!(warning, layout.notice_bar);
+            let surfaces = app.core().controls().surfaces().to_vec();
+            let below: Vec<_> = surfaces.into_iter().filter(|surface| *surface != warning).collect();
+            assert!(below.len() >= 2, "{size:?}: panels and bars show");
+            for surface in below {
+                let top_bar = surface.bottom() <= warning.top() + 0.5;
+                assert!(top_bar || surface.top() >= warning.bottom() - 0.5, "{size:?}: {surface:?} meets the warning");
+            }
+            for name in ["view", "sheet-grip"] {
+                if let Some(control) = app.control(name) {
+                    assert!(!control.rect.intersects(warning.shrink(0.5)), "{size:?}: {name} meets the warning");
+                }
+            }
+        }
+    }
+
+    /// The grip of the sheet was 16 points high for a finger.
+    #[test]
+    fn a_finger_pulls_the_sheet_by_a_grip_of_44_points() {
+        for size in [[390.0, 844.0], [320.0, 568.0], [568.0, 320.0]] {
+            let mut app = Headless::new(size[0], size[1]).touch(true);
+            let grip = app.control("sheet-grip").expect("a narrow layout has the sheet").rect;
+            assert!(grip.height() >= 44.0 && grip.width() >= 44.0, "{size:?}: {grip:?}");
+            for name in ["tab-steps", "tab-pattern"] {
+                let tab = app.control(name).expect("the tabs show").rect;
+                assert!(!tab.intersects(grip.shrink(0.5)), "{size:?}: the grip takes nothing from {name}");
+            }
+            // A finger at the far edge of the grip, outside the strip, opens the sheet.
+            let layout = *app.core().layout().expect("a frame ran");
+            let Panels::Sheet(sheet) = layout.panels else { panic!("narrow") };
+            let outside = match sheet.pull {
+                Pull::Up => egui::pos2(grip.center().x, grip.top() + 4.0),
+                Pull::Down => egui::pos2(grip.center().x, grip.bottom() - 4.0),
+            };
+            assert!(!sheet.grip.contains(outside));
+            app.finger_down(0, outside);
+            app.finger_up(0, outside);
+            app.advance(1.0);
+            assert!(app.is_visible("sheet-body"), "{size:?}: the tap opened the sheet");
+        }
     }
 
     #[test]

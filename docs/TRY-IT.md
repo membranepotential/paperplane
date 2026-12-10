@@ -65,6 +65,4 @@ Work on these is running or planned; see [STATUS.md](../STATUS.md).
 | Fold screen | A plane folded by hand can end on its side in the Shape step if "Keel" is opened before "Wing angle". A fold made at an earlier step can leave bent corners that no longer fit; "Remove this bend" cures it. "Layers at the thickest place" is too high on five planes. |
 | Fold screen | The mirror line shows in the crease pattern only, not on the paper. On a phone the tool row runs off the right edge when a fold waits for "Fold", and hints say "click". |
 | Throw screen | Some sentences on the result card read wrong: a toss far below a plane's slowest speed is called "Glided steadily", and some throws above the marked loop speed do not loop. No force arrows in the replay. On a phone held sideways the Throw panel is cut. |
-| Gallery | The Basic is listed as a dart; its source calls it a glider for a gentle toss. |
-| Browser | Firefox sometimes keeps drawing when nothing moves (seen twice under heavy GPU load, not reproduced on a quiet machine). |
 | Not built | Story mode, sound, saving and sharing planes, Steam. |

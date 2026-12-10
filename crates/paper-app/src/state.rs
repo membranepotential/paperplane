@@ -69,9 +69,9 @@ pub enum Stage {
     Fold(FoldView),
     Throw(ThrowStage),
     /// A screen that exists only in this crate's tests, to prove the
-    /// contract of `screen`.
+    /// contract of `screen`. Boxed: it records far more than a screen keeps.
     #[cfg(test)]
-    Probe(crate::probe::Probe),
+    Probe(Box<crate::probe::Probe>),
 }
 
 impl Stage {
@@ -183,6 +183,14 @@ impl App {
         self.stage = Stage::Fold(FoldView::Flat);
     }
 
+    /// [`App::open_plane`], with the walk through the steps at its start:
+    /// the Fold step shows the bare sheet of the plane, every step still
+    /// ahead (the gallery's "Fold it step by step").
+    pub fn open_plane_at_the_sheet(&mut self, origin: Origin) {
+        self.open_plane(origin);
+        self.fold.start_at_the_sheet();
+    }
+
     /// What the open screen may read and change.
     pub fn screen_mut(&mut self) -> ScreenMut<'_> {
         match &mut self.stage {
@@ -207,7 +215,7 @@ impl App {
     /// Opens the test screen.
     #[cfg(test)]
     pub(crate) fn open_probe(&mut self, probe: crate::probe::Probe) {
-        self.stage = Stage::Probe(probe);
+        self.stage = Stage::Probe(Box::new(probe));
     }
 
     #[cfg(test)]
