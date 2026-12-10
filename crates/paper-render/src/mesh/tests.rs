@@ -221,7 +221,8 @@ fn the_face_beside_a_layer_on_top_darkens_toward_its_edge() {
     let geometry = weighted_plate(1);
     let mesh = mesh(&geometry);
     let t = shown_thickness(&geometry);
-    let band = cover_band(t);
+    let band =
+        Shown::new(geometry.paper().thickness.metres(), Exaggeration::new(EXAGGERATION).expect("valid factor")).band();
     let strip_edge = 0.02;
     let top = plate_layer(&geometry, 0) + t / 2.0;
     for vertex in vertices(&mesh).filter(|v| is_face(v) && (position(v).y - top).abs() < 1e-7) {
@@ -532,7 +533,7 @@ fn pressed_flat_the_shade_of_a_fold_lies_under_its_flap() {
     assert_eq!(presets.len(), paper_fold::Preset::ALL.len(), "every preset folds");
     for folded in &presets {
         let flat = &folded.geometries()[0];
-        let band = Shown::new(flat.paper().thickness.metres(), exaggeration).band as f32;
+        let band = Shown::new(flat.paper().thickness.metres(), exaggeration).band() as f32;
         let mesh = PaperMesh::build(flat, exaggeration);
         let open = shaded(&mesh).filter(|(v, _)| is_face(v) && v.covered >= band * 0.999);
         let darkest = open.map(crevice_shade).fold(0.0, f32::max);

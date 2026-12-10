@@ -21,10 +21,10 @@ const CREVICE_REACH: f64 = 0.045;
 
 /// Width over which the shade inside a fold fades beyond the sides of the
 /// paper that hangs over the face, in metres: about the darkened band
-/// beside a layer's edge ([`cover_band`]), so a flap pressed flat shows no
+/// beside a layer's edge ([`Shown::band`]), so a flap pressed flat shows no
 /// shade beside it that its edge does not already cast.
 ///
-/// [`cover_band`]: super::vertex::cover_band
+/// [`Shown::band`]: super::shown::Shown::band
 pub(super) const CREVICE_SIDE_FADE: f64 = 0.002;
 
 /// The folds a face's vertices can name for the shade inside them: the

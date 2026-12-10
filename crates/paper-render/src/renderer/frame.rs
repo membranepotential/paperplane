@@ -8,7 +8,7 @@ use glam::DMat4;
 use paper_geom::DVec3;
 
 use crate::hall::BENCH;
-use crate::mesh::MotionRows;
+use crate::mesh::{MotionRows, Shown};
 use crate::{Gpu, Pose, Scene, Setting, ViewRect};
 
 use super::Renderer;
@@ -88,8 +88,8 @@ impl FrameUniform {
             sun_direction: vector(sun_direction()),
             viewport: [width as f32, height as f32, (1.0 / width) as f32, (1.0 / height) as f32],
             paper: scene.plane.map_or([0.0; 4], |plane| {
-                let shown = plane.geometry.paper().thickness.metres() * plane.exaggeration.factor();
-                [shown as f32, crate::mesh::cover_band(shown) as f32, 0.0, 0.0]
+                let shown = Shown::new(plane.geometry.paper().thickness.metres(), plane.exaggeration);
+                [shown.thickness() as f32, shown.band() as f32, 0.0, 0.0]
             }),
             hall_light_view_proj: matrix(hall_shadow.view_proj),
             shadow: [

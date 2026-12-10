@@ -10,13 +10,6 @@ use paper_geom::{DVec2, DVec3};
 
 use super::crevice::{CREVICE_ROOM, Crevice};
 
-/// Width of the darkened band beside the edge of a layer lying on a face, in
-/// metres: a little more than a millimetre plus a few shown thicknesses, so
-/// the band grows with the step it stands for.
-pub(crate) fn cover_band(shown_thickness: f64) -> f64 {
-    0.0012 + 4.0 * shown_thickness
-}
-
 /// What part of the paper a vertex belongs to. The shader tints by it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Surface {
@@ -66,7 +59,7 @@ pub(crate) struct PaperVertex {
     /// How many layers of paper lie at this place, this one included.
     pub layers: f32,
     /// Distance in metres to the edge of the nearest layer lying on this
-    /// face, at most [`cover_band`].
+    /// face, at most the band ([`Shown::band`](super::shown::Shown::band)).
     pub covered: f32,
     /// [`Surface::code`].
     pub surface: f32,

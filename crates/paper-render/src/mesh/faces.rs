@@ -8,7 +8,7 @@ use paper_geom::{ConvexPolygon, DVec2, DVec3, Line2};
 
 use super::crevice::{CREVICE_SIDE_FADE, ClosingFold, Crevice, CreviceSlots, EdgeBend, SIDES};
 use super::flat::{Box2, PanelFrame, barycentric, cut_along, distance_outside, sides, widened};
-use super::pile::Shown;
+use super::shown::Shown;
 use super::stacking::Cover;
 use super::vertex::{Corner, Surface};
 
@@ -176,7 +176,7 @@ pub(super) fn faces_of(
         let bend = &bends[i];
         for (k, (side, paper_side)) in SIDES.into_iter().zip([facing, away]).enumerate() {
             let normal = panel.normal() * side;
-            let offset = lift + normal * shown.half;
+            let offset = lift + normal * shown.half();
             let corner = |c: usize| {
                 let [w0, w1, w2] = piece.corners[c];
                 let on_paper = paper_centre * w0 + paper[i] * w1 + paper[j] * w2;

@@ -68,7 +68,7 @@ Lengths are in metres and angles in radians unless a unit is given. The CPU comp
 | $t$ | Thickness of the paper | `Paper::thickness` |
 | $k$ | Exaggeration factor, $k \ge 1$ | `Exaggeration` |
 | $h$ | Half the shown thickness, $h = k\,t/2$ | `Shown::half` |
-| $\beta$ | Width of the darkened band beside a layer, $\beta = 0.0012 + 4\,k\,t$ | `cover_band` |
+| $\beta$ | Width of the darkened band beside a layer, $\beta = 0.0012 + 4\,k\,t$ | `Shown::band` |
 | $\mathbf{n}$ | Unit normal of a surface | |
 | $\mathbf{l}$ | Unit vector toward the key light, $(-0.566,\ 0.707,\ -0.424)$ | `sun_direction` |
 | $L$ | Number of layers at a point | `PaperVertex::layers` |

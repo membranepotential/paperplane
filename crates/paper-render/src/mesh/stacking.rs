@@ -12,7 +12,7 @@ use crate::Exaggeration;
 use super::crevice::{ClosingFold, closing_folds};
 use super::faces::{FacePiece, pieces};
 use super::flat::{Box2, PanelFrame, paper_centre, paper_edge};
-use super::pile::Shown;
+use super::shown::Shown;
 
 /// Parallel panels closer than this many paper thicknesses belong to one
 /// stack. A stack of 30 layers is already thick for a paper plane; separate
@@ -29,7 +29,7 @@ const STACK_REACH_LAYERS: f64 = 32.0;
 /// renderer reuses it (see [`Stacking::fits`]).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Stacking {
-    band: f64,
+    shown: Shown,
     pub(super) panels: Vec<PanelStacking>,
 }
 
@@ -83,7 +83,7 @@ impl Stacking {
                     folds.iter().filter_map(|fold| frames[index].paper_polygon(panel, &fold.overhang)).collect();
                 PanelStacking {
                     paper: panel.paper_points().to_vec(),
-                    pieces: pieces(panel, &frames[index], &covers, shown.band, &overhangs),
+                    pieces: pieces(panel, &frames[index], &covers, shown.band(), &overhangs),
                     kinds,
                     matches,
                     max_layers: 1 + covers.len() as u32,
@@ -92,7 +92,7 @@ impl Stacking {
                 }
             })
             .collect();
-        Stacking { band: shown.band, panels }
+        Stacking { shown, panels }
     }
 
     /// True if this stacking holds for `geometry`: the same panels on the
@@ -110,8 +110,8 @@ impl Stacking {
     pub fn fits(&self, geometry: &PlaneGeometry, exaggeration: Exaggeration) -> bool {
         let thickness = geometry.paper().thickness.metres();
         let panels = geometry.panels();
-        let moved = self.band / 2.0;
-        self.band == Shown::new(thickness, exaggeration).band
+        let moved = self.shown.band() / 2.0;
+        self.shown == Shown::new(thickness, exaggeration)
             && self.panels.len() == panels.len()
             && self.panels.iter().zip(panels).all(|(stack, panel)| {
                 let frame = PanelFrame::new(panel);

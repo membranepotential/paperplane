@@ -28,6 +28,7 @@ mod edges;
 mod faces;
 mod flat;
 mod pile;
+mod shown;
 mod stacking;
 mod vertex;
 
@@ -44,11 +45,12 @@ use edges::{EdgePiece, JOINT_VERTICES, gaps, joint, rim};
 use faces::{FaceShade, faces_of};
 use flat::PanelFrame;
 pub use pile::DrawnPile;
-use pile::{Shown, lifts};
+use pile::lifts;
+pub(crate) use shown::Shown;
 use stacking::CreaseMatch;
 pub(crate) use stacking::Stacking;
 use vertex::{Corner, oriented};
-pub(crate) use vertex::{FoldShading, MotionRows, PaperVertex, cover_band, wgsl_constants};
+pub(crate) use vertex::{FoldShading, MotionRows, PaperVertex, wgsl_constants};
 
 /// Where a panel lies, with its lift: a frame in its plane. Two placements
 /// of the same panel give the rigid motion between them.
