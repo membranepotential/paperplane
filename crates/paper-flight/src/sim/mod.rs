@@ -14,12 +14,15 @@
 //!   way there.
 //! - [`checked`]: the flight with the stiffness check of D17 step 1.
 //! - [`record`]: a whole flight as a [`Trajectory`].
+//! - [`paper`]: the one place that chooses how a throw of stiff or
+//!   bending paper flies ([`PaperFlight::new`], D68, D73).
 
 mod checked;
 mod fold_up;
 mod hall;
 mod input;
 mod integrator;
+mod paper;
 mod record;
 
 use std::cell::Cell;
@@ -38,6 +41,7 @@ pub use checked::CheckedFlight;
 pub use fold_up::{FOLD_TIME, FoldUp, Strain};
 pub use hall::{Landing, Obstacle};
 pub use input::{MAX_FLIGHT_TIME, MAX_THROW_SPEED, MAX_THROW_SPIN, Quantity, SimulationError};
+pub use paper::{PaperFlight, PaperMode, Plane};
 pub use record::{Trajectory, simulate, simulate_with_structure};
 
 use fold_up::{FoldWatch, load_factor};

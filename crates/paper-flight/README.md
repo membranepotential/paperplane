@@ -17,7 +17,7 @@ The crate is pure: no I/O, no clock, no randomness. The same input gives the sam
 | `added_mass` | The 6×6 added mass of the plane |
 | `mass` | Mass, first and second moment of thin triangles of paper: the mass properties of the flight model and of the mesh of the flexible plane |
 | `linalg` | The small dense linear algebra: 3×3 helpers, 6×6 matrices of a motion, the eigenproblem of a small symmetric matrix (Jacobi), and LU factors for many right-hand sides |
-| `sim` | A flight in progress: `Simulation` (stiff, flexible or watched), `Ending`, `GuardActivity`. Its files: `input` (the limits, `Quantity`, `SimulationError`), `hall` (`Obstacle`, `Landing`, the first contact), `integrator` (the Runge–Kutta step), `fold_up` (`FOLD_TIME`, `FoldUp`, `Strain`), `checked` (`CheckedFlight`, the flight with the stiffness check), `record` (`Trajectory`, `simulate`, `simulate_with_structure`) |
+| `sim` | A flight in progress: `Simulation` (stiff, flexible or watched), `Ending`, `GuardActivity`. Its files: `input` (the limits, `Quantity`, `SimulationError`), `hall` (`Obstacle`, `Landing`, the first contact), `integrator` (the Runge–Kutta step), `fold_up` (`FOLD_TIME`, `FoldUp`, `Strain`), `checked` (`CheckedFlight`, the flight with the stiffness check), `record` (`Trajectory`, `simulate`, `simulate_with_structure`), `paper` (`PaperFlight`, `PaperMode`, `Plane`: how a throw of stiff or bending paper flies) |
 | `flex` | The flexible plane, see [The flexible plane: structure](#the-flexible-plane-structure): the mesh (`mesh`, `triangulate`), its springs (`energy`), the sparse solve (`sparse`), the modes (`modes`, `motion`), `FlexModel` (`model`), `Shape` and `ReleaseShape` (`shape`), the air on the bent plane (`air`) and the bending part of a flight (`run`) |
 | `handling` | What the force model says about a plane before it is thrown: `Handling` with `Balance`, `Trim`, `Glide`, `SpeedRange` and `YawStability` (decision D20) |
 | `report` | What happened in a flight: `FlightReport` with `FlightClass`, `FlightEvent`, `FlightNumbers` and `Tip` (decision D20) |
@@ -56,6 +56,7 @@ Main types:
 - **`ThrowParams`**, **`Environment`** (with **`Hall`**) and **`AeroParams`** are plain structs with public fields and defaults. Their fields are listed under [Parameters](#parameters).
 - **`RigidState`** is position, velocity, orientation and angular velocity at one moment.
 - **`Simulation`** is a flight in progress. `step` advances it by `PHYSICS_DT`.
+- **`PaperFlight::new`** is the one place that chooses how a throw of stiff or bending paper (`PaperMode`) flies, for the app's throw screen and for `paper-cli` (decisions D68 and D73). See [Stiff or bending paper](#stiff-or-bending-paper).
 - **`CheckedFlight`** is a `Simulation` with the stiffness check of a `Structure`: it ends at the landing, or earlier when a member of the plane folds up for `FOLD_TIME` (decision D21). A plane that holds flies exactly as in a `Simulation`.
 - **`Trajectory`** is a recorded flight: the state at release and after every step, the `Ending` if there was one (`Landed` or `FoldedUp`), and the `Strain`s: the moments from which a load would have folded the plane up, had it lasted for `FOLD_TIME`.
 - **`Handling`** holds what the force model says about a plane in steady, straight air: where it balances (`Balance`, the value behind the balance drawing of the interface), how it glides, when it stalls, which release speeds it takes, whether a sideslip grows, and whether its two sides differ.
@@ -219,7 +220,7 @@ assert_eq!(flight.strains.len(), 1);
 assert!(matches!(flight.ending, Some(Ending::Landed(_))));
 ```
 
-A screen that steps the flight itself uses `CheckedFlight::new` and `step`, which returns the `Ending` once there is one. To report on such a flight, put the states it kept into a `Trajectory`: the states `sample_interval` apart and, as the last sample, the state at the ending.
+A caller that steps a checked flight itself uses `CheckedFlight::new` and `step`, which returns the `Ending` once there is one. The app's throw screen and `paper-cli` no longer fly this check; they fly [stiff or bending paper](#stiff-or-bending-paper). To report on such a flight, put the states it kept into a `Trajectory`: the states `sample_interval` apart and, as the last sample, the state at the ending.
 
 A flight that cannot start returns an error that names the number:
 
@@ -551,6 +552,38 @@ What the flight does:
 - **The energy guard** of D11 counts the energy of the shape too. On the classic dart's 6 corpus throws it acts in no step, stiff or flexible. (On the 270 stiff corpus flights it acts in 3, see the tests above.)
 
 Thrown 10° upward with the nose 5° above the path, the classic dart turns its wings by 8° at 10 m/s, 15° at 15 m/s, 20° at 20 m/s and 29° at 30 m/s, and lands within 0.2 m of the stiff dart up to 20 m/s. Of the presets only `the_basic` folds up, from 15 m/s and at 10 m/s released 3° off. The tables are in the design page.
+
+### Stiff or bending paper
+
+The throw screen's switch "Paper bends" chooses one of two papers (`PaperMode`), and both fold up by one rule, that of the bending model (D68). `PaperFlight::new(plane, paper, throw, environment, params)` is the one place that turns a plane and a paper into a flight, so the app and `paper-cli` fly a throw the same way:
+
+| `Plane` | `PaperMode::Stiff` | `PaperMode::Bending` |
+| --- | --- | --- |
+| `Bendable(Arc<FlexModel>)` | `PaperFlight::Stiff` with `Simulation::stiff_watched`: the rigid body of `Simulation::new`, bit for bit, while the bending model watches for folding up | `PaperFlight::Bending` with `Simulation::flexible` and the model |
+| `Unbendable(FlightModel)`, for a plane whose `Structure::new` or `FlexModel::new` failed | `PaperFlight::Stiff` with `Simulation::new`: never folds up | the same |
+
+```rust
+use std::sync::Arc;
+
+use paper_flight::flex::{FlexModel, Layers};
+use paper_flight::structure::{StiffnessParams, Structure};
+use paper_flight::{AeroParams, Ending, Environment, FlightModel, PaperFlight, PaperMode, Plane, ThrowParams};
+use paper_fold::fixtures::dart;
+
+let geometry = dart();
+let model = FlightModel::new(&geometry).unwrap();
+// Once per plane, as the throw screen builds it.
+let structure = Structure::new(&geometry, &model, StiffnessParams::default()).unwrap();
+let plane = Plane::Bendable(Arc::new(FlexModel::new(&geometry, structure, Layers::Loose).unwrap()));
+
+let throw = ThrowParams { speed: 10.0, ..ThrowParams::default() };
+let flight = PaperFlight::new(plane, PaperMode::Stiff, throw, Environment::default(), AeroParams::default());
+let Ok(PaperFlight::Stiff(mut simulation)) = flight else { panic!("stiff paper flies as one rigid body") };
+let ending = (0..).find_map(|_| simulation.advance()).unwrap();
+assert!(matches!(ending, Ending::Landed(_)));
+```
+
+`CheckedFlight`, the older stiffness check of D21, is not flown by the app or `paper-cli` any more. It stays with its tests and the validation tables of D21.
 
 `tests/flex_flight.rs` and `src/flex/run.rs` hold the flight rows of the design's "Checks": a plane without modes flies bit for bit, paper 25 times stiffer flies as far as the stiff plane, a plucked mode loses energy, the air damps every mode, bending relieves the load of the held dart, one mode turns the wings as all modes do, the wings start bent and do not swing past it, `the_basic` folds up at 15 m/s, the energy guard and the cost. `src/flex/probe.rs` holds the ignored investigations of FX3 (the turn by the number of modes, the first moments of a throw, three couplings of the air, the tab's hinge moment, `κ`, and the owner's coin measurement):
 
