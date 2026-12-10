@@ -1094,9 +1094,11 @@ impl PaperMotion {
 }
 
 impl PieceVortices {
-    /// The force of attached flow on each vortex of the bent paper and its
-    /// torque about the centre of mass, body frame, per unit of air density.
-    /// `paper[i]` is how the paper under vortex `i` has moved. The air
+    /// Calls `each` with every vortex of the bent paper, the force of
+    /// attached flow on it and its torque about the centre of mass, body
+    /// frame, per unit of air density, in the order of the vortices.
+    /// `paper(v)` is how the paper under the vortex `v` has moved;
+    /// `strengths` is room for the solve, kept between calls. The air
     /// velocity `air` at the centre of mass and the angular velocity `omega`
     /// are in the body frame.
     ///
@@ -1109,27 +1111,30 @@ impl PieceVortices {
     /// where it was. Turning `l` with the paper as well lifts the dart's
     /// wings, raised by 10°, by 0.940 of the level wings where the reshaped
     /// dart lifts 0.913; with `l` kept, 0.930 (D48, "Checks").
-    pub(crate) fn bent_loads(&self, air: DVec3, omega: DVec3, paper: &[PaperMotion]) -> Vec<(DVec3, DVec3)> {
+    pub(crate) fn bent_loads(
+        &self,
+        air: DVec3,
+        omega: DVec3,
+        paper: impl Fn(&KeptVortex) -> PaperMotion,
+        strengths: &mut Vec<[f64; 1]>,
+        each: &mut dyn FnMut(&KeptVortex, DVec3, DVec3),
+    ) {
         let stream = |p: &PaperMotion, at: DVec3| air - omega.cross(at) - p.velocity_at(at);
-        let mut strengths: Vec<[f64; 1]> = self
-            .vortices
-            .iter()
-            .zip(paper)
-            .map(|(v, p)| [-(p.rotation * v.normal).dot(stream(p, v.control))])
-            .collect();
-        self.factors.solve(&mut strengths);
-        self.vortices
-            .iter()
-            .zip(paper)
-            .zip(strengths)
-            .map(|((v, p), [strength])| {
-                v.arms.iter().fold((DVec3::ZERO, DVec3::ZERO), |(force, torque), piece| {
-                    let normal = p.rotation * piece.normal;
-                    let f = normal * (strength * stream(p, piece.point).dot(piece.arm(normal)));
-                    (force + f, torque + piece.point.cross(f))
-                })
-            })
-            .collect()
+        strengths.clear();
+        strengths.extend(self.vortices.iter().map(|v| {
+            let p = paper(v);
+            [-(p.rotation * v.normal).dot(stream(&p, v.control))]
+        }));
+        self.factors.solve(strengths);
+        for (v, [strength]) in self.vortices.iter().zip(strengths.iter()) {
+            let p = paper(v);
+            let (force, torque) = v.arms.iter().fold((DVec3::ZERO, DVec3::ZERO), |(force, torque), piece| {
+                let normal = p.rotation * piece.normal;
+                let f = normal * (strength * stream(&p, piece.point).dot(piece.arm(normal)));
+                (force + f, torque + piece.point.cross(f))
+            });
+            each(v, force, torque);
+        }
     }
 }
 

@@ -5,6 +5,7 @@
 use paper_geom::{DQuat, DVec3};
 
 use crate::RigidState;
+use crate::flex::Coordinates;
 
 /// Time derivative of a [`RigidState`].
 #[derive(Debug, Clone, Copy)]
@@ -69,28 +70,30 @@ impl Integrated for RigidState {
 
 /// The state of a flexible flight: the rigid body and the shape
 /// coordinates, metres, with their rates, m/s (D46).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub(super) struct Bent {
     pub(super) rigid: RigidState,
-    pub(super) sizes: Vec<f64>,
-    pub(super) rates: Vec<f64>,
+    pub(super) sizes: Coordinates,
+    pub(super) rates: Coordinates,
 }
 
 /// Time derivative of a [`Bent`] state.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub(super) struct BentRate {
     pub(super) rigid: Rate,
     /// The rates of the sizes: the rates of the state, m/s.
-    pub(super) sizes: Vec<f64>,
+    pub(super) sizes: Coordinates,
     /// The accelerations of the shape coordinates, m/s².
-    pub(super) rates: Vec<f64>,
+    pub(super) rates: Coordinates,
 }
 
 impl Integrated for Bent {
     type Rate = BentRate;
 
     fn advance(&self, rate: &BentRate, h: f64) -> Bent {
-        let moved = |values: &[f64], rates: &[f64]| values.iter().zip(rates).map(|(v, r)| v + r * h).collect();
+        let moved = |values: &Coordinates, rates: &Coordinates| {
+            Coordinates::from_fn(values.len(), |k| values[k] + rates[k] * h)
+        };
         Bent {
             rigid: self.rigid.advance(&rate.rigid, h),
             sizes: moved(&self.sizes, &rate.sizes),
@@ -99,9 +102,9 @@ impl Integrated for Bent {
     }
 
     fn weighted(rates: [(f64, BentRate); 4]) -> BentRate {
-        let sum = |part: fn(&BentRate) -> &Vec<f64>| -> Vec<f64> {
+        let sum = |part: fn(&BentRate) -> &Coordinates| {
             let length = part(&rates[0].1).len();
-            (0..length).map(|i| rates.iter().map(|(w, r)| w * part(r)[i]).sum()).collect()
+            Coordinates::from_fn(length, |i| rates.iter().map(|(w, r)| w * part(r)[i]).sum())
         };
         let (sizes, accelerations) = (sum(|r| &r.sizes), sum(|r| &r.rates));
         let rigid = Rate::weighted(rates.map(|(w, r)| (w, r.rigid)));

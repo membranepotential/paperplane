@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use super::air::{Bend, Held, Load, Work, bent_load, bent_strip_loads, renew};
-use super::{FLEX_AIR_EVERY, FlexModel, ReleaseShape, Shape};
+use super::{Coordinates, FLEX_AIR_EVERY, FlexModel, ReleaseShape, Shape};
 use crate::aero::{Flow, StripLoad};
 use crate::linalg::symmetric_eigen;
 
@@ -73,11 +73,11 @@ impl Flexing {
             })
             .collect();
         let (sizes, release) = match balance(&model, flow) {
-            Some(sizes) => (sizes, ReleaseShape::Balanced),
-            None => (vec![0.0; n], ReleaseShape::Unsettled),
+            Some(sizes) => (Coordinates::from_slice(&sizes), ReleaseShape::Balanced),
+            None => (Coordinates::zeros(n), ReleaseShape::Unsettled),
         };
         Flexing {
-            shape: Shape::new(sizes, vec![0.0; n]),
+            shape: Shape::new(sizes, Coordinates::zeros(n)),
             release,
             model,
             inverse_mass,
@@ -98,7 +98,7 @@ impl Flexing {
         self.release
     }
 
-    pub fn set_shape(&mut self, sizes: Vec<f64>, rates: Vec<f64>) {
+    pub fn set_shape(&mut self, sizes: Coordinates, rates: Coordinates) {
         self.shape = Shape::new(sizes, rates);
     }
 
@@ -108,7 +108,7 @@ impl Flexing {
     pub fn renew_if_due(&mut self, flow: &Flow) {
         if self.renewal_in == 0 {
             let bend = Bend { sizes: self.shape.sizes(), rates: self.shape.rates() };
-            self.held = renew(self.model.air(), flow, bend);
+            self.held.renew(self.model.air(), flow, bend);
             self.renewal_in = FLEX_AIR_EVERY;
         }
         self.renewal_in -= 1;
@@ -130,20 +130,18 @@ impl Flexing {
     /// The accelerations of the shape coordinates, m/s², under the work of
     /// the air `work` (D46):
     /// `Σ_l (m_k δ_kl + a_kl) q̈_l = Q_k − 2 ζ m_k ω_k q̇_k − m_k ω_k² q_k`.
-    pub fn accelerations(&self, sizes: &[f64], rates: &[f64], work: &Work) -> Vec<f64> {
+    pub fn accelerations(&self, sizes: &[f64], rates: &[f64], work: &Work) -> Coordinates {
         self.accelerations_with(PAPER_DAMPING, sizes, rates, work)
     }
 
-    fn accelerations_with(&self, damping: f64, sizes: &[f64], rates: &[f64], work: &Work) -> Vec<f64> {
+    fn accelerations_with(&self, damping: f64, sizes: &[f64], rates: &[f64], work: &Work) -> Coordinates {
         let n = sizes.len();
         let modes = self.model.modes();
-        let forces: Vec<f64> = (0..n)
-            .map(|k| {
-                let (mass, squared) = (modes[k].mass, modes[k].stiffness);
-                work[k] - 2.0 * damping * mass * squared.sqrt() * rates[k] - mass * squared * sizes[k]
-            })
-            .collect();
-        (0..n).map(|k| (0..n).map(|l| self.inverse_mass[k * n + l] * forces[l]).sum()).collect()
+        let forces = Coordinates::from_fn(n, |k| {
+            let (mass, squared) = (modes[k].mass, modes[k].stiffness);
+            work[k] - 2.0 * damping * mass * squared.sqrt() * rates[k] - mass * squared * sizes[k]
+        });
+        Coordinates::from_fn(n, |k| (0..n).map(|l| self.inverse_mass[k * n + l] * forces[l]).sum())
     }
 }
 
@@ -284,7 +282,7 @@ mod tests {
         };
         let mut flexing = Flexing::new(flex.clone(), &flow);
         let mut push = |rates: Vec<f64>| -> Work {
-            flexing.set_shape(vec![0.0; n], rates);
+            flexing.set_shape(Coordinates::zeros(n), Coordinates::from_slice(&rates));
             flexing.renewal_in = 0;
             flexing.renew_if_due(&flow);
             let shape = flexing.shape().clone();
@@ -324,7 +322,7 @@ mod tests {
         };
         let at_rest = bent_load(all.air(), &flow, Bend { sizes: &[0.0; 8], rates: &[0.0; 8] }, &Held::NONE).0.force;
         let wing = |flex: &FlexModel, sizes: Vec<f64>| {
-            let shape = Shape::new(sizes, vec![0.0; flex.coordinates()]);
+            let shape = Shape::new(Coordinates::from_slice(&sizes), Coordinates::zeros(flex.coordinates()));
             flex.part_turns(&shape).iter().map(|t| t.length().to_degrees()).fold(0.0, f64::max)
         };
         let sizes = balance(&all, &flow).expect("a balance with all modes");

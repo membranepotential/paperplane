@@ -8,7 +8,7 @@ use std::f64::consts::{FRAC_PI_2, PI};
 use paper_geom::DVec3;
 
 use crate::AeroParams;
-use crate::lattice::{DIRECTIONS, Lattice, PaperMotion, Products, Strip, motion, products};
+use crate::lattice::{DIRECTIONS, KeptVortex, Lattice, PaperMotion, PieceVortices, Products, Strip, motion, products};
 
 /// Air slower than this, in m/s, has no usable direction.
 const NO_FLOW: f64 = 1e-9;
@@ -187,30 +187,32 @@ impl Pose {
 
 /// What bending changes in the force of `lattice` on each of its strips, N,
 /// and in its torque about the centre of mass, N·m, body frame (D48): the
-/// loads of its vortices on the bent paper, `bent`, against the stored load
-/// of the stiff strip. `bent` holds, for each piece of the band, the loads of
+/// loads of its vortices on the bent paper against the stored load of the
+/// stiff strip. Fills `changes`, one entry per strip. `bent` gives, for each
+/// piece of the band in turn, the loads of
 /// [`PieceVortices::bent_loads`](crate::lattice::PieceVortices::bent_loads)
 /// at the motion of `flow`.
-pub(crate) fn lattice_changes(lattice: &Lattice, flow: &Flow, bent: &[Vec<(DVec3, DVec3)>]) -> Vec<(DVec3, DVec3)> {
-    let mut sums = vec![(DVec3::ZERO, DVec3::ZERO); lattice.strips.len()];
-    for (piece, loads) in lattice.vortices.iter().zip(bent) {
-        for (vortex, (force, torque)) in piece.vortices.iter().zip(loads) {
-            let sum = &mut sums[vortex.strip];
-            *sum = (sum.0 + *force, sum.1 + *torque);
-        }
+pub(crate) fn lattice_changes(
+    lattice: &Lattice,
+    flow: &Flow,
+    mut bent: impl FnMut(&PieceVortices, &mut dyn FnMut(&KeptVortex, DVec3, DVec3)),
+    changes: &mut Vec<(DVec3, DVec3)>,
+) {
+    changes.clear();
+    changes.resize(lattice.strips.len(), (DVec3::ZERO, DVec3::ZERO));
+    for piece in lattice.vortices.iter() {
+        bent(piece, &mut |vortex, force, torque| {
+            let sum = &mut changes[vortex.strip];
+            *sum = (sum.0 + force, sum.1 + torque);
+        });
     }
     let products = products(&motion(flow.air, flow.omega));
-    lattice
-        .strips
-        .iter()
-        .zip(sums)
-        .map(|(strip, (force, torque))| {
-            strip.attached.as_ref().map_or((DVec3::ZERO, DVec3::ZERO), |load| {
-                let (stiff_force, stiff_torque) = load.at(&products);
-                ((force - stiff_force) * flow.density, (torque - stiff_torque) * flow.density)
-            })
-        })
-        .collect()
+    for (strip, (force, torque)) in lattice.strips.iter().zip(changes.iter_mut()) {
+        (*force, *torque) = strip.attached.as_ref().map_or((DVec3::ZERO, DVec3::ZERO), |load| {
+            let (stiff_force, stiff_torque) = load.at(&products);
+            ((*force - stiff_force) * flow.density, (*torque - stiff_torque) * flow.density)
+        });
+    }
 }
 
 /// The factors that keep the air from adding energy to the motion: one for
@@ -692,16 +694,12 @@ mod tests {
             .lattices()
             .iter()
             .map(|lattice| {
-                let bent: Vec<Vec<(DVec3, DVec3)>> = lattice
-                    .vortices
-                    .iter()
-                    .map(|piece| {
-                        let paper: Vec<PaperMotion> =
-                            piece.vortices.iter().map(|v| still(turn(v.control, v.normal))).collect();
-                        piece.bent_loads(flow.air, flow.omega, &paper)
-                    })
-                    .collect();
-                let changes = lattice_changes(lattice, flow, &bent);
+                let (mut strengths, mut changes) = (Vec::new(), Vec::new());
+                let paper = |v: &KeptVortex| still(turn(v.control, v.normal));
+                let bent = |piece: &PieceVortices, each: &mut dyn FnMut(&KeptVortex, DVec3, DVec3)| {
+                    piece.bent_loads(flow.air, flow.omega, paper, &mut strengths, each)
+                };
+                lattice_changes(lattice, flow, bent, &mut changes);
                 let strips = lattice.strips.iter().zip(changes);
                 strips
                     .map(|(strip, change)| Pose::new(strip, &still(turn(strip.centre, strip.normal)), change))

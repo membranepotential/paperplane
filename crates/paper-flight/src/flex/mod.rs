@@ -100,8 +100,8 @@ pub enum ReleaseShape {
 /// always fits.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Shape {
-    sizes: Vec<f64>,
-    rates: Vec<f64>,
+    sizes: Coordinates,
+    rates: Coordinates,
 }
 
 impl Shape {
@@ -118,10 +118,66 @@ impl Shape {
 
     /// For the flight, which advances a shape of the same model. `sizes`
     /// and `rates` have one entry per mode.
-    #[allow(dead_code)]
-    pub(crate) fn new(sizes: Vec<f64>, rates: Vec<f64>) -> Shape {
+    pub(crate) fn new(sizes: Coordinates, rates: Coordinates) -> Shape {
         debug_assert_eq!(sizes.len(), rates.len());
         Shape { sizes, rates }
+    }
+
+    /// The sizes and the rates.
+    pub(crate) fn coordinates(&self) -> (Coordinates, Coordinates) {
+        (self.sizes, self.rates)
+    }
+}
+
+/// One value per shape coordinate of a plane: sizes, rates or
+/// accelerations. A fixed array of [`MAX_SHAPE_COORDINATES`] entries, so
+/// that the step of a flexible flight allocates nothing; it reads as a
+/// slice of the plane's coordinates only.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Coordinates {
+    len: usize,
+    values: [f64; MAX_SHAPE_COORDINATES],
+}
+
+impl Coordinates {
+    /// `len` values, `value(k)` for coordinate `k`.
+    ///
+    /// # Panics
+    ///
+    /// If `len` exceeds [`MAX_SHAPE_COORDINATES`].
+    pub fn from_fn(len: usize, mut value: impl FnMut(usize) -> f64) -> Coordinates {
+        assert!(len <= MAX_SHAPE_COORDINATES, "a plane has at most {MAX_SHAPE_COORDINATES} shape coordinates");
+        let mut values = [0.0; MAX_SHAPE_COORDINATES];
+        values[..len].iter_mut().enumerate().for_each(|(k, entry)| *entry = value(k));
+        Coordinates { len, values }
+    }
+
+    pub fn zeros(len: usize) -> Coordinates {
+        Coordinates::from_fn(len, |_| 0.0)
+    }
+
+    pub fn from_slice(values: &[f64]) -> Coordinates {
+        Coordinates::from_fn(values.len(), |k| values[k])
+    }
+}
+
+impl std::ops::Deref for Coordinates {
+    type Target = [f64];
+
+    fn deref(&self) -> &[f64] {
+        &self.values[..self.len]
+    }
+}
+
+impl PartialEq for Coordinates {
+    fn eq(&self, other: &Coordinates) -> bool {
+        **self == **other
+    }
+}
+
+impl Serialize for Coordinates {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        (**self).serialize(serializer)
     }
 }
 
@@ -305,7 +361,7 @@ impl FlexModel {
 
     /// The shape with no bending.
     pub fn at_rest(&self) -> Shape {
-        Shape { sizes: vec![0.0; self.coordinates()], rates: vec![0.0; self.coordinates()] }
+        Shape { sizes: Coordinates::zeros(self.coordinates()), rates: Coordinates::zeros(self.coordinates()) }
     }
 
     /// The plane bent by `shape`, in the plane frame of the stiff plane: the
@@ -353,8 +409,13 @@ impl FlexModel {
     /// paper across its fold line: a rotation vector, radians, body frame.
     /// Linear in the sizes of the modes.
     pub fn part_turns(&self, shape: &Shape) -> Vec<DVec3> {
+        (0..self.part_turns.len()).map(|part| self.part_turn(shape, part)).collect()
+    }
+
+    /// The entry `part` of [`FlexModel::part_turns`], without the vector.
+    pub(crate) fn part_turn(&self, shape: &Shape, part: usize) -> DVec3 {
         self.check(shape);
-        self.part_turns.iter().map(|turns| combine(turns.iter().map(|&t| (DVec3::ZERO, t)), shape.sizes()).1).collect()
+        combine(self.part_turns[part].iter().map(|&t| (DVec3::ZERO, t)), shape.sizes()).1
     }
 
     fn check(&self, shape: &Shape) {

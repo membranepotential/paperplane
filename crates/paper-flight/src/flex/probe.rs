@@ -75,7 +75,7 @@ fn wings(flex: &FlexModel) -> Vec<usize> {
 
 /// The larger turn of the two wings, degrees.
 fn wing_turn(flex: &FlexModel, sizes: &[f64]) -> f64 {
-    let turns = flex.part_turns(&Shape::new(sizes.to_vec(), vec![0.0; sizes.len()]));
+    let turns = flex.part_turns(&Shape::new(Coordinates::from_slice(sizes), Coordinates::zeros(sizes.len())));
     wings(flex).iter().map(|&w| turns[w].length().to_degrees()).fold(0.0, f64::max)
 }
 

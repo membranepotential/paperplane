@@ -306,8 +306,8 @@ impl Simulation {
     fn step_flexible(&mut self, dt: f64) {
         let Some(mut bending) = self.flex.take() else { return };
         bending.flexing.renew_if_due(&self.flow(&self.state));
-        let shape = bending.flexing.shape();
-        let start = Bent { rigid: self.state, sizes: shape.sizes().to_vec(), rates: shape.rates().to_vec() };
+        let (sizes, rates) = bending.flexing.shape().coordinates();
+        let start = Bent { rigid: self.state, sizes, rates };
         let kept = Cell::new(1.0_f64);
         let next = rk4_step(&start, dt, |state| {
             let (rate, share) = match bending.air {
@@ -329,13 +329,13 @@ impl Simulation {
         if self.landing.is_none() {
             // D49: a part folds up once it has turned beyond the fold limit
             // for `FOLD_TIME`. Of several, the part that turned furthest.
-            let flex = bending.flexing.model();
-            let turns: Vec<f64> = flex.part_turns(bending.flexing.shape()).iter().map(|turn| turn.length()).collect();
+            let (flex, shape) = (bending.flexing.model(), bending.flexing.shape());
+            let turn = |part: usize| flex.part_turn(shape, part).length();
             let furthest = |parts: &mut dyn Iterator<Item = usize>| {
-                parts.max_by(|&a, &b| turns[a].total_cmp(&turns[b])).map(Member::Part)
+                parts.max_by(|&a, &b| turn(a).total_cmp(&turn(b))).map(Member::Part)
             };
             let load_factor = || self.load_factor(&bending.flexing, bending.air);
-            let beyond = turns.iter().map(|turn| *turn > FOLD_LIMIT.radians());
+            let beyond = (0..flex.structure().parts().len()).map(|part| turn(part) > FOLD_LIMIT.radians());
             let strain = |parts: &mut dyn Iterator<Item = usize>| Some((furthest(parts)?, load_factor()));
             let folded = furthest(&mut bending.folding.look(self.time, beyond, strain));
             if let Some(member) = folded {
@@ -472,7 +472,7 @@ impl Simulation {
         let (rigid, kept) = self.rate(&state.rigid);
         let (load, _) = flexing.load(&self.flow(&state.rigid), &state.sizes, &state.rates);
         let accelerations = flexing.accelerations(&state.sizes, &state.rates, &load.work);
-        (BentRate { rigid, sizes: state.rates.clone(), rates: accelerations }, kept)
+        (BentRate { rigid, sizes: state.rates, rates: accelerations }, kept)
     }
 
     /// The right-hand side of the equations of motion in the body frame. The
@@ -493,7 +493,7 @@ impl Simulation {
         let (load, kept) = flexing.load(&flow, &state.sizes, &state.rates);
         let rigid = self.motion_rate(&state.rigid, &flow, load.force, load.torque);
         let accelerations = flexing.accelerations(&state.sizes, &state.rates, &load.work);
-        (BentRate { rigid, sizes: state.rates.clone(), rates: accelerations }, kept)
+        (BentRate { rigid, sizes: state.rates, rates: accelerations }, kept)
     }
 
     /// The rates of the rigid body under the air force `force` and its

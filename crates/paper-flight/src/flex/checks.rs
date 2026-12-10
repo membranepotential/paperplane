@@ -671,8 +671,8 @@ fn a_bent_dart_keeps_its_panels_and_its_part_turns_are_linear() {
     let flex = FlexModel::new(&plane, structure, Layers::Loose).unwrap();
     let n = flex.coordinates();
     // A few millimetres in every mode.
-    let one = Shape::new((0..n).map(|k| 0.002 * (k as f64 + 1.0)).collect(), vec![0.0; n]);
-    let two = Shape::new(one.sizes().iter().map(|q| 2.0 * q).collect(), vec![0.0; n]);
+    let one = Shape::new(Coordinates::from_fn(n, |k| 0.002 * (k as f64 + 1.0)), Coordinates::zeros(n));
+    let two = Shape::new(Coordinates::from_fn(n, |k| 2.0 * one.sizes()[k]), Coordinates::zeros(n));
     // `bent` panics if a moved panel breaks an invariant of `Panel`.
     let bent = flex.bent(&one);
     let moved = bent
