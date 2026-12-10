@@ -39,8 +39,9 @@ pub struct Ghost<'a> {
 }
 
 /// How much work the renderer spends on each pixel. The difference shows
-/// in the softness of shadows, at the edges of the paper and in the far end
-/// of the hall.
+/// in the sharpness of the picture, at the edges of the paper and in the
+/// width of the shadows' soft edges; the light and the haze are the same
+/// (D35).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Quality {
     /// Shadows filtered over 3 × 3 comparisons and 4× multisampling where

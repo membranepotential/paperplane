@@ -11,11 +11,14 @@
 
 use std::path::{Path, PathBuf};
 
-use paper_fold::{FoldProgram, LineSpec, Orientation, Packet, PlaneGeometry, Shape, Up, fold, parse_program, shape};
+use paper_fold::{
+    FoldProgram, HingeAngle, LineSpec, Orientation, Packet, PlaneGeometry, Preset, Shape, Up, fold, parse_program,
+    shape,
+};
 use paper_geom::{Angle, DVec2, DVec3};
 use paper_render::{
-    Camera, Colour, Exaggeration, Gpu, LinePattern, OrbitCamera, OverlayLine, PlacedPlane, Pose, Renderer, Scene,
-    Setting,
+    Camera, Colour, DrawnPile, Exaggeration, Gpu, LinePattern, OrbitCamera, OverlayLine, PlacedPlane, Pose, Renderer,
+    Scene, Setting,
 };
 
 const FIELD_OF_VIEW: Angle = Angle::from_degrees(40.0);
@@ -27,14 +30,25 @@ fn program(file: &str) -> FoldProgram {
     parse_program(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
-/// The packet as it lies flat, front up, as the app shows it in the Fold step.
-fn flat(packet: &Packet) -> PlaneGeometry {
+/// The packet lying on its back, front up, as the app shows it in the Fold
+/// step, with the folds of `hinges` opened to their angles.
+fn lying(packet: &Packet, hinges: Vec<HingeAngle>) -> Option<PlaneGeometry> {
     let corners = packet.facets().iter().flat_map(|facet| facet.packet_outline().vertices().to_vec());
     let (min, max) = corners
         .fold((DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY)), |(min, max), p| (min.min(p), max.max(p)));
     let axis = LineSpec::Free { point: (min + max) / 2.0, direction: Angle::from_degrees(90.0) };
-    let flat = Shape { hinges: Vec::new(), bends: Vec::new(), orientation: Orientation { axis, up: Up::TowardViewer } };
-    shape(packet, &flat).expect("a packet lies flat")
+    shape(packet, &Shape { hinges, bends: Vec::new(), orientation: Orientation { axis, up: Up::TowardViewer } }).ok()
+}
+
+/// The packet as it lies flat, front up.
+fn flat(packet: &Packet) -> PlaneGeometry {
+    lying(packet, Vec::new()).expect("a packet lies flat")
+}
+
+/// The finished packet of `program` with fold `step` (counted from 0)
+/// opened to `degrees`, as the Fold step shows it while that fold turns.
+fn half_open_fold(program: &FoldProgram, step: usize, degrees: f64) -> Option<PlaneGeometry> {
+    lying(&fold(program).ok()?, vec![HingeAngle { step, angle: Angle::from_degrees(degrees) }])
 }
 
 /// Centre and radius of a sphere around the geometry, in the plane frame.
@@ -61,8 +75,9 @@ fn fit(radius: f64, aspect: f64) -> f64 {
 }
 
 struct View<'a> {
-    name: &'a str,
-    geometry: &'a PlaneGeometry,
+    name: String,
+    /// `None` for a view of the hall alone.
+    geometry: Option<&'a PlaneGeometry>,
     pose: Pose,
     camera: Camera,
     size: [u32; 2],
@@ -123,6 +138,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let rolled_flat = flat(&fold(&rolled)?);
     let accordion = program("tests/corpus/accordion_12.ron");
     let accordion_shaped = paper_fold::build(&accordion)?;
+    // The dart's upper wing (step 6) half open: it stands up from the
+    // packet. The last fold turns the lower wing behind the packet, into
+    // the mat.
+    let half_open = half_open_fold(&dart, 6, 90.0).ok_or("the dart's wing fold opens")?;
+    let presets = Preset::ALL.iter().map(|&preset| Ok((preset, flat(&fold(&preset.program())?))));
+    let presets: Vec<(Preset, PlaneGeometry)> = presets.collect::<Result<_, paper_fold::FoldFailure>>()?;
 
     let wide = [1280, 800];
     let aspect = 1280.0 / 800.0;
@@ -139,8 +160,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bench = Setting::Workbench.work_surface().ok_or("the workbench has a mat")?;
     let views = [
         View {
-            name: "fold-bench",
-            geometry: &dart_flat,
+            name: "fold-bench".to_owned(),
+            geometry: Some(&dart_flat),
             pose: Pose::at(bench),
             camera: orbit(bench + centre, fit(radius, aspect) * 1.2, 0.0, 58.0),
             size: wide,
@@ -148,8 +169,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             overlay: fold_preview(bench + centre, radius * 0.6),
         },
         View {
-            name: "fold-bench-wide",
-            geometry: &dart_flat,
+            name: "fold-bench-wide".to_owned(),
+            geometry: Some(&dart_flat),
             pose: Pose::at(bench),
             camera: orbit(bench + centre, fit(radius, aspect) * 3.0, -30.0, 40.0),
             size: wide,
@@ -157,8 +178,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             overlay: Vec::new(),
         },
         View {
-            name: "fold",
-            geometry: &dart_flat,
+            name: "fold".to_owned(),
+            geometry: Some(&dart_flat),
             pose: Pose::at(fold_spot),
             camera: orbit(fold_spot + centre, fit(radius, aspect) * 1.2, 0.0, 58.0),
             size: wide,
@@ -166,8 +187,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             overlay: Vec::new(),
         },
         View {
-            name: "shape-close",
-            geometry: &dart_shaped,
+            name: "shape-close".to_owned(),
+            geometry: Some(&dart_shaped),
             pose: Pose::at(shape_spot),
             camera: orbit(shape_spot + shaped_centre, fit(shaped_radius, aspect) * 0.75, -38.0, 22.0),
             size: wide,
@@ -175,8 +196,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             overlay: Vec::new(),
         },
         View {
-            name: "throw",
-            geometry: &dart_shaped,
+            name: "throw".to_owned(),
+            geometry: Some(&dart_shaped),
             pose: Pose::at(throw_spot),
             camera: orbit(throw_spot + shaped_centre, fit(shaped_radius, aspect) * 2.6, 14.0, 9.0),
             size: wide,
@@ -184,8 +205,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             overlay: trail(throw_spot + shaped_centre + DVec3::X * 0.3),
         },
         View {
-            name: "flight-60m",
-            geometry: &dart_shaped,
+            name: "flight-60m".to_owned(),
+            geometry: Some(&dart_shaped),
             pose: Pose::at(far),
             camera: Camera { eye: DVec3::new(-1.2, 1.7, -0.3), target: far, fov_y: FIELD_OF_VIEW },
             size: wide,
@@ -193,8 +214,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             overlay: Vec::new(),
         },
         View {
-            name: "flight-60m-chase",
-            geometry: &dart_shaped,
+            name: "flight-60m-chase".to_owned(),
+            geometry: Some(&dart_shaped),
             pose: Pose::at(far),
             camera: orbit(far, 1.6, 20.0, 12.0),
             size: wide,
@@ -202,8 +223,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             overlay: Vec::new(),
         },
         View {
-            name: "landing",
-            geometry: &dart_shaped,
+            name: "landing".to_owned(),
+            geometry: Some(&dart_shaped),
             pose: Pose::at(landing),
             camera: orbit(landing, 1.4, 25.0, 32.0),
             size: wide,
@@ -211,8 +232,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             overlay: Vec::new(),
         },
         View {
-            name: "stack-rolled-nose",
-            geometry: &rolled_flat,
+            name: "stack-rolled-nose".to_owned(),
+            geometry: Some(&rolled_flat),
             pose: Pose::at(fold_spot),
             camera: orbit(fold_spot + rolled_centre + DVec3::X * 0.1, 0.12, 30.0, 25.0),
             size: wide,
@@ -220,8 +241,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             overlay: Vec::new(),
         },
         View {
-            name: "stack-accordion",
-            geometry: &accordion_shaped,
+            name: "stack-accordion".to_owned(),
+            geometry: Some(&accordion_shaped),
             pose: Pose::at(shape_spot),
             camera: orbit(shape_spot + accordion_centre, fit(accordion_radius, aspect) * 0.9, -38.0, 22.0),
             size: wide,
@@ -229,8 +250,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             overlay: Vec::new(),
         },
         View {
-            name: "phone-throw",
-            geometry: &dart_shaped,
+            name: "phone-throw".to_owned(),
+            geometry: Some(&dart_shaped),
             pose: Pose::at(throw_spot),
             camera: orbit(throw_spot + shaped_centre, fit(shaped_radius, 390.0 / 844.0) * 2.6, 14.0, 9.0),
             size: [780, 1688],
@@ -244,18 +265,78 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .into_iter()
         .chain([("sym-yaw180", 180.0, 20.0), ("sym-yaw270", 270.0, 20.0)])
         .map(|(name, yaw, pitch)| View {
-            name,
-            geometry: &dart_shaped,
+            name: name.to_owned(),
+            geometry: Some(&dart_shaped),
             pose: Pose::at(shape_spot),
             camera: orbit(shape_spot + shaped_centre, fit(shaped_radius, aspect) * 0.8, yaw, pitch),
             size: wide,
             setting: Setting::Hall,
             overlay: Vec::new(),
         });
-    for view in views.into_iter().chain(symmetry) {
+    // Every preset pressed flat on the mat, from above and from the side.
+    let pressed = presets.iter().flat_map(|(preset, geometry)| {
+        let (centre, radius) = bounds(geometry);
+        let bottom = DrawnPile::of(geometry, exaggeration).map_or(0.0, |pile| pile.bottom);
+        let pose = Pose::at(bench - DVec3::Y * bottom);
+        [("above", 0.0, 85.0, 1.1), ("side", 60.0, 8.0, 0.9)].map(|(from, yaw, pitch, distance)| View {
+            name: format!("pressed-{}-{from}", preset.id()),
+            geometry: Some(geometry),
+            pose,
+            camera: orbit(bench + centre, fit(radius, aspect) * distance, yaw, pitch),
+            size: wide,
+            setting: Setting::Workbench,
+            overlay: Vec::new(),
+        })
+    });
+    // The dart's last fold half open on the mat, as the Fold step shows it
+    // while the fold turns.
+    let (half_centre, half_radius) = bounds(&half_open);
+    let turning = [View {
+        name: "fold-half-open".to_owned(),
+        geometry: Some(&half_open),
+        pose: Pose::at(bench + DVec3::Y * 0.001),
+        camera: orbit(bench + half_centre, fit(half_radius, aspect) * 1.3, -20.0, 40.0),
+        size: wide,
+        setting: Setting::Workbench,
+        overlay: Vec::new(),
+    }];
+    // The shaped dart above the floor at several heights, with the same
+    // patch of floor around its shadow in each picture: the shadow's edge
+    // must grow softer with the height.
+    let sun = paper_render::sun_direction();
+    let heights = [0.1, 0.5, 1.0, 1.8, 4.0].map(|height| {
+        let at = DVec3::new(28.5, height, 8.7);
+        let shadow = at - sun * (height / sun.y);
+        View {
+            name: format!("shadow-{:03}cm", (height * 100.0).round()),
+            geometry: Some(&dart_shaped),
+            pose: Pose::at(at),
+            camera: orbit(shadow, 1.3, -90.0, 70.0),
+            size: wide,
+            setting: Setting::Hall,
+            overlay: Vec::new(),
+        }
+    });
+    // The hall's own shadows: the floor and the lit wall down the hall, an
+    // arch's foot at the lit wall, and the far end.
+    let hall = [
+        ("hall-down", DVec3::new(-6.0, 7.0, -12.0), DVec3::new(50.0, 1.0, 10.0)),
+        ("hall-arch-foot", DVec3::new(24.0, 1.7, 10.0), DVec3::new(27.0, 1.2, 15.0)),
+        ("hall-far-end", DVec3::new(80.0, 3.0, -8.0), DVec3::new(111.0, 4.0, 6.0)),
+    ]
+    .map(|(name, eye, target)| View {
+        name: name.to_owned(),
+        geometry: None,
+        pose: Pose::at(DVec3::ZERO),
+        camera: Camera { eye, target, fov_y: FIELD_OF_VIEW },
+        size: wide,
+        setting: Setting::Hall,
+        overlay: Vec::new(),
+    });
+    for view in views.into_iter().chain(symmetry).chain(pressed).chain(turning).chain(heights).chain(hall) {
         renderer.set_setting(view.setting);
-        let plane = PlacedPlane { geometry: view.geometry, pose: view.pose, exaggeration };
-        let scene = Scene { camera: view.camera, plane: Some(plane), overlay: &view.overlay };
+        let plane = view.geometry.map(|geometry| PlacedPlane { geometry, pose: view.pose, exaggeration });
+        let scene = Scene { camera: view.camera, plane, overlay: &view.overlay };
         let image = renderer.render_to_image(&gpu, &scene, view.size)?;
         let path = folder.join(format!("{}.png", view.name));
         image.save_png(&path)?;

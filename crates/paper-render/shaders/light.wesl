@@ -6,6 +6,7 @@ import package::constants::{
     HALL_SHADOW_HEIGHT,
     PLANE_SHADOW_LEVELS,
     PLANE_SHADOW_LEVEL_STEP,
+    PLANE_SHADOW_PAD,
     PLANE_SHADOW_SIZE,
     SHADOW_ATLAS_SIZE,
     SHADOW_DEPTH,
@@ -51,9 +52,9 @@ fn map_point(view_proj: mat4x4<f32>, world: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(ndc.xy * vec2<f32>(0.5, -0.5) + 0.5, ndc.z);
 }
 
-// Texture coordinates in the atlas of `uv` in a map whose corner lies at
-// `corner` and whose size is `size`, both in texels. Kept half a texel inside
-// the map, so the filter never reads the other map.
+// Texture coordinates in the atlas of `uv` in a part of it whose corner lies
+// at `corner` and whose size is `size`, both in texels. Kept half a texel
+// inside the part, so the filter never reads another map.
 fn in_atlas(uv: vec2<f32>, corner: vec2<f32>, size: vec2<f32>) -> vec2<f32> {
     let inside = clamp(uv, 0.5 / size, 1.0 - 0.5 / size);
     return (corner + inside * size) / SHADOW_ATLAS_SIZE;
@@ -77,13 +78,24 @@ fn filtered(uv: vec2<f32>, depth: f32, corner: vec2<f32>, size: vec2<f32>, side:
     return lit / f32(side * side);
 }
 
-// `filtered` in one level of the plane's shadow map.
+// The side in texels of one level of the plane's shadow map.
+fn plane_level_size(level: f32) -> f32 {
+    return PLANE_SHADOW_SIZE * pow(PLANE_SHADOW_LEVEL_STEP, -level);
+}
+
+// `filtered` in one level of the plane's shadow map. Each level lies in its
+// own part of the atlas with PLANE_SHADOW_PAD empty texels around it, so the
+// blur reaches past the box the plane is drawn in.
 fn plane_level(uv: vec2<f32>, depth: f32, level: f32, side: i32) -> f32 {
-    let shrink = pow(PLANE_SHADOW_LEVEL_STEP, -level);
-    // The sides of the levels before this one: a geometric sum.
-    let left = PLANE_SHADOW_SIZE * (1.0 - shrink) / (1.0 - 1.0 / PLANE_SHADOW_LEVEL_STEP);
-    let size = vec2<f32>(PLANE_SHADOW_SIZE * shrink);
-    return filtered(uv, depth, vec2<f32>(left, HALL_SHADOW_HEIGHT), size, side);
+    let size = plane_level_size(level);
+    let part = size + 2.0 * PLANE_SHADOW_PAD;
+    // The parts of the levels before this one: a geometric sum of their
+    // maps, and their pads.
+    let shrink = size / PLANE_SHADOW_SIZE;
+    let left = PLANE_SHADOW_SIZE * (1.0 - shrink) / (1.0 - 1.0 / PLANE_SHADOW_LEVEL_STEP)
+        + 2.0 * PLANE_SHADOW_PAD * level;
+    let in_part = (PLANE_SHADOW_PAD + uv * size) / part;
+    return filtered(in_part, depth, vec2<f32>(left, HALL_SHADOW_HEIGHT), vec2<f32>(part), side);
 }
 
 // The level of the plane's shadow map in which `side` texels are `width`
@@ -118,8 +130,7 @@ fn hall_filter_side() -> i32 {
 // levels are mixed, so the width changes without a step.
 fn sun_visibility(world: vec3<f32>) -> f32 {
     let point = map_point(frame.light_view_proj, world);
-    if any(point.xy < vec2<f32>(0.0)) || any(point.xy > vec2<f32>(1.0)) || point.z > 1.0
-        || point.z < 0.0 {
+    if point.z > 1.0 || point.z < 0.0 {
         return 1.0;
     }
     let behind = max(point.z - SHADOW_FOCUS, 0.0) * SHADOW_DEPTH;
@@ -127,6 +138,11 @@ fn sun_visibility(world: vec3<f32>) -> f32 {
     let level = level_for(behind * SHADOW_SOFTNESS, side);
     let fine = floor(level);
     let coarse = min(fine + 1.0, PLANE_SHADOW_LEVELS - 1.0);
+    // Beyond the pad of the coarser level no blur reaches.
+    let reach = PLANE_SHADOW_PAD / plane_level_size(coarse);
+    if any(point.xy < vec2<f32>(-reach)) || any(point.xy > vec2<f32>(1.0 + reach)) {
+        return 1.0;
+    }
     return mix(
             plane_level(point.xy, point.z, fine, side),
             plane_level(point.xy, point.z, coarse, side),
@@ -134,14 +150,14 @@ fn sun_visibility(world: vec3<f32>) -> f32 {
         );
 }
 
-// The larger side of a texel of the hall's shadow map, in metres.
+// The side of a texel of the hall's shadow map on the floor, in metres.
 fn hall_texel() -> f32 {
-    return max(frame.shadow.z / SHADOW_ATLAS_SIZE, frame.shadow.w / HALL_SHADOW_HEIGHT);
+    return frame.shadow.z;
 }
 
 // How much of the key light the arches and purlins let reach a point. They
 // hang high, so their shadows are soft: a few texels of the hall's map,
-// each some centimetres wide.
+// each 6.45 cm square on the floor.
 fn hall_visibility(world: vec3<f32>) -> f32 {
     let point = map_point(frame.hall_light_view_proj, world);
     let size = vec2<f32>(SHADOW_ATLAS_SIZE, HALL_SHADOW_HEIGHT);

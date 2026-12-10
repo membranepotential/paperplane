@@ -4,8 +4,8 @@
 //! buffers, one colour target per pass.
 
 use bytemuck::{Pod, Zeroable};
-use glam::DMat4;
 use glam::dcamera::rh::{proj::directx, view::look_at_mat4};
+use glam::{DMat4, DVec4};
 use paper_fold::PlaneGeometry;
 use paper_geom::{DVec2, DVec3};
 
@@ -23,8 +23,10 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// bind group small; with two depth textures in it, wgpu 30 on OpenGL read
 /// each map in place of the other.
 pub(crate) const SHADOW_ATLAS_SIZE: u32 = 2048;
-/// The hall's shadow map: the top half of the atlas.
-pub(crate) const HALL_SHADOW_HEIGHT: u32 = 1024;
+/// The hall's shadow map: the top rows of the atlas, its full width. The
+/// plane's levels take the rows below, the finest with its pad on both
+/// sides.
+pub(crate) const HALL_SHADOW_HEIGHT: u32 = SHADOW_ATLAS_SIZE - PLANE_SHADOW_SIZE - 2 * PLANE_SHADOW_PAD;
 /// The plane's shadow map: a square below the hall's, at the left. The map
 /// is fitted to the plane, so a 30 cm plane gets texels of about 0.4 mm.
 pub(crate) const PLANE_SHADOW_SIZE: u32 = 1024;
@@ -32,14 +34,30 @@ pub(crate) const PLANE_SHADOW_SIZE: u32 = 1024;
 /// [`PLANE_SHADOW_LEVEL_STEP`] times larger texels than the one before, side
 /// by side in the atlas (see [`plane_shadow_level`]). A wide penumbra reads
 /// a coarse level with the same few comparisons a narrow one reads a fine
-/// level with: soft without noise.
-pub(crate) const PLANE_SHADOW_LEVELS: u32 = 3;
+/// level with: soft without noise. Five levels span texels from 0.4 mm to
+/// 11 cm for a plane of 30 cm, so its penumbra keeps growing with the
+/// height up to about 13 m (D33).
+pub(crate) const PLANE_SHADOW_LEVELS: u32 = 5;
 pub(crate) const PLANE_SHADOW_LEVEL_STEP: u32 = 4;
+/// Texels of empty map around each level of the plane's map, so that a
+/// receiver just outside the box the plane is drawn in still gets its share
+/// of the blur: the widest filter, 3 × 3 comparisons that each mix four
+/// texels, reaches two texels past its point, and a lookup stays half a
+/// texel inside its part of the atlas.
+pub(crate) const PLANE_SHADOW_PAD: u32 = 3;
+/// Texels along a side of the coarsest level of the plane's map.
+const PLANE_SHADOW_COARSEST: u32 = plane_shadow_level(PLANE_SHADOW_LEVELS - 1).1;
 /// Half the side of the plane's shadow map over the radius of the plane:
-/// room for the widest blur at the coarsest level and for the snap of the
-/// map to its texels, so the blur reads empty texels at the border and a
-/// receiver outside the map has no shadow to miss.
-const PLANE_SHADOW_MARGIN: f64 = 1.25;
+/// room for the snap of the map to the texels of its coarsest level, which
+/// moves the plane off the map's middle by up to half such a texel. With
+/// `n` texels on a side of that level, half a texel is `1/n` of the half
+/// side, so the plane fits when the half side is `n / (n - 1)` radii.
+const PLANE_SHADOW_MARGIN: f64 = PLANE_SHADOW_COARSEST as f64 / (PLANE_SHADOW_COARSEST as f64 - 1.0);
+const _: () = assert!(PLANE_SHADOW_COARSEST >= 2, "the coarsest level needs room around the plane");
+const _: () = assert!(
+    plane_shadow_level(PLANE_SHADOW_LEVELS - 1).0 + PLANE_SHADOW_COARSEST + 2 * PLANE_SHADOW_PAD <= SHADOW_ATLAS_SIZE,
+    "the plane's levels fit beside each other in the atlas"
+);
 /// Depth of the plane shadow map's box along the light, in metres. Deep
 /// enough to reach the floor from a plane under the ridge.
 pub(crate) const SHADOW_DEPTH: f64 = 40.0;
@@ -171,8 +189,8 @@ struct FrameUniform {
     /// a layer lying on a face, in metres.
     paper: [f32; 4],
     hall_light_view_proj: [[f32; 4]; 4],
-    /// Half the side of the plane's shadow map, its texel, and the width and
-    /// height of the hall's shadow map, in metres.
+    /// Half the side of the plane's shadow map, its finest texel, and the
+    /// side of a texel of the hall's shadow map on the floor, in metres.
     shadow: [f32; 4],
     /// The axis-aligned box around the plane in the world: its middle and
     /// half its size, for the blob below it. The fourth number of the middle
@@ -224,8 +242,8 @@ impl FrameUniform {
             shadow: [
                 half_extent as f32,
                 (2.0 * half_extent / f64::from(PLANE_SHADOW_SIZE)) as f32,
-                hall_shadow.size.x as f32,
-                hall_shadow.size.y as f32,
+                hall_shadow.texel as f32,
+                0.0,
             ],
             plane_centre: centre.as_vec3().extend(if bounds.is_some() { 1.0 } else { 0.0 }).to_array(),
             plane_half: vector(half),
@@ -305,41 +323,67 @@ fn plane_shadow_box(centre: DVec3, radius: f64) -> (DVec3, f64) {
 }
 
 /// Where level `level` of the plane's shadow map lies in the atlas: the x of
-/// its left edge and its side, in texels. Every level starts at the row
-/// [`HALL_SHADOW_HEIGHT`]. `light.wesl` has the same rule.
-pub(crate) fn plane_shadow_level(level: u32) -> (u32, u32) {
-    let side = |level: u32| PLANE_SHADOW_SIZE / PLANE_SHADOW_LEVEL_STEP.pow(level);
-    ((0..level).map(side).sum(), side(level))
+/// the left edge of its part, and the side of the map in that part, in
+/// texels. Every part starts at the row [`HALL_SHADOW_HEIGHT`] and holds
+/// its map [`PLANE_SHADOW_PAD`] texels inside its edges. `light.wesl` has
+/// the same rule.
+pub(crate) const fn plane_shadow_level(level: u32) -> (u32, u32) {
+    let mut left = 0;
+    let mut before = 0;
+    while before < level {
+        left += PLANE_SHADOW_SIZE / PLANE_SHADOW_LEVEL_STEP.pow(before) + 2 * PLANE_SHADOW_PAD;
+        before += 1;
+    }
+    (left, PLANE_SHADOW_SIZE / PLANE_SHADOW_LEVEL_STEP.pow(level))
 }
 
-/// The hall's shadow map: drawn once, as only the fixed parts of the hall
-/// cast into it.
+/// The hall's shadow map: fixed, as only the fixed parts of the hall cast
+/// into it, though the shadow pass draws it again each frame (D67).
 #[derive(Debug, Clone, Copy)]
 struct HallShadow {
     /// World to the map's clip space.
     view_proj: DMat4,
-    /// Width and height of the map, in metres.
-    size: DVec2,
+    /// The side of a texel on the floor, in metres.
+    texel: f64,
 }
 
 impl HallShadow {
-    /// An orthographic box along the light that holds the whole hall.
+    /// A box along the light that holds the whole hall, with texels that are
+    /// square on the floor (D67).
+    ///
+    /// The map's picture plane is the floor, not a plane across the light:
+    /// each point goes along the light down to the floor, and where it lands
+    /// gives its place in the map. So a texel covers a square of floor, the
+    /// shadows of the arches are as sharp along the hall as across it, and
+    /// the hall's long side lies on the map's long side. The depth is the
+    /// distance along the light, as in any shadow map.
     fn new() -> Self {
         let sun = sun_direction();
+        // To the floor's x and z where the light through a point lands, and
+        // the point's height toward the light.
+        let along_light = DMat4::from_cols(
+            DVec4::new(1.0, 0.0, sun.x, 0.0),
+            DVec4::new(-sun.x / sun.y, -sun.z / sun.y, sun.y, 0.0),
+            DVec4::new(0.0, 1.0, sun.z, 0.0),
+            DVec4::W,
+        );
         let (low, high) =
             (DVec3::new(HALL.start, 0.0, -HALL.half_width), DVec3::new(HALL.end, HALL.ridge_height(), HALL.half_width));
-        let centre = (low + high) / 2.0;
-        let reach = (high - low).length() / 2.0;
-        let view = look_at_mat4(centre + sun * reach, centre, DVec3::X);
         let corners = (0..8).map(|i| {
             let pick = |bit: usize, axis: usize| if i & bit == 0 { low[axis] } else { high[axis] };
-            view.transform_point3(DVec3::new(pick(1, 0), pick(2, 1), pick(4, 2)))
+            along_light.transform_point3(DVec3::new(pick(1, 0), pick(2, 1), pick(4, 2)))
         });
         let (min, max) =
             corners.fold((DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)), |(lo, hi), p| (lo.min(p), hi.max(p)));
-        // The view looks down -Z, so depth runs from -max.z to -min.z.
-        let projection = directx::orthographic(min.x, max.x, min.y, max.y, -max.z, -min.z);
-        HallShadow { view_proj: projection * view, size: (max - min).truncate() }
+        // One texel for both sides of the map: the larger one the two need.
+        let texels = DVec2::new(f64::from(SHADOW_ATLAS_SIZE), f64::from(HALL_SHADOW_HEIGHT));
+        let texel = ((max - min).truncate() / texels).max_element();
+        let (middle, half) = ((min + max).truncate() / 2.0, texels * texel / 2.0);
+        // As if looking down -Z: the depth runs from -max.z, nearest to the
+        // light, to -min.z.
+        let (from, to) = (middle - half, middle + half);
+        let projection = directx::orthographic(from.x, to.x, from.y, to.y, -max.z, -min.z);
+        HallShadow { view_proj: projection * along_light, texel }
     }
 }
 
@@ -1221,7 +1265,8 @@ impl Renderer {
             pass.set_bind_group(0, &paper.block.group, &[]);
             for level in 0..PLANE_SHADOW_LEVELS {
                 let (left, side) = plane_shadow_level(level);
-                pass.set_viewport(left as f32, HALL_SHADOW_HEIGHT as f32, side as f32, side as f32, 0.0, 1.0);
+                let [x, y] = [left, HALL_SHADOW_HEIGHT].map(|corner| (corner + PLANE_SHADOW_PAD) as f32);
+                pass.set_viewport(x, y, side as f32, side as f32, 0.0, 1.0);
                 paper.vertices.draw(&mut pass, None);
             }
         }
@@ -1631,4 +1676,49 @@ struct PipelineSpec<'a> {
     samples: u32,
     cull: Option<wgpu::Face>,
     blend: Option<wgpu::BlendState>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where a world point falls in the hall's shadow map: texels from the
+    /// map's corner, and the depth.
+    fn in_hall_map(point: DVec3) -> DVec3 {
+        let clip = HallShadow::new().view_proj.project_point3(point);
+        let texels = DVec2::new(f64::from(SHADOW_ATLAS_SIZE), f64::from(HALL_SHADOW_HEIGHT));
+        ((clip.truncate() * DVec2::new(0.5, -0.5) + 0.5) * texels).extend(clip.z)
+    }
+
+    /// A texel of the hall's map covers a square of floor no wider than
+    /// 7 cm, the same along the hall and across it (D67), and the map holds
+    /// every corner of the hall.
+    #[test]
+    fn the_hall_map_has_square_texels_on_the_floor() {
+        let on_floor = DVec3::new(30.0, 0.0, 4.0);
+        let texels_per_metre = |step: DVec3| (in_hall_map(on_floor + step) - in_hall_map(on_floor)).truncate().length();
+        let (along, across) = (1.0 / texels_per_metre(DVec3::X), 1.0 / texels_per_metre(DVec3::Z));
+        assert!((along - across).abs() < 1e-9 * along, "texels of {along:.4} m along and {across:.4} m across");
+        assert!(along <= 0.07, "texels of {along:.4} m");
+        assert!(
+            (along - HallShadow::new().texel).abs() < 1e-9,
+            "the frame tells the shaders {}",
+            HallShadow::new().texel
+        );
+        let size = DVec2::new(f64::from(SHADOW_ATLAS_SIZE), f64::from(HALL_SHADOW_HEIGHT));
+        for corner in 0..8 {
+            let pick = |bit: usize, low: f64, high: f64| if corner & bit == 0 { low } else { high };
+            let point = DVec3::new(
+                pick(1, HALL.start, HALL.end),
+                pick(2, 0.0, HALL.ridge_height()),
+                pick(4, -HALL.half_width, HALL.half_width),
+            );
+            let at = in_hall_map(point);
+            // The map is fitted to these corners: some lie on its border.
+            let inside = at.truncate().cmpge(DVec2::splat(-1e-9)).all()
+                && at.truncate().cmple(size + 1e-9).all()
+                && (-1e-9..=1.0 + 1e-9).contains(&at.z);
+            assert!(inside, "the corner {point} lies at {at} in the map");
+        }
+    }
 }
