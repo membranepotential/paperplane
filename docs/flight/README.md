@@ -22,6 +22,7 @@ Decisions on this page:
 - [D29: Narrow wings keep their lift to a larger angle, and what limits the glide](#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide)
 - [D30: A bent facet has one height, a turned frame, sides one paper thickness apart](#d30-a-bent-facet-has-one-height-a-turned-frame-sides-one-paper-thickness-apart)
 - [D36: The class reads the path, the verdict decides every tip, a speed tip keeps its promise](#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-tip-keeps-its-promise)
+- [D55: The parting angle is a band, and an end of the paper follows a steep edge part of the way](#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way)
 
 Related: the input is the `PlaneGeometry` from [folding, D9](../folding/README.md#d9-shaping-opens-folds-to-hinge-angles). The crate is `paper-flight`, see [architecture, D4](../architecture/README.md#d4-pure-core-and-thin-shell). The decision to use no physics engine is [D3](../architecture/README.md#d3-no-physics-engine).
 Research: [aerodynamics](../research/02-aerodynamics.md), [records](../research/01-records.md).
@@ -122,7 +123,7 @@ Known limit: the weights follow the velocity of the centre of mass. On a plane t
 
 ### Strips
 
-Changed 2026-12-10 ([D22](#d22-paper-that-goes-on-across-a-line-is-one-surface)): strips are laid on sheets, not on single surfaces. A **sheet** is a set of surfaces that are joined along lines where the paper turns by at most 30°. A flat wing is a sheet of one surface.
+Changed 2026-12-10 ([D22](#d22-paper-that-goes-on-across-a-line-is-one-surface)): strips are laid on sheets, not on single surfaces. A **sheet** is a set of surfaces that are joined along lines where the paper turns by at most the parting angle. A flat wing is a sheet of one surface. Since [D55](#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way) the parting angle is a band from 20° to 40°, and each lattice is the mean of the lattices over the band; before it was 30°.
 
 For each lattice and each sheet:
 
@@ -130,7 +131,7 @@ For each lattice and each sheet:
 2. Lay strips of equal width along the flow direction: 12 on the widest sheet, strips of about the same width on the others, at least 2.
 3. Cut the centre line of each strip with the outlines. Each chord becomes one rectangle of the strip's width, put back onto the paper. A tapered or swept outline becomes a staircase of rectangles. A strip that crosses a joint has a kink there.
 
-A sheet whose largest surface is tilted by more than 30° against the lattice direction carries no vortices in that lattice. Its strips lie across its longer side and feel only the plate model.
+A sheet whose largest surface is tilted by more than the parting angle against the lattice direction carries no vortices in that lattice. Its strips lie across its longer side and feel only the plate model.
 
 Paper that lies on a larger surface feels no air of its own. A strip or a vortex whose centre lies above or below a larger surface, at most 2 mm from it, is left out. The gap is thinner than the boundary layer, which is 1 to 3 mm thick on a paper plane (`5 · √(ν x / u)` for 5 to 20 cm of chord at 3 to 10 m/s, our calculation). Without this rule, two sheets that almost touch would each carry vortices, and the lattice would load them against each other without bound: in a test with random planes, two sheets that almost touched pushed against each other with 130 N at 26 m/s, on a plane of 2.6 g, and the plane gained energy. Two surfaces of the same area, such as the two sides of an open keel, both keep their vortices, so a mirror-symmetric plane stays symmetric.
 
@@ -142,10 +143,10 @@ The rule, for any two surfaces:
 
 - **Joint.** Two surfaces are joined where an edge of one runs along the other for a stretch, along the line in which their planes cut each other, and closer than 1/24 of the size of the smaller surface. The two halves of a wing are joined across the thickness of the keel between them. Corners that only touch are not joined.
 - **Turn.** The angle by which the paper turns at the joint: 0° for two halves in one plane, the bend angle for a bent corner, twice the dihedral for two wing halves, 90° for a keel or a winglet.
-- **Sheet.** Surfaces joined with a turn of at most 30° form one sheet, also over several joints. The lattice lays its strips on the sheet laid flat ([Strips](#strips)). Each panel of a strip takes the direction of the paper under it, so a bend is camber: a corner bent up pushes the trailing edge down, and the load changes in proportion to the bend angle.
+- **Sheet.** Surfaces joined with a turn of at most 30° form one sheet, also over several joints (since D55: at most the parting angle, a band from 20° to 40°). The lattice lays its strips on the sheet laid flat ([Strips](#strips)). Each panel of a strip takes the direction of the paper under it, so a bend is camber: a corner bent up pushes the trailing edge down, and the load changes in proportion to the bend angle.
 - **How far the air follows a kink.** Air does not follow a sharp kink of any angle. A panel is turned away from the mean direction of its strip by its geometric angle `δ` at small angles and by `δ / (1 + (k / 16°)⁴)^¼` in general, with `k` the largest turn that the strip crosses. This is our fit to the lift that plain flaps add per degree, as a share of the value at small angles: 0.98 at 10°, 0.72 at 20°, 0.55 at 30°, 0.48 at 40° (Torenbeek 1982, as plotted by Olson, "Semi-Empirical Prediction of Aircraft Low-Speed Aerodynamic Characteristics", AIAA 2015, figure 3a, read from the figure; the fit gives 0.97, 0.74, 0.52, 0.40). The data are for airfoils of aircraft. We found none for bent paper: **unverified** for paper.
 - **Aspect ratio, stall angle and plate coefficient** of a strip come from all the paper that continues its surface, over any number of joints: each further surface adds its extent and its area, weighted by the product of the cosines of the turns on the way to it ([Narrow surfaces](#narrow-surfaces)). The weight falls smoothly from 1 for paper in the same plane to 0 at a right angle.
-- **Beyond 30°** the two surfaces get strips of their own. A winglet or a keel at 90° stays a surface of its own. A test keeps both ends: surfaces at a right angle keep their own strips, surfaces at a small angle share theirs.
+- **Beyond 30°** (since D55: beyond the band) the two surfaces get strips of their own. A winglet or a keel at 90° stays a surface of its own. A test keeps both ends: surfaces at a right angle keep their own strips, surfaces at a small angle share theirs.
 
 Three details keep a mirror-symmetric plane symmetric (the loads of the seven symmetric presets are symmetric to 3e-14 of the air force; `suzanne`, one layer of which lies a paper thickness beside its mirror image ([D30](#d30-a-bent-facet-has-one-height-a-turned-frame-sides-one-paper-thickness-apart)), to 5e-5):
 
@@ -162,20 +163,64 @@ Measured on the classic dart at 10 m/s, by the bend of the rear corners of its w
 | 4° | | 0.0564 N |
 | 8° | | 0.0479 N |
 | 12° | | 0.0402 N |
-| 29° | | 0.0222 N |
-| 31° | | 0.0406 N |
+| 29° | | 0.0222 N (before D55) |
+| 31° | | 0.0406 N (before D55) |
 
 The lift of the unbent dart rose by 20 %. 12 % come from the two wing halves, which are now one wing across the keel between them; before, each half ended in a free tip at the keel. A property test bends a sheet along any line, oblique ones included, and checks that force and torque change in proportion to the bend angle from the flat sheet on, in both directions.
 
 Limits:
 
-1. **A jump remains at 30°.** At 29° the corner is a flap of the wing, at 31° a surface of its own, which is tilted too far to carry vortices (table above). 30° is the angle from which a tilted surface carried no vortices before, so the sheet rule adds no second number. Bends of real planes stay far below it.
+1. **A jump remained at 30°** until [D55](#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way). At 29° the corner was a flap of the wing, at 31° a surface of its own, tilted too far to carry vortices (table above). 30° was the angle from which a tilted surface carried no vortices before, so the sheet rule added no second number. D55 spreads both rules over 20° to 40°.
 2. **Corners that cannot be laid flat.** Four surfaces that meet in a point, with bends between them, cannot all lie in one plane. Each surface is laid about one joint; the other joints then gape by a fraction of a millimetre, and the strips do not see that.
 3. **The aspect ratio of an L-shaped sheet** is still extent squared over area, which fits a wing and is rough for an L.
 4. **The added mass** is still computed per surface and steps when a corner is bent: by up to 12 % of its largest entry for a force and 28 % for a torque, measured on the presets ([Added mass](#added-mass)).
 5. **The load per surface** that the interface can show credits a whole strip to the surface with the longest piece of it.
 
 **A joint across a pile (added 2026-12-10).** The fold engine gives every flat facet one height: that of the highest pile of layers under it. A bend cuts a facet in two, and each part gets its own height. On The Champ the wing lies on the rolled-up nose, the bent corner does not, and the two are 1.6 mm apart at the bend line. The search for joints reached 1 mm or a twenty-fourth of the root of the smaller area, so it found no joint there: the corner was a surface of its own, and a bend of 0.01° moved the angle at which The Champ balances from 4.1° to 7.4° (Suzanne: from 1.8° to 0.2°). The search now reaches as far as the highest pile of the plane is thick, `(largest stack rank + 1) × thickness`, if that is more. After the change The Champ balances at 4.2°, 4.2° and 4.3° for bends of −0.01°, 0° and 0.01°. The unbent Suzanne balances at 0.1°; the 1.8° were the fault. The fold engine no longer makes this step: the parts of a bent facet share one height ([D30](#d30-a-bent-facet-has-one-height-a-turned-frame-sides-one-paper-thickness-apart)). The longer reach of the search stays; steps of a paper thickness or two at a joint remain.
+
+### D55: The parting angle is a band, and an end of the paper follows a steep edge part of the way
+
+Decided 2026-12-10. The loads of the stiff model jumped where a shaping slider passed one angle. On the classic dart the lift at 7 m/s and 5° rose by 13 % between 74° and 76° of the hinge slider, and the trim moved from 4.8° to 5.3°, the glide from 8.1 m/s and a ratio of 2.0 to 7.2 m/s and 2.4 (before this decision). A scan of every slider of every preset in steps of 1° found 252 such steps. Three rules caused them:
+
+1. **The sheet rule of D22.** Two wing halves that turn by 30° against each other (hinge slider at 75° or 105°) became two sheets. Of the 13 %, about 9 % come from the split itself: each half then ends in a free tip at the keel. The rest comes from the strips, which went from 19 to 36.
+2. **The tilt rule** of [Strips](#strips). A sheet tilted by more than 30° against the lattice direction lost its vortices. Bent corners at about 32° to 39° flipped between carrying vortices and not: `the_stable` lost 241 % of its lift between bends of 32° and 31° down.
+3. **The edge walk.** Where a strip edge ends is found on four lines between its centre line and its edge ([model, section 5](model.md#5-attached-flow-the-vortex-lattice)). An end that moved as an edge swept by more than 80° was a step and was dropped, and paper that stopped on the last line was a step too. The last line lay 5 µm inside the strip edge, and the seam between two members of a sheet, a gap of 5 to 100 µm left by laying them flat, lay on it. As one wing of the dart moved past 78° the line fell into the seam or onto the paper beyond it by turns, and the pitch moment jumped by a third of its range.
+
+None of the three is in the air. Air does not stop following a kink at one angle: the lift that a plain flap adds per degree falls steadily, from 0.98 of its small-angle value at 10° to 0.48 at 40° (the flap data of D22), and the model already has that in `KINK_FOLLOWED`. A vortex-lattice program such as AVL builds a bent wing as one sheet of vortices through sections placed in space, with no angle at which it cuts the wing in two ([AVL User Primer](https://web.mit.edu/drela/Public/web/avl/AVL_User_Primer.pdf); we read no statement of the primer for or against a limit). A parametric vortex-lattice study of winglets finds their effect growing steadily with the cant angle ([NASA, 1977](https://ntrs.nasa.gov/api/citations/19770026168/downloads/19770026168.pdf), read in a search summary, not opened). We found no source for a change at 30°.
+
+The rule:
+
+- **One parting angle, spread over a band.** One angle `θ` decides both rules: a joint that turns by at most `θ` joins, and a sheet tilted by at most `θ` carries vortices. `θ` is not one number. Each lattice is the mean of the lattices for all `θ` from 20° to 40° (`PARTING`), weighted by the smooth step `3t² − 2t³` ([model, formula 3a](model.md#3-from-panels-to-surfaces-sheets-lattices-and-strips)). The turns and tilts in the band cut it into pieces with one lattice each; the strips of a piece carry its weight as a share of every load. A joint that passes through the band moves its weight from one lattice to the other over 20°, ten steps of the hinge slider.
+- **An end follows a steep edge part of the way.** Up to a sweep of 80° the end of a strip follows the outline as before; from 82° on the move is a step; between, it follows a share that falls smoothly (`STEEPEST_EDGE`). The edges of the presets are swept by at most 79.2° or by at least 82.0°, so they keep their ends.
+- **A seam is not a stop.** The last line of the walk lies 1 % of half a strip width inside the edge (`EDGE_INSET`, 0.1 % before). Where it still finds no paper and the gap is narrower than the reach of a joint, it takes the paper at the near side of the gap.
+
+Why a band, and why this one. A smooth weight between "one sheet" and "two sheets" keeps both ends of D22: at 0° to 20° nothing changed, and from 40° on two surfaces keep their own strips. One lattice whose geometry follows the angle would need a model of how far the split side vortex of a kink reaches, for which we found no data. 30° stays in the middle. The width is our choice: the two lattices on either side differ by a tenth of the lift of a wing and much more for a flap, and 20° spread that over ten slider steps. As they are folded, the presets have no turn and no tilt of the forward lattice in the band (their turns lie at 0° to 20° and from 80° on), so their glides stay as they were, but for the inset (table below).
+
+Measured before and after, at 7 m/s and 5° of angle of attack, `cargo test --release -p paper-flight --test shaping -- --ignored scan` (`SCAN_ONLY`, `SCAN_KNOB` select):
+
+| Preset, slider | Step | Lift before | Lift after |
+|---|---|---|---|
+| `classic_dart`, both wing hinges | 74° → 76° | +13 % | +5.9 % |
+| `classic_dart`, both wing hinges | 104° → 106° | −21 % | −7.4 % |
+| `heavy_nosed`, both wing hinges | 75° → 77° | +38 % | +11 % |
+| `the_stable`, both wing hinges | 72° → 76° | +27 % | +17 % |
+| `classic_dart`, both bends | 29° → 31° | +95 % | +6.0 % |
+| `the_stable`, both bends | −32° → −31° | −241 % | −10 % |
+| `the_basic`, both wing hinges | 30° → 31° | 0.0020 → 0.0253 N | 0.0131 → 0.0154 N |
+| `classic_dart`, one wing hinge, pitch moment | 77° → 79° | −5.9e-5 → 3.2e-5 N m | 3.9e-5 → 3.3e-5 N m |
+
+The changes after are the slope of the blend: the loads still change by up to 15 % of their range per degree inside the band, without a step. A test scans every slider of every preset in whole degrees, hinges from 25° to 125° and bends over their whole range, and holds each of lift, drag, pitch moment and roll moment per sideslip to at most 0.2 of its largest value on the slider per degree (`every_slider_of_every_preset_moves_the_loads_without_a_jump` in `tests/shaping.rs`). Largest steps now: 0.10, 0.07, 0.15, 0.10; before: 0.60, 0.57, 1.23, 1.05. 0.2 lies above the steepest smooth change and below every jump the scan found.
+
+What the presets do now (`paper-cli --stiff`, 5 and 10 m/s): `heavy_nosed` has its neutral point at 46.1 % (46.2 %), balances at 6.3° (6.2°) and takes 4.3 to 8.2 m/s (4.4 to 8.2); `nakamura_lock` balances at 5.9° (5.8°); `the_champ` goes over the top above 19.5 m/s (19.6). Landings move by 0.04 m at most. No balance verdict, no class of a flight and no glide speed to 0.1 m/s changed; no preset needs a new trim. These moves come from the inset of the edge walk. One corpus flight changed its measure: `heavy_nosed` at 15 m/s ([D13](#d13-validation-before-tuning), validation table).
+
+Cost. Each turn or tilt in the band adds a lattice to the mean. The presets cost what they did (496 000 to 912 000 strip loads per second of flight); `dart_elevators_unequal`, with one elevator bent up 30°, costs 1 208 000, and the bound of the test rose from 1 to 1.25 million.
+
+Limits:
+
+1. **Paper that covers paper still switches.** A strip or vortex within 2 mm under a larger surface is left out (`COVER`), at one distance. Where a wing closes onto the keel, the root strip drops out at once: the lift of the dart falls by 14 % and its pitch moment by half between 137° and 138° of the hinge slider, `the_basic` between 126° and 127°, and from about 150° on the presets step several times. The property test therefore ends at 125°. A graded cover needs the strips in the circulation solve to fade out as well, a second blend like the one above; open.
+2. **Small steps of the pitch moment while the wings lie almost flat.** Below 25° on the hinge slider the pitch moment of some presets changes by up to a quarter of its range per degree, at a few hundredths of a millinewton metre. The scan found no rule of the forward lattice that switches there; open.
+3. **The blend keeps the split side.** Between 20° and 40° part of the weight lies on two sheets with free tips at the joint. That lowers the lift of a wing with a strong dihedral, as the sheet rule did above 30°. Whether a kink of 35° should already let the air escape at the root is not known; we found no measurement.
+4. **A keel that joins a wing in a T.** From about 20° to 40° of the hinge slider the keel turns by 30° against the wing and joins its sheet in part of the band. Laid flat, a T cannot lie in one plane without overlap; the lattice of that piece is unsound, and the blend only fades it in.
 
 ### The air at a strip
 
@@ -407,7 +452,7 @@ The rest is the lift slope of the lattice, which is 5 % to 9 % below the measure
 | centre shift | rearward move of the attached force | 3.5 chords per rad² | Li et al. |
 | extra friction | constant added to the laminar friction | 0.008 | plates at Re 8e4, note 06 |
 | `C_90` | plate across the flow | from the shape, 1.15 to 2.0 | ESDU, note 06 |
-| lattice | 12 strips, 4 panels, inset 0.25, core 0.1, cover 2 mm | fixed | convergence study and sources above |
+| lattice | 12 strips, 4 panels, inset 0.25, core 0.1, cover 2 mm, parting angle 20° to 40° (D55) | fixed | convergence study and sources above |
 
 The first five are fields of `AeroParams`. The others are constants of the crate.
 
@@ -468,7 +513,7 @@ So we found no force that the model lacks for such a keel and that a source supp
 
 **The Stable, measured again after D23 (2026-12-10).** The numbers of the three paragraphs above are from before D23 and D24 and are kept as the record of that search. With the centre of pressure of D23 the preset is trimmed with a wedge of 20 mm at each wing tip bent up by 8° ([The trim of the presets](#the-trim-of-the-presets)). It balances at 6.1° and glides at 5.7 m/s, and it still rolls off: released 3° off it banks by 44° at 5 m/s and by 89° at 10 m/s. Two findings of the search do not hold any more:
 
-- **Dihedral.** 5°, 10°, 15° and 20° of dihedral were tried on the trimmed plane (`DIH=5,10,15,20` of the trim tool). None keeps the bank below 30° (44° to 53° at 5 m/s). Above 15° of dihedral the two wing halves are no longer one sheet (more than 30° between them, [D22](#d22-paper-that-goes-on-across-a-line-is-one-surface)), which makes a step in every value between 15° and 20°.
+- **Dihedral.** 5°, 10°, 15° and 20° of dihedral were tried on the trimmed plane (`DIH=5,10,15,20` of the trim tool). None keeps the bank below 30° (44° to 53° at 5 m/s). Above 15° of dihedral the two wing halves were no longer one sheet (more than 30° between them, [D22](#d22-paper-that-goes-on-across-a-line-is-one-surface)), which made a step in every value between 15° and 20°; since [D55](#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way) the values pass smoothly from 10° to 20° of dihedral.
 - **A higher angle of attack.** The sideslip stiffness of the plane turns positive from a trim of about 8° on (larger bends), and the plane rolls off all the same, with 38° to 51° of bank at 5 m/s and 74° to 84° at 9 m/s. A positive sideslip stiffness is needed for a small error to die down, and it is not enough ([D25](#d25-what-a-small-error-of-the-release-does)).
 
 The derivatives and the modes of this plane are in [D28](#d28-the-sideways-derivatives-checked-on-plain-wings), which also says why dihedral does not cure it. So the claim of known limit 4, that such a plane keeps straight from 9° of angle of attack on, is withdrawn. What the real plane does is described by its source in words only: "If it has a tendency to flip upside down during flight, bend the wings so they make a Y shape". The model reproduces the tendency and not the cure.
@@ -694,11 +739,12 @@ Run the table with `cargo test -p paper-flight --release -- --nocapture --includ
 | A sheet bent along any line by up to 1° | Force and torque change in proportion to the bend angle, from the flat sheet on ([D22](#d22-paper-that-goes-on-across-a-line-is-one-surface)) | holds for random lines, angles of attack and sideslip | passes |
 | Mirror-symmetric planes in symmetric flow | No side force, no roll or yaw torque | at most 1.3e-16 of the air force | passes |
 | Flow direction turned in steps of 0.1° | Force changes continuously | at most 0.5 % of the largest force per step | passes |
+| Every slider of the shape screen of every preset, in whole degrees: hinges from 25° to 125°, bends from −45° to 45° ([D55](#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way)) | Lift, drag, pitch moment and roll moment per sideslip change by at most 0.2 of their largest value on the slider per degree | at most 0.10, 0.07, 0.15, 0.10 (before D55: 0.60, 0.57, 1.23, 1.05) | passes |
 | Speed of the simulation, dart, release build | At least 40 times faster than real time | 42 times (2.8 times before 2026-12-09). The presets: 31 to 44 times with 16 to 25 strips in the forward lattice; before 2026-12-10, when every bent corner and every wing half had strips of its own, 13 to 23 times with 32 to 54 strips. Measured on a busy machine, on which the test fails now and then: three runs gave 44, 35 and 37 times | passes, not reliably |
 | Every folded plane of the corpus at 5, 10, 15 m/s, released cleanly and 3° off in yaw and roll (264 flights) | Finite numbers | all finite | passes |
 | The same flights, after their highest point | Energy given up at least as fast as a glider that sinks at 0.5 m/s (record for time aloft: 29.2 s from about 15 m) | slowest: 0.46 and 0.48 m/s (`flying_wing_dihedral` at 5 and 10 m/s, a single sheet that tumbles: 0.38 of the speed scale of Andersen et al., inside their 0.35 to 0.70); these two are listed in the test, all others stay above 0.5 m/s | passes with two listed |
 | The same flights, those with more than one pitch turn | Travel at most 2.5 times the height lost after the highest point (tumbling plates: 1.3 to 2.2, Andersen et al.) | furthest: 2.34 times (`accordion_6` at 15 m/s, 1.9 turns) | passes |
-| The eight presets, same throws | Nose within 30° of the flight direction while faster than 3 m/s | at most 30°, but `heavy_nosed` thrown at 15 m/s, twice what it takes: 35° in the stall of its climb (listed in the test) | passes with one listed |
+| The eight presets, same throws | Nose within 30° of the flight direction while faster than 3 m/s | at most 30°, but `heavy_nosed` thrown at 15 m/s, twice what it takes: it climbs to a stop and slides back tail first; since D55 it passes 3 m/s while its nose is still 136° off its path, 0.02 m/s above the bound (listed in the test) | passes with one listed |
 | The eight presets, released 3° off | Bank stays below 30° while faster than 3 m/s | 12 of 24 flights. All 12 that roll off, but 4, are throws faster than the plane takes; the 4 are `the_basic` at 5 m/s and `the_stable` at every speed | known limit 8 |
 | The eight presets, released 3° off | Land less than 15 % of their distance beside the line of the throw | 11 of 24 flights. All 13 that land beside, but 3, are throws faster than the plane takes | known limit 8 |
 | The presets of which `Handling` says that a small error dies down, released 3° off at the slowest, the level and the fastest speed they take | Bank stays below 30°, the flight neither rolls over nor turns away | 5 presets, all pass | passes |

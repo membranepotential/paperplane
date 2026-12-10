@@ -89,6 +89,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D51](interface/saving.md#d51-a-saved-plane-is-an-id-in-a-small-store) | A saved plane is an id in a small store | [interface/](interface/saving.md) |
 | [D52](interface/saving.md#d52-the-plane-in-work-is-kept-by-itself) | The plane in work is kept by itself | [interface/](interface/saving.md) |
 | [D53](rendering/README.md#d53-the-window-holds-the-gpu-in-one-state) | The window holds the GPU in one state | [rendering/](rendering/README.md) |
+| [D55](flight/README.md#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way) | The parting angle of sheets and tilts is a band, and strip ends follow steep edges smoothly, so the loads follow every shaping slider without a jump | [flight/](flight/README.md) |
 
 ## Topics
 
@@ -96,7 +97,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 |---|---|---|---|
 | [architecture/](architecture/README.md) | Stack, crates, data flow, conventions, tests, web | D1 to D4 | all |
 | [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9, D19, D27, D40, D43 to D45 | `paper-geom`, `paper-fold` |
-| [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17, D20 to D26, D28 to D30, D36, D46 to D49 | `paper-flight`, `paper-cli` |
+| [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17, D20 to D26, D28 to D30, D36, D46 to D49, D55 | `paper-flight`, `paper-cli` |
 | [rendering/](rendering/README.md) | Look, render passes, paper mesh and shader, cameras | D14, D15 | `paper-render`, `paper-app` |
 | [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18, D37 | `paper-app` |
 

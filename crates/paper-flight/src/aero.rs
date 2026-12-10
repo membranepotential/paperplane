@@ -117,13 +117,15 @@ struct StripParts {
 }
 
 /// The parts of the load on every strip of every lattice that takes part,
-/// already weighted.
+/// already weighted: by the weight of the lattice and by the share of the
+/// strip in it.
 fn strip_parts<'a>(lattices: &'a [Lattice; 6], flow: &'a Flow) -> impl Iterator<Item = StripParts> + 'a {
     let products = products(&motion(flow.air, flow.omega));
     let weights = if flow.density > 0.0 { lattice_weights(flow.air) } else { [0.0; 6] };
     lattices.iter().zip(weights).filter(|(_, weight)| *weight > 0.0).flat_map(move |(lattice, weight)| {
         lattice.strips.iter().map(move |strip| {
             let parts = strip_load(strip, flow, &products);
+            let weight = weight * strip.share;
             StripParts {
                 attached: parts.attached.scaled(weight),
                 rest: parts.rest.scaled(weight),
@@ -237,6 +239,7 @@ pub(crate) fn force_parts(lattices: &[Lattice; 6], flow: &Flow, chosen: impl Fn(
     for (lattice, weight) in lattices.iter().zip(weights).filter(|(_, weight)| *weight > 0.0) {
         for strip in lattice.strips.iter().filter(|strip| chosen(strip.normal)) {
             let parts = strip_load(strip, flow, &products);
+            let weight = weight * strip.share;
             let (attached, rest) = (weight * guard.attached, weight * guard.rest);
             sum.lattice += (parts.attached.force - parts.edge_vortices) * attached;
             sum.edge_vortices += parts.edge_vortices * attached;
