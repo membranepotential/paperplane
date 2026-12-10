@@ -121,69 +121,105 @@ fn strip_parts<'a>(lattices: &'a [Lattice; 6], flow: &'a Flow) -> impl Iterator<
     })
 }
 
-/// The power of all attached loads that put energy into the motion and of all
-/// that take energy out, and the share of the first kind that is kept.
+/// The factors that keep the air from adding energy to the motion: one for
+/// the attached loads of all strips, one for all other loads.
 ///
-/// The lattice solves for all strips together, and only all of its loads
-/// together are certain to take energy out of the motion: a strip in the
-/// upwash of another one is pushed along, and the other one pays for it with
-/// its drag. The blend then drops the load of each stalled strip on its own.
-/// If it drops the strips that pay and keeps the ones that gain, the plane
-/// gains energy from still air. The loads that put energy in are therefore
-/// scaled down together until they put in no more than the others take out.
-/// In a glide the attached loads take energy out as a whole (the drag due to
-/// lift), and nothing is scaled.
-#[derive(Debug, Clone, Copy, Default)]
-struct AttachedPower {
-    put_in: f64,
-    taken_out: f64,
+/// The air around a plane at rest has no energy to give, so all air loads
+/// together must take energy out of the motion or do no work. The loads of
+/// the lattice do not always: its vortex forces act at the quarter chord of
+/// a panel and follow the flow at its three-quarter chord, the wake lies
+/// fixed in the plane of each strip, and the blend keeps the load of one
+/// strip while it drops that of another. On a sheet with parts at an angle
+/// that tumbles and spins at once they can push the motion along. The model
+/// therefore compares the power of all attached loads together with the
+/// power of all other loads together. While the two add up to a loss, as in
+/// every glide, nothing is changed. If one group puts in more than the other
+/// takes out, that whole group is scaled down until the sum is a small loss,
+/// see [`GUARD_MARGIN`].
+///
+/// Measured 2026-12 on the 264 flights of the corpus test: the guard acts
+/// in 4, the 4 in which the energy rises without it. In 20000 random throws
+/// of the corpus planes it acts in 193; in 182 of them the two powers sum
+/// to a gain at the start of a step, in the other 11 to a loss within the
+/// margin. Without it the energy rises in the same 182.
+///
+/// Both factors are continuous in the motion: they depend on the two sums
+/// only, they leave one as the sum of the powers passes the margin, and
+/// where both powers vanish the loads vanish as well. No load is switched by
+/// its sign. See the doc, "The blend".
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct EnergyGuard {
+    attached: f64,
+    rest: f64,
 }
 
-impl AttachedPower {
-    fn add(self, power: f64) -> AttachedPower {
-        if power > 0.0 {
-            AttachedPower { put_in: self.put_in + power, ..self }
-        } else {
-            AttachedPower { taken_out: self.taken_out - power, ..self }
-        }
+impl EnergyGuard {
+    /// `attached` and `rest` are the powers that the two groups of loads put
+    /// into the motion, in watts; negative while they take energy out.
+    fn new(attached: f64, rest: f64) -> EnergyGuard {
+        // The factor for a group that puts in `gain` while the other group
+        // takes out `-other`.
+        let kept = |gain: f64, other: f64| {
+            if gain > 0.0 { ((1.0 - GUARD_MARGIN) * (-other).max(0.0) / gain).min(1.0) } else { 1.0 }
+        };
+        EnergyGuard { attached: kept(attached, rest), rest: kept(rest, attached) }
     }
+}
 
-    /// The factor for the attached loads that put energy in.
-    fn kept(self) -> f64 {
-        if self.put_in > self.taken_out { self.taken_out / self.put_in } else { 1.0 }
-    }
+/// A group that puts energy in keeps what the other group takes out, less
+/// this share. With a share of zero the powers sum to zero at the start of
+/// each step, and the error of the integration over the step then raises
+/// the energy: by up to 2.5e-8 of the kinetic energy at release per step in
+/// 11 of 6000 random throws of the corpus planes. With 0.02 no step of 20000
+/// such throws raises it.
+const GUARD_MARGIN: f64 = 0.02;
+
+/// The sums of the attached loads and of the other loads over all strips:
+/// force and torque about the centre of mass, in the body frame.
+type GroupSums = [(DVec3, DVec3); 2];
+
+fn group_sums(lattices: &[Lattice; 6], flow: &Flow) -> GroupSums {
+    strip_parts(lattices, flow).fold([(DVec3::ZERO, DVec3::ZERO); 2], |[attached, rest], parts| {
+        [
+            (attached.0 + parts.attached.force, attached.1 + parts.attached.torque),
+            (rest.0 + parts.rest.force, rest.1 + parts.rest.torque),
+        ]
+    })
+}
+
+/// The power that a load puts into the motion of the plane through the air,
+/// in watts.
+fn power((force, torque): (DVec3, DVec3), flow: &Flow) -> f64 {
+    torque.dot(flow.omega) - force.dot(flow.air)
+}
+
+fn energy_guard([attached, rest]: GroupSums, flow: &Flow) -> EnergyGuard {
+    EnergyGuard::new(power(attached, flow), power(rest, flow))
 }
 
 /// The air load on the plane: force and torque about the centre of mass, in
 /// the body frame.
 pub(crate) fn air_load(lattices: &[Lattice; 6], flow: &Flow) -> (DVec3, DVec3) {
-    // Sums of the loads that are kept in full and of the attached loads that
-    // put energy in.
-    let mut kept = (DVec3::ZERO, DVec3::ZERO);
-    let mut driving = (DVec3::ZERO, DVec3::ZERO);
-    let mut power = AttachedPower::default();
-    for StripParts { attached, rest } in strip_parts(lattices, flow) {
-        let attached_power = attached.power(flow);
-        power = power.add(attached_power);
-        kept = (kept.0 + rest.force, kept.1 + rest.torque);
-        let sum = if attached_power > 0.0 { &mut driving } else { &mut kept };
-        *sum = (sum.0 + attached.force, sum.1 + attached.torque);
-    }
-    (kept.0 + driving.0 * power.kept(), kept.1 + driving.1 * power.kept())
+    let sums = group_sums(lattices, flow);
+    let guard = energy_guard(sums, flow);
+    let [attached, rest] = sums;
+    (attached.0 * guard.attached + rest.0 * guard.rest, attached.1 * guard.attached + rest.1 * guard.rest)
 }
 
 /// Calls `each` with the load on every strip of every lattice that takes
 /// part. The sum of the loads is [`air_load`].
 pub(crate) fn air_loads(lattices: &[Lattice; 6], flow: &Flow, mut each: impl FnMut(StripLoad)) {
-    let power =
-        strip_parts(lattices, flow).fold(AttachedPower::default(), |sum, parts| sum.add(parts.attached.power(flow)));
+    let guard = energy_guard(group_sums(lattices, flow), flow);
     for StripParts { attached, rest } in strip_parts(lattices, flow) {
-        let share = if attached.power(flow) > 0.0 { power.kept() } else { 1.0 };
-        each(rest.plus(attached.scaled(share)));
+        each(rest.scaled(guard.rest).plus(attached.scaled(guard.attached)));
     }
 }
 
 impl StripLoad {
+    fn none(surface: usize) -> StripLoad {
+        StripLoad { surface, force: DVec3::ZERO, torque: DVec3::ZERO, normal_force: 0.0, lever: DVec3::ZERO }
+    }
+
     fn scaled(self, weight: f64) -> StripLoad {
         StripLoad {
             force: self.force * weight,
@@ -203,12 +239,6 @@ impl StripLoad {
             ..self
         }
     }
-
-    /// The power that the load puts into the motion of the plane through
-    /// the air, in watts.
-    fn power(&self, flow: &Flow) -> f64 {
-        self.torque.dot(flow.omega) - self.force.dot(flow.air)
-    }
 }
 
 fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
@@ -221,11 +251,14 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
     let alpha = if flowing { through.abs().atan2(in_plane) } else { FRAC_PI_2 };
     let area = strip.chord * strip.width;
 
-    // The normal force of attached flow and its first moment.
-    let (attached, mut attached_lever) = strip.attached.as_ref().map_or((0.0, DVec3::ZERO), |load| {
-        let (force, lever) = load.at(products);
-        (force * flow.density, lever * flow.density)
+    // The force of attached flow from the lattice and its torque. On a flat
+    // strip the force lies along the normal; on a strip with a kink each
+    // part of it lies along the normal of the paper there.
+    let (lattice_force, lattice_torque) = strip.attached.as_ref().map_or((DVec3::ZERO, DVec3::ZERO), |load| {
+        let (force, torque) = load.at(products);
+        (force * flow.density, torque * flow.density)
     });
+    let attached = lattice_force.dot(strip.normal);
     // The lattice holds for a strip only while three angles are small (see
     // the doc, D11): the angle of attack at mid-chord, the angle at which the
     // air meets the edge that turns against it, and the angle at which a
@@ -245,21 +278,26 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
         attached_fraction(edge_sine.max(load_sine).min(1.0).asin(), strip.span.stall_delay, flow.params)
     };
 
-    // Normal force and its first moment, for attached and for separated flow.
-    let (mut attached_force, mut normal_force, mut lever) = (0.0, 0.0, DVec3::ZERO);
+    // The load of attached flow, and the normal force and its first moment
+    // for separated flow.
+    let mut attached_load = StripLoad::none(strip.surface);
+    let (mut normal_force, mut lever) = (0.0, DVec3::ZERO);
     if attached_fraction > 0.0 {
         // The measured centre of pressure moves back as the stall comes
         // closer (Li et al. 2022); the lattice alone keeps it in place.
         let back = (flow.params.pressure_centre_shift * alpha * alpha).min(MAX_CENTRE_SHIFT) * strip.chord;
-        attached_lever -= strip.upstream * (back * attached);
         // The vortices along the side edges of a narrow surface add a
         // normal force, `C_N = K_v sin² α` (Polhamus; Torres and Mueller), spread evenly
         // over the area.
-        let vortex = 0.5 * flow.density * strip.span.vortex_lift * area * through * through.abs();
-        attached_force = attached_fraction * (attached + vortex);
-        attached_lever = (attached_lever + strip.centre * vortex) * attached_fraction;
-    } else {
-        attached_lever = DVec3::ZERO;
+        let vortex = strip.normal * (0.5 * flow.density * strip.span.vortex_lift * area * through * through.abs());
+        let force = (lattice_force + vortex) * attached_fraction;
+        let torque = (lattice_torque - (strip.upstream * back).cross(lattice_force) + strip.centre.cross(vortex))
+            * attached_fraction;
+        // The first moment of a force along the normal that acts in the
+        // plane of the strip and has this torque.
+        let normal_force = force.dot(strip.normal);
+        let lever = strip.normal.cross(torque) + strip.normal * (strip.normal.dot(strip.centre) * normal_force);
+        attached_load = StripLoad { surface: strip.surface, force, torque, normal_force, lever };
     }
     // Forces of separated flow that do not act along the normal.
     let (mut turning_force, mut turning_couple) = (DVec3::ZERO, DVec3::ZERO);
@@ -300,13 +338,7 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
     };
 
     StripParts {
-        attached: StripLoad {
-            surface: strip.surface,
-            force: strip.normal * attached_force,
-            torque: attached_lever.cross(strip.normal),
-            normal_force: attached_force,
-            lever: attached_lever,
-        },
+        attached: attached_load,
         rest: StripLoad {
             surface: strip.surface,
             force: strip.normal * normal_force + friction + turning_force,
@@ -330,7 +362,7 @@ fn attached_fraction(alpha: f64, stall_delay: f64, params: &AeroParams) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lattice::tests::{air, lattice, rectangle};
+    use crate::lattice::tests::{air, lattice, rectangle, turned};
 
     fn loads(lattices: &[Lattice; 6], air: DVec3, omega: DVec3, params: &AeroParams) -> (DVec3, DVec3) {
         let flow = Flow { air, omega, density: 1.225, viscosity: 1.46e-5, params };
@@ -398,12 +430,87 @@ mod tests {
     }
 
     #[test]
-    fn attached_loads_that_put_energy_in_are_scaled_to_what_the_others_take_out() {
-        let power = [3.0, -0.5, 1.0, -1.5].into_iter().fold(AttachedPower::default(), AttachedPower::add);
-        assert_eq!((power.put_in, power.taken_out, power.kept()), (4.0, 2.0, 0.5));
-        // Loads that take out more than the others put in stay as they are.
-        assert_eq!([1.0, -3.0].into_iter().fold(AttachedPower::default(), AttachedPower::add).kept(), 1.0);
-        assert_eq!(AttachedPower::default().kept(), 1.0);
+    fn the_group_of_loads_that_puts_energy_in_is_scaled_to_what_the_other_takes_out() {
+        // A glide: both groups take energy out, nothing is scaled.
+        assert_eq!(EnergyGuard::new(-2.0, -1.0), EnergyGuard { attached: 1.0, rest: 1.0 });
+        // The attached loads put in less than the others take out.
+        assert_eq!(EnergyGuard::new(0.5, -1.0), EnergyGuard { attached: 1.0, rest: 1.0 });
+        // They put in four times as much: a quarter of them is kept, less
+        // the margin. The sum of the powers is then a small loss.
+        let kept = 0.25 * (1.0 - GUARD_MARGIN);
+        assert_eq!(EnergyGuard::new(4.0, -1.0), EnergyGuard { attached: kept, rest: 1.0 });
+        assert!(4.0 * kept - 1.0 < 0.0);
+        // The same for the other loads, and nothing is kept of two gains.
+        assert_eq!(EnergyGuard::new(-1.0, 4.0), EnergyGuard { attached: 1.0, rest: kept });
+        assert_eq!(EnergyGuard::new(1.0, 2.0), EnergyGuard { attached: 0.0, rest: 0.0 });
+        assert_eq!(EnergyGuard::new(0.0, 0.0), EnergyGuard { attached: 1.0, rest: 1.0 });
+        // The factor leaves one without a step, where the gain reaches what
+        // the other group takes out less the margin.
+        let onset = 1.0 - GUARD_MARGIN;
+        assert_eq!(EnergyGuard::new(onset * (1.0 - 1e-9), -1.0).attached, 1.0);
+        let beyond = EnergyGuard::new(onset * (1.0 + 1e-9), -1.0).attached;
+        assert!(beyond < 1.0 && beyond > 1.0 - 2e-9);
+    }
+
+    #[test]
+    fn the_load_has_no_step_where_the_guard_sets_in() {
+        // Two squares of 10 cm that meet along an edge, each raised by 60°,
+        // in air of 2.8 m/s from ahead, below and the side. The sheet turns
+        // about all three axes at once, ever faster. At the full rate the
+        // vortices of the lattice put in 43 mW and all other loads take out
+        // 32 mW. The motion was found by a search over random ones; a flat
+        // plate does not gain energy in any of them to speak of.
+        let half = |side: f64| turned((-0.05, 0.05), (0.0, side * 0.1), DVec3::ZERO, DVec3::X, -side * 60.0);
+        let lattices = lattices(&[half(1.0), half(-1.0)]);
+        let params = AeroParams::default();
+        let flow = |share: f64| Flow {
+            air: DVec3::new(-1.97, 1.216, -1.528),
+            omega: DVec3::new(-23.78, 17.9, 29.1) * share,
+            density: 1.225,
+            viscosity: 1.46e-5,
+            params: &params,
+        };
+        let guard = |share: f64| energy_guard(group_sums(&lattices, &flow(share)), &flow(share));
+        let steps = 3000;
+        let shares: Vec<f64> = (0..=steps).map(|i| 1.5 * i as f64 / steps as f64).collect();
+        // The way passes the rate at which the guard sets in and the rate
+        // at which it lets go again.
+        let active: Vec<f64> = shares.iter().copied().filter(|&share| guard(share).attached < 1.0).collect();
+        let (first, last) = (active[0], active[active.len() - 1]);
+        let least = active.iter().map(|&share| guard(share).attached).fold(1.0, f64::min);
+        println!(
+            "the guard acts from {first:.3} to {last:.3} of the rate and keeps {least:.3} of the attached loads at least"
+        );
+        assert!(first > 0.2 && last < 1.4 && least < 0.8);
+        assert!(shares.iter().all(|&share| guard(share).rest == 1.0));
+
+        // Force in newtons and torque over the chord, as one vector.
+        let load = |share: f64| {
+            let (force, torque) = air_load(&lattices, &flow(share));
+            [force.x, force.y, force.z, torque.x / 0.1, torque.y / 0.1, torque.z / 0.1]
+        };
+        let size = |load: &[f64; 6]| load.iter().map(|x| x * x).sum::<f64>().sqrt();
+        let change = |pair: &[[f64; 6]]| size(&std::array::from_fn(|i| pair[1][i] - pair[0][i]));
+        let largest_change = |shares: &[f64]| {
+            let loads: Vec<[f64; 6]> = shares.iter().map(|&share| load(share)).collect();
+            loads.windows(2).map(change).fold(0.0, f64::max) / loads.iter().map(size).fold(0.0, f64::max)
+        };
+        // Without a step, the largest change between two neighbours halves
+        // with the distance between them. A factor that dropped by the
+        // margin at the onset would leave a change of 2 % of the attached
+        // load at any distance.
+        let coarse: Vec<f64> = shares.iter().copied().step_by(2).collect();
+        let (fine, coarse) = (largest_change(&shares), largest_change(&coarse));
+        println!(
+            "largest change between neighbours, as a share of the largest load: {fine:.1e}, {coarse:.1e} at twice the distance"
+        );
+        assert!(fine < 0.003 && fine < 0.6 * coarse);
+        // The guarded loads together put nothing in anywhere on the way.
+        let most = shares
+            .iter()
+            .map(|&share| power(air_load(&lattices, &flow(share)), &flow(share)))
+            .fold(f64::NEG_INFINITY, f64::max);
+        assert!(most <= 0.0, "{most}");
     }
 
     #[test]

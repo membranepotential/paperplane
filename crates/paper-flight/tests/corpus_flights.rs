@@ -1,8 +1,11 @@
 //! Flies every folded plane of the fold program corpus and checks what must
 //! hold for anything a player can fold: the flight ends with finite numbers,
 //! no plane comes down more slowly than paper can, a plane that tumbles does
-//! not glide far, and the designs that are known to fly do so nose first and
-//! straight, also when the hand lets go a little off.
+//! not glide far, and the designs that are known to fly do so nose first.
+//! Two more rules say what a preset plane does when the hand lets go a
+//! little off: it keeps its wings near level, and it lands near the line of
+//! the throw. Half of the preset flights break one of them today and are
+//! listed below.
 //!
 //! The hand-made fixtures of the other tests are flat parts. These planes
 //! come out of the fold engine: many panels, layers on layers, small flaps.
@@ -77,6 +80,26 @@ const FLYING_SPEED: f64 = 3.0;
 /// drifts by a few per cent; one that spirals lands beside the thrower.
 const STRAIGHT: f64 = 0.15;
 
+/// A preset plane released [`SLOPPY`] degrees off banks by at most this
+/// angle while it is faster than [`FLYING_SPEED`], degrees.
+///
+/// The rule sees a plane that rolls off: it starts with 3° of bank, the bank
+/// grows, the plane turns and dives. Fold'N Fly describes it for planes with
+/// drooping wings ("flip over or spin",
+/// https://www.foldnfly.com/lounge/steer-aim.php), Blackburn as "roll over
+/// on its back and crash, or enter into an ever tightening spiral". The
+/// landing rule below does not see it: a plane that rolls over within a
+/// second comes down short, but not far beside the line.
+///
+/// The bank itself is judged and not the distance against a clean throw,
+/// because the clean throw of some planes ends in a loop or at a wall and is
+/// no measure. At 30° half as much lift pulls sideways as carries the
+/// plane, and a turn at 10 m/s has a radius of 18 m. Measured 2026-12: the
+/// three presets that hold their bank stay below 8° at every speed; the
+/// flights that roll off reach 31° to 89°; four slower flights of planes
+/// that roll off when thrown harder reach 14° to 24°.
+const ROLLED_OFF: f64 = 30.0;
+
 /// Flights that come down more slowly than paper can today, as
 /// `plane@speed` and, for a sloppy throw, `plane@speed sloppy`. None since
 /// 2026-12: before, the lift from turning carried rocking sheets with the
@@ -93,24 +116,50 @@ const KNOWN_TUMBLING_GLIDES: &[&str] = &[];
 /// stall at 14° like a wide wing (see the doc, "Narrow surfaces").
 const KNOWN_NOT_NOSE_FIRST: &[&str] = &[];
 
+/// Preset flights that roll off when released 3° off, measured 2026-12-10
+/// (largest bank, metres over the floor; the clean throw for comparison):
+/// `front_four` 31° after 12.35 m and 46° after 17.42 m (clean 16.33 m and
+/// 22.79 m), `heavy_nosed` 40° after 4.17 m, 84° after 6.84 m and 89° after
+/// 10.32 m (clean 4.59 m, 12.03 m and 20.55 m), `nakamura_lock` 83° after
+/// 10.83 m and 85° after 14.37 m (clean 14.22 m and 20.79 m), `the_basic`
+/// 34° after 5.17 m, 76° after 7.23 m and 86° after 10.94 m (clean 6.14 m,
+/// then a loop), `the_champ` 53° after 23.76 m (clean 20.80 m).
+/// `classic_dart`, `suzanne` and `the_stable` stay below 8° at all three
+/// speeds. See the doc, D13, known limit 8, for what the model computes for
+/// these planes and what is known about the real ones.
+const KNOWN_ROLLED_OFF: &[&str] = &[
+    "front_four@10 sloppy",
+    "front_four@15 sloppy",
+    "heavy_nosed@5 sloppy",
+    "heavy_nosed@10 sloppy",
+    "heavy_nosed@15 sloppy",
+    "nakamura_lock@10 sloppy",
+    "nakamura_lock@15 sloppy",
+    "the_basic@5 sloppy",
+    "the_basic@10 sloppy",
+    "the_basic@15 sloppy",
+    "the_champ@15 sloppy",
+];
+
 /// Preset flights that land too far beside the line of the throw when
-/// released 3° off, measured 2026-12-09 (metres beside after metres over
-/// the floor): `front_four` 11.66 after 12.17 and 14.95 after 15.36,
-/// `nakamura_lock` 1.59 after 8.13 and 2.05 after 12.75, `the_basic` 2.08
-/// after 5.87 and 2.94 after 6.72, `the_champ` 1.91 after 12.14 and 2.86
-/// after 13.40. Thrown at 5 m/s all eight presets pass. `front_four` and
-/// `the_basic` glide at 4 m/s; thrown at 10 m/s and more they pull up
-/// hard, and the bank of 3° turns that lift sideways. See the doc, D13,
-/// known limit 8.
+/// released 3° off, measured 2026-12-10 (metres beside after metres over
+/// the floor): `front_four` 11.44 after 12.35 and 14.94 after 17.42,
+/// `nakamura_lock` 3.61 after 10.83 and 2.66 after 14.37, `the_basic` 1.57
+/// after 5.17, 3.83 after 7.23 and 7.19 after 10.94, `the_champ` 7.70
+/// after 23.76, `the_stable` 3.39 after 17.79. All but the last also roll
+/// off, see [`KNOWN_ROLLED_OFF`]. `the_stable` keeps its bank of 7° and
+/// drifts with it for 3.3 s. `heavy_nosed` rolls off and passes this rule:
+/// it comes down short, close to the line.
 const KNOWN_NOT_STRAIGHT: &[&str] = &[
     "front_four@10 sloppy",
     "front_four@15 sloppy",
     "nakamura_lock@10 sloppy",
     "nakamura_lock@15 sloppy",
+    "the_basic@5 sloppy",
     "the_basic@10 sloppy",
     "the_basic@15 sloppy",
-    "the_champ@10 sloppy",
     "the_champ@15 sloppy",
+    "the_stable@15 sloppy",
 ];
 
 /// How the hand lets go of the plane.
@@ -166,6 +215,9 @@ struct Flight {
     /// The largest angle between the nose and the direction of flight while
     /// the plane was faster than [`FLYING_SPEED`], degrees.
     nose_off: f64,
+    /// The largest angle of the wings against the horizon while the plane
+    /// was faster than [`FLYING_SPEED`], degrees.
+    bank: f64,
 }
 
 impl Flight {
@@ -214,11 +266,11 @@ fn fly(plane: &Plane, speed: f64, release: Release) -> Flight {
     let descent = (samples.len() - 1 - top_index) as f64 * sample_interval;
     let lost = energy(&plane.model, &environment, top) - energy(&plane.model, &environment, last);
     let over_floor = |from: DVec3, to: DVec3| (to - from).with_y(0.0).length();
-    let nose_off = samples
-        .iter()
-        .filter(|state| state.velocity.length() > FLYING_SPEED)
+    let flying = || samples.iter().filter(|state| state.velocity.length() > FLYING_SPEED);
+    let nose_off = flying()
         .map(|state| (state.orientation * DVec3::X).angle_between(state.velocity).to_degrees())
         .fold(0.0, f64::max);
+    let bank = flying().map(|state| (state.orientation * DVec3::Z).y.asin().to_degrees().abs()).fold(0.0, f64::max);
     Flight {
         plane: plane.name.clone(),
         preset: plane.preset,
@@ -239,6 +291,7 @@ fn fly(plane: &Plane, speed: f64, release: Release) -> Flight {
         flown: over_floor(first.position, last.position),
         beside: last.position.z.abs(),
         nose_off,
+        bank,
     }
 }
 
@@ -265,8 +318,19 @@ fn flights() -> &'static [Flight] {
 /// Shown with `cargo test -p paper-flight --test corpus_flights -- --nocapture`.
 fn print_table(flights: &[Flight]) {
     println!(
-        "{:<34} {:>5} {:<6} {:>8} {:>7}  {:<10} {:>8} {:>6} {:>6} {:>8} {:>6}",
-        "plane", "m/s", "throw", "lands m", "time s", "on", "sink m/s", "glide", "turns", "beside m", "nose °"
+        "{:<34} {:>5} {:<6} {:>8} {:>7}  {:<10} {:>8} {:>6} {:>6} {:>8} {:>6} {:>6}",
+        "plane",
+        "m/s",
+        "throw",
+        "lands m",
+        "time s",
+        "on",
+        "sink m/s",
+        "glide",
+        "turns",
+        "beside m",
+        "nose °",
+        "bank °"
     );
     for flight in flights {
         let (distance, on) = match &flight.landing {
@@ -274,7 +338,7 @@ fn print_table(flights: &[Flight]) {
             None => ("-".to_owned(), "in the air".to_owned()),
         };
         println!(
-            "{:<34} {:>5} {:<6} {:>8} {:>7.2}  {:<10} {:>8} {:>6.2} {:>6.1} {:>8.2} {:>6.0}",
+            "{:<34} {:>5} {:<6} {:>8} {:>7.2}  {:<10} {:>8} {:>6.2} {:>6.1} {:>8.2} {:>6.0} {:>6.0}",
             flight.plane,
             flight.speed,
             flight.release.label(),
@@ -285,7 +349,8 @@ fn print_table(flights: &[Flight]) {
             flight.glide,
             flight.pitch_turns,
             flight.beside,
-            flight.nose_off
+            flight.nose_off,
+            flight.bank
         );
     }
 }
@@ -342,6 +407,19 @@ fn a_plane_that_tumbles_does_not_glide_far() {
         ),
         failing,
         KNOWN_TUMBLING_GLIDES,
+    );
+}
+
+#[test]
+fn the_preset_planes_keep_their_wings_near_level_when_released_a_little_off() {
+    let failing = flights()
+        .iter()
+        .filter(|flight| flight.preset && flight.release == Release::Sloppy && flight.bank > ROLLED_OFF)
+        .map(|flight| (flight.key(), format!("banked by {:.0}°, landed after {:.2} m", flight.bank, flight.flown)));
+    assert_known(
+        &format!("a preset plane released {SLOPPY}° off banked by more than {ROLLED_OFF}°"),
+        failing,
+        KNOWN_ROLLED_OFF,
     );
 }
 
