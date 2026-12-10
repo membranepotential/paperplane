@@ -30,7 +30,8 @@
 //! the cross-section cannot tell whether that paper meets there. The check
 //! then takes a shorter one, then other places of the piece. A piece that
 //! no cross-section can tell about is a fault of its own: it would leave a
-//! crease untested.
+//! crease untested. A facet that lies wholly at the middle, the tip of a
+//! thin wedge, is a point at this resolution and is left out there.
 
 use paper_geom::{ConvexPolygon, DVec2, Line2};
 
@@ -212,6 +213,12 @@ fn points_at(packet: &Packet, outlines: &[ConvexPolygon], at: DVec2, across: DVe
             (true, true) => points.push([Beside { facet, ahead: false }, Beside { facet, ahead: true }]),
             (false, true) if ends_here(enter) => ends.push((Beside { facet, ahead: true }, paper())),
             (true, false) if ends_here(exit) => ends.push((Beside { facet, ahead: false }, paper())),
+            // Both ends at the middle: the tip of a pointed facet, thinner
+            // here than an outline may lie off the middle and still end at
+            // it. At this resolution it is a point at the middle, with no
+            // side to compare. Where it is wider, the cross-sections of its
+            // own edges test it.
+            (false, false) if ends_here(enter) && ends_here(exit) => {}
             _ => return None,
         }
     }
