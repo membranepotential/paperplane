@@ -155,28 +155,18 @@ impl Shell {
         if let Some((job, texture)) = rendered {
             self.core.picture_ready(job, texture);
         }
+        // The rule is in `frames`: the next frame now, or a sleep, with the
+        // last frame once more before it if the renderer may have skipped it.
+        let then = self.frames.after_frame(after, pictured);
         #[cfg(target_arch = "wasm32")]
         {
             self.draw_times.add(started.elapsed());
-            crate::web::publish(&self.core, &self.draw_times, &self.frames);
+            crate::web::publish(&self.core, &self.draw_times, &self.frames, then);
         }
-
-        if after.is_zero() || pictured {
-            if after.is_zero() {
-                self.frames.ask(Cause::Next);
-            }
-            if pictured {
-                self.frames.ask(Cause::Picture);
-            }
+        if then.draw_now {
             window.request_redraw();
-            self.next_frame = None;
-        } else {
-            self.next_frame = Instant::now().checked_add(after);
-            // The renderer may have skipped this frame without a word.
-            if self.frames.repeat_before_sleep() {
-                window.request_redraw();
-            }
         }
+        self.next_frame = then.wake_after.and_then(|after| Instant::now().checked_add(after));
         self.schedule(event_loop);
     }
 
@@ -263,9 +253,10 @@ impl ApplicationHandler<Connected> for Shell {
         let Some(window) = &self.window else { return };
         match connected {
             Ok(Connection { gpu, surface, graphics }) => {
+                let mut renderer = Renderer::new(&gpu, surface.format());
+                renderer.set_quality(&gpu, graphics.quality());
                 self.core.set_graphics(graphics);
-                let renderer = Renderer::new(&gpu, surface.format());
-                let egui = egui_winit::State::new(
+                let mut egui = egui_winit::State::new(
                     self.core.egui_ctx().clone(),
                     egui::ViewportId::ROOT,
                     window,
@@ -273,6 +264,16 @@ impl ApplicationHandler<Connected> for Shell {
                     window.theme(),
                     None,
                 );
+                // Egui-winit starts without the focus and waits for winit
+                // to say otherwise. Winit said so while the GPU was still
+                // connecting, when there was nobody to hear it: the browser
+                // focuses the canvas as it creates it. Without this the
+                // program took itself for unfocused until the player left
+                // the page and came back, and a throw by aim and hold was
+                // called off one frame after the press.
+                if window.has_focus() {
+                    let _ = egui.on_window_event(window, &WindowEvent::Focused(true));
+                }
                 self.running = Some(Running { gpu, surface, renderer, egui, pictures: PictureTextures::default() });
                 self.frames.ask(Cause::Connected);
                 window.request_redraw();

@@ -9,6 +9,7 @@ use crate::headless::Headless;
 use crate::state::Step;
 use crate::throw_stage::settings::ThrowMode;
 use crate::throw_stage::{Phase, release_point, text};
+use crate::ui::layout::Form;
 
 /// The windows the screen must work in: a desktop, a small laptop, a phone
 /// upright and on its side, and the smallest phone.
@@ -34,7 +35,7 @@ fn window(player: &Player) -> Rect {
 fn throw_is_in_sight_with_the_exact_values_in_every_window() {
     for (name, mut player) in windows() {
         player.state().mode = ThrowMode::Exact;
-        let has_sheet = window(&player).width() < 720.0;
+        let has_sheet = player.app.core().layout().expect("a frame ran").form == Form::Narrow;
         for sheet_open in [false, true] {
             if has_sheet {
                 player.app.core_mut().set_sheet_open(sheet_open);
@@ -194,7 +195,7 @@ fn the_charge_gauge_covers_neither_the_plane_nor_the_finger() {
 fn entering_the_step_leaves_the_stiffness_for_the_second_frame_and_keeps_it_for_the_plane() {
     let mut player = Player::desktop();
     player.app.click("step-shape").expect("the steps are in the top bar");
-    player.state().log = Default::default();
+    player.state().airframes = Default::default();
     player.app.core_mut().app_mut().go_to(Step::Throw).expect("the dart can be thrown");
     assert!(!player.session().airframe.is_stiffened(), "entering works out the model and the handling only");
     player.app.pause(0.0);
@@ -203,7 +204,8 @@ fn entering_the_step_leaves_the_stiffness_for_the_second_frame_and_keeps_it_for_
     assert!(player.app.is_visible("balance") && player.app.scene().is_some_and(|scene| scene.paper.is_some()));
     player.app.pause(0.0);
     assert!(player.session().airframe.is_stiffened(), "the second frame works it out");
-    assert!(player.state().log.airframe().is_some_and(|kept| kept.is_stiffened()), "and the screen keeps it");
+    let plane = player.app.core().app().thrown_plane().expect("the Throw step is open").clone();
+    assert_eq!(player.state().missing_for(&plane), None, "and the screen keeps it");
     player.app.advance(2.0);
     assert!(!player.app.repaint_after().is_zero(), "then the window sleeps");
 
@@ -214,9 +216,39 @@ fn entering_the_step_leaves_the_stiffness_for_the_second_frame_and_keeps_it_for_
     // A throw in the very first frame does not wait for the second.
     let mut player = Player::desktop();
     player.app.click("step-shape").expect("the steps are in the top bar");
-    player.state().log = Default::default();
+    player.state().airframes = Default::default();
     player.state().mode = ThrowMode::Exact;
     player.app.core_mut().app_mut().go_to(Step::Throw).expect("the dart can be thrown");
     player.key_down(Key::Space);
     assert!(matches!(player.phase(), Phase::Flying(_)), "the throw works out what it needs");
+}
+
+/// With the exact values, a window 800 points high shows what a player
+/// looks at after a throw without scrolling: the speed and the angle with
+/// their fields, and the balance of the plane whole. The three finer values
+/// follow below.
+#[test]
+fn the_exact_values_show_speed_angle_and_balance_without_scrolling() {
+    let mut player = Player::desktop();
+    player.state().mode = ThrowMode::Exact;
+    player.app.advance(FRAME);
+    let whole = |player: &Player, name: &str| {
+        let control = player.app.control(name).unwrap_or_else(|| panic!("{name} shows"));
+        assert!(!control.is_cut(), "{name} shows whole: {:?} of {:?}", control.rect, control.whole);
+        control.rect
+    };
+    let speed = whole(&player, "throw-speed");
+    let angle = whole(&player, "throw-angle");
+    let balance = whole(&player, "balance");
+    assert!(speed.bottom() <= angle.top() && angle.bottom() <= balance.top(), "in this order");
+    for words in [text::TRIM_ANGLE, text::verdict(player.handling().balance.verdict())] {
+        assert!(player.app.shows_text(words), "what the drawing means shows too: {words}");
+    }
+    // The finer values are in the same panel, a scroll further down.
+    let panel = player.app.control("throw-speed").expect("just seen").rect.center();
+    player.app.scroll(panel, -600.0);
+    for name in ["throw-direction", "throw-tilt", "throw-bank"] {
+        assert!(!player.app.control(name).unwrap_or_else(|| panic!("{name} shows after scrolling")).is_cut());
+        assert!(player.app.is_visible(&format!("{name}-number")), "{name} has its field");
+    }
 }

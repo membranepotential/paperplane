@@ -2,7 +2,7 @@ window 1280x800 pixels
 control step-fold at 496.0 8.0 96.0x32.0
 control step-shape at 592.0 8.0 96.0x32.0
 control step-throw at 688.0 8.0 96.0x32.0
-control app-menu at 1230.0 8.0 38.0x32.0
+control app-menu at 1236.0 8.0 32.0x32.0
 control plane-blank_sheet at 12.0 147.0 199.0x227.0
 control plane-classic_dart at 223.0 147.0 199.0x240.0
 control plane-heavy_nosed at 434.0 146.8 199.0x240.0

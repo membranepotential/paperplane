@@ -87,6 +87,12 @@ pub const PANEL_SHADOW: Shadow = Shadow { offset: [0, 2], blur: 14, spread: 0, c
 
 /// Below this window width the phone layout is used.
 pub const NARROW_BELOW: f32 = 720.0;
+/// Below this window height the phone layout is used as well, whatever the
+/// width: a phone held sideways is 320 to 430 points high, and the bars
+/// take 144 of them. A side panel would show four rows of its content and
+/// two panels would leave the view a third of the width. The smallest
+/// tablets and laptop windows are 600 points high and keep their panels.
+pub const SHORT_BELOW: f32 = 480.0;
 /// Width of a side panel where the window has room for it.
 pub const SIDE_PANEL_WIDTH: f32 = 272.0;
 pub const SIDE_PANEL_MIN_WIDTH: f32 = 208.0;
@@ -175,6 +181,11 @@ pub const PLANE_CARD_WIDTH: f32 = 224.0;
 pub const PLANE_CARD_PICTURE: f32 = 140.0;
 /// Width of the text beside the time slider, such as "2.4 s of 5.1 s".
 pub const TIME_READOUT_WIDTH: f32 = 112.0;
+/// In a row narrower than this the text beside the time slider is the
+/// moment alone, such as "12.4 s", this wide. In the 366 points of a
+/// phone's tool row the slider is then 250 points long instead of 194.
+pub const TIME_ROW_NARROW: f32 = 480.0;
+pub const TIME_NOW_WIDTH: f32 = 56.0;
 
 /// Sizes that depend on the kind of pointer: touch needs 44-point targets.
 #[derive(Debug, Clone, Copy, PartialEq)]

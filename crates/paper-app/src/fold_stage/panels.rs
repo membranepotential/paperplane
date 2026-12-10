@@ -352,7 +352,8 @@ pub fn balance(ui: &mut Ui, state: &FoldState, plane: &Plane) {
                 let angle = Unit::Degrees.format(trim.angle_of_attack.degrees());
                 widgets::number_readout(ui, flight_text::TRIM_ANGLE, &angle);
                 if let Some(glide) = trim.glide {
-                    widgets::number_readout(ui, flight_text::GLIDE, &flight_text::glide(glide.speed, glide.descent));
+                    let steady = flight_text::glide(glide.speed, glide.descent);
+                    widgets::number_readout(ui, flight_text::steady_flight(verdict), &steady);
                 }
             }
         }

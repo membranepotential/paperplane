@@ -537,7 +537,7 @@ fn a_time_slider_reports_play_and_scrubbing() {
     bench.click_at(Pos2::new(slider.right() - 1.0, slider.center().y), build);
     assert!(scrubbed.get() >= 1 && time.get() > 3.8, "a click near the end goes there: {}", time.get());
     assert_eq!(toggled.get(), 1);
-    let readout = bench.text(&text::time_of(time.get(), 4.0));
+    let readout = bench.text(&Unit::Seconds.format(time.get()));
     assert_eq!(readout.family, FontFamily::Monospace, "the time runs while playing");
 
     // A flight without length cannot be played.
@@ -546,6 +546,30 @@ fn a_time_slider_reports_play_and_scrubbing() {
         let _ = time_slider(ui, "replay", row, false, &mut 0.0, 0.0);
     });
     assert!(!bench.registry.get("replay-play").expect("shown").enabled);
+}
+
+/// The tool row of a phone is 366 points wide. The readout is the moment
+/// alone there, and the slider gets what the rest of the readout took.
+#[test]
+fn a_time_slider_in_a_narrow_row_has_a_short_readout_and_a_long_slider() {
+    let width_in = |row_width: f32| {
+        let row = Rect::from_min_size(Bench::area().min, Vec2::new(row_width, 44.0));
+        let mut bench = Bench::new(true);
+        bench.show(|ui| {
+            let _ = time_slider(ui, "replay", row, false, &mut 1.5, 4.0);
+        });
+        let (slider, play) = (bench.rect("replay"), bench.rect("replay-play"));
+        assert!(row.contains_rect(slider) && row.contains_rect(play), "{row_width}: {slider:?}");
+        let texts = bench.texts();
+        let readout = texts.iter().find(|shown| shown.family == FontFamily::Monospace).expect("the time shows");
+        assert!(readout.pos.x >= slider.right(), "{row_width}: the readout stands after the slider");
+        (slider.width(), readout.text.clone())
+    };
+    let (narrow, moment) = width_in(366.0);
+    assert_eq!(moment, Unit::Seconds.format(1.5));
+    assert!(narrow >= 250.0, "two thirds of the row are slider: {narrow}");
+    let (_, whole) = width_in(theme::TIME_ROW_NARROW);
+    assert_eq!(whole, text::time_of(1.5, 4.0), "a wide row says the length of the flight too");
 }
 
 #[test]

@@ -41,7 +41,7 @@ Over plain `http` from another device a browser offers no WebGPU, so the phone u
    7. Use undo and redo (top right), and delete a step in the list.
 4. **Shape.** Press "2 Shape". Move the sliders to open the wings and the keel. Bend a corner of the trailing edge up with "Bend a corner".
 5. **Throw.** Press "3 Throw".
-   1. Aim and hold: move the pointer in the view to aim, press and hold to charge, let go to throw. Escape or the right mouse button cancels.
+   1. Aim and hold: move the pointer in the view to aim, press and hold to charge, let go to throw. Escape or the right mouse button cancels. A throw by hand is never exact: the card states what was really thrown.
    2. "Exact values" in the throw panel: set speed and angles, press "Throw".
    3. After the landing, read the result card and try "Throw again", "Slow-motion replay" and "Throw it 20 times".
 6. **A classic dart by hand**, if you want a full test of the fold screen: fold the sheet in half along its length and open it again (a "Crease" along the centre line), fold both top corners to the centre line, fold the new slanted edges to the centre line, fold the plane in half, fold each wing down. A test in the repository does exactly this through the screen and gets the same plane as the preset.
@@ -67,5 +67,5 @@ Work on these is running or planned; see [STATUS.md](../STATUS.md).
 | Fold screen | In the Fold step most of a folded packet is drawn under the cutting mat (on The Champ only a strip stays visible), and the round marks float above the paper. |
 | Look | The plane's shadow on the floor is a grainy smudge; the far end of the hall is milky; the underside of paper looks like cardboard. |
 | Fold screen | The mirror line shows in the crease pattern only, not on the paper. On a phone the tool row runs off the right edge when a fold waits for "Fold", and hints say "click". |
-| Throw screen | Some sentences on the result card read wrong: a toss far below a plane's slowest speed is called "Glided steadily", and some throws above the marked loop speed do not loop. No force arrows in the replay. On a phone held sideways the Throw panel is cut. |
+| Throw screen | No force arrows in the replay. A click on "Throw it" within 0.3 s of opening a plane still waits up to half a second in the browser. |
 | Not built | Story mode, sound, saving and sharing planes, Steam. |

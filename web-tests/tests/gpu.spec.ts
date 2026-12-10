@@ -85,14 +85,21 @@ test("the time of the two slow starts is recorded", { tag: "@software" }, async 
   await press(page, "gallery-fold", testInfo);
   await expect.poll(async () => (await state(page)).step).toBe("fold");
   await settle(page);
-  const before = (await state(page)).frames;
+  // The program works the plane out for flight while the player rests, 0.3 s
+  // after the last input: one of the frames before the click did that.
+  const rested = await state(page);
+  const before = rested.frames;
+  const resting = rested.frameTimes.length ? Math.max(...rested.frameTimes) : undefined;
   await press(page, "step-throw", testInfo);
   await expect.poll(async () => (await state(page)).step).toBe("throw");
   const after = await state(page);
   const entering = Array.from({ length: after.frames - before }, (_, index) => timeOf(after, before + 1 + index));
   const known = entering.filter((time): time is number => time !== undefined);
   const ms = (time: number | undefined) => (time === undefined ? "not on record" : `${time.toFixed(1)} ms`);
-  const line = `first frame of the gallery ${ms(gallery)}, longest frame while Throw opens ${ms(known.length ? Math.max(...known) : undefined)}`;
+  const line =
+    `first frame of the gallery ${ms(gallery)}, ` +
+    `longest of the ${rested.frameTimes.length} frames before the click (the plane is worked out in them) ${ms(resting)}, ` +
+    `longest frame while Throw opens ${ms(known.length ? Math.max(...known) : undefined)}`;
   console.log(`start times ${testInfo.project.name} (${after.backend} on "${after.adapter}"): ${line}`);
   testInfo.annotations.push({ type: "start times", description: line });
   expect(problems).toEqual([]);

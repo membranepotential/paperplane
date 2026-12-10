@@ -4,23 +4,23 @@
 //!   plane: from the thrower's place at first, then alongside, near enough
 //!   to read the plane's attitude, and at the end it comes to rest on the
 //!   landed plane.
-//! - [`FreeLook`] is the player's own view: a drag turns it around what the
+//! - [`OwnView`] is the player's own view: a drag turns it around what the
 //!   screen shows, the wheel and two fingers zoom and move it. "Follow the
 //!   plane" brings the following camera back.
 //! - [`framed`] is a still view of something, such as the plane in the hand.
 //!
-//! The screen places every camera itself (`CameraRequest::Set`). The
-//! shell's orbit camera keeps the player's turn until the step changes, and
-//! a view turned during one flight would spoil every later picture: the
-//! plane in the hand seen from above, the next flight from in front. Here a
-//! turn lasts as long as what it looks at.
+//! The screen places its own cameras itself (`CameraRequest::Set`). The
+//! player's view is the shell's orbit camera (`CameraRequest::Orbit`),
+//! started anew each time the player takes the view over
+//! (`CameraRequest::OrbitAnew`): the shell keeps the player's turn until
+//! the step changes, and a view turned during one flight would otherwise
+//! spoil every later picture. So a turn lasts as long as what it looks at.
 
-use egui::Vec2;
 use paper_flight::Hall;
 use paper_geom::{Angle, DVec3};
 use paper_render::Camera;
 
-use crate::view::{self, Bounds, Framing, Orbit, ViewOffset};
+use crate::view::{self, Bounds, Orbit, ViewOffset};
 
 /// The camera stands this far around the plane from its tail, to the left
 /// of the line of the throw, and this high above it. From there the side of
@@ -280,83 +280,30 @@ pub fn framed(subject: Bounds, yaw: Angle, pitch: Angle, room: f64, aspect: f64)
     ViewOffset::default().camera(&Orbit { subject, yaw, pitch, room }.framing(aspect))
 }
 
-/// What the player does to the view in one frame.
+/// The player's own view of a subject that may move: the picture they took
+/// over from the screen's camera, as an orbit around the subject. The shell's
+/// orbit camera shows it and the player turns, zooms and moves it there
+/// (`CameraRequest::Orbit`), so a drag turns this view by the same angle as
+/// any other.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Steering {
-    /// The pointer or one finger moved by this much while pressed on the
-    /// view, in points.
-    pub drag: Vec2,
-    /// The wheel, in points: up moves closer.
-    pub scroll: f32,
-    /// A zoom gesture of a touchpad: above 1 moves closer.
-    pub zoom: f32,
-    /// Two fingers: how far apart they moved, as a factor, and how far
-    /// their middle moved, in points.
-    pub pinch: Option<(f32, Vec2)>,
-}
-
-impl Steering {
-    pub const NONE: Steering = Steering { drag: Vec2::ZERO, scroll: 0.0, zoom: 1.0, pinch: None };
-
-    /// Whether the player did anything to the view.
-    pub fn any(&self) -> bool {
-        *self != Steering::NONE
-    }
-}
-
-/// The player's own view of a subject that may move: the view they took
-/// over, and what they changed since. The arithmetic of turning, zooming
-/// and moving is the shell's (`ViewOffset`), so a drag turns this view by
-/// the same angle as any other.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FreeLook {
-    /// From the subject to the point the view looked at when the player
-    /// took over.
+pub struct OwnView {
+    /// The orbit of the picture the player took over, around the place the
+    /// subject had then.
+    taken: Orbit,
+    /// From the subject to the point the view looked at.
     aside: DVec3,
-    distance: f64,
-    yaw: Angle,
-    pitch: Angle,
-    changed: ViewOffset,
 }
 
-impl FreeLook {
-    /// The view of `camera`, the picture now on screen, around `subject`:
-    /// the player goes on from what they see.
-    pub fn from(camera: &Camera, subject: DVec3) -> FreeLook {
-        let arm = camera.eye - camera.target;
-        let distance = arm.length().max(f64::EPSILON);
-        FreeLook {
-            aside: camera.target - subject,
-            distance,
-            // As `OrbitCamera::eye` places the eye.
-            yaw: Angle::from_radians(arm.z.atan2(-arm.x)),
-            pitch: Angle::from_radians((arm.y / distance).clamp(-1.0, 1.0).asin()),
-            changed: ViewOffset::default(),
-        }
+impl OwnView {
+    /// The view of `camera`, the picture now on screen in a view `aspect`
+    /// times as wide as high, around `subject`.
+    pub fn from(camera: &Camera, subject: DVec3, aspect: f64) -> OwnView {
+        OwnView { taken: Orbit::showing(camera, aspect), aside: camera.target - subject }
     }
 
-    fn framing(&self, subject: DVec3) -> Framing {
-        Framing { target: subject + self.aside, distance: self.distance, yaw: self.yaw, pitch: self.pitch }
-    }
-
-    /// Applies what the player did in a view `view_height` points high.
-    pub fn steer(&mut self, steering: &Steering, subject: DVec3, view_height: f64) {
-        let framing = self.framing(subject);
-        match steering.pinch {
-            Some((apart, moved)) => {
-                self.changed.zoom(1.0 / f64::from(apart));
-                self.changed.pan(&framing, [f64::from(moved.x), f64::from(moved.y)], view_height);
-            }
-            None => {
-                self.changed.turn(&framing, [f64::from(steering.drag.x), f64::from(steering.drag.y)]);
-                self.changed.scroll(f64::from(steering.scroll));
-                self.changed.zoom(1.0 / f64::from(steering.zoom));
-            }
-        }
-    }
-
-    pub fn camera(&self, subject: DVec3) -> Camera {
-        self.changed.camera(&self.framing(subject))
+    /// The orbit to ask the shell for while the subject is at `subject`.
+    pub fn orbit(&self, subject: DVec3) -> Orbit {
+        Orbit { subject: Bounds { centre: subject + self.aside, ..self.taken.subject }, ..self.taken }
     }
 }
 
@@ -567,33 +514,23 @@ mod tests {
     }
 
     /// The view the player takes over is the picture on screen, to the
-    /// last digit; a drag turns it, and it goes with a subject that moves.
+    /// last digit, and it goes with a subject that moves. Turning and
+    /// zooming it is the shell's orbit camera's work (`view::ViewOffset`).
     #[test]
-    fn free_look_starts_from_the_picture_on_screen_and_turns_around_the_subject() {
+    fn the_player_s_own_view_starts_from_the_picture_on_screen_and_goes_with_the_subject() {
         let hall = Hall::default();
         let plane = DVec3::new(12.0, 2.0, -1.0);
-        let on_screen = settled(&Shot::flight(plane, DVec3::X * 6.0, 1.0, DVec3::X), &hall, 1.4);
-        let mut look = FreeLook::from(&on_screen, plane);
-        let taken = look.camera(plane);
+        let aspect = 1.4;
+        let on_screen = settled(&Shot::flight(plane, DVec3::X * 6.0, 1.0, DVec3::X), &hall, aspect);
+        let own = OwnView::from(&on_screen, plane, aspect);
+        let shown = |subject: DVec3| ViewOffset::default().camera(&own.orbit(subject).framing(aspect));
+        let taken = shown(plane);
         assert!(taken.eye.distance(on_screen.eye) < 1e-9 && taken.target.distance(on_screen.target) < 1e-9);
 
-        look.steer(&Steering { drag: Vec2::new(60.0, 0.0), ..Steering::NONE }, plane, 600.0);
-        let turned = look.camera(plane);
-        assert!(turned.eye.distance(taken.eye) > 0.5, "a drag turns the view");
-        assert!(turned.target.distance(taken.target) < 1e-9, "around what it looks at");
-        assert!((turned.eye.distance(turned.target) - taken.eye.distance(taken.target)).abs() < 1e-9);
-
-        look.steer(&Steering { scroll: 100.0, ..Steering::NONE }, plane, 600.0);
-        assert!(look.camera(plane).eye.distance(plane) < turned.eye.distance(plane), "the wheel moves closer");
-        look.steer(&Steering { pinch: Some((0.5, Vec2::new(0.0, 30.0))), ..Steering::NONE }, plane, 600.0);
-        let pinched = look.camera(plane);
-        assert!(pinched.eye.distance(pinched.target) > 1.5 * turned.eye.distance(turned.target) * 0.8);
-        assert!(pinched.target.distance(turned.target) > 0.01, "two fingers move the view");
-
         let later = plane + DVec3::new(3.0, -1.0, 0.5);
-        let moved = look.camera(later);
-        assert!((moved.eye - pinched.eye).distance(later - plane) < 1e-9, "the view goes with the plane");
-        assert!(!Steering::NONE.any() && Steering { scroll: 1.0, ..Steering::NONE }.any());
+        let moved = shown(later);
+        assert!((moved.eye - taken.eye).distance(later - plane) < 1e-9, "the view goes with the plane");
+        assert!((moved.target - taken.target).distance(later - plane) < 1e-9);
     }
 
     #[test]

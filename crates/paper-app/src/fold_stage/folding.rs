@@ -827,8 +827,8 @@ pub fn fold_problem(state: &FoldState, plane: &Plane) -> Option<String> {
             let row = entry_of(&state.insight.entries, *step).map_or(*step, |at| at) + 1;
             Some(text::cannot_fold(row, error))
         }
-        Some(_) => shell_text::plane_problem(plane),
-        None => shell_text::plane_problem(plane).filter(|_| unreadable),
+        Some(_) => shell_text::plane_problem(plane, |step| state.row_of_step(step)),
+        None => shell_text::plane_problem(plane, |step| state.row_of_step(step)).filter(|_| unreadable),
     }
 }
 

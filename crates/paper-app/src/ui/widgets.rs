@@ -481,7 +481,9 @@ impl MarkNames {
 /// marks to the slider, such as the speeds a plane flies at;
 /// `Scale::default()` adds nothing. The response is the slider's and the
 /// field's together: `changed()` is true when either changed the value.
-/// Test names: `<id>` for the slider, `<id>-number` for the field.
+/// Test names: `<id>` for the slider, `<id>-number` for the field,
+/// `<id>-band` for the band and `<id>-mark-1`, `<id>-mark-2`, ... for the
+/// ticks of the marks, counted along the slider.
 pub fn number_slider(
     ui: &mut Ui,
     id: TestId,
@@ -523,11 +525,7 @@ pub fn number_slider(
     let slider = slider.on_hover_cursor(CursorIcon::PointingHand);
     let rect = slider.rect;
     // Where egui's slider puts the middle of its handle for a value.
-    let reach = rect.height() / 2.5;
-    let reach = match ui.visuals().handle_shape {
-        egui::style::HandleShape::Circle => reach,
-        egui::style::HandleShape::Rect { aspect_ratio } => reach * aspect_ratio,
-    };
+    let reach = slider_handle_inset(ui, rect);
     let x_of = |value: f64| reach + (rect.width() - 2.0 * reach) * share(&range, value);
     let across =
         egui::Rangef::new(rect.center().y - theme::GAUGE_TICK / 2.0, rect.center().y + theme::GAUGE_TICK / 2.0);
@@ -537,9 +535,15 @@ pub fn number_slider(
         let along = (rect.left() + x_of(*band.start()))..=(rect.left() + x_of(*band.end()));
         let band = Rect::from_x_y_ranges(along, across);
         shapes.push(Shape::rect_filled(band, CornerRadius::same(theme::CORNER), theme::MARKER));
+        registry::record_rect(ui, id.part("band"), band);
     }
     shapes.extend(names.ticks(ui.painter(), rect.left(), across));
     ui.painter().set(behind, Shape::Vec(shapes));
+    for (index, (tick, ..)) in names.names.iter().enumerate() {
+        let x = rect.left() + tick;
+        let mark = Rect::from_x_y_ranges((x - 0.5)..=(x + 0.5), across);
+        registry::record_rect(ui, id.part(&format!("mark-{}", index + 1)), mark);
+    }
     if names.rows > 0 {
         let (below, _) = ui.allocate_exact_size(Vec2::new(rect.width(), names.height()), Sense::hover());
         names.paint(ui.painter(), rect.left(), below.top());
@@ -714,7 +718,10 @@ pub fn slider_handle_inset(ui: &Ui, slider: Rect) -> f32 {
 }
 
 /// The replay bar (D18 "Replay"): play or pause, a slider over the time of a
-/// flight, and "2.4 s of 5.1 s". It fills `rect`, usually the tool row.
+/// flight, and "2.4 s of 5.1 s". It fills `rect`, usually the tool row. In
+/// a row narrower than `theme::TIME_ROW_NARROW`, such as a phone's, the
+/// readout is the moment alone, "2.4 s", and the slider has the room: its
+/// right end is the end of the flight.
 /// Test names: `<name>` for the slider and `<name>-play` for the button.
 pub fn time_slider(
     ui: &mut Ui,
@@ -729,7 +736,12 @@ pub fn time_slider(
         ui.spacing_mut().item_spacing.x = theme::SPACE_2;
         let (icon, label) = if playing { (Icon::Pause, text::PAUSE) } else { (Icon::Play, text::PLAY) };
         let toggled = icon_button(ui, TestId::prefixed(name, "play"), icon, label, duration > 0.0).clicked();
-        let slider_width = (ui.available_width() - theme::TIME_READOUT_WIDTH - theme::SPACE_2).max(theme::SPACE_6);
+        let (readout_width, readout) = if rect.width() < theme::TIME_ROW_NARROW {
+            (theme::TIME_NOW_WIDTH, Unit::Seconds.format(*time))
+        } else {
+            (theme::TIME_READOUT_WIDTH, text::time_of(*time, duration))
+        };
+        let slider_width = (ui.available_width() - readout_width - theme::SPACE_2).max(theme::SPACE_6);
         let response = ui
             .scope(|ui| {
                 ui.spacing_mut().slider_width = slider_width;
@@ -740,15 +752,8 @@ pub fn time_slider(
         let response = response.on_hover_cursor(CursorIcon::PointingHand);
         paint_focus(ui, &response);
         registry::record(ui, TestId::new(name), &response, true);
-        let (readout, _) =
-            ui.allocate_exact_size(Vec2::new(theme::TIME_READOUT_WIDTH, metrics.control_height), Sense::hover());
-        ui.painter().text(
-            readout.right_center(),
-            Align2::RIGHT_CENTER,
-            text::time_of(*time, duration),
-            theme::live_number(),
-            theme::INK,
-        );
+        let (place, _) = ui.allocate_exact_size(Vec2::new(readout_width, metrics.control_height), Sense::hover());
+        ui.painter().text(place.right_center(), Align2::RIGHT_CENTER, readout, theme::live_number(), theme::INK);
         TimeSlider { toggled, scrubbed: response.changed(), slider: response.rect }
     })
 }
@@ -1232,8 +1237,11 @@ pub fn menu_button(ui: &mut Ui, id: TestId, label: Option<&str>, icon: Icon, nam
         job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
         ui.painter().layout_job(job)
     });
-    let text_width = galley.as_ref().map_or(0.0, |g| g.size().x + theme::SPACE_2);
-    let width = (text_width + theme::ICON + 2.0 * metrics.button_padding).max(metrics.control_height);
+    // Without a label it is square, as an icon button is: the narrow top
+    // bar gives it a place exactly that wide.
+    let width = galley.as_ref().map_or(metrics.control_height, |galley| {
+        (galley.size().x + theme::SPACE_2 + theme::ICON + 2.0 * metrics.button_padding).max(metrics.control_height)
+    });
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, metrics.control_height), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     let response = response.on_hover_text(name);

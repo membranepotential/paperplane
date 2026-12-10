@@ -1,12 +1,12 @@
 //! What ends a charge, what counts as a press, and what stays the player's:
 //! the aim, and the value the gauge showed at the release.
 
-use egui::{Event, Key, PointerButton};
+use egui::{Event, ImeEvent, Key, PointerButton};
 
 use super::{FRAME, Player};
 use crate::state::Step;
 use crate::throw_stage::flight::Pace;
-use crate::throw_stage::settings::{Charge, ThrowMode};
+use crate::throw_stage::settings::{Charge, ThrowMode, range};
 use crate::throw_stage::{Aiming, Charging, Hand, Phase, Trigger};
 use crate::ui::widgets::Unit;
 
@@ -23,8 +23,9 @@ fn in_the_hand(player: &Player) -> bool {
 }
 
 /// The shell keeps a turn of its own camera until the step changes. The
-/// screen places every camera itself, so a view turned during one flight
-/// leaves the next aim as it was.
+/// screen places its own cameras itself and starts the shell's camera anew
+/// whenever the player takes the view over, so a view turned during one
+/// flight leaves the next aim as it was.
 #[test]
 fn a_view_turned_during_a_flight_does_not_spoil_the_next_aim() {
     let mut player = Player::desktop();
@@ -173,7 +174,8 @@ fn the_speed_on_the_gauge_at_the_release_is_the_speed_thrown() {
             player.app.pause(frame);
         }
         let held = charging(&player).expect("the button is down").held;
-        let shown = Unit::MetresPerSecond.format(Charge::after(held).speed());
+        let gauge = player.session().gauge();
+        let shown = Unit::MetresPerSecond.format(gauge.speed(Charge::after(held)));
         let on_screen = player.app.texts().iter().filter(|text| text.text == shown).count();
         assert_eq!(on_screen, 2, "the gauge and the flight panel show {shown} in the same frame");
 
@@ -185,7 +187,7 @@ fn the_speed_on_the_gauge_at_the_release_is_the_speed_thrown() {
             .extend([Event::PointerMoved(aim), Player::button(aim, PointerButton::Primary, false)]);
         player.app.pause(frame);
         let thrown = player.flying().flight.thrown();
-        assert_eq!(thrown.speed, Charge::after(held).speed(), "a frame of {frame} s: thrown as shown");
+        assert_eq!(thrown.speed, gauge.speed(Charge::after(held)), "a frame of {frame} s: thrown as shown");
     }
 }
 
@@ -232,4 +234,135 @@ fn the_first_throws_of_two_sessions_err_differently_if_they_differ() {
     let (one, same, other) = (first_throw(0.6, 0.5), first_throw(0.6, 0.5), first_throw(0.4, 0.8));
     assert_eq!(one, same, "the same throw of the same session is the same flight");
     assert_ne!(one, other, "another aim and strength errs another way");
+}
+
+/// A view the player took over once is not the start of the next one: after
+/// "Follow the plane" a second turn goes on from the picture on screen, as
+/// the first did.
+#[test]
+fn each_time_the_player_takes_the_view_over_it_starts_from_the_picture_on_screen() {
+    let mut player = Player::desktop();
+    player.state().speed = 9.0;
+    player.throw_exact();
+    player.land();
+    player.app.advance(2.5);
+    let staged = player.app.camera().expect("a frame was drawn");
+
+    let (from, to) = (player.in_view(0.5, 0.5), player.in_view(0.8, 0.2));
+    player.app.drag(from, to);
+    player.app.scroll(from, 240.0);
+    let own = player.app.camera().expect("a frame was drawn");
+    assert!(own.eye.distance(staged.eye) > 0.3, "the drag and the wheel changed the view: {own:?}");
+
+    player.app.click("camera-follow").expect("the tool row offers the way back");
+    player.app.advance(2.5);
+    let back = player.app.camera().expect("a frame was drawn");
+    assert!(back.eye.distance(staged.eye) < 0.01, "the screen's camera is back at the plane: {back:?}");
+
+    // The smallest turn of the wheel hands the view over again.
+    player.app.scroll(from, 1.0);
+    assert!(player.app.is_visible("camera-follow"), "the view is the player's again");
+    let again = player.app.camera().expect("a frame was drawn");
+    assert!(again.eye.distance(back.eye) < 0.02, "it goes on from the picture on screen, not from the old turn");
+}
+
+/// Types `text` on a keyboard with keys.
+fn type_on_keys(player: &mut Player, text: &str) {
+    player.send([Event::Text(text.to_owned())]);
+}
+
+/// Types `text` on the keyboard of a touch screen, which composes its text.
+fn type_on_glass(player: &mut Player, text: &str) {
+    player.send([Event::Ime(ImeEvent::Preedit { text: text.to_owned(), active_range_chars: None })]);
+    player.send([Event::Ime(ImeEvent::Commit(text.to_owned()))]);
+}
+
+/// Empties the field that has the focus: its text is selected when the
+/// field opens, so one press of Backspace does it.
+fn empty_the_field(player: &mut Player) {
+    player.key_down(Key::Backspace);
+    player.key_up(Key::Backspace);
+}
+
+/// The exact values have a field each, and a number typed there is thrown:
+/// with a mouse and keys, where Enter ends the typing, and on a touch
+/// screen, where the keyboard composes the text and a tap beside the field
+/// ends it. A number beyond the range becomes the end of the range; text
+/// that is no number, and an emptied field, leave the value as it was.
+#[test]
+fn a_number_typed_into_a_field_of_the_exact_values_is_the_value_thrown() {
+    for touch in [false, true] {
+        let mut player = if touch { Player::phone() } else { Player::desktop() };
+        if touch {
+            player.app.core_mut().set_sheet_open(true);
+        }
+        player.state().mode = ThrowMode::Exact;
+        player.app.advance(0.5);
+        let open = |player: &mut Player, field: &str| {
+            let done = if touch { player.app.tap(field) } else { player.app.click(field) };
+            done.unwrap_or_else(|error| panic!("touch {touch}: {field} shows: {error:?}"));
+        };
+        let typed = |player: &mut Player, text: &str| {
+            if touch { type_on_glass(player, text) } else { type_on_keys(player, text) }
+        };
+        // Enter ends the typing with keys; a tap on the panel's own paper
+        // does on a touch screen, where many keyboards have no such key.
+        let close = |player: &mut Player| {
+            if touch {
+                let paper = player.app.control("sheet-body").expect("the sheet is open").rect;
+                let beside = paper.left_bottom() + egui::vec2(4.0, -4.0);
+                player.finger_down(beside);
+                player.finger_up(beside);
+            } else {
+                player.key_down(Key::Enter);
+                player.key_up(Key::Enter);
+            }
+            player.app.advance(FRAME);
+        };
+
+        // A number in the range.
+        open(&mut player, "throw-speed-number");
+        typed(&mut player, "12.5");
+        // While the field has the focus, the space key belongs to it.
+        player.key_down(Key::Space);
+        player.key_up(Key::Space);
+        assert!(in_the_hand(&player), "touch {touch}: a key pressed in the field throws nothing");
+        close(&mut player);
+        assert_eq!(player.state().speed, 12.5, "touch {touch}: the typed speed");
+        assert!(player.app.shows_text("12.5"), "touch {touch}: the field shows it");
+
+        // Beyond the range: the end of the range.
+        open(&mut player, "throw-speed-number");
+        typed(&mut player, "400");
+        close(&mut player);
+        assert_eq!(player.state().speed, *range::SPEED.end(), "touch {touch}: no faster than the slider goes");
+        open(&mut player, "throw-angle-number");
+        typed(&mut player, "-80");
+        close(&mut player);
+        assert_eq!(player.state().angles.elevation.degrees(), *range::ELEVATION.start(), "touch {touch}");
+
+        // No number, and nothing at all: the value stays.
+        open(&mut player, "throw-angle-number");
+        typed(&mut player, "steep");
+        close(&mut player);
+        assert_eq!(player.state().angles.elevation.degrees(), *range::ELEVATION.start(), "touch {touch}: no number");
+        open(&mut player, "throw-speed-number");
+        empty_the_field(&mut player);
+        close(&mut player);
+        assert_eq!(player.state().speed, *range::SPEED.end(), "touch {touch}: an emptied field");
+        assert!(player.state().speed.is_finite() && in_the_hand(&player), "touch {touch}");
+
+        // What the fields say is what is thrown.
+        open(&mut player, "throw-speed-number");
+        typed(&mut player, "7");
+        close(&mut player);
+        let wanted = player.state().settings();
+        assert_eq!(wanted.speed, 7.0);
+        if touch {
+            player.app.tap("throw").expect("the tool row has the button");
+        } else {
+            player.app.click("throw").expect("the panel has the button");
+        }
+        assert_eq!(player.flying().flight.thrown(), wanted, "touch {touch}: exactly the typed values");
+    }
 }

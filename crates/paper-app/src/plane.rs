@@ -147,14 +147,20 @@ impl Derived {
                 }
             }
         }
-        let shaped = match &fold_failure {
-            Some(failure) => Err(BuildError::Fold(failure.clone())),
-            None => shape(packets.last().expect("starts with the sheet"), &program.shape)
-                .map(|geometry| FlightReady { geometry: Arc::new(geometry) })
-                .map_err(BuildError::Shape),
-        };
+        let shaped = shaped(&packets, fold_failure.as_ref(), &program.shape);
         let flats = packets.iter().map(|_| OnceLock::new()).collect();
         Derived { packets, fold_failure, flats, shaped }
+    }
+}
+
+/// The folded packet, the last of `packets`, opened and bent as `shape`
+/// says; the failure of the folds if they have one.
+fn shaped(packets: &[Packet], fold_failure: Option<&FoldFailure>, shape_of: &Shape) -> Result<FlightReady, BuildError> {
+    match fold_failure {
+        Some(failure) => Err(BuildError::Fold(failure.clone())),
+        None => shape(packets.last().expect("starts with the sheet"), shape_of)
+            .map(|geometry| FlightReady { geometry: Arc::new(geometry) })
+            .map_err(BuildError::Shape),
     }
 }
 
@@ -203,9 +209,18 @@ impl Plane {
         &self.program
     }
 
-    /// Replaces the program and derives everything anew.
+    /// Replaces the program and derives what the change touches. A change
+    /// of the shape alone, as every frame of a dragged slider is, keeps the
+    /// folded packets and their flat pictures and shapes the plane anew;
+    /// another sheet or other steps fold everything anew. The mirror line
+    /// folds nothing.
     pub fn set_program(&mut self, program: FoldProgram) {
-        self.derived = Derived::of(&program);
+        if program.paper == self.program.paper && program.steps == self.program.steps {
+            let Derived { packets, fold_failure, .. } = &self.derived;
+            self.derived.shaped = shaped(packets, fold_failure.as_ref(), &program.shape);
+        } else {
+            self.derived = Derived::of(&program);
+        }
         self.program = program;
     }
 
@@ -304,6 +319,32 @@ pub(crate) mod tests {
         assert!(matches!(plane.flight_ready(), Err(BuildError::Fold(_))));
         plane.reset(Origin::Preset(Preset::ClassicDart));
         assert!(plane.flight_ready().is_ok(), "derived values follow the program");
+    }
+
+    /// A change of the shape alone, as a dragged slider makes in every
+    /// frame, folds nothing again: the flat picture of the packet is the
+    /// one made before, and only the shaped plane is new. Other steps fold
+    /// everything again.
+    #[test]
+    fn a_change_of_the_shape_alone_keeps_the_folded_packet() {
+        let mut plane = Plane::new(Origin::Preset(Preset::ClassicDart));
+        let flat = Arc::clone(plane.flat().expect("the dart lies flat"));
+        let shaped = Arc::clone(plane.flight_ready().expect("the dart flies").geometry());
+
+        let mut reshaped = plane.program().clone();
+        let hinge = reshaped.shape.hinges.first_mut().expect("the dart opens a fold");
+        hinge.angle = Angle::from_degrees(hinge.angle.degrees() - 10.0);
+        plane.set_program(reshaped.clone());
+        assert!(Arc::ptr_eq(&flat, plane.flat().expect("still flat")), "the packet was not folded again");
+        let now = plane.flight_ready().expect("the dart still flies").geometry();
+        assert_ne!(*shaped, **now, "the plane has the new shape");
+        assert_eq!(plane.program(), &reshaped);
+
+        let mut shorter = reshaped;
+        shorter.shape = Shape::default();
+        shorter.steps.pop();
+        plane.set_program(shorter);
+        assert!(!Arc::ptr_eq(&flat, plane.flat().expect("still flat")), "other steps are folded anew");
     }
 
     #[test]
