@@ -71,7 +71,7 @@ use self::flight::{Airframe, Airframes, FAST_STEPS_PER_FRAME, Flight, Flown, Mis
 use self::panels::Command;
 use self::record::Log;
 use self::rest::Rest;
-use self::settings::{Aim, Charge, ReleaseAngles, ThrowMode, ThrowSettings, aim, released, scattered};
+use self::settings::{Aim, Charge, Gauge, ReleaseAngles, ThrowMode, ThrowSettings, aim, released, scattered};
 use crate::plane::FlightReady;
 use crate::screen::{CameraRequest, Mark, MarkKind, Placed, Pointer, Request, SceneContent, ScreenFrame, ScreenOutput};
 use crate::state::Step;
@@ -680,6 +680,11 @@ fn beside(view: Rect, card: Option<Rect>) -> (f64, f64) {
 }
 
 impl Session {
+    /// The charge gauge of the plane in the hand.
+    fn gauge(&self) -> Gauge {
+        Gauge::for_plane(self.airframe.handling().throw_speeds().as_ref())
+    }
+
     fn new(airframe: Airframe, environment: Environment, plane: &FlightReady) -> Session {
         let radius = Bounds::of(plane.geometry(), Pose::at(DVec3::ZERO)).map_or(0.0, |bounds| bounds.radius);
         Session {
@@ -723,7 +728,7 @@ impl Session {
             let keep_free = reach.map(|reach| Rect::from_center_size(hand, Vec2::splat(2.0 * hand.distance(reach))));
             let speeds = self.airframe.handling().throw_speeds();
             let place = hud::gauge_rect(at, above, frame.view.rect, keep_free);
-            hud::charge_gauge(ui, place, Charge::after(charging.held), speeds);
+            hud::charge_gauge(ui, place, Charge::after(charging.held), self.gauge(), speeds);
             if charging.by == Trigger::Pointer {
                 let field = hud::cancel_rect(frame.view.rect, metrics);
                 let calls_off = |at: Pos2| field.contains(at) || !frame.view.rect.contains(at);
@@ -925,7 +930,7 @@ impl Session {
             }
             (ThrowMode::AimAndHold, ThrowOrigin::Exact) => {
                 let intended = state.settings();
-                self.release(state, intended, Charge::for_speed(intended.speed), on_screen)
+                self.release(state, intended, self.gauge().charge(intended.speed), on_screen)
             }
         }
     }
@@ -958,7 +963,8 @@ impl Session {
                     // Down and up within one frame, as a tap is on a device
                     // that draws slowly: the gentlest toss.
                     (Some(_), _) if controls.released => {
-                        self.release(state, state.aim.with(Charge::EMPTY), Charge::EMPTY, on_screen)
+                        let gentlest = self.gauge().speed(Charge::EMPTY);
+                        self.release(state, state.aim.with(gentlest), Charge::EMPTY, on_screen)
                     }
                     (Some(_), _) => charging(0.0, Trigger::Pointer),
                     (None, true) => charging(0.0, Trigger::Key),
@@ -1007,7 +1013,10 @@ impl Session {
                     }
                 };
                 match let_go {
-                    Some(true) => self.release(state, state.aim.with(charge), charge, on_screen),
+                    Some(true) => {
+                        let speed = self.gauge().speed(charge);
+                        self.release(state, state.aim.with(speed), charge, on_screen)
+                    }
                     Some(false) => Phase::default(),
                     None => charging(held + dt, by),
                 }
@@ -1190,7 +1199,7 @@ impl Session {
         }
         let pose = match &self.phase {
             Phase::Aiming(aiming) => {
-                let release = pending(state, &aiming.hand).params().release();
+                let release = pending(state, &aiming.hand, self.gauge()).params().release();
                 let charge = match aiming.hand {
                     Hand::Charging(charging) => Charge::after(charging.held),
                     Hand::Open => Charge::EMPTY,
@@ -1292,11 +1301,11 @@ impl Session {
 }
 
 /// The throw a release right now would make, before the error of the arm.
-fn pending(state: &ThrowState, hand: &Hand) -> ThrowSettings {
+fn pending(state: &ThrowState, hand: &Hand, gauge: Gauge) -> ThrowSettings {
     match (state.mode, hand) {
         (ThrowMode::Exact, _) => state.settings(),
-        (ThrowMode::AimAndHold, Hand::Charging(charging)) => state.aim.with(Charge::after(charging.held)),
-        (ThrowMode::AimAndHold, Hand::Open) => state.aim.with(Charge::EMPTY),
+        (ThrowMode::AimAndHold, Hand::Charging(charging)) => state.aim.with(gauge.speed(Charge::after(charging.held))),
+        (ThrowMode::AimAndHold, Hand::Open) => state.aim.with(gauge.speed(Charge::EMPTY)),
     }
 }
 

@@ -180,13 +180,14 @@ fn the_charge_gauge_marks_the_speeds_the_plane_takes() {
         Strength::Toss.speed() < slowest && fastest < loops_above,
         "the test needs a plane with a band on the gauge"
     );
+    let gauge_of_the_plane = player.session().gauge();
     let aim = player.in_view(0.7, 0.6);
     player.press(aim);
     let (mut below, mut within, mut looping) = (0, 0, 0);
     for _ in 0..80 {
         player.app.advance(0.0);
         let Phase::Aiming(Aiming { hand: Hand::Charging(charging), .. }) = player.phase() else { panic!("charging") };
-        let speed = Charge::after(charging.held).speed();
+        let speed = gauge_of_the_plane.speed(Charge::after(charging.held));
         let gauge = player.app.control("charge-gauge").expect("the gauge shows").rect;
         let band = player.app.control("charge-range").expect("the band of the plane's speeds shows").rect;
         let loops = player.app.control("charge-loops").expect("the mark of the loop shows").rect;

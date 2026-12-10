@@ -7,6 +7,7 @@ use std::time::Duration;
 use egui::epaint::MarginF32;
 use egui::{Key, Pos2, Vec2};
 use paper_app::fold_stage::Progress;
+use paper_app::frames::{Cause, Frames};
 use paper_app::headless::{Headless, ScriptError};
 use paper_app::plane::Origin;
 use paper_app::state::{Stage, Step};
@@ -970,4 +971,77 @@ fn nothing_is_worked_out_while_the_player_is_busy() {
         app.mouse_move(picture + Vec2::new(step as f32, 0.0));
     }
     assert_eq!(built_since(before), (1, 1), "the player reads the page, the pointer wanders");
+}
+
+/// Runs the program as the window does, with the window's rule after each
+/// frame (`Frames::after_frame`), from a frame that `first` asked for until
+/// the window would sleep for good or `most` frames were drawn. A time a
+/// frame asks for is taken as passed, as the window's timer would say.
+/// Returns the lines that `paperplane --frame-causes` prints.
+fn window_frames(app: &mut Headless, frames: &mut Frames, first: Cause, most: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut slept = None;
+    frames.ask(first);
+    for _ in 0..most {
+        match slept.take() {
+            Some(seconds) => app.pause(seconds),
+            None => app.advance(0.0),
+        }
+        frames.drawn(app.core().egui_ctx().repaint_causes().into_iter().map(Cause::from));
+        lines.push(frames.last_line().expect("a frame was drawn"));
+        let then = frames.after_frame(app.repaint_after(), false);
+        match (then.draw_now, then.wake_after) {
+            (true, _) => {}
+            (false, Some(after)) if after < Duration::from_secs(1) => {
+                slept = Some(after.as_secs_f64());
+                frames.ask(Cause::Timer);
+            }
+            (false, _) => break,
+        }
+    }
+    lines
+}
+
+/// The lines of `--frame-causes` for the real program, and the window's
+/// rule for the frame it repeats: a click draws its frames, the frames an
+/// animation asks for name the place that asked, the plane is worked out
+/// in frames that the timer asked for, and then the window draws its last
+/// frame once more and sleeps.
+#[test]
+fn the_frame_causes_name_who_asked_and_the_window_sleeps_after_one_repeat() {
+    let mut app = Headless::start(DESKTOP[0], DESKTOP[1]);
+    let mut frames = Frames::default();
+    app.advance(1.0);
+    let lines = window_frames(&mut app, &mut frames, Cause::Event("CursorMoved"), 50);
+    assert_eq!(lines, ["1: CursorMoved", "2: repeat"], "an idle gallery: the frame and its repeat");
+
+    // A click on a card: the page opens, and its plane is worked out for
+    // flight after the rest, in frames the timer asked for.
+    let card = app.control("plane-classic_dart").expect("the dart has a card").rect.center();
+    app.press(card);
+    app.release(card);
+    let lines = window_frames(&mut app, &mut frames, Cause::Event("MouseInput"), 200);
+    assert!(lines.len() < 200, "the window sleeps in the end: {lines:?}");
+    assert!(lines[0].ends_with("MouseInput") || lines[0].contains("MouseInput,"), "{lines:?}");
+    // One repeat before each sleep: before the wait for the timer, and at
+    // the end. The timer's frame works the model out and asks for the next,
+    // which works out the stiffness.
+    let causes: Vec<&str> = lines.iter().map(|line| line.split_once(": ").expect("a number, then causes").1).collect();
+    let timer = causes.iter().position(|cause| *cause == "timer").expect("the rest ends by the timer");
+    assert_eq!(causes[timer - 1], "repeat", "{lines:?}");
+    assert_eq!(causes[timer + 1..], ["next", "next", "repeat"], "{lines:?}");
+    assert_eq!(causes.iter().filter(|cause| **cause == "repeat").count(), 2, "{lines:?}");
+    let state = app.core().app();
+    assert!(state.next_to_fly().is_some_and(|plane| state.throw.missing_for(plane).is_none()), "the plane is ready");
+
+    // A flight: every frame asks for the next, and the line names the
+    // place in the program that asked.
+    app.click("gallery-throw").expect("the page offers Throw");
+    app.key(Key::Space);
+    let lines = window_frames(&mut app, &mut frames, Cause::Event("KeyboardInput"), 30);
+    assert_eq!(lines.len(), 30, "the flight is not over after 30 frames");
+    for line in &lines[1..] {
+        assert!(line.contains("next") && line.contains("paper-app/src/core.rs:"), "an animation's frame: {line}");
+    }
+    assert!(lines.iter().all(|line| !line.contains("repeat")), "no repeat while frames follow each other");
 }

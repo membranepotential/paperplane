@@ -161,7 +161,7 @@ fn card(
                 BuildError::Fold(_) => Problem::Fold,
                 BuildError::Shape(_) => Problem::Shape,
             };
-            (text::card_problem(kind, problem), shell_text::throw_blocked(error))
+            (text::card_problem(kind, problem), shell_text::throw_blocked(error, entry.plane.program()))
         }
     };
     let id = TestId::prefixed("plane", entry.origin.id());

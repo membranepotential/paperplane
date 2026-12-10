@@ -540,7 +540,8 @@ impl Core {
             );
             widgets::row(ui, "title", title, |ui| widgets::panel_title(ui, text::APP_NAME));
         }
-        let blocked = self.app.plane.flight_ready().err().map(text::throw_blocked);
+        let plane = &self.app.plane;
+        let blocked = plane.flight_ready().err().map(|error| text::throw_blocked(error, plane.program()));
         let step = widgets::step_control(ui, layout.steps, self.app.step(), blocked.as_deref());
         let in_gallery = matches!(self.app.stage(), Stage::Gallery);
         // On a desktop the menu button names the plane being built; in the

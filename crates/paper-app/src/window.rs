@@ -161,22 +161,13 @@ impl Shell {
             crate::web::publish(&self.core, &self.draw_times, &self.frames);
         }
 
-        if after.is_zero() || pictured {
-            if after.is_zero() {
-                self.frames.ask(Cause::Next);
-            }
-            if pictured {
-                self.frames.ask(Cause::Picture);
-            }
+        // The rule is in `frames`: the next frame now, or a sleep, with the
+        // last frame once more before it if the renderer may have skipped it.
+        let then = self.frames.after_frame(after, pictured);
+        if then.draw_now {
             window.request_redraw();
-            self.next_frame = None;
-        } else {
-            self.next_frame = Instant::now().checked_add(after);
-            // The renderer may have skipped this frame without a word.
-            if self.frames.repeat_before_sleep() {
-                window.request_redraw();
-            }
         }
+        self.next_frame = then.wake_after.and_then(|after| Instant::now().checked_add(after));
         self.schedule(event_loop);
     }
 
@@ -263,8 +254,9 @@ impl ApplicationHandler<Connected> for Shell {
         let Some(window) = &self.window else { return };
         match connected {
             Ok(Connection { gpu, surface, graphics }) => {
+                let mut renderer = Renderer::new(&gpu, surface.format());
+                renderer.set_quality(&gpu, graphics.quality());
                 self.core.set_graphics(graphics);
-                let renderer = Renderer::new(&gpu, surface.format());
                 let egui = egui_winit::State::new(
                     self.core.egui_ctx().clone(),
                     egui::ViewportId::ROOT,

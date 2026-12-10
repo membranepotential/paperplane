@@ -272,6 +272,19 @@ impl Airframes {
     }
 }
 
+/// Whether `plane` is a sheet that nobody folded: one layer everywhere,
+/// all of it in one plane. Creases alone leave it so. Such a sheet can be
+/// thrown, and it flutters down as a real one does (which is what makes
+/// folding worth it); the card's advice for it is to fold it
+/// (`text::advice`).
+pub fn is_flat_sheet(plane: &PlaneGeometry) -> bool {
+    let Some(first) = plane.panels().first() else { return false };
+    plane
+        .panels()
+        .iter()
+        .all(|panel| panel.stack_rank() == first.stack_rank() && panel.normal().dot(first.normal()) > 1.0 - 1e-9)
+}
+
 /// How fast a flight in progress is computed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pace {
@@ -791,6 +804,16 @@ mod tests {
         assert_eq!(airframes.kept.len(), KEPT_PLANES);
         assert_eq!(airframes.missing(&sheet), Some(Missing::Model), "the sheet was used before the dart");
         assert_eq!(airframes.missing(&one), None, "the dart is the oldest that stays");
+    }
+
+    #[test]
+    fn a_sheet_without_folds_is_flat_and_a_folded_plane_is_not() {
+        use crate::plane::{Origin, Plane};
+        let shaped = |origin: Origin| Arc::clone(Plane::new(origin).flight_ready().expect("it flies").geometry());
+        assert!(is_flat_sheet(&shaped(Origin::BlankSheet)));
+        for origin in Origin::all().filter(|origin| *origin != Origin::BlankSheet) {
+            assert!(!is_flat_sheet(&shaped(origin)), "{}", origin.id());
+        }
     }
 
     #[test]

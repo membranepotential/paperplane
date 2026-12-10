@@ -499,7 +499,7 @@ fn a_plane_that_does_not_fold_has_a_card_that_says_why() {
     let error = broken.flight_ready().expect_err("broken");
     assert!(app.is_visible(&card(DART)), "the card stays in the grid");
     assert!(app.shows_text(&text::card_problem(Some("Dart"), text::Problem::Fold)));
-    assert!(app.shows_text(&shell_text::throw_blocked(error)), "the reason in words");
+    assert!(app.shows_text(&shell_text::throw_blocked(error, broken.program())), "the reason in words");
 
     app.click(&card(DART)).expect("a broken plane opens too");
     let throw = app.control("gallery-throw").expect("on the page");

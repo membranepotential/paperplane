@@ -174,7 +174,8 @@ fn the_speed_on_the_gauge_at_the_release_is_the_speed_thrown() {
             player.app.pause(frame);
         }
         let held = charging(&player).expect("the button is down").held;
-        let shown = Unit::MetresPerSecond.format(Charge::after(held).speed());
+        let gauge = player.session().gauge();
+        let shown = Unit::MetresPerSecond.format(gauge.speed(Charge::after(held)));
         let on_screen = player.app.texts().iter().filter(|text| text.text == shown).count();
         assert_eq!(on_screen, 2, "the gauge and the flight panel show {shown} in the same frame");
 
@@ -186,7 +187,7 @@ fn the_speed_on_the_gauge_at_the_release_is_the_speed_thrown() {
             .extend([Event::PointerMoved(aim), Player::button(aim, PointerButton::Primary, false)]);
         player.app.pause(frame);
         let thrown = player.flying().flight.thrown();
-        assert_eq!(thrown.speed, Charge::after(held).speed(), "a frame of {frame} s: thrown as shown");
+        assert_eq!(thrown.speed, gauge.speed(Charge::after(held)), "a frame of {frame} s: thrown as shown");
     }
 }
 

@@ -6,6 +6,8 @@
 //! the warning line appears for a software renderer, and in the browser the
 //! test interface reports it.
 
+use paper_render::Quality;
+
 /// The graphics API a frame goes through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Api {
@@ -80,6 +82,14 @@ impl Graphics {
             return self;
         }
         Graphics { software: self.software || is_software_name(name), adapter: tidy_name(name), ..self }
+    }
+
+    /// How much work the window's renderer spends on each pixel with this
+    /// adapter: [`Quality::Low`] on a software renderer, which shades every
+    /// pixel on the processor, and [`Quality::High`] on a graphics card.
+    /// The rule knows the adapter's kind only; it does not measure frames.
+    pub fn quality(&self) -> Quality {
+        if self.software { Quality::Low } else { Quality::High }
     }
 }
 
@@ -165,6 +175,22 @@ fn capitalised(word: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_software_renderer_draws_at_low_quality_and_a_graphics_card_at_high() {
+        let card =
+            Graphics::from_info(&info("NVIDIA GeForce GTX 1650", wgpu::DeviceType::DiscreteGpu, wgpu::Backend::Vulkan));
+        let processor = Graphics::from_info(&info(
+            "llvmpipe (LLVM 19.1.7, 256 bits)",
+            wgpu::DeviceType::Cpu,
+            wgpu::Backend::Vulkan,
+        ));
+        let unnamed = Graphics::from_info(&info("", wgpu::DeviceType::Other, wgpu::Backend::BrowserWebGpu));
+        assert_eq!(card.quality(), Quality::High);
+        assert_eq!(processor.quality(), Quality::Low);
+        assert_eq!(unnamed.clone().quality(), Quality::High);
+        assert_eq!(unnamed.with_name("SwiftShader").quality(), Quality::Low, "the name the browser adds counts");
+    }
 
     fn info(name: &str, device_type: wgpu::DeviceType, backend: wgpu::Backend) -> wgpu::AdapterInfo {
         wgpu::AdapterInfo {

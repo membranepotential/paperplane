@@ -17,7 +17,7 @@ use egui::{Align2, Rect, Stroke, Ui, Vec2};
 use paper_flight::{AeroParams, FlightEvent, FlightReport, SpeedRange, Tip};
 use paper_geom::Angle;
 
-use super::flight::{Flown, Pace, Path, Reading};
+use super::flight::{self, Flown, Pace, Path, Reading};
 use super::record::{self, Log, Record};
 use super::settings::{ThrowMode, range};
 use super::{
@@ -108,8 +108,8 @@ pub fn show(
     let view = frame.view.rect;
     let (from_card, card) = match &session.phase {
         Phase::Landed(Landed { card: Card::Hidden, .. }) => (None, None),
-        Phase::Landed(landed) => result_card(ui, view, landed),
-        Phase::SeriesDone(done) => series_card(ui, view, done),
+        Phase::Landed(landed) => result_card(ui, view, landed, flight::is_flat_sheet(session.airframe.geometry())),
+        Phase::SeriesDone(done) => series_card(ui, view, done, flight::is_flat_sheet(session.airframe.geometry())),
         Phase::Replay(replay) => replay_card(ui, view, replay, matches!(session.look, Look::Own { .. })),
         Phase::Aiming(_) | Phase::Flying(_) | Phase::Series(_) => (None, None),
     };
@@ -180,6 +180,7 @@ fn throw_panel(ui: &mut Ui, session: &Session, state: &mut ThrowState, touch: bo
             widgets::live_readout(ui, text::ANGLE, &Unit::Degrees.format(state.aim.elevation.degrees()));
             widgets::live_readout(ui, text::DIRECTION, &text::direction(state.aim.heading));
             widgets::note(ui, &text::speeds(handling));
+            widgets::note(ui, text::release_error(handling.yaw_stability()));
             refused(ui);
             widgets::separator(ui);
             balance::show(ui, &handling.balance);
@@ -195,6 +196,7 @@ fn throw_panel(ui: &mut Ui, session: &Session, state: &mut ThrowState, touch: bo
             speed_slider(ui, &mut state.speed, handling.throw_speeds().as_ref());
             // Right under the band it explains.
             widgets::note(ui, &text::speeds(handling));
+            widgets::note(ui, text::release_error(handling.yaw_stability()));
             let angles = &mut state.angles;
             angle_slider(ui, "throw-angle", text::ANGLE, &mut angles.elevation, range::ELEVATION);
             refused(ui);
@@ -291,7 +293,9 @@ fn flight_panel(ui: &mut Ui, session: &Session, state: &ThrowState, narrow: bool
 fn reading(session: &Session, state: &ThrowState) -> Option<Reading> {
     match &session.phase {
         Phase::Flying(flying) => Some(Reading::of(&flying.flight.state(), flying.flight.time())),
-        Phase::Aiming(aiming) => Some(Reading::of(&super::pending(state, &aiming.hand).params().release(), 0.0)),
+        Phase::Aiming(aiming) => {
+            Some(Reading::of(&super::pending(state, &aiming.hand, session.gauge()).params().release(), 0.0))
+        }
         Phase::Landed(_) | Phase::Replay(_) => shown_flight(&session.phase).map(|(flown, time)| flown.reading_at(time)),
         Phase::Series(_) | Phase::SeriesDone(_) => None,
     }
@@ -436,12 +440,12 @@ fn told(flown: &Flown) -> String {
 /// On a small view the card is short, so the landed plane shows above it:
 /// distance and time in one line, the sentence, the tip, and one row of
 /// buttons, one of which takes the card away.
-fn result_card(ui: &mut Ui, view: Rect, landed: &Landed) -> (Option<Command>, Option<Rect>) {
+fn result_card(ui: &mut Ui, view: Rect, landed: &Landed, flat_sheet: bool) -> (Option<Command>, Option<Rect>) {
     let compact = view.height() < COMPACT_BELOW;
     let flown = &landed.flown;
     let FlightReport { numbers, tip, .. } = flown.report();
     let sentence = told(flown);
-    let tip = tip.as_ref().map(text::tip);
+    let tip = tip.as_ref().map(|tip| text::advice(tip, flat_sheet));
     card(ui, "throw-result", view, |ui| {
         if compact {
             widgets::verdict(ui, &text::result_line(numbers.distance, numbers.time_aloft), Tone::Guide);
@@ -495,7 +499,7 @@ fn result_card(ui: &mut Ui, view: Rect, landed: &Landed) -> (Option<Command>, Op
 
 /// The result of "Throw it 20 times": the range of the distances, what
 /// most of the throws did, and the throw they all repeat.
-fn series_card(ui: &mut Ui, view: Rect, done: &SeriesDone) -> (Option<Command>, Option<Rect>) {
+fn series_card(ui: &mut Ui, view: Rect, done: &SeriesDone, flat_sheet: bool) -> (Option<Command>, Option<Rect>) {
     let landed = |throw: &&SeriesThrow| throw.ending.is_some_and(|ending| ending.landing().is_some());
     let distances = done.throws.iter().filter(landed).map(|throw| throw.report.numbers.distance);
     let range =
@@ -508,7 +512,7 @@ fn series_card(ui: &mut Ui, view: Rect, done: &SeriesDone) -> (Option<Command>, 
             .map_or_else(|| text::NONE_LANDED.to_owned(), |(shortest, longest)| text::range(shortest, longest));
     let most = most_common(&done.throws);
     let sentence = most.as_ref().map(|(sentence, count, _)| text::most_often(*count, done.throws.len(), sentence));
-    let tip = most.and_then(|(_, _, tip)| tip).map(|tip| text::tip(&tip));
+    let tip = most.and_then(|(_, _, tip)| tip).map(|tip| text::advice(&tip, flat_sheet));
     let compact = view.height() < COMPACT_BELOW;
     card(ui, "throw-result", view, |ui| {
         widgets::result_card(

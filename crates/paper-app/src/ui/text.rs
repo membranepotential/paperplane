@@ -6,7 +6,7 @@
 //! as constants and small functions (D18 "Words"), and reads shared text
 //! from here.
 
-use paper_fold::{BuildError, FoldError, FoldFailure, ShapeError};
+use paper_fold::{BuildError, FoldError, FoldFailure, FoldProgram, ShapeError};
 
 use crate::graphics::Graphics;
 use crate::plane::{Origin, Source, Start};
@@ -161,15 +161,30 @@ pub fn unreadable(name: &str, why: &str) -> String {
 pub fn plane_problem(plane: &crate::plane::Plane) -> Option<String> {
     match plane.source() {
         Source { start: Start::Unreadable { name, why }, changed: false } => Some(unreadable(name, why)),
-        _ => plane.flight_ready().err().map(throw_blocked),
+        _ => plane.flight_ready().err().map(|error| throw_blocked(error, plane.program())),
     }
 }
 
-/// Why the Throw step is closed, in one or two sentences.
-pub fn throw_blocked(error: &BuildError) -> String {
+/// The number a player knows a fold step by: `step` is its position in
+/// `program`, counted from 0.
+///
+/// Today this is the position plus one. The fold screen's list of steps
+/// numbers its rows instead, and the two differ wherever one row stands
+/// for more than one step of the program. This function is the one place
+/// where the shell and the gallery turn a position into a number: when the
+/// fold screen exports the number its list writes in front of a step, as
+/// `fold_stage::row_number(program: &FoldProgram, step: usize) -> usize`,
+/// this function returns that, and every sentence agrees with the list.
+pub fn step_number(_program: &FoldProgram, step: usize) -> usize {
+    step + 1
+}
+
+/// Why the Throw step is closed for the plane of `program`, in one or two
+/// sentences.
+pub fn throw_blocked(error: &BuildError, program: &FoldProgram) -> String {
     match error {
         BuildError::Fold(FoldFailure::Step { step, error }) => {
-            format!("Step {} cannot be folded. {}", step + 1, fold_error(error))
+            format!("Step {} cannot be folded. {}", step_number(program, *step), fold_error(error))
         }
         BuildError::Fold(FoldFailure::Paper(error)) => format!("This sheet cannot be folded: {error}."),
         BuildError::Shape(error) => format!("The plane cannot be shaped. {}", shape_error(error)),
