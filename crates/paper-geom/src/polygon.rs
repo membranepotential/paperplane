@@ -96,8 +96,7 @@ impl ConvexPolygon {
     /// The edges as (start, end), counter-clockwise. The inside is on the left
     /// of every edge.
     pub fn edges(&self) -> impl Iterator<Item = (DVec2, DVec2)> + '_ {
-        let n = self.vertices.len();
-        (0..n).map(move |i| (self.vertices[i], self.vertices[(i + 1) % n]))
+        ring_edges(&self.vertices)
     }
 
     /// The area in m², always at least [`AREA_EPS`].
@@ -202,8 +201,14 @@ impl ConvexPolygon {
 /// The area enclosed by the ring of `vertices`, in m² (shoelace formula):
 /// positive for counter-clockwise order, negative for clockwise.
 fn signed_area(vertices: &[DVec2]) -> f64 {
+    ring_edges(vertices).map(|(a, b)| a.perp_dot(b)).sum::<f64>() / 2.0
+}
+
+/// The edges of the closed ring of `vertices` as (start, end): each corner
+/// with the next one, and the last corner with the first.
+fn ring_edges(vertices: &[DVec2]) -> impl Iterator<Item = (DVec2, DVec2)> + '_ {
     let n = vertices.len();
-    (0..n).map(|i| vertices[i].perp_dot(vertices[(i + 1) % n])).sum::<f64>() / 2.0
+    (0..n).map(move |i| (vertices[i], vertices[(i + 1) % n]))
 }
 
 /// Removes corners that coincide with the corner before them, treating the
