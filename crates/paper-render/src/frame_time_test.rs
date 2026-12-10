@@ -195,6 +195,36 @@ fn frame_times(gpu: &Gpu, renderer: &mut Renderer, geometries: &[PlaneGeometry])
         .collect()
 }
 
+/// What [`PaperMesh::follow`](crate::mesh::PaperMesh::follow) alone costs
+/// per frame of `turning`, and what it writes: the part of the CPU's work
+/// that grows with the mesh.
+fn follow_time(turning: &[PlaneGeometry]) {
+    use crate::mesh::{Followed, PaperMesh, Stacking};
+    let exaggeration = Exaggeration::new(4.0).expect("valid factor");
+    let stacking = Stacking::analyse(&turning[0], exaggeration);
+    let mut mesh = PaperMesh::with_stacking(&turning[0], exaggeration, &stacking);
+    let (mut vertices, mut shading) = (0, 0);
+    let start = Instant::now();
+    for geometry in &turning[1..] {
+        if let Followed::Patched { vertices: fixed, shading: shaded } = mesh.follow(geometry, exaggeration, &stacking) {
+            vertices += fixed.iter().map(|range| range.len()).sum::<usize>();
+            shading += shaded.iter().map(|range| range.len()).sum::<usize>();
+        }
+    }
+    let frames = turning.len() - 1;
+    let ms = start.elapsed().as_secs_f64() * 1000.0 / frames as f64;
+    let bytes = (vertices * std::mem::size_of::<crate::mesh::PaperVertex>()
+        + shading * std::mem::size_of::<crate::mesh::FoldShading>())
+        / frames;
+    println!(
+        "  follow alone     : {ms:.2} ms per frame; of {} vertices it writes {} whole and {} shadings, {:.0} kB",
+        mesh.vertices.len(),
+        vertices / frames,
+        shading / frames,
+        bytes as f64 / 1000.0
+    );
+}
+
 /// What the CPU spends per frame while the paper changes: a fold that
 /// turns, a hinge that a slider moves, and the first frame after a step
 /// change, which analyses the packet anew.
@@ -217,6 +247,7 @@ fn paper_change_time() {
         let program = preset.program();
         let turning = turning_fold(&program, program.steps.len(), 40);
         println!("{}: {} panels", preset.id(), turning[0].panels().len());
+        follow_time(&turning);
         // The same paper again and again: what a frame costs without a change.
         let still = vec![turning[0].clone(); 20];
         report("  unchanged paper  ", &frame_times(&gpu, &mut renderer, &still));

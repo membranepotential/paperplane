@@ -10,7 +10,7 @@ use paper_fold::PlaneGeometry;
 use paper_geom::{DVec2, DVec3};
 
 use crate::hall::{self, BENCH, HALL, HallVertex};
-use crate::mesh::{Followed, MotionRows, PaperMesh, PaperVertex, Stacking};
+use crate::mesh::{FoldShading, Followed, MotionRows, PaperMesh, PaperVertex, Stacking};
 use crate::shader::Shader;
 use crate::{
     Colour, Exaggeration, FrameOutcome, Ghost, Gpu, OverlayLine, PlacedPlane, Pose, Quality, RenderError, Scene,
@@ -453,10 +453,13 @@ impl VertexBuffer {
         grown
     }
 
-    /// Writes `items` over the ones from index `first` on.
-    fn patch<T: Pod>(&self, gpu: &Gpu, first: usize, items: &[T]) {
+    /// Writes `items` over the ones from index `first` on; returns the bytes
+    /// written.
+    fn patch<T: Pod>(&self, gpu: &Gpu, first: usize, items: &[T]) -> u64 {
         let offset = (first * std::mem::size_of::<T>()) as u64;
-        gpu.queue.write_buffer(&self.buffer, offset, bytemuck::cast_slice(items));
+        let bytes: &[u8] = bytemuck::cast_slice(items);
+        gpu.queue.write_buffer(&self.buffer, offset, bytes);
+        bytes.len() as u64
     }
 
     pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass, vertices_per_instance: Option<u32>) {
@@ -483,6 +486,10 @@ pub struct PaperWork {
     pub meshes: u32,
     /// Buffers created on the GPU.
     pub allocations: u32,
+    /// Bytes written into the vertex buffers of paper meshes. While a fold
+    /// turns, a frame writes the joints around it and the shading of the
+    /// faces beside it.
+    pub vertex_bytes: u64,
 }
 
 /// What a paper mesh needs from the renderer to reach the GPU.
@@ -544,10 +551,50 @@ struct PaperCache {
     /// Kept while only the shape changes, since it is the slow part.
     stacking: Stacking,
     mesh: PaperMesh,
-    vertices: VertexBuffer,
+    buffers: PaperBuffers,
     /// The frame uniform this mesh is drawn with: it holds the motions.
     block: FrameBlock,
     bounds: Option<Bounds>,
+}
+
+/// The two vertex buffers of a paper mesh: [`PaperMesh::vertices`] and
+/// [`PaperMesh::shading`], drawn together.
+#[derive(Debug)]
+struct PaperBuffers {
+    vertices: VertexBuffer,
+    shading: VertexBuffer,
+}
+
+impl PaperBuffers {
+    fn new(on: &mut PaperContext, mesh: &PaperMesh) -> Self {
+        on.work.allocations += 2;
+        on.work.vertex_bytes += mesh_bytes(mesh);
+        PaperBuffers {
+            vertices: VertexBuffer::new(on.gpu, "paper", &mesh.vertices),
+            shading: VertexBuffer::new(on.gpu, "paper shading", &mesh.shading),
+        }
+    }
+
+    /// Writes all of `mesh`; a buffer it does not fit is made anew.
+    fn set(&mut self, on: &mut PaperContext, mesh: &PaperMesh) {
+        on.work.allocations += u32::from(self.vertices.set(on.gpu, "paper", &mesh.vertices));
+        on.work.allocations += u32::from(self.shading.set(on.gpu, "paper shading", &mesh.shading));
+        on.work.vertex_bytes += mesh_bytes(mesh);
+    }
+
+    fn draw(&self, pass: &mut wgpu::RenderPass) {
+        if self.vertices.count == 0 {
+            return;
+        }
+        pass.set_vertex_buffer(0, self.vertices.buffer.slice(..));
+        pass.set_vertex_buffer(1, self.shading.buffer.slice(..));
+        pass.draw(0..self.vertices.count, 0..1);
+    }
+}
+
+/// The bytes of both vertex buffers of `mesh`.
+fn mesh_bytes(mesh: &PaperMesh) -> u64 {
+    (std::mem::size_of_val(mesh.vertices.as_slice()) + std::mem::size_of_val(mesh.shading.as_slice())) as u64
 }
 
 impl PaperCache {
@@ -559,21 +606,28 @@ impl PaperCache {
         geometry: &PlaneGeometry,
         exaggeration: Exaggeration,
     ) -> Self {
+        let moved_by_shader = |mesh: &PaperMesh| mesh.panels() <= MOTION_ROOM as usize;
         let mut cache = match cache {
             Some(cache) if cache.exaggeration == exaggeration && cache.geometry == *geometry => return cache,
             Some(mut cache) if cache.stacking.fits(geometry, exaggeration) => {
                 match cache.mesh.follow(geometry, exaggeration, &cache.stacking) {
-                    Followed::Patched(changed) if cache.mesh.panels() <= MOTION_ROOM as usize => {
-                        for range in changed {
-                            cache.vertices.patch(on.gpu, range.start, &cache.mesh.vertices[range]);
+                    Followed::Patched { vertices, shading } => {
+                        let (mesh, buffers) = (&cache.mesh, &cache.buffers);
+                        // Without room for the motions every vertex is
+                        // written below.
+                        if moved_by_shader(mesh) {
+                            for range in vertices {
+                                on.work.vertex_bytes +=
+                                    buffers.vertices.patch(on.gpu, range.start, &mesh.vertices[range]);
+                            }
+                        }
+                        for range in shading {
+                            on.work.vertex_bytes += buffers.shading.patch(on.gpu, range.start, &mesh.shading[range]);
                         }
                     }
-                    // Every vertex is written below.
-                    Followed::Patched(_) => {}
                     Followed::Rebuilt => {
                         on.work.meshes += 1;
-                        let grown = cache.vertices.set(on.gpu, "paper", &cache.mesh.vertices);
-                        on.work.allocations += u32::from(grown);
+                        cache.buffers.set(on, &cache.mesh);
                     }
                 }
                 cache
@@ -583,26 +637,27 @@ impl PaperCache {
                 on.work.meshes += 1;
                 let stacking = Stacking::analyse(geometry, exaggeration);
                 let mesh = PaperMesh::with_stacking(geometry, exaggeration, &stacking);
-                // The buffers of the mesh before serve again; the vertex
-                // buffer grows if it must.
-                let (vertices, block) = match cache {
-                    Some(PaperCache { mut vertices, block, .. }) => {
-                        on.work.allocations += u32::from(vertices.set(on.gpu, "paper", &mesh.vertices));
-                        (vertices, block)
+                // The buffers of the mesh before serve again; they grow if
+                // they must.
+                let (buffers, block) = match cache {
+                    Some(PaperCache { mut buffers, block, .. }) => {
+                        buffers.set(on, &mesh);
+                        (buffers, block)
                     }
                     None => {
-                        on.work.allocations += 2;
-                        (VertexBuffer::new(on.gpu, "paper", &mesh.vertices), FrameBlock::new(on.gpu, on.frame_layout))
+                        on.work.allocations += 1;
+                        (PaperBuffers::new(on, &mesh), FrameBlock::new(on.gpu, on.frame_layout))
                     }
                 };
-                PaperCache { geometry: geometry.clone(), exaggeration, stacking, mesh, vertices, block, bounds: None }
+                PaperCache { geometry: geometry.clone(), exaggeration, stacking, mesh, buffers, block, bounds: None }
             }
         };
-        if cache.mesh.panels() <= MOTION_ROOM as usize {
+        if moved_by_shader(&cache.mesh) {
             cache.block.write_motions(on.gpu, &cache.mesh.motions().collect::<Vec<_>>());
         } else {
-            let grown = cache.vertices.set(on.gpu, "paper", &cache.mesh.moved_vertices());
-            on.work.allocations += u32::from(grown);
+            let moved = cache.mesh.moved_vertices();
+            on.work.allocations += u32::from(cache.buffers.vertices.set(on.gpu, "paper", &moved));
+            on.work.vertex_bytes += std::mem::size_of_val(moved.as_slice()) as u64;
             cache.block.write_motions(on.gpu, &[[[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]]);
         }
         PaperCache {
@@ -1267,7 +1322,7 @@ impl Renderer {
                 let (left, side) = plane_shadow_level(level);
                 let [x, y] = [left, HALL_SHADOW_HEIGHT].map(|corner| (corner + PLANE_SHADOW_PAD) as f32);
                 pass.set_viewport(x, y, side as f32, side as f32, 0.0, 1.0);
-                paper.vertices.draw(&mut pass, None);
+                paper.buffers.draw(&mut pass);
             }
         }
     }
@@ -1304,7 +1359,7 @@ impl Renderer {
         if let Some(paper) = paper {
             pass.set_pipeline(&self.pipelines.paper);
             pass.set_bind_group(0, &paper.block.group, &[]);
-            paper.vertices.draw(&mut pass, None);
+            paper.buffers.draw(&mut pass);
         }
         pass.set_bind_group(0, &self.frame.group, &[]);
         pass.set_pipeline(&self.pipelines.hall);
@@ -1316,7 +1371,7 @@ impl Renderer {
         if let Some(ghost) = &self.ghost {
             pass.set_pipeline(&self.pipelines.ghost);
             pass.set_bind_group(0, &ghost.mesh.block.group, &[]);
-            ghost.mesh.vertices.draw(&mut pass, None);
+            ghost.mesh.buffers.draw(&mut pass);
         }
         // Last, tested against the scene's depth but not writing it.
         pass.set_bind_group(0, &self.frame.group, &[]);
@@ -1476,11 +1531,19 @@ fn create_pipelines(
     let scene = layout("scene", &[Some(layouts.frame), Some(layouts.shading)]);
     let present = layout("present", &[Some(layouts.present)]);
 
-    let paper_buffer = wgpu::VertexBufferLayout {
-        array_stride: std::mem::size_of::<PaperVertex>() as u64,
-        step_mode: wgpu::VertexStepMode::Vertex,
-        attributes: &PaperVertex::ATTRIBUTES,
-    };
+    // The part of a vertex that is fixed, and the part the folds' angles set.
+    let paper_buffers = [
+        wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<PaperVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &PaperVertex::ATTRIBUTES,
+        },
+        wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<FoldShading>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &FoldShading::ATTRIBUTES,
+        },
+    ];
     let hall_buffer = wgpu::VertexBufferLayout {
         array_stride: std::mem::size_of::<HallVertex>() as u64,
         step_mode: wgpu::VertexStepMode::Vertex,
@@ -1500,7 +1563,7 @@ fn create_pipelines(
     };
 
     let pipeline = |spec: PipelineSpec| {
-        let buffers: Vec<Option<wgpu::VertexBufferLayout>> = spec.buffer.into_iter().map(Some).collect();
+        let buffers: Vec<Option<wgpu::VertexBufferLayout>> = spec.buffers.iter().cloned().map(Some).collect();
         let targets: Vec<Option<wgpu::ColorTargetState>> = spec
             .target
             .into_iter()
@@ -1538,7 +1601,7 @@ fn create_pipelines(
             module: &paper_module,
             vertex_entry: "vs_shadow",
             fragment_entry: "fs_main",
-            buffer: Some(paper_buffer.clone()),
+            buffers: &paper_buffers,
             target: None,
             depth: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
@@ -1560,7 +1623,7 @@ fn create_pipelines(
             module: &hall_module,
             vertex_entry: "vs_shadow",
             fragment_entry: "fs_main",
-            buffer: Some(hall_buffer.clone()),
+            buffers: std::slice::from_ref(&hall_buffer),
             target: None,
             depth: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
@@ -1579,7 +1642,7 @@ fn create_pipelines(
             module: &hall_module,
             vertex_entry: "vs_main",
             fragment_entry: "fs_main",
-            buffer: Some(hall_buffer),
+            buffers: std::slice::from_ref(&hall_buffer),
             target: Some(scene_colour.format()),
             depth: Some(scene_depth(true, wgpu::CompareFunction::Greater)),
             samples,
@@ -1592,7 +1655,7 @@ fn create_pipelines(
             module: &paper_module,
             vertex_entry: "vs_main",
             fragment_entry: "fs_main",
-            buffer: Some(paper_buffer.clone()),
+            buffers: &paper_buffers,
             target: Some(scene_colour.format()),
             depth: Some(scene_depth(true, wgpu::CompareFunction::Greater)),
             samples,
@@ -1605,7 +1668,7 @@ fn create_pipelines(
             module: &paper_module,
             vertex_entry: "vs_ghost",
             fragment_entry: "fs_ghost",
-            buffer: Some(paper_buffer),
+            buffers: &paper_buffers,
             target: Some(scene_colour.format()),
             // Hidden by what lies in front, hiding nothing itself.
             depth: Some(scene_depth(false, wgpu::CompareFunction::GreaterEqual)),
@@ -1619,7 +1682,7 @@ fn create_pipelines(
             module: &lines_module,
             vertex_entry: "vs_main",
             fragment_entry: "fs_main",
-            buffer: Some(line_buffer),
+            buffers: std::slice::from_ref(&line_buffer),
             target: Some(scene_colour.format()),
             depth: Some(scene_depth(false, wgpu::CompareFunction::GreaterEqual)),
             samples,
@@ -1636,7 +1699,7 @@ fn create_pipelines(
                 SceneColour::Light => "fs_main",
                 SceneColour::Display => "fs_copy",
             },
-            buffer: None,
+            buffers: &[],
             target: Some(output_format),
             depth: None,
             samples: 1,
@@ -1652,7 +1715,7 @@ fn create_pipelines(
                 SceneColour::Light => "fs_encoded",
                 SceneColour::Display => "fs_copy_encoded",
             },
-            buffer: None,
+            buffers: &[],
             target: Some(SCENE_TEXTURE_FORMAT),
             depth: None,
             samples: 1,
@@ -1669,7 +1732,7 @@ struct PipelineSpec<'a> {
     vertex_entry: &'a str,
     /// Ignored for a depth-only pipeline.
     fragment_entry: &'a str,
-    buffer: Option<wgpu::VertexBufferLayout<'a>>,
+    buffers: &'a [wgpu::VertexBufferLayout<'a>],
     /// Colour format, or `None` for a depth-only pipeline.
     target: Option<wgpu::TextureFormat>,
     depth: Option<wgpu::DepthStencilState>,

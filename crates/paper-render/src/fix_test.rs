@@ -10,8 +10,8 @@ use crate::frame_time_test::{flat, packets, turning_fold};
 use crate::image_test::{centre_of, headless_gpu, keep, largest_difference, luminance, mean_colour, rgb};
 use crate::renderer::{Encoding, Output, Purpose};
 use crate::{
-    Camera, Colour, DrawnPile, Exaggeration, Gpu, ImageError, OverlayLine, PlacedPlane, Pose, RenderError, Renderer,
-    RgbaImage, Scene, Setting, ViewRect,
+    Camera, Colour, DrawnPile, Exaggeration, Gpu, ImageError, OverlayLine, PaperWork, PlacedPlane, Pose, RenderError,
+    Renderer, RgbaImage, Scene, Setting, ViewRect,
 };
 
 const SIZE: [u32; 2] = [480, 270];
@@ -86,7 +86,10 @@ fn a_packet_on_the_mat_stands_on_it_at_every_exaggeration() {
 
 /// A fold that turns costs the renderer no analysis of the layers, no mesh
 /// built anew and no buffer after its first frame, and the picture is the
-/// one a renderer draws that sees only the last frame.
+/// one a renderer draws that sees only the last frame. Each frame uploads
+/// at most an eighth of the mesh's bytes: the joints around the fold and the
+/// shading of the faces beside it (The Champ: 9 %; 30 % when every vertex of
+/// those faces was written whole).
 #[test]
 fn a_turning_fold_costs_no_analysis_and_no_buffer_after_its_first_frame() {
     let Some(gpu) = headless_gpu() else { return };
@@ -102,10 +105,18 @@ fn a_turning_fold_costs_no_analysis_and_no_buffer_after_its_first_frame() {
     draw(&mut renderer, &frames[0]);
     let first = renderer.paper_work();
     assert_eq!((first.analyses, first.meshes), (1, 1));
+    // The first frame wrote the whole mesh.
+    let mesh_bytes = first.vertex_bytes;
     let mut last = None;
+    let mut before = first;
     for frame in &frames[1..] {
         last = Some(draw(&mut renderer, frame));
-        assert_eq!(renderer.paper_work(), first, "a frame of the turning fold cost more than motions");
+        let work = renderer.paper_work();
+        let built = |work: PaperWork| (work.analyses, work.meshes, work.allocations);
+        assert_eq!(built(work), built(first), "a frame of the turning fold cost more than motions");
+        let uploaded = work.vertex_bytes - before.vertex_bytes;
+        assert!(uploaded * 8 <= mesh_bytes, "a frame uploads {uploaded} of the mesh's {mesh_bytes} bytes");
+        before = work;
     }
     let last = last.expect("several frames");
     keep(&last, "fix-test-turning-fold.png");
