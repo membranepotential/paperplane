@@ -6,7 +6,7 @@ Each crate and the `docs/` folder have their own `CLAUDE.md` with the rules that
 
 ## Read first
 
-- [docs/README.md](docs/README.md) is the hub of the documentation. It lists every design decision (D1 to D18) with a link to where it is explained.
+- [docs/README.md](docs/README.md) is the hub of the documentation. It lists every design decision (D1 and up) with a link to where it is explained.
 - [docs/ROADMAP.md](docs/ROADMAP.md) holds the milestones and the rules for parallel work (D16).
 - [docs/REQUESTS.md](docs/REQUESTS.md) lists every request and idea of the owner with its state. When the owner asks for something or has an idea, add a row there in the same turn, before you start work on it, and keep the row's state true. This is the main session's job; an agent that receives an owner request reports it instead.
 - [STATUS.md](STATUS.md) is the live dashboard: what runs now, what is done, what is next, open questions.
@@ -31,10 +31,19 @@ cargo build -p paper-app --target wasm32-unknown-unknown   # web build compiles
 Checks to run before reporting work as done:
 
 ```sh
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+tools/check --quick     # fmt, clippy (native and wasm), tests, docs lint
+tools/check             # the same, then tests on OpenGL, shader lint, cargo deny, web build, browser tests
 ```
+
+`tools/check` prints one line per check and exits with 1 if any failed. CI (`.github/workflows/ci.yml`) runs the same commands. The docs lint is `jumanji check`, the linter of the owner's Markdown reader; every change to Markdown must pass it.
+
+Several builds at the same time share the machine through three small tools:
+
+| Tool | Job |
+|---|---|
+| `tools/build-slots` | Holds one pool of build slots (a GNU make jobserver) for all cargo builds, so that five builds together run about as many compilers as one |
+| `. tools/agent-env <1 to 8 \| main>` | Sets a checkout's build folder (`target/slot-N`), its ports for the browser tests, the pool, sccache, and private folders for saved planes and session logs. Source it at the start of every shell command that builds |
+| `tools/check` | The checks above |
 
 ## Architecture (enforced boundaries)
 
@@ -74,6 +83,7 @@ These files are the contract between crates. Change them only in the main sessio
 - **Tolerances.** Geometry comparisons use `paper_geom::LENGTH_EPS` and `AREA_EPS`. A different tolerance is a named constant with a comment that says why.
 - **Errors.** One error enum per operation, with the data the interface needs to explain the problem. No panics for player mistakes or bad files.
 - **Purity.** The core crates hold pure functions and plain data. No global state, no randomness without a seed.
+- **Repeatable, not at any price.** The same build on the same machine gives the same result for what a recorded session replays. That exact replay is a convenience: the session log's events must be good enough to reason one's way to a reproduction. A clearly faster algorithm may give up bit-for-bit repetition; say so in its decision record.
 - **Derive, do not store.** If a value follows from others, compute it. Do not keep a second copy that can go stale.
 - **Dependencies.** A crate adds a dependency it alone needs to its own `Cargo.toml`. Shared ones live in the workspace `Cargo.toml`. wgpu 30, winit 0.30 and egui 0.38 belong together; do not raise one alone.
 - **`unsafe`** is forbidden by a workspace lint.
@@ -112,6 +122,9 @@ The rules are decision [D16](docs/ROADMAP.md#d16-contracts-first-and-one-owner-p
 - Each agent owns a set of paths, works in its own worktree and branch, and commits there. It does not merge.
 - An agent that needs a frozen file changed stops and reports.
 - The main session runs the acceptance commands itself, has the diff reviewed, then merges.
+- The main session merges in a separate worktree and moves `main` forward only when `tools/check` passes there. `main` never shows a half-finished merge.
+
+The procedure for the main session, with the limits of the machine (memory, disk, build slots), what a brief contains and how to verify a report, is the project skill `agent-round` (`.claude/skills/agent-round/SKILL.md`). Read it before you start an agent. Reports of earlier rounds and reviews are in `.claude/reports/` (not in git).
 
 ## Committing
 

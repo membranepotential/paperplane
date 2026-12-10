@@ -1,0 +1,56 @@
+# Source this file at the start of every shell command that builds or tests:
+#
+#   . tools/agent-env 2 && cargo test -p paper-app     # an agent in build slot 2
+#   . tools/agent-env main && tools/check              # the main checkout
+#
+# It works in bash and zsh, from the main checkout and from any worktree.
+#
+# A build slot is one of eight fixed build folders, target/slot-1 to
+# target/slot-8 in the main checkout. Each agent that runs at the same time
+# gets its own slot. The folder paths are fixed, not named after the agent,
+# because sccache only finds a dependency in its cache when the build folder
+# has the same path as last time.
+#
+# What it sets:
+#   CARGO_TARGET_DIR   the slot's build folder (not for "main": target/)
+#   APP_PORT           the port of the web build in the browser tests
+#   PROBE_PORT         the port of the browser tests' static pages
+#   MAKEFLAGS          the shared pool of build slots, if tools/build-slots runs
+#   RUSTC_WRAPPER      sccache, if it is installed
+#   XDG_STATE_HOME,    folders inside the slot (not for "main"), so that a run
+#   XDG_DATA_HOME      of the program never touches the owner's saved planes
+#                      and session logs
+
+_slot="${1:-}"
+case "$_slot" in
+  main) _slot=0 ;;
+  [1-8]) ;;
+  *) echo "usage: . tools/agent-env <1 to 8 | main>" >&2; unset _slot; return 2 ;;
+esac
+
+_main="$(git rev-parse --path-format=absolute --git-common-dir)" || { unset _slot _main; return 2; }
+_main="$(dirname "$_main")"
+
+if [ "$_slot" -eq 0 ]; then
+  unset CARGO_TARGET_DIR
+else
+  export CARGO_TARGET_DIR="$_main/target/slot-$_slot"
+  export XDG_STATE_HOME="$CARGO_TARGET_DIR/home/state"
+  export XDG_DATA_HOME="$CARGO_TARGET_DIR/home/data"
+fi
+export APP_PORT=$((4174 + 10 * _slot))
+export PROBE_PORT=$((4173 + 10 * _slot))
+
+# The pool counts only while its holder lives; a pipe without a holder would
+# leave every build with one slot.
+if [ -p "$_main/target/build-slots.fifo" ] && kill -0 "$(cat "$_main/target/build-slots.pid" 2>/dev/null)" 2>/dev/null; then
+  export MAKEFLAGS="--jobserver-auth=fifo:$_main/target/build-slots.fifo"
+else
+  unset MAKEFLAGS
+fi
+
+if command -v sccache >/dev/null 2>&1; then
+  export RUSTC_WRAPPER=sccache
+fi
+
+unset _slot _main

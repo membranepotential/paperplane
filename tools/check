@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# The checks a change must pass before it is merged or reported as done.
+#
+#   tools/check                 every check
+#   tools/check --quick         the fast ones: fmt, clippy, clippy-wasm, tests, docs
+#   tools/check fmt tests       only the named checks
+#
+# It checks the checkout it is run in (the main one or a worktree), runs every
+# check even after one failed, prints one line per check and exits with 1 if
+# any failed. The full output of each check is in <build folder>/check-logs/.
+#
+# In a worktree, source the build slot first, so that the build folder and the
+# browser tests' ports are the slot's own:
+#
+#   . tools/agent-env 2 && tools/check
+#
+# CI (.github/workflows/ci.yml) runs the same commands; keep the two in step.
+
+set -u
+cd "$(git rev-parse --show-toplevel)" || exit 2
+
+QUICK=(fmt clippy clippy-wasm tests docs)
+ALL=("${QUICK[@]}" tests-opengl shaders deny web-build browser)
+
+browser_tests() {
+  cd web-tests && pnpm exec playwright test \
+    --project=chromium-webgpu --project=chromium-webgl2 --project=phone --project=chromium-software
+}
+
+# Prints the command of a check, one word per line, or nothing if the check is
+# unknown. A check whose tool is missing prints "skip" and the reason.
+command_of() {
+  case "$1" in
+    fmt) printf '%s\n' cargo fmt --all --check ;;
+    clippy) printf '%s\n' cargo clippy --workspace --all-targets -- -D warnings ;;
+    clippy-wasm) printf '%s\n' cargo clippy -p paper-app --target wasm32-unknown-unknown -- -D warnings ;;
+    tests) printf '%s\n' cargo test --workspace --no-fail-fast ;;
+    tests-opengl) printf '%s\n' env WGPU_BACKEND=gl cargo test -p paper-app -p paper-render --no-fail-fast ;;
+    docs)
+      if command -v jumanji >/dev/null; then
+        printf '%s\n' jumanji check docs README.md crates/*/README.md STATUS.md
+      else
+        printf '%s\n' skip "jumanji is not installed"
+      fi ;;
+    shaders) printf '%s\n' tools/lint-shaders ;;
+    deny) printf '%s\n' cargo deny check ;;
+    web-build) printf '%s\n' trunk build --release ;;
+    browser) printf '%s\n' browser_tests ;;
+  esac
+}
+
+# "1197 passed, 0 failed, 62 ignored" from the "test result:" lines of a log.
+test_counts() {
+  awk '/^test result:/ { passed += $4; failed += $6; ignored += $8; seen = 1 }
+       END { if (seen) printf "  %d passed, %d failed, %d ignored", passed, failed, ignored }' "$1"
+}
+
+checks=()
+for argument in "$@"; do
+  case "$argument" in
+    --quick) checks+=("${QUICK[@]}") ;;
+    -h | --help) sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    *)
+      if [ -z "$(command_of "$argument")" ]; then
+        echo "tools/check: no check named \"$argument\". The checks are: ${ALL[*]}" >&2
+        exit 2
+      fi
+      checks+=("$argument") ;;
+  esac
+done
+[ ${#checks[@]} -eq 0 ] && checks=("${ALL[@]}")
+
+logs="${CARGO_TARGET_DIR:-target}/check-logs"
+mkdir -p "$logs"
+failed=()
+
+for check in "${checks[@]}"; do
+  mapfile -t command < <(command_of "$check")
+  if [ "${command[0]}" = skip ]; then
+    printf 'skipped %-13s %s\n' "$check" "${command[1]}"
+    continue
+  fi
+  log="$logs/$check.log"
+  start=$SECONDS
+  if ("${command[@]}") >"$log" 2>&1; then
+    printf 'ok      %-13s %4d s%s\n' "$check" $((SECONDS - start)) "$(test_counts "$log")"
+  else
+    printf 'FAILED  %-13s %4d s%s  see %s\n' "$check" $((SECONDS - start)) "$(test_counts "$log")" "$log"
+    failed+=("$check")
+  fi
+done
+
+if [ ${#failed[@]} -eq 0 ]; then
+  echo "all checks passed"
+else
+  echo "${#failed[@]} failed: ${failed[*]}"
+  exit 1
+fi

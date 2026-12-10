@@ -34,6 +34,7 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - 2026-12-10: Refactoring pass of `paper-fold` merged (RF-fold): `split.rs`, `packet.rs` and `shape.rs` split into modules with one job each, duplicates merged, behaviour byte-identical, shaping The Champ 22 % cheaper.
 - 2026-12-10: Merged: refactoring of `paper-flight` (RF-flight: `sim.rs` and `lattice.rs` split, a flight step allocates nothing, results bit for bit); one fold-up rule for stiff and bending throws (W5, D68); the session journal's fix round (J3, from R10: rows as the player sees them, every notice, the build's commit, an `ended` event, a diverged replay refused). `jumanji check` on the docs is part of every merge's checks (requests 56 to 58).
 - RF-small merged (63562d3): `paper-geom` and `paper-cli` refactored; `paper-cli` is split into `args`, `request`, `flight`, `words`, `files`, `error`.
+- Build setup codified (requests 63, 64): `tools/build-slots`, `tools/agent-env`, `tools/check`, the skill `agent-round`; dependencies without debug information; sccache on.
 
 ## Next
 

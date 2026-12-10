@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Hold one pool of build slots for every cargo build in this checkout.
+
+Several agents build at the same time, each in its own worktree. Without a
+shared limit each cargo starts one compiler per core, and five builds run
+sixty compilers on twelve cores and run the machine out of memory.
+
+Cargo takes its slots from a GNU make jobserver when MAKEFLAGS names one. This
+script is that jobserver: a named pipe with one byte per slot. `tools/agent-env`
+points cargo at it. All builds together then run about as many compilers as the
+pool has slots, and a build that is alone uses all of them.
+
+A compiler that is killed takes its slot with it. Whenever no build runs, the
+pool is topped up.
+
+Usage:
+  tools/build-slots            a pool with one slot per core, until stopped
+  tools/build-slots --slots 8  a smaller pool
+  tools/build-slots --status   say whether a pool is up, and exit
+
+The pipe is target/build-slots.fifo in the main checkout, the process id is in
+target/build-slots.pid. Stop the pool with Ctrl-C or SIGTERM; both remove the
+two files, and builds go back to their own limits.
+"""
+
+import argparse
+import array
+import fcntl
+import os
+import signal
+import subprocess
+import sys
+import termios
+import time
+from pathlib import Path
+
+TOP_UP_EVERY_SECONDS = 30
+
+
+def main_checkout() -> Path:
+    """The main checkout, also when this runs inside a worktree."""
+    git_dir = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        check=True,
+        capture_output=True,
+        text=True,
+        cwd=Path(__file__).resolve().parent,
+    ).stdout.strip()
+    return Path(git_dir).parent
+
+
+def holder(pid_file: Path) -> int | None:
+    """The process id of a running pool, if there is one."""
+    try:
+        pid = int(pid_file.read_text())
+        os.kill(pid, 0)
+    except (OSError, ValueError):
+        return None
+    return pid
+
+
+def waiting(pipe: int) -> int:
+    """How many slots lie unused in the pipe."""
+    count = array.array("i", [0])
+    fcntl.ioctl(pipe, termios.FIONREAD, count)
+    return count[0]
+
+
+def a_build_runs() -> bool:
+    return subprocess.run(["pgrep", "-x", "cargo|rustc"], capture_output=True).returncode == 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--slots", type=int, default=os.cpu_count() or 4, help="slots in the pool (default: one per core)")
+    parser.add_argument("--status", action="store_true", help="say whether a pool is up, and exit")
+    arguments = parser.parse_args()
+    if arguments.slots < 1:
+        parser.error("--slots must be at least 1")
+
+    target = main_checkout() / "target"
+    fifo, pid_file = target / "build-slots.fifo", target / "build-slots.pid"
+
+    running = holder(pid_file)
+    if arguments.status:
+        print(f"pool is up (process {running}, {fifo})" if running else "no pool")
+        return 0 if running else 1
+    if running:
+        print(f"a pool is already up (process {running})", file=sys.stderr)
+        return 1
+
+    target.mkdir(exist_ok=True)
+    fifo.unlink(missing_ok=True)
+    os.mkfifo(fifo, 0o600)
+    pipe = os.open(fifo, os.O_RDWR)
+    pid_file.write_text(f"{os.getpid()}\n")
+
+    def stop(*_: object) -> None:
+        fifo.unlink(missing_ok=True)
+        pid_file.unlink(missing_ok=True)
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+
+    os.write(pipe, b"+" * arguments.slots)
+    print(f"pool of {arguments.slots} build slots at {fifo}", flush=True)
+    while True:
+        time.sleep(TOP_UP_EVERY_SECONDS)
+        if not a_build_runs() and (lost := arguments.slots - waiting(pipe)) > 0:
+            os.write(pipe, b"+" * lost)
+            print(f"topped up {lost} lost slots", flush=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

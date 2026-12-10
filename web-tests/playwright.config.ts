@@ -3,10 +3,24 @@ import { fileURLToPath } from "node:url";
 
 import { defineConfig, devices } from "@playwright/test";
 
+/**
+ * A port from the environment. Every checkout that runs these tests at the same
+ * time needs its own two ports; `tools/agent-env` sets them per build slot.
+ */
+function port(variable: string, fallback: number): number {
+  const text = process.env[variable];
+  if (text === undefined || text === "") return fallback;
+  const value = Number(text);
+  if (!Number.isInteger(value) || value < 1024 || value > 65535) {
+    throw new Error(`${variable} must be a port from 1024 to 65535, got "${text}"`);
+  }
+  return value;
+}
+
 /** Port of the static server that serves `static/`. */
-const PORT = 4173;
+const PORT = port("PROBE_PORT", 4173);
 /** Port of the static server that serves the web build in `../dist` (`trunk build --release`). */
-export const APP_PORT = 4174;
+export const APP_PORT = port("APP_PORT", 4174);
 /**
  * Whether the web build exists. Its server starts only then, so the tests that
  * need no app (the WebGPU probe, the shader check) run without a web build.
