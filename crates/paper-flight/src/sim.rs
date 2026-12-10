@@ -552,7 +552,10 @@ impl CheckedFlight {
 /// A recorded flight.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Trajectory {
-    /// Seconds between two samples.
+    /// Seconds between two samples. A caller that keeps only every nth
+    /// state and the last one may end with one sample off this grid: with
+    /// an [`Ending`] its time is the ending's; without one it is known only
+    /// to within one interval.
     pub sample_interval: f64,
     /// The state at release and after every step.
     pub samples: Vec<RigidState>,

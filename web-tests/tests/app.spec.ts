@@ -187,11 +187,16 @@ test("safe-area insets move the controls clear, once", async ({ page }, testInfo
   expect(problems).toEqual([]);
 });
 
-/** Opens the Fold step in a window of its own with `ratio` device pixels per CSS pixel and drags on the view. */
+/**
+ * Opens the Shape step in a window of its own with `ratio` device pixels per
+ * CSS pixel and drags on the view. Not the Fold step: there a drag that
+ * starts on the paper draws a fold line.
+ */
 async function eyeAfterDrag(browser: Browser, testInfo: TestInfo, ratio: number) {
   const context = await browser.newContext({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: ratio });
   const page = await context.newPage();
   const problems = await openDart(page, testInfo);
+  await press(page, "step-shape", testInfo);
   const app = await state(page);
   const view = app.controls.view;
   const [x, y] = [view.x + view.width / 2, view.y + view.height / 2];
@@ -221,7 +226,7 @@ async function eyeAfterDrag(browser: Browser, testInfo: TestInfo, ratio: number)
  */
 test("a drag turns the camera alike at one and two device pixels per CSS pixel", async ({ browser }, testInfo) => {
   test.skip(testInfo.project.name === "phone", "the phone profile has one fixed pixel ratio and no mouse");
-  // Two windows, each opened and driven to the Fold step.
+  // Two windows, each opened and driven to the Shape step.
   test.slow();
   const one = await eyeAfterDrag(browser, testInfo, 1);
   const two = await eyeAfterDrag(browser, testInfo, 2);

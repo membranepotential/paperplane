@@ -481,7 +481,9 @@ proptest! {
 
     /// The game keeps one state in ten and the last one. The report must
     /// not depend on that: not its class, not its tip, and its events only
-    /// in the last digits of their times.
+    /// in the last digits of their times. One exception: a flight that was
+    /// cut off has no ending that states its last moment, so the time of
+    /// its last kept state is known only to within one interval.
     #[test]
     fn the_report_does_not_change_with_the_sampling(
         attack in -400.0..400.0f64,
@@ -500,13 +502,15 @@ proptest! {
         let handling = glider();
         let fine = report(&flown, &handling);
         for step in [2, 10] {
-            let coarse = report(&thinned(&flown, step), &handling);
+            let thin = thinned(&flown, step);
+            let coarse = report(&thin, &handling);
+            let tolerance = if flown.ending.is_some() { 1e-9 } else { thin.sample_interval };
             prop_assert_eq!(fine.class, coarse.class, "every {}th sample", step);
             prop_assert_eq!(fine.tip, coarse.tip);
             prop_assert_eq!(fine.events.len(), coarse.events.len());
             for (a, b) in fine.events.iter().zip(&coarse.events) {
                 prop_assert_eq!(std::mem::discriminant(a), std::mem::discriminant(b));
-                prop_assert!(close(a.time(), b.time(), 1e-9), "{:?} {:?}", a, b);
+                prop_assert!(close(a.time(), b.time(), tolerance), "{:?} {:?}", a, b);
             }
         }
     }
