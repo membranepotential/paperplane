@@ -9,6 +9,9 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 ## Now
 
 - G3: Renderer fixes from its review — `crates/paper-render/` — Fable agent in a worktree — a folded packet drawn under the cutting mat in the Fold step, a panic on any GPU error after start, tests that miss 17 of 30 deliberate shading faults, a line behind the camera not drawn, 3 GB kept after large pictures, depth fighting at the far wall on OpenGL, mesh rebuilt every frame while a fold turns (The Champ: 17 ms), the grainy floor shadow — next: verify by pictures on both backends and by the fault runs, merge.
+- Review of the fold engine — read-only reviewer — `crates/paper-fold/src/` since `029496b` (A3, mirrored folds D19, the fold screen's additions, one height per facet) — running — next: a fix round from its findings.
+- Review of the flight model — read-only reviewer — `crates/paper-flight/`, `crates/paper-cli/` since `2cba3c4` (report F, B4, D23 to D30) — running — next: a fix round.
+- Review of the throw screen — read-only reviewer — `crates/paper-app/src/throw_stage/` since `0b502f7` (E2, E3) — running — next: a fix round.
 
 ## Done
 
@@ -46,7 +49,7 @@ Order set by the owner on 2026-12-09: depth before features. Every merged part g
 
 ## Open questions
 
-- Browser tests in Firefox under GPU load: 4 of 33 runs failed, 3 because the GPU refused a device ("Not enough memory left") and 1 because the browser gave no animation frames; none because the program kept drawing. Both now fail at once with that sentence. The GTX 1650 has 4 GB: run browser tests while no other agent renders.
+- Browser tests in Firefox: `requestDevice` fails with "Not enough memory left" while a native test program of another agent is on the graphics card (bare probe page, 2026-12-10: 4 of 13 runs fail then, 0 of 11 with the card free). Not a fault of the program. Run the Firefox profile only while no agent runs render tests; a full clean run on the current tree is still owed.
 - Hosting of the web build: decided later.
 - Story mode (idea): guided folding of record planes with their history, then own designs. Sketched as M5 in `docs/ROADMAP.md`; not planned yet.
 - A release on Steam if the result is good: kept open by the rules in `docs/architecture/README.md` (portable native code, store services at the edge, clean licences). Named plane designs by other people need a legal check before a commercial release. The Steamworks paperwork (agreement, 100 USD fee, bank, tax, identity) takes 15 to 30 days plus waiting periods of 3 and 2 weeks; the owner can start it early. Whether a free web version may exist next to a paid Steam version is a question for Steamworks support.
