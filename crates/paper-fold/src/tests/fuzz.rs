@@ -18,11 +18,12 @@ use proptest::test_runner::{Config, RngAlgorithm, TestCaseError, TestRng, TestRu
 
 use super::{flat_foldability_violation, torn_crease};
 use crate::Facet;
+use crate::motion::Motion;
 use crate::split::{Bounds, shared_edge};
 use crate::{
     Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LandmarkKind, LineSpec, MirrorLine, NoPartner, Orientation,
-    Packet, PairError, Panel, Paper, PaperPoint, PlaneGeometry, Preset, Shape, ShapeError, SheetSize, Step, Up, flaps,
-    fold, fold_pair, fold_step, parse_program, shape, symmetry,
+    Packet, PairError, Panel, Paper, PaperPoint, PlaneGeometry, Preset, ReverseWay, Shape, ShapeError, SheetSize, Step,
+    Up, flaps, fold, fold_pair, fold_step, parse_program, shape, symmetry,
 };
 
 /// A fold line, drawn before the packet is known. The numbers pick among the
@@ -146,27 +147,43 @@ fn direction_draw() -> impl Strategy<Value = Direction> {
     prop_oneof![Just(Direction::Valley), Just(Direction::Mountain)]
 }
 
+/// How a drawn step moves its paper: `None` for a crease. Mostly a fold,
+/// sometimes a tuck or a reverse fold (D43, D44).
+fn motion_draw() -> impl Strategy<Value = Option<Motion>> {
+    let way = prop_oneof![Just(ReverseWay::Inside), Just(ReverseWay::Outside)];
+    prop_oneof![
+        1 => Just(None),
+        6 => direction_draw().prop_map(|direction| Some(Motion::Fold(direction))),
+        2 => direction_draw().prop_map(|direction| Some(Motion::Tuck(direction))),
+        2 => way.prop_map(|way| Some(Motion::Reverse(way))),
+    ]
+}
+
 #[derive(Debug, Clone)]
 struct StepDraw {
     line: LineDraw,
-    crease: bool,
-    direction: Direction,
+    /// `None` for a crease.
+    motion: Option<Motion>,
     flaps: FlapDraw,
 }
 
+fn step_draw_with(line: impl Strategy<Value = LineDraw>) -> impl Strategy<Value = StepDraw> {
+    (line, motion_draw(), flap_draw()).prop_map(|(line, motion, flaps)| StepDraw { line, motion, flaps })
+}
+
 fn step_draw() -> impl Strategy<Value = StepDraw> {
-    (line_draw(), prop::bool::weighted(0.1), direction_draw(), flap_draw())
-        .prop_map(|(line, crease, direction, flaps)| StepDraw { line, crease, direction, flaps })
+    step_draw_with(line_draw())
 }
 
 impl StepDraw {
     fn step(&self, packet: &Packet) -> Step {
         let line = self.line.line(packet);
-        if self.crease {
-            Step::Crease(line)
-        } else {
-            let flaps = self.flaps.choice(packet, &line);
-            Step::Fold { line, direction: self.direction, flaps }
+        match self.motion {
+            None => Step::Crease(line),
+            Some(motion) => {
+                let flaps = self.flaps.choice(packet, &line);
+                motion.step(line, flaps)
+            }
         }
     }
 }
@@ -784,8 +801,8 @@ fn check_program(draw: &ProgramDraw, tally: &mut Tally) -> Result<(), String> {
         let step = step_draw.step(&packet);
         match fold_step(&packet, &step) {
             Ok(next) => {
-                if let Step::Fold { line, .. } = &step {
-                    check_fold_line(&packet, &next, line).map_err(|why| {
+                if step.is_fold() {
+                    check_fold_line(&packet, &next, step.line()).map_err(|why| {
                         let program = FoldProgram {
                             paper: draw.paper,
                             steps: steps.iter().chain([&step]).cloned().collect(),
@@ -802,6 +819,7 @@ fn check_program(draw: &ProgramDraw, tally: &mut Tally) -> Result<(), String> {
                 packet = next;
                 steps.push(step.clone());
                 *tally.entry("step folded".to_string()).or_default() += 1;
+                *tally.entry(format!("step folded: {}", variant(&step))).or_default() += 1;
             }
             Err(error) => {
                 *tally.entry(format!("step refused: {}", variant(&error))).or_default() += 1;
@@ -865,9 +883,7 @@ fn pairs_draw() -> impl Strategy<Value = PairsDraw> {
     let any =
         (any::<bool>(), pick(), pick()).prop_map(|(point_onto, a, b)| LineDraw::AnyLandmarks { point_onto, a, b });
     let line = prop_oneof![1 => line_draw(), 1 => any];
-    let step = (line, prop::bool::weighted(0.1), direction_draw(), flap_draw())
-        .prop_map(|(line, crease, direction, flaps)| StepDraw { line, crease, direction, flaps });
-    (prop::bool::weighted(0.3), prop::collection::vec(step, 1..=10))
+    (prop::bool::weighted(0.3), prop::collection::vec(step_draw_with(line), 1..=10))
         .prop_map(|(diagonal, steps)| PairsDraw { diagonal, steps })
 }
 
@@ -991,7 +1007,7 @@ fn check_heights(draw: &ProgramDraw, tally: &mut Tally) -> Result<(), String> {
     for (step_draw, shape_draw) in &draw.rounds {
         let step = step_draw.step(&packet);
         let Ok(next) = fold_step(&packet, &step) else { continue };
-        if matches!(step, Step::Fold { .. }) {
+        if step.is_fold() {
             folds.push(packet.step_count());
         }
         packet = next;
@@ -1057,7 +1073,7 @@ fn a_bend_leaves_one_height_per_facet() {
             let program = preset.program();
             let packet = fold(&program).unwrap_or_else(|error| panic!("{}: {error}", preset.id()));
             assert!(check_one_height(&packet, &program.shape).is_ok_and(|built| built > 0), "{}", preset.id());
-            let folds = (0..program.steps.len()).filter(|&at| matches!(program.steps[at], Step::Fold { .. }));
+            let folds = (0..program.steps.len()).filter(|&at| program.steps[at].is_fold());
             (packet, folds.collect())
         })
         .collect();

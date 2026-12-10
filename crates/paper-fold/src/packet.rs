@@ -109,7 +109,8 @@ pub enum FoldError {
     /// A tuck or reverse fold would put paper through paper (D43): the
     /// paper of facet `by` would lie between the two layers of a fold and
     /// run across its crease, or two folds would pass through each other.
-    /// `at` is a stretch of that crease.
+    /// `at` is a stretch of that crease. If the two halves of a reverse fold
+    /// would have to lie on both sides of facet `by`, `at` is a point of it.
     #[error("facet {by} would pass through a fold")]
     PassesThrough { by: usize, at: Location },
     /// The paper of a reverse fold is no flap folded onto itself along one
@@ -616,7 +617,12 @@ pub(crate) fn move_parts(packet: &Packet, parts: Vec<Part>, line: &Line2, motion
         FoldError::NoSpine { at: Location { facet: parts[piece].origin, on_sheet } }
     })?;
     let moving: Vec<bool> = parts.iter().map(|part| part.moving).collect();
-    let plan = Plan::new(&outlines, &moving, halves);
+    let plan = Plan::new(&outlines, &moving, halves).map_err(|between| {
+        // The halves of a reverse fold would have to lie on both sides of
+        // this layer: one of them would pass through it.
+        let on_sheet = Mark::Point(parts[between].facet.outline.centroid());
+        FoldError::PassesThrough { by: parts[between].origin, at: Location { facet: parts[between].origin, on_sheet } }
+    })?;
     for (at, half) in plan.halves().iter().enumerate() {
         check_blocked(&parts, &outlines, line, half.direction, &half.members, |staying| plan.passes(at, staying))?;
     }

@@ -254,12 +254,23 @@ pub(crate) struct Plan {
 
 impl Plan {
     /// `outlines` are the pieces on the packet before the step, bottom to
-    /// top; `moving` says which of them move.
-    pub fn new(outlines: &[ConvexPolygon], moving: &[bool], halves: Vec<Half>) -> Plan {
+    /// top; `moving` says which of them move. `halves` come the lower one
+    /// first.
+    ///
+    /// The upper half lies on the lower one, so whatever stays above the
+    /// upper half must stay above the lower half too. If a staying piece
+    /// would lie above the upper half and below the lower one, the halves
+    /// cannot both land where they must: the error is that piece.
+    pub fn new(outlines: &[ConvexPolygon], moving: &[bool], halves: Vec<Half>) -> Result<Plan, usize> {
         let against = |half: &Half| matches!(half.landing, Landing::Against { .. });
         let piles = halves.iter().any(against).then(|| Piles::of(outlines, moving));
-        let above = halves.iter().map(|half| lies_above(half, moving, piles.as_ref())).collect();
-        Plan { halves, above }
+        let above: Vec<Vec<bool>> = halves.iter().map(|half| lies_above(half, moving, piles.as_ref())).collect();
+        if let [lower, upper] = above.as_slice()
+            && let Some(between) = (0..moving.len()).find(|&piece| upper[piece] && !lower[piece])
+        {
+            return Err(between);
+        }
+        Ok(Plan { halves, above })
     }
 
     pub fn halves(&self) -> &[Half] {
