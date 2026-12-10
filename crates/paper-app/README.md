@@ -122,13 +122,13 @@ What D18 asks for, and the part of the contract that carries it:
 | Magnifier on touch | `widgets::magnifier(ui, name, focus, frame.view.rect)` gives a `Lens`; draw the surroundings of the point into it with `Lens::line`, `mark` and `ghost`, in window coordinates from `frame.view.to_screen`. |
 | Which flaps move | `widgets::choice_list` at the pointer; `choice_list_with` ticks the choice in force. |
 | Valley, mountain or crease | `widgets::segmented`: a choice among a few options as one control of joined cells. |
-| Undo, redo, discarding later steps | `frame.areas.top_bar` with `widgets::icon_button`; `widgets::confirm_dialog`. |
+| Undo, redo, discarding later steps | `frame.areas.top_bar` with `widgets::icon_button`; `widgets::confirm_dialog`, which owns Enter (confirm) and Escape (cancel): call it before the screen reads the keyboard, and the screen does not see the two keys. |
 | Plane in flight | `scene.paper` with the pose of the moment. |
 | Chase and side cameras | `CameraRequest::Orbit` around the plane's position, or `CameraRequest::Set`. |
 | Trail, throw arc, force arrows | `scene.lines`: `polyline` and `arrow`. |
 | Live values | `widgets::live_readout`, `widgets::gauge`, and `widgets::scale_gauge` for a value on a scale with a good range and named marks. |
 | A number the player sets | `widgets::labelled_slider`, or `widgets::number_slider` when the player must also be able to type the exact number. |
-| Replay | `widgets::time_slider` in the tool row. |
+| Replay | `widgets::time_slider` in the tool row. Its answer holds the slider's rectangle (`TimeSlider::slider`), and `widgets::slider_handle_inset` says how far the handle's centre stays from its ends, for marks drawn on the slider. |
 | Result of a flight | `widgets::overlay` with `widgets::result_card` and buttons. |
 | Balance drawing, flight record | `widgets::graph_paper` gives a `Canvas`; draw with the pens, `widgets::paint_mark` and `Canvas::label`. |
 | Plane gallery | `widgets::plane_card` or `plane_card_with` and `widgets::picture`, with `frame.pictures`. |

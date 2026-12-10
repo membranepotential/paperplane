@@ -691,12 +691,26 @@ pub fn gauge(ui: &mut Ui, label: &str, value: f64, range: RangeInclusive<f64>, u
 }
 
 /// What the player did with a [`time_slider`] in this frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TimeSlider {
     /// Play or pause was pressed: the screen flips its `playing`.
     pub toggled: bool,
     /// The player moved the slider; `time` holds the new moment.
     pub scrubbed: bool,
+    /// Where the slider is, for a screen that draws marks on it. The
+    /// handle's centre runs from one end to the other less
+    /// [`slider_handle_inset`] at each.
+    pub slider: Rect,
+}
+
+/// How far the centre of a slider's handle stays from the ends of the
+/// slider's rectangle: half the handle's width.
+pub fn slider_handle_inset(ui: &Ui, slider: Rect) -> f32 {
+    let aspect = match ui.style().visuals.handle_shape {
+        egui::style::HandleShape::Circle => 1.0,
+        egui::style::HandleShape::Rect { aspect_ratio } => aspect_ratio,
+    };
+    slider.height() / 2.5 * aspect
 }
 
 /// The replay bar (D18 "Replay"): play or pause, a slider over the time of a
@@ -735,7 +749,7 @@ pub fn time_slider(
             theme::live_number(),
             theme::INK,
         );
-        TimeSlider { toggled, scrubbed: response.changed() }
+        TimeSlider { toggled, scrubbed: response.changed(), slider: response.rect }
     })
 }
 
@@ -1200,6 +1214,8 @@ pub enum Icon {
     Redo,
     Play,
     Pause,
+    /// Two strokes that cross: "close this".
+    Close,
 }
 
 /// A button that opens something: a label if given, and an icon. The name
@@ -1447,7 +1463,10 @@ pub enum Answer {
 /// A question the player must answer before going on, such as whether to
 /// discard the later steps (D18 "Undo"). Everything behind it is dimmed and
 /// takes no input. Call it every frame while the question is open; it
-/// returns the answer in the frame it is given. Escape and a click beside
+/// returns the answer in the frame it is given, and call it before the
+/// screen reads the keyboard: Enter confirms, and the dialog takes Enter
+/// and Escape out of the frame's input, so that the screen behind it does
+/// not act on them too. Escape and a click beside
 /// the dialog cancel. Test names: `<name>-confirm` and `<name>-cancel`.
 pub fn confirm_dialog(ui: &mut Ui, name: &'static str, question: &str, confirm: &str, cancel: &str) -> Option<Answer> {
     let metrics = metrics(ui);
@@ -1473,7 +1492,17 @@ pub fn confirm_dialog(ui: &mut Ui, name: &'static str, question: &str, confirm: 
         .inner
     });
     registry::record_surface(ui.ctx(), shown.response.rect);
-    shown.inner.or_else(|| shown.should_close().then_some(Answer::Cancel))
+    // The question owns Enter and Escape: Enter confirms, Escape cancels,
+    // and whatever reads the keys after this call in the frame does not
+    // see them. A button that has the focus has taken its Enter already.
+    let (enter, escape) = ui.input_mut(|input| {
+        let none = egui::Modifiers::NONE;
+        (input.consume_key(none, egui::Key::Enter), input.consume_key(none, egui::Key::Escape))
+    });
+    shown
+        .inner
+        .or_else(|| (shown.should_close() || escape).then_some(Answer::Cancel))
+        .or_else(|| enter.then_some(Answer::Confirm))
 }
 
 /// A plane in the gallery: its picture, its name, and its kind and one line
@@ -1827,6 +1856,12 @@ fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, colour: Color32) {
                 let middle = Pos2::new(centre.x + side * rect.width() * 0.2, centre.y);
                 painter.rect_filled(Rect::from_center_size(middle, bar), CornerRadius::ZERO, colour);
             }
+        }
+        Icon::Close => {
+            let arm = Vec2::splat(rect.height().min(rect.width()) * 0.32);
+            painter.line_segment([centre - arm, centre + arm], stroke);
+            let other = Vec2::new(arm.x, -arm.y);
+            painter.line_segment([centre - other, centre + other], stroke);
         }
     }
 }

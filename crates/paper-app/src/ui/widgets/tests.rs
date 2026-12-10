@@ -612,6 +612,69 @@ fn a_confirm_dialog_answers_once() {
     assert!(dialog.contains_rect(confirm) && dialog.contains(bench.text("Discard the later steps?").pos));
 }
 
+/// Escape closed the question and also reached the screen behind it, and
+/// Enter did nothing. The question owns both keys.
+#[test]
+fn a_confirm_dialog_owns_enter_and_escape() {
+    let press = |key: egui::Key| {
+        let mut bench = Bench::new(false);
+        let answers = std::cell::RefCell::new(Vec::new());
+        let seen_behind = Cell::new(false);
+        let mut build = |ui: &mut Ui| {
+            answers.borrow_mut().extend(confirm_dialog(ui, "discard", "Discard the later steps?", "Discard", "Keep"));
+            // The screen reads its keys after the dialog.
+            if ui.input(|input| input.key_pressed(key)) {
+                seen_behind.set(true);
+            }
+        };
+        bench.show(&mut build);
+        for pressed in [true, false] {
+            bench.events.push(Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            });
+            bench.frame(&mut build);
+        }
+        (answers.into_inner(), seen_behind.get())
+    };
+    assert_eq!(press(egui::Key::Enter), (vec![Answer::Confirm], false), "Enter confirms and goes no further");
+    assert_eq!(press(egui::Key::Escape), (vec![Answer::Cancel], false), "Escape cancels and goes no further");
+}
+
+#[test]
+fn the_time_slider_says_where_its_slider_is_and_a_close_icon_is_two_strokes() {
+    let mut bench = Bench::new(false);
+    let rect = Rect::from_min_size(Bench::area().min, Vec2::new(360.0, 32.0));
+    let found = Cell::new(Rect::NOTHING);
+    bench.show(|ui| {
+        let mut time = 1.0;
+        found.set(time_slider(ui, "replay", rect, false, &mut time, 5.0).slider);
+    });
+    assert_eq!(found.get(), bench.rect("replay"), "the slider's own rectangle");
+    assert!(rect.contains_rect(found.get()) && found.get().width() > 100.0);
+
+    let mut bench = Bench::new(false);
+    bench.show(|ui| {
+        icon_button(ui, TestId::new("close"), Icon::Close, "Close", true);
+    });
+    let button = bench.rect("close");
+    let strokes: Vec<[Pos2; 2]> = bench
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Shape::LineSegment { points, .. } => Some(*points),
+            _ => None,
+        })
+        .collect();
+    let [one, other] = strokes[..] else { panic!("two strokes: {strokes:?}") };
+    let middle = |stroke: [Pos2; 2]| stroke[0] + (stroke[1] - stroke[0]) / 2.0;
+    assert!(middle(one).distance(button.center()) < 0.5 && middle(other).distance(button.center()) < 0.5);
+    assert!(button.contains(one[0]) && button.contains(other[1]), "inside the button");
+}
+
 #[test]
 fn the_magnifier_stands_above_the_finger_and_stays_in_the_view() {
     let view = Rect::from_min_size(Pos2::new(0.0, 60.0), Vec2::new(400.0, 500.0));
