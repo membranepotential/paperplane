@@ -11,6 +11,7 @@ use egui::{Align2, Key, Pos2, Ui};
 use paper_geom::DVec3;
 use paper_render::{Camera, Pose};
 
+use crate::pictures::PictureState;
 use crate::screen::{
     CameraRequest, Ghost, GhostTone, Mark, MarkKind, PanelAreas, Placed, Pointer, Request, SceneContent, ScreenFrame,
     ScreenOutput,
@@ -18,7 +19,7 @@ use crate::screen::{
 use crate::state::Step;
 use crate::ui::pen::Pen;
 use crate::ui::registry::TestId;
-use crate::ui::widgets::{self, Answer, Icon, Tab, Tone, Unit};
+use crate::ui::widgets::{self, Answer, GaugeShape, Icon, PlaneCard, Scale, Tab, Tone, Unit};
 use crate::view::{self, Bounds, Orbit};
 use paper_geom::Angle;
 
@@ -90,6 +91,8 @@ pub struct Probe {
     pub arrows: bool,
     pub playing: bool,
     pub time: f64,
+    /// The value of the slider with a number field.
+    pub speed: f64,
     pub answer: Option<Answer>,
     pub chosen: Option<usize>,
     /// Where presses on the view met the floor.
@@ -103,6 +106,9 @@ pub struct Probe {
     pub presses: usize,
     /// In how many frames the pointer was on the view, by the view's response.
     pub frames_on_view: usize,
+    /// In how many frames the shell said that the step opened to be walked
+    /// through from the bare sheet.
+    pub frames_from_start: usize,
     /// The paper of the last frame.
     pub shown: Option<Placed>,
 }
@@ -123,6 +129,7 @@ impl Probe {
             arrows: true,
             playing: false,
             time: 2.4,
+            speed: 6.0,
             answer: None,
             chosen: None,
             floor_hits: Vec::new(),
@@ -130,6 +137,7 @@ impl Probe {
             frames_with_a_key_down: 0,
             presses: 0,
             frames_on_view: 0,
+            frames_from_start: 0,
             shown: None,
         }
     }
@@ -159,6 +167,7 @@ impl Probe {
             self.presses += usize::from(input.pointer.any_pressed());
         });
         self.frames_on_view += usize::from(frame.view.response.hovered());
+        self.frames_from_start += usize::from(frame.from_start);
         let animating = self.elapsed < self.animate_for;
 
         match frame.areas.panels {
@@ -201,6 +210,11 @@ impl Probe {
             let at = view.left_top() + egui::vec2(24.0, 24.0);
             let choice = widgets::choice_list(ui, "probe-flap", at, "Which flap", &["Top flap", "Both flaps"]);
             self.chosen = choice.chosen.or(self.chosen);
+            widgets::overlay_of_width(ui, "probe-height", view, Align2::RIGHT_CENTER, 96.0, |ui| {
+                let scale = Scale { band: Some(1.0..=2.5), marks: &[(2.0, "release"), (0.0, "floor")] };
+                let upright = GaugeShape::Upright { height: 160.0 };
+                widgets::scale_gauge(ui, "Height", 1.4, 0.0..=3.0, Unit::Metres, &scale, upright);
+            });
             let focus = view.center();
             let lens = widgets::magnifier(ui, "probe-lens", focus, view);
             lens.line(focus - egui::vec2(30.0, 6.0), focus + egui::vec2(30.0, 6.0), Pen::VALLEY);
@@ -272,6 +286,10 @@ impl Probe {
         if widgets::secondary_button(ui, TestId::new("probe-ask"), "Discard steps", true).clicked() {
             self.asking = true;
         }
+        widgets::separator(ui);
+        let flies = Scale { band: Some(4.0..=9.0), marks: &[(3.0, "stall"), (12.0, "too fast")] };
+        let id = TestId::new("probe-speed");
+        widgets::number_slider(ui, id, "Throw speed", &mut self.speed, 1.0..=15.0, Unit::MetresPerSecond, &flies);
     }
 }
 
@@ -292,6 +310,17 @@ fn drawing(ui: &mut Ui) {
     );
     canvas.label(at(208.0, 24.0), Align2::LEFT_CENTER, "edge");
     widgets::axis_labels(&canvas, "x", "y");
+
+    let glide = Scale { band: Some(4.0..=12.0), marks: &[(8.0, "best glide"), (9.0, "trim"), (14.0, "stall")] };
+    widgets::scale_gauge(ui, "Angle of attack", 17.0, 0.0..=30.0, Unit::Degrees, &glide, GaugeShape::Across);
+    let card = PlaneCard {
+        kind: Some("Dart · 7 folds · 5.0 g"),
+        description: Some("Step 3 cannot be folded."),
+        tone: Tone::Problem,
+        readouts: &[("Best distance", "12.4 m"), ("Time aloft", "3.1 s")],
+        ..PlaneCard::named("Classic dart")
+    };
+    widgets::plane_card_with(ui, TestId::new("probe-card"), PictureState::Pending, &card);
 }
 
 #[cfg(test)]

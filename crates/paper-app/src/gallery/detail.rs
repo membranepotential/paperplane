@@ -31,8 +31,7 @@ use super::text;
 use super::{Detail, Entry, Look, Viewpoint, stage, step_scene};
 use crate::pictures::{PictureState, Slot};
 use crate::plane::Origin;
-use crate::screen::{GalleryFrame, OpenPlane};
-use crate::state::Step;
+use crate::screen::{Destination, GalleryFrame, OpenPlane};
 use crate::ui::pen::Pen;
 use crate::ui::registry::TestId;
 use crate::ui::widgets::{self, Canvas, Tone, Unit};
@@ -246,13 +245,13 @@ fn view_cards(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut
 
 /// The two ways on: fold the plane, or throw it if it flies.
 fn actions(ui: &mut Ui, entry: &Entry, action: &mut Action) {
-    let open = |step| Action::Open(OpenPlane { origin: entry.origin, step });
+    let open = |to| Action::Open(OpenPlane { origin: entry.origin, to });
     if widgets::primary_button(ui, TestId::new("gallery-fold"), text::FOLD_IT, true).clicked() {
-        *action = open(Step::Fold);
+        *action = open(Destination::FoldFromStart);
     }
     let flies = entry.plane.flight_ready();
     if widgets::primary_button(ui, TestId::new("gallery-throw"), text::THROW_IT, flies.is_ok()).clicked() {
-        *action = open(Step::Throw);
+        *action = open(Destination::Throw);
     }
     if let Err(error) = flies {
         widgets::verdict(ui, &shell_text::throw_blocked(error), Tone::Problem);

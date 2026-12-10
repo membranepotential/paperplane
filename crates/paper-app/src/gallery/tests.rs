@@ -123,10 +123,8 @@ fn a_group_with_more_cards_than_a_row_holds_goes_on_in_the_next_row() {
     assert!(gliders.len() >= 7, "enough planes to wrap twice");
     let rows = grid::rows(&[("Start", blank), ("Many", gliders.clone())], 3);
     let lengths: Vec<usize> = rows.iter().map(Vec::len).collect();
-    let full = gliders.len() / 3;
     let mut expected = vec![1];
-    expected.extend(std::iter::repeat_n(3, full));
-    expected.extend((gliders.len() % 3 > 0).then_some(gliders.len() % 3));
+    expected.extend(gliders.chunks(3).map(<[&Entry]>::len));
     assert_eq!(lengths, expected, "the long group does not fit beside the first and wraps by itself");
     let headings: Vec<&str> = rows.iter().flatten().filter_map(|(heading, _)| *heading).collect();
     assert_eq!(headings, ["Start", "Many"], "one heading per group, on its first card");

@@ -20,8 +20,8 @@ use crate::gallery;
 use crate::graphics::Graphics;
 use crate::pictures::{PictureJob, PictureWork, Pictures};
 use crate::screen::{
-    Areas, CameraRequest, GalleryFrame, MAX_DT, OpenPlane, PanelAreas, Placed, Pointer, Projection, Request,
-    SceneContent, SceneLine, ScreenFrame, ScreenOutput, ViewInput, WORK_SPOT,
+    Areas, CameraRequest, Destination, GalleryFrame, MAX_DT, OpenPlane, PanelAreas, Placed, Pointer, Projection,
+    Request, SceneContent, SceneLine, ScreenFrame, ScreenOutput, ViewInput, WORK_SPOT,
 };
 use crate::state::{App, FoldView, ScreenMut, Stage, Step};
 use crate::throw_stage::{self, ThrowTab};
@@ -124,6 +124,10 @@ struct Shell {
     about_open: bool,
     /// The player has dismissed the warning about a software renderer.
     software_warning_dismissed: bool,
+    /// The gallery opened the Fold step to be walked through from the bare
+    /// sheet, and the screen has not been told yet: see
+    /// [`ScreenFrame::from_start`].
+    fold_from_start: bool,
     /// The player's changes to the orbit camera since `view_of` opened.
     view: ViewOffset,
     view_of: Option<Step>,
@@ -140,6 +144,7 @@ impl Core {
             menu_open: false,
             about_open: false,
             software_warning_dismissed: false,
+            fold_from_start: false,
             view: ViewOffset::default(),
             view_of: app.step(),
             camera: HALL_CAMERA,
@@ -353,10 +358,11 @@ impl Core {
             if output.animating {
                 ui.ctx().request_repaint();
             }
-            if let Some(OpenPlane { origin, step }) = output.open {
+            if let Some(OpenPlane { origin, to }) = output.open {
                 self.app.open_plane(origin);
                 // Throw opens only for a plane that flies; otherwise Fold stays.
-                let _ = self.app.go_to(step);
+                let _ = self.app.go_to(to.step());
+                self.shell.fold_from_start = to == Destination::FoldFromStart;
                 ui.ctx().request_repaint();
             } else if let Some(request) = from_bar {
                 self.change_screen(ui.ctx(), request);
@@ -507,19 +513,21 @@ impl Core {
             Panels::Sides { .. } => None,
         };
         let open = &mut self.shell.sheet_open;
+        // Said once, to the screen that shows next.
+        let from_start = std::mem::take(&mut self.shell.fold_from_start);
         match self.app.screen_mut() {
             ScreenMut::Fold { view: fold_view, state, plane } => {
                 if let Some(sheet) = sheet {
                     sheet_chrome(ui, &sheet, &mut state.tab, open);
                 }
-                let frame = ScreenFrame { areas: areas::<FoldTab>(layout, state.tab), view, dt };
+                let frame = ScreenFrame { areas: areas::<FoldTab>(layout, state.tab), view, dt, from_start };
                 fold_stage::show(ui, &frame, fold_view, state, plane)
             }
             ScreenMut::Throw { stage, state } => {
                 if let Some(sheet) = sheet {
                     sheet_chrome(ui, &sheet, &mut state.tab, open);
                 }
-                let frame = ScreenFrame { areas: areas::<ThrowTab>(layout, state.tab), view, dt };
+                let frame = ScreenFrame { areas: areas::<ThrowTab>(layout, state.tab), view, dt, from_start: false };
                 throw_stage::show(ui, &frame, stage, state)
             }
             #[cfg(test)]
@@ -527,7 +535,8 @@ impl Core {
                 if let Some(sheet) = sheet {
                     sheet_chrome(ui, &sheet, &mut probe.tab, open);
                 }
-                let frame = ScreenFrame { areas: areas::<crate::probe::ProbeTab>(layout, probe.tab), view, dt };
+                let areas = areas::<crate::probe::ProbeTab>(layout, probe.tab);
+                let frame = ScreenFrame { areas, view, dt, from_start };
                 probe.show(ui, &frame)
             }
             ScreenMut::Gallery { .. } => unreachable!("the gallery has its own frame"),
