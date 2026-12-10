@@ -123,8 +123,7 @@ pub fn show(ui: &mut Ui, record: &Record<'_>) {
     registry::record(ui, TestId::new("flight-record"), &canvas.response, true);
     let extent = Extent::holding(earlier.iter().flat_map(Path::points).chain(current.iter()));
     widgets::axis_labels(&canvas, &text::distance_axis(extent.ahead), &text::height_axis(extent.up));
-    // Room for the axis names above and below the lines.
-    let area = canvas.rect.shrink2(egui::vec2(theme::SPACE_2, theme::SPACE_4));
+    let area = lines_area(canvas.rect);
     let line = |points: &[DVec3]| -> Vec<Pos2> { points.iter().map(|point| extent.place(*point, area)).collect() };
     for throw in *earlier {
         Pen::PENCIL.paint(&canvas.painter, &line(throw.points()));
@@ -146,6 +145,20 @@ pub fn show(ui: &mut Ui, record: &Record<'_>) {
         let mark = Rect::from_center_size(at, egui::Vec2::splat(2.0 * EVENT_RADIUS));
         registry::record_rect(ui, TestId::indexed("record-event", index + 1), mark);
     }
+}
+
+/// The floor of the drawing lies this far above the lower edge of the
+/// paper: the name of the distance stands below it, and the mark of a
+/// landed plane, which lies on the floor, does not cover that name.
+const FLOOR_ABOVE_EDGE: f32 = theme::SPACE_6 + theme::SPACE_1;
+
+/// The part of the drawing `paper` that the lines of the throws fill: it
+/// leaves room for the name of the height above and of the distance below.
+fn lines_area(paper: Rect) -> Rect {
+    Rect::from_min_max(
+        paper.min + egui::vec2(theme::SPACE_2, theme::SPACE_4),
+        paper.max - egui::vec2(theme::SPACE_2, FLOOR_ABOVE_EDGE),
+    )
 }
 
 /// The radius of the numbered mark of an event, in points.
@@ -206,6 +219,20 @@ mod tests {
         let long = Extent::holding([DVec3::new(23.4, 6.2, 1.0), DVec3::new(-1.2, 0.0, 0.0)].iter());
         assert_eq!(long, Extent { back: 5.0, ahead: 30.0, up: 10.0 });
         assert_eq!(Extent::holding([DVec3::new(500.0, 0.0, 0.0)].iter()).ahead, 500.0);
+    }
+
+    /// The name of the distance is one line of small text along the lower
+    /// edge (`widgets::axis_labels`). The mark of a plane on the floor ends
+    /// above it.
+    #[test]
+    fn the_mark_of_a_landed_plane_leaves_the_name_of_the_distance_free() {
+        let paper = Rect::from_min_max(pos2(20.0, 100.0), pos2(260.0, 268.0));
+        let extent = Extent { back: 0.0, ahead: 15.0, up: 5.0 };
+        let landed = extent.place(DVec3::new(14.6, 0.0, 0.0), lines_area(paper));
+        let name_top = paper.bottom() - theme::SPACE_1 - 1.4 * theme::TEXT_SMALL;
+        assert!(landed.y + theme::SNAP_MARK_RADIUS <= name_top, "{landed:?} above {name_top}");
+        let top = extent.place(DVec3::new(3.0, 5.0, 0.0), lines_area(paper));
+        assert!(paper.contains(top) && top.y >= paper.top() + theme::TEXT_SMALL, "{top:?}");
     }
 
     #[test]
