@@ -14,18 +14,19 @@ use crate::ui::{text as shell_text, theme, widgets};
 /// The space between two cards.
 const GAP: f32 = theme::SPACE_3;
 
-/// The groups of the grid, in order: darts, gliders, then the blank sheet.
-/// A group without planes is left out.
-fn groups(planes: &[Entry]) -> Vec<(&'static str, Vec<&Entry>)> {
-    let of_kind = |kind: PlaneKind| match kind {
-        PlaneKind::Dart => 0,
-        PlaneKind::Glider => 1,
-    };
+/// The groups of the grid, in order: the blank sheet, darts, gliders. The
+/// blank sheet is where a player's own plane starts, so it comes first and
+/// is in view however many planes the other groups hold. A group without
+/// planes is left out.
+pub(super) fn groups(planes: &[Entry]) -> Vec<(&'static str, Vec<&Entry>)> {
     let group = |entry: &Entry| match entry.origin {
-        Origin::Preset(preset) => of_kind(preset.kind()),
-        Origin::BlankSheet => 2,
+        Origin::BlankSheet => 0,
+        Origin::Preset(preset) => match preset.kind() {
+            PlaneKind::Dart => 1,
+            PlaneKind::Glider => 2,
+        },
     };
-    let headings = [text::kind_heading(PlaneKind::Dart), text::kind_heading(PlaneKind::Glider), text::START_FRESH];
+    let headings = [text::START_FRESH, text::kind_heading(PlaneKind::Dart), text::kind_heading(PlaneKind::Glider)];
     headings
         .into_iter()
         .enumerate()
@@ -36,8 +37,12 @@ fn groups(planes: &[Entry]) -> Vec<(&'static str, Vec<&Entry>)> {
 
 /// The rows of the grid: each card with the heading above it, if it is the
 /// first card of its group. A group starts a new row unless it fits whole
-/// beside the group before it, so short groups share a row.
-fn rows<'a>(groups: &[(&'static str, Vec<&'a Entry>)], columns: usize) -> Vec<Vec<(Option<&'static str>, &'a Entry)>> {
+/// beside the group before it, so short groups share a row. A group with
+/// more cards than a row holds goes on in the next row, as often as needed.
+pub(super) fn rows<'a>(
+    groups: &[(&'static str, Vec<&'a Entry>)],
+    columns: usize,
+) -> Vec<Vec<(Option<&'static str>, &'a Entry)>> {
     let mut rows: Vec<Vec<(Option<&'static str>, &'a Entry)>> = Vec::new();
     for (heading, group) in groups {
         let room = rows.last().map_or(0, |row| columns - row.len());

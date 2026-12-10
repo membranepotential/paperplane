@@ -52,6 +52,12 @@ fn card(origin: Origin) -> String {
     format!("plane-{}", origin.id())
 }
 
+/// The cards of the grid in the order they are drawn.
+fn cards_in_order(app: &Headless) -> Vec<Origin> {
+    let controls = app.core().controls();
+    controls.iter().filter_map(|(id, _)| Origin::all().find(|origin| card(*origin) == id.as_str())).collect()
+}
+
 /// The gallery with the presets, but the dart's program broken at step 2.
 fn gallery_with_a_broken_dart() -> Headless {
     let planes = Origin::all()
@@ -70,10 +76,16 @@ fn gallery_with_a_broken_dart() -> Headless {
 
 #[test]
 fn every_plane_has_a_card_with_its_name_kind_and_facts_in_its_group() {
-    let app = desktop();
+    let mut app = desktop();
+    let grid = app.core().layout().expect("a frame ran").content;
     for origin in Origin::all() {
-        assert!(app.is_visible(&card(origin)), "{} has a card on the desktop without scrolling", origin.id());
+        // A group may hold more cards than the window shows at once.
+        if !app.is_visible(&card(origin)) {
+            app.scroll(grid.center(), -4000.0);
+        }
+        assert!(app.is_visible(&card(origin)), "{} has a card", origin.id());
         assert!(app.shows_text(shell_text::origin_name(origin)), "{} shows its name", origin.id());
+        app.scroll(grid.center(), 4000.0);
     }
     let entry = Entry::new(SUZANNE, Plane::new(SUZANNE));
     let (folds, _) = entry.step_counts();
@@ -86,16 +98,47 @@ fn every_plane_has_a_card_with_its_name_kind_and_facts_in_its_group() {
     let darts = app.control(&card(DART)).expect("listed").rect;
     let suzanne = app.control(&card(SUZANNE)).expect("listed").rect;
     assert!(suzanne.top() > darts.bottom(), "gliders follow the darts");
+    assert_eq!(cards_in_order(&app).first(), Some(&Origin::BlankSheet), "a player's own plane starts first");
+    assert!(app.shows_text(text::START_FRESH));
 
     let mut app = phone();
+    assert!(app.is_visible(&card(Origin::BlankSheet)), "the blank sheet shows on a phone without scrolling");
     let first = app.control(&card(DART)).expect("listed").rect;
-    let second = app.control(&card(Origin::Preset(Preset::TheBasic))).expect("listed").rect;
+    let second = app.control(&card(Origin::Preset(Preset::HeavyNosed))).expect("listed").rect;
     assert!((first.top() - second.top()).abs() < 1.0, "two cards to a row on a phone");
     assert!(first.height() >= 44.0 && first.width() > 150.0, "cards are touch targets: {first:?}");
-    let blank = card(Origin::BlankSheet);
-    assert!(!app.is_visible(&blank), "the phone's page scrolls");
+    let last = card(*cards_in_order(&app).last().expect("cards show"));
+    let unseen = Origin::all().find(|origin| !app.is_visible(&card(*origin))).expect("the phone's page scrolls");
     app.scroll(first.center(), -4000.0);
-    assert!(app.is_visible(&blank), "and the last card comes into view");
+    assert!(app.is_visible(&card(unseen)) && app.is_visible(&last), "and the last card comes into view");
+}
+
+/// A group once had to fit the window: with six gliders the blank sheet,
+/// then the last card, lay below a desktop window.
+#[test]
+fn a_group_with_more_cards_than_a_row_holds_goes_on_in_the_next_row() {
+    let planes: Vec<Entry> = Origin::all().map(|origin| Entry::new(origin, Plane::new(origin))).collect();
+    let gliders: Vec<&Entry> = planes.iter().filter(|entry| entry.origin != Origin::BlankSheet).collect();
+    let blank: Vec<&Entry> = planes.iter().filter(|entry| entry.origin == Origin::BlankSheet).collect();
+    assert!(gliders.len() >= 7, "enough planes to wrap twice");
+    let rows = grid::rows(&[("Start", blank), ("Many", gliders.clone())], 3);
+    let lengths: Vec<usize> = rows.iter().map(Vec::len).collect();
+    let full = gliders.len() / 3;
+    let mut expected = vec![1];
+    expected.extend(std::iter::repeat_n(3, full));
+    expected.extend((gliders.len() % 3 > 0).then_some(gliders.len() % 3));
+    assert_eq!(lengths, expected, "the long group does not fit beside the first and wraps by itself");
+    let headings: Vec<&str> = rows.iter().flatten().filter_map(|(heading, _)| *heading).collect();
+    assert_eq!(headings, ["Start", "Many"], "one heading per group, on its first card");
+    let drawn: Vec<Origin> = rows.iter().flatten().map(|(_, entry)| entry.origin).collect();
+    assert_eq!(drawn.len(), planes.len(), "every plane has its card");
+
+    // Short groups share a row; the grid of the presets begins with the blank sheet.
+    let groups = grid::groups(&planes);
+    assert_eq!(groups[0].1.iter().map(|entry| entry.origin).collect::<Vec<_>>(), [Origin::BlankSheet]);
+    let rows = grid::rows(&groups, 6);
+    assert_eq!(rows[0].first().map(|(_, entry)| entry.origin), Some(Origin::BlankSheet));
+    assert!(rows[0].len() > 1, "the darts stand beside the blank sheet where a row holds both");
 }
 
 #[test]
@@ -308,8 +351,7 @@ fn fold_it_opens_the_fold_step_and_throw_it_the_throw_step_with_this_plane() {
 fn the_keyboard_moves_between_cards_and_opens_one() {
     let mut app = desktop();
     app.key(Key::ArrowRight);
-    let first =
-        Origin::all().find(|origin| matches!(origin, Origin::Preset(p) if p.kind() == paper_fold::PlaneKind::Dart));
+    let first = cards_in_order(&app).first().copied();
     assert_eq!(focus(&app), first, "the first arrow key stands on the first card");
     app.key(Key::ArrowRight);
     let second = focus(&app).expect("on a card");
@@ -379,14 +421,15 @@ fn enter_belongs_to_the_control_that_has_the_focus() {
     let mut app = desktop();
     app.key(Key::ArrowRight);
     let first = focus(&app).expect("the first arrow key stands on the first card");
+    let last = cards_in_order(&app).last().copied();
     // The tab key walks the top bar first: the three steps, then the menu.
     for _ in 0..3 * Origin::all().count() {
         app.key(Key::Tab);
-        if focus(&app) == Origin::all().last() {
+        if focus(&app) == last {
             break;
         }
     }
-    assert_eq!(focus(&app), Origin::all().last(), "the tab key reached the last card");
+    assert_eq!(focus(&app), last, "the tab key reached the last card");
     for _ in 0..4 {
         app.key(Key::Tab);
     }
@@ -394,7 +437,7 @@ fn enter_belongs_to_the_control_that_has_the_focus() {
     app.key(Key::Enter);
     assert!(app.is_visible("menu-about"), "Enter opens the menu");
     assert!(matches!(state(&app).page, Page::Grid { .. }), "and no page behind it");
-    assert_ne!(Origin::all().last(), Some(first));
+    assert_ne!(last, Some(first));
 }
 
 fn open_about(app: &mut Headless) {
