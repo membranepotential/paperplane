@@ -59,6 +59,7 @@
 mod bench;
 mod folding;
 mod gesture;
+mod hint;
 mod orient;
 mod panels;
 // The gallery shows the crease pattern of a plane with the same drawing.

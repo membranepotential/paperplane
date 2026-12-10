@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 380" width="780" height="380" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <title>Where a surface tests its shadow, and the bias of the map, in section</title>
+  <defs>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8590a0"/></marker>
+    <marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e0883a"/></marker>
+    <marker id="ay" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#c9a227"/></marker>
+  </defs>
+
+  <!-- (a) hall surfaces -->
+  <text x="20" y="24" fill="#8590a0" font-weight="600">(a) Floor, walls, bench:</text>
+  <text x="20" y="42" fill="#8590a0" font-weight="600">along the normal</text>
+  <line x1="20" y1="270" x2="230" y2="270" stroke="#8590a0" stroke-width="2"/>
+  <line x1="120" y1="270" x2="120" y2="150" stroke="#e0883a" stroke-width="1.5" marker-end="url(#ao)"/>
+  <circle cx="120" cy="270" r="4" fill="#d8615c"/>
+  <circle cx="120" cy="236" r="4" fill="#e0883a"/>
+  <circle cx="120" cy="184" r="4" fill="#e0883a"/>
+  <line x1="40" y1="156" x2="112" y2="228" stroke="#c9a227" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#ay)"/>
+  <text x="128" y="290" fill="#d8615c">P</text>
+  <text x="128" y="154" fill="#e0883a">n</text>
+  <text x="130" y="240" fill="#e0883a">P + 2 τ₀ n</text>
+  <text x="130" y="188" fill="#e0883a">P + 1.5 τ_h n</text>
+  <text x="20" y="318" fill="#8590a0">plane's map: 2 of its finest texels</text>
+  <text x="20" y="338" fill="#8590a0">hall's map: 1.5 of its texels</text>
+
+  <!-- (b) paper -->
+  <text x="270" y="24" fill="#8590a0" font-weight="600">(b) Paper: toward the light,</text>
+  <text x="270" y="42" fill="#8590a0" font-weight="600">out of its own stack</text>
+  <g fill="#4a90d9" fill-opacity="0.3" stroke="#4a90d9" stroke-width="1">
+    <rect x="290" y="198" width="230" height="24"/>
+    <rect x="290" y="222" width="230" height="24"/>
+    <rect x="290" y="246" width="230" height="24"/>
+  </g>
+  <line x1="450" y1="270" x2="368" y2="188" stroke="#e0883a" stroke-width="1.5" marker-end="url(#ao)"/>
+  <circle cx="450" cy="270" r="4" fill="#d8615c"/>
+  <circle cx="368" cy="188" r="4" fill="#e0883a"/>
+  <line x1="300" y1="120" x2="356" y2="176" stroke="#c9a227" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#ay)"/>
+  <text x="446" y="292" fill="#d8615c" text-anchor="end">P on a face that looks away</text>
+  <text x="376" y="184" fill="#e0883a">P + (s + 2 τ₀) l</text>
+  <line x1="534" y1="198" x2="534" y2="270" stroke="#8590a0" stroke-width="1.2" marker-start="url(#ag)" marker-end="url(#ag)"/>
+  <text x="270" y="318" fill="#8590a0">s = layers · shown thickness / max(|n·l|, 0.25):</text>
+  <text x="270" y="338" fill="#8590a0">the way through the stack along the light</text>
+  <text x="540" y="238" fill="#8590a0">L k t</text>
+
+  <!-- (c) bias -->
+  <text x="590" y="24" fill="#8590a0" font-weight="600">(c) In the map: bias</text>
+  <text x="590" y="42" fill="#8590a0" font-weight="600">by the slope</text>
+  <!-- texel columns -->
+  <path d="M600 80V260M634 80V260M668 80V260M702 80V260M736 80V260" stroke="#8590a0" stroke-width="0.7" stroke-dasharray="2 4" fill="none"/>
+  <!-- the caster's surface -->
+  <line x1="600" y1="120" x2="736" y2="176" stroke="#4a90d9" stroke-width="2"/>
+  <!-- what the texels store -->
+  <path d="M600 127H634M634 141H668M668 155H702M702 169H736" stroke="#8590a0" stroke-width="2.5" fill="none"/>
+  <!-- with bias -->
+  <path d="M600 148H634M634 162H668M668 176H702M702 190H736" stroke="#e0883a" stroke-width="2.5" fill="none"/>
+  <line x1="590" y1="90" x2="590" y2="250" stroke="#8590a0" stroke-width="1.2" marker-end="url(#ag)"/>
+  <text x="600" y="282" fill="#4a90d9">blue: the caster</text>
+  <text x="600" y="302" fill="#8590a0">grey: depth per texel</text>
+  <text x="600" y="322" fill="#e0883a">orange: stored depth,</text>
+  <text x="600" y="340" fill="#e0883a">1.5 × slope farther</text>
+  <text x="600" y="72" fill="#8590a0">depth ↓</text>
+</svg>

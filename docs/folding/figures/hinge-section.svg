@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 420" width="900" height="420" role="img">
+  <title>A hinge in section: the flap turns about the upper face of the paper it hangs on</title>
+  <polygon points="330,341.5 54,341.5 54,330 330,330" fill="#8a96a8" fill-opacity="0.35" stroke="#8a96a8" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <polygon points="330,330 146,330 146,318.5 330,318.5" fill="#8a96a8" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="1.2" stroke-linejoin="round"/>
+  <text x="136" y="314.25" font-size="12" fill="#8a96a8" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">α = 180°</text>
+  <polygon points="330,330 238,170.65 247.96,164.9 339.96,324.25" fill="#d6a03c" fill-opacity="0.4" stroke="#d6a03c" stroke-opacity="1" stroke-width="1.2" stroke-linejoin="round"/>
+  <text x="250.98" y="161.78" font-size="12" fill="#d6a03c" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">α = 120°</text>
+  <polygon points="330,330 330,146 341.5,146 341.5,330" fill="#52b17e" fill-opacity="0.4" stroke="#52b17e" stroke-opacity="1" stroke-width="1.2" stroke-linejoin="round"/>
+  <text x="343.75" y="140" font-size="12" fill="#52b17e" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">α = 90°</text>
+  <polygon points="330,330 422,170.65 431.96,176.4 339.96,335.75" fill="#5d9bd3" fill-opacity="0.4" stroke="#5d9bd3" stroke-opacity="1" stroke-width="1.2" stroke-linejoin="round"/>
+  <text x="434.98" y="167.53" font-size="12" fill="#5d9bd3" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">α = 60°</text>
+  <circle cx="330" cy="330" r="5" fill="#c96bb0" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <text x="342" y="352" font-size="12" fill="#c96bb0" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">axis: the crease line, at the</text>
+  <text x="342" y="368" font-size="12" fill="#c96bb0" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">height of the upper face</text>
+  <text x="123" y="365.75" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">paper that stays</text>
+  <text x="123" y="381.75" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">(middle surface at −t/2)</text>
+  <path d="M 300 278.04 A 60 60 0 0 0 270 330" fill="none" stroke="#d6a03c" stroke-width="1.4"/>
+  <text x="252" y="292" font-size="12" fill="#d6a03c" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">θ = 60°</text>
+  <text x="40" y="30" font-size="14" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">θ = 180° − α</text>
+  <text x="40" y="52" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">α: hinge angle, how far the fold is folded: 180° is pressed flat, 0° is open</text>
+  <text x="40" y="68" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">θ: how far the flap turns back from the flat packet; the angle between flap and rest</text>
+  <text x="40" y="84" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">card 5 mm thick, in section and to scale</text>
+  <polygon points="738,402.88 600,402.88 600,397.12 738,397.12" fill="#8a96a8" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.9" stroke-linejoin="round"/>
+  <polygon points="738,397.12 830,397.12 830,402.88 738,402.88" fill="#8a96a8" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.9" stroke-linejoin="round"/>
+  <text x="600" y="366" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">α = 0°: unfolded on the flat packet first,</text>
+  <text x="600" y="382" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">one plane (drawn at half the size)</text>
+</svg>

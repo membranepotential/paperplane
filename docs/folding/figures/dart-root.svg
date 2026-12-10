@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 460" width="900" height="460" role="img">
+  <title>The wing root of the dart in section</title>
+  <polygon points="514,201.92 850,201.92 850,185.92 514,185.92" fill="#5d9bd3" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round"/>
+  <text x="858" y="197.92" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">0</text>
+  <polygon points="514,217.92 850,217.92 850,201.92 514,201.92" fill="#5d9bd3" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round"/>
+  <text x="858" y="213.92" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">1</text>
+  <polygon points="514,233.92 850,233.92 850,217.92 514,217.92" fill="#5d9bd3" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round"/>
+  <text x="858" y="229.92" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">2</text>
+  <polygon points="514,249.92 850,249.92 850,233.92 514,233.92" fill="#5d9bd3" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round"/>
+  <text x="858" y="245.92" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">3</text>
+  <polygon points="498,362 514,362 514,249.92 498,249.92" fill="#d6a03c" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round"/>
+  <text x="506" y="378" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">4</text>
+  <polygon points="482,362 498,362 498,249.92 482,249.92" fill="#d6a03c" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round"/>
+  <text x="490" y="378" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">5</text>
+  <polygon points="466,362 482,362 482,249.92 466,249.92" fill="#d6a03c" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round"/>
+  <text x="474" y="378" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">6</text>
+  <polygon points="450,362 466,362 466,249.92 450,249.92" fill="#d6a03c" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round"/>
+  <text x="458" y="378" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">7</text>
+  <polygon points="434,362 450,362 450,249.92 434,249.92" fill="#d6a03c" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round"/>
+  <text x="442" y="378" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">8</text>
+  <polygon points="418,362 434,362 434,249.92 418,249.92" fill="#d6a03c" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round"/>
+  <text x="426" y="378" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">9</text>
+  <polygon points="402,362 418,362 418,249.92 402,249.92" fill="#d6a03c" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round"/>
+  <text x="410" y="378" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">10</text>
+  <polygon points="386,362 402,362 402,249.92 386,249.92" fill="#d6a03c" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round"/>
+  <text x="394" y="378" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">11</text>
+  <polygon points="50,249.92 386,249.92 386,233.92 50,233.92" fill="#5d9bd3" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round"/>
+  <text x="42" y="245.92" font-size="11" fill="#8a96a8" text-anchor="end" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">12</text>
+  <polygon points="50,233.92 386,233.92 386,217.92 50,217.92" fill="#5d9bd3" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round"/>
+  <text x="42" y="229.92" font-size="11" fill="#8a96a8" text-anchor="end" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">13</text>
+  <polygon points="50,217.92 386,217.92 386,201.92 50,201.92" fill="#5d9bd3" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round"/>
+  <text x="42" y="213.92" font-size="11" fill="#8a96a8" text-anchor="end" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">14</text>
+  <polygon points="50,201.92 386,201.92 386,185.92 50,185.92" fill="#5d9bd3" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round"/>
+  <text x="42" y="197.92" font-size="11" fill="#8a96a8" text-anchor="end" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">15</text>
+  <circle cx="514" cy="250" r="5" fill="#c96bb0" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <text x="526" y="272" font-size="12" fill="#c96bb0" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">axis of step 7</text>
+  <circle cx="386" cy="250" r="5" fill="#52b17e" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <text x="374" y="272" font-size="12" fill="#52b17e" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">axis of step 6</text>
+  <text x="40" y="28" font-size="13" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">The classic dart cut across at x = 98 mm, wings level (hinges of steps 6 and 7 at 90°)</text>
+  <text x="40" y="46" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Each bar is one layer of paper, 0.1 mm thick, to scale with the gaps. 16 panels are cut here.</text>
+  <text x="40" y="62" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">The numbers are the facets of the flat packet, 0 at the bottom.</text>
+  <text x="40" y="410" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">keel: facets 4 to 11 stay as in the flat packet, 8 layers side by side</text>
+  <text x="40" y="426" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">wings: facets 0 to 3 turn about the lower face of facet 4, facets 12 to 15 about the upper face of facet 11</text>
+  <text x="40" y="442" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">right wing (+z) on the right; the wings start 0.4 mm from the middle of the keel</text>
+  <polygon points="700,90 716,90 716,102 700,102" fill="#5d9bd3" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="722" y="101" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">wing layers</text>
+  <polygon points="700,112 716,112 716,124 700,124" fill="#d6a03c" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="722" y="123" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">keel layers</text>
+</svg>

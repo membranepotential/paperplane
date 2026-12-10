@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 470" width="900" height="470" role="img">
+  <title>A bend along a new line</title>
+  <text x="40" y="28" font-size="13" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">(a) a valley bend of 20° in a card 5 mm thick, in section and to scale</text>
+  <polygon points="436.18,113.35 323.42,154.4 320,145 432.76,103.96" fill="#8a96a8" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.9" stroke-linejoin="round"/>
+  <polygon points="320,155 40,155 40,145 320,145" fill="#8a96a8" fill-opacity="0.4" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.9" stroke-linejoin="round"/>
+  <circle cx="320" cy="145" r="4.5" fill="#c96bb0" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <text x="312" y="135" font-size="12" fill="#c96bb0" text-anchor="end" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">axis on the upper face</text>
+  <line x1="320" y1="145" x2="430" y2="145" stroke="#8a96a8" stroke-width="1" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="3 3"/>
+  <path d="M 404 145 A 84 84 0 0 0 398.93 116.27" fill="none" stroke="#8a96a8" stroke-width="1.2"/>
+  <text x="412" y="133" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">20°</text>
+  <text x="40" y="196" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">The paper goes on across the bend line: both parts have the height of the facet. A valley bend lifts the part left of the line.</text>
+  <text x="40" y="240" font-size="13" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">(b) the classic dart from above: each wing has one bend of 6°, 4.59 cm²</text>
+  <polygon points="110.96,430.89 231.12,350.6 514.61,350.6" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.7" stroke-linejoin="round"/>
+  <polygon points="514.61,350.6 347.41,383.86 325.19,350.6" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.7" stroke-linejoin="round"/>
+  <polygon points="347.41,383.86 354.03,350.6 514.61,350.6" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.7" stroke-linejoin="round"/>
+  <polygon points="514.61,350.6 110.96,430.89 76.37,424.01 60.39,350.6" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.7" stroke-linejoin="round"/>
+  <polygon points="76.36,424.02 47.09,418.13 60.38,350.6" fill="#e3963b" fill-opacity="0.55" stroke="#e3963b" stroke-opacity="1" stroke-width="1.2" stroke-linejoin="round"/>
+  <polygon points="47.09,281.87 60.38,349.4 76.36,275.98" fill="#e3963b" fill-opacity="0.55" stroke="#e3963b" stroke-opacity="1" stroke-width="1.2" stroke-linejoin="round"/>
+  <polygon points="60.39,349.4 514.61,349.4 110.96,269.11 76.37,275.99" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.7" stroke-linejoin="round"/>
+  <polygon points="347.41,316.14 354.03,349.4 514.61,349.4" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.7" stroke-linejoin="round"/>
+  <polygon points="514.61,349.4 347.41,316.14 325.19,349.4" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.7" stroke-linejoin="round"/>
+  <polygon points="110.96,269.11 231.12,349.4 514.61,349.4" fill="#5d9bd3" fill-opacity="0.2" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.7" stroke-linejoin="round"/>
+  <text x="522" y="354" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">nose, +x</text>
+  <text x="47.5" y="453" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">right wing, +z</text>
+  <text x="177.5" y="453" font-size="12" fill="#e3963b" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">orange: the bent corners, they rise 1.9 mm at the tip</text>
+  <text x="640" y="330" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">bend lines: from the rear end of</text>
+  <text x="640" y="346" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">the wing fold to the point 20 mm</text>
+  <text x="640" y="362" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">ahead of the rear corner of the tip</text>
+</svg>

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 400" width="620" height="400" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <title>The layout of the shadow atlas</title>
+  <defs>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8590a0"/></marker>
+  </defs>
+  <text x="30" y="24" fill="#8590a0" font-weight="600">Shadow atlas, 2048 × 2048 texels, Depth32Float</text>
+  <rect x="30" y="40" width="320" height="320" fill="none" stroke="#8590a0" stroke-width="1.5"/>
+  <!-- hall map -->
+  <rect x="30" y="40" width="320" height="160" fill="#c9a227" fill-opacity="0.2" stroke="#c9a227" stroke-width="1.5"/>
+  <text x="190" y="116" fill="#c9a227" text-anchor="middle">the hall's map</text>
+  <text x="190" y="134" fill="#c9a227" text-anchor="middle">2048 × 1024</text>
+  <!-- plane levels -->
+  <rect x="30" y="200" width="160" height="160" fill="#4a90d9" fill-opacity="0.25" stroke="#4a90d9" stroke-width="1.5"/>
+  <text x="110" y="276" fill="#4a90d9" text-anchor="middle">plane, level 0</text>
+  <text x="110" y="294" fill="#4a90d9" text-anchor="middle">1024 × 1024</text>
+  <rect x="190" y="200" width="40" height="40" fill="#4daf7c" fill-opacity="0.3" stroke="#4daf7c" stroke-width="1.5"/>
+  <rect x="230" y="200" width="10" height="10" fill="#9a7fd6" fill-opacity="0.4" stroke="#9a7fd6" stroke-width="1.5"/>
+  <text x="270" y="300" fill="#8590a0" text-anchor="middle">unused</text>
+  <!-- leaders -->
+  <line x1="400" y1="226" x2="232" y2="222" stroke="#4daf7c" stroke-width="1"/>
+  <line x1="400" y1="176" x2="238" y2="203" stroke="#9a7fd6" stroke-width="1"/>
+  <text x="406" y="230" fill="#4daf7c">level 1: 256 × 256, from x = 1024</text>
+  <text x="406" y="180" fill="#9a7fd6">level 2: 64 × 64, from x = 1280</text>
+  <text x="406" y="80" fill="#8590a0">The hall's map is drawn into</text>
+  <text x="406" y="98" fill="#8590a0">the rows 0 to 1023.</text>
+  <text x="406" y="280" fill="#8590a0">Every level of the plane's map</text>
+  <text x="406" y="298" fill="#8590a0">starts at row 1024.</text>
+  <line x1="30" y1="378" x2="350" y2="378" stroke="#8590a0" stroke-width="1.2" marker-start="url(#ag)" marker-end="url(#ag)"/>
+  <text x="190" y="396" fill="#8590a0" text-anchor="middle">2048</text>
+</svg>

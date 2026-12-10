@@ -86,7 +86,7 @@ The shell stores `GalleryState`, `FoldState`, `ThrowState` and `ThrowStage` and 
 |---|---|
 | `ui` | The egui `Ui` of the whole window. The screen draws in its areas with `ui::widgets`. |
 | `frame.areas.panels` | `PanelAreas::Sides { left, right }` in the wide layout: draw both with `widgets::panel`. `PanelAreas::Sheet { tab, body }` in the narrow one: draw the content of `tab` into `body` with `widgets::panel_body`; `body` is `None` while the sheet is closed. The shell draws the sheet, its grip and its tabs. |
-| `frame.areas.tool_row`, `.hint` | The tool row (`widgets::tool_row`, or `widgets::time_slider` for a replay) and the hint line (`widgets::hint_line`). The shell has drawn their background. The hint has one line, and two on an upright phone; `hint_line` wraps the text into the lines its place has and cuts the rest with an ellipsis. |
+| `frame.areas.tool_row`, `.hint` | The tool row (`widgets::tool_row`, or `widgets::time_slider` for a replay) and the hint line (`widgets::hint_line`). The shell has drawn their background. The hint has one line, and two on an upright phone; `hint_line` wraps the text into the lines its place has and cuts the rest with an ellipsis; `widgets::hint_fits` says, by the same rule, whether a text shows whole. |
 | `frame.areas.top_bar` | The screen's place in the top bar, wide enough for `TOP_BAR_BUTTONS` buttons: fill it with `widgets::row` and `widgets::icon_button`. Undo and redo of the fold screen go here. |
 | `frame.view.response` | Pointer input on the free part of the 3D view: hover, clicks, drags. |
 | `frame.view.rect` | The free part of the view in points. |

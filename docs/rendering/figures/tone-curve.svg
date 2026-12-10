@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 380" width="620" height="380" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <title>The tone curve for a grey value: straight up to 0.8, compressed toward 1 above</title>
+  <defs>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8590a0"/></marker>
+  </defs>
+  <text x="20" y="24" fill="#8590a0" font-weight="600">Tone curve for a grey value</text>
+  <g stroke="#8590a0" stroke-width="1.5" marker-end="url(#ag)">
+    <line x1="60" y1="310" x2="560" y2="310"/>
+    <line x1="60" y1="310" x2="60" y2="36"/>
+  </g>
+  <!-- display white -->
+  <line x1="60" y1="50" x2="540" y2="50" stroke="#8590a0" stroke-width="1" stroke-dasharray="3 4"/>
+  <!-- no tone mapping -->
+  <line x1="60" y1="310" x2="213.3" y2="50" stroke="#8590a0" stroke-width="1.2" stroke-dasharray="6 4"/>
+  <!-- the curve -->
+  <polyline points="60,310 63.1,309.4 66.1,307.4 69.2,304.2 72.3,299.6 182.7,112.4 190.3,101.6 198,94 205.6,88.4 213.3,84.1 228.6,77.8 244,73.4 267,69 290,65.9 328.3,62.6 366.7,60.4 443.3,57.7 520,56.1" fill="none" stroke="#e0883a" stroke-width="2.5"/>
+  <circle cx="182.7" cy="112.4" r="4.5" fill="#e0883a"/>
+  <!-- ticks -->
+  <g stroke="#8590a0" stroke-width="1.5">
+    <line x1="213.3" y1="304" x2="213.3" y2="316"/>
+    <line x1="366.7" y1="304" x2="366.7" y2="316"/>
+    <line x1="520" y1="304" x2="520" y2="316"/>
+    <line x1="54" y1="180" x2="66" y2="180"/>
+  </g>
+  <g fill="#8590a0" text-anchor="middle">
+    <text x="60" y="334">0</text>
+    <text x="213.3" y="334">1</text>
+    <text x="366.7" y="334">2</text>
+    <text x="520" y="334">3</text>
+  </g>
+  <g fill="#8590a0" text-anchor="end">
+    <text x="48" y="54">1</text>
+    <text x="48" y="184">0.5</text>
+  </g>
+  <text x="300" y="362" fill="#8590a0" text-anchor="middle">scene value after the exposure</text>
+  <text x="76" y="44" fill="#8590a0">display value, before the sRGB curve</text>
+  <text x="196" y="130" fill="#e0883a">compression starts at 0.8 in, 0.76 out</text>
+  <text x="230" y="204" fill="#8590a0">dashed: no tone mapping</text>
+  <text x="380" y="82" fill="#e0883a">2 in gives 0.96 out</text>
+</svg>

@@ -919,15 +919,22 @@ fn a_verdict_is_bold_and_a_problem_is_red() {
     assert_eq!(bench.text("Nose-heavy: will dive").colour, theme::MOUNTAIN);
 }
 
+/// `hint_fits` tells whether the hint shows whole, by the same rule.
 #[test]
 fn the_hint_takes_the_lines_its_place_has_and_no_more() {
     let long = "Drag a corner onto another point to make the first fold of this sheet of paper.";
     let shown = |size: Vec2| {
         let mut bench = Bench::new(false);
         let rect = Rect::from_min_size(Bench::area().min, size);
-        bench.show(|ui| hint_line(ui, rect, long, Tone::Problem));
+        let mut fits = None;
+        bench.show(|ui| {
+            fits = Some(hint_fits(ui, rect, long));
+            hint_line(ui, rect, long, Tone::Problem);
+        });
         let [hint] = bench.texts().try_into().expect("one piece of text");
         assert_eq!(hint.colour, theme::MOUNTAIN);
+        // `hint_fits` says what `hint_line` does: whole, or cut.
+        assert_eq!(fits, Some(!hint.text.ends_with('…')), "{size:?}: {:?}", hint.text);
         hint.text
     };
     // The wide layout's one line.
