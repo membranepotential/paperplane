@@ -76,6 +76,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D34](rendering/README.md#d34-gpu-errors-are-values) | GPU errors are values | [rendering/](rendering/README.md) |
 | [D35](rendering/README.md#d35-low-quality-is-the-same-look) | Low quality is the same look | [rendering/](rendering/README.md) |
 | [D36](flight/README.md#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-tip-keeps-its-promise) | The class reads the path, the verdict decides every tip, a speed tip keeps its promise | [flight/](flight/README.md) |
+| [D40](folding/README.md#d40-a-plane-that-does-not-fold-says-so-first) | A plane that does not fold says so first | [folding/](folding/README.md) |
 
 ## Topics
 

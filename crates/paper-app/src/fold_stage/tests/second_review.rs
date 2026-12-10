@@ -234,12 +234,16 @@ fn a_fold_without_a_mirror_image_names_the_step_that_broke_symmetry() {
 
 /// The time of a frame in which a slider of the Shape step moves, for the
 /// record: The Champ and the classic dart, at rest and while the first
-/// slider is dragged. Run with
+/// slider is dragged, with the questions each frame asks the engine
+/// (`paper_fold::probe::calls`), which do not depend on the load of the
+/// machine. Run with
 /// `cargo test -p paper-app --lib -- --ignored --nocapture frame_times_of_a_slider`,
 /// in a debug and a release build.
 #[test]
 #[ignore = "prints frame times; run alone, the numbers mean nothing under load"]
 fn frame_times_of_a_slider() {
+    use paper_fold::probe;
+
     for (name, preset) in [("The Champ", Preset::TheChamp), ("The dart", Preset::ClassicDart)] {
         let mut player = Player::desktop(Origin::Preset(preset));
         player.push("step-shape");
@@ -247,21 +251,26 @@ fn frame_times_of_a_slider() {
         let first = player.state().insight.openings[0].steps[0];
         let rail = player.app.control(&format!("hinge-{first}")).expect("the slider shows").rect;
         let frames = 40;
-        let start = Instant::now();
+        let (start, asked) = (Instant::now(), probe::calls());
         for _ in 0..frames {
             player.app.advance(0.016);
         }
         let at_rest = start.elapsed().as_secs_f64() * 1000.0 / f64::from(frames);
+        let asked_at_rest = (probe::calls() - asked) as f64 / f64::from(frames);
         player.down(rail.center());
-        let start = Instant::now();
+        let (start, asked) = (Instant::now(), probe::calls());
         for frame in 0..frames {
             // Back and forth over a fifth of the rail, a step of some degrees.
             let share = (frame % 10) as f32 / 10.0 - 0.5;
             player.to(rail.center() + egui::vec2(share * rail.width() / 5.0, 0.0));
         }
         let moving = start.elapsed().as_secs_f64() * 1000.0 / f64::from(frames);
+        let asked_moving = (probe::calls() - asked) as f64 / f64::from(frames);
         player.up(rail.center());
-        println!("{name}: {at_rest:.2} ms per frame at rest, {moving:.2} ms per frame while a slider moves");
+        println!(
+            "{name}: {at_rest:.2} ms and {asked_at_rest:.1} questions per frame at rest, \
+             {moving:.2} ms and {asked_moving:.1} questions per frame while a slider moves"
+        );
     }
 }
 

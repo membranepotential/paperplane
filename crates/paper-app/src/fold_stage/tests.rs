@@ -18,6 +18,8 @@ use crate::plane::{Origin, Plane};
 use crate::screen::WORK_SPOT;
 use crate::state::{App, FoldView, Stage};
 
+mod broken;
+mod dialogs;
 mod editing;
 mod folding;
 mod phone;

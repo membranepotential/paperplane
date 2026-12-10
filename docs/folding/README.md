@@ -10,6 +10,7 @@ Decisions on this page:
 - [D8: The fold operation enforces the rules](#d8-the-fold-operation-enforces-the-rules)
 - [D9: Shaping opens folds to hinge angles](#d9-shaping-opens-folds-to-hinge-angles)
 - [D19: Mirrored folds are defined on the sheet](#d19-mirrored-folds-are-defined-on-the-sheet)
+- [D40: A plane that does not fold says so first](#d40-a-plane-that-does-not-fold-says-so-first)
 
 Related: [flight](../flight/README.md) and [rendering](../rendering/README.md) consume the `PlaneGeometry` defined here. The crate is `paper-fold`, see [architecture, D4](../architecture/README.md#d4-pure-core-and-thin-shell).
 Research: [folding mathematics](../research/03-folding.md), [records](../research/01-records.md) for the preset planes, [paper](../research/04-paper.md).
@@ -372,6 +373,18 @@ A plane without a keel and a flat sheet get the nose along the mirror line and u
 **Undo** takes back the last edit of the player. A plane just opened has none, and the button is off. Undo and redo show the paper where the edit was. An edit of the shape leaves the view as it is.
 
 Tests: `fold_stage/orient.rs`, `settle.rs`, `pick.rs`, `number.rs`, `tests/review.rs` and `tests/second_review.rs` (each finding of the two reviews as a player meets it) and `tests/presets.rs` (all eight presets folded by hand through the screen and compared with their programs after every step, the dart also with "Mirror" on and The Champ also partly from below).
+
+## D40: A plane that does not fold says so first
+
+(Decided 2026-12-10, after the random player found a broken plane that the screen did not name.) A step that no longer folds, because an earlier step was deleted or turned or because a file says so, stops the plane: it cannot be shaped or thrown. The player has to learn that, whatever else they are doing.
+
+- The hint line of the Fold and the Shape step names the step that fails ("Step 5 cannot be folded. The line of this step is not on the paper.") in every state of the screen: at rest, while a line is chosen, dragged, waits or is refused, while a list or the question about later steps is open, while the paper turns, while a bend line is drawn, and after a refused change of the shape.
+- What the player is doing stays after it where the line has room for both, as on a desktop: "Step 5 cannot be folded. The line of this step is not on the paper. A guide line. Not creased yet." Where it has no room, as on a phone, the problem stands alone, and the reason for a refused line goes to the card beside the paper.
+- One function decides the order, `hint::line` in `fold_stage/hint.rs`, and every hint of both steps goes through it. Before, each hint chose its own order: a line that waited or a first point that was chosen hid the problem, and on a phone with the sheet closed nothing else on screen said it.
+
+Why the problem comes first: it is the one thing the player must act on before anything else counts, and the hint of a gesture repeats what the player has just done.
+
+Test: `fold_stage/tests/broken.rs` goes through every state on a desktop and on a phone of 320 by 480 points.
 
 ## Thickness
 
