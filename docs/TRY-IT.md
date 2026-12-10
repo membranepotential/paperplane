@@ -1,0 +1,69 @@
+# Try it
+
+How to start the program and what to try first. For the owner and for anyone who tests it. State: 2026-12-10. The list of what is known to be weak is at the end, so that you do not report what is already known.
+
+Back to the [documentation hub](README.md). Report what you find in any form; every remark gets a row in [REQUESTS.md](REQUESTS.md).
+
+## Start it
+
+### As a native program
+
+1. In the repository root, run `cargo run --release -p paper-app`. The first build takes a few minutes. A window opens with the plane gallery.
+2. To open a plane directly, add options after `--`, for example `cargo run --release -p paper-app -- --plane blank_sheet` or `-- --plane nakamura_lock --step throw`. All options: [paper-app README](../crates/paper-app/README.md#native-program).
+
+### In the browser on this computer
+
+1. Check that the build tool is there: `trunk --version` prints a version. If not, install it with `sudo pacman -S trunk`.
+2. In the repository root, run `trunk serve --release`. When the build is done it prints the address it serves on, `http://127.0.0.1:8080`.
+3. Open `http://127.0.0.1:8080` in Chromium or Firefox. The page says "Loading" and then shows the gallery.
+4. To see which graphics path the browser took, open the menu (top right) and choose "About Paperplane". A line such as "Draws with WebGPU on NVIDIA GeForce GTX 1650." names the path and the graphics adapter. If it ends with "without the graphics card", the browser draws on the CPU; the program then also shows a warning line by itself.
+
+### On a phone
+
+1. Connect the phone to the same network as the computer.
+2. On the computer, run `trunk serve --release --address 0.0.0.0`.
+3. Find the computer's address with `ip -4 addr show scope global` (for example `192.168.1.10`).
+4. On the phone, open `http://<that address>:8080`. The gallery appears in the narrow layout.
+
+Over plain `http` from another device a browser offers no WebGPU, so the phone uses WebGL2. That is expected.
+
+## A first round, ten minutes
+
+1. **Gallery.** Click a plane's card. Its page opens with a picture you can turn, five fixed views, its facts and its fold steps. Check here whether a plane looks crooked.
+2. **Watch a plane being folded.** On the plane's page press "Fold it step by step". In the Fold step, select rows in the "Steps" list or use the arrow keys to walk through the folds.
+3. **Fold your own.** Open "Blank A4 sheet" from the gallery.
+   1. With the tool "Point to point", drag a corner of the sheet onto another point. Round marks show the points a fold can use. While you drag, the fold line and the paper that will move are shown.
+   2. Let go on a mark, then press "Fold". With "Mirror" on, a fold on one side is made on the other side too, as one step.
+   3. Try "Edge to edge" (drag an edge onto another edge or crease), "Two points" (click two marks) and "Free".
+   4. Try a fold that paper cannot do, for example through a thick stack of layers. The program refuses and says why at the place.
+   5. Use undo and redo (top right), and delete a step in the list.
+4. **Shape.** Press "2 Shape". Move the sliders to open the wings and the keel. Bend a corner of the trailing edge up with "Bend a corner".
+5. **Throw.** Press "3 Throw".
+   1. Aim and hold: move the pointer in the view to aim, press and hold to charge, let go to throw. Escape or the right mouse button cancels.
+   2. "Exact values" in the throw panel: set speed and angles, press "Throw".
+   3. After the landing, read the result card and try "Throw again", "Replay" and "Throw it 20 times".
+6. **A classic dart by hand**, if you want a full test of the fold screen: fold the sheet in half along its length and open it again (a "Crease" along the centre line), fold both top corners to the centre line, fold the new slanted edges to the centre line, fold the plane in half, fold each wing down. A test in the repository does exactly this through the screen and gets the same plane as the preset.
+
+## What we would like to hear
+
+- Is folding by dragging points clear without an explanation? Where did you not know what to do next?
+- Does a mirrored fold do what you expect, also for wing folds on a plane that is already folded in half?
+- Is "aim and hold" fun? Is the charge too fast or too slow?
+- Do the flights look right? A real plane to compare with helps most: fold a Nakamura lock or The Basic from paper, throw it, and say what differs.
+- Anything that looks wrong, is cut off, or is too small to hit on the phone.
+- Frame rate, fan noise, CPU and GPU load on your machine and in your browsers.
+
+## Known to be weak on 2026-12-10
+
+Work on these is running or planned; see [STATUS.md](../STATUS.md).
+
+| Area | What |
+|---|---|
+| Flight | The presets fly too fast and too short: a toss ends after about one second, real ones float for two to four. The cause is under examination (trim of the presets, lift and drag of the model). |
+| Flight | The Stable, The Basic, Front Four and the Heavy-Nosed Plane roll over or turn away when released a few degrees crooked. |
+| Fold screen | No step that turns the paper over. No fold line by a measure, so Front Four cannot be folded by hand. An earlier step's line cannot be changed, only deleted. Nothing can be saved yet. |
+| Fold screen | The mirror line shows in the crease pattern only, not on the paper. On a phone the tool row runs off the right edge when a fold waits for "Fold", and hints say "click". |
+| Throw screen | The result card's sentence and tip come from a simple stand-in; the flight report of the model (twelve kinds of flight, a tip from the plane's own values) is being wired in. |
+| Gallery | The Basic is listed as a dart; its source calls it a glider for a gentle toss. |
+| Browser | Firefox sometimes keeps drawing when nothing moves (seen twice under heavy GPU load, not reproduced on a quiet machine). |
+| Not built | Story mode, sound, saving and sharing planes, Steam. |
