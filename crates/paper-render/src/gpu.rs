@@ -173,6 +173,16 @@ impl Gpu {
         faults.lost.clone().or(error)
     }
 
+    /// Whether the device is known to be lost. A call that draws then
+    /// records no commands: egui-wgpu panics when it cannot write its
+    /// buffers on a lost device.
+    pub(crate) fn is_lost(&self) -> bool {
+        // Natively the device says that it is lost when it is polled. This
+        // poll does not wait; in the browser it does nothing.
+        let _ = self.device.poll(wgpu::PollType::Poll);
+        faults(&self.faults).lost.is_some()
+    }
+
     /// [`Gpu::take_error`] as the result of a call that draws.
     pub(crate) fn check(&self) -> Result<(), RenderError> {
         self.take_error().map_or(Ok(()), Err)
@@ -184,6 +194,13 @@ impl Gpu {
     /// it got.
     pub fn fit(&self, size: [u32; 2]) -> [u32; 2] {
         size.map(|side| side.clamp(1, self.max_texture_side()))
+    }
+
+    /// Destroys the device, as a driver reset does: from now on every call
+    /// returns `RenderError::DeviceLost`. For tests of what follows a lost
+    /// device, natively and through the browser's test interface.
+    pub fn destroy(&self) {
+        self.device.destroy();
     }
 
     /// Name and backend of the adapter in use.

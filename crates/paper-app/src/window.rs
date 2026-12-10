@@ -6,22 +6,28 @@
 //! scale factor, so a finger path turns the camera alike at any pixel ratio.
 //! The shell draws only when something changes: on input, while egui
 //! animates, and when the GPU connects. `frames` records who asked for each
-//! frame, and has the rule for the one frame drawn again before the window
-//! sleeps.
+//! frame.
+//!
+//! When the GPU does not draw a frame, `graphics::faults` says what to do,
+//! and the window does it: draw again, draw with less, tell the player, or
+//! connect to the GPU anew by the path of the start. The core, and with it
+//! the player's plane, stays.
 
 use std::sync::Arc;
 
-use paper_render::{BackendChoice, Gpu, GpuError, Renderer, WindowSurface};
+use paper_render::{BackendChoice, Gpu, GpuError, Quality, RenderError, Renderer, WindowSurface};
 use web_time::Instant;
 use winit::application::ApplicationHandler;
 use winit::event::{StartCause, TouchPhase, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy, OwnedDisplayHandle};
 use winit::window::{Window, WindowId};
 
 use crate::core::{Core, FrameInput};
 use crate::frames::{Cause, Frames};
 use crate::graphics::Graphics;
+use crate::graphics::faults::{self, Reaction, Streak};
 use crate::pictures::PictureTextures;
+use crate::ui::text;
 
 /// The result of connecting to the GPU. Connecting is asynchronous in the
 /// browser, so it arrives as an event.
@@ -49,13 +55,17 @@ pub struct WindowOptions {
     pub frame_causes: bool,
 }
 
-#[derive(Debug)]
 pub struct Shell {
     proxy: EventLoopProxy<Connected>,
     options: WindowOptions,
     core: Core,
     window: Option<Arc<Window>>,
+    /// Egui-winit's view of the window, from the first connection on. It
+    /// stays when the GPU is replaced.
+    egui: Option<egui_winit::State>,
     running: Option<Running>,
+    /// What the frames before left behind for `graphics::faults`.
+    streak: Streak,
     /// When egui asked for the next frame.
     next_frame: Option<Instant>,
     last_time: Option<f64>,
@@ -67,14 +77,24 @@ pub struct Shell {
     draw_times: crate::web::DrawTimes,
 }
 
-/// Everything that exists once the GPU is connected.
+/// Everything on the GPU. It goes with the GPU when the device is lost.
 struct Running {
     gpu: Gpu,
     surface: WindowSurface,
     renderer: Renderer,
-    egui: egui_winit::State,
     /// The textures of the gallery's pictures.
     pictures: PictureTextures,
+}
+
+impl std::fmt::Debug for Shell {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Shell")
+            .field("core", &self.core)
+            .field("running", &self.running)
+            .field("streak", &self.streak)
+            .field("frames", &self.frames)
+            .finish_non_exhaustive()
+    }
 }
 
 impl std::fmt::Debug for Running {
@@ -90,7 +110,9 @@ impl Shell {
             options,
             core,
             window: None,
+            egui: None,
             running: None,
+            streak: Streak::default(),
             next_frame: None,
             last_time: None,
             frames: Frames::default(),
@@ -99,8 +121,17 @@ impl Shell {
         }
     }
 
-    fn redraw(&mut self, window: &Window, event_loop: &ActiveEventLoop) {
-        let Some(running) = &mut self.running else { return };
+    fn redraw(&mut self, window: &Arc<Window>, event_loop: &ActiveEventLoop) {
+        let (Some(running), Some(egui)) = (&mut self.running, &mut self.egui) else { return };
+        #[cfg(target_arch = "wasm32")]
+        if crate::web::context_lost() {
+            return;
+        }
+        // The test interface's stand-in for a driver reset (`web.rs`).
+        #[cfg(target_arch = "wasm32")]
+        if crate::web::take_lose_device() {
+            running.gpu.destroy();
+        }
         #[cfg(target_arch = "wasm32")]
         let started = Instant::now();
         // Follow the window's size here rather than on resize events: in the
@@ -109,7 +140,7 @@ impl Shell {
         if [size.width, size.height] != running.surface.size() {
             running.surface.resize(&running.gpu, [size.width, size.height]);
         }
-        let mut raw = running.egui.take_egui_input(window);
+        let mut raw = egui.take_egui_input(window);
         #[cfg(target_arch = "wasm32")]
         {
             raw.safe_area_insets = Some(egui::SafeAreaInsets(crate::web::safe_area()));
@@ -137,30 +168,39 @@ impl Shell {
         {
             eprintln!("frame {line}");
         }
-        running.egui.handle_platform_output(window, frame.platform);
+        egui.handle_platform_output(window, frame.platform);
         running.renderer.set_setting(frame.scene.setting);
         // The interface moves into the renderer, which applies its textures.
-        let _outcome = running
-            .renderer
-            .render_to_surface(
-                &running.gpu,
-                &mut running.surface,
-                &frame.scene.scene(),
-                frame.scene.view_rect,
-                Some(frame.ui),
-            )
-            .expect("the GPU draws the frame");
+        let drawn = running.renderer.render_to_surface(
+            &running.gpu,
+            &mut running.surface,
+            &frame.scene.scene(),
+            frame.scene.view_rect,
+            Some(frame.ui),
+        );
         let after = frame.repaint_after;
+        let (streak, reaction) = faults::react(self.streak, &drawn);
+        self.streak = streak;
+        running.pictures.free(&mut running.renderer, &frame.pictures.free);
         // One picture per frame, after the frame: the interface never waits
-        // for a row of pictures, and the next frame shows the new one.
-        let rendered = running.pictures.apply(&running.gpu, &mut running.renderer, frame.pictures);
-        let pictured = rendered.is_some();
-        if let Some((job, texture)) = rendered {
-            self.core.picture_ready(job, texture);
+        // for a row of pictures, and the next frame shows the new one. Not
+        // on a GPU that just failed; the slot asks again.
+        let job = frame.pictures.job.filter(|_| drawn.is_ok());
+        let pictured = job.is_some();
+        let mut picture_reaction = (None, Reaction::Rest);
+        if let Some(job) = job {
+            let rendered = running.pictures.render(&running.gpu, &mut running.renderer, &job);
+            if let Err(error) = &rendered {
+                let (streak, reaction) = faults::react_to_picture(self.streak, error);
+                self.streak = streak;
+                picture_reaction = (Some(error.clone()), reaction);
+            }
+            self.core.picture_ready(job, rendered);
         }
-        // The rule is in `frames`: the next frame now, or a sleep, with the
-        // last frame once more before it if the renderer may have skipped it.
-        let then = self.frames.after_frame(after, pictured);
+        let retry = self.carry_out(reaction, drawn.err(), window, event_loop);
+        let retry = self.carry_out(picture_reaction.1, picture_reaction.0, window, event_loop) || retry;
+        // The rule is in `frames`: the next frame now, or a sleep.
+        let then = self.frames.after_frame(after, pictured, retry);
         #[cfg(target_arch = "wasm32")]
         {
             self.draw_times.add(started.elapsed());
@@ -179,12 +219,106 @@ impl Shell {
             None => ControlFlow::Wait,
         });
     }
+
+    /// Does what `graphics::faults` decided about a frame. `error` is the
+    /// renderer's, if it gave one. Returns whether the window draws again.
+    fn carry_out(
+        &mut self,
+        reaction: Reaction,
+        error: Option<RenderError>,
+        window: &Arc<Window>,
+        event_loop: &ActiveEventLoop,
+    ) -> bool {
+        match reaction {
+            Reaction::Rest => false,
+            Reaction::DrawAgain => true,
+            Reaction::Report => {
+                if let Some(error) = error {
+                    crate::report(&format!("the GPU refused a call, and the window draws on: {error}"));
+                }
+                true
+            }
+            Reaction::Lighten => {
+                if let Some(running) = &mut self.running {
+                    running.pictures.clear(&mut running.renderer);
+                    lighten(&running.gpu, &mut running.renderer);
+                }
+                self.core.lighten();
+                true
+            }
+            Reaction::TellOutOfMemory => {
+                self.core.tell_out_of_memory();
+                true
+            }
+            Reaction::Reconnect => {
+                // Everything on the GPU goes with it. Egui-winit and the
+                // core stay; the core learns of the new GPU when it is there.
+                self.running = None;
+                #[cfg(target_arch = "wasm32")]
+                crate::web::set_status(Some(text::RECONNECTING));
+                connect(self.proxy.clone(), window.clone(), event_loop.owned_display_handle(), self.options.backend);
+                false
+            }
+            Reaction::GiveUp => {
+                crate::report_fatal(text::graphics_gone());
+                event_loop.exit();
+                false
+            }
+        }
+    }
+}
+
+/// Draws with less: the GPU is short of memory.
+fn lighten(gpu: &Gpu, renderer: &mut Renderer) {
+    renderer.set_quality(gpu, Quality::Low);
+    renderer.set_max_pixels_per_point(1.0);
+}
+
+/// Connects to the GPU for `window` and sends the result to the event
+/// loop: at the start, after a lost device, and in the browser when a lost
+/// WebGL context comes back.
+pub(crate) fn connect(
+    proxy: EventLoopProxy<Connected>,
+    window: Arc<Window>,
+    display: OwnedDisplayHandle,
+    backend: BackendChoice,
+) {
+    let size = window.inner_size();
+    let connecting = Gpu::with_window(window, display, [size.width, size.height], backend);
+    let connection = |(gpu, surface): (Gpu, WindowSurface)| {
+        let graphics = Graphics::from_info(&gpu.adapter_info());
+        Connection { gpu, surface, graphics }
+    };
+    // The event loop is gone only when the program ends, so a failed
+    // send has nobody left to tell.
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = proxy.send_event(pollster::block_on(connecting).map(connection));
+    #[cfg(target_arch = "wasm32")]
+    wasm_bindgen_futures::spawn_local(async move {
+        let connected = match connecting.await.map(connection) {
+            // WebGPU in Chromium tells wgpu no adapter name.
+            Ok(mut connection) if connection.graphics.adapter.is_empty() => {
+                let name = crate::web::webgpu_adapter_name().await;
+                connection.graphics = connection.graphics.with_name(&name);
+                Ok(connection)
+            }
+            other => other,
+        };
+        let _ = proxy.send_event(connected);
+    });
 }
 
 impl ApplicationHandler<Connected> for Shell {
-    fn new_events(&mut self, _event_loop: &ActiveEventLoop, cause: StartCause) {
+    fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
+        #[cfg(target_arch = "wasm32")]
+        crate::web::count_wake();
         if let StartCause::ResumeTimeReached { .. } = cause {
+            // The time has passed: leaving `WaitUntil` set to it would wake
+            // the browser's event loop again at once, and again, until the
+            // frame comes (winit's web runner schedules a time in the past
+            // with a delay of 0).
             self.next_frame = None;
+            self.schedule(event_loop);
             if let Some(window) = &self.window {
                 self.frames.ask(Cause::Timer);
                 window.request_redraw();
@@ -220,36 +354,17 @@ impl ApplicationHandler<Connected> for Shell {
             }
         };
         self.window = Some(window.clone());
-
-        let size = window.inner_size();
-        let connecting = Gpu::with_window(
-            window,
-            event_loop.owned_display_handle(),
-            [size.width, size.height],
-            self.options.backend,
-        );
-        let proxy = self.proxy.clone();
-        let connection = |(gpu, surface): (Gpu, WindowSurface)| {
-            let graphics = Graphics::from_info(&gpu.adapter_info());
-            Connection { gpu, surface, graphics }
-        };
-        // The event loop is gone only when the program ends, so a failed
-        // send has nobody left to tell.
-        #[cfg(not(target_arch = "wasm32"))]
-        let _ = proxy.send_event(pollster::block_on(connecting).map(connection));
+        // WebGL loses its context with a driver reset, and gets it back.
         #[cfg(target_arch = "wasm32")]
-        wasm_bindgen_futures::spawn_local(async move {
-            let connected = match connecting.await.map(connection) {
-                // WebGPU in Chromium tells wgpu no adapter name.
-                Ok(mut connection) if connection.graphics.adapter.is_empty() => {
-                    let name = crate::web::webgpu_adapter_name().await;
-                    connection.graphics = connection.graphics.with_name(&name);
-                    Ok(connection)
-                }
-                other => other,
-            };
-            let _ = proxy.send_event(connected);
-        });
+        {
+            let (proxy, display, backend) =
+                (self.proxy.clone(), event_loop.owned_display_handle(), self.options.backend);
+            let again = window.clone();
+            crate::web::watch_webgl_context(&window, move || {
+                connect(proxy.clone(), again.clone(), display.clone(), backend);
+            });
+        }
+        connect(self.proxy.clone(), window, event_loop.owned_display_handle(), self.options.backend);
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, connected: Connected) {
@@ -258,31 +373,28 @@ impl ApplicationHandler<Connected> for Shell {
             Ok(Connection { gpu, surface, graphics }) => {
                 let mut renderer = Renderer::new(&gpu, surface.format());
                 renderer.set_quality(&gpu, graphics.quality());
-                self.core.set_graphics(graphics);
-                let mut egui = egui_winit::State::new(
-                    self.core.egui_ctx().clone(),
-                    egui::ViewportId::ROOT,
-                    window,
-                    Some(window.scale_factor() as f32),
-                    window.theme(),
-                    None,
-                );
-                // Egui-winit starts without the focus and waits for winit
-                // to say otherwise. Winit said so while the GPU was still
-                // connecting, when there was nobody to hear it: the browser
-                // focuses the canvas as it creates it. Without this the
-                // program took itself for unfocused until the player left
-                // the page and came back, and a throw by aim and hold was
-                // called off one frame after the press.
-                if window.has_focus() {
-                    let _ = egui.on_window_event(window, &WindowEvent::Focused(true));
+                if self.streak.lightened() {
+                    lighten(&gpu, &mut renderer);
                 }
-                self.running = Some(Running { gpu, surface, renderer, egui, pictures: PictureTextures::default() });
+                self.core.set_graphics(graphics);
+                match &self.egui {
+                    // Connected anew: the textures of the old GPU are gone.
+                    Some(_) => self.core.gpu_replaced(),
+                    None => self.egui = Some(new_egui_state(self.core.egui_ctx(), window)),
+                }
+                self.running = Some(Running { gpu, surface, renderer, pictures: PictureTextures::default() });
+                #[cfg(target_arch = "wasm32")]
+                crate::web::set_status(None);
                 self.frames.ask(Cause::Connected);
                 window.request_redraw();
             }
+            Err(error) if self.streak.reconnecting() => {
+                crate::report(&error.to_string());
+                crate::report_fatal(text::graphics_gone());
+                event_loop.exit();
+            }
             Err(error) => {
-                crate::report_fatal(&crate::ui::text::no_graphics(&error.to_string()));
+                crate::report_fatal(&text::no_graphics(&error.to_string()));
                 event_loop.exit();
             }
         }
@@ -298,7 +410,7 @@ impl ApplicationHandler<Connected> for Shell {
             self.redraw(&window, event_loop);
             return;
         }
-        if let Some(running) = &mut self.running {
+        if let Some(egui) = &mut self.egui {
             // Neither a lost focus nor a cancelled touch is followed by a
             // release. Without one the camera would keep turning with the
             // next pointer move.
@@ -314,11 +426,11 @@ impl ApplicationHandler<Connected> for Shell {
                 _ => None,
             };
             if let Some(at) = ended {
-                running.egui.egui_input_mut().events.extend(release_events(self.core.egui_ctx(), at));
+                egui.egui_input_mut().events.extend(release_events(self.core.egui_ctx(), at));
             }
             // Egui-winit gets every event, so that it keeps what it knows
             // of the window. It answers most of them with "repaint".
-            if running.egui.on_window_event(&window, &event).repaint && !changes_nothing(&event) {
+            if egui.on_window_event(&window, &event).repaint && !changes_nothing(&event) {
                 self.frames.ask(Cause::Event(event_name(&event)));
                 window.request_redraw();
             }
@@ -333,6 +445,28 @@ impl ApplicationHandler<Connected> for Shell {
             _ => {}
         }
     }
+}
+
+/// Egui-winit's state for `window`, made at the first connection.
+fn new_egui_state(ctx: &egui::Context, window: &Window) -> egui_winit::State {
+    let mut egui = egui_winit::State::new(
+        ctx.clone(),
+        egui::ViewportId::ROOT,
+        window,
+        Some(window.scale_factor() as f32),
+        window.theme(),
+        None,
+    );
+    // Egui-winit starts without the focus and waits for winit to say
+    // otherwise. Winit said so while the GPU was still connecting, when
+    // there was nobody to hear it: the browser focuses the canvas as it
+    // creates it. Without this the program took itself for unfocused until
+    // the player left the page and came back, and a throw by aim and hold
+    // was called off one frame after the press.
+    if window.has_focus() {
+        let _ = egui.on_window_event(window, &WindowEvent::Focused(true));
+    }
+    egui
 }
 
 /// True for the window events egui-winit answers with "repaint" although

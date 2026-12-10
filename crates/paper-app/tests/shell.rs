@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use egui::epaint::MarginF32;
 use egui::{Key, Pos2, Vec2};
-use paper_app::fold_stage::Progress;
 use paper_app::core::{Core, FrameInput};
+use paper_app::fold_stage::Progress;
 use paper_app::frames::{Cause, Frames};
 use paper_app::headless::{Headless, ScriptError};
 use paper_app::pictures::Slot;
@@ -111,7 +111,7 @@ fn the_gallery_asks_for_each_picture_once_and_then_sleeps() {
         output.ui.textures_delta.clear();
         if let Some(job) = output.pictures.job {
             jobs.push(job.slot);
-            core.picture_ready(job, egui::TextureId::User(jobs.len() as u64));
+            core.picture_ready(job, Ok(egui::TextureId::User(jobs.len() as u64)));
         }
         last = output.repaint_after;
     }
@@ -1017,7 +1017,8 @@ fn window_frames(app: &mut Headless, frames: &mut Frames, first: Cause, most: us
         }
         frames.drawn(app.core().egui_ctx().repaint_causes().into_iter().map(Cause::from));
         lines.push(frames.last_line().expect("a frame was drawn"));
-        let then = frames.after_frame(app.repaint_after(), false);
+        // The headless runner draws every frame: none to retry.
+        let then = frames.after_frame(app.repaint_after(), false, false);
         match (then.draw_now, then.wake_after) {
             (true, _) => {}
             (false, Some(after)) if after < Duration::from_secs(1) => {
@@ -1030,18 +1031,17 @@ fn window_frames(app: &mut Headless, frames: &mut Frames, first: Cause, most: us
     lines
 }
 
-/// The lines of `--frame-causes` for the real program, and the window's
-/// rule for the frame it repeats: a click draws its frames, the frames an
-/// animation asks for name the place that asked, the plane is worked out
-/// in frames that the timer asked for, and then the window draws its last
-/// frame once more and sleeps.
+/// The lines of `--frame-causes` for the real program: a click draws its
+/// frames, the frames an animation asks for name the place that asked, the
+/// plane is worked out in frames that the timer asked for, and then the
+/// window sleeps. A drawn frame is not drawn again.
 #[test]
-fn the_frame_causes_name_who_asked_and_the_window_sleeps_after_one_repeat() {
+fn the_frame_causes_name_who_asked_and_the_window_sleeps_after_the_last() {
     let mut app = Headless::start(DESKTOP[0], DESKTOP[1]);
     let mut frames = Frames::default();
     app.advance(1.0);
     let lines = window_frames(&mut app, &mut frames, Cause::Event("CursorMoved"), 50);
-    assert_eq!(lines, ["1: CursorMoved", "2: repeat"], "an idle gallery: the frame and its repeat");
+    assert_eq!(lines, ["1: CursorMoved"], "an idle gallery: one frame");
 
     // A click on a card: the page opens, and its plane is worked out for
     // flight after the rest, in frames the timer asked for.
@@ -1051,14 +1051,11 @@ fn the_frame_causes_name_who_asked_and_the_window_sleeps_after_one_repeat() {
     let lines = window_frames(&mut app, &mut frames, Cause::Event("MouseInput"), 200);
     assert!(lines.len() < 200, "the window sleeps in the end: {lines:?}");
     assert!(lines[0].ends_with("MouseInput") || lines[0].contains("MouseInput,"), "{lines:?}");
-    // One repeat before each sleep: before the wait for the timer, and at
-    // the end. The timer's frame works the model out and asks for the next,
-    // which works out the stiffness.
+    // The timer's frame works the model out and asks for the next, which
+    // works out the stiffness; then the window sleeps.
     let causes: Vec<&str> = lines.iter().map(|line| line.split_once(": ").expect("a number, then causes").1).collect();
     let timer = causes.iter().position(|cause| *cause == "timer").expect("the rest ends by the timer");
-    assert_eq!(causes[timer - 1], "repeat", "{lines:?}");
-    assert_eq!(causes[timer + 1..], ["next", "next", "repeat"], "{lines:?}");
-    assert_eq!(causes.iter().filter(|cause| **cause == "repeat").count(), 2, "{lines:?}");
+    assert_eq!(causes[timer + 1..], ["next", "next"], "{lines:?}");
     let state = app.core().app();
     assert!(state.next_to_fly().is_some_and(|plane| state.throw.missing_for(plane).is_none()), "the plane is ready");
 
@@ -1071,7 +1068,6 @@ fn the_frame_causes_name_who_asked_and_the_window_sleeps_after_one_repeat() {
     for line in &lines[1..] {
         assert!(line.contains("next") && line.contains("paper-app/src/core.rs:"), "an animation's frame: {line}");
     }
-    assert!(lines.iter().all(|line| !line.contains("repeat")), "no repeat while frames follow each other");
 }
 
 /// The gallery replaces the plane in work. A gallery plane as it came can be
@@ -1402,4 +1398,3 @@ fn a_first_time_player_goes_through_the_program() {
         station(&mut app, "the question before a plane is replaced", Scrolls::Page);
     }
 }
-

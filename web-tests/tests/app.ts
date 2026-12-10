@@ -43,6 +43,8 @@ export type AppState = {
    * itself: 0 for at once, `null` if it sleeps until the next input.
    */
   wakeAfter: number | null;
+  /** How often the browser has woken the program's event loop, set at each wake. */
+  wakes: number;
   camera: { eye: [number, number, number]; target: [number, number, number] } | null;
   /** `null` outside the Throw step and for a plane that cannot fly. */
   throw: ThrowState | null;

@@ -29,7 +29,18 @@ pub fn typed_number(text: &str) -> Option<f64> {
     if separators > 1 {
         return None;
     }
-    let number: String = number.chars().map(|c| if c == ',' { '.' } else if c == '−' { '-' } else { c }).collect();
+    let number: String = number
+        .chars()
+        .map(|c| {
+            if c == ',' {
+                '.'
+            } else if c == '−' {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
     number.parse::<f64>().ok().filter(|number| number.is_finite())
 }
 
@@ -69,8 +80,10 @@ mod tests {
 
     #[test]
     fn text_that_is_no_finite_number_is_none() {
-        let refused =
-            ["", "  ", "mm", "nan", "inf", "-inf", "1e400", "1e3", "1.000,5", "1,2,3", "7.5.1", "1-2", "5 m 3", "-", "5%"];
+        let refused = [
+            "", "  ", "mm", "nan", "inf", "-inf", "1e400", "1e3", "1.000,5", "1,2,3", "7.5.1", "1-2", "5 m 3", "-",
+            "5%",
+        ];
         for text in refused {
             assert_eq!(typed_number(text), None, "{text:?}");
         }

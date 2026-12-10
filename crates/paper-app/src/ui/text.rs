@@ -97,9 +97,36 @@ pub fn time_of(time: f64, duration: f64) -> String {
 }
 
 /// Shown in place of the program when it cannot draw at all.
+/// Said when the program cannot connect to the GPU at the start. `detail`
+/// is the renderer's own sentence about it.
 pub fn no_graphics(detail: &str) -> String {
-    format!("Paperplane cannot draw here: this device or browser offers neither WebGPU nor WebGL2 ({detail}).")
+    if cfg!(target_arch = "wasm32") {
+        format!(
+            "Paperplane cannot draw here: this browser offers neither WebGPU nor WebGL2 ({detail}). \
+             Reload the page, or try another browser."
+        )
+    } else {
+        format!(
+            "Paperplane cannot draw here: it found no graphics card it can draw with ({detail}). \
+             Installing the graphics card's driver usually helps."
+        )
+    }
 }
+
+/// Shown while the program connects to the GPU again after losing it.
+pub const RECONNECTING: &str = "Reconnecting to the graphics card…";
+
+/// Said when the program lost the GPU and could not connect to it again.
+pub fn graphics_gone() -> &'static str {
+    if cfg!(target_arch = "wasm32") {
+        "Paperplane lost the graphics card and cannot reconnect to it. Reload the page to go on."
+    } else {
+        "Paperplane lost the graphics card and cannot reconnect to it. Start Paperplane again to go on."
+    }
+}
+
+/// Said when the GPU ran out of memory although the window draws with less.
+pub const OUT_OF_MEMORY: &str = "The graphics card is out of memory; pictures are simpler now.";
 
 pub fn step_label(step: Step) -> &'static str {
     match step {

@@ -1071,6 +1071,10 @@ impl Renderer {
     }
 
     pub(crate) fn draw(&mut self, gpu: &Gpu, scene: &Scene, view_rect: ViewRect, output: Output, ui: Option<&UiFrame>) {
+        // The caller returns the lost device as its error.
+        if gpu.is_lost() {
+            return;
+        }
         self.free_released();
         if let Some(plane) = &scene.plane {
             self.update_paper(gpu, plane);

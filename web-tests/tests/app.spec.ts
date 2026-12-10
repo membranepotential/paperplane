@@ -9,9 +9,11 @@ import {
   saveScreenshot,
   settle,
   state,
+  type AppState,
   type Rect,
   redraw,
 } from "./app";
+import { APP_PORT } from "../playwright.config";
 
 function meanDifference(a: number[], b: number[]) {
   let sum = 0;
@@ -78,24 +80,83 @@ test("an idle program stops drawing, in the gallery and in a step", { tag: "@sof
 
 /**
  * The program keeps a record of who asked for each frame (`frames.rs`), for
- * the day frames do not stop. And because the renderer can skip a frame
- * without a word, the window draws its last frame once more before it
- * sleeps: once, however many frames came before.
+ * the day frames do not stop. A frame the GPU drew is not drawn again; only
+ * one it did not draw is retried (`graphics/faults.rs`).
  */
-test("each frame has a cause on record, and the last one is drawn once more before the program sleeps", { tag: "@software" }, async ({ page }) => {
+test("each frame has a cause on record, and a drawn frame is not drawn again", { tag: "@software" }, async ({ page }) => {
   const problems = await open(page);
   await settle(page);
   const before = await state(page);
   await redraw(page);
   const after = await state(page);
   const drawn = after.frames - before.frames;
-  expect(drawn, "a pointer move draws a frame and its repeat").toBeGreaterThanOrEqual(2);
+  expect(drawn, "a pointer move draws a frame").toBeGreaterThanOrEqual(1);
   expect(drawn, "the record holds them all").toBeLessThanOrEqual(after.frameCauses.length);
   const causes = after.frameCauses.slice(-drawn);
   expect(causes[0], "the first frame names the pointer move").toMatch(new RegExp(`^${before.frames + 1}: .*CursorMoved`));
-  expect(causes[causes.length - 1], "the last frame is the repeat").toBe(`${after.frames}: repeat`);
-  expect(causes.filter((line) => line.includes("repeat")), "one repeat, not a chain").toHaveLength(1);
+  expect(causes.filter((line) => line.includes("retry")), "nothing to retry").toEqual([]);
   expect(problems).toEqual([]);
+});
+
+/**
+ * When the time a frame asked for comes, the event loop wakes once and asks
+ * the browser for an animation frame. It used to keep the time that had
+ * passed, and winit's web runner then woke it again at once, and again,
+ * until the animation frame came: in a hidden tab, which gets no animation
+ * frames, for ever. The browser's animation frames come 100 ms late here,
+ * as on a busy page, so that such a spin would show. The page opens a
+ * plane, whose flight the program works out in a frame it wakes itself for
+ * after the player rests.
+ */
+test("a timer wakes the event loop once, not until the next animation frame", async ({ page }, testInfo) => {
+  await page.addInitScript(() => {
+    const later = new Map<number, number>();
+    const request = window.requestAnimationFrame.bind(window);
+    const cancel = window.cancelAnimationFrame.bind(window);
+    let next = 1;
+    window.requestAnimationFrame = (callback) => {
+      const id = next++;
+      later.set(id, window.setTimeout(() => later.set(id, -request(callback)), 100));
+      return id;
+    };
+    window.cancelAnimationFrame = (id) => {
+      const pending = later.get(id);
+      if (pending === undefined) return;
+      if (pending < 0) cancel(-pending);
+      else window.clearTimeout(pending);
+      later.delete(id);
+    };
+  });
+  const problems = await open(page);
+  await settle(page);
+  const before = await state(page);
+  await press(page, "plane-classic_dart", testInfo);
+  // `press` waits until the program rests: after the timer's frame.
+  await page.waitForTimeout(1000);
+  const after = await state(page);
+  const frames = after.frames - before.frames;
+  const timers = after.frameCauses.slice(-frames).filter((line) => line.includes("timer"));
+  expect(timers.length, `a frame the timer asked for:\n${after.frameCauses.join("\n")}`).toBeGreaterThanOrEqual(1);
+  // Each frame takes a wake for its animation frame and one for what asked
+  // for it; a spin takes one every 4 ms or so while the frame is late.
+  const wakes = after.wakes - before.wakes;
+  testInfo.annotations.push({ type: "wakes", description: `${wakes} wakes for ${frames} frames` });
+  expect(wakes, `${wakes} wakes of the event loop for ${frames} frames`).toBeLessThanOrEqual(3 * frames + 10);
+  expect(problems).toEqual([]);
+});
+
+/**
+ * A download that fails leaves no "Loading" for ever: the page says what
+ * failed and offers to load again, which then works.
+ */
+test("a failed download says so and loads again", async ({ page }) => {
+  await page.route("**/*.wasm", (route) => route.abort());
+  await page.goto(`http://localhost:${APP_PORT}/index.html`);
+  await expect(page.locator("#status")).toContainText("Paperplane could not load");
+  await page.unroute("**/*.wasm");
+  await page.locator("#load-again").click();
+  await page.waitForFunction(() => (window as unknown as { paperplane: AppState }).paperplane.ready, null, { timeout: 0 });
+  await expect(page.locator("#status")).toBeHidden();
 });
 
 test("the menu opens the gallery again", async ({ page }, testInfo) => {

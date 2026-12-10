@@ -72,7 +72,9 @@ pub enum Stage {
     /// has changes of their own: the shell asks before it replaces that.
     /// The question is asked on the gallery and lives in its stage, so no
     /// other screen can be left with it.
-    Gallery { replacing: Option<OpenPlane> },
+    Gallery {
+        replacing: Option<OpenPlane>,
+    },
     Fold(FoldView),
     Throw(ThrowStage),
     /// A screen that exists only in this crate's tests, to prove the

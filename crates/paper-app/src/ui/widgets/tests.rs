@@ -212,7 +212,10 @@ fn a_readout_keeps_its_value_clear_of_a_long_label() {
                 if live { live_readout(ui, label, value) } else { number_readout(ui, label, value) }
             });
             let (label_rect, value_rect) = (text_rect(&bench.shapes, label), text_rect(&bench.shapes, value));
-            assert!(!label_rect.intersects(value_rect), "{label:?} and {value:?} in {width}: {label_rect:?} {value_rect:?}");
+            assert!(
+                !label_rect.intersects(value_rect),
+                "{label:?} and {value:?} in {width}: {label_rect:?} {value_rect:?}"
+            );
             let right = Bench::area().left() + width;
             assert!(value_rect.right() <= right + 0.5, "{value:?} stays in its row: {value_rect:?}");
             assert!(label_rect.right() <= right + 0.5 || label.split_whitespace().count() == 1, "{label:?} wraps");

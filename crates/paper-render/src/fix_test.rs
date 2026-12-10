@@ -253,7 +253,24 @@ fn a_lost_device_is_an_error_and_stays_one() {
     };
     let scene = Scene { camera: crate::image_test::camera(), plane: Some(plane), overlay: &[] };
     renderer.render_to_image(&gpu, &scene, [32, 32]).expect("readback works");
-    gpu.device.destroy();
+    let ctx = egui::Context::default();
+    let mut ui = || {
+        let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            egui::Area::new(egui::Id::new("text")).show(ctx, |ui| ui.label("A lost device draws no text."));
+        });
+        Some(crate::UiFrame {
+            primitives: ctx.tessellate(output.shapes, output.pixels_per_point),
+            textures_delta: output.textures_delta,
+            pixels_per_point: output.pixels_per_point,
+        })
+    };
+    renderer.render_frame_to_image(&gpu, &scene, ViewRect::FULL, [48, 48], ui()).expect("the interface draws");
+    gpu.destroy();
+    // At once, with an interface: egui-wgpu panicked when it could not
+    // write its buffers on the lost device, which natively says that it is
+    // lost only when it is polled.
+    let result = renderer.render_frame_to_image(&gpu, &scene, ViewRect::FULL, [48, 48], ui());
+    assert!(matches!(result, Err(ImageError::Gpu(RenderError::DeviceLost { .. }))), "{result:?}");
     for _ in 0..2 {
         let result = renderer.render_to_image(&gpu, &scene, [48, 48]);
         assert!(matches!(result, Err(ImageError::Gpu(RenderError::DeviceLost { .. }))), "{result:?}");

@@ -18,7 +18,7 @@ use paper_render::{Camera, LinePattern, OverlayLine, Scene, Setting, UiFrame, Vi
 use crate::fold_stage::{self, FoldTab};
 use crate::gallery;
 use crate::graphics::Graphics;
-use crate::pictures::{PictureJob, PictureWork, Pictures};
+use crate::pictures::{PictureJob, PictureWork, Pictures, Rendered};
 use crate::plane::FlightReady;
 use crate::screen::{
     Areas, CameraRequest, Destination, GalleryFrame, MAX_DT, OpenPlane, PanelAreas, Placed, Pointer, Projection,
@@ -116,6 +116,34 @@ pub struct Core {
     texts: Option<Vec<ShownText>>,
     /// What the program draws with, once the shell has connected the GPU.
     graphics: Option<Graphics>,
+    /// The shell draws with a new GPU, which has none of egui's textures:
+    /// the next frame sends the font's whole texture again.
+    send_fonts_again: bool,
+}
+
+/// A line of the notice strip under the top bar. One shows at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Notice {
+    /// The GPU ran out of memory although the window draws with less.
+    OutOfMemory,
+    /// The adapter draws on the processor.
+    Software,
+}
+
+impl Notice {
+    fn name(self) -> &'static str {
+        match self {
+            Notice::OutOfMemory => "memory-notice",
+            Notice::Software => "software-warning",
+        }
+    }
+
+    fn text(self) -> &'static str {
+        match self {
+            Notice::OutOfMemory => text::OUT_OF_MEMORY,
+            Notice::Software => text::software_warning(),
+        }
+    }
 }
 
 /// State of the shell's own controls.
@@ -126,6 +154,9 @@ struct Shell {
     about_open: bool,
     /// The player has dismissed the warning about a software renderer.
     software_warning_dismissed: bool,
+    /// The GPU ran out of memory, and the player has not dismissed the
+    /// notice that says so.
+    out_of_memory: bool,
     /// The last frame was asked for the Throw step and said "One moment";
     /// this frame enters it. See [`Core::open_step`].
     entering_throw: bool,
@@ -151,6 +182,7 @@ impl Core {
             menu_open: false,
             about_open: false,
             software_warning_dismissed: false,
+            out_of_memory: false,
             entering_throw: false,
             rest: 0.0,
             panel_press: false,
@@ -167,6 +199,7 @@ impl Core {
             layout: None,
             texts: None,
             graphics: None,
+            send_fonts_again: false,
         }
     }
 
@@ -183,7 +216,44 @@ impl Core {
 
     /// Whether the warning about a software renderer shows.
     pub fn software_warning(&self) -> bool {
-        self.graphics.as_ref().is_some_and(|graphics| graphics.software) && !self.shell.software_warning_dismissed
+        self.notice() == Some(Notice::Software)
+    }
+
+    /// The notice that shows, if any. Running out of memory is news; the
+    /// software renderer was known from the start.
+    fn notice(&self) -> Option<Notice> {
+        let software =
+            self.graphics.as_ref().is_some_and(|graphics| graphics.software) && !self.shell.software_warning_dismissed;
+        if self.shell.out_of_memory {
+            Some(Notice::OutOfMemory)
+        } else if software {
+            Some(Notice::Software)
+        } else {
+            None
+        }
+    }
+
+    /// The GPU ran out of memory although the window draws with less: the
+    /// player reads that pictures are simpler now.
+    pub fn tell_out_of_memory(&mut self) {
+        self.shell.out_of_memory = true;
+        self.ctx.request_repaint();
+    }
+
+    /// The GPU is short of memory: the shell has freed every picture, and
+    /// the pictures are rendered anew with fewer pixels.
+    pub fn lighten(&mut self) {
+        self.pictures.lighten();
+        self.ctx.request_repaint();
+    }
+
+    /// The shell draws with a new GPU: every texture of the old one is
+    /// gone. The pictures are rendered anew, and egui's font texture is
+    /// sent again with the next frame.
+    pub fn gpu_replaced(&mut self) {
+        self.pictures.forget();
+        self.send_fonts_again = true;
+        self.ctx.request_repaint();
     }
 
     /// The egui context, for a shell that translates platform events.
@@ -239,10 +309,11 @@ impl Core {
         self.texts.as_deref().unwrap_or_default()
     }
 
-    /// Takes the picture a shell rendered into `texture` for the job of
-    /// [`FrameOutput::pictures`].
-    pub fn picture_ready(&mut self, job: PictureJob, texture: egui::TextureId) {
-        self.pictures.ready(job, texture);
+    /// Takes what became of the job of [`FrameOutput::pictures`]: the
+    /// texture a shell rendered it into, or the GPU's error (see
+    /// `pictures`, "When the GPU cannot render a picture").
+    pub fn picture_ready(&mut self, job: PictureJob, rendered: Rendered) {
+        self.pictures.ready(job, rendered);
         self.ctx.request_repaint();
     }
 
@@ -281,9 +352,17 @@ impl Core {
         let repaint_after =
             output.viewport_output.get(&ViewportId::ROOT).map_or(Duration::MAX, |viewport| viewport.repaint_delay);
         let repaint_after = self.get_ready_to_fly(passed, input, repaint_after);
+        let mut textures_delta = output.textures_delta;
+        if std::mem::take(&mut self.send_fonts_again) {
+            // Egui sends the font texture whole only when it makes a new
+            // one, and then only changes. The whole comes first.
+            let fonts = ctx.fonts(|fonts| fonts.image());
+            let whole = egui::epaint::ImageDelta::full(fonts, egui::epaint::TextureAtlas::texture_options());
+            textures_delta.set.entry(egui::TextureId::default()).or_default().insert(0, whole);
+        }
         let ui = UiFrame {
             primitives: ctx.tessellate(output.shapes, output.pixels_per_point),
-            textures_delta: output.textures_delta,
+            textures_delta,
             pixels_per_point: output.pixels_per_point,
         };
         FrameOutput {
@@ -346,15 +425,13 @@ impl Core {
         // Egui holds the insets; the layout places everything in the whole
         // window and keeps content out of them itself.
         let (screen, safe) = ctx.input(|input| (input.viewport_rect(), input.safe_area_insets().0));
-        // The warning has a strip of the layout of its own, as high as its
+        // The notice has a strip of the layout of its own, as high as its
         // text needs at this width, so that no card of a screen meets it.
-        let warning = self.software_warning();
-        let notice_height = if warning {
+        let notice = self.notice();
+        let notice_height = notice.map_or(0.0, |notice| {
             let width = Layout::notice_width(screen, safe);
-            widgets::notice_height(ctx, metrics, width, text::software_warning(), text::DISMISS)
-        } else {
-            0.0
-        };
+            widgets::notice_height(ctx, metrics, width, notice.text(), text::DISMISS)
+        });
         let layout = Layout::new(screen, safe, metrics, sheet_open, slot_buttons(&self.app), notice_height);
         self.layout = Some(layout);
 
@@ -369,11 +446,14 @@ impl Core {
                 Stage::Gallery { .. } => self.gallery(ui, &layout, dt, covered),
                 _ => self.step_screen(ui, &layout, dt, covered),
             };
-            if warning {
+            if let Some(notice) = notice {
                 let withheld = covered.chrome.then(|| Withheld::take(ui.ctx()));
                 let (bar, content) = (layout.notice_bar, layout.notice);
-                if widgets::notice(ui, "software-warning", bar, content, text::software_warning(), text::DISMISS) {
-                    self.shell.software_warning_dismissed = true;
+                if widgets::notice(ui, notice.name(), bar, content, notice.text(), text::DISMISS) {
+                    match notice {
+                        Notice::OutOfMemory => self.shell.out_of_memory = false,
+                        Notice::Software => self.shell.software_warning_dismissed = true,
+                    }
                     ui.ctx().request_repaint();
                 }
                 Withheld::give_back(withheld, ui.ctx());

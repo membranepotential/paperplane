@@ -6,6 +6,8 @@
 //! the warning line appears for a software renderer, and in the browser the
 //! test interface reports it.
 
+pub mod faults;
+
 use paper_render::Quality;
 
 /// The graphics API a frame goes through.
