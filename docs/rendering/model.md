@@ -145,7 +145,7 @@ A point $\mathbf{x}_p$ in the plane frame lies in the world at
 
 $$\mathbf{x}_w = R_P\,\mathbf{x}_p + \mathbf{p}_P \tag{1}$$
 
-*The pose rotates a point of the plane and then moves it.* The renderer normalises the quaternion and builds the matrix `plane_model` from it (`FrameUniform::new` in `src/renderer.rs`). In flight the app sets $R_P$ to the body's orientation and $\mathbf{p}_P$ so that the centre of mass lands on the simulated position (`pose` in `paper-app/src/throw_stage/flight.rs`).
+*The pose rotates a point of the plane and then moves it.* The renderer normalises the quaternion and builds the matrix `plane_model` from it (`FrameUniform::new` in `src/renderer/frame.rs`). In flight the app sets $R_P$ to the body's orientation and $\mathbf{p}_P$ so that the centre of mass lands on the simulated position (`pose` in `paper-app/src/throw_stage/flight.rs`).
 
 ### What the app decides and what the renderer decides
 
@@ -174,7 +174,7 @@ Tests: `exaggeration_rejects_thinner_than_real` in `src/scene.rs`; the app's con
 
 ### What it does and why
 
-A `PlaneGeometry` describes paper without thickness. Drawn like that, a folded stack would be a flat sheet and its edges would vanish when seen from the side. `src/mesh.rs` therefore builds a closed body: two faces per panel, walls along the sheet's edges, and curved strips around the folds. It also draws the paper thicker than it is, by the factor $k$, so that layers can be told apart at the size of a screen. Figure 2 shows the effect on a stack.
+A `PlaneGeometry` describes paper without thickness. Drawn like that, a folded stack would be a flat sheet and its edges would vanish when seen from the side. `src/mesh/pile.rs` therefore builds a closed body: two faces per panel, walls along the sheet's edges, and curved strips around the folds. It also draws the paper thicker than it is, by the factor $k$, so that layers can be told apart at the size of a screen. Figure 2 shows the effect on a stack.
 
 ![A stack of layers in section, at its real thickness and with the thickness exaggerated](figures/layers-exaggeration.svg)
 
@@ -262,7 +262,7 @@ One vertex is 23 floats, 92 bytes, in two vertex buffers ([D76](README.md#d76-wh
 - A stack is found among parallel panels only. Two panels that are almost parallel are two stacks, each with its own anchor.
 - The exaggeration moves layers apart, so a drawn plane is up to $k$ times thicker than the simulated one. The flight model uses the real thickness.
 
-Tests in `src/mesh.rs`: `exaggeration_spreads_the_stack_so_layers_touch_without_crossing`, `a_flat_packet_stands_on_its_lowest_face_and_grows_upward`, `a_stack_spreads_from_its_bottom_the_more_the_flatter_it_lies`, `a_fold_is_a_crease_with_a_joint_instead_of_two_caps`, `the_layer_count_follows_the_folded_strips`, `every_triangle_has_area_and_turns_toward_its_normals`, `a_symmetric_plane_gives_a_symmetric_mesh`, `every_plane_of_the_corpus_gives_a_sound_mesh`. In pictures: `a_stack_of_layers_grows_with_the_exaggeration_and_shows_its_layers` in `src/image_test.rs`.
+Tests in `src/mesh/tests.rs` and `src/mesh/pile.rs`: `exaggeration_spreads_the_stack_so_layers_touch_without_crossing`, `a_flat_packet_stands_on_its_lowest_face_and_grows_upward`, `a_stack_spreads_from_its_bottom_the_more_the_flatter_it_lies`, `a_fold_is_a_crease_with_a_joint_instead_of_two_caps`, `the_layer_count_follows_the_folded_strips`, `every_triangle_has_area_and_turns_toward_its_normals`, `a_symmetric_plane_gives_a_symmetric_mesh`, `every_plane_of_the_corpus_gives_a_sound_mesh`. In pictures: `a_stack_of_layers_grows_with_the_exaggeration_and_shows_its_layers` in `src/image_test.rs`.
 
 ## Folding on screen
 
@@ -306,7 +306,7 @@ flowchart TD
   Q4 -- no --> W2["Move every vertex on the CPU<br/>write every vertex"]
 ```
 
-*Figure 6. What `PaperCache::update` in `src/renderer.rs` does with the plane of a frame. A turning fold takes the path to the lower left: no analysis, no new mesh, no new buffer.*
+*Figure 6. What `PaperCache::update` in `src/renderer/paper.rs` does with the plane of a frame. A turning fold takes the path to the lower left: no analysis, no new mesh, no new buffer.*
 
 The stacking is the slow part of the mesh: which edges are creases of which other panel, which panels cover which, and how the faces are cut (`Stacking::analyse`). It stays valid while the panels are the same on the flat sheet and cover each other in the same way (`Stacking::fits`).
 
@@ -320,11 +320,11 @@ A plane with more than 256 panels gets every vertex moved on the CPU and written
 
 ### Limits of moving panels
 
-- A new fold step changes the panels and needs the full analysis: 35 to 50 ms for a plane of 64 panels on its first frame ([Cost](#cost)).
+- A new fold step changes the panels and needs the full analysis: about 45 ms for a plane of 64 panels on its first frame, of which 21 ms analyse the layers and 20 ms build the mesh ([Cost](#cost)). Before the cuts of `cut_along` were sped up, the analysis took 40 to 46 ms and the first frame 65 ms.
 - The turning flap is a stack of its own while it is not parallel to the pile. It is exaggerated about its own anchor and meets the pile only when it lies flat.
 - `Stacking::fits` checks that the stacks it knows still hold: every corner of a layer lying on a panel lies, seen from that panel, within half the darkened band (`cover_band`) of where it lay. A plane that bends in flight moves its loose layers against each other by a tenth of a millimetre at most (The Champ, throws at 15 and 28 m/s), well inside; a flap that opens leaves within a degree or two. With the former limit of 1 nm, a bending Champ had its layers analysed anew in every frame (22 ms a frame instead of 4). A new stack that forms when two separate parts come to lie on each other is not noticed: that place misses the step shade and the layer count until the stacking is analysed again.
 
-Tests: `a_turning_fold_moves_panels_and_patches_only_its_joints` in `src/mesh.rs` compares the moved mesh with one built from scratch, surface against surface, within 2 µm. It also counts what each frame writes: of the fixed part of the vertices only whole joints, and of the shading only the faces of the panels that turned. `a_turning_fold_costs_no_analysis_and_no_buffer_after_its_first_frame` in `src/fix_test.rs` holds the three counters of `Renderer::paper_work` at zero and the bytes a frame uploads below an eighth of the mesh's (The Champ: 9 %). Counts, not times, so the tests hold on a loaded machine.
+Tests: `a_turning_fold_moves_panels_and_patches_only_its_joints` in `src/mesh/tests.rs` compares the moved mesh with one built from scratch, surface against surface, within 2 µm. It also counts what each frame writes: of the fixed part of the vertices only whole joints, and of the shading only the faces of the panels that turned. `a_turning_fold_costs_no_analysis_and_no_buffer_after_its_first_frame` in `src/fix_test.rs` holds the three counters of `Renderer::paper_work` at zero and the bytes a frame uploads below an eighth of the mesh's (The Champ: 9 %). Counts, not times, so the tests hold on a loaded machine.
 
 ## Cameras
 
@@ -391,7 +391,7 @@ $$P = \begin{pmatrix} g/a & 0 & 0 & 0 \\ 0 & g & 0 & 0 \\ 0 & 0 & 0 & z_n \\ 0 &
 
 *Figure 8. Left: the view volume starts at the near plane, 1 cm in front of the eye, and has no far end. Depth runs backward, from 1 near to 0 far. Right: the view rectangle. The scene fills the picture; the camera's target lands in the middle of the dashed part.*
 
-This order is called reversed depth. A float has most of its precision near 0, and the mapping $z_n/\zeta$ crowds far points near 0, so the two effects cancel and the 110 m of the hall keep enough depth steps with a near plane at 1 cm [[S4]](#sources). The depth texture is `Depth32Float`, the scene pass clears it to 0 and keeps the fragment with the greater depth (`DEPTH_FORMAT`, `scene_pass`, `create_pipelines` in `src/renderer.rs`).
+This order is called reversed depth. A float has most of its precision near 0, and the mapping $z_n/\zeta$ crowds far points near 0, so the two effects cancel and the 110 m of the hall keep enough depth steps with a near plane at 1 cm [[S4]](#sources). The depth texture is `Depth32Float`, the scene pass clears it to 0 and keeps the fragment with the greater depth (`DEPTH_FORMAT` and `create_pipelines` in `src/renderer/pipelines.rs`, `scene_pass` in `src/renderer/mod.rs`).
 
 **The fit matrix** $F$ (`ViewRect::fit`). Panels of the interface cover part of the picture. The app passes the free part as a `ViewRect` with the corners $\mathbf{m}$ (top left) and $\mathbf{M}$ (bottom right), as fractions of the picture from its top left corner. The projection uses the rectangle's aspect ratio $a = a_{\text{picture}}\,\frac{M_x - m_x}{M_y - m_y}$, and $F$ shrinks and moves the result into the rectangle:
 
@@ -421,7 +421,7 @@ Tests in `src/camera.rs`: `zero_yaw_and_pitch_looks_down_the_hall`, `pitch_and_d
 
 ### What it does and why
 
-`Renderer::draw` in `src/renderer.rs` records three passes into one command buffer and submits it. Figure 9 shows them with their targets.
+`Renderer::draw` in `src/renderer/mod.rs` records three passes into one command buffer and submits it. Figure 9 shows them with their targets.
 
 ```mermaid
 flowchart TD
@@ -516,7 +516,7 @@ The key light casts two kinds of shadow: the plane's, which must be sharp enough
 
 *Figure 11. The shadow atlas. The hall's map fills the top, 2048 × 1018 texels. The plane's map is drawn five times below it, each level with a quarter of the side of the one before and a border of 3 cleared texels.*
 
-The key light's direction is fixed: $\mathbf{l} = \frac{(-0.8,\ 1,\ -0.6)}{\lVert\cdot\rVert}$, 45° above the horizon, from behind the thrower and from the left (`sun_direction` in `src/renderer.rs`).
+The key light's direction is fixed: $\mathbf{l} = \frac{(-0.8,\ 1,\ -0.6)}{\lVert\cdot\rVert}$, 45° above the horizon, from behind the thrower and from the left (`sun_direction` in `src/renderer/shadow.rs`).
 
 ### The plane's map
 
@@ -544,7 +544,7 @@ $$M_L = O\,V_L, \qquad O = \begin{pmatrix} 1/e & 0 & 0 & 0 \\ 0 & 1/e & 0 & 0 \\
 
 *Across the light, $\pm e$ maps to $\pm 1$; along the light, the depth runs from 0 at the light's eye to 1 at 40 m behind it.* A world point reads the map at $uv = (0.5 + 0.5x,\ 0.5 - 0.5y)$ with the depth $z$ (`map_point` in `shaders/light.wesl`).
 
-The paper is drawn into the five levels with the same matrix and five viewports (`shadow_pass`, `plane_shadow_level`): sides 1024, 256, 64, 16 and 4 texels. Each level's part of the atlas is its side plus a border of 3 texels on every side (`PLANE_SHADOW_PAD`), which is cleared to the far depth and never drawn into; the parts start at x = 0, 1030, 1292, 1362 and 1384, at row 1018. The border gives the blur of a level room beyond the box the plane is drawn in: the coarsest level is only 4 texels wide, and a plane fills it nearly to its edge. Without the border, a point just outside the map counted as lit while one just inside was half in shadow, and the shadow of a plane 9 m up was cut off along a straight line. Reading the next level is not the risk: `in_atlas` keeps every comparison half a texel inside its own part.
+The paper is drawn into the five levels with the same matrix and five viewports (`shadow_pass`, `PlaneShadowLevel`): sides 1024, 256, 64, 16 and 4 texels. Each level's part of the atlas is its side plus a border of 3 texels on every side (`PLANE_SHADOW_PAD`), which is cleared to the far depth and never drawn into; the parts start at x = 0, 1030, 1292, 1362 and 1384, at row 1018. The border gives the blur of a level room beyond the box the plane is drawn in: the coarsest level is only 4 texels wide, and a plane fills it nearly to its edge. Without the border, a point just outside the map counted as lit while one just inside was half in shadow, and the shadow of a plane 9 m up was cut off along a straight line. Reading the next level is not the risk: `in_atlas` keeps every comparison half a texel inside its own part.
 
 ### The hall's map
 
@@ -652,7 +652,7 @@ $$B = \frac{0.45}{1 + g/0.6}\ \operatorname{mix}(B_{\text{outline}},\ B_{\text{e
 - The paper receives the hall's shadow without an offset.
 - Only the plane, the beams and the bench cast shadows. The paper does not shadow itself in fine detail at the real thickness: the offset $s$ skips its own stack.
 
-Tests in `src/look_test.rs`: `the_beams_of_the_hall_shade_the_floor` (the darkest part of a strip of floor is below 0.6 of the brightest), `a_plane_in_flight_darkens_the_floor_straight_below_it` (the blob takes between 7 % and 40 %), `the_shadow_of_a_sheet_has_its_shape_and_a_narrow_soft_edge` (the shadow's area within 10 % of the sheet's, a soft edge of 3 to 25 mm, at most 12 pixels change when the sheet turns by 0.02°, and a sheet 14.5 m up still casts), `the_soft_edge_of_a_shadow_grows_with_height` (under 4 mm at 10 cm, at least 1.25 times wider at each of 0.5, 1, 2 and 4 m than at the height before, and 2.5 times wider at 4 m than at 1 m). In `src/renderer.rs`: `the_hall_map_has_square_texels_on_the_floor` (equal steps along and across the hall, at most 7 cm). `a_scene_without_a_plane_has_no_blob_on_the_floor` in `src/fix_test.rs`.
+Tests in `src/look_test.rs`: `the_beams_of_the_hall_shade_the_floor` (the darkest part of a strip of floor is below 0.6 of the brightest), `a_plane_in_flight_darkens_the_floor_straight_below_it` (the blob takes between 7 % and 40 %), `the_shadow_of_a_sheet_has_its_shape_and_a_narrow_soft_edge` (the shadow's area within 10 % of the sheet's, a soft edge of 3 to 25 mm, at most 12 pixels change when the sheet turns by 0.02°, and a sheet 14.5 m up still casts), `the_soft_edge_of_a_shadow_grows_with_height` (under 4 mm at 10 cm, at least 1.25 times wider at each of 0.5, 1, 2 and 4 m than at the height before, and 2.5 times wider at 4 m than at 1 m). In `src/renderer/shadow.rs`: `the_hall_map_has_square_texels_on_the_floor` (equal steps along and across the hall, at most 7 cm). `a_scene_without_a_plane_has_no_blob_on_the_floor` in `src/fix_test.rs`.
 
 ## Light and material
 
@@ -707,7 +707,7 @@ $$\sigma_{\text{crevice}} = \max_k\ q_k\,\big(1 - \operatorname{ss}(0,\ 1,\ \del
 
 *The step shade darkens a face beside the edge of a layer lying on it, over the band $\beta$. The crevice shade darkens a face inside a fold that closes over it, the more the nearer the crease and the further the fold is closed, see equation (30). The seam shade draws a fine line on a rim where the faces of stacked layers meet.* $\varepsilon$ is the change of `covered` over one pixel, which keeps the band from flickering when it is thinner than a pixel. $\sigma_{\text{seam}}$ is $1 - \operatorname{ss}(0,\ 0.2 + \varepsilon',\ \min(a, 1-a))$ on rims, with $a$ the fraction across the rim, and 0 on faces. The key light takes only 60 % of the occlusion, since direct light reaches into corners that fill light does not.
 
-**The shade inside a fold** (`ClosingFold` and `CreviceSlots` in `src/mesh.rs`, D66). For each crease $k$ of a panel where the paper turns back over this face, with the fold closed by $q_k = \theta_k / \pi$, let $P_k$ be the panel on the other side, mirrored across the crease on the paper: where it would lie on this face if the fold were pressed flat. With $\mathbf{p}$ the point on the paper:
+**The shade inside a fold** (`ClosingFold` and `CreviceSlots` in `src/mesh/crevice.rs`, D66). For each crease $k$ of a panel where the paper turns back over this face, with the fold closed by $q_k = \theta_k / \pi$, let $P_k$ be the panel on the other side, mirrored across the crease on the paper: where it would lie on this face if the fold were pressed flat. With $\mathbf{p}$ the point on the paper:
 
 $$\delta_k = \max\!\left(\frac{\operatorname{dist}(\mathbf{p},\ \text{crease}_k)}{R_k},\ \frac{\operatorname{out}(\mathbf{p},\ P_k)}{0.002\ \text{m}}\right), \qquad R_k = \min\!\big(0.045\ \text{m},\ \max_{\mathbf{q} \in P_k} \operatorname{dist}(\mathbf{q},\ \text{crease}_k)\big) \tag{30}$$
 
@@ -890,7 +890,7 @@ A GPU can run out of memory, lose its device, or refuse a command, and a window 
 
 ### The values
 
-`Renderer::render_to_surface` returns `Result<FrameOutcome, RenderError>` (`src/gpu.rs`, `src/renderer.rs`).
+`Renderer::render_to_surface` returns `Result<FrameOutcome, RenderError>` (`src/gpu.rs`, `src/renderer/mod.rs`).
 
 | Value | Meaning |
 |---|---|
@@ -995,7 +995,7 @@ Frame times of the renderer alone, in release builds, measured on 2026-12-10 by 
 | A fold turning, panels moved on the GPU | 0.8 to 1.2 ms, 1.8 ms worst (D66 had made it 7 to 9 ms until D76) |
 | Of that, `PaperMesh::follow` alone | 0.4 to 0.6 ms; it writes 2016 joint vertices whole and the shading of 26 400, 0.77 MB |
 | The hinge slider of the Shape step | 0.9 to 1.5 ms (10 ms before D32; 6 to 8 ms with D66 until D76) |
-| A new fold step: full analysis on its first frame | 35 to 50 ms |
+| A new fold step: full analysis on its first frame | about 45 ms (analysis 21 ms, mesh 20 ms) |
 
 The times of the second table were measured on 2026-12-10 on a machine loaded by other work (load average 30 to 60), each build run three times in turn with a build from before D66, which gave 1.0 to 1.3 ms for the turning fold and 0.9 to 1.7 ms for the slider in the same runs. On OpenGL the same runs vary too much under such load to rank the builds by a few milliseconds.
 
@@ -1009,7 +1009,7 @@ The renderer's tests do not compare a picture with a stored one. They render sma
 
 | Kind | Where | What it checks |
 |---|---|---|
-| Geometry | `src/mesh.rs`, `src/hall.rs`, `src/camera.rs`, `src/scene.rs`, `src/renderer.rs` | The mesh, the lifts, the shade inside folds pressed flat, the cameras, the hall's shadow map, dashes, colours, without a GPU |
+| Geometry | `src/mesh/`, `src/hall.rs`, `src/camera.rs`, `src/scene.rs`, `src/renderer/` | The mesh, the lifts, the shade inside folds pressed flat, the cameras, the hall's shadow map, dashes, colours, without a GPU |
 | Look | `src/look_test.rs` | 18 tests on pictures of 480 × 270: each effect on this page is measured as a ratio or a count between parts of a picture. [Tests of the look](README.md#tests-of-the-look) describes how planted faults showed that these tests fail when an effect is broken. |
 | Pictures | `src/image_test.rs` | The dart is lit and casts a shadow, overlay colours are exact, a symmetric plane looks symmetric, a scene texture equals the image, Low draws the same scene. `PAPER_RENDER_TEST_IMAGES=<folder>` keeps the pictures. |
 | Faults that were fixed | `src/fix_test.rs` | One test per fault that reached a picture or a frame once |
@@ -1046,7 +1046,7 @@ The gallery's pictures are scene textures, so the gallery's reference picture (F
 - **The coarsest levels are tiny.** The level of 4 × 4 texels holds the whole plane in a few texels, so a high plane's shadow is a soft blot whose shape is only roughly the plane's. That is what a penumbra of 30 cm does to a plane of 30 cm anyway.
 - **Edges against very bright surfaces** are smoothed less, since the samples are averaged before the tone mapping.
 - **The blob is a stand-in.** It fades with the gap by a fixed rule, slower than the sky the plane really hides would.
-- **A new fold step costs 35 to 50 ms** on its first frame for a plane of 64 panels: the stacking is analysed on the CPU.
+- **A new fold step costs about 45 ms** on its first frame for a plane of 64 panels: the stacking is analysed (21 ms) and the mesh built (20 ms) on the CPU.
 
 ## Sources
 

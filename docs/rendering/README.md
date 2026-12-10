@@ -23,6 +23,19 @@ Related: the choice of wgpu is [architecture, D2](../architecture/README.md#d2-o
 Research: [technology](../research/05-technology.md).
 Back to the [docs index](../README.md).
 
+## Where the code lies
+
+The crate is `crates/paper-render`; its [README](../../crates/paper-render/README.md) has the interface, and [model.md](model.md) the renderer in the order a frame is made. Each module states its job in its first doc comment.
+
+| Module | Job |
+|---|---|
+| `scene`, `camera` | What one frame shows, as plain data; the cameras |
+| `mesh/` | The paper mesh from `PlaneGeometry` (D15, D31, D32, D66, D76): `stacking` (the layers, analysed once and kept while they fit), `pile` (lifts, D31), `crevice` (crease line, shade inside folds), `faces`, `edges`, `flat` (plane geometry), `vertex` (what the GPU reads) |
+| `hall` | The hall and the workbench: sizes, meshes, materials |
+| `renderer/` | The GPU side: `Renderer` and its three passes (`mod.rs`), `shadow` (sun, atlas, levels; D33, D67, D75), `frame` (the uniform block), `paper` (meshes on the GPU and what they cost), `pipelines`, `targets`, `buffers` |
+| `shader` | Links `shaders/*.wesl` into WGSL and generates the shared constants from Rust |
+| `gpu`, `image` | The device, window surfaces and errors (D34, D53); pictures in memory |
+
 ## D14: Stylized papercraft
 
 The mood is cozy but technical: a quiet workshop and a large timber hall, few elements, each drawn with care. Shapes are simplified, while light and materials behave realistically: soft diffuse sunlight, matt surfaces, visible paper grain, clear creases. The place should invite trying things out.
