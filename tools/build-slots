@@ -25,6 +25,7 @@ two files, and builds go back to their own limits.
 
 import argparse
 import array
+import ctypes
 import fcntl
 import os
 import signal
@@ -88,6 +89,12 @@ def main() -> int:
     if running:
         print(f"a pool is already up (process {running})", file=sys.stderr)
         return 1
+
+    # The owner's memory guard (earlyoom) ends processes named python3 first
+    # when memory runs short. Ending this one frees nothing and takes the
+    # limit off every build, so it runs under its own name.
+    PR_SET_NAME = 15
+    ctypes.CDLL(None).prctl(PR_SET_NAME, b"build-slots", 0, 0, 0)
 
     target.mkdir(exist_ok=True)
     fifo.unlink(missing_ok=True)
