@@ -321,7 +321,7 @@ A point within 0.01 mm of a corner means the corner. A line that passes a corner
 | `NakamuraLock` | `nakamura_lock` | Glider | A4, 80 g/m² |
 | `TheStable` | `the_stable` | Glider | US Letter, 75 g/m² |
 | `TheBasic` | `the_basic` | Dart | US Letter, 75 g/m² |
-| `HeavyNosed` | `heavy_nosed` | Dart | A4, 75 g/m² |
+| `HeavyNosed` | `heavy_nosed` | Dart | US Letter, 75 g/m² |
 | `TheChamp` | `the_champ` | Glider | US Letter, 90 g/m² |
 | `Suzanne` | `suzanne` | Glider | A4, 100 g/m² |
 | `FrontFour` | `front_four` | Glider | US Letter, 80 g/m² |

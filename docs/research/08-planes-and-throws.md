@@ -22,7 +22,7 @@ A second pass (2026-12-09) reopened the failed pages in a real headless browser 
 | Plane | Type | Steps | Needs beyond straight folds | Sequence complete enough to implement? |
 |---|---|---|---|---|
 | Classic dart (Fold'N Fly "Basic Dart") | Dart | 5 | Nothing | Yes. Landmarks are clear. |
-| Nakamura lock | Glider | 8 | Nothing | Yes. Two sources agree on the steps. Tip distance: about 2.5 cm (1 inch, Exploratorium) or 3 cm (CSIRO, A4). Wing fold: 2 cm from the centre line (CSIRO). |
+| Nakamura lock | Glider | 8 | Nothing | Yes. Two sources agree on the steps. Tip distance: about 2.5 cm (1 inch, Exploratorium) or 3 cm (CSIRO, A4). Wing fold: 2 cm from the centre line (CSIRO). *Corrected 2026-12-10:* CSIRO's 2 cm describes its photographed plane; the Exploratorium's step picture and Origami Way's photos fold the wing at a slant from the nose, so that the keel widens toward the tail. |
 | The Stable (Fold'N Fly) | Glider | 7 | Nothing | Mostly. One distance ("about 1 inch") is approximate. |
 | Suzanne (Collins, 2012) | Glider | 14 numbered steps (steps 11 and 13 have sub-pictures) | Tape (optional for us), two dihedral angles along the wing | Steps 1 to 10: yes, every fold line is fixed by landmarks (see below). Step 11 (wing fold): the line runs from the nose tip, but the end point on the trailing edge is given only by the rule "until the white triangle is gone". Then 165° and 155° dihedral. |
 | Sky King (Toda, 2010) | Glider | 16 | Reverse fold (step 5), squash fold into a diamond (step 10), inside fold of the diamond (step 12) | Order of folds yes (16 steps, [source 41](#sources)); no distances except "about 1 inch" and "1/2 inch" winglets. Needs reverse and squash fold first. |
@@ -60,7 +60,7 @@ Portrait sheet, nose at the top.
 5. Fold both top corners of the plane (the ends of the flat top edge) onto that point, so that they meet there above the tip. A little of the top edge stays flat, so the nose is blunt. Straight fold, two flaps.
 6. Fold the tip up over the two corner flaps. This is the lock. Straight fold of a flap over other flaps.
 7. Fold the whole plane in half along the centre line, with all folded paper on the outside.
-8. Fold each wing down so that its crease is about 2 cm (CSIRO, from the source, A4) from the centre line, then bend it out flat.
+8. Fold each wing down so that its crease is about 2 cm (CSIRO, from the source, A4) from the centre line, then bend it out flat. *Corrected 2026-12-10:* CSIRO says this of "the plane we photographed". The Exploratorium's step 8 picture draws the wing fold from the top of the blunt nose to the tail, about 21 % of the half width from the centre fold at the nose and 46 % at the tail (measured from the picture), and Origami Way's photos fold it from the nose. The preset folds it 23 mm from the centre fold at the nose and 50 mm at the tail.
 
 No tuck, reverse fold or squash fold appears in any source. Fold'N Fly lists the plane as better than the standard dart and recommends about 8 × 11.5 inch paper.
 
@@ -84,7 +84,7 @@ Two Fold'N Fly planes with a better glide are listed in [further designs](#furth
 
 ## Suzanne (Collins, distance record 2012)
 
-Sources: Make ([source 1](#sources)), read in a browser including all step pictures. Maker Camp ([source 5](#sources)) is a third-party camp handout "inspired by" Collins and has extra wording. The book *The New World Champion Paper Airplane Book* holds the authoritative instructions ([source 2](#sources)). A second Instructables page ([source 47](#sources)) says it follows Collins "from memory" and word-for-word differs in the middle steps, so I did not use it for geometry.
+Sources: Make ([source 1](#sources)), read in a browser including all step pictures. Maker Camp ([source 5](#sources)) is a third-party camp handout "inspired by" Collins and has extra wording. The book *The New World Champion Paper Airplane Book* holds the authoritative instructions ([source 2](#sources)). *Corrected 2026-12-10:* the Make page says it is "excerpted from my book The World Record Paper Airplane and International Award-Winning Designs". A second Instructables page ([source 47](#sources)) says it follows Collins "from memory" and word-for-word differs in the middle steps, so I did not use it for geometry.
 
 Paper: A4 at 100 g/m² or Letter trimmed by 19 mm on one side. Collins' record paper was Conqueror CX22 100 g/m² ([source 15](#sources)). A Letter sheet trimmed by 19 mm measures 196.9 × 279.4 mm, ratio 1.419, close to A4 (1.414). **Derived.**
 
@@ -367,7 +367,7 @@ All data from Fold'N Fly design pages unless noted. "Straight" means straight fo
 | The Bird (page 32) | Accordion nose and taped nose. A reliable distance plane. | Straight plus **tape** |
 | Zip Dart (page 23) | Thin body, small wings (span 7.6 cm), front mini-wings, wing loading 492 g/m² | **Tuck** |
 | V-Wing (page 39) | Square sheet, one staple, a wide-wing glider with low wing loading (191 g/m²) | **Cut** to square |
-| Front Four (Collins, Maker Camp, [source 5](#sources)) | Wing width measured with a thumb and a finger. "Erratic" flight. 13 steps. | Straight |
+| Front Four (Maker Camp, [source 5](#sources)) | Wing width measured with a thumb and a finger. "Erratic" flight. 13 steps. *Corrected 2026-12-10:* the handout names no designer; it thanks Collins "for inspiring us with his award-winning designs". | Straight |
 | Hyper Sky King (Toda) | Widened and doubled nose, winglets, elevators | Squash fold, reverse fold, pocket |
 | BPS1 (Blackburn, Popular Science, [source 3](#sources)) | Flying wing for slow, lofted launches. Four wing tips with different angles. | Unknown. No sequence found. |
 
@@ -376,7 +376,7 @@ All data from Fold'N Fly design pages unless noted. "Straight" means straight fo
 ### Presets: order of implementation
 
 1. **Classic dart** (Fold'N Fly Basic Dart). Five straight folds, complete. It is the baseline for dart tests: fast throw at 40°.
-2. **Nakamura lock.** Eight straight folds, complete. Use 3 cm for the tip distance and 2 cm for the wing crease on A4 (CSIRO, [source 44](#sources)).
+2. **Nakamura lock.** Eight straight folds, complete. Use 3 cm for the tip distance and 2 cm for the wing crease on A4 (CSIRO, [source 44](#sources)). *Corrected 2026-12-10:* the wing fold runs at a slant, see the Nakamura lock section.
 3. **The Stable** as the simple glider. Seven straight folds. Its only soft number is "about 2.5 cm"; the Nakamura lock has better numbers, so it is the better first glider for tests. Add **Heavy-Nosed Plane** for CG tests, and **the Champ** (5 steps, 8-fold nose roll, [source 42](#sources)) as the time-aloft test, once its first step is checked against the book.
 4. **Suzanne.** Straight folds and guide creases are enough for Make's steps 1 to 10, with every line fixed by landmarks (table above). Step 11 needs one decision: define the wing fold as a line from the nose tip to a point on the trailing edge, and take that point as a free parameter near 70 to 75 % of the way up the trailing edge (my picture reading, unverified). Leave the tape out, as decided. Test the model against the sources: level throw, climbs, about 9 s, about 69 m.
 5. **Sky King** only after reverse fold (step 5) and squash fold (step 10) exist. The 16-step order is known ([source 41](#sources)); distances come from Toda's book or the video.
