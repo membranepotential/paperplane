@@ -86,7 +86,7 @@ pub fn store_error(error: &io::Error) -> StoreError {
 /// same folder first, flushed to the disk, then renamed over `path`. A
 /// crash before the rename leaves `path` as it was, and a temporary file
 /// that the next write replaces.
-fn write_atomically(path: &Path, text: &str) -> io::Result<()> {
+pub(crate) fn write_atomically(path: &Path, text: &str) -> io::Result<()> {
     let folder = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(folder)?;
     let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();

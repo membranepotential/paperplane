@@ -1,0 +1,502 @@
+//! The first layer of the journal (D63): what happened, typed. Each line of
+//! the event log is an [`Entry`], written as one JSON object whose `kind`
+//! names the event, so that `jq 'select(.kind == "landed")'` finds every
+//! landing.
+//!
+//! Types of other modules appear here in a form of their own where they
+//! cannot be read back from JSON, such as `paper_flight`'s results; the
+//! fold program's steps and shape keep their own types, which read back.
+
+use std::num::NonZeroUsize;
+
+use paper_fold::{MirrorLine, Paper, Shape, Step};
+use serde::{Deserialize, Serialize};
+
+use crate::graphics::{Api, Graphics};
+use crate::plane::Start;
+use crate::state;
+use crate::storage::StoreError;
+
+/// One line of the event log. The journal sets `t`, `frame` and `clock`;
+/// no caller can.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+pub struct Entry {
+    /// Seconds since the first frame, by the program's own clock: the sum
+    /// of the frames' `dt`. A replay counts the same.
+    t: f64,
+    /// The number of the frame, from 1. Events before the first frame have 0.
+    frame: u64,
+    /// The time of day on the player's machine, in its local time, such as
+    /// "14:30:12": what the owner's own notes name a moment by.
+    clock: String,
+    #[serde(flatten)]
+    event: Event,
+}
+
+impl Entry {
+    pub(super) fn new(t: f64, frame: u64, clock: String, event: Event) -> Entry {
+        Entry { t, frame, clock, event }
+    }
+
+    pub fn t(&self) -> f64 {
+        self.t
+    }
+
+    pub fn frame(&self) -> u64 {
+        self.frame
+    }
+
+    pub fn clock(&self) -> &str {
+        &self.clock
+    }
+
+    pub fn event(&self) -> &Event {
+        &self.event
+    }
+}
+
+/// What happened. Not `Clone`: a [`ThrowNumber`] exists once.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Event {
+    // The session.
+    /// The first event of every session.
+    Session(About),
+    /// What the program draws with, once the GPU is connected.
+    Graphics { api: ApiName, adapter: String, software: bool },
+    /// The window's drawing surface, at the first frame and after each change.
+    Window {
+        /// In physical pixels.
+        size: [u32; 2],
+        /// Physical pixels per point.
+        scale: f32,
+    },
+
+    // What the player did.
+    /// A plane became the plane in work.
+    Opened { plane: PlaneRef },
+    /// The plane in work, unchanged, is now the saved plane `id`: it was
+    /// saved, or saved as a copy.
+    SavedAs { id: String },
+    /// The gallery or a step opened.
+    Screen { screen: Screen },
+    /// A press ended on a control: its test name, and where, in points.
+    Pressed { control: String, at: [f32; 2] },
+    /// A key went down, with the modifiers held, such as "Ctrl+S" or "ArrowLeft".
+    Key { key: String },
+    /// Text typed into a field.
+    Typed { text: String },
+    /// A fold step was added at `index` (from 0).
+    FoldMade { index: usize, step: Step },
+    /// The fold step at `index` was replaced by `step`.
+    FoldChanged { index: usize, step: Step },
+    /// Fold steps were taken away from `from` on: deleted, or undone.
+    FoldsRemoved { from: usize, count: NonZeroUsize },
+    /// The player undid the last edit of the program.
+    FoldUndone,
+    /// The player redid an edit.
+    FoldRedone,
+    /// A fold was refused: the step proposed, the sentence the player read,
+    /// and where the pointer was, in points.
+    FoldRefused { step: Option<Step>, reason: String, at: Option<[f32; 2]> },
+    /// The sheet changed: its size or its paper.
+    PaperChanged { paper: Paper },
+    /// The line the two halves mirror across changed.
+    MirrorChanged { mirror: MirrorLine },
+    /// The shape after a slider was let go.
+    ShapeSettled { shape: Shape },
+    /// The fold program came to rest after a change: its kept state.
+    ProgramKept { file: String },
+    /// A throw left the hand. See [`ThrowNumber`].
+    Thrown {
+        throw: ThrowNumber,
+        how: ThrowHow,
+        settings: ThrowSettings,
+        /// The kept state: the plane, with the `paper-cli` call that throws it again.
+        file: String,
+    },
+    /// A throw ended, as the result card tells it.
+    Landed { throw: ThrowNumber, landing: Landing },
+    /// "Throw it 20 times" began, from these settings.
+    SeriesStarted { settings: ThrowSettings },
+    /// The series ended after this many throws.
+    SeriesEnded { throws: usize },
+    /// The way of throwing changed.
+    ThrowMode { mode: ThrowModeName },
+    /// The name in the top bar, with ", changed" while it has unsaved changes.
+    Named { name: String },
+    /// The player acted on the shelf "My planes" or on plane files.
+    Shelf { action: ShelfAction },
+    /// A dialog was answered: its test name and the answer.
+    Answered { dialog: String, answer: Answer },
+    // What the program did.
+    /// A sentence the notice strip shows, exactly as shown.
+    Notice { text: String },
+    /// The GPU failed or came back.
+    Gpu { fault: GpuFault },
+    /// The program draws with less since the GPU ran short of memory.
+    Lightened,
+    /// The store refused.
+    StoreFailed { error: StoreErrorName },
+    /// A frame took longer than `journal::SLOW_FRAME`.
+    SlowFrame {
+        /// Milliseconds the frame took in the shell, the core's work included.
+        cost_ms: f64,
+    },
+    /// The program panicked.
+    Panic { message: String, place: Option<String> },
+    /// A record of the `log` facade.
+    Log { level: Level, target: String, message: String },
+    /// The journal could not do all it should: what it lost.
+    Trouble { what: String },
+}
+
+/// The `session` event.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct About {
+    /// The program's version, such as "0.1.0".
+    pub version: String,
+    /// The git commit the program was built from, if the build knew it.
+    pub commit: Option<String>,
+    /// The system: "linux x86_64", or the browser's user agent.
+    pub platform: String,
+    pub mode: super::Mode,
+    /// When the session started, in local time with its offset from UTC,
+    /// such as "2026-12-10T15:03:22+01:00".
+    pub started: String,
+    /// Minutes the local time is ahead of UTC at the start. Every event's
+    /// `clock` is in this local time.
+    pub utc_offset_minutes: i32,
+    /// Always true: what the player types, such as a plane's name, is in the
+    /// journal. Written so that a reader of the file knows.
+    pub typed_text_recorded: bool,
+}
+
+impl About {
+    /// The session that starts now, on this build and system.
+    pub fn now(mode: super::Mode, platform: String, wall: super::time::Wall) -> About {
+        About {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            commit: option_env!("PAPERPLANE_COMMIT").map(str::to_owned),
+            platform,
+            mode,
+            started: wall.local_iso(super::time::unix_now()),
+            utc_offset_minutes: wall.offset_minutes(),
+            typed_text_recorded: true,
+        }
+    }
+}
+
+/// [`Api`] as the journal writes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApiName {
+    WebGpu,
+    WebGl2,
+    Vulkan,
+    Metal,
+    Direct3D12,
+    OpenGl,
+    Noop,
+}
+
+impl From<Api> for ApiName {
+    fn from(api: Api) -> ApiName {
+        match api {
+            Api::WebGpu => ApiName::WebGpu,
+            Api::WebGl2 => ApiName::WebGl2,
+            Api::Vulkan => ApiName::Vulkan,
+            Api::Metal => ApiName::Metal,
+            Api::Direct3D12 => ApiName::Direct3D12,
+            Api::OpenGl => ApiName::OpenGl,
+            Api::Noop => ApiName::Noop,
+        }
+    }
+}
+
+impl From<ApiName> for Api {
+    fn from(api: ApiName) -> Api {
+        match api {
+            ApiName::WebGpu => Api::WebGpu,
+            ApiName::WebGl2 => Api::WebGl2,
+            ApiName::Vulkan => Api::Vulkan,
+            ApiName::Metal => Api::Metal,
+            ApiName::Direct3D12 => Api::Direct3D12,
+            ApiName::OpenGl => Api::OpenGl,
+            ApiName::Noop => Api::Noop,
+        }
+    }
+}
+
+impl Event {
+    pub fn graphics(graphics: &Graphics) -> Event {
+        Event::Graphics { api: graphics.api.into(), adapter: graphics.adapter.clone(), software: graphics.software }
+    }
+}
+
+/// The plane that was opened.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "from", rename_all = "snake_case")]
+pub enum PlaneRef {
+    /// A plane of the gallery, by its id, such as `classic_dart` or `blank_sheet`.
+    Gallery { id: String },
+    /// A saved plane, by its id on the shelf.
+    Saved { id: String },
+    /// A fold program file, by its name.
+    File { name: String },
+    /// A file that is no fold program; a blank sheet stands in.
+    Unreadable { name: String, why: String },
+}
+
+impl PlaneRef {
+    /// The plane `start` describes, or the saved plane `saved`.
+    pub fn of(start: &Start, saved: Option<crate::storage::PlaneId>) -> PlaneRef {
+        match (saved, start) {
+            (Some(id), _) => PlaneRef::Saved { id: id.to_string() },
+            (None, Start::Gallery(origin)) => PlaneRef::Gallery { id: origin.id().to_owned() },
+            (None, Start::File { name }) => PlaneRef::File { name: name.clone() },
+            (None, Start::Unreadable { name, why }) => PlaneRef::Unreadable { name: name.clone(), why: why.clone() },
+        }
+    }
+}
+
+/// The gallery or a step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Screen {
+    Gallery,
+    Fold,
+    Shape,
+    Throw,
+}
+
+impl Screen {
+    pub fn of(step: Option<state::Step>) -> Screen {
+        match step {
+            None => Screen::Gallery,
+            Some(state::Step::Fold) => Screen::Fold,
+            Some(state::Step::Shape) => Screen::Shape,
+            Some(state::Step::Throw) => Screen::Throw,
+        }
+    }
+
+    /// The step, or `None` for the gallery.
+    pub fn step(self) -> Option<state::Step> {
+        match self {
+            Screen::Gallery => None,
+            Screen::Fold => Some(state::Step::Fold),
+            Screen::Shape => Some(state::Step::Shape),
+            Screen::Throw => Some(state::Step::Throw),
+        }
+    }
+}
+
+/// The number of a throw in the session, from 1. Only [`super::Journal::thrown`]
+/// makes one, and [`super::Journal::landed`] takes it by value: a landing
+/// always has its throw, and a throw lands at most once.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThrowNumber(u32);
+
+impl ThrowNumber {
+    pub(super) fn new(number: u32) -> ThrowNumber {
+        ThrowNumber(number)
+    }
+
+    pub fn get(&self) -> u32 {
+        self.0
+    }
+
+    /// The same number, for the `landed` event that ends the throw.
+    pub(super) fn copy(&self) -> ThrowNumber {
+        ThrowNumber(self.0)
+    }
+}
+
+/// How the throw was made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThrowHow {
+    /// Aim and hold, with the error of the arm.
+    AimAndHold,
+    /// The exact values and the button.
+    Exact,
+    /// One throw of a series.
+    Series,
+}
+
+/// The way of throwing the player chose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThrowModeName {
+    AimAndHold,
+    Exact,
+}
+
+impl From<crate::throw_stage::settings::ThrowMode> for ThrowModeName {
+    fn from(mode: crate::throw_stage::settings::ThrowMode) -> ThrowModeName {
+        use crate::throw_stage::settings::ThrowMode;
+        match mode {
+            ThrowMode::AimAndHold => ThrowModeName::AimAndHold,
+            ThrowMode::Exact => ThrowModeName::Exact,
+        }
+    }
+}
+
+/// A throw as `paper-flight` takes it, in the units of `paper-cli`'s options.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ThrowSettings {
+    /// Metres per second.
+    pub speed: f64,
+    /// Degrees across the hall, positive to the right.
+    pub heading: f64,
+    /// Degrees above the horizon.
+    pub elevation: f64,
+    /// Degrees of the nose above the velocity.
+    pub pitch: f64,
+    /// Degrees of roll to the right.
+    pub bank: f64,
+    /// Degrees of the nose to the right of the velocity.
+    pub yaw: f64,
+    /// Metres of the centre of mass above the floor.
+    pub height: f64,
+}
+
+impl From<&paper_flight::ThrowParams> for ThrowSettings {
+    fn from(params: &paper_flight::ThrowParams) -> ThrowSettings {
+        ThrowSettings {
+            speed: params.speed,
+            heading: params.heading.degrees(),
+            elevation: params.elevation.degrees(),
+            pitch: params.pitch_offset.degrees(),
+            bank: params.bank.degrees(),
+            yaw: params.yaw_offset.degrees(),
+            height: params.release_height,
+        }
+    }
+}
+
+impl ThrowSettings {
+    /// The options of `paper-cli` that throw the same, after `--program <file>`.
+    pub fn cli_options(&self) -> String {
+        let ThrowSettings { speed, heading, elevation, pitch, bank, yaw, height } = self;
+        format!(
+            "--speed {speed} --heading {heading} --elevation {elevation} --pitch {pitch} --bank {bank} --yaw {yaw} --height {height}"
+        )
+    }
+}
+
+/// The end of a throw, as the result card tells it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Landing {
+    /// Metres from the throw line.
+    pub distance: f64,
+    /// Seconds in the air.
+    pub seconds: f64,
+    /// The card's sentence of what happened.
+    pub sentence: String,
+    /// The speed really thrown, in m/s.
+    pub speed: f64,
+}
+
+impl From<&crate::throw_stage::ToldFlight> for Landing {
+    fn from(told: &crate::throw_stage::ToldFlight) -> Landing {
+        Landing { distance: told.distance, seconds: told.seconds, sentence: told.sentence.clone(), speed: told.speed }
+    }
+}
+
+/// What the player did on the shelf or with plane files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum ShelfAction {
+    Save,
+    SaveAsCopy,
+    SaveToFile,
+    Rename { id: String, name: String },
+    Duplicate { id: String },
+    Delete { id: String },
+    OpenFile { name: String },
+}
+
+/// The answer to a dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Answer {
+    Confirm,
+    Cancel,
+}
+
+/// What became of the GPU.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "what", rename_all = "snake_case")]
+pub enum GpuFault {
+    OutOfMemory {
+        message: String,
+    },
+    Lost {
+        message: String,
+    },
+    Refused {
+        message: String,
+    },
+    /// The surface was taken away and the window connects anew.
+    SurfaceLost,
+    /// The window draws on a new connection.
+    Reconnected,
+    /// The window gave up connecting; the player reads why.
+    GaveUp,
+}
+
+/// [`StoreError`] as the journal writes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum StoreErrorName {
+    Full,
+    Forbidden,
+    Unavailable,
+    Failed { message: String },
+}
+
+impl From<&StoreError> for StoreErrorName {
+    fn from(error: &StoreError) -> StoreErrorName {
+        match error {
+            StoreError::Full => StoreErrorName::Full,
+            StoreError::Forbidden => StoreErrorName::Forbidden,
+            StoreError::Unavailable => StoreErrorName::Unavailable,
+            StoreError::Failed(message) => StoreErrorName::Failed { message: message.clone() },
+        }
+    }
+}
+
+impl From<StoreErrorName> for StoreError {
+    fn from(error: StoreErrorName) -> StoreError {
+        match error {
+            StoreErrorName::Full => StoreError::Full,
+            StoreErrorName::Forbidden => StoreError::Forbidden,
+            StoreErrorName::Unavailable => StoreError::Unavailable,
+            StoreErrorName::Failed { message } => StoreError::Failed(message),
+        }
+    }
+}
+
+/// The level of a `log` record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    Error,
+    Warn,
+    Info,
+    Debug,
+    Trace,
+}
+
+impl From<log::Level> for Level {
+    fn from(level: log::Level) -> Level {
+        match level {
+            log::Level::Error => Level::Error,
+            log::Level::Warn => Level::Warn,
+            log::Level::Info => Level::Info,
+            log::Level::Debug => Level::Debug,
+            log::Level::Trace => Level::Trace,
+        }
+    }
+}

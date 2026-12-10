@@ -282,6 +282,28 @@ A screen keeps its tests and its snapshot references in its own folder, such as 
 | V, plane gallery | `src/gallery/` | Everything below the top bar of the start screen. Chooses the plane. |
 | Shell | Everything else in this crate, and `web-tests/` | |
 
+### Session journal
+
+The program writes down what happens in a session, so that a later reader can find the moment of a complaint, see what the player did and what the program answered, and play the session again without a window. The design is in [docs/architecture/logging.md](../../docs/architecture/logging.md) (D63 to D65); the code is in `src/journal/`. The player reads it as "session log". Nothing of it leaves the machine.
+
+| Part | What it is |
+|---|---|
+| `Journal` | The handle: `emit` an event, `thrown` and `landed` for a throw, `keep_program`, `flush`. Off, it costs one branch per call. |
+| `Recorder` | Stands between a shell and the `Core`: one method per entry point of the core, which writes the call into the input record and forwards it. Around each frame its `Observer` writes the events that follow from what the core shows. |
+| `folder::open` | The native sink: a folder per session under `$XDG_STATE_HOME/paperplane/sessions/`, named by its local start, with `events.jsonl`, `input.jsonl` and `planes/`; `latest` names the newest. |
+| `browser::open`, `browser::download` | The browser's sink: a ring kept in `sessionStorage`, and the whole session as one file. |
+| `read`, `summary`, `replay` | The reader's tool: read a session folder or a downloaded file; a timeline with the time of day, numbered fold steps and throws; a replay into a fresh core, with pictures at every throw's end and at a frame or a time of day. |
+
+Every event line holds `t` (seconds since the first frame, the program's clock), `frame` and `clock` (the time of day on the player's clock), then the event with its `kind`:
+
+```text
+{"t":21.6,"frame":1297,"clock":"15:04:01","kind":"thrown","throw":1,"how":"exact","settings":{...},"file":"planes/0004-throw-1.ron"}
+```
+
+`jq 'select(.kind == "landed")' events.jsonl` lists every landing. A throw's kept state names in its header the `paper-cli` call that flies it again.
+
+Until the shells are wired (part 2 of the journal, listed in the design record) no session writes a journal; the tests drive the `Recorder` with a memory sink (`MemorySink`).
+
 ### Units
 
 All interface input is in points. The core divides the window's pixels by the pixel ratio; egui-winit does the same for pointer positions. The same finger path therefore turns the camera by the same angle on every screen. The layout covers the whole window and keeps controls out of the safe-area insets itself; egui holds the insets, and nothing else stores them.

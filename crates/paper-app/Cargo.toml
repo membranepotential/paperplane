@@ -32,6 +32,12 @@ winit = "0.30"
 wgpu = "30"
 # The clock winit's event loop takes, natively and in the browser.
 web-time = "1.1"
+# The session journal (docs/architecture/logging.md, D63 to D65): its
+# lines are JSON, written and read again exactly for a replay
+# (`float_roundtrip`), and it takes the records of the `log` facade, such
+# as wgpu's warnings. Both crates were in the build already.
+log = "0.4"
+serde_json = { version = "1", features = ["float_roundtrip"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 egui-winit = "0.38"

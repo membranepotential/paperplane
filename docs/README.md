@@ -92,12 +92,15 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D55](flight/README.md#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way) | The parting angle of sheets and tilts is a band, and strip ends follow steep edges smoothly, so the loads follow every shaping slider without a jump | [flight/](flight/README.md) |
 | [D56](interface/README.md#d56-a-fold-line-makes-a-fold-a-tuck-or-a-reverse-fold-from-a-list-the-engine-fills) | A fold line makes a fold, a tuck or a reverse fold, from a list the engine fills | [interface/](interface/README.md) |
 | [D57](interface/README.md#d57-paper-that-goes-under-paper-is-previewed-as-a-dashed-outline-without-ghost) | Paper that goes under paper is previewed as a dashed outline, without ghost | [interface/](interface/README.md) |
+| [D63](architecture/logging.md#d63-one-journal-per-session-in-three-layers) | One journal per session in three layers | [architecture/](architecture/logging.md) |
+| [D64](architecture/logging.md#d64-the-input-record-holds-every-call-into-the-core) | The input record holds every call into the core | [architecture/](architecture/logging.md) |
+| [D65](architecture/logging.md#d65-the-journal-stays-on-the-machine-and-cleans-up-after-itself) | The journal stays on the machine and cleans up after itself | [architecture/](architecture/logging.md) |
 
 ## Topics
 
 | Folder | Topic | Decisions | Crates |
 |---|---|---|---|
-| [architecture/](architecture/README.md) | Stack, crates, data flow, conventions, tests, web | D1 to D4 | all |
+| [architecture/](architecture/README.md) | Stack, crates, data flow, conventions, tests, web | D1 to D4, D63 to D65 | all |
 | [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9, D19, D27, D40, D43 to D45 | `paper-geom`, `paper-fold` |
 | [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17, D20 to D26, D28 to D30, D36, D46 to D49, D55 | `paper-flight`, `paper-cli` |
 | [rendering/](rendering/README.md) | Look, render passes, paper mesh and shader, cameras | D14, D15 | `paper-render`, `paper-app` |
