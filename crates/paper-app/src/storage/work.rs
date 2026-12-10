@@ -4,7 +4,7 @@
 use paper_fold::FoldProgram;
 use serde::{Deserialize, Serialize};
 
-use super::format::{ReadError, refusal};
+use super::format::{PlaneName, ReadError, refusal};
 use super::store::PlaneId;
 use crate::fold_stage::Progress;
 use crate::plane::Origin;
@@ -32,7 +32,12 @@ pub struct Work {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Started {
     Gallery(Origin),
-    Saved(PlaneId),
+    /// A saved plane, and its name as the program last saw it on the shelf:
+    /// the name it keeps once the shelf no longer has it (D51).
+    Saved {
+        id: PlaneId,
+        name: PlaneName,
+    },
     /// A fold program file, by its name.
     File(String),
 }
@@ -41,6 +46,11 @@ pub enum Started {
 struct Record {
     format: u32,
     started: StartedRecord,
+    /// The name of the saved plane `started` names. The first records of
+    /// version 1 have none; their plane is named by the shelf, or "Untitled
+    /// plane" if the shelf no longer has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
     screen: ScreenRecord,
     shown: ShownRecord,
     program: FoldProgram,
@@ -76,11 +86,11 @@ struct Header {
 
 impl Work {
     pub fn to_text(&self) -> String {
-        let started = match &self.started {
-            Started::Gallery(Origin::Preset(preset)) => StartedRecord::Preset(preset.id().to_owned()),
-            Started::Gallery(Origin::BlankSheet) => StartedRecord::BlankSheet,
-            Started::Saved(id) => StartedRecord::Saved(id.to_string()),
-            Started::File(name) => StartedRecord::File(name.clone()),
+        let (started, name) = match &self.started {
+            Started::Gallery(Origin::Preset(preset)) => (StartedRecord::Preset(preset.id().to_owned()), None),
+            Started::Gallery(Origin::BlankSheet) => (StartedRecord::BlankSheet, None),
+            Started::Saved { id, name } => (StartedRecord::Saved(id.to_string()), Some(name.to_string())),
+            Started::File(name) => (StartedRecord::File(name.clone()), None),
         };
         let screen = match self.screen {
             None => ScreenRecord::Gallery,
@@ -92,7 +102,7 @@ impl Work {
             Progress::Finished => ShownRecord::All,
             Progress::After(steps) => ShownRecord::First(steps),
         };
-        let record = Record { format: WORK_FORMAT, started, screen, shown, program: self.program.clone() };
+        let record = Record { format: WORK_FORMAT, started, name, screen, shown, program: self.program.clone() };
         let config = ron::ser::PrettyConfig::new().indentor("    ").struct_names(false);
         let body = ron::ser::to_string_pretty(&record, config).expect("the record is plain data");
         format!("{HEADER}{body}\n")
@@ -114,7 +124,10 @@ impl Work {
         let started = match record.started {
             StartedRecord::Preset(id) => Started::Gallery(Origin::from_id(&id).unwrap_or(Origin::BlankSheet)),
             StartedRecord::BlankSheet => Started::Gallery(Origin::BlankSheet),
-            StartedRecord::Saved(id) => Started::Saved(PlaneId::from_hex(&id).ok_or(ReadError::NotAPlane)?),
+            StartedRecord::Saved(id) => Started::Saved {
+                id: PlaneId::from_hex(&id).ok_or(ReadError::NotAPlane)?,
+                name: record.name.and_then(|name| PlaneName::new(&name).ok()).unwrap_or_else(PlaneName::untitled),
+            },
             StartedRecord::File(name) => Started::File(name),
         };
         let screen = match record.screen {
@@ -147,12 +160,32 @@ mod tests {
         let records = [
             work(Started::Gallery(Origin::Preset(Preset::Suzanne)), Some(Step::Shape), Progress::Finished),
             work(Started::Gallery(Origin::BlankSheet), None, Progress::After(0)),
-            work(Started::Saved(ids.draw()), Some(Step::Throw), Progress::After(4)),
+            work(
+                Started::Saved { id: ids.draw(), name: PlaneName::new("Long glider").unwrap() },
+                Some(Step::Throw),
+                Progress::After(4),
+            ),
             work(Started::File("my dart.ron".to_owned()), Some(Step::Fold), Progress::Finished),
         ];
         for record in records {
             assert_eq!(Work::read(&record.to_text()), Ok(record.clone()), "{}", record.to_text());
         }
+    }
+
+    /// The first records of version 1 named a saved plane by its id alone.
+    /// They still read; the shelf names the plane, or "Untitled plane".
+    #[test]
+    fn a_record_without_the_name_of_its_saved_plane_reads() {
+        let id = super::super::store::Ids::new(3).draw();
+        let record =
+            work(Started::Saved { id, name: PlaneName::new("Long glider").unwrap() }, None, Progress::Finished);
+        let text: String = record
+            .to_text()
+            .lines()
+            .filter(|line| !line.contains("Long glider"))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        assert_eq!(Work::read(&text).map(|work| work.started), Ok(Started::Saved { id, name: PlaneName::untitled() }));
     }
 
     #[test]

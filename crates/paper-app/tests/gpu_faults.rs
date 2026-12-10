@@ -29,10 +29,10 @@ struct Running {
 }
 
 /// Connects as the window does, or `None` without a GPU.
-fn connect(core: &mut Core, streak: Streak, replacing: bool) -> Option<Running> {
+fn connect(core: &mut Core, replacing: bool) -> Option<Running> {
     let gpu = pollster::block_on(Gpu::headless()).ok()?;
     let graphics = Graphics::from_info(&gpu.adapter_info());
-    let drawing = Drawing::new(core, &gpu, Renderer::IMAGE_FORMAT, graphics, streak.lightened(), replacing);
+    let drawing = Drawing::new(core, &gpu, Renderer::IMAGE_FORMAT, graphics, replacing);
     Some(Running { gpu, drawing })
 }
 
@@ -74,7 +74,7 @@ fn differing(a: &RgbaImage, b: &RgbaImage) -> f64 {
 fn after_a_lost_device_the_program_draws_the_same_picture_on_a_new_one() {
     let mut core = Core::new(App::start());
     let streak = Streak::default();
-    let Some(first) = connect(&mut core, streak, false) else {
+    let Some(first) = connect(&mut core, false) else {
         eprintln!("no GPU here: skipped");
         return;
     };
@@ -94,18 +94,18 @@ fn after_a_lost_device_the_program_draws_the_same_picture_on_a_new_one() {
     assert!(woken.load(Ordering::SeqCst), "the loss wakes the window");
     let lost = draw(&mut core, running, &mut time).map(|_| FrameOutcome::Drawn);
     assert!(matches!(lost, Err(RenderError::DeviceLost { .. })), "{lost:?}");
-    let (streak, reaction) = faults::react(streak, &lost);
+    let (streak, reaction) = faults::react(streak, core.lightened(), &lost);
     assert_eq!(reaction, Reaction::Reconnect);
 
     // What the window does: everything on the GPU goes, the core stays and
     // learns of the new GPU once it is there.
     assert!(link.lose());
     assert!(matches!(link, Link::Connecting(reconnects) if reconnects.after_a_loss()));
-    let again = connect(&mut core, streak, true).expect("the GPU connects again");
+    let again = connect(&mut core, true).expect("the GPU connects again");
     assert!(link.connected(again).is_ok());
     let after = draw(&mut core, link.running().expect("connected anew"), &mut time).expect("the new GPU draws");
     let drawn = Ok(FrameOutcome::Drawn);
-    assert_eq!(faults::react(streak.connected(), &drawn).1, Reaction::Rest);
+    assert_eq!(faults::react(streak.connected(), core.lightened(), &drawn).1, Reaction::Rest);
     link.after_frame(&drawn);
     assert!(matches!(link, Link::Connected(_, reconnects) if !reconnects.after_a_loss()), "the count starts afresh");
     let differ = differing(&before, &after);

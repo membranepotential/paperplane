@@ -57,9 +57,10 @@ web-sys = { version = "0.3", features = [
     "UrlSearchParams",
     "Window",
     # Saving (src/storage/browser.rs): localStorage, the download and the
-    # file picker.
+    # file picker; the random seed of new ids (src/window.rs, `seed`).
     "Blob",
     "BlobPropertyBag",
+    "Crypto",
     "DomException",
     "File",
     "FileList",

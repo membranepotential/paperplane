@@ -33,6 +33,6 @@ pub mod work;
 
 pub use files::{Files, Given, Listed, MemoryFiles, Offered, Picked};
 pub use format::{PlaneFile, PlaneName, ReadError};
-pub use library::{Library, OpenError, Outgoing, RestoreError, Saved};
+pub use library::{Library, OpenError, Outgoing, Restored, SaveError, Saved};
 pub use store::{Key, MemoryStore, PlaneId, Store, StoreError};
 pub use work::{Started, Work};

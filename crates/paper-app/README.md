@@ -176,7 +176,7 @@ When the time a frame asked for has come, the window asks for the frame and sets
 
 #### GPU errors
 
-The renderer says what became of each frame (`FrameOutcome`, `RenderError`). Two pure rules in `graphics::faults` decide what follows, and the window carries them out. `react` takes the frame's outcome and a small record of the frames before (`Streak`) to a `Reaction`. `Link` is where the window stands with the GPU: connecting, connected, waiting for the browser to give a lost WebGL context back, or given up; only a connected window has a GPU to draw on, so a frame on a lost one cannot be written. A table test checks `react`; a property test visits every state the two rules can reach, by every outcome, and checks that the window never draws again without end, never rests while its surface is gone, and never reconnects without end.
+The renderer says what became of each frame (`FrameOutcome`, `RenderError`). Two pure rules in `graphics::faults` decide what follows, and the window carries them out. `react` takes the frame's outcome, a small record of the frames before (`Streak`) and whether the window draws with less already (`Core::lightened`) to a `Reaction`. `Link` is where the window stands with the GPU: connecting, connected, waiting for the browser to give a lost WebGL context back, or given up; only a connected window has a GPU to draw on, so a frame on a lost one cannot be written. A table test checks `react`; a property test visits every state the two rules can reach, by every outcome, and checks that the window never draws again without end, never rests while its surface is gone, and never reconnects without end.
 
 | What became of the frame | The window | Checked |
 |---|---|---|
@@ -243,19 +243,20 @@ The design is in [docs/interface/saving.md](../../docs/interface/saving.md) (D50
 |---|---|
 | `format` | `PlaneFile`: a name and a fold program, written as a versioned RON envelope (`.paperplane`); `PlaneFile::read` refuses a newer, unknown, damaged or foreign text with a `ReadError`. |
 | `store` | `Store`, the four operations every platform implements (`read`, `write`, `remove`, `planes`), its keys, `StoreError`, `PlaneId`, and `MemoryStore`. |
-| `library` | `Library`: the shelf "My planes" on a store, files in and out, and the record of the plane in work. |
+| `library` | `Library`: the shelf "My planes" on a store, files in and out, and the record of the plane in work. Whatever changes a stored plane (`save`, `rename`, `duplicate`) reads it from the store first, so a second window's writes are not undone. |
 | `work`, `keeping` | `Work`, the record of the plane in work, and `Keeper`, which decides when it is written (at most every 2 s, and at once before closing). |
-| `folder` (native) | `FolderStore` in the data folder with atomic writes; `SharedFolder`, the folder of files to share; `read_file`. |
+| `folder` (native) | `FolderStore` in the data folder with atomic writes, each through a temporary file of its own; `SharedFolder`, the folder of files to share; `read_file`. |
 | `browser` (browser) | `BrowserStore` on `localStorage`; `BrowserFiles`: the download and the file picker. |
 | `files` | `Files`, plane files in and out: `SharedFolder` natively, `BrowserFiles` in the browser, `MemoryFiles` for the headless runner and the tests. |
-| `suite` | The checks every store passes; run on all three stores. |
+| `suite` | The checks every store passes, also with two programs on one store; run on all three stores. |
 | `text` | What the player reads about saving. |
 
-`state::App` holds the `Library` (the memory store until the shell calls `App::set_library`) and which saved plane the plane in work is. It offers `save`, `save_as_copy`, `save_offer`, `unsaved`, `unsaved_changes`, `plane_name`, `open_saved`, `rename`, `duplicate`, `delete`, `add_file`, `file_of_plane`, `work`, `restore`, `keep` and `keep_now`. Whether the plane has unsaved changes is derived from the stored program. The gallery shows the shelf through `gallery::show`, which returns what the player chose (`gallery::Choice`) for the shell to do.
+`state::App` holds the `Library` (the memory store until the shell calls `App::open_store`), which saved plane the plane in work is, and whether the plane in work is kept. `App::open_store(library, KeepWork)` reads the shelf and, with `KeepWork::Restore`, the record of the plane in work; it turns keeping on only after the record was read or set aside, so a record it could not read is never overwritten. `App` offers `save`, `save_as_copy`, `save_offer`, `unsaved`, `unsaved_changes`, `plane_name`, `open_saved`, `rename`, `duplicate`, `delete`, `add_file`, `file_of_plane`, `work`, `keep` and `keep_now`. Whether the plane has unsaved changes is derived from the stored program. The gallery shows the shelf through `gallery::show`, which returns what the player chose (`gallery::Choice`) for the shell to do.
 
 The shell's side is `core/saving.rs`:
 
-- The window hands the core a `core::Storage` (the library on the platform's store, `Files`, and the folder to name in sentences) with `Core::attach_storage(storage, restore)`. With `restore` the core opens the plane in work as kept and writes it after frames (`App::keep`); `WindowOptions::restore` is false after `--plane`, `--program` or `--step`. The headless runner and the random player never attach storage, so they keep the memory store, memory files, and write nothing.
+- The window hands the core a `core::Storage` (the library on the platform's store, `Files`, and the folder to name in sentences) with `Core::attach_storage(storage, KeepWork)`, which calls `App::open_store`. With `KeepWork::Restore` the core opens the plane in work as kept and writes it after frames (`App::keep`); `WindowOptions::keep_work` is `KeepWork::Never` after `--plane`, `--program` or `--step`. The headless runner attaches no storage and keeps the memory store; the random player attaches memory storage that a few planes fill. Neither writes to the disk.
+- The ids of new planes are seeded from the system's random numbers (`crypto.getRandomValues` in the browser), so that two tabs draw different ones.
 - The menu offers "Save", "Save as a copy" and "Save to a file" outside the gallery, as `App::save_offer` says; Ctrl+S saves where "Save" is on.
 - The gallery's choices go through `App`; a plane that replaces one with unsaved changes asks first (`state::Replacement`, the question of the gallery's stage). A file dropped onto the window or picked in the browser goes onto the shelf and opens the same way (`Core::open_file`).
 - Every sentence about saving shows in the notice strip (test name `saving-notice`, its buttons `saving-notice-action` and `saving-notice-dismiss`): a confirmation fades after 5 seconds, a problem stays until dismissed.
@@ -531,7 +532,7 @@ PAPERPLANE_UPDATE_SNAPSHOTS=1 cargo test -p paper-app      # rewrite every refer
 
 ### The random player
 
-`src/random_play/` plays the whole program through the headless runner with actions nobody scripted, and checks after every frame what must always hold. From a seed it draws one action at a time from what the last frame shows: a press of any control of the registry (disabled ones too), clicks, double clicks, long presses, drags and pinches on the dots of the paper, on the view, on panels and beside the window, with the mouse or fingers, a second finger or a cancelled touch during a drag, keys with and without Ctrl, Shift or Alt and with repeats, text typed into the number fields, time from a frame to ten seconds, and new window sizes, pixel ratios and focus. Runs start in each of nine windows, from 1280 by 800 to a phone of 320 by 480, in the gallery or with a plane of the gallery in the Fold step.
+`src/random_play/` plays the whole program through the headless runner with actions nobody scripted, and checks after every frame what must always hold. From a seed it draws one action at a time from what the last frame shows: a press of any control of the registry (disabled ones too), clicks, double clicks, long presses, drags and pinches on the dots of the paper, on the view, on panels and beside the window, with the mouse or fingers, a second finger or a cancelled touch during a drag, keys with and without Ctrl, Shift or Alt and with repeats, text typed into the number fields, time from a frame to ten seconds, and new window sizes, pixel ratios and focus. Runs start in each of nine windows, from 1280 by 800 to a phone of 320 by 480, in the gallery or with a plane of the gallery in the Fold step. They play on memory storage, as the window gives the platform's: a store that a few saved planes fill, with the plane in work kept, and a folder of two files to open, one of them no plane. So the menu's entries about saving, the shelf, the list of files and the sentences of the notice strip are in reach; nothing goes to the disk.
 
 | Check | What must hold |
 |---|---|
@@ -550,6 +551,7 @@ PAPERPLANE_UPDATE_SNAPSHOTS=1 cargo test -p paper-app      # rewrite every refer
 | `ThrowPhaseJumps` | The throw screen moves only along the transitions of its phases. |
 | `RecordLosesThrow` | The flight record keeps every throw that landed, up to its 32. |
 | `CardDisagrees` | The result card states the distance and time the flight panel shows. |
+| `SavingNoticeRaw` | The sentence about saving in the notice strip shows no debug print, type name or message of the system (`{`, `::`, `Error`, `os error`, `Some(`, a line break). |
 
 A failure is cut down to a short list of actions that still fails, and printed with its seed and check as Rust code to paste into a regression test. Defects found and not fixed yet are listed in `KNOWN` in `src/random_play/known.rs`, each with its regression test, which is ignored with the reason `known defect`; the standing run lets exactly those pass.
 

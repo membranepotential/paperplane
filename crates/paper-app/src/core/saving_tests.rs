@@ -9,21 +9,26 @@ use paper_fold::Preset;
 use super::*;
 use crate::headless::Headless;
 use crate::plane::Origin;
+use crate::state::KeepWork;
+use crate::storage::store::{Ids, SharedStore};
 use crate::storage::text::Place;
-use crate::storage::{Key as StoreKey, Library, MemoryFiles, MemoryStore, Picked, PlaneId, Store};
+use crate::storage::{
+    Key as StoreKey, Library, MemoryFiles, MemoryStore, Picked, PlaneFile, PlaneId, PlaneName, Store,
+};
 
 const DESKTOP: [f32; 2] = [1280.0, 800.0];
 const PHONE: [f32; 2] = [320.0, 568.0];
 
 /// The program with `app` on memory storage, in a window of `size`.
-fn with_storage(app: App, store: MemoryStore, files: MemoryFiles, restore: bool, size: [f32; 2]) -> Headless {
+fn with_storage(app: App, store: impl Store + 'static, files: MemoryFiles, restore: bool, size: [f32; 2]) -> Headless {
+    let keep = if restore { KeepWork::Restore } else { KeepWork::Never };
     let mut core = Core::new(app);
     let storage = Storage {
         library: Library::new(Box::new(store), 7),
         files: Box::new(files),
         place: Place::Folder("/data/paperplane".to_owned()),
     };
-    core.attach_storage(storage, restore);
+    core.attach_storage(storage, keep);
     Headless::with_core(core, size[0], size[1])
 }
 
@@ -301,4 +306,155 @@ fn a_long_name_never_overlaps_the_steps() {
         assert!(!button.intersects(steps.shrink(0.5)), "{width}: {button:?} meets the steps {steps:?}");
         assert!(layout.top_bar.contains_rect(button), "{width}: {button:?} leaves the top bar");
     }
+}
+
+// The review of part 1 (findings by number) and two programs on one store.
+
+/// Every text of `store`, in a new memory store: what the next start finds.
+fn copied(store: &dyn Store) -> MemoryStore {
+    let mut copy = MemoryStore::default();
+    let mut keys = vec![StoreKey::Work, StoreKey::SetAside];
+    keys.extend(store.planes().unwrap().into_iter().map(StoreKey::Plane));
+    for key in keys {
+        if let Some(text) = store.read(key).unwrap() {
+            copy.write(key, &text).unwrap();
+        }
+    }
+    copy
+}
+
+/// The program started again on what `app` stored.
+fn restarted(app: &Headless) -> Headless {
+    with_storage(App::start(), copied(app.core().app().library().store()), MemoryFiles::default(), true, DESKTOP)
+}
+
+fn name(text: &str) -> PlaneName {
+    PlaneName::new(text).unwrap()
+}
+
+fn shelf_names(app: &Headless) -> Vec<String> {
+    app.core().app().library().planes().iter().map(|saved| saved.plane.name.to_string()).collect()
+}
+
+/// Finding 1: a record that does not read and cannot be set aside, as in a
+/// store too full for the copy, is never overwritten (D52).
+#[test]
+fn a_record_that_cannot_be_set_aside_is_never_overwritten() {
+    let record = format!("(format: 7, {})", "x".repeat(3000));
+    let mut store = MemoryStore::with_room(4000);
+    store.write(StoreKey::Work, &record).unwrap();
+    let mut app = with_storage(App::start(), store, MemoryFiles::default(), true, DESKTOP);
+    let told = notice(&app).to_owned();
+    app.click("plane-classic_dart").unwrap();
+    app.click("gallery-fold").unwrap();
+    change(&mut app);
+    app.advance(2.5);
+    app.core_mut().keep_now();
+    assert!(stored(&app, StoreKey::Work) == Some(record), "the record is as it was");
+    assert!(
+        told.starts_with("Paperplane could not read the plane you were working on"),
+        "the player reads that it stays as it was and that nothing is kept: {told}"
+    );
+}
+
+/// Finding 2: a dropped or picked file goes onto the shelf, and opens only
+/// after the question when the plane in work has unsaved changes.
+#[test]
+fn a_dropped_file_asks_before_it_replaces_unsaved_work() {
+    let mut app = desktop(own_plane());
+    let before = app.core().app().plane.program().clone();
+    assert!(app.core().app().unsaved());
+    let file = PlaneFile { name: name("Dropped dart"), program: Preset::ClassicDart.program() };
+    app.core_mut().open_file(Picked { file_name: "Dropped dart.paperplane".to_owned(), text: Ok(file.to_text()) });
+    app.advance(0.1);
+    assert!(app.core().app().replacing().is_some(), "the question");
+    app.click("replace-plane-cancel").expect("the question offers to cancel");
+    assert_eq!(app.core().app().plane.program(), &before, "the plane in work stays");
+    assert_eq!(shelf_names(&app), ["Dropped dart"], "and the file is on the shelf");
+}
+
+/// Finding 3: a window whose shelf is older than the store renames and
+/// duplicates the plane as it is stored, not as it last read it; and a
+/// Save keeps the name another window gave.
+#[test]
+fn another_window_renames_and_duplicates_the_plane_as_it_is_stored() {
+    let shared = SharedStore::default();
+    let mut a = with_storage(own_plane(), shared.clone(), MemoryFiles::default(), false, DESKTOP);
+    menu(&mut a, "menu-save");
+    let id = a.core().app().saved_as().unwrap();
+    let mut b = with_storage(App::start(), shared.clone(), MemoryFiles::default(), false, DESKTOP);
+    change(&mut a);
+    menu(&mut a, "menu-save");
+    let saved = a.core().app().plane.program().clone();
+
+    b.core_mut().app_mut().rename(id, name("Glider")).unwrap();
+    let (copy, _) = b.core_mut().app_mut().duplicate(id).unwrap().expect("b's shelf has the plane");
+    a.core_mut().app_mut().reload_shelf().unwrap();
+    let library = a.core().app().library();
+    assert_eq!(library.program(id), Some(&saved), "the program a saved stays");
+    assert_eq!(library.get(id).map(|saved| saved.plane.name.as_str()), Some("Glider"));
+    assert_eq!(library.program(copy), Some(&saved), "the copy has the stored program");
+
+    change(&mut a);
+    menu(&mut a, "menu-save");
+    assert_eq!(notice(&a), "Saved “Glider” in My planes.", "a Save keeps the name b gave");
+}
+
+/// Finding 4: a saved plane in work that was deleted comes back after a
+/// restart under its last name, and Save puts it back under that name.
+#[test]
+fn a_deleted_plane_in_work_keeps_its_last_name_after_a_restart() {
+    let mut app = with_storage(own_plane(), MemoryStore::default(), MemoryFiles::default(), true, DESKTOP);
+    menu(&mut app, "menu-save");
+    let id = app.core().app().saved_as().unwrap();
+    app.core_mut().app_mut().rename(id, name("Long glider")).unwrap();
+    app.core_mut().app_mut().delete(id).unwrap();
+    app.core_mut().keep_now();
+
+    let mut again = restarted(&app);
+    assert_eq!(again.core().app().plane_name(), "Long glider, changed");
+    menu(&mut again, "menu-save");
+    assert_eq!(notice(&again), "Saved “Long glider” in My planes.");
+    assert_eq!(again.core().app().saved_as(), Some(id));
+}
+
+/// Finding 6: a new plane never gets the id of the plane in work, also
+/// when that plane was deleted and the ids repeat after a restart.
+#[test]
+fn a_new_plane_never_gets_the_id_of_the_plane_in_work() {
+    let mut app = with_storage(own_plane(), MemoryStore::default(), MemoryFiles::default(), true, DESKTOP);
+    menu(&mut app, "menu-save");
+    let id = app.core().app().saved_as().unwrap();
+    assert_eq!(id, Ids::new(7).draw(), "the library of these tests draws this id first");
+    app.core_mut().app_mut().delete(id).unwrap();
+    app.core_mut().keep_now();
+
+    // The next start draws the same ids, as tabs of one browser may.
+    let mut again = restarted(&app);
+    let file = PlaneFile { name: name("Opened"), program: Preset::ClassicDart.program() };
+    let (opened, _) = again.core_mut().app_mut().add_file(&file.to_text(), "Opened.paperplane").unwrap();
+    assert_ne!(opened, id, "the file's plane has an id of its own");
+    menu(&mut again, "menu-save");
+    let mut names = shelf_names(&again);
+    names.sort();
+    assert_eq!(names, ["My plane", "Opened"], "the Save put the plane in work back, beside the file's plane");
+}
+
+/// Finding 9: Save never writes over a plane this program cannot read,
+/// such as one a newer Paperplane saved meanwhile. The player reads what
+/// to do instead.
+#[test]
+fn save_never_overwrites_a_plane_this_program_cannot_read() {
+    let mut shared = SharedStore::default();
+    let mut app = with_storage(own_plane(), shared.clone(), MemoryFiles::default(), false, DESKTOP);
+    menu(&mut app, "menu-save");
+    let id = app.core().app().saved_as().unwrap();
+    let newer = stored(&app, StoreKey::Plane(id)).unwrap().replace("format: 1", "format: 9");
+    shared.write(StoreKey::Plane(id), &newer).unwrap();
+    change(&mut app);
+    menu(&mut app, "menu-save");
+    assert_eq!(stored(&app, StoreKey::Plane(id)), Some(newer), "the newer plane stays");
+    assert!(notice(&app).contains("Save as a copy"), "{}", notice(&app));
+    menu(&mut app, "menu-save-copy");
+    assert!(notice(&app).starts_with("Added"), "{}", notice(&app));
 }

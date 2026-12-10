@@ -82,7 +82,7 @@ The two comment lines tell a person who opens the file by accident what it is. T
 
 **Decision.** A saved plane is known by an id that the shelf gives it once and never changes; the name is only what the player reads. Whether the plane in work has unsaved changes is derived by comparing its program with the program stored under its id. The store is a small interface with one implementation per platform.
 
-**Identity.** An id is a random 64-bit number, written as 16 hexadecimal digits, such as `3f09c2a1e0b4d771`. A plane gets one when it first goes onto the shelf: with "Save", "Save as a copy", "Duplicate" or "Open a file". The random numbers come from a generator that the shell seeds (D4: no randomness without a seed); the store checks that a new id is not taken. Two planes with the same name are two planes.
+**Identity.** An id is a random 64-bit number, written as 16 hexadecimal digits, such as `3f09c2a1e0b4d771`. A plane gets one when it first goes onto the shelf: with "Save", "Save as a copy", "Duplicate" or "Open a file". The random numbers come from a generator that the shell seeds from the system's random numbers (D4: no randomness without a seed; tests seed it themselves). A new id is never one that is stored, nor one the program has seen since it started, such as the id of a deleted plane that is still the plane in work. Two planes with the same name are two planes.
 
 **Unsaved changes.** The program knows which saved plane the plane in work is, if any. That plane has unsaved changes when its program differs from the program on the shelf under its id, or when the shelf no longer has that id. A plane from the gallery has changes when its program differs from the preset's (`Source::changed`, as before). No flag is stored that could go stale: undoing every change since the last save clears "changed".
 
@@ -90,7 +90,7 @@ The two comment lines tell a person who opens the file by accident what it is. T
 
 | The plane in work | "Save" | "Save as a copy" |
 |---|---|---|
-| A saved plane | Replaces the stored program under the same id; the name stays. Offered while the plane has unsaved changes. | A new saved plane, "Long glider (copy)", which becomes the plane in work. The original stays as it was stored. |
+| A saved plane | Replaces the stored program under the same id; the name stays as the store has it. Offered while the plane has unsaved changes. A stored plane that this program cannot read, such as one a newer version saved meanwhile, is not replaced; the player is told to save a copy. | A new saved plane, "Long glider (copy)", which becomes the plane in work. The original stays as it was stored. |
 | A preset from the gallery | Not offered: a preset is never overwritten. | A new saved plane named after the preset, "Classic dart (copy)". |
 | A blank sheet, or a file opened with `--program` | A new saved plane: "My plane" (then "My plane 2" and so on), or the file's name. | Not offered: "Save" does the same. |
 
@@ -145,7 +145,7 @@ No crate in the dependency tree gives the platform folders (checked in `Cargo.lo
 
 **The record** (`storage::Work`, the key "the plane in work") is RON with its own `format` field. It holds:
 
-- how the plane started: a preset (by its id), the blank sheet, a saved plane (by its id) or a file (by its name), so that the top bar names it as before and "changed" means the same;
+- how the plane started: a preset (by its id), the blank sheet, a saved plane (by its id, and its name as last seen on the shelf, which it keeps once the shelf no longer has it) or a file (by its name), so that the top bar names it as before and "changed" means the same;
 - the fold program;
 - the screen that was open: the gallery, Fold, Shape or Throw;
 - the fold step the Fold step showed: all of them, or the first n.
@@ -163,9 +163,27 @@ The comparison is of two plain values. It costs about as much as comparing two p
 
 A record that cannot be read (it was written by a newer program, or is damaged) is not overwritten: it is moved to the key "set aside" first, the program opens the gallery, and the player reads why. The record set aside stays until the next record that cannot be read takes its place, so a newer program can still open it.
 
+A record the store cannot hand out, or one that cannot be set aside (a store too full for the copy), stays where it is. The program opens the gallery, says that it could not read the plane the player was working on, and keeps nothing by itself until the next start. Keeping starts only after the record was read or set aside: `App::open_store` reads the record, restores it, and turns keeping on in one step, and nothing else turns it on.
+
 **When the store refuses.** A failed write changes nothing in the program and loses nothing that was stored before. The notice strip under the top bar says once what failed and what to do; the next change tries again. A failed "Save" says the same, and the plane stays as it was, with its changes.
 
-**Two tabs.** All tabs of one browser share one store. The plane in work of the tab that wrote last is the one the next start opens. Each tab reads the shelf from the store whenever its gallery opens and after every write it makes, so a plane saved in one tab shows in the other the next time that one opens its gallery. Both can save the same saved plane; the last "Save" wins, and a plane deleted in one tab comes back if the other saves it. Two native windows of the program behave the same.
+**Two programs on one store.** All tabs of one browser share one store, and so do two native windows of the program. Then the program promises:
+
+- Every write is whole: a saved plane and the record are always the text of one program, never a mix. Natively each write has a temporary file of its own; `localStorage` writes a key at once.
+- A program reads the shelf when its gallery opens, so a plane the other one saved shows there. Until then the shelf it shows can be older than the store.
+- What changes a saved plane reads it from the store first, not from the shelf shown: "Save" keeps the name the store has for the plane, "Rename" keeps the program stored, "Duplicate" copies the stored program. So none of them undoes what the other program stored before.
+- When both save the same plane, the last "Save" wins, as in one program. A plane one program deleted comes back when the other saves it, under its last name.
+- A new plane never takes an id that is stored, nor one this program has seen, such as the plane in work after it was deleted. Ids come from the system's random numbers (`crypto.getRandomValues` in the browser), so two programs draw different ones.
+- "Save" never writes over a plane this program cannot read, such as one a newer program saved meanwhile. The player reads that and is told to choose "Save as a copy".
+- The record of the plane in work is the one written last; the next start opens that plane.
+
+It does not promise:
+
+- The plane in work of both programs. There is one record, so the next start opens the plane of the program that wrote last; the other's plane lasts only if it was saved.
+- Two changes of one plane in the same instant. A change reads the stored plane, then writes it; a write of the other program between the two, microseconds apart, is lost. The stores have no locks, and `localStorage` offers none.
+- A fresh view: "changed" in the top bar and the shelf shown are as of the last read.
+
+`storage/suite.rs` checks these promises on every store with two programs on one store: save, rename, duplicate, delete and keep, interleaved.
 
 **Rejected.** Writing in every frame (a dragged slider would write 60 times a second). Writing only on close (a crash or a phone that kills a hidden tab would lose everything). A record per tab (a reload of the page would not know its tab; `sessionStorage` would, but a second tab opened from the first copies it).
 
@@ -202,6 +220,9 @@ In the style of [D18](README.md#words): sentence case, plain verbs, a sentence t
 | No storage at all | "Paperplane cannot keep planes here: there is no place to store them." |
 | Any other failure | "Paperplane could not save. Try again; if it keeps failing, restart Paperplane." (the system's message goes to the log) |
 | A kept plane that cannot be read | "The plane you were working on could not be opened: {reason}. It is kept aside, so a newer Paperplane can still open it." |
+| A kept plane the store cannot hand out or set aside | "Paperplane could not read the plane you were working on, so it leaves it as it was and does not keep this one by itself. Save your plane to keep it." |
+| "Save" over a plane a newer version saved | "A newer Paperplane has saved this plane meanwhile, so this one does not save over it. Choose Save as a copy to keep your changes." |
+| "Save" over a stored plane that is damaged | "The stored plane can no longer be read, so Paperplane does not save over it. Choose Save as a copy to keep your changes." |
 
 A path is shown only natively, where the player can open it; the browser never shows one.
 
@@ -210,11 +231,13 @@ A path is shown only natively, where the player can open it; the browser never s
 | What | Where |
 |---|---|
 | Every preset and random programs of the fuzz test round-trip exactly through a plane file; a bare program reads as version 0; a newer version, an unknown step kind, numbers out of range and garbage are refused with the right error; no input panics (random bytes and mutated valid files). | `storage/format.rs` |
-| One suite for every store: save, list, rename, duplicate, delete, replace, the plane in work, the record set aside, errors as values. | `storage/suite.rs`; run on the memory store (unit tests), on the folder store in a temporary folder (`tests/storage.rs`, with a crash between write and rename and a folder without write permission), and on `localStorage` in the browser (`web-tests/tests/saving.spec.ts`). |
+| One suite for every store: save, list, rename, duplicate, delete, replace, the plane in work, the record set aside, errors as values, and two programs on one store. | `storage/suite.rs`; run on the memory store (unit tests), on the folder store in a temporary folder (`tests/storage.rs`), and on `localStorage` in the browser (`web-tests/tests/saving.spec.ts`). |
+| The folder store: a crash between write and rename, run through the real write (`storage/folder.rs`); a folder without write permission; two threads writing one key at once; a plane file that cannot be read among good ones; a name of wide characters written to a file. | `storage/folder.rs`, `tests/storage.rs` |
 | When the plane in work is written. | `storage/keeping.rs` |
 | Save, save as a copy, a preset never overwritten, export and import into a fresh store, restore. | `state.rs` |
 | The shelf in the gallery: cards by name after the blank sheet, an empty shelf, a saved plane's page and its actions, the delete question, a page whose plane another tab deleted. | `gallery/shelf_tests.rs` |
-| Through the whole program, headless: save, change and save again; a preset never overwritten and copies of copies; rename with the keyboard and an empty name; duplicate, delete, and the question before a saved plane replaces unsaved changes; plane files out and in, natively listed and picked; a full store, a store that refuses at the start; the plane in work kept and restored, and nothing kept after a start that named a plane; a record that does not read; a long name in the top bar at 320, 720 and 1280 points. | `core/saving_tests.rs` |
+| Through the whole program, headless: save, change and save again; a preset never overwritten and copies of copies; rename with the keyboard and an empty name; duplicate, delete, and the question before a saved plane replaces unsaved changes; plane files out and in, natively listed and picked; a full store, a store that refuses at the start; the plane in work kept and restored, and nothing kept after a start that named a plane; a record that does not read, and one that cannot be set aside; a dropped file over unsaved work; a rename and a copy in a second program; a deleted plane in work after a restart; ids that repeat after a restart; "Save" over a plane a newer version wrote; a long name in the top bar at 320, 720 and 1280 points. | `core/saving_tests.rs` |
+| The random player plays on memory storage that a few planes fill, with a folder of files to open, and checks that the sentence about saving never shows a raw error. | `random_play/` |
 | Closing and starting again on a data folder: the plane in work and the shelf come back. | `tests/storage.rs` |
 | Pictures: the shelf, a saved plane's page and its rename dialog, the menu, the notice, a long name; desktop and a phone of 320 by 568 points. | `tests/saving_screens.rs` |
 | In the browser: the store suite, a reload with the plane in work and the shelf back, a download and a picked file, a file that is no plane, a full store. | `web-tests/tests/saving.spec.ts` |

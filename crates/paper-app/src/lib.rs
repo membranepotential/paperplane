@@ -48,7 +48,7 @@ pub fn run(options: &Options, backend: BackendChoice) -> Result<(), Box<dyn std:
         backend,
         touch: options.touch,
         frame_causes: options.frame_causes,
-        restore: options.restores(),
+        keep_work: options.keep_work(),
     };
     let shell = Shell::new(event_loop.create_proxy(), core, window);
     #[cfg(not(target_arch = "wasm32"))]

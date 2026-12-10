@@ -151,6 +151,38 @@ impl Store for MemoryStore {
     }
 }
 
+/// One [`MemoryStore`] that several libraries use, as two tabs use one
+/// `localStorage`: for the tests of two writers.
+#[cfg(test)]
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SharedStore(std::rc::Rc<std::cell::RefCell<MemoryStore>>);
+
+#[cfg(test)]
+impl SharedStore {
+    pub(crate) fn of(store: MemoryStore) -> SharedStore {
+        SharedStore(std::rc::Rc::new(std::cell::RefCell::new(store)))
+    }
+}
+
+#[cfg(test)]
+impl Store for SharedStore {
+    fn read(&self, key: Key) -> Result<Option<String>, StoreError> {
+        self.0.borrow().read(key)
+    }
+
+    fn write(&mut self, key: Key, text: &str) -> Result<(), StoreError> {
+        self.0.borrow_mut().write(key, text)
+    }
+
+    fn remove(&mut self, key: Key) -> Result<(), StoreError> {
+        self.0.borrow_mut().remove(key)
+    }
+
+    fn planes(&self) -> Result<Vec<PlaneId>, StoreError> {
+        self.0.borrow().planes()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

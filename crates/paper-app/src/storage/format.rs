@@ -189,8 +189,14 @@ pub(super) fn refusal(error: &ron::error::SpannedError) -> ReadError {
     }
 }
 
+/// The most bytes of a file name's stem. Systems allow 255 bytes for a
+/// file's name; the rest is room for the extension, a " 2" for a second file
+/// of the name, and the suffix of a temporary file while it is written.
+pub const MAX_STEM_BYTES: usize = 200;
+
 /// The file name a plane is written to: its name with every character that
-/// some system forbids in a file name replaced, and the extension.
+/// some system forbids in a file name replaced, cut to [`MAX_STEM_BYTES`],
+/// and the extension.
 pub fn file_name(name: &PlaneName) -> String {
     let stem: String =
         name.as_str()
@@ -203,16 +209,31 @@ pub fn file_name(name: &PlaneName) -> String {
                 }
             })
             .collect();
+    // A name of wide characters, such as 60 emoji of four bytes each, would
+    // pass the limit; it is cut at a character's boundary.
+    let cut = stem.char_indices().map(|(at, c)| at + c.len_utf8()).take_while(|end| *end <= MAX_STEM_BYTES).last();
+    let stem = &stem[..cut.unwrap_or(0)];
     // Windows drops dots and spaces at the end of a name.
     let stem = stem.trim_end_matches(['.', ' ']);
-    // Names that Windows keeps for devices.
-    let reserved = ["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "LPT1", "LPT2", "LPT3"];
-    let stem = match stem {
-        "" => "Plane".to_owned(),
-        stem if reserved.contains(&stem.to_uppercase().as_str()) => format!("Plane {stem}"),
-        stem => stem.to_owned(),
+    let stem = if stem.is_empty() {
+        "Plane".to_owned()
+    } else if is_device_name(stem) {
+        format!("Plane {stem}")
+    } else {
+        stem.to_owned()
     };
     format!("{stem}.{EXTENSION}")
+}
+
+/// Whether Windows takes a file of the stem `stem` for a device: CON, PRN,
+/// AUX, NUL, COM0 to COM9 and LPT0 to LPT9, whatever the case, also with an
+/// extension of their own ("NUL.x") and spaces before it.
+fn is_device_name(stem: &str) -> bool {
+    let base = stem.split('.').next().unwrap_or(stem).trim_end_matches(' ').to_uppercase();
+    let numbered = |prefix: &str| {
+        base.strip_prefix(prefix).is_some_and(|digit| digit.len() == 1 && digit.bytes().all(|b| b.is_ascii_digit()))
+    };
+    matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT")
 }
 
 #[cfg(test)]

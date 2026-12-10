@@ -1,6 +1,6 @@
 use paper_fold::{
     Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LineSpec, MirrorLine, Orientation, Paper, PaperPoint, Preset,
-    Shape, SheetSize, Step, Up,
+    ReverseWay, Shape, SheetSize, Step, Up,
 };
 use paper_geom::{Angle, DVec2, Grammage, Thickness};
 use proptest::prelude::*;
@@ -104,6 +104,22 @@ fn a_file_name_has_no_character_a_system_forbids() {
     assert_eq!(name("con"), "Plane con.paperplane");
 }
 
+/// Review finding 7: every name gives a file name a system takes: at most
+/// 255 bytes with a temporary file's suffix, and no device of Windows.
+#[test]
+fn a_file_name_fits_every_system() {
+    let name = |text: &str| file_name(&PlaneName::new(text).unwrap());
+    let wide = name(&"\u{1F600}".repeat(60));
+    assert!(wide.len() <= MAX_STEM_BYTES + ".paperplane".len(), "{} bytes", wide.len());
+    assert!(wide.starts_with(&"\u{1F600}".repeat(50)), "cut at a character's boundary");
+    for device in ["COM5", "lpt9", "NUL.x", "con .txt", "Com0"] {
+        assert_eq!(name(device), format!("Plane {device}.paperplane"), "{device}");
+    }
+    for plain in ["COM10", "Compass", "LPT", "nullify"] {
+        assert_eq!(name(plain), format!("{plain}.paperplane"), "{plain}");
+    }
+}
+
 /// Fold programs of every shape the file can hold, not only ones that fold:
 /// the file keeps what the player made, also a step that fails.
 pub(crate) fn program() -> impl Strategy<Value = FoldProgram> {
@@ -128,6 +144,8 @@ pub(crate) fn program() -> impl Strategy<Value = FoldProgram> {
         let direction = prop_oneof![Just(Direction::Valley), Just(Direction::Mountain)];
         let flaps =
             prop_oneof![Just(FlapChoice::All), prop::collection::vec(0..6_usize, 0..4).prop_map(FlapChoice::Only)];
+        // Every kind of step `paper_fold::Step` has.
+        let way = prop_oneof![Just(ReverseWay::Inside), Just(ReverseWay::Outside)];
         let step = prop_oneof![
             line.clone().prop_map(Step::Crease),
             (line.clone(), direction.clone(), flaps.clone()).prop_map(|(line, direction, flaps)| Step::Fold {
@@ -135,6 +153,12 @@ pub(crate) fn program() -> impl Strategy<Value = FoldProgram> {
                 direction,
                 flaps
             }),
+            (line.clone(), direction.clone(), flaps.clone()).prop_map(|(line, direction, flaps)| Step::Tuck {
+                line,
+                direction,
+                flaps
+            }),
+            (line.clone(), way, flaps.clone()).prop_map(|(line, way, flaps)| Step::Reverse { line, way, flaps }),
         ];
         let hinge = (0..12_usize, 0.0..=180.0_f64)
             .prop_map(|(step, angle)| HingeAngle { step, angle: Angle::from_degrees(angle) });

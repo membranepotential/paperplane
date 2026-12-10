@@ -233,7 +233,9 @@ pub fn store_suite() -> String {
     let mut count = 0;
     let outcome = super::suite::run(&mut || {
         count += 1;
-        Box::new(BrowserStore { prefix: format!("{TEST_PREFIX}{count}/") })
+        // Two handles on the same keys, as two tabs of the page have.
+        let store = BrowserStore { prefix: format!("{TEST_PREFIX}{count}/") };
+        [Box::new(store.clone()), Box::new(store)]
     });
     remove_test_keys();
     match outcome {

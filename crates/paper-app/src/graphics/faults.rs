@@ -46,20 +46,11 @@ pub struct Streak {
     /// GPU drew. Counted apart from `retries`: a surface taken away twice
     /// is gone, however the retries went.
     surface_taken: bool,
-    /// The window has freed what it could because the GPU ran out of
-    /// memory. It stays so: the GPU has no more memory later.
-    lightened: bool,
     /// A refused call has been reported. One report says it.
     reported: bool,
 }
 
 impl Streak {
-    /// Whether the window draws with less because the GPU ran out of
-    /// memory. A renderer built anew, after a lost device, starts so too.
-    pub fn lightened(self) -> bool {
-        self.lightened
-    }
-
     /// The record for a new connection, or after a frame on screen:
     /// nothing missed, and the surface is there. What the window has
     /// learnt about the GPU stays.
@@ -103,9 +94,11 @@ impl Reaction {
 /// What became of a frame for the window: the renderer's answer.
 pub type Drawn = Result<FrameOutcome, RenderError>;
 
-/// The window's rule for a frame. Returns the record for the next frame
-/// and what to do.
-pub fn react(streak: Streak, drawn: &Drawn) -> (Streak, Reaction) {
+/// The window's rule for a frame. `lightened` says whether the window
+/// draws with less already because the GPU ran out of memory before
+/// (`Core::lightened`, which keeps that fact). Returns the record for the
+/// next frame and what to do.
+pub fn react(streak: Streak, lightened: bool, drawn: &Drawn) -> (Streak, Reaction) {
     // Draws again while retries are left.
     let again = |streak: Streak| {
         if streak.retries < MOST_RETRIES {
@@ -122,9 +115,7 @@ pub fn react(streak: Streak, drawn: &Drawn) -> (Streak, Reaction) {
         Ok(FrameOutcome::Skipped(SkipReason::Lost)) if streak.surface_taken => (streak, Reaction::Reconnect),
         Ok(FrameOutcome::Skipped(SkipReason::Lost)) => again(Streak { surface_taken: true, ..streak }),
         Err(RenderError::DeviceLost { .. }) => (streak, Reaction::Reconnect),
-        Err(RenderError::OutOfMemory(_)) if !streak.lightened => {
-            (Streak { lightened: true, ..retried }, Reaction::Lighten)
-        }
+        Err(RenderError::OutOfMemory(_)) if !lightened => (retried, Reaction::Lighten),
         Err(RenderError::OutOfMemory(_)) => match again(streak) {
             (next, Reaction::DrawAgain) => (next, Reaction::TellOutOfMemory),
             other => other,
@@ -280,14 +271,17 @@ mod tests {
         Err(RenderError::Rejected("a test".to_owned()))
     }
 
-    /// The reactions to a run of frames, from a fresh record.
+    /// The reactions to a run of frames, from a fresh record. A lighten
+    /// lightens, as the core does for the window.
     fn run(frames: &[Drawn]) -> Vec<Reaction> {
         let mut streak = Streak::default();
+        let mut lightened = false;
         frames
             .iter()
             .map(|drawn| {
-                let (next, reaction) = react(streak, drawn);
+                let (next, reaction) = react(streak, lightened, drawn);
                 streak = next;
+                lightened |= reaction == Reaction::Lighten;
                 reaction
             })
             .collect()
@@ -356,13 +350,12 @@ mod tests {
         assert_eq!(run(&frames), [DrawAgain, DrawAgain, DrawAgain, Rest, Reconnect]);
     }
 
+    /// A window that draws with less already, as after a lost device once
+    /// it had lightened, tells at once instead of lightening again.
     #[test]
-    fn a_lighter_window_stays_lighter_after_a_lost_device() {
-        let (streak, reaction) = react(Streak::default(), &memory());
-        assert_eq!(reaction, Lighten);
-        let (streak, _) = react(streak, &DRAWN);
-        let (streak, _) = react(streak, &device_lost());
-        assert!(streak.lightened(), "a renderer built anew draws with less too");
+    fn a_lighter_window_tells_at_once() {
+        assert_eq!(react(Streak::default(), false, &memory()).1, Lighten);
+        assert_eq!(react(Streak::default(), true, &memory()).1, TellOutOfMemory);
     }
 
     #[test]
@@ -476,6 +469,8 @@ mod tests {
         surfaces_taken: u8,
         /// Connections since the last frame on screen.
         reconnects: u8,
+        /// Whether the core draws with less (`Core::lightened`).
+        lightened: bool,
     }
 
     /// The GPU is gone: what the window does about [`Reaction::Reconnect`].
@@ -492,8 +487,9 @@ mod tests {
         match happening {
             Happening::Frame(drawn) => {
                 next.link.running()?;
-                let (streak, reaction) = react(world.streak, drawn);
+                let (streak, reaction) = react(world.streak, world.lightened, drawn);
                 next.streak = streak;
+                next.lightened |= reaction == Lighten;
                 next.link.after_frame(drawn);
                 next.own_frames = if reaction.draws_again() { world.own_frames + 1 } else { 0 };
                 if drawn == &SURFACE_LOST {
@@ -554,8 +550,14 @@ mod tests {
     /// start. That covers every sequence of any length.
     #[test]
     fn every_sequence_of_outcomes_ends_drawing_reconnecting_within_a_bound_or_given_up() {
-        let start =
-            World { link: Link::default(), streak: Streak::default(), own_frames: 0, surfaces_taken: 0, reconnects: 0 };
+        let start = World {
+            link: Link::default(),
+            streak: Streak::default(),
+            own_frames: 0,
+            surfaces_taken: 0,
+            reconnects: 0,
+            lightened: false,
+        };
         let happenings = happenings();
         let mut seen = HashSet::from([start.clone()]);
         let mut queue = VecDeque::from([start]);

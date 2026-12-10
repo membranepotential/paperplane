@@ -85,24 +85,79 @@ pub fn store_error(error: &io::Error) -> StoreError {
 /// Writes `text` to `path` whole or not at all: to a temporary file in the
 /// same folder first, flushed to the disk, then renamed over `path`. A
 /// crash before the rename leaves `path` as it was, and a temporary file
-/// that the next write replaces.
+/// that a later write of `path` removes once it is [`STALE`].
+///
+/// Each write has a temporary file of its own, so that two writes of one
+/// file at the same time, from two windows, both succeed; the rename that
+/// comes last wins, and the file is always one of the two texts, whole.
 fn write_atomically(path: &Path, text: &str) -> io::Result<()> {
-    let folder = path.parent().unwrap_or(Path::new("."));
-    fs::create_dir_all(folder)?;
-    let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let temporary = folder.join(format!(".{name}.tmp"));
-    let mut file = fs::File::create(&temporary)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    drop(file);
-    fs::rename(&temporary, path)?;
+    let temporary = write_temporary(path, text)?;
+    if let Err(error) = fs::rename(&temporary, path) {
+        let _ = fs::remove_file(&temporary);
+        return Err(error);
+    }
     // The rename lives in the folder; on Unix the folder is flushed too. A
     // system that cannot open a folder as a file has no need.
     #[cfg(unix)]
-    if let Ok(folder) = fs::File::open(folder) {
+    if let Ok(folder) = fs::File::open(folder_of(path)) {
         let _ = folder.sync_all();
     }
+    remove_stale_temporaries(path);
     Ok(())
+}
+
+/// How old a temporary file must be before a write removes it as one a
+/// crash left: far longer than any write takes, so that a write of another
+/// window that is still going on keeps its file.
+const STALE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// The writes this program started, to name their temporary files.
+static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn folder_of(path: &Path) -> &Path {
+    path.parent().unwrap_or(Path::new("."))
+}
+
+/// The beginning of the names of the temporary files of `path`.
+fn temporary_prefix(path: &Path) -> String {
+    let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    format!(".{name}.")
+}
+
+/// The first half of a write: the text in a temporary file of this write
+/// alone, flushed to the disk. Returns that file. On a failure it is gone.
+fn write_temporary(path: &Path, text: &str) -> io::Result<PathBuf> {
+    let folder = folder_of(path);
+    fs::create_dir_all(folder)?;
+    let count = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temporary = folder.join(format!("{}{}-{count}.tmp", temporary_prefix(path), std::process::id()));
+    let written = fs::File::create_new(&temporary).and_then(|mut file| {
+        file.write_all(text.as_bytes())?;
+        file.sync_all()
+    });
+    match written {
+        Ok(()) => Ok(temporary),
+        Err(error) => {
+            let _ = fs::remove_file(&temporary);
+            Err(error)
+        }
+    }
+}
+
+/// Removes the temporary files of `path` that are [`STALE`]. A file whose
+/// age cannot be read, or that cannot be removed, stays; a later write
+/// tries again.
+fn remove_stale_temporaries(path: &Path) {
+    let Ok(entries) = fs::read_dir(folder_of(path)) else { return };
+    let prefix = temporary_prefix(path);
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let temporary = name.to_str().is_some_and(|name| name.starts_with(&prefix) && name.ends_with(".tmp"));
+        let age = entry.metadata().and_then(|meta| meta.modified()).ok().and_then(|time| time.elapsed().ok());
+        if temporary && age.is_some_and(|age| age > STALE) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// The store in a folder: `work.ron`, `set-aside.ron` and
@@ -303,6 +358,44 @@ pub fn read_file(path: &Path) -> Result<String, OpenError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A new empty folder for one test, under the system's temporary folder.
+    fn fresh_folder(test: &str) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("paperplane-folder-{test}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).expect("the temporary folder is writable");
+        folder
+    }
+
+    /// The program dies after the temporary file is written and before it
+    /// is renamed: the old text stays, the shelf ignores the temporary file,
+    /// the next write succeeds, and once the file is stale a write removes it.
+    #[test]
+    fn a_crash_between_writing_and_renaming_loses_nothing() {
+        let root = fresh_folder("crash");
+        let mut store = FolderStore::at(root.clone());
+        let id = PlaneId::from_hex("00000000000000aa").unwrap();
+        store.write(Key::Work, "the old work").unwrap();
+        store.write(Key::Plane(id), "the old plane").unwrap();
+        // The crash: the first half of each write, and no rename.
+        let work = write_temporary(&store.path(Key::Work), "the new work").unwrap();
+        let plane = write_temporary(&store.path(Key::Plane(id)), "the new plane").unwrap();
+
+        let mut store = FolderStore::at(root.clone());
+        assert_eq!(store.read(Key::Work).unwrap().as_deref(), Some("the old work"));
+        assert_eq!(store.read(Key::Plane(id)).unwrap().as_deref(), Some("the old plane"));
+        assert_eq!(store.planes().unwrap(), [id], "the temporary file is no plane");
+        store.write(Key::Work, "the newer work").unwrap();
+        assert_eq!(store.read(Key::Work).unwrap().as_deref(), Some("the newer work"));
+        assert!(work.exists() && plane.exists(), "a temporary file of another write may still be in use");
+
+        let long_ago = std::time::SystemTime::now() - STALE * 2;
+        fs::File::options().write(true).open(&work).unwrap().set_modified(long_ago).unwrap();
+        store.write(Key::Work, "the newest work").unwrap();
+        assert!(!work.exists(), "a stale temporary file is removed");
+        assert!(plane.exists(), "only the temporary files of the file written");
+        let _ = fs::remove_dir_all(root);
+    }
 
     fn env<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
         move |name| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| OsString::from(value))
