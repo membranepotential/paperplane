@@ -107,7 +107,7 @@ A plain fold cannot put paper through paper: its flap lands outside, and `Blocke
 
 Only conditions that involve a moved facet are checked: the order of the staying paper did not change, and it was legal before. The error names the facet that would pass through (`by`, a facet of the packet before the step) and the crease it would pass through (`at`, a stretch on the sheet). Example: a flap tucked under a layer whose own crease lies inside the landing place, so that the flap would reach past that crease.
 
-The fuzz test and the property test check every packet against these conditions with code of their own that works from the pointwise definition: it takes cross-sections of the packet along every crease, finds the paper that meets there from the geometry, and tests every two points at one place ([the fuzz test](README.md#the-fuzz-test)). It shares no code and no list of cases with the engine; until it did, the gap in condition 1 went unseen.
+The fuzz test and the property test check every packet against these conditions with code of their own that works from the pointwise definition: it takes cross-sections of the packet along every crease, finds the paper that meets there from the geometry, and tests every two points at one place ([the fuzz test](README.md#the-fuzz-test)). Where a cross-section cannot tell what meets, it takes a shorter one or another place; a piece of a crease that no cross-section can read fails the test ([model, section 15](model.md#15-property-tests-and-the-fuzz-test)). It shares no code and no list of cases with the engine; until it did, the gap in condition 1 went unseen.
 
 ## D44: A reverse fold turns the two halves of a flap opposite ways
 

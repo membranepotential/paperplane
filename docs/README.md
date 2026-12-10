@@ -100,13 +100,14 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D65](architecture/logging.md#d65-the-journal-stays-on-the-machine-and-cleans-up-after-itself) | The journal stays on the machine and cleans up after itself | [architecture/](architecture/logging.md) |
 | [D66](rendering/README.md#d66-the-shade-inside-a-fold-lies-where-its-flap-hangs-over-the-face) | The shade inside a fold lies where its flap hangs over the face | [rendering/](rendering/README.md) |
 | [D67](rendering/README.md#d67-the-halls-shadow-map-lies-on-the-floor) | The hall's shadow map lies on the floor | [rendering/](rendering/README.md) |
+| [D71](folding/README.md#d71-a-fold-line-keeps-a-hundredth-of-a-millimetre-from-guide-lines) | A fold line keeps a hundredth of a millimetre from guide lines | [folding/](folding/README.md) |
 
 ## Topics
 
 | Folder | Topic | Decisions | Crates |
 |---|---|---|---|
 | [architecture/](architecture/README.md) | Stack, crates, data flow, conventions, tests, web | D1 to D4, D63 to D65 | all |
-| [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9, D19, D27, D40, D43 to D45 | `paper-geom`, `paper-fold` |
+| [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9, D19, D27, D40, D43 to D45, D71 | `paper-geom`, `paper-fold` |
 | [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17, D20 to D26, D28 to D30, D36, D46 to D49, D55, D60 to D62 | `paper-flight`, `paper-cli` |
 | [rendering/](rendering/README.md) | Look, render passes, paper mesh and shader, cameras | D14, D15, D31 to D35, D53, D66, D67 | `paper-render`, `paper-app` |
 | [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18, D37, D50 to D52, D56, D57 | `paper-app` |

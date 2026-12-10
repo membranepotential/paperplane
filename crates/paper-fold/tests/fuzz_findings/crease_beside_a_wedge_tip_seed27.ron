@@ -1,0 +1,46 @@
+// Found by the long fuzz test (seed 27). After the last fold a facet tapers
+// to a point along a crease: over the 52 µm next to the point (0, 0.297) of
+// the packet it is less than 13 nm wide. The check of the layer order found
+// no cross-section there that could tell its sides apart and failed the
+// program. Now it takes the tip of such a wedge for a point.
+(
+    paper: (size: (width: 0.21, height: 0.297), grammage: 80.0, thickness: 0.1),
+    steps: [
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.21, 0.0)), ((0.21, 0.297))),
+                target: (((0.21, 0.297)), ((0.0, 0.297))),
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Fold(
+            line: Through(((0.0, 0.0)), ((0.0, 0.297))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Tuck(
+            line: Through(((0.0, 0.297)), ((0.21, 0.0))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Fold(
+            line: PointOnto(
+                moving: ((0.0, 0.087)),
+                target: ((0.21, 0.08699999999999992)),
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(point: (8.326672684688674e-17, 0.297), direction: 270.0),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+        orientation: (axis: Free(point: (0.0, 0.0), direction: 90.0), up: TowardViewer),
+    ),
+)

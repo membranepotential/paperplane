@@ -1,0 +1,25 @@
+// Found by the long fuzz test (seed 2). The fold line of step 4 crosses the
+// guide line of step 1 at an angle of about 5e-5 rad, 7.6 µm and 11 µm from
+// it at the edges of the sheet: the sides of A4 are in the ratio of the
+// square root of two only up to 0.006 %. The crease pattern got a face
+// 4.4 µm wide there, marked a 9 µm piece of the fold as a guide line, and
+// Maekawa's theorem failed at (0.05249, 0.1485). Since D71 the engine
+// refuses the step as NearGuide.
+(
+    paper: (size: (width: 0.21, height: 0.297), grammage: 80.0, thickness: 0.1),
+    steps: [
+        Crease(PointOnto(moving: ((0.0, 0.0)), target: ((0.0, 0.297)))),
+        Crease(PointOnto(moving: ((0.0, 0.0)), target: ((0.21, 0.1485)))),
+        Tuck(line: PointOnto(moving: ((0.21, 0.297)), target: ((0.0, 0.0))), direction: Mountain, flaps: All),
+        Fold(line: Through(((0.0, 0.1485)), ((0.0, 0.0))), direction: Valley, flaps: All),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.21, 0.297)), ((0.0, 0.22274242424242424))),
+                target: (((0.0, 0.297)), ((0.0, 0.22274242424242424))),
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (hinges: [], bends: []),
+)

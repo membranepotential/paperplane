@@ -64,7 +64,7 @@ mod tests;
 use std::sync::{Arc, OnceLock};
 
 use egui::Ui;
-use paper_fold::{FoldFailure, PlaneGeometry, Step as FoldStep, Symmetry};
+use paper_fold::{FoldFailure, PlaneGeometry, Symmetry};
 use paper_geom::{Angle, DVec3};
 use paper_render::{Pose, Setting};
 
@@ -404,10 +404,11 @@ impl Entry {
         self.plane.flight_ready().ok().map(|ready| ready.geometry())
     }
 
-    /// How many steps fold and how many only crease.
+    /// How many steps fold and how many only crease: a tuck and a reverse
+    /// fold fold paper, as in the step list.
     fn step_counts(&self) -> (usize, usize) {
         let steps = &self.plane.program().steps;
-        let folds = steps.iter().filter(|step| matches!(step, FoldStep::Fold { .. })).count();
+        let folds = steps.iter().filter(|step| step.is_fold()).count();
         (folds, steps.len() - folds)
     }
 

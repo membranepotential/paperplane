@@ -93,7 +93,7 @@ fn moves_of(ui: &mut Ui, state: &FoldState, line: Waiting, moves: &[Offered]) ->
         let name = text::move_name(*how);
         let response = match fits {
             Ok(()) => entry(ui, id, name, text::move_note(*how, state.kind), line.pick.how == *how, true),
-            Err(not) => entry(ui, id, name, text::not_here(not, *how), false, false),
+            Err(not) => entry(ui, id, name, text::not_here(not, *how, state.kind), false, false),
         };
         let pick = Pick { how: *how, flaps: FlapPick::Suggested };
         if response.clicked() {

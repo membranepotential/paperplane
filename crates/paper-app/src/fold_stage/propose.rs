@@ -689,6 +689,7 @@ fn with_line(step: Step, line: LineSpec) -> Step {
 fn place_of(error: &FoldError) -> Option<Location> {
     match error {
         FoldError::Sliver { at, .. }
+        | FoldError::NearGuide { at, .. }
         | FoldError::WouldTear { at, .. }
         | FoldError::Blocked { at, .. }
         | FoldError::TooThick { at, .. }
@@ -711,7 +712,7 @@ fn refusal(ask: &Ask<'_>, why: Why, asked_of: &Packet, asked: Vec<Step>) -> Box<
         Why::NoPartner(_) => None,
     };
     let instead = match &why {
-        Why::Fold(FoldError::Sliver { instead, .. }) => *instead,
+        Why::Fold(FoldError::Sliver { instead, .. } | FoldError::NearGuide { instead, .. }) => *instead,
         _ => None,
     };
     let constructed = resolve_line(ask.packet, &ask.draft.spec()).map(|line| line.constructed);

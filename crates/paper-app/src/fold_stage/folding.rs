@@ -457,7 +457,7 @@ fn note_line(
             .iter()
             .map(|(how, offered)| MoveAnswer {
                 how: move_name(*how),
-                grey: offered.as_ref().err().map(|not| text::not_here(not, *how).to_owned()),
+                grey: offered.as_ref().err().map(|not| text::not_here(not, *how, asked.kind).to_owned()),
                 error: offered.as_ref().err().map(|not| format!("{not:?}")),
             })
             .collect();
@@ -1001,7 +1001,8 @@ fn reason(
     lone: Option<usize>,
     narrow: bool,
 ) -> String {
-    let why = text::refusal(&refusal.why, state.tool, how, refusal.instead.is_some(), lone);
+    let why =
+        text::refusal(&refusal.why, state.tool, how, refusal.instead.is_some(), lone, |step| state.row_of_step(step));
     let other = match how {
         Move::Fold => Some(Move::Tuck),
         Move::Reverse(way) => Some(Move::Reverse(propose::other_way(way))),

@@ -26,8 +26,7 @@ use crate::packet::{check_blocked, constructed_line, require_few_facets};
 use crate::split::{Bounds, Cut, Part, cut_for, require_a_fold, settle, shared_edge};
 use crate::stack::{Level, levels_of_parts};
 use crate::{
-    Direction, Facet, FoldError, HingeAngle, Location, Mark, Orientation, Packet, Panel, PanelError, PlaneGeometry,
-    Shape, Up,
+    Direction, Facet, FoldError, Location, Mark, Orientation, Packet, Panel, PanelError, PlaneGeometry, Shape, Up,
 };
 
 /// Why a packet cannot be opened into the requested shape (decision D9).
@@ -134,6 +133,7 @@ pub fn shape(packet: &Packet, shape: &Shape) -> Result<PlaneGeometry, ShapeError
     let opened = opened_hinges(packet, shape)?;
     let CutPacket { facets: cut, bends, wholes } = cut_bends(packet, shape)?;
     let frame = plane_frame(packet, &shape.orientation)?;
+    let anchor = anchor(&cut, &bends, &wholes);
 
     // A fold that is opened flat is unfolded on the flat packet, the latest
     // first, as a hand would do it. The other folds and the bends then open
@@ -218,13 +218,17 @@ pub fn shape(packet: &Packet, shape: &Shape) -> Result<PlaneGeometry, ShapeError
     // A point of the flat packet, at a height, placed in the packet frame.
     let place = |facet: usize, at: DVec2, height: f64| poses[body_of[facet]].transform_point3(at.extend(height));
     // The anchor goes back to where it lies in the packet as folded, and
-    // all other paper with it.
-    let frame = match anchor(&cut, &origins, &shape.hinges) {
-        Some(facet) => {
+    // all other paper with it. Paper that no joint turned and no fold was
+    // unfolded from lies there already, exactly.
+    let lies_there = |facet: usize| {
+        joints.iter().all(|joint| !joint.members[facet]) && facets[facet].placement == cut[origins[facet]].placement
+    };
+    let frame = match anchor.and_then(|anchor| origins.iter().position(|&origin| origin == anchor)) {
+        Some(facet) if !lies_there(facet) => {
             let back = facets[facet].placement.inverse().then(&cut[origins[facet]].placement);
             frame * lifted(&back) * poses[body_of[facet]].inverse()
         }
-        None => frame,
+        _ => frame,
     };
     let mut panels = Vec::with_capacity(facets.len());
     for (facet, &origin) in origins.iter().enumerate() {
@@ -618,7 +622,7 @@ fn cut_bends(packet: &Packet, shape: &Shape) -> Result<CutPacket, ShapeError> {
             return Err(ShapeError::BendAngleOutOfRange { bend: index });
         }
         let constructed = constructed_line(&packet.with_facets(facets.clone()), &bend.line).map_err(error)?;
-        let Cut { line, pieces, moving, .. } = cut_for(&facets, constructed, &bend.flaps).map_err(error)?;
+        let Cut { line, pieces, moving, .. } = cut_for(&facets, &[], constructed, &bend.flaps).map_err(error)?;
         require_a_fold(&pieces, &moving).map_err(error)?;
         let parts = settle(&facets, pieces, &moving);
         require_few_facets(&parts).map_err(error)?;
@@ -710,26 +714,24 @@ fn axis_height(rises: bool, roots: &[Root], levels: &[Level], thickness: f64) ->
     }
 }
 
-/// The facet that keeps its place in the packet frame when the hinges of the
-/// shape can turn every facet; `None` if some facet turns with none of
-/// them, as in every preset, for that facet keeps its place by itself.
+/// The facet that keeps its place in the packet frame, whatever the shape
+/// opens: of the facets that the fewest folds and bends moved, the lowest
+/// in the packet as folded. A position in `cut`; `wholes` gives the facet
+/// of the packet each part of `cut` belongs to. `None` only for no paper.
 ///
-/// Each opened fold turns its flap and leaves the rest in place. If the
-/// flaps cover the whole sheet, as when the crease of each of two folds lies
-/// in the flap of the other, no paper stays where it was. Which paper ends
-/// up where then depends on the order in which the folds are unfolded and
-/// opened, and that order changes when an angle reaches 0°: the shape is
-/// the same, but the plane as a whole jumps. The anchor is chosen from the
-/// list of hinges, not from their angles, so that it stays the same while
-/// any angle changes, also to and from 180°: of the facets that the fewest
-/// hinges turn, the first in the packet as folded.
-fn anchor(cut: &[Facet], origins: &[usize], hinges: &[HingeAngle]) -> Option<usize> {
-    let turned_by = |facet: &Facet| hinges.iter().filter(|hinge| facet.moved_by.contains(&hinge.step)).count();
-    let (origin, fewest) = cut.iter().map(turned_by).enumerate().min_by_key(|&(_, count)| count)?;
-    if fewest == 0 {
-        return None;
-    }
-    origins.iter().position(|&of| of == origin)
+/// Each opened fold turns its flap and leaves the rest in place. Paper that
+/// no fold and no bend moved therefore always stays where it lies in the
+/// packet, as in every preset. But the flaps can cover the whole sheet, as
+/// when the crease of each of two folds lies in the flap of the other; then
+/// no paper stays by itself, and some paper must be chosen to stay. The
+/// choice looks at the folds and bends of the program, not at the hinges
+/// that the shape lists or at their angles: a hinge at 180° turns nothing,
+/// and the fold screen takes it out of the list, so a choice that depended
+/// on the list would jump there. With the choice fixed, the plane moves
+/// with its angles as its paper does, through 0° and through 180°.
+fn anchor(cut: &[Facet], bends: &[BendCut], wholes: &[usize]) -> Option<usize> {
+    let moves = |part: usize| cut[part].moved_by.len() + bends.iter().filter(|bend| bend.members[part]).count();
+    (0..cut.len()).min_by_key(|&part| (moves(part), wholes[part], part))
 }
 
 /// A motion of the flat packet as a motion of the packet frame. Paper that

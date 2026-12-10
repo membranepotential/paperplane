@@ -319,6 +319,143 @@ fn rule_the_fold_must_not_cut_off_a_sliver() {
 }
 
 /// The position of the flap on `line` that holds `facet`.
+/// The sheet with a guide line across it at the height `y`, left by step 0.
+fn guide_across(y: f64) -> Packet {
+    fold_step(&Packet::unfolded(Paper::A4_80).unwrap(), &Step::Crease(free(0.0, y, 0.0))).unwrap()
+}
+
+/// A line in packet coordinates from `(0, from)` to `(W, to)`.
+fn from_side_to_side(from: f64, to: f64) -> LineSpec {
+    let line = Line2::through(DVec2::new(0.0, from), DVec2::new(W, to)).unwrap();
+    LineSpec::Free { point: line.point(), direction: Angle::from_radians(line.dir().to_angle()) }
+}
+
+/// D71: a line that runs a few micrometres beside a guide line over the
+/// whole paper is moved onto it, as onto the corners of a facet. Before,
+/// the fold and the guide line left a face of the crease pattern 5 µm wide.
+#[test]
+fn a_fold_a_hair_beside_a_guide_line_is_moved_onto_it() {
+    let packet = guide_across(0.1);
+    for step in [
+        fold(from_side_to_side(0.100005, 0.100005), Direction::Valley, FlapChoice::All),
+        fold(from_side_to_side(0.100004, 0.099997), Direction::Mountain, FlapChoice::All),
+        Step::Crease(from_side_to_side(0.099996, 0.100003)),
+    ] {
+        let preview = paper_fold::preview_step(&packet, &step).unwrap();
+        assert!(preview.line.is_snapped(), "{step:?}");
+        let line = preview.line.line;
+        for end in [DVec2::new(0.0, 0.1), DVec2::new(W, 0.1)] {
+            assert!(line.signed_distance(end).abs() < 1e-12, "{step:?}: {line:?}");
+        }
+    }
+}
+
+/// D71: a line that crosses a guide line at so small an angle that it runs
+/// within a hundredth of a millimetre of it over a long stretch, and cannot
+/// be moved onto it without turning, is refused, and the error names the
+/// guide line's step. Here the line is 8 µm away from the guide line at
+/// both edges of the sheet, on opposite sides. Before, the fold was made,
+/// and the crease pattern got faces narrower than it can tell apart.
+#[test]
+fn rule_the_fold_must_not_run_a_hair_beside_a_guide_line() {
+    let packet = guide_across(0.1);
+    let line = from_side_to_side(0.100008, 0.099992);
+    for step in [fold(line, Direction::Valley, FlapChoice::All), Step::Crease(line)] {
+        let refused = fold_step(&packet, &step);
+        assert!(matches!(refused, Err(FoldError::NearGuide { guide: 0, .. })), "{step:?}: {refused:?}");
+    }
+    assert!(matches!(resolve_line(&packet, &line), Err(FoldError::NearGuide { guide: 0, .. })));
+    // Further away, the faces between the two lines are wide enough.
+    assert!(fold_step(&packet, &fold(from_side_to_side(0.10003, 0.09997), Direction::Valley, FlapChoice::All)).is_ok());
+    // Across the guide line at a clear angle, and along it, the fold is made.
+    assert!(fold_step(&packet, &fold(free(0.1, 0.0, 80.0), Direction::Valley, FlapChoice::All)).is_ok());
+    assert!(fold_step(&packet, &fold(free(0.0, 0.1, 0.0), Direction::Valley, FlapChoice::All)).is_ok());
+}
+
+/// D71: the refusal offers the guide line itself, as the line the player
+/// most likely meant.
+#[test]
+fn a_fold_beside_a_guide_line_is_offered_the_guide_line() {
+    let packet = guide_across(0.1);
+    let Err(FoldError::NearGuide { instead: Some(instead), .. }) =
+        fold_step(&packet, &fold(from_side_to_side(0.100008, 0.099992), Direction::Valley, FlapChoice::All))
+    else {
+        panic!("refused with a line instead");
+    };
+    assert!(instead.signed_distance(DVec2::new(0.0, 0.1)).abs() < 1e-12);
+    assert!(instead.signed_distance(DVec2::new(W, 0.1)).abs() < 1e-12);
+    // It points the way the asked line does, so the same paper moves.
+    assert!(instead.dir().x > 0.0);
+}
+
+/// D71 holds for the faces of the crease pattern; a bend never enters it, so
+/// a bend may run as close to a guide line as to any line.
+#[test]
+fn a_bend_may_run_beside_a_guide_line() {
+    let packet = guide_across(0.1);
+    let bend = paper_fold::Bend {
+        line: from_side_to_side(0.100008, 0.099992),
+        direction: Direction::Valley,
+        angle: Angle::from_degrees(10.0),
+        flaps: FlapChoice::All,
+    };
+    assert!(shape(&packet, &Shape { bends: vec![bend], ..Shape::default() }).is_ok());
+}
+
+/// D71 must not stand in a player's way: the classic dart, folded as the
+/// fold screen lets a player fold it, with every point picked from the
+/// landmarks of the packet (the corners of the sheet, the middles of its
+/// edges, and the ends of creases), folds without a refusal and gives the
+/// preset's plane, which names some points by typed numbers.
+#[test]
+fn the_classic_dart_folds_from_landmarks_alone() {
+    let preset = paper_fold::Preset::ClassicDart.program();
+    // The landmark that a player picks near a place of the sheet.
+    let pick = |packet: &Packet, x: f64, y: f64| {
+        let wanted = DVec2::new(x, y);
+        let landmarks = packet.landmarks();
+        let nearest = landmarks.iter().min_by(|a, b| a.point.0.distance(wanted).total_cmp(&b.point.0.distance(wanted)));
+        let nearest = nearest.expect("the packet has landmarks");
+        assert!(nearest.point.0.distance(wanted) < 1e-4, "no landmark at {wanted}");
+        nearest.point
+    };
+    let nose = |packet: &Packet| pick(packet, W / 2.0, H);
+    let tail = |packet: &Packet| pick(packet, W / 2.0, 0.0);
+    // The edge from the nose to a landmark, laid onto the centre crease.
+    let onto_the_centre = |packet: &Packet, x: f64, y: f64, direction: Direction, flaps: FlapChoice| Step::Fold {
+        line: LineSpec::EdgeOnto { moving: (nose(packet), pick(packet, x, y)), target: (nose(packet), tail(packet)) },
+        direction,
+        flaps,
+    };
+    let steps: [&dyn Fn(&Packet) -> Step; 8] = [
+        &|packet| Step::Crease(LineSpec::Through(tail(packet), nose(packet))),
+        &|packet| onto_the_centre(packet, 0.0, H, Direction::Valley, FlapChoice::All),
+        &|packet| onto_the_centre(packet, W, H, Direction::Valley, FlapChoice::All),
+        &|packet| onto_the_centre(packet, 0.0, 0.192, Direction::Valley, FlapChoice::All),
+        &|packet| onto_the_centre(packet, W, 0.192, Direction::Valley, FlapChoice::All),
+        &|packet| fold(LineSpec::Through(tail(packet), nose(packet)), Direction::Valley, FlapChoice::All),
+        &|packet| onto_the_centre(packet, 0.0, 0.04351, Direction::Valley, FlapChoice::Only(vec![0, 1])),
+        &|packet| onto_the_centre(packet, W, 0.04351, Direction::Mountain, FlapChoice::All),
+    ];
+    let mut packet = Packet::unfolded(preset.paper).unwrap();
+    let mut program = FoldProgram { steps: Vec::new(), ..preset.clone() };
+    for (index, make) in steps.iter().enumerate() {
+        let step = make(&packet);
+        packet = fold_step(&packet, &step).unwrap_or_else(|error| panic!("step {index}: {error}"));
+        program.steps.push(step);
+    }
+    let mine = paper_fold::build(&program).expect("the dart shapes");
+    let theirs = paper_fold::build(&preset).expect("the preset shapes");
+    assert_eq!(mine.panels().len(), theirs.panels().len());
+    for (mine, theirs) in mine.panels().iter().zip(theirs.panels()) {
+        for (mine, theirs) in mine.outline().iter().zip(theirs.outline()) {
+            // The preset's typed points lie within a hundredth of a
+            // millimetre of the landmarks they name.
+            assert!(mine.distance(*theirs) < 1e-4, "{mine} against {theirs}");
+        }
+    }
+}
+
 fn flap_with(packet: &Packet, line: &LineSpec, facet: usize) -> usize {
     let found = flaps(packet, line).unwrap();
     found.iter().position(|flap| flap.facets.contains(&facet)).expect("the facet has paper on the left of the line")

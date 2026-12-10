@@ -1138,6 +1138,25 @@ fn the_check_of_the_layer_order_finds_a_wrong_order() {
     assert!(flat_height_fault(&quarter, &PlaneGeometry::new(*flat.paper(), panels)).is_some());
 }
 
+/// Review R8: in `kawasaki_near_edge.ron` after step 6 the outline of a
+/// facet runs within a micrometre of a crease along its whole length, and
+/// `points_at` gives up on every cross-section of that crease. The bottom
+/// facet put at position 31 puts paper through that crease (the engine's
+/// own conditions find it), and the check sees nothing.
+#[test]
+fn the_check_of_the_layer_order_sees_a_crease_beside_an_edge() {
+    let text = include_str!("../../tests/fuzz_findings/kawasaki_near_edge.ron");
+    let program = parse_program(text).unwrap();
+    let packet = program.steps[..7]
+        .iter()
+        .fold(Packet::unfolded(program.paper).unwrap(), |packet, step| fold_step(&packet, step).unwrap());
+    assert_eq!(layer_order_fault(&packet), None);
+    let mut facets = packet.facets().to_vec();
+    let bottom = facets.remove(0);
+    facets.insert(31, bottom);
+    assert!(layer_order_fault(&packet.with_facets(facets)).is_some());
+}
+
 #[test]
 fn the_check_for_loose_seams_finds_a_panel_out_of_place() {
     let program = Preset::ClassicDart.program();
