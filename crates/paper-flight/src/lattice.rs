@@ -1213,7 +1213,7 @@ fn ray(p: DVec3, a: DVec3, direction: DVec3, core: f64) -> DVec3 {
 /// A square matrix factored by Gaussian elimination with row pivoting,
 /// `P A = L U`, so that each further right-hand side costs `n²` (D48).
 #[derive(Debug, Clone)]
-struct Factors {
+pub(crate) struct Factors {
     n: usize,
     /// Row by row: `U` on and above the diagonal, the multipliers of `L`
     /// below it. The rows are in their order after all swaps.
@@ -1224,7 +1224,7 @@ struct Factors {
 
 impl Factors {
     /// `matrix` holds `n × n` numbers row by row.
-    fn new(mut matrix: Vec<f64>, n: usize) -> Factors {
+    pub(crate) fn new(mut matrix: Vec<f64>, n: usize) -> Factors {
         debug_assert_eq!(matrix.len(), n * n);
         let floor = SINGULAR * matrix.iter().fold(0.0, |largest: f64, x| largest.max(x.abs()));
         let mut swaps = Vec::with_capacity(n);
@@ -1259,7 +1259,7 @@ impl Factors {
     /// elimination that carries the right-hand side along, so the strengths
     /// of the stiff lattice are what they were before the factors were
     /// kept, bit for bit.
-    fn solve<const C: usize>(&self, rhs: &mut [[f64; C]]) {
+    pub(crate) fn solve<const C: usize>(&self, rhs: &mut [[f64; C]]) {
         let n = self.n;
         debug_assert_eq!(rhs.len(), n);
         for (col, &swap) in self.swaps.iter().enumerate() {

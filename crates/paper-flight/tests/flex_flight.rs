@@ -444,3 +444,28 @@ fn table_of_folding_up() {
         }
     }
 }
+
+/// FX4, review R11 "would mislead him", point 4: turned normals make the
+/// roll per sideslip of a turned-up wing 13 % to 21 % too large (D48). How
+/// far a sloppy throw goes sideways, stiff and flexible: the bending's share
+/// of the difference bounds what that error can move.
+#[test]
+#[ignore = "prints an investigation, asserts nothing"]
+fn how_far_a_sloppy_throw_goes_sideways() {
+    for name in ["classic_dart", "heavy_nosed", "suzanne", "the_stable"] {
+        let plane = corpus_planes().into_iter().find(|p| p.name == name).expect("a preset").geometry;
+        let flex = flex(&plane, StiffnessParams::default());
+        let model = flex.structure().model().clone();
+        for speed in [5.0, 10.0, 15.0] {
+            let throw = throw(speed, 3.0);
+            let (a, b) = (stiff(&model, throw), flexible(&flex, throw));
+            let sideways = |f: &Flown| f.trajectory.ending.expect("an ending").point().z;
+            println!(
+                "{name} {speed} m/s 3° off: sideways stiff {:+.2} m, flexible {:+.2} m, largest turn {:.1}°",
+                sideways(&a),
+                sideways(&b),
+                b.largest_turn.to_degrees()
+            );
+        }
+    }
+}
