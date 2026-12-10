@@ -6,6 +6,8 @@ use paper_geom::{DVec2, DVec3, Isometry2};
 
 use super::ShapeError;
 use super::bend::BendCut;
+use super::joint::{Bodies, Joint};
+use super::unfold::Lay;
 use crate::construction::constructed_line;
 use crate::{Facet, FoldError, Orientation, Packet, Up};
 
@@ -62,4 +64,28 @@ pub(super) fn plane_frame(packet: &Packet, orientation: &Orientation) -> Result<
     let rotation = glam::DMat3::from_cols(nose, up, right).transpose();
     let origin = axis.point().extend(0.0);
     Ok(DAffine3::from_mat3_translation(rotation, -(rotation * origin)))
+}
+
+/// `frame` moved so that the anchor goes back to where it lies in the
+/// packet as folded, and all other paper with it. Paper that no joint
+/// turned and no fold was unfolded from lies there already, exactly.
+pub(super) fn anchored(
+    frame: DAffine3,
+    anchor: Option<usize>,
+    cut: &[Facet],
+    lay: &Lay,
+    joints: &[Joint],
+    bodies: &Bodies,
+) -> DAffine3 {
+    let lies_there = |facet: usize| {
+        joints.iter().all(|joint| !joint.members[facet])
+            && lay.facets[facet].placement == cut[lay.origins[facet]].placement
+    };
+    match anchor.and_then(|anchor| lay.origins.iter().position(|&origin| origin == anchor)) {
+        Some(facet) if !lies_there(facet) => {
+            let back = lay.facets[facet].placement.inverse().then(&cut[lay.origins[facet]].placement);
+            frame * lifted(&back) * bodies.pose(facet).inverse()
+        }
+        _ => frame,
+    }
 }

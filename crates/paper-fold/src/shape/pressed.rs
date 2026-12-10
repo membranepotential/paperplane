@@ -4,6 +4,8 @@
 
 use paper_geom::{ConvexPolygon, DVec2, LENGTH_EPS, Line2, Side};
 
+use super::ShapeError;
+use super::joint::{Joint, JointId};
 use crate::joined::shared_edge;
 use crate::overlap::Bounds;
 use crate::{Facet, Location, Mark, Packet};
@@ -90,4 +92,29 @@ pub(super) fn wrapped_by<'a>(creases: &'a [PressedCrease], members: &[bool]) -> 
 /// A step from the line of a pressed crease toward its two facets.
 fn other_side(crease: &PressedCrease) -> DVec2 {
     crease.line.left_normal() * if crease.left { 1.0 } else { -1.0 }
+}
+
+/// Refuses a joint whose facets are wrapped inside a pressed crease that
+/// the joint does not turn: a fold is locked by the fold around it, a bend
+/// would collide with it.
+pub(super) fn refuse_wrapped(
+    packet: &Packet,
+    facets: &[Facet],
+    outlines: &[ConvexPolygon],
+    joints: &[Joint],
+) -> Result<(), ShapeError> {
+    if joints.is_empty() {
+        return Ok(());
+    }
+    let pressed = pressed_creases(facets, outlines);
+    let wrapped = joints.iter().find_map(|joint| Some((joint, wrapped_by(&pressed, &joint.members)?)));
+    match wrapped {
+        Some((joint, outer)) => Err(match joint.id {
+            JointId::Hinge { step } => ShapeError::Locked { step, by: folded_by(facets, outer) },
+            JointId::Bend { index } => {
+                ShapeError::BendCollides { bend: index, at: crease_in_packet(packet, facets, outer) }
+            }
+        }),
+        None => Ok(()),
+    }
 }

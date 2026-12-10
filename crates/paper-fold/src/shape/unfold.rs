@@ -109,3 +109,19 @@ impl Lay {
         Ok(Lay { facets: parts.into_iter().map(|part| part.facet).collect(), origins })
     }
 }
+
+/// The cut packet with every fold that the shape opens flat unfolded, the
+/// latest first, as a hand would do it. The other folds and the bends then
+/// open on the packet as it lies after that: a crease is locked by a later
+/// fold only while that fold is closed.
+pub(super) fn lay_flat(
+    packet: &Packet,
+    opened: &[Opened],
+    cut: &[Facet],
+    bends: &[BendCut],
+) -> Result<Lay, ShapeError> {
+    let mut flat: Vec<usize> = opened.iter().filter(|hinge| hinge.is_flat()).map(|hinge| hinge.step).collect();
+    flat.sort_unstable_by(|a, b| b.cmp(a));
+    let start = Lay { origins: (0..cut.len()).collect(), facets: cut.to_vec() };
+    flat.into_iter().try_fold(start, |lay, step| lay.unfolded(packet, step, bends))
+}
