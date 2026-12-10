@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 300" width="720" height="300" role="img">
+  <title>A line moved onto two near corners</title>
+  <polygon points="50,60 670,60 670,240 50,240" fill="#8a96a8" fill-opacity="0.08" stroke="#8a96a8" stroke-opacity="1" stroke-width="0.8" stroke-linejoin="round" stroke-dasharray="2 5"/>
+  <text x="662" y="78" font-size="12" fill="#8a96a8" text-anchor="end" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">± 10 µm: the finest detail δ</text>
+  <line x1="90" y1="150" x2="630" y2="150" stroke="#52b17e" stroke-width="2.2" stroke-opacity="1" stroke-linecap="round"/>
+  <line x1="50" y1="108.67" x2="670" y2="191.33" stroke="#c96bb0" stroke-width="1.8" stroke-opacity="1" stroke-linecap="round"/>
+  <polygon points="670,191.33 663.48,187.29 662.65,193.53" fill="#c96bb0" fill-opacity="1" stroke="#c96bb0" stroke-opacity="1" stroke-width="0.6" stroke-linejoin="round"/>
+  <circle cx="90" cy="150" r="5" fill="#8a96a8" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <text x="90" y="174" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">corner (0, 100)</text>
+  <circle cx="630" cy="150" r="5" fill="#8a96a8" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <text x="630" y="136" font-size="12" fill="#8a96a8" text-anchor="end" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">corner (210, 100)</text>
+  <line x1="90" y1="150" x2="90" y2="114" stroke="#8a96a8" stroke-width="1" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="3 3"/>
+  <line x1="630" y1="150" x2="630" y2="186" stroke="#8a96a8" stroke-width="1" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="3 3"/>
+  <text x="98" y="100" font-size="12" fill="#c96bb0" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">constructed line: 4 µm above this corner</text>
+  <text x="622" y="210" font-size="12" fill="#c96bb0" text-anchor="end" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">4 µm below this one</text>
+  <text x="360" y="174" font-size="12" fill="#52b17e" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">moved line: through both corners</text>
+  <text x="50" y="284" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">coordinates in mm; heights are drawn 3500 times larger than widths</text>
+</svg>

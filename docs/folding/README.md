@@ -2,6 +2,8 @@
 
 The player folds a blank sheet step by step. This page defines how the program stores the folds, which folds are legal, how the flat result becomes a 3D plane, and where physical paper behaviour enters.
 
+This page holds the decisions and their reasons. [model.md](model.md) describes the engine as it is now, in the order the computation runs, with the mathematics, figures and the classic dart as a worked example.
+
 Decisions on this page:
 
 - [D5: Step-by-step folds with physical behaviour on top](#d5-step-by-step-folds-with-physical-behaviour-on-top)
