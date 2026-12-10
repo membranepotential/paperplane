@@ -30,8 +30,9 @@ impl Known {
 pub const KNOWN: &[Known] = &[
     Known {
         check: Check::FailureUnsaid,
-        places: &["Not folded yet."],
-        test: "known_a_fold_line_in_waiting_hides_that_a_step_does_not_fold",
+        // A line in waiting, or a first point chosen: "Now tap the second point."
+        places: &["Not folded yet.", "the hint says [\"Now "],
+        test: "known_a_fold_in_progress_hides_that_a_step_does_not_fold",
     },
     Known {
         check: Check::SceneNotFinite,
@@ -88,13 +89,14 @@ fn drag(device: Device, by: [f32; 2], frames: u8) -> Gesture {
 }
 
 /// The Fold step's hint line (`hint` in `fold_stage/folding.rs`) speaks of
-/// a fold line in waiting ("A valley fold. Not folded yet.") before it
+/// a fold in progress, a line in waiting ("A valley fold. Not folded yet.")
+/// or a first point chosen ("Now tap the point it folds onto."), before it
 /// speaks of a step that no longer folds. Here deleting step 4 of the
 /// classic dart breaks step 5, a drag on the paper then proposes a line,
 /// and on a phone with the sheet closed no text says the plane is broken.
 #[test]
-#[ignore = "known defect: a fold line in waiting hides from the hint line that a step does not fold"]
-fn known_a_fold_line_in_waiting_hides_that_a_step_does_not_fold() {
+#[ignore = "known defect: a fold in progress hides from the hint line that a step does not fold"]
+fn known_a_fold_in_progress_hides_that_a_step_does_not_fold() {
     let setup = Setup { window: Window { size: [320.0, 480.0], scale: 2.0, touch: true }, plane: None };
     shows_no_defect(
         setup,
