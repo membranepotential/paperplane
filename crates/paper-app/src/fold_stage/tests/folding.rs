@@ -256,7 +256,10 @@ fn a_player_folds_and_shapes_the_basic_from_a_letter_sheet() {
     player.slide("hinge-4", 85.0, 0.0..=180.0);
     let program = player.program().clone();
     assert_eq!(program.shape.orientation.up, preset.shape.orientation.up);
-    let (mine, theirs) = (build(&program).expect("shapes"), build(&preset).expect("shapes"));
+    // The preset also has a trim bend at each wing tip; the player made none.
+    let unbent =
+        paper_fold::FoldProgram { shape: Shape { bends: Vec::new(), ..preset.shape.clone() }, ..preset.clone() };
+    let (mine, theirs) = (build(&program).expect("shapes"), build(&unbent).expect("shapes"));
     let shift = frame_shift(&mine, &theirs);
     assert!(shift.y.abs() < 1e-6 && shift.z.abs() < 1e-6, "both frames have the same axis: {shift}");
     same_panels(&mine, &theirs, shift, 1e-6).expect("the same plane");

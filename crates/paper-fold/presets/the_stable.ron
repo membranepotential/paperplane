@@ -13,7 +13,7 @@
 // of wing (129.2 cm²). The lock fold (step 6) lies 5.5 mm below the point
 // where the corners meet, see there. The dihedral of the shape is our
 // choice; Fold'N Fly suggests a Y-shaped wing if the plane flips over. The
-// bend of the rear corners is our choice, see there.
+// bend of the rear edges is our choice, see there.
 //
 // Paper coordinates in metres: x along the 215.9 mm width, y along the
 // 279.4 mm height. The nose is the top edge. Landmarks: the corners first
@@ -101,30 +101,32 @@
             (step: 8, angle: 85.0),
             (step: 9, angle: 85.0),
         ],
-        // Both rear corners of the wings are bent up by 2°, each a triangle
-        // of 40 mm along the trailing edge and 15 mm along the wing tip, as
-        // on the classic dart. Fold'N Fly's trim page gives the advice ("If
-        // your airplane always heads for the floor, you can bend the
-        // elevators up a bit", https://www.foldnfly.com/lounge/steer-aim.php)
-        // and no angle; its page of The Stable bends "some flaps at the rear
-        // edge" up for flips and tricks. 2° is our choice: the smallest bend
-        // in steps of 2° after which the flight model (December 2026) finds
-        // the plane balanced. Without it the plane is nose-heavy and glides
-        // at 13.7 m/s, 59° below the horizon; with it at 9.0 m/s, 28° below,
-        // and it loops when thrown faster than 16.6 m/s. On the packet the
-        // keel lies between the two wings, so the corner of the left half is
-        // flap 2 and bends as a mountain.
+        // The rear edge of each wing is bent up by 8°: the triangle behind
+        // the line from the rear end of the wing fold to the point 20 mm
+        // ahead of the rear corner of the wing tip. The edge rises by 3 mm
+        // at the tip and by nothing at the fold. Fold'N Fly's page of The
+        // Stable bends "some flaps at the rear edge" up for flips and
+        // tricks, and Blackburn writes of planes of this kind: "Most
+        // 'square' paper airplanes have plenty of weight in the nose, and
+        // require some up elevator" (http://www.paperplane.org/paero.htm,
+        // archived 2013-01-03). No source gives an angle or a width. Both
+        // are our choice, the same as on the Heavy-Nosed Plane: the plane
+        // then glides at the speed of an easy throw. The numbers of the
+        // flight model are in
+        // docs/flight/README.md, "The trim of the presets".
+        // On the packet the keel lies between the two wings, so the left
+        // half is flap 2 and bends as a mountain.
         bends: [
             (
-                line: Through(((0.04, 0.0)), ((0.0, 0.015))),
+                line: Through(((0.06635, 0.0)), ((0.0, 0.02))),
                 direction: Mountain,
-                angle: 2.0,
+                angle: 8.0,
                 flaps: Only([2]),
             ),
             (
-                line: Through(((0.1759, 0.0)), ((0.2159, 0.015))),
+                line: Through(((0.14955, 0.0)), ((0.2159, 0.02))),
                 direction: Valley,
-                angle: 2.0,
+                angle: 8.0,
                 flaps: Only([0]),
             ),
         ],

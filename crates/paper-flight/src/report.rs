@@ -70,18 +70,24 @@ const SHORTEST_DRIFT: f64 = 1.0;
 const SAME_SWERVE: f64 = 0.1;
 
 /// A flight that reaches its end on a path steeper than this, flying nose
-/// first, is a dive: it loses more height than it covers ground.
+/// first, is a dive whatever the plane and the throw: it loses more height
+/// than it covers ground.
 const DIVE: f64 = PI / 4.0;
+
+/// A flight that ends on a path steeper than this is a dive too, unless the
+/// plane takes the speed of the throw ([`Handling::throw_speeds`]). The
+/// path of a throw the plane takes swings by up to these 30° and a little
+/// more if the release was not clean; its steep end is the low point of a
+/// swing around a glide. Without such a throw the steep end is the fall
+/// that the handling values predict: the plane glides no flatter, or it
+/// was thrown too slowly to be carried, or so fast that it dives out of
+/// its climb.
+const STEEP: f64 = PI / 6.0;
 
 /// A throw at a speed the plane takes stays gentle (see
 /// [`Handling::throw_speeds`]) if it points less than this above or below
 /// the horizon: the 30° that the speed range allows the path to swing.
 const STEEPEST_THROW: f64 = PI / 6.0;
-
-/// A plane that uses less than this share of its greatest lift in its glide
-/// ([`Handling::lift_in_use`]) flies at more than twice its stall speed.
-/// Throwing it faster helps less than making it lift more.
-const LITTLE_LIFT: f64 = 0.25;
 
 /// To which side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -539,7 +545,7 @@ impl FlightReport {
         }));
 
         let numbers = numbers(trajectory, first, last);
-        let class = class(trajectory.ending, &motion, &numbers);
+        let class = class(trajectory.ending, &motion, &numbers, handling);
         let tip = tip(class, &motion, &numbers, handling);
         Some(FlightReport { class, events: motion.events, numbers, tip })
     }
@@ -575,12 +581,19 @@ fn numbers(trajectory: &Trajectory, first: &RigidState, last: &RigidState) -> Fl
     }
 }
 
-fn class(ending: Option<Ending>, motion: &Motion, numbers: &FlightNumbers) -> FlightClass {
-    match ending {
+/// The order of the rules: what ended the plane or stopped its climb; then
+/// what the plane did, the gravest first; then where it ended. A plane that
+/// loops, swerves or stalls and then meets a wall is named after what it
+/// did: the wall is where that took it, and it is in the events.
+fn class(ending: Option<Ending>, motion: &Motion, numbers: &FlightNumbers, handling: &Handling) -> FlightClass {
+    let obstacle = match ending {
         Some(Ending::FoldedUp(fold_up)) => return FlightClass::FoldedUp { member: fold_up.member },
-        Some(Ending::Landed(landing)) if landing.obstacle == Obstacle::Ceiling => return FlightClass::HitCeiling,
-        Some(Ending::Landed(landing)) if landing.obstacle == Obstacle::Wall => return FlightClass::HitWall,
-        _ => {}
+        Some(Ending::Landed(landing)) => Some(landing.obstacle),
+        None => None,
+    };
+    // The ceiling stops a climb before it becomes anything else.
+    if obstacle == Some(Obstacle::Ceiling) {
+        return FlightClass::HitCeiling;
     }
     if motion.tumbles > 0 && motion.tumbles >= motion.loops {
         return FlightClass::Tumble { turns: motion.tumbles };
@@ -589,6 +602,8 @@ fn class(ending: Option<Ending>, motion: &Motion, numbers: &FlightNumbers) -> Fl
         return FlightClass::Loop { loops: motion.loops };
     }
     let turn = Angle::from_radians(motion.widest_turn.abs());
+    let takes_the_speed = handling.throw_speeds().is_some_and(|speeds| speeds.contains(numbers.release.speed));
+    let dive = if takes_the_speed { DIVE } else { STEEP };
     match motion.trouble() {
         Some(Trouble::RolledOver(direction)) => FlightClass::RolledOver { direction },
         Some(Trouble::TurnedAway(direction)) => FlightClass::TurnedAway { direction, turn },
@@ -599,7 +614,8 @@ fn class(ending: Option<Ending>, motion: &Motion, numbers: &FlightNumbers) -> Fl
         },
         None => match drifted(numbers) {
             Some(direction) => FlightClass::TurnedAway { direction, turn },
-            None if numbers.end.climb.radians() < -DIVE => FlightClass::Dive,
+            None if obstacle == Some(Obstacle::Wall) => FlightClass::HitWall,
+            None if numbers.end.climb.radians() < -dive => FlightClass::Dive,
             None => FlightClass::Glide,
         },
     }
@@ -641,7 +657,8 @@ fn tip(class: FlightClass, motion: &Motion, numbers: &FlightNumbers, handling: &
         None => drifted(numbers).is_some(),
     };
     match class {
-        FlightClass::Glide => None,
+        // A glide out of a throw that was too slow began with a fall.
+        FlightClass::Glide => faster,
         FlightClass::FoldedUp { .. } => Some(Tip::ThrowSlower { below: too_fast }),
         FlightClass::HitCeiling => Some(flatter.or(slower).unwrap_or(Tip::ThrowFlatter)),
         // A flight that reaches the far wall needs no tip.
@@ -656,11 +673,19 @@ fn tip(class: FlightClass, motion: &Motion, numbers: &FlightNumbers, handling: &
         FlightClass::RepeatedStalls { .. } | FlightClass::StallAndRecovery | FlightClass::StallAndDrop => {
             Some(nose_up.or(faster).unwrap_or(Tip::MoveWeightForward))
         }
+        // The plane first: a nose-heavy one dives from any throw, and a
+        // balanced one that takes no speed gently holds its angle of attack
+        // too weakly, which weight in front mends. Then the throw, its
+        // speed before its direction: too slow and the plane falls, too
+        // fast and it dives out of its climb. A plane that dives from a
+        // throw it should take needs more lift.
         FlightClass::Dive => {
-            let lifts_little =
-                verdict == BalanceVerdict::NoseHeavy || handling.lift_in_use().is_some_and(|share| share < LITTLE_LIFT);
-            let bend = lifts_little.then_some(Tip::BendTrailingEdgeUp);
-            Some(bend.or(flatter).or(faster).unwrap_or(Tip::BendTrailingEdgeUp))
+            let plane = match verdict {
+                BalanceVerdict::NoseHeavy => Some(Tip::BendTrailingEdgeUp),
+                BalanceVerdict::Balanced if speeds.is_none() => Some(Tip::MoveWeightForward),
+                BalanceVerdict::Balanced | BalanceVerdict::TailHeavy => None,
+            };
+            Some(plane.or(faster).or(slower).or(flatter).unwrap_or(Tip::BendTrailingEdgeUp))
         }
     }
 }

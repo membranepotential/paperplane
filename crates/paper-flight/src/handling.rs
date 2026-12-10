@@ -10,7 +10,7 @@ use paper_geom::{Angle, DVec3};
 use serde::Serialize;
 
 use crate::aero::{Flow, air_load};
-use crate::{AeroParams, Environment, FlightModel};
+use crate::{AeroParams, Environment, FlightModel, Hall, Simulation, ThrowParams};
 
 /// The speed, m/s, at which the scans start. The air force grows with the
 /// square of the speed but for the friction, whose coefficient falls slowly
@@ -43,25 +43,128 @@ const SAME_ANGLE: f64 = 1e-9;
 /// speed changes by less than a thousandth after the second time.
 const TRIM_PASSES: usize = 4;
 
-/// A level throw at the release speed `v` of a plane that keeps its trim
-/// angle of attack swings up or down by at most 30° if
-/// `0.62 ≤ v / v₁ ≤ 1.34`, with `v₁` the speed at which the lift at trim
-/// equals the weight.
-///
-/// This is Lanchester's phugoid without drag: along the path
-/// `cos θ = z / (3 z₁) + C / √z`, with `θ` the path angle, `z` the height
-/// below the level where the plane would stand still and `z₁ = v₁² / 2g`.
-/// The steepest point of the path has `cos θ = (3C / 2 √z₁)^(2/3)`. For a
-/// level release at `x = (v / v₁)²` the constant is
-/// `C = √(x z₁) · (1 − x/3)`, so the steepest path angle is 30° where
-/// `√x · (1 − x/3) = (2/3) · cos(30°)^(3/2) = 0.537`, which holds at
-/// `x = 0.38` and `x = 1.80`. At `x = 3` the path goes vertical and the
-/// plane loops.
-const GENTLE_SPEEDS: (f64, f64) = (0.62, 1.34);
+/// A throw is gentle while its path swings by at most this angle above and
+/// below the horizon, radians (30°).
+const GENTLE_SWING: f64 = std::f64::consts::FRAC_PI_6;
 
-/// Above this multiple of `v₁` a level throw loops (see [`GENTLE_SPEEDS`]):
-/// `√3`.
-const LOOPING_SPEED: f64 = 1.732_050_807_568_877_2;
+/// A path that has turned this far above the horizon has gone over the top,
+/// radians (120°): the plane loops.
+const OVER_THE_TOP: f64 = 2.0 * std::f64::consts::FRAC_PI_3;
+
+/// The speed range is looked for between these multiples of the level
+/// speed. Below a fifth of it the plane has a twenty-fifth of the lift it
+/// needs; eight times it is beyond any throw of a plane that glides at
+/// walking pace or faster.
+const SPEED_MULTIPLES: (f64, f64) = (0.2, 8.0);
+
+/// Steps of the bisections for the ends of the speed range: the range is
+/// then exact to a millionth of the level speed.
+const BISECTIONS: usize = 24;
+
+/// Time step of [`swing`], in units of level speed over gravity. One swing
+/// of the phugoid lasts `π√2 ≈ 4.4` of them; halving the step moves the
+/// ends of the speed range by less than a thousandth.
+const SWING_STEP: f64 = 0.01;
+
+/// A swing is followed for this long, in the same units: one and a half
+/// periods of the phugoid, in which the path has both climbed and dived.
+const SWING_TIME: f64 = 6.7;
+
+/// Slower than this share of its level speed the point of [`swing`] has
+/// stopped: it has a four-hundredth of the lift it needs.
+const STOPPED: f64 = 0.05;
+
+/// The steepest climb and the steepest descent, radians, of the path of a
+/// plane thrown level at `multiple` times its level speed.
+///
+/// This is Lanchester's phugoid with what a real plane adds to it: a point
+/// with the plane's weight and the glide ratio `ratio` whose lift is `λ`
+/// times the lift of the trim at the same speed. A plane that keeps its
+/// angle of attack has `λ = 1` (Lanchester 1908). A real one gives way
+/// while its path curves and reaches the share `pull_up` of the turn
+/// ([`Handling::pull_up`]); the share `drag_from_lift` of its drag grows
+/// with the square of its lift ([`Handling::drag_from_lift`]). With the speed `v` in
+/// units of the level speed, the path angle `θ` and the time in units of
+/// level speed over gravity:
+///
+/// ```text
+/// λ     = pull_up + (1 − pull_up) · cos θ / v²
+/// dv/dt = −sin θ − v² / ratio · (1 − drag_from_lift + drag_from_lift · λ²)
+/// dθ/dt = (λ · v² − cos θ) / v
+/// ```
+///
+/// Without drag and with `pull_up = 1` the path swings by 30° for a throw
+/// at 0.62 or 1.34 times the level speed and loops from √3 times on. Drag
+/// makes a slow throw dip further, because the plane settles on its glide
+/// path below the horizon, and takes the speed off a fast throw before it
+/// is over the top.
+fn swing(multiple: f64, trim: &Response) -> (f64, f64) {
+    let Response { ratio, pull_up, drag_from_lift } = *trim;
+    let rate = |v: f64, theta: f64| {
+        let lift = pull_up + (1.0 - pull_up) * theta.cos() / (v * v);
+        let drag = v * v / ratio * (1.0 - drag_from_lift + drag_from_lift * lift * lift);
+        (-theta.sin() - drag, (lift * v * v - theta.cos()) / v)
+    };
+    let (mut v, mut theta) = (multiple, 0.0_f64);
+    let (mut up, mut down) = (0.0_f64, 0.0_f64);
+    let mut time = 0.0;
+    while time < SWING_TIME && theta < OVER_THE_TOP {
+        // A point that has lost its speed is carried by nothing: it falls.
+        if v < STOPPED {
+            return (up, std::f64::consts::FRAC_PI_2);
+        }
+        // Midpoint rule.
+        let (dv, dtheta) = rate(v, theta);
+        let (dv, dtheta) = rate(v + dv * SWING_STEP / 2.0, theta + dtheta * SWING_STEP / 2.0);
+        v += dv * SWING_STEP;
+        theta += dtheta * SWING_STEP;
+        time += SWING_STEP;
+        up = up.max(theta);
+        down = down.min(theta);
+    }
+    (up, -down)
+}
+
+/// What [`swing`] needs to know of a plane.
+#[derive(Debug, Clone, Copy)]
+struct Response {
+    /// The glide ratio at the trim.
+    ratio: f64,
+    pull_up: f64,
+    drag_from_lift: f64,
+}
+
+/// Whether a level throw at `multiple` times the level speed stays gentle.
+fn gentle(multiple: f64, trim: &Response) -> bool {
+    let (up, down) = swing(multiple, trim);
+    up <= GENTLE_SWING && down <= GENTLE_SWING
+}
+
+/// The number between `inside` and `outside` at which `holds` stops to hold,
+/// where it holds at `inside`.
+fn boundary(mut inside: f64, mut outside: f64, holds: impl Fn(f64) -> bool) -> f64 {
+    for _ in 0..BISECTIONS {
+        let middle = (inside + outside) / 2.0;
+        if holds(middle) { inside = middle } else { outside = middle }
+    }
+    inside
+}
+
+/// The error of the release that [`Handling::bank_after_error`] starts
+/// from: the nose this far beside the path and the wings banked as much. A
+/// careful hand is this far off.
+const RELEASE_ERROR: Angle = Angle::from_degrees(3.0);
+
+/// How long the flight after that release is followed, seconds. The planes
+/// of the corpus that roll off pass 30° of bank within 0.2 s to 0.7 s at the
+/// fastest speed they take; those that come back have less than half their
+/// largest bank left after one second.
+const ERROR_TIME: f64 = 1.5;
+
+/// A plane that banks by more than this after a release with
+/// [`RELEASE_ERROR`] has rolled off: ten times the error. At 30° half as
+/// much lift pulls sideways as carries the plane.
+const ROLLED_OFF: Angle = Angle::from_degrees(30.0);
 
 /// A plane is lopsided if the air force of straight flight acts more than
 /// this share of its width beside its centre, or turns it with that share
@@ -116,14 +219,37 @@ pub struct Trim {
     pub neutral_point: Option<f64>,
 }
 
+impl Response {
+    /// The slowest and the fastest gentle throw and the slowest throw that
+    /// loops, as multiples of the level speed of the glide. `None` if the
+    /// throw at the level speed is not gentle:
+    /// the dip that leads into its glide is steeper than 30°. The level
+    /// speed is tried because the dip is smallest near it: a slower throw
+    /// has further to fall, a faster one dives out of its climb.
+    fn speed_multiples(&self) -> Option<(f64, f64, f64)> {
+        let gentle = |multiple: f64| gentle(multiple, self);
+        if !gentle(1.0) {
+            return None;
+        }
+        let slowest = boundary(1.0, SPEED_MULTIPLES.0, gentle);
+        let fastest = boundary(1.0, SPEED_MULTIPLES.1, gentle);
+        let stays_below = |multiple: f64| swing(multiple, self).0 < OVER_THE_TOP;
+        // A plane that does not go over the top below the end of the search
+        // gets that end: `boundary` returns it.
+        let loops_above = boundary(fastest, SPEED_MULTIPLES.1, stays_below);
+        Some((slowest, fastest, loops_above))
+    }
+}
+
 /// What the balance of a plane means for its flight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum BalanceVerdict {
     /// The plane balances at an angle of attack where the air carries it
-    /// badly or not at all: its glide is steeper than 45°. It will dive.
+    /// badly or not at all: its glide is steeper than 30°, or it has none.
+    /// It comes down like a thrown dart.
     NoseHeavy,
-    /// The plane balances below its stall angle and glides further than it
-    /// sinks. It should glide.
+    /// The plane balances below its stall angle and glides on a path
+    /// flatter than 30°. It glides.
     Balanced,
     /// The plane has no balance below its stall angle. It will stall or
     /// tumble.
@@ -176,24 +302,27 @@ impl Balance {
         self.neutral_point.map(|neutral_point| (self.center_of_mass - neutral_point) / self.length())
     }
 
-    /// See [`BalanceVerdict`]. A glide is "steeper than 45°" if the plane
-    /// loses more height than it covers ground.
+    /// See [`BalanceVerdict`]. The 30° are the bound of a gentle throw
+    /// ([`Handling::throw_speeds`]) and of a dive in the flight report: the
+    /// steady glide of a nose-heavy plane is itself a dive.
     pub fn verdict(&self) -> BalanceVerdict {
         match self.trim.map(|trim| trim.glide) {
             None => BalanceVerdict::TailHeavy,
-            Some(Some(glide)) if glide.ratio() >= 1.0 => BalanceVerdict::Balanced,
+            Some(Some(glide)) if glide.descent.radians() < GENTLE_SWING => BalanceVerdict::Balanced,
             Some(_) => BalanceVerdict::NoseHeavy,
         }
     }
 }
 
-/// What a sideslip does to the plane.
+/// What a small error of the release does to the plane: the nose a little
+/// beside the path, the wings a little banked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum YawStability {
-    /// The sideslip dies down: the plane turns back into the wind.
+    /// The error dies down: the plane turns back into the wind and keeps
+    /// its wings near level.
     Restoring,
-    /// The sideslip grows: the plane turns away from the wind, banks and
-    /// leaves its course.
+    /// The error grows: the plane turns away from the wind or banks
+    /// further, and leaves its course.
     Diverging,
 }
 
@@ -203,9 +332,14 @@ pub struct SpeedRange {
     /// Thrown level and slower than this, the plane dips by more than 30°
     /// before it has its speed.
     pub slowest: f64,
-    /// Thrown level and faster than this, it pulls up by more than 30°.
+    /// Thrown level and faster than this, its path swings by more than 30°:
+    /// it pulls up and then dives.
     pub fastest: f64,
-    /// Thrown level and faster than this, it loops.
+    /// Thrown level and faster than this, its path goes over the top: the
+    /// plane loops, or it stands on its tail and falls back. At most 8
+    /// times the level speed of the glide, where the search ends; a plane
+    /// whose drag stops it before the top at every speed below that gets
+    /// this value.
     pub loops_above: f64,
 }
 
@@ -253,14 +387,50 @@ pub struct Handling {
     /// balances at zero lift shows the difference between its sides only
     /// here.
     pub lift_offset: f64,
+    /// The largest bank in the 1.5 s after a release with a small error:
+    /// the nose 3° beside the path and the wings banked by 3°. The plane is
+    /// released along its glide path at its trim angle of attack, at the
+    /// fastest speed it takes ([`Handling::throw_speeds`]); a plane without
+    /// such speeds at its glide speed, one without a glide level at 5 m/s.
+    /// A flight in open air with the full model, so the roll, the yaw and
+    /// the turn that follows count as they do in a throw. A plane whose
+    /// error dies down stays near the 3° it started with.
+    pub bank_after_error: Angle,
+    /// The share of the turn of its path that the plane reaches when it
+    /// flies faster than its level speed and its lift pulls it up, against
+    /// a point that keeps the angle of attack of the trim: 1 for a plane
+    /// that holds its angle, less for one that gives way. While the path
+    /// curves up the plane turns with it, the air meets its tail from
+    /// above and its nose from below, and the plane balances at a smaller
+    /// angle of attack with less lift. The effect is large for a plane
+    /// whose centre of mass lies close to its neutral point. From the
+    /// pitching moment and the lift per pitch rate and per angle of attack
+    /// at the trim; 1 for a plane without a glide.
+    pub pull_up: f64,
+    /// The share of the drag of the glide that grows with the square of the
+    /// lift, 0 to 1; the rest is the same at every lift. A plane that flies
+    /// faster than its glide needs less of its lift and loses that much of
+    /// this drag; one that flies slower pays more. From the lift and the
+    /// drag a little above and below the trim angle; 0 for a plane without
+    /// a glide.
+    pub drag_from_lift: f64,
 }
 
 impl Handling {
-    /// From the sign of [`Handling::sideslip_stiffness`]. It says what the
-    /// first half second after a sideslip does; a slow turn that builds up
-    /// over seconds (the spiral of a banked plane) is not in it.
+    /// [`YawStability::Restoring`] if the air turns the plane back into a
+    /// sideslip ([`Handling::sideslip_stiffness`] is positive) and a release
+    /// with a small error does not roll it off
+    /// ([`Handling::bank_after_error`] stays below 30°). The stiffness alone
+    /// says what the first tenths of a second do. A plane can pass that and
+    /// still bank further and further in the turn that follows, so the
+    /// flight is asked too. A slow turn that builds up over many seconds is
+    /// in neither.
     pub fn yaw_stability(&self) -> YawStability {
-        if self.sideslip_stiffness > 0.0 { YawStability::Restoring } else { YawStability::Diverging }
+        if self.sideslip_stiffness > 0.0 && self.bank_after_error.radians() < ROLLED_OFF.radians() {
+            YawStability::Restoring
+        } else {
+            YawStability::Diverging
+        }
     }
 
     /// Whether the two sides of the plane differ enough to turn it: one of
@@ -279,19 +449,19 @@ impl Handling {
         Some((self.stall_speed? / level).powi(2))
     }
 
-    /// The release speeds at which a level throw swings by less than 30°,
-    /// from the glide at trim (Lanchester's phugoid, see the doc, D20).
-    /// `None` unless the plane is [`BalanceVerdict::Balanced`]: the range
-    /// rests on the lift carrying the weight. A nose-heavy plane comes down
-    /// on its drag like a thrown dart, at any speed; a tail-heavy one flies
-    /// at none.
+    /// The release speeds at which the path of a level throw, released at
+    /// the trim angle, stays within 30° of the horizon: it climbs by no
+    /// more and dips by no more. From the glide at the trim by Lanchester's
+    /// phugoid with drag (see the doc, D24). `None` for a plane without a
+    /// glide, and for one whose path dips by more than 30° even from its
+    /// level speed: a nose-heavy plane, or one that holds its angle of
+    /// attack so weakly that it swings far around its glide.
     pub fn throw_speeds(&self) -> Option<SpeedRange> {
-        let level = self.balance.trim?.glide?.level_speed();
-        (self.balance.verdict() == BalanceVerdict::Balanced).then_some(SpeedRange {
-            slowest: GENTLE_SPEEDS.0 * level,
-            fastest: GENTLE_SPEEDS.1 * level,
-            loops_above: LOOPING_SPEED * level,
-        })
+        let glide = self.balance.trim?.glide?;
+        let level = glide.level_speed();
+        let response = Response { ratio: glide.ratio(), pull_up: self.pull_up, drag_from_lift: self.drag_from_lift };
+        let (slowest, fastest, loops_above) = response.speed_multiples()?;
+        Some(SpeedRange { slowest: slowest * level, fastest: fastest * level, loops_above: loops_above * level })
     }
 }
 
@@ -308,11 +478,18 @@ impl Steady<'_> {
     /// at an angle of attack and a sideslip in radians. The sideslip is
     /// positive while the plane moves toward its right wing.
     fn load(&self, speed: f64, angle_of_attack: f64, sideslip: f64) -> (DVec3, DVec3) {
+        self.load_turning(speed, angle_of_attack, sideslip, 0.0)
+    }
+
+    /// The same for a plane that pitches up at `pitch_rate`, rad/s.
+    fn load_turning(&self, speed: f64, angle_of_attack: f64, sideslip: f64, pitch_rate: f64) -> (DVec3, DVec3) {
         let direction =
             DVec3::new(angle_of_attack.cos() * sideslip.cos(), -angle_of_attack.sin() * sideslip.cos(), sideslip.sin());
         let flow = Flow {
             air: direction * -speed,
-            omega: DVec3::ZERO,
+            // The span axis `z` points to the right: turning about it lifts
+            // the nose.
+            omega: DVec3::Z * pitch_rate,
             density: self.environment.air_density,
             viscosity: self.environment.kinematic_viscosity,
             params: self.params,
@@ -410,6 +587,57 @@ impl Steady<'_> {
         let neutral_point = self.neutral_point(speed, angle).map(|ahead| self.model.center_of_mass().x + ahead);
         Some(Trim { angle_of_attack: Angle::from_radians(angle), glide, neutral_point })
     }
+
+    /// [`Handling::pull_up`] and [`Handling::drag_from_lift`] of the glide
+    /// at the trim `angle`.
+    ///
+    /// A plane that follows a path curving up at the rate `q` pitches at
+    /// that rate. It balances where the pitching moment of the rate is
+    /// undone by a smaller angle of attack, `Δα = −M_q · q / M_α`, and its
+    /// lift changes by `L_q · q + L_α · Δα = −b · q · W` for a `b` in
+    /// seconds. The path of a point turns at `q = g · (n − cos θ) / v` with
+    /// the load factor `n`; with `n` lowered by `b · q` this is the same
+    /// rate divided by `1 + g · b / v`. The air forces grow with the square
+    /// of the speed and the terms of the rate with the speed, so `b / v` is
+    /// the same at every speed.
+    ///
+    /// The drag is taken as `D = D₀ + k · L²` near the trim, the polar of a
+    /// thin plate without suction at its leading edge.
+    fn response(&self, glide: Glide, angle: f64) -> (f64, f64) {
+        let speed = glide.speed;
+        let gravity = self.environment.gravity;
+        let weight = self.model.mass() * gravity;
+        // The pitch rate of a pull-up with a fifth of the weight to spare.
+        let rate = 0.2 * gravity / speed;
+        // Lift, drag and pitching moment.
+        let forces = |angle: f64, rate: f64| {
+            let (force, torque) = self.load_turning(speed, angle, 0.0, rate);
+            let lift = force.dot(DVec3::new(angle.sin(), angle.cos(), 0.0));
+            let drag = -force.dot(DVec3::new(angle.cos(), -angle.sin(), 0.0));
+            (lift, drag, torque.z)
+        };
+        let (above, below) = (forces(angle + SLOPE_ANGLE, 0.0), forces(angle - SLOPE_ANGLE, 0.0));
+        let (faster, slower) = (forces(angle, rate), forces(angle, -rate));
+        let (lift_angle, moment_angle) =
+            ((above.0 - below.0) / (2.0 * SLOPE_ANGLE), (above.2 - below.2) / (2.0 * SLOPE_ANGLE));
+        let (lift_rate, moment_rate) = ((faster.0 - slower.0) / (2.0 * rate), (faster.2 - slower.2) / (2.0 * rate));
+        let pull_up = if moment_angle < 0.0 && weight > 0.0 {
+            let lost = -(lift_rate - lift_angle * moment_rate / moment_angle) / weight;
+            // A plane whose lift grows with the pitch rate turns its path
+            // no faster than the point.
+            1.0 / (1.0 + (gravity * lost / speed).max(0.0))
+        } else {
+            1.0
+        };
+        let (lift, drag, _) = forces(angle, 0.0);
+        let per_lift_squared = (above.1 - below.1) / (above.0 * above.0 - below.0 * below.0);
+        let drag_from_lift = if drag > 0.0 && per_lift_squared.is_finite() {
+            (per_lift_squared * lift * lift / drag).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        (pull_up, drag_from_lift)
+    }
 }
 
 /// The root of `f` between `low` and `high`, where `f(low) > 0 ≥ f(high)`.
@@ -469,6 +697,12 @@ impl FlightModel {
         let inertia = self.inertia();
         let sideslip_stiffness =
             yaw_stiffness * angle.cos() - inertia.y_axis.y / inertia.x_axis.x * roll_slope * angle.sin();
+        let glide = trim.and_then(|trim| trim.glide);
+        let (pull_up, drag_from_lift) = glide.map_or((1.0, 0.0), |glide| steady.response(glide, angle));
+        let fastest = glide
+            .and_then(|glide| Response { ratio: glide.ratio(), pull_up, drag_from_lift }.speed_multiples())
+            .map(|(_, fastest, _)| fastest);
+        let bank_after_error = self.bank_after_error(environment, params, trim, fastest);
         let (force, torque) = steady.load(speed, angle, 0.0);
         let share = |torque: f64, force: f64, arm: f64| {
             let scale = force * arm;
@@ -490,6 +724,56 @@ impl FlightModel {
             roll_offset: share(torque.x, force.length(), width),
             yaw_offset: share(-torque.y, force.length(), nose - tail),
             lift_offset: if lifts { share(above.1.x - below.1.x, more_lift, width) } else { 0.0 },
+            bank_after_error,
+            pull_up,
+            drag_from_lift,
         }
+    }
+
+    /// See [`Handling::bank_after_error`]. `fastest` is the fastest speed
+    /// the plane takes, as a multiple of its level speed.
+    fn bank_after_error(
+        &self,
+        environment: &Environment,
+        params: &AeroParams,
+        trim: Option<Trim>,
+        fastest: Option<f64>,
+    ) -> Angle {
+        let glide = trim.and_then(|trim| trim.glide);
+        let speed = match (glide, fastest) {
+            // The fastest speed of [`Handling::throw_speeds`].
+            (Some(glide), Some(fastest)) => fastest * glide.level_speed(),
+            (Some(glide), None) => glide.speed,
+            (None, _) => REFERENCE_SPEED,
+        };
+        // Open air: no floor and no wall ends the flight.
+        let far = (speed * ERROR_TIME).max(self.reach()) * 4.0;
+        let hall = Hall { length: 2.0 * far, width: 2.0 * far, height: 2.0 * far, throw_line: far };
+        let release = ThrowParams {
+            speed,
+            heading: Angle::ZERO,
+            elevation: glide.map_or(Angle::ZERO, |glide| Angle::from_radians(-glide.descent.radians())),
+            pitch_offset: trim.map_or(Angle::ZERO, |trim| trim.angle_of_attack),
+            bank: RELEASE_ERROR,
+            yaw_offset: RELEASE_ERROR,
+            spin: DVec3::ZERO,
+            release_height: far,
+        };
+        let open = Environment { hall, ..*environment };
+        // Air or a throw that the simulation refuses has no flight to ask.
+        let Ok(mut simulation) = Simulation::new(self.clone(), release, open, *params) else {
+            return RELEASE_ERROR;
+        };
+        let mut largest: f64 = 0.0;
+        while simulation.time() < ERROR_TIME && largest < ROLLED_OFF.radians() {
+            if simulation.step().is_some() {
+                break;
+            }
+            // The right wing points along `z` of the body: how far it
+            // points down or up is the bank.
+            let right_wing = simulation.state().orientation * DVec3::Z;
+            largest = largest.max(right_wing.y.clamp(-1.0, 1.0).asin().abs());
+        }
+        Angle::from_radians(largest)
     }
 }

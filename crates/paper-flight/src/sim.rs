@@ -273,10 +273,13 @@ impl Ending {
     }
 }
 
-/// A moment at which the stiffness check stopped being sure that the plane
-/// keeps its shape: a member is [`MemberState::Undecided`], or it folds up
-/// but has not done so for [`FOLD_TIME`]. One record per stretch of such
-/// checks; the flight goes on.
+/// A moment from which the stiffness check found that a member folds up
+/// under the load of the moment ([`MemberState::FoldsUp`]), but not yet for
+/// [`FOLD_TIME`]: the plane was loaded beyond what it holds, and the load
+/// passed before the paper gave way. One record per stretch of such checks;
+/// the flight goes on. A member that the check cannot decide
+/// ([`MemberState::Undecided`]) is no strain: that the check does not know
+/// is not something the plane did.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Strain {
     /// Seconds since release.
@@ -294,7 +297,7 @@ struct Watch {
     /// For every member, in the order of [`Structure::members`]: since when
     /// every check has found that it folds up.
     folding_since: Vec<Option<f64>>,
-    /// Whether the last check found that every member holds.
+    /// Whether the last check found no member that folds up.
     holds: bool,
     strains: Vec<Strain>,
 }
@@ -318,10 +321,14 @@ impl Watch {
             Verdict::Holds => None,
             Verdict::Undecided { member } | Verdict::FoldsUp { member } => Some(member),
         };
-        if let (true, Some(member)) = (self.holds, worst) {
+        let folding = match verdict {
+            Verdict::FoldsUp { member } => Some(member),
+            Verdict::Holds | Verdict::Undecided { .. } => None,
+        };
+        if let (true, Some(member)) = (self.holds, folding) {
             self.strains.push(Strain { time, member, load_factor });
         }
-        self.holds = worst.is_none();
+        self.holds = folding.is_none();
         // Half a step of tolerance: the time is a sum of steps.
         let folded = |since: &Option<f64>| since.is_some_and(|since| time - since >= FOLD_TIME - PHYSICS_DT / 2.0);
         let members = self.structure.members().zip(&self.folding_since);

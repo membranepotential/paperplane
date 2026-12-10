@@ -5,6 +5,7 @@ mod aero;
 mod handling;
 mod lattice;
 mod model;
+mod polar;
 mod report;
 mod sim;
 pub mod structure;
@@ -13,6 +14,7 @@ mod surface;
 pub use aero::SurfaceLoad;
 pub use handling::{Balance, BalanceVerdict, Glide, Handling, SpeedRange, Trim, YawStability};
 pub use model::{FlightModel, ModelError};
+pub use polar::{Causes, Polar, PolarPoint};
 pub use report::{FlightClass, FlightEvent, FlightNumbers, FlightReport, Moment, Sideways, Tip};
 pub use sim::{
     CheckedFlight, Ending, FOLD_TIME, FoldUp, Landing, MAX_FLIGHT_TIME, MAX_THROW_SPEED, MAX_THROW_SPIN, Obstacle,
@@ -126,8 +128,11 @@ pub struct AeroParams {
     /// friction of both sides is 0.0094 there.
     pub extra_friction: f64,
     /// How fast the centre of pressure of attached flow moves back as the
-    /// angle of attack grows, in chords per radian squared. From the fit of
-    /// Li et al. (2022) to their measurements.
+    /// angle of attack grows, in chords per radian squared, on a surface
+    /// with an aspect ratio of 1.75 or more. From the fit of Li et al.
+    /// (2022) to their measurements. A narrower surface stalls later by a
+    /// factor (see [`AeroParams::stall_angle`]), and the angle counts
+    /// divided by that factor (decision D23).
     pub pressure_centre_shift: f64,
     /// Circulation that a plate in separated flow gains from turning about
     /// its span axis, no unit: `Γ = ½ · rotational_lift · s · c² · ω`. The

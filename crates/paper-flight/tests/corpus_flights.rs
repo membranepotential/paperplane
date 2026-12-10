@@ -4,8 +4,8 @@
 //! not glide far, and the designs that are known to fly do so nose first.
 //! Two more rules say what a preset plane does when the hand lets go a
 //! little off: it keeps its wings near level, and it lands near the line of
-//! the throw. Half of the preset flights break one of them today and are
-//! listed below.
+//! the throw. The flights that break one of them are listed below; all but
+//! those of two planes are throws faster than the plane takes.
 //!
 //! The hand-made fixtures of the other tests are flat parts. These planes
 //! come out of the fold engine: many panels, layers on layers, small flaps.
@@ -94,11 +94,8 @@ const STRAIGHT: f64 = 0.15;
 /// The bank itself is judged and not the distance against a clean throw,
 /// because the clean throw of some planes ends in a loop or at a wall and is
 /// no measure. At 30° half as much lift pulls sideways as carries the
-/// plane, and a turn at 10 m/s has a radius of 18 m. Measured 2026-12-10:
-/// the two presets that hold their bank stay below 8° at every speed; the
-/// flights that roll off reach 31° to 86°; the other flights, among them
-/// the slow throws of two planes that roll off when thrown harder, reach
-/// 11° to 28°.
+/// plane, and a turn at 10 m/s has a radius of 18 m. For what was measured
+/// see [`KNOWN_ROLLED_OFF`].
 const ROLLED_OFF: f64 = 30.0;
 
 /// Flights that come down more slowly than paper can today, as
@@ -118,17 +115,30 @@ const KNOWN_TUMBLING_GLIDES: &[&str] = &[];
 const KNOWN_NOT_NOSE_FIRST: &[&str] = &[];
 
 /// Preset flights that roll off when released 3° off, measured 2026-12-10
-/// (largest bank, metres over the floor; the clean throw for comparison):
-/// `front_four` 31° after 12.35 m and 46° after 17.42 m (clean 16.33 m and
-/// 22.79 m), `heavy_nosed` 52° after 11.79 m and 86° after 17.30 m (clean
-/// 12.76 m and 19.54 m), `the_basic` 34° after 5.17 m, 76° after 7.23 m and
-/// 86° after 10.94 m (clean 6.14 m, then a loop), `the_stable` 52° after
-/// 3.12 m, 78° after 6.06 m and 85° after 8.25 m (clean 4.18 m, 10.87 m and
-/// 18.19 m). `classic_dart` and `suzanne` stay below 8° at all three
-/// speeds, `nakamura_lock` below 19°, `the_champ` below 29°. See the doc,
-/// D13, known limit 8, for what the model computes for these planes and
+/// with the presets trimmed as their sources describe (largest bank at 5,
+/// 10 and 15 m/s; the speeds the plane takes by its handling values):
+///
+/// | Plane | Bank | Takes | Handling says |
+/// |---|---|---|---|
+/// | `classic_dart` | 7°, 7°, 7° | no speed gently (nose-heavy) | dies down |
+/// | `front_four` | 45°, 45°, 43° | 2.1 to 3.3 m/s | dies down |
+/// | `heavy_nosed` | 21°, 41°, 64° | 4.2 to 7.9 m/s | grows |
+/// | `nakamura_lock` | 11°, 16°, 18° | 4.0 to 7.9 m/s | dies down |
+/// | `suzanne` | 5°, 4°, 7° | 5.5 to 10.1 m/s | dies down |
+/// | `the_basic` | 34°, 77°, 66° | no speed gently | grows |
+/// | `the_champ` | 14°, 27°, 57° | 2.8 to 5.8 m/s | dies down |
+/// | `the_stable` | 44°, 89°, 86° | 4.3 to 8.0 m/s | grows |
+///
+/// Every listed flight but those of `the_basic` and `the_stable@5` is a
+/// throw faster than the plane takes: it rears up, stalls and falls off to
+/// one side. Within the speeds they take, the five planes of which
+/// handling says that a small error dies down stay below 30°
+/// (`tests/handling.rs` holds that as a rule). `the_stable` rolls off at
+/// every speed and `the_basic` from 5 m/s on, and handling says so. See the
+/// doc, D13, known limit 8, for what the model computes for these two and
 /// what is known about the real ones.
 const KNOWN_ROLLED_OFF: &[&str] = &[
+    "front_four@5 sloppy",
     "front_four@10 sloppy",
     "front_four@15 sloppy",
     "heavy_nosed@10 sloppy",
@@ -136,30 +146,38 @@ const KNOWN_ROLLED_OFF: &[&str] = &[
     "the_basic@5 sloppy",
     "the_basic@10 sloppy",
     "the_basic@15 sloppy",
+    "the_champ@15 sloppy",
     "the_stable@5 sloppy",
     "the_stable@10 sloppy",
     "the_stable@15 sloppy",
 ];
 
 /// Preset flights that land too far beside the line of the throw when
-/// released 3° off, measured 2026-12-10 (metres beside after metres over
-/// the floor): `front_four` 11.44 after 12.35 and 14.94 after 17.42,
-/// `heavy_nosed` 2.41 after 11.79 and 7.71 after 17.30, `nakamura_lock`
-/// 2.17 after 13.5, `the_basic` 1.57 after 5.17, 3.83 after 7.23 and 7.19
-/// after 10.94, `the_stable` 0.58 after 3.12. All but `nakamura_lock` also
-/// roll off, see [`KNOWN_ROLLED_OFF`]; it keeps a bank of 18° and drifts
-/// with it. `the_stable` rolls off at 10 and 15 m/s too and passes this
-/// rule there: it comes down short, close to the line.
+/// released 3° off, measured 2026-12-10 (metres beside the line, and where
+/// along it the flight ended): `front_four` 2.23 at 5.82, 6.39 at the wall
+/// behind the thrower and 14.21 at 13.40; `heavy_nosed` 3.00 at 10.88 and
+/// 13.55 at 12.92; `nakamura_lock` 2.44 at 10.55; `suzanne` 2.45 at 15.67;
+/// `the_basic` 1.51 at 4.47, 1.50 at 4.36 and 1.21 at 3.74; `the_champ`
+/// 10.09 at 22.85; `the_stable` 1.03 at 5.55 and 1.13 at 6.65. All but
+/// those of `the_basic` and `the_stable` are throws faster than the plane
+/// takes, see [`KNOWN_ROLLED_OFF`]. `nakamura_lock` and `suzanne` keep
+/// their wings within 18° and 7° at 15 m/s and drift after the stall of
+/// their climb. `the_stable` rolls off at 5 m/s too and passes this rule
+/// there: it comes down short, 0.40 m beside the line after 3.83 m.
 const KNOWN_NOT_STRAIGHT: &[&str] = &[
+    "front_four@5 sloppy",
     "front_four@10 sloppy",
     "front_four@15 sloppy",
     "heavy_nosed@10 sloppy",
     "heavy_nosed@15 sloppy",
     "nakamura_lock@15 sloppy",
+    "suzanne@15 sloppy",
     "the_basic@5 sloppy",
     "the_basic@10 sloppy",
     "the_basic@15 sloppy",
-    "the_stable@5 sloppy",
+    "the_champ@15 sloppy",
+    "the_stable@10 sloppy",
+    "the_stable@15 sloppy",
 ];
 
 /// How the hand lets go of the plane.

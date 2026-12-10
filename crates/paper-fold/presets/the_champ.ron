@@ -112,13 +112,15 @@
         ],
         // Both rear corners of the wings are bent up by 2°, each a triangle
         // of 40 mm along the trailing edge and 15 mm along the wing tip, as
-        // on the classic dart. 2° is our choice: the smallest step of 2°.
-        // In the flight model (December 2026) the plane without the bend is
-        // balanced already, but glides at 10.7 m/s, 38° below the horizon:
-        // it dives, as 10PaperAirplanes warns. With 2° it glides at 7.0 m/s,
-        // 21° below, and loops when thrown faster than 12.6 m/s (with 4° at
-        // 6.0 m/s and above 10.7 m/s). Blackburn throws it straight up, so
-        // a loop of a hard level throw is no fault of the trim. The right
+        // on the classic dart. The source of the folds gives the advice ("If
+        // it dives, slightly angle the rear of the wings up",
+        // 10PaperAirplanes) and no angle; 2° is our choice, the smallest
+        // step of 2°. As folded, the flight model finds the plane balanced
+        // already, and with the bend it glides slowly and flat, with a sink
+        // near the one Blackburn computes for his plane. Blackburn throws
+        // it straight up; a hard level throw rears up and stalls. The
+        // numbers of the flight model are in
+        // docs/flight/README.md, "The trim of the presets". The right
         // half lies on top of the packet, so the corner of the left half is
         // flap 1 and bends as a mountain.
         bends: [
