@@ -40,3 +40,9 @@ opt-level = 3
 
 [profile.dev.package.glam]
 opt-level = 3
+
+# Dependencies are built without debug information. A backtrace still names
+# their functions; our own crates keep full debug information. The build
+# folder and every test binary get much smaller, and linking needs less memory.
+[profile.dev.package."*"]
+debug = false
