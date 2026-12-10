@@ -58,8 +58,13 @@ impl FlightModel {
         let thickness = plane.paper().thickness.metres();
         let surfaces = build_surfaces(plane.panels(), thickness, center_of_mass);
         // Surfaces that meet at a crease lie within a few paper thicknesses
-        // of each other there, like the layers of a stack.
-        let lattices = DIRECTIONS.map(|from| Lattice::new(&surfaces, from, stack_gap(thickness)));
+        // of each other there, like the layers of a stack. A flat piece of
+        // paper lies at one height, above the highest pile under it, and a
+        // bend cuts it in two pieces with a height each: the two can lie
+        // apart by the height of the highest pile of the plane.
+        let highest_pile = plane.panels().iter().map(|panel| panel.stack_rank() + 1).max().unwrap_or(1);
+        let joint_reach = stack_gap(thickness).max(f64::from(highest_pile) * thickness);
+        let lattices = DIRECTIONS.map(|from| Lattice::new(&surfaces, from, joint_reach));
         let added_mass = added_mass(&surfaces);
         Ok(FlightModel { mass, center_of_mass, inertia, surfaces, lattices, added_mass, corners, reach })
     }
