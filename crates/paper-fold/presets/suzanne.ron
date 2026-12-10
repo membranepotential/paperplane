@@ -98,7 +98,35 @@
             (step: 8, angle: 80.0),
             (step: 9, angle: 80.0),
         ],
-        bends: [],
+        // The rear edge of each wing is bent up by 4°: the triangle behind
+        // the line from the rear end of the wing fold to the point 20 mm
+        // ahead of the rear corner of the wing tip. The edge rises by
+        // 1.4 mm at the tip. Collins trims the plane at "the trailing edge
+        // of the plane" and names no angle (Make, "World's Best Paper
+        // Airplane", https://makezine.com/projects/worlds-best-paper-airplane/,
+        // archived 2025-01-08); his plane is "a glider" that "climbs on its
+        // own by generating lift, and really flies the last third of the
+        // flight". Angle and width are our choice: the glide speed of the
+        // flight model is then close to the mean speed of the record flight
+        // (69.14 m in 9 s by Collins' own account, 7.7 m/s). As folded,
+        // without the bend, the model finds the plane nose-heavy. The
+        // numbers are in
+        // docs/flight/README.md, "The trim of the presets".
+        // On the packet the left half is flap 1 and bends as a mountain.
+        bends: [
+            (
+                line: Through(((0.028875, 0.0)), ((0.0, 0.02))),
+                direction: Mountain,
+                angle: 4.0,
+                flaps: Only([1]),
+            ),
+            (
+                line: Through(((0.181125, 0.0)), ((0.21, 0.02))),
+                direction: Valley,
+                angle: 4.0,
+                flaps: Only([0]),
+            ),
+        ],
         // The axis runs along the wing fold of the right half toward the
         // nose tip. The keel lies left of it on the packet and hangs below
         // the wings, so up points to the right.

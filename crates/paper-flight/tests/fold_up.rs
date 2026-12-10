@@ -54,18 +54,33 @@ fn a_plane_that_holds_flies_exactly_as_a_stiff_one() {
     }
 }
 
-/// The plane turns its nose into the wind within 16 ms of a release with
-/// the nose 5° up. No paper folds that fast, so the load of that moment is
-/// recorded and the flight goes on.
+/// The plane turns its nose into the wind within a few hundredths of a
+/// second of a release with the nose 5° up. No paper folds that fast, so
+/// the load of that moment is recorded and the flight goes on. The Champ
+/// takes throws of up to 5.8 m/s; at 15 m/s the load at release is more
+/// than six times its weight.
 #[test]
 fn a_load_that_passes_sooner_than_the_fold_time_strains_the_plane_and_does_not_end_the_flight() {
-    let heavy_nosed = preset("heavy_nosed");
-    let (checked, stiff) = (checked(&heavy_nosed, 15.0), stiff(&heavy_nosed, 15.0));
+    let the_champ = preset("the_champ");
+    let (checked, stiff) = (checked(&the_champ, 15.0), stiff(&the_champ, 15.0));
     assert_eq!(checked.samples, stiff.samples);
     assert_eq!(checked.ending, stiff.ending);
     let first = checked.strains.first().expect("the release strains the plane");
     assert_eq!(first.time, 0.0);
-    assert!(first.load_factor > 2.0, "{}", first.load_factor);
+    assert!(first.load_factor > 6.0, "{}", first.load_factor);
+}
+
+/// A strain is a load under which the check finds that a member folds up.
+/// A load that the check cannot decide is none, and neither is the load of
+/// a throw of 8 m/s, although a release with the nose 5° up loads a plane
+/// with more than its weight.
+#[test]
+fn an_ordinary_throw_strains_no_preset() {
+    let presets = corpus_planes().into_iter().filter(|plane| plane.preset);
+    for plane in presets {
+        let flight = checked(&preset(&plane.name), 8.0);
+        assert!(flight.strains.is_empty(), "{}: {:?}", plane.name, flight.strains);
+    }
 }
 
 #[test]
@@ -73,8 +88,10 @@ fn a_plane_that_folds_up_for_the_fold_time_ends_its_flight_there() {
     let the_basic = preset("the_basic");
     let flight = checked(&the_basic, 15.0);
     let Some(Ending::FoldedUp(fold_up)) = flight.ending else { panic!("{:?}", flight.ending) };
-    // Overloaded from the release on.
-    assert!((fold_up.time - FOLD_TIME).abs() < PHYSICS_DT, "{}", fold_up.time);
+    // The plane gives way one fold time after the overload began that
+    // lasted. The load at release had passed sooner.
+    let began = flight.strains.last().expect("an overload comes before the fold").time;
+    assert!((fold_up.time - began - FOLD_TIME).abs() < PHYSICS_DT, "{began} {}", fold_up.time);
     assert!(fold_up.load_factor > 3.0, "{}", fold_up.load_factor);
     match fold_up.member {
         Member::Part(part) => assert!(part < the_basic.parts().len()),
