@@ -29,6 +29,11 @@ impl Known {
 /// Every defect the standing run lets pass, each with its regression test.
 pub const KNOWN: &[Known] = &[
     Known {
+        check: Check::SceneNotFinite,
+        places: &["eye: DVec3(NaN, NaN, NaN)"],
+        test: "known_a_pinch_over_a_target_below_the_floor_turns_the_camera_to_nan",
+    },
+    Known {
         check: Check::ShowsBadNumber,
         places: &["\"-0°\"", "\"-0.0 m\"", "\"-0.0 s\"", "\"-0.0 m/s\""],
         test: "known_readouts_show_a_negative_zero",
@@ -74,6 +79,51 @@ fn every_known_defect_has_its_own_regression_test() {
 /// A drag of `by` points over `frames` frames with nothing else going on.
 fn drag(device: Device, by: [f32; 2], frames: u8) -> Gesture {
     Gesture::Drag(Drag { device, by, frames, alt: false, middle: Middle::Nothing, cancelled: false })
+}
+
+/// In the Throw step the orbit target can end up below the floor (here at
+/// y −0.62 m after a throw and a camera drag). A pinch then zooms in until
+/// `OrbitCamera::eye` lifts the eye straight above the target, and the
+/// pan of the same pinch, `ViewOffset::pan` in `view.rs`, normalizes
+/// `forward × Y`, which is zero there: the camera turns NaN and stays so.
+#[test]
+#[ignore = "known defect: a pinch over a target below the floor turns the throw camera to NaN"]
+fn known_a_pinch_over_a_target_below_the_floor_turns_the_camera_to_nan() {
+    let window = Window { size: [1280.0, 800.0], scale: 1.0, touch: false };
+    let setup = Setup { window, plane: Some(Origin::Preset(paper_fold::Preset::TheStable)) };
+    shows_no_defect(
+        setup,
+        &[
+            Action::Point(control("step-throw", [0.5, 0.5]), Gesture::Click(Device::Finger)),
+            Action::Resize([390.0, 844.0]),
+            Action::Point(Place::Window([15.447826, 142.60857]), Gesture::LongPress(Device::Finger, 1.2)),
+            Action::Resize([600.0, 800.0]),
+            Action::HoldKey(Key::Space, 0.3),
+            Action::Point(
+                Place::Window([16.8, 96.5]),
+                Gesture::Drag(Drag {
+                    device: Device::Mouse,
+                    by: [357.30002, 256.0],
+                    frames: 12,
+                    alt: true,
+                    middle: Middle::Escape,
+                    cancelled: true,
+                }),
+            ),
+            Action::Rest,
+            Action::Point(
+                Place::Window([577.8, 185.4]),
+                Gesture::Drag(Drag {
+                    device: Device::Finger,
+                    by: [-160.6, 162.4],
+                    frames: 2,
+                    alt: false,
+                    middle: Middle::SecondFinger,
+                    cancelled: false,
+                }),
+            ),
+        ],
+    );
 }
 
 /// Readouts written with `ui::widgets::Unit::format` show "-0°" or "-0.0 m"

@@ -161,14 +161,15 @@ pub fn after_action(plane: &Plane) -> Option<Finding> {
 /// A number field the player types in shows what they typed until they
 /// leave it, and in the frame they leave it, so its text counts only from
 /// the frame after: `typing` says whether a field had the keyboard in this
-/// frame or the last.
+/// frame or the last. The whole field counts, also where a scrolling panel
+/// hides it.
 fn bad_numbers(app: &Headless, typing: bool) -> Vec<Finding> {
     let fields: Vec<Rect> = app
         .core()
         .controls()
         .iter()
         .filter(|(id, _)| typing && id.as_str().ends_with("-number"))
-        .map(|(_, control)| control.rect)
+        .map(|(_, control)| control.whole)
         .collect();
     app.texts()
         .iter()

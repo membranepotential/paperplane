@@ -311,8 +311,7 @@ pub fn draw(dice: &mut Dice, seen: &Seen) -> Action {
                     let toward = if dice.chance(0.5) { 1.0 } else { -1.0 };
                     let by = [toward * (rect.width() + dice.between(0.0, 200.0)), dice.between(-10.0, 10.0)];
                     let start = dice.between(0.0, 1.0);
-                    let drag =
-                        Drag { device, by, frames: 6, alt: false, middle: Middle::Nothing, cancelled: false };
+                    let drag = Drag { device, by, frames: 6, alt: false, middle: Middle::Nothing, cancelled: false };
                     Action::Point(Place::Control { name: name.clone(), at: [start, 0.5] }, Gesture::Drag(drag))
                 }
                 None => Action::Wait(0.0),
