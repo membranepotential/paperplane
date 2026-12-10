@@ -14,7 +14,9 @@ The crate is pure: no I/O, no clock, no randomness. The same input gives the sam
 | `surface` | Groups panels that lie on each other into aerodynamic surfaces and cuts lines across them |
 | `lattice` | One vortex lattice for one direction of the air: strips, horseshoe vortices, the solve, and the table that turns a motion into the attached force on a strip |
 | `aero` | The force model: blends the six lattices, and adds attached flow, separated flow and friction on every strip. Defines `SurfaceLoad` |
-| `added_mass` | The 6×6 added mass of the plane, and the small linear algebra for 6×6 matrices |
+| `added_mass` | The 6×6 added mass of the plane |
+| `mass` | Mass, first and second moment of thin triangles of paper: the mass properties of the flight model and of the mesh of the flexible plane |
+| `linalg` | The small dense linear algebra: 3×3 helpers, 6×6 matrices of a motion, the eigenproblem of a small symmetric matrix (Jacobi), and LU factors for many right-hand sides |
 | `sim` | A flight in progress: `Simulation` (stiff, flexible or watched), `Ending`, `GuardActivity`. Its files: `input` (the limits, `Quantity`, `SimulationError`), `hall` (`Obstacle`, `Landing`, the first contact), `integrator` (the Runge–Kutta step), `fold_up` (`FOLD_TIME`, `FoldUp`, `Strain`), `checked` (`CheckedFlight`, the flight with the stiffness check), `record` (`Trajectory`, `simulate`, `simulate_with_structure`) |
 | `handling` | What the force model says about a plane before it is thrown: `Handling` with `Balance`, `Trim`, `Glide`, `SpeedRange` and `YawStability` (decision D20) |
 | `report` | What happened in a flight: `FlightReport` with `FlightClass`, `FlightEvent`, `FlightNumbers` and `Tip` (decision D20) |

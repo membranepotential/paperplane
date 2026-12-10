@@ -13,6 +13,7 @@ use paper_geom::{DMat3, DVec2, DVec3};
 
 use super::joints::Joint;
 use super::panel::PanelFrame;
+use crate::linalg::{outer, skew};
 
 /// How the layers of a stack work together. The truth lies between the two:
 /// friction and later folds that lock a stack make it stiffer than loose
@@ -224,16 +225,6 @@ fn wall(
         modulus: material.modulus(frame, in_panel),
         normal: (frame.normal - axis * along_axis).normalize(),
     })
-}
-
-/// The matrix of `v ×`.
-pub(super) fn skew(v: DVec3) -> DMat3 {
-    DMat3::from_cols(v.cross(DVec3::X), v.cross(DVec3::Y), v.cross(DVec3::Z))
-}
-
-/// The matrix `u vᵀ`.
-pub(super) fn outer(u: DVec3, v: DVec3) -> DMat3 {
-    DMat3::from_cols(u * v.x, u * v.y, u * v.z)
 }
 
 #[cfg(test)]

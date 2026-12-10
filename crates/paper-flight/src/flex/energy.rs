@@ -11,8 +11,9 @@ use paper_fold::Paper;
 use paper_geom::{DMat3, DVec2, DVec3};
 
 use super::Layers;
-use super::mesh::{Mesh, outer};
+use super::mesh::Mesh;
 use super::sparse::BlockMatrix;
+use crate::linalg::outer;
 use crate::structure::StiffnessParams;
 use crate::structure::joints::Joint;
 use crate::structure::panel::PanelFrame;

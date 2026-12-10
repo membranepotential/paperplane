@@ -195,7 +195,7 @@ $$\mathbf{I}_O = \operatorname{tr}(\mathbf{C})\,\mathbf{1} - \mathbf{C}, \qquad 
 
 **Assumptions and limits.** The layers of a stack are counted at the places the fold engine gives them. Glue, tape and paper clips do not exist. The result does not depend on where the plane frame has its origin.
 
-**Code and tests.** `mass_properties` in `model.rs`. Tests in the same file: `flat_sheet_has_the_textbook_inertia` (an unfolded sheet gives $m(a^2+b^2)/12$ about its normal), `total_mass_equals_the_mass_of_the_panels`, `inertia_does_not_depend_on_where_the_plane_frame_has_its_origin`. Decision record: [Mass properties](README.md#mass-properties).
+**Code and tests.** `mass_properties` in `model.rs`, with the sums of `Moments` in `mass.rs`. Tests in the same file: `flat_sheet_has_the_textbook_inertia` (an unfolded sheet gives $m(a^2+b^2)/12$ about its normal), `total_mass_equals_the_mass_of_the_panels`, `inertia_does_not_depend_on_where_the_plane_frame_has_its_origin`. Decision record: [Mass properties](README.md#mass-properties).
 
 **The classic dart.**
 

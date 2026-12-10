@@ -29,6 +29,7 @@ use std::sync::Arc;
 
 use paper_geom::{Angle, ConvexPolygon, DMat3, DVec2, DVec3, LENGTH_EPS};
 
+use crate::linalg::Factors;
 use crate::surface::{Rigid, SAME_AREA, Surface, chords, effective_area, effective_extent, joined, within};
 
 /// How the air moves relative to the body: the air velocity at the centre of
@@ -222,10 +223,6 @@ const COVER: f64 = 0.002;
 
 /// Chords and extents shorter than this, in metres, are left out.
 const MIN_CHORD: f64 = 1e-6;
-
-/// A pivot smaller than this fraction of the largest matrix entry is raised to
-/// it, so that the solution stays finite for any geometry.
-const SINGULAR: f64 = 1e-10;
 
 /// One strip of a sheet: a band along the direction of the lattice, from the
 /// leading edge of the paper to its trailing edge. On a flat surface it is a
@@ -1210,84 +1207,6 @@ fn ray(p: DVec3, a: DVec3, direction: DVec3, core: f64) -> DVec3 {
     cross * ((1.0 + direction.dot(r1) / d1) / (4.0 * PI * denominator))
 }
 
-/// A square matrix factored by Gaussian elimination with row pivoting,
-/// `P A = L U`, so that each further right-hand side costs `n²` (D48).
-#[derive(Debug, Clone)]
-pub(crate) struct Factors {
-    n: usize,
-    /// Row by row: `U` on and above the diagonal, the multipliers of `L`
-    /// below it. The rows are in their order after all swaps.
-    lu: Vec<f64>,
-    /// The row that elimination step `k` swapped with row `k`.
-    swaps: Vec<usize>,
-}
-
-impl Factors {
-    /// `matrix` holds `n × n` numbers row by row.
-    pub(crate) fn new(mut matrix: Vec<f64>, n: usize) -> Factors {
-        debug_assert_eq!(matrix.len(), n * n);
-        let floor = SINGULAR * matrix.iter().fold(0.0, |largest: f64, x| largest.max(x.abs()));
-        let mut swaps = Vec::with_capacity(n);
-        for col in 0..n {
-            let pivot_row = (col..n)
-                .max_by(|&i, &j| matrix[i * n + col].abs().total_cmp(&matrix[j * n + col].abs()))
-                .unwrap_or(col);
-            swaps.push(pivot_row);
-            if pivot_row != col {
-                for k in 0..n {
-                    matrix.swap(col * n + k, pivot_row * n + k);
-                }
-            }
-            if matrix[col * n + col].abs() < floor {
-                matrix[col * n + col] = floor;
-            }
-            let (upper, lower) = matrix.split_at_mut((col + 1) * n);
-            let pivot = &upper[col * n..];
-            for row in lower.chunks_exact_mut(n) {
-                let factor = row[col] / pivot[col];
-                row[col] = factor;
-                if factor != 0.0 {
-                    row[col + 1..].iter_mut().zip(&pivot[col + 1..]).for_each(|(x, p)| *x -= factor * p);
-                }
-            }
-        }
-        Factors { n, lu: matrix, swaps }
-    }
-
-    /// Solves `A x = rhs` in place for the `C` columns of `rhs` at once.
-    /// Every entry sees the same operations in the same order as in an
-    /// elimination that carries the right-hand side along, so the strengths
-    /// of the stiff lattice are what they were before the factors were
-    /// kept, bit for bit.
-    pub(crate) fn solve<const C: usize>(&self, rhs: &mut [[f64; C]]) {
-        let n = self.n;
-        debug_assert_eq!(rhs.len(), n);
-        for (col, &swap) in self.swaps.iter().enumerate() {
-            rhs.swap(col, swap);
-        }
-        for col in 0..n {
-            let (upper, lower) = rhs.split_at_mut(col + 1);
-            let solved = &upper[col];
-            for (k, row) in lower.iter_mut().enumerate() {
-                let factor = self.lu[(col + 1 + k) * n + col];
-                if factor != 0.0 {
-                    row.iter_mut().zip(solved).for_each(|(x, p)| *x -= factor * p);
-                }
-            }
-        }
-        for col in (0..n).rev() {
-            let (upper, lower) = rhs.split_at_mut(col + 1);
-            let row = &mut upper[col];
-            for (k, solved) in lower.iter().enumerate() {
-                let factor = self.lu[col * n + col + 1 + k];
-                row.iter_mut().zip(solved).for_each(|(x, s)| *x -= factor * s);
-            }
-            let pivot = self.lu[col * n + col];
-            row.iter_mut().for_each(|x| *x /= pivot);
-        }
-    }
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -1635,15 +1554,5 @@ pub(crate) mod tests {
         assert_eq!([vortex(0.0), vortex(0.5), vortex(2.0), vortex(4.0)], [PI, PI, PI, PI / 2.0]);
         // Helmbold's lift slope over 2π.
         assert!((FiniteSpan::new(3.0).circulation_share - 3.0 / (2.0 + 13f64.sqrt())).abs() < 1e-12);
-    }
-
-    #[test]
-    fn the_solver_survives_a_singular_matrix() {
-        let mut solved = vec![[1.0; 6], [2.0; 6]];
-        Factors::new(vec![1.0, 2.0, 2.0, 4.0], 2).solve(&mut solved);
-        assert!(solved.iter().flatten().all(|x| x.is_finite()));
-        let mut solved = vec![[3.0; 6], [5.0; 6]];
-        Factors::new(vec![2.0, 1.0, 1.0, 3.0], 2).solve(&mut solved);
-        assert!((solved[0][0] - 0.8).abs() < 1e-12 && (solved[1][5] - 1.4).abs() < 1e-12);
     }
 }

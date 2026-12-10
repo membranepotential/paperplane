@@ -4,7 +4,7 @@
 
 use paper_geom::{DMat3, DVec3};
 
-use super::mesh::outer;
+use crate::linalg::{outer, symmetric_eigen};
 
 /// Directions in which a region spreads less than this share of its
 /// largest spread get no turn: a region as thin as a line cannot show a
@@ -53,7 +53,7 @@ pub(crate) fn fit(region: &[Weighted], rest: &[DVec3], displacement: &[DVec3]) -
 /// directions of almost no stiffness left out.
 fn pseudo_inverse(m: DMat3) -> DMat3 {
     let entries: Vec<f64> = (0..9).map(|k| m.col(k % 3)[k / 3]).collect();
-    let (values, vectors) = super::modes::symmetric_eigen(&entries, 3);
+    let (values, vectors) = symmetric_eigen(&entries, 3);
     let largest = values.iter().copied().fold(0.0, f64::max);
     (0..3).filter(|&k| values[k] > THIN * largest).fold(DMat3::ZERO, |sum, k| {
         let v = DVec3::new(vectors[k], vectors[3 + k], vectors[6 + k]);

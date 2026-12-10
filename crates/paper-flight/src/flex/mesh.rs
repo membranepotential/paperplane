@@ -10,9 +10,10 @@
 //! are kept where they stand clear of the outline, and the panel is
 //! triangulated ([`triangulate`]).
 
-use paper_geom::{DMat3, DVec2, DVec3};
+use paper_geom::{DVec2, DVec3};
 
 use super::triangulate::triangulate;
+use crate::mass::Moments;
 use crate::structure::joints::{Joint, shared_edges};
 use crate::structure::panel::PanelFrame;
 
@@ -75,29 +76,6 @@ pub(crate) struct Mesh {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct MeshError {
     pub panel: usize,
-}
-
-/// Mass, first moment and second moment `Σ ∫ r rᵀ dm` of a set of
-/// triangles, body frame: kg, kg·m, kg·m².
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Moments {
-    pub mass: f64,
-    pub first: DVec3,
-    pub second: DMat3,
-}
-
-impl Moments {
-    /// Centre of mass, body frame, metres.
-    pub fn centre(&self) -> DVec3 {
-        self.first / self.mass
-    }
-
-    /// Inertia about the centre of mass, kg·m².
-    pub fn inertia(&self) -> DMat3 {
-        let about_origin = DMat3::from_diagonal(DVec3::splat(trace(self.second))) - self.second;
-        let c = self.centre();
-        about_origin - (DMat3::from_diagonal(DVec3::splat(c.length_squared())) - outer(c, c)) * self.mass
-    }
 }
 
 /// Provisional point numbers that are merged where two of them are found to
@@ -313,25 +291,18 @@ impl Mesh {
     /// lies: they equal the flight model's if the triangles cover every
     /// panel once.
     pub fn exact_moments(&self, frames: &[PanelFrame], mass_per_area: f64) -> Moments {
-        self.triangles.iter().fold(Moments { mass: 0.0, first: DVec3::ZERO, second: DMat3::ZERO }, |sum, t| {
-            let [a, b, c] = t.paper.map(|p| frames[t.panel].to_space(p));
-            let m = mass_per_area * t.area();
-            let s = a + b + c;
-            Moments {
-                mass: sum.mass + m,
-                first: sum.first + s * (m / 3.0),
-                second: sum.second + (outer(a, a) + outer(b, b) + outer(c, c) + outer(s, s)) * (m / 12.0),
-            }
+        self.triangles.iter().fold(Moments::ZERO, |sum, t| {
+            sum.plus_triangle(t.paper.map(|p| frames[t.panel].to_space(p)), mass_per_area * t.area())
         })
     }
 
     /// The moments of the lumped masses at the points.
     #[cfg(test)]
     pub fn lumped_moments(&self) -> Moments {
-        self.points.iter().fold(Moments { mass: 0.0, first: DVec3::ZERO, second: DMat3::ZERO }, |sum, p| Moments {
+        self.points.iter().fold(Moments::ZERO, |sum, p| Moments {
             mass: sum.mass + p.mass,
             first: sum.first + p.rest * p.mass,
-            second: sum.second + outer(p.rest, p.rest) * p.mass,
+            second: sum.second + crate::linalg::outer(p.rest, p.rest) * p.mass,
         })
     }
 }
@@ -385,12 +356,4 @@ fn lattice(polygon: &[DVec2], edge: f64) -> Vec<DVec2> {
     })
     .filter(|&p| clear(p))
     .collect()
-}
-
-pub(crate) fn outer(u: DVec3, v: DVec3) -> DMat3 {
-    DMat3::from_cols(u * v.x, u * v.y, u * v.z)
-}
-
-fn trace(m: DMat3) -> f64 {
-    m.x_axis.x + m.y_axis.y + m.z_axis.z
 }

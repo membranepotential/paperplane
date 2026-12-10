@@ -6,9 +6,9 @@
 use std::sync::Arc;
 
 use super::air::{Bend, Held, Load, Work, bent_load, bent_strip_loads, renew};
-use super::modes::symmetric_eigen;
 use super::{FLEX_AIR_EVERY, FlexModel, ReleaseShape, Shape};
 use crate::aero::{Flow, StripLoad};
+use crate::linalg::symmetric_eigen;
 
 /// The damping ratio of the paper's own swing, `ζ` of D46 and D47: half the
 /// loss factor of 0.05 to 0.06 that sheets of pine fibre show at 100 Hz

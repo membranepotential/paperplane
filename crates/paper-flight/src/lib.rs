@@ -5,6 +5,8 @@ mod aero;
 pub mod flex;
 mod handling;
 mod lattice;
+mod linalg;
+mod mass;
 mod model;
 mod polar;
 mod report;

@@ -7,9 +7,11 @@ use std::collections::HashSet;
 use paper_fold::PlaneGeometry;
 use paper_geom::{DMat3, DVec3};
 
-use crate::added_mass::{Mat6, added_mass};
+use crate::added_mass::added_mass;
 use crate::aero::lattice_weights;
 use crate::lattice::{DIRECTIONS, Lattice};
+use crate::linalg::Mat6;
+use crate::mass::Moments;
 use crate::surface::{Surface, build_surfaces, stack_gap};
 
 /// Why a geometry cannot fly.
@@ -46,7 +48,8 @@ impl FlightModel {
         if plane.panels().is_empty() {
             return Err(ModelError::Empty);
         }
-        let (mass, center_of_mass, inertia) = mass_properties(plane);
+        let moments = mass_properties(plane);
+        let (mass, center_of_mass, inertia) = (moments.mass, moments.centre(), moments.inertia());
         let mut seen = HashSet::new();
         let corners: Vec<DVec3> = plane
             .panels()
@@ -138,29 +141,12 @@ impl FlightModel {
 
 /// Mass, centre of mass, and inertia about the centre of mass, from the
 /// triangles of all panels. Each triangle is a thin plate of uniform density.
-fn mass_properties(plane: &PlaneGeometry) -> (f64, DVec3, DMat3) {
+fn mass_properties(plane: &PlaneGeometry) -> Moments {
     let density = plane.paper().grammage.kg_per_m2();
     let triangles = plane.panels().iter().flat_map(|panel| panel.triangles());
-    // First moment and second moment C about the plane frame's origin.
-    let (mass, first, second) = triangles.fold((0.0, DVec3::ZERO, DMat3::ZERO), |(mass, first, second), [a, b, c]| {
-        let m = density * (b - a).cross(c - a).length() / 2.0;
-        let s = a + b + c;
-        let c_triangle = (outer(a) + outer(b) + outer(c) + outer(s)) * (m / 12.0);
-        (mass + m, first + s * (m / 3.0), second + c_triangle)
-    });
-    let center = first / mass;
-    let inertia_about_origin = DMat3::from_diagonal(DVec3::splat(trace(second))) - second;
-    // Parallel-axis theorem, from the origin to the centre of mass.
-    let shift = (DMat3::from_diagonal(DVec3::splat(center.length_squared())) - outer(center)) * mass;
-    (mass, center, inertia_about_origin - shift)
-}
-
-fn outer(v: DVec3) -> DMat3 {
-    DMat3::from_cols(v * v.x, v * v.y, v * v.z)
-}
-
-fn trace(m: DMat3) -> f64 {
-    m.x_axis.x + m.y_axis.y + m.z_axis.z
+    triangles.fold(Moments::ZERO, |sum, [a, b, c]| {
+        sum.plus_triangle([a, b, c], density * (b - a).cross(c - a).length() / 2.0)
+    })
 }
 
 #[cfg(test)]

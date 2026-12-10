@@ -13,7 +13,8 @@ use paper_geom::{ConvexPolygon, DMat2, DMat3, DVec2, DVec3};
 
 use super::joints::Joint;
 use super::panel::PanelFrame;
-use super::section::{Layers, Material, Section, outer, section, skew};
+use super::section::{Layers, Material, Section, section};
+use crate::linalg::{outer, skew, trace};
 
 /// Load points lie about this far apart, metres. Sections are exact; only
 /// the load is sampled.
@@ -446,10 +447,6 @@ impl<'a> Beam<'a> {
         };
         (response, length)
     }
-}
-
-fn trace(m: DMat3) -> f64 {
-    m.x_axis.x + m.y_axis.y + m.z_axis.z
 }
 
 #[cfg(test)]

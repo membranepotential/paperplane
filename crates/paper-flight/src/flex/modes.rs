@@ -18,6 +18,7 @@
 use paper_geom::DVec3;
 
 use super::sparse::{BlockMatrix, Held, NotPositive, Skyline};
+use crate::linalg::symmetric_eigen;
 
 /// The iteration stops when no wanted `ω²` changes by more than this share
 /// between two rounds. The presets get there in about 8 rounds; past it the
@@ -31,10 +32,6 @@ const MOST_ROUNDS: usize = 60;
 /// A vector that loses all but this share of its length to the others in
 /// the orthogonalisation is replaced by a new one.
 const DEPENDENT: f64 = 1e-8;
-
-/// Jacobi rotations stop when the entries off the diagonal are below this
-/// share of the matrix.
-const JACOBI_DONE: f64 = 1e-15;
 
 /// One mode of the mesh.
 #[derive(Debug, Clone, PartialEq)]
@@ -255,79 +252,6 @@ fn orthonormalise(
                 break;
             }
             block[k] = fresh(flexibility);
-        }
-    }
-}
-
-/// Eigenvalues, ascending, and eigenvectors of the symmetric `n × n` matrix
-/// `a` (row-major), by cyclic Jacobi rotations. Vector `k` is column `k` of
-/// the second result, row-major.
-pub(crate) fn symmetric_eigen(a: &[f64], n: usize) -> (Vec<f64>, Vec<f64>) {
-    let mut a = a.to_vec();
-    let mut v = vec![0.0; n * n];
-    for i in 0..n {
-        v[i * n + i] = 1.0;
-    }
-    let size: f64 = a.iter().map(|x| x * x).sum::<f64>().sqrt();
-    for _ in 0..100 {
-        let off: f64 = (0..n)
-            .flat_map(|i| (0..n).filter(move |&j| j != i).map(move |j| (i, j)))
-            .map(|(i, j)| a[i * n + j].powi(2))
-            .sum::<f64>()
-            .sqrt();
-        if off <= JACOBI_DONE * size {
-            break;
-        }
-        for p in 0..n {
-            for q in p + 1..n {
-                let apq = a[p * n + q];
-                if apq == 0.0 {
-                    continue;
-                }
-                let theta = (a[q * n + q] - a[p * n + p]) / (2.0 * apq);
-                let t = theta.signum() / (theta.abs() + (theta * theta + 1.0).sqrt());
-                let t = if theta == 0.0 { 1.0 } else { t };
-                let c = 1.0 / (t * t + 1.0).sqrt();
-                let s = t * c;
-                for k in 0..n {
-                    let (akp, akq) = (a[k * n + p], a[k * n + q]);
-                    a[k * n + p] = c * akp - s * akq;
-                    a[k * n + q] = s * akp + c * akq;
-                }
-                for k in 0..n {
-                    let (apk, aqk) = (a[p * n + k], a[q * n + k]);
-                    a[p * n + k] = c * apk - s * aqk;
-                    a[q * n + k] = s * apk + c * aqk;
-                }
-                for k in 0..n {
-                    let (vkp, vkq) = (v[k * n + p], v[k * n + q]);
-                    v[k * n + p] = c * vkp - s * vkq;
-                    v[k * n + q] = s * vkp + c * vkq;
-                }
-            }
-        }
-    }
-    let mut order: Vec<usize> = (0..n).collect();
-    order.sort_by(|&i, &j| a[i * n + i].total_cmp(&a[j * n + j]));
-    let values = order.iter().map(|&i| a[i * n + i]).collect();
-    let vectors = (0..n * n).map(|k| v[(k / n) * n + order[k % n]]).collect();
-    (values, vectors)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn jacobi_finds_the_eigenpairs_of_a_small_matrix() {
-        let a = [4.0, 1.0, 0.5, 1.0, 3.0, 0.2, 0.5, 0.2, 1.0];
-        let (values, vectors) = symmetric_eigen(&a, 3);
-        assert!(values.windows(2).all(|w| w[0] <= w[1]));
-        for k in 0..3 {
-            for i in 0..3 {
-                let av: f64 = (0..3).map(|j| a[i * 3 + j] * vectors[j * 3 + k]).sum();
-                assert!((av - values[k] * vectors[i * 3 + k]).abs() < 1e-12);
-            }
         }
     }
 }

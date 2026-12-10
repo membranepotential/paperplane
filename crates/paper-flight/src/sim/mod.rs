@@ -28,9 +28,9 @@ use std::sync::Arc;
 use paper_geom::{DQuat, DVec3};
 use serde::Serialize;
 
-use crate::added_mass::{Mat6, apply, inverse};
 use crate::aero::{Flow, StripLoad, SurfaceLoad, air_load_and_kept, air_loads};
 use crate::flex::{FOLD_LIMIT, FlexModel, Flexing, ReleaseShape, Shape};
+use crate::linalg::{Mat6, apply, inverse};
 use crate::structure::Member;
 use crate::{AeroParams, Environment, FlightModel, PHYSICS_DT, RigidState, ThrowParams};
 

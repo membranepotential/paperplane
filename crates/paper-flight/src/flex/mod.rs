@@ -29,6 +29,7 @@ use paper_fold::{Panel, PlaneGeometry};
 use paper_geom::{Angle, DMat3, DQuat, DVec3};
 use serde::Serialize;
 
+use crate::mass::Moments;
 use crate::structure::joints::{Joint, joints};
 use crate::structure::panel::PanelFrame;
 use crate::structure::{StiffnessParams, Structure};
@@ -36,7 +37,7 @@ use crate::structure::{StiffnessParams, Structure};
 #[cfg(test)]
 pub(crate) use energy::{Energy, Kind};
 pub(crate) use energy::{PaperStiffness, Springs};
-pub(crate) use mesh::{MESH_EDGE, Mesh, Moments};
+pub(crate) use mesh::{MESH_EDGE, Mesh};
 pub(crate) use modes::{Flexibility, Mode, lowest_modes};
 pub(crate) use motion::{RigidMotion, Weighted, fit};
 pub(crate) use run::Flexing;
