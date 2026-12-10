@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 360" width="780" height="360" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <title>A turning flap in section: the placement when the mesh was built, the placement now, and the motion between them</title>
+  <defs>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8590a0"/></marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4a90d9"/></marker>
+    <marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e0883a"/></marker>
+  </defs>
+  <text x="20" y="24" fill="#8590a0" font-weight="600">Section across the hinge</text>
+
+  <!-- the panel that stays -->
+  <line x1="60" y1="270" x2="330" y2="270" stroke="#8590a0" stroke-opacity="0.35" stroke-width="16"/>
+  <line x1="60" y1="270" x2="330" y2="270" stroke="#8590a0" stroke-width="1.5"/>
+  <text x="70" y="302" fill="#8590a0">panel that stays: motion = identity</text>
+
+  <!-- the flap when the mesh was built -->
+  <line x1="330" y1="270" x2="503.2" y2="170" stroke="#8590a0" stroke-opacity="0.2" stroke-width="16"/>
+  <line x1="330" y1="270" x2="503.2" y2="170" stroke="#8590a0" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <!-- the flap now -->
+  <line x1="330" y1="270" x2="245.5" y2="88.7" stroke="#4a90d9" stroke-opacity="0.35" stroke-width="16"/>
+  <line x1="330" y1="270" x2="245.5" y2="88.7" stroke="#4a90d9" stroke-width="1.5"/>
+
+  <!-- the turn -->
+  <path d="M425.3 215 A110 110 0 0 0 283.5 170.3" fill="none" stroke="#e0883a" stroke-width="1.5" marker-end="url(#ao)"/>
+  <text x="362" y="150" fill="#e0883a">motion R, t</text>
+
+  <!-- frame when built -->
+  <g stroke="#8590a0" stroke-width="1.5" marker-end="url(#ag)">
+    <line x1="382" y1="240" x2="421" y2="217.5"/>
+    <line x1="382" y1="240" x2="359.5" y2="201"/>
+  </g>
+  <circle cx="382" cy="240" r="3.5" fill="#8590a0"/>
+  <g fill="#8590a0">
+    <text x="388" y="258">o₀</text>
+    <text x="426" y="216">u₀</text>
+    <text x="340" y="196">n₀</text>
+    <text x="470" y="158">built</text>
+  </g>
+  <!-- frame now -->
+  <g stroke="#4a90d9" stroke-width="1.5" marker-end="url(#ab)">
+    <line x1="304.6" y1="215.6" x2="285.6" y2="174.8"/>
+    <line x1="304.6" y1="215.6" x2="263.8" y2="234.6"/>
+  </g>
+  <circle cx="304.6" cy="215.6" r="3.5" fill="#4a90d9"/>
+  <g fill="#4a90d9">
+    <text x="312" y="222">o</text>
+    <text x="292" y="170">u</text>
+    <text x="246" y="246">n</text>
+    <text x="196" y="84">now</text>
+  </g>
+
+  <!-- one vertex -->
+  <circle cx="455.9" cy="188.1" r="4" fill="#8590a0"/>
+  <circle cx="259.4" cy="137.5" r="4" fill="#4a90d9"/>
+  <text x="490" y="218" fill="#8590a0">p in the buffer</text>
+  <text x="150" y="134" fill="#4a90d9">R p + t on screen</text>
+
+  <!-- the joint -->
+  <circle cx="330" cy="270" r="13" fill="#4daf7c" fill-opacity="0.3" stroke="#4daf7c" stroke-width="2"/>
+  <text x="350" y="292" fill="#4daf7c">joint: made anew on the CPU,</text>
+  <text x="350" y="310" fill="#4daf7c">written into its fixed room of 144 vertices</text>
+
+  <!-- the rule -->
+  <g fill="#8590a0">
+    <text x="560" y="60" font-weight="600">Placement of a panel</text>
+    <text x="560" y="82">origin o, axes A = [u v n]</text>
+    <text x="560" y="118" font-weight="600">Motion from built to now</text>
+    <text x="560" y="140">R = A A₀ᵀ</text>
+    <text x="560" y="160">t = o − R o₀</text>
+    <text x="560" y="196" font-weight="600">Per frame</text>
+    <text x="560" y="218">GPU: R p + t for every vertex</text>
+    <text x="560" y="238">CPU: one R, t per panel</text>
+  </g>
+</svg>

@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 380" width="780" height="380" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <title>The vectors of the paper's shading at a point on the lit face and at a point on the face that looks away</title>
+  <defs>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8590a0"/></marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4a90d9"/></marker>
+    <marker id="ay" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#c9a227"/></marker>
+    <marker id="av" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#9a7fd6"/></marker>
+    <marker id="agr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4daf7c"/></marker>
+  </defs>
+  <text x="20" y="24" fill="#8590a0" font-weight="600">Section through the paper</text>
+
+  <!-- the paper: L layers -->
+  <g fill="#4a90d9" fill-opacity="0.25" stroke="#4a90d9" stroke-width="1">
+    <rect x="60" y="200" width="380" height="12"/>
+    <rect x="60" y="212" width="380" height="12"/>
+  </g>
+  <text x="450" y="216" fill="#4a90d9">L layers</text>
+
+  <!-- the lit face -->
+  <line x1="250" y1="200" x2="250" y2="104" stroke="#4a90d9" stroke-width="1.8" marker-end="url(#ab)"/>
+  <line x1="250" y1="200" x2="176" y2="126" stroke="#c9a227" stroke-width="1.8" marker-end="url(#ay)"/>
+  <line x1="250" y1="200" x2="330" y2="118" stroke="#4daf7c" stroke-width="1.8" marker-end="url(#agr)"/>
+  <path d="M250 150 A50 50 0 0 0 214.6 164.6" fill="none" stroke="#8590a0" stroke-width="1.2"/>
+  <circle cx="250" cy="200" r="4" fill="#d8615c"/>
+  <g>
+    <text x="258" y="108" fill="#4a90d9">n</text>
+    <text x="164" y="150" fill="#c9a227" text-anchor="end">l, toward the key light</text>
+    <text x="338" y="122" fill="#4daf7c">r, toward the ridge line</text>
+    <text x="222" y="146" fill="#8590a0">θ</text>
+    <text x="274" y="197" fill="#d8615c">P</text>
+  </g>
+  <!-- key light glyph -->
+  <circle cx="110" cy="60" r="12" fill="#c9a227" fill-opacity="0.5" stroke="#c9a227" stroke-width="1.5"/>
+  <g stroke="#c9a227" stroke-width="1.2" stroke-dasharray="5 4">
+    <line x1="122" y1="72" x2="170" y2="120"/>
+  </g>
+
+  <!-- the face that looks away -->
+  <line x1="250" y1="224" x2="250" y2="306" stroke="#4a90d9" stroke-width="1.8" marker-end="url(#ab)"/>
+  <line x1="250" y1="200" x2="250" y2="224" stroke="#9a7fd6" stroke-width="1.5" stroke-dasharray="3 3"/>
+  <line x1="226" y1="200" x2="250" y2="224" stroke="#9a7fd6" stroke-width="1.5" stroke-dasharray="3 3"/>
+  <line x1="252" y1="226" x2="318" y2="292" stroke="#9a7fd6" stroke-width="1.8" marker-end="url(#av)"/>
+  <circle cx="250" cy="224" r="4" fill="#d8615c"/>
+  <text x="258" y="310" fill="#4a90d9">n′ = −n</text>
+  <text x="326" y="296" fill="#9a7fd6">light that came through</text>
+  <text x="218" y="244" fill="#d8615c">P′</text>
+
+  <!-- up -->
+  <line x1="40" y1="330" x2="40" y2="260" stroke="#8590a0" stroke-width="1.5" marker-end="url(#ag)"/>
+  <text x="48" y="268" fill="#8590a0">+Y: the fill light is mixed by n·Y</text>
+
+  <!-- terms -->
+  <g>
+    <text x="540" y="60" fill="#8590a0" font-weight="600">Light arriving at P</text>
+    <text x="540" y="86" fill="#c9a227">key light: wrapped cos θ,</text>
+    <text x="540" y="104" fill="#c9a227">times the shadows</text>
+    <text x="540" y="130" fill="#9a7fd6">through light: on faces that</text>
+    <text x="540" y="148" fill="#9a7fd6">look away, weaker per layer</text>
+    <text x="540" y="174" fill="#4daf7c">skylight: a line of light</text>
+    <text x="540" y="192" fill="#4daf7c">along the ridge</text>
+    <text x="540" y="218" fill="#4a90d9">fill: sky from above,</text>
+    <text x="540" y="236" fill="#4a90d9">floor and walls from below</text>
+    <text x="540" y="262" fill="#8590a0">lamp: at the workbench only</text>
+    <text x="540" y="300" fill="#8590a0">No term depends on the eye:</text>
+    <text x="540" y="318" fill="#8590a0">the paper has no highlight.</text>
+  </g>
+</svg>

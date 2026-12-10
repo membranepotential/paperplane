@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 340" width="780" height="340" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+  <title>How an overlay line gets its width in pixels: the quad around the segment, and the coverage across the line</title>
+  <defs>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8590a0"/></marker>
+    <marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e0883a"/></marker>
+  </defs>
+  <text x="20" y="24" fill="#8590a0" font-weight="600">On screen, in pixels (enlarged)</text>
+
+  <!-- the quad -->
+  <polygon points="88.5,245.9 74.2,208.5 371.5,94.1 385.9,131.5" fill="#8590a0" fill-opacity="0.12" stroke="#8590a0" stroke-width="1.2" stroke-dasharray="6 4"/>
+  <!-- the line as it shows -->
+  <line x1="100" y1="220" x2="360" y2="120" stroke="#4a90d9" stroke-opacity="0.45" stroke-width="24" stroke-linecap="round"/>
+  <line x1="100" y1="220" x2="360" y2="120" stroke="#4a90d9" stroke-width="1.5"/>
+  <circle cx="100" cy="220" r="4" fill="#4a90d9"/>
+  <circle cx="360" cy="120" r="4" fill="#4a90d9"/>
+  <text x="84" y="262" fill="#4a90d9">a</text>
+  <text x="372" y="150" fill="#4a90d9">b</text>
+  <!-- along and across at the middle -->
+  <g stroke="#e0883a" stroke-width="1.8" marker-end="url(#ao)">
+    <line x1="230" y1="170" x2="286" y2="148.5"/>
+    <line x1="230" y1="170" x2="251.5" y2="226"/>
+  </g>
+  <text x="290" y="144" fill="#e0883a">along</text>
+  <text x="258" y="238" fill="#e0883a">across</text>
+  <!-- half width and reach at the far end -->
+  <line x1="170" y1="193.1" x2="165.7" y2="181.9" stroke="#8590a0" stroke-width="1.2" marker-end="url(#ag)"/>
+  <text x="112" y="172" fill="#8590a0">w / 2</text>
+  <text x="20" y="300" fill="#8590a0">dashed: the quad, w / 2 + 1 pixel beyond the segment on every side</text>
+  <text x="20" y="320" fill="#4a90d9">blue: what shows, with round ends</text>
+
+  <!-- coverage -->
+  <text x="470" y="24" fill="#8590a0" font-weight="600">Coverage across the line</text>
+  <g stroke="#8590a0" stroke-width="1.5" marker-end="url(#ag)">
+    <line x1="480" y1="240" x2="760" y2="240"/>
+    <line x1="480" y1="240" x2="480" y2="70"/>
+  </g>
+  <polyline points="480,100 620,100 690,240 750,240" fill="none" stroke="#4a90d9" stroke-width="2.5"/>
+  <g stroke="#8590a0" stroke-width="1" stroke-dasharray="3 4">
+    <line x1="620" y1="100" x2="620" y2="240"/>
+    <line x1="655" y1="170" x2="655" y2="240"/>
+  </g>
+  <g fill="#8590a0" text-anchor="middle">
+    <text x="602" y="262">w/2 − ½</text>
+    <text x="655" y="282">w/2</text>
+    <text x="712" y="262">w/2 + ½</text>
+  </g>
+  <text x="462" y="104" fill="#8590a0" text-anchor="end">1</text>
+  <text x="462" y="244" fill="#8590a0" text-anchor="end">0</text>
+  <text x="480" y="312" fill="#8590a0">distance to the segment, in pixels</text>
+</svg>

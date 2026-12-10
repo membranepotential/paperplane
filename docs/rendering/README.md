@@ -2,6 +2,8 @@
 
 How the simulator looks and how the renderer is built.
 
+This page holds the decisions and their reasons. [model.md](model.md) describes the renderer as it is now, in the order a frame is made, with the equations and figures.
+
 Decisions on this page:
 
 - [D14: Stylized papercraft](#d14-stylized-papercraft)
