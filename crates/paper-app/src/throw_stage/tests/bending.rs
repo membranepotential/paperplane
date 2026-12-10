@@ -11,7 +11,7 @@ use paper_fold::Preset;
 use super::{FRAME, Player};
 use crate::core::Core;
 use crate::headless::Headless;
-use crate::journal::event::{Event, PaperName, Screen};
+use crate::journal::event::{Event, PaperName, ReleaseName, Screen};
 use crate::journal::feed::{OpeningPlane, Start};
 use crate::journal::time::Wall;
 use crate::journal::{About, Journal, MemoryLog, MemorySink, Mode, Opening, Recorder};
@@ -275,11 +275,12 @@ fn the_journal_names_the_paper_and_how_far_it_bent() {
     player.land();
     let entries = log.entries();
     let thrown = entries.iter().find_map(|entry| match entry.event() {
-        Event::Thrown { paper, file, .. } => Some((*paper, file.clone())),
+        Event::Thrown { paper, release, file, .. } => Some((*paper, *release, file.clone())),
         _ => None,
     });
-    let (paper, file) = thrown.expect("a throw is journaled");
+    let (paper, release, file) = thrown.expect("a throw is journaled");
     assert_eq!(paper, PaperName::Bending);
+    assert_eq!(release, Some(ReleaseName::Balanced), "the dart leaves the hand bent in the balance (D61)");
     let kept = log.text(&file).expect("the kept plane is written");
     let call = kept.lines().find(|line| line.contains("paper-cli")).expect("with its call");
     assert!(call.ends_with(" --bending"), "{call}");

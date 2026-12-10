@@ -55,7 +55,7 @@ use paper_fold::FoldProgram;
 use serde::{Deserialize, Serialize};
 use web_time::Instant;
 
-pub use event::{About, Entry, Event, Landing, PaperName, ThrowHow, ThrowNumber, ThrowSettings};
+pub use event::{About, Entry, Event, Landing, PaperName, ReleaseName, ThrowHow, ThrowNumber, ThrowSettings};
 pub use feed::{Feed, Opening};
 pub use note::Noted;
 pub use observe::Observer;
@@ -281,14 +281,16 @@ impl Journal {
         }
     }
 
-    /// A throw of `program` with `params` left the hand: writes the kept
-    /// state, a plane file that `paper-cli` flies again, and the `thrown`
-    /// event. The number it returns is what [`Journal::landed`] takes.
+    /// A throw of `program` with `params` left the hand, of `paper` and in
+    /// the shape `release`: writes the kept state, a plane file that
+    /// `paper-cli` flies again, and the `thrown` event. The number it
+    /// returns is what [`Journal::landed`] takes.
     pub fn thrown(
         &self,
         how: ThrowHow,
         params: &paper_flight::ThrowParams,
         paper: PaperName,
+        release: Option<ReleaseName>,
         program: &FoldProgram,
     ) -> ThrowNumber {
         let Some(mut state) = self.state() else { return ThrowNumber::new(0) };
@@ -299,7 +301,7 @@ impl Journal {
         let header = kept::throw_header(&number, &settings, paper, &file);
         let text = kept::program_text(program, &kept::moment(state.t, state.frame), &header);
         state.sink.write(Record::File { path: file.clone(), text });
-        state.write_event(Event::Thrown { throw: number.copy(), how, settings, paper, file });
+        state.write_event(Event::Thrown { throw: number.copy(), how, settings, paper, release, file });
         number
     }
 

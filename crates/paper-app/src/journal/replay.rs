@@ -218,13 +218,13 @@ pub struct Divergence {
 ///
 /// A log of an older format (see [`super::event::FORMAT`]) lacks what
 /// later formats added: the notice of the first frame, the rows of the step
-/// list, the keys of a frame that types text; and it wrote `saved_as` for
-/// an opened file and named a control behind an open dialog as pressed.
-/// Against such a log the check compares only what both formats write
-/// alike: what the core did.
+/// list, the keys of a frame that types text, the shape a throw left the
+/// hand in; and it wrote `saved_as` for an opened file and named a control
+/// behind an open dialog as pressed. Against such a log the check compares
+/// only what both formats write alike: what the core did.
 fn compared(entry: &Entry, format: u32) -> Option<(u64, serde_json::Value)> {
     const NEWER: [&str; 6] = ["notice", "saved_as", "pressed", "key", "typed", "trouble"];
-    const ADDED: [&str; 4] = ["row", "rows", "after_row", "part"];
+    const ADDED: [&str; 5] = ["row", "rows", "after_row", "part", "release"];
     if !entry.event().replayed() {
         return None;
     }

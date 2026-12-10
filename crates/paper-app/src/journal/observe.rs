@@ -15,7 +15,8 @@ use egui::Event as EguiEvent;
 use paper_fold::{FoldProgram, Shape, Step};
 
 use super::event::{
-    Event, Landing, PlaneRef, Row, Screen, ShelfAction, ThrowHow, ThrowModeName, ThrowNumber, ThrowSettings,
+    Event, Landing, PlaneRef, ReleaseName, Row, Screen, ShelfAction, ThrowHow, ThrowModeName, ThrowNumber,
+    ThrowSettings,
 };
 use super::{Journal, Noted};
 use crate::core::{Core, FrameInput};
@@ -245,8 +246,8 @@ impl Observer {
         // and lands in the same frame of the journal.
         if let Some(now) = now {
             for (params, flight) in now.series_throws.iter().skip(self.series_written) {
-                let paper = flight.paper().into();
-                let throw = journal.thrown(ThrowHow::Series, params, paper, app.plane.program());
+                let (paper, release) = (flight.paper().into(), flight.release.map(ReleaseName::from));
+                let throw = journal.thrown(ThrowHow::Series, params, paper, release, app.plane.program());
                 journal.landed(throw, Landing::from(flight));
             }
             self.series_written = now.series_throws.len();
@@ -263,7 +264,8 @@ impl Observer {
                 };
                 let params = now.and_then(|told| told.thrown).unwrap_or_else(|| app.throw.settings().params());
                 let paper = now.and_then(|told| told.paper).unwrap_or(app.throw.paper).into();
-                let thrown = journal.thrown(how, &params, paper, app.plane.program());
+                let release = now.and_then(|told| told.release).map(ReleaseName::from);
+                let thrown = journal.thrown(how, &params, paper, release, app.plane.program());
                 self.throw = Some(thrown);
             }
             Some("landed") => {
