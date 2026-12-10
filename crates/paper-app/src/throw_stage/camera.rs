@@ -1,158 +1,230 @@
-//! The camera that follows a flight (D18 "Flying").
+//! The cameras of the throw screen (D18 "Flying").
 //!
-//! It stands behind and above the plane, looks ahead along the path, keeps
-//! the plane and its shadow on the floor in the picture, moves smoothly,
-//! and stays inside the hall. The player can turn the view instead; then
-//! the shell's orbit camera circles the plane until "Follow the plane"
-//! brings this one back.
+//! - [`Follow`] follows a flight the way a person's eyes follow a thrown
+//!   plane: from the thrower's place at first, then alongside, near enough
+//!   to read the plane's attitude, and at the end it comes to rest on the
+//!   landed plane.
+//! - [`FreeLook`] is the player's own view: a drag turns it around what the
+//!   screen shows, the wheel and two fingers zoom and move it. "Follow the
+//!   plane" brings the following camera back.
+//! - [`framed`] is a still view of something, such as the plane in the hand.
+//!
+//! The screen places every camera itself (`CameraRequest::Set`). The
+//! shell's orbit camera keeps the player's turn until the step changes, and
+//! a view turned during one flight would spoil every later picture: the
+//! plane in the hand seen from above, the next flight from in front. Here a
+//! turn lasts as long as what it looks at.
 
-use paper_flight::{Hall, RigidState};
-use paper_geom::DVec3;
+use egui::Vec2;
+use paper_flight::Hall;
+use paper_geom::{Angle, DVec3};
 use paper_render::Camera;
 
-use crate::view;
+use crate::view::{self, Bounds, Framing, Orbit, ViewOffset};
 
-/// Which camera shows a flight.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum CameraMode {
-    /// The camera of this module.
-    #[default]
-    Follow,
-    /// The shell's orbit camera around the plane, as the player turned it.
-    Free,
-}
-
-/// The direction to the light that casts the plane's shadow. A copy of the
-/// renderer's `sun_direction`, which `paper-render` does not export yet: if
-/// the two differ, the shadow may leave the picture on a high flight, and
-/// nothing else changes.
-const SUN: DVec3 = DVec3::new(-0.8, 1.0, -0.6);
-
-/// The camera looks at a point this many seconds of flight ahead of the
-/// plane, at most this many metres, and turns half of the way to it.
-const LOOK_AHEAD: f64 = 0.35;
-const LOOK_AHEAD_MOST: f64 = 2.0;
-/// How far the camera stands from what it shows, at least and at most, in
-/// metres. Farther away the plane would be a dot.
-const NEAREST: f64 = 2.4;
-const FARTHEST: f64 = 11.0;
-/// The plane and its shadow stay inside this share of the picture, from
-/// its middle to its edge.
-const FRAME: f64 = 0.8;
-/// Where the camera looks between the plane and its shadow: nearer the plane.
-const SHADOW_SHARE: f64 = 0.3;
-/// The camera stands this far above the line of flight, as a slope, and
-/// this far to the left of it, opposite the shadow.
-const RISE: f64 = 0.3;
-const ASIDE: f64 = 0.22;
+/// The camera stands this far around the plane from its tail, to the left
+/// of the line of the throw, and this high above it. From there the side of
+/// the plane shows, which tells its pitch, and enough of its top to tell
+/// its roll.
+///
+/// Why to the left: the sun of the hall stands behind the thrower's left
+/// shoulder (`sun_direction` of `paper-render`, which that crate does not
+/// export). A camera on that side sees the lit faces of the plane, and the
+/// shadow falls on the floor beyond the plane, where the camera looks. The
+/// camera therefore need not step back to show the shadow, and the plane
+/// stays large. Above [`RISES_ABOVE`] metres the camera rises by
+/// [`RISE_PER_METRE`] for each metre the plane climbs, up to [`STEEPEST`],
+/// and so keeps the shadow in the picture up to 5 m of height, for throws
+/// along the hall and to its left. A throw far to the right has its shadow
+/// leave the picture at the left edge once the plane is 2 m up.
+const ASIDE: Angle = Angle::from_degrees(55.0);
+const FLIGHT_RISE: Angle = Angle::from_degrees(14.0);
+const RISES_ABOVE: f64 = 1.5;
+const RISE_PER_METRE: Angle = Angle::from_degrees(3.0);
+const STEEPEST: Angle = Angle::from_degrees(28.0);
+/// At rest the camera looks down more steeply, onto the top of the plane.
+const REST_RISE: Angle = Angle::from_degrees(24.0);
+/// How far the camera stands from a plane in flight and from one at rest,
+/// in radii of the plane. At 16 radii a plane 28 cm long spans an eighth of
+/// the picture's height: its attitude can be read.
+const FLIGHT_DISTANCE: f64 = 16.0;
+const REST_DISTANCE: f64 = 11.0;
+/// The same distances in metres, at least and at most: for a scrap of paper
+/// and for a plane of a whole poster.
+const NEAREST: f64 = 1.2;
+const FARTHEST: f64 = 6.0;
+/// A plane in flight shows this far above the middle of the picture, as a
+/// share of the way to its top edge: the floor below it, with its shadow,
+/// has the room.
+const FLIGHT_PLACE: (f64, f64) = (0.0, 0.25);
+/// How fast the eye and the point it looks at close in on where they
+/// belong, per second (the natural frequency of a critically damped
+/// spring). The eye is slow, so the picture does not swing with every
+/// wobble; the look is fast, so the plane stays in the picture.
+const EYE_RATE: f64 = 5.0;
+const LOOK_RATE: f64 = 18.0;
+/// Seconds after the release until the camera has caught up with the plane.
+/// Before, it hangs back: the plane pulls away from the thrower's place,
+/// as it does for a person who watches it go.
+const CATCH_UP: f64 = 1.0;
 /// The camera keeps this far from the floor, the walls and the ceiling.
 const CLEARANCE: f64 = 0.3;
-/// Seconds in which the camera closes most of the gap to where it wants to
-/// look, and to where it wants to stand. The first is short, so the plane
-/// stays in the picture at any speed; the second is long, so the picture
-/// does not swing with every wobble of the plane.
-const LOOK_SETTLES: f64 = 0.09;
-const STAND_SETTLES: f64 = 0.45;
-/// Below this speed over the floor, in m/s, the plane has no course, and
-/// the camera keeps the one it had.
-const NO_COURSE_BELOW: f64 = 0.8;
-/// Steps of the two searches in [`wanted`]: each halves what is left.
-const SEARCH_STEPS: usize = 12;
+/// The subject stays inside this share of the picture, from its middle to
+/// its edge.
+const FRAME: f64 = 0.9;
+
+/// A point that follows a goal like a critically damped spring: it starts
+/// and stops without a jerk, because its velocity never jumps.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Spring {
+    at: DVec3,
+    velocity: DVec3,
+}
+
+impl Spring {
+    fn resting(at: DVec3) -> Spring {
+        Spring { at, velocity: DVec3::ZERO }
+    }
+
+    /// Moves toward `goal` for `dt` seconds. Exact for a goal that stands
+    /// still, so many short frames move it as far as one long one.
+    fn toward(&mut self, goal: DVec3, rate: f64, dt: f64) {
+        let dt = dt.max(0.0);
+        let gap = self.at - goal;
+        let pull = (self.velocity + gap * rate) * dt;
+        let fade = (-rate * dt).exp();
+        self.at = goal + (gap + pull) * fade;
+        self.velocity = (self.velocity - pull * rate) * fade;
+    }
+}
+
+/// Whether the following camera shows a plane in the air or one at rest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scene {
+    Flight,
+    Rest,
+}
+
+/// What the following camera shows in one frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shot {
+    pub scene: Scene,
+    /// The point to show: the centre of mass of the plane, or the middle
+    /// between the resting plane and the spot where it touched the floor.
+    pub subject: DVec3,
+    /// How fast the subject moves on screen, in metres per second of the
+    /// player's time: zero at rest and in a paused replay, slower than the
+    /// flight in slow motion.
+    pub motion: DVec3,
+    /// The line of the throw: its direction over the floor, a unit vector.
+    pub along: DVec3,
+    /// Where in the view the subject shows, from −1 at the left and bottom
+    /// edges to 1 at the right and top: its free part beside a card.
+    pub place: (f64, f64),
+}
+
+impl Shot {
+    /// A plane in flight at `subject` that moves by `motion` on screen.
+    pub fn flight(subject: DVec3, motion: DVec3, along: DVec3) -> Shot {
+        Shot { scene: Scene::Flight, subject, motion, along, place: FLIGHT_PLACE }
+    }
+
+    /// Something that lies still at `subject`.
+    pub fn rest(subject: DVec3, along: DVec3, place: (f64, f64)) -> Shot {
+        Shot { scene: Scene::Rest, subject, motion: DVec3::ZERO, along, place }
+    }
+}
+
+/// What the camera needs to know of the hall, the view and the plane.
+#[derive(Debug, Clone, Copy)]
+pub struct Stage<'a> {
+    pub hall: &'a Hall,
+    /// The width of the view over its height.
+    pub aspect: f64,
+    /// The radius of a sphere around the plane.
+    pub radius: f64,
+}
 
 /// The following camera at one moment.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Follow {
+    eye: Spring,
     /// What the camera looks at.
-    target: DVec3,
-    /// From the target to the eye.
-    arm: DVec3,
-    /// The direction over the floor in which the plane last moved. A unit vector.
-    course: DVec3,
+    look: Spring,
+    /// Seconds since the camera took up this flight.
+    age: f64,
 }
 
 impl Follow {
-    /// A camera that starts as `camera`, the picture now on screen, so that
-    /// it moves from there to the plane without a cut.
+    /// A camera that starts as `camera`, the picture now on screen, and at
+    /// rest, so that it moves from there to the plane without a cut.
     pub fn from(camera: &Camera) -> Follow {
-        Follow { target: camera.target, arm: camera.eye - camera.target, course: DVec3::X }
+        Follow { eye: Spring::resting(camera.eye), look: Spring::resting(camera.target), age: 0.0 }
     }
 
-    /// Moves toward the place for a plane at `state`, for `dt` seconds.
-    /// `aspect` is the width of the view over its height.
-    pub fn follow(&mut self, state: &RigidState, hall: &Hall, aspect: f64, dt: f64) {
-        let level = state.velocity.with_y(0.0);
-        if level.length() >= NO_COURSE_BELOW {
-            self.course = level.normalize();
+    /// Moves toward its place for `shot`, for `dt` seconds.
+    pub fn follow(&mut self, shot: &Shot, stage: &Stage<'_>, dt: f64) {
+        self.age += dt.max(0.0);
+        let caught_up = (self.age / CATCH_UP).clamp(0.0, 1.0);
+        let (eye, look) = wanted(shot, stage, caught_up * caught_up * (3.0 - 2.0 * caught_up));
+        self.eye.toward(eye, EYE_RATE, dt);
+        self.look.toward(look, LOOK_RATE, dt);
+    }
+
+    /// Jumps to its place for `shot`, as after a cut, and moves on with the
+    /// subject from there.
+    pub fn cut_to(&mut self, shot: &Shot, stage: &Stage<'_>) {
+        let (eye, look) = wanted(shot, stage, 1.0);
+        // The places hold the lead that makes up for the springs' lag; a
+        // spring that already moves with the subject is that far behind.
+        let behind = |rate: f64| shot.motion * (2.0 / rate);
+        self.eye = Spring { at: eye - behind(EYE_RATE), velocity: shot.motion };
+        self.look = Spring { at: look - behind(LOOK_RATE), velocity: shot.motion };
+        self.age = CATCH_UP;
+    }
+
+    /// The camera for the picture: inside the hall, and with `subject` in it.
+    pub fn camera(&self, subject: DVec3, stage: &Stage<'_>) -> Camera {
+        let eye = upright(inside(self.eye.at, stage.hall), self.look.at);
+        // Where a wall holds the eye back, or while the eye is still on its
+        // way, the look may miss the subject. Then it turns toward it, as
+        // far as shows it; at the subject itself it always does.
+        let aimed = self.look.at;
+        let toward = |share: f64| aimed.lerp(subject, share);
+        let target = match seen(eye, aimed, subject, stage.aspect) {
+            true => aimed,
+            false => toward(first(0.0, 1.0, |share| seen(eye, toward(share), subject, stage.aspect))),
+        };
+        Camera { eye: upright(eye, target), target, fov_y: view::FIELD_OF_VIEW }
+    }
+}
+
+/// Where the eye and the look of a camera for `shot` belong. `caught_up`
+/// runs from 0 to 1 after a release: how much of the eye's lag behind a
+/// moving subject is made up for.
+fn wanted(shot: &Shot, stage: &Stage<'_>, caught_up: f64) -> (DVec3, DVec3) {
+    let (rise, radii) = match shot.scene {
+        Scene::Flight => {
+            let climbed = (shot.subject.y - RISES_ABOVE).max(0.0);
+            let rise = FLIGHT_RISE.radians() + RISE_PER_METRE.radians() * climbed;
+            (Angle::from_radians(rise.min(STEEPEST.radians())), FLIGHT_DISTANCE)
         }
-        let (target, arm) = wanted(state, self.course, aspect);
-        self.target += (target - self.target) * closing(dt, LOOK_SETTLES);
-        self.arm += (arm - self.arm) * closing(dt, STAND_SETTLES);
-        let eye = upright(inside(self.target + self.arm, hall), self.target, self.course);
-        // On its way to that place, and where a wall holds it back, the
-        // camera may stand too near to show the plane. Then it looks nearer
-        // to the plane, as much as shows it: at the plane itself it always
-        // does.
-        let (plane, aimed) = (state.position, self.target);
-        let toward_plane = |share: f64| aimed.lerp(plane, share);
-        if !seen(eye, aimed, plane, aspect) {
-            self.target = toward_plane(first(0.0, 1.0, |share| seen(eye, toward_plane(share), plane, aspect)));
-        }
-        self.arm = upright(eye, self.target, self.course) - self.target;
-    }
-
-    /// Jumps to the place for a plane at `state`, as after a cut.
-    pub fn cut_to(&mut self, state: &RigidState, hall: &Hall, aspect: f64) {
-        self.follow(state, hall, aspect, f64::INFINITY);
-    }
-
-    pub fn camera(&self) -> Camera {
-        Camera { eye: self.target + self.arm, target: self.target, fov_y: view::FIELD_OF_VIEW }
-    }
-}
-
-/// The share of a gap that closes in `dt` seconds when most of it closes in
-/// `settles` seconds. The same whether the time passes in one frame or many.
-fn closing(dt: f64, settles: f64) -> f64 {
-    1.0 - (-dt.max(0.0) / settles).exp()
-}
-
-/// Where the plane's shadow falls on the floor.
-fn shadow(position: DVec3) -> DVec3 {
-    position - SUN * (position.y.max(0.0) / SUN.y)
-}
-
-/// Where a camera for a plane at `state` on `course` looks, and where it
-/// stands relative to that point: behind the plane, as near as shows the
-/// plane and its shadow.
-fn wanted(state: &RigidState, course: DVec3, aspect: f64) -> (DVec3, DVec3) {
-    let plane = state.position;
-    let ahead = (state.velocity * LOOK_AHEAD).clamp_length_max(LOOK_AHEAD_MOST) / 2.0;
-    let to_shadow = shadow(plane) - plane;
-    let left = DVec3::Y.cross(course);
-    let back = (-course + DVec3::Y * RISE + left * ASIDE).normalize();
-    // The picture from `distance` that holds the plane and `share` of the
-    // way to its shadow: where it looks, where it stands, and whether it
-    // holds both.
-    let framing = |share: f64, distance: f64| {
-        let far = plane + to_shadow * share;
-        let centre = plane.lerp(far, SHADOW_SHARE) + ahead;
-        let eye = centre + back * distance;
-        (centre, eye, seen(eye, centre, plane, aspect) && seen(eye, centre, far, aspect))
+        Scene::Rest => (REST_RISE, REST_DISTANCE),
     };
-    // High up the shadow lies far from the plane. Then the picture holds
-    // the plane and as much of the way to the shadow as it can from its
-    // greatest distance.
-    let share = match framing(1.0, FARTHEST).2 {
-        true => 1.0,
-        false => 1.0 - first(0.0, 1.0, |less| framing(1.0 - less, FARTHEST).2),
-    };
-    // The nearest distance that holds both. Stepping back only ever shows more.
-    let distance = match framing(share, NEAREST).2 {
-        true => NEAREST,
-        false => first(NEAREST, FARTHEST, |distance| framing(share, distance).2),
-    };
-    let (centre, eye, _) = framing(share, distance);
-    (centre, eye - centre)
+    let distance = (radii * stage.radius).clamp(NEAREST, FARTHEST);
+    let left = DVec3::Y.cross(shot.along);
+    // From the subject to the eye, a unit vector.
+    let stand = (left * ASIDE.sin() - shot.along * ASIDE.cos()) * rise.cos() + DVec3::Y * rise.sin();
+    let right = DVec3::Y.cross(stand).normalize();
+    let up = stand.cross(right);
+    // Looking beside the subject moves it in the picture: by the half
+    // width and the half height of the picture at its distance.
+    let half = (view::FIELD_OF_VIEW.radians() / 2.0).tan() * distance;
+    let look = shot.subject - right * (shot.place.0 * half * stage.aspect) - up * (shot.place.1 * half);
+    let eye = look + stand * distance;
+    // A spring that follows a goal moving at a steady speed stays behind it
+    // by twice that speed over its rate. The goal leads by as much.
+    (eye + shot.motion * (2.0 / EYE_RATE * caught_up), look + shot.motion * (2.0 / LOOK_RATE))
 }
 
 /// Whether a camera at `eye` that looks at `target` has `point` inside the
@@ -166,7 +238,7 @@ fn seen(eye: DVec3, target: DVec3, point: DVec3, aspect: f64) -> bool {
 /// stays true once it is; `high` if it never does.
 fn first(low: f64, high: f64, holds: impl Fn(f64) -> bool) -> f64 {
     let (mut low, mut high) = (low, high);
-    for _ in 0..SEARCH_STEPS {
+    for _ in 0..12 {
         let middle = (low + high) / 2.0;
         if holds(middle) {
             high = middle;
@@ -177,10 +249,10 @@ fn first(low: f64, high: f64, holds: impl Fn(f64) -> bool) -> f64 {
     high
 }
 
-/// `eye`, moved back along `course` if it stands straight above or below
-/// `target`: seen from there a camera has no "up".
-fn upright(eye: DVec3, target: DVec3, course: DVec3) -> DVec3 {
-    if (eye - target).with_y(0.0).length() < 0.05 { eye - course * 0.1 } else { eye }
+/// `eye`, moved back if it stands straight above or below `target`: seen
+/// from there a camera has no "up".
+fn upright(eye: DVec3, target: DVec3) -> DVec3 {
+    if (eye - target).with_y(0.0).length() < 0.05 { eye - DVec3::X * 0.1 } else { eye }
 }
 
 /// `eye` moved inside the hall, clear of its sides.
@@ -190,52 +262,161 @@ fn inside(eye: DVec3, hall: &Hall) -> DVec3 {
     eye.clamp(low, high.max(low))
 }
 
+/// A still view of `subject` from the direction `yaw` and `pitch`, with
+/// `room` around it: what the shell's orbit camera shows of the same orbit
+/// before the player turns it.
+pub fn framed(subject: Bounds, yaw: Angle, pitch: Angle, room: f64, aspect: f64) -> Camera {
+    ViewOffset::default().camera(&Orbit { subject, yaw, pitch, room }.framing(aspect))
+}
+
+/// What the player does to the view in one frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Steering {
+    /// The pointer or one finger moved by this much while pressed on the
+    /// view, in points.
+    pub drag: Vec2,
+    /// The wheel, in points: up moves closer.
+    pub scroll: f32,
+    /// A zoom gesture of a touchpad: above 1 moves closer.
+    pub zoom: f32,
+    /// Two fingers: how far apart they moved, as a factor, and how far
+    /// their middle moved, in points.
+    pub pinch: Option<(f32, Vec2)>,
+}
+
+impl Steering {
+    pub const NONE: Steering = Steering { drag: Vec2::ZERO, scroll: 0.0, zoom: 1.0, pinch: None };
+
+    /// Whether the player did anything to the view.
+    pub fn any(&self) -> bool {
+        *self != Steering::NONE
+    }
+}
+
+/// The player's own view of a subject that may move: the view they took
+/// over, and what they changed since. The arithmetic of turning, zooming
+/// and moving is the shell's (`ViewOffset`), so a drag turns this view by
+/// the same angle as any other.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FreeLook {
+    /// From the subject to the point the view looked at when the player
+    /// took over.
+    aside: DVec3,
+    distance: f64,
+    yaw: Angle,
+    pitch: Angle,
+    changed: ViewOffset,
+}
+
+impl FreeLook {
+    /// The view of `camera`, the picture now on screen, around `subject`:
+    /// the player goes on from what they see.
+    pub fn from(camera: &Camera, subject: DVec3) -> FreeLook {
+        let arm = camera.eye - camera.target;
+        let distance = arm.length().max(f64::EPSILON);
+        FreeLook {
+            aside: camera.target - subject,
+            distance,
+            // As `OrbitCamera::eye` places the eye.
+            yaw: Angle::from_radians(arm.z.atan2(-arm.x)),
+            pitch: Angle::from_radians((arm.y / distance).clamp(-1.0, 1.0).asin()),
+            changed: ViewOffset::default(),
+        }
+    }
+
+    fn framing(&self, subject: DVec3) -> Framing {
+        Framing { target: subject + self.aside, distance: self.distance, yaw: self.yaw, pitch: self.pitch }
+    }
+
+    /// Applies what the player did in a view `view_height` points high.
+    pub fn steer(&mut self, steering: &Steering, subject: DVec3, view_height: f64) {
+        let framing = self.framing(subject);
+        match steering.pinch {
+            Some((apart, moved)) => {
+                self.changed.zoom(1.0 / f64::from(apart));
+                self.changed.pan(&framing, [f64::from(moved.x), f64::from(moved.y)], view_height);
+            }
+            None => {
+                self.changed.turn(&framing, [f64::from(steering.drag.x), f64::from(steering.drag.y)]);
+                self.changed.scroll(f64::from(steering.scroll));
+                self.changed.zoom(1.0 / f64::from(steering.zoom));
+            }
+        }
+    }
+
+    pub fn camera(&self, subject: DVec3) -> Camera {
+        self.changed.camera(&self.framing(subject))
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use paper_geom::DQuat;
     use paper_render::ViewRect;
 
     use super::*;
 
-    fn state(position: DVec3, velocity: DVec3) -> RigidState {
-        RigidState { position, velocity, orientation: DQuat::IDENTITY, angular_velocity: DVec3::ZERO }
+    /// The radius of a dart.
+    const RADIUS: f64 = 0.16;
+
+    fn stage(hall: &Hall, aspect: f64) -> Stage<'_> {
+        Stage { hall, aspect, radius: RADIUS }
     }
 
-    fn settled(state: &RigidState, aspect: f64) -> Follow {
-        let mut follow = Follow::from(&Camera {
-            eye: DVec3::new(-1.0, 2.0, 0.5),
-            target: DVec3::new(0.0, 1.8, 0.0),
-            fov_y: view::FIELD_OF_VIEW,
-        });
-        follow.cut_to(state, &Hall::default(), aspect);
-        follow
+    fn hand() -> Camera {
+        Camera { eye: DVec3::new(-1.1, 2.0, -0.3), target: DVec3::new(0.0, 1.8, 0.0), fov_y: view::FIELD_OF_VIEW }
+    }
+
+    fn settled(shot: &Shot, hall: &Hall, aspect: f64) -> Camera {
+        let mut follow = Follow::from(&hand());
+        follow.cut_to(shot, &stage(hall, aspect));
+        follow.camera(shot.subject, &stage(hall, aspect))
+    }
+
+    fn ndc(camera: &Camera, point: DVec3, aspect: f64) -> DVec3 {
+        camera.to_ndc_in(point, ViewRect::FULL, aspect).expect("in front of the camera")
     }
 
     fn in_picture(camera: &Camera, point: DVec3, aspect: f64) -> bool {
         camera.to_ndc_in(point, ViewRect::FULL, aspect).is_some_and(|ndc| ndc.x.abs() < 0.95 && ndc.y.abs() < 0.95)
     }
 
-    /// On a desktop and on a phone held upright, along the hall and across
-    /// it: the plane and its shadow are in the picture, up to the height at
-    /// which the two lie too far apart for it.
+    /// How large a plane of [`RADIUS`] at `plane` shows: its length as a
+    /// share of the picture's height.
+    fn size_in_picture(camera: &Camera, plane: DVec3) -> f64 {
+        let half_height = camera.eye.distance(plane) * (view::FIELD_OF_VIEW.radians() / 2.0).tan();
+        RADIUS / half_height
+    }
+
+    /// The shadow of a point, as the sun of the hall casts it.
+    fn shadow(position: DVec3) -> DVec3 {
+        position - DVec3::new(-0.8, 1.0, -0.6) * position.y
+    }
+
+    /// On a desktop, on a phone held upright and on one held sideways, for
+    /// throws along the hall and aside: the plane shows large and above the
+    /// middle, the camera looks from its lit side, and the shadow is in the
+    /// picture up to 5 m of height, unless the throw goes far to the right.
     #[test]
-    fn the_plane_and_its_shadow_are_in_the_picture() {
-        let velocities = [DVec3::new(9.0, 0.0, 0.0), DVec3::new(4.0, -1.0, 3.0), DVec3::new(-3.0, 2.0, -4.0)];
-        for (aspect, heights) in [(16.0 / 9.0, &[0.05, 1.8, 2.5][..]), (390.0 / 600.0, &[0.05, 1.8])] {
-            for &height in heights {
-                for velocity in velocities {
-                    let plane = state(DVec3::new(30.0, height, 2.0), velocity);
-                    let camera = settled(&plane, aspect).camera();
-                    assert!(in_picture(&camera, plane.position, aspect), "plane at {height} m, aspect {aspect}");
-                    assert!(in_picture(&camera, shadow(plane.position), aspect), "shadow at {height} m, {aspect}");
-                    assert!(camera.eye.y > height.min(1.0), "the camera looks from above: {}", camera.eye);
+    fn a_plane_in_flight_shows_large_with_its_shadow_from_its_lit_side() {
+        let hall = Hall::default();
+        for aspect in [736.0 / 650.0, 390.0 / 600.0, 500.0 / 250.0] {
+            for degrees in [0.0_f64, 30.0, -30.0] {
+                let along = DVec3::new(degrees.to_radians().cos(), 0.0, degrees.to_radians().sin());
+                for height in [0.3, 1.8, 3.0, 5.0] {
+                    let plane = DVec3::new(20.0, height, 1.0);
+                    let camera = settled(&Shot::flight(plane, along * 7.0, along), &hall, aspect);
+                    let at = ndc(&camera, plane, aspect);
+                    assert!(at.x.abs() < 0.05 && (at.y - FLIGHT_PLACE.1).abs() < 0.05, "{at} at {height} m, {aspect}");
+                    assert!(size_in_picture(&camera, plane) > 0.15, "the plane is large: {aspect}, {height} m");
+                    let shadow_shows = in_picture(&camera, shadow(plane), aspect);
+                    assert!(
+                        shadow_shows || (degrees > 0.0 && height > 1.0),
+                        "shadow at {height} m, {aspect}, {degrees}°"
+                    );
+                    let from = (camera.eye - plane).normalize();
+                    assert!(from.dot(DVec3::new(-0.8, 1.0, -0.6).normalize()) > 0.5, "from the sun's side: {from}");
+                    assert!(from.dot(-along) > 0.3 && from.dot(DVec3::Y.cross(along)) > 0.5, "behind, to the left");
                 }
-            }
-            // Under the roof the shadow is out of reach; the plane is not.
-            for velocity in velocities {
-                let plane = state(DVec3::new(30.0, 14.0, 2.0), velocity);
-                let camera = settled(&plane, aspect).camera();
-                assert!(in_picture(&camera, plane.position, aspect), "a high plane moving {velocity}, {aspect}");
             }
         }
     }
@@ -255,86 +436,144 @@ mod tests {
         ];
         for place in places {
             for velocity in [DVec3::X * 9.0, DVec3::NEG_X * 5.0, DVec3::Z * 6.0, DVec3::NEG_Z * 6.0, DVec3::Y * 8.0] {
-                let plane = state(place, velocity);
-                let camera = settled(&plane, 1.5).camera();
-                let eye = camera.eye;
-                assert!(eye.y >= CLEARANCE - 1e-9 && eye.y <= hall.height - CLEARANCE + 1e-9, "{place}: {eye}");
-                assert!(eye.z.abs() <= hall.width / 2.0 - CLEARANCE + 1e-9, "{place}: {eye}");
-                assert!(eye.x >= -hall.throw_line + CLEARANCE - 1e-9, "{place}: {eye}");
-                assert!(eye.x <= hall.length - hall.throw_line - CLEARANCE + 1e-9, "{place}: {eye}");
-                assert!(in_picture(&camera, place, 1.5), "the plane at {place} moving {velocity} is seen from {eye}");
+                for shot in [Shot::flight(place, velocity, DVec3::X), Shot::rest(place, DVec3::X, (-0.4, 0.3))] {
+                    let camera = settled(&shot, &hall, 1.5);
+                    let eye = camera.eye;
+                    assert!(eye.y >= CLEARANCE - 1e-9 && eye.y <= hall.height - CLEARANCE + 1e-9, "{place}: {eye}");
+                    assert!(eye.z.abs() <= hall.width / 2.0 - CLEARANCE + 1e-9, "{place}: {eye}");
+                    assert!(eye.x >= -hall.throw_line + CLEARANCE - 1e-9, "{place}: {eye}");
+                    assert!(eye.x <= hall.length - hall.throw_line - CLEARANCE + 1e-9, "{place}: {eye}");
+                    assert!(in_picture(&camera, place, 1.5), "the plane at {place} is seen from {eye}");
+                }
             }
         }
     }
 
+    /// A release at any strength: the camera starts from the picture of the
+    /// hand without a jump, the plane pulls away and stays in the picture,
+    /// and after the catch-up it shows large from alongside.
     #[test]
-    fn the_camera_follows_smoothly_and_keeps_up_with_a_fast_plane() {
-        let hall = Hall::default();
-        let speed = 27.0;
-        let at = |time: f64| state(DVec3::new(speed * time, 3.0, 0.0), DVec3::X * speed);
-        let mut follow = settled(&at(0.0), 1.5);
-        let mut last = follow.camera();
-        let dt = 1.0 / 60.0;
-        for frame in 1..=120 {
-            follow.follow(&at(f64::from(frame) * dt), &hall, 1.5, dt);
-            let camera = follow.camera();
-            let moved = camera.eye.distance(last.eye);
-            assert!(moved < 2.0 * speed * dt, "frame {frame}: the camera jumped {moved} m");
-            assert!(in_picture(&camera, at(f64::from(frame) * dt).position, 1.5), "frame {frame}");
-            last = camera;
-        }
-        let behind = at(2.0).position.x - last.eye.x;
-        assert!(behind > 1.0 && behind < FARTHEST + 4.0, "the camera stays behind the plane: {behind} m");
-        assert!(last.target.x > at(2.0).position.x - 4.0, "and looks at where the plane is: {}", last.target);
-    }
-
-    /// From the camera over the thrower's shoulder to its place behind the
-    /// plane: the plane is in the picture in every frame of the way.
-    #[test]
-    fn the_plane_stays_in_the_picture_while_the_camera_leaves_the_hand() {
+    fn the_camera_leaves_the_hand_without_a_jerk_and_catches_up() {
         let hall = Hall::default();
         let release = DVec3::new(0.0, 1.8, 0.0);
-        let velocity = DVec3::new(8.0, 4.0, 1.0);
-        let at = |time: f64| state(release + velocity * time - DVec3::Y * (4.9 * time * time), velocity);
-        for aspect in [1.5, 0.6] {
-            let mut follow = Follow::from(&Camera {
-                eye: release + DVec3::new(-0.9, 0.2, 0.25),
-                target: release,
-                fov_y: view::FIELD_OF_VIEW,
-            });
-            let dt = 1.0 / 60.0;
-            for frame in 1..=70 {
-                let plane = at(f64::from(frame) * dt);
-                follow.follow(&plane, &hall, aspect, dt);
-                assert!(in_picture(&follow.camera(), plane.position, aspect), "frame {frame}, aspect {aspect}");
+        let dt = 1.0 / 60.0;
+        for speed in [5.0, 9.0, 27.0] {
+            for aspect in [1.5, 0.6] {
+                let velocity = DVec3::new(speed * 0.98, speed * 0.17, 0.0);
+                let at = |time: f64| release + velocity * time;
+                let stage = stage(&hall, aspect);
+                let mut follow = Follow::from(&hand());
+                let (mut last, mut step) = (hand().eye, 0.0_f64);
+                for frame in 1..=150 {
+                    let plane = at(f64::from(frame) * dt);
+                    follow.follow(&Shot::flight(plane, velocity, DVec3::X), &stage, dt);
+                    let camera = follow.camera(plane, &stage);
+                    let moved = camera.eye.distance(last);
+                    // No frame moves the eye much faster than the one before.
+                    assert!(moved < step + speed * dt * 0.2 + 1e-3, "{speed} m/s, frame {frame}: {step} then {moved}");
+                    (last, step) = (camera.eye, moved);
+                    assert!(in_picture(&camera, plane, aspect), "{speed} m/s, {aspect}: frame {frame}");
+                    if frame == 12 {
+                        assert!(camera.eye.x < 0.5 * plane.x, "at first the plane pulls away: {}", camera.eye);
+                    }
+                }
+                let plane = at(2.5);
+                let camera = follow.camera(plane, &stage);
+                assert!(size_in_picture(&camera, plane) > 0.14, "{speed} m/s: caught up, the plane shows large");
+                assert!((camera.eye - plane).normalize().dot(DVec3::NEG_Z) > 0.5, "from alongside: {}", camera.eye);
             }
         }
+    }
+
+    /// The plane stops dead where it lands. The camera does not: it runs
+    /// on, slows down and comes to rest on the plane, at its place beside
+    /// the result card.
+    #[test]
+    fn the_camera_comes_to_rest_on_the_landed_plane_without_a_jerk() {
+        let hall = Hall::default();
+        let stage = stage(&hall, 1.2);
+        let velocity = DVec3::new(6.0, -2.0, 0.0);
+        let touch = DVec3::new(9.0, 0.03, 0.4);
+        let mut follow = Follow::from(&hand());
+        follow.cut_to(&Shot::flight(touch, velocity, DVec3::X), &stage);
+        let dt = 1.0 / 60.0;
+        let place = (-0.4, 0.35);
+        let rest = Shot::rest(touch, DVec3::X, place);
+        let (mut last, mut step) = (follow.camera(touch, &stage).eye, velocity.length() * dt);
+        for frame in 1..=180 {
+            follow.follow(&rest, &stage, dt);
+            let camera = follow.camera(touch, &stage);
+            let moved = camera.eye.distance(last);
+            assert!(moved < step + 0.02, "frame {frame}: the eye moved {step} m, then {moved} m");
+            assert!(in_picture(&camera, touch, 1.2), "frame {frame}");
+            (last, step) = (camera.eye, moved);
+        }
+        assert!(step < 1e-4, "after three seconds the camera stands still: {step}");
+        let camera = follow.camera(touch, &stage);
+        let at = ndc(&camera, touch, 1.2);
+        assert!((at.x - place.0).abs() < 0.03 && (at.y - place.1).abs() < 0.03, "beside the card: {at}");
+        assert!(size_in_picture(&camera, touch) > 0.2, "and large");
+        assert!(camera.eye.y > touch.y + 0.4, "seen from above: {}", camera.eye);
     }
 
     #[test]
     fn many_short_frames_move_the_camera_as_far_as_one_long_one() {
         let hall = Hall::default();
-        // A step the camera can follow with the plane in its picture all
-        // the way: only then is its way the same.
-        let plane = state(DVec3::new(20.0, 2.0, 1.0), DVec3::new(6.0, -1.0, 0.5));
-        let start = settled(&state(DVec3::new(19.4, 2.1, 0.95), DVec3::new(6.0, -0.5, 0.5)), 1.5);
+        let stage = stage(&hall, 1.5);
+        let rest = Shot::rest(DVec3::new(20.0, 0.0, 1.0), DVec3::X, (0.0, 0.0));
+        let mut start = Follow::from(&hand());
+        start.cut_to(&Shot::flight(DVec3::new(19.0, 0.5, 1.0), DVec3::new(6.0, -1.0, 0.5), DVec3::X), &stage);
         let (mut once, mut often) = (start, start);
-        once.follow(&plane, &hall, 1.5, 0.1);
+        once.follow(&rest, &stage, 0.1);
         for _ in 0..10 {
-            often.follow(&plane, &hall, 1.5, 0.01);
+            often.follow(&rest, &stage, 0.01);
         }
-        assert!(once.camera().eye.distance(often.camera().eye) < 1e-9);
-        assert!(once.camera().target.distance(often.camera().target) < 1e-9);
+        assert!(once.eye.at.distance(often.eye.at) < 1e-9 && once.look.at.distance(often.look.at) < 1e-9);
+        let before = once;
+        once.follow(&rest, &stage, 0.0);
+        assert_eq!(once, before, "no time, no move");
+    }
+
+    /// The view the player takes over is the picture on screen, to the
+    /// last digit; a drag turns it, and it goes with a subject that moves.
+    #[test]
+    fn free_look_starts_from_the_picture_on_screen_and_turns_around_the_subject() {
+        let hall = Hall::default();
+        let plane = DVec3::new(12.0, 2.0, -1.0);
+        let on_screen = settled(&Shot::flight(plane, DVec3::X * 6.0, DVec3::X), &hall, 1.4);
+        let mut look = FreeLook::from(&on_screen, plane);
+        let taken = look.camera(plane);
+        assert!(taken.eye.distance(on_screen.eye) < 1e-9 && taken.target.distance(on_screen.target) < 1e-9);
+
+        look.steer(&Steering { drag: Vec2::new(60.0, 0.0), ..Steering::NONE }, plane, 600.0);
+        let turned = look.camera(plane);
+        assert!(turned.eye.distance(taken.eye) > 0.5, "a drag turns the view");
+        assert!(turned.target.distance(taken.target) < 1e-9, "around what it looks at");
+        assert!((turned.eye.distance(turned.target) - taken.eye.distance(taken.target)).abs() < 1e-9);
+
+        look.steer(&Steering { scroll: 100.0, ..Steering::NONE }, plane, 600.0);
+        assert!(look.camera(plane).eye.distance(plane) < turned.eye.distance(plane), "the wheel moves closer");
+        look.steer(&Steering { pinch: Some((0.5, Vec2::new(0.0, 30.0))), ..Steering::NONE }, plane, 600.0);
+        let pinched = look.camera(plane);
+        assert!(pinched.eye.distance(pinched.target) > 1.5 * turned.eye.distance(turned.target) * 0.8);
+        assert!(pinched.target.distance(turned.target) > 0.01, "two fingers move the view");
+
+        let later = plane + DVec3::new(3.0, -1.0, 0.5);
+        let moved = look.camera(later);
+        assert!((moved.eye - pinched.eye).distance(later - plane) < 1e-9, "the view goes with the plane");
+        assert!(!Steering::NONE.any() && Steering { scroll: 1.0, ..Steering::NONE }.any());
     }
 
     #[test]
-    fn a_plane_that_stops_or_climbs_straight_up_keeps_the_camera_where_it_was() {
-        let hall = Hall::default();
-        let mut follow = settled(&state(DVec3::new(10.0, 2.0, 0.0), DVec3::X * 6.0), 1.5);
-        let before = follow.camera();
-        follow.follow(&state(DVec3::new(10.0, 2.0, 0.0), DVec3::Y * 0.2), &hall, 1.5, 1.0);
-        let after = follow.camera();
-        assert!((after.eye - after.target).normalize().dot((before.eye - before.target).normalize()) > 0.99);
-        assert!(after.eye.is_finite() && after.target.is_finite());
+    fn a_still_view_is_the_orbit_camera_s_before_any_turn() {
+        let subject = Bounds { centre: DVec3::new(0.0, 1.8, 0.0), radius: RADIUS };
+        let camera = framed(subject, Angle::from_degrees(-14.0), Angle::from_degrees(9.0), 2.6, 1.3);
+        assert_eq!(camera.target, subject.centre);
+        assert!(
+            camera.eye.x < -0.5 && camera.eye.z < 0.0 && camera.eye.y > 1.8,
+            "over the left shoulder: {}",
+            camera.eye
+        );
+        assert!(in_picture(&camera, subject.centre, 1.3));
     }
 }

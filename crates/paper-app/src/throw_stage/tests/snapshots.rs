@@ -3,9 +3,8 @@
 //!
 //! Rewrite the references with `PAPERPLANE_UPDATE_SNAPSHOTS=1`.
 
-use super::{Player, glide};
+use super::Player;
 use crate::golden;
-use crate::throw_stage::classify::FlightClass;
 use crate::throw_stage::settings::ThrowMode;
 use crate::throw_stage::{
     Landed, Phase, Replay, SERIES_LINE_POINTS, SERIES_THROWS, SeriesDone, SeriesThrow, ThrowOrigin,
@@ -22,7 +21,8 @@ fn charged(mut player: Player, by: fn(&mut Player, egui::Pos2)) -> Player {
 }
 
 fn landed(mut player: Player) -> Player {
-    player.show_landed(glide(3.0), FlightClass::CleanGlide);
+    let flown = player.glide(3.0);
+    player.show_landed(flown);
     player
 }
 
@@ -82,10 +82,10 @@ fn the_flight_panel_on_a_phone() {
 #[test]
 fn the_replay_on_a_desktop() {
     let mut player = Player::desktop();
-    let landed =
-        Landed { flown: glide(3.0), class: FlightClass::CleanGlide, origin: ThrowOrigin::Exact, shown_for: 1.0 };
+    let flown = player.glide(3.0);
     let session = player.session();
-    session.phase = Phase::Replay(Replay { landed, time: 1.4, playing: false, slow: true });
+    let landed = Landed::new(flown, ThrowOrigin::Exact, &session.airframe);
+    session.phase = Phase::Replay(Replay { landed, time: 1.4, playing: false, slow: true, ended_for: 0.0 });
     session.cut = true;
     player.app.advance(2.5);
     golden::check(FOLDER, "replay-desktop", &mut player.app);
@@ -96,15 +96,15 @@ fn twenty_throws_on_a_desktop() {
     let mut player = Player::desktop();
     let throws: Vec<SeriesThrow> = (0..SERIES_THROWS)
         .map(|index| {
-            let flown = glide(2.0 + 0.07 * index as f64);
-            let class = if index % 4 == 0 { FlightClass::NoseDive } else { FlightClass::CleanGlide };
-            SeriesThrow { path: flown.path(SERIES_LINE_POINTS), end: flown.end, class }
+            let flown = player.glide(2.0 + 0.07 * index as f64);
+            SeriesThrow { path: flown.path(SERIES_LINE_POINTS), ending: flown.ending(), report: flown.report().clone() }
         })
         .collect();
     for throw in &throws {
         player.state().log.add(throw.path.clone());
     }
-    player.session().phase = Phase::SeriesDone(SeriesDone { throws });
+    let base = player.state().settings();
+    player.session().phase = Phase::SeriesDone(SeriesDone { base, throws });
     player.app.advance(2.5);
     golden::check(FOLDER, "series-desktop", &mut player.app);
 }

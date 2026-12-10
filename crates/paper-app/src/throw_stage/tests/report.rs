@@ -1,0 +1,328 @@
+//! The screen says what the flight report says: class, tip, events and
+//! numbers, the speeds the plane takes, and its balance.
+
+use egui::Pos2;
+use paper_flight::structure::{Half, Member};
+use paper_flight::{Ending, FlightClass, FlightEvent, FlightReport, Landing, Obstacle, Sideways, SpeedRange, Tip};
+use paper_geom::Angle;
+
+use super::{FRAME, Player, glide_states};
+use crate::throw_stage::flight::Flown;
+use crate::throw_stage::settings::{Charge, Strength, ThrowMode, range};
+use crate::throw_stage::{Aiming, Hand, Phase, text};
+use crate::ui::widgets::Unit;
+
+/// The replay on screen.
+fn replay(player: &Player) -> &crate::throw_stage::Replay {
+    match player.phase() {
+        Phase::Replay(replay) => replay,
+        other => panic!("a replay shows, not {other:?}"),
+    }
+}
+
+/// A flight made by hand with `change` made to its report.
+fn reported(player: &mut Player, change: impl FnOnce(&mut FlightReport)) -> Flown {
+    let flown = player.glide(3.0);
+    let mut report = flown.report().clone();
+    change(&mut report);
+    flown.reported(report)
+}
+
+/// Every class with a tip that could come with it.
+fn reports() -> Vec<(FlightClass, Option<Tip>)> {
+    let member = Member::Half(Half::Right);
+    vec![
+        (FlightClass::Glide, None),
+        (FlightClass::Dive, Some(Tip::ThrowFaster { above: 4.6 })),
+        (FlightClass::StallAndRecovery, Some(Tip::ThrowSlower { below: Some(10.2) })),
+        (FlightClass::StallAndDrop, Some(Tip::MoveWeightForward)),
+        (FlightClass::RepeatedStalls { stalls: 3 }, Some(Tip::ThrowFlatter)),
+        (FlightClass::Loop { loops: 2 }, Some(Tip::ThrowSlower { below: Some(13.1) })),
+        (FlightClass::Tumble { turns: 4 }, Some(Tip::MoveWeightForward)),
+        (FlightClass::RolledOver { direction: Sideways::Left }, Some(Tip::ThrowStraighter)),
+        (
+            FlightClass::TurnedAway { direction: Sideways::Right, turn: Angle::from_degrees(120.0) },
+            Some(Tip::AddFinAtTail),
+        ),
+        (
+            FlightClass::TurnedAway { direction: Sideways::Left, turn: Angle::from_degrees(500.0) },
+            Some(Tip::EvenOutTheSides),
+        ),
+        (FlightClass::HitWall, Some(Tip::ThrowSlower { below: None })),
+        (FlightClass::HitCeiling, Some(Tip::ThrowFlatter)),
+        (FlightClass::FoldedUp { member }, Some(Tip::BendTrailingEdgeUp)),
+    ]
+}
+
+/// The card has one sentence for what happened and one for what to try,
+/// and both are the report's: no class is decided on the screen.
+#[test]
+fn the_card_words_the_class_and_the_tip_of_the_report() {
+    for (mut player, small) in [(Player::desktop(), false), (Player::phone_sideways(), true)] {
+        for (class, tip) in reports() {
+            let flown = reported(&mut player, |report| {
+                report.class = class;
+                report.tip = tip;
+            });
+            player.show_landed(flown);
+            let sentence = text::sentence(&class);
+            assert!(player.app.shows_text(&sentence), "small {small}: the card says \"{sentence}\"");
+            let others =
+                reports().into_iter().map(|(other, _)| text::sentence(&other)).filter(|told| *told != sentence);
+            for other in others {
+                assert!(!player.tells(&other), "small {small}: and not \"{other}\" for {class:?}");
+            }
+            match tip {
+                Some(tip) => assert!(player.app.shows_text(&text::tip(&tip)), "small {small}: {}", text::tip(&tip)),
+                None => {
+                    let any =
+                        reports().into_iter().filter_map(|(_, tip)| tip).any(|tip| player.tells(&text::tip(&tip)));
+                    assert!(!any, "a flight without a tip shows none");
+                }
+            }
+        }
+    }
+}
+
+/// What a real flight shows is the report on that flight.
+#[test]
+fn a_flown_throw_shows_the_report_of_its_own_flight() {
+    for strength in Strength::ALL {
+        let mut player = Player::desktop();
+        player.state().speed = strength.speed();
+        player.throw_exact();
+        player.land();
+        let landed = player.landed();
+        let report = landed.flown.report().clone();
+        let trajectory = landed.flown.trajectory().clone();
+        let again = FlightReport::new(&trajectory, &player.handling(), &paper_flight::AeroParams::default())
+            .expect("the flight has its release");
+        assert_eq!(again, report, "{strength:?}: the report is the flight model's on this flight");
+        assert!(player.tells(&text::sentence(&report.class)), "{strength:?}: {:?} is on the card", report.class);
+        if let Some(tip) = &report.tip {
+            assert!(player.app.shows_text(&text::tip(tip)), "{strength:?}: so is the tip {tip:?}");
+        }
+        for (index, event) in report.events.iter().enumerate() {
+            let row = format!("flight-event-{}", index + 1);
+            assert!(player.app.is_visible(&row), "{strength:?}: {event:?} is listed");
+            assert!(player.tells(&text::event_at(event)), "{strength:?}: {}", text::event_at(event));
+        }
+        assert!(!player.app.is_visible(&format!("flight-event-{}", report.events.len() + 1)));
+    }
+}
+
+/// The card says what was thrown and what was measured, and every number
+/// on it is one of the report's.
+#[test]
+fn the_card_states_the_throw_and_the_numbers_of_the_report() {
+    let mut player = Player::desktop();
+    let aim = player.in_view(0.8, 0.6);
+    player.press(aim);
+    player.app.advance(0.7);
+    player.release(aim);
+    let thrown = player.flying().flight.thrown();
+    player.land();
+    let landed = player.landed();
+    let numbers = landed.flown.report().numbers;
+    assert_eq!(landed.flown.thrown, thrown);
+    assert!(player.tells(&text::thrown(&thrown)), "the card says what the arm threw: {}", text::thrown(&thrown));
+    assert!(player.app.shows_text(&Unit::Seconds.format(numbers.time_aloft)), "the time aloft");
+    let distance = Unit::Metres.format(numbers.distance);
+    let shown = player.app.texts().iter().filter(|shown| shown.text == distance).count();
+    assert_eq!(shown, 2, "the card and the flight panel show the same distance, {distance}");
+    // A throw aside flies further than it comes down the hall.
+    assert!(numbers.flown > numbers.distance + 0.1, "{numbers:?}");
+    let measured = text::measured(&numbers).expect("the two differ");
+    assert!(player.tells(&measured), "the card says how the distance is measured: {measured}");
+}
+
+/// The live value, the replay and the card measure a flight the same way.
+/// The flight here ends 1.2 m behind the line by its landing, while its
+/// last kept state is ahead of it.
+#[test]
+fn the_panel_the_replay_and_the_card_show_one_distance() {
+    let mut player = Player::desktop();
+    let point = paper_geom::DVec3::new(-1.2, 0.0, 0.3);
+    let landing = Landing { time: 1.5, point, distance: point.x, obstacle: Obstacle::Floor };
+    let flown = Flown::from_states(glide_states(1.5), Some(Ending::Landed(landing)), &player.handling());
+    assert!(flown.last().position.x > 0.0, "the centre of mass is elsewhere than the contact");
+    player.show_landed(flown);
+    let distance = Unit::Metres.format(-1.2);
+    let count = |player: &Player| player.app.texts().iter().filter(|shown| shown.text == distance).count();
+    assert_eq!(count(&player), 2, "on the card and in the flight panel");
+    player.app.click("replay").expect("the card offers it");
+    let end = player.app.control("replay-time").expect("the bar has its slider").rect.right_center();
+    player.app.drag(end - egui::vec2(60.0, 0.0), end + egui::vec2(40.0, 0.0));
+    assert!(replay(&player).at_the_end());
+    assert_eq!(count(&player), 1, "the replay ends at the distance of the card");
+}
+
+#[test]
+fn the_charge_gauge_marks_the_speeds_the_plane_takes() {
+    let mut player = Player::desktop();
+    let SpeedRange { slowest, fastest, loops_above } =
+        player.handling().throw_speeds().expect("the dart has speeds it glides at");
+    assert!(
+        Strength::Toss.speed() < slowest && fastest < loops_above,
+        "the test needs a plane with a band on the gauge"
+    );
+    let aim = player.in_view(0.7, 0.6);
+    player.press(aim);
+    let (mut below, mut within, mut looping) = (0, 0, 0);
+    for _ in 0..80 {
+        player.app.advance(0.0);
+        let Phase::Aiming(Aiming { hand: Hand::Charging(charging), .. }) = player.phase() else { panic!("charging") };
+        let speed = Charge::after(charging.held).speed();
+        let gauge = player.app.control("charge-gauge").expect("the gauge shows").rect;
+        let band = player.app.control("charge-range").expect("the band of the plane's speeds shows").rect;
+        let loops = player.app.control("charge-loops").expect("the mark of the loop shows").rect;
+        let fill = player.app.control("charge-fill").expect("the fill shows").rect;
+        assert!(gauge.contains_rect(band) && gauge.contains_rect(loops), "both are on the card");
+        assert!(loops.center().y < band.top(), "faster is higher");
+        // The top of the fill is the speed of the throw: it is in the band
+        // exactly while the plane takes that speed.
+        let level = fill.top() + 0.5;
+        let in_band = (band.top() - 0.5..=band.bottom() + 0.5).contains(&level);
+        if speed < slowest - 0.1 {
+            below += 1;
+            assert!(level > band.bottom(), "{speed} m/s is below the band");
+        } else if (slowest + 0.1..fastest - 0.1).contains(&speed) {
+            within += 1;
+            assert!(in_band, "{speed} m/s is in the band: {level} in {band:?}");
+        } else if speed > loops_above + 0.1 {
+            looping += 1;
+            assert!(level < loops.center().y, "{speed} m/s is above the mark of the loop");
+        } else if speed > fastest + 0.1 && speed < loops_above - 0.1 {
+            assert!(!in_band && level > loops.center().y, "{speed} m/s is between the band and the mark");
+        }
+    }
+    assert!(below > 0 && within > 0 && looping > 0, "the charge passed all three: {below}, {within}, {looping}");
+    assert!(player.app.shows_text(text::GLIDES) && player.app.shows_text(text::LOOPS), "both have their name");
+    for strength in Strength::ALL {
+        assert!(player.app.shows_text(text::strength(strength)), "the three marks stay");
+    }
+}
+
+/// Under the speed slider the same speeds show where the slider's handle
+/// stands for them: a click on the slider at the band's end sets that speed.
+#[test]
+fn the_speed_slider_marks_the_speeds_the_plane_takes_and_one_line_explains_them() {
+    for mut player in [Player::desktop(), Player::phone()] {
+        if !player.app.is_visible("throw-exact") {
+            player.app.core_mut().set_sheet_open(true);
+            player.app.advance(0.5);
+        }
+        player.state().mode = ThrowMode::Exact;
+        player.app.advance(FRAME);
+        let handling = player.handling();
+        let speeds = handling.throw_speeds().expect("the dart has speeds it glides at");
+        let slider = player.app.control("throw-speed").expect("the speed has its slider").rect;
+        let band = player.app.control("speed-range").expect("the band shows under it").rect;
+        let loops = player.app.control("speed-loops").expect("the mark of the loop shows").rect;
+        assert!(band.top() >= slider.bottom() - 1.0 && band.top() < slider.bottom() + 12.0, "right under the slider");
+        assert!(slider.x_range().contains(band.left()) && slider.x_range().contains(loops.right()));
+        for (x, speed) in
+            [(band.left(), speeds.slowest), (band.right(), speeds.fastest), (loops.center().x, speeds.loops_above)]
+        {
+            player.app.mouse_move(Pos2::new(x, slider.center().y));
+            player.press(Pos2::new(x, slider.center().y));
+            player.release(Pos2::new(x, slider.center().y));
+            let set = player.state().speed;
+            let step = (range::SPEED.end() - range::SPEED.start()) / f64::from(slider.width());
+            assert!((set - speed).abs() < 2.0 * step + 0.05, "a click at the mark of {speed} m/s sets {set} m/s");
+        }
+        let line = text::speeds(&handling);
+        assert!(line.contains(&format!("{:.1}", speeds.slowest)) && line.contains(&format!("{:.1}", speeds.fastest)));
+        assert!(player.app.shows_text(&line), "one line says what the marks mean: {line}");
+    }
+}
+
+#[test]
+fn the_throw_panel_draws_the_balance_of_the_plane() {
+    // With the exact fields above it, the drawing needs a higher window.
+    for (mode, height) in [(ThrowMode::AimAndHold, 800.0), (ThrowMode::Exact, 1000.0)] {
+        let mut player = Player::at(crate::headless::Headless::new(1280.0, height));
+        player.state().mode = mode;
+        player.app.advance(FRAME);
+        let balance = player.handling().balance;
+        let drawing = player.app.control("balance").expect("the drawing is in the throw panel").rect;
+        // A control's rectangle is the part of it that shows.
+        assert!(drawing.height() > 90.0 && drawing.width() > 200.0, "{mode:?}: it shows whole: {drawing:?}");
+        let mass = player.app.control("balance-mass").expect("the centre of mass is marked").rect.center();
+        assert!(drawing.contains(mass));
+        // The nose is on the right, as the plane flies in the flight record.
+        let across = |x: f64| (x - balance.tail) / balance.length();
+        let neutral = balance.neutral_point.expect("the dart has lift");
+        let lift = player.app.control("balance-lift").expect("the neutral point is marked").rect.center();
+        assert_eq!(lift.x > mass.x, across(neutral) > across(balance.center_of_mass), "on the side the values say");
+        let apart = f64::from(lift.x - mass.x) / f64::from(drawing.width());
+        let wanted = across(neutral) - across(balance.center_of_mass);
+        assert!(
+            apart.signum() == wanted.signum() && apart.abs() <= wanted.abs() + 0.01,
+            "to scale: {apart} for {wanted}"
+        );
+        assert!(player.app.shows_text(text::verdict(balance.verdict())), "the verdict is in words");
+        assert!(player.app.shows_text(text::CENTRE_OF_MASS) && player.app.shows_text(text::LIFT_AT_SMALL_ANGLES));
+        let trim = balance.trim.expect("the dart balances");
+        assert!(player.app.shows_text(text::TRIM_ANGLE), "the trim angle is a readout");
+        assert!(player.app.shows_text(&Unit::Degrees.format(trim.angle_of_attack.degrees())));
+        let glide = trim.glide.expect("the dart glides");
+        assert!(player.app.shows_text(&text::glide(glide.speed, glide.descent)), "and the glide");
+        // The lift in the glide lies behind the centre of mass of a plane
+        // that balances (the limits of validity of `Balance`).
+        let in_glide = player.app.control("balance-glide-lift").expect("the lift in the glide is marked").rect.center();
+        assert!(in_glide.x < mass.x, "behind the centre of mass: {in_glide:?}, {mass:?}");
+    }
+}
+
+/// What happened in the flight stands on the flight record, in a list, and
+/// on the replay's time slider; a press on either shows that moment.
+#[test]
+fn the_events_of_a_flight_mark_the_record_and_the_time_slider() {
+    let events = vec![
+        FlightEvent::Stalled { time: 0.9 },
+        FlightEvent::Recovered { time: 1.5 },
+        FlightEvent::Touched { time: 3.0, obstacle: Obstacle::Floor },
+    ];
+    for (mut player, phone) in [(Player::desktop(), false), (Player::phone(), true)] {
+        let flown = reported(&mut player, |report| report.events = events.clone());
+        player.show_landed(flown);
+        if phone {
+            // The flight panel is in the sheet; the replay has the marks.
+            player.app.click("replay").expect("the card offers it");
+        } else {
+            let record = player.app.control("flight-record").expect("the record is drawn").rect;
+            let marks: Vec<Pos2> = (1..=events.len())
+                .map(|number| {
+                    let mark = player.app.control(&format!("record-event-{number}")).expect("every event has its mark");
+                    mark.rect.center()
+                })
+                .collect();
+            assert!(marks.iter().all(|mark| record.contains(*mark)), "the marks are on the record: {marks:?}");
+            assert!(marks.windows(2).all(|pair| pair[0].x < pair[1].x), "in the order of the flight: {marks:?}");
+            for event in &events {
+                assert!(player.tells(&text::event_at(event)), "the list names it: {}", text::event_at(event));
+            }
+            // A press on an event shows its moment in the replay.
+            player.app.click("flight-event-2").expect("the list is in the flight panel");
+            assert!((replay(&player).time - 1.5).abs() < 1e-9 && !replay(&player).playing, "paused at the event");
+            assert!(player.app.shows_text(&text::event_at(&events[1])), "the hint line says what it shows");
+        }
+
+        // The marks on the time slider stand where the slider has their
+        // moments: a click on the slider under a mark shows that moment.
+        let slider = player.app.control("replay-time").expect("the bar has its slider").rect;
+        for (index, event) in events.iter().enumerate() {
+            let mark = player.app.control(&format!("replay-event-{}", index + 1)).expect("every event has its mark");
+            assert!(slider.x_range().contains(mark.rect.center().x), "on the slider");
+            let at = Pos2::new(mark.rect.center().x, slider.center().y);
+            player.press(at);
+            player.release(at);
+            let shown = replay(&player).time;
+            assert!(
+                (shown - event.time()).abs() < 0.03,
+                "phone {phone}: a click at the mark of {event:?} shows {shown} s"
+            );
+        }
+    }
+}

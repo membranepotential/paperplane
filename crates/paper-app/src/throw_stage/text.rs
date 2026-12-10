@@ -1,16 +1,26 @@
 //! Text of the throw screen (D18 "Words").
+//!
+//! What happened in a flight comes from `paper-flight` as typed data (D20):
+//! a class, events and a tip. [`sentence`], [`event`] and [`tip`] put them
+//! into words, each with a `match` that names every case, so a new class,
+//! event or tip does not compile until it has words. Numbers in a sentence
+//! come from that data, never from this file.
 
-use paper_flight::{ModelError, Obstacle, SimulationError};
+use paper_flight::{
+    BalanceVerdict, FlightClass, FlightEvent, FlightNumbers, Handling, ModelError, Obstacle, Sideways, SimulationError,
+    SpeedRange, Tip,
+};
 use paper_geom::Angle;
 
 use super::ThrowTab;
-use super::classify::{Barrier, FlightClass};
 use super::settings::{Strength, ThrowSettings};
 use crate::ui::widgets::Unit;
 
 pub const THROW: &str = "Throw";
 pub const FLIGHT: &str = "Flight";
 pub const FLIGHT_RECORD: &str = "Flight record";
+pub const BALANCE: &str = "Balance";
+pub const EVENTS: &str = "What happened";
 
 // The throw panel.
 pub const EXACT: &str = "Exact values";
@@ -37,8 +47,12 @@ fn side(angle: Angle, negative: &str, positive: &str) -> Option<String> {
         .then(|| format!("{} {}", Unit::Degrees.format(degrees.abs()), if degrees < 0.0 { negative } else { positive }))
 }
 
-// The charge gauge.
+// The charge gauge and the speed slider.
 pub const CANCEL: &str = "Cancel";
+/// Beside the band of the speeds the plane takes.
+pub const GLIDES: &str = "glides";
+/// Beside the mark of the speed above which the plane loops.
+pub const LOOPS: &str = "loops";
 
 pub fn strength(strength: Strength) -> &'static str {
     match strength {
@@ -46,6 +60,50 @@ pub fn strength(strength: Strength) -> &'static str {
         Strength::Firm => "firm throw",
         Strength::Hard => "hard throw",
     }
+}
+
+/// The speeds this plane takes, in one line: what the band and the mark at
+/// the gauge and under the speed slider mean. A plane without such speeds
+/// says why.
+pub fn speeds(handling: &Handling) -> String {
+    match (handling.throw_speeds(), handling.balance.verdict()) {
+        (Some(SpeedRange { slowest, fastest, loops_above }), _) => format!(
+            "Yellow: it glides when thrown at {slowest:.1} to {}. Above {} it loops.",
+            Unit::MetresPerSecond.format(fastest),
+            Unit::MetresPerSecond.format(loops_above),
+        ),
+        (None, BalanceVerdict::NoseHeavy) => "No speed makes it glide: it is nose-heavy and dives.".to_owned(),
+        (None, BalanceVerdict::TailHeavy) => "No speed makes it glide: it is tail-heavy and stalls.".to_owned(),
+        (None, BalanceVerdict::Balanced) => "The flight model gives no speeds for this plane.".to_owned(),
+    }
+}
+
+// The balance drawing.
+pub const NOSE: &str = "nose";
+pub const TAIL: &str = "tail";
+pub const CENTRE_OF_MASS: &str = "centre of mass";
+/// The neutral point near zero angle of attack. Named by what it is there,
+/// and nothing more: at larger angles the lift acts further back (see the
+/// limits of validity at `paper_flight::Balance`).
+pub const LIFT_AT_SMALL_ANGLES: &str = "lift at small angles";
+/// The neutral point at the angle of attack the plane glides at.
+pub const LIFT_IN_THE_GLIDE: &str = "lift in the glide";
+pub const TRIM_ANGLE: &str = "Balances at";
+pub const GLIDE: &str = "Glides at";
+
+/// What the balance means for the flight (D18 "The three drawings").
+pub fn verdict(verdict: BalanceVerdict) -> &'static str {
+    match verdict {
+        BalanceVerdict::NoseHeavy => "Nose-heavy: will dive",
+        BalanceVerdict::Balanced => "Balanced: should glide",
+        BalanceVerdict::TailHeavy => "Tail-heavy: will stall or tumble",
+    }
+}
+
+/// A glide by its speed and its path below the horizon, such as "9.7 m/s,
+/// 35° down".
+pub fn glide(speed: f64, descent: Angle) -> String {
+    format!("{}, {} down", Unit::MetresPerSecond.format(speed), Unit::Degrees.format(descent.degrees()))
 }
 
 // The flight panel.
@@ -72,9 +130,15 @@ pub fn height_axis(metres: f64) -> String {
 }
 
 // The tool row.
-pub const REPLAY: &str = "Replay";
+pub const REPLAY: &str = "Slow-motion replay";
+/// The same button on the short card of a small view.
+pub const REPLAY_SHORT: &str = "Replay";
 pub const SKIP: &str = "Skip to the end";
 pub const FOLLOW: &str = "Follow the plane";
+/// Back from the player's own view of the plane in the hand.
+pub const RESET_VIEW: &str = "Reset the view";
+pub const HIDE_CARD: &str = "Hide";
+pub const SHOW_CARD: &str = "Show the result";
 pub const SLOW_MOTION: &str = "Slow motion";
 pub const CLOSE_REPLAY: &str = "Back to the result";
 
@@ -84,41 +148,103 @@ pub const CHANGE_PLANE: &str = "Change the plane";
 pub const RANGE: &str = "Distance of 20 throws";
 pub const NONE_LANDED: &str = "none landed";
 
+/// Distance and time in one line, for the short card of a small view, such
+/// as "5.3 m in 1.2 s".
+pub fn result_line(distance: f64, seconds: f64) -> String {
+    format!("{} in {}", Unit::Metres.format(distance), Unit::Seconds.format(seconds))
+}
+
 /// A range of distances, such as "18.2 to 23.1 m".
 pub fn range(shortest: f64, longest: f64) -> String {
     format!("{shortest:.1} to {}", Unit::Metres.format(longest))
 }
 
-/// What happened, in one sentence (D18 "What happened").
-pub fn sentence(class: FlightClass) -> &'static str {
-    match class {
-        FlightClass::CleanGlide => "Glided steadily.",
-        FlightClass::StallRecovered => "Stalled, then recovered.",
-        FlightClass::Stalled => "Climbed, stalled and fell.",
-        FlightClass::RepeatedStalls => "Climbed and stalled, again and again.",
-        FlightClass::NoseDive => "Dived into the floor.",
-        FlightClass::Tumble => "Tumbled.",
-        FlightClass::Spiral => "Turned and spiralled down.",
-        FlightClass::Hit(Barrier::Ceiling) => "Hit the ceiling.",
-        FlightClass::Hit(Barrier::Wall) => "Hit a wall.",
-        FlightClass::FoldedUp => "The wings folded in the air.",
+fn to_the(side: Sideways) -> &'static str {
+    match side {
+        Sideways::Left => "to the left",
+        Sideways::Right => "to the right",
     }
 }
 
-/// What to try next.
-pub fn tip(class: FlightClass) -> Option<&'static str> {
-    match class {
-        FlightClass::CleanGlide => None,
-        FlightClass::StallRecovered | FlightClass::Stalled => Some("Throw flatter or slower, or move weight forward."),
-        FlightClass::RepeatedStalls => Some("Move weight forward, or bend the trailing edge down a little."),
-        FlightClass::NoseDive => Some("Bend the trailing edge up a little, or move weight back."),
-        FlightClass::Tumble => Some("The nose needs more weight: fold more layers into the front."),
-        FlightClass::Spiral => Some("Check that both wings have the same angle."),
-        FlightClass::Hit(Barrier::Ceiling) => Some("Throw flatter."),
-        FlightClass::Hit(Barrier::Wall) => Some("Throw straight down the hall."),
-        FlightClass::FoldedUp => Some("Throw slower, or stiffen the wing with a fold."),
+/// "twice", "3 times"; nothing for once.
+fn times(count: u32) -> String {
+    match count {
+        0 | 1 => String::new(),
+        2 => " twice".to_owned(),
+        more => format!(" {more} times"),
     }
 }
+
+/// What happened, in one sentence (D18 "What happened").
+pub fn sentence(class: &FlightClass) -> String {
+    match *class {
+        FlightClass::Glide => "Glided steadily.".to_owned(),
+        FlightClass::Dive => "Dived into the floor.".to_owned(),
+        FlightClass::StallAndRecovery => "Stalled, then recovered.".to_owned(),
+        FlightClass::StallAndDrop => "Stalled and dropped.".to_owned(),
+        FlightClass::RepeatedStalls { stalls } => format!("Stalled{}, again and again.", times(stalls)),
+        FlightClass::Loop { loops } => format!("Looped{}.", times(loops)),
+        FlightClass::Tumble { turns } => format!("Tumbled{}.", times(turns)),
+        FlightClass::RolledOver { direction } => format!("Rolled over {}.", to_the(direction)),
+        // A course that went all the way around is a spiral (D20).
+        FlightClass::TurnedAway { direction, turn } if turn.degrees() >= 360.0 => {
+            format!("Spiralled down {}.", to_the(direction))
+        }
+        FlightClass::TurnedAway { direction, turn: _ } => format!("Turned away {}.", to_the(direction)),
+        FlightClass::HitWall => "Hit the wall.".to_owned(),
+        FlightClass::HitCeiling => "Hit the ceiling.".to_owned(),
+        // Which part gave way has no name a player knows.
+        FlightClass::FoldedUp { member: _ } => "The paper folded up in the air.".to_owned(),
+    }
+}
+
+/// What to try next, in one sentence, with the number where the tip has one.
+pub fn tip(tip: &Tip) -> String {
+    match *tip {
+        Tip::ThrowFaster { above } => format!("Throw it faster, above {}.", Unit::MetresPerSecond.format(above)),
+        Tip::ThrowSlower { below: Some(below) } => {
+            format!("Throw it slower, below {}.", Unit::MetresPerSecond.format(below))
+        }
+        Tip::ThrowSlower { below: None } => "Throw it slower.".to_owned(),
+        Tip::ThrowFlatter => "Throw it flatter.".to_owned(),
+        Tip::MoveWeightForward => "Move weight forward: fold more layers into the nose.".to_owned(),
+        Tip::BendTrailingEdgeUp => "Bend the trailing edge up a little.".to_owned(),
+        Tip::ThrowStraighter => "Throw it straighter.".to_owned(),
+        Tip::AddFinAtTail => "It needs more fin at the tail.".to_owned(),
+        Tip::EvenOutTheSides => "The two sides differ: make them alike.".to_owned(),
+    }
+}
+
+/// What happened at one moment of a flight, for the list under the flight
+/// record and for the hint line of the replay.
+pub fn event(event: &FlightEvent) -> String {
+    // The air force as a multiple of the plane's weight.
+    let load = |load_factor: f64| format!("{load_factor:.0} times its weight");
+    match *event {
+        FlightEvent::Stalled { time: _ } => "Stall begins".to_owned(),
+        FlightEvent::Recovered { time: _ } => "Recovered".to_owned(),
+        FlightEvent::Looped { time: _ } => "Loop complete".to_owned(),
+        FlightEvent::TumbledOver { time: _ } => "Tumbled over".to_owned(),
+        FlightEvent::RolledOver { time: _, direction } => format!("Rolled over {}", to_the(direction)),
+        FlightEvent::TurnedAway { time: _, direction } => format!("Turned away {}", to_the(direction)),
+        FlightEvent::Strained { time: _, member: _, load_factor } => format!("Strained by {}", load(load_factor)),
+        FlightEvent::Touched { time: _, obstacle } => match obstacle {
+            Obstacle::Floor => "Touched the floor".to_owned(),
+            Obstacle::Wall => "Hit the wall".to_owned(),
+            Obstacle::Ceiling => "Hit the ceiling".to_owned(),
+        },
+        FlightEvent::FoldedUp { time: _, member: _, load_factor } => format!("Folded up under {}", load(load_factor)),
+    }
+}
+
+/// An event with its time, such as "0.4 s: Stall begins".
+pub fn event_at(at: &FlightEvent) -> String {
+    format!("{}: {}", Unit::Seconds.format(at.time()), event(at))
+}
+
+/// Shown in place of the events of a flight in which nothing happened but
+/// the flight.
+pub const NO_EVENTS: &str = "No throw yet.";
 
 /// Added to the sentence of a flight that ended behind the thrower.
 pub const BEHIND_THE_LINE: &str = "It came down behind the throw line.";
@@ -128,42 +254,68 @@ pub fn cut_off(seconds: f64) -> String {
     format!("Still in the air after {}. The flight was stopped there.", Unit::Seconds.format(seconds))
 }
 
+/// What the distance of the card measures, for a flight where that is not
+/// plain: one that went aside, so that it flew further over the floor than
+/// it came down the hall. `None` where both are the same at the card's one
+/// decimal.
+pub fn measured(numbers: &FlightNumbers) -> Option<String> {
+    let shown = |metres: f64| (metres * 10.0).round();
+    (shown(numbers.flown) > shown(numbers.distance)).then(|| {
+        format!(
+            "It flew {} over the floor. The distance is measured along the hall.",
+            Unit::Metres.format(numbers.flown)
+        )
+    })
+}
+
 /// What most throws of a series did, such as "14 of 20: glided steadily."
-pub fn most_often(count: usize, of: usize, class: FlightClass) -> String {
-    let sentence = sentence(class);
+pub fn most_often(count: usize, of: usize, sentence: &str) -> String {
     let mut letters = sentence.chars();
     let lower: String = letters.next().into_iter().flat_map(char::to_lowercase).chain(letters).collect();
     format!("{count} of {of}: {lower}")
 }
 
-/// The values that were really thrown, such as "Thrown at 9.3 m/s, 12° up,
-/// 1° left, tilted 5°, banked 2° right."
-pub fn thrown(thrown: &ThrowSettings) -> String {
+/// A throw in words, such as "9.3 m/s, 12° up, 1° left, nose 5° up, banked
+/// 2° right".
+fn described(thrown: &ThrowSettings) -> String {
     let angles = thrown.angles;
-    let mut parts = vec![format!("Thrown at {}", Unit::MetresPerSecond.format(thrown.speed))];
+    let mut parts = vec![Unit::MetresPerSecond.format(thrown.speed)];
     parts.push(side(angles.elevation, "down", "up").unwrap_or_else(|| "level".to_owned()));
     parts.extend(side(angles.heading, "left", "right"));
     parts.extend(side(angles.tilt, "down", "up").map(|tilt| format!("nose {tilt}")));
     parts.extend(side(angles.bank, "left", "right").map(|bank| format!("banked {bank}")));
-    format!("{}.", parts.join(", "))
+    parts.join(", ")
 }
 
-// The hint line.
+/// The values that were really thrown, such as "Thrown at 9.3 m/s, 12° up,
+/// 1° left, nose 5° up, banked 2° right."
+pub fn thrown(thrown: &ThrowSettings) -> String {
+    format!("Thrown at {}.", described(thrown))
+}
+
+/// The throw that the throws of a series repeat with small changes.
+pub fn series_of(base: &ThrowSettings) -> String {
+    format!("Each close to {}.", described(base))
+}
+
+// The hint line. The lines for touch fit a phone 320 points wide.
 pub const HINT_AIM: &str = "Move to aim, press and hold to charge, let go to throw. Space and the arrow keys work too.";
-pub const HINT_AIM_TOUCH: &str = "Put a finger on the hall, drag to aim, lift to throw.";
+pub const HINT_AIM_TOUCH: &str = "Drag on the hall to aim, lift to throw.";
 pub const HINT_EXACT: &str = "Set the throw at the left, then press Throw or Space. Drag the hall to look around.";
-pub const HINT_EXACT_TOUCH: &str = "Set the throw in the Throw tab, then press Throw.";
+pub const HINT_EXACT_TOUCH: &str = "Set the throw, then press Throw.";
 pub const HINT_CHARGING: &str = "Let go to throw. Escape, the right button or the Cancel field calls it off.";
-pub const HINT_CHARGING_TOUCH: &str = "Lift to throw. Drag onto Cancel to call it off.";
+pub const HINT_CHARGING_TOUCH: &str = "Lift to throw, or drag onto Cancel.";
 pub const HINT_FLYING: &str = "Click or press Space to skip to the end. Drag to look around.";
-pub const HINT_FLYING_TOUCH: &str = "Tap to skip to the end. Drag to look around.";
+pub const HINT_FLYING_TOUCH: &str = "Tap to skip. Drag to look around.";
 pub const HINT_SKIPPING: &str = "Skipping to the end.";
-pub const HINT_LANDED_AIM: &str = "Press and hold on the hall to throw again.";
-pub const HINT_LANDED_EXACT: &str = "Press Throw again or Space. Drag the hall to look around.";
-pub const HINT_LANDED_EXACT_TOUCH: &str = "Press Throw again. Drag the hall to look around.";
-pub const HINT_REPLAY: &str = "Drag the slider to any moment of the flight.";
+pub const HINT_LANDED: &str = "Click the hall or press Space for the next throw. Drag to look around.";
+pub const HINT_LANDED_TOUCH: &str = "Tap for the next throw. Drag to look.";
+pub const HINT_REPLAY: &str = "Drag the slider to any moment of the flight. The marks are what happened.";
+pub const HINT_REPLAY_TOUCH: &str = "Drag the slider to any moment.";
 pub const HINT_SERIES: &str = "Throwing 20 times with small changes in speed and angles.";
-pub const HINT_SERIES_DONE: &str = "Every line in the flight record is one of the 20 throws.";
+pub const HINT_SERIES_TOUCH: &str = "20 throws, each a little different.";
+pub const HINT_SERIES_DONE: &str = "Every line is one of the 20 throws. Click the hall for the next throw.";
+pub const HINT_SERIES_DONE_TOUCH: &str = "Tap for the next throw.";
 
 // What stops a throw.
 
@@ -201,29 +353,93 @@ pub fn tab(tab: ThrowTab) -> &'static str {
 #[cfg(test)]
 mod tests {
     use paper_flight::Quantity;
+    use paper_flight::structure::{Half, Member};
 
     use super::*;
     use crate::throw_stage::settings::ReleaseAngles;
 
+    fn classes() -> Vec<FlightClass> {
+        let turn = Angle::from_degrees(80.0);
+        vec![
+            FlightClass::Glide,
+            FlightClass::Dive,
+            FlightClass::StallAndRecovery,
+            FlightClass::StallAndDrop,
+            FlightClass::RepeatedStalls { stalls: 3 },
+            FlightClass::Loop { loops: 1 },
+            FlightClass::Tumble { turns: 2 },
+            FlightClass::RolledOver { direction: Sideways::Left },
+            FlightClass::TurnedAway { direction: Sideways::Right, turn },
+            FlightClass::HitWall,
+            FlightClass::HitCeiling,
+            FlightClass::FoldedUp { member: Member::Half(Half::Left) },
+        ]
+    }
+
     #[test]
-    fn every_class_has_a_sentence_and_all_but_a_clean_glide_a_tip() {
-        let classes = [
-            FlightClass::CleanGlide,
-            FlightClass::StallRecovered,
-            FlightClass::Stalled,
-            FlightClass::RepeatedStalls,
-            FlightClass::NoseDive,
-            FlightClass::Tumble,
-            FlightClass::Spiral,
-            FlightClass::Hit(Barrier::Ceiling),
-            FlightClass::Hit(Barrier::Wall),
-            FlightClass::FoldedUp,
-        ];
-        for class in classes {
-            assert!(sentence(class).ends_with('.'), "{class:?}");
-            assert_eq!(tip(class).is_none(), class == FlightClass::CleanGlide, "{class:?}");
+    fn every_class_has_one_sentence_in_the_plain_style() {
+        let sentences: Vec<String> = classes().iter().map(sentence).collect();
+        for told in &sentences {
+            assert!(told.ends_with('.') && told.matches('.').count() == 1, "one sentence: {told}");
+            assert!(told.starts_with(char::is_uppercase) && !told.contains("  "), "{told}");
         }
-        assert_eq!(most_often(14, 20, FlightClass::CleanGlide), "14 of 20: glided steadily.");
+        let mut distinct = sentences.clone();
+        distinct.sort();
+        distinct.dedup();
+        assert_eq!(distinct.len(), sentences.len(), "no two classes read the same: {sentences:?}");
+        assert_eq!(sentence(&FlightClass::Loop { loops: 1 }), "Looped.");
+        assert_eq!(sentence(&FlightClass::Loop { loops: 2 }), "Looped twice.");
+        assert_eq!(sentence(&FlightClass::Tumble { turns: 3 }), "Tumbled 3 times.");
+        assert_eq!(sentence(&FlightClass::RepeatedStalls { stalls: 4 }), "Stalled 4 times, again and again.");
+        assert_eq!(sentence(&FlightClass::RolledOver { direction: Sideways::Left }), "Rolled over to the left.");
+        let around =
+            |degrees: f64| FlightClass::TurnedAway { direction: Sideways::Right, turn: Angle::from_degrees(degrees) };
+        assert_eq!(sentence(&around(100.0)), "Turned away to the right.");
+        assert_eq!(sentence(&around(400.0)), "Spiralled down to the right.", "a full circle is a spiral");
+        assert_eq!(most_often(14, 20, &sentence(&FlightClass::Glide)), "14 of 20: glided steadily.");
+    }
+
+    #[test]
+    fn every_tip_is_one_sentence_and_carries_its_number() {
+        let tips = [
+            Tip::ThrowFaster { above: 6.63 },
+            Tip::ThrowSlower { below: Some(4.92) },
+            Tip::ThrowSlower { below: None },
+            Tip::ThrowFlatter,
+            Tip::MoveWeightForward,
+            Tip::BendTrailingEdgeUp,
+            Tip::ThrowStraighter,
+            Tip::AddFinAtTail,
+            Tip::EvenOutTheSides,
+        ];
+        for given in &tips {
+            let told = tip(given);
+            assert!(told.ends_with('.') && told.starts_with(char::is_uppercase), "{told}");
+        }
+        assert_eq!(tip(&tips[0]), "Throw it faster, above 6.6 m/s.");
+        assert_eq!(tip(&tips[1]), "Throw it slower, below 4.9 m/s.");
+        assert_eq!(tip(&tips[2]), "Throw it slower.");
+    }
+
+    #[test]
+    fn events_are_named_with_their_time_side_and_load() {
+        let member = Member::Half(Half::Right);
+        assert_eq!(event_at(&FlightEvent::Stalled { time: 0.42 }), "0.4 s: Stall begins");
+        assert_eq!(event(&FlightEvent::Recovered { time: 0.9 }), "Recovered");
+        assert_eq!(
+            event(&FlightEvent::RolledOver { time: 0.3, direction: Sideways::Right }),
+            "Rolled over to the right"
+        );
+        assert_eq!(
+            event(&FlightEvent::Strained { time: 0.0, member, load_factor: 12.4 }),
+            "Strained by 12 times its weight"
+        );
+        assert_eq!(event(&FlightEvent::Touched { time: 1.2, obstacle: Obstacle::Floor }), "Touched the floor");
+        assert_eq!(event(&FlightEvent::Touched { time: 1.2, obstacle: Obstacle::Ceiling }), "Hit the ceiling");
+        assert_eq!(
+            event(&FlightEvent::FoldedUp { time: 0.1, member, load_factor: 14.0 }),
+            "Folded up under 14 times its weight"
+        );
     }
 
     #[test]
@@ -231,15 +447,15 @@ mod tests {
         let degrees = Angle::from_degrees;
         let angles =
             ReleaseAngles { elevation: degrees(12.2), heading: degrees(-1.4), tilt: degrees(5.0), bank: degrees(2.3) };
-        assert_eq!(
-            thrown(&ThrowSettings { speed: 9.31, angles }),
-            "Thrown at 9.3 m/s, 12° up, 1° left, nose 5° up, banked 2° right."
-        );
+        let settings = ThrowSettings { speed: 9.31, angles };
+        assert_eq!(thrown(&settings), "Thrown at 9.3 m/s, 12° up, 1° left, nose 5° up, banked 2° right.");
+        assert_eq!(series_of(&settings), "Each close to 9.3 m/s, 12° up, 1° left, nose 5° up, banked 2° right.");
         let level =
             ReleaseAngles { elevation: degrees(0.2), heading: degrees(0.3), tilt: degrees(0.0), bank: degrees(-0.4) };
         assert_eq!(thrown(&ThrowSettings { speed: 5.0, angles: level }), "Thrown at 5.0 m/s, level.");
         assert_eq!(direction(degrees(0.4)), "straight");
         assert_eq!(direction(degrees(-7.0)), "7° left");
+        assert_eq!(glide(9.74, degrees(35.2)), "9.7 m/s, 35° down");
     }
 
     #[test]

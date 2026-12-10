@@ -5,7 +5,7 @@ use egui::Key;
 use paper_geom::DVec3;
 
 use super::{FRAME, Player};
-use crate::throw_stage::settings::{Charge, GENTLEST, Strength, ThrowMode, release_error};
+use crate::throw_stage::settings::{Charge, GENTLEST, ReleaseAngles, Strength, ThrowMode, release_error};
 use crate::throw_stage::{Aiming, Hand, Phase};
 use crate::ui::widgets::Unit;
 
@@ -29,7 +29,7 @@ fn the_plane_in_the_hand_and_the_arc_follow_the_pointer() {
     let mut player = Player::desktop();
     let high_right = player.in_view(0.85, 0.8);
     player.app.mouse_move(high_right);
-    let aim = player.state().angles;
+    let aim = player.state().aim;
     assert!(aim.elevation.degrees() > 30.0 && aim.heading.degrees() > 15.0, "{aim:?}");
     let (nose, arc_end) = hand_and_arc(&player);
     assert!(nose.y > 0.4 && nose.z > 0.1, "the plane points up and to the right, as it will fly: {nose}");
@@ -39,7 +39,7 @@ fn the_plane_in_the_hand_and_the_arc_follow_the_pointer() {
     let low_left = player.in_view(0.15, 0.1);
     player.app.mouse_move(low_left);
     player.app.advance(FRAME);
-    let aim = player.state().angles;
+    let aim = player.state().aim;
     assert!(aim.elevation.degrees() < 0.0 && aim.heading.degrees() < -15.0, "{aim:?}");
     let (nose, arc_end) = hand_and_arc(&player);
     assert!(nose.y < 0.1 && nose.z < -0.1, "{nose}");
@@ -50,7 +50,7 @@ fn the_plane_in_the_hand_and_the_arc_follow_the_pointer() {
 #[test]
 fn holding_fills_the_gauge_and_letting_go_throws_what_it_showed() {
     let mut player = Player::desktop();
-    let aim = player.in_view(0.5, 0.5);
+    let aim = player.in_view(0.7, 0.6);
     let camera = player.app.camera();
     player.press(aim);
     assert!(player.app.is_visible("charge-gauge") && player.app.is_visible("throw-cancel"));
@@ -95,7 +95,7 @@ fn a_hard_throw_is_released_a_little_off_and_the_card_says_how() {
         let mut player = Player::desktop();
         let aim = player.in_view(0.5, 0.5);
         player.app.mouse_move(aim);
-        let aimed = player.state().angles;
+        let aimed = player.state().aim;
         player.press(aim);
         player.app.advance(1.5);
         player.release(aim);
@@ -108,7 +108,8 @@ fn a_hard_throw_is_released_a_little_off_and_the_card_says_how() {
         .max(off(thrown.angles.heading.degrees(), aimed.heading.degrees()));
     assert!(direction > 0.0 && direction <= release_error::DIRECTION.1, "{direction}° off");
     assert!(thrown.angles.bank.degrees().abs() <= release_error::BANK.1);
-    assert_eq!(thrown.angles.tilt, aimed.tilt, "the tilt is the player's");
+    assert_eq!(thrown.angles.tilt, ReleaseAngles::default().tilt, "the tilt is the flight model's own");
+    assert_eq!(player.state().aim, aimed, "the aim stays the player's");
 
     player.land();
     let card = crate::throw_stage::text::thrown(&thrown);
@@ -168,13 +169,14 @@ fn a_finger_aims_by_dragging_and_throws_by_lifting_with_the_gauge_above_it() {
     player.finger_down(start);
     player.app.advance(0.2);
     let gauge = player.app.control("charge-gauge").expect("the gauge shows").rect;
-    assert!(gauge.bottom() < start.y - 20.0 && gauge.x_range().contains(start.x), "above the finger: {gauge:?}");
-    let before = player.state().angles;
+    // Above the finger, or beside it where the plane in the hand is above.
+    assert!(gauge.center().y <= start.y + 1.0 && !gauge.expand(8.0).contains(start), "not under the hand: {gauge:?}");
+    let before = player.state().aim;
     let camera = player.app.camera();
 
     let to = player.in_view(0.8, 0.7);
     player.finger_to(to);
-    let after = player.state().angles;
+    let after = player.state().aim;
     assert!(after.elevation.degrees() > before.elevation.degrees(), "dragging up aims higher");
     assert!(after.heading.degrees() > before.heading.degrees() + 10.0, "dragging right aims right");
     let gauge = player.app.control("charge-gauge").expect("the gauge shows").rect;
@@ -205,11 +207,11 @@ fn a_touch_the_system_takes_away_and_a_second_finger_throw_nothing() {
 #[test]
 fn space_charges_with_the_last_aim_and_the_arrow_keys_move_it() {
     let mut player = Player::desktop();
-    let before = player.state().angles;
+    let before = player.state().aim;
     for key in [Key::ArrowRight, Key::ArrowRight, Key::ArrowRight, Key::ArrowUp, Key::ArrowUp, Key::ArrowLeft] {
         player.app.key(key);
     }
-    let aimed = player.state().angles;
+    let aimed = player.state().aim;
     assert!((aimed.heading.degrees() - before.heading.degrees() - 2.0).abs() < 1e-9, "{aimed:?}");
     assert!((aimed.elevation.degrees() - before.elevation.degrees() - 2.0).abs() < 1e-9, "{aimed:?}");
 
@@ -277,14 +279,17 @@ fn the_exact_values_throw_exactly_and_hold_the_last_throw() {
     player.app.key(Key::Space);
     assert_eq!(player.flying().flight.thrown(), changed, "the space key throws them too");
 
-    // Back to aim and hold: the plane in the hand takes the pointer's aim.
+    // Back to aim and hold: a click on the hall puts the plane back into
+    // the hand, and a press there charges.
     player.land();
     player.app.click("throw-exact").expect("the switch is there");
     assert_eq!(player.state().mode, ThrowMode::AimAndHold);
-    // A press in the first moment after a landing is still the click that
+    // A click in the first moment after a landing is still the click that
     // skipped the flight.
     player.app.advance(0.5);
+    player.app.click("view").expect("the view is there");
+    assert!(matches!(player.phase(), Phase::Aiming(Aiming { hand: Hand::Open, .. })), "the plane is in the hand");
     player.press(aim);
     player.app.advance(FRAME);
-    assert!(charging(&player), "a press on the hall charges the next throw from the result");
+    assert!(charging(&player), "a press on the hall charges the next throw");
 }
