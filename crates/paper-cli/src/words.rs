@@ -10,7 +10,7 @@ use paper_flight::{
     BalanceVerdict, Ending, FlightClass, FlightEvent, FlightModel, FlightReport, FoldUp, Handling, Landing, Sideways,
     ThrowParams, Tip, Trajectory, YawStability,
 };
-use paper_geom::Angle;
+use paper_geom::{Angle, DVec3};
 
 use crate::flight::Flight;
 
@@ -66,7 +66,7 @@ fn ending(trajectory: &Trajectory) -> String {
             )
         }
         None => {
-            let last = trajectory.samples.last().map_or(paper_geom::DVec3::ZERO, |s| s.position);
+            let last = trajectory.samples.last().map_or(DVec3::ZERO, |s| s.position);
             format!(
                 "no landing within {:.2} s; last position x {:.2}, y {:.2}, z {:+.2} m",
                 trajectory.duration(),
