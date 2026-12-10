@@ -9,6 +9,9 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 ## Now
 
 - A5: Mirrored pair that ends 0.011 mm off symmetric — `crates/paper-fold/src/`, `crates/paper-fold/tests/` — the A4 implementer, resumed in its worktree — when the partner's line snaps onto a corner the first fold just made, `symmetry()` says symmetric but the next mirrored fold is refused (`PacketNotSymmetric`) — next: verify, merge.
+- Review of the fold screen — read-only reviewer — `crates/paper-app/src/fold_stage/` since `7d341c7` (D2, the bench on the renderer's pile heights) — running — next: a fix round.
+- Review of the shell and gallery — read-only reviewer — `crates/paper-app/src/` outside `fold_stage/` and `throw_stage/` since `5c47395` (S4, E3) — running — next: a fix round, with the shell's reactions to GPU errors.
+- H2: Bug hunt by random play — implementer in a worktree — a new test module in `crates/paper-app/` that plays seeded random sequences of player actions through the headless runner and checks invariants after every frame; it reports defects, it does not fix them — running — next: fix rounds per area.
 
 ## Done
 
@@ -30,8 +33,8 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 
 Order set by the owner on 2026-12-09: depth before features. Every merged part gets a review and a fix round before new scope starts.
 
-1. Merge the three fix rounds that run (E4, A4, B6), each verified by commands, flights and pictures.
-2. Reviews still owed for merged work: the fold screen fixes (D2), the shell and gallery (S4, E3 parts outside the throw screen), the renderer fixes (G3), the presets against their sources (P2). Then a fix round each.
+1. Merge what runs (A5, the two app reviews, the bug hunt H2), then a fix round per area from their findings.
+2. Reviews still owed for merged work: the renderer fixes (G3), the presets against their sources (P2), the fix rounds A4, E4, B6. A full Firefox browser run while no agent tests.
 3. Leftovers with a known owner area: the shell's reactions to GPU errors (now it panics), fold screen (changing an earlier step's line, saving, "turned over" in the steps list, the stiffness check in the Shape step), dark wedges beside pressed creases, roll-off of The Stable, The Basic and the Heavy-Nosed Plane.
 4. Bug hunts on the whole program: random play through the headless runner, all presets in all browser profiles, a phone pass.
 5. The owner tries it: `docs/TRY-IT.md`.
