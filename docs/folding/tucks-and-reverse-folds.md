@@ -41,6 +41,8 @@ Each moved half says which staying facets lie above it:
 | Lands against its paper, valley | those above the paper it hangs on in the pile, and not below it |
 | Lands against its paper, mountain | all except those below the paper it hangs on in the pile, and not above it |
 
+The upper half of a reverse fold lies on the lower one, so whatever stays above the upper half must stay above the lower half too. If a staying facet would lie above the upper half and below the lower one, the halves cannot both land against their paper, and the step is refused as `PassesThrough` with that facet. The fuzz test found such a case: a spine along a sliver at the edge of the sheet.
+
 Within each group the staying facets keep their order. Unrelated facets go where the table puts them; their order says nothing physical. A plain fold with this rule gives exactly the order it gives today.
 
 Why this order is one that paper can take: the facets that lie above the paper a flap hangs on form a set that is closed upward (whatever lies on one of them lies above that paper too), and so the rest is closed downward. Splitting the staying facets at such a boundary never puts a facet under one that it lay on. The proof is short and in the doc comment of `motion.rs`; the [check below](#the-rule-against-paper-through-paper) confirms the result anyway.
@@ -183,7 +185,7 @@ A hinge opens the fold of a step. The new steps make creases too, so a hinge may
 
 | Step | Hinge | Limits |
 |---|---|---|
-| Tuck | Opens like a fold: the flap turns about its crease. | A flap under a roof cannot leave its pocket: opening it collides with the roof (`Collides { step, at }`, `at` on the roof), also at 0°. A tuck under no roof opens like a fold. |
+| Tuck | Opens like a fold: the flap turns about its crease. | As for a fold, the engine checks the shape that a hinge gives, not the way to it. A flap opened far enough ends outside its pocket, past the edge of the roof, and is accepted. At 0° the flap is unfolded on the flat packet like a fold, which its roof blocks: `Collides { step, at }`. A tuck under no roof opens like a fold. |
 | Reverse fold | None that can open. | Refused as `Locked { step, by: None }`, at every angle below 180°. |
 
 Why a reverse fold cannot open: at `V` four creases meet, and the rigid folding of a vertex of four creases has one degree of freedom: one fold angle fixes the other three ([Explicit kinematic equations for degree-4 rigid origami vertices, arXiv:2206.12691](https://arxiv.org/abs/2206.12691)). In the flat-foldable case the tangents of the half fold angles are proportional, so while the spine is pressed flat (180°) the other three creases stay at 180° too. The tip of a plane folded in half is held shut by its spine. Opening it would open the spine as well, which bends the keel along its whole length; a hinge per step cannot say that. For the same reason the spine of the body cannot open while the reverse fold is closed: the spine of the tip no longer lies on its line, and the engine already refuses that as `Locked { step, by: Some(reverse fold) }`.
@@ -198,13 +200,13 @@ Why a reverse fold cannot open: at `V` four creases meet, and the rigid folding 
 | A reverse fold of a flap with more than two halves at the line, or with two spines | The engine cannot tell which layers go which way. Such a flap is refused as `NoSpine`; the player can reverse it in parts. |
 | A reverse fold opened partly, or a keel opened with a reverse fold in it | A mechanism of four coupled creases, see above. |
 | Squash fold, open sink, crimp as one step | The squash fold opens a flap into a new shape, which no mirror of facets gives. A crimp is two reverse folds and can be made as two steps. |
-| Lifting the roof of a pocket on the way | The engine checks the start and the end of a move, not the way between them, as for folds. |
+| Lifting the roof of a pocket on the way, or holding a tucked flap in its pocket while it opens | The engine checks the start and the end of a move, not the way between them, as for folds. A hinge that would pull a flap out from under its roof could be refused as `Locked`; no plane of the research needs that yet. |
 
 ## Presets
 
 - **Nakamura lock** and **The Stable** fold their lock "over" the corner flaps in every source ([research](../research/08-planes-and-throws.md#nakamura-lock)). A tuck would put the tip under them, so the presets keep their lock fold, 7.7 mm and 5.5 mm below the meeting point. Folded over at the meeting point, the corner flaps would lie inside the lock's crease and reach across it: a rigid model cannot hold that.
 - No other preset uses a tuck or a reverse fold in its source; the research note lists ten planes that need plain folds only.
-- The planes that the research note left out for want of these moves start with the waterbomb base: the Zip Dart and the Stealth Glider. Sky King needs a squash fold as well. The corpus gains the waterbomb base as a program, see the crate's README.
+- The planes that the research note left out for want of these moves start with the waterbomb base: the Zip Dart and the Stealth Glider. Sky King needs a squash fold as well. The corpus gains the Zip Dart (`crates/paper-fold/tests/corpus/zip_dart.ron`), folded as the source does: the waterbomb base as a fold and two inside reverse folds that are partners, the side edges tucked under the diamond. The mini-wings of its last step are left out.
 
 ## Decisions for the hub
 

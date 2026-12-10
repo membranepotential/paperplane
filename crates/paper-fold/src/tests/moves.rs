@@ -320,3 +320,27 @@ fn new_steps_read_back_from_text_exactly() {
     let read = parse_program(written).unwrap();
     assert!(matches!(read.steps[1], Step::Reverse { way: ReverseWay::Inside, .. }));
 }
+
+#[test]
+fn a_tucked_flap_opens_like_a_fold_but_not_flat_under_its_roof() {
+    let program = |steps: Vec<Step>| FoldProgram {
+        paper: Paper::A4_80,
+        steps,
+        shape: Shape::default(),
+        mirror: MirrorLine::default(),
+    };
+    let tuck = Step::Tuck { line: free(0.0, 0.08, 180.0), direction: Direction::Valley, flaps: FlapChoice::All };
+    let open = |step: usize, degrees: f64| Shape {
+        hinges: vec![HingeAngle { step, angle: Angle::from_degrees(degrees) }],
+        ..Shape::default()
+    };
+    // At 0° the flap is unfolded on the flat packet like a fold, which the
+    // roof blocks. Opened by a hinge, the flap ends above the roof's edge:
+    // the engine checks the shape, not the way to it, as for folds (D45).
+    let pocket = crate::fold(&program(vec![fold(free(0.0, 0.2, 0.0), Direction::Valley), tuck.clone()])).unwrap();
+    let result = shape(&pocket, &open(1, 0.0));
+    assert!(matches!(result, Err(ShapeError::Collides { step: 1, .. })), "{result:?}");
+    assert!(shape(&pocket, &open(1, 90.0)).is_ok());
+    let alone = crate::fold(&program(vec![tuck])).unwrap();
+    assert!(shape(&alone, &open(0, 170.0)).is_ok());
+}
