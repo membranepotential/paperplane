@@ -870,7 +870,7 @@ A GPU can run out of memory, lose its device, or refuse a command, and a window 
 | `RenderError::DeviceLost` | The device is gone. Everything made on it is dead. This error stays. |
 | `RenderError::Rejected` | The GPU refused a command (a validation or internal error). |
 
-`Gpu::open` installs two callbacks on the device: one keeps the first uncaptured error until `Gpu::check` takes it, one records a lost device. `draw` returns at once on a lost device.
+`Gpu::open` installs two callbacks on the device: one keeps the first uncaptured error until `Gpu::check` takes it, one records a lost device. `draw` returns at once on a lost device. `Gpu::on_lost` takes a callback that runs once when the loss is known, so the app can wake its window while it sleeps; `Gpu::lost` returns the loss, so the app skips the frame on a lost device.
 
 ### How the app reacts
 
@@ -882,7 +882,7 @@ flowchart TD
   R -- Drawn --> REST["Rest until something asks for a frame"]
   R -- Occluded --> REST
   R -- "Timeout or Outdated" --> AGAIN["Draw again<br/>at most 3 times in a row"]
-  R -- "Surface lost" --> L1{"Second time in a row"}
+  R -- "Surface lost" --> L1{"Second time since the last drawn frame"}
   L1 -- no --> AGAIN
   L1 -- yes --> RECON["Connect to the GPU anew<br/>give up after 2 tries without a drawn frame"]
   R -- "Device lost" --> RECON
@@ -892,7 +892,7 @@ flowchart TD
   R -- Rejected --> REP["Report once on the console and go on"]
 ```
 
-*Figure 20. The app's reactions. Every path is bounded: no fault makes the app draw without end.*
+*Figure 20. The app's reactions. Every path is bounded: no fault makes the app draw without end, rest while its surface is gone, or reconnect without end. Where the window stands with the GPU is one value, `Link` in the same file (D53).*
 
 ### Device limits and sizes
 
@@ -914,9 +914,9 @@ $$\text{bytes} = w_s\,h_s\,\big(b\,m' + 4\,m\big), \qquad m' = \begin{cases} m +
 
 ### When a frame is drawn
 
-The window does not draw in a loop. It draws when something asks: an input event, a timer a frame asked for, an animation that wants the next frame, a picture that was rendered, a new connection to the GPU, or a retry after a frame the GPU did not draw (`Cause`, `Frames::after_frame` in `paper-app/src/frames.rs`). After the last frame it sleeps. The surface presents with vertical sync (`PresentMode::AutoVsync`). The pictures of the gallery are drawn one per frame after the window's frame, into scene textures (`Renderer::render_to_texture`).
+The window does not draw in a loop. It draws when something asks: an input event, a timer a frame asked for, an animation that wants the next frame, a picture that was rendered, a new connection to the GPU, a lost device, or a retry after a frame the GPU did not draw (`Cause`, `Frames::after_frame` in `paper-app/src/frames.rs`). After the last frame it sleeps. The surface presents with vertical sync (`PresentMode::AutoVsync`). The pictures of the gallery are drawn one per frame after the window's frame, into scene textures (`Renderer::render_to_texture`).
 
-Tests: `sizes_are_fitted_and_gpu_errors_come_back_as_values`, `a_lost_device_is_an_error_and_stays_one`, `targets_are_kept_by_bytes_and_a_window_keeps_one_size`, `a_dropped_scene_texture_is_freed` in `src/fix_test.rs`; the table test `the_reactions_to_each_outcome` in `paper-app/src/graphics/faults.rs`; `paper-app/tests/gpu_faults.rs` on a real GPU; the browser tests in `web-tests/tests/gpu-faults.spec.ts`.
+Tests: `sizes_are_fitted_and_gpu_errors_come_back_as_values`, `a_lost_device_is_an_error_and_stays_one`, `targets_are_kept_by_bytes_and_a_window_keeps_one_size`, `a_dropped_scene_texture_is_freed` in `src/fix_test.rs`; the wake tests in `src/gpu.rs`; the table test `the_reactions_to_each_outcome` and the test of every reachable state in `paper-app/src/graphics/faults.rs`; `paper-app/tests/gpu_faults.rs` on a real GPU; the browser tests in `web-tests/tests/gpu-faults.spec.ts`.
 
 ## Cost
 
