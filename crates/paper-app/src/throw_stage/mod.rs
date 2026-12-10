@@ -1145,7 +1145,7 @@ impl Session {
                     Pace::RealTime => flight::release_pace(flying.flight.time()),
                     Pace::Fast => 1.0,
                 };
-                Some(Shot::flight(state.position, state.velocity * pace, along(&flying.flight.thrown())))
+                Some(Shot::flight(state.position, state.velocity, pace, along(&flying.flight.thrown())))
             }
             Phase::Landed(landed) => Some(landed.shot(place)),
             Phase::Replay(replay) if replay.at_the_end() => Some(replay.landed.shot(place)),
@@ -1157,7 +1157,7 @@ impl Session {
                     (true, true) => SLOW_MOTION,
                     (true, false) => 1.0,
                 };
-                Some(Shot::flight(state.position, state.velocity * pace, along(&flown.thrown)))
+                Some(Shot::flight(state.position, state.velocity, pace, along(&flown.thrown)))
             }
             Phase::Aiming(_) | Phase::Series(_) | Phase::SeriesDone(_) => None,
         }

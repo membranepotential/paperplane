@@ -123,6 +123,13 @@ impl Airframe {
         &self.handling
     }
 
+    /// Lets the plane handle as `handling` says, for tests of what shows
+    /// the handling of planes the gallery does not have.
+    #[cfg(test)]
+    pub fn handles_as(&mut self, handling: Handling) {
+        self.handling = handling;
+    }
+
     /// Whether [`Airframe::stiffen`] has run.
     pub fn is_stiffened(&self) -> bool {
         matches!(self.stiffness, Stiffness::Known(_))

@@ -237,6 +237,35 @@ fn the_speed_slider_marks_the_speeds_the_plane_takes_and_one_line_explains_them(
     }
 }
 
+/// A plane that glides at no speed has no band and no mark. The panel says
+/// so in words, and the balance drawing says why.
+#[test]
+fn a_plane_without_speeds_says_so_in_words() {
+    let mut player = Player::desktop();
+    let dart = player.handling();
+    let tail_heavy = paper_flight::Handling { balance: paper_flight::Balance { trim: None, ..dart.balance }, ..dart };
+    assert_eq!(tail_heavy.throw_speeds(), None);
+    player.session().airframe.handles_as(tail_heavy);
+    player.app.advance(FRAME);
+    let line = text::speeds(&tail_heavy);
+    assert!(player.app.shows_text(&line), "aim and hold: {line}");
+    assert!(player.app.shows_text(text::verdict(paper_flight::BalanceVerdict::TailHeavy)));
+    assert!(player.app.is_visible("balance-mass") && !player.app.is_visible("balance-glide-lift"));
+    let aim = player.in_view(0.7, 0.6);
+    player.press(aim);
+    player.app.advance(0.4);
+    assert!(player.app.is_visible("charge-gauge"), "the gauge is there");
+    assert!(!player.app.is_visible("charge-range") && !player.app.is_visible("charge-loops"), "without the marks");
+    assert!(!player.app.shows_text(text::GLIDES) && !player.app.shows_text(text::LOOPS));
+    player.key_down(egui::Key::Escape);
+    player.key_up(egui::Key::Escape);
+    player.release(aim);
+    player.state().mode = ThrowMode::Exact;
+    player.app.advance(FRAME);
+    assert!(player.app.is_visible("throw-speed") && !player.app.is_visible("speed-range"));
+    assert!(player.app.shows_text(&line), "the exact values: {line}");
+}
+
 #[test]
 fn the_throw_panel_draws_the_balance_of_the_plane() {
     // With the exact fields above it, the drawing needs a higher window.

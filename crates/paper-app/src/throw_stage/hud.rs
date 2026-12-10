@@ -15,8 +15,12 @@ use crate::ui::registry::{self, TestId};
 use crate::ui::theme::{self, Metrics};
 use crate::ui::widgets::Unit;
 
-/// Height of the gauge's rail, in points.
+/// Height of the gauge's rail, in points, and in a view lower than
+/// [`LOW_VIEW`] points, such as a phone on its side: there the long rail
+/// would cover half of the hall.
 const RAIL_HEIGHT: f32 = 120.0;
+const SHORT_RAIL: f32 = 72.0;
+const LOW_VIEW: f32 = 320.0;
 /// Width of the column left of the rail, for "glides" and "loops".
 const SPEEDS_COLUMN: f32 = 40.0;
 /// Width of the card: the speeds of the plane, the rail, the names of the
@@ -41,7 +45,8 @@ const CANCEL_WIDTH: f32 = 96.0;
 /// a phone on its side, it takes the place that covers least and leaves the
 /// middle of the plane free.
 pub fn gauge_rect(at: Pos2, touch: bool, view: Rect, avoid: Option<Rect>) -> Rect {
-    let size = Vec2::new(CARD_WIDTH, RAIL_HEIGHT + theme::TEXT_BODY + 3.0 * theme::SPACE_2);
+    let rail = if view.height() < LOW_VIEW { SHORT_RAIL } else { RAIL_HEIGHT };
+    let size = Vec2::new(CARD_WIDTH, rail + theme::TEXT_BODY + 3.0 * theme::SPACE_2);
     let right = Rect::from_min_size(at + Vec2::new(BESIDE_POINTER, -size.y / 2.0), size);
     let left = Rect::from_min_size(at + Vec2::new(-BESIDE_POINTER - size.x, -size.y / 2.0), size);
     let above = Rect::from_center_size(at - Vec2::new(0.0, ABOVE_FINGER + size.y / 2.0), size);
@@ -124,9 +129,11 @@ pub fn charge_gauge(ui: &Ui, rect: Rect, charge: Charge, speeds: Option<SpeedRan
         theme::live_number(),
         theme::INK,
     );
+    // The card is as high as [`gauge_rect`] made it for its rail.
+    let rail_height = inner.height() - theme::TEXT_BODY - theme::SPACE_2;
     let rail = Rect::from_min_size(
-        Pos2::new(inner.left() + SPEEDS_COLUMN, inner.bottom() - RAIL_HEIGHT),
-        Vec2::new(theme::GAUGE_RAIL, RAIL_HEIGHT),
+        Pos2::new(inner.left() + SPEEDS_COLUMN, inner.bottom() - rail_height),
+        Vec2::new(theme::GAUGE_RAIL, rail_height),
     );
     let small = FontId::proportional(theme::TEXT_SMALL);
     let ink_if = |there: bool| if there { theme::INK } else { theme::PENCIL };
@@ -266,6 +273,18 @@ mod tests {
                 assert!(!touch || !rect.contains(corner), "the finger at {corner:?} is not on it: {rect:?}");
             }
         }
+    }
+
+    /// In the low view of a phone held sideways the gauge is shorter, so
+    /// that the hall and the plane stay in sight beside it.
+    #[test]
+    fn a_low_view_gets_a_shorter_gauge() {
+        let low = Rect::from_min_max(pos2(258.0, 68.0), pos2(586.0, 298.0));
+        let tall = gauge_rect(VIEW.center(), true, VIEW, None);
+        let short = gauge_rect(low.center(), true, low, None);
+        assert!(low.contains_rect(short), "{short:?}");
+        assert!(short.height() < tall.height() - 40.0 && short.height() < 0.5 * low.height(), "{short:?}");
+        assert!(short.height() > SHORT_RAIL, "the rail and the speed above it fit");
     }
 
     /// A pointer just left of the plane in the hand: the gauge would cover

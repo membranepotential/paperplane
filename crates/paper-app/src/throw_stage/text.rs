@@ -13,14 +13,13 @@ use paper_flight::{
 use paper_geom::Angle;
 
 use super::ThrowTab;
-use super::settings::{Strength, ThrowSettings};
+use super::settings::{GENTLEST, Strength, ThrowSettings};
 use crate::ui::widgets::Unit;
 
 pub const THROW: &str = "Throw";
 pub const FLIGHT: &str = "Flight";
 pub const FLIGHT_RECORD: &str = "Flight record";
 pub const BALANCE: &str = "Balance";
-pub const EVENTS: &str = "What happened";
 
 // The throw panel.
 pub const EXACT: &str = "Exact values";
@@ -62,11 +61,17 @@ pub fn strength(strength: Strength) -> &'static str {
     }
 }
 
-/// The speeds this plane takes, in one line: what the band and the mark at
-/// the gauge and under the speed slider mean. A plane without such speeds
-/// says why.
+/// The speeds this plane takes, in one line: what the yellow band and the
+/// mark at the gauge and under the speed slider mean. A plane that only
+/// glides slower than a hand throws has no band there, and the line says
+/// so. A plane without such speeds says why.
 pub fn speeds(handling: &Handling) -> String {
     match (handling.throw_speeds(), handling.balance.verdict()) {
+        (Some(SpeedRange { slowest, fastest, loops_above }), _) if fastest < GENTLEST => format!(
+            "It glides only at {slowest:.1} to {}, slower than a hand throws. Above {} it loops.",
+            Unit::MetresPerSecond.format(fastest),
+            Unit::MetresPerSecond.format(loops_above),
+        ),
         (Some(SpeedRange { slowest, fastest, loops_above }), _) => format!(
             "Yellow: it glides when thrown at {slowest:.1} to {}. Above {} it loops.",
             Unit::MetresPerSecond.format(fastest),
@@ -241,10 +246,6 @@ pub fn event(event: &FlightEvent) -> String {
 pub fn event_at(at: &FlightEvent) -> String {
     format!("{}: {}", Unit::Seconds.format(at.time()), event(at))
 }
-
-/// Shown in place of the events of a flight in which nothing happened but
-/// the flight.
-pub const NO_EVENTS: &str = "No throw yet.";
 
 /// Added to the sentence of a flight that ended behind the thrower.
 pub const BEHIND_THE_LINE: &str = "It came down behind the throw line.";
@@ -456,6 +457,34 @@ mod tests {
         assert_eq!(direction(degrees(0.4)), "straight");
         assert_eq!(direction(degrees(-7.0)), "7° left");
         assert_eq!(glide(9.74, degrees(35.2)), "9.7 m/s, 35° down");
+    }
+
+    /// The line under the gauge names the speeds of the plane's handling
+    /// values, and a plane without a band on the gauge says why in words.
+    #[test]
+    fn the_speeds_of_a_plane_are_one_line_with_its_numbers() {
+        use paper_flight::{AeroParams, Balance, Environment, FlightModel, Glide, Trim};
+        let model = FlightModel::new(&paper_fold::fixtures::dart()).expect("the dart flies");
+        let dart = model.handling(&Environment::default(), &AeroParams::default());
+        let with = |trim: Option<Trim>| Handling { balance: Balance { trim, ..dart.balance }, ..dart };
+        let gliding = |speed: f64, descent: f64| {
+            let glide = Glide { speed, descent: Angle::from_degrees(descent) };
+            with(Some(Trim { angle_of_attack: Angle::from_degrees(4.0), glide: Some(glide), neutral_point: None }))
+        };
+        let glider = gliding(8.0, 15.0);
+        let range = glider.throw_speeds().expect("a plane that glides has speeds it takes");
+        let line = speeds(&glider);
+        for speed in [range.slowest, range.fastest, range.loops_above] {
+            assert!(line.contains(&format!("{speed:.1}")), "{line} names {speed:.1}");
+        }
+        assert!(line.starts_with("Yellow:") && line.matches(". ").count() == 1, "two short sentences: {line}");
+
+        assert_eq!(speeds(&with(None)), "No speed makes it glide: it is tail-heavy and stalls.");
+        assert_eq!(speeds(&gliding(9.0, 60.0)), "No speed makes it glide: it is nose-heavy and dives.");
+        let feather = gliding(1.4, 15.0);
+        let line = speeds(&feather);
+        assert!(feather.throw_speeds().is_some_and(|range| range.fastest < GENTLEST));
+        assert!(line.contains("slower than a hand throws") && !line.contains("Yellow"), "{line}");
     }
 
     #[test]

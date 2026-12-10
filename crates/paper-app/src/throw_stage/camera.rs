@@ -41,7 +41,11 @@ const ASIDE: Angle = Angle::from_degrees(55.0);
 const FLIGHT_RISE: Angle = Angle::from_degrees(14.0);
 const RISES_ABOVE: f64 = 1.5;
 const RISE_PER_METRE: Angle = Angle::from_degrees(3.0);
-const STEEPEST: Angle = Angle::from_degrees(28.0);
+const STEEPEST: Angle = Angle::from_degrees(40.0);
+/// A plane that dives turns its top away from a camera behind it. The
+/// camera rises by this share of the angle the plane's path points down,
+/// and so keeps the lit top of the plane in the picture.
+const RISE_WITH_DIVE: f64 = 0.6;
 /// At rest the camera looks down more steeply, onto the top of the plane.
 const REST_RISE: Angle = Angle::from_degrees(24.0);
 /// How far the camera stands from a plane in flight and from one at rest,
@@ -116,6 +120,10 @@ pub struct Shot {
     /// player's time: zero at rest and in a paused replay, slower than the
     /// flight in slow motion.
     pub motion: DVec3,
+    /// How steeply the subject's path points down: zero at rest and for a
+    /// path that is level or climbs. It does not depend on how fast the
+    /// flight is shown, so a paused replay looks from where the flight did.
+    pub dive: Angle,
     /// The line of the throw: its direction over the floor, a unit vector.
     pub along: DVec3,
     /// Where in the view the subject shows, from −1 at the left and bottom
@@ -124,14 +132,16 @@ pub struct Shot {
 }
 
 impl Shot {
-    /// A plane in flight at `subject` that moves by `motion` on screen.
-    pub fn flight(subject: DVec3, motion: DVec3, along: DVec3) -> Shot {
-        Shot { scene: Scene::Flight, subject, motion, along, place: FLIGHT_PLACE }
+    /// A plane in flight at `subject` that flies at `velocity` and is shown
+    /// at `pace` times real time.
+    pub fn flight(subject: DVec3, velocity: DVec3, pace: f64, along: DVec3) -> Shot {
+        let dive = Angle::from_radians((-velocity.y).atan2(velocity.with_y(0.0).length()).max(0.0));
+        Shot { scene: Scene::Flight, subject, motion: velocity * pace, dive, along, place: FLIGHT_PLACE }
     }
 
     /// Something that lies still at `subject`.
     pub fn rest(subject: DVec3, along: DVec3, place: (f64, f64)) -> Shot {
-        Shot { scene: Scene::Rest, subject, motion: DVec3::ZERO, along, place }
+        Shot { scene: Scene::Rest, subject, motion: DVec3::ZERO, dive: Angle::ZERO, along, place }
     }
 }
 
@@ -206,7 +216,8 @@ fn wanted(shot: &Shot, stage: &Stage<'_>, caught_up: f64) -> (DVec3, DVec3) {
     let (rise, radii) = match shot.scene {
         Scene::Flight => {
             let climbed = (shot.subject.y - RISES_ABOVE).max(0.0);
-            let rise = FLIGHT_RISE.radians() + RISE_PER_METRE.radians() * climbed;
+            let rise =
+                FLIGHT_RISE.radians() + RISE_PER_METRE.radians() * climbed + RISE_WITH_DIVE * shot.dive.radians();
             (Angle::from_radians(rise.min(STEEPEST.radians())), FLIGHT_DISTANCE)
         }
         Scene::Rest => (REST_RISE, REST_DISTANCE),
@@ -404,7 +415,7 @@ mod tests {
                 let along = DVec3::new(degrees.to_radians().cos(), 0.0, degrees.to_radians().sin());
                 for height in [0.3, 1.8, 3.0, 5.0] {
                     let plane = DVec3::new(20.0, height, 1.0);
-                    let camera = settled(&Shot::flight(plane, along * 7.0, along), &hall, aspect);
+                    let camera = settled(&Shot::flight(plane, along * 7.0, 1.0, along), &hall, aspect);
                     let at = ndc(&camera, plane, aspect);
                     assert!(at.x.abs() < 0.05 && (at.y - FLIGHT_PLACE.1).abs() < 0.05, "{at} at {height} m, {aspect}");
                     assert!(size_in_picture(&camera, plane) > 0.15, "the plane is large: {aspect}, {height} m");
@@ -418,6 +429,27 @@ mod tests {
                     assert!(from.dot(-along) > 0.3 && from.dot(DVec3::Y.cross(along)) > 0.5, "behind, to the left");
                 }
             }
+        }
+    }
+
+    /// A plane that dives turns its top away from a camera behind it. The
+    /// camera rises with the dive and still sees the top, which the sun
+    /// lights, in flight and in a replay that stands still.
+    #[test]
+    fn the_camera_sees_the_top_of_a_plane_that_dives() {
+        let hall = Hall::default();
+        let plane = DVec3::new(20.0, 1.2, 1.0);
+        for degrees in [0.0_f64, 15.0, 30.0, 45.0] {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            let velocity = (DVec3::X * cos - DVec3::Y * sin) * 7.0;
+            let top = DVec3::X * sin + DVec3::Y * cos;
+            let camera = settled(&Shot::flight(plane, velocity, 1.0, DVec3::X), &hall, 1.4);
+            let from = (camera.eye - plane).normalize();
+            assert!(from.dot(top) > 0.05, "at {degrees}° down the camera sees the top: {}", from.dot(top));
+            let paused = settled(&Shot::flight(plane, velocity, 0.0, DVec3::X), &hall, 1.4);
+            let from_paused = (paused.eye - plane).normalize();
+            assert!(from.dot(from_paused) > 0.999, "a paused replay looks from the same side");
+            assert!(in_picture(&camera, plane, 1.4) && size_in_picture(&camera, plane) > 0.15);
         }
     }
 
@@ -436,7 +468,7 @@ mod tests {
         ];
         for place in places {
             for velocity in [DVec3::X * 9.0, DVec3::NEG_X * 5.0, DVec3::Z * 6.0, DVec3::NEG_Z * 6.0, DVec3::Y * 8.0] {
-                for shot in [Shot::flight(place, velocity, DVec3::X), Shot::rest(place, DVec3::X, (-0.4, 0.3))] {
+                for shot in [Shot::flight(place, velocity, 1.0, DVec3::X), Shot::rest(place, DVec3::X, (-0.4, 0.3))] {
                     let camera = settled(&shot, &hall, 1.5);
                     let eye = camera.eye;
                     assert!(eye.y >= CLEARANCE - 1e-9 && eye.y <= hall.height - CLEARANCE + 1e-9, "{place}: {eye}");
@@ -466,7 +498,7 @@ mod tests {
                 let (mut last, mut step) = (hand().eye, 0.0_f64);
                 for frame in 1..=150 {
                     let plane = at(f64::from(frame) * dt);
-                    follow.follow(&Shot::flight(plane, velocity, DVec3::X), &stage, dt);
+                    follow.follow(&Shot::flight(plane, velocity, 1.0, DVec3::X), &stage, dt);
                     let camera = follow.camera(plane, &stage);
                     let moved = camera.eye.distance(last);
                     // No frame moves the eye much faster than the one before.
@@ -495,7 +527,7 @@ mod tests {
         let velocity = DVec3::new(6.0, -2.0, 0.0);
         let touch = DVec3::new(9.0, 0.03, 0.4);
         let mut follow = Follow::from(&hand());
-        follow.cut_to(&Shot::flight(touch, velocity, DVec3::X), &stage);
+        follow.cut_to(&Shot::flight(touch, velocity, 1.0, DVec3::X), &stage);
         let dt = 1.0 / 60.0;
         let place = (-0.4, 0.35);
         let rest = Shot::rest(touch, DVec3::X, place);
@@ -522,7 +554,7 @@ mod tests {
         let stage = stage(&hall, 1.5);
         let rest = Shot::rest(DVec3::new(20.0, 0.0, 1.0), DVec3::X, (0.0, 0.0));
         let mut start = Follow::from(&hand());
-        start.cut_to(&Shot::flight(DVec3::new(19.0, 0.5, 1.0), DVec3::new(6.0, -1.0, 0.5), DVec3::X), &stage);
+        start.cut_to(&Shot::flight(DVec3::new(19.0, 0.5, 1.0), DVec3::new(6.0, -1.0, 0.5), 1.0, DVec3::X), &stage);
         let (mut once, mut often) = (start, start);
         once.follow(&rest, &stage, 0.1);
         for _ in 0..10 {
@@ -540,7 +572,7 @@ mod tests {
     fn free_look_starts_from_the_picture_on_screen_and_turns_around_the_subject() {
         let hall = Hall::default();
         let plane = DVec3::new(12.0, 2.0, -1.0);
-        let on_screen = settled(&Shot::flight(plane, DVec3::X * 6.0, DVec3::X), &hall, 1.4);
+        let on_screen = settled(&Shot::flight(plane, DVec3::X * 6.0, 1.0, DVec3::X), &hall, 1.4);
         let mut look = FreeLook::from(&on_screen, plane);
         let taken = look.camera(plane);
         assert!(taken.eye.distance(on_screen.eye) < 1e-9 && taken.target.distance(on_screen.target) < 1e-9);
