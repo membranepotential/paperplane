@@ -14,6 +14,8 @@ pub mod pictures;
 pub mod plane;
 #[cfg(test)]
 mod probe;
+#[cfg(test)]
+mod random_play;
 pub mod screen;
 pub mod state;
 pub mod throw_stage;
