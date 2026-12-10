@@ -310,22 +310,26 @@ impl Dice {
 
 /// The largest release errors of a throw by aim and hold, in degrees, for
 /// the gentlest toss and for a hard throw; between them they grow evenly
-/// with the charge (D18: "a harder throw is less exact").
+/// with the charge (D18: "a harder throw is less exact"). The interface
+/// doc quotes these constants; they are stated nowhere else.
 ///
 /// Research note 08 has no measured scatter of a release. It has two
 /// figures that bound one: Blackburn threw his record throw, with full
 /// force, "within 10° of vertical"; and tuning advice treats a change of 1°
 /// as one that matters. The flight tests of `paper-flight` take a release 3°
-/// off in yaw and roll as the sloppy case. So a hard throw errs by up to 4°
-/// in direction and 6° in bank, well inside Blackburn's 10°, and a toss by
-/// up to half a degree and one degree.
+/// off in yaw and roll as the sloppy case. So the hard bounds stay well
+/// inside Blackburn's 10°, and the gentle ones are about the degree that
+/// matters.
+///
+/// [`DIRECTION`] bounds the whole error of the direction: the angle between
+/// the path the player aimed and the path thrown, whichever way it points.
 ///
 /// No throw has its wings exactly level: the bank is at least the share
-/// [`release_error::LEAST`] of its bound, a quarter of a degree for the
-/// gentlest toss. A plane whose error grows (`YawStability::Diverging`)
-/// shows that from the release on. Released exactly level it flies straight
-/// for seconds, until the rounding of the arithmetic tips it to one side,
-/// which no hand can do and no player can read.
+/// [`LEAST`] of its bound. A plane whose error grows
+/// (`YawStability::Diverging`) shows that from the release on. Released
+/// exactly level it flies straight for seconds, until the rounding of the
+/// arithmetic tips it to one side, which no hand can do and no player can
+/// read.
 pub mod release_error {
     pub const DIRECTION: (f64, f64) = (0.5, 4.0);
     pub const BANK: (f64, f64) = (1.0, 6.0);
@@ -339,25 +343,39 @@ pub mod release_error {
     }
 }
 
-/// What the arm really throws when the player aims `intended` with `charge`:
-/// the same speed and tilt, with a small error in direction and bank that
-/// grows with the charge. The bank is never zero (see [`release_error`]).
+/// What the arm really throws when the player aims at `aim` and holds the
+/// press to `charge` on `gauge`: the speed of the charge and the throw of
+/// [`Aim::with`], with a small error in direction and bank that grows with
+/// the charge. The bank is never zero (see [`release_error`]).
+///
+/// The error of the direction has a random size up to its bound and points
+/// any way, so the path is off by no more than the bound in all. The
+/// direction thrown stays inside the ranges of the exact fields, which then
+/// show it as it was ([`range::ELEVATION`], [`range::HEADING`]).
+///
+/// It takes an [`Aim`], never the values of an earlier throw: an error is
+/// always added to what the player aimed, so errors cannot add up.
 ///
 /// The error follows from `seed`, the number of throws made so far, and
 /// from the aim and the charge themselves. The same actions therefore give
 /// the same throw, which tests need; and a person, who never holds the
 /// pointer on the same point for the same time twice, gets another error in
 /// every session, although each session starts to count at zero.
-pub fn released(intended: ThrowSettings, charge: Charge, seed: u64) -> ThrowSettings {
-    let of_the_hand = [intended.angles.elevation.radians(), intended.angles.heading.radians(), charge.fraction()]
+pub fn released(aim: Aim, charge: Charge, gauge: Gauge, seed: u64) -> ThrowSettings {
+    let intended = aim.with(gauge.speed(charge));
+    let of_the_hand = [aim.elevation.radians(), aim.heading.radians(), charge.fraction()]
         .into_iter()
         .fold(seed, |mixed, part| mixed.rotate_left(21) ^ part.to_bits());
     let mut dice = Dice::seeded(of_the_hand);
     let direction = release_error::bound(release_error::DIRECTION, charge.fraction());
     let bank = release_error::bound(release_error::BANK, charge.fraction());
-    let off = |angle: Angle, bound: f64, dice: &mut Dice| Angle::from_degrees(angle.degrees() + bound * dice.spread());
-    let elevation = off(intended.angles.elevation, direction, &mut dice);
-    let heading = off(intended.angles.heading, direction, &mut dice);
+    let off = direction * dice.spread().abs();
+    let (across, up) = (std::f64::consts::TAU * dice.unit()).sin_cos();
+    let within = |degrees: f64, range: std::ops::RangeInclusive<f64>| {
+        Angle::from_degrees(degrees.clamp(*range.start(), *range.end()))
+    };
+    let elevation = within(aim.elevation.degrees() + off * up, range::ELEVATION);
+    let heading = within(aim.heading.degrees() + off * across, range::HEADING);
     let lean = dice.spread();
     let lean = (release_error::LEAST + (1.0 - release_error::LEAST) * lean.abs()).copysign(lean);
     let bank = Angle::from_degrees(intended.angles.bank.degrees() + bank * lean);
@@ -492,22 +510,45 @@ mod tests {
 
     #[test]
     fn the_release_error_is_the_same_for_the_same_seed_and_stays_in_its_bounds() {
-        let intended = settings(9.0);
-        assert_eq!(released(intended, Charge::FULL, 7), released(intended, Charge::FULL, 7));
-        assert_ne!(released(intended, Charge::FULL, 7), released(intended, Charge::FULL, 8));
+        let (aim, gauge) = (Aim::default(), Gauge::default());
+        assert_eq!(released(aim, Charge::FULL, gauge, 7), released(aim, Charge::FULL, gauge, 7));
+        assert_ne!(released(aim, Charge::FULL, gauge, 7), released(aim, Charge::FULL, gauge, 8));
         for (charge, direction, bank) in [(Charge::EMPTY, 0.5, 1.0), (Charge::FULL, 4.0, 6.0)] {
             let mut widest: f64 = 0.0;
+            let mut sides = [false; 4];
             for seed in 0..2000 {
-                let thrown = released(intended, charge, seed);
+                let thrown = released(aim, charge, gauge, seed);
+                let intended = aim.with(gauge.speed(charge));
                 assert_eq!((thrown.speed, thrown.angles.tilt), (intended.speed, intended.angles.tilt));
-                let up = (thrown.angles.elevation.degrees() - intended.angles.elevation.degrees()).abs();
-                let across = thrown.angles.heading.degrees().abs();
-                assert!(up <= direction && across <= direction, "seed {seed}: {up} {across}");
+                let up = thrown.angles.elevation.degrees() - aim.elevation.degrees();
+                let across = thrown.angles.heading.degrees() - aim.heading.degrees();
+                // One error in all, whichever way it points.
+                let off = up.hypot(across);
+                assert!(off <= direction + 1e-9, "seed {seed}: {off}° off");
+                sides =
+                    [sides[0] || up > 0.0, sides[1] || up < 0.0, sides[2] || across > 0.0, sides[3] || across < 0.0];
                 let lean = thrown.angles.bank.degrees().abs();
                 assert!((release_error::LEAST * bank..=bank).contains(&lean), "seed {seed}: banked {lean}");
-                widest = widest.max(up);
+                widest = widest.max(off);
             }
-            assert!(widest > 0.7 * direction, "the errors use their range: {widest} of {direction}");
+            assert!(widest > 0.9 * direction, "the errors use their range: {widest} of {direction}");
+            assert_eq!(sides, [true; 4], "and point every way");
+        }
+    }
+
+    /// The hand can take a throw a little beyond the edge of the aim, but
+    /// the direction thrown stays inside the exact fields' ranges.
+    #[test]
+    fn the_direction_thrown_stays_inside_the_ranges_of_the_exact_fields() {
+        let gauge = Gauge::default();
+        let low_right = aim::nudged(Aim::default(), 1000, -1000);
+        let low_left = aim::nudged(Aim::default(), -1000, -1000);
+        for aim in [low_right, low_left] {
+            for seed in 0..500 {
+                let thrown = released(aim, Charge::FULL, gauge, seed);
+                assert!(range::HEADING.contains(&thrown.angles.heading.degrees()), "{thrown:?}");
+                assert!(range::ELEVATION.contains(&thrown.angles.elevation.degrees()), "{thrown:?}");
+            }
         }
     }
 
@@ -516,18 +557,17 @@ mod tests {
     /// twice in exactly the same way.
     #[test]
     fn the_release_error_differs_with_the_aim_and_the_hold() {
-        let aim = Aim::default();
-        let at = |charge: Charge| Gauge::default().speed(charge);
-        let first = released(aim.with(at(Charge::after(0.6))), Charge::after(0.6), 0);
-        let held_longer = released(aim.with(at(Charge::after(0.61))), Charge::after(0.61), 0);
+        let (aim, gauge) = (Aim::default(), Gauge::default());
+        let first = released(aim, Charge::after(0.6), gauge, 0);
+        let held_longer = released(aim, Charge::after(0.61), gauge, 0);
         let a_pixel_aside = Aim { heading: Angle::from_degrees(aim.heading.degrees() + 0.08), ..aim };
-        let aimed_aside = released(a_pixel_aside.with(at(Charge::after(0.6))), Charge::after(0.6), 0);
+        let aimed_aside = released(a_pixel_aside, Charge::after(0.6), gauge, 0);
         let error = |thrown: ThrowSettings, aim: Aim| {
             (thrown.angles.elevation.degrees() - aim.elevation.degrees(), thrown.angles.bank.degrees())
         };
         assert_ne!(error(first, aim), error(held_longer, aim));
         assert_ne!(error(first, aim), error(aimed_aside, a_pixel_aside));
-        let again = released(aim.with(at(Charge::after(0.6))), Charge::after(0.6), 0);
+        let again = released(aim, Charge::after(0.6), gauge, 0);
         assert_eq!(first, again, "the same actions, the same");
     }
 
@@ -537,10 +577,11 @@ mod tests {
     #[test]
     fn two_throws_with_the_same_aim_differ_slightly_and_none_is_exactly_level() {
         let aim = Aim::default();
-        let toss = |throws: u64| released(aim.with(GENTLEST), Charge::EMPTY, throws);
+        let toss = |throws: u64| released(aim, Charge::EMPTY, Gauge::default(), throws);
         let (first, second) = (toss(0), toss(1));
         assert_ne!(first.angles, second.angles);
         assert_eq!(first.speed, second.speed, "the speed is the charge's");
+        assert_eq!(first.speed, GENTLEST);
         let apart = (first.angles.heading.degrees() - second.angles.heading.degrees()).abs();
         assert!(apart <= 2.0 * release_error::DIRECTION.0, "slightly: {apart}° apart");
         let banks: Vec<f64> = (0..200).map(|throws| toss(throws).angles.bank.degrees()).collect();

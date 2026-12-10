@@ -4,11 +4,12 @@ use egui::Key;
 use paper_flight::{PHYSICS_DT, Tip};
 use paper_geom::Angle;
 
-use super::{FRAME, Player};
+use super::{FRAME, Player, off_the_aim};
+use crate::headless::Headless;
 use crate::state::Step;
 use crate::throw_stage::flight::{FAST_STEPS_PER_FRAME, Pace, REAL_FROM, RELEASE_PACE, STEPS_PER_FRAME};
 use crate::throw_stage::panels::step_to_change_in;
-use crate::throw_stage::settings::ThrowMode;
+use crate::throw_stage::settings::{ThrowMode, release_error};
 use crate::throw_stage::{MOST_SERIES_STEPS, Phase, SERIES_THROWS, series_budget, text};
 use crate::ui::widgets::Unit;
 
@@ -187,22 +188,98 @@ fn change_the_plane_opens_the_step_in_which_the_tip_is_followed() {
 }
 
 /// By aim and hold, "Throw again" repeats the aim and the strength, and the
-/// arm is off anew.
+/// arm is off anew: every throw is off the aim by the error of one hand at
+/// most, however often the player throws again.
 #[test]
 fn throw_again_by_aim_and_hold_repeats_the_aim_with_a_new_error() {
     let mut player = Player::desktop();
-    let aim = player.in_view(0.4, 0.55);
-    player.press(aim);
+    let at = player.in_view(0.4, 0.55);
+    player.press(at);
     player.app.advance(1.0);
-    player.release(aim);
-    let first = player.flying().flight.thrown();
-    player.land();
-    player.app.click("throw-again").expect("the card offers it");
-    let second = player.flying().flight.thrown();
-    assert_eq!(second.speed, first.speed, "the same strength");
-    assert_ne!(second.angles, first.angles, "another release");
-    assert!((second.angles.heading.degrees() - first.angles.heading.degrees()).abs() < 8.0, "of the same aim");
+    player.release(at);
+    let aim = player.state().aim;
+    let mut throws = vec![player.flying().flight.thrown()];
+    for _ in 0..6 {
+        player.land();
+        player.app.click("throw-again").expect("the card offers it");
+        throws.push(player.flying().flight.thrown());
+    }
+    let first = throws[0];
+    for thrown in &throws {
+        assert_eq!(thrown.speed, first.speed, "the same strength");
+        let off = off_the_aim(thrown, aim);
+        assert!(off <= release_error::DIRECTION.1, "of the same aim: {off}° off {aim:?} in {thrown:?}");
+        assert!(thrown.angles.bank.degrees().abs() <= release_error::BANK.1, "{thrown:?}");
+    }
+    assert!(throws.windows(2).all(|pair| pair[0].angles != pair[1].angles), "another release each time");
+    assert_eq!(player.state().aim, aim, "no throw moves the aim");
     assert_eq!(player.state().mode, ThrowMode::AimAndHold);
+}
+
+/// By aim and hold, "Throw it 20 times" repeats what the player aimed, not
+/// what the arm made of it; and so does "Throw again" on its card, round
+/// after round.
+#[test]
+fn twenty_throws_by_aim_and_hold_and_throw_again_on_their_card_repeat_the_aim() {
+    let mut player = Player::desktop();
+    let at = player.in_view(0.4, 0.55);
+    player.press(at);
+    player.app.advance(1.0);
+    player.release(at);
+    let aim = player.state().aim;
+    let speed = player.flying().flight.thrown().speed;
+    player.land();
+    for round in 1..=3 {
+        player.app.click("throw-series").expect("the tool row offers it");
+        player.until_done(120.0);
+        let Phase::SeriesDone(done) = player.phase() else { panic!("round {round}: the series is done") };
+        assert_eq!(done.base, aim.with(speed), "round {round}: the twenty repeat the aim at the same strength");
+        player.app.click("throw-again").expect("the card offers it");
+        let thrown = player.flying().flight.thrown();
+        assert_eq!(thrown.speed, speed, "round {round}: the same strength");
+        let off = off_the_aim(&thrown, aim);
+        assert!(off <= release_error::DIRECTION.1, "round {round}: {off}° off the aim");
+        assert!(thrown.angles.bank.degrees().abs() <= release_error::BANK.1, "round {round}: {thrown:?}");
+        player.land();
+    }
+}
+
+/// "Throw" while a plane flies does what the space key does then: it skips
+/// to the end of that flight, which lands in the record like any other.
+/// The next press throws. The same in the wide layout, where the button
+/// stands in the throw panel, and in the narrow ones, where it stands in
+/// the tool row. During a replay it is off: the replay owns the tool row.
+#[test]
+fn throw_during_a_flight_skips_it_to_the_record_in_every_layout() {
+    let windows = [
+        ("desktop", Player::desktop()),
+        ("narrow desktop", Player::at(Headless::new(600.0, 800.0))),
+        ("phone", Player::phone()),
+    ];
+    for (name, mut player) in windows {
+        player.state().mode = ThrowMode::Exact;
+        player.app.advance(FRAME);
+        player
+            .app
+            .click("throw")
+            .unwrap_or_else(|error| panic!("{name}: the exact values have their button: {error:?}"));
+        player.app.advance(0.3);
+        assert_eq!(player.flying().pace, Pace::RealTime, "{name}: the flight is shown");
+        let button = player.app.control("throw").unwrap_or_else(|| panic!("{name}: Throw is in reach in a flight"));
+        assert!(button.enabled, "{name}: and can be pressed");
+        player.app.click("throw").expect("just seen");
+        assert_eq!(player.flying().pace, Pace::Fast, "{name}: it skips the flight in the air");
+        player.until_done(20.0);
+        assert_eq!(player.state().log.throws().len(), 1, "{name}: that flight is in the record");
+        player.app.click("throw").expect("the next throw");
+        assert!(matches!(player.phase(), Phase::Flying(_)), "{name}: the next press throws");
+        player.land();
+        assert_eq!(player.state().log.throws().len(), 2, "{name}: both flights are in the record");
+
+        player.app.click("replay").expect("the card offers the replay");
+        let off = player.app.control("throw").is_none_or(|button| !button.enabled);
+        assert!(off, "{name}: no throw from a replay");
+    }
 }
 
 #[test]

@@ -132,9 +132,27 @@ fn a_landing_behind_the_throw_line_is_named_with_its_distance() {
     let class = back.report().class;
     player.show_landed(back);
     assert!(player.app.shows_text(&Unit::Metres.format(-1.2)), "the distance is negative");
-    let sentence = format!("{} {}", text::sentence(&class), text::BEHIND_THE_LINE);
+    let sentence = text::what_happened(&class, Some(Obstacle::Floor));
+    assert!(sentence.contains("came down behind the throw line"), "{sentence}");
     assert!(player.app.shows_text(&sentence), "{sentence}");
     assert!(player.app.is_visible("throw-again"));
+}
+
+/// A plane that turns back and hits the wall behind the thrower did not
+/// come down there: the card says that it hit the wall.
+#[test]
+fn a_hit_on_the_wall_behind_the_throw_line_says_so() {
+    let mut player = Player::desktop();
+    let point = paper_geom::DVec3::new(-2.0, 1.4, 0.3);
+    let landing = Landing { time: 1.5, point, distance: point.x, obstacle: Obstacle::Wall };
+    let back = Flown::from_states(glide_states(1.5), Some(Ending::Landed(landing)), &player.handling());
+    let class = back.report().class;
+    assert_eq!(class, FlightClass::HitWall, "the report names the wall");
+    player.show_landed(back);
+    let sentence = text::what_happened(&class, Some(Obstacle::Wall));
+    assert!(player.app.shows_text(&sentence), "{sentence}");
+    assert!(sentence.contains("wall behind the throw line") && !sentence.contains("came down"), "{sentence}");
+    assert!(!player.tells("came down"), "nothing on the screen says it came down");
 }
 
 #[test]

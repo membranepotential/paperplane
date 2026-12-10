@@ -143,7 +143,7 @@ fn twenty_throws_on_a_desktop() {
         player.state().log.add(throw.path.clone());
     }
     let base = player.state().settings();
-    player.session().phase = Phase::SeriesDone(SeriesDone { base, throws });
+    player.session().phase = Phase::SeriesDone(SeriesDone { origin: ThrowOrigin::Exact, base, throws });
     player.app.advance(2.5);
     golden::check(FOLDER, "series-desktop", &mut player.app);
 }

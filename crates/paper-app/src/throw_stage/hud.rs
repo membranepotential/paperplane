@@ -6,7 +6,9 @@
 //! panel with one mark. The speed slider of the exact fields shows the
 //! same speeds with the kit's `number_slider`.
 
-use egui::{Align2, CornerRadius, FontId, Id, LayerId, Order, Pos2, Rangef, Rect, Stroke, StrokeKind, Ui, Vec2};
+use egui::{
+    Align2, Color32, CornerRadius, FontId, Id, LayerId, Order, Pos2, Rangef, Rect, Stroke, StrokeKind, Ui, Vec2,
+};
 use paper_flight::SpeedRange;
 
 use super::settings::{Charge, Gauge, Strength};
@@ -110,9 +112,14 @@ fn band(rail: Rect, gauge: Gauge, speeds: &SpeedRange) -> Option<Rangef> {
 /// where it starts to loop, named "loops". The name is in ink while the
 /// charge is there. A plane without such speeds has neither.
 ///
+/// `folds` is the speed above which a throw can fold the plane up: a red
+/// tick named "may fold", if the gauge reaches it. Of two ticks closer
+/// than a line of text, the lower one has its name below its tick.
+///
 /// Test names: `charge-gauge` for the card, `charge-fill` for the filled
-/// part, `charge-range` for the band and `charge-loops` for the tick.
-pub fn charge_gauge(ui: &Ui, rect: Rect, charge: Charge, gauge: Gauge, speeds: Option<SpeedRange>) {
+/// part, `charge-range` for the band, `charge-loops` and `charge-folds` for
+/// the ticks.
+pub fn charge_gauge(ui: &Ui, rect: Rect, charge: Charge, gauge: Gauge, speeds: Option<SpeedRange>, folds: Option<f64>) {
     let speed = gauge.speed(charge);
     let painter = ui.ctx().layer_painter(LayerId::new(Order::Tooltip, Id::unique("throw-charge")));
     let corner = CornerRadius::same(theme::CORNER);
@@ -139,24 +146,37 @@ pub fn charge_gauge(ui: &Ui, rect: Rect, charge: Charge, gauge: Gauge, speeds: O
     let small = FontId::proportional(theme::TEXT_SMALL);
     let ink_if = |there: bool| if there { theme::INK } else { theme::PENCIL };
 
-    if let Some(speeds) = speeds {
-        let beside = rail.left() - BAND_BEYOND - theme::SPACE_1;
-        if let Some(band) = band(rail, gauge, &speeds) {
-            let band = Rect::from_x_y_ranges(rail.x_range().expand(BAND_BEYOND), band);
-            painter.rect_filled(band, corner, theme::MARKER);
-            registry::record_rect(ui, TestId::new("charge-range"), band);
-            let colour = ink_if(speeds.contains(speed));
-            painter.text(Pos2::new(beside, band.center().y), Align2::RIGHT_CENTER, text::GLIDES, small.clone(), colour);
-        }
-        if gauge.charge(speeds.loops_above) < Charge::FULL {
-            let y = painter.round_to_pixel_center(level(rail, gauge, speeds.loops_above));
-            let tick = (rail.left() - BAND_BEYOND)..=rail.right();
-            painter.hline(tick.clone(), y, Stroke::new(theme::ICON_STROKE, theme::INK));
-            let mark = Rect::from_x_y_ranges(tick, (y - 0.5)..=(y + 0.5));
-            registry::record_rect(ui, TestId::new("charge-loops"), mark);
-            let colour = ink_if(speed > speeds.loops_above);
-            painter.text(Pos2::new(beside, y), Align2::RIGHT_BOTTOM, text::LOOPS, small.clone(), colour);
-        }
+    let beside = rail.left() - BAND_BEYOND - theme::SPACE_1;
+    if let Some((speeds, band)) = speeds.and_then(|speeds| Some((speeds, band(rail, gauge, &speeds)?))) {
+        let band = Rect::from_x_y_ranges(rail.x_range().expand(BAND_BEYOND), band);
+        painter.rect_filled(band, corner, theme::MARKER);
+        registry::record_rect(ui, TestId::new("charge-range"), band);
+        let colour = ink_if(speeds.contains(speed));
+        painter.text(Pos2::new(beside, band.center().y), Align2::RIGHT_CENTER, text::GLIDES, small.clone(), colour);
+    }
+    // The ticks the gauge reaches, from the top down: (test name, speed,
+    // name, colour).
+    let mut ticks: Vec<(&str, f64, &str, Color32)> = [
+        speeds.map(|speeds| ("charge-loops", speeds.loops_above, text::LOOPS, theme::INK)),
+        folds.map(|folds| ("charge-folds", folds, text::MAY_FOLD, theme::MOUNTAIN)),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|(_, at, ..)| gauge.charge(*at) < Charge::FULL)
+    .collect();
+    ticks.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let mut above: Option<f32> = None;
+    for (name, at, label, colour) in ticks {
+        let y = painter.round_to_pixel_center(level(rail, gauge, at));
+        let tick = (rail.left() - BAND_BEYOND)..=rail.right();
+        painter.hline(tick.clone(), y, Stroke::new(theme::ICON_STROKE, colour));
+        let mark = Rect::from_x_y_ranges(tick, (y - 0.5)..=(y + 0.5));
+        registry::record_rect(ui, TestId::new(name), mark);
+        let crowded = above.is_some_and(|above| y - above < theme::TEXT_SMALL);
+        let anchor = if crowded { Align2::RIGHT_TOP } else { Align2::RIGHT_BOTTOM };
+        let colour = if speed > at { colour } else { theme::PENCIL };
+        painter.text(Pos2::new(beside, y), anchor, label, small.clone(), colour);
+        above = Some(y);
     }
 
     painter.rect_filled(rail, corner, theme::GRID);

@@ -52,6 +52,9 @@ pub const GLIDES: &str = "glides";
 /// Beside the mark of the speed above which the plane stands on its tail
 /// or goes over (`SpeedRange::loops_above`).
 pub const LOOPS: &str = "rears up";
+/// Beside the mark of the speed above which a throw can fold the plane up
+/// (`Airframe::folds_above`).
+pub const MAY_FOLD: &str = "can fold up";
 
 pub fn strength(strength: Strength) -> &'static str {
     match strength {
@@ -203,11 +206,13 @@ fn times(count: u32) -> String {
 /// What happened, in one sentence (D18 "What happened").
 pub fn sentence(class: &FlightClass) -> String {
     match *class {
-        FlightClass::Glide => "Glided steadily.".to_owned(),
+        // The report calls a flight a glide by how it ends, also one whose
+        // path dipped steeply first, so the sentence claims no steadiness.
+        FlightClass::Glide => "Glided to the floor.".to_owned(),
         FlightClass::Dive => "Dived into the floor.".to_owned(),
         FlightClass::StallAndRecovery => "Stalled, then recovered.".to_owned(),
         FlightClass::StallAndDrop => "Stalled and dropped.".to_owned(),
-        FlightClass::RepeatedStalls { stalls } => format!("Stalled{}, again and again.", times(stalls)),
+        FlightClass::RepeatedStalls { stalls } => format!("Stalled{}.", times(stalls)),
         FlightClass::Loop { loops } => format!("Looped{}.", times(loops)),
         FlightClass::Tumble { turns } => format!("Tumbled{}.", times(turns)),
         FlightClass::RolledOver { direction } => format!("Rolled over {}.", to_the(direction)),
@@ -218,8 +223,12 @@ pub fn sentence(class: &FlightClass) -> String {
         FlightClass::TurnedAway { direction, turn: _ } => format!("Turned away {}.", to_the(direction)),
         FlightClass::HitWall => "Hit the wall.".to_owned(),
         FlightClass::HitCeiling => "Hit the ceiling.".to_owned(),
-        // Which part gave way has no name a player knows.
-        FlightClass::FoldedUp { member: _ } => "The paper folded up in the air.".to_owned(),
+        // Which part gave way has no name a player knows. In the gallery
+        // the load that folds a plane up is that of the throw: it folds up
+        // within 0.2 s of the release.
+        FlightClass::FoldedUp { member: _ } => {
+            "Thrown too hard for this plane: the air folded the paper up.".to_owned()
+        }
     }
 }
 
@@ -283,8 +292,30 @@ pub fn event_at(at: &FlightEvent) -> String {
     format!("{}: {}", Unit::Seconds.format(at.time()), event(at))
 }
 
-/// Added to the sentence of a flight that ended behind the thrower.
-pub const BEHIND_THE_LINE: &str = "It came down behind the throw line.";
+/// What happened in a flight that ended, and, if it ended behind the
+/// throw line, where: `behind` is what it ended on there. A plane that hit
+/// a wall or the ceiling there did not come down there.
+pub fn what_happened(class: &FlightClass, behind: Option<Obstacle>) -> String {
+    match (class, behind) {
+        (_, None) => sentence(class),
+        (FlightClass::HitWall, Some(Obstacle::Wall)) => "Hit the wall behind the throw line.".to_owned(),
+        (FlightClass::HitCeiling, Some(Obstacle::Ceiling)) => "Hit the ceiling behind the throw line.".to_owned(),
+        (_, Some(obstacle)) => {
+            let there = match obstacle {
+                Obstacle::Floor => "It came down behind the throw line.",
+                Obstacle::Wall => "It hit the wall behind the throw line.",
+                Obstacle::Ceiling => "It hit the ceiling behind the throw line.",
+            };
+            format!("{} {there}", sentence(class))
+        }
+    }
+}
+
+/// The speed above which a throw can fold the plane up, on the card of a
+/// plane that folded up.
+pub fn may_fold(speed: f64) -> String {
+    format!("Thrown faster than {}, it can fold up.", Unit::MetresPerSecond.format(speed))
+}
 
 /// The sentence of a flight that was still in the air when it was stopped.
 pub fn cut_off(seconds: f64) -> String {
@@ -305,7 +336,8 @@ pub fn measured(numbers: &FlightNumbers) -> Option<String> {
     })
 }
 
-/// What most throws of a series did, such as "14 of 20: glided steadily."
+/// What most throws of a series did, such as "14 of 20: glided to the
+/// floor."
 pub fn most_often(count: usize, of: usize, sentence: &str) -> String {
     let mut letters = sentence.chars();
     let lower: String = letters.next().into_iter().flat_map(char::to_lowercase).chain(letters).collect();
@@ -339,6 +371,9 @@ pub fn series_of(base: &ThrowSettings) -> String {
 pub const HINT_AIM: &str = "Move to aim, press and hold to charge, let go to throw. Space and the arrow keys work too.";
 pub const HINT_AIM_TOUCH: &str = "Drag to aim, hold to charge, lift to throw.";
 pub const HINT_EXACT: &str = "Set the throw at the left, then press Throw or Space. Drag the hall to look around.";
+/// Where the panels are tabs of one sheet: a narrow or low window.
+pub const HINT_EXACT_SHEET: &str =
+    "Set the throw in the Throw tab, then press Throw or Space. Drag the hall to look around.";
 pub const HINT_EXACT_TOUCH: &str = "Set the throw, then press Throw.";
 pub const HINT_CHARGING: &str = "Let go to throw. Escape, the right button or the Cancel field calls it off.";
 pub const HINT_CHARGING_TOUCH: &str = "Lift to throw, or drag onto Cancel.";
@@ -427,13 +462,38 @@ mod tests {
         assert_eq!(sentence(&FlightClass::Loop { loops: 1 }), "Looped.");
         assert_eq!(sentence(&FlightClass::Loop { loops: 2 }), "Looped twice.");
         assert_eq!(sentence(&FlightClass::Tumble { turns: 3 }), "Tumbled 3 times.");
-        assert_eq!(sentence(&FlightClass::RepeatedStalls { stalls: 4 }), "Stalled 4 times, again and again.");
+        assert_eq!(sentence(&FlightClass::RepeatedStalls { stalls: 2 }), "Stalled twice.");
+        assert_eq!(sentence(&FlightClass::RepeatedStalls { stalls: 4 }), "Stalled 4 times.");
+        // The report calls a flight a glide by how it ends; a path that
+        // dipped steeply first is one too, so the card claims no more.
+        assert_eq!(sentence(&FlightClass::Glide), "Glided to the floor.");
+        let folded = sentence(&FlightClass::FoldedUp { member: Member::Half(Half::Left) });
+        assert!(folded.contains("too hard") && folded.contains("folded the paper up"), "{folded}");
         assert_eq!(sentence(&FlightClass::RolledOver { direction: Sideways::Left }), "Rolled over to the left.");
         let around =
             |degrees: f64| FlightClass::TurnedAway { direction: Sideways::Right, turn: Angle::from_degrees(degrees) };
         assert_eq!(sentence(&around(100.0)), "Turned away to the right.");
         assert_eq!(sentence(&around(400.0)), "Spiralled down to the right.", "a full circle is a spiral");
-        assert_eq!(most_often(14, 20, &sentence(&FlightClass::Glide)), "14 of 20: glided steadily.");
+        assert_eq!(most_often(14, 20, &sentence(&FlightClass::Glide)), "14 of 20: glided to the floor.");
+    }
+
+    /// A flight that ended behind the throw line says where it ended: on
+    /// the floor it came down, at a wall or the ceiling it hit them.
+    #[test]
+    fn a_flight_behind_the_throw_line_says_how_it_ended_there() {
+        let wall = what_happened(&FlightClass::HitWall, Some(Obstacle::Wall));
+        assert_eq!(wall, "Hit the wall behind the throw line.");
+        let ceiling = what_happened(&FlightClass::HitCeiling, Some(Obstacle::Ceiling));
+        assert_eq!(ceiling, "Hit the ceiling behind the throw line.");
+        let looped = what_happened(&FlightClass::Loop { loops: 1 }, Some(Obstacle::Wall));
+        assert_eq!(looped, "Looped. It hit the wall behind the throw line.");
+        let glided = what_happened(&FlightClass::Glide, Some(Obstacle::Floor));
+        assert_eq!(glided, "Glided to the floor. It came down behind the throw line.");
+        assert_eq!(what_happened(&FlightClass::HitWall, None), sentence(&FlightClass::HitWall), "ahead of the line");
+        for told in [wall, ceiling, looped] {
+            assert!(!told.contains("came down"), "{told}");
+        }
+        assert_eq!(may_fold(18.62), "Thrown faster than 18.6 m/s, it can fold up.");
     }
 
     #[test]

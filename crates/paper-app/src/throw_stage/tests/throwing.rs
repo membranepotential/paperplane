@@ -4,8 +4,8 @@
 use egui::Key;
 use paper_geom::DVec3;
 
-use super::{FRAME, Player};
-use crate::throw_stage::settings::{GENTLEST, ReleaseAngles, Strength, ThrowMode, release_error};
+use super::{FRAME, Player, off_the_aim};
+use crate::throw_stage::settings::{GENTLEST, ReleaseAngles, Strength, ThrowMode, range, release_error};
 use crate::throw_stage::{Aiming, Hand, Phase};
 use crate::ui::widgets::Unit;
 
@@ -117,6 +117,60 @@ fn a_hard_throw_is_released_a_little_off_and_the_card_says_how() {
 
     let (again, _) = throw();
     assert_eq!(again.flying().flight.thrown(), thrown, "the same actions give the same throw");
+}
+
+/// The error of the direction is one error of the stated size, whichever
+/// way it points: a hard throw leaves the hand no more than the bound off
+/// the path the player aimed, and the errors use that room.
+#[test]
+fn a_hard_throw_is_off_its_aim_by_no_more_than_the_bound_in_all() {
+    let mut player = Player::desktop();
+    let aim = player.state().aim;
+    let bound = release_error::DIRECTION.1;
+    let mut widest: f64 = 0.0;
+    for throw in 0..30 {
+        player.app.key_down(Key::Space);
+        player.app.advance(1.3);
+        player.app.key_up(Key::Space);
+        let thrown = player.flying().flight.thrown();
+        assert_eq!(thrown.speed, Strength::Hard.speed(), "a full charge");
+        let off = off_the_aim(&thrown, aim);
+        assert!(off <= bound + 1e-6, "throw {throw}: {off}° off the aim, more than {bound}°: {thrown:?}");
+        widest = widest.max(off);
+        player.session().phase = Phase::default();
+    }
+    assert!(widest > 0.5 * bound, "the errors use their room: {widest}° of {bound}°");
+}
+
+/// A throw aimed at the edge of what the pointer reaches can be thrown a
+/// little beyond it by the hand, but never beyond what the exact fields
+/// hold: the card, the fields and the flight state one throw.
+#[test]
+fn a_throw_aimed_at_the_edge_stays_inside_the_ranges_of_the_exact_fields() {
+    let mut player = Player::desktop();
+    for _ in 0..40 {
+        player.app.key(Key::ArrowRight);
+    }
+    for _ in 0..30 {
+        player.app.key(Key::ArrowDown);
+    }
+    let within = |degrees: f64, range: std::ops::RangeInclusive<f64>| range.contains(&degrees);
+    for throw in 0..12 {
+        player.app.key_down(Key::Space);
+        player.app.advance(1.3);
+        player.app.key_up(Key::Space);
+        let thrown = player.flying().flight.thrown();
+        let (heading, elevation) = (thrown.angles.heading.degrees(), thrown.angles.elevation.degrees());
+        assert!(within(heading, range::HEADING), "throw {throw}: {heading}° across");
+        assert!(within(elevation, range::ELEVATION), "throw {throw}: {elevation}° up");
+        assert_eq!(player.state().angles, thrown.angles, "the exact fields hold the throw");
+        player.session().phase = Phase::default();
+    }
+    // The fields show it as it was: opening them changes nothing.
+    let held = player.state().settings();
+    player.app.click("throw-exact").expect("the throw panel has the switch");
+    player.app.advance(FRAME);
+    assert_eq!(player.state().settings(), held, "the exact fields keep the throw");
 }
 
 #[test]

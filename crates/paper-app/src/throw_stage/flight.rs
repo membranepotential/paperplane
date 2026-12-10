@@ -15,7 +15,7 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use paper_flight::structure::{StiffnessParams, Structure};
+use paper_flight::structure::{FlightCondition, StiffnessParams, Structure};
 use paper_flight::{
     AeroParams, CheckedFlight, Ending, Environment, FlightModel, FlightReport, Handling, ModelError, PHYSICS_DT,
     RigidState, Simulation, SimulationError, Strain, Trajectory,
@@ -167,6 +167,29 @@ impl Airframe {
             let structure = Structure::new(&self.geometry, &self.model, StiffnessParams::default());
             self.stiffness = Stiffness::Known(structure.ok().map(Arc::new));
         }
+    }
+
+    /// The release speed above which a throw with the nose `tilt` above
+    /// its path can fold the plane up in the air of `environment`, in m/s:
+    /// where the stiffness check of `paper-flight` (D17) finds a member
+    /// that folds up for certain under the air load of the release
+    /// (`Limit::folds_above`, the least of all members). Above it the
+    /// flight starts with a "Strained" event; the plane folds up if the
+    /// load lasts (`paper_flight::FOLD_TIME`), which in the gallery takes
+    /// 0 to 10 m/s more. `None` until the stiffness is worked out, for a
+    /// plane that flies as a rigid one, and for one whose members the air
+    /// does not bend at this attitude.
+    ///
+    /// The check takes 0.01 to 0.07 ms for the planes of the gallery, so a
+    /// panel may ask for it in every frame.
+    pub fn folds_above(&self, tilt: Angle, environment: &Environment) -> Option<f64> {
+        let Stiffness::Known(Some(structure)) = &self.stiffness else { return None };
+        // The limits do not depend on the speed asked for, and the
+        // direction of the path does not change the air load.
+        let release = FlightCondition { speed: 0.0, angle_of_attack: tilt, flight_path: Angle::ZERO };
+        let report = structure.report(&release, environment, &AeroParams::default()).ok()?;
+        let folds = report.members().filter_map(|member| member.limit?.folds_above).map(|at| at.speed);
+        folds.filter(|speed| speed.is_finite()).min_by(f64::total_cmp)
     }
 
     fn structure(&mut self) -> Option<Arc<Structure>> {
@@ -519,6 +542,14 @@ impl Flown {
     /// still in the air after [`CUT_OFF`] seconds.
     pub fn ending(&self) -> Option<Ending> {
         self.trajectory.ending
+    }
+
+    /// Whether the plane folded up as it left the hand: at the first check
+    /// that can end a flight, once the load lasted `paper_flight::FOLD_TIME`
+    /// from the release. Such a plane never flew, so its distance and time
+    /// say nothing.
+    pub fn ended_in_the_hand(&self) -> bool {
+        matches!(self.ending(), Some(Ending::FoldedUp(fold)) if fold.time <= paper_flight::FOLD_TIME + PHYSICS_DT / 2.0)
     }
 
     /// Seconds from release to the end.

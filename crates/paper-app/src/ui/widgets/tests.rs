@@ -260,6 +260,56 @@ fn a_number_slider_has_a_field_for_the_exact_number_a_band_and_named_marks() {
     assert!((plain.rect("below").top() - plain.rect("speed").bottom()).abs() <= 8.0, "nothing below a plain slider");
 }
 
+/// Text typed into the number field is taken on Enter. A number beyond the
+/// range becomes its end; text that is no finite number, such as "nan",
+/// "inf" or a number too large for a float, leaves the value as it was.
+#[test]
+fn a_number_field_takes_a_typed_number_and_keeps_its_value_for_anything_else() {
+    let typed = |text: &str| {
+        let mut bench = Bench::new(false);
+        let value = Cell::new(6.0);
+        let build = |ui: &mut Ui| {
+            let mut now = value.get();
+            number_slider(
+                ui,
+                TestId::new("speed"),
+                "Speed",
+                &mut now,
+                1.0..=15.0,
+                Unit::MetresPerSecond,
+                &Scale::default(),
+            );
+            value.set(now);
+        };
+        bench.click("speed-number", build);
+        bench.events.push(Event::Key {
+            key: egui::Key::A,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::COMMAND,
+        });
+        bench.frame(&mut { build });
+        bench.events.push(Event::Text(text.to_owned()));
+        bench.frame(&mut { build });
+        bench.events.push(Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+        bench.frame(&mut { build });
+        bench.frame(&mut { build });
+        value.get()
+    };
+    assert_eq!(typed("7.5"), 7.5, "a number is taken");
+    assert_eq!(typed("100"), 15.0, "beyond the range: its end");
+    for not_a_number in ["nan", "NaN", "-nan", "inf", "-inf", "infinity", "1e400", "abc", ""] {
+        assert_eq!(typed(not_a_number), 6.0, "{not_a_number:?} leaves the value as it was");
+    }
+}
+
 #[test]
 fn a_scale_gauge_shows_a_band_and_every_named_mark_and_turns_red_outside_the_band() {
     let scale = Scale { band: Some(6.0..=12.0), marks: &[(15.0, "stall"), (9.0, "best glide"), (9.5, "trim")] };

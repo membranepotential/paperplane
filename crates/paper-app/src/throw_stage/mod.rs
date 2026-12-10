@@ -190,7 +190,9 @@ pub struct ThrowState {
     pub speed: f64,
     pub angles: ReleaseAngles,
     /// Where a throw by aim and hold points. It is what the player set with
-    /// the pointer or the arrow keys, and no throw changes it.
+    /// the pointer or the arrow keys, and no throw changes it. Every throw
+    /// by aim and hold, the repeats too, throws it with a new error of the
+    /// arm (see [`ThrowOrigin`]).
     aim: Aim,
     /// How many throws were made. Part of the seed of the next throw's
     /// random error.
@@ -313,7 +315,8 @@ pub struct Told {
     pub phase: &'static str,
     /// The flight that the result card or the replay is about.
     pub flight: Option<ToldFlight>,
-    /// How many throws of "Throw it 20 times" have landed.
+    /// How many throws of "Throw it 20 times" have been made, whatever
+    /// became of them: landed, folded up or stopped in the air.
     pub series: Option<usize>,
 }
 
@@ -390,6 +393,20 @@ impl Default for Phase {
     }
 }
 
+impl Phase {
+    /// How the throw the stage shows was made, if it shows one.
+    fn origin(&self) -> Option<ThrowOrigin> {
+        match self {
+            Phase::Flying(Flying { origin, .. })
+            | Phase::Landed(Landed { origin, .. })
+            | Phase::Replay(Replay { landed: Landed { origin, .. }, .. })
+            | Phase::Series(Series { origin, .. })
+            | Phase::SeriesDone(SeriesDone { origin, .. }) => Some(*origin),
+            Phase::Aiming(_) => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 struct Aiming {
     hand: Hand,
@@ -420,15 +437,18 @@ enum Trigger {
     Key,
 }
 
-/// How a throw was made, so that "Throw again" makes it the same way.
+/// How a throw was made, so that a repeat ("Throw again", "Throw it 20
+/// times") makes it the same way.
+///
+/// It holds no direction: a repeat by aim and hold always throws the
+/// player's aim ([`ThrowState`]'s `aim`, which no throw changes), never
+/// the values of a throw that already carry an error of the arm.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum ThrowOrigin {
+    /// With the exact values, as the fields stood.
     Exact,
-    /// By aim and hold: what the player aimed, before the error of the arm.
-    Aimed {
-        intended: ThrowSettings,
-        charge: Charge,
-    },
+    /// By aim and hold, with the press held to this charge.
+    Aimed(Charge),
 }
 
 #[derive(Debug, Clone)]
@@ -525,7 +545,11 @@ impl Replay {
 
 #[derive(Debug, Clone)]
 struct Series {
-    /// The throw every throw of the series repeats with small changes.
+    /// How the throw the series repeats was made: "Throw again" on its
+    /// card repeats that.
+    origin: ThrowOrigin,
+    /// The throw every throw of the series repeats with small changes:
+    /// what the player set or aimed, without an error of the arm.
     base: ThrowSettings,
     seed: u64,
     done: Vec<SeriesThrow>,
@@ -535,6 +559,7 @@ struct Series {
 
 #[derive(Debug, Clone)]
 struct SeriesDone {
+    origin: ThrowOrigin,
     base: ThrowSettings,
     throws: Vec<SeriesThrow>,
 }
@@ -734,6 +759,12 @@ impl Session {
         Gauge::for_plane(self.airframe.handling().throw_speeds().as_ref())
     }
 
+    /// The release speed above which a throw with the nose `tilt` above
+    /// its path can fold the plane up in the hall ([`Airframe::folds_above`]).
+    fn folds_above(&self, tilt: Angle) -> Option<f64> {
+        self.airframe.folds_above(tilt, &self.environment)
+    }
+
     fn new(airframe: Airframe, environment: Environment, plane: &FlightReady) -> Session {
         let radius = Bounds::of(plane.geometry(), Pose::at(DVec3::ZERO)).map_or(0.0, |bounds| bounds.radius);
         Session {
@@ -776,8 +807,10 @@ impl Session {
             let reach = frame.view.to_screen(release_point() + DVec3::Y * self.radius);
             let keep_free = reach.map(|reach| Rect::from_center_size(hand, Vec2::splat(2.0 * hand.distance(reach))));
             let speeds = self.airframe.handling().throw_speeds();
+            // Every throw by aim and hold has this tilt (`Aim::with`).
+            let folds = self.folds_above(ReleaseAngles::default().tilt);
             let place = hud::gauge_rect(at, above, frame.view.rect, keep_free);
-            hud::charge_gauge(ui, place, Charge::after(charging.held), self.gauge(), speeds);
+            hud::charge_gauge(ui, place, Charge::after(charging.held), self.gauge(), speeds, folds);
             if charging.by == Trigger::Pointer {
                 let field = hud::cancel_rect(frame.view.rect, metrics);
                 let calls_off = |at: Pos2| field.contains(at) || !frame.view.rect.contains(at);
@@ -845,11 +878,20 @@ impl Session {
                 self.chase = follows.then(|| Follow::from(on_screen));
                 phase
             }
+            // "Throw" while a plane flies does what the space key does then:
+            // it skips to the end, and the flight lands in the record.
+            (Command::Throw, Phase::Flying(mut flying)) => {
+                flying.pace = Pace::Fast;
+                Phase::Flying(flying)
+            }
+            // The button is off then (`panels::can_throw`).
+            (Command::Throw, phase @ (Phase::Series(_) | Phase::Replay(_))) => phase,
             (Command::Throw, _) => self.launch(state, state.settings(), ThrowOrigin::Exact, on_screen),
-            (Command::ThrowAgain, Phase::Landed(landed)) => self.again(state, landed.origin, on_screen),
-            (Command::ThrowAgain, _) => self.again(state, ThrowOrigin::Exact, on_screen),
-            (Command::Series, _) => {
-                let series = Series { base: state.settings(), seed: state.throws, done: Vec::new(), current: None };
+            (Command::ThrowAgain, phase) => self.again(state, phase.origin(), on_screen),
+            (Command::Series, phase) => {
+                let origin = self.repeat(state, phase.origin());
+                let base = self.intended(state, origin);
+                let series = Series { origin, base, seed: state.throws, done: Vec::new(), current: None };
                 state.throws += SERIES_THROWS as u64;
                 self.series_steps = FAST_STEPS_PER_FRAME;
                 self.back_to_hand();
@@ -956,31 +998,42 @@ impl Session {
         }
     }
 
-    /// Throws what the player aimed, with the error of a real arm.
-    fn release(
-        &mut self,
-        state: &mut ThrowState,
-        intended: ThrowSettings,
-        charge: Charge,
-        on_screen: &Camera,
-    ) -> Phase {
-        let thrown = released(intended, charge, state.throws);
-        self.launch(state, thrown, ThrowOrigin::Aimed { intended, charge }, on_screen)
+    /// Throws the player's aim with `charge`, with the error of a real arm.
+    fn release(&mut self, state: &mut ThrowState, charge: Charge, on_screen: &Camera) -> Phase {
+        let thrown = released(state.aim, charge, self.gauge(), state.throws);
+        self.launch(state, thrown, ThrowOrigin::Aimed(charge), on_screen)
     }
 
-    /// "Throw again": the same settings at once. By aim and hold that is
-    /// the same aim and strength with a new error of the arm; with exact
-    /// values it is the exact fields as they stand.
-    fn again(&mut self, state: &mut ThrowState, origin: ThrowOrigin, on_screen: &Camera) -> Phase {
-        match (state.mode, origin) {
-            (ThrowMode::Exact, _) => self.launch(state, state.settings(), ThrowOrigin::Exact, on_screen),
-            (ThrowMode::AimAndHold, ThrowOrigin::Aimed { intended, charge }) => {
-                self.release(state, intended, charge, on_screen)
+    /// How a repeat of the throw made as `last` is made in the way to throw
+    /// that is on now. With exact values it throws the fields as they
+    /// stand. By aim and hold it throws the player's aim with the charge of
+    /// that throw; after an exact throw, or with none, with the charge of
+    /// the speed in the fields, cut to the gauge.
+    fn repeat(&self, state: &ThrowState, last: Option<ThrowOrigin>) -> ThrowOrigin {
+        match (state.mode, last) {
+            (ThrowMode::Exact, _) => ThrowOrigin::Exact,
+            (ThrowMode::AimAndHold, Some(ThrowOrigin::Aimed(charge))) => ThrowOrigin::Aimed(charge),
+            (ThrowMode::AimAndHold, Some(ThrowOrigin::Exact) | None) => {
+                ThrowOrigin::Aimed(self.gauge().charge(state.speed))
             }
-            (ThrowMode::AimAndHold, ThrowOrigin::Exact) => {
-                let intended = state.settings();
-                self.release(state, intended, self.gauge().charge(intended.speed), on_screen)
-            }
+        }
+    }
+
+    /// The throw `origin` makes, before any error of the arm.
+    fn intended(&self, state: &ThrowState, origin: ThrowOrigin) -> ThrowSettings {
+        match origin {
+            ThrowOrigin::Exact => state.settings(),
+            ThrowOrigin::Aimed(charge) => state.aim.with(self.gauge().speed(charge)),
+        }
+    }
+
+    /// "Throw again": the same throw at once, made as [`Session::repeat`]
+    /// says. By aim and hold that is the same aim and strength with a new
+    /// error of the arm.
+    fn again(&mut self, state: &mut ThrowState, last: Option<ThrowOrigin>, on_screen: &Camera) -> Phase {
+        match self.repeat(state, last) {
+            ThrowOrigin::Exact => self.launch(state, state.settings(), ThrowOrigin::Exact, on_screen),
+            ThrowOrigin::Aimed(charge) => self.release(state, charge, on_screen),
         }
     }
 
@@ -1011,10 +1064,7 @@ impl Session {
                 match (controls.pressed, controls.space.pressed) {
                     // Down and up within one frame, as a tap is on a device
                     // that draws slowly: the gentlest toss.
-                    (Some(_), _) if controls.released => {
-                        let gentlest = self.gauge().speed(Charge::EMPTY);
-                        self.release(state, state.aim.with(gentlest), Charge::EMPTY, on_screen)
-                    }
+                    (Some(_), _) if controls.released => self.release(state, Charge::EMPTY, on_screen),
                     (Some(_), _) => charging(0.0, Trigger::Pointer),
                     (None, true) => charging(0.0, Trigger::Key),
                     (None, false) => Phase::Aiming(aiming),
@@ -1062,10 +1112,7 @@ impl Session {
                     }
                 };
                 match let_go {
-                    Some(true) => {
-                        let speed = self.gauge().speed(charge);
-                        self.release(state, state.aim.with(speed), charge, on_screen)
-                    }
+                    Some(true) => self.release(state, charge, on_screen),
                     Some(false) => Phase::default(),
                     None => charging(held + dt, by),
                 }
@@ -1183,7 +1230,7 @@ impl Session {
         }
         if series.done.len() == SERIES_THROWS {
             self.settle = SETTLE;
-            Phase::SeriesDone(SeriesDone { base: series.base, throws: series.done })
+            Phase::SeriesDone(SeriesDone { origin: series.origin, base: series.base, throws: series.done })
         } else {
             Phase::Series(series)
         }

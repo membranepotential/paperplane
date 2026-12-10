@@ -7,7 +7,7 @@ use paper_flight::{Ending, Environment, Handling, Landing, Obstacle, RigidState}
 use paper_geom::{DQuat, DVec3};
 
 use super::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, STEPS_PER_FRAME, interval};
-use super::settings::{ReleaseAngles, Strength, ThrowMode, ThrowSettings};
+use super::settings::{Aim, ReleaseAngles, Strength, ThrowMode, ThrowSettings};
 use super::{Flying, Landed, Phase, Session, ThrowOrigin, ThrowState, record, text};
 use crate::headless::Headless;
 use crate::plane::{Origin, Plane};
@@ -258,6 +258,13 @@ impl Player {
             if matches!(self.phase(), Phase::Flying(_)) { "flying" } else { "throwing" }
         );
     }
+}
+
+/// How far the path of `thrown` leaves the hand off the path of a throw
+/// at `aim` with the same speed, in degrees: the angle between the two.
+fn off_the_aim(thrown: &ThrowSettings, aim: Aim) -> f64 {
+    let along = |settings: ThrowSettings| settings.params().release().velocity.normalize();
+    along(*thrown).angle_between(along(aim.with(thrown.speed))).to_degrees()
 }
 
 /// A flight made by hand: released at 6 m/s and 10° up, it glides down the
