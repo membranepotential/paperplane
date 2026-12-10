@@ -1,6 +1,7 @@
 //! The store in a folder, on this machine's file system: the suite every
 //! store passes, a crash between writing and renaming, a folder it may not
-//! write to, and the folder of files to share. Every test works in a
+//! write to, the folder of files to share, and the program closed and
+//! started again on the same folder. Every test works in a
 //! folder of its own under Cargo's temporary folder for tests, never in the
 //! player's data or home folder.
 
@@ -10,8 +11,12 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use paper_app::core::{Core, Storage};
+use paper_app::headless::Headless;
+use paper_app::state::{App, Step};
 use paper_app::storage::folder::{FolderStore, SharedFolder, read_file};
 use paper_app::storage::format::{PlaneFile, PlaneName};
+use paper_app::storage::text::Place;
 use paper_app::storage::{Key, Library, OpenError, PlaneId, ReadError, Store, StoreError, suite};
 use paper_fold::Preset;
 
@@ -119,4 +124,45 @@ fn a_file_too_large_or_not_a_plane_is_refused_and_changes_nothing() {
     let refused = library.open_file("hello", "notes.paperplane");
     assert_eq!(refused, Err(OpenError::Read(ReadError::NotAPlane)));
     assert!(library.planes().is_empty());
+}
+
+/// The program on the data folder `root`, as the window starts it without
+/// options: the plane in work restored and kept.
+fn program_on(root: &std::path::Path) -> Headless {
+    let mut core = Core::new(App::start());
+    let storage = Storage {
+        library: Library::new(Box::new(FolderStore::at(root.to_path_buf())), 3),
+        files: Box::new(SharedFolder::at(root.join("shared"))),
+        place: Place::Folder(root.display().to_string()),
+    };
+    core.attach_storage(storage, true);
+    Headless::with_core(core, 1280.0, 800.0)
+}
+
+#[test]
+fn the_plane_in_work_and_the_shelf_come_back_after_the_program_closes() {
+    let root = fresh_folder("restart");
+    let mut first = program_on(&root);
+    assert_eq!(first.step(), None, "a first start opens the gallery");
+    first.click("plane-classic_dart").unwrap();
+    first.click("gallery-fold").unwrap();
+    first.click("app-menu").unwrap();
+    first.click("menu-save-copy").unwrap();
+    let plane = &mut first.core_mut().app_mut().plane;
+    let mut program = plane.program().clone();
+    program.steps.pop();
+    plane.set_program(program.clone());
+    first.click("step-shape").unwrap();
+    // What the window does when it is asked to close.
+    first.core_mut().keep_now();
+    drop(first);
+
+    let again = program_on(&root);
+    assert_eq!(again.step(), Some(Step::Shape), "the step that was open");
+    assert_eq!(again.core().app().plane.program(), &program, "with the change made after saving");
+    assert_eq!(again.core().app().plane_name(), "Classic dart (copy), changed");
+    let shelf: Vec<&str> =
+        again.core().app().library().planes().iter().map(|saved| saved.plane.name.as_str()).collect();
+    assert_eq!(shelf, ["Classic dart (copy)"]);
+    assert_eq!(again.core().saving_notice(), None, "nothing went wrong");
 }

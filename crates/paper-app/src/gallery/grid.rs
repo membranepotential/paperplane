@@ -78,13 +78,12 @@ pub(super) fn rows<'a>(
     rows
 }
 
-/// Draws the grid. With `shelf`, the saved planes among `planes` have a
-/// group of their own, and "Open a file" adds one from a file.
+/// Draws the grid. The saved planes among `planes` have a group of their
+/// own, and "Open a file" adds one from a file.
 pub(super) fn show(
     ui: &mut Ui,
     frame: &GalleryFrame<'_>,
     planes: &[&Entry],
-    shelf: bool,
     focus: &mut Focus,
     current: Option<Item>,
 ) -> Action {
@@ -94,18 +93,16 @@ pub(super) fn show(
     widgets::panel_body(ui, "gallery", area, |ui| {
         widgets::panel_title(ui, text::TITLE);
         widgets::note(ui, text::INVITE);
-        if shelf {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = theme::SPACE_3;
-                let open_file = TestId::new("gallery-open-file");
-                if widgets::tool_button(ui, open_file, text::OPEN_FILE, false, true).clicked() {
-                    action = Action::OpenFile;
-                }
-                if !planes.iter().any(|entry| matches!(entry.item, Item::Shelf(_))) {
-                    widgets::note(ui, text::SHELF_EMPTY);
-                }
-            });
-        }
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = theme::SPACE_3;
+            let open_file = TestId::new("gallery-open-file");
+            if widgets::tool_button(ui, open_file, text::OPEN_FILE, false, true).clicked() {
+                action = Action::OpenFile;
+            }
+            if !planes.iter().any(|entry| matches!(entry.item, Item::Shelf(_))) {
+                widgets::note(ui, text::SHELF_EMPTY);
+            }
+        });
         let width = ui.available_width();
         // As many columns as cards of full width need, each card a little
         // narrower to fill the row: two on a phone, six on a desktop.

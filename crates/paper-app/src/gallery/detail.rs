@@ -33,6 +33,7 @@ use crate::pictures::{PictureState, Slot};
 use crate::plane::Origin;
 use crate::screen::{Destination, GalleryFrame, OpenPlane};
 use crate::state::Step;
+use crate::storage::PlaneId;
 use crate::ui::registry::TestId;
 use crate::ui::widgets::{self, Canvas, Tone, Unit};
 use crate::ui::{text as shell_text, theme};
@@ -44,6 +45,10 @@ pub(super) enum Action {
     Stay,
     Back,
     Choose(Choice),
+    /// Ask before the saved plane is deleted.
+    AskToDelete(PlaneId),
+    /// Ask for the saved plane's new name.
+    AskToRename(PlaneId),
 }
 
 /// The width of the right column, as a share of the page and in points. On
@@ -253,7 +258,8 @@ fn view_cards(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut
 
 /// The two ways on: fold the plane, or throw it if it flies. A gallery
 /// plane folds from the sheet; a saved plane goes on where it was. A saved
-/// plane's page also writes it to a file, duplicates it and deletes it.
+/// plane's page also renames it, duplicates it, writes it to a file and
+/// deletes it.
 fn actions(ui: &mut Ui, entry: &Entry, action: &mut Action) {
     let (fold, throw) = match entry.item {
         Item::Gallery(origin) => {
@@ -275,13 +281,14 @@ fn actions(ui: &mut Ui, entry: &Entry, action: &mut Action) {
     }
     if let Item::Shelf(id) = entry.item {
         let buttons = [
-            ("gallery-save-to-file", text::SAVE_TO_FILE, Choice::SaveToFile(id)),
-            ("gallery-duplicate", text::DUPLICATE, Choice::Duplicate(id)),
-            ("gallery-delete", text::DELETE, Choice::Delete(id)),
+            ("gallery-rename", text::RENAME, Action::AskToRename(id)),
+            ("gallery-duplicate", text::DUPLICATE, Action::Choose(Choice::Duplicate(id))),
+            ("gallery-save-to-file", text::SAVE_TO_FILE, Action::Choose(Choice::SaveToFile(id))),
+            ("gallery-delete", text::DELETE, Action::AskToDelete(id)),
         ];
-        for (name, label, choice) in buttons {
+        for (name, label, chosen) in buttons {
             if widgets::secondary_button(ui, TestId::new(name), label, true).clicked() {
-                *action = Action::Choose(choice);
+                *action = chosen;
             }
         }
     }

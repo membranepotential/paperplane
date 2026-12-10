@@ -10,8 +10,8 @@
 //! Three screens exist: `fold_stage` (the Fold and Shape steps),
 //! `throw_stage` (the Throw step) and `gallery` (the start screen). The
 //! first two get a [`ScreenFrame`] and return a [`ScreenOutput`]; the
-//! gallery covers the 3D view, so it gets a [`GalleryFrame`] and returns a
-//! [`GalleryOutput`].
+//! gallery covers the 3D view, so it gets a [`GalleryFrame`] and returns
+//! [`gallery::Shown`](crate::gallery::Shown).
 
 use std::sync::Arc;
 
@@ -359,15 +359,6 @@ pub struct GalleryFrame<'a> {
     pub pictures: &'a Pictures,
     /// As [`ScreenFrame::dt`].
     pub dt: f64,
-}
-
-/// What the plane gallery hands back to the shell.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct GalleryOutput {
-    /// The plane the player chose, and the step to open it in.
-    pub open: Option<OpenPlane>,
-    /// As [`ScreenOutput::animating`].
-    pub animating: bool,
 }
 
 /// A plane chosen in the gallery: the shell replaces the plane by the one

@@ -13,6 +13,7 @@ use paper_fold::{
 };
 
 use super::{Look, Viewpoint};
+use crate::ui::number::shown_number;
 use crate::ui::widgets::Unit;
 
 pub const TITLE: &str = "Choose a plane";
@@ -22,15 +23,13 @@ pub const START_FRESH: &str = "Start from a blank sheet";
 /// The shelf of saved planes (docs/interface/saving.md, "Words").
 pub const MY_PLANES: &str = "My planes";
 pub const SHELF_EMPTY: &str = "Planes you save show here. Fold a plane, then choose Save in the menu.";
-pub const OPEN_FILE: &str = "Open a file";
 /// The line under a saved plane's name on its page.
 pub const SAVED_DESCRIPTION: &str = "One of your planes.";
 pub const GO_ON_FOLDING: &str = "Go on folding";
-pub const SAVE_TO_FILE: &str = "Save to a file";
 pub const DUPLICATE: &str = "Duplicate";
 pub const DELETE: &str = "Delete";
 pub const KEEP_IT: &str = "Keep it";
-pub use crate::storage::text::delete_question;
+pub use crate::storage::text::{CANCEL, NAME_NEEDED, OPEN_FILE, RENAME, RENAME_TITLE, SAVE_TO_FILE, delete_question};
 
 /// The quiet heading over the planes of one kind.
 pub fn kind_heading(kind: PlaneKind) -> &'static str {
@@ -162,7 +161,7 @@ pub fn paper(size: SheetSize, gsm: f64) -> String {
 
 /// A length in centimetres with one decimal, such as "11.1 cm".
 pub fn centimetres(metres: f64) -> String {
-    format!("{:.1} cm", metres * 100.0)
+    format!("{} cm", shown_number(metres * 100.0, 1))
 }
 
 /// How many steps a program has, such as "8: 7 folds, 1 crease".
@@ -188,8 +187,8 @@ pub fn step_kind(step: &FoldStep) -> &'static str {
         FoldStep::Crease(_) => "crease (fold and unfold again)",
         FoldStep::Fold { direction: Direction::Valley, .. } => "valley fold",
         FoldStep::Fold { direction: Direction::Mountain, .. } => "mountain fold",
-        FoldStep::Tuck { direction: Direction::Valley, .. } => "valley fold tucked into a pocket",
-        FoldStep::Tuck { direction: Direction::Mountain, .. } => "mountain fold tucked into a pocket",
+        FoldStep::Tuck { direction: Direction::Valley, .. } => "valley tuck",
+        FoldStep::Tuck { direction: Direction::Mountain, .. } => "mountain tuck",
         FoldStep::Reverse { way: ReverseWay::Inside, .. } => "inside reverse fold",
         FoldStep::Reverse { way: ReverseWay::Outside, .. } => "outside reverse fold",
     }

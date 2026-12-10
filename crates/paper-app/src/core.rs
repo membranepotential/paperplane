@@ -25,6 +25,7 @@ use crate::screen::{
     Request, SceneContent, SceneLine, ScreenFrame, ScreenOutput, ViewInput, WORK_SPOT,
 };
 use crate::state::{App, FoldView, ScreenMut, Stage, Step};
+use crate::storage::Listed;
 use crate::throw_stage::flight::Missing;
 use crate::throw_stage::{self, ThrowTab};
 use crate::ui::dump::{self, ShownText};
@@ -33,8 +34,12 @@ use crate::ui::pen::Dash;
 use crate::ui::registry::{self, Registry, TestId};
 use crate::ui::text;
 use crate::ui::theme::{self, Metrics};
-use crate::ui::widgets::{self, Answer, Icon, Tab};
+use crate::ui::widgets::{self, Answer, Icon, NoticeAnswer, NoticeText, Tab};
 use crate::view::{self, Bounds, Framing, ViewOffset};
+
+mod saving;
+
+pub use saving::Storage;
 
 /// The camera behind the gallery, and of the first frame of every screen:
 /// from the throw line down the hall.
@@ -119,6 +124,8 @@ pub struct Core {
     /// The shell draws with a new GPU, which has none of egui's textures:
     /// the next frame sends the font's whole texture again.
     send_fonts_again: bool,
+    /// Plane files, and whether the plane in work is kept.
+    keeping: saving::Keeping,
 }
 
 /// A line of the notice strip under the top bar. One shows at a time.
@@ -126,6 +133,8 @@ pub struct Core {
 enum Notice {
     /// The GPU ran out of memory although the window draws with less.
     OutOfMemory,
+    /// What came of saving, or of a plane file (`Shell::told`).
+    Saving,
     /// The adapter draws on the processor.
     Software,
 }
@@ -134,14 +143,8 @@ impl Notice {
     fn name(self) -> &'static str {
         match self {
             Notice::OutOfMemory => "memory-notice",
+            Notice::Saving => "saving-notice",
             Notice::Software => "software-warning",
-        }
-    }
-
-    fn text(self) -> &'static str {
-        match self {
-            Notice::OutOfMemory => text::OUT_OF_MEMORY,
-            Notice::Software => text::software_warning(),
         }
     }
 }
@@ -171,6 +174,11 @@ struct Shell {
     view_of: Option<Step>,
     /// The camera of the last frame: the picture the player sees and aims at.
     camera: Camera,
+    /// What the notice strip says about saving, until it fades or the
+    /// player dismisses it.
+    told: Option<saving::Told>,
+    /// Natively, the plane files "Open a file" lists, while the list is open.
+    choosing_file: Option<Vec<Listed>>,
 }
 
 impl Core {
@@ -189,6 +197,8 @@ impl Core {
             view: ViewOffset::default(),
             view_of: app.step(),
             camera: HALL_CAMERA,
+            told: None,
+            choosing_file: None,
         };
         Core {
             ctx,
@@ -200,6 +210,7 @@ impl Core {
             texts: None,
             graphics: None,
             send_fonts_again: false,
+            keeping: saving::Keeping::default(),
         }
     }
 
@@ -219,18 +230,43 @@ impl Core {
         self.notice() == Some(Notice::Software)
     }
 
-    /// The notice that shows, if any. Running out of memory is news; the
-    /// software renderer was known from the start.
+    /// The notice that shows, if any. Running out of memory is news, and
+    /// so is what came of saving; the software renderer was known from the
+    /// start.
     fn notice(&self) -> Option<Notice> {
         let software =
             self.graphics.as_ref().is_some_and(|graphics| graphics.software) && !self.shell.software_warning_dismissed;
         if self.shell.out_of_memory {
             Some(Notice::OutOfMemory)
+        } else if self.shell.told.is_some() {
+            Some(Notice::Saving)
         } else if software {
             Some(Notice::Software)
         } else {
             None
         }
+    }
+
+    /// What `notice` says and offers.
+    fn notice_text(&self, notice: Notice) -> NoticeText<'_> {
+        let plain = |text| NoticeText { text, action: None, dismiss: text::DISMISS };
+        match notice {
+            Notice::OutOfMemory => plain(text::OUT_OF_MEMORY),
+            Notice::Software => plain(text::software_warning()),
+            Notice::Saving => match &self.shell.told {
+                Some(told) => NoticeText {
+                    text: &told.text,
+                    action: told.show_folder.then_some(crate::storage::text::SHOW_FOLDER),
+                    dismiss: text::DISMISS,
+                },
+                None => plain(""),
+            },
+        }
+    }
+
+    /// What the player sees of a sentence about saving, if one shows.
+    pub fn saving_notice(&self) -> Option<&str> {
+        self.shell.told.as_ref().map(|told| told.text.as_str())
     }
 
     /// The GPU ran out of memory although the window draws with less: the
@@ -245,6 +281,13 @@ impl Core {
     pub fn lighten(&mut self) {
         self.pictures.lighten();
         self.ctx.request_repaint();
+    }
+
+    /// Whether the program draws with less since the GPU ran short of
+    /// memory ([`Core::lighten`]). A renderer built anew draws with less
+    /// too.
+    pub fn lightened(&self) -> bool {
+        self.pictures.lightened()
     }
 
     /// The shell draws with a new GPU: every texture of the old one is
@@ -340,6 +383,7 @@ impl Core {
             // Asked for in the last frame, for a plane that flies.
             let _ = self.app.go_to(Step::Throw);
         }
+        self.before_frame(passed);
 
         let ctx = self.ctx.clone();
         let mut scene = None;
@@ -352,6 +396,10 @@ impl Core {
         let repaint_after =
             output.viewport_output.get(&ViewportId::ROOT).map_or(Duration::MAX, |viewport| viewport.repaint_delay);
         let repaint_after = self.get_ready_to_fly(passed, input, repaint_after);
+        let repaint_after = match self.after_frame(passed) {
+            Some(seconds) => repaint_after.min(Duration::from_secs_f64(seconds.max(0.0))),
+            None => repaint_after,
+        };
         let mut textures_delta = output.textures_delta;
         if std::mem::take(&mut self.send_fonts_again) {
             // Egui sends the font texture whole only when it makes a new
@@ -430,7 +478,7 @@ impl Core {
         let notice = self.notice();
         let notice_height = notice.map_or(0.0, |notice| {
             let width = Layout::notice_width(screen, safe);
-            widgets::notice_height(ctx, metrics, width, notice.text(), text::DISMISS)
+            widgets::notice_height(ctx, metrics, width, self.notice_text(notice))
         });
         // The cards of the last frame: the view keeps their height.
         let cards = widgets::take_card_height(ctx);
@@ -444,6 +492,11 @@ impl Core {
             // The question comes before anything reads the keys: Enter and
             // Escape answer it.
             self.ask_to_replace(ui);
+            // Ctrl+S saves where the plane is at work, and not behind a
+            // panel or a dialog.
+            if !covered.chrome && self.app.step().is_some() {
+                self.save_key(ui);
+            }
             let (scene, menu_button) = match self.app.stage() {
                 Stage::Gallery { .. } => self.gallery(ui, &layout, dt, covered),
                 _ => self.step_screen(ui, &layout, dt, covered),
@@ -451,20 +504,25 @@ impl Core {
             if let Some(notice) = notice {
                 let withheld = (!chrome_free(ui, covered)).then(|| Withheld::take(ui.ctx()));
                 let (bar, content) = (layout.notice_bar, layout.notice);
-                if widgets::notice(ui, notice.name(), bar, content, notice.text(), text::DISMISS) {
-                    match notice {
-                        Notice::OutOfMemory => self.shell.out_of_memory = false,
-                        Notice::Software => self.shell.software_warning_dismissed = true,
-                    }
+                let answer = widgets::notice(ui, notice.name(), bar, content, self.notice_text(notice));
+                Withheld::give_back(withheld, ui.ctx());
+                match (notice, answer) {
+                    (_, None) => {}
+                    (Notice::OutOfMemory, Some(_)) => self.shell.out_of_memory = false,
+                    (Notice::Software, Some(_)) => self.shell.software_warning_dismissed = true,
+                    (Notice::Saving, Some(NoticeAnswer::Dismiss)) => self.shell.told = None,
+                    (Notice::Saving, Some(NoticeAnswer::Action)) => self.show_folder(),
+                }
+                if answer.is_some() {
                     ui.ctx().request_repaint();
                 }
-                Withheld::give_back(withheld, ui.ctx());
             }
             self.menu(ui, menu_button);
             if self.shell.entering_throw {
                 widgets::busy_note(ui, "one-moment", layout.content, text::ONE_MOMENT);
             }
             self.about(ui);
+            self.choose_file(ui);
             scene
         })
     }
@@ -483,29 +541,34 @@ impl Core {
     /// blocks nothing until the third: a press in the frame after it opened
     /// reached the top bar behind it, and its release clicked there.
     fn covered(&mut self, ctx: &egui::Context) -> Covered {
-        let open = self.shell.menu_open || self.shell.about_open || self.app.replacing().is_some();
+        let open = self.shell.menu_open
+            || self.shell.about_open
+            || self.shell.choosing_file.is_some()
+            || self.app.replacing().is_some();
         let screen = open || self.shell.panel_press;
         self.shell.panel_press = screen && ctx.input(|input| input.pointer.any_down());
         // The registry still holds the last frame's controls.
         Covered { screen, chrome: screen || self.controls.dialog_shown() }
     }
 
-    /// The question before the gallery replaces a plane the player changed.
+    /// The question before the gallery replaces a plane with unsaved
+    /// changes.
     fn ask_to_replace(&mut self, ui: &mut Ui) {
-        let Some(open) = self.app.replacing() else { return };
+        if self.app.replacing().is_none() {
+            return;
+        }
         let answer = widgets::confirm_dialog(
             ui,
             "replace-plane",
-            &text::replace_plane(self.app.plane.changes()),
+            &text::replace_plane(self.app.unsaved_changes()),
             text::REPLACE,
             text::KEEP_MINE,
         );
         if let Some(answer) = answer {
-            if let Some(question) = self.app.replacing_mut() {
-                *question = None;
-            }
-            if answer == Answer::Confirm {
-                self.open_from_gallery(open);
+            if let Some(replacement) = self.app.take_replacing()
+                && answer == Answer::Confirm
+            {
+                self.replace(replacement);
             }
             ui.ctx().request_repaint();
         }
@@ -564,29 +627,23 @@ impl Core {
         let below_top_bar = Rect::from_min_max(layout.top_bar.left_bottom(), layout.screen.max);
         widgets::bar(ui, "gallery", below_top_bar);
         let top_bar = self.top_bar(ui, layout, covered);
-        if let ScreenMut::Gallery { state, current } = self.app.screen_mut() {
+        if let ScreenMut::Gallery { state, shelf, current } = self.app.screen_mut() {
             let frame = GalleryFrame { area: layout.content, pictures: &self.pictures, dt };
             let withheld = covered.screen.then(|| Withheld::take(ui.ctx()));
-            let output = gallery::show(ui, &frame, state, current);
+            let shown = gallery::show(ui, &frame, state, shelf, current);
+            // As after a step's screen: behind a dialog the gallery drew in
+            // this frame, the top bar chooses nothing.
+            let chrome = chrome_free(ui, covered);
             Withheld::give_back(withheld, ui.ctx());
-            if output.animating {
+            if shown.animating {
                 ui.ctx().request_repaint();
             }
-            if let Some(open) = output.open {
-                // A gallery plane as it came can be had again; the
-                // player's own changes cannot.
-                if self.app.plane.source().changed {
-                    if let Some(question) = self.app.replacing_mut() {
-                        *question = Some(open);
-                    }
-                } else {
-                    self.open_from_gallery(open);
-                }
-                ui.ctx().request_repaint();
-            } else if let Some(request) = top_bar.request {
+            if let Some(choice) = shown.choice {
+                self.gallery_choice(choice);
+            } else if let Some(request) = top_bar.request.filter(|_| chrome) {
                 self.change_screen(ui.ctx(), request);
             }
-            self.shell.menu_open |= top_bar.opens_menu;
+            self.shell.menu_open |= top_bar.opens_menu && chrome;
         }
         let scene = SceneFrame {
             setting: Setting::Hall,
@@ -685,7 +742,13 @@ impl Core {
     fn change_screen(&mut self, ctx: &egui::Context, request: Request) {
         match request {
             Request::GoTo(step) => self.open_step(step),
-            Request::OpenGallery => self.app.open_gallery(),
+            Request::OpenGallery => {
+                self.app.open_gallery();
+                // Another tab or window may have changed the shelf.
+                if let Err(error) = self.app.reload_shelf() {
+                    self.store_failed(&error);
+                }
+            }
         }
         ctx.request_repaint();
     }
@@ -710,7 +773,7 @@ impl Core {
         let in_gallery = matches!(self.app.stage(), Stage::Gallery { .. });
         // On a desktop the menu button names the plane being built; in the
         // gallery, where planes are chosen, it shows the bare menu icon.
-        let name = (layout.form == Form::Wide && !in_gallery).then(|| text::source_name(self.app.plane.source()));
+        let name = (layout.form == Form::Wide && !in_gallery).then(|| self.app.plane_name());
         let button = widgets::row(ui, "menu", layout.menu, |ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let id = TestId::new("app-menu");
@@ -738,18 +801,27 @@ impl Core {
         }
         let in_gallery = matches!(self.app.stage(), Stage::Gallery { .. });
         let (picked, dismissed) = widgets::dropdown(ui, "app-menu-list", under, |ui| {
-            // The gallery needs no way to itself.
-            let gallery =
-                !in_gallery && widgets::menu_item(ui, TestId::new("menu-gallery"), text::GALLERY, false).clicked();
-            let about = widgets::menu_item(ui, TestId::new("menu-about"), text::ABOUT, false).clicked();
-            (gallery, about)
+            // The gallery needs no way to itself, and its planes are saved
+            // from their steps.
+            if in_gallery {
+                let about = widgets::menu_item(ui, TestId::new("menu-about"), text::ABOUT, false, true).clicked();
+                return about.then_some(MenuChoice::About);
+            }
+            let gallery = widgets::menu_item(ui, TestId::new("menu-gallery"), text::GALLERY, false, true).clicked();
+            let saving = self.saving_items(ui);
+            let about = widgets::menu_item(ui, TestId::new("menu-about"), text::ABOUT, false, true).clicked();
+            gallery
+                .then_some(MenuChoice::Gallery)
+                .or(saving.map(MenuChoice::Saving))
+                .or(about.then_some(MenuChoice::About))
         });
         match picked {
-            (true, _) => self.change_screen(ui.ctx(), Request::OpenGallery),
-            (false, true) => self.shell.about_open = true,
-            (false, false) => {}
+            Some(MenuChoice::Gallery) => self.change_screen(ui.ctx(), Request::OpenGallery),
+            Some(MenuChoice::Saving(saving)) => self.save(saving),
+            Some(MenuChoice::About) => self.shell.about_open = true,
+            None => {}
         }
-        if dismissed || picked != (false, false) {
+        if dismissed || picked.is_some() {
             self.shell.menu_open = false;
             ui.ctx().request_repaint();
         }
@@ -810,6 +882,14 @@ struct Covered {
     /// line. Also behind a dialog the screen drew in the frame before; one
     /// it draws in this frame counts through [`chrome_free`].
     chrome: bool,
+}
+
+/// An entry of the menu in the top bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MenuChoice {
+    Gallery,
+    Saving(saving::Saving),
+    About,
 }
 
 /// What the player chose in the top bar, and where its menu button is.
@@ -1156,5 +1236,7 @@ impl Input {
     }
 }
 
+#[cfg(test)]
+mod saving_tests;
 #[cfg(test)]
 mod tests;

@@ -104,6 +104,13 @@ pub const SIDE_SHEET_MAX_WIDTH: f32 = 320.0;
 pub const VIEW_MIN_WIDTH: f32 = 360.0;
 /// Width of the three-step control in a wide layout.
 pub const STEPS_WIDTH: f32 = 288.0;
+/// The room the title "Paperplane" takes at the left of the wide top bar,
+/// with the gap to the steps.
+pub const TITLE_WIDTH: f32 = 112.0;
+/// The room right of the steps in the wide top bar that the plane button
+/// and the screen's own buttons like to have, so that a plane's name of
+/// about 20 characters shows whole. Below it the steps move to the left.
+pub const NAME_ROOM: f32 = 300.0;
 /// Height of the hint line.
 pub const HINT_HEIGHT: f32 = 24.0;
 /// Its height on an upright phone: room for two lines, because the window

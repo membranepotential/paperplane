@@ -189,10 +189,15 @@ impl Layout {
         let slot_gap = if slot_buttons == 0 { 0.0 } else { gap };
         let (steps, menu, slot) = match form {
             // Title, steps in the middle, then the plane button and the slot
-            // at the right end, as D18 draws them.
+            // at the right end, as D18 draws them. Where the middle leaves
+            // the plane button too little room for the plane's name, the
+            // steps move to the left for it, up to the title.
             Form::Wide => {
                 let width = theme::STEPS_WIDTH.min(top_content.width() / 2.0);
-                let steps = Rect::from_center_size(top_content.center(), Vec2::new(width, metrics.control_height));
+                let centred = Rect::from_center_size(top_content.center(), Vec2::new(width, metrics.control_height));
+                let room = top_content.right() - gap - centred.right();
+                let most = (centred.left() - top_content.left() - theme::TITLE_WIDTH).max(0.0);
+                let steps = centred.translate(Vec2::new(-(theme::NAME_ROOM - room).clamp(0.0, most), 0.0));
                 let slot =
                     Rect::from_min_max(Pos2::new(top_content.right() - slot_width, top_content.top()), top_content.max);
                 let menu = Rect::from_min_max(

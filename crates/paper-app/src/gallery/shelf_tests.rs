@@ -1,6 +1,6 @@
-//! The shelf "My planes" in a bare egui context with the theme: the shell
-//! does not hand the gallery its saved planes yet (part 2 of the saving
-//! work), so these tests call [`show_with`] themselves.
+//! The shelf "My planes" in a bare egui context with the theme, without
+//! the shell: these tests call [`show`] themselves with a library of their
+//! own.
 
 use egui::epaint::ClippedShape;
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
@@ -67,7 +67,7 @@ impl Shelf {
             registry::begin(ctx);
             ctx.root_ui(|ui| {
                 let frame = GalleryFrame { area: Rect::from_min_size(Pos2::ZERO, SIZE), pictures, dt: 1.0 / 60.0 };
-                let shown = show_with(ui, &frame, state, Some(library.planes()), None);
+                let shown = show(ui, &frame, state, library.planes(), None);
                 choices.extend(shown.choice);
             });
         });

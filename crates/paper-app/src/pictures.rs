@@ -42,7 +42,7 @@ use std::sync::Arc;
 use egui::{TextureId, Vec2};
 use paper_render::{Camera, RenderError, Setting};
 
-use crate::plane::Origin;
+use crate::gallery::Item;
 use crate::screen::Placed;
 
 /// The largest side of a picture in pixels. A larger request is scaled
@@ -62,8 +62,8 @@ pub type Rendered = Result<TextureId, RenderError>;
 /// scene of the same size is rendered into again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Slot {
-    /// The picture on the card of a plane.
-    Card(Origin),
+    /// The picture on the card of a plane: a gallery plane or a saved one.
+    Card(Item),
     /// The large picture of the plane a player looks at closely.
     Large,
     /// The small pictures beside it, counted by the screen.
@@ -325,6 +325,12 @@ impl Pictures {
         self.forget();
         self.lightened = true;
     }
+
+    /// Whether the pictures draw with less since the GPU ran short of
+    /// memory. The window draws its own frames with less too then.
+    pub(crate) fn lightened(&self) -> bool {
+        self.lightened
+    }
 }
 
 /// The size in physical pixels of a picture of `size` points.
@@ -400,7 +406,7 @@ mod tests {
     use paper_render::Pose;
 
     use super::*;
-    use crate::plane::Plane;
+    use crate::plane::{Origin, Plane};
 
     fn scene(plane: &Plane, eye: DVec3) -> PictureScene {
         let geometry = Arc::clone(plane.flat().expect("a sheet lies flat"));

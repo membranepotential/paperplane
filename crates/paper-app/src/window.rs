@@ -16,6 +16,12 @@
 //!
 //! No press outlives the window's focus: when no release can follow, the
 //! shell ends every press itself ([`ends_every_press`]).
+//!
+//! The window hands the core the platform's storage once it is open
+//! ([`platform_storage`]), and has the plane in work written whenever the
+//! program may end without another frame: the window closes, the page
+//! hides or is left (D52). Natively a plane file dropped onto the window
+//! opens.
 
 use std::sync::Arc;
 
@@ -26,7 +32,7 @@ use winit::event::{StartCause, Touch, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy, OwnedDisplayHandle};
 use winit::window::{Window, WindowId};
 
-use crate::core::{Core, FrameInput};
+use crate::core::{Core, FrameInput, Storage};
 use crate::frames::{Cause, Frames};
 use crate::graphics::Graphics;
 use crate::graphics::faults::{self, Link, Reaction, Streak};
@@ -113,6 +119,9 @@ pub struct WindowOptions {
     /// Print for each frame who asked for it, on the terminal. The browser
     /// ignores it: there the test interface has the same lines.
     pub frame_causes: bool,
+    /// Open the plane in work as it was kept, and keep it from now on
+    /// (D52). Not after a start that named a step or a plane.
+    pub restore: bool,
 }
 
 pub struct Shell {
@@ -348,8 +357,8 @@ impl Shell {
             return;
         }
         let replacing = self.egui.is_some();
-        let drawing =
-            Drawing::new(&mut self.core, &gpu, surface.format(), graphics, self.streak.lightened(), replacing);
+        let lightened = self.core.lightened();
+        let drawing = Drawing::new(&mut self.core, &gpu, surface.format(), graphics, lightened, replacing);
         if !replacing {
             self.egui = Some(new_egui_state(self.core.egui_ctx(), window));
         }
@@ -454,6 +463,7 @@ impl ApplicationHandler<GpuEvent> for Shell {
             }
         };
         self.window = Some(window.clone());
+        self.core.attach_storage(platform_storage(&window), self.options.restore);
         // WebGL loses its context with a driver reset, and gets it back.
         // Both reach the window as events, the loss before the context can
         // come back (winit hands an event sent from the page's own code
@@ -518,6 +528,17 @@ impl ApplicationHandler<GpuEvent> for Shell {
         }
     }
 
+    /// The browser keeps the page for its back button: it may never come
+    /// back.
+    fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+        self.core.keep_now();
+    }
+
+    /// The page is left, or the window closed.
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        self.core.keep_now();
+    }
+
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _window: WindowId, event: WindowEvent) {
         let Some(window) = self.window.clone() else { return };
         // A frame is not input. Egui-winit answers every window event it
@@ -560,7 +581,21 @@ impl ApplicationHandler<GpuEvent> for Shell {
             }
         }
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => {
+                self.core.keep_now();
+                event_loop.exit();
+            }
+            // A hidden page may be ended without another frame, as a phone
+            // does with a tab in the background.
+            WindowEvent::Occluded(true) => self.core.keep_now(),
+            #[cfg(not(target_arch = "wasm32"))]
+            WindowEvent::DroppedFile(path) => {
+                let file_name = path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+                let text = crate::storage::folder::read_file(&path);
+                self.core.open_file(crate::storage::Picked { file_name, text });
+                self.frames.ask(Cause::Event(event_name(&WindowEvent::DroppedFile(path))));
+                window.request_redraw();
+            }
             // Also before the GPU is connected, when egui-winit is not there yet.
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 self.frames.ask(Cause::Event(event_name(&event)));
@@ -569,6 +604,53 @@ impl ApplicationHandler<GpuEvent> for Shell {
             _ => {}
         }
     }
+}
+
+/// The platform's store and plane files: the data folder and the folder of
+/// plane files natively, `localStorage`, the download and the file picker
+/// in the browser. A system without a data folder gets a store that says
+/// so whenever it is used.
+#[cfg(not(target_arch = "wasm32"))]
+fn platform_storage(_window: &Arc<Window>) -> Storage {
+    use crate::storage::folder::{FolderStore, SharedFolder};
+    use crate::storage::text::Place;
+    use crate::storage::{Library, MemoryStore, Store};
+    let (store, place): (Box<dyn Store>, Place) = match FolderStore::platform() {
+        Ok(store) => {
+            let place = Place::Folder(store.root().display().to_string());
+            (Box::new(store), place)
+        }
+        Err(_) => (Box::new(MemoryStore::unavailable()), Place::default()),
+    };
+    // Without a documents folder, the folder of plane files is where the
+    // program was started.
+    let shared = SharedFolder::platform().unwrap_or_else(|| SharedFolder::at("Paperplane".into()));
+    Storage { library: Library::new(store, seed()), files: Box::new(shared), place }
+}
+
+/// In the browser a picked file is read after the frame that opened the
+/// picker; reading it wakes the window.
+#[cfg(target_arch = "wasm32")]
+fn platform_storage(window: &Arc<Window>) -> Storage {
+    use crate::storage::Library;
+    use crate::storage::browser::{BrowserFiles, BrowserStore};
+    use crate::storage::text::Place;
+    let wake = Arc::clone(window);
+    let files = BrowserFiles::new(move || wake.request_redraw());
+    let library = Library::new(Box::new(BrowserStore::platform()), seed());
+    Storage { library, files: Box::new(files), place: Place::Browser }
+}
+
+/// A seed for the ids of new saved planes (D51): the time, and what tells
+/// two programs started at the same time apart, the process natively and
+/// the browser's random numbers in a page.
+fn seed() -> u64 {
+    let time = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |since| since.as_nanos());
+    #[cfg(not(target_arch = "wasm32"))]
+    let other = u64::from(std::process::id());
+    #[cfg(target_arch = "wasm32")]
+    let other = (js_sys::Math::random() * 2f64.powi(53)) as u64;
+    (time as u64) ^ other.rotate_left(32)
 }
 
 /// Egui-winit's state for `window`, made at the first connection.
