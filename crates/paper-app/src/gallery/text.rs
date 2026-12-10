@@ -8,7 +8,9 @@
 //! `docs/research/01-records.md` and `08-planes-and-throws.md`. A test
 //! checks that each address shown here still stands in the preset's file.
 
-use paper_fold::{Asymmetry, Direction, FoldFailure, PlaneKind, Preset, SheetSize, Step as FoldStep, Symmetry};
+use paper_fold::{
+    Asymmetry, Direction, FoldFailure, PlaneKind, Preset, ReverseWay, SheetSize, Step as FoldStep, Symmetry,
+};
 
 use super::{Look, Viewpoint};
 use crate::ui::widgets::Unit;
@@ -173,6 +175,10 @@ pub fn step_kind(step: &FoldStep) -> &'static str {
         FoldStep::Crease(_) => "crease (fold and unfold again)",
         FoldStep::Fold { direction: Direction::Valley, .. } => "valley fold",
         FoldStep::Fold { direction: Direction::Mountain, .. } => "mountain fold",
+        FoldStep::Tuck { direction: Direction::Valley, .. } => "valley fold tucked into a pocket",
+        FoldStep::Tuck { direction: Direction::Mountain, .. } => "mountain fold tucked into a pocket",
+        FoldStep::Reverse { way: ReverseWay::Inside, .. } => "inside reverse fold",
+        FoldStep::Reverse { way: ReverseWay::Outside, .. } => "outside reverse fold",
     }
 }
 

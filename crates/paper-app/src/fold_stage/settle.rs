@@ -426,8 +426,8 @@ mod tests {
         steps
             .iter()
             .filter_map(|step| match step {
-                Step::Fold { direction, .. } => Some(*direction),
-                Step::Crease(_) => None,
+                Step::Fold { direction, .. } | Step::Tuck { direction, .. } => Some(*direction),
+                Step::Crease(_) | Step::Reverse { .. } => None,
             })
             .collect()
     }

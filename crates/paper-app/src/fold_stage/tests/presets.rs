@@ -160,6 +160,7 @@ impl Player {
         let (kind, wanted_flaps) = match step {
             Step::Crease(_) => (Kind::Crease, None),
             Step::Fold { direction, flaps, .. } => (seen(*direction), Some(flaps)),
+            Step::Tuck { .. } | Step::Reverse { .. } => unreachable!("no preset tucks or reverses a flap"),
         };
         self.tool(FoldTool::TwoPoints);
         self.kind(kind);

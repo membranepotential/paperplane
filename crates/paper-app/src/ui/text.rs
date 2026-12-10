@@ -245,6 +245,8 @@ pub fn fold_error(error: &FoldError) -> &'static str {
             "This line passes a corner by a hair. Move it onto the corner or clearly away from it."
         }
         FoldError::TooManyFacets { .. } => "The paper has too many folds for one more.",
+        FoldError::PassesThrough { .. } => "The paper would pass through the marked fold. Choose another line.",
+        FoldError::NoSpine { .. } => "Only a flap folded onto itself can be reversed: the line must cross its fold.",
     }
 }
 

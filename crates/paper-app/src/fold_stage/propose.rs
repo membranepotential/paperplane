@@ -457,7 +457,9 @@ fn place_of(error: &FoldError) -> Option<Location> {
         FoldError::Sliver { at, .. }
         | FoldError::WouldTear { at, .. }
         | FoldError::Blocked { at, .. }
-        | FoldError::TooThick { at, .. } => Some(*at),
+        | FoldError::TooThick { at, .. }
+        | FoldError::PassesThrough { at, .. }
+        | FoldError::NoSpine { at, .. } => Some(*at),
         FoldError::LineUndefined
         | FoldError::LineMissesPaper
         | FoldError::NoSuchFlap { .. }

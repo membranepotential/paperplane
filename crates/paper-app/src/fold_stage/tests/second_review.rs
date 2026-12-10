@@ -133,8 +133,8 @@ fn the_step_list_names_the_folds_as_seen_from_the_side_turned_up() {
     player.push("step-turn");
     player.settle();
     let stored = |at: usize| match &player.program().steps[at] {
-        Step::Fold { direction, .. } => Some(*direction),
-        Step::Crease(_) => None,
+        Step::Fold { direction, .. } | Step::Tuck { direction, .. } => Some(*direction),
+        Step::Crease(_) | Step::Reverse { .. } => None,
     };
     assert_eq!([stored(1), stored(2)], [Some(Direction::Mountain); 2], "stored as seen from above");
 }
