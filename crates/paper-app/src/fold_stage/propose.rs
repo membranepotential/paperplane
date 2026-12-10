@@ -6,10 +6,15 @@
 //! "Fold" would add: one step, or with "Mirror" on the step and its partner
 //! across the mirror line (D19). It also chooses the flaps where the player
 //! has not: see [`suggested`].
+//!
+//! Which flaps a fold may move is the engine's to say. [`choices`] asks it
+//! about every run of flaps that lie on each other and lists the ones it
+//! accepts, so that the player can fold one flap out of the middle of a
+//! stack, as the lock of a Nakamura lock is folded.
 
 use paper_fold::{
     Direction, FlapChoice, FoldError, LineSpec, Location, Mark, MirrorLine, MovingPiece, NoPartner, Packet, PairError,
-    PaperPoint, Preview, Step, flaps, fold_pair, preview_step, resolve_line,
+    PaperPoint, Preview, Step, ViewFrom, flaps, fold_pair, preview_step, resolve_line,
 };
 use paper_geom::{Angle, DVec2, Isometry2, Line2};
 
@@ -66,6 +71,28 @@ impl Draft {
         }
     }
 
+    /// The points the player picked for the line: none for edges and for
+    /// a free line.
+    pub fn points(&self) -> Vec<Anchor> {
+        match *self {
+            Draft::PointOnto { moving, target } => vec![moving, target],
+            Draft::Through { from, to } => vec![from, to],
+            Draft::EdgeOnto { .. } | Draft::Free { .. } => Vec::new(),
+        }
+    }
+
+    /// The same line with its point at position `end` of [`Draft::points`]
+    /// replaced.
+    pub fn with_point(self, end: usize, point: Anchor) -> Draft {
+        match (self, end) {
+            (Draft::PointOnto { target, .. }, 0) => Draft::PointOnto { moving: point, target },
+            (Draft::PointOnto { moving, .. }, 1) => Draft::PointOnto { moving, target: point },
+            (Draft::Through { to, .. }, 0) => Draft::Through { from: point, to },
+            (Draft::Through { from, .. }, 1) => Draft::Through { from, to: point },
+            (unchanged, _) => unchanged,
+        }
+    }
+
     pub fn spec(&self) -> LineSpec {
         match *self {
             Draft::PointOnto { moving, target } => LineSpec::PointOnto { moving: moving.point, target: target.point },
@@ -104,26 +131,93 @@ impl Draft {
     }
 }
 
+/// Flaps that lie on each other, among the flaps on the moving side of a
+/// line: `count` of them, the first at position `first` of the engine's
+/// list, which runs from the top of the packet down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FlapRun {
+    pub first: usize,
+    pub count: usize,
+}
+
+impl FlapRun {
+    /// The topmost `count` flaps.
+    pub fn top(count: usize) -> FlapRun {
+        FlapRun { first: 0, count }
+    }
+
+    /// The run in the engine's terms, out of `total` flaps.
+    pub fn choice(self, total: usize) -> FlapChoice {
+        if self.is_all(total) {
+            FlapChoice::All
+        } else {
+            FlapChoice::Only((self.first..self.first + self.count).collect())
+        }
+    }
+
+    pub fn is_all(self, total: usize) -> bool {
+        self.first == 0 && self.count >= total
+    }
+
+    fn fits(self, total: usize) -> bool {
+        self.count > 0 && self.first + self.count <= total
+    }
+}
+
+/// With at most this many flaps on the moving side, every run of them is
+/// tried. With more, the runs from the top, those from the bottom and the
+/// single flaps: the number of runs grows with the square of the flaps.
+const FLAPS_FOR_EVERY_RUN: usize = 8;
+
+/// The runs a player can choose from, of `total` flaps.
+fn every_run(total: usize) -> Vec<FlapRun> {
+    let mut runs: Vec<FlapRun> = if total <= FLAPS_FOR_EVERY_RUN {
+        (0..total).flat_map(|first| (1..=total - first).map(move |count| FlapRun { first, count })).collect()
+    } else {
+        let from_the_top = (1..=total).map(FlapRun::top);
+        let from_the_bottom = (1..total).map(|count| FlapRun { first: total - count, count });
+        let single = (0..total).map(|first| FlapRun { first, count: 1 });
+        from_the_top.chain(from_the_bottom).chain(single).collect()
+    };
+    runs.sort();
+    runs.dedup();
+    runs
+}
+
+/// The runs that a fold takes when the player has not chosen: one flap,
+/// two, and so on to all, from the top for a valley fold, which lifts
+/// them, and from the bottom for a mountain fold, which takes them down.
+fn plain_runs(direction: Direction, total: usize) -> impl Iterator<Item = FlapRun> {
+    (1..=total).map(move |count| match direction {
+        Direction::Valley => FlapRun::top(count),
+        Direction::Mountain => FlapRun { first: total - count, count },
+    })
+}
+
 /// Which flaps a fold moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FlapPick {
     /// The screen chooses: see [`suggested`].
     #[default]
     Suggested,
-    /// The player chose this many flaps: from the top for a valley fold,
-    /// from the bottom for a mountain fold.
-    Count(usize),
+    /// The player chose these.
+    Run(FlapRun),
 }
 
-/// The flaps a fold can move.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The flaps a fold moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Flaps {
-    /// How many flaps the fold moves.
-    pub chosen: usize,
+    pub chosen: FlapRun,
     /// How many flaps lie on the moving side of the line.
     pub total: usize,
-    /// The numbers of flaps the engine accepts, ascending.
-    pub legal: Vec<usize>,
+}
+
+/// A choice of flaps that the engine accepts for a line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Choice {
+    pub run: FlapRun,
+    /// The area of the paper that the fold moves, in m².
+    pub area: f64,
 }
 
 /// A piece of paper that a fold moves, as it lies on the packet before and
@@ -181,6 +275,22 @@ pub struct Ask<'a> {
     /// The mirror line while "Mirror" is on.
     pub mirror: Option<MirrorLine>,
     pub flaps: FlapPick,
+    /// The side the player sees the packet from. A valley fold is a fold
+    /// toward the player; the engine's directions are those of a viewer
+    /// above the packet.
+    pub side: ViewFrom,
+}
+
+impl Ask<'_> {
+    /// The direction of the fold in the engine's terms. `None` for a crease.
+    fn direction(&self) -> Option<Direction> {
+        let seen = self.kind.direction()?;
+        Some(match (self.side, seen) {
+            (ViewFrom::Above, seen) => seen,
+            (ViewFrom::Below, Direction::Valley) => Direction::Mountain,
+            (ViewFrom::Below, Direction::Mountain) => Direction::Valley,
+        })
+    }
 }
 
 /// The steps that the draft would add, or why it cannot be folded.
@@ -190,47 +300,73 @@ pub type Proposal = Result<Offer, Box<Refusal>>;
 
 pub fn propose(ask: &Ask<'_>) -> Proposal {
     let spec = ask.draft.spec();
-    let Some(direction) = ask.kind.direction() else {
-        return attempt(ask, Step::Crease(spec))
-            .map(|made| made.offer(Flaps { chosen: 0, total: 0, legal: Vec::new() }));
+    let Some(direction) = ask.direction() else {
+        return attempt(ask, Step::Crease(spec)).map(|made| made.offer(Flaps { chosen: FlapRun::top(0), total: 0 }));
     };
-    let total = flaps(ask.packet, &spec).map_err(|error| refusal(ask, Why::Fold(error), ask.packet))?.len();
-    let step = |count: usize| Step::Fold { line: spec, direction, flaps: flap_choice(direction, count, total) };
-    let mut tried: Vec<(usize, Result<Made, Box<Refusal>>)> =
-        (1..=total.max(1)).map(|count| (count, attempt(ask, step(count)))).collect();
-    let legal: Vec<usize> = tried.iter().filter(|(_, made)| made.is_ok()).map(|(count, _)| *count).collect();
-    let chosen = match ask.flaps {
-        FlapPick::Count(count) if legal.contains(&count) => count,
-        _ => suggested(&tried, ask).unwrap_or(total.max(1)),
-    };
-    let (_, made) = tried.swap_remove(chosen - 1);
-    made.map(|made| made.offer(Flaps { chosen, total, legal }))
-}
-
-/// The choice of `count` flaps out of `total`: a valley fold lifts the top
-/// ones, a mountain fold takes the bottom ones down.
-pub fn flap_choice(direction: Direction, count: usize, total: usize) -> FlapChoice {
-    if count >= total {
-        return FlapChoice::All;
+    let total = flaps(ask.packet, &spec).map_err(|error| refusal(ask, Why::Fold(error), ask.packet))?.len().max(1);
+    let step = |run: FlapRun| Step::Fold { line: spec, direction, flaps: run.choice(total) };
+    if let FlapPick::Run(run) = ask.flaps
+        && run.fits(total)
+        && let Ok(made) = attempt(ask, step(run))
+    {
+        return Ok(made.offer(Flaps { chosen: run, total }));
     }
-    FlapChoice::Only(match direction {
-        Direction::Valley => (0..count).collect(),
-        Direction::Mountain => (total - count..total).collect(),
-    })
+    let mut tried: Vec<(FlapRun, Result<Made, Box<Refusal>>)> =
+        plain_runs(direction, total).map(|run| (run, attempt(ask, step(run)))).collect();
+    if let Some(at) = suggested(&tried, ask) {
+        let (run, made) = tried.swap_remove(at);
+        return made.map(|made| made.offer(Flaps { chosen: run, total }));
+    }
+    // No flaps from the top or the bottom: the largest run inside the
+    // stack that the engine takes.
+    let mut inside: Vec<FlapRun> =
+        every_run(total).into_iter().filter(|run| !tried.iter().any(|(tried, _)| tried == run)).collect();
+    inside.sort_by_key(|run| std::cmp::Reverse(run.count));
+    for run in inside {
+        if let Ok(made) = attempt(ask, step(run)) {
+            return Ok(made.offer(Flaps { chosen: run, total }));
+        }
+    }
+    // Nothing folds: the reason for all flaps.
+    let (run, all) = tried.pop().expect("there is at least one flap");
+    all.map(|made| made.offer(Flaps { chosen: run, total }))
 }
 
-/// How many flaps a fold moves when the player has not said.
+/// Every choice of flaps that the engine accepts for the line of `ask`,
+/// from the top of the packet down. Empty for a crease, which moves no
+/// paper, and for a line the engine refuses.
+pub fn choices(ask: &Ask<'_>) -> Vec<Choice> {
+    let spec = ask.draft.spec();
+    let (Some(direction), Ok(on_the_side)) = (ask.direction(), flaps(ask.packet, &spec)) else {
+        return Vec::new();
+    };
+    let total = on_the_side.len().max(1);
+    let area = |made: &Made| -> f64 {
+        made.previews.first().map_or(0.0, |preview| preview.moving.iter().map(|piece| piece.outline.area()).sum())
+    };
+    every_run(total)
+        .into_iter()
+        .filter_map(|run| {
+            let step = Step::Fold { line: spec, direction, flaps: run.choice(total) };
+            attempt(ask, step).ok().map(|made| Choice { run, area: area(&made) })
+        })
+        .collect()
+}
+
+/// Which flaps a fold moves when the player has not said: the position in
+/// `tried` of the run.
 ///
 /// As many as the engine accepts. One case differs: while the paper is
 /// folded in half along the mirror line and "Mirror" is on, a fold through
 /// all layers turns both halves to the same side. The player who folds a
 /// wing means one half, and the partner fold makes the other. So there the
 /// largest choice that has a partner wins.
-fn suggested(tried: &[(usize, Result<Made, Box<Refusal>>)], ask: &Ask<'_>) -> Option<usize> {
-    let legal = || tried.iter().filter_map(|(count, made)| made.as_ref().ok().map(|made| (*count, made)));
+fn suggested(tried: &[(FlapRun, Result<Made, Box<Refusal>>)], ask: &Ask<'_>) -> Option<usize> {
+    let legal = || tried.iter().enumerate().filter_map(|(at, (_, made))| made.as_ref().ok().map(|made| (at, made)));
     let in_half = ask.mirror.is_some_and(|mirror| halves_lie_on_each_other(ask.packet, &mirror));
-    let paired = legal().filter(|(_, made)| made.steps.len() == 2).map(|(count, _)| count).max();
-    paired.filter(|_| in_half).or_else(|| legal().map(|(count, _)| count).max())
+    // `tried` runs from one flap to all of them.
+    let paired = legal().filter(|(_, made)| made.steps.len() == 2).map(|(at, _)| at).max();
+    paired.filter(|_| in_half).or_else(|| legal().map(|(at, _)| at).max())
 }
 
 /// True if the paper is folded in half along the mirror line, so that the
@@ -298,8 +434,8 @@ fn on_the_paper_that_moves(step: Step, draft: &Draft, picks: &Picks, moving: &[M
     let Step::Fold { direction, flaps, .. } = &step else { return step };
     let moves = |point: DVec2| moving.iter().any(|piece| piece.outline.contains(point));
     let point = |anchor: &Anchor, wanted: bool| {
-        let others = picks.sharing_the_place_of(anchor.point);
-        std::iter::once(anchor.point).chain(others).find(|point| moves(point.0) == wanted).unwrap_or(anchor.point)
+        let there = picks.sharing_the_place_of(anchor);
+        there.into_iter().find(|point| moves(point.0) == wanted).unwrap_or(anchor.point)
     };
     let edge = |edge: &Edge, wanted: bool| {
         let middle = |edge: &Edge| (edge.ends.0.0 + edge.ends.1.0) / 2.0;
@@ -392,7 +528,8 @@ mod tests {
     }
 
     fn ask<'a>(packet: &'a Packet, picks: &'a Picks, draft: Draft, kind: Kind) -> Ask<'a> {
-        Ask { packet, picks, draft, kind, mirror: Some(MirrorLine::LongCentreLine), flaps: FlapPick::Suggested }
+        let mirror = Some(MirrorLine::LongCentreLine);
+        Ask { packet, picks, draft, kind, mirror, flaps: FlapPick::Suggested, side: ViewFrom::Above }
     }
 
     /// The decisions of this module, without a pointer: what a player picks
@@ -428,7 +565,7 @@ mod tests {
             (Kind::Valley, onto_centre(nose, DVec2::new(0.0, H - W / 2.0 / 22.5_f64.to_radians().tan()))),
         ];
         for (kind, pick) in folds {
-            let picks = Picks::of(&packet, Ticks::Off);
+            let picks = Picks::of(&packet, Ticks::Off, ViewFrom::Above);
             let offer =
                 propose(&ask(&packet, &picks, pick(&picks, &packet), kind)).expect("the dart's folds are legal");
             packet = folded(&packet, &offer);
@@ -454,7 +591,7 @@ mod tests {
     #[test]
     fn a_fold_without_a_mirror_image_is_refused_as_a_pair_and_accepted_alone() {
         let sheet = Packet::unfolded(Paper::A4_80).expect("A4 is valid");
-        let picks = Picks::of(&sheet, Ticks::Off);
+        let picks = Picks::of(&sheet, Ticks::Off, ViewFrom::Above);
         let corner = Draft::PointOnto {
             moving: anchor(&picks, &sheet, DVec2::new(0.0, H)),
             target: anchor(&picks, &sheet, DVec2::new(W / 2.0, H)),
@@ -462,7 +599,7 @@ mod tests {
         let alone = Ask { mirror: None, ..ask(&sheet, &picks, corner, Kind::Valley) };
         let one_corner = folded(&sheet, &propose(&alone).expect("a corner folds to the middle of its edge"));
 
-        let picks = Picks::of(&one_corner, Ticks::Off);
+        let picks = Picks::of(&one_corner, Ticks::Off, ViewFrom::Above);
         let other = Draft::PointOnto {
             moving: anchor(&picks, &one_corner, DVec2::new(W, 0.0)),
             target: anchor(&picks, &one_corner, DVec2::new(W, H / 2.0)),
@@ -477,7 +614,7 @@ mod tests {
     #[test]
     fn a_line_through_two_points_moves_the_smaller_side_until_it_is_flipped() {
         let sheet = Packet::unfolded(Paper::A4_80).expect("A4 is valid");
-        let picks = Picks::of(&sheet, Ticks::Off);
+        let picks = Picks::of(&sheet, Ticks::Off, ViewFrom::Above);
         // From the middle of the top edge to the middle of the left edge:
         // the top left corner is the smaller side, on the right of this way.
         let drawn = Draft::Through {
@@ -499,11 +636,46 @@ mod tests {
     #[test]
     fn a_line_beside_the_paper_is_refused_in_the_engines_words() {
         let sheet = Packet::unfolded(Paper::A4_80).expect("A4 is valid");
-        let picks = Picks::of(&sheet, Ticks::Off);
+        let picks = Picks::of(&sheet, Ticks::Off, ViewFrom::Above);
         let beside = Draft::Free { from: DVec2::new(-0.05, 0.0), to: DVec2::new(-0.05, 0.1) };
         let refused =
             propose(&Ask { mirror: None, ..ask(&sheet, &picks, beside, Kind::Valley) }).expect_err("no paper");
         assert!(matches!(refused.why, Why::Fold(FoldError::LineMissesPaper)), "{:?}", refused.why);
+    }
+
+    /// The finding of the review: the lock of the Nakamura lock folds one
+    /// flap inside the stack, which the screen could not choose. The engine
+    /// is asked about every run of flaps, and the lock is among its answers.
+    #[test]
+    fn the_engine_says_which_flaps_can_move_also_inside_the_stack() {
+        let preset = Preset::NakamuraLock.program();
+        let Step::Fold { flaps: FlapChoice::Only(lock), .. } = &preset.steps[7] else { panic!("the lock fold") };
+        assert_eq!(lock, &[1], "the preset folds the second flap from the top");
+        let before = preset.steps[..7].iter().fold(Packet::unfolded(preset.paper).expect("valid"), |packet, step| {
+            fold_step(&packet, step).expect("the Nakamura lock folds")
+        });
+        let picks = Picks::of(&before, Ticks::Off, ViewFrom::Above);
+        // The lock line: across the packet, 109.3 mm above the bottom edge.
+        let draft = Draft::Free { from: DVec2::new(0.15, 0.1093), to: DVec2::new(0.06, 0.1093) };
+        let asked = Ask { mirror: None, ..ask(&before, &picks, draft, Kind::Valley) };
+        let offered = choices(&asked);
+        let inside = offered.iter().find(|choice| choice.run == FlapRun { first: 1, count: 1 });
+        let inside = inside.unwrap_or_else(|| panic!("the flap inside is offered: {offered:?}"));
+        let largest = offered.iter().map(|choice| choice.area).fold(0.0, f64::max);
+        assert!(inside.area < largest / 2.0, "it is the small tip, by its area: {offered:?}");
+
+        let chosen = propose(&Ask { flaps: FlapPick::Run(inside.run), ..asked }).expect("the engine takes it");
+        assert_eq!(chosen.flaps.chosen, inside.run);
+        let wanted = fold_step(&before, &preset.steps[7]).expect("the preset's lock");
+        let mine = folded(&before, &chosen);
+        assert_eq!(mine.facets().len(), wanted.facets().len());
+        for (mine, theirs) in mine.facets().iter().zip(wanted.facets()) {
+            assert!((mine.packet_outline().centroid() - theirs.packet_outline().centroid()).length() < 1e-6);
+        }
+        // Every choice offered folds.
+        for choice in &offered {
+            assert!(propose(&Ask { flaps: FlapPick::Run(choice.run), ..asked }).is_ok(), "{choice:?}");
+        }
     }
 
     #[test]

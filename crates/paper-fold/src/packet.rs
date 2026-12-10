@@ -3,6 +3,7 @@
 use paper_geom::{ConvexPolygon, DVec2, Isometry2, LENGTH_EPS, Line2, Side, Thickness};
 
 use crate::crease_pattern::{Assignment, CreasePattern};
+use crate::pile::{ThickestPlace, thickest_place};
 use crate::split::{
     Bounds, Cut, FINEST_DETAIL, Part, cut, cut_all, cut_for, flap_groups, flaps_of, joined_pairs, lies_on,
     numbering_line, require_a_fold, require_paper_on_both_sides, settle,
@@ -232,6 +233,7 @@ impl Packet {
     /// The time grows about in step with the number of landmarks; see the
     /// folding doc for measurements.
     pub fn landmarks(&self) -> Vec<Landmark> {
+        crate::probe::count();
         CreasePattern::of(self).landmarks(self)
     }
 
@@ -239,6 +241,7 @@ impl Packet {
     /// the viewer first: the first entry is the paper that a click at `at`
     /// hits. Empty if the point lies beside the packet.
     pub fn layers_at(&self, at: DVec2, from: ViewFrom) -> Vec<Layer> {
+        crate::probe::count();
         let layer = |(position, facet): (usize, &Facet)| {
             // The unfolded sheet lies front up; a facet that was turned
             // over shows its back to a viewer above.
@@ -256,9 +259,24 @@ impl Packet {
         }
     }
 
+    /// Where the most layers lie on each other, and how many: the thickest
+    /// place of the packet. Layers that only touch along an edge do not
+    /// lie on each other.
+    ///
+    /// This is a count at one place. [`crate::Panel::stack_rank`] is the
+    /// length of a chain of facets that overlap pair by pair, which can be
+    /// longer: the facets of such a chain need not share a place.
+    pub fn thickest_place(&self) -> ThickestPlace {
+        crate::probe::count();
+        let outlines: Vec<ConvexPolygon> = self.facets.iter().map(Facet::packet_outline).collect();
+        // A packet has paper: the sheet itself is a facet.
+        thickest_place(&outlines).unwrap_or(ThickestPlace { layers: 1, at: DVec2::ZERO })
+    }
+
     /// All creases on the unfolded sheet: the crease pattern. Long creases
     /// come in pieces, split wherever another crease meets them.
     pub fn creases(&self) -> Vec<Crease> {
+        crate::probe::count();
         let pattern = CreasePattern::of(self);
         pattern
             .edges
@@ -361,6 +379,7 @@ impl ResolvedLine {
 /// A fold looks only at the paper it moves, so its line depends on the
 /// choice of flaps too: [`preview_step`] gives it.
 pub fn resolve_line(packet: &Packet, line: &LineSpec) -> Result<ResolvedLine, FoldError> {
+    crate::probe::count();
     let constructed = constructed_line(packet, line)?;
     let Cut { line, onto, .. } = cut_all(&packet.facets, constructed)?;
     Ok(ResolvedLine { constructed, line, snapped_to: onto })
@@ -446,6 +465,7 @@ fn edge_onto(moving: (DVec2, DVec2), target: (DVec2, DVec2)) -> Result<Line2, Fo
 ///
 /// The list does not depend on which flaps are then chosen.
 pub fn flaps(packet: &Packet, line: &LineSpec) -> Result<Vec<Flap>, FoldError> {
+    crate::probe::count();
     let line = numbering_line(&packet.facets, constructed_line(packet, line)?).line;
     let pieces = cut(&packet.facets, &line);
     Ok(flaps_of(&pieces, &flap_groups(&pieces, &line)))
@@ -486,6 +506,7 @@ pub struct Preview {
 ///
 /// [`fold_step`] is the same without the details.
 pub fn preview_step(packet: &Packet, step: &Step) -> Result<Preview, FoldError> {
+    crate::probe::count();
     match step {
         Step::Crease(spec) => {
             let constructed = constructed_line(packet, spec)?;

@@ -139,6 +139,7 @@ struct Joint {
 
 /// Opens the flat packet into a 3D plane.
 pub fn shape(packet: &Packet, shape: &Shape) -> Result<PlaneGeometry, ShapeError> {
+    crate::probe::count();
     let opened = opened_hinges(packet, shape)?;
     let (cut, bends) = cut_bends(packet, shape)?;
     let frame = plane_frame(packet, &shape.orientation)?;
@@ -707,12 +708,21 @@ fn motion(turn: &Turn, height: f64) -> DAffine3 {
 /// `+y` up, `+z` to the right wing.
 fn plane_frame(packet: &Packet, orientation: &Orientation) -> Result<DAffine3, ShapeError> {
     let axis = constructed_line(packet, &orientation.axis).map_err(ShapeError::Orientation)?;
-    let nose = axis.dir().extend(0.0);
-    let up = match orientation.up {
-        Up::TowardViewer => DVec3::Z,
-        Up::AwayFromViewer => -DVec3::Z,
-        Up::LeftOfAxis => axis.left_normal().extend(0.0),
-        Up::RightOfAxis => -axis.left_normal().extend(0.0),
+    let (along, left) = (axis.dir().extend(0.0), axis.left_normal().extend(0.0));
+    let (nose, up) = match orientation.up {
+        Up::TowardViewer => (along, DVec3::Z),
+        Up::AwayFromViewer => (along, -DVec3::Z),
+        Up::LeftOfAxis => (along, left),
+        Up::RightOfAxis => (along, -left),
+        Up::Turned { pitch, roll } => {
+            if !(pitch.radians().is_finite() && roll.radians().is_finite()) {
+                return Err(ShapeError::Orientation(FoldError::LineUndefined));
+            }
+            // The nose lifts toward the viewer, and what was up tips back.
+            let nose = along * pitch.cos() + DVec3::Z * pitch.sin();
+            let pitched = DVec3::Z * pitch.cos() - along * pitch.sin();
+            (nose, pitched * roll.cos() + left * roll.sin())
+        }
     };
     let right = nose.cross(up);
     // The rows of the rotation are the plane axes in packet coordinates.

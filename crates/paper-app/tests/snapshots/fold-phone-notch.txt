@@ -8,7 +8,7 @@ control sheet-grip at 12.0 622.0 366.0x44.0
 control tab-steps at 12.0 666.0 122.0x44.0
 control tab-pattern at 134.0 666.0 122.0x44.0
 control tab-balance at 256.0 666.0 122.0x44.0
-control undo at 234.0 55.0 44.0x44.0
+control undo at 234.0 55.0 44.0x44.0 disabled
 control redo at 282.0 55.0 44.0x44.0 disabled
 control tool-menu at 12.0 760.0 118.4x44.0
 control kind-menu at 154.4 760.0 69.4x44.0
@@ -22,4 +22,4 @@ text "Balance" at 293.0 680.0 size 13 Proportional colour #5e6a6bff
 text "Point to point" at 28.0 774.0 size 13 Proportional colour #1f2a2eff
 text "Valley" at 170.4 774.0 size 13 Proportional colour #1f2a2eff
 text "Mirror" at 231.8 774.0 size 13 Proportional colour #1f2a2eff
-text "Drag a point onto another point. Or click the first, then the second." at 12.0 718.0 size 13 Proportional colour #1f2a2eff
+text "Drag a point onto another. Or tap one, then the other." at 12.0 726.0 size 13 Proportional colour #1f2a2eff
