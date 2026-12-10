@@ -85,7 +85,7 @@ The shell stores `GalleryState`, `FoldState`, `ThrowState` and `ThrowStage` and 
 |---|---|
 | `ui` | The egui `Ui` of the whole window. The screen draws in its areas with `ui::widgets`. |
 | `frame.areas.panels` | `PanelAreas::Sides { left, right }` in the wide layout: draw both with `widgets::panel`. `PanelAreas::Sheet { tab, body }` in the narrow one: draw the content of `tab` into `body` with `widgets::panel_body`; `body` is `None` while the sheet is closed. The shell draws the sheet, its grip and its tabs. |
-| `frame.areas.tool_row`, `.hint` | The tool row (`widgets::tool_row`, or `widgets::time_slider` for a replay) and the hint line (`widgets::hint_line`). The shell has drawn their background. |
+| `frame.areas.tool_row`, `.hint` | The tool row (`widgets::tool_row`, or `widgets::time_slider` for a replay) and the hint line (`widgets::hint_line`). The shell has drawn their background. The hint has one line, and two on an upright phone; `hint_line` wraps the text into the lines its place has and cuts the rest with an ellipsis. |
 | `frame.areas.top_bar` | The screen's place in the top bar, wide enough for `TOP_BAR_BUTTONS` buttons: fill it with `widgets::row` and `widgets::icon_button`. Undo and redo of the fold screen go here. |
 | `frame.view.response` | Pointer input on the free part of the 3D view: hover, clicks, drags. |
 | `frame.view.rect` | The free part of the view in points. |
@@ -120,7 +120,8 @@ What D18 asks for, and the part of the contract that carries it:
 | Fold animation | A new geometry in `scene.paper` each frame, and `animating: true` until it ends. |
 | Snapping | `scene.marks`; `Metrics::snap_distance` (from `widgets::metrics`) is how near the pointer must be, in points; compare in window coordinates with `frame.view.to_screen`. |
 | Magnifier on touch | `widgets::magnifier(ui, name, focus, frame.view.rect)` gives a `Lens`; draw the surroundings of the point into it with `Lens::line`, `mark` and `ghost`, in window coordinates from `frame.view.to_screen`. |
-| Which flaps move | `widgets::choice_list` at the pointer. |
+| Which flaps move | `widgets::choice_list` at the pointer; `choice_list_with` ticks the choice in force. |
+| Valley, mountain or crease | `widgets::segmented`: a choice among a few options as one control of joined cells. |
 | Undo, redo, discarding later steps | `frame.areas.top_bar` with `widgets::icon_button`; `widgets::confirm_dialog`. |
 | Plane in flight | `scene.paper` with the pose of the moment. |
 | Chase and side cameras | `CameraRequest::Orbit` around the plane's position, or `CameraRequest::Set`. |
@@ -174,6 +175,17 @@ Five window events ask for no frame, because nothing the program draws can diffe
 
 Because the window sleeps, the real time between two frames can be minutes. `frame.dt` is therefore cut to `MAX_DT` (0.1 s), and never negative or not a number. A flight that adds `dt` stands still while nothing is drawn and goes on from there.
 
+#### Slow starts
+
+Two moments take long enough to notice. Measured on 2026-12-10 with a release build on a machine under load from other work (load average 17 to 30, GTX 1650); `cargo test -p paper-app --release --test shell -- --ignored start_times --nocapture` and the browser test "the time of the two slow starts is recorded" print them again.
+
+| Start | Native | Browser | What the player sees |
+|---|---|---|---|
+| The gallery's first frame, which folds and shapes every plane | 17 to 37 ms for the first two frames | Firefox 64 to 196 ms, Chromium 120 to 590 ms, Chromium in software 310 to 860 ms. In Chromium 94 to 193 ms of it are the program's frame; the rest is the renderer's first draw. | In the browser the page's "Loading Paperplane…" stays until this frame is on screen. |
+| Entering the Throw step, which builds the plane's airframe (`paper_flight::Airframe::new`) | 30 ms for the blank sheet, 70 to 270 ms for the presets; the first frame after it 1 to 2 ms | 230 to 510 ms for the Classic dart | The frame of the click says "One moment: getting the plane ready to fly." (`widgets::busy_note`), and the next frame enters the step, so the message is on screen while the program is busy. |
+
+The wait for the Throw step is not spread over frames: it is one call into `paper-flight`, which the shell cannot split, and the browser build has no second thread. Making it short is work for the flight model.
+
 #### Moving between screens
 
 | The player | What happens to state |
@@ -204,7 +216,7 @@ A screen keeps its tests and its snapshot references in its own folder, such as 
 
 | Workstream | Owns | Fills |
 |---|---|---|
-| D, fold screen | `src/fold_stage/` | Both side panels or three tabs, the tool row, the hint line, two top-bar buttons, the 3D view of the Fold and Shape steps. Changes the plane. |
+| D, fold screen | `src/fold_stage/` | Both side panels or three tabs, the tool row, the hint line, two top-bar buttons, the 3D view of the Fold and Shape steps. Changes the plane. Exports `paint_crease_pattern` to the crate, which the gallery draws its crease pattern with. The shell calls `FoldState::plane_replaced` and `FoldState::start_at_the_sheet`, and names the first tab "Shape" in the Shape step with the screen's own text. |
 | E, throw screen | `src/throw_stage/` | Both side panels or two tabs, the tool row, the hint line, the 3D view of the Throw step, the result card. Reads the plane. |
 | V, plane gallery | `src/gallery/` | Everything below the top bar of the start screen. Chooses the plane. |
 | Shell | Everything else in this crate, and `web-tests/` | |
@@ -229,7 +241,7 @@ assert_eq!(app.step(), Some(Step::Shape));
 app.tap("sheet-grip")?;
 app.advance(0.5);
 assert!(app.is_visible("sheet-body"));
-assert!(app.shows_text("Steps"), "the sheet shows its tabs");
+assert!(app.shows_text("Pattern"), "the sheet shows its tabs");
 
 // `Headless::start` opens the program as a player gets it: in the gallery.
 let mut app = Headless::start(1280.0, 800.0);
@@ -356,6 +368,8 @@ Two points of D18's wording, decided here for the shell (2026-12-09):
 
 - **On a phone undo and redo sit in the top bar**, between the steps and the menu, as the fold screen's two buttons. D18's "the top bar keeps only the three steps and a menu" therefore reads "the three steps, the screen's buttons and a menu".
 - **The step control drops its numbers when the cells get narrow.** It shows "1  Fold" while every cell has room for that label in bold, and "Fold" otherwise, as on a phone whose top bar also holds undo and redo. The order of the cells still shows the sequence.
+
+Opening the Throw step takes a moment, because the program then works out how the plane flies; the program says "One moment: getting the plane ready to fly." meanwhile.
 
 When the program draws without a graphics card (SwiftShader, llvmpipe, a fallback adapter), a line below the top bar says so and what to try; "Dismiss" hides it until the program starts again. The line has its own strip of the window: everything else begins below it, so nothing covers it or its button.
 
