@@ -13,7 +13,7 @@
 
 use paper_geom::{AREA_EPS, ConvexPolygon, DVec2, Line2};
 
-use crate::split::Bounds;
+use crate::overlap::Bounds;
 
 /// The most layers at one place of a packet.
 #[derive(Debug, Clone, Copy, PartialEq)]

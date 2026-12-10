@@ -28,8 +28,8 @@ use std::collections::BTreeSet;
 
 use paper_geom::{ConvexPolygon, Line2, Side};
 
-use crate::split::{Bounds, Joined, components, for_touching, lies_on};
-use crate::stack::{edge_lines, overlap};
+use crate::joined::{Joined, components, lies_on};
+use crate::overlap::{Bounds, edge_lines, for_touching, overlap};
 use crate::{Direction, Facet, FlapChoice, LineSpec, Mark, ReverseWay, Step};
 
 /// How a fold step moves its paper: the three kinds of step that move
@@ -110,6 +110,18 @@ pub(crate) struct Half {
     pub landing: Landing,
 }
 
+/// The direction in which each of `count` pieces turns: that of its half,
+/// `None` for paper that stays.
+pub(crate) fn directions(halves: &[Half], count: usize) -> Vec<Option<Direction>> {
+    let mut directions = vec![None; count];
+    for half in halves {
+        for &member in &half.members {
+            directions[member] = Some(half.direction);
+        }
+    }
+    directions
+}
+
 /// Why the moved paper of a reverse fold is no flap with a spine at the
 /// line: the piece where it shows, and a place on it on the sheet.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -176,7 +188,7 @@ fn hangs_on(pieces: &[(&Facet, bool)], joined: &[Joined], line: &Line2, members:
     found.into_iter().collect()
 }
 
-/// Two lines that are the same line, up to [`LENGTH_EPS`].
+/// Two lines that are the same line, up to [`paper_geom::LENGTH_EPS`].
 fn same_line(a: &Line2, b: &Line2) -> bool {
     a.dir().perp_dot(b.dir()).abs() < 1e-9 && a.side(b.point()) == Side::On
 }

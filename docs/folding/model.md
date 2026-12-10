@@ -52,7 +52,7 @@ flowchart LR
 | `fold` | `FoldProgram` | `Packet`: the flat-folded paper | `FoldFailure::Paper`, `FoldFailure::Step { step, error: FoldError }` |
 | `shape` | `Packet`, `Shape` | `PlaneGeometry`: flat panels in 3D | `ShapeError` |
 
-Code: [`preset.rs`](../../crates/paper-fold/src/preset.rs) (`parse_program`), [`packet.rs`](../../crates/paper-fold/src/packet.rs) (`fold`, `fold_step`, `preview_step`, `build`), [`shape.rs`](../../crates/paper-fold/src/shape.rs) (`shape`). The geometry they rest on is the crate [`paper-geom`](../../crates/paper-geom/src/lib.rs).
+Code: [`preset.rs`](../../crates/paper-fold/src/preset.rs) (`parse_program`), [`step.rs`](../../crates/paper-fold/src/step.rs) (`fold`, `fold_step`, `preview_step`, `build`), [`shape/mod.rs`](../../crates/paper-fold/src/shape/mod.rs) (`shape`). The geometry they rest on is the crate [`paper-geom`](../../crates/paper-geom/src/lib.rs).
 
 ### The worked example
 
@@ -259,15 +259,15 @@ Floating-point numbers make "on the line" and "the same point" a matter of toler
 |---|---|---|---|
 | `LENGTH_EPS` ($\varepsilon_L$) | $10^{-9}$ m | `paper-geom` | Two points are the same; a point lies on a line (`Side::On`). A nanometre is far below anything paper can show and far above rounding errors of coordinates of a metre ($\approx 10^{-16}$ m). |
 | `AREA_EPS` ($\varepsilon_A$) | $10^{-12}$ m² | `paper-geom` | A polygon smaller than a square micrometre does not exist. `split` drops such parts. |
-| `FINEST_DETAIL` ($\delta$) | $10^{-5}$ m | `split.rs` | The finest detail a fold can make: a hundredth of a millimetre, a tenth of the thickness of copy paper. A point of a construction this close to a corner means the corner, and no fold cuts off a piece narrower than this. The two tolerances above decide wrongly on smaller pieces. |
-| `THROUGH_CORNER` | $\varepsilon_L / 10$ | `split.rs` | A line this close to a corner passes through it. Lines built from landmarks pass their corners up to rounding, far below this. |
-| `PARALLEL_SINE` | $10^{-9}$ | `packet.rs` | Two edges of an `EdgeOnto` are parallel if the sine of their angle is below this. |
+| `FINEST_DETAIL` ($\delta$) | $10^{-5}$ m | `detail.rs` | The finest detail a fold can make: a hundredth of a millimetre, a tenth of the thickness of copy paper. A point of a construction this close to a corner means the corner, and no fold cuts off a piece narrower than this. The two tolerances above decide wrongly on smaller pieces. |
+| `THROUGH_CORNER` | $\varepsilon_L / 10$ | `detail.rs` | A line this close to a corner passes through it. Lines built from landmarks pass their corners up to rounding, far below this. |
+| `PARALLEL_SINE` | $10^{-9}$ | `construction.rs` | Two edges of an `EdgeOnto` are parallel if the sine of their angle is below this. |
 | `MAX_FREE_DISTANCE` | $10^{4}$ m | `program.rs` | The point of a free line lies at most this far from the origin. |
-| `MIN_FLAP_WIDTH_IN_RADII` | 3 | `packet.rs` | A flap must reach three bend radii past the fold line ([rule `TooThick`](#74-the-rules)). An estimate. |
+| `MIN_FLAP_WIDTH_IN_RADII` | 3 | `rules.rs` | A flap must reach three bend radii past the fold line ([rule `TooThick`](#74-the-rules)). An estimate. |
 | `ANGLE_EPS` | $10^{-9}$ rad | `mirror.rs` | Two angles of a shape are equal. |
 | `PANEL_TOLERANCE` | $10^{-7}$ m | `geometry.rs` | A panel is planar, convex and unstretched up to this. |
-| `MIN_GAP_IN_THICKNESSES` | 0.5 | `collide.rs` | Two sheets collide if they come closer than half a thickness. |
-| `EDGE_MARGIN_IN_THICKNESSES` | 2 | `collide.rs` | The collision check ignores a strip of two thicknesses along every edge, where paper meets at creases. |
+| `MIN_GAP_IN_THICKNESSES` | 0.5 | `shape/collide.rs` | Two sheets collide if they come closer than half a thickness. |
+| `EDGE_MARGIN_IN_THICKNESSES` | 2 | `shape/collide.rs` | The collision check ignores a strip of two thicknesses along every edge, where paper meets at creases. |
 
 Two literal numbers have no name: `ConvexPolygon::line_interval` treats a line as parallel to an edge below a rate of $10^{-12}$, and `Panel::new` refuses an area vector shorter than $10^{-12}$ m².
 
@@ -462,10 +462,10 @@ A landmark is only an offer. A `LineSpec` stores plain points of the sheet, and 
 
 ### 6.2 The constructed line
 
-`constructed_line(packet, spec)` gives the line exactly as the construction defines it.
+`constructed_line(paper, facets, spec)` gives the line exactly as the construction defines it.
 
 1. Check the construction with `LineSpec::validate`. A failure is `FoldError::LineUndefined`.
-2. For each point of the sheet: if a corner of a facet lies within $\delta$ of it, take that corner instead (`Packet::snapped`). Then find where the point lies on the packet (`Packet::locate`).
+2. For each point of the sheet: if a corner of a facet lies within $\delta$ of it, take that corner instead (`snapped`). Then find where the point lies on the packet (`Packet::locate`).
 3. Build the line from the points on the packet:
 
 | Construction | Line on the packet |
@@ -542,7 +542,7 @@ A line that fails the second test beside a guide line is the error `NearGuide { 
 
 None of the eight steps of the dart is moved: each line passes its corners up to rounding.
 
-Code: `constructed_line`, `edge_onto`, `Packet::snapped`, `resolve_line` in [`packet.rs`](../../crates/paper-fold/src/packet.rs); `near_corners`, `onto_near_corners`, `strays`, `require_wide_parts`, `cut_for`, `cut_all` in [`split.rs`](../../crates/paper-fold/src/split.rs); landmarks and `GuideLine` in [`crease_pattern.rs`](../../crates/paper-fold/src/crease_pattern.rs).
+Code: `constructed_line`, `edge_onto`, `snapped`, `resolve_line` in [`construction.rs`](../../crates/paper-fold/src/construction.rs); `near_corners`, `onto_near_corners`, `strays`, `require_wide_parts` in [`detail.rs`](../../crates/paper-fold/src/detail.rs); `cut_for`, `cut_all` in [`cut.rs`](../../crates/paper-fold/src/cut.rs); landmarks and `GuideLine` in [`crease_pattern.rs`](../../crates/paper-fold/src/crease_pattern.rs).
 Tests in [`tests/folding.rs`](../../crates/paper-fold/tests/folding.rs): `a_line_right_beside_a_corner_goes_through_it`, `a_line_is_moved_onto_corners_only_if_it_stays_where_it_was_asked_for`, `point_onto_lands_within_two_hundredths_of_a_millimetre`, `rule_the_fold_must_not_cut_off_a_sliver`, `a_fold_a_hair_beside_a_guide_line_is_moved_onto_it`, `rule_the_fold_must_not_run_a_hair_beside_a_guide_line`, `a_fold_beside_a_guide_line_is_offered_the_guide_line`, `a_bend_may_run_beside_a_guide_line`, `the_classic_dart_folds_from_landmarks_alone`; `edges_that_are_almost_parallel_fold_onto_each_other_exactly` in [`src/tests.rs`](../../crates/paper-fold/src/tests.rs). The fuzz check `check_fold_line` finds the folded line again from the result and requires every corner within 0.02 mm of the place the constructed line puts it.
 
 ## 7. One fold step
@@ -699,7 +699,7 @@ Figure 8 shows the eight steps of the dart, and the table below gives the number
 
 The line of steps 3 and 4 runs from the nose to the side of the sheet at $y = 43.51$ mm, at 22.5° to the centre line. The line of steps 6 and 7 runs through the nose at 11.25° to the centre fold. The folded dart has 16 facets, and at its thickest place, (111.96, 227) mm on the packet, all 16 lie on each other: 1.6 mm of paper.
 
-Code: `preview_step`, `fold_step`, `move_parts`, `check_tear`, `check_blocked`, `check_thickness` in [`packet.rs`](../../crates/paper-fold/src/packet.rs); `cut`, `flap_groups`, `choose`, `settle`, `joined_pairs` in [`split.rs`](../../crates/paper-fold/src/split.rs); `overlap` in [`stack.rs`](../../crates/paper-fold/src/stack.rs).
+Code: `preview_step`, `fold_step`, `move_parts` in [`step.rs`](../../crates/paper-fold/src/step.rs); `check_tear`, `check_blocked`, `check_thickness` in [`rules.rs`](../../crates/paper-fold/src/rules.rs); `cut`, `flap_groups`, `choose`, `settle` in [`cut.rs`](../../crates/paper-fold/src/cut.rs); `joined_pairs` in [`joined.rs`](../../crates/paper-fold/src/joined.rs); `overlap` in [`overlap.rs`](../../crates/paper-fold/src/overlap.rs).
 Tests: [`tests/folding.rs`](../../crates/paper-fold/tests/folding.rs) has one test per rule and per construction; the corpus has 11 programs that a fold must refuse with a given error at a given step ([section 14](#14-presets-and-the-corpus)).
 
 ## 8. What stays true after every step
@@ -820,7 +820,7 @@ Turning the paper over is not a step and not part of the engine. A fold that mov
 
 The file of the dart has 20 vertices, 35 edges (20 on the edge of the sheet, 9 `V`, 6 `M`) and 16 faces. The file holds the crease pattern only, not the layer order.
 
-Code: `crease`, `Packet::creases`, `Packet::layers_at` in [`packet.rs`](../../crates/paper-fold/src/packet.rs); `fold_assignment` and the pattern in [`crease_pattern.rs`](../../crates/paper-fold/src/crease_pattern.rs); `crease_of` in [`mirror.rs`](../../crates/paper-fold/src/mirror.rs); [`fold_file.rs`](../../crates/paper-fold/src/fold_file.rs).
+Code: `crease` in [`step.rs`](../../crates/paper-fold/src/step.rs); `Packet::creases`, `Packet::layers_at` in [`packet.rs`](../../crates/paper-fold/src/packet.rs); `fold_assignment` and the pattern in [`crease_pattern.rs`](../../crates/paper-fold/src/crease_pattern.rs); `crease_of` in [`mirror.rs`](../../crates/paper-fold/src/mirror.rs); [`fold_file.rs`](../../crates/paper-fold/src/fold_file.rs).
 Tests: [`tests/folding.rs`](../../crates/paper-fold/tests/folding.rs) for crease steps and the pattern; the property test requires as many edge assignments as edges in the FOLD file.
 
 ## 10. Mirrored folds and symmetry
@@ -1140,14 +1140,14 @@ In words: the paper has the same mass per area everywhere, and the panels cover 
 
 *Dart.* 18 panels, mass 4.9896 g, equal to the mass of the sheet ($0.08\ \text{kg/m}^2 \cdot 0.21\ \text{m} \cdot 0.297\ \text{m}$). The plane is 311.7 mm long ($x$ from −160.3 to +151.4 mm), has a span of 107.9 mm and a keel 57.9 mm deep at the tail. The centre of area of the panels, which is the centre of mass, lies at (−11.95, −6.99, 0) mm: 52 % of the length behind the nose. The layers of each wing lie at $y = 0.05, 0.15, 0.25, 0.35$ mm.
 
-Code: [`shape.rs`](../../crates/paper-fold/src/shape.rs), [`stack.rs`](../../crates/paper-fold/src/stack.rs), [`collide.rs`](../../crates/paper-fold/src/collide.rs), [`geometry.rs`](../../crates/paper-fold/src/geometry.rs).
-Tests: [`tests/shaping.rs`](../../crates/paper-fold/tests/shaping.rs) (22 tests on hinges, bends, heights, refusals); unit tests in `stack.rs` (`overlapping_facets_lie_a_thickness_apart`, `a_stack_is_the_same_from_both_sides`), `collide.rs` and `geometry.rs`; six corpus programs whose shape must be refused; the checks of the fuzz test on every shape that builds ([section 15](#15-property-tests-and-the-fuzz-test)).
+Code: [`shape/`](../../crates/paper-fold/src/shape/mod.rs): `mod.rs` (`shape`), `unfold.rs` (hinges, folds opened flat), `bend.rs`, `joint.rs` (the crease and turn of a fold, roots, axis heights), `pressed.rs` (pressed creases, wrapped flaps), `stack.rs` (layer heights), `collide.rs`, `frame.rs` (anchor, plane frame); [`geometry.rs`](../../crates/paper-fold/src/geometry.rs).
+Tests: [`tests/shaping.rs`](../../crates/paper-fold/tests/shaping.rs) (22 tests on hinges, bends, heights, refusals); unit tests in `shape/stack.rs` (`overlapping_facets_lie_a_thickness_apart`, `a_stack_is_the_same_from_both_sides`), `collide.rs` and `geometry.rs`; six corpus programs whose shape must be refused; the checks of the fuzz test on every shape that builds ([section 15](#15-property-tests-and-the-fuzz-test)).
 
 ## 12. Tucks and reverse folds
 
 A fold step lays its flap on top of the packet or under it. Two more moves put paper **between** layers: the **tuck** lays a flap into a pocket, and the **reverse fold** pushes the tip of a flap that is folded onto itself in between its two layers or wraps it around them. Both use the geometry of a fold unchanged: the moved paper is mirrored across the line, equation (12). They differ only in where the moved paper lands in the layer order, and that brings three new things: a rule for the new order, a check that no paper passes through paper, and, for the reverse fold, an angle condition. This section derives all three and runs them on a second worked example, the Zip Dart.
 
-The decisions are [D43 to D45](tucks-and-reverse-folds.md). The code is in [`motion.rs`](../../crates/paper-fold/src/motion.rs) (where moved paper lands) and [`layers.rs`](../../crates/paper-fold/src/layers.rs) (the check against paper through paper); `move_parts` in [`packet.rs`](../../crates/paper-fold/src/packet.rs) calls both.
+The decisions are [D43 to D45](tucks-and-reverse-folds.md). The code is in [`motion.rs`](../../crates/paper-fold/src/motion.rs) (where moved paper lands) and [`layers.rs`](../../crates/paper-fold/src/layers.rs) (the check against paper through paper); `move_parts` in [`step.rs`](../../crates/paper-fold/src/step.rs) calls both.
 
 ### 12.1 The moves as geometry
 
@@ -1186,7 +1186,7 @@ $$
 
 In words: the staying paper below every half, the lower half turned over, the staying paper between the halves, the upper half turned over, the staying paper above every half.
 
-**The sets above each half.** Let $P$ be the paper a half hangs on. The **pile** is the relation "piece $b$ lies on piece $a$": $b$ comes after $a$ in the order, and their outlines on the packet share area (`Piles`, built only from staying pieces). Let ${\uparrow}P$ be the staying pieces that a chain of the pile leads to upward from $P$, and ${\downarrow}P$ those it leads to downward. Then, with $S$ all staying pieces (`lies_above`):
+**The sets above each half.** Let $P$ be the paper a half hangs on. The **pile** is the relation "piece $b$ lies on piece $a$": $b$ comes after $a$ in the order, and their outlines on the packet share area (`Piles`, built only from staying pieces). Let ${\uparrow}P$ be the staying pieces that a chain of the pile leads to upward from $P$, and ${\downarrow}P$ those it leads to downward. Then, with $S$ all staying pieces (`seen_from`):
 
 $$
 A_h = \begin{cases}
@@ -1404,7 +1404,7 @@ The Zip Dart of Fold'N Fly is the worked example of this section, as the classic
 
 *Figure 27. The Zip Dart as the flight model gets it, with both wings at 90°: from above, from the side and from the front.*
 
-Code: `Motion`, `halves`, `split_at_spine`, `Plan`, `lies_above`, `Piles` in [`motion.rs`](../../crates/paper-fold/src/motion.rs); `passes_through`, `conflict` in [`layers.rs`](../../crates/paper-fold/src/layers.rs); `move_parts`, `check_blocked` in [`packet.rs`](../../crates/paper-fold/src/packet.rs); `crease_of`, `pair_up` in [`mirror.rs`](../../crates/paper-fold/src/mirror.rs).
+Code: `Motion`, `halves`, `split_at_spine`, `Plan`, `seen_from`, `Piles` in [`motion.rs`](../../crates/paper-fold/src/motion.rs); `passes_through`, `conflict` in [`layers.rs`](../../crates/paper-fold/src/layers.rs); `move_parts` in [`step.rs`](../../crates/paper-fold/src/step.rs); `check_blocked` in [`rules.rs`](../../crates/paper-fold/src/rules.rs); `crease_of`, `pair_up` in [`mirror.rs`](../../crates/paper-fold/src/mirror.rs).
 Tests: [`src/tests/moves.rs`](../../crates/paper-fold/src/tests/moves.rs) has a test for each rule, among them `a_tuck_passes_the_roof_that_blocks_a_fold`, `an_inside_reverse_fold_puts_the_tip_between_the_layers`, `an_outside_reverse_fold_wraps_the_tip_around_the_layers`, `a_reverse_fold_turns_the_tip_by_twice_the_angle_of_its_line`, `a_reverse_fold_the_wrong_way_for_its_angle_passes_through_paper`, `a_flap_without_a_spine_cannot_be_reversed`, `a_reverse_fold_cannot_open_and_holds_its_spine_shut` and `the_partner_of_a_reverse_fold_is_a_reverse_fold_the_same_way`; every packet they make also passes the checks of the fuzz test. The corpus has the Zip Dart. The property test and the fuzz test draw tucks and reverse folds ([section 15](#15-property-tests-and-the-fuzz-test)).
 
 ## 13. Thickness and crease springs

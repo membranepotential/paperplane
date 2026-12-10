@@ -19,7 +19,7 @@ pub(crate) fn count() {
 
 /// How many questions this thread has asked the engine: every call of
 /// [`crate::preview_step`] (and so of `fold_step`, `fold` and `build`),
-/// [`crate::flaps`], [`crate::resolve_line`], [`crate::shape`],
+/// [`crate::flaps`], [`crate::resolve_line`], [`crate::shape()`],
 /// [`crate::partner`], [`crate::partner_bend`], [`crate::symmetry`], and of
 /// `landmarks`, `creases`, `layers_at` and `thickest_place` of a packet.
 pub fn calls() -> u64 {

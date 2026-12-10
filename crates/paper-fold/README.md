@@ -23,17 +23,22 @@ Each stage returns a valid value or an error that says why not. No function pani
 | `paper` | `Paper`, `SheetSize` and the ranges a paper must lie in |
 | `program` | `FoldProgram`, `Step`, `ReverseWay`, `LineSpec`, `FlapChoice`, `Shape`, `Bend`, `Orientation`, and `FoldProgram::validate` |
 | `preset` | `Preset`, the planes that ship with the game, and `parse_program` |
-| `packet` | `Packet`, `Facet`, `fold_step`, `preview_step`, `fold`, `build`, `resolve_line`, `flaps`, `FoldError`, landmarks and the layers at a point |
+| `packet` | `Packet`, `Facet`: the folded paper and what a screen asks of it, landmarks, creases and the layers at a point |
+| `construction` | `resolve_line`, `ResolvedLine`: from a line construction to a line on the packet |
+| `step` | `fold_step`, `preview_step`, `fold`, `build`, `flaps`: one step and a whole program |
+| `rules` | The rules that refuse a step on the cut packet: tear, blocked, too thick, too many facets, no fold |
+| `error` | `FoldError`, `FoldFailure`, `BuildError` |
 | `place` | `Location`, `Mark`: where on the paper an answer points |
 | `mirror` | Mirrored folds: `partner`, `partner_bend`, `fold_pair`, `symmetry` |
-| `split` | Cuts the facets along a fold line and groups them into flaps |
+| `cut` | Cuts the facets along a fold line and groups them into flaps |
+| `detail` | The finest detail a fold can make: moves a line onto the corners it passes a hair away, refuses one that would cut a sliver (`Sliver`, `NearGuide`) |
 | `motion` | How a step moves its paper: the halves of a reverse fold, and where each half lands in the layers (fold, tuck, reverse fold) |
 | `layers` | The rule that a tuck or reverse fold puts no paper through paper (`PassesThrough`) |
-| `shape` | `shape`: opens folds and bends, places every facet in space, `ShapeError` |
-| `stack` | The height of each facet in the pile of layers |
+| `shape` | `shape`: opens folds and bends, places every facet in space, `ShapeError`. Its parts: `unfold` (the hinges, and folds opened flat), `bend`, `joint` (how a fold's flap turns and where it hangs), `pressed` (paper folded onto itself), `stack` (the height of each facet in the pile of layers), `collide` (no paper passes through other paper), `frame` (which paper keeps its place, and the plane frame) |
+| `joined` | Which facets share an edge on the sheet, and the groups such links connect |
+| `overlap` | Which polygons touch or share area: bounding rectangles, the sweep over them, the exact test for two convex polygons |
 | `pile` | `Packet::thickest_place`, `ThickestPlace`: the most layers that lie on each other at one place |
 | `probe` | `probe::calls()`: how often the questions of the fold screen were asked, for a test that a frame at rest asks none |
-| `collide` | The check that no paper passes through other paper |
 | `geometry` | `PlaneGeometry`, `Panel`: the output |
 | `crease_pattern`, `fold_file` | The creases on the unfolded sheet, and their export as a FOLD file |
 | `fixtures` | Three hand-made planes for the tests of other crates |

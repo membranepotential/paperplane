@@ -10,8 +10,9 @@ mod moves;
 use paper_geom::{Angle, DVec2, DVec3, LENGTH_EPS, Line2};
 use proptest::prelude::*;
 
+use crate::cut::{cut, settle};
+use crate::joined::{lies_on, shared_edge};
 use crate::motion::Motion;
-use crate::split::{cut, lies_on, settle, shared_edge};
 use crate::{
     CreaseKind, Direction, FlapChoice, FoldError, FoldProgram, HingeAngle, LineSpec, Packet, Paper, PlaneGeometry,
     Preset, ReverseWay, Shape, Step, fixtures, fold, fold_step, shape,
@@ -229,7 +230,7 @@ fn a_partial_flap_would_tear() {
     assert!(!lies_on(&pieces[strip_left].facet, joint, &line));
 
     let parts = settle(packet.facets(), pieces, &[strip_left].into());
-    let result = crate::packet::move_parts(&packet, parts, &line, crate::motion::Motion::Fold(Direction::Valley));
+    let result = crate::step::move_parts(&packet, parts, &line, crate::motion::Motion::Fold(Direction::Valley));
     assert!(matches!(result, Err(FoldError::WouldTear { .. })));
 }
 

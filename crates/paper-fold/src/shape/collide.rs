@@ -10,24 +10,30 @@
 //! the order of the layers: paper that lies on a flap at its crease is in
 //! the way of the flap.
 
-use paper_geom::DVec3;
+use paper_geom::{ConvexPolygon, DVec2, DVec3, LENGTH_EPS, Line2};
+
+use super::ShapeError;
+use super::joint::{Bodies, Joint, Root, Turn};
+use super::stack::Level;
+use crate::overlap::Bounds;
+use crate::{Facet, Location, Mark, Packet};
 
 /// Two layers of paper collide if their middle surfaces come closer than
 /// this many paper thicknesses. Layers lying on each other are a whole
 /// thickness apart, so a half tells the two cases apart with equal room for
 /// rounding on both sides.
-pub(crate) const MIN_GAP_IN_THICKNESSES: f64 = 0.5;
+const MIN_GAP_IN_THICKNESSES: f64 = 0.5;
 
 /// A facet is compared with other paper only this many thicknesses inside
 /// its own edges. The model places a flap about one straight axis, which is
 /// off by up to the thickness of the stack near a crease; two thicknesses
 /// cover that for the stacks of ordinary planes and stay far below anything
 /// visible.
-pub(crate) const EDGE_MARGIN_IN_THICKNESSES: f64 = 2.0;
+const EDGE_MARGIN_IN_THICKNESSES: f64 = 2.0;
 
 /// A flat convex piece of the paper's middle surface in space.
 #[derive(Debug, Clone)]
-pub(crate) struct Sheet {
+pub(super) struct Sheet {
     /// Sheets of one rigid body are never compared: they lie stacked as in
     /// the flat packet.
     pub body: usize,
@@ -61,7 +67,7 @@ impl Sheet {
 }
 
 /// The positions of the first two sheets of different bodies that collide, if any.
-pub(crate) fn find_collision(sheets: &[Sheet], thickness: f64) -> Option<(usize, usize)> {
+pub(super) fn find_collision(sheets: &[Sheet], thickness: f64) -> Option<(usize, usize)> {
     let reach = MIN_GAP_IN_THICKNESSES * thickness;
     sheets.iter().enumerate().find_map(|(i, a)| {
         let hit = sheets[i + 1..].iter().position(|b| a.body != b.body && closer_than(a, b, reach))?;
@@ -132,6 +138,118 @@ fn segment_distance(p: DVec3, q: DVec3, r: DVec3, s: DVec3) -> f64 {
         }
     }
     (p + d1 * along1).distance(r + d2 * along2)
+}
+
+/// The line of a joint, moved by `distance` into its flap.
+fn beside_crease(turn: &Turn, distance: f64) -> Option<Line2> {
+    let into_flap = turn.line.left_normal() * if turn.left { distance } else { -distance };
+    Line2::new(turn.line.point() + into_flap, turn.line.dir())
+}
+
+/// A point just beside the crease of `root`, on the flap, that `outline`
+/// covers. `beside` is the joint's line moved a little into the flap.
+fn covered_point(beside: &Line2, root: &Root, outline: &ConvexPolygon) -> Option<DVec2> {
+    let (enter, exit) = outline.line_interval(beside)?;
+    let (from, to) = (enter.max(root.from), exit.min(root.to));
+    (to - from > LENGTH_EPS).then(|| beside.at((from + to) / 2.0))
+}
+
+/// The polygon made smaller by `margin` on every side. `None` if nothing is left.
+fn inset(outline: &ConvexPolygon, margin: f64) -> Option<ConvexPolygon> {
+    outline.edges().try_fold(outline.clone(), |rest, (a, b)| {
+        // The inside lies on the left of every edge.
+        let edge = Line2::through(a, b)?;
+        let moved = Line2::new(edge.point() + edge.left_normal() * margin, edge.dir())?;
+        rest.split(&moved).left
+    })
+}
+
+/// The flat packet with its joints and the rigid bodies they make: what the
+/// collision checks look at.
+pub(super) struct Posed<'a> {
+    pub(super) facets: &'a [Facet],
+    pub(super) outlines: &'a [ConvexPolygon],
+    pub(super) levels: &'a [Level],
+    pub(super) joints: &'a [Joint],
+    /// The roots of each joint.
+    pub(super) roots: &'a [Vec<Root>],
+    pub(super) bodies: &'a Bodies,
+}
+
+/// Refuses a shape in which paper passes through other paper, at a crease
+/// or anywhere else, and names the joint to blame.
+pub(super) fn refuse_collisions(packet: &Packet, posed: &Posed, thickness: f64) -> Result<(), ShapeError> {
+    // One body cannot collide with itself: it lies as in the flat packet.
+    if posed.bodies.count() < 2 {
+        return Ok(());
+    }
+    let margin = EDGE_MARGIN_IN_THICKNESSES * thickness;
+    refuse_paper_at_creases(packet, posed, thickness, margin)?;
+    refuse_crossing_sheets(packet, posed, thickness, margin)
+}
+
+/// A crease stays in place while its flap turns. Paper that lies on the
+/// flap at the crease is therefore in the way at any angle, unless a joint
+/// of its own moved it away from there by more than the stack is high.
+fn refuse_paper_at_creases(packet: &Packet, posed: &Posed, thickness: f64, margin: f64) -> Result<(), ShapeError> {
+    let Posed { facets, outlines, levels, joints, roots, bodies } = *posed;
+    let bounds: Vec<Bounds> = outlines.iter().map(Bounds::of).collect();
+    let highest_pile = levels.iter().map(|level| level.pile()).max().unwrap_or(1);
+    let stack_height = f64::from(highest_pile) * thickness;
+    let stays = |facet: usize, rest: usize, at: DVec2| {
+        bodies.place(facet, at, 0.0).distance(bodies.place(rest, at, 0.0)) < stack_height + margin
+    };
+    for (joint, roots) in joints.iter().zip(roots) {
+        for root in roots {
+            let Some(beside) = beside_crease(&joint.turn, margin / 2.0) else { continue };
+            let in_the_way = (0..facets.len()).filter(|&facet| !joint.members[facet]).find_map(|facet| {
+                covered_point(&beside, root, &outlines[facet])
+                    .filter(|&probe| {
+                        // The facet order tells which of two facets lies above the other.
+                        let lifts = |member: usize| if joint.turn.rises { member < facet } else { member > facet };
+                        let pushed = (0..facets.len()).any(|member| {
+                            joint.members[member]
+                                && lifts(member)
+                                && bounds[member].touches(&bounds[facet])
+                                && outlines[member].contains(probe)
+                        });
+                        pushed && stays(facet, root.rest, probe)
+                    })
+                    .map(|probe| Mark::Point(facets[facet].placement.inverse().apply(probe)))
+            });
+            if let Some(on_sheet) = in_the_way {
+                return Err(joint.id.collides(Location::of(packet, on_sheet)));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Compares the sheets of different bodies, each a margin inside its
+/// facet's edges.
+fn refuse_crossing_sheets(packet: &Packet, posed: &Posed, thickness: f64, margin: f64) -> Result<(), ShapeError> {
+    let Posed { facets, outlines, levels, joints, bodies, .. } = *posed;
+    // Each sheet with its facet.
+    let (sheets, of_facet): (Vec<Sheet>, Vec<usize>) = (0..facets.len())
+        .filter_map(|facet| {
+            let (inner, height) = (inset(&outlines[facet], margin)?, levels[facet].height(thickness));
+            let corners = inner.vertices().iter().map(|&v| bodies.place(facet, v, height)).collect();
+            Some((Sheet::new(bodies.of(facet), corners), facet))
+        })
+        .unzip();
+    let Some((first, second)) = find_collision(&sheets, thickness) else { return Ok(()) };
+    let (a, b) = (bodies.joints(sheets[first].body), bodies.joints(sheets[second].body));
+    // The joint to blame turns one of the two bodies and not the other; of
+    // several, the innermost. The other paper is the sheet that it does not
+    // turn.
+    match (0..joints.len()).find(|j| a.contains(j) != b.contains(j)) {
+        Some(joint) => {
+            let other = of_facet[if a.contains(&joint) { second } else { first }];
+            let at = Location::of(packet, Mark::Point(facets[other].outline.centroid()));
+            Err(joints[joint].id.collides(at))
+        }
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]
