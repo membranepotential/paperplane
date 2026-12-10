@@ -11,17 +11,19 @@
 
 use std::sync::Arc;
 
+use paper_fold::PlaneGeometry;
 use paper_geom::{Angle, DMat3, DQuat, DVec3};
 
 use super::air::{Bend, ModeMotion, bent_load, closest_on_triangle, renew};
 use super::checks::{preset, preset_mesh, spread};
+use super::model::MeshModel;
 use super::motion::Weighted;
 use super::run::balance;
 use super::*;
 use crate::aero::Flow;
 use crate::lattice::PaperMotion;
 use crate::linalg::symmetric_eigen;
-use crate::structure::{MemberState, StiffnessParams};
+use crate::structure::{MemberState, StiffnessParams, Structure};
 use crate::{AeroParams, Environment, FlightModel, Simulation, ThrowParams};
 
 const GRAVITY: f64 = 9.80665;

@@ -11,8 +11,9 @@ use std::path::Path;
 use paper_fold::{Panel, Paper, PlaneGeometry, fold, parse_program, shape};
 use paper_geom::{Angle, DMat2, DVec2, DVec3};
 
+use super::model::{MASS_MATCH, MeshModel, matches_model};
 use super::*;
-use crate::structure::{FlightCondition, MachineDirection};
+use crate::structure::{FlightCondition, MachineDirection, StiffnessParams, Structure};
 use crate::surface::stack_gap;
 use crate::{AeroParams, Environment, FlightModel, Simulation, ThrowParams};
 
@@ -419,7 +420,7 @@ fn the_mesh_weighs_what_the_flight_model_weighs() {
     for name in PRESETS {
         let (plane, model, _, mesh) = preset_mesh(name, Layers::Loose);
         let exact = mesh.mesh.exact_moments(&mesh.frames, plane.paper().grammage.kg_per_m2());
-        let reach = super::reach(&mesh.frames);
+        let reach = super::model::reach(&mesh.frames);
         assert!(matches_model(&exact, model.mass(), model.inertia(), reach), "{name}");
         let lumped = mesh.mesh.lumped_moments();
         let inertia_error = size(lumped.inertia() - model.inertia()) / size(model.inertia());

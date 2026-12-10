@@ -20,6 +20,7 @@
 pub(crate) mod joints;
 pub(crate) mod panel;
 mod parts;
+pub(crate) use parts::FOLD_LINE_REACH;
 mod response;
 mod section;
 

@@ -15,7 +15,9 @@ use super::joints::Joint;
 /// Joints between the same two plates whose lines lie closer than this, in
 /// metres, belong to one fold line. The layers of a folded stack bend around
 /// each other, so their creases lie up to a few paper thicknesses apart.
-const FOLD_LINE_REACH: f64 = 0.003;
+/// The flexible plane holds a part at the joints within this reach of its
+/// fold line.
+pub(crate) const FOLD_LINE_REACH: f64 = 0.003;
 
 /// Two panels of one surface whose outlines share more than this area, m²,
 /// lie on each other. Panels that only touch share none.
