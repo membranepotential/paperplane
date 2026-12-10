@@ -5,7 +5,7 @@ use paper_fold::{Asymmetry, Direction, FoldError, NoPartner, ShapeError, ViewFro
 use super::propose::{FlapRun, Kind, Why};
 use super::settle::Dropped;
 use super::shaping::BendWhy;
-use super::steps::{Role, What};
+use super::steps::{Role, Seen, What};
 use super::{FoldTab, FoldTool};
 use crate::ui::text::{fold_error, shape_error};
 
@@ -30,6 +30,8 @@ pub const PREVIOUS: &str = "Previous";
 pub const NEXT: &str = "Next";
 pub const PREVIOUS_TIP: &str = "The paper one step earlier. Key: left arrow.";
 pub const NEXT_TIP: &str = "The paper one step later. Key: right arrow.";
+/// Why Previous and Next are off while a fold line waits.
+pub const WALK_WAITS: &str = "Fold the line shown, or cancel it, before you go to another step.";
 pub const CANNOT_FOLD: &str = "cannot be folded";
 pub const WAITS: &str = "(not folded)";
 pub const DELETE: &str = "Delete this step";
@@ -37,6 +39,8 @@ pub const DELETE_TIP: &str = "Takes the step shown out of the list. The later st
 pub const DELETE_FAILED: &str = "Delete the step that cannot be folded";
 pub const PATTERN_LEGEND: &str = "Blue dashes: valley. Red dash-dot: mountain. Grey: guide line and mirror line. \
      Yellow: the step shown.";
+/// After the legend while the paper is turned over.
+pub const PATTERN_TURNED_OVER: &str = "Turned over: the sheet is drawn from its underside.";
 
 pub const SYMMETRIC: &str = "Symmetric";
 pub const SHOW_IT: &str = "Show that step";
@@ -135,30 +139,38 @@ pub fn stale_step(error: &FoldError) -> &'static str {
     }
 }
 
-pub fn fold(direction: Direction) -> &'static str {
-    match direction {
-        Direction::Valley => "Valley fold",
-        Direction::Mountain => "Mountain fold",
-    }
-}
-
-/// The name of a row of the step list.
-pub fn entry(what: What) -> &'static str {
+/// The name of a row of the step list, for a player who sees the paper
+/// from `side`.
+pub fn entry(what: What, side: ViewFrom) -> &'static str {
+    let seen = |stored: Direction| Seen::from_stored(stored, side).direction();
     match what {
         What::Crease => "Crease",
-        What::Fold(direction) => fold(direction),
-        What::Pair(Direction::Valley) => "Valley folds, both sides",
-        What::Pair(Direction::Mountain) => "Mountain folds, both sides",
+        What::Fold(stored) => match seen(stored) {
+            Direction::Valley => "Valley fold",
+            Direction::Mountain => "Mountain fold",
+        },
+        What::Pair(stored) => match seen(stored) {
+            Direction::Valley => "Valley folds, both sides",
+            Direction::Mountain => "Mountain folds, both sides",
+        },
     }
 }
 
-/// The button that makes a fold the other way.
-pub fn turn(direction: Direction) -> &'static str {
-    match direction {
-        Direction::Valley => "Make it a mountain fold",
-        Direction::Mountain => "Make it a valley fold",
+/// The button that makes a fold the other way: what it becomes, as the
+/// player sees it.
+pub fn turn(becomes: Seen) -> &'static str {
+    match becomes.direction() {
+        Direction::Valley => "Make it a valley fold",
+        Direction::Mountain => "Make it a mountain fold",
     }
 }
+
+/// After the name of the row whose fold has no mirror image, while a new
+/// fold with Mirror on is refused for it.
+pub const NO_MIRROR_IMAGE: &str = "(no mirror image)";
+
+/// Under the step list while the paper is turned over.
+pub const LIST_TURNED_OVER: &str = "Turned over: the folds are named as you see them now.";
 
 /// A thickness in millimetres. Paper is tenths of a millimetre thick.
 pub fn millimetres(value: f64) -> String {
@@ -320,6 +332,11 @@ pub fn flap_choice(run: FlapRun, total: usize, side: ViewFrom, area: f64) -> Str
     format!("{}: {:.0} cm²", flaps(run, total, side), area * 1e4)
 }
 
+/// Under the field of a measure that could not read what the player typed.
+pub fn not_a_number(typed: &str) -> String {
+    format!("\u{201c}{typed}\u{201d} is no number. Type a distance such as 50 or 50,5 mm.")
+}
+
 /// A measured point: how far along its edge it lies.
 pub fn measured(length: f64) -> String {
     format!("{:.1} mm along the yellow edge.", length * 1000.0)
@@ -360,31 +377,37 @@ fn refused_fold(error: &FoldError, tool: FoldTool) -> &'static str {
 }
 
 /// Why a fold is refused. `nearest` says that a line that works is offered.
-pub fn refusal(why: &Why, tool: FoldTool, nearest: bool) -> String {
+/// `lone` is the row of the step list with the first fold that has no
+/// mirror image, where the paper is not symmetric.
+pub fn refusal(why: &Why, tool: FoldTool, nearest: bool, lone: Option<usize>) -> String {
     match why {
         Why::Fold(error) if nearest => format!("{} The grey line works.", refused_fold(error, tool)),
         Why::Fold(error) => refused_fold(error, tool).to_owned(),
         Why::Partner(error) => {
             format!("The mirror image of this fold is refused. {} {WITHOUT_MIRROR}", fold_error(error))
         }
-        Why::NoPartner(none) => no_partner(none),
+        Why::NoPartner(none) => no_partner(none, lone),
     }
 }
 
-fn no_partner(none: &NoPartner) -> String {
-    match none {
-        NoPartner::PacketNotSymmetric { .. } => {
+fn no_partner(none: &NoPartner, lone: Option<usize>) -> String {
+    match (none, lone) {
+        (NoPartner::PacketNotSymmetric { .. }, Some(row)) => format!(
+            "Step {row} has no mirror image, so the paper is not symmetric. Fold its mirror image first, or \
+             switch Mirror off to fold one side only."
+        ),
+        (NoPartner::PacketNotSymmetric { .. }, None) => {
             format!(
                 "The paper is not symmetric at the marked place, so this fold has no mirror image. {WITHOUT_MIRROR}"
             )
         }
-        NoPartner::NoSuchFlaps => format!("No flaps on the other side match this fold. {WITHOUT_MIRROR}"),
-        NoPartner::NotAMirrorImage => {
+        (NoPartner::NoSuchFlaps, _) => format!("No flaps on the other side match this fold. {WITHOUT_MIRROR}"),
+        (NoPartner::NotAMirrorImage, _) => {
             format!("This fold moves paper that its mirror image is built on. {WITHOUT_MIRROR}")
         }
-        NoPartner::NoMirrorLine => "The mirror line is no line. Use the centre line.".to_owned(),
-        NoPartner::Refused(error) => fold_error(error).to_owned(),
-        NoPartner::OnMirrorLine | NoPartner::OwnMirrorImage => "This fold is its own mirror image.".to_owned(),
+        (NoPartner::NoMirrorLine, _) => "The mirror line is no line. Use the centre line.".to_owned(),
+        (NoPartner::Refused(error), _) => fold_error(error).to_owned(),
+        (NoPartner::OnMirrorLine | NoPartner::OwnMirrorImage, _) => "This fold is its own mirror image.".to_owned(),
     }
 }
 
@@ -422,11 +445,12 @@ pub fn bend_waiting(bends: usize) -> &'static str {
     }
 }
 
-/// Why a bend line is refused.
-pub fn bend_refusal(why: &BendWhy, row: impl Fn(usize) -> usize) -> String {
+/// Why a bend line is refused. `lone` is the row of the first fold of the
+/// plane that has no mirror image.
+pub fn bend_refusal(why: &BendWhy, row: impl Fn(usize) -> usize, lone: Option<usize>) -> String {
     match why {
         BendWhy::Line(error) => fold_error(error).to_owned(),
-        BendWhy::NoPartner(none) => no_partner(none),
+        BendWhy::NoPartner(none) => no_partner(none, lone),
         BendWhy::Shape(error) => shape_refusal(error, row),
     }
 }

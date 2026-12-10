@@ -82,9 +82,10 @@ fn a_fold_at_an_earlier_step_leaves_a_plane_that_shapes_and_says_what_went() {
     assert!(player.plane().flight_ready().is_ok(), "the plane shapes: {:?}", player.plane().flight_ready().err());
     // The keel and the wings are gone, and their angles with them. One of
     // the two bends chose the lower wing of the plane folded in half, which
-    // is no more: the pair goes together.
+    // is no more: the pair goes together. The player reads it as the Shape
+    // step showed it: one slider of the wings, one pair of bends.
     let dropped = player.state().dropped.expect("the player is told");
-    assert_eq!((dropped.angles, dropped.bends), (2, 2));
+    assert_eq!((dropped.angles, dropped.bends), (1, 1));
     assert!(player.program().shape.bends.is_empty());
     assert!(player.app.shows_text(&text::dropped(dropped)), "in the hint line: {:?}", player.app.texts());
 

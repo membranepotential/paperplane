@@ -4,15 +4,16 @@
 use std::sync::Arc;
 
 use egui::{Align2, Key, Modifiers, Pos2, Ui};
-use paper_fold::{FoldFailure, HingeAngle, Packet, PlaneGeometry, Shape, Step, ViewFrom, shape};
+use paper_fold::{FoldFailure, HingeAngle, NoPartner, Packet, PlaneGeometry, Shape, Step, ViewFrom, shape};
 use paper_geom::{Angle, ConvexPolygon, DVec2, Line2};
 use paper_render::{Exaggeration, Pose};
 
 use super::bench::{self, Bench};
 use super::gesture::{Gesture, Grip, PointerInput, Reach};
-use super::panels::Measured;
+use super::number::typed_number;
+use super::panels::{Measured, Walk};
 use super::pick::{Anchor, Picks, Ticks};
-use super::propose::{Ask, Choice, Draft, FlapPick, FlapRun, Kind, Moved, Proposal, Refusal, choices, propose};
+use super::propose::{Ask, Choice, Draft, FlapPick, FlapRun, Kind, Moved, Proposal, Refusal, Why, choices, propose};
 use super::sight::Asked;
 use super::steps::entry_of;
 use super::{Action, Command, FoldState, FoldTab, FoldTool, Menu, ROOM, Turn, Turning, Waiting, Way, panels, text};
@@ -23,7 +24,7 @@ use crate::screen::{
 };
 use crate::ui::pen::{Dash, Ink, Pen, Weight};
 use crate::ui::registry::{self, TestId};
-use crate::ui::widgets::{self, Scale, Tone, Unit};
+use crate::ui::widgets::{self, Tone, Unit};
 use crate::ui::{text as shell_text, theme};
 use crate::view::Orbit;
 
@@ -89,9 +90,11 @@ pub fn pressed_anew(input: &mut egui::InputState, modifiers: Modifiers, key: Key
 
 impl Keys {
     pub fn read(ui: &Ui) -> Keys {
-        // A field the player types in keeps its keys: the arrows move in
-        // the number, Enter ends it.
-        if ui.ctx().egui_wants_keyboard_input() {
+        // A control the player clicked or tabbed to keeps the keys: the
+        // arrows move a slider or the cursor in a field, Enter ends the
+        // field. Escape takes the focus away first (egui does), so the next
+        // Escape cancels the line.
+        if ui.memory(|memory| memory.focused().is_some()) {
             return Keys::default();
         }
         ui.input_mut(|input| {
@@ -274,7 +277,8 @@ fn draw(
         _ => Vec::new(),
     };
 
-    let mut command = side_panels(ui, frame, state, plane, shown);
+    let lone = lone_fold(state, plane, proposal.as_ref());
+    let mut command = side_panels(ui, frame, state, plane, shown, lone);
     let row = tool_row(ui, frame, state, waiting.zip(proposal.as_ref()), &offered, shown);
     command = command.or(row.command);
     if keys.commit
@@ -294,6 +298,7 @@ fn draw(
         state.sight.hovered.get(Asked { draft, flaps, kind, mirror }, || propose(&ask(draft, flaps))).clone()
     });
     let proposal = previewed.or(proposal);
+    let lone = lone_fold(state, plane, proposal.as_ref()).map(|step| state.row_of_step(step));
     let state = &*state;
 
     // The mouse shows what a press would take; a finger has no hover.
@@ -304,7 +309,7 @@ fn draw(
         Gesture::Idle | Gesture::Proposed { .. } => hover.and_then(|at| reach.grip_at(tool, at, None)),
         Gesture::Lost | Gesture::Touched { .. } => None,
     };
-    let (hint, tone) = hint(state, plane, &picks, gesture, aimed, proposal.as_ref(), shown, metrics.touch);
+    let (hint, tone) = hint(state, plane, &picks, gesture, aimed, proposal.as_ref(), shown, metrics.touch, lone);
     widgets::hint_line(ui, frame.areas.hint, &hint, tone);
     if let Some(Err(refusal)) = &proposal {
         // The hint line says the reason. Where it is too short for it, a
@@ -315,7 +320,14 @@ fn draw(
         let in_hint = needed <= frame.areas.hint.width() * (lines - 0.15 * (lines - 1.0));
         if !(narrow && in_hint) {
             let room = if in_hint { Room::Needed } else { Room::Taken };
-            reason_card(ui, frame.view, &table, tool, refusal, room);
+            reason_card(
+                ui,
+                frame.view,
+                &table,
+                &text::refusal(&refusal.why, tool, refusal.instead.is_some(), lone),
+                refusal,
+                room,
+            );
         }
     }
 
@@ -403,13 +415,26 @@ fn turned(plane: &Plane, from: usize, to: usize, share: f64, side: ViewFrom) -> 
     Some(Placed { geometry: Arc::new(geometry), pose: bench.pose_lifted_by(-lowest) })
 }
 
+/// The step of the fold that keeps "Mirror" from finding the mirror image
+/// of the line asked about, if that is why the line is refused.
+fn lone_fold(state: &mut FoldState, plane: &Plane, proposal: Option<&Proposal>) -> Option<usize> {
+    let not_symmetric = |refusal: &Refusal| matches!(refusal.why, Why::NoPartner(NoPartner::PacketNotSymmetric { .. }));
+    match proposal {
+        Some(Err(refusal)) if not_symmetric(refusal) => state.sight.lone_fold(plane),
+        _ => None,
+    }
+}
+
 /// The panels beside the view, or the open tab of the sheet on a phone.
+/// `lone` is the step of the fold the step list marks as having no mirror
+/// image.
 fn side_panels(
     ui: &mut Ui,
     frame: &ScreenFrame<'_, FoldTab>,
     state: &FoldState,
     plane: &Plane,
     shown: usize,
+    lone: Option<usize>,
 ) -> Option<Command> {
     match frame.areas.panels {
         PanelAreas::Sides { left, right } => {
@@ -417,7 +442,7 @@ fn side_panels(
             // what the player presses. The drawing scrolls out below it.
             let from_left = widgets::panel(ui, "fold-left", left, |ui| {
                 widgets::panel_title(ui, text::STEPS);
-                let command = panels::steps(ui, state, plane, Some(shown));
+                let command = panels::steps(ui, state, plane, Some(Walk { shown, lone }));
                 widgets::separator(ui);
                 widgets::panel_title(ui, text::CREASE_PATTERN);
                 panels::crease_pattern(ui, state, plane);
@@ -434,7 +459,7 @@ fn side_panels(
             from_left.or(from_right)
         }
         PanelAreas::Sheet { tab, body: Some(body) } => widgets::panel_body(ui, "fold-sheet", body, |ui| match tab {
-            FoldTab::Steps => panels::steps(ui, state, plane, Some(shown)),
+            FoldTab::Steps => panels::steps(ui, state, plane, Some(Walk { shown, lone })),
             FoldTab::Pattern => {
                 panels::crease_pattern(ui, state, plane);
                 None
@@ -704,12 +729,11 @@ fn measure_card(
             let mut millimetres = measure.length * 1000.0;
             let range = 0.0..=measure.edge.length() * 1000.0;
             let id = TestId::indexed("measure", end);
-            let response = if compact {
-                number_field(ui, id.part("number"), name, &mut millimetres, range)
-            } else {
-                widgets::number_slider(ui, id, name, &mut millimetres, range, Unit::Millimetres, &Scale::default())
-            };
-            if response.on_hover_text(text::MEASURE_NOTE).changed() {
+            let mut moved = number_field(ui, id.part("number"), name, &mut millimetres, range.clone());
+            if !compact {
+                moved |= measure_slider(ui, id, &mut millimetres, range);
+            }
+            if moved {
                 let moved = picks.measured(measure.with_length(millimetres / 1000.0));
                 changed = Some(draft.with_point(end, moved));
             }
@@ -718,18 +742,21 @@ fn measure_card(
     })
 }
 
-/// A label with a field for a number of millimetres: the upper half of the
-/// kit's `number_slider`, for a card too small for the slider. The kit has
-/// no field of its own yet.
+/// A label with a field for a number of millimetres, as in the kit's
+/// `number_slider`. It reads what the player types by [`typed_number`],
+/// and says so under the field when that is no number; the distance then
+/// stays. True if the player changed the number.
 fn number_field(
     ui: &mut Ui,
     id: TestId,
     label: &str,
     millimetres: &mut f64,
     range: std::ops::RangeInclusive<f64>,
-) -> egui::Response {
+) -> bool {
     let height = widgets::metrics(ui).control_height;
     let span = (range.end() - range.start()).abs();
+    // What the player typed, if the field could not read it.
+    let refused: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
     let field = ui
         .horizontal(|ui| {
             ui.label(egui::RichText::new(label).color(theme::PENCIL));
@@ -740,14 +767,55 @@ fn number_field(
                     .range(range)
                     .speed(span / 200.0)
                     .fixed_decimals(unit.decimals())
-                    .suffix(unit.suffix());
+                    .suffix(unit.suffix())
+                    // Read once, when the player is done typing.
+                    .update_while_editing(false)
+                    .custom_parser(|typed| {
+                        let number = typed_number(typed);
+                        if number.is_none() {
+                            *refused.borrow_mut() = Some(typed.trim().to_owned());
+                        }
+                        number
+                    });
                 ui.add(field)
             })
             .inner
         })
         .inner;
     registry::record(ui, id, &field, true);
-    field
+    // The note stays until the player changes the number or types again.
+    let note = field.id.with("refused number");
+    if let Some(typed) = refused.into_inner() {
+        ui.data_mut(|data| data.insert_temp(note, typed));
+    } else if field.changed() || field.gained_focus() {
+        ui.data_mut(|data| data.remove_temp::<String>(note));
+    }
+    if let Some(typed) = ui.data(|data| data.get_temp::<String>(note)) {
+        widgets::verdict(ui, &text::not_a_number(&typed), Tone::Problem);
+    }
+    field.changed()
+}
+
+/// The slider under a measure's field, along the whole width of the card.
+/// A press on it gives it the keys, so that the arrows move the point
+/// along its edge instead of walking through the steps. True if the player
+/// moved it.
+fn measure_slider(ui: &mut Ui, id: TestId, millimetres: &mut f64, range: std::ops::RangeInclusive<f64>) -> bool {
+    let height = widgets::metrics(ui).control_height;
+    let slider = ui
+        .scope(|ui| {
+            ui.spacing_mut().slider_width = ui.available_width();
+            ui.spacing_mut().interact_size.y = height;
+            ui.add(egui::Slider::new(millimetres, range).show_value(false).text(""))
+        })
+        .inner
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(text::MEASURE_NOTE);
+    if slider.clicked() || slider.drag_started() {
+        slider.request_focus();
+    }
+    registry::record(ui, id, &slider, true);
+    slider.changed()
 }
 
 /// The corner of `room` for a card of `size` points that hides the fewest
@@ -773,6 +841,7 @@ fn hint(
     proposal: Option<&Proposal>,
     shown: usize,
     touch: bool,
+    lone: Option<usize>,
 ) -> (String, Tone) {
     let total = plane.program().steps.len();
     let measured = |grip: Option<Grip>| match grip {
@@ -780,7 +849,9 @@ fn hint(
         _ => None,
     };
     match (gesture, proposal) {
-        (_, Some(Err(refusal))) => (text::refusal(&refusal.why, state.tool, refusal.instead.is_some()), Tone::Problem),
+        (_, Some(Err(refusal))) => {
+            (text::refusal(&refusal.why, state.tool, refusal.instead.is_some(), lone), Tone::Problem)
+        }
         (Gesture::Proposed { .. }, Some(Ok(offer))) => {
             (text::waiting(state.kind, offer.steps.len()).to_owned(), Tone::Guide)
         }
@@ -839,7 +910,7 @@ pub fn fold_problem(state: &FoldState, plane: &Plane) -> Option<String> {
 /// Why a line is refused, in a card beside the paper, near the place the
 /// engine names: the hint line holds one line, and a phone shows only the
 /// start of it.
-fn reason_card(ui: &mut Ui, view: &ViewInput, table: &Table<'_>, tool: FoldTool, refusal: &Refusal, room: Room) {
+fn reason_card(ui: &mut Ui, view: &ViewInput, table: &Table<'_>, reason: &str, refusal: &Refusal, room: Room) {
     let middle = |from: DVec2, to: DVec2| (from + to) / 2.0;
     let on_line = refusal.line.as_ref().and_then(|line| across(table, line)).map(|(from, to)| middle(from, to));
     let place = match refusal.at {
@@ -858,7 +929,7 @@ fn reason_card(ui: &mut Ui, view: &ViewInput, table: &Table<'_>, tool: FoldTool,
     };
     if let Some((within, anchor)) = reason_place(view.rect, paper, place, room) {
         widgets::overlay_of_width(ui, "fold-refusal", within, anchor, REASON_WIDTH, |ui| {
-            widgets::verdict(ui, &text::refusal(&refusal.why, tool, refusal.instead.is_some()), Tone::Problem);
+            widgets::verdict(ui, reason, Tone::Problem);
         });
     }
 }

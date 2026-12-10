@@ -6,8 +6,9 @@
 //! come to mean other paper, or none. [`edited`] is the one place that
 //! decides what stays:
 //!
-//! - An **angle** of an opened fold stays if its fold is still in the
-//!   program and moves the same paper as before.
+//! - An **angle** of an opened fold stays if a step still folds the fold's
+//!   paper, see "The same paper" below. It goes to the step that folds
+//!   that paper now.
 //! - A **bend** stays if it bends the same paper of the finished packet as
 //!   before. A bend goes together with its mirror image: half a pair would
 //!   bend the plane to one side.
@@ -24,16 +25,48 @@
 //! A program that no longer folds to its end keeps the angles of the folds
 //! before the step that fails, and no bends: a bend is a line on the
 //! finished packet, which there is none of.
+//!
+//! # The same paper
+//!
+//! The paper of a fold is the set of pieces of the sheet it moves. Two sets
+//! are the same if they differ by less than [`SAME_PAPER`].
+//!
+//! - **A single fold** keeps its angle if the step it moved to after the
+//!   edit moves the same paper as before. A fold after a deleted step is
+//!   folded anew and can move other paper: then its angle goes.
+//! - **A pair** of mirrored folds keeps its angles if both of its folds
+//!   still find their paper. Each fold finds it at its own new step, or at
+//!   the step of its partner: the two folds of a pair may trade their
+//!   paper. Each angle goes with its paper, so a pair shaped apart stays
+//!   apart the right way round. If only one fold of a pair finds its paper,
+//!   both angles go: half a pair would open the plane to one side.
+//! - **A turned fold**, made the other way, is the same rule: it moves the
+//!   same paper to the other side, so it keeps its angle. The folds after
+//!   it are folded anew. They may move other paper, and lose their angles;
+//!   or the two folds of a later pair may trade their paper, as after the
+//!   fold that folds the plane in half is turned, and the angles trade
+//!   places with it.
+//!
+//! [`Edited::renumbered`] gives, for each old step, the step that moves its
+//! paper after the edit. The screen moves everything else it keeps under a
+//! step number along the same way.
+//!
+//! The player is told what went in the units of the Shape step: a slider of
+//! a fold or a pair of folds that lost its angle, and a bend or a pair of
+//! bends. It is counted after the first shape and the refusals of the
+//! engine, so an angle that comes back as it was is not counted.
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 use paper_fold::{
-    Bend, Direction, FoldProgram, HingeAngle, Packet, Shape, ShapeError, Step, fold_pair, preview_step, shape, symmetry,
+    Bend, FoldProgram, HingeAngle, Packet, Shape, ShapeError, Step, fold_pair, preview_step, shape, symmetry,
 };
 use paper_geom::{Angle, ConvexPolygon};
 
-use super::orient::orientation_of;
+use super::orient::{Folded, orientation_of};
 use super::propose::halves_lie_on_each_other;
+use super::steps::other_way;
 
 /// An edit of the steps of a program.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,11 +80,14 @@ pub enum Edit {
     FoldOn { keep: usize, steps: Vec<Step> },
 }
 
-/// What an edit of the steps took from the shape.
+/// What an edit of the steps took from the shape, in the controls of the
+/// Shape step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Dropped {
-    /// Opened folds whose angle is gone.
+    /// Sliders of a fold or of a mirrored pair whose angle is gone or
+    /// changed.
     pub angles: usize,
+    /// Bends, a mirrored pair counted once.
     pub bends: usize,
 }
 
@@ -61,11 +97,24 @@ impl Dropped {
     }
 }
 
+/// Where the steps of a program went in an edit: for each step before it,
+/// the step that moves its paper after it, see "The same paper".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Renumbering(Vec<Option<usize>>);
+
+impl Renumbering {
+    /// The step after the edit that moves the paper of `old`, if any.
+    pub fn step(&self, old: usize) -> Option<usize> {
+        self.0.get(old).copied().flatten()
+    }
+}
+
 /// A program after an edit of its steps.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Edited {
     pub program: FoldProgram,
     pub dropped: Dropped,
+    pub renumbered: Renumbering,
 }
 
 /// Two sets of pieces of the sheet cover the same paper if they differ by
@@ -109,13 +158,6 @@ fn bent(packet: &Packet, bend: &Bend) -> Option<Vec<ConvexPolygon>> {
     let fold = Step::Fold { line: bend.line, direction: bend.direction, flaps: bend.flaps.clone() };
     let preview = preview_step(packet, &fold).ok()?;
     Some(preview.moving.into_iter().map(|piece| piece.outline).collect())
-}
-
-fn other_way(direction: Direction) -> Direction {
-    match direction {
-        Direction::Valley => Direction::Mountain,
-        Direction::Mountain => Direction::Valley,
-    }
 }
 
 /// The steps with the fold at `steps` made the other way. The second fold
@@ -181,16 +223,31 @@ fn refused(error: &ShapeError) -> Refused {
     }
 }
 
-/// The mirrored pairs of folds of a program that folds.
-fn pairs_of(program: &FoldProgram) -> Vec<(usize, usize)> {
-    let unshaped = FoldProgram { shape: Shape::default(), ..program.clone() };
+/// The mirrored pairs of folds among the first `folded` steps of a
+/// program: those that fold.
+fn pairs_of(program: &FoldProgram, folded: usize) -> Vec<(usize, usize)> {
+    let mut unshaped = FoldProgram { shape: Shape::default(), ..program.clone() };
+    unshaped.truncate_steps(folded);
     symmetry(&unshaped).map(|symmetry| symmetry.pairs).unwrap_or_default()
+}
+
+/// The partner of the fold at `step` among `pairs`.
+fn partner_in(pairs: &[(usize, usize)], step: usize) -> Option<usize> {
+    pairs.iter().find_map(|&(a, b)| {
+        if a == step {
+            Some(b)
+        } else if b == step {
+            Some(a)
+        } else {
+            None
+        }
+    })
 }
 
 /// The hinges of the first shape of a plane: see the module documentation.
 fn first_hinges(program: &FoldProgram, run: &Run, end: &Packet) -> Vec<HingeAngle> {
     let mut hinges: Vec<HingeAngle> = Vec::new();
-    for (a, b) in pairs_of(program) {
+    for (a, b) in pairs_of(program, run.before.len()) {
         let in_half = run.before.get(a).is_some_and(|before| halves_lie_on_each_other(before, &program.mirror));
         if !in_half {
             continue;
@@ -232,11 +289,21 @@ pub fn edited(program: &FoldProgram, edit: &Edit) -> Option<Edited> {
         return None;
     }
 
-    let fold_stays = |hinge: &HingeAngle| {
-        let at = places.get(hinge.step).copied().flatten()?;
-        let same = same_paper(old.moved.get(hinge.step)?, new.moved.get(at)?);
-        same.then_some(HingeAngle { step: at, angle: hinge.angle })
+    // Where the paper of each old step went: see "The same paper".
+    let (old_pairs, new_pairs) = (pairs_of(program, old.before.len()), pairs_of(&after, new.before.len()));
+    let follow = |step: usize| {
+        let at = places.get(step).copied().flatten()?;
+        let paper = old.moved.get(step)?;
+        let candidates = std::iter::once(at).chain(partner_in(&new_pairs, at));
+        { candidates }.find(|&candidate| new.moved.get(candidate).is_some_and(|moved| same_paper(paper, moved)))
     };
+    let renumbered = Renumbering((0..program.steps.len()).map(follow).collect());
+    // A pair keeps its angles only where both of its folds find their paper.
+    let kept = |step: usize| {
+        let whole = partner_in(&old_pairs, step).is_none_or(|partner| renumbered.step(partner).is_some());
+        renumbered.step(step).filter(|_| whole)
+    };
+    let fold_stays = |hinge: &HingeAngle| kept(hinge.step).map(|step| HingeAngle { step, angle: hinge.angle });
     after.shape.hinges = program.shape.hinges.iter().filter_map(fold_stays).collect();
     after.shape.hinges.sort_by_key(|hinge| hinge.step);
     let bend_stays = |bend: &Bend| {
@@ -248,10 +315,10 @@ pub fn edited(program: &FoldProgram, edit: &Edit) -> Option<Edited> {
     // A bend goes with its mirror image: half a pair would bend the plane
     // to one side.
     let bends = &program.shape.bends;
-    let pairs = symmetry(program).map(|symmetry| symmetry.bend_pairs).unwrap_or_default();
-    let pair_of = |bend: usize| pairs.iter().position(|&(a, b)| a == bend || b == bend);
+    let old_bend_pairs = symmetry(program).map(|symmetry| symmetry.bend_pairs).unwrap_or_default();
+    let pair_of = |bend: usize| old_bend_pairs.iter().position(|&(a, b)| a == bend || b == bend);
     let alone: Vec<bool> = bends.iter().map(bend_stays).collect();
-    let stays = |bend: usize| match pair_of(bend).map(|pair| pairs[pair]) {
+    let stays = |bend: usize| match pair_of(bend).map(|pair| old_bend_pairs[pair]) {
         Some((a, b)) => alone.get(a) == Some(&true) && alone.get(b) == Some(&true),
         None => alone[bend],
     };
@@ -260,33 +327,57 @@ pub fn edited(program: &FoldProgram, edit: &Edit) -> Option<Edited> {
     let mut bend_pairs: Vec<Option<usize>> = kept.iter().map(|&bend| pair_of(bend)).collect();
 
     if let Some(end) = &new.end {
-        take_out_what_the_engine_refuses(&mut after, end, &mut bend_pairs);
-    }
-    let dropped = Dropped {
-        angles: program.shape.hinges.len() - after.shape.hinges.len(),
-        bends: program.shape.bends.len() - after.shape.bends.len(),
-    };
-    if let Some(end) = &new.end {
+        take_out_what_the_engine_refuses(&mut after, end, &new_pairs, &mut bend_pairs);
         if after.shape.hinges.is_empty() {
             after.shape.hinges = first_hinges(&after, &new, end);
         }
-        if let Some(orientation) = orientation_of(end, after.mirror, &after.shape.hinges) {
+        if let Some(orientation) = orientation_of(Folded::of(end), after.mirror, &after.shape.hinges) {
             after.shape.orientation = orientation;
         }
     }
-    Some(Edited { program: after, dropped })
+    let dropped = dropped(program, &after, &renumbered, &old_pairs, &old_bend_pairs);
+    Some(Edited { program: after, dropped, renumbered })
+}
+
+/// What the player sees gone after an edit that made `after` of `before`:
+/// the sliders whose angle the folds that hold their paper no longer have,
+/// and the bends that are no longer there, a pair counted once.
+fn dropped(
+    before: &FoldProgram,
+    after: &FoldProgram,
+    renumbered: &Renumbering,
+    pairs: &[(usize, usize)],
+    bend_pairs: &[(usize, usize)],
+) -> Dropped {
+    // A pair is one slider and one bend control: named by its earlier half.
+    let control = |pairs: &[(usize, usize)], at: usize| partner_in(pairs, at).map_or(at, |partner| partner.min(at));
+    let still = |hinge: &HingeAngle| {
+        let now = renumbered.step(hinge.step);
+        after.shape.hinges.iter().any(|kept| Some(kept.step) == now && kept.angle == hinge.angle)
+    };
+    let angles: BTreeSet<usize> =
+        before.shape.hinges.iter().filter(|hinge| !still(hinge)).map(|hinge| control(pairs, hinge.step)).collect();
+    let bends: BTreeSet<usize> = (0..before.shape.bends.len())
+        .filter(|&bend| !after.shape.bends.contains(&before.shape.bends[bend]))
+        .map(|bend| control(bend_pairs, bend))
+        .collect();
+    Dropped { angles: angles.len(), bends: bends.len() }
 }
 
 /// Takes the folds and bends out of the shape that the engine refuses on
-/// the packet `end`, each together with its mirror image. `bend_pairs`
-/// names the pair of each bend of the program, where it has one.
-fn take_out_what_the_engine_refuses(program: &mut FoldProgram, end: &Packet, bend_pairs: &mut Vec<Option<usize>>) {
-    let mut pairs = None;
+/// the packet `end`, each together with its mirror image. `pairs` are the
+/// mirrored pairs of folds of the program, `bend_pairs` names the pair of
+/// each bend, where it has one.
+fn take_out_what_the_engine_refuses(
+    program: &mut FoldProgram,
+    end: &Packet,
+    pairs: &[(usize, usize)],
+    bend_pairs: &mut Vec<Option<usize>>,
+) {
     while let Err(error) = shape(end, &program.shape) {
         match refused(&error) {
             Refused::Fold(step) => {
-                let pairs = pairs.get_or_insert_with(|| pairs_of(program));
-                let partner = pairs.iter().find_map(|&(a, b)| (a == step).then_some(b).or((b == step).then_some(a)));
+                let partner = partner_in(pairs, step);
                 let count = program.shape.hinges.len();
                 program.shape.hinges.retain(|hinge| hinge.step != step && Some(hinge.step) != partner);
                 if program.shape.hinges.len() == count {
@@ -323,7 +414,7 @@ fn take_out_what_the_engine_refuses(program: &mut FoldProgram, end: &Packet, ben
 
 #[cfg(test)]
 mod tests {
-    use paper_fold::{Preset, build, fold};
+    use paper_fold::{Direction, Preset, build, fold};
 
     use super::*;
 
@@ -356,7 +447,7 @@ mod tests {
 
         // Without its wings the dart has no fold to open and no wing to bend.
         let without_wings = edited(&dart, &Edit::Delete(6..8)).expect("made");
-        assert_eq!(without_wings.dropped, Dropped { angles: 2, bends: 2 });
+        assert_eq!(without_wings.dropped, Dropped { angles: 1, bends: 1 }, "one slider, one pair of bends");
         assert_eq!(without_wings.program.shape.hinges, []);
         assert!(build(&without_wings.program).is_ok(), "what is left shapes");
 
@@ -410,22 +501,79 @@ mod tests {
     }
 
     /// The other finding: turning the two wing folds of the dart one by
-    /// one kept their flap numbers, and the second fold was blocked.
+    /// one kept their flap numbers, and the second fold was blocked. Each
+    /// row of the dart, turned: what is made folds and shapes, and the
+    /// engine refuses the rest.
     #[test]
     fn a_pair_is_turned_through_the_engine_or_not_at_all() {
         let dart = dart();
-        // The corner folds go behind the sheet as well as in front of it.
-        if let Some(turned) = edited(&dart, &Edit::Turn(1..3)) {
-            assert_eq!(directions(&turned.program.steps[1..3]), [Direction::Mountain, Direction::Mountain]);
-            assert!(fold(&turned.program).is_ok(), "a turn that is made folds to the end");
+        // The corner folds and the second corner folds go behind the sheet
+        // as well as in front of it.
+        for row in [1..3, 3..5] {
+            let turned = edited(&dart, &Edit::Turn(row.clone())).expect("made");
+            assert_eq!(directions(&turned.program.steps[row.clone()]), [Direction::Mountain, Direction::Mountain]);
+            assert!(build(&turned.program).is_ok(), "{row:?}");
+            assert!(turned.dropped.is_nothing(), "{row:?} leaves the wings alone");
         }
-        // Whatever the engine says to the wings: no program that fails.
-        for steps in [6..8, 5..6, 3..5] {
-            if let Some(turned) = edited(&dart, &Edit::Turn(steps.clone())) {
-                assert!(build(&turned.program).is_ok(), "{steps:?}");
-                assert_ne!(directions(&turned.program.steps), directions(&dart.steps));
-            }
+        // The keel and the wings turned leave the paper where nothing can
+        // fold it next; a crease has no direction.
+        for row in [0..1, 5..6, 6..8] {
+            assert_eq!(edited(&dart, &Edit::Turn(row.clone())), None, "{row:?}");
+            assert!(!can_be_made(&dart, &Edit::Turn(row.clone())), "{row:?}: the list offers no turn");
         }
-        assert_eq!(edited(&dart, &Edit::Turn(0..1)), None, "a crease has no direction");
+    }
+
+    fn angles(program: &FoldProgram) -> Vec<(usize, f64)> {
+        program.shape.hinges.iter().map(|hinge| (hinge.step, hinge.angle.degrees().round())).collect()
+    }
+
+    fn with_angles(mut program: FoldProgram, angles: &[(usize, f64)]) -> FoldProgram {
+        for &(step, degrees) in angles {
+            let hinge = program.shape.hinges.iter_mut().find(|hinge| hinge.step == step).expect("open");
+            hinge.angle = Angle::from_degrees(degrees);
+        }
+        program
+    }
+
+    /// The finding of the second review: the Front Four with its wings at
+    /// 60°, and the fold that folds it in half made the other way. The
+    /// wings came back level, and the player read "Removed 4 angles".
+    #[test]
+    fn a_turned_fold_keeps_the_angles_of_the_folds_after_it() {
+        let front_four = with_angles(Preset::FrontFour.program(), &[(5, 60.0), (6, 60.0)]);
+        let turned = edited(&front_four, &Edit::Turn(4..5)).expect("made");
+        assert_eq!(angles(&turned.program), [(5, 60.0), (6, 60.0), (7, 90.0), (8, 90.0)]);
+        assert!(turned.dropped.is_nothing(), "nothing the player sees changed: {:?}", turned.dropped);
+        assert!(build(&turned.program).is_ok());
+        // The two folds of each later pair trade their paper.
+        assert_eq!([5, 6, 7, 8].map(|step| turned.renumbered.step(step)), [6, 5, 8, 7].map(Some));
+
+        // A pair shaped apart stays apart the right way round: each angle
+        // goes with its paper.
+        let apart = with_angles(Preset::FrontFour.program(), &[(5, 50.0), (6, 70.0)]);
+        let turned = edited(&apart, &Edit::Turn(4..5)).expect("made");
+        assert_eq!(&angles(&turned.program)[..2], [(5, 70.0), (6, 50.0)]);
+    }
+
+    /// A pair turned moves the same paper: the wings keep their angle.
+    #[test]
+    fn a_turned_pair_keeps_the_angles_of_the_folds_after_it() {
+        let dart = with_angles(dart(), &[(6, 70.0), (7, 70.0)]);
+        let turned = edited(&dart, &Edit::Turn(1..3)).expect("made");
+        assert_eq!(angles(&turned.program), [(6, 70.0), (7, 70.0)]);
+        assert!(turned.dropped.is_nothing());
+    }
+
+    /// A fold after a turned one that moves other paper loses its angle,
+    /// and the player is told what they see: the wings stand level again,
+    /// one slider, and the bends are gone.
+    #[test]
+    fn a_fold_that_moves_other_paper_loses_its_angle() {
+        let heavy = Preset::HeavyNosed.program();
+        assert_eq!(angles(&heavy), [(9, 85.0), (10, 85.0)]);
+        let turned = edited(&heavy, &Edit::Turn(5..6)).expect("made");
+        assert_eq!(turned.renumbered.step(9), None, "the wings fold other paper now");
+        assert_eq!(angles(&turned.program), [(9, 90.0), (10, 90.0)], "the first shape");
+        assert_eq!(turned.dropped, Dropped { angles: 1, bends: 1 });
     }
 }

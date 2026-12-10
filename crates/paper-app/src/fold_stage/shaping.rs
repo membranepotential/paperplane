@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use egui::{Key, Modifiers, Pos2, Ui};
 use paper_fold::{
-    Bend, Direction, FoldError, FoldProgram, HingeAngle, Location, MirrorLine, NoPartner, Packet, Shape, ShapeError,
-    ViewFrom, flaps, partner_bend, resolve_line, shape,
+    Bend, BuildError, Direction, FoldError, FoldProgram, HingeAngle, Location, MirrorLine, NoPartner, Packet, Shape,
+    ShapeError, ViewFrom, flaps, partner_bend, resolve_line, shape,
 };
 use paper_geom::{Angle, DVec2, DVec3, Line2};
 use paper_render::{Exaggeration, Pose};
@@ -23,13 +23,13 @@ use paper_render::{Exaggeration, Pose};
 use super::bench::Bench;
 use super::folding::{self, Table, exaggeration, read_pointer};
 use super::gesture::{Gesture, Reach};
-use super::orient::{on_plane, orientation_of};
+use super::orient::{Folded, on_plane, orientation_of};
 use super::panels::Measured;
 use super::pick::{Picks, Ticks};
 use super::propose::{Draft, FlapPick, FlapRun, Flaps, Kind, Moved, halves_lie_on_each_other, left_of};
 use super::sight::AskedBend;
-use super::steps::{Drag, Opening};
-use super::{Action, Command, FoldState, FoldTab, FoldTool, ROOM, ShapeControl, ShapeRefusal, panels, text};
+use super::steps::{Drag, Opening, other_way};
+use super::{Action, Command, FoldState, FoldTab, FoldTool, ROOM, Record, ShapeControl, ShapeRefusal, panels, text};
 use crate::plane::{FlightReady, Plane};
 use crate::screen::{
     CameraRequest, Ghost, GhostTone, PanelAreas, Placed, Pointer, SceneContent, ScreenFrame, ScreenOutput,
@@ -71,8 +71,8 @@ pub fn angle_of(program: &FoldProgram, step: usize) -> f64 {
 /// The program with the folds at `steps` opened to `degrees`. A fold at
 /// 180° has no hinge. The nose and the upper side are found again: they
 /// follow from the angles, whatever the order in which they were set.
-/// `packet` is the program's finished packet.
-pub fn with_hinges(program: &FoldProgram, packet: &Packet, steps: &[usize], degrees: f64) -> FoldProgram {
+/// `folded` is the program's finished packet.
+pub fn with_hinges(program: &FoldProgram, folded: Folded<'_>, steps: &[usize], degrees: f64) -> FoldProgram {
     let degrees = degrees.round().clamp(0.0, SHUT);
     let mut changed = program.clone();
     changed.shape.hinges.retain(|hinge| !steps.contains(&hinge.step));
@@ -81,7 +81,7 @@ pub fn with_hinges(program: &FoldProgram, packet: &Packet, steps: &[usize], degr
         changed.shape.hinges.extend(steps.iter().map(|&step| HingeAngle { step, angle }));
     }
     changed.shape.hinges.sort_by_key(|hinge| hinge.step);
-    with_its_nose_found(changed, packet)
+    with_its_nose_found(changed, folded)
 }
 
 /// The angle of a bend with its direction as a sign: a valley bend, which
@@ -90,13 +90,6 @@ pub fn signed_angle(bend: &Bend) -> f64 {
     match bend.direction {
         Direction::Valley => bend.angle.degrees(),
         Direction::Mountain => -bend.angle.degrees(),
-    }
-}
-
-fn other_way(direction: Direction) -> Direction {
-    match direction {
-        Direction::Valley => Direction::Mountain,
-        Direction::Mountain => Direction::Valley,
     }
 }
 
@@ -121,10 +114,10 @@ pub fn with_bend_angle(program: &FoldProgram, bends: &[usize], degrees: f64) -> 
 }
 
 /// The program with its nose and its upper side found from the plane, see
-/// `orient`. A plane that does not shape keeps the ones it has. `packet`
+/// `orient`. A plane that does not shape keeps the ones it has. `folded`
 /// is the program's finished packet.
-pub fn with_its_nose_found(mut program: FoldProgram, packet: &Packet) -> FoldProgram {
-    if let Some(orientation) = orientation_of(packet, program.mirror, &program.shape.hinges) {
+pub fn with_its_nose_found(mut program: FoldProgram, folded: Folded<'_>) -> FoldProgram {
+    if let Some(orientation) = orientation_of(folded, program.mirror, &program.shape.hinges) {
         program.shape.orientation = orientation;
     }
     program
@@ -227,43 +220,40 @@ fn place_of(error: &ShapeError) -> Option<Location> {
 impl FoldState {
     /// Changes the shape of the plane, if the engine takes the new shape.
     /// A plane that is already broken takes every change: one of them may
-    /// mend it.
+    /// mend it. The plane is shaped once: the shape is tried on the plane
+    /// itself, and taken back if the engine refuses it.
     fn reshape(&mut self, plane: &mut Plane, program: FoldProgram, control: ShapeControl, drag: Option<Drag>) {
         if program == *plane.program() {
             return;
         }
-        match shape(plane.packet(), &program.shape) {
-            Err(error) if plane.flight_ready().is_ok() => self.refused = Some(ShapeRefusal { control, error }),
-            _ => {
-                match drag {
-                    Some(drag) => self.history.record_drag(drag, plane.program()),
-                    None => self.history.record(plane.program()),
-                }
-                plane.set_program(program);
-                self.refused = None;
-                self.dropped = None;
-            }
+        let before = self.snapshot(plane);
+        let was_ready = plane.flight_ready().is_ok();
+        plane.set_program(program);
+        if was_ready && let Err(BuildError::Shape(error)) = plane.flight_ready() {
+            self.refused = Some(ShapeRefusal { control, error: error.clone() });
+            plane.set_program(before.program);
+            return;
         }
+        self.changed(before, drag.map_or(Record::Edit, Record::Drag));
     }
 
     /// The commands of the Shape step.
     pub(super) fn apply_to_shape(&mut self, plane: &mut Plane, command: Command) {
         let program = plane.program();
+        let folded = self.insight.folded(plane);
         match command {
             Command::Hinge { steps, degrees } => {
                 let Some(&first) = steps.first() else { return };
-                let changed = with_hinges(program, plane.packet(), &steps, degrees);
+                let changed = with_hinges(program, folded, &steps, degrees);
                 self.reshape(plane, changed, ShapeControl::Hinge(first), Some(Drag::Hinge(first)));
             }
             Command::Apart { steps, apart } => {
                 let Some(&first) = steps.first() else { return };
-                if apart {
-                    self.apart.insert(first);
-                } else {
-                    self.apart.remove(&first);
-                    let together = with_hinges(program, plane.packet(), &steps, angle_of(program, first));
+                if !apart {
+                    let together = with_hinges(program, folded, &steps, angle_of(program, first));
                     self.reshape(plane, together, ShapeControl::Hinge(first), None);
                 }
+                self.apart = self.apart.with(&steps, apart);
             }
             Command::BendAngle { bends, degrees } => {
                 let Some(&first) = bends.first() else { return };
@@ -277,18 +267,14 @@ impl FoldState {
                     at += 1;
                     !bends.contains(&(at - 1))
                 });
-                self.history.record(program);
-                plane.set_program(changed);
-                self.refused = None;
+                self.edit_program(plane, changed);
             }
             Command::BendStart => self.action = Action::Bending(Gesture::Idle),
             Command::Bend(bends) => {
                 let mut changed = program.clone();
                 changed.shape.bends.extend(bends);
-                self.history.record(program);
-                plane.set_program(changed);
+                self.edit_program(plane, changed);
                 self.action = Action::default();
-                self.refused = None;
             }
             _ => {}
         }
@@ -445,7 +431,10 @@ fn bending(
         command = Some(Command::Bend(offer.bends.clone()));
     }
     let (hint, tone) = match (&proposal, gesture) {
-        (Some(Err(refusal)), _) => (text::bend_refusal(&refusal.why, row_of(state)), Tone::Problem),
+        (Some(Err(refusal)), _) => {
+            let lone = state.insight.lone_fold().map(row_of(state));
+            (text::bend_refusal(&refusal.why, row_of(state), lone), Tone::Problem)
+        }
         (Some(Ok(offer)), _) => (text::bend_waiting(offer.bends.len()).to_owned(), Tone::Guide),
         (None, Gesture::Chosen(_) | Gesture::Dragging { .. }) => (text::BEND_SECOND.to_owned(), Tone::Guide),
         (None, _) => (text::bend_first(metrics.touch), Tone::Guide),
@@ -567,7 +556,7 @@ fn controls(ui: &mut Ui, state: &FoldState, plane: &Plane) -> Option<Command> {
         let name = text::opening(*role, row_of(state)(first));
         let angles: Vec<f64> = steps.iter().map(|&step| angle_of(program, step)).collect();
         let pair = steps.len() == 2;
-        let apart = pair && (state.apart.contains(&first) || (angles[0] - angles[1]).abs() > 0.5);
+        let apart = pair && (state.apart.holds(steps) || (angles[0] - angles[1]).abs() > 0.5);
         let mut slider = |ui: &mut Ui, label: &str, steps: &[usize]| {
             let mut degrees = angle_of(program, steps[0]);
             let id = TestId::indexed("hinge", steps[0]);
@@ -638,12 +627,13 @@ mod tests {
         let packet = fold(&dart).expect("the dart folds");
         assert_eq!(angle_of(&dart, 6), 90.0);
         assert_eq!(angle_of(&dart, 5), SHUT);
-        let wider = with_hinges(&dart, &packet, &[6, 7], 100.4);
+        let folded = Folded::of(&packet);
+        let wider = with_hinges(&dart, folded, &[6, 7], 100.4);
         assert_eq!((angle_of(&wider, 6), angle_of(&wider, 7)), (100.0, 100.0));
         assert_eq!(wider.shape.orientation.up, dart.shape.orientation.up, "the wings are still above the keel");
-        let shut = with_hinges(&dart, &packet, &[6, 7], 180.0);
+        let shut = with_hinges(&dart, folded, &[6, 7], 180.0);
         assert!(shut.shape.hinges.is_empty());
-        let one = with_hinges(&dart, &packet, &[7], 30.0);
+        let one = with_hinges(&dart, folded, &[7], 30.0);
         assert_eq!(angle_of(&one, 6), 90.0);
         assert!((angle_of(&one, 7) - 30.0).abs() < 1e-9);
     }
@@ -655,7 +645,8 @@ mod tests {
         let mut bare = dart();
         bare.shape = Shape::default();
         let packet = fold(&bare).expect("the dart folds");
-        let set = |program: &FoldProgram, steps: &[usize], degrees: f64| with_hinges(program, &packet, steps, degrees);
+        let folded = Folded::of(&packet);
+        let set = |program: &FoldProgram, steps: &[usize], degrees: f64| with_hinges(program, folded, steps, degrees);
         let keel_first = set(&set(&bare, &[5], 90.0), &[6, 7], 60.0);
         let wings_first = set(&set(&bare, &[6, 7], 60.0), &[5], 90.0);
         assert_eq!(keel_first, wings_first);

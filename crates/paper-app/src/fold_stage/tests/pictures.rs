@@ -24,7 +24,7 @@ use crate::plane::Origin;
 /// The folder the pictures go to.
 const FOLDER: &str = "PAPERPLANE_FOLD_PICTURES";
 
-fn save(player: &mut Player, name: &str) {
+pub(super) fn save(player: &mut Player, name: &str) {
     let folder = PathBuf::from(std::env::var_os(FOLDER).expect("the folder for the pictures is set"));
     std::fs::create_dir_all(&folder).expect("the folder can be made");
     let picture = player.app.snapshot().expect("a graphics adapter");

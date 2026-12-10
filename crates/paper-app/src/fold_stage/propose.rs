@@ -19,6 +19,7 @@ use paper_fold::{
 use paper_geom::{Angle, DVec2, Isometry2, Line2};
 
 use super::pick::{Anchor, Edge, Picks};
+use super::steps::Seen;
 
 /// Two points of a packet closer than this lie on each other, in metres.
 const SAME_PLACE: f64 = 1e-6;
@@ -36,10 +37,11 @@ pub enum Kind {
 impl Kind {
     pub const ALL: [Kind; 3] = [Kind::Valley, Kind::Mountain, Kind::Crease];
 
-    pub fn direction(self) -> Option<Direction> {
+    /// The fold the player asks for, as they see it. `None` for a crease.
+    pub fn seen(self) -> Option<Seen> {
         match self {
-            Kind::Valley => Some(Direction::Valley),
-            Kind::Mountain => Some(Direction::Mountain),
+            Kind::Valley => Some(Seen::VALLEY),
+            Kind::Mountain => Some(Seen::MOUNTAIN),
             Kind::Crease => None,
         }
     }
@@ -284,12 +286,7 @@ pub struct Ask<'a> {
 impl Ask<'_> {
     /// The direction of the fold in the engine's terms. `None` for a crease.
     fn direction(&self) -> Option<Direction> {
-        let seen = self.kind.direction()?;
-        Some(match (self.side, seen) {
-            (ViewFrom::Above, seen) => seen,
-            (ViewFrom::Below, Direction::Valley) => Direction::Mountain,
-            (ViewFrom::Below, Direction::Mountain) => Direction::Valley,
-        })
+        Some(self.kind.seen()?.stored(self.side))
     }
 }
 
