@@ -82,7 +82,7 @@ mod tests {
     use crate::flex::Layers;
     use crate::flex::checks::{flex_of, preset};
     use crate::structure::StiffnessParams;
-    use crate::{Ending, RigidState};
+    use crate::{Ending, PHYSICS_DT, RigidState};
     use paper_geom::Angle;
 
     /// How a flight ended and where the plane was then, after at most 3 s.
@@ -139,6 +139,35 @@ mod tests {
             assert!(matches!(rigid, PaperFlight::Stiff(_)));
             assert_eq!(flown(simulation(rigid)), expected, "{paper:?}");
         }
+    }
+
+    /// `simulate_paper` records the flight of `PaperFlight::new` to its end,
+    /// with the strains, and the largest turn for bending paper only. A
+    /// flight time out of range is refused first, as `simulate` refuses it.
+    #[test]
+    fn simulate_paper_records_the_flight_of_its_paper() {
+        use crate::{Quantity, simulate_paper};
+        let flex = Arc::new(flex_of(&preset("the_basic"), StiffnessParams::default(), Layers::Loose));
+        let throw = ThrowParams { speed: 25.0, elevation: Angle::from_degrees(10.0), ..ThrowParams::default() };
+        let (environment, params) = (Environment::default(), AeroParams::default());
+        for paper in [PaperMode::Stiff, PaperMode::Bending] {
+            let plane = Plane::Bendable(Arc::clone(&flex));
+            let (trajectory, most) = simulate_paper(plane.clone(), paper, throw, environment, params, 60.0).unwrap();
+            let expected = simulation(PaperFlight::new(plane, paper, throw, environment, params).unwrap());
+            let (ending, state) = flown(expected.clone());
+            assert!(matches!(ending, Some(Ending::FoldedUp(_))), "{paper:?}: {ending:?}");
+            assert_eq!((trajectory.ending, trajectory.samples.last()), (ending, Some(&state)), "{paper:?}");
+            assert!(!trajectory.strains.is_empty(), "{paper:?}");
+            assert_eq!(trajectory.samples.len() as f64 - 1.0, (ending.unwrap().time() / PHYSICS_DT).round());
+            match paper {
+                PaperMode::Stiff => assert_eq!(most, None),
+                PaperMode::Bending => assert!(most.is_some_and(|most| most.degrees() > 45.0), "{most:?}"),
+            }
+        }
+        let endless =
+            simulate_paper(Plane::Bendable(flex), PaperMode::Stiff, throw, environment, params, f64::INFINITY);
+        let refused = SimulationError::OutOfRange { quantity: Quantity::MaxTime, value: f64::INFINITY };
+        assert_eq!(endless.unwrap_err(), refused);
     }
 
     /// A throw that cannot start is refused as `Simulation::new` refuses

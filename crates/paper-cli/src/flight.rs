@@ -2,9 +2,10 @@
 //! default hall and air of `paper-flight` with the paper the request asks
 //! for. No printing here; `main` prints the results.
 //!
-//! A paper of the throw screen flies through `PaperFlight::new`, the one
-//! place in `paper-flight` that chooses how a throw flies (D68, D73), with
-//! the bending model the screen builds. So a throw of the tool lands where
+//! A paper of the throw screen flies through `simulate_paper`, which
+//! records the flight of `PaperFlight::new`, the one place in
+//! `paper-flight` that chooses how a throw flies (D68, D73), with the
+//! bending model the screen builds. So a throw of the tool lands where
 //! the same throw on the screen lands, and the `paper-cli` line of the
 //! session log reproduces the result card.
 
@@ -14,8 +15,7 @@ use std::sync::Arc;
 use paper_flight::flex::{FlexError, FlexModel, Layers};
 use paper_flight::structure::{StiffnessError, StiffnessParams, Structure};
 use paper_flight::{
-    AeroParams, Environment, FlightModel, FlightReport, Handling, MAX_FLIGHT_TIME, PHYSICS_DT, PaperFlight, Plane,
-    Quantity, Simulation, SimulationError, Trajectory, simulate,
+    AeroParams, Environment, FlightModel, FlightReport, Handling, Plane, Trajectory, simulate, simulate_paper,
 };
 use paper_fold::{PlaneGeometry, fixtures, fold, parse_program, shape};
 use paper_geom::Angle;
@@ -73,13 +73,12 @@ pub fn fly(geometry: &PlaneGeometry, model: FlightModel, request: &Request) -> R
     let (trajectory, bent, unbendable) = match request.paper {
         Paper::Rigid => (simulate(model, throw, environment, params, max_time).map_err(Error::Flight)?, None, None),
         Paper::Screen(paper) => {
-            check_max_time(max_time)?;
             let (plane, unbendable) = match bending_model(geometry, &model) {
                 Ok(flex) => (Plane::Bendable(Arc::new(flex)), None),
                 Err(why) => (Plane::Unbendable(model), Some(why)),
             };
-            let flight = PaperFlight::new(plane, paper, throw, environment, params).map_err(Error::Flight)?;
-            let (trajectory, bent) = record(flight, max_time);
+            let (trajectory, bent) =
+                simulate_paper(plane, paper, throw, environment, params, max_time).map_err(Error::Flight)?;
             (trajectory, bent, unbendable)
         }
     };
@@ -94,55 +93,11 @@ fn bending_model(geometry: &PlaneGeometry, model: &FlightModel) -> Result<FlexMo
     FlexModel::new(geometry, structure, Layers::Loose).map_err(Unbendable::Model)
 }
 
-/// `simulate` refuses a flight time out of range before it flies; so does a
-/// paper of the throw screen.
-fn check_max_time(max_time: f64) -> Result<(), Error> {
-    if (0.0..=MAX_FLIGHT_TIME).contains(&max_time) {
-        Ok(())
-    } else {
-        Err(Error::Flight(SimulationError::OutOfRange { quantity: Quantity::MaxTime, value: max_time }))
-    }
-}
-
-/// Flies `flight` until it lands, folds up or `max_time` seconds have
-/// passed, as `simulate` does a stiff one. For bending paper also returns
-/// the largest turn of a part against its fold line over the flight.
-fn record(flight: PaperFlight, max_time: f64) -> (Trajectory, Option<Angle>) {
-    let (mut simulation, flex) = match flight {
-        PaperFlight::Stiff(simulation) => (simulation, None),
-        PaperFlight::Bending { simulation, flex } => (simulation, Some(flex)),
-    };
-    // The largest turn now, radians. A plane too stiff for any mode below
-    // the cap has no shape: it stays unbent.
-    let turn = |simulation: &Simulation| {
-        flex.as_deref().map(|flex| {
-            simulation
-                .shape()
-                .map_or(0.0, |shape| flex.part_turns(shape).iter().map(|turn| turn.length()).fold(0.0, f64::max))
-        })
-    };
-    let mut samples = vec![*simulation.state()];
-    let mut most = turn(&simulation);
-    let mut ending = None;
-    // Counting steps, as `simulate` does: no step too many or too few.
-    for _ in 0..(max_time / PHYSICS_DT).round() as usize {
-        ending = simulation.advance();
-        samples.push(*simulation.state());
-        most = most.zip(turn(&simulation)).map(|(most, now)| most.max(now));
-        if ending.is_some() {
-            break;
-        }
-    }
-    let strains = simulation.strains().to_vec();
-    let trajectory = Trajectory { sample_interval: PHYSICS_DT, samples, ending, strains };
-    (trajectory, most.map(Angle::from_radians))
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use paper_flight::{Ending, Obstacle, PaperMode, ThrowParams};
+    use paper_flight::{Ending, Obstacle, PaperMode, Simulation, ThrowParams};
 
     use super::*;
 

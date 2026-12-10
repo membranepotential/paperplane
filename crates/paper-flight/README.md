@@ -17,7 +17,7 @@ The crate is pure: no I/O, no clock, no randomness. The same input gives the sam
 | `added_mass` | The 6×6 added mass of the plane |
 | `mass` | Mass, first and second moment of thin triangles of paper: the mass properties of the flight model and of the mesh of the flexible plane |
 | `linalg` | The small dense linear algebra: 3×3 helpers, 6×6 matrices of a motion, the eigenproblem of a small symmetric matrix (Jacobi), and LU factors for many right-hand sides |
-| `sim` | A flight in progress: `Simulation` (stiff, flexible or watched), `Ending`, `GuardActivity`. Its files: `input` (the limits, `Quantity`, `SimulationError`), `hall` (`Obstacle`, `Landing`, the first contact), `integrator` (the Runge–Kutta step), `fold_up` (`FOLD_TIME`, `FoldUp`, `Strain`), `checked` (`CheckedFlight`, the flight with the stiffness check), `record` (`Trajectory`, `simulate`, `simulate_with_structure`), `paper` (`PaperFlight`, `PaperMode`, `Plane`: how a throw of stiff or bending paper flies) |
+| `sim` | A flight in progress: `Simulation` (stiff, flexible or watched), `Ending`, `GuardActivity`. Its files: `input` (the limits, `Quantity`, `SimulationError`), `hall` (`Obstacle`, `Landing`, the first contact), `integrator` (the Runge–Kutta step), `fold_up` (`FOLD_TIME`, `FoldUp`, `Strain`), `checked` (`CheckedFlight`, the flight with the stiffness check), `record` (`Trajectory`, `simulate`, `simulate_with_structure`, `simulate_paper`), `paper` (`PaperFlight`, `PaperMode`, `Plane`: how a throw of stiff or bending paper flies) |
 | `flex` | The flexible plane, see [The flexible plane: structure](#the-flexible-plane-structure): the mesh (`mesh`, `triangulate`), its springs (`energy`), the sparse solve (`sparse`), the modes (`modes`, `motion`), `FlexModel` (`model`), `Shape` and `ReleaseShape` (`shape`), the air on the bent plane (`air`) and the bending part of a flight (`run`) |
 | `handling` | What the force model says about a plane before it is thrown: `Handling` with `Balance`, `Trim`, `Glide`, `SpeedRange` and `YawStability` (decision D20) |
 | `report` | What happened in a flight: `FlightReport` with `FlightClass`, `FlightEvent`, `FlightNumbers` and `Tip` (decision D20) |
@@ -582,6 +582,8 @@ let Ok(PaperFlight::Stiff(mut simulation)) = flight else { panic!("stiff paper f
 let ending = (0..).find_map(|_| simulation.advance()).unwrap();
 assert!(matches!(ending, Ending::Landed(_)));
 ```
+
+`simulate_paper(plane, paper, throw, environment, params, max_time)` flies a `PaperFlight` to its end as `simulate` flies a stiff plane, and returns the `Trajectory` with its strains and, for bending paper, the largest turn of a part against its fold line. `paper-cli` flies its papers with it.
 
 `CheckedFlight`, the older stiffness check of D21, is not flown by the app or `paper-cli` any more. It stays with its tests and the validation tables of D21.
 

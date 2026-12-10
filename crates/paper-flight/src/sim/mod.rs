@@ -42,7 +42,7 @@ pub use fold_up::{FOLD_TIME, FoldUp, Strain};
 pub use hall::{Landing, Obstacle};
 pub use input::{MAX_FLIGHT_TIME, MAX_THROW_SPEED, MAX_THROW_SPIN, Quantity, SimulationError};
 pub use paper::{PaperFlight, PaperMode, Plane};
-pub use record::{Trajectory, simulate, simulate_with_structure};
+pub use record::{Trajectory, simulate, simulate_paper, simulate_with_structure};
 
 use fold_up::{FoldWatch, load_factor};
 use hall::{Contact, check_start, first_contact, near_hall};

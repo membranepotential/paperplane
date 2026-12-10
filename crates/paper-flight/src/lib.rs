@@ -23,7 +23,7 @@ pub use report::{FlightClass, FlightEvent, FlightNumbers, FlightReport, Moment, 
 pub use sim::{
     CheckedFlight, Ending, FOLD_TIME, FoldUp, GuardActivity, Landing, MAX_FLIGHT_TIME, MAX_THROW_SPEED, MAX_THROW_SPIN,
     Obstacle, PaperFlight, PaperMode, Plane, Quantity, Simulation, SimulationError, Strain, Trajectory, simulate,
-    simulate_with_structure,
+    simulate_paper, simulate_with_structure,
 };
 pub use throw::ThrowParams;
 

@@ -12,7 +12,7 @@ The tool turns the command line into one typed value, does the work in plain fun
 | --- | --- |
 | `args` | `Args`, the command line as `clap` parses it, and its translation into a `Request`. Its doc comments are the text of `--help` |
 | `request` | `Request`: the plane (`PlaneSource`: a `Fixture` or a program file), the throw (`ThrowParams`), the paper (`Paper`: `Screen` with a `PaperMode` of `paper-flight`, `Stiff` or `Bending`, or `Rigid`), the flight time and the files to write. It holds only what can be combined |
-| `flight` | `geometry` gets the plane: a fixture, or `parse_program`, `fold` and `shape` of a program. `fly` builds the `Handling` values, flies the plane in the default hall and air and builds the `FlightReport`. For a paper of the throw screen it builds the plane's bending model as the screen does (`FlexModel` with loose layers) and flies `PaperFlight::new`; for bending paper it keeps the largest turn of a part against its fold line. `Unbendable` says why a plane has no bending model |
+| `flight` | `geometry` gets the plane: a fixture, or `parse_program`, `fold` and `shape` of a program. `fly` builds the `Handling` values, flies the plane in the default hall and air and builds the `FlightReport`. For a paper of the throw screen it builds the plane's bending model as the screen does (`FlexModel` with loose layers) and flies `simulate_paper`, which records the flight of `PaperFlight::new` and, for bending paper, the largest turn of a part against its fold line. `Unbendable` says why a plane has no bending model |
 | `words` | Every line of text, from the typed values. `paper-flight` gives no words, only data (decision D20); the app has its own wording |
 | `files` | The CSV file of `--csv`, and the JSON file of `--report` (`Document`), written by `serde_json` from the types of `paper-flight` |
 | `error` | `Error`: why a run failed, with the message `main` prints |
@@ -24,7 +24,7 @@ command line ─▶ Args ─▶ Request ─▶ geometry ─▶ FlightModel ─�
                                                                                └▶ files ─▶ JSON file (--report)
 ```
 
-The paper decides how the plane flies. The two papers of the throw screen go through `PaperFlight::new` of `paper-flight`, the one function that chooses how a throw flies, for the screen too (decisions D68 and D73 in the flight docs):
+The paper decides how the plane flies. The two papers of the throw screen go through `simulate_paper` of `paper-flight`, which records the flight of `PaperFlight::new`, the one function that chooses how a throw flies, for the screen too (decisions D68 and D73 in the flight docs):
 
 | Option | `Paper` | Flies | Folds up |
 | --- | --- | --- | --- |
