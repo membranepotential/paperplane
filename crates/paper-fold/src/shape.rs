@@ -94,11 +94,21 @@ impl JointId {
 /// A place on the paper as a place on the packet as folded. The shaping
 /// stage cuts the facets of the packet smaller and unfolds some; the paper
 /// stays the same.
+///
+/// The place is named on the first facet that holds its middle. A middle
+/// that rounding puts a hair outside the paper goes to the nearest facet,
+/// never to an arbitrary one.
 fn in_packet(packet: &Packet, on_sheet: Mark) -> Location {
     let middle = on_sheet.middle();
-    let holds = |facet: &Facet| facet.outline.contains(middle);
-    // Every place of the paper lies on a facet.
-    Location { facet: packet.facets().iter().position(holds).unwrap_or_default(), on_sheet }
+    // How far the middle lies outside a facet; zero where the facet holds
+    // it, as `ConvexPolygon::contains` decides.
+    let outside = |facet: &Facet| {
+        let beyond = |(a, b): (DVec2, DVec2)| (b - a).perp_dot(a - middle) / (b - a).length();
+        (facet.outline.edges().map(beyond).fold(f64::NEG_INFINITY, f64::max) - LENGTH_EPS).max(0.0)
+    };
+    // The first of equally near facets; a packet has at least one.
+    let nearest = packet.facets().iter().map(outside).enumerate().min_by(|(_, a), (_, b)| a.total_cmp(b));
+    Location { facet: nearest.map_or(0, |(facet, _)| facet), on_sheet }
 }
 
 /// A stretch of a pressed crease as a place on the packet as folded.
@@ -742,4 +752,23 @@ fn plane_frame(packet: &Packet, orientation: &Orientation) -> Result<DAffine3, S
     let rotation = glam::DMat3::from_cols(nose, up, right).transpose();
     let origin = axis.point().extend(0.0);
     Ok(DAffine3::from_mat3_translation(rotation, -(rotation * origin)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Preset, fold};
+
+    #[test]
+    fn a_place_a_hair_off_the_paper_is_named_on_the_nearest_facet() {
+        let packet = fold(&Preset::ClassicDart.program()).unwrap();
+        let holder = |point: DVec2| packet.facets().iter().position(|facet| facet.outline.contains(point));
+        // Inside the paper: the facet that holds the place.
+        let inside = DVec2::new(0.2, 0.01);
+        assert_eq!(Some(in_packet(&packet, Mark::Point(inside)).facet), holder(inside));
+        // A micrometre right of the sheet: the facet at that edge.
+        let outside = Mark::Point(inside + DVec2::new(0.01 + 1e-6, 0.0));
+        assert_eq!(Some(in_packet(&packet, outside).facet), holder(DVec2::new(0.21, 0.01)));
+        assert_ne!(holder(DVec2::new(0.21, 0.01)), Some(0));
+    }
 }

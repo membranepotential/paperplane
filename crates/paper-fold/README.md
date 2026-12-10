@@ -379,7 +379,7 @@ Mirrored folds: `partner` and `partner_bend` return a `NoPartner`, `fold_pair` a
 
 | Error | Meaning |
 |---|---|
-| `NoPartner::OnMirrorLine`, `OwnMirrorImage` | The fold is symmetric alone and is made once: it runs along the mirror line, or its crease is its own mirror image. `fold_pair` folds it alone. |
+| `NoPartner::OnMirrorLine`, `OwnMirrorImage` | The fold is symmetric alone and is made once: its crease on the sheet lies on the mirror line, or is its own mirror image. `fold_pair` folds it alone. A fold along the mirror line of the packet that creases one flap only is neither: its crease lies on that flap, away from the mirror line of the sheet. |
 | `NoPartner::PacketNotSymmetric { at }` | The packet does not lie symmetric to the mirror line; `at` is a place whose mirror image lies elsewhere |
 | `NoPartner::NoSuchFlaps` | No choice of flaps moves exactly the mirror image of the paper that the fold moves |
 | `NoPartner::NotAMirrorImage` | The fold moves paper that the construction of its partner stands on, so the mirrored construction gives another crease |
@@ -401,9 +401,10 @@ cargo test -p paper-fold -- --ignored    # the long runs, some minutes
 |---|---|
 | `tests/folding.rs`, `tests/shaping.rs` | The public API: each line construction, each fold rule and each shape rule with a test that triggers its error |
 | `tests/fold_screen.rs` | What the fold screen asks: landmarks with kind and place, the layers at a point, a snapped line, the preview of a fold, the place in each refusal, editing the steps of a program |
-| `tests/mirroring.rs` | Mirrored folds: every preset is symmetric and folds one side at a time, the two programs with a lone fold name it, the partner in an open and in a folded packet, a refused pair |
+| `tests/mirroring.rs` | Mirrored folds: every preset is symmetric and folds one side at a time, the two programs with a lone fold name it, the partner in an open and in a folded packet, a refused pair, folds and bends along the mirror line of the packet judged on the sheet |
 | `tests/corpus.rs` | Every preset and every program in `tests/corpus/` against its entry in `tests/corpus/manifest.ron`: it builds, with a given number of folds, symmetry and centre of mass, or it is refused with a given error |
-| `src/tests/fuzz.rs` | The fuzz test: random programs built from landmarks, with random flap choices, hinge angles and bends. After every step it checks area, torn creases, the order of the layers, Maekawa and Kawasaki, and that the paper was folded along the line the step asks for, within 0.02 mm; after every shape that the panels are valid, weigh one sheet and share no place. The long run folds 20,000 programs. `PAPER_FOLD_FUZZ_SEED=<number>` chooses other programs. |
+| `src/tests/fuzz.rs` | The fuzz test: random programs built from landmarks, with random flap choices, hinge angles and bends. After every step it checks area, torn creases, the order of the layers, Maekawa and Kawasaki, and that the paper was folded along the line the step asks for, within 0.02 mm; after every shape that the panels are valid, weigh one sheet and share no place. Each program reads back from its text as the same program and folds to the same packet. The long run folds 20,000 programs. `PAPER_FOLD_FUZZ_SEED=<number>` chooses other programs. Two more random tests: runs of `fold_pair` always leave a program that `symmetry` calls symmetric; and every preset and random programs, bent by 0.001°, keep the parts of each facet within 0.01 paper thicknesses of each other (one height per facet). |
+| `src/preset.rs` | Every preset, and any angle, reads back from its text as itself |
 | `tests/fuzz_findings/` | Programs that an earlier fuzz run failed on, replayed by `fuzz_findings_stay_fixed` |
 | `tests/timing.rs` | One panel per facet. The crease pattern of a grid of 80 by 80 creases is found in about a second in a test build (0.1 s in a release build, for 20,008 landmarks and 12,960 creases). The long run prints the times of the dart and of programs with more than 1000 facets: `cargo test -p paper-fold --release --test timing -- --ignored --nocapture`. |
 | `src/tests.rs` | A property test over legal fold sequences, the dart preset against the dart fixture, the tear rule |

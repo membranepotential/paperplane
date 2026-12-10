@@ -109,6 +109,8 @@ pub fn parse_program(text: &str) -> Result<FoldProgram, ParseError> {
 mod tests {
     use std::collections::BTreeSet;
 
+    use paper_geom::Angle;
+
     use super::*;
     use crate::{fold, shape};
 
@@ -145,6 +147,31 @@ mod tests {
             heights.sort_by(f64::total_cmp);
             let [low, middle, high] = heights[..] else { panic!("an elevator has {} corners", heights.len()) };
             assert!(middle - low < 1e-9 && (high - middle - 0.0071).abs() < 0.0002, "heights {heights:?}");
+        }
+    }
+
+    /// A program written as text reads back as the same program.
+    #[test]
+    fn every_preset_reads_back_as_itself() {
+        for preset in Preset::ALL {
+            let program = preset.program();
+            let text = ron::to_string(&program).unwrap();
+            assert_eq!(parse_program(&text), Ok(program), "{}", preset.id());
+        }
+    }
+
+    proptest::proptest! {
+        /// Any angle in a program reads back as itself, whether it came from
+        /// degrees, as in a file, or from radians, as the fold screen makes it.
+        #[test]
+        fn an_angle_reads_back_as_itself(bits: u64, from_radians: bool) {
+            let number = f64::from_bits(bits);
+            let angle = if from_radians { Angle::from_radians(number) } else { Angle::from_degrees(number) };
+            // A file holds finite numbers only.
+            proptest::prop_assume!(angle.degrees().is_finite());
+            let up = crate::Up::Turned { pitch: angle, roll: angle };
+            let text = ron::to_string(&up).unwrap();
+            proptest::prop_assert_eq!(ron::from_str::<crate::Up>(&text).unwrap(), up, "{}", text);
         }
     }
 

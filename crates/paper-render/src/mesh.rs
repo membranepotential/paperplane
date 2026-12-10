@@ -1913,7 +1913,9 @@ mod tests {
     /// Every plane of the fold corpus that builds, flat and shaped, gives a
     /// mesh of triangles with area and finite numbers. Moving the shaping
     /// sliders a little keeps the stacking, and the mesh built with it is the
-    /// same as one built from scratch, and quick.
+    /// same as one built from scratch. What that saves is counted in
+    /// `fix_test.rs` and measured in `frame_time_test.rs`: a time limit here
+    /// failed whenever other work filled the machine.
     #[test]
     fn every_plane_of_the_corpus_gives_a_sound_mesh() {
         use paper_fold::shape;
@@ -1943,11 +1945,7 @@ mod tests {
                 continue;
             }
             reused += 1;
-            let start = std::time::Instant::now();
             let again = PaperMesh::with_stacking(&after, exaggeration, &stacking);
-            let seconds = start.elapsed().as_secs_f64();
-            // Loose enough for a debug build on a busy machine.
-            assert!(seconds < 0.25, "{name}: the mesh took {seconds} s with the stacking known");
             let fresh = PaperMesh::build(&after, exaggeration);
             assert_eq!(again.vertices.len(), fresh.vertices.len(), "{name}");
             let apart = again
