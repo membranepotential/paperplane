@@ -10,6 +10,7 @@ use paper_geom::{Angle, DVec3};
 use serde::Serialize;
 
 use crate::aero::{Flow, ForceParts, air_load, force_parts};
+use crate::lattice::Strip;
 use crate::{AeroParams, Environment, FlightModel};
 
 /// One component of the air force, in newtons, by what causes it. The five
@@ -108,7 +109,8 @@ impl FlightModel {
     /// that the air from the nose meets, each projected onto the level
     /// plane of the plane. Paper that lies on other paper counts once.
     pub fn plan_area(&self) -> f64 {
-        self.lattices()[0].strips.iter().map(|strip| strip.chord * strip.width * strip.normal.y.abs()).sum()
+        let area = |strip: &Strip| strip.chord * strip.width * strip.normal.y.abs() * strip.share;
+        self.lattices()[0].strips.iter().map(area).sum()
     }
 
     /// Lift and drag at `speed` for each of the `angles` of attack.

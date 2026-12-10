@@ -177,9 +177,12 @@ fn the_air_force_changes_continuously_with_the_direction_of_the_flow() {
 /// the dart costs 520 000 strip loads per second of flight and flies 46
 /// times faster than real time, which is 42 ns per strip load. The planes
 /// of the corpus cost 208 000 (a sheet folded like an accordion) to 912 000
-/// (`front_four`). A million strip loads take 42 ms at that rate, so the
-/// bound keeps every plane more than 20 times faster than real time there.
-const STRIP_LOADS_PER_SECOND: f64 = 1e6;
+/// (`front_four`), or 1 208 000 for `dart_elevators_unequal`: since D55 a
+/// joint that turns, or a surface that is tilted, by 20° to 40° adds a
+/// lattice to the mean, and one elevator of that plane is bent up 30°.
+/// 1.25 million strip loads take 53 ms at that rate, so the bound keeps
+/// every plane more than 18 times faster than real time there.
+const STRIP_LOADS_PER_SECOND: f64 = 1.25e6;
 
 #[test]
 fn a_second_of_flight_costs_a_bounded_number_of_strip_loads() {

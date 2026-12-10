@@ -130,12 +130,16 @@ const KNOWN_TUMBLING_GLIDES: &[Known] = &[];
 
 /// Preset flights that do not stay nose first today, in the same notation.
 ///
-/// None. `heavy_nosed@15`, a throw at nearly twice the speed the plane
-/// takes (4.4 to 8.2 m/s), comes closest: it rears up and stalls with its
-/// nose 23° above its path while it still moves at more than
-/// [`FLYING_SPEED`]. It was listed with 35° until the fold engine gave the
-/// parts of a bent facet one height (D30). That moved the balance of this
-/// plane by 0.1°; a stall at the top of a climb depends on as little.
+/// `heavy_nosed@15`, a throw at nearly twice the speed the plane takes
+/// (4.4 to 8.2 m/s), climbs almost straight up to a stop 7.5 m high,
+/// slides back tail first and swings its nose down. Whether it passes
+/// [`FLYING_SPEED`] before the nose is round decides the measure: since
+/// D55 moved the last line of the edge walk of the lattice by 40 µm it
+/// reaches 3.02 m/s with the nose 136° off its path, where it had reached
+/// 2.78 m/s at most and passed 3 m/s with the nose 23° off. Up to the stop
+/// the two flights differ by less than 0.01 m/s. It was listed with 35°
+/// until the fold engine gave the parts of a bent facet one height (D30); a
+/// stall at the top of a climb depends on as little.
 ///
 /// Until 2026-12 the planes with a narrow wing swung out within a second
 /// when released 3° off, because the model let their wings stall at 14°
@@ -143,7 +147,7 @@ const KNOWN_TUMBLING_GLIDES: &[Known] = &[];
 ///
 /// The measure: the largest angle of the nose off the path, degrees;
 /// higher is worse.
-const KNOWN_NOT_NOSE_FIRST: &[Known] = &[];
+const KNOWN_NOT_NOSE_FIRST: &[Known] = &[("heavy_nosed@15", 150.0)];
 
 /// Preset flights that roll off when released 3° off, measured 2026-12-10
 /// with the presets trimmed as their sources describe (largest bank at 5,
