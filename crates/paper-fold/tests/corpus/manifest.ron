@@ -232,6 +232,11 @@
         expect: FoldFails(step: 1, error: NoFlapChosen),
     ),
     (
+        file: "tests/corpus/zip_dart.ron",
+        about: "Fold'N Fly's Zip Dart: a waterbomb base made of two inside reverse folds, the side edges tucked under the diamond.",
+        expect: Builds(folds: 10, symmetric: true, centre_of_mass: (0.42, 0.48)),
+    ),
+    (
         file: "tests/corpus/nakamura_lock_at_meeting_point.ron",
         about: "The Nakamura lock fold at the instructed line, under the corner flaps.",
         expect: FoldFails(step: 7, error: Blocked(by: 9)),

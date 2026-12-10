@@ -10,7 +10,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use paper_fold::{
-    FoldError, FoldFailure, FoldProgram, PaperError, ParseError, PlaneGeometry, ProgramError, ShapeError, Step, fold,
+    FoldError, FoldFailure, FoldProgram, PaperError, ParseError, PlaneGeometry, ProgramError, ShapeError, fold,
     parse_program, shape,
 };
 use paper_geom::DVec3;
@@ -282,7 +282,7 @@ fn check(path: &Path, expect: &Expectation) -> Result<(), String> {
             if packet.step_count() != program.steps.len() {
                 return Err(format!("the packet records {} of {} steps", packet.step_count(), program.steps.len()));
             }
-            let fold_steps = program.steps.iter().filter(|step| matches!(step, Step::Fold { .. })).count();
+            let fold_steps = program.steps.iter().filter(|step| step.is_fold()).count();
             if fold_steps != *folds {
                 return Err(format!("{fold_steps} fold steps, the manifest says {folds}"));
             }

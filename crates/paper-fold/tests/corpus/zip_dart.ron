@@ -1,0 +1,112 @@
+// Fold'N Fly's Zip Dart (https://www.foldnfly.com/23.html), folded from an
+// A4 sheet of copy paper; the source measures on Letter. Paper coordinates
+// in metres: x along the 210 mm width, y along the 297 mm height. The nose
+// is the top of the waterbomb base, (0.105, 0.192).
+//
+// Source steps 1 to 3 make the waterbomb base: crease both diagonals of the
+// top square, then "accordion fold the sides inside using the creases made
+// in the previous steps". In steps of the engine: fold the top square down
+// along the line through the crossing of the diagonals, then push each side
+// in between the layers with an inside reverse fold along a diagonal (D44).
+// Source step 5 tucks the side edges under the diamond (D43). The mini-wings
+// of source step 8 are left out: they are a fold of the diamond that the
+// source shows only in a photo.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0, 1: "Fold the corner down to the other side of the paper. Unfold
+        // and repeat with the other corner. Then unfold again."
+        Crease(Through(((0.0, 0.087)), ((0.21, 0.297)))),
+        Crease(Through(((0.21, 0.087)), ((0.0, 0.297)))),
+        // 2 to 4: "Accordion fold the sides inside using the creases made in
+        // the previous steps." The top square folds down in front along the
+        // line through the crossing of the diagonals; then each side is
+        // reversed inside along its diagonal. The two reverse folds are
+        // partners (D19).
+        Fold(
+            line: Through(((0.0, 0.192)), ((0.21, 0.192))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Reverse(
+            line: Through(((0.0, 0.087)), ((0.105, 0.192))),
+            way: Inside,
+            flaps: All,
+        ),
+        Reverse(
+            line: Through(((0.105, 0.192)), ((0.21, 0.087))),
+            way: Inside,
+            flaps: All,
+        ),
+        // 5, 6: "Fold the top layer of the side corners up to the top." The
+        // top flap at each corner is the front layer with the reversed side
+        // behind it, joined along the slanted edge.
+        Fold(
+            line: PointOnto(moving: ((0.21, 0.297)), target: ((0.105, 0.192))),
+            direction: Valley,
+            flaps: Only([0]),
+        ),
+        Fold(
+            line: PointOnto(moving: ((0.0, 0.297)), target: ((0.105, 0.192))),
+            direction: Valley,
+            flaps: Only([0]),
+        ),
+        // 7, 8: "Take both outer edges and fold them to the center. Be sure
+        // they are tucked underneath the diamond shape." The paper on the
+        // left of a line moves, so each line runs towards the bottom on the
+        // right and towards the top on the left.
+        Tuck(
+            line: Through(((0.1575, 0.087)), ((0.1575, 0.0))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Tuck(
+            line: Through(((0.0525, 0.0)), ((0.0525, 0.087))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 9: "Fold the paper plane in half", the diamond outside.
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.192))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        // 10, 11: "Fold one wing down from the nose of the plane to the
+        // center of the tail. Repeat with the other side." The centre of the
+        // tail is halfway between the keel and the folded edge, 26.25 mm
+        // from the keel. The upper wing has two flaps there: the layers of
+        // the top square (0) and the sheet with its tucked edge (1); they are
+        // joined only along the keel.
+        Fold(
+            line: Through(((0.105, 0.192)), ((0.13125, 0.0))),
+            direction: Valley,
+            flaps: Only([0, 1]),
+        ),
+        // The lower wing behind, along the same line: the centre of its tail
+        // is the paper point 26.25 mm on the other side of the centre line.
+        Fold(
+            line: Through(((0.105, 0.192)), ((0.07875, 0.0))),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // Open both wings level, at a right angle to the keel.
+        hinges: [
+            (step: 10, angle: 90.0),
+            (step: 11, angle: 90.0),
+        ],
+        bends: [],
+        // The axis runs along the wing fold of the right half to the nose,
+        // from its middle, as for the classic dart. The keel lies left of
+        // the axis and hangs below the wings, so up points to the right.
+        orientation: (
+            axis: Through(((0.118125, 0.096)), ((0.105, 0.192))),
+            up: RightOfAxis,
+        ),
+    ),
+)
