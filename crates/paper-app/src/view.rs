@@ -59,11 +59,34 @@ impl Orbit {
     /// The camera position that shows the subject in a view `aspect` times
     /// as wide as high.
     pub fn framing(&self, aspect: f64) -> Framing {
-        let half_y = FIELD_OF_VIEW.radians() / 2.0;
-        let half_x = (half_y.tan() * aspect.max(f64::EPSILON)).atan();
-        let fit = self.subject.radius / half_y.min(half_x).sin();
+        let fit = self.subject.radius / narrower_half_angle(aspect).sin();
         Framing { target: self.subject.centre, distance: fit * self.room, yaw: self.yaw, pitch: self.pitch }
     }
+
+    /// The orbit that shows the picture of `camera` in a view `aspect`
+    /// times as wide as high, before the player changes it: what
+    /// [`Orbit::framing`] undoes. A screen that placed a camera itself
+    /// hands the view to the player with it, who then goes on from the
+    /// picture they see. `camera` has the orbit camera's field of view.
+    pub fn showing(camera: &Camera, aspect: f64) -> Orbit {
+        let arm = camera.eye - camera.target;
+        let distance = arm.length().max(f64::EPSILON);
+        Orbit {
+            subject: Bounds { centre: camera.target, radius: distance * narrower_half_angle(aspect).sin() },
+            // As `OrbitCamera::eye` places the eye.
+            yaw: Angle::from_radians(arm.z.atan2(-arm.x)),
+            pitch: Angle::from_radians((arm.y / distance).clamp(-1.0, 1.0).asin()),
+            room: 1.0,
+        }
+    }
+}
+
+/// Half the angle the orbit camera sees across the narrower side of a view
+/// `aspect` times as wide as high.
+fn narrower_half_angle(aspect: f64) -> f64 {
+    let half_y = FIELD_OF_VIEW.radians() / 2.0;
+    let half_x = (half_y.tan() * aspect.max(f64::EPSILON)).atan();
+    half_y.min(half_x)
 }
 
 /// The orbit camera before the player's changes.
@@ -172,6 +195,20 @@ mod tests {
                     assert!(ndc.x.abs() < 0.95 && ndc.y.abs() < 0.95, "corner at {ndc} for aspect {aspect}");
                 }
             }
+        }
+    }
+
+    /// A camera a screen placed itself, such as one that follows a flight,
+    /// becomes an orbit that shows the same picture, at any shape of view.
+    #[test]
+    fn an_orbit_can_take_over_the_picture_of_any_camera() {
+        let camera =
+            Camera { eye: DVec3::new(-2.1, 2.6, -1.4), target: DVec3::new(3.0, 1.1, 0.4), fov_y: FIELD_OF_VIEW };
+        for aspect in [390.0 / 500.0, 16.0 / 9.0, 3.0] {
+            let orbit = Orbit::showing(&camera, aspect);
+            let shown = ViewOffset::default().camera(&orbit.framing(aspect));
+            assert!(shown.eye.distance(camera.eye) < 1e-9 && shown.target.distance(camera.target) < 1e-9, "{shown:?}");
+            assert_eq!(shown.fov_y, camera.fov_y);
         }
     }
 

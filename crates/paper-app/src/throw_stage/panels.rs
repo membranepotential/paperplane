@@ -3,11 +3,18 @@
 //! row, the hint line, and the cards over the view. They show the stage and
 //! return what the player asked for as a [`Command`]; they change nothing
 //! of the stage themselves.
+//!
+//! Each panel is ordered by what a player looks at after a throw, because
+//! a panel in the sheet of a phone shows only its first rows without
+//! scrolling. The flight panel starts with the flight record and what
+//! happened in the flight, and the numbers of the moment follow. The throw
+//! panel has the speed and the angle first, then the balance of the plane,
+//! which says why it flew as it did, then the three finer values.
 
 use std::borrow::Cow;
 
-use egui::{Align2, Rangef, Rect, Stroke, Ui, Vec2};
-use paper_flight::{AeroParams, FlightEvent, FlightReport, Tip};
+use egui::{Align2, Rect, Stroke, Ui, Vec2};
+use paper_flight::{AeroParams, FlightEvent, FlightReport, SpeedRange, Tip};
 use paper_geom::Angle;
 
 use super::flight::{Flown, Pace, Path, Reading};
@@ -15,12 +22,12 @@ use super::record::{self, Log, Record};
 use super::settings::{ThrowMode, range};
 use super::{
     Aiming, Card, Hand, Landed, Look, Phase, Replay, SERIES_THROWS, Series, SeriesDone, SeriesThrow, Session,
-    ThrowState, ThrowTab, balance, hud, text,
+    ThrowState, ThrowTab, balance, text,
 };
 use crate::screen::{Areas, PanelAreas, ScreenFrame};
 use crate::ui::registry::{self, TestId};
 use crate::ui::theme;
-use crate::ui::widgets::{self, Tone, Unit};
+use crate::ui::widgets::{self, Scale, Tone, Unit};
 
 /// What the player asked for with a control of the screen.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -85,13 +92,13 @@ pub fn show(
     let (from_panels, narrow) = match frame.areas.panels {
         PanelAreas::Sides { left, right } => {
             let throw = widgets::panel(ui, "throw-panel", left, |ui| throw_panel(ui, session, state, touch, false));
-            let flight = widgets::panel(ui, "flight-panel", right, |ui| flight_panel(ui, session, state));
+            let flight = widgets::panel(ui, "flight-panel", right, |ui| flight_panel(ui, session, state, false));
             (throw.or(flight), false)
         }
         PanelAreas::Sheet { tab, body: Some(body) } => {
             let command = widgets::panel_body(ui, "throw-sheet", body, |ui| match tab {
                 ThrowTab::Throw => throw_panel(ui, session, state, touch, true),
-                ThrowTab::Flight => flight_panel(ui, session, state),
+                ThrowTab::Flight => flight_panel(ui, session, state, true),
             });
             (command, true)
         }
@@ -103,7 +110,7 @@ pub fn show(
         Phase::Landed(Landed { card: Card::Hidden, .. }) => (None, None),
         Phase::Landed(landed) => result_card(ui, view, landed),
         Phase::SeriesDone(done) => series_card(ui, view, done),
-        Phase::Replay(replay) => replay_card(ui, view, replay, matches!(session.look, Look::Free(_))),
+        Phase::Replay(replay) => replay_card(ui, view, replay, matches!(session.look, Look::Own { .. })),
         Phase::Aiming(_) | Phase::Flying(_) | Phase::Series(_) => (None, None),
     };
     let (hint, tone) = hint(&session.phase, state.mode, touch);
@@ -139,28 +146,43 @@ fn can_throw(phase: &Phase) -> bool {
     !matches!(phase, Phase::Series(_))
 }
 
-/// The throw panel: the switch between the two ways to throw, the exact
-/// fields or how to aim, the speeds the plane takes, and its balance.
+/// The throw panel: the switch between the two ways to throw, how to aim
+/// or the exact fields, the speeds the plane takes, and its balance.
 ///
 /// With the exact fields, "Throw" stands above them, where it shows without
 /// scrolling in every window (D18: the main action of a state is always in
 /// sight). In the `narrow` layout it stands in the tool row instead, where
-/// it also shows with the sheet closed.
+/// it also shows with the sheet closed, and the tab of the sheet names the
+/// panel, so it has no title of its own.
+///
+/// The balance drawing stands after the speed and the angle and before the
+/// direction, the tilt and the bank: a window 800 points high shows it
+/// without scrolling, and those three are set less often.
 fn throw_panel(ui: &mut Ui, session: &Session, state: &mut ThrowState, touch: bool, narrow: bool) -> Option<Command> {
-    widgets::panel_title(ui, text::THROW);
+    if !narrow {
+        widgets::panel_title(ui, text::THROW);
+    }
     let mut exact = state.mode == ThrowMode::Exact;
     widgets::toggle(ui, TestId::new("throw-exact"), text::EXACT, &mut exact);
     state.mode = if exact { ThrowMode::Exact } else { ThrowMode::AimAndHold };
     let handling = session.airframe.handling();
-    let speeds = handling.throw_speeds();
+    let refused = |ui: &mut Ui| {
+        if let Phase::Aiming(Aiming { refused: Some(error), .. }) = &session.phase {
+            ui.add_space(theme::SPACE_2);
+            widgets::verdict(ui, &text::cannot_start(error), Tone::Problem);
+        }
+    };
 
-    let command = match state.mode {
+    match state.mode {
         ThrowMode::AimAndHold => {
             widgets::separator(ui);
             widgets::paragraph(ui, if touch { text::AIM_HELP_TOUCH } else { text::AIM_HELP });
             widgets::live_readout(ui, text::ANGLE, &Unit::Degrees.format(state.aim.elevation.degrees()));
             widgets::live_readout(ui, text::DIRECTION, &text::direction(state.aim.heading));
             widgets::note(ui, &text::speeds(handling));
+            refused(ui);
+            widgets::separator(ui);
+            balance::show(ui, &handling.balance);
             None
         }
         ThrowMode::Exact => {
@@ -170,35 +192,40 @@ fn throw_panel(ui: &mut Ui, session: &Session, state: &mut ThrowState, touch: bo
                 widgets::primary_button(ui, TestId::new("throw"), text::THROW, free).clicked()
             };
             widgets::separator(ui);
-            let speed = TestId::new("throw-speed");
-            let slider =
-                widgets::labelled_slider(ui, speed, text::SPEED, &mut state.speed, range::SPEED, Unit::MetresPerSecond);
-            if let Some(speeds) = &speeds {
-                hud::speed_strip(ui, slider.rect.x_range(), &range::SPEED, speeds);
-            }
-            // Right under the strip it explains.
+            speed_slider(ui, &mut state.speed, handling.throw_speeds().as_ref());
+            // Right under the band it explains.
             widgets::note(ui, &text::speeds(handling));
             let angles = &mut state.angles;
             angle_slider(ui, "throw-angle", text::ANGLE, &mut angles.elevation, range::ELEVATION);
+            refused(ui);
+            widgets::separator(ui);
+            balance::show(ui, &handling.balance);
+            widgets::separator(ui);
             angle_slider(ui, "throw-direction", text::DIRECTION, &mut angles.heading, range::HEADING);
             angle_slider(ui, "throw-tilt", text::TILT, &mut angles.tilt, range::TILT);
             angle_slider(ui, "throw-bank", text::BANK, &mut angles.bank, range::BANK);
             throw.then_some(Command::Throw)
         }
-    };
-    if let Phase::Aiming(Aiming { refused: Some(error), .. }) = &session.phase {
-        ui.add_space(theme::SPACE_2);
-        widgets::verdict(ui, &text::cannot_start(error), Tone::Problem);
     }
-    widgets::separator(ui);
-    balance::show(ui, &handling.balance);
-    command
 }
 
-/// A slider for an angle in degrees.
+/// The slider and the number field of the release speed. `speeds` are the
+/// speeds the plane takes: a yellow band on the slider where it glides and
+/// a named mark where it starts to loop, at the places the slider's handle
+/// has for those speeds. Test names: `throw-speed`, `throw-speed-number`,
+/// `throw-speed-band` and `throw-speed-mark-1`.
+fn speed_slider(ui: &mut Ui, speed: &mut f64, speeds: Option<&SpeedRange>) {
+    let loops = speeds.map(|speeds| (speeds.loops_above, text::LOOPS)).filter(|(at, _)| range::SPEED.contains(at));
+    let scale = Scale { band: speeds.map(|speeds| speeds.slowest..=speeds.fastest), marks: loops.as_slice() };
+    let id = TestId::new("throw-speed");
+    widgets::number_slider(ui, id, text::SPEED, speed, range::SPEED, Unit::MetresPerSecond, &scale);
+}
+
+/// A slider and a number field for an angle in degrees.
 fn angle_slider(ui: &mut Ui, id: &'static str, label: &str, angle: &mut Angle, range: std::ops::RangeInclusive<f64>) {
     let mut degrees = angle.degrees();
-    if widgets::labelled_slider(ui, TestId::new(id), label, &mut degrees, range, Unit::Degrees).changed() {
+    let id = TestId::new(id);
+    if widgets::number_slider(ui, id, label, &mut degrees, range, Unit::Degrees, &Scale::default()).changed() {
         *angle = Angle::from_degrees(degrees);
     }
 }
@@ -218,11 +245,29 @@ fn latest(events: &[FlightEvent], time: f64) -> Option<usize> {
     events.iter().rposition(|event| event.time() <= time)
 }
 
-/// The flight panel: the readouts of the plane the view shows, the flight
-/// record, and what happened in the flight. A press on an event shows its
-/// moment in the replay.
-fn flight_panel(ui: &mut Ui, session: &Session, state: &ThrowState) -> Option<Command> {
-    widgets::panel_title(ui, text::FLIGHT);
+/// The flight panel: the flight record, what happened in the flight, and
+/// the readouts of the plane the view shows. A press on an event shows its
+/// moment in the replay. In the sheet of the `narrow` layout the tab names
+/// the panel, so it has no title of its own.
+fn flight_panel(ui: &mut Ui, session: &Session, state: &ThrowState, narrow: bool) -> Option<Command> {
+    if !narrow {
+        widgets::panel_title(ui, text::FLIGHT);
+    }
+    record::show(ui, &lines(session, &state.log));
+    let pressed = shown_flight(&session.phase).and_then(|(flown, time)| {
+        let events = &flown.report().events;
+        let now = matches!(session.phase, Phase::Replay(_)).then(|| latest(events, time)).flatten();
+        let mut pressed = None;
+        for (index, event) in events.iter().enumerate() {
+            let id = TestId::indexed("flight-event", index + 1);
+            if widgets::list_row(ui, id, index + 1, &text::event_at(event), now == Some(index)).clicked() {
+                pressed = Some(Command::Scrub(event.time()));
+            }
+        }
+        pressed
+    });
+    widgets::separator(ui);
+
     let reading = reading(session, state);
     let shown = |unit: Unit, value: fn(&Reading) -> f64| {
         reading.as_ref().map_or_else(|| text::NO_VALUE.to_owned(), |reading| unit.format(value(reading)))
@@ -237,20 +282,6 @@ fn flight_panel(ui: &mut Ui, session: &Session, state: &ThrowState) -> Option<Co
     widgets::gauge(ui, text::ANGLE_OF_ATTACK, attack, scale, Unit::Degrees, Some((stall, text::STALL)));
     if let Phase::Series(Series { done, .. }) = &session.phase {
         widgets::live_readout(ui, text::THROWS, &text::progress(done.len(), SERIES_THROWS));
-    }
-    widgets::separator(ui);
-    widgets::panel_title(ui, text::FLIGHT_RECORD);
-    record::show(ui, &lines(session, &state.log));
-
-    let (flown, time) = shown_flight(&session.phase)?;
-    let events = &flown.report().events;
-    let now = matches!(session.phase, Phase::Replay(_)).then(|| latest(events, time)).flatten();
-    let mut pressed = None;
-    for (index, event) in events.iter().enumerate() {
-        let id = TestId::indexed("flight-event", index + 1);
-        if widgets::list_row(ui, id, index + 1, &text::event_at(event), now == Some(index)).clicked() {
-            pressed = Some(Command::Scrub(event.time()));
-        }
     }
     pressed
 }
@@ -322,7 +353,7 @@ fn tool_row(ui: &mut Ui, rect: Rect, session: &Session, mode: ThrowMode, narrow:
         };
         let card_hidden = matches!(session.phase, Phase::Landed(Landed { card: Card::Hidden, .. }));
         let show_card = card_hidden && tool("card-show", text::SHOW_CARD, false);
-        let own_view = matches!(session.look, Look::Free(_));
+        let own_view = matches!(session.look, Look::Own { .. });
         let follows = matches!(session.phase, Phase::Flying(_) | Phase::Landed(_));
         let back = own_view && tool("camera-follow", if follows { text::FOLLOW } else { text::RESET_VIEW }, false);
         if let Phase::Series(Series { done, .. }) = &session.phase {
@@ -336,16 +367,6 @@ fn tool_row(ui: &mut Ui, rect: Rect, session: &Session, mode: ThrowMode, narrow:
     })
 }
 
-/// Where the time slider of the kit's replay bar stands in a tool row at
-/// `row`: after the play button, before the readout of the time. The kit
-/// lays the bar out so (`widgets::time_slider`) and does not say where; the
-/// test that a click on a mark shows the mark's moment keeps this true.
-fn time_slider_range(row: Rect, control_height: f32) -> Rangef {
-    let left = row.left() + control_height + theme::SPACE_2;
-    let width = (row.right() - left - theme::TIME_READOUT_WIDTH - theme::SPACE_2).max(theme::SPACE_6);
-    Rangef::new(left, left + width)
-}
-
 /// The replay bar (D18 "Replay"): the kit's time slider, and on it a mark
 /// for everything that happened in the flight. A press on the slider at a
 /// mark shows that moment. Test names: `replay-time`, `replay-time-play`,
@@ -355,13 +376,14 @@ fn replay_bar(ui: &mut Ui, rect: Rect, replay: &Replay) -> Option<Command> {
     let flown = &replay.landed.flown;
     let duration = flown.duration();
     let did = widgets::time_slider(ui, "replay-time", rect, replay.playing, &mut time, duration);
-    let slider = time_slider_range(rect, widgets::metrics(ui).control_height);
-    let inset = hud::handle_inset(ui);
+    // Where the middle of the slider's handle stands for a moment.
+    let handle = did.slider.x_range().shrink(widgets::slider_handle_inset(ui, did.slider));
+    let middle = did.slider.center().y;
     let painter = ui.painter().with_clip_rect(rect);
     for (index, event) in flown.report().events.iter().enumerate() {
-        let share = if duration > 0.0 { event.time() / duration } else { 0.0 };
-        let x = painter.round_to_pixel_center(hud::slider_position(slider, inset, share));
-        let tick = (rect.center().y - EVENT_TICK.0)..=(rect.center().y - EVENT_TICK.1);
+        let share = if duration > 0.0 { (event.time() / duration).clamp(0.0, 1.0) } else { 0.0 };
+        let x = painter.round_to_pixel_center(egui::lerp(handle, share as f32));
+        let tick = (middle - EVENT_TICK.0)..=(middle - EVENT_TICK.1);
         painter.vline(x, tick.clone(), Stroke::new(theme::ICON_STROKE, theme::INK));
         let mark = Rect::from_x_y_ranges((x - 0.5)..=(x + 0.5), tick);
         registry::record_rect(ui, TestId::indexed("replay-event", index + 1), mark);
@@ -623,13 +645,5 @@ mod tests {
         assert_eq!(latest(&events, 0.2), None);
         assert_eq!(latest(&events, 0.4), Some(0));
         assert_eq!(latest(&events, 5.0), Some(1));
-    }
-
-    #[test]
-    fn the_time_slider_stands_between_the_play_button_and_the_readout() {
-        let row = Rect::from_min_max(egui::pos2(100.0, 700.0), egui::pos2(900.0, 748.0));
-        let slider = time_slider_range(row, 32.0);
-        assert_eq!(slider.min, 140.0);
-        assert_eq!(slider.max, 900.0 - theme::TIME_READOUT_WIDTH - theme::SPACE_2);
     }
 }

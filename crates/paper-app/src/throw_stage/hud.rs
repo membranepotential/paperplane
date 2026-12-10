@@ -3,9 +3,9 @@
 //! the throw. The gauge shows the three marked strengths and the speeds
 //! this plane takes (D20). All of it is specific to throwing, so it is
 //! built here from the theme's tokens; the kit's `gauge` is a row of a
-//! panel with one mark.
+//! panel with one mark. The speed slider of the exact fields shows the
+//! same speeds with the kit's `number_slider`.
 
-use egui::style::HandleShape;
 use egui::{Align2, CornerRadius, FontId, Id, LayerId, Order, Pos2, Rangef, Rect, Stroke, StrokeKind, Ui, Vec2};
 use paper_flight::SpeedRange;
 
@@ -181,53 +181,6 @@ pub fn charge_gauge(ui: &Ui, rect: Rect, charge: Charge, speeds: Option<SpeedRan
     }
 }
 
-/// How far from each end of a slider of the kit its handle stops. The
-/// handle of an egui slider travels between the two ends less its own half
-/// width: the slider's height over 2.5, times the aspect ratio of a handle
-/// that is a rectangle (`SliderGeometry::position_range` of egui 0.38). A
-/// slider of the kit is as high as a control.
-pub fn handle_inset(ui: &Ui) -> f32 {
-    let radius = crate::ui::widgets::metrics(ui).control_height / 2.5;
-    match ui.style().visuals.handle_shape {
-        HandleShape::Circle => radius,
-        HandleShape::Rect { aspect_ratio } => radius * aspect_ratio,
-    }
-}
-
-/// Where the handle of a slider stands for a value at `share` of its range,
-/// from 0 to 1: `across` is the slider's width on screen and `inset` is
-/// [`handle_inset`]. The tests of the speed strip and of the replay's marks
-/// click where this says a value is, so a kit that changes its slider
-/// fails them.
-pub fn slider_position(across: Rangef, inset: f32, share: f64) -> f32 {
-    egui::lerp(across.shrink(inset), share.clamp(0.0, 1.0) as f32)
-}
-
-/// A strip under the speed slider of the exact fields: the speeds the plane
-/// takes as a yellow band and a tick where it starts to loop, at the places
-/// the slider's handle has for those speeds. `slider` is the slider's
-/// place on screen and `range` its range of speeds. Test names:
-/// `speed-range` for the band and `speed-loops` for the tick.
-pub fn speed_strip(ui: &mut Ui, slider: Rangef, range: &std::ops::RangeInclusive<f64>, speeds: &SpeedRange) {
-    let inset = handle_inset(ui);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), theme::GAUGE_RAIL), egui::Sense::hover());
-    let share = |speed: f64| (speed - range.start()) / (range.end() - range.start());
-    let at = |speed: f64| slider_position(slider, inset, share(speed));
-    let painter = ui.painter();
-    let band = Rect::from_x_y_ranges(at(speeds.slowest)..=at(speeds.fastest), rect.y_range());
-    painter.rect_filled(band, CornerRadius::same(theme::CORNER), theme::MARKER);
-    registry::record_rect(ui, TestId::new("speed-range"), band);
-    if range.contains(&speeds.loops_above) {
-        let x = painter.round_to_pixel_center(at(speeds.loops_above));
-        painter.vline(x, rect.y_range(), Stroke::new(theme::ICON_STROKE, theme::INK));
-        registry::record_rect(
-            ui,
-            TestId::new("speed-loops"),
-            Rect::from_x_y_ranges((x - 0.5)..=(x + 0.5), rect.y_range()),
-        );
-    }
-}
-
 /// Where the field that cancels a throw stands: in the lower left corner
 /// of the view, where a throw would go low and far to the left, so that no
 /// useful aim lies under it.
@@ -337,15 +290,6 @@ mod tests {
         assert!(low.min < rail.bottom() - 10.0);
         let feather = SpeedRange { slowest: 0.9, fastest: 2.0, loops_above: 2.6 };
         assert_eq!(self::band(rail, &feather), None, "every throw of the gauge is too fast for it");
-    }
-
-    #[test]
-    fn a_slider_s_handle_travels_between_its_ends_less_its_half_width() {
-        let across = Rangef::new(100.0, 300.0);
-        assert_eq!(slider_position(across, 10.0, 0.0), 110.0);
-        assert_eq!(slider_position(across, 10.0, 1.0), 290.0);
-        assert_eq!(slider_position(across, 10.0, 0.5), 200.0);
-        assert_eq!(slider_position(across, 10.0, 7.0), 290.0);
     }
 
     #[test]

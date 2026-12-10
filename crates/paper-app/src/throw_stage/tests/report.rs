@@ -203,7 +203,7 @@ fn the_charge_gauge_marks_the_speeds_the_plane_takes() {
     }
 }
 
-/// Under the speed slider the same speeds show where the slider's handle
+/// On the speed slider the same speeds show where the slider's handle
 /// stands for them: a click on the slider at the band's end sets that speed.
 #[test]
 fn the_speed_slider_marks_the_speeds_the_plane_takes_and_one_line_explains_them() {
@@ -217,10 +217,10 @@ fn the_speed_slider_marks_the_speeds_the_plane_takes_and_one_line_explains_them(
         let handling = player.handling();
         let speeds = handling.throw_speeds().expect("the dart has speeds it glides at");
         let slider = player.app.control("throw-speed").expect("the speed has its slider").rect;
-        let band = player.app.control("speed-range").expect("the band shows under it").rect;
-        let loops = player.app.control("speed-loops").expect("the mark of the loop shows").rect;
-        assert!(band.top() >= slider.bottom() - 1.0 && band.top() < slider.bottom() + 12.0, "right under the slider");
-        assert!(slider.x_range().contains(band.left()) && slider.x_range().contains(loops.right()));
+        let band = player.app.control("throw-speed-band").expect("the band shows on it").rect;
+        let loops = player.app.control("throw-speed-mark-1").expect("the mark of the loop shows").rect;
+        assert!(slider.contains_rect(band) && slider.contains_rect(loops), "on the slider: {band:?}, {loops:?}");
+        assert!(player.app.shows_text(text::LOOPS), "the mark has its name");
         for (x, speed) in
             [(band.left(), speeds.slowest), (band.right(), speeds.fastest), (loops.center().x, speeds.loops_above)]
         {
@@ -262,15 +262,17 @@ fn a_plane_without_speeds_says_so_in_words() {
     player.release(aim);
     player.state().mode = ThrowMode::Exact;
     player.app.advance(FRAME);
-    assert!(player.app.is_visible("throw-speed") && !player.app.is_visible("speed-range"));
+    assert!(player.app.is_visible("throw-speed") && !player.app.is_visible("throw-speed-band"));
+    assert!(!player.app.is_visible("throw-speed-mark-1"));
     assert!(player.app.shows_text(&line), "the exact values: {line}");
 }
 
 #[test]
 fn the_throw_panel_draws_the_balance_of_the_plane() {
-    // With the exact fields above it, the drawing needs a higher window.
-    for (mode, height) in [(ThrowMode::AimAndHold, 800.0), (ThrowMode::Exact, 1000.0)] {
-        let mut player = Player::at(crate::headless::Headless::new(1280.0, height));
+    // It shows without scrolling in both ways to throw: with the exact
+    // values it stands after the speed and the angle.
+    for mode in [ThrowMode::AimAndHold, ThrowMode::Exact] {
+        let mut player = Player::desktop();
         player.state().mode = mode;
         player.app.advance(FRAME);
         let balance = player.handling().balance;

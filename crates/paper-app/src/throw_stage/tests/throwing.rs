@@ -257,11 +257,12 @@ fn the_exact_values_throw_exactly_and_hold_the_last_throw() {
 
     player.app.click("throw-exact").expect("the throw panel has the switch");
     assert_eq!(player.state().mode, ThrowMode::Exact);
-    for control in ["throw-speed", "throw-angle", "throw-direction", "throw-tilt", "throw-bank", "throw"] {
+    for control in ["throw-speed", "throw-speed-number", "throw-angle", "throw-angle-number", "throw"] {
         assert!(player.app.is_visible(control), "{control}");
     }
     assert_eq!(player.state().settings(), by_hand, "the fields hold the throw made by hand");
-    assert!(player.app.shows_text(&Unit::MetresPerSecond.format(by_hand.speed)));
+    // The field shows the number, and its unit beside it.
+    assert!(player.app.shows_text(&format!("{:.1}", by_hand.speed)));
 
     // One value changed with its slider, the rest as thrown.
     let slider = player.app.control("throw-angle").expect("it shows").rect;

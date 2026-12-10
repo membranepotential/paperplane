@@ -66,7 +66,7 @@ use paper_flight::{
 use paper_geom::{Angle, DVec3};
 use paper_render::{Camera, Pose};
 
-use self::camera::{Follow, FreeLook, Shot, Stage, Steering};
+use self::camera::{Follow, OwnView, Shot, Stage};
 use self::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, Path, STEPS_PER_FRAME};
 use self::panels::Command;
 use self::record::Log;
@@ -297,7 +297,12 @@ enum Look {
     /// The player, since they turned, zoomed or moved the view. It lasts
     /// until the plane is back in the hand, a new flight starts, or the
     /// player asks for the screen's camera again.
-    Free(FreeLook),
+    Own {
+        view: OwnView,
+        /// The player took the view over in this frame: the shell's orbit
+        /// camera starts anew with it.
+        anew: bool,
+    },
 }
 
 /// What the stage is doing.
@@ -514,8 +519,9 @@ struct Controls {
     /// A press on the view that came up again without moving: a click, or
     /// a tap of a finger.
     clicked: bool,
-    /// What the player does to the view itself.
-    steering: Steering,
+    /// The player turns, zooms or moves the view itself: a drag, the
+    /// wheel, a zoom gesture or two fingers.
+    steers: bool,
     space: KeyHold,
     /// Presses of the arrow keys: to the right, and up.
     nudge: (i32, i32),
@@ -547,21 +553,16 @@ impl Controls {
             let taken_away = any(|event| matches!(event, Event::Touch { phase: TouchPhase::Cancel, .. }));
             let space = any(|event| matches!(event, Event::Key { key: Key::Space, pressed: true, repeat: false, .. }));
             let presses = |key: Key| if keys_free { input.num_presses(key) as i32 } else { 0 };
-            // As the shell's orbit camera reads them (`core::navigate`),
-            // but a drag turns the view only once egui calls it a drag: a
-            // click with a shaky hand skips the flight and leaves the
-            // camera with the plane.
-            let steering = match touches {
-                Some(touch) if on_view || dragged => {
-                    Steering { pinch: Some((touch.zoom_delta, touch.translation_delta)), ..Steering::NONE }
+            // What the shell's orbit camera takes as a turn, a zoom or a
+            // move (`core::navigate`). A drag counts only once egui calls
+            // it a drag: a click with a shaky hand skips the flight and
+            // leaves the camera with the plane.
+            let steers = match touches {
+                Some(_) => on_view || dragged,
+                None => {
+                    (dragged && pointer.delta() != Vec2::ZERO)
+                        || (hovered && (input.smooth_scroll_delta.y != 0.0 || input.zoom_delta() != 1.0))
                 }
-                Some(_) => Steering::NONE,
-                None => Steering {
-                    drag: if dragged { pointer.delta() } else { Vec2::ZERO },
-                    scroll: if hovered { input.smooth_scroll_delta.y } else { 0.0 },
-                    zoom: if hovered { input.zoom_delta() } else { 1.0 },
-                    pinch: None,
-                },
             };
             Controls {
                 view: frame.view.rect,
@@ -577,7 +578,7 @@ impl Controls {
                 gone: any(|event| matches!(event, Event::PointerGone)),
                 unfocused: !input.focused || any(|event| matches!(event, Event::WindowFocused(false))),
                 clicked,
-                steering,
+                steers,
                 space: KeyHold {
                     pressed: keys_free && space,
                     down: input.key_down(Key::Space),
@@ -712,6 +713,7 @@ impl Session {
 
         let scene = self.scene(plane, state);
         let camera = self.film(frame.dt, frame.view.rect, &on_screen);
+        let pointer = self.pointer(state.mode);
 
         // How stiff the plane is takes the longest to work out, so the
         // first frame of a visit is drawn without it and asks for a second.
@@ -723,20 +725,14 @@ impl Session {
         if self.airframe.is_stiffened() && !state.log.airframe().is_some_and(Airframe::is_stiffened) {
             state.log.keep(self.airframe.clone());
         }
-        ScreenOutput {
-            scene,
-            camera: CameraRequest::Set(camera),
-            pointer: self.pointer(),
-            animating: self.animating() || waits,
-            request,
-        }
+        ScreenOutput { scene, camera, pointer, animating: self.animating() || waits, request }
     }
 
     /// One frame of the stage: what the player did on the view and with
     /// the keys, and `dt` seconds.
     fn advance(&mut self, state: &mut ThrowState, controls: &Controls, dt: f64, on_screen: &Camera, metrics: Metrics) {
         self.settle = (self.settle - dt).max(0.0);
-        self.steer(controls, state.mode, on_screen);
+        self.take_over(controls, state.mode, on_screen);
         self.phase = match std::mem::take(&mut self.phase) {
             Phase::Aiming(aiming) => {
                 let cancel_field = hud::cancel_rect(controls.view, metrics);
@@ -850,20 +846,16 @@ impl Session {
         !(matches!(self.phase, Phase::Aiming(_)) && mode == ThrowMode::AimAndHold)
     }
 
-    /// Lets the player turn, zoom and move the view.
-    fn steer(&mut self, controls: &Controls, mode: ThrowMode, on_screen: &Camera) {
-        if !controls.steering.any() || !self.may_turn(mode) {
-            return;
+    /// Hands the view to the player when they start to turn, zoom or move
+    /// it: they go on from the picture they see. From the next frame on the
+    /// shell's orbit camera turns it; the frame of the hand-over shows the
+    /// picture as it was.
+    fn take_over(&mut self, controls: &Controls, mode: ThrowMode, on_screen: &Camera) {
+        if self.look == Look::Staged && controls.steers && self.may_turn(mode) {
+            let view = OwnView::from(on_screen, self.subject(), aspect(controls.view));
+            self.look = Look::Own { view, anew: true };
+            self.chase = None;
         }
-        let subject = self.subject();
-        let mut own = match self.look {
-            Look::Free(own) => own,
-            // They go on from the picture they see.
-            Look::Staged => FreeLook::from(on_screen, subject),
-        };
-        own.steer(&controls.steering, subject, f64::from(controls.view.height()));
-        self.look = Look::Free(own);
-        self.chase = None;
     }
 
     /// Starts the flight of `thrown`, or says why it cannot start.
@@ -1230,19 +1222,21 @@ impl Session {
     /// The camera of this frame. `on_screen` is the picture the player
     /// sees, from which the following camera starts.
     ///
-    /// The screen places every camera itself and never asks for the shell's
-    /// orbit camera: that one keeps the player's turn for as long as the
-    /// step is open, and a view turned during a flight would then show the
-    /// plane in the hand from above for every later throw.
-    fn film(&mut self, dt: f64, view: Rect, on_screen: &Camera) -> Camera {
+    /// The screen places its own cameras itself. The player's own view is
+    /// the shell's orbit camera, started anew whenever the player takes the
+    /// view over: that camera keeps the player's turn for as long as the
+    /// step is open, and a view turned during one flight would otherwise
+    /// show the plane in the hand from above for every later throw.
+    fn film(&mut self, dt: f64, view: Rect, on_screen: &Camera) -> CameraRequest {
         let aspect = aspect(view);
         let subject = self.subject();
-        if let Look::Free(own) = &self.look {
-            return own.camera(subject);
+        if let Look::Own { view, anew } = &mut self.look {
+            let orbit = view.orbit(subject);
+            return if std::mem::take(anew) { CameraRequest::OrbitAnew(orbit) } else { CameraRequest::Orbit(orbit) };
         }
         let hall = self.environment.hall;
         let stage = Stage { hall: &hall, aspect, radius: self.radius };
-        match (self.shot(view), &self.phase) {
+        CameraRequest::Set(match (self.shot(view), &self.phase) {
             (Some(shot), _) => {
                 let chase = self.chase.get_or_insert_with(|| Follow::from(on_screen));
                 if std::mem::take(&mut self.cut) {
@@ -1256,17 +1250,14 @@ impl Session {
                 camera::framed(done.bounds(self.radius), HAND_YAW, SERIES_PITCH, SERIES_ROOM, aspect)
             }
             (None, _) => hand_camera(self.radius, aspect),
-        }
+        })
     }
 
-    /// While a throw is charged, the pointer on the view belongs to the
-    /// throw. The screen places its own cameras, so the shell has no camera
-    /// to turn in the other frames either.
-    fn pointer(&self) -> Pointer {
-        match &self.phase {
-            Phase::Aiming(Aiming { hand: Hand::Charging(_), .. }) => Pointer::Screen,
-            _ => Pointer::Camera,
-        }
+    /// While the plane is in the hand and the pointer aims and charges, the
+    /// pointer on the view belongs to the throw. Otherwise it is the
+    /// camera's: the shell turns the player's own view with it.
+    fn pointer(&self, mode: ThrowMode) -> Pointer {
+        if self.may_turn(mode) { Pointer::Camera } else { Pointer::Screen }
     }
 
     fn animating(&self) -> bool {

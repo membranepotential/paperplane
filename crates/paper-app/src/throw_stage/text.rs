@@ -18,7 +18,6 @@ use crate::ui::widgets::Unit;
 
 pub const THROW: &str = "Throw";
 pub const FLIGHT: &str = "Flight";
-pub const FLIGHT_RECORD: &str = "Flight record";
 pub const BALANCE: &str = "Balance";
 
 // The throw panel.

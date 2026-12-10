@@ -2,7 +2,7 @@ window 1280x800 pixels
 control step-fold at 496.0 8.0 96.0x32.0
 control step-shape at 592.0 8.0 96.0x32.0
 control step-throw at 688.0 8.0 96.0x32.0
-control app-menu at 1230.0 8.0 38.0x32.0
+control app-menu at 1236.0 8.0 32.0x32.0
 control gallery-back at 12.0 60.0 52.9x32.0
 control gallery-view at 12.0 104.0 840.0x464.0
 control gallery-view-above at 12.0 600.0 161.0x180.0

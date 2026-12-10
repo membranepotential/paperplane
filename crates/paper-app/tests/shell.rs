@@ -705,3 +705,144 @@ mod graphics {
         assert_eq!(app.step(), Some(Step::Fold), "About changes nothing else");
     }
 }
+
+/// Phones held sideways: wide and short.
+const SIDEWAYS: [[f32; 2]; 3] = [[844.0, 390.0], [667.0, 375.0], [568.0, 320.0]];
+
+/// What scrolls in a state of the program, besides the body of the sheet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scrolls {
+    Nothing,
+    /// The page of the gallery, up and down.
+    Page,
+    /// The tool row, sideways: it has more tools than the window is wide.
+    ToolRow,
+}
+
+/// What is wrong with the controls of the last frame for a finger: a
+/// control that the window or a bar cuts, one smaller than 44 points, a
+/// text cut short. Where something scrolls, its edge may cut a control:
+/// the body of the sheet above and below, and what `scrolls` names.
+fn faults(app: &Headless, scrolls: Scrolls) -> Vec<String> {
+    let layout = app.core().layout().expect("a frame ran");
+    let body = match layout.panels {
+        Panels::Sheet(sheet) => sheet.body,
+        Panels::Sides { .. } => None,
+    };
+    let mut faults = Vec::new();
+    for (id, control) in app.core().controls().iter() {
+        let (rect, whole) = (control.rect, control.whole);
+        let in_body = body.is_some_and(|body| body.expand(1.0).contains_rect(rect));
+        let in_tool_row = layout.tool_row.expand(1.0).contains_rect(rect);
+        if !layout.screen.contains_rect(rect) {
+            faults.push(format!("{id} reaches out of the window: {rect:?}"));
+        }
+        if !control.pressed {
+            continue;
+        }
+        if whole.width() < 43.9 || whole.height() < 43.9 {
+            faults.push(format!("{id} is {} by {} points", whole.width(), whole.height()));
+        }
+        // Half a point is the rounding of a layout to whole pixels.
+        let cut_sideways = rect.left() > whole.left() + 0.5 || rect.right() < whole.right() - 0.5;
+        let cut_upright = rect.top() > whole.top() + 0.5 || rect.bottom() < whole.bottom() - 0.5;
+        let may_be_cut_sideways = in_tool_row && scrolls == Scrolls::ToolRow;
+        let may_be_cut_upright = in_body || scrolls == Scrolls::Page;
+        if (cut_sideways && !may_be_cut_sideways) || (cut_upright && !may_be_cut_upright) {
+            faults.push(format!("{id} is cut: {rect:?} of {whole:?}"));
+        }
+    }
+    let cut = app.texts().iter().filter(|shown| shown.text.ends_with('…'));
+    faults.extend(cut.map(|shown| format!("the text {:?} is cut", shown.text)));
+    faults
+}
+
+/// Checks the state on screen, then each tab of the sheet, and closes the
+/// sheet again.
+fn check_with_the_sheet(app: &mut Headless, state: &str, scrolls: Scrolls, found: &mut Vec<String>) {
+    let mut note = |app: &Headless, state: &str| {
+        let [width, height] = app.pixel_size().map(|pixels| pixels as f32 / app.pixels_per_point());
+        found.extend(faults(app, scrolls).into_iter().map(|fault| format!("{width}×{height}, {state}: {fault}")));
+    };
+    note(app, state);
+    app.core_mut().set_sheet_open(false);
+    app.advance(0.5);
+    let tabs: Vec<String> = app.core().controls().iter().map(|(id, _)| id.as_str().to_owned()).collect();
+    for tab in tabs.iter().filter(|name| name.starts_with("tab-")) {
+        app.tap(tab).expect("the tab was just seen");
+        app.advance(0.5);
+        assert!(app.core().sheet_open(), "{state}: a tap on {tab} opens the sheet");
+        note(app, &format!("{state}, {tab} open"));
+    }
+    app.core_mut().set_sheet_open(false);
+    app.advance(0.5);
+}
+
+/// Lets time pass until the control called `name` shows.
+fn wait_for(app: &mut Headless, name: &str) {
+    for _ in 0..(90.0 * 60.0) as usize {
+        if app.is_visible(name) {
+            return;
+        }
+        app.advance(0.0);
+    }
+    panic!("{name} did not show within 90 s");
+}
+
+/// A phone held sideways has room for one column beside the view, and for
+/// that only while the player wants it. Everything the gallery and the
+/// Throw step offer there is whole and large enough for a finger, and so
+/// is what the shell draws around the Fold and Shape steps.
+#[test]
+fn a_phone_on_its_side_shows_every_control_whole_and_large_enough_for_a_finger() {
+    let mut found = Vec::new();
+    for [width, height] in SIDEWAYS {
+        let mut app = Headless::start(width, height).touch(true);
+        check_with_the_sheet(&mut app, "the gallery", Scrolls::Page, &mut found);
+        app.tap("plane-classic_dart").expect("the gallery lists the dart");
+        app.advance(0.5);
+        check_with_the_sheet(&mut app, "a plane's page", Scrolls::Page, &mut found);
+        app.tap("gallery-throw").expect("the page offers to throw the plane");
+        app.advance(0.5);
+        assert_eq!(app.step(), Some(Step::Throw));
+        let layout = app.core().layout().expect("a frame ran");
+        assert_eq!(layout.form, Form::Narrow, "{width}×{height}: the panels are a sheet");
+        assert!(layout.view.width() >= width * 0.55, "{width}×{height}: the hall has the larger part");
+
+        check_with_the_sheet(&mut app, "aiming", Scrolls::Nothing, &mut found);
+        app.tap("tab-throw").expect("the closed sheet shows its tabs");
+        app.advance(0.5);
+        app.tap("throw-exact").expect("the throw panel has the switch");
+        check_with_the_sheet(&mut app, "the exact values", Scrolls::Nothing, &mut found);
+        app.tap("throw").expect("the tool row has the button for the exact values");
+        check_with_the_sheet(&mut app, "in flight", Scrolls::Nothing, &mut found);
+        wait_for(&mut app, "throw-again");
+        app.advance(1.0);
+        check_with_the_sheet(&mut app, "landed", Scrolls::Nothing, &mut found);
+        app.tap("replay").expect("the card offers the replay");
+        app.advance(0.5);
+        check_with_the_sheet(&mut app, "the replay", Scrolls::Nothing, &mut found);
+        app.tap("replay-close").expect("the replay can be closed");
+        app.tap("throw-series").expect("the tool row offers twenty throws");
+        check_with_the_sheet(&mut app, "twenty throws under way", Scrolls::Nothing, &mut found);
+        wait_for(&mut app, "throw-again");
+        app.advance(1.0);
+        check_with_the_sheet(&mut app, "twenty throws done", Scrolls::Nothing, &mut found);
+    }
+    assert!(found.is_empty(), "{} faults:\n{}", found.len(), found.join("\n"));
+}
+
+/// The same for the Fold and Shape steps as they open. Their tool row has
+/// more tools than a phone is wide and scrolls sideways.
+#[test]
+fn a_phone_on_its_side_shows_the_fold_and_shape_steps_whole() {
+    let mut found = Vec::new();
+    for [width, height] in SIDEWAYS {
+        let mut app = Headless::new(width, height).touch(true);
+        check_with_the_sheet(&mut app, "Fold", Scrolls::ToolRow, &mut found);
+        app.tap("step-shape").expect("the steps are in the top bar");
+        app.advance(0.5);
+        check_with_the_sheet(&mut app, "Shape", Scrolls::ToolRow, &mut found);
+    }
+    assert!(found.is_empty(), "{} faults:\n{}", found.len(), found.join("\n"));
+}

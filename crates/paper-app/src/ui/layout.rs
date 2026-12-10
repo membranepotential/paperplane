@@ -1,14 +1,16 @@
 //! Where everything goes on the screen (D18 "Layout"). A pure function of the
 //! window, so it is tested without drawing anything.
 //!
-//! - Wide (720 points and more): top bar, a panel on each side, the 3D view
-//!   between them, the tool row and hint line at the bottom.
+//! - Wide (720 points and more wide, 480 and more high): top bar, a panel on
+//!   each side, the 3D view between them, the tool row and hint line at the
+//!   bottom.
 //! - Narrow, upright (a phone held upright): the 3D view fills the window,
 //!   the tool row sits at the bottom with the hint line above it, and the
 //!   side panels become one sheet pulled up from the bottom.
-//! - Narrow, on its side (a small phone held sideways): the same sheet hangs
-//!   from the top bar at the right edge and opens downward, so the 3D view
-//!   keeps the full height beside it.
+//! - Narrow, on its side (a phone held sideways, of any width): the same
+//!   sheet hangs from the top bar at the right edge and opens downward, so
+//!   the 3D view keeps the full height beside it. Closed, it is its row of
+//!   tabs, and the picture shows where its body would be.
 //!
 //! The hint line keeps its own row in every layout: beside the tools it
 //! would cut off the last tool in a phone held sideways.
@@ -27,10 +29,21 @@ use egui::{Pos2, Rect, Vec2};
 
 use crate::ui::theme::{self, Metrics};
 
+/// Whether a window has room for a panel on each side of the view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Form {
+    /// It has: the panels stand beside the view.
     Wide,
+    /// It is too narrow or too low: the panels are tabs of one sheet that
+    /// the player opens and closes.
     Narrow,
+}
+
+impl Form {
+    /// The form for a window of `size` points.
+    pub fn of(size: Vec2) -> Form {
+        if size.x < theme::NARROW_BELOW || size.y < theme::SHORT_BELOW { Form::Narrow } else { Form::Wide }
+    }
 }
 
 /// The places a screen fills with panels.
@@ -117,7 +130,7 @@ impl Layout {
             screen.min + Vec2::new(safe.left, safe.top),
             screen.max - Vec2::new(safe.right, safe.bottom),
         );
-        let form = if screen.width() < theme::NARROW_BELOW { Form::Narrow } else { Form::Wide };
+        let form = Form::of(screen.size());
         let bar = metrics.bar_height();
         let gap = theme::SPACE_2;
 
@@ -308,14 +321,16 @@ mod tests {
     }
 
     #[test]
-    fn the_layout_switches_to_narrow_below_720_points() {
+    fn the_layout_switches_to_narrow_below_720_points_of_width_or_480_of_height() {
         assert_eq!(layout(719.0, 900.0, false, 0.0).form, Form::Narrow);
         assert_eq!(layout(720.0, 900.0, false, 0.0).form, Form::Wide);
+        assert_eq!(layout(1280.0, 479.0, false, 0.0).form, Form::Narrow);
+        assert_eq!(layout(1280.0, 480.0, false, 0.0).form, Form::Wide);
     }
 
     #[test]
     fn side_panels_never_cover_the_view() {
-        for (width, height) in [(1280.0, 800.0), (1920.0, 1080.0), (800.0, 600.0), (844.0, 390.0), (720.0, 480.0)] {
+        for (width, height) in [(1280.0, 800.0), (1920.0, 1080.0), (800.0, 600.0), (900.0, 520.0), (720.0, 480.0)] {
             let layout = layout(width, height, false, 0.0);
             let Panels::Sides { left, right } = layout.panels else { panic!("wide at {width}") };
             assert!(!left.intersects(layout.view) || left.right() <= layout.view.left(), "{width}x{height}");
@@ -359,28 +374,20 @@ mod tests {
     }
 
     #[test]
-    fn a_phone_on_its_side_keeps_a_usable_view() {
-        let layout = layout(844.0, 390.0, true, 0.0);
-        assert_eq!(layout.form, Form::Wide);
-        assert!(layout.hint.bottom() <= layout.tool_row.top(), "the hint has its own row");
-        let phone = super::Layout::new(
-            Rect::from_min_size(Pos2::ZERO, Vec2::new(390.0, 844.0)),
-            egui::epaint::MarginF32::ZERO,
-            Metrics::new(true),
-            0.0,
-            0,
-            0.0,
-        );
+    fn the_hint_has_its_own_row_and_two_lines_on_an_upright_phone() {
+        let sideways = layout(844.0, 390.0, true, 0.0);
+        assert!(sideways.hint.bottom() <= sideways.tool_row.top(), "the hint has its own row");
+        let phone = layout(390.0, 844.0, true, 0.0);
         assert!(phone.hint.height() >= 2.0 * theme::TEXT_BODY + theme::SPACE_2, "two lines of hint on a phone");
         assert!(phone.hint.bottom() <= phone.tool_row.top());
-        assert!(layout.view.height() > 200.0);
     }
 
-    /// A small phone held sideways is narrower than 720 points. Its sheet
-    /// opens beside the view, not over it.
+    /// A phone held sideways has no room for two panels, whatever its
+    /// width. Its sheet opens beside the view, not over it, and the view has
+    /// more than half of the window.
     #[test]
-    fn a_small_phone_on_its_side_opens_the_sheet_beside_the_view() {
-        for (width, height) in [(667.0, 375.0), (568.0, 320.0)] {
+    fn a_phone_on_its_side_opens_the_sheet_beside_the_view() {
+        for (width, height) in [(844.0, 390.0), (932.0, 430.0), (667.0, 375.0), (568.0, 320.0)] {
             let closed = layout(width, height, true, 0.0);
             let open = layout(width, height, true, 1.0);
             assert_eq!(open.form, Form::Narrow);
@@ -400,7 +407,7 @@ mod tests {
     /// The grip strip is 16 points high, which a finger misses.
     #[test]
     fn a_finger_gets_44_points_to_pull_the_sheet_by() {
-        for (width, height) in [(390.0, 844.0), (320.0, 568.0), (667.0, 375.0), (568.0, 320.0)] {
+        for (width, height) in [(390.0, 844.0), (320.0, 568.0), (844.0, 390.0), (667.0, 375.0), (568.0, 320.0)] {
             for sheet_open in [0.0, 0.5, 1.0] {
                 let layout = layout(width, height, true, sheet_open);
                 let sheet = sheet(&layout);
