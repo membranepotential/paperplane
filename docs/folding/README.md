@@ -388,14 +388,16 @@ Presets are fold programs stored as files in `crates/paper-fold/presets/`. We wr
 
 | Preset | Kind | Paper | Folds | Source of the fold sequence |
 |---|---|---|---|---|
-| Classic dart | Dart | A4, 80 g/m² | 7 | Fold'N Fly, [Basic Dart](https://www.foldnfly.com/1.html): the wing folds run through the nose. The rear corners of the wings are bent up by 4° for trim. |
-| Nakamura lock | Glider | A4, 80 g/m² | 9 | Exploratorium, CSIRO Double Helix. The wing fold runs at a slant, as in the Exploratorium's picture. The rear corners are bent up by 2°. |
-| The Stable | Glider | US Letter, 75 g/m² | 9 | Fold'N Fly. The wing fold lies parallel to the centre fold, as on Fold'N Fly's template. The rear corners are bent up by 2°. |
+| Classic dart | Dart | A4, 80 g/m² | 7 | Fold'N Fly, [Basic Dart](https://www.foldnfly.com/1.html): the wing folds run through the nose. |
+| Nakamura lock | Glider | A4, 80 g/m² | 9 | Exploratorium, CSIRO Double Helix. The wing fold runs at a slant, as in the Exploratorium's picture. |
+| The Stable | Glider | US Letter, 75 g/m² | 9 | Fold'N Fly. The wing fold lies parallel to the centre fold, as on Fold'N Fly's template. |
 | The Basic | Glider | US Letter, 75 g/m² | 5 | Fold'N Fly. Fold'N Fly tags it for time aloft and a gentle toss. |
-| Heavy-Nosed Plane | Dart | US Letter, 75 g/m² | 10 | Fold'N Fly. The wing fold runs at a slant, chosen to give the measurements Fold'N Fly lists. The rear corners are bent up by 4°. |
-| The Champ (Blackburn) | Glider | US Letter, 90 g/m² | 13 | 10PaperAirplanes, Blackburn's own page. The rear corners are bent up by 2°. |
+| Heavy-Nosed Plane | Dart | US Letter, 75 g/m² | 10 | Fold'N Fly. The wing fold runs at a slant, chosen to give the measurements Fold'N Fly lists. |
+| The Champ (Blackburn) | Glider | US Letter, 90 g/m² | 13 | 10PaperAirplanes, Blackburn's own page. |
 | Suzanne (Collins, 69.14 m, 2012) | Glider | A4, 100 g/m² | 8 | Make magazine. The original is taped, ours is not. One hinge angle per wing stands for a dihedral that varies along the wing. |
 | Front Four | Glider | US Letter, 80 g/m² | 8 | Maker Camp handout |
+
+Every preset except Front Four also has a trim bend at the rear of each wing: a strip or corner of 20 to 40 mm bent by 6° to 10°, as a hand does before a throw. The sources give no angle for it. We set each one with the flight model so that the plane balances and glides, and set it again when the model changes; the file of the preset holds the current value, and [flight: D30](../flight/README.md#d30-a-bent-facet-has-one-height-a-turned-frame-sides-one-paper-thickness-apart) has the table.
 
 Record planes without a preset, because we found no fold sequence: the 2022 record dart (88.318 m), Sky King (Toda, 29.2 s, 2010), "Research" (Liu Liwen, 98.43 m, 2025).
 
