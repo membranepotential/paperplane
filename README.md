@@ -12,6 +12,17 @@ cargo run --release -p paper-app     # the native program
 trunk serve --release                # the browser version on http://127.0.0.1:8080
 ```
 
+## Tools to build and check it
+
+The Rust compiler comes from [rustup](https://rustup.rs), with the target `wasm32-unknown-unknown` for the browser version. Everything else the project needs (trunk for the web build, cargo-deny, node and pnpm for the browser tests, the shader linter wgsl-analyzer) is listed with its version in [mise.toml](mise.toml):
+
+```sh
+mise trust && mise install    # once, and after mise.toml changed
+mise exec -- tools/check      # every check a change must pass, with these tools
+```
+
+[mise](https://mise.jdx.dev) is a tool manager, itself written in Rust. Cargo alone cannot pin these tools: it has no way to install a dependency's program, and node, pnpm and the shader linter are not crates. Without mise, install the same versions by other means; `tools/check` uses whatever is on the `PATH`.
+
 ## Documentation
 
 All documentation is in [docs/](docs/README.md). Start with [docs/README.md](docs/README.md): it links to every page and lists all design decisions.

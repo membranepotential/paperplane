@@ -17,6 +17,7 @@
 #   PROBE_PORT         the port of the browser tests' static pages
 #   MAKEFLAGS          the shared pool of build slots, if tools/build-slots runs
 #   RUSTC_WRAPPER      sccache, if it is installed
+#   PATH               the tools of mise.toml in front, if mise is installed
 #   XDG_STATE_HOME,    folders inside the slot (not for "main"), so that a run
 #   XDG_DATA_HOME      of the program never touches the owner's saved planes
 #                      and session logs
@@ -51,6 +52,13 @@ fi
 
 if command -v sccache >/dev/null 2>&1; then
   export RUSTC_WRAPPER=sccache
+fi
+
+# The project's tools at their pinned versions (mise.toml), if mise is
+# installed. The main checkout's file counts, also in a worktree: mise only
+# reads a file its user has trusted, and a new worktree is a new path.
+if command -v mise >/dev/null 2>&1; then
+  eval "$(cd "$_main" && mise env -s bash 2>/dev/null)"
 fi
 
 unset _slot _main
