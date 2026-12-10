@@ -15,7 +15,7 @@ use paper_geom::DVec2;
 
 use super::FoldTool;
 use super::pick::{Anchor, Edge, Picks};
-use super::propose::{Draft, FlapPick};
+use super::propose::Draft;
 
 /// A free line shorter than this is no line, in metres.
 const SHORTEST_FREE_LINE: f64 = 0.005;
@@ -56,9 +56,11 @@ impl Grip {
     }
 }
 
-/// How far the player is with a fold line.
+/// How far the player is with a fold line. `P` is what the player chose
+/// for the line besides where it runs: a [`super::propose::Pick`] for a
+/// fold line, the flaps alone for a bend line.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub enum Gesture {
+pub enum Gesture<P> {
     #[default]
     Idle,
     /// The first thing is chosen by a click; the second is awaited.
@@ -67,7 +69,7 @@ pub enum Gesture {
     /// where it is now, in the window.
     Dragging { grip: Grip, pointer: Pos2 },
     /// The line is chosen and shown; it waits for "Fold".
-    Proposed { draft: Draft, flaps: FlapPick },
+    Proposed { draft: Draft, pick: P },
     /// A drag was taken away while the pointer was still down, as when the
     /// window lost the keyboard. The rest of the press does nothing: it
     /// folds nothing and does not turn the view.
@@ -78,7 +80,7 @@ pub enum Gesture {
     /// paper and turns the view: a folded packet has edges all over, and a
     /// turn of the view must not catch on them. So the gesture does not
     /// hold the pointer. `kept` is the line that waited before the press.
-    Touched { grip: Grip, at: Pos2, kept: Option<(Draft, FlapPick)> },
+    Touched { grip: Grip, at: Pos2, kept: Option<(Draft, P)> },
 }
 
 /// What the pointer did on the 3D view in one frame.
@@ -202,9 +204,9 @@ impl Reach<'_> {
     }
 }
 
-impl Gesture {
+impl<P: Copy + Default + PartialEq> Gesture<P> {
     /// The gesture after one frame of pointer input.
-    pub fn after(self, tool: FoldTool, input: &PointerInput, reach: &Reach<'_>) -> Gesture {
+    pub fn after(self, tool: FoldTool, input: &PointerInput, reach: &Reach<'_>) -> Gesture<P> {
         let mut gesture = self;
         if input.cancelled {
             // A drag that is taken away chooses nothing. What was chosen
@@ -241,7 +243,7 @@ impl Gesture {
         gesture
     }
 
-    fn pressed(self, tool: FoldTool, at: Pos2, reach: &Reach<'_>) -> Gesture {
+    fn pressed(self, tool: FoldTool, at: Pos2, reach: &Reach<'_>) -> Gesture<P> {
         match self {
             Gesture::Chosen(first) => match reach.second_at(tool, at, &first) {
                 Some(second) => proposed(reach.draft(tool, &first, &second)),
@@ -264,7 +266,7 @@ impl Gesture {
             | Gesture::Touched { .. } => match reach.grip_at(tool, at, None) {
                 Some(grip @ Grip::Point(Anchor { measure: Some(_), .. })) => {
                     let kept = match self {
-                        Gesture::Proposed { draft, flaps } => Some((draft, flaps)),
+                        Gesture::Proposed { draft, pick } => Some((draft, pick)),
                         _ => None,
                     };
                     Gesture::Touched { grip, at, kept }
@@ -275,7 +277,7 @@ impl Gesture {
         }
     }
 
-    fn released(self, tool: FoldTool, reach: &Reach<'_>) -> Gesture {
+    fn released(self, tool: FoldTool, reach: &Reach<'_>) -> Gesture<P> {
         let Gesture::Dragging { grip, pointer } = self else { return self };
         match reach.second_at(tool, pointer, &grip) {
             Some(second) => proposed(reach.draft(tool, &grip, &second)),
@@ -294,15 +296,15 @@ impl Gesture {
 
     /// The line the gesture shows: the one being dragged to where the
     /// pointer is, or the one that waits.
-    pub fn draft(&self, tool: FoldTool, reach: &Reach<'_>) -> Option<(Draft, FlapPick)> {
+    pub fn draft(&self, tool: FoldTool, reach: &Reach<'_>) -> Option<(Draft, P)> {
         match self {
             Gesture::Idle | Gesture::Chosen(_) | Gesture::Lost => None,
             Gesture::Touched { kept, .. } => *kept,
             Gesture::Dragging { grip, pointer } => {
                 let second = reach.second_at(tool, *pointer, grip)?;
-                Some((reach.draft(tool, grip, &second)?, FlapPick::Suggested))
+                Some((reach.draft(tool, grip, &second)?, P::default()))
             }
-            Gesture::Proposed { draft, flaps } => Some((*draft, *flaps)),
+            Gesture::Proposed { draft, pick } => Some((*draft, *pick)),
         }
     }
 
@@ -316,9 +318,9 @@ impl Gesture {
 
     /// The line that waits for its button, also behind a press that may
     /// yet be a click.
-    pub fn waiting(&self) -> Option<(Draft, FlapPick)> {
+    pub fn waiting(&self) -> Option<(Draft, P)> {
         match self {
-            Gesture::Proposed { draft, flaps } => Some((*draft, *flaps)),
+            Gesture::Proposed { draft, pick } => Some((*draft, *pick)),
             Gesture::Touched { kept, .. } => *kept,
             _ => None,
         }
@@ -326,12 +328,13 @@ impl Gesture {
 }
 
 /// The gesture with the line that waited before a press, if one did.
-fn waiting_again(kept: Option<(Draft, FlapPick)>) -> Gesture {
-    kept.map_or(Gesture::Idle, |(draft, flaps)| Gesture::Proposed { draft, flaps })
+fn waiting_again<P>(kept: Option<(Draft, P)>) -> Gesture<P> {
+    kept.map_or(Gesture::Idle, |(draft, pick)| Gesture::Proposed { draft, pick })
 }
 
-fn proposed(draft: Option<Draft>) -> Gesture {
-    draft.map_or(Gesture::Idle, |draft| Gesture::Proposed { draft, flaps: FlapPick::Suggested })
+/// A new line waits, with what the screen suggests for it.
+fn proposed<P: Default>(draft: Option<Draft>) -> Gesture<P> {
+    draft.map_or(Gesture::Idle, |draft| Gesture::Proposed { draft, pick: P::default() })
 }
 
 #[cfg(test)]
@@ -339,7 +342,10 @@ mod tests {
     use paper_fold::{Packet, Paper, Preset, ViewFrom, fold};
 
     use super::super::pick::Ticks;
+    use super::super::propose::Pick;
     use super::*;
+
+    type Gesture = super::Gesture<Pick>;
 
     /// The sheet seen from above, a millimetre to the point.
     fn to_screen(at: DVec2) -> Option<Pos2> {

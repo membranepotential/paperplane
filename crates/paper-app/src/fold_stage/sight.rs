@@ -23,7 +23,7 @@ use paper_geom::{ConvexPolygon, DVec2, Line2};
 
 use super::panels::Emphasis;
 use super::pick::{Picks, Ticks};
-use super::propose::{Draft, FlapPick, Kind};
+use super::propose::{Draft, FlapPick, Kind, Offered, Pick};
 use super::settle::{self, Edit};
 use super::steps::{Entry, Insight, entry_of};
 use crate::plane::Plane;
@@ -66,7 +66,7 @@ impl<K: PartialEq, V> Memo<K, V> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Asked {
     pub draft: Draft,
-    pub flaps: FlapPick,
+    pub pick: Pick,
     pub kind: Kind,
     pub mirror: Option<MirrorLine>,
 }
@@ -104,6 +104,8 @@ pub struct Sight {
     /// The answer for the choice of flaps under the pointer.
     pub hovered: Memo<Asked, super::propose::Proposal>,
     pub choices: Memo<Asked, Vec<super::propose::Choice>>,
+    /// Which moves the line that waits can make, see [`super::propose::moves`].
+    pub moves: Memo<Asked, Vec<Offered>>,
     pub bend: Memo<AskedBend, super::shaping::BendProposal>,
     /// The first fold of the paper shown that has no mirror image, see
     /// [`Sight::lone_fold`].
@@ -136,6 +138,7 @@ impl Sight {
             proposal: Memo::default(),
             hovered: Memo::default(),
             choices: Memo::default(),
+            moves: Memo::default(),
             bend: Memo::default(),
             lone_fold: Memo::default(),
         };

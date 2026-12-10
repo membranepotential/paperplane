@@ -11,9 +11,13 @@ use paper_render::{Exaggeration, Pose};
 use super::bench::{self, Bench};
 use super::gesture::{Gesture, Grip, PointerInput, Reach};
 use super::hint::{self, Said};
+use super::move_list::{self, FlapsEntry};
 use super::panels::{Measured, Walk};
 use super::pick::{Anchor, Picks, Ticks};
-use super::propose::{Ask, Choice, Draft, FlapPick, FlapRun, Kind, Moved, Proposal, Refusal, Why, choices, propose};
+use super::propose::{
+    self, Ask, Choice, Draft, FlapPick, Kind, Move, Moved, Offered, Pick, Proposal, Refusal, Why, choices, moves,
+    propose,
+};
 use super::sight::Asked;
 use super::steps::entry_of;
 use super::{Action, Command, FoldState, FoldTab, FoldTool, Menu, ROOM, Turn, Turning, Waiting, Way, panels, text};
@@ -62,6 +66,11 @@ const PITCH: Angle = Angle::from_degrees(58.0);
 
 /// The mirror line on the paper: a centre line, as in a technical drawing.
 const MIRROR_PEN: Pen = Pen::new(Ink::Pencil, Weight::Regular, Dash::DashDot);
+
+/// The outline of moved paper that a tuck or a reverse fold puts under
+/// other paper: the ghost lies over everything, so it cannot show that part
+/// covered, and this pen marks it as a drawing marks a hidden edge.
+const HIDDEN_PEN: Pen = Pen::new(Ink::Pencil, Weight::Regular, Dash::Dashed);
 
 /// How many times thicker than real the renderer draws this paper.
 pub fn exaggeration(geometry: &Arc<PlaneGeometry>) -> Exaggeration {
@@ -218,12 +227,12 @@ pub fn show(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &mut FoldState
 
 /// The line the view shows as chosen: the one the gesture holds, or the one
 /// that waits behind an open list or behind the question.
-fn line_shown(action: &Action) -> Gesture {
-    let waiting = |Waiting { draft, flaps }: Waiting| Gesture::Proposed { draft, flaps };
+fn line_shown(action: &Action) -> Gesture<Pick> {
+    let waiting = |Waiting { draft, pick }: Waiting| Gesture::Proposed { draft, pick };
     match action {
         Action::Line(gesture) => *gesture,
         Action::Choosing(menu) => menu.waiting().map_or(Gesture::Idle, waiting),
-        Action::Confirming { draft, flaps, .. } => Gesture::Proposed { draft: *draft, flaps: *flaps },
+        Action::Confirming { draft, pick, .. } => Gesture::Proposed { draft: *draft, pick: *pick },
         Action::Bending(_) => Gesture::Idle,
     }
 }
@@ -279,25 +288,33 @@ fn draw(
     let gesture = line_shown(&state.action);
     let interactive = matches!(state.action, Action::Line(_));
     let mirror = state.mirror.then_some(plane.program().mirror);
-    let ask = |draft: Draft, flaps: FlapPick| Ask { packet, picks: &picks, draft, kind, mirror, flaps, side };
+    let ask = |draft: Draft, pick: Pick| Ask { packet, picks: &picks, draft, kind, mirror, pick, side };
     let chosen = gesture.draft(tool, &reach);
-    let waiting = gesture.waiting().map(|(draft, flaps)| Waiting { draft, flaps });
+    let waiting = gesture.waiting().map(|(draft, pick)| Waiting { draft, pick });
     // The engine is asked once about a line: the answer is kept while the
-    // line, the flaps, the kind and "Mirror" stay as they are.
-    let proposal: Option<Proposal> = chosen.map(|(draft, flaps)| {
-        state.sight.proposal.get(Asked { draft, flaps, kind, mirror }, || propose(&ask(draft, flaps))).clone()
+    // line, the move, the flaps, the kind and "Mirror" stay as they are.
+    let proposal: Option<Proposal> = chosen.map(|(draft, pick)| {
+        state.sight.proposal.get(Asked { draft, pick, kind, mirror }, || propose(&ask(draft, pick))).clone()
     });
     let offered: Vec<Choice> = match (waiting, &proposal) {
-        (Some(Waiting { draft, .. }), Some(Ok(offer))) if offer.flaps.total > 1 => {
-            let asked = Asked { draft, flaps: FlapPick::Suggested, kind, mirror };
-            state.sight.choices.get(asked, || choices(&ask(draft, FlapPick::Suggested))).clone()
+        (Some(Waiting { draft, pick }), Some(Ok(offer))) if offer.flaps.total > 1 => {
+            let pick = pick.with_flaps(FlapPick::Suggested);
+            state.sight.choices.get(Asked { draft, pick, kind, mirror }, || choices(&ask(draft, pick))).clone()
         }
         _ => Vec::new(),
+    };
+    // Which moves the line that waits can make; a crease makes none.
+    let offered_moves: Vec<Offered> = match waiting {
+        Some(Waiting { draft, .. }) => {
+            let pick = Pick::default();
+            state.sight.moves.get(Asked { draft, pick, kind, mirror }, || moves(&ask(draft, pick))).clone()
+        }
+        None => Vec::new(),
     };
 
     let lone = lone_fold(state, plane, proposal.as_ref());
     let mut command = side_panels(ui, frame, state, plane, shown, lone);
-    let row = tool_row(ui, frame, state, waiting.zip(proposal.as_ref()), &offered, shown);
+    let row = tool_row(ui, frame, state, waiting.zip(proposal.as_ref()), &offered, &offered_moves, shown);
     command = command.or(row.command);
     if keys.commit
         && interactive
@@ -310,11 +327,11 @@ fn draw(
         command = command.or(measure_card(ui, frame.view, &picks, draft, &to_window).map(Command::Line));
     }
 
-    // The ghost follows the choice of flaps under the pointer.
-    let previewed = row.hovered.zip(waiting).map(|(run, Waiting { draft, .. })| {
-        let flaps = FlapPick::Run(run);
-        state.sight.hovered.get(Asked { draft, flaps, kind, mirror }, || propose(&ask(draft, flaps))).clone()
+    // The ghost follows the choice of flaps or the move under the pointer.
+    let previewed = row.hovered.zip(waiting).map(|(pick, Waiting { draft, .. })| {
+        state.sight.hovered.get(Asked { draft, pick, kind, mirror }, || propose(&ask(draft, pick))).clone()
     });
+    let how = row.hovered.or(chosen.map(|(_, pick)| pick)).unwrap_or_default().how;
     let proposal = previewed.or(proposal);
     let lone = lone_fold(state, plane, proposal.as_ref()).map(|step| state.row_of_step(step));
     let state = &*state;
@@ -327,9 +344,13 @@ fn draw(
         Gesture::Idle | Gesture::Proposed { .. } => hover.and_then(|at| reach.grip_at(tool, at, None)),
         Gesture::Lost | Gesture::Touched { .. } => None,
     };
+    let reason = match &proposal {
+        Some(Err(refusal)) => Some(reason(state, refusal, how, &offered_moves, lone, narrow)),
+        _ => None,
+    };
     let line = hint::line(
         fold_problem(state, plane),
-        doing(state, &picks, gesture, aimed, proposal.as_ref(), metrics.touch, lone),
+        doing(state, &picks, gesture, aimed, proposal.as_ref(), reason.as_deref(), how, metrics.touch),
         || at_rest(state, plane, aimed, shown, metrics.touch),
         |text| widgets::hint_fits(ui, frame.areas.hint, text),
     );
@@ -341,14 +362,7 @@ fn draw(
         let in_hint = line.doing_whole;
         if !(narrow && in_hint) {
             let room = if in_hint { Room::Needed } else { Room::Taken };
-            reason_card(
-                ui,
-                frame.view,
-                &table,
-                &text::refusal(&refusal.why, tool, refusal.instead.is_some(), lone),
-                refusal,
-                room,
-            );
+            reason_card(ui, frame.view, &table, reason.as_deref().unwrap_or_default(), refusal, room);
         }
     }
 
@@ -417,7 +431,9 @@ fn turned(plane: &Plane, from: usize, to: usize, share: f64, side: ViewFrom) -> 
     let (low, high) = (from.min(to), from.max(to));
     let shut = if to > from { share } else { 1.0 - share };
     let angle = Angle::from_degrees((shut * 180.0).clamp(NEVER_QUITE, 180.0 - NEVER_QUITE));
-    let folds = (low..high).filter(|&step| matches!(plane.program().steps.get(step), Some(Step::Fold { .. })));
+    // A tuck opens like a fold (D45); a reverse fold never does.
+    let opens = |step: usize| matches!(plane.program().steps.get(step), Some(Step::Fold { .. } | Step::Tuck { .. }));
+    let folds = (low..high).filter(|&step| opens(step));
     let hinges: Vec<HingeAngle> = folds.map(|step| HingeAngle { step, angle }).collect();
     if hinges.is_empty() {
         return None;
@@ -496,10 +512,11 @@ fn side_panels(
     }
 }
 
-/// What the tool row asks for, and the choice of flaps under the pointer.
+/// What the tool row asks for, and the choice of flaps or the move under
+/// the pointer.
 struct Row {
     command: Option<Command>,
-    hovered: Option<FlapRun>,
+    hovered: Option<Pick>,
 }
 
 /// The tool row: the tools while the player chooses a line, and what to do
@@ -514,6 +531,7 @@ fn tool_row(
     state: &FoldState,
     waiting: Option<(Waiting, &Proposal)>,
     offered: &[Choice],
+    moves: &[Offered],
     shown: usize,
 ) -> Row {
     let narrow = matches!(frame.areas.panels, PanelAreas::Sheet { .. });
@@ -528,6 +546,19 @@ fn tool_row(
         let mut command = None;
         let button =
             |ui: &mut Ui, id: TestId, label: &str, selected: bool| widgets::tool_button(ui, id, label, selected, true);
+        // The button of the list of moves (D56). On a phone it is "More":
+        // the list holds the flaps too, which have no room for a button.
+        // Returns the press and, while its list is open, where it stands.
+        let moves_button = |ui: &mut Ui, line: Waiting| {
+            if moves.is_empty() {
+                return (None, None);
+            }
+            let label = if narrow { text::MORE } else { text::move_name(line.pick.how) };
+            let is_open = matches!((open, narrow), (Some(Menu::Moves(_)), _) | (Some(Menu::Flaps(_)), true));
+            let response = button(ui, TestId::new("fold-move"), label, is_open).on_hover_text(text::MOVES_TIP);
+            let pressed = response.clicked().then_some(Command::Menu((!is_open).then_some(Menu::Moves(line))));
+            (pressed, is_open.then_some(response.rect))
+        };
         match waiting {
             Some((line, Ok(offer))) => {
                 let commit =
@@ -546,11 +577,10 @@ fn tool_row(
                 {
                     command = Some(Command::Flip);
                 }
-                if offered.len() > 1 {
+                if offered.len() > 1 && !narrow {
                     let chosen = text::flaps(offer.flaps.chosen, offer.flaps.total, state.side);
-                    let label = if narrow { text::FLAPS_SHORT } else { chosen.as_str() };
                     let is_open = matches!(open, Some(Menu::Flaps(_)));
-                    let flaps = button(ui, TestId::new("fold-flaps"), label, is_open).on_hover_text(text::FLAPS_TIP);
+                    let flaps = button(ui, TestId::new("fold-flaps"), &chosen, is_open).on_hover_text(text::FLAPS_TIP);
                     if flaps.clicked() {
                         command = Some(Command::Menu((!is_open).then_some(Menu::Flaps(line))));
                     }
@@ -558,8 +588,10 @@ fn tool_row(
                         opener = Some(flaps.rect);
                     }
                 }
+                let (pressed, open_at) = moves_button(ui, line);
+                (command, opener) = (pressed.or(command), open_at.or(opener));
             }
-            Some((_, Err(refusal))) => {
+            Some((line, Err(refusal))) => {
                 let nearest = if narrow { text::NEAREST_SHORT } else { text::NEAREST };
                 if let Some(line) = refusal.instead
                     && button(ui, TestId::new("fold-nearest"), nearest, true).on_hover_text(text::NEAREST_TIP).clicked()
@@ -573,6 +605,8 @@ fn tool_row(
                 if button(ui, TestId::new("fold-flip"), other_side, false).clicked() {
                     command = Some(Command::Flip);
                 }
+                let (pressed, open_at) = moves_button(ui, line);
+                (command, opener) = (pressed.or(command), open_at.or(opener));
             }
             None if narrow => {
                 let is_open = matches!(open, Some(Menu::Tool));
@@ -628,7 +662,20 @@ fn tool_row(
         }
         command
     });
-    let from_list = open.map(|menu| menu_list(ui, frame, state, menu, opener, offered));
+    let from_list = open.map(|menu| match (menu, waiting) {
+        (Menu::Moves(line), Some((_, proposal))) => {
+            let chosen = match proposal {
+                Ok(offer) if narrow && offered.len() > 1 => {
+                    Some(text::flaps(offer.flaps.chosen, offer.flaps.total, state.side))
+                }
+                _ => None,
+            };
+            let flaps = chosen.as_deref().map(|chosen| FlapsEntry { chosen });
+            let picked = move_list::show(ui, frame, state, line, opener, moves, flaps);
+            Row { command: picked.command, hovered: picked.hovered }
+        }
+        _ => menu_list(ui, frame, state, menu, opener, offered),
+    });
     let (chosen, hovered) = from_list.map_or((None, None), |list| (list.command, list.hovered));
     Row { command: command.or(chosen), hovered }
 }
@@ -655,7 +702,9 @@ fn menu_list(
     let flap_labels: Vec<String> =
         offered.iter().map(|choice| text::flap_choice(choice.run, total, state.side, choice.area)).collect();
     let chosen_flaps = match menu {
-        Menu::Flaps(Waiting { flaps: FlapPick::Run(run), .. }) => offered.iter().position(|choice| choice.run == run),
+        Menu::Flaps(Waiting { pick: Pick { flaps: FlapPick::Run(run), .. }, .. }) => {
+            offered.iter().position(|choice| choice.run == run)
+        }
         _ => None,
     };
     let (name, title, labels, selected): (&'static str, &str, Vec<&str>, Option<usize>) = match menu {
@@ -674,6 +723,8 @@ fn menu_list(
         Menu::Flaps(_) => {
             ("flap-choice", text::FLAPS_TITLE, flap_labels.iter().map(String::as_str).collect(), chosen_flaps)
         }
+        // The list of moves is drawn by `move_list`.
+        Menu::Moves(_) => return Row { command: None, hovered: None },
     };
     // The list stands on the hint line, over the button that opened it,
     // and inside the window.
@@ -693,11 +744,15 @@ fn menu_list(
         (Some(index), Menu::Tool) => FoldTool::ALL.get(index).map(|&tool| Command::Tool(tool)),
         (Some(index), Menu::Kind(_)) => Kind::ALL.get(index).map(|&kind| Command::Kind(kind)),
         (Some(index), Menu::Flaps(_)) => offered.get(index).map(|choice| Command::Flaps(choice.run)),
+        (Some(_), Menu::Moves(_)) => None,
         (None, _) => beside.then_some(Command::Menu(None)),
     };
     let hovered = match menu {
-        Menu::Flaps(_) => choice.hovered.and_then(|index| offered.get(index)).map(|choice| choice.run),
-        Menu::Tool | Menu::Kind(_) => None,
+        Menu::Flaps(line) => {
+            let run = choice.hovered.and_then(|index| offered.get(index)).map(|choice| choice.run);
+            run.map(|run| line.pick.with_flaps(FlapPick::Run(run)))
+        }
+        Menu::Tool | Menu::Kind(_) | Menu::Moves(_) => None,
     };
     Row { command, hovered }
 }
@@ -862,24 +917,55 @@ fn measured(grip: Option<Grip>) -> Option<String> {
     }
 }
 
+/// Why the line shown is refused, and another move that works for it, if
+/// one does: a tuck for a fold, the other way for a reverse fold. `how` is
+/// the move of the line shown.
+fn reason(
+    state: &FoldState,
+    refusal: &Refusal,
+    how: Move,
+    moves: &[Offered],
+    lone: Option<usize>,
+    narrow: bool,
+) -> String {
+    let why = text::refusal(&refusal.why, state.tool, how, refusal.instead.is_some(), lone);
+    let other = match how {
+        Move::Fold => Some(Move::Tuck),
+        Move::Reverse(way) => Some(Move::Reverse(propose::other_way(way))),
+        Move::Tuck => None,
+    };
+    let works = other.filter(|other| moves.iter().any(|(this, fits)| this == other && fits.is_ok()));
+    match works {
+        Some(works) => {
+            let button = if narrow { text::MORE } else { text::move_name(how) };
+            format!("{why} {}", text::instead(works, button))
+        }
+        None => why,
+    }
+}
+
 /// What the hint line says about the fold line in the player's hand: a
 /// line that waits or is refused, a drag, a first point chosen. `None` at
-/// rest.
+/// rest. `reason` is why the line shown is refused, and `how` its move.
+#[allow(clippy::too_many_arguments)]
 fn doing(
     state: &FoldState,
     picks: &Picks,
-    gesture: Gesture,
+    gesture: Gesture<Pick>,
     aimed: Option<Grip>,
     proposal: Option<&Proposal>,
+    reason: Option<&str>,
+    how: Move,
     touch: bool,
-    lone: Option<usize>,
 ) -> Option<Said> {
     let said = match (gesture, proposal) {
-        (_, Some(Err(refusal))) => {
-            (text::refusal(&refusal.why, state.tool, refusal.instead.is_some(), lone), Tone::Problem)
-        }
+        (_, Some(Err(_))) => (reason.unwrap_or_default().to_owned(), Tone::Problem),
         (Gesture::Proposed { .. }, Some(Ok(offer))) => {
-            (text::waiting(state.kind, offer.steps.len()).to_owned(), Tone::Guide)
+            let waits = text::waiting(state.kind, how, offer.steps.len());
+            match offer.hidden.is_empty() {
+                true => (waits.to_owned(), Tone::Guide),
+                false => (format!("{waits} {}", text::DASHED_UNDER), Tone::Guide),
+            }
         }
         (Gesture::Dragging { grip: Grip::Spot(from), .. }, Some(Ok(_))) if matches!(aimed, Some(Grip::Spot(to)) if picks.is_square(from, to)) => {
             (text::LET_GO_SQUARE.to_owned(), Tone::Guide)
@@ -1118,9 +1204,9 @@ fn middle_of(corners: &[DVec2]) -> DVec2 {
     corners.iter().sum::<DVec2>() / corners.len().max(1) as f64
 }
 
-fn ghost(table: &Table<'_>, moving: &[Moved], tone: GhostTone) -> Option<Ghost> {
+fn ghost<'a>(table: &Table<'_>, pieces: impl Iterator<Item = &'a Vec<DVec2>>, tone: GhostTone) -> Option<Ghost> {
     let polygons: Vec<Vec<paper_geom::DVec3>> =
-        moving.iter().map(|piece| piece.to.iter().map(|&corner| table.bench.to_world(corner)).collect()).collect();
+        pieces.map(|piece| piece.iter().map(|&corner| table.bench.to_world(corner)).collect()).collect();
     (!polygons.is_empty()).then_some(Ghost { polygons, tone })
 }
 
@@ -1140,8 +1226,16 @@ fn draw_proposal(scene: &mut SceneContent, table: &Table<'_>, proposal: &Proposa
                     scene.arrow(table.bench.to_world(from), table.bench.to_world(to), Pen::INK, eye);
                 }
             }
-            let moving: Vec<Moved> = offer.moving.iter().flatten().cloned().collect();
-            scene.ghost = ghost(table, &moving, GhostTone::Allowed);
+            // The ghost lies over all paper, so it fills only the moved
+            // paper in sight. Where a tuck or a reverse fold puts the flap
+            // under other paper, a dashed outline says so.
+            scene.ghost = ghost(table, offer.in_sight.iter(), GhostTone::Allowed);
+            for outline in &offer.hidden {
+                let corners: Vec<paper_geom::DVec3> = outline.iter().map(|&at| table.bench.to_world(at)).collect();
+                if let Some(&first) = corners.first() {
+                    scene.polyline(&[corners.as_slice(), &[first]].concat(), HIDDEN_PEN);
+                }
+            }
         }
         Err(refusal) => {
             if let Some(line) = &refusal.line {
@@ -1161,7 +1255,7 @@ fn draw_proposal(scene: &mut SceneContent, table: &Table<'_>, proposal: &Proposa
                 }
                 None => {}
             }
-            scene.ghost = ghost(table, &refusal.would_move, GhostTone::Refused);
+            scene.ghost = ghost(table, refusal.would_move.iter().map(|piece| &piece.to), GhostTone::Refused);
         }
     }
 }

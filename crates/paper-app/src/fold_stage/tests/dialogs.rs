@@ -10,7 +10,7 @@ use paper_geom::DVec2;
 use super::Player;
 use super::folding::{W, aim_the_corner_fold};
 use crate::fold_stage::gesture::Gesture;
-use crate::fold_stage::propose::{Draft, FlapPick};
+use crate::fold_stage::propose::{Draft, Pick};
 use crate::fold_stage::{Action, FoldTool, Kind, Menu};
 use crate::plane::Origin;
 
@@ -131,7 +131,7 @@ fn the_list_of_flaps_leaves_the_fold_button_live() {
     player.mirror(false);
     player.kind(Kind::Valley);
     let draft = Draft::Free { from: DVec2::new(0.15, 0.1093), to: DVec2::new(0.06, 0.1093) };
-    player.app.core_mut().app_mut().fold.action = Action::Line(Gesture::Proposed { draft, flaps: FlapPick::Suggested });
+    player.app.core_mut().app_mut().fold.action = Action::Line(Gesture::Proposed { draft, pick: Pick::default() });
     player.app.advance(0.0);
     player.push("fold-flaps");
     assert!(matches!(player.action(), Action::Choosing(Menu::Flaps(_))), "{:?}", player.action());

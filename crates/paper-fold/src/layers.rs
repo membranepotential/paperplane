@@ -110,8 +110,8 @@ pub(crate) fn passes_through(facets: &[Facet], moved: &[bool], joined: &[Joined]
             if !(involves_moved(seam) || involves_moved(other)) || !bounds[index].touches(&bounds[other_index]) {
                 continue;
             }
-            if let Some(by) = conflict(seam, other) {
-                return Some(seam.crossing(by));
+            if let Some(crossing) = conflict(seam, other) {
+                return Some(crossing);
             }
         }
     }
@@ -152,7 +152,7 @@ fn runs_across(outline: &ConvexPolygon, seam: &Seam) -> bool {
 
 /// The facet that passes through paper where two seams lie on one stretch
 /// of a line, if one does.
-fn conflict(seam: &Seam, other: &Seam) -> Option<usize> {
+fn conflict(seam: &Seam, other: &Seam) -> Option<Crossing> {
     let (p, q) = (other.line.at(other.from), other.line.at(other.to));
     if seam.line.signed_distance(p).abs() > ON_THE_LINE || seam.line.signed_distance(q).abs() > ON_THE_LINE {
         return None;
@@ -168,15 +168,17 @@ fn conflict(seam: &Seam, other: &Seam) -> Option<usize> {
         (true, true) => {
             let (a, b, c, d) = (seam.lower, seam.upper, other.lower, other.upper);
             let interleaved = (a < c && c < b && b < d) || (c < a && a < d && d < b);
-            (seam.lower_left == other_lower_left && interleaved).then_some(if a < c { c } else { a })
+            (seam.lower_left == other_lower_left && interleaved).then(|| seam.crossing(if a < c { c } else { a }))
         }
+        // The flat paper lies inside the folded crease: the place is that
+        // crease, which the paper passes through.
         (true, false) => {
             let inside = if other_lower_left == seam.lower_left { other.lower } else { other.upper };
-            seam.holds_between(inside).then_some(inside)
+            seam.holds_between(inside).then(|| seam.crossing(inside))
         }
         (false, true) => {
             let inside = if seam.lower_left == other_lower_left { seam.lower } else { seam.upper };
-            other.holds_between(inside).then_some(inside)
+            other.holds_between(inside).then(|| other.crossing(inside))
         }
         (false, false) => {
             let sides = |lower_left: bool, seam: &Seam| {
@@ -184,7 +186,30 @@ fn conflict(seam: &Seam, other: &Seam) -> Option<usize> {
             };
             let ((left, right), (other_left, other_right)) =
                 (sides(seam.lower_left, seam), sides(other_lower_left, other));
-            ((left < other_left) != (right < other_right)).then_some(other.lower)
+            ((left < other_left) != (right < other_right)).then(|| seam.crossing(other.lower))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A seam along the x axis from 0 to 1 cm, its facets on the given sides.
+    fn seam(lower: usize, upper: usize, lower_left: bool, upper_left: bool, edge: (DVec2, DVec2)) -> Seam {
+        let line = Line2::through(DVec2::ZERO, DVec2::X).expect("a line");
+        Seam { lower, upper, line, from: 0.0, to: 0.01, lower_left, upper_left, edge }
+    }
+
+    /// Flat paper on the line of a folded crease, between its layers: the
+    /// place is the folded crease, whichever of the two seams comes first.
+    #[test]
+    fn flat_paper_inside_a_folded_crease_is_placed_on_the_folded_crease() {
+        let (flat_edge, folded_edge) = ((DVec2::ZERO, DVec2::X), (DVec2::Y, DVec2::ONE));
+        let flat = seam(2, 3, true, false, flat_edge);
+        let folded = seam(0, 4, true, true, folded_edge);
+        let wanted = Crossing { by: 2, crease: 0, stretch: folded_edge };
+        assert_eq!(conflict(&flat, &folded), Some(wanted), "the flat seam first");
+        assert_eq!(conflict(&folded, &flat), Some(wanted), "the folded seam first");
     }
 }

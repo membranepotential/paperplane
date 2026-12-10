@@ -322,11 +322,20 @@ pub fn draw(dice: &mut Dice, seen: &Seen) -> Action {
 
 /// A press of a control of the last frame, the disabled ones too. The step
 /// control and the menu are pressed less often than the rest, so a run
-/// stays on a screen long enough to get deep into it.
+/// stays on a screen long enough to get deep into it. The list of moves of
+/// a fold line and its entries are pressed more often: they show only
+/// while a line waits, and tucks and reverse folds are rare otherwise.
 fn press_control(dice: &mut Dice, seen: &Seen, device: Device) -> Action {
     let weight = |name: &str, enabled: bool| {
         let shell = name.starts_with("step-") || name.starts_with("menu-") || name == "app-menu";
-        let base = if shell { 0.3 } else { 1.0 };
+        let moves = name == "fold-move" || name.starts_with("move-choice-");
+        let base = if shell {
+            0.3
+        } else if moves {
+            3.0
+        } else {
+            1.0
+        };
         if enabled { base } else { base * 0.2 }
     };
     let weights: Vec<f32> = seen.controls.iter().map(|(name, _, enabled)| weight(name, *enabled)).collect();
