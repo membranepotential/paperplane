@@ -18,6 +18,12 @@ export type ThrowState = {
   flight: { distance: number; seconds: number; sentence: string; speed: number; bent: number | null } | null;
   /** The paper of that flight, or of the throws of a series (the switch "Paper bends", D73). */
   paper: "stiff" | "bending" | null;
+  /**
+   * The shape that flight left the hand in (D61): bent in the balance of the
+   * air load, or unbent because that balance could not be found. `null` for a
+   * plane without a bending model and during a series.
+   */
+  release: "balanced" | "unsettled" | null;
   /** How many throws of "Throw it 20 times" have been made. */
   series: number | null;
 };

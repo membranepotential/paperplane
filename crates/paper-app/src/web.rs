@@ -12,6 +12,7 @@
 //! | `software` | whether the adapter draws on the processor (SwiftShader, llvmpipe, a fallback adapter) |
 //! | `softwareWarning` | whether the warning about a software renderer shows |
 //! | `frameTime` | the mean time of the program's own draw over the last 30 frames, in milliseconds |
+//! | `frameTimes` | those 30 times, oldest first |
 //! | `screen` | `"gallery"`, `"fold"`, `"shape"` or `"throw"` |
 //! | `step` | `"fold"`, `"shape"` or `"throw"`; `null` in the gallery |
 //! | `layout` | `"wide"` or `"narrow"` |
@@ -22,6 +23,8 @@
 //! | `wakeAfter` | milliseconds after the last frame at which the program draws again by itself; `0` for at once, `null` if it sleeps until the next input |
 //! | `camera` | `{ eye: [x, y, z], target: [x, y, z] }` of the last step frame, in metres |
 //! | `controls` | test name to `{ x, y, width, height, enabled }` in CSS pixels |
+//! | `marks` | the dots on the view, `{ x, y, kind }` in CSS pixels, `kind` `"landmark"` or `"snap-target"` |
+//! | `throw` | in the Throw step: `{ phase, flight, paper, release, series }`, see [`throw_told`]; else `null` |
 //! | `planeName` | the plane's name as the top bar shows it, such as `"Long glider, changed"` |
 //! | `savedPlanes` | the names of the saved planes, in the order of the shelf |
 //! | `savingNotice` | the sentence of the notice strip about saving, or `null` |
@@ -45,6 +48,7 @@ use wasm_bindgen::{JsCast, JsValue};
 
 use crate::core::Core;
 use crate::graphics::{self, Api};
+use crate::journal::{PaperName, ReleaseName};
 use crate::ui::layout::Form;
 
 /// The id of the canvas in `index.html`.
@@ -339,8 +343,10 @@ pub fn publish(core: &Core, draw_times: &DrawTimes, frames: &crate::frames::Fram
 }
 
 /// What the throw screen is doing (`ThrowStage::told`): its phase, the
-/// landed flight as the card tells it, and how far a series has come.
-/// `null` on every other screen.
+/// landed flight as the card tells it, the paper and the shape the plane
+/// left the hand in, and how far a series has come. `null` on every other
+/// screen. The paper and the shape have the names the session journal
+/// writes.
 fn throw_told(core: &Core) -> JsValue {
     let crate::state::Stage::Throw(stage) = core.app().stage() else { return JsValue::NULL };
     let Some(told) = stage.told() else { return JsValue::NULL };
@@ -356,13 +362,19 @@ fn throw_told(core: &Core) -> JsValue {
         entry.into()
     });
     set(&entry, "flight", flight);
-    let paper = told.paper.map(|paper| match paper {
-        crate::throw_stage::settings::Paper::Stiff => "stiff",
-        crate::throw_stage::settings::Paper::Bending => "bending",
-    });
-    set(&entry, "paper", paper.map_or(JsValue::NULL, JsValue::from));
+    set(&entry, "paper", told.paper.map(PaperName::from).map_or(JsValue::NULL, journal_name));
+    set(&entry, "release", told.release.map(ReleaseName::from).map_or(JsValue::NULL, journal_name));
     set(&entry, "series", told.series.map_or(JsValue::NULL, |landed| (landed as f64).into()));
     entry.into()
+}
+
+/// The name the session journal writes for `value`, a unit variant such
+/// as `PaperName::Bending`: one name in the log and in the test interface.
+fn journal_name(value: impl serde::Serialize) -> JsValue {
+    match serde_json::to_value(value) {
+        Ok(serde_json::Value::String(name)) => JsValue::from(name),
+        _ => JsValue::NULL,
+    }
 }
 
 fn set(object: &JsValue, key: &str, value: JsValue) {

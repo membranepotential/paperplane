@@ -104,6 +104,7 @@ test("paper that bends flies bent, and Throw again repeats the throw stiff @soft
   testInfo.annotations.push({ type: "bending flight", description: `${summary(bending)}; ${flown}` });
   expect(card.paper, "the flight flew bending paper").toBe("bending");
   expect(card.flight?.bent, "and bent").toBeGreaterThan(0.5);
+  expect(card.release, "it left the hand bent in the balance of the air (D61)").toBe("balanced");
   await settle(page);
 
   // Off again: "Throw again" throws the same values with stiff paper.
