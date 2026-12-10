@@ -11,7 +11,8 @@ use paper_geom::DVec2;
 use super::folding::{H, HALF, W, aim_the_corner_fold, crease_the_centre, fold_the_corners};
 use super::{Player, same_packet};
 use crate::fold_stage::gesture::Gesture;
-use crate::fold_stage::propose::{FlapPick, FlapRun};
+use crate::fold_stage::propose::{FlapPick, FlapRun, Move};
+use crate::fold_stage::steps::Held;
 use crate::fold_stage::{Action, FoldTool, Kind, Menu, text};
 use crate::plane::Origin;
 
@@ -43,14 +44,38 @@ impl Player {
     /// The line that waits for its button.
     pub(super) fn waiting(&self) -> Option<(crate::fold_stage::propose::Draft, FlapPick)> {
         match self.action() {
-            Action::Line(Gesture::Proposed { draft, flaps }) => Some((*draft, *flaps)),
+            Action::Line(Gesture::Proposed { draft, pick }) => Some((*draft, pick.flaps)),
             _ => None,
         }
     }
 
     /// Chooses these flaps in the list of the line that waits.
+    /// Chooses what the line that waits does, in the list of moves.
+    /// Refused if the list greys the move out, with what it says.
+    pub(super) fn choose_move(&mut self, how: Move) -> Result<(), String> {
+        self.push("fold-move");
+        let index = Move::ALL.iter().position(|&this| this == how).expect("every move is listed");
+        let name = format!("move-choice-{index}");
+        match self.app.control(&name) {
+            Some(control) if control.enabled => self.push(&name),
+            _ => {
+                let shown: Vec<String> = self.app.texts().iter().map(|text| text.text.clone()).collect();
+                return Err(format!("the list does not offer {how:?}: {shown:?}"));
+            }
+        }
+        match self.action() {
+            Action::Line(Gesture::Proposed { pick, .. }) if pick.how == how => Ok(()),
+            other => Err(format!("the line does not make {how:?}: {other:?}")),
+        }
+    }
+
+    /// Chooses the flaps the line that waits moves. On a phone the button of
+    /// the flaps lies in the list of moves.
     pub(super) fn choose_flaps(&mut self, run: FlapRun) {
         for row in 0.. {
+            if self.app.control("fold-flaps").is_none() {
+                self.push("fold-move");
+            }
             self.push("fold-flaps");
             assert!(matches!(self.action(), Action::Choosing(Menu::Flaps(_))), "the list is open");
             let name = format!("flap-choice-{row}");
@@ -502,7 +527,7 @@ fn folds_that_stay_shut_say_so_and_the_balance_is_drawn() {
     // the first corner folds their line is not on the paper.
     let mut player = Player::desktop(Origin::Preset(Preset::ClassicDart));
     player.push("step-shape");
-    assert!(player.app.shows_text(&text::stay_shut(&[2, 3])), "{:?}", player.app.texts());
+    assert!(player.app.shows_text(&text::stay_shut(&[(2, Held::Later), (3, Held::Later)], |step| step)[0]), "{:?}", player.app.texts());
     assert!(!player.app.texts().iter().any(|shown| shown.text.contains("once the flight model")));
     // The verdict is the flight model's, in the words of the Throw step.
     let balance = player.state().insight.balance.expect("the dart flies");

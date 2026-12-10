@@ -60,6 +60,7 @@ mod bench;
 mod folding;
 mod gesture;
 mod hint;
+mod move_list;
 mod orient;
 mod panels;
 // The gallery shows the crease pattern of a plane with the same drawing.
@@ -81,7 +82,7 @@ use paper_fold::{Bend, FoldProgram, MirrorLine, ShapeError, Step as FoldStep, Vi
 
 use self::gesture::Gesture;
 pub use self::propose::Kind;
-use self::propose::{Draft, FlapPick, FlapRun};
+use self::propose::{Draft, FlapPick, FlapRun, Move, Pick};
 use self::settle::{Dropped, Edit};
 use self::sight::Sight;
 use self::steps::{Apart, Drag, History, Insight, Snapshot};
@@ -170,11 +171,12 @@ impl FoldTool {
     }
 }
 
-/// A fold line that waits for its button, with the flaps it moves.
+/// A fold line that waits for its button, with its move and the flaps it
+/// moves.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Waiting {
     draft: Draft,
-    flaps: FlapPick,
+    pick: Pick,
 }
 
 /// A list that a button of the tool row opens.
@@ -186,6 +188,8 @@ enum Menu {
     Kind(Option<Waiting>),
     /// The flaps that the line that waits can move.
     Flaps(Waiting),
+    /// What the line that waits does: a fold, a tuck or a reverse fold.
+    Moves(Waiting),
 }
 
 impl Menu {
@@ -194,7 +198,7 @@ impl Menu {
         match self {
             Menu::Tool => None,
             Menu::Kind(waiting) => *waiting,
-            Menu::Flaps(waiting) => Some(*waiting),
+            Menu::Flaps(waiting) | Menu::Moves(waiting) => Some(*waiting),
         }
     }
 }
@@ -222,15 +226,16 @@ struct Turning {
 #[derive(Debug, Clone, PartialEq)]
 enum Action {
     /// Fold step: choosing a fold line. At rest this is `Gesture::Idle`.
-    Line(Gesture),
+    Line(Gesture<Pick>),
     /// Fold step: a fold made at an earlier step waits for the answer
-    /// whether the steps after the first `keep` may go. `draft` and `flaps`
+    /// whether the steps after the first `keep` may go. `draft` and `pick`
     /// are the line it came from, which shows again if the answer is no.
-    Confirming { steps: Vec<FoldStep>, keep: usize, draft: Draft, flaps: FlapPick },
+    Confirming { steps: Vec<FoldStep>, keep: usize, draft: Draft, pick: Pick },
     /// Fold step: a list of the tool row is open.
     Choosing(Menu),
     /// Shape step: choosing the line of a bend, on the packet laid flat.
-    Bending(Gesture),
+    /// A bend has no move: only its flaps are chosen.
+    Bending(Gesture<FlapPick>),
 }
 
 impl Default for Action {
@@ -285,6 +290,8 @@ enum Command {
     Flip,
     /// The line shown moves these flaps.
     Flaps(FlapRun),
+    /// The line shown makes this move, with the flaps suggested for it.
+    Move(Move),
     /// The line that waits becomes this one: the nearest line the engine
     /// offers for a refused one, or the line with a measure typed in.
     Line(Draft),
@@ -510,25 +517,30 @@ impl FoldState {
             Command::Kind(kind) => {
                 self.kind = kind;
                 self.close_the_list();
-                // Another kind of line moves other flaps.
-                self.change_line(|draft, _| (draft, FlapPick::Suggested));
+                // Another kind of line moves other flaps, and a crease or a
+                // direction makes no reverse fold.
+                self.change_line(|draft, pick| (draft, Pick { how: pick.how.with_kind(kind), flaps: FlapPick::Suggested }));
             }
             Command::Mirror(on) => self.mirror = on,
             Command::Menu(Some(menu)) => self.action = Action::Choosing(menu),
             Command::Menu(None) => self.close_the_list(),
             Command::Fold { steps, keep } => match self.action {
                 // A fold at an earlier step asks before it replaces the later ones.
-                Action::Line(Gesture::Proposed { draft, flaps }) if keep < plane.program().steps.len() => {
-                    self.action = Action::Confirming { steps, keep, draft, flaps };
+                Action::Line(Gesture::Proposed { draft, pick }) if keep < plane.program().steps.len() => {
+                    self.action = Action::Confirming { steps, keep, draft, pick };
                 }
                 _ => self.fold(plane, &steps, keep),
             },
-            Command::Flip => self.change_line(|draft, _| (draft.flipped(), FlapPick::Suggested)),
+            Command::Flip => self.change_line(|draft, pick| (draft.flipped(), pick.with_flaps(FlapPick::Suggested))),
             Command::Flaps(run) => {
                 self.close_the_list();
-                self.change_line(|draft, _| (draft, FlapPick::Run(run)));
+                self.change_line(|draft, pick| (draft, pick.with_flaps(FlapPick::Run(run))));
             }
-            Command::Line(line) => self.change_line(|_, flaps| (line, flaps)),
+            Command::Move(how) => {
+                self.close_the_list();
+                self.change_line(|draft, _| (draft, Pick { how, flaps: FlapPick::Suggested }));
+            }
+            Command::Line(line) => self.change_line(|_, pick| (line, pick)),
             Command::TurnOver => {
                 self.side = match self.side {
                     ViewFrom::Above => ViewFrom::Below,
@@ -540,10 +552,10 @@ impl FoldState {
             }
             Command::Cancel => self.action = Action::default(),
             Command::Answer(answer) => {
-                if let Action::Confirming { steps, keep, draft, flaps } = std::mem::take(&mut self.action) {
+                if let Action::Confirming { steps, keep, draft, pick } = std::mem::take(&mut self.action) {
                     match answer {
                         Answer::Confirm => self.fold(plane, &steps, keep),
-                        Answer::Cancel => self.action = Action::Line(Gesture::Proposed { draft, flaps }),
+                        Answer::Cancel => self.action = Action::Line(Gesture::Proposed { draft, pick }),
                     }
                 }
             }
@@ -581,19 +593,22 @@ impl FoldState {
     fn close_the_list(&mut self) {
         if let Action::Choosing(menu) = &self.action {
             self.action = match menu.waiting() {
-                Some(Waiting { draft, flaps }) => Action::Line(Gesture::Proposed { draft, flaps }),
+                Some(Waiting { draft, pick }) => Action::Line(Gesture::Proposed { draft, pick }),
                 None => Action::default(),
             };
         }
     }
 
     /// Changes the line that waits for its button, of a fold or of a bend.
-    fn change_line(&mut self, change: impl FnOnce(Draft, FlapPick) -> (Draft, FlapPick)) {
-        if let Action::Line(gesture) | Action::Bending(gesture) = &mut self.action
-            && let Gesture::Proposed { draft, flaps } = *gesture
-        {
-            let (draft, flaps) = change(draft, flaps);
-            *gesture = Gesture::Proposed { draft, flaps };
+    /// A bend keeps only the flaps of the changed pick: it has no move.
+    fn change_line(&mut self, change: impl FnOnce(Draft, Pick) -> (Draft, Pick)) {
+        match &mut self.action {
+            Action::Line(Gesture::Proposed { draft, pick }) => (*draft, *pick) = change(*draft, *pick),
+            Action::Bending(Gesture::Proposed { draft, pick: flaps }) => {
+                let (changed, pick) = change(*draft, Pick { how: Move::Fold, flaps: *flaps });
+                (*draft, *flaps) = (changed, pick.flaps);
+            }
+            _ => {}
         }
     }
 

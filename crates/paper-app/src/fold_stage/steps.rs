@@ -68,13 +68,33 @@ pub fn other_way(direction: Direction) -> Direction {
     }
 }
 
-/// What an entry of the step list makes, with the direction as stored.
+/// What one step of an entry makes, with the direction as stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Made {
+    Fold(Direction),
+    Tuck(Direction),
+    Reverse(ReverseWay),
+}
+
+impl Made {
+    /// What a step that moves paper makes; `None` for a crease.
+    pub fn of(step: &Step) -> Option<Made> {
+        match step {
+            Step::Crease(_) => None,
+            Step::Fold { direction, .. } => Some(Made::Fold(*direction)),
+            Step::Tuck { direction, .. } => Some(Made::Tuck(*direction)),
+            Step::Reverse { way, .. } => Some(Made::Reverse(*way)),
+        }
+    }
+}
+
+/// What an entry of the step list makes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum What {
     Crease,
-    Fold(Direction),
-    /// Two folds that are mirror images. The direction is that of the first.
-    Pair(Direction),
+    One(Made),
+    /// Two steps that are mirror images, as the first makes it.
+    Pair(Made),
 }
 
 /// One row of the step list.
@@ -91,26 +111,10 @@ pub fn entries(steps: &[Step], pairs: &[(usize, usize)]) -> Vec<Entry> {
     let mut entries = Vec::with_capacity(steps.len());
     let mut at = 0;
     while let Some(step) = steps.get(at) {
-        let entry = match step {
-            Step::Crease(_) => Entry { steps: at..at + 1, what: What::Crease },
-            Step::Fold { direction, .. } | Step::Tuck { direction, .. } if pairs.contains(&(at, at + 1)) => {
-                Entry { steps: at..at + 2, what: What::Pair(*direction) }
-            }
-            Step::Fold { direction, .. } | Step::Tuck { direction, .. } => {
-                Entry { steps: at..at + 1, what: What::Fold(*direction) }
-            }
-            // Until the step list names reverse folds, it shows the way the
-            // top layer turns: down inside, up outside.
-            Step::Reverse { way, .. } => {
-                let top = match way {
-                    ReverseWay::Inside => Direction::Mountain,
-                    ReverseWay::Outside => Direction::Valley,
-                };
-                match pairs.contains(&(at, at + 1)) {
-                    true => Entry { steps: at..at + 2, what: What::Pair(top) },
-                    false => Entry { steps: at..at + 1, what: What::Fold(top) },
-                }
-            }
+        let entry = match Made::of(step) {
+            None => Entry { steps: at..at + 1, what: What::Crease },
+            Some(made) if pairs.contains(&(at, at + 1)) => Entry { steps: at..at + 2, what: What::Pair(made) },
+            Some(made) => Entry { steps: at..at + 1, what: What::One(made) },
         };
         at = entry.steps.end;
         entries.push(entry);
@@ -262,6 +266,33 @@ pub struct Opening {
 pub struct Shut {
     pub steps: Vec<usize>,
     pub why: ShapeError,
+}
+
+/// Why a fold has no slider, in the player's terms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Held {
+    /// A later fold holds it shut, or laid it flat again.
+    Later,
+    /// It is a reverse fold: its tip is caught between the layers or
+    /// around them, and never opens (D45).
+    Reverse(ReverseWay),
+    /// The reverse fold at this step holds it shut: it is the fold that the
+    /// reverse fold turned the tip of.
+    ByReverse(usize),
+}
+
+impl Shut {
+    /// Why the fold has no slider, from the steps of its program.
+    pub fn held(&self, steps: &[Step]) -> Held {
+        let first = self.steps.first().and_then(|&step| steps.get(step));
+        match (first, &self.why) {
+            (Some(Step::Reverse { way, .. }), _) => Held::Reverse(*way),
+            (_, ShapeError::Locked { by: Some(by), .. }) if matches!(steps.get(*by), Some(Step::Reverse { .. })) => {
+                Held::ByReverse(*by)
+            }
+            _ => Held::Later,
+        }
+    }
 }
 
 /// The bends of a program as the mirror line pairs them.
@@ -459,7 +490,7 @@ fn openings(plane: &Plane, pairs: &[(usize, usize)]) -> (Vec<Opening>, Vec<Shut>
     let mut found = Vec::new();
     let mut stay = Vec::new();
     for (at, step) in program.steps.iter().enumerate() {
-        if !matches!(step, Step::Fold { .. }) || pairs.iter().any(|&(_, later)| later == at) {
+        if !step.is_fold() || pairs.iter().any(|&(_, later)| later == at) {
             continue;
         }
         let pair = pairs.iter().find(|&&(earlier, _)| earlier == at);
@@ -505,7 +536,7 @@ mod tests {
         let (_, insight) = dart();
         let rows: Vec<(Range<usize>, What)> =
             insight.entries.iter().map(|entry| (entry.steps.clone(), entry.what)).collect();
-        let (valley, pair) = (What::Fold(Direction::Valley), What::Pair(Direction::Valley));
+        let (valley, pair) = (What::One(Made::Fold(Direction::Valley)), What::Pair(Made::Fold(Direction::Valley)));
         assert_eq!(rows, [(0..1, What::Crease), (1..3, pair), (3..5, pair), (5..6, valley), (6..8, pair)]);
         assert_eq!(entry_of(&insight.entries, 4), Some(2));
         let wings = Opening { steps: vec![6, 7], role: Role::Wings };

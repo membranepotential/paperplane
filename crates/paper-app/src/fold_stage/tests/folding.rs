@@ -5,7 +5,7 @@ use paper_fold::{Direction, FlapChoice, LineSpec, Orientation, Preset, Shape, St
 use paper_geom::DVec3;
 
 use super::{Player, frame_shift, same_panels};
-use crate::fold_stage::steps::What;
+use crate::fold_stage::steps::{Made, What};
 use crate::fold_stage::{FoldTool, Kind};
 use crate::plane::Origin;
 
@@ -149,10 +149,10 @@ fn a_player_folds_and_shapes_the_classic_dart_from_a_blank_sheet() {
         kinds(&player),
         [
             What::Crease,
-            What::Pair(Direction::Valley),
-            What::Pair(Direction::Valley),
-            What::Fold(Direction::Valley),
-            What::Pair(Direction::Valley)
+            What::Pair(Made::Fold(Direction::Valley)),
+            What::Pair(Made::Fold(Direction::Valley)),
+            What::One(Made::Fold(Direction::Valley)),
+            What::Pair(Made::Fold(Direction::Valley))
         ],
         "the list shows five steps for eight folds"
     );

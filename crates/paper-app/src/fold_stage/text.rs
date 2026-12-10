@@ -1,11 +1,11 @@
 //! Text of the fold screen (D18 "Words").
 
-use paper_fold::{Asymmetry, Direction, FoldError, NoPartner, ShapeError, ViewFrom};
+use paper_fold::{Asymmetry, Direction, FoldError, NoPartner, ReverseWay, ShapeError, ViewFrom};
 
-use super::propose::{FlapRun, Kind, Why};
+use super::propose::{FlapRun, Kind, Move, NotHere, Why};
 use super::settle::Dropped;
 use super::shaping::BendWhy;
-use super::steps::{Role, Seen, What};
+use super::steps::{Held, Made, Role, Seen, What};
 use super::{FoldTab, FoldTool};
 use crate::ui::text::{fold_error, shape_error};
 
@@ -80,6 +80,19 @@ pub const TURN_OVER: &str = "Turn over";
 pub const TURN_OVER_TIP: &str = "Turns the paper over, to fold on its other side.";
 pub const TURNED_OVER: &str = "The paper is turned over: you see its underside.";
 pub const FLAPS_TITLE: &str = "The fold moves";
+pub const MOVES_TITLE: &str = "What the line does";
+/// Under the entry of the list that opens the flaps, on a phone.
+pub const FLAPS_NOTE: &str = "Which flaps the fold moves.";
+/// After the hint of a tuck or reverse fold that waits: the preview cannot
+/// show paper under paper, so it draws the outline of that part dashed.
+pub const DASHED_UNDER: &str = "Dashed: under other paper.";
+/// On a phone: the button of the list with the moves and the flaps.
+pub const MORE: &str = "More";
+pub const MOVES_TIP: &str =
+    "Lay the flap on top, tuck it under the layers above it, or turn its tip inside out (a reverse fold).";
+/// Under a tuck or a reverse fold of the step list that the engine does
+/// not fold the other way.
+pub const TURN_REFUSED: &str = "Made the other way, this step does not fold.";
 pub const FLAPS_TIP: &str = "Several flaps lie on each other here. Choose which of them the fold moves.";
 pub const MEASURE_TITLE: &str = "Distance along the edge";
 pub const MEASURE_MOVING: &str = "Point that moves";
@@ -139,30 +152,127 @@ pub fn stale_step(error: &FoldError) -> &'static str {
     }
 }
 
-/// The name of a row of the step list, for a player who sees the paper
-/// from `side`.
-pub fn entry(what: What, side: ViewFrom) -> &'static str {
+/// What a step makes as the player sees it from `side`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SeenMade {
+    Fold(Direction),
+    Tuck(Direction),
+    Reverse(ReverseWay),
+}
+
+fn seen_made(made: Made, side: ViewFrom) -> SeenMade {
     let seen = |stored: Direction| Seen::from_stored(stored, side).direction();
+    match made {
+        Made::Fold(stored) => SeenMade::Fold(seen(stored)),
+        Made::Tuck(stored) => SeenMade::Tuck(seen(stored)),
+        Made::Reverse(way) => SeenMade::Reverse(way),
+    }
+}
+
+/// The name of a row of the step list, for a player who sees the paper
+/// from `side`. A tuck is most often a valley fold; only a mountain tuck
+/// says its direction.
+pub fn entry(what: What, side: ViewFrom) -> &'static str {
+    use Direction::{Mountain, Valley};
+    use ReverseWay::{Inside, Outside};
     match what {
         What::Crease => "Crease",
-        What::Fold(stored) => match seen(stored) {
-            Direction::Valley => "Valley fold",
-            Direction::Mountain => "Mountain fold",
+        What::One(made) => match seen_made(made, side) {
+            SeenMade::Fold(Valley) => "Valley fold",
+            SeenMade::Fold(Mountain) => "Mountain fold",
+            SeenMade::Tuck(Valley) => "Tuck",
+            SeenMade::Tuck(Mountain) => "Mountain tuck",
+            SeenMade::Reverse(Inside) => "Inside reverse fold",
+            SeenMade::Reverse(Outside) => "Outside reverse fold",
         },
-        What::Pair(stored) => match seen(stored) {
-            Direction::Valley => "Valley folds, both sides",
-            Direction::Mountain => "Mountain folds, both sides",
+        What::Pair(made) => match seen_made(made, side) {
+            SeenMade::Fold(Valley) => "Valley folds, both sides",
+            SeenMade::Fold(Mountain) => "Mountain folds, both sides",
+            SeenMade::Tuck(Valley) => "Tucks, both sides",
+            SeenMade::Tuck(Mountain) => "Mountain tucks, both sides",
+            SeenMade::Reverse(Inside) => "Inside reverse folds, both sides",
+            SeenMade::Reverse(Outside) => "Outside reverse folds, both sides",
         },
     }
 }
 
-/// The button that makes a fold the other way: what it becomes, as the
-/// player sees it.
-pub fn turn(becomes: Seen) -> &'static str {
-    match becomes.direction() {
-        Direction::Valley => "Make it a valley fold",
-        Direction::Mountain => "Make it a mountain fold",
+/// The button that makes a step the other way: what it `becomes`, as the
+/// player sees it from `side`.
+pub fn turn(becomes: Made, side: ViewFrom) -> &'static str {
+    use Direction::{Mountain, Valley};
+    match seen_made(becomes, side) {
+        SeenMade::Fold(Valley) => "Make it a valley fold",
+        SeenMade::Fold(Mountain) => "Make it a mountain fold",
+        SeenMade::Tuck(Valley) => "Make it a valley tuck",
+        SeenMade::Tuck(Mountain) => "Make it a mountain tuck",
+        SeenMade::Reverse(ReverseWay::Inside) => "Make it an inside reverse fold",
+        SeenMade::Reverse(ReverseWay::Outside) => "Make it an outside reverse fold",
     }
+}
+
+/// The name of a move in the list of moves, and on the button that opens
+/// it.
+pub fn move_name(how: Move) -> &'static str {
+    match how {
+        Move::Fold => "Plain fold",
+        Move::Tuck => "Tuck",
+        Move::Reverse(ReverseWay::Inside) => "Inside reverse fold",
+        Move::Reverse(ReverseWay::Outside) => "Outside reverse fold",
+    }
+}
+
+/// What a move does, in a few words under its name in the list: where the
+/// player first meets the tuck and the reverse fold (D56).
+pub fn move_note(how: Move, kind: Kind) -> &'static str {
+    match (how, kind) {
+        (Move::Fold, Kind::Mountain) => "The flap goes behind all the paper.",
+        (Move::Fold, _) => "The flap lands on top of all the paper.",
+        (Move::Tuck, Kind::Mountain) => "The flap goes behind its own paper, in front of the rest.",
+        (Move::Tuck, _) => "The flap slides under the layers above it, as into a pocket.",
+        (Move::Reverse(ReverseWay::Inside), _) => "The tip of a flap folded in two turns in, between its layers.",
+        (Move::Reverse(ReverseWay::Outside), _) => "The tip of a flap folded in two turns out, around its layers.",
+    }
+}
+
+/// Why a move is greyed out in the list, in a few words under its name.
+pub fn not_here(not: &NotHere, how: Move) -> &'static str {
+    match (not, how) {
+        (NotHere::NothingAbove, _) => "No layers lie above this flap here.",
+        (NotHere::OtherWay, Move::Reverse(ReverseWay::Inside)) => "This line makes only the outside one.",
+        (NotHere::OtherWay, _) => "This line makes only the inside one.",
+        (NotHere::Refused(Why::Fold(FoldError::NoSpine { .. })), _) => "Needs a flap folded in two, the line across its fold.",
+        (NotHere::Refused(Why::Fold(FoldError::PassesThrough { .. })), Move::Tuck) => "The flap would pass through paper.",
+        (NotHere::Refused(Why::Fold(FoldError::PassesThrough { .. })), _) => "The tip would pass through paper.",
+        (NotHere::Refused(Why::Fold(FoldError::Blocked { .. })), _) => "Other paper is in the way.",
+        (NotHere::Refused(Why::Fold(_)), _) => "Not along this line.",
+        (NotHere::Refused(Why::Partner(_) | Why::NoPartner(_)), _) => "Its mirror image does not fold.",
+    }
+}
+
+/// The words for the refusals that only a tuck or a reverse fold meets: a
+/// flap through paper, and a flap that is not folded in two (D44: the
+/// spine is the fold of such a flap).
+fn move_refused(error: &FoldError, how: Move) -> &'static str {
+    match (error, how) {
+        (FoldError::NoSpine { .. }, _) => {
+            "A reverse fold needs a flap folded in two, with the line across its fold."
+        }
+        (_, Move::Tuck) => "To slide under the layers above, the flap would pass through the marked paper.",
+        (_, Move::Reverse(_)) => "The tip would pass through the marked paper.",
+        (_, Move::Fold) => fold_error(error),
+    }
+}
+
+/// After the reason for a refused move: another move that works for the
+/// line. `button` is the label of the button that opens the list.
+pub fn instead(works: Move, button: &str) -> String {
+    let name = match works {
+        Move::Fold => "A plain fold",
+        Move::Tuck => "A tuck",
+        Move::Reverse(ReverseWay::Inside) => "An inside reverse fold",
+        Move::Reverse(ReverseWay::Outside) => "An outside reverse fold",
+    };
+    format!("{name} works here: press {button} and choose it.")
 }
 
 /// After the name of the row whose fold has no mirror image, while a new
@@ -294,14 +404,23 @@ pub fn commit(kind: Kind, steps: usize) -> &'static str {
 
 /// The hint line while a line waits for its button. Short: a phone shows
 /// some fifty letters of it.
-pub fn waiting(kind: Kind, steps: usize) -> &'static str {
-    match (kind, steps) {
-        (Kind::Crease, 1) => "A guide line. Not creased yet.",
+pub fn waiting(kind: Kind, how: Move, steps: usize) -> &'static str {
+    let one = steps == 1;
+    match (kind, how) {
+        (Kind::Crease, _) if one => "A guide line. Not creased yet.",
         (Kind::Crease, _) => "A guide line on both sides. Not creased yet.",
-        (Kind::Valley, 1) => "A valley fold. Not folded yet.",
-        (Kind::Mountain, 1) => "A mountain fold. Not folded yet.",
-        (Kind::Valley, _) => "A valley fold on both sides. Not folded yet.",
-        (Kind::Mountain, _) => "A mountain fold on both sides. Not folded yet.",
+        (Kind::Valley, Move::Fold) if one => "A valley fold. Not folded yet.",
+        (Kind::Mountain, Move::Fold) if one => "A mountain fold. Not folded yet.",
+        (Kind::Valley, Move::Fold) => "A valley fold on both sides. Not folded yet.",
+        (Kind::Mountain, Move::Fold) => "A mountain fold on both sides. Not folded yet.",
+        (Kind::Valley, Move::Tuck) if one => "A tuck. Not folded yet.",
+        (Kind::Mountain, Move::Tuck) if one => "A mountain tuck. Not folded yet.",
+        (Kind::Valley, Move::Tuck) => "Tucks on both sides. Not folded yet.",
+        (Kind::Mountain, Move::Tuck) => "Mountain tucks on both sides. Not folded yet.",
+        (_, Move::Reverse(ReverseWay::Inside)) if one => "An inside reverse fold. Not folded yet.",
+        (_, Move::Reverse(ReverseWay::Outside)) if one => "An outside reverse fold. Not folded yet.",
+        (_, Move::Reverse(ReverseWay::Inside)) => "Inside reverse folds, both sides. Not folded yet.",
+        (_, Move::Reverse(ReverseWay::Outside)) => "Outside reverse folds, both sides. Not folded yet.",
     }
 }
 
@@ -342,16 +461,30 @@ pub fn measured(length: f64) -> String {
     format!("{:.1} mm along the yellow edge.", length * 1000.0)
 }
 
-/// The folds that cannot open, by their rows in the step list.
-pub fn stay_shut(rows: &[usize]) -> String {
-    let rows: Vec<String> = rows.iter().map(usize::to_string).collect();
-    match rows.as_slice() {
-        [] => String::new(),
-        [row] => format!("The fold of step {row} stays shut: a later fold holds it."),
+/// The folds that cannot open, by their rows in the step list, with why:
+/// one sentence for those that later folds hold, and one for each reverse
+/// fold and each fold a reverse fold holds. `row` gives the row of a step.
+pub fn stay_shut(shut: &[(usize, Held)], row: impl Fn(usize) -> usize) -> Vec<String> {
+    let later: Vec<String> =
+        shut.iter().filter(|(_, held)| *held == Held::Later).map(|(row, _)| row.to_string()).collect();
+    let later = match later.as_slice() {
+        [] => None,
+        [one] => Some(format!("The fold of step {one} stays shut: a later fold holds it.")),
         [first @ .., last] => {
-            format!("The folds of steps {} and {last} stay shut: later folds hold them.", first.join(", "))
+            Some(format!("The folds of steps {} and {last} stay shut: later folds hold them.", first.join(", ")))
         }
-    }
+    };
+    let reverse = shut.iter().filter_map(|&(at, held)| match held {
+        Held::Later => None,
+        Held::Reverse(ReverseWay::Inside) => {
+            Some(format!("Step {at} is an inside reverse fold: its tip is caught between the layers, so it stays shut."))
+        }
+        Held::Reverse(ReverseWay::Outside) => {
+            Some(format!("Step {at} is an outside reverse fold: its tip wraps around the layers, so it stays shut."))
+        }
+        Held::ByReverse(by) => Some(format!("The reverse fold of step {} holds the fold of step {at} shut.", row(by))),
+    });
+    later.into_iter().chain(reverse).collect()
 }
 
 /// The question before a fold at an earlier step takes `later` steps away.
@@ -364,14 +497,15 @@ pub fn discard(later: usize) -> String {
 
 const WITHOUT_MIRROR: &str = "Switch Mirror off to fold one side only.";
 
-/// A fold refused by the engine, for the line a tool made. The shell's
-/// words for a line that is no line speak of two points; two edges that lie
-/// on one line need their own.
-fn refused_fold(error: &FoldError, tool: FoldTool) -> &'static str {
+/// A fold refused by the engine, for the line a tool made with the move
+/// `how`. The shell's words for a line that is no line speak of two points;
+/// two edges that lie on one line need their own.
+fn refused_fold(error: &FoldError, tool: FoldTool, how: Move) -> &'static str {
     match (error, tool) {
         (FoldError::LineUndefined, FoldTool::EdgeToEdge) => {
             "These two edges lie on one line, so no fold lays one onto the other. Pick another edge."
         }
+        (FoldError::PassesThrough { .. } | FoldError::NoSpine { .. }, _) => move_refused(error, how),
         _ => fold_error(error),
     }
 }
@@ -379,10 +513,10 @@ fn refused_fold(error: &FoldError, tool: FoldTool) -> &'static str {
 /// Why a fold is refused. `nearest` says that a line that works is offered.
 /// `lone` is the row of the step list with the first fold that has no
 /// mirror image, where the paper is not symmetric.
-pub fn refusal(why: &Why, tool: FoldTool, nearest: bool, lone: Option<usize>) -> String {
+pub fn refusal(why: &Why, tool: FoldTool, how: Move, nearest: bool, lone: Option<usize>) -> String {
     match why {
-        Why::Fold(error) if nearest => format!("{} The grey line works.", refused_fold(error, tool)),
-        Why::Fold(error) => refused_fold(error, tool).to_owned(),
+        Why::Fold(error) if nearest => format!("{} The grey line works.", refused_fold(error, tool, how)),
+        Why::Fold(error) => refused_fold(error, tool, how).to_owned(),
         Why::Partner(error) => {
             format!("The mirror image of this fold is refused. {} {WITHOUT_MIRROR}", fold_error(error))
         }

@@ -8,7 +8,7 @@ use paper_geom::{DVec2, DVec3};
 use super::folding::{H, HALF, W, aim_the_corner_fold, crease_the_centre, fold_the_dart, shape_the_dart};
 use super::{Device, Player, frame_shift, same_panels};
 use crate::fold_stage::gesture::Gesture;
-use crate::fold_stage::propose::{Draft, FlapPick};
+use crate::fold_stage::propose::{Draft, Pick};
 use crate::fold_stage::{Action, FoldTool, Kind};
 use crate::plane::Origin;
 use crate::ui::theme;
@@ -260,9 +260,12 @@ fn every_control_of_every_state_fits_a_finger_on_three_phones() {
         aim_the_corner_fold(&mut player);
         check(&player, "a line that waits");
         // What the line needs shows whole, not scrolled out of the row.
-        for name in ["fold-commit", "fold-cancel", "fold-flip"] {
+        for name in ["fold-commit", "fold-cancel", "fold-flip", "fold-move"] {
             assert!(player.app.control(name).is_some(), "{name} shows at {size:?}");
         }
+        player.push("fold-move");
+        check(&player, "the list of moves");
+        player.push("fold-move");
         player.push("fold-commit");
         player.settle();
         open_the_panels(&mut player);
@@ -299,13 +302,18 @@ fn every_control_of_every_state_fits_a_finger_on_three_phones() {
         player.kind(Kind::Valley);
         let draft = Draft::Free { from: DVec2::new(0.15, 0.1093), to: DVec2::new(0.06, 0.1093) };
         player.app.core_mut().app_mut().fold.action =
-            Action::Line(Gesture::Proposed { draft, flaps: FlapPick::Suggested });
+            Action::Line(Gesture::Proposed { draft, pick: Pick::default() });
         player.app.advance(0.0);
-        assert!(player.app.control("fold-flaps").is_some(), "{size:?}: {:?}", player.action());
         check(&player, "a line under several flaps");
-        for name in ["fold-commit", "fold-cancel", "fold-flip", "fold-flaps"] {
+        for name in ["fold-commit", "fold-cancel", "fold-flip", "fold-move"] {
             assert!(player.app.control(name).is_some(), "{name} shows at {size:?}");
         }
+        // On an upright phone the flaps are an entry of the list of moves.
+        if player.app.control("fold-flaps").is_none() {
+            player.push("fold-move");
+            check(&player, "the list of moves with the flaps");
+        }
+        assert!(player.app.control("fold-flaps").is_some(), "{size:?}: {:?}", player.action());
         player.push("fold-flaps");
         check(&player, "the list of flaps");
         player.push("flap-choice-0");

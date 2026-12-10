@@ -6,6 +6,8 @@ Decision on this page:
 
 - [D18: One notebook-style interface for all screens](#d18-one-notebook-style-interface-for-all-screens)
 - [D37: A floating card is never cut; the sheet makes room](#d37-a-floating-card-is-never-cut-the-sheet-makes-room)
+- [D56: A fold line makes a fold, a tuck or a reverse fold, from a list the engine fills](#d56-a-fold-line-makes-a-fold-a-tuck-or-a-reverse-fold-from-a-list-the-engine-fills)
+- [D57: Paper that goes under paper is previewed as a dashed outline](#d57-paper-that-goes-under-paper-is-previewed-as-a-dashed-outline)
 
 Saving and loading planes has its own page: [saving.md](saving.md) (D50 to D52).
 
@@ -34,6 +36,31 @@ Back to the [docs index](../README.md).
 **Rejected.** A card that scrolls inside the view: in a view this low it cuts its buttons wherever it is scrolled to. Closing the sheet when a card appears: it takes away what the player opened, and the card is cut again when they open it once more. A card that reaches over the sheet: it covers the sheet's grip and tabs, so the player can neither close the sheet nor switch its tab.
 
 **Limits.** The sheet gets no lower than closed, so a window with no room for the card above a closed sheet still cuts it. A phone on its side keeps its view as it is: its sheet hangs beside the view. The view grows in the frame after the card was measured; egui shows a new card first in that frame. When the card goes, the sheet opens to its full height again at once.
+
+## D56: A fold line makes a fold, a tuck or a reverse fold, from a list the engine fills
+
+**Decision.** (Added 2026-12-10.) What a fold line does with its flap is a choice of the line, made after the line is drawn, like its side and its flaps. A line starts as a plain fold. A button in the tool row opens the list "What the line does" with four moves: "Plain fold", "Tuck", "Inside reverse fold" and "Outside reverse fold". Under each name a few words say what the move does ("The flap slides under the layers above it, as into a pocket."). The screen asks the engine about each move by folding a copy of the packet (`propose::moves`): a move the engine refuses for this line is greyed out, and its words say why ("Needs a flap folded in two, the line across its fold."). Two answers are the screen's own reading of the engine: a tuck under no layers lands where the plain fold lands, so it is greyed out as "No layers lie above this flap here."; and a reverse fold that the engine refuses as paper through paper while the other way folds says "This line makes only the outside one." The ghost follows the move under the pointer.
+
+- The button is named after the move ("Plain fold", "Tuck") on a wide screen. On a phone it is "More", and the list ends with the entry of the flaps: the row of a 320-point phone holds four buttons ("Fold", "Cancel", "Flip", "More"), not five.
+- Valley and mountain stay the direction of the line. A tuck goes either way; a reverse fold has no direction, so a press on Valley or Mountain makes it a plain fold again, and Crease makes it a plain fold too.
+- When the plain fold of a line is refused and a tuck works, or a reverse fold is refused and the other way works, the reason on the hint line ends with "A tuck works here: press Plain fold and choose it." (on a phone: "press More").
+- Every new line starts as a plain fold: a tuck is the exception, and a move kept from the last line would surprise.
+
+**Why.** The brief asked for one workflow: a line by two landmarks, then the choice of direction and flaps. A tuck or a reverse fold differs from a fold only in where the flap ends, so it is one more choice of the line, made where the others are made. Asking the engine instead of restating its rules (D43, D44) keeps one source of truth: the list cannot offer what the engine refuses. The words under each name are where a player first meets the two moves, so they explain them without the words "roof" or "spine".
+
+**Rejected.** Two more tools beside "Point to point" and the others: a tuck is no way to choose a line. Two more kinds beside Valley, Mountain and Crease: the kind is set before the line is drawn, and whether a tuck works depends on the line. Hiding the moves that do not work: the player would not learn that they exist, or why they are not offered here.
+
+**Limits.** The list asks the engine five times (one answer per move, plus the line itself), the first time a line waits; the answers are kept while the line, the kind and "Mirror" stay. The move list is built in `fold_stage/move_list.rs` from kit parts; its entry with a second line of small text is a candidate for the kit.
+
+## D57: Paper that goes under paper is previewed as a dashed outline
+
+**Decision.** (Added 2026-12-10.) The ghost of a fold lies over the picture, so it cannot show a flap under other paper. For a tuck or a reverse fold the preview draws, besides the ghost, the outline of every part of the moved paper that ends under paper that stays, as the player sees the packet, dashed in `pencil`: the convention of a technical drawing for a hidden edge. The hint line says so: "A tuck. Not folded yet. Dashed: under other paper." A refusal of a tuck or a reverse fold is shown like every refusal, at the place the engine names (`FoldError::PassesThrough` and `NoSpine` carry a `Location`): a red segment or cross there, the reason on the hint line first ([D40](../folding/README.md#d40-a-plane-that-does-not-fold-says-so-first)), and a card beside the paper where the hint line is too short.
+
+**Why.** The renderer draws the ghost flat over the scene and the fold lines over the ghost. A faithful preview would need the ghost drawn between the layers, which the renderer does not offer. A dashed outline is the honest hint: it says where the flap ends without claiming to show it.
+
+**Rejected.** Hiding the ghost of the covered parts: a convex outline cannot be cut out of the ghost, and a ghost with holes would look like torn paper.
+
+**Limits.** A part counts as shown if any moved layer nearer to the eye overlaps it; a part only half covered by such a layer is not outlined.
 
 ## The three steps
 
@@ -205,7 +232,15 @@ On a touch screen one finger on the paper folds, one finger beside the paper tur
 
 Shaping uses sliders, one per fold that can open, named by what they do on a plane where that is known ("Wing angle", "Keel"), plus "Bend trailing edge up". Each slider shows its value in degrees. The stiffness check of [D17](../flight/README.md#d17-structural-stiffness-in-two-steps) updates while a slider moves. A fold that cannot open, because a later fold holds it or it lies flat under other paper, has no slider; a line above the sliders says which steps these are and why ("The folds of steps 2 and 3 stay shut: later folds hold them."). A shape that the paper refuses because of a bend says to remove the bend first. The balance drawing shows the plane from the side with its centre of mass and the place where the lift acts in the glide, and the verdict of the flight model ("Balanced: should glide"); it is worked out when the pointer is up, not while a slider moves.
 
-On a phone the tool row with a line waiting holds only what the line needs ("Fold", "Cancel", "Flip", "Flaps"). Hints say "Tap" on a touch screen and "Click" with a mouse.
+On a phone the tool row with a line waiting holds only what the line needs ("Fold", "Cancel", "Flip", "More"); "More" opens the moves and the flaps ([D56](#d56-a-fold-line-makes-a-fold-a-tuck-or-a-reverse-fold-from-a-list-the-engine-fills)). Hints say "Tap" on a touch screen and "Click" with a mouse.
+
+### Tucks and reverse folds
+
+The engine's rules are in [folding, D43 to D45](../folding/tucks-and-reverse-folds.md); the screen's choices are D56 and D57 above.
+
+- **The step list** names them: "Tuck" (a valley tuck as the player sees it) and "Mountain tuck", "Inside reverse fold", "Outside reverse fold"; a mirrored pair reads "Tucks, both sides" or "Inside reverse folds, both sides".
+- **Turning a step** makes a tuck the other way ("Make it a mountain tuck") and a reverse fold the other way ("Make it an outside reverse fold"); the partner of a pair is made again by the engine. If the engine does not fold the plane with the step turned, the row says "Made the other way, this step does not fold." and offers no button. Undo, redo, delete and Turn over treat these steps like folds.
+- **The Shape step.** A tuck opens like a fold and has its slider. A reverse fold never opens: the line above the sliders says "Step 4 is an inside reverse fold: its tip is caught between the layers, so it stays shut." The fold whose tip a reverse fold turned is held too: "The reverse fold of step 4 holds the fold of step 3 shut."
 
 ## Throwing
 
@@ -275,6 +310,9 @@ The card of a plane that folded up adds the speed above which a throw can do tha
 | `WouldTear` | "This would tear the paper: the flap is joined along the marked edge." |
 | `Blocked` | "The marked layer is in the way. Fold it first, or choose more flaps." |
 | `TooThick` | "Too many layers to fold this close to the edge." |
+| `PassesThrough` (tuck) | "To slide under the layers above, the flap would pass through the marked paper." |
+| `PassesThrough` (reverse fold) | "The tip would pass through the marked paper." |
+| `NoSpine` | "A reverse fold needs a flap folded in two, with the line across its fold." |
 
 - An empty state invites the next action. The steps list of a blank sheet reads: "A blank sheet. Drag a corner onto another point to make the first fold."
 

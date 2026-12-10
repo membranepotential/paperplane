@@ -9,8 +9,8 @@ use paper_fold::{
 };
 use paper_geom::{DVec2, DVec3, Line2};
 
-use super::steps::{Entry, Seen, What, entry_of};
-use super::{Command, FoldState, Way, bench, text};
+use super::steps::{Entry, Made, Seen, What, entry_of};
+use super::{Command, FoldState, Way, bench, propose, text};
 use crate::plane::{FlightReady, Plane};
 use crate::throw_stage::text as flight_text;
 use crate::ui::pen::Pen;
@@ -128,17 +128,36 @@ fn edit_buttons(ui: &mut Ui, entry: &Entry, turns: bool, side: ViewFrom) -> Opti
         {
             command = Some(Command::Delete(entry.steps.clone()));
         }
-        // Offered only where the paper folds with the fold made the other
-        // way: the engine was asked.
-        if let (true, What::Fold(stored) | What::Pair(stored)) = (turns, entry.what) {
-            let becomes = Seen::from_stored(stored, side).turned();
-            if widgets::tool_button(ui, TestId::new("step-turn"), text::turn(becomes), false, true).clicked() {
-                command = Some(Command::Turn(entry.steps.clone()));
+        // Offered only where the paper folds with the step made the other
+        // way: the engine was asked. A tuck or a reverse fold that does
+        // not says so; a plain fold that does not has no button.
+        let made = match entry.what {
+            What::Crease => None,
+            What::One(made) | What::Pair(made) => Some(made),
+        };
+        match (made, turns) {
+            (Some(made), true) => {
+                let label = text::turn(other_made(made, side), side);
+                if widgets::tool_button(ui, TestId::new("step-turn"), label, false, true).clicked() {
+                    command = Some(Command::Turn(entry.steps.clone()));
+                }
             }
+            (Some(Made::Tuck(_) | Made::Reverse(_)), false) => widgets::note(ui, text::TURN_REFUSED),
+            (Some(Made::Fold(_)) | None, false) | (None, true) => {}
         }
         command
     })
     .inner
+}
+
+/// What a step becomes made the other way, as stored.
+fn other_made(made: Made, side: ViewFrom) -> Made {
+    let turned = |stored: Direction| Seen::from_stored(stored, side).turned().stored(side);
+    match made {
+        Made::Fold(stored) => Made::Fold(turned(stored)),
+        Made::Tuck(stored) => Made::Tuck(turned(stored)),
+        Made::Reverse(way) => Made::Reverse(propose::other_way(way)),
+    }
 }
 
 /// How a crease is drawn in the crease pattern.

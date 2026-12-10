@@ -65,7 +65,7 @@ use paper_fold::{
 use paper_geom::{Angle, ConvexPolygon};
 
 use super::orient::{Folded, orientation_of};
-use super::propose::halves_lie_on_each_other;
+use super::propose::{self, halves_lie_on_each_other};
 use super::steps::other_way;
 
 /// An edit of the steps of a program.
@@ -160,15 +160,20 @@ fn bent(packet: &Packet, bend: &Bend) -> Option<Vec<ConvexPolygon>> {
     Some(preview.moving.into_iter().map(|piece| piece.outline).collect())
 }
 
-/// The steps with the fold at `steps` made the other way. The second fold
-/// of a pair is made again by the engine, as the mirror image of the first:
-/// which of its flaps move depends on where the first went. `None` if these
-/// steps are not a fold or a pair, or the engine refuses the pair.
+/// The steps with the fold at `steps` made the other way: a fold or a tuck
+/// in the other direction, a reverse fold inside for outside. The second
+/// step of a pair is made again by the engine, as the mirror image of the
+/// first: which of its flaps move depends on where the first went. `None`
+/// if these steps are a crease, or the engine refuses the pair.
 fn turned(program: &FoldProgram, before: &[Packet], steps: Range<usize>) -> Option<Vec<Step>> {
     let mut all = program.steps.clone();
     let first = steps.start;
-    let Step::Fold { line, direction, flaps } = all.get(first)?.clone() else { return None };
-    let other = Step::Fold { line, direction: other_way(direction), flaps };
+    let other = match all.get(first)?.clone() {
+        Step::Crease(_) => return None,
+        Step::Fold { line, direction, flaps } => Step::Fold { line, direction: other_way(direction), flaps },
+        Step::Tuck { line, direction, flaps } => Step::Tuck { line, direction: other_way(direction), flaps },
+        Step::Reverse { line, way, flaps } => Step::Reverse { line, way: propose::other_way(way), flaps },
+    };
     match steps.len() {
         1 => {}
         2 => *all.get_mut(first + 1)? = fold_pair(before.get(first)?, &program.mirror, &other).ok()?.partner?,

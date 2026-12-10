@@ -11,12 +11,16 @@
 //! about every run of flaps that lie on each other and lists the ones it
 //! accepts, so that the player can fold one flap out of the middle of a
 //! stack, as the lock of a Nakamura lock is folded.
+//!
+//! So is which [`Move`] a line can make (D56): a fold, a tuck or a reverse
+//! fold. [`moves`] asks the engine about each and says why it refuses the
+//! ones it refuses; the screen restates none of the engine's rules.
 
 use paper_fold::{
     Direction, FlapChoice, FoldError, LineSpec, Location, Mark, MirrorLine, MovingPiece, NoPartner, Packet, PairError,
-    PaperPoint, Preview, Step, ViewFrom, flaps, fold_pair, preview_step, resolve_line,
+    PaperPoint, Preview, ReverseWay, Step, ViewFrom, flaps, fold_pair, preview_step, resolve_line,
 };
-use paper_geom::{Angle, DVec2, Isometry2, Line2};
+use paper_geom::{Angle, ConvexPolygon, DVec2, Isometry2, Line2};
 
 use super::pick::{Anchor, Edge, Picks};
 use super::steps::Seen;
@@ -44,6 +48,82 @@ impl Kind {
             Kind::Mountain => Some(Seen::MOUNTAIN),
             Kind::Crease => None,
         }
+    }
+}
+
+/// What a fold line does with the paper on its moving side (D56). The
+/// direction comes from the [`Kind`]; a crease moves no paper and makes no
+/// move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Move {
+    /// The flap lands on top of all paper (valley) or under all of it
+    /// (mountain).
+    #[default]
+    Fold,
+    /// The flap slides under the layers that lie on the paper it hangs on,
+    /// as into a pocket (D43).
+    Tuck,
+    /// The tip of a flap that is folded in two goes in between its two
+    /// layers, or wraps around them (D44). It has no direction.
+    Reverse(ReverseWay),
+}
+
+impl Move {
+    pub const ALL: [Move; 4] =
+        [Move::Fold, Move::Tuck, Move::Reverse(ReverseWay::Inside), Move::Reverse(ReverseWay::Outside)];
+
+    /// The step that makes this move along `line`. `direction` is the one
+    /// the player asked for, as stored; a reverse fold has none.
+    pub fn step(self, line: LineSpec, direction: Direction, flaps: FlapChoice) -> Step {
+        match self {
+            Move::Fold => Step::Fold { line, direction, flaps },
+            Move::Tuck => Step::Tuck { line, direction, flaps },
+            Move::Reverse(way) => Step::Reverse { line, way, flaps },
+        }
+    }
+
+    /// The move of a step; `None` for a crease.
+    pub fn of(step: &Step) -> Option<Move> {
+        match step {
+            Step::Crease(_) => None,
+            Step::Fold { .. } => Some(Move::Fold),
+            Step::Tuck { .. } => Some(Move::Tuck),
+            Step::Reverse { way, .. } => Some(Move::Reverse(*way)),
+        }
+    }
+
+    /// The same move after the player chose `kind`: a crease makes none, a
+    /// tuck keeps tucking the other way, and a reverse fold, which has no
+    /// direction, becomes the plain fold the player asks for.
+    pub fn with_kind(self, kind: Kind) -> Move {
+        match (self, kind) {
+            (Move::Tuck, Kind::Valley | Kind::Mountain) => Move::Tuck,
+            _ => Move::Fold,
+        }
+    }
+}
+
+/// Inside for outside.
+pub fn other_way(way: ReverseWay) -> ReverseWay {
+    match way {
+        ReverseWay::Inside => ReverseWay::Outside,
+        ReverseWay::Outside => ReverseWay::Inside,
+    }
+}
+
+/// What the player chose for a line besides where it runs: the move and
+/// the flaps. A new line starts as a fold of the flaps the screen suggests.
+/// A bend line uses only its flaps: nothing sets the move of one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Pick {
+    pub how: Move,
+    pub flaps: FlapPick,
+}
+
+impl Pick {
+    /// The same move with these flaps.
+    pub fn with_flaps(self, flaps: FlapPick) -> Pick {
+        Pick { flaps, ..self }
     }
 }
 
@@ -189,11 +269,12 @@ fn every_run(total: usize) -> Vec<FlapRun> {
 /// The runs that a fold takes when the player has not chosen: one flap,
 /// two, and so on to all, from the top for a valley fold, which lifts
 /// them, and from the bottom for a mountain fold, which takes them down.
-fn plain_runs(direction: Direction, total: usize) -> impl Iterator<Item = FlapRun> {
-    (1..=total).map(move |count| match direction {
-        Direction::Valley => FlapRun::top(count),
-        Direction::Mountain => FlapRun { first: total - count, count },
-    })
+/// A reverse fold, which turns its two layers opposite ways, counts from
+/// the top.
+fn plain_runs(direction: Direction, how: Move, total: usize) -> impl Iterator<Item = FlapRun> {
+    let from_the_top = matches!((direction, how), (Direction::Valley, _) | (_, Move::Reverse(_)));
+    (1..=total)
+        .map(move |count| if from_the_top { FlapRun::top(count) } else { FlapRun { first: total - count, count } })
 }
 
 /// Which flaps a fold moves.
@@ -240,6 +321,13 @@ pub struct Offer {
     /// The paper that each step moves.
     pub moving: Vec<Vec<Moved>>,
     pub flaps: Flaps,
+    /// Where the moved paper ends up under paper that stays, as the player
+    /// sees the packet: under the layers above it for a tuck, between the
+    /// layers of its flap for an inside reverse fold. Convex outlines on
+    /// the packet. Empty for a fold, whose flap lands outside.
+    pub hidden: Vec<Vec<DVec2>>,
+    /// The packet after the steps.
+    pub after: Packet,
 }
 
 /// Which fold of a pair the engine refuses, and why.
@@ -276,7 +364,7 @@ pub struct Ask<'a> {
     pub kind: Kind,
     /// The mirror line while "Mirror" is on.
     pub mirror: Option<MirrorLine>,
-    pub flaps: FlapPick,
+    pub pick: Pick,
     /// The side the player sees the packet from. A valley fold is a fold
     /// toward the player; the engine's directions are those of a viewer
     /// above the packet.
@@ -288,6 +376,12 @@ impl Ask<'_> {
     fn direction(&self) -> Option<Direction> {
         Some(self.kind.seen()?.stored(self.side))
     }
+
+    /// The same question about another move, with the flaps the screen
+    /// suggests for it.
+    fn with_move(&self, how: Move) -> Ask<'_> {
+        Ask { pick: Pick { how, flaps: FlapPick::Suggested }, ..*self }
+    }
 }
 
 /// The steps that the draft would add, or why it cannot be folded.
@@ -297,22 +391,23 @@ pub type Proposal = Result<Offer, Box<Refusal>>;
 
 pub fn propose(ask: &Ask<'_>) -> Proposal {
     let spec = ask.draft.spec();
+    let offer = |made: Made, flaps: Flaps| made.offer(flaps, ask);
     let Some(direction) = ask.direction() else {
-        return attempt(ask, Step::Crease(spec)).map(|made| made.offer(Flaps { chosen: FlapRun::top(0), total: 0 }));
+        return attempt(ask, Step::Crease(spec)).map(|made| offer(made, Flaps { chosen: FlapRun::top(0), total: 0 }));
     };
     let total = flaps(ask.packet, &spec).map_err(|error| refusal(ask, Why::Fold(error), ask.packet))?.len().max(1);
-    let step = |run: FlapRun| Step::Fold { line: spec, direction, flaps: run.choice(total) };
-    if let FlapPick::Run(run) = ask.flaps
+    let step = |run: FlapRun| ask.pick.how.step(spec, direction, run.choice(total));
+    if let FlapPick::Run(run) = ask.pick.flaps
         && run.fits(total)
         && let Ok(made) = attempt(ask, step(run))
     {
-        return Ok(made.offer(Flaps { chosen: run, total }));
+        return Ok(offer(made, Flaps { chosen: run, total }));
     }
     let mut tried: Vec<(FlapRun, Result<Made, Box<Refusal>>)> =
-        plain_runs(direction, total).map(|run| (run, attempt(ask, step(run)))).collect();
+        plain_runs(direction, ask.pick.how, total).map(|run| (run, attempt(ask, step(run)))).collect();
     if let Some(at) = suggested(&tried, ask) {
         let (run, made) = tried.swap_remove(at);
-        return made.map(|made| made.offer(Flaps { chosen: run, total }));
+        return made.map(|made| offer(made, Flaps { chosen: run, total }));
     }
     // No flaps from the top or the bottom: the largest run inside the
     // stack that the engine takes.
@@ -321,12 +416,54 @@ pub fn propose(ask: &Ask<'_>) -> Proposal {
     inside.sort_by_key(|run| std::cmp::Reverse(run.count));
     for run in inside {
         if let Ok(made) = attempt(ask, step(run)) {
-            return Ok(made.offer(Flaps { chosen: run, total }));
+            return Ok(offer(made, Flaps { chosen: run, total }));
         }
     }
     // Nothing folds: the reason for all flaps.
     let (run, all) = tried.pop().expect("there is at least one flap");
-    all.map(|made| made.offer(Flaps { chosen: run, total }))
+    all.map(|made| offer(made, Flaps { chosen: run, total }))
+}
+
+/// Why a move is not offered for a line.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NotHere {
+    /// The engine refuses it.
+    Refused(Why),
+    /// A tuck of a flap that no layers lie on: it would land where the
+    /// fold lands, so it is the fold.
+    NothingAbove,
+    /// A reverse fold whose line turns the tip the other way: the engine
+    /// refuses it as paper through paper and makes the other way.
+    OtherWay,
+}
+
+/// A move, and whether the screen offers it for a line.
+pub type Offered = (Move, Result<(), NotHere>);
+
+/// Each move of [`Move::ALL`] for the line of `ask`, and why the screen
+/// does not offer it, if it does not: the engine's answer for each, with
+/// the flaps it suggests. Empty for a crease, which makes no move.
+pub fn moves(ask: &Ask<'_>) -> Vec<Offered> {
+    if ask.kind == Kind::Crease {
+        return Vec::new();
+    }
+    let answers: Vec<(Move, Proposal)> = Move::ALL.iter().map(|&how| (how, propose(&ask.with_move(how)))).collect();
+    let made = |how: Move| answers.iter().find(|(this, _)| *this == how).and_then(|(_, answer)| answer.as_ref().ok());
+    let fits = |how: Move, answer: &Proposal| match (how, answer) {
+        (Move::Tuck, Ok(tuck)) => match made(Move::Fold) {
+            Some(fold) if fold.after.facets() == tuck.after.facets() => Err(NotHere::NothingAbove),
+            _ => Ok(()),
+        },
+        (_, Ok(_)) => Ok(()),
+        (Move::Reverse(way), Err(refusal))
+            if matches!(refusal.why, Why::Fold(FoldError::PassesThrough { .. }))
+                && made(Move::Reverse(other_way(way))).is_some() =>
+        {
+            Err(NotHere::OtherWay)
+        }
+        (_, Err(refusal)) => Err(NotHere::Refused(refusal.why.clone())),
+    };
+    answers.iter().map(|(how, answer)| (*how, fits(*how, answer))).collect()
 }
 
 /// Every choice of flaps that the engine accepts for the line of `ask`,
@@ -344,7 +481,7 @@ pub fn choices(ask: &Ask<'_>) -> Vec<Choice> {
     every_run(total)
         .into_iter()
         .filter_map(|run| {
-            let step = Step::Fold { line: spec, direction, flaps: run.choice(total) };
+            let step = ask.pick.how.step(spec, direction, run.choice(total));
             attempt(ask, step).ok().map(|made| Choice { run, area: area(&made) })
         })
         .collect()
@@ -387,11 +524,47 @@ struct Made {
 }
 
 impl Made {
-    fn offer(self, flaps: Flaps) -> Offer {
+    fn offer(self, flaps: Flaps, ask: &Ask<'_>) -> Offer {
         let lines = self.previews.iter().map(|preview| preview.line.line).collect();
         let moving = self.previews.iter().map(|preview| preview.moving.iter().map(moved).collect()).collect();
-        Offer { steps: self.steps, lines, moving, flaps }
+        let hidden = match ask.pick.how {
+            Move::Fold => Vec::new(),
+            Move::Tuck | Move::Reverse(_) => {
+                let before = std::iter::once(ask.packet).chain(self.previews.iter().map(|preview| &preview.after));
+                before.zip(&self.previews).flat_map(|(before, preview)| hidden(before, preview, ask.side)).collect()
+            }
+        };
+        let after = self.previews.last().map_or_else(|| ask.packet.clone(), |preview| preview.after.clone());
+        Offer { steps: self.steps, lines, moving, flaps, hidden, after }
     }
+}
+
+/// The parts of the paper that a step moved and that lie under paper it
+/// did not move, seen from `side`, on the packet after the step: where a
+/// staying layer lies nearer the viewer than a moved one and covers it,
+/// and no moved layer nearer still covers that place.
+fn hidden(before: &Packet, preview: &Preview, side: ViewFrom) -> Vec<Vec<DVec2>> {
+    let step = before.step_count();
+    let facets = preview.after.facets();
+    let outlines: Vec<ConvexPolygon> = facets.iter().map(paper_fold::Facet::packet_outline).collect();
+    let moved = |at: usize| facets[at].moved_by.contains(&step);
+    // The packet lists its facets from the bottom up.
+    let nearer = |a: usize, b: usize| match side {
+        ViewFrom::Above => a > b,
+        ViewFrom::Below => a < b,
+    };
+    let all = 0..facets.len();
+    let mut found = Vec::new();
+    for cover in all.clone().filter(|&at| !moved(at)) {
+        for under in all.clone().filter(|&at| moved(at) && nearer(cover, at)) {
+            let Some(part) = outlines[cover].intersection(&outlines[under]) else { continue };
+            let shown = all.clone().any(|at| moved(at) && nearer(at, cover) && outlines[at].overlaps(&part));
+            if !shown {
+                found.push(part.vertices().to_vec());
+            }
+        }
+    }
+    found
 }
 
 fn moved(piece: &MovingPiece) -> Moved {
@@ -428,7 +601,9 @@ fn attempt(ask: &Ask<'_>, step: Step) -> Result<Made, Box<Refusal>> {
 /// would put the partner's line elsewhere. So the moving point or edge is
 /// taken from the paper that moves, and the target from paper that stays.
 fn on_the_paper_that_moves(step: Step, draft: &Draft, picks: &Picks, moving: &[MovingPiece]) -> Step {
-    let Step::Fold { direction, flaps, .. } = &step else { return step };
+    if !step.is_fold() {
+        return step;
+    }
     let moves = |point: DVec2| moving.iter().any(|piece| piece.outline.contains(point));
     let point = |anchor: &Anchor, wanted: bool| {
         let there = picks.sharing_the_place_of(anchor);
@@ -448,7 +623,17 @@ fn on_the_paper_that_moves(step: Step, draft: &Draft, picks: &Picks, moving: &[M
         }
         Draft::Through { .. } | Draft::Free { .. } => return step,
     };
-    Step::Fold { line, direction: *direction, flaps: flaps.clone() }
+    with_line(step, line)
+}
+
+/// The same step along another line.
+fn with_line(step: Step, line: LineSpec) -> Step {
+    match step {
+        Step::Crease(_) => Step::Crease(line),
+        Step::Fold { direction, flaps, .. } => Step::Fold { line, direction, flaps },
+        Step::Tuck { direction, flaps, .. } => Step::Tuck { line, direction, flaps },
+        Step::Reverse { way, flaps, .. } => Step::Reverse { line, way, flaps },
+    }
 }
 
 /// The place a refusal names, if it names one.
@@ -528,7 +713,7 @@ mod tests {
 
     fn ask<'a>(packet: &'a Packet, picks: &'a Picks, draft: Draft, kind: Kind) -> Ask<'a> {
         let mirror = Some(MirrorLine::LongCentreLine);
-        Ask { packet, picks, draft, kind, mirror, flaps: FlapPick::Suggested, side: ViewFrom::Above }
+        Ask { packet, picks, draft, kind, mirror, pick: Pick::default(), side: ViewFrom::Above }
     }
 
     /// The decisions of this module, without a pointer: what a player picks
@@ -663,7 +848,8 @@ mod tests {
         let largest = offered.iter().map(|choice| choice.area).fold(0.0, f64::max);
         assert!(inside.area < largest / 2.0, "it is the small tip, by its area: {offered:?}");
 
-        let chosen = propose(&Ask { flaps: FlapPick::Run(inside.run), ..asked }).expect("the engine takes it");
+        let pick = Pick::default().with_flaps(FlapPick::Run(inside.run));
+        let chosen = propose(&Ask { pick, ..asked }).expect("the engine takes it");
         assert_eq!(chosen.flaps.chosen, inside.run);
         let wanted = fold_step(&before, &preset.steps[7]).expect("the preset's lock");
         let mine = folded(&before, &chosen);
@@ -673,7 +859,8 @@ mod tests {
         }
         // Every choice offered folds.
         for choice in &offered {
-            assert!(propose(&Ask { flaps: FlapPick::Run(choice.run), ..asked }).is_ok(), "{choice:?}");
+            let pick = Pick::default().with_flaps(FlapPick::Run(choice.run));
+            assert!(propose(&Ask { pick, ..asked }).is_ok(), "{choice:?}");
         }
     }
 
