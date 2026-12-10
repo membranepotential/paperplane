@@ -45,7 +45,7 @@ Order set by the owner on 2026-12-09: depth before features. Every merged part g
 
 ## Open questions
 
-- Browser tests in Firefox: `requestDevice` fails with "Not enough memory left" while a native test program of another agent is on the graphics card (bare probe page, 2026-12-10: 4 of 13 runs fail then, 0 of 11 with the card free). Not a fault of the program. Run the Firefox profile only while no agent runs render tests; a full clean run on the current tree is still owed.
+- Browser tests in Firefox: `requestDevice` fails with "Not enough memory left" while a native test program of another agent is on the graphics card (bare probe page, 2026-12-10: 4 of 13 runs fail then, 0 of 11 with the card free). Not a fault of the program; run the Firefox profile only while no agent runs render tests. Full run on 6308fa6 with the card free: 20 pass, 3 skipped, 1 fails ("a lost WebGPU device is replaced and the program draws on": no animation frame for 30 s after the device is destroyed); the review R5 finds out whose fault that is.
 - Hosting of the web build: decided later.
 - Story mode (idea): guided folding of record planes with their history, then own designs. Sketched as M5 in `docs/ROADMAP.md`; not planned yet.
 - A release on Steam if the result is good: kept open by the rules in `docs/architecture/README.md` (portable native code, store services at the edge, clean licences). Named plane designs by other people need a legal check before a commercial release. The Steamworks paperwork (agreement, 100 USD fee, bank, tax, identity) takes 15 to 30 days plus waiting periods of 3 and 2 weeks; the owner can start it early. Whether a free web version may exist next to a paid Steam version is a question for Steamworks support.
