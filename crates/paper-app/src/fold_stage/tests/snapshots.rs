@@ -1,0 +1,117 @@
+//! The main states of the Fold and Shape steps, compared with the
+//! references in `src/fold_stage/snapshots`: on a desktop of 1280×800 and
+//! on a phone of 390×844 at scale 2.
+//!
+//! ```text
+//! PAPERPLANE_UPDATE_SNAPSHOTS=1 cargo test -p paper-app --lib fold_stage::tests::snapshots
+//! ```
+
+use paper_fold::Preset;
+
+use super::folding::{H, HALF, aim_the_corner_fold, crease_the_centre};
+use super::{Device, Player};
+use crate::fold_stage::{FoldTool, Kind};
+use crate::golden;
+use crate::plane::Origin;
+
+const FOLDER: &str = "src/fold_stage/snapshots";
+
+fn players(origin: Origin) -> [(Player, &'static str); 2] {
+    [(Player::desktop(origin), "desktop"), (Player::phone(origin), "phone")]
+}
+
+fn check(player: &mut Player, state: &str, device: &str) {
+    player.app.advance(0.5);
+    golden::check(FOLDER, &format!("{state}-{device}"), &mut player.app);
+}
+
+#[test]
+fn a_blank_sheet_waits_for_its_first_fold() {
+    for (mut player, device) in players(Origin::BlankSheet) {
+        check(&mut player, "blank", device);
+    }
+}
+
+/// Both top corners wait to be folded: the two lines, the paper that will
+/// move, and the button that folds both.
+#[test]
+fn a_mirrored_fold_waits_for_its_press() {
+    for (mut player, device) in players(Origin::BlankSheet) {
+        crease_the_centre(&mut player);
+        aim_the_corner_fold(&mut player);
+        check(&mut player, "proposal", device);
+    }
+}
+
+/// A corner dragged by a finger, with the lens above it.
+#[test]
+fn a_finger_drags_a_corner_under_the_lens() {
+    let mut player = Player::phone(Origin::BlankSheet);
+    player.tool(FoldTool::PointToPoint);
+    player.kind(Kind::Valley);
+    let (corner, middle) = (player.at(0.0, H), player.at(HALF, H));
+    player.down(corner);
+    player.to(corner + (middle - corner) * 0.6);
+    player.to(middle);
+    check(&mut player, "dragging", "phone");
+}
+
+/// A fold whose mirror image is in its way: the line in red, the reason in
+/// its card and in the hint line.
+#[test]
+fn a_refused_line_says_why() {
+    for (mut player, device) in players(Origin::BlankSheet) {
+        player.tool(FoldTool::TwoPoints);
+        player.kind(Kind::Valley);
+        player.click_at(player.at(0.0, 0.0));
+        player.click_at(player.at(HALF, H));
+        check(&mut player, "refused", device);
+    }
+}
+
+/// The dart with its step list: on a phone the list is in the sheet.
+#[test]
+fn the_folded_dart_shows_its_steps() {
+    for (mut player, device) in players(Origin::Preset(Preset::ClassicDart)) {
+        if player.device == Device::Finger {
+            player.push("tab-steps");
+            player.app.advance(0.5);
+        }
+        player.push("fold-step-5");
+        check(&mut player, "steps", device);
+    }
+}
+
+/// The Shape step: the dart with its wings open, the sliders of its folds
+/// and bends. On a phone the sliders are in the sheet.
+#[test]
+fn the_shape_step_shows_the_plane_and_its_sliders() {
+    for (mut player, device) in players(Origin::Preset(Preset::ClassicDart)) {
+        player.push("step-shape");
+        check(&mut player, "shape", device);
+        if player.device == Device::Finger {
+            player.show_shape_controls();
+            check(&mut player, "shape-controls", device);
+        }
+    }
+}
+
+/// A bend line drawn across a rear corner of the flat dart.
+#[test]
+fn a_bend_line_waits_on_the_flat_plane() {
+    for (mut player, device) in players(Origin::Preset(Preset::ClassicDart)) {
+        player.push("step-shape");
+        if player.device == Device::Finger {
+            player.show_shape_controls();
+        }
+        player.push("bend-remove-0");
+        if player.device == Device::Finger {
+            player.close_the_sheet();
+        }
+        player.push("bend-add");
+        player.app.advance(0.5);
+        player.click_at(player.at(0.04, 0.0));
+        player.click_at(player.at(0.0, 0.015));
+        check(&mut player, "bend", device);
+    }
+}

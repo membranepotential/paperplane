@@ -12,63 +12,71 @@
 //!     state: &mut FoldState,
 //!     plane: &mut Plane,
 //! ) -> ScreenOutput
-//! impl FoldState { pub fn plane_replaced(&mut self) }
+//! impl FoldState {
+//!     pub fn plane_replaced(&mut self)
+//!     pub fn start_at_the_sheet(&mut self)
+//! }
 //! ```
 //!
 //! The shell calls [`show`] once per frame while the Fold or the Shape step
-//! is open, after it has drawn the top bar, the bottom bar's background and,
-//! on a phone, the sheet with its tabs. The contract is described in the
-//! README, section "Screens", and in [`crate::screen`]. In short, this
-//! screen:
+//! is open. The contract is described in the README, section "Screens", and
+//! in [`crate::screen`]. In short, this screen reads and changes the plane
+//! only through [`Plane::program`] and [`Plane::set_program`], keeps its own
+//! state in [`FoldState`], fills the areas of the layout with `ui::widgets`,
+//! and returns what the 3D view shows.
 //!
-//! - reads and changes the plane only through [`Plane::program`] and
-//!   [`Plane::set_program`]; packet, flat panels and the shaped plane follow
-//!   by themselves ([`Plane::packet`], [`Plane::flat`], [`Plane::flight_ready`]);
-//! - keeps its own state between frames and between visits in [`FoldState`].
-//!   The shell stores it, never looks inside except for `tab`, and calls
-//!   [`FoldState::plane_replaced`] when the gallery opens another plane;
-//! - fills `frame.areas`: both side panels or the open sheet tab, the tool
-//!   row, the hint line, and its place in the top bar (undo and redo), using
-//!   only `ui::widgets`;
-//! - returns what the 3D view shows: the paper and where it lies, a ghost,
-//!   lines and marks, and the camera. It finds what the pointer touches
-//!   with `frame.view`, and returns [`crate::screen::Pointer::Screen`] when
-//!   it uses a press for folding, so the camera stays.
+//! # How it is built
 //!
-//! Text lives in [`text`]. What is shown now is a placeholder with real data
-//! (steps, crease pattern, sheet), so the layout can be judged; the folding
-//! tools of D18 replace it.
+//! The decisions are pure functions, the egui code around them is thin:
+//!
+//! - `pick`: what the pointer can take hold of on a packet.
+//! - `gesture`: from pointer input to a fold line the player chose.
+//! - `propose`: from that line to the steps the engine accepts, with the
+//!   mirrored partner and the choice of flaps, or to the refusal.
+//! - `steps`: the program as a list of entries, its edits, undo and redo.
+//! - `bench`: where the flat packet lies in the world.
+//! - `folding` draws the Fold step, `shaping` the Shape step, `panels` the
+//!   lists and drawings both share.
+//!
+//! What the player is in the middle of is one value, `Action`. Everything
+//! shown is derived from it, the plane and the pointer in each frame.
+//!
+//! Text lives in [`text`].
 
+mod bench;
+mod folding;
+mod gesture;
+mod panels;
+mod pick;
+mod propose;
+mod shaping;
+mod steps;
+#[cfg(test)]
+mod tests;
 pub mod text;
 
-use std::sync::Arc;
+use std::collections::BTreeSet;
+use std::ops::Range;
 
 use egui::{Key, Modifiers, Ui};
-use paper_fold::{Direction, FoldFailure, Paper, PlaneGeometry, SheetSize, Step as FoldStep};
-use paper_geom::{Angle, DVec2, DVec3};
-use paper_render::Pose;
+use paper_fold::{Bend, FoldProgram, MirrorLine, ShapeError, Step as FoldStep};
+use paper_geom::Line2;
 
-use crate::plane::{FlightReady, Plane};
-use crate::screen::{CameraRequest, PanelAreas, Placed, SceneContent, ScreenFrame, ScreenOutput};
+use self::gesture::Gesture;
+pub use self::propose::Kind;
+use self::propose::{Draft, FlapPick};
+use self::steps::{History, Insight};
+use crate::plane::Plane;
+use crate::screen::{ScreenFrame, ScreenOutput};
 use crate::state::FoldView;
-use crate::ui::pen::Pen;
 use crate::ui::registry::TestId;
-use crate::ui::widgets::{self, Canvas, Icon, Tab, Tone, Unit};
-use crate::ui::{text as shell_text, theme};
-use crate::view::{Bounds, Orbit};
+use crate::ui::widgets::{self, Answer, Icon, Tab};
 
 /// How many buttons this screen puts into the top bar: undo and redo.
 pub const TOP_BAR_BUTTONS: usize = 2;
 
-/// The flat packet lies on the floor, a little lifted so its exaggerated
-/// thickness stays above the boards.
-const FOLD_SPOT: DVec3 = DVec3::new(1.2, 0.002, 0.0);
-/// The shaped plane hangs at hip height, near where it was folded.
-const SHAPE_SPOT: DVec3 = DVec3::new(1.2, 0.7, 0.0);
 /// How much room the camera leaves around the paper: 1 fits it exactly.
 const ROOM: f64 = 1.2;
-/// The size the camera assumes for paper that cannot be shown: a sheet.
-const SHEET_RADIUS: f64 = 0.18;
 
 /// How far the Fold step shows the program: the finished packet, or the
 /// paper after its first steps, for walking through a fold sequence.
@@ -93,34 +101,6 @@ impl Progress {
     fn at(steps: usize, folded: usize) -> Progress {
         if steps >= folded { Progress::Finished } else { Progress::After(steps) }
     }
-
-    fn previous(self, folded: usize) -> Progress {
-        Progress::After(self.steps(folded).saturating_sub(1))
-    }
-
-    fn next(self, folded: usize) -> Progress {
-        Progress::at(self.steps(folded) + 1, folded)
-    }
-}
-
-/// What the 3D view shows: in the Fold step the packet after the steps
-/// chosen in the steps list, flat on the floor and seen from the near end
-/// like a sheet on a desk; in the Shape step the shaped plane, seen from
-/// the front left. A plane that cannot be shaped shows flat.
-fn scene(view: FoldView, state: &FoldState, plane: &Plane) -> (SceneContent, CameraRequest) {
-    let (geometry, spot, yaw, pitch): (Option<&Arc<PlaneGeometry>>, _, _, _) = match view {
-        FoldView::Flat => (plane.flat_after(state.progress.steps(plane.folded_steps())), FOLD_SPOT, 0.0, 58.0),
-        FoldView::Shaped => {
-            (plane.flight_ready().ok().map(FlightReady::geometry).or(plane.flat()), SHAPE_SPOT, -38.0, 22.0)
-        }
-    };
-    let pose = Pose::at(spot);
-    let subject = geometry
-        .and_then(|geometry| Bounds::of(geometry, pose))
-        .unwrap_or(Bounds { centre: spot, radius: SHEET_RADIUS });
-    let orbit = Orbit { subject, yaw: Angle::from_degrees(yaw), pitch: Angle::from_degrees(pitch), room: ROOM };
-    let paper = geometry.map(|geometry| Placed { geometry: Arc::clone(geometry), pose });
-    (SceneContent { paper, ..SceneContent::default() }, CameraRequest::Orbit(orbit))
 }
 
 /// The tabs of the pull-up sheet on a phone.
@@ -148,7 +128,7 @@ impl Tab for FoldTab {
     }
 }
 
-/// The four ways to make a fold (D18 "Folding by hand").
+/// The four ways to choose a fold line (D18 "Folding by hand").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FoldTool {
     #[default]
@@ -171,23 +151,153 @@ impl FoldTool {
     }
 }
 
-/// What the fold screen keeps between frames and between visits.
+/// A list the tool row opens on a phone, where the tools do not fit side by
+/// side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Menu {
+    Tool,
+    Kind,
+}
+
+/// The paper turning from the packet after `from` steps to the one after
+/// `to` steps: the fold just made, or a step of the walk through the list.
+/// It changes only what is drawn; the program is already as it will be.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Turning {
+    from: usize,
+    to: usize,
+    /// Seconds since it began.
+    elapsed: f64,
+}
+
+/// What the player is in the middle of.
 #[derive(Debug, Clone, PartialEq)]
+enum Action {
+    /// Fold step: choosing a fold line. At rest this is `Gesture::Idle`.
+    Line(Gesture),
+    /// Fold step: a fold made at an earlier step waits for the answer
+    /// whether the steps after the first `keep` may go. `draft` and `flaps`
+    /// are the line it came from, which shows again if the answer is no.
+    Confirming { steps: Vec<FoldStep>, keep: usize, draft: Draft, flaps: FlapPick },
+    /// Fold step: the paper turns.
+    Turning(Turning),
+    /// Fold step on a phone: a list of the tool row is open.
+    Choosing(Menu),
+    /// Shape step: choosing the line of a bend, on the packet laid flat.
+    Bending(Gesture),
+}
+
+impl Default for Action {
+    fn default() -> Self {
+        Action::Line(Gesture::Idle)
+    }
+}
+
+impl Action {
+    /// The action as it goes on in `view`: what belongs to the other step
+    /// ends when the player leaves it.
+    fn in_view(self, view: FoldView) -> Action {
+        match (view, &self) {
+            (FoldView::Flat, Action::Bending(_)) => Action::default(),
+            (FoldView::Shaped, Action::Bending(_)) | (FoldView::Flat, _) => self,
+            (FoldView::Shaped, _) => Action::default(),
+        }
+    }
+}
+
+/// The length of the free line that stands for the nearest line the engine
+/// offers, in metres. Only its direction matters.
+const NEAREST_LINE: f64 = 0.1;
+
+/// What the player asked for in a frame, through a control or a key.
+#[derive(Debug, Clone, PartialEq)]
+enum Command {
+    /// Show the paper after this many steps.
+    Show(usize),
+    /// Show the paper one step earlier or later.
+    Walk(Way),
+    Tool(FoldTool),
+    Kind(Kind),
+    Mirror(bool),
+    /// Open a list of the narrow tool row, or close the open one.
+    Menu(Option<Menu>),
+    /// Make these steps after the first `keep` steps.
+    Fold {
+        steps: Vec<FoldStep>,
+        keep: usize,
+    },
+    /// The other side of the line shown moves.
+    Flip,
+    /// The line shown moves this many flaps.
+    Flaps(usize),
+    /// Move the refused line onto this one, which the engine offers.
+    Nearest(Line2),
+    Cancel,
+    /// The answer to whether later steps may go.
+    Answer(Answer),
+    /// Take these steps out of the program.
+    Delete(Range<usize>),
+    /// Make the folds of these steps the other way.
+    Turn(Range<usize>),
+    MirrorLine(MirrorLine),
+    /// Open the folds of these steps to this angle.
+    Hinge {
+        steps: Vec<usize>,
+        degrees: f64,
+    },
+    /// Shape the two folds of a pair apart, or together again.
+    Apart {
+        steps: Vec<usize>,
+        apart: bool,
+    },
+    /// Bend these bends to this signed angle.
+    BendAngle {
+        bends: Vec<usize>,
+        degrees: f64,
+    },
+    BendRemove(Vec<usize>),
+    /// Lay the plane flat to draw a bend line.
+    BendStart,
+    Bend(Vec<Bend>),
+}
+
+/// A control of the Shape step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShapeControl {
+    /// The slider of the fold at this step, or of its pair.
+    Hinge(usize),
+    /// The slider of the bend at this position, or of its pair.
+    Bend(usize),
+}
+
+/// A change of the shape that the engine refused. The control keeps its
+/// last value that works, and says why it goes no further.
+#[derive(Debug, Clone, PartialEq)]
+struct ShapeRefusal {
+    control: ShapeControl,
+    error: ShapeError,
+}
+
+/// What the fold screen keeps between frames and between visits.
+#[derive(Debug, Clone)]
 pub struct FoldState {
     /// The open tab of the pull-up sheet.
     pub tab: FoldTab,
     pub tool: FoldTool,
-    pub direction: Direction,
+    /// What a fold line makes: a valley fold, a mountain fold or a crease.
+    pub kind: Kind,
+    /// "Mirror": a fold is made together with its mirror image across the
+    /// mirror line (D19).
+    pub mirror: bool,
     /// How far the Fold step shows the program.
     pub progress: Progress,
-}
-
-impl FoldState {
-    /// The gallery opened another plane: the walk through the steps starts
-    /// over. The chosen tool, direction and tab stay.
-    pub fn plane_replaced(&mut self) {
-        self.progress = Progress::Finished;
-    }
+    action: Action,
+    history: History,
+    insight: Insight,
+    /// The pairs of folds whose two sides the player shapes apart, named by
+    /// the earlier step.
+    apart: BTreeSet<usize>,
+    refused: Option<ShapeRefusal>,
 }
 
 impl Default for FoldState {
@@ -195,9 +305,152 @@ impl Default for FoldState {
         FoldState {
             tab: FoldTab::default(),
             tool: FoldTool::default(),
-            direction: Direction::Valley,
+            kind: Kind::default(),
+            mirror: true,
             progress: Progress::Finished,
+            action: Action::default(),
+            history: History::default(),
+            insight: Insight::default(),
+            apart: BTreeSet::new(),
+            refused: None,
         }
+    }
+}
+
+impl FoldState {
+    /// The gallery opened another plane: the walk through the steps starts
+    /// over, and there is nothing to undo. The chosen tool, kind and tab
+    /// stay.
+    pub fn plane_replaced(&mut self) {
+        *self =
+            FoldState { tab: self.tab, tool: self.tool, kind: self.kind, mirror: self.mirror, ..FoldState::default() };
+    }
+
+    /// Shows the unfolded sheet of the plane, as the start of a walk
+    /// through its steps: for a plane opened to be folded step by step.
+    /// Call it after [`FoldState::plane_replaced`].
+    pub fn start_at_the_sheet(&mut self) {
+        self.progress = Progress::After(0);
+    }
+
+    /// The plane's program is replaced by an edit of the player.
+    fn edit(&mut self, plane: &mut Plane, program: FoldProgram) {
+        self.history.record(plane.program());
+        self.put(plane, program);
+    }
+
+    /// Gives the plane a program and shows its end.
+    fn put(&mut self, plane: &mut Plane, program: FoldProgram) {
+        plane.set_program(program);
+        self.progress = Progress::Finished;
+        self.action = Action::default();
+        self.refused = None;
+    }
+
+    /// Does what the player asked for.
+    fn apply(&mut self, plane: &mut Plane, command: Command) {
+        let folded = plane.folded_steps();
+        let shown = self.progress.steps(folded);
+        match command {
+            Command::Show(steps) => {
+                self.progress = Progress::at(steps, folded);
+                self.action = Action::default();
+            }
+            Command::Walk(way) => {
+                let to = match way {
+                    Way::Back => shown.saturating_sub(1),
+                    Way::Forward => (shown + 1).min(folded),
+                };
+                self.progress = Progress::at(to, folded);
+                self.action = if to == shown {
+                    Action::default()
+                } else {
+                    Action::Turning(Turning { from: shown, to, elapsed: 0.0 })
+                };
+            }
+            Command::Tool(tool) => {
+                self.tool = tool;
+                self.action = Action::default();
+            }
+            Command::Kind(kind) => {
+                self.kind = kind;
+                if matches!(self.action, Action::Choosing(_)) {
+                    self.action = Action::default();
+                }
+            }
+            Command::Mirror(on) => self.mirror = on,
+            Command::Menu(menu) => self.action = menu.map_or_else(Action::default, Action::Choosing),
+            Command::Fold { steps, keep } => match self.action {
+                // A fold at an earlier step asks before it replaces the later ones.
+                Action::Line(Gesture::Proposed { draft, flaps }) if keep < plane.program().steps.len() => {
+                    self.action = Action::Confirming { steps, keep, draft, flaps };
+                }
+                _ => self.fold(plane, &steps, keep),
+            },
+            Command::Flip => self.change_line(|draft, _| (draft.flipped(), FlapPick::Suggested)),
+            Command::Flaps(count) => self.change_line(|draft, _| (draft, FlapPick::Count(count))),
+            Command::Nearest(line) => {
+                let nearest = Draft::Free { from: line.point(), to: line.at(NEAREST_LINE) };
+                self.change_line(|_, flaps| (nearest, flaps));
+            }
+            Command::Cancel => self.action = Action::default(),
+            Command::Answer(answer) => {
+                if let Action::Confirming { steps, keep, draft, flaps } = std::mem::take(&mut self.action) {
+                    match answer {
+                        Answer::Confirm => self.fold(plane, &steps, keep),
+                        Answer::Cancel => self.action = Action::Line(Gesture::Proposed { draft, flaps }),
+                    }
+                }
+            }
+            Command::Delete(steps) => self.edit(plane, steps::without(plane.program(), steps)),
+            Command::Turn(steps) => self.edit(plane, steps::turned(plane.program(), steps)),
+            Command::MirrorLine(mirror) => {
+                self.history.record(plane.program());
+                plane.set_program(FoldProgram { mirror, ..plane.program().clone() });
+            }
+            shape @ (Command::Hinge { .. }
+            | Command::Apart { .. }
+            | Command::BendAngle { .. }
+            | Command::BendRemove(_)
+            | Command::BendStart
+            | Command::Bend(_)) => self.apply_to_shape(plane, shape),
+        }
+    }
+
+    /// Adds steps after the first `keep` steps, and lets the paper turn.
+    fn fold(&mut self, plane: &mut Plane, steps: &[FoldStep], keep: usize) {
+        self.edit(plane, shaping::with_its_nose_found(steps::folded_on(plane.program(), keep, steps)));
+        self.action = Action::Turning(Turning { from: keep, to: keep + steps.len(), elapsed: 0.0 });
+    }
+
+    /// Changes the line that waits for its button, of a fold or of a bend.
+    fn change_line(&mut self, change: impl FnOnce(Draft, FlapPick) -> (Draft, FlapPick)) {
+        if let Action::Line(gesture) | Action::Bending(gesture) = &mut self.action
+            && let Gesture::Proposed { draft, flaps } = *gesture
+        {
+            let (draft, flaps) = change(draft, flaps);
+            *gesture = Gesture::Proposed { draft, flaps };
+        }
+    }
+
+    fn undo(&mut self, plane: &mut Plane) {
+        let program = plane.program();
+        // A plane just opened has no edits behind it: undo unfolds its last entry.
+        let last = self.insight.entries.last().map(|entry| entry.steps.clone());
+        let before = self.history.undo(program, || last.map(|steps| steps::without(program, steps)));
+        if let Some(before) = before {
+            self.put(plane, before);
+        }
+    }
+
+    fn redo(&mut self, plane: &mut Plane) {
+        if let Some(after) = self.history.redo(plane.program()) {
+            self.put(plane, after);
+        }
+    }
+
+    fn can_undo(&self, plane: &Plane) -> bool {
+        self.history.can_undo() || !plane.program().steps.is_empty()
     }
 }
 
@@ -209,218 +462,58 @@ pub fn show(
     state: &mut FoldState,
     plane: &mut Plane,
 ) -> ScreenOutput {
-    if view == FoldView::Flat {
-        walk_with_keys(ui, state, plane);
+    state.insight.refresh(plane);
+    state.action = std::mem::take(&mut state.action).in_view(view);
+    if !ui.input(|input| input.pointer.any_down()) {
+        state.history.settle();
     }
-    match frame.areas.panels {
-        PanelAreas::Sides { left, right } => {
-            widgets::panel(ui, "fold-left", left, |ui| {
-                widgets::panel_title(ui, text::CREASE_PATTERN);
-                crease_pattern(ui, state, plane);
-                widgets::separator(ui);
-                widgets::panel_title(ui, text::STEPS);
-                steps(ui, view, state, plane);
-            });
-            widgets::panel(ui, "fold-right", right, |ui| {
-                widgets::panel_title(ui, text::SHEET);
-                sheet(ui, plane);
-                widgets::separator(ui);
-                widgets::panel_title(ui, text::BALANCE);
-                widgets::note(ui, text::BALANCE_LATER);
-            });
-        }
-        PanelAreas::Sheet { tab, body: Some(body) } => {
-            widgets::panel_body(ui, "fold-sheet", body, |ui| match tab {
-                FoldTab::Steps => steps(ui, view, state, plane),
-                FoldTab::Pattern => crease_pattern(ui, state, plane),
-                FoldTab::Balance => {
-                    sheet(ui, plane);
-                    widgets::separator(ui);
-                    widgets::note(ui, text::BALANCE_LATER);
-                }
-            });
-        }
-        PanelAreas::Sheet { body: None, .. } => {}
-    }
-
-    widgets::tool_row(ui, "fold-tools", frame.areas.tool_row, |ui| match view {
-        FoldView::Flat => tools(ui, state),
-        FoldView::Shaped => shape_sliders(ui, plane),
-    });
-
-    // Undo and redo arrive with the fold tools; their place is kept.
-    widgets::row(ui, "fold-history", frame.areas.top_bar, |ui| {
-        widgets::icon_button(ui, TestId::new("undo"), Icon::Undo, text::UNDO, false);
-        widgets::icon_button(ui, TestId::new("redo"), Icon::Redo, text::REDO, false);
-    });
-
-    let (hint, tone) = hint(view, state, plane);
-    widgets::hint_line(ui, frame.areas.hint, &hint, tone);
-    // The placeholder never folds, so it leaves the pointer to the camera.
-    let (scene, camera) = scene(view, state, plane);
-    ScreenOutput::new(scene, camera)
-}
-
-fn hint(view: FoldView, state: &FoldState, plane: &Plane) -> (String, Tone) {
-    if let Some(problem) = shell_text::plane_problem(plane) {
-        return (problem, Tone::Problem);
-    }
-    match (view, state.progress) {
-        (FoldView::Flat, Progress::After(steps)) => (text::progress(steps, plane.program().steps.len()), Tone::Guide),
-        (FoldView::Flat, Progress::Finished) => (text::tool_hint(state.tool).to_owned(), Tone::Guide),
-        (FoldView::Shaped, _) => (text::SHAPE_HINT.to_owned(), Tone::Guide),
-    }
-}
-
-/// The arrow keys walk through the steps.
-fn walk_with_keys(ui: &Ui, state: &mut FoldState, plane: &Plane) {
-    let folded = plane.folded_steps();
-    let (back, forward) = ui.input_mut(|input| {
-        let back =
-            input.consume_key(Modifiers::NONE, Key::ArrowLeft) | input.consume_key(Modifiers::NONE, Key::ArrowUp);
-        let forward =
-            input.consume_key(Modifiers::NONE, Key::ArrowRight) | input.consume_key(Modifiers::NONE, Key::ArrowDown);
-        (back, forward)
-    });
-    if back {
-        state.progress = state.progress.previous(folded);
-    }
-    if forward {
-        state.progress = state.progress.next(folded);
-    }
-}
-
-fn tools(ui: &mut Ui, state: &mut FoldState) {
-    for tool in FoldTool::ALL {
-        if widgets::tool_button(ui, tool.test_id(), text::tool(tool), state.tool == tool, true).clicked() {
-            state.tool = tool;
-        }
-    }
-    widgets::tool_gap(ui);
-    let directions = [
-        (Direction::Valley, text::VALLEY, text::VALLEY_TIP, "direction-valley"),
-        (Direction::Mountain, text::MOUNTAIN, text::MOUNTAIN_TIP, "direction-mountain"),
-    ];
-    for (direction, label, tip, id) in directions {
-        let response = widgets::tool_button(ui, TestId::new(id), label, state.direction == direction, true);
-        if response.on_hover_text(tip).clicked() {
-            state.direction = direction;
-        }
-    }
-}
-
-/// One slider per opened fold: its angle in degrees, 180° pressed flat.
-fn shape_sliders(ui: &mut Ui, plane: &mut Plane) {
-    let hinges = plane.program().shape.hinges.clone();
-    if hinges.is_empty() {
-        widgets::note(ui, text::NOTHING_OPENS);
-    }
-    for (index, hinge) in hinges.iter().enumerate() {
-        let mut degrees = hinge.angle.degrees();
-        let id = TestId::indexed("hinge", hinge.step);
-        if widgets::inline_slider(ui, id, &text::hinge(hinge.step), &mut degrees, 0.0..=180.0, Unit::Degrees).changed()
-        {
-            let mut program = plane.program().clone();
-            program.shape.hinges[index].angle = paper_geom::Angle::from_degrees(degrees);
-            plane.set_program(program);
-        }
-    }
-}
-
-/// The list of steps. In the Fold step, choosing a step shows the paper
-/// after it, row 0 being the unfolded sheet; steps from the first that fails
-/// on cannot be shown. The Shape step always shows the finished plane, so
-/// there the list only lists.
-fn steps(ui: &mut Ui, view: FoldView, state: &mut FoldState, plane: &Plane) {
-    let program = plane.program();
-    if program.steps.is_empty() {
-        widgets::note(ui, text::BLANK_SHEET);
-        return;
-    }
-    let walking = view == FoldView::Flat;
-    let folded = plane.folded_steps();
-    // `None` while shaping: no row is the one shown.
-    let shown = walking.then(|| state.progress.steps(folded));
-    if let Some(shown) = shown {
-        walk_buttons(ui, state, shown, folded);
-        if widgets::list_row(ui, TestId::indexed("fold-step", 0), 0, text::UNFOLDED, shown == 0).clicked() {
-            state.progress = Progress::at(0, folded);
-        }
-    }
-    let failed = plane.fold_failure().and_then(|failure| match failure {
-        FoldFailure::Step { step, .. } => Some(*step),
-        FoldFailure::Paper(_) => None,
-    });
-    for (index, step) in program.steps.iter().enumerate() {
-        let name = match step {
-            FoldStep::Crease(_) => text::CREASE,
-            FoldStep::Fold { direction, .. } => text::fold(*direction),
-        };
-        let label = if failed == Some(index) { format!("{name}: {}", text::CANNOT_FOLD) } else { name.to_owned() };
-        let number = index + 1;
-        let row = widgets::list_row(ui, TestId::indexed("fold-step", number), number, &label, shown == Some(number));
-        if walking && row.clicked() {
-            state.progress = Progress::at(number, folded);
-        }
-    }
-}
-
-/// Previous and Next, which step through the program.
-fn walk_buttons(ui: &mut Ui, state: &mut FoldState, shown: usize, folded: usize) {
-    ui.horizontal(|ui| {
-        let back = widgets::tool_button(ui, TestId::new("fold-previous"), text::PREVIOUS, false, shown > 0);
-        if back.on_hover_text(text::PREVIOUS_TIP).clicked() {
-            state.progress = state.progress.previous(folded);
-        }
-        let forward = widgets::tool_button(ui, TestId::new("fold-next"), text::NEXT, false, shown < folded);
-        if forward.on_hover_text(text::NEXT_TIP).clicked() {
-            state.progress = state.progress.next(folded);
-        }
-    });
-}
-
-fn sheet(ui: &mut Ui, plane: &Plane) {
-    let paper = plane.program().paper;
-    widgets::number_readout(ui, text::SIZE, &sheet_size(paper.size));
-    widgets::number_readout(ui, text::PAPER, &Unit::GramsPerSquareMetre.format(paper.grammage.gsm()));
-    widgets::number_readout(ui, text::MASS, &Unit::Grams.format(paper.mass() * 1000.0));
-    let panels = match plane.flight_ready() {
-        Ok(ready) => ready.geometry().panels().len(),
-        Err(_) => plane.flat().map_or(0, |flat| flat.panels().len()),
+    let history = history_buttons(ui, frame, state, plane);
+    let mut output = match view {
+        FoldView::Flat => folding::show(ui, frame, state, plane),
+        FoldView::Shaped => shaping::show(ui, frame, state, plane),
     };
-    widgets::number_readout(ui, text::PANELS, &panels.to_string());
+    match history {
+        Some(Way::Back) => state.undo(plane),
+        Some(Way::Forward) => state.redo(plane),
+        None => {}
+    }
+    // The frame after an edit shows its result.
+    output.animating |= history.is_some();
+    output
 }
 
-fn sheet_size(size: SheetSize) -> String {
-    if size == SheetSize::A4 {
-        "A4".to_owned()
-    } else if size == SheetSize::LETTER {
-        "Letter".to_owned()
-    } else {
-        format!("{:.0} × {}", size.width * 1000.0, Unit::Millimetres.format(size.height * 1000.0))
-    }
+/// A direction in the history or in the walk through the steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Way {
+    Back,
+    Forward,
 }
 
-/// The unfolded sheet with the creases of the steps shown, in the line
-/// conventions of origami diagrams (D18 "The three drawings").
-fn crease_pattern(ui: &mut Ui, state: &FoldState, plane: &Plane) {
-    let Canvas { rect, painter, .. } = widgets::graph_paper(ui, theme::DRAWING_HEIGHT);
-    let paper: Paper = plane.program().paper;
-    let inner = rect.shrink(theme::SPACE_3);
-    let scale = (inner.width() / paper.size.width as f32).min(inner.height() / paper.size.height as f32);
-    let origin = inner.center() - egui::vec2(paper.size.width as f32, -(paper.size.height as f32)) * scale / 2.0;
-    // Paper y runs up, the screen's down.
-    let at = |p: DVec2| origin + egui::vec2(p.x as f32, -(p.y as f32)) * scale;
-    let corners = [
-        DVec2::ZERO,
-        DVec2::new(paper.size.width, 0.0),
-        DVec2::new(paper.size.width, paper.size.height),
-        DVec2::new(0.0, paper.size.height),
-    ];
-    let outline: Vec<egui::Pos2> = corners.iter().map(|&c| at(c)).collect();
-    painter.add(egui::Shape::closed_line(outline, Pen::INK.stroke()));
-    let packet = plane.packet_after(state.progress.steps(plane.folded_steps()));
-    for crease in packet.creases() {
-        Pen::crease(crease.kind).paint(&painter, &[at(crease.from), at(crease.to)]);
-    }
+/// Undo and redo in the top bar, and their keys.
+fn history_buttons(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &FoldState, plane: &Plane) -> Option<Way> {
+    let (can_undo, can_redo) = (state.can_undo(plane), state.history.can_redo());
+    let pressed = widgets::row(ui, "fold-history", frame.areas.top_bar, |ui| {
+        let undo = widgets::icon_button(ui, TestId::new("undo"), Icon::Undo, text::UNDO, can_undo).clicked();
+        let redo = widgets::icon_button(ui, TestId::new("redo"), Icon::Redo, text::REDO, can_redo).clicked();
+        if undo {
+            Some(Way::Back)
+        } else if redo {
+            Some(Way::Forward)
+        } else {
+            None
+        }
+    });
+    let keys = ui.input_mut(|input| {
+        let mut pressed = |modifiers: Modifiers, key: Key| folding::pressed_anew(input, modifiers, key);
+        let redo = pressed(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z) | pressed(Modifiers::COMMAND, Key::Y);
+        let undo = pressed(Modifiers::COMMAND, Key::Z);
+        if redo && can_redo {
+            Some(Way::Forward)
+        } else if undo && can_undo {
+            Some(Way::Back)
+        } else {
+            None
+        }
+    });
+    pressed.or(keys)
 }
