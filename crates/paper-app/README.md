@@ -229,7 +229,7 @@ What remains is the frame that does the work: for up to a quarter of a second (h
 | enters Throw | `ThrowStage::enter(plane, &mut state)` builds a new stage. Throw is offered only for a plane that folds and shapes. |
 | leaves Throw | The stage is dropped, so a flight in progress ends. What should survive belongs in `ThrowState`. |
 | opens the gallery | Nothing is lost; leaving it through the step control returns to the plane as it was. |
-| chooses a plane in the gallery | If the plane in work has changes of the player's own (`Source::changed`), the shell asks first with `widgets::confirm_dialog` (test names `replace-plane-confirm`, `replace-plane-cancel`), before the gallery reads the keys; "Keep mine" changes nothing. Otherwise, and after "Replace": the fold program is replaced, `FoldState::plane_replaced` is called, and the step of the `Destination` opens: Fold after `FoldState::start_at_the_sheet`, or Throw. `ThrowState` stays. |
+| chooses a plane in the gallery | If the plane in work has unsaved changes (`App::unsaved`), the shell asks first with `widgets::confirm_dialog` (test names `replace-plane-confirm`, `replace-plane-cancel`), before the gallery reads the keys; "Keep mine" changes nothing. Otherwise, and after "Replace": the fold program is replaced, `FoldState::plane_replaced` is called, and the step of the `Destination` opens: Fold after `FoldState::start_at_the_sheet`, or Throw. `ThrowState` stays. |
 
 #### Pictures
 
@@ -243,15 +243,15 @@ The design is in [docs/interface/saving.md](../../docs/interface/saving.md) (D50
 |---|---|
 | `format` | `PlaneFile`: a name and a fold program, written as a versioned RON envelope (`.paperplane`); `PlaneFile::read` refuses a newer, unknown, damaged or foreign text with a `ReadError`. |
 | `store` | `Store`, the four operations every platform implements (`read`, `write`, `remove`, `planes`), its keys, `StoreError`, `PlaneId`, and `MemoryStore`. |
-| `library` | `Library`: the shelf "My planes" on a store, files in and out, and the record of the plane in work. Whatever changes a stored plane (`save`, `rename`, `duplicate`) reads it from the store first, so a second window's writes are not undone. |
-| `work`, `keeping` | `Work`, the record of the plane in work, and `Keeper`, which decides when it is written (at most every 2 s, and at once before closing). |
-| `folder` (native) | `FolderStore` in the data folder with atomic writes, each through a temporary file of its own; `SharedFolder`, the folder of files to share; `read_file`. |
+| `library` | `Library`: the shelf "My planes" on a store, files in and out, and the record of the plane in work. Whatever changes or hands out a stored plane (`save`, `rename`, `duplicate`, `file_of`) reads it from the store first, so a second window's writes are not undone; `rename`, `duplicate` and `file_of` return a `FetchError` for a plane the store no longer has or cannot read. |
+| `work`, `keeping` | `Work`, the record of the plane in work, and `Keeper`, which decides when it is written (at most every 2 s, at once before closing, and every 2 s again after a failed write). |
+| `folder` (native) | `FolderStore` in the data folder with atomic writes, each through a temporary file of its own; `SharedFolder`, the folder of files to share; `read_file`, which reads only a regular file and at most one byte past 1 MiB. |
 | `browser` (browser) | `BrowserStore` on `localStorage`; `BrowserFiles`: the download and the file picker. |
 | `files` | `Files`, plane files in and out: `SharedFolder` natively, `BrowserFiles` in the browser, `MemoryFiles` for the headless runner and the tests. |
 | `suite` | The checks every store passes, also with two programs on one store; run on all three stores. |
-| `text` | What the player reads about saving. |
+| `text` | What the player reads about saving; `Failure`, what was tried (`Tried`) and why it failed, with a sentence for each. |
 
-`state::App` holds the `Library` (the memory store until the shell calls `App::open_store`), which saved plane the plane in work is, and whether the plane in work is kept. `App::open_store(library, KeepWork)` reads the shelf and, with `KeepWork::Restore`, the record of the plane in work; it turns keeping on only after the record was read or set aside, so a record it could not read is never overwritten. `App` offers `save`, `save_as_copy`, `save_offer`, `unsaved`, `unsaved_changes`, `plane_name`, `open_saved`, `rename`, `duplicate`, `delete`, `add_file`, `file_of_plane`, `work`, `keep` and `keep_now`. Whether the plane has unsaved changes is derived from the stored program. The gallery shows the shelf through `gallery::show`, which returns what the player chose (`gallery::Choice`) for the shell to do.
+`state::App` holds the `Library` (the memory store until the shell calls `App::open_store`), which saved plane the plane in work is, and whether the plane in work is kept. `App::open_store(library, KeepWork)` reads the shelf and, with `KeepWork::Restore`, the record of the plane in work; it turns keeping on only after the record was read or set aside, so a record it could not read is never overwritten. `App` offers `save`, `save_as_copy`, `save_offer`, `unsaved`, `unsaved_changes`, `plane_name`, `open_saved`, `rename`, `duplicate`, `delete`, `add_file`, `file_of_plane`, `file_of_saved`, `work`, `keep` and `keep_now`. Whether the plane has unsaved changes is derived from the stored program. The gallery shows the shelf through `gallery::show`, which returns what the player chose (`gallery::Choice`) for the shell to do.
 
 The shell's side is `core/saving.rs`:
 

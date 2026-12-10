@@ -118,6 +118,37 @@ fn a_file_name_fits_every_system() {
     for plain in ["COM10", "Compass", "LPT", "nullify"] {
         assert_eq!(name(plain), format!("{plain}.paperplane"), "{plain}");
     }
+    // Windows takes the superscript digits one to three for digits too.
+    for device in ["COM¹", "com²", "LPT³.txt"] {
+        assert_eq!(name(device), format!("Plane {device}.paperplane"), "{device}");
+    }
+}
+
+/// Review 2, finding 8: invisible format characters never enter a name, so
+/// a name always shows something and a file name holds no override of the
+/// writing direction. Letters of every script and emoji stay whole.
+#[test]
+fn a_name_holds_no_invisible_format_character() {
+    let named = |text: &str| PlaneName::new(text).map(|name| name.as_str().to_owned());
+    for invisible in ["\u{200B}", "\u{FEFF}", "\u{202E}", "\u{2066}\u{2069}", "\u{AD}", " \u{200D} ", "\u{E0067}"] {
+        assert_eq!(named(invisible), Err(NameError::Empty), "{invisible:?}");
+    }
+    assert_eq!(named("glider\u{202E}reverse"), Ok("gliderreverse".to_owned()));
+    assert_eq!(named("\u{FEFF}Dart\u{200B}2"), Ok("Dart2".to_owned()));
+    assert_eq!(file_name(&PlaneName::new("a\u{202E}fdp.exe").unwrap()), "afdp.exe.paperplane");
+    // Joiners of emoji and of scripts, tags of flags, variation selectors.
+    for whole in [
+        "👩\u{200D}💻",
+        "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}",
+        "می\u{200C}خواهم",
+        "✈\u{FE0F}",
+        "Kranich 鶴",
+    ] {
+        assert_eq!(named(whole), Ok(whole.to_owned()), "{whole:?}");
+    }
+    // A name read from a file goes through the same rule.
+    let text = dart_file().to_text().replace("\"My dart\"", "\"\u{200B}\"");
+    assert_eq!(PlaneFile::read(&text, "glider.paperplane").unwrap().name.as_str(), "glider");
 }
 
 /// Fold programs of every shape the file can hold, not only ones that fold:

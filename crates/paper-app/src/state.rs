@@ -30,7 +30,7 @@ use crate::screen::OpenPlane;
 use crate::storage::format::{PlaneFile, PlaneName};
 use crate::storage::keeping::{Decision, Keeper};
 use crate::storage::{
-    Library, OpenError, Outgoing, PlaneId, ReadError, Restored, SaveError, Saved, Started, StoreError, Work,
+    FetchError, Library, OpenError, Outgoing, PlaneId, ReadError, Restored, SaveError, Saved, Started, StoreError, Work,
 };
 use crate::throw_stage::{ThrowStage, ThrowState};
 use crate::ui::registry::TestId;
@@ -575,21 +575,29 @@ impl App {
         true
     }
 
-    /// Renames the saved plane `id`.
-    pub fn rename(&mut self, id: PlaneId, name: PlaneName) -> Result<(), StoreError> {
-        self.library.rename(id, name)?;
+    /// Renames the saved plane `id`, as the store holds it now. A plane
+    /// another window deleted, or one this program cannot read, stays as
+    /// it is, and the error says which.
+    pub fn rename(&mut self, id: PlaneId, name: PlaneName) -> Result<(), FetchError> {
+        let renamed = self.library.rename(id, name);
         if self.saved_as() == Some(id) {
             self.become_saved(id);
         }
-        Ok(())
+        renamed
     }
 
-    /// Puts a copy of the saved plane `id` onto the shelf. Returns its id
-    /// and name; `None` if the shelf does not have the plane.
-    pub fn duplicate(&mut self, id: PlaneId) -> Result<Option<(PlaneId, PlaneName)>, StoreError> {
-        let Some(copy) = self.library.duplicate(id)? else { return Ok(None) };
+    /// Puts a copy of the saved plane `id`, as the store holds it now, onto
+    /// the shelf. Returns the copy's id and name.
+    pub fn duplicate(&mut self, id: PlaneId) -> Result<(PlaneId, PlaneName), FetchError> {
+        let copy = self.library.duplicate(id)?;
         let name = self.library.get(copy).map_or_else(PlaneName::untitled, |saved| saved.plane.name.clone());
-        Ok(Some((copy, name)))
+        Ok((copy, name))
+    }
+
+    /// The saved plane `id` as the store holds it now, as a file to hand to
+    /// the player: "Save to a file" on its page.
+    pub fn file_of_saved(&mut self, id: PlaneId) -> Result<Outgoing, FetchError> {
+        self.library.file_of(id)
     }
 
     /// Deletes the saved plane `id`. If it is the plane in work, that stays
@@ -629,6 +637,11 @@ impl App {
                 plane
             }
             Started::Saved { id, name } => {
+                // Whether the plane has unsaved changes follows from the
+                // stored plane, which a shelf that could not be listed
+                // lacks. If the store does not hand it out either, the
+                // plane counts as changed, which loses nothing.
+                let _ = self.library.refresh(*id);
                 // The shelf's name if it has the plane; the record's if it
                 // was deleted.
                 let saved = SavedAs { id: *id, name: name.clone() };
@@ -661,15 +674,13 @@ impl App {
         }
         let work = self.work();
         let Some(keeper) = self.keeper.as_mut() else { return Kept::default() };
-        match keeper.after_frame(passed, &work) {
-            Decision::Nothing => Kept::default(),
-            Decision::Wait(seconds) => Kept { wake_after: Some(seconds), failure: None },
-            Decision::Write => {
-                let outcome = self.library.keep(&work);
-                let failure = self.keeper.as_mut().and_then(|keeper| keeper.wrote(work, outcome));
-                Kept { wake_after: None, failure }
-            }
-        }
+        let failure = match keeper.after_frame(passed, &work) {
+            Decision::Write => keeper.wrote(&work, self.library.keep(&work)),
+            Decision::Nothing | Decision::Wait(_) => None,
+        };
+        // A write that failed is due again, whether or not the player was
+        // told of the failure.
+        Kept { wake_after: keeper.wake_after(&work), failure }
     }
 
     /// Writes the plane in work at once if it changed and is kept: before
@@ -680,7 +691,7 @@ impl App {
             return None;
         }
         let outcome = self.library.keep(&work);
-        self.keeper.as_mut()?.wrote(work, outcome)
+        self.keeper.as_mut()?.wrote(&work, outcome)
     }
 
     /// Opens the test screen.
@@ -900,7 +911,7 @@ mod tests {
         app.rename(id, PlaneName::new("Long glider").unwrap()).unwrap();
         assert_eq!(app.plane_name(), "Long glider", "the top bar follows the shelf");
 
-        let (copy, name) = app.duplicate(id).unwrap().unwrap();
+        let (copy, name) = app.duplicate(id).unwrap();
         assert_eq!(name.as_str(), "Long glider (copy)");
         assert_eq!(app.library().program(copy), app.library().program(id));
 
@@ -995,6 +1006,26 @@ mod tests {
         assert_eq!(app.keep(5.0).failure, None, "told once");
         assert_eq!(app.save(), Err(SaveError::Store(StoreError::Full)));
         assert_eq!((app.saved_as(), app.library().planes().len()), (None, 0), "a failed save changes nothing");
+    }
+
+    /// Review 2, finding 6: a failed write of the plane in work is tried
+    /// again after the interval, also once the player was told of the
+    /// failure, so that it is written soon after the store recovers and not
+    /// only at the next input. The player is told once.
+    #[test]
+    fn a_failed_write_of_the_plane_in_work_is_tried_again_each_interval() {
+        use crate::storage::keeping::INTERVAL;
+        use crate::storage::store::SharedStore;
+
+        let shared = SharedStore::of(MemoryStore::with_room(100));
+        let mut app = dart();
+        assert_eq!(app.open_store(Library::new(Box::new(shared.clone()), 1), KeepWork::Restore), []);
+        reshaped(&mut app);
+        assert_eq!(app.keep(0.0), Kept { wake_after: Some(INTERVAL), failure: Some(StoreError::Full) });
+        assert_eq!(app.keep(INTERVAL), Kept { wake_after: Some(INTERVAL), failure: None }, "tried again, told once");
+        shared.replace(MemoryStore::default());
+        assert_eq!(app.keep(INTERVAL), Kept::default(), "written once the store has room");
+        assert_eq!(app.library.read_work().unwrap(), Restored::Work(Box::new(app.work())));
     }
 
     #[test]

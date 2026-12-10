@@ -5,10 +5,11 @@
 //! a second window, another tab (D52, "Two programs on one store"). The
 //! library keeps a list of what the store held when it last read it, for
 //! the gallery to show; [`Library::reload`] reads it anew, as the shell does
-//! when the gallery opens. Whatever changes a stored plane reads it from
-//! the store first, never from that list: "Save" keeps the name the store
-//! has, "Rename" the program, "Duplicate" copies the stored program, and a
-//! plane that this program cannot read is never written over.
+//! when the gallery opens. Whatever changes or hands out a stored plane
+//! reads it from the store first, never from that list: "Save" keeps the
+//! name the store has, "Rename" the program, "Duplicate" copies the stored
+//! program, "Save to a file" writes it, and a plane that this program
+//! cannot read is never written over.
 
 use std::collections::BTreeSet;
 
@@ -46,6 +47,22 @@ pub enum OpenError {
 pub enum SaveError {
     /// The store holds a plane under the id that this program cannot read,
     /// such as one a newer program saved meanwhile. It is not written over.
+    #[error("the stored plane does not read: {0}")]
+    Unreadable(ReadError),
+    #[error("{0}")]
+    Store(#[from] StoreError),
+}
+
+/// Why Rename, Duplicate or "Save to a file" of a saved plane did nothing.
+/// Each works from the plane as the store holds it now, which another
+/// window or tab may have changed since the shelf was read (D52).
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum FetchError {
+    /// The store no longer has the plane: another window deleted it.
+    #[error("the plane is no longer stored")]
+    Gone,
+    /// The store holds a plane under the id that this program cannot read,
+    /// such as one a newer program saved meanwhile. It stays as it is.
     #[error("the stored plane does not read: {0}")]
     Unreadable(ReadError),
     #[error("{0}")]
@@ -146,21 +163,18 @@ impl Library {
 
     /// Gives the plane `id` a new name, with the program the store holds.
     /// A plane the store no longer has, or that does not read, stays as it
-    /// is.
-    pub fn rename(&mut self, id: PlaneId, name: PlaneName) -> Result<(), StoreError> {
-        match self.fetch(id)? {
-            Stored::Plane(stored) => self.write_plane(id, PlaneFile { name, program: stored.program }),
-            Stored::Gone | Stored::Unreadable(_) => Ok(()),
-        }
+    /// is, and the error says which.
+    pub fn rename(&mut self, id: PlaneId, name: PlaneName) -> Result<(), FetchError> {
+        let stored = self.stored(id)?;
+        Ok(self.write_plane(id, PlaneFile { name, program: stored.program })?)
     }
 
     /// A copy of the plane `id` as the store holds it, under a new id, named
-    /// "… (copy)". `None` if the store no longer has the plane, or it does
-    /// not read.
-    pub fn duplicate(&mut self, id: PlaneId) -> Result<Option<PlaneId>, StoreError> {
-        let Stored::Plane(stored) = self.fetch(id)? else { return Ok(None) };
+    /// "… (copy)". Returns the copy's id.
+    pub fn duplicate(&mut self, id: PlaneId) -> Result<PlaneId, FetchError> {
+        let stored = self.stored(id)?;
         let plane = PlaneFile { name: self.copy_name(&stored.name), program: stored.program };
-        self.add(plane).map(Some)
+        Ok(self.add(plane)?)
     }
 
     pub fn delete(&mut self, id: PlaneId) -> Result<(), StoreError> {
@@ -176,10 +190,16 @@ impl Library {
         Ok(self.add(plane)?)
     }
 
-    /// The plane `id` as a file to hand to the player.
-    pub fn file_of(&self, id: PlaneId) -> Option<Outgoing> {
-        let saved = self.get(id)?;
-        Some(Outgoing { file_name: format::file_name(&saved.plane.name), text: saved.plane.to_text() })
+    /// The plane `id` as the store holds it, as a file to hand to the player.
+    pub fn file_of(&mut self, id: PlaneId) -> Result<Outgoing, FetchError> {
+        let stored = self.stored(id)?;
+        Ok(Outgoing { file_name: format::file_name(&stored.name), text: stored.to_text() })
+    }
+
+    /// Reads the plane `id` from the store anew, for a shelf that could not
+    /// be read whole: the shelf then has it as stored, or not at all.
+    pub fn refresh(&mut self, id: PlaneId) -> Result<(), StoreError> {
+        self.fetch(id).map(|_| ())
     }
 
     /// The name for a copy of a plane named `name` that no plane on the
@@ -242,6 +262,16 @@ impl Library {
     /// The program stored under `id`, if the shelf has it.
     pub fn program(&self, id: PlaneId) -> Option<&FoldProgram> {
         self.get(id).map(|saved| &saved.plane.program)
+    }
+
+    /// The plane `id` as the store holds it now, or why there is none to
+    /// work from.
+    fn stored(&mut self, id: PlaneId) -> Result<PlaneFile, FetchError> {
+        match self.fetch(id)? {
+            Stored::Plane(plane) => Ok(*plane),
+            Stored::Gone => Err(FetchError::Gone),
+            Stored::Unreadable(why) => Err(FetchError::Unreadable(why)),
+        }
     }
 
     /// What the store holds under `id` now. The shelf takes it in: the

@@ -7,13 +7,14 @@ use egui::{Event, Key, Modifiers};
 use paper_fold::Preset;
 
 use super::*;
+use crate::gallery::Choice;
 use crate::headless::Headless;
 use crate::plane::Origin;
 use crate::state::KeepWork;
 use crate::storage::store::{Ids, SharedStore};
 use crate::storage::text::Place;
 use crate::storage::{
-    Key as StoreKey, Library, MemoryFiles, MemoryStore, Picked, PlaneFile, PlaneId, PlaneName, Store,
+    Key as StoreKey, Library, MemoryFiles, MemoryStore, Picked, PlaneFile, PlaneId, PlaneName, Store, StoreError,
 };
 
 const DESKTOP: [f32; 2] = [1280.0, 800.0];
@@ -245,7 +246,7 @@ fn a_store_that_refuses_at_the_start_says_so() {
     let app = with_storage(App::start(), MemoryStore::forbidden(), MemoryFiles::default(), true, DESKTOP);
     assert_eq!(
         notice(&app),
-        "Paperplane could not save: it may not write to its folder /data/paperplane. Check the folder's permissions."
+        "Paperplane may not read My planes in its folder /data/paperplane. Check the folder's permissions."
     );
 }
 
@@ -388,7 +389,7 @@ fn another_window_renames_and_duplicates_the_plane_as_it_is_stored() {
     let saved = a.core().app().plane.program().clone();
 
     b.core_mut().app_mut().rename(id, name("Glider")).unwrap();
-    let (copy, _) = b.core_mut().app_mut().duplicate(id).unwrap().expect("b's shelf has the plane");
+    let (copy, _) = b.core_mut().app_mut().duplicate(id).unwrap();
     a.core_mut().app_mut().reload_shelf().unwrap();
     let library = a.core().app().library();
     assert_eq!(library.program(id), Some(&saved), "the program a saved stays");
@@ -457,4 +458,162 @@ fn save_never_overwrites_a_plane_this_program_cannot_read() {
     assert!(notice(&app).contains("Save as a copy"), "{}", notice(&app));
     menu(&mut app, "menu-save-copy");
     assert!(notice(&app).starts_with("Added"), "{}", notice(&app));
+}
+
+// The second review of saving (findings by number).
+
+/// Finding 1: a failure that is no save names what failed and says what to
+/// do; it never says that Paperplane could not save.
+#[test]
+fn a_failure_that_is_no_save_names_what_failed() {
+    let mut app = desktop(App::start());
+    let locked = Err(crate::storage::OpenError::Store(StoreError::Forbidden));
+    app.core_mut().open_file(Picked { file_name: "locked.paperplane".to_owned(), text: locked });
+    let read = notice(&app).to_owned();
+    assert_eq!(
+        read,
+        "Paperplane may not read “locked.paperplane”. Check the file's permissions, or choose another file."
+    );
+
+    let refusing = MemoryFiles::refusing(StoreError::Failed("EIO".to_owned()));
+    let mut app = with_storage(App::start(), MemoryStore::default(), refusing, false, DESKTOP);
+    app.click("gallery-open-file").unwrap();
+    let listed = notice(&app).to_owned();
+    assert_eq!(
+        listed,
+        "Paperplane could not list the plane files in the memory. Try again, or drop a plane file onto the window."
+    );
+    app.core_mut().show_folder();
+    let shown = notice(&app).to_owned();
+    assert_eq!(
+        shown,
+        "Paperplane could not open the folder the memory in a file manager. Open the folder yourself; your file is there."
+    );
+
+    let mut start = with_storage(App::start(), Unlisted(MemoryStore::default()), MemoryFiles::default(), true, DESKTOP);
+    let shelf = notice(&start).to_owned();
+    assert_eq!(shelf, "Paperplane could not read My planes. Restart Paperplane to try again.");
+    // The gallery reads the shelf again each time it opens.
+    start.click("saving-notice-dismiss").unwrap();
+    start.click("plane-classic_dart").unwrap();
+    start.click("gallery-fold").unwrap();
+    menu(&mut start, "menu-gallery");
+    assert_eq!(notice(&start), shelf);
+    for text in [read, listed, shown, shelf] {
+        assert!(!text.contains("could not save"), "{text}");
+    }
+}
+
+/// A store that cannot list its planes, while each text reads and writes.
+#[derive(Debug)]
+struct Unlisted(MemoryStore);
+
+impl Store for Unlisted {
+    fn read(&self, key: StoreKey) -> Result<Option<String>, StoreError> {
+        self.0.read(key)
+    }
+
+    fn write(&mut self, key: StoreKey, text: &str) -> Result<(), StoreError> {
+        self.0.write(key, text)
+    }
+
+    fn remove(&mut self, key: StoreKey) -> Result<(), StoreError> {
+        self.0.remove(key)
+    }
+
+    fn planes(&self) -> Result<Vec<PlaneId>, StoreError> {
+        Err(StoreError::Failed("EIO".to_owned()))
+    }
+}
+
+/// A second window on `shared`, which reads the shelf as it starts.
+fn second_window(shared: &SharedStore) -> Headless {
+    with_storage(App::start(), shared.clone(), MemoryFiles::default(), false, DESKTOP)
+}
+
+/// Finding 3: Rename, Duplicate and "Save to a file" of a plane that
+/// another window deleted, or that a newer Paperplane saved meanwhile,
+/// change nothing, and the player reads why.
+#[test]
+fn a_plane_another_window_deleted_or_rewrote_is_left_alone_and_the_player_reads_why() {
+    let mut shared = SharedStore::default();
+    let mut a = with_storage(own_plane(), shared.clone(), MemoryFiles::default(), false, DESKTOP);
+    menu(&mut a, "menu-save");
+    let id = a.core().app().saved_as().unwrap();
+    let choices = || [Choice::Rename { id, name: name("Glider") }, Choice::Duplicate(id), Choice::SaveToFile(id)];
+
+    for choice in choices() {
+        let mut b = second_window(&shared);
+        shared.remove(StoreKey::Plane(id)).unwrap();
+        b.core_mut().gallery_choice(choice);
+        assert_eq!(notice(&b), "“My plane” is no longer in My planes; another window deleted it.");
+        assert_eq!(b.core().app().library().store().planes().unwrap(), [], "nothing was written");
+        a.core_mut().app_mut().save().expect("a puts the plane back");
+    }
+
+    let newer = stored(&a, StoreKey::Plane(id)).unwrap().replace("format: 1", "format: 9");
+    let told = [
+        "A newer Paperplane has saved “My plane” meanwhile, so this one cannot rename it. Rename it in the newer Paperplane.",
+        "A newer Paperplane has saved “My plane” meanwhile, so this one cannot copy it. Duplicate it in the newer Paperplane.",
+        "A newer Paperplane has saved “My plane” meanwhile, so this one cannot write it to a file. \
+         Save it to a file in the newer Paperplane.",
+    ];
+    for (choice, told) in choices().into_iter().zip(told) {
+        let mut b = second_window(&shared);
+        shared.write(StoreKey::Plane(id), &newer).unwrap();
+        b.core_mut().gallery_choice(choice);
+        assert_eq!(notice(&b), told);
+        assert_eq!(stored(&b, StoreKey::Plane(id)), Some(newer.clone()), "the newer plane stays");
+        assert_eq!(b.core().app().library().store().planes().unwrap(), [id], "and no copy was made");
+        shared.remove(StoreKey::Plane(id)).unwrap();
+        a.core_mut().app_mut().save().expect("a puts the plane back");
+    }
+}
+
+/// Finding 4: a damaged record of the plane in work says that it is
+/// damaged and where it was set aside, and promises nothing.
+#[test]
+fn a_damaged_record_says_where_it_was_set_aside_and_promises_nothing() {
+    let mut app = with_storage(own_plane(), MemoryStore::default(), MemoryFiles::default(), true, DESKTOP);
+    app.advance(0.1);
+    let record = stored(&app, StoreKey::Work).expect("the plane in work was written");
+    for damaged in [&record[..record.len() / 2], ""] {
+        let mut store = MemoryStore::default();
+        store.write(StoreKey::Work, damaged).unwrap();
+        let again = with_storage(App::start(), store, MemoryFiles::default(), true, DESKTOP);
+        assert_eq!(
+            notice(&again),
+            "The plane you were working on could not be opened: its record is damaged. Paperplane set the record \
+             aside as set-aside.ron in the folder /data/paperplane; choose a plane to go on."
+        );
+        assert_eq!(stored(&again, StoreKey::SetAside).as_deref(), Some(damaged));
+    }
+}
+
+/// Finding 7: a saved plane in work comes back unchanged when the shelf
+/// cannot be listed at the start, and "Save to a file" of a saved plane
+/// writes the plane as stored, not as the shelf last read it.
+#[test]
+fn what_matters_is_read_from_the_store_not_from_the_shelf_shown() {
+    let mut app = with_storage(own_plane(), MemoryStore::default(), MemoryFiles::default(), true, DESKTOP);
+    menu(&mut app, "menu-save");
+    app.core_mut().keep_now();
+    let again = with_storage(
+        App::start(),
+        Unlisted(copied(app.core().app().library().store())),
+        MemoryFiles::default(),
+        true,
+        DESKTOP,
+    );
+    assert_eq!(again.core().app().plane_name(), "My plane", "not changed");
+
+    let shared = SharedStore::default();
+    let mut a = with_storage(own_plane(), shared.clone(), MemoryFiles::default(), false, DESKTOP);
+    menu(&mut a, "menu-save");
+    let id = a.core().app().saved_as().unwrap();
+    let mut b = second_window(&shared);
+    change(&mut a);
+    menu(&mut a, "menu-save");
+    let file = b.core_mut().app_mut().file_of_saved(id).expect("the plane is stored");
+    assert_eq!(PlaneFile::read(&file.text, "").unwrap().program, *a.core().app().plane.program());
 }

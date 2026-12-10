@@ -188,6 +188,44 @@ fn a_long_name_of_wide_characters_is_written_to_a_file() {
     shared.give(&outgoing).expect("a second file of that name too");
 }
 
+/// Review 2, finding 5: only a regular file is read. A folder, a named pipe
+/// with no writer and an endless device are refused at once as no plane,
+/// and the window, which reads a dropped file itself, never waits.
+#[cfg(unix)]
+#[test]
+fn only_a_regular_file_is_read() {
+    let folder = fresh_folder("odd-files");
+    let pipe = folder.join("pipe.paperplane");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.is_ok_and(|status| status.success()), "mkfifo makes a named pipe");
+    let refusals: Vec<PathBuf> = vec![folder.clone(), pipe.clone(), PathBuf::from("/dev/zero")];
+    let (sent, answers) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for path in refusals {
+            sent.send((path.clone(), read_file(&path))).expect("the test waits for the answers");
+        }
+    });
+    for _ in 0..3 {
+        let (path, answer) = answers
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("reading an odd file answers at once and does not hang");
+        assert_eq!(answer, Err(OpenError::Read(ReadError::NotAPlane)), "{}", path.display());
+    }
+}
+
+/// Review 2, finding 4: a record of the plane in work that is no UTF-8 is
+/// set aside as the bytes it was, not as their lossy reading.
+#[test]
+fn a_record_that_is_no_text_is_set_aside_byte_for_byte() {
+    let root = fresh_folder("set-aside-bytes");
+    let record = b"// The plane Paperplane had open.\n(format: 1, \xff\xfe broken".to_vec();
+    fs::write(root.join("work.ron"), &record).unwrap();
+    let mut library = Library::new(Box::new(FolderStore::at(root.clone())), 4);
+    assert!(matches!(library.read_work(), Ok(paper_app::storage::Restored::SetAside(_))));
+    assert_eq!(fs::read(root.join("set-aside.ron")).unwrap(), record, "the bytes as they were");
+    assert!(!root.join("work.ron").exists(), "and the place of the record is free");
+}
+
 /// Finding 8: one plane of the store that cannot be read leaves the rest
 /// of the shelf.
 #[test]

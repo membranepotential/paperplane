@@ -4,7 +4,7 @@
 //! can open it.
 
 use super::format::{EXTENSION, PlaneName, ReadError};
-use super::store::StoreError;
+use super::store::{SET_ASIDE_FILE, StoreError};
 
 /// The name a blank sheet is first saved under; a second gets " 2".
 pub const MY_PLANE: &str = "My plane";
@@ -55,7 +55,90 @@ pub fn refusal(file: &str, why: &ReadError) -> String {
     }
 }
 
-/// Why a plane could not be saved or kept.
+/// What the program tried when the store or the system refused. Each kind
+/// has sentences of its own ([`failed`]), so that a failure to read, to
+/// list or to show never says that a save failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Tried {
+    /// Read the plane file of this name that the player dropped, picked or
+    /// chose in "Open a file".
+    ReadFile(String),
+    /// List the plane files for "Open a file", or open the browser's picker.
+    ListFiles,
+    /// Show the folder of plane files: "Show the folder".
+    ShowFolder,
+    /// Read the shelf "My planes" from the store.
+    ReadShelf,
+    /// Write a saved plane: "Save", "Save as a copy", "Rename",
+    /// "Duplicate", "Delete", or a plane file put onto the shelf.
+    WritePlane,
+    /// Write a plane file to hand on: "Save to a file".
+    WriteFile,
+    /// Write the plane in work, which the program does by itself (D52).
+    KeepWork,
+}
+
+/// A refusal of the store or the system: what was tried, and why it failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    pub tried: Tried,
+    pub why: StoreError,
+}
+
+/// When there is no store at all: nothing can be kept, whatever was tried.
+const NO_PLACE: &str = "Paperplane cannot keep planes here: there is no place to store them.";
+
+/// What the player reads about `failure`. `place` is the folder the failure
+/// concerns: the store's for the shelf and the plane in work, the folder of
+/// plane files for listing, showing and writing files.
+pub fn failed(failure: &Failure, place: &Place) -> String {
+    let why = &failure.why;
+    match (&failure.tried, place) {
+        (Tried::WritePlane | Tried::WriteFile, _) => store_failed(why, place),
+        (Tried::KeepWork, _) => keep_failed(why, place),
+        (Tried::ReadFile(file), _) => match why {
+            StoreError::Forbidden => {
+                format!("Paperplane may not read “{file}”. Check the file's permissions, or choose another file.")
+            }
+            _ => format!("Paperplane could not read “{file}”. Try again, or choose another file."),
+        },
+        (Tried::ListFiles, Place::Browser) => {
+            "Paperplane could not open the browser's file picker. Reload the page, then try again.".to_owned()
+        }
+        (Tried::ListFiles, Place::Folder(folder)) => match why {
+            StoreError::Forbidden => format!(
+                "Paperplane may not read the folder {folder}. Check the folder's permissions, or drop a plane file \
+                 onto the window."
+            ),
+            _ => format!(
+                "Paperplane could not list the plane files in {folder}. Try again, or drop a plane file onto the window."
+            ),
+        },
+        // "Show the folder" is offered only natively, after a file was
+        // written into the folder.
+        (Tried::ShowFolder, Place::Folder(folder)) => format!(
+            "Paperplane could not open the folder {folder} in a file manager. Open the folder yourself; your file is there."
+        ),
+        (Tried::ShowFolder, Place::Browser) => {
+            "This browser shows no folder. Your file is with your downloads.".to_owned()
+        }
+        (Tried::ReadShelf, _) => match (why, place) {
+            (StoreError::Unavailable, _) => NO_PLACE.to_owned(),
+            (StoreError::Forbidden, Place::Browser) => "Paperplane may not read My planes: this browser does not let \
+                                                        the page store anything, as in a private window. Open \
+                                                        Paperplane in a normal window to keep your planes."
+                .to_owned(),
+            (StoreError::Forbidden, Place::Folder(folder)) => {
+                format!("Paperplane may not read My planes in its folder {folder}. Check the folder's permissions.")
+            }
+            (StoreError::Full | StoreError::Failed(_), _) => {
+                "Paperplane could not read My planes. Restart Paperplane to try again.".to_owned()
+            }
+        },
+    }
+}
+
+/// Why a plane could not be saved: a write the player asked for.
 pub fn store_failed(error: &StoreError, place: &Place) -> String {
     match (error, place) {
         (StoreError::Full, Place::Browser) => {
@@ -75,26 +158,93 @@ pub fn store_failed(error: &StoreError, place: &Place) -> String {
                 "Paperplane could not save: it may not write to its folder {folder}. Check the folder's permissions."
             )
         }
-        (StoreError::Unavailable, _) => {
-            "Paperplane cannot keep planes here: there is no place to store them.".to_owned()
-        }
+        (StoreError::Unavailable, _) => NO_PLACE.to_owned(),
         (StoreError::Failed(_), _) => {
             "Paperplane could not save. Try again; if it keeps failing, restart Paperplane.".to_owned()
         }
     }
 }
 
-/// Why the plane in work did not open at the start.
-pub fn restore_failed(why: &ReadError) -> String {
-    let reason = match why {
+/// Why the plane in work could not be kept. The program tries again by
+/// itself every 2 seconds (D52), so the player is not asked to.
+fn keep_failed(error: &StoreError, place: &Place) -> String {
+    match (error, place) {
+        (StoreError::Full, Place::Browser) => "Paperplane cannot keep the plane you are working on: the browser's \
+                                               storage for this page is full. Delete planes you no longer need \
+                                               from My planes; Paperplane keeps trying."
+            .to_owned(),
+        (StoreError::Full, Place::Folder(_)) => "Paperplane cannot keep the plane you are working on: the disk is \
+                                                 full. Free some space; Paperplane keeps trying."
+            .to_owned(),
+        (StoreError::Forbidden, Place::Browser) => "Paperplane cannot keep the plane you are working on: this \
+                                                    browser does not let the page store anything, as in a private \
+                                                    window. Open Paperplane in a normal window to keep your planes."
+            .to_owned(),
+        (StoreError::Forbidden, Place::Folder(folder)) => format!(
+            "Paperplane cannot keep the plane you are working on: it may not write to its folder {folder}. Check the \
+             folder's permissions; Paperplane keeps trying."
+        ),
+        (StoreError::Unavailable, _) => NO_PLACE.to_owned(),
+        (StoreError::Failed(_), _) => "Paperplane could not keep the plane you are working on and keeps trying. \
+                                       Choose Save to a file to keep it meanwhile."
+            .to_owned(),
+    }
+}
+
+/// What the player chose to do with a saved plane that the store no longer
+/// holds as the shelf showed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    Rename,
+    Duplicate,
+    SaveToFile,
+}
+
+/// The saved plane `name` that the player chose is no longer stored.
+pub fn gone(name: &PlaneName) -> String {
+    format!("“{name}” is no longer in My planes; another window deleted it.")
+}
+
+/// Why `change` of the saved plane `name` did nothing: the store holds a
+/// plane under its id that this program cannot read, and leaves it alone.
+pub fn unreadable(name: &PlaneName, why: &ReadError, change: Change) -> String {
+    let (cannot, instead) = match change {
+        Change::Rename => ("rename it", "Rename it"),
+        Change::Duplicate => ("copy it", "Duplicate it"),
+        Change::SaveToFile => ("write it to a file", "Save it to a file"),
+    };
+    match why {
+        ReadError::Newer { .. } | ReadError::UnknownKind { .. } => format!(
+            "A newer Paperplane has saved “{name}” meanwhile, so this one cannot {cannot}. {instead} in the newer Paperplane."
+        ),
+        ReadError::TooLarge | ReadError::NotAPlane | ReadError::Damaged(_) => {
+            format!(
+                "The stored plane “{name}” can no longer be read, so Paperplane cannot {cannot}; it leaves it as it is."
+            )
+        }
+    }
+}
+
+/// Why the plane in work did not open at the start, and where its record
+/// went. Only a record of a newer program is promised to a newer program;
+/// a damaged one is only said to be set aside, and where. `place` is the
+/// store's.
+pub fn restore_failed(why: &ReadError, place: &Place) -> String {
+    const NOT_OPENED: &str = "The plane you were working on could not be opened";
+    const KEPT_FOR_NEWER: &str = "It is kept aside, so a newer Paperplane can still open it.";
+    let damaged = match why {
+        ReadError::Newer { .. } => return format!("{NOT_OPENED}: a newer Paperplane saved it. {KEPT_FOR_NEWER}"),
+        ReadError::UnknownKind { kind } => {
+            return format!("{NOT_OPENED}: it uses a fold this Paperplane does not know (“{kind}”). {KEPT_FOR_NEWER}");
+        }
         ReadError::TooLarge | ReadError::NotAPlane => "its record is damaged".to_owned(),
-        ReadError::Newer { .. } => "a newer Paperplane saved it".to_owned(),
-        ReadError::UnknownKind { kind } => format!("it uses a fold this Paperplane does not know (“{kind}”)"),
         ReadError::Damaged(error) => format!("its record is damaged: {error}"),
     };
-    format!(
-        "The plane you were working on could not be opened: {reason}. It is kept aside, so a newer Paperplane can still open it."
-    )
+    let set_aside = match place {
+        Place::Folder(folder) => format!("Paperplane set the record aside as {SET_ASIDE_FILE} in the folder {folder}"),
+        Place::Browser => "Paperplane set the record aside in this page's storage".to_owned(),
+    };
+    format!("{NOT_OPENED}: {damaged}. {set_aside}; choose a plane to go on.")
 }
 
 /// When the record of the plane in work could not be read at the start:
@@ -164,14 +314,41 @@ mod tests {
         }
         let errors =
             [StoreError::Full, StoreError::Forbidden, StoreError::Unavailable, StoreError::Failed("EIO".into())];
-        for error in &errors {
-            for place in [Place::Browser, Place::Folder("~/.local/share/paperplane".to_owned())] {
-                let text = store_failed(error, &place);
-                assert!(text.ends_with('.') && !text.contains("EIO"), "{text}");
-                if place == Place::Browser {
-                    assert!(!text.contains('/'), "no path in the browser: {text}");
+        let tried = [
+            Tried::ReadFile("glider.paperplane".to_owned()),
+            Tried::ListFiles,
+            Tried::ShowFolder,
+            Tried::ReadShelf,
+            Tried::WritePlane,
+            Tried::WriteFile,
+            Tried::KeepWork,
+        ];
+        for tried in &tried {
+            for error in &errors {
+                for place in [Place::Browser, Place::Folder("~/.local/share/paperplane".to_owned())] {
+                    let text = failed(&Failure { tried: tried.clone(), why: error.clone() }, &place);
+                    assert!(text.ends_with('.') && !text.contains("EIO"), "{text}");
+                    if place == Place::Browser {
+                        assert!(!text.contains('/'), "no path in the browser: {text}");
+                    }
+                    let write = matches!(tried, Tried::WritePlane | Tried::WriteFile);
+                    assert!(!text.contains("could not save") || write, "only a write says so: {text}");
                 }
             }
+        }
+    }
+
+    /// Review 2, finding 4: only a record of a newer program is promised to
+    /// a newer program; a damaged one says where it was set aside.
+    #[test]
+    fn a_damaged_record_is_promised_to_nobody() {
+        let folder = Place::Folder("/data/paperplane".to_owned());
+        for why in [ReadError::Newer { format: 2 }, ReadError::UnknownKind { kind: "Squash".to_owned() }] {
+            assert!(restore_failed(&why, &folder).ends_with("so a newer Paperplane can still open it."));
+        }
+        for place in [Place::Browser, folder] {
+            let text = restore_failed(&ReadError::NotAPlane, &place);
+            assert!(text.contains("its record is damaged") && !text.contains("newer"), "{text}");
         }
     }
 }
