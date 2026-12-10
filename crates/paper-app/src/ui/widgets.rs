@@ -26,6 +26,7 @@ use egui::{
 use crate::pictures::PictureState;
 use crate::screen::{GhostTone, MarkKind};
 use crate::state::Step;
+use crate::ui::number::typed_number;
 use crate::ui::pen::Pen;
 use crate::ui::registry::{self, TestId};
 use crate::ui::text;
@@ -475,15 +476,6 @@ impl MarkNames {
     }
 }
 
-/// The number typed into a number field, read as egui reads it (spaces
-/// left out, "−" as a minus), or `None` for text that is no finite number:
-/// "nan", "inf" or "1e400" leave the value as it was, where egui would take
-/// them and clamp them to an end of the range.
-fn finite_number(text: &str) -> Option<f64> {
-    let text: String = text.chars().filter(|c| !c.is_whitespace()).map(|c| if c == '−' { '-' } else { c }).collect();
-    text.parse().ok().filter(|number: &f64| number.is_finite())
-}
-
 /// A slider with a field for the exact number: the label, the field with
 /// the value and its unit, and the slider below. The player drags the
 /// slider, or clicks the field and types. `scale` adds a band and named
@@ -514,7 +506,7 @@ pub fn number_slider(
                     .speed(span / 200.0)
                     .fixed_decimals(unit.decimals())
                     .suffix(unit.suffix())
-                    .custom_parser(finite_number);
+                    .custom_parser(typed_number);
                 ui.add(field)
             })
             .inner

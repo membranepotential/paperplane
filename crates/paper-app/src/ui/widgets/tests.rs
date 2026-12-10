@@ -304,6 +304,7 @@ fn a_number_field_takes_a_typed_number_and_keeps_its_value_for_anything_else() {
         value.get()
     };
     assert_eq!(typed("7.5"), 7.5, "a number is taken");
+    assert_eq!(typed("7,5 m/s"), 7.5, "with a decimal comma and the unit, as the owner writes");
     assert_eq!(typed("100"), 15.0, "beyond the range: its end");
     for not_a_number in ["nan", "NaN", "-nan", "inf", "-inf", "infinity", "1e400", "abc", ""] {
         assert_eq!(typed(not_a_number), 6.0, "{not_a_number:?} leaves the value as it was");
