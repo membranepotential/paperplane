@@ -1,12 +1,21 @@
 //! Export of the crease pattern as a FOLD file, version 1.2
 //! (<https://edemaine.github.io/fold/doc/spec.html>), so a plane can be opened
-//! in Origami Simulator.
+//! in Origami Simulator: [`Packet::to_fold_json`].
 
 use serde_json::json;
 
+use crate::Packet;
 use crate::crease_pattern::{Assignment, CreasePattern};
 
-pub(crate) fn to_json(pattern: &CreasePattern) -> String {
+impl Packet {
+    /// The crease pattern as a FOLD file (JSON), for Origami Simulator and
+    /// other tools.
+    pub fn to_fold_json(&self) -> String {
+        to_json(&CreasePattern::of(self))
+    }
+}
+
+fn to_json(pattern: &CreasePattern) -> String {
     let (letters, angles): (Vec<&str>, Vec<f64>) = pattern
         .edges
         .iter()
