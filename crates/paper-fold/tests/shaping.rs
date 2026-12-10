@@ -305,10 +305,73 @@ fn a_fold_opened_almost_flat_lies_where_it_lies_opened_flat() {
     let flat = shape(&packet, &hinges(vec![open(2, 0.0), open(1, 0.0)])).unwrap();
     let almost = shape(&packet, &hinges(vec![open(2, 0.25), open(1, 0.0)])).unwrap();
     // A turn of 0.25° moves a point 0.2 m from the crease by less than 1 mm.
-    let corners = |plane: &PlaneGeometry| plane.panels().iter().flat_map(|p| p.outline().to_vec()).collect::<Vec<_>>();
     for (a, b) in corners(&flat).into_iter().zip(corners(&almost)) {
         assert!(a.distance(b) < 1e-3, "{a} and {b}");
     }
+}
+
+fn corners(plane: &PlaneGeometry) -> Vec<DVec3> {
+    plane.panels().iter().flat_map(|panel| panel.outline().to_vec()).collect()
+}
+
+/// Review R8: the fold screen takes a hinge out of the program when its
+/// slider reaches 180°. With step 2 opened flat, step 1 at 179° and step 1
+/// shut must give the same plane up to the turn of 1°: a point 0.2 m from
+/// the crease moves 3.5 mm. The anchor changed with the list of hinges, and
+/// the plane moved by 0.21 m.
+#[test]
+fn a_hinge_taken_out_at_180_degrees_leaves_the_plane_in_place() {
+    let text = include_str!("fuzz_findings/every_facet_turned_by_an_opened_fold_seed31.ron");
+    let program = paper_fold::parse_program(text).unwrap();
+    let packet = fold(&program).unwrap();
+    let almost = shape(&packet, &hinges(vec![open(1, 179.0), open(2, 0.0)])).unwrap();
+    let shut = shape(&packet, &hinges(vec![open(2, 0.0)])).unwrap();
+    for (a, b) in corners(&almost).into_iter().zip(corners(&shut)) {
+        assert!(a.distance(b) < 5e-3, "{a} and {b}");
+    }
+}
+
+/// Everything a slider can do to a hinge: each fold of a program whose
+/// opened folds turn every facet sweeps from 0° to 180° in steps of 1°,
+/// each other fold shut, at a right angle or flat, and is then taken out of
+/// the list. Between two neighbouring angles no corner moves further than
+/// the turn of 1° carries a point of the sheet, plus the height of the
+/// stack; taking a hinge at 180° out of the list changes nothing at all.
+#[test]
+fn no_slider_makes_the_plane_jump() {
+    let text = include_str!("fuzz_findings/every_facet_turned_by_an_opened_fold_seed31.ron");
+    let program = paper_fold::parse_program(text).unwrap();
+    let packet = fold(&program).unwrap();
+    let size = program.paper.size;
+    let reach = size.width.hypot(size.height);
+    let stack = packet.facets().len() as f64 * program.paper.thickness.metres();
+    let folds = [0, 1, 2];
+    // Shut (not listed), at a right angle, flat.
+    let settings = [None, Some(90.0), Some(0.0)];
+    let mut compared = 0;
+    for &swept in &folds {
+        let others: Vec<usize> = folds.iter().copied().filter(|&step| step != swept).collect();
+        for (first, second) in settings.iter().flat_map(|&a| settings.iter().map(move |&b| (a, b))) {
+            let with = |degrees: Option<f64>| {
+                let list = [(others[0], first), (others[1], second), (swept, degrees)];
+                let list = list.iter().filter_map(|&(step, angle)| angle.map(|angle| open(step, angle))).collect();
+                shape(&packet, &hinges(list)).ok()
+            };
+            let others = (first, second);
+            let planes: Vec<Option<PlaneGeometry>> =
+                (0..=180).map(|degrees| with(Some(f64::from(degrees)))).chain([with(None)]).collect();
+            let turn = 1f64.to_radians();
+            for pair in planes.windows(2) {
+                let (Some(a), Some(b)) = (&pair[0], &pair[1]) else { continue };
+                compared += 1;
+                for (a, b) in corners(a).into_iter().zip(corners(b)) {
+                    assert!(a.distance(b) <= reach * turn + stack, "fold {swept}, others {others:?}: {a} and {b}");
+                }
+            }
+            assert_eq!(planes[180], planes[181], "fold {swept}, others {others:?}: listed at 180° or left out");
+        }
+    }
+    assert!(compared > 500, "only {compared} neighbouring shapes compared");
 }
 
 #[test]
