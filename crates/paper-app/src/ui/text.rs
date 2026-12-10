@@ -22,6 +22,10 @@ pub const DISMISS: &str = "Dismiss";
 /// Shown while the Throw step opens: the program works out how the plane flies.
 pub const ONE_MOMENT: &str = "One moment: getting the plane ready to fly.";
 pub const CREDITS: &str = "Credits";
+/// Asked when the gallery would replace a plane the player has changed.
+pub const REPLACE_PLANE: &str = "Replace the plane you changed? Its folds will be lost.";
+pub const REPLACE: &str = "Replace";
+pub const KEEP_MINE: &str = "Keep mine";
 
 /// The program's name and version, such as "Paperplane 0.1.0".
 pub fn name_and_version() -> String {

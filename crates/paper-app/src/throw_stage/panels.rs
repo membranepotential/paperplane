@@ -423,7 +423,7 @@ fn button_in_row(ui: &mut Ui, id: &'static str, label: &str) -> bool {
 }
 
 /// The sentence of the card for a flight: what happened, from the report.
-fn told(flown: &Flown) -> String {
+pub(super) fn told(flown: &Flown) -> String {
     let report = flown.report();
     match flown.ending() {
         None => text::cut_off(flown.duration()),

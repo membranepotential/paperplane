@@ -257,7 +257,7 @@ impl ApplicationHandler<Connected> for Shell {
                 let mut renderer = Renderer::new(&gpu, surface.format());
                 renderer.set_quality(&gpu, graphics.quality());
                 self.core.set_graphics(graphics);
-                let egui = egui_winit::State::new(
+                let mut egui = egui_winit::State::new(
                     self.core.egui_ctx().clone(),
                     egui::ViewportId::ROOT,
                     window,
@@ -265,6 +265,16 @@ impl ApplicationHandler<Connected> for Shell {
                     window.theme(),
                     None,
                 );
+                // Egui-winit starts without the focus and waits for winit
+                // to say otherwise. Winit said so while the GPU was still
+                // connecting, when there was nobody to hear it: the browser
+                // focuses the canvas as it creates it. Without this the
+                // program took itself for unfocused until the player left
+                // the page and came back, and a throw by aim and hold was
+                // called off one frame after the press.
+                if window.has_focus() {
+                    let _ = egui.on_window_event(window, &WindowEvent::Focused(true));
+                }
                 self.running = Some(Running { gpu, surface, renderer, egui, pictures: PictureTextures::default() });
                 self.frames.ask(Cause::Connected);
                 window.request_redraw();

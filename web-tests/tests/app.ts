@@ -7,6 +7,14 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { APP_PORT, HAS_WEB_BUILD, type Profile } from "../playwright.config";
 
 export type Rect = { x: number; y: number; width: number; height: number; enabled: boolean };
+/** What the throw screen is doing (`ThrowStage::told`). */
+export type ThrowState = {
+  phase: "aiming" | "charging" | "flying" | "landed" | "replay" | "series" | "series-done";
+  /** The flight the result card or the replay is about: what the card says of it, and the speed really thrown. */
+  flight: { distance: number; seconds: number; sentence: string; speed: number } | null;
+  /** How many throws of "Throw it 20 times" have landed. */
+  series: number | null;
+};
 export type AppState = {
   ready: boolean;
   backend: "webgpu" | "webgl2" | "other" | null;
@@ -31,6 +39,8 @@ export type AppState = {
    */
   frameCauses: string[];
   camera: { eye: [number, number, number]; target: [number, number, number] } | null;
+  /** `null` outside the Throw step and for a plane that cannot fly. */
+  throw: ThrowState | null;
   controls: Record<string, Rect>;
   /** The dots of the 3D view, in CSS pixels: the points a fold can start from or snap to. */
   marks: { x: number; y: number; kind: "landmark" | "snap-target" }[];

@@ -281,6 +281,53 @@ impl ThrowStage {
     pub fn plane(&self) -> &FlightReady {
         &self.plane
     }
+
+    /// What the stage is doing, for a test that drives the program from
+    /// outside (the browser's test interface publishes it). `None` for a
+    /// plane that cannot fly at all.
+    pub fn told(&self) -> Option<Told> {
+        let session = self.session.as_ref().ok()?;
+        let of = |flown: &Flown| ToldFlight {
+            distance: flown.report().numbers.distance,
+            seconds: flown.duration(),
+            sentence: panels::told(flown),
+            speed: flown.thrown.speed,
+        };
+        let (phase, flight, series) = match &session.phase {
+            Phase::Aiming(Aiming { hand: Hand::Charging(_), .. }) => ("charging", None, None),
+            Phase::Aiming(_) => ("aiming", None, None),
+            Phase::Flying(_) => ("flying", None, None),
+            Phase::Landed(landed) => ("landed", Some(of(&landed.flown)), None),
+            Phase::Replay(replay) => ("replay", Some(of(&replay.landed.flown)), None),
+            Phase::Series(series) => ("series", None, Some(series.done.len())),
+            Phase::SeriesDone(done) => ("series-done", None, Some(done.throws.len())),
+        };
+        Some(Told { phase, flight, series })
+    }
+}
+
+/// See [`ThrowStage::told`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Told {
+    /// `aiming`, `charging`, `flying`, `landed`, `replay`, `series` or
+    /// `series-done`.
+    pub phase: &'static str,
+    /// The flight that the result card or the replay is about.
+    pub flight: Option<ToldFlight>,
+    /// How many throws of "Throw it 20 times" have landed.
+    pub series: Option<usize>,
+}
+
+/// A landed flight as the result card tells it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToldFlight {
+    /// Metres from the throw line, as the card writes it.
+    pub distance: f64,
+    pub seconds: f64,
+    /// The card's sentence of what happened.
+    pub sentence: String,
+    /// The speed that was really thrown, in m/s.
+    pub speed: f64,
 }
 
 /// One visit to the Throw step with a plane that can fly.

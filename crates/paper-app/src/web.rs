@@ -239,12 +239,34 @@ pub fn publish(core: &Core, draw_times: &DrawTimes, frames: &crate::frames::Fram
     set(&target, "frames", (frames.count() as f64).into());
     let causes: js_sys::Array = frames.lines().map(JsValue::from).collect();
     set(&target, "frameCauses", causes.into());
+    set(&target, "throw", throw_told(core));
     set(&target, "controls", controls.into());
     set(&target, "marks", marks.into());
     if !Reflect::get(&target, &"ready".into()).is_ok_and(|ready| ready.is_truthy()) {
         set(&target, "ready", true.into());
         set_status(None);
     }
+}
+
+/// What the throw screen is doing (`ThrowStage::told`): its phase, the
+/// landed flight as the card tells it, and how far a series has come.
+/// `null` on every other screen.
+fn throw_told(core: &Core) -> JsValue {
+    let crate::state::Stage::Throw(stage) = core.app().stage() else { return JsValue::NULL };
+    let Some(told) = stage.told() else { return JsValue::NULL };
+    let entry = Object::new();
+    set(&entry, "phase", told.phase.into());
+    let flight = told.flight.map_or(JsValue::NULL, |flight| {
+        let entry = Object::new();
+        set(&entry, "distance", flight.distance.into());
+        set(&entry, "seconds", flight.seconds.into());
+        set(&entry, "sentence", flight.sentence.as_str().into());
+        set(&entry, "speed", flight.speed.into());
+        entry.into()
+    });
+    set(&entry, "flight", flight);
+    set(&entry, "series", told.series.map_or(JsValue::NULL, |landed| (landed as f64).into()));
+    entry.into()
 }
 
 fn set(object: &JsValue, key: &str, value: JsValue) {

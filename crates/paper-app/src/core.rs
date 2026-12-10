@@ -33,7 +33,7 @@ use crate::ui::pen::Dash;
 use crate::ui::registry::{self, Registry, TestId};
 use crate::ui::text;
 use crate::ui::theme::{self, Metrics};
-use crate::ui::widgets::{self, Icon, Tab};
+use crate::ui::widgets::{self, Answer, Icon, Tab};
 use crate::view::{self, Bounds, Framing, ViewOffset};
 
 /// The camera behind the gallery, and of the first frame of every screen:
@@ -132,6 +132,9 @@ struct Shell {
     /// Seconds since the player last did something and the picture last
     /// moved. See [`getting_ready`].
     rest: f64,
+    /// The plane the player chose in the gallery while the plane in work
+    /// has changes of their own: the shell asks before it replaces that.
+    replacing: Option<OpenPlane>,
     /// The player's changes to the orbit camera since `view_of` opened.
     view: ViewOffset,
     view_of: Option<Step>,
@@ -150,6 +153,7 @@ impl Core {
             software_warning_dismissed: false,
             entering_throw: false,
             rest: 0.0,
+            replacing: None,
             view: ViewOffset::default(),
             view_of: app.step(),
             camera: HALL_CAMERA,
@@ -422,6 +426,19 @@ impl Core {
         let below_top_bar = Rect::from_min_max(layout.top_bar.left_bottom(), layout.screen.max);
         widgets::bar(ui, "gallery", below_top_bar);
         let from_bar = self.top_bar(ui, layout);
+        // The question comes before the gallery reads the keys: Enter and
+        // Escape answer it and reach nothing behind it.
+        if let Some(open) = self.shell.replacing {
+            let answer =
+                widgets::confirm_dialog(ui, "replace-plane", text::REPLACE_PLANE, text::REPLACE, text::KEEP_MINE);
+            if let Some(answer) = answer {
+                self.shell.replacing = None;
+                if answer == Answer::Confirm {
+                    self.open_from_gallery(open);
+                }
+                ui.ctx().request_repaint();
+            }
+        }
         if let ScreenMut::Gallery { state, current } = self.app.screen_mut() {
             let frame = GalleryFrame { area: layout.content, pictures: &self.pictures, dt };
             let withheld = covered.then(|| Withheld::take(ui.ctx()));
@@ -432,14 +449,13 @@ impl Core {
             if output.animating {
                 ui.ctx().request_repaint();
             }
-            if let Some(OpenPlane { origin, to }) = output.open {
-                match to {
-                    Destination::FoldFromStart => self.app.open_plane_at_the_sheet(origin),
-                    Destination::Throw => {
-                        self.app.open_plane(origin);
-                        // Throw opens only for a plane that flies; otherwise Fold stays.
-                        self.open_step(Step::Throw);
-                    }
+            if let Some(open) = output.open {
+                // A gallery plane as it came can be had again; the
+                // player's own changes cannot.
+                if self.app.plane.source().changed {
+                    self.shell.replacing = Some(open);
+                } else {
+                    self.open_from_gallery(open);
                 }
                 ui.ctx().request_repaint();
             } else if let Some(request) = from_bar {
@@ -452,6 +468,19 @@ impl Core {
             view_rect: ViewRect::FULL,
             paper: None,
             lines: Vec::new(),
+        }
+    }
+
+    /// Replaces the plane in work by the one the player chose in the gallery
+    /// and opens the step they chose it for.
+    fn open_from_gallery(&mut self, OpenPlane { origin, to }: OpenPlane) {
+        match to {
+            Destination::FoldFromStart => self.app.open_plane_at_the_sheet(origin),
+            Destination::Throw => {
+                self.app.open_plane(origin);
+                // Throw opens only for a plane that flies; otherwise Fold stays.
+                self.open_step(Step::Throw);
+            }
         }
     }
 
@@ -627,7 +656,7 @@ impl Shell {
     /// Whether a panel of the shell is open: the menu or the About panel.
     /// The screen below then gets no input, see [`Withheld`].
     fn panel_open(&self) -> bool {
-        self.menu_open || self.about_open
+        self.menu_open || self.about_open || self.replacing.is_some()
     }
 }
 

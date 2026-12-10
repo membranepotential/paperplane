@@ -805,7 +805,11 @@ fn wait_for(app: &mut Headless, name: &str) {
         }
         app.advance(0.0);
     }
-    panic!("{name} did not show within 90 s");
+    let told = match app.core().app().stage() {
+        Stage::Throw(stage) => stage.told(),
+        _ => None,
+    };
+    panic!("{name} did not show within 90 s: {told:?}");
 }
 
 /// A phone held sideways has room for one column beside the view, and for
@@ -1044,4 +1048,182 @@ fn the_frame_causes_name_who_asked_and_the_window_sleeps_after_one_repeat() {
         assert!(line.contains("next") && line.contains("paper-app/src/core.rs:"), "an animation's frame: {line}");
     }
     assert!(lines.iter().all(|line| !line.contains("repeat")), "no repeat while frames follow each other");
+}
+
+/// The gallery replaces the plane in work. A gallery plane as it came can be
+/// had again, so that needs no question; a plane the player changed cannot,
+/// so the shell asks first. Escape keeps the player's plane, Enter replaces
+/// it, and neither key reaches the gallery behind the question.
+#[test]
+fn the_gallery_asks_before_it_replaces_a_plane_the_player_changed() {
+    let mut app = desktop();
+    let own = Origin::from_id("the_basic").expect("a plane of the gallery").program();
+    app.core_mut().app_mut().plane.set_program(own.clone());
+    open_gallery(&mut app);
+    app.click("plane-heavy_nosed").expect("the plane has a card");
+    app.click("gallery-throw").expect("the page offers Throw");
+    assert!(app.shows_text("Replace the plane you changed? Its folds will be lost."));
+    assert!(app.is_visible("replace-plane-confirm") && app.is_visible("replace-plane-cancel"));
+    assert_eq!((app.step(), app.core().app().plane.program()), (None, &own), "nothing is replaced yet");
+
+    app.key(Key::Escape);
+    assert!(!app.is_visible("replace-plane-confirm"), "Escape answers no");
+    assert_eq!(app.core().app().plane.program(), &own, "the player's plane stays");
+    assert!(app.is_visible("gallery-throw"), "and the page stays open: Escape did not also leave it");
+
+    app.click("gallery-throw").expect("the page offers Throw");
+    app.key(Key::Enter);
+    app.advance(0.1);
+    assert_eq!(app.step(), Some(Step::Throw), "Enter answers yes");
+    assert_ne!(app.core().app().plane.program(), &own);
+
+    // The plane is now a gallery plane as it came: no question.
+    open_gallery(&mut app);
+    app.click("gallery-fold").expect("the page offers to fold the plane");
+    assert!(!app.is_visible("replace-plane-confirm"));
+    assert_eq!(app.step(), Some(Step::Fold));
+}
+
+/// The pass of a first-time player through the whole program, on a desktop,
+/// a phone upright and a phone on its side: the gallery, a plane's page,
+/// "Throw it", ten throws of different strength, the replay, "Change the
+/// plane", another plane, and back through Fold and Shape to Throw. At each
+/// station it prints every text on screen once (to read the wording), the
+/// faults of the controls for the device, and how long the frame of each
+/// action took; with `PAPERPLANE_PASS_PICTURES` set to a folder it writes a
+/// picture of each station there. It asserts nothing. Run it with
+///
+/// ```text
+/// PAPERPLANE_PASS_PICTURES=/some/folder cargo test -p paper-app --release --test shell -- --ignored a_first_time_player --nocapture
+/// ```
+#[test]
+#[ignore = "prints what a player meets, for a person to read"]
+fn a_first_time_player_goes_through_the_program() {
+    let folder = std::env::var_os("PAPERPLANE_PASS_PICTURES").map(std::path::PathBuf::from);
+    let devices: [(&str, [f32; 2], f32, bool); 3] =
+        [("desktop", DESKTOP, 1.0, false), ("phone", PHONE, 2.0, true), ("phone-sideways", [844.0, 390.0], 2.0, true)];
+    for (device, [width, height], scale, touch) in devices {
+        let mut app = Headless::start(width, height).scale(scale).touch(touch);
+        let mut texts_seen: Vec<String> = Vec::new();
+        let mut number = 0;
+        let mut station = |app: &mut Headless, name: &str, scrolls: Scrolls| {
+            number += 1;
+            app.advance(0.6);
+            for fault in faults(app, scrolls) {
+                // A mouse needs no 44 points.
+                if touch || !fault.contains(" points") {
+                    println!("{device} | {name} | FAULT {fault}");
+                }
+            }
+            for text in app.texts() {
+                if !texts_seen.contains(&text.text) {
+                    println!("{device} | {name} | text: {}", text.text);
+                    texts_seen.push(text.text.clone());
+                }
+            }
+            if let Some(folder) = &folder {
+                match app.snapshot() {
+                    Ok(picture) => {
+                        let file = folder.join(format!("{device}-{number:02}-{}.png", name.replace(' ', "-")));
+                        picture.save_png(&file).expect("the folder can be written");
+                    }
+                    Err(error) => println!("{device} | {name} | no picture: {error}"),
+                }
+            }
+        };
+        let act = |app: &mut Headless, name: &str| {
+            let start = std::time::Instant::now();
+            let done = if touch { app.tap(name) } else { app.click(name) };
+            let took = start.elapsed().as_secs_f64() * 1000.0;
+            match done {
+                Ok(()) if took > 50.0 => println!("{device} | SLOW {name}: {took:.0} ms"),
+                Ok(()) => {}
+                Err(error) => println!("{device} | CANNOT {name}: {error:?}"),
+            }
+        };
+
+        station(&mut app, "gallery", Scrolls::Page);
+        act(&mut app, "plane-classic_dart");
+        station(&mut app, "page of the dart", Scrolls::Page);
+        act(&mut app, "gallery-throw");
+        station(&mut app, "aiming", Scrolls::Nothing);
+
+        // Ten throws, from a tap to a full gauge.
+        for throw in 0..10 {
+            let hold = 0.13 * throw as f64;
+            if touch {
+                if let Err(error) = app.tap_lasting("view", hold) {
+                    println!("{device} | CANNOT throw {throw}: {error:?}");
+                }
+            } else {
+                let at = app.control("view").expect("the hall is on screen").rect.center();
+                app.press(at);
+                app.advance(hold);
+                app.release(at);
+            }
+            if throw == 4 {
+                station(&mut app, "in flight", Scrolls::Nothing);
+            }
+            wait_for(&mut app, "throw-again");
+            if matches!(throw, 0 | 5 | 9) {
+                station(&mut app, &format!("landed after {hold:.1} s of hold"), Scrolls::Nothing);
+            } else {
+                // A press right after the landing still belongs to the flight.
+                app.advance(0.6);
+            }
+            if throw < 9 {
+                // The next throw: a press on the hall puts the plane back in the hand.
+                let again = if touch { app.tap("view") } else { app.click("view") };
+                if let Err(error) = again {
+                    println!("{device} | CANNOT take the plane up again: {error:?}");
+                }
+                app.advance(0.3);
+            }
+        }
+        if app.core().layout().is_some_and(|layout| layout.form == Form::Narrow) {
+            act(&mut app, "tab-flight");
+            station(&mut app, "flight tab after ten throws", Scrolls::Nothing);
+            app.core_mut().set_sheet_open(false);
+            app.advance(0.5);
+        }
+        act(&mut app, "replay");
+        station(&mut app, "replay", Scrolls::Nothing);
+        act(&mut app, "replay-close");
+        act(&mut app, "throw-series");
+        wait_for(&mut app, "throw-again");
+        station(&mut app, "twenty throws", Scrolls::Nothing);
+        act(&mut app, "change-plane");
+        station(&mut app, "fold after change the plane", Scrolls::ToolRow);
+
+        // Another plane.
+        act(&mut app, "app-menu");
+        station(&mut app, "menu", Scrolls::ToolRow);
+        act(&mut app, "menu-gallery");
+        station(&mut app, "gallery again", Scrolls::Page);
+        act(&mut app, "gallery-back");
+        // Another plane, whichever of these has its card whole on this screen.
+        let other = ["plane-suzanne", "plane-the_basic", "plane-heavy_nosed"]
+            .into_iter()
+            .find(|name| app.control(name).is_some_and(|card| !card.is_cut()));
+        match other {
+            Some(card) => act(&mut app, card),
+            None => println!("{device} | CANNOT open another plane: none of the three cards is whole"),
+        }
+        station(&mut app, "page of another plane", Scrolls::Page);
+        act(&mut app, "gallery-fold");
+        station(&mut app, "fold from the start", Scrolls::ToolRow);
+        act(&mut app, "step-shape");
+        station(&mut app, "shape", Scrolls::ToolRow);
+        act(&mut app, "step-throw");
+        station(&mut app, "throw again", Scrolls::Nothing);
+        if app.core().layout().is_some_and(|layout| layout.form == Form::Narrow) {
+            act(&mut app, "tab-throw");
+            station(&mut app, "throw tab", Scrolls::Nothing);
+            act(&mut app, "throw-exact");
+            station(&mut app, "exact values in the sheet", Scrolls::Nothing);
+        } else {
+            act(&mut app, "throw-exact");
+            station(&mut app, "exact values", Scrolls::Nothing);
+        }
+    }
 }

@@ -342,3 +342,27 @@ fn a_series_computes_more_per_frame_while_the_frames_come_quickly() {
     assert_eq!(steps_after(true), FAST_STEPS_PER_FRAME);
     assert!(steps_after(false) > 3 * FAST_STEPS_PER_FRAME);
 }
+
+/// What a test from outside reads of the stage: the phase, and after a
+/// landing what the card says.
+#[test]
+fn the_stage_tells_its_phase_and_the_landed_flight_as_the_card_does() {
+    let mut player = Player::desktop();
+    let told = |player: &Player| match player.app.core().app().stage() {
+        crate::state::Stage::Throw(stage) => stage.told().expect("the dart flies"),
+        other => panic!("the Throw step is open, not {other:?}"),
+    };
+    assert_eq!((told(&player).phase, told(&player).flight), ("aiming", None));
+    player.throw_exact();
+    assert_eq!(told(&player).phase, "flying");
+    player.land();
+    let landed = told(&player);
+    let flight = landed.flight.expect("a flight landed");
+    assert_eq!(landed.phase, "landed");
+    assert!(player.app.shows_text(&flight.sentence), "the card's sentence: {}", flight.sentence);
+    assert!(player.tells(&crate::ui::widgets::Unit::Metres.format(flight.distance)), "the card's distance");
+    assert_eq!(flight.speed, player.landed().flown.thrown.speed);
+    player.app.click("throw-series").expect("the tool row offers twenty throws");
+    player.until_done(60.0);
+    assert_eq!((told(&player).phase, told(&player).series), ("series-done", Some(SERIES_THROWS)));
+}
