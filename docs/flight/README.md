@@ -581,7 +581,7 @@ Checks: a strip of paper fixed at one end sags as the beam formula predicts. For
 
 ## D21: Folded up in the air
 
-Decided 2026-12-10. This is the "in flight" half of [step 1 of D17](#step-1-stiffness-check).
+Decided 2026-12-10. This is the "in flight" half of [step 1 of D17](#step-1-stiffness-check). For the throw screen, [D68](flexible-plane.md#d68-one-fold-up-rule-with-and-without-bending) (FX4) replaces this rule by the fold rule of the flexible plane, with and without bending, once the bending switch is built; `CheckedFlight` stays for the report, the command line and the corpus.
 
 A flight with the stiffness check ends when the air folds the plane up. `CheckedFlight` (and `simulate_with_structure`, which records one) flies the rigid body of [D10](#d10-one-rigid-body-with-forces-per-strip) and asks the `Structure` of the plane, built once per plane, what the air loads of the moment do to each member.
 

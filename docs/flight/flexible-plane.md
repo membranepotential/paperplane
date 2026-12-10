@@ -27,6 +27,7 @@ Decisions on this page:
 - [D60: Strips do not pitch with the bending](#d60-strips-do-not-pitch-with-the-bending)
 - [D61: The flight starts in the shape that balances the release load](#d61-the-flight-starts-in-the-shape-that-balances-the-release-load)
 - [D62: The crease stiffness stays at 0.015 N until the owner's measurement](#d62-the-crease-stiffness-stays-at-0015-n-until-the-owners-measurement)
+- [D68: One fold-up rule with and without bending](#d68-one-fold-up-rule-with-and-without-bending)
 
 Related:
 
@@ -558,7 +559,7 @@ Rejected:
 
 ## D61: The flight starts in the shape that balances the release load
 
-Decided (FX3): `Simulation::flexible` starts the shape coordinates where the paper's springs balance the air load of the release state (`m ω² q = Q(q)`, the air of the bent plane renewed at each shape), with all rates at zero. `balance` in `src/flex/run.rs` finds it by a damped fixed point, at most 200 rounds of steps 0.3 of the way, until the shape changes by less than 1 µm. If it does not settle, the flight starts in the stiff shape, as before. Of 96 throws of the presets (5 to 30 m/s, 10° upward, clean and 3° off) one does not settle: `the_basic` at 30 m/s, 3° off, a plane that folds up from 15 m/s (`the_balance_at_release_of_every_preset_throw` in `src/flex/probe.rs`).
+Decided (FX3; since FX4 the caller sees the outcome, `Simulation::release_shape`, see [D68](#d68-one-fold-up-rule-with-and-without-bending)): `Simulation::flexible` starts the shape coordinates where the paper's springs balance the air load of the release state (`m ω² q = Q(q)`, the air of the bent plane renewed at each shape), with all rates at zero. `balance` in `src/flex/run.rs` finds it by a damped fixed point, at most 200 rounds of steps 0.3 of the way, until the shape changes by less than 1 µm. If it does not settle, the flight starts in the stiff shape, as before. Of 96 throws of the presets (5 to 30 m/s, 10° upward, clean and 3° off) one does not settle: `the_basic` at 30 m/s, 3° off, a plane that folds up from 15 m/s (`the_balance_at_release_of_every_preset_throw` in `src/flex/probe.rs`).
 
 Why: the hand carries the plane up to the release speed over about a tenth of a second (our estimate, not measured), longer than a period of the first mode in air (0.1 s) and the time the air needs to damp it. The wings are therefore bent at the release. Started in the stiff shape, they jumped towards the balance of the release load and overshot it: 28° at 40 ms at 20 m/s, where the balance of the load of that moment is 13° to 20°.
 
@@ -571,6 +572,54 @@ Rejected: start in the stiff shape and let the air damp the jump (the artificial
 ## D62: The crease stiffness stays at 0.015 N until the owner's measurement
 
 Decided (FX3): `StiffnessParams::crease_stiffness` stays 0.015 N. The sources found for FX3 give 0.016 to 0.028 N when scaled to 80 g/m², best value 0.025 N ([the literature](#how-far-the-paper-bends-checked)), but none measured 80 g/m² copy paper, and the scaling with the thickness squared is our assumption. Three times `κ` lowers the wing turn of the dart by a quarter only, and changing it changes step 1's report too. The owner's measurement below checks `κ` together with the paper's stiffness `D` and the hold. With its strip test for `D` and photos it can pick one of 0.015, 0.025 and 0.045 N, or say the dart lies outside them (FX4: the sag goes with about `κ^−0.39`, the measurement is good to a factor of 1.2 on `κ`). Without the strip test it can only say too soft, about right or too stiff. So `κ` changes only on a measurement with the strip test; FX3's "it decides" claimed more than the measurement can give.
+
+## D68: One fold-up rule with and without bending
+
+Decided (FX4): "folded up" means the same in the app with the bending switch off and on. Both flights watch the mesh: a part that turns beyond `flex::FOLD_LIMIT` (45°) for `FOLD_TIME` (0.04 s) ends the flight (D49). With the switch off the app flies `Simulation::stiff_watched`, with it on `Simulation::flexible`.
+
+`Simulation::stiff_watched(flex, throw, environment, aero)` is a stiff flight whose bending is watched. Its rigid body flies as `Simulation::new` flies it, bit for bit, and lands with the stiff plane's corners. Beside it the shape coordinates follow the air load of the bent plane as in a flexible flight, but that load does not act back on the rigid body. `shape()` returns `None`, so the plane is drawn stiff; `release_shape()` and `strains()` work as in a flexible flight.
+
+Why: until FX4 the app's stiff flight was `CheckedFlight`, which ends a flight by the step-1 check of D21 (30°, a linear model without the relief of a turned wing), while a flexible flight ended by the mesh at 45° with the relief. A throw could fold up in one mode and not in the other for reasons that had nothing to do with bending (review R11, "would mislead him", point 1). With one rule, what is left between the two modes is the bending's effect on the flight: a bent plane flies another path, meets other loads and may fold up where the stiff one does not, or the other way round.
+
+How the throws of the presets end (10 to 30 m/s, 10° upward, clean and 3° off, 80 throws; `table_of_folding_up` in `tests/flex_flight.rs`):
+
+| Rule | Throws that fold up | Notes |
+|---|---|---|
+| Step-1 check, D21 (`CheckedFlight`, the app until now) | 26 | `heavy_nosed`, `nakamura_lock`, `the_champ` and `the_stable` fold at 0.04 s, at the release, from 20 to 25 m/s |
+| Watched stiff flight, D68 | 16 | `the_basic` from 10 m/s 3° off; `the_stable` 3° off from 15 m/s; `heavy_nosed` at 30 m/s 3° off |
+| Flexible flight | 11 | `the_basic` from 15 m/s; `the_stable` only at 30 m/s 3° off: its bent plane flies another path |
+
+The watched flight folds up in 10 of the 26 throws that step 1 folds; it folds no throw that step 1 lands, except none: every throw the watched flight folds, step 1 folds too. The 45° limit is less strict than step 1's 30°, and the mesh lets the air relieve a turned wing.
+
+Rejected:
+
+| Option | Why not |
+|---|---|
+| Add the step-1 check to the flexible flight | Two rules in one flight, and the cruder one decides: step 1 folds the dart's neighbours at the release where the mesh turns them by less than 30° |
+| Keep `CheckedFlight` for the stiff mode and accept the difference | The comparison the switch is for would show fold-ups that come from two models, not from bending |
+| Give the flexible flight the 30° limit | The limit is not the difference: step 1 also has no relief and turns every part about a fixed fold line |
+
+Cost: the watched flight integrates the shape coordinates as a flexible flight does, 0.035 to 0.046 s per second of flight natively, and needs the `FlexModel` (0.19 s natively, 0.65 to 0.75 s in WebAssembly) even with the switch off.
+
+**The release shape.** A flexible or watched flight that finds no balance at the release (D61) starts in the stiff shape. `Simulation::release_shape()` returns `Some(ReleaseShape::Balanced)` or `Some(ReleaseShape::Unsettled)`, and `None` for a stiff flight; before FX4 a caller could only notice the failure by shape sizes that were all exactly zero (review R11, finding 6).
+
+**Strains.** `Simulation::strains()` records, for a flexible or watched flight, each moment from which a part turned beyond the fold limit, one record per stretch, as `CheckedFlight::strains` records the moments step 1 found a member folding. Empty for a stiff flight.
+
+**Landing.** Since FX4 a flexible flight lands when a corner of the bent panels reaches the hall (`FlexModel::corners` inside the crate). Before, it used the stiff plane's corners; at 20° of wing turn a tip lies about 18 mm from its stiff place (review R11, "would mislead him", point 5). The dart thrown at the floor at 20 m/s, banked 60°, lands on a bent corner while no stiff corner has reached the floor (`a_flexible_flight_lands_with_the_corners_of_the_bent_plane`); in a glide the landing moves by less than a step. A watched flight lands with the stiff corners, as `Simulation::new`.
+
+Failing tests first, in `tests/flex_flight.rs`: `a_watched_stiff_flight_flies_as_the_stiff_flight_bit_for_bit` (the dart at 10 m/s lands as the stiff flight, every state equal; `the_basic` at 15 m/s 3° off folds at 0.105 s, after a strain from 0.065 s), `the_release_shape_says_whether_the_balance_settled`, `a_flexible_flight_lands_with_the_corners_of_the_bent_plane`.
+
+**What the app calls** (`crates/paper-app/src/throw_stage/flight.rs`, for the agent who builds the switch):
+
+1. Once per airframe, where `CheckedFlight` got its `Arc<Structure>`: `let flex = Arc::new(FlexModel::new(&plane, structure, Layers::Loose)?)`, with the `Structure` that `Structure::new(&plane, &model, StiffnessParams::default())` builds. `FlexModel::new` takes the `Structure` by value; build it in the background, as it takes up to 0.75 s in the browser.
+2. Switch off: `Simulation::stiff_watched(flex.clone(), throw, environment, aero)` in place of `CheckedFlight::new(structure, throw, environment, aero)`.
+3. Switch on: `Simulation::flexible(flex.clone(), throw, environment, aero)`.
+4. Both: step with `sim.advance()`, which returns `Some(Ending)` once the flight ended, `Ending::FoldedUp` by the same rule in both; read the state with `sim.state()` and `sim.time()` where `flight.simulation()` stood; take `sim.strains()` where `flight.strains()` stood.
+5. Switch on only: draw `flex.bent(shape)` for `sim.shape()`; switch off, `sim.shape()` is `None` and the stiff plane is drawn.
+6. Both: if `sim.release_shape() == Some(ReleaseShape::Unsettled)`, the bending started from the stiff shape; the report may say so.
+7. An airframe without a `Structure` (where the app flies `Simulation::new` today) stays as it is.
+
+`CheckedFlight` and D21 stay as they are for every other caller: the report, the command line and the corpus.
 
 ## Contracts
 
@@ -606,6 +655,9 @@ impl FlexModel {
 
 /// How the layers of a stack hold together.
 pub enum Layers { Loose, Glued }
+
+/// The shape a bending flight starts in (D61; added in FX4).
+pub enum ReleaseShape { Balanced, Unsettled }
 
 /// The sizes of the modes of one `FlexModel`, metres, and their rates, m/s.
 /// Only a `FlexModel` and a `Simulation` make one, so the length always fits.
@@ -643,8 +695,15 @@ impl Simulation {
     /// A flight of a plane that bends. With `flex.coordinates() == 0` it is the flight of `Simulation::new`.
     pub fn flexible(flex: Arc<FlexModel>, throw: ThrowParams, environment: Environment, aero: AeroParams)
         -> Result<Simulation, SimulationError>;
-    /// The bending now. `None` for a stiff flight.
+    /// A stiff flight whose bending is watched for folding up (D68, FX4).
+    pub fn stiff_watched(flex: Arc<FlexModel>, throw: ThrowParams, environment: Environment, aero: AeroParams)
+        -> Result<Simulation, SimulationError>;
+    /// The bending now. `None` for a stiff flight and a watched one.
     pub fn shape(&self) -> Option<&Shape>;
+    /// Whether the flight started in the balance of D61 (FX4). `None` for a stiff flight.
+    pub fn release_shape(&self) -> Option<ReleaseShape>;
+    /// The moments a part turned beyond `FOLD_LIMIT`, one per stretch (FX4).
+    pub fn strains(&self) -> &[Strain];
     /// Advances one step. A flexible flight can end by folding up.
     pub fn advance(&mut self) -> Option<Ending>;
     /// How the flight ended; `None` while the plane is in the air.
@@ -871,6 +930,7 @@ State on 2026-12-10: the build starts with the pick of every row. Each is one co
 | Bend lines against folds | **Both are creases with `κ`**. A bend line is stiffer, which needs the kind of each joint in `PlaneGeometry` | Both the same, until a measurement says otherwise. The bent-up edge of the dart is pressed flat by 0.2° in the glide and 1.6° at 20 m/s; since D60 the air does not see that |
 | Report and handling values | **On the stiff shape**. On the shape bent as in the glide | Stiff shape, with the difference named in the report's limits. The second needs a fixed point of bending and trim; `balance` (D61) is that fixed point for a frozen state |
 | The crease stiffness `κ` | **0.015 N**, as research 07. 0.025 N, the best value of the sources for 80 g/m² | 0.015 N until the owner's measurement ([D62](#d62-the-crease-stiffness-stays-at-0015-n-until-the-owners-measurement)) |
+| The mesh edge of the flight (`MESH_EDGE`) | **12 mm**. 8 mm. 6 mm | 12 mm for now (FX4). It bends 10 % to 20 % more than a converged mesh ([the owner's measurement](#the-owners-measurement)). 8 mm halves that and builds in 0.3 s natively, but two checks of D46 then fail (6 modes for `heavy_nosed` glued, one mode against eight at 25 m/s); 6 mm takes 0.8 s |
 | A measurement of a real dart | [The owner's measurement](#the-owners-measurement): a coin on each wing, the keel clamped between rulers, photos against a scale, a strip test for `D` | Worth half an hour. It checks the give of the wing's folds and paper, which no source covers; the keel walls only in an optional step |
 
 ### The owner's measurement
@@ -881,10 +941,10 @@ State on 2026-12-10: the build starts with the pick of every row. Each is one co
 
 - A sheet of A4 copy paper of 80 g/m², and a second sheet from the same pack for the strip test.
 - A 1-cent euro coin (2.30 g, 16.25 mm across) and a 2-cent coin (3.06 g, 18.75 mm), as the [ECB](https://www.ecb.europa.eu/euro/coins/common) lists them. A second 2-cent coin for step 19.
-- Two rulers or wooden slats, at least 40 cm long, and three binder clips.
+- Two rulers or wooden slats, at least 50 cm long, and five binder clips.
 - Two stacks of books of equal height, at least 10 cm high.
 - A third ruler with millimetres, or millimetre paper taped to a small box.
-- A phone on a stand or a stack of books, and a pencil, a set square (or the corner of a sheet of paper) and scissors.
+- A phone on a stand or a stack of books, a pencil, a pin, a set square (or the corner of a sheet of paper) and scissors.
 
 **The dart.** Its wing fold runs from the nose to the tail edge and is 303 mm long. Half-way along it, 151 mm in front of the tail, the wing is 30 mm wide, measured straight across the fold. The keel is 0 mm deep at the nose and about 58 mm at the tail.
 
@@ -892,17 +952,17 @@ State on 2026-12-10: the build starts with the pick of every row. Each is one co
 
 1. Fold the classic dart as the preset folds it. Press each crease once with a fingernail.
 2. Open the wings so they stand about level, then leave the dart lying for 10 minutes.
-3. On each wing, mark the point on the wing fold 151 mm in front of the tail, measured along the fold.
-4. From that mark, draw a line straight across the wing to its outer edge, with the set square on the fold. Mark the point where the line meets the edge: E. It lies about 30 mm from the fold.
-5. On the same line, mark the coin's centre C, 10 mm in from E (about 20 mm from the fold).
+3. Lay the dart upside down (keel up). On each wing, on the face toward the keel, mark the point on the wing fold 151 mm in front of the tail, measured along the fold. The coin will lie on this face.
+4. From that mark, draw a line straight across the wing to its outer edge, the set square pushed against the keel wall. Mark where the line meets the edge: E, about 30 mm from the fold. Prick E with a pin, so it shows on both faces.
+5. On the same line, mark the coin's centre C, 10 mm in from E (about 20 mm from the fold). Prick it too.
 6. At the tail, measure the height of each wing's tip above its wing fold. Note it.
 
 **Mount**
 
-7. Lay the two rulers against the two walls of the keel, their long edges 2 mm from the wing folds. Clamp them with the three binder clips: near the nose, in the middle and near the tail.
+7. Lay the two rulers or slats against the two walls of the keel, their long edges 2 mm from the wing folds, the dart centred along them. Clamp them with three binder clips over the edge away from the wings: near the nose, in the middle and near the tail.
 8. Turn the clamped dart upside down: keel up, wings below the rulers.
-9. Lay the ends of the rulers on the two stacks of books, so the dart hangs between them and nothing touches the wings. The wing folds should be level: check that nose and tail are the same height above the table.
-10. Stand the millimetre scale upright on the table, its scale facing outwards, 5 mm in front of E (towards the nose) and 1 mm outside the wing's edge. It must not touch the wing.
+9. Put a binder clip on each pair of ruler ends and fold its handles flat. Rest these two clips on the two stacks of books, so the rulers cannot tip. The books must end at least 1 cm before the nose and the tail: the wings hang only 2 mm below the book tops. Nothing may touch the wings. Check that nose and tail are the same height above the table.
+10. Stand the millimetre scale upright, scale facing outwards, 1 to 2 mm outside the wing's edge, with the scale's edge nearer the tail 1 mm in front of E. You will read the height of the wing's lower edge right at the scale's edge, beside the pin hole. Do not read it in the middle of the scale: 5 mm away from E the sag reads 4 % smaller.
 11. Set the phone on its stand 20 to 30 cm away, at the height of E, looking straight at the scale. Leave it there for every photo of this wing. Use the self-timer.
 
 **Measure** (upside down, the coin presses the wing away from the keel, as the air does in flight)
@@ -914,7 +974,7 @@ State on 2026-12-10: the build starts with the pick of every row. Each is one co
 16. Do steps 13 to 15 three times.
 17. Do steps 13 to 16 with the 2-cent coin.
 18. Move the scale and the phone to the other wing and do steps 12 to 17 there.
-19. If you have two 2-cent coins: lay one on each wing at once, and photograph both edges.
+19. If you have two 2-cent coins: lay one on each wing at once and photograph E of the wing whose scale is set up; then move the scale and the phone and photograph the other wing with both coins still in place.
 20. Optional, the give of the keel walls: move the rulers to 10 mm from the wing folds (step 7) and do steps 13 to 17 on one wing again.
 21. Optional, overload: throw the dart once as hard as you can, then do steps 7 to 17 on one wing again.
 
@@ -930,7 +990,7 @@ State on 2026-12-10: the build starts with the pick of every row. Each is one co
 
 - The paper's brand, the room's temperature and humidity if you know them, and how long after folding you measured.
 - The tip heights of step 6.
-- For each photo: wing (left or right), coin (none, 1-cent, 2-cent), and the height of E read on the scale, to 0.2 mm. Send the photos too; the readings can be checked from them.
+- For each photo: wing (left or right), coin (none, 1-cent, 2-cent), and the height of the wing's edge at E read on the scale, to 0.2 mm. Send the photos too; the readings can be checked from them.
 - Anything that moved or touched: a wing on the scale, a coin sliding, the dart shifting in the clamp.
 - The four drops of the strip test, each with the strip and the face that was up.
 
@@ -957,11 +1017,14 @@ The coin sits on the wing: its centre lies 20.3 mm from the fold and 10.0 mm fro
 | Two binder clips 30 mm wide, no rulers | 1.372 | +12 % |
 | Line 3 mm nearer the nose / the tail | 1.157 / 1.301 | −5.8 % / +5.9 % |
 | Coin 1 mm further in / out | 1.163 / 1.294 | −5.3 % / +5.4 % |
+| Edge read 5 mm toward the nose of E, coin at C | 1.177 | −4.2 % |
 | A coin on each wing | 1.226 per wing | −0.2 % |
 | `D` × 0.8 / × 1.25 | 1.302 / 1.161 | +6.0 % / −5.5 % |
-| Mesh edge 12 mm (the flight's mesh) / 8 / 6 / 4 mm | 1.528 / 1.376 / 1.299 / 1.228 | +24 % / +12 % / +5.8 % / 0 |
+| Mesh edge 12 mm (the flight's mesh) / 8 / 6 / 4 / 3 mm | 1.528 / 1.376 / 1.299 / 1.228 / 1.234 | +24 % / +12 % / +5.8 % / 0 / +0.5 % |
 
-The rulers sit 2 mm from the folds, not 10 mm as review R11 proposed: there a millimetre off moves the sag by 1.4 %, against 2 % at 10 mm, the sag depends a little more on `κ` and a little less on `D`, and the keel walls, whose give is a separate question, stay out of it (step 20 measures them). The place of the coin matters most: 5 % per millimetre. The mesh is not converged: each step from 12 to 8, 6 and 4 mm lowers the sag by about 0.07 mm/g at every `κ`. A finer mesh would likely lower every row by up to 0.1 mm/g more (our extrapolation); then the `κ` read from the table is up to 1.2 times too high. The flight flies the 12 mm mesh, which is 24 % softer here (see [what stays open](#open-decisions)).
+The rulers sit 2 mm from the folds, not 10 mm as review R11 proposed: there a millimetre off moves the sag by 1.4 %, against 2 % at 10 mm, the sag depends a little more on `κ` and a little less on `D`, and the keel walls, whose give is a separate question, stay out of it (step 20 measures them). The place of the coin matters most: 5 % per millimetre; reading the edge beside E instead of at it, 0.8 % per millimetre. The table has converged: on a 3 mm mesh it changes by less than 1 % at every `κ` (review R11b found the same on 3 mm and 2.5 mm).
+
+The flight flies a coarser mesh of 12 mm (`MESH_EDGE`), which is softer than the 4 mm mesh of the table: under the coin it sags 24 % more, in the glide the free dart turns its wings about 10 % further (5.0° against 4.5° on a 6 mm mesh), and its first mode is 12.9 Hz against 13.6 Hz on 8 mm and 14.3 Hz on 4 mm (R11b). So if the real dart matches a row of the table, the flights with that `κ` overstate the bending by about 10 % to 20 % and swing about 10 % slower. One factor on `κ` cannot remove this, because the coin and the glide load the mesh differently. FX4 tried the 8 mm mesh for the flight: `FlexModel::new` takes 0.28 to 0.33 s for the dart natively (0.18 to 0.23 s at 12 mm, both on a machine with a load of 27), inside the 0.5 s budget, but two checks of D46 then fail: with 6 modes `heavy_nosed` (glued) loses more than 10 % of its largest part turn, and at 25 m/s one mode flies the dart 14 % shorter than eight. The flight stays at 12 mm until those are understood (see [open decisions](#open-decisions)).
 
 **What it can decide.** The sag goes with about `κ^−0.39` and `D^−0.26`: three times `κ` lowers it by 35 %. Its uncertainty, for the mean of the six readings of one coin on both wings:
 
@@ -969,12 +1032,14 @@ The rulers sit 2 mm from the folds, not 10 mm as review R11 proposed: there a mi
 |---|---|---|
 | Reading, ±0.2 mm (photo) or ±0.5 mm (eye) per height, on 3.0 mm | 4 % | 10 % |
 | Coin placed within 1 mm, line marked within 1 mm | 4 % | 4 % |
+| Edge read within 1 mm of E (the pin hole) | 1 % | 1 % |
 | Rulers within 1 mm of their place | 1.5 % | 1.5 % |
-| `D` known within 10 % (strip test) or 25 % (data sheets) | 2.6 % | 6 % |
-| Total | 6 % | 12 % |
+| The hold: the model holds every keel point rigidly, real rulers hold by friction at three clips; two clips without rulers sag 12 % more, so we allow 3 % (our estimate) | 3 % | 3 % |
+| `D` known within 10 % to 15 % (strip test) or 25 % (data sheets) | 4 % | 6.5 % |
+| Total | 8 % | 13 % |
 | The same as a factor on `κ` | 1.2 | 1.4 |
 
-Neighbouring rows of the table differ by 20 % to 25 % in sag. With photos and the strip test the measurement picks one of the three rows, or says the dart lies outside them. With a ruler by eye it says too soft, about right or too stiff, and the neighbouring rows overlap. Neither separates `κ` from `D` without the strip test: the model with `κ` 0.025 N and 20 % softer paper sags 1.05 mm/g, close to `κ` 0.025 N with the paper as built (0.98 mm/g). What no measurement here covers: humidity changes `D` by several per cent, and how hard the creases were pressed changes `κ` and the rest angle; both vary from dart to dart.
+Neighbouring rows of the table differ by 20 % to 25 % in sag, about three times the total error with photos. With photos and the strip test the measurement picks one of the three rows, or says the dart lies outside them. With a ruler by eye it says too soft, about right or too stiff, and the neighbouring rows overlap. Neither separates `κ` from `D` without the strip test: the model with `κ` 0.025 N and 20 % softer paper sags 1.05 mm/g, close to `κ` 0.025 N with the paper as built (0.98 mm/g). What no measurement here covers: humidity changes `D` by several per cent, and how hard the creases were pressed changes `κ` and the rest angle; both vary from dart to dart.
 
 **The strip test, worked out.** A strip held flat at one end sags under its own weight by `δ = w L⁴ / (8 D)`, the beam formula of a cantilever under an even load. `w` is the weight per area: 80 g/m² × 9.81 m/s² = 0.785 N/m², and `L` the length that sticks out. The model's paper (`StiffnessParams`, from data sheets):
 
@@ -999,7 +1064,7 @@ Read backwards: `D = w L⁴ / (8 δ)`, with `w` scaled by the sheet's weight ove
 | Rulers 10 mm from the folds against 2 mm: the give of the keel walls | 3.06 g | +0.57 mm | | The only hold that separates the keel walls from the crease and wing; worth step 20 |
 | Right side up, the wing edges on two rulers, a weight hung on the keel | 2.30 g | 3.0 mm | 0.60 / 0.44 mm | No sharper, and harder to hang a weight on a keel |
 
-So the sharpest is the steps as written: rulers 2 mm from the folds, the 2-cent coin on both wings, photos, the strip test. Its difference of 0.76 mm between neighbouring rows stands against a reading error of 0.12 mm for the mean of six photographed readings.
+So the sharpest is the steps as written: rulers 2 mm from the folds, the 2-cent coin on both wings, photos read at the pin hole, the strip test. Its difference of 0.76 mm between neighbouring rows stands against a reading error of 0.12 mm for the mean of six photographed readings.
 
 **The crease alone, by hand.** With the coin of mass `m` at `r_coin` from the fold and the sag `s` read at `r_edge`, the wing turns by `θ = s / r_edge` under the moment `m g r_coin`. The fold's stiffness is `m g r_coin r_edge / s` in N·m per radian, and per metre of crease and per layer `κ ≈ m g r_coin r_edge / (s n L)`, with `n` = 4 layers and `L` = 0.303 m. This reads the whole give as crease, and as if the whole fold carried the coin, so it is only a rough lower bound. For the model's 1.23 mm/g it gives 0.004 N, a quarter of the model's 0.015 N. Use the table, not this formula.
 
@@ -1017,6 +1082,7 @@ Found by review R11, corrected in FX4:
 - The crude formula used `r²` with the edge's lever; the moment arm is the coin's. It gave 0.006 N; correctly it gives 0.004 N for the model's sag.
 - "It sets `κ` within the range of the sources" and D62's "it decides": it cannot alone, see above.
 - The mesh was 11 % softer than the paper it was given ([D47, FX4](#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane)), and the table came from the flight's 12 mm mesh, which sags 24 % more here than the 4 mm mesh.
+- A first FX4 version of these steps (commit 99c0716) read the edge 5 mm beside E (4 % less sag), did not say which face to mark, set the rulers on books that could tip or touch the wings, and called the 4 mm mesh not converged. Review R11b found these; they are corrected above.
 
 ## Sources
 

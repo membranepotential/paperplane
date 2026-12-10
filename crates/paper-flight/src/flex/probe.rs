@@ -104,7 +104,7 @@ fn the_balance_at_release_of_every_preset_throw() {
                 };
                 let simulation = Simulation::flexible(flex.clone(), throw, env, params).unwrap();
                 count += 1;
-                if simulation.shape().is_some_and(|s| s.sizes().iter().all(|q| *q == 0.0)) {
+                if simulation.release_shape() == Some(super::ReleaseShape::Unsettled) {
                     failed.push(format!("{name} {speed} m/s {sloppy}°"));
                 }
             }
@@ -342,11 +342,9 @@ fn sag_per_gram(
 /// of the wing fold: half of its 302.8 mm, metres.
 const STEPS_FROM_TAIL: f64 = 0.151;
 
-/// The mesh edge for the owner's measurement, metres: the finest that the
-/// probe runs in seconds. The sag under a coin still falls by about
-/// 0.07 mm/g per step from 12 to 8, 6 and 4 mm, at every `κ`; the flight's
-/// mesh of [`MESH_EDGE`](super::MESH_EDGE) (12 mm) sags 0.3 mm/g more than
-/// this one.
+/// The mesh edge for the owner's measurement, metres. The sag under the
+/// coin has converged there: a 3 mm mesh changes it by less than 1 %. The
+/// flight's mesh of [`MESH_EDGE`](super::MESH_EDGE) (12 mm) sags 24 % more.
 const OWNER_MESH_EDGE: f64 = 0.004;
 
 /// The places of the owner's measurement lie on the paper of the dart's
@@ -432,9 +430,9 @@ fn the_sag_of_a_wing_under_a_coin() {
         sag_per_gram(mesh, flexibility, &[left, right][..count], &coins[..count], (0, places.edge))
     };
 
-    println!("-- the mesh: the steps, D as built, sag per gram by mesh edge 12 / 8 / 6 / 4 mm");
+    println!("-- the mesh: the steps, D as built, sag per gram by mesh edge 12 / 8 / 6 / 4 / 3 mm");
     for crease in [0.015, 0.025, 0.045] {
-        let sags: Vec<String> = [0.012, 0.008, 0.006, 0.004]
+        let sags: Vec<String> = [0.012, 0.008, 0.006, 0.004, 0.003]
             .map(|edge| {
                 let (mesh, wings) = build_with(crease, 1.0, edge);
                 let held = Grip::STEPS.held(&mesh, &wings[0], None);
@@ -456,7 +454,7 @@ fn the_sag_of_a_wing_under_a_coin() {
             sag_per_gram(&mesh, &flexibility, &[&wings[0]], &[moved.coin - moved.across * inward], (0, moved.edge))
         };
         println!(
-            "{name} ({count} points held): coin {:.1} mm, edge {:.1} mm from the fold: {:.3} mm/g, both wings {:.3}; line 3 mm ahead/behind {:.3}/{:.3}; coin 1 mm in/out {:.3}/{:.3}",
+            "{name} ({count} points held): coin {:.1} mm, edge {:.1} mm from the fold: {:.3} mm/g, both wings {:.3}; line 3 mm ahead/behind {:.3}/{:.3}; coin 1 mm in/out {:.3}/{:.3}; read 5 mm toward the nose {:.3}",
             places.coin_lever() * 1e3,
             places.edge_lever() * 1e3,
             at(STEPS_FROM_TAIL, 0.0) * 1e3,
@@ -465,6 +463,13 @@ fn the_sag_of_a_wing_under_a_coin() {
             at(STEPS_FROM_TAIL - 0.003, 0.0) * 1e3,
             at(STEPS_FROM_TAIL, 0.001) * 1e3,
             at(STEPS_FROM_TAIL, -0.001) * 1e3,
+            sag_per_gram(
+                &mesh,
+                &flexibility,
+                &[&wings[0]],
+                &[places.coin],
+                (0, wings[0].places(STEPS_FROM_TAIL + 0.005).edge)
+            ) * 1e3,
         );
     }
 

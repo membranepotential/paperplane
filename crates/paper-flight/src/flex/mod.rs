@@ -81,6 +81,19 @@ pub enum Layers {
     Glued,
 }
 
+/// The shape in which a bending flight starts (D61).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum ReleaseShape {
+    /// Bent so that the modes balance the air load of the release: the hand
+    /// lets go of paper that the air has already bent.
+    Balanced,
+    /// Stiff, because the search for the balance did not settle: the air
+    /// bends the plane only after the release, with a swing that a real
+    /// throw does not have. Rare: one of the 96 preset throws of D61
+    /// (`the_basic` at 30 m/s, 3° off).
+    Unsettled,
+}
+
 /// The sizes of the modes of one [`FlexModel`], metres, and their rates,
 /// m/s. Only a `FlexModel` (and later a flight) makes one, so the length
 /// always fits.
@@ -302,22 +315,37 @@ impl FlexModel {
         self.check(shape);
         let center_of_mass = self.structure.model().center_of_mass();
         let panels = self
-            .plane
-            .panels()
-            .iter()
-            .zip(&self.panel_motions)
-            .map(|(panel, motions)| {
-                let (shift, turn) = combine(motions.iter().map(|m| (m.shift, m.turn)), shape.sizes());
-                // A panel without triangles of its own has no motion.
-                let centre = motions.first().map_or(DVec3::ZERO, |m| m.centre) + center_of_mass;
-                let rotation = DQuat::from_scaled_axis(turn);
-                let outline =
-                    panel.outline().iter().map(|&corner| centre + rotation * (corner - centre) + shift).collect();
-                Panel::new(outline, panel.paper_points().to_vec(), panel.stack_rank())
+            .panel_moves(shape.sizes())
+            .map(|(panel, moved)| {
+                let outline = panel.outline().iter().map(|&corner| moved(corner - center_of_mass) + center_of_mass);
+                Panel::new(outline.collect(), panel.paper_points().to_vec(), panel.stack_rank())
                     .expect("a rigid motion keeps a panel planar, convex and unstretched")
             })
             .collect();
         PlaneGeometry::new(*self.plane.paper(), panels)
+    }
+
+    /// The corners of every panel of the plane bent by the mode sizes
+    /// `sizes`, body frame: the points of the bent plane that can touch the
+    /// hall. A corner that panels share appears once per panel, since the
+    /// panels move apart. Moved as in [`FlexModel::bent`].
+    pub(crate) fn corners(&self, sizes: &[f64]) -> Vec<DVec3> {
+        let center_of_mass = self.structure.model().center_of_mass();
+        self.panel_moves(sizes)
+            .flat_map(|(panel, moved)| panel.outline().iter().map(move |&corner| moved(corner - center_of_mass)))
+            .collect()
+    }
+
+    /// Each panel with the rigid motion that the mode sizes `sizes` give it,
+    /// as a map of body-frame points, exact in the rotation.
+    fn panel_moves(&self, sizes: &[f64]) -> impl Iterator<Item = (&Panel, impl Fn(DVec3) -> DVec3)> {
+        self.plane.panels().iter().zip(&self.panel_motions).map(move |(panel, motions)| {
+            let (shift, turn) = combine(motions.iter().map(|m| (m.shift, m.turn)), sizes);
+            // A panel without triangles of its own has no motion.
+            let centre = motions.first().map_or(DVec3::ZERO, |m| m.centre);
+            let rotation = DQuat::from_scaled_axis(turn);
+            (panel, move |point: DVec3| centre + rotation * (point - centre) + shift)
+        })
     }
 
     /// How far each part of `structure().parts()` has turned against the
