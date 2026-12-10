@@ -11,7 +11,9 @@ data.json holds numbers that the fold engine computed; dump.rs writes it
 Four small pictures are sketches instead, and say so in the picture or in
 the function that draws them: the tear rule and the moved line (numbers of
 two tests in crates/paper-fold/tests/folding.rs), and the two slivers and
-the section of the blocked fold (not to scale).
+the section of the blocked fold (not to scale). One whole figure is a
+sketch too: layer-conditions.svg, the four ways a layer order can put
+paper through paper.
 """
 
 from __future__ import annotations
@@ -1348,6 +1350,526 @@ def fig_kawasaki():
     svg.save("kawasaki.svg")
 
 
+# ---------------------------------------------------------------- tucks and reverse folds
+
+MOVES_DATA = DATA["moves"]
+ZIP = DATA["zip_dart"]
+
+
+def free_line(x, y, degrees):
+    """A `Free` line of the engine: a point and an angle from +x."""
+    return {"point": (x, y), "dir": (math.cos(math.radians(degrees)), math.sin(math.radians(degrees)))}
+
+
+def interval_on(polygon, line):
+    """The positions along `line` where it runs inside a convex counter-clockwise polygon, or None."""
+    lo, hi = -1e9, 1e9
+    for i, a in enumerate(polygon):
+        b = polygon[(i + 1) % len(polygon)]
+        inward = perp(sub(b, a))
+        rate = dot(inward, line["dir"])
+        offset = dot(inward, sub(line["point"], a))
+        if abs(rate) < 1e-12:
+            if offset < -1e-12:
+                return None
+            continue
+        t = -offset / rate
+        if rate > 0:
+            lo = max(lo, t)
+        else:
+            hi = min(hi, t)
+    return (lo, hi) if hi - lo > 1e-9 else None
+
+
+def section_of(packet, line, name_of):
+    """A cut through a flat packet along `line`: one bar per facet the line crosses, in layer order,
+    and one seam where two facets joined on the sheet meet on the cut.
+
+    A bar is (level, from, to, label, facet); a seam is (position, lower level, upper level, folded).
+    Levels count the facets on the cut from the bottom; the true heights are a paper thickness apart."""
+    facets = packet["facets"]
+    crossed = [(i, interval_on(facet["on_packet"], line)) for i, facet in enumerate(facets)]
+    crossed = [(i, span) for i, span in crossed if span]
+    level = {i: rank for rank, (i, _) in enumerate(crossed)}
+    bars = [(level[i], span[0], span[1], name_of(facets[i]), facets[i]) for i, span in crossed]
+    seams = []
+    for i, _ in crossed:
+        for j, _ in crossed:
+            if j <= i:
+                continue
+            edge = shared_edge(facets[i]["outline"], facets[j]["outline"])
+            if not edge:
+                continue
+            a, b = (apply_iso(facets[i]["placement"], p) for p in edge)
+            da, db = signed_distance(line, a), signed_distance(line, b)
+            if da * db > 1e-18 or abs(da - db) < 1e-12:
+                continue
+            at = add(a, sub(b, a), da / (da - db))
+            t = dot(sub(at, line["point"]), line["dir"])
+            span_i = interval_on(facets[i]["on_packet"], line)
+            span_j = interval_on(facets[j]["on_packet"], line)
+            # Folded if both facets lie on the same side of the seam along the cut.
+            side = lambda span: (span[0] + span[1]) / 2 > t
+            seams.append((t, level[i], level[j], side(span_i) == side(span_j)))
+    return bars, seams
+
+
+def draw_layers(svg, origin, scale, gap, bars, seams, t0, colour_of=None, width=5.0, label_side="left"):
+    """Bars and seams of a section. `origin` is where position t0 and level 0 lie on the page."""
+    x = lambda t: origin[0] + (t - t0) * scale
+    y = lambda level: origin[1] - level * gap
+    for level, a, b, label, facet in bars:
+        fill = colour_of(facet) if colour_of else (facet_fill(facet) if facet else INK)
+        svg.line((x(a), y(level)), (x(b), y(level)), stroke=fill, width=width, cap="butt")
+        if label:
+            if label_side == "left":
+                svg.text((x(a) - 8, y(level) + 4), label, anchor="end", weight="600", size=12)
+            else:
+                svg.text((x(b) + 8, y(level) + 4), label, weight="600", size=12)
+    for t, lower, upper, folded, *rest in seams:
+        colour = rest[0] if rest else INK
+        ends = [(a, b) for level, a, b, *_ in bars if level in (lower, upper)]
+        if folded:
+            # Both layers end here on the same side: the paper turns round in a half loop.
+            beyond = 1.0 if all((a + b) / 2 < t for a, b in ends) else -1.0
+            r = (upper - lower) * gap / 2
+            sweep = 1 if beyond > 0 else 0
+            svg.path(
+                f"M {f(x(t))} {f(y(lower))} A {f(max(r * 0.7, 4))} {f(r)} 0 0 {1 - sweep} {f(x(t))} {f(y(upper))}",
+                stroke=colour, width=2.2)
+        else:
+            svg.line((x(t), y(lower)), (x(t), y(upper)), stroke=colour, width=2.2)
+
+
+def label_by_region(regions):
+    """Names a facet by the first region (a test on a point of the sheet) that holds its centroid on the sheet."""
+    def name_of(facet):
+        c = centroid(facet["outline"])
+        for name, holds in regions:
+            if holds(c):
+                return name
+        return None
+    return name_of
+
+
+def fig_tuck():
+    """A tuck in section, next to a plain fold of the same flap, from the engine's packets."""
+    tuck = MOVES_DATA["tuck"]
+    svg = Svg(900, 520, "A tuck in section, compared with a fold of the same flap")
+    cut = free_line(0.105, 0.0, 90.0)
+    names = label_by_region([("flap", lambda c: c[1] < 0.08), ("roof", lambda c: c[1] > 0.2), ("sheet", lambda c: True)])
+    scale, gap, t0 = 2600, 18, 0.0
+    rows = [
+        (tuck["roof"], "before: the top 97 mm folded down (valley) is the roof of a pocket", None),
+        (tuck["tucked"], "Tuck, valley, along y = 80 mm: the flap lands right on its paper, under the roof", "order: sheet, flap, roof"),
+        (tuck["folded"], "Fold, valley, along the same line: the flap lands on top of everything", "order: sheet, roof, flap"),
+        (tuck["mountain_tucked"], "Tuck, mountain, after the top was folded behind: right under its paper", "order: roof, flap, sheet"),
+    ]
+    y = 40
+    for packet, title, order in rows:
+        svg.text((40, y), title, weight="600", size=13)
+        bars, seams = section_of(packet, cut, names)
+        base = y + 18 + gap * (len(bars) - 1) + 8
+        draw_layers(svg, (110, base), scale, gap, bars, seams, t0)
+        if order:
+            svg.text((740, base - gap), order, size=12)
+        y = base + 46
+    axis_y = y - 26
+    for mm_at in (0, 80, 103, 160, 200):
+        at = 110 + mm_at / 1000 * scale
+        svg.line((at, axis_y - 6), (at, axis_y), stroke=INK, width=1)
+        svg.text((at, axis_y + 14), f"{mm_at}", anchor="middle", size=11)
+    svg.text((110 + 0.215 * scale, axis_y + 14), "y on the packet, mm", size=11)
+    legend_swatch(svg, (40, 490), FRONT, "front of the paper faces up", opacity=0.6)
+    legend_swatch(svg, (260, 490), BACK, "back faces up", opacity=0.6)
+    svg.text((420, 501), "A4 cut along x = 105 mm. Layers drawn 18 points apart; on paper they are 0.1 mm apart.", size=11)
+    svg.save("tuck.svg")
+
+
+def fig_reverse_sections():
+    """Inside and outside reverse fold in section, and a plain fold of the same tip, from the engine's packets."""
+    rev = MOVES_DATA["reverse"]
+    svg = Svg(900, 530, "Reverse folds in section: the order of the four layers")
+    cut = free_line(0.06, 0.0, 90.0)
+    v = rev["v"]
+
+    def names(packet, tip_test):
+        def name_of(facet):
+            c = centroid(facet["outline"])
+            left = c[0] < 0.105
+            # The right half lies mirrored in the spine: test its point as it lies on the packet.
+            tip = tip_test(c if left else (0.21 - c[0], c[1]))
+            return ("l" if left else "u") if tip else ("L" if left else "U")
+        return name_of
+
+    above_45 = lambda c: signed_distance(rev["inside_45_line"], c) > 0
+    above_135 = lambda c: signed_distance(rev["outside_135_line"], c) > 0
+    rows = [
+        (rev["half"], "before: A4 folded in half; L is the left half of the sheet, U the right half on it", lambda c: False, "L U", (0.13, 0.26)),
+        (rev["inside_45"], "Reverse, Inside, θ = 45°: the tip goes between the layers", above_45, "L l u U", (0.13, 0.26)),
+        (rev["fold_45"], "Fold, valley, along the same line: the whole tip on top", above_45, "L U u l", (0.13, 0.26)),
+        (rev["outside_135"], "Reverse, Outside, θ = 135°: the tip wraps around the layers", above_135, "l L U u", (0.06, 0.19)),
+    ]
+    scale, gap = 3200, 16
+    y = 36
+    for packet, title, tip_test, order, (t0, t1) in rows:
+        svg.text((40, y), title, weight="600", size=13)
+        bars, seams = section_of(packet, cut, names(packet, tip_test))
+        bars = [(lv, max(a, t0), min(b, t1), lab, fc) for lv, a, b, lab, fc in bars if b > t0 and a < t1]
+        seams = [s for s in seams if t0 < s[0] < t1]
+        base = y + 18 + gap * (len(bars) - 1) + 8
+        draw_layers(svg, (120, base), scale, gap, bars, seams, t0)
+        svg.text((700, base - gap * 1.5), f"bottom to top: {order}", size=12, weight="600")
+        for mm_at in sorted({round(s[0] * 1000) for s in seams}):
+            at = 120 + (mm_at / 1000 - t0) * scale
+            svg.text((at, base + 16), f"{mm_at}", anchor="middle", size=10)
+        y = base + 40
+    notes = [
+        "The cut runs along x = 60 mm of the packet; numbers under a section: y of a crease, mm.",
+        "Half loops are folded creases. The spine of the body runs along x = 105 mm, beside the cut,",
+        "so it shows in no section. Inside, the tip's own spine shows at y = 200 mm. θ: the angle at V between the spine of the tip and the line across the flap.",
+    ]
+    for index, note in enumerate(notes):
+        svg.text((40, 482 + 15 * index), note, size=11)
+    svg.save("reverse-sections.svg")
+
+
+def fig_reverse_vertex():
+    """The four creases at V for an inside and an outside reverse fold, from the engine's crease patterns."""
+    rev = MOVES_DATA["reverse"]
+    v = rev["v"]
+    svg = Svg(900, 430, "The vertex of a reverse fold: angles and crease kinds")
+    panels = [(rev["inside_45"], "Inside, θ = 45°", 200), (rev["outside_135"], "Outside, θ = 135°", 560)]
+    names = {270: "spine of the body", 90: "spine of the tip"}
+    for packet, title, cx in panels:
+        centre = (cx, 220)
+        radius = 120
+        svg.text((cx - 150, 30), title, weight="700", size=14)
+        rays = []
+        for crease in packet["creases"]:
+            if crease["kind"] == "Guide":
+                continue
+            for a, b in ((crease["from"], crease["to"]), (crease["to"], crease["from"])):
+                if math.hypot(a[0] - v[0], a[1] - v[1]) < 1e-7:
+                    rays.append((round(math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) % 360, 6), crease["kind"]))
+        rays.sort()
+        sectors = [((rays[(i + 1) % len(rays)][0] - rays[i][0]) % 360) for i in range(len(rays))]
+        small = min(sectors)
+        for index, ((angle, _), sector) in enumerate(zip(rays, sectors)):
+            colour = MOVES if index % 2 == 0 else STOP
+            r = 46 if sector < 90 else 34
+            svg.arc(centre, r, angle, angle + sector, stroke=colour, width=2.4 if abs(sector - small) < 1e-6 else 1.4)
+            mid = math.radians(angle + sector / 2)
+            at = (centre[0] + (r + 22) * math.cos(mid), centre[1] - (r + 22) * math.sin(mid) + 4)
+            svg.text(at, f"{sector:.0f}°", fill=colour, anchor="middle", weight="600", size=12)
+        for angle, kind in rays:
+            valley = kind == "Valley"
+            end = (centre[0] + radius * math.cos(math.radians(angle)), centre[1] - radius * math.sin(math.radians(angle)))
+            svg.line(centre, end, stroke=VALLEY if valley else MOUNTAIN, width=2.6, dash=DASH_VALLEY if valley else DASH_MOUNTAIN)
+            name = names.get(round(angle) % 360, "new crease")
+            label = f"{'V' if valley else 'M'}: {name}"
+            lx = end[0] + (10 if math.cos(math.radians(angle)) > 0.1 else -10 if math.cos(math.radians(angle)) < -0.1 else 0)
+            ly = end[1] + (-8 if math.sin(math.radians(angle)) > 0.5 else 16 if math.sin(math.radians(angle)) < -0.5 else 4)
+            anchor = "start" if math.cos(math.radians(angle)) > 0.1 else "end" if math.cos(math.radians(angle)) < -0.1 else "middle"
+            svg.text((lx, ly), label, fill=VALLEY if valley else MOUNTAIN, anchor=anchor, size=12, weight="600")
+        svg.circle(centre, 4, fill=INK)
+        svg.text(add(centre, (8, 16)), "V", weight="700", size=13)
+        valleys = sum(1 for _, k in rays if k == "Valley")
+        svg.text((cx - 150, 380), f"Maekawa: V − M = {valleys} − {len(rays) - valleys} = {2 * valleys - len(rays)}", size=12)
+        svg.text((cx - 150, 397), f"Kawasaki: {sectors[0]:.0f}° + {sectors[2]:.0f}° = {sectors[1]:.0f}° + {sectors[3]:.0f}° = 180°", size=12)
+        svg.text((cx - 150, 414), f"smallest run ({small:.0f}°, {small:.0f}°): its three creases are not all alike", size=12)
+    legend_line(svg, (770, 60), VALLEY, "valley", dash=DASH_VALLEY)
+    legend_line(svg, (770, 82), MOUNTAIN, "mountain", dash=DASH_MOUNTAIN)
+    svg.text((770, 120), "kinds as seen on", size=11)
+    svg.text((770, 134), "the front of the sheet", size=11)
+    svg.text((770, 160), "bold arcs: the run of", size=11)
+    svg.text((770, 174), "small equal sectors", size=11)
+    svg.save("reverse-vertex.svg")
+
+
+def fig_layer_conditions():
+    """The four ways the order of layers lets paper pass through paper. Sketches in section, not engine output."""
+    svg = Svg(900, 300, "The four conditions on the layer order of a flat folding, each broken")
+    gap, scale = 18, 110
+    bar = lambda level, a, b, label=None: (level, a, b, label, None)
+    cases = [
+        ("1. paper inside a folded crease",
+         "it runs across the crease line",
+         [bar(0, 0, 1), bar(2, 0, 1), bar(1, 0.25, 1.6, "c")],
+         [(1.0, 0, 2, True)], 1),
+        ("2. two folded creases interleave",
+         "same line, same side: they cross",
+         [bar(0, 0, 1), bar(2, 0, 1), bar(1, 0.2, 1), bar(3, 0.2, 1)],
+         [(1.0, 0, 2, True), (1.0, 1, 3, True)], None),
+        ("3. flat crease inside a folded one",
+         "its paper goes on past the loop",
+         [bar(0, 0, 1), bar(2, 0, 1), bar(1, 0.25, 1), bar(1, 1, 1.6)],
+         [(1.0, 0, 2, True), (1.0, 1, 1, False)], 1),
+        ("4. two flat creases cross",
+         "the order swaps at the line",
+         [bar(0, 0, 1, "a"), bar(1, 0, 1, "b"), bar(1, 1, 1.8), bar(0, 1, 1.8)],
+         [], None),
+    ]
+    for index, (title, note, bars, seams, highlight) in enumerate(cases):
+        x0 = 30 + index * 222
+        svg.text((x0, 40), title, weight="600", size=12)
+        svg.text((x0, 58), note, size=11)
+        colour_of = lambda facet: INK
+        origin = (x0 + 30, 200)
+        draw_layers(svg, origin, scale, gap, [(lv, a, b, lab, None) for lv, a, b, lab, _ in bars], seams, 0.0,
+                    colour_of=lambda facet: FRONT, width=4.5)
+        if highlight is not None:
+            for lv, a, b, lab, _ in bars:
+                if lv == highlight:
+                    svg.line((origin[0] + a * scale, origin[1] - lv * gap), (origin[0] + b * scale, origin[1] - lv * gap),
+                             stroke=STOP, width=4.5, cap="butt")
+        if index == 3:
+            # The two flat pieces cross at the line: drawn as slanted joins.
+            x = origin[0] + scale
+            svg.line((x - 1, origin[1]), (x + 14, origin[1] - gap), stroke=STOP, width=2.4)
+            svg.line((x - 1, origin[1] - gap), (x + 14, origin[1]), stroke=STOP, width=2.4)
+            svg.text((origin[0] + 1.8 * scale + 8, origin[1] + 4), "b", weight="600", size=12)
+            svg.text((origin[0] + 1.8 * scale + 8, origin[1] - gap + 4), "a", weight="600", size=12)
+        if index == 1:
+            # Mark the crossing of the two half loops.
+            svg.circle((origin[0] + scale + 9, origin[1] - 1.5 * gap), 6, fill="none", stroke=STOP, width=2)
+        line_x = origin[0] + scale
+        svg.line((line_x, 92), (line_x, 226), stroke=LINE, width=1, dash="3 4")
+        svg.text((line_x, 244), "crease line", anchor="middle", fill=LINE, size=11)
+    svg.text((30, 278), "Sketches in section, not engine output: layers seen edge-on, a half loop is a folded crease. Orange: the paper that passes through paper.", size=11)
+    svg.save("layer-conditions.svg")
+
+
+def fig_no_spine():
+    """The three ways a reverse fold finds no spine, from the engine's refusals."""
+    rev = MOVES_DATA["reverse"]
+    refusals = rev["no_spine"]
+    sheet = {"facets": [{"on_packet": SHEET_CORNERS, "placement": {"mirrored": False}}]}
+    cases = [
+        (sheet, free_line(0.105, 0.2, 315.0), refusals["one_layer"], "one layer: no spine at all"),
+        (rev["half"], free_line(0.05, 0.0, 90.0), refusals["beside_the_spine"], "line beside the spine: two strips,"),
+        (rev["quarters"], free_line(0.08, 0.15, 45.0), refusals["two_spines"], "folded in half twice: two spines"),
+    ]
+    svg = Svg(900, 430, "Three moved papers that a reverse fold refuses as NoSpine")
+    scale = 1000
+    for index, (packet, line, refusal, title) in enumerate(cases):
+        x0 = 40 + index * 290
+        view = View((x0, 370), scale)
+        svg.text((x0, 30), title, weight="600", size=12)
+        if index == 1:
+            svg.text((x0, 46), "joined to each other nowhere", weight="600", size=12)
+        draw_packet(svg, view, packet, opacity=0.25, width=0.7)
+        box = packet_bounds(packet)
+        for facet in packet["facets"]:
+            left, _ = split_polygon(facet["on_packet"], line)
+            if len(left) >= 3:
+                svg.polygon(view.all(left), fill=MOVES, opacity=0.25, stroke="none")
+        a, b = clip_line(line, box, 0.01)
+        svg.arrow(view(a), view(b), stroke=LINE, width=1.8, head=8)
+        at = refusal["at"]["on_packet"]
+        if "point" in at:
+            svg.circle(view(at["point"]), 6, fill="none", stroke=STOP, width=2.4)
+            svg.circle(view(at["point"]), 2, fill=STOP)
+            what = "at: a point of the flap"
+        else:
+            p, q = at["segment"]
+            svg.line(view(p), view(q), stroke=STOP, width=4)
+            what = "at: the second spine"
+        svg.text((x0, 396), what, fill=STOP, size=12)
+        svg.text((x0, 412), f"facet {refusal['at']['facet']} of the packet before", size=11)
+    svg.save("no-spine.svg")
+
+
+def fig_fin():
+    """The tip of a sheet folded in half, reversed inside at θ = 30°: the spine of the tip turns by 2θ."""
+    fin = MOVES_DATA["fin"]
+    packet = fin["packet"]
+    svg = Svg(900, 460, "A fin made by an inside reverse fold at 30 degrees")
+    scale = 1350
+    view = View((80, 430), scale)
+    draw_packet(svg, view, packet, opacity=0.25, width=0.8)
+    v = (0.105, 0.2)
+    tip_facet = next(facet for facet in packet["facets"] if facet["moved_by"] == [0, 1] or facet["moved_by"] == [1])
+    tip_end = apply_iso(tip_facet["placement"], (0.105, 0.297))
+    tip_start = apply_iso(tip_facet["placement"], (0.105, 0.2))
+    svg.line(view((0.105, 0.0)), view(v), stroke=VALLEY, width=2.6, dash=DASH_VALLEY)
+    svg.text(add(view((0.105, 0.06)), (8, 0)), "spine of the body", fill=VALLEY, size=12)
+    svg.line(view(tip_start), view(tip_end), stroke=MOUNTAIN, width=2.6, dash=DASH_MOUNTAIN)
+    svg.line(view(v), view((0.105, 0.297)), stroke=INK, width=1, dash="2 4")
+    svg.text(add(view((0.105, 0.297)), (6, -4)), "where the tip's spine lay", size=11)
+    line = free_line(v[0], v[1], 300.0)
+    a, b = clip_line(line, packet_bounds(packet), 0.02)
+    svg.line(view(a), view(b), stroke=LINE, width=1.4, dash="6 4")
+    svg.text(add(view(b), (6, 12)), "fold line", fill=LINE, size=12)
+    up = 90.0
+    svg.arc(view(v), 80, up, 120.0, stroke=MOVES, width=2.2)
+    svg.text(add(view(v), (-25, -92)), "θ = 30°", fill=MOVES, weight="600", size=13, anchor="middle")
+    turned = math.degrees(math.atan2(tip_end[1] - tip_start[1], tip_end[0] - tip_start[0]))
+    svg.arc(view(v), 48, min(turned, 90.0), max(turned, 90.0), stroke=STOP, width=2.2)
+    svg.text(add(view(v), (-58, -50)), "2θ = 60°", fill=STOP, weight="600", size=13, anchor="middle")
+    svg.circle(view(v), 4, fill=INK)
+    svg.text(add(view(v), (8, 18)), "V", weight="700", size=13)
+    x = 520
+    notes = [
+        "The packet: A4 folded in half along its long",
+        "centre line (spine at x = 105 mm), then the tip",
+        "reversed inside along a line at θ = 30° to the",
+        "spine of the tip, where the line crosses the flap.",
+        "",
+        "The tip is mirrored across the fold line, so its",
+        "spine turns by twice the angle between the two:",
+        "2θ = 60°. Shaped flat, the engine places the",
+        f"spine of the tip at {fin['fin_angle']:.4f}° to the keel's.",
+        "",
+        "Opening the reverse fold:",
+        f"  {fin['open_reverse']}",
+        "Opening the fold in half while it is closed:",
+        f"  {fin['open_spine']}",
+    ]
+    for index, note in enumerate(notes):
+        svg.text((x, 60 + 17 * index), note, size=12)
+    legend_line(svg, (x, 330), VALLEY, "valley, seen on the front", dash=DASH_VALLEY)
+    legend_line(svg, (x, 352), MOUNTAIN, "mountain: the spine of the tip, reversed", dash=DASH_MOUNTAIN)
+    svg.text((x, 390), "pink, dashed: the fold line through V", fill=LINE, size=12)
+    svg.save("fin.svg")
+
+
+def fig_zip_steps():
+    """Every step of the Zip Dart: the packet before the step, the paper that moves and the line."""
+    steps = ZIP["steps"]
+    svg = Svg(900, 620, "The twelve steps of the Zip Dart")
+    scale = 560
+    cell = 145
+    sheet_packet = {"facets": [{"on_packet": SHEET_CORNERS, "placement": {"mirrored": False}}]}
+    svg.text((20, 22), "the packet before each step, with its line: the paper left of the arrow moves (green)", weight="600", size=13)
+    colours = {"Crease": INK, "Fold": VALLEY, "Tuck": MOVES, "Reverse": STOP}
+    for index, step in enumerate(steps):
+        row, col = divmod(index, 6)
+        x = 22 + col * cell
+        base = 74 + row * 280 + 0.297 * scale
+        before = sheet_packet if index == 0 else steps[index - 1]["after"]
+        view = View((x, base), scale)
+        kind = step["kind"]
+        label = f"{index}  {kind.lower()}" + (f", {step['direction'].lower()}" if step["direction"] else "")
+        svg.text((x, base - 0.297 * scale - 14), label, size=12, weight="600",
+                 fill=MOUNTAIN if step["direction"] == "Mountain" else colours[kind])
+        draw_packet(svg, view, before, opacity=0.2, width=0.6)
+        for piece in step["moving"]:
+            svg.polygon(view.all([apply_iso(piece["from"], p) for p in piece["outline"]]), fill=MOVES, opacity=0.4, stroke="none")
+        a, b = clip_line(step["line"], packet_bounds(before), 0.01)
+        if kind == "Crease":
+            svg.line(view(a), view(b), stroke=LINE, width=1.6, dash="5 4")
+        else:
+            svg.arrow(view(a), view(b), stroke=LINE, width=1.6, head=7)
+        after = step["after"]
+        plural = lambda n, word: f"{n} {word}{'' if n == 1 else 's'}"
+        svg.text((x, base + 20), f"after: {plural(len(after['facets']), 'facet')}, {plural(after['thickest']['layers'], 'layer')}", size=11)
+        if step["choice"] and step["choice"] != "All":
+            svg.text((x, base + 34), step["choice"], size=11)
+    legend_swatch(svg, (20, 586), FRONT, "front up", opacity=0.3)
+    legend_swatch(svg, (120, 586), BACK, "back up", opacity=0.3)
+    legend_swatch(svg, (220, 586), MOVES, "moves in this step", opacity=0.45)
+    svg.text((400, 597), "Steps 3 and 4: inside reverse folds. Steps 7 and 8: tucks.", size=12)
+    svg.save("zip-dart-steps.svg")
+
+
+def fig_zip_crease_pattern():
+    """The crease pattern of the folded Zip Dart, with its inner vertices."""
+    packet = ZIP["packet"]
+    width, height = ZIP["paper"]["width"], ZIP["paper"]["height"]
+    svg = Svg(820, 580, "The crease pattern of the Zip Dart")
+    scale = 1650
+    view = View((60, 540), scale)
+    svg.polygon(view.all(SHEET_CORNERS), fill=FRONT, opacity=0.08, width=1.2)
+    kinds = []
+    ends = {}
+    for crease in packet["creases"]:
+        kind = crease["kind"]
+        kinds.append(kind)
+        if kind == "Guide":
+            svg.line(view(crease["from"]), view(crease["to"]), stroke=INK, width=1, dash="2 4")
+            continue
+        valley = kind == "Valley"
+        svg.line(view(crease["from"]), view(crease["to"]), stroke=VALLEY if valley else MOUNTAIN, width=2,
+                 dash=DASH_VALLEY if valley else DASH_MOUNTAIN)
+        for p in (crease["from"], crease["to"]):
+            key = (round(p[0], 7), round(p[1], 7))
+            ends[key] = ends.get(key, 0) + 1
+    inner = [p for p, n in ends.items() if 1e-7 < p[0] < width - 1e-7 and 1e-7 < p[1] < height - 1e-7]
+    for p in inner:
+        svg.circle(view(p), 5, fill="none", stroke=STOP, width=1.8)
+    nose = (0.105, 0.192)
+    svg.text(add(view(nose), (10, -10)), f"nose: {ends[(0.105, 0.192)]} creases", fill=STOP, weight="600", size=12)
+    x = 440
+    legend_line(svg, (x, 40), VALLEY, f"valley, seen on the front ({kinds.count('Valley')})", dash=DASH_VALLEY)
+    legend_line(svg, (x, 62), MOUNTAIN, f"mountain ({kinds.count('Mountain')})", dash=DASH_MOUNTAIN)
+    if kinds.count("Guide"):
+        legend_line(svg, (x, 84), INK, f"guide ({kinds.count('Guide')})", dash="2 4", width=1)
+    notes = [
+        f"Orange circles: the {len(inner)} inner vertices. At each,",
+        "Maekawa (V − M = ±2) and Kawasaki (alternate",
+        "sectors sum to 180°) hold.",
+        "",
+        "Below the nose, at (52.5, 139.5) and (157.5, 139.5):",
+        "the vertices of the two tucks, 3 V and 1 M each.",
+        "Above them, at y = 244.5 mm: where the corner",
+        "folds of steps 5 and 6 cross the reverse creases.",
+        "",
+        "The nose, (105, 192) mm, collects the waterbomb",
+        "base (steps 2 to 4) and both wing folds: 16",
+        "creases, 9 V and 7 M, sectors of 7.8° and 37.2°.",
+        "",
+        "Coordinates in mm on the sheet, origin bottom left.",
+    ]
+    for index, note in enumerate(notes):
+        svg.text((x, 130 + 17 * index), note, size=12)
+    svg.save("zip-dart-crease-pattern.svg")
+
+
+def fig_zip_views():
+    """The shaped Zip Dart from above, from the side and from the front."""
+    plane = ZIP["plane"]
+    svg = Svg(900, 560, "The shaped Zip Dart in three views")
+    scale = 1900
+    com = plane["centre_of_mass"]
+    corners = [c for panel in plane["panels"] for c in panel["outline"]]
+    nose, tail = max(c[0] for c in corners), min(c[0] for c in corners)
+    span = max(c[2] for c in corners) - min(c[2] for c in corners)
+    depth = -min(c[1] for c in corners)
+
+    def colour_of(panel):
+        return FRONT if abs(panel["normal"][1]) > 0.9 else BACK
+
+    def draw(project, opacity=0.18):
+        for panel in plane["panels"]:
+            svg.polygon([project(c) for c in panel["outline"]], fill=colour_of(panel), opacity=opacity, stroke=INK, width=0.6)
+
+    def mark_centre(at):
+        svg.circle(at, 5, fill="none", stroke=MOUNTAIN, width=2)
+        svg.circle(at, 1.6, fill=MOUNTAIN)
+
+    top = lambda c: (330 + c[0] * scale, 140 + c[2] * scale)
+    svg.text((40, 28), "from above (x to the nose, z to the right wing)", weight="600", size=13)
+    draw(top)
+    mark_centre(top(com))
+    svg.text(add(top((nose, 0, 0)), (8, 4)), "nose")
+    svg.text(add(top((tail, 0, span / 2)), (0, 18)), f"span {span * 1000:.1f} mm", size=12)
+    side = lambda c: (330 + c[0] * scale, 330 - c[1] * scale)
+    svg.text((40, 280), "from the side (y up)", weight="600", size=13)
+    draw(side)
+    mark_centre(side(com))
+    svg.text(add(side((tail, -depth, 0)), (0, 20)), f"keel {depth * 1000:.1f} mm deep", size=12)
+    share = ZIP["centre_of_mass_from_nose"]
+    svg.text((40, 470), f"centre of mass (red ring): {share * 100:.1f} % of the length behind the nose; length {ZIP['length'] * 1000:.1f} mm", fill=MOUNTAIN, size=12)
+    front = lambda c: (770 + c[2] * scale * 1.2, 330 - c[1] * scale * 1.2)
+    svg.text((660, 280), "from the front", weight="600", size=13)
+    draw(front, opacity=0.25)
+    legend_swatch(svg, (40, 492), FRONT, "wing panels", opacity=0.3)
+    legend_swatch(svg, (180, 492), BACK, "keel panels", opacity=0.3)
+    svg.text((40, 530), f"{len(plane['panels'])} panels, mass {plane['mass'] * 1000:.2f} g. Wings opened to 90°, no bends. Plane frame: +x nose, +y up, +z right wing.", size=12)
+    svg.save("zip-dart-views.svg")
+
+
 def main():
     fig_split()
     fig_reflection()
@@ -1367,6 +1889,15 @@ def main():
     fig_dart_views()
     fig_dart_root()
     fig_kawasaki()
+    fig_tuck()
+    fig_reverse_sections()
+    fig_reverse_vertex()
+    fig_layer_conditions()
+    fig_no_spine()
+    fig_fin()
+    fig_zip_steps()
+    fig_zip_crease_pattern()
+    fig_zip_views()
 
 
 if __name__ == "__main__":

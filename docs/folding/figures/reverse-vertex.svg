@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 430" width="900" height="430" role="img">
+  <title>The vertex of a reverse fold: angles and crease kinds</title>
+  <text x="50" y="30" font-size="14" fill="#8a96a8" text-anchor="start" font-weight="700" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Inside, θ = 45°</text>
+  <path d="M 232.53 187.47 A 46 46 0 0 0 200 174" fill="none" stroke="#52b17e" stroke-width="2.4"/>
+  <text x="226.02" y="161.18" font-size="12" fill="#52b17e" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">45°</text>
+  <path d="M 200 174 A 46 46 0 0 0 167.47 187.47" fill="none" stroke="#e3963b" stroke-width="2.4"/>
+  <text x="173.98" y="161.18" font-size="12" fill="#e3963b" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">45°</text>
+  <path d="M 175.96 195.96 A 34 34 0 0 0 200 254" fill="none" stroke="#52b17e" stroke-width="1.4"/>
+  <text x="148.26" y="245.43" font-size="12" fill="#52b17e" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">135°</text>
+  <path d="M 200 254 A 34 34 0 0 0 224.04 195.96" fill="none" stroke="#e3963b" stroke-width="1.4"/>
+  <text x="251.74" y="245.43" font-size="12" fill="#e3963b" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">135°</text>
+  <line x1="200" y1="220" x2="284.85" y2="135.15" stroke="#4f8fd6" stroke-width="2.6" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="7 4"/>
+  <text x="294.85" y="127.15" font-size="12" fill="#4f8fd6" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">V: new crease</text>
+  <line x1="200" y1="220" x2="200" y2="100" stroke="#e0685a" stroke-width="2.6" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="9 3 2 3"/>
+  <text x="200" y="92" font-size="12" fill="#e0685a" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">M: spine of the tip</text>
+  <line x1="200" y1="220" x2="115.15" y2="135.15" stroke="#4f8fd6" stroke-width="2.6" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="7 4"/>
+  <text x="105.15" y="127.15" font-size="12" fill="#4f8fd6" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">V: new crease</text>
+  <line x1="200" y1="220" x2="200" y2="340" stroke="#4f8fd6" stroke-width="2.6" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="7 4"/>
+  <text x="200" y="356" font-size="12" fill="#4f8fd6" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">V: spine of the body</text>
+  <circle cx="200" cy="220" r="4" fill="#8a96a8" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <text x="208" y="236" font-size="13" fill="#8a96a8" text-anchor="start" font-weight="700" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">V</text>
+  <text x="50" y="380" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Maekawa: V − M = 3 − 1 = 2</text>
+  <text x="50" y="397" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Kawasaki: 45° + 135° = 45° + 135° = 180°</text>
+  <text x="50" y="414" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">smallest run (45°, 45°): its three creases are not all alike</text>
+  <text x="410" y="30" font-size="14" fill="#8a96a8" text-anchor="start" font-weight="700" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Outside, θ = 135°</text>
+  <path d="M 560 186 A 34 34 0 0 0 535.96 244.04" fill="none" stroke="#52b17e" stroke-width="1.4"/>
+  <text x="508.26" y="202.57" font-size="12" fill="#52b17e" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">135°</text>
+  <path d="M 527.47 252.53 A 46 46 0 0 0 560 266" fill="none" stroke="#e3963b" stroke-width="2.4"/>
+  <text x="533.98" y="286.82" font-size="12" fill="#e3963b" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">45°</text>
+  <path d="M 560 266 A 46 46 0 0 0 592.53 252.53" fill="none" stroke="#52b17e" stroke-width="2.4"/>
+  <text x="586.02" y="286.82" font-size="12" fill="#52b17e" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">45°</text>
+  <path d="M 584.04 244.04 A 34 34 0 0 0 560 186" fill="none" stroke="#e3963b" stroke-width="1.4"/>
+  <text x="611.74" y="202.57" font-size="12" fill="#e3963b" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">135°</text>
+  <line x1="560" y1="220" x2="560" y2="100" stroke="#e0685a" stroke-width="2.6" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="9 3 2 3"/>
+  <text x="560" y="92" font-size="12" fill="#e0685a" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">M: spine of the tip</text>
+  <line x1="560" y1="220" x2="475.15" y2="304.85" stroke="#e0685a" stroke-width="2.6" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="9 3 2 3"/>
+  <text x="465.15" y="320.85" font-size="12" fill="#e0685a" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">M: new crease</text>
+  <line x1="560" y1="220" x2="560" y2="340" stroke="#4f8fd6" stroke-width="2.6" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="7 4"/>
+  <text x="560" y="356" font-size="12" fill="#4f8fd6" text-anchor="middle" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">V: spine of the body</text>
+  <line x1="560" y1="220" x2="644.85" y2="304.85" stroke="#e0685a" stroke-width="2.6" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="9 3 2 3"/>
+  <text x="654.85" y="320.85" font-size="12" fill="#e0685a" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">M: new crease</text>
+  <circle cx="560" cy="220" r="4" fill="#8a96a8" fill-opacity="1" stroke="none" stroke-width="1"/>
+  <text x="568" y="236" font-size="13" fill="#8a96a8" text-anchor="start" font-weight="700" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">V</text>
+  <text x="410" y="380" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Maekawa: V − M = 1 − 3 = -2</text>
+  <text x="410" y="397" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Kawasaki: 135° + 45° = 45° + 135° = 180°</text>
+  <text x="410" y="414" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">smallest run (45°, 45°): its three creases are not all alike</text>
+  <line x1="770" y1="66" x2="796" y2="66" stroke="#4f8fd6" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="7 4"/>
+  <text x="802" y="71" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">valley</text>
+  <line x1="770" y1="88" x2="796" y2="88" stroke="#e0685a" stroke-width="2" stroke-opacity="1" stroke-linecap="round" stroke-dasharray="9 3 2 3"/>
+  <text x="802" y="93" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">mountain</text>
+  <text x="770" y="120" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">kinds as seen on</text>
+  <text x="770" y="134" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">the front of the sheet</text>
+  <text x="770" y="160" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">bold arcs: the run of</text>
+  <text x="770" y="174" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">small equal sectors</text>
+</svg>

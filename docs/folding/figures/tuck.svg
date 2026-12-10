@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 520" width="900" height="520" role="img">
+  <title>A tuck in section, compared with a fold of the same flap</title>
+  <text x="40" y="40" font-size="13" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">before: the top 97 mm folded down (valley) is the roof of a pocket</text>
+  <line x1="110" y1="84" x2="630" y2="84" stroke="#5d9bd3" stroke-width="5" stroke-opacity="1" stroke-linecap="butt"/>
+  <text x="102" y="88" font-size="12" fill="#8a96a8" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">sheet</text>
+  <line x1="377.8" y1="66" x2="630" y2="66" stroke="#d6a03c" stroke-width="5" stroke-opacity="1" stroke-linecap="butt"/>
+  <text x="369.8" y="70" font-size="12" fill="#8a96a8" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">roof</text>
+  <path d="M 630 84 A 6.3 9 0 0 0 630 66" fill="none" stroke="#8a96a8" stroke-width="2.2"/>
+  <text x="40" y="130" font-size="13" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Tuck, valley, along y = 80 mm: the flap lands right on its paper, under the roof</text>
+  <line x1="318" y1="192" x2="630" y2="192" stroke="#5d9bd3" stroke-width="5" stroke-opacity="1" stroke-linecap="butt"/>
+  <text x="310" y="196" font-size="12" fill="#8a96a8" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">sheet</text>
+  <line x1="318" y1="174" x2="526" y2="174" stroke="#d6a03c" stroke-width="5" stroke-opacity="1" stroke-linecap="butt"/>
+  <text x="310" y="178" font-size="12" fill="#8a96a8" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">flap</text>
+  <line x1="377.8" y1="156" x2="630" y2="156" stroke="#d6a03c" stroke-width="5" stroke-opacity="1" stroke-linecap="butt"/>
+  <text x="369.8" y="160" font-size="12" fill="#8a96a8" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">roof</text>
+  <path d="M 318 192 A 6.3 9 0 0 1 318 174" fill="none" stroke="#8a96a8" stroke-width="2.2"/>
+  <path d="M 630 192 A 12.6 18 0 0 0 630 156" fill="none" stroke="#8a96a8" stroke-width="2.2"/>
+  <text x="740" y="174" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">order: sheet, flap, roof</text>
+  <text x="40" y="238" font-size="13" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Fold, valley, along the same line: the flap lands on top of everything</text>
+  <line x1="318" y1="300" x2="630" y2="300" stroke="#5d9bd3" stroke-width="5" stroke-opacity="1" stroke-linecap="butt"/>
+  <text x="310" y="304" font-size="12" fill="#8a96a8" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">sheet</text>
+  <line x1="377.8" y1="282" x2="630" y2="282" stroke="#d6a03c" stroke-width="5" stroke-opacity="1" stroke-linecap="butt"/>
+  <text x="369.8" y="286" font-size="12" fill="#8a96a8" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">roof</text>
+  <line x1="318" y1="264" x2="526" y2="264" stroke="#d6a03c" stroke-width="5" stroke-opacity="1" stroke-linecap="butt"/>
+  <text x="310" y="268" font-size="12" fill="#8a96a8" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">flap</text>
+  <path d="M 630 300 A 6.3 9 0 0 0 630 282" fill="none" stroke="#8a96a8" stroke-width="2.2"/>
+  <path d="M 318 300 A 12.6 18 0 0 1 318 264" fill="none" stroke="#8a96a8" stroke-width="2.2"/>
+  <text x="740" y="282" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">order: sheet, roof, flap</text>
+  <text x="40" y="346" font-size="13" fill="#8a96a8" text-anchor="start" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">Tuck, mountain, after the top was folded behind: right under its paper</text>
+  <line x1="377.8" y1="408" x2="630" y2="408" stroke="#d6a03c" stroke-width="5" stroke-opacity="1" stroke-linecap="butt"/>
+  <text x="369.8" y="412" font-size="12" fill="#8a96a8" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">roof</text>
+  <line x1="318" y1="390" x2="526" y2="390" stroke="#d6a03c" stroke-width="5" stroke-opacity="1" stroke-linecap="butt"/>
+  <text x="310" y="394" font-size="12" fill="#8a96a8" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">flap</text>
+  <line x1="318" y1="372" x2="630" y2="372" stroke="#5d9bd3" stroke-width="5" stroke-opacity="1" stroke-linecap="butt"/>
+  <text x="310" y="376" font-size="12" fill="#8a96a8" text-anchor="end" font-weight="600" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">sheet</text>
+  <path d="M 630 408 A 12.6 18 0 0 0 630 372" fill="none" stroke="#8a96a8" stroke-width="2.2"/>
+  <path d="M 318 390 A 6.3 9 0 0 1 318 372" fill="none" stroke="#8a96a8" stroke-width="2.2"/>
+  <text x="740" y="390" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">order: roof, flap, sheet</text>
+  <line x1="110" y1="422" x2="110" y2="428" stroke="#8a96a8" stroke-width="1" stroke-opacity="1" stroke-linecap="round"/>
+  <text x="110" y="442" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">0</text>
+  <line x1="318" y1="422" x2="318" y2="428" stroke="#8a96a8" stroke-width="1" stroke-opacity="1" stroke-linecap="round"/>
+  <text x="318" y="442" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">80</text>
+  <line x1="377.8" y1="422" x2="377.8" y2="428" stroke="#8a96a8" stroke-width="1" stroke-opacity="1" stroke-linecap="round"/>
+  <text x="377.8" y="442" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">103</text>
+  <line x1="526" y1="422" x2="526" y2="428" stroke="#8a96a8" stroke-width="1" stroke-opacity="1" stroke-linecap="round"/>
+  <text x="526" y="442" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">160</text>
+  <line x1="630" y1="422" x2="630" y2="428" stroke="#8a96a8" stroke-width="1" stroke-opacity="1" stroke-linecap="round"/>
+  <text x="630" y="442" font-size="11" fill="#8a96a8" text-anchor="middle" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">200</text>
+  <text x="669" y="442" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">y on the packet, mm</text>
+  <polygon points="40,490 56,490 56,502 40,502" fill="#5d9bd3" fill-opacity="0.6" stroke="#8a96a8" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="62" y="501" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">front of the paper faces up</text>
+  <polygon points="260,490 276,490 276,502 260,502" fill="#d6a03c" fill-opacity="0.6" stroke="#8a96a8" stroke-opacity="1" stroke-width="1" stroke-linejoin="round"/>
+  <text x="282" y="501" font-size="12" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">back faces up</text>
+  <text x="420" y="501" font-size="11" fill="#8a96a8" text-anchor="start" font-weight="normal" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">A4 cut along x = 105 mm. Layers drawn 18 points apart; on paper they are 0.1 mm apart.</text>
+</svg>
