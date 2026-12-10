@@ -75,7 +75,7 @@ pub(crate) fn constructed_line(paper: &Paper, facets: &[Facet], line: &LineSpec)
 /// below this. Across a sheet of a metre they then stay within a nanometre
 /// ([`LENGTH_EPS`]) of being parallel; lines closer to parallel than that
 /// would cross too far away to compute the crossing.
-const PARALLEL_SINE: f64 = 1e-9;
+pub(crate) const PARALLEL_SINE: f64 = 1e-9;
 
 /// The fold line that lays the edge `moving` onto the line through `target`
 /// (Huzita–Justin axiom 3), with the moving edge on its left.

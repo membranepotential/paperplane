@@ -28,6 +28,7 @@ use std::collections::BTreeSet;
 
 use paper_geom::{ConvexPolygon, Line2, Side};
 
+use crate::construction::PARALLEL_SINE;
 use crate::joined::{Joined, components, lies_on};
 use crate::overlap::{Bounds, edge_lines, for_touching, overlap};
 use crate::{Direction, Facet, FlapChoice, LineSpec, Mark, ReverseWay, Step};
@@ -188,9 +189,10 @@ fn hangs_on(pieces: &[(&Facet, bool)], joined: &[Joined], line: &Line2, members:
     found.into_iter().collect()
 }
 
-/// Two lines that are the same line, up to [`paper_geom::LENGTH_EPS`].
+/// Two lines that are the same line, up to [`paper_geom::LENGTH_EPS`]:
+/// parallel by [`PARALLEL_SINE`], and a point of one lies on the other.
 fn same_line(a: &Line2, b: &Line2) -> bool {
-    a.dir().perp_dot(b.dir()).abs() < 1e-9 && a.side(b.point()) == Side::On
+    a.dir().perp_dot(b.dir()).abs() < PARALLEL_SINE && a.side(b.point()) == Side::On
 }
 
 /// Splits the moved paper of a reverse fold at its spine (D44): the line of
