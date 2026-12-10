@@ -1,6 +1,7 @@
 //! When the plane in work is written (D52): a short time after every
 //! change, at most once every [`INTERVAL`], and at once before the program
-//! closes or the page hides.
+//! closes or the page hides. A write that failed is tried again every
+//! [`INTERVAL`] until one succeeds.
 
 use super::store::StoreError;
 use super::work::Work;
@@ -69,14 +70,25 @@ impl Keeper {
         self.written.as_ref() != Some(work)
     }
 
+    /// In how many seconds a frame is due to write `work`, if it is not
+    /// written yet: also after a write that failed, so that the next try
+    /// does not wait for the player's next input.
+    pub fn wake_after(&self, work: &Work) -> Option<f64> {
+        match decide(self.changed(work), self.since) {
+            Decision::Nothing => None,
+            Decision::Wait(seconds) => Some(seconds),
+            Decision::Write => Some(0.0),
+        }
+    }
+
     /// Takes the outcome of writing `work`. Returns the failure if the
     /// player has not been told of it yet: one notice per kind of failure,
     /// not one per try.
-    pub fn wrote(&mut self, work: Work, outcome: Result<(), StoreError>) -> Option<StoreError> {
+    pub fn wrote(&mut self, work: &Work, outcome: Result<(), StoreError>) -> Option<StoreError> {
         self.since = 0.0;
         match outcome {
             Ok(()) => {
-                self.written = Some(work);
+                self.written = Some(work.clone());
                 self.told = None;
                 None
             }
@@ -126,7 +138,7 @@ mod tests {
             let now = work(frame % 8);
             if keeper.after_frame(1.0 / 60.0, &now) == Decision::Write {
                 writes += 1;
-                assert_eq!(keeper.wrote(now, Ok(())), None);
+                assert_eq!(keeper.wrote(&now, Ok(())), None);
             }
         }
         assert!((2..=3).contains(&writes), "{writes} writes in 4 s");
@@ -138,7 +150,7 @@ mod tests {
             waited += 0.1;
         }
         assert!(waited <= INTERVAL);
-        keeper.wrote(last.clone(), Ok(()));
+        keeper.wrote(&last, Ok(()));
         assert_eq!(keeper.after_frame(10.0, &last), Decision::Nothing);
     }
 
@@ -146,11 +158,14 @@ mod tests {
     fn a_failure_is_told_once_until_a_write_works_again() {
         let mut keeper = Keeper::default();
         assert_eq!(keeper.after_frame(0.0, &work(1)), Decision::Write, "the first change is written at once");
-        assert_eq!(keeper.wrote(work(1), Err(StoreError::Full)), Some(StoreError::Full));
+        assert_eq!(keeper.wrote(&work(1), Err(StoreError::Full)), Some(StoreError::Full));
         assert!(keeper.changed(&work(1)), "a failed write is not written");
-        assert_eq!(keeper.wrote(work(1), Err(StoreError::Full)), None, "told once");
-        assert_eq!(keeper.wrote(work(1), Err(StoreError::Forbidden)), Some(StoreError::Forbidden));
-        assert_eq!(keeper.wrote(work(1), Ok(())), None);
-        assert_eq!(keeper.wrote(work(2), Err(StoreError::Full)), Some(StoreError::Full), "told again after a success");
+        assert_eq!(keeper.wake_after(&work(1)), Some(INTERVAL), "and is tried again after the interval");
+        assert_eq!(keeper.wrote(&work(1), Err(StoreError::Full)), None, "told once");
+        assert_eq!(keeper.wake_after(&work(1)), Some(INTERVAL), "and tried again, also when told before");
+        assert_eq!(keeper.wrote(&work(1), Err(StoreError::Forbidden)), Some(StoreError::Forbidden));
+        assert_eq!(keeper.wrote(&work(1), Ok(())), None);
+        assert_eq!(keeper.wake_after(&work(1)), None, "written");
+        assert_eq!(keeper.wrote(&work(2), Err(StoreError::Full)), Some(StoreError::Full), "told again after a success");
     }
 }

@@ -16,8 +16,11 @@ use crate::journal::Noted;
 use crate::journal::event::ShelfAction;
 use crate::journal::note;
 use crate::state::{KeepWork, Offer, Replacement, StartProblem, Step};
-use crate::storage::text::{self as words, Place};
-use crate::storage::{Files, Given, Library, Listed, MemoryFiles, Offered, OpenError, Picked, SaveError, StoreError};
+use crate::storage::text::{self as words, Change, Failure, Place, Tried};
+use crate::storage::{
+    FetchError, Files, Given, Library, Listed, MemoryFiles, Offered, OpenError, Picked, PlaneId, PlaneName, SaveError,
+    StoreError,
+};
 use crate::ui::registry::TestId;
 use crate::ui::widgets;
 
@@ -76,18 +79,16 @@ impl Core {
     /// never written.
     pub fn attach_storage(&mut self, storage: Storage, keep: KeepWork) {
         let Storage { library, files, place } = storage;
+        self.keeping = Keeping { files, place };
         let problems = self.app.open_store(library, keep);
         // The first problem is the one the player reads; a store that
         // refuses to list refuses the rest for the same reason.
-        if let Some(problem) = problems.first() {
-            let text = match problem {
-                StartProblem::Shelf(error) => words::store_failed(error, &place),
-                StartProblem::Work(_) => words::work_unread().to_owned(),
-                StartProblem::SetAside(why) => words::restore_failed(why),
-            };
-            self.tell_problem(text);
+        match problems.into_iter().next() {
+            Some(StartProblem::Shelf(error)) => self.failed(Tried::ReadShelf, &error),
+            Some(StartProblem::Work(_)) => self.tell_problem(words::work_unread().to_owned()),
+            Some(StartProblem::SetAside(why)) => self.tell_problem(words::restore_failed(&why, &self.keeping.place)),
+            None => {}
         }
-        self.keeping = Keeping { files, place };
         self.ctx.request_repaint();
     }
 
@@ -95,25 +96,29 @@ impl Core {
     /// the window closes and when the page hides (D52).
     pub fn keep_now(&mut self) {
         if let Some(error) = self.app.keep_now() {
-            self.store_failed(&error);
+            self.failed(Tried::KeepWork, &error);
         }
     }
 
     /// Opens a plane file the player dropped onto the window or picked:
     /// its plane goes onto the shelf and opens, after the question if the
     /// plane in work has unsaved changes. A file that does not open leaves
-    /// everything as it was, and the player reads why.
+    /// everything as it was, and the player reads why: a file that could
+    /// not be read names the file, a shelf that could not take it says so.
     pub fn open_file(&mut self, picked: Picked) {
         let Picked { file_name, text } = picked;
         note::note(&self.ctx, Noted::Shelf(ShelfAction::OpenFile { name: file_name.clone() }));
-        let added = text.and_then(|text| self.app.add_file(&text, &file_name));
-        match added {
-            Ok((id, name)) => {
-                self.tell_done(words::added(&name), false);
-                self.replace_or_ask(Replacement::Saved { id, to: Step::Fold });
-            }
+        match text {
+            Ok(text) => match self.app.add_file(&text, &file_name) {
+                Ok((id, name)) => {
+                    self.tell_done(words::added(&name), false);
+                    self.replace_or_ask(Replacement::Saved { id, to: Step::Fold });
+                }
+                Err(OpenError::Read(why)) => self.tell_problem(words::refusal(&file_name, &why)),
+                Err(OpenError::Store(error)) => self.store_failed(&error),
+            },
             Err(OpenError::Read(why)) => self.tell_problem(words::refusal(&file_name, &why)),
-            Err(OpenError::Store(error)) => self.store_failed(&error),
+            Err(OpenError::Store(error)) => self.failed(Tried::ReadFile(file_name), &error),
         }
         self.ctx.request_repaint();
     }
@@ -140,7 +145,7 @@ impl Core {
         let fading = self.shell.told.as_ref().and_then(|told| told.fades_in);
         let kept = self.app.keep(passed);
         if let Some(error) = kept.failure {
-            self.store_failed(&error);
+            self.failed(Tried::KeepWork, &error);
             return Some(0.0);
         }
         match (kept.wake_after, fading) {
@@ -221,23 +226,28 @@ impl Core {
             Choice::Open(open) => self.replace_or_ask(Replacement::Gallery(open)),
             Choice::OpenSaved { id, to } => self.replace_or_ask(Replacement::Saved { id, to }),
             Choice::Rename { id, name } => {
+                let shown = self.shelf_name(id);
                 if let Err(error) = self.app.rename(id, name) {
-                    self.store_failed(&error);
+                    self.not_done(&shown, error, Change::Rename);
                 }
             }
-            Choice::Duplicate(id) => match self.app.duplicate(id) {
-                Ok(Some((_, name))) => self.tell_done(words::added(&name), false),
-                Ok(None) => {}
-                Err(error) => self.store_failed(&error),
-            },
+            Choice::Duplicate(id) => {
+                let shown = self.shelf_name(id);
+                match self.app.duplicate(id) {
+                    Ok((_, name)) => self.tell_done(words::added(&name), false),
+                    Err(error) => self.not_done(&shown, error, Change::Duplicate),
+                }
+            }
             Choice::Delete(id) => {
                 if let Err(error) = self.app.delete(id) {
                     self.store_failed(&error);
                 }
             }
             Choice::SaveToFile(id) => {
-                if let Some(file) = self.app.library().file_of(id) {
-                    self.give(&file);
+                let shown = self.shelf_name(id);
+                match self.app.file_of_saved(id) {
+                    Ok(file) => self.give(&file),
+                    Err(error) => self.not_done(&shown, error, Change::SaveToFile),
                 }
             }
             Choice::OpenFile => match self.keeping.files.offer() {
@@ -247,10 +257,29 @@ impl Core {
                     self.tell_problem(text);
                 }
                 Ok(Offered::Listed(files)) => self.shell.choosing_file = Some(files),
-                Err(error) => self.tell_problem(words::store_failed(&error, &self.keeping.files.place())),
+                Err(error) => self.failed(Tried::ListFiles, &error),
             },
         }
         self.ctx.request_repaint();
+    }
+
+    /// The name the shelf shows for the saved plane `id`: the plane the
+    /// player chose, as they know it.
+    fn shelf_name(&self, id: PlaneId) -> PlaneName {
+        self.app.library().get(id).map_or_else(PlaneName::untitled, |saved| saved.plane.name.clone())
+    }
+
+    /// Tells the player why `change` of the saved plane `name` did nothing.
+    fn not_done(&mut self, name: &PlaneName, error: FetchError, change: Change) {
+        match error {
+            FetchError::Gone => self.tell_problem(words::gone(name)),
+            FetchError::Unreadable(why) => self.tell_problem(words::unreadable(name, &why, change)),
+            // Rename and Duplicate write the shelf; a file only reads it.
+            FetchError::Store(why) => {
+                let tried = if change == Change::SaveToFile { Tried::ReadShelf } else { Tried::WritePlane };
+                self.failed(tried, &why);
+            }
+        }
     }
 
     /// Replaces the plane in work, or asks first if it has unsaved changes.
@@ -303,28 +332,41 @@ impl Core {
     /// "Show the folder" in the notice.
     pub(super) fn show_folder(&mut self) {
         if let Err(error) = self.keeping.files.show_folder() {
-            self.tell_problem(words::store_failed(&error, &self.keeping.files.place()));
+            self.failed(Tried::ShowFolder, &error);
         }
     }
 
     /// Hands `file` to the player, and says where it went natively.
     fn give(&mut self, file: &crate::storage::Outgoing) {
-        let place = self.keeping.files.place();
         match self.keeping.files.give(file) {
             Ok(Given::Downloaded) => {}
-            Ok(Given::Written { file }) => self.tell_done(words::wrote_file(&file, &folder_name(&place)), true),
-            Err(error) => self.tell_problem(words::store_failed(&error, &place)),
+            Ok(Given::Written { file }) => {
+                let folder = folder_name(&self.keeping.files.place());
+                self.tell_done(words::wrote_file(&file, &folder), true);
+            }
+            Err(error) => self.failed(Tried::WriteFile, &error),
         }
     }
 
-    /// Tells the player that the store refused.
+    /// Tells the player that the store refused to write a saved plane.
     pub(super) fn store_failed(&mut self, error: &StoreError) {
+        self.failed(Tried::WritePlane, error);
+    }
+
+    /// Tells the player what failed when the store or the system refused
+    /// what was `tried`, and what to do.
+    pub(super) fn failed(&mut self, tried: Tried, why: &StoreError) {
         // The system's own words go to the log, not to the player.
-        if let StoreError::Failed(message) = error {
+        if let StoreError::Failed(message) = why {
             crate::report(&format!("the store refused: {message}"));
         }
-        let text = words::store_failed(error, &self.keeping.place);
-        self.tell_problem(text);
+        // The folder the failure concerns: that of plane files for files,
+        // the store's for the shelf and the plane in work.
+        let place = match tried {
+            Tried::ListFiles | Tried::ShowFolder | Tried::WriteFile => self.keeping.files.place(),
+            Tried::ReadFile(_) | Tried::ReadShelf | Tried::WritePlane | Tried::KeepWork => self.keeping.place.clone(),
+        };
+        self.tell_problem(words::failed(&Failure { tried, why: why.clone() }, &place));
     }
 
     /// Says that something went well, for a few seconds.

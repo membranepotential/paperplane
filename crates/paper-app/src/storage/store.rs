@@ -50,12 +50,16 @@ impl Ids {
 pub enum Key {
     /// The plane in work (D52).
     Work,
-    /// A record of the plane in work that a start could not read, kept so
-    /// that a newer program can still open it (D52).
+    /// A record of the plane in work that a start could not read, set aside
+    /// so that nothing overwrites it (D52).
     SetAside,
     /// A saved plane: its plane file (D50).
     Plane(PlaneId),
 }
+
+/// The file of [`Key::SetAside`] in the folder of a native store, which the
+/// player reads when a record was set aside.
+pub const SET_ASIDE_FILE: &str = "set-aside.ron";
 
 /// Why a store could not do what it was asked. The player reads a plain
 /// sentence for each (`storage::text::store_failed`).
@@ -161,6 +165,12 @@ pub(crate) struct SharedStore(std::rc::Rc<std::cell::RefCell<MemoryStore>>);
 impl SharedStore {
     pub(crate) fn of(store: MemoryStore) -> SharedStore {
         SharedStore(std::rc::Rc::new(std::cell::RefCell::new(store)))
+    }
+
+    /// Puts `store` in the place of the store every handle shares, as a
+    /// full disk that is freed again.
+    pub(crate) fn replace(&self, store: MemoryStore) {
+        *self.0.borrow_mut() = store;
     }
 }
 

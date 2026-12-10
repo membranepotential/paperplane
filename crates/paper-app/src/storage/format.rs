@@ -37,8 +37,9 @@ const HEADER: &str = "// A paper plane folded in Paperplane. To fly it, open thi
                       // Paperplane: \"Open a file\" in the gallery, or drop it onto the window.\n";
 
 /// The name of a plane: what the player reads on its card and in the top
-/// bar. One line of at most [`MAX_NAME_CHARS`] characters, never empty. It
-/// is not what makes a saved plane the same plane; that is its id (D51).
+/// bar. One line of at most [`MAX_NAME_CHARS`] characters that shows
+/// something, with no invisible format character (D51, "Names"). It is not
+/// what makes a saved plane the same plane; that is its id (D51).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlaneName(String);
 
@@ -50,16 +51,19 @@ pub enum NameError {
 }
 
 impl PlaneName {
-    /// The name in `text`, made one line: control characters become spaces,
-    /// runs of white space one space, and the name is cut to
-    /// [`MAX_NAME_CHARS`] characters. Only a name with nothing left is refused.
+    /// The name in `text` (D51, "Names"): invisible format characters are
+    /// dropped, control characters become spaces, runs of white space one
+    /// space, and the name is cut to [`MAX_NAME_CHARS`] characters. Only a
+    /// name with nothing left to show is refused. Every name enters the
+    /// program here: typed, read from a file or from the store.
     pub fn new(text: &str) -> Result<PlaneName, NameError> {
+        let visible: String = text.chars().filter(|&c| !is_invisible_format(c)).collect();
         let words: Vec<&str> =
-            text.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect();
+            visible.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect();
         let joined = words.join(" ");
         let cut: String = joined.chars().take(MAX_NAME_CHARS).collect();
         let cut = cut.trim_end();
-        if cut.is_empty() { Err(NameError::Empty) } else { Ok(PlaneName(cut.to_owned())) }
+        if cut.chars().all(shows_nothing_alone) { Err(NameError::Empty) } else { Ok(PlaneName(cut.to_owned())) }
     }
 
     /// The name of the plane in a file called `file_name` that holds a bare
@@ -78,6 +82,39 @@ impl PlaneName {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
+
+/// Whether `c` is a format character that a name drops (D51, "Names"):
+/// Unicode's category Cf (format, Unicode 16), which shows nothing or turns
+/// the writing direction, less those a script or an emoji needs. Kept are
+/// the zero-width non-joiner and joiner (U+200C, U+200D) of Persian, Indic
+/// scripts and emoji sequences, the tag characters of flags such as
+/// England's (U+E0020 to U+E007F), and the format characters that show or
+/// lay out a script: the Arabic number signs and their kind, the Kaithi
+/// number signs and the format controls of Egyptian hieroglyphs.
+fn is_invisible_format(c: char) -> bool {
+    matches!(c,
+        '\u{AD}'                        // soft hyphen
+        | '\u{61C}'                     // Arabic letter mark
+        | '\u{180E}'                    // Mongolian vowel separator
+        | '\u{200B}'                    // zero-width space
+        | '\u{200E}' | '\u{200F}'       // left-to-right and right-to-left marks
+        | '\u{202A}'..='\u{202E}'       // embeddings and overrides of the direction
+        | '\u{2060}'..='\u{2064}'       // word joiner, invisible operators
+        | '\u{2066}'..='\u{206F}'       // isolates of the direction, deprecated controls
+        | '\u{FEFF}'                    // zero-width no-break space, byte order mark
+        | '\u{FFF9}'..='\u{FFFB}'       // interlinear annotation
+        | '\u{1BCA0}'..='\u{1BCA3}'     // shorthand format controls
+        | '\u{1D173}'..='\u{1D17A}'     // musical symbol format controls
+        | '\u{E0001}'                   // language tag
+    )
+}
+
+/// Whether `c` is a character a name keeps that shows nothing by itself:
+/// the joiners, the tag characters and the variation selectors. A name of
+/// only these is empty.
+fn shows_nothing_alone(c: char) -> bool {
+    matches!(c, '\u{200C}' | '\u{200D}' | '\u{E0020}'..='\u{E007F}' | '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
 }
 
 impl std::fmt::Display for PlaneName {
@@ -226,12 +263,17 @@ pub fn file_name(name: &PlaneName) -> String {
 }
 
 /// Whether Windows takes a file of the stem `stem` for a device: CON, PRN,
-/// AUX, NUL, COM0 to COM9 and LPT0 to LPT9, whatever the case, also with an
-/// extension of their own ("NUL.x") and spaces before it.
+/// AUX, NUL, COM0 to COM9 and LPT0 to LPT9, also with the superscript
+/// digits ¹, ² and ³, whatever the case, also with an extension of their
+/// own ("NUL.x") and spaces before it (Microsoft, "Naming Files, Paths, and
+/// Namespaces").
 fn is_device_name(stem: &str) -> bool {
     let base = stem.split('.').next().unwrap_or(stem).trim_end_matches(' ').to_uppercase();
     let numbered = |prefix: &str| {
-        base.strip_prefix(prefix).is_some_and(|digit| digit.len() == 1 && digit.bytes().all(|b| b.is_ascii_digit()))
+        base.strip_prefix(prefix).is_some_and(|digit| {
+            let mut chars = digit.chars();
+            matches!((chars.next(), chars.next()), (Some('0'..='9' | '¹' | '²' | '³'), None))
+        })
     };
     matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT")
 }

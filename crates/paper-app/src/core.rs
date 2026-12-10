@@ -785,7 +785,7 @@ impl Core {
                 self.app.open_gallery();
                 // Another tab or window may have changed the shelf.
                 if let Err(error) = self.app.reload_shelf() {
-                    self.store_failed(&error);
+                    self.failed(crate::storage::text::Tried::ReadShelf, &error);
                 }
             }
         }

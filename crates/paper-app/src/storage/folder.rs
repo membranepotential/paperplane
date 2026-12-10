@@ -10,15 +10,16 @@
 //! | Windows | `%APPDATA%\Paperplane` | `%USERPROFILE%\Documents` |
 //! | macOS | `~/Library/Application Support/Paperplane` | `~/Documents` |
 
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use super::files::{Files, Given, Listed, Offered, Picked};
 use super::format::{EXTENSION, MAX_BYTES, ReadError};
 use super::library::{OpenError, Outgoing};
-use super::store::{Key, PlaneId, Store, StoreError};
+use super::store::{Key, PlaneId, SET_ASIDE_FILE, Store, StoreError};
 use super::text::Place;
 
 /// The folder in the documents folder that holds plane files to share.
@@ -82,7 +83,12 @@ pub fn store_error(error: &io::Error) -> StoreError {
     }
 }
 
-/// Writes `text` to `path` whole or not at all: to a temporary file in the
+/// Writes `text` to `path` whole or not at all; see [`write_bytes_atomically`].
+pub(crate) fn write_atomically(path: &Path, text: &str) -> io::Result<()> {
+    write_bytes_atomically(path, text.as_bytes())
+}
+
+/// Writes `bytes` to `path` whole or not at all: to a temporary file in the
 /// same folder first, flushed to the disk, then renamed over `path`. A
 /// crash before the rename leaves `path` as it was, and a temporary file
 /// that a later write of `path` removes once it is [`STALE`].
@@ -90,8 +96,8 @@ pub fn store_error(error: &io::Error) -> StoreError {
 /// Each write has a temporary file of its own, so that two writes of one
 /// file at the same time, from two windows, both succeed; the rename that
 /// comes last wins, and the file is always one of the two texts, whole.
-pub(crate) fn write_atomically(path: &Path, text: &str) -> io::Result<()> {
-    let temporary = write_temporary(path, text)?;
+fn write_bytes_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let temporary = write_temporary(path, bytes)?;
     if let Err(error) = fs::rename(&temporary, path) {
         let _ = fs::remove_file(&temporary);
         return Err(error);
@@ -124,15 +130,15 @@ fn temporary_prefix(path: &Path) -> String {
     format!(".{name}.")
 }
 
-/// The first half of a write: the text in a temporary file of this write
+/// The first half of a write: the bytes in a temporary file of this write
 /// alone, flushed to the disk. Returns that file. On a failure it is gone.
-fn write_temporary(path: &Path, text: &str) -> io::Result<PathBuf> {
+fn write_temporary(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
     let folder = folder_of(path);
     fs::create_dir_all(folder)?;
     let count = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let temporary = folder.join(format!("{}{}-{count}.tmp", temporary_prefix(path), std::process::id()));
     let written = fs::File::create_new(&temporary).and_then(|mut file| {
-        file.write_all(text.as_bytes())?;
+        file.write_all(bytes)?;
         file.sync_all()
     });
     match written {
@@ -188,9 +194,24 @@ impl FolderStore {
     fn path(&self, key: Key) -> PathBuf {
         match key {
             Key::Work => self.root.join("work.ron"),
-            Key::SetAside => self.root.join("set-aside.ron"),
+            Key::SetAside => self.root.join(SET_ASIDE_FILE),
             Key::Plane(id) => self.planes_folder().join(format!("{id}.{EXTENSION}")),
         }
+    }
+
+    /// What a write of `text` under `key` puts on the disk: the text, or the
+    /// record of the plane in work byte for byte when it is that record that
+    /// is set aside (D52). A record that is no UTF-8 reads as its lossy
+    /// reading, whose bytes are not the record's; so the copy is made from
+    /// the file, which is the record as it was.
+    fn bytes_to_write<'a>(&self, key: Key, text: &'a str) -> Cow<'a, [u8]> {
+        if key == Key::SetAside
+            && let Ok(record) = fs::read(self.path(Key::Work))
+            && String::from_utf8_lossy(&record) == text
+        {
+            return Cow::Owned(record);
+        }
+        Cow::Borrowed(text.as_bytes())
     }
 }
 
@@ -205,7 +226,7 @@ impl Store for FolderStore {
     }
 
     fn write(&mut self, key: Key, text: &str) -> Result<(), StoreError> {
-        write_atomically(&self.path(key), text).map_err(|error| store_error(&error))
+        write_bytes_atomically(&self.path(key), &self.bytes_to_write(key, text)).map_err(|error| store_error(&error))
     }
 
     fn remove(&mut self, key: Key) -> Result<(), StoreError> {
@@ -345,13 +366,24 @@ impl Files for SharedFolder {
 }
 
 /// The text of the plane file at `path`, for "Open a file" and a file
-/// dropped onto the window. A file too large to be a plane is not read.
+/// dropped onto the window, which the window reads itself.
+///
+/// Only a regular file is read: a folder, a named pipe or a device is no
+/// plane, and a pipe without a writer would keep the window waiting. A
+/// file is read through a limit of one byte more than a plane may have, so
+/// that a file that grows while it is read, or whose size the system does
+/// not know, is refused as too large and never read to its end.
 pub fn read_file(path: &Path) -> Result<String, OpenError> {
-    let size = fs::metadata(path).map_err(|error| store_error(&error))?.len();
-    if usize::try_from(size).map_or(true, |size| size > MAX_BYTES) {
+    let failed = |error: io::Error| OpenError::Store(store_error(&error));
+    if !fs::metadata(path).map_err(failed)?.is_file() {
+        return Err(OpenError::Read(ReadError::NotAPlane));
+    }
+    let limit = u64::try_from(MAX_BYTES).map_or(u64::MAX, |most| most + 1);
+    let mut bytes = Vec::new();
+    fs::File::open(path).and_then(|file| file.take(limit).read_to_end(&mut bytes)).map_err(failed)?;
+    if bytes.len() > MAX_BYTES {
         return Err(OpenError::Read(ReadError::TooLarge));
     }
-    let bytes = fs::read(path).map_err(|error| store_error(&error))?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
@@ -378,8 +410,8 @@ mod tests {
         store.write(Key::Work, "the old work").unwrap();
         store.write(Key::Plane(id), "the old plane").unwrap();
         // The crash: the first half of each write, and no rename.
-        let work = write_temporary(&store.path(Key::Work), "the new work").unwrap();
-        let plane = write_temporary(&store.path(Key::Plane(id)), "the new plane").unwrap();
+        let work = write_temporary(&store.path(Key::Work), b"the new work").unwrap();
+        let plane = write_temporary(&store.path(Key::Plane(id)), b"the new plane").unwrap();
 
         let mut store = FolderStore::at(root.clone());
         assert_eq!(store.read(Key::Work).unwrap().as_deref(), Some("the old work"));

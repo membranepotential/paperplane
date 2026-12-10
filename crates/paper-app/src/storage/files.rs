@@ -87,6 +87,9 @@ pub struct MemoryFiles {
     picks: Option<Vec<Picked>>,
     /// Picked and not taken yet.
     picked: Vec<Picked>,
+    /// Refuses to list, read and show with this error, to try a folder
+    /// that cannot be read and a system without a file manager.
+    refusal: Option<StoreError>,
 }
 
 /// The folder [`MemoryFiles`] says it writes to.
@@ -103,6 +106,16 @@ impl MemoryFiles {
     pub fn picking(picks: Vec<Picked>) -> MemoryFiles {
         MemoryFiles { picks: Some(picks), ..MemoryFiles::default() }
     }
+
+    /// A folder that lists, reads and shows nothing: each refuses with
+    /// `error`. Handing a file out still works.
+    pub fn refusing(error: StoreError) -> MemoryFiles {
+        MemoryFiles { refusal: Some(error), ..MemoryFiles::default() }
+    }
+
+    fn allowed(&self) -> Result<(), StoreError> {
+        self.refusal.clone().map_or(Ok(()), Err)
+    }
 }
 
 impl Files for MemoryFiles {
@@ -114,6 +127,7 @@ impl Files for MemoryFiles {
     }
 
     fn offer(&mut self) -> Result<Offered, StoreError> {
+        self.allowed()?;
         match &self.picks {
             Some(picks) => {
                 self.picked.extend(picks.iter().cloned());
@@ -124,6 +138,7 @@ impl Files for MemoryFiles {
     }
 
     fn read(&self, file: &Listed) -> Result<String, OpenError> {
+        self.allowed()?;
         let text = self.listed.iter().find(|(name, _)| *name == file.file_name).map(|(_, text)| text.clone());
         text.ok_or(OpenError::Store(StoreError::Failed(format!("{} is gone", file.file_name))))
     }
@@ -133,7 +148,7 @@ impl Files for MemoryFiles {
     }
 
     fn show_folder(&self) -> Result<(), StoreError> {
-        Ok(())
+        self.allowed()
     }
 
     fn place(&self) -> Place {

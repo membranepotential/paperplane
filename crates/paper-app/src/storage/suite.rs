@@ -10,7 +10,7 @@
 use paper_fold::Preset;
 
 use super::format::{PlaneFile, PlaneName, ReadError};
-use super::library::{Library, OpenError, Restored, SaveError};
+use super::library::{FetchError, Library, OpenError, Restored, SaveError};
 use super::store::{Key, Store};
 use super::work::{Started, Work};
 use crate::fold_stage::Progress;
@@ -35,6 +35,10 @@ pub fn run(fresh: &mut dyn FnMut() -> [Box<dyn Store>; 2]) -> Result<(), String>
 
 fn saved(error: SaveError) -> String {
     format!("the save failed: {error}")
+}
+
+fn fetched(error: FetchError) -> String {
+    format!("the stored plane was not there to work from: {error}")
 }
 
 fn check(holds: bool, what: &str) -> Result<(), String> {
@@ -94,12 +98,12 @@ fn shelf(store: Box<dyn Store>) -> Result<(), String> {
     check(library.planes().len() == 2, "saving a saved plane again leaves one plane")?;
     check(library.program(glider) == Some(&changed), "the stored program is the new one")?;
 
-    library.rename(glider, name("Glider")).map_err(fail)?;
+    library.rename(glider, name("Glider")).map_err(fetched)?;
     library.reload().map_err(fail)?;
     let renamed = library.get(glider).ok_or("a renamed plane keeps its id")?;
     check(renamed.plane.name.as_str() == "Glider" && renamed.plane.program == changed, "a rename keeps the program")?;
 
-    let copy = library.duplicate(dart).map_err(fail)?.ok_or("the dart is on the shelf")?;
+    let copy = library.duplicate(dart).map_err(fetched)?;
     library.reload().map_err(fail)?;
     check(names(&library) == ["Dart", "Dart (copy)", "Glider"], "a duplicate is named as a copy")?;
     check(library.program(copy) == library.program(dart), "a duplicate has the same program")?;
@@ -149,7 +153,7 @@ fn files(first: Box<dyn Store>, second: Box<dyn Store>) -> Result<(), String> {
     let mut here = Library::new(first, 1);
     let mut there = Library::new(second, 2);
     let id = here.add(plane("Champ: the best?", Preset::TheChamp)).map_err(fail)?;
-    let file = here.file_of(id).ok_or("a saved plane has a file")?;
+    let file = here.file_of(id).map_err(fetched)?;
     check(file.file_name == "Champ- the best-.paperplane", "the file name has no character a system forbids")?;
     let opened = there.open_file(&file.text, &file.file_name).map_err(|error| error.to_string())?;
     there.reload().map_err(fail)?;
@@ -181,7 +185,12 @@ fn two_programs([first, second]: [Box<dyn Store>; 2]) -> Result<(), String> {
     let mut changed = Preset::TheBasic.program();
     changed.steps.pop();
     a.save(glider, &name("Glider"), &changed).map_err(saved)?;
-    b.rename(glider, name("Long glider")).map_err(fail)?;
+    let file = b.file_of(glider).map_err(fetched)?;
+    check(
+        PlaneFile::read(&file.text, "").map(|plane| plane.program) == Ok(changed.clone()),
+        "a plane written to a file is the plane as stored, also after the other program saved it",
+    )?;
+    b.rename(glider, name("Long glider")).map_err(fetched)?;
     a.reload().map_err(fail)?;
     let stored = a.get(glider).ok_or("the plane is stored")?;
     check(stored.plane.program == changed, "a rename keeps the program the other program saved")?;
@@ -189,11 +198,17 @@ fn two_programs([first, second]: [Box<dyn Store>; 2]) -> Result<(), String> {
     let kept = a.save(glider, &name("Glider"), &Preset::TheBasic.program()).map_err(saved)?;
     check(kept.as_str() == "Long glider", "a save keeps the name the other program gave")?;
 
-    let copy = b.duplicate(glider).map_err(fail)?.ok_or("the plane is on the shelf")?;
+    let copy = b.duplicate(glider).map_err(fetched)?;
     check(copy != glider, "a copy never takes an id that is stored, also with the same ids drawn")?;
     check(b.program(copy) == Some(&Preset::TheBasic.program()), "a copy has the program as stored")?;
 
     a.delete(glider).map_err(fail)?;
+    check(
+        b.rename(glider, name("Glider")) == Err(FetchError::Gone),
+        "a plane the other program deleted is not renamed",
+    )?;
+    check(b.duplicate(glider) == Err(FetchError::Gone), "nor copied")?;
+    check(b.file_of(glider) == Err(FetchError::Gone), "nor written to a file")?;
     let back = b.save(glider, &name("Long glider"), &changed).map_err(saved)?;
     check(back.as_str() == "Long glider", "a save of a plane the other program deleted puts it back")?;
     let fresh = a.add(plane("Dart", Preset::ClassicDart)).map_err(fail)?;
