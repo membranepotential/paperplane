@@ -176,7 +176,7 @@ fn hangs_on(pieces: &[(&Facet, bool)], joined: &[Joined], line: &Line2, members:
     found.into_iter().collect()
 }
 
-/// Two lines that are the same line, up to [`LENGTH_EPS`].
+/// Two lines that are the same line, up to [`paper_geom::LENGTH_EPS`].
 fn same_line(a: &Line2, b: &Line2) -> bool {
     a.dir().perp_dot(b.dir()).abs() < 1e-9 && a.side(b.point()) == Side::On
 }

@@ -1186,7 +1186,7 @@ $$
 
 In words: the staying paper below every half, the lower half turned over, the staying paper between the halves, the upper half turned over, the staying paper above every half.
 
-**The sets above each half.** Let $P$ be the paper a half hangs on. The **pile** is the relation "piece $b$ lies on piece $a$": $b$ comes after $a$ in the order, and their outlines on the packet share area (`Piles`, built only from staying pieces). Let ${\uparrow}P$ be the staying pieces that a chain of the pile leads to upward from $P$, and ${\downarrow}P$ those it leads to downward. Then, with $S$ all staying pieces (`lies_above`):
+**The sets above each half.** Let $P$ be the paper a half hangs on. The **pile** is the relation "piece $b$ lies on piece $a$": $b$ comes after $a$ in the order, and their outlines on the packet share area (`Piles`, built only from staying pieces). Let ${\uparrow}P$ be the staying pieces that a chain of the pile leads to upward from $P$, and ${\downarrow}P$ those it leads to downward. Then, with $S$ all staying pieces (`seen_from`):
 
 $$
 A_h = \begin{cases}
@@ -1404,7 +1404,7 @@ The Zip Dart of Fold'N Fly is the worked example of this section, as the classic
 
 *Figure 27. The Zip Dart as the flight model gets it, with both wings at 90°: from above, from the side and from the front.*
 
-Code: `Motion`, `halves`, `split_at_spine`, `Plan`, `lies_above`, `Piles` in [`motion.rs`](../../crates/paper-fold/src/motion.rs); `passes_through`, `conflict` in [`layers.rs`](../../crates/paper-fold/src/layers.rs); `move_parts` in [`step.rs`](../../crates/paper-fold/src/step.rs); `check_blocked` in [`rules.rs`](../../crates/paper-fold/src/rules.rs); `crease_of`, `pair_up` in [`mirror.rs`](../../crates/paper-fold/src/mirror.rs).
+Code: `Motion`, `halves`, `split_at_spine`, `Plan`, `seen_from`, `Piles` in [`motion.rs`](../../crates/paper-fold/src/motion.rs); `passes_through`, `conflict` in [`layers.rs`](../../crates/paper-fold/src/layers.rs); `move_parts` in [`step.rs`](../../crates/paper-fold/src/step.rs); `check_blocked` in [`rules.rs`](../../crates/paper-fold/src/rules.rs); `crease_of`, `pair_up` in [`mirror.rs`](../../crates/paper-fold/src/mirror.rs).
 Tests: [`src/tests/moves.rs`](../../crates/paper-fold/src/tests/moves.rs) has a test for each rule, among them `a_tuck_passes_the_roof_that_blocks_a_fold`, `an_inside_reverse_fold_puts_the_tip_between_the_layers`, `an_outside_reverse_fold_wraps_the_tip_around_the_layers`, `a_reverse_fold_turns_the_tip_by_twice_the_angle_of_its_line`, `a_reverse_fold_the_wrong_way_for_its_angle_passes_through_paper`, `a_flap_without_a_spine_cannot_be_reversed`, `a_reverse_fold_cannot_open_and_holds_its_spine_shut` and `the_partner_of_a_reverse_fold_is_a_reverse_fold_the_same_way`; every packet they make also passes the checks of the fuzz test. The corpus has the Zip Dart. The property test and the fuzz test draw tucks and reverse folds ([section 15](#15-property-tests-and-the-fuzz-test)).
 
 ## 13. Thickness and crease springs
