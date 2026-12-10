@@ -164,9 +164,10 @@ impl Library {
     }
 
     /// The name for a copy of a plane named `name` that no plane on the
-    /// shelf has: "Long glider (copy)", then "Long glider (copy 2)".
+    /// shelf has: "Long glider (copy)", then "Long glider (copy 2)". A copy
+    /// of a copy counts on: "Long glider (copy)" gives "Long glider (copy 2)".
     pub fn copy_name(&self, name: &PlaneName) -> PlaneName {
-        self.free_name(name.as_str(), |n| if n == 1 { " (copy)".to_owned() } else { format!(" (copy {n})") })
+        self.free_name(copy_of(name.as_str()), |n| if n == 1 { " (copy)".to_owned() } else { format!(" (copy {n})") })
     }
 
     /// The name for a plane of the player's own that no plane on the shelf
@@ -228,6 +229,19 @@ impl Library {
             }
         }
     }
+}
+
+/// The name a copy named `name` was made from: `name` without " (copy)" or
+/// " (copy 2)" at its end.
+fn copy_of(name: &str) -> &str {
+    let copied = name.strip_suffix(')').and_then(|inner| {
+        let at = inner.rfind(" (copy")?;
+        let number = &inner[at + " (copy".len()..];
+        let counted = number.is_empty()
+            || number.strip_prefix(' ').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        (counted && at > 0).then(|| &name[..at])
+    });
+    copied.unwrap_or(name)
 }
 
 /// The order of the shelf: by name as a person reads it, then by id.

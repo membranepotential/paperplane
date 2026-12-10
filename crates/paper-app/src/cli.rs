@@ -194,11 +194,18 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, CliErr
 }
 
 impl Options {
+    /// Whether the program starts as the player left it: with the plane in
+    /// work as it was kept, which it keeps from then on (D52). Not after a
+    /// start that names a step or a plane, which is for a look or a test.
+    pub fn restores(&self) -> bool {
+        self.step.is_none() && self.plane.is_none()
+    }
+
     /// The program in the state the options ask for: the plane gallery, or
     /// a step if the options name a step or a plane. A plane that cannot be
     /// thrown opens in the Shape step instead of the Throw step.
     pub fn start(&self) -> Result<Started, CliError> {
-        let app = if self.step.is_none() && self.plane.is_none() {
+        let app = if self.restores() {
             App::start()
         } else {
             let mut app = match &self.plane {

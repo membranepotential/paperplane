@@ -426,14 +426,14 @@ fn the_tab_key_leaves_the_card_the_arrow_keys_stand_on_and_reaches_every_control
     app.key(Key::ArrowLeft);
     assert_eq!(focus(&app), Some(SUZANNE), "one card back");
 
-    // Round the whole window: every card, the three steps and the menu,
+    // Round the whole window: every card, the three steps, the menu, "Open a file",
     // and nothing that shows no focus ring, such as the paper behind them.
     let mut reached = std::collections::HashSet::new();
     for _ in 0..3 * Origin::all().count() {
         app.key(Key::Tab);
         reached.extend(focused(&app));
     }
-    assert_eq!(reached.len(), Origin::all().count() + 4, "the tab key stops on every control and nowhere else");
+    assert_eq!(reached.len(), Origin::all().count() + 5, "the tab key stops on every control and nowhere else");
 
     // The same after an arrow key.
     let mut app = desktop();

@@ -9,12 +9,35 @@ use super::store::StoreError;
 /// The name a blank sheet is first saved under; a second gets " 2".
 pub const MY_PLANE: &str = "My plane";
 
-/// Where the store keeps its texts, as the player may read it: the folder
-/// natively, nothing in the browser.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Place<'a> {
+/// The plane's menu in the top bar.
+pub const SAVE: &str = "Save";
+pub const SAVE_AS_COPY: &str = "Save as a copy";
+/// Also on a saved plane's page.
+pub const SAVE_TO_FILE: &str = "Save to a file";
+/// "Open a file" in the gallery, and the title of the list of files natively.
+pub const OPEN_FILE: &str = "Open a file";
+pub const CANCEL: &str = "Cancel";
+
+/// The button of the notice after "Save to a file" natively.
+pub const SHOW_FOLDER: &str = "Show the folder";
+
+/// The name dialog of a saved plane's page.
+pub const RENAME: &str = "Rename";
+pub const RENAME_TITLE: &str = "Rename the plane";
+pub const NAME_NEEDED: &str = "Give the plane a name.";
+
+/// Natively, over the list of plane files "Open a file" offers.
+pub fn files_in(folder: &str) -> String {
+    format!("Plane files in {folder}:")
+}
+
+/// Where texts are kept, as the player may read it: the folder natively,
+/// nothing in the browser and in memory, where no path means anything.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Place {
+    #[default]
     Browser,
-    Folder(&'a str),
+    Folder(String),
 }
 
 /// Why the file `file` does not open.
@@ -33,7 +56,7 @@ pub fn refusal(file: &str, why: &ReadError) -> String {
 }
 
 /// Why a plane could not be saved or kept.
-pub fn store_failed(error: &StoreError, place: Place<'_>) -> String {
+pub fn store_failed(error: &StoreError, place: &Place) -> String {
     match (error, place) {
         (StoreError::Full, Place::Browser) => {
             "Paperplane could not save: the browser's storage for this page is full. \
@@ -121,8 +144,8 @@ mod tests {
         let errors =
             [StoreError::Full, StoreError::Forbidden, StoreError::Unavailable, StoreError::Failed("EIO".into())];
         for error in &errors {
-            for place in [Place::Browser, Place::Folder("~/.local/share/paperplane")] {
-                let text = store_failed(error, place);
+            for place in [Place::Browser, Place::Folder("~/.local/share/paperplane".to_owned())] {
+                let text = store_failed(error, &place);
                 assert!(text.ends_with('.') && !text.contains("EIO"), "{text}");
                 if place == Place::Browser {
                     assert!(!text.contains('/'), "no path in the browser: {text}");

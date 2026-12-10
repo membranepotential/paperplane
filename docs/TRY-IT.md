@@ -44,7 +44,13 @@ Over plain `http` from another device a browser offers no WebGPU, so the phone u
    1. Aim and hold: move the pointer in the view to aim, press and hold to charge, let go to throw. Escape or the right mouse button cancels. A throw by hand is never exact: the card states what was really thrown.
    2. "Exact values" in the throw panel: set speed and angles, press "Throw".
    3. After the landing, read the result card and try "Throw again", "Slow-motion replay" and "Throw it 20 times".
-6. **A classic dart by hand**, if you want a full test of the fold screen: fold the sheet in half along its length and open it again (a "Crease" along the centre line), fold both top corners to the centre line, fold the new slanted edges to the centre line, fold the plane in half, fold each wing down. A test in the repository does exactly this through the screen and gets the same plane as the preset.
+6. **Save your plane.** New on 2026-12-10.
+   1. With a plane open, choose "Save as a copy" in the menu (≡ at the top right). A line under the top bar says "Added … to My planes.", and the top bar shows the plane's name.
+   2. Fold something more. The name gets ", changed". "Save" in the menu, or Ctrl+S, saves it.
+   3. Close the window or the browser tab and start again. The plane and the step you were on are back.
+   4. In the gallery, "My planes" shows each saved plane with a picture. Its page has Rename, Duplicate, "Save to a file" and Delete.
+   5. "Save to a file" writes a `.paperplane` file: natively into the folder `Documents/Paperplane` (the notice offers "Show the folder"), in the browser as a download. "Open a file" in the gallery opens one again; natively you can also drop the file onto the window.
+7. **A classic dart by hand**, if you want a full test of the fold screen: fold the sheet in half along its length and open it again (a "Crease" along the centre line), fold both top corners to the centre line, fold the new slanted edges to the centre line, fold the plane in half, fold each wing down. A test in the repository does exactly this through the screen and gets the same plane as the preset.
 
 ## What we would like to hear
 
@@ -63,8 +69,8 @@ Work on these is running or planned; see [STATUS.md](../STATUS.md).
 |---|---|
 | Flight | Flights are still shorter than real ones: a firm throw lasts 2 to 2.7 s, and planes come down on a path of 14° to 22° where good paper gliders reach about 11°. A glide often ends 30° to 40° down, because two seconds are not enough to settle. The Basic thrown hard (12 m/s) pitches into the floor after 3.5 m. |
 | Flight | The Stable, The Basic and the Heavy-Nosed Plane roll over or turn away when released a few degrees crooked. The model says why (the keel pushes sideways ahead of the centre of mass); whether real ones do the same is not known: a throw of a real one would tell. Record throws (Suzanne's 69 m) are out of reach: they need the paper to flex. |
-| Fold screen | An earlier step's line cannot be changed, only deleted and folded again. Nothing can be saved yet. On a phone the card for a typed measure covers much of the paper. |
+| Fold screen | An earlier step's line cannot be changed, only deleted and folded again. On a phone the card for a typed measure covers much of the paper. |
 | Look | Beside a crease that is pressed flat, a whole triangle of the paper is shaded dark, also where no layer lies on it. While a fold turns, the turning flap is drawn thicker by itself and meets the pile only when it lies flat. |
 | Throw screen | No force arrows in the replay. A click on "Throw it" within 0.3 s of opening a plane still waits up to half a second in the browser. A plane that the air folds up is drawn unfolded. The "can fold up" mark shows where the paper begins to strain; the fold itself comes up to 10 m/s higher. |
-| Saving | Saving, the shelf "My planes", files to share and keeping the plane in work across a restart are built and tested, but not yet reachable: the menu and the gallery offer them in the next round. Until then nothing is saved. |
-| Not built | Story mode, sound, saving and sharing planes, Steam. |
+| Saving | Found by a review on 2026-12-10, being fixed: a saved plane can be lost or replaced in rare cases. Known ones: the same plane open in two browser tabs or two windows (a rename in one can undo a save in the other); a full or unreadable store at the start; a plane deleted from the shelf while it is open comes back as "Untitled plane" after a restart; "Save to a file" fails for a very long name made of emoji. Keep a file copy ("Save to a file") of a plane you care about. |
+| Not built | Story mode, sound, Steam. |

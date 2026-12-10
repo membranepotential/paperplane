@@ -94,11 +94,17 @@ The two comment lines tell a person who opens the file by accident what it is. T
 | A preset from the gallery | Not offered: a preset is never overwritten. | A new saved plane named after the preset, "Classic dart (copy)". |
 | A blank sheet, or a file opened with `--program` | A new saved plane: "My plane" (then "My plane 2" and so on), or the file's name. | Not offered: "Save" does the same. |
 
-So a preset can never be overwritten, and saving a saved plane twice leaves one plane on the shelf.
+So a preset can never be overwritten, and saving a saved plane twice leaves one plane on the shelf. A copy of a copy counts on: a copy of "Long glider (copy)" is "Long glider (copy 2)", not "Long glider (copy) (copy)".
+
+**Where the player saves.** The menu in the top bar offers the three entries on the Fold, Shape and Throw steps; the gallery's menu has none, since the plane in work is not on screen there. "Save" without unsaved changes shows and is off. Ctrl+S (Cmd+S on a Mac) does what "Save" does, also for a preset, where it saves a copy; it does nothing behind a dialog or the menu. The top bar names the plane in work; a name too long for its place ends in "…", and in a wide window narrower than about 930 points the steps move to the left, up to the title, to give the name room.
+
+**What the player reads.** Every outcome is one sentence in the notice strip under the top bar ("Words"). A sentence that says something went well fades after 5 seconds; one that says what failed stays until the player dismisses it. A new sentence replaces the one shown.
 
 **The shelf** lists the saved planes by name, A to Z, then by id. The card of the plane in work is marked, as the card of a preset is. A plane can be opened, renamed, duplicated, written to a file and deleted; deleting asks first. Opening a saved plane replaces the plane in work as choosing a preset does: the program asks first if the plane in work has unsaved changes. The shelf is a group of the gallery's grid after the blank sheet; a saved plane's page is a preset's page without the notes on the design.
 
 Deleting the saved plane that is the plane in work leaves that plane open, now with unsaved changes; "Save" puts it back under its id and its last name.
+
+A plane file that opens goes onto the shelf first, and then opens as a saved plane does, after the question if the plane in work has unsaved changes. A file dropped onto the window while a step is open brings the gallery with that question. So no file and no change is lost on the way.
 
 **The store.** The core sees only this interface (`storage::Store`):
 
@@ -181,6 +187,7 @@ In the style of [D18](README.md#words): sentence case, plain verbs, a sentence t
 | After "Duplicate" | "Added “{name} (copy)” to My planes." |
 | After a file was opened | "Added “{name}” to My planes." |
 | After "Save to a file", native | "Wrote “{file}” to the folder {folder}." with "Show the folder" |
+| Native "Open a file" | A dialog "Open a file": "Plane files in {folder}:", the files by name, and "Cancel" |
 | Native "Open a file", empty folder | "No plane files in {folder}. Put a .paperplane file there, or drop one onto the window." |
 | A file that is no plane | "“{file}” is not a Paperplane plane. Choose a file that ends in .paperplane." |
 | A file too large | "“{file}” is too large to be a plane. Choose a file that ends in .paperplane." |
@@ -207,3 +214,7 @@ A path is shown only natively, where the player can open it; the browser never s
 | When the plane in work is written. | `storage/keeping.rs` |
 | Save, save as a copy, a preset never overwritten, export and import into a fresh store, restore. | `state.rs` |
 | The shelf in the gallery: cards by name after the blank sheet, an empty shelf, a saved plane's page and its actions, the delete question, a page whose plane another tab deleted. | `gallery/shelf_tests.rs` |
+| Through the whole program, headless: save, change and save again; a preset never overwritten and copies of copies; rename with the keyboard and an empty name; duplicate, delete, and the question before a saved plane replaces unsaved changes; plane files out and in, natively listed and picked; a full store, a store that refuses at the start; the plane in work kept and restored, and nothing kept after a start that named a plane; a record that does not read; a long name in the top bar at 320, 720 and 1280 points. | `core/saving_tests.rs` |
+| Closing and starting again on a data folder: the plane in work and the shelf come back. | `tests/storage.rs` |
+| Pictures: the shelf, a saved plane's page and its rename dialog, the menu, the notice, a long name; desktop and a phone of 320 by 568 points. | `tests/saving_screens.rs` |
+| In the browser: the store suite, a reload with the plane in work and the shelf back, a download and a picked file, a file that is no plane, a full store. | `web-tests/tests/saving.spec.ts` |

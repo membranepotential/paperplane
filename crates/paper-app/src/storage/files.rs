@@ -1,0 +1,145 @@
+//! The platform's side of "Save to a file" and "Open a file" (D51): a
+//! folder of plane files natively (`folder::FolderFiles`), the download
+//! and the file picker in the browser (`browser::BrowserFiles`), and files
+//! in memory for the headless runner and the tests ([`MemoryFiles`]).
+//!
+//! The core asks through [`Files`] and tells the player what came of it; it
+//! knows no path, no download and no picker itself.
+
+use std::path::PathBuf;
+
+use super::library::{OpenError, Outgoing};
+use super::store::StoreError;
+use super::text::Place;
+
+/// What became of a file handed to the player.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Given {
+    /// The browser downloads it; the browser shows that itself.
+    Downloaded,
+    /// Natively: written as `file` into the folder of plane files.
+    Written { file: String },
+}
+
+/// What "Open a file" offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Offered {
+    /// The platform's own picker opened. Each file picked arrives later
+    /// through [`Files::take_picked`].
+    Picker,
+    /// The plane files in the folder of plane files, by name, for the
+    /// player to choose from. Empty if it has none.
+    Listed(Vec<Listed>),
+}
+
+/// A plane file in the folder of plane files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    /// Its name as the player reads it, such as "Long glider.paperplane".
+    pub file_name: String,
+    path: PathBuf,
+}
+
+impl Listed {
+    pub fn new(path: PathBuf) -> Listed {
+        let file_name = path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        Listed { file_name, path }
+    }
+
+    pub fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+/// A file the player picked or dropped: its name and its text, or why it
+/// is not read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Picked {
+    pub file_name: String,
+    pub text: Result<String, OpenError>,
+}
+
+/// Plane files in and out of the program. Every operation returns its
+/// failure as a value.
+pub trait Files: std::fmt::Debug {
+    /// Hands `file` to the player.
+    fn give(&mut self, file: &Outgoing) -> Result<Given, StoreError>;
+    /// "Open a file".
+    fn offer(&mut self) -> Result<Offered, StoreError>;
+    /// The text of a file [`Files::offer`] listed.
+    fn read(&self, file: &Listed) -> Result<String, OpenError>;
+    /// The files picked since the last call, oldest first.
+    fn take_picked(&mut self) -> Vec<Picked>;
+    /// Shows the folder of plane files in the system's file manager.
+    fn show_folder(&self) -> Result<(), StoreError>;
+    /// The folder of plane files, as the player may read it.
+    fn place(&self) -> Place;
+}
+
+/// Plane files in memory. Without files listed, "Open a file" lists none,
+/// as a native folder without plane files does.
+#[derive(Debug, Clone, Default)]
+pub struct MemoryFiles {
+    /// The files "Open a file" lists: name and text.
+    listed: Vec<(String, String)>,
+    /// Behaves as the browser does: "Open a file" opens a picker, and the
+    /// player picks these files.
+    picks: Option<Vec<Picked>>,
+    /// Picked and not taken yet.
+    picked: Vec<Picked>,
+}
+
+/// The folder [`MemoryFiles`] says it writes to.
+pub const MEMORY_FOLDER: &str = "the memory";
+
+impl MemoryFiles {
+    /// A folder that holds these files: name and text.
+    pub fn listing(files: &[(&str, &str)]) -> MemoryFiles {
+        let listed = files.iter().map(|&(name, text)| (name.to_owned(), text.to_owned())).collect();
+        MemoryFiles { listed, ..MemoryFiles::default() }
+    }
+
+    /// A picker as the browser's, in which the player picks `picks`.
+    pub fn picking(picks: Vec<Picked>) -> MemoryFiles {
+        MemoryFiles { picks: Some(picks), ..MemoryFiles::default() }
+    }
+}
+
+impl Files for MemoryFiles {
+    fn give(&mut self, file: &Outgoing) -> Result<Given, StoreError> {
+        Ok(match self.picks {
+            Some(_) => Given::Downloaded,
+            None => Given::Written { file: file.file_name.clone() },
+        })
+    }
+
+    fn offer(&mut self) -> Result<Offered, StoreError> {
+        match &self.picks {
+            Some(picks) => {
+                self.picked.extend(picks.iter().cloned());
+                Ok(Offered::Picker)
+            }
+            None => Ok(Offered::Listed(self.listed.iter().map(|(name, _)| Listed::new(PathBuf::from(name))).collect())),
+        }
+    }
+
+    fn read(&self, file: &Listed) -> Result<String, OpenError> {
+        let text = self.listed.iter().find(|(name, _)| *name == file.file_name).map(|(_, text)| text.clone());
+        text.ok_or(OpenError::Store(StoreError::Failed(format!("{} is gone", file.file_name))))
+    }
+
+    fn take_picked(&mut self) -> Vec<Picked> {
+        std::mem::take(&mut self.picked)
+    }
+
+    fn show_folder(&self) -> Result<(), StoreError> {
+        Ok(())
+    }
+
+    fn place(&self) -> Place {
+        match self.picks {
+            Some(_) => Place::Browser,
+            None => Place::Folder(MEMORY_FOLDER.to_owned()),
+        }
+    }
+}
