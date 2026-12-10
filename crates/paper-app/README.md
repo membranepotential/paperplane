@@ -38,6 +38,7 @@ The core holds the whole program and knows no window and no clock. Each frame it
 | `view` | The shell's orbit camera: `Orbit` (what a screen asks it to frame) and the player's turn, zoom and pan on top of it. |
 | `ui::theme` | Every colour, size and spacing of D18, the B612 fonts, and `apply`, which sets them on egui once. |
 | `ui::pen` | The pens every line is drawn with, on drawings and in the 3D view: ink, pencil, valley, mountain, problem, marker. |
+| `ui::number` | Numbers as text: `typed_number` reads what the player types, with a decimal comma or point and a unit; `shown_number` writes a number for the player, never as a negative zero such as "-0.0". |
 | `ui::widgets` | The shared widgets; the table at the top of the module lists them. |
 | `ui::layout` | Where everything goes: the wide layout with side panels, and the narrow one (a window below 720 points of width or below 480 of height) with the sheet. |
 | `ui::registry` | The test name and rectangle of every control drawn in a frame, and the paper surfaces of the frame. |
@@ -151,7 +152,7 @@ A screen may not:
 - measure time itself: it adds up `frame.dt`;
 - count on being called when it is not open, or keep anything outside its state type.
 
-The shell promises: `show` runs exactly once per frame while the screen is open and never otherwise; the areas do not overlap each other or the top bar; every panel, bar and floating widget takes the pointer from the 3D view behind it; `frame.view.projection` is the camera of the picture the player sees.
+The shell promises: `show` runs exactly once per frame while the screen is open and never otherwise; the areas do not overlap each other or the top bar; every panel, bar and floating widget takes the pointer from the 3D view behind it; `frame.view.projection` is the camera of the picture the player sees; a card of `overlay` or `overlay_of_width` is never cut: while one shows, the sheet pulled up from the bottom leaves `frame.view.rect` as high as the tallest card of the frame before (D37), so the view of a screen can change its height when a card appears or goes.
 
 While the menu or the About panel of the shell is open, the screen behind it gets no input at all: `ui.input` holds no key that is down, no key event, no pointer position and no wheel, and `frame.view.response` senses nothing. A key that went down before the panel opened counts as released. A screen that reads keys with `ui.input(|i| i.key_down(..))` therefore needs no check of its own.
 
@@ -476,7 +477,7 @@ PAPERPLANE_UPDATE_SNAPSHOTS=1 cargo test -p paper-app      # rewrite every refer
 
 | Kind | Covers |
 |---|---|
-| Unit tests | Layout: the switch at 720 points of width and 480 of height, panels never cover the view, the sheet upright and on a phone held sideways, safe areas, touch sizes, the 44 points of the sheet's grip, the strip of a notice, room for a screen's buttons in the top bar. Frames: the record of who asked, and a retry only after a frame the GPU did not draw. The reactions to GPU errors, as a table. Pictures the GPU cannot render: smaller after running out of memory, paper when refused, all forgotten with a lost device. Which window events ask for no frame. Theme: colour contrast of 4.5:1, the 4-point grid. Pens and dashes. The plane and its source. The camera. The command line, with sizes and arguments that once made the program panic. The pictures store. |
+| Unit tests | Layout: the switch at 720 points of width and 480 of height, panels never cover the view, the sheet upright and on a phone held sideways, safe areas, touch sizes, the 44 points of the sheet's grip, the strip of a notice, room for a screen's buttons in the top bar, a sheet that leaves the view as high as a floating card. Frames: the record of who asked, and a retry only after a frame the GPU did not draw. The reactions to GPU errors, as a table. Pictures the GPU cannot render: smaller after running out of memory, paper when refused, all forgotten with a lost device. Which window events ask for no frame. Theme: colour contrast of 4.5:1, the 4-point grid. Pens and dashes. The plane and its source. The camera. The command line, with sizes and arguments that once made the program panic. The pictures store. |
 | `core/tests.rs` | The core fed by hand: safe-area insets move the layout once; layout, view rectangle and projection agree with what the renderer draws; the keyboard does not zoom the interface; the time step is cut. |
 | `ui/widgets/tests.rs` | Each widget in a bare egui context: what it draws (text, font, colour, place) and what it answers to a click. |
 | `probe/tests.rs` | The screen contract, with the test-only screen `probe`: own geometry and camera, animation and sleep afterwards, one call per frame, the top-bar button on a desktop and on phones, requests, lines and dashes, the orbit camera following a subject, `OrbitAnew` dropping the player's turn, the pointer taken by the screen, no keys and no pointer for a screen behind the menu or the About panel, the warning clear of a screen's cards, dialog, floating widgets, the replay bar. |

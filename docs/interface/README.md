@@ -5,6 +5,7 @@ How the screens are laid out, how they look, how the player folds and throws, an
 Decision on this page:
 
 - [D18: One notebook-style interface for all screens](#d18-one-notebook-style-interface-for-all-screens)
+- [D37: A floating card is never cut; the sheet makes room](#d37-a-floating-card-is-never-cut-the-sheet-makes-room)
 
 Related: the look of the 3D scene is [rendering, D14](../rendering/README.md#d14-stylized-papercraft). The fold gestures produce the fold lines of [folding, D7](../folding/README.md#d7-fold-lines-are-defined-by-landmarks). The application state is in [architecture](../architecture/README.md#application-state). The code is in `crates/paper-app/src/ui/`.
 Research: [prior art](../research/09-prior-art.md).
@@ -21,6 +22,16 @@ Back to the [docs index](../README.md).
 - Three workstreams build interface parts in parallel. Without one written design they would produce three styles.
 
 **Rejected.** egui's default dark theme (reads as a debug tool). A second, playful style for the start screen (two styles to maintain). Icons without labels (a new player cannot guess what "point onto point" looks like).
+
+## D37: A floating card is never cut; the sheet makes room
+
+**Decision.** (Added 2026-12-10, after the random player found cards cut by the top bar and by the sheet.) A card that floats over the 3D view (`widgets::overlay` and `overlay_of_width`: the result of a flight, the replay card, the measure card of a fold line, a refused fold) shows whole, with every control of it. Each card tells the shell how high it is, with its margin of 16 points (`widgets::take_card_height`). While a card shows, the sheet that is pulled up from the bottom opens only so far that the view keeps that height (`Layout::new`, `card_height`); its body scrolls in the rest, and its grip and tabs stay where they are.
+
+**Why.** On an upright phone of 320 by 480 points the open sheet leaves a view 51 points high. A card with one button of 44 points and its frame needs more than that, so no rule inside the view can show it whole. Something else has to give way, and the sheet already scrolls.
+
+**Rejected.** A card that scrolls inside the view: in a view this low it cuts its buttons wherever it is scrolled to. Closing the sheet when a card appears: it takes away what the player opened, and the card is cut again when they open it once more. A card that reaches over the sheet: it covers the sheet's grip and tabs, so the player can neither close the sheet nor switch its tab.
+
+**Limits.** The sheet gets no lower than closed, so a window with no room for the card above a closed sheet still cuts it. A phone on its side keeps its view as it is: its sheet hangs beside the view. The view grows in the frame after the card was measured; egui shows a new card first in that frame. When the card goes, the sheet opens to its full height again at once.
 
 ## The three steps
 
@@ -93,6 +104,8 @@ Throw
 On a phone in portrait the 3D view fills the screen. The top bar keeps the three steps, the screen's own buttons (undo and redo on the fold screen) and a menu. When the cells of the step control get too narrow for "1  Fold", they show "Fold"; the order of the cells still shows the sequence. The tool row sits at the bottom, above it one line of hint text. The side panels become one sheet that the player pulls up from the bottom, with tabs: Steps, Pattern, Balance on the fold screen; Throw, Flight on the throw screen. The layout switches at a window width of 720 points.
 
 A window lower than 480 points gets the same sheet whatever its width: a phone held sideways (844 by 390 points) has no room for two side panels and a view between them. There the sheet is one column that hangs from the top bar at the right, 42 % of the width and at most 320 points; the view takes the rest of the width (524 of 844 points) and keeps its place when the column opens. Every control stays inside the window and is at least 44 points on a touch screen, down to 568 by 320 points. In the sheet a panel has no title of its own, because the tab names it.
+
+A card that floats over the view is never cut: while one shows, the sheet pulled up from the bottom leaves the view as high as the card ([D37](#d37-a-floating-card-is-never-cut-the-sheet-makes-room)).
 
 Text is left-aligned. Numbers in tables are right-aligned.
 
@@ -239,7 +252,7 @@ The card of a plane that folded up adds the speed above which a throw can do tha
 
 - **A flat sheet.** A sheet that nobody folded can be thrown, and it tumbles down as a real one does; that is what folding is for. Where the flight report advises a change of the plane's form, the card says instead: "A flat sheet has no heavy nose. Fold it into a plane first."
 
-- **Looking around.** A drag, the wheel or two fingers on the view take it over from the screen's camera, starting from the picture on screen; "Follow the plane" in the tool row gives it back.
+- **Looking around.** A drag, the wheel or two fingers on the view take it over from the screen's camera, starting from the picture on screen; "Follow the plane" in the tool row gives it back. The view turns about the point the screen's camera looked at, and goes with the plane. The camera that follows a flight looks at a point below the plane, so that the plane shows above the middle; that point is the one of the line of sight nearest the plane, so a turn keeps the plane in the picture. At rest, and after a landing, it may lie below the floor. The eye still stays above the floor: it looks down more steeply, and close in it stands back (added 2026-12-10; see [rendering, Cameras](../rendering/README.md#cameras)).
 
 - **Throw it 20 times.** A second button repeats the throw with small random changes in speed and angles and draws all paths in the flight record. The result is a range, for example "18 to 23 m". A plane that flies well only with a perfect throw shows a wide range. By aim and hold the series repeats the aim, as "Throw again" does.
 - **Replay.** A time slider with a mark for every event of the flight, play and pause, a switch for slow motion, and "Back to the result". Space plays and pauses.
@@ -248,7 +261,8 @@ The card of a plane that folded up adds the speed above which a throw can do tha
 
 - Sentence case. Plain verbs. A button says what it does: "Throw", "Throw again", "Undo fold".
 - One name per thing, the same in every panel: fold, crease, flap, sheet, plane, throw, flight. Valley and mountain are explained once, in the tooltip of their switch.
-- Numbers carry units: "23.4 m", "3.1 s", "12°". One decimal for metres and seconds.
+- Numbers carry units: "23.4 m", "3.1 s", "12°". One decimal for metres and seconds. A number that rounds to zero has no sign: "0.0 m" and "0°", never "-0.0 m". Every number the player reads, also in a number field, is written by `ui::number::shown_number`.
+- When the program fails in itself (a panic), the player reads one sentence and what to do: "Paperplane stopped because of an error in the program. Reload the page to start again." in the browser, "… Start Paperplane again." natively. The panic's own text goes to the browser's console or to stderr, where a person who reports the fault finds it.
 - A refused fold says what is in the way and what to do:
 
 | `FoldError` | Hint line |

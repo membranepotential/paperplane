@@ -26,7 +26,7 @@ use egui::{
 use crate::pictures::PictureState;
 use crate::screen::{GhostTone, MarkKind};
 use crate::state::Step;
-use crate::ui::number::typed_number;
+use crate::ui::number::{shown_number, typed_number};
 use crate::ui::pen::Pen;
 use crate::ui::registry::{self, TestId};
 use crate::ui::text;
@@ -132,6 +132,11 @@ pub fn overlay<R>(
 
 /// [`overlay`] with a content `width` points wide, such as a narrow column
 /// of gauges beside the view. Narrower where `within` has less room.
+///
+/// A card is never cut: it tells the shell how high it is, and the shell
+/// makes the view that high in the next frame ([`take_card_height`]). A
+/// card that first shows spends its first frame unseen while egui measures
+/// it, so the view has its height by the frame the card shows in.
 pub fn overlay_of_width<R>(
     ui: &mut Ui,
     name: &'static str,
@@ -153,7 +158,24 @@ pub fn overlay_of_width<R>(
             })
         });
     registry::record_surface(ui.ctx(), shown.response.rect);
+    let height = shown.response.rect.height() + 2.0 * theme::SPACE_4;
+    ui.ctx().data_mut(|data| {
+        let tallest = data.get_temp_mut_or(card_height_storage(), 0.0_f32);
+        *tallest = tallest.max(height);
+    });
     shown.inner.inner
+}
+
+/// How high the view must be for the floating cards ([`overlay`],
+/// [`overlay_of_width`]) drawn since the last call, with their margins: the
+/// tallest of them; 0 if none was drawn. The shell takes it once per frame,
+/// before the layout, and leaves the view that high.
+pub fn take_card_height(ctx: &egui::Context) -> f32 {
+    ctx.data_mut(|data| data.remove_temp::<f32>(card_height_storage())).unwrap_or(0.0)
+}
+
+fn card_height_storage() -> Id {
+    Id::unique("paperplane card height")
 }
 
 /// A card in the middle of `within` that says what the program is busy
@@ -510,6 +532,7 @@ pub fn number_slider(
                     .range(range.clone())
                     .speed(span / 200.0)
                     .fixed_decimals(unit.decimals())
+                    .custom_formatter(|value, _| shown_number(value, unit.decimals()))
                     .suffix(unit.suffix())
                     .custom_parser(typed_number);
                 ui.add(field)
@@ -1751,9 +1774,9 @@ pub enum Unit {
 }
 
 impl Unit {
-    /// The value with its unit, such as "12.4 m".
+    /// The value with its unit, such as "12.4 m" (`shown_number`).
     pub fn format(self, value: f64) -> String {
-        format!("{value:.*}{}", self.decimals(), self.suffix())
+        format!("{}{}", shown_number(value, self.decimals()), self.suffix())
     }
 
     /// How many digits are written after the point.

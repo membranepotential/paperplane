@@ -432,7 +432,9 @@ impl Core {
             let width = Layout::notice_width(screen, safe);
             widgets::notice_height(ctx, metrics, width, notice.text(), text::DISMISS)
         });
-        let layout = Layout::new(screen, safe, metrics, sheet_open, slot_buttons(&self.app), notice_height);
+        // The cards of the last frame: the view keeps their height.
+        let cards = widgets::take_card_height(ctx);
+        let layout = Layout::new(screen, safe, metrics, sheet_open, slot_buttons(&self.app), notice_height, cards);
         self.layout = Some(layout);
 
         // Decided before anything is drawn: a key that closes the menu in

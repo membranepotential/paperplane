@@ -139,6 +139,17 @@ pub fn graphics_gone() -> &'static str {
     }
 }
 
+/// Said when the program stops on a fault of its own (a panic). The
+/// fault's own text goes to the console or to stderr, where a person who
+/// reports it finds it; the player reads only this.
+pub fn crashed() -> &'static str {
+    if cfg!(target_arch = "wasm32") {
+        "Paperplane stopped because of an error in the program. Reload the page to start again."
+    } else {
+        "Paperplane stopped because of an error in the program. Start Paperplane again."
+    }
+}
+
 /// Said when the GPU ran out of memory although the window draws with less.
 pub const OUT_OF_MEMORY: &str = "The graphics card is out of memory; pictures are simpler now.";
 
@@ -273,7 +284,14 @@ pub fn shape_error(error: &ShapeError) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Changes, paragraphs, replace_plane};
+    use super::{Changes, crashed, paragraphs, replace_plane};
+
+    /// The player reads what happened and what to do, in plain words and
+    /// without the panic's own text.
+    #[test]
+    fn a_fault_of_the_program_says_what_happened_and_what_to_do() {
+        assert_eq!(crashed(), "Paperplane stopped because of an error in the program. Start Paperplane again.");
+    }
 
     #[test]
     fn the_replace_question_names_what_is_lost() {

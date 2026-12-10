@@ -285,6 +285,18 @@ pub fn framed(subject: Bounds, yaw: Angle, pitch: Angle, room: f64, aspect: f64)
 /// orbit camera shows it and the player turns, zooms and moves it there
 /// (`CameraRequest::Orbit`), so a drag turns this view by the same angle as
 /// any other.
+///
+/// The view turns about the point the screen's camera looked at, which goes
+/// with the subject. The following camera looks below the plane, so that
+/// the plane shows above the middle of the picture: that point is the one
+/// of the line of sight nearest the plane, so a turn keeps the plane in the
+/// picture. It may lie below the floor: at rest always, and after a landing
+/// when the view was taken over in flight (by 0.62 m in a case the random
+/// player found). The orbit camera keeps its eye above the floor for any
+/// target (`paper_render::OrbitCamera`). A point on the floor instead, where
+/// the same line of sight meets it, would show the same picture, but it
+/// lies in front of the plane, and a turn about it swings the plane out of
+/// the picture.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OwnView {
     /// The orbit of the picture the player took over, around the place the

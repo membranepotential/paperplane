@@ -130,8 +130,12 @@ impl ViewOffset {
     }
 
     /// Turns the view by a drag of `drag` points: right turns the eye
-    /// left around the object, down lifts it.
+    /// left around the object, down lifts it. A drag by no number does
+    /// nothing.
     pub fn turn(&mut self, framing: &Framing, drag: [f64; 2]) {
+        if !drag.iter().all(|points| points.is_finite()) {
+            return;
+        }
         self.yaw -= drag[0] * RADIANS_PER_POINT;
         let pitch = framing.pitch.radians() + self.pitch + drag[1] * RADIANS_PER_POINT;
         let clamped = pitch.clamp(OrbitCamera::MIN_PITCH.radians(), OrbitCamera::MAX_PITCH.radians());
@@ -151,15 +155,16 @@ impl ViewOffset {
     }
 
     /// Moves the view so that the scene follows a drag of `drag` points in a
-    /// view `view_height` points high.
+    /// view `view_height` points high, along the axes of the picture (which
+    /// the orbit camera gives without dividing by a length that can be
+    /// zero). A drag by no number does nothing.
     pub fn pan(&mut self, framing: &Framing, drag: [f64; 2], view_height: f64) {
-        let camera = self.camera(framing);
-        let forward = (camera.target - camera.eye).normalize();
-        let right = forward.cross(DVec3::Y).normalize();
-        let up = right.cross(forward);
-        let distance = camera.eye.distance(camera.target);
-        let metres_per_point = 2.0 * distance * (camera.fov_y.radians() / 2.0).tan() / view_height.max(1.0);
-        self.pan += (-right * drag[0] + up * drag[1]) * metres_per_point;
+        if !drag.iter().all(|points| points.is_finite()) {
+            return;
+        }
+        let orbit = self.orbit_camera(framing);
+        let metres_per_point = 2.0 * orbit.distance() * (orbit.fov_y.radians() / 2.0).tan() / view_height.max(1.0);
+        self.pan += (-orbit.right() * drag[0] + orbit.up() * drag[1]) * metres_per_point;
     }
 }
 
@@ -232,6 +237,67 @@ mod tests {
         // A drag to the right pulls the scene right, so the old target moves right on screen.
         let screen = after.to_ndc_in(before.target, ViewRect::FULL, 1.0).expect("in front");
         assert!(screen.x > 0.0, "{screen}");
+    }
+
+    /// No gesture turns the camera to NaN or to a view without "up". Many
+    /// random turns, zooms, pans and wheel scrolls, also by no number,
+    /// around subjects above, on and below the floor: the eye is finite and
+    /// above the floor, and the picture's right, up and line of sight are
+    /// unit vectors at right angles to each other.
+    #[test]
+    fn no_gesture_breaks_the_camera() {
+        use crate::throw_stage::settings::Dice;
+
+        fn assert_sound(orbit: &OrbitCamera, gesture: &str) {
+            let camera = orbit.camera();
+            assert!(camera.eye.is_finite() && camera.target.is_finite() && camera.view().is_finite(), "{gesture}");
+            assert!(camera.eye.y > 0.0, "{gesture}: the eye at {} is below the floor", camera.eye);
+            let sight = (camera.target - camera.eye) / orbit.distance();
+            let axes = [orbit.right(), orbit.up(), sight];
+            for (i, a) in axes.iter().enumerate() {
+                assert!((a.length() - 1.0).abs() < 1e-9, "{gesture}: {a} is no unit vector");
+                for b in &axes[i + 1..] {
+                    assert!(a.dot(*b).abs() < 1e-9, "{gesture}: {a} and {b} are not at right angles");
+                }
+            }
+        }
+
+        let mut dice = Dice::seeded(1);
+        let mut spread = |scale: f64| dice.spread() * scale;
+        for _ in 0..300 {
+            let centre = DVec3::new(spread(20.0), spread(2.0), spread(5.0));
+            let subject = Bounds { centre, radius: 0.01 + spread(0.5).abs() };
+            let pitch = Angle::from_degrees(spread(120.0));
+            let orbit =
+                Orbit { subject, yaw: Angle::from_degrees(spread(360.0)), pitch, room: 1.0 + spread(3.0).abs() };
+            let framing = orbit.framing(0.2 + spread(3.0).abs());
+            let mut offset = ViewOffset::default();
+            for _ in 0..60 {
+                let drag = match spread(1.0) {
+                    share if share.abs() > 0.97 => [f64::NAN, f64::INFINITY],
+                    _ => [spread(600.0), spread(600.0)],
+                };
+                let gesture = match spread(4.0).abs() as u8 {
+                    0 => {
+                        offset.turn(&framing, drag);
+                        "turn"
+                    }
+                    1 => {
+                        offset.pan(&framing, drag, 1.0 + spread(900.0).abs());
+                        "pan"
+                    }
+                    2 => {
+                        offset.zoom(2_f64.powf(spread(6.0)));
+                        "zoom"
+                    }
+                    _ => {
+                        offset.scroll(drag[0] * 5.0);
+                        "scroll"
+                    }
+                };
+                assert_sound(&offset.orbit_camera(&framing), gesture);
+            }
+        }
     }
 
     /// The player's turn carries over when the subject moves, as it does
