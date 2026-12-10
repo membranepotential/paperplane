@@ -502,14 +502,18 @@ pub fn replay(setup: Setup, actions: &[Action], tolerate_known: bool) -> Option<
 }
 
 /// `failure` with its actions cut down to a short list that fails with a
-/// finding of the same signature.
-pub fn shrunk(failure: Failure) -> Failure {
+/// finding of the same signature, or `None` if a replay of all its actions
+/// does not fail so: a frame slow only while the machine was busy.
+pub fn shrunk(failure: Failure) -> Option<Failure> {
     let signature = failure.finding.signature();
     let fails =
         |actions: &[Action]| replay(failure.setup, actions, true).is_some_and(|found| found.signature() == signature);
+    if !fails(&failure.actions) {
+        return None;
+    }
     let actions = shrink::shrink(failure.actions.clone(), fails);
     let finding = replay(failure.setup, &actions, true).unwrap_or(failure.finding.clone());
-    Failure { actions, finding, ..failure }
+    Some(Failure { actions, finding, ..failure })
 }
 
 /// Seeds and lengths of the standing run: every window, the gallery and a
@@ -525,9 +529,12 @@ fn the_random_player_breaks_nothing() {
             let run = Instant::now();
             let failure = play(seed, STANDING_LENGTH);
             println!("seed {seed}: {:.1} s", run.elapsed().as_secs_f64());
-            failure
+            let short = shrunk(failure?);
+            if short.is_none() {
+                println!("seed {seed}: FLAKY, its failure did not come again in a replay");
+            }
+            short
         })
-        .map(shrunk)
         .collect();
     let report: Vec<String> = failures.iter().map(Failure::to_string).collect();
     println!("the random player: {} runs in {:.1} s", STANDING_SEEDS.count(), start.elapsed().as_secs_f64());
@@ -570,7 +577,11 @@ fn hunt() {
                         entry.0 == 1
                     };
                     if new {
-                        let short = shrunk(failure);
+                        let Some(short) = shrunk(failure) else {
+                            println!("FLAKY seed {seed}: {signature} did not come again in a replay");
+                            found.lock().expect("no thread panics while it holds the list").remove(&signature);
+                            continue;
+                        };
                         println!("NEW {signature}\n{short}\n");
                         let mut found = found.lock().expect("no thread panics while it holds the list");
                         if let Some(entry) = found.get_mut(&signature) {

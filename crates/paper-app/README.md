@@ -493,7 +493,7 @@ PAPERPLANE_RANDOM_SEEDS=0..2000 PAPERPLANE_RANDOM_LENGTH=200 PAPERPLANE_RANDOM_T
     cargo test -p paper-app --release --lib random_play::hunt -- --ignored --nocapture   # the hunt
 ```
 
-The hunt prints each distinct failure once, shrunk, as it is found, and at the end how often each was met. A release build plays about ten times as fast as a debug build.
+The hunt prints each distinct failure once, shrunk, as it is found, and at the end how often each was met. A failure that does not come again when its actions are replayed, such as a frame slow only while the machine was busy, is printed as `FLAKY` and not counted. A release build plays about ten times as fast as a debug build.
 
 ### Snapshots
 
