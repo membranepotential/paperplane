@@ -5,8 +5,8 @@ use egui::Key;
 use paper_geom::DVec3;
 
 use super::{FRAME, Player, off_the_aim};
+use crate::throw_stage::phase::{Aiming, Hand, Phase};
 use crate::throw_stage::settings::{GENTLEST, ReleaseAngles, Strength, ThrowMode, range, release_error};
-use crate::throw_stage::{Aiming, Hand, Phase};
 use crate::ui::widgets::Unit;
 
 /// The direction the plane's nose points in, and where the drawn arc ends.

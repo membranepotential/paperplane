@@ -13,7 +13,8 @@ use crate::headless::{Headless, ScriptError};
 use crate::plane::{Origin, Plane};
 use crate::state::{App, ScreenMut, Step};
 use crate::throw_stage::flight::{CUT_OFF, Flown};
-use crate::throw_stage::{Aiming, Phase, ThrowStage, text};
+use crate::throw_stage::phase::{Aiming, Phase};
+use crate::throw_stage::{ThrowStage, text};
 use crate::ui::widgets::Unit;
 
 fn refused(player: &Player) -> Option<&SimulationError> {

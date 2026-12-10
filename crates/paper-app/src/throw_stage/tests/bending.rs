@@ -18,8 +18,9 @@ use crate::journal::{About, Journal, MemoryLog, MemorySink, Mode, Opening, Recor
 use crate::plane::{Origin, Plane};
 use crate::state::{App, Stage};
 use crate::throw_stage::flight::{Airframe, Flight, Flown, Readiness};
+use crate::throw_stage::phase::Phase;
 use crate::throw_stage::settings::{Paper, ReleaseAngles, ThrowMode, ThrowSettings};
-use crate::throw_stage::{Phase, ThrowState, text};
+use crate::throw_stage::{ThrowState, text};
 
 /// The airframe of a plane of the gallery, stiffened.
 fn airframe(preset: Preset) -> Airframe {

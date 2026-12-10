@@ -5,8 +5,9 @@ use egui::Key;
 use paper_geom::{Angle, DVec3};
 
 use super::{FRAME, Player};
+use crate::throw_stage::LANDED_GUARD;
+use crate::throw_stage::phase::{Aiming, Hand, Phase, Trigger};
 use crate::throw_stage::settings::ThrowMode;
-use crate::throw_stage::{Aiming, Hand, LANDED_GUARD, Phase, Trigger};
 use crate::ui::widgets::Unit;
 
 /// The corners of the plane as the last frame drew it, in the hall.

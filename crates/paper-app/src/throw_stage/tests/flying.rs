@@ -9,12 +9,13 @@ use crate::headless::Headless;
 use crate::state::Step;
 use crate::throw_stage::flight::{FAST_STEPS_PER_FRAME, Pace, REAL_FROM, RELEASE_PACE, STEPS_PER_FRAME};
 use crate::throw_stage::panels::step_to_change_in;
+use crate::throw_stage::phase::Phase;
 use crate::throw_stage::settings::{ThrowMode, release_error};
-use crate::throw_stage::{MOST_SERIES_STEPS, Phase, SERIES_THROWS, ToldPhase, series_budget, text};
+use crate::throw_stage::{MOST_SERIES_STEPS, SERIES_THROWS, ToldPhase, series_budget, text};
 use crate::ui::widgets::Unit;
 
 /// The replay on screen.
-fn replay(player: &Player) -> &crate::throw_stage::Replay {
+fn replay(player: &Player) -> &crate::throw_stage::phase::Replay {
     match player.phase() {
         Phase::Replay(replay) => replay,
         other => panic!("a replay shows, not {other:?}"),
