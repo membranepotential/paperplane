@@ -606,7 +606,7 @@ $$\chi = \min\left( 1,\; \frac{0.98\, \max\left( -P_{other},\, 0 \right)}{P} \ri
 
 *In words: the group's loads are multiplied by $\chi$, so a group may hand the plane at most 98 % of the power that the other group takes away at the same moment (`GUARD_MARGIN` 0.02).*
 
-The guard is a safety net, not physics. In the corpus of test flights it acts in a handful of 264 flights and never scales a group below 0.26 (`the_guard_on_the_power_of_the_air_loads_acts_rarely_and_lightly` in `tests/corpus_flights.rs`). In a glide it does nothing.
+The guard is a safety net, not physics. In the corpus of test flights it acts in 4 of 264 flights (all of `paired_flaps_open_together`, [D13](README.md#d13-validation-before-tuning)) and never scales a group below 0.26 (`the_guard_on_the_power_of_the_air_loads_acts_rarely_and_lightly` in `tests/corpus_flights.rs`). In a glide it does nothing.
 
 ### Integrator and step
 
@@ -1184,7 +1184,7 @@ A **derivative** here is the change of a force or moment coefficient per radian 
 | Derivative | Reference | Model | Result |
 |---|---|---|---|
 | Roll per sideslip per radian of dihedral, rectangles $\mathit{AR}$ 1 to 4 | −0.16, −0.31, −0.45, −0.58 (Weissinger's method, Bird 1950) | −0.161, −0.314, −0.444, −0.552 | within 5 % |
-| Roll per sideslip of a flat wing per lift coefficient, $\mathit{AR}$ 1 and 2 | −0.375, −0.188 (Linehan and Mohseni: $-3/(8\,\mathit{AR})$; measured −0.37 at $\mathit{AR}$ 1) | −0.38, −0.19 at 2° (D28); −0.416, −0.198 in the row of D13 | 1 % to 11 % large |
+| Roll per sideslip of a flat wing per lift coefficient, $\mathit{AR}$ 1 and 2 | −0.375, −0.188 (Linehan and Mohseni: $-3/(8\,\mathit{AR})$; measured −0.37 at $\mathit{AR}$ 1) | −0.38, −0.19 at 2°; −0.35, −0.18 at 5° (D28, D13; measured 2026-12-10, command in [D13](README.md#d13-validation-before-tuning)) | 2 % large at 2°, 6 % to 7 % low at 5° |
 | the same with sweep, three wings | −0.310, −0.400, −0.306 | −0.288, −0.369, −0.309 | within 8 % |
 | Roll damping, rectangles $\mathit{AR}$ 1 to 4 | −0.097, −0.185, −0.262, −0.325 (Polhamus 1949) | −0.103, −0.193, −0.269, −0.333 | within 6 % |
 | Side force of a keel below a wing, three depths | −0.62, −1.21, −1.74 (Helmbold for twice the keel's aspect ratio) | −0.58, −1.14, −1.60 | 6 % to 8 % low |
@@ -1210,7 +1210,7 @@ The model's centre of pressure lies 0.02 to 0.03 chords behind the measured one 
 | Phugoid period of a plate balanced 0.17 chords ahead of mid-chord | $\pi\sqrt2\,V/g$ = 0.816 s at 1.80 m/s | 0.841 s | 3 % long (`the_phugoid_period_matches_lanchester`) |
 | the same, balanced at 0.245 | 1.45 s | 2.23 s | 54 % long; known limit 1, ignored test |
 | Plate balanced at mid-chord | tumbles (Li et al.) | tumbles | right (`a_plate_balanced_at_mid_chord_tumbles`) |
-| Sink of that tumbling plate, in units of $\sqrt{2W/(\rho S)}$ | 0.35 to 0.70 (Andersen et al.) | 0.37 to 0.38 | inside the range (`a_tumbling_plate_sinks_as_slowly_as_measured`) |
+| Sink of that tumbling plate, in units of $\sqrt{2W/(\rho S)}$ | 0.35 to 0.70 (Andersen et al.) | 0.38 | inside the range (`a_tumbling_plate_sinks_as_slowly_as_measured`) |
 | Its descent angle | 24.4° to 37.1° | 23.3° | 1° outside; known limit 7 |
 | Borders between tumbling, unsteady flight and gliding | tumbling up to 0.08, bounding at 0.14 (Li et al.) | tumbling at 0, unsteady at 0.075 and 0.104, gliding from 0.129 | right order, borders closer to mid-chord; known limit 2 |
 | Glide ratio of a plain glider | 3 to 8 | 3.62 at 1.71 m/s | inside (`a_plain_glider_has_a_glide_ratio_between_3_and_8`) |
@@ -1226,7 +1226,7 @@ The model's centre of pressure lies 0.02 to 0.03 chords behind the measured one 
 | Classic dart at 9 m/s, 10° up | 12.5 m in 1.4 s for a ten-year-old's throw (Fold'N Fly) | 11.2 m in D13; 10.6 m in 2.0 s from 1.3 m with the CLI | right order (`the_classic_dart_flies_as_far_and_as_straight_as_the_published_one`) |
 | A plane released in its `Handling` glide | stays in it | speed within 1 %, angle within 0.2°, path within 0.6° over 3 s (`a_plane_released_in_its_glide_stays_in_it`) | the handling values and the simulation agree |
 | The speeds a plane takes | the full simulation swings by 30° at both ends | within 0° to 2° (`the_path_of_a_preset_swings_by_30_degrees_at_the_ends_of_its_speed_range`) | right |
-| Speed of the computation | faster than real time | 42 to 46 times on one core, by the README's records (`the_dart_flies_much_faster_than_real_time`) | depends on the machine |
+| Speed of the computation | faster than real time | 37 times on one core, measured 2026-12-10 on a busy machine (36 and 37 times); 42 to 46 times on quieter ones (`the_dart_flies_much_faster_than_real_time`, command in D13) | depends on the machine |
 
 ### Where the model is weak
 
@@ -1450,7 +1450,7 @@ The research notes hold few numbers for real planes, and none comes with shape, 
 
 | Source | Value | Kind |
 |---|---|---|
-| The eight presets | 2.50 (classic dart) to 4.16 (The Champ) in the steady glide | **[measured: computed by the program]**, checked by a release in the glide from 10 m: 25.1 m and 41.6 m |
+| The eight presets | 2.50 (classic dart) to 4.16 (The Champ) in the steady glide (all eight, with the command: [README, What the model can reach](README.md#what-the-model-can-reach)) | **[measured: computed by the program]**, checked by a release in the glide from 10 m: 25.1 m and 41.6 m |
 | Ng et al., A4 darts thrown by hand | "about 5" at a mean speed of 4.9 m/s, with a lift coefficient of 0.17 and a drag coefficient of 0.03 ([note 08](../research/08-planes-and-throws.md#glide-speeds-and-sink-rates)) | distance of hand throws over the launch height, by the README's reading ([What the model can reach](README.md#what-the-model-can-reach)) |
 | Ng et al., force balance on the same dart | about 4, with a drag the authors believe too high (README, known limit 5) | **[measured]** |
 | Plain flat plates, $\mathit{AR}$ 0.5 to 2 | best $L/D$ 2.8 to 6.2 ([section 13](#lift-and-stall-of-plain-wings)) | **[measured]** |

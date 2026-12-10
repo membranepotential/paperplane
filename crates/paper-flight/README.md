@@ -82,7 +82,7 @@ assert!((model.mass() - 0.00499).abs() < 1e-5);
 let throw = ThrowParams { speed: 15.0, elevation: Angle::from_degrees(10.0), ..ThrowParams::default() };
 let flight = simulate(model, throw, Environment::default(), AeroParams::default(), 60.0).unwrap();
 
-// It lands on the floor after 1.56 s, 15.11 m from the throw line.
+// It lands on the floor after 1.69 s, 15.92 m from the throw line.
 let landing = flight.landing().expect("the dart lands within a minute");
 assert_eq!(landing.obstacle, Obstacle::Floor);
 assert!((1.4..1.8).contains(&landing.time));
@@ -352,7 +352,7 @@ cargo test -p paper-flight --test handling -- --nocapture corpus   # prints the 
 
 `tests/common/mod.rs` builds the test planes from flat parts: darts with and without fins and dihedral, gliders with winglets, a canard, a plane with a tail, a keel that gapes open. The random planes come from `proptest`; set `PROPTEST_CASES=3000` for a long run.
 
-No test depends on how fast the machine runs. `tests/robustness.rs` bounds what a second of flight costs by a count: at most a million strip loads (`FlightModel::strips_per_load()` times four evaluations per step times 2000 steps). The planes of the corpus cost 208 000 to 912 000. One ignored test measures the time itself: the dart flies 46 times faster than real time on one core of a desktop machine, which is 42 ns per strip load (`cargo test --release -p paper-flight --test robustness -- --ignored --nocapture real_time`). The workspace optimises this crate, `paper-geom` and `glam` in debug builds too (`Cargo.toml`), because the flight tests would otherwise take minutes; the debug checks of the standard library and overflow checks stay on.
+No test depends on how fast the machine runs. `tests/robustness.rs` bounds what a second of flight costs by a count: at most 1.25 million strip loads (`FlightModel::strips_per_load()` times four evaluations per step times 2000 steps). The dart costs 520 000; the planes of the corpus cost 208 000 to 912 000, and 1 208 000 for `dart_elevators_unequal` (measured 2026-12-10 with `cargo test --release -p paper-flight --test robustness -- --nocapture a_second_of_flight`). One ignored test measures the time itself: the dart flies 37 times faster than real time on one core of a desktop machine, which is 53 ns per strip load (2026-12-10, on a busy machine: 36 and 37 times; 42 to 46 times on quieter ones; `cargo test --release -p paper-flight --test robustness -- --ignored --nocapture real_time`). The workspace optimises this crate, `paper-geom` and `glam` in debug builds too (`Cargo.toml`), because the flight tests would otherwise take minutes; the debug checks of the standard library and overflow checks stay on.
 
 ## Stiffness check
 
