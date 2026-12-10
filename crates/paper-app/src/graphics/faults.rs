@@ -1,18 +1,27 @@
 //! What the window does when the GPU does not draw a frame: the reactions
 //! to the outcomes and errors of `paper-render` (its README, "GPU
-//! errors"). One pure rule, [`react`], takes what became of a frame and a
-//! small record of the frames before it ([`Streak`]) to a [`Reaction`];
-//! the window only carries the reaction out.
+//! errors"). Two pure rules, which the window only carries out:
+//!
+//! - [`react`] takes what became of a frame and a small record of the
+//!   frames before it ([`Streak`]) to a [`Reaction`].
+//! - [`Link`] is where the window stands with the GPU: connecting,
+//!   connected, waiting for the browser to give a lost WebGL context back,
+//!   or given up. Only a connected window has anything to draw with, so a
+//!   frame on a lost GPU cannot be written.
 //!
 //! | What became of the frame | Reaction |
 //! |---|---|
-//! | Drawn | [`Reaction::Rest`]; the record starts afresh |
+//! | Drawn | [`Reaction::Rest`]; the record and the count of reconnects start afresh |
 //! | Skipped: the window is hidden | [`Reaction::Rest`]: showing the window asks for a frame |
-//! | Skipped: no frame in time, or the surface no longer fits | [`Reaction::DrawAgain`], at most [`MOST_RETRIES`] times in a row |
-//! | Skipped: the surface was taken away | The same; twice in a row: [`Reaction::Reconnect`] |
+//! | Skipped: no frame in time, or the surface no longer fits | [`Reaction::DrawAgain`], at most [`MOST_RETRIES`] times in a row; then the next input draws |
+//! | Skipped: the surface was taken away | The same the first time; the second time before a frame is drawn: [`Reaction::Reconnect`] |
 //! | Out of memory | [`Reaction::Lighten`]; once lightened: [`Reaction::TellOutOfMemory`] |
-//! | Device lost | [`Reaction::Reconnect`]; after [`MOST_RECONNECTS`] without a drawn frame: [`Reaction::GiveUp`] |
+//! | Device lost | [`Reaction::Reconnect`] |
 //! | Rejected | [`Reaction::Report`] the first time; then as a skipped frame |
+//!
+//! [`Reaction::Reconnect`] drops everything on the GPU ([`Link::lose`]).
+//! The window connects anew, at most [`MOST_RECONNECTS`] times before it
+//! draws a frame; then it gives up and tells the player.
 //!
 //! A picture of the gallery that fails is the business of its slot
 //! (`pictures`), except a lost device, which takes everything with it:
@@ -29,14 +38,14 @@ pub const MOST_RETRIES: u8 = 3;
 pub const MOST_RECONNECTS: u8 = 2;
 
 /// What the frames before left behind, as far as [`react`] needs it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Streak {
-    /// Frames not drawn since the last one that was.
-    missed: u8,
-    /// Of those, how many in a row ended with the surface taken away.
-    lost: u8,
-    /// Connections since the last frame that was drawn.
-    reconnects: u8,
+    /// Frames the window drew again since the last one the GPU drew.
+    retries: u8,
+    /// The window system took the surface away since the last frame the
+    /// GPU drew. Counted apart from `retries`: a surface taken away twice
+    /// is gone, however the retries went.
+    surface_taken: bool,
     /// The window has freed what it could because the GPU ran out of
     /// memory. It stays so: the GPU has no more memory later.
     lightened: bool,
@@ -51,10 +60,11 @@ impl Streak {
         self.lightened
     }
 
-    /// Whether the window is connecting anew after losing the GPU, not for
-    /// the first time.
-    pub fn reconnecting(self) -> bool {
-        self.reconnects > 0
+    /// The record for a new connection, or after a frame on screen:
+    /// nothing missed, and the surface is there. What the window has
+    /// learnt about the GPU stays.
+    pub fn connected(self) -> Streak {
+        Streak { retries: 0, surface_taken: false, ..self }
     }
 }
 
@@ -76,13 +86,18 @@ pub enum Reaction {
     /// Out of memory although the window draws with less: tell the player
     /// that pictures are simpler now, and draw again to show it.
     TellOutOfMemory,
-    /// The device or the window's surface is gone: drop everything on the
-    /// GPU and connect anew, by the path of the start. The program keeps
-    /// its state, and with it the player's plane.
+    /// The device or the window's surface is gone: [`Link::lose`] drops
+    /// everything on the GPU, and the window connects anew by the path of
+    /// the start, or gives up. The program keeps its state, and with it the
+    /// player's plane.
     Reconnect,
-    /// Connecting anew did not help: stop, and tell the player to start
-    /// the program again.
-    GiveUp,
+}
+
+impl Reaction {
+    /// Whether the window draws the next frame at once.
+    pub fn draws_again(self) -> bool {
+        matches!(self, Reaction::DrawAgain | Reaction::Report | Reaction::Lighten | Reaction::TellOutOfMemory)
+    }
 }
 
 /// What became of a frame for the window: the renderer's answer.
@@ -91,27 +106,30 @@ pub type Drawn = Result<FrameOutcome, RenderError>;
 /// The window's rule for a frame. Returns the record for the next frame
 /// and what to do.
 pub fn react(streak: Streak, drawn: &Drawn) -> (Streak, Reaction) {
-    let missed = Streak { missed: streak.missed.saturating_add(1), lost: 0, ..streak };
+    // Draws again while retries are left.
     let again = |streak: Streak| {
-        if streak.missed < MOST_RETRIES { (missed, Reaction::DrawAgain) } else { (streak, Reaction::Rest) }
+        if streak.retries < MOST_RETRIES {
+            (Streak { retries: streak.retries + 1, ..streak }, Reaction::DrawAgain)
+        } else {
+            (streak, Reaction::Rest)
+        }
     };
+    let retried = Streak { retries: streak.retries.saturating_add(1), ..streak };
     match drawn {
-        Ok(FrameOutcome::Drawn) => (Streak { missed: 0, lost: 0, reconnects: 0, ..streak }, Reaction::Rest),
-        Ok(FrameOutcome::Skipped(SkipReason::Occluded)) => (Streak { missed: 0, lost: 0, ..streak }, Reaction::Rest),
+        Ok(FrameOutcome::Drawn) => (streak.connected(), Reaction::Rest),
+        Ok(FrameOutcome::Skipped(SkipReason::Occluded)) => (Streak { retries: 0, ..streak }, Reaction::Rest),
         Ok(FrameOutcome::Skipped(SkipReason::Timeout | SkipReason::Outdated)) => again(streak),
-        Ok(FrameOutcome::Skipped(SkipReason::Lost)) if streak.lost == 0 => match again(streak) {
-            (next, Reaction::DrawAgain) => (Streak { lost: 1, ..next }, Reaction::DrawAgain),
-            other => other,
-        },
-        Ok(FrameOutcome::Skipped(SkipReason::Lost)) | Err(RenderError::DeviceLost { .. }) => reconnect(streak),
+        Ok(FrameOutcome::Skipped(SkipReason::Lost)) if streak.surface_taken => (streak, Reaction::Reconnect),
+        Ok(FrameOutcome::Skipped(SkipReason::Lost)) => again(Streak { surface_taken: true, ..streak }),
+        Err(RenderError::DeviceLost { .. }) => (streak, Reaction::Reconnect),
         Err(RenderError::OutOfMemory(_)) if !streak.lightened => {
-            (Streak { lightened: true, ..missed }, Reaction::Lighten)
+            (Streak { lightened: true, ..retried }, Reaction::Lighten)
         }
         Err(RenderError::OutOfMemory(_)) => match again(streak) {
             (next, Reaction::DrawAgain) => (next, Reaction::TellOutOfMemory),
             other => other,
         },
-        Err(RenderError::Rejected(_)) if !streak.reported => (Streak { reported: true, ..missed }, Reaction::Report),
+        Err(RenderError::Rejected(_)) if !streak.reported => (Streak { reported: true, ..retried }, Reaction::Report),
         Err(RenderError::Rejected(_)) => again(streak),
     }
 }
@@ -120,23 +138,126 @@ pub fn react(streak: Streak, drawn: &Drawn) -> (Streak, Reaction) {
 /// device concerns it. The slot itself answers the rest (`pictures`).
 pub fn react_to_picture(streak: Streak, error: &RenderError) -> (Streak, Reaction) {
     match error {
-        RenderError::DeviceLost { .. } => reconnect(streak),
+        RenderError::DeviceLost { .. } => (streak, Reaction::Reconnect),
         RenderError::Rejected(_) if !streak.reported => (Streak { reported: true, ..streak }, Reaction::Report),
         RenderError::OutOfMemory(_) | RenderError::Rejected(_) => (streak, Reaction::Rest),
     }
 }
 
-fn reconnect(streak: Streak) -> (Streak, Reaction) {
-    if streak.reconnects < MOST_RECONNECTS {
-        let next = Streak { missed: 0, lost: 0, reconnects: streak.reconnects + 1, ..streak };
-        (next, Reaction::Reconnect)
-    } else {
-        (streak, Reaction::GiveUp)
+/// How many times the window has connected anew since it last drew a
+/// frame: none at the start, at most [`MOST_RECONNECTS`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Reconnects(u8);
+
+impl Reconnects {
+    /// The count for one more connection, or `None` when the window has
+    /// connected anew [`MOST_RECONNECTS`] times and gives up.
+    fn next(self) -> Option<Reconnects> {
+        (self.0 < MOST_RECONNECTS).then_some(Reconnects(self.0 + 1))
+    }
+
+    /// Whether the window had a GPU and lost it. A connection that fails
+    /// then means that the graphics card is gone, not that the computer
+    /// or the browser has none.
+    pub fn after_a_loss(self) -> bool {
+        self.0 > 0
+    }
+}
+
+/// Where the window stands with the GPU. `R` is what the window draws
+/// with on a connected GPU; the rules here never look into it, and drop it
+/// as soon as the GPU is gone.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Link<R> {
+    /// Connecting to the GPU: at the start, or anew after a loss.
+    Connecting(Reconnects),
+    /// Connected: the window draws with `R`.
+    Connected(R, Reconnects),
+    /// The browser took the WebGL context away. Nothing is on the GPU, and
+    /// nothing is drawn, until the browser gives the context back.
+    Waiting(Reconnects),
+    /// The GPU is gone for good, and the player has been told.
+    GaveUp,
+}
+
+impl<R> Default for Link<R> {
+    /// Connecting for the first time.
+    fn default() -> Self {
+        Link::Connecting(Reconnects::default())
+    }
+}
+
+impl<R> Link<R> {
+    /// What the window draws with, if it is connected.
+    pub fn running(&mut self) -> Option<&mut R> {
+        match self {
+            Link::Connected(running, _) => Some(running),
+            Link::Connecting(_) | Link::Waiting(_) | Link::GaveUp => None,
+        }
+    }
+
+    /// A connection the window asked for has arrived. Returns it back if
+    /// the window no longer waits for one: the browser took the WebGL
+    /// context away meanwhile, or the window gave up.
+    pub fn connected(&mut self, running: R) -> Result<(), R> {
+        match *self {
+            Link::Connecting(reconnects) => {
+                *self = Link::Connected(running, reconnects);
+                Ok(())
+            }
+            Link::Connected(..) | Link::Waiting(_) | Link::GaveUp => Err(running),
+        }
+    }
+
+    /// Connecting failed: the window gives up. Returns whether it had lost
+    /// the GPU before ([`Reconnects::after_a_loss`]); `None` if it was not
+    /// connecting.
+    pub fn failed(&mut self) -> Option<Reconnects> {
+        let Link::Connecting(reconnects) = *self else { return None };
+        *self = Link::GaveUp;
+        Some(reconnects)
+    }
+
+    /// Takes what became of a frame: a frame on screen starts the count of
+    /// reconnects afresh.
+    pub fn after_frame(&mut self, drawn: &Drawn) {
+        if let (Link::Connected(_, reconnects), Ok(FrameOutcome::Drawn)) = (self, drawn) {
+            *reconnects = Reconnects::default();
+        }
+    }
+
+    /// The device or the surface is gone ([`Reaction::Reconnect`]): drops
+    /// everything on the GPU, then connects anew ([`Link::Connecting`]) or
+    /// gives up ([`Link::GaveUp`]). Returns whether anything changed: only
+    /// a connected window can lose its GPU.
+    pub fn lose(&mut self) -> bool {
+        let Link::Connected(_, reconnects) = *self else { return false };
+        *self = reconnects.next().map_or(Link::GaveUp, Link::Connecting);
+        true
+    }
+
+    /// The browser took the WebGL context away: drops everything on the
+    /// GPU at once. WebGL ignores deleting an object while the context is
+    /// lost, and warns of each one after it is back.
+    pub fn context_lost(&mut self) {
+        if let Link::Connected(_, reconnects) | Link::Connecting(reconnects) = *self {
+            *self = Link::Waiting(reconnects);
+        }
+    }
+
+    /// The browser gave the WebGL context back: connects anew, or gives up
+    /// if that has not helped [`MOST_RECONNECTS`] times.
+    pub fn context_restored(&mut self) {
+        if let Link::Waiting(reconnects) = *self {
+            *self = reconnects.next().map_or(Link::GaveUp, Link::Connecting);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{HashSet, VecDeque};
+
     use paper_render::{FrameOutcome, RenderError, SkipReason};
 
     use super::*;
@@ -172,11 +293,11 @@ mod tests {
             .collect()
     }
 
-    use Reaction::{DrawAgain, GiveUp, Lighten, Reconnect, Report, Rest, TellOutOfMemory};
+    use Reaction::{DrawAgain, Lighten, Reconnect, Report, Rest, TellOutOfMemory};
 
     #[test]
     fn the_reactions_to_each_outcome() {
-        let table: [(&str, Vec<Drawn>, Vec<Reaction>); 12] = [
+        let table: [(&str, Vec<Drawn>, Vec<Reaction>); 13] = [
             ("a drawn frame", vec![DRAWN], vec![Rest]),
             ("a hidden window", vec![HIDDEN, HIDDEN], vec![Rest, Rest]),
             (
@@ -193,6 +314,11 @@ mod tests {
             ("a surface taken away once is configured anew", vec![SURFACE_LOST, DRAWN], vec![DrawAgain, Rest]),
             ("taken away twice in a row: connect anew", vec![SURFACE_LOST, SURFACE_LOST], vec![DrawAgain, Reconnect]),
             (
+                "taken away twice with other misses between: connect anew too",
+                vec![TIMEOUT, SURFACE_LOST, TIMEOUT, SURFACE_LOST],
+                vec![DrawAgain, DrawAgain, DrawAgain, Reconnect],
+            ),
+            (
                 "out of memory: lighten once, then tell",
                 vec![memory(), memory(), DRAWN, memory()],
                 vec![Lighten, TellOutOfMemory, Rest, TellOutOfMemory],
@@ -202,16 +328,16 @@ mod tests {
                 vec![memory(); 6],
                 vec![Lighten, TellOutOfMemory, TellOutOfMemory, Rest, Rest, Rest],
             ),
-            ("a lost device: connect anew, then give up", vec![device_lost(); 3], vec![Reconnect, Reconnect, GiveUp]),
-            (
-                "a drawn frame between losses: connect anew each time",
-                vec![device_lost(), DRAWN, device_lost(), DRAWN, device_lost()],
-                vec![Reconnect, Rest, Reconnect, Rest, Reconnect],
-            ),
+            ("a lost device: connect anew", vec![device_lost(); 2], vec![Reconnect, Reconnect]),
             (
                 "a refusal is reported once, then drawn again",
                 vec![rejected(), rejected(), DRAWN, rejected()],
                 vec![Report, DrawAgain, Rest, DrawAgain],
+            ),
+            (
+                "a hidden window keeps a surface taken away",
+                vec![SURFACE_LOST, HIDDEN, SURFACE_LOST],
+                vec![DrawAgain, Rest, Reconnect],
             ),
         ];
         for (case, frames, reactions) in table {
@@ -219,14 +345,24 @@ mod tests {
         }
     }
 
+    /// Review R5: three frames without a frame in time use up the retries;
+    /// a surface taken away after that rested for ever, each input drawing
+    /// one more frame that was skipped again, and the window showed the
+    /// old picture although the GPU was fine.
     #[test]
-    fn a_lighter_window_stays_lighter_and_a_surface_lost_after_other_misses_counts_as_one() {
+    fn a_surface_taken_away_after_the_retries_are_used_up_is_connected_anew() {
+        let mut frames = vec![TIMEOUT; 3];
+        frames.extend([SURFACE_LOST, SURFACE_LOST]);
+        assert_eq!(run(&frames), [DrawAgain, DrawAgain, DrawAgain, Rest, Reconnect]);
+    }
+
+    #[test]
+    fn a_lighter_window_stays_lighter_after_a_lost_device() {
         let (streak, reaction) = react(Streak::default(), &memory());
         assert_eq!(reaction, Lighten);
         let (streak, _) = react(streak, &DRAWN);
         let (streak, _) = react(streak, &device_lost());
         assert!(streak.lightened(), "a renderer built anew draws with less too");
-        assert_eq!(run(&[TIMEOUT, SURFACE_LOST, TIMEOUT, SURFACE_LOST]), [DrawAgain, DrawAgain, DrawAgain, Rest]);
     }
 
     #[test]
@@ -238,5 +374,209 @@ mod tests {
         let (streak, reaction) = react_to_picture(Streak::default(), &refused);
         assert_eq!(reaction, Report);
         assert_eq!(react_to_picture(streak, &refused).1, Rest, "reported once");
+    }
+
+    #[test]
+    fn a_lost_device_is_connected_anew_twice_then_given_up() {
+        let mut link = Link::Connected((), Reconnects::default());
+        assert!(link.lose());
+        assert!(matches!(link, Link::Connecting(reconnects) if reconnects.after_a_loss()));
+        assert_eq!(link.connected(()), Ok(()));
+        assert!(link.lose());
+        assert_eq!(link.connected(()), Ok(()));
+        assert!(link.lose());
+        assert!(matches!(link, Link::GaveUp));
+        assert!(!link.lose(), "nothing left to lose");
+
+        // A frame on screen between the losses: connect anew each time.
+        let mut link = Link::Connected((), Reconnects::default());
+        for _ in 0..5 {
+            assert!(link.lose());
+            assert_eq!(link.connected(()), Ok(()));
+            link.after_frame(&DRAWN);
+        }
+        assert!(matches!(link, Link::Connected((), Reconnects(0))));
+    }
+
+    /// Review R5: after a WebGL context came back, a failed connection
+    /// said that the browser has no WebGL2 instead of that the graphics
+    /// card was lost: that path never counted a reconnect.
+    #[test]
+    fn a_connection_that_fails_after_the_webgl_context_came_back_counts_as_a_loss() {
+        let mut link = Link::Connected((), Reconnects::default());
+        link.context_lost();
+        assert!(matches!(link, Link::Waiting(_)), "{link:?}");
+        assert!(link.running().is_none(), "nothing to draw with while the context is lost");
+        link.context_restored();
+        assert!(link.failed().is_some_and(Reconnects::after_a_loss));
+        assert!(matches!(link, Link::GaveUp));
+        assert_eq!(Link::<()>::default().failed(), Some(Reconnects::default()), "at the start: not after a loss");
+    }
+
+    #[test]
+    fn a_connection_that_comes_too_late_is_turned_away() {
+        let mut link = Link::<u8>::default();
+        link.context_lost();
+        assert_eq!(link.connected(7), Err(7), "made for the lost context");
+        link.context_restored();
+        assert_eq!(link.connected(8), Ok(()));
+        assert_eq!(link.connected(9), Err(9), "one connection at a time");
+    }
+
+    /// Something that happens to the window, as the property test below
+    /// draws it.
+    #[derive(Debug, Clone)]
+    enum Happening {
+        /// A frame on a connected GPU, with what became of it. The window
+        /// draws it by itself after a reaction that draws again, and after
+        /// a rest on the next input.
+        Frame(Drawn),
+        /// A picture of the gallery after a frame, which failed.
+        Picture(RenderError),
+        /// The connection the window asked for arrives, or fails.
+        Connects(bool),
+        /// The browser takes the WebGL context away, or gives it back.
+        ContextLost,
+        ContextRestored,
+    }
+
+    fn happenings() -> Vec<Happening> {
+        let mut all: Vec<Happening> =
+            [DRAWN, HIDDEN, TIMEOUT, OUTDATED, SURFACE_LOST, memory(), device_lost(), rejected()]
+                .into_iter()
+                .map(Happening::Frame)
+                .collect();
+        all.extend(
+            [
+                RenderError::OutOfMemory(String::new()),
+                RenderError::Rejected(String::new()),
+                RenderError::DeviceLost { reason: wgpu::DeviceLostReason::Unknown, message: String::new() },
+            ]
+            .map(Happening::Picture),
+        );
+        all.extend([
+            Happening::Connects(true),
+            Happening::Connects(false),
+            Happening::ContextLost,
+            Happening::ContextRestored,
+        ]);
+        all
+    }
+
+    /// The window's state as the rules see it, and what the test counts
+    /// on top: every count that must stay bounded.
+    #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+    struct World {
+        link: Link<()>,
+        streak: Streak,
+        /// Frames in a row the window asked for by itself.
+        own_frames: u8,
+        /// Surfaces taken away since the last frame on screen or the last
+        /// connection.
+        surfaces_taken: u8,
+        /// Connections since the last frame on screen.
+        reconnects: u8,
+    }
+
+    /// The GPU is gone: what the window does about [`Reaction::Reconnect`].
+    fn reconnect(world: &mut World) {
+        if world.link.lose() && matches!(world.link, Link::Connecting(_)) {
+            world.reconnects += 1;
+        }
+    }
+
+    /// One happening, carried out as the window does (`window.rs`), with
+    /// the checks of the property test. `None` if it cannot happen now.
+    fn step(world: &World, happening: &Happening) -> Option<World> {
+        let mut next = world.clone();
+        match happening {
+            Happening::Frame(drawn) => {
+                next.link.running()?;
+                let (streak, reaction) = react(world.streak, drawn);
+                next.streak = streak;
+                next.link.after_frame(drawn);
+                next.own_frames = if reaction.draws_again() { world.own_frames + 1 } else { 0 };
+                if drawn == &SURFACE_LOST {
+                    next.surfaces_taken += 1;
+                    assert!(
+                        next.surfaces_taken < 2 || reaction == Reconnect,
+                        "endless rest while the surface is gone: {world:?} then {reaction:?}"
+                    );
+                }
+                if drawn == &DRAWN {
+                    (next.surfaces_taken, next.reconnects) = (0, 0);
+                }
+                if matches!(drawn, Err(RenderError::DeviceLost { .. })) {
+                    assert_eq!(reaction, Reconnect, "{world:?}");
+                }
+                if reaction == Reconnect {
+                    reconnect(&mut next);
+                }
+            }
+            Happening::Picture(error) => {
+                next.link.running()?;
+                let (streak, reaction) = react_to_picture(world.streak, error);
+                next.streak = streak;
+                if reaction.draws_again() {
+                    next.own_frames += 1;
+                }
+                if reaction == Reconnect {
+                    reconnect(&mut next);
+                }
+            }
+            Happening::Connects(true) => {
+                next.link.connected(()).ok()?;
+                next.streak = world.streak.connected();
+                (next.own_frames, next.surfaces_taken) = (0, 0);
+            }
+            Happening::Connects(false) => {
+                next.link.failed()?;
+            }
+            Happening::ContextLost => next.link.context_lost(),
+            Happening::ContextRestored => {
+                let Link::Waiting(_) = next.link else { return None };
+                next.link.context_restored();
+                if matches!(next.link, Link::Connecting(_)) {
+                    next.reconnects += 1;
+                }
+            }
+        }
+        Some(next)
+    }
+
+    /// For every sequence of what can happen to the window, it ends up
+    /// drawing, connecting anew a bounded number of times, or having told
+    /// the player that it gave up: no endless "draw again", no endless
+    /// rest while the surface is gone, no endless reconnect.
+    ///
+    /// The states are few, so instead of random sequences the test visits
+    /// every state the window can reach, by every happening, from the
+    /// start. That covers every sequence of any length.
+    #[test]
+    fn every_sequence_of_outcomes_ends_drawing_reconnecting_within_a_bound_or_given_up() {
+        let start =
+            World { link: Link::default(), streak: Streak::default(), own_frames: 0, surfaces_taken: 0, reconnects: 0 };
+        let happenings = happenings();
+        let mut seen = HashSet::from([start.clone()]);
+        let mut queue = VecDeque::from([start]);
+        while let Some(world) = queue.pop_front() {
+            for happening in &happenings {
+                let Some(next) = step(&world, happening) else { continue };
+                assert!(next.own_frames <= MOST_RETRIES + 2, "endless draw again: {world:?} then {happening:?}");
+                assert!(next.reconnects <= MOST_RECONNECTS, "endless reconnect: {world:?} then {happening:?}");
+                if world.link == Link::GaveUp {
+                    assert_eq!(next.link, Link::GaveUp, "given up for good: {happening:?}");
+                }
+                if seen.insert(next.clone()) {
+                    queue.push_back(next);
+                }
+            }
+        }
+        // Every phase is reached, drawing and giving up after the last
+        // reconnect included.
+        let phases: HashSet<_> = seen.iter().map(|world| std::mem::discriminant(&world.link)).collect();
+        assert_eq!(phases.len(), 4);
+        assert!(seen.iter().any(|world| world.link == Link::GaveUp && world.reconnects == MOST_RECONNECTS));
+        assert!(seen.iter().any(|world| world.own_frames == MOST_RETRIES + 2), "the bound is tight");
     }
 }

@@ -11,27 +11,45 @@
 //! When the GPU does not draw a frame, `graphics::faults` says what to do,
 //! and the window does it: draw again, draw with less, tell the player, or
 //! connect to the GPU anew by the path of the start. The core, and with it
-//! the player's plane, stays.
+//! the player's plane, stays. Where the window stands with the GPU is one
+//! value, `faults::Link`: only a connected window has a GPU to draw on.
+//!
+//! No press outlives the window's focus: when no release can follow, the
+//! shell ends every press itself ([`ends_every_press`]).
 
 use std::sync::Arc;
 
 use paper_render::{BackendChoice, Gpu, GpuError, Quality, RenderError, Renderer, WindowSurface};
 use web_time::Instant;
 use winit::application::ApplicationHandler;
-use winit::event::{StartCause, TouchPhase, WindowEvent};
+use winit::event::{StartCause, Touch, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy, OwnedDisplayHandle};
 use winit::window::{Window, WindowId};
 
 use crate::core::{Core, FrameInput};
 use crate::frames::{Cause, Frames};
 use crate::graphics::Graphics;
-use crate::graphics::faults::{self, Reaction, Streak};
+use crate::graphics::faults::{self, Link, Reaction, Streak};
 use crate::pictures::PictureTextures;
 use crate::ui::text;
 
-/// The result of connecting to the GPU. Connecting is asynchronous in the
-/// browser, so it arrives as an event.
-pub type Connected = Result<Connection, GpuError>;
+/// What reaches the event loop about the GPU from outside a frame.
+#[derive(Debug)]
+pub enum GpuEvent {
+    /// Connecting has finished. It is asynchronous in the browser.
+    Connected(Box<Result<Connection, GpuError>>),
+    /// The browser took the WebGL context away. It comes as soon as the
+    /// page hears of it, before the context can come back.
+    #[cfg(target_arch = "wasm32")]
+    ContextLost,
+    /// The browser gave the WebGL context back.
+    #[cfg(target_arch = "wasm32")]
+    ContextRestored,
+    /// The test interface's `loseDevice()`: destroy the device, outside a
+    /// frame, as a driver reset does.
+    #[cfg(target_arch = "wasm32")]
+    LoseDevice,
+}
 
 /// A connected GPU, the window's surface, and what they draw with.
 #[derive(Debug)]
@@ -39,6 +57,48 @@ pub struct Connection {
     gpu: Gpu,
     surface: WindowSurface,
     graphics: Graphics,
+}
+
+/// What the window draws with on a connected GPU besides its surface. It
+/// is built anew with each connection, by [`Drawing::new`]; the test of a
+/// lost device (`tests/gpu_faults.rs`) builds it the same way.
+pub struct Drawing {
+    pub renderer: Renderer,
+    /// The textures of the gallery's pictures.
+    pub pictures: PictureTextures,
+}
+
+impl std::fmt::Debug for Drawing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Drawing").field("pictures", &self.pictures).finish_non_exhaustive()
+    }
+}
+
+impl Drawing {
+    /// The renderer on `gpu` for a target of `format`, at the quality the
+    /// adapter deserves (`Graphics::quality`), and with less if the GPU ran
+    /// out of memory before (`lightened`). The core learns of the GPU;
+    /// `replacing` says that it drew with an earlier one, whose textures
+    /// are gone.
+    pub fn new(
+        core: &mut Core,
+        gpu: &Gpu,
+        format: wgpu::TextureFormat,
+        graphics: Graphics,
+        lightened: bool,
+        replacing: bool,
+    ) -> Drawing {
+        let mut renderer = Renderer::new(gpu, format);
+        renderer.set_quality(gpu, graphics.quality());
+        if lightened {
+            lighten(gpu, &mut renderer);
+        }
+        core.set_graphics(graphics);
+        if replacing {
+            core.gpu_replaced();
+        }
+        Drawing { renderer, pictures: PictureTextures::default() }
+    }
 }
 
 /// How the window starts.
@@ -56,16 +116,20 @@ pub struct WindowOptions {
 }
 
 pub struct Shell {
-    proxy: EventLoopProxy<Connected>,
+    proxy: EventLoopProxy<GpuEvent>,
     options: WindowOptions,
     core: Core,
     window: Option<Arc<Window>>,
     /// Egui-winit's view of the window, from the first connection on. It
     /// stays when the GPU is replaced.
     egui: Option<egui_winit::State>,
-    running: Option<Running>,
+    /// Where the window stands with the GPU, and what it draws with while
+    /// it is connected.
+    link: Link<Running>,
     /// What the frames before left behind for `graphics::faults`.
     streak: Streak,
+    /// The touches that are down, to end them with the window's focus.
+    touches: Touches,
     /// When egui asked for the next frame.
     next_frame: Option<Instant>,
     last_time: Option<f64>,
@@ -81,16 +145,14 @@ pub struct Shell {
 struct Running {
     gpu: Gpu,
     surface: WindowSurface,
-    renderer: Renderer,
-    /// The textures of the gallery's pictures.
-    pictures: PictureTextures,
+    drawing: Drawing,
 }
 
 impl std::fmt::Debug for Shell {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Shell")
             .field("core", &self.core)
-            .field("running", &self.running)
+            .field("link", &self.link)
             .field("streak", &self.streak)
             .field("frames", &self.frames)
             .finish_non_exhaustive()
@@ -104,15 +166,16 @@ impl std::fmt::Debug for Running {
 }
 
 impl Shell {
-    pub fn new(proxy: EventLoopProxy<Connected>, core: Core, options: WindowOptions) -> Self {
+    pub fn new(proxy: EventLoopProxy<GpuEvent>, core: Core, options: WindowOptions) -> Self {
         Shell {
             proxy,
             options,
             core,
             window: None,
             egui: None,
-            running: None,
+            link: Link::default(),
             streak: Streak::default(),
+            touches: Touches::default(),
             next_frame: None,
             last_time: None,
             frames: Frames::default(),
@@ -122,26 +185,25 @@ impl Shell {
     }
 
     fn redraw(&mut self, window: &Arc<Window>, event_loop: &ActiveEventLoop) {
-        // Everything on the GPU goes while the WebGL context is lost: WebGL
-        // ignores the deletes then, and warns of each one after it is back.
-        #[cfg(target_arch = "wasm32")]
-        if crate::web::context_lost() {
-            self.running = None;
+        // A device known to be lost gets no frame: Firefox stops the page's
+        // animation frames once one is drawn on a destroyed device. The
+        // loss woke the window (`Gpu::on_lost`); it connects anew.
+        if let Some(lost) = self.link.running().and_then(|running| running.gpu.lost()) {
+            let (streak, reaction) = faults::react(self.streak, &Err(lost.clone()));
+            self.streak = streak;
+            self.carry_out(reaction, Some(lost), window, event_loop);
             return;
         }
-        let (Some(running), Some(egui)) = (&mut self.running, &mut self.egui) else { return };
-        // The test interface's stand-in for a driver reset (`web.rs`).
-        #[cfg(target_arch = "wasm32")]
-        if crate::web::take_lose_device() {
-            running.gpu.destroy();
-        }
+        let (Some(Running { gpu, surface, drawing }), Some(egui)) = (self.link.running(), &mut self.egui) else {
+            return;
+        };
         #[cfg(target_arch = "wasm32")]
         let started = Instant::now();
         // Follow the window's size here rather than on resize events: in the
         // browser the first resize arrives before the GPU is connected.
         let size = window.inner_size();
-        if [size.width, size.height] != running.surface.size() {
-            running.surface.resize(&running.gpu, [size.width, size.height]);
+        if [size.width, size.height] != surface.size() {
+            surface.resize(gpu, [size.width, size.height]);
         }
         let mut raw = egui.take_egui_input(window);
         #[cfg(target_arch = "wasm32")]
@@ -156,7 +218,7 @@ impl Shell {
         raw.predicted_dt = dt.min(crate::screen::MAX_DT) as f32;
         let input = FrameInput {
             raw,
-            size: running.surface.size(),
+            size: surface.size(),
             scale: pixels_per_point(window),
             dt,
             touch: self.options.touch || coarse_pointer(),
@@ -172,11 +234,11 @@ impl Shell {
             eprintln!("frame {line}");
         }
         egui.handle_platform_output(window, frame.platform);
-        running.renderer.set_setting(frame.scene.setting);
+        drawing.renderer.set_setting(frame.scene.setting);
         // The interface moves into the renderer, which applies its textures.
-        let drawn = running.renderer.render_to_surface(
-            &running.gpu,
-            &mut running.surface,
+        let drawn = drawing.renderer.render_to_surface(
+            gpu,
+            surface,
             &frame.scene.scene(),
             frame.scene.view_rect,
             Some(frame.ui),
@@ -184,7 +246,7 @@ impl Shell {
         let after = frame.repaint_after;
         let (streak, reaction) = faults::react(self.streak, &drawn);
         self.streak = streak;
-        running.pictures.free(&mut running.renderer, &frame.pictures.free);
+        drawing.pictures.free(&mut drawing.renderer, &frame.pictures.free);
         // One picture per frame, after the frame: the interface never waits
         // for a row of pictures, and the next frame shows the new one. Not
         // on a GPU that just failed; the slot asks again.
@@ -192,7 +254,7 @@ impl Shell {
         let pictured = job.is_some();
         let mut picture_reaction = (None, Reaction::Rest);
         if let Some(job) = job {
-            let rendered = running.pictures.render(&running.gpu, &mut running.renderer, &job);
+            let rendered = drawing.pictures.render(gpu, &mut drawing.renderer, &job);
             if let Err(error) = &rendered {
                 let (streak, reaction) = faults::react_to_picture(self.streak, error);
                 self.streak = streak;
@@ -200,6 +262,7 @@ impl Shell {
             }
             self.core.picture_ready(job, rendered);
         }
+        self.link.after_frame(&drawn);
         let retry = self.carry_out(reaction, drawn.err(), window, event_loop);
         let retry = self.carry_out(picture_reaction.1, picture_reaction.0, window, event_loop) || retry;
         // The rule is in `frames`: the next frame now, or a sleep.
@@ -233,41 +296,75 @@ impl Shell {
         event_loop: &ActiveEventLoop,
     ) -> bool {
         match reaction {
-            Reaction::Rest => false,
-            Reaction::DrawAgain => true,
+            Reaction::Rest | Reaction::DrawAgain => {}
             Reaction::Report => {
                 if let Some(error) = error {
                     crate::report(&format!("the GPU refused a call, and the window draws on: {error}"));
                 }
-                true
             }
             Reaction::Lighten => {
-                if let Some(running) = &mut self.running {
-                    running.pictures.clear(&mut running.renderer);
-                    lighten(&running.gpu, &mut running.renderer);
+                if let Some(Running { gpu, drawing, .. }) = self.link.running() {
+                    drawing.pictures.clear(&mut drawing.renderer);
+                    lighten(gpu, &mut drawing.renderer);
                 }
                 self.core.lighten();
-                true
             }
-            Reaction::TellOutOfMemory => {
-                self.core.tell_out_of_memory();
-                true
-            }
+            Reaction::TellOutOfMemory => self.core.tell_out_of_memory(),
             Reaction::Reconnect => {
                 // Everything on the GPU goes with it. Egui-winit and the
                 // core stay; the core learns of the new GPU when it is there.
-                self.running = None;
+                // A frame and its picture may both say so: one loss.
+                if self.link.lose() {
+                    self.reconnect_or_give_up(window, event_loop);
+                }
+            }
+        }
+        reaction.draws_again()
+    }
+
+    /// After the GPU went: connects anew by the path of the start, or tells
+    /// the player that the window gave up, as `self.link` says.
+    fn reconnect_or_give_up(&self, window: &Arc<Window>, event_loop: &ActiveEventLoop) {
+        match self.link {
+            Link::Connecting(_) => {
                 #[cfg(target_arch = "wasm32")]
                 crate::web::set_status(Some(text::RECONNECTING));
                 connect(self.proxy.clone(), window.clone(), event_loop.owned_display_handle(), self.options.backend);
-                false
             }
-            Reaction::GiveUp => {
+            Link::GaveUp => {
                 crate::report_fatal(text::graphics_gone());
                 event_loop.exit();
-                false
             }
+            Link::Connected(..) | Link::Waiting(_) => {}
         }
+    }
+
+    /// A connection the window asked for has arrived: builds what it draws
+    /// with, and draws.
+    fn connected(&mut self, connection: Connection, window: &Arc<Window>) {
+        let Connection { gpu, surface, graphics } = connection;
+        // Made for a WebGL context that is lost again, or too late.
+        if !matches!(self.link, Link::Connecting(_)) {
+            return;
+        }
+        let replacing = self.egui.is_some();
+        let drawing =
+            Drawing::new(&mut self.core, &gpu, surface.format(), graphics, self.streak.lightened(), replacing);
+        if !replacing {
+            self.egui = Some(new_egui_state(self.core.egui_ctx(), window));
+        }
+        // A loss while the window sleeps wakes it: the frame it asks for
+        // finds the device lost, and the window connects anew.
+        let wake = Arc::clone(window);
+        gpu.on_lost(move || wake.request_redraw());
+        if self.link.connected(Running { gpu, surface, drawing }).is_err() {
+            return;
+        }
+        self.streak = self.streak.connected();
+        #[cfg(target_arch = "wasm32")]
+        crate::web::set_status(None);
+        self.frames.ask(Cause::Connected);
+        window.request_redraw();
     }
 }
 
@@ -281,7 +378,7 @@ fn lighten(gpu: &Gpu, renderer: &mut Renderer) {
 /// loop: at the start, after a lost device, and in the browser when a lost
 /// WebGL context comes back.
 pub(crate) fn connect(
-    proxy: EventLoopProxy<Connected>,
+    proxy: EventLoopProxy<GpuEvent>,
     window: Arc<Window>,
     display: OwnedDisplayHandle,
     backend: BackendChoice,
@@ -295,7 +392,7 @@ pub(crate) fn connect(
     // The event loop is gone only when the program ends, so a failed
     // send has nobody left to tell.
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = proxy.send_event(pollster::block_on(connecting).map(connection));
+    let _ = proxy.send_event(GpuEvent::Connected(Box::new(pollster::block_on(connecting).map(connection))));
     #[cfg(target_arch = "wasm32")]
     wasm_bindgen_futures::spawn_local(async move {
         let connected = match connecting.await.map(connection) {
@@ -307,11 +404,11 @@ pub(crate) fn connect(
             }
             other => other,
         };
-        let _ = proxy.send_event(connected);
+        let _ = proxy.send_event(GpuEvent::Connected(Box::new(connected)));
     });
 }
 
-impl ApplicationHandler<Connected> for Shell {
+impl ApplicationHandler<GpuEvent> for Shell {
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
         #[cfg(target_arch = "wasm32")]
         crate::web::count_wake();
@@ -358,49 +455,65 @@ impl ApplicationHandler<Connected> for Shell {
         };
         self.window = Some(window.clone());
         // WebGL loses its context with a driver reset, and gets it back.
+        // Both reach the window as events, the loss before the context can
+        // come back (winit hands an event sent from the page's own code
+        // over in a microtask).
         #[cfg(target_arch = "wasm32")]
         {
-            let (proxy, display, backend) =
-                (self.proxy.clone(), event_loop.owned_display_handle(), self.options.backend);
-            let (lost, again) = (window.clone(), window.clone());
+            let send = |event: fn() -> GpuEvent| {
+                let proxy = self.proxy.clone();
+                // The event loop is gone only when the page is.
+                move || {
+                    let _ = proxy.send_event(event());
+                }
+            };
             crate::web::watch_webgl_context(
                 &window,
-                move || lost.request_redraw(),
-                move || connect(proxy.clone(), again.clone(), display.clone(), backend),
+                send(|| GpuEvent::ContextLost),
+                send(|| GpuEvent::ContextRestored),
             );
+            crate::web::offer_lose_device(send(|| GpuEvent::LoseDevice));
         }
         connect(self.proxy.clone(), window, event_loop.owned_display_handle(), self.options.backend);
     }
 
-    fn user_event(&mut self, event_loop: &ActiveEventLoop, connected: Connected) {
-        let Some(window) = &self.window else { return };
-        match connected {
-            Ok(Connection { gpu, surface, graphics }) => {
-                let mut renderer = Renderer::new(&gpu, surface.format());
-                renderer.set_quality(&gpu, graphics.quality());
-                if self.streak.lightened() {
-                    lighten(&gpu, &mut renderer);
-                }
-                self.core.set_graphics(graphics);
-                match &self.egui {
-                    // Connected anew: the textures of the old GPU are gone.
-                    Some(_) => self.core.gpu_replaced(),
-                    None => self.egui = Some(new_egui_state(self.core.egui_ctx(), window)),
-                }
-                self.running = Some(Running { gpu, surface, renderer, pictures: PictureTextures::default() });
-                #[cfg(target_arch = "wasm32")]
-                crate::web::set_status(None);
-                self.frames.ask(Cause::Connected);
-                window.request_redraw();
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: GpuEvent) {
+        let Some(window) = self.window.clone() else { return };
+        match event {
+            GpuEvent::Connected(connected) => match *connected {
+                Ok(connection) => self.connected(connection, &window),
+                Err(error) => match self.link.failed() {
+                    Some(reconnects) if reconnects.after_a_loss() => {
+                        crate::report(&error.to_string());
+                        crate::report_fatal(text::graphics_gone());
+                        event_loop.exit();
+                    }
+                    Some(_) => {
+                        crate::report_fatal(&text::no_graphics(&error.to_string()));
+                        event_loop.exit();
+                    }
+                    // A connection the window no longer waits for.
+                    None => {}
+                },
+            },
+            // Everything on the GPU goes at once: WebGL ignores deletes
+            // while the context is lost, and warns of each one after it is
+            // back. Nothing is drawn until then.
+            #[cfg(target_arch = "wasm32")]
+            GpuEvent::ContextLost => {
+                self.link.context_lost();
+                crate::web::set_status(Some(text::RECONNECTING));
             }
-            Err(error) if self.streak.reconnecting() => {
-                crate::report(&error.to_string());
-                crate::report_fatal(text::graphics_gone());
-                event_loop.exit();
+            #[cfg(target_arch = "wasm32")]
+            GpuEvent::ContextRestored => {
+                self.link.context_restored();
+                self.reconnect_or_give_up(&window, event_loop);
             }
-            Err(error) => {
-                crate::report_fatal(&text::no_graphics(&error.to_string()));
-                event_loop.exit();
+            #[cfg(target_arch = "wasm32")]
+            GpuEvent::LoseDevice => {
+                if let Some(running) = self.link.running() {
+                    running.gpu.destroy();
+                }
             }
         }
     }
@@ -416,22 +529,28 @@ impl ApplicationHandler<Connected> for Shell {
             return;
         }
         if let Some(egui) = &mut self.egui {
-            // Neither a lost focus nor a cancelled touch is followed by a
-            // release. Without one the camera would keep turning with the
-            // next pointer move.
-            let ended = match &event {
-                WindowEvent::Focused(false) => Some(None),
-                WindowEvent::Touch(touch) if touch.phase == TouchPhase::Cancelled => {
-                    // Winit counts positions in the pixels of its own scale
-                    // factor, and egui-winit divides by the same.
-                    let scale = egui_winit::pixels_per_point(self.core.egui_ctx(), &window);
-                    let at = touch.location.to_logical::<f32>(f64::from(scale));
-                    Some(Some(egui::pos2(at.x, at.y)))
-                }
-                _ => None,
-            };
-            if let Some(at) = ended {
+            self.touches.follow(&event);
+            // No release follows these. Without one the camera would keep
+            // turning with the next pointer move, and a press held behind
+            // a panel would hold back all input behind it.
+            if ends_every_press(&event) {
+                let at = match &event {
+                    WindowEvent::Touch(touch) => {
+                        // Winit counts positions in the pixels of its own
+                        // scale factor, and egui-winit divides by the same.
+                        let scale = egui_winit::pixels_per_point(self.core.egui_ctx(), &window);
+                        let at = touch.location.to_logical::<f32>(f64::from(scale));
+                        Some(egui::pos2(at.x, at.y))
+                    }
+                    _ => None,
+                };
                 egui.egui_input_mut().events.extend(release_events(self.core.egui_ctx(), at));
+                // Egui-winit forgets a touch only when it is cancelled; it
+                // would keep the others, and with the first one the pointer
+                // that a touch moves.
+                for cancel in self.touches.cancel_all() {
+                    let _ = egui.on_window_event(&window, &cancel);
+                }
             }
             // Egui-winit gets every event, so that it keeps what it knows
             // of the window. It answers most of them with "repaint".
@@ -533,23 +652,91 @@ fn event_name(event: &WindowEvent) -> &'static str {
     }
 }
 
-/// The events that end a press whose release will never arrive: the
-/// button goes up and the pointer leaves. `at` is where the press ended, if
-/// the platform says; otherwise the button goes up where egui last saw the
-/// pointer, if egui holds it down.
+/// No press outlives the window's focus. These window events end every
+/// press, of each mouse button and each finger, because no release
+/// follows them:
+///
+/// - The window loses the focus (in the browser: `blur`). The button goes
+///   up in another window.
+/// - The window is hidden (in the browser: the page is, `visibilitychange`).
+/// - A touch is cancelled (`pointercancel`): the system took the touches,
+///   for a gesture of its own.
+/// - In the browser, the pointer leaves the canvas. The canvas keeps a
+///   mouse press while the pointer is outside it (pointer capture), so a
+///   pointer that leaves with a button down is a pen, or the page lost the
+///   capture. Natively the window keeps the press, and a drag goes on
+///   outside the window until the button goes up.
+fn ends_every_press(event: &WindowEvent) -> bool {
+    match event {
+        WindowEvent::Focused(false) | WindowEvent::Occluded(true) => true,
+        WindowEvent::Touch(touch) => touch.phase == TouchPhase::Cancelled,
+        WindowEvent::CursorLeft { .. } => cfg!(target_arch = "wasm32"),
+        _ => false,
+    }
+}
+
+/// Every mouse button egui knows.
+const BUTTONS: [egui::PointerButton; 5] = [
+    egui::PointerButton::Primary,
+    egui::PointerButton::Secondary,
+    egui::PointerButton::Middle,
+    egui::PointerButton::Extra1,
+    egui::PointerButton::Extra2,
+];
+
+/// The events that end every press whose release will never arrive (see
+/// [`ends_every_press`]): each button egui holds down goes up, and the
+/// pointer leaves. `at` is where a cancelled touch ended; its press goes
+/// up there, also when egui has not seen it yet, since the touch came in
+/// the same frame. Otherwise the buttons go up where egui last saw the
+/// pointer.
 pub(crate) fn release_events(ctx: &egui::Context, at: Option<egui::Pos2>) -> Vec<egui::Event> {
-    let held_at = ctx.input(|input| {
+    let (held, last) = ctx.input(|input| {
         let pointer = &input.pointer;
+        let held: Vec<_> = BUTTONS.into_iter().filter(|&button| pointer.button_down(button)).collect();
         // Once the pointer is gone, egui still knows where the press began.
-        pointer.latest_pos().or(pointer.press_origin()).filter(|_| pointer.primary_down())
+        (held, pointer.latest_pos().or(pointer.press_origin()))
     });
-    let release = at.or(held_at).map(|pos| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: egui::Modifiers::NONE,
+    // A touch presses the pointer's primary button.
+    let touch = at.map(|_| egui::PointerButton::Primary);
+    let up = BUTTONS.into_iter().filter(|button| touch == Some(*button) || held.contains(button));
+    let releases = at.or(last).into_iter().flat_map(|pos| {
+        up.clone().map(move |button| egui::Event::PointerButton {
+            pos,
+            button,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        })
     });
-    release.into_iter().chain([egui::Event::PointerGone]).collect()
+    releases.chain([egui::Event::PointerGone]).collect()
+}
+
+/// The touches that are down, as winit last reported each. Egui keeps a
+/// record of its own, which it does not show; the shell keeps this one to
+/// cancel them when every press ends ([`ends_every_press`]).
+#[derive(Debug, Default)]
+struct Touches(Vec<Touch>);
+
+impl Touches {
+    /// Follows a window event.
+    fn follow(&mut self, event: &WindowEvent) {
+        let WindowEvent::Touch(touch) = event else { return };
+        let known = self.0.iter().position(|down| (down.device_id, down.id) == (touch.device_id, touch.id));
+        match (touch.phase, known) {
+            (TouchPhase::Started, None) => self.0.push(*touch),
+            (TouchPhase::Started | TouchPhase::Moved, Some(at)) => self.0[at] = *touch,
+            (TouchPhase::Ended | TouchPhase::Cancelled, Some(at)) => {
+                self.0.remove(at);
+            }
+            (TouchPhase::Moved | TouchPhase::Ended | TouchPhase::Cancelled, None) => {}
+        }
+    }
+
+    /// A cancel for each touch that is down, for egui-winit, which forgets
+    /// the touch then. This record forgets them too.
+    fn cancel_all(&mut self) -> Vec<WindowEvent> {
+        self.0.drain(..).map(|touch| WindowEvent::Touch(Touch { phase: TouchPhase::Cancelled, ..touch })).collect()
+    }
 }
 
 /// Physical pixels per point of the surface. Natively the window's scale
@@ -584,9 +771,9 @@ fn coarse_pointer() -> bool {
 mod tests {
     use egui::{Event, Modifiers, PointerButton, Pos2, RawInput};
     use winit::dpi::{PhysicalPosition, PhysicalSize};
-    use winit::event::{DeviceId, WindowEvent};
+    use winit::event::{DeviceId, Touch, TouchPhase, WindowEvent};
 
-    use super::{changes_nothing, event_name, release_events};
+    use super::{BUTTONS, Touches, changes_nothing, ends_every_press, event_name, release_events};
 
     /// A window event asks for a frame unless nothing drawn can differ
     /// after it. Input and everything about the surface always asks.
@@ -674,5 +861,94 @@ mod tests {
         let ctx = egui::Context::default();
         pass(&ctx, vec![Event::PointerMoved(Pos2::new(40.0, 50.0))]);
         assert_eq!(release_events(&ctx, None), [Event::PointerGone]);
+    }
+
+    /// Review R5: only the primary button went up, and egui kept the right
+    /// or middle one down for good. A press held behind a panel then held
+    /// back the input behind it.
+    #[test]
+    fn every_button_egui_holds_goes_up() {
+        let at = Pos2::new(40.0, 50.0);
+        let press = |button| Event::PointerButton { pos: at, button, pressed: true, modifiers: Modifiers::NONE };
+        for button in BUTTONS {
+            let ctx = egui::Context::default();
+            pass(&ctx, vec![Event::PointerMoved(at), press(button)]);
+            assert!(ctx.input(|input| input.pointer.button_down(button)), "{button:?}");
+            pass(&ctx, release_events(&ctx, None));
+            assert!(!ctx.input(|input| input.pointer.any_down()), "{button:?} goes up");
+        }
+        let ctx = egui::Context::default();
+        pass(&ctx, vec![Event::PointerMoved(at), press(PointerButton::Secondary), press(PointerButton::Middle)]);
+        let events = release_events(&ctx, None);
+        assert_eq!(events.len(), 3, "two releases and the pointer leaves: {events:?}");
+        pass(&ctx, events);
+        assert!(!ctx.input(|input| input.pointer.any_down()));
+    }
+
+    fn touch(id: u64, phase: TouchPhase, x: f64) -> WindowEvent {
+        let location = PhysicalPosition::new(x, 10.0);
+        WindowEvent::Touch(Touch { device_id: DeviceId::dummy(), phase, location, force: None, id })
+    }
+
+    /// The window events that end every press, as winit gives the ways a
+    /// browser loses the pointer: `blur`, a hidden page, `pointercancel`,
+    /// and a pointer that leaves the canvas.
+    #[test]
+    fn the_focus_a_hidden_window_or_a_cancelled_touch_ends_every_press() {
+        let device = DeviceId::dummy();
+        for event in [WindowEvent::Focused(false), WindowEvent::Occluded(true), touch(1, TouchPhase::Cancelled, 5.0)] {
+            assert!(ends_every_press(&event), "{}", event_name(&event));
+        }
+        let pressing = [
+            WindowEvent::Focused(true),
+            WindowEvent::Occluded(false),
+            touch(1, TouchPhase::Ended, 5.0),
+            WindowEvent::CursorMoved { device_id: device, position: PhysicalPosition::new(4.0, 5.0) },
+        ];
+        for event in &pressing {
+            assert!(!ends_every_press(event), "{}", event_name(event));
+        }
+        // Natively a drag goes on outside the window.
+        let left = WindowEvent::CursorLeft { device_id: device };
+        assert_eq!(ends_every_press(&left), cfg!(target_arch = "wasm32"));
+    }
+
+    /// Every touch that is down is cancelled, where winit last saw it;
+    /// one that ended is not.
+    #[test]
+    fn the_touches_that_are_down_are_cancelled() {
+        let mut touches = Touches::default();
+        for event in [
+            touch(1, TouchPhase::Started, 5.0),
+            touch(2, TouchPhase::Started, 6.0),
+            touch(3, TouchPhase::Started, 7.0),
+            touch(1, TouchPhase::Moved, 8.0),
+            touch(3, TouchPhase::Ended, 7.0),
+            touch(4, TouchPhase::Moved, 9.0),
+        ] {
+            touches.follow(&event);
+        }
+        let cancelled: Vec<_> = touches
+            .cancel_all()
+            .into_iter()
+            .map(|event| match event {
+                WindowEvent::Touch(touch) => (touch.id, touch.phase, touch.location.x),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(cancelled, [(1, TouchPhase::Cancelled, 8.0), (2, TouchPhase::Cancelled, 6.0)]);
+        assert!(touches.cancel_all().is_empty(), "cancelled once");
+    }
+
+    /// A cancelled touch releases its press even when egui has not seen
+    /// the press yet, because both came in the same frame.
+    #[test]
+    fn a_cancelled_touch_ends_its_press_in_the_same_frame() {
+        let ctx = egui::Context::default();
+        let at = Pos2::new(40.0, 50.0);
+        let mut events = vec![Event::PointerMoved(at), button(at, true)];
+        events.extend(release_events(&ctx, Some(at)));
+        pass(&ctx, events);
+        assert!(!ctx.input(|input| input.pointer.any_down()));
     }
 }

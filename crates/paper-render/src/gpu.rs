@@ -18,18 +18,49 @@ pub struct Gpu {
 }
 
 /// What the device has reported and no call has returned yet.
-#[derive(Debug, Default)]
+#[derive(Default)]
 struct Faults {
     /// The first error since the last one was returned.
     error: Option<RenderError>,
     /// Set when the device is lost. It stays lost.
     lost: Option<RenderError>,
+    /// Whom to tell when the device is lost ([`Gpu::on_lost`]). Taken
+    /// when it is told.
+    wake: Option<Wake>,
+}
+
+/// A callback for a lost device. The device may report the loss on
+/// another thread.
+type Wake = Box<dyn FnOnce() + Send>;
+
+impl std::fmt::Debug for Faults {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Faults")
+            .field("error", &self.error)
+            .field("lost", &self.lost)
+            .field("wake", &self.wake.is_some())
+            .finish()
+    }
 }
 
 /// The faults behind a lock. A panic while it was held cannot leave them
 /// half written, so a poisoned lock is used as it is.
 fn faults(lock: &Mutex<Faults>) -> MutexGuard<'_, Faults> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Records that the device is lost, the first cause only, and tells
+/// whoever waits for it. The callback runs after the lock is released: it
+/// may ask the [`Gpu`] again at once.
+fn lose(lock: &Mutex<Faults>, error: RenderError) {
+    let wake = {
+        let mut faults = faults(lock);
+        faults.lost.get_or_insert(error);
+        faults.wake.take()
+    };
+    if let Some(wake) = wake {
+        wake();
+    }
 }
 
 /// What went wrong on the GPU after the device was opened. The calls that
@@ -159,9 +190,38 @@ impl Gpu {
         }));
         let sink = Arc::clone(&reported);
         device.set_device_lost_callback(move |reason, message| {
-            faults(&sink).lost.get_or_insert(RenderError::DeviceLost { reason, message });
+            lose(&sink, RenderError::DeviceLost { reason, message });
         });
         Ok(Gpu { adapter, device, queue, faults: reported })
+    }
+
+    /// Calls `wake` once when the device is lost, at once if it is lost
+    /// already. The loss can come while nothing is drawn, as when a driver
+    /// resets while the window sleeps; `wake` lets the window notice it
+    /// then, without waiting for the next input. A later call replaces an
+    /// earlier `wake` that has not run yet.
+    ///
+    /// Natively wgpu notices a loss when the device is polled, which every
+    /// call that draws does; in the browser the device says so itself.
+    /// `wake` may run on another thread.
+    pub fn on_lost(&self, wake: impl FnOnce() + Send + 'static) {
+        let mut faults = faults(&self.faults);
+        if faults.lost.is_some() {
+            drop(faults);
+            wake();
+        } else {
+            faults.wake = Some(Box::new(wake));
+        }
+    }
+
+    /// The loss of the device, once it is known: the same
+    /// [`RenderError::DeviceLost`] every call that draws returns from then
+    /// on. A window that knows this draws nothing more on the device.
+    pub fn lost(&self) -> Option<RenderError> {
+        // Natively the device says that it is lost when it is polled. This
+        // poll does not wait; in the browser it does nothing.
+        let _ = self.device.poll(wgpu::PollType::Poll);
+        faults(&self.faults).lost.clone()
     }
 
     /// The first error the device has reported since the last call of this,
@@ -177,10 +237,7 @@ impl Gpu {
     /// records no commands: egui-wgpu panics when it cannot write its
     /// buffers on a lost device.
     pub(crate) fn is_lost(&self) -> bool {
-        // Natively the device says that it is lost when it is polled. This
-        // poll does not wait; in the browser it does nothing.
-        let _ = self.device.poll(wgpu::PollType::Poll);
-        faults(&self.faults).lost.is_some()
+        self.lost().is_some()
     }
 
     /// [`Gpu::take_error`] as the result of a call that draws.
@@ -197,10 +254,17 @@ impl Gpu {
     }
 
     /// Destroys the device, as a driver reset does: from now on every call
-    /// returns `RenderError::DeviceLost`. For tests of what follows a lost
-    /// device, natively and through the browser's test interface.
+    /// returns `RenderError::DeviceLost`, and [`Gpu::on_lost`] is told at
+    /// once. For tests of what follows a lost device, natively and through
+    /// the browser's test interface.
+    ///
+    /// The loss counts from this call on, not from when the device reports
+    /// it: in the browser that comes a moment later, and a frame drawn on
+    /// the destroyed device in between stops Firefox's animation frames.
     pub fn destroy(&self) {
         self.device.destroy();
+        let message = "destroyed by the program".to_owned();
+        lose(&self.faults, RenderError::DeviceLost { reason: wgpu::DeviceLostReason::Destroyed, message });
     }
 
     /// Name and backend of the adapter in use.
@@ -390,5 +454,52 @@ impl WindowSurface {
             wgpu::CurrentSurfaceTexture::Timeout => Err(SkipReason::Timeout),
             wgpu::CurrentSurfaceTexture::Occluded => Err(SkipReason::Occluded),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+    use crate::image_test::headless_gpu;
+
+    /// Counts how often the window was woken.
+    fn counter() -> (Arc<AtomicUsize>, impl FnOnce() + Send + 'static) {
+        let count = Arc::new(AtomicUsize::new(0));
+        let woken = Arc::clone(&count);
+        (count, move || {
+            woken.fetch_add(1, Ordering::SeqCst);
+        })
+    }
+
+    /// A device destroyed by the program counts as lost at once, and tells
+    /// the window once, without a frame in between.
+    #[test]
+    fn a_destroyed_device_wakes_the_window_at_once() {
+        let Some(gpu) = headless_gpu() else { return };
+        let (count, wake) = counter();
+        gpu.on_lost(wake);
+        assert_eq!(gpu.lost(), None);
+        gpu.destroy();
+        assert_eq!(count.load(Ordering::SeqCst), 1, "told without a frame");
+        assert!(matches!(gpu.lost(), Some(RenderError::DeviceLost { reason: wgpu::DeviceLostReason::Destroyed, .. })));
+        let (late, wake) = counter();
+        gpu.on_lost(wake);
+        assert_eq!(late.load(Ordering::SeqCst), 1, "a device lost already wakes at once");
+        assert_eq!(count.load(Ordering::SeqCst), 1, "each callback once");
+    }
+
+    /// A loss that the device itself reports, as after a driver reset,
+    /// reaches the callback through wgpu's own report.
+    #[test]
+    fn a_loss_the_device_reports_wakes_the_window() {
+        let Some(gpu) = headless_gpu() else { return };
+        let (count, wake) = counter();
+        gpu.on_lost(wake);
+        // Past `Gpu::destroy`, so that only wgpu reports the loss.
+        gpu.device.destroy();
+        assert!(gpu.lost().is_some(), "known once the device is polled");
+        assert_eq!(count.load(Ordering::SeqCst), 1);
     }
 }

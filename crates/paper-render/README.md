@@ -211,6 +211,8 @@ Everything else is the same at both levels: the light, the haze, the shadows' sh
 
 Nothing the GPU reports after start is a panic. Opening a `Gpu` installs handlers on the device that store the first error; every call that draws returns it as a `RenderError`, once. Device loss is the exception: it stays, and every later call returns it.
 
+A device can be lost while nothing is drawn, as when a driver resets while the window sleeps. `Gpu::on_lost` takes a callback that runs once when the loss is known (at once if it is known already), so the app can wake its window without depending on it here; `Gpu::lost` returns the loss, so the app can skip a frame on a lost device. Firefox stops a page's animation frames once it draws on a destroyed WebGPU device. `Gpu::destroy`, the stand-in for a driver reset in tests, counts the device as lost from the call on and runs the callback at once.
+
 | What comes back | Cause | What the app must do |
 | --- | --- | --- |
 | `Err(RenderError::OutOfMemory)` | The GPU could not allocate a texture or a buffer | Free what it can (drop scene textures, lower the `Quality`, shrink the picture) and draw again. The frame was not drawn or is incomplete. |

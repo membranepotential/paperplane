@@ -63,7 +63,7 @@
       controls: {},
       marks: [],
       rect(name) { return this.controls[name] ?? null; },
-      loseDevice() { this.loseDeviceAsked = true; },
+      // The program puts `loseDevice()` here once it runs (web.rs).
     };
     // A browser without WebAssembly, or a module that fails to load, never
     // reaches the program's own error message.

@@ -30,7 +30,7 @@ use winit::event_loop::EventLoop;
 
 use crate::cli::Options;
 use crate::ui::text;
-use crate::window::{Connected, Shell, WindowOptions};
+use crate::window::{GpuEvent, Shell, WindowOptions};
 
 /// Opens the window and runs until it closes. In the browser it returns at
 /// once and the page keeps the program running.
@@ -41,7 +41,7 @@ pub fn run(options: &Options, backend: BackendChoice) -> Result<(), Box<dyn std:
         report(problem);
     }
     let core = started.core;
-    let event_loop = EventLoop::<Connected>::with_user_event().build()?;
+    let event_loop = EventLoop::<GpuEvent>::with_user_event().build()?;
     let window = WindowOptions {
         size: options.size.map(f64::from),
         backend,
