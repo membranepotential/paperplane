@@ -37,7 +37,7 @@ pub(crate) use shadow::{
     HALL_SHADOW_HEIGHT, PLANE_SHADOW_LEVEL_STEP, PLANE_SHADOW_LEVELS, PLANE_SHADOW_PAD, PLANE_SHADOW_SIZE,
     SHADOW_ATLAS_SIZE, SHADOW_DEPTH, SHADOW_FOCUS, SHADOW_SOFTNESS,
 };
-use shadow::{HallShadow, plane_shadow_level};
+use shadow::{HallShadow, PlaneShadowLevel};
 pub use targets::SceneTexture;
 use targets::Targets;
 pub(crate) use targets::{Encoding, Output, Purpose};
@@ -539,10 +539,9 @@ impl Renderer {
         if let Some(paper) = paper {
             pass.set_pipeline(&self.pipelines.paper_shadow);
             pass.set_bind_group(0, &paper.block.group, &[]);
-            for level in 0..PLANE_SHADOW_LEVELS {
-                let (left, side) = plane_shadow_level(level);
-                let [x, y] = [left, HALL_SHADOW_HEIGHT].map(|corner| (corner + PLANE_SHADOW_PAD) as f32);
-                pass.set_viewport(x, y, side as f32, side as f32, 0.0, 1.0);
+            for level in PlaneShadowLevel::all() {
+                let ([x, y], side) = (level.corner().map(|texels| texels as f32), level.side() as f32);
+                pass.set_viewport(x, y, side, side, 0.0, 1.0);
                 paper.buffers.draw(&mut pass);
             }
         }

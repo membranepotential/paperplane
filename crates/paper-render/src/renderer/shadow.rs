@@ -28,7 +28,7 @@ pub(crate) const PLANE_SHADOW_SIZE: u32 = 1024;
 
 /// The plane's shadow map is drawn this many times, each level with
 /// [`PLANE_SHADOW_LEVEL_STEP`] times larger texels than the one before, side
-/// by side in the atlas (see [`plane_shadow_level`]). A wide penumbra reads
+/// by side in the atlas (see [`PlaneShadowLevel`]). A wide penumbra reads
 /// a coarse level with the same few comparisons a narrow one reads a fine
 /// level with: soft without noise. Five levels span texels from 0.4 mm to
 /// 11 cm for a plane of 30 cm, so its penumbra keeps growing with the
@@ -45,7 +45,7 @@ pub(crate) const PLANE_SHADOW_LEVEL_STEP: u32 = 4;
 pub(crate) const PLANE_SHADOW_PAD: u32 = 3;
 
 /// Texels along a side of the coarsest level of the plane's map.
-const PLANE_SHADOW_COARSEST: u32 = plane_shadow_level(PLANE_SHADOW_LEVELS - 1).1;
+const PLANE_SHADOW_COARSEST: u32 = PlaneShadowLevel::COARSEST.side();
 
 /// Half the side of the plane's shadow map over the radius of the plane:
 /// room for the snap of the map to the texels of its coarsest level, which
@@ -57,7 +57,7 @@ const PLANE_SHADOW_MARGIN: f64 = PLANE_SHADOW_COARSEST as f64 / (PLANE_SHADOW_CO
 const _: () = assert!(PLANE_SHADOW_COARSEST >= 2, "the coarsest level needs room around the plane");
 
 const _: () = assert!(
-    plane_shadow_level(PLANE_SHADOW_LEVELS - 1).0 + PLANE_SHADOW_COARSEST + 2 * PLANE_SHADOW_PAD <= SHADOW_ATLAS_SIZE,
+    PlaneShadowLevel::COARSEST.corner()[0] + PLANE_SHADOW_COARSEST + PLANE_SHADOW_PAD <= SHADOW_ATLAS_SIZE,
     "the plane's levels fit beside each other in the atlas"
 );
 
@@ -124,19 +124,39 @@ pub(super) fn plane_shadow_box(centre: DVec3, origin: DVec3, radius: f64) -> (DV
     (centre - off_grid, half_extent)
 }
 
-/// Where level `level` of the plane's shadow map lies in the atlas: the x of
-/// the left edge of its part, and the side of the map in that part, in
-/// texels. Every part starts at the row [`HALL_SHADOW_HEIGHT`] and holds
-/// its map [`PLANE_SHADOW_PAD`] texels inside its edges. `light.wesl` has
-/// the same rule.
-pub(crate) const fn plane_shadow_level(level: u32) -> (u32, u32) {
-    let mut left = 0;
-    let mut before = 0;
-    while before < level {
-        left += PLANE_SHADOW_SIZE / PLANE_SHADOW_LEVEL_STEP.pow(before) + 2 * PLANE_SHADOW_PAD;
-        before += 1;
+/// One level of the plane's shadow map: 0 the finest, each with
+/// [`PLANE_SHADOW_LEVEL_STEP`] times larger texels than the one before.
+/// Always below [`PLANE_SHADOW_LEVELS`]: only [`PlaneShadowLevel::all`] and
+/// [`PlaneShadowLevel::COARSEST`] make one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct PlaneShadowLevel(u32);
+
+impl PlaneShadowLevel {
+    pub(super) const COARSEST: Self = PlaneShadowLevel(PLANE_SHADOW_LEVELS - 1);
+
+    /// Every level, the finest first.
+    pub(super) fn all() -> impl Iterator<Item = Self> {
+        (0..PLANE_SHADOW_LEVELS).map(PlaneShadowLevel)
     }
-    (left, PLANE_SHADOW_SIZE / PLANE_SHADOW_LEVEL_STEP.pow(level))
+
+    /// The side of the level's map, in texels.
+    pub(super) const fn side(self) -> u32 {
+        PLANE_SHADOW_SIZE / PLANE_SHADOW_LEVEL_STEP.pow(self.0)
+    }
+
+    /// The corner of the level's map in the atlas, in texels. The parts of
+    /// the levels lie side by side from the left, at the row
+    /// [`HALL_SHADOW_HEIGHT`]; each holds its map [`PLANE_SHADOW_PAD`]
+    /// texels inside its edges. `light.wesl` has the same rule.
+    pub(super) const fn corner(self) -> [u32; 2] {
+        let mut left = 0;
+        let mut before = 0;
+        while before < self.0 {
+            left += PlaneShadowLevel(before).side() + 2 * PLANE_SHADOW_PAD;
+            before += 1;
+        }
+        [left + PLANE_SHADOW_PAD, HALL_SHADOW_HEIGHT + PLANE_SHADOW_PAD]
+    }
 }
 
 /// The hall's shadow map: fixed, as only the fixed parts of the hall cast
@@ -192,6 +212,19 @@ impl HallShadow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `plane_level` in `light.wesl` finds a level's part of the atlas by a
+    /// sum in closed form; it agrees with [`PlaneShadowLevel::corner`].
+    #[test]
+    fn the_shaders_find_each_level_where_it_is_drawn() {
+        for (index, level) in PlaneShadowLevel::all().enumerate() {
+            let (size, step, pad) = (level.side() as f32, PLANE_SHADOW_LEVEL_STEP as f32, PLANE_SHADOW_PAD as f32);
+            let shrink = size / PLANE_SHADOW_SIZE as f32;
+            let left = PLANE_SHADOW_SIZE as f32 * (1.0 - shrink) / (1.0 - 1.0 / step) + 2.0 * pad * index as f32;
+            let corner = level.corner().map(|texels| texels as f32);
+            assert_eq!([left + pad, HALL_SHADOW_HEIGHT as f32 + pad], corner, "level {index}");
+        }
+    }
 
     /// Where a world point falls in the hall's shadow map: texels from the
     /// map's corner, and the depth.

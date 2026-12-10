@@ -17,8 +17,8 @@ import package::frame::frame;
 
 // Both shadow maps: the hall's in the top half, the plane's below it, once
 // per level, each level to the right of the one before with texels
-// PLANE_SHADOW_LEVEL_STEP times larger (`plane_shadow_level` in
-// `src/renderer.rs`).
+// PLANE_SHADOW_LEVEL_STEP times larger (`PlaneShadowLevel` in
+// `src/renderer/shadow.rs`).
 @group(1) @binding(0)
 var shadow_map: texture_depth_2d;
 @group(1) @binding(1)
