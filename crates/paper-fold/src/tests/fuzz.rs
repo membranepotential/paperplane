@@ -4,10 +4,12 @@
 //! Every step may be illegal and every shape impossible. The engine must then
 //! refuse with an error. What it accepts must be whole paper: the checks are
 //! in [`check_packet`] and [`check_plane`]. Three of them share no code with
-//! the rules of the engine that they watch: [`layer_order_fault`] (the order
-//! of the layers of a packet), [`overlapping_panels`] (paper in the same
-//! place) and [`loose_seam`] (paper that is joined on the sheet stays joined
-//! in space).
+//! the rules of the engine that they watch, only the geometry of
+//! `paper_geom`: [`layer_order_fault`] (the order of the layers of a packet,
+//! in `layering.rs`, sampled across every crease), [`overlapping_panels`]
+//! (paper in the same place) and [`loose_seam`] (paper that is joined on the
+//! sheet stays joined in space). The checks of Maekawa, Kawasaki and the
+//! recorded crease kinds read the crease pattern that the engine builds.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

@@ -294,6 +294,24 @@ fn opening_every_fold_gives_the_flat_sheet_again() {
 }
 
 #[test]
+fn a_fold_opened_almost_flat_lies_where_it_lies_opened_flat() {
+    // The crease of step 1 lies inside the flap of step 2 and the other way
+    // round, so with both opened every facet turns with one of them. Opened
+    // flat, step 2 is unfolded first; at 0.25° it opens as a hinge after
+    // step 1 is unfolded. The paper must not jump between the two.
+    let text = include_str!("fuzz_findings/every_facet_turned_by_an_opened_fold_seed31.ron");
+    let program = paper_fold::parse_program(text).unwrap();
+    let packet = fold(&program).unwrap();
+    let flat = shape(&packet, &hinges(vec![open(2, 0.0), open(1, 0.0)])).unwrap();
+    let almost = shape(&packet, &hinges(vec![open(2, 0.25), open(1, 0.0)])).unwrap();
+    // A turn of 0.25° moves a point 0.2 m from the crease by less than 1 mm.
+    let corners = |plane: &PlaneGeometry| plane.panels().iter().flat_map(|p| p.outline().to_vec()).collect::<Vec<_>>();
+    for (a, b) in corners(&flat).into_iter().zip(corners(&almost)) {
+        assert!(a.distance(b) < 1e-3, "{a} and {b}");
+    }
+}
+
+#[test]
 fn up_says_which_side_of_the_packet_faces_up() {
     // The unfolded sheet, the nose at the middle of its top edge.
     let sheet = Packet::unfolded(Paper::A4_80).unwrap();

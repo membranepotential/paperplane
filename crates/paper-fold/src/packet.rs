@@ -772,6 +772,18 @@ pub(crate) fn check_blocked(
 
 /// Counts the layers that bend at the fold line, where most of them lie on
 /// top of each other, and refuses a flap that is too narrow for their bend.
+///
+/// The width is the farthest reach of any moving part past the line, also
+/// of a part that bends elsewhere along the line or that is joined to the
+/// stack only through paper that stays. So a deep stack of narrow layers
+/// passes if other moving paper reaches far. The exact rule, not built:
+/// at each place along the line, the layers that bend there form a stack of
+/// `k`; the moving paper joined on the sheet to these layers must reach
+/// `MIN_FLAP_WIDTH_IN_RADII · k` thicknesses past the line at that place,
+/// measured across the line there, not at the farthest corner of the flap.
+/// A narrow layer squeezed between wider ones of its stack bends with them;
+/// asking each layer's own flap to be wide refuses ordinary folds that
+/// catch a thin corner of an inner layer.
 fn check_thickness(
     parts: &[Part],
     outlines: &[ConvexPolygon],

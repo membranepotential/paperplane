@@ -1,13 +1,16 @@
 //! Tucks (D43) and reverse folds (D44, D45), computed by hand on an A4
 //! sheet, 0.21 m wide and 0.297 m high. Every packet also passes the checks
-//! of the fuzz test, which share no code with the engine.
+//! of the fuzz test, [`check_packet`]. Its layer order check shares no code
+//! with the engine's layer rules; its checks of the crease pattern (Maekawa,
+//! Kawasaki, the recorded crease kinds) read the pattern that the engine
+//! builds from the packet.
 
 use paper_geom::{Angle, ConvexPolygon, DVec2, Line2};
 
 use super::fuzz::check_packet;
 use crate::{
-    CreaseKind, Direction, FlapChoice, FoldError, FoldProgram, HingeAngle, LineSpec, Location, MirrorLine, Packet,
-    Paper, PaperPoint, ReverseWay, Shape, ShapeError, Step, fold_step, parse_program, partner, shape,
+    CreaseKind, Direction, FlapChoice, FoldError, FoldProgram, HingeAngle, LineSpec, Location, MirrorLine, NoPartner,
+    Packet, Paper, PaperPoint, ReverseWay, Shape, ShapeError, Step, fold_step, parse_program, partner, shape, symmetry,
 };
 
 const WIDTH: f64 = 0.21;
@@ -329,6 +332,53 @@ fn a_reverse_fold_cannot_open_and_holds_its_spine_shut() {
     let fin = (tip - meet).angle_between(meet - bottom).to_degrees();
     assert!((fin - 60.0).abs() < 0.01, "the fin stands at {fin}°");
 
+    // A later fold that moves a part of the paper at the crease of the
+    // reverse fold is named: here the top layer of the keel, folded along
+    // a line that crosses the fin.
+    let mut program = program;
+    program.steps.push(Step::Fold {
+        line: free(0.06, 0.0, 90.0),
+        direction: Direction::Valley,
+        flaps: FlapChoice::Only(vec![0]),
+    });
+    let packet = crate::fold(&program).unwrap();
+    assert!(matches!(shape(&packet, &open(1)), Err(ShapeError::Locked { step: 1, by: Some(2) })));
+}
+
+#[test]
+fn a_reverse_fold_whose_spine_is_the_mirror_line_is_its_own_mirror_image() {
+    let half = fold(free(WIDTH / 2.0, 0.0, 270.0), Direction::Valley);
+    let packet = folded(std::slice::from_ref(&half));
+    for (theta, way) in [(30.0, ReverseWay::Inside), (135.0, ReverseWay::Outside)] {
+        let tail = reverse(theta, way);
+        assert_eq!(partner(&packet, &MirrorLine::default(), &tail), Err(NoPartner::OwnMirrorImage), "{way:?}");
+        let steps = vec![half.clone(), tail];
+        let program =
+            FoldProgram { paper: Paper::A4_80, steps, shape: Shape::default(), mirror: MirrorLine::default() };
+        let symmetry = symmetry(&program).unwrap();
+        assert!(symmetry.is_symmetric() && symmetry.pairs.is_empty(), "{way:?}: {symmetry:?}");
+    }
+}
+
+#[test]
+fn a_tuck_on_paper_folded_along_the_mirror_line_pairs_with_one_the_other_way() {
+    // Folded in half along the mirror line, then the top corner of the upper
+    // layer tucked. Its mirror image is the same corner of the lower layer,
+    // which lies face down: seen from the front of the packet, it turns the
+    // other way.
+    let half = fold(free(WIDTH / 2.0, 0.0, 270.0), Direction::Valley);
+    let packet = folded(std::slice::from_ref(&half));
+    let corner = through((0.0, 0.25), (0.05, HEIGHT));
+    let upper = Step::Tuck { line: corner, direction: Direction::Valley, flaps: FlapChoice::Only(vec![0]) };
+    let lower = match partner(&packet, &MirrorLine::default(), &upper) {
+        Ok(lower @ Step::Tuck { direction: Direction::Mountain, .. }) => lower,
+        other => panic!("the partner is {other:?}"),
+    };
+    let steps = vec![half, upper, lower];
+    let program = FoldProgram { paper: Paper::A4_80, steps, shape: Shape::default(), mirror: MirrorLine::default() };
+    let symmetry = symmetry(&program).unwrap();
+    assert!(symmetry.is_symmetric(), "{symmetry:?}");
+    assert_eq!(symmetry.partner_of(1), Some(2));
 }
 
 #[test]
