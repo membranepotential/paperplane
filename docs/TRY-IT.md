@@ -62,6 +62,10 @@ Over plain `http` from another device a browser offers no WebGPU, so the phone u
 - Anything that looks wrong, is cut off, or is too small to hit on the phone.
 - Frame rate, fan noise, CPU and GPU load on your machine and in your browsers.
 
+## One measurement on real paper
+
+The flight model can let the paper bend, and a plane thrown too hard then folds up. How stiff a folded dart really is, nobody has measured. Ten minutes with a dart, a ruler and a 1-cent coin settle it: the steps are in [flight/flexible-plane.md, "The owner's measurement"](flight/flexible-plane.md#the-owners-measurement). The program flies stiff planes until then.
+
 ## Known to be weak on 2026-12-10
 
 Work on these is running or planned; see [STATUS.md](../STATUS.md).

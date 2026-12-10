@@ -8,10 +8,9 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 
 ## Now
 
-- FX3: Flexible plane, why it bends too much — `crates/paper-flight/`, `docs/flight/flexible-plane.md` — implementer in a worktree, starts when FX2 is merged — FX2 built the air on turned strips and `Simulation::flexible` (stiff flights bit-identical), but the dart's wings turn 55° at 20 m/s (prototype 9° to 20°) and three presets fold up at 15 m/s; eight modes bend two to three times more than one; a hand calculation and the cause — next: verify, then decide on the throw screen (W4).
 - G4: Renderer round — `crates/paper-render/`, `docs/rendering/`, `docs/architecture/README.md` — implementer in a worktree — the hall's shadow map has texels of 1.6 cm by 11.2 cm; a plane's soft shadow edge stops growing above about 1 m; a dark wedge beside a pressed crease; the 12 places where the rendering docs disagree with the code. It does not renew the app's stored pictures: the main session renews and looks at them at the merge — next: verify with pictures, merge.
 - J2: Session journal, part 2 (owner's requests 45, 46) — `crates/paper-app/src/{core.rs,core/,window.rs,web.rs,lib.rs,cli.rs,journal/,fold_stage/,throw_stage/,gallery/,random_play/}`, `web-tests/`, `docs/architecture/logging.md` — the agent of part 1, in its worktree, starts when the saving fixes are committed — the window, the browser shell and the command line write the journal; refusals, undo and redo, each throw of a series, dialog answers and GPU faults as events; `--journal`, a summary and replay pictures from the command line; "Session log" in the menu — next: verify by a real session's journal, merge.
-- T3: Fold engine fix round from the review R6 — `crates/paper-fold/` — implementer in a worktree — a tuck next to a flat seam is accepted although paper passes through paper; an inside reverse fold is refused when another layer lies beside the flap; two older fuzz seeds fail with plain folds; the fuzz test's layer check repeats the engine's; `check_thickness` measures the wrong width; material in `target/r6-review/` — next: verify, merge.
+- R8: Review of the fold engine after T3 and of the fold screen tools (T2) — reads `crates/paper-fold/`, `crates/paper-app/src/fold_stage/`; writes only under `target/r8-review/` — code-reviewer-high — the new layer rules (`lie_flat`, `Piles`, the unrelated rule of D44), the anchor facet, whether the refusal of the review's first random program is right, the proposed sliver rule for guide lines — next: a fix round (T4) with the sliver rule.
 
 ## Done
 
@@ -36,17 +35,18 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - 2026-12-10: Saving and loading, part 2 merged (P4b): save entries in the menu and Ctrl+S, the plane's name in the top bar, the shelf "My planes" with rename, duplicate, delete and files, the plane in work back after a restart. Review R7 of part 1 done: nine findings on losing work (fix round P4c); no hostile file crashes or hangs the program. Flight docs corrected (DL): 14 places, numbers measured once; the speed (37 times real time) was measured on a busy machine and is measured again when it is free.
 - 2026-12-10: Fold screen tools for tucks and reverse folds merged (T2, D56, D57): the list "What the line does" filled by the engine, a dashed preview for paper under paper, refusals at their place, the Zip Dart folded by hand in a test. Review R6 of the engine done: two defects (fix round T3). Flexible flight built (FX2); it bends too much (FX3).
 - 2026-12-10: Session journal, part 1 merged (J1, D63 to D65, `docs/architecture/logging.md`): events, kept states and the input record; a 1041-frame session replays identically. Saving fixes merged (P4c): the nine findings of R7, each with a test; what two windows on one store are promised is written in D52; the random player reaches saving.
+- 2026-12-10: Fold engine fixes merged (T3): a tuck next to a flat seam and an inside reverse fold beside other paper fold correctly; a fold opened almost flat no longer moves the whole plane; the layer check is independent code. Flexible plane fixes merged (FX3, D60 to D62): the 55° came from the air coupling; the dart's wings now turn 20° at 20 m/s; only The Basic folds up. The app still flies stiff.
 - 2026-12-09: Interface design D18 (`docs/interface/`), M2 split into two steps in the roadmap.
 
 ## Next
 
 Plan of 2026-12-10 (the owner left the order to Claude; requests 42 and 44 set what matters). Every merged part still gets a review and a fix round.
 
-1. T3 (fold engine fixes), J2 (journal wired in), G4 (renderer) and FX3 (flexible bending) run. The owner's own testing starts when J2 is merged: `docs/TRY-IT.md` then says where the journal is.
-2. Reviews owed: T2, P4b and P4c, J1 and J2, FX1 and FX2 (after FX3), then the older ones (G3, P2, A4, E4, B6, D3).
-3. After T3: a review of T2; tune the Zip Dart and consider it as a preset; flaps with two spines and the squash fold if a wanted plane needs them; a clearer preview of a reverse fold.
-4. Flexible plane: FX3 first. The throw screen flies flexible (W4) only when the bending is believable; then new trim (W5). The owner's measurement (a weight on a dart's wing tip) settles the stiffness. After that: `COVER` as a blend, and camber of the paper.
-5. Between rounds, when the graphics card is free: a long hunt by the random player, a full Firefox run. Reviews owed: G3, P2, A4, E4, B6, D3, then T1 and P4.
+1. J2 (journal wired in), G4 (renderer) and R8 (review of the fold engine and fold screen) run. The owner's own testing starts when J2 is merged: `docs/TRY-IT.md` then says where the journal is.
+2. Reviews owed: P4b and P4c, J1 and J2, FX1 to FX3, then the older ones (G3, P2, A4, E4, B6, D3).
+3. Fold engine, after R8 (T4): the sliver rule must see guide lines (a fold line within 10 µm of a guide breaks Maekawa; fuzz seeds 2 and 26); `check_thickness` as written in its doc comment. Then: tune the Zip Dart and consider it as a preset; a clearer preview of a reverse fold.
+4. Flexible plane: the throw screen can fly flexible (W4), off by default, after J2 (same files). On by default only after the owner's measurement (a coin on a dart's wing, steps in `docs/flight/flexible-plane.md`): the give of the keel walls is unverified. Then new trim (W5), `COVER` as a blend, camber of the paper.
+5. Between rounds, when the graphics card is free: a long hunt by the random player, a full Firefox run.
 6. Leftovers: fold screen (changing an earlier step's line, the stiffness check in the Shape step, the measure card and `hint_fits` into the kit), one engine call that shapes a packet once per slider frame (`paper-fold`, after T1), dark wedges beside pressed creases, roll-off of three presets (waits for the owner's trial and the flexible plane), `paper-geom` clean-up. Later: wind tunnel view, Steam, story mode.
 - CI (`.github/workflows/ci.yml`) has never run: the repository has no GitHub remote yet.
 
