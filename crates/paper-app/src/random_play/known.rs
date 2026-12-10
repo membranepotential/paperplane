@@ -29,13 +29,19 @@ impl Known {
 /// Every defect the standing run lets pass, each with its regression test.
 pub const KNOWN: &[Known] = &[
     Known {
+        check: Check::FailureUnsaid,
+        places: &["Not folded yet."],
+        test: "known_a_fold_line_in_waiting_hides_that_a_step_does_not_fold",
+    },
+    Known {
         check: Check::SceneNotFinite,
         places: &["eye: DVec3(NaN, NaN, NaN)"],
         test: "known_a_pinch_over_a_target_below_the_floor_turns_the_camera_to_nan",
     },
     Known {
         check: Check::ShowsBadNumber,
-        places: &["\"-0°\"", "\"-0.0 m\"", "\"-0.0 s\"", "\"-0.0 m/s\""],
+        // A readout, or the line of an earlier throw: "-0.0 m in 1.6 s".
+        places: &["\"-0°\"", "\"-0.0 m\"", "\"-0.0 s\"", "\"-0.0 m/s\"", "\"-0.0 m in "],
         test: "known_readouts_show_a_negative_zero",
     },
     Known { check: Check::ShowsBadNumber, places: &["\"-0\""], test: "known_number_fields_show_a_negative_zero" },
@@ -79,6 +85,111 @@ fn every_known_defect_has_its_own_regression_test() {
 /// A drag of `by` points over `frames` frames with nothing else going on.
 fn drag(device: Device, by: [f32; 2], frames: u8) -> Gesture {
     Gesture::Drag(Drag { device, by, frames, alt: false, middle: Middle::Nothing, cancelled: false })
+}
+
+/// The Fold step's hint line (`hint` in `fold_stage/folding.rs`) speaks of
+/// a fold line in waiting ("A valley fold. Not folded yet.") before it
+/// speaks of a step that no longer folds. Here deleting step 4 of the
+/// classic dart breaks step 5, a drag on the paper then proposes a line,
+/// and on a phone with the sheet closed no text says the plane is broken.
+#[test]
+#[ignore = "known defect: a fold line in waiting hides from the hint line that a step does not fold"]
+fn known_a_fold_line_in_waiting_hides_that_a_step_does_not_fold() {
+    let setup = Setup { window: Window { size: [320.0, 480.0], scale: 2.0, touch: true }, plane: None };
+    shows_no_defect(
+        setup,
+        &[
+            Action::Point(control("plane-classic_dart", [0.5, 0.5]), Gesture::Click(Device::Finger)),
+            Action::Point(control("gallery-view-side", [0.5, 0.5]), Gesture::Click(Device::Mouse)),
+            Action::Point(control("gallery-fold", [0.5, 0.5]), Gesture::Click(Device::Mouse)),
+            Action::Point(
+                Place::Window([301.1, 418.6]),
+                Gesture::Drag(Drag {
+                    device: Device::Mouse,
+                    by: [-89.45, -113.4],
+                    frames: 12,
+                    alt: false,
+                    middle: Middle::Nothing,
+                    cancelled: false,
+                }),
+            ),
+            Action::Point(
+                Place::Window([227.83978, 275.40634]),
+                Gesture::Drag(Drag {
+                    device: Device::Finger,
+                    by: [-71.53978, -147.05807],
+                    frames: 6,
+                    alt: false,
+                    middle: Middle::SecondFinger,
+                    cancelled: false,
+                }),
+            ),
+            Action::Resize([2560.0, 1440.0]),
+            Action::Point(control("fold-turn-over", [0.5, 0.5]), Gesture::Click(Device::Mouse)),
+            Action::Point(
+                Place::Window([1140.8, 1020.4]),
+                Gesture::Drag(Drag {
+                    device: Device::Finger,
+                    by: [-786.7471, 157.07349],
+                    frames: 30,
+                    alt: false,
+                    middle: Middle::Nothing,
+                    cancelled: false,
+                }),
+            ),
+            Action::Point(Place::Window([1733.7906, 1283.2703]), Gesture::Zoom(1.3)),
+            Action::Point(control("fold-step-3", [0.3, 0.1]), Gesture::Click(Device::Finger)),
+            Action::Point(control("fold-next", [0.5, 0.5]), Gesture::Click(Device::Finger)),
+            Action::Wait(0.0),
+            Action::Point(control("step-delete", [0.5, 0.5]), Gesture::Click(Device::Finger)),
+            Action::Point(
+                Place::Window([1009.3, 276.6]),
+                Gesture::Drag(Drag {
+                    device: Device::Finger,
+                    by: [-80.75, -163.55],
+                    frames: 12,
+                    alt: false,
+                    middle: Middle::Nothing,
+                    cancelled: false,
+                }),
+            ),
+            Action::Point(
+                Place::Window([2272.5, 67.2]),
+                Gesture::Drag(Drag {
+                    device: Device::Finger,
+                    by: [-1280.0, 507.7],
+                    frames: 12,
+                    alt: false,
+                    middle: Middle::Escape,
+                    cancelled: false,
+                }),
+            ),
+            Action::Point(
+                Place::Window([1253.8, 395.5]),
+                Gesture::Drag(Drag {
+                    device: Device::Finger,
+                    by: [-222.60754, -347.2098],
+                    frames: 12,
+                    alt: false,
+                    middle: Middle::Escape,
+                    cancelled: false,
+                }),
+            ),
+            Action::Point(
+                Place::Window([926.3936, 399.80173]),
+                Gesture::Drag(Drag {
+                    device: Device::Finger,
+                    by: [431.30048, 372.2394],
+                    frames: 12,
+                    alt: false,
+                    middle: Middle::Nothing,
+                    cancelled: false,
+                }),
+            ),
+            Action::Resize([320.0, 480.0]),
+            Action::Rest,
+        ],
+    );
 }
 
 /// In the Throw step the orbit target can end up below the floor (here at
@@ -127,8 +238,10 @@ fn known_a_pinch_over_a_target_below_the_floor_turns_the_camera_to_nan() {
 }
 
 /// Readouts written with `ui::widgets::Unit::format` show "-0°" or "-0.0 m"
-/// for a small negative value: here the aim's angle in the Throw step of
-/// the blank sheet, after the pointer aimed a little below the horizon.
+/// for a small negative value, and so does the line of an earlier throw
+/// ("-0.0 m in 1.6 s", from `throw_stage::text`): here the aim's angle in
+/// the Throw step of the blank sheet, after the pointer aimed a little
+/// below the horizon.
 #[test]
 #[ignore = "known defect: Unit::format writes a negative zero, such as -0° or -0.0 m"]
 fn known_readouts_show_a_negative_zero() {

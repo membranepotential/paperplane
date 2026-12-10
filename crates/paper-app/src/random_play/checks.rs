@@ -139,7 +139,8 @@ pub fn at_rest(app: &Headless) -> Option<Finding> {
 
 /// A step that does not fold, in the Fold or Shape step, with no text on
 /// screen that says so: "Step 3 cannot be folded. …", which the hint line
-/// may cut short with an ellipsis on a small screen.
+/// may cut short with an ellipsis on a small screen. The finding quotes
+/// the hint line.
 fn failure_unsaid(app: &Headless) -> Option<String> {
     let state = app.core().app();
     let failure = state.plane.fold_failure()?;
@@ -147,7 +148,17 @@ fn failure_unsaid(app: &Headless) -> Option<String> {
         return None;
     }
     let says = |text: &str| text.contains(fold_text::CANNOT_FOLD) || (text.starts_with("Step ") && text.ends_with('…'));
-    (!app.texts().iter().any(|shown| says(&shown.text))).then(|| format!("{:?} with {failure}", app.step()))
+    if app.texts().iter().any(|shown| says(&shown.text)) {
+        return None;
+    }
+    let hint_line = app.core().layout().map(|layout| layout.hint);
+    let hint: Vec<&str> = app
+        .texts()
+        .iter()
+        .filter(|shown| hint_line.is_some_and(|line| line.contains(shown.pos)))
+        .map(|shown| shown.text.as_str())
+        .collect();
+    Some(format!("{:?} with {failure}; the hint says {hint:?}", app.step()))
 }
 
 /// The action just done. Returns what is wrong with the plane.
