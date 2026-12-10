@@ -1,17 +1,21 @@
 //! A flight: the simulation of `paper-flight` advanced a few steps per
 //! frame, and what it leaves behind.
 //!
+//! - [`Airframe`] is a plane as a flight needs it: its flight model, how it
+//!   handles (`paper_flight::Handling`), and how stiff it is.
 //! - [`Flight`] is a flight in progress. [`Flight::advance`] runs as many
 //!   physics steps as the frame's time asks for, up to a fixed number, so a
 //!   slow device shows the flight in slow motion and never waits for it.
 //! - [`Flown`] is a flight that has ended: its states every few
-//!   milliseconds, for the trail, the flight record and the replay.
+//!   milliseconds, for the trail, the flight record and the replay, and the
+//!   report of `paper-flight` on it (D20): class, events, numbers, tip.
 
 use std::sync::Arc;
 
-use paper_flight::structure::{StiffnessParams, Structure, Verdict};
+use paper_flight::structure::{StiffnessParams, Structure};
 use paper_flight::{
-    AeroParams, Environment, FlightModel, Landing, ModelError, PHYSICS_DT, RigidState, Simulation, SimulationError,
+    AeroParams, CheckedFlight, Ending, Environment, FlightModel, FlightReport, Handling, ModelError, PHYSICS_DT,
+    RigidState, Simulation, SimulationError, Strain, Trajectory,
 };
 use paper_fold::PlaneGeometry;
 use paper_geom::{Angle, DVec3};
@@ -31,55 +35,127 @@ use super::settings::ThrowSettings;
 /// 150 µs before the flight model got faster. A full budget therefore takes
 /// 0.8 to 3.6 ms (12 ms with the slower model). Not measured in a browser.
 pub const STEPS_PER_FRAME: usize = 80;
-/// The most steps a frame runs when the flight is not shown as it happens:
-/// when the player skips to the end, and in "Throw it 20 times". 0.2 s of
-/// flight, 4 to 18 ms by the same measurement (60 ms with the slower
-/// model): the window then draws fewer frames, and still answers.
+/// The most steps a frame runs when the player skips to the end of a
+/// flight. 0.2 s of flight, 4 to 18 ms by the same measurement (60 ms with
+/// the slower model): the window then draws fewer frames, and still answers.
 pub const FAST_STEPS_PER_FRAME: usize = 400;
 /// Every this many steps a state is kept: every 5 ms, 200 a second. Enough
 /// for a replay in slow motion, and a flight of [`CUT_OFF`] seconds stays
-/// below a megabyte.
+/// below a megabyte. It is also the interval at which the flight report of
+/// `paper-flight` looks at a flight, so the report on the kept states is
+/// the report on the whole flight.
 pub const KEEP_EVERY: usize = 10;
 /// Seconds after which a flight that has not landed is stopped. The longest
 /// flight of a paper plane indoors lasted 31.2 s (research note 08).
 pub const CUT_OFF: f64 = 40.0;
 
-/// Every this many steps a flight asks whether the plane still holds its
-/// shape: ten times a second. The answer costs about as much as one step.
-pub const CHECK_SHAPE_EVERY: usize = 200;
+/// The release is shown in slow motion (see [`release_pace`]): at this
+/// share of real time for the first [`SLOW_UNTIL`] seconds of the flight,
+/// and in real time from [`REAL_FROM`] seconds on.
+///
+/// Why: a toss of a dart lasts 1 to 1.5 s, and what decides it happens in
+/// the first tenths of a second, when the plane turns its nose into the
+/// wind or rears up. In real time that is a handful of frames. Slowed, the
+/// player sees the plane leave the hand. The flight itself is not changed,
+/// and the time readout counts the seconds of the flight.
+pub const RELEASE_PACE: f64 = 0.3;
+pub const SLOW_UNTIL: f64 = 0.12;
+pub const REAL_FROM: f64 = 0.4;
 
-/// A plane as a flight needs it: how it flies, and how stiff it is.
+/// How fast a flight is shown `time` seconds after the release, as a share
+/// of real time: [`RELEASE_PACE`] at first, then rising smoothly to 1.
+pub fn release_pace(time: f64) -> f64 {
+    let along = ((time - SLOW_UNTIL) / (REAL_FROM - SLOW_UNTIL)).clamp(0.0, 1.0);
+    RELEASE_PACE + (1.0 - RELEASE_PACE) * along * along * (3.0 - 2.0 * along)
+}
+
+/// How stiff a plane is, once that is worked out.
 #[derive(Debug, Clone)]
-pub struct Airframe {
-    model: FlightModel,
+enum Stiffness {
+    /// Not worked out yet. It takes 16 to 107 ms for the planes of the
+    /// gallery, against 1 to 15 ms for the flight model and 2 to 8 ms for
+    /// the handling values (measured as [`STEPS_PER_FRAME`] was), so the
+    /// screen does not do it in the frame that opens the step.
+    Unknown,
     /// `None` for a plane whose stiffness cannot be worked out: it flies as
     /// a rigid one. Shared, because every flight of the plane reads it.
-    structure: Option<Arc<Structure>>,
+    Known(Option<Arc<Structure>>),
+}
+
+/// A plane as a flight needs it: how it flies, how it handles, and how
+/// stiff it is. Everything in it follows from the geometry and is worked
+/// out once per plane.
+#[derive(Debug, Clone)]
+pub struct Airframe {
+    geometry: Arc<PlaneGeometry>,
+    model: FlightModel,
+    handling: Handling,
+    stiffness: Stiffness,
+}
+
+/// Two airframes are equal if they are of the same plane: everything else
+/// in them follows from its geometry.
+impl PartialEq for Airframe {
+    fn eq(&self, other: &Airframe) -> bool {
+        Arc::ptr_eq(&self.geometry, &other.geometry) || self.geometry == other.geometry
+    }
 }
 
 impl Airframe {
-    pub fn new(plane: &PlaneGeometry) -> Result<Airframe, ModelError> {
+    /// The flight model and the handling values of `plane` in the air of
+    /// `environment`. The stiffness follows with [`Airframe::stiffen`].
+    pub fn new(plane: &Arc<PlaneGeometry>, environment: &Environment) -> Result<Airframe, ModelError> {
         let model = FlightModel::new(plane)?;
-        let structure = Structure::new(plane, &model, StiffnessParams::default()).ok().map(Arc::new);
-        Ok(Airframe { model, structure })
+        let handling = model.handling(environment, &AeroParams::default());
+        Ok(Airframe { geometry: Arc::clone(plane), model, handling, stiffness: Stiffness::Unknown })
+    }
+
+    pub fn geometry(&self) -> &Arc<PlaneGeometry> {
+        &self.geometry
     }
 
     pub fn model(&self) -> &FlightModel {
         &self.model
     }
-}
 
-/// Whether the wings fold up under the air load of this moment (D17, step
-/// 1). Only a certain fold counts: on "undecided" the flight goes on. The
-/// one place that asks the stiffness check.
-fn folds_up(structure: &Structure, simulation: &Simulation) -> bool {
-    matches!(structure.check_flight(simulation), Ok(Verdict::FoldsUp { .. }))
+    /// What the force model says about the plane before it is thrown (D20).
+    pub fn handling(&self) -> &Handling {
+        &self.handling
+    }
+
+    /// Lets the plane handle as `handling` says, for tests of what shows
+    /// the handling of planes the gallery does not have.
+    #[cfg(test)]
+    pub fn handles_as(&mut self, handling: Handling) {
+        self.handling = handling;
+    }
+
+    /// Whether [`Airframe::stiffen`] has run.
+    pub fn is_stiffened(&self) -> bool {
+        matches!(self.stiffness, Stiffness::Known(_))
+    }
+
+    /// Works out how stiff the plane is, unless that is known.
+    pub fn stiffen(&mut self) {
+        if !self.is_stiffened() {
+            let structure = Structure::new(&self.geometry, &self.model, StiffnessParams::default());
+            self.stiffness = Stiffness::Known(structure.ok().map(Arc::new));
+        }
+    }
+
+    fn structure(&mut self) -> Option<Arc<Structure>> {
+        self.stiffen();
+        match &self.stiffness {
+            Stiffness::Known(structure) => structure.clone(),
+            Stiffness::Unknown => None,
+        }
+    }
 }
 
 /// How fast a flight in progress is computed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pace {
-    /// As fast as time passes.
+    /// As fast as time passes, after the slow motion of the release.
     RealTime,
     /// As fast as the frame's budget allows: the player skipped to the end.
     Fast,
@@ -88,20 +164,60 @@ pub enum Pace {
 /// How a flight ended.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum End {
-    /// The plane touched the floor, a wall or the ceiling.
-    Touched(Landing),
+    /// The plane touched the hall or folded up in the air (D21), as
+    /// `paper-flight` says. The flight model is of a rigid plane and has no
+    /// sliding, so the flight ends there.
+    Ended(Ending),
     /// Still in the air after [`CUT_OFF`] seconds.
     CutOff,
-    /// The wings folded in the air. The flight model is of a rigid plane,
-    /// so the flight ends where they did.
-    FoldedUp,
+}
+
+impl End {
+    /// The ending of the flight model. `None` for a flight that was cut off.
+    pub fn ending(self) -> Option<Ending> {
+        match self {
+            End::Ended(ending) => Some(ending),
+            End::CutOff => None,
+        }
+    }
+}
+
+/// The simulation of a flight: with the stiffness check (D21), or of a
+/// plane whose stiffness cannot be worked out.
+#[derive(Debug, Clone)]
+enum Stepper {
+    Checked(CheckedFlight),
+    Rigid(Simulation),
+}
+
+impl Stepper {
+    fn step(&mut self) -> Option<Ending> {
+        match self {
+            Stepper::Checked(flight) => flight.step(),
+            Stepper::Rigid(simulation) => simulation.step().map(Ending::Landed),
+        }
+    }
+
+    fn simulation(&self) -> &Simulation {
+        match self {
+            Stepper::Checked(flight) => flight.simulation(),
+            Stepper::Rigid(simulation) => simulation,
+        }
+    }
+
+    fn strains(&self) -> &[Strain] {
+        match self {
+            Stepper::Checked(flight) => flight.strains(),
+            Stepper::Rigid(_) => &[],
+        }
+    }
 }
 
 /// A flight in progress.
 #[derive(Debug, Clone)]
 pub struct Flight {
-    simulation: Simulation,
-    structure: Option<Arc<Structure>>,
+    stepper: Stepper,
+    handling: Handling,
     thrown: ThrowSettings,
     /// The states kept so far: at release and after every [`KEEP_EVERY`] steps.
     kept: Vec<RigidState>,
@@ -111,16 +227,20 @@ pub struct Flight {
 }
 
 impl Flight {
-    /// The flight at the moment of release.
+    /// The flight at the moment of release. Works out the stiffness of the
+    /// plane first if that has not happened.
     pub fn start(
-        airframe: &Airframe,
+        airframe: &mut Airframe,
         thrown: ThrowSettings,
         environment: Environment,
     ) -> Result<Flight, SimulationError> {
-        let model = airframe.model.clone();
-        let simulation = Simulation::new(model, thrown.params(), environment, AeroParams::default())?;
-        let kept = vec![*simulation.state()];
-        Ok(Flight { simulation, structure: airframe.structure.clone(), thrown, kept, steps: 0, owed: 0.0 })
+        let params = AeroParams::default();
+        let stepper = match airframe.structure() {
+            Some(structure) => Stepper::Checked(CheckedFlight::new(structure, thrown.params(), environment, params)?),
+            None => Stepper::Rigid(Simulation::new(airframe.model.clone(), thrown.params(), environment, params)?),
+        };
+        let kept = vec![*stepper.simulation().state()];
+        Ok(Flight { stepper, handling: airframe.handling, thrown, kept, steps: 0, owed: 0.0 })
     }
 
     pub fn thrown(&self) -> ThrowSettings {
@@ -129,12 +249,12 @@ impl Flight {
 
     /// Seconds since release.
     pub fn time(&self) -> f64 {
-        self.simulation.time()
+        self.stepper.simulation().time()
     }
 
     /// The plane now, in the hall.
     pub fn state(&self) -> RigidState {
-        *self.simulation.state()
+        *self.stepper.simulation().state()
     }
 
     /// The states kept so far, [`interval`] seconds apart.
@@ -145,7 +265,10 @@ impl Flight {
     /// Lets `dt` seconds pass. Returns how the flight ended, once it has.
     pub fn advance(&mut self, dt: f64, pace: Pace) -> Option<End> {
         let steps = match pace {
-            Pace::RealTime => steps_due(&mut self.owed, dt),
+            Pace::RealTime => {
+                let shown = dt * release_pace(self.time());
+                steps_due(&mut self.owed, shown)
+            }
             Pace::Fast => FAST_STEPS_PER_FRAME,
         };
         self.run(steps).1
@@ -159,18 +282,13 @@ impl Flight {
             if self.steps >= last {
                 return (ran, Some(End::CutOff));
             }
-            let landing = self.simulation.step();
+            let ending = self.stepper.step();
             self.steps += 1;
-            if let Some(landing) = landing {
-                return (ran + 1, Some(End::Touched(landing)));
+            if let Some(ending) = ending {
+                return (ran + 1, Some(End::Ended(ending)));
             }
             if self.steps.is_multiple_of(KEEP_EVERY) {
                 self.kept.push(self.state());
-            }
-            let folded = self.steps.is_multiple_of(CHECK_SHAPE_EVERY)
-                && self.structure.as_deref().is_some_and(|structure| folds_up(structure, &self.simulation));
-            if folded {
-                return (ran + 1, Some(End::FoldedUp));
             }
         }
         (steps, (self.steps >= last).then_some(End::CutOff))
@@ -178,8 +296,19 @@ impl Flight {
 
     /// The flight as a record, once [`Flight::advance`] has returned its end.
     pub fn flown(self, end: End) -> Flown {
-        let last = self.state();
-        Flown { thrown: self.thrown, states: self.kept, last, duration: self.simulation.time(), end }
+        let mut samples = self.kept;
+        // The state at the ending is the last sample, as the flight report
+        // asks. A flight that was cut off stopped on a kept state.
+        if end.ending().is_some() || !self.steps.is_multiple_of(KEEP_EVERY) {
+            samples.push(*self.stepper.simulation().state());
+        }
+        let trajectory = Trajectory {
+            sample_interval: interval(),
+            samples,
+            ending: end.ending(),
+            strains: self.stepper.strains().to_vec(),
+        };
+        Flown::new(self.thrown, trajectory, &self.handling)
     }
 }
 
@@ -209,51 +338,88 @@ pub fn interval() -> f64 {
 pub struct Flown {
     /// The values that were really thrown.
     pub thrown: ThrowSettings,
-    /// The states at release and every [`interval`] seconds after it.
-    states: Vec<RigidState>,
-    /// The state at the end, `duration` seconds after release.
-    last: RigidState,
-    duration: f64,
-    pub end: End,
+    /// The states at release and every [`interval`] seconds after it, and
+    /// as the last one the state at the end. Never empty.
+    trajectory: Trajectory,
+    /// What `paper-flight` says happened (D20).
+    report: FlightReport,
 }
 
 impl Flown {
+    /// The record of a flight of a plane that handles as `handling` says.
+    /// `trajectory` holds at least the release.
+    fn new(thrown: ThrowSettings, trajectory: Trajectory, handling: &Handling) -> Flown {
+        let report = FlightReport::new(&trajectory, handling, &AeroParams::default())
+            .expect("a flight keeps at least the state at its release");
+        Flown { thrown, trajectory, report }
+    }
+
     /// A flight from states [`interval`] seconds apart, for tests of what
-    /// reads a flight. `last` is the state at `duration`.
+    /// reads a flight. The last state is the one at the ending.
     #[cfg(test)]
-    pub fn from_states(states: Vec<RigidState>, end: End) -> Flown {
+    pub fn from_states(states: Vec<RigidState>, ending: Option<Ending>, handling: &Handling) -> Flown {
         let thrown = ThrowSettings { speed: 0.0, angles: super::settings::ReleaseAngles::default() };
-        let last = *states.last().expect("a flight has a release");
-        let duration = (states.len() - 1) as f64 * interval();
-        Flown { thrown, states, last, duration, end }
+        let trajectory = Trajectory { sample_interval: interval(), samples: states, ending, strains: Vec::new() };
+        Flown::new(thrown, trajectory, handling)
+    }
+
+    /// This flight with another report on it, for tests of what shows a
+    /// report: every class, event and tip can be put on screen then, also
+    /// those no plane of the gallery flies today.
+    #[cfg(test)]
+    pub fn reported(self, report: FlightReport) -> Flown {
+        Flown { report, ..self }
+    }
+
+    /// What the flight model recorded of the flight.
+    #[cfg(test)]
+    pub fn trajectory(&self) -> &Trajectory {
+        &self.trajectory
+    }
+
+    /// What happened in the flight: class, events, numbers and tip.
+    pub fn report(&self) -> &FlightReport {
+        &self.report
+    }
+
+    /// How the flight model ended the flight. `None` for a flight that was
+    /// still in the air after [`CUT_OFF`] seconds.
+    pub fn ending(&self) -> Option<Ending> {
+        self.trajectory.ending
     }
 
     /// Seconds from release to the end.
     pub fn duration(&self) -> f64 {
-        self.duration
+        self.report.numbers.time_aloft
+    }
+
+    fn samples(&self) -> &[RigidState] {
+        &self.trajectory.samples
+    }
+
+    /// When sample `index` was taken, in seconds since release.
+    fn time_of(&self, index: usize) -> f64 {
+        if index + 1 >= self.samples().len() { self.duration() } else { index as f64 * interval() }
     }
 
     /// The kept states and the last one, each with its time.
     pub fn states(&self) -> impl Iterator<Item = (f64, &RigidState)> {
-        let kept = self.states.iter().enumerate().map(|(index, state)| (index as f64 * interval(), state));
-        kept.chain([(self.duration, &self.last)])
+        self.samples().iter().enumerate().map(|(index, state)| (self.time_of(index), state))
     }
 
     /// The state at the end of the flight.
     pub fn last(&self) -> &RigidState {
-        &self.last
+        &self.samples()[self.samples().len() - 1]
     }
 
     /// The plane `time` seconds after release, between the kept states.
     pub fn state_at(&self, time: f64) -> RigidState {
-        let time = time.clamp(0.0, self.duration);
-        let index = ((time / interval()).floor() as usize).min(self.states.len() - 1);
-        let (from, from_time) = (&self.states[index], index as f64 * interval());
-        let (to, to_time) = match self.states.get(index + 1) {
-            Some(next) => (next, from_time + interval()),
-            None => (&self.last, self.duration),
-        };
-        let span = to_time - from_time;
+        let time = time.clamp(0.0, self.duration());
+        let samples = self.samples();
+        let index = ((time / interval()).floor() as usize).min(samples.len().saturating_sub(2));
+        let (from, from_time) = (&samples[index], index as f64 * interval());
+        let Some(to) = samples.get(index + 1) else { return *from };
+        let span = self.time_of(index + 1) - from_time;
         let along = if span > 0.0 { ((time - from_time) / span).clamp(0.0, 1.0) } else { 1.0 };
         if along >= 1.0 {
             // Exactly the later state, not one rounded by the interpolation.
@@ -267,9 +433,35 @@ impl Flown {
         }
     }
 
+    /// What the flight panel reads `time` seconds after release. At the end
+    /// of the flight these are the numbers of the flight report, so the
+    /// panel, the replay and the result card state one distance: the one
+    /// the flight model measured, to the point of first contact. Before the
+    /// end the distance is that of the centre of mass.
+    pub fn reading_at(&self, time: f64) -> Reading {
+        if time < self.duration() {
+            return Reading::of(&self.state_at(time), time.max(0.0));
+        }
+        let numbers = &self.report.numbers;
+        Reading {
+            distance: numbers.distance,
+            time: numbers.time_aloft,
+            speed: numbers.end.speed,
+            angle_of_attack: numbers.end.angle_of_attack,
+        }
+    }
+
     /// The path of the centre of mass, with at most `points` points.
     pub fn path(&self, points: usize) -> Path {
-        Path::through(self.states().map(|(_, state)| state.position), self.states.len() + 1, points)
+        Path::through(self.samples().iter().map(|state| state.position), self.samples().len(), points)
+    }
+
+    /// The path up to `time` seconds after release. It ends where the plane
+    /// was then.
+    pub fn path_until(&self, time: f64, points: usize) -> Path {
+        let before = self.states().take_while(|(at, _)| *at < time).count();
+        let positions = self.samples()[..before].iter().map(|state| state.position);
+        Path::through(positions.chain([self.state_at(time).position]), before + 1, points)
     }
 }
 
@@ -323,7 +515,8 @@ impl Reading {
 }
 
 /// The angle of attack: how far below the nose the plane moves, seen from
-/// the plane. Zero for a plane that stands still.
+/// the plane. Zero for a plane that stands still. `paper-flight` works it
+/// out the same way for its report and does not offer the function.
 pub fn angle_of_attack(state: &RigidState) -> Angle {
     let through_air = state.orientation.inverse() * state.velocity;
     if through_air.length_squared() < 1e-12 {
@@ -341,39 +534,27 @@ pub fn pose(state: &RigidState, model: &FlightModel) -> Pose {
 
 #[cfg(test)]
 mod tests {
+    use paper_flight::{FlightClass, Obstacle};
     use paper_fold::fixtures::dart;
 
     use super::*;
     use crate::throw_stage::settings::ReleaseAngles;
 
-    fn model() -> Airframe {
-        Airframe::new(&dart()).expect("the dart flies")
+    fn airframe() -> Airframe {
+        Airframe::new(&Arc::new(dart()), &Environment::default()).expect("the dart flies")
     }
 
     /// The dart of paper far too soft to keep its shape.
     fn soft_dart() -> Airframe {
-        let model = FlightModel::new(&dart()).expect("the dart flies");
+        let airframe = airframe();
         let soft = StiffnessParams {
             modulus_machine: 1e4,
             modulus_cross: 1e4,
             crease_stiffness: 1e-7,
             ..StiffnessParams::default()
         };
-        let structure = Structure::new(&dart(), &model, soft).expect("numbers in their ranges");
-        Airframe { model, structure: Some(Arc::new(structure)) }
-    }
-
-    #[test]
-    fn wings_that_fold_up_end_the_flight_at_the_next_check_of_the_shape() {
-        let mut flight = Flight::start(&soft_dart(), throw(20.0, 10.0, 0.0), Environment::default()).expect("inside");
-        let (ran, end) = flight.run(10 * CHECK_SHAPE_EVERY);
-        assert_eq!((ran, end), (CHECK_SHAPE_EVERY, Some(End::FoldedUp)), "soft paper folds in a hard throw");
-        let flown = flight.flown(End::FoldedUp);
-        assert!(flown.last().position.y > 1.0, "in the air: {}", flown.last().position);
-        assert_eq!(crate::throw_stage::classify::classify(&flown), crate::throw_stage::classify::FlightClass::FoldedUp);
-
-        let toss = fly(throw(5.0, 10.0, 0.0));
-        assert!(matches!(toss.end, End::Touched(_)), "copy paper holds in a toss: {:?}", toss.end);
+        let structure = Structure::new(&dart(), &airframe.model, soft).expect("numbers in their ranges");
+        Airframe { stiffness: Stiffness::Known(Some(Arc::new(structure))), ..airframe }
     }
 
     fn throw(speed: f64, elevation: f64, heading: f64) -> ThrowSettings {
@@ -385,13 +566,64 @@ mod tests {
         ThrowSettings { speed, angles }
     }
 
-    fn fly(thrown: ThrowSettings) -> Flown {
-        let mut flight = Flight::start(&model(), thrown, Environment::default()).expect("a throw inside the hall");
+    fn fly_with(airframe: &mut Airframe, thrown: ThrowSettings) -> Flown {
+        let mut flight = Flight::start(airframe, thrown, Environment::default()).expect("a throw inside the hall");
         loop {
             if let Some(end) = flight.advance(1.0 / 60.0, Pace::RealTime) {
                 return flight.flown(end);
             }
         }
+    }
+
+    fn fly(thrown: ThrowSettings) -> Flown {
+        fly_with(&mut airframe(), thrown)
+    }
+
+    fn landing(flown: &Flown) -> paper_flight::Landing {
+        flown.ending().and_then(|ending| ending.landing()).unwrap_or_else(|| panic!("it lands: {:?}", flown.ending()))
+    }
+
+    /// The flight is the one `paper-flight` flies with the stiffness check,
+    /// and its report is the one `paper-flight` writes on that flight.
+    #[test]
+    fn a_flight_is_the_checked_flight_of_the_flight_crate_with_its_report() {
+        let mut airframe = airframe();
+        let thrown = throw(9.0, 10.0, 0.0);
+        let flown = fly_with(&mut airframe, thrown);
+        let structure = airframe.structure().expect("the dart's stiffness can be worked out");
+        let (environment, params) = (Environment::default(), AeroParams::default());
+        let whole = paper_flight::simulate_with_structure(structure, thrown.params(), environment, params, CUT_OFF)
+            .expect("inside the hall");
+        assert_eq!(flown.ending(), whole.ending, "the same ending");
+        let report = FlightReport::new(&whole, airframe.handling(), &params).expect("it has samples");
+        assert_eq!(flown.report().class, report.class);
+        assert_eq!(flown.report().tip, report.tip);
+        assert_eq!(flown.report().events, report.events, "the kept states tell the same story as all of them");
+        assert_eq!(flown.report().numbers.distance, report.numbers.distance);
+        assert_eq!(flown.duration(), report.numbers.time_aloft);
+    }
+
+    #[test]
+    fn paper_that_folds_up_ends_the_flight_in_the_air_and_the_report_says_so() {
+        let flown = fly_with(&mut soft_dart(), throw(20.0, 10.0, 0.0));
+        assert!(matches!(flown.ending(), Some(Ending::FoldedUp(_))), "soft paper folds in a hard throw");
+        assert!(flown.last().position.y > 1.0, "in the air: {}", flown.last().position);
+        assert!(matches!(flown.report().class, FlightClass::FoldedUp { .. }), "{:?}", flown.report().class);
+        assert!(flown.duration() >= paper_flight::FOLD_TIME, "paper needs time to fold: {} s", flown.duration());
+
+        let toss = fly(throw(5.0, 10.0, 0.0));
+        assert_eq!(landing(&toss).obstacle, Obstacle::Floor, "copy paper holds in a toss");
+    }
+
+    #[test]
+    fn the_stiffness_is_worked_out_once_and_at_the_latest_for_the_first_flight() {
+        let mut airframe = airframe();
+        assert!(!airframe.is_stiffened(), "opening the step does not wait for it");
+        Flight::start(&mut airframe, throw(5.0, 10.0, 0.0), Environment::default()).expect("inside the hall");
+        assert!(airframe.is_stiffened());
+        let known = airframe.structure().expect("the dart's stiffness can be worked out");
+        airframe.stiffen();
+        assert!(Arc::ptr_eq(&known, &airframe.structure().expect("still known")), "and not again");
     }
 
     #[test]
@@ -409,11 +641,38 @@ mod tests {
     }
 
     #[test]
+    fn the_release_is_shown_slowly_and_the_rest_in_real_time() {
+        assert_eq!(release_pace(0.0), RELEASE_PACE);
+        assert_eq!(release_pace(SLOW_UNTIL), RELEASE_PACE);
+        assert_eq!(release_pace(REAL_FROM), 1.0);
+        assert_eq!(release_pace(30.0), 1.0);
+        let paces: Vec<f64> = (0..=40).map(|step| release_pace(f64::from(step) * 0.01)).collect();
+        assert!(paces.windows(2).all(|pair| pair[1] >= pair[0]), "the pace only rises: {paces:?}");
+        assert!(paces.windows(2).all(|pair| pair[1] - pair[0] < 0.06), "and without a jump");
+
+        // The same flight, however it is shown.
+        let dt = 1.0 / 60.0;
+        let mut flight = Flight::start(&mut airframe(), throw(9.0, 10.0, 0.0), Environment::default()).expect("inside");
+        flight.advance(dt, Pace::RealTime);
+        assert!((flight.time() - dt * RELEASE_PACE).abs() <= PHYSICS_DT, "the first frame flies {} s", flight.time());
+        let mut frames = 1;
+        while flight.time() < REAL_FROM {
+            flight.advance(dt, Pace::RealTime);
+            frames += 1;
+        }
+        let shown = f64::from(frames) * dt;
+        assert!(shown > 1.5 * REAL_FROM && shown < 3.0 * REAL_FROM, "the release takes {shown} s to watch");
+        let before = flight.time();
+        flight.advance(dt, Pace::RealTime);
+        assert!((flight.time() - before - dt).abs() <= PHYSICS_DT, "then a frame flies its own time");
+    }
+
+    #[test]
     fn a_slow_device_sees_slow_motion_and_the_same_flight() {
         let thrown = throw(9.0, 10.0, 0.0);
         let smooth = fly(thrown);
-        // Ten frames a second: every frame gets the budget.
-        let mut flight = Flight::start(&model(), thrown, Environment::default()).expect("inside the hall");
+        // Ten frames a second: after the release every frame gets the budget.
+        let mut flight = Flight::start(&mut airframe(), thrown, Environment::default()).expect("inside the hall");
         let mut frames = 0;
         let end = loop {
             frames += 1;
@@ -422,18 +681,19 @@ mod tests {
                 break end;
             }
             let flown = flight.time() - before;
-            assert!((flown - STEPS_PER_FRAME as f64 * PHYSICS_DT).abs() < 1e-9, "a frame flies {flown} s");
+            assert!(flown <= STEPS_PER_FRAME as f64 * PHYSICS_DT + 1e-9, "a frame flies {flown} s");
         };
         let slow = flight.flown(end);
-        assert_eq!(slow.end, smooth.end, "the flight does not depend on the frame rate");
+        assert_eq!(slow.ending(), smooth.ending(), "the flight does not depend on the frame rate");
+        assert_eq!(slow.report(), smooth.report(), "nor does what is said about it");
         assert!(frames as f64 * 0.1 > 2.0 * slow.duration(), "it takes longer than the flight: slow motion");
     }
 
     #[test]
     fn a_flight_keeps_its_states_and_can_be_read_at_any_time() {
         let flown = fly(throw(9.0, 10.0, 0.0));
-        let End::Touched(landing) = flown.end else { panic!("the dart lands: {:?}", flown.end) };
-        assert!((flown.duration() - landing.time).abs() <= PHYSICS_DT);
+        let landing = landing(&flown);
+        assert_eq!(flown.duration(), landing.time);
         assert!(landing.distance > 2.0 && landing.distance < 60.0, "{landing:?}");
         let release = flown.state_at(0.0);
         assert_eq!(release.position, DVec3::new(0.0, 1.8, 0.0));
@@ -449,13 +709,32 @@ mod tests {
         let path = flown.path(50);
         assert!(path.points().len() <= 51 && path.points().len() > 10, "{}", path.points().len());
         assert_eq!(path.points().last(), Some(&flown.last().position), "the path ends where the flight did");
+        let half = flown.path_until(flown.duration() / 2.0, 50);
+        assert_eq!(half.points().first(), Some(&release.position));
+        assert_eq!(half.points().last(), Some(&flown.state_at(flown.duration() / 2.0).position));
+        assert_eq!(flown.path_until(0.0, 50).points(), [release.position]);
+    }
+
+    /// The panel, the replay and the card state one distance at the end:
+    /// the one of the flight report, to the point of first contact.
+    #[test]
+    fn the_reading_at_the_end_is_the_report_s() {
+        let flown = fly(throw(9.0, 10.0, 0.0));
+        let numbers = flown.report().numbers;
+        let end = flown.reading_at(flown.duration());
+        assert_eq!((end.distance, end.time, end.speed), (numbers.distance, numbers.time_aloft, numbers.end.speed));
+        assert_eq!(end.distance, landing(&flown).distance, "the distance the flight model measured");
+        assert_eq!(flown.reading_at(1e9), end);
+        let before = flown.reading_at(flown.duration() - 0.2);
+        assert_eq!(before, Reading::of(&flown.state_at(flown.duration() - 0.2), flown.duration() - 0.2));
+        assert!((before.distance - end.distance).abs() < 3.0, "{before:?} {end:?}");
     }
 
     #[test]
     fn skipping_computes_the_same_flight_in_fewer_frames() {
         let thrown = throw(9.0, 10.0, 0.0);
         let watched = fly(thrown);
-        let mut flight = Flight::start(&model(), thrown, Environment::default()).expect("inside the hall");
+        let mut flight = Flight::start(&mut airframe(), thrown, Environment::default()).expect("inside the hall");
         let mut frames = 0;
         let end = loop {
             frames += 1;
@@ -470,7 +749,7 @@ mod tests {
     #[test]
     fn a_flight_that_does_not_land_is_cut_off() {
         let floating = Environment { gravity: 0.0, air_density: 0.0, ..Environment::default() };
-        let mut flight = Flight::start(&model(), throw(0.0, 0.0, 0.0), floating).expect("inside the hall");
+        let mut flight = Flight::start(&mut airframe(), throw(0.0, 0.0, 0.0), floating).expect("inside the hall");
         let mut frames = 0;
         let end = loop {
             frames += 1;
@@ -483,6 +762,8 @@ mod tests {
         assert_eq!(frames, (CUT_OFF / PHYSICS_DT) as usize / FAST_STEPS_PER_FRAME, "no frame ran more than its budget");
         assert_eq!(flight.run(10), (0, Some(End::CutOff)), "and it stays cut off");
         let flown = flight.flown(end);
+        assert_eq!(flown.ending(), None);
+        assert!((flown.duration() - CUT_OFF).abs() < 1e-6, "{}", flown.duration());
         assert_eq!(flown.duration(), flown.states().last().map(|(time, _)| time).unwrap_or_default());
     }
 
@@ -490,41 +771,45 @@ mod tests {
     fn a_throw_to_the_side_flies_the_same_flight_turned() {
         let straight = fly(throw(9.0, 10.0, 0.0));
         let right = fly(throw(9.0, 10.0, 20.0));
-        let (End::Touched(ahead), End::Touched(aside)) = (straight.end, right.end) else { panic!("both land") };
+        let (ahead, aside) = (landing(&straight), landing(&right));
         assert!(aside.point.z > 1.0, "a throw to the right lands on the right: {}", aside.point);
         assert!(aside.distance < ahead.distance, "and less far down the hall");
         assert!((aside.point.length() - ahead.point.length()).abs() < 1e-6, "as far from the thrower");
         assert_eq!(aside.distance, aside.point.x);
         let attack = |flown: &Flown| angle_of_attack(&flown.state_at(0.3)).radians();
         assert!((attack(&right) - attack(&straight)).abs() < 1e-6);
+        // What the card can say about it: flown over the floor, and along the hall.
+        let numbers = right.report().numbers;
+        assert!(numbers.flown > numbers.distance + 0.2, "{numbers:?}");
     }
 
     #[test]
     fn the_readings_of_a_release_are_the_throw() {
         let thrown = throw(12.0, 30.0, 0.0);
-        let flight = Flight::start(&model(), thrown, Environment::default()).expect("inside the hall");
+        let flight = Flight::start(&mut airframe(), thrown, Environment::default()).expect("inside the hall");
         let reading = Reading::of(&flight.state(), flight.time());
         assert_eq!((reading.distance, reading.time), (0.0, 0.0));
         assert!((reading.speed - 12.0).abs() < 1e-9);
         assert!((reading.angle_of_attack.degrees() - thrown.angles.tilt.degrees()).abs() < 1e-9);
+        assert_eq!(flight.state(), thrown.params().release(), "the release of the flight crate, without a flight");
         assert_eq!(angle_of_attack(&RigidState { velocity: DVec3::ZERO, ..flight.state() }), Angle::ZERO);
     }
 
     #[test]
     fn the_pose_puts_the_centre_of_mass_where_the_flight_has_it() {
-        let model = model();
-        let flight = Flight::start(&model, throw(9.0, 10.0, 15.0), Environment::default()).expect("inside the hall");
+        let mut airframe = airframe();
+        let flight = Flight::start(&mut airframe, throw(9.0, 10.0, 15.0), Environment::default()).expect("inside");
         let state = flight.state();
-        let pose = pose(&state, model.model());
-        assert!((pose.transform_point(model.model().center_of_mass()) - state.position).length() < 1e-12);
+        let pose = pose(&state, airframe.model());
+        assert!((pose.transform_point(airframe.model().center_of_mass()) - state.position).length() < 1e-12);
     }
 
     #[test]
     fn a_throw_the_flight_model_refuses_gives_its_error() {
         let low = Environment { hall: paper_flight::Hall { height: 1.0, ..Default::default() }, ..Default::default() };
-        let refused = Flight::start(&model(), throw(9.0, 10.0, 0.0), low).map(|_| ());
+        let refused = Flight::start(&mut airframe(), throw(9.0, 10.0, 0.0), low).map(|_| ());
         assert!(matches!(refused, Err(SimulationError::StartsOutsideHall { .. })), "{refused:?}");
-        let too_fast = Flight::start(&model(), throw(500.0, 10.0, 0.0), Environment::default()).map(|_| ());
+        let too_fast = Flight::start(&mut airframe(), throw(500.0, 10.0, 0.0), Environment::default()).map(|_| ());
         assert!(matches!(too_fast, Err(SimulationError::OutOfRange { .. })), "{too_fast:?}");
     }
 
@@ -532,7 +817,7 @@ mod tests {
     /// tests may be busy.
     #[test]
     fn the_step_budget_is_measured() {
-        let mut flight = Flight::start(&model(), throw(6.0, 40.0, 0.0), Environment::default()).expect("inside");
+        let mut flight = Flight::start(&mut airframe(), throw(6.0, 40.0, 0.0), Environment::default()).expect("inside");
         let start = std::time::Instant::now();
         let (ran, _) = flight.run(2000);
         let each = start.elapsed().as_secs_f64() / ran.max(1) as f64;
