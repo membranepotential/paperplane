@@ -24,9 +24,8 @@ use std::f64::consts::PI;
 
 use paper_geom::{DVec2, DVec3};
 
+use crate::linalg::Mat6;
 use crate::surface::Surface;
-
-pub(crate) type Mat6 = [[f64; 6]; 6];
 
 /// Strips per surface and direction. Only build time pays for them.
 const STRIPS: usize = 24;
@@ -107,38 +106,11 @@ fn add_outer(matrix: &mut Mat6, a: &[f64; 6], b: &[f64; 6], factor: f64) {
     }
 }
 
-pub(crate) fn apply(matrix: &Mat6, motion: &[f64; 6]) -> [f64; 6] {
-    matrix.map(|row| row.iter().zip(motion).map(|(a, b)| a * b).sum())
-}
-
-/// The inverse of a symmetric, positive definite matrix, by Gauss–Jordan
-/// elimination. The mass matrix of a body is such a matrix.
-pub(crate) fn inverse(matrix: &Mat6) -> Mat6 {
-    let mut left = *matrix;
-    let mut right = [[0.0; 6]; 6];
-    (0..6).for_each(|i| right[i][i] = 1.0);
-    for col in 0..6 {
-        let pivot = (col..6).max_by(|&i, &j| left[i][col].abs().total_cmp(&left[j][col].abs())).unwrap_or(col);
-        left.swap(col, pivot);
-        right.swap(col, pivot);
-        let scale = 1.0 / left[col][col];
-        left[col].iter_mut().for_each(|x| *x *= scale);
-        right[col].iter_mut().for_each(|x| *x *= scale);
-        for row in (0..6).filter(|&row| row != col) {
-            let factor = left[row][col];
-            for k in 0..6 {
-                left[row][k] -= factor * left[col][k];
-                right[row][k] -= factor * right[col][k];
-            }
-        }
-    }
-    right
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::lattice::tests::rectangle;
+    use crate::linalg::{apply, inverse};
     use crate::surface::build_surfaces;
 
     fn of_rectangle(chord: f64, span: f64, centre: DVec3) -> Mat6 {

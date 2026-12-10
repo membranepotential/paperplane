@@ -11,17 +11,19 @@
 
 use std::sync::Arc;
 
+use paper_fold::PlaneGeometry;
 use paper_geom::{Angle, DMat3, DQuat, DVec3};
 
 use super::air::{Bend, ModeMotion, bent_load, closest_on_triangle, renew};
-use super::checks::{preset, preset_mesh, spread};
-use super::modes::symmetric_eigen;
+use super::checks::{flex_of, preset, preset_mesh, spread};
+use super::model::MeshModel;
 use super::motion::Weighted;
 use super::run::balance;
 use super::*;
 use crate::aero::Flow;
 use crate::lattice::PaperMotion;
-use crate::structure::{MemberState, StiffnessParams};
+use crate::linalg::symmetric_eigen;
+use crate::structure::{MemberState, StiffnessParams, Structure};
 use crate::{AeroParams, Environment, FlightModel, Simulation, ThrowParams};
 
 const GRAVITY: f64 = 9.80665;
@@ -32,9 +34,7 @@ fn dart() -> (PlaneGeometry, FlexModel) {
 
 fn dart_of(params: StiffnessParams) -> (PlaneGeometry, FlexModel) {
     let plane = preset("classic_dart");
-    let model = FlightModel::new(&plane).unwrap();
-    let structure = Structure::new(&plane, &model, params).unwrap();
-    let flex = FlexModel::new(&plane, structure, Layers::Loose).unwrap();
+    let flex = flex_of(&plane, params, Layers::Loose);
     (plane, flex)
 }
 
@@ -75,7 +75,7 @@ fn wings(flex: &FlexModel) -> Vec<usize> {
 
 /// The larger turn of the two wings, degrees.
 fn wing_turn(flex: &FlexModel, sizes: &[f64]) -> f64 {
-    let turns = flex.part_turns(&Shape::new(sizes.to_vec(), vec![0.0; sizes.len()]));
+    let turns = flex.part_turns(&Shape::new(Coordinates::from_slice(sizes), Coordinates::zeros(sizes.len())));
     wings(flex).iter().map(|&w| turns[w].length().to_degrees()).fold(0.0, f64::max)
 }
 
@@ -90,9 +90,7 @@ fn the_balance_at_release_of_every_preset_throw() {
     let mut count = 0;
     for name in super::checks::PRESETS {
         let plane = preset(name);
-        let model = FlightModel::new(&plane).unwrap();
-        let structure = Structure::new(&plane, &model, StiffnessParams::default()).unwrap();
-        let flex = Arc::new(FlexModel::new(&plane, structure, Layers::Loose).unwrap());
+        let flex = Arc::new(flex_of(&plane, StiffnessParams::default(), Layers::Loose));
         for speed in [5.0, 10.0, 15.0, 20.0, 25.0, 30.0] {
             for sloppy in [0.0, 3.0] {
                 let throw = ThrowParams {
@@ -1007,7 +1005,7 @@ fn chord_lattice() -> (Vec<f64>, Vec<f64>, Vec<f64>) {
 /// The inverse of a square matrix, row-major, column by column through the
 /// factors of the lattice (D48).
 fn invert(matrix: Vec<f64>, n: usize) -> Vec<f64> {
-    let factors = crate::lattice::Factors::new(matrix, n);
+    let factors = crate::linalg::Factors::new(matrix, n);
     let mut inverse = vec![0.0; n * n];
     for i in 0..n {
         let mut column = vec![[0.0]; n];

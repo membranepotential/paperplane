@@ -8,18 +8,22 @@ The crate is pure: no I/O, no clock, no randomness. The same input gives the sam
 
 | Module | Content |
 | --- | --- |
-| crate root | The input types `ThrowParams`, `Hall`, `Environment`, `AeroParams`, the state `RigidState`, and the step length `PHYSICS_DT` |
+| crate root | The input types `Hall`, `Environment`, `AeroParams`, the state `RigidState`, and the step length `PHYSICS_DT` |
+| `throw` | `ThrowParams` and `ThrowParams::release`, the state at the moment of release |
 | `model` | `FlightModel`: mass, centre of mass and inertia of the paper, its aerodynamic surfaces, the vortex lattices, the added mass, and the corners that can touch the hall |
 | `surface` | Groups panels that lie on each other into aerodynamic surfaces and cuts lines across them |
-| `lattice` | One vortex lattice for one direction of the air: strips, horseshoe vortices, the solve, and the table that turns a motion into the attached force on a strip |
+| `lattice` | One vortex lattice for one direction of the air: strips and their layout (`mod.rs`), sheets and the band of parting angles (`sheet.rs`), the finite-span corrections (`span.rs`), horseshoe vortices, their solve and the loads on bent paper (`vortex.rs`), and the table that turns a motion into the attached force on a strip (`load.rs`) |
 | `aero` | The force model: blends the six lattices, and adds attached flow, separated flow and friction on every strip. Defines `SurfaceLoad` |
-| `added_mass` | The 6×6 added mass of the plane, and the small linear algebra for 6×6 matrices |
-| `sim` | The throw, the input checks, the Runge–Kutta step, the landing, and the flight with the stiffness check. Defines `Simulation`, `CheckedFlight`, `simulate`, `simulate_with_structure`, `Trajectory`, `Ending`, `Landing`, `FoldUp`, `Strain` and the errors |
+| `added_mass` | The 6×6 added mass of the plane |
+| `mass` | Mass, first and second moment of thin triangles of paper: the mass properties of the flight model and of the mesh of the flexible plane |
+| `linalg` | The small dense linear algebra: 3×3 helpers, 6×6 matrices of a motion, the eigenproblem of a small symmetric matrix (Jacobi), and LU factors for many right-hand sides |
+| `sim` | A flight in progress: `Simulation` (stiff, flexible or watched), `Ending`, `GuardActivity`. Its files: `input` (the limits, `Quantity`, `SimulationError`), `hall` (`Obstacle`, `Landing`, the first contact), `integrator` (the Runge–Kutta step), `fold_up` (`FOLD_TIME`, `FoldUp`, `Strain`), `checked` (`CheckedFlight`, the flight with the stiffness check), `record` (`Trajectory`, `simulate`, `simulate_with_structure`) |
+| `flex` | The flexible plane, see [The flexible plane: structure](#the-flexible-plane-structure): the mesh (`mesh`, `triangulate`), its springs (`energy`), the sparse solve (`sparse`), the modes (`modes`, `motion`), `FlexModel` (`model`), `Shape` and `ReleaseShape` (`shape`), the air on the bent plane (`air`) and the bending part of a flight (`run`) |
 | `handling` | What the force model says about a plane before it is thrown: `Handling` with `Balance`, `Trim`, `Glide`, `SpeedRange` and `YawStability` (decision D20) |
 | `report` | What happened in a flight: `FlightReport` with `FlightClass`, `FlightEvent`, `FlightNumbers` and `Tip` (decision D20) |
 | `structure` | The stiffness check, see [Stiffness check](#stiffness-check) |
 
-`model`, `aero`, `sim`, `handling` and `report` re-export their public items from the crate root; `structure` is a public module.
+`model`, `aero`, `throw`, `sim`, `handling` and `report` re-export their public items from the crate root; `structure` is a public module.
 
 How data flows:
 
@@ -484,7 +488,7 @@ Step 2 of D17, decisions D46 to D49 and D60 to D62 in `docs/flight/flexible-plan
 - **The mesh** (`flex/mesh.rs`, `flex/triangulate.rs`). Each panel is cut into triangles with edges of about 12 mm (`MESH_EDGE`): its outline gets points every 12 mm or less, the inside gets the points of an equilateral lattice that is anchored on the sheet, and a constrained Delaunay triangulation joins them. Panels that share paper (the joints of `structure::joints`) share the points on it. Each point carries a third of the mass of its triangles. The classic dart gets 578 points and 1068 triangles.
 - **The springs** (`flex/energy.rs`, D47). Each triangle resists stretching as a plate of `E·t = 4·10⁵ N/m` with Poisson's ratio 0.3. Each inner edge resists bending with `k = D(e)·|e|² / (A₁ + A₂)`, where `D(e)` mixes the bending stiffness of `StiffnessParams` along and across the machine direction by the direction of the edge. An edge on a crease adds the crease stiffness in series: `1/k = 1/k_paper + 1/(κ·|e|)`. A point of a stack is tied to the layer next to it with 1000 N/m: along the normal for loose layers, in all three directions for glued ones. The stiffness matrix is the exact second derivative of this energy at the stiff shape.
 - **The modes** (`flex/modes.rs`, `flex/sparse.rs`). The free mesh is held at six unknowns that stop the rigid motions and nothing else, factored once (skyline Cholesky after a reverse Cuthill–McKee ordering), and the load of each solve is relieved by the inertia of the plane (mean axes). Subspace iteration with 16 vectors finds the lowest modes. A mode moves neither the centre of mass nor the angular momentum, and its largest point motion is 1. The model keeps the lowest 8 below 250 Hz; a plane with none flies stiff.
-- **The bent plane** (`flex/motion.rs`, `flex/mod.rs`). Each panel follows the rigid motion that fits its points best in each mode, so a bent panel stays flat, convex and unstretched; the turn is applied exactly. `part_turns` gives the turn of each part of `Structure::parts` against the paper across its fold line.
+- **The bent plane** (`flex/motion.rs`, `flex/model.rs`). Each panel follows the rigid motion that fits its points best in each mode, so a bent panel stays flat, convex and unstretched; the turn is applied exactly. `part_turns` gives the turn of each part of `Structure::parts` against the paper across its fold line.
 
 ### Usage
 

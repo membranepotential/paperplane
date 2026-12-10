@@ -180,41 +180,67 @@ impl Skyline {
 
     /// The solution of `K x = b` on the unknowns that are not held; held
     /// unknowns of `x` are zero, and their entries of `b` are ignored.
+    #[cfg(test)]
     pub fn solve(&self, b: &[DVec3]) -> Vec<DVec3> {
-        let rows = self.first.len();
-        let mut y = vec![0.0; rows];
+        self.solve_each(std::slice::from_ref(&b.to_vec())).swap_remove(0)
+    }
+
+    /// The solution of `K x = b` for each `b` of `loads` at once. One pass over the
+    /// factor serves them all; each sees the operations of a solve of its
+    /// own, in the same order.
+    pub fn solve_each(&self, loads: &[Vec<DVec3>]) -> Vec<Vec<DVec3>> {
+        let (rows, count) = (self.first.len(), loads.len());
+        // Row `r` of the unknowns of every load side by side.
+        let mut y = vec![0.0; rows * count];
         for (point, rows_here) in self.row_of.iter().enumerate() {
             for (axis, row) in rows_here.iter().enumerate() {
                 if let Some(row) = *row {
-                    y[row] = b[point][axis];
+                    for (j, load) in loads.iter().enumerate() {
+                        y[row * count + j] = load[point][axis];
+                    }
                 }
             }
         }
-        // L y = b.
+        // L y = b. Each sum starts as `Iterator::sum` does, at -0.
+        let mut sums = vec![-0.0; count];
         for row in 0..rows {
             let (before, diagonal) = self.stored(row);
-            let sum: f64 = before.iter().zip(&y[self.first[row]..row]).map(|(l, y)| l * y).sum();
-            y[row] = (y[row] - sum) / diagonal;
+            sums.fill(-0.0);
+            for (k, l) in (self.first[row]..row).zip(before) {
+                for (sum, y) in sums.iter_mut().zip(&y[k * count..(k + 1) * count]) {
+                    *sum += l * y;
+                }
+            }
+            for (y, sum) in y[row * count..(row + 1) * count].iter_mut().zip(&sums) {
+                *y = (*y - sum) / diagonal;
+            }
         }
         // Lᵀ x = y, by columns of Lᵀ, which are the stored rows of L.
         for row in (0..rows).rev() {
             let (before, diagonal) = self.stored(row);
-            y[row] /= diagonal;
-            let value = y[row];
-            for (l, y) in before.iter().zip(&mut y[self.first[row]..row]) {
-                *y -= l * value;
+            let (lower, solved) = y.split_at_mut(row * count);
+            let values = &mut solved[..count];
+            values.iter_mut().for_each(|value| *value /= diagonal);
+            for (k, l) in (self.first[row]..row).zip(before) {
+                for (y, value) in lower[k * count..(k + 1) * count].iter_mut().zip(values.iter()) {
+                    *y -= l * value;
+                }
             }
         }
-        self.row_of
-            .iter()
-            .map(|rows_here| {
-                let mut x = DVec3::ZERO;
-                for (axis, row) in rows_here.iter().enumerate() {
-                    if let Some(row) = *row {
-                        x[axis] = y[row];
-                    }
-                }
-                x
+        (0..count)
+            .map(|j| {
+                self.row_of
+                    .iter()
+                    .map(|rows_here| {
+                        let mut x = DVec3::ZERO;
+                        for (axis, row) in rows_here.iter().enumerate() {
+                            if let Some(row) = *row {
+                                x[axis] = y[row * count + j];
+                            }
+                        }
+                        x
+                    })
+                    .collect()
             })
             .collect()
     }

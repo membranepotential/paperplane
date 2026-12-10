@@ -408,7 +408,7 @@ WIDE_WING, STALL_ANGLE, STALL_WIDTH = 5.0, 14.0, 6.0
 
 
 def attached_up_to(aspect):
-    """`FiniteSpan::new` in lattice.rs."""
+    """`FiniteSpan::new` in lattice/span.rs."""
     if aspect <= ATTACHED_UP_TO[0][0]:
         return ATTACHED_UP_TO[0][1]
     for (a0, s0), (a1, s1) in zip(ATTACHED_UP_TO, ATTACHED_UP_TO[1:]):

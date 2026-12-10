@@ -33,7 +33,7 @@ use super::mesh::Mesh;
 use super::modes::Mode;
 use super::motion::{RigidMotion, Weighted, fit};
 use crate::aero::{EnergyGuard, Flow, Pose, StripLoad, lattice_changes, lattice_weights, power, strip_parts};
-use crate::lattice::{Lattice, PaperMotion, Strip};
+use crate::lattice::{KeptVortex, Lattice, PaperMotion, PieceVortices, Strip};
 
 /// A triangle of the mesh can lie under a strip only if its
 /// normal is within 37° of theirs: `|n · n'|` at least this. The flat parts
@@ -257,17 +257,46 @@ pub(crate) type Work = [f64; MAX_SHAPE_COORDINATES];
 
 /// The changes of the lattice loads by the bending, per lattice and strip,
 /// at the moment of the last renewal (D48): of the force, N, and of its
-/// torque about the centre of mass, N·m, body frame. `None` for a lattice
-/// that took no part then; it counts with no change until the next renewal.
+/// torque about the centre of mass, N·m, body frame. A lattice that took no
+/// part then counts with no change until the next renewal. The buffers stay
+/// from one renewal to the next, so a renewal allocates nothing.
 #[derive(Debug, Clone)]
-pub(crate) struct Held([Option<Vec<(DVec3, DVec3)>>; 6]);
+pub(crate) struct Held {
+    changes: [Vec<(DVec3, DVec3)>; 6],
+    taking_part: [bool; 6],
+    /// Room for the renewal: the motion of the paper under each strip, and
+    /// the strengths of the vortices of a piece.
+    strips: Vec<PaperMotion>,
+    strengths: Vec<[f64; 1]>,
+}
 
 impl Held {
     /// No change: before the first renewal.
-    pub const NONE: Held = Held([None, None, None, None, None, None]);
+    pub const NONE: Held =
+        Held { changes: [const { Vec::new() }; 6], taking_part: [false; 6], strips: Vec::new(), strengths: Vec::new() };
 
     fn change(&self, lattice: usize, strip: usize) -> (DVec3, DVec3) {
-        self.0[lattice].as_ref().map_or((DVec3::ZERO, DVec3::ZERO), |strips| strips[strip])
+        if self.taking_part[lattice] { self.changes[lattice][strip] } else { (DVec3::ZERO, DVec3::ZERO) }
+    }
+
+    /// The changes by the bending `bend` in the flow `flow`, for the
+    /// lattices that take part in it (D48): one solve per piece of each.
+    pub fn renew(&mut self, air: BentAir, flow: &Flow, bend: Bend) {
+        let weights = if flow.density > 0.0 { lattice_weights(flow.air) } else { [0.0; 6] };
+        for (index, lattice) in air.lattices.iter().enumerate() {
+            self.taking_part[index] = weights[index] > 0.0;
+            if !self.taking_part[index] {
+                continue;
+            }
+            self.strips.clear();
+            self.strips.extend(air.footprints[index].iter().map(|modes| paper_motion(modes, bend.sizes, bend.rates)));
+            let (strips, strengths) = (&self.strips, &mut self.strengths);
+            // The vortices of a strip turn and move with it.
+            let bent = |piece: &PieceVortices, each: &mut dyn FnMut(&KeptVortex, DVec3, DVec3)| {
+                piece.bent_loads(flow.air, flow.omega, |v| strips[v.strip], strengths, each)
+            };
+            lattice_changes(lattice, flow, bent, &mut self.changes[index]);
+        }
     }
 }
 
@@ -286,27 +315,11 @@ pub(crate) struct Bend<'a> {
     pub rates: &'a [f64],
 }
 
-/// The changes of the lattice loads by the bending `bend` in the flow `flow`,
-/// for the lattices that take part in it (D48): one solve per piece of each.
+/// [`Held::renew`] from no change.
 pub(crate) fn renew(air: BentAir, flow: &Flow, bend: Bend) -> Held {
-    let weights = if flow.density > 0.0 { lattice_weights(flow.air) } else { [0.0; 6] };
-    Held(std::array::from_fn(|index| {
-        (weights[index] > 0.0).then(|| renew_lattice(&air.lattices[index], &air.footprints[index], flow, bend))
-    }))
-}
-
-fn renew_lattice(lattice: &Lattice, footprint: &Footprint, flow: &Flow, bend: Bend) -> Vec<(DVec3, DVec3)> {
-    let strips: Vec<PaperMotion> = footprint.iter().map(|modes| paper_motion(modes, bend.sizes, bend.rates)).collect();
-    let bent: Vec<Vec<(DVec3, DVec3)>> = lattice
-        .vortices
-        .iter()
-        .map(|piece| {
-            // The vortices of a strip turn and move with it.
-            let paper: Vec<PaperMotion> = piece.vortices.iter().map(|v| strips[v.strip]).collect();
-            piece.bent_loads(flow.air, flow.omega, &paper)
-        })
-        .collect();
-    lattice_changes(lattice, flow, &bent)
+    let mut held = Held::NONE;
+    held.renew(air, flow, bend);
+    held
 }
 
 /// The air load on a group of strips: force and torque about the centre of

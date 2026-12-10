@@ -163,7 +163,7 @@ flowchart LR
 | bank $\phi$ | the right wing is down |
 | heading of a throw | to the thrower's right |
 
-The world frame is an inertial frame. The hall has no wind: the code has no term for moving air (`Simulation::flow` in `sim.rs`).
+The world frame is an inertial frame. The hall has no wind: the code has no term for moving air (`Simulation::flow` in `sim/mod.rs`).
 
 **Units.** The flight crate computes in SI units with 64-bit floats. Angles are radians inside; `ThrowParams` and the reports state which fields are degrees.
 
@@ -195,7 +195,7 @@ $$\mathbf{I}_O = \operatorname{tr}(\mathbf{C})\,\mathbf{1} - \mathbf{C}, \qquad 
 
 **Assumptions and limits.** The layers of a stack are counted at the places the fold engine gives them. Glue, tape and paper clips do not exist. The result does not depend on where the plane frame has its origin.
 
-**Code and tests.** `mass_properties` in `model.rs`. Tests in the same file: `flat_sheet_has_the_textbook_inertia` (an unfolded sheet gives $m(a^2+b^2)/12$ about its normal), `total_mass_equals_the_mass_of_the_panels`, `inertia_does_not_depend_on_where_the_plane_frame_has_its_origin`. Decision record: [Mass properties](README.md#mass-properties).
+**Code and tests.** `mass_properties` in `model.rs`, with the sums of `Moments` in `mass.rs`. Tests in the same file: `flat_sheet_has_the_textbook_inertia` (an unfolded sheet gives $m(a^2+b^2)/12$ about its normal), `total_mass_equals_the_mass_of_the_panels`, `inertia_does_not_depend_on_where_the_plane_frame_has_its_origin`. Decision record: [Mass properties](README.md#mass-properties).
 
 **The classic dart.**
 
@@ -219,8 +219,8 @@ The roll inertia is 16 times smaller than the other two: a dart is long and narr
 |---|---|---|
 | **Surface** | All panels that the air sees as one flat plate: parallel layers that lie on each other or touch in one plane | `Surface`, `surface.rs` |
 | **Joint** | A line along which the paper goes on from one surface into another, with a turn of less than a right angle | `joint`, `surface.rs` |
-| **Sheet** | Surfaces that are joined by turns of at most the parting angle, 20° to 40° (see below). The air flows across such a line without leaving the paper | `Sheet`, `lattice.rs` |
-| **Strip** | A band of a sheet along the flow, a few millimetres wide. Each strip gets one force | `Strip`, `lattice.rs` |
+| **Sheet** | Surfaces that are joined by turns of at most the parting angle, 20° to 40° (see below). The air flows across such a line without leaving the paper | `Sheet`, `lattice/sheet.rs` |
+| **Strip** | A band of a sheet along the flow, a few millimetres wide. Each strip gets one force | `Strip`, `lattice/mod.rs` |
 
 **Surfaces.** `group_by_plane` puts two panels into one surface if their normals differ by at most 0.5° (`PARALLEL_TOLERANCE`), their planes lie at most a stack gap apart (`stack_gap`: 1 mm, or 1.5 paper thicknesses if that is more), and their outlines touch or overlap. A stack of any height is one surface. The surface keeps the outlines that are not covered by another one, measures its area with 256 strips (`AREA_STRIPS`) so that overlapping layers count once, and gets two axes in its plane: the first is $+x$ projected into the plane (or $+y$ if that projection is shorter than 0.5).
 
@@ -234,7 +234,7 @@ The roll inertia is 16 times smaller than the other two: a dart is long and narr
 
 Geometrically: unfold the smaller surface about the joint into the plane of the larger one. The strips are laid on this flattened sheet. Each small panel of a strip then takes the normal that the real paper has under it, so the kink still deflects the air ([Bent facets](#bent-facets-a-kink-in-a-strip)).
 
-**Six lattices.** The direction of the flow decides which edge of a sheet is its leading edge. The model prepares six sets of strips, one for the air coming from each of $+x, -x, +y, -y, +z, -z$ in body axes (`DIRECTIONS` in `lattice.rs`; [Six lattices](README.md#six-lattices)). In a set, a sheet is **lifting** if its largest surface is tilted against the direction by at most the parting angle ($\arcsin |\hat{\mathbf{n}} \cdot \hat{\mathbf{d}}| \le \theta$). A lifting sheet gets vortices. A sheet that stands more across the flow gets strips for the plate model only. The flow direction on a sheet is the direction $\hat{\mathbf{d}}$ projected into the plane of its largest surface.
+**Six lattices.** The direction of the flow decides which edge of a sheet is its leading edge. The model prepares six sets of strips, one for the air coming from each of $+x, -x, +y, -y, +z, -z$ in body axes (`DIRECTIONS` in `lattice/mod.rs`; [Six lattices](README.md#six-lattices)). In a set, a sheet is **lifting** if its largest surface is tilted against the direction by at most the parting angle ($\arcsin |\hat{\mathbf{n}} \cdot \hat{\mathbf{d}}| \le \theta$). A lifting sheet gets vortices. A sheet that stands more across the flow gets strips for the plate model only. The flow direction on a sheet is the direction $\hat{\mathbf{d}}$ projected into the plane of its largest surface.
 
 **The parting angle is a band** ([D55](README.md#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way)). One angle $\theta$ decides both rules above. It is not one number: each lattice is the mean of the lattices for all $\theta$ in the band from 20° to 40° (`PARTING`), weighted by the smooth step
 
@@ -259,7 +259,7 @@ On a lifting sheet each strip is cut into 4 panels along the chord (`PANELS_ALON
 
 **Assumptions and limits.** Between 20° and 40° a joint is a blend of a kink in one wing and a line between two sheets; the values of the plane pass from one to the other smoothly, over the 20°. Two rules still switch at one value: a strip or vortex within 2 mm under a larger surface is left out (`COVER`), which makes the loads jump where a wing closes on the keel past about 126° of the shape screen's hinge slider, and the strip count is rounded up. Surfaces that meet in one point and cannot all be laid flat are unfolded about one joint each, and the rest gapes by fractions of a millimetre. The aspect ratio of an L-shaped sheet is still extent squared over area. The README lists these in [D22](README.md#d22-paper-that-goes-on-across-a-line-is-one-surface).
 
-**Code and tests.** `surface.rs` (`group_by_plane`, `surface`, `joint`, `connect`, `effective_extent`, `effective_area`, `joined`), `lattice.rs` (`Sheet::new`, `Lattice::new`). The unit tests of both files check single rules. `tests/robustness.rs` holds the two properties that matter most: `a_bend_along_any_line_changes_the_air_load_in_proportion_to_its_angle` (no jump when a flat sheet gets a small bend) and `the_air_force_changes_continuously_with_the_direction_of_the_flow` (no jump between the six lattices).
+**Code and tests.** `surface.rs` (`group_by_plane`, `surface`, `joint`, `connect`, `effective_extent`, `effective_area`, `joined`), `lattice/` (`Sheet::new`, `Lattice::new`). The unit tests of both files check single rules. `tests/robustness.rs` holds the two properties that matter most: `a_bend_along_any_line_changes_the_air_load_in_proportion_to_its_angle` (no jump when a flat sheet gets a small bend) and `the_air_force_changes_continuously_with_the_direction_of_the_flow` (no jump between the six lattices).
 
 **The classic dart.** 5 surfaces: two wing halves of 86.4 cm² each, two rear wedges of 4.6 cm² bent up by 6°, and the keel of 87.7 cm². 2 sheets: the wing (both halves and both wedges) and the keel. The lattice for air from the nose has 19 strips (12 on the wing, 7 on the keel) and 76 vortices. The lattices for air from above, below, left and right have 24 strips each, 12 of them lifting, and 48 vortices. A load evaluation touches at most 67 strips. The wing strips are 8.9 mm wide. The plan area (the wing strips projected onto the $x$-$z$ plane, `plan_area` in `polar.rs`) is $S$ = 189.4 cm².
 
@@ -267,7 +267,7 @@ On a lifting sheet each strip is cut into 4 panels along the chord (`PANELS_ALON
 
 **What it computes and why.** Every force formula starts from the velocity of the air relative to the paper at the strip. This step gets it from the motion of the body.
 
-**Mathematics.** The simulation turns the velocity of the centre of mass into body axes and takes its negative (`Simulation::flow` in `sim.rs`):
+**Mathematics.** The simulation turns the velocity of the centre of mass into body axes and takes its negative (`Simulation::flow` in `sim/mod.rs`):
 
 $$\mathbf{U} = -\,\mathbf{q}^{-1}\,\mathbf{v}\,\mathbf{q} \tag{5}$$
 
@@ -307,7 +307,7 @@ In a glide only the lattice for air from the nose is in use. Between 30° and 60
 
 **Assumptions and limits.** The weights follow the velocity of the centre of mass. A plane that spins fast while its centre of mass hardly moves meets the air from different sides at different places, and the model still uses one blend ([Six lattices](README.md#six-lattices), known limit). The air is still: no wind, no gusts, no wake of the thrower.
 
-**Code and tests.** `Simulation::flow` (`sim.rs`), `strip_load` and `lattice_weights` (`aero.rs`). Test: `the_air_force_changes_continuously_with_the_direction_of_the_flow` (`tests/robustness.rs`). Decision record: [The air at a strip](README.md#the-air-at-a-strip).
+**Code and tests.** `Simulation::flow` (`sim/mod.rs`), `strip_load` and `lattice_weights` (`aero.rs`). Test: `the_air_force_changes_continuously_with_the_direction_of_the_flow` (`tests/robustness.rs`). Decision record: [The air at a strip](README.md#the-air-at-a-strip).
 
 **The classic dart** in its glide: $V$ = 6.95 m/s, $\bar{q}$ = 29.6 Pa. The Reynolds number is 3.1·10⁴ on the tip strip (chord 65 mm) and 1.3·10⁵ on the root strip (chord 282 mm).
 
@@ -325,7 +325,7 @@ Three terms:
 
 *Figure 4: left, one horseshoe vortex of the lattice: the bound piece at a quarter of the panel, the control point at three quarters, the legs along the strip edges and then straight back. Right, the geometry of formula (10): a straight piece from $A$ to $B$ and the point $P$ at which it moves the air.*
 
-**The geometry of one vortex** (`Lattice::new` in `lattice.rs`). On every panel of a lifting strip:
+**The geometry of one vortex** (`Lattice::new` in `lattice/mod.rs`). On every panel of a lifting strip:
 
 - the bound piece joins the points at a quarter of the panel's length on the two edges of the strip;
 - the control point lies on the centre line at three quarters of the panel's length;
@@ -338,7 +338,7 @@ The quarter and three-quarter points are the standard choice of vortex lattices,
 
 At a free side edge the lattice ends a quarter of a strip width inside the edge (`TIP_INSET`, after Hough): the vortex strips have the width $\text{extent} / (\text{count} + 0.25 \cdot \text{free ends})$. The strips of the plate model keep the width extent over count.
 
-**The velocity a vortex induces.** The **Biot-Savart law** gives the velocity that a piece of a vortex line causes at a point $P$. For a straight piece from $A$ to $B$ with $\mathbf{r}_0 = B - A$, $\mathbf{r}_1 = P - A$, $\mathbf{r}_2 = P - B$ (`segment` in `lattice.rs`):
+**The velocity a vortex induces.** The **Biot-Savart law** gives the velocity that a piece of a vortex line causes at a point $P$. For a straight piece from $A$ to $B$ with $\mathbf{r}_0 = B - A$, $\mathbf{r}_1 = P - A$, $\mathbf{r}_2 = P - B$ (`segment` in `lattice/vortex.rs`):
 
 $$\mathbf{v}_{AB}(P) = \frac{\Gamma}{4\pi}\; \frac{\mathbf{r}_1 \times \mathbf{r}_2}{|\mathbf{r}_1 \times \mathbf{r}_2|^2 + \epsilon^2 |\mathbf{r}_0|^2}\; \mathbf{r}_0 \cdot \left( \frac{\mathbf{r}_1}{|\mathbf{r}_1|} - \frac{\mathbf{r}_2}{|\mathbf{r}_2|} \right) \tag{10}$$
 
@@ -391,7 +391,7 @@ It acts at the centre of the strip. The form $K_v \sin^2\alpha$ is Polhamus' suc
 
 **Assumptions and limits.** Linear potential flow with a flat, fixed wake; one constant $K_v$ for side edges and swept leading edges; no thickness; the lattice of one flow direction does not know the angle of attack. The lattice result is used only while the flow is attached ([section 7](#the-blend)).
 
-**Code and tests.** `lattice.rs`: `Lattice::new`, `segment`, `ray`, `induced`, `circulations`, `attached_load`, `AttachedLoad::at`. The unit tests of the file compare lift slopes and moments of plain wings with published values; `tests/derivatives.rs` (`plain_wings`, `keels_and_fins`, and the six tests named after one derivative each) does the same for roll and yaw. [Section 13](#13-validation) has the numbers.
+**Code and tests.** `lattice/`: `Lattice::new` (`mod.rs`), `segment`, `ray`, `induced`, `circulations`, `attached_load` (`vortex.rs`), `AttachedLoad::at` (`load.rs`). The unit tests in `mod.rs` compare lift slopes and moments of plain wings with published values; `tests/derivatives.rs` (`plain_wings`, `keels_and_fins`, and the six tests named after one derivative each) does the same for roll and yaw. [Section 13](#13-validation) has the numbers.
 
 **The classic dart.** The wing sheet has $\mathit{AR}$ = 0.63, so $K_v = \pi$. In the glide at 5.0° the lattice gives a lift coefficient of 0.061 and the side-edge vortices 0.021 (`polar` in `polar.rs`).
 
@@ -465,7 +465,7 @@ $$\sin\alpha_b = \min\left( \max\left( \frac{u_e}{\sqrt{u_e^2 + |\mathbf{u}_t|^2
 
 ### The stall angle depends on the aspect ratio
 
-A narrow wing keeps its flow attached to a much larger angle than a wide one, because the vortices of its side edges feed fast air onto the upper face. The sheet's aspect ratio sets three numbers (`FiniteSpan::new` in `lattice.rs`; [D29](README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide), [Narrow surfaces](README.md#narrow-surfaces)):
+A narrow wing keeps its flow attached to a much larger angle than a wide one, because the vortices of its side edges feed fast air onto the upper face. The sheet's aspect ratio sets three numbers (`FiniteSpan::new` in `lattice/span.rs`; [D29](README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide), [Narrow surfaces](README.md#narrow-surfaces)):
 
 | $\mathit{AR}$ | ≤ 0.5 | 0.75 | 1.0 | 1.25 | 1.5 | 1.75 | 2.0 | > 2 |
 |---|---|---|---|---|---|---|---|---|
@@ -520,7 +520,7 @@ Measured thin plates have a least drag of 1.5 to 2 times the laminar value ([not
 
 A strip that crosses a joint has paper of two directions under it. The lattice handles this through the normals of its panels: a panel under the bent part gets the normal of the bent paper, so equation (12) asks for a different circulation there, and the load of the whole strip changes. This is how a bent-up trailing edge works as an elevator: it changes the lift of the wing ahead of it, not only its own.
 
-The air follows a gentle kink and separates from a sharp one. So each panel's normal is turned from the strip's normal toward the paper's normal by a reduced angle (`followed` in `lattice.rs`):
+The air follows a gentle kink and separates from a sharp one. So each panel's normal is turned from the strip's normal toward the paper's normal by a reduced angle (`followed` in `lattice/sheet.rs`):
 
 $$\vartheta_{eff} = \vartheta\,\left( 1 + \left( \frac{\vartheta_{kink}}{16^\circ} \right)^4 \right)^{-1/4} \tag{27}$$
 
@@ -534,7 +534,7 @@ The limit of 16° rests on data for airfoils with flaps, not for paper ([D22](RE
 
 **Assumptions and limits of this section.** The blend is a formula for a steady state: no delay of the stall under fast pitching, no hysteresis. The shift (25) is fitted to wide plates and scaled to narrow ones by an argument, not by a measurement. The side-edge vortex lift acts at mid-chord of each strip; on a real slender wing it acts further back, which is the largest known error in the model's centre of pressure ([D29](README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide)).
 
-**Code and tests.** `strip_load`, `attached_fraction` (`aero.rs`); `FiniteSpan::new`, `followed` (`lattice.rs`). Tests: the unit tests of `aero.rs` and `lattice.rs`; `tests/validation.rs` (`the_lift_of_a_wide_dart_reaches_five_sixths_of_the_water_tunnel`); `tests/trim.rs` (`a_bend_of_the_rear_edge_keeps_both_sides_alike_and_moves_the_trim`); `tests/handling.rs` (`a_plate_balances_only_with_weight_in_front`).
+**Code and tests.** `strip_load`, `attached_fraction` (`aero.rs`); `FiniteSpan::new` (`lattice/span.rs`), `followed` (`lattice/sheet.rs`). Tests: the unit tests of `aero.rs` and `lattice/mod.rs`; `tests/validation.rs` (`the_lift_of_a_wide_dart_reaches_five_sixths_of_the_water_tunnel`); `tests/trim.rs` (`a_bend_of_the_rear_edge_keeps_both_sides_alike_and_moves_the_trim`); `tests/handling.rs` (`a_plate_balances_only_with_weight_in_front`).
 
 ## 8. Rotation: damping, rotational lift, added mass, yaw and roll
 
@@ -568,7 +568,7 @@ Only the inertial part of the added mass enters the equations of motion (formula
 
 **Assumptions and limits.** The two table values 0.58 and 0.76 behind the exponent 1.27 are quoted from memory in the code and are **unverified** ([note 06](../research/06-aerodynamic-data.md#added-mass)). The sum runs surface by surface, so it steps when a bend cuts a wing in two: by 0.5 % (classic dart) to 12 % (The Stable) in the largest force entry (`added_mass.rs`, module comment; ignored test `added_mass_at_a_bend` in `tests/trim.rs`). Stacked sheets that are not one surface each get their own added mass.
 
-**Code and tests.** `added_mass.rs`; `strip_load` in `aero.rs`; `Simulation::rate` in `sim.rs`. Tests: `a_rectangle_damps_its_roll_as_polhamus_says` and `a_fin_behind_the_centre_of_mass_turns_the_nose_into_the_wind_and_damps_the_yaw` (`tests/derivatives.rs`), `a_tumbling_plate_sinks_as_slowly_as_measured` (`tests/validation.rs`), `a_folded_sheet_that_spins_about_its_normal_gains_no_energy` (`tests/robustness.rs`).
+**Code and tests.** `added_mass.rs`; `strip_load` in `aero.rs`; `Simulation::rate` in `sim/mod.rs`. Tests: `a_rectangle_damps_its_roll_as_polhamus_says` and `a_fin_behind_the_centre_of_mass_turns_the_nose_into_the_wind_and_damps_the_yaw` (`tests/derivatives.rs`), `a_tumbling_plate_sinks_as_slowly_as_measured` (`tests/validation.rs`), `a_folded_sheet_that_spins_about_its_normal_gains_no_energy` (`tests/robustness.rs`).
 
 **The classic dart.** The largest entries of $\rho\,\mathbf{M}_a$ at $\rho$ = 1.225 kg/m³:
 
@@ -586,7 +586,7 @@ Only the inertial part of the added mass enters the equations of motion (formula
 
 ### Forces and moments
 
-`Simulation::rate` in `sim.rs` sums the loads of all strips of the active lattices, weighted by (9), into one force $\mathbf{F}$ and one torque $\boldsymbol{\tau}$ about the centre of mass, both in body axes. Gravity in body axes is $\mathbf{g}_b = \mathbf{q}^{-1} (0, -g, 0)\, \mathbf{q}$. Newton's and Euler's equations in the turning body frame, with the added mass on the left:
+`Simulation::rate` in `sim/mod.rs` sums the loads of all strips of the active lattices, weighted by (9), into one force $\mathbf{F}$ and one torque $\boldsymbol{\tau}$ about the centre of mass, both in body axes. Gravity in body axes is $\mathbf{g}_b = \mathbf{q}^{-1} (0, -g, 0)\, \mathbf{q}$. Newton's and Euler's equations in the turning body frame, with the added mass on the left:
 
 $$\left( \begin{pmatrix} m\,\mathbf{1} & \mathbf{0} \\ \mathbf{0} & \mathbf{I} \end{pmatrix} + \rho\,\mathbf{M}_a \right) \begin{pmatrix} \dot{\mathbf{v}}_b \\ \dot{\boldsymbol{\omega}} \end{pmatrix} = \begin{pmatrix} \mathbf{F} + m\,\mathbf{g}_b - \boldsymbol{\omega} \times m\,\mathbf{v}_b \\ \boldsymbol{\tau} - \boldsymbol{\omega} \times \mathbf{I}\,\boldsymbol{\omega} \end{pmatrix} \tag{31}$$
 
@@ -614,7 +614,7 @@ The guard is a safety net, not physics. In the corpus of test flights it acts in
 
 ### The throw
 
-`ThrowParams` (`lib.rs`) describes the release; `ThrowParams::release` (`sim.rs`) turns it into the first state.
+`ThrowParams` (`throw.rs`) describes the release; `ThrowParams::release` turns it into the first state.
 
 ![The parameters of a throw in the world frame](figures/throw.svg)
 
@@ -651,7 +651,7 @@ The size of these errors is the project's choice; no measurement of the release 
 
 ### Landing and wall contact
 
-The hall is a box (`Hall` in `lib.rs`: 120 m long, 30 m wide, 15 m high by default; the thrower stands 2 m from the back wall). `first_contact` in `sim.rs` checks after each step whether a corner of the plane has passed a side of the box:
+The hall is a box (`Hall` in `lib.rs`: 120 m long, 30 m wide, 15 m high by default; the thrower stands 2 m from the back wall). `first_contact` in `sim/hall.rs` checks after each step whether a corner of the plane has passed a side of the box:
 
 1. If the centre of mass is farther from every side than the plane's reach (the distance of its farthest corner), nothing can touch.
 2. Otherwise every corner moves on a straight line from its place before the step to its place after it. A corner that lies inside before the step and outside after it touches the side at the fraction (distance before) / (distance before + distance after) of the step.
@@ -661,7 +661,7 @@ There is no bounce and no slide: the first contact is the end.
 
 **Assumptions and limits.** One rigid body: the paper does not flex during the flight ([section 10](#10-the-stiffness-check-and-folding-up-in-the-air) only checks whether it would). The hall is empty and its air is still. Contact is tested at the corners of the panels, which is exact for flat sides.
 
-**Code and tests.** `sim.rs` (`Simulation::rate`, `rk4_step`, `first_contact`, `ThrowParams::release`, `check_input`, `check_start`), `aero.rs` (`EnergyGuard`). Tests in `tests/validation.rs`: `without_air_the_centre_of_mass_flies_an_exact_parabola`, `a_symmetric_plane_thrown_symmetrically_stays_in_the_vertical_plane`, `without_wind_the_mechanical_energy_never_increases`; in `tests/robustness.rs`: `every_test_plane_flies_with_finite_numbers_and_without_gaining_energy`, `the_dart_flies_much_faster_than_real_time`; in `tests/frame.rs`: `a_dart_whose_frame_is_written_as_turned_flies_like_the_preset`.
+**Code and tests.** `sim/` (`Simulation::rate` in `mod.rs`, `rk4_step` in `integrator.rs`, `first_contact` and `check_start` in `hall.rs`, `check_input` in `input.rs`), `throw.rs` (`ThrowParams::release`), `aero.rs` (`EnergyGuard`). Tests in `tests/validation.rs`: `without_air_the_centre_of_mass_flies_an_exact_parabola`, `a_symmetric_plane_thrown_symmetrically_stays_in_the_vertical_plane`, `without_wind_the_mechanical_energy_never_increases`; in `tests/robustness.rs`: `every_test_plane_flies_with_finite_numbers_and_without_gaining_energy`, `the_dart_flies_much_faster_than_real_time`; in `tests/frame.rs`: `a_dart_whose_frame_is_written_as_turned_flies_like_the_preset`.
 
 **The classic dart.** Three throws from 1.8 m with a pitch offset of 5°:
 
@@ -743,11 +743,11 @@ $$\varphi_{hinge} = \frac{M_{fold}}{k_c\,L_c} \tag{38}$$
 
 The turn of a member is linear in the loads, so `Structure::new` computes the answer of every member to each load number of each surface once per plane, and a check during the flight (`Structure::assess`) only multiplies. All air loads grow with $V^2$, and so does the turn. `report` therefore computes the loads at 10 m/s once and scales: a member with the turn $\varphi_{10}$ at 10 m/s reaches the limit at $V = 10\,\text{m/s} \cdot \sqrt{\varphi_{max}/\varphi_{10}}$. The report states this speed for the loose bound (`holds_below`) and for the glued bound (`folds_above`), and the matching load factors, the air force over the weight.
 
-**During the flight** (`CheckedFlight` in `sim.rs`). The check runs at release and then every 10 steps, which is every 5 ms (`STIFFNESS_CHECK_STEPS`). A member that is in the state `FoldsUp` at every check for 0.04 s (`FOLD_TIME`) ends the flight with `Ending::FoldedUp`, which records the time, the place, the member and the load factor. A shorter stretch only adds a `Strain` event to the report: a peak load that passes faster than the paper can move does not fold the plane.
+**During the flight** (`CheckedFlight` in `sim/checked.rs`). The check runs at release and then every 10 steps, which is every 5 ms (`STIFFNESS_CHECK_STEPS`). A member that is in the state `FoldsUp` at every check for 0.04 s (`FOLD_TIME`) ends the flight with `Ending::FoldedUp`, which records the time, the place, the member and the load factor. A shorter stretch only adds a `Strain` event to the report: a peak load that passes faster than the paper can move does not fold the plane.
 
 **Assumptions and limits.** The check is linear and static: small deflections, no buckling, no flutter, no change of the air load by the deflection. The truth lies between the loose and the glued bound, and the two can be far apart for thick stacks. The crease stiffness is one number for all creases, fresh or worn. The fold limit and the fold time are the project's choices. No published study of the structure of paper planes was found to compare with ([note 07](../research/07-paper-structure.md#paper-airplanes-specifically)).
 
-**Code and tests.** `structure/mod.rs` (`StiffnessParams`, `report`), `structure/parts.rs`, `structure/section.rs`, `structure/response.rs`, `CheckedFlight` in `sim.rs`. Tests in `tests/structure.rs`: `gravity_alone_bends_nothing`, `a_flat_sheet_keeps_its_shape_under_a_linear_pressure`, `cutting_panels_into_smaller_ones_changes_nothing`, `every_preset_holds_in_its_own_glide_with_a_margin`; in `tests/fold_up.rs`: `a_plane_that_holds_flies_exactly_as_a_stiff_one`, `a_load_that_passes_sooner_than_the_fold_time_strains_the_plane_and_does_not_end_the_flight`, `a_plane_that_folds_up_for_the_fold_time_ends_its_flight_there`.
+**Code and tests.** `structure/mod.rs` (`StiffnessParams`, `report`), `structure/parts.rs`, `structure/section.rs`, `structure/response.rs`, `CheckedFlight` in `sim/checked.rs`. Tests in `tests/structure.rs`: `gravity_alone_bends_nothing`, `a_flat_sheet_keeps_its_shape_under_a_linear_pressure`, `cutting_panels_into_smaller_ones_changes_nothing`, `every_preset_holds_in_its_own_glide_with_a_margin`; in `tests/fold_up.rs`: `a_plane_that_holds_flies_exactly_as_a_stiff_one`, `a_load_that_passes_sooner_than_the_fold_time_strains_the_plane_and_does_not_end_the_flight`, `a_plane_that_folds_up_for_the_fold_time_ends_its_flight_there`.
 
 **The classic dart.** In its glide the wing parts sag by 2.1 mm at the tip and turn by 2.4° with loose layers and by 1.5° with glued ones; 1.4° of either is the turn of the crease. The wings are the member that limits the plane: they hold below 24.3 m/s (12 times the weight) and fold up above 31.3 m/s (20 times the weight). In flights the first `Strain` event appears at a throw of 29.5 m/s, and the dart never folds up below 40 m/s ([D21](README.md#d21-folded-up-in-the-air), table).
 
@@ -1038,7 +1038,7 @@ Every number that the model does not derive from the geometry, in one place. "Ch
 | `JOINT_GAP` | 1/24 | – | reach of a joint as a share of $\sqrt{\text{area}}$ | choice |
 | `PLATE_COEFFICIENT_BASE`, `_SLOPE`, `_MAX` | 1.11, 0.02, 2.0 | – | $C_{90}$, formula (17) | ESDU 70015 through Ortiz et al., [note 06](../research/06-aerodynamic-data.md#drag-of-a-plate-across-the-flow-c_d90-corrected) |
 
-**The lattice** (`lattice.rs`)
+**The lattice** (`lattice/`)
 
 | Name in code | Value | Unit | Meaning | Source |
 |---|---|---|---|---|
@@ -1077,7 +1077,7 @@ Every number that the model does not derive from the geometry, in one place. "Ch
 | `STRIPS` | 24 | strips per surface and direction | numerical |
 | `BLEND_EXPONENT` | 1.27 | formula (29) | fitted to 0.58 and 0.76 for plates of 1:1 and 2:1, values quoted from memory: **unverified** |
 
-**Time stepping and the throw** (`lib.rs`, `sim.rs`)
+**Time stepping and the throw** (`lib.rs`, `throw.rs`, `sim/`)
 
 | Name in code | Value | Unit | Meaning | Source |
 |---|---|---|---|---|
@@ -1087,7 +1087,7 @@ Every number that the model does not derive from the geometry, in one place. "Ch
 | `ThrowParams::default` | 5 m/s, pitch offset 5°, height 1.8 m | | default throw | [note 08](../research/08-planes-and-throws.md#throw-parameter-ranges-and-defaults) |
 | `Hall::default` | 120 × 30 × 15, throw line 2 | m | the hall | choice |
 
-**Stiffness** (`StiffnessParams::default`, `structure/`, `sim.rs`)
+**Stiffness** (`StiffnessParams::default`, `structure/`, `sim/checked.rs`)
 
 | Symbol | Name in code | Value | Unit | Source |
 |---|---|---|---|---|
@@ -1175,7 +1175,7 @@ All are choices. The speeds lean on [note 08](../research/08-planes-and-throws.m
 | the same, delta wing $\mathit{AR}$ 2 | 1.25 at 32° | 0.83 at 21° | a third low |
 | Best $L/D$ of plain plates, $\mathit{AR}$ 0.5, 1, 1.5, 2 | measured 2.8 to 3.6, 4.2 to 4.4, 5.4, 6.2 | 3.9, 4.7, 5.4, 5.9 | at or above the measurement |
 
-Sources of the measured values: [note 06](../research/06-aerodynamic-data.md#thin-flat-plates-and-low-aspect-ratio-wings-at-re-1e4-to-2e5); the rows are from [D13](README.md#d13-validation-before-tuning) and [D29](README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide). The lattice tests are unit tests in `lattice.rs` and `plain_wings` in `tests/derivatives.rs`.
+Sources of the measured values: [note 06](../research/06-aerodynamic-data.md#thin-flat-plates-and-low-aspect-ratio-wings-at-re-1e4-to-2e5); the rows are from [D13](README.md#d13-validation-before-tuning) and [D29](README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide). The lattice tests are unit tests in `lattice/mod.rs` and `plain_wings` in `tests/derivatives.rs`.
 
 ### Sideways derivatives
 

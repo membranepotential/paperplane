@@ -11,8 +11,9 @@ use std::path::Path;
 use paper_fold::{Panel, Paper, PlaneGeometry, fold, parse_program, shape};
 use paper_geom::{Angle, DMat2, DVec2, DVec3};
 
+use super::model::{MASS_MATCH, MeshModel, matches_model};
 use super::*;
-use crate::structure::{FlightCondition, MachineDirection};
+use crate::structure::{FlightCondition, MachineDirection, StiffnessParams, Structure};
 use crate::surface::stack_gap;
 use crate::{AeroParams, Environment, FlightModel, Simulation, ThrowParams};
 
@@ -23,6 +24,13 @@ pub(crate) fn preset(name: &str) -> PlaneGeometry {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../paper-fold/presets").join(format!("{name}.ron"));
     let program = parse_program(&std::fs::read_to_string(&path).expect("a preset")).expect("a program");
     shape(&fold(&program).expect("it folds"), &program.shape).expect("it shapes")
+}
+
+/// The flexible model of `plane` with the stiffness `params`.
+pub(crate) fn flex_of(plane: &PlaneGeometry, params: StiffnessParams, layers: Layers) -> FlexModel {
+    let model = FlightModel::new(plane).unwrap();
+    let structure = Structure::new(plane, &model, params).unwrap();
+    FlexModel::new(plane, structure, layers).unwrap()
 }
 
 pub(super) const PRESETS: [&str; 8] =
@@ -419,7 +427,7 @@ fn the_mesh_weighs_what_the_flight_model_weighs() {
     for name in PRESETS {
         let (plane, model, _, mesh) = preset_mesh(name, Layers::Loose);
         let exact = mesh.mesh.exact_moments(&mesh.frames, plane.paper().grammage.kg_per_m2());
-        let reach = super::reach(&mesh.frames);
+        let reach = super::model::reach(&mesh.frames);
         assert!(matches_model(&exact, model.mass(), model.inertia(), reach), "{name}");
         let lumped = mesh.mesh.lumped_moments();
         let inertia_error = size(lumped.inertia() - model.inertia()) / size(model.inertia());
@@ -666,13 +674,11 @@ fn the_wings_of_the_dart_held_at_their_fold_lines() {
 #[test]
 fn a_bent_dart_keeps_its_panels_and_its_part_turns_are_linear() {
     let plane = preset("classic_dart");
-    let model = FlightModel::new(&plane).unwrap();
-    let structure = Structure::new(&plane, &model, StiffnessParams::default()).unwrap();
-    let flex = FlexModel::new(&plane, structure, Layers::Loose).unwrap();
+    let flex = flex_of(&plane, StiffnessParams::default(), Layers::Loose);
     let n = flex.coordinates();
     // A few millimetres in every mode.
-    let one = Shape::new((0..n).map(|k| 0.002 * (k as f64 + 1.0)).collect(), vec![0.0; n]);
-    let two = Shape::new(one.sizes().iter().map(|q| 2.0 * q).collect(), vec![0.0; n]);
+    let one = Shape::new(Coordinates::from_fn(n, |k| 0.002 * (k as f64 + 1.0)), Coordinates::zeros(n));
+    let two = Shape::new(Coordinates::from_fn(n, |k| 2.0 * one.sizes()[k]), Coordinates::zeros(n));
     // `bent` panics if a moved panel breaks an invariant of `Panel`.
     let bent = flex.bent(&one);
     let moved = bent
