@@ -85,3 +85,56 @@ impl Core {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::core::Core;
+    use crate::headless::Headless;
+    use crate::journal::SessionLog;
+    use crate::journal::text;
+    use crate::state::App;
+
+    fn window(log: SessionLog, tell: bool) -> Headless {
+        let mut core = Core::new(App::start());
+        core.set_session_log(log, tell);
+        Headless::with_core(core, 1280.0, 800.0)
+    }
+
+    #[test]
+    fn the_first_session_log_is_told_once_and_the_menu_and_about_say_where_it_is() {
+        let log = SessionLog::Folder { folder: "/home/me/.local/state/paperplane/sessions/2026-12-10T15-03-22".into() };
+        let mut app = window(log.clone(), true);
+        assert!(app.shows_text(text::first_notice(&log)), "the first session says so");
+        app.click("session-log-notice-action").expect("the notice offers more");
+        assert!(app.shows_text(&text::where_kept(&log)), "the panel says where");
+        assert!(app.texts().iter().any(|shown| shown.text.contains("--journal off")), "and how to switch it off");
+        assert!(app.control("session-log-hand-over").is_some(), "and offers the folder");
+        app.click("session-log-close").expect("the panel closes");
+        app.advance(0.2);
+        assert!(!app.shows_text(text::first_notice(&log)), "told once");
+
+        let mut app = window(log.clone(), false);
+        assert!(!app.shows_text(text::first_notice(&log)), "a later session is not told");
+        app.click("app-menu").expect("the menu opens");
+        app.click("menu-session-log").expect("the menu has the entry");
+        assert!(app.shows_text(&text::where_kept(&log)));
+
+        let mut app = window(log.clone(), false);
+        app.click("app-menu").expect("the menu opens");
+        app.click("menu-about").expect("the menu has About");
+        let line = text::about_line(&log).expect("a line about the log");
+        assert!(app.shows_text(&line), "the About panel says where");
+    }
+
+    #[test]
+    fn the_notice_fades_and_without_a_log_nothing_is_said() {
+        let mut app = window(SessionLog::Browser, true);
+        assert!(app.shows_text(text::first_notice(&SessionLog::Browser)));
+        app.advance(25.0);
+        assert!(!app.shows_text(text::first_notice(&SessionLog::Browser)), "the notice goes by itself");
+
+        let mut app = window(SessionLog::Off, true);
+        app.click("app-menu").expect("the menu opens");
+        assert!(app.control("menu-session-log").is_none(), "no entry without a log");
+    }
+}
