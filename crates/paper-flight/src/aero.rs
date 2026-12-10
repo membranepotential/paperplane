@@ -8,7 +8,7 @@ use std::f64::consts::{FRAC_PI_2, PI};
 use paper_geom::DVec3;
 
 use crate::AeroParams;
-use crate::lattice::{DIRECTIONS, Lattice, Products, Strip, motion, products};
+use crate::lattice::{DIRECTIONS, Lattice, PaperMotion, Products, Strip, motion, products};
 
 /// Air slower than this, in m/s, has no usable direction.
 const NO_FLOW: f64 = 1e-9;
@@ -103,9 +103,9 @@ pub(crate) fn lattice_weights(air: DVec3) -> [f64; 6] {
 /// The air load on one strip in two parts: what the lattice puts on it, and
 /// everything else (separated flow, turning, friction).
 #[derive(Debug, Clone, Copy)]
-struct StripParts {
-    attached: StripLoad,
-    rest: StripLoad,
+pub(crate) struct StripParts {
+    pub attached: StripLoad,
+    pub rest: StripLoad,
     /// The part of the attached force that the vortices along the side edges
     /// add. The other part comes from the lattice.
     edge_vortices: DVec3,
@@ -114,27 +114,105 @@ struct StripParts {
     /// The part of the other loads that comes from turning in separated
     /// flow.
     turning: DVec3,
+    /// The share of attached flow on the strip, times the weight of the
+    /// strip where the parts are weighted: what scales the load of the
+    /// lattice on the strip into its attached load.
+    pub attached_share: f64,
+}
+
+/// How a strip of a bent plane lies and moves (D48). The strip keeps its
+/// place; its directions turn with the paper under it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Pose {
+    /// The normal and the upstream direction of the strip, turned. Unit
+    /// vectors, body frame.
+    pub normal: DVec3,
+    pub upstream: DVec3,
+    /// The velocity of the paper at the centre of the strip by the bending,
+    /// m/s, body frame.
+    pub moving: DVec3,
+    /// What the bending changes in the force of the lattice on the strip, N,
+    /// and in its torque about the centre of mass, N·m, body frame. Zero
+    /// for a strip without vortices.
+    pub change: (DVec3, DVec3),
 }
 
 /// The parts of the load on every strip of every lattice that takes part,
 /// already weighted: by the weight of the lattice and by the share of the
-/// strip in it.
-fn strip_parts<'a>(lattices: &'a [Lattice; 6], flow: &'a Flow) -> impl Iterator<Item = StripParts> + 'a {
+/// strip in it. `pose` gives how the strip with the given index in the
+/// lattice with the given index lies in a bent plane; `None` for the stiff
+/// plane.
+pub(crate) fn strip_parts<'a>(
+    lattices: &'a [Lattice; 6],
+    flow: &'a Flow,
+    pose: impl Fn(usize, usize) -> Option<Pose> + Copy + 'a,
+) -> impl Iterator<Item = StripParts> + 'a {
     let products = products(&motion(flow.air, flow.omega));
     let weights = if flow.density > 0.0 { lattice_weights(flow.air) } else { [0.0; 6] };
-    lattices.iter().zip(weights).filter(|(_, weight)| *weight > 0.0).flat_map(move |(lattice, weight)| {
-        lattice.strips.iter().map(move |strip| {
-            let parts = strip_load(strip, flow, &products);
-            let weight = weight * strip.share;
-            StripParts {
-                attached: parts.attached.scaled(weight),
-                rest: parts.rest.scaled(weight),
-                edge_vortices: parts.edge_vortices * weight,
-                friction: parts.friction * weight,
-                turning: parts.turning * weight,
-            }
+    lattices.iter().zip(weights).enumerate().filter(|(_, (_, weight))| *weight > 0.0).flat_map(
+        move |(index, (lattice, weight))| {
+            lattice.strips.iter().enumerate().map(move |(number, strip)| {
+                let parts = strip_load(strip, pose(index, number).as_ref(), flow, &products);
+                let weight = weight * strip.share;
+                StripParts {
+                    attached: parts.attached.scaled(weight),
+                    rest: parts.rest.scaled(weight),
+                    edge_vortices: parts.edge_vortices * weight,
+                    friction: parts.friction * weight,
+                    turning: parts.turning * weight,
+                    attached_share: parts.attached_share * weight,
+                }
+            })
+        },
+    )
+}
+
+/// The pose of every strip of the stiff plane: none.
+fn stiff(_: usize, _: usize) -> Option<Pose> {
+    None
+}
+
+impl Pose {
+    /// The pose of `strip` on paper that moved as `paper` says, with the
+    /// change `change` of the load of its lattice from [`lattice_changes`].
+    #[cfg_attr(not(test), expect(dead_code, reason = "the flexible flight (W3) uses it"))]
+    pub(crate) fn new(strip: &Strip, paper: &PaperMotion, change: (DVec3, DVec3)) -> Pose {
+        Pose {
+            normal: paper.rotation * strip.normal,
+            upstream: paper.rotation * strip.upstream,
+            moving: paper.velocity_at(strip.centre),
+            change,
+        }
+    }
+}
+
+/// What bending changes in the force of `lattice` on each of its strips, N,
+/// and in its torque about the centre of mass, N·m, body frame (D48): the
+/// loads of its vortices on the bent paper, `bent`, against the stored load
+/// of the stiff strip. `bent` holds, for each piece of the band, the loads of
+/// [`PieceVortices::bent_loads`](crate::lattice::PieceVortices::bent_loads)
+/// at the motion of `flow`.
+#[cfg_attr(not(test), expect(dead_code, reason = "the flexible flight (W3) uses it"))]
+pub(crate) fn lattice_changes(lattice: &Lattice, flow: &Flow, bent: &[Vec<(DVec3, DVec3)>]) -> Vec<(DVec3, DVec3)> {
+    let mut sums = vec![(DVec3::ZERO, DVec3::ZERO); lattice.strips.len()];
+    for (piece, loads) in lattice.vortices.iter().zip(bent) {
+        for (vortex, (force, torque)) in piece.vortices.iter().zip(loads) {
+            let sum = &mut sums[vortex.strip];
+            *sum = (sum.0 + *force, sum.1 + *torque);
+        }
+    }
+    let products = products(&motion(flow.air, flow.omega));
+    lattice
+        .strips
+        .iter()
+        .zip(sums)
+        .map(|(strip, (force, torque))| {
+            strip.attached.as_ref().map_or((DVec3::ZERO, DVec3::ZERO), |load| {
+                let (stiff_force, stiff_torque) = load.at(&products);
+                ((force - stiff_force) * flow.density, (torque - stiff_torque) * flow.density)
+            })
         })
-    })
+        .collect()
 }
 
 /// The factors that keep the air from adding energy to the motion: one for
@@ -164,15 +242,15 @@ fn strip_parts<'a>(lattices: &'a [Lattice; 6], flow: &'a Flow) -> impl Iterator<
 /// where both powers vanish the loads vanish as well. No load is switched by
 /// its sign. See the doc, "The blend".
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct EnergyGuard {
-    attached: f64,
-    rest: f64,
+pub(crate) struct EnergyGuard {
+    pub attached: f64,
+    pub rest: f64,
 }
 
 impl EnergyGuard {
     /// `attached` and `rest` are the powers that the two groups of loads put
     /// into the motion, in watts; negative while they take energy out.
-    fn new(attached: f64, rest: f64) -> EnergyGuard {
+    pub(crate) fn new(attached: f64, rest: f64) -> EnergyGuard {
         // The factor for a group that puts in `gain` while the other group
         // takes out `-other`.
         let kept = |gain: f64, other: f64| {
@@ -195,7 +273,7 @@ const GUARD_MARGIN: f64 = 0.02;
 type GroupSums = [(DVec3, DVec3); 2];
 
 fn group_sums(lattices: &[Lattice; 6], flow: &Flow) -> GroupSums {
-    strip_parts(lattices, flow).fold([(DVec3::ZERO, DVec3::ZERO); 2], |[attached, rest], parts| {
+    strip_parts(lattices, flow, stiff).fold([(DVec3::ZERO, DVec3::ZERO); 2], |[attached, rest], parts| {
         [
             (attached.0 + parts.attached.force, attached.1 + parts.attached.torque),
             (rest.0 + parts.rest.force, rest.1 + parts.rest.torque),
@@ -205,7 +283,7 @@ fn group_sums(lattices: &[Lattice; 6], flow: &Flow) -> GroupSums {
 
 /// The power that a load puts into the motion of the plane through the air,
 /// in watts.
-fn power((force, torque): (DVec3, DVec3), flow: &Flow) -> f64 {
+pub(crate) fn power((force, torque): (DVec3, DVec3), flow: &Flow) -> f64 {
     torque.dot(flow.omega) - force.dot(flow.air)
 }
 
@@ -238,7 +316,7 @@ pub(crate) fn force_parts(lattices: &[Lattice; 6], flow: &Flow, chosen: impl Fn(
     let mut sum = ForceParts::default();
     for (lattice, weight) in lattices.iter().zip(weights).filter(|(_, weight)| *weight > 0.0) {
         for strip in lattice.strips.iter().filter(|strip| chosen(strip.normal)) {
-            let parts = strip_load(strip, flow, &products);
+            let parts = strip_load(strip, None, flow, &products);
             let weight = weight * strip.share;
             let (attached, rest) = (weight * guard.attached, weight * guard.rest);
             sum.lattice += (parts.attached.force - parts.edge_vortices) * attached;
@@ -272,7 +350,7 @@ pub(crate) fn air_load_and_kept(lattices: &[Lattice; 6], flow: &Flow) -> ((DVec3
 /// part. The sum of the loads is [`air_load`].
 pub(crate) fn air_loads(lattices: &[Lattice; 6], flow: &Flow, mut each: impl FnMut(StripLoad)) {
     let guard = energy_guard(group_sums(lattices, flow), flow);
-    for StripParts { attached, rest, .. } in strip_parts(lattices, flow) {
+    for StripParts { attached, rest, .. } in strip_parts(lattices, flow, stiff) {
         each(rest.scaled(guard.rest).plus(attached.scaled(guard.attached)));
     }
 }
@@ -282,7 +360,7 @@ impl StripLoad {
         StripLoad { surface, force: DVec3::ZERO, torque: DVec3::ZERO, normal_force: 0.0, lever: DVec3::ZERO }
     }
 
-    fn scaled(self, weight: f64) -> StripLoad {
+    pub(crate) fn scaled(self, weight: f64) -> StripLoad {
         StripLoad {
             force: self.force * weight,
             torque: self.torque * weight,
@@ -292,7 +370,7 @@ impl StripLoad {
         }
     }
 
-    fn plus(self, other: StripLoad) -> StripLoad {
+    pub(crate) fn plus(self, other: StripLoad) -> StripLoad {
         StripLoad {
             force: self.force + other.force,
             torque: self.torque + other.torque,
@@ -303,10 +381,16 @@ impl StripLoad {
     }
 }
 
-fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
+/// The load on one strip, lying as built or, with a `pose`, as in a bent
+/// plane (D48).
+fn strip_load(strip: &Strip, pose: Option<&Pose>, flow: &Flow, products: &Products) -> StripParts {
+    let (normal, upstream) = pose.map_or((strip.normal, strip.upstream), |pose| (pose.normal, pose.upstream));
     let u = flow.air - flow.omega.cross(strip.centre);
-    let through = u.dot(strip.normal);
-    let tangential = u - strip.normal * through;
+    // The stiff plane adds nothing here, not even a zero: its loads stay
+    // what they were before the bent plane, bit for bit.
+    let u = pose.map_or(u, |pose| u - pose.moving);
+    let through = u.dot(normal);
+    let tangential = u - normal * through;
     let in_plane = tangential.length();
     let speed = (through * through + in_plane * in_plane).sqrt();
     let flowing = speed >= NO_FLOW;
@@ -318,9 +402,10 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
     // part of it lies along the normal of the paper there.
     let (lattice_force, lattice_torque) = strip.attached.as_ref().map_or((DVec3::ZERO, DVec3::ZERO), |load| {
         let (force, torque) = load.at(products);
-        (force * flow.density, torque * flow.density)
+        let stiff = (force * flow.density, torque * flow.density);
+        pose.map_or(stiff, |pose| (stiff.0 + pose.change.0, stiff.1 + pose.change.1))
     });
-    let attached = lattice_force.dot(strip.normal);
+    let attached = lattice_force.dot(normal);
     // The lattice holds for a strip only while three angles are small (see
     // the doc, D11): the angle of attack at mid-chord, the angle at which the
     // air meets the edge that turns against it, and the angle at which a
@@ -329,7 +414,7 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
     // turns fast, the third one where other surfaces close by load the
     // strip. In a steady glide the first one decides. The second is never
     // smaller than the first, so the larger sine of the last two decides.
-    let span_axis = strip.normal.cross(strip.upstream);
+    let span_axis = normal.cross(upstream);
     let turning = flow.omega.dot(span_axis);
     let attached_fraction = if strip.attached.is_none() || !flowing {
         0.0
@@ -358,14 +443,14 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
         // The vortices along the side edges of a narrow surface add a
         // normal force, `C_N = K_v sin² α` (Polhamus; Torres and Mueller), spread evenly
         // over the area.
-        let vortex = strip.normal * (0.5 * flow.density * strip.span.vortex_lift * area * through * through.abs());
+        let vortex = normal * (0.5 * flow.density * strip.span.vortex_lift * area * through * through.abs());
         let force = (lattice_force + vortex) * attached_fraction;
-        let torque = (lattice_torque - (strip.upstream * back).cross(lattice_force) + strip.centre.cross(vortex))
-            * attached_fraction;
+        let torque =
+            (lattice_torque - (upstream * back).cross(lattice_force) + strip.centre.cross(vortex)) * attached_fraction;
         // The first moment of a force along the normal that acts in the
         // plane of the strip and has this torque.
-        let normal_force = force.dot(strip.normal);
-        let lever = strip.normal.cross(torque) + strip.normal * (strip.normal.dot(strip.centre) * normal_force);
+        let normal_force = force.dot(normal);
+        let lever = normal.cross(torque) + normal * (normal.dot(strip.centre) * normal_force);
         attached_load = StripLoad { surface: strip.surface, force, torque, normal_force, lever };
         edge_vortices = vortex * attached_fraction;
     }
@@ -382,9 +467,9 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
         // The force acts ahead of mid-chord, on the side the air comes from.
         let upright = 1.0 - alpha / FRAC_PI_2;
         let ahead = upright * SEPARATED_CENTRE * strip.chord;
-        let against = if in_plane > NO_FLOW { -u.dot(strip.upstream) / in_plane } else { 0.0 };
+        let against = if in_plane > NO_FLOW { -u.dot(upstream) / in_plane } else { 0.0 };
         normal_force += share * separated;
-        lever += (strip.centre + strip.upstream * (against * ahead)) * (share * separated);
+        lever += (strip.centre + upstream * (against * ahead)) * (share * separated);
         // A plate that turns about its span axis carries the circulation
         // `½ C_R c² ω`, which gives a force at mid-chord, across the air
         // stream there; this force does no work. `C_R` was fitted to plates
@@ -411,14 +496,15 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
         attached: attached_load,
         rest: StripLoad {
             surface: strip.surface,
-            force: strip.normal * normal_force + friction + turning_force,
-            torque: lever.cross(strip.normal) + strip.centre.cross(friction + turning_force) + turning_couple,
+            force: normal * normal_force + friction + turning_force,
+            torque: lever.cross(normal) + strip.centre.cross(friction + turning_force) + turning_couple,
             normal_force,
             lever,
         },
         edge_vortices,
         friction,
         turning: turning_force,
+        attached_share: attached_fraction,
     }
 }
 
@@ -435,7 +521,9 @@ fn attached_fraction(alpha: f64, stalls_later: f64, params: &AeroParams) -> f64 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::FlightModel;
     use crate::lattice::tests::{air, lattice, rectangle, turned};
+    use paper_geom::DMat3;
 
     fn loads(lattices: &[Lattice; 6], air: DVec3, omega: DVec3, params: &AeroParams) -> (DVec3, DVec3) {
         let flow = Flow { air, omega, density: 1.225, viscosity: 1.46e-5, params };
@@ -593,6 +681,127 @@ mod tests {
             .map(|&share| power(air_load(&lattices, &flow(share)), &flow(share)))
             .fold(f64::NEG_INFINITY, f64::max);
         assert!(most <= 0.0, "{most}");
+    }
+
+    /// The air load on the plane of `model` whose paper under each strip
+    /// and each vortex has turned by `turn` of its place and its normal and
+    /// stands still, through the path of a bent plane (D48). Not guarded:
+    /// the states of these tests are glides.
+    fn turned_air_load(model: &FlightModel, flow: &Flow, turn: impl Fn(DVec3, DVec3) -> DMat3) -> (DVec3, DVec3) {
+        let still = |rotation: DMat3| PaperMotion { rotation, velocity: DVec3::ZERO, spin: DVec3::ZERO };
+        let poses: Vec<Vec<Pose>> = model
+            .lattices()
+            .iter()
+            .map(|lattice| {
+                let bent: Vec<Vec<(DVec3, DVec3)>> = lattice
+                    .vortices
+                    .iter()
+                    .map(|piece| {
+                        let paper: Vec<PaperMotion> =
+                            piece.vortices.iter().map(|v| still(turn(v.control, v.normal))).collect();
+                        piece.bent_loads(flow.air, flow.omega, &paper)
+                    })
+                    .collect();
+                let changes = lattice_changes(lattice, flow, &bent);
+                let strips = lattice.strips.iter().zip(changes);
+                strips
+                    .map(|(strip, change)| Pose::new(strip, &still(turn(strip.centre, strip.normal)), change))
+                    .collect()
+            })
+            .collect();
+        let poses = &poses;
+        strip_parts(model.lattices(), flow, move |lattice, strip| Some(poses[lattice][strip])).fold(
+            (DVec3::ZERO, DVec3::ZERO),
+            |(force, torque), parts| {
+                (force + parts.attached.force + parts.rest.force, torque + parts.attached.torque + parts.rest.torque)
+            },
+        )
+    }
+
+    /// The classic dart with both wings raised by `degrees` against the
+    /// keel, by its shaping.
+    fn dart_raised(degrees: f64) -> FlightModel {
+        let mut program = paper_fold::Preset::ClassicDart.program();
+        for hinge in &mut program.shape.hinges {
+            hinge.angle = paper_geom::Angle::from_degrees(hinge.angle.degrees() - degrees);
+        }
+        let plane = paper_fold::shape(&paper_fold::fold(&program).unwrap(), &program.shape).unwrap();
+        FlightModel::new(&plane).unwrap()
+    }
+
+    /// Air of `speed` at the angle of attack `alpha` and from the right at
+    /// `beta`, radians, and the flow of the standard atmosphere.
+    fn glide_flow(params: &AeroParams, speed: f64, alpha: f64, beta: f64) -> Flow<'_> {
+        let (a, b) = (alpha.to_degrees(), beta.to_degrees());
+        Flow { air: air(a, b) * speed, omega: DVec3::ZERO, density: 1.225, viscosity: 1.4607e-5, params }
+    }
+
+    /// The force across the air and in the plane of symmetry: the lift.
+    fn lift(force: DVec3, alpha: f64) -> f64 {
+        force.dot(DVec3::new(alpha.sin(), alpha.cos(), 0.0))
+    }
+
+    #[test]
+    fn paper_turned_by_nothing_carries_the_stored_loads_of_the_lattice() {
+        let model = dart_raised(0.0);
+        let params = AeroParams::default();
+        let flow = Flow { omega: DVec3::new(0.3, -0.8, 1.1), ..glide_flow(&params, 7.0, 0.09, 0.05) };
+        let stiff = air_load(model.lattices(), &flow);
+        let turned = turned_air_load(&model, &flow, |_, _| DMat3::IDENTITY);
+        let scale = stiff.0.length();
+        println!("stiff {stiff:?}\nturned by nothing {turned:?}");
+        assert!(turned.0.distance(stiff.0) < 1e-12 * scale && turned.1.distance(stiff.1) < 1e-12 * scale);
+    }
+
+    /// D48, "Checks": the fixed lattice with the normals of both wings
+    /// turned up by 10° lifts within 2 % of the dart reshaped with its
+    /// wings 10° higher, at the stiff glide.
+    #[test]
+    fn turned_normals_lift_as_the_reshaped_wings_do() {
+        let params = AeroParams::default();
+        let level = dart_raised(0.0);
+        let trim = level.handling(&crate::Environment::default(), &params).balance.trim.expect("the dart balances");
+        let alpha = trim.angle_of_attack.radians();
+        let speed = trim.glide.expect("the dart glides").speed;
+        let flow = |beta: f64| glide_flow(&params, speed, alpha, beta);
+        // Each wing turns about the body's `x` axis, its tip up; the keel
+        // stays. Paper whose normal is within 45° of `y` is wing.
+        let raised = |degrees: f64| {
+            move |at: DVec3, normal: DVec3| {
+                if normal.y.abs() < std::f64::consts::FRAC_1_SQRT_2 || at.z == 0.0 {
+                    DMat3::IDENTITY
+                } else {
+                    DMat3::from_rotation_x(-degrees.to_radians() * at.z.signum())
+                }
+            }
+        };
+        // The roll torque per radian of sideslip, N·m.
+        let roll = |load: &dyn Fn(f64) -> (DVec3, DVec3)| {
+            let beta = 3f64.to_radians();
+            (load(beta).1.x - load(-beta).1.x) / (2.0 * beta)
+        };
+        let base = lift(air_load(level.lattices(), &flow(0.0)).0, alpha);
+        println!("glide of the stiff dart: {:.2}° at {speed:.2} m/s", alpha.to_degrees());
+        println!("turn | lift reshaped | lift turned | roll per sideslip reshaped | turned (mN·m/rad)");
+        let mut at_ten = (0.0, 0.0);
+        for degrees in [2.0, 5.0, 10.0, 14.0, 20.0, 30.0] {
+            let reshaped = dart_raised(degrees);
+            let reshaped_load = |beta: f64| air_load(reshaped.lattices(), &flow(beta));
+            let turned_load = |beta: f64| turned_air_load(&level, &flow(beta), raised(degrees));
+            let (by_shape, by_turn) =
+                (lift(reshaped_load(0.0).0, alpha) / base, lift(turned_load(0.0).0, alpha) / base);
+            println!(
+                "{degrees:>4}° | {by_shape:.3} | {by_turn:.3} | {:.2} | {:.2}",
+                roll(&reshaped_load) * 1e3,
+                roll(&turned_load) * 1e3
+            );
+            if degrees == 10.0 {
+                at_ten = (by_shape, by_turn);
+            }
+        }
+        let (by_shape, by_turn) = at_ten;
+        assert!(by_shape < 0.97, "raised wings lift less: {by_shape}");
+        assert!((by_turn / by_shape - 1.0).abs() < 0.02, "{by_turn} against {by_shape}");
     }
 
     #[test]
