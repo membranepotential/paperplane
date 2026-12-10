@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, TouchDeviceId, TouchId, TouchPhase};
 use paper_flight::{Ending, Environment, Handling, Landing, Obstacle, PHYSICS_DT, RigidState};
-use paper_geom::{DQuat, DVec3};
+use paper_geom::{Angle, DQuat, DVec3};
 
 use super::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, STEPS_PER_FRAME, interval};
 use super::settings::{Aim, Paper, ReleaseAngles, Strength, ThrowMode, ThrowSettings};
@@ -359,14 +359,17 @@ fn the_flights_of_the_gallery_planes_are_printed() {
 }
 
 /// Prints, for every plane of the gallery, how long its bending model takes
-/// to work out, and its throws at 5, 10, 15 and 20 m/s with stiff and with
-/// bending paper as the screen flies them (D73): what the card says, how far
-/// a part bent, and what a second of the flight costs. Not a check: run it
-/// with `--ignored --nocapture` in a release build to measure.
+/// to work out; the mark "can fold up" of both papers for a casual throw,
+/// with what its search costs, and at other angles upward; and its throws at
+/// 5, 10, 15 and 20 m/s with stiff and with bending paper as the screen
+/// flies them (D73, D68): what the card says, how far a part bent, and what
+/// a second of the flight costs. Not a check: run it with `--ignored
+/// --nocapture` in a release build to measure.
 #[test]
 #[ignore = "prints a table for a person to read"]
 fn the_bending_of_the_gallery_planes_is_printed() {
     let environment = Environment::default();
+    let rounded = |speed: Option<f64>| speed.map_or_else(|| "none".to_owned(), |speed| format!("{speed:.1}"));
     for origin in Origin::all() {
         let plane = Plane::new(origin);
         let Ok(ready) = plane.flight_ready() else { continue };
@@ -375,15 +378,32 @@ fn the_bending_of_the_gallery_planes_is_printed() {
         let start = std::time::Instant::now();
         let paper = airframe.ready_for(Paper::Bending);
         let prepared = start.elapsed().as_secs_f64() * 1e3;
-        let angles = ReleaseAngles::default();
-        while airframe.search_folds(angles, &environment) {}
-        let folds = |paper: Paper| airframe.folds_above(angles, &environment, paper);
+        let mut marks = Vec::new();
+        for paper in [Paper::Stiff, Paper::Bending] {
+            let angles = ReleaseAngles::default();
+            let start = std::time::Instant::now();
+            let frames =
+                std::iter::from_fn(|| airframe.search_folds(angles, paper, &environment).then_some(())).count();
+            let cost = start.elapsed().as_secs_f64() * 1e3;
+            let mark = rounded(airframe.folds_above(angles, paper));
+            marks.push(format!("{paper:?} {mark} m/s ({} frames, {cost:.0} ms)", frames + 1));
+        }
         println!(
-            "{:<16} bending model {prepared:.0} ms, flies {paper:?}; can fold up above {:?} m/s stiff, {:?} m/s bending",
+            "{:<16} bending model {prepared:.0} ms, flies {paper:?}; can fold up: {}",
             origin.id(),
-            folds(Paper::Stiff).map(|speed| (speed * 10.0).round() / 10.0),
-            folds(Paper::Bending).map(|speed| (speed * 10.0).round() / 10.0),
+            marks.join(", ")
         );
+        for elevation in [0.0, 20.0, 30.0, 45.0] {
+            let angles = ReleaseAngles { elevation: Angle::from_degrees(elevation), ..ReleaseAngles::default() };
+            let marks: Vec<String> = [Paper::Stiff, Paper::Bending]
+                .into_iter()
+                .map(|paper| {
+                    while airframe.search_folds(angles, paper, &environment) {}
+                    format!("{paper:?} {}", rounded(airframe.folds_above(angles, paper)))
+                })
+                .collect();
+            println!("{:<16} {elevation:>2.0}° up: can fold up {}", "", marks.join(", "));
+        }
         for speed in [5.0, 10.0, 15.0, 20.0] {
             for paper in [Paper::Stiff, Paper::Bending] {
                 let thrown = ThrowSettings { speed, angles: ReleaseAngles::default() };

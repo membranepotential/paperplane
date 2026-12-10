@@ -315,6 +315,14 @@ pub fn what_happened(class: &FlightClass, behind: Option<Obstacle>) -> String {
     }
 }
 
+/// What the mark "can fold up" of aim and hold assumes: a throw `elevation`
+/// up, while the player's own angle follows the pointer. A plane's bend at
+/// a given speed changes little with the angle for most planes; The
+/// Basic's with bending paper does, by up to 4 m/s between 10° and 45° up.
+pub fn fold_mark_for(elevation: Angle) -> String {
+    format!("The mark \"{MAY_FOLD}\" is for a throw {} up.", Unit::Degrees.format(elevation.degrees()))
+}
+
 /// The speed above which a throw can fold the plane up, on the card of a
 /// plane that folded up.
 pub fn may_fold(speed: f64) -> String {
@@ -374,19 +382,33 @@ pub fn series_of(base: &ThrowSettings) -> String {
 // The switch "Paper bends" (D73).
 pub const PAPER_BENDS: &str = "Paper bends";
 pub const PAPER_BENDS_NOTE: &str = "The wings give way under the air. Thrown too hard, the plane folds up.";
-/// While the bending of the plane is worked out (`Readiness::Waiting`).
-pub const PREPARING_BENDING: &str = "One moment: working out how this paper bends.";
 /// The flight panel's readout of the largest turn of a part so far.
 pub const BENT: &str = "Bent up to";
 
-/// Why a plane flies stiff with "Paper bends" on.
+/// While the bending model of the plane is worked out
+/// (`Readiness::Waiting`). Stiff paper needs it too: both papers fold up
+/// by its rule (D68).
+pub fn preparing(paper: Paper) -> &'static str {
+    match paper {
+        Paper::Stiff => "One moment: working out from which speed this plane folds up.",
+        Paper::Bending => "One moment: working out how this paper bends.",
+    }
+}
+
+/// Why a plane has no bending model: it flies stiff with either paper, and
+/// without the model nothing tells when it would fold up.
 pub fn cannot_bend(why: Unbendable) -> &'static str {
     match why {
         Unbendable::NoStiffness | Unbendable::Model(_) => {
-            "How this plane bends cannot be worked out, so it flies stiff."
+            "How this plane bends cannot be worked out, so it flies stiff and never folds up."
         }
     }
 }
+
+/// On the card of a flight of bending paper that left the hand unbent
+/// (`ReleaseShape::Unsettled`, D61): the air then bent it with a swing that
+/// a real throw does not have.
+pub const LEFT_UNBENT: &str = "It left the hand unbent: its bend at the release could not be worked out.";
 
 /// How the paper of a flight behaved, on its card: `most` is the largest
 /// turn of a part against its fold line, `None` for stiff paper.

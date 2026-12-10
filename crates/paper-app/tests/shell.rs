@@ -1052,10 +1052,11 @@ fn the_frame_causes_name_who_asked_and_the_window_sleeps_after_the_last() {
     assert!(lines.len() < 200, "the window sleeps in the end: {lines:?}");
     assert!(lines[0].ends_with("MouseInput") || lines[0].contains("MouseInput,"), "{lines:?}");
     // The timer's frame works the model out and asks for the next, which
-    // works out the stiffness; then the window sleeps.
+    // works out the stiffness, and the next starts the bending model on its
+    // thread (D68: every throw needs it); then the window sleeps.
     let causes: Vec<&str> = lines.iter().map(|line| line.split_once(": ").expect("a number, then causes").1).collect();
     let timer = causes.iter().position(|cause| *cause == "timer").expect("the rest ends by the timer");
-    assert_eq!(causes[timer + 1..], ["next", "next"], "{lines:?}");
+    assert_eq!(causes[timer + 1..], ["next", "next", "next"], "{lines:?}");
     let state = app.core().app();
     assert!(state.next_to_fly().is_some_and(|plane| state.throw.missing_for(plane).is_none()), "the plane is ready");
 

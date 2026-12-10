@@ -13,18 +13,21 @@
 //!   report of `paper-flight` on it (D20): class, events, numbers, tip.
 //!
 //! A flight flies stiff paper or bending paper (D73, the switch "Paper
-//! bends"). [`Stepper::new`] is the one place that chooses between the two;
-//! [`Airframe::folds_above`] is where each way's rule for folding up meets
-//! the throw panel.
+//! bends"). Both fold up by one rule, that of the bending model (D68): a
+//! part that turns beyond `flex::FOLD_LIMIT` for `FOLD_TIME`. So every
+//! throw needs the plane's bending model, whichever the paper.
+//! [`Stepper::new`] is the one place that chooses how a throw flies; the
+//! test throws of [`FoldSearch`], which find the mark "can fold up", fly
+//! through it too.
 
 use std::cell::Cell;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use paper_flight::flex::{FOLD_LIMIT, FlexError, FlexModel, Layers, Shape};
-use paper_flight::structure::{FlightCondition, StiffnessParams, Structure};
+use paper_flight::flex::{FlexError, FlexModel, Layers, ReleaseShape, Shape};
+use paper_flight::structure::{StiffnessParams, Structure};
 use paper_flight::{
-    AeroParams, CheckedFlight, Ending, Environment, FlightModel, FlightReport, Handling, ModelError, PHYSICS_DT,
-    RigidState, Simulation, SimulationError, Strain, ThrowParams, Trajectory,
+    AeroParams, Ending, Environment, FlightModel, FlightReport, Handling, ModelError, PHYSICS_DT, RigidState,
+    Simulation, SimulationError, ThrowParams, Trajectory,
 };
 use paper_fold::PlaneGeometry;
 use paper_geom::{Angle, DVec3};
@@ -118,7 +121,7 @@ enum Stiffness {
 /// a thread of its own. The browser build has no second thread, so there
 /// the work runs in a frame of its own when [`Airframe::take_bending`]
 /// takes it.
-const RUNS_BESIDE: bool = cfg!(not(target_arch = "wasm32"));
+pub const RUNS_BESIDE: bool = cfg!(not(target_arch = "wasm32"));
 
 /// Seconds of frames after which the screen takes the bending model that is
 /// being worked out (D73), waiting for the rest of the work if it is not
@@ -128,13 +131,16 @@ const RUNS_BESIDE: bool = cfg!(not(target_arch = "wasm32"));
 /// frames' own seconds, never on the clock: a session replays to the same
 /// states (D64) only if the model arrives in the same frame. In the browser
 /// the work starts in the frame after the one that says "One moment".
+///
+/// A throw does not wait for this time: it takes the model at once, and
+/// waits for the work if it runs (see [`Stepper::new`]).
 const READY_AFTER: f64 = if RUNS_BESIDE { 0.75 } else { 0.0 };
 
-/// How far the bending of a plane is worked out (D73).
+/// How far the bending of a plane is worked out (D73). Every throw needs it
+/// (D68), so it is started as soon as the plane is stiffened.
 #[derive(Debug, Clone)]
 enum Bendable {
-    /// Nobody asked: the switch "Paper bends" was off whenever this plane
-    /// was thrown or got ready.
+    /// Not started yet.
     Unasked,
     /// Being worked out by `job`, for `waited` seconds of the screen's
     /// frames so far (see [`READY_AFTER`]).
@@ -143,7 +149,8 @@ enum Bendable {
     Known(Result<Arc<FlexModel>, Unbendable>),
 }
 
-/// Why a plane flies stiff although "Paper bends" is on.
+/// Why a plane has no bending model. It then flies as a rigid plane with
+/// either paper, and never folds up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unbendable {
     /// Its stiffness cannot be worked out, and its bending needs it.
@@ -158,7 +165,7 @@ pub enum Readiness {
     /// Not worked out yet: being worked out, or about to be.
     Waiting,
     Ready,
-    /// The plane cannot bend, so it flies stiff.
+    /// The plane cannot bend, so it flies rigid and never folds up.
     Cannot(Unbendable),
 }
 
@@ -251,24 +258,39 @@ const FOLD_TRY_TIME: f64 = 1.0;
 /// halves the range in which the speed lies, to 0.26 m/s.
 const FOLD_SEARCH_ROUNDS: usize = 7;
 
-/// Physics steps [`FoldSearch`] runs in a frame: 8 ms natively, so the mark
-/// "can fold up" of bending paper is there 0.5 to 1.5 s after it is asked
-/// for, and no frame waits for it. The browser computes a step about six
-/// times slower (200 steps took 50 ms in Chromium), so it runs fewer and
-/// the mark comes 2 to 5 s after the switch. Like a series, the search is
-/// worked out in frames, never on a thread: a session then replays to the
-/// same states.
+/// Physics steps [`FoldSearch`] runs in a frame. Natively (W5, a release
+/// build, load average about 20) a search for one paper takes 5 to 51 such
+/// frames and 30 to 580 ms in all, at most about 11 ms a frame, so the
+/// mark "can fold up" is there within a second and no frame waits for it.
+/// The browser computes a step about six times slower (200 steps took
+/// 50 ms in Chromium), so it runs fewer. Like a series, the search is worked
+/// out in frames, never on a thread: a session then replays to the same
+/// states.
 pub const FOLD_SEARCH_STEPS_PER_FRAME: usize = if cfg!(target_arch = "wasm32") { 50 } else { 200 };
 
-/// The search for the release speed above which a throw at the release
-/// angles `angles` can fold bending paper up (D73): the slowest speed
-/// whose first [`FOLD_TRY_TIME`] seconds of flight turn a part to
-/// `FOLD_LIMIT`, or fold it up. Whether a throw there folds up depends on how
-/// long the load lasts (D49), as with the stiff check. It flies the top of
-/// the slider first, then halves the range [`FOLD_SEARCH_ROUNDS`] times.
+/// The paper and the release angles a mark "can fold up" is for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct FoldCase {
+    paper: Paper,
+    angles: ReleaseAngles,
+}
+
+/// The search for the release speed above which a throw of `case` can fold
+/// the plane up (D73, D68): the slowest speed whose first
+/// [`FOLD_TRY_TIME`] seconds of flight turn a part beyond `FOLD_LIMIT`,
+/// which `paper-flight` records as a strain, or fold it up. Whether a throw
+/// there folds up depends on how long the load lasts (D49). It flies the top
+/// of the slider first, then halves the range [`FOLD_SEARCH_ROUNDS`] times.
+/// Each try flies as a throw of that paper flies ([`Stepper::new`]), so the
+/// marks of stiff and of bending paper differ only by the paper.
+///
+/// The halving takes the bend to grow with the speed. For most planes it
+/// does; The Basic's does not everywhere (44° at 10 m/s, 34° at 12 m/s with
+/// bending paper), so a throw below the mark can reach the limit too. The
+/// mark therefore says "can fold up", never "folds up".
 #[derive(Debug, Clone)]
 struct FoldSearch {
-    angles: ReleaseAngles,
+    case: FoldCase,
     /// The fastest speed tried that held.
     holds: f64,
     /// The slowest speed tried that reached the limit. `None` until the top
@@ -278,21 +300,21 @@ struct FoldSearch {
     /// The try in the air: its speed and its flight. `None` for a speed that
     /// cannot be thrown, which counts as one that holds.
     try_speed: f64,
-    flight: Option<Simulation>,
+    flight: Option<Stepper>,
 }
 
 impl FoldSearch {
-    fn new(flex: &Arc<FlexModel>, angles: ReleaseAngles, environment: &Environment) -> FoldSearch {
+    fn new(flex: &Arc<FlexModel>, case: FoldCase, environment: &Environment) -> FoldSearch {
         let mut search =
-            FoldSearch { angles, holds: *range::SPEED.start(), folds: None, rounds: 0, try_speed: 0.0, flight: None };
+            FoldSearch { case, holds: *range::SPEED.start(), folds: None, rounds: 0, try_speed: 0.0, flight: None };
         search.try_at(*range::SPEED.end(), flex, environment);
         search
     }
 
     fn try_at(&mut self, speed: f64, flex: &Arc<FlexModel>, environment: &Environment) {
-        let throw = ThrowSettings { speed, angles: self.angles }.params();
+        let throw = ThrowSettings { speed, angles: self.case.angles }.params();
         self.try_speed = speed;
-        self.flight = Simulation::flexible(Arc::clone(flex), throw, *environment, AeroParams::default()).ok();
+        self.flight = Stepper::new(flex.structure().model(), Some(flex), self.case.paper, throw, *environment).ok();
     }
 
     /// Runs at most `steps` physics steps. Returns the speed once it is
@@ -302,7 +324,7 @@ impl FoldSearch {
         while left > 0 {
             let (ran, reached) = match &mut self.flight {
                 None => (1, Some(false)),
-                Some(flight) => try_flight(flight, flex, left),
+                Some(flight) => try_flight(flight, left),
             };
             left = left.saturating_sub(ran);
             let Some(reached) = reached else { continue };
@@ -325,35 +347,34 @@ impl FoldSearch {
 }
 
 /// Flies a try of [`FoldSearch`] for at most `steps` steps. Returns the
-/// steps it ran, and once it is decided whether it reached the limit.
-fn try_flight(flight: &mut Simulation, flex: &FlexModel, steps: usize) -> (usize, Option<bool>) {
-    let reached =
-        |flight: &Simulation| flight.shape().is_some_and(|shape| largest_turn(flex, shape) >= FOLD_LIMIT.radians());
+/// steps it ran, and once it is decided whether it reached the limit: a
+/// strain (a part beyond the limit), with or without folding up, is
+/// recorded in the step that reaches it, for either paper.
+fn try_flight(flight: &mut Stepper, steps: usize) -> (usize, Option<bool>) {
     for ran in 1..=steps {
-        let ending = flight.advance();
-        // The turn is read as often as a flight keeps its states.
-        let read = ran % KEEP_EVERY == 0 || ending.is_some();
+        let ending = flight.step();
+        let simulation = flight.simulation();
         match ending {
-            Some(Ending::FoldedUp(_)) => return (ran, Some(true)),
-            _ if read && reached(flight) => return (ran, Some(true)),
-            Some(Ending::Landed(_)) => return (ran, Some(false)),
-            None if flight.time() >= FOLD_TRY_TIME => return (ran, Some(false)),
+            _ if !simulation.strains().is_empty() => return (ran, Some(true)),
+            Some(_) => return (ran, Some(false)),
+            None if simulation.time() >= FOLD_TRY_TIME => return (ran, Some(false)),
             None => {}
         }
     }
     (steps, None)
 }
 
-/// What an airframe knows of the speeds above which bending paper can fold
-/// up, by release angles, newest last, and the search under way.
+/// What an airframe knows of the speeds above which a throw can fold it up,
+/// by paper and release angles, newest last, and the search under way.
 #[derive(Debug, Clone, Default)]
 struct FoldSpeeds {
-    known: Vec<(ReleaseAngles, Option<f64>)>,
+    known: Vec<(FoldCase, Option<f64>)>,
     search: Option<FoldSearch>,
 }
 
-/// How many speeds an airframe keeps: the angles of the exact fields and of
-/// aim and hold, and a few more for a player who goes back and forth.
+/// How many speeds an airframe keeps: for both papers, the angles of the
+/// exact fields and of aim and hold, and a few more for a player who goes
+/// back and forth.
 const KEPT_FOLD_SPEEDS: usize = 8;
 
 /// A plane as a flight needs it: how it flies, how it handles, how stiff it
@@ -429,69 +450,43 @@ impl Airframe {
     }
 
     /// The release speed above which a throw at the release angles `angles`
-    /// can fold the plane up in the air of `environment`, in m/s,
-    /// for a flight with the switch "Paper bends" at `paper`: by the rule
-    /// of the way the plane then flies ([`Airframe::flies`]), so that the
-    /// mark "can fold up" and the card's sentence are true of the throws
-    /// the player makes.
-    ///
-    /// - Stiff paper: see [`Airframe::stiff_folds_above`].
-    /// - Bending paper: see [`FoldSearch`]. `None` until
-    ///   [`Airframe::search_folds`] has found it for these angles.
-    pub fn folds_above(&self, angles: ReleaseAngles, environment: &Environment, paper: Paper) -> Option<f64> {
-        match self.flies(paper) {
-            Paper::Stiff => self.stiff_folds_above(angles.tilt, environment),
-            Paper::Bending => {
-                let known = self.fold_speeds.known.iter().find(|(known, _)| *known == angles);
-                known.and_then(|(_, speed)| *speed)
-            }
-        }
+    /// can fold the plane up, in m/s, for a flight with the switch "Paper
+    /// bends" at `paper`: found by test throws of the way the plane then
+    /// flies ([`Airframe::flies`], [`FoldSearch`]), so that the mark "can
+    /// fold up" and the card's sentence are true of the throws the player
+    /// makes, and the marks of the two papers differ only by the paper.
+    /// `None` until [`Airframe::search_folds`] has found it for this paper
+    /// and these angles, if no speed of the slider reaches the limit, and
+    /// for a plane without a bending model, which never folds up.
+    pub fn folds_above(&self, angles: ReleaseAngles, paper: Paper) -> Option<f64> {
+        let case = FoldCase { paper: self.flies(paper), angles };
+        let known = self.fold_speeds.known.iter().find(|(known, _)| *known == case);
+        known.and_then(|(_, speed)| *speed)
     }
 
-    /// One frame of the search for the speed above which bending paper can
-    /// fold the plane up when thrown at `angles`: at most
-    /// [`FOLD_SEARCH_STEPS_PER_FRAME`] physics steps. A search for other
-    /// angles is given up. Returns whether the speed is still being searched,
-    /// so the screen asks for the next frame. Nothing to do before the
-    /// bending model is known.
-    pub fn search_folds(&mut self, angles: ReleaseAngles, environment: &Environment) -> bool {
+    /// One frame of the search for the speed above which a throw at
+    /// `angles` with the switch at `paper` can fold the plane up in the air
+    /// of `environment`: at most [`FOLD_SEARCH_STEPS_PER_FRAME`] physics
+    /// steps. A search for another case is given up. Returns whether the
+    /// speed is still being searched, so the screen asks for the next frame.
+    /// Nothing to do before the bending model is known.
+    pub fn search_folds(&mut self, angles: ReleaseAngles, paper: Paper, environment: &Environment) -> bool {
+        let case = FoldCase { paper: self.flies(paper), angles };
         let Bendable::Known(Ok(flex)) = &self.bendable else { return false };
         let speeds = &mut self.fold_speeds;
-        if speeds.known.iter().any(|(known, _)| *known == angles) {
+        if speeds.known.iter().any(|(known, _)| *known == case) {
             return false;
         }
         let search = match &mut speeds.search {
-            Some(search) if search.angles == angles => search,
-            other => other.insert(FoldSearch::new(flex, angles, environment)),
+            Some(search) if search.case == case => search,
+            other => other.insert(FoldSearch::new(flex, case, environment)),
         };
         let Some(found) = search.run(FOLD_SEARCH_STEPS_PER_FRAME, flex, environment) else { return true };
         speeds.search = None;
-        speeds.known.push((angles, found));
+        speeds.known.push((case, found));
         let extra = speeds.known.len().saturating_sub(KEPT_FOLD_SPEEDS);
         speeds.known.drain(..extra);
         false
-    }
-
-    /// The fold-up speed of a plane with stiff paper: where the stiffness
-    /// check of `paper-flight` (D17) finds a member that folds up for
-    /// certain under the air load of the release (`Limit::folds_above`,
-    /// the least of all members). Above it the flight starts with a
-    /// "Strained" event; the plane folds up if the load lasts
-    /// (`paper_flight::FOLD_TIME`), which in the gallery takes 0 to 10 m/s
-    /// more. `None` until the stiffness is worked out, for a plane that
-    /// flies as a rigid one, and for one whose members the air does not
-    /// bend at this attitude.
-    ///
-    /// The check takes 0.01 to 0.07 ms for the planes of the gallery, so a
-    /// panel may ask for it in every frame.
-    fn stiff_folds_above(&self, tilt: Angle, environment: &Environment) -> Option<f64> {
-        let Stiffness::Known(Some(structure)) = &self.stiffness else { return None };
-        // The limits do not depend on the speed asked for, and the
-        // direction of the path does not change the air load.
-        let release = FlightCondition { speed: 0.0, angle_of_attack: tilt, flight_path: Angle::ZERO };
-        let report = structure.report(&release, environment, &AeroParams::default()).ok()?;
-        let folds = report.members().filter_map(|member| member.limit?.folds_above).map(|at| at.speed);
-        folds.filter(|speed| speed.is_finite()).min_by(f64::total_cmp)
     }
 
     fn structure(&mut self) -> Option<Arc<Structure>> {
@@ -538,10 +533,10 @@ impl Airframe {
         };
     }
 
-    /// One frame of `dt` seconds while "Paper bends" is on: starts the work
-    /// on the bending, or takes its result once it has had [`READY_AFTER`]
-    /// seconds of frames. The frame that starts it does not take it, so the
-    /// player sees "One moment" before the browser works.
+    /// One frame of `dt` seconds of the throw screen: starts the work on the
+    /// bending, or takes its result once it has had [`READY_AFTER`] seconds
+    /// of frames. The frame that starts it does not take it, so the player
+    /// sees "One moment" before the browser works.
     pub fn prepare_bending(&mut self, dt: f64) {
         match &mut self.bendable {
             Bendable::Unasked => self.start_bending(),
@@ -576,12 +571,11 @@ impl Airframe {
     }
 
     /// How a flight that starts now with the switch "Paper bends" at
-    /// `paper` flies ([`Airframe::flies`]), once the bending model it needs
-    /// is worked out: here, if it is not, which then blocks the frame.
+    /// `paper` flies ([`Airframe::flies`]), once the bending model every
+    /// flight needs is worked out: here, if it is not, which then blocks
+    /// the frame.
     pub fn ready_for(&mut self, paper: Paper) -> Paper {
-        if paper == Paper::Bending {
-            self.bending_model();
-        }
+        self.bending_model();
         self.flies(paper)
     }
 
@@ -592,15 +586,15 @@ impl Airframe {
         self.bendable = Bendable::Known(Err(Unbendable::Model(FlexError::MassMismatch)));
     }
 
-    /// What is still to work out before a throw with `paper` flies without
-    /// a wait, if anything. A bending model being worked out is not
-    /// missing: its work runs. In the browser the bending model is never
-    /// missing here: there it would block a frame for up to a few seconds
-    /// while the player rests on another screen, and the next click would
-    /// wait for it without a word. The throw screen works it out instead,
-    /// after a frame that says "One moment".
-    fn missing(&self, paper: Paper) -> Option<Missing> {
-        let bends = RUNS_BESIDE && paper == Paper::Bending && matches!(self.bendable, Bendable::Unasked);
+    /// What is still to work out before a throw flies without a wait, if
+    /// anything. A bending model being worked out is not missing: its work
+    /// runs. In the browser the bending model is never missing here: there
+    /// it would block a frame for up to a few seconds while the player rests
+    /// on another screen, and the next click would wait for it without a
+    /// word. The throw screen works it out instead, after a frame that says
+    /// "One moment".
+    fn missing(&self) -> Option<Missing> {
+        let bends = RUNS_BESIDE && matches!(self.bendable, Bendable::Unasked);
         match &self.stiffness {
             Stiffness::Unknown => Some(Missing::Stiffness),
             Stiffness::Known(Some(_)) if bends => Some(Missing::Bending),
@@ -626,16 +620,16 @@ pub const KEPT_PLANES: usize = 16;
 
 /// What is still to work out before a plane flies without a wait. The
 /// pieces are separate calls into `paper-flight`. The first two block the
-/// frame that makes them; the third, the bending model, which only a throw
-/// with "Paper bends" on needs, runs beside the frames natively and blocks
-/// its frame in the browser.
+/// frame that makes them; the third, the bending model, which every throw
+/// needs for its rule of folding up (D68), runs beside the frames natively
+/// and blocks its frame in the browser.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Missing {
     /// The flight model and the handling values, and then the stiffness.
     Model,
-    /// The stiffness, and then the bending model if the switch is on.
+    /// The stiffness, and then the bending model.
     Stiffness,
-    /// The bending model alone (D73).
+    /// The bending model alone (D73, D68).
     Bending,
 }
 
@@ -663,12 +657,11 @@ impl Airframes {
         self.kept.iter().rposition(|kept| Arc::ptr_eq(&kept.plane, plane) || kept.plane == *plane)
     }
 
-    /// What is still to work out for `plane` before a throw with the
-    /// switch "Paper bends" at `paper`, if anything.
-    pub fn missing(&self, plane: &FlightReady, paper: Paper) -> Option<Missing> {
+    /// What is still to work out for `plane` before a throw, if anything.
+    pub fn missing(&self, plane: &FlightReady) -> Option<Missing> {
         match self.place(plane.geometry()).map(|place| &self.kept[place].airframe) {
             None => Some(Missing::Model),
-            Some(Ok(airframe)) => airframe.missing(paper),
+            Some(Ok(airframe)) => airframe.missing(),
             Some(Err(_)) => None,
         }
     }
@@ -676,8 +669,8 @@ impl Airframes {
     /// Works out the next piece that [`Airframes::missing`] names for
     /// `plane`, in the air of `environment`. Nothing if nothing is missing.
     /// The bending model starts on its thread and is not waited for.
-    pub fn prepare(&mut self, plane: &FlightReady, environment: &Environment, paper: Paper) {
-        let missing = self.missing(plane, paper);
+    pub fn prepare(&mut self, plane: &FlightReady, environment: &Environment) {
+        let missing = self.missing(plane);
         if missing == Some(Missing::Model) {
             self.put(plane.geometry(), Airframe::new(plane.geometry(), environment));
             return;
@@ -696,8 +689,8 @@ impl Airframes {
     /// missing; the stiffness and the bending are left to whoever has the
     /// time.
     pub fn open(&mut self, plane: &FlightReady, environment: &Environment) -> Result<Airframe, ModelError> {
-        if self.missing(plane, Paper::Stiff) == Some(Missing::Model) {
-            self.prepare(plane, environment, Paper::Stiff);
+        if self.missing(plane) == Some(Missing::Model) {
+            self.prepare(plane, environment);
         }
         let place = self.place(plane.geometry()).expect("the plane was just prepared");
         // The plane in use is the last to go when there are too many.
@@ -756,7 +749,7 @@ pub enum Pace {
 /// How a flight ended.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum End {
-    /// The plane touched the hall or folded up in the air (D21), as
+    /// The plane touched the hall or folded up in the air (D49, D68), as
     /// `paper-flight` says. The flight model is of a rigid plane and has no
     /// sliding, so the flight ends there.
     Ended(Ending),
@@ -774,18 +767,17 @@ impl End {
     }
 }
 
-/// The simulation of a flight, in one of the two ways of D73.
+/// The simulation of a flight, in one of the two ways of D73. Both fold up
+/// by one rule (D68): a part of the bending model that turns beyond
+/// `flex::FOLD_LIMIT`, 45°, for `FOLD_TIME`.
 #[derive(Debug, Clone)]
 enum Stepper {
-    /// Stiff paper, with the stiffness check (D21): it folds up when a
-    /// member of the simpler model of step 1 turns beyond its limit of 30°
-    /// (`StiffnessParams::fold_limit`) for `FOLD_TIME`.
-    Checked(CheckedFlight),
-    /// Stiff paper of a plane whose stiffness cannot be worked out: it
-    /// never folds up.
-    Rigid(Simulation),
-    /// Bending paper (D46 to D49): it folds up when a part turns beyond
-    /// `flex::FOLD_LIMIT`, 45°, for `FOLD_TIME`.
+    /// Stiff paper: `Simulation::stiff_watched`, whose plane flies as the
+    /// rigid one of `Simulation::new`, bit for bit, while the bending model
+    /// beside it watches for folding up. A plane without a bending model
+    /// flies `Simulation::new` and never folds up.
+    Stiff(Simulation),
+    /// Bending paper (D46 to D49): `Simulation::flexible`.
     Bending(Bending),
 }
 
@@ -816,50 +808,43 @@ impl Bending {
 }
 
 impl Stepper {
-    /// The flight of `throw` with the switch "Paper bends" at `paper`: the
-    /// one place that chooses how a flight is computed (D73). A plane that
-    /// cannot bend flies stiff, and one whose bending is still being worked
-    /// out waits for it here. Fails like `Simulation::new`.
+    /// The flight of `throw` of the plane of `model` with the switch "Paper
+    /// bends" at `paper`: the one place that chooses how a flight is
+    /// computed (D73, D68), for the player's throws and for the test throws
+    /// of [`FoldSearch`]. `flex` is the plane's bending model; without one
+    /// the plane flies rigid with either paper and never folds up. Fails
+    /// like `Simulation::new`.
     fn new(
-        airframe: &mut Airframe,
+        model: &FlightModel,
+        flex: Option<&Arc<FlexModel>>,
+        paper: Paper,
         throw: ThrowParams,
         environment: Environment,
-        paper: Paper,
     ) -> Result<Stepper, SimulationError> {
         let params = AeroParams::default();
-        let flex = match paper {
-            Paper::Bending => airframe.bending_model(),
-            Paper::Stiff => None,
-        };
-        Ok(match (flex, airframe.structure()) {
-            (Some(flex), _) => {
-                let simulation = Simulation::flexible(Arc::clone(&flex), throw, environment, params)?;
-                Stepper::Bending(Bending { simulation, flex, shapes: Vec::new(), turns: Vec::new() })
+        Ok(match (flex, paper) {
+            (Some(flex), Paper::Stiff) => {
+                Stepper::Stiff(Simulation::stiff_watched(Arc::clone(flex), throw, environment, params)?)
             }
-            (None, Some(structure)) => Stepper::Checked(CheckedFlight::new(structure, throw, environment, params)?),
-            (None, None) => Stepper::Rigid(Simulation::new(airframe.model.clone(), throw, environment, params)?),
+            (Some(flex), Paper::Bending) => {
+                let simulation = Simulation::flexible(Arc::clone(flex), throw, environment, params)?;
+                Stepper::Bending(Bending { simulation, flex: Arc::clone(flex), shapes: Vec::new(), turns: Vec::new() })
+            }
+            (None, Paper::Stiff | Paper::Bending) => {
+                Stepper::Stiff(Simulation::new(model.clone(), throw, environment, params)?)
+            }
         })
     }
 
     fn step(&mut self) -> Option<Ending> {
         match self {
-            Stepper::Checked(flight) => flight.step(),
-            Stepper::Rigid(simulation) => simulation.step().map(Ending::Landed),
-            Stepper::Bending(bending) => bending.simulation.advance(),
+            Stepper::Stiff(simulation) | Stepper::Bending(Bending { simulation, .. }) => simulation.advance(),
         }
     }
 
     fn simulation(&self) -> &Simulation {
         match self {
-            Stepper::Checked(flight) => flight.simulation(),
-            Stepper::Rigid(simulation) | Stepper::Bending(Bending { simulation, .. }) => simulation,
-        }
-    }
-
-    fn strains(&self) -> &[Strain] {
-        match self {
-            Stepper::Checked(flight) => flight.strains(),
-            Stepper::Rigid(_) | Stepper::Bending(_) => &[],
+            Stepper::Stiff(simulation) | Stepper::Bending(Bending { simulation, .. }) => simulation,
         }
     }
 
@@ -874,7 +859,7 @@ impl Stepper {
     fn bending(&self) -> Option<&Bending> {
         match self {
             Stepper::Bending(bending) => Some(bending),
-            Stepper::Checked(_) | Stepper::Rigid(_) => None,
+            Stepper::Stiff(_) => None,
         }
     }
 }
@@ -895,14 +880,17 @@ pub struct Flight {
 impl Flight {
     /// The flight at the moment of release, with the switch "Paper bends"
     /// at `paper`. Works out the stiffness of the plane first if that has
-    /// not happened, and with `paper` bending its bending model.
+    /// not happened, and its bending model, which both papers need (D68):
+    /// a throw waits for the model rather than fold up by another rule
+    /// than the next throw.
     pub fn start(
         airframe: &mut Airframe,
         thrown: ThrowSettings,
         environment: Environment,
         paper: Paper,
     ) -> Result<Flight, SimulationError> {
-        let mut stepper = Stepper::new(airframe, thrown.params(), environment, paper)?;
+        let flex = airframe.bending_model();
+        let mut stepper = Stepper::new(&airframe.model, flex.as_ref(), paper, thrown.params(), environment)?;
         stepper.keep();
         let kept = vec![*stepper.simulation().state()];
         Ok(Flight { stepper, handling: airframe.handling, thrown, kept, steps: 0, owed: 0.0 })
@@ -916,8 +904,15 @@ impl Flight {
     pub fn paper(&self) -> Paper {
         match self.stepper {
             Stepper::Bending(_) => Paper::Bending,
-            Stepper::Checked(_) | Stepper::Rigid(_) => Paper::Stiff,
+            Stepper::Stiff(_) => Paper::Stiff,
         }
+    }
+
+    /// The shape the plane left the hand in (D61): bent so that it balances
+    /// the air load of the release, or unbent if that balance could not be
+    /// found. `None` for a plane without a bending model.
+    pub fn release_shape(&self) -> Option<ReleaseShape> {
+        self.stepper.simulation().release_shape()
     }
 
     /// The plane as bent now, in the frame of its geometry. `None` for
@@ -993,13 +988,14 @@ impl Flight {
             sample_interval: interval(),
             samples,
             ending: end.ending(),
-            strains: self.stepper.strains().to_vec(),
+            strains: self.stepper.simulation().strains().to_vec(),
         };
+        let release = self.stepper.simulation().release_shape();
         let bends = match self.stepper {
             Stepper::Bending(Bending { flex, shapes, turns, .. }) => Some(Bends { flex, shapes, turns }),
-            Stepper::Checked(_) | Stepper::Rigid(_) => None,
+            Stepper::Stiff(_) => None,
         };
-        Flown::new(self.thrown, trajectory, &self.handling, bends)
+        Flown::new(self.thrown, trajectory, &self.handling, bends, release)
     }
 }
 
@@ -1060,15 +1056,23 @@ pub struct Flown {
     report: FlightReport,
     /// The bending of a flight of bending paper; `None` for stiff paper.
     bends: Option<Bends>,
+    /// See [`Flight::release_shape`].
+    release: Option<ReleaseShape>,
 }
 
 impl Flown {
     /// The record of a flight of a plane that handles as `handling` says.
     /// `trajectory` holds at least the release.
-    fn new(thrown: ThrowSettings, trajectory: Trajectory, handling: &Handling, bends: Option<Bends>) -> Flown {
+    fn new(
+        thrown: ThrowSettings,
+        trajectory: Trajectory,
+        handling: &Handling,
+        bends: Option<Bends>,
+        release: Option<ReleaseShape>,
+    ) -> Flown {
         let report = FlightReport::new(&trajectory, handling, &AeroParams::default())
             .expect("a flight keeps at least the state at its release");
-        Flown { thrown, trajectory, report, bends }
+        Flown { thrown, trajectory, report, bends, release }
     }
 
     /// A flight from states [`interval`] seconds apart, for tests of what
@@ -1077,7 +1081,7 @@ impl Flown {
     pub fn from_states(states: Vec<RigidState>, ending: Option<Ending>, handling: &Handling) -> Flown {
         let thrown = ThrowSettings { speed: 0.0, angles: super::settings::ReleaseAngles::default() };
         let trajectory = Trajectory { sample_interval: interval(), samples: states, ending, strains: Vec::new() };
-        Flown::new(thrown, trajectory, handling, None)
+        Flown::new(thrown, trajectory, handling, None, None)
     }
 
     /// This flight as one of bending paper of `flex`, for tests of what
@@ -1092,6 +1096,13 @@ impl Flown {
         Flown { bends: Some(Bends { flex: Arc::clone(flex), shapes, turns }), ..self }
     }
 
+    /// This flight as one that left the hand in the shape `release`, for
+    /// tests of what the card says of it.
+    #[cfg(test)]
+    pub fn released(self, release: ReleaseShape) -> Flown {
+        Flown { release: Some(release), ..self }
+    }
+
     /// How the paper of this flight behaved.
     pub fn paper(&self) -> Paper {
         match self.bends {
@@ -1104,6 +1115,11 @@ impl Flown {
     /// `None` for stiff paper.
     pub fn most_bent(&self) -> Option<Angle> {
         self.bends.as_ref().map(|bends| most(&bends.turns))
+    }
+
+    /// See [`Flight::release_shape`].
+    pub fn release_shape(&self) -> Option<ReleaseShape> {
+        self.release
     }
 
     /// The same up to `time` seconds after release.
@@ -1351,18 +1367,43 @@ mod tests {
         flown.ending().and_then(|ending| ending.landing()).unwrap_or_else(|| panic!("it lands: {:?}", flown.ending()))
     }
 
-    /// The flight is the one `paper-flight` flies with the stiffness check,
-    /// and its report is the one `paper-flight` writes on that flight.
+    /// A stiff flight is the watched flight of `paper-flight` (D68): its
+    /// plane is where the rigid plane of `Simulation::new` is, bit for bit,
+    /// at every kept state, and its report is the one `paper-flight` writes
+    /// on the whole watched flight.
     #[test]
-    fn a_flight_is_the_checked_flight_of_the_flight_crate_with_its_report() {
+    fn a_stiff_flight_flies_as_the_rigid_plane_bit_for_bit_and_has_its_report() {
         let mut airframe = airframe();
         let thrown = throw(9.0, 10.0, 0.0);
         let flown = fly_with(&mut airframe, thrown);
-        let structure = airframe.structure().expect("the dart's stiffness can be worked out");
+        assert_eq!(flown.release_shape(), Some(ReleaseShape::Balanced), "the bending is watched");
         let (environment, params) = (Environment::default(), AeroParams::default());
-        let whole = paper_flight::simulate_with_structure(structure, thrown.params(), environment, params, CUT_OFF)
-            .expect("inside the hall");
-        assert_eq!(flown.ending(), whole.ending, "the same ending");
+        // The whole flight of `simulation`, with the states a flight keeps.
+        let whole = |mut simulation: Simulation| {
+            let mut samples = vec![*simulation.state()];
+            let ending = (1..)
+                .find_map(|step: usize| {
+                    let ending = simulation.advance();
+                    if ending.is_none() && step.is_multiple_of(KEEP_EVERY) {
+                        samples.push(*simulation.state());
+                    }
+                    ending
+                })
+                .expect("it ends");
+            samples.push(*simulation.state());
+            Trajectory {
+                sample_interval: interval(),
+                samples,
+                ending: Some(ending),
+                strains: simulation.strains().to_vec(),
+            }
+        };
+        let rigid = whole(Simulation::new(airframe.model().clone(), thrown.params(), environment, params).expect("in"));
+        assert_eq!(flown.trajectory().samples, rigid.samples, "every kept state, bit for bit");
+        assert_eq!(flown.ending(), rigid.ending, "the same landing");
+
+        let flex = airframe.bending_model().expect("the dart bends");
+        let whole = whole(Simulation::stiff_watched(flex, thrown.params(), environment, params).expect("inside"));
         let report = FlightReport::new(&whole, airframe.handling(), &params).expect("it has samples");
         assert_eq!(flown.report().class, report.class);
         assert_eq!(flown.report().tip, report.tip);
@@ -1371,9 +1412,12 @@ mod tests {
         assert_eq!(flown.duration(), report.numbers.time_aloft);
     }
 
+    /// Stiff paper folds up by the rule of the bending model (D68): soft
+    /// paper in a hard throw, while copy paper holds in a toss.
     #[test]
     fn paper_that_folds_up_ends_the_flight_in_the_air_and_the_report_says_so() {
         let flown = fly_with(&mut soft_dart(), throw(20.0, 10.0, 0.0));
+        assert_eq!(flown.paper(), Paper::Stiff);
         assert!(matches!(flown.ending(), Some(Ending::FoldedUp(_))), "soft paper folds in a hard throw");
         assert!(flown.last().position.y > 1.0, "in the air: {}", flown.last().position);
         assert!(matches!(flown.report().class, FlightClass::FoldedUp { .. }), "{:?}", flown.report().class);
@@ -1396,9 +1440,10 @@ mod tests {
     }
 
     /// The store of airframes: a plane is its shaped geometry, it is worked
-    /// out in two pieces and never again, and the store has an end.
+    /// out in three pieces and never again, and the store has an end. The
+    /// third, the bending model, runs on a thread of its own.
     #[test]
-    fn each_plane_has_one_airframe_that_is_worked_out_in_two_pieces_and_once() {
+    fn each_plane_has_one_airframe_that_is_worked_out_in_three_pieces_and_once() {
         use crate::plane::{Origin, Plane};
         let ready = |origin: Origin| Plane::new(origin).flight_ready().expect("the plane flies").clone();
         let dart_of_the_gallery = Origin::Preset(paper_fold::Preset::ClassicDart);
@@ -1408,30 +1453,32 @@ mod tests {
         let air = Environment::default();
         let mut airframes = Airframes::default();
         let before = builds();
-        let built = || (builds().models - before.models, builds().stiffnesses - before.stiffnesses);
+        let built = || {
+            let now = builds();
+            (now.models - before.models, now.stiffnesses - before.stiffnesses, now.bendings - before.bendings)
+        };
 
-        assert_eq!(airframes.missing(&one, Paper::Stiff), Some(Missing::Model));
-        airframes.prepare(&one, &air, Paper::Stiff);
-        assert_eq!(
-            (airframes.missing(&other, Paper::Stiff), built()),
-            (Some(Missing::Stiffness), (1, 0)),
-            "one piece a call"
-        );
-        airframes.prepare(&other, &air, Paper::Stiff);
-        assert_eq!((airframes.missing(&one, Paper::Stiff), built()), (None, (1, 1)));
-        airframes.prepare(&one, &air, Paper::Stiff);
+        assert_eq!(airframes.missing(&one), Some(Missing::Model));
+        airframes.prepare(&one, &air);
+        assert_eq!((airframes.missing(&other), built()), (Some(Missing::Stiffness), (1, 0, 0)), "one piece a call");
+        airframes.prepare(&other, &air);
+        assert_eq!((airframes.missing(&one), built()), (Some(Missing::Bending), (1, 1, 0)));
+        airframes.prepare(&one, &air);
+        assert_eq!((airframes.missing(&one), built()), (None, (1, 1, 1)), "the bending model is under way");
+        airframes.prepare(&one, &air);
         let opened = airframes.open(&other, &air).expect("the dart flies");
         assert!(opened.is_stiffened() && Arc::ptr_eq(opened.geometry(), one.geometry()));
-        assert_eq!(built(), (1, 1), "nothing is worked out twice");
+        assert_eq!(built(), (1, 1, 1), "nothing is worked out twice");
 
         // A plane nobody prepared: opening works out the model alone, and
         // the visit hands back the airframe it stiffened.
         let sheet = ready(Origin::BlankSheet);
         let mut opened = airframes.open(&sheet, &air).expect("a sheet flies");
-        assert_eq!((airframes.missing(&sheet, Paper::Stiff), built()), (Some(Missing::Stiffness), (2, 1)));
+        assert_eq!((airframes.missing(&sheet), built()), (Some(Missing::Stiffness), (2, 1, 1)));
         opened.stiffen();
+        opened.start_bending();
         airframes.keep(&opened);
-        assert_eq!((airframes.missing(&sheet, Paper::Stiff), built()), (None, (2, 2)));
+        assert_eq!((airframes.missing(&sheet), built()), (None, (2, 2, 2)));
 
         // More planes than are kept: the one used longest ago goes.
         airframes.open(&one, &air).expect("the dart flies");
@@ -1441,8 +1488,8 @@ mod tests {
             airframes.keep(&Airframe::new(&Arc::new(heavier), &air).expect("it flies"));
         }
         assert_eq!(airframes.kept.len(), KEPT_PLANES);
-        assert_eq!(airframes.missing(&sheet, Paper::Stiff), Some(Missing::Model), "the sheet was used before the dart");
-        assert_eq!(airframes.missing(&one, Paper::Stiff), None, "the dart is the oldest that stays");
+        assert_eq!(airframes.missing(&sheet), Some(Missing::Model), "the sheet was used before the dart");
+        assert_eq!(airframes.missing(&one), None, "the dart is the oldest that stays");
     }
 
     #[test]

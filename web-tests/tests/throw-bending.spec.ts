@@ -5,9 +5,12 @@
  * repeats the same throw with stiff paper.
  *
  * The browser has no second thread, so the bending is worked out inside a
- * frame and the bending flight costs the frames it is computed in. The test
- * measures both from the program's own draw times (`frameTimes`, which hold
- * the physics of the frame) and writes them into the test's annotations.
+ * frame and the bending flight costs the frames it is computed in. Since W5
+ * both papers fold up by the bending model's rule (D68), so the model is
+ * worked out on entering the Throw step with the switch off, followed by the
+ * test throws of the mark "can fold up" for stiff paper. The test measures
+ * all of it from the program's own draw times (`frameTimes`, which hold the
+ * physics of the frame) and writes them into the test's annotations.
  */
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { open, press, settle, state, type ThrowState } from "./app";
@@ -38,7 +41,9 @@ async function drawTimesUntil(
       const frame = frames - (frameTimes.length - 1 - i);
       if (frame > after) times.set(frame, ms);
     });
-    if (await done()) return times;
+    // Not before the program drew a frame for `act`: until then `done` can
+    // read the sleep that came before it.
+    if (times.size > 0 && (await done())) return times;
     await page.waitForTimeout(50);
   }
   throw new Error("the throw screen did not get there in two thirds of the test's timeout");
@@ -67,14 +72,24 @@ const landed = (page: Page) => async () => (await thrown(page)).phase === "lande
 test("paper that bends flies bent, and Throw again repeats the throw stiff @software", async ({ page }, testInfo) => {
   const problems = await open(page);
   await press(page, "plane-classic_dart", testInfo);
-  await press(page, "gallery-throw", testInfo);
-  await expect.poll(async () => (await state(page)).step).toBe("throw");
+  // Entering works out the stiffness, then the bending model, then the
+  // mark of stiff paper, in the frames that follow; then the program sleeps.
+  const entering = await drawTimesUntil(
+    page,
+    () => tapNow(page, "gallery-throw", testInfo),
+    async () => {
+      const now = await state(page);
+      return now.step === "throw" && now.wakeAfter === null;
+    },
+  );
   await settle(page);
+  testInfo.annotations.push({ type: "entering, switch off", description: summary(entering) });
 
   await tapNow(page, "throw-exact", testInfo);
   await settle(page);
-  // Switching on works the bending out, then the mark "can fold up", in
-  // the frames that follow; then the program sleeps again.
+  // The bending model is there since entering; switching on searches the
+  // mark "can fold up" of bending paper in the frames that follow, then the
+  // program sleeps again.
   const switching = await drawTimesUntil(
     page,
     () => tapNow(page, "throw-bends", testInfo),
