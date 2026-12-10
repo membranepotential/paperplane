@@ -12,7 +12,7 @@ use crate::crease_pattern::GuideLine;
 use crate::cut::{Cut, Part, cut, cut_bend, cut_for, flap_groups};
 use crate::detail::{FINEST_DETAIL, numbering_line};
 use crate::joined::{Joined, joined_pairs};
-use crate::motion::{Motion, halves};
+use crate::motion::{Motion, directions, halves};
 use crate::packet::StepRecord;
 use crate::paper::Paper;
 use crate::{
@@ -405,12 +405,9 @@ fn crease_of_cut(cut: &Cut, motion: Motion) -> Option<Vec<CreasePiece>> {
         cut.pieces.iter().enumerate().map(|(index, piece)| (&piece.facet, cut.moving.contains(&index))).collect();
     let joined = joined_pairs(pieces.iter().map(|(facet, _)| &facet.outline));
     let halves = halves(&pieces, &joined, &cut.line, motion).ok()?;
-    let mut turns: Vec<(&Facet, Option<Direction>)> = pieces.iter().map(|&(facet, _)| (facet, None)).collect();
-    for half in &halves {
-        for &member in &half.members {
-            turns[member].1 = Some(half.direction);
-        }
-    }
+    let turns = directions(&halves, pieces.len());
+    let turns: Vec<(&Facet, Option<Direction>)> =
+        pieces.iter().zip(turns).map(|(&(facet, _), turn)| (facet, turn)).collect();
     Some(crease_of(&turns, &joined))
 }
 

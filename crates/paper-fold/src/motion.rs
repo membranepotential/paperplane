@@ -110,6 +110,18 @@ pub(crate) struct Half {
     pub landing: Landing,
 }
 
+/// The direction in which each of `count` pieces turns: that of its half,
+/// `None` for paper that stays.
+pub(crate) fn directions(halves: &[Half], count: usize) -> Vec<Option<Direction>> {
+    let mut directions = vec![None; count];
+    for half in halves {
+        for &member in &half.members {
+            directions[member] = Some(half.direction);
+        }
+    }
+    directions
+}
+
 /// Why the moved paper of a reverse fold is no flap with a spine at the
 /// line: the piece where it shows, and a place on it on the sheet.
 #[derive(Debug, Clone, Copy, PartialEq)]

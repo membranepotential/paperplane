@@ -12,14 +12,14 @@ use crate::detail::numbering_line;
 use crate::joined::{Joined, joined_pairs};
 use crate::layers::{Crossing, lie_flat, passes_through};
 use crate::mirror::crease_of;
-use crate::motion::{Motion, NoSpineAt, Plan, halves};
+use crate::motion::{Motion, NoSpineAt, Plan, directions, halves};
 use crate::packet::StepRecord;
 use crate::rules::{
     check_blocked, check_tear, check_thickness, require_a_fold, require_few_facets, require_paper_on_both_sides,
 };
 use crate::{
-    BuildError, Direction, Facet, FoldError, FoldFailure, FoldProgram, LineSpec, Location, Mark, Packet, PlaneGeometry,
-    Step, shape,
+    BuildError, Facet, FoldError, FoldFailure, FoldProgram, LineSpec, Location, Mark, Packet, PlaneGeometry, Step,
+    shape,
 };
 
 /// The flaps that a fold or bend along `line` can choose from: the sets of
@@ -163,12 +163,7 @@ pub(crate) fn move_parts(packet: &Packet, parts: Vec<Part>, line: &Line2, motion
     }
     check_thickness(&parts, &outlines, line, packet.paper().thickness)?;
 
-    let mut turns: Vec<Option<Direction>> = vec![None; parts.len()];
-    for half in plan.halves() {
-        for &member in &half.members {
-            turns[member] = Some(half.direction);
-        }
-    }
+    let turns = directions(plan.halves(), parts.len());
     let crease =
         crease_of(&parts.iter().zip(&turns).map(|(part, &turn)| (&part.facet, turn)).collect::<Vec<_>>(), &joined);
     let step = packet.step_count();
