@@ -26,7 +26,8 @@ use crate::packet::{check_blocked, constructed_line, require_few_facets};
 use crate::split::{Bounds, Cut, Part, cut_for, require_a_fold, settle, shared_edge};
 use crate::stack::{Level, levels_of_parts};
 use crate::{
-    Direction, Facet, FoldError, Location, Mark, Orientation, Packet, Panel, PanelError, PlaneGeometry, Shape, Up,
+    Direction, Facet, FoldError, HingeAngle, Location, Mark, Orientation, Packet, Panel, PanelError, PlaneGeometry,
+    Shape, Up,
 };
 
 /// Why a packet cannot be opened into the requested shape (decision D9).
@@ -216,6 +217,15 @@ pub fn shape(packet: &Packet, shape: &Shape) -> Result<PlaneGeometry, ShapeError
 
     // A point of the flat packet, at a height, placed in the packet frame.
     let place = |facet: usize, at: DVec2, height: f64| poses[body_of[facet]].transform_point3(at.extend(height));
+    // The anchor goes back to where it lies in the packet as folded, and
+    // all other paper with it.
+    let frame = match anchor(&cut, &origins, &shape.hinges) {
+        Some(facet) => {
+            let back = facets[facet].placement.inverse().then(&cut[origins[facet]].placement);
+            frame * lifted(&back) * poses[body_of[facet]].inverse()
+        }
+        None => frame,
+    };
     let mut panels = Vec::with_capacity(facets.len());
     for (facet, &origin) in origins.iter().enumerate() {
         // The corners in the order they have on the packet as folded, also
@@ -698,6 +708,36 @@ fn axis_height(rises: bool, roots: &[Root], levels: &[Level], thickness: f64) ->
     } else {
         rests.map(|level| level.bottom(thickness)).reduce(f64::min).unwrap_or(0.0)
     }
+}
+
+/// The facet that keeps its place in the packet frame when the hinges of the
+/// shape can turn every facet; `None` if some facet turns with none of
+/// them, as in every preset, for that facet keeps its place by itself.
+///
+/// Each opened fold turns its flap and leaves the rest in place. If the
+/// flaps cover the whole sheet, as when the crease of each of two folds lies
+/// in the flap of the other, no paper stays where it was. Which paper ends
+/// up where then depends on the order in which the folds are unfolded and
+/// opened, and that order changes when an angle reaches 0°: the shape is
+/// the same, but the plane as a whole jumps. The anchor is chosen from the
+/// list of hinges, not from their angles, so that it stays the same while
+/// any angle changes, also to and from 180°: of the facets that the fewest
+/// hinges turn, the first in the packet as folded.
+fn anchor(cut: &[Facet], origins: &[usize], hinges: &[HingeAngle]) -> Option<usize> {
+    let turned_by = |facet: &Facet| hinges.iter().filter(|hinge| facet.moved_by.contains(&hinge.step)).count();
+    let (origin, fewest) = cut.iter().map(turned_by).enumerate().min_by_key(|&(_, count)| count)?;
+    if fewest == 0 {
+        return None;
+    }
+    origins.iter().position(|&of| of == origin)
+}
+
+/// A motion of the flat packet as a motion of the packet frame. Paper that
+/// a mirror turns over lies upside down: the height changes its sign.
+fn lifted(motion: &Isometry2) -> DAffine3 {
+    let up = if motion.is_mirrored() { -DVec3::Z } else { DVec3::Z };
+    let (x, y) = (motion.apply_dir(DVec2::X).extend(0.0), motion.apply_dir(DVec2::Y).extend(0.0));
+    DAffine3::from_mat3_translation(glam::DMat3::from_cols(x, y, up), motion.apply(DVec2::ZERO).extend(0.0))
 }
 
 /// The rigid motion of a joint: a turn about its line at `height`.

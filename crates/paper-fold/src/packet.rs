@@ -3,7 +3,7 @@
 use paper_geom::{ConvexPolygon, DVec2, Isometry2, LENGTH_EPS, Line2, Side, Thickness};
 
 use crate::crease_pattern::{Assignment, CreasePattern};
-use crate::layers::{Crossing, passes_through};
+use crate::layers::{Crossing, lie_flat, passes_through};
 use crate::mirror::{CreasePiece, crease_of};
 use crate::motion::{Motion, NoSpineAt, Plan, halves};
 use crate::pile::{ThickestPlace, thickest_place};
@@ -626,7 +626,12 @@ pub(crate) fn move_parts(packet: &Packet, parts: Vec<Part>, line: &Line2, motion
         FoldError::NoSpine { at: Location { facet: parts[piece].origin, on_sheet } }
     })?;
     let moving: Vec<bool> = parts.iter().map(|part| part.moving).collect();
-    let plan = Plan::new(&outlines, &moving, halves).map_err(|between| {
+    let flat = || {
+        let staying = joined.iter().filter(|pair| !moving[pair.lower] && !moving[pair.upper]);
+        let flat = staying.filter(|pair| lie_flat(&parts[pair.lower].facet.placement, &outlines, pair));
+        flat.map(|pair| (pair.lower, pair.upper)).collect()
+    };
+    let plan = Plan::new(&outlines, &moving, flat, halves).map_err(|between| {
         // The halves of a reverse fold would have to lie on both sides of
         // this layer: one of them would pass through it.
         let on_sheet = Mark::Point(parts[between].facet.outline.centroid());
@@ -767,6 +772,18 @@ pub(crate) fn check_blocked(
 
 /// Counts the layers that bend at the fold line, where most of them lie on
 /// top of each other, and refuses a flap that is too narrow for their bend.
+///
+/// The width is the farthest reach of any moving part past the line, also
+/// of a part that bends elsewhere along the line or that is joined to the
+/// stack only through paper that stays. So a deep stack of narrow layers
+/// passes if other moving paper reaches far. The exact rule, not built:
+/// at each place along the line, the layers that bend there form a stack of
+/// `k`; the moving paper joined on the sheet to these layers must reach
+/// `MIN_FLAP_WIDTH_IN_RADII · k` thicknesses past the line at that place,
+/// measured across the line there, not at the farthest corner of the flap.
+/// A narrow layer squeezed between wider ones of its stack bends with them;
+/// asking each layer's own flap to be wide refuses ordinary folds that
+/// catch a thin corner of an inner layer.
 fn check_thickness(
     parts: &[Part],
     outlines: &[ConvexPolygon],

@@ -10,16 +10,21 @@
 //! a lattice, and is renewed every [`FLEX_AIR_EVERY`](super::FLEX_AIR_EVERY)
 //! steps ([`renew`]).
 //!
-//! A strip turns as one flat piece, as D48 decides, so the air does not see
-//! a mode that bends the paper inside a strip, along its chord: a trailing
-//! edge bent up, which a strip of the dart crosses, turns the whole strip by
-//! a part of its turn. Two finer ways were tried on the classic dart. Each
-//! vortex moving with a motion fitted to the paper under it, a quarter of
-//! the chord: the 42 Hz mode diverged in a throw at 15 m/s. Each vortex
-//! moving with the panel under it: the push of the glide load on the first
-//! mode matched the mesh within 0.1 % (per strip: 11 % low), but the air
-//! then damped the 42 Hz mode negatively, by twice the paper's own damping,
-//! and it diverged as well.
+//! A strip turns as one flat piece, as D48 decides, and it does not pitch
+//! with the bending (D60): its centre moves and it turns about its chord
+//! and its normal as the paper under it does, never about its span axis.
+//! Paper that bends along the chord of a strip, such as a trailing edge
+//! bent up or a wing bent along its length, gives the strip camber, not a
+//! pitch. A strip that pitched with the rigid motion fitted to such paper
+//! carried its lift at the quarter chord ahead of the turn: a trailing edge
+//! turned down then raised the lift that turned it further, where the air
+//! on a real flap pushes it back. Its air stiffness drove the modes of the
+//! dart's trailing edges, and a frozen dart fluttered from 17 m/s. The
+//! lattice cannot say what camber does: a trailing edge of 18 mm is half a
+//! panel of its strip. Each vortex moving with the paper under it (with the
+//! panel under it, or with the paper at its control point and under each
+//! piece) gives the same driving air stiffness on these modes and makes a
+//! mode grow from 5.5 m/s (FX3, `docs/flight/flexible-plane.md`, D60).
 
 use paper_geom::{DMat3, DQuat, DVec3};
 
@@ -52,8 +57,13 @@ pub(crate) struct ModeMotion {
 }
 
 impl ModeMotion {
-    fn new(motion: &RigidMotion) -> ModeMotion {
-        ModeMotion { at_origin: motion.shift - motion.turn.cross(motion.centre), turn: motion.turn }
+    /// `motion` without its turn about the span axis of `strip`; the centre
+    /// of the strip moves as `motion` moves it (D60).
+    fn of_strip(motion: &RigidMotion, strip: &Strip) -> ModeMotion {
+        let span = strip.normal.cross(strip.upstream).normalize_or_zero();
+        let turn = motion.turn - span * motion.turn.dot(span);
+        let centre = motion.shift + motion.turn.cross(strip.centre - motion.centre);
+        ModeMotion { at_origin: centre - turn.cross(strip.centre), turn }
     }
 
     /// The displacement of the body point `x`.
@@ -76,7 +86,7 @@ pub(crate) type Footprint = Vec<Vec<ModeMotion>>;
 
 /// The footprint of each of `lattices` on the paper of `mesh` in the stiff
 /// shape, for the `modes`: the rigid motion that fits the mesh under each
-/// strip best, `φ_sk` and `ψ_sk` of D48.
+/// strip best, `φ_sk` and `ψ_sk` of D48, without its pitch (D60).
 pub(crate) fn footprints(lattices: &[Lattice; 6], mesh: &Mesh, modes: &[Mode]) -> Vec<Footprint> {
     let paper = MeshPaper::new(mesh);
     let motions = |strip: &Strip| -> Vec<ModeMotion> {
@@ -85,7 +95,10 @@ pub(crate) fn footprints(lattices: &[Lattice; 6], mesh: &Mesh, modes: &[Mode]) -
         // fit fails only for a region whose points lie on one line; such a
         // strip does not move.
         let fitted = |mode: &Mode| fit(&region, &paper.rest, &mode.pattern);
-        modes.iter().map(|mode| fitted(mode).map_or(ModeMotion::default(), |m| ModeMotion::new(&m))).collect()
+        modes
+            .iter()
+            .map(|mode| fitted(mode).map_or(ModeMotion::default(), |m| ModeMotion::of_strip(&m, strip)))
+            .collect()
     };
     lattices.iter().map(|lattice| lattice.strips.iter().map(motions).collect()).collect()
 }
@@ -164,7 +177,7 @@ impl<'a> MeshPaper<'a> {
 
 /// The barycentric weights of the point of the triangle `corners` that lies
 /// closest to `p` (Ericson, "Real-Time Collision Detection", 2005, 5.1.5).
-fn closest_on_triangle(p: DVec3, [a, b, c]: [DVec3; 3]) -> [f64; 3] {
+pub(super) fn closest_on_triangle(p: DVec3, [a, b, c]: [DVec3; 3]) -> [f64; 3] {
     let (ab, ac, ap) = (b - a, c - a, p - a);
     let (d1, d2) = (ab.dot(ap), ac.dot(ap));
     if d1 <= 0.0 && d2 <= 0.0 {
@@ -204,20 +217,18 @@ fn closest_on_triangle(p: DVec3, [a, b, c]: [DVec3; 3]) -> [f64; 3] {
 /// square metre of mode size: `a_kl` of D46, row-major. The strip formula of
 /// the stiff plane (`added_mass.rs`) on the strips of `lattice`, each by its
 /// share: a strip of chord `c` and width `w` carries `π/4 · c² w` along its
-/// normal and `π/128 · c⁴ w` about its span axis, as far as the mode moves
-/// and turns it there.
+/// normal, as far as the mode moves it there. The term of the strip formula
+/// for a turn about the span axis drops out: the strips do not pitch with
+/// the bending (D60).
 pub(crate) fn air_mass(lattice: &Lattice, footprint: &Footprint, count: usize) -> Vec<f64> {
     use std::f64::consts::PI;
     let mut matrix = vec![0.0; count * count];
     for (strip, modes) in lattice.strips.iter().zip(footprint) {
-        let span = strip.normal.cross(strip.upstream);
         let through: Vec<f64> = modes.iter().map(|m| m.at(strip.centre).dot(strip.normal)).collect();
-        let spin: Vec<f64> = modes.iter().map(|m| m.turn.dot(span)).collect();
         let mass = strip.share * PI / 4.0 * strip.chord.powi(2) * strip.width;
-        let inertia = strip.share * PI / 128.0 * strip.chord.powi(4) * strip.width;
         for k in 0..count {
             for l in 0..count {
-                matrix[k * count + l] += mass * through[k] * through[l] + inertia * spin[k] * spin[l];
+                matrix[k * count + l] += mass * through[k] * through[l];
             }
         }
     }

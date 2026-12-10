@@ -19,3 +19,12 @@ pub const LENGTH_EPS: f64 = 1e-9;
 
 /// A polygon with less area than this, in m², counts as empty.
 pub const AREA_EPS: f64 = 1e-12;
+
+/// A line and an edge count as parallel if the sine of the angle between
+/// them is below this.
+///
+/// Across a sheet 0.3 m wide, two such lines drift apart by less than a
+/// picometre, far below [`LENGTH_EPS`], so treating them as parallel loses
+/// nothing; and a crossing point computed from a smaller sine would lie
+/// farther away than any length the crate handles.
+pub const PARALLEL_EPS: f64 = 1e-12;

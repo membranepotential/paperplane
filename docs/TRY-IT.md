@@ -62,6 +62,10 @@ Over plain `http` from another device a browser offers no WebGPU, so the phone u
 - Anything that looks wrong, is cut off, or is too small to hit on the phone.
 - Frame rate, fan noise, CPU and GPU load on your machine and in your browsers.
 
+## One measurement on real paper
+
+The flight model can let the paper bend, and a plane thrown too hard then folds up. How stiff a folded dart really is, nobody has measured. Ten minutes with a dart, a ruler and a 1-cent coin settle it: the steps are in [flight/flexible-plane.md, "The owner's measurement"](flight/flexible-plane.md#the-owners-measurement). The program flies stiff planes until then.
+
 ## Known to be weak on 2026-12-10
 
 Work on these is running or planned; see [STATUS.md](../STATUS.md).
@@ -73,6 +77,6 @@ Work on these is running or planned; see [STATUS.md](../STATUS.md).
 | Fold screen | An earlier step's line cannot be changed, only deleted and folded again. On a phone the card for a typed measure covers much of the paper. |
 | Look | Beside a crease that is pressed flat, a whole triangle of the paper is shaded dark, also where no layer lies on it. While a fold turns, the turning flap is drawn thicker by itself and meets the pile only when it lies flat. |
 | Throw screen | No force arrows in the replay. A click on "Throw it" within 0.3 s of opening a plane still waits up to half a second in the browser. A plane that the air folds up is drawn unfolded. The "can fold up" mark shows where the paper begins to strain; the fold itself comes up to 10 m/s higher. |
-| Tucks and reverse folds | Found by a review on 2026-12-10, being fixed: an inside reverse fold is refused ("paper would pass through paper") when any other folded layer lies beside the flap, even far away; a tuck next to a crease that was folded and opened again can be accepted although the flap passes through the sheet. Left out for now: a flap with two spines, squash and sink folds; a reverse fold cannot be opened in the Shape step. The preview of a reverse fold shows only arrows and dashed outlines. |
+| Tucks and reverse folds | Left out for now: a flap with two spines, squash and sink folds; a reverse fold cannot be opened in the Shape step. The preview of a reverse fold shows only arrows and dashed outlines. Known and open: a fold line that runs within about a hundredth of a millimetre of an older guide line, almost parallel to it, can leave a crease pattern that breaks Maekawa's theorem; found only by random programs so far. |
 | Saving | Two tabs or windows on the same planes share one "plane in work": the next start opens the plane of the one that wrote last, so save a plane before you close a second window. Two changes of the same plane at the same instant in two windows can lose one of them. |
 | Not built | Story mode, sound, Steam. |

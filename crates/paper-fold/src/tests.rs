@@ -4,6 +4,7 @@
 //! programs built from landmarks is in `tests/fuzz.rs`.
 
 mod fuzz;
+mod layering;
 mod moves;
 
 use paper_geom::{Angle, DVec2, DVec3, LENGTH_EPS, Line2};
@@ -147,15 +148,15 @@ proptest! {
     #[test]
     fn folding_keeps_the_paper_whole(recipes in prop::collection::vec(recipe(), 1..8)) {
         let (program, packets) = legal_sequence(&recipes);
+        // Every packet: the area, no torn crease, Maekawa and Kawasaki, the
+        // recorded crease, and the layer order, checked from the definition.
+        for (step, packet) in packets.iter().enumerate().skip(1) {
+            if let Err(why) = fuzz::check_packet(packet) {
+                prop_assert!(false, "after step {}: {}", step - 1, why);
+            }
+        }
         let packet = packets.last().unwrap();
         let paper = packet.paper();
-
-        let area: f64 = packet.facets().iter().map(|f| f.outline.area()).sum();
-        prop_assert!((area - paper.size.area()).abs() < 1e-9, "area {area}");
-        prop_assert_eq!(torn_crease(packet), None);
-        if let Some(violation) = flat_foldability_violation(packet) {
-            prop_assert!(false, "{}", violation);
-        }
 
         let plane = shape(packet, &Shape::default()).expect("a flat packet always shapes");
         prop_assert!((plane.mass() - paper.mass()).abs() < 1e-12);

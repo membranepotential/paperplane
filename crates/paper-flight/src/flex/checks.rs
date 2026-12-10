@@ -25,7 +25,7 @@ pub(crate) fn preset(name: &str) -> PlaneGeometry {
     shape(&fold(&program).expect("it folds"), &program.shape).expect("it shapes")
 }
 
-const PRESETS: [&str; 8] =
+pub(super) const PRESETS: [&str; 8] =
     ["classic_dart", "front_four", "heavy_nosed", "nakamura_lock", "suzanne", "the_basic", "the_champ", "the_stable"];
 
 /// A flat piece of a hand-made sheet: its corners on the paper, and where a
@@ -392,7 +392,7 @@ fn a_fold_opened_by_a_torque_turns_by_the_crease_stiffness_and_comes_back() {
 // The presets.
 
 /// The flight model and the mesh of a preset with the default paper.
-fn preset_mesh(name: &str, layers: Layers) -> (PlaneGeometry, FlightModel, Structure, MeshModel) {
+pub(super) fn preset_mesh(name: &str, layers: Layers) -> (PlaneGeometry, FlightModel, Structure, MeshModel) {
     let plane = preset(name);
     let model = FlightModel::new(&plane).expect("a flight model");
     let structure = Structure::new(&plane, &model, StiffnessParams::default()).expect("a structure");
@@ -483,7 +483,12 @@ fn glide(model: &FlightModel) -> Vec<crate::SurfaceLoad> {
 /// The surface `loads` spread over the points as a pressure that is linear
 /// across each surface, as the stiffness check spreads it. Newtons per
 /// point, body frame.
-fn spread(plane: &PlaneGeometry, model: &FlightModel, mesh: &MeshModel, loads: &[crate::SurfaceLoad]) -> Vec<DVec3> {
+pub(super) fn spread(
+    plane: &PlaneGeometry,
+    model: &FlightModel,
+    mesh: &MeshModel,
+    loads: &[crate::SurfaceLoad],
+) -> Vec<DVec3> {
     let gap = stack_gap(plane.paper().thickness.metres());
     let surfaces = model.surfaces();
     let surface_of: Vec<Option<usize>> = mesh

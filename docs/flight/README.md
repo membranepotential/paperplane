@@ -352,7 +352,7 @@ The factor depends on the two sums only. It is continuous, and it leaves 1 where
 
 Measured 2026-12-10: the guard acts in 4 of the 264 corpus flights, all of `paired_flaps_open_together` (5 and 15 m/s thrown cleanly, 5 and 10 m/s released 3° off). These are the 4 flights whose energy rises without it. It acts for 0.9 % to 3.1 % of their time in the air and moves their landings by 0.02 m, 5.67 m, 1.07 m and 0.49 m; no other landing moves. In 20000 random throws of the corpus planes it acts in 193: in 182 the two powers add up to a gain at the start of a step, in 11 to a loss within the 2 %. Without it the energy rises in 182. Three tests hold the rule: `paired_flaps_open_together` thrown at 5 m/s and released 3° off gains no energy (without the guard it gains 3.3e-4 of its kinetic energy in one step); along a path of motions that crosses the onset of the guard the load has no step (between neighbours of 3000 steps it changes by at most 8.6e-4 of the load, half as much as at twice the distance); and the factor itself for given powers. The 2 % are needed because the powers are balanced at the start of a step and the integration over the step adds an error: with 0 %, 11 of 6000 random throws gained up to 2.5e-8 of their kinetic energy in a step.
 
-**Measured again after D30 ([D36](#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-tip-keeps-its-promise)).** `Simulation::energy_guard` now counts the steps in which the guard acts and the smallest share of a group of loads it keeps. The guard acts in 3 of the 264 corpus flights, all of `guides_and_folds_along_creases` (15 m/s thrown cleanly, 10 and 15 m/s released 3° off), a plane that turns over in pitch and flies tail first. It acts in 0.92 %, 1.26 % and 0.35 % of their steps and keeps at least 0.26 of a group. `paired_flaps_open_together` no longer trips it; the 4 flights above are from before D30. `tests/corpus_flights.rs` lists the 3 flights with a bound on the share of steps each, and requires that the guard keeps at least 0.2 of a group in every flight.
+**Measured again after D30 ([D36](#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-tip-keeps-its-promise)).** `Simulation::energy_guard` now counts the steps in which the guard acts and the smallest share of a group of loads it keeps. The guard acts in 3 of the 264 corpus flights (3 of 270 after the corpus grew; `the_guard_on_the_power_of_the_air_loads_acts_rarely_and_lightly`), all of `guides_and_folds_along_creases` (15 m/s thrown cleanly, 10 and 15 m/s released 3° off), a plane that turns over in pitch and flies tail first. It acts in 0.92 %, 1.26 % and 0.35 % of their steps and keeps at least 0.26 of a group. `paired_flaps_open_together` no longer trips it; the 4 flights above are from before D30. `tests/corpus_flights.rs` lists the 3 flights with a bound on the share of steps each, and requires that the guard keeps at least 0.2 of a group in every flight.
 
 ### Which part of the centre of pressure is geometry, which is measurement
 
@@ -563,7 +563,7 @@ Assumptions: small deflections, elastic paper, no buckling. `E` and the 30° lim
 
 ### Step 2: flexible plane
 
-The design of this step is on its own page: [flexible-plane.md](flexible-plane.md) (D46 to D49, 2026-12-10). It keeps the mesh below but does not integrate it in flight: the mesh is solved once per plane for its bending patterns, and the flight carries at most 8 shape coordinates beside the rigid body. The paragraphs below are the plan as it stood before that design.
+The design of this step is on its own page: [flexible-plane.md](flexible-plane.md) (D46 to D49, 2026-12-10; D60 to D62 after FX3). It is built: `Simulation::flexible` flies a plane whose paper bends ([the crate README](../../crates/paper-flight/README.md#the-flexible-plane-flight)); the app does not use it yet. It keeps the mesh below but does not integrate it in flight: the mesh is solved once per plane for its bending patterns, and the flight carries at most 8 shape coordinates beside the rigid body. The classic dart thrown at 20 m/s turns its wings by 20°, as step 1 says. The paragraphs below are the plan as it stood before that design.
 
 The plane becomes a mesh of springs, the bar-and-hinge model that Origami Simulator uses for folding ([research](../research/03-folding.md#physical-fold-simulation)):
 
@@ -943,7 +943,7 @@ A flight has exactly one class: the first of this list whose rule holds. The rul
 | `RepeatedStalls { stalls }` | Stalled twice or more | Stalled: the angle of attack left the range between plus and minus the stall angle of this plane. Over: it came back inside by the width of the stall transition (6°) or to half the stall angle, whichever is larger (`recovery_angle` in `report.rs`), so a plane that hovers at its stall angle stalls once |
 | `StallAndRecovery` | Stalled once and flew nose first again | |
 | `StallAndDrop` | Stalled once and was still stalled at the end | |
-| `HitWall` | The flight ended at a wall and none of the above holds | A plane that loops, swerves or stalls and then meets a wall is named after what it did: the wall is where that took it, and the event `Touched` names it ([D26](#d26-the-report-names-the-cause)) |
+| `HitWall` | The flight ended at a wall and none of the above holds. In the code (`FlightClass` in `report.rs`) it is tested after the stalls, the swerves and the drift beside the line, just before `Dive`, as this order says | A plane that loops, swerves or stalls and then meets a wall is named after what it did: the wall is where that took it, and the event `Touched` names it ([D26](#d26-the-report-names-the-cause)) |
 | `Dive` | The path at the end was steeper than 30° below the horizon and the air carried less than half the weight on average over the flight; or the path at the end was steeper than 60° | The path alone decides, not the speeds the plane takes ([D36](#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-tip-keeps-its-promise), which also has the history of the rule) |
 | `Glide` | None of the above | |
 
@@ -1343,7 +1343,7 @@ Before, every steep glide was nose-heavy, and the tip "bend the trailing edge up
 - `Handling::bank_after_error` is `BankAfterError::Flown(angle)` or `BankAfterError::NotFlown`. A yaw verdict without a flight is now a value of its own; `NotFlown` counts as "a small error grows".
 - `Balance::static_margin` is `None` for a plane without length.
 - The glide of the trim belongs to the final trim angle; before, it could be the glide of the angle of the pass before.
-- `Simulation::energy_guard` counts the guard of [D11](#the-blend): 3 of the 264 corpus flights, see there.
+- `Simulation::energy_guard` counts the guard of [D11](#the-blend): 3 of the 264 corpus flights, see there (3 of 270 in the corpus of December 2026, keeping at least 0.26 of a group).
 
 What stays open: the speed tips of the stall, loop and tumble classes are not checked against the plane's numbers; the bound 0.5 rests on the eight presets; the grid tests add about two minutes to `cargo test -p paper-flight`.
 
