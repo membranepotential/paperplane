@@ -89,12 +89,20 @@ impl Finding {
 #[derive(Debug, Clone, Default)]
 pub struct Watch {
     /// The phase of the throw screen in the last frame, while it is open.
-    phase: Option<&'static str>,
+    pub(super) phase: Option<&'static str>,
     /// How many throws of the series the last frame told.
     series: usize,
     /// The plane whose throws the record holds, and how many of them
     /// landed while the player watched.
-    record: Option<(FlightReady, usize)>,
+    pub(super) record: Option<(FlightReady, usize)>,
+    /// The controls cut in the last frame where nothing scrolls.
+    cut: Vec<String>,
+    /// The pairs of controls that overlapped in the last frame.
+    overlapping: Vec<(String, String)>,
+    /// Whether the plane flew after the last frame.
+    flew: bool,
+    /// Whether a field had the keyboard after the last frame.
+    typed: bool,
 }
 
 /// The frame just run, `took` long. Returns what is wrong with it.
@@ -103,16 +111,19 @@ pub fn after_frame(app: &Headless, watch: &mut Watch, took: Duration) -> Vec<Fin
     if took > Duration::from_secs(1) {
         found.push(Finding::new(Check::SlowFrame, format!("a frame took {} ms", took.as_millis())));
     }
-    found.extend(bad_numbers(app.texts()));
+    let typing = app.core().egui_ctx().egui_wants_keyboard_input();
+    found.extend(bad_numbers(app, typing || watch.typed));
+    watch.typed = typing;
     if let Some(layout) = app.core().layout() {
-        found.extend(controls_out_of_place(app, layout));
+        found.extend(controls_out_of_place(app, layout, &mut watch.cut));
         if layout.metrics.touch {
             found.extend(too_small_for_a_finger(app));
         }
     }
-    found.extend(overlaps(app));
+    found.extend(overlaps(app, &mut watch.overlapping));
     found.extend(scene_not_finite(app));
-    found.extend(throw_offered_wrongly(app));
+    found.extend(throw_offered_wrongly(app, watch.flew));
+    watch.flew = app.core().app().plane.flight_ready().is_ok();
     found.extend(throw_watch(app, watch));
     found
 }
@@ -124,9 +135,22 @@ pub fn after_action(plane: &Plane) -> Option<Finding> {
 
 /// "NaN", "inf" and "-0" in a text the player reads. A minus before a
 /// number that is written as zero is a negative zero: "-0.0 m", "−0°".
-fn bad_numbers(texts: &[ShownText]) -> Vec<Finding> {
-    texts
+///
+/// A number field the player types in shows what they typed until they
+/// leave it, and in the frame they leave it, so its text counts only from
+/// the frame after: `typing` says whether a field had the keyboard in this
+/// frame or the last.
+fn bad_numbers(app: &Headless, typing: bool) -> Vec<Finding> {
+    let fields: Vec<Rect> = app
+        .core()
+        .controls()
         .iter()
+        .filter(|(id, _)| typing && id.as_str().ends_with("-number"))
+        .map(|(_, control)| control.rect)
+        .collect();
+    app.texts()
+        .iter()
+        .filter(|shown| !fields.iter().any(|field| field.contains(shown.pos + egui::vec2(1.0, 1.0))))
         .filter(|shown| shows_bad_number(&shown.text))
         .map(|shown| Finding::new(Check::ShowsBadNumber, format!("{:?}", shown.text)))
         .collect()
@@ -167,11 +191,16 @@ fn scrolling_areas(app: &Headless, layout: &Layout) -> Vec<Rect> {
 }
 
 /// A control whose rectangle is not finite, is empty, reaches out of the
-/// window, or is cut where nothing scrolls.
-fn controls_out_of_place(app: &Headless, layout: &Layout) -> Vec<Finding> {
+/// window, or is cut where nothing scrolls in this frame and the last.
+/// One frame alone is no fault: egui places a floating card with its size
+/// of the frame before, so a card whose content grows reaches beyond its
+/// place for one frame. `cut_before` holds the controls cut in the last
+/// frame, and afterwards those of this one.
+fn controls_out_of_place(app: &Headless, layout: &Layout, cut_before: &mut Vec<String>) -> Vec<Finding> {
     let finite = |rect: Rect| rect.min.x.is_finite() && rect.min.y.is_finite() && rect.max.x.is_finite() && rect.max.y.is_finite();
     let scrolling = scrolling_areas(app, layout);
     let mut found = Vec::new();
+    let mut cut_now = Vec::new();
     for (id, control) in app.core().controls().iter() {
         let (rect, whole) = (control.rect, control.whole);
         let problem = if !finite(rect) || !finite(whole) {
@@ -184,12 +213,16 @@ fn controls_out_of_place(app: &Headless, layout: &Layout) -> Vec<Finding> {
             && control.is_cut()
             && !scrolling.iter().any(|area| area.expand(1.0).contains_rect(rect))
         {
-            Some(format!("{id} is cut where nothing scrolls: {rect:?} of {whole:?}"))
+            cut_now.push(id.as_str().to_owned());
+            cut_before
+                .contains(&id.as_str().to_owned())
+                .then(|| format!("{id} is cut where nothing scrolls: {rect:?} of {whole:?}"))
         } else {
             None
         };
         found.extend(problem.map(|detail| Finding::new(Check::ControlOutOfPlace, detail)));
     }
+    *cut_before = cut_now;
     found
 }
 
@@ -218,7 +251,11 @@ fn too_small_for_a_finger(app: &Headless) -> Vec<Finding> {
 /// layer of egui (a menu, a dialog, a card) is on top, it alone gets the
 /// pointer; the registry does not say which layer a control is on, so a
 /// layer above the background at the middle of the overlap stands for it.
-fn overlaps(app: &Headless) -> Vec<Finding> {
+/// As for a cut control, an overlap counts only in two frames in a row:
+/// egui learns where a floating layer is in the frame after it first shows.
+/// `before` holds the pairs of the last frame, and afterwards those of
+/// this one.
+fn overlaps(app: &Headless, before: &mut Vec<(String, String)>) -> Vec<Finding> {
     let ctx = app.core().egui_ctx();
     let floats = |at: Pos2| ctx.layer_id_at(at).is_some_and(|layer| layer.order != egui::Order::Background);
     let pressed: Vec<_> = app
@@ -228,6 +265,7 @@ fn overlaps(app: &Headless) -> Vec<Finding> {
         .filter(|(id, control)| control.enabled && control.pressed && id.as_str() != "view")
         .collect();
     let mut found = Vec::new();
+    let mut now = Vec::new();
     for (index, (first, a)) in pressed.iter().enumerate() {
         for (second, b) in &pressed[index + 1..] {
             if first == second {
@@ -237,11 +275,16 @@ fn overlaps(app: &Headless) -> Vec<Finding> {
             let holds = |outer: Rect, inner: Rect| outer.expand(0.5).contains_rect(inner);
             let apart = holds(a.rect, b.rect) || holds(b.rect, a.rect) || floats(shared.center());
             if shared.width() > 1.0 && shared.height() > 1.0 && !apart {
-                let detail = format!("{first} and {second} overlap: {:?} and {:?}", a.rect, b.rect);
-                found.push(Finding::new(Check::ControlsOverlap, detail));
+                let pair = (first.as_str().to_owned(), second.as_str().to_owned());
+                if before.contains(&pair) {
+                    let detail = format!("{first} and {second} overlap: {:?} and {:?}", a.rect, b.rect);
+                    found.push(Finding::new(Check::ControlsOverlap, detail));
+                }
+                now.push(pair);
             }
         }
     }
+    *before = now;
     found
 }
 
@@ -262,12 +305,16 @@ fn scene_not_finite(app: &Headless) -> Option<Finding> {
 
 /// The step control offers Throw for a plane that does not fly, or the
 /// Throw step shows another plane than the one in work.
-fn throw_offered_wrongly(app: &Headless) -> Option<Finding> {
+///
+/// The fold screen changes the plane after the top bar is drawn, so the
+/// step control shows the plane as it was at the start of the frame:
+/// `flew` says whether the plane flew then.
+fn throw_offered_wrongly(app: &Headless, flew: bool) -> Option<Finding> {
     let state = app.core().app();
     let ready = state.plane.flight_ready();
     let offered = app.control("step-throw").is_some_and(|control| control.enabled);
     match (ready, state.stage()) {
-        (Err(error), _) if offered => Some(format!("Throw is offered for a plane that does not fly: {error}")),
+        (Err(error), _) if offered && !flew => Some(format!("Throw is offered for a plane that does not fly: {error}")),
         (Err(error), Stage::Throw(_)) => Some(format!("the Throw step is open with a plane that does not fly: {error}")),
         (Ok(plane), Stage::Throw(stage)) if !same_plane(plane, stage.plane()) => {
             Some("the Throw step throws another plane than the one in work".to_owned())
@@ -462,6 +509,32 @@ mod tests {
         assert!(!may_follow("landed", "series-done"));
         assert!(may_follow("charging", "aiming"));
         assert!(!may_follow("flying", "charging"));
+    }
+
+    /// The checks of the throw screen read what they need: a throw with
+    /// the exact values lands, the record holds it, and the card and the
+    /// flight panel each show a distance and a time.
+    #[test]
+    fn the_throw_checks_see_a_landing_its_record_and_its_card() {
+        use super::super::{Action, Device, Gesture, Player, Setup, Tolerate, Window, control};
+        let window = Window { size: [1280.0, 800.0], scale: 1.0, touch: false };
+        let dart = crate::plane::Origin::Preset(paper_fold::Preset::ClassicDart);
+        let mut player = Player::new(Setup { window, plane: Some(dart) }, Tolerate::Nothing);
+        for name in ["step-throw", "throw-exact", "throw"] {
+            assert!(player.app.is_visible(name), "{name}");
+            player.perform(&Action::Point(control(name, [0.5, 0.5]), Gesture::Click(Device::Mouse))).expect(name);
+            player.perform(&Action::Wait(0.5)).expect(name);
+        }
+        player.perform(&Action::Rest).expect("the flight lands and the program rests");
+        assert_eq!(player.watch.phase, Some("landed"));
+        assert_eq!(player.watch.record.as_ref().map(|(_, count)| *count), Some(1));
+        assert_eq!(record_length(&player.app), 1);
+        let texts = player.app.texts();
+        let card = player.app.control("throw-result").expect("the card shows").whole;
+        let on_card = value_above(texts.iter().filter(|shown| card.contains(shown.pos)), throw_text::DISTANCE);
+        let on_panel = value_beside(texts.iter().filter(|shown| !card.contains(shown.pos)), throw_text::DISTANCE);
+        assert!(on_card.is_some_and(|value| value.ends_with(" m")), "{on_card:?}");
+        assert_eq!(on_card, on_panel);
     }
 
     #[test]

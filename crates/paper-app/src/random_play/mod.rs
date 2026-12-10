@@ -11,7 +11,7 @@
 //!
 //! A failure prints the seed, the check, and the short list of actions as
 //! Rust code to paste into a regression test. Defects that are known and
-//! not fixed yet are listed in [`KNOWN`]; the standing run lets exactly
+//! not fixed yet are listed in [`known::KNOWN`]; the standing run lets exactly
 //! those pass, so that a new defect still fails it.
 //!
 //! Run the hunt with, for example:
@@ -23,8 +23,7 @@
 
 mod actions;
 mod checks;
-#[cfg(test)]
-mod scratch;
+mod known;
 mod shrink;
 
 use std::collections::BTreeMap;
@@ -35,6 +34,7 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2};
 
 pub use self::actions::{Action, Device, Dice, Drag, Gesture, Middle, Place, Seen, WINDOWS, Window, control};
 use self::checks::{Check, Finding, Watch};
+use self::known::KNOWN;
 use crate::core::Core;
 use crate::headless::Headless;
 use crate::plane::Origin;
@@ -94,25 +94,6 @@ impl std::fmt::Display for Failure {
     }
 }
 
-/// A defect found by the random player and not fixed yet: a finding of
-/// `check` whose detail contains `detail`. The standing run lets it pass;
-/// `test` is the regression test that shows it.
-#[derive(Debug, Clone, Copy)]
-pub struct Known {
-    pub check: Check,
-    pub detail: &'static str,
-    pub test: &'static str,
-}
-
-impl Known {
-    fn covers(&self, finding: &Finding) -> bool {
-        finding.check == self.check && finding.detail.contains(self.detail)
-    }
-}
-
-/// Every defect the standing run lets pass, each with its regression test.
-pub const KNOWN: &[Known] = &[];
-
 /// Whether a run lets the defects of [`KNOWN`] pass.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tolerate {
@@ -130,14 +111,16 @@ struct Player {
     checked_program: Option<paper_fold::FoldProgram>,
 }
 
-/// Seconds the program may keep asking for frames after an action without
-/// input before it counts as never resting; a flight, a replay and a
-/// series get [`REST_IN_FLIGHT`].
+/// Seconds the program may keep asking for frames without input before it
+/// counts as never resting, after a flight, a replay or a series ended;
+/// with them it gets [`REST_IN_FLIGHT`] in all.
 const REST_WITHIN: f64 = 5.0;
 const REST_IN_FLIGHT: f64 = 150.0;
 /// A program asks for its next frame within this time while it animates;
 /// anything later counts as rest.
 const AWAKE: Duration = Duration::from_secs(1);
+/// The shortest time between two frames of a blinking text cursor.
+const BLINK: Duration = Duration::from_millis(300);
 
 type Checked = Result<(), Finding>;
 
@@ -400,6 +383,11 @@ impl Player {
             player.frame(|app| app.advance(0.0))
         };
         press(self, "undo")?;
+        // Undo may do nothing, as while the menu has the pointer; then
+        // there is nothing to redo.
+        if self.app.core().app().plane.program() == &before {
+            return Ok(());
+        }
         if !offered(&self.app, "redo") {
             return Err(Finding::new(Check::UndoRedoChanges, "after undo, redo is not offered"));
         }
@@ -412,37 +400,38 @@ impl Player {
 
     /// No input until the program sleeps, as the window would: a frame at
     /// once when it asks for one, a later frame after the time it asks for.
+    /// A field that has the keyboard blinks its text cursor, a frame each
+    /// half second, as long as it has it: that counts as rest.
     fn rest(&mut self) -> Checked {
-        let mut passed = 0.0;
+        // Seconds without input in all, and since the last flight, replay
+        // or series was on screen.
+        let (mut passed, mut still) = (0.0, 0.0);
         loop {
             let after = self.app.repaint_after();
-            if after >= AWAKE {
+            let blinks = self.app.core().egui_ctx().egui_wants_keyboard_input() && after >= BLINK;
+            if after >= AWAKE || blinks {
                 return Ok(());
             }
-            let allowed = match self.app.core().app().stage() {
-                Stage::Throw(stage) => match stage.told().map(|told| told.phase) {
-                    Some("flying" | "series" | "replay") => REST_IN_FLIGHT,
-                    _ => REST_WITHIN,
-                },
-                _ => REST_WITHIN,
+            let phase = match self.app.core().app().stage() {
+                Stage::Throw(stage) => stage.told().map(|told| told.phase),
+                _ => None,
             };
-            if passed > allowed {
-                let phase = match self.app.core().app().stage() {
-                    Stage::Throw(stage) => stage.told().map(|told| told.phase),
-                    _ => None,
-                };
+            if matches!(phase, Some("flying" | "series" | "replay")) {
+                still = 0.0;
+            }
+            if passed > REST_IN_FLIGHT || still > REST_WITHIN {
                 let detail = format!(
-                    "still asks for a frame after {after:?} after {passed:.1} s without input, in {:?} {phase:?}",
+                    "still asks for a frame after {after:?} after {still:.1} s without input, in {:?} {phase:?}",
                     self.app.step()
                 );
                 return Err(Finding::new(Check::NeverRests, detail));
             }
-            if after.is_zero() {
-                passed += 1.0 / 60.0;
-                self.frame(|app| app.advance(0.0))?;
-            } else {
-                passed += after.as_secs_f64();
-                self.frame(|app| app.pause(after.as_secs_f64()))?;
+            let seconds = if after.is_zero() { 1.0 / 60.0 } else { after.as_secs_f64() };
+            passed += seconds;
+            still += seconds;
+            match after.is_zero() {
+                true => self.frame(|app| app.advance(0.0))?,
+                false => self.frame(|app| app.pause(seconds))?,
             }
         }
     }

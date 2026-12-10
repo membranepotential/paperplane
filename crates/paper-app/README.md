@@ -462,6 +462,38 @@ PAPERPLANE_UPDATE_SNAPSHOTS=1 cargo test -p paper-app      # rewrite every refer
 | `tests/snapshots.rs` | The gallery and each step on a desktop (1280 by 800) and a phone (390 by 844 at 2 pixels per point), the open sheet upright and sideways, a phone with a notch, a plane that does not fold. |
 | A test of this README | The options section above equals `paperplane --help`. |
 
+### The random player
+
+`src/random_play/` plays the whole program through the headless runner with actions nobody scripted, and checks after every frame what must always hold. From a seed it draws one action at a time from what the last frame shows: a press of any control of the registry (disabled ones too), clicks, double clicks, long presses, drags and pinches on the dots of the paper, on the view, on panels and beside the window, with the mouse or fingers, a second finger or a cancelled touch during a drag, keys with and without Ctrl, Shift or Alt and with repeats, text typed into the number fields, time from a frame to ten seconds, and new window sizes, pixel ratios and focus. Runs start in each of nine windows, from 1280 by 800 to a phone of 320 by 480, in the gallery or with a plane of the gallery in the Fold step.
+
+| Check | What must hold |
+|---|---|
+| `Panics` | The program does not panic. |
+| `ShowsBadNumber` | No text shows "NaN", an infinity, or a negative zero such as "-0.0 m". |
+| `ControlOutOfPlace` | Every control has a finite, non-empty rectangle inside the window, cut only where something scrolls. |
+| `TooSmallForAFinger` | On a touch screen every enabled control is at least 44 points each way. |
+| `ControlsOverlap` | No two enabled controls on the same layer overlap, unless one holds the other. |
+| `SceneNotFinite` | The camera and the pose of the paper are finite. |
+| `PlaneNotItsProgram` | The plane is what its program gives when written as RON, read back, folded and shaped anew. |
+| `ThrowOfferedWrongly` | Throw is offered only for a plane that flies, and the Throw step throws the plane in work. |
+| `UndoRedoChanges` | Undo, then redo, gives the program as it was. |
+| `NeverRests` | Without input the program stops asking for frames within 5 s, 150 s during a flight, a replay or a series. |
+| `SlowFrame` | No frame takes more than a second. |
+| `ThrowPhaseJumps` | The throw screen moves only along the transitions of its phases. |
+| `RecordLosesThrow` | The flight record keeps every throw that landed, up to its 32. |
+| `CardDisagrees` | The result card states the distance and time the flight panel shows. |
+
+A failure is cut down to a short list of actions that still fails, and printed with its seed and check as Rust code to paste into a regression test. Defects found and not fixed yet are listed in `KNOWN` in `src/random_play/mod.rs`, each with its regression test, which is ignored with the reason `known defect`; the standing run lets exactly those pass.
+
+```sh
+cargo test -p paper-app --lib random_play                          # the standing run: a few seeds, under a minute
+cargo test -p paper-app --lib random_play -- --ignored known       # the regression tests of the known defects: they fail
+PAPERPLANE_RANDOM_SEEDS=0..2000 PAPERPLANE_RANDOM_LENGTH=200 PAPERPLANE_RANDOM_THREADS=6 \
+    cargo test -p paper-app --release --lib random_play::hunt -- --ignored --nocapture   # the hunt
+```
+
+The hunt prints each distinct failure once, shrunk, as it is found, and at the end how often each was met. A release build plays about ten times as fast as a debug build.
+
 ### Snapshots
 
 A snapshot reference is two files; `golden::check` compares both.
