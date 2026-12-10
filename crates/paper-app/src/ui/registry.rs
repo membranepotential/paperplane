@@ -25,6 +25,12 @@ impl TestId {
         TestId(Cow::Owned(format!("{kind}-{name}")))
     }
 
+    /// The name of a part of this control, such as `speed-number` for the
+    /// number field of the slider `speed`.
+    pub fn part(&self, part: &str) -> Self {
+        TestId(Cow::Owned(format!("{}-{part}", self.0)))
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -50,6 +56,7 @@ pub struct Registry {
     controls: Vec<(TestId, Control)>,
     surfaces: Vec<Rect>,
     pictures: Vec<Rect>,
+    marks: Vec<(egui::Pos2, crate::screen::MarkKind)>,
 }
 
 impl Registry {
@@ -64,6 +71,13 @@ impl Registry {
     /// the picture of a plane in the gallery: 3D scene again.
     pub fn pictures(&self) -> &[Rect] {
         &self.pictures
+    }
+
+    /// The dots of the 3D view drawn in the frame, where they are on
+    /// screen: the points a fold can start from or snap to. They are no
+    /// controls and have no names; a test picks them by their place.
+    pub fn marks(&self) -> &[(egui::Pos2, crate::screen::MarkKind)] {
+        &self.marks
     }
 
     /// The control called `name`. `None` if it was not drawn or is fully
@@ -123,6 +137,11 @@ pub fn record_surface(ctx: &egui::Context, rect: Rect) {
     if rect.is_positive() {
         ctx.data_mut(|data| data.get_temp_mut_or_default::<Registry>(storage()).surfaces.push(rect));
     }
+}
+
+/// Records a dot of the 3D view. See [`Registry::marks`].
+pub fn record_mark(ctx: &egui::Context, at: egui::Pos2, kind: crate::screen::MarkKind) {
+    ctx.data_mut(|data| data.get_temp_mut_or_default::<Registry>(storage()).marks.push((at, kind)));
 }
 
 /// Records a rendered picture drawn on a paper surface.

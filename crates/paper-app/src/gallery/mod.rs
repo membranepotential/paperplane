@@ -22,14 +22,18 @@
 //! - **The grid** (`grid`): a card for every entry of [`Origin::all`],
 //!   grouped by kind, with a picture, the name, the kind with two facts,
 //!   and one line of description. `current`, the entry the plane being
-//!   built still is, is marked. Arrow keys move between the cards, Enter
-//!   opens one. A plane that does not fold or shape still has its card,
+//!   built still is, is marked. Arrow keys move the keyboard focus between
+//!   the cards, the tab key moves it on as everywhere, Enter opens the card
+//!   that has it. A plane that does not fold or shape still has its card,
 //!   which says why.
 //! - **The page of one plane** (`detail`), for checking a preset by eye: a
 //!   large picture the player turns, fixed views from above, the side, the
 //!   front and behind, the flat packet, the fold steps one by one with the
 //!   crease pattern, the facts, and what is known about the design. Its two
 //!   actions ask the shell to open the Fold or the Throw step with the plane.
+//!   The fixed views stand in a row right below the large picture at every
+//!   window size, and each place has one owner of a gesture: on the picture
+//!   a drag turns and the wheel zooms, beside it both scroll.
 //!
 //! Every plane is folded once, when the gallery first shows, and kept in
 //! [`GalleryState`]: the cards need facts of the shaped plane, and pictures
@@ -54,6 +58,8 @@ use paper_render::{Pose, Setting};
 use crate::pictures::PictureScene;
 use crate::plane::{Origin, Plane};
 use crate::screen::{GalleryFrame, GalleryOutput, Placed};
+use crate::ui::registry::TestId;
+use crate::ui::widgets::Tab;
 use crate::view::{Bounds, FIELD_OF_VIEW, Framing, Orbit, ViewOffset};
 
 /// What the gallery keeps between visits: the open page, and the planes,
@@ -84,15 +90,38 @@ impl GalleryState {
 /// The two pages of the gallery.
 #[derive(Debug, Clone, PartialEq)]
 enum Page {
-    /// Every plane as a card. `focus` is the card the arrow keys stand on.
-    Grid { focus: Option<Origin> },
+    /// Every plane as a card.
+    Grid { focus: Focus },
     /// One plane, large.
     Detail(Detail),
 }
 
 impl Default for Page {
     fn default() -> Self {
-        Page::Grid { focus: None }
+        Page::Grid { focus: Focus::Nowhere }
+    }
+}
+
+/// The card of the grid the arrow keys stand on. It follows the keyboard
+/// focus, which the tab key moves too; it never holds the focus on a card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Focus {
+    /// No card had the keyboard focus yet.
+    Nowhere,
+    /// This card has the keyboard focus, or had it last of all cards.
+    At(Origin),
+    /// This card takes the keyboard focus when it is next drawn, once:
+    /// after an arrow key, and coming back from the card's page.
+    MoveTo(Origin),
+}
+
+impl Focus {
+    /// The card the arrow keys stand on.
+    fn card(self) -> Option<Origin> {
+        match self {
+            Focus::Nowhere => None,
+            Focus::At(origin) | Focus::MoveTo(origin) => Some(origin),
+        }
     }
 }
 
@@ -144,6 +173,20 @@ impl Look {
             Look::Shaped(Viewpoint::Behind) => "behind",
             Look::Flat => "flat",
         }
+    }
+}
+
+/// The fixed views as a row of names, where the page has no room for a
+/// picture of each.
+impl Tab for Look {
+    const ALL: &'static [Look] = &Look::FIXED;
+
+    fn label(self) -> &'static str {
+        text::look_short(self)
+    }
+
+    fn test_id(self) -> TestId {
+        TestId::prefixed("gallery-view", self.test_name())
     }
 }
 
@@ -367,7 +410,7 @@ pub fn show(ui: &mut Ui, frame: &GalleryFrame<'_>, state: &mut GalleryState, cur
             let entry = planes.iter().find(|entry| entry.origin == detail.origin).expect("a page shows a listed plane");
             match detail::show(ui, frame, entry, detail) {
                 detail::Action::Stay => (None, None),
-                detail::Action::Back => (Some(Page::Grid { focus: Some(detail.origin) }), None),
+                detail::Action::Back => (Some(Page::Grid { focus: Focus::MoveTo(detail.origin) }), None),
                 detail::Action::Open(open) => (None, Some(open)),
             }
         }

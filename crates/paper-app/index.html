@@ -51,13 +51,16 @@
       software: null,
       softwareWarning: false,
       frameTime: null,
+      frameTimes: [],
       screen: null,
       step: null,
       layout: null,
       sheetOpen: false,
       frames: 0,
+      frameCauses: [],
       camera: null,
       controls: {},
+      marks: [],
       rect(name) { return this.controls[name] ?? null; },
     };
     // A browser without WebAssembly, or a module that fails to load, never

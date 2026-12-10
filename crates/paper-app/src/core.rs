@@ -8,6 +8,7 @@
 //! the window out, draws the top bar and the sheet, calls the open screen,
 //! and turns what the screen returns into a scene for the renderer.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use egui::{Id, Pos2, Rect, Sense, Ui, Vec2, ViewportId};
@@ -19,8 +20,8 @@ use crate::gallery;
 use crate::graphics::Graphics;
 use crate::pictures::{PictureJob, PictureWork, Pictures};
 use crate::screen::{
-    Areas, CameraRequest, GalleryFrame, MAX_DT, OpenPlane, PanelAreas, Placed, Pointer, Projection, Request,
-    SceneContent, SceneLine, ScreenFrame, ScreenOutput, ViewInput, WORK_SPOT,
+    Areas, CameraRequest, Destination, GalleryFrame, MAX_DT, OpenPlane, PanelAreas, Placed, Pointer, Projection,
+    Request, SceneContent, SceneLine, ScreenFrame, ScreenOutput, ViewInput, WORK_SPOT,
 };
 use crate::state::{App, FoldView, ScreenMut, Stage, Step};
 use crate::throw_stage::{self, ThrowTab};
@@ -123,6 +124,9 @@ struct Shell {
     about_open: bool,
     /// The player has dismissed the warning about a software renderer.
     software_warning_dismissed: bool,
+    /// The last frame was asked for the Throw step and said "One moment";
+    /// this frame enters it. See [`Core::open_step`].
+    entering_throw: bool,
     /// The player's changes to the orbit camera since `view_of` opened.
     view: ViewOffset,
     view_of: Option<Step>,
@@ -139,6 +143,7 @@ impl Core {
             menu_open: false,
             about_open: false,
             software_warning_dismissed: false,
+            entering_throw: false,
             view: ViewOffset::default(),
             view_of: app.step(),
             camera: HALL_CAMERA,
@@ -246,6 +251,10 @@ impl Core {
         raw.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, points));
         raw.viewports.entry(ViewportId::ROOT).or_default().native_pixels_per_point = Some(scale);
         let dt = if dt.is_finite() { dt.clamp(0.0, MAX_DT) } else { 0.0 };
+        if std::mem::take(&mut self.shell.entering_throw) {
+            // Asked for in the last frame, for a plane that flies.
+            let _ = self.app.go_to(Step::Throw);
+        }
 
         let ctx = self.ctx.clone();
         let mut scene = None;
@@ -281,22 +290,58 @@ impl Core {
         // Egui holds the insets; the layout places everything in the whole
         // window and keeps content out of them itself.
         let (screen, safe) = ctx.input(|input| (input.viewport_rect(), input.safe_area_insets().0));
-        let layout = Layout::new(screen, safe, metrics, sheet_open, slot_buttons(&self.app));
+        // The warning has a strip of the layout of its own, as high as its
+        // text needs at this width, so that no card of a screen meets it.
+        let warning = self.software_warning();
+        let notice_height = if warning {
+            let width = Layout::notice_width(screen, safe);
+            widgets::notice_height(ctx, metrics, width, text::software_warning(), text::DISMISS)
+        } else {
+            0.0
+        };
+        let layout = Layout::new(screen, safe, metrics, sheet_open, slot_buttons(&self.app), notice_height);
         self.layout = Some(layout);
 
+        // Decided before anything is drawn: a key that closes the menu in
+        // this frame must not reach the screen in the same frame.
+        let covered = self.shell.panel_open();
         ctx.root_ui(|ui| {
-            let (scene, below_top_bar) = match self.app.stage() {
-                Stage::Gallery => (self.gallery(ui, &layout, dt), layout.content),
-                _ => (self.step_screen(ui, &layout, dt), layout.view),
+            let scene = match self.app.stage() {
+                Stage::Gallery => self.gallery(ui, &layout, dt, covered),
+                _ => self.step_screen(ui, &layout, dt, covered),
             };
-            if self.software_warning()
-                && widgets::notice(ui, "software-warning", below_top_bar, text::software_warning(), text::DISMISS)
-            {
-                self.shell.software_warning_dismissed = true;
+            if warning {
+                let (bar, content) = (layout.notice_bar, layout.notice);
+                if widgets::notice(ui, "software-warning", bar, content, text::software_warning(), text::DISMISS) {
+                    self.shell.software_warning_dismissed = true;
+                    ui.ctx().request_repaint();
+                }
+            }
+            if self.shell.entering_throw {
+                widgets::busy_note(ui, "one-moment", layout.content, text::ONE_MOMENT);
             }
             self.about(ui);
             scene
         })
+    }
+
+    /// Opens `step`, which this frame was asked for. Fold and Shape open at
+    /// once. Entering Throw takes a moment a player notices, because the
+    /// program then works out how the plane flies (some tenths of a second
+    /// for a plane with many folds; see the README, "Slow starts"). So this
+    /// frame only says "One moment", and the next one enters the step: the
+    /// player reads the message while the program is busy, instead of
+    /// looking at a click that seems to have done nothing.
+    fn open_step(&mut self, step: Step) {
+        let enters_throw =
+            step == Step::Throw && self.app.step() != Some(Step::Throw) && self.app.plane.flight_ready().is_ok();
+        if enters_throw {
+            self.shell.entering_throw = true;
+        } else {
+            // The step control and the screens offer Throw only for a
+            // plane that flies; if one asks anyway, the step stays.
+            let _ = self.app.go_to(step);
+        }
     }
 
     /// The About panel: name and version, what the program draws with, and
@@ -324,20 +369,29 @@ impl Core {
     }
 
     /// The gallery covers the view, so the hall behind it stays empty.
-    fn gallery(&mut self, ui: &mut Ui, layout: &Layout, dt: f64) -> SceneFrame {
+    fn gallery(&mut self, ui: &mut Ui, layout: &Layout, dt: f64, covered: bool) -> SceneFrame {
         let below_top_bar = Rect::from_min_max(layout.top_bar.left_bottom(), layout.screen.max);
         widgets::bar(ui, "gallery", below_top_bar);
         let from_bar = self.top_bar(ui, layout);
         if let ScreenMut::Gallery { state, current } = self.app.screen_mut() {
             let frame = GalleryFrame { area: layout.content, pictures: &self.pictures, dt };
+            let withheld = covered.then(|| Withheld::take(ui.ctx()));
             let output = gallery::show(ui, &frame, state, current);
+            if let Some(withheld) = withheld {
+                withheld.give_back(ui.ctx());
+            }
             if output.animating {
                 ui.ctx().request_repaint();
             }
-            if let Some(OpenPlane { origin, step }) = output.open {
-                self.app.open_plane(origin);
-                // Throw opens only for a plane that flies; otherwise Fold stays.
-                let _ = self.app.go_to(step);
+            if let Some(OpenPlane { origin, to }) = output.open {
+                match to {
+                    Destination::FoldFromStart => self.app.open_plane_at_the_sheet(origin),
+                    Destination::Throw => {
+                        self.app.open_plane(origin);
+                        // Throw opens only for a plane that flies; otherwise Fold stays.
+                        self.open_step(Step::Throw);
+                    }
+                }
                 ui.ctx().request_repaint();
             } else if let Some(request) = from_bar {
                 self.change_screen(ui.ctx(), request);
@@ -353,7 +407,7 @@ impl Core {
     }
 
     /// One of the three steps: the 3D view with the screen's panels around it.
-    fn step_screen(&mut self, ui: &mut Ui, layout: &Layout, dt: f64) -> SceneFrame {
+    fn step_screen(&mut self, ui: &mut Ui, layout: &Layout, dt: f64, covered: bool) -> SceneFrame {
         if self.app.step() != self.shell.view_of {
             self.shell.view = ViewOffset::default();
             self.shell.view_of = self.app.step();
@@ -378,15 +432,23 @@ impl Core {
 
         let from_bar = self.top_bar(ui, layout);
         widgets::bar(ui, "bottom-bar", layout.bottom_bar);
+        let withheld = covered.then(|| Withheld::take(ui.ctx()));
         let ScreenOutput { scene, camera, pointer, animating, request } = self.screen(ui, layout, &view, dt);
+        if let Some(withheld) = withheld {
+            withheld.give_back(ui.ctx());
+        }
         let scene = shifted(scene, shift);
 
         let camera = match camera {
-            CameraRequest::Orbit(orbit) => {
+            CameraRequest::Orbit(orbit) | CameraRequest::OrbitAnew(orbit) => {
+                let anew = matches!(camera, CameraRequest::OrbitAnew(_));
+                if anew {
+                    self.shell.view = ViewOffset::default();
+                }
                 let subject = Bounds { centre: orbit.subject.centre + shift, ..orbit.subject };
                 let aspect = f64::from(layout.view.width() / layout.view.height().max(1.0));
                 let framing = view::Orbit { subject, ..orbit }.framing(aspect);
-                if pointer == Pointer::Camera {
+                if pointer == Pointer::Camera && !covered && !anew {
                     navigate(&mut self.shell.view, ui, &view.response, &framing, layout.view);
                 }
                 self.shell.view.camera(&framing)
@@ -412,11 +474,7 @@ impl Core {
 
     fn change_screen(&mut self, ctx: &egui::Context, request: Request) {
         match request {
-            // The step control and the screens offer Throw only for a plane
-            // that flies; if one asks anyway, the step stays.
-            Request::GoTo(step) => {
-                let _ = self.app.go_to(step);
-            }
+            Request::GoTo(step) => self.open_step(step),
             Request::OpenGallery => self.app.open_gallery(),
         }
         ctx.request_repaint();
@@ -454,7 +512,7 @@ impl Core {
         }
         let mut chosen = None;
         if self.shell.menu_open {
-            let (picked, beside) = widgets::dropdown(ui, "app-menu-list", button.rect, |ui| {
+            let (picked, dismissed) = widgets::dropdown(ui, "app-menu-list", button.rect, |ui| {
                 // The gallery needs no way to itself.
                 let gallery =
                     !in_gallery && widgets::menu_item(ui, TestId::new("menu-gallery"), text::GALLERY, false).clicked();
@@ -466,7 +524,7 @@ impl Core {
                 (false, true) => self.shell.about_open = true,
                 (false, false) => {}
             }
-            if beside || picked != (false, false) {
+            if dismissed || picked != (false, false) {
                 self.shell.menu_open = false;
                 ui.ctx().request_repaint();
             }
@@ -483,14 +541,20 @@ impl Core {
         match self.app.screen_mut() {
             ScreenMut::Fold { view: fold_view, state, plane } => {
                 if let Some(sheet) = sheet {
-                    sheet_chrome(ui, &sheet, &mut state.tab, open);
+                    // In the Shape step the first tab holds the sliders
+                    // that shape the plane, under the title "Shape".
+                    let label = |tab: FoldTab| match (tab, fold_view) {
+                        (FoldTab::Steps, FoldView::Shaped) => fold_stage::text::SHAPE,
+                        _ => tab.label(),
+                    };
+                    sheet_chrome(ui, &sheet, &mut state.tab, open, label);
                 }
                 let frame = ScreenFrame { areas: areas::<FoldTab>(layout, state.tab), view, dt };
                 fold_stage::show(ui, &frame, fold_view, state, plane)
             }
             ScreenMut::Throw { stage, state } => {
                 if let Some(sheet) = sheet {
-                    sheet_chrome(ui, &sheet, &mut state.tab, open);
+                    sheet_chrome(ui, &sheet, &mut state.tab, open, ThrowTab::label);
                 }
                 let frame = ScreenFrame { areas: areas::<ThrowTab>(layout, state.tab), view, dt };
                 throw_stage::show(ui, &frame, stage, state)
@@ -498,13 +562,55 @@ impl Core {
             #[cfg(test)]
             ScreenMut::Probe(probe) => {
                 if let Some(sheet) = sheet {
-                    sheet_chrome(ui, &sheet, &mut probe.tab, open);
+                    sheet_chrome(ui, &sheet, &mut probe.tab, open, crate::probe::ProbeTab::label);
                 }
-                let frame = ScreenFrame { areas: areas::<crate::probe::ProbeTab>(layout, probe.tab), view, dt };
+                let areas = areas::<crate::probe::ProbeTab>(layout, probe.tab);
+                let frame = ScreenFrame { areas, view, dt };
                 probe.show(ui, &frame)
             }
             ScreenMut::Gallery { .. } => unreachable!("the gallery has its own frame"),
         }
+    }
+}
+
+impl Shell {
+    /// Whether a panel of the shell is open: the menu or the About panel.
+    /// The screen below then gets no input, see [`Withheld`].
+    fn panel_open(&self) -> bool {
+        self.menu_open || self.about_open
+    }
+}
+
+/// The input a screen does not see while a panel of the shell is open over
+/// it: every event of the frame, the keys that are down, and the pointer.
+///
+/// The panels themselves are modal layers of egui, so the widgets of the
+/// screen sense nothing anyway. A screen also reads the keyboard and the
+/// pointer from `ui.input` without a widget, as the gallery does for its
+/// arrow keys and the throw screen for Space; this takes those away for the
+/// time the screen runs, and gives them back to the panel, which is drawn
+/// after it. No screen has to know that a panel exists.
+struct Withheld {
+    events: Vec<egui::Event>,
+    keys_down: HashSet<egui::Key>,
+    pointer: egui::PointerState,
+}
+
+impl Withheld {
+    fn take(ctx: &egui::Context) -> Self {
+        ctx.input_mut(|input| Withheld {
+            events: std::mem::take(&mut input.events),
+            keys_down: std::mem::take(&mut input.keys_down),
+            pointer: std::mem::take(&mut input.pointer),
+        })
+    }
+
+    fn give_back(self, ctx: &egui::Context) {
+        ctx.input_mut(|input| {
+            input.events = self.events;
+            input.keys_down = self.keys_down;
+            input.pointer = self.pointer;
+        });
     }
 }
 
@@ -580,9 +686,21 @@ fn paint_on_view(ui: &Ui, view: Rect, projection: &Projection, scene: &SceneCont
             }
         }
     }
+    // The renderer has drawn the lines into the picture, so the ghost lies
+    // on them and its outline hides a fold line along its edge. With a
+    // ghost in the scene the lines are drawn once more, on top of it: the
+    // same pens, and dashes that begin at the same end.
+    if scene.ghost.is_some() {
+        for line in &scene.lines {
+            if let (Some(from), Some(to)) = (projection.to_screen(line.from), projection.to_screen(line.to)) {
+                line.pen.paint(&painter, &[from, to]);
+            }
+        }
+    }
     for mark in &scene.marks {
         if let Some(at) = projection.to_screen(mark.at) {
             widgets::paint_mark(&painter, at, mark.kind);
+            registry::record_mark(ui.ctx(), at, mark.kind);
         }
     }
 }
@@ -672,9 +790,9 @@ fn areas<T: Tab>(layout: &Layout, tab: T) -> Areas<T> {
 
 /// The sheet's paper, grip and tabs. A tap on the grip or a tab opens it; a
 /// drag on the grip opens or closes it; a tap on the open tab closes it.
-fn sheet_chrome<T: Tab>(ui: &mut Ui, sheet: &Sheet, tab: &mut T, open: &mut bool) {
+fn sheet_chrome<T: Tab>(ui: &mut Ui, sheet: &Sheet, tab: &mut T, open: &mut bool, label: impl Fn(T) -> &'static str) {
     widgets::bar(ui, "sheet", sheet.rect);
-    let grip = widgets::grip(ui, TestId::new("sheet-grip"), sheet.grip, text::SHEET_GRIP);
+    let grip = widgets::grip(ui, TestId::new("sheet-grip"), sheet.grip, sheet.grip_target, text::SHEET_GRIP);
     if grip.clicked() {
         *open = !*open;
     }
@@ -692,7 +810,7 @@ fn sheet_chrome<T: Tab>(ui: &mut Ui, sheet: &Sheet, tab: &mut T, open: &mut bool
             _ => {}
         }
     }
-    if let Some(clicked) = widgets::tabs(ui, sheet.tabs, *tab) {
+    if let Some(clicked) = widgets::tabs_with(ui, sheet.tabs, *tab, label) {
         *open = !(*open && clicked == *tab);
         *tab = clicked;
     }

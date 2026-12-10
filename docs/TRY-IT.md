@@ -41,7 +41,7 @@ Over plain `http` from another device a browser offers no WebGPU, so the phone u
 5. **Throw.** Press "3 Throw".
    1. Aim and hold: move the pointer in the view to aim, press and hold to charge, let go to throw. Escape or the right mouse button cancels.
    2. "Exact values" in the throw panel: set speed and angles, press "Throw".
-   3. After the landing, read the result card and try "Throw again", "Replay" and "Throw it 20 times".
+   3. After the landing, read the result card and try "Throw again", "Slow-motion replay" and "Throw it 20 times".
 6. **A classic dart by hand**, if you want a full test of the fold screen: fold the sheet in half along its length and open it again (a "Crease" along the centre line), fold both top corners to the centre line, fold the new slanted edges to the centre line, fold the plane in half, fold each wing down. A test in the repository does exactly this through the screen and gets the same plane as the preset.
 
 ## What we would like to hear
@@ -61,9 +61,8 @@ Work on these is running or planned; see [STATUS.md](../STATUS.md).
 |---|---|
 | Flight | The presets fly too fast and too short: a toss ends after about one second, real ones float for two to four. The cause is under examination (trim of the presets, lift and drag of the model). |
 | Flight | The Stable, The Basic, Front Four and the Heavy-Nosed Plane roll over or turn away when released a few degrees crooked. |
-| Fold screen | No step that turns the paper over. No fold line by a measure, so Front Four cannot be folded by hand. An earlier step's line cannot be changed, only deleted. Nothing can be saved yet. |
+| Fold screen | Only the classic dart and The Basic can be folded completely by hand. The other six need a point at a measure ("20 mm from the edge") or a single flap inside a stack, which the screen cannot do yet. No step that turns the paper over. An earlier step's line cannot be changed, only deleted. Nothing can be saved yet. |
+| Fold screen | A plane folded by hand can end on its side in the Shape step if "Keel" is opened before "Wing angle". A fold made at an earlier step can leave bent corners that no longer fit; "Remove this bend" cures it. "Layers at the thickest place" is too high on five planes. |
 | Fold screen | The mirror line shows in the crease pattern only, not on the paper. On a phone the tool row runs off the right edge when a fold waits for "Fold", and hints say "click". |
-| Throw screen | The result card's sentence and tip come from a simple stand-in; the flight report of the model (twelve kinds of flight, a tip from the plane's own values) is being wired in. |
-| Gallery | The Basic is listed as a dart; its source calls it a glider for a gentle toss. |
-| Browser | Firefox sometimes keeps drawing when nothing moves (seen twice under heavy GPU load, not reproduced on a quiet machine). |
+| Throw screen | Some sentences on the result card read wrong: a toss far below a plane's slowest speed is called "Glided steadily", and some throws above the marked loop speed do not loop. No force arrows in the replay. On a phone held sideways the Throw panel is cut. |
 | Not built | Story mode, sound, saving and sharing planes, Steam. |
