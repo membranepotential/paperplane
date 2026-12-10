@@ -1,7 +1,8 @@
 //! Pictures of the throw screen for a person to look at: one throw from
 //! aiming to the replay and twenty throws, on a desktop and on a phone; the
 //! exact values with the balance drawing; and planes that loop, roll over
-//! and stall, each with what the card says of it.
+//! and stall, each with what the card says of it; and a throw too hard
+//! for the plane.
 //!
 //! ```text
 //! PAPERPLANE_THROW_PICTURES=/some/folder cargo test -p paper-app --lib throw_stage::tests::pictures -- --ignored
@@ -224,5 +225,37 @@ fn of_planes_that_loop_roll_over_and_stall() {
         let [id, speed, elevation, bank, name] = parts[..] else { panic!("five parts: {case}") };
         let number = |text: &str| text.parse::<f64>().expect("a number");
         a_flight_of(id, number(speed), number(elevation), number(bank), name);
+    }
+}
+
+/// The Stable at a full charge by aim and hold: the gauge with the mark of
+/// the speed above which a throw can fold it up, and the card after it
+/// folded up in the hand.
+#[test]
+#[ignore = "writes pictures for a person to look at"]
+fn of_a_throw_too_hard_for_the_plane() {
+    for device in [Device::Desktop, Device::Phone] {
+        let mut player = device.player();
+        player.app.core_mut().app_mut().open_plane(Origin::from_id("the_stable").expect("a plane of the gallery"));
+        player.app.advance(0.1);
+        player.app.click("step-throw").expect("the plane can be thrown");
+        player.app.advance(0.1);
+        let aim = player.in_view(0.5, 0.45);
+        if device.finger() {
+            player.finger_down(aim);
+        } else {
+            player.app.mouse_move(aim);
+            player.press(aim);
+        }
+        player.app.advance(1.3);
+        save(&mut player, &format!("too-hard-{}-1-full-charge", device.name()));
+        if device.finger() {
+            player.finger_up(aim)
+        } else {
+            player.release(aim)
+        }
+        player.until_done(10.0);
+        player.app.advance(2.5);
+        save(&mut player, &format!("too-hard-{}-2-card", device.name()));
     }
 }

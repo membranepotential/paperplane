@@ -55,7 +55,7 @@ text "Throw it 20 times" at 24.0 770.0 size 13 Proportional colour #1f2a2eff
 text "Every line is one of the 20 throws. Click the hall for the next throw." at 12.0 736.0 size 13 Proportional colour #1f2a2eff
 text "12.0 to 20.0 m" at 652.0 517.0 size 28 B612 Bold colour #1f2a2eff
 text "Distance of 20 throws" at 652.0 551.0 size 11 Proportional colour #5e6a6bff
-text "20 of 20: glided steadily." at 652.0 572.0 size 13 Proportional colour #1f2a2eff
+text "20 of 20: glided to the floor." at 652.0 572.0 size 13 Proportional colour #1f2a2eff
 text "Each close to 6.0 m/s, 10° up, nose 5° up." at 652.0 596.0 size 13 Proportional colour #5e6a6bff
 text "Throw again" at 774.0 636.0 size 13 Proportional colour #edf1e7ff
 text "Change the plane" at 664.0 676.0 size 13 Proportional colour #1f2a2eff

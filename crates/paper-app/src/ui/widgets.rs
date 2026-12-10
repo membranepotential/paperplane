@@ -770,8 +770,20 @@ pub fn time_slider(
 
 /// The result of a flight (D18 "Landed"): each value in large type over its
 /// label, one sentence that names what happened, and a tip if there is one.
-/// Put it into an [`overlay`] or a panel and add the buttons below it.
+/// Without values the card starts with the sentence. Put it into an
+/// [`overlay`] or a panel and add the buttons below it.
 pub fn result_card(ui: &mut Ui, values: &[(&str, &str)], sentence: &str, tip: Option<&str>) {
+    if !values.is_empty() {
+        values_row(ui, values);
+    }
+    paragraph(ui, sentence);
+    if let Some(tip) = tip {
+        note(ui, tip);
+    }
+}
+
+/// The values of a result card side by side, each over its label.
+fn values_row(ui: &mut Ui, values: &[(&str, &str)]) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = theme::SPACE_6;
         for (label, value) in values {
@@ -782,10 +794,6 @@ pub fn result_card(ui: &mut Ui, values: &[(&str, &str)], sentence: &str, tip: Op
             });
         }
     });
-    paragraph(ui, sentence);
-    if let Some(tip) = tip {
-        note(ui, tip);
-    }
 }
 
 /// Whether a text is ordinary guidance or explains a problem.

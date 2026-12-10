@@ -23,8 +23,9 @@ use crate::ui::widgets::Unit;
 const RAIL_HEIGHT: f32 = 120.0;
 const SHORT_RAIL: f32 = 72.0;
 const LOW_VIEW: f32 = 320.0;
-/// Width of the column left of the rail, for "glides" and "loops".
-const SPEEDS_COLUMN: f32 = 40.0;
+/// Width of the column left of the rail, for the names of the band and the
+/// ticks: "glides", "rears up" and "can fold up".
+const SPEEDS_COLUMN: f32 = 64.0;
 /// Width of the card: the speeds of the plane, the rail, the names of the
 /// marks.
 const CARD_WIDTH: f32 = 112.0 + SPEEDS_COLUMN;
