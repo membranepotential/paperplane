@@ -25,6 +25,12 @@ impl TestId {
         TestId(Cow::Owned(format!("{kind}-{name}")))
     }
 
+    /// The name of a part of this control, such as `speed-number` for the
+    /// number field of the slider `speed`.
+    pub fn part(&self, part: &str) -> Self {
+        TestId(Cow::Owned(format!("{}-{part}", self.0)))
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }

@@ -4,11 +4,11 @@
 //!
 //! | Kind | Widgets |
 //! |---|---|
-//! | Surfaces | [`panel`], [`panel_body`], [`bar`], [`row`], [`tool_row`], [`overlay`] |
+//! | Surfaces | [`panel`], [`panel_body`], [`bar`], [`row`], [`tool_row`], [`overlay`], [`overlay_of_width`] |
 //! | Text | [`panel_title`], [`paragraph`], [`note`], [`verdict`], [`hint_line`], [`number_readout`], [`live_readout`], [`result_card`] |
 //! | Buttons | [`primary_button`], [`secondary_button`], [`tool_button`], [`icon_button`], [`menu_button`], [`toggle`] |
-//! | Values | [`labelled_slider`], [`inline_slider`], [`gauge`], [`time_slider`] |
-//! | Lists | [`list_row`], [`menu_item`], [`choice_list`], [`tabs`], [`step_control`], [`plane_card`] |
+//! | Values | [`labelled_slider`], [`inline_slider`], [`number_slider`], [`gauge`], [`scale_gauge`], [`time_slider`]; a [`Scale`] gives the last two a band and named marks |
+//! | Lists | [`list_row`], [`menu_item`], [`choice_list`], [`tabs`], [`step_control`], [`plane_card`], [`plane_card_with`] |
 //! | Pictures | [`picture`], and the picture of a [`plane_card`] |
 //! | Menus | [`dropdown`] with [`menu_item`] |
 //! | Dialogs | [`confirm_dialog`], [`info_dialog`], [`notice`] |
@@ -45,14 +45,21 @@ pub fn panel<R>(ui: &mut Ui, name: &'static str, rect: Rect, contents: impl FnOn
 
 /// Content inside a surface someone else drew, such as the body of the
 /// sheet on a phone: scrolls like a panel's, without background or shadow.
+/// The content fills `rect`. The scroll bar stands right of it, in a margin
+/// of [`theme::SCROLL_BAR_GUTTER`] that the caller leaves free, as the
+/// padding of every panel and of the sheet does: on the content it would
+/// cover the last digits of a value that ends at the right edge.
 pub fn panel_body<R>(ui: &mut Ui, name: &'static str, rect: Rect, contents: impl FnOnce(&mut Ui) -> R) -> R {
-    let mut child = ui.new_child(UiBuilder::new().id_salt(name).max_rect(rect));
-    child.set_clip_rect(rect.intersect(ui.clip_rect()));
+    let with_bar = rect.with_max_x(rect.right() + theme::SCROLL_BAR_GUTTER);
+    let mut child = ui.new_child(UiBuilder::new().id_salt(name).max_rect(with_bar));
+    child.set_clip_rect(with_bar.intersect(ui.clip_rect()));
+    child.spacing_mut().scroll.bar_width = theme::SCROLL_BAR_GUTTER;
     egui::ScrollArea::vertical()
         .id_salt(name)
         .auto_shrink([false, false])
         .show(&mut child, |ui| {
-            ui.set_width(ui.available_width());
+            ui.set_width(rect.width());
+            ui.set_clip_rect(ui.clip_rect().intersect(Rect::everything_left_of(rect.right())));
             contents(ui)
         })
         .inner
@@ -108,8 +115,8 @@ pub fn row<R>(ui: &mut Ui, name: &'static str, rect: Rect, contents: impl FnOnce
 }
 
 /// A card of paper that floats over the 3D view, such as the result of a
-/// flight: placed at `anchor` of `within`, as high as its content. It takes
-/// the pointer from the view behind it.
+/// flight: placed at `anchor` of `within`, as high as its content and
+/// [`theme::CARD_WIDTH`] wide. It takes the pointer from the view behind it.
 pub fn overlay<R>(
     ui: &mut Ui,
     name: &'static str,
@@ -117,8 +124,21 @@ pub fn overlay<R>(
     anchor: Align2,
     contents: impl FnOnce(&mut Ui) -> R,
 ) -> R {
+    overlay_of_width(ui, name, within, anchor, theme::CARD_WIDTH, contents)
+}
+
+/// [`overlay`] with a content `width` points wide, such as a narrow column
+/// of gauges beside the view. Narrower where `within` has less room.
+pub fn overlay_of_width<R>(
+    ui: &mut Ui,
+    name: &'static str,
+    within: Rect,
+    anchor: Align2,
+    width: f32,
+    contents: impl FnOnce(&mut Ui) -> R,
+) -> R {
     let room = within.shrink(theme::SPACE_4);
-    let width = theme::CARD_WIDTH.min(room.width() - 2.0 * theme::SPACE_3).max(0.0);
+    let width = width.min(room.width() - 2.0 * theme::SPACE_3).max(0.0);
     let shown = floating(name, Order::Middle)
         .pivot(anchor)
         .fixed_pos(anchor.pos_in_rect(&room))
@@ -345,6 +365,257 @@ pub fn inline_slider(
     registry::record(ui, id, &response, true);
     ui.add_space(theme::SPACE_3);
     response
+}
+
+/// What a scale shows besides its value: a band of values that are fine,
+/// and values with a name. Used by [`scale_gauge`] and [`number_slider`].
+/// `Scale::default()` shows neither.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Scale<'a> {
+    /// The values that are fine, such as the speeds a plane flies at: a
+    /// band of highlighter behind the rail. A gauge whose value lies
+    /// outside it turns `mountain` red.
+    pub band: Option<RangeInclusive<f64>>,
+    /// Values with a name, such as the stall angle: each a tick across the
+    /// rail with its name beside it.
+    pub marks: &'a [(f64, &'a str)],
+}
+
+impl Scale<'_> {
+    /// Whether `value` lies outside the band. Never without a band.
+    fn out_of_band(&self, value: f64) -> bool {
+        self.band.as_ref().is_some_and(|band| !band.contains(&value))
+    }
+}
+
+/// How far along `range` a value lies, from 0 to 1.
+fn share(range: &RangeInclusive<f64>, value: f64) -> f32 {
+    let span = (range.end() - range.start()).max(f64::EPSILON);
+    ((value - range.start()) / span).clamp(0.0, 1.0) as f32
+}
+
+/// The names of a scale's marks below a rail that lies across: each stands
+/// under its tick where there is room, and a row lower where it would run
+/// into the name before it.
+struct MarkNames {
+    /// Per mark: its tick, counted from the rail's left end; its name; the
+    /// name's left edge, counted the same way; its row.
+    names: Vec<(f32, Arc<Galley>, f32, usize)>,
+    row_height: f32,
+    rows: usize,
+}
+
+impl MarkNames {
+    /// The names for a rail `width` wide on which `x_of` places a value.
+    fn new(ui: &Ui, scale: &Scale<'_>, width: f32, x_of: impl Fn(f64) -> f32) -> Self {
+        let font = FontId::proportional(theme::TEXT_SMALL);
+        let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
+        let mut marks: Vec<(f32, Arc<Galley>)> = scale
+            .marks
+            .iter()
+            .map(|(at, name)| (x_of(*at), ui.painter().layout_no_wrap((*name).to_owned(), font.clone(), theme::PENCIL)))
+            .collect();
+        marks.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut row_ends: Vec<f32> = Vec::new();
+        let names = marks
+            .into_iter()
+            .map(|(tick, name)| {
+                let name_width = name.size().x;
+                let left = (tick - name_width / 2.0).clamp(0.0, (width - name_width).max(0.0));
+                let row = row_ends.iter().position(|end| end + theme::SPACE_1 <= left).unwrap_or(row_ends.len());
+                row_ends.resize(row_ends.len().max(row + 1), 0.0);
+                row_ends[row] = left + name_width;
+                (tick, name, left, row)
+            })
+            .collect();
+        MarkNames { names, row_height, rows: row_ends.len() }
+    }
+
+    fn height(&self) -> f32 {
+        self.rows as f32 * (self.row_height + theme::SPACE_1 / 2.0)
+    }
+
+    /// The ticks, for a rail that begins at `left` and is crossed over `across`.
+    fn ticks(&self, painter: &Painter, left: f32, across: egui::Rangef) -> Vec<Shape> {
+        let stroke = Stroke::new(theme::ICON_STROKE, theme::INK);
+        self.names
+            .iter()
+            .map(|(tick, ..)| {
+                let x = painter.round_to_pixel_center(left + tick);
+                Shape::line_segment([Pos2::new(x, across.min), Pos2::new(x, across.max)], stroke)
+            })
+            .collect()
+    }
+
+    /// Paints the names, with the first row at `top`.
+    fn paint(self, painter: &Painter, left: f32, top: f32) {
+        let row = self.row_height + theme::SPACE_1 / 2.0;
+        for (_, name, name_left, in_row) in self.names {
+            let at = Pos2::new(left + name_left, top + theme::SPACE_1 / 2.0 + in_row as f32 * row);
+            painter.galley(at, name, theme::PENCIL);
+        }
+    }
+}
+
+/// A slider with a field for the exact number: the label, the field with
+/// the value and its unit, and the slider below. The player drags the
+/// slider, or clicks the field and types. `scale` adds a band and named
+/// marks to the slider, such as the speeds a plane flies at;
+/// `Scale::default()` adds nothing. The response is the slider's and the
+/// field's together: `changed()` is true when either changed the value.
+/// Test names: `<id>` for the slider, `<id>-number` for the field.
+pub fn number_slider(
+    ui: &mut Ui,
+    id: TestId,
+    label: &str,
+    value: &mut f64,
+    range: RangeInclusive<f64>,
+    unit: Unit,
+    scale: &Scale<'_>,
+) -> Response {
+    let height = metrics(ui).control_height;
+    let span = (range.end() - range.start()).abs();
+    let field = ui
+        .horizontal(|ui| {
+            ui.label(egui::RichText::new(label).color(theme::PENCIL));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().interact_size = Vec2::new(theme::NUMBER_FIELD_WIDTH, height);
+                let field = egui::DragValue::new(value)
+                    .range(range.clone())
+                    .speed(span / 200.0)
+                    .fixed_decimals(unit.decimals())
+                    .suffix(unit.suffix());
+                ui.add(field)
+            })
+            .inner
+        })
+        .inner;
+    paint_focus(ui, &field);
+    registry::record(ui, id.part("number"), &field, true);
+
+    // The band and the ticks lie behind the slider's handle.
+    let behind = ui.painter().add(Shape::Noop);
+    let slider = ui
+        .scope(|ui| {
+            ui.spacing_mut().slider_width = ui.available_width();
+            ui.spacing_mut().interact_size.y = height;
+            ui.add(egui::Slider::new(value, range.clone()).show_value(false).text(""))
+        })
+        .inner;
+    let slider = slider.on_hover_cursor(CursorIcon::PointingHand);
+    let rect = slider.rect;
+    // Where egui's slider puts the middle of its handle for a value.
+    let reach = rect.height() / 2.5;
+    let reach = match ui.visuals().handle_shape {
+        egui::style::HandleShape::Circle => reach,
+        egui::style::HandleShape::Rect { aspect_ratio } => reach * aspect_ratio,
+    };
+    let x_of = |value: f64| reach + (rect.width() - 2.0 * reach) * share(&range, value);
+    let across =
+        egui::Rangef::new(rect.center().y - theme::GAUGE_TICK / 2.0, rect.center().y + theme::GAUGE_TICK / 2.0);
+    let names = MarkNames::new(ui, scale, rect.width(), x_of);
+    let mut shapes = Vec::new();
+    if let Some(band) = &scale.band {
+        let along = (rect.left() + x_of(*band.start()))..=(rect.left() + x_of(*band.end()));
+        let band = Rect::from_x_y_ranges(along, across);
+        shapes.push(Shape::rect_filled(band, CornerRadius::same(theme::CORNER), theme::MARKER));
+    }
+    shapes.extend(names.ticks(ui.painter(), rect.left(), across));
+    ui.painter().set(behind, Shape::Vec(shapes));
+    if names.rows > 0 {
+        let (below, _) = ui.allocate_exact_size(Vec2::new(rect.width(), names.height()), Sense::hover());
+        names.paint(ui.painter(), rect.left(), below.top());
+    }
+    paint_focus(ui, &slider);
+    registry::record(ui, id, &slider, true);
+    slider.union(field)
+}
+
+/// Which way a [`scale_gauge`] lies.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GaugeShape {
+    /// The rail lies across the panel, with the names of the marks below.
+    Across,
+    /// The rail stands `height` points high, such as a height or a speed
+    /// beside the view, with the names of the marks at its right.
+    Upright { height: f32 },
+}
+
+/// A live value on a scale with a band and any number of named marks, such
+/// as the speed of a flight with the speeds the plane flies at as the band
+/// and its stall speed as a mark. Outside the band the bar turns `mountain`
+/// red. [`gauge`] is the simple case of one limit.
+pub fn scale_gauge(
+    ui: &mut Ui,
+    label: &str,
+    value: f64,
+    range: RangeInclusive<f64>,
+    unit: Unit,
+    scale: &Scale<'_>,
+    shape: GaugeShape,
+) {
+    live_readout(ui, label, &unit.format(value));
+    let colour = if scale.out_of_band(value) { theme::MOUNTAIN } else { theme::VALLEY };
+    let corner = CornerRadius::same(theme::CORNER);
+    let inset = (theme::GAUGE_TICK - theme::GAUGE_RAIL) / 2.0;
+    match shape {
+        GaugeShape::Across => {
+            let width = ui.available_width();
+            let names = MarkNames::new(ui, scale, width, |value| width * share(&range, value));
+            let size = Vec2::new(width, theme::GAUGE_TICK + names.height());
+            let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+            response.widget_info(|| WidgetInfo::slider(false, value, label));
+            if !ui.is_rect_visible(rect) {
+                return;
+            }
+            let painter = ui.painter();
+            let x_of = |value: f64| rect.left() + rect.width() * share(&range, value);
+            let across = egui::Rangef::new(rect.top(), rect.top() + theme::GAUGE_TICK);
+            if let Some(band) = &scale.band {
+                let band = Rect::from_x_y_ranges(x_of(*band.start())..=x_of(*band.end()), across);
+                painter.rect_filled(band, corner, theme::MARKER);
+            }
+            let rail = Rect::from_x_y_ranges(rect.x_range(), across.shrink(inset));
+            painter.rect_filled(rail, corner, theme::GRID);
+            painter.rect_filled(rail.with_max_x(x_of(value)), corner, colour);
+            painter.extend(names.ticks(painter, rect.left(), across));
+            names.paint(painter, rect.left(), across.max);
+        }
+        GaugeShape::Upright { height } => {
+            let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+            response.widget_info(|| WidgetInfo::slider(false, value, label));
+            if !ui.is_rect_visible(rect) {
+                return;
+            }
+            let painter = ui.painter();
+            let font = FontId::proportional(theme::TEXT_SMALL);
+            let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
+            // Half a line is left free at both ends, for the name of a mark there.
+            let (top, bottom) = (rect.top() + row_height / 2.0, rect.bottom() - row_height / 2.0);
+            let y_of = |value: f64| bottom - (bottom - top) * share(&range, value);
+            let across = egui::Rangef::new(rect.left(), rect.left() + theme::GAUGE_TICK);
+            if let Some(band) = &scale.band {
+                let band = Rect::from_x_y_ranges(across, y_of(*band.end())..=y_of(*band.start()));
+                painter.rect_filled(band, corner, theme::MARKER);
+            }
+            let rail = Rect::from_x_y_ranges(across.shrink(inset), top..=bottom);
+            painter.rect_filled(rail, corner, theme::GRID);
+            painter.rect_filled(rail.with_min_y(y_of(value)), corner, colour);
+            // From the top down; a name moves down where it would run into
+            // the one above it.
+            let mut marks: Vec<(f32, &str)> = scale.marks.iter().map(|(at, name)| (y_of(*at), *name)).collect();
+            marks.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut free_from = f32::NEG_INFINITY;
+            for (y, name) in marks {
+                let y = painter.round_to_pixel_center(y);
+                painter.hline(across, y, Stroke::new(theme::ICON_STROKE, theme::INK));
+                let name_top = (y - row_height / 2.0).max(free_from);
+                let at = Pos2::new(across.max + theme::SPACE_1, name_top);
+                painter.text(at, Align2::LEFT_TOP, name, font.clone(), theme::PENCIL);
+                free_from = name_top + row_height;
+            }
+        }
+    }
 }
 
 /// A label on the left and a value with its unit on the right, for a value
@@ -1112,15 +1383,67 @@ pub fn plane_card(
     description: Option<&str>,
     current: bool,
 ) -> Response {
+    plane_card_with(ui, id, picture, &PlaneCard { kind, description, current, ..PlaneCard::named(name) })
+}
+
+/// What a [`plane_card_with`] says below its picture. Build it from
+/// [`PlaneCard::named`], so that a field added later breaks no caller.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlaneCard<'a> {
+    pub name: &'a str,
+    pub kind: Option<&'a str>,
+    pub description: Option<&'a str>,
+    /// Whether the description is ordinary or names a problem, such as a
+    /// plane that cannot be folded: a problem is written in `mountain` red.
+    pub tone: Tone,
+    /// Values in a row below the text, each over its label, such as the
+    /// distance and the time of the plane's best flight: label, then value.
+    pub readouts: &'a [(&'a str, &'a str)],
+    /// Marks the plane that is open.
+    pub current: bool,
+}
+
+impl<'a> PlaneCard<'a> {
+    /// A card with the name only.
+    pub fn named(name: &'a str) -> Self {
+        PlaneCard { name, kind: None, description: None, tone: Tone::Guide, readouts: &[], current: false }
+    }
+}
+
+/// [`plane_card`] with everything a card can say: also a row of readouts,
+/// and a description that names a problem.
+pub fn plane_card_with(ui: &mut Ui, id: TestId, picture: PictureState, card: &PlaneCard<'_>) -> Response {
+    let PlaneCard { name, kind, description, tone, readouts, current } = *card;
     let width = theme::PLANE_CARD_WIDTH.min(ui.available_width());
     let inner = width - 2.0 * theme::SPACE_2;
     let painter = ui.painter().clone();
     let name_galley = painter.layout(name.to_owned(), FontId::new(theme::TEXT_BODY, theme::bold()), theme::INK, inner);
-    let small =
-        |text: &str| painter.layout(text.to_owned(), FontId::proportional(theme::TEXT_SMALL), theme::PENCIL, inner);
-    let lines: Vec<Arc<Galley>> = kind.into_iter().chain(description).map(small).collect();
+    let small = |text: &str, colour: Color32| {
+        painter.layout(text.to_owned(), FontId::proportional(theme::TEXT_SMALL), colour, inner)
+    };
+    let description_colour = match tone {
+        Tone::Guide => theme::PENCIL,
+        Tone::Problem => theme::MOUNTAIN,
+    };
+    let lines: Vec<Arc<Galley>> = kind
+        .map(|kind| small(kind, theme::PENCIL))
+        .into_iter()
+        .chain(description.map(|description| small(description, description_colour)))
+        .collect();
     let text_height = name_galley.size().y + lines.iter().map(|line| line.size().y + theme::SPACE_1).sum::<f32>();
-    let height = theme::PLANE_CARD_PICTURE + text_height + 3.0 * theme::SPACE_2;
+    // Each readout: its value in bold over its label, in a column of its own.
+    let column = inner / readouts.len().max(1) as f32;
+    let readouts: Vec<(Arc<Galley>, Arc<Galley>)> = readouts
+        .iter()
+        .map(|(label, value)| {
+            let value =
+                painter.layout((*value).to_owned(), FontId::new(theme::TEXT_BODY, theme::bold()), theme::INK, column);
+            (value, small(label, theme::PENCIL))
+        })
+        .collect();
+    let readouts_height =
+        readouts.iter().map(|(value, label)| theme::SPACE_2 + value.size().y + label.size().y).fold(0.0, f32::max);
+    let height = theme::PLANE_CARD_PICTURE + text_height + readouts_height + 3.0 * theme::SPACE_2;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, current, name));
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
@@ -1150,6 +1473,13 @@ pub fn plane_card(
             let advance = line.size().y;
             painter.galley(Pos2::new(left, top + theme::SPACE_1), line, theme::PENCIL);
             top += advance + theme::SPACE_1;
+        }
+        top += theme::SPACE_2;
+        for (index, (value, label)) in readouts.into_iter().enumerate() {
+            let at = Pos2::new(left + index as f32 * column, top);
+            let advance = value.size().y;
+            painter.galley(at, value, theme::INK);
+            painter.galley(at + Vec2::new(0.0, advance), label, theme::PENCIL);
         }
         paint_focus(ui, &response);
     }
@@ -1228,15 +1558,29 @@ pub enum Unit {
 }
 
 impl Unit {
+    /// The value with its unit, such as "12.4 m".
     pub fn format(self, value: f64) -> String {
+        format!("{value:.*}{}", self.decimals(), self.suffix())
+    }
+
+    /// How many digits are written after the point.
+    pub fn decimals(self) -> usize {
         match self {
-            Unit::Metres => format!("{value:.1} m"),
-            Unit::Seconds => format!("{value:.1} s"),
-            Unit::Degrees => format!("{value:.0}°"),
-            Unit::MetresPerSecond => format!("{value:.1} m/s"),
-            Unit::Grams => format!("{value:.1} g"),
-            Unit::Millimetres => format!("{value:.0} mm"),
-            Unit::GramsPerSquareMetre => format!("{value:.0} g/m²"),
+            Unit::Metres | Unit::Seconds | Unit::MetresPerSecond | Unit::Grams => 1,
+            Unit::Degrees | Unit::Millimetres | Unit::GramsPerSquareMetre => 0,
+        }
+    }
+
+    /// What follows the number, with the space where the unit takes one.
+    pub fn suffix(self) -> &'static str {
+        match self {
+            Unit::Metres => " m",
+            Unit::Seconds => " s",
+            Unit::Degrees => "°",
+            Unit::MetresPerSecond => " m/s",
+            Unit::Grams => " g",
+            Unit::Millimetres => " mm",
+            Unit::GramsPerSquareMetre => " g/m²",
         }
     }
 }

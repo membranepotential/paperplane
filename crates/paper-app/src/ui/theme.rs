@@ -116,6 +116,11 @@ pub const ICON_STROKE: f32 = 1.5;
 /// Width of a slider in the tool row, and of the value beside it.
 pub const INLINE_SLIDER_WIDTH: f32 = 112.0;
 pub const READOUT_WIDTH: f32 = 40.0;
+/// Width of the field for the exact number above a slider.
+pub const NUMBER_FIELD_WIDTH: f32 = 72.0;
+/// The margin right of a scrolling panel's content that its scroll bar
+/// stands in, so that it never covers the content.
+pub const SCROLL_BAR_GUTTER: f32 = SPACE_2;
 /// Width of the plane menu.
 pub const MENU_WIDTH: f32 = 220.0;
 
