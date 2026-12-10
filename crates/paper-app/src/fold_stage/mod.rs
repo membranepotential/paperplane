@@ -59,6 +59,7 @@
 mod bench;
 mod folding;
 mod gesture;
+mod number;
 mod orient;
 mod panels;
 // The gallery shows the crease pattern of a plane with the same drawing.
@@ -73,7 +74,6 @@ mod steps;
 mod tests;
 pub mod text;
 
-use std::collections::BTreeSet;
 use std::ops::Range;
 
 use egui::{Key, Modifiers, Ui};
@@ -84,7 +84,7 @@ pub use self::propose::Kind;
 use self::propose::{Draft, FlapPick, FlapRun};
 use self::settle::{Dropped, Edit};
 use self::sight::Sight;
-use self::steps::{History, Insight};
+use self::steps::{Apart, Drag, History, Insight, Snapshot};
 use crate::plane::Plane;
 use crate::screen::{ScreenFrame, ScreenOutput};
 use crate::state::FoldView;
@@ -240,6 +240,19 @@ impl Default for Action {
 }
 
 impl Action {
+    /// True while a fold line, or the first point of one, waits on the
+    /// paper shown, also behind an open list or the question about later
+    /// steps. Such a line belongs to that paper: the walk through the steps
+    /// does not take it elsewhere.
+    fn holds_a_line(&self) -> bool {
+        match self {
+            Action::Line(gesture) => !matches!(gesture, Gesture::Idle | Gesture::Lost),
+            Action::Choosing(menu) => menu.waiting().is_some(),
+            Action::Confirming { .. } => true,
+            Action::Bending(_) => false,
+        }
+    }
+
     /// The action as it goes on in `view`: what belongs to the other step
     /// ends when the player leaves it.
     fn in_view(self, view: FoldView) -> Action {
@@ -346,13 +359,23 @@ pub struct FoldState {
     history: History,
     insight: Insight,
     sight: Sight,
-    /// The pairs of folds whose two sides the player shapes apart, named by
-    /// the earlier step.
-    apart: BTreeSet<usize>,
+    /// The pairs of folds whose two sides the player shapes apart.
+    apart: Apart,
     refused: Option<ShapeRefusal>,
-    /// What the last edit of the steps took from the shape, until the next
-    /// edit: the player is told.
+    /// What the last edit of the steps took from the shape: the player is
+    /// told until the next change, see [`FoldState::changed`].
     dropped: Option<Dropped>,
+}
+
+/// How a change of what the player edits goes into the history.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Record {
+    /// An edit of its own: one undo takes it back.
+    Edit,
+    /// A frame of a drag: the drag is undone as one.
+    Drag(Drag),
+    /// Undo or redo, which have moved the history themselves.
+    Kept,
 }
 
 impl Default for FoldState {
@@ -369,7 +392,7 @@ impl Default for FoldState {
             history: History::default(),
             insight: Insight::default(),
             sight: Sight::default(),
-            apart: BTreeSet::new(),
+            apart: Apart::default(),
             refused: None,
             dropped: None,
         }
@@ -400,27 +423,55 @@ impl FoldState {
         self.progress = Progress::After(0);
     }
 
-    /// The plane's program is replaced by an edit of the player.
-    fn edit(&mut self, plane: &mut Plane, program: FoldProgram) {
-        self.history.record(plane.program());
-        self.put(plane, program);
+    /// What the player edits now, as the history keeps it.
+    fn snapshot(&self, plane: &Plane) -> Snapshot {
+        Snapshot { program: plane.program().clone(), apart: self.apart.clone() }
     }
 
-    /// Gives the plane a program and shows its end.
-    fn put(&mut self, plane: &mut Plane, program: FoldProgram) {
-        plane.set_program(program);
-        self.progress = Progress::Finished;
-        self.action = Action::default();
-        self.turning = None;
+    /// The player changed what they edit, which was `before`: the program,
+    /// its shape or the pairs shaped apart. This is the one place that says
+    /// what such a change ends. The history records `before`. The message
+    /// about what the last edit of the steps dropped ends, and so does a
+    /// refused change of the shape: both were about the program before.
+    fn changed(&mut self, before: Snapshot, record: Record) {
+        match record {
+            Record::Edit => self.history.record(before),
+            Record::Drag(drag) => self.history.record_drag(drag, before),
+            Record::Kept => {}
+        }
         self.refused = None;
         self.dropped = None;
     }
 
+    /// Gives the plane this program and the screen these pairs shaped apart.
+    fn change(&mut self, plane: &mut Plane, to: Snapshot, record: Record) {
+        let before = self.snapshot(plane);
+        plane.set_program(to.program);
+        self.apart = to.apart;
+        self.changed(before, record);
+    }
+
+    /// Gives the plane this program, as one edit.
+    fn edit_program(&mut self, plane: &mut Plane, program: FoldProgram) {
+        let apart = self.apart.clone();
+        self.change(plane, Snapshot { program, apart }, Record::Edit);
+    }
+
+    /// Shows the end of the program, with nothing in the player's hand.
+    fn show_the_end(&mut self) {
+        self.progress = Progress::Finished;
+        self.action = Action::default();
+        self.turning = None;
+    }
+
     /// Changes the steps of the plane, if the edit can be made. The shape
-    /// keeps what still means the same paper, see `settle`.
+    /// keeps what still means the same paper, and the pairs shaped apart
+    /// move with their folds, see `settle`.
     fn change_steps(&mut self, plane: &mut Plane, edit: &Edit) -> bool {
         let Some(edited) = settle::edited(plane.program(), edit) else { return false };
-        self.edit(plane, edited.program);
+        let apart = self.apart.renumbered(&edited.renumbered);
+        self.change(plane, Snapshot { program: edited.program, apart }, Record::Edit);
+        self.show_the_end();
         self.dropped = Some(edited.dropped).filter(|dropped| !dropped.is_nothing());
         true
     }
@@ -444,9 +495,13 @@ impl FoldState {
                     Way::Back => shown.saturating_sub(1),
                     Way::Forward => (shown + 1).min(folded),
                 };
-                self.progress = Progress::at(to, folded);
-                self.action = Action::default();
-                self.turning = (to != shown).then_some(Turning { turn: Turn::Fold { from: shown, to }, elapsed: 0.0 });
+                // A walk that goes nowhere does nothing, and a line that
+                // waits keeps the paper it was drawn on (D27 "Walking").
+                if to != shown && !self.action.holds_a_line() {
+                    self.progress = Progress::at(to, folded);
+                    self.action = Action::default();
+                    self.turning = Some(Turning { turn: Turn::Fold { from: shown, to }, elapsed: 0.0 });
+                }
             }
             Command::Tool(tool) => {
                 self.tool = tool;
@@ -499,11 +554,10 @@ impl FoldState {
                 self.change_steps(plane, &Edit::Turn(steps));
             }
             Command::MirrorLine(mirror) => {
-                self.history.record(plane.program());
                 // The two halves of the plane are other paper now.
                 let mirrored = FoldProgram { mirror, ..plane.program().clone() };
-                let mirrored = shaping::with_its_nose_found(mirrored, plane.packet());
-                plane.set_program(mirrored);
+                let mirrored = shaping::with_its_nose_found(mirrored, self.insight.folded(plane));
+                self.edit_program(plane, mirrored);
             }
             shape @ (Command::Hinge { .. }
             | Command::Apart { .. }
@@ -547,13 +601,13 @@ impl FoldState {
     /// has none, and the button is off: its steps are walked through with
     /// "Previous" and taken out with "Delete this step".
     fn undo(&mut self, plane: &mut Plane) {
-        if let Some(before) = self.history.undo(plane.program()) {
+        if let Some(before) = self.history.undo(self.snapshot(plane)) {
             self.put_back(plane, before);
         }
     }
 
     fn redo(&mut self, plane: &mut Plane) {
-        if let Some(after) = self.history.redo(plane.program()) {
+        if let Some(after) = self.history.redo(self.snapshot(plane)) {
             self.put_back(plane, after);
         }
     }
@@ -561,16 +615,17 @@ impl FoldState {
     /// Gives the plane a program of the history. The view shows the paper
     /// where the two programs differ: after the last step that is new, or
     /// where steps went. If only the shape differs, the view stays.
-    fn put_back(&mut self, plane: &mut Plane, program: FoldProgram) {
+    fn put_back(&mut self, plane: &mut Plane, snapshot: Snapshot) {
         let now = &plane.program().steps;
-        let then = &program.steps;
+        let then = &snapshot.program.steps;
         let same_start = now.iter().zip(then).take_while(|(now, then)| now == then).count();
         let rest = |steps: &[FoldStep]| steps.len() - same_start;
         let same_end = now.iter().rev().zip(then.iter().rev()).take_while(|(now, then)| now == then).count();
         let same_end = same_end.min(rest(now)).min(rest(then));
         let shown = (now != then).then(|| then.len() - same_end);
         let progress = self.progress;
-        self.put(plane, program);
+        self.change(plane, snapshot, Record::Kept);
+        self.show_the_end();
         self.progress = match shown {
             Some(steps) => Progress::at(steps, plane.folded_steps()),
             None => progress,

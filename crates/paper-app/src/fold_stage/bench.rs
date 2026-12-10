@@ -192,14 +192,14 @@ mod tests {
     use crate::screen::WORK_SPOT;
 
     /// The bench puts every corner of every panel where the plane's own
-    /// flat geometry has it, so lines drawn on the packet lie on the paper.
-    #[test]
-    fn the_bench_agrees_with_the_flat_geometry_of_the_plane() {
-        let plane = Plane::new(Origin::Preset(Preset::ClassicDart));
+    /// flat geometry has it, so lines drawn on the packet lie on the paper:
+    /// after every step of `preset`, seen from `side`.
+    fn agrees_with_the_flat_geometry(preset: Preset, side: ViewFrom) {
+        let plane = Plane::new(Origin::Preset(preset));
         for steps in 0..=plane.folded_steps() {
             let packet = plane.packet_after(steps);
             let flat = plane.flat_after(steps).expect("the packet lies flat");
-            let bench = Bench::new(WORK_SPOT, packet, Some(flat), four_times());
+            let bench = Bench::new(WORK_SPOT, packet, Some(flat), four_times()).seen_from(side);
             let pose = bench.pose();
             for panel in flat.panels() {
                 for (corner, on_sheet) in panel.outline().iter().zip(panel.paper_points()) {
@@ -208,12 +208,27 @@ mod tests {
                     });
                     let on_packet = facet.expect("every panel is a facet").placement.apply(*on_sheet);
                     let (shown, wanted) = (pose.transform_point(*corner), bench.to_world(on_packet));
-                    assert!((shown.x - wanted.x).abs() < 1e-9 && (shown.z - wanted.z).abs() < 1e-9, "step {steps}");
-                    assert!(shown.y <= wanted.y, "lines lie above the paper");
-                    assert!((bench.to_packet(wanted) - on_packet).length() < 1e-12);
+                    let at = format!("{preset:?} from {side:?}, step {steps}");
+                    assert!((shown.x - wanted.x).abs() < 1e-9 && (shown.z - wanted.z).abs() < 1e-9, "{at}");
+                    assert!(shown.y <= wanted.y, "{at}: lines lie above the paper");
+                    assert!((bench.to_packet(wanted) - on_packet).length() < 1e-12, "{at}");
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_bench_agrees_with_the_flat_geometry_of_the_plane() {
+        agrees_with_the_flat_geometry(Preset::ClassicDart, ViewFrom::Above);
+    }
+
+    /// The second review: only the side from above was tested. The Champ
+    /// has 54 layers at its nose: a thick pile turned over.
+    #[test]
+    fn the_bench_agrees_with_a_thick_packet_turned_over() {
+        agrees_with_the_flat_geometry(Preset::ClassicDart, ViewFrom::Below);
+        agrees_with_the_flat_geometry(Preset::TheChamp, ViewFrom::Above);
+        agrees_with_the_flat_geometry(Preset::TheChamp, ViewFrom::Below);
     }
 
     fn four_times() -> Exaggeration {
