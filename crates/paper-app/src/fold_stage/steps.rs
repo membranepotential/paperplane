@@ -11,8 +11,8 @@ use std::ops::Range;
 
 use paper_flight::{AeroParams, Balance, Environment, FlightModel};
 use paper_fold::{
-    Asymmetry, Bend, Direction, FoldProgram, HingeAngle, MirrorLine, NoPartner, Paper, Shape, ShapeError, Step,
-    Symmetry, ViewFrom, partner, shape, symmetry,
+    Asymmetry, Bend, Direction, FoldProgram, HingeAngle, MirrorLine, NoPartner, Paper, ReverseWay, Shape, ShapeError,
+    Step, Symmetry, ViewFrom, partner, shape, symmetry,
 };
 use paper_geom::{Angle, DVec2};
 
@@ -93,10 +93,24 @@ pub fn entries(steps: &[Step], pairs: &[(usize, usize)]) -> Vec<Entry> {
     while let Some(step) = steps.get(at) {
         let entry = match step {
             Step::Crease(_) => Entry { steps: at..at + 1, what: What::Crease },
-            Step::Fold { direction, .. } if pairs.contains(&(at, at + 1)) => {
+            Step::Fold { direction, .. } | Step::Tuck { direction, .. } if pairs.contains(&(at, at + 1)) => {
                 Entry { steps: at..at + 2, what: What::Pair(*direction) }
             }
-            Step::Fold { direction, .. } => Entry { steps: at..at + 1, what: What::Fold(*direction) },
+            Step::Fold { direction, .. } | Step::Tuck { direction, .. } => {
+                Entry { steps: at..at + 1, what: What::Fold(*direction) }
+            }
+            // Until the step list names reverse folds, it shows the way the
+            // top layer turns: down inside, up outside.
+            Step::Reverse { way, .. } => {
+                let top = match way {
+                    ReverseWay::Inside => Direction::Mountain,
+                    ReverseWay::Outside => Direction::Valley,
+                };
+                match pairs.contains(&(at, at + 1)) {
+                    true => Entry { steps: at..at + 2, what: What::Pair(top) },
+                    false => Entry { steps: at..at + 1, what: What::Fold(top) },
+                }
+            }
         };
         at = entry.steps.end;
         entries.push(entry);

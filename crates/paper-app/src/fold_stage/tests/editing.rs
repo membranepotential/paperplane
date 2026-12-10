@@ -153,8 +153,8 @@ fn a_step_is_turned_from_valley_to_mountain_with_its_partner() {
     fold_the_corners(&mut player);
     let directions = |player: &Player| -> Vec<Direction> {
         let folds = player.program().steps.iter().filter_map(|step| match step {
-            Step::Fold { direction, .. } => Some(*direction),
-            Step::Crease(_) => None,
+            Step::Fold { direction, .. } | Step::Tuck { direction, .. } => Some(*direction),
+            Step::Crease(_) | Step::Reverse { .. } => None,
         });
         folds.collect()
     };

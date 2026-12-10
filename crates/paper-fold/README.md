@@ -2,7 +2,7 @@
 
 Folds a sheet of paper into a plane. The crate takes a **fold program** (the paper, a list of fold steps, and how the folded packet is opened into a 3D shape) and returns the plane as flat panels in space. It also holds the preset planes and reads and checks fold program files.
 
-The crate is pure: no I/O, no state, no randomness. It depends on [`paper-geom`](../paper-geom/README.md) for lines, polygons and units. The flight simulation (`paper-flight`), the renderer (`paper-render`) and the app consume its output type, `PlaneGeometry`. Why the model is built this way is explained in [docs/folding](../../docs/folding/README.md), decisions D5 to D9; this page says how to use it.
+The crate is pure: no I/O, no state, no randomness. It depends on [`paper-geom`](../paper-geom/README.md) for lines, polygons and units. The flight simulation (`paper-flight`), the renderer (`paper-render`) and the app consume its output type, `PlaneGeometry`. Why the model is built this way is explained in [docs/folding](../../docs/folding/README.md), decisions D5 to D9, and for tucks and reverse folds in [docs/folding/tucks-and-reverse-folds.md](../../docs/folding/tucks-and-reverse-folds.md), D43 to D45; this page says how to use it.
 
 ## Architecture
 
@@ -21,12 +21,14 @@ Each stage returns a valid value or an error that says why not. No function pani
 | Module | Content |
 |---|---|
 | `paper` | `Paper`, `SheetSize` and the ranges a paper must lie in |
-| `program` | `FoldProgram`, `Step`, `LineSpec`, `FlapChoice`, `Shape`, `Bend`, `Orientation`, and `FoldProgram::validate` |
+| `program` | `FoldProgram`, `Step`, `ReverseWay`, `LineSpec`, `FlapChoice`, `Shape`, `Bend`, `Orientation`, and `FoldProgram::validate` |
 | `preset` | `Preset`, the planes that ship with the game, and `parse_program` |
 | `packet` | `Packet`, `Facet`, `fold_step`, `preview_step`, `fold`, `build`, `resolve_line`, `flaps`, `FoldError`, landmarks and the layers at a point |
 | `place` | `Location`, `Mark`: where on the paper an answer points |
 | `mirror` | Mirrored folds: `partner`, `partner_bend`, `fold_pair`, `symmetry` |
 | `split` | Cuts the facets along a fold line and groups them into flaps |
+| `motion` | How a step moves its paper: the halves of a reverse fold, and where each half lands in the layers (fold, tuck, reverse fold) |
+| `layers` | The rule that a tuck or reverse fold puts no paper through paper (`PassesThrough`) |
 | `shape` | `shape`: opens folds and bends, places every facet in space, `ShapeError` |
 | `stack` | The height of each facet in the pile of layers |
 | `pile` | `Packet::thickest_place`, `ThickestPlace`: the most layers that lie on each other at one place |
@@ -292,7 +294,7 @@ A test builds this example, so it stays true.
 | `paper.size` | Width and height of the sheet in metres, each from 0.02 to 2 |
 | `paper.grammage` | Paper weight in g/m², from 10 to 2000 |
 | `paper.thickness` | In millimetres, from 0.01 to 5 |
-| `steps` | `Crease(line)` folds and unfolds again: it leaves a guide line and new landmarks. `Fold(line, direction, flaps)` folds flaps by 180° and presses them flat. |
+| `steps` | `Crease(line)` folds and unfolds again: it leaves a guide line and new landmarks. `Fold(line, direction, flaps)` folds flaps by 180° and presses them flat, on top of all paper or under it. `Tuck(line, direction, flaps)` folds them the same way into a pocket: right onto the paper they hang on, or right under it; the layers on that paper stay on top. `Reverse(line, way, flaps)` reverses the tip of a flap folded onto itself along a spine: `way` is `Inside` (the tip goes between the layers; the line meets the spine of the tip at 90° or less) or `Outside` (the tip wraps around them; 90° or more). In every step the paper on the left of the line moves. |
 | `direction` | `Valley`: the flap comes up toward the viewer and lands on top. `Mountain`: it goes down and lands underneath. |
 | `flaps` | `All`, or `Only([numbers])` of the flaps on the left of the line, counted from the top of the packet |
 | `shape.hinges` | Opens the fold of a step to an angle in degrees: 180 is pressed flat, 0 is fully opened. `step` is the position in `steps`, counted from 0. |
@@ -354,9 +356,11 @@ Folding: `fold_step` and `preview_step` return a `FoldError`. A field `at` is a 
 | `NoSuchFlap { index }` | `Only` names a flap that the line does not have |
 | `NoFlapChosen` | `Only` with an empty list |
 | `WouldTear { at, held_by }` | A moving facet is joined to the facet `held_by`, which stays, along the edge `at`, away from the fold line. Whole flaps never tear. |
-| `Blocked { by, at }` | The facet at position `by` lies in the way: on top of the flap for a valley fold, under it for a mountain fold. `at` is a point of the flap that it covers. |
+| `Blocked { by, at }` | The facet at position `by` lies in the way: on top of the flap for a valley fold, under it for a mountain fold. `at` is a point of the flap that it covers. A tuck or a half of a reverse fold may pass a layer that stays on the same side of it, such as the roof of a pocket. |
 | `TooThick { layers, at }` | The flap is too narrow to fold that many layers: it must reach 3 times `layers × thickness` past the line. `at` is the stretch of the line where the layers lie on each other. |
 | `TooManyFacets { facets }` | The fold or bend would cut the paper into more than `Packet::MAX_FACETS` (2,000) facets. The limit keeps a fold step below about 6 ms; the presets have 8 to 64 facets. |
+| `PassesThrough { by, at }` | A tuck or reverse fold would put the paper of facet `by` through paper: between the layers of a fold whose crease it runs across, or two folds through each other. `at` is a stretch of that crease. A reverse fold the wrong way for its angle ends here. If the two halves of a reverse fold would have to lie on both sides of facet `by`, `at` is a point of it. |
+| `NoSpine { at }` | The paper of a reverse fold is no flap folded onto itself along exactly one spine that meets the line, whose two halves each hang on paper that stays. `at` is a point of the flap, or a stretch of a second spine. |
 
 Shaping: `shape` returns a `ShapeError`.
 
@@ -365,7 +369,7 @@ Shaping: `shape` returns a `ShapeError`.
 | `NotAFold { step }` | A hinge names a step that does not exist or is a `Crease` |
 | `DuplicateHinge { step }` | Two hinges open the same step |
 | `HingeAngleOutOfRange { step }`, `BendAngleOutOfRange { bend }` | The angle is not between 0° and 180° |
-| `Locked { step, by }` | The fold cannot open; `by` is the step of the fold that holds it, if one fold does: a later fold crossed its crease, folded it onto itself, or folded its flap into other paper. Also given when two opened folds would each turn a part of the other's flap. A later fold locks a crease only while it is closed: a hinge at exactly 0° is unfolded on the flat packet first, the latest such fold first, and the other folds open on the packet as it lies then. |
+| `Locked { step, by }` | The fold cannot open (a reverse fold never opens: `by` is `None`; the fold of its spine is locked by it); `by` is the step of the fold that holds it, if one fold does: a later fold crossed its crease, folded it onto itself, or folded its flap into other paper. Also given when two opened folds would each turn a part of the other's flap. A later fold locks a crease only while it is closed: a hinge at exactly 0° is unfolded on the flat packet first, the latest such fold first, and the other folds open on the packet as it lies then. |
 | `LaidFlat { step }` | A later fold along the same line folded the flap back. There is no fold left to open. |
 | `Collides { step, at }`, `BendCollides { bend, at }` | In the requested shape, the flap of this fold or bend passes through other paper. `at` is a place on that paper, on the packet as folded. |
 | `Bend { bend, error }` | The line of the bend cannot be folded; `error` is a `FoldError` |
@@ -403,11 +407,12 @@ cargo test -p paper-fold -- --ignored    # the long runs, some minutes
 | `tests/fold_screen.rs` | What the fold screen asks: landmarks with kind and place, the layers at a point, a snapped line, the preview of a fold, the place in each refusal, editing the steps of a program |
 | `tests/mirroring.rs` | Mirrored folds: every preset is symmetric and folds one side at a time, the two programs with a lone fold name it, the partner in an open and in a folded packet, a refused pair, folds and bends along the mirror line of the packet judged on the sheet |
 | `tests/corpus.rs` | Every preset and every program in `tests/corpus/` against its entry in `tests/corpus/manifest.ron`: it builds, with a given number of folds, symmetry and centre of mass, or it is refused with a given error |
-| `src/tests/fuzz.rs` | The fuzz test: random programs built from landmarks, with random flap choices, hinge angles and bends. After every step it checks area, torn creases, the order of the layers, Maekawa and Kawasaki, and that the paper was folded along the line the step asks for, within 0.02 mm; after every shape that the panels are valid, weigh one sheet and share no place. Each program reads back from its text as the same program and folds to the same packet. The long run folds 20,000 programs. `PAPER_FOLD_FUZZ_SEED=<number>` chooses other programs. Two more random tests: runs of `fold_pair` always leave a program that `symmetry` calls symmetric; and every preset and random programs, bent by 0.001°, keep the parts of each facet within 0.01 paper thicknesses of each other (one height per facet). |
+| `src/tests/fuzz.rs` | The fuzz test: random programs of folds, creases, tucks and reverse folds built from landmarks, with random flap choices, hinge angles and bends. After every step it checks area, torn creases, the order of the layers, Maekawa and Kawasaki, and that the paper was folded along the line the step asks for, within 0.02 mm; after every shape that the panels are valid, weigh one sheet and share no place. Each program reads back from its text as the same program and folds to the same packet. The long run folds 20,000 programs. `PAPER_FOLD_FUZZ_SEED=<number>` chooses other programs. Two more random tests: runs of `fold_pair` always leave a program that `symmetry` calls symmetric; and every preset and random programs, bent by 0.001°, keep the parts of each facet within 0.01 paper thicknesses of each other (one height per facet). |
 | `src/preset.rs` | Every preset, and any angle, reads back from its text as itself |
 | `tests/fuzz_findings/` | Programs that an earlier fuzz run failed on, replayed by `fuzz_findings_stay_fixed` |
 | `tests/timing.rs` | One panel per facet. The crease pattern of a grid of 80 by 80 creases is found in about a second in a test build (0.1 s in a release build, for 20,008 landmarks and 12,960 creases). The long run prints the times of the dart and of programs with more than 1000 facets: `cargo test -p paper-fold --release --test timing -- --ignored --nocapture`. |
-| `src/tests.rs` | A property test over legal fold sequences, the dart preset against the dart fixture, the tear rule |
+| `src/tests.rs` | A property test over legal sequences of folds, tucks and reverse folds (area, torn creases, Maekawa and Kawasaki, mass, the program read back from text), the dart preset against the dart fixture, the tear rule |
+| `src/tests/moves.rs` | Tucks and reverse folds worked out by hand: layer order, place of the tip, crease kinds, each new error, the waterbomb base with mirrored reverse folds, a reverse fold that cannot open and the angle of its fin |
 | This README | `cargo test` compiles and runs the Rust examples above and builds the example file |
 
 To add a preset: put the file in `presets/`, add its line to the table in `src/preset.rs`, and add its entry to `tests/corpus/manifest.ron`. Two tests fail until both are done.

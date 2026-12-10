@@ -4,14 +4,16 @@
 //! programs built from landmarks is in `tests/fuzz.rs`.
 
 mod fuzz;
+mod moves;
 
 use paper_geom::{Angle, DVec2, DVec3, LENGTH_EPS, Line2};
 use proptest::prelude::*;
 
+use crate::motion::Motion;
 use crate::split::{cut, lies_on, settle, shared_edge};
 use crate::{
     CreaseKind, Direction, FlapChoice, FoldError, FoldProgram, HingeAngle, LineSpec, Packet, Paper, PlaneGeometry,
-    Preset, Shape, Step, fixtures, fold, fold_step, shape,
+    Preset, ReverseWay, Shape, Step, fixtures, fold, fold_step, shape,
 };
 
 /// Checks Maekawa's and Kawasaki's theorems at every interior vertex of the
@@ -91,15 +93,21 @@ struct Recipe {
     /// Where the line passes, as a fraction of the packet's bounding box.
     at: (f64, f64),
     angle: f64,
-    crease: bool,
-    valley: bool,
+    /// `None` for a crease.
+    motion: Option<Motion>,
     only_top_flap: bool,
 }
 
 fn recipe() -> impl Strategy<Value = Recipe> {
-    (0.05..0.95_f64, 0.05..0.95_f64, 0.0..360.0_f64, prop::bool::weighted(0.15), any::<bool>(), any::<bool>()).prop_map(
-        |(x, y, angle, crease, valley, only_top_flap)| Recipe { at: (x, y), angle, crease, valley, only_top_flap },
-    )
+    let direction = || prop_oneof![Just(Direction::Valley), Just(Direction::Mountain)];
+    let motion = prop_oneof![
+        3 => Just(None),
+        10 => direction().prop_map(|direction| Some(Motion::Fold(direction))),
+        3 => direction().prop_map(|direction| Some(Motion::Tuck(direction))),
+        4 => prop_oneof![Just(ReverseWay::Inside), Just(ReverseWay::Outside)].prop_map(|way| Some(Motion::Reverse(way))),
+    ];
+    (0.05..0.95_f64, 0.05..0.95_f64, 0.0..360.0_f64, motion, any::<bool>())
+        .prop_map(|(x, y, angle, motion, only_top_flap)| Recipe { at: (x, y), angle, motion, only_top_flap })
 }
 
 impl Recipe {
@@ -108,14 +116,10 @@ impl Recipe {
         let (min, max) = corners.fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
         let point = min + (max - min) * DVec2::new(self.at.0, self.at.1);
         let line = LineSpec::Free { point, direction: Angle::from_degrees(self.angle) };
-        if self.crease {
-            Step::Crease(line)
-        } else {
-            Step::Fold {
-                line,
-                direction: if self.valley { Direction::Valley } else { Direction::Mountain },
-                flaps: if self.only_top_flap { FlapChoice::Only(vec![0]) } else { FlapChoice::All },
-            }
+        let flaps = if self.only_top_flap { FlapChoice::Only(vec![0]) } else { FlapChoice::All };
+        match self.motion {
+            None => Step::Crease(line),
+            Some(motion) => motion.step(line, flaps),
         }
     }
 }
@@ -157,12 +161,16 @@ proptest! {
         prop_assert!((plane.mass() - paper.mass()).abs() < 1e-12);
 
         // The last fold is never locked or blocked, so it always opens.
-        let last_fold = program.steps.iter().rposition(|s| matches!(s, Step::Fold { .. }));
+        let last_fold = program.steps.iter().rposition(|s| matches!(s, Step::Fold { .. }))
+            .filter(|&fold| program.steps[fold + 1..].iter().all(|later| !later.is_fold()));
         if let Some(step) = last_fold {
             let open = Shape { hinges: vec![HingeAngle { step, angle: Angle::from_degrees(90.0) }], ..Shape::default() };
             let plane = shape(packet, &open).expect("the last fold opens");
             prop_assert!((plane.mass() - paper.mass()).abs() < 1e-12);
         }
+
+        let text = ron::to_string(&program).expect("a program writes as text");
+        prop_assert_eq!(crate::parse_program(&text).expect("the text reads back"), program.clone());
 
         let file: serde_json::Value = serde_json::from_str(&packet.to_fold_json()).expect("valid JSON");
         prop_assert_eq!(file["edges_vertices"].as_array().map(Vec::len), file["edges_assignment"].as_array().map(Vec::len));
@@ -220,7 +228,7 @@ fn a_partial_flap_would_tear() {
     assert!(!lies_on(&pieces[strip_left].facet, joint, &line));
 
     let parts = settle(packet.facets(), pieces, &[strip_left].into());
-    let result = crate::packet::move_parts(&packet, parts, &line, Direction::Valley);
+    let result = crate::packet::move_parts(&packet, parts, &line, crate::motion::Motion::Fold(Direction::Valley));
     assert!(matches!(result, Err(FoldError::WouldTear { .. })));
 }
 

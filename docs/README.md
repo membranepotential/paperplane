@@ -78,6 +78,9 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D36](flight/README.md#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-tip-keeps-its-promise) | The class reads the path, the verdict decides every tip, a speed tip keeps its promise | [flight/](flight/README.md) |
 | [D37](interface/README.md#d37-a-floating-card-is-never-cut-the-sheet-makes-room) | A floating card is never cut; the sheet makes room | [interface/](interface/README.md) |
 | [D40](folding/README.md#d40-a-plane-that-does-not-fold-says-so-first) | A plane that does not fold says so first | [folding/](folding/README.md) |
+| [D43](folding/tucks-and-reverse-folds.md#d43-a-tuck-lands-against-the-paper-it-hangs-on) | A tuck lands against the paper it hangs on | [folding/](folding/tucks-and-reverse-folds.md) |
+| [D44](folding/tucks-and-reverse-folds.md#d44-a-reverse-fold-turns-the-two-halves-of-a-flap-opposite-ways) | A reverse fold turns the two halves of a flap opposite ways | [folding/](folding/tucks-and-reverse-folds.md) |
+| [D45](folding/tucks-and-reverse-folds.md#d45-tucks-and-reverse-folds-pair-and-open-like-folds-where-paper-allows) | Tucks and reverse folds pair and open like folds where paper allows | [folding/](folding/tucks-and-reverse-folds.md) |
 | [D46](flight/flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates) | The flexible plane is the rigid body plus a few shape coordinates | [flight/](flight/flexible-plane.md) |
 | [D47](flight/flexible-plane.md#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane) | The structure is a mesh of springs that is solved once per plane | [flight/](flight/flexible-plane.md) |
 | [D48](flight/flexible-plane.md#d48-the-air-sees-the-bent-plane-through-turned-strips-on-the-fixed-lattice) | The air sees the bent plane through turned strips on the fixed lattice | [flight/](flight/flexible-plane.md) |
@@ -89,7 +92,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | Folder | Topic | Decisions | Crates |
 |---|---|---|---|
 | [architecture/](architecture/README.md) | Stack, crates, data flow, conventions, tests, web | D1 to D4 | all |
-| [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9, D19, D27, D40 | `paper-geom`, `paper-fold` |
+| [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9, D19, D27, D40, D43 to D45 | `paper-geom`, `paper-fold` |
 | [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17, D20 to D26, D28 to D30, D36, D46 to D49 | `paper-flight`, `paper-cli` |
 | [rendering/](rendering/README.md) | Look, render passes, paper mesh and shader, cameras | D14, D15 | `paper-render`, `paper-app` |
 | [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18, D37 | `paper-app` |

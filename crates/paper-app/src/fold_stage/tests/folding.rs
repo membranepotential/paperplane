@@ -132,16 +132,16 @@ fn a_player_folds_and_shapes_the_classic_dart_from_a_blank_sheet() {
     let folds: Vec<(Direction, &FlapChoice)> = steps
         .iter()
         .filter_map(|step| match step {
-            Step::Fold { direction, flaps, .. } => Some((*direction, flaps)),
-            Step::Crease(_) => None,
+            Step::Fold { direction, flaps, .. } | Step::Tuck { direction, flaps, .. } => Some((*direction, flaps)),
+            Step::Crease(_) | Step::Reverse { .. } => None,
         })
         .collect();
     let theirs: Vec<(Direction, &FlapChoice)> = preset
         .steps
         .iter()
         .filter_map(|step| match step {
-            Step::Fold { direction, flaps, .. } => Some((*direction, flaps)),
-            Step::Crease(_) => None,
+            Step::Fold { direction, flaps, .. } | Step::Tuck { direction, flaps, .. } => Some((*direction, flaps)),
+            Step::Crease(_) | Step::Reverse { .. } => None,
         })
         .collect();
     assert_eq!(folds, theirs, "the same directions and flaps as the preset, the wing fold through both flaps");

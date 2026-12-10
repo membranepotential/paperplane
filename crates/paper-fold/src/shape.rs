@@ -468,7 +468,8 @@ impl Lay {
         // way round: toward the viewer if the flap lies on top.
         let line = if turn.left { turn.line } else { turn.line.reversed() };
         let direction = if turn.rises { Direction::Valley } else { Direction::Mountain };
-        check_blocked(&parts, &outlines, &line, direction)
+        let flap: Vec<usize> = (0..parts.len()).filter(|&part| parts[part].moving).collect();
+        check_blocked(&parts, &outlines, &line, direction, &flap, |_| false)
             .map_err(|in_the_way| ShapeError::Collides { step, at: Location::of(packet, in_the_way.at.on_sheet) })?;
 
         let mirror = Isometry2::reflection(&line);

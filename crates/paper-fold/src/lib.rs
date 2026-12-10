@@ -5,7 +5,9 @@ mod crease_pattern;
 pub mod fixtures;
 mod fold_file;
 mod geometry;
+mod layers;
 mod mirror;
+mod motion;
 mod packet;
 mod paper;
 mod pile;
@@ -31,6 +33,6 @@ pub use place::{Location, Mark};
 pub use preset::{ParseError, PlaneKind, Preset, parse_program};
 pub use program::{
     Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LineError, LineSpec, MAX_FREE_DISTANCE, MirrorLine,
-    NoSuchStep, Orientation, PaperPoint, ProgramError, Shape, Step, Up,
+    NoSuchStep, Orientation, PaperPoint, ProgramError, ReverseWay, Shape, Step, Up,
 };
 pub use shape::{ShapeError, shape};

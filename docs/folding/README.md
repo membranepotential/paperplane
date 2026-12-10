@@ -188,6 +188,8 @@ Kawasaki's and Maekawa's theorems are not rules. Every packet satisfies them by 
 
 ### What step-by-step folds cannot do (yet)
 
+Tucks and reverse folds are built in the engine since 2026-12-10: see [tucks-and-reverse-folds.md](tucks-and-reverse-folds.md) (D43 to D45). The fold screen has no tools for them yet. The table below is the state before that.
+
 | Operation | Used for | Plan |
 |---|---|---|
 | Tuck a flap into a pocket | Locks such as the Nakamura lock variants | Later: a fold step whose flap lands between layers instead of on top |
