@@ -1,0 +1,315 @@
+//! The events that follow from what the core shows (D63): before a frame,
+//! what its input does to the controls of the frame before (a press ends
+//! on "step-throw"); after it, what changed since the frame before (the
+//! screen, the fold program, the throw screen's phase, the notice). The
+//! screens need no journal calls for any of this, and a new way to change
+//! the plane cannot forget to log it.
+//!
+//! What no getter of the core shows is emitted where it is known: a
+//! refused fold, undo as opposed to delete, the throws of a series one by
+//! one, the answer to a dialog (docs/architecture/logging.md, "Part 2").
+
+use std::num::NonZeroUsize;
+
+use egui::Event as EguiEvent;
+use paper_fold::{FoldProgram, Shape, Step};
+
+use super::Journal;
+use super::event::{Event, Landing, PlaneRef, Screen, ThrowHow, ThrowModeName, ThrowNumber, ThrowSettings};
+use crate::core::{Core, FrameInput};
+use crate::state::Stage;
+use crate::throw_stage::Told;
+use crate::throw_stage::settings::ThrowMode;
+
+/// Seconds the fold program must stay unchanged, with no button, finger or
+/// key down, before its state is kept: a fold made and corrected at once
+/// is one kept state.
+pub const REST: f64 = 0.5;
+
+/// What the core showed after the last frame, and what the observer has
+/// written down so far.
+#[derive(Debug, Default)]
+pub struct Observer {
+    seen: Option<Seen>,
+    /// The program's clock: the sum of the frames' `dt`.
+    t: f64,
+    /// When the program last changed.
+    changed_at: f64,
+    /// The program whose state was kept last.
+    kept: Option<FoldProgram>,
+    /// The shape last written as settled.
+    settled: Option<Shape>,
+    /// The window's size and pixels per point last written.
+    window: Option<([u32; 2], f32)>,
+    /// The throw in the air, until it lands.
+    throw: Option<ThrowNumber>,
+}
+
+#[derive(Debug)]
+struct Seen {
+    screen: Screen,
+    plane: PlaneRef,
+    program: FoldProgram,
+    name: String,
+    notice: Option<String>,
+    told: Option<Told>,
+    mode: ThrowModeName,
+    lightened: bool,
+}
+
+impl Seen {
+    fn of(core: &Core) -> Seen {
+        let app = core.app();
+        let told = match app.stage() {
+            Stage::Throw(stage) => stage.told(),
+            _ => None,
+        };
+        Seen {
+            screen: Screen::of(app.step()),
+            plane: PlaneRef::of(app.plane.source().start, app.saved_as()),
+            program: app.plane.program().clone(),
+            name: app.plane_name(),
+            notice: core.saving_notice().map(str::to_owned),
+            told,
+            mode: app.throw.mode.into(),
+            lightened: core.lightened(),
+        }
+    }
+}
+
+impl Observer {
+    /// Before the frame with `input` runs: the window's size, presses that
+    /// end on a control of the last frame, keys and typed text.
+    pub fn before(&mut self, journal: &Journal, core: &Core, input: &FrameInput) {
+        if !journal.is_on() {
+            return;
+        }
+        self.t += if input.dt.is_finite() { input.dt.max(0.0) } else { 0.0 };
+        let window = (input.size, input.scale);
+        if self.window != Some(window) {
+            self.window = Some(window);
+            journal.emit(Event::Window { size: input.size, scale: input.scale });
+        }
+        let events = &input.raw.events;
+        let typed: String = events
+            .iter()
+            .filter_map(|event| match event {
+                EguiEvent::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        for event in events {
+            match event {
+                EguiEvent::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, .. } => {
+                    if let Some(control) = control_at(core, *pos) {
+                        journal.emit(Event::Pressed { control, at: [pos.x, pos.y] });
+                    }
+                }
+                EguiEvent::Key { key, pressed: true, repeat: false, modifiers, .. } if typed.is_empty() => {
+                    journal.emit(Event::Key { key: key_name(*key, *modifiers) });
+                }
+                _ => {}
+            }
+        }
+        if !typed.is_empty() {
+            journal.emit(Event::Typed { text: typed });
+        }
+    }
+
+    /// After a frame: what changed in what the core shows.
+    pub fn after(&mut self, journal: &Journal, core: &Core) {
+        if !journal.is_on() {
+            return;
+        }
+        let now = Seen::of(core);
+        let busy = core.egui_ctx().input(|input| input.pointer.any_down() || !input.keys_down.is_empty());
+        let before = self.seen.take();
+        match &before {
+            None => {
+                journal.emit(Event::Opened { plane: now.plane.clone() });
+                journal.emit(Event::Screen { screen: now.screen });
+                journal.emit(Event::Named { name: now.name.clone() });
+                self.settled = Some(now.program.shape.clone());
+            }
+            Some(before) => self.changes(journal, core, before, &now, busy),
+        }
+        if before.as_ref().is_none_or(|before| before.program != now.program) {
+            self.changed_at = self.t;
+        }
+        let resting = !busy && self.t - self.changed_at >= REST;
+        if resting && self.kept.as_ref() != Some(&now.program) {
+            journal.keep_program(&now.program);
+            self.kept = Some(now.program.clone());
+        }
+        self.seen = Some(now);
+    }
+
+    fn changes(&mut self, journal: &Journal, core: &Core, before: &Seen, now: &Seen, busy: bool) {
+        match &now.plane {
+            // The same program under a saved plane's id: it was saved.
+            PlaneRef::Saved { id } if now.plane != before.plane && now.program == before.program => {
+                journal.emit(Event::SavedAs { id: id.clone() });
+            }
+            _ if now.plane != before.plane => {
+                journal.emit(Event::Opened { plane: now.plane.clone() });
+                self.settled = Some(now.program.shape.clone());
+            }
+            _ if now.program != before.program => {
+                let edits = program_edits(&before.program, &now.program);
+                // A fold step brings its hinge into the shape: no shape of
+                // the player's own.
+                if edits.iter().any(|edit| matches!(edit, Event::FoldMade { .. } | Event::FoldsRemoved { .. })) {
+                    self.settled = Some(now.program.shape.clone());
+                }
+                for event in edits {
+                    journal.emit(event);
+                }
+            }
+            _ => {}
+        }
+        if !busy && self.settled.as_ref() != Some(&now.program.shape) {
+            journal.emit(Event::ShapeSettled { shape: now.program.shape.clone() });
+            self.settled = Some(now.program.shape.clone());
+        }
+        if now.screen != before.screen {
+            journal.emit(Event::Screen { screen: now.screen });
+        }
+        if now.name != before.name {
+            journal.emit(Event::Named { name: now.name.clone() });
+        }
+        if now.notice != before.notice
+            && let Some(text) = &now.notice
+        {
+            journal.emit(Event::Notice { text: text.clone() });
+        }
+        if now.mode != before.mode {
+            journal.emit(Event::ThrowMode { mode: now.mode });
+        }
+        if now.lightened && !before.lightened {
+            journal.emit(Event::Lightened);
+        }
+        self.throws(journal, core, before.told.as_ref(), now.told.as_ref());
+    }
+
+    /// A throw leaves the hand when the phase becomes "flying", and lands
+    /// when it becomes "landed"; a series starts and ends.
+    fn throws(&mut self, journal: &Journal, core: &Core, before: Option<&Told>, now: Option<&Told>) {
+        let phase = |told: Option<&Told>| told.map(|told| told.phase);
+        let (was, is) = (phase(before), phase(now));
+        if was == is {
+            return;
+        }
+        let app = core.app();
+        let settings = || ThrowSettings::from(&app.throw.settings().params());
+        match is {
+            Some("flying") => {
+                let how = match app.throw.mode {
+                    ThrowMode::AimAndHold => ThrowHow::AimAndHold,
+                    ThrowMode::Exact => ThrowHow::Exact,
+                };
+                let thrown = journal.thrown(how, &app.throw.settings().params(), app.plane.program());
+                self.throw = Some(thrown);
+            }
+            Some("landed") => {
+                if let (Some(throw), Some(flight)) = (self.throw.take(), now.and_then(|told| told.flight.as_ref())) {
+                    journal.landed(throw, Landing::from(flight));
+                }
+            }
+            Some("series") => journal.emit(Event::SeriesStarted { settings: settings() }),
+            Some("series-done") => {
+                journal.emit(Event::SeriesEnded { throws: now.and_then(|told| told.series).unwrap_or(0) });
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The edits that make `after` of `before`: steps taken away from the first
+/// that differs, then steps added; one step replaced is a change. Paper and
+/// mirror line each once if they changed.
+pub fn program_edits(before: &FoldProgram, after: &FoldProgram) -> Vec<Event> {
+    let mut events = Vec::new();
+    if after.paper != before.paper {
+        events.push(Event::PaperChanged { paper: after.paper });
+    }
+    if after.mirror != before.mirror {
+        events.push(Event::MirrorChanged { mirror: after.mirror });
+    }
+    events.extend(step_edits(&before.steps, &after.steps));
+    events
+}
+
+fn step_edits(before: &[Step], after: &[Step]) -> Vec<Event> {
+    let same = before.iter().zip(after).take_while(|(a, b)| a == b).count();
+    let tail_same = |len: usize| before.len() == after.len() && before[len + 1..] == after[len + 1..];
+    if before.len() == after.len() && same < before.len() && tail_same(same) {
+        return vec![Event::FoldChanged { index: same, step: after[same].clone() }];
+    }
+    let mut events = Vec::new();
+    if let Some(count) = NonZeroUsize::new(before.len() - same) {
+        events.push(Event::FoldsRemoved { from: same, count });
+    }
+    events.extend(
+        after[same..].iter().enumerate().map(|(n, step)| Event::FoldMade { index: same + n, step: step.clone() }),
+    );
+    events
+}
+
+/// The pressable control under `at` in the last frame: the smallest, which
+/// lies on top of any that hold it.
+fn control_at(core: &Core, at: egui::Pos2) -> Option<String> {
+    core.controls()
+        .iter()
+        .filter(|(_, control)| control.pressed && control.rect.contains(at))
+        .min_by(|(_, a), (_, b)| a.rect.area().total_cmp(&b.rect.area()))
+        .map(|(name, _)| name.as_str().to_owned())
+}
+
+/// A key as a player says it: "Ctrl+S", "Shift+Tab", "Left".
+fn key_name(key: egui::Key, modifiers: egui::Modifiers) -> String {
+    let mut name = String::new();
+    for (held, word) in
+        [(modifiers.ctrl || modifiers.command, "Ctrl+"), (modifiers.alt, "Alt+"), (modifiers.shift, "Shift+")]
+    {
+        if held {
+            name.push_str(word);
+        }
+    }
+    name.push_str(key.name());
+    name
+}
+
+#[cfg(test)]
+mod tests {
+    use paper_fold::Preset;
+
+    use super::*;
+
+    #[test]
+    fn edits_of_the_steps_say_what_was_made_changed_and_removed() {
+        let dart = Preset::ClassicDart.program();
+        let steps = &dart.steps;
+        assert!(steps.len() >= 3);
+        let fewer = FoldProgram { steps: steps[..1].to_vec(), ..dart.clone() };
+        let removed = program_edits(&dart, &fewer);
+        assert_eq!(
+            removed,
+            [Event::FoldsRemoved { from: 1, count: NonZeroUsize::new(steps.len() - 1).expect("some") }]
+        );
+
+        let made = program_edits(&fewer, &dart);
+        assert_eq!(made.len(), steps.len() - 1);
+        assert!(matches!(&made[0], Event::FoldMade { index: 1, step } if *step == steps[1]));
+
+        let mut changed = dart.clone();
+        changed.steps[1] = steps[2].clone();
+        assert_eq!(program_edits(&dart, &changed), [Event::FoldChanged { index: 1, step: steps[2].clone() }]);
+        assert!(program_edits(&dart, &dart).is_empty());
+    }
+
+    #[test]
+    fn keys_are_named_with_their_modifiers() {
+        assert_eq!(key_name(egui::Key::S, egui::Modifiers::COMMAND), "Ctrl+S");
+        assert_eq!(key_name(egui::Key::ArrowLeft, egui::Modifiers::NONE), "Left");
+    }
+}
