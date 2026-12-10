@@ -10,16 +10,21 @@
 //! The hand-made fixtures of the other tests are flat parts. These planes
 //! come out of the fold engine: many panels, layers on layers, small flaps.
 //!
-//! A flight that breaks a rule today is listed as a known failure with what
-//! was measured. The test fails for a new failure and for a listed one that
-//! passes again, so the lists stay true.
+//! A flight that breaks a rule today is listed as a known failure with a
+//! bound on the rule's measure: what was measured, rounded away from the
+//! rule's limit with about a tenth to spare. The test fails for a new
+//! failure, for a listed one that passes again, and for a listed one whose
+//! measure passes its bound, so the lists stay true and a known failure
+//! cannot grow unseen.
 
 mod common;
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use common::{corpus_planes, energy};
-use paper_flight::{AeroParams, Environment, FlightModel, Obstacle, ThrowParams, Trajectory, simulate};
+use paper_flight::{
+    AeroParams, Environment, FlightModel, GuardActivity, Obstacle, PHYSICS_DT, Simulation, ThrowParams, simulate,
+};
 use paper_geom::{Angle, DVec3};
 
 /// Release speeds, m/s: a gentle throw, a firm one and a hard one.
@@ -115,10 +120,13 @@ const ROLLED_OFF: f64 = 30.0;
 /// Until 2026-12 the lift from turning carried rocking sheets with the full
 /// value of plane flow, and `two_parallel_strips@5` was still in the air
 /// after 15 s.
-const KNOWN_TOO_EFFICIENT: &[&str] = &["flying_wing_dihedral@5", "flying_wing_dihedral@10"];
+///
+/// The measure: the sink, m/s; lower is worse.
+const KNOWN_TOO_EFFICIENT: &[Known] = &[("flying_wing_dihedral@5", 0.42), ("flying_wing_dihedral@10", 0.44)];
 
-/// Flights that tumble and glide further than a tumbling plate can.
-const KNOWN_TUMBLING_GLIDES: &[&str] = &[];
+/// Flights that tumble and glide further than a tumbling plate can. The
+/// measure: the glide after the highest point; higher is worse.
+const KNOWN_TUMBLING_GLIDES: &[Known] = &[];
 
 /// Preset flights that do not stay nose first today, in the same notation.
 ///
@@ -132,7 +140,10 @@ const KNOWN_TUMBLING_GLIDES: &[&str] = &[];
 /// Until 2026-12 the planes with a narrow wing swung out within a second
 /// when released 3° off, because the model let their wings stall at 14°
 /// like a wide wing (see the doc, "Narrow surfaces").
-const KNOWN_NOT_NOSE_FIRST: &[&str] = &[];
+///
+/// The measure: the largest angle of the nose off the path, degrees;
+/// higher is worse.
+const KNOWN_NOT_NOSE_FIRST: &[Known] = &[];
 
 /// Preset flights that roll off when released 3° off, measured 2026-12-10
 /// with the presets trimmed as their sources describe (largest bank at 5,
@@ -157,19 +168,22 @@ const KNOWN_NOT_NOSE_FIRST: &[&str] = &[];
 /// every speed and `the_basic` from 5 m/s on, and handling says so. See the
 /// doc, D28 and D13, known limit 8, for what the model computes for these
 /// two and what is known about the real ones.
-const KNOWN_ROLLED_OFF: &[&str] = &[
-    "front_four@10 sloppy",
-    "front_four@15 sloppy",
-    "heavy_nosed@10 sloppy",
-    "heavy_nosed@15 sloppy",
-    "the_basic@5 sloppy",
-    "the_basic@10 sloppy",
-    "the_basic@15 sloppy",
-    "the_champ@10 sloppy",
-    "the_champ@15 sloppy",
-    "the_stable@5 sloppy",
-    "the_stable@10 sloppy",
-    "the_stable@15 sloppy",
+///
+/// The measure: the largest bank, degrees; higher is worse. A bank cannot
+/// pass 90° as measured, so a flight at 87° or more has the bound 90°.
+const KNOWN_ROLLED_OFF: &[Known] = &[
+    ("front_four@10 sloppy", 50.0),
+    ("front_four@15 sloppy", 40.0),
+    ("heavy_nosed@10 sloppy", 50.0),
+    ("heavy_nosed@15 sloppy", 80.0),
+    ("the_basic@5 sloppy", 40.0),
+    ("the_basic@10 sloppy", 75.0),
+    ("the_basic@15 sloppy", 55.0),
+    ("the_champ@10 sloppy", 35.0),
+    ("the_champ@15 sloppy", 80.0),
+    ("the_stable@5 sloppy", 48.0),
+    ("the_stable@10 sloppy", 90.0),
+    ("the_stable@15 sloppy", 90.0),
 ];
 
 /// Preset flights that land too far beside the line of the throw when
@@ -183,19 +197,61 @@ const KNOWN_ROLLED_OFF: &[&str] = &[
 /// banks by 31° and still lands 1.39 m beside the line after 11.90 m,
 /// inside this rule. `the_stable` rolls off at 5 m/s too and passes this
 /// rule there: it comes down short, 0.41 m beside the line after 3.90 m.
-const KNOWN_NOT_STRAIGHT: &[&str] = &[
-    "front_four@5 sloppy",
-    "front_four@10 sloppy",
-    "front_four@15 sloppy",
-    "heavy_nosed@10 sloppy",
-    "heavy_nosed@15 sloppy",
-    "the_basic@5 sloppy",
-    "the_basic@10 sloppy",
-    "the_basic@15 sloppy",
-    "the_champ@15 sloppy",
-    "the_stable@10 sloppy",
-    "the_stable@15 sloppy",
+///
+/// The measure: the distance beside the line as a share of the distance
+/// flown; higher is worse.
+const KNOWN_NOT_STRAIGHT: &[Known] = &[
+    ("front_four@5 sloppy", 0.62),
+    ("front_four@10 sloppy", 0.90),
+    ("front_four@15 sloppy", 0.67),
+    ("heavy_nosed@10 sloppy", 0.30),
+    ("heavy_nosed@15 sloppy", 0.86),
+    ("the_basic@5 sloppy", 0.42),
+    ("the_basic@10 sloppy", 0.31),
+    ("the_basic@15 sloppy", 0.37),
+    ("the_champ@15 sloppy", 0.85),
+    ("the_stable@10 sloppy", 0.19),
+    ("the_stable@15 sloppy", 0.20),
 ];
+
+/// The guard on the power of the air loads (the doc, D11) scales them down
+/// in a step where together they would put energy into the plane. It is a
+/// repair of the force model, not physics, so it must act rarely: in these
+/// flights only, measured 2026-12-10, all of a plane that turns over in
+/// pitch (1.1 to 1.5 turns) and flies tail first. The measure: the share of the steps in which it
+/// acts; higher is worse. Measured 0.92 %, 1.26 % and 0.35 %.
+const KNOWN_GUARDED: &[Known] = &[
+    ("guides_and_folds_along_creases@15", 0.012),
+    ("guides_and_folds_along_creases@10 sloppy", 0.015),
+    ("guides_and_folds_along_creases@15 sloppy", 0.005),
+];
+
+/// Where the guard acts it keeps at least this share of a group of loads.
+/// Measured 2026-12-10: at least 0.26 (`guides_and_folds_along_creases@10
+/// sloppy`). A guard that removes most of a load hides a model that is
+/// wrong there.
+const LEAST_KEPT: f64 = 0.2;
+
+/// A flight known to break a rule, by its key, and the bound on the rule's
+/// measure that it may not pass.
+type Known = (&'static str, f64);
+
+/// The direction in which the measure of a rule gets worse.
+#[derive(Debug, Clone, Copy)]
+enum Worse {
+    Higher,
+    Lower,
+}
+
+impl Worse {
+    /// Whether `measure` lies beyond `bound`.
+    fn beyond(self, measure: f64, bound: f64) -> bool {
+        match self {
+            Worse::Higher => measure > bound,
+            Worse::Lower => measure < bound,
+        }
+    }
+}
 
 /// How the hand lets go of the plane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -253,6 +309,16 @@ struct Flight {
     /// The largest angle of the wings against the horizon while the plane
     /// was faster than [`FLYING_SPEED`], degrees.
     bank: f64,
+    /// How often and how strongly the guard on the power of the air loads
+    /// acted.
+    guard: GuardActivity,
+}
+
+impl Flight {
+    /// The share of the steps of the flight in which the guard acted.
+    fn guarded(&self) -> f64 {
+        f64::from(self.guard.steps) * PHYSICS_DT / self.time
+    }
 }
 
 impl Flight {
@@ -289,10 +355,18 @@ fn fly(plane: &Plane, speed: f64, release: Release) -> Flight {
         bank: off,
         ..ThrowParams::default()
     };
-    let trajectory = simulate(plane.model.clone(), throw, environment, AeroParams::default(), MAX_TIME)
+    // What `simulate` does, with the simulation kept to read its guard.
+    let mut simulation = Simulation::new(plane.model.clone(), throw, environment, AeroParams::default())
         .unwrap_or_else(|error| panic!("{} at {speed} m/s: {error}", plane.name));
-    let landing = trajectory.landing();
-    let Trajectory { sample_interval, samples, .. } = trajectory;
+    let mut samples = vec![*simulation.state()];
+    for _ in 0..(MAX_TIME / PHYSICS_DT).round() as usize {
+        let landed = simulation.step().is_some();
+        samples.push(*simulation.state());
+        if landed {
+            break;
+        }
+    }
+    let (landing, guard, sample_interval) = (simulation.landing(), simulation.energy_guard(), PHYSICS_DT);
 
     let time = (samples.len() - 1) as f64 * sample_interval;
     let (first, last) = (samples.first().expect("the release"), samples.last().expect("the release"));
@@ -327,6 +401,7 @@ fn fly(plane: &Plane, speed: f64, release: Release) -> Flight {
         beside: last.position.z.abs(),
         nose_off,
         bank,
+        guard,
     }
 }
 
@@ -353,7 +428,7 @@ fn flights() -> &'static [Flight] {
 /// Shown with `cargo test -p paper-flight --test corpus_flights -- --nocapture`.
 fn print_table(flights: &[Flight]) {
     println!(
-        "{:<34} {:>5} {:<6} {:>8} {:>7}  {:<10} {:>8} {:>6} {:>6} {:>8} {:>6} {:>6}",
+        "{:<34} {:>5} {:<6} {:>8} {:>7}  {:<10} {:>8} {:>6} {:>6} {:>8} {:>6} {:>6} {:>8} {:>6}",
         "plane",
         "m/s",
         "throw",
@@ -365,7 +440,9 @@ fn print_table(flights: &[Flight]) {
         "turns",
         "beside m",
         "nose °",
-        "bank °"
+        "bank °",
+        "guard %",
+        "kept"
     );
     for flight in flights {
         let (distance, on) = match &flight.landing {
@@ -373,7 +450,7 @@ fn print_table(flights: &[Flight]) {
             None => ("-".to_owned(), "in the air".to_owned()),
         };
         println!(
-            "{:<34} {:>5} {:<6} {:>8} {:>7.2}  {:<10} {:>8} {:>6.2} {:>6.1} {:>8.2} {:>6.0} {:>6.0}",
+            "{:<34} {:>5} {:<6} {:>8} {:>7.2}  {:<10} {:>8} {:>6.2} {:>6.1} {:>8.2} {:>6.0} {:>6.0} {:>8.2} {:>6.3}",
             flight.plane,
             flight.speed,
             flight.release.label(),
@@ -385,25 +462,35 @@ fn print_table(flights: &[Flight]) {
             flight.pitch_turns,
             flight.beside,
             flight.nose_off,
-            flight.bank
+            flight.bank,
+            100.0 * flight.guarded(),
+            flight.guard.least_kept
         );
     }
 }
 
-/// Compares the flights that break a rule with the list of known failures.
-fn assert_known(rule: &str, failing: impl Iterator<Item = (String, String)>, known: &[&str]) {
-    let failing: Vec<(String, String)> = failing.collect();
-    let known: BTreeSet<&str> = known.iter().copied().collect();
+/// Compares the flights that break a rule, each with the rule's measure,
+/// with the list of known failures and their bounds.
+fn assert_known(rule: &str, worse: Worse, failing: impl Iterator<Item = (String, f64)>, known: &[Known]) {
+    let failing: BTreeMap<String, f64> = failing.collect();
+    let known: BTreeMap<&str, f64> = known.iter().copied().collect();
     let new: Vec<String> = failing
         .iter()
-        .filter(|(key, _)| !known.contains(key.as_str()))
-        .map(|(key, measured)| format!("{key} ({measured})"))
+        .filter(|(key, _)| !known.contains_key(key.as_str()))
+        .map(|(key, measure)| format!("{key} ({measure:.3})"))
         .collect();
-    let fixed: Vec<&str> =
-        known.iter().copied().filter(|key| !failing.iter().any(|(failed, _)| failed == key)).collect();
+    let fixed: Vec<&str> = known.keys().copied().filter(|key| !failing.contains_key(*key)).collect();
+    let grown: Vec<String> = failing
+        .iter()
+        .filter_map(|(key, &measure)| {
+            let bound = *known.get(key.as_str())?;
+            worse.beyond(measure, bound).then(|| format!("{key} ({measure:.3}, bound {bound})"))
+        })
+        .collect();
     assert!(
-        new.is_empty() && fixed.is_empty(),
-        "{rule}\n  new failures: {new:?}\n  listed as known, but passing now (remove them from the list): {fixed:?}"
+        new.is_empty() && fixed.is_empty() && grown.is_empty(),
+        "{rule}\n  new failures: {new:?}\n  listed as known, but passing now (remove them from the list): \
+         {fixed:?}\n  listed as known, but past their bound: {grown:?}"
     );
 }
 
@@ -419,12 +506,13 @@ fn every_corpus_plane_flies_to_a_finite_end() {
 fn no_plane_comes_down_more_slowly_than_paper_can() {
     let failing = flights().iter().filter_map(|flight| {
         let sink = flight.sink.filter(|&sink| sink < SLOWEST_SINK)?;
-        Some((flight.key(), format!("{sink:.2} m/s over {:.1} s", flight.time)))
+        Some((flight.key(), sink))
     });
     assert_known(
         &format!(
             "after its highest point a flight gave up energy more slowly than a glider that sinks at {SLOWEST_SINK} m/s"
         ),
+        Worse::Lower,
         failing,
         KNOWN_TOO_EFFICIENT,
     );
@@ -435,11 +523,12 @@ fn a_plane_that_tumbles_does_not_glide_far() {
     let failing = flights()
         .iter()
         .filter(|flight| flight.pitch_turns > TUMBLING_TURNS && flight.glide > TUMBLING_GLIDE)
-        .map(|flight| (flight.key(), format!("{:.1} pitch turns, glide {:.2}", flight.pitch_turns, flight.glide)));
+        .map(|flight| (flight.key(), flight.glide));
     assert_known(
         &format!(
             "a flight with more than {TUMBLING_TURNS} pitch turn travelled more than {TUMBLING_GLIDE} times the height it lost"
         ),
+        Worse::Higher,
         failing,
         KNOWN_TUMBLING_GLIDES,
     );
@@ -450,9 +539,10 @@ fn the_preset_planes_keep_their_wings_near_level_when_released_a_little_off() {
     let failing = flights()
         .iter()
         .filter(|flight| flight.preset && flight.release == Release::Sloppy && flight.bank > ROLLED_OFF)
-        .map(|flight| (flight.key(), format!("banked by {:.0}°, landed after {:.2} m", flight.bank, flight.flown)));
+        .map(|flight| (flight.key(), flight.bank));
     assert_known(
         &format!("a preset plane released {SLOPPY}° off banked by more than {ROLLED_OFF}°"),
+        Worse::Higher,
         failing,
         KNOWN_ROLLED_OFF,
     );
@@ -463,12 +553,25 @@ fn the_preset_planes_land_near_the_line_of_the_throw_when_released_a_little_off(
     let failing = flights()
         .iter()
         .filter(|flight| flight.preset && flight.release == Release::Sloppy && flight.beside > STRAIGHT * flight.flown)
-        .map(|flight| (flight.key(), format!("{:.2} m beside after {:.2} m", flight.beside, flight.flown)));
+        .map(|flight| (flight.key(), flight.beside / flight.flown));
     assert_known(
         &format!("a preset plane released {SLOPPY}° off landed more than {STRAIGHT} of its distance beside the line"),
+        Worse::Higher,
         failing,
         KNOWN_NOT_STRAIGHT,
     );
+}
+
+/// D11: the guard acts rarely and keeps most of a load where it acts.
+#[test]
+fn the_guard_on_the_power_of_the_air_loads_acts_rarely_and_lightly() {
+    let flights = flights();
+    let guarded = flights.iter().filter(|flight| flight.guard.steps > 0).map(|flight| (flight.key(), flight.guarded()));
+    assert_known("the guard on the power of the air loads acted", Worse::Higher, guarded, KNOWN_GUARDED);
+    let lightest = flights.iter().map(|flight| flight.guard.least_kept).fold(1.0, f64::min);
+    assert!(lightest >= LEAST_KEPT, "the guard kept only {lightest:.3} of a group of loads");
+    let acted = flights.iter().filter(|flight| flight.guard.steps > 0).count();
+    eprintln!("the guard acted in {acted} of {} flights, keeping at least {lightest:.3}", flights.len());
 }
 
 /// The classic dart as Fold'N Fly publishes it ("Basic Dart",
@@ -514,9 +617,10 @@ fn the_preset_planes_fly_nose_first() {
     let failing = flights()
         .iter()
         .filter(|flight| flight.preset && flight.nose_off > NOSE_FIRST)
-        .map(|flight| (flight.key(), format!("nose {:.0}° off", flight.nose_off)));
+        .map(|flight| (flight.key(), flight.nose_off));
     assert_known(
         &format!("a preset plane turned its nose more than {NOSE_FIRST}° away from its direction of flight"),
+        Worse::Higher,
         failing,
         KNOWN_NOT_NOSE_FIRST,
     );

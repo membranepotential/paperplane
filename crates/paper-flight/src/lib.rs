@@ -12,13 +12,13 @@ pub mod structure;
 mod surface;
 
 pub use aero::SurfaceLoad;
-pub use handling::{Balance, BalanceVerdict, Glide, Handling, SpeedRange, Trim, YawStability};
+pub use handling::{Balance, BalanceVerdict, BankAfterError, Glide, Handling, SpeedRange, Trim, YawStability};
 pub use model::{FlightModel, ModelError};
 pub use polar::{Causes, Polar, PolarPoint};
 pub use report::{FlightClass, FlightEvent, FlightNumbers, FlightReport, Moment, Sideways, Tip};
 pub use sim::{
-    CheckedFlight, Ending, FOLD_TIME, FoldUp, Landing, MAX_FLIGHT_TIME, MAX_THROW_SPEED, MAX_THROW_SPIN, Obstacle,
-    Quantity, Simulation, SimulationError, Strain, Trajectory, simulate, simulate_with_structure,
+    CheckedFlight, Ending, FOLD_TIME, FoldUp, GuardActivity, Landing, MAX_FLIGHT_TIME, MAX_THROW_SPEED, MAX_THROW_SPIN,
+    Obstacle, Quantity, Simulation, SimulationError, Strain, Trajectory, simulate, simulate_with_structure,
 };
 
 use paper_geom::{Angle, DQuat, DVec3};
