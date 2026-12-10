@@ -4,6 +4,7 @@
 
 pub mod dump;
 pub mod layout;
+pub mod number;
 pub mod pen;
 pub mod registry;
 pub mod text;

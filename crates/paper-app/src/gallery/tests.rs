@@ -297,6 +297,27 @@ fn the_fixed_views_look_from_where_they_say() {
     }
 }
 
+/// With the keyboard focus on another control of the page, the arrow keys
+/// move the focus, as egui does, and leave the step alone. With the focus
+/// on a step button they walk the steps and the focus stays.
+#[test]
+fn the_arrow_keys_walk_the_steps_only_where_the_focus_allows() {
+    let mut app = desktop();
+    app.click(&card(SUZANNE)).expect("listed");
+    let focused = |app: &Headless| app.core().egui_ctx().memory(|memory| memory.focused());
+    app.key(Key::Tab);
+    let first = focused(&app).expect("Tab focuses a control of the page");
+    app.key(Key::ArrowRight);
+    assert_eq!(detail(&app).step, 0, "the arrow key moved the focus, not the step");
+    assert_ne!(focused(&app), Some(first), "egui moved the focus");
+
+    let side = app.control("gallery-fold").expect("on the page").rect;
+    app.scroll(side.center(), -2000.0);
+    app.click("gallery-step-next").expect("enabled");
+    app.key(Key::ArrowRight);
+    assert_eq!(detail(&app).step, 2, "after a step button, the right arrow walks on");
+}
+
 #[test]
 fn the_fold_steps_walk_forward_and_back_one_at_a_time() {
     let mut app = desktop();

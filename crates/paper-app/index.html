@@ -58,10 +58,12 @@
       sheetOpen: false,
       frames: 0,
       frameCauses: [],
+      wakes: 0,
       camera: null,
       controls: {},
       marks: [],
       rect(name) { return this.controls[name] ?? null; },
+      loseDevice() { this.loseDeviceAsked = true; },
     };
     // A browser without WebAssembly, or a module that fails to load, never
     // reaches the program's own error message.
@@ -69,6 +71,28 @@
       document.getElementById("status").textContent =
         "Paperplane cannot run here: this browser has no WebAssembly.";
     }
+    // A download that fails leaves "Loading" on the page for ever: the
+    // program never starts to say otherwise. Then the page says what failed
+    // and offers to load again. Once the program runs, it says the rest.
+    function loadFailed(what) {
+      const status = document.getElementById("status");
+      if (window.paperplane.ready || !status.textContent.startsWith("Loading")) return;
+      status.textContent = `Paperplane could not load (${what}). Check the connection and try again. `;
+      const again = document.createElement("button");
+      again.id = "load-again";
+      again.textContent = "Try again";
+      again.addEventListener("click", () => location.reload());
+      status.append(again);
+    }
+    window.addEventListener("unhandledrejection", (event) => loadFailed(event.reason?.message ?? String(event.reason)));
+    window.addEventListener(
+      "error",
+      (event) => {
+        const file = event.target?.src || event.target?.href;
+        if (file) loadFailed(`${file.split("/").pop()} did not arrive`);
+      },
+      true,
+    );
   </script>
 </body>
 </html>

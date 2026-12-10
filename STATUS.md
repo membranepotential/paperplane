@@ -8,7 +8,9 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 
 ## Now
 
-- S5: Shell fixes from its second review — `crates/paper-app/src/` outside `fold_stage/`, `throw_stage/`, `headless.rs`, `random_play*`; `web-tests/` — implementer in a worktree — the replace question can stay pending after the gallery is left and then every screen ignores input, a timer wake spins the browser's event loop (in a hidden tab until it shows again), label and value overlap in narrow side panels, reactions to GPU errors instead of a panic, a 1 × 1 window panics in debug builds — next: verify, merge.
+- K1: Kit and throw screen fixes from the random player's findings — `crates/paper-app/src/{ui/,view.rs,throw_stage/,lib.rs,core.rs,core/}`, the orbit camera in `paper-render` — implementer in a worktree — the throw camera turns NaN after a pinch (and why its target sinks below the floor), cards taller than a low view are cut (throw cards, measure card), readouts and number fields show "-0", the panic hook shows raw panic text, the plane button cuts the name at 720 points — next: verify, merge.
+- D4: Fold screen fixes — `crates/paper-app/src/fold_stage/`, `plane.rs` — implementer in a worktree — a fold in progress hides that a step no longer folds, the discard question takes input one frame late, the packet is shaped twice per slider frame — next: verify, merge.
+- R5: Review of the shell fixes and the GPU error reactions (S5), read-only in a worktree — next: its findings go to a fix round.
 
 ## Done
 
@@ -26,16 +28,17 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - 2026-12-10: Flight report fixes merged (B6, D36) from its review: a dive is read off the path alone (ends steeper than 30° and the air carried less than half the weight, or steeper than 60°), so the class no longer flips at the edge of the speed range (the classic dart at 9 to 15 m/s glides 11 to 17 m); the balance verdict decides every tip (0 contradictions in 5280 throws); a speed tip only where the plane's numbers carry the named speed further; a plane without lift gets finite numbers; the energy guard acts in 3 of 264 corpus flights.
 - 2026-12-10: Fold screen fixes merged (D3) from its second review: turning a fold keeps the wing angles (each angle goes with its paper) and "Removed …" counts sliders after everything is put back; no walk while a line waits; "Turn over" also on a blank sheet; folds are named as seen from the side turned up (`steps::Seen`); "Both sides alike" is renumbered with its folds; the measure field reads "50 mm" and "50,5"; a refusal names the step without a mirror image; a slider frame on The Champ 11.5 → 4.0 ms (release, the agent's measurement).
 - 2026-12-10: Random player merged (H2, `crates/paper-app/src/random_play/`): seeded random player actions through the headless runner, 15 checks after every frame, failing runs cut down to a short action list. 2400 sequences of 200 actions found no crash and 6 defects, each kept as an ignored test `known_…`: the throw camera turns NaN after a pinch, a fold in progress hides that a step no longer folds, throw cards and the measure card are cut in a view 51 points high, readouts and number fields show "-0".
+- 2026-12-10: Shell fixes merged (S5) from its second review: the replace question ends with the gallery and nothing behind a dialog takes input; a timer wake no longer spins the browser's event loop; long labels wrap beside their value; every screen draws in a 1 × 1 window; one rule for typed numbers (`ui::number::typed_number`, also used by the measure field). GPU errors no longer stop the program: a pure rule (`graphics::faults::react`) draws again, reconnects after a lost device or WebGL context, or frees the pictures when memory runs out.
 - 2026-12-09: Interface design D18 (`docs/interface/`), M2 split into two steps in the roadmap.
 
 ## Next
 
 Order set by the owner on 2026-12-09: depth before features. Every merged part gets a review and a fix round before new scope starts.
 
-1. Merge what runs (the two app reviews, the bug hunt H2), then a fix round per area from their findings.
-2. Reviews still owed for merged work: the renderer fixes (G3), the presets against their sources (P2), the fix rounds A4, E4, B6. A full Firefox browser run while no agent tests.
-3. Leftovers with a known owner area: fold screen (changing an earlier step's line, saving, the stiffness check in the Shape step, the packet shaped twice per slider frame: needs `plane.rs`, the measure card's field and slider into the kit), dark wedges beside pressed creases, roll-off of The Stable, The Basic and the Heavy-Nosed Plane, one number parser for the kit and the measure field (after S5).
-4. Bug hunts on the whole program: random play through the headless runner, all presets in all browser profiles, a phone pass.
+1. Merge what runs (K1, D4), then the review R5 and its fix round.
+2. Reviews still owed for merged work: the renderer fixes (G3), the presets against their sources (P2), the fix rounds A4, E4, B6, D3. A longer hunt by the random player after K1 and D4.
+3. Leftovers with a known owner area: fold screen (changing an earlier step's line, saving, the stiffness check in the Shape step, the measure card's field and slider into the kit), dark wedges beside pressed creases, roll-off of The Stable, The Basic and the Heavy-Nosed Plane.
+4. Bug hunts on the whole program: all presets in all browser profiles, a phone pass.
 5. The owner tries it: `docs/TRY-IT.md`.
 6. Later: Steam items, `paper-geom` clean-up (panicking constructors, three tolerances, `Split` public fields), story mode after the sandbox is tested.
 - CI (`.github/workflows/ci.yml`) has never run: the repository has no GitHub remote yet.

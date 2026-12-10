@@ -17,18 +17,24 @@
 //! | `layout` | `"wide"` or `"narrow"` |
 //! | `sheetOpen` | whether the sheet of the narrow layout is open |
 //! | `frames` | how many frames the program has drawn |
+//! | `frameCauses` | who asked for each of the last 20 frames, oldest first, such as `"412: CursorMoved, next"` (`frames.rs`) |
+//! | `wakes` | how often the browser has woken the program's event loop; set at each wake, not after a frame |
 //! | `wakeAfter` | milliseconds after the last frame at which the program draws again by itself; `0` for at once, `null` if it sleeps until the next input |
 //! | `camera` | `{ eye: [x, y, z], target: [x, y, z] }` of the last step frame, in metres |
 //! | `controls` | test name to `{ x, y, width, height, enabled }` in CSS pixels |
 //!
-//! `index.html` adds `rect(name)`, which returns one entry of `controls`.
+//! `index.html` adds `rect(name)`, which returns one entry of `controls`,
+//! and `loseDevice()`, which destroys the GPU device before the next frame,
+//! as a driver reset does. The program then connects anew.
 
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::time::Duration;
 
 use egui::epaint::MarginF32;
 use js_sys::{Object, Reflect};
 use paper_render::BackendChoice;
+use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 
 use crate::core::Core;
@@ -41,6 +47,13 @@ const CANVAS_ID: &str = "paperplane";
 const STATUS_ID: &str = "status";
 /// The element whose padding is the safe-area insets.
 const SAFE_AREA_ID: &str = "safe-area";
+
+thread_local! {
+    /// The WebGL context of the canvas is lost and not back yet.
+    static CONTEXT_LOST: Cell<bool> = const { Cell::new(false) };
+    /// How often the event loop woke.
+    static WAKES: Cell<u64> = const { Cell::new(0) };
+}
 
 fn window() -> Option<web_sys::Window> {
     web_sys::window()
@@ -117,6 +130,61 @@ pub fn set_status(message: Option<&str>) {
             let _ = status.set_attribute("hidden", "");
         }
     }
+}
+
+/// Counts a wake of the event loop and publishes the count at once: an
+/// event loop that spins draws no frame that would publish it.
+pub fn count_wake() {
+    let wakes = WAKES.get() + 1;
+    WAKES.set(wakes);
+    if let Some(target) = window().and_then(|window| Reflect::get(&window, &"paperplane".into()).ok()) {
+        set(&target, "wakes", (wakes as f64).into());
+    }
+}
+
+/// True once, after the test interface's `loseDevice()` was called.
+pub fn take_lose_device() -> bool {
+    let Some(target) = window().and_then(|window| Reflect::get(&window, &"paperplane".into()).ok()) else {
+        return false;
+    };
+    let asked = Reflect::get(&target, &"loseDeviceAsked".into()).is_ok_and(|asked| asked.is_truthy());
+    if asked {
+        set(&target, "loseDeviceAsked", false.into());
+    }
+    asked
+}
+
+/// True while the canvas's WebGL context is lost: nothing can be drawn.
+pub fn context_lost() -> bool {
+    CONTEXT_LOST.get()
+}
+
+/// Watches the WebGL context of `window`'s canvas. A browser loses it with
+/// a driver reset, or when too many pages use the GPU, and offers it back
+/// only to a page that asked to keep it. While it is lost nothing is drawn
+/// and the page says that the program reconnects; `lost` asks for the
+/// frame in which the window lets go of the GPU. When the context is back,
+/// `restored` connects anew. WebGPU says the same through its device
+/// (`device.lost`), which the renderer reports as a lost device.
+pub fn watch_webgl_context(window: &winit::window::Window, lost: impl Fn() + 'static, restored: impl Fn() + 'static) {
+    use winit::platform::web::WindowExtWebSys;
+    let Some(canvas) = window.canvas() else { return };
+    let lost = Closure::<dyn Fn(web_sys::Event)>::new(move |event: web_sys::Event| {
+        // Without this the browser does not offer the context back.
+        event.prevent_default();
+        CONTEXT_LOST.set(true);
+        set_status(Some(crate::ui::text::RECONNECTING));
+        lost();
+    });
+    let back = Closure::<dyn Fn()>::new(move || {
+        CONTEXT_LOST.set(false);
+        restored();
+    });
+    let _ = canvas.add_event_listener_with_callback("webglcontextlost", lost.as_ref().unchecked_ref());
+    let _ = canvas.add_event_listener_with_callback("webglcontextrestored", back.as_ref().unchecked_ref());
+    // The canvas lives as long as the page.
+    lost.forget();
+    back.forget();
 }
 
 /// The name of the browser's WebGPU adapter from its `GPUAdapterInfo`,

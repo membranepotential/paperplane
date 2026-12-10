@@ -20,12 +20,27 @@
 //! for example when the player turns the large picture of the gallery or
 //! the pixel ratio changes. Until the new picture is ready the old one is
 //! shown, so nothing flickers.
+//!
+//! # When the GPU cannot render a picture
+//!
+//! `Core::picture_ready` gets what became of the job, picture or error
+//! (`paper-render`'s `RenderError`):
+//!
+//! - Out of memory: the slot stays as it is, and after the next frame the
+//!   picture is tried again at half the width and height, at most
+//!   [`MOST_HALVINGS`] times. Then the slot has failed.
+//! - Refused by the GPU: the slot has failed.
+//! - Device lost: every picture is forgotten; the window connects anew.
+//!
+//! A failed slot shows plain paper and asks for nothing until its scene or
+//! its size changes. The window has its own part in these errors
+//! (`graphics::faults`).
 
 use std::cell::RefCell;
 use std::sync::Arc;
 
 use egui::{TextureId, Vec2};
-use paper_render::{Camera, Setting};
+use paper_render::{Camera, RenderError, Setting};
 
 use crate::plane::Origin;
 use crate::screen::Placed;
@@ -34,6 +49,14 @@ use crate::screen::Placed;
 /// down as a whole, so the picture keeps its shape; the renderer also
 /// keeps every side within what the GPU supports.
 const MAX_SIDE: f32 = 2048.0;
+
+/// How often a picture is tried again at half its size after the GPU ran
+/// out of memory for it.
+pub const MOST_HALVINGS: u8 = 2;
+
+/// What became of a [`PictureJob`]: the texture that holds the picture, or
+/// why the GPU could not render it.
+pub type Rendered = Result<TextureId, RenderError>;
 
 /// Where a picture appears. Each slot has at most one texture, which a new
 /// scene of the same size is rendered into again.
@@ -82,6 +105,9 @@ pub struct PictureJob {
     pub scene: PictureScene,
     /// Width and height in physical pixels.
     pub pixels: [u32; 2],
+    /// The size asked for. Larger than `pixels` once the GPU ran out of
+    /// memory for this picture.
+    pub wanted: [u32; 2],
     /// The slot's texture, if it has one of this size: render into it.
     /// Otherwise the shell makes a new texture.
     pub into: Option<TextureId>,
@@ -108,7 +134,8 @@ pub struct Picture {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PictureState {
     Ready(Picture),
-    /// Asked for; the shell has not rendered it yet.
+    /// None to show: the shell has not rendered it yet, or the GPU could
+    /// not. Either way the place shows plain paper.
     Pending,
 }
 
@@ -129,6 +156,31 @@ struct Wanted {
     scene: PictureScene,
 }
 
+/// A picture the GPU could not render, with the size and scene it was
+/// asked for at.
+#[derive(Debug)]
+struct Trouble {
+    slot: Slot,
+    pixels: [u32; 2],
+    scene: PictureScene,
+    state: Troubled,
+}
+
+impl Trouble {
+    fn about(&self, wanted: &Wanted) -> bool {
+        self.slot == wanted.slot && self.pixels == wanted.pixels && self.scene.same(&wanted.scene)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Troubled {
+    /// Out of memory: the next try is at half the size, this many times
+    /// over. At most [`MOST_HALVINGS`].
+    Halved(u8),
+    /// Not tried again.
+    Failed,
+}
+
 /// The pictures the shell has rendered, and those asked for in this frame.
 #[derive(Debug, Default)]
 pub struct Pictures {
@@ -138,6 +190,11 @@ pub struct Pictures {
     wanted: RefCell<Vec<Wanted>>,
     /// Textures replaced by a new size, to free after the next frame.
     replaced: Vec<TextureId>,
+    /// The slots the GPU could not render, until their scene or size changes.
+    troubles: Vec<Trouble>,
+    /// The GPU is short of memory: pictures are rendered at one pixel per
+    /// point at most.
+    lightened: bool,
     /// How many pictures asked for in the last frame were missing or out
     /// of date.
     waiting: usize,
@@ -168,7 +225,7 @@ impl Pictures {
 
     /// Starts a frame drawn at `pixels_per_point`.
     pub(crate) fn begin(&mut self, pixels_per_point: f32) {
-        self.pixels_per_point = pixels_per_point;
+        self.pixels_per_point = if self.lightened { pixels_per_point.min(1.0) } else { pixels_per_point };
         self.wanted.get_mut().clear();
     }
 
@@ -181,12 +238,21 @@ impl Pictures {
         free.extend(unused.into_iter().map(|shown| shown.texture));
         self.shown = kept;
 
+        // A slot asked for at another size or scene gets a new try.
+        self.troubles.retain(|trouble| wanted.iter().any(|wanted| trouble.about(wanted)));
+        let troubles = &self.troubles;
         let mut outdated = wanted.into_iter().filter_map(|wanted| {
             let shown = self.shown.iter().find(|shown| shown.slot == wanted.slot);
             let current = shown.is_some_and(|shown| shown.pixels == wanted.pixels && shown.scene.same(&wanted.scene));
+            let halved = match troubles.iter().find(|trouble| trouble.about(&wanted)).map(|trouble| trouble.state) {
+                None => 0,
+                Some(Troubled::Halved(times)) => times,
+                Some(Troubled::Failed) => return None,
+            };
             (!current).then(|| {
                 let into = shown.filter(|shown| shown.pixels == wanted.pixels).map(|shown| shown.texture);
-                PictureJob { slot: wanted.slot, scene: wanted.scene, pixels: wanted.pixels, into }
+                let pixels = wanted.pixels.map(|side| (side >> halved).max(1));
+                PictureJob { slot: wanted.slot, scene: wanted.scene, pixels, wanted: wanted.pixels, into }
             })
         });
         let job = outdated.next();
@@ -194,10 +260,17 @@ impl Pictures {
         PictureWork { job, free }
     }
 
-    /// Takes the picture the shell rendered for `job` into `texture`.
-    pub(crate) fn ready(&mut self, job: PictureJob, texture: TextureId) {
-        let PictureJob { slot, scene, pixels, .. } = job;
-        let shown = Shown { slot, texture, pixels, scene };
+    /// Takes what became of `job`: the picture, or why there is none (see
+    /// the module documentation).
+    pub(crate) fn ready(&mut self, job: PictureJob, rendered: Rendered) {
+        let texture = match rendered {
+            Ok(texture) => texture,
+            Err(RenderError::DeviceLost { .. }) => return self.forget(),
+            Err(error @ (RenderError::OutOfMemory(_) | RenderError::Rejected(_))) => return self.trouble(job, &error),
+        };
+        let PictureJob { slot, scene, wanted, .. } = job;
+        self.troubles.retain(|trouble| trouble.slot != slot);
+        let shown = Shown { slot, texture, pixels: wanted, scene };
         match self.shown.iter_mut().find(|shown| shown.slot == slot) {
             Some(old) => {
                 if old.texture != texture {
@@ -207,6 +280,36 @@ impl Pictures {
             }
             None => self.shown.push(shown),
         }
+    }
+
+    fn trouble(&mut self, job: PictureJob, error: &RenderError) {
+        let PictureJob { slot, scene, wanted, .. } = job;
+        let before = self.troubles.iter().position(|trouble| trouble.slot == slot).map(|at| self.troubles.remove(at));
+        let halved = match before.map(|trouble| trouble.state) {
+            None => 0,
+            Some(Troubled::Halved(times)) => times,
+            Some(Troubled::Failed) => MOST_HALVINGS,
+        };
+        let state = match error {
+            RenderError::OutOfMemory(_) if halved < MOST_HALVINGS => Troubled::Halved(halved + 1),
+            RenderError::OutOfMemory(_) | RenderError::Rejected(_) | RenderError::DeviceLost { .. } => Troubled::Failed,
+        };
+        self.troubles.push(Trouble { slot, pixels: wanted, scene, state });
+    }
+
+    /// Forgets every picture: their textures are gone with the GPU they
+    /// were on, or the shell freed them. Each slot asks for its picture anew.
+    pub(crate) fn forget(&mut self) {
+        self.shown.clear();
+        self.replaced.clear();
+        self.troubles.clear();
+    }
+
+    /// The GPU is short of memory: forgets every picture, and renders them
+    /// anew at one pixel per point at most.
+    pub(crate) fn lighten(&mut self) {
+        self.forget();
+        self.lightened = true;
     }
 }
 
@@ -241,14 +344,20 @@ impl PictureTextures {
         gone.into_iter().for_each(|texture| renderer.free_scene_texture(texture));
     }
 
-    /// Renders `job` and returns the texture that holds the picture. Call
-    /// it after the frame is drawn: the next frame shows the picture.
+    /// Frees every texture, for a GPU short of memory.
+    pub fn clear(&mut self, renderer: &mut paper_render::Renderer) {
+        std::mem::take(&mut self.textures).into_iter().for_each(|texture| renderer.free_scene_texture(texture));
+    }
+
+    /// Renders `job` and returns the texture that holds the picture, or the
+    /// GPU's error; a texture made for the job is freed again then. Call it
+    /// after the frame is drawn: the next frame shows the picture.
     pub fn render(
         &mut self,
         gpu: &paper_render::Gpu,
         renderer: &mut paper_render::Renderer,
         job: &PictureJob,
-    ) -> TextureId {
+    ) -> Rendered {
         let index = match job.into.and_then(|id| self.textures.iter().position(|texture| texture.id() == id)) {
             Some(index) => index,
             None => {
@@ -259,25 +368,15 @@ impl PictureTextures {
         // The setting holds until changed; the shell sets the window's own
         // before it draws the next frame.
         renderer.set_setting(job.scene.setting);
-        renderer
-            .render_to_texture(gpu, &job.scene.for_renderer(), &self.textures[index])
-            .expect("the GPU draws the picture");
-        self.textures[index].id()
-    }
-
-    /// Carries out the work of one frame: frees, then renders the job.
-    /// Returns the job with its texture, for `Core::picture_ready`.
-    pub fn apply(
-        &mut self,
-        gpu: &paper_render::Gpu,
-        renderer: &mut paper_render::Renderer,
-        work: PictureWork,
-    ) -> Option<(PictureJob, TextureId)> {
-        self.free(renderer, &work.free);
-        work.job.map(|job| {
-            let texture = self.render(gpu, renderer, &job);
-            (job, texture)
-        })
+        match renderer.render_to_texture(gpu, &job.scene.for_renderer(), &self.textures[index]) {
+            Ok(()) => Ok(self.textures[index].id()),
+            Err(error) => {
+                if job.into.is_none() {
+                    renderer.free_scene_texture(self.textures.remove(index));
+                }
+                Err(error)
+            }
+        }
     }
 }
 
@@ -309,7 +408,7 @@ mod tests {
                     self.next += 1;
                     TextureId::User(self.next)
                 });
-                pictures.ready(job.clone(), texture);
+                pictures.ready(job.clone(), Ok(texture));
             }
             (work.job, work.free)
         }
@@ -402,6 +501,52 @@ mod tests {
         pictures.begin(2.0);
         pictures.get(Slot::Large, SIZE, scene(&other, DVec3::Z));
         assert_eq!(shell.answer(&mut pictures), (None, vec![old.texture]));
+    }
+
+    /// Out of memory: tried again at half the size after each frame, a
+    /// bounded number of times, then failed. Refused: failed at once. A
+    /// failed slot asks for nothing until its scene changes; a lost device
+    /// forgets every picture.
+    #[test]
+    fn a_picture_the_gpu_cannot_render_is_tried_smaller_then_given_up() {
+        let plane = Plane::new(Origin::BlankSheet);
+        let mut pictures = Pictures::default();
+        let memory = || Err(RenderError::OutOfMemory("a test".to_owned()));
+        let frame = |pictures: &mut Pictures, eye: DVec3| {
+            pictures.begin(1.0);
+            pictures.get(Slot::Large, SIZE, scene(&plane, eye));
+            pictures.get(Slot::Small(0), SIZE, scene(&plane, DVec3::X));
+            pictures.take_work().job
+        };
+        let mut sizes = Vec::new();
+        while let Some(job) = frame(&mut pictures, DVec3::X).filter(|job| job.slot == Slot::Large) {
+            sizes.push(job.pixels);
+            pictures.ready(job, memory());
+        }
+        assert_eq!(sizes, [[100, 60], [50, 30], [25, 15]]);
+        assert_eq!(pictures.waiting(), 1, "the small picture still waits; the large one asks no more");
+        pictures.begin(1.0);
+        assert_eq!(pictures.get(Slot::Large, SIZE, scene(&plane, DVec3::X)), PictureState::Pending, "paper shows");
+
+        let turned = frame(&mut pictures, DVec3::Z).expect("a new scene is a new try");
+        assert_eq!((turned.slot, turned.pixels), (Slot::Large, [100, 60]));
+        pictures.ready(turned, Err(RenderError::Rejected("a test".to_owned())));
+        let next = frame(&mut pictures, DVec3::Z).expect("the small picture");
+        assert_eq!(next.slot, Slot::Small(0), "a refused picture is not tried again");
+
+        pictures.ready(next, Ok(TextureId::User(1)));
+        let halved = frame(&mut pictures, DVec3::Y).expect("the large picture, turned again");
+        pictures.ready(halved, memory());
+        let smaller = frame(&mut pictures, DVec3::Y).expect("tried smaller");
+        assert_eq!(smaller.wanted, [100, 60]);
+        pictures.ready(smaller, Ok(TextureId::User(2)));
+        assert_eq!(frame(&mut pictures, DVec3::Y), None, "a smaller picture counts as the one asked for");
+
+        let lost = RenderError::DeviceLost { reason: wgpu::DeviceLostReason::Unknown, message: String::new() };
+        let job = frame(&mut pictures, DVec3::NEG_X).expect("turned");
+        pictures.ready(job, Err(lost));
+        pictures.begin(1.0);
+        assert_eq!(pictures.get(Slot::Small(0), SIZE, scene(&plane, DVec3::X)), PictureState::Pending, "forgotten");
     }
 
     #[test]

@@ -13,10 +13,13 @@
 //! - Opening another plane from the gallery replaces the fold program,
 //!   tells the fold screen with `FoldState::plane_replaced`, and opens the
 //!   Fold step.
+//! - The question before the gallery replaces a plane the player changed is
+//!   part of the gallery's stage: leaving the gallery ends it.
 
 use crate::fold_stage::FoldState;
 use crate::gallery::GalleryState;
 use crate::plane::{FlightReady, Origin, Plane};
+use crate::screen::OpenPlane;
 use crate::throw_stage::{ThrowStage, ThrowState};
 use crate::ui::registry::TestId;
 
@@ -65,7 +68,13 @@ pub enum FoldView {
 #[derive(Debug, Clone)]
 pub enum Stage {
     /// The plane gallery: the start screen, before the three steps.
-    Gallery,
+    /// `replacing` is the plane the player chose while the plane in work
+    /// has changes of their own: the shell asks before it replaces that.
+    /// The question is asked on the gallery and lives in its stage, so no
+    /// other screen can be left with it.
+    Gallery {
+        replacing: Option<OpenPlane>,
+    },
     Fold(FoldView),
     Throw(ThrowStage),
     /// A screen that exists only in this crate's tests, to prove the
@@ -78,7 +87,7 @@ impl Stage {
     /// The step that is open. `None` in the gallery.
     pub fn step(&self) -> Option<Step> {
         match self {
-            Stage::Gallery => None,
+            Stage::Gallery { .. } => None,
             Stage::Fold(FoldView::Flat) => Some(Step::Fold),
             Stage::Fold(FoldView::Shaped) => Some(Step::Shape),
             Stage::Throw(_) => Some(Step::Throw),
@@ -125,7 +134,7 @@ impl App {
     /// The program as it starts: the gallery, with the Classic dart as the
     /// plane until the player chooses one.
     pub fn start() -> Self {
-        App { stage: Stage::Gallery, ..App::new(Origin::Preset(paper_fold::Preset::ClassicDart)) }
+        App { stage: Stage::Gallery { replacing: None }, ..App::new(Origin::Preset(paper_fold::Preset::ClassicDart)) }
     }
 
     /// The Fold step with the plane of `origin`.
@@ -175,7 +184,26 @@ impl App {
     /// who left it from the page of one.
     pub fn open_gallery(&mut self) {
         self.gallery.show_all();
-        self.stage = Stage::Gallery;
+        self.stage = Stage::Gallery { replacing: None };
+    }
+
+    /// The plane the gallery asks to replace the changed plane with, while
+    /// it asks.
+    pub fn replacing(&self) -> Option<OpenPlane> {
+        match self.stage {
+            Stage::Gallery { replacing } => replacing,
+            _ => None,
+        }
+    }
+
+    /// The question before the gallery replaces a plane the player changed,
+    /// for the shell to ask and answer. `None` outside the gallery, which
+    /// has no such question.
+    pub fn replacing_mut(&mut self) -> Option<&mut Option<OpenPlane>> {
+        match &mut self.stage {
+            Stage::Gallery { replacing } => Some(replacing),
+            _ => None,
+        }
     }
 
     /// Replaces the plane by the one of `origin` and opens it in the Fold
@@ -205,7 +233,7 @@ impl App {
     /// out a plane that is not thrown.
     pub fn next_to_fly(&self) -> Option<&FlightReady> {
         match &self.stage {
-            Stage::Gallery => self.gallery.plane_on_the_page(),
+            Stage::Gallery { .. } => self.gallery.plane_on_the_page(),
             Stage::Fold(FoldView::Shaped) => self.plane.flight_ready().ok(),
             Stage::Fold(FoldView::Flat) => {
                 self.plane.source().unchanged_origin().and_then(|_| self.plane.flight_ready().ok())
@@ -219,7 +247,7 @@ impl App {
     /// What the open screen may read and change.
     pub fn screen_mut(&mut self) -> ScreenMut<'_> {
         match &mut self.stage {
-            Stage::Gallery => {
+            Stage::Gallery { .. } => {
                 ScreenMut::Gallery { state: &mut self.gallery, current: self.plane.source().unchanged_origin() }
             }
             Stage::Fold(view) => ScreenMut::Fold { view: *view, state: &mut self.fold, plane: &mut self.plane },
@@ -266,7 +294,7 @@ mod tests {
     #[test]
     fn the_program_starts_in_the_gallery() {
         let app = App::start();
-        assert!(matches!(app.stage(), Stage::Gallery));
+        assert!(matches!(app.stage(), Stage::Gallery { .. }));
         assert_eq!(app.step(), None);
     }
 

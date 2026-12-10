@@ -1,5 +1,4 @@
-//! Who asked for each frame the window drew, and the one frame the window
-//! draws again before it sleeps.
+//! Who asked for each frame the window drew.
 //!
 //! The window draws only when someone asks: a window event, a time egui
 //! set, a screen that animates. When frames do not stop, the question is
@@ -7,21 +6,9 @@
 //! [`Frames::REMEMBERED`] frames. The browser's test interface publishes it,
 //! and `paperplane --frame-causes` prints it.
 //!
-//! # The repeated frame
-//!
-//! The renderer skips a frame quietly when the window's surface has no
-//! picture to draw into: right after a resize, while the window is hidden,
-//! or when the GPU is busy. It does not say so. The program has then moved
-//! on, the screen has not, and a window that goes to sleep now shows the
-//! old picture until the next input. So before the window sleeps it draws
-//! the last frame once more.
-//!
-//! The bound: one repeated frame for each time the window goes to sleep
-//! after something from outside asked for a frame (a window event, a
-//! timer, the GPU, a picture). A repeated frame never earns another, and
-//! neither do the frames it asks for itself, so repeats cannot keep the
-//! window awake. Two skipped frames in a row still leave the old picture;
-//! closing that needs the renderer to say that it skipped.
+//! A frame the GPU did not draw is drawn again: the renderer says so, and
+//! `graphics::faults` decides, a bounded number of times in a row. Such a
+//! frame is asked for as [`Cause::Retry`].
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -38,21 +25,14 @@ pub enum Cause {
     Timer,
     /// The frame before asked for the next one at once.
     Next,
-    /// A picture of the gallery was rendered after the frame before.
+    /// A picture of the gallery was rendered after the frame before, or
+    /// is tried again.
     Picture,
-    /// The window draws its last frame once more before it sleeps.
-    Repeat,
+    /// The GPU did not draw the frame before, or did not draw all of it.
+    Retry,
     /// A place in the program asked egui for a frame during the frame
     /// before (`Context::request_repaint`), with its reason if it gave one.
     Asked { file: &'static str, line: u32, reason: String },
-}
-
-impl Cause {
-    /// True for the causes that come from the window's own bookkeeping.
-    /// Every other cause is from outside and earns a repeated frame.
-    fn is_the_windows_own(&self) -> bool {
-        matches!(self, Cause::Next | Cause::Repeat | Cause::Asked { .. })
-    }
 }
 
 impl From<egui::RepaintCause> for Cause {
@@ -69,7 +49,7 @@ impl fmt::Display for Cause {
             Cause::Timer => f.write_str("timer"),
             Cause::Next => f.write_str("next"),
             Cause::Picture => f.write_str("picture"),
-            Cause::Repeat => f.write_str("repeat"),
+            Cause::Retry => f.write_str("retry"),
             Cause::Asked { file, line, reason } => {
                 // The end of the path says which file; the rest is the
                 // folder of whoever built the program.
@@ -100,8 +80,6 @@ pub struct Frames {
     drawn: VecDeque<(u64, Vec<Cause>)>,
     /// How many frames were drawn.
     count: u64,
-    /// Something from outside has asked for a frame since the last repeat.
-    repeat_earned: bool,
 }
 
 impl Frames {
@@ -112,7 +90,6 @@ impl Frames {
 
     /// Someone asks for a frame.
     pub fn ask(&mut self, cause: Cause) {
-        self.repeat_earned |= !cause.is_the_windows_own();
         add(&mut self.asking, cause);
     }
 
@@ -131,36 +108,24 @@ impl Frames {
     }
 
     /// The window's rule after each frame. The frame asked for the next
-    /// one after `after` (zero: at once; `Duration::MAX`: never), and
-    /// `pictured` says that a picture of the gallery was rendered after it,
-    /// which the next frame shows.
+    /// one after `after` (zero: at once; `Duration::MAX`: never);
+    /// `pictured` says that the shell tried a picture of the gallery after
+    /// it, which the next frame shows; `retry` says that the GPU did not
+    /// draw it and the window draws it again.
     ///
-    /// Either of the two draws the next frame now. Otherwise the window
-    /// sleeps until `after` has passed, and before that it draws the last
-    /// frame once more if a repeat is earned (see the module documentation).
-    pub fn after_frame(&mut self, after: Duration, pictured: bool) -> Then {
-        if after.is_zero() || pictured {
-            if after.is_zero() {
-                self.ask(Cause::Next);
+    /// Any of the three draws the next frame now. Otherwise the window
+    /// sleeps until `after` has passed.
+    pub fn after_frame(&mut self, after: Duration, pictured: bool, retry: bool) -> Then {
+        let causes = [(after.is_zero(), Cause::Next), (pictured, Cause::Picture), (retry, Cause::Retry)];
+        let mut draw_now = false;
+        for (asks, cause) in causes {
+            if asks {
+                self.ask(cause);
+                draw_now = true;
             }
-            if pictured {
-                self.ask(Cause::Picture);
-            }
-            Then { draw_now: true, wake_after: None }
-        } else {
-            Then { draw_now: self.repeat_before_sleep(), wake_after: (after != Duration::MAX).then_some(after) }
         }
-    }
-
-    /// The window is about to sleep: nobody has asked for a frame at once.
-    /// True if it draws the last frame once more first; the repeat is then
-    /// asked for. See the module documentation for the bound.
-    fn repeat_before_sleep(&mut self) -> bool {
-        let repeat = std::mem::take(&mut self.repeat_earned);
-        if repeat {
-            add(&mut self.asking, Cause::Repeat);
-        }
-        repeat
+        let wake_after = (!draw_now && after != Duration::MAX).then_some(after);
+        Then { draw_now, wake_after }
     }
 
     /// How many frames were drawn.
@@ -201,69 +166,37 @@ fn line(number: u64, causes: &[Cause]) -> String {
 mod tests {
     use super::*;
 
-    /// Draws a frame and runs the window's rule after it: `at_once` says
-    /// that the frame asked for the next one. Returns whether another
-    /// frame follows.
-    fn after_frame(frames: &mut Frames, at_once: bool) -> bool {
-        frames.drawn([]);
-        let after = if at_once { Duration::ZERO } else { Duration::MAX };
-        frames.after_frame(after, false).draw_now
-    }
-
     #[test]
     fn a_frame_that_asks_for_a_later_frame_sets_the_time_and_a_picture_draws_at_once() {
         let mut frames = Frames::default();
         frames.ask(Cause::Event("MouseInput"));
         frames.drawn([]);
         let later = Duration::from_millis(300);
-        assert_eq!(frames.after_frame(later, false), Then { draw_now: true, wake_after: Some(later) }, "the repeat");
+        assert_eq!(frames.after_frame(later, false, false), Then { draw_now: false, wake_after: Some(later) });
+        assert_eq!(frames.after_frame(Duration::MAX, false, false), Then { draw_now: false, wake_after: None });
+        assert_eq!(frames.after_frame(Duration::MAX, true, false), Then { draw_now: true, wake_after: None });
         frames.drawn([]);
-        assert_eq!(frames.after_frame(later, false), Then { draw_now: false, wake_after: Some(later) });
-        assert_eq!(frames.after_frame(Duration::MAX, false), Then { draw_now: false, wake_after: None });
-        assert_eq!(frames.after_frame(Duration::MAX, true), Then { draw_now: true, wake_after: None });
+        assert_eq!(frames.last_line().as_deref(), Some("2: picture"));
+        assert_eq!(frames.after_frame(Duration::ZERO, false, false), Then { draw_now: true, wake_after: None });
         frames.drawn([]);
-        assert_eq!(frames.last_line().as_deref(), Some("3: picture"));
-        assert!(frames.after_frame(Duration::MAX, false).draw_now, "a picture is from outside: it earns a repeat");
+        assert_eq!(frames.last_line().as_deref(), Some("3: next"));
     }
 
+    /// A drawn frame that asks for nothing is the last one: the window
+    /// sleeps. Only a frame the GPU did not draw is drawn again.
     #[test]
-    fn the_window_draws_its_last_frame_once_more_before_it_sleeps() {
+    fn the_window_sleeps_after_a_drawn_frame_and_draws_again_after_a_missed_one() {
         let mut frames = Frames::default();
         frames.ask(Cause::Event("CursorMoved"));
-        assert!(after_frame(&mut frames, false), "the frame may have been skipped: once more");
-        assert!(!after_frame(&mut frames, false), "the repeat earns no repeat: the window sleeps");
-        assert_eq!(frames.count(), 2);
+        frames.drawn([]);
+        assert!(!frames.after_frame(Duration::MAX, false, false).draw_now, "no repeat");
+        frames.ask(Cause::Event("Resized"));
+        frames.drawn([]);
+        let later = Duration::from_millis(300);
+        assert_eq!(frames.after_frame(later, false, true), Then { draw_now: true, wake_after: None });
+        frames.drawn([]);
         let lines: Vec<String> = frames.lines().collect();
-        assert_eq!(lines, ["1: CursorMoved", "2: repeat"]);
-    }
-
-    #[test]
-    fn frames_that_follow_each_other_are_repeated_once_at_the_end() {
-        let mut frames = Frames::default();
-        frames.ask(Cause::Event("MouseInput"));
-        assert!(after_frame(&mut frames, true));
-        assert!(after_frame(&mut frames, true));
-        assert!(after_frame(&mut frames, false), "one repeat after the animation");
-        assert!(!after_frame(&mut frames, false));
-        assert_eq!(frames.count(), 4);
-    }
-
-    /// The bound: whatever a repeated frame asks for, no second repeat
-    /// follows until something from outside asks again.
-    #[test]
-    fn a_repeat_that_asks_for_frames_does_not_earn_another_repeat() {
-        let mut frames = Frames::default();
-        frames.ask(Cause::Timer);
-        assert!(after_frame(&mut frames, false), "the repeat");
-        // The repeated frame asks for the next one at once, and that one too.
-        assert!(after_frame(&mut frames, true));
-        frames.ask(Cause::Asked { file: "src/core.rs", line: 1, reason: String::new() });
-        assert!(after_frame(&mut frames, true));
-        assert!(!after_frame(&mut frames, false), "nothing from outside asked: no repeat, the window sleeps");
-
-        frames.ask(Cause::Picture);
-        assert!(after_frame(&mut frames, false), "a new cause from outside earns one again");
-        assert!(!after_frame(&mut frames, false));
+        assert_eq!(lines, ["1: CursorMoved", "2: Resized", "3: retry"]);
     }
 
     #[test]

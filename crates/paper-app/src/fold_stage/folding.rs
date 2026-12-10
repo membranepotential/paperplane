@@ -10,7 +10,6 @@ use paper_render::{Exaggeration, Pose};
 
 use super::bench::{self, Bench};
 use super::gesture::{Gesture, Grip, PointerInput, Reach};
-use super::number::typed_number;
 use super::panels::{Measured, Walk};
 use super::pick::{Anchor, Picks, Ticks};
 use super::propose::{Ask, Choice, Draft, FlapPick, FlapRun, Kind, Moved, Proposal, Refusal, Why, choices, propose};
@@ -22,6 +21,7 @@ use crate::screen::{
     CameraRequest, Ghost, GhostTone, Mark, MarkKind, PanelAreas, Placed, Pointer, SceneContent, ScreenFrame,
     ScreenOutput, ViewInput, WORK_SPOT,
 };
+use crate::ui::number::typed_number;
 use crate::ui::pen::{Dash, Ink, Pen, Weight};
 use crate::ui::registry::{self, TestId};
 use crate::ui::widgets::{self, Tone, Unit};

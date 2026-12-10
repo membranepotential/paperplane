@@ -6,11 +6,13 @@ use std::time::Duration;
 
 use egui::epaint::MarginF32;
 use egui::{Key, Pos2, Vec2};
+use paper_app::core::{Core, FrameInput};
 use paper_app::fold_stage::Progress;
 use paper_app::frames::{Cause, Frames};
 use paper_app::headless::{Headless, ScriptError};
+use paper_app::pictures::Slot;
 use paper_app::plane::Origin;
-use paper_app::state::{Stage, Step};
+use paper_app::state::{App, Stage, Step};
 use paper_app::throw_stage::flight::{Builds, builds};
 use paper_app::ui::layout::{Form, Panels, Pull};
 use paper_fold::Preset;
@@ -37,7 +39,7 @@ fn open_gallery(app: &mut Headless) {
 }
 
 fn in_gallery(app: &Headless) -> bool {
-    matches!(app.core().app().stage(), Stage::Gallery)
+    matches!(app.core().app().stage(), Stage::Gallery { .. })
 }
 
 #[test]
@@ -92,17 +94,41 @@ fn the_gallery_works_on_a_phone() {
     assert!(in_gallery(&app));
 }
 
+/// The core hands the shell one picture job per frame. A shell that renders
+/// every job, as the window does, is asked for each card's picture once:
+/// a picture that is current is not asked for again in later frames, and
+/// once all are there the window sleeps.
 #[test]
 fn the_gallery_asks_for_each_picture_once_and_then_sleeps() {
+    let mut core = Core::new(App::start());
+    let planes = Origin::all().count();
+    let mut jobs = Vec::new();
+    let mut last = Duration::ZERO;
+    for frame in 0..3 * planes {
+        let raw = egui::RawInput { time: Some(frame as f64 / 60.0), ..Default::default() };
+        let input = FrameInput { raw, size: [1280, 800], scale: 1.0, dt: 1.0 / 60.0, touch: false };
+        let mut output = core.frame(input);
+        output.ui.textures_delta.clear();
+        if let Some(job) = output.pictures.job {
+            jobs.push(job.slot);
+            core.picture_ready(job, Ok(egui::TextureId::User(jobs.len() as u64)));
+        }
+        last = output.repaint_after;
+    }
+    assert_eq!(jobs.len(), planes, "one job per plane, not one per frame: {jobs:?}");
+    assert!(jobs.iter().all(|slot| matches!(slot, Slot::Card(_))), "{jobs:?}");
+    assert_eq!(core.pending_pictures(), 0);
+    assert!(last > Duration::from_secs(1), "with every picture there the window sleeps: {last:?}");
+}
+
+/// Without a shell that renders, the pictures wait, and their waiting does
+/// not keep the window awake.
+#[test]
+fn pictures_that_nobody_renders_do_not_keep_the_window_awake() {
     let mut app = Headless::start(DESKTOP[0], DESKTOP[1]);
     assert_eq!(app.pending_pictures(), Origin::all().count(), "one picture per plane");
     app.advance(1.0);
-    assert_eq!(app.pending_pictures(), Origin::all().count(), "asked once, not every frame");
-    assert!(
-        app.repaint_after() > Duration::from_secs(1),
-        "pictures that no one renders do not keep the window awake: {:?}",
-        app.repaint_after()
-    );
+    assert!(app.repaint_after() > Duration::from_secs(1), "{:?}", app.repaint_after());
 }
 
 #[test]
@@ -991,7 +1017,8 @@ fn window_frames(app: &mut Headless, frames: &mut Frames, first: Cause, most: us
         }
         frames.drawn(app.core().egui_ctx().repaint_causes().into_iter().map(Cause::from));
         lines.push(frames.last_line().expect("a frame was drawn"));
-        let then = frames.after_frame(app.repaint_after(), false);
+        // The headless runner draws every frame: none to retry.
+        let then = frames.after_frame(app.repaint_after(), false, false);
         match (then.draw_now, then.wake_after) {
             (true, _) => {}
             (false, Some(after)) if after < Duration::from_secs(1) => {
@@ -1004,18 +1031,17 @@ fn window_frames(app: &mut Headless, frames: &mut Frames, first: Cause, most: us
     lines
 }
 
-/// The lines of `--frame-causes` for the real program, and the window's
-/// rule for the frame it repeats: a click draws its frames, the frames an
-/// animation asks for name the place that asked, the plane is worked out
-/// in frames that the timer asked for, and then the window draws its last
-/// frame once more and sleeps.
+/// The lines of `--frame-causes` for the real program: a click draws its
+/// frames, the frames an animation asks for name the place that asked, the
+/// plane is worked out in frames that the timer asked for, and then the
+/// window sleeps. A drawn frame is not drawn again.
 #[test]
-fn the_frame_causes_name_who_asked_and_the_window_sleeps_after_one_repeat() {
+fn the_frame_causes_name_who_asked_and_the_window_sleeps_after_the_last() {
     let mut app = Headless::start(DESKTOP[0], DESKTOP[1]);
     let mut frames = Frames::default();
     app.advance(1.0);
     let lines = window_frames(&mut app, &mut frames, Cause::Event("CursorMoved"), 50);
-    assert_eq!(lines, ["1: CursorMoved", "2: repeat"], "an idle gallery: the frame and its repeat");
+    assert_eq!(lines, ["1: CursorMoved"], "an idle gallery: one frame");
 
     // A click on a card: the page opens, and its plane is worked out for
     // flight after the rest, in frames the timer asked for.
@@ -1025,14 +1051,11 @@ fn the_frame_causes_name_who_asked_and_the_window_sleeps_after_one_repeat() {
     let lines = window_frames(&mut app, &mut frames, Cause::Event("MouseInput"), 200);
     assert!(lines.len() < 200, "the window sleeps in the end: {lines:?}");
     assert!(lines[0].ends_with("MouseInput") || lines[0].contains("MouseInput,"), "{lines:?}");
-    // One repeat before each sleep: before the wait for the timer, and at
-    // the end. The timer's frame works the model out and asks for the next,
-    // which works out the stiffness.
+    // The timer's frame works the model out and asks for the next, which
+    // works out the stiffness; then the window sleeps.
     let causes: Vec<&str> = lines.iter().map(|line| line.split_once(": ").expect("a number, then causes").1).collect();
     let timer = causes.iter().position(|cause| *cause == "timer").expect("the rest ends by the timer");
-    assert_eq!(causes[timer - 1], "repeat", "{lines:?}");
-    assert_eq!(causes[timer + 1..], ["next", "next", "repeat"], "{lines:?}");
-    assert_eq!(causes.iter().filter(|cause| **cause == "repeat").count(), 2, "{lines:?}");
+    assert_eq!(causes[timer + 1..], ["next", "next"], "{lines:?}");
     let state = app.core().app();
     assert!(state.next_to_fly().is_some_and(|plane| state.throw.missing_for(plane).is_none()), "the plane is ready");
 
@@ -1045,7 +1068,6 @@ fn the_frame_causes_name_who_asked_and_the_window_sleeps_after_one_repeat() {
     for line in &lines[1..] {
         assert!(line.contains("next") && line.contains("paper-app/src/core.rs:"), "an animation's frame: {line}");
     }
-    assert!(lines.iter().all(|line| !line.contains("repeat")), "no repeat while frames follow each other");
 }
 
 /// The gallery replaces the plane in work. A gallery plane as it came can be
@@ -1060,7 +1082,9 @@ fn the_gallery_asks_before_it_replaces_a_plane_the_player_changed() {
     open_gallery(&mut app);
     app.click("plane-heavy_nosed").expect("the plane has a card");
     app.click("gallery-throw").expect("the page offers Throw");
-    assert!(app.shows_text("Replace the plane you changed? Its folds will be lost."));
+    let changes = app.core().app().plane.changes();
+    assert!(changes.folds, "{changes:?}");
+    assert!(app.shows_text(&paper_app::ui::text::replace_plane(changes)), "the question names what is lost");
     assert!(app.is_visible("replace-plane-confirm") && app.is_visible("replace-plane-cancel"));
     assert_eq!((app.step(), app.core().app().plane.program()), (None, &own), "nothing is replaced yet");
 
@@ -1081,6 +1105,151 @@ fn the_gallery_asks_before_it_replaces_a_plane_the_player_changed() {
     app.click("gallery-fold").expect("the page offers to fold the plane");
     assert!(!app.is_visible("replace-plane-confirm"));
     assert_eq!(app.step(), Some(Step::Fold));
+}
+
+/// Presses the control called `name` in the very next frame and lets it go
+/// in the frame after, as a quick player does.
+/// The first Tab on a step focuses a control the player sees, not the 3D
+/// view, which shows no focus. The view's keys work without the focus.
+#[test]
+fn the_first_tab_skips_the_3d_view() {
+    let mut app = Headless::start(DESKTOP[0], DESKTOP[1]);
+    app.click("plane-classic_dart").expect("the dart has a card");
+    app.click("gallery-fold").expect("its page offers Fold");
+    app.key(Key::Tab);
+    let ctx = app.core().egui_ctx().clone();
+    let focused = ctx.memory(|memory| memory.focused()).expect("Tab focuses a control");
+    let rect = ctx.read_response(focused).expect("the control is drawn").rect;
+    assert_ne!(rect, app.control("view").expect("the view").rect, "the first Tab focused the view");
+}
+
+fn press_next_frame(app: &mut Headless, name: &str) {
+    let at = app.control(name).unwrap_or_else(|| panic!("{name} is drawn")).rect.center();
+    app.press(at);
+    app.release(at);
+    app.advance(0.1);
+}
+
+/// Clicks `name` and returns at once: the frame of the release is the last
+/// one run, so the next action falls into the first frame after it.
+fn click_without_settling(app: &mut Headless, name: &str) {
+    let at = app.control(name).unwrap_or_else(|| panic!("{name} is drawn")).rect.center();
+    app.move_to(at);
+    app.press(at);
+    app.release(at);
+}
+
+/// The review's steps: the question shows, and in the frame right after the
+/// click that asked it the player presses "Fold" in the top bar. Nothing
+/// behind the question may take that press. And if the gallery is left
+/// anyway, the question goes with it: it belongs to the gallery.
+#[test]
+fn nothing_behind_the_replace_question_takes_input_in_its_first_frame() {
+    let mut app = desktop();
+    let own = Origin::from_id("the_basic").expect("a plane of the gallery").program();
+    app.core_mut().app_mut().plane.set_program(own.clone());
+    open_gallery(&mut app);
+    app.click("plane-heavy_nosed").expect("the plane has a card");
+    click_without_settling(&mut app, "gallery-throw");
+    press_next_frame(&mut app, "step-fold");
+    assert_eq!(app.step(), None, "the press on Fold went to the question, not to the top bar");
+    assert!(app.is_visible("replace-plane-confirm"), "the question stays");
+    app.key(Key::Escape);
+    assert!(!app.is_visible("replace-plane-confirm"));
+
+    // Fold opens now, and takes its input.
+    app.click("step-fold").expect("the step control shows");
+    assert_eq!(app.step(), Some(Step::Fold));
+    assert!(app.is_visible("view"));
+    app.click("step-throw").expect("the plane flies");
+    app.key_down(Key::Space);
+    app.advance(0.3);
+    app.key_up(Key::Space);
+    app.advance(0.3);
+    let phase = |app: &Headless| match app.core().app().stage() {
+        Stage::Throw(stage) => stage.told().map(|told| told.phase),
+        _ => None,
+    };
+    assert_ne!(phase(&app), Some("aiming"), "Space throws in the Throw step");
+    open_gallery(&mut app);
+    assert!(!app.is_visible("replace-plane-confirm"), "no old question in the gallery");
+}
+
+/// The shell's other panels show in the frame that opens them, so from the
+/// next frame on nothing behind them takes a press: the menu, and the About
+/// panel opened from it.
+#[test]
+fn nothing_behind_the_menu_or_the_about_panel_takes_input_in_their_first_frame() {
+    let mut app = desktop();
+    click_without_settling(&mut app, "app-menu");
+    press_next_frame(&mut app, "step-shape");
+    assert_eq!(app.step(), Some(Step::Fold), "the press beside the menu only closes it");
+    assert!(!app.is_visible("menu-about"));
+
+    app.click("app-menu").expect("the top bar has the menu");
+    click_without_settling(&mut app, "menu-about");
+    press_next_frame(&mut app, "step-shape");
+    assert_eq!(app.step(), Some(Step::Fold), "the About panel takes the press, and a click beside it closes it");
+}
+
+/// Draws the program at window sizes from 1 by 1 point up to 100 by 60, two
+/// frames each, then returns to the desktop size.
+fn through_tiny_sizes(app: &mut Headless, what: &str) {
+    for width in [1.0, 2.0, 7.0, 20.0, 44.0, 71.0, 100.0] {
+        for height in [1.0, 3.0, 12.0, 33.0, 60.0] {
+            eprintln!("{what} at {width} by {height}");
+            app.resize(width, height);
+        }
+    }
+    app.resize(DESKTOP[0], DESKTOP[1]);
+    // A floating panel takes a few frames to measure itself again.
+    app.advance(0.2);
+}
+
+/// A window can be made tiny, and Windows reports a minimised window as 0 by
+/// 0 pixels, which the core draws as 1 by 1. Every screen, panel and dialog
+/// draws at such sizes without a panic, also where debug builds check
+/// egui's sizes.
+#[test]
+fn every_screen_draws_in_a_tiny_window() {
+    let mut app = Headless::start(DESKTOP[0], DESKTOP[1]);
+    through_tiny_sizes(&mut app, "the gallery");
+    app.click("app-menu").expect("the top bar has the menu");
+    through_tiny_sizes(&mut app, "the menu");
+    app.click("menu-about").expect("the menu offers About");
+    through_tiny_sizes(&mut app, "the About panel");
+    app.click("about-close").expect("the panel has its button");
+    app.click("plane-classic_dart").expect("the gallery lists the dart");
+    assert!(app.is_visible("gallery-fold"), "the page is open");
+    through_tiny_sizes(&mut app, "a plane's page");
+    app.click("gallery-fold").expect("the page offers to fold");
+    through_tiny_sizes(&mut app, "the Fold step");
+    app.core_mut().set_sheet_open(true);
+    through_tiny_sizes(&mut app, "the Fold step with the sheet open");
+    app.core_mut().set_sheet_open(false);
+    app.click("step-shape").expect("the step control shows");
+    through_tiny_sizes(&mut app, "the Shape step");
+    app.click("step-throw").expect("the dart flies");
+    app.advance(0.2);
+    through_tiny_sizes(&mut app, "the Throw step");
+    app.key_down(Key::Space);
+    app.advance(0.4);
+    app.key_up(Key::Space);
+    app.advance(8.0);
+    let phase = match app.core().app().stage() {
+        Stage::Throw(stage) => stage.told().map(|told| told.phase),
+        _ => None,
+    };
+    assert_eq!(phase, Some("landed"), "the result card shows");
+    through_tiny_sizes(&mut app, "the Throw step with the result card");
+
+    let own = Origin::from_id("the_basic").expect("a plane of the gallery").program();
+    app.core_mut().app_mut().plane.set_program(own);
+    open_gallery(&mut app);
+    app.click("plane-heavy_nosed").expect("the plane has a card");
+    app.click("gallery-throw").expect("the page offers Throw");
+    assert!(app.is_visible("replace-plane-confirm"));
+    through_tiny_sizes(&mut app, "the question before a plane is replaced");
 }
 
 /// The pass of a first-time player through the whole program, on a desktop,

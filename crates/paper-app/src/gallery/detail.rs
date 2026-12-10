@@ -23,7 +23,7 @@
 //! it, two fingers and the wheel zoom it, and nothing scrolls. Everywhere
 //! else on the page a finger and the wheel scroll, and nothing turns.
 
-use egui::{Key, Pos2, Rect, Sense, Ui, UiBuilder, Vec2};
+use egui::{Id, Key, Pos2, Rect, Sense, Ui, UiBuilder, Vec2};
 use paper_fold::Paper;
 
 use super::text;
@@ -63,6 +63,7 @@ const STEP_PICTURE_SHAPE: f32 = 0.5;
 /// Draws the page of `entry`. See the module documentation.
 pub(super) fn show(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut Detail) -> Action {
     let mut action = Action::Stay;
+    let mut step_buttons = [Id::NULL; 2];
     let area = frame.area.shrink(theme::SPACE_3);
     let two_columns = frame.area.width() >= theme::NARROW_BELOW || area.width() > area.height();
     if two_columns {
@@ -87,7 +88,7 @@ pub(super) fn show(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail:
             actions(ui, entry, &mut action);
             facts(ui, entry);
             about(ui, entry.origin);
-            fold_steps(ui, frame, entry, detail);
+            step_buttons = fold_steps(ui, frame, entry, detail);
         });
     } else {
         widgets::panel_body(ui, "gallery-page", area, |ui| {
@@ -104,10 +105,10 @@ pub(super) fn show(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail:
             actions(ui, entry, &mut action);
             facts(ui, entry);
             about(ui, entry.origin);
-            fold_steps(ui, frame, entry, detail);
+            step_buttons = fold_steps(ui, frame, entry, detail);
         });
     }
-    keys(ui, entry, detail, &mut action);
+    keys(ui, entry, detail, step_buttons, &mut action);
     action
 }
 
@@ -117,11 +118,16 @@ fn back(ui: &mut Ui, action: &mut Action) {
     }
 }
 
-/// Escape goes back; the left and right arrow keys walk through the steps.
-fn keys(ui: &Ui, entry: &Entry, detail: &mut Detail, action: &mut Action) {
+/// Escape goes back; the left and right arrow keys walk through the steps
+/// while nothing has the keyboard focus or one of `step_buttons` has it.
+/// With the focus on another control they move it, as egui does.
+fn keys(ui: &Ui, entry: &Entry, detail: &mut Detail, step_buttons: [Id; 2], action: &mut Action) {
+    let focused = ui.memory(|memory| memory.focused());
+    let walks = focused.is_none_or(|focused| step_buttons.contains(&focused));
     let (escape, left, right) = ui.input(|input| {
         (input.key_pressed(Key::Escape), input.key_pressed(Key::ArrowLeft), input.key_pressed(Key::ArrowRight))
     });
+    let (left, right) = (left && walks, right && walks);
     if escape && *action == Action::Stay {
         *action = Action::Back;
     }
@@ -139,6 +145,8 @@ fn keys(ui: &Ui, entry: &Entry, detail: &mut Detail, action: &mut Action) {
 /// caption, where that leaves the picture [`MIN_VIEW_HEIGHT`]; in a low
 /// window, such as a phone held sideways, the views are a row of names.
 fn standing_views(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut Detail, size: Vec2) {
+    // A window smaller than the page's margins leaves no room.
+    let size = size.max(Vec2::ZERO);
     let gap = ui.spacing().item_spacing.y;
     let caption = ui.text_style_height(&egui::TextStyle::Body) + gap;
     let cards = view_card_height(ui) + theme::SPACE_2;
@@ -311,7 +319,8 @@ fn about(ui: &mut Ui, origin: Origin) {
 
 /// The walk through the fold steps: the paper after the step, the step's
 /// kind in words, and the creases so far.
-fn fold_steps(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut Detail) {
+/// Returns the ids of the step buttons.
+fn fold_steps(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut Detail) -> [Id; 2] {
     widgets::separator(ui);
     widgets::panel_title(ui, text::FOLD_STEPS);
     let plane = &entry.plane;
@@ -328,15 +337,23 @@ fn fold_steps(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut
     );
     widgets::picture(ui, TestId::new("gallery-step-picture"), picture, size, text::STEP_PICTURE, None);
 
-    ui.horizontal(|ui| {
-        let previous = TestId::new("gallery-step-previous");
-        if widgets::tool_button(ui, previous, text::PREVIOUS, false, detail.step > 0).clicked() {
+    let buttons = ui.horizontal(|ui| {
+        let previous =
+            widgets::tool_button(ui, TestId::new("gallery-step-previous"), text::PREVIOUS, false, detail.step > 0);
+        if previous.clicked() {
             detail.step -= 1;
         }
-        let next = TestId::new("gallery-step-next");
-        if widgets::tool_button(ui, next, text::NEXT, false, detail.step < folded).clicked() {
+        let next = widgets::tool_button(ui, TestId::new("gallery-step-next"), text::NEXT, false, detail.step < folded);
+        if next.clicked() {
             detail.step += 1;
         }
+        // A step button with the focus keeps it on the arrow keys, which
+        // walk the steps (`keys`).
+        let arrows = egui::EventFilter { horizontal_arrows: true, ..Default::default() };
+        [previous.id, next.id].map(|id| {
+            ui.memory_mut(|memory| memory.set_focus_lock_filter(id, arrows));
+            id
+        })
     });
     let step = detail.step.checked_sub(1).and_then(|index| steps.get(index));
     widgets::paragraph(ui, &text::step_caption(detail.step, steps.len(), step));
@@ -345,6 +362,7 @@ fn fold_steps(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut
     }
     widgets::note(ui, text::CREASES);
     crease_pattern(ui, entry, detail.step);
+    buttons.inner
 }
 
 /// The unfolded sheet with the creases of the first `steps` steps and the

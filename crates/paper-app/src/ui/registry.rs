@@ -76,6 +76,8 @@ pub struct Registry {
     surfaces: Vec<Rect>,
     pictures: Vec<Rect>,
     marks: Vec<(egui::Pos2, crate::screen::MarkKind)>,
+    /// A dialog was drawn: everything behind it takes no input.
+    dialog: bool,
 }
 
 impl Registry {
@@ -97,6 +99,11 @@ impl Registry {
     /// controls and have no names; a test picks them by their place.
     pub fn marks(&self) -> &[(egui::Pos2, crate::screen::MarkKind)] {
         &self.marks
+    }
+
+    /// Whether a dialog was drawn in the frame ([`record_dialog`]).
+    pub fn dialog_shown(&self) -> bool {
+        self.dialog
     }
 
     /// The control called `name`. `None` if it was not drawn or is fully
@@ -156,6 +163,12 @@ pub fn record_surface(ctx: &egui::Context, rect: Rect) {
     if rect.is_positive() {
         ctx.data_mut(|data| data.get_temp_mut_or_default::<Registry>(storage()).surfaces.push(rect));
     }
+}
+
+/// Records that a dialog shows, which takes all input from what lies
+/// behind it. See [`Registry::dialog_shown`].
+pub fn record_dialog(ctx: &egui::Context) {
+    ctx.data_mut(|data| data.get_temp_mut_or_default::<Registry>(storage()).dialog = true);
 }
 
 /// Records a dot of the 3D view. See [`Registry::marks`].

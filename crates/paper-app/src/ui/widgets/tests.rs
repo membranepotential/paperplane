@@ -156,8 +156,8 @@ fn every_icon_draws_something() {
         bench.show(|_| {});
         let empty = bench.shapes.len();
         bench.show(|ui| drop(icon_button(ui, TestId::new("icon"), icon, "An icon", true)));
-        // The button's background, and at least one shape of the icon.
-        assert!(bench.shapes.len() >= empty + 2, "{icon:?} draws {} shapes", bench.shapes.len() - empty);
+        // At least one shape of the icon; at rest the button has no fill.
+        assert!(bench.shapes.len() > empty, "{icon:?} draws {} shapes", bench.shapes.len() - empty);
     }
 }
 
@@ -179,6 +179,48 @@ fn static_numbers_are_set_in_the_text_face_and_live_numbers_in_mono() {
     // The value ends at the right edge of the panel.
     let value = bench.text("12.4 m");
     assert!(value.pos.x > Bench::area().center().x, "{value:?}");
+}
+
+/// The place a piece of text takes on screen, from the drawn shapes.
+fn text_rect(shapes: &[ClippedShape], text: &str) -> Rect {
+    shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            Shape::Text(shape) if shape.galley.text() == text => Some(shape.galley.rect.translate(shape.pos.to_vec2())),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{text:?} is drawn"))
+}
+
+/// A label too long for its row wraps beside the value, or the value goes
+/// below it; the value never covers the label. The review found "Layers at
+/// the thickest place" run into its value in a side panel 208 points wide.
+#[test]
+fn a_readout_keeps_its_value_clear_of_a_long_label() {
+    let cases = [
+        ("Mass", "4.9 g", 160.0),
+        ("Layers at the thickest place", "16", 160.0),
+        ("Layers at the thickest place", "16", 90.0),
+        ("Centre of mass behind the nose", "123.4 mm", 120.0),
+        ("Thickness", "0.104 mm", 60.0),
+    ];
+    for (label, value, width) in cases {
+        for live in [false, true] {
+            let mut bench = Bench::new(false);
+            bench.show(|ui| {
+                ui.set_max_width(width);
+                if live { live_readout(ui, label, value) } else { number_readout(ui, label, value) }
+            });
+            let (label_rect, value_rect) = (text_rect(&bench.shapes, label), text_rect(&bench.shapes, value));
+            assert!(
+                !label_rect.intersects(value_rect),
+                "{label:?} and {value:?} in {width}: {label_rect:?} {value_rect:?}"
+            );
+            let right = Bench::area().left() + width;
+            assert!(value_rect.right() <= right + 0.5, "{value:?} stays in its row: {value_rect:?}");
+            assert!(label_rect.right() <= right + 0.5 || label.split_whitespace().count() == 1, "{label:?} wraps");
+        }
+    }
 }
 
 #[test]
@@ -304,6 +346,7 @@ fn a_number_field_takes_a_typed_number_and_keeps_its_value_for_anything_else() {
         value.get()
     };
     assert_eq!(typed("7.5"), 7.5, "a number is taken");
+    assert_eq!(typed("7,5 m/s"), 7.5, "with a decimal comma and the unit, as the owner writes");
     assert_eq!(typed("100"), 15.0, "beyond the range: its end");
     for not_a_number in ["nan", "NaN", "-nan", "inf", "-inf", "infinity", "1e400", "abc", ""] {
         assert_eq!(typed(not_a_number), 6.0, "{not_a_number:?} leaves the value as it was");

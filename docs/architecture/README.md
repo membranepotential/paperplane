@@ -104,6 +104,10 @@ enum ThrowStage {
 
 `FlightReady` holds the geometry, mass properties and aerodynamic surfaces. It can only be built from a fold program that folds and shapes without error. The throw stage therefore cannot be entered with a broken plane.
 
+The gallery is a stage of its own in the program (`state::Stage::Gallery { replacing }`). The question before the gallery replaces a changed plane is part of it, so the question ends when the player leaves the gallery and cannot block another screen.
+
+The shell, not the core, owns the GPU. When the GPU fails, a pure rule (`graphics::faults` in `paper-app`) decides what the window does: draw again, draw with less, tell the player, or connect anew while the core keeps the plane. See the [paper-app README](../../crates/paper-app/README.md#gpu-errors).
+
 ## Code conventions
 
 - **Units.** SI everywhere. Quantities with a unit get a newtype where confusion is likely: `Grammage`, `Thickness`, `Angle`. An `Angle` is built from degrees or radians explicitly.

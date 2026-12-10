@@ -93,6 +93,18 @@ pub struct Source<'a> {
     pub changed: bool,
 }
 
+/// Which parts of the plane the player changed (`Plane::changes`): what
+/// replacing it loses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Changes {
+    /// The sheet: its size or its paper.
+    pub paper: bool,
+    /// The folds, and the line they are mirrored at.
+    pub folds: bool,
+    /// The settings of the Shape step.
+    pub shape: bool,
+}
+
 impl Source<'_> {
     /// The gallery entry this plane still is, if it is one.
     pub fn unchanged_origin(&self) -> Option<Origin> {
@@ -203,6 +215,16 @@ impl Plane {
 
     pub fn source(&self) -> Source<'_> {
         Source { start: &self.start, changed: self.program != self.start_program }
+    }
+
+    /// Which parts of the program differ from the one the plane started with.
+    pub fn changes(&self) -> Changes {
+        let (now, start) = (&self.program, &self.start_program);
+        Changes {
+            paper: now.paper != start.paper,
+            folds: now.steps != start.steps || now.mirror != start.mirror,
+            shape: now.shape != start.shape,
+        }
     }
 
     pub fn program(&self) -> &FoldProgram {
@@ -399,5 +421,19 @@ pub(crate) mod tests {
         assert_eq!(plane.source().unchanged_origin(), None);
         plane.set_program(dart.program());
         assert_eq!(plane.source().unchanged_origin(), Some(dart), "undoing every change is no change");
+    }
+
+    #[test]
+    fn the_changes_name_the_parts_that_differ() {
+        let mut plane = Plane::new(Origin::Preset(Preset::ClassicDart));
+        assert_eq!(plane.changes(), Changes::default());
+        let mut program = plane.program().clone();
+        assert!(!program.shape.hinges.is_empty(), "the dart sets its wings");
+        program.shape.hinges.clear();
+        plane.set_program(program.clone());
+        assert_eq!(plane.changes(), Changes { shape: true, ..Changes::default() });
+        program.steps.pop();
+        plane.set_program(program);
+        assert_eq!(plane.changes(), Changes { folds: true, shape: true, ..Changes::default() });
     }
 }

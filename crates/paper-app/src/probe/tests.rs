@@ -133,7 +133,7 @@ fn a_screen_asks_the_shell_for_the_gallery_or_a_step() {
     };
     let mut app = floating();
     app.click("probe-gallery").expect("the card shows its buttons");
-    assert!(matches!(app.core().app().stage(), Stage::Gallery));
+    assert!(matches!(app.core().app().stage(), Stage::Gallery { .. }));
 
     let mut app = floating();
     app.click("probe-again").expect("the card shows its buttons");
@@ -271,6 +271,43 @@ fn a_dialog_takes_the_input_and_gives_the_answer() {
     app.click("probe-ask").expect("the panel shows the button");
     app.key(Key::Escape);
     assert_eq!(probe(&app).answer, Some(Answer::Cancel), "Escape cancels");
+}
+
+/// Every widget of the kit, and the probe's dialog, draws in a window of 1
+/// by 1 point up to 100 by 60 without a panic.
+#[test]
+fn every_widget_draws_in_a_tiny_window() {
+    for touch in [false, true] {
+        let mut app = open(Probe::new(ProbeCamera::Side), DESKTOP).touch(touch);
+        for asking in [false, true] {
+            probe_mut(&mut app).asking = asking;
+            for width in [1.0, 2.0, 7.0, 20.0, 44.0, 71.0, 100.0] {
+                for height in [1.0, 3.0, 12.0, 33.0, 60.0] {
+                    app.resize(width, height);
+                }
+            }
+            app.resize(DESKTOP[0], DESKTOP[1]);
+        }
+    }
+}
+
+/// A screen asks its question in the frame after the click, as the fold
+/// screen does, and egui's dialog blocks nothing in its first two frames.
+/// A press on the top bar in the frame after the click must still not
+/// change the step behind the question.
+#[test]
+fn the_top_bar_takes_no_press_behind_a_screens_dialog_in_its_first_frames() {
+    let mut app = open(Probe::new(ProbeCamera::Side), DESKTOP);
+    let ask = app.control("probe-ask").expect("the panel shows the button").rect.center();
+    let fold = app.control("step-fold").expect("the top bar shows").rect.center();
+    app.move_to(ask);
+    app.press(ask);
+    app.release(ask);
+    app.press(fold);
+    app.release(fold);
+    app.advance(0.1);
+    assert_eq!(app.step(), None, "the probe is still open");
+    assert!(probe(&app).asking || probe(&app).answer.is_some(), "the press went to the question");
 }
 
 fn open_about(app: &mut Headless) {

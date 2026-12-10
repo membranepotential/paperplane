@@ -26,6 +26,7 @@ use egui::{
 use crate::pictures::PictureState;
 use crate::screen::{GhostTone, MarkKind};
 use crate::state::Step;
+use crate::ui::number::typed_number;
 use crate::ui::pen::Pen;
 use crate::ui::registry::{self, TestId};
 use crate::ui::text;
@@ -50,6 +51,8 @@ pub fn panel<R>(ui: &mut Ui, name: &'static str, rect: Rect, contents: impl FnOn
 /// padding of every panel and of the sheet does: on the content it would
 /// cover the last digits of a value that ends at the right edge.
 pub fn panel_body<R>(ui: &mut Ui, name: &'static str, rect: Rect, contents: impl FnOnce(&mut Ui) -> R) -> R {
+    // In a window smaller than the layout's margins the place is empty.
+    let rect = rect.with_max_x(rect.right().max(rect.left())).with_max_y(rect.bottom().max(rect.top()));
     let with_bar = rect.with_max_x(rect.right() + theme::SCROLL_BAR_GUTTER);
     let mut child = ui.new_child(UiBuilder::new().id_salt(name).max_rect(with_bar));
     child.set_clip_rect(with_bar.intersect(ui.clip_rect()));
@@ -249,8 +252,11 @@ pub fn icon_button(ui: &mut Ui, id: TestId, icon: Icon, name: &str, enabled: boo
     let response = if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        let active = enabled && (response.hovered() || response.is_pointer_button_down_on());
-        painter.rect_filled(rect, CornerRadius::same(theme::CORNER), if active { theme::GRID } else { theme::PAPER });
+        // At rest the button is only its icon: a fill in the colour behind
+        // it left faint arcs at its rounded corners.
+        if enabled && (response.hovered() || response.is_pointer_button_down_on()) {
+            painter.rect_filled(rect, CornerRadius::same(theme::CORNER), theme::GRID);
+        }
         let colour = if enabled { theme::INK } else { theme::PENCIL };
         paint_icon(painter, Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON)), icon, colour);
         paint_focus(ui, &response);
@@ -475,15 +481,6 @@ impl MarkNames {
     }
 }
 
-/// The number typed into a number field, read as egui reads it (spaces
-/// left out, "−" as a minus), or `None` for text that is no finite number:
-/// "nan", "inf" or "1e400" leave the value as it was, where egui would take
-/// them and clamp them to an end of the range.
-fn finite_number(text: &str) -> Option<f64> {
-    let text: String = text.chars().filter(|c| !c.is_whitespace()).map(|c| if c == '−' { '-' } else { c }).collect();
-    text.parse().ok().filter(|number: &f64| number.is_finite())
-}
-
 /// A slider with a field for the exact number: the label, the field with
 /// the value and its unit, and the slider below. The player drags the
 /// slider, or clicks the field and types. `scale` adds a band and named
@@ -514,7 +511,7 @@ pub fn number_slider(
                     .speed(span / 200.0)
                     .fixed_decimals(unit.decimals())
                     .suffix(unit.suffix())
-                    .custom_parser(finite_number);
+                    .custom_parser(typed_number);
                 ui.add(field)
             })
             .inner
@@ -663,13 +660,38 @@ pub fn live_readout(ui: &mut Ui, label: &str, value: &str) {
     readout(ui, label, value, theme::live_number());
 }
 
+/// A label and a value in one row, the value at the right. Where both do
+/// not fit side by side, the label wraps in the room the value leaves; where
+/// a word of the label does not fit there either, the value goes on a line
+/// of its own below the label. The value never covers the label.
 fn readout(ui: &mut Ui, label: &str, value: &str, font: FontId) {
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(label).color(theme::PENCIL));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(egui::RichText::new(value).font(font).color(theme::INK));
+    let label_text = egui::RichText::new(label).color(theme::PENCIL);
+    let value_text = egui::RichText::new(value).font(font.clone()).color(theme::INK);
+    let row = ui.available_width();
+    let gap = ui.spacing().item_spacing.x;
+    let label_font = TextStyle::Body.resolve(ui.style());
+    let width_of = |text: &str, font: &FontId| {
+        ui.ctx().fonts_mut(|fonts| fonts.layout_no_wrap(text.to_owned(), font.clone(), theme::INK).size().x)
+    };
+    let room = row - width_of(value, &font) - gap;
+    let longest_word = label.split_whitespace().map(|word| width_of(word, &label_font)).fold(0.0, f32::max);
+    if width_of(label, &label_font) <= room {
+        ui.horizontal(|ui| {
+            ui.label(label_text);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(value_text));
         });
-    });
+    } else if longest_word <= room {
+        ui.horizontal_top(|ui| {
+            ui.scope(|ui| {
+                ui.set_max_width(room);
+                ui.add(egui::Label::new(label_text).wrap());
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| ui.label(value_text));
+        });
+    } else {
+        ui.add(egui::Label::new(label_text).wrap());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(value_text));
+    }
 }
 
 /// A live value on a scale, such as the angle of attack during a flight,
@@ -1265,8 +1287,10 @@ pub fn menu_button(ui: &mut Ui, id: TestId, label: Option<&str>, icon: Icon, nam
     let response = response.on_hover_text(name);
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
     let painter = ui.painter();
-    let fill = if response.hovered() || response.is_pointer_button_down_on() { theme::GRID } else { theme::PAPER };
-    painter.rect_filled(rect, CornerRadius::same(theme::CORNER), fill);
+    // At rest only the label and the icon, as for an icon button.
+    if response.hovered() || response.is_pointer_button_down_on() {
+        painter.rect_filled(rect, CornerRadius::same(theme::CORNER), theme::GRID);
+    }
     let mut x = rect.left() + metrics.button_padding;
     if let Some(galley) = galley {
         let top = rect.center().y - galley.size().y / 2.0;
@@ -1412,7 +1436,7 @@ pub fn dropdown<R>(ui: &mut Ui, name: &'static str, under: Rect, contents: impl 
 pub fn info_dialog(ui: &mut Ui, name: &'static str, title: &str, close: &str, contents: impl FnOnce(&mut Ui)) -> bool {
     let metrics = metrics(ui);
     let screen = ui.ctx().content_rect();
-    let width = theme::CARD_WIDTH.min(screen.width() - 4.0 * theme::SPACE_4);
+    let width = dialog_width(screen);
     let id = Id::unique(name);
     let area = egui::Modal::default_area(id).fade_in(false);
     let modal = egui::Modal::new(id).area(area).backdrop_color(theme::BACKDROP_DIM).frame(paper_frame());
@@ -1427,6 +1451,7 @@ pub fn info_dialog(ui: &mut Ui, name: &'static str, title: &str, close: &str, co
         button(ui, TestId::prefixed(name, "close"), close, Look::Primary, true, size).clicked()
     });
     registry::record_surface(ui.ctx(), shown.response.rect);
+    registry::record_dialog(ui.ctx());
     shown.inner || shown.should_close()
 }
 
@@ -1479,6 +1504,12 @@ fn notice_parts(ctx: &egui::Context, metrics: Metrics, width: f32, text: &str, d
     })
 }
 
+/// The width of a dialog's content in a window of `screen`: a card's, or
+/// less in a narrow window, and never below nothing.
+fn dialog_width(screen: Rect) -> f32 {
+    theme::CARD_WIDTH.min(screen.width() - 4.0 * theme::SPACE_4).max(0.0)
+}
+
 /// The player's answer to a [`confirm_dialog`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answer {
@@ -1496,7 +1527,7 @@ pub enum Answer {
 /// the dialog cancel. Test names: `<name>-confirm` and `<name>-cancel`.
 pub fn confirm_dialog(ui: &mut Ui, name: &'static str, question: &str, confirm: &str, cancel: &str) -> Option<Answer> {
     let metrics = metrics(ui);
-    let width = theme::CARD_WIDTH.min(ui.ctx().content_rect().width() - 4.0 * theme::SPACE_4);
+    let width = dialog_width(ui.ctx().content_rect());
     let id = Id::unique(name);
     let area = egui::Modal::default_area(id).fade_in(false);
     let modal = egui::Modal::new(id).area(area).backdrop_color(theme::BACKDROP_DIM).frame(paper_frame());
@@ -1518,6 +1549,7 @@ pub fn confirm_dialog(ui: &mut Ui, name: &'static str, question: &str, confirm: 
         .inner
     });
     registry::record_surface(ui.ctx(), shown.response.rect);
+    registry::record_dialog(ui.ctx());
     // The question owns Enter and Escape: Enter confirms, Escape cancels,
     // and whatever reads the keys after this call in the frame does not
     // see them. A button that has the focus has taken its Enter already.
@@ -1660,7 +1692,8 @@ pub fn picture(
     name: &str,
     caption: Option<&str>,
 ) -> Response {
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    // A window smaller than the layout's margins leaves no room.
+    let (rect, response) = ui.allocate_exact_size(size.max(Vec2::ZERO), Sense::click_and_drag());
     response.widget_info(|| WidgetInfo::labeled(Role::Image, true, name));
     if ui.is_rect_visible(rect) {
         paint_picture(ui, rect, picture);
