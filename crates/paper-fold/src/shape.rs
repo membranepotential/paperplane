@@ -622,7 +622,7 @@ fn cut_bends(packet: &Packet, shape: &Shape) -> Result<CutPacket, ShapeError> {
             return Err(ShapeError::BendAngleOutOfRange { bend: index });
         }
         let constructed = constructed_line(&packet.with_facets(facets.clone()), &bend.line).map_err(error)?;
-        let Cut { line, pieces, moving, .. } = cut_for(&facets, constructed, &bend.flaps).map_err(error)?;
+        let Cut { line, pieces, moving, .. } = cut_for(&facets, &[], constructed, &bend.flaps).map_err(error)?;
         require_a_fold(&pieces, &moving).map_err(error)?;
         let parts = settle(&facets, pieces, &moving);
         require_few_facets(&parts).map_err(error)?;

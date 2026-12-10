@@ -46,7 +46,7 @@ pub(crate) struct CreasePattern {
 
 impl CreasePattern {
     pub fn of(packet: &Packet) -> Self {
-        let guides: Vec<GuideLine> = packet.guides().filter_map(GuideLine::new).collect();
+        let guides = GuideLine::all(packet);
         // Each face with the position of the facet it belongs to.
         let polygons: Vec<(ConvexPolygon, usize)> = packet
             .facets()
@@ -263,19 +263,28 @@ pub(crate) fn fold_assignment(facets: &[Facet], a: usize, b: usize) -> Assignmen
 
 /// A guide line on the sheet: a segment that a crease step left on a facet.
 #[derive(Debug, Clone, Copy)]
-struct GuideLine {
-    line: Line2,
+pub(crate) struct GuideLine {
+    /// The position of the crease step in the program.
+    pub step: usize,
+    /// In paper coordinates, from one end of the segment toward the other.
+    pub line: Line2,
     length: f64,
     bounds: Bounds,
 }
 
 impl GuideLine {
-    fn new((from, to): (DVec2, DVec2)) -> Option<Self> {
+    fn new(step: usize, (from, to): (DVec2, DVec2)) -> Option<Self> {
         Some(GuideLine {
+            step,
             line: Line2::through(from, to)?,
             length: from.distance(to),
             bounds: Bounds::around([from, to]),
         })
+    }
+
+    /// Every guide line of the packet.
+    pub fn all(packet: &Packet) -> Vec<GuideLine> {
+        packet.guides().filter_map(|(step, guide)| GuideLine::new(step, guide)).collect()
     }
 
     /// True if the part of the line inside `polygon` belongs to the segment.
@@ -289,8 +298,9 @@ impl GuideLine {
     }
 }
 
-/// The faces into which the guides divide a facet.
-fn split_by_guides(outline: &ConvexPolygon, guides: &[GuideLine]) -> Vec<ConvexPolygon> {
+/// The faces into which the guides divide a facet: the faces of the crease
+/// pattern that it holds, in paper coordinates.
+pub(crate) fn split_by_guides(outline: &ConvexPolygon, guides: &[GuideLine]) -> Vec<ConvexPolygon> {
     let bounds = Bounds::of(outline);
     let crossing: Vec<&GuideLine> =
         guides.iter().filter(|guide| guide.bounds.touches(&bounds) && guide.crosses(outline)).collect();

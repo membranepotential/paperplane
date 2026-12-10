@@ -3,7 +3,10 @@
 // the sheet. The other half would have to land right on one piece of the
 // paper it hangs on and right under another; it landed between them and
 // passed through the sheet at an inner point, where Maekawa failed. The
-// engine now refuses the step as PassesThrough.
+// engine refused the step as PassesThrough. Since D71 it refuses it before
+// that as NearGuide: step 4 leaves a face of the crease pattern 13 µm wide
+// between its crease and the guide line of step 0 at the corner of the
+// sheet, and the line of step 5 would cut it narrower.
 (
     paper: (size: (width: 0.21, height: 0.297), grammage: 80.0, thickness: 0.1),
     steps: [

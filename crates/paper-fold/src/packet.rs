@@ -2,7 +2,7 @@
 
 use paper_geom::{ConvexPolygon, DVec2, Isometry2, LENGTH_EPS, Line2, Side, Thickness};
 
-use crate::crease_pattern::{Assignment, CreasePattern};
+use crate::crease_pattern::{Assignment, CreasePattern, GuideLine};
 use crate::layers::{Crossing, lie_flat, passes_through};
 use crate::mirror::{CreasePiece, crease_of};
 use crate::motion::{Motion, NoSpineAt, Plan, halves};
@@ -84,6 +84,20 @@ pub enum FoldError {
     /// line cuts off a sliver too.
     #[error("the fold would cut off a sliver narrower than a hundredth of a millimetre")]
     Sliver { at: Location, instead: Option<Line2> },
+    /// The line runs within a hundredth of a millimetre of the guide line
+    /// that the crease step at position `guide` left, across a facet that
+    /// the step creases: it crosses the guide line at a very small angle, or
+    /// passes its end that closely (D71). The crease pattern could not tell
+    /// the two lines apart there.
+    ///
+    /// `at` is the end of the guide line that the line passes too closely,
+    /// or the longest edge of the narrow piece between the two lines.
+    /// `instead` is the nearest line that the same step can take, on the
+    /// packet: the guide line itself, or else the constructed line moved,
+    /// without turning, onto that end or past the narrow piece. `None` if
+    /// neither works.
+    #[error("the fold line runs a hair beside the guide line of step {guide}")]
+    NearGuide { guide: usize, at: Location, instead: Option<Line2> },
     #[error("there is no flap number {index} on the moving side")]
     NoSuchFlap { index: usize },
     #[error("no flap was chosen")]
@@ -230,15 +244,16 @@ impl Packet {
         })
     }
 
-    /// Guide lines left by crease steps, in paper coordinates.
-    pub(crate) fn guides(&self) -> impl Iterator<Item = (DVec2, DVec2)> + '_ {
-        self.steps
-            .iter()
-            .flat_map(|record| match record {
+    /// Guide lines left by crease steps, in paper coordinates, each with the
+    /// position of its step in the program.
+    pub(crate) fn guides(&self) -> impl Iterator<Item = (usize, (DVec2, DVec2))> + '_ {
+        self.steps.iter().enumerate().flat_map(|(step, record)| {
+            let guides = match record {
                 StepRecord::Crease { guides } => guides.as_slice(),
                 StepRecord::Fold { .. } => &[],
-            })
-            .copied()
+            };
+            guides.iter().map(move |&guide| (step, guide))
+        })
     }
 
     /// Where a point of the paper lies on the packet. `None` if it is off the sheet.
@@ -410,13 +425,15 @@ impl ResolvedLine {
 /// packet, so a fold along it puts every point of the paper within two
 /// hundredths of the place the construction asks for. If no such line goes
 /// through all these corners, the line is refused as [`FoldError::Sliver`].
+/// The ends and crossings of guide lines count as corners, and a line that
+/// runs a hair beside a guide line is refused as [`FoldError::NearGuide`] (D71).
 ///
 /// A fold looks only at the paper it moves, so its line depends on the
 /// choice of flaps too: [`preview_step`] gives it.
 pub fn resolve_line(packet: &Packet, line: &LineSpec) -> Result<ResolvedLine, FoldError> {
     crate::probe::count();
     let constructed = constructed_line(packet, line)?;
-    let Cut { line, onto, .. } = cut_all(&packet.facets, constructed)?;
+    let Cut { line, onto, .. } = cut_all(&packet.facets, &GuideLine::all(packet), constructed)?;
     Ok(ResolvedLine { constructed, line, snapped_to: onto })
 }
 
@@ -543,13 +560,14 @@ pub struct Preview {
 pub fn preview_step(packet: &Packet, step: &Step) -> Result<Preview, FoldError> {
     crate::probe::count();
     let constructed = constructed_line(packet, step.line())?;
+    let guides = GuideLine::all(packet);
     let Some((motion, choice)) = Motion::of(step) else {
-        let Cut { line, onto, pieces, .. } = cut_all(&packet.facets, constructed)?;
+        let Cut { line, onto, pieces, .. } = cut_all(&packet.facets, &guides, constructed)?;
         let after = crease(packet, &pieces, &line)?;
         let line = ResolvedLine { constructed, line, snapped_to: onto };
         return Ok(Preview { line, flaps: Vec::new(), moving: Vec::new(), after });
     };
-    let Cut { line, onto, pieces, flaps, moving } = cut_for(&packet.facets, constructed, choice)?;
+    let Cut { line, onto, pieces, flaps, moving } = cut_for(&packet.facets, &guides, constructed, choice)?;
     require_a_fold(&pieces, &moving)?;
     let parts = settle(&packet.facets, pieces, &moving);
     require_few_facets(&parts)?;

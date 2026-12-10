@@ -7,6 +7,7 @@
 
 use paper_geom::{Angle, ConvexPolygon, DVec2, Isometry2, Line2};
 
+use crate::crease_pattern::GuideLine;
 use crate::motion::{Motion, halves};
 use crate::packet::{StepRecord, constructed_line};
 use crate::split::{Cut, FINEST_DETAIL, Joined, cut, cut_for, flap_groups, joined_pairs, numbering_line, settle};
@@ -151,7 +152,8 @@ fn search(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<Search, N
         Some((motion, _)) => {
             let moving = preview.moving.iter().map(|piece| piece.outline.clone()).collect();
             let crease = preview.after.fold_creases().last().flatten().map(|(_, crease)| crease).unwrap_or_default();
-            let made = Made { spec: step.line(), motion, moving, crease, after: &preview.after };
+            let guides = GuideLine::all(&preview.after);
+            let made = Made { spec: step.line(), motion, moving, crease, after: &preview.after, guides: &guides };
             made.partner(&across, &symmetry).map(|(line, motion, flaps)| motion.step(line, flaps))
         }
     };
@@ -187,7 +189,7 @@ pub fn partner_bend(packet: &Packet, mirror: &MirrorLine, earlier: &[Bend], bend
     let after = packet.with_facets(facets);
     let motion = Motion::Fold(bend.direction);
     let crease = crease_of_cut(&cut, motion).unwrap_or_default();
-    let made = Made { spec: &bend.line, motion, moving, crease: &crease, after: &after };
+    let made = Made { spec: &bend.line, motion, moving, crease: &crease, after: &after, guides: &[] };
     let (line, partner, flaps) = made.partner(&across, &symmetry)?;
     let direction = match partner {
         Motion::Fold(direction) | Motion::Tuck(direction) => direction,
@@ -200,7 +202,7 @@ pub fn partner_bend(packet: &Packet, mirror: &MirrorLine, earlier: &[Bend], bend
 /// the facets after it.
 fn cut_bend(packet: &Packet, facets: &[Facet], bend: &Bend) -> Result<(Cut, Vec<Facet>), FoldError> {
     let constructed = constructed_line(&packet.with_facets(facets.to_vec()), &bend.line)?;
-    let cut = cut_for(facets, constructed, &bend.flaps)?;
+    let cut = cut_for(facets, &[], constructed, &bend.flaps)?;
     let after = settle(facets, cut.pieces.clone(), &cut.moving).into_iter().map(|part| part.facet).collect();
     Ok((cut, after))
 }
@@ -250,6 +252,9 @@ struct Made<'a> {
     crease: &'a [CreasePiece],
     /// The packet after it. The flaps of the partner are numbered on it.
     after: &'a Packet,
+    /// The guide lines that the partner's line must keep clear of: those of
+    /// `after` for a fold, none for a bend (D71).
+    guides: &'a [GuideLine],
 }
 
 impl Made<'_> {
@@ -289,7 +294,7 @@ impl Made<'_> {
         };
         // The construction is read on the packet after the first fold. If
         // that fold moved a point of it, the line lies elsewhere.
-        if let Ok(cut) = cut_for(self.after.facets(), constructed, &flaps)
+        if let Ok(cut) = cut_for(self.after.facets(), self.guides, constructed, &flaps)
             && let Some(crease) = crease_of_cut(&cut, motion)
             && !same_crease(&image_of(self.crease, across), &crease, true)
         {

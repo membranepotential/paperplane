@@ -1,0 +1,32 @@
+// Found by the long fuzz test (seed 26). As in the program of seed 2, the
+// fold line of step 4 runs within micrometres of a guide line, that of step
+// 3, and the crease pattern broke Maekawa's theorem there. Since D71 the
+// engine refuses the step as NearGuide.
+(
+    paper: (size: (width: 0.21, height: 0.297), grammage: 80.0, thickness: 0.1),
+    steps: [
+        Fold(
+            line: EdgeOnto(moving: (((0.21, 0.297)), ((0.0, 0.297))), target: (((0.21, 0.0)), ((0.21, 0.297)))),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Fold(line: Through(((0.0, 0.087)), ((0.21, 0.0))), direction: Valley, flaps: All),
+        Fold(line: PointOnto(moving: ((0.21, 0.297)), target: ((0.21, 0.0))), direction: Mountain, flaps: All),
+        Crease(Through(((0.0, 0.0)), ((0.06149999999999975, 0.297)))),
+        Fold(
+            line: EdgeOnto(
+                moving: (((1.5147783251343999e-5, 0.0)), ((0.21, 0.0))),
+                target: (((0.0, 1.515151515162072e-5)), ((0.0, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Crease(Through(((0.14849556245070453, 0.14849556245039336)), ((1.5147783251343999e-5, 0.0)))),
+        Fold(
+            line: Through(((3.029338137138148e-5, 0.0)), ((0.06151071351273352, 0.1485107135127335))),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (hinges: [], bends: []),
+)

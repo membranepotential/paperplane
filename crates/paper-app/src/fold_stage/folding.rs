@@ -1001,7 +1001,8 @@ fn reason(
     lone: Option<usize>,
     narrow: bool,
 ) -> String {
-    let why = text::refusal(&refusal.why, state.tool, how, refusal.instead.is_some(), lone);
+    let why =
+        text::refusal(&refusal.why, state.tool, how, refusal.instead.is_some(), lone, |step| state.row_of_step(step));
     let other = match how {
         Move::Fold => Some(Move::Tuck),
         Move::Reverse(way) => Some(Move::Reverse(propose::other_way(way))),

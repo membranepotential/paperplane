@@ -512,13 +512,31 @@ fn refused_fold(error: &FoldError, tool: FoldTool, how: Move) -> &'static str {
     }
 }
 
+/// A line refused because it runs a hair beside the guide line of the step
+/// in row `row` of the step list (D71).
+pub fn near_guide(row: usize) -> String {
+    format!("This line runs a hair beside the guide line of step {row}. Fold along it or clearly away from it.")
+}
+
 /// Why a fold is refused. `nearest` says that a line that works is offered.
 /// `lone` is the row of the step list with the first fold that has no
-/// mirror image, where the paper is not symmetric.
-pub fn refusal(why: &Why, tool: FoldTool, how: Move, nearest: bool, lone: Option<usize>) -> String {
+/// mirror image, where the paper is not symmetric. `row` turns the position
+/// of a step into its row in the step list.
+pub fn refusal(
+    why: &Why,
+    tool: FoldTool,
+    how: Move,
+    nearest: bool,
+    lone: Option<usize>,
+    row: impl Fn(usize) -> usize,
+) -> String {
+    let refused = |error: &FoldError| match error {
+        FoldError::NearGuide { guide, .. } => near_guide(row(*guide)),
+        _ => refused_fold(error, tool, how).to_owned(),
+    };
     match why {
-        Why::Fold(error) if nearest => format!("{} The grey line works.", refused_fold(error, tool, how)),
-        Why::Fold(error) => refused_fold(error, tool, how).to_owned(),
+        Why::Fold(error) if nearest => format!("{} The grey line works.", refused(error)),
+        Why::Fold(error) => refused(error),
         Why::Partner(error) => {
             format!("The mirror image of this fold is refused. {} {WITHOUT_MIRROR}", fold_error(error))
         }
@@ -621,4 +639,26 @@ pub fn dropped(dropped: Dropped) -> String {
     let gone = [count(dropped.angles, "angle"), count(dropped.bends, "bend")];
     let gone = gone.into_iter().flatten().collect::<Vec<_>>().join(" and ");
     format!("Removed {gone}: the paper changed. Shape it again.")
+}
+
+#[cfg(test)]
+mod tests {
+    use paper_fold::{Location, Mark};
+    use paper_geom::DVec2;
+
+    use super::*;
+
+    /// D71: a line a hair beside a guide line is refused with the row of
+    /// the step that left the guide line, as the step list shows it.
+    #[test]
+    fn a_line_beside_a_guide_line_names_the_row_of_its_step() {
+        let at = Location { facet: 0, on_sheet: Mark::Point(DVec2::ZERO) };
+        let why = Why::Fold(FoldError::NearGuide { guide: 4, at, instead: None });
+        let words = refusal(&why, FoldTool::TwoPoints, Move::Fold, true, None, |step| step - 1);
+        assert_eq!(
+            words,
+            "This line runs a hair beside the guide line of step 3. Fold along it or clearly away from it. \
+             The grey line works."
+        );
+    }
 }
