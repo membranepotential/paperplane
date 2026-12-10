@@ -3,6 +3,7 @@
 use paper_geom::{ConvexPolygon, DVec2, Isometry2, LENGTH_EPS, Line2, Side, Thickness};
 
 use crate::crease_pattern::{Assignment, CreasePattern};
+use crate::mirror::{CreasePiece, crease_of};
 use crate::pile::{ThickestPlace, thickest_place};
 use crate::split::{
     Bounds, Cut, FINEST_DETAIL, Part, cut, cut_all, cut_for, flap_groups, flaps_of, joined_pairs, lies_on,
@@ -129,9 +130,11 @@ pub enum BuildError {
 pub(crate) enum StepRecord {
     /// Guide lines on the sheet, in paper coordinates.
     Crease { guides: Vec<(DVec2, DVec2)> },
-    /// A fold. Shaping finds its crease again from the facets, so that later
-    /// folds can carry the crease along.
-    Fold,
+    /// A fold, with its crease on the sheet as it was made. Mirrored folds
+    /// judge the symmetry of the packet by these creases (D19). Shaping
+    /// finds the crease again from the facets, so that later folds can
+    /// carry it along.
+    Fold { crease: Vec<CreasePiece> },
 }
 
 /// The paper after some fold steps, pressed flat.
@@ -195,13 +198,22 @@ impl Packet {
         Packet { paper: self.paper, facets, steps: self.steps.clone() }
     }
 
+    /// The crease of each step on the sheet, as it was made: `None` for a
+    /// crease step, which leaves guide lines only.
+    pub(crate) fn fold_creases(&self) -> impl Iterator<Item = Option<&[CreasePiece]>> + '_ {
+        self.steps.iter().map(|record| match record {
+            StepRecord::Fold { crease } => Some(crease.as_slice()),
+            StepRecord::Crease { .. } => None,
+        })
+    }
+
     /// Guide lines left by crease steps, in paper coordinates.
     pub(crate) fn guides(&self) -> impl Iterator<Item = (DVec2, DVec2)> + '_ {
         self.steps
             .iter()
             .flat_map(|record| match record {
                 StepRecord::Crease { guides } => guides.as_slice(),
-                StepRecord::Fold => &[],
+                StepRecord::Fold { .. } => &[],
             })
             .copied()
     }
@@ -597,6 +609,7 @@ pub(crate) fn move_parts(
     check_blocked(&parts, &outlines, line, direction)?;
     check_thickness(&parts, &outlines, line, packet.paper.thickness)?;
 
+    let crease = crease_of(&parts.iter().map(|part| (&part.facet, part.moving)).collect::<Vec<_>>(), direction);
     let step = packet.steps.len();
     let mirror = Isometry2::reflection(line);
     let (moving, staying): (Vec<Part>, Vec<Part>) = parts.into_iter().partition(|part| part.moving);
@@ -612,7 +625,7 @@ pub(crate) fn move_parts(
         Direction::Mountain => moved.chain(staying).collect(),
     };
     let mut steps = packet.steps.clone();
-    steps.push(StepRecord::Fold);
+    steps.push(StepRecord::Fold { crease });
     Ok(Packet { paper: packet.paper, facets, steps })
 }
 

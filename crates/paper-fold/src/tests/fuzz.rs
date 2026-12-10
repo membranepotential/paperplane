@@ -20,9 +20,9 @@ use super::{flat_foldability_violation, torn_crease};
 use crate::Facet;
 use crate::split::{Bounds, shared_edge};
 use crate::{
-    Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LandmarkKind, LineSpec, MirrorLine, Orientation, Packet,
-    Panel, Paper, PaperPoint, PlaneGeometry, Preset, Shape, ShapeError, SheetSize, Step, Up, flaps, fold, fold_pair,
-    fold_step, parse_program, shape, symmetry,
+    Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LandmarkKind, LineSpec, MirrorLine, NoPartner, Orientation,
+    Packet, PairError, Panel, Paper, PaperPoint, PlaneGeometry, Preset, Shape, ShapeError, SheetSize, Step, Up, flaps,
+    fold, fold_pair, fold_step, parse_program, shape, symmetry,
 };
 
 /// A fold line, drawn before the packet is known. The numbers pick among the
@@ -872,8 +872,9 @@ fn pairs_draw() -> impl Strategy<Value = PairsDraw> {
 }
 
 /// Folds each drawn step with its partner (D19). What [`fold_pair`] makes
-/// is symmetric: [`symmetry`] finds nothing that breaks it, and the packet
-/// is the one that the steps fold to.
+/// is symmetric: [`symmetry`] finds nothing that breaks it, the packet is
+/// the one that the steps fold to, and the next fold is never refused
+/// because the packet is not symmetric.
 fn check_pairs(draw: &PairsDraw, tally: &mut Tally) -> Result<(), String> {
     const SIDE: f64 = 0.15;
     let (paper, mirror) = if draw.diagonal {
@@ -892,6 +893,9 @@ fn check_pairs(draw: &PairsDraw, tally: &mut Tally) -> Result<(), String> {
         let step = step_draw.step(&packet);
         let pair = match fold_pair(&packet, &mirror, &step) {
             Ok(pair) => pair,
+            Err(PairError::NoPartner(NoPartner::PacketNotSymmetric { at })) => {
+                return Err(format!("the pairs leave a packet that is not symmetric at {at:?}\n{}", as_text(&steps)));
+            }
             Err(error) => {
                 *tally.entry(format!("pair refused: {}", variant(&error))).or_default() += 1;
                 continue;
