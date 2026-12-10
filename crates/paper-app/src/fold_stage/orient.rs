@@ -116,6 +116,22 @@ struct Stretch {
 /// How many places across and along a packet are asked for their layers.
 const SAMPLES: usize = 32;
 
+/// A folded packet with what the rule of the nose needs of it alone,
+/// worked out once per packet: a slider frame asks for the orientation
+/// anew, the packet stays the same.
+#[derive(Debug, Clone, Copy)]
+pub struct Folded<'a> {
+    pub packet: &'a Packet,
+    /// [`toward_the_thick_end`] of the packet.
+    pub thick: DVec2,
+}
+
+impl<'a> Folded<'a> {
+    pub fn of(packet: &'a Packet) -> Folded<'a> {
+        Folded { packet, thick: toward_the_thick_end(packet) }
+    }
+}
+
 /// From the middle of the outline of a flat packet to its centre of mass,
 /// on the packet: toward the end where the paper lies thick.
 pub fn toward_the_thick_end(packet: &Packet) -> DVec2 {
@@ -146,12 +162,13 @@ fn sign_of(amount: f64, otherwise: &[f64]) -> f64 {
         .map_or(1.0, f64::signum)
 }
 
-/// The nose and the upper side of the plane that `packet` makes with the
+/// The nose and the upper side of the plane that the packet makes with the
 /// folds of `hinges` opened: see the module documentation for the rule.
 ///
 /// `None` if the folds do not open this way, or the mirror line is no
 /// line: the plane then keeps the orientation it has.
-pub fn orientation_of(packet: &Packet, mirror: MirrorLine, hinges: &[HingeAngle]) -> Option<Orientation> {
+pub fn orientation_of(folded: Folded<'_>, mirror: MirrorLine, hinges: &[HingeAngle]) -> Option<Orientation> {
+    let packet = folded.packet;
     let mirror = mirror.on_paper(packet.paper())?;
     let opened =
         shape(packet, &Shape { hinges: hinges.to_vec(), bends: Vec::new(), orientation: PACKET_FRAME }).ok()?;
@@ -221,7 +238,7 @@ pub fn orientation_of(packet: &Packet, mirror: MirrorLine, hinges: &[HingeAngle]
 
     // 3. The nose: square to up, at the thick end.
     let ahead = up.cross(side);
-    let thick = toward_the_thick_end(packet).extend(0.0).dot(ahead);
+    let thick = folded.thick.extend(0.0).dot(ahead);
     let nose = ahead * sign_of(thick, &[line.map_or(0.0, |(along, _)| along.dot(ahead))]);
 
     // The origin: the rear end of the plane, in the plane of symmetry at
@@ -304,7 +321,7 @@ mod tests {
     /// The plane of `program` with the orientation the screen finds.
     fn found(program: &FoldProgram) -> PlaneGeometry {
         let packet = fold(program).expect("folds");
-        let orientation = orientation_of(&packet, program.mirror, &program.shape.hinges).expect("is found");
+        let orientation = orientation_of(Folded::of(&packet), program.mirror, &program.shape.hinges).expect("is found");
         build(&FoldProgram { shape: Shape { orientation, ..program.shape.clone() }, ..program.clone() })
             .expect("shapes")
     }

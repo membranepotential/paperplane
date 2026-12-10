@@ -4,10 +4,12 @@
 
 use egui::{Painter, Pos2, Rect, Ui};
 use paper_flight::{Balance, BalanceVerdict};
-use paper_fold::{Asymmetry, Crease, FoldFailure, MirrorLine, Paper, PlaneGeometry, SheetSize, ViewFrom};
+use paper_fold::{
+    Asymmetry, Crease, CreaseKind, Direction, FoldFailure, MirrorLine, Paper, PlaneGeometry, SheetSize, ViewFrom,
+};
 use paper_geom::{DVec2, DVec3, Line2};
 
-use super::steps::{Entry, What, entry_of};
+use super::steps::{Entry, Seen, What, entry_of};
 use super::{Command, FoldState, Way, bench, text};
 use crate::plane::{FlightReady, Plane};
 use crate::throw_stage::text as flight_text;
@@ -16,36 +18,56 @@ use crate::ui::registry::TestId;
 use crate::ui::theme;
 use crate::ui::widgets::{self, Canvas, Tone, Unit};
 
-/// The list of entries. With `shown`, the Fold step: choosing a row shows
+/// What the Fold step's step list shows besides the rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Walk {
+    /// The number of steps of the paper shown.
+    pub shown: usize,
+    /// The step of the fold to mark as having no mirror image: the one
+    /// that keeps "Mirror" from folding the line asked about.
+    pub lone: Option<usize>,
+}
+
+/// The list of entries. With `walk`, the Fold step: choosing a row shows
 /// the paper after it, row 0 being the unfolded sheet, and the entry shown
 /// last has its buttons under its row: delete it, or fold it the other
-/// way. Without, the Shape step: the list only lists.
-pub fn steps(ui: &mut Ui, state: &FoldState, plane: &Plane, shown: Option<usize>) -> Option<Command> {
+/// way. Without, the Shape step: the list only lists. The folds are named
+/// as the player sees them from the side the paper is turned to.
+pub fn steps(ui: &mut Ui, state: &FoldState, plane: &Plane, walk: Option<Walk>) -> Option<Command> {
     let entries = &state.insight.entries;
+    let folded = plane.folded_steps();
+    // The walk buttons show on a blank sheet too: the paper may be turned
+    // over, and "Turn over" turns it back.
+    let mut command = walk.and_then(|walk| walk_buttons(ui, state, walk.shown, folded));
+    let side = if walk.is_some() { state.side } else { ViewFrom::Above };
+    if side == ViewFrom::Below {
+        widgets::note(ui, text::LIST_TURNED_OVER);
+    }
     if entries.is_empty() {
         widgets::note(ui, text::BLANK_SHEET);
-        return None;
+        return command;
     }
-    let folded = plane.folded_steps();
-    let mut command = None;
-    if let Some(shown) = shown {
-        command = walk_buttons(ui, state, shown, folded);
-        if widgets::list_row(ui, TestId::indexed("fold-step", 0), 0, text::UNFOLDED, shown == 0).clicked() {
-            command = Some(Command::Show(0));
-        }
+    let shown = walk.map(|walk| walk.shown);
+    if let Some(shown) = shown
+        && widgets::list_row(ui, TestId::indexed("fold-step", 0), 0, text::UNFOLDED, shown == 0).clicked()
+    {
+        command = Some(Command::Show(0));
     }
     let failed = plane.fold_failure().and_then(|failure| match failure {
         FoldFailure::Step { step, error } => Some((*step, error)),
         FoldFailure::Paper(_) => None,
     });
+    let lone = walk.and_then(|walk| walk.lone);
     for (index, entry) in entries.iter().enumerate() {
-        let name = text::entry(entry.what);
+        let name = text::entry(entry.what, side);
         let fails = failed.filter(|(step, _)| entry.steps.contains(step));
         let waits = failed.is_some_and(|(step, _)| entry.steps.start > step);
-        let label = match (fails.is_some(), waits) {
-            (true, _) => format!("{name}: {}", text::CANNOT_FOLD),
-            (false, true) => format!("{name} {}", text::WAITS),
-            (false, false) => name.to_owned(),
+        let alone = lone.is_some_and(|step| entry.steps.contains(&step));
+        let label = match (fails.is_some(), waits, alone) {
+            (true, _, _) => format!("{name}: {}", text::CANNOT_FOLD),
+            (false, true, _) => format!("{name} {}", text::WAITS),
+            (false, false, true) => format!("{name} {}", text::NO_MIRROR_IMAGE),
+            (false, false, false) => name.to_owned(),
         };
         let selected = shown.is_some_and(|shown| entry.steps.start < shown && shown <= entry.steps.end);
         let id = TestId::indexed("fold-step", entry.steps.end);
@@ -57,7 +79,7 @@ pub fn steps(ui: &mut Ui, state: &FoldState, plane: &Plane, shown: Option<usize>
             command = Some(Command::Show(reachable));
         }
         if selected && fails.is_none() {
-            command = edit_buttons(ui, entry, state.sight.turns).or(command);
+            command = edit_buttons(ui, entry, state.sight.turns, side).or(command);
         }
         if let Some((_, error)) = fails {
             widgets::verdict(ui, text::stale_step(error), Tone::Problem);
@@ -72,13 +94,17 @@ pub fn steps(ui: &mut Ui, state: &FoldState, plane: &Plane, shown: Option<usize>
     command
 }
 
-/// Previous and Next, which step through the program.
+/// Previous and Next, which step through the program, and Turn over. The
+/// walk waits while a fold line waits on the paper (D27 "Walking").
 fn walk_buttons(ui: &mut Ui, state: &FoldState, shown: usize, folded: usize) -> Option<Command> {
+    let free = !state.action.holds_a_line();
     ui.horizontal_wrapped(|ui| {
-        let back = widgets::tool_button(ui, TestId::new("fold-previous"), text::PREVIOUS, false, shown > 0);
-        let back = back.on_hover_text(text::PREVIOUS_TIP).clicked();
-        let forward = widgets::tool_button(ui, TestId::new("fold-next"), text::NEXT, false, shown < folded);
-        let forward = forward.on_hover_text(text::NEXT_TIP).clicked();
+        let walk = |ui: &mut Ui, id: &'static str, label: &str, can: bool, tip: &str| {
+            let button = widgets::tool_button(ui, TestId::new(id), label, false, free && can);
+            button.on_hover_text(tip).on_disabled_hover_text(if free { tip } else { text::WALK_WAITS }).clicked()
+        };
+        let back = walk(ui, "fold-previous", text::PREVIOUS, shown > 0, text::PREVIOUS_TIP);
+        let forward = walk(ui, "fold-next", text::NEXT, shown < folded, text::NEXT_TIP);
         let turned = state.side == ViewFrom::Below;
         let over = widgets::tool_button(ui, TestId::new("fold-turn-over"), text::TURN_OVER, turned, true);
         let over = over.on_hover_text(text::TURN_OVER_TIP).clicked();
@@ -92,8 +118,8 @@ fn walk_buttons(ui: &mut Ui, state: &FoldState, shown: usize, folded: usize) -> 
     .inner
 }
 
-/// Delete and turn, for the entry shown last.
-fn edit_buttons(ui: &mut Ui, entry: &Entry, turns: bool) -> Option<Command> {
+/// Delete and turn, for the entry shown last, seen from `side`.
+fn edit_buttons(ui: &mut Ui, entry: &Entry, turns: bool, side: ViewFrom) -> Option<Command> {
     ui.horizontal_wrapped(|ui| {
         let mut command = None;
         if widgets::tool_button(ui, TestId::new("step-delete"), text::DELETE, false, true)
@@ -104,10 +130,11 @@ fn edit_buttons(ui: &mut Ui, entry: &Entry, turns: bool) -> Option<Command> {
         }
         // Offered only where the paper folds with the fold made the other
         // way: the engine was asked.
-        if let (true, What::Fold(direction) | What::Pair(direction)) = (turns, entry.what)
-            && widgets::tool_button(ui, TestId::new("step-turn"), text::turn(direction), false, true).clicked()
-        {
-            command = Some(Command::Turn(entry.steps.clone()));
+        if let (true, What::Fold(stored) | What::Pair(stored)) = (turns, entry.what) {
+            let becomes = Seen::from_stored(stored, side).turned();
+            if widgets::tool_button(ui, TestId::new("step-turn"), text::turn(becomes), false, true).clicked() {
+                command = Some(Command::Turn(entry.steps.clone()));
+            }
         }
         command
     })
@@ -177,14 +204,56 @@ pub fn paint_crease_pattern(
     }
 }
 
-/// The crease pattern of the paper in the view.
+/// The crease pattern of the paper in the view, drawn from the side the
+/// paper is turned to: from below, the sheet is mirrored as the view turns
+/// it over, and each crease reads the other way.
 pub fn crease_pattern(ui: &mut Ui, state: &FoldState, plane: &Plane) {
     let Canvas { rect, painter, .. } = widgets::graph_paper(ui, theme::DRAWING_HEIGHT);
     let program = plane.program();
-    let mirror = program.mirror.on_paper(&program.paper);
-    paint_crease_pattern(&painter, rect, &program.paper, &state.sight.creases, mirror.as_ref());
+    let side = state.side;
+    let paper = &program.paper;
+    let creases: Vec<(Crease, Emphasis)> =
+        state.sight.creases.iter().map(|&(crease, emphasis)| (seen_crease(crease, paper, side), emphasis)).collect();
+    let mirror = program.mirror.on_paper(paper).and_then(|line| match side {
+        ViewFrom::Above => Some(line),
+        ViewFrom::Below => {
+            let flip = |point| seen_point(point, paper, side);
+            Line2::through(flip(line.at(0.0)), flip(line.at(1.0)))
+        }
+    });
+    paint_crease_pattern(&painter, rect, paper, &creases, mirror.as_ref());
     ui.add_space(theme::SPACE_1);
     widgets::note(ui, text::PATTERN_LEGEND);
+    if side == ViewFrom::Below {
+        widgets::note(ui, text::PATTERN_TURNED_OVER);
+    }
+}
+
+/// A point of the sheet as the player sees it from `side`: turned over
+/// about the long axis, as the view turns the paper.
+fn seen_point(point: DVec2, paper: &Paper, side: ViewFrom) -> DVec2 {
+    match side {
+        ViewFrom::Above => point,
+        ViewFrom::Below => DVec2::new(paper.size.width - point.x, point.y),
+    }
+}
+
+/// A crease as the player sees it from `side`: in its place on the sheet
+/// seen from there, its kind by the rule of [`Seen`].
+fn seen_crease(crease: Crease, paper: &Paper, side: ViewFrom) -> Crease {
+    let kind = |stored: Direction| match Seen::from_stored(stored, side).direction() {
+        Direction::Valley => CreaseKind::Valley,
+        Direction::Mountain => CreaseKind::Mountain,
+    };
+    Crease {
+        from: seen_point(crease.from, paper, side),
+        to: seen_point(crease.to, paper, side),
+        kind: match crease.kind {
+            CreaseKind::Valley => kind(Direction::Valley),
+            CreaseKind::Mountain => kind(Direction::Mountain),
+            CreaseKind::Guide => CreaseKind::Guide,
+        },
+    }
 }
 
 /// What the readouts of the sheet measure.
