@@ -23,9 +23,10 @@
 //! | `camera` | `{ eye: [x, y, z], target: [x, y, z] }` of the last step frame, in metres |
 //! | `controls` | test name to `{ x, y, width, height, enabled }` in CSS pixels |
 //!
-//! `index.html` adds `rect(name)`, which returns one entry of `controls`,
-//! and `loseDevice()`, which destroys the GPU device before the next frame,
-//! as a driver reset does. The program then connects anew.
+//! `index.html` adds `rect(name)`, which returns one entry of `controls`.
+//! The program adds `loseDevice()`, which destroys the GPU device at once,
+//! outside a frame, as a driver reset does ([`offer_lose_device`]). The
+//! program then connects anew by itself.
 
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -49,8 +50,6 @@ const STATUS_ID: &str = "status";
 const SAFE_AREA_ID: &str = "safe-area";
 
 thread_local! {
-    /// The WebGL context of the canvas is lost and not back yet.
-    static CONTEXT_LOST: Cell<bool> = const { Cell::new(false) };
     /// How often the event loop woke.
     static WAKES: Cell<u64> = const { Cell::new(0) };
 }
@@ -142,44 +141,31 @@ pub fn count_wake() {
     }
 }
 
-/// True once, after the test interface's `loseDevice()` was called.
-pub fn take_lose_device() -> bool {
-    let Some(target) = window().and_then(|window| Reflect::get(&window, &"paperplane".into()).ok()) else {
-        return false;
-    };
-    let asked = Reflect::get(&target, &"loseDeviceAsked".into()).is_ok_and(|asked| asked.is_truthy());
-    if asked {
-        set(&target, "loseDeviceAsked", false.into());
-    }
-    asked
-}
-
-/// True while the canvas's WebGL context is lost: nothing can be drawn.
-pub fn context_lost() -> bool {
-    CONTEXT_LOST.get()
+/// Puts `loseDevice()` into the test interface: it calls `lose`.
+pub fn offer_lose_device(lose: impl Fn() + 'static) {
+    let Some(target) = window().and_then(|window| Reflect::get(&window, &"paperplane".into()).ok()) else { return };
+    let lose = Closure::<dyn Fn()>::new(lose);
+    set(&target, "loseDevice", lose.as_ref().clone());
+    // The page keeps it for as long as it lives.
+    lose.forget();
 }
 
 /// Watches the WebGL context of `window`'s canvas. A browser loses it with
 /// a driver reset, or when too many pages use the GPU, and offers it back
-/// only to a page that asked to keep it. While it is lost nothing is drawn
-/// and the page says that the program reconnects; `lost` asks for the
-/// frame in which the window lets go of the GPU. When the context is back,
-/// `restored` connects anew. WebGPU says the same through its device
-/// (`device.lost`), which the renderer reports as a lost device.
+/// only to a page that asked to keep it. `lost` tells the window, which
+/// lets go of the GPU, draws nothing, and says that it reconnects; when the
+/// context is back, `restored` tells it to connect anew. WebGPU says the
+/// same through its device (`device.lost`), which the renderer reports as
+/// a lost device.
 pub fn watch_webgl_context(window: &winit::window::Window, lost: impl Fn() + 'static, restored: impl Fn() + 'static) {
     use winit::platform::web::WindowExtWebSys;
     let Some(canvas) = window.canvas() else { return };
     let lost = Closure::<dyn Fn(web_sys::Event)>::new(move |event: web_sys::Event| {
         // Without this the browser does not offer the context back.
         event.prevent_default();
-        CONTEXT_LOST.set(true);
-        set_status(Some(crate::ui::text::RECONNECTING));
         lost();
     });
-    let back = Closure::<dyn Fn()>::new(move || {
-        CONTEXT_LOST.set(false);
-        restored();
-    });
+    let back = Closure::<dyn Fn()>::new(restored);
     let _ = canvas.add_event_listener_with_callback("webglcontextlost", lost.as_ref().unchecked_ref());
     let _ = canvas.add_event_listener_with_callback("webglcontextrestored", back.as_ref().unchecked_ref());
     // The canvas lives as long as the page.

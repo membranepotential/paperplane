@@ -11,6 +11,7 @@ Decisions on this page:
 - [D33: Soft shadows from levels of the shadow map, without noise](#d33-soft-shadows-from-levels-of-the-shadow-map-without-noise)
 - [D34: GPU errors are values](#d34-gpu-errors-are-values)
 - [D35: Low quality is the same look](#d35-low-quality-is-the-same-look)
+- [D53: The window holds the GPU in one state](#d53-the-window-holds-the-gpu-in-one-state)
 
 Related: the choice of wgpu is [architecture, D2](../architecture/README.md#d2-own-renderer-on-wgpu). The mesh is built from the `PlaneGeometry` of [folding, D9](../folding/README.md#d9-shaping-opens-folds-to-hinge-angles). The crate is `paper-render`.
 Research: [technology](../research/05-technology.md).
@@ -115,6 +116,12 @@ Why: a lost device or a full GPU memory happens on phones and in browsers in nor
 `Quality::Low` draws fewer pixels (three quarters of each side), no multisampling, and a smaller square of comparisons per shadow. Nothing else differs; it keeps the haze, which costs one exponential per pixel.
 
 Why: the old low quality replaced the soft shadows by a stipple of 4 comparisons and dropped the haze, so the game looked different on a phone. A test now compares the two pictures part by part.
+
+## D53: The window holds the GPU in one state
+
+The window keeps one value for where it stands with the GPU, `faults::Link`: connecting, connected, waiting for the browser to give a lost WebGL context back, or given up. Only the connected state holds the device, the surface, the renderer and the gallery's textures, so code that draws on a lost or not yet restored GPU cannot be written. A WebGL context lost drops them at once. A lost device wakes the window through a callback the renderer takes (`Gpu::on_lost`), so the window reconnects without input; the renderer does not know the window. A surface taken away twice before a frame is drawn counts as lost and reconnects. Twice in a row the window connects anew; the third loss without a frame in between gives up and tells the player.
+
+Why: the state was spread over three places (the shell's running GPU, a reconnect count, a page flag for the WebGL context), and the review R5 found a draw with dead WebGL objects, a lost surface that never reconnected, and a device lost while idle that waited for input. A test visits every state the rules can reach and checks that each sequence ends drawing, reconnecting within a bound, or given up.
 
 ## Tests of the look
 

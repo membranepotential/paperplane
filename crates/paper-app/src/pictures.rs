@@ -144,7 +144,11 @@ pub enum PictureState {
 struct Shown {
     slot: Slot,
     texture: TextureId,
+    /// The size of the texture.
     pixels: [u32; 2],
+    /// The size the picture was asked for at; larger than `pixels` once
+    /// the GPU ran out of memory for it.
+    wanted: [u32; 2],
     scene: PictureScene,
 }
 
@@ -243,15 +247,18 @@ impl Pictures {
         let troubles = &self.troubles;
         let mut outdated = wanted.into_iter().filter_map(|wanted| {
             let shown = self.shown.iter().find(|shown| shown.slot == wanted.slot);
-            let current = shown.is_some_and(|shown| shown.pixels == wanted.pixels && shown.scene.same(&wanted.scene));
+            let current = shown.is_some_and(|shown| shown.wanted == wanted.pixels && shown.scene.same(&wanted.scene));
             let halved = match troubles.iter().find(|trouble| trouble.about(&wanted)).map(|trouble| trouble.state) {
                 None => 0,
                 Some(Troubled::Halved(times)) => times,
                 Some(Troubled::Failed) => return None,
             };
             (!current).then(|| {
-                let into = shown.filter(|shown| shown.pixels == wanted.pixels).map(|shown| shown.texture);
                 let pixels = wanted.pixels.map(|side| (side >> halved).max(1));
+                // Only a texture of the size rendered now: a smaller try
+                // gets a smaller texture, and frees the larger one once it
+                // shows.
+                let into = shown.filter(|shown| shown.pixels == pixels).map(|shown| shown.texture);
                 PictureJob { slot: wanted.slot, scene: wanted.scene, pixels, wanted: wanted.pixels, into }
             })
         });
@@ -268,9 +275,9 @@ impl Pictures {
             Err(RenderError::DeviceLost { .. }) => return self.forget(),
             Err(error @ (RenderError::OutOfMemory(_) | RenderError::Rejected(_))) => return self.trouble(job, &error),
         };
-        let PictureJob { slot, scene, wanted, .. } = job;
+        let PictureJob { slot, scene, pixels, wanted, .. } = job;
         self.troubles.retain(|trouble| trouble.slot != slot);
-        let shown = Shown { slot, texture, pixels: wanted, scene };
+        let shown = Shown { slot, texture, pixels, wanted, scene };
         match self.shown.iter_mut().find(|shown| shown.slot == slot) {
             Some(old) => {
                 if old.texture != texture {
@@ -294,6 +301,13 @@ impl Pictures {
             RenderError::OutOfMemory(_) if halved < MOST_HALVINGS => Troubled::Halved(halved + 1),
             RenderError::OutOfMemory(_) | RenderError::Rejected(_) | RenderError::DeviceLost { .. } => Troubled::Failed,
         };
+        // A failed slot shows plain paper, not its older picture of
+        // another scene. That texture goes after the next frame.
+        if state == Troubled::Failed
+            && let Some(at) = self.shown.iter().position(|shown| shown.slot == slot)
+        {
+            self.replaced.push(self.shown.remove(at).texture);
+        }
         self.troubles.push(Trouble { slot, pixels: wanted, scene, state });
     }
 
@@ -547,6 +561,39 @@ mod tests {
         pictures.ready(job, Err(lost));
         pictures.begin(1.0);
         assert_eq!(pictures.get(Slot::Small(0), SIZE, scene(&plane, DVec3::X)), PictureState::Pending, "forgotten");
+    }
+
+    /// Review R5: a picture tried again at half its size went into the
+    /// slot's full-size texture, so halving freed nothing; and a slot that
+    /// then failed showed the old picture, of another plane, instead of
+    /// plain paper.
+    #[test]
+    fn a_smaller_try_gets_a_smaller_texture_and_a_failed_slot_shows_paper() {
+        let (plane, other) = (Plane::new(Origin::BlankSheet), Plane::new(Origin::BlankSheet));
+        let mut pictures = Pictures::default();
+        let mut shell = Shell { next: 0 };
+        pictures.begin(1.0);
+        pictures.get(Slot::Large, SIZE, scene(&plane, DVec3::X));
+        let (Some(first), _) = shell.answer(&mut pictures) else { panic!("rendered") };
+        let old = TextureId::User(shell.next);
+        assert_eq!(first.pixels, [100, 60]);
+
+        let frame = |pictures: &mut Pictures| {
+            pictures.begin(1.0);
+            pictures.get(Slot::Large, SIZE, scene(&other, DVec3::X));
+            pictures.take_work().job.expect("the other plane's picture")
+        };
+        let full = frame(&mut pictures);
+        assert_eq!(full.into, Some(old), "the same size: the same texture");
+        pictures.ready(full, Err(RenderError::OutOfMemory("a test".to_owned())));
+        let half = frame(&mut pictures);
+        assert_eq!((half.pixels, half.into), ([50, 30], None), "a texture of the smaller size");
+        pictures.ready(half, Err(RenderError::Rejected("a test".to_owned())));
+
+        pictures.begin(1.0);
+        assert_eq!(pictures.get(Slot::Large, SIZE, scene(&other, DVec3::X)), PictureState::Pending, "plain paper");
+        let (_, free) = shell.answer(&mut pictures);
+        assert_eq!(free, vec![old], "the old picture is freed");
     }
 
     #[test]
