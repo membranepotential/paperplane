@@ -33,7 +33,7 @@ The core holds the whole program and knows no window and no clock. Each frame it
 | `plane` | `Plane`: the fold program, the only stored state of a plane (D6), and everything derived from it: the packet after each step, flat panels, the shaped plane. `Origin` (a gallery entry) and `Source` (where the plane came from, and whether the player has changed it since). |
 | `pictures` | `Pictures`: the pictures of planes the gallery asks for, one texture per `Slot`; `PictureTextures`, the shell's side, which renders them into `SceneTexture`s of the renderer. |
 | `gallery` | The plane gallery: the grid of cards, and the page of one plane with its turnable picture, fixed views, fold steps, facts and sources. |
-| `fold_stage` | The fold screen. Fold step: choose a fold line by dragging between landmarks of the paper, see the paper that will move, fold a valley, a mountain or a crease, both sides at once with "Mirror"; steps list with undo, redo, delete and the walk through the steps; crease pattern, sheet data, balance. Shape step: hinge sliders (both sides alike), bent corners. |
+| `fold_stage` | The fold screen. Fold step: choose a fold line by dragging between landmarks of the paper, see the paper that will move, fold a valley, a mountain or a crease, both sides at once with "Mirror"; choose what the line does from the moves the engine accepts for it (plain fold, tuck, inside or outside reverse fold), with what goes under paper outlined dashed; steps list with undo, redo, delete and the walk through the steps; crease pattern, sheet data, balance. Shape step: hinge sliders (both sides alike), bent corners. |
 | `throw_stage` | The throw screen: throw sliders, flight readouts and record. Placeholder until the flight screen arrives. |
 | `view` | The shell's orbit camera: `Orbit` (what a screen asks it to frame) and the player's turn, zoom and pan on top of it. |
 | `ui::theme` | Every colour, size and spacing of D18, the B612 fonts, and `apply`, which sets them on egui once. |
@@ -471,7 +471,8 @@ Every control registers a stable name and its rectangle each frame. The headless
 | `undo`, `redo` | The fold screen's buttons in the top bar. |
 | `fold-previous`, `fold-next`, `fold-step-<n>` | The walk through the steps; `fold-step-0` is the unfolded sheet. |
 | `fold-turn-over` | "Turn over" in the Fold step's tool row: the paper is seen from its other side, to fold there. |
-| `fold-flaps`, `flap-choice-<n>` | Where several flaps lie on each other: the button that opens the choice of which flaps the fold moves, and the choices, counted from 0. In the Shape step the buttons are `fold-flaps-<n>`, one per fold. |
+| `fold-move`, `move-choice-<n>` | While a fold line waits: the button that opens the list "What the line does" (named after the move on a wide screen, "More" on a phone), and its entries, counted from 0: plain fold, tuck, inside reverse fold, outside reverse fold. A move the engine refuses for the line is registered disabled. |
+| `fold-flaps`, `flap-choice-<n>` | Where several flaps lie on each other: the button that opens the choice of which flaps the fold moves, and the choices, counted from 0. On a phone `fold-flaps` is the last entry of the list behind `fold-move`. In the Shape step the buttons are `fold-flaps-<n>`, one per fold. |
 | `fold-measure`, `measure-<n>`, `measure-<n>-number` | The card with the distances of a fold line along an edge: the card, the slider of its first (`0`) and second (`1`) point, and the field for the exact number. A view less than twice as high as the card shows the fields alone. |
 | `fold-refusal` | The card on the view that says why a fold line is refused. |
 | `tool-<name>`, `direction-valley`, `direction-mountain` | The fold tools. |

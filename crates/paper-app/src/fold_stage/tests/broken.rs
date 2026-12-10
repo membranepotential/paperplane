@@ -11,7 +11,7 @@ use super::folding::{H, HALF};
 use super::{Device, Player};
 use crate::fold_stage::bench;
 use crate::fold_stage::gesture::Gesture;
-use crate::fold_stage::propose::{Draft, FlapPick};
+use crate::fold_stage::propose::{Draft, Move, Pick};
 use crate::fold_stage::{Action, FoldTool, Kind, Menu, ShapeControl, ShapeRefusal, Waiting, text};
 use crate::plane::Origin;
 
@@ -35,7 +35,7 @@ fn break_the_dart(player: &mut Player) {
 
 impl Player {
     /// The texts of the hint line.
-    fn hint_line(&self) -> Vec<String> {
+    pub(super) fn hint_line(&self) -> Vec<String> {
         let line = self.app.core().layout().expect("a frame ran").hint;
         let texts = self.app.texts().iter().filter(|shown| line.contains(shown.pos));
         texts.map(|shown| shown.text.clone()).collect()
@@ -93,18 +93,19 @@ fn a_plane_that_does_not_fold_says_so_in_every_state_of_the_hint_line() {
         // A line that waits, behind an open list, and behind the question
         // about later steps.
         player.kind(Kind::Crease);
-        let flaps = FlapPick::Suggested;
+        let pick = Pick::default();
         let draft = player.crease_across();
-        player.take(Action::Line(Gesture::Proposed { draft, flaps }));
+        player.take(Action::Line(Gesture::Proposed { draft, pick }));
         assert!(player.app.control("fold-commit").is_some(), "the crease folds: {:?}", player.hint_line());
         player.says_it_does_not_fold("a line that waits");
         if player.device == Device::Mouse {
-            let after = player.hint_line().iter().any(|text| text.ends_with(text::waiting(Kind::Crease, 1)));
+            let after =
+                player.hint_line().iter().any(|text| text.ends_with(text::waiting(Kind::Crease, Move::Fold, 1)));
             assert!(after, "a wide hint line has room for the line as well: {:?}", player.hint_line());
         }
-        player.take(Action::Choosing(Menu::Flaps(Waiting { draft, flaps })));
+        player.take(Action::Choosing(Menu::Flaps(Waiting { draft, pick })));
         player.says_it_does_not_fold("the list of flaps");
-        player.take(Action::Line(Gesture::Proposed { draft, flaps }));
+        player.take(Action::Line(Gesture::Proposed { draft, pick }));
         player.push("fold-commit");
         assert!(matches!(player.action(), Action::Confirming { .. }), "{:?}", player.action());
         player.says_it_does_not_fold("the question about later steps");
@@ -112,7 +113,7 @@ fn a_plane_that_does_not_fold_says_so_in_every_state_of_the_hint_line() {
 
         // A refused line.
         let off = Draft::Free { from: DVec2::new(5.0, 5.0), to: DVec2::new(5.1, 5.0) };
-        player.take(Action::Line(Gesture::Proposed { draft: off, flaps }));
+        player.take(Action::Line(Gesture::Proposed { draft: off, pick }));
         assert!(player.app.control("fold-commit").is_none(), "a line off the paper is refused");
         player.says_it_does_not_fold("a refused line");
         player.take(Action::default());

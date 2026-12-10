@@ -62,7 +62,7 @@ pub fn weighted_plate(folds: u32) -> PlaneGeometry {
 ///    them level.
 ///
 /// The wing folds run through the nose, 11.25° from the centre fold, so the
-/// keel is a triangle that is 58 mm deep at the tail. The origin is the
+/// keel is a triangle that is 57.9 mm deep at the tail. The origin is the
 /// middle of the wing folds and `x` runs along them, as in the preset
 /// `classic_dart.ron`.
 ///
@@ -209,7 +209,7 @@ mod tests {
         // The widest point of a wing is the end of the fold of step 3.
         let span = plane.panels().iter().flat_map(|p| p.outline()).map(|c| c.z).fold(0.0, f64::max);
         assert!((span - 0.0535).abs() < 1e-4, "half span is {span}");
-        // The keel is a triangle: nothing at the nose, 58 mm deep at the tail.
+        // The keel is a triangle: nothing at the nose, 57.9 mm deep at the tail.
         let depth = plane.panels().iter().flat_map(|p| p.outline()).map(|c| -c.y).fold(0.0, f64::max);
         assert!((depth - 0.0579).abs() < 1e-4, "the keel is {depth} deep");
     }

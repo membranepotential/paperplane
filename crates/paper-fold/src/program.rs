@@ -140,7 +140,9 @@ impl Step {
 /// Opens the fold made by one step to an angle.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct HingeAngle {
-    /// Position of the step in [`FoldProgram::steps`]. It must be a [`Step::Fold`].
+    /// Position of the step in [`FoldProgram::steps`]. It must be a step
+    /// that moves paper ([`Step::is_fold`]); a reverse fold is accepted and
+    /// refused as locked when opened (D45).
     pub step: usize,
     /// 180° is pressed flat, as folded. 0° is fully opened again.
     pub angle: Angle,

@@ -9,6 +9,7 @@
 use paper_fold::Preset;
 
 use super::folding::{H, HALF, aim_the_corner_fold, crease_the_centre};
+use super::moves::{INSIDE, the_line_of_step};
 use super::{Device, Player};
 use crate::fold_stage::{FoldTool, Kind};
 use crate::golden;
@@ -113,5 +114,28 @@ fn a_bend_line_waits_on_the_flat_plane() {
         player.click_at(player.at(0.04, 0.0));
         player.click_at(player.at(0.0, 0.015));
         check(&mut player, "bend", device);
+    }
+}
+
+/// The line of a reverse fold on the waterbomb base of the Zip Dart, with
+/// the list of what it can do open: each move with a few words, the outside
+/// reverse fold greyed out with its reason.
+#[test]
+fn the_list_of_moves_says_what_each_move_does() {
+    for (player, device) in players(Origin::BlankSheet) {
+        let mut player = the_line_of_step(player, 3);
+        player.push("fold-move");
+        check(&mut player, "moves", device);
+    }
+}
+
+/// The two inside reverse folds of the waterbomb base wait for their
+/// press: the tips that go between the layers are outlined dashed.
+#[test]
+fn a_reverse_fold_waits_with_its_hidden_tips_dashed() {
+    for (player, device) in players(Origin::BlankSheet) {
+        let mut player = the_line_of_step(player, 3);
+        player.choose_move(INSIDE).expect("the list offers an inside reverse fold");
+        check(&mut player, "reverse", device);
     }
 }

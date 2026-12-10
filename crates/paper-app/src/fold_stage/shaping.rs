@@ -29,7 +29,7 @@ use super::panels::Measured;
 use super::pick::{Picks, Ticks};
 use super::propose::{Draft, FlapPick, FlapRun, Flaps, Kind, Moved, halves_lie_on_each_other, left_of};
 use super::sight::AskedBend;
-use super::steps::{Drag, Opening, other_way};
+use super::steps::{Drag, Held, Opening, other_way};
 use super::{Action, Command, FoldState, FoldTab, FoldTool, ROOM, Record, ShapeControl, ShapeRefusal, panels, text};
 use crate::plane::{FlightReady, Plane};
 use crate::screen::{
@@ -554,10 +554,14 @@ fn controls(ui: &mut Ui, state: &FoldState, plane: &Plane) -> Option<Command> {
         widgets::note(ui, text::NOTHING_OPENS);
     }
     // The folds without a slider, and why they have none.
-    let shut: Vec<usize> =
-        state.insight.shut.iter().filter_map(|shut| shut.steps.first()).map(|&step| row_of(state)(step)).collect();
-    if !shut.is_empty() {
-        widgets::note(ui, &text::stay_shut(&shut));
+    let shut: Vec<(usize, Held)> = state
+        .insight
+        .shut
+        .iter()
+        .filter_map(|shut| Some((row_of(state)(*shut.steps.first()?), shut.held(&program.steps))))
+        .collect();
+    for line in text::stay_shut(&shut, row_of(state)) {
+        widgets::note(ui, &line);
     }
     for Opening { steps, role } in &state.insight.openings {
         let first = steps[0];

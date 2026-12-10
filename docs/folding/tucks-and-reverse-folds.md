@@ -166,7 +166,7 @@ Reverse(line: Through(((0.0, 0.087)), ((0.105, 0.192))), way: Inside, flaps: All
 
 The paper on the left of the line moves, as for every fold. `flaps` chooses the flap as for a fold; usually the tip is the only flap on that side.
 
-**Example: the waterbomb base.** The Zip Dart and the Stealth Glider of Fold'N Fly start with "accordion fold the sides inside using the creases made in the previous steps" ([Zip Dart, step 3](https://www.foldnfly.com/23.html), [Stealth Glider, step 3](https://www.foldnfly.com/43.html)): the top square of the sheet collapses into a triangle. In steps of the engine: crease both diagonals of the top square, fold the top down behind along the line through their crossing, then two inside reverse folds along the two diagonals, which are partners (D19). The vertex in the middle gets six creases, four of one kind and two of the other. A test folds it.
+**Example: the waterbomb base.** The Zip Dart and the Stealth Glider of Fold'N Fly start with "accordion fold the sides inside using the creases made in the previous steps" ([Zip Dart, step 3](https://www.foldnfly.com/23.html), [Stealth Glider, step 3](https://www.foldnfly.com/43.html)): the top square of the sheet collapses into a triangle. In steps of the engine: crease both diagonals of the top square, fold the top down along the line through their crossing, then two inside reverse folds along the two diagonals, which are partners (D19). The fold of the top may go either way: the test in `crates/paper-fold/src/tests/moves.rs` folds it behind (mountain), the Zip Dart of the corpus in front (valley); the two bases are mirror images through the sheet. The vertex in the middle gets six creases, four of one kind and two of the other. A test folds it.
 
 ## D45: Tucks and reverse folds pair and open like folds where paper allows
 
@@ -208,10 +208,8 @@ Why a reverse fold cannot open: at `V` four creases meet, and the rigid folding 
 - No other preset uses a tuck or a reverse fold in its source; the research note lists ten planes that need plain folds only.
 - The planes that the research note left out for want of these moves start with the waterbomb base: the Zip Dart and the Stealth Glider. Sky King needs a squash fold as well. The corpus gains the Zip Dart (`crates/paper-fold/tests/corpus/zip_dart.ron`), folded as the source does: the waterbomb base as a fold and two inside reverse folds that are partners, the side edges tucked under the diamond. The mini-wings of its last step are left out.
 
-## Decisions for the hub
+## The screen
 
-| # | Decision | Page |
-|---|---|---|
-| [D43](folding/tucks-and-reverse-folds.md#d43-a-tuck-lands-against-the-paper-it-hangs-on) | A tuck lands against the paper it hangs on | [folding/](folding/README.md) |
-| [D44](folding/tucks-and-reverse-folds.md#d44-a-reverse-fold-turns-the-two-halves-of-a-flap-opposite-ways) | A reverse fold turns the two halves of a flap opposite ways | [folding/](folding/README.md) |
-| [D45](folding/tucks-and-reverse-folds.md#d45-tucks-and-reverse-folds-pair-and-open-like-folds-where-paper-allows) | Tucks and reverse folds pair and open like folds where paper allows | [folding/](folding/README.md) |
+The fold screen offers these moves as the choice "What the line does" of a fold line, and previews a flap that goes under paper as a dashed outline: [interface, D56 and D57](../interface/README.md#d56-a-fold-line-makes-a-fold-a-tuck-or-a-reverse-fold-from-a-list-the-engine-fills).
+
+D43 to D45 are listed in the [docs hub](../README.md).

@@ -111,11 +111,20 @@ pub enum FoldError {
     /// run across its crease, or two folds would pass through each other.
     /// `at` is a stretch of that crease. If the two halves of a reverse fold
     /// would have to lie on both sides of facet `by`, `at` is a point of it.
+    ///
+    /// `by` and `at.facet` are positions in the packet before the step: the
+    /// facet the paper comes from. The fold line may cut that facet into a
+    /// part that moves and a part that stays, so `by` alone does not tell
+    /// the moved tip from the paper beside it. `at.on_sheet` does: it is a
+    /// place of the paper itself, and [`Location::on_packet`] on the packet
+    /// before the step shows it where that paper lies while the step is
+    /// refused. A screen points at `at`.
     #[error("facet {by} would pass through a fold")]
     PassesThrough { by: usize, at: Location },
     /// The paper of a reverse fold is no flap folded onto itself along one
     /// spine that meets the line, whose two halves each hang on paper that
-    /// stays (D44). `at` is a point of the flap, or the second spine.
+    /// stays (D44). `at` is a point of the flap, or the second spine, named
+    /// as for [`FoldError::PassesThrough`].
     #[error("the flap has no spine at the line to reverse")]
     NoSpine { at: Location },
 }
@@ -171,8 +180,8 @@ impl Packet {
     /// The most facets a packet can have. A fold or bend that would make
     /// more is refused as [`FoldError::TooManyFacets`].
     ///
-    /// The limit keeps every query fast enough for a fold screen that folds
-    /// again on every move of the pointer. One fold step takes about 3 µs
+    /// The limit keeps every query fast enough for a fold screen that asks
+    /// for a preview whenever the dragged line changes. One fold step takes about 3 µs
     /// per facet, so 6 ms at the limit; the flat shape, whose cost grows
     /// faster, takes about 35 ms there. It is far above what paper holds:
     /// the preset planes have 8 to 64 facets, and random folds of a sheet of

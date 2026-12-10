@@ -92,7 +92,8 @@ fn the_crease_pattern_of_a_fine_grid_is_found_fast() {
     assert!(taken < Duration::from_secs(20), "the crease pattern took {taken:?}");
 }
 
-/// Prints the numbers quoted in `docs/folding/README.md`. Run it in a
+/// Prints the numbers of the table of whole programs, folded and shaped,
+/// in `docs/folding/model.md`. Run it in a
 /// release build for times that mean something:
 /// `cargo test -p paper-fold --release --test timing -- --ignored --nocapture`.
 #[test]
