@@ -377,6 +377,14 @@ impl Default for FoldState {
 }
 
 impl FoldState {
+    /// The number the step list shows for the row that holds the step at
+    /// position `step` of the program, counted from 1. The two folds of a
+    /// mirrored pair share a row, so a row number is not a step position
+    /// plus one. It belongs to the plane the screen showed last.
+    pub fn row_of_step(&self, step: usize) -> usize {
+        steps::entry_of(&self.insight.entries, step).unwrap_or(step) + 1
+    }
+
     /// The gallery opened another plane: the walk through the steps starts
     /// over, and there is nothing to undo. The chosen tool, kind and tab
     /// stay.
@@ -585,6 +593,7 @@ pub fn show(
     }
     if !ui.input(|input| input.pointer.any_down()) {
         state.history.settle();
+        state.insight.refresh_balance(plane);
     }
     let history = history_buttons(ui, frame, state);
     let mut output = match view {
@@ -624,7 +633,10 @@ fn history_buttons(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &FoldSt
             None
         }
     });
-    let keys = (!asked).then(|| ()).and_then(|()| ui.input_mut(|input| {
+    if asked {
+        return None;
+    }
+    let keys = ui.input_mut(|input| {
         let mut pressed = |modifiers: Modifiers, key: Key| folding::pressed_anew(input, modifiers, key);
         let redo = pressed(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z) | pressed(Modifiers::COMMAND, Key::Y);
         let undo = pressed(Modifiers::COMMAND, Key::Z);
@@ -635,6 +647,6 @@ fn history_buttons(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &FoldSt
         } else {
             None
         }
-    }));
+    });
     pressed.or(keys)
 }

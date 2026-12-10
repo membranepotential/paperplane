@@ -15,18 +15,20 @@ use std::sync::Arc;
 use egui::{Key, Modifiers, Pos2, Ui};
 use paper_fold::{
     Bend, Direction, FoldError, FoldProgram, HingeAngle, Location, MirrorLine, NoPartner, Packet, Shape, ShapeError,
-    flaps, partner_bend, resolve_line, shape,
+    ViewFrom, flaps, partner_bend, resolve_line, shape,
 };
 use paper_geom::{Angle, DVec2, DVec3, Line2};
 use paper_render::Pose;
 
 use super::bench::{self, Bench};
-use super::orient::{on_plane, orientation_of};
 use super::folding::{self, Table, exaggeration, read_pointer};
 use super::gesture::{Gesture, Reach};
+use super::orient::{on_plane, orientation_of};
+use super::panels::Measured;
 use super::pick::{Picks, Ticks};
-use super::propose::{Draft, FlapPick, Flaps, Kind, Moved, flap_choice, halves_lie_on_each_other, left_of};
-use super::steps::{Drag, Opening, entry_of};
+use super::propose::{Draft, FlapPick, FlapRun, Flaps, Kind, Moved, halves_lie_on_each_other, left_of};
+use super::sight::AskedBend;
+use super::steps::{Drag, Opening};
 use super::{Action, Command, FoldState, FoldTab, FoldTool, ROOM, ShapeControl, ShapeRefusal, panels, text};
 use crate::plane::{FlightReady, Plane};
 use crate::screen::{
@@ -138,6 +140,8 @@ pub struct BendOffer {
     /// The paper beyond the line, which bends.
     pub corner: Vec<Moved>,
     pub flaps: Flaps,
+    /// The choices of flaps the engine accepts: so many from the top.
+    pub legal: Vec<FlapRun>,
 }
 
 /// Why a bend cannot be made.
@@ -156,6 +160,9 @@ pub struct BendRefusal {
     pub line: Option<Line2>,
 }
 
+/// What a bend line the player has chosen comes to.
+pub type BendProposal = Result<BendOffer, Box<BendRefusal>>;
+
 /// The bends that the line `draft` would add to `shape`, or why not. The
 /// flaps are chosen as for a fold: see `propose`.
 pub fn propose_bend(
@@ -165,15 +172,15 @@ pub fn propose_bend(
     draft: Draft,
     mirror: Option<MirrorLine>,
     pick: FlapPick,
-) -> Result<BendOffer, Box<BendRefusal>> {
+) -> BendProposal {
     let spec = draft.spec();
     let line = resolve_line(packet, &spec)
         .map(|line| line.line)
         .map_err(|error| Box::new(BendRefusal { why: BendWhy::Line(error), line: None }))?;
     let refused = |why: BendWhy| Box::new(BendRefusal { why, line: Some(line) });
     let total = flaps(packet, &spec).map_err(|error| refused(BendWhy::Line(error)))?.len().max(1);
-    let attempt = |count: usize| -> Result<Vec<Bend>, BendWhy> {
-        let flaps = flap_choice(Direction::Valley, count, total);
+    let attempt = |run: FlapRun| -> Result<Vec<Bend>, BendWhy> {
+        let flaps = run.choice(total);
         let bend = Bend { line: spec, direction: Direction::Valley, angle: NEW_BEND, flaps };
         let mut bends = vec![bend.clone()];
         if let Some(mirror) = mirror {
@@ -192,21 +199,21 @@ pub fn propose_bend(
             Err(error) => Err(BendWhy::Shape(error)),
         }
     };
-    let mut tried: Vec<(usize, Result<Vec<Bend>, BendWhy>)> =
-        (1..=total).map(|count| (count, attempt(count))).collect();
-    let legal: Vec<usize> = tried.iter().filter(|(_, bends)| bends.is_ok()).map(|(count, _)| *count).collect();
+    // A bend takes flaps from the top, as a valley fold does.
+    let mut tried: Vec<(FlapRun, Result<Vec<Bend>, BendWhy>)> =
+        (1..=total).map(FlapRun::top).map(|run| (run, attempt(run))).collect();
+    let legal: Vec<FlapRun> = tried.iter().filter(|(_, bends)| bends.is_ok()).map(|(run, _)| *run).collect();
     let in_half = mirror.is_some_and(|mirror| halves_lie_on_each_other(packet, &mirror));
-    let paired = || {
-        tried.iter().filter(|(_, bends)| bends.as_ref().is_ok_and(|bends| bends.len() == 2)).map(|(count, _)| *count)
-    };
+    let paired =
+        || tried.iter().filter(|(_, bends)| bends.as_ref().is_ok_and(|bends| bends.len() == 2)).map(|(run, _)| *run);
     let suggested = paired().max().filter(|_| in_half).or(legal.iter().copied().max());
     let chosen = match pick {
-        FlapPick::Count(count) if legal.contains(&count) => count,
-        _ => suggested.unwrap_or(total),
+        FlapPick::Run(run) if legal.contains(&run) => run,
+        _ => suggested.unwrap_or(FlapRun::top(total)),
     };
-    let (_, bends) = tried.swap_remove(chosen - 1);
+    let (_, bends) = tried.swap_remove(chosen.count - 1);
     let bends = bends.map_err(refused)?;
-    Ok(BendOffer { bends, line, corner: left_of(picks, &line), flaps: Flaps { chosen, total, legal } })
+    Ok(BendOffer { bends, line, corner: left_of(picks, &line), flaps: Flaps { chosen, total }, legal })
 }
 
 /// The place a refused shape names, on the paper.
@@ -297,6 +304,7 @@ pub fn show(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &mut FoldState
     if cancel {
         state.action = Action::default();
     }
+    state.sight.refresh(plane, &state.insight, plane.folded_steps(), Ticks::On, ViewFrom::Above);
     let (mut output, command) = match state.action {
         Action::Bending(_) => bending(ui, frame, state, plane, commit),
         _ => shaped(ui, frame, state, plane),
@@ -366,13 +374,18 @@ fn bending(
     let packet = plane.packet();
     let flat = plane.flat();
     let (layers, thicker) = flat.map_or((1, 1.0), |flat| (bench::layers(flat), exaggeration(flat)));
-    let table =
-        Table { packet, bench: Bench::new(SHAPE_SPOT, packet, layers, thicker), picks: Picks::of(packet, Ticks::On) };
+    let picks = Arc::clone(&state.sight.picks);
+    let table = Table { packet, bench: Bench::new(SHAPE_SPOT, packet, layers, thicker), picks: &picks };
     let metrics = widgets::metrics(ui);
     let to_window = |at: DVec2| table.to_window(frame.view, at);
     let on_packet = |at: Pos2| table.bench.pick(&frame.view.ray(at));
-    let reach =
-        Reach { picks: &table.picks, to_screen: &to_window, on_packet: &on_packet, within: metrics.snap_distance };
+    let reach = Reach {
+        picks: &picks,
+        to_screen: &to_window,
+        on_packet: &on_packet,
+        within: metrics.snap_distance,
+        free_hand: false,
+    };
 
     let mut pointer = Pointer::Camera;
     if let Action::Bending(gesture) = &mut state.action {
@@ -381,15 +394,19 @@ fn bending(
             pointer = Pointer::Screen;
         }
     }
-    let state = &*state;
     let gesture = match state.action {
         Action::Bending(gesture) => gesture,
         _ => Gesture::Idle,
     };
     let mirror = state.mirror.then_some(plane.program().mirror);
-    let offer = |draft, flaps| propose_bend(packet, &table.picks, &plane.program().shape, draft, mirror, flaps);
     let chosen = gesture.draft(BEND_TOOL, &reach);
-    let proposal = chosen.map(|(draft, flaps)| offer(draft, flaps));
+    // The engine is asked once about a line that stays as it is.
+    let proposal = chosen.map(|(draft, flaps)| {
+        let now = &plane.program().shape;
+        let asked = AskedBend { draft, flaps, mirror, among: now.bends.clone() };
+        state.sight.bend.get(asked, || propose_bend(packet, &picks, now, draft, mirror, flaps)).clone()
+    });
+    let state = &*state;
     let waits = matches!(gesture, Gesture::Proposed { .. });
 
     let mut command = side_panels(ui, frame, state, plane);
@@ -402,12 +419,12 @@ fn bending(
             if widgets::tool_button(ui, TestId::new("fold-flip"), text::OTHER_SIDE, false, true).clicked() {
                 command = Some(Command::Flip);
             }
-            if offer.flaps.legal.len() > 1 {
-                for &count in &offer.flaps.legal {
-                    let label = text::flaps(Kind::Valley, count, offer.flaps.total);
-                    let id = TestId::indexed("fold-flaps", count);
-                    if widgets::tool_button(ui, id, &label, count == offer.flaps.chosen, true).clicked() {
-                        command = Some(Command::Flaps(count));
+            if offer.legal.len() > 1 {
+                for &run in &offer.legal {
+                    let label = text::flaps(run, offer.flaps.total, ViewFrom::Above);
+                    let id = TestId::indexed("fold-flaps", run.count);
+                    if widgets::tool_button(ui, id, &label, run == offer.flaps.chosen, true).clicked() {
+                        command = Some(Command::Flaps(run));
                     }
                 }
             }
@@ -430,7 +447,7 @@ fn bending(
         (Some(Err(refusal)), _) => (text::bend_refusal(&refusal.why, row_of(state)), Tone::Problem),
         (Some(Ok(offer)), _) => (text::bend_waiting(offer.bends.len()).to_owned(), Tone::Guide),
         (None, Gesture::Chosen(_) | Gesture::Dragging { .. }) => (text::BEND_SECOND.to_owned(), Tone::Guide),
-        (None, _) => (text::BEND_FIRST.to_owned(), Tone::Guide),
+        (None, _) => (text::bend_first(metrics.touch), Tone::Guide),
     };
     widgets::hint_line(ui, frame.areas.hint, &hint, tone);
 
@@ -439,6 +456,7 @@ fn bending(
         Gesture::Dragging { grip, pointer } => reach.grip_at(BEND_TOOL, pointer, Some(&grip)),
         Gesture::Chosen(first) => hover.and_then(|at| reach.grip_at(BEND_TOOL, at, Some(&first))),
         Gesture::Idle | Gesture::Proposed { .. } => hover.and_then(|at| reach.grip_at(BEND_TOOL, at, None)),
+        Gesture::Lost => None,
     };
     let mut scene = SceneContent::default();
     if !waits {
@@ -473,7 +491,6 @@ fn bending(
 
 /// The panels beside the view, or the open tab of the sheet on a phone.
 fn side_panels(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &FoldState, plane: &Plane) -> Option<Command> {
-    let shown = plane.folded_steps();
     match frame.areas.panels {
         PanelAreas::Sides { left, right } => {
             let from_left = widgets::panel(ui, "fold-left", left, |ui| {
@@ -486,10 +503,10 @@ fn side_panels(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &FoldState,
             });
             let from_right = widgets::panel(ui, "fold-right", right, |ui| {
                 widgets::panel_title(ui, text::SHEET);
-                let command = panels::sheet(ui, state, plane, shown);
+                let command = panels::sheet(ui, state, plane, Measured::ShapedPlane);
                 widgets::separator(ui);
                 widgets::panel_title(ui, text::BALANCE);
-                panels::balance(ui, plane);
+                panels::balance(ui, state, plane);
                 command
             });
             from_left.or(from_right)
@@ -502,13 +519,13 @@ fn side_panels(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &FoldState,
                 command
             }
             FoldTab::Pattern => {
-                panels::crease_pattern(ui, state, plane, shown);
+                panels::crease_pattern(ui, state, plane);
                 None
             }
             FoldTab::Balance => {
-                let command = panels::sheet(ui, state, plane, shown);
+                let command = panels::sheet(ui, state, plane, Measured::ShapedPlane);
                 widgets::separator(ui);
-                panels::balance(ui, plane);
+                panels::balance(ui, state, plane);
                 command
             }
         }),
@@ -518,7 +535,7 @@ fn side_panels(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &FoldState,
 
 /// The row of the step list that holds a step, counted from 1.
 fn row_of(state: &FoldState) -> impl Fn(usize) -> usize + '_ {
-    |step| entry_of(&state.insight.entries, step).map_or(step, |at| at) + 1
+    |step| state.row_of_step(step)
 }
 
 /// What a control shows of a refused change.
@@ -537,6 +554,12 @@ fn controls(ui: &mut Ui, state: &FoldState, plane: &Plane) -> Option<Command> {
     }
     if state.insight.openings.is_empty() {
         widgets::note(ui, text::NOTHING_OPENS);
+    }
+    // The folds without a slider, and why they have none.
+    let shut: Vec<usize> =
+        state.insight.shut.iter().filter_map(|shut| shut.steps.first()).map(|&step| row_of(state)(step)).collect();
+    if !shut.is_empty() {
+        widgets::note(ui, &text::stay_shut(&shut));
     }
     for Opening { steps, role } in &state.insight.openings {
         let first = steps[0];
@@ -659,7 +682,7 @@ mod tests {
     fn a_bend_line_on_the_folded_dart_bends_both_wings_with_mirror_on() {
         let preset = dart();
         let packet = fold(&preset).expect("the dart folds");
-        let picks = Picks::of(&packet, Ticks::On);
+        let picks = Picks::of(&packet, Ticks::On, ViewFrom::Above);
         let anchor = |on_sheet: DVec2| {
             let place = packet.locate(PaperPoint(on_sheet)).expect("on the sheet");
             *picks.anchors().iter().find(|anchor| anchor.on_packet.distance(place) < 1e-9).expect("a point lies there")
@@ -672,7 +695,7 @@ mod tests {
         let offer =
             propose_bend(&packet, &picks, &unbent, draft, mirror, FlapPick::Suggested).expect("the corner bends");
         assert_eq!(offer.bends.len(), 2, "one bend per wing");
-        assert_eq!((offer.flaps.chosen, offer.flaps.total), (1, 2), "the wing on top, of two");
+        assert_eq!((offer.flaps.chosen, offer.flaps.total), (FlapRun::top(1), 2), "the wing on top, of two");
         assert!(!offer.corner.is_empty());
 
         // The same plane as the preset's, once the angle is the preset's.

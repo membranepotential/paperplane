@@ -123,7 +123,7 @@ fn a_held_arrow_key_walks_one_step() {
     let mut player = dart();
     player.hold(Key::ArrowLeft, Modifiers::NONE);
     assert_eq!(player.state().progress, Progress::After(7));
-    assert!(matches!(player.action(), Action::Turning(_)), "the fold turns back");
+    assert!(player.state().turning.is_some(), "the fold turns back");
     player.settle();
     assert_eq!(*player.action(), Action::default());
 }
@@ -296,7 +296,10 @@ fn a_drag_that_is_taken_away_chooses_no_line() {
         player.to(middle);
         assert!(matches!(player.action(), Action::Line(Gesture::Dragging { .. })));
         player.send([lost.clone()]);
-        assert_eq!(*player.action(), Action::default(), "{lost:?} ends the drag");
+        // The rest of a press that is still down belongs to nobody: it
+        // folds nothing and does not turn the view.
+        let rest = Action::Line(Gesture::Lost);
+        assert!([Action::default(), rest].contains(player.action()), "{lost:?} ends the drag: {:?}", player.action());
         player.up(middle);
         assert_eq!(*player.action(), Action::default(), "letting go afterwards chooses nothing");
         assert!(player.app.control("fold-commit").is_none());

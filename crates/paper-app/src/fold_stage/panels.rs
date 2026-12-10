@@ -3,12 +3,14 @@
 //! drawing.
 
 use egui::{Painter, Pos2, Rect, Ui};
-use paper_fold::{Asymmetry, Crease, FoldFailure, MirrorLine, Paper, PlaneGeometry, SheetSize};
+use paper_flight::{Balance, BalanceVerdict};
+use paper_fold::{Asymmetry, Crease, FoldFailure, MirrorLine, Paper, PlaneGeometry, SheetSize, ViewFrom};
 use paper_geom::{DVec2, DVec3, Line2};
 
 use super::steps::{Entry, What, entry_of};
 use super::{Command, FoldState, Way, bench, text};
 use crate::plane::{FlightReady, Plane};
+use crate::throw_stage::text as flight_text;
 use crate::ui::pen::Pen;
 use crate::ui::registry::TestId;
 use crate::ui::theme;
@@ -27,7 +29,7 @@ pub fn steps(ui: &mut Ui, state: &FoldState, plane: &Plane, shown: Option<usize>
     let folded = plane.folded_steps();
     let mut command = None;
     if let Some(shown) = shown {
-        command = walk_buttons(ui, shown, folded);
+        command = walk_buttons(ui, state, shown, folded);
         if widgets::list_row(ui, TestId::indexed("fold-step", 0), 0, text::UNFOLDED, shown == 0).clicked() {
             command = Some(Command::Show(0));
         }
@@ -48,9 +50,10 @@ pub fn steps(ui: &mut Ui, state: &FoldState, plane: &Plane, shown: Option<usize>
         let selected = shown.is_some_and(|shown| entry.steps.start < shown && shown <= entry.steps.end);
         let id = TestId::indexed("fold-step", entry.steps.end);
         // The paper after a step that is not folded cannot be shown: a
-        // press on its row shows the step that stops it.
+        // press on its row does nothing, and a press on the row of the
+        // step that stops it shows the paper before that step.
         let reachable = entry.steps.end.min(failed.map_or(usize::MAX, |(step, _)| step));
-        if widgets::list_row(ui, id, index + 1, &label, selected).clicked() && shown.is_some() {
+        if widgets::list_row(ui, id, index + 1, &label, selected).clicked() && shown.is_some() && !waits {
             command = Some(Command::Show(reachable));
         }
         if selected && fails.is_none() {
@@ -70,16 +73,20 @@ pub fn steps(ui: &mut Ui, state: &FoldState, plane: &Plane, shown: Option<usize>
 }
 
 /// Previous and Next, which step through the program.
-fn walk_buttons(ui: &mut Ui, shown: usize, folded: usize) -> Option<Command> {
-    ui.horizontal(|ui| {
+fn walk_buttons(ui: &mut Ui, state: &FoldState, shown: usize, folded: usize) -> Option<Command> {
+    ui.horizontal_wrapped(|ui| {
         let back = widgets::tool_button(ui, TestId::new("fold-previous"), text::PREVIOUS, false, shown > 0);
         let back = back.on_hover_text(text::PREVIOUS_TIP).clicked();
         let forward = widgets::tool_button(ui, TestId::new("fold-next"), text::NEXT, false, shown < folded);
         let forward = forward.on_hover_text(text::NEXT_TIP).clicked();
-        match (back, forward) {
-            (true, _) => Some(Command::Walk(Way::Back)),
-            (false, true) => Some(Command::Walk(Way::Forward)),
-            (false, false) => None,
+        let turned = state.side == ViewFrom::Below;
+        let over = widgets::tool_button(ui, TestId::new("fold-turn-over"), text::TURN_OVER, turned, true);
+        let over = over.on_hover_text(text::TURN_OVER_TIP).clicked();
+        match (back, forward, over) {
+            (true, _, _) => Some(Command::Walk(Way::Back)),
+            (false, true, _) => Some(Command::Walk(Way::Forward)),
+            (false, false, true) => Some(Command::TurnOver),
+            (false, false, false) => None,
         }
     })
     .inner
@@ -297,9 +304,11 @@ pub fn centre_of_mass(geometry: &PlaneGeometry) -> Option<DVec3> {
 }
 
 /// The balance drawing: the shaped plane from the side, the nose to the
-/// left, with its centre of mass. The centre of pressure joins it when the
-/// flight model reports it.
-pub fn balance(ui: &mut Ui, plane: &Plane) {
+/// left, with its centre of mass and the point where the lift acts in the
+/// glide, and what that means for the flight. The values are
+/// `paper_flight::Balance`'s, as on the throw screen; `Insight` keeps them
+/// and works them out when the player has let go of the sliders.
+pub fn balance(ui: &mut Ui, state: &FoldState, plane: &Plane) {
     let Ok(geometry) = plane.flight_ready().map(FlightReady::geometry) else {
         widgets::note(ui, text::BALANCE_NEEDS_A_PLANE);
         return;
@@ -318,14 +327,38 @@ pub fn balance(ui: &mut Ui, plane: &Plane) {
         let corners: Vec<Pos2> = panel.outline().iter().map(|&corner| at(corner)).collect();
         canvas.painter.add(egui::Shape::closed_line(corners, Pen::PENCIL.stroke()));
     }
+    let current = state.insight.balance_is_current(plane);
+    let balance: Option<&Balance> = state.insight.balance.as_ref().filter(|_| current);
+    // Where the lift acts in the glide: a tick through the plane.
+    if let Some(lift) = balance.and_then(|balance| balance.trim).and_then(|trim| trim.neutral_point) {
+        let x = at(DVec3::new(lift, middle.y, 0.0)).x;
+        canvas.painter.vline(x, inner.y_range(), Pen::INK.stroke());
+    }
     if let Some(centre) = centre_of_mass(geometry) {
-        let mark = at(centre);
-        widgets::paint_mark(&canvas.painter, mark, crate::screen::MarkKind::SnapTarget);
+        widgets::paint_mark(&canvas.painter, at(centre), crate::screen::MarkKind::SnapTarget);
         widgets::note(ui, text::BALANCE_LEGEND);
         let from_nose = max.x - centre.x;
         widgets::number_readout(ui, text::MASS_FROM_NOSE, &Unit::Millimetres.format(from_nose * 1000.0));
     }
-    widgets::note(ui, text::BALANCE_LATER);
+    match balance {
+        Some(balance) => {
+            let verdict = balance.verdict();
+            let tone = match verdict {
+                BalanceVerdict::Balanced => Tone::Guide,
+                BalanceVerdict::NoseHeavy | BalanceVerdict::TailHeavy => Tone::Problem,
+            };
+            widgets::verdict(ui, flight_text::verdict(verdict), tone);
+            if let Some(trim) = balance.trim {
+                let angle = Unit::Degrees.format(trim.angle_of_attack.degrees());
+                widgets::number_readout(ui, flight_text::TRIM_ANGLE, &angle);
+                if let Some(glide) = trim.glide {
+                    widgets::number_readout(ui, flight_text::GLIDE, &flight_text::glide(glide.speed, glide.descent));
+                }
+            }
+        }
+        None if current => widgets::note(ui, text::BALANCE_NO_FLIGHT),
+        None => widgets::note(ui, text::BALANCE_WAITS),
+    }
 }
 
 #[cfg(test)]

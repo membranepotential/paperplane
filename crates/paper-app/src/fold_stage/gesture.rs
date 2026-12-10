@@ -23,6 +23,14 @@ const SHORTEST_FREE_LINE: f64 = 0.005;
 /// Two places of the packet closer than this are one, in metres.
 const SAME_PLACE: f64 = 1e-6;
 
+/// The share of the snap distance within which a landmark is right under
+/// the pointer.
+const NEAR: f32 = 0.5;
+
+/// The share of the snap distance within which an edge is right under the
+/// pointer: 4 points with a mouse, 7 with a finger.
+const ON_EDGE: f32 = 0.35;
+
 /// What the pointer holds: one of the two things a tool takes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Grip {
@@ -55,6 +63,10 @@ pub enum Gesture {
     Dragging { grip: Grip, pointer: Pos2 },
     /// The line is chosen and shown; it waits for "Fold".
     Proposed { draft: Draft, flaps: FlapPick },
+    /// A drag was taken away while the pointer was still down, as when the
+    /// window lost the keyboard. The rest of the press does nothing: it
+    /// folds nothing and does not turn the view.
+    Lost,
 }
 
 /// What the pointer did on the 3D view in one frame.
@@ -81,6 +93,9 @@ pub struct Reach<'a> {
     pub on_packet: &'a dyn Fn(Pos2) -> Option<DVec2>,
     /// The pointer snaps to a point or an edge within this distance, in points.
     pub within: f32,
+    /// The player holds the key for a free hand: the ends of a free line
+    /// snap to nothing.
+    pub free_hand: bool,
 }
 
 impl std::fmt::Debug for Reach<'_> {
@@ -94,8 +109,23 @@ impl Reach<'_> {
     /// `first` is `None`, else the second, which lies elsewhere.
     pub fn grip_at(&self, tool: FoldTool, pointer: Pos2, first: Option<&Grip>) -> Option<Grip> {
         let grip = match tool {
+            // A landmark near the pointer first. Else a point at a measure
+            // along the edge or crease right under the pointer; else a
+            // landmark farther away. So a landmark keeps its priority, and
+            // between two landmarks that lie close together an edge can
+            // still be taken. An edge is taken only right under the
+            // pointer: a folded packet has edges all over, and a drag
+            // that starts on the paper beside them turns the view.
             FoldTool::PointToPoint | FoldTool::TwoPoints => {
-                Grip::Point(self.picks.anchor_at(self.to_screen, pointer, self.within)?)
+                let near = self.within * NEAR;
+                let landmark = |within: f32| self.picks.anchor_at(self.to_screen, pointer, within);
+                let measured = |within: f32| {
+                    let on_packet = (self.on_packet)(pointer)?;
+                    self.picks.measured_at(self.to_screen, pointer, on_packet, within)
+                };
+                let point =
+                    landmark(near).or_else(|| measured(self.within * ON_EDGE)).or_else(|| landmark(self.within));
+                Grip::Point(point?)
             }
             FoldTool::EdgeToEdge => {
                 let taken = match first {
@@ -105,9 +135,17 @@ impl Reach<'_> {
                 Grip::Edge(self.picks.edge_at(self.to_screen, pointer, self.within, taken)?)
             }
             FoldTool::Free => {
-                // An end of a free line snaps to a point nearby, but need not.
-                let snapped = self.picks.anchor_at(self.to_screen, pointer, self.within).map(|anchor| anchor.on_packet);
-                let spot = snapped.or_else(|| (self.on_packet)(pointer))?;
+                // An end of a free line snaps to a point nearby, and the
+                // line to parallel or square to an edge, unless the player
+                // asks for a free hand.
+                let raw = (self.on_packet)(pointer);
+                let on_a_point = || Some(self.picks.anchor_at(self.to_screen, pointer, self.within)?.on_packet);
+                let square = || match first {
+                    Some(Grip::Spot(from)) => self.picks.squared(*from, raw?),
+                    _ => None,
+                };
+                let snapped = if self.free_hand { None } else { on_a_point().or_else(square) };
+                let spot = snapped.or(raw)?;
                 // The line starts on the paper; beside it the pointer turns the view.
                 if first.is_none() && !self.picks.on_paper(spot) {
                     return None;
@@ -116,6 +154,22 @@ impl Reach<'_> {
             }
         };
         first.is_none_or(|first| !first.same_place(&grip)).then_some(grip)
+    }
+
+    /// The edge after `current` among those that lie under the pointer:
+    /// the next longer one, and after the longest the shortest again.
+    fn next_edge_at(&self, pointer: Pos2, current: &Edge) -> Edge {
+        let there = self.picks.edges_at(self.to_screen, pointer, self.within, None);
+        let at = there.iter().position(|edge| edge.same_place(current));
+        at.and_then(|at| there.get((at + 1) % there.len())).copied().unwrap_or(*current)
+    }
+
+    /// The second thing of a line whose first is `first`, at `pointer`.
+    /// `None` while the pointer is still on the first thing: where edges
+    /// lie on each other, the pointer has not left the first for the next.
+    fn second_at(&self, tool: FoldTool, pointer: Pos2, first: &Grip) -> Option<Grip> {
+        let still_there = self.grip_at(tool, pointer, None).is_some_and(|here| here.same_place(first));
+        if still_there { None } else { self.grip_at(tool, pointer, Some(first)) }
     }
 
     /// The line that `tool` makes of two things.
@@ -143,7 +197,14 @@ impl Gesture {
         if input.cancelled {
             // A drag that is taken away chooses nothing. What was chosen
             // before it stays.
-            return if self.holds_the_pointer() { Gesture::Idle } else { self };
+            return match self {
+                Gesture::Dragging { .. } | Gesture::Lost if input.held.is_some() && !input.released => Gesture::Lost,
+                Gesture::Dragging { .. } | Gesture::Lost => Gesture::Idle,
+                kept => kept,
+            };
+        }
+        if gesture == Gesture::Lost {
+            return if input.released || input.held.is_none() { Gesture::Idle } else { Gesture::Lost };
         }
         if let Some(at) = input.pressed {
             gesture = gesture.pressed(tool, at, reach);
@@ -159,16 +220,20 @@ impl Gesture {
 
     fn pressed(self, tool: FoldTool, at: Pos2, reach: &Reach<'_>) -> Gesture {
         match self {
-            Gesture::Chosen(first) => match reach.grip_at(tool, at, Some(&first)) {
+            Gesture::Chosen(first) => match reach.second_at(tool, at, &first) {
                 Some(second) => proposed(reach.draft(tool, &first, &second)),
-                // A press on the first thing again keeps it; one beside
+                // A press on the first thing again keeps a point and takes
+                // the next of the edges that lie there; one beside
                 // everything lets go of it.
-                None if reach.grip_at(tool, at, None).is_some() => self,
-                None => Gesture::Idle,
+                None => match (reach.grip_at(tool, at, None), first) {
+                    (Some(_), Grip::Edge(edge)) => Gesture::Chosen(Grip::Edge(reach.next_edge_at(at, &edge))),
+                    (Some(_), _) => self,
+                    (None, _) => Gesture::Idle,
+                },
             },
             // A press beside everything leaves a shown line as it is: it
             // turns the view.
-            Gesture::Idle | Gesture::Proposed { .. } | Gesture::Dragging { .. } => {
+            Gesture::Idle | Gesture::Proposed { .. } | Gesture::Dragging { .. } | Gesture::Lost => {
                 reach.grip_at(tool, at, None).map_or(self, |grip| Gesture::Dragging { grip, pointer: at })
             }
         }
@@ -176,7 +241,7 @@ impl Gesture {
 
     fn released(self, tool: FoldTool, reach: &Reach<'_>) -> Gesture {
         let Gesture::Dragging { grip, pointer } = self else { return self };
-        match reach.grip_at(tool, pointer, Some(&grip)) {
+        match reach.second_at(tool, pointer, &grip) {
             Some(second) => proposed(reach.draft(tool, &grip, &second)),
             // Let go where it was taken: a click, which chooses the first thing.
             None if reach.grip_at(tool, pointer, None).is_some_and(|here| here.same_place(&grip)) => {
@@ -188,16 +253,16 @@ impl Gesture {
 
     /// True while the pointer belongs to the gesture and not to the camera.
     pub fn holds_the_pointer(&self) -> bool {
-        matches!(self, Gesture::Dragging { .. })
+        matches!(self, Gesture::Dragging { .. } | Gesture::Lost)
     }
 
     /// The line the gesture shows: the one being dragged to where the
     /// pointer is, or the one that waits.
     pub fn draft(&self, tool: FoldTool, reach: &Reach<'_>) -> Option<(Draft, FlapPick)> {
         match self {
-            Gesture::Idle | Gesture::Chosen(_) => None,
+            Gesture::Idle | Gesture::Chosen(_) | Gesture::Lost => None,
             Gesture::Dragging { grip, pointer } => {
-                let second = reach.grip_at(tool, *pointer, Some(grip))?;
+                let second = reach.second_at(tool, *pointer, grip)?;
                 Some((reach.draft(tool, grip, &second)?, FlapPick::Suggested))
             }
             Gesture::Proposed { draft, flaps } => Some((*draft, *flaps)),
@@ -208,7 +273,7 @@ impl Gesture {
     pub fn first(&self) -> Option<Grip> {
         match self {
             Gesture::Chosen(grip) | Gesture::Dragging { grip, .. } => Some(*grip),
-            Gesture::Idle | Gesture::Proposed { .. } => None,
+            Gesture::Idle | Gesture::Proposed { .. } | Gesture::Lost => None,
         }
     }
 }
@@ -219,7 +284,7 @@ fn proposed(draft: Option<Draft>) -> Gesture {
 
 #[cfg(test)]
 mod tests {
-    use paper_fold::{Packet, Paper};
+    use paper_fold::{Packet, Paper, Preset, ViewFrom, fold};
 
     use super::super::pick::Ticks;
     use super::*;
@@ -234,7 +299,11 @@ mod tests {
     }
 
     fn sheet() -> Picks {
-        Picks::of(&Packet::unfolded(Paper::A4_80).expect("A4 is valid"), Ticks::Off)
+        Picks::of(&Packet::unfolded(Paper::A4_80).expect("A4 is valid"), Ticks::Off, ViewFrom::Above)
+    }
+
+    fn reach_of(picks: &Picks) -> Reach<'_> {
+        Reach { picks, to_screen: &to_screen, on_packet: &on_packet, within: 12.0, free_hand: false }
     }
 
     fn press(at: Pos2) -> PointerInput {
@@ -253,7 +322,7 @@ mod tests {
     #[test]
     fn a_corner_dragged_onto_a_point_proposes_the_fold_that_lays_it_there() {
         let picks = sheet();
-        let reach = Reach { picks: &picks, to_screen: &to_screen, on_packet: &on_packet, within: 12.0 };
+        let reach = reach_of(&picks);
         let tool = FoldTool::PointToPoint;
         let mut gesture = Gesture::Idle.after(tool, &press(TOP_LEFT), &reach);
         assert!(gesture.holds_the_pointer());
@@ -275,7 +344,7 @@ mod tests {
     #[test]
     fn a_click_chooses_the_first_point_and_a_press_the_second() {
         let picks = sheet();
-        let reach = Reach { picks: &picks, to_screen: &to_screen, on_packet: &on_packet, within: 12.0 };
+        let reach = reach_of(&picks);
         let tool = FoldTool::TwoPoints;
         let clicked = Gesture::Idle.after(tool, &press(TOP_LEFT), &reach).after(tool, &LET_GO, &reach);
         assert!(matches!(clicked, Gesture::Chosen(Grip::Point(_))), "{clicked:?}");
@@ -291,7 +360,7 @@ mod tests {
     #[test]
     fn a_drag_that_ends_beside_everything_folds_nothing() {
         let picks = sheet();
-        let reach = Reach { picks: &picks, to_screen: &to_screen, on_packet: &on_packet, within: 12.0 };
+        let reach = reach_of(&picks);
         for tool in [FoldTool::PointToPoint, FoldTool::TwoPoints] {
             let dropped = Gesture::Idle
                 .after(tool, &press(TOP_LEFT), &reach)
@@ -306,7 +375,7 @@ mod tests {
     #[test]
     fn a_drag_that_is_taken_away_chooses_nothing_and_keeps_a_line_that_waits() {
         let picks = sheet();
-        let reach = Reach { picks: &picks, to_screen: &to_screen, on_packet: &on_packet, within: 12.0 };
+        let reach = reach_of(&picks);
         let tool = FoldTool::PointToPoint;
         let lost = PointerInput { cancelled: true, ..PointerInput::default() };
         let dragging = Gesture::Idle.after(tool, &press(TOP_LEFT), &reach).after(tool, &hold(TOP_MIDDLE), &reach);
@@ -318,10 +387,60 @@ mod tests {
         assert_eq!(waiting.after(tool, &lost, &reach), waiting);
     }
 
+    /// The finding of the review: a window that lost the keyboard in the
+    /// middle of a drag left the rest of the drag to the camera.
+    #[test]
+    fn the_rest_of_a_drag_that_was_taken_away_does_nothing() {
+        let picks = sheet();
+        let reach = reach_of(&picks);
+        let tool = FoldTool::PointToPoint;
+        let dragging = Gesture::Idle.after(tool, &press(TOP_LEFT), &reach).after(tool, &hold(TOP_MIDDLE), &reach);
+        let taken = PointerInput { held: Some(TOP_MIDDLE), cancelled: true, ..PointerInput::default() };
+        let lost = dragging.after(tool, &taken, &reach);
+        assert_eq!(lost, Gesture::Lost);
+        assert!(lost.holds_the_pointer(), "the view does not turn");
+        assert!(lost.draft(tool, &reach).is_none());
+        assert_eq!(lost.after(tool, &hold(NOWHERE), &reach), Gesture::Lost);
+        assert_eq!(lost.after(tool, &LET_GO, &reach), Gesture::Idle, "letting go folds nothing");
+    }
+
+    /// Where no landmark is near, a point tool takes a point at a measure
+    /// along the edge under the pointer.
+    #[test]
+    fn a_point_tool_takes_a_measured_point_on_an_edge_where_no_landmark_is() {
+        let picks = sheet();
+        let reach = reach_of(&picks);
+        let tool = FoldTool::TwoPoints;
+        // 50 mm from the bottom left corner on the bottom edge, and the
+        // corner itself: the landmark wins near it.
+        let Some(Grip::Point(measured)) = reach.grip_at(tool, Pos2::new(50.4, 1.0), None) else { panic!("an edge") };
+        assert!(measured.point.0.distance(DVec2::new(0.05, 0.0)) < 1e-12 && measured.measure.is_some());
+        let Some(Grip::Point(corner)) = reach.grip_at(tool, Pos2::new(3.0, 1.0), None) else { panic!("a corner") };
+        assert!(corner.measure.is_none() && corner.point.0 == DVec2::ZERO);
+    }
+
+    /// A click on a chosen edge takes the next of the edges that lie there.
+    #[test]
+    fn a_second_click_on_an_edge_takes_the_next_edge_that_lies_there() {
+        let mut suzanne = Preset::Suzanne.program();
+        suzanne.truncate_steps(4);
+        let picks = Picks::of(&fold(&suzanne).expect("it folds"), Ticks::Off, ViewFrom::Above);
+        let reach = reach_of(&picks);
+        let tool = FoldTool::EdgeToEdge;
+        let on_the_diagonal = Pos2::new(125.0, 212.0);
+        let click =
+            |gesture: Gesture| gesture.after(tool, &press(on_the_diagonal), &reach).after(tool, &LET_GO, &reach);
+        let Gesture::Chosen(Grip::Edge(first)) = click(Gesture::Idle) else { panic!("an edge is chosen") };
+        let Gesture::Chosen(Grip::Edge(second)) = click(Gesture::Chosen(Grip::Edge(first))) else {
+            panic!("the next edge is chosen")
+        };
+        assert!(!first.same_place(&second) && first.length() < second.length(), "{first:?} {second:?}");
+    }
+
     #[test]
     fn edges_and_free_lines_are_chosen_the_same_way() {
         let picks = sheet();
-        let reach = Reach { picks: &picks, to_screen: &to_screen, on_packet: &on_packet, within: 12.0 };
+        let reach = reach_of(&picks);
         let (left, bottom) = (Pos2::new(1.0, 150.0), Pos2::new(60.0, 2.0));
         let edges = Gesture::Idle
             .after(FoldTool::EdgeToEdge, &press(left), &reach)

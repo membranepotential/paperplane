@@ -8,11 +8,11 @@
 
 use std::ops::Range;
 
+use paper_flight::{AeroParams, Balance, Environment, FlightModel};
 use paper_fold::{
     Direction, FoldProgram, HingeAngle, MirrorLine, NoPartner, Paper, Shape, ShapeError, Step, Symmetry, partner,
     shape, symmetry,
 };
-use paper_flight::{AeroParams, Balance, Environment, FlightModel};
 use paper_geom::Angle;
 
 use super::propose::halves_lie_on_each_other;

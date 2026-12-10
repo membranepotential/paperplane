@@ -14,7 +14,7 @@
 
 use paper_fold::{
     Direction, FlapChoice, FoldError, LineSpec, Location, Mark, MirrorLine, MovingPiece, NoPartner, Packet, PairError,
-    PaperPoint, Preview, Step, flaps, fold_pair, preview_step, resolve_line,
+    PaperPoint, Preview, Step, ViewFrom, flaps, fold_pair, preview_step, resolve_line,
 };
 use paper_geom::{Angle, DVec2, Isometry2, Line2};
 
@@ -68,6 +68,28 @@ impl Draft {
             Draft::EdgeOnto { moving, target } => Draft::EdgeOnto { moving: target, target: moving },
             Draft::Through { from, to } => Draft::Through { from: to, to: from },
             Draft::Free { from, to } => Draft::Free { from: to, to: from },
+        }
+    }
+
+    /// The points the player picked for the line: none for edges and for
+    /// a free line.
+    pub fn points(&self) -> Vec<Anchor> {
+        match *self {
+            Draft::PointOnto { moving, target } => vec![moving, target],
+            Draft::Through { from, to } => vec![from, to],
+            Draft::EdgeOnto { .. } | Draft::Free { .. } => Vec::new(),
+        }
+    }
+
+    /// The same line with its point at position `end` of [`Draft::points`]
+    /// replaced.
+    pub fn with_point(self, end: usize, point: Anchor) -> Draft {
+        match (self, end) {
+            (Draft::PointOnto { target, .. }, 0) => Draft::PointOnto { moving: point, target },
+            (Draft::PointOnto { moving, .. }, 1) => Draft::PointOnto { moving, target: point },
+            (Draft::Through { to, .. }, 0) => Draft::Through { from: point, to },
+            (Draft::Through { from, .. }, 1) => Draft::Through { from, to: point },
+            (unchanged, _) => unchanged,
         }
     }
 
@@ -126,7 +148,11 @@ impl FlapRun {
 
     /// The run in the engine's terms, out of `total` flaps.
     pub fn choice(self, total: usize) -> FlapChoice {
-        if self.is_all(total) { FlapChoice::All } else { FlapChoice::Only((self.first..self.first + self.count).collect()) }
+        if self.is_all(total) {
+            FlapChoice::All
+        } else {
+            FlapChoice::Only((self.first..self.first + self.count).collect())
+        }
     }
 
     pub fn is_all(self, total: usize) -> bool {
@@ -249,6 +275,22 @@ pub struct Ask<'a> {
     /// The mirror line while "Mirror" is on.
     pub mirror: Option<MirrorLine>,
     pub flaps: FlapPick,
+    /// The side the player sees the packet from. A valley fold is a fold
+    /// toward the player; the engine's directions are those of a viewer
+    /// above the packet.
+    pub side: ViewFrom,
+}
+
+impl Ask<'_> {
+    /// The direction of the fold in the engine's terms. `None` for a crease.
+    fn direction(&self) -> Option<Direction> {
+        let seen = self.kind.direction()?;
+        Some(match (self.side, seen) {
+            (ViewFrom::Above, seen) => seen,
+            (ViewFrom::Below, Direction::Valley) => Direction::Mountain,
+            (ViewFrom::Below, Direction::Mountain) => Direction::Valley,
+        })
+    }
 }
 
 /// The steps that the draft would add, or why it cannot be folded.
@@ -258,7 +300,7 @@ pub type Proposal = Result<Offer, Box<Refusal>>;
 
 pub fn propose(ask: &Ask<'_>) -> Proposal {
     let spec = ask.draft.spec();
-    let Some(direction) = ask.kind.direction() else {
+    let Some(direction) = ask.direction() else {
         return attempt(ask, Step::Crease(spec)).map(|made| made.offer(Flaps { chosen: FlapRun::top(0), total: 0 }));
     };
     let total = flaps(ask.packet, &spec).map_err(|error| refusal(ask, Why::Fold(error), ask.packet))?.len().max(1);
@@ -277,7 +319,8 @@ pub fn propose(ask: &Ask<'_>) -> Proposal {
     }
     // No flaps from the top or the bottom: the largest run inside the
     // stack that the engine takes.
-    let mut inside: Vec<FlapRun> = every_run(total).into_iter().filter(|run| !tried.iter().any(|(tried, _)| tried == run)).collect();
+    let mut inside: Vec<FlapRun> =
+        every_run(total).into_iter().filter(|run| !tried.iter().any(|(tried, _)| tried == run)).collect();
     inside.sort_by_key(|run| std::cmp::Reverse(run.count));
     for run in inside {
         if let Ok(made) = attempt(ask, step(run)) {
@@ -294,7 +337,7 @@ pub fn propose(ask: &Ask<'_>) -> Proposal {
 /// paper, and for a line the engine refuses.
 pub fn choices(ask: &Ask<'_>) -> Vec<Choice> {
     let spec = ask.draft.spec();
-    let (Some(direction), Ok(on_the_side)) = (ask.kind.direction(), flaps(ask.packet, &spec)) else {
+    let (Some(direction), Ok(on_the_side)) = (ask.direction(), flaps(ask.packet, &spec)) else {
         return Vec::new();
     };
     let total = on_the_side.len().max(1);
@@ -462,8 +505,6 @@ pub fn left_of(picks: &Picks, line: &Line2) -> Vec<Moved> {
 mod tests {
     use paper_fold::{Paper, Preset, fold_step};
 
-    use paper_fold::ViewFrom;
-
     use super::super::pick::Ticks;
     use super::*;
 
@@ -487,7 +528,8 @@ mod tests {
     }
 
     fn ask<'a>(packet: &'a Packet, picks: &'a Picks, draft: Draft, kind: Kind) -> Ask<'a> {
-        Ask { packet, picks, draft, kind, mirror: Some(MirrorLine::LongCentreLine), flaps: FlapPick::Suggested }
+        let mirror = Some(MirrorLine::LongCentreLine);
+        Ask { packet, picks, draft, kind, mirror, flaps: FlapPick::Suggested, side: ViewFrom::Above }
     }
 
     /// The decisions of this module, without a pointer: what a player picks
@@ -609,10 +651,9 @@ mod tests {
         let preset = Preset::NakamuraLock.program();
         let Step::Fold { flaps: FlapChoice::Only(lock), .. } = &preset.steps[7] else { panic!("the lock fold") };
         assert_eq!(lock, &[1], "the preset folds the second flap from the top");
-        let before =
-            preset.steps[..7].iter().fold(Packet::unfolded(preset.paper).expect("valid"), |packet, step| {
-                fold_step(&packet, step).expect("the Nakamura lock folds")
-            });
+        let before = preset.steps[..7].iter().fold(Packet::unfolded(preset.paper).expect("valid"), |packet, step| {
+            fold_step(&packet, step).expect("the Nakamura lock folds")
+        });
         let picks = Picks::of(&before, Ticks::Off, ViewFrom::Above);
         // The lock line: across the packet, 109.3 mm above the bottom edge.
         let draft = Draft::Free { from: DVec2::new(0.15, 0.1093), to: DVec2::new(0.06, 0.1093) };

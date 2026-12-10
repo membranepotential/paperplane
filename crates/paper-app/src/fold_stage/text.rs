@@ -1,8 +1,8 @@
 //! Text of the fold screen (D18 "Words").
 
-use paper_fold::{Asymmetry, Direction, FoldError, NoPartner, ShapeError};
+use paper_fold::{Asymmetry, Direction, FoldError, NoPartner, ShapeError, ViewFrom};
 
-use super::propose::{Kind, Why};
+use super::propose::{FlapRun, Kind, Why};
 use super::settle::Dropped;
 use super::shaping::BendWhy;
 use super::steps::{Role, What};
@@ -22,8 +22,9 @@ pub const LAYERS: &str = "Layers at the thickest place";
 pub const THICKNESS: &str = "Thickness there";
 pub const LENGTH: &str = "Length";
 pub const SPAN: &str = "Span";
+pub const WIDTH: &str = "Width";
 
-pub const BLANK_SHEET: &str = "A blank sheet. Drag a corner onto another point to make the first fold.";
+pub const BLANK_SHEET: &str = "A blank sheet. Drag a corner onto another point.";
 pub const UNFOLDED: &str = "Unfolded sheet";
 pub const PREVIOUS: &str = "Previous";
 pub const NEXT: &str = "Next";
@@ -46,8 +47,10 @@ pub const SET_MIRROR_TIP: &str = "Mirrored folds are mirrored across the line of
 pub const MIRROR_BACK: &str = "Use the centre line";
 
 pub const BALANCE_NEEDS_A_PLANE: &str = "The balance drawing appears when the plane can be shaped.";
-pub const BALANCE_LATER: &str = "The centre of pressure joins the drawing once the flight model reports it.";
-pub const BALANCE_LEGEND: &str = "The plane from the side, nose to the left. The mark is its centre of mass.";
+pub const BALANCE_LEGEND: &str = "The plane from the side, nose to the left. The mark is its centre of mass, \
+     the tick where the lift acts in the glide.";
+pub const BALANCE_NO_FLIGHT: &str = "This shape has no lift, so it has no balance.";
+pub const BALANCE_WAITS: &str = "Let go of the slider to see the balance of this shape.";
 pub const MASS_FROM_NOSE: &str = "Behind the nose";
 
 pub const UNDO: &str = "Undo";
@@ -60,10 +63,26 @@ pub const MIRROR_TIP: &str = "On: each fold is made on both sides of the mirror 
 pub const CANCEL: &str = "Cancel";
 pub const COMMIT_TIP: &str = "Makes the fold shown. Key: Enter.";
 pub const OTHER_SIDE: &str = "Other side";
+/// On a phone, where the row is short.
+pub const OTHER_SIDE_SHORT: &str = "Flip";
+pub const FLAPS_SHORT: &str = "Flaps";
+pub const NEAREST_SHORT: &str = "Use grey line";
 pub const OTHER_SIDE_TIP: &str = "The paper on the other side of the line moves.";
 pub const NEAREST: &str = "Use the nearest line that works";
 pub const NEAREST_TIP: &str = "Moves the fold line onto the grey line.";
 pub const LET_GO: &str = "Let go to choose this line.";
+pub const LET_GO_SQUARE: &str = "Square to an edge. Let go to choose this line.";
+pub const TURN_OVER: &str = "Turn over";
+pub const TURN_OVER_TIP: &str = "Turns the paper over, to fold on its other side.";
+pub const TURNED_OVER: &str = "The paper is turned over: you see its underside.";
+pub const FLAPS_TITLE: &str = "The fold moves";
+pub const FLAPS_TIP: &str = "Several flaps lie on each other here. Choose which of them the fold moves.";
+pub const MEASURE_TITLE: &str = "Distance along the edge";
+pub const MEASURE_MOVING: &str = "Point that moves";
+pub const MEASURE_TARGET: &str = "Where it lands";
+pub const MEASURE_FIRST: &str = "First point";
+pub const MEASURE_SECOND: &str = "Second point";
+pub const MEASURE_NOTE: &str = "The distance along the yellow edge. Click the number to type it.";
 pub const DISCARD: &str = "Fold here";
 pub const KEEP: &str = "Keep them";
 
@@ -77,8 +96,16 @@ pub const ADD_BEND_TIP: &str =
     "Lays the plane flat to draw a line. The paper beyond the line bends up or down a little.";
 pub const BEND_IT: &str = "Bend";
 pub const REMOVE_BEND: &str = "Remove this bend";
-pub const BEND_FIRST: &str = "Click a point on an edge of the plane. Points lie every 5 mm.";
-pub const BEND_SECOND: &str = "Now a second point. The corner between the two points bends.";
+pub const BEND_SECOND: &str = "Now a second point. The corner between the two bends.";
+
+/// The word for a short press: a mouse clicks, a finger taps.
+fn press(touch: bool) -> &'static str {
+    if touch { "Tap" } else { "Click" }
+}
+
+pub fn bend_first(touch: bool) -> String {
+    format!("{} a point on an edge. Points lie every 5 mm.", press(touch))
+}
 
 /// Where the walk through the steps stands, in rows of the step list:
 /// after row `shown` of `total`, row 0 being the unfolded sheet. `one_side`
@@ -183,23 +210,41 @@ pub fn kind_tip(kind: Kind) -> &'static str {
     }
 }
 
-/// The hint line while a tool is chosen (D18 "Folding by hand").
-pub fn tool_hint(tool: FoldTool) -> &'static str {
+/// What a tool does, for the tip of its button.
+pub fn tool_tip(tool: FoldTool) -> &'static str {
     match tool {
-        FoldTool::PointToPoint => "Drag a point onto another point. Or click the first, then the second.",
-        FoldTool::EdgeToEdge => "Drag an edge onto another edge or crease. Or click the first, then the second.",
-        FoldTool::TwoPoints => "Click two points. The fold runs through both.",
-        FoldTool::Free => "Drag a line across the paper.",
+        FoldTool::PointToPoint => {
+            "The fold lays one point onto another. Away from the marked points, a point on an edge is taken by its distance from the end of the edge."
+        }
+        FoldTool::EdgeToEdge => "The fold lays one edge onto another edge or crease.",
+        FoldTool::TwoPoints => "The fold runs through two points.",
+        FoldTool::Free => {
+            "The fold runs along a line you draw. It snaps to points, and to square with an edge. Hold Alt for a free hand."
+        }
+    }
+}
+
+/// The hint line while a tool is chosen (D18 "Folding by hand"). Short: an
+/// upright phone shows two lines of some forty letters.
+pub fn tool_hint(tool: FoldTool, touch: bool) -> String {
+    let press = press(touch);
+    match tool {
+        FoldTool::PointToPoint => {
+            format!("Drag a point onto another. Or {} one, then the other.", press.to_lowercase())
+        }
+        FoldTool::EdgeToEdge => "Drag an edge onto another edge or crease.".to_owned(),
+        FoldTool::TwoPoints => format!("{press} two points. The fold runs through both."),
+        FoldTool::Free => "Drag a line across the paper.".to_owned(),
     }
 }
 
 /// The hint line for a blank sheet.
-pub fn first_fold(tool: FoldTool) -> &'static str {
+pub fn first_fold(tool: FoldTool, touch: bool) -> String {
     match tool {
-        FoldTool::PointToPoint => BLANK_SHEET,
-        FoldTool::EdgeToEdge => "A blank sheet. Drag an edge onto another edge to make the first fold.",
-        FoldTool::TwoPoints => "A blank sheet. Click two points to fold through both.",
-        FoldTool::Free => "A blank sheet. Drag a line across it to make the first fold.",
+        FoldTool::PointToPoint => BLANK_SHEET.to_owned(),
+        FoldTool::EdgeToEdge => "A blank sheet. Drag an edge onto another edge.".to_owned(),
+        FoldTool::TwoPoints => format!("A blank sheet. {} two points to fold through both.", press(touch)),
+        FoldTool::Free => "A blank sheet. Drag a line across it.".to_owned(),
     }
 }
 
@@ -213,12 +258,15 @@ pub fn drag_on(tool: FoldTool) -> &'static str {
 }
 
 /// The hint line once the first thing is chosen by a click.
-pub fn second(tool: FoldTool) -> &'static str {
+pub fn second(tool: FoldTool, touch: bool) -> String {
+    let press = press(touch);
     match tool {
-        FoldTool::PointToPoint => "Now click the point it folds onto.",
-        FoldTool::EdgeToEdge => "Now click the edge or crease it folds onto.",
-        FoldTool::TwoPoints => "Now click the second point.",
-        FoldTool::Free => "Now click where the line ends.",
+        FoldTool::PointToPoint => format!("Now {} the point it folds onto.", press.to_lowercase()),
+        FoldTool::EdgeToEdge => {
+            format!("Now the edge it folds onto. {press} here again for the next edge at this place.")
+        }
+        FoldTool::TwoPoints => format!("Now {} the second point.", press.to_lowercase()),
+        FoldTool::Free => format!("Now {} where the line ends.", press.to_lowercase()),
     }
 }
 
@@ -245,13 +293,47 @@ pub fn waiting(kind: Kind, steps: usize) -> &'static str {
     }
 }
 
-/// A choice of flaps: `count` of the `total` that lie on the moving side.
-pub fn flaps(kind: Kind, count: usize, total: usize) -> String {
-    let end = if kind == Kind::Mountain { "Bottom" } else { "Top" };
-    match count {
-        all if all >= total => "All flaps".to_owned(),
-        1 => format!("{end} flap"),
-        _ => format!("{end} {count} flaps"),
+/// A choice of flaps, in the words of the player who sees the packet from
+/// `side`: `run` of the `total` flaps on the moving side of the line, which
+/// the engine counts from the top down.
+pub fn flaps(run: FlapRun, total: usize, side: ViewFrom) -> String {
+    // The flaps above the run, as the player sees the packet.
+    let above = match side {
+        ViewFrom::Above => run.first,
+        ViewFrom::Below => total.saturating_sub(run.first + run.count),
+    };
+    let below = total.saturating_sub(above + run.count);
+    match (above, below, run.count) {
+        (0, 0, _) => "All flaps".to_owned(),
+        (0, _, 1) => "Top flap".to_owned(),
+        (0, _, count) => format!("Top {count} flaps"),
+        (_, 0, 1) => "Bottom flap".to_owned(),
+        (_, 0, count) => format!("Bottom {count} flaps"),
+        (above, _, 1) => format!("Flap {} from the top", above + 1),
+        (above, _, count) => format!("Flaps {} to {} from the top", above + 1, above + count),
+    }
+}
+
+/// A choice of flaps in the list, with the size of the paper it moves: two
+/// flaps at one place differ by it, "the small tip" from "the large flap".
+pub fn flap_choice(run: FlapRun, total: usize, side: ViewFrom, area: f64) -> String {
+    format!("{}: {:.0} cm²", flaps(run, total, side), area * 1e4)
+}
+
+/// A measured point: how far along its edge it lies.
+pub fn measured(length: f64) -> String {
+    format!("{:.1} mm along the yellow edge.", length * 1000.0)
+}
+
+/// The folds that cannot open, by their rows in the step list.
+pub fn stay_shut(rows: &[usize]) -> String {
+    let rows: Vec<String> = rows.iter().map(usize::to_string).collect();
+    match rows.as_slice() {
+        [] => String::new(),
+        [row] => format!("The fold of step {row} stays shut: a later fold holds it."),
+        [first @ .., last] => {
+            format!("The folds of steps {} and {last} stay shut: later folds hold them.", first.join(", "))
+        }
     }
 }
 
@@ -361,7 +443,10 @@ pub fn shape_refusal(error: &ShapeError, row: impl Fn(usize) -> usize) -> String
         ShapeError::LaidFlat { step } => {
             format!("A later fold laid the fold of step {} flat again, so it cannot open.", row(*step))
         }
-        ShapeError::BendCollides { .. } => "This pushes a bent corner through paper.".to_owned(),
+        ShapeError::BendCollides { .. } => "This pushes a bent corner through paper. Remove the bend first.".to_owned(),
+        ShapeError::BendCrosses { .. } => {
+            "A bend runs across this fold, so the fold cannot move. Remove the bend first.".to_owned()
+        }
         other => shape_error(other),
     }
 }

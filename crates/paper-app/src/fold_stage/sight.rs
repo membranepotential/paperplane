@@ -16,11 +16,12 @@
 use std::sync::Arc;
 
 use paper_fold::{Bend, Crease, CreaseKind, MirrorLine, Packet, PaperPoint, ViewFrom, preview_step};
-use paper_geom::DVec2;
+use paper_geom::{ConvexPolygon, DVec2, Line2};
 
 use super::panels::Emphasis;
 use super::pick::{Picks, Ticks};
 use super::propose::{Draft, FlapPick, Kind};
+use super::settle::{self, Edit};
 use super::steps::{Entry, Insight, entry_of};
 use crate::plane::Plane;
 
@@ -93,7 +94,12 @@ pub struct Sight {
     /// The line of the entry shown last on the unfolded sheet, if it is one
     /// line: what "Set as mirror line" takes.
     pub line_shown: Option<(PaperPoint, PaperPoint)>,
+    /// True if the entry shown last can be made the other way: the engine
+    /// folds the plane with it turned.
+    pub turns: bool,
     pub proposal: Memo<Asked, super::propose::Proposal>,
+    /// The answer for the choice of flaps under the pointer.
+    pub hovered: Memo<Asked, super::propose::Proposal>,
     pub choices: Memo<Asked, Vec<super::propose::Choice>>,
     pub bend: Memo<AskedBend, super::shaping::BendProposal>,
 }
@@ -108,7 +114,8 @@ impl Sight {
         }
         let packet = plane.packet_after(steps);
         let mirror = plane.program().mirror.on_paper(packet.paper());
-        let last = steps.checked_sub(1).and_then(|step| entry_of(&insight.entries, step)).map(|at| &insight.entries[at]);
+        let last =
+            steps.checked_sub(1).and_then(|step| entry_of(&insight.entries, step)).map(|at| &insight.entries[at]);
         *self = Sight {
             of: Some(shown),
             picks: Arc::new(Picks::of(packet, ticks, side)),
@@ -116,8 +123,13 @@ impl Sight {
             mirror: on_the_side_seen(packet, side, mirror.map(|line| pieces_of(packet, &line)).unwrap_or_default()),
             layers: packet.thickest_place().layers,
             creases: creases_shown(plane, &insight.entries, steps),
-            line_shown: last.filter(|entry| entry.steps.len() == 1).and_then(|entry| line_on_paper(plane, entry.steps.start)),
+            line_shown: last
+                .filter(|entry| entry.steps.len() == 1)
+                .and_then(|entry| line_on_paper(plane, entry.steps.start)),
+            turns: last
+                .is_some_and(|entry| settle::edited(plane.program(), &Edit::Turn(entry.steps.clone())).is_some()),
             proposal: Memo::default(),
+            hovered: Memo::default(),
             choices: Memo::default(),
             bend: Memo::default(),
         };
@@ -132,22 +144,42 @@ fn guide_lines(packet: &Packet) -> Vec<(DVec2, DVec2)> {
 
 /// The pieces of a line of the paper on the facets of a packet, on the
 /// paper.
-fn pieces_of(packet: &Packet, line: &paper_geom::Line2) -> Vec<(DVec2, DVec2)> {
+fn pieces_of(packet: &Packet, line: &Line2) -> Vec<(DVec2, DVec2)> {
     let facets = packet.facets().iter();
-    facets.filter_map(|facet| facet.outline.line_interval(line)).map(|(enter, exit)| (line.at(enter), line.at(exit))).collect()
+    facets
+        .filter_map(|facet| facet.outline.line_interval(line))
+        .map(|(enter, exit)| (line.at(enter), line.at(exit)))
+        .collect()
 }
 
-/// Those of the stretches of the paper that the viewer sees: the paper at
-/// their middle is the layer on that side. On the packet.
+/// The parts of stretches of the paper that the viewer sees: where the
+/// paper of the stretch is the layer on that side. Each stretch lies on one
+/// facet. On the packet.
 fn on_the_side_seen(packet: &Packet, side: ViewFrom, stretches: Vec<(DVec2, DVec2)>) -> Vec<(DVec2, DVec2)> {
-    let seen = |&(from, to): &(DVec2, DVec2)| {
-        let middle = (from + to) / 2.0;
-        let place = packet.locate(PaperPoint(middle))?;
-        let first = packet.layers_at(place, side).first().is_some_and(|top| top.point.0.distance(middle) < SAME_POINT);
+    let outlines: Vec<ConvexPolygon> = packet.facets().iter().map(paper_fold::Facet::packet_outline).collect();
+    let mut seen = Vec::new();
+    for (from, to) in stretches {
         let ends = packet.locate(PaperPoint(from)).zip(packet.locate(PaperPoint(to)));
-        ends.filter(|_| first)
-    };
-    stretches.iter().filter_map(seen).collect()
+        let Some((line, length)) = ends.and_then(|(a, b)| Some((Line2::through(a, b)?, a.distance(b)))) else {
+            continue;
+        };
+        // Another layer covers the stretch from where it enters that
+        // layer's outline to where it leaves it.
+        let mut cuts = vec![0.0, length];
+        for (enter, exit) in outlines.iter().filter_map(|outline| outline.line_interval(&line)) {
+            cuts.extend([enter.clamp(0.0, length), exit.clamp(0.0, length)]);
+        }
+        cuts.sort_by(f64::total_cmp);
+        for part in cuts.windows(2).filter(|part| part[1] - part[0] > SAME_POINT) {
+            let middle = (part[0] + part[1]) / 2.0;
+            let on_paper = from.lerp(to, middle / length);
+            let first = packet.layers_at(line.at(middle), side).first().map(|layer| layer.point.0);
+            if first.is_some_and(|first| first.distance(on_paper) < SAME_POINT) {
+                seen.push((line.at(part[0]), line.at(part[1])));
+            }
+        }
+    }
+    seen
 }
 
 /// The creases of the paper after `shown` steps, those of the entry shown
@@ -228,18 +260,24 @@ mod tests {
     }
 
     /// The mirror line shows on the paper where the viewer sees the layer
-    /// it runs on: all along the sheet, and not at all on a dart folded in
-    /// half, whose centre line is its folded edge.
+    /// it runs on: all along the sheet, and under a flap folded over it
+    /// only from the other side.
     #[test]
     fn the_mirror_line_shows_where_the_viewer_sees_its_paper() {
-        let plane = Plane::new(Origin::Preset(Preset::ClassicDart));
+        let plane = Plane::new(Origin::Preset(Preset::NakamuraLock));
+        let length = |pieces: &[(DVec2, DVec2)]| pieces.iter().map(|(from, to)| from.distance(*to)).sum::<f64>();
         let on_the_sheet = sight_of(&plane, 0).mirror;
-        assert_eq!(on_the_sheet.len(), 1);
-        let (from, to) = on_the_sheet[0];
-        assert!((from.x - 0.105).abs() < 1e-9 && (from.y - to.y).abs() > 0.29, "{on_the_sheet:?}");
-        // After the corner folds the flaps cover its upper part.
-        let covered: f64 = sight_of(&plane, 3).mirror.iter().map(|(from, to)| from.distance(*to)).sum();
-        assert!(covered < 0.297 - 0.05, "{covered}");
+        assert!((length(&on_the_sheet) - 0.297).abs() < 1e-9, "{on_the_sheet:?}");
+        assert!(on_the_sheet.iter().all(|(from, to)| (from.x - 0.105).abs() < 1e-9 && (to.x - 0.105).abs() < 1e-9));
+        // After the roof is folded down over the walls, it covers the line
+        // on the walls from above: the line shows on the roof, and below it.
+        let mut insight = Insight::default();
+        insight.refresh(&plane);
+        let mut below = Sight::default();
+        below.refresh(&plane, &insight, 4, Ticks::Off, ViewFrom::Below);
+        let above = sight_of(&plane, 4).mirror;
+        assert!((length(&above) - 0.192).abs() < 1e-6, "on the roof and on the wall below its tip: {above:?}");
+        assert!((length(&below.mirror) - 0.192).abs() < 1e-6, "from below the walls show it: {:?}", below.mirror);
     }
 
     #[test]

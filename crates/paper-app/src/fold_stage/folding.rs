@@ -3,27 +3,27 @@
 
 use std::sync::Arc;
 
-use egui::{Key, Modifiers, Pos2, Ui};
-use paper_fold::{
-    CreaseKind, FoldFailure, HingeAngle, Packet, PaperPoint, PlaneGeometry, Shape, Step, ViewFrom, shape,
-};
+use egui::{Align2, Key, Modifiers, Pos2, Ui};
+use paper_fold::{FoldFailure, HingeAngle, Packet, PlaneGeometry, Shape, Step, ViewFrom, shape};
 use paper_geom::{Angle, ConvexPolygon, DVec2, Line2};
 use paper_render::Pose;
 
 use super::bench::{self, Bench};
 use super::gesture::{Gesture, Grip, PointerInput, Reach};
-use super::pick::{Picks, Ticks};
-use super::propose::{Ask, FlapPick, Kind, Moved, Proposal, Refusal, propose};
+use super::panels::Measured;
+use super::pick::{Anchor, Picks, Ticks};
+use super::propose::{Ask, Choice, Draft, FlapPick, FlapRun, Kind, Moved, Proposal, Refusal, choices, propose};
+use super::sight::Asked;
 use super::steps::entry_of;
-use super::{Action, Command, FoldState, FoldTab, FoldTool, Menu, ROOM, Turning, Way, panels, text};
+use super::{Action, Command, FoldState, FoldTab, FoldTool, Menu, ROOM, Turn, Turning, Waiting, Way, panels, text};
 use crate::plane::{Plane, Source, Start};
 use crate::screen::{
     CameraRequest, Ghost, GhostTone, Mark, MarkKind, PanelAreas, Placed, Pointer, SceneContent, ScreenFrame,
     ScreenOutput, ViewInput, WORK_SPOT,
 };
-use crate::ui::pen::Pen;
-use crate::ui::registry::TestId;
-use crate::ui::widgets::{self, Tone};
+use crate::ui::pen::{Dash, Ink, Pen, Weight};
+use crate::ui::registry::{self, TestId};
+use crate::ui::widgets::{self, Scale, Tone, Unit};
 use crate::ui::{text as shell_text, theme};
 use crate::view::Orbit;
 
@@ -44,12 +44,22 @@ const REASON_WIDTH: f32 = 240.0;
 const REASON_HEIGHT: f32 = 120.0;
 const REASON_GAP: f32 = 20.0;
 
+/// The width of the card with the measures of a line, in points.
+const MEASURE_WIDTH: f32 = 200.0;
+
 /// Half the length of the cross on the place a refusal names, in metres.
 const CROSS: f64 = 0.006;
+
+/// The length of the free line that stands for the nearest line the engine
+/// offers, in metres. Only its direction matters.
+const NEAREST_LINE: f64 = 0.1;
 
 /// The camera of the Fold step: from the near end, like a sheet on a desk.
 const YAW: Angle = Angle::from_degrees(0.0);
 const PITCH: Angle = Angle::from_degrees(58.0);
+
+/// The mirror line on the paper: a centre line, as in a technical drawing.
+const MIRROR_PEN: Pen = Pen::new(Ink::Pencil, Weight::Regular, Dash::DashDot);
 
 /// How many times thicker than real the renderer draws this paper.
 pub fn exaggeration(geometry: &Arc<PlaneGeometry>) -> f64 {
@@ -57,7 +67,7 @@ pub fn exaggeration(geometry: &Arc<PlaneGeometry>) -> f64 {
 }
 
 /// What the keys ask for in one frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Keys {
     pub walk: Option<Way>,
     pub cancel: bool,
@@ -79,6 +89,11 @@ pub fn pressed_anew(input: &mut egui::InputState, modifiers: Modifiers, key: Key
 
 impl Keys {
     pub fn read(ui: &Ui) -> Keys {
+        // A field the player types in keeps its keys: the arrows move in
+        // the number, Enter ends it.
+        if ui.ctx().egui_wants_keyboard_input() {
+            return Keys::default();
+        }
         ui.input_mut(|input| {
             let mut pressed = |key: Key| pressed_anew(input, Modifiers::NONE, key);
             let back = pressed(Key::ArrowLeft) | pressed(Key::ArrowUp);
@@ -127,7 +142,7 @@ pub fn read_pointer(ui: &Ui, view: &ViewInput) -> PointerInput {
 pub struct Table<'a> {
     pub packet: &'a Packet,
     pub bench: Bench,
-    pub picks: Picks,
+    pub picks: &'a Picks,
 }
 
 impl Table<'_> {
@@ -138,27 +153,63 @@ impl Table<'_> {
 
 /// Draws the Fold step for one frame.
 pub fn show(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &mut FoldState, plane: &mut Plane) -> ScreenOutput {
-    let keys = Keys::read(ui);
+    // The question first: its dialog takes Enter and Escape for itself, and
+    // while it is open no other key or control of the step acts.
+    let asked = match &state.action {
+        Action::Confirming { keep, .. } => {
+            let later = plane.program().steps.len().saturating_sub(*keep);
+            Some(widgets::confirm_dialog(ui, "fold-discard", &text::discard(later), text::DISCARD, text::KEEP))
+        }
+        _ => None,
+    };
+    let keys = match asked {
+        Some(answer) => {
+            if let Some(answer) = answer {
+                state.apply(plane, Command::Answer(answer));
+            }
+            // What the dialog left of the keys is not for the step behind it.
+            let _ = Keys::read(ui);
+            Keys::default()
+        }
+        None => Keys::read(ui),
+    };
     if let Some(way) = keys.walk {
         state.apply(plane, Command::Walk(way));
     }
-    if keys.cancel && !matches!(state.action, Action::Confirming { .. }) {
-        state.action = Action::default();
-    }
-    if let Action::Turning(turning) = &mut state.action {
-        turning.elapsed += frame.dt;
-        if turning.elapsed >= TURN_SECONDS {
-            state.action = Action::default();
+    if keys.cancel {
+        match state.action {
+            Action::Choosing(_) => state.close_the_list(),
+            _ => state.action = Action::default(),
         }
     }
-    let (mut output, command) = draw(ui, frame, state, plane, keys);
+    if let Some(turning) = &mut state.turning {
+        turning.elapsed += frame.dt;
+        if turning.elapsed >= TURN_SECONDS {
+            state.turning = None;
+        }
+    }
+    let shown = state.progress.steps(plane.folded_steps());
+    state.sight.refresh(plane, &state.insight, shown, Ticks::Off, state.side);
+    let (mut output, command) = draw(ui, frame, state, plane, keys, shown);
     if let Some(command) = command {
         state.apply(plane, command);
         // The frame after a change shows its result.
         output.animating = true;
     }
-    output.animating |= matches!(state.action, Action::Turning(_));
+    output.animating |= state.turning.is_some();
     output
+}
+
+/// The line the view shows as chosen: the one the gesture holds, or the one
+/// that waits behind an open list or behind the question.
+fn line_shown(action: &Action) -> Gesture {
+    let waiting = |Waiting { draft, flaps }: Waiting| Gesture::Proposed { draft, flaps };
+    match action {
+        Action::Line(gesture) => *gesture,
+        Action::Choosing(menu) => menu.waiting().map_or(Gesture::Idle, waiting),
+        Action::Confirming { draft, flaps, .. } => Gesture::Proposed { draft: *draft, flaps: *flaps },
+        Action::Bending(_) => Gesture::Idle,
+    }
 }
 
 fn draw(
@@ -167,99 +218,150 @@ fn draw(
     state: &mut FoldState,
     plane: &Plane,
     keys: Keys,
+    shown: usize,
 ) -> (ScreenOutput, Option<Command>) {
-    let shown = state.progress.steps(plane.folded_steps());
     let packet = plane.packet_after(shown);
     let flat = plane.flat_after(shown);
     let (layers, thicker) = flat.map_or((1, 1.0), |flat| (bench::layers(flat), exaggeration(flat)));
-    let table =
-        Table { packet, bench: Bench::new(WORK_SPOT, packet, layers, thicker), picks: Picks::of(packet, Ticks::Off) };
+    let picks = Arc::clone(&state.sight.picks);
+    let (tool, kind, side) = (state.tool, state.kind, state.side);
+    let table = Table { packet, bench: Bench::new(WORK_SPOT, packet, layers, thicker).seen_from(side), picks: &picks };
     let metrics = widgets::metrics(ui);
+    let narrow = matches!(frame.areas.panels, PanelAreas::Sheet { .. });
     let to_window = |at: DVec2| table.to_window(frame.view, at);
     let on_packet = |at: Pos2| table.bench.pick(&frame.view.ray(at));
+    let free_hand = ui.input(|input| input.modifiers.alt);
     let reach =
-        Reach { picks: &table.picks, to_screen: &to_window, on_packet: &on_packet, within: metrics.snap_distance };
+        Reach { picks: &picks, to_screen: &to_window, on_packet: &on_packet, within: metrics.snap_distance, free_hand };
 
+    // The lists of the narrow tool row belong to it: a window made wide
+    // shows the tools side by side.
+    if !narrow && matches!(state.action, Action::Choosing(Menu::Tool | Menu::Kind(_))) {
+        state.close_the_list();
+    }
     let mut pointer = Pointer::Camera;
     if let Action::Line(gesture) = &mut state.action {
-        *gesture = gesture.after(state.tool, &read_pointer(ui, frame.view), &reach);
+        let input = read_pointer(ui, frame.view);
+        *gesture = gesture.after(tool, &input, &reach);
         if gesture.holds_the_pointer() {
             pointer = Pointer::Screen;
         }
+        // A press on the paper is taken at once: the paper stops turning.
+        if input.pressed.is_some() && gesture.holds_the_pointer() {
+            state.turning = None;
+        }
     }
-    let state = &*state;
-    let gesture = match state.action {
-        Action::Line(gesture) => gesture,
-        _ => Gesture::Idle,
-    };
+    let gesture = line_shown(&state.action);
+    let interactive = matches!(state.action, Action::Line(_));
     let mirror = state.mirror.then_some(plane.program().mirror);
-    let ask = |draft, flaps| Ask { packet, picks: &table.picks, draft, kind: state.kind, mirror, flaps };
-    let chosen = gesture.draft(state.tool, &reach);
-    let proposal = chosen.map(|(draft, flaps)| propose(&ask(draft, flaps)));
-    let waits = matches!(gesture, Gesture::Proposed { .. });
+    let ask = |draft: Draft, flaps: FlapPick| Ask { packet, picks: &picks, draft, kind, mirror, flaps, side };
+    let chosen = gesture.draft(tool, &reach);
+    let waiting = match gesture {
+        Gesture::Proposed { draft, flaps } => Some(Waiting { draft, flaps }),
+        _ => None,
+    };
+    // The engine is asked once about a line: the answer is kept while the
+    // line, the flaps, the kind and "Mirror" stay as they are.
+    let proposal: Option<Proposal> = chosen.map(|(draft, flaps)| {
+        state.sight.proposal.get(Asked { draft, flaps, kind, mirror }, || propose(&ask(draft, flaps))).clone()
+    });
+    let offered: Vec<Choice> = match (waiting, &proposal) {
+        (Some(Waiting { draft, .. }), Some(Ok(offer))) if offer.flaps.total > 1 => {
+            let asked = Asked { draft, flaps: FlapPick::Suggested, kind, mirror };
+            state.sight.choices.get(asked, || choices(&ask(draft, FlapPick::Suggested))).clone()
+        }
+        _ => Vec::new(),
+    };
 
     let mut command = side_panels(ui, frame, state, plane, shown);
-    let (from_row, hovered_flaps) = tool_row(ui, frame, state, proposal.as_ref().filter(|_| waits), shown);
-    command = command.or(from_row);
+    let row = tool_row(ui, frame, state, waiting.zip(proposal.as_ref()), &offered, shown);
+    command = command.or(row.command);
     if keys.commit
-        && waits
+        && interactive
+        && waiting.is_some()
         && let Some(Ok(offer)) = &proposal
     {
         command = Some(Command::Fold { steps: offer.steps.clone(), keep: shown });
     }
-    if let Action::Confirming { keep, .. } = &state.action {
-        let later = plane.program().steps.len().saturating_sub(*keep);
-        let answer = widgets::confirm_dialog(ui, "fold-discard", &text::discard(later), text::DISCARD, text::KEEP);
-        command = command.or(answer.map(Command::Answer));
+    if let (true, Some(Waiting { draft, .. })) = (interactive, waiting) {
+        command = command.or(measure_card(ui, frame.view, &picks, draft, &to_window).map(Command::Line));
     }
 
     // The ghost follows the choice of flaps under the pointer.
-    let previewed = hovered_flaps.zip(chosen).map(|(count, (draft, _))| propose(&ask(draft, FlapPick::Count(count))));
+    let previewed = row.hovered.zip(waiting).map(|(run, Waiting { draft, .. })| {
+        let flaps = FlapPick::Run(run);
+        state.sight.hovered.get(Asked { draft, flaps, kind, mirror }, || propose(&ask(draft, flaps))).clone()
+    });
     let proposal = previewed.or(proposal);
-    let (hint, tone) = hint(state, plane, gesture, proposal.as_ref(), shown);
-    widgets::hint_line(ui, frame.areas.hint, &hint, tone);
-    if let Some(Err(refusal)) = &proposal {
-        let font = egui::FontId::proportional(theme::TEXT_BODY);
-        let in_hint = ui.painter().layout_no_wrap(hint.clone(), font, theme::INK).size().x <= frame.areas.hint.width();
-        let room = if in_hint { Room::Needed } else { Room::Taken };
-        reason_card(ui, frame.view, &table, state.tool, refusal, room);
-    }
+    let state = &*state;
 
     // The mouse shows what a press would take; a finger has no hover.
     let hover = frame.view.response.hover_pos().filter(|_| !metrics.touch && !gesture.holds_the_pointer());
     let aimed = match gesture {
-        Gesture::Dragging { grip, pointer } => reach.grip_at(state.tool, pointer, Some(&grip)),
-        Gesture::Chosen(first) => hover.and_then(|at| reach.grip_at(state.tool, at, Some(&first))),
-        Gesture::Idle | Gesture::Proposed { .. } => hover.and_then(|at| reach.grip_at(state.tool, at, None)),
+        Gesture::Dragging { grip, pointer } => reach.grip_at(tool, pointer, Some(&grip)),
+        Gesture::Chosen(first) => hover.and_then(|at| reach.grip_at(tool, at, Some(&first))),
+        Gesture::Idle | Gesture::Proposed { .. } => hover.and_then(|at| reach.grip_at(tool, at, None)),
+        Gesture::Lost => None,
     };
-    let resting = matches!(state.action, Action::Line(_));
+    let (hint, tone) = hint(state, plane, &picks, gesture, aimed, proposal.as_ref(), shown, metrics.touch);
+    widgets::hint_line(ui, frame.areas.hint, &hint, tone);
+    if let Some(Err(refusal)) = &proposal {
+        // The hint line says the reason. Where it is too short for it, a
+        // card beside the paper says it whole.
+        let font = egui::FontId::proportional(theme::TEXT_BODY);
+        let lines = (frame.areas.hint.height() / (theme::TEXT_BODY * 1.4)).floor().max(1.0);
+        let needed = ui.painter().layout_no_wrap(hint.clone(), font, theme::INK).size().x;
+        let in_hint = needed <= frame.areas.hint.width() * (lines - 0.15 * (lines - 1.0));
+        if !(narrow && in_hint) {
+            let room = if in_hint { Room::Needed } else { Room::Taken };
+            reason_card(ui, frame.view, &table, tool, refusal, room);
+        }
+    }
+
     let mut scene = SceneContent::default();
-    if resting {
-        draw_guides(&mut scene, &table);
-        if !waits {
-            draw_grips(&mut scene, &table, state.tool, gesture.first(), aimed);
+    if state.turning.is_none() {
+        for &(from, to) in &state.sight.guides {
+            scene.polyline(&[table.bench.to_world(from), table.bench.to_world(to)], Pen::PENCIL);
+        }
+        if state.mirror {
+            for &(from, to) in &state.sight.mirror {
+                scene.polyline(&[table.bench.to_world(from), table.bench.to_world(to)], MIRROR_PEN);
+            }
+        }
+        if interactive && waiting.is_none() {
+            draw_grips(&mut scene, &table, tool, gesture.first(), aimed);
         }
         if let Some(proposal) = &proposal {
-            draw_proposal(&mut scene, &table, proposal, state.kind, frame.view.projection.camera.eye);
+            draw_proposal(&mut scene, &table, proposal, kind, frame.view.projection.camera.eye);
+        }
+        if let Some(Waiting { draft, .. }) = waiting {
+            for anchor in draft.points() {
+                draw_measure(&mut scene, &table, &anchor);
+            }
         }
     }
     if metrics.touch
         && let Gesture::Dragging { pointer, .. } = gesture
     {
-        lens(ui, frame.view, &table, pointer, aimed, proposal.as_ref(), state.kind);
+        lens(ui, frame.view, &table, pointer, aimed, proposal.as_ref(), kind);
     }
 
     let lying = flat.map(|flat| Placed { geometry: Arc::clone(flat), pose: table.bench.pose() });
-    let (paper, subject) = match state.action {
-        Action::Turning(turning) => {
-            let share = ease(turning.elapsed / TURN_SECONDS);
+    let (paper, subject) = match state.turning {
+        Some(Turning { turn: Turn::Fold { from, to }, elapsed }) => {
+            let share = ease(elapsed / TURN_SECONDS);
             let framed = |steps: usize| {
                 let packet = plane.packet_after(steps);
-                Bench::new(WORK_SPOT, packet, 1, 1.0).bounds(packet)
+                Bench::new(WORK_SPOT, packet, 1, 1.0).seen_from(side).bounds(packet)
             };
-            (turned(plane, &turning, share).or(lying), bench::between(framed(turning.from), framed(turning.to), share))
+            (turned(plane, from, to, share, side).or(lying), bench::between(framed(from), framed(to), share))
         }
-        _ => (lying, table.bench.bounds(packet)),
+        Some(Turning { turn: Turn::Over, elapsed }) => {
+            let (min, max) = bench::extent(packet);
+            let pose = table.bench.pose_turning_over(ease(elapsed / TURN_SECONDS), (max.x - min.x) / 2.0);
+            (flat.map(|flat| Placed { geometry: Arc::clone(flat), pose }), table.bench.bounds(packet))
+        }
+        None => (lying, table.bench.bounds(packet)),
     };
     scene.paper = paper;
     let camera = CameraRequest::Orbit(Orbit { subject, yaw: YAW, pitch: PITCH, room: ROOM });
@@ -272,13 +374,14 @@ fn ease(share: f64) -> f64 {
     share * share * (3.0 - 2.0 * share)
 }
 
-/// The paper while it turns: the packet after the later of the two steps,
-/// with the folds between them opened by the angle they have reached.
-/// `None` if nothing turns, as for a crease, or if the engine cannot show
-/// the fold half open; the view then shows the paper as it will lie.
-fn turned(plane: &Plane, turning: &Turning, share: f64) -> Option<Placed> {
-    let (low, high) = (turning.from.min(turning.to), turning.from.max(turning.to));
-    let shut = if turning.to > turning.from { share } else { 1.0 - share };
+/// The paper while it turns from the packet after `from` steps to the one
+/// after `to`: the packet after the later of the two, with the folds
+/// between them opened by the angle they have reached. `None` if nothing
+/// turns, as for a crease, or if the engine cannot show the fold half open;
+/// the view then shows the paper as it will lie.
+fn turned(plane: &Plane, from: usize, to: usize, share: f64, side: ViewFrom) -> Option<Placed> {
+    let (low, high) = (from.min(to), from.max(to));
+    let shut = if to > from { share } else { 1.0 - share };
     let angle = Angle::from_degrees((shut * 180.0).clamp(NEVER_QUITE, 180.0 - NEVER_QUITE));
     let folds = (low..high).filter(|&step| matches!(plane.program().steps.get(step), Some(Step::Fold { .. })));
     let hinges: Vec<HingeAngle> = folds.map(|step| HingeAngle { step, angle }).collect();
@@ -289,11 +392,13 @@ fn turned(plane: &Plane, turning: &Turning, share: f64) -> Option<Placed> {
     // The middle of the paper goes from where it was to where it will be.
     let middle = |steps: usize| bench::middle(plane.packet_after(steps));
     let bench = Bench::new(WORK_SPOT, packet, bench::layers(flat), exaggeration(flat))
-        .centred_on(middle(turning.from).lerp(middle(turning.to), share));
+        .seen_from(side)
+        .centred_on(middle(from).lerp(middle(to), share));
     let geometry = shape(packet, &Shape { hinges, bends: Vec::new(), orientation: bench.orientation() }).ok()?;
     // A flap that swings under the paper lifts the paper off the bench.
+    let lying = bench.pose();
     let corners = geometry.panels().iter().flat_map(|panel| panel.outline());
-    let lowest = corners.map(|corner| corner.y).fold(0.0, f64::min);
+    let lowest = corners.map(|corner| bench.height_of(lying.transform_point(*corner))).fold(0.0, f64::min);
     Some(Placed { geometry: Arc::new(geometry), pose: bench.pose_lifted_by(-lowest) })
 }
 
@@ -314,15 +419,15 @@ fn side_panels(
                 let command = panels::steps(ui, state, plane, Some(shown));
                 widgets::separator(ui);
                 widgets::panel_title(ui, text::CREASE_PATTERN);
-                panels::crease_pattern(ui, state, plane, shown);
+                panels::crease_pattern(ui, state, plane);
                 command
             });
             let from_right = widgets::panel(ui, "fold-right", right, |ui| {
                 widgets::panel_title(ui, text::SHEET);
-                let command = panels::sheet(ui, state, plane, shown);
+                let command = panels::sheet(ui, state, plane, Measured::Packet(shown));
                 widgets::separator(ui);
                 widgets::panel_title(ui, text::BALANCE);
-                panels::balance(ui, plane);
+                panels::balance(ui, state, plane);
                 command
             });
             from_left.or(from_right)
@@ -330,13 +435,13 @@ fn side_panels(
         PanelAreas::Sheet { tab, body: Some(body) } => widgets::panel_body(ui, "fold-sheet", body, |ui| match tab {
             FoldTab::Steps => panels::steps(ui, state, plane, Some(shown)),
             FoldTab::Pattern => {
-                panels::crease_pattern(ui, state, plane, shown);
+                panels::crease_pattern(ui, state, plane);
                 None
             }
             FoldTab::Balance => {
-                let command = panels::sheet(ui, state, plane, shown);
+                let command = panels::sheet(ui, state, plane, Measured::Packet(shown));
                 widgets::separator(ui);
-                panels::balance(ui, plane);
+                panels::balance(ui, state, plane);
                 command
             }
         }),
@@ -344,94 +449,119 @@ fn side_panels(
     }
 }
 
+/// What the tool row asks for, and the choice of flaps under the pointer.
+struct Row {
+    command: Option<Command>,
+    hovered: Option<FlapRun>,
+}
+
 /// The tool row: the tools while the player chooses a line, and what to do
-/// with the line once it waits. Also returns the choice of flaps under the
-/// pointer.
+/// with the line once it waits.
+///
+/// While a fold turns into place the tools take no press and show it: the
+/// button "Fold" has just made way for them, and a second click on its
+/// place is not meant for the tool that now lies there.
 fn tool_row(
     ui: &mut Ui,
     frame: &ScreenFrame<'_, FoldTab>,
     state: &FoldState,
-    waiting: Option<&Proposal>,
+    waiting: Option<(Waiting, &Proposal)>,
+    offered: &[Choice],
     shown: usize,
-) -> (Option<Command>, Option<usize>) {
+) -> Row {
     let narrow = matches!(frame.areas.panels, PanelAreas::Sheet { .. });
-    let mut hovered = None;
-    let mut buttons = Vec::new();
+    let settled = !matches!(state.turning, Some(Turning { turn: Turn::Fold { .. }, .. }));
+    let open = match state.action {
+        Action::Choosing(menu) => Some(menu),
+        _ => None,
+    };
+    // The button that opened the list, which stands over it.
+    let mut opener = None;
     let command = widgets::tool_row(ui, "fold-tools", frame.areas.tool_row, |ui| {
         let mut command = None;
-        let mut button = |ui: &mut Ui, id: TestId, label: &str, selected: bool| {
-            let response = widgets::tool_button(ui, id, label, selected, true);
-            buttons.push(response.rect);
-            response
-        };
+        let button =
+            |ui: &mut Ui, id: TestId, label: &str, selected: bool| widgets::tool_button(ui, id, label, selected, true);
         match waiting {
-            Some(Ok(offer)) => {
-                let commit = text::commit(state.kind, offer.steps.len());
+            Some((line, Ok(offer))) => {
+                let commit =
+                    if narrow { text::commit(state.kind, 1) } else { text::commit(state.kind, offer.steps.len()) };
                 if button(ui, TestId::new("fold-commit"), commit, true).on_hover_text(text::COMMIT_TIP).clicked() {
                     command = Some(Command::Fold { steps: offer.steps.clone(), keep: shown });
                 }
                 if button(ui, TestId::new("fold-cancel"), text::CANCEL, false).clicked() {
                     command = Some(Command::Cancel);
                 }
+                let other_side = if narrow { text::OTHER_SIDE_SHORT } else { text::OTHER_SIDE };
                 if state.kind != Kind::Crease
-                    && button(ui, TestId::new("fold-flip"), text::OTHER_SIDE, false)
+                    && button(ui, TestId::new("fold-flip"), other_side, false)
                         .on_hover_text(text::OTHER_SIDE_TIP)
                         .clicked()
                 {
                     command = Some(Command::Flip);
                 }
-                if offer.flaps.legal.len() > 1 {
-                    widgets::tool_gap(ui);
-                    for &count in &offer.flaps.legal {
-                        let label = text::flaps(state.kind, count, offer.flaps.total);
-                        let id = TestId::indexed("fold-flaps", count);
-                        let response = button(ui, id, &label, count == offer.flaps.chosen);
-                        if response.hovered() {
-                            hovered = Some(count);
-                        }
-                        if response.clicked() {
-                            command = Some(Command::Flaps(count));
-                        }
+                if offered.len() > 1 {
+                    let chosen = text::flaps(offer.flaps.chosen, offer.flaps.total, state.side);
+                    let label = if narrow { text::FLAPS_SHORT } else { chosen.as_str() };
+                    let is_open = matches!(open, Some(Menu::Flaps(_)));
+                    let flaps = button(ui, TestId::new("fold-flaps"), label, is_open).on_hover_text(text::FLAPS_TIP);
+                    if flaps.clicked() {
+                        command = Some(Command::Menu((!is_open).then_some(Menu::Flaps(line))));
+                    }
+                    if is_open {
+                        opener = Some(flaps.rect);
                     }
                 }
             }
-            Some(Err(refusal)) => {
+            Some((_, Err(refusal))) => {
+                let nearest = if narrow { text::NEAREST_SHORT } else { text::NEAREST };
                 if let Some(line) = refusal.instead
-                    && button(ui, TestId::new("fold-nearest"), text::NEAREST, true)
-                        .on_hover_text(text::NEAREST_TIP)
-                        .clicked()
+                    && button(ui, TestId::new("fold-nearest"), nearest, true).on_hover_text(text::NEAREST_TIP).clicked()
                 {
-                    command = Some(Command::Nearest(line));
+                    command = Some(Command::Line(Draft::Free { from: line.point(), to: line.at(NEAREST_LINE) }));
                 }
                 if button(ui, TestId::new("fold-cancel"), text::CANCEL, false).clicked() {
                     command = Some(Command::Cancel);
                 }
-                if button(ui, TestId::new("fold-flip"), text::OTHER_SIDE, false).clicked() {
+                let other_side = if narrow { text::OTHER_SIDE_SHORT } else { text::OTHER_SIDE };
+                if button(ui, TestId::new("fold-flip"), other_side, false).clicked() {
                     command = Some(Command::Flip);
                 }
             }
             None if narrow => {
-                let tool = button(ui, TestId::new("tool-menu"), text::tool(state.tool), false);
+                let is_open = matches!(open, Some(Menu::Tool));
+                let tool = widgets::tool_button(ui, TestId::new("tool-menu"), text::tool(state.tool), is_open, settled);
                 if tool.clicked() {
-                    let open = state.action == Action::Choosing(Menu::Tool);
-                    command = Some(Command::Menu((!open).then_some(Menu::Tool)));
+                    command = Some(Command::Menu((!is_open).then_some(Menu::Tool)));
+                }
+                if is_open {
+                    opener = Some(tool.rect);
                 }
             }
             None => {
                 for tool in FoldTool::ALL {
-                    let response = button(ui, tool.test_id(), text::tool(tool), state.tool == tool);
-                    if response.on_hover_text(text::tool_hint(tool)).clicked() {
+                    let response =
+                        widgets::tool_button(ui, tool.test_id(), text::tool(tool), state.tool == tool, settled);
+                    if response.on_hover_text(text::tool_tip(tool)).clicked() {
                         command = Some(Command::Tool(tool));
                     }
                 }
             }
         }
+        // On a phone a line that waits has the row to itself: its buttons
+        // fill it. The kind and "Mirror" are set before the line is chosen.
+        if narrow && waiting.is_some() {
+            return command;
+        }
         widgets::tool_gap(ui);
         if narrow {
-            let kind = button(ui, TestId::new("kind-menu"), text::kind(state.kind), false);
+            let is_open = matches!(open, Some(Menu::Kind(_)));
+            let kind = button(ui, TestId::new("kind-menu"), text::kind(state.kind), is_open);
             if kind.clicked() {
-                let open = state.action == Action::Choosing(Menu::Kind);
-                command = Some(Command::Menu((!open).then_some(Menu::Kind)));
+                let line = waiting.map(|(line, _)| line);
+                command = Some(Command::Menu((!is_open).then_some(Menu::Kind(line))));
+            }
+            if is_open {
+                opener = Some(kind.rect);
             }
         } else {
             for kind in Kind::ALL {
@@ -451,11 +581,9 @@ fn tool_row(
         }
         command
     });
-    let from_menu = match state.action {
-        Action::Choosing(menu) => menu_list(ui, frame, menu, &buttons),
-        _ => None,
-    };
-    (command.or(from_menu), hovered)
+    let from_list = open.map(|menu| menu_list(ui, frame, state, menu, opener, offered));
+    let (chosen, hovered) = from_list.map_or((None, None), |list| (list.command, list.hovered));
+    Row { command: command.or(chosen), hovered }
 }
 
 fn kind_id(kind: Kind) -> TestId {
@@ -466,57 +594,227 @@ fn kind_id(kind: Kind) -> TestId {
     })
 }
 
-/// The list a button of the narrow tool row opens, above the row.
-fn menu_list(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, menu: Menu, buttons: &[egui::Rect]) -> Option<Command> {
-    let (name, title, labels): (&'static str, &str, Vec<&str>) = match menu {
-        Menu::Tool => ("tool-choice", text::TOOL, FoldTool::ALL.iter().map(|&tool| text::tool(tool)).collect()),
-        Menu::Kind => ("kind-choice", text::KIND, Kind::ALL.iter().map(|&kind| text::kind(kind)).collect()),
+/// The list a button of the tool row opens, above the row. Test names:
+/// `tool-choice-N`, `kind-choice-N`, `flap-choice-N`.
+fn menu_list(
+    ui: &mut Ui,
+    frame: &ScreenFrame<'_, FoldTab>,
+    state: &FoldState,
+    menu: Menu,
+    opener: Option<egui::Rect>,
+    offered: &[Choice],
+) -> Row {
+    let total = offered.iter().map(|choice| choice.run.first + choice.run.count).max().unwrap_or(0);
+    let flap_labels: Vec<String> =
+        offered.iter().map(|choice| text::flap_choice(choice.run, total, state.side, choice.area)).collect();
+    let chosen_flaps = match menu {
+        Menu::Flaps(Waiting { flaps: FlapPick::Run(run), .. }) => offered.iter().position(|choice| choice.run == run),
+        _ => None,
     };
-    // The list stands on the hint line, over the button that opened it.
+    let (name, title, labels, selected): (&'static str, &str, Vec<&str>, Option<usize>) = match menu {
+        Menu::Tool => (
+            "tool-choice",
+            text::TOOL,
+            FoldTool::ALL.iter().map(|&tool| text::tool(tool)).collect(),
+            FoldTool::ALL.iter().position(|&tool| tool == state.tool),
+        ),
+        Menu::Kind(_) => (
+            "kind-choice",
+            text::KIND,
+            Kind::ALL.iter().map(|&kind| text::kind(kind)).collect(),
+            Kind::ALL.iter().position(|&kind| kind == state.kind),
+        ),
+        Menu::Flaps(_) => {
+            ("flap-choice", text::FLAPS_TITLE, flap_labels.iter().map(String::as_str).collect(), chosen_flaps)
+        }
+    };
+    // The list stands on the hint line, over the button that opened it,
+    // and inside the window.
     let height = labels.len() as f32 * widgets::metrics(ui).control_height + theme::TEXT_SMALL + 4.0 * theme::SPACE_1;
-    let button = buttons.get(menu as usize).copied().unwrap_or(frame.areas.tool_row);
-    let at = Pos2::new(button.left().max(frame.areas.tool_row.left()), frame.areas.hint.top() - height);
-    let list = egui::Rect::from_min_size(at, egui::vec2(theme::MENU_WIDTH + 2.0 * theme::SPACE_1, height));
-    let choice = widgets::choice_list(ui, name, at, title, &labels);
+    let width = theme::MENU_WIDTH + 2.0 * theme::SPACE_1;
+    let row = frame.areas.tool_row;
+    let button = opener.unwrap_or(row);
+    let left = button.left().min(row.right() - width).max(row.left());
+    let at = Pos2::new(left, (frame.areas.hint.top() - height).max(frame.view.rect.top()));
+    let list = egui::Rect::from_min_size(at, egui::vec2(width, height));
+    let choice = widgets::choice_list_with(ui, name, at, title, &labels, selected);
     let beside = ui.input(|input| {
         input.pointer.any_pressed()
             && input.pointer.press_origin().is_some_and(|at| !list.contains(at) && !button.contains(at))
     });
-    match (choice.chosen, menu) {
+    let command = match (choice.chosen, menu) {
         (Some(index), Menu::Tool) => FoldTool::ALL.get(index).map(|&tool| Command::Tool(tool)),
-        (Some(index), Menu::Kind) => Kind::ALL.get(index).map(|&kind| Command::Kind(kind)),
+        (Some(index), Menu::Kind(_)) => Kind::ALL.get(index).map(|&kind| Command::Kind(kind)),
+        (Some(index), Menu::Flaps(_)) => offered.get(index).map(|choice| Command::Flaps(choice.run)),
         (None, _) => beside.then_some(Command::Menu(None)),
+    };
+    let hovered = match menu {
+        Menu::Flaps(_) => choice.hovered.and_then(|index| offered.get(index)).map(|choice| choice.run),
+        Menu::Tool | Menu::Kind(_) => None,
+    };
+    Row { command, hovered }
+}
+
+/// The points of a line that lie at a measure, with their names.
+fn measured_points(draft: &Draft) -> Vec<(usize, &'static str, Anchor)> {
+    let names = match draft {
+        Draft::PointOnto { .. } => [text::MEASURE_MOVING, text::MEASURE_TARGET],
+        _ => [text::MEASURE_FIRST, text::MEASURE_SECOND],
+    };
+    let points = draft.points().into_iter().enumerate();
+    points.filter(|(_, anchor)| anchor.measure.is_some()).map(|(end, anchor)| (end, names[end], anchor)).collect()
+}
+
+/// The card with the measures of the line that waits: for each of its
+/// points that lies at a measure along an edge, a slider along the edge
+/// and a field to type the distance in. Returns the line with a measure
+/// changed. Test names: `measure-0` and `measure-1` for the sliders,
+/// `measure-0-number` and `measure-1-number` for the fields.
+fn measure_card(
+    ui: &mut Ui,
+    view: &ViewInput,
+    picks: &Picks,
+    draft: Draft,
+    to_window: &dyn Fn(DVec2) -> Option<Pos2>,
+) -> Option<Draft> {
+    let measured = measured_points(&draft);
+    if measured.is_empty() {
+        return None;
     }
+    // The card hides none of the points it sets, where a corner of the
+    // view allows it: the points of the line and the ends they are
+    // measured from.
+    let ends = measured.iter().filter_map(|(_, _, anchor)| anchor.measure.map(|measure| measure.from()));
+    let points = draft.points().into_iter().map(|anchor| anchor.on_packet);
+    let keep_clear: Vec<Pos2> = points.chain(ends).filter_map(to_window).collect();
+    let height = widgets::metrics(ui).control_height;
+    let rows = measured.len() as f32;
+    let frame = egui::Vec2::splat(2.0 * theme::SPACE_3);
+    let with_sliders = egui::vec2(MEASURE_WIDTH, rows * 2.0 * (height + theme::SPACE_2)) + frame;
+    // A view less than twice as high as the card has no room for the
+    // sliders: the fields alone stay.
+    let compact = view.rect.height() < 2.0 * with_sliders.y;
+    let size = if compact { egui::vec2(MEASURE_WIDTH, rows * (height + theme::SPACE_2)) + frame } else { with_sliders };
+    let corner = card_corner(view.rect.shrink(theme::SPACE_4), size, &keep_clear);
+    widgets::overlay_of_width(ui, "fold-measure", view.rect, corner, MEASURE_WIDTH, |ui| {
+        let mut changed = None;
+        for (end, name, anchor) in measured {
+            let Some(measure) = anchor.measure else { continue };
+            let mut millimetres = measure.length * 1000.0;
+            let range = 0.0..=measure.edge.length() * 1000.0;
+            let id = TestId::indexed("measure", end);
+            let response = if compact {
+                number_field(ui, id.part("number"), name, &mut millimetres, range)
+            } else {
+                widgets::number_slider(ui, id, name, &mut millimetres, range, Unit::Millimetres, &Scale::default())
+            };
+            if response.on_hover_text(text::MEASURE_NOTE).changed() {
+                let moved = picks.measured(measure.with_length(millimetres / 1000.0));
+                changed = Some(draft.with_point(end, moved));
+            }
+        }
+        changed
+    })
+}
+
+/// A label with a field for a number of millimetres: the upper half of the
+/// kit's `number_slider`, for a card too small for the slider. The kit has
+/// no field of its own yet.
+fn number_field(
+    ui: &mut Ui,
+    id: TestId,
+    label: &str,
+    millimetres: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+) -> egui::Response {
+    let height = widgets::metrics(ui).control_height;
+    let span = (range.end() - range.start()).abs();
+    let field = ui
+        .horizontal(|ui| {
+            ui.label(egui::RichText::new(label).color(theme::PENCIL));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().interact_size = egui::vec2(theme::NUMBER_FIELD_WIDTH, height);
+                let unit = Unit::Millimetres;
+                let field = egui::DragValue::new(millimetres)
+                    .range(range)
+                    .speed(span / 200.0)
+                    .fixed_decimals(unit.decimals())
+                    .suffix(unit.suffix());
+                ui.add(field)
+            })
+            .inner
+        })
+        .inner;
+    registry::record(ui, id, &field, true);
+    field
+}
+
+/// The corner of `room` for a card of `size` points that hides the fewest
+/// of the places `keep_clear`: the first of top left, top right, bottom
+/// left and bottom right that hides none, else the one that hides fewest.
+fn card_corner(room: egui::Rect, size: egui::Vec2, keep_clear: &[Pos2]) -> Align2 {
+    let corners = [Align2::LEFT_TOP, Align2::RIGHT_TOP, Align2::LEFT_BOTTOM, Align2::RIGHT_BOTTOM];
+    let hidden = |corner: &Align2| {
+        let card = corner.align_size_within_rect(size, room).expand(theme::SPACE_2);
+        keep_clear.iter().filter(|at| card.contains(**at)).count()
+    };
+    corners.into_iter().min_by_key(hidden).unwrap_or(Align2::LEFT_TOP)
 }
 
 /// The one line of guidance: what stops the fold, or what to do next.
+#[expect(clippy::too_many_arguments, reason = "everything the hint depends on, in one place")]
 fn hint(
     state: &FoldState,
     plane: &Plane,
+    picks: &Picks,
     gesture: Gesture,
+    aimed: Option<Grip>,
     proposal: Option<&Proposal>,
     shown: usize,
+    touch: bool,
 ) -> (String, Tone) {
     let total = plane.program().steps.len();
+    let measured = |grip: Option<Grip>| match grip {
+        Some(Grip::Point(Anchor { measure: Some(measure), .. })) => Some(text::measured(measure.length)),
+        _ => None,
+    };
     match (gesture, proposal) {
         (_, Some(Err(refusal))) => (text::refusal(&refusal.why, state.tool, refusal.instead.is_some()), Tone::Problem),
         (Gesture::Proposed { .. }, Some(Ok(offer))) => {
             (text::waiting(state.kind, offer.steps.len()).to_owned(), Tone::Guide)
         }
-        (Gesture::Dragging { .. }, Some(Ok(_))) => (text::LET_GO.to_owned(), Tone::Guide),
-        (Gesture::Dragging { .. }, None) => (text::drag_on(state.tool).to_owned(), Tone::Guide),
-        (Gesture::Chosen(_), _) => (text::second(state.tool).to_owned(), Tone::Guide),
+        (Gesture::Dragging { grip: Grip::Spot(from), .. }, Some(Ok(_))) if matches!(aimed, Some(Grip::Spot(to)) if picks.is_square(from, to)) => {
+            (text::LET_GO_SQUARE.to_owned(), Tone::Guide)
+        }
+        (Gesture::Dragging { .. }, Some(Ok(_))) => match measured(aimed) {
+            Some(measured) => (format!("{measured} {}", text::LET_GO), Tone::Guide),
+            None => (text::LET_GO.to_owned(), Tone::Guide),
+        },
+        (Gesture::Dragging { grip, .. }, None) => match measured(Some(grip)) {
+            Some(measured) => (format!("{measured} {}", text::drag_on(state.tool)), Tone::Guide),
+            None => (text::drag_on(state.tool).to_owned(), Tone::Guide),
+        },
+        (Gesture::Chosen(first), _) => match measured(Some(first)) {
+            Some(measured) => (format!("{measured} {}", text::second(state.tool, touch)), Tone::Guide),
+            None => (text::second(state.tool, touch), Tone::Guide),
+        },
         _ => {
             let entries = &state.insight.entries;
             let last = shown.checked_sub(1).and_then(|step| entry_of(entries, step));
             let one_side = last.is_some_and(|at| entries[at].steps.end != shown);
-            match fold_problem(state, plane) {
-                Some(problem) => (problem, Tone::Problem),
-                None if shown < total => {
+            match (fold_problem(state, plane), state.dropped) {
+                (Some(problem), _) => (problem, Tone::Problem),
+                // What the last edit took from the shape, until the next.
+                (None, Some(dropped)) => (text::dropped(dropped), Tone::Guide),
+                (None, None) if shown < total => {
                     (text::progress(last.map_or(0, |at| at + 1), entries.len(), one_side), Tone::Guide)
                 }
-                None if total == 0 => (text::first_fold(state.tool).to_owned(), Tone::Guide),
-                None => (text::tool_hint(state.tool).to_owned(), Tone::Guide),
+                (None, None) if state.side == ViewFrom::Below => (text::TURNED_OVER.to_owned(), Tone::Guide),
+                (None, None) if total == 0 => (text::first_fold(state.tool, touch), Tone::Guide),
+                (None, None) => match measured(aimed) {
+                    Some(measured) => (measured, Tone::Guide),
+                    None => (text::tool_hint(state.tool, touch), Tone::Guide),
+                },
             }
         }
     }
@@ -558,7 +856,7 @@ fn reason_card(ui: &mut Ui, view: &ViewInput, table: &Table<'_>, tool: FoldTool,
         egui::Rect::from_points(&corners)
     };
     if let Some((within, anchor)) = reason_place(view.rect, paper, place, room) {
-        widgets::overlay(ui, "fold-refusal", within, anchor, |ui| {
+        widgets::overlay_of_width(ui, "fold-refusal", within, anchor, REASON_WIDTH, |ui| {
             widgets::verdict(ui, &text::refusal(&refusal.why, tool, refusal.instead.is_some()), Tone::Problem);
         });
     }
@@ -628,15 +926,24 @@ fn reason_place(view: egui::Rect, paper: egui::Rect, place: Pos2, room: Room) ->
     if room == Room::Needed {
         return None;
     }
-    let nearly = sides.into_iter().max_by(|&a, &b| spare(a).total_cmp(&spare(b)))?;
-    Some(match nearly {
+    // No side has room: the card lies at the edge of the view where it
+    // hides the least of the paper.
+    let at_edge = |side: Side| match side {
         Side::Above => (Rect::from_x_y_ranges(columns, view.y_range()), Align2::CENTER_TOP),
         Side::Below => (Rect::from_x_y_ranges(columns, view.y_range()), Align2::CENTER_BOTTOM),
         Side::Left => (Rect::from_x_y_ranges(view.left()..=view.left() + width, view.y_range()), Align2::LEFT_CENTER),
         Side::Right => {
             (Rect::from_x_y_ranges(view.right() - width..=view.right(), view.y_range()), Align2::RIGHT_CENTER)
         }
-    })
+    };
+    let hidden = |side: Side| {
+        let (within, anchor) = at_edge(side);
+        let size = egui::vec2(width - 2.0 * theme::SPACE_4, REASON_HEIGHT);
+        let card = anchor.align_size_within_rect(size, within.shrink(theme::SPACE_4)).intersect(paper);
+        if card.is_positive() { card.area() } else { 0.0 }
+    };
+    let least = sides.into_iter().min_by(|&a, &b| hidden(a).total_cmp(&hidden(b)))?;
+    Some(at_edge(least))
 }
 
 /// The stretch of `line` over the packet, a little beyond its paper.
@@ -652,24 +959,6 @@ fn across(table: &Table<'_>, line: &Line2) -> Option<(DVec2, DVec2)> {
 pub fn draw_line(scene: &mut SceneContent, table: &Table<'_>, line: &Line2, pen: Pen) {
     if let Some((from, to)) = across(table, line) {
         scene.polyline(&[table.bench.to_world(from), table.bench.to_world(to)], pen);
-    }
-}
-
-/// The guide lines that show on top of the packet, in pencil: the renderer
-/// draws the paper, not what is marked on it.
-fn draw_guides(scene: &mut SceneContent, table: &Table<'_>) {
-    for crease in table.packet.creases().iter().filter(|crease| crease.kind == CreaseKind::Guide) {
-        let middle = (crease.from + crease.to) / 2.0;
-        let Some(place) = table.packet.locate(PaperPoint(middle)) else { continue };
-        let on_top = table
-            .packet
-            .layers_at(place, ViewFrom::Above)
-            .first()
-            .is_some_and(|top| top.point.0.distance(middle) < 1e-6);
-        let ends = table.packet.locate(PaperPoint(crease.from)).zip(table.packet.locate(PaperPoint(crease.to)));
-        if let (true, Some((from, to))) = (on_top, ends) {
-            scene.polyline(&[table.bench.to_world(from), table.bench.to_world(to)], Pen::PENCIL);
-        }
     }
 }
 
@@ -691,6 +980,7 @@ pub fn draw_grips(
     for grip in first.into_iter().chain(aimed) {
         match grip {
             Grip::Point(anchor) => {
+                draw_measure(scene, table, &anchor);
                 scene.marks.push(Mark { at: table.bench.to_world(anchor.on_packet), kind: MarkKind::SnapTarget });
             }
             Grip::Spot(spot) => scene.marks.push(Mark { at: table.bench.to_world(spot), kind: MarkKind::SnapTarget }),
@@ -700,6 +990,17 @@ pub fn draw_grips(
                 scene.polyline(&ends, Pen::INK);
             }
         }
+    }
+}
+
+/// The measure of a point that lies at one: a stroke of marker along its
+/// edge, from the end it is measured from, and a dot on that end.
+fn draw_measure(scene: &mut SceneContent, table: &Table<'_>, anchor: &Anchor) {
+    if let Some(measure) = anchor.measure {
+        let (from, to) = (table.bench.to_world(measure.from()), table.bench.to_world(anchor.on_packet));
+        scene.polyline(&[from, to], Pen::MARKER);
+        scene.marks.push(Mark { at: from, kind: MarkKind::Landmark });
+        scene.marks.push(Mark { at: to, kind: MarkKind::SnapTarget });
     }
 }
 

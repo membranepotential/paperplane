@@ -91,7 +91,7 @@ fn a_fold_at_180_degrees_is_shut() {
 #[test]
 fn a_shape_the_engine_refuses_is_not_made_and_says_why() {
     let mut player = dart();
-    let reason = "This pushes a bent corner through paper.";
+    let reason = "This pushes a bent corner through paper. Remove the bend first.";
     player.slide("hinge-6", 0.0, WHOLE);
     assert_eq!(wings(player.program()), (90.0, 90.0), "the wings stay where they were");
     assert_eq!(player.state().refused.as_ref().map(|refusal| refusal.control), Some(ShapeControl::Hinge(6)));

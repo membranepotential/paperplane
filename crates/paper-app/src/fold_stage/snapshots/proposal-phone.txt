@@ -10,18 +10,16 @@ control tab-pattern at 134.0 700.0 122.0x44.0
 control tab-balance at 256.0 700.0 122.0x44.0
 control undo at 234.0 8.0 44.0x44.0
 control redo at 282.0 8.0 44.0x44.0 disabled
-control fold-commit at 12.0 794.0 126.9x44.0
-control fold-cancel at 146.9 794.0 72.6x44.0
-control fold-flip at 227.5 794.0 97.0x44.0
-control kind-menu at 348.5 794.0 29.5x44.0
+control fold-commit at 12.0 794.0 58.7x44.0
+control fold-cancel at 78.7 794.0 72.6x44.0
+control fold-flip at 159.3 794.0 55.4x44.0
 text "1  Fold" at 25.6 22.0 size 13 B612 Bold colour #edf1e7ff
 text "2  Shape" at 91.9 22.0 size 13 Proportional colour #1f2a2eff
 text "3  Throw" at 162.4 22.0 size 13 Proportional colour #1f2a2eff
 text "Steps" at 56.4 714.0 size 13 B612 Bold colour #1f2a2eff
 text "Pattern" at 173.1 714.0 size 13 Proportional colour #5e6a6bff
 text "Balance" at 293.0 714.0 size 13 Proportional colour #5e6a6bff
-text "Fold both sides" at 28.0 808.0 size 13 Proportional colour #edf1e7ff
-text "Cancel" at 162.9 808.0 size 13 Proportional colour #1f2a2eff
-text "Other side" at 243.5 808.0 size 13 Proportional colour #1f2a2eff
-text "Valley" at 364.5 808.0 size 13 Proportional colour #1f2a2eff
+text "Fold" at 28.0 808.0 size 13 Proportional colour #edf1e7ff
+text "Cancel" at 94.7 808.0 size 13 Proportional colour #1f2a2eff
+text "Flip" at 175.3 808.0 size 13 Proportional colour #1f2a2eff
 text "A valley fold on both sides. Not folded yet." at 12.0 760.0 size 13 Proportional colour #1f2a2eff

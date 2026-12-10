@@ -29,7 +29,7 @@ use std::collections::{HashMap, HashSet};
 
 use egui::Pos2;
 use paper_fold::{LandmarkKind, Packet, PaperPoint, ViewFrom};
-use paper_geom::{ConvexPolygon, DVec2, Isometry2};
+use paper_geom::{Angle, ConvexPolygon, DVec2, Isometry2};
 
 /// Two points of a packet closer than this are one place, in metres. A
 /// tenth of the engine's finest detail.
@@ -47,16 +47,27 @@ const LANDMARK_FIRST: f32 = 0.25;
 /// each other for the pointer, in points on screen.
 const ON_EACH_OTHER: f32 = 1.5;
 
+/// How far beside an edge the paper is looked at to tell whether the edge
+/// shows, in metres: five times the engine's finest detail.
+const BESIDE: f64 = 5e-5;
+
 /// A measured point snaps to a round length within this many points on
 /// screen: to a whole millimetre always, from this far to a step of
-/// [`ROUND_STEP`] or a simple share of the edge.
-const ROUND_WITHIN: f32 = 5.0;
+/// [`ROUND_STEP`] or a simple share of the edge. On a sheet that fills a
+/// window, a millimetre is about two points.
+const ROUND_WITHIN: f32 = 2.0;
 /// The round step of a measure, in metres.
 const ROUND_STEP: f64 = 0.005;
 /// The finest step of a measure taken with the pointer, in metres.
 const FINE_STEP: f64 = 0.001;
 /// The shares of an edge that a measure snaps to. The middle is a landmark.
 const SHARES: [f64; 4] = [1.0 / 4.0, 1.0 / 3.0, 2.0 / 3.0, 3.0 / 4.0];
+
+/// A free line snaps to parallel or square to an edge or crease when it is
+/// within this angle of it.
+const SQUARE_WITHIN: Angle = Angle::from_degrees(4.0);
+/// A line this near to parallel or square is exactly so, in radians.
+const SQUARE_EXACT: f64 = 1e-9;
 
 /// A point of the paper the pointer can snap to.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -117,10 +128,6 @@ impl Edge {
     pub fn length(&self) -> f64 {
         self.on_packet.0.distance(self.on_packet.1)
     }
-
-    pub fn middle(&self) -> DVec2 {
-        (self.on_packet.0 + self.on_packet.1) / 2.0
-    }
 }
 
 /// Whether the points every [`TICK`] along the edges can be taken.
@@ -139,7 +146,7 @@ struct Sheet {
 }
 
 /// Everything the pointer can take on one packet.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Picks {
     /// The landmark points of each place, also those under other layers.
     by_place: HashMap<(i64, i64), Vec<PaperPoint>>,
@@ -210,10 +217,10 @@ impl Picks {
             .collect();
 
         // Bottom to top in the packet; the viewer's side first here.
-        let bottom_up = packet.facets().iter().map(|facet| Sheet {
-            outline: facet.packet_outline(),
-            to_paper: facet.placement.inverse(),
-        });
+        let bottom_up = packet
+            .facets()
+            .iter()
+            .map(|facet| Sheet { outline: facet.packet_outline(), to_paper: facet.placement.inverse() });
         let layers: Vec<Sheet> = match side {
             ViewFrom::Above => bottom_up.rev().collect(),
             ViewFrom::Below => bottom_up.collect(),
@@ -304,7 +311,8 @@ impl Picks {
     pub fn sharing_the_place_of(&self, anchor: &Anchor) -> Vec<PaperPoint> {
         let known = self.by_place.get(&place_key(anchor.on_packet)).map_or(&[][..], Vec::as_slice);
         let layers = self.layers.iter().filter(|sheet| sheet.outline.contains(anchor.on_packet));
-        let layered = layers.map(|sheet| PaperPoint(sheet.to_paper.apply(anchor.on_packet).clamp(DVec2::ZERO, self.size)));
+        let layered =
+            layers.map(|sheet| PaperPoint(sheet.to_paper.apply(anchor.on_packet).clamp(DVec2::ZERO, self.size)));
         let mut points = vec![anchor.point];
         for point in known.iter().copied().chain(layered) {
             if !points.iter().any(|kept| kept.0.distance(point.0) < SAME_PLACE) {
@@ -372,10 +380,30 @@ impl Picks {
         self.edges_at(to_screen, pointer, within, except).into_iter().next()
     }
 
+    /// True if the viewer sees `edge` at the place `at` on it: the paper on
+    /// top right beside the place is the paper beside the edge. An edge of
+    /// a layer that lies under other paper there is not seen.
+    fn shows_at(&self, edge: &Edge, at: DVec2) -> bool {
+        let along = (edge.on_packet.1 - edge.on_packet.0).normalize_or_zero();
+        let beside = along.perp() * BESIDE;
+        [at + beside, at - beside].into_iter().any(|place| {
+            let on_top = self.layers.iter().find(|sheet| sheet.outline.contains(place));
+            on_top.is_some_and(|sheet| {
+                let (from, to) = (edge.ends.0.0, edge.ends.1.0);
+                let on_paper = sheet.to_paper.apply(place);
+                let stretch = to - from;
+                let share =
+                    ((on_paper - from).dot(stretch) / stretch.length_squared().max(f64::MIN_POSITIVE)).clamp(0.0, 1.0);
+                on_paper.distance(from + stretch * share) < 2.0 * BESIDE
+            })
+        })
+    }
+
     /// The point on an edge under the pointer, at a round distance from the
     /// nearer end of the edge: a whole millimetre, and from a little farther
     /// a step of five millimetres or a quarter or third of the edge.
-    /// `on_packet` is the point of the packet under the pointer.
+    /// `on_packet` is the point of the packet under the pointer. Only an
+    /// edge the viewer sees there is taken.
     pub fn measured_at(
         &self,
         to_screen: &dyn Fn(DVec2) -> Option<Pos2>,
@@ -383,7 +411,25 @@ impl Picks {
         on_packet: DVec2,
         within: f32,
     ) -> Option<Anchor> {
-        let edge = self.edge_at(to_screen, pointer, within, None)?;
+        let foot = |edge: &Edge| {
+            let length = edge.length();
+            let along = (edge.on_packet.1 - edge.on_packet.0) / length;
+            edge.on_packet.0 + along * (on_packet - edge.on_packet.0).dot(along).clamp(0.0, length)
+        };
+        // The nearest edge that shows; of edges that lie on each other for
+        // the pointer, the shortest.
+        let mut near: Vec<(&Edge, f32)> = self
+            .every_edge
+            .iter()
+            .filter_map(|edge| {
+                let (from, to) = (to_screen(edge.on_packet.0)?, to_screen(edge.on_packet.1)?);
+                Some((edge, distance_to_segment(pointer, from, to)))
+            })
+            .filter(|(edge, distance)| *distance <= within && self.shows_at(edge, foot(edge)))
+            .collect();
+        let nearest = near.iter().map(|(_, distance)| *distance).fold(f32::INFINITY, f32::min);
+        near.retain(|(_, distance)| *distance < nearest + ON_EACH_OTHER);
+        let edge = *near.into_iter().map(|(edge, _)| edge).min_by(|a, b| a.length().total_cmp(&b.length()))?;
         let length = edge.length();
         let along = (edge.on_packet.1 - edge.on_packet.0) / length;
         let from_start = (on_packet - edge.on_packet.0).dot(along).clamp(0.0, length);
@@ -407,6 +453,35 @@ impl Picks {
     /// The point of a measure.
     pub fn measured(&self, measure: Measure) -> Anchor {
         self.anchor(measure.on_packet(), Some(measure))
+    }
+
+    /// How far a line from `from` to `to` is turned away from the nearest
+    /// direction that is parallel or square to an edge or crease of the
+    /// packet, in radians. `None` on a packet without edges.
+    fn off_square(&self, from: DVec2, to: DVec2) -> Option<f64> {
+        let quarter = std::f64::consts::FRAC_PI_2;
+        let angle = |along: DVec2| along.y.atan2(along.x);
+        let line = angle(to - from);
+        let off = |edge: &Edge| {
+            let turned = (line - angle(edge.on_packet.1 - edge.on_packet.0)).rem_euclid(quarter);
+            if turned > quarter / 2.0 { turned - quarter } else { turned }
+        };
+        self.edges.iter().map(off).min_by(|a, b| a.abs().total_cmp(&b.abs()))
+    }
+
+    /// The end of a free line from `from` toward `to`, turned about `from`
+    /// until the line is parallel or square to an edge or crease, if it is
+    /// within [`SQUARE_WITHIN`] of that. `None` if it is not, or is so
+    /// already.
+    pub fn squared(&self, from: DVec2, to: DVec2) -> Option<DVec2> {
+        let off = self.off_square(from, to)?;
+        (off.abs() > SQUARE_EXACT && off.abs() <= SQUARE_WITHIN.radians())
+            .then(|| from + DVec2::from_angle(-off).rotate(to - from))
+    }
+
+    /// True if the line is parallel or square to an edge or crease.
+    pub fn is_square(&self, from: DVec2, to: DVec2) -> bool {
+        self.off_square(from, to).is_some_and(|off| off.abs() <= SQUARE_EXACT)
     }
 }
 
@@ -442,7 +517,6 @@ pub fn distance_to_segment(point: Pos2, from: Pos2, to: Pos2) -> f32 {
 #[cfg(test)]
 mod tests {
     use paper_fold::{Direction, FlapChoice, LineSpec, Paper, Preset, Step, fold, fold_step};
-    use paper_geom::Angle;
 
     use super::*;
 
@@ -509,8 +583,9 @@ mod tests {
         // The left half folded over the right: the left half is on top.
         let sheet = Packet::unfolded(Paper::A4_80).expect("A4 is valid");
         let half = LineSpec::Free { point: DVec2::new(W / 2.0, 0.0), direction: Angle::from_degrees(90.0) };
-        let halved = fold_step(&sheet, &Step::Fold { line: half, direction: Direction::Valley, flaps: FlapChoice::All })
-            .expect("folds in half");
+        let halved =
+            fold_step(&sheet, &Step::Fold { line: half, direction: Direction::Valley, flaps: FlapChoice::All })
+                .expect("folds in half");
         let corner = Pos2::new(208.0, 2.0);
         let above = picks_of(&halved, Ticks::Off).anchor_at(&on_screen, corner, 12.0).expect("a corner lies there");
         assert_eq!(above.point.0, DVec2::ZERO, "the corner of the half folded over");
@@ -530,10 +605,8 @@ mod tests {
         let picks = picks_of(&packet, Ticks::Off);
         // On the right diagonal, above and below the crossing at (105, 192).
         let (above, below) = (Pos2::new(125.0, 212.0), Pos2::new(125.0, 172.0));
-        let (upper, lower) = (
-            picks.edges_at(&on_screen, above, 12.0, None),
-            picks.edges_at(&on_screen, below, 12.0, None),
-        );
+        let (upper, lower) =
+            (picks.edges_at(&on_screen, above, 12.0, None), picks.edges_at(&on_screen, below, 12.0, None));
         assert!(upper.len() > 1, "the edge of the flap lies on the crease: {upper:?}");
         let crossing = DVec2::new(0.105, 0.192);
         let ends_at_the_crossing =
@@ -557,9 +630,9 @@ mod tests {
         assert!(near_twenty.point.0.distance(DVec2::new(0.02, 0.0)) < 1e-12, "{near_twenty:?}");
         let measure = near_twenty.measure.expect("measured");
         assert!(measure.from_first == (measure.edge.on_packet.0.x < 0.1) && (measure.length - 0.02).abs() < 1e-12);
-        // 68 mm: a third of the edge is 70 mm, within reach.
-        assert!(measured(68.0, 1.0).point.0.distance(DVec2::new(0.07, 0.0)) < 1e-12);
-        // 12.4 mm: no round length within five points, so a whole millimetre.
+        // 68.5 mm: a third of the edge is 70 mm, within reach.
+        assert!(measured(68.5, 1.0).point.0.distance(DVec2::new(0.07, 0.0)) < 1e-12);
+        // 12.4 mm: no round length within two points, so a whole millimetre.
         assert!(measured(12.4, 0.0).point.0.distance(DVec2::new(0.012, 0.0)) < 1e-12);
         // Counted from the nearer end: 30 mm from the right corner.
         let from_the_right = measured(180.2, 0.0);
@@ -568,6 +641,21 @@ mod tests {
         // A typed length moves the point along its edge.
         let typed = picks.measured(measure.with_length(0.0237));
         assert!(typed.point.0.distance(DVec2::new(0.0237, 0.0)) < 1e-12);
+    }
+
+    /// The finding of the review: a free line a few degrees off level had
+    /// no mirror image and was refused. It snaps to level.
+    #[test]
+    fn a_free_line_nearly_square_to_an_edge_snaps_square() {
+        let sheet = Packet::unfolded(Paper::A4_80).expect("A4 is valid");
+        let picks = picks_of(&sheet, Ticks::Off);
+        let from = DVec2::new(0.02, 0.2);
+        let nearly_level = DVec2::new(0.19, 0.2 + 0.17 * 3.0_f64.to_radians().tan());
+        let snapped = picks.squared(from, nearly_level).expect("three degrees off level");
+        assert!((snapped.y - 0.2).abs() < 1e-12 && snapped.x > 0.18, "{snapped}");
+        assert!(picks.is_square(from, snapped) && !picks.is_square(from, nearly_level));
+        assert_eq!(picks.squared(from, snapped), None, "already level");
+        assert_eq!(picks.squared(from, DVec2::new(0.19, 0.25)), None, "sixteen degrees off: meant");
     }
 
     #[test]

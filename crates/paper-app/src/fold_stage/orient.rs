@@ -153,7 +153,8 @@ fn sign_of(amount: f64, otherwise: &[f64]) -> f64 {
 /// line: the plane then keeps the orientation it has.
 pub fn orientation_of(packet: &Packet, mirror: MirrorLine, hinges: &[HingeAngle]) -> Option<Orientation> {
     let mirror = mirror.on_paper(packet.paper())?;
-    let opened = shape(packet, &Shape { hinges: hinges.to_vec(), bends: Vec::new(), orientation: PACKET_FRAME }).ok()?;
+    let opened =
+        shape(packet, &Shape { hinges: hinges.to_vec(), bends: Vec::new(), orientation: PACKET_FRAME }).ok()?;
 
     let mut pieces = Vec::new();
     let mut stretches = Vec::new();
@@ -261,7 +262,9 @@ pub fn orientation_of(packet: &Packet, mirror: MirrorLine, hinges: &[HingeAngle]
     let quarter = std::f64::consts::FRAC_PI_2;
     let is = |angle: f64| (roll - angle).abs() < SAME_ANGLE;
     let up = match () {
-        () if pitch.abs() >= SAME_ANGLE => Up::Turned { pitch: Angle::from_radians(pitch), roll: Angle::from_radians(roll) },
+        () if pitch.abs() >= SAME_ANGLE => {
+            Up::Turned { pitch: Angle::from_radians(pitch), roll: Angle::from_radians(roll) }
+        }
         () if is(0.0) => Up::TowardViewer,
         () if is(quarter) => Up::LeftOfAxis,
         () if is(-quarter) => Up::RightOfAxis,
@@ -302,7 +305,8 @@ mod tests {
     fn found(program: &FoldProgram) -> PlaneGeometry {
         let packet = fold(program).expect("folds");
         let orientation = orientation_of(&packet, program.mirror, &program.shape.hinges).expect("is found");
-        build(&FoldProgram { shape: Shape { orientation, ..program.shape.clone() }, ..program.clone() }).expect("shapes")
+        build(&FoldProgram { shape: Shape { orientation, ..program.shape.clone() }, ..program.clone() })
+            .expect("shapes")
     }
 
     /// The screen finds the nose and the upper side of every preset where

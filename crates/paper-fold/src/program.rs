@@ -152,7 +152,10 @@ pub enum Up {
     /// nose, so that up leans to the left of the axis. Without pitch, a
     /// roll of 90° is [`Up::LeftOfAxis`], of -90° [`Up::RightOfAxis`] and
     /// of 180° [`Up::AwayFromViewer`].
-    Turned { pitch: Angle, roll: Angle },
+    Turned {
+        pitch: Angle,
+        roll: Angle,
+    },
 }
 
 /// How the shaped plane sits in the plane frame of [`crate::PlaneGeometry`]:

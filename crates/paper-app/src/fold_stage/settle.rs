@@ -9,7 +9,8 @@
 //! - An **angle** of an opened fold stays if its fold is still in the
 //!   program and moves the same paper as before.
 //! - A **bend** stays if it bends the same paper of the finished packet as
-//!   before.
+//!   before. A bend goes together with its mirror image: half a pair would
+//!   bend the plane to one side.
 //! - What the engine then still refuses goes too, a fold together with its
 //!   mirror image.
 //! - A plane that is left with no fold open gets its **first shape**: every
@@ -229,14 +230,28 @@ pub fn edited(program: &FoldProgram, edit: &Edit) -> Option<Edited> {
     };
     after.shape.hinges = program.shape.hinges.iter().filter_map(fold_stays).collect();
     after.shape.hinges.sort_by_key(|hinge| hinge.step);
-    let bend_stays = |bend: &&Bend| {
+    let bend_stays = |bend: &Bend| {
         let papers = old.end.as_ref().zip(new.end.as_ref());
-        papers.and_then(|(old, new)| bent(old, bend).zip(bent(new, bend))).is_some_and(|(old, new)| same_paper(&old, &new))
+        papers
+            .and_then(|(old, new)| bent(old, bend).zip(bent(new, bend)))
+            .is_some_and(|(old, new)| same_paper(&old, &new))
     };
-    after.shape.bends = program.shape.bends.iter().filter(bend_stays).cloned().collect();
+    // A bend goes with its mirror image: half a pair would bend the plane
+    // to one side.
+    let bends = &program.shape.bends;
+    let pairs = symmetry(program).map(|symmetry| symmetry.bend_pairs).unwrap_or_default();
+    let pair_of = |bend: usize| pairs.iter().position(|&(a, b)| a == bend || b == bend);
+    let alone: Vec<bool> = bends.iter().map(bend_stays).collect();
+    let stays = |bend: usize| match pair_of(bend).map(|pair| pairs[pair]) {
+        Some((a, b)) => alone.get(a) == Some(&true) && alone.get(b) == Some(&true),
+        None => alone[bend],
+    };
+    let kept: Vec<usize> = (0..bends.len()).filter(|&bend| stays(bend)).collect();
+    after.shape.bends = kept.iter().map(|&bend| bends[bend].clone()).collect();
+    let mut bend_pairs: Vec<Option<usize>> = kept.iter().map(|&bend| pair_of(bend)).collect();
 
     if let Some(end) = &new.end {
-        take_out_what_the_engine_refuses(&mut after, end);
+        take_out_what_the_engine_refuses(&mut after, end, &mut bend_pairs);
     }
     let dropped = Dropped {
         angles: program.shape.hinges.len() - after.shape.hinges.len(),
@@ -254,8 +269,9 @@ pub fn edited(program: &FoldProgram, edit: &Edit) -> Option<Edited> {
 }
 
 /// Takes the folds and bends out of the shape that the engine refuses on
-/// the packet `end`, a fold together with its mirror image.
-fn take_out_what_the_engine_refuses(program: &mut FoldProgram, end: &Packet) {
+/// the packet `end`, each together with its mirror image. `bend_pairs`
+/// names the pair of each bend of the program, where it has one.
+fn take_out_what_the_engine_refuses(program: &mut FoldProgram, end: &Packet, bend_pairs: &mut Vec<Option<usize>>) {
     let mut pairs = None;
     while let Err(error) = shape(end, &program.shape) {
         match refused(&error) {
@@ -269,7 +285,19 @@ fn take_out_what_the_engine_refuses(program: &mut FoldProgram, end: &Packet) {
                 }
             }
             Refused::Bend(bend) if bend < program.shape.bends.len() => {
-                program.shape.bends.remove(bend);
+                let pair = bend_pairs.get(bend).copied().flatten();
+                let goes = |at: usize| at == bend || (pair.is_some() && bend_pairs.get(at) == Some(&pair));
+                let stay: Vec<bool> = (0..program.shape.bends.len()).map(|at| !goes(at)).collect();
+                let mut at = 0;
+                program.shape.bends.retain(|_| {
+                    at += 1;
+                    stay[at - 1]
+                });
+                let mut at = 0;
+                bend_pairs.retain(|_| {
+                    at += 1;
+                    stay.get(at - 1).copied().unwrap_or(true)
+                });
             }
             Refused::Bend(_) | Refused::Other => {
                 // The engine names nothing to take out: the plane lies flat.
@@ -347,7 +375,9 @@ mod tests {
             edits.extend((0..count).map(|at| Edit::Turn(at..at + 1)));
             edits.extend((0..count.saturating_sub(1)).map(|at| Edit::Turn(at..at + 2)));
             edits.extend((0..count).map(|keep| Edit::FoldOn { keep, steps: Vec::new() }));
-            edits.extend((1..count).map(|keep| Edit::FoldOn { keep: keep - 1, steps: vec![program.steps[keep].clone()] }));
+            edits.extend(
+                (1..count).map(|keep| Edit::FoldOn { keep: keep - 1, steps: vec![program.steps[keep].clone()] }),
+            );
             for edit in edits {
                 let Some(after) = edited(&program, &edit) else {
                     assert!(matches!(edit, Edit::Turn(_)), "{preset:?}: only a turn can be refused: {edit:?}");
