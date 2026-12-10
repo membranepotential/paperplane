@@ -28,12 +28,12 @@
     ),
     (
         file: "presets/the_basic.ron",
-        about: "Fold'N Fly's The Basic, a simple dart with wide wings.",
+        about: "Fold'N Fly's The Basic, a long, narrow plane for a gentle toss.",
         expect: Builds(folds: 5, symmetric: true, centre_of_mass: (0.49, 0.56)),
     ),
     (
         file: "presets/heavy_nosed.ron",
-        about: "Fold'N Fly's Heavy-Nosed dart with the point folded back twice.",
+        about: "Fold'N Fly's Heavy-Nosed dart with the point folded back twice, on Letter paper.",
         expect: Builds(folds: 10, symmetric: true, centre_of_mass: (0.32, 0.38)),
     ),
     (
@@ -48,7 +48,7 @@
     ),
     (
         file: "presets/front_four.ron",
-        about: "Maker Camp's Front Four, a blunt dart with upright winglets.",
+        about: "Maker Camp's Front Four, a short, wide glider with upright winglets.",
         expect: Builds(folds: 8, symmetric: true, centre_of_mass: (0.28, 0.34)),
     ),
     (

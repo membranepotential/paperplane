@@ -94,10 +94,11 @@ const STRAIGHT: f64 = 0.15;
 /// The bank itself is judged and not the distance against a clean throw,
 /// because the clean throw of some planes ends in a loop or at a wall and is
 /// no measure. At 30° half as much lift pulls sideways as carries the
-/// plane, and a turn at 10 m/s has a radius of 18 m. Measured 2026-12: the
-/// three presets that hold their bank stay below 8° at every speed; the
-/// flights that roll off reach 31° to 89°; four slower flights of planes
-/// that roll off when thrown harder reach 14° to 24°.
+/// plane, and a turn at 10 m/s has a radius of 18 m. Measured 2026-12-10:
+/// the two presets that hold their bank stay below 8° at every speed; the
+/// flights that roll off reach 31° to 86°; the other flights, among them
+/// the slow throws of two planes that roll off when thrown harder, reach
+/// 11° to 28°.
 const ROLLED_OFF: f64 = 30.0;
 
 /// Flights that come down more slowly than paper can today, as
@@ -119,47 +120,46 @@ const KNOWN_NOT_NOSE_FIRST: &[&str] = &[];
 /// Preset flights that roll off when released 3° off, measured 2026-12-10
 /// (largest bank, metres over the floor; the clean throw for comparison):
 /// `front_four` 31° after 12.35 m and 46° after 17.42 m (clean 16.33 m and
-/// 22.79 m), `heavy_nosed` 40° after 4.17 m, 84° after 6.84 m and 89° after
-/// 10.32 m (clean 4.59 m, 12.03 m and 20.55 m), `nakamura_lock` 83° after
-/// 10.83 m and 85° after 14.37 m (clean 14.22 m and 20.79 m), `the_basic`
-/// 34° after 5.17 m, 76° after 7.23 m and 86° after 10.94 m (clean 6.14 m,
-/// then a loop), `the_champ` 53° after 23.76 m (clean 20.80 m).
-/// `classic_dart`, `suzanne` and `the_stable` stay below 8° at all three
-/// speeds. See the doc, D13, known limit 8, for what the model computes for
-/// these planes and what is known about the real ones.
+/// 22.79 m), `heavy_nosed` 52° after 11.79 m and 86° after 17.30 m (clean
+/// 12.76 m and 19.54 m), `the_basic` 34° after 5.17 m, 76° after 7.23 m and
+/// 86° after 10.94 m (clean 6.14 m, then a loop), `the_stable` 52° after
+/// 3.12 m, 78° after 6.06 m and 85° after 8.25 m (clean 4.18 m, 10.87 m and
+/// 18.19 m). `classic_dart` and `suzanne` stay below 8° at all three
+/// speeds, `nakamura_lock` below 19°, `the_champ` below 29°. See the doc,
+/// D13, known limit 8, for what the model computes for these planes and
+/// what is known about the real ones.
 const KNOWN_ROLLED_OFF: &[&str] = &[
     "front_four@10 sloppy",
     "front_four@15 sloppy",
-    "heavy_nosed@5 sloppy",
     "heavy_nosed@10 sloppy",
     "heavy_nosed@15 sloppy",
-    "nakamura_lock@10 sloppy",
-    "nakamura_lock@15 sloppy",
     "the_basic@5 sloppy",
     "the_basic@10 sloppy",
     "the_basic@15 sloppy",
-    "the_champ@15 sloppy",
+    "the_stable@5 sloppy",
+    "the_stable@10 sloppy",
+    "the_stable@15 sloppy",
 ];
 
 /// Preset flights that land too far beside the line of the throw when
 /// released 3° off, measured 2026-12-10 (metres beside after metres over
 /// the floor): `front_four` 11.44 after 12.35 and 14.94 after 17.42,
-/// `nakamura_lock` 3.61 after 10.83 and 2.66 after 14.37, `the_basic` 1.57
-/// after 5.17, 3.83 after 7.23 and 7.19 after 10.94, `the_champ` 7.70
-/// after 23.76, `the_stable` 3.39 after 17.79. All but the last also roll
-/// off, see [`KNOWN_ROLLED_OFF`]. `the_stable` keeps its bank of 7° and
-/// drifts with it for 3.3 s. `heavy_nosed` rolls off and passes this rule:
-/// it comes down short, close to the line.
+/// `heavy_nosed` 2.41 after 11.79 and 7.71 after 17.30, `nakamura_lock`
+/// 2.17 after 13.5, `the_basic` 1.57 after 5.17, 3.83 after 7.23 and 7.19
+/// after 10.94, `the_stable` 0.58 after 3.12. All but `nakamura_lock` also
+/// roll off, see [`KNOWN_ROLLED_OFF`]; it keeps a bank of 18° and drifts
+/// with it. `the_stable` rolls off at 10 and 15 m/s too and passes this
+/// rule there: it comes down short, close to the line.
 const KNOWN_NOT_STRAIGHT: &[&str] = &[
     "front_four@10 sloppy",
     "front_four@15 sloppy",
-    "nakamura_lock@10 sloppy",
+    "heavy_nosed@10 sloppy",
+    "heavy_nosed@15 sloppy",
     "nakamura_lock@15 sloppy",
     "the_basic@5 sloppy",
     "the_basic@10 sloppy",
     "the_basic@15 sloppy",
-    "the_champ@15 sloppy",
-    "the_stable@15 sloppy",
+    "the_stable@5 sloppy",
 ];
 
 /// How the hand lets go of the plane.

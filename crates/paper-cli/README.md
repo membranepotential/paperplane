@@ -132,16 +132,16 @@ cargo run --release -p paper-cli -- --program crates/paper-fold/presets/the_stab
 ```
 
 ```text
-plane:     the_stable, 4.52 g, centre of mass at x = +100.3 mm
+plane:     the_stable, 4.52 g, centre of mass at x = +97.0 mm
 throw:     10.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
-landing:   the floor after 2.30 s, 13.46 m from the throw line (x 13.46, y 0.00, z -0.00 m)
-flight:    glided; 2.30 s in the air, 2.98 m high at most, 6.9 m/s and 35° below the horizon at the end
-events:    2.30 s touched the floor
+landing:   the floor after 1.78 s, 11.82 m from the throw line (x 11.82, y 0.00, z +0.00 m)
+flight:    glided; 1.78 s in the air, 2.55 m high at most, 7.3 m/s and 36° below the horizon at the end
+events:    1.78 s touched the floor
 tip:       none
-balance:   balanced; centre of mass at 41.6 % of the length behind the nose, neutral point at 39.9 %
-trim:      balances at 2.8° angle of attack, glides at 8.1 m/s, 24° below the horizon; stalls at 27.5°
-speeds:    5.3 to 11.4 m/s, loops above 14.8 m/s; cannot fly level below 2.3 m/s
-yaw:       a sideslip dies down; the two sides are alike
+balance:   balanced; centre of mass at 43.4 % of the length behind the nose, neutral point at 49.7 %
+trim:      balances at 2.6° angle of attack, glides at 9.0 m/s, 28° below the horizon; stalls at 38.5°
+speeds:    5.9 to 12.8 m/s, loops above 16.6 m/s; cannot fly level below 2.8 m/s
+yaw:       a sideslip grows; the two sides are alike
 ```
 
 The plane is named after the file. `--program` cannot be combined with `--plane` or `--folds`. A file that cannot be read, is not a fold program, or describes a fold that `paper-fold` refuses prints the file name with the reason and ends with the exit code 1.

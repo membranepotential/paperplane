@@ -5,9 +5,9 @@ control step-throw at 221.3 8.0 104.7x44.0
 control app-menu at 334.0 8.0 44.0x44.0
 control plane-classic_dart at 12.0 175.5 177.0x242.0
 control plane-the_basic at 201.0 175.3 177.0x242.0
-control plane-heavy_nosed at 12.0 429.5 177.0x242.0
-control plane-nakamura_lock at 12.0 715.5 177.0x116.5
-control plane-the_stable at 201.0 715.3 177.0x116.7
+control plane-heavy_nosed at 12.0 429.5 177.0x255.5
+control plane-nakamura_lock at 12.0 729.0 177.0x103.0
+control plane-the_stable at 201.0 728.8 177.0x103.2
 text "1  Fold" at 42.2 22.0 size 13 Proportional colour #1f2a2eff
 text "2  Shape" at 141.9 22.0 size 13 Proportional colour #1f2a2eff
 text "3  Throw" at 245.7 22.0 size 13 Proportional colour #1f2a2eff
@@ -19,8 +19,8 @@ text "Dart · 7 folds · 5.0 g" at 20.0 342.5 size 11 Proportional colour #5e6a6
 text "The dart everyone knows: narrow wings on a deep keel, fast and straight." at 20.0 360.0 size 11 Proportional colour #5e6a6bff
 text "The Basic" at 209.0 322.3 size 13 B612 Bold colour #1f2a2eff
 text "Dart · 5 folds · 4.5 g" at 209.0 342.3 size 11 Proportional colour #5e6a6bff
-text "A long, narrow dart made with a handful of folds, for a gentle toss." at 209.0 359.8 size 11 Proportional colour #5e6a6bff
+text "A long, narrow plane made with a handful of folds, for a gentle toss." at 209.0 359.8 size 11 Proportional colour #5e6a6bff
 text "Heavy-Nosed Plane" at 20.0 576.5 size 13 B612 Bold colour #1f2a2eff
-text "Dart · 10 folds · 4.7 g" at 20.0 596.5 size 11 Proportional colour #5e6a6bff
-text "A short dart with the point folded back for nose weight; it likes to loop." at 20.0 614.0 size 11 Proportional colour #5e6a6bff
-text "Gliders" at 12.0 691.5 size 13 Proportional colour #5e6a6bff
+text "Dart · 10 folds · 4.5 g" at 20.0 596.5 size 11 Proportional colour #5e6a6bff
+text "A short dart with the point folded back for nose weight; a very heavy nose makes it loop." at 20.0 614.0 size 11 Proportional colour #5e6a6bff
+text "Gliders" at 12.0 705.0 size 13 Proportional colour #5e6a6bff
