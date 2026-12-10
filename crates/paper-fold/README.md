@@ -422,3 +422,16 @@ cargo test -p paper-fold -- --ignored    # the long runs, some minutes
 | This README | `cargo test` compiles and runs the Rust examples above and builds the example file |
 
 To add a preset: put the file in `presets/`, add its line to the table in `src/preset.rs`, and add its entry to `tests/corpus/manifest.ron`. Two tests fail until both are done.
+
+### Prove that a refactoring changes no result
+
+The example `examples/engine_dump.rs` prints every answer of the public API for every preset, corpus and fuzz-finding program and for 400 random programs, with floats written exactly. Dump before the change and after each commit, and compare the two files byte for byte:
+
+```sh
+cargo run --release -p paper-fold --example engine_dump -- before.txt
+# change the code
+cargo run --release -p paper-fold --example engine_dump -- after.txt
+cmp before.txt after.txt
+```
+
+The file is about 80 MB; the run takes a minute or two. A change that is meant to change results shows up here too, which helps to see what it changed.
