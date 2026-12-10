@@ -29,12 +29,6 @@ impl Known {
 /// Every defect the standing run lets pass, each with its regression test.
 pub const KNOWN: &[Known] = &[
     Known {
-        check: Check::FailureUnsaid,
-        // A line in waiting, or a first point chosen: "Now tap the second point."
-        places: &["Not folded yet.", "the hint says [\"Now "],
-        test: "known_a_fold_in_progress_hides_that_a_step_does_not_fold",
-    },
-    Known {
         check: Check::SceneNotFinite,
         places: &["eye: DVec3(NaN, NaN, NaN)"],
         test: "known_a_pinch_over_a_target_below_the_floor_turns_the_camera_to_nan",
@@ -96,7 +90,6 @@ fn drag(device: Device, by: [f32; 2], frames: u8) -> Gesture {
 /// classic dart breaks step 5, a drag on the paper then proposes a line,
 /// and on a phone with the sheet closed no text says the plane is broken.
 #[test]
-#[ignore = "known defect: a fold in progress hides from the hint line that a step does not fold"]
 fn known_a_fold_in_progress_hides_that_a_step_does_not_fold() {
     let setup = Setup { window: Window { size: [320.0, 480.0], scale: 2.0, touch: true }, plane: None };
     shows_no_defect(

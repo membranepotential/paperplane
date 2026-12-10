@@ -9,7 +9,6 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 ## Now
 
 - K1: Kit and throw screen fixes from the random player's findings — `crates/paper-app/src/{ui/,view.rs,throw_stage/,lib.rs,core.rs,core/}`, the orbit camera in `paper-render` — implementer in a worktree — the throw camera turns NaN after a pinch (and why its target sinks below the floor), cards taller than a low view are cut (throw cards, measure card), readouts and number fields show "-0", the panic hook shows raw panic text, the plane button cuts the name at 720 points — next: verify, merge.
-- D4: Fold screen fixes — `crates/paper-app/src/fold_stage/`, `plane.rs` — implementer in a worktree — a fold in progress hides that a step no longer folds, the discard question takes input one frame late, the packet is shaped twice per slider frame — next: verify, merge.
 - S6: Fix round from the review R5 — `crates/paper-app/src/{window.rs,web.rs,graphics/}`, `tests/gpu_faults.rs`, `crates/paper-render/src/gpu.rs`, `web-tests/tests/gpu-*` — implementer in a worktree — a button held over a focus loss withholds input behind dialogs for good, a surface that stays lost never reconnects, a GPU lost while the program sleeps is noticed only at the next input, a WebGL context restored early draws with dead objects — next: verify, merge.
 - W1: Model documentation, flight (owner's request 40) — new file `docs/flight/model.md` and `docs/flight/figures/` — writer in a worktree — the mathematics from the folded shape to the flight report, every formula checked against the code — next: spot-check, merge, link from the hub.
 - W2: Model documentation, folding and geometry — new files `docs/folding/model.md`, `docs/folding/figures/` — writer in a worktree — next: spot-check, merge, link.
@@ -35,18 +34,19 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - 2026-12-10: Shell fixes merged (S5) from its second review: the replace question ends with the gallery and nothing behind a dialog takes input; a timer wake no longer spins the browser's event loop; long labels wrap beside their value; every screen draws in a 1 × 1 window; one rule for typed numbers (`ui::number::typed_number`, also used by the measure field). GPU errors no longer stop the program: a pure rule (`graphics::faults::react`) draws again, reconnects after a lost device or WebGL context, or frees the pictures when memory runs out.
 - 2026-12-10: Review R5 of the shell fixes done: four proven defects (fix round S6). The failing Firefox test is Firefox's behaviour, set off by our test hook: Firefox stops giving animation frames to a page that keeps drawing on a destroyed device; a device lost while the program sleeps recovers there on the first pointer move.
 - 2026-12-10: Renderer reference merged (W3, owner's request 40): `docs/rendering/model.md`, 44 equations, 21 figures. It found 12 places where older docs disagree with the code, and two shadow defects: the hall's shadow map has texels of 1.6 cm by 11.2 cm, and a plane's shadow stops getting softer above about 0.75 m.
+- 2026-12-10: Fold screen fixes merged (D4, D40): a plane whose steps do not fold is always said on screen, also during a gesture and on a phone (one rule, `fold_stage/hint.rs`); the discard question is drawn in the frame that sets it, so nothing behind it takes input. 300 random-play sequences found no defect in the fold screen. Not fixed: the packet is shaped twice per slider frame; that needs a new call in `paper-fold`.
 - 2026-12-09: Interface design D18 (`docs/interface/`), M2 split into two steps in the roadmap.
 
 ## Next
 
 Plan of 2026-12-10 (the owner left the order to Claude; requests 42 and 44 set what matters). Every merged part still gets a review and a fix round.
 
-1. Merge K1, D4 and S6 as they report; then P4 gets the top bar, `window.rs` and `web.rs` for its save controls and hooks.
+1. Merge K1 and S6 as they report; then P4 gets the top bar, `window.rs` and `web.rs` for its save controls and hooks.
 2. Merge the model documents W1 and W2 after a spot-check against the code; link them from the hub. After S6 is merged: correct the 12 places in older rendering docs that W3 found (resume W3), and a renderer round for the two shadow defects and the dark wedges.
 3. When T1 is merged: the fold screen gets the tools for tucks and reverse folds (one agent, `fold_stage/`), and the fold model document is brought up to date.
 4. When X1's design is reviewed and T1 is merged: build the flexible plane by the design's own split of the files.
 5. Between rounds, when the graphics card is free: a long hunt by the random player, a full Firefox run. Reviews owed: G3, P2, A4, E4, B6, D3, then T1 and P4.
-6. Leftovers: fold screen (changing an earlier step's line, the stiffness check in the Shape step, the measure card into the kit), dark wedges beside pressed creases, roll-off of three presets (waits for the owner's trial and the flexible plane), `paper-geom` clean-up. Later: wind tunnel view, Steam, story mode.
+6. Leftovers: fold screen (changing an earlier step's line, the stiffness check in the Shape step, the measure card and `hint_fits` into the kit), one engine call that shapes a packet once per slider frame (`paper-fold`, after T1), dark wedges beside pressed creases, roll-off of three presets (waits for the owner's trial and the flexible plane), `paper-geom` clean-up. Later: wind tunnel view, Steam, story mode.
 - CI (`.github/workflows/ci.yml`) has never run: the repository has no GitHub remote yet.
 
 ## Open questions
