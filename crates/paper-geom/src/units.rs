@@ -4,36 +4,43 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 
-/// An angle. Stored in radians.
+/// An angle. Stored in degrees, the unit that files use.
+///
+/// An angle read from a file is then exactly the angle that was written,
+/// so a program equals itself after it is written and read back. Stored in
+/// radians, an angle such as 12° came back one rounding step off: not every
+/// number of radians is the conversion of a number of degrees.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Default)]
 pub struct Angle(f64);
 
 impl Angle {
     pub const ZERO: Angle = Angle(0.0);
-    pub const HALF_TURN: Angle = Angle(std::f64::consts::PI);
+    pub const HALF_TURN: Angle = Angle(180.0);
 
+    /// Converts to degrees, which rounds: `from_radians(r).radians()` can
+    /// differ from `r` by a rounding step, about 1e-16 of `r`.
     pub const fn from_radians(radians: f64) -> Self {
-        Angle(radians)
+        Angle(radians.to_degrees())
     }
 
     pub const fn from_degrees(degrees: f64) -> Self {
-        Angle(degrees.to_radians())
+        Angle(degrees)
     }
 
     pub const fn radians(self) -> f64 {
-        self.0
+        self.0.to_radians()
     }
 
     pub const fn degrees(self) -> f64 {
-        self.0.to_degrees()
+        self.0
     }
 
     pub fn sin(self) -> f64 {
-        self.0.sin()
+        self.radians().sin()
     }
 
     pub fn cos(self) -> f64 {
-        self.0.cos()
+        self.radians().cos()
     }
 }
 
@@ -146,6 +153,25 @@ mod tests {
         let angle = Angle::from_degrees(180.0);
         assert!((angle.radians() - std::f64::consts::PI).abs() < 1e-15);
         assert!((Angle::from_radians(angle.radians()).degrees() - 180.0).abs() < 1e-12);
+    }
+
+    proptest::proptest! {
+        /// Files store degrees: what is written, read back, is the same angle.
+        #[test]
+        fn an_angle_reads_back_from_its_degrees(bits: u64) {
+            let number = f64::from_bits(bits);
+            proptest::prop_assume!(number.is_finite());
+            for angle in [Angle::from_degrees(number), Angle::from_radians(number)] {
+                proptest::prop_assert_eq!(Angle::from_degrees(angle.degrees()), angle);
+            }
+        }
+    }
+
+    #[test]
+    fn an_angle_keeps_the_degrees_it_was_given() {
+        // 12° was 12.000000000000002° after a trip through radians.
+        assert_eq!(Angle::from_degrees(12.0).degrees(), 12.0);
+        assert_eq!(Angle::HALF_TURN.radians(), std::f64::consts::PI);
     }
 
     #[test]

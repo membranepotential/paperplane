@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use paper_fold::{
-    Asymmetry, Direction, FlapChoice, FoldError, FoldProgram, LineSpec, MirrorLine, NoPartner, Packet, PairError,
+    Asymmetry, Bend, Direction, FlapChoice, FoldError, FoldProgram, LineSpec, MirrorLine, NoPartner, Packet, PairError,
     Paper, PaperPoint, Preset, Shape, Step, fold, fold_pair, fold_step, parse_program, partner, partner_bend, symmetry,
 };
 use paper_geom::DVec2;
@@ -193,4 +193,91 @@ fn a_pair_is_refused_as_a_whole_and_says_which_fold_failed() {
     };
     assert!(matches!(*partner, Step::Fold { direction: Direction::Valley, .. }));
     assert!(matches!(error, FoldError::Blocked { .. }));
+}
+
+/// A program on A4 with the default mirror line and no shape.
+fn a4_program(steps: Vec<Step>) -> FoldProgram {
+    FoldProgram { paper: Paper::A4_80, steps, shape: Shape::default(), mirror: MirrorLine::default() }
+}
+
+/// Both top corners of A4 folded down past the centre line, so that their
+/// tips overlap there. Returns the two steps and the packet after them.
+fn corners_past_the_centre() -> (Vec<Step>, Packet) {
+    let sheet = Packet::unfolded(Paper::A4_80).unwrap();
+    let corner = Step::Fold {
+        line: LineSpec::Through(at(W / 2.0, H), at(W, H / 2.0)),
+        direction: Direction::Valley,
+        flaps: FlapChoice::All,
+    };
+    let pair = fold_pair(&sheet, &MirrorLine::default(), &corner).unwrap();
+    (vec![corner, pair.partner.unwrap()], pair.after)
+}
+
+/// The line along the centre line of A4 that lays the middle of the right
+/// corner's crease onto the middle of the left one. On the packet of
+/// [`corners_past_the_centre`] it is the mirror line.
+fn tip_line() -> LineSpec {
+    LineSpec::PointOnto { moving: at(0.75 * W, 0.75 * H), target: at(0.25 * W, 0.75 * H) }
+}
+
+#[test]
+fn a_fold_along_the_mirror_line_of_the_packet_is_judged_on_the_sheet() {
+    // The tip of the upper corner flap, which reaches over the centre line,
+    // folds back along that line. On the packet the line is the mirror line;
+    // on the sheet the crease lies on one corner flap, away from the mirror
+    // line. So the fold is not symmetric alone.
+    let (steps, packet) = corners_past_the_centre();
+    let mirror = MirrorLine::default();
+    let tip = Step::Fold { line: tip_line(), direction: Direction::Valley, flaps: FlapChoice::Only(vec![0]) };
+    let found = partner(&packet, &mirror, &tip);
+    assert!(!found.as_ref().is_err_and(NoPartner::needs_none), "{found:?}");
+    // The tip of the other flap lies under the first flap and cannot fold
+    // back: the pair is refused, with the partner and why it fails.
+    let pair = fold_pair(&packet, &mirror, &tip);
+    let Err(PairError::Partner { partner, error }) = pair else { panic!("the pair should be refused: {pair:?}") };
+    assert!(matches!(*partner, Step::Fold { direction: Direction::Valley, .. }), "{partner:?}");
+    assert!(matches!(error, FoldError::Blocked { .. }), "{error:?}");
+    // `symmetry` judges the lone fold the same way.
+    let program = a4_program([steps, vec![tip]].concat());
+    assert_eq!(symmetry(&program).unwrap().broken, Some(Asymmetry::Step { step: 2 }));
+}
+
+#[test]
+fn a_free_line_is_judged_where_it_crosses_the_sheet() {
+    // The point of the line lies 10 km down the mirror line, and the line
+    // crosses the sheet 5 cm right of it. It points down, so the strip on
+    // its right side folds over.
+    let sheet = Packet::unfolded(Paper::A4_80).unwrap();
+    let along = -DVec2::new(0.05 / (9999.0 + 0.15), 1.0);
+    let line = LineSpec::Free {
+        point: DVec2::new(W / 2.0, -9999.0),
+        direction: paper_geom::Angle::from_radians(along.to_angle()),
+    };
+    let step = Step::Fold { line, direction: Direction::Valley, flaps: FlapChoice::All };
+    let pair = fold_pair(&sheet, &MirrorLine::default(), &step).unwrap();
+    let partner = pair.partner.expect("the fold is not symmetric alone");
+    assert_eq!(symmetry(&a4_program(vec![step, partner])).unwrap().broken, None);
+}
+
+#[test]
+fn a_bend_along_the_mirror_line_of_the_packet_is_judged_on_the_sheet() {
+    // The tip of the upper corner flap bends along the centre line, as the
+    // fold above. On the sheet the bend lies on one flap, so it needs a
+    // partner.
+    let (steps, packet) = corners_past_the_centre();
+    let mirror = MirrorLine::default();
+    let bend = Bend {
+        line: tip_line(),
+        direction: Direction::Valley,
+        angle: paper_geom::Angle::from_degrees(20.0),
+        flaps: FlapChoice::Only(vec![0]),
+    };
+    // The partner bends the tip of the other flap, the second from the top.
+    let partner = partner_bend(&packet, &mirror, &[], &bend).unwrap();
+    assert_eq!((partner.flaps.clone(), partner.direction), (FlapChoice::Only(vec![1]), Direction::Valley));
+    // `symmetry` agrees: the bend alone breaks the symmetry, the two are a pair.
+    let alone = FoldProgram { shape: Shape { bends: vec![bend.clone()], ..Shape::default() }, ..a4_program(steps) };
+    assert_eq!(symmetry(&alone).unwrap().broken, Some(Asymmetry::Bend { bend: 0 }));
+    let both = FoldProgram { shape: Shape { bends: vec![bend, partner], ..Shape::default() }, ..alone };
+    assert_eq!(symmetry(&both).unwrap().broken, None);
 }

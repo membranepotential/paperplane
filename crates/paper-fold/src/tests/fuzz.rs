@@ -21,8 +21,8 @@ use crate::Facet;
 use crate::split::{Bounds, shared_edge};
 use crate::{
     Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LandmarkKind, LineSpec, MirrorLine, Orientation, Packet,
-    Panel, Paper, PaperPoint, PlaneGeometry, Preset, Shape, ShapeError, SheetSize, Step, Up, flaps, fold, fold_step,
-    parse_program, shape,
+    Panel, Paper, PaperPoint, PlaneGeometry, Preset, Shape, ShapeError, SheetSize, Step, Up, flaps, fold, fold_pair,
+    fold_step, parse_program, shape, symmetry,
 };
 
 /// A fold line, drawn before the packet is known. The numbers pick among the
@@ -39,6 +39,13 @@ enum LineDraw {
     ThroughCorner(usize, f64),
     /// Anywhere: a point as a fraction of the sheet, and an angle.
     Free((f64, f64), f64),
+    /// Like `Through` or `PointOnto`, among all landmarks, the middles of
+    /// edges and creases too. Only the run of mirrored folds draws these.
+    AnyLandmarks {
+        point_onto: bool,
+        a: usize,
+        b: usize,
+    },
 }
 
 fn line_draw() -> impl Strategy<Value = LineDraw> {
@@ -59,8 +66,9 @@ impl LineDraw {
         // The corners, ends and crossings; the middles between them would
         // only repeat what "point onto point" constructs.
         let is_corner = |kind| !matches!(kind, LandmarkKind::EdgeMidpoint | LandmarkKind::CreaseMidpoint);
+        let any = matches!(self, LineDraw::AnyLandmarks { .. });
         let landmarks: Vec<PaperPoint> =
-            packet.landmarks().into_iter().filter(|mark| is_corner(mark.kind)).map(|mark| mark.point).collect();
+            packet.landmarks().into_iter().filter(|mark| any || is_corner(mark.kind)).map(|mark| mark.point).collect();
         let landmark = |pick: usize| landmarks[pick % landmarks.len()];
         // Two picks name two different landmarks, except one time in 16.
         let pair = |a: usize, b: usize| {
@@ -72,11 +80,11 @@ impl LineDraw {
             (PaperPoint(corners[edge % corners.len()]), PaperPoint(corners[(edge + 1) % corners.len()]))
         };
         match *self {
-            LineDraw::Through(a, b) => {
+            LineDraw::Through(a, b) | LineDraw::AnyLandmarks { point_onto: false, a, b } => {
                 let (a, b) = pair(a, b);
                 LineSpec::Through(a, b)
             }
-            LineDraw::PointOnto(moving, target) => {
+            LineDraw::PointOnto(moving, target) | LineDraw::AnyLandmarks { point_onto: true, a: moving, b: target } => {
                 let (moving, target) = pair(moving, target);
                 LineSpec::PointOnto { moving, target }
             }
@@ -816,14 +824,18 @@ fn check_program(draw: &ProgramDraw, tally: &mut Tally) -> Result<(), String> {
     }
 
     // The legal steps are a program. It passes the checks of a program read
-    // from a file, and it folds to the same packet from its text.
+    // from a file, reads back from its text as the same program, and folds
+    // to the same packet.
     let program = FoldProgram { paper: draw.paper, steps, shape: last_shape, mirror: MirrorLine::default() };
     program.validate().map_err(|error| format!("the folded program is not valid: {error}"))?;
     let text = ron::to_string(&program).map_err(|error| error.to_string())?;
     let read = parse_program(&text).map_err(|error| format!("the program does not read back: {error}"))?;
+    if read != program {
+        return Err(format!("the program reads back as another program:\n{read:?}\n{text}"));
+    }
     let again = fold(&read).map_err(|error| format!("the program read back does not fold: {error}"))?;
-    if again.facets().len() != packet.facets().len() {
-        return Err(format!("read back, {} facets instead of {}", again.facets().len(), packet.facets().len()));
+    if again != packet {
+        return Err(format!("the program read back folds to another packet\n{text}"));
     }
     *tally.entry("program".to_string()).or_default() += 1;
     *tally.entry(format!("programs with {} facets", size_class(packet.facets().len()))).or_default() += 1;
@@ -839,17 +851,174 @@ fn size_class(facets: usize) -> &'static str {
     }
 }
 
+/// A run of mirrored folds, as the fold screen makes them with "Mirror" on.
+#[derive(Debug, Clone)]
+struct PairsDraw {
+    /// A square sheet with its diagonal as the mirror line; else A4 with its
+    /// long centre line.
+    diagonal: bool,
+    steps: Vec<StepDraw>,
+}
+
+fn pairs_draw() -> impl Strategy<Value = PairsDraw> {
+    let pick = || 0..1000_usize;
+    let any =
+        (any::<bool>(), pick(), pick()).prop_map(|(point_onto, a, b)| LineDraw::AnyLandmarks { point_onto, a, b });
+    let line = prop_oneof![1 => line_draw(), 1 => any];
+    let step = (line, prop::bool::weighted(0.1), direction_draw(), flap_draw())
+        .prop_map(|(line, crease, direction, flaps)| StepDraw { line, crease, direction, flaps });
+    (prop::bool::weighted(0.3), prop::collection::vec(step, 1..=10))
+        .prop_map(|(diagonal, steps)| PairsDraw { diagonal, steps })
+}
+
+/// Folds each drawn step with its partner (D19). What [`fold_pair`] makes
+/// is symmetric: [`symmetry`] finds nothing that breaks it, and the packet
+/// is the one that the steps fold to.
+fn check_pairs(draw: &PairsDraw, tally: &mut Tally) -> Result<(), String> {
+    const SIDE: f64 = 0.15;
+    let (paper, mirror) = if draw.diagonal {
+        let diagonal = MirrorLine::Through(PaperPoint(DVec2::ZERO), PaperPoint(DVec2::splat(SIDE)));
+        (Paper { size: SheetSize { width: SIDE, height: SIDE }, ..Paper::A4_80 }, diagonal)
+    } else {
+        (Paper::A4_80, MirrorLine::default())
+    };
+    let mut packet = Packet::unfolded(paper).map_err(|error| error.to_string())?;
+    let mut steps = Vec::new();
+    let as_text = |steps: &[Step]| {
+        let program = FoldProgram { paper, steps: steps.to_vec(), shape: Shape::default(), mirror };
+        ron::ser::to_string_pretty(&program, ron::ser::PrettyConfig::default()).unwrap_or_default()
+    };
+    for step_draw in &draw.steps {
+        let step = step_draw.step(&packet);
+        let pair = match fold_pair(&packet, &mirror, &step) {
+            Ok(pair) => pair,
+            Err(error) => {
+                *tally.entry(format!("pair refused: {}", variant(&error))).or_default() += 1;
+                continue;
+            }
+        };
+        let made = if pair.partner.is_some() { "pair folded" } else { "fold symmetric alone" };
+        *tally.entry(made.to_string()).or_default() += 1;
+        steps.push(step);
+        steps.extend(pair.partner);
+        let program = FoldProgram { paper, steps: steps.clone(), shape: Shape::default(), mirror };
+        match symmetry(&program) {
+            Ok(found) if found.is_symmetric() => {}
+            found => {
+                return Err(format!("the pairs make a program that is not symmetric: {found:?}\n{}", as_text(&steps)));
+            }
+        }
+        if fold(&program).as_ref() != Ok(&pair.after) {
+            return Err(format!("the steps of the pairs fold to another packet\n{}", as_text(&steps)));
+        }
+        packet = pair.after;
+    }
+    Ok(())
+}
+
+/// A bend of this angle turns its flap by almost nothing, so the parts of a
+/// facet that it cuts must still meet.
+const TINY_BEND_DEGREES: f64 = 0.001;
+
+/// The largest distance in space between the two places of a corner that
+/// two panels cut from one facet share on the sheet.
+fn facet_seam_gap(packet: &Packet, plane: &PlaneGeometry) -> f64 {
+    let facet_of = |panel: &Panel| {
+        let points = panel.paper_points();
+        let middle = points.iter().fold(DVec2::ZERO, |sum, &point| sum + point) / points.len() as f64;
+        packet.facets().iter().position(|facet| facet.outline.contains(middle))
+    };
+    let mut parts: BTreeMap<usize, Vec<&Panel>> = BTreeMap::new();
+    for panel in plane.panels() {
+        if let Some(facet) = facet_of(panel) {
+            parts.entry(facet).or_default().push(panel);
+        }
+    }
+    let mut widest = 0.0_f64;
+    for panels in parts.values() {
+        for (index, first) in panels.iter().enumerate() {
+            for second in &panels[index + 1..] {
+                for (p, p_space) in first.paper_points().iter().zip(first.outline()) {
+                    for (q, q_space) in second.paper_points().iter().zip(second.outline()) {
+                        if p.distance(*q) < 1e-9 {
+                            widest = widest.max(p_space.distance(*q_space));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    widest
+}
+
+/// The shape with each bend turned to [`TINY_BEND_DEGREES`].
+fn with_tiny_bends(drawn: &Shape) -> Shape {
+    let tiny = |bend: &Bend| Bend { angle: Angle::from_degrees(TINY_BEND_DEGREES), ..bend.clone() };
+    Shape { bends: drawn.bends.iter().map(tiny).collect(), ..drawn.clone() }
+}
+
+/// Shapes a packet as drawn, and again with no fold opened, with the bends
+/// turned to [`TINY_BEND_DEGREES`]. Checks that the parts of each facet
+/// that a bend cuts meet: a facet has one height (D30). Returns how many of
+/// the two shapes were built.
+fn check_one_height(packet: &Packet, drawn: &Shape) -> Result<u64, String> {
+    let bent = with_tiny_bends(drawn);
+    let mut built = 0;
+    for hinges in [drawn.hinges.clone(), Vec::new()] {
+        let bent = Shape { hinges, ..bent.clone() };
+        let Ok(plane) = shape(packet, &bent) else { continue };
+        let (gap, thickness) = (facet_seam_gap(packet, &plane), packet.paper().thickness.metres());
+        if gap > 0.01 * thickness {
+            return Err(format!(
+                "the parts of a facet lie {} paper thicknesses apart, shape {bent:?}",
+                gap / thickness
+            ));
+        }
+        built += 1;
+    }
+    Ok(built)
+}
+
+/// Folds the legal steps of a drawn program and checks [`check_one_height`]
+/// after each step whose drawn shape has bends.
+fn check_heights(draw: &ProgramDraw, tally: &mut Tally) -> Result<(), String> {
+    let mut packet = Packet::unfolded(draw.paper).map_err(|error| error.to_string())?;
+    let mut folds = Vec::new();
+    for (step_draw, shape_draw) in &draw.rounds {
+        let step = step_draw.step(&packet);
+        let Ok(next) = fold_step(&packet, &step) else { continue };
+        if matches!(step, Step::Fold { .. }) {
+            folds.push(packet.step_count());
+        }
+        packet = next;
+        let drawn = shape_draw.shape(&packet, &folds);
+        if !drawn.bends.is_empty() {
+            *tally.entry("bent shape built".to_string()).or_default() += check_one_height(&packet, &drawn)?;
+        }
+    }
+    Ok(())
+}
+
 /// Runs `cases` random programs of up to `max_rounds` tried steps. The programs
 /// depend on `seed` alone, so a failure shows again on the next run.
 fn run(cases: u32, max_rounds: usize, seed: u64) -> Tally {
+    run_checks(cases, seed, program_draw(max_rounds), check_program)
+}
+
+/// Runs `check` on `cases` values of `draw`, which depend on `seed` alone.
+/// Returns what the checks met.
+fn run_checks<S: Strategy>(
+    cases: u32,
+    seed: u64,
+    draw: S,
+    check: impl Fn(&S::Value, &mut Tally) -> Result<(), String>,
+) -> Tally {
     let config = Config { cases, failure_persistence: None, max_shrink_iters: 2000, ..Config::default() };
     let mut bytes = [0_u8; 32];
     bytes[..8].copy_from_slice(&seed.to_le_bytes());
     let mut runner = TestRunner::new_with_rng(config, TestRng::from_seed(RngAlgorithm::ChaCha, &bytes));
     let tally = RefCell::new(Tally::new());
-    let result = runner.run(&program_draw(max_rounds), |draw| {
-        check_program(&draw, &mut tally.borrow_mut()).map_err(TestCaseError::fail)
-    });
+    let result = runner.run(&draw, |value| check(&value, &mut tally.borrow_mut()).map_err(TestCaseError::fail));
     if let Err(failure) = result {
         panic!("seed {seed}: {failure}");
     }
@@ -865,6 +1034,40 @@ fn seed() -> u64 {
 fn random_programs_keep_the_paper_whole() {
     let tally = run(150, 12, seed());
     assert!(tally["step folded"] > 100 && tally["shape built"] > 100, "the run folded too little: {tally:?}");
+}
+
+#[test]
+fn a_pair_of_folds_leaves_the_program_symmetric() {
+    let tally = run_checks(1000, seed(), pairs_draw(), check_pairs);
+    println!("{tally:?}");
+    assert!(tally["pair folded"] > 100, "the run folded too few pairs: {tally:?}");
+}
+
+#[test]
+fn a_bend_leaves_one_height_per_facet() {
+    // Each preset with its own shape, then with drawn shapes. `folds` are
+    // the positions of its fold steps.
+    let presets: Vec<(Packet, Vec<usize>)> = Preset::ALL
+        .iter()
+        .map(|preset| {
+            let program = preset.program();
+            let packet = fold(&program).unwrap_or_else(|error| panic!("{}: {error}", preset.id()));
+            assert!(check_one_height(&packet, &program.shape).is_ok_and(|built| built > 0), "{}", preset.id());
+            let folds = (0..program.steps.len()).filter(|&at| matches!(program.steps[at], Step::Fold { .. }));
+            (packet, folds.collect())
+        })
+        .collect();
+    let on_presets = run_checks(1000, seed(), (0..presets.len(), shape_draw()), |(index, shape_draw), tally| {
+        let (packet, folds) = &presets[*index];
+        let drawn = shape_draw.shape(packet, folds);
+        if !drawn.bends.is_empty() {
+            *tally.entry("bent shape built".to_string()).or_default() += check_one_height(packet, &drawn)?;
+        }
+        Ok(())
+    });
+    let on_programs = run_checks(150, seed(), program_draw(12), check_heights);
+    println!("on presets {on_presets:?}, on programs {on_programs:?}");
+    assert!(on_presets["bent shape built"] > 200 && on_programs["bent shape built"] > 100);
 }
 
 /// The long run: `cargo test -p paper-fold -- --ignored`. It prints what the
@@ -1008,4 +1211,22 @@ fn the_check_for_loose_seams_finds_a_panel_out_of_place() {
     let moved = panels[3].outline().iter().map(|&corner| corner + DVec3::new(0.0, 0.01, 0.0)).collect();
     panels[3] = Panel::new(moved, panels[3].paper_points().to_vec(), panels[3].stack_rank()).unwrap();
     assert!(loose_seam(&PlaneGeometry::new(*plane.paper(), panels)).is_some());
+}
+
+#[test]
+fn the_check_of_one_height_finds_parts_of_a_facet_apart() {
+    let program = Preset::ClassicDart.program();
+    let packet = fold(&program).unwrap();
+    let plane = shape(&packet, &with_tiny_bends(&program.shape)).unwrap();
+    let thickness = packet.paper().thickness.metres();
+    assert!(facet_seam_gap(&packet, &plane) < 0.01 * thickness);
+    // Each panel moved by another number of paper thicknesses: the two parts
+    // of a wing that a bend cuts come apart.
+    let apart = plane.panels().iter().enumerate().map(|(index, panel)| {
+        let lift = DVec3::new(0.0, index as f64 * thickness, 0.0);
+        let moved = panel.outline().iter().map(|&corner| corner + lift).collect();
+        Panel::new(moved, panel.paper_points().to_vec(), panel.stack_rank()).unwrap()
+    });
+    let apart = PlaneGeometry::new(*plane.paper(), apart.collect());
+    assert!(facet_seam_gap(&packet, &apart) >= thickness * (1.0 - 1e-9));
 }
