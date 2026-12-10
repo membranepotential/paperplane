@@ -17,8 +17,8 @@
 //! Nothing here knows what a wing or a keel is. The members follow from the
 //! folds; the stiffness of every section follows from the paper it cuts.
 
-mod joints;
-mod panel;
+pub(crate) mod joints;
+pub(crate) mod panel;
 mod parts;
 mod response;
 mod section;
@@ -100,7 +100,7 @@ pub enum MachineDirection {
 
 impl MachineDirection {
     /// Unit vector on the unfolded sheet.
-    fn axis(self, size: SheetSize) -> DVec2 {
+    pub(crate) fn axis(self, size: SheetSize) -> DVec2 {
         let height_is_long = size.height >= size.width;
         match (self, height_is_long) {
             (MachineDirection::LongSide, true) | (MachineDirection::ShortSide, false) => DVec2::Y,
