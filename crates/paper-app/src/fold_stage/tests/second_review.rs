@@ -264,3 +264,38 @@ fn frame_times_of_a_slider() {
         println!("{name}: {at_rest:.2} ms per frame at rest, {moving:.2} ms per frame while a slider moves");
     }
 }
+
+/// Pictures of what the second review changed, for a person to look at:
+/// the dart turned over, a fold refused for a fold without a mirror image,
+/// and a measure that could not read what was typed. Run with
+/// `PAPERPLANE_FOLD_PICTURES=/some/folder cargo test -p paper-app --lib second_review::pictures -- --ignored`.
+#[test]
+#[ignore = "writes pictures for a person to look at"]
+fn pictures() {
+    use super::pictures::save;
+
+    let mut player = Player::desktop(Origin::Preset(Preset::ClassicDart));
+    player.push("fold-turn-over");
+    player.settle();
+    player.push("fold-step-3");
+    player.app.advance(0.5);
+    save(&mut player, "second-review-1-turned-over");
+
+    let mut player = Player::desktop(Origin::BlankSheet);
+    player.mirror(false);
+    player.tool(FoldTool::PointToPoint);
+    player.click_at(player.at(0.0, H));
+    player.click_at(player.at(W / 2.0, H));
+    player.push("fold-commit");
+    player.settle();
+    player.mirror(true);
+    player.click_at(player.at(W, 0.0));
+    player.click_at(player.at(W, H / 2.0));
+    player.app.advance(0.5);
+    save(&mut player, "second-review-2-no-mirror-image");
+
+    let mut player = a_measured_line();
+    player.type_into("measure-0-number", "abc");
+    player.app.advance(0.5);
+    save(&mut player, "second-review-3-no-number");
+}
