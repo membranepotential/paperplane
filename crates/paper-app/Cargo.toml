@@ -21,6 +21,10 @@ paper-flight.workspace = true
 paper-render.workspace = true
 glam.workspace = true
 thiserror.workspace = true
+# The plane file and the record of the plane in work are RON, in the form
+# of the fold program (docs/interface/saving.md, D50).
+serde.workspace = true
+ron.workspace = true
 # Without egui's default fonts: the theme bundles B612 (D18).
 egui = "0.38"
 winit = "0.30"
@@ -52,7 +56,18 @@ web-sys = { version = "0.3", features = [
     "MediaQueryList",
     "UrlSearchParams",
     "Window",
+    # Saving (src/storage/browser.rs): localStorage, the download and the
+    # file picker.
+    "Blob",
+    "BlobPropertyBag",
+    "DomException",
+    "File",
+    "FileList",
+    "HtmlAnchorElement",
+    "HtmlInputElement",
+    "Storage",
+    "Url",
 ] }
 
 [dev-dependencies]
-ron.workspace = true
+proptest.workspace = true

@@ -25,7 +25,7 @@ Back to the [interface page](README.md) or the [docs index](../README.md).
 
 **Decision.** A plane file is RON text with three fields: the version of the format, the plane's name, and the fold program in exactly the RON form of a preset file. Its extension is `.paperplane`. A program reads every older version and refuses a newer one with a plain sentence. New kinds of fold steps need no new version.
 
-What a file looks like in a text editor:
+What a file looks like in a text editor, shortened:
 
 ```text
 // A paper plane folded in Paperplane. To fly it, open this file in
@@ -96,7 +96,9 @@ The two comment lines tell a person who opens the file by accident what it is. T
 
 So a preset can never be overwritten, and saving a saved plane twice leaves one plane on the shelf.
 
-**The shelf** lists the saved planes by name, A to Z, then by id. The card of the plane in work is marked, as the card of a preset is. A plane can be opened, renamed, duplicated, written to a file and deleted; deleting asks first. Opening a saved plane replaces the plane in work as choosing a preset does: the program asks first if the plane in work has unsaved changes.
+**The shelf** lists the saved planes by name, A to Z, then by id. The card of the plane in work is marked, as the card of a preset is. A plane can be opened, renamed, duplicated, written to a file and deleted; deleting asks first. Opening a saved plane replaces the plane in work as choosing a preset does: the program asks first if the plane in work has unsaved changes. The shelf is a group of the gallery's grid after the blank sheet; a saved plane's page is a preset's page without the notes on the design.
+
+Deleting the saved plane that is the plane in work leaves that plane open, now with unsaved changes; "Save" puts it back under its id and its last name.
 
 **The store.** The core sees only this interface (`storage::Store`):
 
@@ -147,6 +149,7 @@ No crate in the dependency tree gives the platform folders (checked in `Cargo.lo
 - After a frame in which the record differs from the one written last, but at most once every 2 seconds (`storage::keeping::INTERVAL`). A dragged slider changes the plane in every frame; it is written every 2 seconds while it moves, and once more after it stops. A crash loses at most the last 2 seconds.
 - At once, if it differs, when the window closes, and when the page hides or is left (`visibilitychange` to hidden, `pagehide`), which is the last moment a browser on a phone promises.
 - Never in the headless runner or the random player: they have the memory store, so their runs write nothing into the player's folder.
+- Never when the program was started with `--plane`, `--program` or `--step`: such a start is for a look or a test, and must not replace the plane the player keeps.
 
 The comparison is of two plain values. It costs about as much as comparing two programs of a few dozen steps, a few microseconds; the 2 seconds bound the writes, not the comparisons.
 
@@ -172,7 +175,7 @@ In the style of [D18](README.md#words): sentence case, plain verbs, a sentence t
 | Gallery, the shelf's heading | "My planes" |
 | Gallery, an empty shelf | "Planes you save show here. Fold a plane, then choose Save in the menu." |
 | Gallery, open a file | "Open a file" |
-| Page of a saved plane | "Go on folding", "Throw it", "Rename", "Duplicate", "Save to a file", "Delete" |
+| Page of a saved plane | Under the name "One of your planes."; "Go on folding", "Throw it", "Rename", "Duplicate", "Save to a file", "Delete" |
 | Delete question | "Delete “{name}”? It cannot be brought back." with "Delete" and "Keep it" |
 | Rename | "Rename the plane", a field with the name, "Rename" and "Cancel"; an empty name: "Give the plane a name." |
 | After "Duplicate" | "Added “{name} (copy)” to My planes." |
@@ -203,3 +206,4 @@ A path is shown only natively, where the player can open it; the browser never s
 | One suite for every store: save, list, rename, duplicate, delete, replace, the plane in work, the record set aside, errors as values. | `storage/suite.rs`; run on the memory store (unit tests), on the folder store in a temporary folder (`tests/storage.rs`, with a crash between write and rename and a folder without write permission), and on `localStorage` in the browser (`web-tests/tests/saving.spec.ts`). |
 | When the plane in work is written. | `storage/keeping.rs` |
 | Save, save as a copy, a preset never overwritten, export and import into a fresh store, restore. | `state.rs` |
+| The shelf in the gallery: cards by name after the blank sheet, an empty shelf, a saved plane's page and its actions, the delete question, a page whose plane another tab deleted. | `gallery/shelf_tests.rs` |

@@ -230,6 +230,25 @@ What remains is the frame that does the work: for up to a quarter of a second (h
 
 The gallery shows pictures of planes. Each frame it asks for every picture it draws with `frame.pictures.get(slot, size_in_points, PictureScene { paper, camera, setting })` and gets `PictureState::Ready(picture)` or `Pending`; `widgets::plane_card` and `widgets::picture` take that value. A `Slot` is where a picture appears: the card of a plane, the large picture of a plane's page, a small one beside it. The shell renders the scene without the interface into a `SceneTexture` of the renderer, which egui shows without reading pixels back, so pictures work natively and in the browser alike. It renders one picture per frame, after drawing the frame; renders a slot again, into the same texture, when its scene changes (another geometry, camera or setting) or its size in pixels does; shows the older picture until then; and frees the texture of a slot that a frame did not ask for. The headless runner renders the pictures when it takes a snapshot.
 
+#### Saving
+
+The design is in [docs/interface/saving.md](../../docs/interface/saving.md) (D50 to D52). The code is in `src/storage/`:
+
+| Module | Holds |
+|---|---|
+| `format` | `PlaneFile`: a name and a fold program, written as a versioned RON envelope (`.paperplane`); `PlaneFile::read` refuses a newer, unknown, damaged or foreign text with a `ReadError`. |
+| `store` | `Store`, the four operations every platform implements (`read`, `write`, `remove`, `planes`), its keys, `StoreError`, `PlaneId`, and `MemoryStore`. |
+| `library` | `Library`: the shelf "My planes" on a store, files in and out, and the record of the plane in work. |
+| `work`, `keeping` | `Work`, the record of the plane in work, and `Keeper`, which decides when it is written (at most every 2 s, and at once before closing). |
+| `folder` (native) | `FolderStore` in the data folder with atomic writes; `SharedFolder`, the folder of files to share; `read_file`. |
+| `browser` (browser) | `BrowserStore` on `localStorage`; `download`, `pick_file` and `take_picked` for files to share. |
+| `suite` | The checks every store passes; run on all three stores. |
+| `text` | What the player reads about saving. |
+
+`state::App` holds the `Library` (the memory store until the shell calls `App::set_library`) and which saved plane the plane in work is. It offers `save`, `save_as_copy`, `save_offer`, `unsaved`, `plane_name`, `open_saved`, `rename`, `duplicate`, `delete`, `open_file`, `file_of_plane`, `work`, `restore`, `keep` and `keep_now`. Whether the plane has unsaved changes is derived from the stored program. The gallery shows the shelf through `gallery::show_with`, which returns what the player chose (`gallery::Choice`) for the shell to do.
+
+The headless runner, the random player and every test use the memory store or a temporary folder, never the player's data folder.
+
 #### Text
 
 Each screen keeps its words in its own `text.rs`, as constants and small functions, so that all text can be read and translated in one place per screen. Text that the shell or more than one screen shows is in `ui::text`: the names of planes (`origin_name`, which reads presets through `preset_name`, the one place that asks `paper-fold`), step names, and the reasons a plane cannot be folded, shaped or thrown.

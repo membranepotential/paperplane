@@ -1,0 +1,122 @@
+//! The store in a folder, on this machine's file system: the suite every
+//! store passes, a crash between writing and renaming, a folder it may not
+//! write to, and the folder of files to share. Every test works in a
+//! folder of its own under Cargo's temporary folder for tests, never in the
+//! player's data or home folder.
+
+#![cfg(not(target_arch = "wasm32"))]
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use paper_app::storage::folder::{FolderStore, SharedFolder, read_file};
+use paper_app::storage::format::{PlaneFile, PlaneName};
+use paper_app::storage::{Key, Library, OpenError, PlaneId, ReadError, Store, StoreError, suite};
+use paper_fold::Preset;
+
+/// A new empty folder for one store.
+fn fresh_folder(test: &str) -> PathBuf {
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
+    let folder =
+        PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("storage-{test}-{}-{count}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("the temporary folder for tests is writable");
+    folder
+}
+
+#[test]
+fn the_folder_store_passes_the_suite() {
+    let mut fresh = || Box::new(FolderStore::at(fresh_folder("suite"))) as Box<dyn Store>;
+    suite::run(&mut fresh).unwrap();
+}
+
+#[test]
+fn the_store_writes_where_the_design_record_says() {
+    let root = fresh_folder("layout");
+    let mut library = Library::new(Box::new(FolderStore::at(root.clone())), 3);
+    let file = PlaneFile { name: PlaneName::new("Dart").unwrap(), program: Preset::ClassicDart.program() };
+    let id = library.add(file.clone()).unwrap();
+    let path = root.join("planes").join(format!("{id}.paperplane"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), file.to_text());
+    let names: Vec<String> = fs::read_dir(root.join("planes"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(names, [format!("{id}.paperplane")], "no temporary file is left");
+}
+
+/// The program dies after the temporary file is written and before it is
+/// renamed: the old text stays, the shelf ignores the temporary file, and
+/// the next write succeeds.
+#[test]
+fn a_crash_between_writing_and_renaming_loses_nothing() {
+    let root = fresh_folder("crash");
+    let mut store = FolderStore::at(root.clone());
+    let id = PlaneId::from_hex("00000000000000aa").unwrap();
+    store.write(Key::Work, "the old work").unwrap();
+    store.write(Key::Plane(id), "the old plane").unwrap();
+    fs::write(root.join(".work.ron.tmp"), "the new wo").unwrap();
+    fs::write(root.join("planes").join(format!(".{id}.paperplane.tmp")), "the new pl").unwrap();
+
+    let store = FolderStore::at(root.clone());
+    assert_eq!(store.read(Key::Work).unwrap().as_deref(), Some("the old work"));
+    assert_eq!(store.planes().unwrap(), [id], "the temporary file is no plane");
+    let mut store = store;
+    store.write(Key::Work, "the new work").unwrap();
+    assert_eq!(store.read(Key::Work).unwrap().as_deref(), Some("the new work"));
+    assert!(!root.join(".work.ron.tmp").exists(), "the next write replaces the temporary file");
+}
+
+/// A folder the program may not write to is refused as such, and nothing
+/// stored before is lost.
+#[cfg(unix)]
+#[test]
+fn a_folder_it_may_not_write_to_is_forbidden() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = fresh_folder("forbidden");
+    let mut store = FolderStore::at(root.clone());
+    store.write(Key::Work, "kept").unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o555)).unwrap();
+    // A root user writes anyway; there is nothing to check then.
+    let probe = fs::write(root.join("probe"), "");
+    if probe.is_err() {
+        assert_eq!(store.write(Key::Work, "new"), Err(StoreError::Forbidden));
+        assert_eq!(store.read(Key::Work).unwrap().as_deref(), Some("kept"));
+    }
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn a_file_given_to_share_opens_in_a_fresh_store_as_the_same_plane() {
+    let shared = SharedFolder::at(fresh_folder("shared").join("Paperplane"));
+    let mut library = Library::new(Box::new(FolderStore::at(fresh_folder("from"))), 5);
+    let file = PlaneFile { name: PlaneName::new("Long glider").unwrap(), program: Preset::Suzanne.program() };
+    let id = library.add(file.clone()).unwrap();
+    let outgoing = library.file_of(id).unwrap();
+    let first = shared.give(&outgoing).unwrap();
+    let second = shared.give(&outgoing).unwrap();
+    assert_eq!(first.file_name().unwrap(), "Long glider.paperplane");
+    assert_eq!(second.file_name().unwrap(), "Long glider 2.paperplane", "an existing file is never overwritten");
+    fs::write(shared.folder().join("notes.txt"), "not a plane").unwrap();
+    assert_eq!(shared.files().unwrap(), [first.clone(), second]);
+
+    let mut other = Library::new(Box::new(FolderStore::at(fresh_folder("to"))), 6);
+    let text = read_file(&first).unwrap();
+    let opened = other.open_file(&text, "Long glider.paperplane").unwrap();
+    assert_eq!(other.get(opened).unwrap().plane, file);
+}
+
+#[test]
+fn a_file_too_large_or_not_a_plane_is_refused_and_changes_nothing() {
+    let folder = fresh_folder("refused");
+    let large = folder.join("large.paperplane");
+    fs::write(&large, vec![b' '; 2 << 20]).unwrap();
+    assert_eq!(read_file(&large), Err(OpenError::Read(ReadError::TooLarge)));
+    let mut library = Library::new(Box::new(FolderStore::at(folder.join("store"))), 7);
+    let refused = library.open_file("hello", "notes.paperplane");
+    assert_eq!(refused, Err(OpenError::Read(ReadError::NotAPlane)));
+    assert!(library.planes().is_empty());
+}

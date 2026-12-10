@@ -17,6 +17,19 @@ pub const TITLE: &str = "Choose a plane";
 pub const INVITE: &str = "Open a plane to look at it closely, fold it step by step, or throw it.";
 pub const START_FRESH: &str = "Start from a blank sheet";
 
+/// The shelf of saved planes (docs/interface/saving.md, "Words").
+pub const MY_PLANES: &str = "My planes";
+pub const SHELF_EMPTY: &str = "Planes you save show here. Fold a plane, then choose Save in the menu.";
+pub const OPEN_FILE: &str = "Open a file";
+/// The line under a saved plane's name on its page.
+pub const SAVED_DESCRIPTION: &str = "One of your planes.";
+pub const GO_ON_FOLDING: &str = "Go on folding";
+pub const SAVE_TO_FILE: &str = "Save to a file";
+pub const DUPLICATE: &str = "Duplicate";
+pub const DELETE: &str = "Delete";
+pub const KEEP_IT: &str = "Keep it";
+pub use crate::storage::text::delete_question;
+
 /// The quiet heading over the planes of one kind.
 pub fn kind_heading(kind: PlaneKind) -> &'static str {
     match kind {

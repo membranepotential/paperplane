@@ -1,11 +1,11 @@
-//! The grid: every plane as a card, grouped by kind.
+//! The grid: every plane as a card, grouped by kind, and the shelf of the
+//! player's saved planes.
 
 use egui::{EventFilter, Id, Key, Rect, Ui, Vec2};
 use paper_fold::{BuildError, PlaneKind};
 
 use super::text::{self, Problem};
-use super::{Entry, Focus, Look, Viewpoint, look_scene};
-use crate::pictures::Slot;
+use super::{Entry, Focus, Item, Look, Viewpoint, look_scene};
 use crate::plane::Origin;
 use crate::screen::GalleryFrame;
 use crate::ui::registry::TestId;
@@ -14,23 +14,41 @@ use crate::ui::{text as shell_text, theme, widgets};
 /// The space between two cards.
 const GAP: f32 = theme::SPACE_3;
 
-/// The groups of the grid, in order: the blank sheet, darts, gliders. The
-/// blank sheet is where a player's own plane starts, so it comes first and
-/// is in view however many planes the other groups hold. A group without
-/// planes is left out.
-pub(super) fn groups(planes: &[Entry]) -> Vec<(&'static str, Vec<&Entry>)> {
-    let group = |entry: &Entry| match entry.origin {
-        Origin::BlankSheet => 0,
-        Origin::Preset(preset) => match preset.kind() {
-            PlaneKind::Dart => 1,
-            PlaneKind::Glider => 2,
+/// What the player did in the grid in this frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Action {
+    Stay,
+    /// Opened the page of a plane.
+    Page(Item),
+    OpenFile,
+}
+
+/// The groups of the grid, in order: the blank sheet, the saved planes,
+/// darts, gliders. The blank sheet is where a player's own plane starts and
+/// the saved planes are the player's own, so they come first and are in
+/// view however many planes the other groups hold. A group without planes
+/// is left out.
+pub(super) fn groups<'a>(planes: &[&'a Entry]) -> Vec<(&'static str, Vec<&'a Entry>)> {
+    let group = |entry: &Entry| match entry.item {
+        Item::Gallery(Origin::BlankSheet) => 0,
+        Item::Shelf(_) => 1,
+        Item::Gallery(Origin::Preset(preset)) => match preset.kind() {
+            PlaneKind::Dart => 2,
+            PlaneKind::Glider => 3,
         },
     };
-    let headings = [text::START_FRESH, text::kind_heading(PlaneKind::Dart), text::kind_heading(PlaneKind::Glider)];
+    let headings = [
+        text::START_FRESH,
+        text::MY_PLANES,
+        text::kind_heading(PlaneKind::Dart),
+        text::kind_heading(PlaneKind::Glider),
+    ];
     headings
         .into_iter()
         .enumerate()
-        .map(|(index, heading)| (heading, planes.iter().filter(|entry| group(entry) == index).collect::<Vec<_>>()))
+        .map(|(index, heading)| {
+            (heading, planes.iter().copied().filter(|entry| group(entry) == index).collect::<Vec<_>>())
+        })
         .filter(|(_, planes)| !planes.is_empty())
         .collect()
 }
@@ -60,20 +78,34 @@ pub(super) fn rows<'a>(
     rows
 }
 
-/// Draws the grid. Returns the plane the player opened.
+/// Draws the grid. With `shelf`, the saved planes among `planes` have a
+/// group of their own, and "Open a file" adds one from a file.
 pub(super) fn show(
     ui: &mut Ui,
     frame: &GalleryFrame<'_>,
-    planes: &[Entry],
+    planes: &[&Entry],
+    shelf: bool,
     focus: &mut Focus,
-    current: Option<Origin>,
-) -> Option<Origin> {
+    current: Option<Item>,
+) -> Action {
     let area = frame.area.shrink(theme::SPACE_3);
-    let mut opened = None;
+    let mut action = Action::Stay;
     let mut cards: Vec<Card> = Vec::new();
     widgets::panel_body(ui, "gallery", area, |ui| {
         widgets::panel_title(ui, text::TITLE);
         widgets::note(ui, text::INVITE);
+        if shelf {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = theme::SPACE_3;
+                let open_file = TestId::new("gallery-open-file");
+                if widgets::tool_button(ui, open_file, text::OPEN_FILE, false, true).clicked() {
+                    action = Action::OpenFile;
+                }
+                if !planes.iter().any(|entry| matches!(entry.item, Item::Shelf(_))) {
+                    widgets::note(ui, text::SHELF_EMPTY);
+                }
+            });
+        }
         let width = ui.available_width();
         // As many columns as cards of full width need, each card a little
         // narrower to fill the row: two on a phone, six on a desktop.
@@ -100,11 +132,11 @@ pub(super) fn show(
                             }
                         }
                         let response = card(ui, frame, entry, card_width, current, focus);
-                        cards.push(Card { origin: entry.origin, rect: response.rect, id: response.id });
+                        cards.push(Card { item: entry.item, rect: response.rect, id: response.id });
                         // Enter and Space click the card that has the focus.
                         if response.clicked() {
-                            *focus = Focus::At(entry.origin);
-                            opened = Some(entry.origin);
+                            *focus = Focus::At(entry.item);
+                            action = Action::Page(entry.item);
                         }
                     });
                 }
@@ -125,13 +157,13 @@ pub(super) fn show(
     if let Some(moved) = keys.moved(&cards, focus.card()).filter(|_| keys_are_the_cards) {
         *focus = Focus::MoveTo(moved);
     }
-    opened
+    action
 }
 
 /// A card as drawn in this frame.
 #[derive(Debug, Clone, Copy)]
 struct Card {
-    origin: Origin,
+    item: Item,
     rect: Rect,
     /// The id of its widget: what egui's keyboard focus names.
     id: Id,
@@ -143,18 +175,18 @@ fn card(
     frame: &GalleryFrame<'_>,
     entry: &Entry,
     width: f32,
-    current: Option<Origin>,
+    current: Option<Item>,
     focus: &mut Focus,
 ) -> egui::Response {
     let size = Vec2::new(width, theme::PLANE_CARD_PICTURE);
     let scene = look_scene(entry, Look::Shaped(Viewpoint::ThreeQuarter), f64::from(width / size.y));
-    let picture = frame.pictures.get(Slot::Card(entry.origin), size, scene);
-    let kind = shell_text::origin_kind(entry.origin);
+    let picture = entry.card_picture(frame, size, scene);
+    let kind = entry.kind();
     let (facts, description) = match entry.plane.flight_ready() {
         Ok(_) => {
             let (folds, _) = entry.step_counts();
             let facts = text::card_facts(kind, folds, entry.plane.program().paper.mass());
-            (facts, shell_text::origin_description(entry.origin).to_owned())
+            (facts, entry.description().to_owned())
         }
         Err(error) => {
             let problem = match error {
@@ -164,26 +196,33 @@ fn card(
             (text::card_problem(kind, problem), shell_text::throw_blocked(error, shell_text::position_number))
         }
     };
-    let id = TestId::prefixed("plane", entry.origin.id());
-    let name = shell_text::origin_name(entry.origin);
+    let current = current == Some(entry.item);
     let response = ui
         .allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Min), |ui| {
             ui.set_max_width(width);
-            widgets::plane_card(ui, id, picture, name, Some(&facts), Some(&description), current == Some(entry.origin))
+            widgets::plane_card(
+                ui,
+                entry.item.test_id(),
+                picture,
+                &entry.name,
+                Some(&facts),
+                Some(&description),
+                current,
+            )
         })
         .inner;
     match *focus {
         // The focus ring of D18 shows where the arrow keys stand. The card
         // asks for the focus once; holding it every frame would take it
         // back from the tab key.
-        Focus::MoveTo(target) if target == entry.origin => {
+        Focus::MoveTo(target) if target == entry.item => {
             response.request_focus();
             response.scroll_to_me(None);
             *focus = Focus::At(target);
         }
         Focus::MoveTo(_) => {}
         // The tab key moved the focus here: the arrow keys go on from it.
-        Focus::Nowhere | Focus::At(_) if response.has_focus() => *focus = Focus::At(entry.origin),
+        Focus::Nowhere | Focus::At(_) if response.has_focus() => *focus = Focus::At(entry.item),
         Focus::Nowhere | Focus::At(_) => {}
     }
     if response.has_focus() {
@@ -209,12 +248,12 @@ impl Keys {
     /// are drawn: left and right to the card before or after, up and down
     /// to the nearest card of the row above or below. The first arrow key
     /// puts the focus on the first card.
-    fn moved(self, cards: &[Card], focus: Option<Origin>) -> Option<Origin> {
+    fn moved(self, cards: &[Card], focus: Option<Item>) -> Option<Item> {
         if !(self.left || self.right || self.up || self.down) {
             return None;
         }
-        let Some(at) = focus.and_then(|focus| cards.iter().position(|card| card.origin == focus)) else {
-            return cards.first().map(|card| card.origin);
+        let Some(at) = focus.and_then(|focus| cards.iter().position(|card| card.item == focus)) else {
+            return cards.first().map(|card| card.item);
         };
         let here = cards[at].rect;
         let target = if self.right {
@@ -235,6 +274,6 @@ impl Keys {
                 distance(&a.rect).partial_cmp(&distance(&b.rect)).unwrap_or(std::cmp::Ordering::Equal)
             })
         };
-        target.map(|card| card.origin)
+        target.map(|card| card.item)
     }
 }

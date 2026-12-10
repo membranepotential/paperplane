@@ -27,22 +27,23 @@ use egui::{Id, Key, Pos2, Rect, Sense, Ui, UiBuilder, Vec2};
 use paper_fold::Paper;
 
 use super::text;
-use super::{Detail, Entry, Look, Viewpoint, stage, step_scene};
+use super::{Choice, Detail, Entry, Item, Look, Viewpoint, stage, step_scene};
 use crate::fold_stage::{Emphasis, paint_crease_pattern};
 use crate::pictures::{PictureState, Slot};
 use crate::plane::Origin;
 use crate::screen::{Destination, GalleryFrame, OpenPlane};
+use crate::state::Step;
 use crate::ui::registry::TestId;
 use crate::ui::widgets::{self, Canvas, Tone, Unit};
 use crate::ui::{text as shell_text, theme};
 use crate::view::ViewOffset;
 
 /// What the player did on the page in this frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Action {
     Stay,
     Back,
-    Open(OpenPlane),
+    Choose(Choice),
 }
 
 /// The width of the right column, as a share of the page and in points. On
@@ -72,8 +73,8 @@ pub(super) fn show(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail:
         widgets::row(ui, "gallery-header", header, |ui| {
             ui.spacing_mut().item_spacing.x = theme::SPACE_3;
             back(ui, &mut action);
-            widgets::panel_title(ui, shell_text::origin_name(entry.origin));
-            widgets::note(ui, shell_text::origin_description(entry.origin));
+            widgets::panel_title(ui, &entry.name);
+            widgets::note(ui, entry.description());
         });
         let body = Rect::from_min_max(Pos2::new(area.left(), header.bottom() + theme::SPACE_3), area.max);
         let side =
@@ -87,7 +88,7 @@ pub(super) fn show(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail:
         widgets::panel_body(ui, "gallery-side", right, |ui| {
             actions(ui, entry, &mut action);
             facts(ui, entry);
-            about(ui, entry.origin);
+            about(ui, entry.item);
             step_buttons = fold_steps(ui, frame, entry, detail);
         });
     } else {
@@ -95,16 +96,16 @@ pub(super) fn show(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail:
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = theme::SPACE_3;
                 back(ui, &mut action);
-                widgets::panel_title(ui, shell_text::origin_name(entry.origin));
+                widgets::panel_title(ui, &entry.name);
             });
-            widgets::note(ui, shell_text::origin_description(entry.origin));
+            widgets::note(ui, entry.description());
             let width = ui.available_width();
             let height = (width * NARROW_VIEW_SHAPE).min(area.height() * NARROW_VIEW_MOST).round();
             large_view(ui, frame, entry, detail, Vec2::new(width, height), true);
             view_names(ui, detail);
             actions(ui, entry, &mut action);
             facts(ui, entry);
-            about(ui, entry.origin);
+            about(ui, entry.item);
             step_buttons = fold_steps(ui, frame, entry, detail);
         });
     }
@@ -250,15 +251,39 @@ fn view_cards(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut
     });
 }
 
-/// The two ways on: fold the plane, or throw it if it flies.
+/// The two ways on: fold the plane, or throw it if it flies. A gallery
+/// plane folds from the sheet; a saved plane goes on where it was. A saved
+/// plane's page also writes it to a file, duplicates it and deletes it.
 fn actions(ui: &mut Ui, entry: &Entry, action: &mut Action) {
-    let open = |to| Action::Open(OpenPlane { origin: entry.origin, to });
-    if widgets::primary_button(ui, TestId::new("gallery-fold"), text::FOLD_IT, true).clicked() {
-        *action = open(Destination::FoldFromStart);
+    let (fold, throw) = match entry.item {
+        Item::Gallery(origin) => {
+            let open = |to| Choice::Open(OpenPlane { origin, to });
+            (open(Destination::FoldFromStart), open(Destination::Throw))
+        }
+        Item::Shelf(id) => (Choice::OpenSaved { id, to: Step::Fold }, Choice::OpenSaved { id, to: Step::Throw }),
+    };
+    let fold_label = match entry.item {
+        Item::Gallery(_) => text::FOLD_IT,
+        Item::Shelf(_) => text::GO_ON_FOLDING,
+    };
+    if widgets::primary_button(ui, TestId::new("gallery-fold"), fold_label, true).clicked() {
+        *action = Action::Choose(fold);
     }
     let flies = entry.plane.flight_ready();
     if widgets::primary_button(ui, TestId::new("gallery-throw"), text::THROW_IT, flies.is_ok()).clicked() {
-        *action = open(Destination::Throw);
+        *action = Action::Choose(throw);
+    }
+    if let Item::Shelf(id) = entry.item {
+        let buttons = [
+            ("gallery-save-to-file", text::SAVE_TO_FILE, Choice::SaveToFile(id)),
+            ("gallery-duplicate", text::DUPLICATE, Choice::Duplicate(id)),
+            ("gallery-delete", text::DELETE, Choice::Delete(id)),
+        ];
+        for (name, label, choice) in buttons {
+            if widgets::secondary_button(ui, TestId::new(name), label, true).clicked() {
+                *action = Action::Choose(choice);
+            }
+        }
     }
     if let Err(error) = flies {
         widgets::verdict(ui, &shell_text::throw_blocked(error, shell_text::position_number), Tone::Problem);
@@ -286,8 +311,10 @@ fn facts(ui: &mut Ui, entry: &Entry) {
 }
 
 /// What is known about the design: designer, record, the folding
-/// instructions with their address, and what is uncertain.
-fn about(ui: &mut Ui, origin: Origin) {
+/// instructions with their address, and what is uncertain. A saved plane
+/// has no such notes and no section.
+fn about(ui: &mut Ui, item: Item) {
+    let Item::Gallery(origin) = item else { return };
     widgets::separator(ui);
     widgets::panel_title(ui, text::ABOUT);
     let about = match origin {

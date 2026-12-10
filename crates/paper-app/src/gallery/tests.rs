@@ -41,9 +41,20 @@ fn detail(app: &Headless) -> Detail {
     }
 }
 
+/// The gallery plane whose page is open.
+fn opened(app: &Headless) -> Origin {
+    match detail(app).item {
+        Item::Gallery(origin) => origin,
+        Item::Shelf(id) => panic!("the page of the saved plane {id} is open"),
+    }
+}
+
 fn focus(app: &Headless) -> Option<Origin> {
     match &state(app).page {
-        Page::Grid { focus } => focus.card(),
+        Page::Grid { focus } => focus.card().map(|item| match item {
+            Item::Gallery(origin) => origin,
+            Item::Shelf(id) => panic!("the saved plane {id} has the focus"),
+        }),
         Page::Detail(_) => panic!("the grid is open, not the page of a plane"),
     }
 }
@@ -66,7 +77,7 @@ fn gallery_with_a_broken_dart() -> Headless {
             if origin == DART {
                 plane.set_program(broken_program());
             }
-            Entry::new(origin, plane)
+            Entry::new(Item::Gallery(origin), shell_text::origin_name(origin).to_owned(), plane)
         })
         .collect();
     let mut app = App::start();
@@ -87,7 +98,7 @@ fn every_plane_has_a_card_with_its_name_kind_and_facts_in_its_group() {
         assert!(app.shows_text(shell_text::origin_name(origin)), "{} shows its name", origin.id());
         app.scroll(grid.center(), 4000.0);
     }
-    let entry = Entry::new(SUZANNE, Plane::new(SUZANNE));
+    let entry = Entry::of_origin(SUZANNE);
     let (folds, _) = entry.step_counts();
     let facts = text::card_facts(Some("Glider"), folds, entry.plane.program().paper.mass());
     assert!(app.shows_text(&facts), "the kind and two facts: {facts}");
@@ -117,9 +128,10 @@ fn every_plane_has_a_card_with_its_name_kind_and_facts_in_its_group() {
 /// then the last card, lay below a desktop window.
 #[test]
 fn a_group_with_more_cards_than_a_row_holds_goes_on_in_the_next_row() {
-    let planes: Vec<Entry> = Origin::all().map(|origin| Entry::new(origin, Plane::new(origin))).collect();
-    let gliders: Vec<&Entry> = planes.iter().filter(|entry| entry.origin != Origin::BlankSheet).collect();
-    let blank: Vec<&Entry> = planes.iter().filter(|entry| entry.origin == Origin::BlankSheet).collect();
+    const BLANK: Item = Item::Gallery(Origin::BlankSheet);
+    let planes: Vec<Entry> = Origin::all().map(Entry::of_origin).collect();
+    let gliders: Vec<&Entry> = planes.iter().filter(|entry| entry.item != BLANK).collect();
+    let blank: Vec<&Entry> = planes.iter().filter(|entry| entry.item == BLANK).collect();
     assert!(gliders.len() >= 7, "enough planes to wrap twice");
     let rows = grid::rows(&[("Start", blank), ("Many", gliders.clone())], 3);
     let lengths: Vec<usize> = rows.iter().map(Vec::len).collect();
@@ -128,14 +140,14 @@ fn a_group_with_more_cards_than_a_row_holds_goes_on_in_the_next_row() {
     assert_eq!(lengths, expected, "the long group does not fit beside the first and wraps by itself");
     let headings: Vec<&str> = rows.iter().flatten().filter_map(|(heading, _)| *heading).collect();
     assert_eq!(headings, ["Start", "Many"], "one heading per group, on its first card");
-    let drawn: Vec<Origin> = rows.iter().flatten().map(|(_, entry)| entry.origin).collect();
+    let drawn: Vec<Item> = rows.iter().flatten().map(|(_, entry)| entry.item).collect();
     assert_eq!(drawn.len(), planes.len(), "every plane has its card");
 
     // Short groups share a row; the grid of the presets begins with the blank sheet.
-    let groups = grid::groups(&planes);
-    assert_eq!(groups[0].1.iter().map(|entry| entry.origin).collect::<Vec<_>>(), [Origin::BlankSheet]);
+    let groups = grid::groups(&planes.iter().collect::<Vec<_>>());
+    assert_eq!(groups[0].1.iter().map(|entry| entry.item).collect::<Vec<_>>(), [BLANK]);
     let rows = grid::rows(&groups, 6);
-    assert_eq!(rows[0].first().map(|(_, entry)| entry.origin), Some(Origin::BlankSheet));
+    assert_eq!(rows[0].first().map(|(_, entry)| entry.item), Some(BLANK));
     assert!(rows[0].len() > 1, "the darts stand beside the blank sheet where a row holds both");
 }
 
@@ -144,7 +156,7 @@ fn a_card_opens_the_page_of_its_plane_and_back_returns_to_the_grid() {
     let mut app = desktop();
     app.click(&card(SUZANNE)).expect("listed");
     assert_eq!(app.step(), None, "the page of a plane is part of the gallery");
-    assert_eq!(detail(&app).origin, SUZANNE);
+    assert_eq!(opened(&app), SUZANNE);
     for control in ["gallery-view", "gallery-fold", "gallery-throw", "gallery-view-front"] {
         assert!(app.is_visible(control), "{control} on the page");
     }
@@ -278,7 +290,7 @@ fn the_wheel_over_the_picture_zooms_it_and_scrolls_nothing() {
 /// frames it whole.
 #[test]
 fn the_fixed_views_look_from_where_they_say() {
-    let entry = Entry::new(DART, Plane::new(DART));
+    let entry = Entry::of_origin(DART);
     let eye = |look| {
         let camera = look_scene(&entry, look, 1.2).camera;
         (camera.eye - camera.target).normalize()
@@ -383,7 +395,7 @@ fn the_keyboard_moves_between_cards_and_opens_one() {
     app.key(Key::ArrowUp);
     assert_eq!(focus(&app), Some(second), "and up comes back");
     app.key(Key::Enter);
-    assert_eq!(detail(&app).origin, second, "Enter opens the card");
+    assert_eq!(opened(&app), second, "Enter opens the card");
     app.key(Key::Escape);
     assert_eq!(focus(&app), Some(second), "Escape goes back to it");
 }
@@ -476,13 +488,13 @@ fn escape_closes_a_panel_of_the_shell_before_it_leaves_the_page() {
     assert_eq!(detail(&app).step, 0, "the arrow keys do not walk the steps behind the panel");
     app.key(Key::Escape);
     assert!(!app.is_visible("about-close"), "Escape closes the About panel");
-    assert_eq!(detail(&app).origin, SUZANNE, "and the page stays");
+    assert_eq!(opened(&app), SUZANNE, "and the page stays");
 
     app.click("app-menu").expect("the top bar has the menu");
     assert!(app.is_visible("menu-about"));
     app.key(Key::Escape);
     assert!(!app.is_visible("menu-about"), "Escape closes the menu");
-    assert_eq!(detail(&app).origin, SUZANNE, "and the page stays");
+    assert_eq!(opened(&app), SUZANNE, "and the page stays");
 
     app.key(Key::Escape);
     assert_eq!(focus(&app), Some(SUZANNE), "with nothing above the page, Escape goes back to the grid");
@@ -508,7 +520,7 @@ fn the_grid_behind_a_panel_of_the_shell_takes_no_keys_and_no_click() {
     assert!(!app.is_visible("menu-about"), "a click on a card behind the menu closes the menu");
     assert_eq!(focus(&app), None, "and opens no page");
     app.click(&card(DART)).expect("listed");
-    assert_eq!(detail(&app).origin, DART, "the next click is the grid's");
+    assert_eq!(opened(&app), DART, "the next click is the grid's");
 }
 
 #[test]

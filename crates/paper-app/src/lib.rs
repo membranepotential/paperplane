@@ -18,6 +18,7 @@ mod probe;
 mod random_play;
 pub mod screen;
 pub mod state;
+pub mod storage;
 pub mod throw_stage;
 pub mod ui;
 pub mod view;
