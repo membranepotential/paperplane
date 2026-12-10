@@ -44,12 +44,12 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 
 Order set by the owner on 2026-12-09: depth before features. Every merged part gets a review and a fix round before new scope starts.
 
-1. Presets: check each against its source by eye and in flight, and give the four that dive (heavy-nosed, Nakamura lock, Suzanne, The Champ) the trim their sources describe. Open in flight: Front Four, The Basic, Nakamura lock and The Champ drift when thrown hard and crooked (`KNOWN_NOT_STRAIGHT` in `crates/paper-flight/tests/corpus_flights.rs`).
-2. Fold core (A2) and app shell follow-up (S2): verify, review, merge, fix.
-3. The two screens the core loop needs: fold screen (D) and throw screen (E). Then tuning and flight classes (F).
-4. Bug hunts on what exists (M3 wave 2): fold fuzz, corpus sweeps, headless app runs, browser profiles, code review per crate.
-5. In parallel when there is capacity (owner, 2026-12-09: phase 1, not deferred): plane gallery (V, after S2 and A2), the Steam items after the research note. Only the story mode waits until the sandbox is tested.
-6. `paper-geom` clean-up (panicking constructors, three tolerances, `Split` public fields) when no agent depends on it.
+1. Merge what runs (E2, S4, P3), each verified by commands, flights and pictures.
+2. Fold screen follow-up from its review and its own list: phone tool row, mirror line on the paper, changing an earlier step's line, a step that turns the paper over, a fold line by a measure, saving, the stiffness check and the balance values of the flight model in the Shape step.
+3. Reviews still owed for merged work: fold engine fixes and mirrored folds (A3, D19), flight report (F), renderer (G, G2), presets (P2). Then a fix round each.
+4. Bug hunts on the whole program: random play through the headless runner, all presets in all browser profiles, a phone pass.
+5. The owner tries it: `docs/TRY-IT.md`.
+6. Later: Steam items, `paper-geom` clean-up (panicking constructors, three tolerances, `Split` public fields), story mode after the sandbox is tested.
 - CI (`.github/workflows/ci.yml`) has never run: the repository has no GitHub remote yet.
 
 ## Open questions
