@@ -103,7 +103,7 @@
         // of 40 mm along the trailing edge and 15 mm along the wing tip. The
         // source gives the advice ("If your airplane always heads for the
         // floor, you can bend the elevators up a bit",
-        // https://www.foldnfly.com/steer-aim-paper-airplane.html) and no
+        // https://www.foldnfly.com/lounge/steer-aim.php) and no
         // angle. Without a bend the flat dart of the flight model has no
         // glide: released high, it dives. 4° is the smallest bend in steps
         // of 2° with which it glides at the speed of a firm throw (it trims

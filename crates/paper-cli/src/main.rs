@@ -315,8 +315,8 @@ mod tests {
 
     #[test]
     fn the_report_file_holds_the_throw_the_handling_and_the_flight() {
-        let report = report_of("the_stable", &["--speed", "10", "--elevation", "10"]);
-        assert_eq!(report["plane"], "the_stable");
+        let report = report_of("nakamura_lock", &["--speed", "10", "--elevation", "10"]);
+        assert_eq!(report["plane"], "nakamura_lock");
         assert_eq!(report["throw"]["speed"], 10.0);
         assert_eq!(report["throw"]["elevation"], 10.0);
         assert_eq!(report["derived"]["balance"], "Balanced");

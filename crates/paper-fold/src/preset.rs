@@ -60,11 +60,11 @@ presets! {
     ClassicDart, "classic_dart", Dart, "Classic dart", "The dart everyone knows: narrow wings on a deep keel, fast and straight.";
     NakamuraLock, "nakamura_lock", Glider, "Nakamura lock", "A glider whose blunt nose is locked by a small folded tip.";
     TheStable, "the_stable", Glider, "The Stable", "A wide glider with a locked, blunt nose, for time aloft and loops.";
-    TheBasic, "the_basic", Dart, "The Basic", "A long, narrow dart made with a handful of folds, for a gentle toss.";
-    HeavyNosed, "heavy_nosed", Dart, "Heavy-Nosed Plane", "A short dart with the point folded back for nose weight; it likes to loop.";
+    TheBasic, "the_basic", Dart, "The Basic", "A long, narrow plane made with a handful of folds, for a gentle toss.";
+    HeavyNosed, "heavy_nosed", Dart, "Heavy-Nosed Plane", "A short dart with the point folded back for nose weight; a very heavy nose makes it loop.";
     TheChamp, "the_champ", Glider, "The Champ", "Ken Blackburn's time-aloft glider: a wide wing behind a nose rolled up eight times.";
     Suzanne, "suzanne", Glider, "Suzanne", "John Collins' glider of the 2012 distance record, 69.14 m.";
-    FrontFour, "front_four", Glider, "Front Four", "A short, wide glider after John Collins with upright winglets; it flies erratically.";
+    FrontFour, "front_four", Glider, "Front Four", "A short, wide glider with upright winglets; it flies erratically.";
 }
 
 impl Preset {

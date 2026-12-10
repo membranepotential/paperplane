@@ -94,23 +94,26 @@ const KNOWN_TUMBLING_GLIDES: &[&str] = &[];
 const KNOWN_NOT_NOSE_FIRST: &[&str] = &[];
 
 /// Preset flights that land too far beside the line of the throw when
-/// released 3° off, measured 2026-12-09 (metres beside after metres over
-/// the floor): `front_four` 11.66 after 12.17 and 14.95 after 15.36,
-/// `nakamura_lock` 1.59 after 8.13 and 2.05 after 12.75, `the_basic` 2.08
-/// after 5.87 and 2.94 after 6.72, `the_champ` 1.91 after 12.14 and 2.86
-/// after 13.40. Thrown at 5 m/s all eight presets pass. `front_four` and
+/// released 3° off, measured 2026-12-09 and, for the four presets whose
+/// folds were corrected, 2026-12-10 (metres beside after metres over the
+/// floor): `front_four` 11.66 after 12.17 and 14.95 after 15.36,
+/// `heavy_nosed` 7.94 after 18.38 at 15 m/s, `the_basic` 2.08 after 5.87
+/// and 2.94 after 6.72, `the_champ` 2.37 after 12.94 and 11.61 after
+/// 20.65, `the_stable` 0.69 after 3.13 at 5 m/s. `front_four` and
 /// `the_basic` glide at 4 m/s; thrown at 10 m/s and more they pull up
-/// hard, and the bank of 3° turns that lift sideways. See the doc, D13,
-/// known limit 8.
+/// hard, and the bank of 3° turns that lift sideways. `heavy_nosed` and
+/// `the_stable` let a sideslip grow; `the_stable` rolls over at every
+/// speed and lands short, so only its slowest throw exceeds the bound. See
+/// the doc, D13, known limit 8.
 const KNOWN_NOT_STRAIGHT: &[&str] = &[
     "front_four@10 sloppy",
     "front_four@15 sloppy",
-    "nakamura_lock@10 sloppy",
-    "nakamura_lock@15 sloppy",
+    "heavy_nosed@15 sloppy",
     "the_basic@10 sloppy",
     "the_basic@15 sloppy",
     "the_champ@10 sloppy",
     "the_champ@15 sloppy",
+    "the_stable@5 sloppy",
 ];
 
 /// How the hand lets go of the plane.
