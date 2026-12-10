@@ -104,6 +104,9 @@ pub(crate) fn lattice_weights(air: DVec3) -> [f64; 6] {
 /// everything else (separated flow, turning, friction).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct StripParts {
+    /// The strip: index of its lattice and index in the lattice.
+    pub lattice: usize,
+    pub strip: usize,
     pub attached: StripLoad,
     pub rest: StripLoad,
     /// The part of the attached force that the vortices along the side edges
@@ -114,10 +117,6 @@ pub(crate) struct StripParts {
     /// The part of the other loads that comes from turning in separated
     /// flow.
     turning: DVec3,
-    /// The share of attached flow on the strip, times the weight of the
-    /// strip where the parts are weighted: what scales the load of the
-    /// lattice on the strip into its attached load.
-    pub attached_share: f64,
 }
 
 /// How a strip of a bent plane lies and moves (D48). The strip keeps its
@@ -155,12 +154,13 @@ pub(crate) fn strip_parts<'a>(
                 let parts = strip_load(strip, pose(index, number).as_ref(), flow, &products);
                 let weight = weight * strip.share;
                 StripParts {
+                    lattice: index,
+                    strip: number,
                     attached: parts.attached.scaled(weight),
                     rest: parts.rest.scaled(weight),
                     edge_vortices: parts.edge_vortices * weight,
                     friction: parts.friction * weight,
                     turning: parts.turning * weight,
-                    attached_share: parts.attached_share * weight,
                 }
             })
         },
@@ -175,7 +175,6 @@ fn stiff(_: usize, _: usize) -> Option<Pose> {
 impl Pose {
     /// The pose of `strip` on paper that moved as `paper` says, with the
     /// change `change` of the load of its lattice from [`lattice_changes`].
-    #[cfg_attr(not(test), expect(dead_code, reason = "the flexible flight (W3) uses it"))]
     pub(crate) fn new(strip: &Strip, paper: &PaperMotion, change: (DVec3, DVec3)) -> Pose {
         Pose {
             normal: paper.rotation * strip.normal,
@@ -192,7 +191,6 @@ impl Pose {
 /// of the stiff strip. `bent` holds, for each piece of the band, the loads of
 /// [`PieceVortices::bent_loads`](crate::lattice::PieceVortices::bent_loads)
 /// at the motion of `flow`.
-#[cfg_attr(not(test), expect(dead_code, reason = "the flexible flight (W3) uses it"))]
 pub(crate) fn lattice_changes(lattice: &Lattice, flow: &Flow, bent: &[Vec<(DVec3, DVec3)>]) -> Vec<(DVec3, DVec3)> {
     let mut sums = vec![(DVec3::ZERO, DVec3::ZERO); lattice.strips.len()];
     for (piece, loads) in lattice.vortices.iter().zip(bent) {
@@ -382,7 +380,7 @@ impl StripLoad {
 }
 
 /// The load on one strip, lying as built or, with a `pose`, as in a bent
-/// plane (D48).
+/// plane (D48). Its `lattice` and `strip` are left at zero.
 fn strip_load(strip: &Strip, pose: Option<&Pose>, flow: &Flow, products: &Products) -> StripParts {
     let (normal, upstream) = pose.map_or((strip.normal, strip.upstream), |pose| (pose.normal, pose.upstream));
     let u = flow.air - flow.omega.cross(strip.centre);
@@ -493,6 +491,8 @@ fn strip_load(strip: &Strip, pose: Option<&Pose>, flow: &Flow, products: &Produc
     };
 
     StripParts {
+        lattice: 0,
+        strip: 0,
         attached: attached_load,
         rest: StripLoad {
             surface: strip.surface,
@@ -504,7 +504,6 @@ fn strip_load(strip: &Strip, pose: Option<&Pose>, flow: &Flow, products: &Produc
         edge_vortices,
         friction,
         turning: turning_force,
-        attached_share: attached_fraction,
     }
 }
 

@@ -1,6 +1,7 @@
 //! Throw, integrator and the end of a flight. See `docs/flight/README.md`,
 //! sections "Equations of motion", "D12: Fixed-step integration", "Throw,
-//! wind and landing" and "D21: A plane that folds up ends its flight".
+//! wind and landing" and "D21: A plane that folds up ends its flight", and for the flight of
+//! a plane that bends `docs/flight/flexible-plane.md`, D46 to D49.
 
 use std::cell::Cell;
 use std::fmt;
@@ -10,7 +11,8 @@ use paper_geom::{DQuat, DVec3};
 use serde::Serialize;
 
 use crate::added_mass::{Mat6, apply, inverse};
-use crate::aero::{Flow, SurfaceLoad, air_load_and_kept, air_loads};
+use crate::aero::{Flow, StripLoad, SurfaceLoad, air_load_and_kept, air_loads};
+use crate::flex::{FlexModel, Flexing, Shape};
 use crate::structure::{Member, MemberState, Structure, Verdict};
 use crate::{AeroParams, Environment, FlightModel, Hall, PHYSICS_DT, RigidState, ThrowParams};
 
@@ -221,8 +223,9 @@ pub struct Landing {
     pub obstacle: Obstacle,
 }
 
-/// A member of the plane gave way in the air (D17 step 1, D21). The flight
-/// ends there; what the crumpled paper does next is not simulated.
+/// A member of the plane gave way in the air (D17 step 1, D21), or a part of
+/// a flexible plane turned beyond its fold limit (D49). The flight ends
+/// there; what the crumpled paper does next is not simulated.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct FoldUp {
     /// Seconds since release: [`FOLD_TIME`] after the member began to fold.
@@ -243,7 +246,8 @@ pub enum Ending {
     /// A corner of the plane touched the floor, a wall or the ceiling.
     Landed(Landing),
     /// The air load folded the plane up. Only a flight with a stiffness
-    /// check ([`CheckedFlight`]) can end this way.
+    /// check ([`CheckedFlight`]) or a flexible flight
+    /// ([`Simulation::flexible`]) can end this way.
     FoldedUp(FoldUp),
 }
 
@@ -341,7 +345,8 @@ impl Watch {
     }
 }
 
-/// A flight in progress, of a plane that is taken as perfectly stiff.
+/// A flight in progress: of a plane that is taken as perfectly stiff
+/// ([`Simulation::new`]), or of one that bends ([`Simulation::flexible`]).
 #[derive(Debug, Clone)]
 pub struct Simulation {
     model: FlightModel,
@@ -354,6 +359,15 @@ pub struct Simulation {
     time: f64,
     landing: Option<Landing>,
     guard: GuardActivity,
+    /// The bending of a flexible flight; `None` for a stiff one.
+    flex: Option<Bending>,
+}
+
+/// The bending of a flexible flight and how it ended, if it folded up.
+#[derive(Debug, Clone)]
+struct Bending {
+    flexing: Flexing,
+    fold_up: Option<FoldUp>,
 }
 
 /// How often and how strongly the guard on the power of the air loads (see
@@ -394,13 +408,66 @@ impl Simulation {
             time: 0.0,
             landing: None,
             guard: GuardActivity::NONE,
+            flex: None,
         })
     }
 
+    /// A flight of a plane that bends (D46): the rigid body of
+    /// [`Simulation::new`] and the shape coordinates of `flex`, in the same
+    /// step. The air sees the bent plane (D48), and the flight can end by
+    /// folding up (D49). With `flex.coordinates() == 0` it is the flight of
+    /// `Simulation::new`, bit for bit. Fails like `Simulation::new`.
+    ///
+    /// The landing is found with the corners of the stiff plane: the bending
+    /// moves a wing tip by millimetres.
+    pub fn flexible(
+        flex: Arc<FlexModel>,
+        throw: ThrowParams,
+        environment: Environment,
+        params: AeroParams,
+    ) -> Result<Self, SimulationError> {
+        let mut simulation = Simulation::new(flex.structure().model().clone(), throw, environment, params)?;
+        if flex.coordinates() > 0 {
+            let flexing = Flexing::new(flex, environment.air_density);
+            simulation.flex = Some(Bending { flexing, fold_up: None });
+        }
+        Ok(simulation)
+    }
+
+    /// The bending now. `None` for a stiff flight.
+    pub fn shape(&self) -> Option<&Shape> {
+        self.flex.as_ref().map(|bending| bending.flexing.shape())
+    }
+
     /// Advances the flight by [`PHYSICS_DT`]. Returns the landing once the
-    /// plane has touched something; further calls change nothing.
+    /// plane has touched something; further calls change nothing. A
+    /// flexible flight that folded up returns `None` and does not move any
+    /// more; use [`Simulation::advance`] for it.
     pub fn step(&mut self) -> Option<Landing> {
+        if self.flex.is_some() {
+            return self.advance().and_then(|ending| ending.landing());
+        }
         self.step_by(PHYSICS_DT)
+    }
+
+    /// Advances the flight by [`PHYSICS_DT`]. Returns how it ended once it
+    /// has; further calls change nothing. Only a flexible flight can end by
+    /// folding up.
+    pub fn advance(&mut self) -> Option<Ending> {
+        if self.ending().is_none() {
+            if self.flex.is_some() {
+                self.step_flexible(PHYSICS_DT);
+            } else {
+                self.step_by(PHYSICS_DT);
+            }
+        }
+        self.ending()
+    }
+
+    /// `None` while the plane is in the air.
+    pub fn ending(&self) -> Option<Ending> {
+        let fold_up = self.flex.as_ref().and_then(|bending| bending.fold_up);
+        fold_up.map(Ending::FoldedUp).or(self.landing.map(Ending::Landed))
     }
 
     fn step_by(&mut self, dt: f64) -> Option<Landing> {
@@ -413,15 +480,53 @@ impl Simulation {
             kept.set(kept.get().min(share));
             rate
         });
-        if kept.get() < 1.0 {
-            self.guard =
-                GuardActivity { steps: self.guard.steps + 1, least_kept: self.guard.least_kept.min(kept.get()) };
-        }
+        self.count_guard(kept.get());
         self.landing = first_contact(&self.model, &self.environment.hall, &self.state, &next)
             .map(|contact| contact.at(self.time, dt));
         self.state = next;
         self.time += dt;
         self.landing
+    }
+
+    /// One step of a flexible flight (D46): renew the held change of the
+    /// air load if it is due, advance the rigid body and the shape
+    /// coordinates together, then look for a landing and for a part that has
+    /// folded up.
+    fn step_flexible(&mut self, dt: f64) {
+        let Some(mut bending) = self.flex.take() else { return };
+        bending.flexing.renew_if_due(&self.flow(&self.state));
+        let shape = bending.flexing.shape();
+        let start = Bent { rigid: self.state, sizes: shape.sizes().to_vec(), rates: shape.rates().to_vec() };
+        let kept = Cell::new(1.0_f64);
+        let next = rk4_step(&start, dt, |state| {
+            let (rate, share) = self.flexible_rate(&bending.flexing, state);
+            kept.set(kept.get().min(share));
+            rate
+        });
+        self.count_guard(kept.get());
+        self.landing = first_contact(&self.model, &self.environment.hall, &self.state, &next.rigid)
+            .map(|contact| contact.at(self.time, dt));
+        self.state = next.rigid;
+        self.time += dt;
+        bending.flexing.set_shape(next.sizes, next.rates);
+        if self.landing.is_none()
+            && let Some(member) = bending.flexing.folded(self.time)
+        {
+            let shape = bending.flexing.shape();
+            let (load, _) = bending.flexing.load(&self.flow(&self.state), shape.sizes(), shape.rates());
+            let weight = self.model.mass() * self.environment.gravity;
+            let load_factor = if weight > 0.0 { load.force.length() / weight } else { f64::INFINITY };
+            bending.fold_up = Some(FoldUp { time: self.time, position: self.state.position, member, load_factor });
+        }
+        self.flex = Some(bending);
+    }
+
+    /// Counts a step in which the guard on the power of the air loads kept
+    /// only `kept` of a group of loads.
+    fn count_guard(&mut self, kept: f64) {
+        if kept < 1.0 {
+            self.guard = GuardActivity { steps: self.guard.steps + 1, least_kept: self.guard.least_kept.min(kept) };
+        }
     }
 
     /// Seconds since release.
@@ -449,12 +554,14 @@ impl Simulation {
         &self.model
     }
 
-    /// The air load on each aerodynamic surface in the current state.
+    /// The air load on each aerodynamic surface in the current state. For
+    /// a flexible flight: on the bent plane, with the change of the lattice
+    /// loads as last renewed.
     pub fn surface_loads(&self) -> Vec<SurfaceLoad> {
         // Per surface: force, torque, sum of the sizes of the normal forces,
         // and sum of the points where they act, weighted by size.
         let mut sums = vec![(DVec3::ZERO, DVec3::ZERO, 0.0, DVec3::ZERO); self.model.surfaces().len()];
-        air_loads(self.model.lattices(), &self.flow(&self.state), |load| {
+        let add = |load: StripLoad| {
             let sum = &mut sums[load.surface];
             *sum = (
                 sum.0 + load.force,
@@ -462,7 +569,12 @@ impl Simulation {
                 sum.2 + load.normal_force.abs(),
                 sum.3 + load.lever * load.normal_force.signum(),
             );
-        });
+        };
+        let flow = self.flow(&self.state);
+        match &self.flex {
+            Some(bending) => bending.flexing.strip_loads(&flow, add),
+            None => air_loads(self.model.lattices(), &flow, add),
+        }
         let loads = sums.into_iter().zip(self.model.surfaces());
         loads
             .map(|((force, torque, size, lever), surface)| SurfaceLoad {
@@ -494,6 +606,23 @@ impl Simulation {
     fn rate(&self, state: &RigidState) -> (Rate, f64) {
         let flow = self.flow(state);
         let ((force, torque), kept) = air_load_and_kept(self.model.lattices(), &flow);
+        (self.motion_rate(state, &flow, force, torque), kept)
+    }
+
+    /// The right-hand side of the equations of a flexible flight: those of
+    /// [`Simulation::rate`] with the air load of the bent plane, and those
+    /// of the shape coordinates (D46). Also the share the guard kept.
+    fn flexible_rate(&self, flexing: &Flexing, state: &Bent) -> (BentRate, f64) {
+        let flow = self.flow(&state.rigid);
+        let (load, kept) = flexing.load(&flow, &state.sizes, &state.rates);
+        let rigid = self.motion_rate(&state.rigid, &flow, load.force, load.torque);
+        let accelerations = flexing.accelerations(&state.sizes, &state.rates, &load.work);
+        (BentRate { rigid, sizes: state.rates.clone(), rates: accelerations }, kept)
+    }
+
+    /// The rates of the rigid body under the air force `force` and its
+    /// torque `torque` about the centre of mass, body frame.
+    fn motion_rate(&self, state: &RigidState, flow: &Flow, force: DVec3, torque: DVec3) -> Rate {
         let orientation = state.orientation.normalize();
         let (v, omega) = (-flow.air, flow.omega);
         let gravity = orientation.inverse() * DVec3::new(0.0, -self.environment.gravity, 0.0) * self.model.mass();
@@ -503,13 +632,12 @@ impl Simulation {
         // `change` holds the rates of the body-frame components. The world
         // sees the velocity turn with the body as well.
         let acceleration = DVec3::new(change[0], change[1], change[2]) + omega.cross(v);
-        let rate = Rate {
+        Rate {
             velocity: state.velocity,
             acceleration: orientation * acceleration,
             orientation: state.orientation * DQuat::from_xyzw(omega.x, omega.y, omega.z, 0.0) * 0.5,
             angular_acceleration: DVec3::new(change[3], change[4], change[5]),
-        };
-        (rate, kept)
+        }
     }
 }
 
@@ -748,25 +876,94 @@ impl Rate {
     }
 }
 
-fn advance(state: &RigidState, rate: &Rate, h: f64) -> RigidState {
-    RigidState {
-        position: state.position + rate.velocity * h,
-        velocity: state.velocity + rate.acceleration * h,
-        orientation: state.orientation + rate.orientation * h,
-        angular_velocity: state.angular_velocity + rate.angular_acceleration * h,
+/// A state that the integrator of D12 advances.
+trait Integrated: Sized {
+    /// Its time derivative.
+    type Rate;
+    /// The state moved on by `rate` for `h` seconds.
+    fn advance(&self, rate: &Self::Rate, h: f64) -> Self;
+    /// `Σ w r` of the weighted rates.
+    fn weighted(rates: [(f64, Self::Rate); 4]) -> Self::Rate;
+    /// The state at the end of a step, its quaternion back to unit length.
+    fn finished(self) -> Self;
+}
+
+impl Integrated for RigidState {
+    type Rate = Rate;
+
+    fn advance(&self, rate: &Rate, h: f64) -> RigidState {
+        RigidState {
+            position: self.position + rate.velocity * h,
+            velocity: self.velocity + rate.acceleration * h,
+            orientation: self.orientation + rate.orientation * h,
+            angular_velocity: self.angular_velocity + rate.angular_acceleration * h,
+        }
+    }
+
+    fn weighted(rates: [(f64, Rate); 4]) -> Rate {
+        Rate::weighted(rates)
+    }
+
+    fn finished(self) -> RigidState {
+        RigidState { orientation: self.orientation.normalize(), ..self }
+    }
+}
+
+/// The state of a flexible flight: the rigid body and the shape
+/// coordinates, metres, with their rates, m/s (D46).
+#[derive(Debug, Clone)]
+struct Bent {
+    rigid: RigidState,
+    sizes: Vec<f64>,
+    rates: Vec<f64>,
+}
+
+/// Time derivative of a [`Bent`] state.
+#[derive(Debug, Clone)]
+struct BentRate {
+    rigid: Rate,
+    /// The rates of the sizes: the rates of the state, m/s.
+    sizes: Vec<f64>,
+    /// The accelerations of the shape coordinates, m/s².
+    rates: Vec<f64>,
+}
+
+impl Integrated for Bent {
+    type Rate = BentRate;
+
+    fn advance(&self, rate: &BentRate, h: f64) -> Bent {
+        let moved = |values: &[f64], rates: &[f64]| values.iter().zip(rates).map(|(v, r)| v + r * h).collect();
+        Bent {
+            rigid: self.rigid.advance(&rate.rigid, h),
+            sizes: moved(&self.sizes, &rate.sizes),
+            rates: moved(&self.rates, &rate.rates),
+        }
+    }
+
+    fn weighted(rates: [(f64, BentRate); 4]) -> BentRate {
+        let sum = |part: fn(&BentRate) -> &Vec<f64>| -> Vec<f64> {
+            let length = part(&rates[0].1).len();
+            (0..length).map(|i| rates.iter().map(|(w, r)| w * part(r)[i]).sum()).collect()
+        };
+        let (sizes, accelerations) = (sum(|r| &r.sizes), sum(|r| &r.rates));
+        let rigid = Rate::weighted(rates.map(|(w, r)| (w, r.rigid)));
+        BentRate { rigid, sizes, rates: accelerations }
+    }
+
+    fn finished(self) -> Bent {
+        Bent { rigid: self.rigid.finished(), ..self }
     }
 }
 
 /// Classic fourth-order Runge–Kutta, then the quaternion back to unit length
 /// (D12).
-fn rk4_step(state: &RigidState, h: f64, rate: impl Fn(&RigidState) -> Rate) -> RigidState {
+fn rk4_step<S: Integrated>(state: &S, h: f64, rate: impl Fn(&S) -> S::Rate) -> S {
     let k1 = rate(state);
-    let k2 = rate(&advance(state, &k1, h / 2.0));
-    let k3 = rate(&advance(state, &k2, h / 2.0));
-    let k4 = rate(&advance(state, &k3, h));
-    let sum = Rate::weighted([(1.0, k1), (2.0, k2), (2.0, k3), (1.0, k4)]);
-    let next = advance(state, &sum, h / 6.0);
-    RigidState { orientation: next.orientation.normalize(), ..next }
+    let k2 = rate(&state.advance(&k1, h / 2.0));
+    let k3 = rate(&state.advance(&k2, h / 2.0));
+    let k4 = rate(&state.advance(&k3, h));
+    let sum = S::weighted([(1.0, k1), (2.0, k2), (2.0, k3), (1.0, k4)]);
+    state.advance(&sum, h / 6.0).finished()
 }
 
 /// Where in a step a corner first reached an obstacle.
@@ -860,6 +1057,35 @@ mod tests {
             simulation.step_by(dt);
         }
         *simulation.state()
+    }
+
+    /// D46, "Checks": halving the physics step changes the distance of the
+    /// flexible dart thrown at 15 m/s by less than 0.5 %. The held change of
+    /// the air load is renewed every `FLEX_AIR_EVERY` steps, so every 1 ms
+    /// at the halved step.
+    #[test]
+    fn halving_the_time_step_changes_a_flexible_flight_by_less_than_half_a_percent() {
+        use crate::flex::{FlexModel, Layers};
+        use crate::structure::{StiffnessParams, Structure};
+        let plane = crate::flex::checks::preset("classic_dart");
+        let model = FlightModel::new(&plane).unwrap();
+        let structure = Structure::new(&plane, &model, StiffnessParams::default()).unwrap();
+        let flex = Arc::new(FlexModel::new(&plane, structure, Layers::Loose).unwrap());
+        let throw = ThrowParams { speed: 15.0, elevation: Angle::from_degrees(10.0), ..ThrowParams::default() };
+        let distance = |dt: f64| {
+            let mut simulation =
+                Simulation::flexible(flex.clone(), throw, Environment::default(), AeroParams::default()).unwrap();
+            while simulation.ending().is_none() {
+                simulation.step_flexible(dt);
+            }
+            match simulation.ending() {
+                Some(Ending::Landed(landing)) => landing.distance,
+                other => panic!("{other:?}"),
+            }
+        };
+        let (full, half) = (distance(PHYSICS_DT), distance(PHYSICS_DT / 2.0));
+        println!("distance {full:.4} m, at the halved step {half:.4} m");
+        assert!((half / full - 1.0).abs() < 0.005);
     }
 
     /// D13: halving the time step changes the result by less than 1 mm after

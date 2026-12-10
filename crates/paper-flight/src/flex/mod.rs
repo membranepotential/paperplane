@@ -6,19 +6,22 @@
 //! one layer from the next ([`energy`]). The mesh is linear about the stiff
 //! shape and is solved once, for its lowest modes ([`modes`]). The bending
 //! of the plane at any moment is a sum of these modes, each with its size,
-//! the shape coordinates of a [`Shape`]. The flight with these coordinates
-//! is a later step; this module gives it the modes and how the paper moves
-//! in them.
+//! the shape coordinates of a [`Shape`]. The air sees the bent plane through
+//! the turned strips of the flight model's lattices ([`air`], D48), and a
+//! flexible flight ([`Simulation::flexible`](crate::Simulation::flexible))
+//! advances the shape coordinates with the rigid body ([`run`], D46, D49).
 
+mod air;
 mod energy;
 mod mesh;
 mod modes;
 mod motion;
+pub(crate) mod run;
 mod sparse;
 mod triangulate;
 
 #[cfg(test)]
-mod checks;
+pub(crate) mod checks;
 
 use paper_fold::{Panel, PlaneGeometry};
 use paper_geom::{Angle, DMat3, DQuat, DVec3};
@@ -31,9 +34,10 @@ use crate::structure::{StiffnessParams, Structure};
 #[cfg(test)]
 pub(crate) use energy::{Energy, Kind};
 pub(crate) use energy::{PaperStiffness, Springs};
-pub(crate) use mesh::{MESH_EDGE, Mesh, MeshPoint, Moments};
+pub(crate) use mesh::{MESH_EDGE, Mesh, Moments};
 pub(crate) use modes::{Flexibility, Mode, lowest_modes};
 pub(crate) use motion::{RigidMotion, Weighted, fit};
+pub(crate) use run::Flexing;
 pub(crate) use sparse::BlockMatrix;
 #[cfg(test)]
 pub(crate) use sparse::Held;
@@ -48,6 +52,12 @@ pub const MODE_CAP: f64 = 250.0;
 /// A part that has turned further than this for `FOLD_TIME` has folded up
 /// (D49). 45°.
 pub const FOLD_LIMIT: Angle = Angle::from_degrees(45.0);
+
+/// The change of the air load by the bending is renewed every this many
+/// physics steps (D48): every 2 ms. Short against the period of the fastest
+/// mode kept, 4 ms at [`MODE_CAP`], and against every motion of the rigid
+/// body.
+pub const FLEX_AIR_EVERY: u32 = 4;
 
 /// The mass, centre of mass and inertia of the mesh match the flight
 /// model's within this share (D47, "Checks"). The two integrate the same
@@ -212,7 +222,6 @@ impl PartRegions {
 pub struct FlexModel {
     structure: Structure,
     plane: PlaneGeometry,
-    mesh: Mesh,
     /// The kept modes, ascending in frequency.
     modes: Vec<Mode>,
     /// Per panel, per mode: how the panel moves as a flat piece.
@@ -220,6 +229,12 @@ pub struct FlexModel {
     /// Per part of the structure, per mode: its turn against the paper
     /// across its fold line, radians per metre of mode size.
     part_turns: Vec<Vec<DVec3>>,
+    /// Per lattice of the flight model: how the paper under each strip and
+    /// each vortex moves in each mode (D48).
+    footprints: Vec<air::Footprint>,
+    /// The air that moves with the modes, per unit of air density, m³,
+    /// row-major: `a_kl` of D46.
+    air_mass: Vec<f64>,
 }
 
 impl FlexModel {
@@ -248,7 +263,12 @@ impl FlexModel {
             .iter()
             .map(|regions| modes.iter().map(|m| regions.turn(&rest, &m.pattern)).collect())
             .collect();
-        Ok(FlexModel { structure, plane: plane.clone(), mesh: built.mesh, modes, panel_motions, part_turns })
+        let lattices = structure.model().lattices();
+        let footprints = air::footprints(lattices, &built.mesh, &modes);
+        // The lattice for air from the nose (`DIRECTIONS[0]`) covers the
+        // plane as it flies.
+        let air_mass = air::air_mass(&lattices[0], &footprints[0], modes.len());
+        Ok(FlexModel { structure, plane: plane.clone(), modes, panel_motions, part_turns, footprints, air_mass })
     }
 
     pub fn structure(&self) -> &Structure {
@@ -310,32 +330,37 @@ impl FlexModel {
         assert_eq!(shape.sizes.len(), self.coordinates(), "a shape of another FlexModel");
     }
 
-    /// The points of the mesh, body frame.
-    #[allow(dead_code)]
-    pub(crate) fn points(&self) -> &[MeshPoint] {
-        &self.mesh.points
-    }
-
-    /// The kept modes: patterns per point of [`FlexModel::points`], modal
-    /// masses, `ω²`.
-    #[allow(dead_code)]
+    /// The kept modes: patterns per point of the mesh, modal masses, `ω²`.
     pub(crate) fn modes(&self) -> &[Mode] {
         &self.modes
     }
 
-    /// The points of the triangles of each panel, index into the panels.
-    #[allow(dead_code)]
-    pub(crate) fn panel_points(&self, panel: usize) -> &[usize] {
-        &self.mesh.panel_points[panel]
+    /// The lattices of the flight model with the footprints of the modes.
+    pub(crate) fn air(&self) -> air::BentAir<'_> {
+        air::BentAir { lattices: self.structure.model().lattices(), footprints: &self.footprints }
     }
 
-    /// How a region of the paper moves as a flat piece in each mode, such as
-    /// the paper under a strip (D48, `φ_sk` and `ψ_sk`). `None` for a region
-    /// without weight.
-    #[allow(dead_code)]
-    pub(crate) fn region_motions(&self, region: &[Weighted]) -> Option<Vec<RigidMotion>> {
-        let rest: Vec<DVec3> = self.mesh.points.iter().map(|p| p.rest).collect();
-        self.modes.iter().map(|m| fit(region, &rest, &m.pattern)).collect()
+    /// See the field.
+    pub(crate) fn air_mass(&self) -> &[f64] {
+        &self.air_mass
+    }
+
+    /// The same plane with only its first `count` modes.
+    #[cfg(test)]
+    pub(crate) fn first_modes(&self, count: usize) -> FlexModel {
+        let count = count.min(self.coordinates());
+        let cut = |list: &Vec<DVec3>| list[..count].to_vec();
+        let lattice = &self.structure.model().lattices()[0];
+        let footprints: Vec<air::Footprint> =
+            self.footprints.iter().map(|strips| strips.iter().map(|modes| modes[..count].to_vec()).collect()).collect();
+        FlexModel {
+            modes: self.modes[..count].to_vec(),
+            panel_motions: self.panel_motions.iter().map(|m| m.iter().take(count).copied().collect()).collect(),
+            part_turns: self.part_turns.iter().map(cut).collect(),
+            air_mass: air::air_mass(lattice, &footprints[0], count),
+            footprints,
+            ..self.clone()
+        }
     }
 }
 

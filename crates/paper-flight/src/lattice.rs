@@ -1112,7 +1112,6 @@ impl PieceVortices {
     /// where it was. Turning `l` with the paper as well lifts the dart's
     /// wings, raised by 10°, by 0.940 of the level wings where the reshaped
     /// dart lifts 0.913; with `l` kept, 0.930 (D48, "Checks").
-    #[cfg_attr(not(test), expect(dead_code, reason = "the flexible flight (W3) uses it"))]
     pub(crate) fn bent_loads(&self, air: DVec3, omega: DVec3, paper: &[PaperMotion]) -> Vec<(DVec3, DVec3)> {
         let stream = |p: &PaperMotion, at: DVec3| air - omega.cross(at) - p.velocity_at(at);
         let mut strengths: Vec<[f64; 1]> = self
