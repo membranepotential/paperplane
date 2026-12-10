@@ -25,23 +25,41 @@
 //! that the segment meets either runs through it or ends in its middle. Two
 //! facets that end there join at a crease if they hold the same point of the
 //! paper. Then every two of these points are tested as above.
+//!
+//! Where an outline ends near the middle of a cross-section but not at it,
+//! the cross-section cannot tell whether that paper meets there. The check
+//! then takes a shorter one, then other places of the piece. A piece that
+//! no cross-section can tell about is a fault of its own: it would leave a
+//! crease untested.
 
 use paper_geom::{ConvexPolygon, DVec2, Line2};
 
 use crate::{Facet, Packet};
 
-/// Half the length of a cross-section. Nothing that a fold makes is smaller
-/// than a hundredth of a millimetre, so a micrometre either side of a crease
-/// meets only the paper that meets at the crease.
-const REACH: f64 = 1e-6;
-
 /// An outline that ends this close to the middle of a cross-section ends at
 /// it. Folds put corners on their lines up to some nanometres.
 const AT_THE_MIDDLE: f64 = 1e-8;
 
-/// A piece of an edge shorter than this is not sampled: four cross-sections
-/// would not fit on it.
-const SHORTEST_PIECE: f64 = 8.0 * REACH;
+/// Half the lengths of the cross-sections tried at a place, longest first.
+/// Nothing that a fold makes is smaller than a hundredth of a millimetre, so
+/// a micrometre either side of a crease meets only the paper that meets at
+/// the crease. Where an outline ends nearer than that to the crease but not
+/// at it, a shorter one tells; the shortest reaches only as far as an
+/// outline may end from the middle and still end at it, so no outline ends
+/// within it but not at the middle.
+const REACHES: [f64; 3] = [1e-6, 1e-7, AT_THE_MIDDLE];
+
+/// A cross-section keeps this many times its reach away from the ends of
+/// its piece, so that the outlines that cut the edge there stay out of it.
+const CLEAR: f64 = 4.0;
+
+/// The places along a piece where cross-sections are taken, as shares of
+/// its length: the middle first.
+const PLACES: [f64; 3] = [0.5, 0.25, 0.75];
+
+/// A piece of an edge shorter than this is not sampled: it lies between two
+/// cuts that are one point up to rounding, and no cross-section fits on it.
+const SHORTEST_PIECE: f64 = 2.0 * CLEAR * AT_THE_MIDDLE;
 
 /// Paper beside the middle of a cross-section: the facet, and whether it
 /// lies ahead (in the direction of the segment) or behind.
@@ -55,11 +73,22 @@ struct Beside {
 /// it, as the same facet on both sides, or the two facets of a crease there.
 type Point = [Beside; 2];
 
-/// The first place where paper passes through paper, if there is one.
+/// The first place where paper passes through paper, if there is one, or
+/// the first piece of a crease that no cross-section can tell about.
 pub(super) fn layer_order_fault(packet: &Packet) -> Option<String> {
     let outlines: Vec<ConvexPolygon> = packet.facets().iter().map(Facet::packet_outline).collect();
-    for (at, across) in cross_sections(packet, &outlines) {
-        let Some(points) = points_at(packet, &outlines, at, across) else { continue };
+    for piece in pieces(packet, &outlines) {
+        let attempts = PLACES.iter().flat_map(|&share| REACHES.iter().map(move |&reach| (share, reach)));
+        let sampled = attempts
+            .filter(|&(share, reach)| share.min(1.0 - share) * piece.length() > CLEAR * reach)
+            .find_map(|(share, reach)| {
+                let at = piece.line.at(piece.from + share * piece.length());
+                Some((at, points_at(packet, &outlines, at, piece.line.left_normal(), reach)?))
+            });
+        let Some((at, points)) = sampled else {
+            let (from, to) = (piece.line.at(piece.from), piece.line.at(piece.to));
+            return Some(format!("no cross-section tells which paper meets at the crease from {from} to {to}"));
+        };
         for (index, p) in points.iter().enumerate() {
             for q in &points[index + 1..] {
                 let creased = |point: &Point| point[0].facet != point[1].facet;
@@ -100,9 +129,23 @@ fn cross(p: &Point, q: &Point) -> bool {
     }
 }
 
-/// The middles of the cross-sections, each with the direction across its
-/// edge, in packet coordinates.
-fn cross_sections(packet: &Packet, outlines: &[ConvexPolygon]) -> Vec<(DVec2, DVec2)> {
+/// A piece of an edge of a facet on the packet, between two places where
+/// outlines meet it, as positions along `line`.
+struct Piece {
+    line: Line2,
+    from: f64,
+    to: f64,
+}
+
+impl Piece {
+    fn length(&self) -> f64 {
+        self.to - self.from
+    }
+}
+
+/// The pieces of every edge that is not the edge of the sheet, in packet
+/// coordinates.
+fn pieces(packet: &Packet, outlines: &[ConvexPolygon]) -> Vec<Piece> {
     let size = packet.paper().size;
     let on_the_rim = |a: DVec2, b: DVec2| {
         let at = |value: f64, edge: f64| (value - edge).abs() < 1e-9;
@@ -111,7 +154,7 @@ fn cross_sections(packet: &Packet, outlines: &[ConvexPolygon]) -> Vec<(DVec2, DV
             || (at(a.x, size.width) && at(b.x, size.width))
             || (at(a.y, size.height) && at(b.y, size.height))
     };
-    let mut middles = Vec::new();
+    let mut pieces = Vec::new();
     for facet in packet.facets() {
         for (a, b) in facet.outline.edges().filter(|&(a, b)| !on_the_rim(a, b)) {
             let (from, to) = (facet.placement.apply(a), facet.placement.apply(b));
@@ -132,12 +175,11 @@ fn cross_sections(packet: &Packet, outlines: &[ConvexPolygon]) -> Vec<(DVec2, DV
             }
             cuts.retain(|&cut| (0.0..=length).contains(&cut));
             cuts.sort_by(f64::total_cmp);
-            let across = line.left_normal();
-            let pieces = cuts.windows(2).filter(|piece| piece[1] - piece[0] > SHORTEST_PIECE);
-            middles.extend(pieces.map(|piece| (line.at((piece[0] + piece[1]) / 2.0), across)));
+            let between = cuts.windows(2).filter(|cut| cut[1] - cut[0] > SHORTEST_PIECE);
+            pieces.extend(between.map(|cut| Piece { line, from: cut[0], to: cut[1] }));
         }
     }
-    middles
+    pieces
 }
 
 /// True if the outline reaches near the segment from `from` to `to`.
@@ -145,27 +187,28 @@ fn near(outline: &ConvexPolygon, from: DVec2, to: DVec2) -> bool {
     let corners = outline.vertices();
     let (low, high) =
         corners.iter().fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(lo, hi), &c| (lo.min(c), hi.max(c)));
-    let margin = DVec2::splat(REACH);
+    let margin = DVec2::splat(REACHES[0]);
     (low - margin).cmple(from.max(to)).all() && from.min(to).cmple(high + margin).all()
 }
 
-/// The paper at the middle `at` of a cross-section across `across`: every
-/// facet that runs through it, and every crease there. `None` if some
-/// outline ends near the middle but not at it, where no cross-section of
-/// this length tells what meets.
-fn points_at(packet: &Packet, outlines: &[ConvexPolygon], at: DVec2, across: DVec2) -> Option<Vec<Point>> {
+/// The paper at the middle `at` of a cross-section across `across`, which
+/// reaches `reach` to either side: every facet that runs through it, and
+/// every crease there. `None` if some outline ends near the middle but not
+/// at it, where a cross-section of this length cannot tell what meets, or
+/// more than two facets hold the same point of the paper there.
+fn points_at(packet: &Packet, outlines: &[ConvexPolygon], at: DVec2, across: DVec2, reach: f64) -> Option<Vec<Point>> {
     let section = Line2::new(at, across)?;
     let mut points = Vec::new();
     // Facets that end at the middle, with the point of the paper they hold there.
     let mut ends: Vec<(Beside, DVec2)> = Vec::new();
     for (facet, outline) in outlines.iter().enumerate().filter(|(_, outline)| near(outline, at, at)) {
         let Some((enter, exit)) = outline.line_interval(&section) else { continue };
-        if exit < -REACH || enter > REACH {
+        if exit < -reach || enter > reach {
             continue;
         }
         let ends_here = |position: f64| position.abs() <= AT_THE_MIDDLE;
         let paper = || packet.facets()[facet].placement.inverse().apply(at);
-        match (enter < -REACH, exit > REACH) {
+        match (enter < -reach, exit > reach) {
             (true, true) => points.push([Beside { facet, ahead: false }, Beside { facet, ahead: true }]),
             (false, true) if ends_here(enter) => ends.push((Beside { facet, ahead: true }, paper())),
             (true, false) if ends_here(exit) => ends.push((Beside { facet, ahead: false }, paper())),
