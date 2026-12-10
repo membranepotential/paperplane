@@ -3,15 +3,16 @@
 use paper_geom::{ConvexPolygon, DVec2, Isometry2, LENGTH_EPS, Line2, Side, Thickness};
 
 use crate::crease_pattern::{Assignment, CreasePattern, GuideLine};
+use crate::joined::{Joined, joined_pairs, lies_on};
 use crate::layers::{Crossing, lie_flat, passes_through};
 use crate::mirror::{CreasePiece, crease_of};
 use crate::motion::{Motion, NoSpineAt, Plan, halves};
+use crate::overlap::{Bounds, edge_lines, overlap};
 use crate::pile::{ThickestPlace, thickest_place};
 use crate::split::{
-    Cut, FINEST_DETAIL, Joined, Part, cut, cut_all, cut_for, flap_groups, flaps_of, joined_pairs, lies_on,
-    numbering_line, require_a_fold, require_paper_on_both_sides, settle,
+    Cut, FINEST_DETAIL, Part, cut, cut_all, cut_for, flap_groups, flaps_of, numbering_line, require_a_fold,
+    require_paper_on_both_sides, settle,
 };
-use crate::overlap::{Bounds, edge_lines, overlap};
 use crate::{
     Direction, FoldProgram, LineSpec, Location, Mark, Paper, PaperError, PaperPoint, PaperSide, PlaneGeometry,
     ShapeError, Step, shape,

@@ -5,6 +5,7 @@ mod crease_pattern;
 pub mod fixtures;
 mod fold_file;
 mod geometry;
+mod joined;
 mod layers;
 mod mirror;
 mod motion;
