@@ -1136,6 +1136,45 @@ impl PieceVortices {
     }
 }
 
+impl PieceVortices {
+    /// FX3 probe: as [`PieceVortices::bent_loads`], but the condition of
+    /// each vortex sees the paper at its control point, `control[i]`, and
+    /// each piece of it the paper under the piece, `arms[i][j]`. The force
+    /// of each piece, per unit of air density, body frame.
+    #[cfg(test)]
+    pub(crate) fn bent_arm_forces(
+        &self,
+        air: DVec3,
+        omega: DVec3,
+        control: &[PaperMotion],
+        arms: &[Vec<PaperMotion>],
+    ) -> Vec<Vec<DVec3>> {
+        let stream = |p: &PaperMotion, at: DVec3| air - omega.cross(at) - p.velocity_at(at);
+        let mut strengths: Vec<[f64; 1]> = self
+            .vortices
+            .iter()
+            .zip(control)
+            .map(|(v, p)| [-(p.rotation * v.normal).dot(stream(p, v.control))])
+            .collect();
+        self.factors.solve(&mut strengths);
+        self.vortices
+            .iter()
+            .zip(arms)
+            .zip(strengths)
+            .map(|((v, papers), [strength])| {
+                v.arms
+                    .iter()
+                    .zip(papers)
+                    .map(|(piece, p)| {
+                        let normal = p.rotation * piece.normal;
+                        normal * (strength * stream(p, piece.point).dot(piece.arm(normal)))
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+}
+
 /// Velocity at `p` induced by a horseshoe vortex of unit strength.
 fn induced(p: DVec3, vortex: &Vortex, wake: DVec3, core: f64) -> DVec3 {
     let [start, end] = vortex.trailing;

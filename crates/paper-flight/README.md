@@ -339,7 +339,7 @@ cargo test -p paper-flight --test handling -- --nocapture corpus   # prints the 
 | Validation | `tests/validation.rs` | The rows of D13 about flight in the vertical plane: parabola, terminal speed, symmetry, energy, phugoid, flight modes of a plate, glide ratio |
 | Yaw and roll | `tests/lateral.rs` | Where a dart lands beside the centre line, how sideslip and bank decay or grow with and without fins and dihedral |
 | Robustness | `tests/robustness.rs` | Eleven hand-built planes, random planes and the folded planes of the corpus with wild throws: finite numbers, no gain of energy, no side force on a symmetric plane, forces that change continuously with the flow direction, and the speed of the simulation |
-| Folded planes | `tests/corpus_flights.rs` | Every plane of the fold program corpus (`crates/paper-fold/presets/`, `crates/paper-fold/tests/corpus/`) at 5, 10 and 15 m/s, released cleanly and 3° off in yaw and roll: finite numbers, no plane comes down more slowly than paper can, a plane that tumbles does not glide far, the preset planes fly nose first and land near the line of the throw; the guard on the power of the air loads acts rarely and keeps most of a load; and the classic dart thrown at 9 m/s lands after 8 to 13 m. Flights that break a rule today are listed in the test as known failures with a bound on the rule's measure; the test fails for a new one, for a listed one that passes again, and for a listed one past its bound |
+| Folded planes | `tests/corpus_flights.rs` | Every plane of the fold program corpus (`crates/paper-fold/presets/`, `crates/paper-fold/tests/corpus/`) at 5, 10 and 15 m/s, released cleanly and 3° off in yaw and roll: finite numbers, no plane comes down more slowly than paper can, a plane that tumbles does not glide far, the preset planes fly nose first and land near the line of the throw; the guard on the power of the air loads acts rarely and keeps most of a load (in 3 of the 270 flights, keeping at least 0.26 of a group); and the classic dart thrown at 9 m/s lands after 8 to 13 m. Flights that break a rule today are listed in the test as known failures with a bound on the rule's measure; the test fails for a new one, for a listed one that passes again, and for a listed one past its bound |
 | Handling values | `tests/handling.rs` | Values with known answers: the neutral point of a rectangular wing lies near its quarter chord wherever the weight is; the plate of Li et al. balances only with weight in front; a plane released in the glide that `Handling` gives stays in it; the stall speed grows with the root of the weight; a sideslip grows or dies down as the sign of the sideslip stiffness says; a plane with unequal sides is lopsided, and one with a side that lies a paper thickness off is not (D30); a level throw at the edges of the speed range glides and one far above it rears up; every corpus plane gets consistent values. Over the presets: the path swings by 30° at the ends of the speed range; a throw at a speed the plane takes glides and gets no tip, a slower one gets the tip to throw faster; where a small error of the release is said to die down, a release 3° off does not roll the plane off at any speed it takes |
 | Trim of the presets | `tests/trim.rs` | A tool more than a test (`cargo test --release -p paper-flight --test trim -- --ignored --nocapture sweep`): bends the trailing edge of each preset up and down and prints balance, glide, speeds and flights for every setting, the polar of each plane with the share of each cause, and the flights that come closest to the sources. One test runs by default: the bend it makes is mirror-symmetric and moves the trim |
 | Sideways derivatives of plain wings | `tests/derivatives.rs` | Roll due to sideslip of rectangles with dihedral and of flat swept wings, roll damping, the side force of a keel below a wing, yaw moment and yaw damping of a fin, each against its source (D28). Two ignored tools print the full tables: `cargo test --release -p paper-flight --test derivatives -- --ignored --nocapture` |
@@ -477,7 +477,7 @@ A strip of one layer of 80 g/m² paper that sticks out 8 cm, held level at its f
 
 ## The flexible plane: structure
 
-Step 2 of D17, decisions D46 to D49 in `docs/flight/flexible-plane.md`. The module `flex` cuts the paper into a mesh, finds its lowest modes once per plane, and says how each panel and each part moves in them. The flight with these modes is a later step.
+Step 2 of D17, decisions D46 to D49 and D60 to D62 in `docs/flight/flexible-plane.md`. The module `flex` cuts the paper into a mesh, finds its lowest modes once per plane, and says how each panel and each part moves in them. `Simulation::flexible` flies a plane with these modes; see [The flexible plane: flight](#the-flexible-plane-flight).
 
 ### What it computes
 
@@ -525,4 +525,32 @@ With its keel held, the dart's wing turns less in the mesh than in step 1: 1.6°
 ```sh
 cargo test -p paper-flight --release flex -- --nocapture --test-threads 4
 cargo test -p paper-flight --release --lib flex::checks::the_wings -- --ignored --nocapture
+```
+
+## The flexible plane: flight
+
+`Simulation::flexible(flex, throw, environment, params)` takes an `Arc<FlexModel>` and flies the rigid body of `Simulation::new` together with the shape coordinates of `flex` in the same RK4 step (D46). A `FlexModel` with no coordinates (paper so stiff that no mode lies below `MODE_CAP`) flies bit for bit as `Simulation::new`.
+
+| Item | Meaning |
+| --- | --- |
+| `Simulation::shape()` | The bending now: a `Shape` with `sizes()` (metres per mode) and `rates()`. `None` for a stiff flight |
+| `Simulation::advance()` | One step of `PHYSICS_DT`; returns the `Ending` once the flight is over: `Landed` or, for a flexible flight only, `FoldedUp`. `step()` returns a `Landing` only and stops silently at a fold-up |
+| `Simulation::ending()` | The `Ending`, `None` while the plane is in the air |
+| `FlexModel::bent(shape)` | The bent `PlaneGeometry` for the display; `part_turns(shape)` the turn of each part against its fold line |
+| `flex::FOLD_LIMIT`, `FOLD_TIME` | A part turned beyond 45° (`FOLD_LIMIT`) for 0.04 s (`FOLD_TIME`, the constant of D21) ends the flight as folded up (D49) |
+| `flex::FLEX_AIR_EVERY` | The change of the air load by the bending is renewed every 4th step (D48) |
+
+What the flight does:
+
+- **The air on the bent plane** (`flex/air.rs`, D48, D60). Each strip of the lattices moves with the rigid motion that fits the paper under it, without its turn about its own span axis: the air sees the strips move up and down, roll and yaw, never pitch with the bending. A crease inside a strip, such as a bent-up trailing edge, is not seen by the air. Every 4th step one solve per lattice piece with its stored factors gives the change of the attached load; the separated flow uses the turned strips at every stage.
+- **The release** (`flex/run.rs`, D61). The flight starts with the shape that balances the air load of the release, rates zero (`balance`, a damped fixed point). If it does not settle the flight starts in the stiff shape.
+- **The energy guard** of D11 counts the energy of the shape too. On the classic dart's 6 corpus throws it acts in no step, stiff or flexible. (On the 270 stiff corpus flights it acts in 3, see the tests above.)
+
+Thrown 10° upward with the nose 5° above the path, the classic dart turns its wings by 8° at 10 m/s, 15° at 15 m/s, 20° at 20 m/s and 29° at 30 m/s, and lands within 0.2 m of the stiff dart up to 20 m/s. Of the presets only `the_basic` folds up, from 15 m/s and at 10 m/s released 3° off. The tables are in the design page.
+
+`tests/flex_flight.rs` and `src/flex/run.rs` hold the flight rows of the design's "Checks": a plane without modes flies bit for bit, paper 25 times stiffer flies as far as the stiff plane, a plucked mode loses energy, the air damps every mode, bending relieves the load of the held dart, one mode turns the wings as all modes do, the wings start bent and do not swing past it, `the_basic` folds up at 15 m/s, the energy guard and the cost. `src/flex/probe.rs` holds the ignored investigations of FX3 (the turn by the number of modes, the first moments of a throw, three couplings of the air, the tab's hinge moment, `κ`, and the owner's coin measurement):
+
+```sh
+cargo test -p paper-flight --release --test flex_flight table_of_the_presets -- --ignored --nocapture
+cargo test -p paper-flight --release --lib flex::probe -- --ignored --nocapture --test-threads 1
 ```

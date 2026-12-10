@@ -151,19 +151,56 @@ fn the_energy_guard_acts_no_more_often_on_the_flexible_dart() {
     }
 }
 
-/// D49: the loose dart thrown at 30 m/s turns a wing beyond the fold limit
-/// for longer than `FOLD_TIME`, and the flight ends there.
+/// D49: a part that turns beyond the fold limit for longer than
+/// `FOLD_TIME` ends the flight. `the_basic`, which its instructions ask to
+/// toss gently, folds up when thrown at 15 m/s; the stiffness check of step
+/// 1 folds it from 13.5 m/s (D21). The classic dart thrown at 30 m/s turns
+/// its wings by 29° and lands: since D60 and D61 no throw of it folds up.
 #[test]
-fn the_dart_thrown_at_thirty_metres_per_second_folds_up() {
-    let plane = dart();
-    let flex = flex(&plane, StiffnessParams::default());
-    let flown = flexible(&flex, ThrowParams { pitch_offset: Angle::from_degrees(5.0), ..throw(30.0, 0.0) });
+fn the_basic_thrown_at_fifteen_metres_per_second_folds_up() {
+    let plane = corpus_planes().into_iter().find(|p| p.name == "the_basic").expect("the basic").geometry;
+    let basic = flex(&plane, StiffnessParams::default());
+    let flown = flexible(&basic, throw(15.0, 0.0));
     let Some(Ending::FoldedUp(fold_up)) = flown.trajectory.ending else {
         panic!("it ended as {:?}", flown.trajectory.ending);
     };
     println!("{fold_up:?}");
     assert!(fold_up.time >= paper_flight::FOLD_TIME);
     assert!(flown.largest_turn > paper_flight::flex::FOLD_LIMIT.radians());
+    let dart = flexible(&flex(&dart(), StiffnessParams::default()), throw(30.0, 0.0));
+    println!("dart at 30 m/s: {:?}, largest turn {:.1}°", dart.trajectory.ending, dart.largest_turn.to_degrees());
+    assert!(matches!(dart.trajectory.ending, Some(Ending::Landed(_))));
+}
+
+/// D61: the hand lets go of a plane whose paper the air has already bent,
+/// so the flight starts in the shape that balances the air load of the
+/// release, at rest, and the wings do not swing past it. The dart thrown at
+/// 20 m/s with its nose 5° above the path carries the largest load at the
+/// release; its wings then turn back as it falls. Released in its stiff
+/// shape instead, they sprang up and overshot to 28° while the balance with
+/// the load of the moment lay near 13°.
+#[test]
+fn the_wings_start_bent_and_do_not_swing_past_their_bend_at_release() {
+    let plane = dart();
+    let flex = flex(&plane, StiffnessParams::default());
+    let throw = throw(20.0, 0.0);
+    let mut simulation =
+        Simulation::flexible(flex.clone(), throw, Environment::default(), AeroParams::default()).unwrap();
+    let largest = |simulation: &Simulation| {
+        flex.part_turns(simulation.shape().expect("a flexible flight")).iter().map(|t| t.length()).fold(0.0, f64::max)
+    };
+    let at_release = largest(&simulation);
+    let mut most: f64 = at_release;
+    while simulation.time() < 0.3 && simulation.advance().is_none() {
+        most = most.max(largest(&simulation));
+    }
+    println!(
+        "largest part turn at release {:.1}°, in the first 0.3 s {:.1}°",
+        at_release.to_degrees(),
+        most.to_degrees()
+    );
+    assert!(at_release > 0.1);
+    assert!(most < 1.05 * at_release);
 }
 
 /// `step` keeps its meaning on a flexible flight: the landing, once there

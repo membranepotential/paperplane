@@ -22,6 +22,8 @@ mod triangulate;
 
 #[cfg(test)]
 pub(crate) mod checks;
+#[cfg(test)]
+mod probe;
 
 use paper_fold::{Panel, PlaneGeometry};
 use paper_geom::{Angle, DMat3, DQuat, DVec3};
