@@ -128,6 +128,9 @@ struct Shell {
     /// sheet, and the screen has not been told yet: see
     /// [`ScreenFrame::from_start`].
     fold_from_start: bool,
+    /// The last frame was asked for the Throw step and said "One moment";
+    /// this frame enters it. See [`Core::open_step`].
+    entering_throw: bool,
     /// The player's changes to the orbit camera since `view_of` opened.
     view: ViewOffset,
     view_of: Option<Step>,
@@ -145,6 +148,7 @@ impl Core {
             about_open: false,
             software_warning_dismissed: false,
             fold_from_start: false,
+            entering_throw: false,
             view: ViewOffset::default(),
             view_of: app.step(),
             camera: HALL_CAMERA,
@@ -252,6 +256,10 @@ impl Core {
         raw.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, points));
         raw.viewports.entry(ViewportId::ROOT).or_default().native_pixels_per_point = Some(scale);
         let dt = if dt.is_finite() { dt.clamp(0.0, MAX_DT) } else { 0.0 };
+        if std::mem::take(&mut self.shell.entering_throw) {
+            // Asked for in the last frame, for a plane that flies.
+            let _ = self.app.go_to(Step::Throw);
+        }
 
         let ctx = self.ctx.clone();
         let mut scene = None;
@@ -314,9 +322,31 @@ impl Core {
                     ui.ctx().request_repaint();
                 }
             }
+            if self.shell.entering_throw {
+                widgets::busy_note(ui, "one-moment", layout.content, text::ONE_MOMENT);
+            }
             self.about(ui);
             scene
         })
+    }
+
+    /// Opens `step`, which this frame was asked for. Fold and Shape open at
+    /// once. Entering Throw takes a moment a player notices, because the
+    /// program then works out how the plane flies (some tenths of a second
+    /// for a plane with many folds; see the README, "Slow starts"). So this
+    /// frame only says "One moment", and the next one enters the step: the
+    /// player reads the message while the program is busy, instead of
+    /// looking at a click that seems to have done nothing.
+    fn open_step(&mut self, step: Step) {
+        let enters_throw =
+            step == Step::Throw && self.app.step() != Some(Step::Throw) && self.app.plane.flight_ready().is_ok();
+        if enters_throw {
+            self.shell.entering_throw = true;
+        } else {
+            // The step control and the screens offer Throw only for a
+            // plane that flies; if one asks anyway, the step stays.
+            let _ = self.app.go_to(step);
+        }
     }
 
     /// The About panel: name and version, what the program draws with, and
@@ -361,7 +391,7 @@ impl Core {
             if let Some(OpenPlane { origin, to }) = output.open {
                 self.app.open_plane(origin);
                 // Throw opens only for a plane that flies; otherwise Fold stays.
-                let _ = self.app.go_to(to.step());
+                self.open_step(to.step());
                 self.shell.fold_from_start = to == Destination::FoldFromStart;
                 ui.ctx().request_repaint();
             } else if let Some(request) = from_bar {
@@ -445,11 +475,7 @@ impl Core {
 
     fn change_screen(&mut self, ctx: &egui::Context, request: Request) {
         match request {
-            // The step control and the screens offer Throw only for a plane
-            // that flies; if one asks anyway, the step stays.
-            Request::GoTo(step) => {
-                let _ = self.app.go_to(step);
-            }
+            Request::GoTo(step) => self.open_step(step),
             Request::OpenGallery => self.app.open_gallery(),
         }
         ctx.request_repaint();

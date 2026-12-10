@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { open, openDart, press, profile, settle, state } from "./app";
+import { open, openDart, press, profile, settle, state, type AppState } from "./app";
 
 /** What `static/probe.html` reports about the browser. */
 type Probe = {
@@ -66,6 +66,35 @@ test("the browser and the program draw on the adapter the profile promises", { t
     await expect.poll(async () => (await state(page)).softwareWarning).toBe(false);
     expect((await state(page)).controls["software-warning"]).toBeUndefined();
   }
+  expect(problems).toEqual([]);
+});
+
+/**
+ * Records how long the two slow starts take in the browser: the first frame
+ * of the gallery, which folds and shapes every plane, and the first frame
+ * of the Throw step, which prepares the flight. Prints the times and
+ * asserts nothing about them: they depend on the machine.
+ */
+test("the time of the two slow starts is recorded", { tag: "@software" }, async ({ page }, testInfo) => {
+  const problems = await open(page);
+  // The time of frame `number`, if the program still remembers it.
+  const timeOf = (app: AppState, number: number): number | undefined =>
+    app.frameTimes[app.frameTimes.length - 1 - (app.frames - number)];
+  const gallery = timeOf(await state(page), 1);
+  await press(page, "plane-classic_dart", testInfo);
+  await press(page, "gallery-fold", testInfo);
+  await expect.poll(async () => (await state(page)).step).toBe("fold");
+  await settle(page);
+  const before = (await state(page)).frames;
+  await press(page, "step-throw", testInfo);
+  await expect.poll(async () => (await state(page)).step).toBe("throw");
+  const after = await state(page);
+  const entering = Array.from({ length: after.frames - before }, (_, index) => timeOf(after, before + 1 + index));
+  const known = entering.filter((time): time is number => time !== undefined);
+  const ms = (time: number | undefined) => (time === undefined ? "not on record" : `${time.toFixed(1)} ms`);
+  const line = `first frame of the gallery ${ms(gallery)}, longest frame while Throw opens ${ms(known.length ? Math.max(...known) : undefined)}`;
+  console.log(`start times ${testInfo.project.name} (${after.backend} on "${after.adapter}"): ${line}`);
+  testInfo.annotations.push({ type: "start times", description: line });
   expect(problems).toEqual([]);
 });
 

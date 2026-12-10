@@ -11,7 +11,7 @@
 //! | Lists | [`list_row`], [`menu_item`], [`choice_list`], [`tabs`], [`step_control`], [`plane_card`], [`plane_card_with`] |
 //! | Pictures | [`picture`], and the picture of a [`plane_card`] |
 //! | Menus | [`dropdown`] with [`menu_item`] |
-//! | Dialogs | [`confirm_dialog`], [`info_dialog`], [`notice`] |
+//! | Dialogs | [`confirm_dialog`], [`info_dialog`], [`notice`], [`busy_note`] |
 //! | Drawings | [`graph_paper`] with [`Canvas`], [`axis_labels`], [`paint_mark`], [`paint_ghost`], [`magnifier`] with [`Lens`], and the pens of `ui::pen` |
 
 use std::ops::RangeInclusive;
@@ -151,6 +151,24 @@ pub fn overlay_of_width<R>(
         });
     registry::record_surface(ui.ctx(), shown.response.rect);
     shown.inner.inner
+}
+
+/// A card in the middle of `within` that says what the program is busy
+/// with, such as "One moment". It shows in the very frame it is asked for,
+/// which an [`overlay`] does not the first time: egui measures a floating
+/// area for one frame before it shows it, and the frame after a busy note
+/// is the slow one. It takes no input.
+pub fn busy_note(ui: &Ui, name: &'static str, within: Rect, text: &str) {
+    let room = within.shrink(theme::SPACE_4);
+    let width = theme::CARD_WIDTH.min(room.width() - 2.0 * theme::SPACE_3).max(0.0);
+    let font = FontId::proportional(theme::TEXT_BODY);
+    let galley = ui.ctx().fonts_mut(|fonts| fonts.layout(text.to_owned(), font, theme::INK, width));
+    let content = egui::emath::GuiRounding::round_ui(Rect::from_center_size(room.center(), galley.size()));
+    let painter = ui.ctx().layer_painter(LayerId::new(Order::Foreground, Id::unique(name)));
+    let frame = paper_frame();
+    painter.add(frame.paint(content));
+    painter.galley(content.min, galley, theme::INK);
+    registry::record_surface(ui.ctx(), frame.widget_rect(content));
 }
 
 /// An area that floats over the screen. It senses the pointer, so a drag on

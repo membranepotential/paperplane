@@ -404,6 +404,90 @@ fn panels_take_the_pointer_from_the_view() {
     assert_eq!(app.camera().expect("a frame ran").eye, before, "a drag on a panel does not turn the view");
 }
 
+/// Entering the Throw step takes some tenths of a second, in which the
+/// program draws nothing. The frame before says so, and it is the frame
+/// the player looks at meanwhile.
+#[test]
+fn the_frame_before_the_throw_step_opens_says_one_moment() {
+    const ONE_MOMENT: &str = "One moment: getting the plane ready to fly.";
+    let mut app = desktop();
+    let throw = app.control("step-throw").expect("the step control").rect.center();
+    app.press(throw);
+    assert!(!app.shows_text(ONE_MOMENT));
+    // The frame of the click: still the Fold step, with the message.
+    app.release(throw);
+    assert_eq!(app.step(), Some(Step::Fold), "the step opens in the next frame");
+    assert!(app.shows_text(ONE_MOMENT), "{:?}", app.texts());
+    assert!(app.repaint_after().is_zero(), "and the next frame comes at once");
+    app.advance(0.0);
+    assert_eq!(app.step(), Some(Step::Throw));
+    assert!(!app.shows_text(ONE_MOMENT), "the message goes with the wait");
+
+    // Fold and Shape open at once, without a message.
+    let shape = app.control("step-shape").expect("the step control").rect.center();
+    app.press(shape);
+    app.release(shape);
+    assert!(!app.shows_text(ONE_MOMENT));
+    app.advance(0.0);
+    assert_eq!(app.step(), Some(Step::Shape));
+
+    // "Throw it" in the gallery says it too, over the plane's page.
+    let mut app = Headless::start(DESKTOP[0], DESKTOP[1]);
+    app.click("plane-classic_dart").expect("the dart has a card");
+    let throw_it = app.control("gallery-throw").expect("the page offers Throw").rect.center();
+    app.press(throw_it);
+    app.release(throw_it);
+    assert!(app.shows_text(ONE_MOMENT));
+    assert!(app.shows_text("Throw it"), "over the page the player clicked on");
+    app.advance(0.0);
+    assert_eq!(app.step(), Some(Step::Throw));
+}
+
+/// How long the two slow starts take: the first frames of the gallery, which
+/// fold and shape every plane, and entering the Throw step, which prepares
+/// the flight. It prints the times and asserts nothing about them. Run it with
+///
+/// ```text
+/// cargo test -p paper-app --release --test shell -- --ignored start_times --nocapture
+/// ```
+#[test]
+#[ignore = "prints times for a person to read; run it with --release"]
+fn start_times() {
+    let milliseconds = |work: &mut dyn FnMut()| {
+        let start = std::time::Instant::now();
+        work();
+        start.elapsed().as_secs_f64() * 1000.0
+    };
+    for _ in 0..3 {
+        // `Headless::start` runs the gallery's first two frames.
+        let mut app = None;
+        let gallery = milliseconds(&mut || app = Some(Headless::start(DESKTOP[0], DESKTOP[1])));
+        let mut app = app.expect("started");
+        let idle = milliseconds(&mut || app.advance(0.0));
+        println!("gallery, first two frames: {gallery:.1} ms; a later frame: {idle:.2} ms");
+    }
+    for origin in Origin::all() {
+        let mut app = Headless::start(DESKTOP[0], DESKTOP[1]);
+        app.core_mut().app_mut().open_plane(origin);
+        app.advance(0.1);
+        // The plane is shaped when first asked for; entering builds the
+        // throw stage with the plane's airframe; the first frame shows it.
+        let mut flies = false;
+        let shape = milliseconds(&mut || flies = app.core_mut().app_mut().plane.flight_ready().is_ok());
+        if !flies {
+            println!("{}: does not fly", origin.id());
+            continue;
+        }
+        let enter = milliseconds(&mut || app.core_mut().app_mut().go_to(Step::Throw).expect("it flies"));
+        let first = milliseconds(&mut || app.advance(0.0));
+        let next = milliseconds(&mut || app.advance(0.0));
+        println!(
+            "{}: shaping {shape:.1} ms, entering Throw {enter:.1} ms, its first frame {first:.1} ms; the next frame {next:.2} ms",
+            origin.id()
+        );
+    }
+}
+
 #[test]
 fn an_idle_window_sleeps() {
     let mut app = desktop();

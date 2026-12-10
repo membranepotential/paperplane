@@ -438,6 +438,8 @@ fn the_gallerys_fold_it_step_by_step_tells_the_screen_once_to_begin_at_the_bare_
     app.move_to(button);
     app.press(button);
     app.release(button);
+    // The frame of the click says "One moment"; the next one enters.
+    app.advance(0.0);
     assert!(matches!(app.core().app().stage(), Stage::Throw(_)), "the Throw step is open");
     app.core_mut().app_mut().open_probe(Probe::new(ProbeCamera::Side));
     app.advance(0.1);

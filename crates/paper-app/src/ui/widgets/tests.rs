@@ -401,6 +401,28 @@ fn an_overlay_is_as_wide_as_the_caller_says_where_there_is_room() {
     assert!(view.contains_rect(wide), "no wider than its view: {wide:?}");
 }
 
+/// An overlay is invisible in the first frame egui sees it. A busy note is
+/// for the one frame before the program is busy, so it must show in that.
+#[test]
+fn a_busy_note_shows_in_the_first_frame_it_is_asked_for() {
+    let view = Rect::from_min_size(Pos2::new(20.0, 100.0), Vec2::new(360.0, 400.0));
+    let mut bench = Bench::new(false);
+    bench.frame(&mut |ui| busy_note(ui, "busy", view, "One moment: getting the plane ready to fly."));
+    let texts = dump::texts(&bench.shapes);
+    let [text] = texts.as_slice() else { panic!("one text in the first frame: {texts:?}") };
+    assert_eq!(text.text, "One moment: getting the plane ready to fly.");
+    assert_eq!(text.colour, theme::INK);
+    let [card] = bench.registry.surfaces() else { panic!("one surface") };
+    assert!(view.contains_rect(*card) && card.contains(text.pos), "the text on its card in the view: {card:?}");
+    assert!((card.center().x - view.center().x).abs() < 1.0 && (card.center().y - view.center().y).abs() < 1.0);
+
+    // In a narrow place the text wraps and the card stays inside.
+    let narrow = Rect::from_min_size(Pos2::new(20.0, 100.0), Vec2::new(160.0, 400.0));
+    bench.frame(&mut |ui| busy_note(ui, "busy", narrow, "One moment: getting the plane ready to fly."));
+    let [card] = bench.registry.surfaces() else { panic!("one surface") };
+    assert!(narrow.contains_rect(*card), "{card:?}");
+}
+
 /// On a phone the scroll bar lay on the right edge of the content, over
 /// the last digits of values that end there.
 #[test]

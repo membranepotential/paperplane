@@ -19,6 +19,8 @@ pub const MENU: &str = "Menu";
 pub const ABOUT: &str = "About Paperplane";
 pub const CLOSE: &str = "Close";
 pub const DISMISS: &str = "Dismiss";
+/// Shown while the Throw step opens: the program works out how the plane flies.
+pub const ONE_MOMENT: &str = "One moment: getting the plane ready to fly.";
 pub const CREDITS: &str = "Credits";
 
 /// The program's name and version, such as "Paperplane 0.1.0".
