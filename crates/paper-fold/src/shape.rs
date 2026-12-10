@@ -394,7 +394,8 @@ fn inset(outline: &ConvexPolygon, margin: f64) -> Option<ConvexPolygon> {
 #[derive(Debug, Clone, Copy)]
 struct Opened {
     step: usize,
-    /// Between the two sides of the fold: below 180°.
+    /// The hinge angle (D9): 180° is pressed flat, as folded, 0° opened
+    /// flat again. An opened fold has less than 180°.
     angle: Angle,
 }
 

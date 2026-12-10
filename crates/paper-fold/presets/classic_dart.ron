@@ -7,14 +7,14 @@
 // Step 5 of the source reads "Fold the wings down to meet the bottom edge of
 // the plane's body": the slanted edge of each wing is laid on the centre
 // fold. The wing fold therefore runs through the nose, 11.25° from the centre
-// fold, and the keel below the wings is a triangle that is 59 mm deep at the
+// fold, and the keel below the wings is a triangle that is 57.9 mm deep at the
 // tail. A wing fold parallel to the centre fold gives another plane, which
 // swings out of a sloppy throw: `tests/corpus/dart_keel_parallel.ron`.
 //
 // Measured on this plane against the numbers of the source, which are for a
 // Letter sheet (A4 is 3 % narrower and 6 % longer): span 107 mm (111 mm),
 // wing area 182 cm² (168.5 cm²; 167 cm² if this program is folded from
-// Letter), centre of mass 56 % of the length behind the nose (53 %).
+// Letter), centre of mass 52.4 % of the length behind the nose (53 %).
 (
     paper: (
         size: (width: 0.21, height: 0.297),
@@ -102,7 +102,8 @@
         // The trailing edge of both wings is bent up by 6°, each along the
         // line from the rear end of the wing fold to the point 20 mm ahead
         // of the rear corner of the wing tip, as on the other presets. The
-        // edge rises by 2.1 mm at the tip. The source gives the advice ("If
+        // corner lies 18.3 mm from the bend line, so the edge rises by
+        // 1.92 mm there. The source gives the advice ("If
         // your airplane always heads for the floor, you can bend the
         // elevators up a bit",
         // https://www.foldnfly.com/lounge/steer-aim.php) and no angle.
