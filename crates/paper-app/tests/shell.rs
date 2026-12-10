@@ -1234,5 +1234,14 @@ fn a_first_time_player_goes_through_the_program() {
             act(&mut app, "throw-exact");
             station(&mut app, "exact values", Scrolls::Nothing);
         }
+
+        // A plane of the player's own, and then another from the gallery.
+        let own = Origin::from_id("the_basic").expect("a plane of the gallery").program();
+        app.core_mut().app_mut().plane.set_program(own);
+        act(&mut app, "app-menu");
+        act(&mut app, "menu-gallery");
+        act(&mut app, "plane-classic_dart");
+        act(&mut app, "gallery-throw");
+        station(&mut app, "the question before a plane is replaced", Scrolls::Page);
     }
 }
