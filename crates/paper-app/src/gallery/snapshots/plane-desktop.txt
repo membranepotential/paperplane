@@ -4,12 +4,12 @@ control step-shape at 592.0 8.0 96.0x32.0
 control step-throw at 688.0 8.0 96.0x32.0
 control app-menu at 1230.0 8.0 38.0x32.0
 control gallery-back at 12.0 60.0 52.9x32.0
-control gallery-view at 12.0 104.0 840.0x448.0
-control gallery-view-above at 12.0 584.0 161.0x180.0
-control gallery-view-side at 181.0 584.0 161.0x180.0
-control gallery-view-front at 350.0 584.0 161.0x180.0
-control gallery-view-behind at 519.0 584.0 161.0x180.0
-control gallery-view-flat at 688.0 584.0 161.0x180.0
+control gallery-view at 12.0 104.0 840.0x464.0
+control gallery-view-above at 12.0 600.0 161.0x180.0
+control gallery-view-side at 181.0 600.0 161.0x180.0
+control gallery-view-front at 350.0 600.0 161.0x180.0
+control gallery-view-behind at 519.0 600.0 161.0x180.0
+control gallery-view-flat at 688.0 600.0 161.0x180.0
 control gallery-fold at 868.0 104.0 400.0x32.0
 control gallery-throw at 868.0 144.0 400.0x32.0
 text "Paperplane" at 16.0 14.5 size 16 B612 Bold colour #1f2a2eff
@@ -19,12 +19,12 @@ text "3  Throw" at 708.0 16.0 size 13 Proportional colour #1f2a2eff
 text "Back" at 24.0 68.0 size 13 Proportional colour #1f2a2eff
 text "Suzanne" at 76.9 66.5 size 16 B612 Bold colour #1f2a2eff
 text "John Collins' glider of the 2012 distance record, 69.14 m." at 151.8 68.0 size 13 Proportional colour #5e6a6bff
-text "Drag to turn, scroll or pinch to zoom." at 12.0 560.0 size 13 Proportional colour #5e6a6bff
-text "From above" at 20.0 731.0 size 13 B612 Bold colour #1f2a2eff
-text "From the side" at 189.0 731.0 size 13 B612 Bold colour #1f2a2eff
-text "From the front" at 358.0 731.0 size 13 B612 Bold colour #1f2a2eff
-text "From behind" at 527.0 731.0 size 13 B612 Bold colour #1f2a2eff
-text "Flat packet" at 696.0 731.0 size 13 B612 Bold colour #1f2a2eff
+text "Drag to turn, scroll or pinch to zoom." at 12.0 576.0 size 13 Proportional colour #5e6a6bff
+text "From above" at 20.0 747.0 size 13 B612 Bold colour #1f2a2eff
+text "From the side" at 189.0 747.0 size 13 B612 Bold colour #1f2a2eff
+text "From the front" at 358.0 747.0 size 13 B612 Bold colour #1f2a2eff
+text "From behind" at 527.0 747.0 size 13 B612 Bold colour #1f2a2eff
+text "Flat packet" at 696.0 747.0 size 13 B612 Bold colour #1f2a2eff
 text "Fold it step by step" at 1007.5 112.0 size 13 Proportional colour #edf1e7ff
 text "Throw it" at 1042.0 152.0 size 13 Proportional colour #edf1e7ff
 text "Facts" at 868.0 200.0 size 16 B612 Bold colour #1f2a2eff

@@ -69,9 +69,9 @@ pub enum Stage {
     Fold(FoldView),
     Throw(ThrowStage),
     /// A screen that exists only in this crate's tests, to prove the
-    /// contract of `screen`.
+    /// contract of `screen`. Boxed: it records far more than a screen keeps.
     #[cfg(test)]
-    Probe(crate::probe::Probe),
+    Probe(Box<crate::probe::Probe>),
 }
 
 impl Stage {
@@ -207,7 +207,7 @@ impl App {
     /// Opens the test screen.
     #[cfg(test)]
     pub(crate) fn open_probe(&mut self, probe: crate::probe::Probe) {
-        self.stage = Stage::Probe(probe);
+        self.stage = Stage::Probe(Box::new(probe));
     }
 
     #[cfg(test)]

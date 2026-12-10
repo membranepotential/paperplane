@@ -31,6 +31,9 @@
 //!   front and behind, the flat packet, the fold steps one by one with the
 //!   crease pattern, the facts, and what is known about the design. Its two
 //!   actions ask the shell to open the Fold or the Throw step with the plane.
+//!   The fixed views stand in a row right below the large picture at every
+//!   window size, and each place has one owner of a gesture: on the picture
+//!   a drag turns and the wheel zooms, beside it both scroll.
 //!
 //! Every plane is folded once, when the gallery first shows, and kept in
 //! [`GalleryState`]: the cards need facts of the shaped plane, and pictures
@@ -55,6 +58,8 @@ use paper_render::{Pose, Setting};
 use crate::pictures::PictureScene;
 use crate::plane::{Origin, Plane};
 use crate::screen::{GalleryFrame, GalleryOutput, Placed};
+use crate::ui::registry::TestId;
+use crate::ui::widgets::Tab;
 use crate::view::{Bounds, FIELD_OF_VIEW, Framing, Orbit, ViewOffset};
 
 /// What the gallery keeps between visits: the open page, and the planes,
@@ -168,6 +173,20 @@ impl Look {
             Look::Shaped(Viewpoint::Behind) => "behind",
             Look::Flat => "flat",
         }
+    }
+}
+
+/// The fixed views as a row of names, where the page has no room for a
+/// picture of each.
+impl Tab for Look {
+    const ALL: &'static [Look] = &Look::FIXED;
+
+    fn label(self) -> &'static str {
+        text::look_short(self)
+    }
+
+    fn test_id(self) -> TestId {
+        TestId::prefixed("gallery-view", self.test_name())
     }
 }
 

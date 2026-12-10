@@ -116,6 +116,23 @@ pub fn look(look: Look) -> &'static str {
     }
 }
 
+/// The same in one word, for the row of views below the large picture
+/// where there is no room for a picture of each.
+pub fn look_short(look: Look) -> &'static str {
+    match look {
+        Look::Shaped(Viewpoint::ThreeQuarter) => "Behind, above",
+        Look::Shaped(Viewpoint::Above) => "Above",
+        Look::Shaped(Viewpoint::Side) => "Side",
+        Look::Shaped(Viewpoint::Front) => "Front",
+        Look::Shaped(Viewpoint::Behind) => "Behind",
+        Look::Flat => "Flat",
+    }
+}
+
+/// The accessible names of the large picture and of the picture of a fold step.
+pub const LARGE_PICTURE: &str = "Picture of the plane";
+pub const STEP_PICTURE: &str = "The paper after this step";
+
 /// The sheet, such as "A4, 80 g/m²".
 pub fn paper(size: SheetSize, gsm: f64) -> String {
     let size = if size == SheetSize::A4 {

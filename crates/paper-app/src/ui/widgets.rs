@@ -9,6 +9,7 @@
 //! | Buttons | [`primary_button`], [`secondary_button`], [`tool_button`], [`icon_button`], [`menu_button`], [`toggle`] |
 //! | Values | [`labelled_slider`], [`inline_slider`], [`gauge`], [`time_slider`] |
 //! | Lists | [`list_row`], [`menu_item`], [`choice_list`], [`tabs`], [`step_control`], [`plane_card`] |
+//! | Pictures | [`picture`], and the picture of a [`plane_card`] |
 //! | Menus | [`dropdown`] with [`menu_item`] |
 //! | Dialogs | [`confirm_dialog`], [`info_dialog`], [`notice`] |
 //! | Drawings | [`graph_paper`] with [`Canvas`], [`axis_labels`], [`paint_mark`], [`paint_ghost`], [`magnifier`] with [`Lens`], and the pens of `ui::pen` |
@@ -1114,16 +1115,7 @@ pub fn plane_card(
             StrokeKind::Inside,
         );
         let frame = Rect::from_min_size(rect.min, Vec2::new(width, theme::PLANE_CARD_PICTURE)).shrink(theme::HAIRLINE);
-        match picture {
-            PictureState::Ready(picture) => {
-                let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-                painter.image(picture.texture, frame, uv, Color32::WHITE);
-                registry::record_picture(ui.ctx(), frame.intersect(ui.clip_rect()));
-            }
-            PictureState::Pending => {
-                painter.rect_filled(frame, CornerRadius::ZERO, theme::GRID.gamma_multiply(theme::GRID_MINOR_OPACITY));
-            }
-        }
+        paint_picture(ui, frame, picture);
         let mut top = frame.bottom() + theme::SPACE_2;
         let left = rect.left() + theme::SPACE_2;
         if current {
@@ -1143,6 +1135,48 @@ pub fn plane_card(
     }
     registry::record(ui, id, &response, true);
     response
+}
+
+/// A large rendered picture, `size` points, with one line of caption below
+/// it if `caption` is given, such as the picture of a plane the player
+/// turns. Plain paper until the picture is ready. The response is the
+/// picture's: it senses clicks and drags, which the caller gives a meaning,
+/// and can take the keyboard focus. `name` is its accessible name.
+pub fn picture(
+    ui: &mut Ui,
+    id: TestId,
+    picture: PictureState,
+    size: Vec2,
+    name: &str,
+    caption: Option<&str>,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    response.widget_info(|| WidgetInfo::labeled(Role::Image, true, name));
+    if ui.is_rect_visible(rect) {
+        paint_picture(ui, rect, picture);
+        let border = if response.has_focus() { theme::INK } else { theme::GRID };
+        ui.painter().rect_stroke(rect, CornerRadius::ZERO, Stroke::new(theme::HAIRLINE, border), StrokeKind::Inside);
+        paint_focus(ui, &response);
+    }
+    registry::record(ui, id, &response, true);
+    if let Some(caption) = caption {
+        note(ui, caption);
+    }
+    response
+}
+
+/// A rendered picture in `rect`, or plain paper until it is ready.
+fn paint_picture(ui: &Ui, rect: Rect, picture: PictureState) {
+    match picture {
+        PictureState::Ready(picture) => {
+            let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+            ui.painter().image(picture.texture, rect, uv, Color32::WHITE);
+            registry::record_picture(ui.ctx(), rect.intersect(ui.clip_rect()));
+        }
+        PictureState::Pending => {
+            ui.painter().rect_filled(rect, CornerRadius::ZERO, theme::GRID.gamma_multiply(theme::GRID_MINOR_OPACITY));
+        }
+    }
 }
 
 /// A grip that shows a sheet can be pulled. Returns its response, which
