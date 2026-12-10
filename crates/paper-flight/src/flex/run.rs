@@ -18,6 +18,22 @@ use crate::{FOLD_TIME, PHYSICS_DT};
 /// classic dart 15 times as much in its glide.
 const PAPER_DAMPING: f64 = 0.03;
 
+/// The shape at release balances the air load once no shape coordinate
+/// changes by more than this in a round, metres (D61): a micrometre, against
+/// sizes of millimetres.
+const BALANCED: f64 = 1e-6;
+
+/// The search for the shape at release gives up after this many rounds and
+/// releases the plane in its stiff shape (D61). Each round moves the shape a
+/// share [`BALANCE_STEP`] of the way to the answer of the modes to the air
+/// load of the shape before; the dart settles in 20 to 40 rounds.
+const BALANCE_ROUNDS: usize = 200;
+
+/// See [`BALANCE_ROUNDS`]. A full step overshoots where the air load
+/// changes fast with the shape; with 0.3 the release of 95 of 96 throws of
+/// the presets settles (5 to 30 m/s; not `the_basic` at 30 m/s, 3° off).
+const BALANCE_STEP: f64 = 0.3;
+
 /// The bending of a flexible flight in progress.
 #[derive(Debug, Clone)]
 pub(crate) struct Flexing {
@@ -37,12 +53,15 @@ pub(crate) struct Flexing {
 }
 
 impl Flexing {
-    /// The bending at release: none (D46, the hand holds the plane in its
-    /// stiff shape). `model` has at least one shape coordinate.
-    pub fn new(model: Arc<FlexModel>, air_density: f64) -> Flexing {
+    /// The bending at release (D61): the hand lets go of paper that the air
+    /// has already bent, so the flight starts at rest in the shape in which
+    /// the modes balance the air load of the release `flow`
+    /// ([`balance`]); in the stiff shape if there is none. `model` has at
+    /// least one shape coordinate.
+    pub fn new(model: Arc<FlexModel>, flow: &Flow) -> Flexing {
         let n = model.coordinates();
         debug_assert!(n > 0, "a plane without shape coordinates flies stiff");
-        let mut mass: Vec<f64> = model.air_mass().iter().map(|a| a * air_density).collect();
+        let mut mass: Vec<f64> = model.air_mass().iter().map(|a| a * flow.density).collect();
         for (k, mode) in model.modes().iter().enumerate() {
             mass[k * n + k] += mode.mass;
         }
@@ -55,8 +74,9 @@ impl Flexing {
                 (0..n).map(|k| vectors[i * n + k] * vectors[j * n + k] / values[k]).sum()
             })
             .collect();
+        let sizes = balance(&model, flow).unwrap_or_else(|| vec![0.0; n]);
         Flexing {
-            shape: model.at_rest(),
+            shape: Shape::new(sizes, vec![0.0; n]),
             beyond_since: vec![None; model.structure().parts().len()],
             model,
             inverse_mass,
@@ -135,6 +155,31 @@ impl Flexing {
     }
 }
 
+/// The sizes of the shape coordinates at which the modes of `model` balance
+/// the air of `flow` on the plane held in it, at rest: `m_k ω_k² q_k =
+/// Q_k(q)` (D61). `Q_k(q)` is the air load of the bent plane, with the
+/// change by the bending solved anew for each shape, so a wing that turns up
+/// carries less. `None` if the rounds do not settle.
+pub(super) fn balance(model: &FlexModel, flow: &Flow) -> Option<Vec<f64>> {
+    let n = model.coordinates();
+    let rates = vec![0.0; n];
+    let mut sizes = vec![0.0; n];
+    for _ in 0..BALANCE_ROUNDS {
+        let bend = Bend { sizes: &sizes, rates: &rates };
+        let (load, _) = bent_load(model.air(), flow, bend, &renew(model.air(), flow, bend));
+        let answer = model.modes().iter().zip(load.work).map(|(mode, work)| work / (mode.mass * mode.stiffness));
+        let steps: Vec<f64> = answer.zip(&sizes).map(|(target, size)| target - size).collect();
+        if !steps.iter().all(|step| step.is_finite()) {
+            return None;
+        }
+        sizes.iter_mut().zip(&steps).for_each(|(size, step)| *size += BALANCE_STEP * step);
+        if steps.iter().all(|step| step.abs() <= BALANCED) {
+            return Some(sizes);
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,14 +236,16 @@ mod tests {
         HardThrow { distance, top, wing: wing.to_degrees() }
     }
 
-    /// The risk table of the design page: before 8 modes, one mode
-    /// reproduces the hard throws that the prototype flew with one
-    /// coordinate, the wing turn of the loose dart. The largest wing turn
-    /// is within 35 % of the prototype's at every speed. The distances are
-    /// not reproduced above 10 m/s: the first mode also turns the trailing
-    /// edges bent up, which the prototype's wing angle did not.
+    /// "One mode against eight" (FX3, D60): the first mode alone turns the
+    /// wings in the hard throws of the design page about as far as all
+    /// modes, within 15 %, and the two fly as far as each other within
+    /// 10 % up to 25 m/s. Before D60 the modes of the trailing edges raised
+    /// the lift as they bent, and all modes turned the wings twice as far
+    /// as one (55° against 24° at 20 m/s). The prototype's one-coordinate
+    /// flights are printed beside them; since D60 and D61 the build's wing
+    /// turn lies within a third of theirs at every speed.
     #[test]
-    fn one_mode_turns_the_wings_as_the_one_coordinate_flights_did() {
+    fn one_mode_turns_the_wings_as_all_modes_do() {
         // Speed, m/s, and the prototype's largest wing turn, degrees
         // (`flexible-plane.md`, "Hard throws, flown", loose).
         const PROTOTYPE: [(f64, f64); 6] =
@@ -218,7 +265,10 @@ mod tests {
                 with_all.top,
                 with_all.wing
             );
-            assert!((flown.wing / prototype - 1.0).abs() < 0.35, "{speed} m/s");
+            assert!((flown.wing / with_all.wing - 1.0).abs() < 0.15, "{speed} m/s");
+            if speed <= 25.0 {
+                assert!((flown.distance / with_all.distance - 1.0).abs() < 0.10, "{speed} m/s");
+            }
         }
     }
 
@@ -240,7 +290,7 @@ mod tests {
             viscosity: 1.4607e-5,
             params: &params,
         };
-        let mut flexing = Flexing::new(flex.clone(), flow.density);
+        let mut flexing = Flexing::new(flex.clone(), &flow);
         let mut push = |rates: Vec<f64>| -> Work {
             flexing.set_shape(vec![0.0; n], rates);
             flexing.renewal_in = 0;
@@ -260,6 +310,47 @@ mod tests {
         }
     }
 
+    /// Bending relieves the load (D60): the dart held at
+    /// 5° in air of 20 m/s and bent until its modes balance the air
+    /// carries less air force than in its stiff shape, and its wings turn
+    /// with all modes about as far as with the first mode alone. When the
+    /// strips also pitched with the paper that bends along their chord, a
+    /// trailing edge turned down raised the lift: the load grew from 8.09 to
+    /// 8.18 times the weight, and the wings turned 32° against 17°.
+    #[test]
+    fn bending_relieves_the_load_of_the_held_dart() {
+        let all = dart(Layers::Loose);
+        let one = all.first_modes(1);
+        let params = crate::AeroParams::default();
+        let alpha = 5_f64.to_radians();
+        let flow = Flow {
+            air: paper_geom::DVec3::new(-alpha.cos(), alpha.sin(), 0.0) * 20.0,
+            omega: paper_geom::DVec3::ZERO,
+            density: 1.225,
+            viscosity: 1.4607e-5,
+            params: &params,
+        };
+        let at_rest = bent_load(all.air(), &flow, Bend { sizes: &[0.0; 8], rates: &[0.0; 8] }, &Held::NONE).0.force;
+        let wing = |flex: &FlexModel, sizes: Vec<f64>| {
+            let shape = Shape::new(sizes, vec![0.0; flex.coordinates()]);
+            flex.part_turns(&shape).iter().map(|t| t.length().to_degrees()).fold(0.0, f64::max)
+        };
+        let sizes = balance(&all, &flow).expect("a balance with all modes");
+        let first = balance(&one, &flow).expect("a balance with the first mode");
+        let force = {
+            let (sizes, rates) = (sizes.as_slice(), &[0.0; 8][..]);
+            let bend = Bend { sizes, rates };
+            bent_load(all.air(), &flow, bend, &renew(all.air(), &flow, bend)).0.force
+        };
+        let (with_all, with_first) = (wing(&all, sizes), wing(&one, first));
+        println!(
+            "load {:.3} of the stiff shape's; largest part turn {with_all:.1}° with all modes, {with_first:.1}° with the first",
+            force.length() / at_rest.length()
+        );
+        assert!(force.length() < at_rest.length());
+        assert!((with_all / with_first - 1.0).abs() < 0.15);
+    }
+
     /// D46, "Checks": without air and without damping, a plucked mode keeps
     /// its energy over 1 s: never more than at the start, and at least
     /// 0.985 of it for a mode at 88 Hz. RK4 at 0.5 ms shrinks a free swing
@@ -267,7 +358,15 @@ mod tests {
     #[test]
     fn a_plucked_mode_in_no_air_keeps_its_energy() {
         let model = Arc::new(dart(Layers::Loose));
-        let flexing = Flexing::new(model.clone(), 0.0);
+        let params = crate::AeroParams::default();
+        let no_air = Flow {
+            air: paper_geom::DVec3::ZERO,
+            omega: paper_geom::DVec3::ZERO,
+            density: 0.0,
+            viscosity: 1.4607e-5,
+            params: &params,
+        };
+        let flexing = Flexing::new(model.clone(), &no_air);
         let n = model.coordinates();
         for k in 0..n {
             let mode = &model.modes()[k];

@@ -415,11 +415,13 @@ impl Simulation {
     /// A flight of a plane that bends (D46): the rigid body of
     /// [`Simulation::new`] and the shape coordinates of `flex`, in the same
     /// step. The air sees the bent plane (D48), and the flight can end by
-    /// folding up (D49). With `flex.coordinates() == 0` it is the flight of
-    /// `Simulation::new`, bit for bit. Fails like `Simulation::new`.
+    /// folding up (D49). The flight starts in the shape that balances the
+    /// air load of the release (D61). With `flex.coordinates() == 0` it is
+    /// the flight of `Simulation::new`, bit for bit. Fails like
+    /// `Simulation::new`.
     ///
-    /// The landing is found with the corners of the stiff plane: the bending
-    /// moves a wing tip by millimetres.
+    /// The landing is found with the corners of the stiff plane: in the
+    /// glide the bending moves a wing tip by a few millimetres.
     pub fn flexible(
         flex: Arc<FlexModel>,
         throw: ThrowParams,
@@ -428,7 +430,7 @@ impl Simulation {
     ) -> Result<Self, SimulationError> {
         let mut simulation = Simulation::new(flex.structure().model().clone(), throw, environment, params)?;
         if flex.coordinates() > 0 {
-            let flexing = Flexing::new(flex, environment.air_density);
+            let flexing = Flexing::new(flex, &simulation.flow(&simulation.state));
             simulation.flex = Some(Bending { flexing, fold_up: None });
         }
         Ok(simulation)
