@@ -54,7 +54,9 @@ pub(super) struct FrameUniform {
     ghost_model: [[f32; 4]; 4],
     ghost_fill: [f32; 4],
     ghost_outline: [f32; 4],
-    /// Set by [`Quality::uniform`](crate::Quality::uniform).
+    /// The sides of the shadow filters of the plane and the hall
+    /// ([`Quality::shadow_filter`](crate::Quality::shadow_filter)), and 1 when
+    /// the scene target holds what the display shows (`SceneColour::Display`).
     quality: [f32; 4],
 }
 
@@ -103,8 +105,8 @@ impl FrameUniform {
             ghost_fill: ghost.map_or([0.0; 4], |ghost| ghost.fill),
             ghost_outline: ghost.map_or([0.0; 4], |ghost| ghost.outline),
             quality: {
-                let [plane, hall] = quality.uniform();
-                [plane, hall, if renderer.scene_colour == SceneColour::Display { 1.0 } else { 0.0 }, 0.0]
+                let side = quality.shadow_filter().side();
+                [side, side, if renderer.scene_colour == SceneColour::Display { 1.0 } else { 0.0 }, 0.0]
             },
         }
     }

@@ -613,8 +613,7 @@ fn low_is_a_cheaper_picture_of_the_same_look() {
     keep(&low, "look-test-low.png");
     let [width, height] = renderer.kept_targets()[0].0;
     assert!(width == SIZE[0] * 3 / 4 && height.abs_diff(SIZE[1] * 3 / 4) <= 1, "Low draws {width} by {height} pixels");
-    let ([high_plane, high_hall], [low_plane, low_hall]) = (Quality::High.uniform(), Quality::Low.uniform());
-    assert!(low_plane < high_plane && low_hall < high_hall, "Low filters its shadows like High");
+    assert!(Quality::Low.shadow_filter() < Quality::High.shadow_filter(), "Low filters its shadows like High");
     // Blocks of 30 pixels: the far end with its haze, the walls, the floor.
     let mut worst: f64 = 0.0;
     for y in (15..SIZE[1]).step_by(30) {

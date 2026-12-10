@@ -78,7 +78,7 @@ Lengths are in metres and angles in radians unless a unit is given. The CPU comp
 | $e$ | Half the side of the plane's map | `plane_shadow_box` |
 | $\tau_\ell$ | Width of a texel of level $\ell$ of the plane's map, $\tau_\ell = 4^\ell\,\tau_0$ | `Frame.shadow.y` is $\tau_0$ |
 | $\tau_h$ | The side of a texel of the hall's map on the floor | `hall_texel`, `Frame.shadow.z` |
-| $S$ | Comparisons along one side of the shadow filter: 3 or 2 | `Quality::uniform` |
+| $S$ | Comparisons along one side of the shadow filter: 3 or 2 | `Quality::shadow_filter` |
 | $V_P, V_H$ | Share of the key light that the plane, and the hall's beams, let through: 1 lit, 0 shadowed | `sun_visibility`, `hall_visibility` |
 | $X$ | Exposure, 0.62 | `EXPOSURE` |
 | $\operatorname{mix}(a, b, w)$ | $a\,(1-w) + b\,w$ | WGSL `mix` |
