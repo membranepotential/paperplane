@@ -337,7 +337,7 @@ A step names its line by a construction, `LineSpec`, with points in **paper** co
 | `EdgeOnto { moving, target }` | The fold that lays one edge on the line of another. Each edge is given by two points. | 3 |
 | `Free { point, direction }` | A point in **packet** coordinates and an angle. No construction; for tests and tools. | none |
 
-The seven Huzita–Justin axioms list the ways to define one fold from given points and lines [[Huzita–Justin axioms]](#sources). The engine builds the first three.
+The seven Huzita–Justin axioms list the ways to define one fold from given points and lines [\[Huzita–Justin axioms\]](#sources). The engine builds the first three.
 
 The direction of a fold is `Valley` (the flap comes up toward the viewer and lands on top) or `Mountain` (it goes down and lands underneath). The flap choice is `All` or `Only([indices])`, with the indices of the list that `flaps` returns ([section 7.2](#72-the-flap-search)).
 
@@ -719,7 +719,7 @@ A packet that the engine returns is a flat folding of the sheet. That gives a li
 
 Both theorems speak about one **inner vertex** of a crease pattern: a point inside the sheet where creases meet. Both assume that the paper around the vertex is folded flat along all these creases and no others.
 
-**Maekawa's theorem.** At such a vertex, the number of valley creases $V$ and of mountain creases $M$ differ by two [[Maekawa's theorem]](#sources):
+**Maekawa's theorem.** At such a vertex, the number of valley creases $V$ and of mountain creases $M$ differ by two [\[Maekawa's theorem\]](#sources):
 
 $$
 \lvert V - M \rvert = 2. \tag{14}
@@ -727,7 +727,7 @@ $$
 
 A sketch of the reason: cut the folded paper with a small circle around the vertex. Seen edge-on, the cut is a closed line that turns back by 180° at every crease, one way at a valley and the other way at a mountain. A closed line that does not cross itself turns by 360° in total, so $180^\circ\,(V - M) = \pm 360^\circ$. One consequence: the number of creases at an inner vertex is even.
 
-**Kawasaki's theorem.** Let $\theta_1, \dots, \theta_{2n}$ be the angles between consecutive creases around the vertex. Then the angles taken alternately add up to a half turn [[Kawasaki's theorem]](#sources):
+**Kawasaki's theorem.** Let $\theta_1, \dots, \theta_{2n}$ be the angles between consecutive creases around the vertex. Then the angles taken alternately add up to a half turn [\[Kawasaki's theorem\]](#sources):
 
 $$
 \theta_1 + \theta_3 + \dots + \theta_{2n-1} = \theta_2 + \theta_4 + \dots + \theta_{2n} = 180^\circ. \tag{15}
@@ -735,7 +735,7 @@ $$
 
 A sketch of the reason: walk around the vertex on the folded paper. At every crease the direction of the walk reverses, so the sectors are walked alternately forward and backward. The walk ends where it began, so the alternating sum $\theta_1 - \theta_2 + \theta_3 - \dots$ is zero. All angles together are 360°, so each half is 180°.
 
-Figure 9 shows both conditions at one vertex. For a single vertex, condition (15) is also sufficient: such a pattern can be folded flat. For a pattern with several vertices the two conditions at every vertex are necessary but not sufficient, and deciding whether a given crease pattern folds flat is NP-complete (Bern and Hayes) [[Kawasaki's theorem]](#sources). The engine never has to decide that question: it builds the folding step by step and knows the layer order at every moment.
+Figure 9 shows both conditions at one vertex. For a single vertex, condition (15) is also sufficient: such a pattern can be folded flat. For a pattern with several vertices the two conditions at every vertex are necessary but not sufficient, and deciding whether a given crease pattern folds flat is NP-complete (Bern and Hayes) [\[Kawasaki's theorem\]](#sources). The engine never has to decide that question: it builds the folding step by step and knows the layer order at every moment.
 
 ![Maekawa and Kawasaki at a vertex with four creases](figures/kawasaki.svg)
 
@@ -806,7 +806,7 @@ Turning the paper over is not a step and not part of the engine. A fold that mov
 
 ### 9.4 The crease pattern as a file
 
-`Packet::to_fold_json()` writes the crease pattern in the FOLD format, version 1.2, a JSON format for crease patterns that Origami Simulator and other tools read [[FOLD specification]](#sources).
+`Packet::to_fold_json()` writes the crease pattern in the FOLD format, version 1.2, a JSON format for crease patterns that Origami Simulator and other tools read [\[FOLD specification\]](#sources).
 
 | Field | Content |
 |---|---|
@@ -1285,7 +1285,7 @@ The engine agrees. For the sheet folded in half with a valley spine ($\kappa$ = 
 | Inside, $\theta = 45^\circ$ | valley | mountain | valley, valley | $3 - 1 = 2$ |
 | Outside, $\theta = 135^\circ$ | valley | mountain | mountain, mountain | $1 - 3 = -2$ |
 
-**The angle rule from big-little-big.** Kawasaki and Maekawa allow both ways at every angle. A third necessary condition decides, the **big-little-big lemma**: if a run of equal consecutive sectors at a vertex is smaller than the sectors on both sides of it, then among the creases that bound the run the numbers of mountains and valleys are equal or differ by one [[Big-little-big lemma]](#sources). A sketch of the reason for a run of one sector (ours): if both creases of a small sector had the same kind, both of its larger neighbours would fold onto the same side of it, and each, being wider, would have to pass through the crease of the other.
+**The angle rule from big-little-big.** Kawasaki and Maekawa allow both ways at every angle. A third necessary condition decides, the **big-little-big lemma**: if a run of equal consecutive sectors at a vertex is smaller than the sectors on both sides of it, then among the creases that bound the run the numbers of mountains and valleys are equal or differ by one [\[Big-little-big lemma\]](#sources). A sketch of the reason for a run of one sector (ours): if both creases of a small sector had the same kind, both of its larger neighbours would fold onto the same side of it, and each, being wider, would have to pass through the crease of the other.
 
 - For $\theta < 90^\circ$ the small run is $\theta, \theta$, bounded by the crease on $A$, the spine of the tip and the crease on $B$. These three must not all have one kind, so $\nu \ne \neg\kappa$: the move must be **inside**.
 - For $\theta > 90^\circ$ the small run is $180^\circ - \theta, 180^\circ - \theta$, bounded by the two new creases and the spine of the body. So $\nu \ne \kappa$: the move must be **outside**.
@@ -1318,7 +1318,7 @@ Only conditions that involve a moved facet are checked: the staying paper kept i
 
 *Figure 23. Each condition broken, in section. Sketches, not engine output: layers seen edge-on, a half loop is a folded crease, orange is the paper that passes through paper.*
 
-The conditions are the ones that make a layering of a flat folding "uncrossed" in Eppstein's paper: an uncreased layer cannot lie between two layers that meet in a crease (conditions 1 and 3), two pairs of layers meeting in the same crease cannot alternate (condition 2), and two uncreased layers must keep their order across a crease (condition 4) [[Eppstein]](#sources). The research note calls them taco-tortilla, taco-taco and tortilla-tortilla, after Flat-Folder ([research: prior art](../research/09-prior-art.md#3-folding-software-and-the-layer-order)). The fuzz test checks the same conditions with code of its own (`layer_order_fault`, [section 15](#15-property-tests-and-the-fuzz-test)).
+The conditions are the ones that make a layering of a flat folding "uncrossed" in Eppstein's paper: an uncreased layer cannot lie between two layers that meet in a crease (conditions 1 and 3), two pairs of layers meeting in the same crease cannot alternate (condition 2), and two uncreased layers must keep their order across a crease (condition 4) [\[Eppstein\]](#sources). The research note calls them taco-tortilla, taco-taco and tortilla-tortilla, after Flat-Folder ([research: prior art](../research/09-prior-art.md#3-folding-software-and-the-layer-order)). The fuzz test checks the same conditions with code of its own (`layer_order_fault`, [section 15](#15-property-tests-and-the-fuzz-test)).
 
 **The two new errors.**
 
@@ -1342,7 +1342,7 @@ A reverse fold of a tail whose spine lies on the mirror line is its own mirror i
 
 ### 12.7 Shaping
 
-**A reverse fold never opens.** A hinge on a reverse fold is refused as `Locked { step, by }` at every angle below 180°; `by` is `None`, or the earliest later fold that moved part of the paper at the crease. In the code, `hinge_turn` finds the crease of the step and requires that the flap lies on one side of the paper it hangs on along the whole crease ([section 11.4](#114-finding-a-hinge-again)). The two halves break that: one landed on its layer and one under it. The reason on paper: the two halves stay joined along the spine of the tip, but a hinge would turn them about the same line in opposite directions, and the spine of the tip would tear. Opening the tip of a closed keel needs the keel's spine to open too, and the four creases at $V$ to move together: for a vertex of four creases folded rigidly, one fold angle fixes the other three [[Foschi, Hull and Ku]](#sources). One hinge angle per step cannot say that.
+**A reverse fold never opens.** A hinge on a reverse fold is refused as `Locked { step, by }` at every angle below 180°; `by` is `None`, or the earliest later fold that moved part of the paper at the crease. In the code, `hinge_turn` finds the crease of the step and requires that the flap lies on one side of the paper it hangs on along the whole crease ([section 11.4](#114-finding-a-hinge-again)). The two halves break that: one landed on its layer and one under it. The reason on paper: the two halves stay joined along the spine of the tip, but a hinge would turn them about the same line in opposite directions, and the spine of the tip would tear. Opening the tip of a closed keel needs the keel's spine to open too, and the four creases at $V$ to move together: for a vertex of four creases folded rigidly, one fold angle fixes the other three [\[Foschi, Hull and Ku\]](#sources). One hinge angle per step cannot say that.
 
 For the same reason the spine of the body cannot open while the reverse fold is closed. Its crease is no longer on one line: `Locked { step, by: Some(reverse fold) }`.
 
@@ -1477,7 +1477,7 @@ Example tests show that the engine does what was thought of. Random tests look f
 - flat paper that crosses the line of a folded crease does not lie between its layers;
 - two flat pieces of paper that cross the same line do not cross each other.
 
-Since 2026-12-10 the check is [`src/tests/layering.rs`](../../crates/paper-fold/src/tests/layering.rs) and works from the pointwise definition of a flat folding [[Akitaya, Demaine and Ku]](#sources): it walks along every edge of every facet, cuts the edge where outlines meet it, takes a short cross-section of the packet in the middle of each piece, and tests every two points of paper that land there. A point on a flat crease counts as paper that reaches to both sides, so the conditions also hold where two facets are joined flat. The earlier check copied the engine's four conditions and therefore missed what the engine missed.
+Since 2026-12-10 the check is [`src/tests/layering.rs`](../../crates/paper-fold/src/tests/layering.rs) and works from the pointwise definition of a flat folding [\[Akitaya, Demaine and Ku\]](#sources): it walks along every edge of every facet, cuts the edge where outlines meet it, takes a short cross-section of the packet in the middle of each piece, and tests every two points of paper that land there. A point on a flat crease counts as paper that reaches to both sides, so the conditions also hold where two facets are joined flat. The earlier check copied the engine's four conditions and therefore missed what the engine missed.
 
 Where an outline ends near the middle of a cross-section but not at it, the cross-section cannot tell whether that paper meets there. (Changed 2026-12-10, after review R8: the first version then skipped the place, so a wrong order beside such an outline passed.) The check now takes a shorter cross-section, down to 10 nm either side, then the places at a quarter and three quarters of the piece. A piece that no cross-section can read is a fault of its own, so no crease stays untested. One case stays out: a facet that lies wholly within 10 nm of the middle, the tip of a thin wedge, is a point at this resolution and is left out at that place; the cross-sections of its own edges, where it is wider, test it. Tests: `the_check_of_the_layer_order_sees_a_crease_beside_an_edge` and the finding `crease_beside_a_wedge_tip_seed27.ron`.
 
@@ -1521,7 +1521,7 @@ Tests: [`tests/timing.rs`](../../crates/paper-fold/tests/timing.rs): `every_face
 
 ## 17. What step-by-step folds cannot express
 
-The model has one operation, with three places to put its result: mirror some paper across one straight line, and lay it on top or underneath (a fold), into the pocket against the paper it hangs on (a tuck), or, for the two halves of a flap folded onto itself, against their own layers in opposite directions (a reverse fold). The fold alone is the **simple fold** of Arkin et al.: rotate a portion of the paper about one crease by ±180° [[When Can You Fold a Map?]](#sources). A reverse fold is no simple fold: its two new creases and the spine of the tip move together, and no sequence of simple folds reaches its result, because a simple fold along one of the new creases alone tears. The engine makes it as one step, [section 12](#12-tucks-and-reverse-folds). Paper planes are mostly folded with these three moves; much of origami is not ([research: folding mathematics](../research/03-folding.md)).
+The model has one operation, with three places to put its result: mirror some paper across one straight line, and lay it on top or underneath (a fold), into the pocket against the paper it hangs on (a tuck), or, for the two halves of a flap folded onto itself, against their own layers in opposite directions (a reverse fold). The fold alone is the **simple fold** of Arkin et al.: rotate a portion of the paper about one crease by ±180° [\[When Can You Fold a Map?\]](#sources). A reverse fold is no simple fold: its two new creases and the spine of the tip move together, and no sequence of simple folds reaches its result, because a simple fold along one of the new creases alone tears. The engine makes it as one step, [section 12](#12-tucks-and-reverse-folds). Paper planes are mostly folded with these three moves; much of origami is not ([research: folding mathematics](../research/03-folding.md)).
 
 | Fold | What it needs | Why the model cannot express it |
 |---|---|---|
@@ -1530,7 +1530,7 @@ The model has one operation, with three places to put its result: mirror some pa
 | **Reverse fold of a flap with two spines**, or with more than two halves at the line. | Several layers that go several ways. | The engine cannot tell which layers go which way and refuses the flap as `NoSpine` ([section 12.3](#123-the-spine-and-the-halves-of-a-reverse-fold)). The player can reverse it in parts. |
 | **A reverse fold opened partly**, or a keel opened with a reverse fold in it. | Four creases at one vertex that turn together. | A hinge opens one step about one line; a reverse fold is always `Locked` ([section 12.7](#127-shaping)). |
 | **Tuck into another pocket**, for example between two layers higher up. | A place in the layers that the step names. | A tuck lands against the paper it hangs on, with no parameter. No plane of the research needs another pocket. |
-| **Curved crease**. | Paper that bends beside the crease. | A facet is a flat polygon with straight edges, placed by a rigid motion. Two flat pieces of paper that meet at an angle meet along the line where their planes cross, and that line is straight. So paper folded along a curve cannot be flat on both sides of it: it forms curved surfaces whose shape the crease determines [[Dias et al.]](#sources). The model has no curved surface. |
+| **Curved crease**. | Paper that bends beside the crease. | A facet is a flat polygon with straight edges, placed by a rigid motion. Two flat pieces of paper that meet at an angle meet along the line where their planes cross, and that line is straight. So paper folded along a curve cannot be flat on both sides of it: it forms curved surfaces whose shape the crease determines [\[Dias et al.\]](#sources). The model has no curved surface. |
 | **A dihedral that varies along a wing**, a twisted wing. | A facet that bends. | For the same reason: every facet is flat and has one pose. One hinge angle per fold is all a shape can say. A second bend line along the wing can stand in for a curve ([open points](README.md#open-points)). |
 | **Tape, glue, a cut**. | Layers joined or parted. | Left out by decision; a cut would break the invariant that the facets are one piece of paper. |
 

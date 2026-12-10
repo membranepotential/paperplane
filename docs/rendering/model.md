@@ -119,7 +119,7 @@ flowchart LR
 
 *Figure 1. The work of one frame. The app builds a `Scene` of plain data. The renderer turns the plane's panels into a mesh only when they change, and sends the GPU a small block of values every frame.*
 
-The renderer keeps within what WebGL2 can do: no compute shaders, no storage buffers, one colour target per pass. It opens every device with those limits, also on a desktop GPU, so that one code path runs everywhere (`Gpu::open` in `src/gpu.rs`, `Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits())`). The limit preset sets `max_storage_buffers_per_shader_stage` to 0, `max_uniform_buffer_binding_size` to 16 KiB and all compute limits to 0 [[S1]](#sources). The only limits taken from the adapter are the largest texture sides.
+The renderer keeps within what WebGL2 can do: no compute shaders, no storage buffers, one colour target per pass. It opens every device with those limits, also on a desktop GPU, so that one code path runs everywhere (`Gpu::open` in `src/gpu.rs`, `Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits())`). The limit preset sets `max_storage_buffers_per_shader_stage` to 0, `max_uniform_buffer_binding_size` to 16 KiB and all compute limits to 0 [\[S1\]](#sources). The only limits taken from the adapter are the largest texture sides.
 
 ## Input: the scene
 
@@ -286,7 +286,7 @@ $$\mathbf{x}_{\text{clip}} = M_{\text{view-proj}}\ M_{\text{plane}}\ \begin{pmat
 
 *A vertex is first moved with its panel, then placed in the world, then projected.* The shadow pass uses the same motion with the light's matrix (`vs_shadow`).
 
-The motions are rows of 3 × 4 floats, 48 bytes each, stored behind the frame uniform in the same uniform block. There is room for 256 (`MOTION_ROOM`): 496 bytes of frame values plus 256 × 48 bytes are 12 784 bytes, below the 16 384 bytes that WebGL2 guarantees for a uniform block [[S2]](#sources).
+The motions are rows of 3 × 4 floats, 48 bytes each, stored behind the frame uniform in the same uniform block. There is room for 256 (`MOTION_ROOM`): 496 bytes of frame values plus 256 × 48 bytes are 12 784 bytes, below the 16 384 bytes that WebGL2 guarantees for a uniform block [\[S2\]](#sources).
 
 ### What the CPU still does
 
@@ -381,7 +381,7 @@ $$V = \begin{pmatrix} \mathbf{s}^{\mathsf T} & -\mathbf{s}\cdot\mathbf{e} \\ \ma
 
 *The rows are the camera's side, up and backward directions; the last column moves the eye to the origin.* The reference up vector $\mathbf{u}_0$ is +Y. If the camera looks straight up or down ($\lVert\mathbf{f}\times\mathbf{Y}\rVert^2 < 10^{-12}$), $\mathbf{u}_0$ is +X, so the way down the hall is at the top of the picture. If eye and target coincide, the camera looks along +X.
 
-**The projection matrix** $P$ (`Camera::projection`, glam's `perspective_infinite_reverse` [[S3]](#sources)). With $g = \cot(\text{fov}_y/2)$ and the aspect ratio $a$ (width over height):
+**The projection matrix** $P$ (`Camera::projection`, glam's `perspective_infinite_reverse` [\[S3\]](#sources)). With $g = \cot(\text{fov}_y/2)$ and the aspect ratio $a$ (width over height):
 
 $$P = \begin{pmatrix} g/a & 0 & 0 & 0 \\ 0 & g & 0 & 0 \\ 0 & 0 & 0 & z_n \\ 0 & 0 & -1 & 0 \end{pmatrix}, \qquad \text{depth} = \frac{z_{\text{clip}}}{w_{\text{clip}}} = \frac{z_n}{\zeta} \tag{13}$$
 
@@ -391,7 +391,7 @@ $$P = \begin{pmatrix} g/a & 0 & 0 & 0 \\ 0 & g & 0 & 0 \\ 0 & 0 & 0 & z_n \\ 0 &
 
 *Figure 8. Left: the view volume starts at the near plane, 1 cm in front of the eye, and has no far end. Depth runs backward, from 1 near to 0 far. Right: the view rectangle. The scene fills the picture; the camera's target lands in the middle of the dashed part.*
 
-This order is called reversed depth. A float has most of its precision near 0, and the mapping $z_n/\zeta$ crowds far points near 0, so the two effects cancel and the 110 m of the hall keep enough depth steps with a near plane at 1 cm [[S4]](#sources). The depth texture is `Depth32Float`, the scene pass clears it to 0 and keeps the fragment with the greater depth (`DEPTH_FORMAT` and `create_pipelines` in `src/renderer/pipelines.rs`, `scene_pass` in `src/renderer/mod.rs`).
+This order is called reversed depth. A float has most of its precision near 0, and the mapping $z_n/\zeta$ crowds far points near 0, so the two effects cancel and the 110 m of the hall keep enough depth steps with a near plane at 1 cm [\[S4\]](#sources). The depth texture is `Depth32Float`, the scene pass clears it to 0 and keeps the fragment with the greater depth (`DEPTH_FORMAT` and `create_pipelines` in `src/renderer/pipelines.rs`, `scene_pass` in `src/renderer/mod.rs`).
 
 **The fit matrix** $F$ (`ViewRect::fit`). Panels of the interface cover part of the picture. The app passes the free part as a `ViewRect` with the corners $\mathbf{m}$ (top left) and $\mathbf{M}$ (bottom right), as fractions of the picture from its top left corner. The projection uses the rectangle's aspect ratio $a = a_{\text{picture}}\,\frac{M_x - m_x}{M_y - m_y}$, and $F$ shrinks and moves the result into the rectangle:
 
@@ -451,7 +451,7 @@ The opaque things are drawn front to back, paper first. The hall fills the pictu
 
 ### Multisampling
 
-Multisampling stores several samples per pixel and averages them, which smooths the edges of triangles. At `Quality::High` the scene pass draws into a colour texture and a depth texture with 4 samples per pixel if the adapter can resolve the colour format and supports 4 samples for both (`SceneColour::max_samples`, `SCENE_SAMPLES`). The averaging, called the resolve, happens at the end of the pass into the scene colour target. The multisampled colour and the depth are discarded, not stored. On a tile-based GPU, as in phones, a multisampled target that is resolved in its own pass and not stored need not be written to memory at all [[S5]](#sources).
+Multisampling stores several samples per pixel and averages them, which smooths the edges of triangles. At `Quality::High` the scene pass draws into a colour texture and a depth texture with 4 samples per pixel if the adapter can resolve the colour format and supports 4 samples for both (`SceneColour::max_samples`, `SCENE_SAMPLES`). The averaging, called the resolve, happens at the end of the pass into the scene colour target. The multisampled colour and the depth are discarded, not stored. On a tile-based GPU, as in phones, a multisampled target that is resolved in its own pass and not stored need not be written to memory at all [\[S5\]](#sources).
 
 ### The size of the scene
 
@@ -489,10 +489,10 @@ flowchart TD
 
 | | WebGPU, Vulkan, Metal, DX12 | WebGL2, OpenGL |
 |---|---|---|
-| Scene colour target | `Rgba16Float` | `Rgba16Float` where the context can draw into float textures, else `Rgba8UnormSrgb`. WebGL2 needs the extension `EXT_color_buffer_float` for that [[S6]](#sources). |
-| sRGB curve of a scene texture | The shader applies it (`fs_encoded`) | The same. The scene texture is `Rgba8Unorm` because wgpu's WebGL and GLES backends cannot view a texture in another format [[S7]](#sources). |
-| Uniform block | 12 784 bytes | The same; the guaranteed size is 16 384 bytes [[S2]](#sources) |
-| Shadow atlas side | 2048 | The same; the guaranteed largest texture side is 2048 [[S2]](#sources) |
+| Scene colour target | `Rgba16Float` | `Rgba16Float` where the context can draw into float textures, else `Rgba8UnormSrgb`. WebGL2 needs the extension `EXT_color_buffer_float` for that [\[S6\]](#sources). |
+| sRGB curve of a scene texture | The shader applies it (`fs_encoded`) | The same. The scene texture is `Rgba8Unorm` because wgpu's WebGL and GLES backends cannot view a texture in another format [\[S7\]](#sources). |
+| Uniform block | 12 784 bytes | The same; the guaranteed size is 16 384 bytes [\[S2\]](#sources) |
+| Shadow atlas side | 2048 | The same; the guaranteed largest texture side is 2048 [\[S2\]](#sources) |
 | Blocks and textures per shader | One uniform block and at most one texture | The same. On OpenGL 3.3, wgpu 30 gives every block and every texture of a shader binding 0, see the crate's README, [One block and one texture per shader](../../crates/paper-render/README.md#one-block-and-one-texture-per-shader). |
 | Reading pixels back | Native only | Not in the browser: pictures stay on the GPU as scene textures |
 
@@ -558,11 +558,11 @@ $$\tau_h = \max\!\left(\frac{132\ \text{m}}{2048},\ \frac{39\ \text{m}}{1018}\ri
 
 *The hall's length decides the texel.* The map is centred on the range, and $h$ is mapped to depths from 0 to 1 over the range of the corners. Only the arches and purlins are drawn into it (`casters` in `src/hall.rs`), and the bench in the workbench setting. The pass draws it again every frame: that costs little and saves clearing only the plane's part of the atlas.
 
-Before 2026-12-10 the map looked at the hall from the light, with +X as up, which put the hall's 115 m on the map's 1024 rows: texels of 1.6 cm across the hall and 11.2 cm along it, seen from the light, which fall on the floor as 1.9 cm by 13.6 cm (`the_hall_map_has_square_texels_on_the_floor` on the old code). Shadow maps are usually fitted to what the camera sees, as in cascaded shadow maps [[S14]](#sources); the hall does not move, so one map for the whole of it is simpler and never moves its texels.
+Before 2026-12-10 the map looked at the hall from the light, with +X as up, which put the hall's 115 m on the map's 1024 rows: texels of 1.6 cm across the hall and 11.2 cm along it, seen from the light, which fall on the floor as 1.9 cm by 13.6 cm (`the_hall_map_has_square_texels_on_the_floor` on the old code). Shadow maps are usually fitted to what the camera sees, as in cascaded shadow maps [\[S14\]](#sources); the hall does not move, so one map for the whole of it is simpler and never moves its texels.
 
 ### The soft filter
 
-A single comparison against the map gives a hard, stair-stepped edge. The renderer averages several comparisons, which is called percentage-closer filtering [[S8]](#sources). The sampler is a comparison sampler with linear filtering (`shadow_sampler` in `Renderer::new`): each lookup compares the four nearest texels with the given depth and returns the mix of the four results. WebGPU allows this filtering but leaves its exact result to the implementation [[S9]](#sources). Figure 13 shows the pattern.
+A single comparison against the map gives a hard, stair-stepped edge. The renderer averages several comparisons, which is called percentage-closer filtering [\[S8\]](#sources). The sampler is a comparison sampler with linear filtering (`shadow_sampler` in `Renderer::new`): each lookup compares the four nearest texels with the given depth and returns the mix of the four results. WebGPU allows this filtering but leaves its exact result to the implementation [\[S9\]](#sources). Figure 13 shows the pattern.
 
 ![The sample pattern of the shadow filter at both quality levels, and the same pattern in the levels of the map](figures/shadow-filter.svg)
 
@@ -588,7 +588,7 @@ $$V_P = \operatorname{mix}\!\big(\Phi_{\lfloor\ell\rfloor},\ \Phi_{\min(\lfloor\
 
 *The shadow is read in the two levels beside $\ell$ and mixed, so the width changes without a step.* A point with a depth outside $[0, 1]$, or outside the coarser level's part of the atlas, border included, is lit: $V_P = 1$.
 
-This is the penumbra estimate of percentage-closer soft shadows [[S13]](#sources), $W = w_{\text{light}}\,(d_{\text{receiver}} - d_{\text{blocker}}) / d_{\text{blocker}}$, simplified for a light at infinity: the blocker's distance is the plane's middle, known from the box, so there is no blocker search, and the width grows linearly with $b$. Instead of a filter kernel that grows with $W$, the kernel stays $S \times S$ and the level grows. The widest filter, at level 4, is $W_{\max} = 256\,S\,\tau_0$: for the dart ($\tau_0 = 0.43$ mm) 33 cm at High and 22 cm at Low, reached $b = 18$ m and 12 m behind the plane, a plane 13 m and 8.6 m above the floor.
+This is the penumbra estimate of percentage-closer soft shadows [\[S13\]](#sources), $W = w_{\text{light}}\,(d_{\text{receiver}} - d_{\text{blocker}}) / d_{\text{blocker}}$, simplified for a light at infinity: the blocker's distance is the plane's middle, known from the box, so there is no blocker search, and the width grows linearly with $b$. Instead of a filter kernel that grows with $W$, the kernel stays $S \times S$ and the level grows. The widest filter, at level 4, is $W_{\max} = 256\,S\,\tau_0$: for the dart ($\tau_0 = 0.43$ mm) 33 cm at High and 22 cm at Low, reached $b = 18$ m and 12 m behind the plane, a plane 13 m and 8.6 m above the floor.
 
 **The hall's shadow** uses the same filter in the hall's map, with $S$ from the quality level, and never goes fully dark (`hall_visibility`, `HALL_SHADOW_STRENGTH`):
 
@@ -691,7 +691,7 @@ $$\mathbf{E} = \mathbf{E}_K\ V_P\,V_H\ (D + T)\ (0.4 + 0.6\,O)\ +\ (\mathbf{E}_F
 
 Each term in words:
 
-- **Diffuse, wrapped.** Plain diffuse light is the cosine $\mathbf{n}\cdot\mathbf{l}$. Wrap lighting adds a small constant and rescales, so the light reaches a little past the line where the surface turns away [[S10]](#sources). The wrap is 0.05: small, so that faces at different angles still differ.
+- **Diffuse, wrapped.** Plain diffuse light is the cosine $\mathbf{n}\cdot\mathbf{l}$. Wrap lighting adds a small constant and rescales, so the light reaches a little past the line where the surface turns away [\[S10\]](#sources). The wrap is 0.05: small, so that faces at different angles still differ.
 - **Light that came through.** A face that looks away from the key light gets 32 % of it through one sheet, and 30 % of that for each further layer. Two layers pass 9.6 %, three 2.9 %. The same shadows apply, tested beyond the stack by equation (25).
 - **Fill.** Light from all around: on a face that looks down, the pale light the floor and walls send back; on a face that looks up, the sky's.
 - **Skylight.** The skylights along the ridge count as one line of light at $z = 0$, 14.5 m high. A line source falls off with the distance, not its square.
@@ -802,7 +802,7 @@ The fragment shader measures the distance $\delta$ in pixels from the pixel to t
 
 $$\text{alpha} = \operatorname{clamp}\!\left(\frac{w}{2} + \frac12 - \delta,\ 0,\ 1\right) \tag{38}$$
 
-*Full inside the line, fading over one pixel centred on its edge.* The place of the pixel along and across the segment must vary linearly on screen. The vertex shader therefore passes it times $w_{\text{clip}}$, with $w_{\text{clip}}$ beside it, and the fragment shader divides. The shading language of WebGL2 has only perspective-correct and flat interpolation [[S11]](#sources).
+*Full inside the line, fading over one pixel centred on its edge.* The place of the pixel along and across the segment must vary linearly on screen. The vertex shader therefore passes it times $w_{\text{clip}}$, with $w_{\text{clip}}$ beside it, and the fragment shader divides. The shading language of WebGL2 has only perspective-correct and flat interpolation [\[S11\]](#sources).
 
 **Depth.** The line's clip $z$ is multiplied by 1.002 (`DEPTH_LIFT`). With reversed depth this moves the line 0.2 % of its distance toward the eye, so a fold line on the paper wins the depth test. The pipeline tests with `GreaterEqual` and writes no depth.
 
@@ -847,7 +847,7 @@ $$\operatorname{vignette}(uv) = 1 - 0.35\,\lVert uv - (0.5, 0.5) \rVert^2 \tag{4
 
 *The picture darkens toward the corners, to 0.825 in a corner.*
 
-**3. Tone mapping** (`pbr_neutral`). The renderer uses the Khronos PBR Neutral tone mapper [[S12]](#sources). For a colour $\mathbf{c}$ with $x = \min(c_r, c_g, c_b)$:
+**3. Tone mapping** (`pbr_neutral`). The renderer uses the Khronos PBR Neutral tone mapper [\[S12\]](#sources). For a colour $\mathbf{c}$ with $x = \min(c_r, c_g, c_b)$:
 
 $$\mathbf{c}_1 = \mathbf{c} - f, \qquad f = \begin{cases} x - 6.25\,x^2 & x < 0.08 \\ 0.04 & \text{else} \end{cases} \tag{41}$$
 
@@ -932,7 +932,7 @@ flowchart TD
 | Limit | Value | Where |
 |---|---|---|
 | Side of any texture | 1 to `max_texture_dimension_2d` of the adapter; `Gpu::fit` clamps every requested size to it | `src/gpu.rs` |
-| Shadow atlas | 2048 × 2048, the side WebGL2 guarantees [[S2]](#sources) | `SHADOW_ATLAS_SIZE` |
+| Shadow atlas | 2048 × 2048, the side WebGL2 guarantees [\[S2\]](#sources) | `SHADOW_ATLAS_SIZE` |
 | Uniform block | 12 784 bytes of at most 16 384 | `FrameBlock` |
 | Panels moved by the GPU | 256; more are moved on the CPU | `MOTION_ROOM` |
 | Scene pixels per point | 2 by default, 1 after running out of memory | `set_max_pixels_per_point` |

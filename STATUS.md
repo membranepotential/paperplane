@@ -9,8 +9,8 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 ## Now
 
 - Order for the night of 2026-12-10 (requests 47 to 49, 55; the owner tests on 2026-12-11): W5 and J3; the refactoring passes per crate (`paper-app` after W5 and J3); a review of the late merges and its fix round; tune the Zip Dart, a long hunt by the random player, a full Firefox run; then ntfy the owner. Reports of every round and review: the session's scratchpad `reports/`.
-- RF-fold: Refactoring pass of `paper-fold` (request 49) — merged into the working tree, checks run — next: commit. Behaviour byte-identical (a 78 MB dump of 236 programs and 400 random ones).
-- RF-flight: Refactoring pass of `paper-flight` (request 49) — `crates/paper-flight/` — implementer-high in a worktree — behaviour kept (dumps of stiff and bending flights, tests), performance measured before and after — next: verify, merge.
+- RF-flight: Refactoring pass of `paper-flight` (request 49) — merged into the working tree, checks run — next: commit. Results bit-identical; a flight step allocates nothing.
+- RF-small: Refactoring pass of `paper-geom` and `paper-cli` (request 49) — `crates/paper-geom/`, `crates/paper-cli/` — implementer-high (Opus) in a worktree — behaviour kept; `paper-geom` stays small and frozen in its interface — next: verify, merge.
 - W5: The throw screen uses FX4's calls (D68): `Simulation::stiff_watched` with the switch off, one fold-up rule and one mark "can fold up" for both papers — `crates/paper-app/src/throw_stage/`, its pictures and browser tests — implementer-high in a worktree — next: verify, merge.
 - J3: Session journal fix round from R10 (and R9's finding 9) — `crates/paper-app/src/journal/`, `docs/architecture/{logging,session-log}.md` — implementer-high in a worktree — step numbers as the player sees them, pictures from a diverged replay refused, the build's commit recorded, an `ended` event, write failures shown, a reload in the browser, a damaged line skipped — next: verify, merge.
 
@@ -33,6 +33,7 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - 2026-12-10: Flexible plane correction round merged (FX4, from R11, D68 to D70): the coin measurement corrected and checked (in `docs/TRY-IT.md`), one fold-up rule for stiff and bending flights (`Simulation::stiff_watched`), the bending model builds bit for bit the same; coupling a bending tab to the air failed (a mode grows from 7 m/s) and is not in the flight.
 - 2026-12-10: Switch "Paper bends" merged (W4, D73): the throw screen flies the same throw with stiff or bending paper, off at the start; the journal and `paper-cli --bending` know the paper; `docs/TRY-IT.md` says how to compare.
 - 2026-12-10: Renderer fix round and refactoring pass merged (G5, from R12, D75, D76): a turning fold is cheap again, the shadow of a high plane keeps its darkness while the plane moves, a bending plane is analysed once; `mesh.rs` and `renderer.rs` split into modules, no pixel changed.
+- 2026-12-10: Refactoring pass of `paper-fold` merged (RF-fold): `split.rs`, `packet.rs` and `shape.rs` split into modules with one job each, duplicates merged, behaviour byte-identical, shaping The Champ 22 % cheaper.
 
 ## Next
 
@@ -42,6 +43,7 @@ Plan of 2026-12-10 (the owner left the order to Claude; requests 42 and 44 set w
 2. Older reviews still owed: G3, P2, A4, E4, B6, D3.
 3. After the owner's test: his findings first. Then throwing by a flick on touch and with the mouse (request 54), a clearer preview of a reverse fold, `check_thickness` as written in its doc comment, the Zip Dart as a preset if it flies.
 4. Flexible plane: whether the throw screen flies flexible (W4) is decided after the owner's test (request 47) and his measurement (a coin on a dart's wing, steps in `docs/flight/flexible-plane.md`). Then new trim (W5), `COVER` as a blend, camber of the paper.
+5. Bending flight in the browser: it costs about 0.6 s per second of flight against a budget of 0.2 s; RF-flight found that restructuring cannot close this, it needs a cheaper air model for the bending part or fewer strips (a design round).
 6. Leftovers: fold screen (changing an earlier step's line, the stiffness check in the Shape step, the measure card and `hint_fits` into the kit), one engine call that shapes a packet once per slider frame (`paper-fold`, after T1), dark wedges beside pressed creases, roll-off of three presets (waits for the owner's trial and the flexible plane), `paper-geom` clean-up. Later: wind tunnel view, Steam, story mode.
 - CI (`.github/workflows/ci.yml`) has never run: the repository has no GitHub remote yet.
 
