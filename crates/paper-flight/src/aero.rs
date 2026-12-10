@@ -326,7 +326,7 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
         let at_edge = through.abs() + 0.5 * strip.chord * turning.abs();
         let edge_sine = at_edge / (at_edge * at_edge + in_plane * in_plane).sqrt();
         let load_sine = attached.abs() / (PI * flow.density * speed * speed * area);
-        attached_fraction(edge_sine.max(load_sine).min(1.0).asin(), strip.span.stall_delay, flow.params)
+        attached_fraction(edge_sine.max(load_sine).min(1.0).asin(), strip.span.stalls_later, flow.params)
     };
 
     // The load of attached flow, and the normal force and its first moment
@@ -337,9 +337,11 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
     if attached_fraction > 0.0 {
         // The measured centre of pressure of a wide plate moves back as its
         // stall comes closer (Li et al. 2022); the lattice alone keeps it in
-        // place. A narrow surface stalls `stall_delay` times later and
-        // reaches each stage of that approach as much later (D23).
-        let toward_stall = alpha / strip.span.stall_delay;
+        // place. A surface with ends stalls later and reaches each stage
+        // of that approach later in the ratio of the two stall angles
+        // (D23, D29).
+        let stall_angle = flow.params.stall_angle.radians();
+        let toward_stall = alpha * stall_angle / (stall_angle + strip.span.stalls_later);
         let back =
             (flow.params.pressure_centre_shift * toward_stall * toward_stall).min(MAX_CENTRE_SHIFT) * strip.chord;
         // The vortices along the side edges of a narrow surface add a
@@ -411,11 +413,11 @@ fn strip_load(strip: &Strip, flow: &Flow, products: &Products) -> StripParts {
 
 /// The share of attached flow at the angle of attack `alpha`, in radians:
 /// `f = ½·[1 − tanh((α − α_s) / δ)]` (Li et al. 2022), written as
-/// `1 / (1 + e^(2(α − α_s)/δ))`, which is the same function. `stall_delay`
-/// is the stall angle `α_s` of the surface as a multiple of the stall angle
-/// of a wide surface.
-fn attached_fraction(alpha: f64, stall_delay: f64, params: &AeroParams) -> f64 {
-    let stall_angle = stall_delay * params.stall_angle.radians();
+/// `1 / (1 + e^(2(α − α_s)/δ))`, which is the same function. The stall
+/// angle `α_s` of the surface lies `stalls_later` radians beyond that of a
+/// surface without ends.
+fn attached_fraction(alpha: f64, stalls_later: f64, params: &AeroParams) -> f64 {
+    let stall_angle = params.stall_angle.radians() + stalls_later;
     1.0 / (1.0 + (2.0 * (alpha - stall_angle) / params.stall_width.radians()).exp())
 }
 
@@ -514,18 +516,21 @@ mod tests {
 
     #[test]
     fn the_load_has_no_step_where_the_guard_sets_in() {
-        // Two squares of 10 cm that meet along an edge, each raised by 60°,
-        // in air of 2.8 m/s from ahead, below and the side. The sheet turns
-        // about all three axes at once, ever faster. At the full rate the
-        // vortices of the lattice put in 43 mW and all other loads take out
-        // 32 mW. The motion was found by a search over random ones; a flat
-        // plate does not gain energy in any of them to speak of.
-        let half = |side: f64| turned((-0.05, 0.05), (0.0, side * 0.1), DVec3::ZERO, DVec3::X, -side * 60.0);
+        // Two squares of 10 cm that meet along an edge, each raised by 75°,
+        // in air of 3.4 m/s from ahead, below and the side. The sheet turns
+        // about all three axes at once, ever faster. At 0.8 of the full
+        // rate the vortices of the lattice put in 58 mW and all other
+        // loads take out 26 mW. The motion was found by a search over
+        // random ones; a flat plate does not gain energy in any of them to
+        // speak of. Since the vortices along the side edges carry half
+        // their force (D28), the same search finds no such motion for a
+        // sheet raised by 60° or less.
+        let half = |side: f64| turned((-0.05, 0.05), (0.0, side * 0.1), DVec3::ZERO, DVec3::X, -side * 75.0);
         let lattices = lattices(&[half(1.0), half(-1.0)]);
         let params = AeroParams::default();
         let flow = |share: f64| Flow {
-            air: DVec3::new(-1.97, 1.216, -1.528),
-            omega: DVec3::new(-23.78, 17.9, 29.1) * share,
+            air: DVec3::new(-2.681, 1.36, -1.58),
+            omega: DVec3::new(-40.2, 13.58, 79.0) * share,
             density: 1.225,
             viscosity: 1.46e-5,
             params: &params,
@@ -540,6 +545,12 @@ mod tests {
         let least = active.iter().map(|&share| guard(share).attached).fold(1.0, f64::min);
         println!(
             "the guard acts from {first:.3} to {last:.3} of the rate and keeps {least:.3} of the attached loads at least"
+        );
+        let [attached, rest] = group_sums(&lattices, &flow(0.8));
+        println!(
+            "at 0.8 of the rate the attached loads put in {:.1} mW, the others {:.1} mW",
+            power(attached, &flow(0.8)) * 1e3,
+            power(rest, &flow(0.8)) * 1e3
         );
         assert!(first > 0.2 && last < 1.4 && least < 0.8);
         assert!(shares.iter().all(|&share| guard(share).rest == 1.0));

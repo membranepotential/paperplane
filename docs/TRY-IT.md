@@ -35,8 +35,10 @@ Over plain `http` from another device a browser offers no WebGPU, so the phone u
    1. With the tool "Point to point", drag a corner of the sheet onto another point. Round marks show the points a fold can use. While you drag, the fold line and the paper that will move are shown.
    2. Let go on a mark, then press "Fold". With "Mirror" on, a fold on one side is made on the other side too, as one step.
    3. Try "Edge to edge" (drag an edge onto another edge or crease), "Two points" (click two marks) and "Free".
-   4. Try a fold that paper cannot do, for example through a thick stack of layers. The program refuses and says why at the place.
-   5. Use undo and redo (top right), and delete a step in the list.
+   4. For a fold at a measure, such as 20 mm from an edge: with "Two points", click on an edge where no mark is. A card shows the distance in millimetres; type the number you want.
+   5. "Turn over" shows the paper from the other side. When a fold could move different flaps, a list offers them by size.
+   6. Try a fold that paper cannot do, for example through a thick stack of layers. The program refuses and says why at the place.
+   7. Use undo and redo (top right), and delete a step in the list.
 4. **Shape.** Press "2 Shape". Move the sliders to open the wings and the keel. Bend a corner of the trailing edge up with "Bend a corner".
 5. **Throw.** Press "3 Throw".
    1. Aim and hold: move the pointer in the view to aim, press and hold to charge, let go to throw. Escape or the right mouse button cancels.
@@ -59,10 +61,11 @@ Work on these is running or planned; see [STATUS.md](../STATUS.md).
 
 | Area | What |
 |---|---|
-| Flight | Flights are still shorter than real ones: a firm throw lasts 2 to 3.4 s, and planes come down on a path of 14° to 19° where good paper gliders reach about 11°. The classic dart is called nose-heavy and "dives" at every throw; bending its trailing edge up in the Shape step helps, as the tip says. |
-| Flight | The Stable, The Basic and the Heavy-Nosed Plane roll over or turn away when released a few degrees crooked. Record throws (Suzanne's 69 m) are out of reach: they need the paper to flex. |
-| Fold screen | Only the classic dart and The Basic can be folded completely by hand. The other six need a point at a measure ("20 mm from the edge") or a single flap inside a stack, which the screen cannot do yet. No step that turns the paper over. An earlier step's line cannot be changed, only deleted. Nothing can be saved yet. |
-| Fold screen | A plane folded by hand can end on its side in the Shape step if "Keel" is opened before "Wing angle". A fold made at an earlier step can leave bent corners that no longer fit; "Remove this bend" cures it. "Layers at the thickest place" is too high on five planes. |
+| Flight | Flights are still shorter than real ones: a firm throw lasts 2 to 2.7 s, and planes come down on a path of 14° to 22° where good paper gliders reach about 11°. The classic dart is balanced now, but a throw only a little above its speeds (6.0 to 8.7 m/s) still reads "dived". |
+| Flight | The Stable, The Basic and the Heavy-Nosed Plane roll over or turn away when released a few degrees crooked. The model says why (the keel pushes sideways ahead of the centre of mass); whether real ones do the same is not known: a throw of a real one would tell. Record throws (Suzanne's 69 m) are out of reach: they need the paper to flex. |
+| Fold screen | An earlier step's line cannot be changed, only deleted and folded again. Nothing can be saved yet. On a phone the card for a typed measure covers much of the paper. |
+| Fold screen | In the Fold step most of a folded packet is drawn under the cutting mat (on The Champ only a strip stays visible), and the round marks float above the paper. |
+| Look | The plane's shadow on the floor is a grainy smudge; the far end of the hall is milky; the underside of paper looks like cardboard. |
 | Fold screen | The mirror line shows in the crease pattern only, not on the paper. On a phone the tool row runs off the right edge when a fold waits for "Fold", and hints say "click". |
 | Throw screen | Some sentences on the result card read wrong: a toss far below a plane's slowest speed is called "Glided steadily", and some throws above the marked loop speed do not loop. No force arrows in the replay. On a phone held sideways the Throw panel is cut. |
 | Not built | Story mode, sound, saving and sharing planes, Steam. |

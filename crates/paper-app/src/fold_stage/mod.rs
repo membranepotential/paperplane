@@ -33,25 +33,41 @@
 //! - `gesture`: from pointer input to a fold line the player chose.
 //! - `propose`: from that line to the steps the engine accepts, with the
 //!   mirrored partner and the choice of flaps, or to the refusal.
-//! - `steps`: the program as a list of entries, its edits, undo and redo.
+//! - `steps`: the program as a list of entries, undo and redo.
+//! - `settle`: an edit of the steps, and what the shape keeps after it.
+//! - `orient`: which way a shaped plane flies.
+//! - `sight`: what is derived from the packet in the view, kept until the
+//!   packet or the side it is seen from changes.
 //! - `bench`: where the flat packet lies in the world.
 //! - `folding` draws the Fold step, `shaping` the Shape step, `panels` the
 //!   lists and drawings both share.
 //!
 //! What the player is in the middle of is one value, `Action`. Everything
-//! shown is derived from it, the plane and the pointer in each frame.
+//! shown is derived from it, the plane and the pointer. What costs a call
+//! of the engine is derived once per packet shown and kept in `Sight`: a
+//! frame in which nothing changed asks the engine nothing.
+//!
+//! # Keys
+//!
+//! While the question about later steps is open, the keys answer it and do
+//! nothing else: Enter folds, Escape keeps the steps. Otherwise the arrow
+//! keys walk through the steps, Enter makes the fold that waits, Escape
+//! lets go of it, and Ctrl+Z and Ctrl+Shift+Z undo and redo.
 //!
 //! Text lives in [`text`].
 
 mod bench;
 mod folding;
 mod gesture;
+mod orient;
 mod panels;
 // The gallery shows the crease pattern of a plane with the same drawing.
 pub(crate) use panels::{Emphasis, paint_crease_pattern};
 mod pick;
 mod propose;
+mod settle;
 mod shaping;
+mod sight;
 mod steps;
 #[cfg(test)]
 mod tests;
@@ -61,12 +77,13 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 
 use egui::{Key, Modifiers, Ui};
-use paper_fold::{Bend, FoldProgram, MirrorLine, ShapeError, Step as FoldStep};
-use paper_geom::Line2;
+use paper_fold::{Bend, FoldProgram, MirrorLine, ShapeError, Step as FoldStep, ViewFrom};
 
 use self::gesture::Gesture;
 pub use self::propose::Kind;
-use self::propose::{Draft, FlapPick};
+use self::propose::{Draft, FlapPick, FlapRun};
+use self::settle::{Dropped, Edit};
+use self::sight::Sight;
 use self::steps::{History, Insight};
 use crate::plane::Plane;
 use crate::screen::{ScreenFrame, ScreenOutput};
@@ -153,21 +170,50 @@ impl FoldTool {
     }
 }
 
-/// A list the tool row opens on a phone, where the tools do not fit side by
-/// side.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Menu {
-    Tool,
-    Kind,
+/// A fold line that waits for its button, with the flaps it moves.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Waiting {
+    draft: Draft,
+    flaps: FlapPick,
 }
 
-/// The paper turning from the packet after `from` steps to the one after
-/// `to` steps: the fold just made, or a step of the walk through the list.
-/// It changes only what is drawn; the program is already as it will be.
+/// A list that a button of the tool row opens.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Menu {
+    /// On a phone, where the tools do not fit side by side.
+    Tool,
+    /// On a phone: valley, mountain or crease. A line that waits stays.
+    Kind(Option<Waiting>),
+    /// The flaps that the line that waits can move.
+    Flaps(Waiting),
+}
+
+impl Menu {
+    /// The line that waits behind the open list.
+    fn waiting(&self) -> Option<Waiting> {
+        match self {
+            Menu::Tool => None,
+            Menu::Kind(waiting) => *waiting,
+            Menu::Flaps(waiting) => Some(*waiting),
+        }
+    }
+}
+
+/// What turns in the view. It changes only what is drawn; the program is
+/// already as it will be, and so is the side the paper is seen from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Turn {
+    /// The paper turns from the packet after `from` steps to the one after
+    /// `to` steps: the fold just made, or a step of the walk through the
+    /// list.
+    Fold { from: usize, to: usize },
+    /// The packet is turned over.
+    Over,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Turning {
-    from: usize,
-    to: usize,
+    turn: Turn,
     /// Seconds since it began.
     elapsed: f64,
 }
@@ -181,9 +227,7 @@ enum Action {
     /// whether the steps after the first `keep` may go. `draft` and `flaps`
     /// are the line it came from, which shows again if the answer is no.
     Confirming { steps: Vec<FoldStep>, keep: usize, draft: Draft, flaps: FlapPick },
-    /// Fold step: the paper turns.
-    Turning(Turning),
-    /// Fold step on a phone: a list of the tool row is open.
+    /// Fold step: a list of the tool row is open.
     Choosing(Menu),
     /// Shape step: choosing the line of a bend, on the packet laid flat.
     Bending(Gesture),
@@ -207,10 +251,6 @@ impl Action {
     }
 }
 
-/// The length of the free line that stands for the nearest line the engine
-/// offers, in metres. Only its direction matters.
-const NEAREST_LINE: f64 = 0.1;
-
 /// What the player asked for in a frame, through a control or a key.
 #[derive(Debug, Clone, PartialEq)]
 enum Command {
@@ -230,10 +270,13 @@ enum Command {
     },
     /// The other side of the line shown moves.
     Flip,
-    /// The line shown moves this many flaps.
-    Flaps(usize),
-    /// Move the refused line onto this one, which the engine offers.
-    Nearest(Line2),
+    /// The line shown moves these flaps.
+    Flaps(FlapRun),
+    /// The line that waits becomes this one: the nearest line the engine
+    /// offers for a refused one, or the line with a measure typed in.
+    Line(Draft),
+    /// Look at the paper from the other side.
+    TurnOver,
     Cancel,
     /// The answer to whether later steps may go.
     Answer(Answer),
@@ -293,13 +336,23 @@ pub struct FoldState {
     pub mirror: bool,
     /// How far the Fold step shows the program.
     pub progress: Progress,
+    /// The side the Fold step looks at the paper from. It is the player's
+    /// view and no part of the plane: the program stores sheet points and
+    /// the engine's directions, which mean the same from either side.
+    side: ViewFrom,
     action: Action,
+    /// What turns in the view. A press on the paper ends it.
+    turning: Option<Turning>,
     history: History,
     insight: Insight,
+    sight: Sight,
     /// The pairs of folds whose two sides the player shapes apart, named by
     /// the earlier step.
     apart: BTreeSet<usize>,
     refused: Option<ShapeRefusal>,
+    /// What the last edit of the steps took from the shape, until the next
+    /// edit: the player is told.
+    dropped: Option<Dropped>,
 }
 
 impl Default for FoldState {
@@ -310,16 +363,28 @@ impl Default for FoldState {
             kind: Kind::default(),
             mirror: true,
             progress: Progress::Finished,
+            side: ViewFrom::Above,
             action: Action::default(),
+            turning: None,
             history: History::default(),
             insight: Insight::default(),
+            sight: Sight::default(),
             apart: BTreeSet::new(),
             refused: None,
+            dropped: None,
         }
     }
 }
 
 impl FoldState {
+    /// The number the step list shows for the row that holds the step at
+    /// position `step` of the program, counted from 1. The two folds of a
+    /// mirrored pair share a row, so a row number is not a step position
+    /// plus one. It belongs to the plane the screen showed last.
+    pub fn row_of_step(&self, step: usize) -> usize {
+        steps::entry_of(&self.insight.entries, step).unwrap_or(step) + 1
+    }
+
     /// The gallery opened another plane: the walk through the steps starts
     /// over, and there is nothing to undo. The chosen tool, kind and tab
     /// stay.
@@ -346,17 +411,33 @@ impl FoldState {
         plane.set_program(program);
         self.progress = Progress::Finished;
         self.action = Action::default();
+        self.turning = None;
         self.refused = None;
+        self.dropped = None;
+    }
+
+    /// Changes the steps of the plane, if the edit can be made. The shape
+    /// keeps what still means the same paper, see `settle`.
+    fn change_steps(&mut self, plane: &mut Plane, edit: &Edit) -> bool {
+        let Some(edited) = settle::edited(plane.program(), edit) else { return false };
+        self.edit(plane, edited.program);
+        self.dropped = Some(edited.dropped).filter(|dropped| !dropped.is_nothing());
+        true
     }
 
     /// Does what the player asked for.
     fn apply(&mut self, plane: &mut Plane, command: Command) {
         let folded = plane.folded_steps();
         let shown = self.progress.steps(folded);
+        // While the question is open, only its answer counts.
+        if matches!(self.action, Action::Confirming { .. }) && !matches!(command, Command::Answer(_)) {
+            return;
+        }
         match command {
             Command::Show(steps) => {
                 self.progress = Progress::at(steps, folded);
                 self.action = Action::default();
+                self.turning = None;
             }
             Command::Walk(way) => {
                 let to = match way {
@@ -364,11 +445,8 @@ impl FoldState {
                     Way::Forward => (shown + 1).min(folded),
                 };
                 self.progress = Progress::at(to, folded);
-                self.action = if to == shown {
-                    Action::default()
-                } else {
-                    Action::Turning(Turning { from: shown, to, elapsed: 0.0 })
-                };
+                self.action = Action::default();
+                self.turning = (to != shown).then_some(Turning { turn: Turn::Fold { from: shown, to }, elapsed: 0.0 });
             }
             Command::Tool(tool) => {
                 self.tool = tool;
@@ -376,12 +454,13 @@ impl FoldState {
             }
             Command::Kind(kind) => {
                 self.kind = kind;
-                if matches!(self.action, Action::Choosing(_)) {
-                    self.action = Action::default();
-                }
+                self.close_the_list();
+                // Another kind of line moves other flaps.
+                self.change_line(|draft, _| (draft, FlapPick::Suggested));
             }
             Command::Mirror(on) => self.mirror = on,
-            Command::Menu(menu) => self.action = menu.map_or_else(Action::default, Action::Choosing),
+            Command::Menu(Some(menu)) => self.action = Action::Choosing(menu),
+            Command::Menu(None) => self.close_the_list(),
             Command::Fold { steps, keep } => match self.action {
                 // A fold at an earlier step asks before it replaces the later ones.
                 Action::Line(Gesture::Proposed { draft, flaps }) if keep < plane.program().steps.len() => {
@@ -390,10 +469,19 @@ impl FoldState {
                 _ => self.fold(plane, &steps, keep),
             },
             Command::Flip => self.change_line(|draft, _| (draft.flipped(), FlapPick::Suggested)),
-            Command::Flaps(count) => self.change_line(|draft, _| (draft, FlapPick::Count(count))),
-            Command::Nearest(line) => {
-                let nearest = Draft::Free { from: line.point(), to: line.at(NEAREST_LINE) };
-                self.change_line(|_, flaps| (nearest, flaps));
+            Command::Flaps(run) => {
+                self.close_the_list();
+                self.change_line(|draft, _| (draft, FlapPick::Run(run)));
+            }
+            Command::Line(line) => self.change_line(|_, flaps| (line, flaps)),
+            Command::TurnOver => {
+                self.side = match self.side {
+                    ViewFrom::Above => ViewFrom::Below,
+                    ViewFrom::Below => ViewFrom::Above,
+                };
+                // What was picked on the other side lies elsewhere now.
+                self.action = Action::default();
+                self.turning = Some(Turning { turn: Turn::Over, elapsed: 0.0 });
             }
             Command::Cancel => self.action = Action::default(),
             Command::Answer(answer) => {
@@ -404,11 +492,18 @@ impl FoldState {
                     }
                 }
             }
-            Command::Delete(steps) => self.edit(plane, steps::without(plane.program(), steps)),
-            Command::Turn(steps) => self.edit(plane, steps::turned(plane.program(), steps)),
+            Command::Delete(steps) => {
+                self.change_steps(plane, &Edit::Delete(steps));
+            }
+            Command::Turn(steps) => {
+                self.change_steps(plane, &Edit::Turn(steps));
+            }
             Command::MirrorLine(mirror) => {
                 self.history.record(plane.program());
-                plane.set_program(FoldProgram { mirror, ..plane.program().clone() });
+                // The two halves of the plane are other paper now.
+                let mirrored = FoldProgram { mirror, ..plane.program().clone() };
+                let mirrored = shaping::with_its_nose_found(mirrored, plane.packet());
+                plane.set_program(mirrored);
             }
             shape @ (Command::Hinge { .. }
             | Command::Apart { .. }
@@ -421,8 +516,21 @@ impl FoldState {
 
     /// Adds steps after the first `keep` steps, and lets the paper turn.
     fn fold(&mut self, plane: &mut Plane, steps: &[FoldStep], keep: usize) {
-        self.edit(plane, shaping::with_its_nose_found(steps::folded_on(plane.program(), keep, steps)));
-        self.action = Action::Turning(Turning { from: keep, to: keep + steps.len(), elapsed: 0.0 });
+        if self.change_steps(plane, &Edit::FoldOn { keep, steps: steps.to_vec() }) {
+            let turn = Turn::Fold { from: keep, to: keep + steps.len() };
+            self.turning = Some(Turning { turn, elapsed: 0.0 });
+        }
+    }
+
+    /// Closes an open list of the tool row. A line that waited behind it
+    /// waits again.
+    fn close_the_list(&mut self) {
+        if let Action::Choosing(menu) = &self.action {
+            self.action = match menu.waiting() {
+                Some(Waiting { draft, flaps }) => Action::Line(Gesture::Proposed { draft, flaps }),
+                None => Action::default(),
+            };
+        }
     }
 
     /// Changes the line that waits for its button, of a fold or of a bend.
@@ -435,24 +543,38 @@ impl FoldState {
         }
     }
 
+    /// Undo takes back the last edit of the player. A plane just opened
+    /// has none, and the button is off: its steps are walked through with
+    /// "Previous" and taken out with "Delete this step".
     fn undo(&mut self, plane: &mut Plane) {
-        let program = plane.program();
-        // A plane just opened has no edits behind it: undo unfolds its last entry.
-        let last = self.insight.entries.last().map(|entry| entry.steps.clone());
-        let before = self.history.undo(program, || last.map(|steps| steps::without(program, steps)));
-        if let Some(before) = before {
-            self.put(plane, before);
+        if let Some(before) = self.history.undo(plane.program()) {
+            self.put_back(plane, before);
         }
     }
 
     fn redo(&mut self, plane: &mut Plane) {
         if let Some(after) = self.history.redo(plane.program()) {
-            self.put(plane, after);
+            self.put_back(plane, after);
         }
     }
 
-    fn can_undo(&self, plane: &Plane) -> bool {
-        self.history.can_undo() || !plane.program().steps.is_empty()
+    /// Gives the plane a program of the history. The view shows the paper
+    /// where the two programs differ: after the last step that is new, or
+    /// where steps went. If only the shape differs, the view stays.
+    fn put_back(&mut self, plane: &mut Plane, program: FoldProgram) {
+        let now = &plane.program().steps;
+        let then = &program.steps;
+        let same_start = now.iter().zip(then).take_while(|(now, then)| now == then).count();
+        let rest = |steps: &[FoldStep]| steps.len() - same_start;
+        let same_end = now.iter().rev().zip(then.iter().rev()).take_while(|(now, then)| now == then).count();
+        let same_end = same_end.min(rest(now)).min(rest(then));
+        let shown = (now != then).then(|| then.len() - same_end);
+        let progress = self.progress;
+        self.put(plane, program);
+        self.progress = match shown {
+            Some(steps) => Progress::at(steps, plane.folded_steps()),
+            None => progress,
+        };
     }
 }
 
@@ -466,10 +588,14 @@ pub fn show(
 ) -> ScreenOutput {
     state.insight.refresh(plane);
     state.action = std::mem::take(&mut state.action).in_view(view);
+    if view == FoldView::Shaped {
+        state.turning = None;
+    }
     if !ui.input(|input| input.pointer.any_down()) {
         state.history.settle();
+        state.insight.refresh_balance(plane);
     }
-    let history = history_buttons(ui, frame, state, plane);
+    let history = history_buttons(ui, frame, state);
     let mut output = match view {
         FoldView::Flat => folding::show(ui, frame, state, plane),
         FoldView::Shaped => shaping::show(ui, frame, state, plane),
@@ -492,8 +618,10 @@ enum Way {
 }
 
 /// Undo and redo in the top bar, and their keys.
-fn history_buttons(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &FoldState, plane: &Plane) -> Option<Way> {
-    let (can_undo, can_redo) = (state.can_undo(plane), state.history.can_redo());
+fn history_buttons(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &FoldState) -> Option<Way> {
+    // While the question about later steps is open, the keys are its own.
+    let asked = matches!(state.action, Action::Confirming { .. });
+    let (can_undo, can_redo) = (state.history.can_undo() && !asked, state.history.can_redo() && !asked);
     let pressed = widgets::row(ui, "fold-history", frame.areas.top_bar, |ui| {
         let undo = widgets::icon_button(ui, TestId::new("undo"), Icon::Undo, text::UNDO, can_undo).clicked();
         let redo = widgets::icon_button(ui, TestId::new("redo"), Icon::Redo, text::REDO, can_redo).clicked();
@@ -505,6 +633,9 @@ fn history_buttons(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &FoldSt
             None
         }
     });
+    if asked {
+        return None;
+    }
     let keys = ui.input_mut(|input| {
         let mut pressed = |modifiers: Modifiers, key: Key| folding::pressed_anew(input, modifiers, key);
         let redo = pressed(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z) | pressed(Modifiers::COMMAND, Key::Y);

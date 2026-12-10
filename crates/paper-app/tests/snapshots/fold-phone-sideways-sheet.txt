@@ -9,10 +9,11 @@ control tab-steps at 398.9 60.0 85.4x44.0
 control tab-pattern at 484.2 60.0 85.4x44.0
 control tab-balance at 569.6 60.0 85.4x44.0
 control sheet-body at 386.9 60.0 280.1x231.0
-control undo at 511.0 8.0 44.0x44.0
+control undo at 511.0 8.0 44.0x44.0 disabled
 control redo at 559.0 8.0 44.0x44.0 disabled
 control fold-previous at 399.0 108.0 84.0x44.0
 control fold-next at 491.0 108.0 61.2x44.0 disabled
+control fold-turn-over at 560.2 108.0 91.8x44.0
 control fold-step-0 at 399.0 160.0 256.0x44.0
 control fold-step-1 at 399.0 212.0 256.0x44.0
 control fold-step-3 at 399.0 264.0 256.0x11.0
@@ -27,6 +28,7 @@ text "Pattern" at 505.0 74.0 size 13 Proportional colour #5e6a6bff
 text "Balance" at 588.3 74.0 size 13 Proportional colour #5e6a6bff
 text "Previous" at 415.0 122.0 size 13 Proportional colour #1f2a2eff
 text "Next" at 507.0 122.0 size 13 Proportional colour #5e6a6bff
+text "Turn over" at 576.2 122.0 size 13 Proportional colour #1f2a2eff
 text "0" at 403.0 174.0 size 13 Proportional colour #5e6a6bff
 text "Unfolded sheet" at 423.0 174.0 size 13 Proportional colour #1f2a2eff
 text "1" at 403.0 226.0 size 13 Proportional colour #5e6a6bff
@@ -34,4 +36,4 @@ text "Crease" at 423.0 226.0 size 13 Proportional colour #1f2a2eff
 text "Point to point" at 28.0 339.0 size 13 Proportional colour #1f2a2eff
 text "Valley" at 170.4 339.0 size 13 Proportional colour #1f2a2eff
 text "Mirror" at 231.8 339.0 size 13 Proportional colour #1f2a2eff
-text "Drag a point onto another point. Or click the first, then the second." at 12.0 299.0 size 13 Proportional colour #1f2a2eff
+text "Drag a point onto another. Or tap one, then the other." at 12.0 299.0 size 13 Proportional colour #1f2a2eff

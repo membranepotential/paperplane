@@ -296,7 +296,7 @@ All eight presets are reported symmetric, and each gives the same packet when on
 
 ## What the fold screen asks
 
-The fold screen lets the player drag fold lines freely. It asks the engine on every move of the pointer, so each of these is one call that folds nothing permanently.
+The fold screen lets the player drag fold lines freely. It asks the engine when the line changes, so each of these is one call that folds nothing permanently. (Changed 2026-12-10: the screen asked in every frame. It now keeps the answers per packet shown and per line, see `fold_stage/sight.rs`. `paper_fold::probe::calls()` counts these calls, and a test of the screen checks that a frame in which nothing changed makes none.)
 
 | Question | Call | Answer |
 |---|---|---|
@@ -306,14 +306,58 @@ The fold screen lets the player drag fold lines freely. It asks the engine on ev
 | What would this step do? | `preview_step(packet, step)` | The line, the flaps to choose from, the pieces of paper that move (outline on the sheet, place before and after), and the packet after the step |
 | Why not? | the `FoldError` of the same call | A `Location` where the rule is broken |
 | And mirrored? | `fold_pair`, `partner` | See [D19](#d19-mirrored-folds-are-defined-on-the-sheet) |
+| Where is the paper thickest? | `Packet::thickest_place()` | The most layers that lie on each other at one place, and a place where they do |
 
 - **One way to say "here".** A `Location` is a facet of the packet and a `Mark` (a point or a segment) on the sheet. `Location::on_packet` gives the same place on the packet. A refused fold names: the corner or edge of the sliver, and the nearest line that the step could take in its place (the same line moved, without turning, onto the corner or past the narrow piece), if that line cuts off no sliver; the edge where the paper would tear and the facet that holds it; a point of the flap under the facet that blocks it; the stretch of the line where too many layers lie. A refused shape names the fold that locks a fold (`Locked { step, by }`) and a place on the paper that an opened flap runs into.
 - **Steps keep their positions as names.** (Decided 2026-12-09.) The hinges of the shape name a fold by the position of its step. The fold screen inserts, removes and replaces steps, so the positions change. `FoldProgram::insert_step`, `remove_step`, `replace_step` and `truncate_steps` move the hinges with their folds and return the hinges whose fold is gone. Stable identifiers per step would do the same job, at the price of a new field in every step of every file, and a file that a person writes would need made-up numbers. The hinges are the only references to steps; bends and the axis are constructions on the paper. So the file stays a plain list.
 
 Tests: `crates/paper-fold/tests/fold_screen.rs`.
 
+## D27: What the fold screen decides for the player
+
+(Decided 2026-12-10, after the review of the fold screen.) A fold program says more than a player gives with the pointer: where the nose is, which fold stands open, which of several layers a point means. The fold screen fills these in. Each rule is one pure function in `crates/paper-app/src/fold_stage/`, and none depends on the order in which the player did things.
+
+**Where the nose is and which way is up** (`orient.rs`). The first version read both from the plane as it stood when the first slider moved, so the same plane came out upright or on its side, depending on the order of the sliders. Now the screen finds them from the folds, the mirror line and the angles of the opened folds, without the bends:
+
+1. The mirror line cuts the paper in two halves. The plane of symmetry stands across the line from the middle of one half to the middle of the other. If the halves lie pressed on each other, it is the plane of the flat packet.
+2. Up lies in the plane of symmetry, across the wing area, and points from the centre of mass to the middle of that area: the wings are above the keel.
+3. The nose lies in the plane of symmetry, square to up, at the end where the paper is thick. Paper planes are folded thick in front.
+
+A plane without a keel and a flat sheet get the nose along the mirror line and up toward the viewer. The engine stores the result as `Up::Turned { pitch, roll }` beside the four named values. All eight presets get the orientation they were written with, and a dart folded by hand stands upright in every order of its sliders.
+
+**The first shape** (`settle.rs`). A plane that has no fold open gets one when it is shaped first: every mirrored pair of folds that was made while the two halves lay on each other opens to 90°, where the engine allows it. These are the wings. The fold along the mirror line (the keel) and all other folds stay shut.
+
+**What an edit of the steps drops** (`settle::edited`). The shape names folds by their step and bends by a line and flaps of the finished packet. When a step is inserted, deleted, turned or folded anew at an earlier place, these names can come to mean other paper. One function decides what stays:
+
+- The angle of an opened fold stays if its fold is still in the program and moves the same paper as before.
+- A bend stays if it bends the same paper of the finished packet as before. A bend goes together with its mirror image.
+- What the engine then still refuses goes too, a fold together with its mirror image.
+- A plane left with no fold open gets its first shape again, and the nose and upper side are found again.
+- A program that no longer folds to its end keeps the angles of the folds before the step that fails, and no bends.
+
+The hint line says what went: "Removed 2 angles and 2 bends: the paper changed. Shape it again." A test runs every edit on every preset and asks the engine to shape the result.
+
+**Turning a fold of a mirrored pair** ("Make it a mountain fold") makes the pair again through `fold_pair`. The button shows only where the program still folds afterwards.
+
+**A point picked on a folded packet means the paper on top** (`pick.rs`), seen from the side the player looks from. This is the rule of [D7](#d7-fold-lines-are-defined-by-landmarks) for places where several layers lie: a landmark of the top layer keeps its exact coordinates; elsewhere the point of the top layer at that place is taken. So a line through two picked points stays where it was drawn when an earlier step that moved only hidden paper is deleted.
+
+**Of edges that lie on each other, the pointer takes the shortest.** The edge of a flap often lies on a piece of a crease. Edges whose distances from the pointer differ by less than 1.5 points on screen count as lying on each other. The shortest is the most specific; a second press on the same edge takes the next longer one.
+
+**The flaps a fold can move are asked of the engine.** A choice is a run of neighbouring flaps, counted from the viewer: `FlapRun { first, count }`. For a line with up to 8 flaps the screen tries every run with `preview_step` and offers those the engine accepts, each with the area it moves. So the lock of the Nakamura lock (`Only([1])`: the tip under the corner flaps) can be chosen. Without a choice by the player the largest accepted run from the top is taken, except while the paper is folded in half with "Mirror" on, where the largest run that has a partner wins.
+
+**A point at a measure along an edge.** "Point to point" and "Two points" take a landmark near the pointer first. Where none is near, they take a point on the edge or crease right under the pointer (within 4 points on screen with a mouse, 7 with a finger): `Measure { edge, from_first, length }`, counted from the nearer end. Only an edge the viewer sees there is taken: an edge of a layer under other paper is reached by turning the paper over. A point on an edge is chosen by a click, or as the end of a drag that starts on a landmark. A drag that starts on an edge turns the view, like a drag that starts elsewhere on the paper: a folded packet has edges all over, and a press on one is taken as a click only if the pointer comes up within 6 points (10 with a finger) of where it went down (`Gesture::Touched`). The pointer takes whole millimetres, and within 2 points on screen a step of 5 mm or a quarter or third of the edge. A card shows each measure with a slider and a field to type the number, which is not rounded. The step stores a plain point of the sheet, as [D7](#d7-fold-lines-are-defined-by-landmarks) has it: a measure is how the player found the point, not part of the program.
+
+**Turning the paper over** is a state of the view (`FoldState::side`), not a step. The player sees the packet from below; picks mean the layer on top from there, and "valley" and "mountain" mean what the player sees, so the step stored has the other direction. The program is the same whichever side it was folded from.
+
+**The free line snaps square.** A free line within 4° of parallel or square to an edge, a crease or the mirror line is made exactly so, and the hint says it. With Alt held it stays as drawn, and its ends do not snap to landmarks.
+
+**Undo** takes back the last edit of the player. A plane just opened has none, and the button is off. Undo and redo show the paper where the edit was. An edit of the shape leaves the view as it is.
+
+Tests: `fold_stage/orient.rs`, `settle.rs`, `pick.rs`, `tests/review.rs` (each finding of the review as a player meets it) and `tests/presets.rs` (all eight presets folded by hand through the screen and compared with their programs).
+
 ## Thickness
 
+- **Layers at the thickest place.** (Changed 2026-12-10.) `Packet::thickest_place()` gives the most layers that lie on each other at one place. The first version of the readout counted the longest chain of facets that overlap in pairs, which is more: 28 against 24 for the Nakamura lock, 64 against 54 for The Champ, 30 against 20 for the Front Four.
 - **Layer height.** (Changed 2026-12-09.) Every facet is one flat panel with one height. A facet lies at least one paper thickness above every facet below it that it overlaps, so no two panels of the flat packet share a place. Its height follows from two counts: `below`, the length of the longest pile of overlapping facets under it, and `above`, the same over it. The middle of the paper lies `(below − above) / 2 × thickness` above the middle plane of the packet. `below` is the `stack_rank` of the panel.
 - **Why the middle plane.** A packet that is folded the same way on both sides gets the same heights on both sides, mirrored. The wings of a symmetric plane then come out as mirror images. Counting from the bottom of the packet instead puts one wing on a flat table and the other on top of everything else.
 - **Why one height per facet.** The first version cut a facet wherever the number of layers under it changed and gave each piece its own height. That follows the paper more closely where a facet lies half on a thick pile. But a facet that `k` edges of other layers cross falls into about `k²` convex pieces: a random program of 12 steps gave 159 facets and 6,656 panels, one of 24 steps 1,242 facets and 221,810 panels in 42 s. With one height per facet the panels are the facets, and the second case takes 16 ms. The price: a facet rests on the highest pile under it and hovers over the rest of the paper there, by some tenths of a millimetre.
@@ -347,7 +391,7 @@ Presets are fold programs stored as files in `crates/paper-fold/presets/`. We wr
 | Classic dart | Dart | A4, 80 g/m² | 7 | Fold'N Fly, [Basic Dart](https://www.foldnfly.com/1.html): the wing folds run through the nose. The rear corners of the wings are bent up by 4° for trim. |
 | Nakamura lock | Glider | A4, 80 g/m² | 9 | Exploratorium, CSIRO Double Helix. The wing fold runs at a slant, as in the Exploratorium's picture. The rear corners are bent up by 2°. |
 | The Stable | Glider | US Letter, 75 g/m² | 9 | Fold'N Fly. The wing fold lies parallel to the centre fold, as on Fold'N Fly's template. The rear corners are bent up by 2°. |
-| The Basic | Dart | US Letter, 75 g/m² | 5 | Fold'N Fly. Fold'N Fly tags it for time aloft and a gentle toss. |
+| The Basic | Glider | US Letter, 75 g/m² | 5 | Fold'N Fly. Fold'N Fly tags it for time aloft and a gentle toss. |
 | Heavy-Nosed Plane | Dart | US Letter, 75 g/m² | 10 | Fold'N Fly. The wing fold runs at a slant, chosen to give the measurements Fold'N Fly lists. The rear corners are bent up by 4°. |
 | The Champ (Blackburn) | Glider | US Letter, 90 g/m² | 13 | 10PaperAirplanes, Blackburn's own page. The rear corners are bent up by 2°. |
 | Suzanne (Collins, 69.14 m, 2012) | Glider | A4, 100 g/m² | 8 | Make magazine. The original is taped, ours is not. One hinge angle per wing stands for a dihedral that varies along the wing. |

@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use paper_flight::{AeroParams, Environment, FlightModel, Hall, RigidState, Simulation, ThrowParams};
+use paper_flight::{AeroParams, Environment, FlightModel, Hall, RigidState, Simulation, SurfaceLoad, ThrowParams};
 use paper_fold::{Panel, Paper, PlaneGeometry, fold, parse_program, shape};
 use paper_geom::{Angle, DVec2, DVec3};
 
@@ -231,4 +231,267 @@ pub fn energy(model: &FlightModel, environment: &Environment, state: &RigidState
     model.mass() * (0.5 * state.velocity.length_squared() + environment.gravity * state.position.y)
         + 0.5 * omega.dot(model.inertia() * omega)
         + 0.5 * environment.air_density * air
+}
+
+/// A plane with the area and the span that make coefficients of its loads.
+///
+/// The coefficients follow the textbooks of flight mechanics: forces over
+/// `q S`, moments over `q S b`, rates as `p b / 2V` and `r b / 2V`, per
+/// radian. The sideslip `β` is positive while the plane moves toward its
+/// right tip. A positive roll moment lowers the right tip, a positive yaw
+/// moment turns the nose to the right. The axes are those of the body, not
+/// of the air stream, and the moments are taken about the centre of mass.
+pub struct Wing {
+    pub model: FlightModel,
+    pub area: f64,
+    pub span: f64,
+    /// Air speed of the measurements, m/s.
+    pub speed: f64,
+}
+
+/// How the air meets a wing: angles in radians, rates as `p b / 2V` and
+/// `r b / 2V`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Motion {
+    pub alpha: f64,
+    pub beta: f64,
+    pub roll_rate: f64,
+    pub yaw_rate: f64,
+}
+
+/// The load on a wing as coefficients.
+#[derive(Debug, Clone, Copy)]
+pub struct Coefficients {
+    /// Along the upward axis of the body.
+    pub normal: f64,
+    /// Toward the right tip.
+    pub side: f64,
+    pub roll: f64,
+    pub yaw: f64,
+}
+
+impl Coefficients {
+    pub fn minus(self, other: Coefficients) -> Coefficients {
+        Coefficients {
+            normal: self.normal - other.normal,
+            side: self.side - other.side,
+            roll: self.roll - other.roll,
+            yaw: self.yaw - other.yaw,
+        }
+    }
+
+    fn over(self, step: f64) -> Coefficients {
+        Coefficients {
+            normal: self.normal / step,
+            side: self.side / step,
+            roll: self.roll / step,
+            yaw: self.yaw / step,
+        }
+    }
+}
+
+/// The steps of the differences: 1° of angle and 0.02 of a rate.
+const ANGLE_STEP: f64 = 0.017_453_292_519_943_295;
+const RATE_STEP: f64 = 0.02;
+
+impl Wing {
+    /// A wing of flat parts, measured at 5 m/s.
+    pub fn new(parts: &[Part], area: f64, span: f64) -> Wing {
+        Wing { model: FlightModel::new(&plane(parts)).expect("the test wings can fly"), area, span, speed: 5.0 }
+    }
+
+    /// Where the centre of mass lies, in the frame of the parts.
+    pub fn centre(&self) -> DVec3 {
+        self.model.center_of_mass()
+    }
+
+    /// The load on each aerodynamic surface, with the point at which its
+    /// normal forces act, in the body frame.
+    pub fn surface_loads(&self, motion: Motion) -> Vec<(Coefficients, DVec3)> {
+        let rate = 2.0 * self.speed / self.span;
+        let throw = ThrowParams {
+            speed: self.speed,
+            pitch_offset: Angle::from_radians(motion.alpha),
+            // The nose to the right of the velocity: the wing moves toward
+            // its left tip.
+            yaw_offset: Angle::from_radians(-motion.beta),
+            // A turn about `+x` lowers the right tip; one about `−y` turns
+            // the nose to the right.
+            spin: DVec3::new(motion.roll_rate * rate, -motion.yaw_rate * rate, 0.0),
+            release_height: 500.0,
+            ..ThrowParams::default()
+        };
+        let environment = open_air();
+        let simulation = Simulation::new(self.model.clone(), throw, environment, AeroParams::default())
+            .expect("the throws of the tests are valid");
+        let pressure = 0.5 * environment.air_density * self.speed * self.speed * self.area;
+        let coefficients = |load: &SurfaceLoad| Coefficients {
+            normal: load.force.y / pressure,
+            side: load.force.z / pressure,
+            roll: load.torque.x / (pressure * self.span),
+            yaw: -load.torque.y / (pressure * self.span),
+        };
+        simulation.surface_loads().iter().map(|load| (coefficients(load), load.centre_of_pressure)).collect()
+    }
+
+    pub fn load(&self, motion: Motion) -> Coefficients {
+        let none = Coefficients { normal: 0.0, side: 0.0, roll: 0.0, yaw: 0.0 };
+        self.surface_loads(motion).iter().fold(none, |sum, (load, _)| Coefficients {
+            normal: sum.normal + load.normal,
+            side: sum.side + load.side,
+            roll: sum.roll + load.roll,
+            yaw: sum.yaw + load.yaw,
+        })
+    }
+
+    /// For each surface: the change of its load per radian of sideslip
+    /// about `at`, and where its normal forces act.
+    pub fn surfaces_per_beta(&self, at: Motion) -> Vec<(Coefficients, DVec3)> {
+        let side = |beta: f64| self.surface_loads(Motion { beta: at.beta + beta, ..at });
+        let (plus, minus) = (side(ANGLE_STEP), side(-ANGLE_STEP));
+        plus.iter().zip(&minus).map(|(p, m)| (p.0.minus(m.0).over(2.0 * ANGLE_STEP), (p.1 + m.1) / 2.0)).collect()
+    }
+
+    /// The change of the load per radian or per unit of rate, by a central
+    /// difference about `at`.
+    fn slope(&self, at: Motion, step: f64, moved: impl Fn(Motion, f64) -> Motion) -> Coefficients {
+        self.load(moved(at, step)).minus(self.load(moved(at, -step))).over(2.0 * step)
+    }
+
+    pub fn per_alpha(&self, at: Motion) -> Coefficients {
+        self.slope(at, ANGLE_STEP, |motion, step| Motion { alpha: motion.alpha + step, ..motion })
+    }
+
+    pub fn per_beta(&self, at: Motion) -> Coefficients {
+        self.slope(at, ANGLE_STEP, |motion, step| Motion { beta: motion.beta + step, ..motion })
+    }
+
+    pub fn per_roll_rate(&self, at: Motion) -> Coefficients {
+        self.slope(at, RATE_STEP, |motion, step| Motion { roll_rate: motion.roll_rate + step, ..motion })
+    }
+
+    pub fn per_yaw_rate(&self, at: Motion) -> Coefficients {
+        self.slope(at, RATE_STEP, |motion, step| Motion { yaw_rate: motion.yaw_rate + step, ..motion })
+    }
+}
+
+/// The sideways state of a plane: its velocity toward the right tip in m/s,
+/// its roll rate and its yaw rate about the axes of the body in rad/s, and
+/// its bank in radians.
+fn sideways(state: &RigidState) -> [f64; 4] {
+    let velocity = state.orientation.inverse() * state.velocity;
+    let wing = state.orientation * DVec3::Z;
+    [velocity.z, state.angular_velocity.x, state.angular_velocity.y, (-wing.y).asin()]
+}
+
+/// The sideways motion of a plane about the straight flight of `throw`,
+/// linearised: the matrix `A` of `ẏ = A y` for the state of [`sideways`].
+/// The flight model itself is asked: each of four small disturbances of
+/// the release (sideslip, bank, roll rate, yaw rate) is flown for one step.
+pub fn sideways_matrix(model: &FlightModel, throw: ThrowParams) -> [[f64; 4]; 4] {
+    let (angle, rate) = (1e-3, 1e-2);
+    let disturbed = |which: usize, sign: f64| {
+        let mut throw = ThrowParams { release_height: 500.0, ..throw };
+        match which {
+            0 => throw.yaw_offset = Angle::from_radians(sign * angle),
+            1 => throw.bank = Angle::from_radians(sign * angle),
+            2 => throw.spin.x = sign * rate,
+            _ => throw.spin.y = sign * rate,
+        }
+        let mut simulation = Simulation::new(model.clone(), throw, open_air(), AeroParams::default())
+            .expect("the throws of the tests are valid");
+        let before = sideways(simulation.state());
+        simulation.step();
+        let after = sideways(simulation.state());
+        let change: [f64; 4] = std::array::from_fn(|i| (after[i] - before[i]) / paper_flight::PHYSICS_DT);
+        (before, change)
+    };
+    // Columns: the difference of the states and of their rates between the
+    // two signs of each disturbance.
+    let mut states = [[0.0; 4]; 4];
+    let mut rates = [[0.0; 4]; 4];
+    for which in 0..4 {
+        let ((plus, plus_rate), (minus, minus_rate)) = (disturbed(which, 1.0), disturbed(which, -1.0));
+        for row in 0..4 {
+            states[row][which] = plus[row] - minus[row];
+            rates[row][which] = plus_rate[row] - minus_rate[row];
+        }
+    }
+    // `A = rates · states⁻¹`: each row of `A` solves `statesᵀ · row = rate row`.
+    let transposed: [[f64; 4]; 4] = std::array::from_fn(|i| std::array::from_fn(|j| states[j][i]));
+    std::array::from_fn(|row| solve4(transposed, rates[row]))
+}
+
+/// Solves `a · x = b` by Gaussian elimination with row pivoting.
+fn solve4(mut a: [[f64; 4]; 4], mut b: [f64; 4]) -> [f64; 4] {
+    for col in 0..4 {
+        let pivot = (col..4).max_by(|&i, &j| a[i][col].abs().total_cmp(&a[j][col].abs())).unwrap_or(col);
+        a.swap(col, pivot);
+        b.swap(col, pivot);
+        let (pivot_row, pivot_value) = (a[col], b[col]);
+        for row in col + 1..4 {
+            let factor = a[row][col] / pivot_row[col];
+            for (entry, above) in a[row].iter_mut().zip(pivot_row).skip(col) {
+                *entry -= factor * above;
+            }
+            b[row] -= factor * pivot_value;
+        }
+    }
+    let mut x = [0.0; 4];
+    for row in (0..4).rev() {
+        let rest: f64 = (row + 1..4).map(|k| a[row][k] * x[k]).sum();
+        x[row] = (b[row] - rest) / a[row][row];
+    }
+    x
+}
+
+/// The four roots of the motion `ẏ = A y`, each as real and imaginary part
+/// in 1/s, in rising order of the real part. A motion with the root `λ`
+/// grows as `e^(λ t)`.
+pub fn roots(matrix: &[[f64; 4]; 4]) -> [(f64, f64); 4] {
+    // The characteristic polynomial `λ⁴ + c₁ λ³ + c₂ λ² + c₃ λ + c₄` by the
+    // method of Faddeev and LeVerrier.
+    let multiply = |a: &[[f64; 4]; 4], b: &[[f64; 4]; 4]| -> [[f64; 4]; 4] {
+        std::array::from_fn(|i| std::array::from_fn(|j| (0..4).map(|k| a[i][k] * b[k][j]).sum()))
+    };
+    let trace = |a: &[[f64; 4]; 4]| (0..4).map(|i| a[i][i]).sum::<f64>();
+    let mut coefficients = [0.0; 4];
+    let mut power = *matrix;
+    for (k, coefficient) in coefficients.iter_mut().enumerate() {
+        *coefficient = -trace(&power) / (k as f64 + 1.0);
+        let mut shifted = power;
+        for (i, row) in shifted.iter_mut().enumerate() {
+            row[i] += *coefficient;
+        }
+        power = multiply(matrix, &shifted);
+    }
+    // The roots by the iteration of Durand and Kerner, with complex numbers
+    // as pairs.
+    let times = |a: (f64, f64), b: (f64, f64)| (a.0 * b.0 - a.1 * b.1, a.0 * b.1 + a.1 * b.0);
+    let over = |a: (f64, f64), b: (f64, f64)| {
+        let size = b.0 * b.0 + b.1 * b.1;
+        ((a.0 * b.0 + a.1 * b.1) / size, (a.1 * b.0 - a.0 * b.1) / size)
+    };
+    let value = |z: (f64, f64)| {
+        coefficients.iter().fold((1.0, 0.0), |sum, &c| {
+            let next = times(sum, z);
+            (next.0 + c, next.1)
+        })
+    };
+    let scale = 1.0 + coefficients.iter().fold(0.0f64, |largest, c| largest.max(c.abs()));
+    let mut found: [(f64, f64); 4] = std::array::from_fn(|k| {
+        let turn = 0.4 + 1.7 * k as f64;
+        (scale.powf(0.25) * turn.cos(), scale.powf(0.25) * turn.sin())
+    });
+    for _ in 0..2000 {
+        for k in 0..4 {
+            let others = (0..4)
+                .filter(|&j| j != k)
+                .fold((1.0, 0.0), |product, j| times(product, (found[k].0 - found[j].0, found[k].1 - found[j].1)));
+            let step = over(value(found[k]), others);
+            found[k] = (found[k].0 - step.0, found[k].1 - step.1);
+        }
+    }
+    found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    found
 }

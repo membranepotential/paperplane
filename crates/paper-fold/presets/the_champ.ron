@@ -110,16 +110,21 @@
             (step: 11, angle: 82.0),
             (step: 12, angle: 82.0),
         ],
-        // Both rear corners of the wings are bent up by 2°, each a triangle
-        // of 40 mm along the trailing edge and 15 mm along the wing tip, as
-        // on the classic dart. The source of the folds gives the advice ("If
-        // it dives, slightly angle the rear of the wings up",
-        // 10PaperAirplanes) and no angle; 2° is our choice, the smallest
-        // step of 2°. As folded, the flight model finds the plane balanced
-        // already, and with the bend it glides slowly and flat, with a sink
-        // near the one Blackburn computes for his plane. Blackburn throws
-        // it straight up; a hard level throw rears up and stalls. The
-        // numbers of the flight model are in
+        // Both rear corners of the wings are bent up by 6°, each a triangle
+        // of 40 mm along the trailing edge and 15 mm along the wing tip. The
+        // corner rises by 1.5 mm. The source of the folds gives the advice
+        // ("If it dives, slightly angle the rear of the wings up",
+        // 10PaperAirplanes) and no angle; 6° is our choice: in steps of 2°
+        // it is the bend with the best glide ratio of the flight model
+        // (4.2). As folded, the model finds the plane balanced already, and
+        // with the bend it glides slowly and flat. Its sink of 1.0 m/s lies
+        // in the range Blackburn gives for the planes he builds (0.9 to
+        // 1.2 m/s). Blackburn throws it straight up; a hard level throw
+        // rears up and stalls. Until 2026-12 the angle was 2°: the fold
+        // engine then set the bent corner a step of several layers off the
+        // wing, and in the flight model that worked like a larger bend.
+        // Without that step, 6° gives the balance the plane had with it
+        // (6.3° against 6.1°). The numbers of the flight model are in
         // docs/flight/README.md, "The trim of the presets". The right
         // half lies on top of the packet, so the corner of the left half is
         // flap 1 and bends as a mountain.
@@ -127,13 +132,13 @@
             (
                 line: Through(((0.04, 0.0)), ((0.0, 0.015))),
                 direction: Mountain,
-                angle: 2.0,
+                angle: 6.0,
                 flaps: Only([1]),
             ),
             (
                 line: Through(((0.1759, 0.0)), ((0.2159, 0.015))),
                 direction: Valley,
-                angle: 2.0,
+                angle: 6.0,
                 flaps: Only([0]),
             ),
         ],

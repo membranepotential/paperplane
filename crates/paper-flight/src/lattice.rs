@@ -124,6 +124,35 @@ const PANELS_ALONG: usize = 4;
 /// Aerodynamics", section 6.13). With it the lift converges with few strips.
 const TIP_INSET: f64 = 0.25;
 
+/// The share of the Kutta–Joukowski force that a leg of a vortex carries.
+/// Air that crosses a wing sideways meets the legs, and in Weissinger's and
+/// Queijo's theory the legs at both side edges carry its force in full.
+/// Linehan and Mohseni ("Theoretical Prediction of Roll Moment due to
+/// Sideslip for Thin Low-Aspect-Ratio Wings", AIAA Journal 57(4), 2019,
+/// equations 4 to 11) measured half of the resulting roll moment on thin
+/// flat plates of aspect ratio 0.75 to 3 at a Reynolds number of 75 000. On
+/// the side that the air comes from, the vortex of the side edge rolls up
+/// over the wing and follows the stream, so it carries no force; on the lee
+/// side it carries all of it. The lattice does not know which side of a leg
+/// faces the wind when it sets up its table of loads, so every leg carries
+/// half. For a wing with two side edges that is the same roll moment.
+const LEG_SHARE: f64 = 0.5;
+
+/// The lines between the centre line of a strip and one of its edges on
+/// which the lattice looks whether the outline of the paper runs on to the
+/// edge without a step.
+const EDGE_STEPS: usize = 4;
+
+/// The last of these lines lies inside the strip by this share of half its
+/// width: a step of the outline that lies exactly on the edge, such as the
+/// side of a body under a wing, belongs to one of the two strips there.
+const EDGE_INSET: f64 = 1e-3;
+
+/// An end of the paper that moves along the strip by more than this times
+/// the distance across it is a step: an edge swept by more than 80°
+/// (`tan 80°`) runs along the flow, as a side edge does.
+const STEEPEST_EDGE: f64 = 5.67;
+
 /// Core radius of a vortex as seen from another sheet, as a fraction of the
 /// strip width of the vortex. Without a core the velocity next to a vortex
 /// line has no bound, and a control point of one sheet can lie on a vortex
@@ -201,10 +230,15 @@ struct Vortex {
     /// The normal of the panel: no air flows through the paper along it.
     normal: DVec3,
     control: DVec3,
-    /// The vortex on the paper: one leg from the trailing edge forward, the
-    /// bound segment, the other leg back to the trailing edge.
-    path: Vec<Segment>,
-    /// Where the legs leave the paper: the start and the end of the path.
+    /// The bound segment, across the strip from its left edge to its right
+    /// edge.
+    bound: Segment,
+    /// The pieces of the two legs on the paper, in the direction of the
+    /// vortex: from the trailing edge forward along the left edge of the
+    /// strip, and back to the trailing edge along the right edge.
+    legs: Vec<Segment>,
+    /// Where the legs leave the paper: where the vortex comes onto the
+    /// paper and where it leaves it.
     trailing: [DVec3; 2],
     width: f64,
 }
@@ -496,7 +530,36 @@ impl Lattice {
                     let kink =
                         touched.iter().flat_map(|a| touched.iter().map(|b| a.angle_between(*b))).fold(0.0, f64::max);
                     let first = vortices.len();
+                    // The trailing and the leading end of the paper on the
+                    // edge of the strip at `edge`, for as far as the outline
+                    // runs on from the centre line to the edge. An end that
+                    // jumps on the way, or paper that stops, is a step in
+                    // the outline: the strip then keeps the end of its
+                    // centre line, and its edge there is a side edge.
+                    let ends_at = |edge: f64| -> (f64, f64) {
+                        let stretch = |s: f64, near: (f64, f64)| {
+                            let ends = |chain: &Vec<Piece>| Some((chain.first()?.start, chain.last()?.end));
+                            let shared = |&(rear, front): &(f64, f64)| front.min(near.1) - rear.max(near.0);
+                            let beside = sheet.chains(s, joint_reach);
+                            let stretches = beside.iter().filter_map(ends).filter(|ends| shared(ends) > MIN_CHORD);
+                            stretches.max_by(|a, b| shared(a).total_cmp(&shared(b)))
+                        };
+                        let reach = (edge - middle) * (1.0 - EDGE_INSET);
+                        let limit = STEEPEST_EDGE * reach.abs() / EDGE_STEPS as f64;
+                        let mut ends = (Some(trailing), Some(leading));
+                        let mut last = (trailing, leading);
+                        for step in 1..=EDGE_STEPS {
+                            let Some(next) = stretch(middle + reach * step as f64 / EDGE_STEPS as f64, last) else {
+                                return (trailing, leading);
+                            };
+                            ends.0 = ends.0.filter(|_| (next.0 - last.0).abs() <= limit).map(|_| next.0);
+                            ends.1 = ends.1.filter(|_| (next.1 - last.1).abs() <= limit).map(|_| next.1);
+                            last = next;
+                        }
+                        (ends.0.unwrap_or(trailing), ends.1.unwrap_or(leading))
+                    };
                     if sheet.lifting {
+                        let (ends_left, ends_right) = (ends_at(left), ends_at(right));
                         // Where the paper under a leg can change: where the
                         // centre line or the line of the leg passes from one
                         // member to the next.
@@ -507,13 +570,21 @@ impl Lattice {
                         };
                         let (stops_left, stops_right) = (stops(left), stops(right));
                         let panels = (0..PANELS_ALONG).map(|j| {
-                            let along = |part: f64| leading - chord * (j as f64 + part) / PANELS_ALONG as f64;
-                            let (quarter, control) = (along(0.25), along(0.75));
+                            let share = |part: f64| (j as f64 + part) / PANELS_ALONG as f64;
+                            let along = |part: f64| leading - chord * share(part);
                             let slope = slope(along(0.0), along(1.0));
                             let normal = followed(slope, strip_normal, kink);
+                            // The bound segment joins the quarter points of
+                            // the panel on the two edges of the strip, so on
+                            // a swept wing it is swept. Each leg runs along
+                            // its edge to the trailing edge of the paper
+                            // there, and the legs of two neighbours lie on
+                            // each other for their whole length.
+                            let quarter = |(rear, front): (f64, f64)| front - (front - rear) * share(0.25);
                             // One leg, from the bound segment back to the
                             // trailing edge.
-                            let leg = |s: f64, stops: &[f64]| {
+                            let leg = |s: f64, stops: &[f64], ends: (f64, f64)| {
+                                let (trailing, quarter) = (ends.0, quarter(ends));
                                 let mut stops: Vec<f64> =
                                     stops.iter().copied().filter(|&t| t > trailing && t < quarter).collect();
                                 stops.extend([trailing, quarter]);
@@ -526,8 +597,12 @@ impl Lattice {
                                 });
                                 pieces.collect::<Vec<Segment>>()
                             };
-                            let bound = Segment { from: at(left, quarter), to: at(right, quarter), normal: slope };
-                            let forward = leg(left, &stops_left).into_iter().rev().map(|piece| Segment {
+                            let bound = Segment {
+                                from: at(left, quarter(ends_left)),
+                                to: at(right, quarter(ends_right)),
+                                normal: slope,
+                            };
+                            let forward = leg(left, &stops_left, ends_left).into_iter().rev().map(|piece| Segment {
                                 from: piece.to,
                                 to: piece.from,
                                 ..piece
@@ -535,9 +610,10 @@ impl Lattice {
                             Vortex {
                                 sheet: sheet_index,
                                 normal,
-                                control: at(middle, control),
-                                path: forward.chain([bound]).chain(leg(right, &stops_right)).collect(),
-                                trailing: [at(left, trailing), at(right, trailing)],
+                                control: at(middle, along(0.75)),
+                                bound,
+                                legs: forward.chain(leg(right, &stops_right, ends_right)).collect(),
+                                trailing: [at(left, ends_left.0), at(right, ends_right.0)],
                                 width,
                             }
                         });
@@ -645,10 +721,10 @@ pub(crate) struct FiniteSpan {
     /// circulation by this factor, whatever sets the flow through the
     /// surface: an angle of attack or a turning motion.
     pub circulation_share: f64,
-    /// The stall angle as a multiple of the stall angle of a wide surface.
-    /// The vortices from the ends keep the flow on a narrow surface attached
-    /// up to larger angles, see [`STALL_ANGLES`].
-    pub stall_delay: f64,
+    /// By how much later than a surface without ends the surface stalls, in
+    /// radians. The vortices from the ends keep the flow on a narrow
+    /// surface attached up to larger angles, see [`ATTACHED_UP_TO`].
+    pub stalls_later: f64,
     /// The constant `K_v` of the lift that the vortices along the side edges
     /// add, `C_N = K_v sin² α`: `π` up to an aspect ratio of 2. Torres and
     /// Mueller (2004) fitted their plates of `AR` 0.5 to 2 with this
@@ -662,33 +738,47 @@ pub(crate) struct FiniteSpan {
     pub vortex_lift: f64,
 }
 
-/// Stall angles of thin rectangular plates by aspect ratio, in degrees:
-/// the highest angle up to which the lift follows the attached-flow fit, as
-/// measured by Torres and Mueller (2004) at Reynolds numbers of 7e4 to 1e5.
-/// The values are read from their figure 6 by Ortiz, Rival and Wood (2015);
+/// The angle of attack up to which the lift of thin rectangular plates
+/// follows the fit for attached flow, by aspect ratio, in degrees. Torres
+/// and Mueller (2004) measured it at Reynolds numbers of 7e4 to 1e5; the
+/// values are read from their figure 6 by Ortiz, Rival and Wood (2015,
+/// table 1: "the highest angle for which the equations are valid"), and
 /// research note 06 quotes the table. Between the rows the angle is
-/// interpolated; beyond them it stays. The model uses the ratio to the last
-/// row, so [`crate::AeroParams::stall_angle`] is the stall angle of a
-/// surface with an aspect ratio of 1.75 or more.
-const STALL_ANGLES: [(f64, f64); 6] = [(0.5, 35.0), (0.75, 33.0), (1.0, 28.0), (1.25, 20.0), (1.5, 15.0), (1.75, 14.0)];
+/// interpolated; below the first it stays.
+///
+/// These are not the angles of the greatest lift. Plates of the same kind
+/// reach it 5° to 10° later: at 37° to 38° for an aspect ratio of 1, 28° for
+/// 1.2, 20° for 1.5 (Mizoguchi et al. 2016; Okamoto and Jinba 2009), see
+/// the doc, D29.
+const ATTACHED_UP_TO: [(f64, f64); 7] =
+    [(0.5, 35.0), (0.75, 33.0), (1.0, 28.0), (1.25, 20.0), (1.5, 15.0), (1.75, 14.0), (2.0, 13.0)];
+
+/// The same angle for a surface without ends, in degrees: the blend of Li et
+/// al. (2022) for a plate in plane flow keeps 95 % of the attached flow up to
+/// one and a half widths before its middle, `14° − 1.5 · 6°`. Beyond the
+/// last row of [`ATTACHED_UP_TO`] the angle falls toward this value with
+/// `1 / AR`, as the effect of the ends does (our assumption; plates of
+/// aspect ratio 2 to 5 leave their straight lift curve at 8° to 10°, Ananda
+/// et al. 2015).
+const ATTACHED_UP_TO_WITHOUT_ENDS: f64 = 5.0;
 
 /// Up to this aspect ratio the side edges give the full vortex lift.
 const WIDEST_FULL_VORTEX_LIFT: f64 = 2.0;
 
 impl FiniteSpan {
     pub(crate) fn new(aspect_ratio: f64) -> FiniteSpan {
-        let [.., (_, wide)] = STALL_ANGLES;
-        let stall_angle = match STALL_ANGLES.iter().position(|&(ratio, _)| aspect_ratio <= ratio) {
-            Some(0) => STALL_ANGLES[0].1,
+        let [.., (widest, last)] = ATTACHED_UP_TO;
+        let attached_up_to = match ATTACHED_UP_TO.iter().position(|&(ratio, _)| aspect_ratio <= ratio) {
+            Some(0) => ATTACHED_UP_TO[0].1,
             Some(next) => {
-                let ((r0, a0), (r1, a1)) = (STALL_ANGLES[next - 1], STALL_ANGLES[next]);
+                let ((r0, a0), (r1, a1)) = (ATTACHED_UP_TO[next - 1], ATTACHED_UP_TO[next]);
                 a0 + (a1 - a0) * (aspect_ratio - r0) / (r1 - r0)
             }
-            None => wide,
+            None => ATTACHED_UP_TO_WITHOUT_ENDS + (last - ATTACHED_UP_TO_WITHOUT_ENDS) * widest / aspect_ratio,
         };
         FiniteSpan {
             circulation_share: aspect_ratio / (2.0 + (aspect_ratio * aspect_ratio + 4.0).sqrt()),
-            stall_delay: stall_angle / wide,
+            stalls_later: (attached_up_to - ATTACHED_UP_TO_WITHOUT_ENDS).to_radians(),
             vortex_lift: PI * (WIDEST_FULL_VORTEX_LIFT / aspect_ratio).min(1.0),
         }
     }
@@ -716,13 +806,14 @@ fn circulations(vortices: &[Vortex], wake: DVec3) -> Vec<Motion> {
 /// Of that the part along the normal `n` of the paper under the piece is
 /// kept, `ρ Γ u · (l × n)`: a sharp edge carries no suction. The force acts
 /// at the middle of the piece. Only the pieces on the paper carry force: the
-/// bound piece and the two legs.
+/// bound piece in full, and the two legs by [`LEG_SHARE`].
 fn attached_load(vortices: &[Vortex], circulations: &[Motion]) -> AttachedLoad {
     let mut load = AttachedLoad([[0.0; 6]; 21]);
     for (v, circulation) in vortices.iter().zip(circulations) {
-        for piece in &v.path {
+        let pieces = std::iter::once((&v.bound, 1.0)).chain(v.legs.iter().map(|leg| (leg, LEG_SHARE)));
+        for (piece, share) in pieces {
             let point = (piece.from + piece.to) / 2.0;
-            let arm = (piece.to - piece.from).cross(piece.normal);
+            let arm = (piece.to - piece.from).cross(piece.normal) * share;
             // `u · arm` with the air stream `u = air − ω × point`.
             let stream = motion(arm, -point.cross(arm));
             load.add_force(circulation, &stream, point, piece.normal);
@@ -734,7 +825,8 @@ fn attached_load(vortices: &[Vortex], circulations: &[Motion]) -> AttachedLoad {
 /// Velocity at `p` induced by a horseshoe vortex of unit strength.
 fn induced(p: DVec3, vortex: &Vortex, wake: DVec3, core: f64) -> DVec3 {
     let [start, end] = vortex.trailing;
-    let on_paper: DVec3 = vortex.path.iter().map(|piece| segment(p, piece.from, piece.to, core)).sum();
+    let pieces = std::iter::once(&vortex.bound).chain(&vortex.legs);
+    let on_paper: DVec3 = pieces.map(|piece| segment(p, piece.from, piece.to, core)).sum();
     on_paper - ray(p, start, wake, core) + ray(p, end, wake, core)
 }
 
@@ -908,13 +1000,15 @@ pub(crate) mod tests {
     fn a_flat_wing_in_sideslip_rolls_away_from_the_wind() {
         // Weissinger's model of a rectangular wing: the legs on the paper,
         // three quarters of a chord long, feel the crossflow. That gives
-        // `C_lβ / C_L = −0.75 / AR`.
+        // `C_lβ / C_L = −0.75 / AR`, and half of it with [`LEG_SHARE`], as
+        // Linehan and Mohseni (2019) measured.
         for aspect in [1.0, 2.0] {
             let span = 0.1 * aspect;
             let (force, torque) = attached(&lattice(&rectangle(0.1, span), DVec3::X), air(5.0, 5.0), DVec3::ZERO);
             let ratio = torque.x / (force.y * span) / 5f64.to_radians();
-            println!("rectangle of aspect ratio {aspect}: C_lβ / C_L = {ratio:.3}, Weissinger {:.3}", -0.75 / aspect);
-            assert!((ratio * aspect + 0.75).abs() < 0.12, "{ratio}");
+            let expected = -0.75 * LEG_SHARE / aspect;
+            println!("rectangle of aspect ratio {aspect}: C_lβ / C_L = {ratio:.3}, half of Weissinger {expected:.3}");
+            assert!((ratio * aspect + 0.75 * LEG_SHARE).abs() < 0.06, "{ratio}");
         }
     }
 
@@ -1136,12 +1230,15 @@ pub(crate) mod tests {
 
     #[test]
     fn a_narrow_surface_stalls_later_and_carries_vortex_lift() {
-        // Torres and Mueller's stall angles: 14° from an aspect ratio of
-        // 1.75 on, 28° at 1, 35° at 0.5 and below, a straight line between
-        // the rows.
-        let delay = |aspect_ratio: f64| FiniteSpan::new(aspect_ratio).stall_delay;
-        assert_eq!([delay(6.0), delay(1.75), delay(1.0), delay(0.5), delay(0.1)], [1.0, 1.0, 2.0, 2.5, 2.5]);
-        assert!((delay(1.125) - 24.0 / 14.0).abs() < 1e-12);
+        // Torres and Mueller's angles up to which the flow stays attached:
+        // 35° at an aspect ratio of 0.5 and below, 28° at 1, 13° at 2, a
+        // straight line between the rows, and beyond them a fall toward the
+        // 5° of a surface without ends.
+        let later = |aspect_ratio: f64| FiniteSpan::new(aspect_ratio).stalls_later.to_degrees();
+        let expected = [(0.1, 30.0), (0.5, 30.0), (1.0, 23.0), (1.125, 19.0), (2.0, 8.0), (4.0, 4.0), (16.0, 1.0)];
+        for (aspect_ratio, degrees) in expected {
+            assert!((later(aspect_ratio) - degrees).abs() < 1e-9, "{aspect_ratio}: {}", later(aspect_ratio));
+        }
         // The side-edge constant: π up to an aspect ratio of 2, then the
         // same force per edge.
         let vortex = |aspect_ratio: f64| FiniteSpan::new(aspect_ratio).vortex_lift;

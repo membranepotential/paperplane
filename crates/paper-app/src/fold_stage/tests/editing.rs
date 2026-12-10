@@ -89,17 +89,31 @@ fn the_keys_undo_once_per_press() {
     assert_eq!(player.program().steps.len(), 3);
 }
 
-/// A plane from the gallery has no edits behind it; undo unfolds its last
-/// row, here the pair of wing folds with their hinges.
+/// Undo takes back an edit of the player. A plane from the gallery has
+/// none behind it: the button is off and the key does nothing.
 #[test]
-fn undo_on_a_plane_just_opened_unfolds_its_last_step() {
+fn undo_on_a_plane_just_opened_does_nothing() {
     let mut player = dart();
-    assert!(enabled(&player, "undo"));
-    player.push("undo");
-    assert_eq!(player.program().steps.len(), 6);
-    assert!(player.program().shape.hinges.is_empty(), "the hinges go with their folds");
-    player.push("redo");
+    assert!(!enabled(&player, "undo") && !enabled(&player, "redo"));
+    player.shortcut(Key::Z, Modifiers::COMMAND);
     assert_eq!(*player.program(), Preset::ClassicDart.program());
+}
+
+/// Undo and redo show the paper where the edit was: after the step that
+/// came back, or where a step went. An edit of the shape leaves the view.
+#[test]
+fn undo_shows_the_paper_where_the_edit_was() {
+    let mut player = dart();
+    player.push("fold-step-3");
+    player.push("step-delete");
+    assert_eq!(player.program().steps.len(), 6);
+    player.push("fold-step-1");
+    assert_eq!(player.shown(), 1);
+    player.push("undo");
+    assert_eq!(player.program().steps, Preset::ClassicDart.program().steps);
+    assert_eq!(player.shown(), 3, "the corner folds are back, and shown");
+    player.push("redo");
+    assert_eq!(player.shown(), 1, "where they went: after the step before them");
 }
 
 /// The arrow keys walk one fold per press; a held key does not run through
@@ -109,7 +123,7 @@ fn a_held_arrow_key_walks_one_step() {
     let mut player = dart();
     player.hold(Key::ArrowLeft, Modifiers::NONE);
     assert_eq!(player.state().progress, Progress::After(7));
-    assert!(matches!(player.action(), Action::Turning(_)), "the fold turns back");
+    assert!(player.state().turning.is_some(), "the fold turns back");
     player.settle();
     assert_eq!(*player.action(), Action::default());
 }
@@ -282,7 +296,10 @@ fn a_drag_that_is_taken_away_chooses_no_line() {
         player.to(middle);
         assert!(matches!(player.action(), Action::Line(Gesture::Dragging { .. })));
         player.send([lost.clone()]);
-        assert_eq!(*player.action(), Action::default(), "{lost:?} ends the drag");
+        // The rest of a press that is still down belongs to nobody: it
+        // folds nothing and does not turn the view.
+        let rest = Action::Line(Gesture::Lost);
+        assert!([Action::default(), rest].contains(player.action()), "{lost:?} ends the drag: {:?}", player.action());
         player.up(middle);
         assert_eq!(*player.action(), Action::default(), "letting go afterwards chooses nothing");
         assert!(player.app.control("fold-commit").is_none());
