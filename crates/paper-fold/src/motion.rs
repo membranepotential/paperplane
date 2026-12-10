@@ -10,12 +10,19 @@
 //! half, the lower half, the staying paper between the halves, the upper
 //! half, the staying paper above every half.
 //!
+//! The pile is one of **layers**: staying facets joined flat are one piece
+//! of flat paper (`layers::lie_flat`), and what lies on one of them lies on
+//! the layer. So a half never lands between two facets joined flat, which
+//! would put it through the paper wherever it lies across their seam.
+//!
 //! Why that order is one paper can take: a half that lands against its
-//! paper has above it the staying facets that lie above that paper in the
+//! paper has above it the staying layers that lie above that paper in the
 //! pile and not below it. That set is closed upward: whatever lies on one
-//! of its facets lies above the paper too, and is not below it, or the pile
+//! of its layers lies above the paper too, and is not below it, or the pile
 //! would run in a circle. So its rest is closed downward, and splitting the
 //! staying facets there never puts a facet under one that it lay on.
+//! Paper unrelated to the paper of every half goes to one side of all
+//! halves, the side the lower half gives it (D44).
 
 use std::collections::BTreeSet;
 
@@ -254,17 +261,42 @@ pub(crate) struct Plan {
 
 impl Plan {
     /// `outlines` are the pieces on the packet before the step, bottom to
-    /// top; `moving` says which of them move. `halves` come the lower one
-    /// first.
+    /// top; `moving` says which of them move; `flat` gives the pairs of
+    /// staying pieces that are joined flat (see `layers::lie_flat`), asked
+    /// for only if a half lands against its paper. `halves` come the lower
+    /// one first.
     ///
     /// The upper half lies on the lower one, so whatever stays above the
     /// upper half must stay above the lower half too. If a staying piece
     /// would lie above the upper half and below the lower one, the halves
     /// cannot both land where they must: the error is that piece.
-    pub fn new(outlines: &[ConvexPolygon], moving: &[bool], halves: Vec<Half>) -> Result<Plan, usize> {
+    pub fn new(
+        outlines: &[ConvexPolygon],
+        moving: &[bool],
+        flat: impl FnOnce() -> Vec<(usize, usize)>,
+        halves: Vec<Half>,
+    ) -> Result<Plan, usize> {
         let against = |half: &Half| matches!(half.landing, Landing::Against { .. });
-        let piles = halves.iter().any(against).then(|| Piles::of(outlines, moving));
-        let above: Vec<Vec<bool>> = halves.iter().map(|half| lies_above(half, moving, piles.as_ref())).collect();
+        let piles = halves.iter().any(against).then(|| Piles::of(outlines, moving, &flat()));
+        let seen: Vec<Vec<Seen>> = halves.iter().map(|half| seen_from(half, moving, piles.as_ref())).collect();
+        // Paper that no half's paper is related to lies where the lower half
+        // puts it, for every half. Halves that turn opposite ways would put it
+        // between them, where it has no reason to be (D44).
+        let by_lower = |piece: usize| seen.iter().all(|seen| seen[piece] == Seen::Unrelated);
+        let above: Vec<Vec<bool>> = halves
+            .iter()
+            .zip(&seen)
+            .map(|(half, seen)| {
+                (0..moving.len())
+                    .map(|piece| match seen[piece] {
+                        Seen::Above => true,
+                        Seen::Below => false,
+                        Seen::Unrelated if by_lower(piece) => halves[0].direction == Direction::Mountain,
+                        Seen::Unrelated => half.direction == Direction::Mountain,
+                    })
+                    .collect()
+            })
+            .collect();
         if let [lower, upper] = above.as_slice()
             && let Some(between) = (0..moving.len()).find(|&piece| upper[piece] && !lower[piece])
         {
@@ -305,77 +337,106 @@ impl Plan {
     }
 }
 
-/// For each piece: true if it stays and lies above `half` after the step.
-/// `piles` is known whenever a half lands against its paper.
-fn lies_above(half: &Half, moving: &[bool], piles: Option<&Piles>) -> Vec<bool> {
-    let staying = |piece: usize| !moving[piece];
-    match (&half.landing, half.direction, piles) {
-        (Landing::Outside, Direction::Valley, _) | (Landing::Against { .. }, Direction::Valley, None) => {
-            vec![false; moving.len()]
-        }
-        (Landing::Outside, Direction::Mountain, _) | (Landing::Against { .. }, Direction::Mountain, None) => {
-            (0..moving.len()).map(staying).collect()
-        }
-        (Landing::Against { hangs_on }, direction, Some(piles)) => {
-            let (up, down) = (piles.reachable(hangs_on, true), piles.reachable(hangs_on, false));
-            (0..moving.len())
-                .map(|piece| {
-                    let on_paper = hangs_on.contains(&piece);
-                    staying(piece)
-                        && match direction {
-                            // Above the paper it hangs on, and not below it.
-                            Direction::Valley => up[piece] && !(on_paper || down[piece]),
-                            // All but what lies below that paper and not above it.
-                            Direction::Mountain => !(down[piece] && !(on_paper || up[piece])),
-                        }
-                })
-                .collect()
-        }
-    }
+/// Where a staying piece lies after the step, as one half sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Seen {
+    Above,
+    Below,
+    /// Neither above nor below the paper the half hangs on in the pile, nor
+    /// part of it; also every piece for a half that lands outside. Its place
+    /// says nothing physical: a valley half lands above it and a mountain
+    /// half below it, as a fold does.
+    Unrelated,
+}
+
+/// For each piece, where it lies after the step as `half` sees it. Moving
+/// pieces lie below: only staying pieces can be above a half. `piles` is
+/// known whenever a half lands against its paper.
+fn seen_from(half: &Half, moving: &[bool], piles: Option<&Piles>) -> Vec<Seen> {
+    let (Landing::Against { hangs_on }, Some(piles)) = (&half.landing, piles) else {
+        return moving.iter().map(|&moves| if moves { Seen::Below } else { Seen::Unrelated }).collect();
+    };
+    let (paper, up, down) = piles.around(hangs_on);
+    (0..moving.len())
+        .map(|piece| {
+            let (on_paper, up, down) = (paper[piece], up[piece], down[piece]);
+            let above = match half.direction {
+                // Right on its paper: above it is what lies above that paper
+                // and not below it.
+                Direction::Valley => up && !(on_paper || down),
+                // Right under it: below it is what lies below that paper and
+                // not above it.
+                Direction::Mountain => !(down && !(on_paper || up)),
+            };
+            match (moving[piece], on_paper || up || down, above) {
+                (true, ..) | (false, true, false) => Seen::Below,
+                (false, true, true) => Seen::Above,
+                (false, false, _) => Seen::Unrelated,
+            }
+        })
+        .collect()
 }
 
 /// Which staying pieces lie on each other: the pile of the packet before
-/// the step.
+/// the step. Pieces joined flat are one layer of paper (see
+/// `layers::lie_flat`), so the pile is a pile of layers: what lies on one
+/// piece of a layer lies on the layer.
 #[derive(Debug, Clone)]
 struct Piles {
-    /// For each piece, the staying pieces above it that it shares area with.
+    /// For each piece, the number of its layer. Moving pieces are layers of
+    /// their own, joined to nothing.
+    layer: Vec<usize>,
+    /// For each layer, the layers above it that share area with it.
     up: Vec<Vec<usize>>,
     /// The same below it.
     down: Vec<Vec<usize>>,
 }
 
 impl Piles {
-    fn of(outlines: &[ConvexPolygon], moving: &[bool]) -> Piles {
+    /// `flat` are the pairs of staying pieces that are joined flat.
+    fn of(outlines: &[ConvexPolygon], moving: &[bool], flat: &[(usize, usize)]) -> Piles {
+        let mut layer = vec![0; outlines.len()];
+        let layers = components(outlines.len(), flat.iter().copied());
+        for (number, pieces) in layers.iter().enumerate() {
+            pieces.iter().for_each(|&piece| layer[piece] = number);
+        }
         let bounds: Vec<Bounds> = outlines.iter().map(Bounds::of).collect();
         let edges: Vec<Vec<Line2>> = outlines.iter().map(edge_lines).collect();
-        let (mut up, mut down) = (vec![Vec::new(); outlines.len()], vec![Vec::new(); outlines.len()]);
+        let (mut up, mut down) = (vec![Vec::new(); layers.len()], vec![Vec::new(); layers.len()]);
         for_touching(&bounds, |lower, upper| {
             let both_stay = !moving[lower] && !moving[upper];
             if both_stay
+                && layer[lower] != layer[upper]
                 && bounds[lower].overlaps(&bounds[upper])
                 && overlap((&outlines[lower], &edges[lower]), (&outlines[upper], &edges[upper]))
             {
-                up[lower].push(upper);
-                down[upper].push(lower);
+                up[layer[lower]].push(layer[upper]);
+                down[layer[upper]].push(layer[lower]);
             }
         });
-        Piles { up, down }
+        Piles { layer, up, down }
     }
 
-    /// For each piece: true if a chain of pieces leads to it from one of
-    /// `from`, upward (`rising`) or downward, each lying on the one before.
-    fn reachable(&self, from: &[usize], rising: bool) -> Vec<bool> {
-        let next = if rising { &self.up } else { &self.down };
-        let mut reached = vec![false; next.len()];
-        let mut todo: Vec<usize> = from.to_vec();
-        while let Some(at) = todo.pop() {
-            for &further in &next[at] {
-                if !reached[further] {
-                    reached[further] = true;
-                    todo.push(further);
+    /// For each piece: true if it is part of a layer of `paper`; true if a
+    /// chain of layers leads up to its layer from one of these, each lying
+    /// on the one before; true if such a chain leads down to it.
+    fn around(&self, paper: &[usize]) -> (Vec<bool>, Vec<bool>, Vec<bool>) {
+        let from: Vec<usize> = paper.iter().map(|&piece| self.layer[piece]).collect();
+        let reachable = |next: &[Vec<usize>]| {
+            let mut reached = vec![false; next.len()];
+            let mut todo = from.clone();
+            while let Some(at) = todo.pop() {
+                for &further in &next[at] {
+                    if !reached[further] {
+                        reached[further] = true;
+                        todo.push(further);
+                    }
                 }
             }
-        }
-        reached
+            reached
+        };
+        let (up, down) = (reachable(&self.up), reachable(&self.down));
+        let per_piece = |of_layer: &dyn Fn(usize) -> bool| self.layer.iter().map(|&layer| of_layer(layer)).collect();
+        (per_piece(&|layer| from.contains(&layer)), per_piece(&|layer| up[layer]), per_piece(&|layer| down[layer]))
     }
 }

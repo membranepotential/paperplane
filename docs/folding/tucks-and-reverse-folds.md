@@ -15,7 +15,9 @@ Related: [folding](README.md) (D5 to D9, D19, D27), [research: folding](../resea
 These come on top of the [terms of the folding page](README.md#terms).
 
 - **The paper a flap hangs on**: the facets that stay and are joined to the flap along the fold line. The new crease runs between the two.
-- **Above in the pile**: facet `a` lies above facet `b` in the pile if a chain of facets leads up from `b` to `a`, each lying on the one before and sharing some area with it. Facets that share no area and are joined by no such chain are **unrelated**: no order between them is physical.
+- **Joined flat** (new): two facets joined on the sheet that lie side by side on the packet, on opposite sides of the line of their shared edge, as paper that goes straight on. Joined facets that lie on each other are **folded**.
+- **Layer** (new): staying facets joined flat to each other, directly or through other staying facets: one piece of flat paper. A facet joined flat to nothing is a layer alone.
+- **Above in the pile**: layer `a` lies above layer `b` in the pile if a chain of layers leads up from `b` to `a`, each lying on the one before and sharing some area with it. A facet lies above another if its layer does. Facets whose layers share no area and are joined by no such chain are **unrelated**: no order between them is physical.
 - **Lands outside**: the flap ends on top of all paper it covers (valley) or under all of it (mountain). This is what a plain fold does.
 - **Lands against its paper** (new): the flap ends right on the paper it hangs on (valley) or right under it (mountain). The paper that lies above that paper in the pile (valley) stays on top of the flap; the paper below it (mountain) stays under it.
 - **Spine**: a crease inside a flap along which the flap is folded onto itself, so that its paper lies in two layers. The **halves** of the flap are its two sides of the spine.
@@ -41,11 +43,24 @@ Each moved half says which staying facets lie above it:
 | Lands against its paper, valley | those above the paper it hangs on in the pile, and not below it |
 | Lands against its paper, mountain | all except those below the paper it hangs on in the pile, and not above it |
 
+"The paper it hangs on" in the table means its layers: a facet joined flat to that paper counts as that paper, and lies on the same side of the half.
+
 The upper half of a reverse fold lies on the lower one, so whatever stays above the upper half must stay above the lower half too. If a staying facet would lie above the upper half and below the lower one, the halves cannot both land against their paper, and the step is refused as `PassesThrough` with that facet. The fuzz test found such a case: a spine along a sliver at the edge of the sheet.
 
-Within each group the staying facets keep their order. Unrelated facets go where the table puts them; their order says nothing physical. A plain fold with this rule gives exactly the order it gives today.
+Within each group the staying facets keep their order. Unrelated facets go where the table puts them; their order says nothing physical. A facet that is unrelated to the paper of every half of a reverse fold goes where the table puts it for the lower half, for both halves: the halves turn opposite ways, and the table alone would put such a facet between them, above the upper half and below the lower one, and refuse the step. A plain fold with this rule gives exactly the order it gives today.
 
-Why this order is one that paper can take: the facets that lie above the paper a flap hangs on form a set that is closed upward (whatever lies on one of them lies above that paper too), and so the rest is closed downward. Splitting the staying facets at such a boundary never puts a facet under one that it lay on. The proof is short and in the doc comment of `motion.rs`; the [check below](#the-rule-against-paper-through-paper) confirms the result anyway.
+Why this order is one that paper can take: the layers that lie above the paper a flap hangs on form a set that is closed upward (whatever lies on one of them lies above that paper too), and so the rest is closed downward. Splitting the staying facets at such a boundary never puts a facet under one that it lay on, and never puts a half between two facets joined flat. The proof is short and in the doc comment of `motion.rs`; the [check below](#the-rule-against-paper-through-paper) confirms the result anyway.
+
+### Paper joined flat is one layer
+
+Two facets joined flat are one piece of paper that goes straight on across their seam, as one facet would. Paper that lies across the seam lies above both facets or below both: between them it would pass through the sheet. This is the tortilla-tortilla condition of a flat folding: "if a face overlaps an unfolded crease, that face cannot be ordered between the two faces bounding the crease" ([Akitaya, Demaine and Ku, *Computing Flat-Folded States*, 2024](https://erikdemaine.org/papers/FlatFolder_OSME2024/), section 3.2). A sheet folded and laid back flat is the common case: the unfolded crease leaves two facets joined flat.
+
+The rule enters the engine twice, from one definition (`layers::lie_flat`):
+
+- **Placement.** The pile is a pile of layers, not of facets (`Piles` in `motion.rs`). A half lands against the whole layer of its paper, and a staying layer lies above or below a half as a whole. So no half lands between two facets joined flat. The review of the tucks found the case: the back corner of a sheet whose strip was folded behind and then folded in half and opened again. The corner hangs on the strip, and the strip lies flat across the opened crease; the front of the sheet lies flat across it too, and is the roof of the pocket. Placed facet by facet, the corner landed under one facet of the front and over the other, and ran across their seam. Placed by layers, it lands under the whole front (`tests/fuzz_findings/tuck_between_a_flat_seam.ron`).
+- **Check.** Condition 1 below covers flat seams as well as folded ones.
+
+The placement asks more than the condition: it keeps the two facets of every flat seam on one side of a half, even where the half does not lie across that seam. The difference shows only where a layer that is not convex has paper above one part of it and below another, through a notch; there the placement may refuse a tuck that paper could make. No plane of the research folds that.
 
 ## D43: A tuck lands against the paper it hangs on
 
@@ -83,14 +98,16 @@ Tuck(line: Through(((0.0, 0.1)), ((0.21, 0.1))), direction: Valley, flaps: Only(
 
 ### The rule against paper through paper
 
-A plain fold cannot put paper through paper: its flap lands outside, and `Blocked` keeps the way free. A move that lands inside the packet can. The engine therefore checks the order after every tuck and reverse fold with the conditions of a flat folding, the same ones that the fuzz test checks independently ([the fuzz test](README.md#the-fuzz-test)):
+A plain fold cannot put paper through paper: its flap lands outside, and `Blocked` keeps the way free. A move that lands inside the packet can. The engine therefore checks the order after every tuck and reverse fold with the noncrossing conditions of a flat folding ([Akitaya, Demaine and Ku](https://erikdemaine.org/papers/FlatFolder_OSME2024/): taco-tortilla, tortilla-tortilla, taco-taco), for every crease of the packet, folded or flat:
 
-1. Paper that runs across a folded crease does not lie between its two layers.
-2. Two folded creases on the same stretch of a line, folded to the same side, lie one inside the other or apart, never interleaved.
+1. Paper that runs across a crease does not lie between its two facets: neither between the two layers of a folded crease nor between the two facets of a flat one.
+2. Two folded creases on the same stretch of a line, folded to the same side, lie one inside the other or apart, never interleaved. Folded to opposite sides, they ask nothing of each other.
 3. A flat crease (paper side by side) on the line of a folded crease does not have its paper between the layers of the folded one.
 4. Two flat creases on the same line do not cross.
 
 Only conditions that involve a moved facet are checked: the order of the staying paper did not change, and it was legal before. The error names the facet that would pass through (`by`, a facet of the packet before the step) and the crease it would pass through (`at`, a stretch on the sheet). Example: a flap tucked under a layer whose own crease lies inside the landing place, so that the flap would reach past that crease.
+
+The fuzz test and the property test check every packet against these conditions with code of their own that works from the pointwise definition: it takes cross-sections of the packet along every crease, finds the paper that meets there from the geometry, and tests every two points at one place ([the fuzz test](README.md#the-fuzz-test)). It shares no code and no list of cases with the engine; until it did, the gap in condition 1 went unseen.
 
 ## D44: A reverse fold turns the two halves of a flap opposite ways
 

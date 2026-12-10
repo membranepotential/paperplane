@@ -1,0 +1,16 @@
+// Found by the review of the tucks (finding 1). Folded and laid back flat,
+// the strip at the bottom of the sheet and the top part are each one flat
+// layer across x = 0.105. The tuck of the back corner landed between the two
+// facets of the top layer and ran across their seam: paper through paper,
+// which the check of the engine did not see. The tuck now lands under the
+// whole top layer, its roof.
+(
+    paper: (size: (width: 0.21, height: 0.297), grammage: 80.0, thickness: 0.1),
+    steps: [
+        Fold(line: Free(point: (0.0, 0.15), direction: 180.0), direction: Mountain, flaps: All),
+        Fold(line: Free(point: (0.105, 0.0), direction: 270.0), direction: Valley, flaps: All),
+        Fold(line: Free(point: (0.105, 0.0), direction: 90.0), direction: Valley, flaps: Only([0])),
+        Tuck(line: Free(point: (0.21, 0.16), direction: 305.5376777919744), direction: Valley, flaps: Only([1])),
+    ],
+    shape: (hinges: [], bends: []),
+)

@@ -1,0 +1,64 @@
+// Found by the long fuzz test (seed 31; seeds 28 and 32 alike). Steps 1
+// and 2 are both opened flat. The crease of each lies inside the flap of the
+// other, so every facet turns with at least one opened fold. Which paper
+// kept its place then depended on the order of unfolding: with both flat,
+// step 2 is unfolded first; with step 2 at 0.25°, step 1 is unfolded first
+// and step 2 opens as a hinge. The two shapes are the same up to a rigid
+// motion, and a corner came out 392 mm apart.
+(
+    paper: (
+        size: (
+            width: 0.15,
+            height: 0.15,
+        ),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        Fold(
+            line: PointOnto(
+                moving: ((0.15, 0.15)),
+                target: ((0.0, 0.0)),
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.0, 0.15)), ((0.15, 0.0))),
+                target: (((0.15, 0.15)), ((0.0, 0.15))),
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Fold(
+            line: Free(
+                point: (0.0, 0.0),
+                direction: 315.0,
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Crease(Through(((0.15, 0.15)), ((0.15, 0.08786796564403572)))),
+    ],
+    shape: (
+        hinges: [
+            (
+                step: 2,
+                angle: 0.0,
+            ),
+            (
+                step: 1,
+                angle: 0.0,
+            ),
+        ],
+        bends: [],
+        orientation: (
+            axis: Free(
+                point: (0.0, 0.0),
+                direction: 90.0,
+            ),
+            up: TowardViewer,
+        ),
+    ),
+)

@@ -4,10 +4,12 @@
 //! Every step may be illegal and every shape impossible. The engine must then
 //! refuse with an error. What it accepts must be whole paper: the checks are
 //! in [`check_packet`] and [`check_plane`]. Three of them share no code with
-//! the rules of the engine that they watch: [`layer_order_fault`] (the order
-//! of the layers of a packet), [`overlapping_panels`] (paper in the same
-//! place) and [`loose_seam`] (paper that is joined on the sheet stays joined
-//! in space).
+//! the rules of the engine that they watch, only the geometry of
+//! `paper_geom`: [`layer_order_fault`] (the order of the layers of a packet,
+//! in `layering.rs`, sampled across every crease), [`overlapping_panels`]
+//! (paper in the same place) and [`loose_seam`] (paper that is joined on the
+//! sheet stays joined in space). The checks of Maekawa, Kawasaki and the
+//! recorded crease kinds read the crease pattern that the engine builds.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -16,14 +18,15 @@ use paper_geom::{Angle, ConvexPolygon, DVec2, DVec3, Grammage, Line2, Thickness}
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngAlgorithm, TestCaseError, TestRng, TestRunner};
 
+use super::layering::layer_order_fault;
 use super::{flat_foldability_violation, torn_crease};
 use crate::Facet;
 use crate::motion::Motion;
-use crate::split::{Bounds, shared_edge};
+use crate::split::Bounds;
 use crate::{
-    Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LandmarkKind, LineSpec, MirrorLine, NoPartner, Orientation,
-    Packet, PairError, Panel, Paper, PaperPoint, PlaneGeometry, Preset, ReverseWay, Shape, ShapeError, SheetSize, Step,
-    Up, flaps, fold, fold_pair, fold_step, parse_program, shape, symmetry,
+    Bend, CreaseKind, Direction, FlapChoice, FoldProgram, HingeAngle, LandmarkKind, LineSpec, MirrorLine, NoPartner,
+    Orientation, Packet, PairError, Panel, Paper, PaperPoint, PlaneGeometry, Preset, ReverseWay, Shape, ShapeError,
+    SheetSize, Step, Up, flaps, fold, fold_pair, fold_step, parse_program, shape, symmetry,
 };
 
 /// A fold line, drawn before the packet is known. The numbers pick among the
@@ -315,144 +318,42 @@ pub(super) fn check_packet(packet: &Packet) -> Result<(), String> {
     if let Some(violation) = flat_foldability_violation(packet) {
         return Err(violation);
     }
+    if let Some(fault) = recorded_crease_fault(packet) {
+        return Err(fault);
+    }
     match layer_order_fault(packet) {
         Some(fault) => Err(fault),
         None => Ok(()),
     }
 }
 
-/// Two facets that are joined on the sheet, with the edge that they share
-/// as it lies on the packet.
-struct Seam {
-    /// Positions of the two facets, the lower one first.
-    lower: usize,
-    upper: usize,
-    line: Line2,
-    /// The edge, as positions along `line`.
-    from: f64,
-    to: f64,
-    /// Whether each facet lies on the left of `line`.
-    lower_left: bool,
-    upper_left: bool,
-}
-
-impl Seam {
-    /// True if the paper is folded onto itself here: both facets lie on the
-    /// same side. Else they lie side by side, as one flat piece of paper.
-    fn is_folded(&self) -> bool {
-        self.lower_left == self.upper_left
-    }
-
-    fn holds_between(&self, facet: usize) -> bool {
-        self.lower < facet && facet < self.upper
-    }
-}
-
-fn seams(packet: &Packet, outlines: &[ConvexPolygon]) -> Vec<Seam> {
-    let facets = packet.facets();
-    let bounds: Vec<Bounds> = facets.iter().map(|facet| Bounds::of(&facet.outline)).collect();
-    let mut seams = Vec::new();
-    for lower in 0..facets.len() {
-        for upper in lower + 1..facets.len() {
-            if !bounds[lower].touches(&bounds[upper]) {
-                continue;
-            }
-            let Some((p, q)) = shared_edge(&facets[lower].outline, &facets[upper].outline) else { continue };
-            let placement = &facets[lower].placement;
-            let Some(line) = Line2::through(placement.apply(p), placement.apply(q)) else { continue };
-            // The corner farthest from the line tells the side.
-            let left = |facet: usize| {
-                let distances = outlines[facet].vertices().iter().map(|&corner| line.signed_distance(corner));
-                distances.max_by(|a, b| a.abs().total_cmp(&b.abs())).is_some_and(|farthest| farthest > 0.0)
-            };
-            let (at_p, at_q) = (line.param(placement.apply(p)), line.param(placement.apply(q)));
-            seams.push(Seam {
-                lower,
-                upper,
-                line,
-                from: at_p.min(at_q),
-                to: at_p.max(at_q),
-                lower_left: left(lower),
-                upper_left: left(upper),
-            });
-        }
-    }
-    seams
-}
-
-/// Checks that the order of the facets is one in which paper can lie: no
-/// sheet passes through a fold or through another sheet. The facets of a
-/// packet are listed bottom to top, so the position of a facet is its height.
-///
-/// These are the conditions on the layers of a flat folding, at every crease
-/// and for every two creases on one stretch of the packet:
-/// - paper that runs across a folded crease does not lie between its layers;
-/// - two folded creases on the same side nest, or lie apart;
-/// - flat paper that crosses the line of a folded crease does not lie
-///   between its layers;
-/// - two flat pieces of paper that cross the same line do not cross each other.
-///
-/// The fold rules of the engine (blocked flaps, the order in which moved
-/// flaps land) are meant to keep them; this check shares no code with them.
-fn layer_order_fault(packet: &Packet) -> Option<String> {
-    const ON_THE_LINE: f64 = 1e-7;
-    const SHARED_LENGTH: f64 = 1e-6;
-    let outlines: Vec<ConvexPolygon> = packet.facets().iter().map(Facet::packet_outline).collect();
-    let seams = seams(packet, &outlines);
-    for (index, seam) in seams.iter().enumerate() {
-        if seam.is_folded() {
-            for (facet, outline) in outlines.iter().enumerate().take(seam.upper).skip(seam.lower + 1) {
-                let distance = |&corner: &DVec2| seam.line.signed_distance(corner);
-                let corners = outline.vertices();
-                let crosses = corners.iter().any(|corner| distance(corner) > ON_THE_LINE)
-                    && corners.iter().any(|corner| distance(corner) < -ON_THE_LINE);
-                let shared = outline.line_interval(&seam.line).filter(|_| crosses);
-                if shared.is_some_and(|(enter, exit)| exit.min(seam.to) - enter.max(seam.from) > SHARED_LENGTH) {
-                    return Some(format!(
-                        "facet {facet} runs across the crease between facets {} and {} and lies between them",
-                        seam.lower, seam.upper
-                    ));
-                }
-            }
-        }
-        for other in &seams[index + 1..] {
-            let (p, q) = (other.line.at(other.from), other.line.at(other.to));
-            if seam.line.signed_distance(p).abs() > ON_THE_LINE || seam.line.signed_distance(q).abs() > ON_THE_LINE {
-                continue;
-            }
-            let (at_p, at_q) = (seam.line.param(p), seam.line.param(q));
-            if at_p.max(at_q).min(seam.to) - at_p.min(at_q).max(seam.from) <= SHARED_LENGTH {
-                continue;
-            }
-            // The sides of the other seam, as seen along the line of this one.
-            let turned = seam.line.dir().dot(other.line.dir()) < 0.0;
-            let other_lower_left = other.lower_left != turned;
-            let fault = match (seam.is_folded(), other.is_folded()) {
-                (true, true) => {
-                    let (a, b, c, d) = (seam.lower, seam.upper, other.lower, other.upper);
-                    seam.lower_left == other_lower_left && ((a < c && c < b && b < d) || (c < a && a < d && d < b))
-                }
-                (true, false) => {
-                    seam.holds_between(if other_lower_left == seam.lower_left { other.lower } else { other.upper })
-                }
-                (false, true) => {
-                    other.holds_between(if seam.lower_left == other_lower_left { seam.lower } else { seam.upper })
-                }
-                (false, false) => {
-                    let sides = |lower_left: bool, seam: &Seam| {
-                        if lower_left { (seam.lower, seam.upper) } else { (seam.upper, seam.lower) }
-                    };
-                    let ((left, right), (other_left, other_right)) =
-                        (sides(seam.lower_left, seam), sides(other_lower_left, other));
-                    (left < other_left) != (right < other_right)
-                }
-            };
-            if fault {
-                return Some(format!(
-                    "the layers at the creases between facets {} and {} and between {} and {} pass through each other",
-                    seam.lower, seam.upper, other.lower, other.upper
-                ));
-            }
+/// Checks the crease that the last step recorded against the crease pattern,
+/// which the engine finds anew from the layers: every piece of the record
+/// lies on a crease of the pattern, of the kind the record says. Mirrored
+/// folds compare the records (D19, D45), so a wrong kind there pairs the
+/// wrong steps. A fold that lays a flap back flat leaves a guide line where
+/// its record has a crease.
+fn recorded_crease_fault(packet: &Packet) -> Option<String> {
+    let Some(Some((motion, record))) = packet.fold_creases().last() else { return None };
+    let creases = packet.creases();
+    for piece in record {
+        let (from, to) = piece.ends();
+        // A point inside the piece that is no landmark.
+        let inside = from + (to - from) * 0.3712;
+        let found = creases.iter().find(|crease| {
+            Line2::through(crease.from, crease.to).is_some_and(|line| line.signed_distance(inside).abs() < 1e-7)
+                && (crease.from - inside).dot(crease.to - inside) < 0.0
+        });
+        let valley = match found.map(|crease| crease.kind) {
+            None => return Some(format!("{motion:?} recorded a crease at {inside} that the crease pattern lacks")),
+            Some(CreaseKind::Guide) => continue,
+            Some(kind) => kind == CreaseKind::Valley,
+        };
+        if valley != piece.is_valley() {
+            return Some(format!(
+                "{motion:?} recorded valley = {} at {inside}, the pattern the other kind",
+                piece.is_valley()
+            ));
         }
     }
     None
@@ -1213,6 +1114,22 @@ fn the_check_of_the_layer_order_finds_a_wrong_order() {
         // packet have nothing to find but the kind of the creases.
         assert_eq!(torn_crease(&wrong), None);
     }
+    // A corner tucked into the pocket under a layer that lies flat across
+    // x = 0.105 (`tuck_between_a_flat_seam.ron`), then put between the two
+    // facets of that layer, as the engine once did: it runs across their seam.
+    let text = include_str!("../../tests/fuzz_findings/tuck_between_a_flat_seam.ron");
+    let tucked = fold(&parse_program(text).unwrap()).unwrap();
+    assert_eq!(layer_order_fault(&tucked), None);
+    let holding = |x: f64, y: f64| tucked.facets().iter().position(|facet| facet.outline.contains(DVec2::new(x, y)));
+    let (corner, left, right) =
+        (holding(0.2, 0.01).unwrap(), holding(0.05, 0.25).unwrap(), holding(0.15, 0.25).unwrap());
+    let mut facets = tucked.facets().to_vec();
+    let moved = facets.remove(corner);
+    facets.insert(left.min(right), moved);
+    let wrong = tucked.with_facets(facets);
+    assert!(layer_order_fault(&wrong).is_some());
+    assert_eq!(torn_crease(&wrong), None);
+
     // The heights of the flat shape follow the order of the facets.
     let flat = shape(&quarter, &Shape::default()).unwrap();
     assert_eq!(flat_height_fault(&quarter, &flat), None);
