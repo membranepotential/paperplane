@@ -56,29 +56,14 @@ pub fn show(
         widgets::overlay_of_width(ui, "fold-moves", within, Align2::LEFT_BOTTOM, theme::MENU_WIDTH, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             widgets::note(ui, text::MOVES_TITLE);
-            let mut picked = Picked::default();
-            for (index, (how, fits)) in moves.iter().enumerate() {
-                let id = TestId::indexed("move-choice", index);
-                let name = text::move_name(*how);
-                let response = match fits {
-                    Ok(()) => entry(ui, id, name, text::move_note(*how, state.kind), line.pick.how == *how, true),
-                    Err(not) => entry(ui, id, name, text::not_here(not, *how), false, false),
-                };
-                let pick = Pick { how: *how, flaps: FlapPick::Suggested };
-                if response.clicked() {
-                    picked.command = Some(Command::Move(*how));
-                }
-                if response.hovered() && fits.is_ok() {
-                    picked.hovered = Some(pick);
-                }
-            }
-            if let Some(FlapsEntry { chosen }) = flaps {
-                widgets::separator(ui);
-                let response = entry(ui, TestId::new("fold-flaps"), chosen, text::FLAPS_NOTE, false, true);
-                if response.clicked() {
-                    picked.command = Some(Command::Menu(Some(Menu::Flaps(line))));
-                }
-            }
+            // A view lower than the list, as on a phone on its side, scrolls
+            // the entries under the title. The overlay keeps `SPACE_4` free
+            // in its frame, the card `SPACE_3` around its content.
+            let room = within.height() - 2.0 * (theme::SPACE_4 + theme::SPACE_3) - ui.min_rect().height();
+            let entries = egui::ScrollArea::vertical()
+                .id_salt("fold-moves")
+                .max_height(room.max(widgets::metrics(ui).control_height));
+            let picked = entries.show(ui, |ui| entries_of(ui, state, line, moves, flaps)).inner;
             (picked, ui.min_rect().expand(theme::SPACE_3))
         });
     let beside = ui.input(|input| {
@@ -89,6 +74,40 @@ pub fn show(
         Some(_) => picked,
         None => Picked { command: beside.then_some(Command::Menu(None)), ..picked },
     }
+}
+
+/// The entries of the list: one per move, and on a phone the flaps.
+fn entries_of(
+    ui: &mut Ui,
+    state: &FoldState,
+    line: Waiting,
+    moves: &[Offered],
+    flaps: Option<FlapsEntry<'_>>,
+) -> Picked {
+    let mut picked = Picked::default();
+    for (index, (how, fits)) in moves.iter().enumerate() {
+        let id = TestId::indexed("move-choice", index);
+        let name = text::move_name(*how);
+        let response = match fits {
+            Ok(()) => entry(ui, id, name, text::move_note(*how, state.kind), line.pick.how == *how, true),
+            Err(not) => entry(ui, id, name, text::not_here(not, *how), false, false),
+        };
+        let pick = Pick { how: *how, flaps: FlapPick::Suggested };
+        if response.clicked() {
+            picked.command = Some(Command::Move(*how));
+        }
+        if response.hovered() && fits.is_ok() {
+            picked.hovered = Some(pick);
+        }
+    }
+    if let Some(FlapsEntry { chosen }) = flaps {
+        widgets::separator(ui);
+        let response = entry(ui, TestId::new("fold-flaps"), chosen, text::FLAPS_NOTE, false, true);
+        if response.clicked() {
+            picked.command = Some(Command::Menu(Some(Menu::Flaps(line))));
+        }
+    }
+    picked
 }
 
 /// An entry of the list: `name`, and under it `detail` in small text: what

@@ -260,3 +260,48 @@ fn a_tuck_into_a_pocket_is_previewed_dashed() {
     assert_eq!(player.moves_from(1), [Some(Move::Tuck)]);
     assert!(player.app.shows_text("Tuck"));
 }
+
+/// Found by the random player (seed 158 of a hunt): on a phone held
+/// sideways, 568 by 320 points, the list of moves is higher than the view,
+/// and its first entry was cut by the top bar. The entries now scroll
+/// under the title of the list.
+#[test]
+fn the_list_of_moves_fits_a_phone_on_its_side() {
+    use crate::random_play::{
+        Action as Played, Device as Hand, Drag, Gesture as Touch, Middle, Place, Setup, Window, control, replay,
+    };
+    let setup =
+        Setup { window: Window { size: [568.0, 320.0], scale: 2.0, touch: true }, plane: Some(Origin::BlankSheet) };
+    let actions = [
+        Played::Resize([600.0, 800.0]),
+        Played::Point(control("fold-mirror", [0.5, 0.5]), Touch::Click(Hand::Finger)),
+        Played::Point(control("tab-balance", [0.5, 0.5]), Touch::Click(Hand::Mouse)),
+        Played::Rest,
+        Played::Point(
+            Place::Window([350.5063, 215.97699]),
+            Touch::Drag(Drag {
+                device: Hand::Finger,
+                by: [-76.95, -102.1],
+                frames: 2,
+                alt: false,
+                middle: Middle::Time(0.3),
+                cancelled: false,
+            }),
+        ),
+        Played::Point(control("fold-move", [0.5, 0.5]), Touch::Click(Hand::Finger)),
+        Played::Resize([568.0, 320.0]),
+        Played::Point(
+            Place::Window([91.0, 70.2]),
+            Touch::Drag(Drag {
+                device: Hand::Finger,
+                by: [218.1, 23.200005],
+                frames: 30,
+                alt: false,
+                middle: Middle::Nothing,
+                cancelled: false,
+            }),
+        ),
+    ];
+    let found = replay(setup, &actions, false);
+    assert!(found.is_none(), "{found:?}");
+}
