@@ -9,7 +9,6 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 ## Now
 
 - FX2: Flexible plane, the air and the flight (W2 and W3 of `docs/flight/flexible-plane.md`) — `crates/paper-flight/src/` and `tests/`, `docs/flight/flexible-plane.md` — implementer in a worktree — the load of strips whose normals turn with the bent paper, then `Simulation::flexible` with the energy guard and folding up; the design page corrected by FX1's findings — next: verify, review, merge; then the throw screen (W4) and new trim for the presets (W5).
-- R6: Review of the tucks and reverse folds engine (T1, merge d6b2f23) — read only — next: confirmed findings go to T2 (owns `crates/paper-fold/`).
 - P4c: Saving, fix round from the review R7 — `crates/paper-app/src/{storage/,state.rs,core.rs,core/,window.rs,web.rs,graphics/faults.rs}`, `random_play/{mod,checks}.rs`, `web-tests/` — the agent of parts 1 and 2, in its worktree — a record that cannot be read at the start is overwritten; a rename in a second tab undoes a save; a deleted open plane loses its name after a restart; two writers share a temporary file; ids in the browser; a long file name; the random player reaches saving — next: verify, merge.
 - T2: Fold screen tools for tucks and reverse folds (owner's request 42) — `crates/paper-app/src/fold_stage/`, `random_play/actions.rs`, `crates/paper-fold/` (small engine changes only), `docs/interface/` except `saving.md` — implementer in a worktree — a Tuck and a Reverse tool with their hints and refusals shown on the paper, real names in the step list, the Zip Dart folded by hand through the screen in a test — next: verify with pictures, review, merge.
 
@@ -43,7 +42,7 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 
 Plan of 2026-12-10 (the owner left the order to Claude; requests 42 and 44 set what matters). Every merged part still gets a review and a fix round.
 
-1. P4c (saving fixes) and T2 (fold screen tools) run; T2 gets a review and a fix round. Then the random player types into fields (`random_play/actions.rs`, after T2).
+1. P4c (saving fixes) and T2 (fold screen tools) run. When T2 is merged: T3, a fix round of the fold engine from the review R6 (report and programs in `target/r6-review/`): a tuck next to a flat seam passes paper through a sheet and is accepted; an inside reverse fold is refused when any other layer lies beside the flap; two older fuzz seeds fail with plain folds (Maekawa, shape continuity). Then the random player types into fields (`random_play/actions.rs`).
 2. A renderer round (G4) after P4c and T2 are merged, because it changes every stored picture: the two shadow defects, the dark wedges beside pressed creases, and the 12 places where the rendering docs disagree with the code (`crates/paper-render/`, `docs/rendering/`, `docs/architecture/README.md`).
 3. After T2: tune the Zip Dart and consider it as a preset; flaps with two spines and the squash fold if a wanted plane needs them.
 4. Flexible plane: FX2 (air and flight) runs; then the throw screen flies flexible and shows the wings bend (W4), and the presets get new trim (W5). After that: `COVER` as a blend, and camber of the paper as the next candidate for missing physics.
