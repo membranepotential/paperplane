@@ -28,7 +28,7 @@ const FLAT: Angle = Angle::from_degrees(0.5);
 
 /// A stretch of edge that two panels share on the sheet.
 #[derive(Debug, Clone)]
-pub(super) struct Joint {
+pub(crate) struct Joint {
     pub panels: [usize; 2],
     /// The two ends of the stretch in the body frame.
     pub ends: [DVec3; 2],
@@ -62,7 +62,7 @@ impl Joint {
 }
 
 /// Every joint between the panels.
-pub(super) fn joints(frames: &[PanelFrame]) -> Vec<Joint> {
+pub(crate) fn joints(frames: &[PanelFrame]) -> Vec<Joint> {
     let boxes: Vec<(DVec2, DVec2)> = frames
         .iter()
         .map(|f| f.paper.iter().fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(lo, hi), &p| (lo.min(p), hi.max(p))))
@@ -82,7 +82,7 @@ pub(super) fn joints(frames: &[PanelFrame]) -> Vec<Joint> {
 }
 
 /// The stretches of edge, in paper coordinates, that the two panels share.
-fn shared_edges<'a>(a: &'a PanelFrame, b: &'a PanelFrame) -> impl Iterator<Item = (DVec2, DVec2)> + 'a {
+pub(crate) fn shared_edges<'a>(a: &'a PanelFrame, b: &'a PanelFrame) -> impl Iterator<Item = (DVec2, DVec2)> + 'a {
     let edges = |f: &'a PanelFrame| (0..f.paper.len()).map(move |k| (f.paper[k], f.paper[(k + 1) % f.paper.len()]));
     edges(a).flat_map(move |(start, end)| {
         edges(b).filter_map(move |(other_start, other_end)| {

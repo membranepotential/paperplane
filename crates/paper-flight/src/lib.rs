@@ -2,6 +2,7 @@
 
 mod added_mass;
 mod aero;
+pub mod flex;
 mod handling;
 mod lattice;
 mod model;
