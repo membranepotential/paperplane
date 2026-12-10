@@ -7,7 +7,7 @@
 //! Points and lengths are in metres, in whatever plane frame the caller works
 //! in: `paper-fold` uses the sheet and the folded packet.
 
-use crate::{DVec2, LENGTH_EPS};
+use crate::{DVec2, Isometry2, LENGTH_EPS};
 
 /// A directed, infinite line in the plane.
 ///
@@ -114,6 +114,15 @@ impl Line2 {
     pub fn reflect(&self, p: DVec2) -> DVec2 {
         p - 2.0 * self.signed_distance(p) * self.left_normal()
     }
+
+    /// The line moved by `motion`: its point moved, its direction turned.
+    /// A mirror swaps left and right: what lay on the left of `self` lies on
+    /// the left of the result only if `motion` is not mirrored.
+    ///
+    /// `None` only if the moved point is too far away to compute with.
+    pub fn transformed(&self, motion: &Isometry2) -> Option<Line2> {
+        Line2::new(motion.apply(self.point), motion.apply_dir(self.dir))
+    }
 }
 
 #[cfg(test)]
@@ -143,6 +152,27 @@ mod tests {
         assert!(Line2::through(DVec2::ONE, DVec2::ONE).is_none());
         assert!(Line2::new(DVec2::ZERO, DVec2::ZERO).is_none());
         assert!(Line2::bisector(DVec2::X, DVec2::X).is_none());
+    }
+
+    /// A moved line runs through the moved points: mapping first and taking
+    /// the line, or taking the line and mapping it, give the same line.
+    #[test]
+    fn a_moved_line_runs_through_the_moved_points() {
+        let mirror = Isometry2::reflection(&Line2::new(DVec2::new(0.2, 0.0), DVec2::new(1.0, 3.0)).unwrap());
+        let motion = mirror.then(&Isometry2::reflection(&Line2::new(DVec2::ZERO, DVec2::X).unwrap()));
+        let (a, b) = (DVec2::new(0.1, 0.4), DVec2::new(-0.3, 0.25));
+        let line = Line2::through(a, b).unwrap();
+        for motion in [mirror, motion] {
+            let moved = line.transformed(&motion).unwrap();
+            assert!(moved.signed_distance(motion.apply(a)).abs() < 1e-12);
+            assert!(moved.signed_distance(motion.apply(b)).abs() < 1e-12);
+            assert!(moved.dir().distance(motion.apply_dir(line.dir())) < 1e-12);
+            // A point on the left stays on the left unless the motion mirrors.
+            let left = line.at(0.1) + line.left_normal() * 0.05;
+            let still_left = moved.side(motion.apply(left)) == Side::Left;
+            assert_eq!(still_left, !motion.is_mirrored());
+        }
+        assert_eq!(line.transformed(&Isometry2::IDENTITY), Line2::new(line.point(), line.dir()));
     }
 
     #[test]
