@@ -90,7 +90,7 @@ impl Store for BrowserStore {
 }
 
 /// Hands `file` to the player as a download.
-fn download(file: &Outgoing) -> Result<(), StoreError> {
+pub(crate) fn download(file: &Outgoing) -> Result<(), StoreError> {
     let failed = |error: JsValue| StoreError::Failed(format!("{error:?}"));
     let window = web_sys::window().ok_or(StoreError::Unavailable)?;
     let document = window.document().ok_or(StoreError::Unavailable)?;

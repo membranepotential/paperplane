@@ -10,6 +10,7 @@ pub mod golden;
 pub mod graphics;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod headless;
+pub mod journal;
 pub mod pictures;
 pub mod plane;
 #[cfg(test)]
