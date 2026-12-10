@@ -10,24 +10,26 @@
 //! the order of the layers: paper that lies on a flap at its crease is in
 //! the way of the flap.
 
-use paper_geom::DVec3;
+use paper_geom::{ConvexPolygon, DVec2, DVec3, LENGTH_EPS, Line2};
+
+use super::joint::{Root, Turn};
 
 /// Two layers of paper collide if their middle surfaces come closer than
 /// this many paper thicknesses. Layers lying on each other are a whole
 /// thickness apart, so a half tells the two cases apart with equal room for
 /// rounding on both sides.
-pub(crate) const MIN_GAP_IN_THICKNESSES: f64 = 0.5;
+const MIN_GAP_IN_THICKNESSES: f64 = 0.5;
 
 /// A facet is compared with other paper only this many thicknesses inside
 /// its own edges. The model places a flap about one straight axis, which is
 /// off by up to the thickness of the stack near a crease; two thicknesses
 /// cover that for the stacks of ordinary planes and stay far below anything
 /// visible.
-pub(crate) const EDGE_MARGIN_IN_THICKNESSES: f64 = 2.0;
+pub(super) const EDGE_MARGIN_IN_THICKNESSES: f64 = 2.0;
 
 /// A flat convex piece of the paper's middle surface in space.
 #[derive(Debug, Clone)]
-pub(crate) struct Sheet {
+pub(super) struct Sheet {
     /// Sheets of one rigid body are never compared: they lie stacked as in
     /// the flat packet.
     pub body: usize,
@@ -61,7 +63,7 @@ impl Sheet {
 }
 
 /// The positions of the first two sheets of different bodies that collide, if any.
-pub(crate) fn find_collision(sheets: &[Sheet], thickness: f64) -> Option<(usize, usize)> {
+pub(super) fn find_collision(sheets: &[Sheet], thickness: f64) -> Option<(usize, usize)> {
     let reach = MIN_GAP_IN_THICKNESSES * thickness;
     sheets.iter().enumerate().find_map(|(i, a)| {
         let hit = sheets[i + 1..].iter().position(|b| a.body != b.body && closer_than(a, b, reach))?;
@@ -132,6 +134,30 @@ fn segment_distance(p: DVec3, q: DVec3, r: DVec3, s: DVec3) -> f64 {
         }
     }
     (p + d1 * along1).distance(r + d2 * along2)
+}
+
+/// The line of a joint, moved by `distance` into its flap.
+pub(super) fn beside_crease(turn: &Turn, distance: f64) -> Option<Line2> {
+    let into_flap = turn.line.left_normal() * if turn.left { distance } else { -distance };
+    Line2::new(turn.line.point() + into_flap, turn.line.dir())
+}
+
+/// A point just beside the crease of `root`, on the flap, that `outline`
+/// covers. `beside` is the joint's line moved a little into the flap.
+pub(super) fn covered_point(beside: &Line2, root: &Root, outline: &ConvexPolygon) -> Option<DVec2> {
+    let (enter, exit) = outline.line_interval(beside)?;
+    let (from, to) = (enter.max(root.from), exit.min(root.to));
+    (to - from > LENGTH_EPS).then(|| beside.at((from + to) / 2.0))
+}
+
+/// The polygon made smaller by `margin` on every side. `None` if nothing is left.
+pub(super) fn inset(outline: &ConvexPolygon, margin: f64) -> Option<ConvexPolygon> {
+    outline.edges().try_fold(outline.clone(), |rest, (a, b)| {
+        // The inside lies on the left of every edge.
+        let edge = Line2::through(a, b)?;
+        let moved = Line2::new(edge.point() + edge.left_normal() * margin, edge.dir())?;
+        rest.split(&moved).left
+    })
 }
 
 #[cfg(test)]

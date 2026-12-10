@@ -52,7 +52,7 @@ flowchart LR
 | `fold` | `FoldProgram` | `Packet`: the flat-folded paper | `FoldFailure::Paper`, `FoldFailure::Step { step, error: FoldError }` |
 | `shape` | `Packet`, `Shape` | `PlaneGeometry`: flat panels in 3D | `ShapeError` |
 
-Code: [`preset.rs`](../../crates/paper-fold/src/preset.rs) (`parse_program`), [`step.rs`](../../crates/paper-fold/src/step.rs) (`fold`, `fold_step`, `preview_step`, `build`), [`shape.rs`](../../crates/paper-fold/src/shape.rs) (`shape`). The geometry they rest on is the crate [`paper-geom`](../../crates/paper-geom/src/lib.rs).
+Code: [`preset.rs`](../../crates/paper-fold/src/preset.rs) (`parse_program`), [`step.rs`](../../crates/paper-fold/src/step.rs) (`fold`, `fold_step`, `preview_step`, `build`), [`shape/mod.rs`](../../crates/paper-fold/src/shape/mod.rs) (`shape`). The geometry they rest on is the crate [`paper-geom`](../../crates/paper-geom/src/lib.rs).
 
 ### The worked example
 
@@ -266,8 +266,8 @@ Floating-point numbers make "on the line" and "the same point" a matter of toler
 | `MIN_FLAP_WIDTH_IN_RADII` | 3 | `rules.rs` | A flap must reach three bend radii past the fold line ([rule `TooThick`](#74-the-rules)). An estimate. |
 | `ANGLE_EPS` | $10^{-9}$ rad | `mirror.rs` | Two angles of a shape are equal. |
 | `PANEL_TOLERANCE` | $10^{-7}$ m | `geometry.rs` | A panel is planar, convex and unstretched up to this. |
-| `MIN_GAP_IN_THICKNESSES` | 0.5 | `collide.rs` | Two sheets collide if they come closer than half a thickness. |
-| `EDGE_MARGIN_IN_THICKNESSES` | 2 | `collide.rs` | The collision check ignores a strip of two thicknesses along every edge, where paper meets at creases. |
+| `MIN_GAP_IN_THICKNESSES` | 0.5 | `shape/collide.rs` | Two sheets collide if they come closer than half a thickness. |
+| `EDGE_MARGIN_IN_THICKNESSES` | 2 | `shape/collide.rs` | The collision check ignores a strip of two thicknesses along every edge, where paper meets at creases. |
 
 Two literal numbers have no name: `ConvexPolygon::line_interval` treats a line as parallel to an edge below a rate of $10^{-12}$, and `Panel::new` refuses an area vector shorter than $10^{-12}$ m².
 
@@ -1140,8 +1140,8 @@ In words: the paper has the same mass per area everywhere, and the panels cover 
 
 *Dart.* 18 panels, mass 4.9896 g, equal to the mass of the sheet ($0.08\ \text{kg/m}^2 \cdot 0.21\ \text{m} \cdot 0.297\ \text{m}$). The plane is 311.7 mm long ($x$ from −160.3 to +151.4 mm), has a span of 107.9 mm and a keel 57.9 mm deep at the tail. The centre of area of the panels, which is the centre of mass, lies at (−11.95, −6.99, 0) mm: 52 % of the length behind the nose. The layers of each wing lie at $y = 0.05, 0.15, 0.25, 0.35$ mm.
 
-Code: [`shape.rs`](../../crates/paper-fold/src/shape.rs), [`stack.rs`](../../crates/paper-fold/src/stack.rs), [`collide.rs`](../../crates/paper-fold/src/collide.rs), [`geometry.rs`](../../crates/paper-fold/src/geometry.rs).
-Tests: [`tests/shaping.rs`](../../crates/paper-fold/tests/shaping.rs) (22 tests on hinges, bends, heights, refusals); unit tests in `stack.rs` (`overlapping_facets_lie_a_thickness_apart`, `a_stack_is_the_same_from_both_sides`), `collide.rs` and `geometry.rs`; six corpus programs whose shape must be refused; the checks of the fuzz test on every shape that builds ([section 15](#15-property-tests-and-the-fuzz-test)).
+Code: [`shape/`](../../crates/paper-fold/src/shape/mod.rs): `mod.rs` (`shape`), `unfold.rs` (hinges, folds opened flat), `bend.rs`, `joint.rs` (the crease and turn of a fold, roots, axis heights), `pressed.rs` (pressed creases, wrapped flaps), `stack.rs` (layer heights), `collide.rs`, `frame.rs` (anchor, plane frame); [`geometry.rs`](../../crates/paper-fold/src/geometry.rs).
+Tests: [`tests/shaping.rs`](../../crates/paper-fold/tests/shaping.rs) (22 tests on hinges, bends, heights, refusals); unit tests in `shape/stack.rs` (`overlapping_facets_lie_a_thickness_apart`, `a_stack_is_the_same_from_both_sides`), `collide.rs` and `geometry.rs`; six corpus programs whose shape must be refused; the checks of the fuzz test on every shape that builds ([section 15](#15-property-tests-and-the-fuzz-test)).
 
 ## 12. Tucks and reverse folds
 

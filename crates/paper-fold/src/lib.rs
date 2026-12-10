@@ -1,6 +1,5 @@
 #![doc = include_str!("../README.md")]
 
-mod collide;
 mod construction;
 mod crease_pattern;
 mod cut;
@@ -23,7 +22,6 @@ pub mod probe;
 mod program;
 mod rules;
 mod shape;
-mod stack;
 mod step;
 #[cfg(test)]
 mod tests;

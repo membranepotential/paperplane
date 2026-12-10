@@ -22,7 +22,7 @@ use crate::overlap::{Bounds, edge_lines, overlap};
 
 /// The place of a facet in the stack of the flat packet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Level {
+pub(super) struct Level {
     /// The number of facets in the longest pile below this one: facets that
     /// lie on each other, the topmost of them under this facet.
     pub below: u32,
@@ -56,7 +56,7 @@ impl Level {
 /// The level of each facet. `outlines` are the facets in packet coordinates,
 /// bottom to top.
 #[cfg(test)]
-pub(crate) fn levels(outlines: &[ConvexPolygon]) -> Vec<Level> {
+pub(super) fn levels(outlines: &[ConvexPolygon]) -> Vec<Level> {
     let each_its_own: Vec<usize> = (0..outlines.len()).collect();
     levels_of_parts(outlines, &each_its_own)
 }
@@ -68,7 +68,7 @@ pub(crate) fn levels(outlines: &[ConvexPolygon]) -> Vec<Level> {
 /// The parts of one facet share its level, as the paper goes on across the
 /// line that cuts them: a facet that a bend line cuts has no step there. A
 /// facet lies on another if a part of it lies on a part of the other.
-pub(crate) fn levels_of_parts(outlines: &[ConvexPolygon], whole: &[usize]) -> Vec<Level> {
+pub(super) fn levels_of_parts(outlines: &[ConvexPolygon], whole: &[usize]) -> Vec<Level> {
     let bounds: Vec<Bounds> = outlines.iter().map(Bounds::of).collect();
     let edges: Vec<Vec<Line2>> = outlines.iter().map(edge_lines).collect();
     let lies_on = |upper: usize, lower: usize| {
