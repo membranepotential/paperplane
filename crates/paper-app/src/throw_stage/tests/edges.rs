@@ -1,16 +1,18 @@
 //! Errors and edges of the throw screen: each ends in a sentence or a
 //! working screen, never in a panic.
 
-use paper_flight::{Environment, Hall, Landing, ModelError, Obstacle, Quantity, SimulationError};
+use paper_flight::structure::{Half, Member};
+use paper_flight::{
+    Ending, Environment, FlightClass, FoldUp, Hall, Landing, ModelError, Obstacle, Quantity, SimulationError,
+};
 use paper_geom::Angle;
 
-use super::{FRAME, Player, glide};
+use super::{FRAME, Player, glide_states};
 use crate::core::Core;
 use crate::headless::{Headless, ScriptError};
 use crate::plane::{Origin, Plane};
 use crate::state::{App, ScreenMut, Step};
-use crate::throw_stage::classify::{Barrier, FlightClass};
-use crate::throw_stage::flight::{CUT_OFF, End};
+use crate::throw_stage::flight::{CUT_OFF, Flown};
 use crate::throw_stage::{Aiming, Phase, ThrowStage, text};
 use crate::ui::widgets::Unit;
 
@@ -91,43 +93,46 @@ fn a_throw_that_cannot_start_says_why_and_the_plane_stays_in_the_hand() {
 #[test]
 fn a_flight_into_a_wall_or_the_ceiling_ends_there_and_says_so() {
     let cases = [
-        (Hall { length: 6.0, ..Hall::default() }, 0.0, 0.0, Obstacle::Wall, Barrier::Wall),
-        (Hall { width: 4.0, ..Hall::default() }, 10.0, 30.0, Obstacle::Wall, Barrier::Wall),
-        (Hall { height: 2.6, ..Hall::default() }, 60.0, 0.0, Obstacle::Ceiling, Barrier::Ceiling),
+        (Hall { length: 6.0, ..Hall::default() }, 0.0, 0.0, Obstacle::Wall, FlightClass::HitWall),
+        (Hall { width: 4.0, ..Hall::default() }, 10.0, 30.0, Obstacle::Wall, FlightClass::HitWall),
+        (Hall { height: 2.6, ..Hall::default() }, 60.0, 0.0, Obstacle::Ceiling, FlightClass::HitCeiling),
     ];
-    for (hall, elevation, heading, obstacle, barrier) in cases {
+    for (hall, elevation, heading, obstacle, class) in cases {
         let mut player = Player::desktop();
         player.session().environment = Environment { hall, ..Environment::default() };
-        player.state().speed = 20.0;
+        player.state().speed = 12.0;
         player.state().angles.elevation = Angle::from_degrees(elevation);
         player.state().angles.heading = Angle::from_degrees(heading);
         player.throw_exact();
         player.land();
         let landed = player.landed();
-        let End::Touched(landing) = landed.flown.end else { panic!("the flight ends at the {obstacle:?}") };
-        assert_eq!((landing.obstacle, landed.class), (obstacle, FlightClass::Hit(barrier)));
-        assert!(player.app.shows_text(text::sentence(FlightClass::Hit(barrier))), "the card names the {obstacle:?}");
-        player.app.advance(2.0);
-        assert!(player.sees(landed_at(&player)), "the camera shows where it ended");
+        let Some(Ending::Landed(landing)) = landed.flown.ending() else {
+            panic!("the flight ends at the {obstacle:?}, not as {:?}", landed.flown.ending())
+        };
+        assert_eq!((landing.obstacle, &landed.flown.report().class), (obstacle, &class));
+        assert!(player.app.shows_text(&text::sentence(&class)), "the card names the {obstacle:?}");
+        // It drops to the floor from there, and the camera shows it lying.
+        player.app.advance(3.0);
+        let lies = player.paper().translation;
+        assert!(lies.y < 0.3 && player.sees(lies), "the camera shows the plane where it lies: {lies}");
+        let fell = lies.with_y(0.0).distance(landing.point.with_y(0.0));
+        assert!(fell < 0.8, "below the place it hit, {fell} m from it");
         let eye = player.app.camera().expect("a frame was drawn").eye;
         let inside = eye.x < hall.length - hall.throw_line && eye.y < hall.height && eye.z.abs() < hall.width / 2.0;
         assert!(inside, "from inside the hall: {eye}");
     }
 }
 
-fn landed_at(player: &Player) -> paper_geom::DVec3 {
-    player.landed().flown.last().position
-}
-
 #[test]
 fn a_landing_behind_the_throw_line_is_named_with_its_distance() {
     let mut player = Player::desktop();
-    let mut back = glide(1.5);
     let point = paper_geom::DVec3::new(-1.2, 0.0, 0.3);
-    back.end = End::Touched(Landing { time: 1.5, point, distance: point.x, obstacle: Obstacle::Floor });
-    player.show_landed(back, FlightClass::Stalled);
+    let landing = Landing { time: 1.5, point, distance: point.x, obstacle: Obstacle::Floor };
+    let back = Flown::from_states(glide_states(1.5), Some(Ending::Landed(landing)), &player.handling());
+    let class = back.report().class;
+    player.show_landed(back);
     assert!(player.app.shows_text(&Unit::Metres.format(-1.2)), "the distance is negative");
-    let sentence = format!("{} {}", text::sentence(FlightClass::Stalled), text::BEHIND_THE_LINE);
+    let sentence = format!("{} {}", text::sentence(&class), text::BEHIND_THE_LINE);
     assert!(player.app.shows_text(&sentence), "{sentence}");
     assert!(player.app.is_visible("throw-again"));
 }
@@ -135,13 +140,22 @@ fn a_landing_behind_the_throw_line_is_named_with_its_distance() {
 #[test]
 fn wings_that_fold_in_the_air_end_the_flight_with_that_sentence() {
     let mut player = Player::desktop();
-    let mut folded = glide(1.0);
-    folded.end = End::FoldedUp;
-    let at = folded.last().position;
-    player.show_landed(folded, FlightClass::FoldedUp);
-    assert!(player.app.shows_text(text::sentence(FlightClass::FoldedUp)), "the card says what happened");
+    let states = glide_states(1.0);
+    let at = states[states.len() - 1].position;
+    let member = Member::Half(Half::Left);
+    let fold_up = FoldUp { time: 1.0, position: at, member, load_factor: 7.0 };
+    let folded = Flown::from_states(states, Some(Ending::FoldedUp(fold_up)), &player.handling());
+    assert_eq!(folded.report().class, FlightClass::FoldedUp { member }, "the report names the end");
+    player.show_landed(folded);
+    let sentence = text::sentence(&FlightClass::FoldedUp { member });
+    assert!(player.app.shows_text(&sentence), "the card says what happened: {sentence}");
     assert!(player.app.shows_text(&Unit::Metres.format(at.x)), "and how far the plane had come");
-    assert!(player.sees(at) && player.app.is_visible("throw-again"));
+    assert!(player.app.is_visible("throw-again"));
+    // It does not hang in the air: it falls to the floor, and the camera
+    // shows it there.
+    player.app.advance(2.0);
+    let lies = player.paper().translation;
+    assert!(lies.y < 0.2 && player.sees(lies), "the folded paper lies on the floor: {lies}");
 }
 
 #[test]
@@ -154,10 +168,11 @@ fn a_flight_that_never_lands_is_stopped_at_the_cut_off() {
     player.throw_exact();
     player.land();
     let landed = player.landed();
-    assert_eq!(landed.flown.end, End::CutOff);
+    assert_eq!(landed.flown.ending(), None);
     assert!((landed.flown.duration() - CUT_OFF).abs() < 1e-6);
     assert!(player.app.shows_text(&text::cut_off(CUT_OFF)), "the card says that the flight was stopped");
-    assert!(player.app.shows_text(&Unit::Metres.format(landed.reading().distance)), "and how far it had come");
+    let distance = landed.flown.report().numbers.distance;
+    assert!(player.app.shows_text(&Unit::Metres.format(distance)), "and how far it had come");
     player.app.click("replay").expect("a stopped flight can be replayed");
     player.app.advance(0.2);
     player.app.click("replay-close").expect("the replay can be closed");
@@ -243,12 +258,12 @@ fn a_phone_with_the_sheet_open_throws_and_shows_its_result() {
         player.land();
         player.app.advance(0.5);
         let view = player.view();
-        for control in ["throw-again", "replay", "change-plane"] {
+        for control in ["throw-again", "replay"] {
             let rect = player.app.control(control).unwrap_or_else(|| panic!("{control} is on the card")).rect;
             assert!(view.contains_rect(rect), "sideways {sideways}: {control} at {rect:?} in {view:?}");
             assert!(rect.height() >= 44.0, "a full touch target");
         }
-        let distance = Unit::Metres.format(player.landed().reading().distance);
-        assert!(player.app.shows_text(&distance), "the card shows the distance");
+        let distance = Unit::Metres.format(player.landed().flown.report().numbers.distance);
+        assert!(player.tells(&distance), "the card shows the distance");
     }
 }

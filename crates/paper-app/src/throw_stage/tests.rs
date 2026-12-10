@@ -3,20 +3,23 @@
 use std::sync::{Arc, Mutex};
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, TouchDeviceId, TouchId, TouchPhase};
-use paper_flight::{Environment, Landing, Obstacle, RigidState};
+use paper_flight::{Ending, Environment, Handling, Landing, Obstacle, RigidState};
 use paper_geom::{DQuat, DVec3};
 
-use super::classify::{FlightClass, classify};
-use super::flight::{Airframe, End, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, STEPS_PER_FRAME, interval};
+use super::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, STEPS_PER_FRAME, interval};
 use super::settings::{ReleaseAngles, Strength, ThrowMode, ThrowSettings};
-use super::{Flying, Landed, Phase, Session, ThrowOrigin, ThrowState, record};
+use super::{Flying, Landed, Phase, Session, ThrowOrigin, ThrowState, record, text};
 use crate::headless::Headless;
 use crate::plane::{Origin, Plane};
 use crate::state::{ScreenMut, Stage};
 
 mod edges;
 mod flying;
+mod input;
+mod landing;
+mod layout;
 mod pictures;
+mod report;
 mod snapshots;
 mod throwing;
 
@@ -94,6 +97,12 @@ impl Player {
 
     fn key(key: Key, pressed: bool) -> Event {
         Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE }
+    }
+
+    /// One frame in which a key that is held down repeats, as the system
+    /// makes it after half a second.
+    fn key_repeats(&mut self, key: Key) {
+        self.send([Event::Key { key, physical_key: None, pressed: true, repeat: true, modifiers: Modifiers::NONE }]);
     }
 
     fn key_down(&mut self, key: Key) {
@@ -184,14 +193,36 @@ impl Player {
         self.until_done(20.0);
     }
 
-    /// Puts `flown` on the screen as a flight that has just landed, without
-    /// flying it: what the screen shows of a landing then does not change
-    /// with the flight model.
-    fn show_landed(&mut self, flown: Flown, class: FlightClass) {
+    /// How the plane in the hand handles.
+    fn handling(&mut self) -> Handling {
+        *self.session().airframe.handling()
+    }
+
+    /// A flight made by hand of the plane in the hand. See [`glide`].
+    fn glide(&mut self, seconds: f64) -> Flown {
+        glide(seconds, &self.handling())
+    }
+
+    /// Puts `flown` on the screen as a flight that landed a second ago,
+    /// without flying it: what the screen shows of a landing then does not
+    /// change with the flight model.
+    fn show_landed(&mut self, flown: Flown) {
         self.state().log.add(flown.path(record::LINE_POINTS));
-        self.session().phase = Phase::Landed(Landed { flown, class, origin: ThrowOrigin::Exact, shown_for: 1.0 });
+        let session = self.session();
+        let landed = Landed { shown_for: 1.0, ..Landed::new(flown, ThrowOrigin::Exact, &session.airframe) };
+        session.phase = Phase::Landed(landed);
         // The camera goes to the plane.
         self.app.advance(2.5);
+    }
+
+    /// True if a piece of text on the screen has `words` in it.
+    fn tells(&self, words: &str) -> bool {
+        self.app.texts().iter().any(|shown| shown.text.contains(words))
+    }
+
+    /// The pose of the paper in the last frame.
+    fn paper(&self) -> paper_render::Pose {
+        self.app.scene().and_then(|scene| scene.paper.as_ref()).expect("the plane is drawn").pose
     }
 
     /// Where a point of the hall shows in the window, in points. `None`
@@ -230,11 +261,27 @@ impl Player {
 }
 
 /// A flight made by hand: released at 6 m/s and 10° up, it glides down the
-/// hall, drifts a little to the right and lands after `seconds`.
-fn glide(seconds: f64) -> Flown {
+/// hall, drifts a little to the right and lands after `seconds`. The report
+/// on it is the one `paper-flight` writes for a plane that handles as
+/// `handling` says.
+fn glide(seconds: f64, handling: &Handling) -> Flown {
+    let mut flown = Flown::from_states(glide_states(seconds), Some(floor_landing(seconds)), handling);
+    flown.thrown = ThrowSettings { speed: 6.1, angles: ReleaseAngles::default() };
+    flown
+}
+
+/// A landing on the floor where [`glide_states`] ends.
+fn floor_landing(seconds: f64) -> Ending {
+    let states = glide_states(seconds);
+    let point = states[states.len() - 1].position;
+    Ending::Landed(Landing { time: seconds, point, distance: point.x, obstacle: Obstacle::Floor })
+}
+
+/// The states of [`glide`].
+fn glide_states(seconds: f64) -> Vec<RigidState> {
     let count = (seconds / interval()).round() as usize;
     let fall = 2.0 * (1.8 + seconds) / (seconds * seconds);
-    let states: Vec<RigidState> = (0..=count)
+    (0..=count)
         .map(|index| {
             let time = index as f64 * interval();
             let velocity = DVec3::new(6.0, 1.0 - fall * time, 0.2);
@@ -243,32 +290,34 @@ fn glide(seconds: f64) -> Flown {
             let orientation = DQuat::from_rotation_z(climb + 0.08);
             RigidState { position, velocity, orientation, angular_velocity: DVec3::ZERO }
         })
-        .collect();
-    let point = states[count].position;
-    let landing = Landing { time: seconds, point, distance: point.x, obstacle: Obstacle::Floor };
-    let mut flown = Flown::from_states(states, End::Touched(landing));
-    flown.thrown = ThrowSettings { speed: 6.1, angles: ReleaseAngles::default() };
-    flown
+        .collect()
 }
 
 /// Prints what every plane of the gallery does with the three marked
-/// strengths, and what a physics step costs for it. Not a check: run it
-/// with `--ignored --nocapture` to judge the defaults and the budget.
+/// strengths, as the flight report names it and as the card words it, and
+/// what the plane and a physics step cost. Not a check: run it with
+/// `--ignored --nocapture` to judge the words, the defaults and the budget.
 #[test]
 #[ignore = "prints a table for a person to read"]
 fn the_flights_of_the_gallery_planes_are_printed() {
     for origin in Origin::all() {
         let plane = Plane::new(origin);
         let Ok(ready) = plane.flight_ready() else {
-            println!("{:<22} cannot be thrown", origin.id());
+            println!("{:<16} cannot be thrown", origin.id());
             continue;
         };
         let start = std::time::Instant::now();
-        let model = Airframe::new(ready.geometry()).expect("a plane that folds has paper");
-        println!("{:<22} is ready to fly after {:.1} ms", origin.id(), start.elapsed().as_secs_f64() * 1e3);
+        let mut airframe = Airframe::new(ready.geometry(), &Environment::default()).expect("a plane has paper");
+        let modelled = start.elapsed().as_secs_f64() * 1e3;
+        let start = std::time::Instant::now();
+        airframe.stiffen();
+        let stiffened = start.elapsed().as_secs_f64() * 1e3;
+        println!("{:<16} model and handling {modelled:.1} ms, stiffness {stiffened:.1} ms", origin.id());
+        println!("{:<16} {}", "", text::speeds(airframe.handling()));
+        println!("{:<16} {}", "", text::verdict(airframe.handling().balance.verdict()));
         for strength in Strength::ALL {
             let thrown = ThrowSettings { speed: strength.speed(), angles: ReleaseAngles::default() };
-            let mut flight = Flight::start(&model, thrown, Environment::default()).expect("inside the hall");
+            let mut flight = Flight::start(&mut airframe, thrown, Environment::default()).expect("inside the hall");
             let start = std::time::Instant::now();
             let mut steps = 0;
             let end = loop {
@@ -280,21 +329,18 @@ fn the_flights_of_the_gallery_planes_are_printed() {
             };
             let each = start.elapsed().as_secs_f64() / steps.max(1) as f64;
             let flown = flight.flown(end);
-            let last = flown.last().velocity;
-            let down = (-last.y).atan2(last.with_y(0.0).length()).to_degrees();
-            let highest = flown.states().map(|(_, state)| state.position.y).fold(0.0, f64::max);
-            let landed = match end {
-                End::Touched(landing) => format!("{:>6.1} m on the {:?}", landing.distance, landing.obstacle),
-                End::CutOff => "still flying".to_owned(),
-                End::FoldedUp => format!("{:>6.1} m, folded up", flown.last().position.x),
-            };
+            let report = flown.report();
+            let events: Vec<String> = report.events.iter().map(text::event_at).collect();
             println!(
-                "{:<22} {:>4.0} m/s: {landed:<24} {:>5.1} s  {:<16} ends {down:>3.0}° down at {:>4.1} m/s, top {highest:>4.1} m, step {:>5.1} µs, frame {:>4.1} ms, fast frame {:>5.1} ms",
+                "{:<16} {:>4.0} m/s | {:>6.1} m | {:>5.1} s | {:<34} | {:<52} | {:?} | {} | step {:.1} µs, frame {:.1} ms, fast frame {:.1} ms",
                 origin.id(),
                 thrown.speed,
-                flown.duration(),
-                format!("{:?}", classify(&flown)),
-                last.length(),
+                report.numbers.distance,
+                report.numbers.time_aloft,
+                text::sentence(&report.class),
+                report.tip.as_ref().map(text::tip).unwrap_or_default(),
+                report.class,
+                events.join("; "),
                 each * 1e6,
                 each * STEPS_PER_FRAME as f64 * 1e3,
                 each * FAST_STEPS_PER_FRAME as f64 * 1e3,

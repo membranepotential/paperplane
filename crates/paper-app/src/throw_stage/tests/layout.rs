@@ -1,0 +1,222 @@
+//! Small windows: the main action is in sight, the cards leave the plane
+//! in sight, the hints fit, and entering the step does not hold up a frame.
+
+use egui::{Key, Rect};
+
+use super::{FRAME, Player};
+use crate::graphics::{Api, Graphics};
+use crate::headless::Headless;
+use crate::state::Step;
+use crate::throw_stage::settings::ThrowMode;
+use crate::throw_stage::{Phase, release_point, text};
+
+/// The windows the screen must work in: a desktop, a small laptop, a phone
+/// upright and on its side, and the smallest phone.
+fn windows() -> Vec<(&'static str, Player)> {
+    let phone = |width: f32, height: f32| Player::at(Headless::new(width, height).scale(2.0).touch(true));
+    vec![
+        ("desktop", Player::desktop()),
+        ("small laptop", Player::at(Headless::new(900.0, 520.0))),
+        ("phone", Player::phone()),
+        ("phone on its side", Player::phone_sideways()),
+        ("small phone", phone(320.0, 568.0)),
+    ]
+}
+
+fn window(player: &Player) -> Rect {
+    let [width, height] = player.app.pixel_size().map(|pixels| pixels as f32 / player.app.pixels_per_point());
+    Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height))
+}
+
+/// With the exact values, "Throw" is the main action. It is in sight in
+/// every window, with the sheet of a phone open or closed, and it throws.
+#[test]
+fn throw_is_in_sight_with_the_exact_values_in_every_window() {
+    for (name, mut player) in windows() {
+        player.state().mode = ThrowMode::Exact;
+        let has_sheet = window(&player).width() < 720.0;
+        for sheet_open in [false, true] {
+            if has_sheet {
+                player.app.core_mut().set_sheet_open(sheet_open);
+            }
+            player.app.advance(0.5);
+            let button = player.app.control("throw").unwrap_or_else(|| panic!("{name}: Throw is on the screen"));
+            let least = if has_sheet { 44.0 } else { 28.0 };
+            assert!(button.enabled && window(&player).contains_rect(button.rect), "{name}: {:?}", button.rect);
+            assert!(button.rect.height() >= least && button.rect.width() >= 60.0, "{name}: whole, {:?}", button.rect);
+            if sheet_open && has_sheet {
+                assert!(player.app.is_visible("throw-speed"), "{name}: beside the fields it throws");
+            }
+        }
+        player.app.click("throw").unwrap_or_else(|error| panic!("{name}: {error:?}"));
+        assert!(matches!(player.phase(), Phase::Flying(_)), "{name}: it throws");
+        player.land();
+        assert!(player.app.is_visible("throw"), "{name}: and is there again for the next throw");
+    }
+}
+
+/// The result leaves the landed plane in sight, and on a small view the
+/// card can be taken away and brought back.
+#[test]
+fn the_result_card_leaves_the_plane_in_sight_and_can_be_hidden_on_a_small_view() {
+    for (name, mut player) in windows() {
+        let flown = player.glide(3.0);
+        player.show_landed(flown);
+        player.app.advance(1.0);
+        let view = player.view();
+        let card = player.app.control("throw-result").unwrap_or_else(|| panic!("{name}: the card shows")).rect;
+        assert!(view.expand(1.0).contains_rect(card), "{name}: the card is on the view: {card:?} in {view:?}");
+        let plane = player.on_screen(player.paper().translation).expect("in front of the camera");
+        assert!(view.contains(plane) && !card.contains(plane), "{name}: the plane at {plane:?} is beside {card:?}");
+        let free = 1.0 - card.area() / view.area();
+        assert!(free > 0.4, "{name}: the card leaves {:.0} % of the hall", free * 100.0);
+        for control in ["throw-again", "replay"] {
+            let rect = player.app.control(control).unwrap_or_else(|| panic!("{name}: {control} is on the card")).rect;
+            assert!(card.contains_rect(rect), "{name}: {control} at {rect:?} in {card:?}");
+        }
+
+        if !player.app.is_visible("card-hide") {
+            assert!(view.height() >= 420.0, "{name}: a small view has the short card");
+            continue;
+        }
+        player.app.click("card-hide").expect("just seen");
+        assert!(!player.app.is_visible("throw-result") && !player.app.is_visible("throw-again"), "{name}: hidden");
+        assert!(matches!(player.phase(), Phase::Landed(_)), "{name}: the result is still there");
+        // The whole hall is free, and a drag still turns the view.
+        let (from, to) = (player.in_view(0.3, 0.5), player.in_view(0.6, 0.6));
+        player.app.touch_drag(from, to);
+        assert!(matches!(player.phase(), Phase::Landed(_)));
+        player.app.click("card-show").unwrap_or_else(|error| panic!("{name}: the tool row brings it back: {error:?}"));
+        assert!(player.app.is_visible("throw-again") && !player.app.is_visible("card-show"), "{name}: back");
+    }
+}
+
+/// The card of a replay stands at the bottom of the view. The top belongs
+/// to the shell's notices, such as the warning of a software renderer.
+#[test]
+fn the_replay_card_stands_clear_of_the_warning_line() {
+    for (name, mut player) in windows() {
+        let software = Graphics { api: Api::OpenGl, adapter: "llvmpipe".to_owned(), software: true };
+        player.app.core_mut().set_graphics(software);
+        let flown = player.glide(3.0);
+        player.show_landed(flown);
+        player.app.click("replay").expect("the card offers it");
+        player.app.advance(0.3);
+        let warning =
+            player.app.control("software-warning").unwrap_or_else(|| panic!("{name}: the warning shows")).rect;
+        let card = player.app.control("throw-replay").unwrap_or_else(|| panic!("{name}: the replay has its card")).rect;
+        assert!(!card.intersects(warning), "{name}: {card:?} and {warning:?} overlap");
+        assert!(card.center().y > player.view().center().y, "{name}: the card is in the lower half");
+        for control in ["replay-slow", "replay-close"] {
+            let rect = player.app.control(control).unwrap_or_else(|| panic!("{name}: {control} shows")).rect;
+            assert!(!rect.intersects(warning) && player.view().contains_rect(rect), "{name}: {control} at {rect:?}");
+        }
+    }
+}
+
+/// The hint line is one line. What it says fits the narrowest window in
+/// every state of the screen.
+#[test]
+fn the_hints_fit_the_narrowest_phone() {
+    for width in [320.0, 390.0] {
+        let mut player = Player::at(Headless::new(width, 568.0).scale(2.0).touch(true));
+        let shows = |player: &Player, hint: &str| {
+            assert!(player.app.shows_text(hint), "{width} pt: \"{hint}\" shows whole, not {:?}", cut(player));
+        };
+        shows(&player, text::HINT_AIM_TOUCH);
+        let aim = player.in_view(0.6, 0.6);
+        player.finger_down(aim);
+        player.app.advance(0.3);
+        shows(&player, text::HINT_CHARGING_TOUCH);
+        player.finger_up(aim);
+        player.app.advance(FRAME);
+        shows(&player, text::HINT_FLYING_TOUCH);
+        player.land();
+        shows(&player, text::HINT_LANDED_TOUCH);
+        player.app.click("replay").expect("the card offers it");
+        shows(&player, text::HINT_REPLAY_TOUCH);
+        player.app.click("replay-close").expect("the replay can be closed");
+        player.app.click("throw-series").expect("the tool row offers it");
+        shows(&player, text::HINT_SERIES_TOUCH);
+        player.until_done(600.0);
+        shows(&player, text::HINT_SERIES_DONE_TOUCH);
+        player.app.click("throw-again").expect("the card offers it");
+        player.land();
+        player.state().mode = ThrowMode::Exact;
+        player.app.advance(0.5);
+        player.app.tap_lasting("view", 0.2).expect("the view is there");
+        player.app.advance(FRAME);
+        shows(&player, text::HINT_EXACT_TOUCH);
+    }
+}
+
+/// The texts of the last frame that were cut to fit.
+fn cut(player: &Player) -> Vec<&str> {
+    player.app.texts().iter().filter(|shown| shown.text.ends_with('…')).map(|shown| shown.text.as_str()).collect()
+}
+
+/// The gauge stands beside what the player aims with: it covers neither
+/// the plane in the hand nor the place of the finger.
+#[test]
+fn the_charge_gauge_covers_neither_the_plane_nor_the_finger() {
+    for (name, mut player) in windows() {
+        let touch = player.app.control("view").is_some() && name.contains("phone");
+        let hand = player.on_screen(release_point()).expect("the hand is in the picture");
+        // With the key, and with a press right at the plane.
+        player.key_down(Key::Space);
+        player.app.advance(0.2);
+        let view = player.view();
+        let gauge = player.app.control("charge-gauge").unwrap_or_else(|| panic!("{name}: the gauge shows")).rect;
+        assert!(view.contains_rect(gauge), "{name}: the gauge is on the hall: {gauge:?} in {view:?}");
+        assert!(!gauge.contains(hand), "{name}: charged with the key, the gauge at {gauge:?} covers the plane");
+        player.key_down(Key::Escape);
+        player.key_up(Key::Escape);
+        player.key_up(Key::Space);
+
+        let near = hand + egui::vec2(-30.0, 10.0);
+        if touch {
+            player.finger_down(near)
+        } else {
+            player.press(near)
+        };
+        player.app.advance(0.2);
+        let gauge = player.app.control("charge-gauge").unwrap_or_else(|| panic!("{name}: the gauge shows")).rect;
+        assert!(view.contains_rect(gauge), "{name}: {gauge:?} in {view:?}");
+        assert!(!gauge.contains(hand), "{name}: pressed near the plane, the gauge at {gauge:?} covers it");
+        assert!(!gauge.contains(near), "{name}: the gauge is not under the pointer");
+    }
+}
+
+/// How stiff the plane is takes the longest to work out. The first frame
+/// of the step is drawn without it, the second works it out, and coming
+/// back with the same plane costs nothing.
+#[test]
+fn entering_the_step_leaves_the_stiffness_for_the_second_frame_and_keeps_it_for_the_plane() {
+    let mut player = Player::desktop();
+    player.app.click("step-shape").expect("the steps are in the top bar");
+    player.state().log = Default::default();
+    player.app.core_mut().app_mut().go_to(Step::Throw).expect("the dart can be thrown");
+    assert!(!player.session().airframe.is_stiffened(), "entering works out the model and the handling only");
+    player.app.pause(0.0);
+    assert!(!player.session().airframe.is_stiffened(), "the first frame is drawn without the stiffness");
+    assert!(player.app.repaint_after().is_zero(), "and asks for the second");
+    assert!(player.app.is_visible("balance") && player.app.scene().is_some_and(|scene| scene.paper.is_some()));
+    player.app.pause(0.0);
+    assert!(player.session().airframe.is_stiffened(), "the second frame works it out");
+    assert!(player.state().log.airframe().is_some_and(|kept| kept.is_stiffened()), "and the screen keeps it");
+    player.app.advance(2.0);
+    assert!(!player.app.repaint_after().is_zero(), "then the window sleeps");
+
+    player.app.click("step-shape").expect("the steps are in the top bar");
+    player.app.core_mut().app_mut().go_to(Step::Throw).expect("the dart can be thrown");
+    assert!(player.session().airframe.is_stiffened(), "coming back finds the plane as it was left");
+
+    // A throw in the very first frame does not wait for the second.
+    let mut player = Player::desktop();
+    player.app.click("step-shape").expect("the steps are in the top bar");
+    player.state().log = Default::default();
+    player.state().mode = ThrowMode::Exact;
+    player.app.core_mut().app_mut().go_to(Step::Throw).expect("the dart can be thrown");
+    player.key_down(Key::Space);
+    assert!(matches!(player.phase(), Phase::Flying(_)), "the throw works out what it needs");
+}
