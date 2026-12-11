@@ -1,5 +1,6 @@
 # Runs one case: julia -t 3 --project=tools/flow-sim tools/flow-sim/run.jl <preset> [key=value ...]
 # Presets: see `PRESETS` below. Every field of `FlowSim.Case` can be overridden, e.g. L=128 gpu=true.
+# With stiffness=<D / (rho ut^2 L^3)> the chord bends (a chain of links=<n> links, default 24).
 const GPU = any(==("gpu=true"), ARGS)
 if GPU
     using CUDA
@@ -35,21 +36,29 @@ function parse_value(T, s)
     T === Bool && return parse(Bool, s)
     T === Int && return parse(Int, s)
     v = Meta.parse(s)                       # numbers and simple quotients such as 1/32
-    Float64(v isa Expr ? eval(v) : v)
+    Float64(v isa Number ? v : eval(v))
 end
 
 function main(args)
     isempty(args) && (println("presets: ", join(sort(collect(keys(PRESETS))), ", ")); return)
     preset = PRESETS[args[1]]
     kw = Dict{Symbol,Any}()
+    stiffness = nothing; links = 24
     for arg in args[2:end]
         k, v = split(arg, "="; limit=2)
-        kw[Symbol(k)] = parse_value(fieldtype(FlowSim.Case, Symbol(k)), v)
+        if k == "stiffness"
+            stiffness = parse_value(Float64, v)
+        elseif k == "links"
+            links = parse(Int, v)
+        else
+            kw[Symbol(k)] = parse_value(fieldtype(FlowSim.Case, Symbol(k)), v)
+        end
     end
     haskey(kw, :name) || (kw[:name] = args[1])
     c = preset(; kw...)
     println(c); println("I* = ", FlowSim.istar(c))
-    FlowSim.run_case(c; mem=GPU ? CuArray : Array)
+    mem = GPU ? CuArray : Array
+    stiffness === nothing ? FlowSim.run_case(c; mem) : FlowSim.run_chain(c; stiffness, links, mem)
 end
 
 main(ARGS)

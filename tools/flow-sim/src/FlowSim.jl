@@ -17,12 +17,12 @@ module FlowSim
 
 using WaterLily, BiotSavartBCs, StaticArrays, Printf, LinearAlgebra
 using WaterLily: conv_diff!, BDIM!, CFL, perBC!, project_source, mult, L₁, L₁L∞, Vcycle!, smooth!,
-    l1n_tol, ∂, @loop, @inside, total_force_and_moment
+    l1n_tol, ∂, @loop, @inside, inside, total_force_and_moment
 # `inside_u` is BiotSavartBCs' own (indices with the component), not WaterLily's (cells only).
 using BiotSavartBCs: BiotSavartPoisson, fill_ω!, body_ω!, biotBC!, pflowBC!, inside_u
 using Base: front
 
-export Section, Case, run_case, paper_case, plate_case
+export Case, run_case, run_chain, paper_case, plate_case
 
 # ------------------------------------------------------------------ shapes
 # Signed distance in body axes: x along the chord, y along the normal. `a` is half the
@@ -292,5 +292,7 @@ function run_case(c::Case; mem=Array, log=stdout)
     @printf(log, "%s done: %d steps, %.0f s, %.1f ns per cell and step\n", c.name, step, wall, 1e9 * wall / (step * N^2))
     path, (; steps=step, wall, cells=N^2)
 end
+
+include("Chain.jl")
 
 end # module

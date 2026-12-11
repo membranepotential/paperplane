@@ -107,7 +107,7 @@ Our own calculations behind numbers in the docs; not copyrighted, kept here so t
 
 ## Sources from the web
 
-The earlier research rounds (pages 01 to 11) downloaded reports, saved pages and videos that anyone can load. They are sorted into `web/<topic>/` and `media/`: 253 files, 967 MB (157 reports and papers, 60 saved pages, 3 archives of fold diagrams, 7 videos with captions). Their inventory is [web-sources.md](web-sources.md).
+The earlier research rounds (pages 01 to 11) downloaded reports, saved pages and videos that anyone can load. They are sorted into `web/<topic>/` and `media/`: 258 files, 973 MB (162 reports and papers, 60 saved pages, 3 archives of fold diagrams, 7 videos with captions). Their inventory is [web-sources.md](web-sources.md).
 
 ## Not copied
 
