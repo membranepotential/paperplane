@@ -540,7 +540,7 @@ fn button_in_row(ui: &mut Ui, id: &'static str, label: &str) -> bool {
 }
 
 /// The sentence of the card for a flight: what happened, from the report,
-/// and where it ended if that was behind the throw line.
+/// what it hit, and where it ended if that was behind the throw line.
 pub(super) fn told(flown: &Flown) -> String {
     let report = flown.report();
     match flown.ending() {
@@ -551,7 +551,7 @@ pub(super) fn told(flown: &Flown) -> String {
         }
         Some(ending) => {
             let behind = report.numbers.distance < 0.0;
-            text::what_happened(&report.class, ending.landing().map(|landing| landing.obstacle).filter(|_| behind))
+            text::what_happened(&report.class, ending.landing().map(|landing| landing.obstacle), behind)
         }
     }
 }

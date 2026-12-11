@@ -230,6 +230,9 @@ fn entering_the_step_leaves_the_stiffness_for_the_second_frame_and_keeps_it_for_
     assert!(player.session().airframe.is_stiffened(), "the second frame works it out");
     let plane = player.app.core().app().thrown_plane().expect("the Throw step is open").clone();
     assert_eq!(player.state().missing_for(&plane), None, "and the screen keeps it");
+    // The Classic dart holds at the top of the slider: three test throws
+    // of up to 2.5 s each, then the scan ends (D77).
+    player.until_marked(Paper::Stiff);
     player.app.advance(2.0);
     assert!(!player.app.repaint_after().is_zero(), "then the window sleeps");
 

@@ -70,7 +70,7 @@ const LOOK_RATE: f64 = 18.0;
 /// Before, it hangs back: the plane pulls away from the thrower's place,
 /// as it does for a person who watches it go.
 const CATCH_UP: f64 = 1.0;
-/// The camera keeps this far from the floor, the walls and the ceiling.
+/// The camera keeps this far from the floor, the walls and the roof.
 const CLEARANCE: f64 = 0.3;
 /// The subject stays inside this share of the picture, from its middle to
 /// its edge.
@@ -265,11 +265,25 @@ fn upright(eye: DVec3, target: DVec3) -> DVec3 {
     if (eye - target).with_y(0.0).length() < 0.05 { eye - DVec3::X * 0.1 } else { eye }
 }
 
-/// `eye` moved inside the hall, clear of its sides.
+/// `eye` moved inside the hall, clear of its floor, its walls, its roof and
+/// the beams under the roof (review R16: a box up to the ridge let the eye
+/// sit above the roof near the eaves).
+///
+/// Along the side walls and under the roof it keeps [`CLEARANCE`] plus the
+/// depth of an arch, the deepest beam. Under the roof that holds for an
+/// ellipse that is the roof's, scaled about the top of the side walls: it
+/// lies at least `(1 - scale) · min(half width, rise)` inside the roof. An
+/// eye above it comes straight down onto it.
 fn inside(eye: DVec3, hall: &Hall) -> DVec3 {
-    let low = DVec3::new(hall.start, 0.0, -hall.half_width) + DVec3::splat(CLEARANCE);
-    let high = DVec3::new(hall.end, hall.ridge_height(), hall.half_width) - DVec3::splat(CLEARANCE);
-    eye.clamp(low, high.max(low))
+    let margin = CLEARANCE + hall.arch.depth;
+    let side = (hall.half_width - margin).max(0.0);
+    let x = eye.x.clamp(hall.start + CLEARANCE, (hall.end - CLEARANCE).max(hall.start + CLEARANCE));
+    let z = eye.z.clamp(-side, side);
+    let scale = (1.0 - margin / hall.half_width.min(hall.rise)).max(0.0);
+    let across = z / (scale * hall.half_width).max(f64::EPSILON);
+    let under_roof = hall.wall_height + scale * hall.rise * (1.0 - across * across).max(0.0).sqrt();
+    let y = eye.y.clamp(CLEARANCE, under_roof.max(CLEARANCE));
+    DVec3::new(x, y, z)
 }
 
 /// A still view of `subject` from the direction `yaw` and `pitch`, with
@@ -411,8 +425,9 @@ mod tests {
         }
     }
 
-    /// Near every side of the hall, the camera is inside it, and the plane
-    /// stays in the picture.
+    /// Near every side of the hall, the camera is inside it, clear of the
+    /// beams under the roof, also near the eaves, and the plane stays in
+    /// the picture.
     #[test]
     fn the_camera_never_leaves_the_hall() {
         let hall = paper_geom::HALL;
@@ -423,17 +438,22 @@ mod tests {
             DVec3::new(40.0, 3.0, -14.7),
             DVec3::new(40.0, 0.1, 14.7),
             DVec3::new(110.5, 2.0, 0.0),
+            // Up under the roof near the eaves, where the roof is lower
+            // than the ridge.
+            DVec3::new(40.0, 7.4, 13.6),
+            DVec3::new(41.0, 7.0, -13.9),
         ];
+        // How high the roof is above the floor at `z` across the hall.
+        let roof = |z: f64| hall.wall_height + hall.rise * (1.0 - (z / hall.half_width).powi(2)).max(0.0).sqrt();
+        let beam = hall.arch.depth;
         for place in places {
             for velocity in [DVec3::X * 9.0, DVec3::NEG_X * 5.0, DVec3::Z * 6.0, DVec3::NEG_Z * 6.0, DVec3::Y * 8.0] {
                 for shot in [Shot::flight(place, velocity, 1.0, DVec3::X), Shot::rest(place, DVec3::X, (-0.4, 0.3))] {
                     let camera = settled(&shot, &hall, 1.5);
                     let eye = camera.eye;
-                    assert!(
-                        eye.y >= CLEARANCE - 1e-9 && eye.y <= hall.ridge_height() - CLEARANCE + 1e-9,
-                        "{place}: {eye}"
-                    );
-                    assert!(eye.z.abs() <= hall.half_width - CLEARANCE + 1e-9, "{place}: {eye}");
+                    assert!(eye.y >= CLEARANCE - 1e-9, "{place}: {eye}");
+                    assert!(eye.y <= roof(eye.z) - beam - CLEARANCE + 1e-9, "under the roof and its beams: {eye}");
+                    assert!(eye.z.abs() <= hall.half_width - beam - CLEARANCE + 1e-9, "{place}: {eye}");
                     assert!(eye.x >= hall.start + CLEARANCE - 1e-9, "{place}: {eye}");
                     assert!(eye.x <= hall.end - CLEARANCE + 1e-9, "{place}: {eye}");
                     assert!(in_picture(&camera, place, 1.5), "the plane at {place} is seen from {eye}");

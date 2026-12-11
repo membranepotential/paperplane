@@ -91,7 +91,10 @@ enum Step {
     /// The top of the slider. The load of the release grows with the
     /// square of the speed, and at 35 m/s it is ten times or more the load
     /// of a dive from a slow toss, so a plane that holds there holds at
-    /// every speed (true over R13's sweep of the gallery).
+    /// every speed (true over R13's sweep of the gallery). Since the top is
+    /// 25 m/s ([`FASTEST`](crate::throw_stage::settings::FASTEST)) the load there is half
+    /// that, five times or more; every mark of the gallery stayed where it
+    /// was (checked at 10°, 30° and 45° up with both papers, 2026-12-11).
     Top,
     /// The speed `place` [`SCAN_STEP`]s above the bottom of the slider, in
     /// a scan that goes up `stride` of them at a time.

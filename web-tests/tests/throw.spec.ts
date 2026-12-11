@@ -14,25 +14,32 @@ import { open, press, settle, state, type ThrowState } from "./app";
 const HOLD = 400;
 
 /**
+ * The surfaces a flight can hit ahead of the throw line, as the card names
+ * them (`text::what_happened` in `crates/paper-app/src/throw_stage/text.rs`).
+ */
+const SURFACE = "(the far wall|a side wall|the roof|a beam under the roof)";
+
+/**
  * The sentences the result card has for a flight that landed ahead of the
- * throw line (`text::sentence` in `crates/paper-app/src/throw_stage/text.rs`).
+ * throw line (`text::sentence` and `text::what_happened`). A flight that
+ * ends on a wall, the roof or a beam names it.
  */
 const SENTENCES = [
-  /^Glided to the floor\.$/,
-  /^Dived into the floor\.$/,
-  /^Stalled, then recovered\.$/,
-  /^Stalled and dropped\.$/,
-  /^Stalled( twice| \d+ times)\.$/,
-  /^Looped( twice| \d+ times)?\.$/,
-  /^Tumbled( twice| \d+ times)?\.$/,
-  /^Rolled over to the (left|right)\.$/,
-  /^Spiralled down to the (left|right)\.$/,
-  /^Turned away to the (left|right)\.$/,
-  /^Hit the wall\.$/,
-  /^Hit the ceiling\.$/,
+  "Glided to the floor\\.",
+  "Dived into the floor\\.",
+  "Stalled, then recovered\\.",
+  "Stalled and dropped\\.",
+  "Stalled( twice| \\d+ times)\\.",
+  "Looped( twice| \\d+ times)?\\.",
+  "Tumbled( twice| \\d+ times)?\\.",
+  "Rolled over to the (left|right)\\.",
+  "Spiralled down to the (left|right)\\.",
+  "Turned away to the (left|right)\\.",
+].map((sentence) => new RegExp(`^${sentence}( It hit ${SURFACE}\\.)?$`)).concat([
+  new RegExp(`^Hit ${SURFACE}\\.$`),
   /^Folded up as it left the hand\.$/,
   /^Folded up in the air \d+\.\d s after the release, at \d+\.\d m\/s\.$/,
-];
+]);
 
 async function thrown(page: Page): Promise<ThrowState> {
   const told = (await state(page)).throw;

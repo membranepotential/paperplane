@@ -271,7 +271,7 @@ pub fn sentence(class: &FlightClass) -> String {
         }
         FlightClass::TurnedAway { direction, turn: _ } => format!("Turned away {}.", to_the(direction)),
         FlightClass::HitWall => "Hit the wall.".to_owned(),
-        FlightClass::HitCeiling => "Hit the ceiling.".to_owned(),
+        FlightClass::HitCeiling => "Hit the roof.".to_owned(),
         // Which part gave way has no name a player knows. Not why: a slow
         // toss that climbs steeply folds some planes up too (R13). The card
         // says when and how fast ([`folded_up`]).
@@ -342,19 +342,22 @@ pub fn event_at(at: &FlightEvent) -> String {
     format!("{}: {}", Unit::Seconds.format(at.time()), event(at))
 }
 
-/// What happened in a flight that ended, and, if it ended behind the
-/// throw line, where: `behind` is what it ended on there. A plane that hit
-/// a wall, the roof or a beam there did not come down there.
-pub fn what_happened(class: &FlightClass, behind: Option<Obstacle>) -> String {
-    let Some(obstacle) = behind else { return sentence(class) };
-    let what = match obstacle {
-        Obstacle::Floor => return format!("{} It came down behind the throw line.", sentence(class)),
-        Obstacle::BackWall => "the wall behind the throw line",
-        // Not behind the line; named all the same.
-        Obstacle::FarWall => "the far wall",
-        Obstacle::SideWall => "a side wall behind the throw line",
-        Obstacle::Roof => "the roof behind the throw line",
-        Obstacle::RoofBeam => "a beam under the roof behind the throw line",
+/// What happened in a flight that ended on `ended_on`, and where: the
+/// surface it hit is named wherever it was hit (review R16), and the throw
+/// line where it ended `behind` it. On the floor ahead of the line the
+/// class says it all.
+pub fn what_happened(class: &FlightClass, ended_on: Option<Obstacle>, behind: bool) -> String {
+    let there = if behind { " behind the throw line" } else { "" };
+    let what = match ended_on {
+        None => return sentence(class),
+        Some(Obstacle::Floor) if behind => return format!("{} It came down{there}.", sentence(class)),
+        Some(Obstacle::Floor) => return sentence(class),
+        // Always behind the line, and named so.
+        Some(Obstacle::BackWall) => "the wall behind the throw line".to_owned(),
+        Some(Obstacle::FarWall) => "the far wall".to_owned(),
+        Some(Obstacle::SideWall) => format!("a side wall{there}"),
+        Some(Obstacle::Roof) => format!("the roof{there}"),
+        Some(Obstacle::RoofBeam) => format!("a beam under the roof{there}"),
     };
     match class {
         FlightClass::HitWall | FlightClass::HitCeiling => format!("Hit {what}."),
@@ -624,27 +627,30 @@ mod tests {
         assert_eq!(most_often(14, 20, &sentence(&FlightClass::Glide)), "14 of 20: glided to the floor.");
     }
 
-    /// A flight that ended behind the throw line says where it ended: on
-    /// the floor it came down; at the back wall, a side wall, the roof or a
-    /// beam it hit that, named by the obstacle the flight met.
+    /// A flight says what it hit, named by the obstacle the flight met,
+    /// ahead of the throw line too (review R16), and where it ended if that
+    /// was behind the line: on the floor it came down there.
     #[test]
-    fn a_flight_behind_the_throw_line_says_how_it_ended_there() {
-        let wall = what_happened(&FlightClass::HitWall, Some(Obstacle::BackWall));
-        assert_eq!(wall, "Hit the wall behind the throw line.");
-        let side = what_happened(&FlightClass::HitWall, Some(Obstacle::SideWall));
-        assert_eq!(side, "Hit a side wall behind the throw line.");
-        let roof = what_happened(&FlightClass::HitCeiling, Some(Obstacle::Roof));
-        assert_eq!(roof, "Hit the roof behind the throw line.");
-        let looped = what_happened(&FlightClass::Loop { loops: 1 }, Some(Obstacle::BackWall));
+    fn a_flight_says_what_it_hit_and_where_it_ended() {
+        let hit = |class: FlightClass, obstacle: Obstacle, behind: bool| what_happened(&class, Some(obstacle), behind);
+        assert_eq!(hit(FlightClass::HitWall, Obstacle::BackWall, true), "Hit the wall behind the throw line.");
+        assert_eq!(hit(FlightClass::HitWall, Obstacle::SideWall, true), "Hit a side wall behind the throw line.");
+        assert_eq!(hit(FlightClass::HitCeiling, Obstacle::Roof, true), "Hit the roof behind the throw line.");
+        let looped = hit(FlightClass::Loop { loops: 1 }, Obstacle::BackWall, true);
         assert_eq!(looped, "Looped. It hit the wall behind the throw line.");
-        let rolled = what_happened(&FlightClass::RolledOver { direction: Sideways::Left }, Some(Obstacle::RoofBeam));
+        let rolled = hit(FlightClass::RolledOver { direction: Sideways::Left }, Obstacle::RoofBeam, true);
         assert_eq!(rolled, "Rolled over to the left. It hit a beam under the roof behind the throw line.");
-        let glided = what_happened(&FlightClass::Glide, Some(Obstacle::Floor));
+        let glided = hit(FlightClass::Glide, Obstacle::Floor, true);
         assert_eq!(glided, "Glided to the floor. It came down behind the throw line.");
-        assert_eq!(what_happened(&FlightClass::HitWall, None), sentence(&FlightClass::HitWall), "ahead of the line");
-        for told in [wall, side, roof, looped, rolled] {
-            assert!(!told.contains("came down"), "{told}");
-        }
+        // Ahead of the line: no "Hit the ceiling." in a hall without one.
+        assert_eq!(hit(FlightClass::HitCeiling, Obstacle::Roof, false), "Hit the roof.");
+        assert_eq!(hit(FlightClass::HitCeiling, Obstacle::RoofBeam, false), "Hit a beam under the roof.");
+        assert_eq!(hit(FlightClass::HitWall, Obstacle::SideWall, false), "Hit a side wall.");
+        assert_eq!(hit(FlightClass::HitWall, Obstacle::FarWall, false), "Hit the far wall.");
+        let turned = hit(FlightClass::TurnedAway { direction: Sideways::Right, turn: Angle::ZERO }, Obstacle::SideWall, false);
+        assert_eq!(turned, "Turned away to the right. It hit a side wall.");
+        assert_eq!(hit(FlightClass::Glide, Obstacle::Floor, false), "Glided to the floor.");
+        assert_eq!(what_happened(&FlightClass::Glide, None, false), "Glided to the floor.", "stopped in the air");
     }
 
     #[test]
