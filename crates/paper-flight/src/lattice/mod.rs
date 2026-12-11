@@ -23,7 +23,9 @@
 //! [`PieceVortices::bent_loads`] finds their strengths for turned paper with
 //! one solve.
 //!
-//! This file lays out the strips and builds a lattice; [`sheet`] groups
+//! This file builds a lattice from the lattices of the pieces of the band
+//! of parting angles; [`strips`] cuts the sheets of one piece into strips
+//! and lays and solves its vortices, [`sheet`] groups
 //! the surfaces into sheets, [`span`] holds the corrections for the free
 //! ends of a sheet, [`vortex`] the vortices, their conditions and loads,
 //! and [`load`] the table of the attached load.
@@ -31,22 +33,21 @@
 mod load;
 mod sheet;
 mod span;
+mod strips;
 mod vortex;
 
 use load::AttachedLoad;
 pub(crate) use load::{Products, motion, products};
-use sheet::{Layout, PARTING, Piece, Sheet, changes, followed, follows, layout, parted};
+use sheet::{Layout, PARTING, changes, layout, parted};
 use span::FiniteSpan;
+use strips::parted_at;
 pub(crate) use vortex::{KeptVortex, PaperMotion, PieceVortices};
-use vortex::{Segment, Vortex, arms, attached_load, circulations, conditions};
 
-use std::ops::Range;
 use std::sync::Arc;
 
-use paper_geom::{Angle, DVec2, DVec3, LENGTH_EPS};
+use paper_geom::{Angle, DVec3};
 
-use crate::linalg::Factors;
-use crate::surface::{SAME_AREA, Surface, effective_area, effective_extent, joined};
+use crate::surface::Surface;
 
 /// The directions from which the air comes that have a lattice of their own:
 /// the nose, the tail, and the four sides.
@@ -58,54 +59,6 @@ pub(crate) const DIRECTIONS: [DVec3; 6] = [DVec3::X, DVec3::NEG_X, DVec3::Y, DVe
 /// of a winglet raised by 20°, would otherwise add a lattice of a weight of
 /// 10⁻¹⁶.
 const LEAST_SHARE: f64 = 1e-9;
-
-/// A sheet gets one more strip only if its extent exceeds a whole number
-/// of strip widths by more than this share of a strip width.
-const COUNT_TOLERANCE: f64 = 1e-9;
-
-/// Strips across the widest sheet. Narrower sheets get strips of about the
-/// same width. From the convergence study in `docs/flight/README.md`.
-const STRIPS_ACROSS: usize = 12;
-
-/// Every sheet gets at least this many strips.
-const MIN_STRIPS: usize = 2;
-
-/// Panels along each strip. With four, the load along the chord is resolved
-/// well enough that the lift from a pitching motion acts at the right place.
-const PANELS_ALONG: usize = 4;
-
-/// At a free end of a surface the lattice ends a quarter of a strip width
-/// before the edge (Hough's rule, quoted in Mason, "Applied Computational
-/// Aerodynamics", section 6.13). With it the lift converges with few strips.
-const TIP_INSET: f64 = 0.25;
-
-/// The lines between the centre line of a strip and one of its edges on
-/// which the lattice looks whether the outline of the paper runs on to the
-/// edge without a step.
-const EDGE_STEPS: usize = 4;
-
-/// The last of these lines lies inside the strip by this share of half its
-/// width: a step of the outline that lies exactly on the edge, such as the
-/// side of a body under a wing, belongs to one of the two strips there. A
-/// hundredth, 40 to 50 µm on the presets, also keeps the line off the seam
-/// between two members of a sheet that ends on the edge, a gap of a few
-/// micrometres; with a thousandth the line fell into the seam or onto the
-/// paper beyond it by turns as a wing moved, and the pitch moment of the
-/// classic dart jumped by a third where one wing turned past 78° (D55).
-const EDGE_INSET: f64 = 1e-2;
-
-/// Halvings by which the edge walk finds the side of a seam between two
-/// members of a sheet: 24 put it within a 16-millionth of the reach of a
-/// joint, far below any length the loads notice.
-const SEAM_BISECTIONS: usize = 24;
-
-/// Paper that lies above or below a larger surface, closer to it than this,
-/// in metres, feels no air of its own: the gap is thinner than the boundary layer, which is 1 to
-/// 3 mm thick on a paper plane (`5·√(ν x / u)` for 5 to 20 cm of chord at 3
-/// to 10 m/s). Without this rule two sheets that almost touch would each get
-/// vortices, and the lattice would push them apart with forces that have no
-/// bound.
-const COVER: f64 = 0.002;
 
 /// Chords and extents shorter than this, in metres, are left out.
 const MIN_CHORD: f64 = 1e-6;
@@ -163,313 +116,55 @@ impl Lattice {
     /// with the same sheets are one, and a piece of a weight below
     /// [`LEAST_SHARE`] is left out.
     pub(crate) fn new(surfaces: &[Surface], from: DVec3, joint_reach: f64) -> Lattice {
-        let [low, high] = PARTING.map(Angle::radians);
-        let bounds: Vec<f64> =
-            std::iter::once(low).chain(changes(surfaces, from)).chain(std::iter::once(high)).collect();
-        // Each piece as a parting angle in it, its weight, and its sheets.
-        let mut pieces: Vec<(f64, f64, Layout)> = Vec::new();
-        for piece in bounds.windows(2) {
-            let parting = (piece[0] + piece[1]) / 2.0;
-            let share = parted(piece[1]) - parted(piece[0]);
-            let layout = layout(surfaces, from, parting);
-            match pieces.last_mut() {
-                Some((_, last_share, last)) if *last == layout => *last_share += share,
-                _ => pieces.push((parting, share, layout)),
-            }
-        }
         let mut strips: Vec<Strip> = Vec::new();
         let mut vortices: Vec<PieceVortices> = Vec::new();
-        for (parting, share, _) in pieces.into_iter().filter(|&(_, share, _)| share >= LEAST_SHARE) {
-            let (piece_strips, mut piece_vortices) = Lattice::parted_at(surfaces, from, joint_reach, parting);
+        for piece in band_pieces(surfaces, from).into_iter().filter(|piece| piece.share >= LEAST_SHARE) {
+            let (piece_strips, mut piece_vortices) = parted_at(surfaces, from, joint_reach, piece.parting);
             // The vortices name their strips by their index in the lattice.
             piece_vortices.vortices.iter_mut().for_each(|v| v.strip += strips.len());
-            strips.extend(piece_strips.into_iter().map(|strip| Strip { share, ..strip }));
+            strips.extend(piece_strips.into_iter().map(|strip| Strip { share: piece.share, ..strip }));
             vortices.push(piece_vortices);
         }
         Lattice { strips, vortices: vortices.into() }
     }
+}
 
-    /// The strips of the lattice for air from `from` with the parting angle
-    /// `parting`, in radians, and its vortices. A vortex names its strip by
-    /// its index in the returned strips.
-    fn parted_at(surfaces: &[Surface], from: DVec3, joint_reach: f64, parting: f64) -> (Vec<Strip>, PieceVortices) {
-        let groups = joined(surfaces, parting.cos());
-        let sheets: Vec<Sheet> = groups.iter().filter_map(|group| Sheet::new(surfaces, group, from, parting)).collect();
-        let extent_of = |sheet: &Sheet| sheet.across.1 - sheet.across.0;
-        let widest = sheets.iter().filter(|sheet| sheet.lifting).map(extent_of).fold(0.0, f64::max);
-        let mut strips = Vec::new();
-        // The vortices of each strip, from the leading edge back.
-        let mut ranges: Vec<Range<usize>> = Vec::new();
-        let mut vortices = Vec::new();
-        for (sheet_index, sheet) in sheets.iter().enumerate() {
-            let (low, high) = sheet.across;
-            let extent = high - low;
-            if extent.partial_cmp(&MIN_CHORD) != Some(std::cmp::Ordering::Greater) {
-                continue;
-            }
-            // Two sheets of the same extent but for rounding, like the two
-            // winglets of a plane, must get the same number of strips.
-            let wanted =
-                if widest > 0.0 { (extent * STRIPS_ACROSS as f64 / widest - COUNT_TOLERANCE).ceil() } else { 0.0 };
-            let count = (wanted as usize).clamp(MIN_STRIPS, STRIPS_ACROSS);
-            let members = &sheet.members;
-            // Paper of another sheet that lies above or below a point, close
-            // to it, and belongs to a larger surface than the paper at the
-            // point. Two surfaces of the same area, such as the two sides of
-            // a keel, both keep their vortices: neither is the one that lies
-            // on the other, and a mirror-symmetric plane stays symmetric.
-            let covered = |point: DVec3, member: usize| {
-                let area = members[member].surface.area();
-                let larger = |other: &Surface| other.area() > area * (1.0 + SAME_AREA);
-                let others = surfaces.iter().enumerate().filter(|&(other, _)| !sheet.has(other));
-                others.into_iter().any(|(_, other)| larger(other) && other.covers(point, COVER))
-            };
-            // A free end is one where no other sheet continues the paper.
-            let half_strip = extent / (2.0 * count as f64);
-            let free = |end: f64, inward: f64| {
-                let chains = sheet.chains(end + inward * half_strip, joint_reach);
-                let mut edges = chains
-                    .iter()
-                    .flatten()
-                    .map(|piece| sheet.point(piece.member, end, (piece.start + piece.end) / 2.0));
-                let touches = |edge: DVec3| {
-                    surfaces.iter().enumerate().any(|(other, s)| !sheet.has(other) && s.reaches(edge, joint_reach))
-                };
-                if sheet.lifting && !edges.any(touches) { 1.0 } else { 0.0 }
-            };
-            let (free_low, free_high) = (free(low, 1.0), free(high, -1.0));
-            // The aspect ratio of each member: the square of its extent
-            // across the strips over its area, both with the paper that
-            // continues it. The other half of a wing with dihedral makes the
-            // two a wider wing, a flap behind a wing a deeper one; a keel or
-            // a winglet at a right angle adds nothing, and neither does
-            // paper that folds back.
-            let aspect_ratios: Vec<f64> = members
-                .iter()
-                .map(|member| {
-                    let upstream = member.back.direction(sheet.host.point(sheet.flow) - sheet.host.point(DVec2::ZERO));
-                    let (low, high) =
-                        effective_extent(surfaces, member.index, member.surface.in_plane(upstream).perp());
-                    (high - low).powi(2) / effective_area(surfaces, member.index)
-                })
-                .collect();
-            let width = extent / (count as f64 + TIP_INSET * (free_low + free_high));
-            let start = low + TIP_INSET * width * free_low;
-            for k in 0..count {
-                let (left, right) = (start + k as f64 * width, start + (k + 1) as f64 * width);
-                let middle = (left + right) / 2.0;
-                for chain in sheet.chains(middle, joint_reach) {
-                    let (Some(rear), Some(front)) = (chain.first(), chain.last()) else { continue };
-                    let (trailing, leading) = (rear.start, front.end);
-                    let chord = leading - trailing;
-                    if chord <= MIN_CHORD {
-                        continue;
-                    }
-                    let length = |piece: &Piece| piece.end - piece.start;
-                    // An average along the centre line, weighted by length.
-                    let average = |value: &dyn Fn(usize) -> f64| -> f64 {
-                        chain.iter().map(|piece| value(piece.member) * length(piece) / chord).sum()
-                    };
-                    let centre: DVec3 = chain
-                        .iter()
-                        .map(|piece| {
-                            sheet.point(piece.member, middle, (piece.start + piece.end) / 2.0) * (length(piece) / chord)
-                        })
-                        .sum();
-                    let longest = chain
-                        .iter()
-                        .fold(*rear, |best, piece| if length(piece) > length(&best) { *piece } else { best });
-                    if covered(centre, longest.member) {
-                        continue;
-                    }
-                    // The member under the centre line at the position `t`
-                    // along the strip.
-                    let owner = |t: f64| chain[chain.iter().rposition(|piece| piece.start <= t).unwrap_or(0)].member;
-                    let at = |s: f64, t: f64| sheet.paper_at(s, t, owner(t), joint_reach).0;
-                    // The mean normal of the paper under the centre line
-                    // between two positions along the strip, weighted by
-                    // length. On flat paper it is the normal of the paper;
-                    // across a kink it is the normal of the straight line
-                    // between the two positions on paper without a step.
-                    // The surfaces themselves can have a step at a joint:
-                    // each lies in the middle of its stack of layers.
-                    let slope = |from: f64, to: f64| {
-                        let within =
-                            |piece: &Piece| (piece.end.min(from.max(to)) - piece.start.max(from.min(to))).max(0.0);
-                        let sum: DVec3 = chain.iter().map(|piece| members[piece.member].normal * within(piece)).sum();
-                        sum.try_normalize().unwrap_or(members[owner((from + to) / 2.0)].normal)
-                    };
-                    let upstream = (at(middle, leading) - at(middle, trailing)).normalize();
-                    let across_strip = slope(leading, trailing);
-                    let strip_normal = (across_strip - upstream * upstream.dot(across_strip)).normalize();
-                    // The sharpest kink under the strip: the largest angle
-                    // between the normals of two members that it touches,
-                    // on its centre line or at a corner of a panel.
-                    let corners = (0..=PANELS_ALONG)
-                        .map(|j| leading - chord * j as f64 / PANELS_ALONG as f64)
-                        .flat_map(|t| [(left, t), (right, t)]);
-                    let touched: Vec<DVec3> = chain
-                        .iter()
-                        .map(|piece| members[piece.member].normal)
-                        .chain(
-                            corners.flat_map(|(s, t)| sheet.members_at(s, t, joint_reach)).map(|member| member.normal),
-                        )
-                        .collect();
-                    let kink =
-                        touched.iter().flat_map(|a| touched.iter().map(|b| a.angle_between(*b))).fold(0.0, f64::max);
-                    let first = vortices.len();
-                    // The trailing and the leading end of the paper on the
-                    // edge of the strip at `edge`, for as far as the outline
-                    // runs on from the centre line to the edge. An end that
-                    // jumps on the way, or paper that stops, is a step in
-                    // the outline: the strip then keeps the end of its
-                    // centre line, and its edge there is a side edge. An
-                    // end that moves almost as steeply as a step goes part
-                    // of the way, see [`follows`].
-                    let ends_at = |edge: f64| -> (f64, f64) {
-                        let stretch = |s: f64, near: (f64, f64)| {
-                            let ends = |chain: &Vec<Piece>| Some((chain.first()?.start, chain.last()?.end));
-                            let shared = |&(rear, front): &(f64, f64)| front.min(near.1) - rear.max(near.0);
-                            let beside = sheet.chains(s, joint_reach);
-                            let stretches = beside.iter().filter_map(ends).filter(|ends| shared(ends) > MIN_CHORD);
-                            stretches.max_by(|a, b| shared(a).total_cmp(&shared(b)))
-                        };
-                        let reach = (edge - middle) * (1.0 - EDGE_INSET);
-                        let spacing = reach.abs() / EDGE_STEPS as f64;
-                        // The paper at `s`, or else at the nearest line on
-                        // the way back to the centre if the gap there is
-                        // narrower than the reach of a joint: such a gap is
-                        // the seam between two members of the sheet, which
-                        // laying them flat opens by a fraction of a
-                        // millimetre as a joint turns (0.1 mm on `suzanne`
-                        // with one wing at 118°). Taking the paper at the
-                        // side of the seam keeps the ends moving smoothly as
-                        // the seam opens (D55).
-                        let paper_at = |s: f64, near: (f64, f64)| {
-                            stretch(s, near).or_else(|| {
-                                let mut inner = s - joint_reach * reach.signum();
-                                stretch(inner, near)?;
-                                let mut outer = s;
-                                for _ in 0..SEAM_BISECTIONS {
-                                    let half = (inner + outer) / 2.0;
-                                    if stretch(half, near).is_some() { inner = half } else { outer = half }
-                                }
-                                stretch(inner, near)
-                            })
-                        };
-                        let mut kept = (1.0, 1.0);
-                        let mut last = (trailing, leading);
-                        for step in 1..=EDGE_STEPS {
-                            let s = middle + reach * step as f64 / EDGE_STEPS as f64;
-                            let Some(next) = paper_at(s, last) else {
-                                return (trailing, leading);
-                            };
-                            kept.0 *= follows((next.0 - last.0) / spacing);
-                            kept.1 *= follows((next.1 - last.1) / spacing);
-                            last = next;
-                        }
-                        (trailing + kept.0 * (last.0 - trailing), leading + kept.1 * (last.1 - leading))
-                    };
-                    if sheet.lifting {
-                        let (ends_left, ends_right) = (ends_at(left), ends_at(right));
-                        // Where the paper under a leg can change: where the
-                        // centre line or the line of the leg passes from one
-                        // member to the next.
-                        let stops = |s: f64| -> Vec<f64> {
-                            let beside = sheet.chains(s, joint_reach);
-                            let ends = beside.iter().flatten().flat_map(|piece| [piece.start, piece.end]);
-                            chain.iter().map(|piece| piece.start).chain(ends).collect()
-                        };
-                        let (stops_left, stops_right) = (stops(left), stops(right));
-                        let panels = (0..PANELS_ALONG).map(|j| {
-                            let share = |part: f64| (j as f64 + part) / PANELS_ALONG as f64;
-                            let along = |part: f64| leading - chord * share(part);
-                            let slope = slope(along(0.0), along(1.0));
-                            let normal = followed(slope, strip_normal, kink);
-                            // The bound segment joins the quarter points of
-                            // the panel on the two edges of the strip, so on
-                            // a swept wing it is swept. Each leg runs along
-                            // its edge to the trailing edge of the paper
-                            // there, and the legs of two neighbours lie on
-                            // each other for their whole length.
-                            let quarter = |(rear, front): (f64, f64)| front - (front - rear) * share(0.25);
-                            // One leg, from the bound segment back to the
-                            // trailing edge.
-                            let leg = |s: f64, stops: &[f64], ends: (f64, f64)| {
-                                let (trailing, quarter) = (ends.0, quarter(ends));
-                                let mut stops: Vec<f64> =
-                                    stops.iter().copied().filter(|&t| t > trailing && t < quarter).collect();
-                                stops.extend([trailing, quarter]);
-                                stops.sort_by(|a, b| b.total_cmp(a));
-                                stops.dedup_by(|a, b| (*a - *b).abs() <= LENGTH_EPS);
-                                let pieces = stops.windows(2).map(|pair| {
-                                    let halfway = (pair[0] + pair[1]) / 2.0;
-                                    let (_, normal) = sheet.paper_at(s, halfway, owner(halfway), joint_reach);
-                                    Segment { from: at(s, pair[0]), to: at(s, pair[1]), normal }
-                                });
-                                pieces.collect::<Vec<Segment>>()
-                            };
-                            let bound = Segment {
-                                from: at(left, quarter(ends_left)),
-                                to: at(right, quarter(ends_right)),
-                                normal: slope,
-                            };
-                            let forward = leg(left, &stops_left, ends_left).into_iter().rev().map(|piece| Segment {
-                                from: piece.to,
-                                to: piece.from,
-                                ..piece
-                            });
-                            Vortex {
-                                sheet: sheet_index,
-                                normal,
-                                control: at(middle, along(0.75)),
-                                bound,
-                                legs: forward.chain(leg(right, &stops_right, ends_right)).collect(),
-                                trailing: [at(left, ends_left.0), at(right, ends_right.0)],
-                                width,
-                            }
-                        });
-                        let uncovered = |panel: &Vortex| !covered(panel.control, longest.member);
-                        vortices.extend(panels.filter(uncovered));
-                    }
-                    strips.push(Strip {
-                        surface: members[longest.member].index,
-                        centre,
-                        normal: strip_normal,
-                        upstream,
-                        chord,
-                        width: extent / count as f64,
-                        plate_coefficient: average(&|member| members[member].surface.plate_coefficient()),
-                        span: FiniteSpan::new(average(&|member| aspect_ratios[member])),
-                        attached: None,
-                        share: 1.0,
-                    });
-                    ranges.push(first..vortices.len());
-                }
-            }
+/// A piece of the band of parting angles [`PARTING`] in which every
+/// parting angle gives the same sheets.
+struct BandPiece {
+    /// A parting angle in the piece, radians.
+    parting: f64,
+    /// The weight of the piece.
+    share: f64,
+    /// Its sheets.
+    layout: Layout,
+}
+
+/// The pieces of the band of parting angles for air from `from`: the turns
+/// and tilts in the band cut it, and neighbouring pieces with the same
+/// sheets are one.
+fn band_pieces(surfaces: &[Surface], from: DVec3) -> Vec<BandPiece> {
+    let [low, high] = PARTING.map(Angle::radians);
+    let bounds: Vec<f64> = std::iter::once(low).chain(changes(surfaces, from)).chain(std::iter::once(high)).collect();
+    let mut pieces: Vec<BandPiece> = Vec::new();
+    for piece in bounds.windows(2) {
+        let parting = (piece[0] + piece[1]) / 2.0;
+        let share = parted(piece[1]) - parted(piece[0]);
+        let layout = layout(surfaces, from, parting);
+        match pieces.last_mut() {
+            Some(last) if last.layout == layout => last.share += share,
+            _ => pieces.push(BandPiece { parting, share, layout }),
         }
-        let factors = Factors::new(conditions(&vortices, -from), vortices.len());
-        let circulations = circulations(&vortices, &factors);
-        let mut kept: Vec<KeptVortex> = Vec::with_capacity(vortices.len());
-        for (index, (strip, range)) in strips.iter_mut().zip(ranges).enumerate() {
-            kept.extend(vortices[range.clone()].iter().map(|v| KeptVortex {
-                strip: index,
-                normal: v.normal,
-                control: v.control,
-                arms: arms(v),
-            }));
-            if !range.is_empty() {
-                strip.attached = Some(attached_load(&kept[range.clone()], &circulations[range]));
-            }
-        }
-        (strips, PieceVortices { vortices: kept, factors })
     }
+    pieces
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use std::f64::consts::PI;
 
+    use super::sheet::followed;
+    use super::strips::{MIN_STRIPS, STRIPS_ACROSS};
     use super::vortex::LEG_SHARE;
     use super::*;
     use crate::surface::build_surfaces;

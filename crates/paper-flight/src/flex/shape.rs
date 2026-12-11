@@ -18,7 +18,7 @@ pub enum ReleaseShape {
     Unsettled,
 }
 
-/// The sizes of the modes of one [`FlexModel`], metres, and their rates,
+/// The sizes of the modes of one [`FlexModel`](super::FlexModel), metres, and their rates,
 /// m/s. Only a `FlexModel` (and later a flight) makes one, so the length
 /// always fits.
 #[derive(Debug, Clone, PartialEq, Serialize)]

@@ -90,15 +90,15 @@ pub(super) fn near_hall(hall: &Hall, after: &RigidState, reach: f64) -> bool {
 /// step that leaves the hall.
 pub(super) fn first_contact(
     hall: &Hall,
-    before: (&RigidState, &[DVec3]),
-    after: (&RigidState, &[DVec3]),
+    before: (&RigidState, impl IntoIterator<Item = DVec3>),
+    after: (&RigidState, impl IntoIterator<Item = DVec3>),
 ) -> Option<Contact> {
     let boundaries = boundaries(hall);
     let ((before, from_corners), (after, to_corners)) = (before, after);
     from_corners
-        .iter()
+        .into_iter()
         .zip(to_corners)
-        .flat_map(|(&from, &to)| {
+        .flat_map(|(from, to)| {
             let (from, to) = (before.to_world(from), after.to_world(to));
             boundaries.iter().filter_map(move |boundary| {
                 let (depth_from, depth_to) = (boundary.depth(from), boundary.depth(to));

@@ -87,6 +87,17 @@ pub(super) struct Piece {
     pub(super) end: f64,
 }
 
+impl Piece {
+    pub(super) fn length(&self) -> f64 {
+        self.end - self.start
+    }
+
+    /// The position half-way between the two ends.
+    pub(super) fn middle(&self) -> f64 {
+        (self.start + self.end) / 2.0
+    }
+}
+
 /// The surfaces of one sheet, unfolded into the plane of the largest one, the
 /// host, and the direction of the strips on it.
 pub(super) struct Sheet<'a> {
