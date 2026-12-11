@@ -69,7 +69,7 @@ This is the plan's weak point today: four rounds wait in front of `main`, and ea
 
 ### The order from here
 
-One rule is new: **landing comes before building.** A crate or a screen's folder with an unmerged branch gets no new building round. Designs, research and measurements may run beside it.
+One rule is new: **landing comes before building.** A crate or a screen's folder with an unmerged branch gets no new building round. A branch that has had its review and its fix round and waits only for its bundle's check counts as landed for this rule: the next round builds on top of it. Designs, research and measurements may run beside it.
 
 | # | Work | Step | Why here | Done when |
 |---|---|---|---|---|
