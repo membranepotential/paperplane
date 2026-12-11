@@ -13,6 +13,7 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - L1 (request 69) — leftovers of the throw screen: the scan's line must not push "Glides at" out of the panel, a shorter scan for The Stable if replay stays exact, the random player's frames get a real frame time — agent running since 2026-12-11 09:50, slot 1 — next: verify the report; merge after the owner's test.
 - L2 (request 69) — leftovers of the session log: a click that closes a dialog is logged as `pressed`, the browser stops writing the whole log on every urgent event — agent running since 2026-12-11 10:00, slot 3 — next: verify the report; merge after the owner's test.
 - RF-flight2 (request 69) — structure of `paper-flight` with unchanged results: the four long modules, the test code inside `src`, the two types named `Held` — agent running since 2026-12-11 10:00, slot 4 — next: verify the report; merge after the owner's test.
+- H (request 70) — research: the complete history of the world record paper planes (every record, plane, thrower, rule), videos through subtitles and frames, and one list of books and papers for the owner to fetch from the library — agent running since 2026-12-11 10:20, no builds — next: verify the report, merge the pages.
 - Waiting for a free place (at most four agents build): the renderer's per-scene state, then the leftovers across crates.
 
 ## Done
