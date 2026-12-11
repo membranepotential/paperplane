@@ -14,7 +14,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use paper_geom::{Angle, ConvexPolygon, DVec2, DVec3, Grammage, Line2, Thickness};
+use paper_geom::{Angle, ConvexPolygon, DVec2, DVec3, Grammage, Isometry2, Line2, Thickness};
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngAlgorithm, TestCaseError, TestRng, TestRunner};
 
@@ -438,6 +438,8 @@ fn check_fold_line(before: &Packet, after: &Packet, line: &LineSpec) -> Result<(
         return Err("the fold has no line".to_string());
     };
     let corners = || before.facets().iter().flat_map(|facet| facet.packet_outline().vertices().to_vec());
+    // The mirror that the fold applied to each facet that moved.
+    let mut folded = Vec::new();
     for moved in after.facets().iter().filter(|facet| facet.moved_by.last() == Some(&step)) {
         let centre = moved.outline.centroid();
         let Some(origin) = before.facets().iter().find(|facet| facet.outline.contains(centre)) else {
@@ -448,6 +450,7 @@ fn check_fold_line(before: &Packet, after: &Packet, line: &LineSpec) -> Result<(
         if off > 2.0 * HUNDREDTH_OF_A_MILLIMETRE {
             return Err(format!("the fold puts a corner {off} m from where its line puts it"));
         }
+        folded.push(mirror);
     }
     if let LineSpec::PointOnto { moving, target } = *line {
         let on_packet = |packet: &Packet, point: PaperPoint| packet.locate(point).ok_or("a point lies off the sheet");
@@ -466,19 +469,20 @@ fn check_fold_line(before: &Packet, after: &Packet, line: &LineSpec) -> Result<(
         }
     }
     if let LineSpec::Aligned { pair, .. } = *line {
-        check_alignments(before, after, &pair)?;
+        check_alignments(before, after, &pair, &folded)?;
     }
     Ok(())
 }
 
 /// The alignments of a line of two alignments hold on the folded packet:
-/// a point on the fold lies on the crease, a moving point lies on its
+/// a point on the fold lies on the crease (on the line of each mirror in
+/// `folded`, the mirrors that the fold applied), a moving point lies on its
 /// target's line, a moving line passes through its target point, and a
 /// line folded onto itself lies on its own line. Each within 0.04 mm: the
 /// 0.02 mm of every fold (D7), and a hundredth for each of two points that
 /// a corner a hair away stands for. A moving feature whose paper did not
 /// move (its flap was not chosen) is not checked.
-fn check_alignments(before: &Packet, after: &Packet, pair: &Alignments) -> Result<(), String> {
+fn check_alignments(before: &Packet, after: &Packet, pair: &Alignments, folded: &[Isometry2]) -> Result<(), String> {
     let place = |packet: &Packet, point: PaperPoint| packet.locate(point).ok_or("a point lies off the sheet");
     let moved =
         |point: PaperPoint| -> Result<bool, String> { Ok(place(before, point)?.distance(place(after, point)?) > 1e-9) };
@@ -487,8 +491,12 @@ fn check_alignments(before: &Packet, after: &Packet, pair: &Alignments) -> Resul
     let (first, second) = pair.alignments();
     for alignment in [first, second] {
         let miss = match alignment {
-            // A point on the crease stays where it is.
-            Alignment::OnFold(point) => place(before, point)?.distance(place(after, point)?),
+            // A mirror moves a point by twice its distance from the mirror's
+            // line, whichever side of it the point lies on.
+            Alignment::OnFold(point) => {
+                let pivot = place(before, point)?;
+                folded.iter().map(|mirror| mirror.apply(pivot).distance(pivot) / 2.0).fold(0.0, f64::max)
+            }
             Alignment::PointOntoLine { point, line } if moved(point)? => {
                 let (a, b) = line.ends();
                 off_line(place(after, point)?, (place(before, a)?, place(before, b)?))
@@ -1203,6 +1211,19 @@ fn the_check_of_the_fold_line_finds_a_line_that_was_turned() {
     let folded = fold_step(&sheet, &fold_along(onto(at(0.21, 0.297)))).unwrap();
     assert_eq!(check_fold_line(&sheet, &folded, &onto(at(0.21, 0.297))), Ok(()));
     assert!(check_fold_line(&sheet, &folded, &onto(at(0.21, 0.2969))).is_err());
+
+    // A fold along x = 0.1, checked against a point on the fold a tenth of
+    // a millimetre beside it, on either side (R25: the point on the side
+    // that stays does not move, so its distance from the crease counts).
+    let line = Line2::through(DVec2::new(0.1, 0.0), DVec2::new(0.1, 0.297)).unwrap();
+    let folded = fold_step(&sheet, &fold_along(LineSpec::Through(at(0.1, 0.0), at(0.1, 0.297)))).unwrap();
+    let mirror = [Isometry2::reflection(&line)];
+    let bottom = Alignment::LineOntoItself(Segment::new(at(0.0, 0.0), at(0.21, 0.0)).unwrap());
+    let with_pivot = |x: f64| Alignments::new(Alignment::OnFold(at(x, 0.15)), bottom).unwrap();
+    assert_eq!(check_alignments(&sheet, &folded, &with_pivot(0.1), &mirror), Ok(()));
+    for x in [0.0999, 0.1001] {
+        assert!(check_alignments(&sheet, &folded, &with_pivot(x), &mirror).is_err(), "{x}");
+    }
 }
 
 #[test]
