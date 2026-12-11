@@ -8,7 +8,7 @@ This folder holds the design: what we build, why, and in which order. The code i
 - One folder per topic, with a `README.md` as its entry page: `architecture/`, `folding/`, `flight/`, `rendering/`, `interface/`. A topic that grows gets more files in its folder, listed in its `README.md`.
 - `ROADMAP.md` holds milestones and the rules for parallel work.
 - `research/NN-topic.md` holds facts with sources.
-- `REQUESTS.md` holds every request and idea of the owner with its state. `TRY-IT.md` tells a tester how to start the program and what to try.
+- `REQUESTS.md` holds every request and idea of the owner with its state. `WEAKNESSES.md` holds every known weakness with its rank (importance 1 to 3, feasibility A to C); a round that fixes one removes its row, and whoever finds one adds a row. `TRY-IT.md` tells a tester how to start the program and what to try.
 - `archive/` holds history: plans, designs and evaluations that no longer describe the program. Its `README.md` lists them.
 
 ## Rules

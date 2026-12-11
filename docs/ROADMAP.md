@@ -40,6 +40,20 @@ This is the plan. It replaces the milestones of the first plan, which are [in th
 
 Each step names what it closes, which paths it owns and how it is checked. The rules of [D16](#d16-contracts-first-and-one-owner-per-file) hold: one owner per file, at most four agents that build at the same time, branches merge in bundles after one full run of `tools/check`, and each bundle gets one review and a fix round. The live state of each step is in [STATUS.md](../STATUS.md).
 
+### How the plan chooses its work
+
+The owner's rule of 2026-12-11 ([request 125](REQUESTS.md)): weaknesses are ranked by importance and by how feasible a fix is, and solved in that order as far as they can be; no model is fitted to its tests; and the work does not hold on to one model that has a breaking weakness.
+
+**Ranking weaknesses.** Every known weakness of the program is one row of [the ranked list](WEAKNESSES.md), whatever found it: the owner's test, a review, an audit, a known limit of a model. Importance is what a player sees or what it blocks: 1 = wrong or broken in normal use, 2 = visible in normal use but the program still does its job, 3 = seen only in rare cases or by a reader of the code. Feasibility is the size and the risk of the fix: A = a round of one agent with a known cause, B = several rounds or an unknown cause, C = needs a new method or a measurement that does not exist. Order: 1A first, then 1B and 2A, then the rest; a 1C is not left alone but gets an experiment that turns it into a B or shows that it stays. A row leaves the list when its fix is on `main` and checked.
+
+**Choosing a model** (flight, bending, folding):
+
+1. A target comes from a measurement or a source, not from what the model gives today. Targets are split: some a model may be tuned on, the others it must meet without tuning. A model that meets only the first kind is fitted, not right.
+2. A constant without a source is named as a fit, with the cases it was fitted on. More fitted constants than fitted targets is a warning.
+3. Each approach states beforehand the test that would break it. When that test fails, the approach is replaced or cut back to where it holds; it is not patched with one more special rule.
+4. Before a slice builds on an approach, a cheap experiment in the real program checks its main claim. The first design of the next flight model was written without a build and failed its review on three points ([step 3](#step-3-the-flight-model-designed-before-it-is-built)).
+5. At least one other approach stays described well enough to switch to, with what it would cost.
+
 ### Step 1: land what is running
 
 | Part | Closes | Check |
@@ -70,7 +84,7 @@ Not in this step: the turn-over animation as a page turn (row 101, [Later](#late
 
 ### Step 3: the flight model, designed before it is built
 
-One design, written as a new page in [flight](flight/README.md), before any code changes. It needs no build, so it runs beside steps 1 and 2. Fable wrote it on 2026-12-11 (`docs/flight/next-model.md`, on its branch); an independent review checks it, and it merges with a head that says it is a design and not built. It must answer:
+One design, written as a new page in [flight](flight/README.md), before any code changes. It needs no build, so it runs beside steps 1 and 2. Fable wrote a first design on 2026-12-11 (`docs/flight/next-model.md`, on its branch) without a build. An independent review found it not fit to build from: its sum of the air's drag along the chord stops plates from tumbling that are measured to tumble, its coupling of the air to the bending is one that an earlier round measured as unstable, and its solver for large bends diverges. A second pass runs experiments in the real model first (the air on a plate; then the bending) and rewrites the page from the review and both reports; the page merges with a head that says it is a design and not built. It must answer:
 
 1. **The air on a thin plate.** On `main` separate rules give the stall angle, the force after the stall, the vortex lift and the centre of pressure. The research gives measured laws to hold them against: how the centre of pressure moves with the angle (Li and others, page 16; our strips already follow it within 0.03 of the chord), where a swept edge stalls (Schlüter and Ng, page 14: about 40°, the model says 29°), the force on short plates (Liu and Hsiao, Torres and Mueller). The design says which rules one law can replace (requests 65, 67, 71) and which stay.
 2. **A sheet that falls as a real one.** A blank A4 sheet released flat tumbles end over end in the model, where the data of Li and others point to fluttering for a sheet of its weight and size ([page 16](research/16-flight-modes.md#a-flat-a4-sheet-released-level)). Four terms of the turning plate differ from theirs; the design finds which one decides.

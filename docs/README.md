@@ -16,6 +16,7 @@ This folder describes the program as it is on `main`: why it is built the way it
 | [interface/](interface/README.md) | Screens, layout, colours, type, fold and throw gestures, wording. |
 | [ROADMAP.md](ROADMAP.md) | The plan from 2026-12-11 in seven steps, and the rules of parallel work (D16). |
 | [REQUESTS.md](REQUESTS.md) | Every request and idea of the owner, with its state and where it is written down or built. |
+| [WEAKNESSES.md](WEAKNESSES.md) | Every known weakness of the program, ranked by importance and by how feasible a fix is; the weaknesses that more work on the same approach will not remove; the next fix rounds. |
 | [TRY-IT.md](TRY-IT.md) | How to start the program natively, in the browser and on a phone; what to try first; what is known to be weak. |
 | [archive/](archive/README.md) | History: plans, designs and evaluations that no longer describe the program. |
 | [research/](#research) | The facts the design rests on, with sources. |
@@ -57,11 +58,11 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D14](rendering/README.md#d14-stylized-papercraft) | Stylized papercraft | [rendering/](rendering/README.md) |
 | [D15](rendering/README.md#d15-forward-renderer-within-webgl2-limits) | Forward renderer within WebGL2 limits | [rendering/](rendering/README.md) |
 | [D16](ROADMAP.md#d16-contracts-first-and-one-owner-per-file) | Contracts first and one owner per file | [ROADMAP.md](ROADMAP.md) |
-| [D17](flight/README.md#d17-structural-stiffness-in-two-steps) | Structural stiffness in two steps | [flight/](flight/README.md) |
+| [D17](flight/README.md#d17-structural-stiffness-in-two-steps) | Structural stiffness in two steps (both are built) | [flight/](flight/README.md) |
 | [D18](interface/README.md#d18-one-notebook-style-interface-for-all-screens) | One notebook-style interface for all screens | [interface/](interface/README.md) |
 | [D19](folding/README.md#d19-mirrored-folds-are-defined-on-the-sheet) | Mirrored folds are defined on the sheet | [folding/](folding/README.md) |
 | [D20](flight/README.md#d20-a-flight-report-from-the-trajectory-and-the-model) | A flight report from the trajectory and the model | [flight/](flight/README.md) |
-| [D21](flight/README.md#d21-folded-up-in-the-air) | Folded up in the air | [flight/](flight/README.md) |
+| [D21](flight/README.md#d21-folded-up-in-the-air) | Folded up in the air (replaced by D68 on 2026-12-10) | [flight/](flight/README.md) |
 | [D22](flight/README.md#d22-paper-that-goes-on-across-a-line-is-one-surface) | Paper that goes on across a line is one surface | [flight/](flight/README.md) |
 | [D23](flight/README.md#d23-on-a-narrow-surface-the-centre-of-pressure-moves-back-later) | On a narrow surface the centre of pressure moves back later | [flight/](flight/README.md) |
 | [D24](flight/README.md#d24-the-speeds-a-plane-takes-from-the-phugoid-with-drag) | The speeds a plane takes, from the phugoid with drag | [flight/](flight/README.md) |
@@ -90,12 +91,12 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D51](interface/saving.md#d51-a-saved-plane-is-an-id-in-a-small-store) | A saved plane is an id in a small store | [interface/](interface/saving.md) |
 | [D52](interface/saving.md#d52-the-plane-in-work-is-kept-by-itself) | The plane in work is kept by itself | [interface/](interface/saving.md) |
 | [D53](rendering/README.md#d53-the-window-holds-the-gpu-in-one-state) | The window holds the GPU in one state | [rendering/](rendering/README.md) |
-| [D55](flight/README.md#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way) | The parting angle of sheets and tilts is a band, and strip ends follow steep edges smoothly, so the loads follow every shaping slider without a jump | [flight/](flight/README.md) |
+| [D55](flight/README.md#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way) | The parting angle is a band, and an end of the paper follows a steep edge part of the way | [flight/](flight/README.md) |
 | [D56](interface/README.md#d56-a-fold-line-makes-a-fold-a-tuck-or-a-reverse-fold-from-a-list-the-engine-fills) | A fold line makes a fold, a tuck or a reverse fold, from a list the engine fills | [interface/](interface/README.md) |
 | [D57](interface/README.md#d57-paper-that-goes-under-paper-is-previewed-as-a-dashed-outline-without-ghost) | Paper that goes under paper is previewed as a dashed outline, without ghost | [interface/](interface/README.md) |
 | [D60](flight/flexible-plane.md#d60-strips-do-not-pitch-with-the-bending) | Strips do not pitch with the bending | [flight/](flight/flexible-plane.md) |
 | [D61](flight/flexible-plane.md#d61-the-flight-starts-in-the-shape-that-balances-the-release-load) | The flight starts in the shape that balances the release load | [flight/](flight/flexible-plane.md) |
-| [D62](flight/flexible-plane.md#d62-the-crease-stiffness-stays-at-0015-n-until-the-owners-measurement) | The crease stiffness stays at 0.015 N until the owner's measurement | [flight/](flight/flexible-plane.md) |
+| [D62](flight/flexible-plane.md#d62-the-crease-stiffness-stays-at-0015-n-until-the-owners-measurement) | The crease stiffness stays at 0.015 N (the owner's measurement did not change it, D85) | [flight/](flight/flexible-plane.md) |
 | [D63](architecture/logging.md#d63-one-journal-per-session-in-three-layers) | One journal per session in three layers | [architecture/](architecture/logging.md) |
 | [D64](architecture/logging.md#d64-the-input-record-holds-every-call-into-the-core) | The input record holds every call into the core | [architecture/](architecture/logging.md) |
 | [D65](architecture/logging.md#d65-the-journal-stays-on-the-machine-and-cleans-up-after-itself) | The journal stays on the machine and cleans up after itself | [architecture/](architecture/logging.md) |
