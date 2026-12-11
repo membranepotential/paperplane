@@ -313,9 +313,10 @@ pub fn wrote_file(file: &str, folder: &str) -> String {
     format!("Wrote “{file}” to the folder {folder}.")
 }
 
-/// A plane file dropped or picked while a question is open.
-pub fn not_while_asking(file: &str) -> String {
-    format!("“{file}” did not open: a question is open. Answer it, then open the file again.")
+/// A plane file dropped or picked while a question, the menu or a panel is
+/// open.
+pub fn not_while_open(file: &str) -> String {
+    format!("“{file}” did not open while a question, the menu or a panel is open. Close it, then open the file again.")
 }
 
 /// Natively, "Open a file" with no plane file in the folder.

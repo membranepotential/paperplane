@@ -38,6 +38,8 @@ pub enum Feed {
     GpuReplaced,
     /// `Core::keep_now`.
     KeepNow,
+    /// `Core::close_window`: the window's close button.
+    CloseWindow,
     /// `Core::picture_ready`, for the job the last frame asked for.
     Picture { outcome: PictureOutcome },
     /// `Core::attach_storage`.

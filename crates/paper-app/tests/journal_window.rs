@@ -111,6 +111,7 @@ fn the_native_program_writes_a_whole_session_folder_and_closes_it() {
     assert!(adapter.is_some(), "the adapter is journaled: {events:#?}");
     assert_eq!(window, Some([1280, 800]), "the window's surface is journaled");
     assert!(matches!(session.feeds.first(), Some(Feed::Opening(_))), "the input record begins with the opening");
+    assert!(session.feeds.iter().any(|feed| matches!(feed, Feed::CloseWindow)), "the close is in the input record");
     assert!(session.feeds.iter().any(|feed| matches!(feed, Feed::KeepNow)), "the close keeps the plane in work");
 
     // `--journal off` writes nothing into the state folder.

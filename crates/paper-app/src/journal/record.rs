@@ -143,6 +143,12 @@ impl Recorder {
         core.keep_now();
     }
 
+    /// `Core::close_window`.
+    pub fn close_window(&mut self, core: &mut Core) {
+        self.journal.feed(|| Feed::CloseWindow);
+        core.close_window();
+    }
+
     /// `Core::open_file`: a file dropped onto the window.
     pub fn open_file(&mut self, core: &mut Core, picked: Picked) {
         self.journal.feed(|| Feed::OpenFile { picked: PickedRecord::from(&picked) });

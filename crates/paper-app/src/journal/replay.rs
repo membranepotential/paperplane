@@ -158,6 +158,10 @@ impl Replay {
                 self.recorder.keep_now(&mut self.core);
                 Played::Call
             }
+            Feed::CloseWindow => {
+                self.recorder.close_window(&mut self.core);
+                Played::Call
+            }
             Feed::Picture { outcome } => {
                 if let Some(job) = self.job.take() {
                     let rendered = render(&job, outcome.into());

@@ -892,7 +892,7 @@ fn a_file_dropped_while_a_question_is_open_does_not_open() {
         file_name: format!("{title}.paperplane"),
         text: Ok(PlaneFile { name: name(title), program: Preset::ClassicDart.program() }.to_text()),
     };
-    let refused = |title: &str| crate::storage::text::not_while_asking(&format!("{title}.paperplane"));
+    let refused = |title: &str| crate::storage::text::not_while_open(&format!("{title}.paperplane"));
 
     let mut app = desktop(own_plane());
     let mine = app.core().app().plane.program().clone();
@@ -920,6 +920,54 @@ fn a_file_dropped_while_a_question_is_open_does_not_open() {
     app.advance(0.1);
     assert_eq!(app.core().app().plane_name(), "First", "the plane the question was about opened");
     assert_eq!(shelf_names(&app), ["First"], "the second file is not on the shelf");
+
+    // Finding 6 of the review R19: the menu counts as well. A question
+    // over it would leave its entries pressable for two frames.
+    let mut app = desktop(own_plane());
+    app.click("app-menu").unwrap();
+    app.advance(0.1);
+    app.core_mut().open_file(file("Third"));
+    app.advance(0.1);
+    assert_eq!(notice(&app), refused("Third"));
+    assert!(!app.is_visible("replace-plane-confirm") && shelf_names(&app).is_empty(), "nothing opens over the menu");
+}
+
+/// Changes the plane in work less than `keeping::INTERVAL` after it was
+/// written, so that the change is not written yet. Returns what is.
+fn unwritten_change(app: &mut Headless) -> Option<String> {
+    app.advance(0.1);
+    let before = stored(app, StoreKey::Work);
+    assert!(before.is_some(), "the plane in work was written at the start");
+    change(app);
+    assert_eq!(stored(app, StoreKey::Work), before, "the change waits to be written");
+    before
+}
+
+/// Item 2 of the review R19: the window's close button quits as "Quit"
+/// does once its question is answered. It keeps the plane in work first
+/// and closes without a question; where the store refuses, it asks
+/// `quit-unkept`, and a second close is that question's "Cancel".
+#[test]
+fn closing_the_window_keeps_first_and_asks_only_if_it_cannot() {
+    let mut app = with_storage(own_plane(), MemoryStore::default(), MemoryFiles::default(), true, DESKTOP);
+    let before = unwritten_change(&mut app);
+    app.core_mut().close_window();
+    assert!(app.core().quits(), "kept: the window closes without a question");
+    assert_ne!(stored(&app, StoreKey::Work), before, "the change was kept before the close");
+
+    let mut app = with_storage(own_plane(), MemoryStore::with_room(10), MemoryFiles::default(), true, DESKTOP);
+    app.advance(0.1);
+    app.core_mut().close_window();
+    app.advance(0.1);
+    assert!(!app.core().quits(), "the plane in work could not be kept");
+    assert!(app.is_visible("quit-unkept-confirm"), "the close asks why it cannot keep it");
+    app.core_mut().close_window();
+    app.advance(0.1);
+    assert!(!app.core().quits() && !app.is_visible("quit-unkept-confirm"), "a second close is Cancel");
+    app.core_mut().close_window();
+    app.advance(0.1);
+    app.click("quit-unkept-confirm").unwrap();
+    assert!(app.core().quits(), "Quit anyway quits");
 }
 
 /// Finding 5 of the review R17: "Quit" keeps the plane in work first and
@@ -937,9 +985,10 @@ fn quit_keeps_the_plane_in_work_first_and_asks_again_if_it_cannot() {
     };
     let mut app = with_storage(own_plane(), MemoryStore::default(), MemoryFiles::default(), true, DESKTOP);
     app.core_mut().offer_quit();
+    let before = unwritten_change(&mut app);
     quit(&mut app);
     assert!(app.core().quits());
-    assert!(stored(&app, StoreKey::Work).is_some(), "the plane in work was kept");
+    assert_ne!(stored(&app, StoreKey::Work), before, "the change was kept before the quit");
 
     let mut app = with_storage(own_plane(), MemoryStore::with_room(10), MemoryFiles::default(), true, DESKTOP);
     app.core_mut().offer_quit();

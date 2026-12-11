@@ -9,6 +9,12 @@ use super::Core;
 use crate::ui::registry;
 
 impl Core {
+    /// Whether a panel of the shell or its question is open: the menu, the
+    /// About panel, the log panel or `Shell::asking`.
+    pub(super) fn shell_panel_open(&self) -> bool {
+        self.shell.menu_open || self.shell.about_open || self.log.open || self.shell.asking.is_some()
+    }
+
     /// What takes no input in this frame (see [`Covered`]). The panels of
     /// the shell take all of it while one is open (the menu, the About
     /// panel, the question before the gallery replaces a plane), and until
@@ -23,8 +29,7 @@ impl Core {
     /// blocks nothing until the third: a press in the frame after it opened
     /// reached the top bar behind it, and its release clicked there.
     pub(super) fn covered(&mut self, ctx: &egui::Context) -> Covered {
-        let open = self.shell.menu_open || self.shell.about_open || self.log.open || self.shell.asking.is_some();
-        let screen = open || self.shell.panel_press;
+        let screen = self.shell_panel_open() || self.shell.panel_press;
         self.shell.panel_press = screen && ctx.input(|input| input.pointer.any_down());
         // The registry still holds the last frame's controls.
         Covered { screen, chrome: screen || self.controls.dialog_shown() }

@@ -81,11 +81,14 @@ impl Naming {
 }
 
 impl Core {
-    /// Whether a question is open, the shell's own or a dialog of a screen
-    /// (as the fold screen's question before it discards later steps). What
-    /// asks a question of its own waits until it is answered.
-    pub(super) fn asks(&self) -> bool {
-        self.shell.asking.is_some() || self.controls.dialog_shown()
+    /// Whether a question or a panel is open: the shell's own question, its
+    /// menu, About or log panel, or a dialog of a screen (as the fold
+    /// screen's question before it discards later steps). What would ask a
+    /// question of its own does nothing until they are closed: in the first
+    /// two frames of its question, egui would still let a press reach the
+    /// panel behind it (finding 6 of the review R19).
+    pub(super) fn panel_or_question_open(&self) -> bool {
+        self.shell_panel_open() || self.controls.dialog_shown()
     }
 
     /// Opens the name dialog for `naming`, with a name filled in: a new
@@ -108,6 +111,41 @@ impl Core {
             self.shell.quits = true;
         }
         self.ctx.request_repaint();
+    }
+
+    /// The window's close button (D87). It quits as "Quit" in the menu
+    /// does once its question is answered: it keeps the plane in work
+    /// first, quits once that succeeded, and asks `quit-unkept` if it
+    /// failed. Unsaved changes that are kept ask nothing: the window
+    /// closes, and the plane in work opens again on the next start.
+    ///
+    /// A second close while `quit-unkept` is open is its "Cancel": a click
+    /// on the close button is never taken as "Quit anyway".
+    pub fn close_window(&mut self) {
+        self.shell.asking = match self.shell.asking.take() {
+            Some(Asking::Quit(Quitting::NotKept(_))) => {
+                note::answered(&self.ctx, "quit-unkept", Answer::Cancel);
+                None
+            }
+            _ => self.keep_and_quit(),
+        };
+        self.ctx.request_repaint();
+    }
+
+    /// Keeps the plane in work, then quits; if it cannot be kept, the
+    /// question whether to quit without it. The quit question's "Quit" and
+    /// the window's close button both end here.
+    fn keep_and_quit(&mut self) -> Option<Asking> {
+        // The dialog that follows says why, also of a failure the notice
+        // told before.
+        let _told = self.app.keep_now();
+        match self.app.unkept() {
+            None => {
+                self.shell.quits = true;
+                None
+            }
+            Some(error) => Some(Asking::Quit(Quitting::NotKept(error))),
+        }
     }
 
     /// The shell's own question, while it asks. Drawn before anything
@@ -150,9 +188,9 @@ impl Core {
     }
 
     /// The question before quitting. "Quit" keeps the plane in work first,
-    /// as closing the window does, and quits only once that succeeded, so
-    /// that the question's sentence holds; if keeping fails, it says why
-    /// and quits only on a second answer.
+    /// as closing the window does (`close_window`), and quits only once
+    /// that succeeded, so that the question's sentence holds; if keeping
+    /// fails, it says why and quits only on a second answer.
     fn ask_to_quit(&mut self, ui: &mut Ui, quitting: Quitting) {
         let name = self.app.name();
         let (dialog, question, confirm) = match &quitting {
@@ -165,18 +203,7 @@ impl Core {
         note::answered(ui.ctx(), dialog, answer);
         self.shell.asking = match (answer, quitting) {
             (Answer::Cancel, _) => None,
-            (Answer::Confirm, Quitting::Unsaved) => {
-                // The dialog that follows says why, also of a failure the
-                // notice told before.
-                let _told = self.app.keep_now();
-                match self.app.unkept() {
-                    None => {
-                        self.shell.quits = true;
-                        None
-                    }
-                    Some(error) => Some(Asking::Quit(Quitting::NotKept(error))),
-                }
-            }
+            (Answer::Confirm, Quitting::Unsaved) => self.keep_and_quit(),
             (Answer::Confirm, Quitting::NotKept(_)) => {
                 self.shell.quits = true;
                 None

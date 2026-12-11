@@ -110,15 +110,15 @@ impl Core {
     /// everything as it was, and the player reads why: a file that could
     /// not be read names the file, a shelf that could not take it says so.
     ///
-    /// While a question is open, the file waits for nothing: the player
-    /// reads that it did not open, and why. The plane it holds would
+    /// While a question, the menu or a panel is open, the file waits for
+    /// nothing: the player reads that it did not open, and why. The plane it holds would
     /// otherwise take the place of the plane the question is about, or the
     /// answer would act on the wrong plane (finding 3 of the review R17).
     pub fn open_file(&mut self, picked: Picked) {
         let Picked { file_name, text } = picked;
         note::note(&self.ctx, Noted::Shelf(ShelfAction::OpenFile { name: file_name.clone() }));
-        if self.asks() {
-            self.tell_problem(words::not_while_asking(&file_name));
+        if self.panel_or_question_open() {
+            self.tell_problem(words::not_while_open(&file_name));
             self.ctx.request_repaint();
             return;
         }

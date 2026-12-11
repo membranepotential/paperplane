@@ -38,7 +38,8 @@ Changed on 2026-12-11 with the plane page and saving ([D86](../interface/README.
 - The first `menu-save` of a plane and every `menu-save-copy` open the name dialog `save-plane` or `copy-plane`. The `shelf` event follows the dialog's `answered`, not the press.
 - `replace-plane-confirm` is "Open"; `replace-plane-save` ("Save mine first") answers `other`, a value of `answered` that is new.
 - New natively: `menu-quit` and `gallery-quit` ("Quit Paperplane"), the dialogs `quit` and `quit-unkept` with their `-confirm` and `-cancel`, and `quit` in the `opening` of the input record (the program may quit itself).
-- A plane file dropped or picked while a dialog is open does not open: the log has its `shelf` event and the `notice` that says so.
+- A plane file dropped or picked while a dialog, the menu or a panel is open does not open: the log has its `shelf` event and the `notice` that says so.
+- New natively in the input record: `close_window`, the window's close button, before `keep_now`. A build older than this one marks that line as damaged and skips it; a replay of an older session never meets it.
 
 `FORMAT` stays 5: these are new values and new optional fields with defaults, which a reader of format 5 reads, and no event changed its meaning in a way the reader relies on. A replay of an older session differs at the first press on a changed control, as above.
 

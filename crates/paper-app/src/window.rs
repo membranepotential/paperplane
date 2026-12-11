@@ -439,9 +439,18 @@ impl ApplicationHandler<GpuEvent> for Shell {
             }
         }
         match event {
+            // The close button quits as "Quit" in the menu does (D87). The
+            // core keeps the plane in work first; if it cannot, it asks,
+            // and the frame after this event shows the question.
             WindowEvent::CloseRequested => {
-                self.keep_now();
-                event_loop.exit();
+                self.recorder.close_window(&mut self.core);
+                if self.core.quits() {
+                    self.keep_now();
+                    event_loop.exit();
+                } else {
+                    self.frames.ask(Cause::Event(event_name(&event)));
+                    window.request_redraw();
+                }
             }
             // A hidden page may be ended without another frame, as a phone
             // does with a tab in the background.
