@@ -83,9 +83,15 @@ git merge --no-ff --no-commit <branch>
 . tools/agent-env 8 && tools/check          # every line must say "ok"
 git commit -F <message file>
 
+# then, if main moved meanwhile (it only moves by dashboard commits), still in the verify worktree
+git merge main                               # joins the checked merge with main; changes STATUS.md or REQUESTS.md only
+
 # then, in the main checkout
 git merge --ff-only <the new commit>
 ```
+
+- An agent that must start from a merge that is not on `main` yet gets a commit to fast-forward to that already contains `main` (join first, then hand out the commit). A brief that says `git merge --ff-only <merge>` fails as soon as `main` has one more dashboard commit, and an agent may not merge by itself.
+- Do not edit a file inside the merge commit unless you format it (`cargo fmt`) before the check: the check then fails on your own line.
 
 - `tools/check` prints one line per check and exits with 1 if any failed. Read the lines, not the end of a log: a failed format check was once missed that way.
 - If the merge changes stored pictures, look at each changed picture before accepting it.
