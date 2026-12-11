@@ -182,10 +182,11 @@ assert!((glide.speed - 1.7).abs() < 0.1 && (glide.descent.degrees() - 15.4).abs(
 let speeds = handling.throw_speeds().unwrap();
 assert!((speeds.slowest - 1.3).abs() < 0.1 && (speeds.fastest - 2.4).abs() < 0.1);
 
-// The default throw has 5 m/s: too fast. The plate rears up and stalls twice.
+// The default throw has 5 m/s: too fast. The plate rears up, stalls three
+// times and drifts back behind the throw line.
 let flight = simulate(model.clone(), ThrowParams::default(), environment, params, 60.0).unwrap();
 let report = FlightReport::new(&flight, &handling, &params).unwrap();
-assert_eq!(report.class, FlightClass::RepeatedStalls { stalls: 2 });
+assert_eq!(report.class, FlightClass::RepeatedStalls { stalls: 3 });
 assert_eq!(report.tip, Some(Tip::ThrowSlower { below: Some(speeds.fastest) }));
 
 // Thrown at its glide speed it glides, and there is nothing to change.
