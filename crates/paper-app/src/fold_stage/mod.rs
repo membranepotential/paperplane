@@ -234,6 +234,16 @@ impl Menu {
         }
     }
 
+    /// The test name of the button that opens the list (D88).
+    fn opener(&self) -> &'static str {
+        match self {
+            Menu::Tool => "tool-menu",
+            Menu::Kind(_) => "kind-menu",
+            Menu::Moves(_) => "fold-move",
+            Menu::Flaps(_) | Menu::BendFlaps { .. } => "fold-flaps",
+        }
+    }
+
     /// What the player is in the middle of once the list closes: the line
     /// that waited behind it waits again.
     fn closed(&self) -> Action {
@@ -294,6 +304,15 @@ impl Action {
     /// paper shown, also behind an open list or the question about later
     /// steps. Such a line belongs to that paper: the walk through the steps
     /// does not take it elsewhere.
+    /// The fold line that waits for its button, also behind an open list.
+    fn waiting(&self) -> Option<Waiting> {
+        match self {
+            Action::Line(Gesture::Proposed { draft, pick }) => Some(Waiting { draft: *draft, pick: *pick }),
+            Action::Choosing(menu) => menu.waiting(),
+            Action::Line(_) | Action::Confirming { .. } | Action::Bending(_) => None,
+        }
+    }
+
     fn holds_a_line(&self) -> bool {
         match self {
             Action::Line(gesture) => !matches!(gesture, Gesture::Idle | Gesture::Lost),
@@ -599,10 +618,18 @@ impl FoldState {
             Command::Mirror(on) => self.mirror = on,
             Command::Menu(Some(menu)) => self.action = Action::Choosing(menu),
             Command::Menu(None) => self.close_the_list(),
-            Command::Pattern(view) => self.pattern = view,
-            Command::Fold { steps, keep } => match self.action {
-                // A fold at an earlier step asks before it replaces the later ones.
-                Action::Line(Gesture::Proposed { draft, pick }) if keep < plane.program().steps.len() => {
+            Command::Pattern(view) => {
+                // The large pattern lies over the rows, and with them over
+                // the button of an open list.
+                if view != pattern_view::PatternView::InPanel {
+                    self.close_the_list();
+                }
+                self.pattern = view;
+            }
+            Command::Fold { steps, keep } => match self.action.waiting() {
+                // A fold at an earlier step asks before it replaces the later
+                // ones, also when it comes from behind an open list.
+                Some(Waiting { draft, pick }) if keep < plane.program().steps.len() => {
                     self.action = Action::Confirming { steps, keep, draft, pick };
                 }
                 _ => self.fold(plane, &steps, keep),

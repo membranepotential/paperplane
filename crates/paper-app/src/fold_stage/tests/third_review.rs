@@ -1,7 +1,7 @@
 //! The owner's remarks of 2026-12-11 on the fold screen (rows 95 to 104 of
 //! the requests), each as a player meets it.
 
-use egui::{Key, Pos2, Rect};
+use egui::{Key, Modifiers, Pos2, Rect};
 use paper_fold::Preset;
 
 use super::folding::{H, HALF, W, aim_the_corner_fold, crease_the_centre, fold_the_corners, fold_the_slanted_edges};
@@ -173,18 +173,24 @@ struct Places(std::collections::HashMap<&'static str, Rect>);
 
 impl Places {
     /// Checks that each of `names` shows, in the place it had in every
-    /// frame before, inside the view and over no other of them.
+    /// frame before, inside the view and over no other of them, and that
+    /// no card or panel lies over it: the measure card, the card with the
+    /// reason of a refusal (finding 1 of the review R19). The note under
+    /// the top row is drawn in a place of its own between the rows.
     fn check(&mut self, player: &Player, state: &str, names: &[&'static str]) {
         let view = player.view();
         let rects: Vec<Rect> = names
             .iter()
             .map(|name| player.app.control(name).unwrap_or_else(|| panic!("{name} shows in the state {state}")).rect)
             .collect();
+        let surfaces = player.app.core().controls().surfaces();
         for (at, (name, rect)) in names.iter().zip(&rects).enumerate() {
             let first = *self.0.entry(name).or_insert(*rect);
             assert_eq!(*rect, first, "{name} moved in the state {state}");
             assert!(view.contains_rect(*rect), "{name} at {rect:?} lies outside the view {view:?}");
             assert!(rects[at + 1..].iter().all(|other| !rect.intersects(*other)), "{name} overlaps another");
+            let over = surfaces.iter().find(|surface| surface.intersect(*rect).is_positive());
+            assert!(over.is_none(), "{name} at {rect:?} lies under {over:?} in the state {state}");
         }
     }
 }
@@ -198,7 +204,8 @@ impl Places {
 /// no other.
 #[test]
 fn every_button_of_the_free_rows_keeps_its_place_in_every_state() {
-    for mut player in players() {
+    let small_phone = Player::phone_of(Origin::BlankSheet, 320.0, 568.0);
+    for mut player in [Player::desktop(Origin::BlankSheet), Player::phone(Origin::BlankSheet), small_phone] {
         let top = fold_top_row(&player);
         let mut places = Places::default();
         places.check(&player, "at rest", top);
@@ -233,9 +240,12 @@ fn every_button_of_the_free_rows_keeps_its_place_in_every_state() {
         places.check(&player, "a refused line", &both);
     }
 
-    for mut player in
-        [Player::desktop(Origin::Preset(Preset::ClassicDart)), Player::phone(Origin::Preset(Preset::ClassicDart))]
-    {
+    let small_phone = Player::phone_of(Origin::Preset(Preset::ClassicDart), 320.0, 568.0);
+    for mut player in [
+        Player::desktop(Origin::Preset(Preset::ClassicDart)),
+        Player::phone(Origin::Preset(Preset::ClassicDart)),
+        small_phone,
+    ] {
         player.push("step-shape");
         let mut places = Places::default();
         places.check(&player, "the shaped plane", &SHAPE_TOP_ROW);
@@ -254,19 +264,19 @@ fn every_button_of_the_free_rows_keeps_its_place_in_every_state() {
     }
 }
 
-/// D88: the flaps a bend line can move are a list under "Flaps", one
-/// place in the row however many there are; a choice closes the list and
-/// the line waits with it, and Escape closes the list and keeps the line.
-#[test]
-fn the_flaps_of_a_bend_line_are_a_list_under_one_button() {
+/// The dart in the Shape step, Mirror off, with a bend line that waits
+/// from the wing's folded edge to the nose, where the wing and the flap
+/// folded under it can each bend.
+///
+/// The line is laid down as two clicks on its points would: they lie
+/// under other layers in the view, and a click takes the point on top. A
+/// search over the 606 points of the dart found no pair of clicks whose
+/// bend line can move several flaps (the review R19 asked for one).
+fn a_bend_line_over_two_flaps() -> Player {
     let mut player = Player::desktop(Origin::Preset(Preset::ClassicDart));
     player.push("step-shape");
     player.push("bend-add");
     player.app.advance(0.5);
-    // A line from the wing's folded edge to the nose, where the wing and
-    // the flap folded under it can each bend. Its two points lie under
-    // other layers in the view, so the line is laid down as two clicks
-    // on them would.
     player.push("fold-mirror");
     let packet = paper_fold::fold(player.program()).expect("the dart folds");
     let picks = Picks::of(&packet, Ticks::On, paper_fold::ViewFrom::Above);
@@ -279,22 +289,58 @@ fn the_flaps_of_a_bend_line_are_a_list_under_one_button() {
         Action::Bending(Gesture::Proposed { draft, pick: FlapPick::Suggested });
     player.app.advance(0.1);
     assert!(player.can_press("fold-flaps"), "two flaps lie on each other there: {:?}", player.hint_line());
-    let flaps = |player: &Player| match player.action() {
-        Action::Bending(Gesture::Proposed { pick, .. }) => Some(*pick),
+    player
+}
+
+fn bend_line(player: &Player) -> Option<(Draft, FlapPick)> {
+    match player.action() {
+        Action::Bending(Gesture::Proposed { draft, pick }) => Some((*draft, *pick)),
         _ => None,
-    };
-    let before = flaps(&player).expect("the bend line waits");
+    }
+}
+
+/// D88: the flaps a bend line can move are a list under "Flaps", one
+/// place in the row however many there are; a choice closes the list and
+/// the line waits with it, and Escape closes the list and keeps the line.
+#[test]
+fn the_flaps_of_a_bend_line_are_a_list_under_one_button() {
+    let mut player = a_bend_line_over_two_flaps();
+    let before = bend_line(&player).expect("the bend line waits");
     player.push("fold-flaps");
     assert!(player.app.shows_text(text::BEND_FLAPS_TITLE), "the list opens");
     player.key(Key::Escape);
-    assert_eq!(flaps(&player), Some(before), "Escape closes the list, and the line still waits");
+    assert_eq!(bend_line(&player), Some(before), "Escape closes the list, and the line still waits");
     player.push("fold-flaps");
     player.push("flap-choice-1");
     assert!(!player.app.shows_text(text::BEND_FLAPS_TITLE), "a choice closes the list");
-    let after = flaps(&player).expect("the bend line still waits");
+    let after = bend_line(&player).expect("the bend line still waits");
     assert_ne!(after, before, "with the flaps chosen");
     player.push("bend-commit");
     assert_eq!(player.program().shape.bends.len(), 3, "the dart's two bends and the new one");
+}
+
+/// Item 1 of the review R19: behind the open list of a bend's flaps,
+/// "Mirror" and "Other side" are off. A press on either changes neither
+/// the line nor Mirror, and closes the list; the line still waits. The
+/// Fold step closes the list too: it never stays open without its line.
+#[test]
+fn behind_the_list_of_a_bend_mirror_and_other_side_do_nothing() {
+    let mut player = a_bend_line_over_two_flaps();
+    let line = bend_line(&player).expect("the bend line waits");
+    for other in ["fold-mirror", "fold-flip"] {
+        player.push("fold-flaps");
+        assert!(matches!(player.action(), Action::Choosing(_)), "the list opens");
+        let off = player.app.control(other).expect("it shows");
+        assert!(!off.enabled, "{other} is off behind the list");
+        player.click_at(off.rect.center());
+        assert!(!player.state().mirror, "{other}: Mirror stays off");
+        assert_eq!(bend_line(&player), Some(line), "{other}: the list closed, the line waits as it was");
+    }
+
+    player.push("fold-flaps");
+    player.push("step-fold");
+    player.push("step-shape");
+    assert!(!matches!(player.action(), Action::Choosing(_)), "another step: {:?}", player.action());
 }
 
 /// D88: a button that is off takes the press and does nothing; the view
@@ -356,8 +402,17 @@ fn the_large_crease_pattern_takes_the_keys_of_the_step() {
     assert_eq!(*player.program(), program, "nothing folds behind the pattern");
     assert!(player.waiting().is_some(), "the line still waits");
     assert_eq!((player.state().tool, player.state().kind), (FoldTool::EdgeToEdge, Kind::Valley));
+    // Undo and redo act behind the pattern, which shows the steps they
+    // change; undo drops the line that waits (D88).
+    player.key_with(Modifiers::COMMAND, Key::Z);
+    assert_eq!(player.program().steps.len(), program.steps.len() - 1, "Ctrl+Z undoes the crease");
+    assert!(player.waiting().is_none(), "and drops the line that waited");
+    assert!(matches!(player.state().pattern, PatternView::Large { .. }), "the pattern stays");
+    player.key_with(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    assert_eq!(*player.program(), program, "Ctrl+Shift+Z brings the crease back");
     player.key(Key::Escape);
     assert_eq!(player.state().pattern, PatternView::InPanel, "Escape closes it");
+    aim_the_corner_fold(&mut player);
     player.key(Key::Enter);
     assert_eq!(player.program().steps.len(), program.steps.len() + 2, "then Enter folds the line");
 

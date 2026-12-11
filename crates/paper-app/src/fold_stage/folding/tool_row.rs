@@ -311,6 +311,7 @@ pub(super) fn tool_row(
         notes: &notes,
         line: below.iter().map(|(tool, _)| tool.clone()).collect(),
         waits: waiting.is_some(),
+        open: open.map(|menu| menu.opener()),
     };
     let drawn = tools::draw(ui, tools::rows_view(ui, frame), &rows);
     let pressed = match drawn.pressed {
@@ -344,26 +345,13 @@ pub(super) fn tool_row(
         let (_, opens) = moves_button(state, line, moves, open);
         opens.filter(|_| keys.moves).map(|menu| Command::Menu(Some(menu)))
     });
-    // The lists of the compact row belong to it: a view made wide shows
-    // the tools side by side.
-    if form == Form::Full && matches!(open, Some(Menu::Tool | Menu::Kind(_))) {
+    // A list stays open only under its button, on: one whose choices went
+    // away closes, and so do the lists of the compact row in a view made
+    // wide, which shows the tools side by side.
+    if open.is_some() && drawn.opener.is_none() {
         command = command.or(Some(Command::Menu(None)));
     }
-    // The button that opened the list, which stands over it.
-    let opener = open.and_then(|menu| {
-        let is = |tool: &Tool<'_>| match menu {
-            Menu::Tool => tool.id.as_str() == "tool-menu",
-            Menu::Kind(_) => tool.id.as_str() == "kind-menu",
-            Menu::Moves(_) => tool.id.as_str() == "fold-move",
-            Menu::Flaps(_) => tool.id.as_str() == "fold-flaps",
-            // The Shape step's own list.
-            Menu::BendFlaps { .. } => false,
-        };
-        let in_top = top.iter().zip(&drawn.top).find(|((tool, _), _)| is(tool)).map(|(_, rect)| *rect);
-        let in_line = below.iter().zip(&drawn.line).find(|((tool, _), _)| is(tool)).map(|(_, rect)| *rect);
-        in_top.or(in_line)
-    });
-    let from_list = open.zip(opener).map(|(menu, opener)| match (menu, waiting) {
+    let from_list = open.zip(drawn.opener).map(|(menu, opener)| match (menu, waiting) {
         (Menu::Moves(line), Some(_)) => {
             let picked = move_list::show(ui, drawn.places.free, state, line, opener, moves);
             (picked.command, picked.hovered)

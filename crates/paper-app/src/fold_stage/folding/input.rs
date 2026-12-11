@@ -39,8 +39,10 @@ pub fn pressed_anew(input: &mut egui::InputState, modifiers: Modifiers, key: Key
 impl Keys {
     /// The keys of the Fold and the Shape step in this frame, with the
     /// crease pattern shown as `pattern`. While it lies large over the view,
-    /// the keys are its own: Escape closes it, and no other key acts on
-    /// what it hides, such as Enter on a line that waits (row 100).
+    /// Escape closes it, and no other key of the step acts on what it
+    /// hides, such as Enter on a line that waits (row 100). Undo, redo and
+    /// Ctrl+S are not the step's: they act, and the pattern shows what undo
+    /// and redo change (D88).
     pub fn read(ui: &Ui, pattern: PatternView) -> Keys {
         let keys = Keys::of_the_step(ui);
         match pattern {

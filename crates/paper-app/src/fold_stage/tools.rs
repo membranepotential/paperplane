@@ -25,7 +25,7 @@ use paper_fold::ReverseWay;
 use paper_geom::DVec3;
 
 use super::propose::{Kind, Move};
-use super::{FoldTab, FoldTool};
+use super::{FoldTab, FoldTool, text};
 use crate::screen::{PanelAreas, ScreenFrame};
 use crate::ui::registry::TestId;
 use crate::ui::theme;
@@ -239,6 +239,10 @@ pub struct Rows<'a> {
     pub line: Vec<Tool<'a>>,
     /// Whether a line waits: the line's row shows only then.
     pub waits: bool,
+    /// The test name of the button whose list is open. While a list is
+    /// open, every other button of the rows is off in its place: it takes
+    /// the press, which closes the list, and does nothing else (D88).
+    pub open: Option<&'static str>,
 }
 
 /// Which button of the rows was pressed.
@@ -257,6 +261,10 @@ pub struct Drawn {
     pub top: Vec<Rect>,
     pub line: Vec<Rect>,
     pub places: Places,
+    /// Where the button of the open list stands, if it is drawn and on. A
+    /// list whose button is not is closed by its screen: what it chose
+    /// from is gone.
+    pub opener: Option<Rect>,
 }
 
 /// The size of each button of `tools`: that of its widest label.
@@ -293,7 +301,7 @@ fn note_height(ui: &Ui, band: Rect, notes: &[&str]) -> f32 {
 
 /// Draws the rows of a screen over its view `view`, leaving out a button
 /// that does not fit whole in it.
-pub fn draw(ui: &mut Ui, view: Rect, rows: &Rows<'_>) -> Drawn {
+pub fn draw<'a>(ui: &mut Ui, view: Rect, rows: &Rows<'a>) -> Drawn {
     let band = band(view);
     let top_placed = flow(band, &sizes(ui, &rows.top), &groups(&rows.top));
     let (line_sizes, line_groups) = (sizes(ui, &rows.line), groups(&rows.line));
@@ -306,28 +314,39 @@ pub fn draw(ui: &mut Ui, view: Rect, rows: &Rows<'_>) -> Drawn {
     let room = with_note.line.bottom() <= band.bottom() && with_note.free.height() >= view.height() / 3.0;
     let places = if room { with_note } else { places(view, top_height, 0.0, line_height) };
     let line_placed = flow(places.line, &line_sizes, &line_groups);
+    let beside_the_list = |tool: &Tool<'a>| match rows.open {
+        Some(open) if open != tool.id.as_str() => Tool { look: FreeLook::Off, tip: text::LIST_OPEN, ..tool.clone() },
+        _ => tool.clone(),
+    };
     let mut pressed = None;
-    for (index, (tool, rect)) in rows.top.iter().zip(&top_placed).enumerate() {
-        if view.contains_rect(*rect) && button(ui, tool, *rect) {
-            pressed = Some(Pressed::Top(index));
+    let mut opener = None;
+    let mut draw_row = |ui: &mut Ui, row: &[Tool<'a>], placed: &[Rect], pressed_at: fn(usize) -> Pressed| {
+        for (index, (tool, rect)) in row.iter().zip(placed).enumerate() {
+            if !view.contains_rect(*rect) {
+                continue;
+            }
+            let tool = beside_the_list(tool);
+            if button(ui, &tool, *rect) {
+                pressed = Some(pressed_at(index));
+            }
+            if rows.open == Some(tool.id.as_str()) && tool.look != FreeLook::Off {
+                opener = Some(*rect);
+            }
         }
-    }
+    };
+    draw_row(ui, &rows.top, &top_placed, Pressed::Top);
     if places.note.height() > 0.0 {
         free_note(ui, places.note, rows.note, Tone::Guide);
     }
     if rows.waits {
-        for (index, (tool, rect)) in rows.line.iter().zip(&line_placed).enumerate() {
-            if view.contains_rect(*rect) && button(ui, tool, *rect) {
-                pressed = Some(Pressed::Line(index));
-            }
-        }
+        draw_row(ui, &rows.line, &line_placed, Pressed::Line);
     }
-    Drawn { pressed, top: top_placed, line: line_placed, places }
+    Drawn { pressed, top: top_placed, line: line_placed, places, opener }
 }
 
 /// What the player did in a list that a button of the rows opened, in one
-/// frame: an entry chosen or pointed at, or a press beside the list and
-/// its button, which closes it.
+/// frame: an entry chosen or pointed at, or a press let go beside the
+/// list and its button, which closes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Listed {
     pub chosen: Option<usize>,
@@ -352,11 +371,20 @@ pub fn list(
     let at = list_place(opener, size, within);
     let rect = Rect::from_min_size(at, size);
     let choice = widgets::choice_list_with(ui, name, at, title, labels, selected);
-    let beside = ui.input(|input| {
-        input.pointer.any_pressed()
-            && input.pointer.press_origin().is_some_and(|at| !rect.contains(at) && !opener.contains(at))
-    });
-    Listed { chosen: choice.chosen, hovered: choice.hovered, beside }
+    Listed { chosen: choice.chosen, hovered: choice.hovered, beside: let_go_beside(ui, rect, opener) }
+}
+
+/// Whether the pointer was let go beside the open list at `list` and its
+/// button at `opener`, which closes the list. On the release, not the
+/// press: the free button under the pointer is still off in that frame,
+/// so the click that closes the list does nothing else (D88). Closed on
+/// the press, the list would turn that button on before the release, and
+/// the button would take the click.
+pub fn let_go_beside(ui: &Ui, list: Rect, opener: Rect) -> bool {
+    ui.input(|input| {
+        input.pointer.any_released()
+            && input.pointer.interact_pos().is_some_and(|at| !list.contains(at) && !opener.contains(at))
+    })
 }
 
 /// Draws the free button `tool` at `rect`. Returns whether it was pressed.

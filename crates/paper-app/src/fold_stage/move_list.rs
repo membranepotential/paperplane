@@ -8,7 +8,7 @@ use egui::accesskit::Role;
 use egui::{Align2, CornerRadius, CursorIcon, FontId, Pos2, Rect, Response, Sense, Ui, Vec2, WidgetInfo};
 
 use super::propose::{FlapPick, Offered, Pick};
-use super::{Command, FoldState, Waiting, text};
+use super::{Command, FoldState, Waiting, text, tools};
 use crate::ui::registry::{self, TestId};
 use crate::ui::{text as shell_text, theme, widgets};
 
@@ -45,10 +45,7 @@ pub fn show(ui: &mut Ui, within: Rect, state: &FoldState, line: Waiting, opener:
             registry::record_scroll(ui.ctx(), shown.inner_rect);
             (shown.inner, ui.min_rect().expand(theme::SPACE_3))
         });
-    let beside = ui.input(|input| {
-        input.pointer.any_pressed()
-            && input.pointer.press_origin().is_some_and(|at| !list.contains(at) && !opener.contains(at))
-    });
+    let beside = tools::let_go_beside(ui, list, opener);
     match picked.command {
         Some(_) => picked,
         None => Picked { command: beside.then_some(Command::Menu(None)), ..picked },

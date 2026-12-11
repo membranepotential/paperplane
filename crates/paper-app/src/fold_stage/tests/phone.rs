@@ -285,7 +285,12 @@ fn every_control_of_every_state_fits_a_finger_on_three_phones() {
         player.click_at(player.at(0.0, 0.05));
         player.click_at(player.at(W, 0.05));
         player.app.advance(0.0);
-        assert!(player.app.control("measure-0-number").is_some(), "{size:?}: {:?}", player.action());
+        // On the small phone and the phone on its side the view below the
+        // rows holds no field (68 and 88 points; a field needs 108 with
+        // its margins): no card lies over the rows (D88, finding 1 of the
+        // review R19).
+        let card = player.app.control("measure-0-number").is_some();
+        assert_eq!(card, size == (390.0, 844.0), "{size:?}: {:?}", player.action());
         check(&player, "a line through measured points");
         player.push("fold-cancel");
 

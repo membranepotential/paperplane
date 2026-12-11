@@ -69,6 +69,8 @@ pub const MIRROR_TIP: &str = "On: each fold is made on both sides of the mirror 
 pub const CANCEL: &str = "Cancel";
 pub const COMMIT_TIP: &str = "Makes the fold shown. Key: Enter.";
 pub const CANCEL_TIP: &str = "Lets go of the line shown. Key: Escape.";
+/// The tip of every other free button while a list is open (D88).
+pub const LIST_OPEN: &str = "Choose from the open list first, or press beside it to close it.";
 pub const OTHER_SIDE: &str = "Other side";
 pub const NEAREST_SHORT: &str = "Use grey line";
 pub const OTHER_SIDE_TIP: &str = "The paper on the other side of the line moves.";

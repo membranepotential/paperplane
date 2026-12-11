@@ -234,7 +234,7 @@ fn draw(
         command = Some(Command::Fold { steps: offer.steps.clone(), keep: shown });
     }
     if let (true, false, Some(Waiting { draft, .. })) = (interactive, large, waiting) {
-        command = command.or(measure_card(ui, frame.view.rect, row.free, &picks, draft, &to_window).map(Command::Line));
+        command = command.or(measure_card(ui, row.free, &picks, draft, &to_window).map(Command::Line));
     }
 
     // The ghost follows the choice of flaps or the move under the pointer.

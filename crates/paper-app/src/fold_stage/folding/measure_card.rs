@@ -28,13 +28,12 @@ fn measured_points(draft: &Draft) -> Vec<(usize, &'static str, Anchor)> {
 /// The card with the measures of the line that waits: for each of its
 /// points that lies at a measure along an edge, a slider along the edge
 /// and a field to type the distance in. Returns the line with a measure
-/// changed. The card keeps to `free`, the part of the view `view` below
-/// the free rows, where that holds a field.
+/// changed. The card keeps to `free`, the part of the view below the free
+/// rows: it never lies over a free button (finding 1 of the review R19).
 /// Test names: `measure-0` and `measure-1` for the sliders,
 /// `measure-0-number` and `measure-1-number` for the fields.
 pub(super) fn measure_card(
     ui: &mut Ui,
-    view: egui::Rect,
     free: egui::Rect,
     picks: &Picks,
     draft: Draft,
@@ -57,26 +56,19 @@ pub(super) fn measure_card(
     // A view less than twice as high as the card has no room for the
     // sliders: the fields alone stay, as many as the view below the rows
     // holds, the first point's first. Where it holds none, as on a small
-    // phone, the card with the first field stands at the bottom of the
-    // view, over the rows; a view too low even for that shows no card, and
-    // the points of the line still move by hand.
+    // phone with a line's row of two lines, there is no card: the points
+    // of the line still move by hand.
     let compact = free.height() < 2.0 * with_sliders.y;
-    let holds = |height: f32| ((height - margins - frame.y) / row).floor().max(0.0) as usize;
-    let within = if compact && holds(free.height()) == 0 {
-        let top = (free.bottom() - (margins + frame.y + row)).max(view.top());
-        egui::Rect::from_min_max(egui::pos2(free.left(), top), free.max)
-    } else {
-        free
-    };
-    let fit = if compact { holds(within.height()) } else { measured.len() };
+    let fields = ((free.height() - margins - frame.y) / row).floor().max(0.0) as usize;
+    let fit = if compact { fields } else { measured.len() };
     let measured: Vec<_> = measured.into_iter().take(fit).collect();
     if measured.is_empty() {
         return None;
     }
     let size = if compact { egui::vec2(MEASURE_WIDTH, measured.len() as f32 * row) + frame } else { with_sliders };
-    let room = within.shrink(theme::SPACE_4);
+    let room = free.shrink(theme::SPACE_4);
     let corner = card_corner(room, size, &keep_clear);
-    widgets::overlay_of_width(ui, "fold-measure", within, corner, MEASURE_WIDTH, |ui| {
+    widgets::overlay_of_width(ui, "fold-measure", free, corner, MEASURE_WIDTH, |ui| {
         let mut changed = None;
         for (end, name, anchor) in measured {
             let Some(measure) = anchor.measure else { continue };

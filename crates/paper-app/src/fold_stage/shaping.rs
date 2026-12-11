@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use egui::{Pos2, Rect, Ui};
+use egui::{Pos2, Ui};
 use paper_fold::{
     Bend, BuildError, Direction, FoldError, FoldProgram, HingeAngle, LineSpec, Location, MirrorLine, NoPartner, Packet,
     Shape, ShapeError, Up, ViewFrom, flaps, partner_bend, resolve_line, shape,
@@ -504,6 +504,7 @@ fn shaped(
             notes: &notes,
             line: bend_line_row(None, false),
             waits: false,
+            open: None,
         };
         let drawn = tools::draw(ui, tools::rows_view(ui, frame), &rows);
         let pressed = match drawn.pressed {
@@ -616,6 +617,10 @@ fn bending(
         notes: &notes,
         line: bend_line_row(offer, list_open),
         waits,
+        open: match &state.action {
+            Action::Choosing(menu) => Some(menu.opener()),
+            _ => None,
+        },
     };
     if state.pattern != PatternView::InPanel {
         command = command.or(pattern_view::show(ui, frame.view.rect, state, plane));
@@ -637,12 +642,17 @@ fn bending(
         None => None,
     };
     command = command.or(from_rows);
-    if let (true, Some(drawn), Some(offer)) = (list_open, &drawn, offer) {
+    // The list stays open only under its button, on: when a change leaves
+    // the line one choice of flaps or none, it closes (D88).
+    let opener = drawn.as_ref().and_then(|drawn| drawn.opener);
+    if list_open && opener.is_none() {
+        command = command.or(Some(Command::Menu(None)));
+    }
+    if let (Some(drawn), Some(opener), Some(offer)) = (&drawn, opener, offer) {
         let labels: Vec<String> =
             runs.iter().map(|&run| text::flaps(run, offer.flaps.total, ViewFrom::Above)).collect();
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
         let chosen = runs.iter().position(|&run| run == offer.flaps.chosen);
-        let opener = drawn.line.get(3).copied().unwrap_or(Rect::NOTHING);
         let listed = tools::list(ui, "flap-choice", drawn.places.free, opener, text::BEND_FLAPS_TITLE, &labels, chosen);
         let picked = listed.chosen.and_then(|index| runs.get(index)).map(|&run| Command::Flaps(run));
         command = command.or(picked).or(listed.beside.then_some(Command::Menu(None)));

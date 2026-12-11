@@ -1,9 +1,11 @@
 //! Which floating parts of the fold screen are dialogs. The question about
 //! later steps is one: nothing behind it takes input, also not in its first
-//! frames. The lists of the tool row and the measure card are not: they
-//! belong to the line that waits, and what lies around them stays live.
+//! frames. The lists of the tool rows are not: a press beside one closes
+//! it; while one is open, the other free buttons are off (D88). The measure
+//! card is not either: it belongs to the line that waits, and what lies
+//! around it stays live.
 
-use egui::{Event, Modifiers, PointerButton, Pos2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 use paper_fold::Preset;
 use paper_geom::DVec2;
 
@@ -11,7 +13,7 @@ use super::Player;
 use super::folding::{W, aim_the_corner_fold};
 use crate::fold_stage::gesture::Gesture;
 use crate::fold_stage::propose::{Draft, Pick};
-use crate::fold_stage::{Action, FoldTool, Kind, Menu};
+use crate::fold_stage::{Action, FoldTool, Kind, Menu, Progress};
 use crate::plane::Origin;
 
 /// The dart shown after its first step, with the corner fold aimed: "Fold"
@@ -119,25 +121,91 @@ fn nothing_behind_the_question_about_later_steps_takes_input_in_its_first_frames
     }
 }
 
-/// The list of flaps is no dialog: "Fold" beside it folds with the choice
-/// in force. A list chooses a detail of the line that waits; it asks
-/// nothing that must be answered first.
-#[test]
-fn the_list_of_flaps_leaves_the_fold_button_live() {
-    let mut lock = Preset::NakamuraLock.program();
-    lock.truncate_steps(7);
-    let mut player = Player::desktop(Origin::BlankSheet);
-    player.open(lock);
+/// Draws the lock line of the Nakamura lock after its 7th step, a valley
+/// fold over several flaps, with the free tool and Mirror off.
+fn draw_the_lock_line(player: &mut Player) {
     player.mirror(false);
+    player.tool(FoldTool::Free);
     player.kind(Kind::Valley);
-    let draft = Draft::Free { from: DVec2::new(0.15, 0.1093), to: DVec2::new(0.06, 0.1093) };
-    player.app.core_mut().app_mut().fold.action = Action::Line(Gesture::Proposed { draft, pick: Pick::default() });
-    player.app.advance(0.0);
-    player.push("fold-flaps");
-    assert!(matches!(player.action(), Action::Choosing(Menu::Flaps(_))), "{:?}", player.action());
+    // The lock line lies level, 109.3 mm above the bottom edge.
+    player.drag(player.at_place(DVec2::new(0.15, 0.1093)), player.at_place(DVec2::new(0.06, 0.1093)));
+    assert!(player.can_press("fold-flaps"), "several flaps lie there: {:?}", player.action());
+}
+
+/// The Nakamura lock shown after its 7th step, with its lock line that
+/// waits there, and later steps after it.
+fn a_line_over_flaps_at_an_earlier_step() -> Player {
+    let mut player = Player::desktop(Origin::BlankSheet);
+    player.open(Preset::NakamuraLock.program());
+    while player.state().progress != Progress::After(7) {
+        player.key(Key::ArrowLeft);
+    }
+    assert!(player.program().steps.len() > 7, "later steps follow");
+    draw_the_lock_line(&mut player);
+    player
+}
+
+/// Presses the control called `name` though it is off, as a player can.
+fn press_off(player: &mut Player, name: &str) {
+    let control = player.app.control(name).unwrap_or_else(|| panic!("{name} shows"));
+    assert!(!control.enabled, "{name} is off");
+    player.click_at(control.rect.center());
+}
+
+/// Item 1 of the review R19: while a list of the rows is open, every
+/// other free button is off (D88). "Fold" pressed beside the open list of
+/// flaps or of moves folds nothing and keeps the later steps: it skips no
+/// question. The press closes the list, the line waits, and "Fold" then
+/// asks about the later steps.
+#[test]
+fn fold_beside_an_open_list_folds_nothing_and_asks_after() {
+    for list in ["fold-flaps", "fold-move"] {
+        let mut player = a_line_over_flaps_at_an_earlier_step();
+        let lock = player.program().clone();
+        player.push(list);
+        assert!(matches!(player.action(), Action::Choosing(Menu::Flaps(_) | Menu::Moves(_))), "{list}");
+        for other in ["fold-commit", "fold-cancel", "fold-flip", "fold-mirror"] {
+            assert!(!player.can_press(other), "{list}: {other} is off beside the list");
+        }
+        press_off(&mut player, "fold-commit");
+        player.settle();
+        assert_eq!(*player.program(), lock, "{list}: nothing folds, the later steps stay");
+        assert!(matches!(player.action(), Action::Line(Gesture::Proposed { .. })), "{list}: {:?}", player.action());
+        player.push("fold-commit");
+        assert!(matches!(player.action(), Action::Confirming { keep: 7, .. }), "{list}: {:?}", player.action());
+    }
+}
+
+/// Item 1 of the review R19: a list never stays open without what it
+/// chose from. Undo and a step shown elsewhere close it; so does a frame
+/// in which its button is off, whatever turned it off.
+#[test]
+fn a_list_of_flaps_closes_when_its_line_goes() {
+    // The lock folded, then its line drawn again at the step before.
+    let mut player = Player::preset_after(Preset::NakamuraLock, 7);
+    draw_the_lock_line(&mut player);
     player.push("fold-commit");
     player.settle();
-    assert_eq!(player.program().steps.len(), 8, "the fold is made");
+    player.key(Key::ArrowLeft);
+    draw_the_lock_line(&mut player);
+    player.push("fold-flaps");
+    player.key_with(Modifiers::COMMAND, Key::Z);
+    assert_eq!(player.program().steps.len(), 7, "the lock is undone");
+    assert!(!matches!(player.action(), Action::Choosing(_)), "undo: {:?}", player.action());
+
+    let mut player = a_line_over_flaps_at_an_earlier_step();
+    player.push("fold-flaps");
+    player.push("fold-step-3");
+    assert!(!matches!(player.action(), Action::Choosing(_)), "another step: {:?}", player.action());
+
+    // A line over one flap only: "Flaps" is off, and its list closes.
+    let mut player = a_line_over_flaps_at_an_earlier_step();
+    let draft = Draft::Free { from: DVec2::new(0.0, 0.01), to: DVec2::new(0.01, 0.0) };
+    let waiting = crate::fold_stage::Waiting { draft, pick: Pick::default() };
+    player.app.core_mut().app_mut().fold.action = Action::Choosing(Menu::Flaps(waiting));
+    player.app.advance(0.0);
+    assert!(!player.can_press("fold-flaps"), "one flap: {:?}", player.hint_line());
+    assert_eq!(*player.action(), Action::Line(Gesture::Proposed { draft, pick: Pick::default() }), "the list closed");
 }
 
 /// The measure card is no dialog: while it shows, the tool row and the
