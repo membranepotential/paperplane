@@ -7,7 +7,7 @@
 //! | Surfaces | [`panel`], [`panel_body`], [`bar`], [`row`], [`tool_row`], [`overlay`], [`overlay_of_width`] |
 //! | Text | [`panel_title`], [`paragraph`], [`note`], [`verdict`], [`hint_line`], [`number_readout`], [`live_readout`], [`result_card`] |
 //! | Buttons | [`primary_button`], [`secondary_button`], [`tool_button`], [`icon_button`], [`menu_button`], [`toggle`] |
-//! | Values | [`labelled_slider`], [`number_slider`], [`gauge`], [`scale_gauge`], [`time_slider`]; a [`Scale`] gives the last two a band and named marks |
+//! | Values | [`labelled_slider`], [`number_slider`], [`gauge`], [`scale_gauge`], [`time_slider`]; a [`Scale`] gives the last two a band and named marks, which stand as [`Names`] says |
 //! | Lists | [`list_row`], [`menu_item`], [`choice_list`], [`choice_list_with`], [`segmented`], [`tabs`], [`tabs_with`], [`step_control`], [`plane_card`], [`plane_card_with`] |
 //! | Pictures | [`picture`], and the picture of a [`plane_card`] |
 //! | Menus | [`dropdown`] with [`menu_item`] |
@@ -50,8 +50,8 @@ pub use surfaces::{
     bar, busy_note, grip, overlay, overlay_of_width, panel, panel_body, row, take_card_height, tool_gap, tool_row,
 };
 pub use values::{
-    GaugeShape, Scale, TimeSlider, Unit, gauge, labelled_slider, number_slider, scale_gauge, slider_handle_inset,
-    time_slider,
+    GaugeShape, Names, Scale, TimeSlider, Unit, gauge, labelled_slider, number_slider, scale_gauge,
+    slider_handle_inset, time_slider,
 };
 
 #[cfg(test)]

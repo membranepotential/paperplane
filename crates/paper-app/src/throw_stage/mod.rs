@@ -294,6 +294,14 @@ impl ThrowStage {
         self.session.as_ref().is_ok_and(|session| session.airframe.scans())
     }
 
+    /// The physics steps the last frame of "Throw it 20 times" ran, while
+    /// the series runs ([`series_budget`]). The random player gives the next
+    /// frame the time they take, as a window would (D80).
+    pub fn series_steps(&self) -> Option<usize> {
+        let session = self.session.as_ref().ok()?;
+        matches!(session.phase, phase::Phase::Series(_)).then_some(session.series_steps)
+    }
+
     /// The stage as the player enters the Throw step with `plane`. `state`
     /// is what the screen kept from earlier visits: the flight record stays
     /// if it is this plane's and starts anew otherwise, and the plane's

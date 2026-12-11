@@ -266,7 +266,7 @@ fn bands_across(bench: &Bench) -> Vec<Rect> {
 fn a_number_slider_has_a_field_for_the_exact_number_a_band_and_named_marks() {
     let mut bench = Bench::new(true);
     let (value, changes) = (Cell::new(6.0), Cell::new(0));
-    let scale = Scale { band: Some(4.0..=9.0), marks: &[(3.0, "stall"), (12.0, "too fast")] };
+    let scale = Scale { band: Some(4.0..=9.0), marks: &[(3.0, "stall"), (12.0, "too fast")], ..Scale::default() };
     let build = |ui: &mut Ui| {
         let mut now = value.get();
         let id = TestId::new("speed");
@@ -308,6 +308,33 @@ fn a_number_slider_has_a_field_for_the_exact_number_a_band_and_named_marks() {
     });
     assert!(bands_across(&plain).is_empty());
     assert!((plain.rect("below").top() - plain.rect("speed").bottom()).abs() <= 8.0, "nothing below a plain slider");
+}
+
+/// With [`Names::OneRowKept`] the row of names is there without a mark, and
+/// two names that would run into each other move aside in it: a mark that
+/// comes or goes moves nothing below the slider (D80).
+#[test]
+fn a_number_slider_keeps_one_row_of_names_whether_or_not_it_has_marks() {
+    let below = |marks: &[(f64, &str)]| {
+        let mut bench = Bench::new(true);
+        let scale = Scale { band: Some(4.0..=9.0), marks, names: Names::OneRowKept };
+        bench.show(|ui| {
+            number_slider(ui, TestId::new("speed"), "Speed", &mut 6.0, 1.0..=15.0, Unit::MetresPerSecond, &scale);
+            list_row(ui, TestId::new("below"), 1, "Below", false);
+        });
+        bench
+    };
+    let plain = below(&[]);
+    let close = below(&[(10.0, "rears up"), (10.5, "can fold up")]);
+    assert_eq!(close.rect("below"), plain.rect("below"), "the marks move nothing");
+    assert!(plain.rect("below").top() - plain.rect("speed").bottom() > theme::TEXT_SMALL, "the row is there");
+    let (rears, folds) = (close.text("rears up"), close.text("can fold up"));
+    assert_eq!(rears.pos.y, folds.pos.y, "one row");
+    // "rears up" is about four times as wide as its font is high.
+    assert!(
+        folds.pos.x - rears.pos.x > theme::TEXT_SMALL * 3.0,
+        "aside, not on top of each other: {rears:?} {folds:?}"
+    );
 }
 
 /// Text typed into the number field is taken on Enter. A number beyond the
@@ -363,7 +390,11 @@ fn a_number_field_takes_a_typed_number_and_keeps_its_value_for_anything_else() {
 
 #[test]
 fn a_scale_gauge_shows_a_band_and_every_named_mark_and_turns_red_outside_the_band() {
-    let scale = Scale { band: Some(6.0..=12.0), marks: &[(15.0, "stall"), (9.0, "best glide"), (9.5, "trim")] };
+    let scale = Scale {
+        band: Some(6.0..=12.0),
+        marks: &[(15.0, "stall"), (9.0, "best glide"), (9.5, "trim")],
+        ..Scale::default()
+    };
     let shown = |value: f64| {
         let mut bench = Bench::new(false);
         bench.show(|ui| {
@@ -406,7 +437,7 @@ fn a_scale_gauge_shows_a_band_and_every_named_mark_and_turns_red_outside_the_ban
 #[test]
 fn a_scale_gauge_stands_upright() {
     let mut bench = Bench::new(false);
-    let scale = Scale { band: Some(1.0..=2.0), marks: &[(2.0, "release"), (0.0, "floor")] };
+    let scale = Scale { band: Some(1.0..=2.0), marks: &[(2.0, "release"), (0.0, "floor")], ..Scale::default() };
     bench.show(|ui| {
         scale_gauge(ui, "Height", 1.0, 0.0..=4.0, Unit::Metres, &scale, GaugeShape::Upright { height: 200.0 });
         list_row(ui, TestId::new("below"), 1, "Below", false);

@@ -157,6 +157,13 @@ struct Player {
 /// with them it gets [`REST_IN_FLIGHT`] in all.
 const REST_WITHIN: f64 = 5.0;
 const REST_IN_FLIGHT: f64 = 150.0;
+/// The time of a frame of the headless runner, which the window has at 60
+/// frames a second.
+const FRAME: f64 = 1.0 / 60.0;
+/// The processor time of one physics step of a flight in the random
+/// player's frame time: F2 measured 25 to 47 µs natively on a quiet machine
+/// (D77). See [`Player::late`].
+const STEP_TIME: f64 = 50e-6;
 /// A program asks for its next frame within this time while it animates;
 /// anything later counts as rest.
 const AWAKE: Duration = Duration::from_secs(1);
@@ -194,9 +201,47 @@ impl Player {
         }
     }
 
-    /// Runs `frame`, which runs one frame (two for a new window size), and
-    /// the checks after it.
+    /// Runs `frame`, which runs one frame with input (two for a new window
+    /// size), and the checks after it. A window comes back for the input
+    /// only once the last frame's work is done: if that took longer than a
+    /// frame, the time first passes in a frame without input ([`Player::late`]).
     fn frame(&mut self, frame: impl FnOnce(&mut Headless)) -> Checked {
+        let late = self.late();
+        if late > 0.0 {
+            self.checked(|app| app.pause(late))?;
+        }
+        self.checked(frame)
+    }
+
+    /// One frame without input, `extra` seconds later than the window would
+    /// come back for it.
+    fn tick(&mut self, extra: f64) -> Checked {
+        let after = self.late() + extra;
+        self.checked(|app| app.pause(after))
+    }
+
+    /// How much later than [`FRAME`] the window comes back after the last
+    /// frame: by the time of the physics steps that a frame of "Throw it 20
+    /// times" ran beyond it, at [`STEP_TIME`] each (D80). The real program
+    /// gives a frame the time since the one before, and the series sets its
+    /// steps by that (`throw_stage::series_budget`). Steps are what the frame
+    /// did, so the same seed gives the same run on every machine; the time
+    /// the frame was measured to take steers nothing.
+    fn late(&self) -> f64 {
+        self.series_steps().map_or(0.0, |steps| (steps as f64 * STEP_TIME - FRAME).max(0.0))
+    }
+
+    /// The physics steps the last frame of "Throw it 20 times" ran, while a
+    /// series runs.
+    fn series_steps(&self) -> Option<usize> {
+        match self.app.core().app().stage() {
+            Stage::Throw(stage) => stage.series_steps(),
+            _ => None,
+        }
+    }
+
+    /// Runs `frame` and the checks after it.
+    fn checked(&mut self, frame: impl FnOnce(&mut Headless)) -> Checked {
         let start = work_time();
         frame(&mut self.app);
         let took = work_time().saturating_sub(start);
@@ -217,7 +262,7 @@ impl Player {
     fn wait(&mut self, seconds: f32) -> Checked {
         let frames = ((seconds * 60.0).ceil() as usize).max(1);
         for _ in 0..frames {
-            self.frame(|app| app.advance(0.0))?;
+            self.tick(0.0)?;
         }
         Ok(())
     }
@@ -268,7 +313,7 @@ impl Player {
         match action {
             Action::Point(place, gesture) => match self.locate(place) {
                 Some(at) => self.gesture(at, gesture)?,
-                None => self.frame(|app| app.advance(0.0))?,
+                None => self.tick(0.0)?,
             },
             Action::Key { key, held, repeats } => {
                 let modifiers = held.modifiers();
@@ -313,7 +358,7 @@ impl Player {
                 }
             }
             Action::Wait(seconds) => self.wait(*seconds)?,
-            Action::Pause(seconds) => self.frame(|app| app.pause(f64::from(*seconds)))?,
+            Action::Pause(seconds) => self.tick(f64::from(*seconds))?,
             Action::Resize([width, height]) => self.frame(|app| app.resize(*width, *height))?,
             Action::Scale(scale) => self.frame(|app| app.set_scale(*scale))?,
             Action::Focus(focused) => self.frame(|app| app.set_focused(*focused))?,
@@ -426,7 +471,7 @@ impl Player {
     fn undo_redo(&mut self) -> Checked {
         let offered = |app: &Headless, name: &str| app.control(name).is_some_and(|control| control.enabled);
         if !offered(&self.app, "undo") {
-            return self.frame(|app| app.advance(0.0));
+            return self.tick(0.0);
         }
         let before = self.app.core().app().plane.program().clone();
         let device = if self.app.core().layout().is_some_and(|layout| layout.metrics.touch) {
@@ -440,7 +485,7 @@ impl Player {
             let at = player.locate(&control(name, [0.5, 0.5])).expect("offered");
             player.down(device, 0, at)?;
             player.up(device, 0, at)?;
-            player.frame(|app| app.advance(0.0))
+            player.tick(0.0)
         };
         press(self, "undo")?;
         // Undo may do nothing, as while the menu has the pointer; then
@@ -495,17 +540,14 @@ impl Player {
                 );
                 return Err(Finding::new(Check::NeverRests, detail));
             }
-            let seconds = if after.is_zero() { 1.0 / 60.0 } else { after.as_secs_f64() };
+            let seconds = if after.is_zero() { FRAME } else { after.as_secs_f64() };
             if scans {
                 scanning += 1;
             } else {
                 passed += seconds;
                 still += seconds;
             }
-            match after.is_zero() {
-                true => self.frame(|app| app.advance(0.0))?,
-                false => self.frame(|app| app.pause(seconds))?,
-            }
+            self.tick(if after.is_zero() { 0.0 } else { seconds })?;
         }
     }
 
@@ -638,6 +680,21 @@ fn the_random_player_breaks_nothing() {
     let report: Vec<String> = failures.iter().map(Failure::to_string).collect();
     println!("the random player: {} runs in {:.1} s", STANDING_SEEDS.count(), start.elapsed().as_secs_f64());
     assert!(failures.is_empty(), "{} runs failed:\n\n{}", failures.len(), report.join("\n\n"));
+}
+
+/// `SlowFrame` catches a frame that works more than a second on its thread,
+/// whatever time the random player gives the frames (D80).
+#[test]
+fn a_frame_that_works_more_than_a_second_is_slow() {
+    let mut player = Player::new(Setup::of(0), Tolerate::Nothing);
+    let found = player.frame(|app| {
+        let start = work_time();
+        while work_time().saturating_sub(start) < Duration::from_millis(1100) {
+            std::hint::black_box(start);
+        }
+        app.advance(0.0);
+    });
+    assert_eq!(found.map_err(|finding| finding.check), Err(Check::SlowFrame));
 }
 
 /// A range of seeds from the environment, as `0..2000`, or `default`.
