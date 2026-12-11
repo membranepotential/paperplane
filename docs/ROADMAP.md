@@ -233,13 +233,13 @@ What it needs, measured against `main`:
 
 ### Models and usage
 
-Set by the owner on the evening of 2026-12-11 (request 136): for the night to 2026-12-12 the work runs until the weekly limit stops it, and he then spends a reset; the cap of 85 to 90 % that he had set in the morning does not hold for that night. Most of the usage is to be Fable's. He also offers a cloud machine for the night; it takes the work that needs only processors (builds, lints, the fold and flight tests, the flow simulation), while the picture tests and the browser tests stay on his machine, where the stored pictures were drawn. The usage reading is in [STATUS.md](../STATUS.md).
+Set by the owner on the evening of 2026-12-11 (request 136): for the night to 2026-12-12 the work runs until the weekly limit stops it, and he then spends a reset; the cap of 85 to 90 % that he had set in the morning does not hold for that night. Most of the usage was to be Fable's; later that evening he narrowed it (request 143): Fable only for hard reasoning and experiments, not for routine work or for building a settled design. He also offers a cloud machine for the night; it takes the work that needs only processors (builds, lints, the fold and flight tests, the flow simulation), while the picture tests and the browser tests stay on his machine, where the stored pictures were drawn. The usage reading is in [STATUS.md](../STATUS.md).
 
 | Work | Model |
 |---|---|
-| Every new round that designs, builds or reviews, from the evening of 2026-12-11 on (owner, request 136: Opus dominated the usage; Fable is to carry most of it) | Fable |
-| Rounds that were already running on Opus then finish on Opus | Opus |
-| Planes of step 5, sorting, renames, routine research | Sonnet |
+| Hard reasoning and experiments: a design whose answer is open, the review of a design, a physics experiment, a cause not yet known (owner, requests 136 and 143) | Fable |
+| Building a settled design, fix rounds, code reviews of a diff | Opus |
+| Planes of step 5, sorting, renames, routine research, measurements that only run a tool, drafting table rows | Sonnet |
 
 ## Milestones
 
