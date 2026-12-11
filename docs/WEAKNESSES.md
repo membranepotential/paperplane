@@ -8,24 +8,24 @@ Sources are abbreviated: "row N" is a row of [REQUESTS.md](REQUESTS.md); R13 to 
 
 ## Counts
 
-110 rows (105 when compiled, then rows 106 to 108 added; row 1, the two halls, left the list with bundle 3; rows 2, 7 to 10, 12, 14, 17, 65 and 66 left with bundle 4, which added rows 109 to 116; rows 117 to 121 came from the mutation testing of 2026-12-11; the numbers of the other rows stay).
+108 rows (105 when compiled, then rows 106 to 108 added; row 1, the two halls, left the list with bundle 3; rows 2, 7 to 10, 12, 14, 17, 65 and 66 left with bundle 4, which added rows 109 to 116; rows 117 to 121 came from the mutation testing of 2026-12-11, and rows 118 and 119 left with the tests written from it; the numbers of the other rows stay).
 
 | Rank | 1A | 1B | 1C | 2A | 2B | 2C | 3A | 3B | 3C |
 |---|---|---|---|---|---|---|---|---|---|
-| Rows | 4 | 0 | 1 | 20 | 22 | 11 | 22 | 21 | 9 |
+| Rows | 4 | 0 | 1 | 16 | 22 | 11 | 24 | 21 | 9 |
 
 | Area | Rows | of them rank 1 | rank 2 |
 |---|---|---|---|
 | throw screen | 20 | 4 | 13 |
 | flight model | 16 | 0 | 7 |
 | fold screen | 13 | 0 | 12 |
-| tests and tools | 16 | 0 | 2 |
+| tests and tools | 16 | 0 | 1 |
 | gallery and saving | 7 | 0 | 2 |
 | look | 10 | 0 | 6 |
 | bending | 9 | 1 | 5 |
 | browser | 5 | 0 | 2 |
 | docs | 5 | 0 | 0 |
-| fold engine | 9 | 0 | 4 |
+| fold engine | 7 | 0 | 1 |
 
 No row is 1B: every rank-1 row either has a known cause and a round (1A) or needs a new method (1C). Most 1A and 2A rows are already in work or planned in step 2 of the roadmap.
 
@@ -56,10 +56,6 @@ No row is 1B: every rank-1 row either has a known cause and a round (1A) or need
 | 115 | On a phone a button that is off may not say why | An off button gives its reason in a tip that shows while the pointer rests on it. A finger does not rest; whether a tap shows the tip is not checked. "Tuck, reverse" needs that tip to say that it waits for a fold line (D89) | fold screen | F17 "Still open"; R19 "Not checked"; `ui/widgets/free.rs` (`free_button`, `on_hover_text`) | 2 if a tap shows nothing | A: check on a touch screen; if nothing shows, a tap on an off button says the reason in the hint line | not checked; **not planned** | |
 | **1C** | | | | | | | | |
 | 27 | A blank sheet flies like a stiff board | Released, it slides, stalls and tumbles end over end, 10.4 m in 5.5 s; "a real paper would bend and flutter", "wouldn't flip over"; "Paper bends" shows "bent up to 0.0°" | bending | rows 74, 75; limit 7; `docs/flight/model.md` 14.12; `docs/flight/flexible-plane.md` "What the model covers": "Large bending inside one panel" left out; research 16; R15 #4, #6, #7 | 1: the simplest object of the program falls wrong | C: a sheet is one part and the bending model turns parts only at folds; the stiff sheet's mode sits on a border that at least six uncertain numbers flip (R15 #4); linear modes about a glide shape the sheet does not have (R15 #7) | both experiment rounds are done (see "Breaking weaknesses"): the dropped sheet is fixed by one sourced force term (planned: the flight model's first slice); the thrown sheet stays open | The owner's ten drops (measurements, experiment 6); R15's E7 (the chord sum in `aero/strip.rs` on `flat-sheet` and `weighted-plate`); a replay of the owner's logged sheet throw in the real model; full Newton statics of a sheet at 12, 8, 6 mm (bending experiments) |
-| 117 | "No paper through paper" is tested for one of its four conditions | Nothing for a player today. Conditions 2 to 4 of D43 (two creases on one stretch of a line) can be switched off in `layers.rs` (`passes_through`, `conflict`) and no test fails, so a later change could let paper pass through paper unnoticed | fold engine | [test quality](architecture/test-quality.md), mutation testing of 2026-12-11 | 2: wrong folding could ship unnoticed | A: one program per condition that must be refused, and one legal nesting that must fold | planned: round "tests from the mutation run" | |
-| 118 | An edge that pierces the middle of a sheet is never the deciding check in a test | In `shape/collide.rs` all 20 changes of `passes_through` go unnoticed, the function replaced by "no" included: in every test a corner or edge check fires first | fold engine | [test quality](architecture/test-quality.md), mutation testing of 2026-12-11 | 2 | A: two sheets where an edge pierces the other far from all corners and edges | planned: round "tests from the mutation run" | |
-| 119 | The thickness rule is tested with one layer only | In `rules.rs`, `check_thickness`, "times the layers" can become "divided by the layers" unnoticed; every `TooThick` test has one layer (also "Next" item 4 of `STATUS.md`) | fold engine | [test quality](architecture/test-quality.md), mutation testing of 2026-12-11 | 2 | A: a flap wide enough for one layer and too narrow for three | planned: round "tests from the mutation run" | |
-| 120 | Tests check which error came back, rarely what it says; sums, not their parts | Error payloads (`at`, `instead`, `guide`, `by`) are rarely asserted, so the fold screen could mark the wrong place; no test reads the fold angles of the FOLD export (a mountain fold could be written as +180°); the drag breakdown in `aero/mod.rs` (`strip_parts`) is tested by its sum only; `Angle::sin`, `Angle::cos` and `Grammage::gsm` are read by no test of their crate | tests and tools | [test quality](architecture/test-quality.md), mutation testing of 2026-12-11 | 2 | A | planned: round "tests from the mutation run" | |
 | 121 | The flight crate's tests are not measured by mutation testing | 71 of 5101 mutants ran before AWS took the machine back; `sim/`, `flex/` and most of `aero/` are open. `paper-render`, `paper-app` and `paper-cli` are not covered at all (they need a graphics adapter or more time) | tests and tools | [test quality](architecture/test-quality.md), mutation testing of 2026-12-11 | 2 | A for `aero/` and `sim/` (about 950 mutants, three hours on a 64-core machine); B for the rest | not planned: waits for a machine that stays up | |
 | **2B** | | | | | | | | |
 | 28 | The keel's two walls stand 0.7 mm apart | A gap of 2.4 mm in the middle of the keel at four times the thickness, also behind the nose where only two layers lie | look | row 105; P1 "Remark 105"; ROADMAP step 2; STATUS `Now` | 2 | B: needs heights per region of a stack in `paper-fold`, which changes every preset's mesh | planned: step 2, round "layers that meet" (after bundle 3) | |
@@ -120,6 +116,8 @@ No row is 1B: every rank-1 row either has a known cause and a round (1A) or need
 | 75 | A real dart's keel stands open when it lies free; ours is shut | | look | row 105 (second part); P1; `measurements.md` photos; ROADMAP step 5 | 2 | C: the rest angle is unmeasured | waits for the owner (experiment 4), then step 5 | Experiment 4 (how far the keel opens with time) |
 | 76 | The turn-over and the fold animation move a rigid flap | No page turn from a corner | look | rows 9, 101; ROADMAP "Later"; A1 #55 | 2 | C: needs a spring mesh while folding | ROADMAP "Later" only, no step | After 4c: test whether its mesh can drive a turning flap |
 | **3B** | | | | | | | | |
+| 117 | "No paper through paper": conditions 2 and 4 are tested at the check only | Nothing for a player today. Condition 3 of D43 is refused in a whole program and conditions 2 and 4 by a hand-made layer order given to `passes_through`; no fold program reaches conditions 2 and 4 in a test (only reverse folds can), and `Seam::shares` in `layers.rs` (two seams that touch only at their ends) can change unnoticed | fold engine | [test quality](architecture/test-quality.md), mutation testing of 2026-12-11; review R24 | 3 | A: a program with a reverse fold per condition, after the spine rule (D110) is on `main`; a test of two seams that touch at their ends | not planned | |
+| 120 | The drag breakdown is tested by its sum only; some refusals by their kind only | In `paper-flight`, `aero/mod.rs`, `strip_parts` (edge vortices, friction, turning) can be weighted wrongly and no test fails, because only `polar.rs` reads the parts; in `paper-fold`, `check_blocked`, the place named by `check_thickness`, and `refuse_paper_at_creases` are not pinned; which of two interleaved folds a refusal names is the code's choice, not a rule of D43 | tests and tools | [test quality](architecture/test-quality.md), mutation testing of 2026-12-11; review R24 | 3 | A: for a tilted plane each weighted part equals the unweighted part times weight and share | not planned (the mutation run of `paper-flight` reports first) | |
 | 77 | The phugoid of a plate balanced near the quarter chord is 54 % long | | flight model | limit 1; ignored test `validation.rs:183` | 3 | B | not planned | |
 | 78 | Fast spin with little forward speed uses one blend of lattices | | flight model | limit 6 | 3 | B | not planned | |
 | 79 | A new stack that forms while shaping or bending is not noticed | That place misses the step shade and the layer count; a fold that closes onto a layer is never noticed | look | F4-render; G5; R14 #4; `rendering/model.md` "Limits of moving panels" | 3 | B | not planned | |
