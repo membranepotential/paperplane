@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use paper_geom::Line2;
+use paper_geom::{ConvexPolygon, Line2};
 
 use crate::construction::constructed_line;
 use crate::detail::{Fault, Layers, Moved, grazed_corner, numbering_line, onto_near_corners, require_wide_parts};
@@ -157,6 +157,34 @@ pub(crate) fn flap_groups(pieces: &[Piece], line: &Line2) -> Vec<Vec<usize>> {
     // Each group is already ascending; the topmost piece decides the order.
     groups.sort_by_key(|group| std::cmp::Reverse(group.last().copied()));
     groups
+}
+
+/// The choice of flaps on a constructed line that moves the paper for which
+/// `is_wanted` holds, and nothing else. `is_wanted` gets the outline of a
+/// piece on the sheet. `None` if no choice does: no flap holds wanted
+/// paper, or one holds other paper too.
+pub(crate) fn flaps_holding(
+    facets: &[Facet],
+    constructed: Line2,
+    is_wanted: impl Fn(&ConvexPolygon) -> bool,
+) -> Option<FlapChoice> {
+    let numbered = numbering_line(facets, constructed).line;
+    let pieces = cut(facets, &numbered);
+    let groups = flap_groups(&pieces, &numbered);
+    let mut chosen = Vec::new();
+    for (index, group) in groups.iter().enumerate() {
+        let wanted = group.iter().filter(|&&piece| is_wanted(&pieces[piece].facet.outline)).count();
+        match wanted {
+            0 => {}
+            all if all == group.len() => chosen.push(index),
+            _ => return None,
+        }
+    }
+    match chosen.len() {
+        0 => None,
+        all if all == groups.len() => Some(FlapChoice::All),
+        _ => Some(FlapChoice::Only(chosen)),
+    }
 }
 
 /// The pieces that move, from the player's choice of flaps. A line with no

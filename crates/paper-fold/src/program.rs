@@ -122,7 +122,18 @@ pub enum Step {
     /// Reverse the tip of a flap that is folded onto itself along a spine
     /// (D44). The two layers of the tip turn opposite ways, each against its
     /// own layer, so the tip goes between the layers or around them.
-    Reverse { line: LineSpec, way: ReverseWay, flaps: FlapChoice },
+    ///
+    /// `spine` names the spine by a point of the paper on it (D110). It is
+    /// needed only where the tip can open at more than one place between
+    /// its layers; without it such a tip is refused, and the refusal lists
+    /// the places. A file may leave it out.
+    Reverse {
+        line: LineSpec,
+        way: ReverseWay,
+        flaps: FlapChoice,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spine: Option<PaperPoint>,
+    },
 }
 
 impl Step {
@@ -130,6 +141,14 @@ impl Step {
     pub fn line(&self) -> &LineSpec {
         match self {
             Step::Crease(line) | Step::Fold { line, .. } | Step::Tuck { line, .. } | Step::Reverse { line, .. } => line,
+        }
+    }
+
+    /// The point that names the spine of a reverse fold, if the step has one.
+    pub fn spine(&self) -> Option<PaperPoint> {
+        match self {
+            Step::Reverse { spine, .. } => *spine,
+            Step::Crease(_) | Step::Fold { .. } | Step::Tuck { .. } => None,
         }
     }
 
@@ -146,10 +165,6 @@ pub(crate) enum Motion {
     Fold(Direction),
     Tuck(Direction),
     Reverse(ReverseWay),
-    /// The squash fold of the design D109, which the probe in `squash`
-    /// builds. No step spells it yet.
-    #[cfg(test)]
-    Squash,
 }
 
 impl Motion {
@@ -164,16 +179,12 @@ impl Motion {
         }
     }
 
-    /// The step that moves paper this way.
+    /// The step that moves paper this way. A reverse fold names no spine.
     pub fn step(self, line: LineSpec, flaps: FlapChoice) -> Step {
         match self {
             Motion::Fold(direction) => Step::Fold { line, direction, flaps },
             Motion::Tuck(direction) => Step::Tuck { line, direction, flaps },
-            Motion::Reverse(way) => Step::Reverse { line, way, flaps },
-            // The probe pairs no squash fold with a partner, so no step is
-            // asked of it; a reverse fold stands in until a step spells it.
-            #[cfg(test)]
-            Motion::Squash => Step::Reverse { line, way: ReverseWay::Inside, flaps },
+            Motion::Reverse(way) => Step::Reverse { line, way, flaps, spine: None },
         }
     }
 
@@ -199,8 +210,6 @@ impl Motion {
             Motion::Fold(direction) => Motion::Fold(other(direction)),
             Motion::Tuck(direction) => Motion::Tuck(other(direction)),
             Motion::Reverse(way) => Motion::Reverse(way),
-            #[cfg(test)]
-            Motion::Squash => Motion::Squash,
         }
     }
 }
@@ -385,6 +394,9 @@ impl FoldProgram {
         }
         for (step, item) in self.steps.iter().enumerate() {
             item.line().validate(&self.paper).map_err(|error| ProgramError::Step { step, error })?;
+            if let Some(PaperPoint(spine)) = item.spine().filter(|spine| !self.paper.contains(spine.0)) {
+                return Err(ProgramError::Step { step, error: LineError::PointOffSheet { x: spine.x, y: spine.y } });
+            }
         }
         if let Some(hinge) = self.shape.hinges.iter().find(|hinge| !hinge.angle.radians().is_finite()) {
             return Err(ProgramError::HingeAngle { step: hinge.step });

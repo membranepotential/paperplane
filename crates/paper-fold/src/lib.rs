@@ -32,7 +32,7 @@ mod tests;
 
 pub use crease_pattern::{Crease, CreaseKind, Landmark, LandmarkKind};
 pub use cut::Flap;
-pub use error::{FoldError, FoldFailure};
+pub use error::{FoldError, FoldFailure, WhyNoSpine};
 pub use geometry::{EdgeKind, Panel, PanelError, PaperSide, PlaneGeometry};
 pub use mirror::{Asymmetry, NoPartner, PairError, PairFold, Symmetry, fold_pair, partner, partner_bend, symmetry};
 pub use packet::{Facet, Layer, Packet, ViewFrom};

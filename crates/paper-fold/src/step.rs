@@ -6,7 +6,7 @@
 //! not; no code path builds a packet that breaks a rule. A whole program:
 //! [`fold`], and [`build`], which shapes the packet too.
 
-use paper_geom::{ConvexPolygon, Isometry2, Line2};
+use paper_geom::{ConvexPolygon, DVec2, Isometry2, Line2};
 
 use crate::construction::constructed_line;
 use crate::cut::{Cut, Flap, Part, cut_all, cut_for, flap_groups, flaps_of, settle};
@@ -22,8 +22,8 @@ use crate::rules::{
     check_blocked, check_tear, check_thickness, require_a_fold, require_few_facets, require_paper_on_both_sides,
 };
 use crate::{
-    Direction, Facet, FoldError, FoldFailure, FoldProgram, LineSpec, Location, Mark, Packet, PlaneGeometry, ShapeError,
-    Step, shape,
+    Direction, Facet, FoldError, FoldFailure, FoldProgram, LineSpec, Location, Mark, Packet, PaperPoint, PlaneGeometry,
+    ShapeError, Step, shape,
 };
 
 /// The line of a step on the packet, and how it came from its construction.
@@ -138,7 +138,8 @@ pub fn preview_step(packet: &Packet, step: &Step) -> Result<Preview, FoldError> 
             to: part.facet.placement.then(&mirror),
         })
         .collect();
-    let after = move_parts(packet, parts, &line, motion)?;
+    let spine = step.spine().map(|PaperPoint(point)| point);
+    let after = move_parts(packet, parts, &line, motion, spine)?;
     Ok(Preview { line: ResolvedLine { constructed, line, snapped_to: onto }, flaps, moving, after })
 }
 
@@ -189,18 +190,30 @@ fn crease(packet: &Packet, pieces: &[Piece], line: &Line2) -> Result<Packet, Fol
     Ok(packet.after_step(packet.facets().to_vec(), StepRecord::Crease { guides }))
 }
 
+/// The refusal of a tip that does not open at one spine, on the facets of
+/// the packet that `parts` were cut from.
+pub(crate) fn no_spine(parts: &[Part], NoSpineAt { why, piece, on_sheet, candidates }: NoSpineAt) -> FoldError {
+    let candidates = candidates.into_iter().map(PaperPoint).collect();
+    FoldError::NoSpine { at: Location { facet: parts[piece].origin, on_sheet }, why, candidates }
+}
+
 /// Checks the rules and moves the parts marked as moving: mirror them across
 /// the line, turn each half of them over, and put it where its motion lands
 /// it (see `motion`): on top (valley fold), at the bottom (mountain fold),
-/// or against the paper it hangs on (tuck, reverse fold).
-pub(crate) fn move_parts(packet: &Packet, parts: Vec<Part>, line: &Line2, motion: Motion) -> Result<Packet, FoldError> {
+/// or against the paper it hangs on (tuck, reverse fold). `spine` is the
+/// point of the sheet by which a reverse fold names its spine (D110).
+pub(crate) fn move_parts(
+    packet: &Packet,
+    parts: Vec<Part>,
+    line: &Line2,
+    motion: Motion,
+    spine: Option<DVec2>,
+) -> Result<Packet, FoldError> {
     let outlines: Vec<ConvexPolygon> = parts.iter().map(|part| part.facet.packet_outline()).collect();
     let joined = joined_pairs(parts.iter().map(|part| &part.facet.outline));
     check_tear(&parts, &joined, line)?;
     let pieces: Vec<(&Facet, bool)> = parts.iter().map(|part| (&part.facet, part.moving)).collect();
-    let halves = halves(&pieces, &joined, line, motion).map_err(|NoSpineAt { piece, on_sheet }| {
-        FoldError::NoSpine { at: Location { facet: parts[piece].origin, on_sheet } }
-    })?;
+    let halves = halves(&pieces, &joined, line, motion, spine).map_err(|none| no_spine(&parts, none))?;
     let moving: Vec<bool> = parts.iter().map(|part| part.moving).collect();
     let flat = || {
         let staying = joined.iter().filter(|pair| !moving[pair.lower] && !moving[pair.upper]);

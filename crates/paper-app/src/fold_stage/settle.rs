@@ -172,7 +172,7 @@ fn turned(program: &FoldProgram, before: &[Packet], steps: Range<usize>) -> Opti
         Step::Crease(_) => return None,
         Step::Fold { line, direction, flaps } => Step::Fold { line, direction: other_way(direction), flaps },
         Step::Tuck { line, direction, flaps } => Step::Tuck { line, direction: other_way(direction), flaps },
-        Step::Reverse { line, way, flaps } => Step::Reverse { line, way: propose::other_way(way), flaps },
+        Step::Reverse { line, way, flaps, spine } => Step::Reverse { line, way: propose::other_way(way), flaps, spine },
     };
     match steps.len() {
         1 => {}

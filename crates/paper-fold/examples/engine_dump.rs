@@ -213,6 +213,7 @@ fn random_program(seed: u64, rounds: usize) -> Result<(FoldProgram, Vec<Step>)> 
                 line,
                 way: if rng.next() < 0.5 { ReverseWay::Inside } else { ReverseWay::Outside },
                 flaps,
+                spine: None,
             },
         };
         match preview_step(&packet, &step) {
