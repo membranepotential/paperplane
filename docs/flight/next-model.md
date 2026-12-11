@@ -22,7 +22,7 @@ The page follows the plan's rule for choosing a model ([How the plan chooses its
 | The thrown sheet | Still turns over once with every air law that keeps the measured plates. Whether bending prevents that in a real sheet is not known ([open questions](#open-questions-and-the-experiments-that-answer-them)) | open |
 | Hard throws that give different results at different step sizes | Two numeric causes: the renewal every 4th step is removed; the 12 mm mesh stays, with its offset ([D104](#d104-the-airs-loads-on-the-bending-shapes-are-renewed-every-step-and-the-mesh-is-8-mm)) | built in part, slice N2 |
 | The owner's coin and hanging sheet | Solved on the mesh with exact angles, the coin gives 24 to 29 mm with his sheet where he read 22 to 27 mm: inside his reading with the firmest hold, 0.4 to 1.7 mm above it with the pinch of his photo. That solver is the reference of the tests ([D105](#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending)) | built as test code, slice N3 |
-| Paper that bends inside a part | No method tried is both accurate for large bends and fast enough. The program keeps its bending shapes with the renewal every step of D104. Both experiments are run (2026-12-11): at release the dart bends less than `main` says ([E3](#e3-the-dart-under-the-airs-load-at-release)), and the first candidate for a better method failed its test ([E2](#e2-the-coupled-modes-with-two-exact-shapes)). The second candidate is the owner's to decide ([D106](#d106-how-paper-bends-inside-a-part-is-not-chosen-yet)) | not chosen |
+| Paper that bends inside a part | No method tried is both accurate for large bends and fast enough. The program keeps its bending shapes with the renewal every step of D104. Both experiments are run (2026-12-11): at release the dart bends less than `main` says ([E3](#e3-the-dart-under-the-airs-load-at-release)), and the first candidate for a better method misses its test in one row of 17, the sheet held at a corner at 30° of slope, by 16 % against 15 % ([E2](#e2-the-coupled-modes-with-two-exact-shapes)). What follows from that is the owner's to decide ([D106](#d106-how-paper-bends-inside-a-part-is-not-chosen-yet)) | not chosen |
 | Air that sees bending inside a wing | Not built. The finer lattice that was to make it stable does not ([D107](#d107-the-air-still-does-not-see-bending-inside-a-chord)) | rejected for now |
 | The paper's values in the file | As the plan says (request 116), with the default derived from the thickness | slice 4a, unchanged |
 
@@ -64,7 +64,7 @@ The coupled modes add no constant and are nearer than the linear ones everywhere
 
 **The two candidates**, in the order they are tried:
 
-1. The coupled modes with two more shapes in their set: the exact balanced shapes at release and in the glide. The idea was that most of the stiffness error comes from shapes the linear modes cannot combine into. **Run on 2026-12-11 and failed** ([experiment E2](#e2-the-coupled-modes-with-two-exact-shapes)): 6 of 17 rows of the test lie outside 15 %, all too stiff, on the held sheet from 10° of slope (−22 % to −52 %) and on the coin at the wing's corner (−28 %). It is not built and gets no further shapes or factors.
+1. The coupled modes with two more shapes in their set: the exact balanced shapes at release and in the glide. The idea was that most of the stiffness error comes from shapes the linear modes cannot combine into. **Run on 2026-12-11, and again after review R23** ([experiment E2](#e2-the-coupled-modes-with-two-exact-shapes)): 16 of 17 rows of the test lie within 15 %. The one that does not is the sheet held at a corner at 30° of slope, the end of the tested range: 16 % too soft. Beyond the range the error grows (21 % and 32 % at 37° and 42°). The idea is confirmed up to about 20° of slope, where every row is within 7 %. It is not built, and it gets no further shapes or factors to pass the last row.
 2. The mesh stepped in time for planes without folds, natively only. It needs an air load per triangle and a faster assembly: an estimated two to three rounds, and a second code path, which the owner would decide on.
 
 ## D107: The air still does not see bending inside a chord
@@ -100,7 +100,7 @@ A target comes from a measurement or a source. "Tuned on" means a constant was c
    - The measurement: the owner's [experiment 6](measurements.md#experiment-6-ten-drops-of-a-blank-sheet), the sheet beside a stiff board of the same size, dropped and thrown, filmed from the side. If the board turns over and the sheet does not, bending is what is missing.
    - The computation: a section of the sheet in the vertical plane. The chord as about 12 segments with exact angles, the air on the bent chord from thin-aerofoil theory below the stall and the plate law with the force of D103 above it. It needs one assumption with a source: where the load sits on a stalled bent chord.
 2. **Does a tumbling plate descend as measured?** A filmed drop of a small stiff card (D103).
-3. **Can the coupled modes pass with exact shapes in their set?** No. Answered by [experiment E2](#e2-the-coupled-modes-with-two-exact-shapes) on 2026-12-11: candidate 1 of D106 fails its test on the held sheet and on the coin at the corner; it passes on the dart at release and in cost.
+3. **Can the coupled modes pass with exact shapes in their set?** Nearly. Answered by [experiment E2](#e2-the-coupled-modes-with-two-exact-shapes) on 2026-12-11: candidate 1 of D106 is within 15 % on the coin, on the dart at release, in cost, and on the held sheet up to 21° of slope. At 30° it is 13 % (edge) and 16 % (corner) too soft, so one row fails.
 4. **How does the dart bend at release?** Answered by [experiment E3](#e3-the-dart-under-the-airs-load-at-release) on 2026-12-11: under the same load the coupled modes are within 7 % of the exact mesh, and the program's linear shapes are 5 % to 67 % too soft.
 
 ### E3: the dart under the air's load at release
@@ -142,45 +142,61 @@ What that means for the question's two ranges: the program's balance on `main` g
 
 ### E2: the coupled modes with two exact shapes
 
-Run 2026-12-11. It is an experiment: the code is test code (`crates/paper-flight/src/flex/probe/candidate.rs` and `coupled.rs`), it is not wired into the throw screen, and no default changed. The test was written before the run, as D106 states it, and is now ignored with its result.
+Run on 2026-12-11, and run again the same day after review R23 found two faults in the first run. It is an experiment: the code is test code (`crates/paper-flight/src/flex/probe/candidate.rs` and `coupled.rs`), it is not wired into the throw screen, and no default changed. The test is `candidate_1_of_d106_passes_the_test_set_for_a_method`; it is ignored with its result.
 
-**The candidate.** The program's 8 bending shapes with the stretching they cause (the fourth-order coupling of D106's table), and two more shapes in the set: balanced shapes of the mesh with exact angles. For the dart in the air these are its shapes under the air's load at release at 25 m/s and in the glide. A held sheet and a held dart have no release and no glide, so there the two shapes are the exact shapes of the very case under its full load and under a light one. That is the reading most in the candidate's favour. Of an exact shape the set takes the part that the 48 lowest modes can take; the coupling works out the sliding in the paper's plane.
+**The candidate.** The program's 8 bending shapes with the stretching they cause (the fourth-order coupling of D106's table), and two more shapes in the set: balanced shapes of the mesh with exact angles. For the dart in the air these are its shapes under the air's load at release at 25 m/s and in the glide. A held sheet and a held dart have no release and no glide. There the two shapes are the exact shapes of the same case under the largest load of the test and under a light one: for the sheet the load at which it slopes by 30° and a tenth of it, for the coin the dart with the coin at place A and under its own weight.
 
-**The test** (D106): within 15 % of the reference of D105 on a blank sheet held at a corner and at an edge up to 30° of slope, on the coin on the wing, and on the dart under the air's load at release; and a flight that costs at most 0.25 s per second natively. The reference is solved on the same 12 mm mesh as the shapes, so the test measures the method and not the mesh.
+**How the set takes an exact shape.** A large bend also slides the paper in its own plane. With the small angles of the program's shapes that sliding would stretch the paper, so the set cannot take an exact displacement as it is. It takes the *bending part* of the displacement, a term of this experiment: the shape of the mesh with small angles that has the same turn at every hinge, the same strain in every triangle and the same gap between loose layers as the exact shape has. The coupling works the sliding out again. For a flat sheet the bending part is the exact displacement across the sheet; the two give results within 1 % of each other.
+
+**The test** (D106): within 15 % of the reference of D105 on a blank sheet held at a corner and at an edge up to 30° of slope, on the coin on the wing, and on the dart under the air's load at release; and a flight that costs at most 0.25 s per second natively. The reference is solved on the same 12 mm mesh as the shapes, so the test measures the method and not the mesh. The sheet is loaded with rising shares of its weight up to the share at which the reference slopes by 30°. The next share beyond it is printed and not counted.
 
 **Result.** Error against the reference; a row fails beyond 15 %.
 
-| Case | Reference | The program's 8 shapes (linear) | The same, coupled | The candidate |
-|---|---|---|---|---|
-| Sheet held at a corner, slope 2° | 11.3 mm | +18 % | −9 % | −1 % |
-| The same, 5° | 27.0 mm | +23 % | −15 % | −8 % |
-| The same, 10° | 52.1 mm | +28 % | −25 % | **−22 %** |
-| The same, 20° | 98.9 mm | +35 % | −40 % | **−38 %** |
-| The same, 42° | 202.9 mm | +64 % | −54 % | **−52 %** |
-| Sheet held at a short edge, slope 1° | 3.8 mm | +23 % | −2 % | −1 % |
-| The same, 2° | 9.2 mm | +28 % | −10 % | −1 % |
-| The same, 5° | 17.7 mm | +32 % | −22 % | −4 % |
-| The same, 9° | 34.3 mm | +37 % | −37 % | −12 % |
-| The same, 21° | 80.4 mm | +46 % | −57 % | **−33 %** |
-| The same, 37° | 142.1 mm | +65 % | −67 % | **−45 %** |
-| Coin at the wing's corner (place A), two books | 27.7 mm | +51 % | −32 % | **−28 %** |
-| Coin at place B, two books | 8.5 mm | +24 % | −6 % | +4 % |
-| Dart at release, 10 m/s (load 1 of E3) | 3.4° | +5 % | 0 % | −1 % |
-| The same, 15 m/s | 6.8° | +20 % | +2 % | +2 % |
-| The same, 20 m/s | 10.6° | +36 % | +4 % | +6 % |
-| The same, 25 m/s | 14.8° | +53 % | +7 % | +12 % |
+| Case | Reference | The program's 8 shapes (linear) | The same, coupled | The candidate, first run (exact shapes cut to 48 modes) | The candidate, run again (bending part) |
+|---|---|---|---|---|---|
+| Sheet held at a corner, slope 2° | 11.3 mm | +18 % | −9 % | −1 % | 0 % |
+| The same, 5° | 27.0 mm | +23 % | −15 % | −8 % | 0 % |
+| The same, 10° | 52.1 mm | +28 % | −25 % | −22 % | +1 % |
+| The same, 20° | 98.9 mm | +35 % | −40 % | −38 % | +7 % |
+| The same, 30° | 146.9 mm | +45 % | −48 % | not run | **+16 %** |
+| The same, 42°, beyond the range | 202.9 mm | +64 % | −54 % | −52 % | +32 % |
+| Sheet held at a short edge, slope 1° | 3.8 mm | +23 % | −2 % | −1 % | 0 % |
+| The same, 2° | 9.2 mm | +28 % | −10 % | −1 % | 0 % |
+| The same, 5° | 17.7 mm | +32 % | −22 % | −4 % | 0 % |
+| The same, 9° | 34.3 mm | +37 % | −37 % | −12 % | 0 % |
+| The same, 21° | 80.4 mm | +46 % | −57 % | −33 % | +7 % |
+| The same, 30° | 114.3 mm | +55 % | −63 % | not run | +13 % |
+| The same, 37°, beyond the range | 142.1 mm | +65 % | −67 % | −45 % | +21 % |
+| Coin at the wing's corner (place A), two books | 27.7 mm | +51 % | −32 % | −28 % | −9 % |
+| Coin at place B, two books | 8.5 mm | +24 % | −6 % | +4 % | +5 % |
+| Dart at release, 10 m/s (load 1 of E3) | 3.4° | +5 % | −1 % | −1 % | −1 % |
+| The same, 15 m/s | 6.8° | +20 % | +2 % | +2 % | +2 % |
+| The same, 20 m/s | 10.6° | +36 % | +4 % | +6 % | +4 % |
+| The same, 25 m/s | 14.8° | +53 % | +6 % | +12 % | +6 % |
 
 For the held sheet the number is how far its furthest point moves, for the coin the drop of the reading point, for the dart the largest turn of a part.
 
-Cost, the owner's throw at 10 m/s, three times in one job on the rented machine: the stiff flight 0.023 s per second of flight, the program's bending flight 0.085 to 0.086 s, the candidate 0.100 to 0.101 s. That is 1.17, 1.17 and 1.18 times the program's bending flight, well inside the 0.25 s.
+Cost, the owner's throw at 10 m/s, three times in one job on the rented machine: the stiff flight 0.023 s per second of flight, the program's bending flight 0.085 s, the candidate 0.149 to 0.151 s. That is 1.77, 1.75 and 1.77 times the program's bending flight, or 0.147 s on a quiet machine: inside the 0.25 s. The first run's shapes cost 1.17 times. The two further shapes of the dart in the air now swing at 1.0 and 7.9 kHz, against 12 to 53 Hz for the program's 8; why they cost more was not examined.
 
-**What it says.** The candidate fails: 6 of 17 rows, all too stiff, all at 10° of slope and more. It passes on the dart at release, on the coin at place B and in cost.
+**What it says.** 16 of 17 rows pass. The candidate fails by one row: the sheet held at a corner at 30° of slope, 16 % too soft.
 
-- The two exact shapes help where the bend is small (the edge-held sheet at 9°: −12 % instead of −37 %) and hardly at all where it is large (the corner-held sheet at 42°: −52 % instead of −54 %), although there the set holds the exact shape of that very load.
-- On the dart at release they make the answer worse (+12 % instead of +7 % at 25 m/s).
-- So the idea behind the candidate is not confirmed: the error at large bends does not come from shapes that are missing in the set. The likely cause is the coupling itself, which keeps the stretching to fourth order in the size of the bend; this was not examined further.
+- The kind of failure: accuracy at the end of the tested range, too soft, growing with the slope on both sheets (+7 % at 20°, +13 % and +16 % at 30°, +21 % and +32 % beyond the range). A set that lacks a shape comes out too stiff, and this set holds the bending part of the exact shape under the 30° load itself. So the error is in the energy that the coupling gives a shape, not in the set. The coupling keeps the stretching to the fourth power of the bend and drops what lies beyond.
+- The failing row lies on the bound: 15.5 % with the bending part, 14.7 % when the two shapes of the sheet are the exact displacements across the sheet. The verdict "fails" therefore rests on half a percent. That the error passes 15 % near 30° and keeps growing does not.
+- The idea behind the candidate is confirmed up to about 20° of slope. There the two exact shapes take the coupled shapes from −40 % and −57 % to +7 %, and on the coin at the wing's corner from −32 % to −9 %.
+- On the dart at release the two further shapes change nothing (the same turn to three digits as the 8 coupled shapes alone). What the exact shape of the dart in the air has beyond the 8 shapes is stretching of the paper, which hardly moves a part.
 
-**What follows.** Nothing is built. D106 stands: the program keeps its linear shapes. The coupled shapes without further shapes are within 7 % on the dart at release (E3) and fail on a blank sheet and on the coin, which are the cases with slopes beyond 10°. Whether a method that is right only for the dart's bends at release would be worth building is a question for the owner; the test of D106 as it stands says no.
+**The first run and review R23.** The first run reported 6 of 17 rows outside 15 %, all too stiff, and named the coupling as the likely cause. Both statements were wrong, and the review found why:
+
+- The first run took of each exact shape only what the 48 lowest modes hold of it. That cut is what made the candidate too stiff. Run again for this page with the first run's shapes: cut, the first run's column above comes out again; with the exact displacement across the sheet, the corner-held sheet is 0 %, 0 %, 0 %, +5 % and +31 % off at 2° to 42°, and the edge-held sheet −1 %, 0 %, 0 %, 0 %, +5 % and +19 % at 1° to 37°. These are the review's numbers.
+- The first run counted the rows at 42° and 37°, which lie beyond the range that D106 tests.
+
+**The folded dart, which the review's run did not cover.** "Across the sheet" has no meaning on a folded plane, so the exact shape had to be taken in another way. Three were tried, in this order, and the third is the one the test uses. It was chosen after the first two were seen to miss on the coin, so the coin's row is not a blind result:
+
+1. The nearest displacement, weighed by mass, that stretches no paper and parts no layers to first order. On a flat sheet this is the displacement across the sheet. On the dart it leaves out 80 % and 86 % of the two exact shapes, and the coin at the wing's corner stays 29 % too stiff (19.6 mm): held between two books, the dart does stretch its paper and part its layers when the coin bends it.
+2. The nearest displacement that stretches the paper to first order as much as the exact shape stretches it with exact lengths: 31 % too stiff (19.2 mm).
+3. The bending part as defined above: 9 % too stiff (25.3 mm).
+
+**What follows.** Nothing is built. D106 stands: the program keeps its linear shapes, and the candidate gets no further shape and no factor to pass its last row. What the result is worth is the owner's to decide: the candidate is within 7 % up to 20° of slope and within 9 % on the folded dart, and it needs exact shapes computed beforehand for each plane and each load case.
 
 ## Slices
 

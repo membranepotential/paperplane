@@ -201,13 +201,21 @@ pub(super) fn displacement_of(shapes: &[Mode], q: &[f64]) -> Vec<DVec3> {
     u
 }
 
-/// The part of the displacement `u` that the bending `modes` can take: its
-/// projection on them in the mass. A displacement of the mesh with exact
-/// angles also slides the paper in its plane, to second order in the bend;
-/// the modes hold none of that, and [`Coupled`] works it out again.
-pub(super) fn bending_part(masses: &[f64], modes: &[Mode], u: &[DVec3]) -> Vec<DVec3> {
-    let sizes: Vec<f64> = modes.iter().map(|m| mass_dot(masses, &m.pattern, u) / m.mass).collect();
-    displacement_of(modes, &sizes)
+/// The bending part of the displacement `u` of the mesh with exact angles:
+/// the displacement of the mesh with small angles that has, as nearly as
+/// its springs allow, the same turn at every hinge, the same strain in
+/// every triangle and the same gap at every tie as `u` has with exact
+/// angles. `flexibility` answers a load on the mesh with small angles.
+///
+/// A large bend also slides the paper in its plane, to second order in the
+/// bend. That sliding strains nothing with exact lengths, so the part holds
+/// none of it; taken with small angles it would stretch the paper and make
+/// a shape far too stiff. [`Coupled`] works the sliding out again from the
+/// part. For a small `u` the part is `u`.
+pub(super) fn bending_part(mesh: &MeshModel, flexibility: &Flexibility, u: &[DVec3]) -> Vec<DVec3> {
+    let springs = ExactSprings::new(&mesh.springs).expect("loose layers");
+    let bent: Vec<DVec3> = springs.rest().iter().zip(u).map(|(rest, u)| *rest + *u).collect();
+    flexibility.deflection(&springs.pull_through_the_stiff_shape(&bent))
 }
 
 /// The modes of the mesh inside the span of `modes` and the shapes `extra`
@@ -253,7 +261,7 @@ pub(super) fn with_shapes(stiffness: &BlockMatrix, masses: &[f64], modes: &[Mode
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::flex::checks::{flat_sheet, holding, wobble};
+    use crate::flex::checks::{flat_sheet, holding};
 
     /// The force and the second derivative of the coupled energy are its
     /// derivatives, by central differences.
@@ -292,7 +300,7 @@ mod tests {
         let masses = mesh.masses();
         let flexibility = Flexibility::held(&mesh.stiffness, &masses, &held).unwrap();
         let modes = lowest_modes(&flexibility, &mesh.stiffness, 6);
-        let extra = bending_part(&masses, &modes, &wobble(masses.len(), 5, 1.0));
+        let extra = displacement_of(&modes, &[0.3, -0.2, 0.5, 1.0, -0.7, 0.4]);
         let set = with_shapes(&mesh.stiffness, &masses, &modes[..3], std::slice::from_ref(&extra));
         assert_eq!(set.len(), 4);
         for (k, a) in set.iter().enumerate() {
@@ -312,5 +320,47 @@ mod tests {
             mass_dot(&masses, &left, &left) / mass_dot(&masses, &extra, &extra)
         };
         assert!(left < 1e-12, "{left} of the added shape lies outside the set");
+    }
+
+    /// The bending part of a small displacement is the displacement. That of
+    /// a sheet rolled to a quarter of a circle from its held edge is the
+    /// roll with small angles: across the sheet as far as the curvature
+    /// gives, and in the sheet's plane only by what the chords of the mesh
+    /// are shorter than the arc, not by the sliding of the roll.
+    #[test]
+    fn the_bending_part_keeps_a_small_bend_and_drops_the_sliding_of_a_large_one() {
+        let mesh = flat_sheet(0.01, 0.08, 0.06, 2.6e-4, 0.01);
+        let held = holding(&mesh, |x| x.x <= 1e-9);
+        let masses = mesh.masses();
+        let flexibility = Flexibility::held(&mesh.stiffness, &masses, &held).unwrap();
+        let modes = lowest_modes(&flexibility, &mesh.stiffness, 3);
+        let small = displacement_of(&modes, &[1e-6, -2e-6, 1e-6]);
+        let part = bending_part(&mesh, &flexibility, &small);
+        let apart: Vec<DVec3> = part.iter().zip(&small).map(|(a, b)| *a - *b).collect();
+        let off = (mass_dot(&masses, &apart, &apart) / mass_dot(&masses, &small, &small)).sqrt();
+        assert!(off < 1e-4, "{off} of a small bend is lost");
+
+        let rest = mesh.rest();
+        let reach = rest.iter().map(|r| r.x).fold(0.0, f64::max);
+        let radius = reach / std::f64::consts::FRAC_PI_2;
+        let rolled: Vec<DVec3> = rest
+            .iter()
+            .map(|r| {
+                let angle = r.x.max(0.0) / radius;
+                DVec3::new(radius * angle.sin() - r.x.max(0.0), -radius * (1.0 - angle.cos()), 0.0)
+            })
+            .collect();
+        let part = bending_part(&mesh, &flexibility, &rolled);
+        let along = part.iter().map(|u| u.x.abs().max(u.z.abs())).fold(0.0, f64::max);
+        let across = part.iter().map(|u| u.y.abs()).fold(0.0, f64::max);
+        // A chord of length h on a circle is shorter than its arc by
+        // (h/radius)²/24 of it; the mesh is 10 mm. The roll slides the far
+        // edge by reach − radius, 280 times as far.
+        let chords = reach * (0.01 / radius).powi(2) / 24.0;
+        assert!(along < 1.5 * chords, "{along} m in the plane; the chords give {chords} m");
+        // With small angles a curvature of 1/radius drops the far edge by
+        // reach²/(2 radius), π/4 of the reach.
+        let expected = reach * std::f64::consts::FRAC_PI_4;
+        assert!((across / expected - 1.0).abs() < 0.02, "{across} m across the sheet, {expected} m expected");
     }
 }
