@@ -31,9 +31,12 @@ cargo build -p paper-app --target wasm32-unknown-unknown   # web build compiles
 Checks to run before reporting work as done:
 
 ```sh
+tools/check --changed   # only the checks that the changes since main can break; tests of the changed crates and their dependents
 tools/check --quick     # fmt, clippy (native and wasm), tests, docs lint
 tools/check             # the same, then tests on OpenGL, shader lint, cargo deny, web build, browser tests
 ```
+
+Who runs what (set on 2026-12-11, so that changes move fast): one change, or one agent, runs `tools/check --changed`. Every check runs once per bundle of changes, before `main` moves. If that run fails, the failed check alone is run on each change of the bundle to find the one that broke it.
 
 `tools/check` prints one line per check and exits with 1 if any failed. CI (`.github/workflows/ci.yml`) runs the same commands. The docs lint is `jumanji check`, the linter of the owner's Markdown reader; every change to Markdown must pass it.
 
@@ -122,8 +125,8 @@ The rules are decision [D16](docs/ROADMAP.md#d16-contracts-first-and-one-owner-p
 - The main session writes the contracts first and owns the shared files.
 - Each agent owns a set of paths, works in its own worktree and branch, and commits there. It does not merge.
 - An agent that needs a frozen file changed stops and reports.
-- The main session runs the acceptance commands itself, has the diff reviewed, then merges.
-- The main session merges in a separate worktree and moves `main` forward only when `tools/check` passes there. `main` never shows a half-finished merge.
+- The main session reads the diff, bundles the reported branches, and has what a player sees or what changes physics or saving reviewed once per bundle.
+- The main session merges the bundle in a separate worktree and moves `main` forward only when `tools/check` passes there. `main` never shows a half-finished merge.
 
 The procedure for the main session, with the limits of the machine (memory, disk, build slots), what a brief contains and how to verify a report, is the project skill `agent-round` (`.claude/skills/agent-round/SKILL.md`). Read it before you start an agent. Reports of earlier rounds and reviews are in `.claude/reports/` (not in git).
 

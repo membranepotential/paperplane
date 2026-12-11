@@ -3,7 +3,15 @@
 #
 #   tools/check                 every check
 #   tools/check --quick         the fast ones: fmt, clippy, clippy-wasm, tests, docs
+#   tools/check --changed       the checks that the changes since main can break
+#                               (see "Checks by changed path" below); another
+#                               base: --changed=<commit>
 #   tools/check fmt tests       only the named checks
+#   tools/check --list ...      print the chosen checks and run nothing
+#
+# Who runs what: an agent or a single change runs --changed. Every check runs
+# once per bundle of changes, before main moves. If that run fails, the failed
+# check alone is run on each change of the bundle to find the one that broke it.
 #
 # It checks the checkout it is run in (the main one or a worktree), runs every
 # check even after one failed, prints one line per check and exits with 1 if
@@ -22,6 +30,82 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 QUICK=(fmt clippy clippy-wasm tests docs)
 ALL=("${QUICK[@]}" tests-opengl shaders deny web-build browser)
 
+# Checks by changed path. --changed picks, from the files that differ from the
+# base (committed or not):
+#   Markdown                         docs
+#   Rust sources, manifests          fmt, clippy, tests of the changed crates
+#                                    and of the crates that depend on them
+#   test data and stored pictures    the same tests
+#   a crate of the web build         clippy-wasm
+#   crates/paper-render              tests-opengl
+#   shaders, the shader lint         shaders, web-build, browser
+#   a manifest, Cargo.lock, deny     deny
+#   web-tests, index.html, Trunk     web-build, browser
+# It does not run the tests on OpenGL and in the browser for every Rust change:
+# the run of every check per bundle does.
+TEST_SCOPE=(--workspace)
+
+# Prints the changed files, one per line.
+changed_files() {
+  local base
+  base=$(git merge-base "$1" HEAD) || return 2
+  { git diff --name-only "$base"; git ls-files --others --exclude-standard; } | sort -u
+}
+
+# Reads changed files, prints "-p <package>" for each package with a changed
+# file that is not Markdown and each package that depends on one, or
+# "--workspace" if a Rust file or manifest outside the packages changed. Cargo knows which package depends on which.
+test_scope_of() {
+  python3 -c '
+import json, os, subprocess, sys
+meta = json.loads(subprocess.check_output(
+    ["cargo", "metadata", "--format-version", "1", "--no-deps", "--offline"]))
+root = meta["workspace_root"]
+folders = {os.path.relpath(os.path.dirname(p["manifest_path"]), root) + "/": p["name"]
+           for p in meta["packages"]}
+depends = {p["name"]: {d["name"] for d in p["dependencies"]} & set(folders.values())
+           for p in meta["packages"]}
+changed = set()
+for file in sys.stdin.read().split():
+    owner = [name for folder, name in folders.items() if file.startswith(folder)]
+    if owner and not file.endswith(".md"):
+        changed.add(owner[0])
+    elif file.endswith(".rs") or os.path.basename(file) in ("Cargo.toml", "Cargo.lock"):
+        print("--workspace")
+        sys.exit()
+while True:
+    more = {name for name, needs in depends.items() if needs & changed} - changed
+    if not more:
+        break
+    changed |= more
+for name in sorted(changed):
+    print("-p")
+    print(name)
+'
+}
+
+# Prints the checks that the given changed files can break, in the order of ALL.
+checks_for() {
+  local files=$1
+  has() { grep -qE "$1" <<<"$files"; }
+  local rust='\.rs$|(^|/)Cargo\.(toml|lock)$|^(rustfmt|clippy)\.toml$|^rust-toolchain'
+  has "$rust" && printf '%s\n' fmt clippy
+  has "$rust" && ! has_only_cli "$files" && echo clippy-wasm
+  { has "$rust" || grep -E '^crates/' <<<"$files" | grep -qv '\.md$'; } && echo tests
+  has '\.md$' && echo docs
+  has '^crates/paper-render/' && echo tests-opengl
+  has '\.wgsl$|^tools/lint-shaders' && echo shaders
+  has '(^|/)Cargo\.(toml|lock)$|^deny\.toml$' && echo deny
+  has '\.wgsl$|^web-tests/|^index\.html$|^Trunk\.toml$' && printf '%s\n' web-build browser
+  return 0
+}
+
+# True if every changed Rust file belongs to paper-cli, which the web build
+# does not contain.
+has_only_cli() {
+  ! grep -E '\.rs$|(^|/)Cargo\.(toml|lock)$' <<<"$1" | grep -qv '^crates/paper-cli/'
+}
+
 browser_tests() {
   cd web-tests && pnpm exec playwright test \
     --project=chromium-webgpu --project=chromium-webgl2 --project=phone --project=chromium-software
@@ -34,7 +118,7 @@ command_of() {
     fmt) printf '%s\n' cargo fmt --all --check ;;
     clippy) printf '%s\n' cargo clippy --workspace --all-targets -- -D warnings ;;
     clippy-wasm) printf '%s\n' cargo clippy -p paper-app --target wasm32-unknown-unknown -- -D warnings ;;
-    tests) printf '%s\n' cargo test --workspace --no-fail-fast ;;
+    tests) printf '%s\n' cargo test "${TEST_SCOPE[@]}" --no-fail-fast ;;
     tests-opengl) printf '%s\n' env WGPU_BACKEND=gl cargo test -p paper-app -p paper-render --no-fail-fast ;;
     docs)
       if command -v jumanji >/dev/null; then
@@ -56,9 +140,25 @@ test_counts() {
 }
 
 checks=()
+list_only=
 for argument in "$@"; do
   case "$argument" in
     --quick) checks+=("${QUICK[@]}") ;;
+    --list) list_only=yes ;;
+    --changed | --changed=*)
+      base=main
+      [ "$argument" != --changed ] && base="${argument#--changed=}"
+      files=$(changed_files "$base") || exit 2
+      if [ -z "$files" ]; then
+        echo "tools/check: nothing differs from $base"
+        exit 0
+      fi
+      mapfile -t picked < <(checks_for "$files")
+      checks+=("${picked[@]}")
+      mapfile -t TEST_SCOPE < <(test_scope_of <<<"$files")
+      [ ${#TEST_SCOPE[@]} -eq 0 ] && TEST_SCOPE=(--workspace)
+      [ ${#checks[@]} -eq 0 ] && { echo "tools/check: no check covers the changed files"; exit 0; }
+      ;;
     -h | --help) sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
     *)
       if [ -z "$(command_of "$argument")" ]; then
@@ -69,6 +169,12 @@ for argument in "$@"; do
   esac
 done
 [ ${#checks[@]} -eq 0 ] && checks=("${ALL[@]}")
+
+if [ -n "$list_only" ]; then
+  echo "checks: ${checks[*]}"
+  [[ " ${checks[*]} " == *" tests "* ]] && echo "tests of: ${TEST_SCOPE[*]}"
+  exit 0
+fi
 
 logs="${CARGO_TARGET_DIR:-target}/check-logs"
 mkdir -p "$logs"

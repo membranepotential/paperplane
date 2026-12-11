@@ -49,7 +49,7 @@ The brief is the agent's only context. It contains:
 - **What the program is**, in two sentences, and what the owner wants from this round, in his words where possible.
 - **The task**, with the paths the agent owns and the paths it must not touch.
 - **What to read first**: the doc pages, the decisions by number, earlier reports in `.claude/reports/`.
-- **Acceptance as commands**: `tools/check` (or `tools/check --quick` plus named checks), and what else must hold, such as "the stored pictures do not change".
+- **Acceptance as commands**: `tools/check --changed`, plus a named slow check only where the task calls for it (`browser` for a change of what the browser shows, `tests-opengl` for drawing), and what else must hold, such as "the stored pictures do not change". An agent does not run every check: that happens once per bundle at the merge.
 - **The slot line** from above, and these rules:
   - One cargo command at a time.
   - Headless only: no window on the desktop (`xvfb-run` is installed). No network.
@@ -65,7 +65,7 @@ Reviews work best when the reviewer plays a role: a tester who plays the program
 ## When a report arrives
 
 1. Save it to `.claude/reports/<round>-<topic>.md` (the folder is not in git).
-2. Treat it as a claim. Run the acceptance commands yourself in the verification worktree, read the diff, and look at the pictures it names. Claims that were wrong before: "the installed tool already does this" (the binary was older than the source), numbers measured while a temporary edit was in place.
+2. Treat it as a claim. Read the diff and look at the pictures it names. Its checks are repeated by the bundle's run of every check at the merge, not one by one. Claims that were wrong before: "the installed tool already does this" (the binary was older than the source), numbers measured while a temporary edit was in place.
 3. Send the owner one notification for the result (topic `paperplane`).
 4. Findings of a review go into one fix round per area. An agent whose own edit was refused because the file belongs to another workstream reports the finding; the main session passes it to the owner of that file.
 
@@ -73,15 +73,16 @@ Reviews work best when the reviewer plays a role: a tester who plays the program
 
 `main` never shows a half-finished merge, so that the owner can build and test from it at any time. Merge in the verification worktree and move `main` forward only when the checks pass.
 
+Merge in bundles (the owner on 2026-12-11: "bundle multiple changes and only run more isolated tests when something goes wrong, so that we can keep up a fairly high change velocity"). Collect the branches that have reported, merge them one after the other in the verification worktree (one merge commit each, no check between them), and run `tools/check` once on the result. If a check fails, run that check alone on the merge commits of the bundle, halving the range, until the branch that broke it is found; take it out of the bundle or fix it, and run every check once more. Reviews follow the same rule: one review per bundle, for what a player sees and for what changes physics or saving; a refactoring that proves unchanged results (a byte-identical dump, unchanged pictures) needs none. The random player's long hunt and the Firefox run happen once per build that the owner tests, not per bundle.
+
 ```sh
 # once per session
 git worktree add --detach .claude/worktrees/verify main
 
-# per merge, inside .claude/worktrees/verify
+# per bundle, inside .claude/worktrees/verify
 git checkout --detach main
-git merge --no-ff --no-commit <branch>
-. tools/agent-env 8 && tools/check          # every line must say "ok"
-git commit -F <message file>
+git merge --no-ff -F <message file> <branch>   # once per branch of the bundle
+. tools/agent-env 8 && tools/check          # once; every line must say "ok"
 
 # then, if main moved meanwhile (it only moves by dashboard commits), still in the verify worktree
 git merge main                               # joins the checked merge with main; changes STATUS.md or REQUESTS.md only
