@@ -294,7 +294,18 @@ Our station model includes rotation through `ω × r`, but the attached-flow wei
 
 ### Added mass
 
-Pomerenk and Ristroph (2025) and Andersen et al. (2005) use, for a thin plate of chord `l` per unit span: `m_normal = π · ρ · l² / 4`, `m_edgewise = 0`, and added moment of inertia `π · ρ · l⁴ / 128` about mid-chord, plus `m_normal · d²` for an offset `d` of the centre of mass. This confirms the 2D value in the flight docs. A factor for finite span was still not found in a source we could read after the second pass (DNV-RP-C205 and Brennen did not load). The values `C_A` = 0.58 (`AR` 1), 0.76 (`AR` 2), 1.0 (`AR` ∞), relative to `π ρ c² b / 4`, are from memory of DNV-RP-C205 and remain **unverified**. Search snippets (pages not opened) say that DNV Classification Note 30.5 tabulates plate added mass against the aspect ratio, and that the 2D value is `π ρ b² / 4`; they give no table values.
+Pomerenk and Ristroph (2025) and Andersen et al. (2005) use, for a thin plate of chord `l` per unit span: `m_normal = π · ρ · l² / 4`, `m_edgewise = 0`, and added moment of inertia `π · ρ · l⁴ / 128` about mid-chord, plus `m_normal · d²` for an offset `d` of the centre of mass. This confirms the 2D value in the flight docs.
+
+**Finite span (Gracey, NACA Report 707, opened on 2026-12-11).** Gracey writes the added mass of a flat plate of chord `c` and span `b`, moving normal to its surface, as `m_a = k · π · ρ · c² · b / 4` (his equation 2), so `k` is the finite-span factor on the 2D value. His Figure 9 plots `k` against `b/c`, which is `AR` for a rectangular plate, for swinging-plate tests (NACA 1933, NACA 1940, German 1930 and 1937, British) and for the theory of elliptic plates. The report has no table; the values below are **measured from the figure** by us, to about ±0.03:
+
+| `b/c` | NACA 1933, rectangular plates | Theory, elliptic plates | German 1937, rectangular plates |
+|---|---|---|---|
+| 1 | 0.55 | 0.64 | 0.73 |
+| 2 | 0.73 | 0.82 | 0.88 |
+| 4 | 0.87 | 0.93 | 1.04 |
+| 8 | 0.93 | 0.97 | 1.17 |
+
+Gracey judges the 1937 German values "erroneously high on the basis of theoretical considerations"; his own 1940 tests lie a little above the 1933 NACA curve and below the German one. The NACA 1933 curve matches the values we had from memory of DNV-RP-C205 (`C_A` 0.58 at `AR` 1, 0.76 at `AR` 2) within 0.03, so those values now have a source. For a paper plane (`AR` 1 to 2) the factor is about 0.55 to 0.75. Gracey's Figure 8 gives the same kind of factor `k'` for the added moment of inertia; we did not read it.
 
 ### Rotational drag
 
@@ -326,7 +337,15 @@ No. Pomerenk and Ristroph (2025) call the Li et al. model "the current state of 
 
 ### Ground effect
 
-Ground effect reduces induced drag when the wing is within about one span of the floor. Prandtl and Wieselsberger give an influence factor as a function of height over span `h/b`. McCormick's textbook formula `φ = (16 h/b)² / (1 + (16 h/b)²)` exists in a first and a corrected version; we could not read the correction. Mantle (2016) quotes `σ = 1 − 1.32 (h/b) / (1.05 + 7.4 h/b)`; its exact use is **unverified**. The abstract of Phillips and Hunsaker (J. Aircraft 2013, read on the Utah State repository page) adds a warning: the influence ratios for induced drag and lift are not unique functions of `h/b`; they also depend on planform, aspect ratio and lift coefficient. A single `h/b` formula is therefore an approximation. The full paper and Wieselsberger's NACA TM-77 text could not be read as formulas (see [Failed downloads](#failed-downloads)). For a paper plane with a span of 0.2 m, the effect is limited to the last 20 cm of the flight.
+Ground effect reduces induced drag when the wing is within about one span of the floor. Prandtl and Wieselsberger give an influence factor as a function of height over span `h/b`. McCormick's textbook formula `φ = (16 h/b)² / (1 + (16 h/b)²)` exists in a first and a corrected version; we could not read the correction. Mantle (2016) quotes `σ = 1 − 1.32 (h/b) / (1.05 + 7.4 h/b)`; its exact use is **unverified**. The abstract of Phillips and Hunsaker (J. Aircraft 2013, read on the Utah State repository page) adds a warning: the influence ratios for induced drag and lift are not unique functions of `h/b`; they also depend on planform, aspect ratio and lift coefficient. A single `h/b` formula is therefore an approximation. The full paper of Phillips and Hunsaker could not be read (see [Failed downloads](#failed-downloads)).
+
+**Prandtl's factor (Wieselsberger, NACA TM-77, opened on 2026-12-11 as page images of the scan).** Wieselsberger (1921, translated 1922) gives the change of drag near the ground as `D' = −σ · A² / (π · q · b²)` (his equation 3), where `A` is the lift, `q` the dynamic pressure, `b` the span and `h` the height above the ground. For an elliptic lift distribution `A² / (π · q · b²)` is the induced drag in free air, so the induced drag near the ground is `(1 − σ)` times its free-air value (our reading). Prandtl's approximation, valid for `h/b` from 1/15 to 1/2 (his equation 4):
+
+```text
+σ = (1 − 0.66 · h/b) / (1.05 + 3.7 · h/b)
+```
+
+Our evaluation: `σ` = 0.66 at `h/b` = 0.1, 0.42 at 0.25, 0.23 at 0.5. The report assumes that the lift near the ground equals the lift higher up. Its Figure 3 plots `σ` against `h/b`; we did not read values from it. For a paper plane with a span of 0.2 m, `h/b` = 0.5 is 10 cm above the floor. Mantle's formula above has different constants and its use is still **unverified**; Prandtl's is the one with a primary source. For a paper plane with a span of 0.2 m, the effect is limited to the last 20 cm of the flight.
 
 ### Camber and a bent trailing edge
 
@@ -362,8 +381,8 @@ Ordered by expected benefit.
 | 5 | Model a small bent trailing edge (elevator) in the same lifting group as camber of the main strips: add `τ(E) · η` to the angle of attack of each strip that crosses the flap, and add the moment `C_m,c/4(η)`, instead of a separate surface with its own leading edge. | Thin-airfoil theory (ERAU textbook); our comparison above. | Correct lift change from elevator trim: about four times the current value. Trimmed planes fly slower and at lower angles for the same elevator. | Medium (theory only; viscous losses at low Re not measured) |
 | 6 | Add rotational lift: a normal force `½ ρ |u| · C_R · ω_pitch · c²` per unit span, acting at mid-chord, with `C_R` = 1.1 as start value (π in theory). | Andersen et al.; Pomerenk and Ristroph; our calculation of the three-quarter-chord difference. | Changes pitch damping and the shape of tumbling and of the first moments after the throw. Little effect on steady glides. | Medium |
 | 7 | Keep Helmbold's lift slope; expose the 2D slope `C_lα` as a parameter (start 2π; 5.2 to 5.4 reproduces Li et al. and Pelletier and Mueller's measured 5.37 per radian). | Ananda et al.; Traub; Torres and Mueller; Pelletier and Mueller (opened). | None by default; allows tuning at low Re. | High |
-| 8 | Added mass with a finite-span factor. | 2D value verified; span factor unverified. | Fast motions only, as the flight docs already state. | Low for the factor |
-| 9 | Ground effect on induced drag within one span of the floor. | Prandtl and Wieselsberger; exact form unverified. | Slightly longer final glide near the floor. | Low |
+| 8 | Added mass with a finite-span factor. | 2D value verified; span factor `k` from Gracey's Figure 9 (measured from the figure). | Fast motions only, as the flight docs already state. | Low for the factor |
+| 9 | Ground effect on induced drag within one span of the floor. | Prandtl's `σ(h/b)` from Wieselsberger, NACA TM-77, for `h/b` 1/15 to 1/2; planform dependence (Phillips and Hunsaker) unread. | Slightly longer final glide near the floor. | Low |
 
 ## Open questions
 
@@ -378,7 +397,7 @@ Ordered by expected benefit.
 - **Flap effectiveness at low Re.** Thin-airfoil `τ` is an upper bound; measured values were not found.
 - **Lift slope of the Nihon plane.** 7.6 per radian needs its reference area. The paper does not give it; the weight balance suggests about 60 cm² (see above), unverified. Ask the authors or rebuild the plane from the dimensions in the paper.
 - **Torres and Mueller's own paper.** All their numbers here still come through Ortiz et al., Ananda et al. and Mizoguchi et al. The DTIC report was down for maintenance and the AIAA paper is behind Cloudflare and a paywall.
-- **Added-mass span factor and ground-effect formula.** Not found in a readable source in two passes.
+- **Added-mass span factor and ground-effect formula (mostly answered, 2026-12-11).** The span factor comes from Gracey's Figure 9 and the ground-effect factor from Wieselsberger (see [Added mass](#added-mass) and [Ground effect](#ground-effect)). Still open: how much the ground-effect factor depends on planform and lift coefficient (Phillips and Hunsaker, behind a 403), and `k` below `AR` 1, where Gracey's curves are steep and hard to read.
 
 ## Failed downloads
 
@@ -393,10 +412,10 @@ Still failed after the second pass with a real browser (Firefox and Chromium). E
 | <https://cambridge.org/core/journals/journal-of-mechanics/article/aerodynamic-investigations-of-lowaspectratio-thin-plate-wings-at-low-reynolds-numbers/9099066D94CDB704D93C86F0752B3427> | Liu and Hsiao 2012: lift curves for `AR` 1 to 3 | Loads the abstract only; paywall |
 | <https://reports.aerade.cranfield.ac.uk/handle/1826.2/3689> | Fail, Lawford and Eyre, R&M 3120: `C_D90` against `AR` up to 20 | HTTP 502 |
 | <https://core.ac.uk/download/32571419.pdf> | Phillips and Hunsaker: corrected McCormick ground-effect formula | Firefox HTTP 403 (Cloudflare); Wayback Machine 404; Utah State repository PDF HTTP 403; only the abstract was read |
-| <https://ntrs.nasa.gov/api/citations/19930081293/downloads/19930081293.pdf> | Wieselsberger, NACA TM-77: ground-effect factor against `h/b` | Found by search; the scan has garbled text and was not opened as an image |
-| <https://apps.dtic.mil/sti/pdfs/AD0737203.pdf> | Added mass of thin rectangular plates against `AR` | DTIC maintenance page |
+| <https://apps.dtic.mil/sti/pdfs/AD0737203.pdf> | Added mass of thin rectangular plates against `AR` (Leibowitz, NSRDC Report 2976C, 1971, per a search snippet) | DTIC maintenance page; HTTP 403 on 2026-12-11. No longer needed: Gracey's Figure 9 answers the question. |
 | <https://home.hvl.no/ansatte/gste/ftp/MarinLab_files/Litteratur/DNV/rp-c205.pdf> | DNV-RP-C205 added-mass table of rectangular plates | HTTP 404; Wayback Machine 404; NREL heave-plate compilation (`nrel.gov/docs/fy24osti/87275.pdf`) failed with a certificate error in Firefox and loaded no text in Chromium; Brennen's review at Caltech authors returned 404 |
-| NACA Report 707 (Gracey), <https://ntrs.nasa.gov/api/citations/19930091785/downloads/19930091785.pdf> | Added mass of plates by experiment | Loaded, but not read beyond the first page (scan, no aspect-ratio table found in the text layer) |
+
+Retried on 2026-12-11 (round H, plain HTTP; the headless browser could not start). Two items load now and are used above: Wieselsberger, NACA TM-77 (ground effect) and Gracey, NACA Report 707 (added mass, Figure 9). Everything else in the table still fails: DTIC and the AIAA site answer HTTP 403, SciSpace 403, Cambridge shows the abstract only, Cranfield AERADE answers HTTP 502 ("down for maintenance"), CORE 403, the Utah State PDF 403, the DNV and NREL copies do not load. Library details for the papers that matter are in [to fetch](12-to-fetch.md).
 
 Loaded this pass and used: Pelletier and Mueller 2000 (via a Scribd copy of the journal paper), Polhamus NASA TN D-3767 (`ntrs.nasa.gov/api/citations/19670003842/downloads/19670003842.pdf`), Lamar NASA TR R-428, Lindenburg ECN-RX--01-004, Ortiz et al. (PDF), Traub (PDF), the Nihon University paper, the vibrationdata copy of a NASA lift-and-drag note, the Princeton page (a Munson, Young and Okiishi plot of `C_D` against Re; no aspect-ratio data, so not cited).
 
@@ -418,6 +437,8 @@ Loaded this pass and used: Pelletier and Mueller 2000 (via a Scribd copy of the 
 - Lamar, extension of leading-edge-suction analogy to wings with separated flow around the side edges, NASA TR R-428, 1974: <https://ntrs.nasa.gov/api/citations/19740026346/downloads/19740026346.pdf>
 - Lindenburg, stall coefficients, ECN-RX--01-004, 2000 (the `StC` model): <https://publicaties.ecn.nl/PdfFetch.aspx?nr=ECN-RX--01-004>
 - Phillips and Hunsaker, lifting-line predictions for induced drag and lift in ground effect, J. Aircraft 2013 (abstract only): <https://digitalcommons.usu.edu/mae_facpub/81>
+- Wieselsberger, "Wing Resistance Near the Ground", NACA Technical Memorandum 77, April 1922, translated from Zeitschrift für Flugtechnik und Motorluftschiffahrt 1921, No. 10 (read as page images, pages 4 and 5): <https://ntrs.nasa.gov/api/citations/19930081293/downloads/19930081293.pdf>
+- Gracey, "The additional-mass effect of plates as determined by experiments", NACA Report 707, 1941 (equation 2 and Figure 9 read as page images): <https://ntrs.nasa.gov/api/citations/19930091785/downloads/19930091785.pdf>
 - NASA note "Aerodynamic lift and drag coefficients" with the Fox and McDonald plot of `C_D` of a normal plate against `AR`: <http://www.vibrationdata.com/tutorials/Lift.pdf>
 - Polhamus, charts for vortex lift, NASA 1971 (not opened this pass): <https://ntrs.nasa.gov/api/citations/19710012498/downloads/19710012498.pdf>
 - Ol and Gharib, leading-edge vortices on nonslender delta wings at low Re (abstract): <https://resolver.caltech.edu/CaltechAUTHORS:OLMaiaaj03>

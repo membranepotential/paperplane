@@ -4,16 +4,16 @@
 
 Back to the [docs index](../README.md).
 
-Used by: [folding: preset planes](../folding/README.md#preset-planes), [records](01-records.md). Fold sequences below are my own paraphrase of the sources. No diagrams or long passages are copied. Second pass added 2026-12-09.
+Used by: [folding: preset planes](../folding/README.md#preset-planes), [records](01-records.md). Fold sequences below are my own paraphrase of the sources. No diagrams or long passages are copied. Second pass added 2026-12-09. Third pass on 2026-12-11 (round H): corrections from the record videos and Blackburn's own pages, and the fold sequence of ["Unite"](#unite-time-aloft-record-2026), the 2026 time-aloft record plane.
 
 ## Reading limits
 
 A second pass (2026-12-09) reopened the failed pages in a real headless browser and read the step diagrams as pictures. A number is marked **from the source** (text or a labelled dimension), **derived** (my arithmetic from source numbers) or **measured from the picture** (my reading of a photo or diagram; **unverified**).
 
-- Videos were not watched. The two I tried (a Sky King tutorial, a Collins flight-time video) have no usable subtitles. The Wired Sky King video was not found.
+- *Updated 2026-12-11:* round H processed the record videos with `yt-dlp`: auto-generated subtitles where they exist, and still frames read as pictures where pictures matter. The Wired Sky King video is "How to Fold a Sky King" (11 September 2009, [source 52](#sources)); its subtitles match the transcript of [source 4](#sources) and add no distances. Toda's own Zero Fighter tutorial ([source 54](#sources)) is silent and has no captions. The full list of videos is in [records: sources](01-records.md#sources).
 - `paperplane.org` redirects to an unrelated site, but the Wayback Machine holds Blackburn's own aerodynamics page (read, [source 40](#sources)).
 - `core.ac.uk` answers HTTP 403 (Cloudflare) even in a browser. The paper behind it is a University of Leicester student article, found on the journal's own site ([source 20](#sources)).
-- Toda's book, Blackburn's book and the Guinness rule book are not online. The rules come from news pages and Fold'N Fly.
+- Toda's book, Blackburn's book and the current Guinness rules are not online ([to fetch](12-to-fetch.md)). The Guinness time-aloft rules of September 1998 are public on Blackburn's site ([source 57](#sources)).
 
 ## Summary table
 
@@ -29,7 +29,8 @@ A second pass (2026-12-09) reopened the failed pages in a real headless browser 
 | Blackburn record plane (1998), "The Champ" | Dart-like glider | 5 | Nothing | Partly. Numbers in inches exist for the first marks and the wing fold ([source 42](#sources)). My reading of the first step is **unverified**. |
 | Mach 5 (Boeing team, 2022) | Dart | about 15 | Unknown | No. The design is confidential. |
 | "Research" (Liu Liwen's team, 2025) | Glider ("high-speed glide type") | Unknown | Unknown | No. Nothing published. |
-| "Wind Voyager-UR" and "Unite" (2026 time record) | Glider | Unknown | Unknown | No. Nothing published. |
+| "Unite" (Wang Chenghao, 2026 time record) | Glider | About 12 | **Cut** (one, near the nose), **tuck**, tape; an A5 half sheet | Mostly. The team published the steps with marks in cm ([source 53](#sources)); some reference edges are unsure. See [Unite](#unite-time-aloft-record-2026). |
+| "Wind Voyager-UR" (Rao Chongyi, 2026) | Glider | Unknown | Unknown | No. Nothing published. |
 
 ## Classic dart
 
@@ -98,13 +99,13 @@ Step numbers are Make's. Steps 12 to 14 (tape, dihedral) are below the table.
 |---|---|---|---|
 | 1, 2 | Top edge onto the left edge. The crease runs from the top-left corner `(0, 0)` at 45° to the right edge at `(W, W)`. Unfold. | Guide crease | Picture; 45° follows from the text |
 | 3, 4 | Top edge onto the right edge. Crease from `(W, 0)` to `(0, W)`. Unfold. The two creases cross at `(W/2, W/2)`. | Guide crease | Picture and text |
-| 5 | Left edge onto the crease from step 3. The fold line starts at `(0, W)` and ends on the top edge at `x = W · tan 22.5° ≈ 0.414 W`, about 87 mm for A4. It bisects the angle between the left edge and the crease. Keep it folded. | Straight fold, 1 flap | Make's words "line up the left edge with the diagonal crease"; the number is **derived** by me and matches the picture (about 0.41 W, **measured**). |
+| 5 | Left edge onto the crease from step 3. The fold line starts at `(0, W)` and ends on the top edge at `x = W · tan 22.5° ≈ 0.414 W`, about 87 mm for A4. It bisects the angle between the left edge and the crease. Keep it folded. *Added 2026-12-11:* in his video Collins leaves a gap of about 1.5 to 2 mm between the edge and the crease, the same on both sides ([source 55](#sources)). The fold line therefore lies slightly inside the bisector. | Straight fold, 1 flap | Make's words "line up the left edge with the diagonal crease"; the number is **derived** by me and matches the picture (about 0.41 W, **measured**). |
 | 6 | Right edge onto the crease from step 1. Mirror of step 5: from `(W, W)` to `x = 0.586 W` (about 123 mm) on the top edge. | Straight fold, 1 flap | Same as step 5 |
 | 7 | Fold the top down along the horizontal line `y = W/2`: 105 mm from the top for A4, 98.5 mm for trimmed Letter. The line passes through the crossing of the two creases. | Straight fold, 2 to 4 layers | Make: "across the point where the diagonal creases cross". The picture agrees (about 0.37 H measured, 0.354 H expected). |
 | 8 | Fold the two top corners down so that they meet on the centre line. The fold lines are the existing 45° creases below the crossing: from `(W/2, W/2)` to `(0, W)` and from `(W/2, W/2)` to `(W, W)`. | Straight fold, two flaps | Make: "follow the existing creases"; picture agrees. |
 | 9 | Flip the plane over, then fold it in half along the centre line `x = W/2`. This is the only mountain fold. | Mountain fold of the whole packet | From the source |
 | 10 | Rotate 90° so the centre crease is at the bottom and the nose points sideways. | none | From the source |
-| 11 | Wing fold, one side. The fold line starts at the nose tip. First lay the creased front edge of the wing against the centre crease without folding. Then keep pulling the wing down until the little white triangle (a patch of the layer below) is gone, and crease. Make the other wing match. | Straight fold through the nose tip; end point set by a visual rule | Words from the source. In picture 11a the dashed line ends on the trailing edge about 70 to 75 % of the way from the spine to the top corner: **measured, unverified**. |
+| 11 | Wing fold, one side. The fold line starts at the nose tip. First lay the creased front edge of the wing against the centre crease without folding. Then keep pulling the wing down until the little white triangle (a patch of the layer below) is gone, and crease. Make the other wing match. | Straight fold through the nose tip; end point set by a visual rule | Words from the source. In picture 11a the dashed line ends on the trailing edge about 70 to 75 % of the way from the spine to the top corner: **measured, unverified**. *Added 2026-12-11:* in his video Collins starts the fold "very close to the nose", not exactly on the tip, and rolls the wing over until a raw edge "just kisses" a corner; that corner is his marker for a repeatable wing fold. His hands hide the corner in the 360p frames. The creases must meet exactly at the tail: "fractions of a millimetre count" ([source 55](#sources)). |
 
 Maker Camp adds "fold the bottom layer up to align with the top edge" before the wing fold and puts the wing fold "6 mm from the nose". I found neither in Make's pictures, where the line starts at the nose tip. Both stay **unverified**.
 
@@ -116,15 +117,15 @@ What the sources say about the flight:
 
 - The throw is level. The plane climbs by itself and does its work in the last third of the flight. It lands gently and skids ([source 1](#sources)).
 - The record flight covered 226 ft 10 in (69.14 m) in about 9 s. The previous dart record covered 207 ft 4 in in about 3 s ([source 1](#sources)). From these numbers I get an average ground speed of about 7.7 m/s for Suzanne and about 21 m/s for the old dart. **Derived.**
-- Ayoob made 10 official throws; the record came on the fourth. He made about 50 throws that day ([source 48](#sources)). He has thrown the glider as far as 240 ft (73 m) in practice. Collins thinks 300 ft is possible and says no venue was big enough to test it. No speed or angle is published. Ayoob credits quarterback mechanics: balance, arm angle, a precise throw with a lot of strength.
+- Ayoob made 10 official throws; the record came on the fourth. He made about 50 throws that day ([source 48](#sources)). He has thrown the glider as far as 240 ft (73 m) in practice. Collins says Ayoob routinely threw 230 to 240 ft, and that the record day was their worst day of the year because Ayoob had hurt his elbow bowling the night before ([source 56](#sources)). Collins thinks 300 ft is possible and says no venue was big enough to test it. No speed or angle is published. Ayoob credits quarterback mechanics: balance, arm angle, a precise throw with a lot of strength.
 - It is the first plane to use a variable dihedral to keep a good lift-to-drag ratio over a range of speeds ([source 1](#sources)).
 - Hold it at the thickest point, where most layers meet. Keep the wings level and accelerate smoothly. At high throw speed, adjust near the nose: if the plane veers right, bend the left leading edge at the nose down slightly ([source 1](#sources)).
 
 ## Sky King (Toda, time aloft 2010)
 
-Toda's record was 29.2 s on 19 December 2010 ([source 18](#sources)). One sheet, no cuts, no glue. The record plane was a modified Sky King. Popular Science calls it the "Hyper Sky King": Toda widened the nose and doubled its thickness with folds at the tip, to add weight at the front ([source 3](#sources)).
+Toda's record was 29.2 s on 19 December 2010 ([source 18](#sources)). Guinness gives the place as Fukuyama City; Toda's association and his video description say the flight was measured in the Sapporo Dome, and the record video shows a domed baseball stadium ([source 59](#sources)); see [records: time aloft](01-records.md#time-aloft). The record plane was a modified Sky King. Toda's own channel calls it the "Sky King Zero Fighter" and says its paper is **A5**, an A4 sheet cut in half, which the time-aloft rules allow ([source 54](#sources), [source 57](#sources)). So the plane is one sheet without glue, but not without a cut. Popular Science calls it the "Hyper Sky King": Toda widened the nose and doubled its thickness with folds at the tip, to add weight at the front ([source 3](#sources)). In 2009 his record plane measured about 10 cm from tip to tail ([source 58](#sources)).
 
-**A full 16-step order now exists, with few distances.** Toda's own diagrams are only in his book *Out of This World Paper Airplanes* and a Wired video, neither of which I could read. Three secondary sources exist. Version C is the best: it has pictures for every step. All three may describe the plain Sky King, not the Hyper version of the record.
+**A full 16-step order now exists, with few distances.** Toda's own diagrams are in his books ([to fetch](12-to-fetch.md), items 4 and 5), which I could not read. *Updated 2026-12-11:* the Wired video is found ([source 52](#sources)) and is the source of Version A below. Toda's own Zero Fighter tutorial is silent, without captions or distances ([source 54](#sources)). Three secondary sources exist. Version C is the best: it has pictures for every step. All three may describe the plain Sky King, not the Hyper version of the record.
 
 Version C, step diagrams on an A4 sheet ([source 41](#sources)); I read the pictures. Landscape sheet, nose at the left:
 
@@ -148,7 +149,7 @@ Version C, step diagrams on an A4 sheet ([source 41](#sources)); I read the pict
 
 Distances are given only for step 3 and step 14. The HobbyCaptain page ([source 49](#sources)) adds that the nose folds form a tight cup that holds the plane together and puts weight at the front, and that the tail is optional. It shows an 8.5 × 11 pattern with the fold lines numbered 1 to 13, which I did not read in full.
 
-**Conflict on Toda's record plane.** PaperACE says Toda's 29.2 s record used a different design, the "Zero Fighter", with bigger wings and lower drag ([source 50](#sources), seen in a search result only, **unverified**). Popular Science says it was a modified Sky King ([source 3](#sources)).
+**Toda's record plane (conflict resolved 2026-12-11).** PaperACE says the 29.2 s record used the "Zero Fighter" ([source 50](#sources)); Popular Science says a modified Sky King ([source 3](#sources)). Both are right: Toda's own channel names the record plane "Sky King Zero Fighter" ([source 54](#sources)), and Julian Chee describes it as Toda's modified Sky King, called "Zero Fighter" in his 2015 book ([source 60](#sources)).
 
 Version A, a transcript of the Wired video ([source 4](#sources)):
 
@@ -220,7 +221,7 @@ Blackburn describes a short-span wing that survives the fast throw ([source 40](
 
 ## Mach 5 (Boeing team, distance 2022)
 
-88.318 m, thrown by Dillon Ruble on 2 December 2022 in Crown Point, Indiana, on his third throw of the day ([source 14](#sources)).
+88.318 m, thrown by Dillon Ruble on 2 December 2022 in Crown Point, Indiana, on his third throw of the day ([source 14](#sources)). Guinness names the helpers "Nathaniel Erickson and Garrett Jensen"; Fold'N Fly and Boeing write "Nathan" ([records: distance](01-records.md#distance)). A Guinness video shows a box of Navigator "UHD Formula" paper marked 100 at the folding table (read from a frame, **unverified**, [records: sources](01-records.md#sources), item 32).
 
 - A4 paper at the maximum 100 g/m². About 15 folds. Folding one plane took more than 20 minutes ([source 14](#sources)).
 - The design is Boeing's intellectual property. Only general facts are public. It is thin and dart-like, inspired by hypersonic vehicles, with little or no gliding ([source 14](#sources), [source 16](#sources)).
@@ -234,17 +235,54 @@ Blackburn describes a short-span wing that survives the fast throw ([source 40](
 
 - Distance: 98.43 m, Liu Liwen with Tang Shuai, Yang Shian, Huang Yizhou, Qiao Yuchen and Wang Chenghao, Shanghai, 28 December 2025 ([source 11](#sources)). The model is called "Research" ([source 22](#sources)).
 - Thepaper.cn says the team moved from a traditional glider to a "high-speed glide type" that keeps a good glide ratio and improves throw stability ([source 22](#sources)). A4 paper. Wang Chenghao helped with the structure. Tang Shuai folded the planes. A plane in October 2025 passed the old record but looped back and fell less than 1 m short of it ([source 22](#sources)). The record came on the ninth throw. Angle and speed are not given.
-- Time aloft: 31.2 s (Guinness), Kunshan, 11 February 2026 ([source 19](#sources)). Press timing was 31.22 s, the average of two judges ([source 23](#sources)). Two designs flew: "Wind Voyager-UR" (Rao Chongyi) and "Unite" (Wang Chenghao). The earlier "Wind Voyager" reached only about 18 s. Design changes were small: the CG a little further forward, the wing angle changed by about 1°, and different paper weights ([source 24](#sources)).
-- A Guangming Daily article names the planes "Tianwen" and "Tianying" and says they follow a traditional glider design. This conflicts with the other reports on the names. **Unverified** ([source 25](#sources)).
+- Time aloft: 31.2 s (Guinness), Kunshan, 11 February 2026 ([source 19](#sources)). Timing was 31.22 s, the average of two referees (31.19 s and 31.25 s, [source 23](#sources)). Two designs flew: "Wind Voyager-UR" (Rao Chongyi) and "Unite" (Wang Chenghao). The earlier "Wind Voyager" reached only about 18 s. Design changes were small: the CG a little further forward, the wing angle changed by about 1°, and different paper weights ([source 24](#sources)). *Corrected 2026-12-11:* the record flight was **"Unite"**, folded by Wang Chenghao and thrown by the reserve thrower Liu Liwen on his tenth throw (the 67th of the day); Rao had flown 29.53 s and 29.70 s with Wind Voyager-UR and 31.15 s with Unite. Guinness certified the record on 3 March 2026 ([source 23](#sources), [source 24](#sources), [records: time aloft](01-records.md#time-aloft)).
+- A Guangming Daily article names the planes "Tianwen" and "Tianying" ([source 25](#sources)). *Resolved 2026-12-11:* "Tianying" (天应) is the Chinese name of "Unite" ([source 24](#sources)); "Tianwen" is not matched to a plane in any other source.
 
-**No fold sequence published for any of these.** The team keeps the folds private, as Guinness notes that record attempters usually do ([source 9](#sources)).
+**Fold sequences.** None is published for Mach 5, "Research" or Wind Voyager-UR. *Corrected 2026-12-11:* the team published the sequence of "Unite" in a video on 28 March 2026 ([source 53](#sources)); see [Unite](#unite-time-aloft-record-2026).
+
+## Unite (time aloft record, 2026)
+
+Source: the team's video "How to make the 'unite'" ([source 53](#sources)). The video has no spoken words or subtitles; each step has an on-screen caption in Chinese and English. I read the captions and the pictures from still frames. Where the English caption and the Chinese one differ, I follow the Chinese.
+
+Paper: **A5, 148 × 210 mm**, cut across from an A4 sheet. The team recommends MUJI recycled paper; plain printer paper works but performs worse. The weight is not given. The time-aloft rules allow the cut ([source 57](#sources)).
+
+Orientation: portrait, short edge at the top; the nose is at the top edge. Marks are made with a ruler and a pen. The pictures show the ruler laid along the top edge for steps 3 and 6.
+
+1. Fold the sheet in half lengthwise and unfold. Centre crease.
+2. Fold the top edge down by **1 cm** (a hem along the nose edge).
+3. Mark **0.5 cm** on each side of the centre line, on the top edge. Fold each side inward along a line through its 0.5 cm mark (the caption is partly hidden; where the line ends is **unsure**).
+4. Fold the top down along the **12.2 cm** mark (from the top edge, **unsure**: the ruler is not in the picture). The folded top looks like an envelope flap.
+5. Mark **0.6 cm** on the centre line, measured from the top (the English caption says 1 cm, the Chinese 0.6 cm). Turn over, fold the other side to match, and open again.
+6. Mark **3.3 cm** in from each side edge, along the top edge. Fold the side edges in to these marks; open again. Mark two more points (one is at **6.5 cm**; its reference edge is **unsure**). Restore the creases.
+7. Fold again along the crease that joins the 0.6 cm and the 6.5 cm marks, and fold the excess paper out to the edges. Repeat on the other side.
+8. **Cut** the paper along a crease: a short cut near the top centre (pictures). Its length is **unsure**.
+9. Fold up at the crossing point of two creases. Fold one side down to form a **cap** over the nose; turn over and fold the cap out fully.
+10. **Tuck** the loose paper into the inside of the cap. Repeat on the other side.
+11. Fold each wing down along a line from the lowest point of the cap to the **1 cm** mark at the tail end (its reference edge is **unsure**).
+12. Mark **0.4 cm** in from the outer edge at the rear of each wing and fold a **winglet** parallel to the wing edge.
+13. **Tape**: one strip (shown in yellow) is required, a second strip (red) is optional. The video marks this as advice "for reference only".
+
+Shape (from the pictures): a wide glider with broad wings that end square at the tail, a blunt nose cap and small winglets; seen from above it is close to a pentagon.
+
+Fold kinds it needs, measured against [D8](../folding/README.md#d8-the-fold-operation-enforces-the-rules):
+
+| Operation | Steps | Available in the fold engine? |
+|---|---|---|
+| Straight fold of a flap, guide crease | 1 to 7, 9, 11 | Yes |
+| Winglet | 12 | Yes: a straight fold |
+| Cut of the sheet to A5 before folding | before step 1 | Not needed if the game offers an A5 sheet |
+| Cut along a crease inside the sheet | 8 | No. The distance rules forbid it; the time-aloft rules allow it. |
+| Tuck into a pocket | 10 | No (planned in D8) |
+| Tape | 13 | No (decided to leave out); the required strip holds the nose layers together |
+
+What is unsure: the end points of the step 3 folds, the reference edges of the 12.2 cm, 6.5 cm and 1 cm marks, the length and position of the cut, and the paper weight. Frames at full resolution could settle the first three; nothing in the video gives the paper weight.
 
 ## Weights and typical final adjustments
 
 | Plane | Paper | Final adjustments and balance | Source |
 |---|---|---|---|
 | Suzanne | A4 or Letter minus 19 mm, 100 g/m² | Dihedral 165° at the nose, 155° at mid-wing. Strips of tape. Hold at the thickest point. | [1](#sources), [15](#sources) |
-| Sky King / Hyper Sky King | Letter in the blog and the Wired video (**unverified** for the record) | Winglets up to 1.75 cm, elevators crimped up, wing back edge curved up, extra weight in the nose by folding | [3](#sources), [4](#sources), [6](#sources) |
+| Sky King / Hyper Sky King | Letter in the blog and the Wired video; the 2010 record plane (Zero Fighter) is **A5** ([source 54](#sources)) | Winglets up to 1.75 cm, elevators crimped up, wing back edge curved up, extra weight in the nose by folding | [3](#sources), [4](#sources), [6](#sources) |
 | Blackburn plane | Letter | Pen pressed on all folds. Wings up slightly so the front view is a Y. Trailing edge up slightly. | [8](#sources), [21](#sources) |
 | Blackburn rules of thumb | any | CG about 1/4 of the chord back from the front edge for rectangular wings, at the midpoint for triangular wings | [3](#sources), [21](#sources) |
 | Mach 5 | A4, 100 g/m² | Not published | [14](#sources) |
@@ -309,15 +347,15 @@ No source states a release height. The Guinness rules allow a run-up of up to 10
 
 ## The Guinness rules
 
-The full guidelines are only sent after an application and a wait of about 12 weeks ([source 9](#sources)). What is public:
+The full current guidelines are only sent after an application and a wait of about 12 weeks ([source 9](#sources)). *Added 2026-12-11:* the complete time-aloft rules of September 1998 are public on Blackburn's site ([source 57](#sources)); the rows below cite them where today's sources are silent. The history of the rules is in [records: rules](01-records.md#the-rules-and-how-they-changed). What is public:
 
 | Item | Distance | Time aloft |
 |---|---|---|
 | Paper | One A4 sheet, density at most 100 g/m² ([source 9](#sources), [source 33](#sources)) | A4 ([source 9](#sources)) |
-| Glue, tears, cuts | None allowed ([source 9](#sources)) | Fold'N Fly says the same ([source 9](#sources)). **Conflict:** Hong Kong 01 and Thepaper.cn say the paper "can be cut but not joined" ([source 23](#sources), [source 34](#sources)). **Unverified.** |
+| Glue, tears, cuts | None allowed ([source 9](#sources)) | *Corrected 2026-12-11:* cuts are allowed; a cut-off piece must not be rejoined. Glue, clips and staples are not allowed (1998 rules, [source 57](#sources)). The 2026 reports say the same ([source 23](#sources), [source 34](#sources)). Fold'N Fly's "no cuts" holds for distance only. |
 | Tape | One piece of clear tape, 25 × 30 mm ([source 9](#sources)) | Same, 2.5 × 3 cm in total, per the Chinese reports ([source 23](#sources)) |
 | Place | Indoors, closed air ([source 33](#sources)) | Indoors ([source 9](#sources)) |
-| Launch | Static start behind a line, run-up of up to 10 ft (3.04 m). Crossing the line with a foot disqualifies ([source 33](#sources), [source 9](#sources)). | Not found in a source I could read. Timing runs from release until the plane touches any object ([source 9](#sources)). |
+| Launch | Static start behind a line, run-up of up to 10 ft (3.04 m). Crossing the line with a foot disqualifies ([source 33](#sources), [source 9](#sources)). | 1998 rules: one thrower, unaided, from a reasonably static position; no run-up or fast walk, no ramps; both feet on the ground; not from a balcony; the floor at the throw must be level with or lower than the landing point ([source 57](#sources)). Whether today's rules differ is unknown. Timing runs from release until the plane touches any object ([source 9](#sources)). |
 | Measurement | From the line to the first ground contact ([source 9](#sources)) | Two judges time the flight. The result in 2026 was the average of two timers ([source 23](#sources)). |
 | Checks | Witnesses and surveyors. The fold is verified ([source 14](#sources)). | The plane was taken apart after a throw to check the paper and tape ([source 24](#sources)). |
 
@@ -378,19 +416,20 @@ All data from Fold'N Fly design pages unless noted. "Straight" means straight fo
 1. **Classic dart** (Fold'N Fly Basic Dart). Five straight folds, complete. It is the baseline for dart tests: fast throw at 40°.
 2. **Nakamura lock.** Eight straight folds, complete. Use 3 cm for the tip distance and 2 cm for the wing crease on A4 (CSIRO, [source 44](#sources)). *Corrected 2026-12-10:* the wing fold runs at a slant, see the Nakamura lock section.
 3. **The Stable** as the simple glider. Seven straight folds. Its only soft number is "about 2.5 cm"; the Nakamura lock has better numbers, so it is the better first glider for tests. Add **Heavy-Nosed Plane** for CG tests, and **the Champ** (5 steps, 8-fold nose roll, [source 42](#sources)) as the time-aloft test, once its first step is checked against the book.
-4. **Suzanne.** Straight folds and guide creases are enough for Make's steps 1 to 10, with every line fixed by landmarks (table above). Step 11 needs one decision: define the wing fold as a line from the nose tip to a point on the trailing edge, and take that point as a free parameter near 70 to 75 % of the way up the trailing edge (my picture reading, unverified). Leave the tape out, as decided. Test the model against the sources: level throw, climbs, about 9 s, about 69 m.
-5. **Sky King** only after reverse fold (step 5) and squash fold (step 10) exist. The 16-step order is known ([source 41](#sources)); distances come from Toda's book or the video.
-6. **Mach 5, "Research" and the 2026 time-aloft planes: no presets.** No sequence is public. Keep the table rows in [folding: preset planes](../folding/README.md#preset-planes) and mark them "not public".
+4. **Suzanne.** Straight folds and guide creases are enough for Make's steps 1 to 10, with every line fixed by landmarks (table above). Collins leaves a gap of 1.5 to 2 mm in step 5 ([source 55](#sources)); the preset may keep the exact bisector or add the gap. Step 11 needs one decision: define the wing fold as a line from near the nose tip to a point on the trailing edge, and take that point as a free parameter near 70 to 75 % of the way up the trailing edge (my picture reading, unverified; Collins' own marker is a raw edge touching a corner, [source 55](#sources)). Leave the tape out, as decided. Test the model against the sources: level throw, climbs, about 9 s, about 69 m.
+5. **Sky King** only after reverse fold (step 5) and squash fold (step 10) exist. The 16-step order is known ([source 41](#sources)); distances come from Toda's book. The record version (Zero Fighter) is folded from A5 ([source 54](#sources)).
+6. **Unite** (2026 time-aloft record) after the tuck exists, on an A5 sheet. Its one inner cut (step 8) and the tape need a decision: leave them out and test whether it still flies, or add a cut operation for time-aloft planes only ([Unite](#unite-time-aloft-record-2026)).
+7. **Mach 5, "Research" and Wind Voyager-UR: no presets.** No sequence is public. Keep the table rows in [folding: preset planes](../folding/README.md#preset-planes) and mark them "not public".
 
 ### Fold operations to add
 
 | Operation | Planes it unlocks (from this note) | Priority |
 |---|---|---|
-| Tuck into a pocket | Stealth Glider, Zip Dart, Condor, Sky King (4) | First. It is already planned in D8. |
+| Tuck into a pocket | Stealth Glider, Zip Dart, Condor, Sky King, Unite (5) | First. It is already planned in D8. |
 | Squash fold (open a layer into a square or diamond) | Sky King, Hyper Sky King (2) | After tuck. |
 | Reverse fold | Sky King (step 5), optional in Canard (2) | After tuck. |
-| Cut (scissors) | Lock-Bottom, V-Wing (2) | Low. Records forbid cuts. |
-| Tape | Suzanne, The Bird, optional in Sonic Jet and Canard (2 to 4) | Low. Decided to leave out. |
+| Cut (scissors) | Lock-Bottom, V-Wing, Unite (3) | Low. The distance rules forbid cuts; the time-aloft rules allow them (*corrected 2026-12-11*). |
+| Tape | Suzanne, The Bird, Unite, optional in Sonic Jet and Canard (3 to 5) | Low. Decided to leave out. |
 | Second bend line or variable dihedral along the wing | Suzanne (1), also the real final adjustment of Sky King | Needed for Suzanne's two-angle wing. |
 
 Ten planes need straight folds only (Dart, Nakamura lock, Stable, Basic, Heavy-Nosed, Sonic Jet, Canard, Front Four, the Champ and Suzanne without tape), so the current model is enough for the first presets. The sequences "fold the point down and back up" in Sonic Jet and Heavy-Nosed are two straight folds, not reverse folds.
@@ -420,8 +459,8 @@ Glide checks for the flight model: an L/D of about 3.5 to 5, a glide speed of ab
 ### Open items
 
 1. Check the Champ's first marking step and the end point of Suzanne's wing fold against the books by Blackburn and Collins.
-2. Get Toda's own diagrams (book or Wired video) for Sky King distances.
-3. Check the Guinness time-aloft rules on cutting paper.
+2. Get Toda's own diagrams for Sky King and Zero Fighter distances. *Updated 2026-12-11:* the Wired video is found and gives no distances; Toda's own tutorial is silent. The books remain ([to fetch](12-to-fetch.md), items 4 and 5).
+3. ~~Check the Guinness time-aloft rules on cutting paper.~~ *Closed 2026-12-11:* cuts are allowed for time aloft, rejoining is not ([source 57](#sources)).
 4. Find a measured release speed for any distance record throw.
 
 ## Failed downloads
@@ -432,14 +471,14 @@ What still failed after the second pass (2026-12-09, real headless browser).
 |---|---|---|---|
 | <https://core.ac.uk/download/267013002.pdf> | Analysis of the 27.6 s flight | Browser; Wayback copy; web search for another host | HTTP 403 (Cloudflare); Wayback copy empty. Solved elsewhere: the paper is on the Leicester journal site ([source 20](#sources)). |
 | Blackburn's 2004 presentation and the book *The World Record Paper Airplane Book* | Diagram of the exact record plane | Not tried in a browser; not online | Only Blackburn's web page and the Champ words exist. |
-| John Collins' Suzanne videos, Toda's videos (YouTube) | Fold positions, throw advice | `yt-dlp` subtitles for the "Sky King - Fold the World's Longest Flying Paper Airplane" video and a Collins flight-time video | No usable subtitles (one line of description only). Wired Sky King video not found. |
+| John Collins' Suzanne videos, Toda's videos (YouTube) | Fold positions, throw advice | `yt-dlp` subtitles for the "Sky King - Fold the World's Longest Flying Paper Airplane" video and a Collins flight-time video | First pass: no usable subtitles. *Solved 2026-12-11:* Collins' tutorial ([source 55](#sources)) and talk ([source 56](#sources)) read from auto-subtitles and frames; the Wired Sky King video found ([source 52](#sources)); Toda's Zero Fighter tutorial is silent ([source 54](#sources)). |
 | Toda's book *Out of This World Paper Airplanes*, <https://www.oriplane.com/play> | Sky King and Hyper Sky King diagrams | Not tried in a browser | Not read. Version C of Sky King replaces the missing order of folds, not the distances. |
 | <https://www.smithsonianmag.com/flight-today/toy-story-10416004/> | Blackburn throw and trim details | Browser (loaded) | Loaded, but the article has no throw or trim numbers. |
 | <https://www.sciencebuddies.org/blog/new-paper-plane-record> | Design and throw details | Browser | Nothing usable in the saved text; not pursued. |
 | <https://news.mst.edu/?p=43127> | Ayoob throw speed | Browser | The page is an unrelated news item (a different article). ESPN was read instead ([source 48](#sources)). |
 | Boeing News Now article and Ruble's YouTube throw video | Mach 5 throw speed, flight time | Browser read CNN for the flight time | Flight time (about 6 s) found; throw speed not found. |
 | Nature Scientific Reports, robot study | Throw speeds | Browser (loaded) | Read in full. The launch speed is not given in m/s, only wheel speed (160 RPM). |
-| Mach 5 and "Research" fold sequences, 2026 time-aloft planes | Fold sequences | Not retried | Not published. |
+| Mach 5 and "Research" fold sequences, 2026 time-aloft planes | Fold sequences | Searched again 2026-12-11 | Mach 5, Research, Wind Voyager-UR: not published. Unite: published ([source 53](#sources)). |
 | Wooster, Ng et al., Nihon University and TU Darmstadt PDFs | Numbers | Not retried | Unchanged from the first pass. |
 | Invent.org paper airplane handout | Nakamura lock steps | Opened the PDF | Diagrams only; it is not the Nakamura lock. Replaced by CSIRO and the classroom PDF. |
 
@@ -503,4 +542,13 @@ Numbers match the links in the text above. Items marked "b" are the same page as
 50. PaperACE on Toda (search result only, **unverified**): <https://paperace.com/takuo-toda/>
 51. CNN, Mach 5 record, flight time about 6 s: <https://www.cnn.com/2023/04/14/world/paper-airplane-boeing-engineers-world-record-scn>
 32b. Nature Scientific Reports, robot designer for paper airplanes (read in full): <https://www.nature.com/articles/s41598-023-31395-0>
+52. WIRED, "How to Fold a Sky King", 11 September 2009 (auto-subtitles read): <https://www.youtube.com/watch?v=c1fXWVhd6dU>
+53. CPAC paper airplane (the 2026 record team), "2026 New World Record paper airplane! 31.22s indoor flight! How to make the 'unite'", 28 March 2026 (description, on-screen captions and still frames read): <https://www.youtube.com/watch?v=Qi-oZBv5AIY>
+54. Takuo Toda, "How to make a paper airplane ZERO FIGHTER" (silent; description names A5 and the record plane): <https://www.youtube.com/watch?v=YWItCyvV_AE>
+55. John Collins, "How to fold the world record paper airplane" (auto-subtitles and frames read): <https://www.youtube.com/watch?v=EDiC9iMcWTc>
+56. John Collins, lecture at Harvard (auto-subtitles read, 31:00 to 36:00): <https://www.youtube.com/watch?v=C65URTP2qD8>
+57. Ken Blackburn, "Paper Airplane Page – The World Record", with the Guinness time-aloft rules of September 1998 (Wayback copy of 2002): <https://web.archive.org/web/2002/http://www.geocities.com/kblackbu/paper.html>
+58. The Telegraph, 18 May 2009, Toda's 27.9 s (Wayback copy of 2010): <https://web.archive.org/web/2010/http://www.telegraph.co.uk/news/worldnews/asia/japan/5344958/Japanese-man-sets-record-for-paper-plane-flight.html>
+59. Takuo Toda's channel, 29.2 s record flight and the description naming the Sapporo Dome: <https://www.youtube.com/watch?v=YBQezzTovZY>, <https://www.youtube.com/watch?v=PpB1kcOadNE>
+60. Julian Chee, replica of Toda's Zero Fighter (description): <https://www.youtube.com/watch?v=qBfyaLl-mMo>
 
