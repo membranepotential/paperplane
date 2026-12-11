@@ -1,14 +1,15 @@
 # Folding: tucks and reverse folds
 
-A plain fold step ([D8](README.md#d8-the-fold-operation-enforces-the-rules)) turns a flap over a line and lays it on top of the whole packet, or under it. Real planes need two more moves: the **tuck**, whose flap lands between layers, in a pocket, and the **reverse fold**, which pushes the tip of a two-layer flap between its layers or wraps it around them. This page defines both on the flat packet: which facets move, where they land in the layer order, which creases appear, which rules a move must keep, how a fold program writes it, how mirrored folds and shaping treat it, and what stays out.
+A plain fold step ([D8](README.md#d8-the-fold-operation-enforces-the-rules)) turns a flap over a line and lays it on top of the whole packet, or under it. Real planes need two more moves: the **tuck**, whose flap lands between layers, in a pocket, and the **reverse fold**, which pushes the tip of a two-layer flap between its layers or wraps it around them. This page defines both on the flat packet: which facets move, where they land in the layer order, which creases appear, which rules a move must keep, how a fold program writes it, how mirrored folds and shaping treat it, and what stays out. Which paper of a tip goes which way in a reverse fold is read from the paper as it lies, by one rule (D110).
 
 Decisions on this page:
 
 - [D43: A tuck lands against the paper it hangs on](#d43-a-tuck-lands-against-the-paper-it-hangs-on)
 - [D44: A reverse fold turns the two halves of a flap opposite ways](#d44-a-reverse-fold-turns-the-two-halves-of-a-flap-opposite-ways)
+- [D110: The tip of a reverse fold opens at one place between its layers](#d110-the-tip-of-a-reverse-fold-opens-at-one-place-between-its-layers)
 - [D45: Tucks and reverse folds pair and open like folds where paper allows](#d45-tucks-and-reverse-folds-pair-and-open-like-folds-where-paper-allows)
 
-Related: [folding](README.md) (D5 to D9, D19, D27), [research: folding](../research/03-folding.md), [research: planes](../research/08-planes-and-throws.md). The code is in `crates/paper-fold/src/motion.rs` (where moved paper lands) and `crates/paper-fold/src/layers.rs` (the rule against paper through paper).
+Related: [folding](README.md) (D5 to D9, D19, D27), [the squash fold](fold-moves.md#d109-the-squash-fold-is-two-steps-that-the-engine-has) (D109), [research: folding](../research/03-folding.md), [research: planes](../research/08-planes-and-throws.md). The code is in `crates/paper-fold/src/motion.rs` (where moved paper lands, and where a tip opens) and `crates/paper-fold/src/layers.rs` (the rule against paper through paper).
 
 ## Terms
 
@@ -20,7 +21,9 @@ These come on top of the [terms of the folding page](README.md#terms).
 - **Above in the pile**: layer `a` lies above layer `b` in the pile if a chain of layers leads up from `b` to `a`, each lying on the one before and sharing some area with it. A facet lies above another if its layer does. Facets whose layers share no area and are joined by no such chain are **unrelated**: no order between them is physical.
 - **Lands outside**: the flap ends on top of all paper it covers (valley) or under all of it (mountain). This is what a plain fold does.
 - **Lands against its paper** (new): the flap ends right on the paper it hangs on (valley) or right under it (mountain). The paper that lies above that paper in the pile (valley) stays on top of the flap; the paper below it (mountain) stays under it.
-- **Spine**: a crease inside a flap along which the flap is folded onto itself, so that its paper lies in two layers. The **halves** of the flap are its two sides of the spine.
+- **Tip**: the paper that a reverse fold moves.
+- **Spine**: the folds inside a tip that lie on one straight line, run to the fold line and join the two sides of the tip. The tip is folded onto itself there.
+- **Sides** of a tip, also its **halves**: the paper below the place where the tip opens, and the paper above it. The lower side is the one whose paper lies under the other's at the spine. D110 says which paper belongs to which side.
 
 ## How the layer order is built
 
@@ -120,7 +123,7 @@ In both, the spine of the tip turns inside out, and each layer gets its own new 
 
 **In the engine** a reverse fold is two folds made at once, one per half, along the same line, in opposite directions, each landing against its own paper:
 
-| | Upper half (lies on top) | Lower half |
+| | Upper half (lies on the other at the spine) | Lower half |
 |---|---|---|
 | Inside | mountain: down, right under its own layer | valley: up, right onto its own layer |
 | Outside | valley: up, right onto its own layer | mountain: down, right under its own layer |
@@ -137,7 +140,7 @@ The two halves cannot be folded one after the other with plain folds: each half 
 
 **Why the two new creases are mirror images in the spine.** Where the flap is folded onto itself, half `B` lies on half `A`, so the placement of `B` is the placement of `A` after a mirror in the spine `σ` on the sheet: `P_B = P_A ∘ R_σ`. The fold line `ℓ` on the packet makes the crease `P_A⁻¹(ℓ)` on `A` and `P_B⁻¹(ℓ) = R_σ(P_A⁻¹(ℓ))` on `B`. So the crease on `B` is the mirror image of the crease on `A` in the spine, whatever the line.
 
-**The angle condition.** The line must cross the spine, inside the flap, at a point `V`. A line parallel to the spine meets no spine: then the flap is not a flap with a spine at the line, and the step is refused (`NoSpine`). Let `θ` be the angle at `V` between the line and the spine of the tip, measured on the side of the tip. Then:
+**The angle condition.** The line must cross the spine, inside the flap, at a point `V`. A line parallel to the spine meets no spine: then no fold of the tip runs to the line, and the step is refused (`NoSpine`, reason `NoFold`). Let `θ` be the angle at `V` between the line and the spine of the tip, measured on the side of the tip. Then:
 
 - an **inside** reverse fold needs `θ ≤ 90°`: the tip turns back towards the body and lies between its layers;
 - an **outside** reverse fold needs `θ ≥ 90°`: the tip turns away from the body and wraps around it.
@@ -161,31 +164,110 @@ On the sheet four creases meet at `V`: the spine of the body, the crease on `A`,
 
 For a fin the angle has a plain meaning: the spine of the tip turns by `2θ` from the line of the spine. A fold line at 45° to the spine makes the fin stand at a right angle to the body; at 30° the fin leans back by 30°.
 
-**Legality.** The moved paper must be a flap with a spine at the line. The engine finds it from the paper the player chose:
-
-1. The spine is the line of a folded crease inside the moved paper that ends on the fold line. Folded means that the two facets of the crease lie on each other on the packet. There must be exactly one such line.
-2. Cut along that line, the moved paper falls into exactly two halves.
-3. Each half hangs on paper that stays, along the fold line.
+**Legality.** The moved paper must open at one spine at the line. Which paper is the upper half and which the lower one is decided by [D110](#d110-the-tip-of-a-reverse-fold-opens-at-one-place-between-its-layers) (changed 2026-12-11: until then the engine asked for exactly one line of folds that ends on the fold line, and called the half with the topmost facet the upper one).
 
 The halves may hold more than one facet each: a tip creased before, or a half with a corner folded in. Each half turns as one piece, like the flap of a fold.
 
 | Rule | Meaning | Error |
 |---|---|---|
-| The flap has a spine at the line. | The three conditions above. `at` is a place on the moved paper where they fail: a point of the flap, or the second spine. | `NoSpine { at }` |
+| The tip opens at one spine at the line. | D110. The error says why not (`why`), names a place on the moved paper (`at`), and lists the places where the tip can open (`candidates`). | `NoSpine { at, why, candidates }` |
 | Each half is free, not blocked, not too thick. | The rules of a fold, per half: a half may pass under or over a layer that stays on the same side of it after the fold. | `WouldTear`, `Blocked`, `TooThick` |
 | No paper may pass through paper. | As for the tuck. A reverse fold the wrong way for its angle (see above) is caught here, and so are layers inside the flap that reach across the spine of the tip. | `PassesThrough { by, at }` |
 
-**Program.** A new step kind. A reverse fold has no direction: inside and outside say which half goes which way.
+**Program.** A reverse fold has no direction: inside and outside say which half goes which way.
 
 ```ron
 Reverse(line: Through(((0.0, 0.087)), ((0.105, 0.192))), way: Inside, flaps: All),
+Reverse(line: Free(point: (0.16655, 0.105), direction: 135.0), way: Inside, flaps: All, spine: Some(((0.120425, 0.105)))),
 ```
 
-The paper on the left of the line moves, as for every fold. `flaps` chooses the flap as for a fold; usually the tip is the only flap on that side.
+The paper on the left of the line moves, as for every fold. `flaps` chooses the flap as for a fold; usually the tip is the only flap on that side. `spine` is a point of the sheet on the spine. A step names it only where the tip can open at several places (D110). A step that names none is written without the field, and a file without the field reads as before.
 
 **Example: the waterbomb base.** The Zip Dart and the Stealth Glider of Fold'N Fly start with "accordion fold the sides inside using the creases made in the previous steps" ([Zip Dart, step 3](https://www.foldnfly.com/23.html), [Stealth Glider, step 3](https://www.foldnfly.com/43.html)): the top square of the sheet collapses into a triangle. In steps of the engine: crease both diagonals of the top square, fold the top down along the line through their crossing, then two inside reverse folds along the two diagonals, which are partners (D19). The fold of the top may go either way: the test in `crates/paper-fold/src/tests/moves.rs` folds it behind (mountain), the Zip Dart of the corpus in front (valley); the two bases are mirror images through the sheet. The vertex in the middle gets six creases, four of one kind and two of the other. A test folds it.
 
+## D110: The tip of a reverse fold opens at one place between its layers
+
+Decided 2026-12-11. It replaces the legality rule of D44 ("exactly one line of folds ends on the fold line") and the rule of the first design of the squash fold ("the newest fold is the spine"), which read the order of the steps. The code is `Tip` in `crates/paper-fold/src/motion.rs`; the tests are in `src/tests/spine.rs`.
+
+**The rule.** The tip opens at one place between its layers, like a book. The paper below that place turns one way about the fold line and the paper above it the other way, each as it lies. The two sides are joined only by folds on one straight line that runs to the fold line: the spine.
+
+The rule reads the paper as it lies and nothing else: the pieces of the tip, which of them are joined, and which lie on which. It never reads the order of the steps that folded them. Two papers that lie the same way give the same answer.
+
+### What the rule rests on
+
+| Fact about paper | What the rule takes from it |
+|---|---|
+| The two sides turn opposite ways about the fold line. Where they are joined, both must be able to turn about the joint. | The joint is a hinge: folds on one straight line through one point of the fold line. Paper joined along another line, or joined flat, stays together. |
+| Paper does not pass through paper. | Whatever lies under a piece of the lower side goes with the lower side. Whatever lies on a piece of the upper side goes with the upper side. A flap that hangs only on the paper that stays, and lies between the layers of one side, goes with that side. |
+| The sheet goes on across the fold line. | The side under the spine fold hangs on the lower paper that stays. That fixes which way each side turns for `Inside` and for `Outside`. |
+| A side turns because the paper that stays holds it along the fold line. | Each side hangs on paper that stays. |
+
+Paper that would have to go with both sides holds the tip shut: a flap of one side that is folded over the other side, or a side that wraps the other. Real paper does not open there either, until that flap is unfolded.
+
+### Where the paper does not decide
+
+A tip can open at several places. The nose of the Sky King is folded on the keel and on two slanted lines, and all three run to the fold line; real paper opens at each of them. Then the paper does not decide, and the step is refused with a point of the sheet on the spine of each place (`candidates`). A step that names one of them as its `spine` folds there. Each of the three folds of the Sky King nose and of the Suzy Lock nose folds by name, to three different papers, and each passes the layer order check.
+
+**Why a point and not a number.** A number counts the places, so it means another place as soon as one place drops out or a new one appears: after an edit of an earlier step, the same file would open the tip elsewhere without an error. A point of the sheet on the spine stays on that fold whatever happens to the other places. If the fold is gone, the step is refused. A point also mirrors with the step: the partner of a reverse fold names the mirror image of the point (D45).
+
+A layer that lies in the opening, is joined to neither side, and neither lies under the lower side nor on the upper side could go with either. The paper does not decide that, and the step cannot say it, so it is refused.
+
+### The refusals
+
+Every refusal is `NoSpine { at, why, candidates }`. `why` says what `at` names.
+
+| `why` | The tip | `at` |
+|---|---|---|
+| `NoFold` | No fold of the tip runs to the line and opens it, or the point that the step names lies on no such fold. | a point of the tip |
+| `Several` | The tip opens at several places and the step names none. | the spine of the second place |
+| `HeldShut` | Paper that would have to go with both sides holds the tip shut. | a point of that paper |
+| `LooseLayer` | A layer lies in the opening and nothing says on which side. | a point of that layer |
+| `SideNotHeld` | One side is not joined to paper that stays along the line. | a point of that side |
+
+Without a name, a tip with one place to open folds there. A place that paper holds shut is no place to open, so it does not ask for a name. A place with a loose layer is one where real paper opens too, so a tip with one more place than that is refused until the step names the other.
+
+### What differs from the rule before
+
+The programs that exist fold as before: all 74 programs of the presets, `tests/corpus` and `tests/fuzz_findings`, 391 packets, are the same line by line. Only two of their steps are reverse folds. So the comparison runs on random programs. In 1,500 random programs the rule before found its two halves 652 times. D110 answers the same 586 times and differs in three ways:
+
+| How it differs | Count | Why |
+|---|---|---|
+| Refused as `HeldShut`; the rule before folded it. | 61 | A piece of each side lies on a piece of the other. The rule before cut the tip at its one line of folds and did not ask which paper lies on which. |
+| The other side is the lower one, so `Inside` and `Outside` change places. | 3 | The rule before called the side with the topmost piece of the tip the upper one. That piece can belong to the side that lies under the other at the spine, when it touches nothing of the other side. |
+| Refused as `NoFold`; the rule before folded it. | 2 | The moved paper is two flaps that no fold joins. Each has a fold of its own on the same line, which the rule before took for a spine between them. |
+
+One program for each, on A4, as a test:
+
+- **Held shut** (`a_corner_folded_over_both_layers_holds_the_tip_shut`): fold the sheet in half along the long centre line; fold the free top corner of both layers over on the line through (0, 0.27) and (0.027, 0.297); reverse the tip on the line through (0, 0.25) and (0.105, 0.15). The corner of the lower layer lies on the upper layer and locks the two together. The refusal names that corner. Without the corner fold the tip folds.
+- **The other side below** (`a_far_corner_folded_over_does_not_turn_inside_into_outside`): fold the strip beyond x = 0.14 onto the sheet; fold the far top corner of the lower layer over on the line through (0, 0.26) and (0.037, 0.297), where the upper layer does not reach; reverse the tip on the line through (0, 0.22) and (0.14, 0.16), `Inside`. The corner touches nothing of the upper layer. With D110 both tips lie between the two layers, with and without the corner fold. The rule before called the lower layer the upper half as soon as the corner was folded, because the corner is the topmost piece, and put the tip around the layers.
+- **Not joined** (`two_flaps_that_no_fold_joins_are_no_tip`): the shortest random program of that kind.
+
+The program is not released, so no saved plane depends on the names of the rule before.
+
+### The tests that would break D110
+
+Each was named before the rule was built. All hold.
+
+| A rule fails if | Test | Result |
+|---|---|---|
+| it reads the history: two papers that lie the same way reverse differently. This broke "the newest fold". | `the_same_paper_reverses_the_same_way_whatever_the_order_of_its_folds`: the two wings of a sheet folded in half, folded in either order | The same refusal with the same places, and for each place the same paper. |
+| it answers other than the rule before on paper that the rule before folded, in a way not listed above. | `random_reverse_folds_and_squashes_keep_the_paper_whole_and_fold_as_before`: 1,500 random programs; a fourth kind of difference fails it, and so does a change of the counts | 586 as before, 61, 3 and 2 as in the table. Three more seeds show the same three kinds. |
+| any fold it accepts tears paper or puts paper through paper. | The same test: every reverse fold that folds, without a name or by the name of a place from its refusal, passes `check_packet`, whose layer order check shares no code with the engine | 460 reverse folds without a name, 206 of them refused by the rule before; 494 more by name; 3,353 squash folds. All pass. |
+| a flap that is joined to its side only through the body is not taken along. This broke D44 on the Suzy Lock. | `the_suzy_lock_squashes_with_the_corner_flaps_inside_its_sides`, `the_nose_of_a_dart_squashes_with_its_corner_flaps_inside` | Both fold. |
+| the claim "real paper opens at the slanted folds too" is false. | `a_nose_that_opens_at_three_places_is_refused_with_them_and_folds_at_each_by_name` | Each place folds to a paper that passes the layer order check. |
+| a crease laid back flat counts as a spine, or cuts a spine in two. | `a_keel_cut_in_two_by_a_flat_crease_is_one_spine` | One spine; either part names it. |
+
+A mutation test of the rule and of the squash function (`cargo mutants`, 122 mutants of `Tip`, `halves`, `hangs_on`, `same_line`, `squash` and their helpers) leaves ten that no test catches. Nine change no answer: five change a comparison only where two numbers are exactly equal, three flip both sides of an equality or the sign of both factors, and one drops a shortcut that only saves work. The tenth is the case "no flap holds the paper" of `flaps_holding`, which a squash never reaches.
+
+### What the fold screen needs
+
+Not built: the fold screen cannot name a spine. What the engine gives it:
+
+- **The places to choose from are told apart on the sheet, not on the folded paper.** Two places can lie at one point of the folded paper, in different layers: a sheet folded in quarters has two folded edges on one line, and its corner opens at either (`two_places_to_open_can_lie_at_one_point_of_the_folded_paper`). The points of the refusal are 0.19 m apart on the sheet and 0 apart on the packet. So the screen must show each place by its layers, for example by the preview of the fold at that place, or on the unfolded sheet. A dot on the folded paper is not enough.
+- **`HeldShut` names the paper that holds the tip shut.** The screen can mark that paper and say that it must be unfolded first, and not that there is no place to open.
+
 ## D45: Tucks and reverse folds pair and open like folds where paper allows
+
 
 ### Mirrored folds (D19)
 
@@ -193,6 +275,7 @@ The partner of a tuck is a tuck, the partner of a reverse fold a reverse fold, w
 
 - A tuck takes the direction of its partner as a fold does: the same while the paper lies open across the mirror line, the opposite while it lies folded along it.
 - Inside and outside are the same seen from either side of the paper, so a reverse fold keeps its way in both cases.
+- A reverse fold that names its spine (D110) has a partner that names the mirror image of that point.
 - A reverse fold of a tail whose spine is the mirror line is its own mirror image: its two creases are mirror images in the spine (D44). It is made once (`OwnMirrorImage`), like the fold in half.
 - `symmetry` pairs two steps only if they are the same kind of move, so a tuck is not the partner of a fold with the same crease: the two lie differently in the layers.
 
@@ -214,9 +297,10 @@ Why a reverse fold cannot open: at `V` four creases meet, and the rigid folding 
 | Not built | Why |
 |---|---|
 | A tuck into a pocket that does not open onto the flap's own paper, for example between two layers higher up in the pile | No plane of the research needs it. It would need the pocket as a parameter of the step; [D7](README.md#d7-fold-lines-are-defined-by-landmarks) would name it by a point of the paper. |
-| A reverse fold of a flap with more than two halves at the line, or with two spines made by the same step | The engine cannot tell which layers go which way. Such a flap is refused as `NoSpine`; the player can reverse it in parts. Of two spines made by different steps, the newer one is the spine, because it wraps around the older one ([the probe of D109](fold-moves.md#the-probe)). |
+| A reverse fold that opens a tip at two places at once, each with its own two sides | One step turns two sides. A tip with several places to open is reversed at the one that the step names (D110); the player can reverse the others in further steps. |
+| A reverse fold with a loose layer in the opening | The step has no way to say which side takes the layer (D110, `LooseLayer`). No plane of the research needs it. |
 | A reverse fold opened partly, or a keel opened with a reverse fold in it | A mechanism of four coupled creases, see above. |
-| Squash fold, open sink, crimp as one step | Not built. The squash fold moves every part by one or two mirrors and is designed as a third motion of a flap with a spine ([D109](fold-moves.md#d109-the-squash-fold-is-a-third-motion-of-a-flap-with-a-spine)). A sink turns paper through itself and stays out. A crimp is two reverse folds and can be made as two steps. |
+| Open sink, crimp as one step | A sink turns paper through itself and stays out. A crimp is two reverse folds and can be made as two steps. The squash fold is no step of its own either: it is an inside reverse fold and a fold, and the engine builds the two from the hinge ([D109](fold-moves.md#d109-the-squash-fold-is-two-steps-that-the-engine-has)). |
 | Lifting the roof of a pocket on the way, or holding a tucked flap in its pocket while it opens | The engine checks the start and the end of a move, not the way between them, as for folds. A hinge that would pull a flap out from under its roof could be refused as `Locked`; no plane of the research needs that yet. |
 
 ## Presets

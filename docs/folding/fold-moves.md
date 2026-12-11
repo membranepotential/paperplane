@@ -1,15 +1,18 @@
 # Folding: fold lines from alignments, and the squash fold
 
-This page is a design. Nothing on it is built. Written 2026-12-11 for request 134; [ROADMAP step 6](../ROADMAP.md#step-6-decide-on-more-folds-tape-and-cuts) decides when it is built. A probe of the squash fold exists in test code only ([the probe](#the-probe)).
+This page holds a design and a decision that is built. Written 2026-12-11 for request 134.
 
-The outcome in three sentences. Every fold line is fixed by alignments that use up its two degrees of freedom, so one new kind of line construction, a pair of one-equation alignments, gives the four constructions the engine lacks (Huzita–Justin axioms 4 to 7) without a variant per axiom. The squash fold is a mirror move like the others: each of the four parts of the flap moves by one or two mirrors, so the sentence "no mirror of facets gives it" in [what stays out](tucks-and-reverse-folds.md#what-stays-out) is wrong. It becomes a third motion of a flap with a spine at a line, beside the inside and outside reverse fold, with the same spine search, the same halves and the same layer rule, and without a search over layer orders. The probe folds the Sky King and the Boomerang up to and including their squash with every oracle green, and it changes D44's spine rule so that real noses with two folds on the keel line are accepted.
+- **D108, fold lines from alignments, is a design. Nothing of it is built.** [ROADMAP step 6](../ROADMAP.md#step-6-decide-on-more-folds-tape-and-cuts) decides when it is built.
+- **D109, the squash fold, is built in the engine** (`paper_fold::squash`). The fold screen has no tool for it, and no way to choose a spine.
+
+The outcome. Every fold line is fixed by alignments that use up its two degrees of freedom, so one new kind of line construction, a pair of one-equation alignments, gives the four constructions the engine lacks (Huzita–Justin axioms 4 to 7) without a variant per axiom. The squash fold needs no step of its own: it is an inside reverse fold on the line halfway between the spine and the hinge, then a fold of one side over the hinge, and the engine builds the two steps from the hinge. Which paper of the flap goes which way is read from the paper as it lies, by the rule of the reverse fold ([D110](tucks-and-reverse-folds.md#d110-the-tip-of-a-reverse-fold-opens-at-one-place-between-its-layers)). The squash folds of the Sky King, the Zero Fighter, the Suzy Lock and the Boomerang fold this way, with every check of the fuzz test green.
 
 Decisions on this page:
 
 - [D108: A fold line is fixed by alignments that use its two degrees of freedom](#d108-a-fold-line-is-fixed-by-alignments-that-use-its-two-degrees-of-freedom)
-- [D109: The squash fold is a third motion of a flap with a spine](#d109-the-squash-fold-is-a-third-motion-of-a-flap-with-a-spine)
+- [D109: The squash fold is two steps that the engine has](#d109-the-squash-fold-is-two-steps-that-the-engine-has)
 
-Related: [folding](README.md) (D7, D8), [tucks and reverse folds](tucks-and-reverse-folds.md) (D43 to D45), [model, section 4.1](model.md#41-the-parts-of-a-program), [research: folding](../research/03-folding.md), [research: books](../research/15-books.md), [research: planes](../research/08-planes-and-throws.md).
+Related: [folding](README.md) (D7, D8), [tucks and reverse folds](tucks-and-reverse-folds.md) (D43 to D45, D110), [model, section 4.1](model.md#41-the-parts-of-a-program), [research: folding](../research/03-folding.md), [research: books](../research/15-books.md), [research: planes](../research/08-planes-and-throws.md).
 
 ## Terms
 
@@ -18,8 +21,8 @@ These come on top of the [terms of the folding page](README.md#terms) and of the
 - **Alignment** (new): one condition that a fold line must meet, between features of the paper (points and lines) or between a feature and the fold line itself. It uses one or two of the line's two degrees of freedom.
 - **Degree of freedom**: one number that can vary independently. A line in the plane has two, for example its angle and its distance from the origin.
 - **Moving feature**: the point or line of an alignment that lies on the side of the fold line that moves.
-- **Hinge** (new on this page): the line along which a flap is folded onto the paper it hangs on. A squash fold takes the step's line as its hinge.
-- **Squash fold**: a flap that is folded onto itself along a spine, and lies folded over a hinge, is opened and pressed flat so that its spine lands on the hinge.
+- **Hinge** (new on this page): the line across a flap along which the flap is joined to the paper it hangs on. A squash fold is given by its hinge.
+- **Squash fold**: a flap that is folded onto itself along a spine is opened and pressed flat, so that its spine lands on the hinge.
 
 ## D108: A fold line is fixed by alignments that use its two degrees of freedom
 
@@ -142,145 +145,135 @@ The design fails, and is cut back, if any of these fails:
 
 If (2) fails for O6 only, O6 is cut and `Alignments::new` refuses two "point onto line" alignments: the one extra rule that including it saved.
 
-## D109: The squash fold is a third motion of a flap with a spine
+<a id="d109-the-squash-fold-is-a-third-motion-of-a-flap-with-a-spine"></a>
 
-### The squash folds of real planes
+## D109: The squash fold is two steps that the engine has
 
-Three readers went through the step pictures of the books and pages in the library (Toda's *Paper Airplane Book* and the Sky King photos, chapter 4 of Collins' *The New World Champion Paper Airplane Book*, Ita's and Ita and Frasco's books). Numbers are derived from the pictures and the paper size unless marked "measured" (read off a picture, about ±4 mm). `V` is where spine and hinge meet, `φ` the angle between them inside the flap.
+Changed 2026-12-11, on the day it was written. The first design made the squash fold a third motion of a flap, a step `Squash` with its own cut, a second kind of half and a layer plan of three halves. Its review found that this adds no paper that the engine could not fold already, and that it accepted a squash that tears the paper. The squash fold is now what the review proposed: two steps that exist, built by one function. There is no step `Squash`, no new motion and nothing new in a program file.
 
-| Plane, step | Source | Flap (layers per half) | Spine, hinge | `φ` | Result | D109 |
-|---|---|---|---|---|---|---|
-| Zero Fighter 9.1 | Toda | the nose tip, 4 | the keel; a crease at a right angle to it | 90° | a square diamond with the hinge as its diagonal; Toda calls the squash and folding half of it behind the lock | claimed, not probed |
-| The Flyer 7, The Shooter 8 | Toda | the nose tip, 4 to 5 | as the Zero Fighter | 90° | as the Zero Fighter | claimed, not probed |
-| Sky King 10 | Toda, step photos | the nose tip, 4 | the keel `y` = 105 mm; `x` = 166.55 mm | 90° | square diamond `L-P-K-E` | **probed**: folds, oracles green |
-| LF-What? 10B, Locked and Loaded 8, Ultra Glide 12 | Collins | the nose tip, 3 to 5 | the keel; a crease at a right angle to it | 90° | a kite (a square for a 45° nose); Collins calls it "Toda's locking system" | claimed, not probed |
-| Suzy Lock 8A | Collins | the nose tip, at least 4 | the keel; `y` ≈ 150 mm (measured) | 90° | square | **refused** by the probe, see [the probe](#the-probe) |
-| Bass Ackwards 9 | Collins | the rectangular end, 2 | the centre fold; the line at right angles to it at its end | 90° | a pentagon, a square diamond after step 10A | claimed, not probed |
-| Boomerang 6A–6B | Collins | the corner at the fold, 1 | the fold; a slanted line to the far corner | 68.9° | a kite with 68.9° at `V` | **probed**: folds, oracles green |
-| Boomerang 15–17, Bird of Prey 4 and 6 | Collins | not determined from the pictures | not determined | – | flat | open |
-| Deco Dart 9 | Ita | an ear flap, 2 | the line to the ear's tip; the centre line | about 30° | a kite symmetric about the centre line | claimed, not probed |
-| UFO 8–9 | Ita | each of four frame corners | the corner's diagonal | 90° | square | claimed, not probed |
-| Bat 16, Martian Cruiser 4, Deco Dart 22–23 | Ita | partly not determined | – | – | – | open |
+### The two steps
 
-Every squash fold the readers could fix is a squash of one flap with a spine onto a hinge, with the spine landing on the hinge. The nose lock of Toda's four planes and of Collins' Toda-lock planes is one move: the nose tip, squashed on a crease at a right angle to the keel, and then half of it folded behind along the hinge. Gremlin, Martian Fighter and Allosaurus (Ita) need no squash. The sources show the tip lying flat beyond the hinge before the squash; the probe folds it over the hinge first, which gives the same paper (see [what is open](#what-is-open)).
+Take a flap of two sides joined at a spine `s`. A hinge `h` crosses the spine at `V`, at the angle `φ` inside the flap. The flap lies flat beyond the hinge, as the sources show it before the squash. Let `ℓ` be the line through `V` halfway between `h` and `s`.
 
-### Checking "no mirror of facets gives it"
+1. **An inside reverse fold on `ℓ`** (`Step::Reverse { way: Inside }`). It mirrors the paper of the flap beyond `ℓ` in `ℓ`, which puts the spine on the hinge, and lays that paper between the two sides.
+2. **A fold of one side over the hinge** (`Step::Fold`). It mirrors that side in `h`. The other side stays.
 
-The sentence in [what stays out](tucks-and-reverse-folds.md#what-stays-out) is wrong: a squash fold moves every part of the paper by mirrors. Take a flap of two layers joined at a spine `s`, lying folded over a hinge `h` onto the paper it hangs on. Call `A` the layer that lies against that paper and `B` the other one. The spine meets the hinge at `V`, at the angle `φ` inside the flap. Let `ℓ` be the bisector of `h` and `s` at `V`. On the packet, before the move:
+Call `A` the side that stays and `B` the side that is folded over. On the packet:
 
 | Part | Moves by | Why |
 |---|---|---|
-| `A` between `h` and `ℓ` | nothing | It stays hinged on its paper. |
-| `A` beyond `ℓ` | the mirror in `ℓ` | `ℓ` bisects the angle of `h` and `s`, so this mirror puts the spine of `A` on `h`. |
-| `B` between `h` and `ℓ` | the mirror in `h` | `B` turns back across the hinge and lies flat beside the paper it hangs on. |
-| `B` beyond `ℓ` | the mirror in `ℓ`, then the mirror in `h` | Two mirrors are a turn about `V` by `φ`: the part keeps its face and its spine lands on `h`, beside the spine of `A`. |
+| `A` between `h` and `ℓ` | nothing | It stays joined to its paper along the hinge. |
+| `A` beyond `ℓ` | the mirror in `ℓ` | `ℓ` lies halfway between `h` and `s`, so this mirror puts the spine of `A` on `h`. |
+| `B` between `h` and `ℓ` | the mirror in `h` | `B` turns across the hinge and lies flat beside `A`. |
+| `B` beyond `ℓ` | the mirror in `ℓ`, then the mirror in `h` | Two mirrors are a turn about `V` by `φ`: the part keeps its face, and its spine lands on `h`, beside the spine of `A`. |
 
-`A` and `B` are cut by the same line `ℓ` on the packet: `B` lies on `A`, and its part beyond the mirrored bisector `R_h(ℓ)` after the mirror in `h` is its part beyond `ℓ` before it. Afterwards the two parts beyond `ℓ` lie side by side and face the same way, so the spine lies flat; the hinge crease of `B` lies flat too.
+So every part moves by mirrors, and the sentence "no mirror of facets gives it", which the page on tucks and reverse folds once held, was wrong.
 
-**At `V` on the sheet.** Before the move four creases meet at `V`: the hinge creases of `A` and `B`, the spine, and the spine's line beyond `V` in the paper the flap hangs on (two folds that cross). The sectors are `φ, φ, 180° − φ, 180° − φ`. Afterwards the spine and the hinge crease of `B` are flat, and the two halves of `ℓ` (one on `A`, one on `B`) are new. Four creases meet again, with the sectors `180° − φ`, `φ/2`, `φ`, `180° − φ/2`; the alternate sectors sum to 180° (Kawasaki) for every `φ`, and three creases of one kind meet one of the other (Maekawa). In the square base (`φ` = 90°) these are 90°, 45°, 90°, 135°.
+**At `V` on the sheet.** Before the move the spine runs through `V`. Afterwards the spine of the flap lies flat, the spine of the body is folded as before, the hinge is a fold on `B` only, and the two halves of `ℓ` (one on `A`, one on `B`) are new. Four creases meet, with the sectors `180° − φ`, `φ/2`, `φ`, `180° − φ/2`; the alternate sectors sum to 180° (Kawasaki) for every `φ`, and three creases of one kind meet one of the other (Maekawa). In the square base (`φ` = 90°) these are 90°, 45°, 90°, 135°. The fuzz test's checks confirm both at every vertex of every squash below.
 
-So the owner's proposal holds for the geometry. It does not hold in the form "one move about a point of which the reverse fold is a case" (candidate b below): the reverse fold and the squash fold take the same input and find the same halves, but move them by different mirrors.
+### The function
 
-### Candidates
+```rust
+pub fn squash(
+    packet: &Packet,
+    hinge: &LineSpec,
+    flaps: &FlapChoice,
+    direction: Direction,
+    spine: Option<PaperPoint>,
+) -> Result<SquashFold, SquashError>;
 
-| | (a) A squash step with its own construction | (b) One move about a point with four creases | (c) A third motion of a flap with a spine (recommended) |
-|---|---|---|---|
-| Input | the flap and its hinge | the point `V`, a line through it, the flap | `Squash { line, flaps }`, `line` the hinge, exactly as `Reverse { line, way, flaps }` |
-| Which paper moves | own code to find the spine and halves | a new search for the four sectors at `V` | the halves of D44 (`split_at_spine`): the spine is the folded crease that ends on the line, the two halves hang on paper along it |
-| Mirrors | as in the table above | the creases at `V` from one angle, the mirrors from them | as in the table above |
-| Layer order | own rule | a local order at `V`, then a global one: a new rule | `motion::Plan` with three halves: the near part of `B`, the far part of `B` (two mirrors, so its order stays), the far part of `A`; the near part of `A` stays |
-| Reverse fold | separate | must be expressed as a vertex move; old files are read and translated | unchanged; shares the spine search and `Plan` |
-| New code | most | most, and a translation of `Reverse` | least: a `flips` flag per half, a nesting check for any number of halves, and the cut along `ℓ` |
-
-(b) is rejected: the reverse fold and the squash fold do not reduce to one input. A reverse fold has a free line across the spine; a squash fold has none, its bisector follows from the spine and the hinge. A common "vertex move" would need its own input for each case, and translating `Reverse` into it adds a second spelling of the same step. What the two moves do share, the flap with a spine at a line and the layer rule, (c) shares.
-
-(a) is rejected: it would repeat the spine search and the halves of D44 for the same flaps.
-
-### D109 in full
-
-**What the step says.** `Step::Squash { line, flaps }`. The line is the hinge; the paper on its left is the flap, chosen as for a fold. There is no direction and no way: which half turns across the hinge follows from the paper (the half that does not lie against the paper it hangs on), and where the spine lands is fixed (on the hinge). The step list says "Squash the flap on the crease of step 9".
-
-**What moves.** The flap must be a flap with a spine at the line (D44, the three conditions), and both of its halves must lie folded over the line onto the paper they hang on. The moved paper is cut along the bisector `ℓ` of the hinge and the spine at `V`, the flap only; the parts move as in the table above. A half may hold more than one facet, as for a reverse fold: the pieces of each half beyond `ℓ` turn together.
-
-**Layer order, without a search.** For a flap that lies on its paper (the other case is the same upside down), bottom to top:
-
-```text
-[ staying paper below the paper that B hangs on, and that paper ]
-[ B near the hinge, its order reversed ]        lands level with the paper it hangs on
-[ B beyond ℓ, its order kept ]                  two mirrors keep the order
-[ staying paper above the paper of B, A near the hinge among it ]
-[ A beyond ℓ, its order reversed ]              lands right on A near the hinge
-[ staying paper above A ]
+pub struct SquashFold { pub steps: [Step; 2], pub after: Packet }
 ```
 
-Each moved part uses the landing of D43 ("against its paper"), which `Plan` already computes: `B` lands against the paper it hangs on (it lies beside it, so "against" and "level with" give the same set of paper above it), `A` beyond `ℓ` against `A` near the hinge, which does not move. The three parts must nest: whatever lies above a part lies above every part below it; otherwise the step is refused as `PassesThrough`, as for a reverse fold. Every choice is fixed by the paper; nothing is tried.
+- `hinge` and `flaps` choose the flap as a fold does: the paper of the chosen flaps on the left of the hinge.
+- The flap must open at one spine that runs to the hinge. That is the rule of the reverse fold, [D110](tucks-and-reverse-folds.md#d110-the-tip-of-a-reverse-fold-opens-at-one-place-between-its-layers), read at the hinge. Where the flap can open at several places, `spine` names one by a point of the sheet on it, as a reverse fold does.
+- `direction` says which side is laid over the hinge: `Valley` the upper side, onto the packet; `Mountain` the lower side, under it.
+- The answer holds the two steps and the packet after them. The steps go into a program as they are. The reverse fold always names its spine, and its line is written as a free line through `V`.
+- Nothing is searched: the function reads the flap once, builds the two steps, and folds them with the rules of every step.
 
-**Refusals.**
+### The refusals
 
-| Rule | Error |
+| `SquashError` | Meaning |
 |---|---|
-| The flap has a spine at the line (D44). | `NoSpine { at }` |
-| Both halves lie folded over the line onto their paper. A tip that sticks out flat beyond the line is folded over first, by a fold step. | new: `NotFolded { at }` (the probe uses `NoSpine`) |
-| No paper blocks `B` turning across the hinge or `A` turning across `ℓ`, except paper that stays on the same side of it, as for a tuck. | `Blocked { by, at }` |
-| Not too thick, no slivers along `ℓ`, not too many facets. | `TooThick`, `Sliver`, `TooManyFacets`, as for every move |
-| No paper through paper (the four conditions of D43). | `PassesThrough { by, at }` |
+| `Flap(FoldError)` | The paper at the hinge is no flap to squash: the hinge cannot be built, the flaps are not there, or the flap does not open at one spine (`NoSpine`, with the places to choose from). |
+| `Open(StepRefused)` | The reverse fold on `ℓ` is refused. `Refused { step, error }` carries the step and the engine's error; `NoSuchFlaps` says that no choice of flaps on `ℓ` moves the paper of the flap and nothing else. |
+| `HingeMoved { open }` | The reverse fold moves paper that the construction of the hinge stands on, so the fold over the hinge would lie elsewhere. A hinge on a crease, or through points of the paper that stays, does not move. |
+| `Flatten { open, refused }` | The fold over the hinge is refused, in the same two ways. |
+
+In 1,500 random programs with a squash tried on a random line at every step, 3,353 squash folds fold. Where the flap opens at a spine and the squash is still refused, the reasons are: the reverse fold would put paper through paper (1,393), the hinge moved (1,372), no choice of flaps (410), the tip beyond `ℓ` does not open at one spine (400), blocked (337), too thick (89), a sliver (5), no paper on the line (2). The count is pinned in `random_reverse_folds_and_squashes_keep_the_paper_whole_and_fold_as_before`.
+
+### The squash folds of real planes
+
+Readers went through the step pictures of the books and pages in the library (Toda's books and the Sky King photos, chapter 4 of Collins' *The New World Champion Paper Airplane Book*, Ita's and Ita and Frasco's books). `φ` is the angle between spine and hinge inside the flap. "Folds" means: a test folds the plane from the flat sheet up to and including the squash, and the packet passes the checks of the fuzz test.
+
+| Plane, step | Source | Spine, hinge, `φ` | Where its lines come from | Does it fold by the rule? |
+|---|---|---|---|---|
+| Sky King 10 | Toda, step photos | the keel; a line at a right angle to it; 90° | read off photos, good to about ±4 mm | **Folds**, with the hinge at 162.55, 166.55 and 170.55 mm. **Needs a name**: the nose opens at three places, the keel and two slanted folds. With the hinge at 170.55 mm a layer lies loose in the opening at another fold (`LooseLayer`), and the keel is the one place to name. |
+| Zero Fighter 9.1 | Toda and Dewar, *Out of This World Paper Airplanes Kit*, "The Zero Fighter" | the keel; line 7, at a right angle to it; 90° | lines 1 to 5 from the book's words, on A5; lines 6 and 7 are constructions read off the pictures, which give no numbers | **Folds. Needs a name**: three places, the keel and the two slanted folds of line 3. |
+| Suzy Lock 8A | Collins | the keel; a line at a right angle to it; 90° | read off photos (about ±4 mm) | **Folds. Needs a name**: three places. The corner flaps inside the nose go with the side they lie in. |
+| Boomerang 6A–6B | Collins | the fold; a slanted line to the far corner; 68.9° | derived from the paper size | **Folds**, without a name. Its later squash (15–17) is not determined from the pictures. |
+| The Flyer 7, The Shooter 8 | Toda | the keel; a crease at a right angle to it; 90° | pictures | Not folded: no step list with numbers. |
+| LF-What? 10B, Locked and Loaded 8, Ultra Glide 12 | Collins | the keel; a crease at a right angle to it; 90° | pictures | Not folded: no step list with numbers. |
+| Bass Ackwards 9 | Collins | the centre fold; the line at a right angle to it at its end; 90° | pictures | Not folded. |
+| UFO 8–9 | Ita | the diagonal of each of four frame corners; 90° | pictures | Not folded. |
+| Martian Cruiser 4 | Ita | not determined from the pictures | – | Open. |
+| Deco Dart 9, Bat 16 | Ita | – | – | **Cannot fold**: each needs a rabbit ear before its squash. |
+| Bird of Prey 4 and 6 | Collins | – | – | **Cannot fold**: a petal fold and camber. |
+
+**The count, of these 15 planes.** Four fold through their squash fold: Sky King, Zero Fighter, Suzy Lock, Boomerang (its first squash). None of them is folded to its last step. Three cannot be folded whatever the squash does. Eight are not folded, because the repository has no step list with numbers for them; five of the eight are nose locks of the kind that the Sky King and the Zero Fighter fold.
+
+**No plane needs a fold that the rule refuses.** None of the four squash folds is held shut (`HeldShut`). Three of the four need the name of the keel, for the same reason: the nose is folded on the keel and on two slanted folds, and all three run to the hinge.
+
+**Reverse folds.** The Zip Dart of the corpus folds its waterbomb base with two inside reverse folds, without a name, as before D110. The rudder of the Zero Fighter (step 11) is not folded: its line 11 is in a picture only.
+
+The nose lock of Toda's planes and of Collins' Toda-lock planes is one move: the nose tip, squashed on a crease at a right angle to the keel, and then half of it folded behind along the hinge. Gremlin, Martian Fighter and Allosaurus (Ita) need no squash.
 
 ### Not in scope
 
-| Move | Planes that need it | Why no candidate covers it | What real paper does that the model cannot |
+| Move | Planes that need it | Why the squash does not cover it | What real paper does that the model cannot |
 |---|---|---|---|
-| Waterbomb and other collapses of a creased square | Starfighter (Collins, steps 6–8), Ring Thing step 12A, Turnip, Lock Wing Glider, Dilophosaurus, Triceratops, T-Rex (Ita, Ita and Frasco) | Many creases fold at once about one point; one hinge per half does not describe it. The waterbomb base itself is already foldable as a fold and two inside reverse folds that are partners (D44, the Zip Dart), and the same route may serve these planes; that is a question for each program, not a move. | The paper stands up in 3D during the move; every crease is straight and the end is flat. |
-| Rabbit ear | Deco Dart, Bat (Ita), Pteranodon, Torosaurus, Stegosaurus, Pterodactyl (Ita and Frasco) | Three bisectors of a triangle and a fourth crease meet at its incentre; the ear stands up and is laid to one side. It is a vertex of six creases, not a flap with a spine and a hinge. It may be a later move of its own (a flap without a spine, the corner of a triangle), not a case of D109. | The ear stands in 3D until it is laid flat. |
+| Waterbomb and other collapses of a creased square | Starfighter (Collins, steps 6–8), Ring Thing step 12A, Turnip, Lock Wing Glider, Dilophosaurus, Triceratops, T-Rex (Ita, Ita and Frasco) | Many creases fold at once about one point; one hinge per side does not describe it. The waterbomb base itself folds as a fold and two inside reverse folds that are partners (D44, the Zip Dart), and the same route may serve these planes; that is a question for each program, not a move. | The paper stands up in 3D during the move; every crease is straight and the end is flat. |
+| Rabbit ear | Deco Dart, Bat (Ita), Pteranodon, Torosaurus, Stegosaurus, Pterodactyl (Ita and Frasco) | Three bisectors of a triangle and a fourth crease meet at its incentre; the ear stands up and is laid to one side. It is a vertex of six creases, not a flap with a spine and a hinge. | The ear stands in 3D until it is laid flat. |
 | The Collins lock | Pro Glider (12A–13D), Pro Glider 2.0, Broad Diamond, Max Lock, LF-FF | Its first half (12A–D) is a collapse at a vertex on the nose edge, which the reader reads as a reverse fold. Its second half (13A–D) pulls layers of a strip out and down until a corner slides against the other layers: folded edges move to new places. That is not a sequence of flat folds, and the reader could not fix the final creases. | Layers slide along each other; the paper is strongly bent during the collapse. |
 | Petal fold, sink, twist | Bird of Prey (petal); none of the survey for sinks and twists | A petal fold is two squash folds' worth of paper lifted about a line across them; a sink turns paper inside out through itself. Neither has a spine and one hinge. A solver for crease patterns is out by the owner's decision (request 134). | The petal stands up during the move; a sink pushes paper through a vertex. |
 | Pulling layers or bending them | Bird of Prey's camber, the Ring Thing's ring | Paper that stays bent is not a flat fold. | Bending. |
 
-### The test that breaks D109
+### The tests that would break D109
 
-Written before the probe was built.
+Named before the function was built. All hold. The tests are in `crates/paper-fold/src/tests/squash.rs`.
 
-1. **The reverse fold is reproduced exactly.** The candidate shares the motion code with `Step::Reverse` (the `flips` flag and the nesting check for any number of halves). Every program of `tests/corpus`, `tests/fuzz_findings` and `presets` folds to bit-identical packets after every step, with the shared code and with the code of `main`.
-2. **The squash folds of the sources fold.** Every squash fold of the table above that D109 claims, folded after the steps before it, passes the oracles of the fuzz test: the area of the sheet, no torn crease, Maekawa and Kawasaki at every vertex, the crease recorded by the step, and the layer order by sample points (which shares no code with the engine). The spine lands on the hinge.
-3. **No search.** The order comes from `Plan`, which computes one order from the piles; its cost grows with the number of layers as for a tuck or a reverse fold, and nothing is tried twice.
+| The decision fails if | Test | Result |
+|---|---|---|
+| the two steps do not give the paper of a squash. | The review of the first design compared the two steps with the first design's own motion for six flaps (square base, a 70° hinge, Sky King, Boomerang, dart nose, a plain tip), by position and layer order at 3,600 places. | The same paper in all six. The first design's code is deleted, so this comparison is not in the suite; the tests below check the result itself: the end of the spine lies on the hinge, and the packet passes the checks of the fuzz test. |
+| a squash fold of a source does not fold. | `the_sky_king_squashes_with_its_hinge_four_millimetres_to_either_side`, `the_zero_fighter_folds_up_to_and_including_its_squash_fold`, `the_suzy_lock_squashes_with_the_corner_flaps_inside_its_sides`, `the_boomerang_folds_up_to_and_including_its_squash_fold` | All fold. The first design folded the Sky King only with its hinge within 0.05 mm of 166.55 mm and refused the Suzy Lock. |
+| a flap that hangs flat is refused. | `two_squashes_make_the_square_base_of_a_triangle`: the second flap of the square base, which the first design refused | Folds. |
+| a squash tears the paper. The first design did, at an older crease across the hinge. | `a_squash_across_an_older_crease_does_not_tear_the_paper`, and every squash of the random programs | The program of the review is refused (`LineMissesPaper` with all layers, `HeldShut` with the top layer). All 3,353 random squash folds pass `check_packet`. |
+| the steps of a squash are no program. | `the_steps_of_a_squash_are_a_program` | Valid, reads back from its text with the name of the spine, folds to the same packet. |
 
-If (1) or (2) fails, the candidate is cut back or replaced; no case per plane is added.
-
-### The probe
-
-The probe is test code in `paper-fold`: `squash.rs` (behind `#[cfg(test)]`, with `Motion::Squash` likewise), its tests in `tests/squash.rs`, and the shared changes in `motion.rs`. It adds no public API, no file format and nothing to `PlaneGeometry`.
-
-**Result of the breaking test.**
-
-1. **Held.** All 74 programs of `tests/corpus`, `tests/fuzz_findings` and `presets` (408 packets, one after every step) are bit-identical with the probe's code and with the code of `main`. Only three steps in them are reverse folds (two in `zip_dart.ron`, one in `reverse_halves_on_both_sides.ron`), so the fuzz test's reverse folds and the tests of D44 carry the rest: all `paper-fold` tests pass.
-2. **Held for what the probe claims, with one refusal.** These fold up to and including the squash, with the oracles green after every step and the spine on the hinge: the square base, a slanted hinge at 70°, the Sky King (step 10, 4 layers per half), the Boomerang (steps 6A–6B, 68.9°) and the nose of a dart with its corner flaps inside. The **Suzy Lock** (8A) is refused. Its corner layers lie folded over the hinge inside each half, but they are joined to their half only through the body, not through the tip. So each is a flap of its own: chosen without them, the main layers are blocked by them (`Blocked`); chosen with them, the tip falls into more than two parts at the spine (`NoSpine`). A reverse fold of the same tip is refused in the same way. That is a limit of D44's halves, not of the squash, and stays open below.
-3. **Held.** The probe calls `Plan` once with three halves; nothing is tried twice.
-
-**A change to D44's spine.** The Sky King showed that D44's rule "exactly one line of folded creases ends on the fold line" refuses real noses: its step 6 carried an edge onto the keel line, so two folds lie on the keel line, and the corner flaps of step 5 make a second line. The probe replaces the rule:
-
-- The spine is the line of the newest fold among those that end on the line. A fold made later wraps around every older fold on its line, which stays folded inside its half.
-- Only that fold opens; cut there, the paper must fall into exactly two halves, as before.
-- Two lines whose newest folds come from the same step are refused, as before (`NoSpine`, naming the second line).
-
-The fingerprint above shows no change on the programs. One test of D44 changes its error: a corner of a sheet folded in half twice is now refused as `PassesThrough` instead of `NoSpine`, because the newer fold is its spine and the older fold inside would have to pass through paper.
+If a test of a source fails, the function is cut back or replaced; no case per plane is added.
 
 ### What follows for the other crates
 
 Described here, not built.
 
-- **The fold animation.** A fold today turns one flap about one hinge. A squash fold moves four creases about `V` together: the hinge crease of `A` stays folded, `ℓ` folds on both halves, and the spine and the hinge crease of `B` open. During the move the vertex at `V` is a degree-4 vertex with the sectors of the result. For a flat-foldable degree-4 vertex with sector angles `α1` to `α4` (`α1 ≤ α2 < α3, α4`), Foschi, Hull and Ku give two modes ([Foschi, Hull, Ku 2022](#sources), Theorem 1): in the first, `ρ1 = ρ3`, `ρ2 = −ρ4`, and `tan(ρ2/2) = −cos((α1+α2)/2) / cos((α1−α2)/2) · tan(ρ1/2)`; in the second, `ρ1 = −ρ3`, `ρ2 = ρ4`, and `tan(ρ1/2) = sin((α1−α2)/2) / sin((α1+α2)/2) · tan(ρ2/2)` (`ρ > 0` valley). One angle drives the other three; the animation steps that angle from 0 to 180°. The reverse fold needs the same formulas, with the sectors of D44. The opening of the flap from folded to standing (the first half of a real squash) is outside these formulas: there the paper leaves the four creases and the vertex is not rigid. The animation can show it as the flap turning about `h` to 90° first and then the vertex closing.
-- **The Shape step.** A squash fold does not open, like a reverse fold ([D45](tucks-and-reverse-folds.md#shaping-d9)): its vertex has one degree of freedom, and in the planes of the table the fourth crease at `V` is the spine of the body (the keel), which stays pressed flat while the plane flies, so the three others stay at 180° too. A hinge on a squash step is refused as `Locked { step, by: None }`. Where the fourth crease is free (the square base of the probe), the vertex could open by one angle; no plane needs that.
-- **The crease pattern** is computed from the facets (`fold_assignment`), so it needs nothing: the spine and the hinge crease of `B` show as flat, `ℓ` on both halves as new creases. The FOLD export follows.
+- **The fold animation** shows the two steps one after the other, each as the step it is.
+  - Step 1 is a reverse fold. At `V` four creases move together: the spine on both sides of `ℓ` and the two halves of `ℓ`. For a flat-foldable vertex of four creases with sector angles `α1` to `α4` (`α1 ≤ α2 < α3, α4`), Foschi, Hull and Ku give two modes ([Foschi, Hull, Ku 2022](#sources), Theorem 1): in the first, `ρ1 = ρ3`, `ρ2 = −ρ4`, and `tan(ρ2/2) = −cos((α1+α2)/2) / cos((α1−α2)/2) · tan(ρ1/2)`; in the second, `ρ1 = −ρ3`, `ρ2 = ρ4`, and `tan(ρ1/2) = sin((α1−α2)/2) / sin((α1+α2)/2) · tan(ρ2/2)` (`ρ > 0` valley). One angle drives the other three; the animation steps that angle from 0 to 180°. The sectors are those of D44 with `θ = φ/2`. Every reverse fold needs the same formulas.
+  - Step 2 is a plain fold: one side turns about the hinge.
+  - A folder makes a squash in one gesture: the flap stands up, opens and is pressed flat. Two steps in a row show the same start and the same end by another way. Whether the screen shows them as one move, and how, is open.
+- **The Shape step.** Neither step of a squash opens. A hinge on the reverse fold is refused as `Locked`, like every reverse fold ([D45](tucks-and-reverse-folds.md#shaping-d9)). A hinge on the fold over the hinge is refused as `LaidFlat`. Measured on the Boomerang's squash.
+- **The crease pattern** is computed from the facets (`fold_assignment`), so it needs nothing: the spine beyond the hinge shows as flat, `ℓ` on both sides as new creases. The FOLD export follows.
 - **The flight geometry** needs nothing: the packet is flat, and `PlaneGeometry` sees facets.
-- **The step list** names the step "Squash the flap on" and the hinge, as it names a reverse fold.
-- **The fold screen** asks the fewest picks: the squash tool asks for the flap only. The engine can list, for a packet, every line along which a flap with a spine lies folded onto its paper (a new question, `squash_hinges(packet)`), so a tap on the flap gives its hinge, and the preview shows the result. There is no way to pick and no direction.
+- **The step list** shows the two steps. A line "Squash the flap on" for the pair needs a mark in the program that the two belong together; there is none.
+- **The fold screen** can offer a squash tool that asks for the hinge and the flap, shows the result of `squash` as its preview, and adds both steps. Where the flap opens at several places it must let the player choose the spine ([what the fold screen needs](tucks-and-reverse-folds.md#what-the-fold-screen-needs)).
 
 ## What is open
 
-- **Squash folds whose spine does not land on the hinge.** The spine could land on any line through `V` between the hinge and its own place; the bisectors then change and the result is a kite instead of a diamond. One more angle would say where. No plane of the table needs it, so D109 leaves it out.
-- **A flap that lies flat beyond the hinge.** In every source the tip lies flat beyond a crease made earlier, and the squash folds it over and opens it in one gesture. D109 asks for the fold over the hinge as a step of its own first, which gives the same paper but one more line in the step list. Taking a flat tip would need "the half that turns" to be chosen differently; the probe did not try it.
-- **Flaps inside a half that are joined to it only through the body** (the Suzy Lock, see [the probe](#the-probe)). Real paper takes them along, because they lie between the layers of the half. A rule that gives every such flap to the half it lies inside would serve both the squash and the reverse fold; it is a change to D44 and needs its own breaking test.
-- **The other squash folds of the table** are claimed by D109 but not probed. Their step lists are in the readers' notes (not in the repository); each should become a corpus program when D109 is built.
-- **`NotFolded` and `NoSuchLine`** are new errors of the public API; the fold screen needs words for them.
+- **Squash folds whose spine does not land on the hinge.** The spine could land on any line through `V` between the hinge and its own place; the reverse fold then runs on another line through `V`, and the result is a kite instead of a diamond. No plane of the table needs it. A player can already make it by hand: a reverse fold on a line of his choice, then the fold.
+- **A hinge that the reverse fold moves** (`HingeMoved`). The function could carry the hinge through the reverse fold as a free line. Then the second step of the program would no longer say how the player built the hinge.
+- **A loose layer in the opening** (D110, `LooseLayer`). The Sky King with its hinge at 170.55 mm shows it: the squash folds at the keel, and the slanted folds are closed to the player.
+- **The planes of the table that are not folded.** Their step lists are in the readers' notes, not in the repository; each should become a corpus program. The Zero Fighter after its squash needs lines 8, 10, 11 and 12, which are in pictures only.
+- **The squash as one entry of the step list and one animation**, see above.
+- **`docs/research/08-planes-and-throws.md` and `docs/folding/README.md`** still call the squash fold a move that is not built.
 
 ## Sources
 

@@ -40,12 +40,13 @@ The modules import each other in one direction only. In the tables below, each m
 | `construction` | From a line construction to a line on the packet | `paper`, `program`, `packet`, `error`, `detail` |
 | `crease_pattern` | The creases on the unfolded sheet as a mesh: `Packet::creases`, `Packet::landmarks`, `Crease`, `Landmark` | `paper`, `probe`, `program`, `packet`, `guide`, `detail` |
 | `layers` | The rule that a tuck or reverse fold puts no paper through paper (`PassesThrough`) | `overlap`, `packet`, `joined`, `detail` |
-| `cut` | The cut of a step or bend under the finest-detail rule, the flaps it offers (`Flap`) and the parts that move | `paper`, `program`, `packet`, `place`, `piece`, `guide`, `joined`, `error`, `detail`, `construction` |
+| `cut` | The cut of a step or bend under the finest-detail rule, the flaps it offers (`Flap`), the parts that move, and the choice of flaps that moves given paper | `paper`, `program`, `packet`, `place`, `piece`, `guide`, `joined`, `error`, `detail`, `construction` |
 | `fold_file` | `Packet::to_fold_json`: the crease pattern as a FOLD file | `packet`, `crease_pattern` |
-| `motion` | Where the paper of a fold, tuck or reverse fold lands in the layers: the halves of a reverse fold, and the new order | `overlap`, `program`, `packet`, `place`, `joined`, `construction` |
+| `motion` | Where the paper of a fold, tuck or reverse fold lands in the layers: at which place between its layers the tip of a reverse fold opens (D110), its two halves, and the new order | `overlap`, `program`, `packet`, `place`, `joined`, `error`, `detail`, `construction` |
 | `rules` | The rules that refuse a step on the cut packet: tear, blocked, too thick, too many facets, no fold | `overlap`, `program`, `packet`, `place`, `piece`, `joined`, `error`, `cut` |
 | `shape` | `shape`, `ShapeError`: opens folds and bends and places every facet in space, see the next table | `overlap`, `probe`, `program`, `geometry`, `packet`, `place`, `joined`, `error`, `construction`, `cut`, `rules` |
 | `step` | `resolve_line`, `flaps`, `preview_step`, `fold_step`, `fold`, `build`, `BuildError`: the line and flaps of a step, one step, a whole program | `probe`, `program`, `geometry`, `packet`, `place`, `piece`, `guide`, `joined`, `error`, `detail`, `construction`, `layers`, `cut`, `motion`, `rules`, `shape` |
+| `squash` | `squash`, `SquashFold`, `SquashError`: the squash fold as an inside reverse fold and a fold, built from the hinge (D109) | `program`, `packet`, `guide`, `joined`, `error`, `construction`, `cut`, `motion`, `rules`, `step` |
 | `mirror` | Mirrored folds: `partner`, `partner_bend`, `fold_pair`, `symmetry` | `paper`, `probe`, `program`, `packet`, `place`, `piece`, `guide`, `joined`, `error`, `detail`, `construction`, `cut`, `motion`, `step` |
 
 The modules of `shape/`, in the same order. Besides the modules named here, they import modules of the crate from the table above.
@@ -173,6 +174,63 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 Editing a program: `FoldProgram::insert_step`, `remove_step`, `replace_step` and `truncate_steps` (for undo) keep the hinges of the shape on their folds and return the hinges whose fold is gone. `symmetry(&program)` tells whether a program is symmetric to its mirror line, lists the pairs of folds, and names the first step that has no partner.
+
+### Squash a flap, and choose where a tip opens
+
+A squash fold is two steps: an inside reverse fold, then a fold. `squash` builds them from the hinge and folds them. A tip that can open at several places is refused with the places; the step then names one by a point of the paper on its spine.
+
+```rust
+use paper_fold::{
+    Direction, FlapChoice, FoldError, FoldProgram, LineSpec, MirrorLine, Packet, Paper, PaperPoint, ReverseWay,
+    Shape, Step, WhyNoSpine, fold, fold_step, squash,
+};
+use paper_geom::DVec2;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let at = |x: f64, y: f64| PaperPoint(DVec2::new(x, y));
+    let all = FlapChoice::All;
+
+    // A sheet folded in half along its long centre line. The top corner at
+    // the fold is squashed on a hinge across the fold, 5 cm below the top.
+    let in_half = Step::Fold {
+        line: LineSpec::Through(at(0.105, 0.297), at(0.105, 0.0)),
+        direction: Direction::Valley,
+        flaps: all.clone(),
+    };
+    let folded = fold_step(&Packet::unfolded(Paper::A4_80)?, &in_half)?;
+    let hinge = LineSpec::Through(at(0.0, 0.247), at(0.105, 0.247));
+    let squashed = squash(&folded, &hinge, &all, Direction::Valley, None)?;
+    assert!(matches!(squashed.steps, [Step::Reverse { way: ReverseWay::Inside, .. }, Step::Fold { .. }]));
+
+    // The two steps are steps of a program like any other.
+    let steps = [in_half.clone()].into_iter().chain(squashed.steps.clone()).collect();
+    let program = FoldProgram { paper: Paper::A4_80, steps, shape: Shape::default(), mirror: MirrorLine::default() };
+    assert_eq!(fold(&program)?, squashed.after);
+
+    // In quarters, the first fold lies in two folded edges on one line, one
+    // in the lower two layers and one in the upper two. The corner at their
+    // end opens at either of them. The refusal lists both places.
+    let across = Step::Fold {
+        line: LineSpec::Through(at(0.0, 0.1485), at(0.105, 0.1485)),
+        direction: Direction::Valley,
+        flaps: all.clone(),
+    };
+    let quarters = fold_step(&folded, &across)?;
+    let corner = |spine| Step::Reverse {
+        line: LineSpec::Through(at(0.105, 0.03), at(0.075, 0.0)),
+        way: ReverseWay::Inside,
+        flaps: FlapChoice::All,
+        spine,
+    };
+    let Err(FoldError::NoSpine { why: WhyNoSpine::Several, candidates, .. }) = fold_step(&quarters, &corner(None))
+    else {
+        return Err("the corner opens at two places".into());
+    };
+    assert_eq!(candidates.len(), 2);
+    fold_step(&quarters, &corner(Some(candidates[0])))?;
+    Ok(())
+}
+```
 
 ### Load a preset, shape it, export it
 
@@ -319,7 +377,7 @@ A test builds this example, so it stays true.
 | `paper.size` | Width and height of the sheet in metres, each from 0.02 to 2 |
 | `paper.grammage` | Paper weight in g/m², from 10 to 2000 |
 | `paper.thickness` | In millimetres, from 0.01 to 5 |
-| `steps` | `Crease(line)` folds and unfolds again: it leaves a guide line and new landmarks. `Fold(line, direction, flaps)` folds flaps by 180° and presses them flat, on top of all paper or under it. `Tuck(line, direction, flaps)` folds them the same way into a pocket: right onto the paper they hang on, or right under it; the layers on that paper stay on top. `Reverse(line, way, flaps)` reverses the tip of a flap folded onto itself along a spine: `way` is `Inside` (the tip goes between the layers; the line meets the spine of the tip at 90° or less) or `Outside` (the tip wraps around them; 90° or more). In every step the paper on the left of the line moves. |
+| `steps` | `Crease(line)` folds and unfolds again: it leaves a guide line and new landmarks. `Fold(line, direction, flaps)` folds flaps by 180° and presses them flat, on top of all paper or under it. `Tuck(line, direction, flaps)` folds them the same way into a pocket: right onto the paper they hang on, or right under it; the layers on that paper stay on top. `Reverse(line, way, flaps, spine)` reverses the tip of a flap folded onto itself along a spine: `way` is `Inside` (the tip goes between the layers; the line meets the spine of the tip at 90° or less) or `Outside` (the tip wraps around them; 90° or more). `spine` is `Some(point)`, a point of the paper on the spine, where the tip can open at several places; it may be left out and is then `None`. In every step the paper on the left of the line moves. A squash fold is a `Reverse` and a `Fold`; `squash` builds the two. |
 | `direction` | `Valley`: the flap comes up toward the viewer and lands on top. `Mountain`: it goes down and lands underneath. |
 | `flaps` | `All`, or `Only([numbers])` of the flaps on the left of the line, counted from the top of the packet |
 | `shape.hinges` | Opens the fold of a step to an angle in degrees: 180 is pressed flat, 0 is fully opened. `step` is the position in `steps`, counted from 0. Paper that no fold and no bend moved keeps its place. If the folds and bends moved every facet, the lowest of the facets that the fewest of them moved keeps it, whatever the hinges list and at whatever angles. |
@@ -386,7 +444,9 @@ Folding: `fold_step` and `preview_step` return a `FoldError`. A field `at` is a 
 | `TooThick { layers, at }` | The flap is too narrow to fold that many layers: it must reach 3 times `layers × thickness` past the line. `at` is the stretch of the line where the layers lie on each other. |
 | `TooManyFacets { facets }` | The fold or bend would cut the paper into more than `Packet::MAX_FACETS` (2,000) facets. The limit keeps a fold step below about 6 ms; the presets have 8 to 64 facets. |
 | `PassesThrough { by, at }` | A tuck or reverse fold would put the paper of facet `by` through paper: between the layers of a fold whose crease it runs across, or two folds through each other. `at` is a stretch of that crease. A reverse fold the wrong way for its angle ends here. If the two halves of a reverse fold would have to lie on both sides of facet `by`, `at` is a point of it. |
-| `NoSpine { at }` | The paper of a reverse fold is no flap folded onto itself along exactly one spine that meets the line, whose two halves each hang on paper that stays. `at` is a point of the flap, or a stretch of a second spine. |
+| `NoSpine { at, why, candidates }` | The tip of a reverse fold does not open at one spine at the line, or not at the spine that the step names. `why` is a `WhyNoSpine` and says what `at` names: `NoFold` (no fold of the tip runs to the line; a point of the tip), `Several` (the tip opens at several places and the step names none; the spine of the second), `HeldShut` (paper that would have to go with both sides holds the tip shut; a point of that paper), `LooseLayer` (a layer lies in the opening and nothing says on which side; a point of it), `SideNotHeld` (a side is not joined to paper that stays along the line; a point of it). `candidates` holds a point of the paper on the spine of each place where the tip can open; a step that names one as its `spine` folds there. |
+
+Squash folds: `squash` returns a `SquashError`. `Flap(FoldError)`: the paper at the hinge is no flap to squash; a `NoSpine` in it lists the spines to choose from. `Open(StepRefused)`: the reverse fold is refused, by the engine (`Refused { step, error }`) or because no choice of flaps on its line moves the flap and nothing else (`NoSuchFlaps`). `HingeMoved { open }`: the reverse fold moves paper that the construction of the hinge stands on. `Flatten { open, refused }`: the fold over the hinge is refused.
 
 Shaping: `shape` returns a `ShapeError`.
 
@@ -438,6 +498,8 @@ cargo test -p paper-fold -- --ignored    # the long runs, some minutes
 | `tests/fuzz_findings/` | Programs that an earlier fuzz run failed on, replayed by `fuzz_findings_stay_fixed` |
 | `tests/timing.rs` | One panel per facet. The crease pattern of a grid of 80 by 80 creases is found in about a second in a test build (0.1 s in a release build, for 20,008 landmarks and 12,960 creases). The long run prints the times of the dart and of programs with more than 1000 facets: `cargo test -p paper-fold --release --test timing -- --ignored --nocapture`. |
 | `src/tests.rs` | A property test over legal sequences of folds, tucks and reverse folds (after every step the checks of the fuzz test; mass, the program read back from text), the dart preset against the dart fixture, the tear rule |
+| `src/tests/spine.rs` | The rule of the reverse fold (D110): the same paper folded in another order reverses the same way, a nose that opens at three places and folds at each by name, each reason of `NoSpine`, the name in a file and in a mirrored step, and 1,500 random programs compared with the rule before D110, with every reverse fold and squash fold checked as in the fuzz test |
+| `src/tests/squash.rs` | The squash fold as two steps: the square base, a slanted hinge, the squash folds of the Sky King, the Zero Fighter, the Suzy Lock and the Boomerang, a dart nose, a squash that the first design tore, the steps as a program |
 | `src/tests/moves.rs` | Tucks and reverse folds worked out by hand: layer order, place of the tip, crease kinds, each new error, the waterbomb base with mirrored reverse folds, a reverse fold that cannot open and the angle of its fin, the partner of a tuck on paper folded along the mirror line, a reverse fold along the mirror line as its own mirror image |
 | This README | `cargo test` compiles and runs the Rust examples above and builds the example file |
 
