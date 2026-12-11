@@ -86,8 +86,10 @@ test("a WebGPU device lost while the program sleeps is replaced without input", 
     };
   });
   const problems = await openDart(page, testInfo);
+  // After a plane opened the program wakes itself once more, to keep the
+  // plane in work (`storage/keeping.rs`). It sleeps once no frame is due.
+  await expect.poll(async () => (await state(page)).wakeAfter, { message: "the program sleeps" }).toBeNull();
   const asleep = await state(page);
-  expect(asleep.wakeAfter, "the program sleeps").toBeNull();
   await page.evaluate(() => (window as unknown as { devices: Device[] }).devices.at(-1)!.destroy());
   await drawsAgain(page, problems);
   expect((await state(page)).frames).toBeGreaterThan(asleep.frames);
