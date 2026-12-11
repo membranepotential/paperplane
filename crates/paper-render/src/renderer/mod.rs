@@ -27,7 +27,7 @@ use crate::{
 
 use buffers::{LineInstance, VertexBuffer};
 pub(crate) use frame::MOTION_ROOM;
-use frame::{FrameBlock, FrameUniform};
+use frame::{FrameBlock, FrameContext, FrameUniform, GhostLook};
 pub use paper::PaperWork;
 use paper::{GhostCache, PaperCache, PaperContext};
 pub(crate) use pipelines::SceneColour;
@@ -242,9 +242,7 @@ impl Renderer {
             let rgb = |c: Colour, alpha: f64| [c.r as f32, c.g as f32, c.b as f32, alpha.clamp(0.0, 1.0) as f32];
             GhostCache {
                 mesh: PaperCache::update(previous, &mut on, plane.geometry, plane.exaggeration),
-                pose: plane.pose,
-                fill: rgb(fill, opacity),
-                outline: rgb(outline, 1.0),
+                look: GhostLook { pose: plane.pose, fill: rgb(fill, opacity), outline: rgb(outline, 1.0) },
             }
         });
     }
@@ -475,7 +473,15 @@ impl Renderer {
         self.update_lines(gpu, scene.overlay, scene_size[0] as f32 / size[0].max(1) as f32);
         self.update_targets(gpu, scene_size, output.purpose);
         let paper = scene.plane.and(self.paper.as_ref());
-        let uniform = FrameUniform::new(self, scene, view_rect, scene_size);
+        let context = FrameContext {
+            hall_shadow: &self.hall_shadow,
+            setting: self.setting,
+            quality: self.quality,
+            scene_colour: self.scene_colour,
+            plane: paper.and_then(|paper| paper.bounds),
+            ghost: self.ghost.as_ref().map(|ghost| &ghost.look),
+        };
+        let uniform = FrameUniform::new(&context, scene, view_rect, scene_size);
         let ghost = self.ghost.as_ref().map(|ghost| &ghost.mesh);
         for block in
             [Some(&self.frame), paper.map(|paper| &paper.block), ghost.map(|ghost| &ghost.block)].into_iter().flatten()
