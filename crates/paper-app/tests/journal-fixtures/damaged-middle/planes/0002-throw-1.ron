@@ -1,0 +1,107 @@
+// Kept by Paperplane's session journal at 9.066 s, frame 95.
+// Throw 1 of the session.
+// Throw it again without the interface:
+//   cargo run --release -p paper-cli -- --program planes/0002-throw-1.ron --speed 17.353736067513914 --heading 6.3613149672743265 --elevation 13.737052108516277 --pitch 5 --bank 2.6584127848189802 --yaw 0 --height 1.8
+(
+    paper: (
+        size: (
+            width: 0.21,
+            height: 0.297,
+        ),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        Crease(Through(((0.105, 0.0)), ((0.105, 0.297)))),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.0, 0.297))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.21, 0.297))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.0, 0.192))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.21, 0.192))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.297))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.0, 0.04351))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: Only([
+                0,
+                1,
+            ]),
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.21, 0.04351))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [
+            (
+                step: 6,
+                angle: 90.0,
+            ),
+            (
+                step: 7,
+                angle: 90.0,
+            ),
+        ],
+        bends: [
+            (
+                line: Through(((0.045923, 0.0)), ((0.0, 0.02))),
+                direction: Valley,
+                angle: 6.0,
+                flaps: Only([
+                    0,
+                ]),
+            ),
+            (
+                line: Through(((0.164077, 0.0)), ((0.21, 0.02))),
+                direction: Mountain,
+                angle: 6.0,
+                flaps: Only([
+                    2,
+                ]),
+            ),
+        ],
+        orientation: (
+            axis: Through(((0.13454, 0.1485)), ((0.105, 0.297))),
+            up: RightOfAxis,
+        ),
+    ),
+)

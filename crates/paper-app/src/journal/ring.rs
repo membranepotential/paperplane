@@ -73,6 +73,9 @@ impl Ring {
 
 /// The most bytes of the event log the browser keeps (D65).
 pub const BROWSER_BYTES: usize = 1024 * 1024;
+/// The most kept states the browser keeps; the oldest go first, and the
+/// reader of a download says which the event log names in vain.
+pub const KEPT_FILES: usize = 100;
 
 /// The browser's event log of a tab: a [`Ring`] of the lines of this page
 /// load after those of the loads before it, which a reload keeps. The ring

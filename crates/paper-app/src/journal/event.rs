@@ -235,6 +235,16 @@ impl Event {
                 | Event::Ended
         )
     }
+
+    /// The kept state this event names, by its path in the session, such
+    /// as `planes/0004-throw-1.ron`.
+    pub fn kept_file(&self) -> Option<&str> {
+        match self {
+            Event::ProgramKept { file } | Event::Thrown { file, .. } => Some(file),
+            Event::FoldRefused { file, .. } => file.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 /// A row of the fold screen's step list, as the player reads it.

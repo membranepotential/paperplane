@@ -164,6 +164,9 @@ pub fn journal_pictures(
     for (_, file) in &pictures.written {
         println!("{}", file.display());
     }
+    for note in &pictures.notes {
+        eprintln!("paperplane: NOTE: {note}");
+    }
     for skipped in &pictures.skipped {
         eprintln!("paperplane: no picture for {skipped}");
     }
