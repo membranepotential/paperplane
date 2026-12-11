@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-use super::MAX_SHAPE_COORDINATES;
+use super::COORDINATE_ROOM;
 
 /// The shape in which a bending flight starts (D61).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -53,13 +53,13 @@ impl Shape {
 }
 
 /// One value per shape coordinate of a plane: sizes, rates or
-/// accelerations. A fixed array of [`MAX_SHAPE_COORDINATES`] entries, so
+/// accelerations. A fixed array of [`COORDINATE_ROOM`] entries, so
 /// that the step of a flexible flight allocates nothing; it reads as a
 /// slice of the plane's coordinates only.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Coordinates {
     len: usize,
-    values: [f64; MAX_SHAPE_COORDINATES],
+    values: [f64; COORDINATE_ROOM],
 }
 
 impl Coordinates {
@@ -67,10 +67,10 @@ impl Coordinates {
     ///
     /// # Panics
     ///
-    /// If `len` exceeds [`MAX_SHAPE_COORDINATES`].
+    /// If `len` exceeds [`COORDINATE_ROOM`].
     pub fn from_fn(len: usize, mut value: impl FnMut(usize) -> f64) -> Coordinates {
-        assert!(len <= MAX_SHAPE_COORDINATES, "a plane has at most {MAX_SHAPE_COORDINATES} shape coordinates");
-        let mut values = [0.0; MAX_SHAPE_COORDINATES];
+        assert!(len <= COORDINATE_ROOM, "a plane has at most {COORDINATE_ROOM} shape coordinates");
+        let mut values = [0.0; COORDINATE_ROOM];
         values[..len].iter_mut().enumerate().for_each(|(k, entry)| *entry = value(k));
         Coordinates { len, values }
     }

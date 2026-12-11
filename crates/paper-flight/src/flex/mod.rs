@@ -50,6 +50,15 @@ pub(crate) use sparse::HeldAxes;
 /// The most shape coordinates a plane gets (D46).
 pub const MAX_SHAPE_COORDINATES: usize = 8;
 
+/// The room for shape coordinates in the fixed arrays of a flight
+/// ([`Coordinates`], [`air::Work`]): the most a plane gets. The unit tests
+/// have room for twice as many, to check against 16 shapes that 8 carry the
+/// bending (D46).
+#[cfg(not(test))]
+pub(crate) const COORDINATE_ROOM: usize = MAX_SHAPE_COORDINATES;
+#[cfg(test)]
+pub(crate) const COORDINATE_ROOM: usize = 2 * MAX_SHAPE_COORDINATES;
+
 /// Hz. Modes above are dropped (D46): the integrator keeps them stable, and
 /// a plane with none below is stiff.
 pub const MODE_CAP: f64 = 250.0;
@@ -57,12 +66,6 @@ pub const MODE_CAP: f64 = 250.0;
 /// A part that has turned further than this for `FOLD_TIME` has folded up
 /// (D49). 45°.
 pub const FOLD_LIMIT: Angle = Angle::from_degrees(45.0);
-
-/// The change of the air load by the bending is renewed every this many
-/// physics steps (D48): every 2 ms. Short against the period of the fastest
-/// mode kept, 4 ms at [`MODE_CAP`], and against every motion of the rigid
-/// body.
-pub const FLEX_AIR_EVERY: u32 = 4;
 
 /// How the layers of a stack hold together (D47).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
