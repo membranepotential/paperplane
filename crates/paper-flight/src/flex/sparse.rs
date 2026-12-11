@@ -57,12 +57,13 @@ impl BlockMatrix {
     }
 }
 
-/// Which unknowns of a point are held at zero.
+/// Which of the three unknowns of a point, its motion along `x`, `y` and
+/// `z`, are held at zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) struct Held(pub [bool; 3]);
+pub(crate) struct HeldAxes(pub [bool; 3]);
 
-impl Held {
-    pub const ALL: Held = Held([true; 3]);
+impl HeldAxes {
+    pub const ALL: HeldAxes = HeldAxes([true; 3]);
 }
 
 /// Why a matrix has no Cholesky factor.
@@ -79,7 +80,7 @@ pub(crate) struct NotPositive {
 const PIVOT_FLOOR: f64 = 1e-12;
 
 /// The Cholesky factor `L` of the matrix restricted to the unknowns that are
-/// not held, with `K = L Lᵀ` in the order of [`Skyline::order`].
+/// not held, with `K = L Lᵀ` in the order of [`reverse_cuthill_mckee`].
 #[derive(Debug, Clone)]
 pub(crate) struct Skyline {
     /// For every unknown of every point: its row in the factor, or `None` if
@@ -95,7 +96,7 @@ pub(crate) struct Skyline {
 impl Skyline {
     /// Factors `matrix` with the unknowns in `held` removed. `held` has one
     /// entry per point.
-    pub fn factor(matrix: &BlockMatrix, held: &[Held]) -> Result<Skyline, NotPositive> {
+    pub fn factor(matrix: &BlockMatrix, held: &[HeldAxes]) -> Result<Skyline, NotPositive> {
         let order = reverse_cuthill_mckee(matrix);
         let mut row_of = vec![[None; 3]; matrix.points()];
         let mut rows = 0;
@@ -315,8 +316,8 @@ mod tests {
     #[test]
     fn the_factor_solves_the_system_and_held_unknowns_stay_zero() {
         let matrix = chain(30);
-        let held: Vec<Held> =
-            (0..30).map(|p| if p == 4 { Held([false, true, false]) } else { Held::default() }).collect();
+        let held: Vec<HeldAxes> =
+            (0..30).map(|p| if p == 4 { HeldAxes([false, true, false]) } else { HeldAxes::default() }).collect();
         let factor = Skyline::factor(&matrix, &held).unwrap();
         let b: Vec<DVec3> = (0..30).map(|i| DVec3::new(i as f64, (i * i) as f64 * 0.1, -1.0)).collect();
         let x = factor.solve(&b);
@@ -339,7 +340,7 @@ mod tests {
         let spring = DMat3::IDENTITY;
         let blocks = [(0, 0, spring), (1, 1, spring), (0, 1, -spring), (1, 0, -spring)];
         let matrix = BlockMatrix::from_blocks(2, blocks);
-        assert!(Skyline::factor(&matrix, &[Held::default(); 2]).is_err());
-        assert!(Skyline::factor(&matrix, &[Held::ALL, Held::default()]).is_ok());
+        assert!(Skyline::factor(&matrix, &[HeldAxes::default(); 2]).is_err());
+        assert!(Skyline::factor(&matrix, &[HeldAxes::ALL, HeldAxes::default()]).is_ok());
     }
 }

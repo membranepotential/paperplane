@@ -8,7 +8,7 @@
 //! stiff strip follows the rigid motion at every stage of the step; what the
 //! bending changes in it needs new vortex strengths, one solve per piece of
 //! a lattice, and is renewed every [`FLEX_AIR_EVERY`](super::FLEX_AIR_EVERY)
-//! steps ([`renew`]).
+//! steps ([`LatticeChanges::renew`]).
 //!
 //! A strip turns as one flat piece, as D48 decides, and it does not pitch
 //! with the bending (D60): its centre moves and it turns about its chord
@@ -261,7 +261,7 @@ pub(crate) type Work = [f64; MAX_SHAPE_COORDINATES];
 /// part then counts with no change until the next renewal. The buffers stay
 /// from one renewal to the next, so a renewal allocates nothing.
 #[derive(Debug, Clone)]
-pub(crate) struct Held {
+pub(crate) struct LatticeChanges {
     changes: [Vec<(DVec3, DVec3)>; 6],
     taking_part: [bool; 6],
     /// Room for the renewal: the motion of the paper under each strip, and
@@ -270,10 +270,22 @@ pub(crate) struct Held {
     strengths: Vec<[f64; 1]>,
 }
 
-impl Held {
+impl LatticeChanges {
     /// No change: before the first renewal.
-    pub const NONE: Held =
-        Held { changes: [const { Vec::new() }; 6], taking_part: [false; 6], strips: Vec::new(), strengths: Vec::new() };
+    pub const NONE: LatticeChanges = LatticeChanges {
+        changes: [const { Vec::new() }; 6],
+        taking_part: [false; 6],
+        strips: Vec::new(),
+        strengths: Vec::new(),
+    };
+
+    /// The changes by the bending `bend` in the flow `flow`: a renewal
+    /// from no change.
+    pub fn new(air: BentAir, flow: &Flow, bend: Bend) -> LatticeChanges {
+        let mut changes = LatticeChanges::NONE;
+        changes.renew(air, flow, bend);
+        changes
+    }
 
     fn change(&self, lattice: usize, strip: usize) -> (DVec3, DVec3) {
         if self.taking_part[lattice] { self.changes[lattice][strip] } else { (DVec3::ZERO, DVec3::ZERO) }
@@ -315,13 +327,6 @@ pub(crate) struct Bend<'a> {
     pub rates: &'a [f64],
 }
 
-/// [`Held::renew`] from no change.
-pub(crate) fn renew(air: BentAir, flow: &Flow, bend: Bend) -> Held {
-    let mut held = Held::NONE;
-    held.renew(air, flow, bend);
-    held
-}
-
 /// The air load on a group of strips: force and torque about the centre of
 /// mass, body frame, and the work on each shape coordinate.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -355,11 +360,16 @@ impl Load {
     }
 }
 
-/// The pose of every strip at the bending `bend`, with the held changes.
-fn poses<'a>(air: BentAir<'a>, bend: Bend<'a>, held: &'a Held) -> impl Fn(usize, usize) -> Option<Pose> + Copy + 'a {
+/// The pose of every strip at the bending `bend`, with the `changes` of the
+/// lattice loads.
+fn poses<'a>(
+    air: BentAir<'a>,
+    bend: Bend<'a>,
+    changes: &'a LatticeChanges,
+) -> impl Fn(usize, usize) -> Option<Pose> + Copy + 'a {
     move |lattice: usize, strip: usize| {
         let paper = paper_motion(&air.footprints[lattice][strip], bend.sizes, bend.rates);
-        Some(Pose::new(&air.lattices[lattice].strips[strip], &paper, held.change(lattice, strip)))
+        Some(Pose::new(&air.lattices[lattice].strips[strip], &paper, changes.change(lattice, strip)))
     }
 }
 
@@ -367,8 +377,8 @@ fn poses<'a>(air: BentAir<'a>, bend: Bend<'a>, held: &'a Held) -> impl Fn(usize,
 /// blend"), with the work on the shape coordinates counted in the power of
 /// each group of loads: the guard counts the energy of the shape as well
 /// (D46). Also the share of the loads that the guard kept.
-pub(crate) fn bent_load(air: BentAir, flow: &Flow, bend: Bend, held: &Held) -> (Load, f64) {
-    let [attached, rest] = groups(air, flow, bend, held);
+pub(crate) fn bent_load(air: BentAir, flow: &Flow, bend: Bend, changes: &LatticeChanges) -> (Load, f64) {
+    let [attached, rest] = groups(air, flow, bend, changes);
     let guard = EnergyGuard::new(attached.power(flow, bend.rates), rest.power(flow, bend.rates));
     let (attached, rest) = (attached.scaled(guard.attached), rest.scaled(guard.rest));
     let mut work = attached.work;
@@ -380,17 +390,23 @@ pub(crate) fn bent_load(air: BentAir, flow: &Flow, bend: Bend, held: &Held) -> (
 /// Calls `each` with the guarded load on every strip of the bent plane that
 /// takes part. The sum of the loads is the force and torque of
 /// [`bent_load`].
-pub(crate) fn bent_strip_loads(air: BentAir, flow: &Flow, bend: Bend, held: &Held, mut each: impl FnMut(StripLoad)) {
-    let [attached, rest] = groups(air, flow, bend, held);
+pub(crate) fn bent_strip_loads(
+    air: BentAir,
+    flow: &Flow,
+    bend: Bend,
+    changes: &LatticeChanges,
+    mut each: impl FnMut(StripLoad),
+) {
+    let [attached, rest] = groups(air, flow, bend, changes);
     let guard = EnergyGuard::new(attached.power(flow, bend.rates), rest.power(flow, bend.rates));
-    for parts in strip_parts(air.lattices, flow, poses(air, bend, held)) {
+    for parts in strip_parts(air.lattices, flow, poses(air, bend, changes)) {
         each(parts.rest.scaled(guard.rest).plus(parts.attached.scaled(guard.attached)));
     }
 }
 
 /// The loads of the strips in their two groups, attached and the rest.
-fn groups(air: BentAir, flow: &Flow, bend: Bend, held: &Held) -> [Load; 2] {
-    strip_parts(air.lattices, flow, poses(air, bend, held)).fold([Load::ZERO; 2], |[attached, rest], parts| {
+fn groups(air: BentAir, flow: &Flow, bend: Bend, changes: &LatticeChanges) -> [Load; 2] {
+    strip_parts(air.lattices, flow, poses(air, bend, changes)).fold([Load::ZERO; 2], |[attached, rest], parts| {
         let modes = &air.footprints[parts.lattice][parts.strip];
         [attached.plus(&parts.attached, modes), rest.plus(&parts.rest, modes)]
     })
@@ -445,8 +461,7 @@ mod tests {
         let sizes = [0.0; 3];
         let rates = [0.3, -0.7, 0.4];
         let bend = Bend { sizes: &sizes, rates: &rates };
-        let held = renew(air, &flow, bend);
-        let (bent, _) = bent_load(air, &flow, bend, &held);
+        let (bent, _) = bent_load(air, &flow, bend, &LatticeChanges::new(air, &flow, bend));
         let moved = Flow {
             air: flow.air - DVec3::Y * rates[0],
             omega: flow.omega + DVec3::Z * rates[1] + DVec3::X * rates[2],

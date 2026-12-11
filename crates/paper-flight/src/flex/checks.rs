@@ -57,8 +57,8 @@ fn isotropic(d: f64) -> StiffnessParams {
 }
 
 /// Every point of `mesh` for which `held` is true, held in all directions.
-fn holding(mesh: &MeshModel, held: impl Fn(DVec3) -> bool) -> Vec<Held> {
-    mesh.mesh.points.iter().map(|p| if held(p.rest) { Held::ALL } else { Held::default() }).collect()
+fn holding(mesh: &MeshModel, held: impl Fn(DVec3) -> bool) -> Vec<HeldAxes> {
+    mesh.mesh.points.iter().map(|p| if held(p.rest) { HeldAxes::ALL } else { HeldAxes::default() }).collect()
 }
 
 /// The weight of every point, newtons, along `−y`.
@@ -650,8 +650,9 @@ fn the_wings_of_the_dart_held_at_their_fold_lines() {
                 v[w.point] = true;
                 v
             });
-            let held: Vec<Held> =
-                (0..rest.len()).map(|i| if inside[i] && !on_fold[i] { Held::default() } else { Held::ALL }).collect();
+            let held: Vec<HeldAxes> = (0..rest.len())
+                .map(|i| if inside[i] && !on_fold[i] { HeldAxes::default() } else { HeldAxes::ALL })
+                .collect();
             let Ok(flexibility) = Flexibility::held(&mesh.stiffness, &mesh.masses(), &held) else { continue };
             let bent = flexibility.deflection(&load);
             let turn = fit(&regions.part, &rest, &bent).map_or(0.0, |m| m.turn.length());

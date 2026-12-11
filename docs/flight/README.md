@@ -1321,7 +1321,7 @@ with `y₀` and `y₁` the heights at release and at the end, `v₀` the upward 
 
 Why: until now a path that ended 30° to 45° down was a dive if the throw lay outside the speeds the plane takes and a glide if inside. The class then flipped with the throw speed where the path did not change: the classic dart was a glide at 8.70 m/s and a dive at 8.75 m/s. The end angle and the share carried both change smoothly with the throw, so the new class changes only where one of them crosses its bound.
 
-The bounds are our choice. 30° is the bound of a gentle swing and of a balanced glide (`STEEP` in `handling.rs`, one constant for the three rules). 0.5 is read from the presets: thrown at 3 m/s, below the speeds they take, five presets carry 31 % to 58 %; thrown within their speeds they carry 50 % and more, the least on a lob 25° up. The bound lies where the two meet, so such lobs are close calls (see below). 60°: the steepest end of a glide of the presets is 45°; a plane that noses over out of a fast throw ends at 70° to 90°.
+The bounds are our choice. 30° is the bound of a gentle swing and of a balanced glide (`STEEP` in `handling/mod.rs`, one constant for the three rules). 0.5 is read from the presets: thrown at 3 m/s, below the speeds they take, five presets carry 31 % to 58 %; thrown within their speeds they carry 50 % and more, the least on a lob 25° up. The bound lies where the two meet, so such lobs are close calls (see below). 60°: the steepest end of a glide of the presets is 45°; a plane that noses over out of a fast throw ends at 70° to 90°.
 
 Tests: `tests/report_rules.rs` has made-up flights on both sides of each bound and shows that the class no longer depends on the speeds the plane takes. `tests/report_grid.rs` throws each preset at 3 to 15 m/s in steps of 0.05 m/s, 10° up. Between neighbours the class may change from glide to dive or back only where the path crosses a bound of this rule, and no class changes between two throws whose distance, time and end angle agree within 1 cm, 5 ms and 0.1°. The sweep has 5 such changes, each at a bound. Any bound on a measure that changes smoothly must flip between some pair of neighbours; the test asks that the flip lies where the path changes, not that there is none.
 
@@ -1339,7 +1339,7 @@ Before, every steep glide was nose-heavy, and the tip "bend the trailing edge up
 
 **5. Smaller fixes.**
 
-- One tolerance for rounding (`ROUNDING` in `handling.rs`, `1e-9 · q · s²`) decides whether a force is lift: in the stall scan, the neutral point, the glide and the lift check. Without it, rounding gave an upright panel a stall at 2°. A plane without lift has no stall, neutral point, trim, glide or speeds, its numbers are finite, and the report gives it no tip about its balance.
+- One tolerance for rounding (`ROUNDING` in `handling/steady.rs`, `1e-9 · q · s²`) decides whether a force is lift: in the stall scan, the neutral point, the glide and the lift check. Without it, rounding gave an upright panel a stall at 2°. A plane without lift has no stall, neutral point, trim, glide or speeds, its numbers are finite, and the report gives it no tip about its balance.
 - `Handling::bank_after_error` is `BankAfterError::Flown(angle)` or `BankAfterError::NotFlown`. A yaw verdict without a flight is now a value of its own; `NotFlown` counts as "a small error grows".
 - `Balance::static_margin` is `None` for a plane without length.
 - The glide of the trim belongs to the final trim angle; before, it could be the glide of the angle of the pass before.

@@ -16,226 +16,51 @@
 //!
 //! Nothing here knows what a wing or a keel is. The members follow from the
 //! folds; the stiffness of every section follows from the paper it cuts.
+//!
+//! This file holds [`Structure`], which works out the stiffness of a plane
+//! once and answers any load with it.
+//!
+//! - `input`: the numbers of the check, their limits, and why it cannot
+//!   answer.
+//! - `condition`: the steady flight in which the check loads a plane.
+//! - `members`: the members that bend and how they fare under a load.
+//! - `parts`, `joints`, `panel`, `section` and `response`: the parts that
+//!   hang from fold lines, the joints between panels, the sections of a
+//!   beam, and how a member answers a load.
 
+mod condition;
+mod input;
 pub(crate) mod joints;
+mod members;
 pub(crate) mod panel;
 mod parts;
 pub(crate) use parts::FOLD_LINE_REACH;
 mod response;
 mod section;
 
-use paper_fold::{PlaneGeometry, SheetSize};
-use paper_geom::{Angle, DVec2, DVec3};
-use serde::Serialize;
+use paper_fold::PlaneGeometry;
+use paper_geom::{Angle, DVec3};
 
 use crate::surface::stack_gap;
-use crate::{AeroParams, Environment, FlightModel, Hall, Simulation, SimulationError, SurfaceLoad, ThrowParams};
+use crate::{AeroParams, Environment, FlightModel, Simulation, SurfaceLoad};
 
+pub use condition::FlightCondition;
+pub use input::{MachineDirection, StiffnessError, StiffnessParams, StiffnessQuantity};
+pub use members::{
+    Bend, Bending, Half, Limit, LoadLimit, Member, MemberReport, MemberState, StiffnessReport, Threshold, Verdict,
+};
+
+use condition::{REFERENCE_SPEED, air_loads};
+use input::check_params;
 use joints::joints;
 use panel::PanelFrame;
 use parts::{fold_lines, hanging, plates};
 use response::{Beam, LoadPoint, Plane, Response, SurfaceFrame, load_points, relief, surface_outlines};
 use section::{Layers, Material};
 
-/// The air loads of a [`StiffnessReport`] are computed at this speed, m/s,
-/// and scaled with the square of the speed. The force along each surface
-/// normal grows exactly so without rotation; only the friction along the
-/// paper does not, and it does not bend the paper.
-const REFERENCE_SPEED: f64 = 10.0;
-
 /// A panel and a surface whose normals lie closer than this cosine are
 /// parallel. Matches the half degree within which the surfaces group panels.
 const PARALLEL: f64 = 0.99996;
-
-/// The numbers of the stiffness check, with their sources. The defaults are
-/// for copy paper of 80 g/m².
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct StiffnessParams {
-    /// Apparent bending modulus `12·D/t³` along the machine direction, Pa.
-    /// The bending stiffness of one layer is `D = E·t³/12` with the
-    /// thickness `t` of the [`paper_fold::Paper`]. Research note 07 converts
-    /// data sheets of 80 g/m² copy paper to `D` = 3.7e-4 N·m (machine) and
-    /// 1.8e-4 N·m (cross); this modulus gives that `D` for the 0.1 mm of
-    /// [`paper_fold::Paper::A4_80`]. Heavier paper is thicker and stiffer
-    /// with the cube of its thickness: 0.125 mm gives 7.2e-4 N·m, while the
-    /// only 100 g/m² data sheet says at least 5.7e-4 N·m.
-    pub modulus_machine: f64,
-    /// Apparent bending modulus across the machine direction, Pa. See
-    /// [`StiffnessParams::modulus_machine`].
-    pub modulus_cross: f64,
-    /// Which side of the sheet the fibres run along. Research note 07: most
-    /// A4 copy paper is "long grain".
-    pub machine_direction: MachineDirection,
-    /// Stiffness of a crease in one layer, N: torque per radian per metre of
-    /// crease. Research note 07 proposes 0.015 N for copy paper (range 0.01
-    /// to 0.05 N), from one measurement on paper (Pradier et al. 2016, via
-    /// Filipov et al. 2017). A fold line through `n` layers has `n` creases.
-    pub crease_stiffness: f64,
-    /// A member whose far end turns further than this folds up (D17, start
-    /// value 30°). At most 45°: the beam formulas take the shape of a member
-    /// as unchanged, which is far from true beyond that.
-    pub fold_limit: Angle,
-}
-
-impl Default for StiffnessParams {
-    fn default() -> Self {
-        StiffnessParams {
-            modulus_machine: 3.7e-4 * 12.0 / 1e-12,
-            modulus_cross: 1.8e-4 * 12.0 / 1e-12,
-            machine_direction: MachineDirection::LongSide,
-            crease_stiffness: 0.015,
-            fold_limit: Angle::from_degrees(30.0),
-        }
-    }
-}
-
-/// The machine direction of the sheet: the direction in which the fibres
-/// mostly lie and the paper is stiffest.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MachineDirection {
-    /// Along the long side of the sheet ("long grain").
-    LongSide,
-    /// Along the short side ("short grain").
-    ShortSide,
-}
-
-impl MachineDirection {
-    /// Unit vector on the unfolded sheet.
-    pub(crate) fn axis(self, size: SheetSize) -> DVec2 {
-        let height_is_long = size.height >= size.width;
-        match (self, height_is_long) {
-            (MachineDirection::LongSide, true) | (MachineDirection::ShortSide, false) => DVec2::Y,
-            _ => DVec2::X,
-        }
-    }
-}
-
-/// A steady flight: the plane moves straight at constant speed, without
-/// rotation, sideslip or bank.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FlightCondition {
-    /// Air speed, m/s.
-    pub speed: f64,
-    /// Angle of the nose above the flight path.
-    pub angle_of_attack: Angle,
-    /// Angle of the flight path above the horizon; negative in a glide.
-    pub flight_path: Angle,
-}
-
-impl FlightCondition {
-    /// The steady glide at `angle_of_attack`: the speed and the flight path
-    /// at which the air force balances the weight. Only the forces balance;
-    /// the plane need not be trimmed at this angle of attack.
-    pub fn glide(
-        model: &FlightModel,
-        angle_of_attack: Angle,
-        environment: &Environment,
-        aero: &AeroParams,
-    ) -> Result<FlightCondition, StiffnessError> {
-        let level = FlightCondition { speed: REFERENCE_SPEED, angle_of_attack, flight_path: Angle::ZERO };
-        let loads = air_loads(model, &level, environment, aero)?;
-        let force: DVec3 = loads.iter().map(|load| load.force).sum();
-        // In the body frame the air comes from ahead and below the nose, so
-        // it flows backwards and up.
-        let air = DVec3::new(-angle_of_attack.cos(), angle_of_attack.sin(), 0.0);
-        let (drag, lift) = (force.dot(air), force.dot(air.cross(DVec3::Z)));
-        let weight = model.mass() * environment.gravity;
-        if lift <= 0.0 || !lift.is_finite() {
-            return Err(StiffnessError::NoLift { angle_of_attack });
-        }
-        let speed = REFERENCE_SPEED * (weight / lift.hypot(drag)).sqrt();
-        Ok(FlightCondition { speed, angle_of_attack, flight_path: Angle::from_radians(-drag.atan2(lift)) })
-    }
-}
-
-/// A number of the stiffness check that lies outside its range.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StiffnessQuantity {
-    ModulusMachine,
-    ModulusCross,
-    CreaseStiffness,
-    FoldLimit,
-    Speed,
-}
-
-impl StiffnessQuantity {
-    /// The range the quantity must lie in, for messages.
-    pub fn expected(self) -> &'static str {
-        match self {
-            StiffnessQuantity::FoldLimit => "above 0° and at most 45°",
-            StiffnessQuantity::Speed => "0 m/s or more",
-            _ => "above zero",
-        }
-    }
-}
-
-impl std::fmt::Display for StiffnessQuantity {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            StiffnessQuantity::ModulusMachine => "the bending modulus along the machine direction",
-            StiffnessQuantity::ModulusCross => "the bending modulus across the machine direction",
-            StiffnessQuantity::CreaseStiffness => "the crease stiffness",
-            StiffnessQuantity::FoldLimit => "the fold limit",
-            StiffnessQuantity::Speed => "the speed",
-        })
-    }
-}
-
-/// Why the stiffness check cannot answer.
-#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
-pub enum StiffnessError {
-    /// A number is not finite or lies outside its range. `value` is in SI
-    /// units and radians.
-    #[error("{quantity} is {value}; it must be {}", .quantity.expected())]
-    OutOfRange { quantity: StiffnessQuantity, value: f64 },
-    /// The force model refused the flight condition.
-    #[error(transparent)]
-    Flight(#[from] SimulationError),
-    /// There is no glide at this angle of attack: the air pushes the plane
-    /// down or not at all.
-    #[error("the plane has no lift at an angle of attack of {:.1}°", .angle_of_attack.degrees())]
-    NoLift { angle_of_attack: Angle },
-    /// The air loads do not belong to the plane of the structure.
-    #[error("{given} surface loads for a plane with {expected} surfaces")]
-    LoadCount { expected: usize, given: usize },
-}
-
-/// One of the four halves of the whole plane as a beam, held at the section
-/// through the centre of mass.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum Half {
-    /// Ahead of the centre of mass (`+x`).
-    Nose,
-    /// Behind it (`−x`).
-    Tail,
-    /// To its left (`−z`).
-    Left,
-    /// To its right (`+z`).
-    Right,
-}
-
-impl Half {
-    pub const ALL: [Half; 4] = [Half::Nose, Half::Tail, Half::Left, Half::Right];
-
-    /// Unit vector of the body frame from the centre of mass into the half.
-    pub fn direction(self) -> DVec3 {
-        match self {
-            Half::Nose => DVec3::X,
-            Half::Tail => DVec3::NEG_X,
-            Half::Left => DVec3::NEG_Z,
-            Half::Right => DVec3::Z,
-        }
-    }
-}
-
-/// Something that bends: a part that hangs from a fold line, or a half of
-/// the whole plane.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum Member {
-    /// Index into [`Structure::parts`] and [`Bending::parts`].
-    Part(usize),
-    Half(Half),
-}
 
 /// The paper that hangs from one fold line.
 #[derive(Debug, Clone, PartialEq)]
@@ -274,168 +99,6 @@ impl Part {
     pub fn mass(&self) -> f64 {
         self.mass
     }
-}
-
-/// How far a member bends under one load.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct Bend {
-    /// How far the far end of the member moves, metres, body frame. For a
-    /// part this is its [`Part::tip`].
-    pub deflection: DVec3,
-    /// How far the far end turns: a rotation vector, radians, body frame.
-    pub rotation: DVec3,
-    /// The share of [`Bend::rotation`] that happens in the creases of the
-    /// fold line. Zero for a half.
-    pub hinge: DVec3,
-}
-
-impl Bend {
-    /// The length of [`Bend::deflection`], metres: "this wing sags 12 mm".
-    pub fn sag(&self) -> f64 {
-        self.deflection.length()
-    }
-
-    /// The angle by which the far end turns.
-    pub fn angle(&self) -> Angle {
-        Angle::from_radians(self.rotation.length())
-    }
-
-    fn scaled(&self, factor: f64) -> Bend {
-        Bend { deflection: self.deflection * factor, rotation: self.rotation * factor, hinge: self.hinge * factor }
-    }
-}
-
-/// How a member fares under one load.
-///
-/// The check works out every member twice: with the layers of each stack
-/// free to slip against each other, the softest they can be, and glued into
-/// one, the stiffest. Real stacks lie between: friction and later folds that
-/// lock a stack stiffen it. The beam formulas hold only while the member
-/// stays close to its shape, so a member that turns beyond the fold limit
-/// gets no numbers.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum MemberState {
-    /// The member keeps its shape either way and bends by at most this much:
-    /// of the two bends, the one that turns further.
-    Holds(Bend),
-    /// One way the member turns beyond the fold limit, the other way it does
-    /// not. Whether it folds up depends on how firmly its layers grip each
-    /// other, which the check cannot tell: it is not valid here.
-    Undecided,
-    /// The member turns beyond the fold limit either way: it folds up.
-    FoldsUp,
-}
-
-impl MemberState {
-    /// The bend, for a member that holds.
-    pub fn bend(&self) -> Option<&Bend> {
-        match self {
-            MemberState::Holds(bend) => Some(bend),
-            MemberState::Undecided | MemberState::FoldsUp => None,
-        }
-    }
-}
-
-/// How every member fares under one load.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Bending {
-    /// One per [`Structure::parts`], in the same order.
-    pub parts: Vec<MemberState>,
-    /// In the order of [`Half::ALL`].
-    pub halves: [MemberState; 4],
-}
-
-impl Bending {
-    /// Every member with its state.
-    pub fn members(&self) -> impl Iterator<Item = (Member, &MemberState)> {
-        let parts = self.parts.iter().enumerate().map(|(i, state)| (Member::Part(i), state));
-        parts.chain(Half::ALL.into_iter().zip(&self.halves).map(|(half, state)| (Member::Half(half), state)))
-    }
-}
-
-/// The load on a plane, as the speed at the attitude of a flight condition.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Threshold {
-    /// m/s.
-    pub speed: f64,
-    /// The total air force at that speed divided by the weight of the plane:
-    /// "the wing folds up at 3 g". Infinite without gravity.
-    pub load_factor: f64,
-}
-
-/// The load at which a member folds up as the plane flies faster at the
-/// attitude of a flight condition: with loose or with glued layers,
-/// whichever comes first and last.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Limit {
-    /// Below this load the member holds for certain.
-    pub holds_below: Threshold,
-    /// Above this load it folds up for certain. `None` if one of the two
-    /// ways it does not bend at all.
-    pub folds_above: Option<Threshold>,
-}
-
-/// The weakest member and its limit.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LoadLimit {
-    pub member: Member,
-    pub limit: Limit,
-}
-
-/// How one member fares in a flight condition.
-#[derive(Debug, Clone, PartialEq)]
-pub struct MemberReport {
-    pub member: Member,
-    pub state: MemberState,
-    /// `None`: the air does not bend the member at this attitude.
-    pub limit: Option<Limit>,
-}
-
-/// What the stiffness check says about a plane in a flight condition.
-#[derive(Debug, Clone, PartialEq)]
-pub struct StiffnessReport {
-    pub condition: FlightCondition,
-    /// The parts, in the order of [`Structure::parts`].
-    pub parts: Vec<MemberReport>,
-    /// In the order of [`Half::ALL`].
-    pub halves: [MemberReport; 4],
-    /// The member that can fold up first as the plane flies faster at the
-    /// attitude of the condition, by [`Limit::holds_below`]. `None` if the
-    /// air bends no member.
-    pub load_limit: Option<LoadLimit>,
-}
-
-impl StiffnessReport {
-    /// The part that fares worst: one that folds up, else one that is
-    /// undecided, else the one whose tip moves furthest.
-    pub fn worst_part(&self) -> Option<&MemberReport> {
-        let badness = |report: &&MemberReport| match report.state {
-            MemberState::FoldsUp => f64::INFINITY,
-            MemberState::Undecided => f64::MAX,
-            MemberState::Holds(bend) => bend.sag(),
-        };
-        self.parts.iter().max_by(|a, b| badness(a).total_cmp(&badness(b)))
-    }
-
-    /// Every member.
-    pub fn members(&self) -> impl Iterator<Item = &MemberReport> {
-        self.parts.iter().chain(&self.halves)
-    }
-}
-
-/// Whether the plane keeps its shape under one load.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Verdict {
-    Holds,
-    /// No member folds up for certain, but this one may: see
-    /// [`MemberState::Undecided`]. A flight should go on.
-    Undecided {
-        member: Member,
-    },
-    /// This member folds up: of those that do, the one that turns furthest.
-    FoldsUp {
-        member: Member,
-    },
 }
 
 /// The bends of one member with loose and with glued layers.
@@ -747,42 +410,6 @@ impl Structure {
     }
 }
 
-/// The largest fold limit. Beyond it a member has turned so far that the
-/// beam formulas, which take its shape as unchanged, say nothing.
-const LARGEST_FOLD_LIMIT: Angle = Angle::from_degrees(45.0);
-
-fn check_params(params: &StiffnessParams) -> Result<(), StiffnessError> {
-    let limit = params.fold_limit;
-    let checks = [
-        (StiffnessQuantity::ModulusMachine, params.modulus_machine, params.modulus_machine > 0.0),
-        (StiffnessQuantity::ModulusCross, params.modulus_cross, params.modulus_cross > 0.0),
-        (StiffnessQuantity::CreaseStiffness, params.crease_stiffness, params.crease_stiffness > 0.0),
-        (StiffnessQuantity::FoldLimit, limit.radians(), limit > Angle::ZERO && limit <= LARGEST_FOLD_LIMIT),
-    ];
-    match checks.iter().find(|(_, value, in_range)| !(value.is_finite() && *in_range)) {
-        Some(&(quantity, value, _)) => Err(StiffnessError::OutOfRange { quantity, value }),
-        None => Ok(()),
-    }
-}
-
-/// The air load on every surface in a steady flight, from the force model.
-fn air_loads(
-    model: &FlightModel,
-    condition: &FlightCondition,
-    environment: &Environment,
-    aero: &AeroParams,
-) -> Result<Vec<SurfaceLoad>, StiffnessError> {
-    let throw = ThrowParams {
-        speed: condition.speed,
-        elevation: condition.flight_path,
-        pitch_offset: condition.angle_of_attack,
-        ..ThrowParams::default()
-    };
-    // The hall plays no part; the default one has room for any plane.
-    let environment = Environment { hall: Hall::default(), ..*environment };
-    Ok(Simulation::new(model.clone(), throw, environment, *aero)?.surface_loads())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -798,13 +425,5 @@ mod tests {
         assert_eq!(state(20.0, 5.0), MemberState::Holds(turning(20.0)));
         assert_eq!(state(40.0, 5.0), MemberState::Undecided);
         assert_eq!(state(90.0, 31.0), MemberState::FoldsUp);
-    }
-
-    #[test]
-    fn the_machine_direction_follows_the_long_side() {
-        assert_eq!(MachineDirection::LongSide.axis(SheetSize::A4), DVec2::Y);
-        assert_eq!(MachineDirection::ShortSide.axis(SheetSize::A4), DVec2::X);
-        let landscape = SheetSize { width: 0.297, height: 0.21 };
-        assert_eq!(MachineDirection::LongSide.axis(landscape), DVec2::X);
     }
 }

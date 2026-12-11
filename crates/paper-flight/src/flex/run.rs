@@ -1,11 +1,12 @@
 //! The bending part of a flexible flight (D46): the shape coordinates, their
-//! equations, the held change of the air load (D48), and the shape at
-//! release (D61). The step itself, with the rigid body, and folding up
+//! equations, the changes of the lattice loads by the bending (D48), and
+//! the shape at release (D61). The step itself, with the rigid body, and
+//! folding up
 //! (D49) are in `sim/mod.rs`.
 
 use std::sync::Arc;
 
-use super::air::{Bend, Held, Load, Work, bent_load, bent_strip_loads, renew};
+use super::air::{Bend, LatticeChanges, Load, Work, bent_load, bent_strip_loads};
 use super::{Coordinates, FLEX_AIR_EVERY, FlexModel, ReleaseShape, Shape};
 use crate::aero::{Flow, StripLoad};
 use crate::linalg::symmetric_eigen;
@@ -44,9 +45,10 @@ pub(crate) struct Flexing {
     shape: Shape,
     /// Whether the flight started in the balance of D61.
     release: ReleaseShape,
-    /// The change of the air load by the bending (D48).
-    held: Held,
-    /// Steps until the held change is renewed.
+    /// The changes of the lattice loads by the bending (D48), as of the
+    /// last renewal.
+    lattice_changes: LatticeChanges,
+    /// Steps until the lattice changes are renewed.
     renewal_in: u32,
 }
 
@@ -81,7 +83,7 @@ impl Flexing {
             release,
             model,
             inverse_mass,
-            held: Held::NONE,
+            lattice_changes: LatticeChanges::NONE,
             renewal_in: 0,
         }
     }
@@ -102,13 +104,13 @@ impl Flexing {
         self.shape = Shape::new(sizes, rates);
     }
 
-    /// Renews the held change of the air load from the bending now and the
+    /// Renews the changes of the lattice loads from the bending now and the
     /// flow at the start of the step, if it is due: at the first step and
     /// then every [`FLEX_AIR_EVERY`] steps (D48).
     pub fn renew_if_due(&mut self, flow: &Flow) {
         if self.renewal_in == 0 {
             let bend = Bend { sizes: self.shape.sizes(), rates: self.shape.rates() };
-            self.held.renew(self.model.air(), flow, bend);
+            self.lattice_changes.renew(self.model.air(), flow, bend);
             self.renewal_in = FLEX_AIR_EVERY;
         }
         self.renewal_in -= 1;
@@ -117,14 +119,14 @@ impl Flexing {
     /// The air load on the plane bent by `sizes` with the `rates`, with the
     /// work on each shape coordinate, and the share the guard kept.
     pub fn load(&self, flow: &Flow, sizes: &[f64], rates: &[f64]) -> (Load, f64) {
-        bent_load(self.model.air(), flow, Bend { sizes, rates }, &self.held)
+        bent_load(self.model.air(), flow, Bend { sizes, rates }, &self.lattice_changes)
     }
 
     /// Calls `each` with the air load on every strip of the plane bent as it
     /// is now.
     pub fn strip_loads(&self, flow: &Flow, each: impl FnMut(StripLoad)) {
         let bend = Bend { sizes: self.shape.sizes(), rates: self.shape.rates() };
-        bent_strip_loads(self.model.air(), flow, bend, &self.held, each);
+        bent_strip_loads(self.model.air(), flow, bend, &self.lattice_changes, each);
     }
 
     /// The accelerations of the shape coordinates, m/s², under the work of
@@ -156,7 +158,7 @@ pub(super) fn balance(model: &FlexModel, flow: &Flow) -> Option<Vec<f64>> {
     let mut sizes = vec![0.0; n];
     for _ in 0..BALANCE_ROUNDS {
         let bend = Bend { sizes: &sizes, rates: &rates };
-        let (load, _) = bent_load(model.air(), flow, bend, &renew(model.air(), flow, bend));
+        let (load, _) = bent_load(model.air(), flow, bend, &LatticeChanges::new(model.air(), flow, bend));
         let answer = model.modes().iter().zip(load.work).map(|(mode, work)| work / (mode.mass * mode.stiffness));
         let steps: Vec<f64> = answer.zip(&sizes).map(|(target, size)| target - size).collect();
         if !steps.iter().all(|step| step.is_finite()) {
@@ -317,7 +319,8 @@ mod tests {
             viscosity: 1.4607e-5,
             params: &params,
         };
-        let at_rest = bent_load(all.air(), &flow, Bend { sizes: &[0.0; 8], rates: &[0.0; 8] }, &Held::NONE).0.force;
+        let at_rest =
+            bent_load(all.air(), &flow, Bend { sizes: &[0.0; 8], rates: &[0.0; 8] }, &LatticeChanges::NONE).0.force;
         let wing = |flex: &FlexModel, sizes: Vec<f64>| {
             let shape = Shape::new(Coordinates::from_slice(&sizes), Coordinates::zeros(flex.coordinates()));
             flex.part_turns(&shape).iter().map(|t| t.length().to_degrees()).fold(0.0, f64::max)
@@ -327,7 +330,7 @@ mod tests {
         let force = {
             let (sizes, rates) = (sizes.as_slice(), &[0.0; 8][..]);
             let bend = Bend { sizes, rates };
-            bent_load(all.air(), &flow, bend, &renew(all.air(), &flow, bend)).0.force
+            bent_load(all.air(), &flow, bend, &LatticeChanges::new(all.air(), &flow, bend)).0.force
         };
         let (with_all, with_first) = (wing(&all, sizes), wing(&one, first));
         println!(

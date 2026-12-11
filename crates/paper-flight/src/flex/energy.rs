@@ -1,8 +1,8 @@
 //! The energy of the mesh and its stiffness matrix (D47):
 //! `E = E_stretch + E_bend + E_crease + E_tie`.
 //!
-//! [`Springs::energy`] is the full nonlinear energy of a placed mesh, zero
-//! in the stiff shape. [`Springs::stiffness`] is its second derivative
+//! `Springs::energy`, built for the tests, is the full nonlinear energy of
+//! a placed mesh, zero in the stiff shape. [`Springs::stiffness`] is its second derivative
 //! there, worked out by hand; a test compares the two by finite differences.
 
 use std::collections::BTreeMap;
@@ -300,7 +300,7 @@ impl Springs {
         }
     }
 
-    /// The second derivative of [`Springs::energy`] in the stiff shape, for
+    /// The second derivative of `Springs::energy` in the stiff shape, for
     /// the springs whose kind passes `keep`, N/m. Every spring is unloaded
     /// there, so only the first derivatives of the strains and angles count.
     pub fn stiffness(&self, keep: impl Fn(Kind) -> bool) -> BlockMatrix {

@@ -2,13 +2,24 @@
 //! vortex lattice, the force of separated flow from the plate model, a blend
 //! of the two by the local angle of attack, and skin friction. See
 //! `docs/flight/README.md`, decisions D10 and D11.
+//!
+//! This file blends the six lattices and sums the loads of their strips.
+//!
+//! - [`strip`]: the load on one strip ([`strip_load`]).
+//! - [`guard`]: the guard that keeps the air from adding energy to the
+//!   motion ([`EnergyGuard`]).
 
-use std::f64::consts::{FRAC_PI_2, PI};
+mod guard;
+mod strip;
 
 use paper_geom::DVec3;
 
 use crate::AeroParams;
-use crate::lattice::{DIRECTIONS, KeptVortex, Lattice, PaperMotion, PieceVortices, Products, Strip, motion, products};
+use crate::lattice::{DIRECTIONS, KeptVortex, Lattice, PaperMotion, PieceVortices, Strip, motion, products};
+
+pub(crate) use guard::{EnergyGuard, power};
+use guard::{energy_guard, group_sums};
+use strip::strip_load;
 
 /// Air slower than this, in m/s, has no usable direction.
 const NO_FLOW: f64 = 1e-9;
@@ -19,30 +30,6 @@ const NO_FLOW: f64 = 1e-9;
 /// any direction at least one of the six lattices lies within 55°, and within
 /// 30° of a lattice no other one takes part.
 const LATTICE_CONE: f64 = 0.5;
-
-/// Normal force of a plate in separated flow (Lindenburg, as quoted in
-/// research note 06): `C_N = C_90 · sin α / (0.56 + 0.44 sin α)`.
-const LINDENBURG: (f64, f64) = (0.56, 0.44);
-
-/// Centre of pressure in separated flow, in chords ahead of mid-chord:
-/// `SEPARATED_CENTRE · (1 − α / 90°)`, measured on plates from stall to 90°
-/// (Li et al. 2022). Lindenburg's fit agrees within 0.02 chords from 45° to
-/// 90°, the range it was made for (see the doc, D11).
-const SEPARATED_CENTRE: f64 = 0.2;
-
-/// The correction of the centre of pressure moves the attached force by at
-/// most this many chords.
-const MAX_CENTRE_SHIFT: f64 = 0.5;
-
-/// Friction coefficient of one side of a plate in laminar flow (Blasius):
-/// `1.328 / √Re`.
-const BLASIUS: f64 = 1.328;
-
-/// A plate of chord `c` that turns at the rate `ω` about its mid-chord line
-/// in still air is braked by the couple `ρ C_90 c⁴ ω|ω| / 64` per span: the
-/// plate drag `½ ρ C_90 |ωx| ωx` at each distance `x`, times `x`, summed over
-/// the chord (Andersen et al. 2005, eq. 6.11).
-const TURNING_DRAG: f64 = 1.0 / 64.0;
 
 /// The air load on one aerodynamic surface, for drawing force arrows and for
 /// summing up the total.
@@ -215,82 +202,6 @@ pub(crate) fn lattice_changes(
     }
 }
 
-/// The factors that keep the air from adding energy to the motion: one for
-/// the attached loads of all strips, one for all other loads.
-///
-/// The air around a plane at rest has no energy to give, so all air loads
-/// together must take energy out of the motion or do no work. The loads of
-/// the lattice do not always: its vortex forces act at the quarter chord of
-/// a panel and follow the flow at its three-quarter chord, the wake lies
-/// fixed in the plane of each strip, and the blend keeps the load of one
-/// strip while it drops that of another. On a sheet with parts at an angle
-/// that tumbles and spins at once they can push the motion along. The model
-/// therefore compares the power of all attached loads together with the
-/// power of all other loads together. While the two add up to a loss, as in
-/// every glide, nothing is changed. If one group puts in more than the other
-/// takes out, that whole group is scaled down until the sum is a small loss,
-/// see [`GUARD_MARGIN`].
-///
-/// Measured 2026-12-10 on the 270 flights of the corpus test: the guard
-/// acts in 3 (`KNOWN_GUARDED` in `tests/corpus_flights.rs`). In 20000 random throws
-/// of the corpus planes it acts in 193; in 182 of them the two powers sum
-/// to a gain at the start of a step, in the other 11 to a loss within the
-/// margin. Without it the energy rises in 182.
-///
-/// Both factors are continuous in the motion: they depend on the two sums
-/// only, they leave one as the sum of the powers passes the margin, and
-/// where both powers vanish the loads vanish as well. No load is switched by
-/// its sign. See the doc, "The blend".
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct EnergyGuard {
-    pub attached: f64,
-    pub rest: f64,
-}
-
-impl EnergyGuard {
-    /// `attached` and `rest` are the powers that the two groups of loads put
-    /// into the motion, in watts; negative while they take energy out.
-    pub(crate) fn new(attached: f64, rest: f64) -> EnergyGuard {
-        // The factor for a group that puts in `gain` while the other group
-        // takes out `-other`.
-        let kept = |gain: f64, other: f64| {
-            if gain > 0.0 { ((1.0 - GUARD_MARGIN) * (-other).max(0.0) / gain).min(1.0) } else { 1.0 }
-        };
-        EnergyGuard { attached: kept(attached, rest), rest: kept(rest, attached) }
-    }
-}
-
-/// A group that puts energy in keeps what the other group takes out, less
-/// this share. With a share of zero the powers sum to zero at the start of
-/// each step, and the error of the integration over the step then raises
-/// the energy: by up to 2.5e-8 of the kinetic energy at release per step in
-/// 11 of 6000 random throws of the corpus planes. With 0.02 no step of 20000
-/// such throws raises it.
-const GUARD_MARGIN: f64 = 0.02;
-
-/// The sums of the attached loads and of the other loads over all strips:
-/// force and torque about the centre of mass, in the body frame.
-type GroupSums = [(DVec3, DVec3); 2];
-
-fn group_sums(lattices: &[Lattice; 6], flow: &Flow) -> GroupSums {
-    strip_parts(lattices, flow, stiff).fold([(DVec3::ZERO, DVec3::ZERO); 2], |[attached, rest], parts| {
-        [
-            (attached.0 + parts.attached.force, attached.1 + parts.attached.torque),
-            (rest.0 + parts.rest.force, rest.1 + parts.rest.torque),
-        ]
-    })
-}
-
-/// The power that a load puts into the motion of the plane through the air,
-/// in watts.
-pub(crate) fn power((force, torque): (DVec3, DVec3), flow: &Flow) -> f64 {
-    torque.dot(flow.omega) - force.dot(flow.air)
-}
-
-fn energy_guard([attached, rest]: GroupSums, flow: &Flow) -> EnergyGuard {
-    EnergyGuard::new(power(attached, flow), power(rest, flow))
-}
-
 /// The air force on a group of strips, by what causes it. Body frame,
 /// newtons. The five parts add up to the force on the group.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -381,144 +292,6 @@ impl StripLoad {
     }
 }
 
-/// The load on one strip, lying as built or, with a `pose`, as in a bent
-/// plane (D48). Its `lattice` and `strip` are left at zero.
-fn strip_load(strip: &Strip, pose: Option<&Pose>, flow: &Flow, products: &Products) -> StripParts {
-    let (normal, upstream) = pose.map_or((strip.normal, strip.upstream), |pose| (pose.normal, pose.upstream));
-    let u = flow.air - flow.omega.cross(strip.centre);
-    // The stiff plane adds nothing here, not even a zero: its loads stay
-    // what they were before the bent plane, bit for bit.
-    let u = pose.map_or(u, |pose| u - pose.moving);
-    let through = u.dot(normal);
-    let tangential = u - normal * through;
-    let in_plane = tangential.length();
-    let speed = (through * through + in_plane * in_plane).sqrt();
-    let flowing = speed >= NO_FLOW;
-    let alpha = if flowing { through.abs().atan2(in_plane) } else { FRAC_PI_2 };
-    let area = strip.chord * strip.width;
-
-    // The force of attached flow from the lattice and its torque. On a flat
-    // strip the force lies along the normal; on a strip with a kink each
-    // part of it lies along the normal of the paper there.
-    let (lattice_force, lattice_torque) = strip.attached.as_ref().map_or((DVec3::ZERO, DVec3::ZERO), |load| {
-        let (force, torque) = load.at(products);
-        let stiff = (force * flow.density, torque * flow.density);
-        pose.map_or(stiff, |pose| (stiff.0 + pose.change.0, stiff.1 + pose.change.1))
-    });
-    let attached = lattice_force.dot(normal);
-    // The lattice holds for a strip only while three angles are small (see
-    // the doc, D11): the angle of attack at mid-chord, the angle at which the
-    // air meets the edge that turns against it, and the angle at which a
-    // plate in plane flow would carry the load that the lattice puts on the
-    // strip, `C_N = 2π sin α`. The second one is larger on a plane that
-    // turns fast, the third one where other surfaces close by load the
-    // strip. In a steady glide the first one decides. The second is never
-    // smaller than the first, so the larger sine of the last two decides.
-    let span_axis = normal.cross(upstream);
-    let turning = flow.omega.dot(span_axis);
-    let attached_fraction = if strip.attached.is_none() || !flowing {
-        0.0
-    } else {
-        let at_edge = through.abs() + 0.5 * strip.chord * turning.abs();
-        let edge_sine = at_edge / (at_edge * at_edge + in_plane * in_plane).sqrt();
-        let load_sine = attached.abs() / (PI * flow.density * speed * speed * area);
-        attached_fraction(edge_sine.max(load_sine).min(1.0).asin(), strip.span.stalls_later, flow.params)
-    };
-
-    // The load of attached flow, and the normal force and its first moment
-    // for separated flow.
-    let mut attached_load = StripLoad::none(strip.surface);
-    let mut edge_vortices = DVec3::ZERO;
-    let (mut normal_force, mut lever) = (0.0, DVec3::ZERO);
-    if attached_fraction > 0.0 {
-        // The measured centre of pressure of a wide plate moves back as its
-        // stall comes closer (Li et al. 2022); the lattice alone keeps it in
-        // place. A surface with ends stalls later and reaches each stage
-        // of that approach later in the ratio of the two stall angles
-        // (D23, D29).
-        let stall_angle = flow.params.stall_angle.radians();
-        let toward_stall = alpha * stall_angle / (stall_angle + strip.span.stalls_later);
-        let back =
-            (flow.params.pressure_centre_shift * toward_stall * toward_stall).min(MAX_CENTRE_SHIFT) * strip.chord;
-        // The vortices along the side edges of a narrow surface add a
-        // normal force, `C_N = K_v sin² α` (Polhamus; Torres and Mueller), spread evenly
-        // over the area.
-        let vortex = normal * (0.5 * flow.density * strip.span.vortex_lift * area * through * through.abs());
-        let force = (lattice_force + vortex) * attached_fraction;
-        let torque =
-            (lattice_torque - (upstream * back).cross(lattice_force) + strip.centre.cross(vortex)) * attached_fraction;
-        // The first moment of a force along the normal that acts in the
-        // plane of the strip and has this torque.
-        let normal_force = force.dot(normal);
-        let lever = normal.cross(torque) + normal * (normal.dot(strip.centre) * normal_force);
-        attached_load = StripLoad { surface: strip.surface, force, torque, normal_force, lever };
-        edge_vortices = vortex * attached_fraction;
-    }
-    // Forces of separated flow that do not act along the normal.
-    let (mut turning_force, mut turning_couple) = (DVec3::ZERO, DVec3::ZERO);
-    if attached_fraction < 1.0 {
-        let share = 1.0 - attached_fraction;
-        let plate = 0.5 * flow.density * strip.plate_coefficient;
-        let separated = if speed > 0.0 {
-            plate * area * speed * speed * through / (LINDENBURG.0 * speed + LINDENBURG.1 * through.abs())
-        } else {
-            0.0
-        };
-        // The force acts ahead of mid-chord, on the side the air comes from.
-        let upright = 1.0 - alpha / FRAC_PI_2;
-        let ahead = upright * SEPARATED_CENTRE * strip.chord;
-        let against = if in_plane > NO_FLOW { -u.dot(upstream) / in_plane } else { 0.0 };
-        normal_force += share * separated;
-        lever += (strip.centre + upstream * (against * ahead)) * (share * separated);
-        // A plate that turns about its span axis carries the circulation
-        // `½ C_R c² ω`, which gives a force at mid-chord, across the air
-        // stream there; this force does no work. `C_R` was fitted to plates
-        // in plane flow; a finite span keeps a share of that circulation,
-        // as it does for the lattice. The plate drag of the turning alone
-        // brakes the turning.
-        let circulation =
-            0.5 * flow.params.rotational_lift * strip.span.circulation_share * strip.chord.powi(2) * turning;
-        turning_force = span_axis.cross(u) * (-share * flow.density * circulation * strip.width);
-        turning_couple = span_axis
-            * (-share * 2.0 * plate * TURNING_DRAG * strip.chord.powi(4) * strip.width * turning * turning.abs());
-    }
-
-    // Skin friction on both sides, along the flow over the paper.
-    let friction = if speed > 0.0 {
-        let reynolds = speed * strip.chord / flow.viscosity;
-        let coefficient = 2.0 * BLASIUS / reynolds.sqrt() + flow.params.extra_friction;
-        tangential * (0.5 * flow.density * speed * coefficient * area)
-    } else {
-        DVec3::ZERO
-    };
-
-    StripParts {
-        lattice: 0,
-        strip: 0,
-        attached: attached_load,
-        rest: StripLoad {
-            surface: strip.surface,
-            force: normal * normal_force + friction + turning_force,
-            torque: lever.cross(normal) + strip.centre.cross(friction + turning_force) + turning_couple,
-            normal_force,
-            lever,
-        },
-        edge_vortices,
-        friction,
-        turning: turning_force,
-    }
-}
-
-/// The share of attached flow at the angle of attack `alpha`, in radians:
-/// `f = ½·[1 − tanh((α − α_s) / δ)]` (Li et al. 2022), written as
-/// `1 / (1 + e^(2(α − α_s)/δ))`, which is the same function. The stall
-/// angle `α_s` of the surface lies `stalls_later` radians beyond that of a
-/// surface without ends.
-fn attached_fraction(alpha: f64, stalls_later: f64, params: &AeroParams) -> f64 {
-    let stall_angle = params.stall_angle.radians() + stalls_later;
-    1.0 / (1.0 + (2.0 * (alpha - stall_angle) / params.stall_width.radians()).exp())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -589,29 +362,6 @@ mod tests {
         let expected = 1.225 * 0.5 * params.rotational_lift * share * 0.1f64.powi(2) * 3.0 * 5.0 * 0.2;
         println!("force {force}, expected in the plate {expected}");
         assert!((force.x.abs() / expected - 1.0).abs() < 1e-6 && force.z.abs() < 1e-12);
-    }
-
-    #[test]
-    fn the_group_of_loads_that_puts_energy_in_is_scaled_to_what_the_other_takes_out() {
-        // A glide: both groups take energy out, nothing is scaled.
-        assert_eq!(EnergyGuard::new(-2.0, -1.0), EnergyGuard { attached: 1.0, rest: 1.0 });
-        // The attached loads put in less than the others take out.
-        assert_eq!(EnergyGuard::new(0.5, -1.0), EnergyGuard { attached: 1.0, rest: 1.0 });
-        // They put in four times as much: a quarter of them is kept, less
-        // the margin. The sum of the powers is then a small loss.
-        let kept = 0.25 * (1.0 - GUARD_MARGIN);
-        assert_eq!(EnergyGuard::new(4.0, -1.0), EnergyGuard { attached: kept, rest: 1.0 });
-        assert!(4.0 * kept - 1.0 < 0.0);
-        // The same for the other loads, and nothing is kept of two gains.
-        assert_eq!(EnergyGuard::new(-1.0, 4.0), EnergyGuard { attached: 1.0, rest: kept });
-        assert_eq!(EnergyGuard::new(1.0, 2.0), EnergyGuard { attached: 0.0, rest: 0.0 });
-        assert_eq!(EnergyGuard::new(0.0, 0.0), EnergyGuard { attached: 1.0, rest: 1.0 });
-        // The factor leaves one without a step, where the gain reaches what
-        // the other group takes out less the margin.
-        let onset = 1.0 - GUARD_MARGIN;
-        assert_eq!(EnergyGuard::new(onset * (1.0 - 1e-9), -1.0).attached, 1.0);
-        let beyond = EnergyGuard::new(onset * (1.0 + 1e-9), -1.0).attached;
-        assert!(beyond < 1.0 && beyond > 1.0 - 2e-9);
     }
 
     #[test]
