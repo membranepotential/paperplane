@@ -138,6 +138,7 @@ Cite these notes from the topic pages. Do not argue against them without new evi
 | [10: Steam release](research/10-steam-release.md) | What a release on Steam takes: steps, cost and waiting times, technical requirements per operating system, Rust bindings for Steamworks, Steam Deck, sound and gamepad libraries, a web build next to a Steam build, questions for a lawyer. Ends with a table of proposed changes. |
 | [11: Flow solvers](research/11-flow-solvers.md) | Whether a mesh with a solver for the air would be a better flight model: grid and particle solvers, vortex methods with a free wake, tables per plane, what X-Plane and other flight simulators do, and what a prototype measured (`tools/flow-proto/`). Ends with a recommendation and a table of proposed changes. |
 | [12: to fetch](research/12-to-fetch.md) | Books, papers and rule sets that the research could not read online, most valuable first, with verified bibliographic data and the open item each one closes: a list for the library. |
+| [15: books](research/15-books.md) | Six paper airplane books read on 2026-12-11 (Collins, Toda and Dewar, Dewar, Ita, Ita and Frasco, Smith): Suzanne's full fold, tape and dihedral scheme from Collins' own book compared with page 08 and the preset, the fold sequence of Toda's Zero Fighter (29.2 s record), designs worth a preset, advice on keel, dihedral, trim, throw and paper across the books. Ends with proposed changes and corrections to pages 01, 08 and 12. |
 
 ## Conventions for this folder
 
