@@ -6,14 +6,12 @@ use paper_geom::{DVec2, Line2};
 use proptest::prelude::*;
 
 use super::roots::{Cubic, roots_in};
-use super::{
-    Alignment, Alignments, AlignmentsError, Candidate, LANDING_TOLERANCE, Pick, SamePoint, Segment, Unaligned,
-    candidate_lines, nearest, readings, solve,
-};
+use super::{Candidate, LANDING_TOLERANCE, Pick, candidate_lines, nearest, readings, solve};
 use crate::construction::constructed_line;
 use crate::detail::FINEST_DETAIL;
 use crate::{
-    Direction, FlapChoice, FoldError, LineError, LineSpec, Packet, Paper, PaperPoint, SheetSize, Step, fold_step,
+    Alignment, Alignments, AlignmentsError, Direction, FlapChoice, FoldError, LineError, LineSpec, Packet, Paper,
+    PaperPoint, SamePoint, Segment, SheetSize, Step, Unaligned, fold_step,
 };
 
 use Alignment::{LineOntoItself, LineOntoPoint, OnFold, PointOntoLine};
@@ -678,7 +676,7 @@ proptest! {
             if !separated || near_an_end(&pair, &candidates) {
                 continue;
             }
-            let moved = solve::candidates(&pair.pair, jitter).unwrap();
+            let moved = solve::candidates(pair.pair(), jitter).unwrap();
             for candidate in &candidates {
                 let line = nearest(&moved, candidate.lands).unwrap().line;
                 prop_assert!(apart(&line, &candidate.line) < 1e-6, "{pair:?} {candidate:?} {line:?}");

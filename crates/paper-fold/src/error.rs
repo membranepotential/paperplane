@@ -2,7 +2,7 @@
 
 use paper_geom::Line2;
 
-use crate::{Location, Packet, PaperError, Unaligned};
+use crate::{Location, Packet, PaperError, PaperPoint};
 
 /// Why a fold step is impossible (decision D8).
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -98,4 +98,30 @@ pub enum FoldFailure {
     /// The step at this position in [`crate::FoldProgram::steps`] is impossible.
     #[error("step {step}: {error}")]
     Step { step: usize, error: FoldError },
+}
+
+/// Why a pair of alignments gives no fold line on this packet (D108).
+#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
+pub enum Unaligned {
+    /// "A point onto a line" with "a line onto itself" whose two segments
+    /// run parallel: the point moves along its target line and never meets
+    /// it, or meets it on every such fold.
+    #[error("the line that folds onto itself runs parallel to the line the point must reach")]
+    Parallel,
+    /// The two alignments are one condition on this packet, so every line
+    /// of a family meets both: their features lie on each other.
+    #[error("the two alignments are one condition here")]
+    Dependent,
+    /// No line meets both alignments with the moving features on one side
+    /// and every landing on its segment.
+    #[error("no fold line meets both alignments on the paper")]
+    NoLine,
+    /// Lines exist, but none lands within [`crate::LANDING_TOLERANCE`] of the
+    /// stored place. `nearest` is the nearest landing.
+    #[error("no fold line lands within a millimetre of the stored place")]
+    NoneNear { nearest: PaperPoint },
+    /// Two lines land equally near the stored place, within
+    /// the finest detail, a hundredth of a millimetre.
+    #[error("two fold lines land equally near the stored place")]
+    TwoNear,
 }

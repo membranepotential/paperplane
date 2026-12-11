@@ -12,11 +12,11 @@
 
 use paper_geom::{DVec2, LENGTH_EPS, Line2};
 
+use super::Candidate;
 use super::roots::{Cubic, roots_in};
-use super::{Candidate, Incidence, Mover, Pair, Segment, Unaligned};
-use crate::construction::PARALLEL_SINE;
-use crate::detail::FINEST_DETAIL;
-use crate::{FoldError, PaperPoint};
+use crate::detail::{FINEST_DETAIL, PARALLEL_SINE};
+use crate::program::{Incidence, Mover, Pair};
+use crate::{FoldError, PaperPoint, Segment, Unaligned};
 
 /// The candidate lines of `pair`, with `place` giving where a point of the
 /// paper lies on the packet.

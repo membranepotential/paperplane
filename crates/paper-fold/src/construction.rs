@@ -7,8 +7,9 @@
 use paper_geom::{DVec2, LENGTH_EPS, Line2};
 
 use crate::aligned::aligned_line;
-use crate::detail::FINEST_DETAIL;
-use crate::packet::locate;
+use crate::detail::place;
+// `motion` reads the constant here; it lives in `detail` since D108.
+pub(crate) use crate::detail::PARALLEL_SINE;
 use crate::{Facet, FoldError, LineSpec, Paper, PaperPoint};
 
 /// The line exactly as its construction gives it.
@@ -29,18 +30,6 @@ pub(crate) fn constructed_line(paper: &Paper, facets: &[Facet], line: &LineSpec)
         LineSpec::Aligned { pair, lands } => aligned_line(facets, &pair, lands),
     }
 }
-
-/// Where a point of a line construction lies on the packet: the corner it
-/// means if it lies a hair beside one ([`snapped`]).
-pub(crate) fn place(facets: &[Facet], point: PaperPoint) -> Result<DVec2, FoldError> {
-    locate(facets, snapped(facets, point)).ok_or(FoldError::LineUndefined)
-}
-
-/// Two lines count as parallel if the sine of the angle between them is
-/// below this. Across a sheet of a metre they then stay within a nanometre
-/// ([`LENGTH_EPS`]) of being parallel; lines closer to parallel than that
-/// would cross too far away to compute the crossing.
-pub(crate) const PARALLEL_SINE: f64 = 1e-9;
 
 /// The fold line that lays the edge `moving` onto the line through `target`
 /// (Huzita–Justin axiom 3), with the moving edge on its left.
@@ -90,17 +79,4 @@ fn edge_onto(moving: (DVec2, DVec2), target: (DVec2, DVec2)) -> Result<Line2, Fo
         .find(|d| d.abs() > LENGTH_EPS)
         .ok_or(FoldError::LineUndefined)?;
     Ok(if probe > 0.0 { fold } else { fold.reversed() })
-}
-
-/// The corner of a facet that a point of a line construction means: the
-/// nearest one within [`FINEST_DETAIL`], or the point itself. A
-/// coordinate written with five or six decimals lies some micrometres
-/// beside the corner it names; a line through it would cut a sliver off there.
-fn snapped(facets: &[Facet], point: PaperPoint) -> PaperPoint {
-    let corners = facets.iter().flat_map(|facet| facet.outline.vertices());
-    let nearest = corners.min_by(|a, b| a.distance_squared(point.0).total_cmp(&b.distance_squared(point.0)));
-    match nearest {
-        Some(&corner) if corner.distance(point.0) < FINEST_DETAIL => PaperPoint(corner),
-        _ => point,
-    }
 }

@@ -24,9 +24,10 @@ use crate::Facet;
 use crate::overlap::Bounds;
 use crate::program::Motion;
 use crate::{
-    Bend, CreaseKind, Direction, FlapChoice, FoldProgram, HingeAngle, LandmarkKind, LineSpec, MirrorLine, NoPartner,
-    Orientation, Packet, PairError, Panel, Paper, PaperPoint, PlaneGeometry, Preset, ReverseWay, Shape, ShapeError,
-    SheetSize, Step, Up, flaps, fold, fold_pair, fold_step, parse_program, shape, symmetry,
+    Alignment, Alignments, Bend, CreaseKind, Direction, FlapChoice, FoldProgram, HingeAngle, LandmarkKind, LineSpec,
+    MirrorLine, NoPartner, Orientation, Packet, PairError, Panel, Paper, PaperPoint, Pick, PlaneGeometry, Preset,
+    ReverseWay, Segment, Shape, ShapeError, SheetSize, Step, Up, candidate_lines, flaps, fold, fold_pair, fold_step,
+    parse_program, readings, shape, symmetry,
 };
 
 /// A fold line, drawn before the packet is known. The numbers pick among the
@@ -50,6 +51,14 @@ enum LineDraw {
         a: usize,
         b: usize,
     },
+    /// A line of two alignments (D108): picks of landmarks (`true`) or of
+    /// facet edges (`false`, as (facet, edge)), then a reading of them and
+    /// one of its lines, each counted around the list.
+    Aligned {
+        picks: Vec<(bool, usize, usize)>,
+        reading: usize,
+        candidate: usize,
+    },
 }
 
 fn line_draw() -> impl Strategy<Value = LineDraw> {
@@ -62,6 +71,8 @@ fn line_draw() -> impl Strategy<Value = LineDraw> {
         1 => pick().prop_map(LineDraw::AlongCrease),
         2 => (pick(), degrees()).prop_map(|(corner, angle)| LineDraw::ThroughCorner(corner, angle)),
         1 => ((0.0..1.0_f64, 0.0..1.0_f64), degrees()).prop_map(|(at, angle)| LineDraw::Free(at, angle)),
+        2 => (prop::collection::vec((any::<bool>(), pick(), pick()), 2..=4), pick(), pick())
+            .prop_map(|(picks, reading, candidate)| LineDraw::Aligned { picks, reading, candidate }),
     ]
 }
 
@@ -104,6 +115,27 @@ impl LineDraw {
                 point: packet.locate(landmark(corner)).expect("a landmark lies on the sheet"),
                 direction: Angle::from_degrees(degrees),
             },
+            LineDraw::Aligned { ref picks, reading, candidate } => {
+                let picks: Vec<Pick> = picks
+                    .iter()
+                    .filter_map(|&(point, a, b)| {
+                        if point {
+                            return Some(Pick::Point(landmark(a)));
+                        }
+                        let (from, to) = edge((a, b));
+                        Segment::new(from, to).ok().map(Pick::Line)
+                    })
+                    .collect();
+                let readings = readings(&picks);
+                let chosen = (!readings.is_empty()).then(|| readings[reading % readings.len()]);
+                let line = chosen.and_then(|pair| {
+                    let candidates = candidate_lines(packet, &pair).ok()?;
+                    let lands = candidates.get(candidate % candidates.len().max(1))?.lands;
+                    Some(LineSpec::Aligned { pair, lands })
+                });
+                // Picks that give no line: a line through two landmarks.
+                line.unwrap_or_else(|| LineSpec::Through(landmark(reading), landmark(reading + 1)))
+            }
             LineDraw::Free((x, y), degrees) => {
                 let size = packet.paper().size;
                 LineSpec::Free {
@@ -404,6 +436,52 @@ fn check_fold_line(before: &Packet, after: &Packet, line: &LineSpec) -> Result<(
         let miss = landed.distance(to);
         if landed.distance(from) > 1e-9 && miss > allowed * HUNDREDTH_OF_A_MILLIMETRE {
             return Err(format!("the moving point lands {miss} m beside its target"));
+        }
+    }
+    if let LineSpec::Aligned { pair, .. } = *line {
+        check_alignments(before, after, &pair)?;
+    }
+    Ok(())
+}
+
+/// The alignments of a line of two alignments hold on the folded packet:
+/// a point on the fold lies on the crease, a moving point lies on its
+/// target's line, a moving line passes through its target point, and a
+/// line folded onto itself lies on its own line. Each within 0.04 mm: the
+/// 0.02 mm of every fold (D7), and a hundredth for each of two points that
+/// a corner a hair away stands for. A moving feature whose paper did not
+/// move (its flap was not chosen) is not checked.
+fn check_alignments(before: &Packet, after: &Packet, pair: &Alignments) -> Result<(), String> {
+    let place = |packet: &Packet, point: PaperPoint| packet.locate(point).ok_or("a point lies off the sheet");
+    let moved =
+        |point: PaperPoint| -> Result<bool, String> { Ok(place(before, point)?.distance(place(after, point)?) > 1e-9) };
+    let off_line = |point: DVec2, (a, b): (DVec2, DVec2)| (b - a).normalize().perp_dot(point - a).abs();
+    let allowed = 4.0 * HUNDREDTH_OF_A_MILLIMETRE;
+    let (first, second) = pair.alignments();
+    for alignment in [first, second] {
+        let miss = match alignment {
+            // A point on the crease stays where it is.
+            Alignment::OnFold(point) => place(before, point)?.distance(place(after, point)?),
+            Alignment::PointOntoLine { point, line } if moved(point)? => {
+                let (a, b) = line.ends();
+                off_line(place(after, point)?, (place(before, a)?, place(before, b)?))
+            }
+            Alignment::LineOntoPoint { line, point } if moved(line.ends().0)? && moved(line.ends().1)? => {
+                let (a, b) = line.ends();
+                off_line(place(before, point)?, (place(after, a)?, place(after, b)?))
+            }
+            Alignment::LineOntoItself(line) => {
+                let (a, b) = line.ends();
+                let ends = [a, b].map(|end| place(after, end));
+                let line_before = (place(before, a)?, place(before, b)?);
+                ends.into_iter()
+                    .map(|end| end.map(|end| off_line(end, line_before)))
+                    .try_fold(0.0, |most: f64, miss| miss.map(|miss| most.max(miss)))?
+            }
+            _ => 0.0,
+        };
+        if miss > allowed {
+            return Err(format!("the fold misses {alignment:?} by {miss} m"));
         }
     }
     Ok(())
@@ -721,6 +799,11 @@ fn check_program(draw: &ProgramDraw, tally: &mut Tally) -> Result<(), String> {
                 steps.push(step.clone());
                 *tally.entry("step folded".to_string()).or_default() += 1;
                 *tally.entry(format!("step folded: {}", variant(&step))).or_default() += 1;
+                if let LineSpec::Aligned { pair, .. } = step.line() {
+                    let (first, second) = pair.alignments();
+                    let axiom = format!("{} with {}", variant(&first), variant(&second));
+                    *tally.entry(format!("step folded on aligned line: {axiom}")).or_default() += 1;
+                }
             }
             Err(error) => {
                 *tally.entry(format!("step refused: {}", variant(&error))).or_default() += 1;

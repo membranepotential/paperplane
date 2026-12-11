@@ -1,0 +1,58 @@
+// Lines from two alignments (D108), one crease for each of the axioms O4
+// to O7, then a fold whose stored landing lies 5 mm from every line of its
+// pair. Expected: Unaligned at step 4. Paper: A4, 80 g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: O4. Through (0.1, 0.15), at a right angle to the bottom edge.
+        // The bottom left corner stays, so the right part of the edge moves.
+        Crease(Aligned(
+            pair: (OnFold(((0.1, 0.15))), LineOntoItself((((0.0, 0.0)), ((0.21, 0.0))))),
+            lands: ((0.0, 0.0)),
+        )),
+        // 1: O5. Through (0.1, 0.15), the bottom left corner onto the right
+        // edge. Of the two lines, the one that lands the corner low.
+        Crease(Aligned(
+            pair: (OnFold(((0.1, 0.15))), PointOntoLine(point: ((0.0, 0.0)), line: (((0.21, 0.0)), ((0.21, 0.297))))),
+            lands: ((0.21, 0.00717)),
+        )),
+        // 2: O6. Messer's cube root of two on the square at the bottom of
+        // the sheet: the corner (0.21, 0) onto the left edge, the point a
+        // third up the right edge onto the line two thirds up. The corner
+        // lands at 0.21 / (1 + ∛2) = 0.0929236 m.
+        Crease(Aligned(
+            pair: (
+                PointOntoLine(point: ((0.21, 0.0)), line: (((0.0, 0.0)), ((0.0, 0.21)))),
+                PointOntoLine(point: ((0.21, 0.07)), line: (((0.0, 0.14)), ((0.21, 0.14)))),
+            ),
+            lands: ((0.0, 0.0929236)),
+        )),
+        // 3: O7. The point (0.05, 0.25) onto the bottom edge, at a right
+        // angle to the left edge, whose lower end stays.
+        Crease(Aligned(
+            pair: (
+                LineOntoItself((((0.0, 0.0)), ((0.0, 0.297)))),
+                PointOntoLine(point: ((0.05, 0.25)), line: (((0.0, 0.0)), ((0.21, 0.0)))),
+            ),
+            lands: ((0.0, 0.0)),
+        )),
+        // 4: O4 as in step 0, with a landing 5 mm up the left edge: no line
+        // lands within a millimetre of it.
+        Fold(
+            line: Aligned(
+                pair: (OnFold(((0.1, 0.15))), LineOntoItself((((0.0, 0.0)), ((0.21, 0.0))))),
+                lands: ((0.0, 0.005)),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)

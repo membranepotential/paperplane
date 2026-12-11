@@ -6,7 +6,12 @@
 use paper_geom::{Angle, DVec2, Line2};
 use serde::{Deserialize, Serialize};
 
-use crate::{Alignments, Paper, PaperError, SheetSize};
+use crate::{Paper, PaperError, SheetSize};
+
+mod alignments;
+
+pub use alignments::{Alignment, Alignments, AlignmentsError, SamePoint, Segment};
+pub(crate) use alignments::{Incidence, Mover, Pair};
 
 /// A point on the unfolded sheet, in paper coordinates (metres).
 ///
