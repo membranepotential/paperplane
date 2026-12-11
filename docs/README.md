@@ -1,20 +1,20 @@
 # Paperplane documentation
 
-Paperplane is a paper airplane simulator with two stages. In the fold stage the player folds a blank sheet step by step. In the throw stage a physics simulation flies the result. This folder holds the plan: why the simulator is built the way it is, how each part works, and in which order it gets built.
+Paperplane is a paper airplane simulator. It starts in a gallery with eight preset planes and a blank A4 sheet. On the fold screen the step Fold folds the sheet step by step, tucks and reverse folds included, and the step Shape opens the wings and the keel and bends corners. On the throw screen a physics simulation flies the plane; with the switch "Paper bends" the paper gives way under the air, and a card reports the flight and names its cause. It runs as a native program and in the browser, also on a phone. Planes can be saved and opened again, and every session keeps a log of what the player did. How to start it and what to try: [TRY-IT.md](TRY-IT.md).
 
-The foundation is built (milestone M0). Folding, flight and rendering are next, see [ROADMAP.md](ROADMAP.md).
+This folder describes the program as it is on `main`: why it is built the way it is and how each part works. What comes next is in [the plan from 2026-12-11](ROADMAP.md#the-plan-from-2026-12-11); history is in [archive/](archive/README.md).
 
 ## Start here
 
 | Document | Read it for |
 |---|---|
-| [Design decisions](#design-decisions) | The decision records D1 to D37 and D40, each kept with the topic it shapes. A change that departs from a decision updates the decision in the same commit, with reasons. |
+| [Design decisions](#design-decisions) | Every decision record, from D1 to the last row of the table, each kept with the topic it shapes; some numbers were never used. A change that departs from a decision updates the decision in the same commit, with reasons. |
 | [architecture/](architecture/README.md) | Language, renderer, crates, data flow, conventions, tests, web build. The session log: [design](architecture/logging.md), [where it is and how to read it](architecture/session-log.md). |
 | [folding/](folding/README.md) | The plane model: fold steps, rules, layers, thickness, creases, preset planes. How the engine computes it, with the mathematics: [folding/model.md](folding/model.md). |
 | [flight/](flight/README.md) | The physics: mass, air forces, integration, validation. How the model computes a flight, with the mathematics, and what it leaves out: [flight/model.md](flight/model.md). |
 | [rendering/](rendering/README.md) | The look and the renderer. How a frame is made, with the equations: [rendering/model.md](rendering/model.md). |
 | [interface/](interface/README.md) | Screens, layout, colours, type, fold and throw gestures, wording. |
-| [ROADMAP.md](ROADMAP.md) | Milestones, and how parallel subagents build them. |
+| [ROADMAP.md](ROADMAP.md) | The plan from 2026-12-11 in seven steps, and the rules of parallel work (D16). |
 | [REQUESTS.md](REQUESTS.md) | Every request and idea of the owner, with its state and where it is written down or built. |
 | [TRY-IT.md](TRY-IT.md) | How to start the program natively, in the browser and on a phone; what to try first; what is known to be weak. |
 | [archive/](archive/README.md) | History: plans, designs and evaluations that no longer describe the program. |
@@ -28,7 +28,7 @@ Reading order for a first pass: this page, then [folding](folding/README.md), [f
 
 ```text
 research/ ──────▶ decisions in the topic folders ──────▶ ROADMAP.md ──────▶ STATUS.md
-(facts, sources)  (what we build and why)                (order, workstreams)  (what runs now)
+(facts, sources)  (what is built and why)                (the plan, rounds)    (what runs now)
 
 folding/ ── PlaneGeometry ──▶ flight/ ── Trajectory ──▶ rendering/
     └────────── PlaneGeometry ─────────────────────────────▲
