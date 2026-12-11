@@ -148,16 +148,19 @@ mod tests {
     /// showed, and every gallery plane at 10 and 20 m/s. Since D93 The
     /// Stable at 25 m/s no longer stops at a wall 2 m behind the line, which
     /// the hall did not have: it completes its loop and lands on the floor.
+    /// Since the force of the turning air (D103) it lands after 2.29 s at
+    /// −1.66 m (2.27 s, −2.08 m before), and The Basic at 15 m/s after
+    /// 0.43 s at 3.24 m (0.42 s, 3.25 m).
     #[test]
     fn the_default_paper_flies_as_the_screens_stiff_paper() {
         let reviewed: [(&str, f64, AsOnTheScreen); 3] = [
             ("the_stable", 25.0, |ending| {
-                matches!(ending, Ending::Landed(at) if at.obstacle == Obstacle::Floor && near(at.time, 2.27)
-                        && near(at.distance, -2.08))
+                matches!(ending, Ending::Landed(at) if at.obstacle == Obstacle::Floor && near(at.time, 2.29)
+                        && near(at.distance, -1.66))
             }),
             ("the_basic", 15.0, |ending| {
-                matches!(ending, Ending::Landed(at) if at.obstacle == Obstacle::Floor && near(at.time, 0.42)
-                    && near(at.distance, 3.25))
+                matches!(ending, Ending::Landed(at) if at.obstacle == Obstacle::Floor && near(at.time, 0.43)
+                    && near(at.distance, 3.24))
             }),
             ("the_basic", 25.0, |ending| matches!(ending, Ending::FoldedUp(at) if near(at.time, 0.12))),
         ];

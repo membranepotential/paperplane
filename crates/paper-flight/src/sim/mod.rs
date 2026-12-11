@@ -239,7 +239,18 @@ impl Simulation {
     /// The bending now. `None` for a stiff flight, also for one whose
     /// bending is watched ([`Simulation::stiff_watched`]).
     pub fn shape(&self) -> Option<&Shape> {
-        self.flex.as_ref().filter(|bending| bending.air == Coupling::Flown).map(|bending| bending.flexing.shape())
+        self.coupled(Coupling::Flown)
+    }
+
+    /// The shape the paper of a watched flight ([`Simulation::stiff_watched`])
+    /// would bend to now: the shape that decides whether it folds up, which
+    /// the flight itself does not feel. `None` for every other flight.
+    pub fn watched_shape(&self) -> Option<&Shape> {
+        self.coupled(Coupling::Watched)
+    }
+
+    fn coupled(&self, air: Coupling) -> Option<&Shape> {
+        self.flex.as_ref().filter(|bending| bending.air == air).map(|bending| bending.flexing.shape())
     }
 
     /// The shape the flight started in (D61). `None` for a stiff flight and
@@ -481,9 +492,9 @@ impl Simulation {
     }
 
     /// The right-hand side of the equations of motion in the body frame. The
-    /// added mass counts as inertia only: `inverse_inertia` holds it (see the
-    /// doc, "Added mass"). Also the share of the air loads that the guard on
-    /// their power kept.
+    /// added mass counts as inertia, which `inverse_inertia` holds, and its
+    /// momentum adds one force, D103 (see the doc, "Added mass"). Also the
+    /// share of the air loads that the guard on their power kept.
     fn rate(&self, state: &RigidState) -> (Rate, f64) {
         let flow = self.flow(state);
         let ((force, torque), kept) = air_load_and_kept(self.model.lattices(), &flow);
@@ -502,12 +513,21 @@ impl Simulation {
     }
 
     /// The rates of the rigid body under the air force `force` and its
-    /// torque `torque` about the centre of mass, body frame.
+    /// torque `torque` about the centre of mass, body frame. The stiff, the
+    /// watched and the bending flight all come here; the bending flight
+    /// takes the added mass of the stiff plane, as its inertia does.
     fn motion_rate(&self, state: &RigidState, flow: &Flow, force: DVec3, torque: DVec3) -> Rate {
         let orientation = state.orientation.normalize();
         let (v, omega) = (-flow.air, flow.omega);
         let gravity = orientation.inverse() * DVec3::new(0.0, -self.environment.gravity, 0.0) * self.model.mass();
-        let force = force + gravity - omega.cross(v * self.model.mass());
+        // D103: the momentum of the air that moves with the plane, the first
+        // three rows of `ρ M_a (v, ω)`. It turns with the body frame as the
+        // plane's own momentum does, which gives the force `−ω × p` of Li and
+        // others (2022, eq. 4.1 and 4.2). Its partner in the torque, Munk's
+        // moment `−v × p`, stays out: the lattice carries it in attached flow.
+        let of_air = apply(&self.model.added_mass(), &[v.x, v.y, v.z, omega.x, omega.y, omega.z]);
+        let air_momentum = DVec3::new(of_air[0], of_air[1], of_air[2]) * flow.density;
+        let force = force + gravity - omega.cross(v * self.model.mass() + air_momentum);
         let torque = torque - omega.cross(self.model.inertia() * omega);
         let change = apply(&self.inverse_inertia, &[force.x, force.y, force.z, torque.x, torque.y, torque.z]);
         // `change` holds the rates of the body-frame components. The world

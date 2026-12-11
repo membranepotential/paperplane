@@ -272,6 +272,19 @@ pub fn energy(model: &FlightModel, environment: &Environment, state: &RigidState
         + 0.5 * environment.air_density * air
 }
 
+/// Watts: the power of the force of D103 on the plane, `(−ω × p) · v`, with
+/// `p` the momentum of the air that moves with it, the first three rows of
+/// `ρ M_a (v, ω)`, all in the body frame. Written here from the doc, not
+/// taken from the model, so that the energy tests check the model's sum.
+pub fn power_of_the_turning_air(model: &FlightModel, environment: &Environment, state: &RigidState) -> f64 {
+    let omega = state.angular_velocity;
+    let v = state.orientation.inverse() * state.velocity;
+    let motion = [v.x, v.y, v.z, omega.x, omega.y, omega.z];
+    let rows = model.added_mass().map(|row| row.iter().zip(motion).map(|(m, b)| m * b).sum::<f64>());
+    let momentum = DVec3::new(rows[0], rows[1], rows[2]) * environment.air_density;
+    -omega.cross(momentum).dot(v)
+}
+
 /// A plane with the area and the span that make coefficients of its loads.
 ///
 /// The coefficients follow the textbooks of flight mechanics: forces over

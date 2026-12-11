@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use common::{flex_model, preset, presets};
-use paper_flight::flex::{FlexModel, Layers, ReleaseShape};
+use paper_flight::flex::{FOLD_LIMIT, FlexModel, Layers, ReleaseShape};
 use paper_flight::structure::StiffnessParams;
 use paper_flight::{
     AeroParams, CheckedFlight, Ending, Environment, FOLD_TIME, FlightModel, FlightReport, MAX_FLIGHT_TIME, PHYSICS_DT,
@@ -217,6 +217,7 @@ fn step_returns_the_landing_of_a_flexible_flight() {
     };
     assert_eq!(simulation.ending(), Some(Ending::Landed(landing)));
     assert!(landing.distance > 1.0);
+    assert!(simulation.shape().is_some() && simulation.watched_shape().is_none());
 }
 
 fn the_basic() -> PlaneGeometry {
@@ -231,7 +232,9 @@ fn watched(flex: &Arc<FlexModel>, throw: ThrowParams) -> Simulation {
 /// `Simulation::new` bit for bit, step by step, and ends as it does unless
 /// a part folds up first. The dart at 10 m/s lands; `the_basic` at 15 m/s
 /// folds up on the way, by the rule of the flexible flight (D49), after a
-/// part has turned beyond the limit for `FOLD_TIME`.
+/// part has turned beyond the limit for `FOLD_TIME`. The watched shape is
+/// the one the rule reads: at the fold-up a part of it has turned beyond the
+/// limit (W5, weakness 24).
 #[test]
 fn a_watched_stiff_flight_flies_as_the_stiff_flight_bit_for_bit() {
     for (plane, speed, folds) in [(dart(), 10.0, false), (the_basic(), 15.0, true)] {
@@ -240,6 +243,7 @@ fn a_watched_stiff_flight_flies_as_the_stiff_flight_bit_for_bit() {
         let stiff = stiff(&model, throw(speed, 3.0));
         let mut watched = watched(&flex, throw(speed, 3.0));
         assert!(watched.shape().is_none(), "a watched flight draws the stiff plane");
+        assert!(watched.watched_shape().is_some());
         assert_eq!(watched.release_shape(), Some(ReleaseShape::Balanced));
         let mut steps = 0;
         let ending = loop {
@@ -254,6 +258,9 @@ fn a_watched_stiff_flight_flies_as_the_stiff_flight_bit_for_bit() {
         match ending {
             Ending::FoldedUp(fold_up) => {
                 assert!(folds);
+                let shape = watched.watched_shape().expect("a watched flight has a watched shape");
+                let turn = flex.part_turns(shape).iter().map(|turn| turn.length()).fold(0.0, f64::max);
+                assert!(turn > FOLD_LIMIT.radians(), "{:.1}°", turn.to_degrees());
                 assert!(fold_up.time < stiff.trajectory.ending.expect("an ending").time());
                 let first = watched.strains().first().expect("a part turned beyond the limit first");
                 assert!(first.time <= fold_up.time - FOLD_TIME + PHYSICS_DT / 2.0);
@@ -284,6 +291,7 @@ fn the_release_shape_says_whether_the_balance_settled() {
     let model = FlightModel::new(&dart()).unwrap();
     let stiff = Simulation::new(model, throw(30.0, 3.0), Environment::default(), AeroParams::default()).unwrap();
     assert_eq!(stiff.release_shape(), None);
+    assert!(stiff.shape().is_none() && stiff.watched_shape().is_none());
 }
 
 /// The corners of the bent panels, world frame, of a flexible flight in

@@ -81,7 +81,7 @@ Related:
 
 ## What was measured
 
-The numbers in this section were measured on the built model (W1 to W3 and FX4, December 2026; one thread, native, release build) unless they are marked as the prototype's. The prototypes were throwaway programs outside the repository, built on commit 0745510 of the flight model ([archive](../archive/flexible-plane-rounds-2026-12-10.md)).
+The numbers in this section were measured on the built model (W1 to W3 and FX4, December 2026; one thread, native, release build) unless they are marked as the prototype's. Since [D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others) (2026-12-11) the bending flight takes the force of the turning air as the stiff flight does; the flights on this page were measured before it, and slice N2 (D104) measures them again. The prototypes were throwaway programs outside the repository, built on commit 0745510 of the flight model ([archive](../archive/flexible-plane-rounds-2026-12-10.md)).
 
 ### Time scales
 
@@ -137,7 +137,7 @@ The prototype split the bending in the glide into three parts: the wings turn up
 | 16° | 0.761 | 4.77° | 8.11 m/s | 1.99 | 1.34 mN·m |
 | 30° | 0.587 | 5.27° | 8.48 m/s | 1.80 | 1.48 mN·m |
 
-Between 14° and 16° the lift of the flight model jumps by 10 %. That is a threshold of the stiff model, not physics, see [Findings in the flight model](#findings-in-the-flight-model).
+The lift of the rows at 0° to 10° and at 30° holds today. The rows at 14° and 16° were measured before D55, when the lift of the flight model jumped by 10 % between them; today the lift is 0.834 at 14° and 0.787 at 16° and falls smoothly in between, and the other columns of these two rows were not measured again ([Findings in the flight model](#findings-in-the-flight-model)).
 
 **What the two smaller parts change.** A lengthwise bend of the wings by 1° (rear half trailing edge down) raises the lift at the stiff glide by 11 % and moves the balance from 5.02° to 3.92°: the dart then glides at 7.74 m/s with a glide ratio of 2.20. A trailing edge bent up by 5.4° instead of 6° gives 4.68°, 7.21 m/s and 2.40. The trim reacts more to half a degree of lengthwise bend than to 5° of wing turn.
 
@@ -156,7 +156,7 @@ The figure shows the prototype's flight with one coordinate; it was not redrawn.
 | 25 m/s | 18.0 m, 12.6 m | 14.5 m, 12.3 m, 25.4° | 13.9 m, 12.5 m, 24.1° |
 | 30 m/s | hits the ceiling after 6.6 m | 6.5 m, 14.0 m, 29.1° | 9.2 m, 14.8 m, 28.1° |
 
-The build's columns are FX4's, with the hinges corrected (D47). The first mode and all 8 modes agree within 6 % on the wing turn up to 25 m/s, and within 0.1 m on the distance up to 20 m/s; at 25 m/s one mode flies 0.6 m (4 %) further. The test asserts 15 % and 10 %. Up to 20 m/s the flexible dart flies as far as the stiff one, within 0.2 m. The landing at 25 m/s, 4 m short of the stiff 18.0 m, flips with small changes: before the hinges were corrected, the two columns read 11.7 and 11.8 m.
+The build's columns are FX4's, with the hinges corrected (D47). The first mode and all 8 modes agree within 6 % on the wing turn up to 25 m/s, and within 0.1 m on the distance up to 20 m/s; at 25 m/s one mode flies 0.6 m (4 %) further. The test asserts 15 % and 10 %. Since D103 one mode flies 14.7 m at 25 m/s and eight modes 13.2 m, 11 % apart, with the wing turns still within 6 %; the test therefore holds the distance up to 20 m/s only: the landing at 25 m/s flips with small changes, as the next sentences say. Up to 20 m/s the flexible dart flies as far as the stiff one, within 0.2 m. The landing at 25 m/s, 4 m short of the stiff 18.0 m, flips with small changes: before the hinges were corrected, the two columns read 11.7 and 11.8 m.
 
 
 ### Released crooked
@@ -855,7 +855,7 @@ No measurement of a real paper plane bending in flight was found: nothing on win
 
 Found while measuring, not part of this design:
 
-- **The lift jumps when the wing angle passes a threshold.** Reshaping the wings in small steps changes the lift at a fixed state smoothly, then by 10 % to 22 % at once: `classic_dart` between 14° and 16° of added wing angle (0.863 to 0.761; in the build of December 2026 the dart's step lies between 10° and 14°, 0.913 to 0.834, measured in steps of 2° to 6° only), `the_stable` between 10° and 14° (0.904 to 0.734), `heavy_nosed` between 8° and 10° (0.926 to 0.701). These steps were measured before [D55](README.md#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way) spread the 30° rule of D22 over a band from 20° to 40°; they were not measured again. The player meets it when a shaping slider crosses the threshold.
+- **The lift no longer jumps when the wing angle passes a threshold.** Before [D55](README.md#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way) spread the 30° rule of D22 over a band from 20° to 40°, reshaping the wings in steps of 2° to 6° changed the lift at a fixed state smoothly and then by 10 % to 22 % at once: `classic_dart` between 14° and 16° of added wing angle, `the_stable` between 10° and 14°, `heavy_nosed` between 8° and 10°. Measured again on 2026-12-11 in steps of 0.5° from 0° to 30° (the lift at the stiff plane's trim angle and glide speed, the wing hinges lowered by the added angle), the lift falls without a step: the largest change per 0.5° is 0.012 of the lift of the stiff plane for `classic_dart` (near 12.5°), 0.015 for `the_stable` (near 7.5°) and 0.021 for `heavy_nosed` (near 10°), at most about 4 % per degree. The ends are the same as before: the dart keeps 0.913 at 10°, 0.834 at 14° and 0.587 at 30°; the drop that happened within 2° now spreads over the band of D55. The force of the turning air (D103) does not enter this measure, which is a steady state.
 - **Step 1 and the mesh differ by a factor of two** on the wing turn of the dart in its glide (2.44° against 1.1° with the keel held and 5.4° with the plane free, both loose, prototype). The held keel was too stiff in the prototype because held hinge lines 0.05 mm apart lock each other (W1). In the build: 1.58° with the wing's fold line held, 5.2° free, against step 1's 2.46° ([How far the paper bends, checked](#how-far-the-paper-bends-checked)). With paper made a million times stiffer and the creases as they are, the held wing turns by 0.02° only: the stacked layers of a fold cannot turn about their own creases without bending the paper, so the mesh's crease turn is set by the paper, not by `κ` alone.
 
 ## Open decisions

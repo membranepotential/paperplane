@@ -47,7 +47,7 @@ cargo run --release -p paper-cli -- --plane dart --speed 15 --elevation 10
 ```text
 plane:     dart, 4.99 g, centre of mass at x = -12.0 mm
 throw:     15.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
-landing:   the floor after 1.69 s, 15.92 m from the throw line (x 15.92, y 0.00, z +0.00 m)
+landing:   the floor after 1.69 s, 15.95 m from the throw line (x 15.95, y -0.00, z +0.00 m)
 flight:    glided; 1.69 s in the air, 2.73 m high at most, 8.4 m/s and 34° below the horizon at the end
 events:    1.69 s touched the floor
 tip:       bend the trailing edge up a little
@@ -80,9 +80,9 @@ cargo run --release -p paper-cli -- --plane weighted-plate --folds 6 --speed 2 -
 ```text
 plane:     weighted plate with 6 folds, 0.96 g, centre of mass at x = +8.4 mm
 throw:     2.0 m/s, heading 0.0°, elevation 0.0°, pitch 10.0°, bank 0.0°, yaw 0.0°, from 3.00 m
-landing:   the floor after 6.72 s, 11.07 m from the throw line (x 11.07, y 0.00, z -0.07 m)
-flight:    glided; 6.72 s in the air, 3.01 m high at most, 1.7 m/s and 15° below the horizon at the end
-events:    6.72 s touched the floor
+landing:   the floor after 6.74 s, 11.10 m from the throw line (x 11.10, y 0.00, z -0.07 m)
+flight:    glided; 6.74 s in the air, 3.01 m high at most, 1.7 m/s and 15° below the horizon at the end
+events:    6.74 s touched the floor
 tip:       none
 balance:   balanced; centre of mass at 33.1 % of the length behind the nose, neutral point at 23.1 %
 trim:      balances at 12.0° angle of attack, glides at 1.7 m/s, 15° below the horizon; stalls at 17.5°
@@ -101,7 +101,7 @@ cargo run --release -p paper-cli -- --plane dart --speed 15 --elevation 10 --csv
 ```text
 plane:     dart, 4.99 g, centre of mass at x = -12.0 mm
 throw:     15.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
-landing:   the floor after 1.69 s, 15.92 m from the throw line (x 15.92, y 0.00, z +0.00 m)
+landing:   the floor after 1.69 s, 15.95 m from the throw line (x 15.95, y -0.00, z +0.00 m)
 flight:    glided; 1.69 s in the air, 2.73 m high at most, 8.4 m/s and 34° below the horizon at the end
 events:    1.69 s touched the floor
 tip:       bend the trailing edge up a little
@@ -109,7 +109,7 @@ balance:   nose-heavy; centre of mass at 52.4 % of the length behind the nose, n
 trim:      balances at 0.0° angle of attack, glides at 14.1 m/s, 89° below the horizon; stalls at 36.0°
 speeds:    no range, the plane is not balanced; cannot fly level below 1.9 m/s
 yaw:       a small error of the release dies down; the two sides are alike
-trajectory: 3389 samples written to flight.csv
+trajectory: 3390 samples written to flight.csv
 ```
 
 The file has one row per physics step of 0.5 ms, starting at release:
@@ -145,9 +145,9 @@ cargo run --release -p paper-cli -- --program crates/paper-fold/presets/the_stab
 ```text
 plane:     the_stable, 4.52 g, centre of mass at x = +97.0 mm
 throw:     6.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
-landing:   the floor after 1.62 s, 7.20 m from the throw line (x 7.20, y 0.00, z +0.00 m)
-flight:    glided; 1.62 s in the air, 2.12 m high at most, 5.8 m/s and 29° below the horizon at the end
-events:    1.62 s touched the floor
+landing:   the floor after 1.63 s, 7.25 m from the throw line (x 7.25, y 0.00, z +0.00 m)
+flight:    glided; 1.63 s in the air, 2.12 m high at most, 5.8 m/s and 29° below the horizon at the end
+events:    1.63 s touched the floor
 tip:       none
 balance:   balanced; centre of mass at 43.4 % of the length behind the nose, neutral point at 51.7 %
 trim:      balances at 6.4° angle of attack, glides at 5.5 m/s, 17° below the horizon; stalls at 27.5°
@@ -166,14 +166,14 @@ cargo run --release -p paper-cli -- --program crates/paper-fold/presets/the_basi
 ```text
 plane:     the_basic, 4.52 g, centre of mass at x = +132.8 mm
 throw:     25.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
-folded up: part 2 gave way after 0.12 s under 26.2 times the weight (x 2.58, y 1.94, z -0.00 m)
-flight:    folded up in the air at part 2; 0.12 s in the air, 2.16 m high at most, 19.5 m/s and 30° below the horizon at the end
-events:    0.08 s strained at part 2 (23.8 times the weight); 0.12 s folded up at part 2 (26.2 times the weight)
+folded up: part 2 gave way after 0.12 s under 25.5 times the weight (x 2.57, y 1.95, z -0.00 m)
+flight:    folded up in the air at part 2; 0.12 s in the air, 2.16 m high at most, 19.1 m/s and 30° below the horizon at the end
+events:    0.08 s strained at part 2 (23.6 times the weight); 0.12 s folded up at part 2 (25.5 times the weight)
 tip:       throw slower
 balance:   balanced; centre of mass at 52.5 % of the length behind the nose, neutral point at 40.1 %
 trim:      balances at 13.2° angle of attack, glides at 3.0 m/s, 19° below the horizon; stalls at 36.0°
 speeds:    no range, the path dips by more than 30° from every level throw; cannot fly level below 1.8 m/s
-yaw:       a small error of the release grows; the two sides are alike
+yaw:       a small error of the release dies down; the two sides are alike
 report:    written to flight.json
 ```
 

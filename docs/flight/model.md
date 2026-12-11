@@ -565,11 +565,36 @@ $$\mathbf{M}_a = \sum_{\text{strips}} \mu \left[ m_e \begin{pmatrix} \hat{\mathb
 
 *In words: every strip adds mass for motion along its normal, seen from the centre of mass, and inertia for spin about its span axis. $\mu$ is the scale of the strip's family: $\mu_k = m_p\, m_k^{-1.27} / \left( (m_1^{-1.27} + m_2^{-1.27})\, m_k \right)$.*
 
-Only the inertial part of the added mass enters the equations of motion (formula (31)). The two terms of ideal-fluid theory that couple velocity and rotation (among them Munk's moment) are left out, for four reasons given in [Added mass](README.md#added-mass).
+The added mass enters the equations of motion twice: as inertia, on the left of formula (31), and through the force of the turning air (D103), below.
+
+**The force of the turning air (D103).** The air that moves with the plane has the momentum
+
+$$\mathbf{p} = \rho \left[ \mathbf{M}_a \begin{pmatrix} \mathbf{v}_b \\ \boldsymbol{\omega} \end{pmatrix} \right]_{1..3} \tag{30a}$$
+
+*In words: the first three rows of the added mass times the motion, so the momentum along each body axis that the air carries. The rows hold $\mathbf{r} \times \hat{\mathbf{n}}$, so a plane that turns about its centre of mass carries air as its strips move, not as its centre of mass moves.*
+
+Like the plane's own momentum $m\,\mathbf{v}_b$, $\mathbf{p}$ is written in the body axes, and they turn with $\boldsymbol{\omega}$. A momentum that stays the same in the world changes in turning axes by $-\boldsymbol{\omega} \times \mathbf{p}$. Kirchhoff's equations for a body in an ideal fluid therefore contain the force $-\boldsymbol{\omega} \times \mathbf{p}$ and, in the torque, Munk's moment $-\mathbf{v}_b \times \mathbf{p}$ and $-\boldsymbol{\omega} \times \mathbf{L}$, with $\mathbf{L}$ the last three rows. The model keeps the force and leaves out both torques:
+
+$$\mathbf{F}_{\text{turn}} = -\boldsymbol{\omega} \times \mathbf{p} \tag{30b}$$
+
+*In words: a plate that falls face-on and pitches at the same time carries air along its normal; the turn swings that momentum toward the chord, and the plate feels a push along its chord. For a plate that swings like a falling leaf the push turns each swing back before the plate can turn over.*
+
+The sign and frame follow Li et al. (2022), equations (4.1) and (4.2): their plate in plane flow has the terms $+m_{22}\,\omega\,v_y^{CV}$ along the chord and $-m_{11}\,\omega\,v_x^{CV}$ across it. With $\boldsymbol{\omega} = \omega\,\hat{\mathbf{z}}$ and $\mathbf{p} = (m_{11} v_x, m_{22} v_y, 0)$, (30b) gives $(m_{22}\,\omega\,v_y, -m_{11}\,\omega\,v_x, 0)$, the same terms. Their velocity is that of the centre of volume, $\mathbf{v}^{CV} = \mathbf{v}_b + \boldsymbol{\omega} \times \mathbf{r}_{CV}$; (30a) holds the same through its rows $\mathbf{r} \times \hat{\mathbf{n}}$. Their equations (4.7) and (4.8) are the same equations written with the velocity of the centre of mass.
+
+Munk's moment stays out because the lattice carries it in attached flow: the lift of a plate at a small angle acts at its quarter chord, which is the place where Munk's moment of the ideal fluid puts it. In separated flow the moment comes from the measured centre of pressure (D11). Adding Munk's moment would count it twice. The four reasons of [Added mass](README.md#added-mass) hold for Munk's moment and are kept there.
+
+`Simulation::motion_rate` in `sim/mod.rs` adds (30b) for every flight: the stiff flight, the watched flight and the bending flight. The bending flight takes $\mathbf{M}_a$ of the stiff plane, as it takes the stiff plane's inertia ([D46](flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates)). That is an approximation: a wing turned up by $\theta$ turns its normals by $\theta$, and the share $\sin^2\theta$ of its added mass along $y$ moves to $z$, 3 % at 10° (our arithmetic from (30), not measured in the model).
+
+**What the force does to the energy.** Its power $P_{\text{turn}} = -(\boldsymbol{\omega} \times \mathbf{p}) \cdot \mathbf{v}_b = \boldsymbol{\omega} \cdot (\mathbf{v}_b \times \mathbf{p})$ is not zero. With Munk's moment the two together do no work, $-(\boldsymbol{\omega} \times \mathbf{p}) \cdot \mathbf{v}_b - (\mathbf{v}_b \times \mathbf{p}) \cdot \boldsymbol{\omega} = 0$; alone the force can raise the energy of plane and air, or lower it. In the flights of the tests the other air loads mostly take out more than the force puts in:
+
+- In the 120 drops of an A4 sheet from 2 m (`tests/turning_air.rs`), the energy of plane and air never rises above its lowest value before. The air experiments measured the energy of the centre of mass alone, without the air and the spin, and saw it rise by at most 0.043 m of height; that energy also changes when the plane hands energy to the air that moves with it.
+- On the folded planes of the corpus with random throws and on the random planes of `tests/robustness.rs`, a single step can raise the energy, by up to 1.7·10⁻³ of the kinetic energy: these are planes that spin fast. The tests subtract the work of (30b) over each step and then find no rise above rounding.
+
+The energy guard of [section 9](#the-energy-guard) does not limit (30b): it scales the loads of the strips, and (30b) is not one of them.
 
 **Assumptions and limits.** The two table values 0.58 and 0.76 behind the exponent 1.27 are quoted from memory in the code and are **unverified** ([note 06](../research/06-aerodynamic-data.md#added-mass)). The sum runs surface by surface, so it steps when a bend cuts a wing in two: by 0.5 % (classic dart) to 12 % (The Stable) in the largest force entry (`added_mass.rs`, module comment; ignored test `added_mass_at_a_bend` in `tests/trim.rs`). Stacked sheets that are not one surface each get their own added mass.
 
-**Code and tests.** `added_mass.rs`; `strip_load` in `aero/strip.rs`; `Simulation::rate` in `sim/mod.rs`. Tests: `a_rectangle_damps_its_roll_as_polhamus_says` and `a_fin_behind_the_centre_of_mass_turns_the_nose_into_the_wind_and_damps_the_yaw` (`tests/derivatives.rs`), `a_tumbling_plate_sinks_as_slowly_as_measured` (`tests/validation.rs`), `a_folded_sheet_that_spins_about_its_normal_gains_no_energy` (`tests/robustness.rs`).
+**Code and tests.** `added_mass.rs`; `strip_load` in `aero/strip.rs`; `Simulation::motion_rate` in `sim/mod.rs`. Tests: `a_rectangle_damps_its_roll_as_polhamus_says` and `a_fin_behind_the_centre_of_mass_turns_the_nose_into_the_wind_and_damps_the_yaw` (`tests/derivatives.rs`), `a_tumbling_plate_is_carried_by_the_lift_from_turning` and `the_plates_fly_lis_four_modes_in_his_order` (`tests/validation.rs`), `a_folded_sheet_that_spins_about_its_normal_gains_no_energy` (`tests/robustness.rs`); for (30b) the three tests of `tests/turning_air.rs`: 120 drops of an A4 sheet, plates without ends, and `front_four` over a band of speeds.
 
 **The classic dart.** The largest entries of $\rho\,\mathbf{M}_a$ at $\rho$ = 1.225 kg/m³:
 
@@ -587,11 +612,11 @@ Only the inertial part of the added mass enters the equations of motion (formula
 
 ### Forces and moments
 
-`Simulation::rate` in `sim/mod.rs` sums the loads of all strips of the active lattices, weighted by (9), into one force $\mathbf{F}$ and one torque $\boldsymbol{\tau}$ about the centre of mass, both in body axes. Gravity in body axes is $\mathbf{g}_b = \mathbf{q}^{-1} (0, -g, 0)\, \mathbf{q}$. Newton's and Euler's equations in the turning body frame, with the added mass on the left:
+`Simulation::rate` in `sim/mod.rs` sums the loads of all strips of the active lattices, weighted by (9), into one force $\mathbf{F}$ and one torque $\boldsymbol{\tau}$ about the centre of mass, both in body axes. Gravity in body axes is $\mathbf{g}_b = \mathbf{q}^{-1} (0, -g, 0)\, \mathbf{q}$. Newton's and Euler's equations in the turning body frame, with the added mass on the left and the momentum $\mathbf{p}$ of the air (30a) on the right:
 
-$$\left( \begin{pmatrix} m\,\mathbf{1} & \mathbf{0} \\ \mathbf{0} & \mathbf{I} \end{pmatrix} + \rho\,\mathbf{M}_a \right) \begin{pmatrix} \dot{\mathbf{v}}_b \\ \dot{\boldsymbol{\omega}} \end{pmatrix} = \begin{pmatrix} \mathbf{F} + m\,\mathbf{g}_b - \boldsymbol{\omega} \times m\,\mathbf{v}_b \\ \boldsymbol{\tau} - \boldsymbol{\omega} \times \mathbf{I}\,\boldsymbol{\omega} \end{pmatrix} \tag{31}$$
+$$\left( \begin{pmatrix} m\,\mathbf{1} & \mathbf{0} \\ \mathbf{0} & \mathbf{I} \end{pmatrix} + \rho\,\mathbf{M}_a \right) \begin{pmatrix} \dot{\mathbf{v}}_b \\ \dot{\boldsymbol{\omega}} \end{pmatrix} = \begin{pmatrix} \mathbf{F} + m\,\mathbf{g}_b - \boldsymbol{\omega} \times \left( m\,\mathbf{v}_b + \mathbf{p} \right) \\ \boldsymbol{\tau} - \boldsymbol{\omega} \times \mathbf{I}\,\boldsymbol{\omega} \end{pmatrix} \tag{31}$$
 
-*In words: mass times acceleration equals air force plus weight; inertia times angular acceleration equals air torque. The terms with $\boldsymbol{\omega} \times$ appear because the axes turn with the body. The air adds $\rho\,\mathbf{M}_a$ to the mass and inertia. The model inverts the 6 × 6 matrix once per plane.*
+*In words: mass times acceleration equals air force plus weight; inertia times angular acceleration equals air torque. The terms with $\boldsymbol{\omega} \times$ appear because the axes turn with the body; they turn the momentum of the air as well as the plane's own, which is the force (30b). The air adds $\rho\,\mathbf{M}_a$ to the mass and inertia. The model inverts the 6 × 6 matrix once per plane.*
 
 The state itself changes by
 
@@ -607,7 +632,9 @@ $$\chi = \min\left( 1,\; \frac{0.98\, \max\left( -P_{other},\, 0 \right)}{P} \ri
 
 *In words: the group's loads are multiplied by $\chi$, so a group may hand the plane at most 98 % of the power that the other group takes away at the same moment (`GUARD_MARGIN` 0.02).*
 
-The guard is a safety net, not physics. In the corpus of test flights it acts in 3 of 270 flights, all of `guides_and_folds_along_creases`, and never scales a group below 0.26 (the counts and their test: [README, "How often the guard acts"](README.md#how-often-the-guard-acts)). In a glide it does nothing.
+The guard sees the loads of the strips only. The force of the turning air (30b) is not one of them and can feed power; its energy is in [section 8](#8-rotation-damping-rotational-lift-added-mass-yaw-and-roll).
+
+The guard is a safety net, not physics. In the corpus of test flights it acts in 2 of 270 flights, both of `guides_and_folds_along_creases`, and never scales a group below 0.32 (the counts and their test: [README, "How often the guard acts"](README.md#how-often-the-guard-acts)). In a glide it does nothing.
 
 ### Integrator and step
 
@@ -1372,7 +1399,7 @@ All estimates use these numbers. They come from the program (`paper-cli`, sectio
 
 **In the model.** Absent. The floor only ends the flight.
 
-**Size.** Phillips and Hunsaker (2013, *J. Aircraft* 50(4), 1226–1233) fit lifting-line solutions of wings near the ground. Their fit for an elliptic wing (Eq. 10) leaves 0.51 of the drag due to lift at $h/b$ = 0.1, 0.77 at 0.25 and 0.91 at 0.5, with $h$ the height and $b$ the span: it removes 49 %, 23 % and 9 %. Hoerner and Borst's older formula gives 0.51, 0.81 and 0.92. The lift at the same angle rises by their Eq. 11 to 1.51, 1.23 and 1.09 times for an aspect ratio of 1.28, but that lies outside the range of their fit (aspect ratio 4 to 20), and lifting-line theory needs a span several times the chord, which a dart does not have. So for a dart these are orders of magnitude ([research 14, section 3](../research/14-dart-aerodynamics.md#3-phillips-and-hunsaker-ground-effect-from-lifting-line-theory)). The classic dart has $b$ = 108 mm: it loses a quarter of its drag due to lift in the last 27 mm of height, which it crosses in 0.01 s at its sink of 2.6 m/s. A glider of 200 mm span that sinks at 1 m/s spends 0.05 s below a quarter span. With up to half of its drag due to lift removed there, it gains of the order of 10 cm of distance **[estimated with McCormick's misprinted factor; not recomputed with these]**.
+**Size.** Phillips and Hunsaker (2013, *J. Aircraft* 50(4), 1226–1233) fit lifting-line solutions of wings near the ground. Their fit for an elliptic wing (Eq. 10) leaves 0.51 of the drag due to lift at $h/b$ = 0.1, 0.77 at 0.25 and 0.91 at 0.5, with $h$ the height and $b$ the span: it removes 49 %, 23 % and 9 %. Hoerner and Borst's older formula gives 0.51, 0.81 and 0.92. The lift at the same angle rises by their Eq. 11 to 1.51, 1.23 and 1.09 times for an aspect ratio of 1.28, but that lies outside the range of their fit (aspect ratio 4 to 20), and lifting-line theory needs a span several times the chord, which a dart does not have. So for a dart these are orders of magnitude ([research 14, section 3](../research/14-dart-aerodynamics.md#3-phillips-and-hunsaker-ground-effect-from-lifting-line-theory)). The classic dart has $b$ = 108 mm: it loses a quarter of its drag due to lift in the last 27 mm of height, which it crosses in 0.01 s at its sink of 2.6 m/s. In its glide 0.18 of the drag grows with the lift (`Handling::drag_from_lift`, [D24](README.md#d24-the-speeds-a-plane-takes-from-the-phugoid-with-drag)), so its whole drag falls by about 4 % at a quarter span and 9 % at a tenth. It crosses the last half span, 54 mm of height, on about 0.14 m of floor; a glide 4 % to 9 % flatter there gains below 1 cm. A glider of 200 mm span with a glide ratio of 4, half of whose drag grows with the lift, crosses its last 0.1 m of height on 0.4 m of floor and loses on average about a quarter of that drag there, an eighth of its whole drag: at most about 5 cm, if its path flattened at once, which it does not, since the path turns at the pace of the phugoid. **Our estimate with the elliptic fit of Phillips and Hunsaker above; the rise of the lift is left out because their fit does not cover aspect ratios near 1. The model's drag due to lift is mostly the tilt of the plate force, $C_L \tan\alpha$, not the induced drag of lifting-line theory, so the ratios hold for it as orders of magnitude only ([research 14](../research/14-dart-aerodynamics.md#3-phillips-and-hunsaker-ground-effect-from-lifting-line-theory)).** The earlier "of the order of 10 cm" came from McCormick's factor with a misprint and is withdrawn.
 
 **Direction.** A slightly longer and flatter end of the glide: below 1 % of distance and time for every preset **[estimated]**. Trim and roll stability change in the stabilising direction by amounts that small.
 

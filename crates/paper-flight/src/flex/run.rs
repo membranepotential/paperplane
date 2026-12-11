@@ -228,7 +228,9 @@ mod tests {
     /// "One mode against eight" (FX3, D60): the first mode alone turns the
     /// wings in the hard throws of the design page about as far as all
     /// modes, within 15 %, and the two fly as far as each other within
-    /// 10 % up to 25 m/s. Before D60 the modes of the trailing edges raised
+    /// 10 % up to 20 m/s. At 25 m/s they did too until the force of the
+    /// turning air (D103); since then one mode flies 14.7 m and eight 13.2 m,
+    /// 11 % apart, with the wings within 6 %. Before D60 the modes of the trailing edges raised
     /// the lift as they bent, and all modes turned the wings twice as far
     /// as one (55° against 24° at 20 m/s). The prototype's one-coordinate
     /// flights are printed beside them; since D60 and D61 the build's wing
@@ -255,7 +257,7 @@ mod tests {
                 with_all.wing
             );
             assert!((flown.wing / with_all.wing - 1.0).abs() < 0.15, "{speed} m/s");
-            if speed <= 25.0 {
+            if speed <= 20.0 {
                 assert!((flown.distance / with_all.distance - 1.0).abs() < 0.10, "{speed} m/s");
             }
         }

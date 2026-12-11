@@ -1,6 +1,6 @@
 # Flight: the next model
 
-**This page is a design. Nothing on it is built.** The program on `main` flies as [model.md](model.md) and [flexible-plane.md](flexible-plane.md) say. As a slice of this page is built, its text moves to those pages, and when all of it is built or dropped this page goes to the [archive](../archive/README.md).
+**This page is a design. D103 is built and has moved to the program's pages; nothing else on it is built.** The program on `main` flies as [model.md](model.md) and [flexible-plane.md](flexible-plane.md) say. As a slice of this page is built, its text moves to those pages, and when all of it is built or dropped this page goes to the [archive](../archive/README.md).
 
 Written on 2026-12-11 for step 3 of [the plan](../ROADMAP.md#step-3-the-flight-model-designed-before-it-is-built). Back to the [flight page](README.md) or the [documentation hub](../README.md).
 
@@ -18,7 +18,7 @@ The page follows the plan's rule for choosing a model ([How the plan chooses its
 
 | Question of step 3 | Answer | State |
 |---|---|---|
-| A sheet that falls as a real one | One force of the air that the model leaves out today, taken from a measured law without a new constant, stops a dropped stiff A4 sheet from turning over ([D103](#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others)) | decided, slice N1 |
+| A sheet that falls as a real one | One force of the air that the model left out, taken from a measured law without a new constant, stops a dropped stiff A4 sheet from turning over ([D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others)) | built, slice N1 |
 | The thrown sheet | Still turns over once with every air law that keeps the measured plates. Whether bending prevents that in a real sheet is not known ([open questions](#open-questions-and-the-experiments-that-answer-them)) | open |
 | Hard throws that give different results at different step sizes | Two numeric causes, both cheap to remove ([D104](#d104-the-airs-loads-on-the-bending-shapes-are-renewed-every-step-and-the-mesh-is-8-mm)) | decided, slice N2 |
 | The owner's coin and hanging sheet | Solved on the mesh with exact angles, the coin gives 26 to 30 mm where he read 22 to 27 mm. That solver becomes the reference of the tests ([D105](#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending)) | decided, slice N3 |
@@ -28,34 +28,7 @@ The page follows the plan's rule for choosing a model ([How the plan chooses its
 
 ## D103: The air pushes a turning plate sideways: the added-mass force of Li and others
 
-**Decision.** The stiff flight model gets one more force: $-\boldsymbol{\omega} \times \mathbf{p}$, where $\mathbf{p} = \rho\,\mathbf{M}_a\,\mathbf{v}$ is the momentum of the air that moves with the plane ([model.md, section 8](model.md) builds $\mathbf{M}_a$). It is the force of Li and others (2022, equations 4.7 and 4.8; [research 16](../research/16-flight-modes.md)) at factor 1. The matching moment of ideal theory (Munk's moment, $-\mathbf{v} \times \mathbf{p}$) is **not** added: the lattice already carries it in attached flow, so adding it would count it twice, and measurements on tumbling plates find the ideal moment far too large (Andersen and others 2005).
-
-**What it rests on.** No new constant. The added masses are the model's own. The factor 1 is Li's.
-
-**Cases.** Chosen on: the A4 sheet released at 2 m/s from 14 m in both directions, six single drops, the owner's first logged throw, Li's six plates, plates without ends at two values of the inertia, the presets at 6 and 10 m/s. Held back and opened only after the choice: 120 drops of the A4 sheet from 2 m with drawn release errors, the owner's second throw, plates without ends at five more values, the presets at 8 m/s.
-
-| Held-back case | Model on `main` | With the force |
-|---|---|---|
-| 120 drops of a stiff A4 sheet from 2 m: drops with a turn-over | 24 | 0 |
-| The same: landings beyond 1 m | 29 | 0 |
-| Plates without ends at inertia 0.19 / 0.27 / 1.0 / 2.2: flutter, tumble, tumble, tumble | met | met |
-| Presets at 8 m/s, largest change of the distance | | +8.8 % (The Basic) |
-
-Li's four modes of a plate with a shifted centre of mass (tumble, unsteady, glide, dive) stay as on `main`. One case is met neither on `main` nor with the force: at inertia 0.48 the model's plate flutters over the top without net turning, where the measured plate of Andersen and others tumbles.
-
-**The test that would break it.** A tumbling plate must also descend as measured. The model's plate at inertia 0.3 descends at about 13° below the horizon with the force (9° on `main`), where Andersen and others measured 35.8° on plates one eighth of their chord thick, in water. That is a warning and not yet a verdict, because their plate is thick and ours thin. A filmed drop of a small stiff card in air (turning rate and descent angle) is the clean test; if the model fails it, the missing part is most likely the wake's memory, and the approach of strips without memory is at its limit for tumbling.
-
-**What changes for a player.** A blank sheet that is dropped swings two to five times and lands within a metre. The presets keep their class; seven of eight change their distance by less than 9 %.
-
-**The guard that goes.** The preset `front_four` at 6 m/s lands at +2.4 m, +1.3 m or behind the thrower for throws of 5.7, 6.0 and 6.2 m/s on `main`. A test that pins its distance within 15 % guards nothing. Slice N1 replaces it by a test of its class over a band of speeds.
-
-**Rejected, each by a run in the real model.**
-
-- The first design's sum of the drag along the chord (D95): it turns Li's tumbling plate and the long plate at inertia 0.30 into fluttering ones.
-- A lift that follows the angle with a delay of 1 to 2 chords: no source in the library; 14 to 17 turn-overs in 120 drops remain; it breaks the border between fluttering and tumbling at two points.
-- The force together with Munk's moment at a fitted fraction: any fraction below 1 is a fit, and already 0.05 moves two presets by 15 to 20 %.
-- The vortex lift moved to 43 % of the chord: it raises the balance angle of The Basic by 8° and of `front_four` by 3.5°, and both then fail.
-- A stall angle that follows the sweep of the leading edge: changes nothing in a throw (the presets fly below it). It stays a candidate for the dart's greatest lift, which needs a test of a held wing first.
+Built in slice N1 on 2026-12-11. The decision, its cases and its numbers now live in [the flight page, D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others), its derivation in [model.md, section 8](model.md#8-rotation-damping-rotational-lift-added-mass-yaw-and-roll).
 
 ## D104: The air's loads on the bending shapes are renewed every step, and the mesh is 8 mm
 

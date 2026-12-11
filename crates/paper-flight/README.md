@@ -183,11 +183,11 @@ assert!((glide.speed - 1.7).abs() < 0.1 && (glide.descent.degrees() - 15.4).abs(
 let speeds = handling.throw_speeds().unwrap();
 assert!((speeds.slowest - 1.3).abs() < 0.1 && (speeds.fastest - 2.4).abs() < 0.1);
 
-// The default throw has 5 m/s: too fast. The plate rears up, stalls three
-// times and drifts back behind the throw line.
+// The default throw has 5 m/s: too fast. The plate rears up, stalls twice
+// and drifts back behind the throw line.
 let flight = simulate(model.clone(), ThrowParams::default(), environment, params, 60.0).unwrap();
 let report = FlightReport::new(&flight, &handling, &params).unwrap();
-assert_eq!(report.class, FlightClass::RepeatedStalls { stalls: 3 });
+assert_eq!(report.class, FlightClass::RepeatedStalls { stalls: 2 });
 assert_eq!(report.tip, Some(Tip::ThrowSlower { below: Some(speeds.fastest) }));
 
 // Thrown at its glide speed it glides, and there is nothing to change.
@@ -350,7 +350,8 @@ cargo test -p paper-flight --test handling -- --nocapture corpus   # prints the 
 | Unit tests | `src/*.rs` | Mass properties against textbook values; surfaces from stacked panels; the lattice against lift slopes of rectangular and delta wings, roll due to sideslip and the lift of a pitching wing; the plate model across the flow; the added mass of long and square plates; input checks, the throw attitude, the landing, halving the time step |
 | Validation | `tests/validation.rs` | The rows of D13 about flight in the vertical plane: parabola, terminal speed, symmetry, energy, phugoid, flight modes of a plate, glide ratio |
 | Yaw and roll | `tests/lateral.rs` | Where a dart lands beside the centre line, how sideslip and bank decay or grow with and without fins and dihedral |
-| Robustness | `tests/robustness.rs` | Eleven hand-built planes, random planes and the folded planes of the corpus with wild throws: finite numbers, no gain of energy, no side force on a symmetric plane, forces that change continuously with the flow direction, and the speed of the simulation |
+| Turning air | `tests/turning_air.rs` | The held-back cases of the force of the turning air (D103): 120 drops of an A4 sheet with drawn release errors, plates without ends from fluttering to tumbling, `front_four` over a band of speeds |
+| Robustness | `tests/robustness.rs` | Eleven hand-built planes, random planes and the folded planes of the corpus with wild throws: finite numbers, no gain of energy beyond the work of the force of the turning air, no side force on a symmetric plane, forces that change continuously with the flow direction, and the speed of the simulation |
 | Folded planes | `tests/corpus_flights.rs` | Every plane of the fold program corpus (`crates/paper-fold/presets/`, `crates/paper-fold/tests/corpus/`) at 5, 10 and 15 m/s, released cleanly and 3° off in yaw and roll: finite numbers, no plane comes down more slowly than paper can, a plane that tumbles does not glide far, the preset planes fly nose first and land near the line of the throw; the guard on the power of the air loads acts rarely and keeps most of a load (in 3 of the 270 flights, keeping at least 0.26 of a group); and the classic dart thrown at 9 m/s lands after 8 to 13 m. Flights that break a rule today are listed in the test as known failures with a bound on the rule's measure; the test fails for a new one, for a listed one that passes again, and for a listed one past its bound |
 | Handling values | `tests/handling.rs` | Values with known answers: the neutral point of a rectangular wing lies near its quarter chord wherever the weight is; the plate of Li et al. balances only with weight in front; a plane released in the glide that `Handling` gives stays in it; the stall speed grows with the root of the weight; a sideslip grows or dies down as the sign of the sideslip stiffness says; a plane with unequal sides is lopsided, and one with a side that lies a paper thickness off is not (D30); a level throw at the edges of the speed range glides and one far above it rears up; every corpus plane gets consistent values. Over the presets: the path swings by 30° at the ends of the speed range; a throw at a speed the plane takes glides and gets no tip, a slower one gets the tip to throw faster; where a small error of the release is said to die down, a release 3° off does not roll the plane off at any speed it takes |
 | Trim of the presets | `tests/trim.rs` | A tool more than a test (`cargo test --release -p paper-flight --test trim -- --ignored --nocapture sweep`): bends the trailing edge of each preset up and down and prints balance, glide, speeds and flights for every setting, the polar of each plane with the share of each cause, and the flights that come closest to the sources. One test runs by default: the bend it makes is mirror-symmetric and moves the trim |
@@ -545,7 +546,8 @@ cargo test -p paper-flight --release --lib flex::checks::the_wings -- --ignored 
 
 | Item | Meaning |
 | --- | --- |
-| `Simulation::shape()` | The bending now: a `Shape` with `sizes()` (metres per mode) and `rates()`. `None` for a stiff flight |
+| `Simulation::shape()` | The bending now: a `Shape` with `sizes()` (metres per mode) and `rates()`. `None` for a stiff flight, also for a watched one |
+| `Simulation::watched_shape()` | The shape the paper of a watched flight (`Simulation::stiff_watched`) would bend to now, which decides whether it folds up and which the flight does not feel. `None` for every other flight |
 | `Simulation::advance()` | One step of `PHYSICS_DT`; returns the `Ending` once the flight is over: `Landed` or, for a flexible or watched flight, `FoldedUp`. `step()` returns a `Landing` only and stops silently at a fold-up |
 | `Simulation::ending()` | The `Ending`, `None` while the plane is in the air |
 | `FlexModel::bent(shape)` | The bent `PlaneGeometry` for the display; `part_turns(shape)` the turn of each part against its fold line |
