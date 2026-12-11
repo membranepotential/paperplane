@@ -47,9 +47,9 @@ A general engine such as Rapier solves contacts and joints between many bodies. 
 | Vector maths | glam (`DVec2`, `DVec3`, `DQuat`) | Small, fast, 64-bit types available. |
 | Files | serde, with RON for fold programs | Readable text files for presets and saved planes. |
 | Tests | built-in test harness, proptest for property tests | Fold rules and conservation laws suit property tests well. |
-| Web build | wasm-bindgen and trunk | Produces a static site. trunk is not installed yet (`pacman -S trunk`). |
+| Web build | wasm-bindgen and trunk | Produces a static site. `mise.toml` pins the trunk version; `mise install` fetches it. |
 
-**Versions.** We pin versions when we create the workspace, not in this document. One constraint is known: each egui-wgpu release works with exactly one wgpu major version. We therefore take the newest egui release and the wgpu version it requires, even if a newer wgpu exists.
+**Versions.** Rust crate versions are pinned in `Cargo.toml` and `Cargo.lock`, tools such as trunk, node and cargo-deny in `mise.toml`, not in this document. One constraint is known: each egui-wgpu release works with exactly one wgpu major version. We therefore take the newest egui release and the wgpu version it requires, even if a newer wgpu exists.
 
 ## D4: Pure core and thin shell
 
@@ -64,47 +64,50 @@ paper-cli ─────▶ paper-flight, paper-fold
 
 | Crate | Content | Depends on |
 |---|---|---|
-| `paper-geom` | Convex polygons in 2D and 3D: split by a line, overlap test, area, triangulation. Lines, 2D isometries, tolerances. Unit newtypes. | glam |
+| `paper-geom` | Convex polygons in 2D: split by a line, overlap test, area, triangulation. Lines, 2D isometries, tolerances. Unit newtypes. | glam, serde |
 | `paper-fold` | `FoldProgram`, `Packet`, `fold()`, `shape()`, `PlaneGeometry`, fold rules, landmarks, FOLD export, preset files. | paper-geom |
-| `paper-flight` | Mass properties, aerodynamic surfaces, force model, integrator, throw, landing, `simulate()`. | paper-fold (only for `PlaneGeometry`), paper-geom |
-| `paper-render` | wgpu renderer: paper mesh, hall, shadows, lines, cameras. Draws to a window or to an image. | paper-fold, wgpu |
+| `paper-flight` | `FlightModel` (mass properties and aerodynamic surfaces of one plane), force model, integrator, throw, landing, `simulate()`. | paper-fold (only for `PlaneGeometry`), paper-geom |
+| `paper-render` | wgpu renderer: paper mesh, hall, shadows, lines, cameras. Draws to a window or to an image in memory. | paper-geom, paper-fold, wgpu, egui-wgpu |
 | `paper-app` | Event loop, the two stages, input, panels, web entry point. | all of the above, winit, egui |
-| `paper-cli` | Command-line tool without graphics: fold a preset, fly it, print the result, write a trajectory file or an image. | paper-fold, paper-flight, paper-render (optional) |
+| `paper-cli` | Command-line tool without graphics: fly a fixture plane or a plane folded from a fold program file, print the result, write a trajectory (CSV) and a report (JSON). | paper-geom, paper-fold, paper-flight |
 
 `paper-cli` exists so that tests, continuous integration and coding agents can check results without a window.
 
 ## Data flow
 
 ```text
-                 Fold stage                            Throw stage
-player input ─▶ FoldProgram ─▶ Packet ─▶ PlaneGeometry ─┬─▶ MassProperties ─┐
-                (source of truth)                       ├─▶ AeroSurfaces ───┼─▶ simulate ─▶ Trajectory
-                                                        │   ThrowParams ────┘        │
+                 Fold stage                              Throw stage
+player input ─▶ FoldProgram ─▶ Packet ─▶ PlaneGeometry ─┬─▶ FlightModel ─┐
+                (source of truth)                       │   ThrowParams ─┼─▶ simulate ─▶ Trajectory
+                                                        │   Environment ─┘        │
                                                         └─▶ paper mesh ─▶ renderer ◀─┘
 ```
 
-- The `FoldProgram` is the only stored state of a plane ([D6](../folding/README.md#d6-the-fold-program-is-the-only-stored-state)). Packet, geometry, mass and meshes are derived and recomputed when it changes.
+- The `FoldProgram` is the only stored state of a plane ([D6](../folding/README.md#d6-the-fold-program-is-the-only-stored-state)). Packet, geometry, flight model and meshes are derived and recomputed when it changes.
 - `PlaneGeometry` is the one type that crosses from folding to flight and rendering ([D9](../folding/README.md#d9-shaping-opens-folds-to-hinge-angles)).
-- A flight is a pure function: `simulate(plane, throw, environment, params) -> Trajectory`. The flight screen calls a stepping version of it to show the flight live. A replay is the stored trajectory.
+- `FlightModel::new(&PlaneGeometry)` computes what does not change during a flight: mass, centre of mass, inertia, aerodynamic surfaces and their vortex lattices.
+- A flight is a pure function: `simulate(model, throw, environment, params, max_time) -> Result<Trajectory, SimulationError>`. The flight screen steps a `Simulation` itself to show the flight live. A replay is the stored trajectory. A plane that bends in flight goes through `simulate_paper` instead.
 
 ## Application state
 
 ```rust
 enum Stage {
-    Fold(FoldStage),     // editing the fold program, shaping
+    Gallery { replacing: Option<Replacement> }, // the start screen, before the three steps
+    Fold(FoldView),                             // Flat: the Fold step; Shaped: the Shape step
     Throw(ThrowStage),
 }
 
-enum ThrowStage {
-    Aiming { plane: FlightReady, throw: ThrowParams },
-    Flying { sim: Simulation },
-    Landed { result: FlightResult, trajectory: Trajectory },
+struct ThrowStage {
+    plane: FlightReady,
+    session: Result<Box<Session>, ModelError>, // the throwing, or why the plane cannot fly
 }
 ```
 
-`FlightReady` holds the geometry, mass properties and aerodynamic surfaces. It can only be built from a fold program that folds and shapes without error. The throw stage therefore cannot be entered with a broken plane.
+The `Session` holds a `Phase` that says what the throw screen is doing: aiming, flying, landed, replay, or a series of throws and its result. The table of phases is in the [paper-app README](../../crates/paper-app/README.md). The plane in work and the state of each screen (`FoldState`, `ThrowState`) live outside `Stage`, so they stay when the player changes the step.
 
-The gallery is a stage of its own in the program (`state::Stage::Gallery { replacing }`). The question before the gallery replaces a changed plane is part of it, so the question ends when the player leaves the gallery and cannot block another screen.
+`FlightReady` holds the shaped `PlaneGeometry`. It can only be built from a fold program that folds and shapes without error (`Plane::flight_ready`). The throw stage therefore cannot be entered with a broken plane. The `FlightModel` is built later, inside the `Session`; a plane that the model refuses (`ModelError`) gets a stage whose screen says why.
+
+The gallery is a stage of its own. The question before it replaces a changed plane lives in `Gallery { replacing }`, so the question ends when the player leaves the gallery and cannot block another screen.
 
 The shell, not the core, owns the GPU. When the GPU fails, a pure rule (`graphics::faults` in `paper-app`) decides what the window does: draw again, draw with less, tell the player, or connect anew while the core keeps the plane. See the [paper-app README](../../crates/paper-app/README.md#gpu-errors).
 
@@ -116,7 +119,7 @@ The shell, not the core, owns the GPU. When the GPU fails, a pure rule (`graphic
 - **Tolerances.** Geometry comparisons use one named constant in `paper-geom`. No bare `1e-9` in the code.
 - **Errors.** Each crate has one error enum per operation (`FoldError`, `ShapeError`). Errors carry the data the interface needs to explain the problem, for example which facet blocks a fold. No panics for player mistakes.
 - **Purity.** `paper-geom`, `paper-fold` and `paper-flight` contain pure functions and plain data. No global state, no clocks, no randomness without a seed.
-- **Lints.** `cargo fmt`, `cargo clippy -- -D warnings`. `unsafe` is forbidden outside `paper-render`.
+- **Lints.** `cargo fmt`, `cargo clippy -- -D warnings`. `unsafe` is forbidden in every crate (`unsafe_code = "forbid"` in the workspace lints).
 
 ## Tests
 
@@ -125,11 +128,10 @@ The shell, not the core, owns the GPU. When the GPU fails, a pure rule (`graphic
 | Unit | Polygon operations, single fold steps, mass of simple shapes, force on a single plate | Each crate |
 | Property | Random legal fold sequences keep area and mass, keep distances on the paper, and satisfy Kawasaki and Maekawa | `paper-fold` |
 | Physics validation | The table in [flight, D13](../flight/README.md#d13-validation-before-tuning) | `paper-flight` |
-| Presets | Every preset folds, shapes and flies without error | `paper-fold`, `paper-cli` |
-| Golden trajectories | Stored results of a few flights. A change in physics shows up as a diff that must be approved. | `paper-flight` |
+| Presets | Every preset folds, shapes and flies without error | `paper-fold`, `paper-flight` |
 | Image | The renderer draws small scenes and compares parts of each picture with each other, so the tests hold on every backend; the app draws whole screens and compares them with stored pictures within a tolerance | `paper-render` (`look_test.rs`), `paper-app` (`golden.rs`) |
 
-Continuous integration runs format check, clippy, all tests, and the web build.
+Continuous integration ([`ci.yml`](../../.github/workflows/ci.yml)) has four jobs. `check` runs the format check, clippy (native and for wasm), all tests and the shader lint. `dependencies` runs `cargo deny`. `windows` builds and tests the workspace on Windows. `web` runs the trunk build and the Playwright browser tests.
 
 ## Web
 
@@ -138,13 +140,13 @@ Continuous integration runs format check, clippy, all tests, and the web build.
 - The fold and physics code is identical on both targets. Only `paper-app` contains target-specific code: the start of the event loop and file access (files natively, browser storage on the web).
 - **Mobile browsers** are a target. Input therefore goes through pointer events that cover mouse and touch alike, no action needs a keyboard or a right click, and the panels fit a narrow screen. The renderer has a low-detail setting for weak GPUs.
 - The web build asks the browser for the high-performance GPU. On the development laptop Firefox otherwise picks the integrated GPU, which was about 15 times slower ([measurement](../research/05-technology.md#webgpu-on-this-machine)). If the browser only offers a software adapter for WebGPU, the build uses WebGL2 instead.
-- Hosting: decided later. Any static host works. GitHub Pages is the obvious choice once the repo is on GitHub.
+- Hosting: decided later. Any static host works. The repository has no remote; the CI file is written for GitHub Actions and has never run, so GitHub Pages would fit once the repository is on GitHub.
 
 ## A later release on Steam
 
 The owner may release the program on Steam if it turns out well (noted 2026-12-09). Nothing is built for this yet. The design must not close the way, so these rules hold from now on:
 
-- **Portable native code.** The program must build and run on Windows, Linux and macOS. No code may assume Linux: paths come from the platform's standard folders, never from fixed paths, and wgpu picks the graphics backend (Direct3D 12, Vulkan, Metal). CI builds for Windows as soon as the app shell is merged.
+- **Portable native code.** The program must build and run on Windows, Linux and macOS. No code may assume Linux: paths come from the platform's standard folders, never from fixed paths, and wgpu picks the graphics backend (Direct3D 12, Vulkan, Metal). CI builds and tests the workspace on Windows (job `windows`).
 - **Platform services stay at the edge.** Saving, sharing planes, achievements and the like go through small interfaces in `paper-app`. The core crates never know about a store. A Steam build then adds one implementation; the web build has another.
 - **Sharing fits the data model.** A plane is its fold program ([D6](../folding/README.md#d6-the-fold-program-is-the-only-stored-state)), a small text file. That is what a shared plane on a workshop page would contain, and what a cloud save would hold.
 - **Controller and small screen.** The Steam Deck has a 1280 by 800 screen and a controller. The interface is tested at that size, and every action must stay reachable without a keyboard, as the phone layout already requires. Controller input is a later item.

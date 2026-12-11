@@ -64,7 +64,7 @@ Source: ch. 4, "The World-Record Plane: Suzanne", 35 numbered steps: 16 for fold
 
 Collins' own words for the wing fold (step 14): "Start close to the nose and roll the wing over so that the raw edge just touches the rear corner of the plane."
 
-**Where the wing fold ends (derived).** On the folded packet the "raw edge" is the long side edge of the sheet, which forms the top edge of the packet behind the nose folds. The "rear corner of the plane" is the rear end of the spine. A fold line from the nose tip to a point on the trailing edge that makes the folded-over top edge pass through that corner is unique. I solved it numerically (script kept in the scratch folder of this round, not in git): the line ends **54.4 % of the way from the spine to the top corner**, 57.2 mm above the spine on A4 (53.5 mm on Letter trimmed by 19 mm). Starting the fold 3 or 6 mm behind the tip moves the end by less than 0.5 mm. Step photo 14 shows the dashed line ending at about 53 % (**measured from the picture**), which agrees. The fold line meets the spine at 16.6°.
+**Where the wing fold ends (derived).** On the folded packet the "raw edge" is the long side edge of the sheet, which forms the top edge of the packet behind the nose folds. The "rear corner of the plane" is the rear end of the spine. A fold line from the nose tip to a point on the trailing edge that makes the folded-over top edge pass through that corner is unique. I solved it numerically (script `wing.py` in `library/scripts/` of the checkout, not in the repository): the line ends **54.4 % of the way from the spine to the top corner**, 57.2 mm above the spine on A4 (53.5 mm on Letter trimmed by 19 mm). Starting the fold 3 or 6 mm behind the tip moves the end by less than 0.5 mm. Step photo 14 shows the dashed line ending at about 53 % (**measured from the picture**), which agrees. The fold line meets the spine at 16.6°.
 
 ### Comparison with page 08 and the preset
 
@@ -422,7 +422,7 @@ Most useful first.
    - Curved late in the glide: "Adjust the tail." (Collins)
    - Spun or rolled over: "Give the wings more upward angle (a Y from behind), or a bigger fin." (Collins; Toda and Dewar)
    - Thrown harder than last time and dived or turned: "Harder throws need more up elevator." (Collins)
-8. **Corrections to research pages 01, 08 and 12** (not edited here):
+8. **Corrections to research pages 01, 08 and 12** (not edited when I wrote this page). *Made on 2026-12-11* (a later round): all six rows for page 01, all nine rows for page 08 and both rows for page 12 (page 12 had them already). Each is marked "corrected 2026-12-11" on its page. The table stays as the record of what was wrong.
 
 | Page | Where | Correction |
 |---|---|---|

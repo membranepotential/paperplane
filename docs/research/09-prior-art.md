@@ -159,27 +159,27 @@ For stalls and dives I found no source on what visualisation works. My own propo
 
 Ordered by value for effort. "Confidence" is my belief that the idea improves the result.
 
-| # | Idea | Comes from | Affects | Effort | Confidence |
-|---|---|---|---|---|---|
-| 1 | Make point-to-point and line-to-line drags the primary fold gesture. Snap to facet corners and line intersections, commit on release. Offer explicit mode buttons instead of touch-size or hidden modes. | CHI 2009 study | Folding (UI), D7 | Small | High |
-| 2 | Balance panel before the throw: centre of mass, neutral point or centre of pressure, signed margin, a one-line verdict and a tip. | Paper Planes Lab, KSP, XFLR5 | Game loop, flight | Small | High |
-| 3 | Classify every flight (stall, nose dive, recovery glide, spin out, clean glide) and say it on the landing screen. | EPFL behaviour groups, Paper Planes Lab verdict | Game loop, flight | Small | High |
-| 4 | Instant free retry, undo of the last fold, no cost per attempt. | Young on KSP | Game loop | Small | High |
-| 5 | Share a design as a short code of the `FoldProgram`. | Paper Planes Lab | Game loop, folding | Small | Medium |
-| 6 | "Throw it N times" with small random throw changes. Show a spread, not one distance. | Paper Planes Lab, EPFL | Flight, game loop | Small | High |
-| 7 | Export FOLD with face orders and check it in Flat-Folder (MIT) in a test script. | Flat-Folder | Folding tests | Small | Medium |
-| 8 | Keep D5's single global stack order. Do not build a layer solver. | Akitaya, Demaine, Ku | Folding | None | High |
-| 9 | Keep the simple translucency term (`n · l` on the back, divided by layers). No BSSRDF. | Habel et al. | Rendering | None | High |
-| 10 | Pin runs side by side and replay with a ghost of the previous best. | Paper Planes Lab, whatifs.fun | Game loop | Medium | Medium |
-| 11 | Auto-trim hint: suggest the trailing-edge bend that zeroes the pitching moment at the design speed. | Pteromys cost terms | Flight, game loop | Medium | Medium |
-| 12 | Validate flight against filmed real throws of the presets, fitting only a few parameters. | Pteromys fitting | Flight (D13) | Medium | Medium |
-| 13 | Use ReferenceFinder offline to author preset folds that need fractional positions. Optionally show "how to fold at 1/3" hints in the game. | ReferenceFinder | Folding, presets | Medium | Medium |
-| 14 | Angle-of-attack gauge with the stall angle marked, plus a stall replay with force arrows. | My own proposal, FoilSim's plots for context | Teaching, rendering | Medium | Medium, unverified |
-| 15 | Baked AO and baked sky ambient for the hall. Use layer-count darkening for the paper. Skip screen-space AO at first. | GTAO, Unity thread | Rendering | Medium | Medium |
-| 16 | Sweep one parameter and plot distance. Offer an "optimise" challenge. | Paper Planes Lab, FoilSim | Flight, game loop | Medium | Medium |
-| 17 | Light shafts from soft additive cones in the hall, not the screen-space radial blur. | GPU Gems 3 limits | Rendering | Medium | Low, unverified |
-| 18 | A dedicated guided tuck step, because users cannot invent one. | CHI 2009 | Folding (later) | Large | Medium |
-| 19 | Do not copy Pteromys' learned coefficients or Rabbit Ear code. | Pteromys scope, GPL-3.0 | Flight, folding | None | High |
+| # | Idea | Comes from | Affects | Effort | Confidence | On `main` (2026-12-11) |
+|---|---|---|---|---|---|---|
+| 1 | Make point-to-point and line-to-line drags the primary fold gesture. Snap to facet corners and line intersections, commit on release. Offer explicit mode buttons instead of touch-size or hidden modes. | CHI 2009 study | Folding (UI), D7 | Small | High | Built: the fold tools "Point to point", "Edge to edge" and "Two points" ([D56](../interface/README.md#d56-a-fold-line-makes-a-fold-a-tuck-or-a-reverse-fold-from-a-list-the-engine-fills)). |
+| 2 | Balance panel before the throw: centre of mass, neutral point or centre of pressure, signed margin, a one-line verdict and a tip. | Paper Planes Lab, KSP, XFLR5 | Game loop, flight | Small | High | Built: the Balance tab on the fold screen, with a verdict line (REQUESTS row 104 asks for better wording). |
+| 3 | Classify every flight (stall, nose dive, recovery glide, spin out, clean glide) and say it on the landing screen. | EPFL behaviour groups, Paper Planes Lab verdict | Game loop, flight | Small | High | Built: the class of a flight, [D20](../flight/README.md#d20-a-flight-report-from-the-trajectory-and-the-model) and [D36](../flight/README.md#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-tip-keeps-its-promise). |
+| 4 | Instant free retry, undo of the last fold, no cost per attempt. | Young on KSP | Game loop | Small | High | Built: undo and redo on the fold screen (interface page). |
+| 5 | Share a design as a short code of the `FoldProgram`. | Paper Planes Lab | Game loop, folding | Small | Medium | Not checked on 2026-12-11. |
+| 6 | "Throw it N times" with small random throw changes. Show a spread, not one distance. | Paper Planes Lab, EPFL | Flight, game loop | Small | High | Built: "Throw it 20 times" (REQUESTS row 83). |
+| 7 | Export FOLD with face orders and check it in Flat-Folder (MIT) in a test script. | Flat-Folder | Folding tests | Small | Medium | Built in part: FOLD export in `crates/paper-fold/src/fold_file.rs`; the check in Flat-Folder was not confirmed here. |
+| 8 | Keep D5's single global stack order. Do not build a layer solver. | Akitaya, Demaine, Ku | Folding | None | High | Not checked on 2026-12-11. |
+| 9 | Keep the simple translucency term (`n · l` on the back, divided by layers). No BSSRDF. | Habel et al. | Rendering | None | High | Not checked on 2026-12-11. |
+| 10 | Pin runs side by side and replay with a ghost of the previous best. | Paper Planes Lab, whatifs.fun | Game loop | Medium | Medium | Not checked on 2026-12-11. |
+| 11 | Auto-trim hint: suggest the trailing-edge bend that zeroes the pitching moment at the design speed. | Pteromys cost terms | Flight, game loop | Medium | Medium | Not checked on 2026-12-11. |
+| 12 | Validate flight against filmed real throws of the presets, fitting only a few parameters. | Pteromys fitting | Flight (D13) | Medium | Medium | Not checked on 2026-12-11. |
+| 13 | Use ReferenceFinder offline to author preset folds that need fractional positions. Optionally show "how to fold at 1/3" hints in the game. | ReferenceFinder | Folding, presets | Medium | Medium | Not checked on 2026-12-11. |
+| 14 | Angle-of-attack gauge with the stall angle marked, plus a stall replay with force arrows. | My own proposal, FoilSim's plots for context | Teaching, rendering | Medium | Medium, unverified | Not checked on 2026-12-11. |
+| 15 | Baked AO and baked sky ambient for the hall. Use layer-count darkening for the paper. Skip screen-space AO at first. | GTAO, Unity thread | Rendering | Medium | Medium | Not checked on 2026-12-11. |
+| 16 | Sweep one parameter and plot distance. Offer an "optimise" challenge. | Paper Planes Lab, FoilSim | Flight, game loop | Medium | Medium | Not checked on 2026-12-11. |
+| 17 | Light shafts from soft additive cones in the hall, not the screen-space radial blur. | GPU Gems 3 limits | Rendering | Medium | Low, unverified | Not checked on 2026-12-11. |
+| 18 | A dedicated guided tuck step, because users cannot invent one. | CHI 2009 | Folding (later) | Large | Medium | Not checked on 2026-12-11. |
+| 19 | Do not copy Pteromys' learned coefficients or Rabbit Ear code. | Pteromys scope, GPL-3.0 | Flight, folding | None | High | Not checked on 2026-12-11. |
 
 ## Sources
 

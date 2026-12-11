@@ -445,7 +445,7 @@ In order of weight. Each point says what was measured, what I conclude, and what
 
 ## What should change on other pages
 
-I did not edit these pages; these are the changes I propose.
+I did not edit these pages; these are the changes I proposed. The list stays as the record of what was wrong. *Made on 2026-12-11* (a later round): every change to pages 06, 08, 11 and 12 below, each marked in place on the page it corrects with "corrected 2026-12-11" or "added 2026-12-11". Two deviations: the Torres and Mueller row for the DTIC report stays in the Failed downloads of 06 (the report holds the complete data set); the Ng item proposed for page 12 is not a new item because Ng et al. is fetched and read (section 7). *Not made:* the changes to the flight docs, last bullet (a later round).
 
 - **[06: aerodynamic data](06-aerodynamic-data.md):**
   - Ground effect: replace "the full paper of Phillips and Hunsaker could not be read" with the fits of section 3 and the table of ratios; note that Prandtl's factor gives about twice the reduction of the modern fits and check how Wieselsberger defines `h`. Remove the row of Phillips and Hunsaker from Failed downloads.

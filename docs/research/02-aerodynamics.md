@@ -32,7 +32,9 @@ The authors drop thin plates with the centre of mass at different positions alon
 | 0.24 | Smooth gliding |
 | 0.31 | Diving |
 
-The cause is the **centre of pressure**, the point where the total air force acts. On a thin plate it moves with the angle of attack. At small angles it sits near the quarter-chord point. At large angles it moves back toward mid-chord. If the centre of mass sits near the quarter-chord point, any disturbance in angle produces a torque that turns the plate back. This is the whole stability mechanism of a paper plane, and it is why folding more layers into the nose matters.
+*Added 2026-12-11, from [page 16](16-flight-modes.md#the-mode-map-in-numbers):* the same experiment in water (acrylic plates, Re 10³ to 10⁴) gives borders at 0.017 (fluttering to progressive fluttering), 0.15 (to bounding), 0.22 (to gliding) and 0.29 (to diving). The air points above are the ones that table lists for paper.
+
+The cause is the **centre of pressure**, the point where the total air force acts. On a thin plate it moves with the angle of attack. At small angles it sits near the quarter-chord point. At large angles it lies 0.12 to 0.13 chords ahead of mid-chord (between 15° and 30°) and reaches mid-chord at 90° (corrected 2026-12-11, see [page 16](16-flight-modes.md#the-experiments)). If the centre of mass sits near the quarter-chord point, any disturbance in angle produces a torque that turns the plate back. This is the whole stability mechanism of a paper plane, and it is why folding more layers into the nose matters.
 
 Their force model, which reproduces all modes above:
 
@@ -61,7 +63,7 @@ The model also contains **added mass**: a body that accelerates through air must
 Li et al. is a 2D model. Real planes need two corrections. Both are standard results; we did not read the primary sources in full.
 
 - **Aspect ratio.** A wing with small span relative to its chord produces less lift per degree than a 2D plate. Helmbold's formula gives the lift slope `a = 2π·AR / (2 + √(AR² + 4))` with `AR = span² / area`. **Unverified** (from memory).
-- **Vortex lift.** Sharp-edged swept wings, like the delta shape of a dart, gain extra lift from vortices along the leading edge. Polhamus' leading-edge suction analogy gives `C_L = K_p · sin α · cos² α + K_v · sin² α · cos α`. The formula is confirmed by the NASA reports; the values of `K_p` and `K_v` are not yet looked up.
+- **Vortex lift.** Sharp-edged swept wings, like the delta shape of a dart, gain extra lift from vortices along the leading edge. Polhamus' leading-edge suction analogy gives `C_L = K_p · sin α · cos² α + K_v · sin² α · cos α`. The formula is confirmed by the NASA reports; the values of `K_p` and `K_v` were not looked up on 2026-12-09. *As of 2026-12-11:* they are looked up in [page 06](06-aerodynamic-data.md#delta-wings-values-from-polhamus-own-report-opened-this-pass) and the formulas that give them are in [page 06](06-aerodynamic-data.md#formulas-for-k_p-and-k_v); the force model uses a side-edge vortex normal force `C_N = K_v sin² α` in `crates/paper-flight/src/aero/strip.rs`, built with [D29](../flight/README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide).
 
 ## How flight simulators handle the full range of angles
 
