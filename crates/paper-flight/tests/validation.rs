@@ -6,12 +6,10 @@
 
 use std::f64::consts::PI;
 
-use paper_flight::{
-    AeroParams, Environment, FlightModel, Hall, RigidState, Simulation, ThrowParams, Trajectory, simulate,
-};
+use paper_flight::{AeroParams, Environment, FlightModel, RigidState, Simulation, ThrowParams, Trajectory, simulate};
 use paper_fold::PlaneGeometry;
 use paper_fold::fixtures::{dart, flat_sheet, weighted_plate};
-use paper_geom::{Angle, DVec3};
+use paper_geom::{Angle, DVec3, HALL, Hall};
 
 mod common;
 use common::{corpus_planes, energy};
@@ -34,7 +32,7 @@ fn fly_with(
 /// Standard air in a hall large enough that nothing but the floor ends a
 /// flight from `release_height` within the test's time.
 fn open_air() -> Environment {
-    let hall = Hall { length: 10_000.0, width: 10_000.0, height: 1_000.0, throw_line: 100.0 };
+    let hall = Hall { start: -100.0, end: 9_900.0, half_width: 5_000.0, wall_height: 1_000.0, ..HALL };
     Environment { hall, ..Environment::default() }
 }
 

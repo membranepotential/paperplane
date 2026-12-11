@@ -580,20 +580,22 @@ fn a_stall_long_before_a_roll_over_names_the_flight_and_one_in_the_same_moment_d
 }
 
 #[test]
-fn a_clean_flight_that_ends_at_a_wall_or_any_that_ends_at_the_ceiling_is_named_after_that() {
+fn a_clean_flight_that_ends_at_a_wall_or_any_that_ends_at_the_roof_is_named_after_that() {
     let glider = glider();
-    let far_wall = report(&touched(flight(3.0, |_| GLIDING), Obstacle::Wall), &glider);
+    let far_wall = report(&touched(flight(3.0, |_| GLIDING), Obstacle::FarWall), &glider);
     assert_eq!((far_wall.class, far_wall.tip), (FlightClass::HitWall, None));
     // Up and back over the thrower's head, short of a loop.
     let back = |time: f64| Pose { speed: 8.0, climb: 170.0 * ramp(time, 0.2, 1.0), ..GLIDING };
-    let back_wall = report(&touched(flight(3.0, back), Obstacle::Wall), &glider);
+    let back_wall = report(&touched(flight(3.0, back), Obstacle::BackWall), &glider);
     assert_eq!(back_wall.class, FlightClass::HitWall);
     assert!(matches!(back_wall.tip, Some(Tip::ThrowSlower { below: Some(_) })), "{:?}", back_wall.tip);
     let up = |_| Pose { climb: 50.0, ..GLIDING };
-    let ceiling = report(&touched(flight(1.0, up), Obstacle::Ceiling), &glider);
-    assert_eq!((ceiling.class, ceiling.tip), (FlightClass::HitCeiling, Some(Tip::ThrowFlatter)));
-    // The ceiling stops a climb before it becomes anything else.
-    assert_eq!(class(&touched(flight(3.0, tumbling(3.0)), Obstacle::Ceiling)), FlightClass::HitCeiling);
+    let roof = report(&touched(flight(1.0, up), Obstacle::Roof), &glider);
+    assert_eq!((roof.class, roof.tip), (FlightClass::HitCeiling, Some(Tip::ThrowFlatter)));
+    // The roof stops a climb before it becomes anything else, and so does
+    // a beam under it.
+    assert_eq!(class(&touched(flight(3.0, tumbling(3.0)), Obstacle::Roof)), FlightClass::HitCeiling);
+    assert_eq!(class(&touched(flight(3.0, tumbling(3.0)), Obstacle::RoofBeam)), FlightClass::HitCeiling);
 }
 
 /// The wall is where the loop, the swerve or the stall took the plane: the
@@ -601,14 +603,14 @@ fn a_clean_flight_that_ends_at_a_wall_or_any_that_ends_at_the_ceiling_is_named_a
 #[test]
 fn a_flight_that_meets_a_wall_after_the_plane_did_something_is_named_after_what_it_did() {
     let glider = glider();
-    let looped = report(&touched(flight(3.0, looping(1.0)), Obstacle::Wall), &glider);
+    let looped = report(&touched(flight(3.0, looping(1.0)), Obstacle::FarWall), &glider);
     assert_eq!(looped.class, FlightClass::Loop { loops: 1 });
-    assert_eq!(looped.events.last(), Some(&FlightEvent::Touched { time: 3.0, obstacle: Obstacle::Wall }));
-    assert_eq!(class(&touched(flight(3.0, tumbling(3.0)), Obstacle::Wall)), FlightClass::Tumble { turns: 3 });
-    let side_wall = report(&touched(flight(3.0, turning_late(90.0)), Obstacle::Wall), &glider);
+    assert_eq!(looped.events.last(), Some(&FlightEvent::Touched { time: 3.0, obstacle: Obstacle::FarWall }));
+    assert_eq!(class(&touched(flight(3.0, tumbling(3.0)), Obstacle::BackWall)), FlightClass::Tumble { turns: 3 });
+    let side_wall = report(&touched(flight(3.0, turning_late(90.0)), Obstacle::SideWall), &glider);
     assert!(matches!(side_wall.class, FlightClass::TurnedAway { direction: Sideways::Right, .. }), "{side_wall:?}");
     assert_eq!(side_wall.tip, Some(Tip::ThrowStraighter));
-    let stalled = touched(flight(3.0, pitching_up(45.0)), Obstacle::Wall);
+    let stalled = touched(flight(3.0, pitching_up(45.0)), Obstacle::FarWall);
     assert_eq!(class(&stalled), FlightClass::StallAndRecovery);
 }
 
@@ -692,7 +694,7 @@ proptest! {
         let flown = match end {
             0 => flown,
             1 => landed(flown),
-            _ => touched(flown, Obstacle::Wall),
+            _ => touched(flown, Obstacle::SideWall),
         };
         let handling = glider();
         let fine = report(&flown, &handling);

@@ -66,8 +66,8 @@ impl Rest {
         let over_floor = last.velocity.with_y(0.0);
         let track = over_floor.normalize_or_zero();
         let slide = match ending.landing().map(|landing| landing.obstacle) {
-            Some(Obstacle::Wall) => -track * BOUNCE,
-            Some(Obstacle::Floor | Obstacle::Ceiling) | None => {
+            Some(Obstacle::BackWall | Obstacle::FarWall | Obstacle::SideWall) => -track * BOUNCE,
+            Some(Obstacle::Floor | Obstacle::Roof | Obstacle::RoofBeam) | None => {
                 track * (over_floor.length() * SLIDE_TIME).min(LONGEST_SLIDE)
             }
         };
@@ -242,7 +242,7 @@ mod tests {
     fn a_plane_that_ended_above_the_floor_comes_down_to_it() {
         let model = model();
         let high = RigidState { position: DVec3::new(30.0, 3.0, 0.0), velocity: DVec3::X * 6.0, ..nose_down() };
-        let at_wall = Rest::after(&landed(Obstacle::Wall, high.position), &high, &model, &dart());
+        let at_wall = Rest::after(&landed(Obstacle::FarWall, high.position), &high, &model, &dart());
         assert!(at_wall.duration() > 1.0 && at_wall.duration() < 2.0, "{} s for 3 m", at_wall.duration());
         let heights: Vec<f64> = (0..=20).map(|step| lowest_corner(&at_wall.pose(f64::from(step) * 0.1))).collect();
         assert!(heights.windows(2).all(|pair| pair[1] <= pair[0] + 1e-9), "it only falls: {heights:?}");

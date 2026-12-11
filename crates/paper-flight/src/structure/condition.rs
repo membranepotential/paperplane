@@ -6,7 +6,7 @@ use paper_geom::{Angle, DVec3};
 use super::StiffnessError;
 #[cfg(doc)]
 use super::StiffnessReport;
-use crate::{AeroParams, Environment, FlightModel, Hall, Simulation, SurfaceLoad, ThrowParams};
+use crate::{AeroParams, Environment, FlightModel, Simulation, SurfaceLoad, ThrowParams};
 
 /// The air loads of a [`StiffnessReport`] are computed at this speed, m/s,
 /// and scaled with the square of the speed. The force along each surface
@@ -66,6 +66,6 @@ pub(super) fn air_loads(
         ..ThrowParams::default()
     };
     // The hall plays no part; the default one has room for any plane.
-    let environment = Environment { hall: Hall::default(), ..*environment };
+    let environment = Environment { hall: paper_geom::HALL, ..*environment };
     Ok(Simulation::new(model.clone(), throw, environment, *aero)?.surface_loads())
 }

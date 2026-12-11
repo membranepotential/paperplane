@@ -52,7 +52,8 @@ use integrator::{Bent, BentRate, Rate, rk4_step};
 /// How a flight ended.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub enum Ending {
-    /// A corner of the plane touched the floor, a wall or the ceiling.
+    /// A corner of the plane touched the floor, a wall, the roof or a beam
+    /// under it.
     Landed(Landing),
     /// The air load folded the plane up. Only a flight with a stiffness
     /// check ([`CheckedFlight`]), a flexible flight
@@ -540,9 +541,9 @@ fn total_inertia(model: &FlightModel, air_density: f64) -> Mat6 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Hall, ThrowParams};
+    use crate::ThrowParams;
     use paper_fold::fixtures::{dart, weighted_plate};
-    use paper_geom::Angle;
+    use paper_geom::{Angle, HALL, Hall};
 
     fn simulation(plane: &paper_fold::PlaneGeometry, throw: ThrowParams) -> Simulation {
         let model = FlightModel::new(plane).unwrap();
@@ -613,9 +614,11 @@ mod tests {
     fn a_flight_ends_at_the_first_contact_and_stays_there() {
         let steep = ThrowParams { speed: 25.0, elevation: Angle::from_degrees(80.0), ..ThrowParams::default() };
         let mut simulation = simulation(&dart(), steep);
-        let landing = (0..20_000).find_map(|_| simulation.step()).expect("the throw reaches the ceiling");
-        assert_eq!(landing.obstacle, Obstacle::Ceiling);
-        assert!((landing.point.y - Hall::default().height).abs() < 1e-9);
+        let landing = (0..20_000).find_map(|_| simulation.step()).expect("the throw reaches the roof");
+        assert_eq!(landing.obstacle, Obstacle::Roof);
+        // On the roof's ellipse.
+        let (z, y) = (landing.point.z / HALL.half_width, (landing.point.y - HALL.wall_height) / HALL.rise);
+        assert!((z * z + y * y - 1.0).abs() < 1e-9, "{landing:?}");
         assert!(landing.time <= simulation.time() && landing.time > simulation.time() - PHYSICS_DT);
         assert_eq!(landing.distance, landing.point.x);
         let (state, time) = (*simulation.state(), simulation.time());
@@ -634,7 +637,7 @@ mod tests {
             release_height: 500.0,
             ..ThrowParams::default()
         };
-        let hall = Hall { length: 10_000.0, width: 10_000.0, height: 1_000.0, throw_line: 5_000.0 };
+        let hall = Hall { start: -5_000.0, end: 5_000.0, half_width: 5_000.0, wall_height: 1_000.0, ..HALL };
         let open_air = Environment { hall, ..Environment::default() };
         let fly = |heading: f64| {
             let throw = ThrowParams { heading: Angle::from_degrees(heading), ..throw };

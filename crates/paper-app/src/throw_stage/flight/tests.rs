@@ -382,7 +382,8 @@ fn the_pose_puts_the_centre_of_mass_where_the_flight_has_it() {
 
 #[test]
 fn a_throw_the_flight_model_refuses_gives_its_error() {
-    let low = Environment { hall: paper_flight::Hall { height: 1.0, ..Default::default() }, ..Default::default() };
+    let hall = paper_geom::Hall { wall_height: 0.4, rise: 0.6, ..paper_geom::HALL };
+    let low = Environment { hall, ..Default::default() };
     let refused = start(&mut airframe(), throw(9.0, 10.0, 0.0), low).map(|_| ());
     assert!(matches!(refused, Err(SimulationError::StartsOutsideHall { .. })), "{refused:?}");
     let too_fast = start(&mut airframe(), throw(500.0, 10.0, 0.0), Environment::default()).map(|_| ());

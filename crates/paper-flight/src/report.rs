@@ -135,7 +135,7 @@ impl Sideways {
 pub enum FlightClass {
     /// The air load folded the plane up ([`Ending::FoldedUp`]).
     FoldedUp { member: Member },
-    /// The flight ended at the ceiling.
+    /// The flight ended at the roof or a beam under it.
     HitCeiling,
     /// The flight ended at a wall, and the plane did none of the things of
     /// the classes from [`FlightClass::Tumble`] to
@@ -630,8 +630,8 @@ fn class(ending: Option<Ending>, motion: &Motion, numbers: &FlightNumbers, carri
         Some(Ending::Landed(landing)) => Some(landing.obstacle),
         None => None,
     };
-    // The ceiling stops a climb before it becomes anything else.
-    if obstacle == Some(Obstacle::Ceiling) {
+    // The roof stops a climb before it becomes anything else.
+    if matches!(obstacle, Some(Obstacle::Roof | Obstacle::RoofBeam)) {
         return FlightClass::HitCeiling;
     }
     if motion.tumbles > 0 && motion.tumbles >= motion.loops {
@@ -653,7 +653,9 @@ fn class(ending: Option<Ending>, motion: &Motion, numbers: &FlightNumbers, carri
         },
         None => match drifted(numbers) {
             Some(direction) => FlightClass::TurnedAway { direction, turn },
-            None if obstacle == Some(Obstacle::Wall) => FlightClass::HitWall,
+            None if matches!(obstacle, Some(Obstacle::BackWall | Obstacle::FarWall | Obstacle::SideWall)) => {
+                FlightClass::HitWall
+            }
             None if dived => FlightClass::Dive,
             None => FlightClass::Glide,
         },

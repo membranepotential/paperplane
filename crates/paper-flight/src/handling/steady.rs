@@ -6,7 +6,7 @@ use paper_geom::{Angle, DVec3};
 use super::phugoid::Response;
 use super::{Balance, BankAfterError, Glide, Handling, RELEASE_ERROR, ROLLED_OFF, Trim};
 use crate::aero::{Flow, air_load};
-use crate::{AeroParams, Environment, FlightModel, Hall, Simulation, ThrowParams};
+use crate::{AeroParams, Environment, FlightModel, Simulation, ThrowParams};
 
 /// The speed, m/s, at which the scans start. The air force grows with the
 /// square of the speed but for the friction, whose coefficient falls slowly
@@ -348,7 +348,8 @@ impl FlightModel {
         };
         // Open air: no floor and no wall ends the flight.
         let far = (speed * ERROR_TIME).max(self.reach()) * 4.0;
-        let hall = Hall { length: 2.0 * far, width: 2.0 * far, height: 2.0 * far, throw_line: far };
+        let hall =
+            paper_geom::Hall { start: -far, end: far, half_width: far, wall_height: 2.0 * far, ..paper_geom::HALL };
         let release = ThrowParams {
             speed,
             heading: Angle::ZERO,

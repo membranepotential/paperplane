@@ -326,8 +326,11 @@ pub fn event(event: &FlightEvent) -> String {
         FlightEvent::Strained { time: _, member: _, load_factor } => format!("Strained by {}", load(load_factor)),
         FlightEvent::Touched { time: _, obstacle } => match obstacle {
             Obstacle::Floor => "Touched the floor".to_owned(),
-            Obstacle::Wall => "Hit the wall".to_owned(),
-            Obstacle::Ceiling => "Hit the ceiling".to_owned(),
+            Obstacle::BackWall => "Hit the wall behind the throw line".to_owned(),
+            Obstacle::FarWall => "Hit the far wall".to_owned(),
+            Obstacle::SideWall => "Hit a side wall".to_owned(),
+            Obstacle::Roof => "Hit the roof".to_owned(),
+            Obstacle::RoofBeam => "Hit a beam under the roof".to_owned(),
         },
         FlightEvent::FoldedUp { time: _, member: _, load_factor } => format!("Folded up under {}", load(load_factor)),
     }
@@ -340,20 +343,21 @@ pub fn event_at(at: &FlightEvent) -> String {
 
 /// What happened in a flight that ended, and, if it ended behind the
 /// throw line, where: `behind` is what it ended on there. A plane that hit
-/// a wall or the ceiling there did not come down there.
+/// a wall, the roof or a beam there did not come down there.
 pub fn what_happened(class: &FlightClass, behind: Option<Obstacle>) -> String {
-    match (class, behind) {
-        (_, None) => sentence(class),
-        (FlightClass::HitWall, Some(Obstacle::Wall)) => "Hit the wall behind the throw line.".to_owned(),
-        (FlightClass::HitCeiling, Some(Obstacle::Ceiling)) => "Hit the ceiling behind the throw line.".to_owned(),
-        (_, Some(obstacle)) => {
-            let there = match obstacle {
-                Obstacle::Floor => "It came down behind the throw line.",
-                Obstacle::Wall => "It hit the wall behind the throw line.",
-                Obstacle::Ceiling => "It hit the ceiling behind the throw line.",
-            };
-            format!("{} {there}", sentence(class))
-        }
+    let Some(obstacle) = behind else { return sentence(class) };
+    let what = match obstacle {
+        Obstacle::Floor => return format!("{} It came down behind the throw line.", sentence(class)),
+        Obstacle::BackWall => "the wall behind the throw line",
+        // Not behind the line; named all the same.
+        Obstacle::FarWall => "the far wall",
+        Obstacle::SideWall => "a side wall behind the throw line",
+        Obstacle::Roof => "the roof behind the throw line",
+        Obstacle::RoofBeam => "a beam under the roof behind the throw line",
+    };
+    match class {
+        FlightClass::HitWall | FlightClass::HitCeiling => format!("Hit {what}."),
+        _ => format!("{} It hit {what}.", sentence(class)),
     }
 }
 
@@ -538,8 +542,11 @@ pub fn cannot_start(error: &SimulationError) -> String {
         SimulationError::StartsOutsideHall { obstacle, .. } => {
             let what = match obstacle {
                 Obstacle::Floor => "the floor",
-                Obstacle::Wall => "the wall behind the thrower",
-                Obstacle::Ceiling => "the ceiling",
+                Obstacle::BackWall => "the wall behind the thrower",
+                Obstacle::FarWall => "the far wall",
+                Obstacle::SideWall => "a side wall",
+                Obstacle::Roof => "the roof",
+                Obstacle::RoofBeam => "a beam under the roof",
             };
             format!("The plane does not fit between the thrower's hand and {what}. Change the plane.")
         }
@@ -609,19 +616,24 @@ mod tests {
     }
 
     /// A flight that ended behind the throw line says where it ended: on
-    /// the floor it came down, at a wall or the ceiling it hit them.
+    /// the floor it came down; at the back wall, a side wall, the roof or a
+    /// beam it hit that, named by the obstacle the flight met.
     #[test]
     fn a_flight_behind_the_throw_line_says_how_it_ended_there() {
-        let wall = what_happened(&FlightClass::HitWall, Some(Obstacle::Wall));
+        let wall = what_happened(&FlightClass::HitWall, Some(Obstacle::BackWall));
         assert_eq!(wall, "Hit the wall behind the throw line.");
-        let ceiling = what_happened(&FlightClass::HitCeiling, Some(Obstacle::Ceiling));
-        assert_eq!(ceiling, "Hit the ceiling behind the throw line.");
-        let looped = what_happened(&FlightClass::Loop { loops: 1 }, Some(Obstacle::Wall));
+        let side = what_happened(&FlightClass::HitWall, Some(Obstacle::SideWall));
+        assert_eq!(side, "Hit a side wall behind the throw line.");
+        let roof = what_happened(&FlightClass::HitCeiling, Some(Obstacle::Roof));
+        assert_eq!(roof, "Hit the roof behind the throw line.");
+        let looped = what_happened(&FlightClass::Loop { loops: 1 }, Some(Obstacle::BackWall));
         assert_eq!(looped, "Looped. It hit the wall behind the throw line.");
+        let rolled = what_happened(&FlightClass::RolledOver { direction: Sideways::Left }, Some(Obstacle::RoofBeam));
+        assert_eq!(rolled, "Rolled over to the left. It hit a beam under the roof behind the throw line.");
         let glided = what_happened(&FlightClass::Glide, Some(Obstacle::Floor));
         assert_eq!(glided, "Glided to the floor. It came down behind the throw line.");
         assert_eq!(what_happened(&FlightClass::HitWall, None), sentence(&FlightClass::HitWall), "ahead of the line");
-        for told in [wall, ceiling, looped] {
+        for told in [wall, side, roof, looped, rolled] {
             assert!(!told.contains("came down"), "{told}");
         }
     }
@@ -665,7 +677,8 @@ mod tests {
             "Strained by 12 times its weight"
         );
         assert_eq!(event(&FlightEvent::Touched { time: 1.2, obstacle: Obstacle::Floor }), "Touched the floor");
-        assert_eq!(event(&FlightEvent::Touched { time: 1.2, obstacle: Obstacle::Ceiling }), "Hit the ceiling");
+        assert_eq!(event(&FlightEvent::Touched { time: 1.2, obstacle: Obstacle::Roof }), "Hit the roof");
+        assert_eq!(event(&FlightEvent::Touched { time: 1.2, obstacle: Obstacle::SideWall }), "Hit a side wall");
         assert_eq!(
             event(&FlightEvent::FoldedUp { time: 0.1, member, load_factor: 14.0 }),
             "Folded up under 14 times its weight"
@@ -739,8 +752,8 @@ mod tests {
     fn a_throw_that_cannot_start_says_why_and_what_to_do() {
         let fast = cannot_start(&SimulationError::OutOfRange { quantity: Quantity::Speed, value: 80.0 });
         assert_eq!(fast, "This throw cannot be flown: the speed must be 0 to 60 m/s. Change the throw.");
-        let low = cannot_start(&SimulationError::StartsOutsideHall { obstacle: Obstacle::Ceiling, depth: 0.4 });
-        assert_eq!(low, "The plane does not fit between the thrower's hand and the ceiling. Change the plane.");
+        let low = cannot_start(&SimulationError::StartsOutsideHall { obstacle: Obstacle::Roof, depth: 0.4 });
+        assert_eq!(low, "The plane does not fit between the thrower's hand and the roof. Change the plane.");
         assert!(cannot_fly(&ModelError::Empty).contains("fold it again"));
         assert_eq!(range(18.21, 23.14), "18.2 to 23.1 m");
         assert_eq!(cut_off(40.0), "Still in the air after 40.0 s. The flight was stopped there.");

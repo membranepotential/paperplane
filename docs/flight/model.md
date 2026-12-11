@@ -651,15 +651,17 @@ The size of these errors is the project's choice; no measurement of the release 
 
 ### Landing and wall contact
 
-The hall is a box (`Hall` in `lib.rs`: 120 m long, 30 m wide, 15 m high by default; the thrower stands 2 m from the back wall). `first_contact` in `sim/hall.rs` checks after each step whether a corner of the plane has passed a side of the box:
+The hall is the one the picture draws (`HALL` in `paper-geom`, [D93](README.md#d93-one-hall-for-the-flight-and-the-picture)): the back wall at $X = -9$ m, the far wall at $X = 111$ m, side walls at $Z = \pm 15$ m up to the eaves at 4 m, above them a roof that is half an ellipse with the semi-axes 15 m across and 11 m up, an arch every 6 m (0.55 m deep, 0.24 m wide) and six purlins (0.3 m deep, 0.18 m wide). The thrower stands at $X = 0$. `first_contact` in `sim/hall.rs` checks after each step whether a corner of the plane has passed a surface:
 
-1. If the centre of mass is farther from every side than the plane's reach (the distance of its farthest corner), nothing can touch.
-2. Otherwise every corner moves on a straight line from its place before the step to its place after it. A corner that lies inside before the step and outside after it touches the side at the fraction (distance before) / (distance before + distance after) of the step.
-3. The earliest contact of all corners and sides ends the flight. The `Landing` holds the time, the point, the distance along $X$ and which side was hit.
+1. If the centre of mass is farther from every surface than the plane's reach (the distance of its farthest corner), nothing can touch. Its distance to the side walls and the roof is at least $(1 - \sqrt{g})\,\min(w, r)$, where $g = (z/w)^2 + (\max(y - h, 0)/r)^2$ is the outline's level ($w$ half width, $h$ eaves, $r$ rise); beams count with their depth.
+2. Otherwise every corner moves on a straight line from its place before the step to its place after it. For the floor and the end walls it touches at the fraction (depth before) / (depth before − depth after) of the step. For a side wall the line meets a plane; for the roof it meets the ellipse, a quadratic equation in the fraction, solved in closed form with the root formula that loses no digits. Arches (a slab across the hall outside the outline made smaller by the arch's depth) and purlins (a box along the hall) are clipped as intersections of half-spaces.
+3. The earliest contact of all corners and surfaces ends the flight. The `Landing` holds the time, the point, the distance along $X$ and the `Obstacle`: `Floor`, `BackWall`, `FarWall`, `SideWall`, `Roof` or `RoofBeam`.
+
+The straight line per step is the only approximation: a corner moves at most 3 cm in a step, and the true path leaves that chord by at most $a\,\Delta t^2 / 8$, under 0.05 mm.
 
 There is no bounce and no slide: the first contact is the end.
 
-**Assumptions and limits.** One rigid body: the paper does not flex during the flight ([section 10](#10-the-stiffness-check-and-folding-up-in-the-air) only checks whether it would). The hall is empty and its air is still. Contact is tested at the corners of the panels, which is exact for flat sides.
+**Assumptions and limits.** One rigid body: the paper does not flex during the flight ([section 10](#10-the-stiffness-check-and-folding-up-in-the-air) only checks whether it would). The hall is empty and its air is still. Contact is tested at the corners of the panels, which is exact for flat surfaces; an edge of the plane can touch the curved roof between two corners a little before a corner does.
 
 **Code and tests.** `sim/` (`Simulation::rate` in `mod.rs`, `rk4_step` in `integrator.rs`, `first_contact` and `check_start` in `hall.rs`, `check_input` in `input.rs`), `throw.rs` (`ThrowParams::release`), `aero/guard.rs` (`EnergyGuard`). Tests in `tests/validation.rs`: `without_air_the_centre_of_mass_flies_an_exact_parabola`, `a_symmetric_plane_thrown_symmetrically_stays_in_the_vertical_plane`, `without_wind_the_mechanical_energy_never_increases`; in `tests/robustness.rs`: `every_test_plane_flies_with_finite_numbers_and_without_gaining_energy`, `the_dart_flies_much_faster_than_real_time`; in `tests/frame.rs`: `a_dart_whose_frame_is_written_as_turned_flies_like_the_preset`.
 
@@ -919,7 +921,7 @@ The **flight class** is the first rule that applies, in this order (`class` and 
 ```mermaid
 flowchart TD
     A{Folded up in the air} -- yes --> C1[Folded up]
-    A -- no --> B{Ended at the ceiling}
+    A -- no --> B{Ended at the roof or a beam}
     B -- yes --> C2[Hit the ceiling]
     B -- no --> C{Tumbled at least as often as looped and at least once}
     C -- yes --> C3[Tumble]
@@ -1085,7 +1087,7 @@ Every number that the model does not derive from the geometry, in one place. "Ch
 | `MAX_FLIGHT_TIME` | 600 | s | longest flight | choice |
 | `MAX_THROW_SPEED`, `MAX_THROW_SPIN` | 60, 100 | m/s, rad/s | input limits | choice; record throws are near 27 to 30 m/s ([note 08](../research/08-planes-and-throws.md#release-speeds)) |
 | `ThrowParams::default` | 5 m/s, pitch offset 5°, height 1.8 m | | default throw | [note 08](../research/08-planes-and-throws.md#throw-parameter-ranges-and-defaults) |
-| `Hall::default` | 120 × 30 × 15, throw line 2 | m | the hall | choice |
+| `HALL` (`paper-geom`) | back wall −9, far wall 111, half width 15, eaves 4, ridge 15, arch every 6 | m | the hall | the drawn hall ([D93](README.md#d93-one-hall-for-the-flight-and-the-picture)) |
 
 **Stiffness** (`StiffnessParams::default`, `structure/`, `sim/checked.rs`)
 

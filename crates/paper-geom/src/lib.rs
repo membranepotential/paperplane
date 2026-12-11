@@ -1,11 +1,13 @@
 #![doc = include_str!("../README.md")]
 
+mod hall;
 mod isometry;
 mod line;
 mod polygon;
 mod units;
 
 pub use glam::{DMat2, DMat3, DQuat, DVec2, DVec3};
+pub use hall::{Beam, HALL, Hall};
 pub use isometry::Isometry2;
 pub use line::{Line2, Side};
 pub use polygon::{ConvexPolygon, PolygonError, Split};
