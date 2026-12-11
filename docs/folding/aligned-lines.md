@@ -19,7 +19,7 @@ These come on top of the [terms of the folding page](README.md#terms).
 - **Incidence** (new): "a point onto a line" or "a line onto a point". Both are the same equation, the mirror image of the point lies on the line (Lang, p. 43, equation 53); they differ in which feature moves.
 - **Moving feature**: the point or line of an alignment that lies on the side of the fold that moves, the left one (D7).
 - **Segment**: the straight piece of the paper between the two points that name a line in an alignment. Alignments use segments, not infinite lines.
-- **Landing** (new): where the moving feature of a line lands, written as a point of the paper. For an incidence it is the place on the segment where the point lands (or that lands on the point); for a line folded onto itself without an incidence, the end of the segment that stays.
+- **Landing** (new): where the moving feature of a line lands, written as a point of the paper. For an incidence it is the place on the segment where the point lands (or that lands on the point); for a line folded onto itself without an incidence, the end of the segment that stays. A line of two incidences (O6) has two landings, one on each segment; the stored landing may name either, and the nearer one counts. The pair keeps its two incidences in a fixed order, and the mirror image of a pair can swap that order; the image of a stored landing then lies on the other segment. (Fixed 2026-12-12 after review R25: the first version measured on the first segment only, so the mirror image of every O6 line of two incidences of the same kind was refused.)
 
 ## The alignments and their pairs
 
@@ -64,6 +64,7 @@ How many lines a pair can have: O4 and O7 one, O5 up to two (a circle meets a li
 
 - About 800 lines of code and 800 lines of tests: the types, a solver of polynomials of degree up to three on an interval, and the choice by landing.
 - A step whose earlier steps are edited so that its landing moves by more than 1 mm is refused (`Unaligned::NoneNear`), even where the construction still has a line. An index would have folded it, along the right line or a wrong one.
+- Where two segments of an O6 pair cross, the landing of one line on one segment can lie near the landing of another line on the other. The step then takes the nearer, or is refused as `TwoNear`.
 - A landing on a segment whose two points lie on different layers is stored as the point at the same fraction of the way between the two points on the sheet. That point is not always the paper that lies there in the packet. The choice uses only fractions along one segment, so this changes nothing in which line is taken.
 
 **The test that would break it.**
@@ -161,7 +162,7 @@ The screen does not offer these lines yet. A later round builds the tools on two
 | Question | Call | Answer |
 |---|---|---|
 | What can these picks mean? | `readings(picks)` | Every pair of alignments that uses each pick (a point or a segment) once: a point and a line give O4, two points and a line O5, a point and two lines O7, two of each O6. An incidence comes with the point moving and with the line moving. |
-| Which lines does a pair give here? | `candidate_lines(packet, pair)` | Each line with its landing. The chosen one is stored as `Aligned { pair, lands: candidate.lands }`. |
+| Which lines does a pair give here? | `candidate_lines(packet, pair)` | Each line with its landing (for O6, the one on the first segment). The chosen one is stored as `Aligned { pair, lands: candidate.lands }`. |
 
 ## Tests
 

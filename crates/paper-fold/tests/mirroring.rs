@@ -4,8 +4,9 @@
 use std::path::Path;
 
 use paper_fold::{
-    Asymmetry, Bend, Direction, FlapChoice, FoldError, FoldProgram, LineSpec, MirrorLine, NoPartner, Packet, PairError,
-    Paper, PaperPoint, Preset, Shape, Step, fold, fold_pair, fold_step, parse_program, partner, partner_bend, symmetry,
+    Alignment, Alignments, Asymmetry, Bend, Direction, FlapChoice, FoldError, FoldProgram, LineSpec, MirrorLine,
+    NoPartner, Packet, PairError, Paper, PaperPoint, Preset, Segment, Shape, Step, candidate_lines, fold, fold_pair,
+    fold_step, parse_program, partner, partner_bend, symmetry,
 };
 use paper_geom::DVec2;
 
@@ -193,6 +194,30 @@ fn a_pair_is_refused_as_a_whole_and_says_which_fold_failed() {
     };
     assert!(matches!(*partner, Step::Fold { direction: Direction::Valley, .. }));
     assert!(matches!(error, FoldError::Blocked { .. }));
+}
+
+/// Two points onto two lines (O6, three lines here; R25). The two
+/// incidences are kept in a fixed order, and the mirror reverses it: the
+/// partner's landing then lies on its other segment. Each of the three
+/// creases must find its partner.
+#[test]
+fn the_partner_of_a_line_of_two_incidences_folds() {
+    let onto = |point, a, b| Alignment::PointOntoLine { point, line: Segment::new(a, b).unwrap() };
+    let pair = Alignments::new(
+        onto(at(0.047591, 0.224994), at(0.006565, 0.106559), at(0.145871, 0.059904)),
+        onto(at(0.087993, 0.169367), at(0.028524, 0.052135), at(0.143132, 0.237503)),
+    )
+    .unwrap();
+    let sheet = Packet::unfolded(Paper::A4_80).unwrap();
+    let candidates = candidate_lines(&sheet, &pair).unwrap();
+    assert_eq!(candidates.len(), 3);
+    for candidate in candidates {
+        let crease = Step::Crease(LineSpec::Aligned { pair, lands: candidate.lands });
+        match fold_pair(&sheet, &MirrorLine::default(), &crease) {
+            Ok(folded) => assert!(folded.partner.is_some(), "{candidate:?}"),
+            Err(error) => panic!("{candidate:?}: {error:?}"),
+        }
+    }
 }
 
 /// A program on A4 with the default mirror line and no shape.

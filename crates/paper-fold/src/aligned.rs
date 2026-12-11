@@ -93,7 +93,24 @@ pub struct Candidate {
     /// the point of the paper there. For a line onto itself without such an
     /// alignment (O4, O7), the end of the segment that stays: the moving
     /// part of the segment lands on the part that ends there.
+    ///
+    /// For two incidences (O6), the landing on the first segment of the
+    /// pair's fixed order.
     pub lands: PaperPoint,
+    /// For two incidences (O6), the landing on the second segment, written
+    /// the same way. A stored landing may name either: the mirror image of
+    /// a pair can swap which incidence comes first in the fixed order, and
+    /// the image of a landing then lies on the second segment (R25).
+    also_lands: Option<PaperPoint>,
+}
+
+impl Candidate {
+    /// How far the nearest landing of this line lies from `lands`, on the
+    /// sheet.
+    fn distance(&self, lands: PaperPoint) -> f64 {
+        let to = |landing: PaperPoint| landing.0.distance(lands.0);
+        self.also_lands.map_or(to(self.lands), |also| to(self.lands).min(to(also)))
+    }
 }
 
 /// Every line that the pair gives on the packet, each with the place where
@@ -135,7 +152,7 @@ pub(crate) fn aligned_line(facets: &[Facet], pair: &Alignments, lands: PaperPoin
 /// [`LANDING_TOLERANCE`] and no other is as near.
 fn nearest(candidates: &[Candidate], lands: PaperPoint) -> Result<Candidate, Unaligned> {
     let mut by_distance: Vec<(f64, &Candidate)> =
-        candidates.iter().map(|candidate| (candidate.lands.0.distance(lands.0), candidate)).collect();
+        candidates.iter().map(|candidate| (candidate.distance(lands), candidate)).collect();
     by_distance.sort_by(|a, b| a.0.total_cmp(&b.0));
     match by_distance.as_slice() {
         [] => Err(Unaligned::NoLine),

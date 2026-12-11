@@ -21,13 +21,15 @@ use proptest::test_runner::{Config, RngAlgorithm, TestCaseError, TestRng, TestRu
 use super::layering::layer_order_fault;
 use super::{flat_foldability_violation, torn_crease};
 use crate::Facet;
+use crate::construction::constructed_line;
+use crate::mirror::{mirrored, packet_symmetry};
 use crate::overlap::Bounds;
 use crate::program::Motion;
 use crate::{
-    Alignment, Alignments, Bend, CreaseKind, Direction, FlapChoice, FoldProgram, HingeAngle, LandmarkKind, LineSpec,
-    MirrorLine, NoPartner, Orientation, Packet, PairError, Panel, Paper, PaperPoint, Pick, PlaneGeometry, Preset,
-    ReverseWay, Segment, Shape, ShapeError, SheetSize, Step, Up, candidate_lines, flaps, fold, fold_pair, fold_step,
-    parse_program, readings, shape, symmetry,
+    Alignment, Alignments, Bend, CreaseKind, Direction, FlapChoice, FoldError, FoldProgram, HingeAngle, LandmarkKind,
+    LineSpec, MirrorLine, NoPartner, Orientation, Packet, PairError, Panel, Paper, PaperPoint, Pick, PlaneGeometry,
+    Preset, ReverseWay, Segment, Shape, ShapeError, SheetSize, Step, Up, candidate_lines, flaps, fold, fold_pair,
+    fold_step, parse_program, readings, shape, symmetry,
 };
 
 /// A fold line, drawn before the packet is known. The numbers pick among the
@@ -51,14 +53,24 @@ enum LineDraw {
         a: usize,
         b: usize,
     },
-    /// A line of two alignments (D108): picks of landmarks (`true`) or of
-    /// facet edges (`false`, as (facet, edge)), then a reading of them and
+    /// A line of two alignments (D108): picks, then a reading of them and
     /// one of its lines, each counted around the list.
     Aligned {
-        picks: Vec<(bool, usize, usize)>,
+        picks: Vec<PickDraw>,
         reading: usize,
         candidate: usize,
     },
+}
+
+/// A pick for a line of two alignments.
+#[derive(Debug, Clone, Copy)]
+enum PickDraw {
+    Landmark(usize),
+    /// An edge of a facet, as (facet, edge).
+    Edge(usize, usize),
+    /// A point of the sheet anywhere, as fractions of its width and height:
+    /// unlike landmarks, these have no symmetry.
+    Anywhere(f64, f64),
 }
 
 fn line_draw() -> impl Strategy<Value = LineDraw> {
@@ -71,9 +83,20 @@ fn line_draw() -> impl Strategy<Value = LineDraw> {
         1 => pick().prop_map(LineDraw::AlongCrease),
         2 => (pick(), degrees()).prop_map(|(corner, angle)| LineDraw::ThroughCorner(corner, angle)),
         1 => ((0.0..1.0_f64, 0.0..1.0_f64), degrees()).prop_map(|(at, angle)| LineDraw::Free(at, angle)),
-        2 => (prop::collection::vec((any::<bool>(), pick(), pick()), 2..=4), pick(), pick())
-            .prop_map(|(picks, reading, candidate)| LineDraw::Aligned { picks, reading, candidate }),
+        2 => aligned_draw(),
     ]
+}
+
+/// A line of two alignments from two to four picks.
+fn aligned_draw() -> impl Strategy<Value = LineDraw> {
+    let pick = || 0..1000_usize;
+    let pick_draw = prop_oneof![
+        2 => pick().prop_map(PickDraw::Landmark),
+        2 => (pick(), pick()).prop_map(|(facet, edge)| PickDraw::Edge(facet, edge)),
+        1 => (0.0..1.0_f64, 0.0..1.0_f64).prop_map(|(x, y)| PickDraw::Anywhere(x, y)),
+    ];
+    (prop::collection::vec(pick_draw, 2..=4), pick(), pick())
+        .prop_map(|(picks, reading, candidate)| LineDraw::Aligned { picks, reading, candidate })
 }
 
 impl LineDraw {
@@ -116,14 +139,18 @@ impl LineDraw {
                 direction: Angle::from_degrees(degrees),
             },
             LineDraw::Aligned { ref picks, reading, candidate } => {
+                let size = packet.paper().size;
                 let picks: Vec<Pick> = picks
                     .iter()
-                    .filter_map(|&(point, a, b)| {
-                        if point {
-                            return Some(Pick::Point(landmark(a)));
+                    .filter_map(|&pick| match pick {
+                        PickDraw::Landmark(a) => Some(Pick::Point(landmark(a))),
+                        PickDraw::Edge(facet, edge_index) => {
+                            let (from, to) = edge((facet, edge_index));
+                            Segment::new(from, to).ok().map(Pick::Line)
                         }
-                        let (from, to) = edge((a, b));
-                        Segment::new(from, to).ok().map(Pick::Line)
+                        PickDraw::Anywhere(x, y) => {
+                            Some(Pick::Point(PaperPoint(DVec2::new(x * size.width, y * size.height))))
+                        }
                     })
                     .collect();
                 let readings = readings(&picks);
@@ -866,7 +893,7 @@ fn pairs_draw() -> impl Strategy<Value = PairsDraw> {
     let pick = || 0..1000_usize;
     let any =
         (any::<bool>(), pick(), pick()).prop_map(|(point_onto, a, b)| LineDraw::AnyLandmarks { point_onto, a, b });
-    let line = prop_oneof![1 => line_draw(), 1 => any];
+    let line = prop_oneof![2 => line_draw(), 2 => any, 1 => aligned_draw()];
     (prop::bool::weighted(0.3), prop::collection::vec(step_draw_with(line), 1..=10))
         .prop_map(|(diagonal, steps)| PairsDraw { diagonal, steps })
 }
@@ -891,10 +918,38 @@ fn check_pairs(draw: &PairsDraw, tally: &mut Tally) -> Result<(), String> {
     };
     for step_draw in &draw.steps {
         let step = step_draw.step(&packet);
-        let pair = match fold_pair(&packet, &mirror, &step) {
+        // On a symmetric packet the mirror image of a line that resolves
+        // resolves too: its features lie where the mirror puts the step's.
+        if let LineSpec::Aligned { .. } = step.line()
+            && let Some(across) = mirror.on_paper(&paper)
+            && let Ok(symmetry) = packet_symmetry(&packet, &across)
+            && let Some(image) = mirrored(step.line(), &across, &symmetry)
+            && constructed_line(&paper, packet.facets(), step.line()).is_ok()
+        {
+            let resolved = constructed_line(&paper, packet.facets(), &image);
+            *tally
+                .entry(format!(
+                    "aligned mirror image: {}",
+                    resolved.as_ref().map_or_else(variant, |_| "resolves".into())
+                ))
+                .or_default() += 1;
+            if let Err(error) = resolved {
+                return Err(format!(
+                    "the mirror image of an aligned line is refused as {error:?}\n{image:?}\n{}",
+                    as_text(&steps)
+                ));
+            }
+        }
+        let folded = fold_pair(&packet, &mirror, &step);
+        let pair = match folded {
             Ok(pair) => pair,
             Err(PairError::NoPartner(NoPartner::PacketNotSymmetric { at })) => {
                 return Err(format!("the pairs leave a packet that is not symmetric at {at:?}\n{}", as_text(&steps)));
+            }
+            // A crease moves no paper, so the partner's features lie where
+            // the mirror puts the step's own: an aligned partner must exist.
+            Err(PairError::Partner { error: FoldError::Unaligned(why), .. }) if matches!(step, Step::Crease(_)) => {
+                return Err(format!("the partner of a crease is refused as {why:?}\n{step:?}\n{}", as_text(&steps)));
             }
             Err(error) => {
                 *tally.entry(format!("pair refused: {}", variant(&error))).or_default() += 1;

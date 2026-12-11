@@ -32,7 +32,7 @@ pub(super) fn candidates(
             // part of the segment onto the other.
             Ok([line, line.reversed()]
                 .into_iter()
-                .filter_map(|line| Some(Candidate { lands: track.staying_end(&line)?, line }))
+                .filter_map(|line| Some(Candidate { lands: track.staying_end(&line)?, line, also_lands: None }))
                 .collect())
         }
         Pair::O5 { on_fold, incidence } => {
@@ -47,13 +47,14 @@ pub(super) fn candidates(
                 0.0,
             ]);
             let miss = |line: &Line2| line.signed_distance(pivot);
-            hit.solve(poly, miss, |line, s| Some(Candidate { line, lands: hit.track.on_paper(s) }))
+            hit.solve(poly, miss, |line, s| Some(Candidate { line, lands: hit.track.on_paper(s), also_lands: None }))
         }
         Pair::O6(first, second) => {
             let (hit, other) = (Hit::place(first, &place)?, Hit::place(second, &place)?);
             let miss = |line: &Line2| other.track.offset(line.reflect(other.point));
             hit.solve(hit.cubic_onto(&other), miss, |line, s| {
-                other.holds(&line).then(|| Candidate { line, lands: hit.track.on_paper(s) })
+                let also_lands = other.landing(&line)?;
+                Some(Candidate { line, lands: hit.track.on_paper(s), also_lands: Some(also_lands) })
             })
         }
         Pair::O7 { onto_itself, incidence } => {
@@ -67,7 +68,9 @@ pub(super) fn candidates(
             let poly = Cubic([(hit.track.from - hit.point).perp_dot(toward), along.perp_dot(toward), 0.0, 0.0]);
             // How far the far end of the segment would leave its line.
             let miss = |line: &Line2| track.length * line.dir().dot(toward);
-            hit.solve(poly, miss, |line, _| Some(Candidate { lands: track.staying_end(&line)?, line }))
+            hit.solve(poly, miss, |line, _| {
+                Some(Candidate { lands: track.staying_end(&line)?, line, also_lands: None })
+            })
         }
     }
 }
@@ -161,10 +164,11 @@ impl Hit {
         }
     }
 
-    /// True if `line` meets this incidence as the second of a pair: the
-    /// point moves (or stays, if the line moves) on the side that its
-    /// alignment says, and its image lies on the segment.
-    fn holds(&self, line: &Line2) -> bool {
+    /// Where `line` lands this incidence as the second of a pair, as a
+    /// point of the paper (see [`Track::on_paper`]). `None` unless the point
+    /// moves (or stays, if the line moves) on the side that its alignment
+    /// says and its image lies on the segment.
+    fn landing(&self, line: &Line2) -> Option<PaperPoint> {
         let side = line.signed_distance(self.point);
         let on_its_side = match self.moves {
             Mover::Point => side > 0.0,
@@ -172,7 +176,7 @@ impl Hit {
         };
         let image = line.reflect(self.point);
         let s = self.track.along.dot(image - self.track.from);
-        on_its_side && side.abs() >= FINEST_DETAIL / 2.0 && self.track.holds(s)
+        (on_its_side && side.abs() >= FINEST_DETAIL / 2.0 && self.track.holds(s)).then(|| self.track.on_paper(s))
     }
 
     /// The polynomial in `s` whose roots put the point of `other` onto its

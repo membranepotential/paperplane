@@ -80,7 +80,7 @@ impl NoPartner {
 /// creases on the sheet are mirror images. The error names a place on the
 /// first crease that has no partner. The map is read off the first facet
 /// and the facet that holds its mirror image.
-fn packet_symmetry(packet: &Packet, across: &Line2) -> Result<Isometry2, NoPartner> {
+pub(crate) fn packet_symmetry(packet: &Packet, across: &Line2) -> Result<Isometry2, NoPartner> {
     let creases: Vec<Option<(Motion, &[CreasePiece])>> = packet.fold_creases().collect();
     if let (_, Some(lone)) = pair_up(&creases, across) {
         let longest = creases[lone]
@@ -100,7 +100,7 @@ fn packet_symmetry(packet: &Packet, across: &Line2) -> Result<Isometry2, NoPartn
 
 /// The construction of the mirror image of a line. `None` if two points
 /// that the construction keeps apart become one in the mirror.
-fn mirrored(line: &LineSpec, across: &Line2, symmetry: &Isometry2) -> Option<LineSpec> {
+pub(crate) fn mirrored(line: &LineSpec, across: &Line2, symmetry: &Isometry2) -> Option<LineSpec> {
     let image = |PaperPoint(point): PaperPoint| PaperPoint(across.reflect(point));
     // A reflection of the packet swaps the two sides of a line; the moving
     // side stays the left one if the line is turned round.
