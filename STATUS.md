@@ -9,8 +9,7 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 ## Now
 
 - Order for the night of 2026-12-10 (requests 47 to 49, 55; the owner tests on 2026-12-11): RF-app; a review of the late merges (W4, W5, J3 and the refactorings) and its fix round; renew stored pictures, tune the Zip Dart, a long hunt by the random player, a full Firefox run; `docs/TRY-IT.md` true; then one ntfy. Reports of every round and review: the session's scratchpad `reports/`.
-- Reviews R13 (throw screen), R14 (session journal), R15 (the refactorings) are in; reports in `.claude/reports/`. Their fix rounds: F1, F4-fold, F4-render, F3 (merged), F2 (running).
-- F2: both parts reported (D77: a true mark "can fold up" found by a background scan, true fold-up cards, the bending model taken at a fixed frame time so a session replays exactly; all ten checks passed on its branch); merged in `.claude/worktrees/verify` with the owed doc sentences, `docs/TRY-IT.md` for 2026-12-11 and a fix of the random player's cut check; full check runs in slot 8, an 800-seed hunt on the same tree in slot 7 — next: move `main` forward, Firefox run, ntfy "ready".
+- All rounds of the night are merged (reviews R13 to R15 with fix rounds F1 to F4, both refactoring passes of `paper-app`). Running: the final pass (an 800-seed hunt on the final tree, a full Firefox run), then one ntfy "ready to test".
 
 ## Done
 
@@ -31,6 +30,7 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 - F4-render merged (bb20a08; 1208 tests, 782 on OpenGL, browser tests pass): a kept layer analysis holds only while its layers tilt by 0.3° at most (was up to 4°), no import cycle is left in `mesh/` and `renderer/`, and `src/module_test.rs` fails on a new one. Leftovers: `Renderer` keeps per-scene state, a new stack that forms while shaping is not noticed.
 - F3 merged (5f0eefb; 1221 tests, 795 on OpenGL, browser tests pass): journal format 4 and D78. A replay goes on over known gaps, `--at` works by the full clock, throws and saves are written at once, the summary names planes and sliders, no file of a session holds the home folder. Owed: three sentences in `crates/paper-app/README.md` (after F2); a click that closes a dialog logs no `pressed`; in the browser every urgent event writes the whole ring to sessionStorage.
 - RF-app2 merged (1223 tests, 797 on OpenGL, browser tests pass): `ui/widgets.rs`, `fold_stage/folding.rs`, `core.rs`, `window.rs`, `state.rs` are folders of modules (pure moves, a recorded session replays byte-identically), `src/module_test.rs` guards against import cycles. Owed after F2: its sentences in `crates/paper-app/README.md`, file names in `docs/interface/` and `throw_stage/controls.rs:74`.
+- F2 merged (077d7c2; 1228 tests, 802 on OpenGL, browser tests pass; D77): the mark "can fold up" is the slowest speed at which a test throw at the set angle folds the plane up, found by a background scan (up to 30 s for The Stable); fold-up cards say what happened; the bending model is taken after one second of frames, so a session replays exactly. `docs/TRY-IT.md` is true for 2026-12-11. Weak: the scan line pushes "Glides at" out of the panel at 1280 by 800; the 1 m/s scan step can miss a narrow range.
 
 ## Next
 
