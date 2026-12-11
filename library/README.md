@@ -29,10 +29,10 @@ Batch 1 was downloaded at 13:10 to 13:27, batch 2 at 13:48 to 13:52, batch 3 at 
 | [lou-school-report-paper-airplane-analysis.pdf](papers/lou-school-report-paper-airplane-analysis.pdf) (0.1 MB) | R. T. Lou, "Paper Airplane Aerodynamics Analysis: A Study of Kinematics, Dynamics, Rotation, and Rigid Body Equilibrium", a school report (SMA Negeri 1 Tanjung Jabung Barat), no date | 14 (in work) | 2 |
 | [carlberg-poster-what-paper-airplane-flies-the-farthest.pdf](papers/carlberg-poster-what-paper-airplane-flies-the-farthest.pdf) (0.8 MB) | R. Carlberg, L. Davis, L. Martinez, T. Thrall, K. Streletzky, "What Paper Airplane Flies the Farthest?", a poster abstract, no date | 14 (in work) | 2 |
 | [pradier-2016-stiffness-of-paper-folds.pdf](papers/pradier-2016-stiffness-of-paper-folds.pdf) (2.1 MB) | C. Pradier, J. Cavoret, D. Dureisseix, C. Jean-Mistral, F. Ville, "An Experimental Study and Model Determination of the Mechanical Stiffness of Paper Folds", *J. Mech. Des.* 138, 041401 (2016). DOI 10.1115/1.4032629 | 13; item 8 of page 12 | 1 |
-| [grey-2020-mechanics-of-paper-folded-origami.pdf](papers/grey-2020-mechanics-of-paper-folded-origami.pdf) (2.5 MB) | S. W. Grey, F. Scarpa, M. Schenk, "Mechanics of paper-folded origami: A cautionary tale", *Mech. Res. Commun.* 107, 103540 (2020), journal pre-proof. DOI 10.1016/j.mechrescom.2020.103540 | 13 (in work) | 3 |
+| [grey-2020-mechanics-of-paper-folded-origami.pdf](papers/grey-2020-mechanics-of-paper-folded-origami.pdf) (2.5 MB) | S. W. Grey, F. Scarpa, M. Schenk, "Mechanics of paper-folded origami: A cautionary tale", *Mech. Res. Commun.* 107, 103540 (2020), journal pre-proof. DOI 10.1016/j.mechrescom.2020.103540 | 13 | 3 |
 | [thiria-adda-bedia-2011-unfolding-of-thin-sheets.pdf](papers/thiria-adda-bedia-2011-unfolding-of-thin-sheets.pdf) (1.2 MB) | B. Thiria, M. Adda-Bedia, "Relaxation Mechanisms in the Unfolding of Thin Sheets", *Phys. Rev. Lett.* 107, 025506 (2011). DOI 10.1103/PhysRevLett.107.025506 | 13; item 15 of page 12 | 1 |
 | [yoshihara-yoshinobu-2014-tensile-properties-of-paper.pdf](papers/yoshihara-yoshinobu-2014-tensile-properties-of-paper.pdf) (0.8 MB) | H. Yoshihara, M. Yoshinobu, tensile properties of copy paper by specimen shape and strain measurement, *J. Wood Sci.* 60, 287–293 (2014). DOI 10.1007/s10086-014-1398-y | 13; item 14 of page 12 | 1 |
-| [fellers-1997-bending-stiffness-round-robin.pdf](papers/fellers-1997-bending-stiffness-round-robin.pdf) (0.3 MB) | C. Fellers, "Bending stiffness of paper and paperboard – a round robin study", *Nordic Pulp and Paper Research Journal* 12(1), 42–45 (1997). DOI 10.3183/npprj-1997-12-01-p042-045 | 13 (in work) | 3 |
+| [fellers-1997-bending-stiffness-round-robin.pdf](papers/fellers-1997-bending-stiffness-round-robin.pdf) (0.3 MB) | C. Fellers, "Bending stiffness of paper and paperboard – a round robin study", *Nordic Pulp and Paper Research Journal* 12(1), 42–45 (1997). DOI 10.3183/npprj-1997-12-01-p042-045 | 13 | 3 |
 
 ## Books
 
@@ -97,6 +97,7 @@ Our own calculations behind numbers in the docs; not copyrighted, kept here so t
 | [scripts/elastica.py](scripts/elastica.py) | The bending stiffness of a sheet from how far it hangs over an edge (a heavy strip that bends far) | [flight/measurements.md](../docs/flight/measurements.md) |
 | [scripts/elastica15.py](scripts/elastica15.py) | The error of the beam formula in the standard bending test at 15° | Research page 13 |
 | [scripts/convert.py](scripts/convert.py) | Bending resistance of a data sheet in mN to bending stiffness in N·m | Research page 13 |
+| [scripts/grey_convert.py](scripts/grey_convert.py) | Fold stiffness of Grey and others' card per metre of fold, and its scaling to 80 g/m² paper | Research page 13 |
 | [scripts/wing.py](scripts/wing.py) | Where Suzanne's wing fold ends by Collins's rule | Research page 15 |
 | [scripts/designs.py](scripts/designs.py) | Measures of the fold sequences of Very Easy and Javelin | Research page 15 |
 
