@@ -27,11 +27,14 @@
 //!   experiment (D106).
 //! - [`release_load`]: the owner's dart under the air's load at release,
 //!   with exact angles and with the bending shapes (experiment E3).
+//! - [`candidate`]: candidate 1 of D106 against the test set for a method
+//!   (experiment E2).
 //! - [`coupling`]: three couplings of the air to the modes, and the hinge
 //!   moment of the tab.
 //! - [`chordwise`]: corrections by thin aerofoil theory for the bending
 //!   inside a strip's chord.
 
+mod candidate;
 mod chordwise;
 mod coin;
 mod coupled;

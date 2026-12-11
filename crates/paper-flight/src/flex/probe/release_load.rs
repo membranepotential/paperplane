@@ -27,6 +27,7 @@
 
 use super::coupled::{Coupled, displacement_of, linear_sizes, work_on};
 use super::*;
+use crate::flex::checks::glide;
 use crate::flex::energy::balance::{HeldMesh, NoBalance};
 use crate::flex::energy::exact::ExactSprings;
 use crate::flex::model::PartRegions;
@@ -76,6 +77,15 @@ impl ReleasedDart {
         FlexModel::on_mesh(&self.plane, self.structure.clone(), Layers::Loose, MESH_EDGE, modes).expect("a model")
     }
 
+    /// As [`ReleasedDart::flex`], with `shapes` as its bending shapes.
+    pub fn flex_of_shapes(&self, shapes: Vec<Mode>) -> FlexModel {
+        FlexModel::with_shapes(&self.plane, self.structure.clone(), Layers::Loose, MESH_EDGE, shapes).expect("a model")
+    }
+
+    pub fn model(&self) -> &FlightModel {
+        &self.model
+    }
+
     /// The surface loads of the stiff model spread over the mesh, less what
     /// accelerates the plane as a whole: newtons per point, body frame.
     fn on_the_mesh(&self, loads: &[crate::SurfaceLoad]) -> Vec<DVec3> {
@@ -103,6 +113,11 @@ impl ReleasedDart {
             each.for_each(|((f, p), m)| *f += *p * (m * work / mode.mass));
         }
         load
+    }
+
+    /// The frozen load of the glide at an angle of attack of 5°.
+    pub fn load_in_the_glide(&self) -> Vec<DVec3> {
+        self.on_the_mesh(&glide(&self.model))
     }
 
     /// The balances of the mesh with exact angles under each of `loads`,

@@ -153,12 +153,7 @@ impl FlexModel {
         modes: usize,
     ) -> Result<FlexModel, FlexError> {
         assert!(modes <= COORDINATE_ROOM, "room for at most {COORDINATE_ROOM} shape coordinates");
-        let model = structure.model();
-        let built = MeshModel::new(plane, model.center_of_mass(), structure.params(), layers, edge)?;
-        let moments = built.mesh.exact_moments(&built.frames, plane.paper().grammage.kg_per_m2());
-        if !matches_model(&moments, model.mass(), model.inertia(), reach(&built.frames)) {
-            return Err(FlexError::MassMismatch);
-        }
+        let built = FlexModel::mesh_of(plane, &structure, layers, edge)?;
         let (masses, rest) = (built.masses(), built.rest());
         let flexibility =
             Flexibility::free(&built.stiffness, &masses, &rest).map_err(|e| FlexError::Mechanism { point: e.point })?;
@@ -166,6 +161,48 @@ impl FlexModel {
             .into_iter()
             .take_while(|m| m.frequency() < MODE_CAP)
             .collect();
+        Ok(FlexModel::of_shapes(plane, structure, &built, modes))
+    }
+
+    /// As [`FlexModel::on_mesh`], with the bending shapes `shapes` in place
+    /// of the mesh's lowest modes: the experiments of D106
+    /// (`docs/flight/next-model.md`) fly other sets of shapes. Each shape
+    /// has a pattern per point of the mesh, and they are orthogonal in the
+    /// mass and in the stiffness.
+    #[cfg(test)]
+    pub(crate) fn with_shapes(
+        plane: &PlaneGeometry,
+        structure: Structure,
+        layers: Layers,
+        edge: f64,
+        shapes: Vec<Mode>,
+    ) -> Result<FlexModel, FlexError> {
+        assert!(shapes.len() <= COORDINATE_ROOM, "room for at most {COORDINATE_ROOM} shape coordinates");
+        let built = FlexModel::mesh_of(plane, &structure, layers, edge)?;
+        assert!(shapes.iter().all(|s| s.pattern.len() == built.mesh.points.len()), "shapes of another mesh");
+        Ok(FlexModel::of_shapes(plane, structure, &built, shapes))
+    }
+
+    /// The mesh of `plane`, checked against the mass and inertia of the
+    /// flight model.
+    fn mesh_of(
+        plane: &PlaneGeometry,
+        structure: &Structure,
+        layers: Layers,
+        edge: f64,
+    ) -> Result<MeshModel, FlexError> {
+        let model = structure.model();
+        let built = MeshModel::new(plane, model.center_of_mass(), structure.params(), layers, edge)?;
+        let moments = built.mesh.exact_moments(&built.frames, plane.paper().grammage.kg_per_m2());
+        if !matches_model(&moments, model.mass(), model.inertia(), reach(&built.frames)) {
+            return Err(FlexError::MassMismatch);
+        }
+        Ok(built)
+    }
+
+    /// The model whose bending shapes are `modes`, on the mesh `built`.
+    fn of_shapes(plane: &PlaneGeometry, structure: Structure, built: &MeshModel, modes: Vec<Mode>) -> FlexModel {
+        let rest = built.rest();
         let motions_of = |region: &[Weighted]| -> Vec<RigidMotion> {
             modes.iter().filter_map(|m| fit(region, &rest, &m.pattern)).collect()
         };
@@ -180,7 +217,7 @@ impl FlexModel {
         // The lattice for air from the nose (`DIRECTIONS[0]`) covers the
         // plane as it flies.
         let air_mass = air::air_mass(&lattices[0], &footprints[0], modes.len());
-        Ok(FlexModel { structure, plane: plane.clone(), modes, panel_motions, part_turns, footprints, air_mass })
+        FlexModel { structure, plane: plane.clone(), modes, panel_motions, part_turns, footprints, air_mass }
     }
 
     pub fn structure(&self) -> &Structure {
