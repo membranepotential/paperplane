@@ -161,7 +161,6 @@ pub fn grip_reach(ui: &Ui, frame: &ScreenFrame<'_, FoldTab>) -> f32 {
     if sheet_below && metrics.touch { (metrics.control_height - theme::SHEET_GRIP_STRIP).max(0.0) } else { 0.0 }
 }
 
-
 /// The orbit that shows the subject of `orbit` in the part of `view`
 /// between its top `above` points, where the free rows stand, and its
 /// bottom `below` points, which the grip of a phone's sheet reaches into:
@@ -320,8 +319,8 @@ pub fn draw<'a>(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, rows: &Rows<'a>) 
     // note: the buttons, the card and the paper matter more, and the hint
     // line still says what to do.
     let with_note = places(view, top_height, note_height(ui, band, rows.notes), line_height);
-    let room = with_note.line.bottom() <= band.bottom()
-        && with_note.free.height() >= (view.height() / 3.0).max(rows.below);
+    let room =
+        with_note.line.bottom() <= band.bottom() && with_note.free.height() >= (view.height() / 3.0).max(rows.below);
     let places = if room { with_note } else { without_note };
     let line_placed = flow(places.line, &line_sizes, &line_groups);
     let beside_the_list = |tool: &Tool<'a>| match rows.open {

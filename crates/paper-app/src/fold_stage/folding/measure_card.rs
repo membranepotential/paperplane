@@ -162,7 +162,9 @@ pub(super) fn measure_card(
             let mut millimetres = measure.length * 1000.0;
             let range = 0.0..=measure.edge.length() * 1000.0;
             let id = TestId::indexed("measure", end);
-            let field = |ui: &mut Ui, millimetres: &mut f64| number_field(ui, id.part("number"), name, millimetres, range.clone());
+            let field = |ui: &mut Ui, millimetres: &mut f64| {
+                number_field(ui, id.part("number"), name, millimetres, range.clone())
+            };
             let mut moved = match form {
                 Form::Beside => {
                     let place = egui::vec2(MEASURE_WIDTH, sizes.row - theme::SPACE_2);

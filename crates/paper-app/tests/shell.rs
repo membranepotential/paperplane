@@ -662,9 +662,12 @@ mod graphics {
     /// top bar: the first cards of the gallery, a card in the view.
     #[test]
     fn the_warning_lies_on_nothing_a_screen_shows() {
-        for (size, touch) in
-            [([1280.0, 800.0], false), ([844.0, 390.0], true), ([390.0, 844.0], true), ([SMALLEST.upright.x, SMALLEST.upright.y], true)]
-        {
+        for (size, touch) in [
+            ([1280.0, 800.0], false),
+            ([844.0, 390.0], true),
+            ([390.0, 844.0], true),
+            ([SMALLEST.upright.x, SMALLEST.upright.y], true),
+        ] {
             let mut app = Headless::start(size[0], size[1]).touch(touch);
             app.core_mut().set_graphics(software());
             app.advance(0.1);

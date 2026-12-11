@@ -13,8 +13,8 @@ use crate::fold_stage::propose::{Draft, FlapPick};
 use crate::fold_stage::{Action, FoldTool, Kind, sliders, text};
 use crate::plane::Origin;
 use crate::ui::pen::Pen;
-use crate::ui::theme;
 use crate::ui::room::SMALLEST;
+use crate::ui::theme;
 
 fn players() -> [Player; 2] {
     [Player::desktop(Origin::BlankSheet), Player::phone(Origin::BlankSheet)]

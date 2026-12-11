@@ -11,8 +11,8 @@ use crate::fold_stage::gesture::Gesture;
 use crate::fold_stage::propose::{Draft, Pick};
 use crate::fold_stage::{Action, FoldTool, Kind};
 use crate::plane::Origin;
-use crate::ui::theme;
 use crate::ui::room::SMALLEST;
+use crate::ui::theme;
 
 /// The smallest target a finger hits (D18 "Touch"), in points.
 const FINGER: f32 = 44.0;

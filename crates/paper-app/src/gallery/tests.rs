@@ -14,8 +14,8 @@ use crate::golden;
 use crate::headless::Headless;
 use crate::plane::tests::broken_program;
 use crate::state::{App, Step};
-use crate::ui::{text as shell_text, theme};
 use crate::ui::room::SMALLEST;
+use crate::ui::{text as shell_text, theme};
 
 const DESKTOP: [f32; 2] = [1280.0, 800.0];
 const PHONE: [f32; 2] = [390.0, 844.0];

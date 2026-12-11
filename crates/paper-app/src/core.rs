@@ -117,7 +117,13 @@ pub struct SceneFrame {
 impl SceneFrame {
     /// The hall with nothing in it, behind a screen without 3D.
     pub fn empty_hall() -> SceneFrame {
-        SceneFrame { setting: Setting::Hall, camera: HALL_CAMERA, view_rect: ViewRect::FULL, paper: None, lines: Vec::new() }
+        SceneFrame {
+            setting: Setting::Hall,
+            camera: HALL_CAMERA,
+            view_rect: ViewRect::FULL,
+            paper: None,
+            lines: Vec::new(),
+        }
     }
 
     pub fn scene(&self) -> Scene<'_> {
@@ -152,6 +158,7 @@ pub struct Core {
 /// for them one message in their place (D111). The message changes nothing
 /// of the screens: when it goes they show as they were.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[expect(clippy::large_enum_variant, reason = "one value in the core, written once a frame")]
 enum Shown {
     /// The screens, laid out so.
     Screens(Layout),
@@ -536,7 +543,14 @@ impl Core {
 
     /// The screens of one frame, `passed` seconds after the last frame, and
     /// the scene behind them.
-    fn screens(&mut self, ctx: &egui::Context, passed: f64, metrics: Metrics, screen: Rect, safe: MarginF32) -> SceneFrame {
+    fn screens(
+        &mut self,
+        ctx: &egui::Context,
+        passed: f64,
+        metrics: Metrics,
+        screen: Rect,
+        safe: MarginF32,
+    ) -> SceneFrame {
         // The screens see a pause cut down; the rest of the player is the
         // whole pause.
         let dt = passed.min(MAX_DT);

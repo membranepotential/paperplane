@@ -5,9 +5,7 @@ use egui::{Id, Rect, Sense, Ui};
 
 use super::chrome::{sheet_chrome, take_sheet_choice};
 use super::cover::{Covered, Withheld, chrome_free};
-use super::scene::{
-    floor_shift, moved, navigate, overlay_lines, paint_on_view, setting, shifted, view_rect,
-};
+use super::scene::{floor_shift, moved, navigate, overlay_lines, paint_on_view, setting, shifted, view_rect};
 use super::{Core, SceneFrame};
 use crate::fold_stage::{self, FoldTab};
 use crate::gallery::{self, Item};

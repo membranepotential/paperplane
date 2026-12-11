@@ -89,7 +89,12 @@ fn left_out(width: f32, height: f32) -> Vec<String> {
     player.click_at(player.at(0.0, 0.05));
     player.click_at(player.at(W, 0.05));
     player.app.advance(0.0);
-    both_ways(&mut player, "a line through two measured points", &["measure-0-number", "measure-1-number"], &mut missing);
+    both_ways(
+        &mut player,
+        "a line through two measured points",
+        &["measure-0-number", "measure-1-number"],
+        &mut missing,
+    );
     player.push("fold-cancel");
     player.click_at(player.at(0.0, 0.05));
     player.click_at(player.at(HALF, H));

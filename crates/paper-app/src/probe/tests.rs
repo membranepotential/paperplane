@@ -17,8 +17,8 @@ use crate::plane::Origin;
 use crate::screen::{MAX_DT, Projection};
 use crate::state::{App, Stage};
 use crate::ui::layout::Form;
-use crate::ui::theme;
 use crate::ui::room::SMALLEST;
+use crate::ui::theme;
 
 const DESKTOP: [f32; 2] = [1280.0, 800.0];
 const PHONE: [f32; 2] = [390.0, 844.0];
