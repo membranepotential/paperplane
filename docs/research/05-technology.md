@@ -45,6 +45,8 @@ Measured on 2026-12-09 with Playwright 1.65 and the probe page in `web-tests/`, 
 
 Consequences: Firefox is the test browser for the WebGPU path. Chromium is the test browser for the WebGL2 path and for detecting a fallback adapter. Chromium tests run on the CPU, so they check correctness, not speed.
 
+*As of 2026-12-11 (request 39 in [REQUESTS](../REQUESTS.md)):* the table above holds for the default launch only. The Chromium profiles in `web-tests/playwright.config.ts` start with `--use-angle=vulkan` and, for WebGPU, `--enable-features=Vulkan,VulkanFromANGLE --enable-unsafe-webgpu`. Four of the five profiles then draw on the graphics card, and Chromium gets a real WebGPU adapter instead of a fallback one; one profile stays on the software renderer on purpose. The sentence "Chromium tests run on the CPU" is therefore true for that one profile only.
+
 ## Sources
 
 - WebGPU browser support: <https://web.dev/blog/webgpu-supported-major-browsers>
