@@ -75,8 +75,8 @@ pub enum Problem {
 // The page of one plane.
 
 pub const BACK: &str = "Back";
-/// The page's main action (D86), and the button of the question before it
-/// replaces a plane with unsaved changes: the same name through the flow.
+/// The page's main action (D86); the question before it replaces a plane
+/// with unsaved changes answers with "Open" (`ui::text::OPEN`).
 pub use crate::ui::text::{OPEN_PLANE, QUIT};
 pub const FOLD_IT: &str = "Fold it step by step";
 pub const THROW_IT: &str = "Throw it";

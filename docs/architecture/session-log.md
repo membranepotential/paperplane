@@ -32,6 +32,16 @@ The first native session that keeps a log says so once in the notice strip, with
 
 The names of the controls in `pressed` are the test names of [the README of `paper-app`](../../crates/paper-app/README.md#reference). Added on 2026-12-11 with the free tool rows of the fold screen ([D88](../interface/README.md#d88-the-fold-tools-are-free-buttons-at-the-top-of-the-view)): `pattern-open` (the small crease pattern, which opens it large) and `pattern-close`. Their meaning changed: `fold-move` ("Tuck, reverse") is in the top row whether a line waits or not, `fold-flaps` is in the line's row on every screen, and `tool-menu` and `kind-menu` show wherever the tools do not fit in one line of the view. A session recorded before then pressed the tools, "Fold", "Cancel", "Other side" and "Mirror" in the bottom bar; replayed now, those presses hit the hint line, so its pictures part from the session at the first of them (a replay says so and stops).
 
+Changed on 2026-12-11 with the plane page and saving ([D86](../interface/README.md#d86-a-planes-page-has-one-main-action-and-its-step-tabs-open-the-plane-shown), [D87](../interface/saving.md#d87-saving-asks-for-a-name-and-quitting-says-what-is-kept)):
+
+- On a saved plane's page, `gallery-fold` opens the bare sheet; before, it meant "Go on folding" with every fold made.
+- The first `menu-save` of a plane and every `menu-save-copy` open the name dialog `save-plane` or `copy-plane`. The `shelf` event follows the dialog's `answered`, not the press.
+- `replace-plane-confirm` is "Open"; `replace-plane-save` ("Save mine first") answers `other`, a value of `answered` that is new.
+- New natively: `menu-quit` and `gallery-quit` ("Quit Paperplane"), the dialogs `quit` and `quit-unkept` with their `-confirm` and `-cancel`, and `quit` in the `opening` of the input record (the program may quit itself).
+- A plane file dropped or picked while a dialog is open does not open: the log has its `shelf` event and the `notice` that says so.
+
+`FORMAT` stays 5: these are new values and new optional fields with defaults, which a reader of format 5 reads, and no event changed its meaning in a way the reader relies on. A replay of an older session differs at the first press on a changed control, as above.
+
 A downloaded browser log is one file with the three parts in sections: the events, the input record and the kept planes. The commands below read it as they read a folder. After a reload it holds the events of each page load, each from its own `session` line, but the input record and the kept planes of the last page load only. When the tab's log ran full, the oldest lines went; the file then says how many, and keeps the first line of the last page load.
 
 ## The three commands

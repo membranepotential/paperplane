@@ -174,7 +174,7 @@ Where to find and read a log: [session-log.md](session-log.md).
 | `ShapeRefused` | `fold_stage/shaping.rs`, once per control | `shape_refused` |
 | `FoldUndone`, `FoldRedone` | `fold_stage/mod.rs` | `fold_undone`, `fold_redone` |
 | `Shelf` | `core/saving.rs`, after the action, so that it knows the name a save gave and the copy a duplicate made | `shelf`: save, save as a copy, to a file, rename, duplicate, delete, choose a file, open a file; with the names the player read |
-| `Answered` | the four dialogs (`delete-plane`, `rename-plane`, `replace-plane`, `fold-discard`) | `answered` |
+| `Answered` | every dialog: `delete-plane`, `fold-discard`, the name dialogs `save-plane`, `copy-plane` and `rename-plane`, `replace-plane`, and natively `quit` and `quit-unkept` | `answered`: `confirm`, `cancel`, or `other` for the third button of `replace-plane`, "Save mine first". A name dialog is answered only with a name it takes: Enter on a name that is taken or empty is no answer and writes none |
 
 How the built journal differs from its first plan is [history](../archive/journal-part-2-deviations.md).
 
