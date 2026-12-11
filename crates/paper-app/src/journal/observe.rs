@@ -52,6 +52,15 @@ pub struct Observer {
     /// The rows of the step list of the program seen last: the journal
     /// names fold steps by them, as the player reads them.
     rows: Vec<ListRow>,
+    /// The primary button or the first finger is down on a control.
+    press: Option<Press>,
+}
+
+/// A press that has not ended: the control it began on, and where.
+#[derive(Debug)]
+struct Press {
+    control: String,
+    at: egui::Pos2,
 }
 
 #[derive(Debug)]
@@ -98,7 +107,10 @@ impl Observer {
     }
 
     /// Before the frame with `input` runs: the window's size, presses that
-    /// end on a control of the last frame, keys and typed text.
+    /// end, keys and typed text. A press counts for the control it began on,
+    /// as egui finds it among the controls of the frame before the press:
+    /// when it ends, that frame may be gone, such as the menu that a press
+    /// beside it closed.
     pub fn before(&mut self, journal: &Journal, core: &Core, input: &FrameInput) {
         if !journal.is_on() {
             return;
@@ -124,9 +136,11 @@ impl Observer {
             .collect();
         for event in events {
             match event {
-                EguiEvent::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, .. } => {
-                    if let Some(control) = control_at(core, *pos) {
-                        journal.emit(Event::Pressed { control, at: [pos.x, pos.y] });
+                EguiEvent::PointerButton { pos, button: egui::PointerButton::Primary, pressed, .. } => {
+                    if *pressed {
+                        self.press = control_at(core, *pos).map(|control| Press { control, at: *pos });
+                    } else if let Some(Press { control, at }) = self.press.take() {
+                        journal.emit(Event::Pressed { control, at: [at.x, at.y] });
                     }
                 }
                 EguiEvent::Key { key, pressed: true, repeat: false, modifiers, .. }
@@ -392,20 +406,15 @@ fn step_edits(before: &[Step], after: &[Step]) -> Vec<Event> {
     events
 }
 
-/// The pressable control under `at` in the last frame: the smallest, which
-/// lies on top of any that hold it.
+/// What a press at `at` presses among the controls of the last frame
+/// ([`Registry::press_at`](crate::ui::registry::Registry::press_at)).
 fn control_at(core: &Core, at: egui::Pos2) -> Option<String> {
     // The layer on top at `at` takes the press: an open dialog covers the
     // screen behind it, and a press beside it closes it (review R10, a
     // click on a card behind the panel "Session log" was logged as one on
     // the card).
     let top = core.egui_ctx().layer_id_at(at);
-    core.controls()
-        .iter()
-        .filter(|(_, control)| control.pressed && control.rect.contains(at))
-        .filter(|(_, control)| top.is_none_or(|top| control.layer == top))
-        .min_by(|(_, a), (_, b)| a.rect.area().total_cmp(&b.rect.area()))
-        .map(|(name, _)| name.as_str().to_owned())
+    core.controls().press_at(at, top).map(|id| id.as_str().to_owned())
 }
 
 /// Whether `key` with `modifiers` types a character into a field, as

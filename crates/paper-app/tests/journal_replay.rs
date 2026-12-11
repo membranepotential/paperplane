@@ -397,12 +397,18 @@ fn past_a_gap_a_real_difference_is_still_found() {
     let landed = entries.iter().position(|entry| matches!(entry.event(), Logged::Landed { .. })).expect("a landing");
     // Ten lines go missing early on; the check is told so.
     let gap = Gap { at: 3, missing: Missing::Dropped(10) };
-    entries.drain(3..13);
+    let lost: Vec<_> = entries.drain(3..13).collect();
     let landed = landed - 10;
     assert_eq!(diverges(player.log.feeds(), &entries, std::slice::from_ref(&gap)), None);
     // Without being told, the check calls it a divergence: the record lost
     // what the replay wrote.
     assert!(diverges(player.log.feeds(), &entries, &[]).is_some());
+    // Nor may the replay write more events there than lines were lost.
+    let compared = lost.iter().filter(|entry| entry.event().replayed()).count() as u64;
+    assert!(compared >= 2, "{lost:#?}");
+    let fewer = Gap { at: 3, missing: Missing::Dropped(compared - 1) };
+    let divergence = diverges(player.log.feeds(), &entries, &[fewer]).expect("one event too many");
+    assert!(divergence.what.contains("more events than the record lost"), "{divergence:?}");
     // A landing that the replay does not meet is a divergence, gap or not.
     let frame = entries[landed].frame();
     let line = serde_json::to_string(&entries[landed]).expect("an entry writes");

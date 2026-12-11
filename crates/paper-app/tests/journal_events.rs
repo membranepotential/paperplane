@@ -183,24 +183,26 @@ fn record_a_session_for_the_recipe() {
     println!("{}", folder.display());
 }
 
+/// The controls the log names as pressed, in order.
+fn pressed(log: &MemoryLog) -> Vec<String> {
+    log.entries()
+        .iter()
+        .filter_map(|entry| match entry.event() {
+            Logged::Pressed { control, .. } => Some(control.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Finding 11 of the review R10, from its input record: the panel
 /// "Session log" was still open when the player clicked a card. The click
 /// landed beside the panel and closed it, as a dialog does; the card behind
-/// it took nothing. The log named the card as pressed; it names no control
-/// now, and the next click on the card is the card's.
+/// it took nothing. The log named the card as pressed; it names the place
+/// beside the panel now, and the next click on the card is the card's.
 #[test]
 fn a_click_beside_an_open_panel_is_not_logged_as_a_press_on_the_card_behind_it() {
     let opening = Opening { log: SessionLog::Folder { folder: "sessions/now".into() }, tell_log: true, ..gallery() };
     let (mut app, log) = session(opening, MemoryFiles::default());
-    let pressed = |log: &MemoryLog| -> Vec<String> {
-        log.entries()
-            .iter()
-            .filter_map(|entry| match entry.event() {
-                Logged::Pressed { control, .. } => Some(control.clone()),
-                _ => None,
-            })
-            .collect()
-    };
     let card = app.control("plane-blank_sheet").expect("the card shows").rect.center();
     app.click("session-log-notice-action").expect("the first notice offers the panel");
     app.advance(0.5);
@@ -216,7 +218,7 @@ fn a_click_beside_an_open_panel_is_not_logged_as_a_press_on_the_card_behind_it()
     app.advance(0.5);
     assert!(!app.is_visible("session-log-close"), "the click beside the panel closed it");
     assert!(!app.is_visible("gallery-fold"), "the card behind the panel took nothing");
-    assert_eq!(pressed(&log).last().map(String::as_str), Some("session-log-notice-action"), "no press on the card");
+    assert_eq!(pressed(&log).last().map(String::as_str), Some("session-log-beside"), "no press on the card");
 
     app.send([button(true), button(false)]);
     app.advance(0.5);
@@ -322,4 +324,93 @@ fn a_slider_and_the_shelf_are_logged_by_what_the_player_reads() {
         _ => None,
     });
     assert_eq!(named.as_deref(), Some(app.core().app().plane_name().as_str()));
+}
+
+/// Clicks at `at` with the mouse, as a hand does: the button goes down in
+/// one frame and up in a later one.
+fn click_at(app: &mut Headless, at: egui::Pos2) {
+    app.move_to(at);
+    app.press(at);
+    app.advance(0.1);
+    app.release(at);
+    app.advance(0.5);
+}
+
+/// Item 11a of the round F3: a click that closed a dialog was logged as no
+/// press at all. Every way of closing a dialog or the menu is in the log
+/// now: its button, a click beside it, which presses `<name>-beside`, and
+/// Escape, which is a key. The menu closes as the button goes down, so the
+/// menu is gone from view as the button goes up over the card behind it;
+/// the press is still the menu's, not the card's, which took nothing. The
+/// session replays with every press compared.
+#[test]
+fn every_way_of_closing_a_dialog_or_the_menu_is_logged_and_replays() {
+    use paper_app::journal::replay::{Check, Played, Replay};
+    let (mut app, log) = session(gallery(), MemoryFiles::default());
+    let card = app.control("plane-blank_sheet").expect("the card shows").rect.center();
+    let about = |app: &mut Headless| {
+        menu(app, "menu-about");
+        // A new dialog measures itself in its first frames.
+        app.advance(0.5);
+        assert!(app.is_visible("about-close"), "the About panel shows");
+    };
+    about(&mut app);
+    app.click("about-close").expect("the panel has its button");
+    about(&mut app);
+    click_at(&mut app, card);
+    assert!(!app.is_visible("about-close"), "a click beside the panel closes it");
+    about(&mut app);
+    app.key(Key::Escape);
+    app.advance(0.5);
+    assert!(!app.is_visible("about-close"), "Escape closes the panel");
+    app.click("app-menu").expect("the menu opens");
+    app.advance(0.5);
+    click_at(&mut app, card);
+    assert!(!app.is_visible("menu-about"), "a click beside the menu closes it");
+    assert!(!app.is_visible("gallery-fold"), "and the card behind it took nothing");
+
+    let presses = pressed(&log);
+    let closing: Vec<&str> = presses.iter().map(String::as_str).filter(|control| *control != "app-menu").collect();
+    assert_eq!(
+        closing,
+        ["menu-about", "about-close", "menu-about", "about-beside", "menu-about", "app-menu-list-beside"]
+    );
+    let entries = log.entries();
+    assert!(events(&entries).contains(&&Logged::Key { key: "Escape".into() }), "Escape is a key");
+
+    app.journal().emit(Logged::Ended);
+    let entries = log.entries();
+    let (mut check, journal) = Check::new(&entries, &[]);
+    let mut replay = Replay::recorded(log.feeds(), journal).expect("the record begins with its opening");
+    while let Some(mut played) = replay.step(&mut |_, recorded| recorded) {
+        check.after(&replay, &played);
+        if let Played::Frame { output, .. } = &mut played {
+            output.ui.textures_delta.clear();
+        }
+    }
+    assert_eq!(check.divergence(), None, "the replay writes every press again");
+}
+
+/// The same for a question: a click beside it cancels, and the log has
+/// both the press and the answer.
+#[test]
+fn a_click_beside_a_question_is_logged_with_its_answer() {
+    let (mut app, log) = session(Opening::classic_dart(), MemoryFiles::default());
+    menu(&mut app, "menu-save-copy");
+    let id = app.core().app().saved_as().expect("saved");
+    menu(&mut app, "menu-gallery");
+    app.click(&format!("saved-{id}")).expect("the saved plane has a card");
+    app.click("gallery-delete").expect("the page offers to delete");
+    app.advance(0.5);
+    assert!(app.is_visible("delete-plane-cancel"), "the question shows");
+    click_at(&mut app, egui::pos2(10.0, 400.0));
+    assert!(!app.is_visible("delete-plane-cancel"), "a click beside it cancels");
+    assert!(app.is_visible("gallery-delete"), "and the plane stays");
+
+    let entries = log.entries();
+    let events = events(&entries);
+    let at = |wanted: &dyn Fn(&Logged) -> bool| events.iter().position(|event| wanted(event));
+    let beside = at(&|event| matches!(event, Logged::Pressed { control, .. } if control == "delete-plane-beside"));
+    let answered = at(&|event| matches!(event, Logged::Answered { dialog, .. } if dialog == "delete-plane"));
+    assert!(beside.is_some() && answered.is_some(), "{events:#?}");
 }
