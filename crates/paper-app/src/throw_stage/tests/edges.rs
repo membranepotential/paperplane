@@ -2,10 +2,13 @@
 //! working screen, never in a panic.
 
 use paper_flight::structure::{Half, Member};
+use std::collections::BTreeSet;
+
 use paper_flight::{
-    Ending, Environment, FlightClass, FoldUp, Hall, Landing, ModelError, Obstacle, Quantity, SimulationError,
+    AeroParams, Ending, Environment, FlightClass, FlightModel, FoldUp, Landing, ModelError, Obstacle, Quantity,
+    Simulation, SimulationError, ThrowParams,
 };
-use paper_geom::Angle;
+use paper_geom::{Angle, DVec3, HALL, Hall};
 
 use super::{FRAME, Player, glide_states};
 use crate::core::Core;
@@ -79,9 +82,9 @@ fn a_throw_that_cannot_start_says_why_and_the_plane_stays_in_the_hand() {
 
     // A hall too low for the hand: aim and hold, the exact values and the
     // series all say so.
-    player.session().environment.hall = Hall { height: 1.0, ..Hall::default() };
+    player.session().environment.hall = Hall { wall_height: 0.4, rise: 0.6, ..HALL };
     player.app.click("throw").expect("the button stays");
-    assert!(matches!(refused(&player), Some(SimulationError::StartsOutsideHall { obstacle: Obstacle::Ceiling, .. })));
+    assert!(matches!(refused(&player), Some(SimulationError::StartsOutsideHall { obstacle: Obstacle::Roof, .. })));
     player.app.advance(FRAME);
     assert!(player.app.scene().is_some_and(|scene| scene.paper.is_some()), "the plane is drawn level");
     player.app.click("throw-series").expect("the tool row offers it");
@@ -92,11 +95,11 @@ fn a_throw_that_cannot_start_says_why_and_the_plane_stays_in_the_hand() {
 }
 
 #[test]
-fn a_flight_into_a_wall_or_the_ceiling_ends_there_and_says_so() {
+fn a_flight_into_a_wall_or_the_roof_ends_there_and_says_so() {
     let cases = [
-        (Hall { length: 6.0, ..Hall::default() }, 0.0, 0.0, Obstacle::Wall, FlightClass::HitWall),
-        (Hall { width: 4.0, ..Hall::default() }, 10.0, 30.0, Obstacle::Wall, FlightClass::HitWall),
-        (Hall { height: 2.6, ..Hall::default() }, 60.0, 0.0, Obstacle::Ceiling, FlightClass::HitCeiling),
+        (Hall { end: 4.0, ..HALL }, 0.0, 0.0, Obstacle::FarWall, FlightClass::HitWall),
+        (Hall { half_width: 2.0, ..HALL }, 10.0, 30.0, Obstacle::SideWall, FlightClass::HitWall),
+        (Hall { wall_height: 2.0, rise: 0.6, ..HALL }, 60.0, 0.0, Obstacle::Roof, FlightClass::HitCeiling),
     ];
     for (hall, elevation, heading, obstacle, class) in cases {
         let mut player = Player::desktop();
@@ -119,9 +122,103 @@ fn a_flight_into_a_wall_or_the_ceiling_ends_there_and_says_so() {
         let fell = lies.with_y(0.0).distance(landing.point.with_y(0.0));
         assert!(fell < 0.8, "below the place it hit, {fell} m from it");
         let eye = player.app.camera().expect("a frame was drawn").eye;
-        let inside = eye.x < hall.length - hall.throw_line && eye.y < hall.height && eye.z.abs() < hall.width / 2.0;
+        let inside = eye.x < hall.end && eye.y < hall.ridge_height() && eye.z.abs() < hall.half_width;
         assert!(inside, "from inside the hall: {eye}");
     }
+}
+
+/// D93: the flight ends where the picture shows the hall. Without air and
+/// gravity the dart flies straight, and in every direction its first
+/// contact lies on a triangle the renderer draws: the floor, an end wall, a
+/// side wall, the roof, an arch or a purlin. The flight meets the roof's
+/// ellipse and the inner face of an arch as curves; the picture draws them
+/// with straight pieces, up to 1.2 and 2 cm away.
+#[test]
+fn the_flight_ends_on_the_hall_that_is_drawn() {
+    let drawn = paper_render::hall_triangles();
+    let model = FlightModel::new(&paper_fold::fixtures::dart()).expect("the dart flies");
+    let floating = Environment { gravity: 0.0, air_density: 0.0, ..Environment::default() };
+    let release = DVec3::new(0.0, 1.8, 0.0);
+    // Aimed at a point, or along a heading and an elevation, in degrees.
+    let toward = |target: DVec3| {
+        let way = target - release;
+        (way.z.atan2(way.x).to_degrees(), way.y.atan2(way.with_y(0.0).length()).to_degrees())
+    };
+    let purlin = {
+        let angle = HALL.purlin_angles[2];
+        let face = HALL.roof_point(angle) + HALL.roof_inward(angle) * HALL.purlin.depth;
+        DVec3::new(0.0, face.y, face.x)
+    };
+    let arch = DVec3::new(3.0, HALL.ridge_height() - HALL.arch.depth, 0.0);
+    let column = DVec3::new(3.0, 2.0, HALL.half_width - HALL.arch.depth);
+    let throws = [
+        (180.0, 0.0),
+        (0.0, 3.0),
+        (20.0, -30.0),
+        (90.0, 5.0),
+        (-90.0, 30.0),
+        (0.0, 85.0),
+        (-60.0, 30.0),
+        (150.0, 20.0),
+        (-100.0, 50.0),
+        (35.0, 45.0),
+        toward(purlin),
+        toward(arch),
+        toward(column),
+    ];
+    let mut met = BTreeSet::new();
+    for (heading, elevation) in throws {
+        let throw = ThrowParams {
+            speed: 60.0,
+            heading: Angle::from_degrees(heading),
+            elevation: Angle::from_degrees(elevation),
+            pitch_offset: Angle::ZERO,
+            release_height: release.y,
+            ..ThrowParams::default()
+        };
+        let mut flight = Simulation::new(model.clone(), throw, floating, AeroParams::default()).expect("inside");
+        let landing = (0..10_000).find_map(|_| flight.step()).expect("a straight flight reaches the hall");
+        let off =
+            drawn.iter().map(|triangle| distance_to_triangle(landing.point, triangle)).fold(f64::INFINITY, f64::min);
+        assert!(off < 0.02, "heading {heading:.1}°, {elevation:.1}° up: {landing:?} lies {off} m from the drawn hall");
+        met.insert(format!("{:?}", landing.obstacle));
+    }
+    let all = ["BackWall", "FarWall", "Floor", "Roof", "RoofBeam", "SideWall"];
+    assert_eq!(met, all.map(str::to_owned).into(), "every kind of obstacle is met");
+}
+
+/// The distance from `p` to the triangle `[a, b, c]` (Ericson, *Real-Time
+/// Collision Detection*, 5.1.5).
+fn distance_to_triangle(p: DVec3, [a, b, c]: &[DVec3; 3]) -> f64 {
+    let (ab, ac, ap) = (*b - *a, *c - *a, p - *a);
+    let (d1, d2) = (ab.dot(ap), ac.dot(ap));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return p.distance(*a);
+    }
+    let bp = p - *b;
+    let (d3, d4) = (ab.dot(bp), ac.dot(bp));
+    if d3 >= 0.0 && d4 <= d3 {
+        return p.distance(*b);
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        return p.distance(*a + ab * (d1 / (d1 - d3)));
+    }
+    let cp = p - *c;
+    let (d5, d6) = (ab.dot(cp), ac.dot(cp));
+    if d6 >= 0.0 && d5 <= d6 {
+        return p.distance(*c);
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        return p.distance(*a + ac * (d2 / (d2 - d6)));
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
+        return p.distance(*b + (*c - *b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6))));
+    }
+    let scale = 1.0 / (va + vb + vc);
+    p.distance(*a + ab * (vb * scale) + ac * (vc * scale))
 }
 
 #[test]
@@ -144,13 +241,13 @@ fn a_landing_behind_the_throw_line_is_named_with_its_distance() {
 #[test]
 fn a_hit_on_the_wall_behind_the_throw_line_says_so() {
     let mut player = Player::desktop();
-    let point = paper_geom::DVec3::new(-2.0, 1.4, 0.3);
-    let landing = Landing { time: 1.5, point, distance: point.x, obstacle: Obstacle::Wall };
+    let point = paper_geom::DVec3::new(HALL.start, 1.4, 0.3);
+    let landing = Landing { time: 1.5, point, distance: point.x, obstacle: Obstacle::BackWall };
     let back = Flown::from_states(glide_states(1.5), Some(Ending::Landed(landing)), &player.handling());
     let class = back.report().class;
     assert_eq!(class, FlightClass::HitWall, "the report names the wall");
     player.show_landed(back);
-    let sentence = text::what_happened(&class, Some(Obstacle::Wall));
+    let sentence = text::what_happened(&class, Some(Obstacle::BackWall));
     assert!(player.app.shows_text(&sentence), "{sentence}");
     assert!(sentence.contains("wall behind the throw line") && !sentence.contains("came down"), "{sentence}");
     assert!(!player.tells("came down"), "nothing on the screen says it came down");

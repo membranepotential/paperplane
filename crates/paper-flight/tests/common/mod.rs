@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 
 use paper_flight::flex::{FlexError, FlexModel, Layers};
 use paper_flight::structure::{StiffnessParams, Structure};
-use paper_flight::{AeroParams, Environment, FlightModel, Hall, RigidState, Simulation, SurfaceLoad, ThrowParams};
+use paper_flight::{AeroParams, Environment, FlightModel, RigidState, Simulation, SurfaceLoad, ThrowParams};
 use paper_fold::{FoldProgram, Panel, Paper, PlaneGeometry, fold, parse_program, shape};
-use paper_geom::{Angle, DVec2, DVec3};
+use paper_geom::{Angle, DVec2, DVec3, HALL, Hall};
 
 /// The folder with the designs from published instructions, which fly well
 /// in reality, relative to this crate.
@@ -227,7 +227,7 @@ pub fn dart_with_open_keel(opening: f64) -> PlaneGeometry {
 /// Standard air in a hall so large that only the floor, 500 m below the
 /// release, can end a flight.
 pub fn open_air() -> Environment {
-    let hall = Hall { length: 10_000.0, width: 10_000.0, height: 1_000.0, throw_line: 100.0 };
+    let hall = Hall { start: -100.0, end: 9_900.0, half_width: 5_000.0, wall_height: 1_000.0, ..HALL };
     Environment { hall, ..Environment::default() }
 }
 

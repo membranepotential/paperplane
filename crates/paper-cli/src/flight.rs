@@ -145,15 +145,16 @@ mod tests {
     /// screen's stiff paper (D68). Each throw ends as
     /// `Simulation::stiff_watched` with the screen's bending model ends it,
     /// to the bit: the review's three throws, which end as the screen
-    /// showed, and every gallery plane at 10 and 20 m/s.
+    /// showed, and every gallery plane at 10 and 20 m/s. Since D93 The
+    /// Stable at 25 m/s no longer stops at a wall 2 m behind the line, which
+    /// the hall did not have: it completes its loop and lands on the floor.
     #[test]
     fn the_default_paper_flies_as_the_screens_stiff_paper() {
         let reviewed: [(&str, f64, AsOnTheScreen); 3] = [
-            (
-                "the_stable",
-                25.0,
-                |ending| matches!(ending, Ending::Landed(at) if at.obstacle == Obstacle::Wall && near(at.time, 1.19)),
-            ),
+            ("the_stable", 25.0, |ending| {
+                matches!(ending, Ending::Landed(at) if at.obstacle == Obstacle::Floor && near(at.time, 2.27)
+                        && near(at.distance, -2.08))
+            }),
             ("the_basic", 15.0, |ending| {
                 matches!(ending, Ending::Landed(at) if at.obstacle == Obstacle::Floor && near(at.time, 0.42)
                     && near(at.distance, 3.25))

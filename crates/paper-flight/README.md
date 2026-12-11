@@ -8,7 +8,7 @@ The crate is pure: no I/O, no clock, no randomness. The same input gives the sam
 
 | Module | Content |
 | --- | --- |
-| crate root | The input types `Hall`, `Environment`, `AeroParams`, the state `RigidState`, and the step length `PHYSICS_DT` |
+| crate root | The input types `Environment` (with `HALL` of `paper-geom`), `AeroParams`, the state `RigidState`, and the step length `PHYSICS_DT` |
 | `throw` | `ThrowParams` and `ThrowParams::release`, the state at the moment of release |
 | `model` | `FlightModel`: mass, centre of mass and inertia of the paper, its aerodynamic surfaces, the vortex lattices, the added mass, and the corners that can touch the hall |
 | `surface` | Groups panels that lie on each other into aerodynamic surfaces and cuts lines across them |
@@ -182,10 +182,11 @@ assert!((glide.speed - 1.7).abs() < 0.1 && (glide.descent.degrees() - 15.4).abs(
 let speeds = handling.throw_speeds().unwrap();
 assert!((speeds.slowest - 1.3).abs() < 0.1 && (speeds.fastest - 2.4).abs() < 0.1);
 
-// The default throw has 5 m/s: too fast. The plate rears up and stalls twice.
+// The default throw has 5 m/s: too fast. The plate rears up, stalls three
+// times and drifts back behind the throw line.
 let flight = simulate(model.clone(), ThrowParams::default(), environment, params, 60.0).unwrap();
 let report = FlightReport::new(&flight, &handling, &params).unwrap();
-assert_eq!(report.class, FlightClass::RepeatedStalls { stalls: 2 });
+assert_eq!(report.class, FlightClass::RepeatedStalls { stalls: 3 });
 assert_eq!(report.tip, Some(Tip::ThrowSlower { below: Some(speeds.fastest) }));
 
 // Thrown at its glide speed it glides, and there is nothing to change.
@@ -264,12 +265,14 @@ The velocity at release lies in the vertical plane that the heading turns away f
 | `air_density` | Density of the air. Zero switches the air off | kg/m³ | 1.225 | not negative |
 | `kinematic_viscosity` | Viscosity of the air | m²/s | 1.4607e-5 | above zero |
 | `gravity` | Acceleration of gravity, positive | m/s² | 9.80665 | not negative |
-| `hall.length` | From the back wall to the front wall | m | 120 | above zero |
-| `hall.width` | Side wall to side wall; the thrower stands in the middle | m | 30 | above zero |
-| `hall.height` | Floor to ceiling | m | 15 | above zero |
-| `hall.throw_line` | Distance of the throw line (`X = 0`) from the back wall | m | 2 | above zero, below the length |
+| `hall.start` | `X` of the back wall | m | −9 | below zero |
+| `hall.end` | `X` of the far wall | m | 111 | above zero |
+| `hall.half_width` | Centre line to side wall; the thrower stands in the middle | m | 15 | above the arch's depth |
+| `hall.wall_height` | Floor to eaves | m | 4 | above zero |
+| `hall.rise` | Eaves to ridge; the roof is half an ellipse | m | 11 | above the arch's depth |
+| `hall.bay`, `hall.arch`, `hall.purlin`, `hall.purlin_angles` | Arches one bay apart, their depth and width, the purlins' depth, width and places on the roof | m, ° | 6; 0.55 × 0.24; 0.3 × 0.18; 8° to 172° | positive bay wider than an arch, sizes not negative, angles 0° to 180° |
 
-The hall spans `X` from `-throw_line` to `length - throw_line`, `Y` from 0 to `height`, and `Z` from `-width / 2` to `width / 2`. There is no wind. If a corner of the plane lies on or beyond a side of the hall at release, the flight does not start: `SimulationError::StartsOutsideHall`.
+`Hall` is the type of `paper-geom`; the default is `HALL`, the hall the picture draws (D93 in [flight](../../docs/flight/README.md#d93-one-hall-for-the-flight-and-the-picture)). There is no wind. If a corner of the plane lies on or beyond a side of the hall at release, the flight does not start: `SimulationError::StartsOutsideHall`.
 
 ### `AeroParams`
 
@@ -299,7 +302,7 @@ The layout of the lattice (12 strips across the widest sheet, 4 panels along eac
 
 | Item | Content |
 | --- | --- |
-| `Landing` | `time` in seconds since release, `point` of first contact in the world frame, `distance` along the hall from the throw line (negative behind it), and the `obstacle`: `Floor`, `Wall` or `Ceiling` |
+| `Landing` | `time` in seconds since release, `point` of first contact in the world frame, `distance` along the hall from the throw line (negative behind it), and the `obstacle`: `Floor`, `BackWall`, `FarWall`, `SideWall`, `Roof` or `RoofBeam` |
 | `Ending` | `Landed(Landing)` or `FoldedUp(FoldUp)`; `time()`, `point()`, `landing()` |
 | `FoldUp` | `time`, `position` of the centre of mass, the `member` that gave way (`structure::Member`) and the `load_factor` (air force over weight) at that moment |
 | `Strain` | `time`, `member` and `load_factor` of a moment from which the stiffness check found that a member folds up under the load of the moment. A load that the check cannot decide is no strain |
@@ -311,7 +314,7 @@ The layout of the lattice (12 strips across the widest sheet, 4 panels along eac
 | `SurfaceLoad` | `force` in newtons and `torque` about the centre of mass in N·m, both in the body frame, and `centre_of_pressure`: the mean point at which the normal forces of the surface act |
 | `FlightModel` | `mass()` in kg, `center_of_mass()` in the plane frame of the geometry, `inertia()` about the centre of mass in kg·m², `added_mass()` per unit of air density, `strips_per_load()` (what one evaluation of the air force costs), `polar()` (lift, drag and centre of pressure over the angle of attack, with the share of each cause) |
 
-The flight ends when a corner of the plane touches the floor, a wall or the ceiling. Sliding and bouncing are not simulated. After the landing, `step` changes nothing. A `CheckedFlight` also ends when the plane folds up; what the folded paper does after that is not simulated.
+The flight ends when a corner of the plane touches the floor, a wall, the roof or a beam under the roof. Sliding and bouncing are not simulated. After the landing, `step` changes nothing. A `CheckedFlight` also ends when the plane folds up; what the folded paper does after that is not simulated.
 
 `ThrowParams`, `Landing`, `Ending`, `FoldUp`, `Strain`, `Handling` and `FlightReport` implement `serde::Serialize`; `paper-cli --report` writes the throw, the handling values and the report as JSON.
 

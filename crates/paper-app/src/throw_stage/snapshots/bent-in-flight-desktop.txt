@@ -34,7 +34,7 @@ text "20.0" at 197.5 240.0 size 13 Proportional colour #1f2a2eff
 text " m/s" at 226.8 240.0 size 13 Proportional colour #1f2a2eff
 text "rears up" at 190.0 314.0 size 11 Proportional colour #5e6a6bff
 text "Yellow: with stiff paper it glides when thrown at 5.4 to 12.4 m/s. Above 28.2 m/s it rears up or loops." at 20.0 335.4 size 13 Proportional colour #5e6a6bff
-text "Looking for the speed it can fold up at." at 20.0 391.4 size 13 Proportional colour #5e6a6bff
+text "With stiff paper, a small error of the release dies down." at 20.0 391.4 size 13 Proportional colour #5e6a6bff
 text "Angle" at 20.0 439.4 size 13 Proportional colour #5e6a6bff
 text "10" at 221.6 439.4 size 13 Proportional colour #1f2a2eff
 text "°" at 238.5 439.4 size 13 Proportional colour #1f2a2eff

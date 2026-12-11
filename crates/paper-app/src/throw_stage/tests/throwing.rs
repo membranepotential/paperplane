@@ -374,9 +374,11 @@ fn the_exact_values_throw_exactly_and_hold_the_last_throw() {
     player.app.click("throw-exact").expect("the switch is there");
     assert_eq!(player.state().mode, ThrowMode::AimAndHold);
     // A click in the first moment after a landing is still the click that
-    // skipped the flight.
+    // skipped the flight. The click goes where the press will go: the
+    // middle of the view can lie under the card of a long result.
     player.app.advance(0.5);
-    player.app.click("view").expect("the view is there");
+    player.press(aim);
+    player.release(aim);
     assert!(matches!(player.phase(), Phase::Aiming(Aiming { hand: Hand::Open, .. })), "the plane is in the hand");
     player.press(aim);
     player.app.advance(FRAME);

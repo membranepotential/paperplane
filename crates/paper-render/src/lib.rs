@@ -23,6 +23,7 @@ mod shadow_reference_test;
 
 pub use camera::{Camera, OrbitCamera, ViewRect};
 pub use gpu::{BackendChoice, FrameOutcome, Gpu, GpuError, RenderError, SkipReason, WindowSurface};
+pub use hall::hall_triangles;
 pub use image::{ImageError, RgbaImage};
 pub use mesh::DrawnPile;
 pub use renderer::{PaperWork, Renderer, SceneTexture, UiFrame, sun_direction};

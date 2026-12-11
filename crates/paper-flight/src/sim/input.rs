@@ -34,10 +34,13 @@ pub enum Quantity {
     AirDensity,
     KinematicViscosity,
     Gravity,
-    HallLength,
-    HallWidth,
-    HallHeight,
-    ThrowLine,
+    BackWall,
+    FarWall,
+    HallHalfWidth,
+    WallHeight,
+    RoofRise,
+    Bay,
+    Beam,
     StallAngle,
     StallWidth,
     ExtraFriction,
@@ -61,13 +64,14 @@ impl Quantity {
             | Quantity::ExtraFriction
             | Quantity::PressureCentreShift
             | Quantity::RotationalLift => "a finite number, not negative",
-            Quantity::KinematicViscosity
-            | Quantity::HallLength
-            | Quantity::HallWidth
-            | Quantity::HallHeight
-            | Quantity::StallAngle
-            | Quantity::StallWidth => "a finite number above zero",
-            Quantity::ThrowLine => "above zero and below the length of the hall",
+            Quantity::KinematicViscosity | Quantity::WallHeight | Quantity::StallAngle | Quantity::StallWidth => {
+                "a finite number above zero"
+            }
+            Quantity::BackWall => "below zero, behind the throw line",
+            Quantity::FarWall => "above zero, in front of the throw line",
+            Quantity::HallHalfWidth | Quantity::RoofRise => "above the depth of an arch",
+            Quantity::Bay => "above the width of an arch",
+            Quantity::Beam => "a size not below zero, or an angle on the roof between 0° and 180°",
             Quantity::MaxTime => "0 to 600 s",
         }
     }
@@ -87,10 +91,13 @@ impl fmt::Display for Quantity {
             Quantity::AirDensity => "the air density",
             Quantity::KinematicViscosity => "the kinematic viscosity",
             Quantity::Gravity => "gravity",
-            Quantity::HallLength => "the length of the hall",
-            Quantity::HallWidth => "the width of the hall",
-            Quantity::HallHeight => "the height of the hall",
-            Quantity::ThrowLine => "the distance of the throw line from the back wall",
+            Quantity::BackWall => "the X of the back wall",
+            Quantity::FarWall => "the X of the far wall",
+            Quantity::HallHalfWidth => "half the width of the hall",
+            Quantity::WallHeight => "the height of the side walls",
+            Quantity::RoofRise => "the rise of the roof",
+            Quantity::Bay => "the distance between two arches",
+            Quantity::Beam => "a size of a beam",
             Quantity::StallAngle => "the stall angle",
             Quantity::StallWidth => "the stall width",
             Quantity::ExtraFriction => "the extra friction",
@@ -136,18 +143,26 @@ pub(super) fn check_input(
         (Quantity::AirDensity, environment.air_density, environment.air_density >= 0.0),
         (Quantity::KinematicViscosity, environment.kinematic_viscosity, environment.kinematic_viscosity > 0.0),
         (Quantity::Gravity, environment.gravity, environment.gravity >= 0.0),
-        (Quantity::HallLength, hall.length, hall.length > 0.0),
-        (Quantity::HallWidth, hall.width, hall.width > 0.0),
-        (Quantity::HallHeight, hall.height, hall.height > 0.0),
-        (Quantity::ThrowLine, hall.throw_line, hall.throw_line > 0.0 && hall.throw_line < hall.length),
+        (Quantity::BackWall, hall.start, hall.start < 0.0),
+        (Quantity::FarWall, hall.end, hall.end > 0.0),
+        (Quantity::HallHalfWidth, hall.half_width, hall.half_width > hall.arch.depth),
+        (Quantity::WallHeight, hall.wall_height, hall.wall_height > 0.0),
+        (Quantity::RoofRise, hall.rise, hall.rise > hall.arch.depth),
+        (Quantity::Bay, hall.bay, hall.bay > hall.arch.width),
         (Quantity::StallAngle, stall_angle, stall_angle > 0.0),
         (Quantity::StallWidth, stall_width, stall_width > 0.0),
         (Quantity::ExtraFriction, params.extra_friction, params.extra_friction >= 0.0),
         (Quantity::PressureCentreShift, params.pressure_centre_shift, params.pressure_centre_shift >= 0.0),
         (Quantity::RotationalLift, params.rotational_lift, params.rotational_lift >= 0.0),
     ];
-    match checks.iter().find(|(_, value, in_range)| !(value.is_finite() && *in_range)) {
-        Some(&(quantity, value, _)) => Err(SimulationError::OutOfRange { quantity, value }),
+    let beams = [hall.arch.depth, hall.arch.width, hall.purlin.depth, hall.purlin.width]
+        .map(|size| (Quantity::Beam, size, size >= 0.0))
+        .into_iter()
+        .chain(
+            hall.purlin_angles.map(|angle| (Quantity::Beam, angle.radians(), (0.0..=180.0).contains(&angle.degrees()))),
+        );
+    match checks.into_iter().chain(beams).find(|(_, value, in_range)| !(value.is_finite() && *in_range)) {
+        Some((quantity, value, _)) => Err(SimulationError::OutOfRange { quantity, value }),
         None => Ok(()),
     }
 }
@@ -163,9 +178,9 @@ pub(super) fn check_max_time(max_time: f64) -> Result<(), SimulationError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FlightModel, Hall, Simulation, simulate};
+    use crate::{FlightModel, Simulation, simulate};
     use paper_fold::fixtures::dart;
-    use paper_geom::{Angle, DVec3};
+    use paper_geom::{Angle, DVec3, HALL, Hall};
 
     #[test]
     fn numbers_that_are_not_finite_or_out_of_range_are_rejected() {
@@ -193,8 +208,10 @@ mod tests {
         rejected(start(throw, Environment { air_density: -1.0, ..environment }, params), Quantity::AirDensity);
         let no_viscosity = Environment { kinematic_viscosity: 0.0, ..environment };
         rejected(start(throw, no_viscosity, params), Quantity::KinematicViscosity);
-        let no_room = Hall { throw_line: 0.0, ..Hall::default() };
-        rejected(start(throw, Environment { hall: no_room, ..environment }, params), Quantity::ThrowLine);
+        let no_room = Hall { start: 0.0, ..HALL };
+        rejected(start(throw, Environment { hall: no_room, ..environment }, params), Quantity::BackWall);
+        let low_roof = Hall { rise: 0.5, ..HALL };
+        rejected(start(throw, Environment { hall: low_roof, ..environment }, params), Quantity::RoofRise);
         rejected(start(throw, environment, AeroParams { stall_width: Angle::ZERO, ..params }), Quantity::StallWidth);
         for max_time in [f64::NAN, f64::INFINITY, -1.0] {
             let result = simulate(model.clone(), throw, environment, params, max_time).map(|_| ());

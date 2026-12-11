@@ -134,7 +134,7 @@ fn times(count: u32) -> String {
 fn class(class: FlightClass) -> String {
     match class {
         FlightClass::FoldedUp { member: gave_way } => format!("folded up in the air at {}", member(gave_way)),
-        FlightClass::HitCeiling => "hit the ceiling".to_owned(),
+        FlightClass::HitCeiling => "hit the roof".to_owned(),
         FlightClass::HitWall => "hit a wall".to_owned(),
         FlightClass::Tumble { turns } => format!("tumbled {}", times(turns)),
         FlightClass::Loop { loops } => format!("looped {}", times(loops)),

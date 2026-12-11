@@ -30,35 +30,10 @@ pub use sim::{
 };
 pub use throw::ThrowParams;
 
-use paper_geom::{Angle, DQuat, DVec3};
+use paper_geom::{Angle, DQuat, DVec3, HALL, Hall};
 
 /// Length of one physics step in seconds (decision D12).
 pub const PHYSICS_DT: f64 = 0.0005;
-
-/// The hall. The thrower stands on the throw line at `X = 0`, in the middle of
-/// the width.
-///
-/// The hall spans `X` from `-throw_line` to `length - throw_line`, `Y` from 0
-/// (floor) to `height`, and `Z` from `-width / 2` to `width / 2`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Hall {
-    /// From the back wall to the front wall, metres.
-    pub length: f64,
-    pub width: f64,
-    pub height: f64,
-    /// Distance in metres from the back wall to the throw line. The thrower
-    /// needs some room behind the line, and a plane released at `X = 0` must
-    /// not start inside the wall.
-    pub throw_line: f64,
-}
-
-impl Default for Hall {
-    /// The long timber hall of the game, with the throw line 2 m in front of
-    /// the back wall.
-    fn default() -> Self {
-        Hall { length: 120.0, width: 30.0, height: 15.0, throw_line: 2.0 }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Environment {
@@ -68,14 +43,16 @@ pub struct Environment {
     pub kinematic_viscosity: f64,
     /// m/s², positive.
     pub gravity: f64,
+    /// Where the flight ends: the floor, the walls, the roof and the beams
+    /// under it (D93).
     pub hall: Hall,
 }
 
 impl Default for Environment {
     /// Air of the International Standard Atmosphere at sea level, standard
-    /// gravity, and the default hall.
+    /// gravity, and the hall of the game, [`HALL`].
     fn default() -> Self {
-        Environment { air_density: 1.225, kinematic_viscosity: 1.4607e-5, gravity: 9.80665, hall: Hall::default() }
+        Environment { air_density: 1.225, kinematic_viscosity: 1.4607e-5, gravity: 9.80665, hall: HALL }
     }
 }
 

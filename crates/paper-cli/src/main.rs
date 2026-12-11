@@ -73,7 +73,7 @@ mod tests {
         assert!(run_with(&["--max-time", "inf"]).unwrap_err().contains("the longest flight time"));
         assert!(run_with(&["--max-time", "-1", "--stiff"]).unwrap_err().contains("the longest flight time"));
         assert!(run_with(&["--height", "-1"]).unwrap_err().contains("beyond the floor"));
-        assert!(run_with(&["--height", "100"]).unwrap_err().contains("beyond the ceiling"));
+        assert!(run_with(&["--height", "100"]).unwrap_err().contains("beyond the roof"));
         assert_eq!(run_with(&["--max-time", "0.01"]), Ok(()));
     }
 

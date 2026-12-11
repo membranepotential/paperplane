@@ -13,7 +13,7 @@ The renderer stays within WebGL2, so the same code runs natively, in browsers wi
 | `scene` | What one frame shows, as plain data: `Scene`, `PlacedPlane`, `Pose`, `Exaggeration`, `OverlayLine`, `LinePattern`, `Colour`; and `Setting`, where the scene takes place |
 | `camera` | `Camera` (eye, target, field of view) and `OrbitCamera`, which input drives: its eye stays above the floor and never straight above or below its target, wherever the target is; `right` and `up` are the axes of its picture |
 | `mesh` | The paper mesh: each panel of a `PlaneGeometry` becomes two faces, rims on its free edges and joints to the panels it meets at creases (see [Paper mesh](#paper-mesh)). Its parts are listed in [Modules of mesh and renderer](#modules-of-mesh-and-renderer); `tests.rs` holds the tests of the whole mesh |
-| `hall` | The hall's size (`HALL`), its mesh and its materials; the workbench (`BENCH`) and its mesh |
+| `hall` | The hall's mesh and its materials, built from `HALL` of `paper-geom` (D93), and `hall_triangles` for the test that the flight ends on it; the workbench (`BENCH`) and its mesh |
 | `image` | `RgbaImage`, a rendered picture in memory, and saving it as PNG |
 | `shader` | `Shader`: links the files under `shaders/` into the WGSL each pipeline compiles |
 
@@ -309,7 +309,7 @@ UPDATE_SHADER_CONSTANTS=1 cargo test -p paper-render constants_file
 | `SURFACE_FRONT`, `SURFACE_BACK`, `SURFACE_RIM` | `f32` | `Surface::code` in `mesh/vertex.rs` | `paper.wesl` |
 | `MATERIAL_FLOOR`, `_WALL`, `_CEILING`, `_BEAM`, `_SKYLIGHT`, `_END_WALL`, `_WINDOW`, `_BENCH`, `_MAT` | `i32` | `Material::code` in `hall.rs` | `hall.wesl` |
 | `MAT_CENTRE_X`, `MAT_CENTRE_Z`, `MAT_HALF_X`, `MAT_HALF_Z` | `f32` | `BENCH` in `hall.rs` | `hall.wesl` |
-| `HALL_START`, `HALL_END`, `HALL_HALF_WIDTH` | `f32` | `HALL` in `hall.rs` | `hall.wesl` |
+| `HALL_START`, `HALL_END`, `HALL_HALF_WIDTH` | `f32` | `HALL` in `paper-geom` | `hall.wesl` |
 | `HALL_RIDGE_HEIGHT` | `f32` | `HALL.ridge_height()` | `hall.wesl`, `light.wesl` |
 | `SHADOW_DEPTH`, `SHADOW_FOCUS`, `SHADOW_SOFTNESS` | `f32` | Constants in `renderer/shadow.rs` | `light.wesl` |
 | `SHADOW_ATLAS_SIZE`, `HALL_SHADOW_HEIGHT`, `PLANE_SHADOW_SIZE`, `PLANE_SHADOW_LEVELS`, `PLANE_SHADOW_LEVEL_STEP`, `PLANE_SHADOW_PAD` | `f32` | Constants in `renderer/shadow.rs`: the atlas and where each map lies in it | `light.wesl` |

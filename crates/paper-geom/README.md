@@ -1,6 +1,6 @@
 # paper-geom
 
-Plane geometry for folding paper: directed lines, rigid motions, convex polygons and the unit types for angles, grammage and thickness. Every other crate builds on it. It depends on no other workspace crate, only on `glam`, `serde` and `thiserror`.
+Plane geometry for folding paper: directed lines, rigid motions, convex polygons and the unit types for angles, grammage and thickness. It also holds the one description of the hall, `HALL`, which the flight and the picture both use ([D93](../../docs/flight/README.md#d93-one-hall-for-the-flight-and-the-picture)). Every other crate builds on it. It depends on no other workspace crate, only on `glam`, `serde` and `thiserror`.
 
 The crate is pure: no I/O, no state, no randomness. The reasons for this layout are in [architecture](../../docs/architecture/README.md) and [folding](../../docs/folding/README.md).
 
@@ -12,6 +12,7 @@ The crate is pure: no I/O, no state, no randomness. The reasons for this layout 
 | `isometry` | `Isometry2`, a rigid motion with an optional mirror |
 | `polygon` | `ConvexPolygon`, its `split` along a line, `Split` and `PolygonError` |
 | `units` | `Angle`, `Grammage`, `Thickness` |
+| `hall` | `Hall` and `Beam`, the size of the hall and of its arches and purlins, and `HALL`, the hall the program uses |
 
 The crate root also holds the three tolerances and re-exports the `glam` types `DVec2`, `DVec3`, `DMat2`, `DMat3` and `DQuat`. Other crates import these from `paper_geom`, so the whole workspace uses one `glam` version.
 
@@ -200,6 +201,17 @@ assert!((sheet.mm() - 0.1).abs() < 1e-15);
 | `Angle` | degrees | `ZERO`, `HALF_TURN`, `from_radians`, `from_degrees`, `radians`, `degrees`, `sin`, `cos` |
 | `Grammage` | kg/m² | `from_gsm` (panics), `try_from_gsm`, `gsm`, `kg_per_m2` |
 | `Thickness` | metres | `from_mm` (panics), `try_from_mm`, `mm`, `metres` |
+
+### Hall
+
+`Hall` is plain data with public fields, in metres: `start` and `end` (the back wall and the far wall on `X`, the throw line at 0), `half_width` (centre line to side wall), `wall_height` (the eaves), `rise` (from the eaves to the ridge; the roof is half an ellipse with the semi-axes `half_width` and `rise`), `bay` (from arch to arch), `arch` and `purlin` (each a `Beam` with `depth` and `width`), and `purlin_angles` (where the six purlins lie on the roof, 0° at the right eaves, 180° at the left). `HALL` is 120 m long from −9 to 111 m, 30 m wide, 4 m to the eaves and 15 m to the ridge.
+
+| Method | Result |
+| --- | --- |
+| `ridge_height()` | `wall_height + rise` |
+| `roof_point(angle)` | The point of the roof at `angle` in the cross-section, as (`Z`, `Y`) |
+| `roof_inward(angle)` | The unit normal of the roof at `angle`, pointing into the hall |
+| `arches()`, `arches_between(low, high)` | The `X` of the arches, one bay apart, none at the end walls |
 
 ## How to test
 

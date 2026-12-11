@@ -16,8 +16,7 @@
 //! the step changes, and a view turned during one flight would otherwise
 //! spoil every later picture. So a turn lasts as long as what it looks at.
 
-use paper_flight::Hall;
-use paper_geom::{Angle, DVec3};
+use paper_geom::{Angle, DVec3, Hall};
 use paper_render::Camera;
 
 use crate::view::{self, Bounds, Orbit, ViewOffset};
@@ -268,8 +267,8 @@ fn upright(eye: DVec3, target: DVec3) -> DVec3 {
 
 /// `eye` moved inside the hall, clear of its sides.
 fn inside(eye: DVec3, hall: &Hall) -> DVec3 {
-    let low = DVec3::new(-hall.throw_line, 0.0, -hall.width / 2.0) + DVec3::splat(CLEARANCE);
-    let high = DVec3::new(hall.length - hall.throw_line, hall.height, hall.width / 2.0) - DVec3::splat(CLEARANCE);
+    let low = DVec3::new(hall.start, 0.0, -hall.half_width) + DVec3::splat(CLEARANCE);
+    let high = DVec3::new(hall.end, hall.ridge_height(), hall.half_width) - DVec3::splat(CLEARANCE);
     eye.clamp(low, high.max(low))
 }
 
@@ -368,7 +367,7 @@ mod tests {
     /// picture up to 5 m of height, unless the throw goes far to the right.
     #[test]
     fn a_plane_in_flight_shows_large_with_its_shadow_from_its_lit_side() {
-        let hall = Hall::default();
+        let hall = paper_geom::HALL;
         for aspect in [736.0 / 650.0, 390.0 / 600.0, 500.0 / 250.0] {
             for degrees in [0.0_f64, 30.0, -30.0] {
                 let along = DVec3::new(degrees.to_radians().cos(), 0.0, degrees.to_radians().sin());
@@ -396,7 +395,7 @@ mod tests {
     /// lights, in flight and in a replay that stands still.
     #[test]
     fn the_camera_sees_the_top_of_a_plane_that_dives() {
-        let hall = Hall::default();
+        let hall = paper_geom::HALL;
         let plane = DVec3::new(20.0, 1.2, 1.0);
         for degrees in [0.0_f64, 15.0, 30.0, 45.0] {
             let (sin, cos) = degrees.to_radians().sin_cos();
@@ -416,24 +415,27 @@ mod tests {
     /// stays in the picture.
     #[test]
     fn the_camera_never_leaves_the_hall() {
-        let hall = Hall::default();
+        let hall = paper_geom::HALL;
         let places = [
-            DVec3::new(-1.6, 0.2, 0.0),
+            DVec3::new(-8.6, 0.2, 0.0),
             DVec3::new(0.0, 1.8, 0.0),
             DVec3::new(50.0, 14.6, 0.0),
             DVec3::new(40.0, 3.0, -14.7),
             DVec3::new(40.0, 0.1, 14.7),
-            DVec3::new(117.5, 2.0, 0.0),
+            DVec3::new(110.5, 2.0, 0.0),
         ];
         for place in places {
             for velocity in [DVec3::X * 9.0, DVec3::NEG_X * 5.0, DVec3::Z * 6.0, DVec3::NEG_Z * 6.0, DVec3::Y * 8.0] {
                 for shot in [Shot::flight(place, velocity, 1.0, DVec3::X), Shot::rest(place, DVec3::X, (-0.4, 0.3))] {
                     let camera = settled(&shot, &hall, 1.5);
                     let eye = camera.eye;
-                    assert!(eye.y >= CLEARANCE - 1e-9 && eye.y <= hall.height - CLEARANCE + 1e-9, "{place}: {eye}");
-                    assert!(eye.z.abs() <= hall.width / 2.0 - CLEARANCE + 1e-9, "{place}: {eye}");
-                    assert!(eye.x >= -hall.throw_line + CLEARANCE - 1e-9, "{place}: {eye}");
-                    assert!(eye.x <= hall.length - hall.throw_line - CLEARANCE + 1e-9, "{place}: {eye}");
+                    assert!(
+                        eye.y >= CLEARANCE - 1e-9 && eye.y <= hall.ridge_height() - CLEARANCE + 1e-9,
+                        "{place}: {eye}"
+                    );
+                    assert!(eye.z.abs() <= hall.half_width - CLEARANCE + 1e-9, "{place}: {eye}");
+                    assert!(eye.x >= hall.start + CLEARANCE - 1e-9, "{place}: {eye}");
+                    assert!(eye.x <= hall.end - CLEARANCE + 1e-9, "{place}: {eye}");
                     assert!(in_picture(&camera, place, 1.5), "the plane at {place} is seen from {eye}");
                 }
             }
@@ -445,7 +447,7 @@ mod tests {
     /// and after the catch-up it shows large from alongside.
     #[test]
     fn the_camera_leaves_the_hand_without_a_jerk_and_catches_up() {
-        let hall = Hall::default();
+        let hall = paper_geom::HALL;
         let release = DVec3::new(0.0, 1.8, 0.0);
         let dt = 1.0 / 60.0;
         for speed in [5.0, 9.0, 27.0] {
@@ -481,7 +483,7 @@ mod tests {
     /// the result card.
     #[test]
     fn the_camera_comes_to_rest_on_the_landed_plane_without_a_jerk() {
-        let hall = Hall::default();
+        let hall = paper_geom::HALL;
         let stage = stage(&hall, 1.2);
         let velocity = DVec3::new(6.0, -2.0, 0.0);
         let touch = DVec3::new(9.0, 0.03, 0.4);
@@ -509,7 +511,7 @@ mod tests {
 
     #[test]
     fn many_short_frames_move_the_camera_as_far_as_one_long_one() {
-        let hall = Hall::default();
+        let hall = paper_geom::HALL;
         let stage = stage(&hall, 1.5);
         let rest = Shot::rest(DVec3::new(20.0, 0.0, 1.0), DVec3::X, (0.0, 0.0));
         let mut start = Follow::from(&hand());
@@ -530,7 +532,7 @@ mod tests {
     /// zooming it is the shell's orbit camera's work (`view::ViewOffset`).
     #[test]
     fn the_player_s_own_view_starts_from_the_picture_on_screen_and_goes_with_the_subject() {
-        let hall = Hall::default();
+        let hall = paper_geom::HALL;
         let plane = DVec3::new(12.0, 2.0, -1.0);
         let aspect = 1.4;
         let on_screen = settled(&Shot::flight(plane, DVec3::X * 6.0, 1.0, DVec3::X), &hall, aspect);

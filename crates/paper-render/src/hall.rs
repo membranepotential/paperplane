@@ -2,53 +2,23 @@
 //! marks, wood grain, window bars) comes from the hall shader, so the mesh only
 //! says which material each surface has and which way its grain runs.
 //!
-//! The cross-section is the same along the whole hall: low side walls, then a
-//! half-ellipse of roof. Arched glulam beams follow that section every bay,
-//! purlins run lengthwise, and skylights sit in the roof along the ridge.
+//! The hall's shape, beams included, is [`paper_geom::HALL`], the one the
+//! flight ends at (D93 of the flight docs). This module adds only what the
+//! picture needs beyond it: the skylights, the window and the workbench.
 
 use bytemuck::{Pod, Zeroable};
-use paper_geom::{DVec2, DVec3};
+use paper_geom::{Angle, Beam, DVec2, DVec3, Hall};
 
-/// Size and rhythm of the hall, in metres, in the world frame (floor at
-/// `Y = 0`, thrower at `X = 0`, centred on `Z = 0`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct HallShape {
-    /// `X` of the wall behind the thrower.
-    pub start: f64,
-    /// `X` of the far end wall.
-    pub end: f64,
-    pub half_width: f64,
-    pub wall_height: f64,
-    /// Height of the roof's ridge above the top of the side walls.
-    pub rise: f64,
-    /// Distance between two arches.
-    pub bay: f64,
-    /// Half the width of the skylight band along the ridge.
-    pub skylight_half_width: f64,
-    /// Roof left closed at each end of a bay, between skylight and arch.
-    pub skylight_margin: f64,
-}
+pub(crate) use paper_geom::HALL;
 
-pub(crate) const HALL: HallShape = HallShape {
-    start: -9.0,
-    end: 111.0,
-    half_width: 15.0,
-    wall_height: 4.0,
-    rise: 11.0,
-    bay: 6.0,
-    skylight_half_width: 2.6,
-    skylight_margin: 0.8,
-};
+/// Half the width of the skylight band along the ridge, metres.
+const SKYLIGHT_HALF_WIDTH: f64 = 2.6;
+/// Roof left closed at each end of a bay, between skylight and arch, metres.
+const SKYLIGHT_MARGIN: f64 = 0.8;
 
 // The world record is about 77 m; the marks run to 2 m before the far wall.
 const _: () = assert!(HALL.end - 2.0 > 100.0, "the hall must fit a record flight");
 const _: () = assert!(HALL.start < -2.0, "the thrower needs room behind the throw line");
-
-impl HallShape {
-    pub fn ridge_height(&self) -> f64 {
-        self.wall_height + self.rise
-    }
-}
 
 /// The workbench of [`Setting::Workbench`](crate::Setting::Workbench): a
 /// table behind the throw line with a cutting mat on it, in metres, in the
@@ -88,7 +58,7 @@ impl BenchShape {
 
 /// Material codes and the hall's size as WGSL constants, so the shader and
 /// the mesh agree.
-pub(crate) fn wgsl_constants(shape: &HallShape) -> String {
+pub(crate) fn wgsl_constants(shape: &Hall) -> String {
     let materials = Material::ALL.iter().map(|m| format!("const {}: i32 = {};\n", m.wgsl_name(), m.code() as i32));
     let sizes = [
         ("HALL_START", shape.start),
@@ -96,8 +66,8 @@ pub(crate) fn wgsl_constants(shape: &HallShape) -> String {
         ("HALL_HALF_WIDTH", shape.half_width),
         ("HALL_RIDGE_HEIGHT", shape.ridge_height()),
         ("HALL_BAY", shape.bay),
-        ("SKYLIGHT_HALF_WIDTH", shape.skylight_half_width),
-        ("SKYLIGHT_MARGIN", shape.skylight_margin),
+        ("SKYLIGHT_HALF_WIDTH", SKYLIGHT_HALF_WIDTH),
+        ("SKYLIGHT_MARGIN", SKYLIGHT_MARGIN),
         ("MAT_CENTRE_X", BENCH.top.x),
         ("MAT_CENTRE_Z", BENCH.top.z),
         ("MAT_HALF_X", BENCH.half_mat.x),
@@ -267,37 +237,37 @@ const ARC_SEGMENTS: usize = 40;
 
 /// The inner outline of the hall from the left foot of the wall, over the
 /// ridge, to the right foot.
-fn section(shape: &HallShape) -> Vec<SectionPoint> {
-    let (w, h, r) = (shape.half_width, shape.wall_height, shape.rise);
+fn section(shape: &Hall) -> Vec<SectionPoint> {
     let arc = (0..=ARC_SEGMENTS).map(|i| {
-        let angle = std::f64::consts::PI * (1.0 - i as f64 / ARC_SEGMENTS as f64);
-        let (sin, cos) = angle.sin_cos();
-        // The ellipse's inward normal; vertical walls join it smoothly.
-        SectionPoint { at: DVec2::new(w * cos, h + r * sin), inward: -DVec2::new(cos / w, sin / r).normalize() }
+        let angle = Angle::from_radians(std::f64::consts::PI * (1.0 - i as f64 / ARC_SEGMENTS as f64));
+        // The vertical walls join the roof's normal smoothly.
+        SectionPoint { at: shape.roof_point(angle), inward: shape.roof_inward(angle) }
     });
-    let left_foot = SectionPoint { at: DVec2::new(-w, 0.0), inward: DVec2::X };
-    let right_foot = SectionPoint { at: DVec2::new(w, 0.0), inward: -DVec2::X };
+    let left_foot = SectionPoint { at: DVec2::new(-shape.half_width, 0.0), inward: DVec2::X };
+    let right_foot = SectionPoint { at: DVec2::new(shape.half_width, 0.0), inward: -DVec2::X };
     std::iter::once(left_foot).chain(arc).chain(std::iter::once(right_foot)).collect()
 }
 
-/// Positions of the arches along `X`, without the two end walls.
-fn arch_positions(shape: &HallShape) -> impl Iterator<Item = f64> + '_ {
-    let bays = ((shape.end - shape.start) / shape.bay).round() as usize;
-    (1..bays).map(move |k| shape.start + k as f64 * shape.bay)
-}
-
 /// The hall as a triangle list in the world frame.
-pub(crate) fn hall_mesh(shape: &HallShape) -> Vec<HallVertex> {
+pub(crate) fn hall_mesh(shape: &Hall) -> Vec<HallVertex> {
     let mut builder = Builder::default();
     let section = section(shape);
     floor(&mut builder, shape);
     shell(&mut builder, shape, &section);
     end_walls(&mut builder, shape, &section);
-    for x in arch_positions(shape) {
-        arch(&mut builder, x, &section);
+    for x in shape.arches() {
+        arch(&mut builder, x, shape.arch, &section);
     }
     purlins(&mut builder, shape);
     builder.vertices
+}
+
+/// The triangles of [`HALL`] as it is drawn, in the world frame: floor,
+/// walls, roof, arches and purlins. For the test that holds the flight to
+/// the picture (D93).
+pub fn hall_triangles() -> Vec<[DVec3; 3]> {
+    let position = |v: &HallVertex| DVec3::from(v.position.map(f64::from));
+    hall_mesh(&HALL).chunks_exact(3).map(|t| [position(&t[0]), position(&t[1]), position(&t[2])]).collect()
 }
 
 /// The workbench of `bench` as a triangle list in the world frame: a table
@@ -329,7 +299,7 @@ pub(crate) fn casters(mesh: &[HallVertex]) -> Vec<HallVertex> {
     mesh.chunks_exact(3).filter(|triangle| triangle[0].material == Material::Beam.code()).flatten().copied().collect()
 }
 
-fn floor(builder: &mut Builder, shape: &HallShape) {
+fn floor(builder: &mut Builder, shape: &Hall) {
     let (s, e, w) = (shape.start, shape.end, shape.half_width);
     let corners = [DVec3::new(s, 0.0, -w), DVec3::new(e, 0.0, -w), DVec3::new(e, 0.0, w), DVec3::new(s, 0.0, w)];
     builder.flat_quad(corners, DVec3::Y, DVec3::X, Material::Floor);
@@ -337,8 +307,8 @@ fn floor(builder: &mut Builder, shape: &HallShape) {
 
 /// Side walls and roof: each segment of the section, drawn the whole length
 /// of the hall, except in the ridge band, where skylights alternate with roof.
-fn shell(builder: &mut Builder, shape: &HallShape, section: &[SectionPoint]) {
-    let ridge_band = |a: &SectionPoint, b: &SectionPoint| (a.at.x + b.at.x).abs() / 2.0 < shape.skylight_half_width;
+fn shell(builder: &mut Builder, shape: &Hall, section: &[SectionPoint]) {
+    let ridge_band = |a: &SectionPoint, b: &SectionPoint| (a.at.x + b.at.x).abs() / 2.0 < SKYLIGHT_HALF_WIDTH;
     for pair in section.windows(2) {
         let (a, b) = (pair[0], pair[1]);
         let is_wall = a.at.y < shape.wall_height - 1e-9 || b.at.y < shape.wall_height - 1e-9;
@@ -354,9 +324,9 @@ fn shell(builder: &mut Builder, shape: &HallShape, section: &[SectionPoint]) {
             let mut x = shape.start;
             while x < shape.end - 1e-9 {
                 let next = x + shape.bay;
-                strip(builder, x, x + shape.skylight_margin, Material::Ceiling);
-                strip(builder, x + shape.skylight_margin, next - shape.skylight_margin, Material::Skylight);
-                strip(builder, next - shape.skylight_margin, next, Material::Ceiling);
+                strip(builder, x, x + SKYLIGHT_MARGIN, Material::Ceiling);
+                strip(builder, x + SKYLIGHT_MARGIN, next - SKYLIGHT_MARGIN, Material::Skylight);
+                strip(builder, next - SKYLIGHT_MARGIN, next, Material::Ceiling);
                 x = next;
             }
         } else {
@@ -369,7 +339,7 @@ fn shell(builder: &mut Builder, shape: &HallShape, section: &[SectionPoint]) {
 /// of the wall: the wall and the window share one plane and no point, so
 /// they cannot fight for depth, however far away and through however narrow
 /// a lens they are seen.
-fn end_walls(builder: &mut Builder, shape: &HallShape, section: &[SectionPoint]) {
+fn end_walls(builder: &mut Builder, shape: &Hall, section: &[SectionPoint]) {
     let outline: Vec<DVec2> = section.iter().map(|point| point.at).collect();
     let mut fan = |x: f64, inward: DVec3, polygon: &[DVec2], material: Material| {
         for pair in polygon.windows(2).skip(1) {
@@ -417,18 +387,13 @@ fn cut(polygon: &[DVec2], along: DVec2, least: f64) -> Vec<DVec2> {
     kept
 }
 
-/// Depth of an arch, from the roof inward.
-const ARCH_DEPTH: f64 = 0.55;
-/// Thickness of an arch along the hall.
-const ARCH_WIDTH: f64 = 0.24;
-
 /// One glulam arch: an inner face and two side faces, swept along the section.
-fn arch(builder: &mut Builder, x: f64, section: &[SectionPoint]) {
-    let half = ARCH_WIDTH / 2.0;
+fn arch(builder: &mut Builder, x: f64, beam: Beam, section: &[SectionPoint]) {
+    let half = beam.width / 2.0;
     for pair in section.windows(2) {
         let (a, b) = (pair[0], pair[1]);
         let tangent = world_direction(b.at - a.at).normalize();
-        let inner = |p: &SectionPoint| p.at + p.inward * ARCH_DEPTH;
+        let inner = |p: &SectionPoint| p.at + p.inward * beam.depth;
         let point = |x: f64, at: DVec2, normal: DVec3| Point { position: world(x, at), normal };
         let (na, nb) = (world_direction(a.inward), world_direction(b.inward));
         builder.quad(
@@ -448,24 +413,16 @@ fn arch(builder: &mut Builder, x: f64, section: &[SectionPoint]) {
     }
 }
 
-/// Angles on the roof's ellipse where purlins run, measured from the right
-/// foot of the arc. The first pair sits at the eaves.
-const PURLIN_ANGLES_DEG: [f64; 6] = [8.0, 40.0, 68.0, 112.0, 140.0, 172.0];
-const PURLIN_DEPTH: f64 = 0.3;
-const PURLIN_HALF_WIDTH: f64 = 0.09;
-
 /// Lengthwise beams that carry the roof between the arches.
-fn purlins(builder: &mut Builder, shape: &HallShape) {
-    let (w, h, r) = (shape.half_width, shape.wall_height, shape.rise);
-    for degrees in PURLIN_ANGLES_DEG {
-        let (sin, cos) = degrees.to_radians().sin_cos();
-        let at = DVec2::new(w * cos, h + r * sin);
-        let inward = -DVec2::new(cos / w, sin / r).normalize();
+fn purlins(builder: &mut Builder, shape: &Hall) {
+    let (depth, half_width) = (shape.purlin.depth, shape.purlin.width / 2.0);
+    for angle in shape.purlin_angles {
+        let (at, inward) = (shape.roof_point(angle), shape.roof_inward(angle));
         let along = inward.perp();
         let (s, e) = (shape.start, shape.end);
-        let outer_a = at + along * PURLIN_HALF_WIDTH;
-        let outer_b = at - along * PURLIN_HALF_WIDTH;
-        let (inner_a, inner_b) = (outer_a + inward * PURLIN_DEPTH, outer_b + inward * PURLIN_DEPTH);
+        let outer_a = at + along * half_width;
+        let outer_b = at - along * half_width;
+        let (inner_a, inner_b) = (outer_a + inward * depth, outer_b + inward * depth);
         let faces = [(inner_a, inner_b, inward), (outer_a, inner_a, along), (outer_b, inner_b, -along)];
         for (p, q, normal) in faces {
             builder.flat_quad(
