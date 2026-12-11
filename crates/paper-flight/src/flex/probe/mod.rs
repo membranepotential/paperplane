@@ -23,6 +23,10 @@
 //! - [`held`]: a sheet held at a corner and at an edge, with exact angles.
 //! - [`exact_coin`]: the coin on the wing with exact angles, against the
 //!   owner's reading, and the prediction for the place he has not measured.
+//! - [`coupled`]: bending shapes with the stretching they cause, an
+//!   experiment (D106).
+//! - [`release_load`]: the owner's dart under the air's load at release,
+//!   with exact angles and with the bending shapes (experiment E3).
 //! - [`coupling`]: three couplings of the air to the modes, and the hinge
 //!   moment of the tab.
 //! - [`chordwise`]: corrections by thin aerofoil theory for the bending
@@ -30,11 +34,13 @@
 
 mod chordwise;
 mod coin;
+mod coupled;
 mod coupling;
 mod exact_coin;
 mod hanging;
 mod held;
 mod release;
+mod release_load;
 mod sheet;
 
 use std::sync::Arc;

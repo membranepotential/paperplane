@@ -15,6 +15,8 @@
 //!   [`Springs::energy`] measures along the normal of the stiff shape, which
 //!   is the same to first order.
 
+mod strains;
+
 use paper_geom::{DMat3, DVec3};
 
 use super::dual::{Dual, DualVec};

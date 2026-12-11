@@ -101,7 +101,44 @@ A target comes from a measurement or a source. "Tuned on" means a constant was c
    - The computation: a section of the sheet in the vertical plane. The chord as about 12 segments with exact angles, the air on the bent chord from thin-aerofoil theory below the stall and the plate law with the force of D103 above it. It needs one assumption with a source: where the load sits on a stalled bent chord.
 2. **Does a tumbling plate descend as measured?** A filmed drop of a small stiff card (D103).
 3. **Can the coupled modes pass with exact shapes in their set?** Candidate 1 of D106, against its test.
-4. **How does the dart bend at release?** The dart under the release air load on the exact mesh: it says whether the 20° to 33° of `main` or the 15° to 25° of the coupled modes is nearer.
+4. **How does the dart bend at release?** Answered by [experiment E3](#e3-the-dart-under-the-airs-load-at-release) on 2026-12-11: under the same load the coupled modes are within 7 % of the exact mesh, and the program's linear shapes are 5 % to 67 % too soft.
+
+### E3: the dart under the air's load at release
+
+Run 2026-12-11 with the reference of [D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending). It is an experiment: the probe `the_owners_dart_under_the_air_at_release` in `crates/paper-flight/src/flex/probe/release_load.rs` prints the table and asserts nothing, and nothing in the program changed.
+
+**The case.** The owner's dart (`tests/fixtures/owners_dart.ron`) at the moment of release, thrown as he threw it (16.8° up, the nose 2° above the path) at 10, 15, 20 and 25 m/s, on the flight's 12 mm mesh (580 points). The number is the largest turn of a part against the paper across its fold line, the program's measure ([D49](flexible-plane.md#d49-folded-up-is-a-state-that-the-bending-reaches)).
+
+**Where the load comes from.** Two loads, both taken from the stiff dart and then frozen: they keep their size and direction while the paper bends. Each is put on the mesh less the part that only accelerates the plane as a whole.
+
+- Load 1: the stiff model's air load at release (`Simulation::surface_loads` at time 0), spread over the mesh as a pressure that is linear across each surface.
+- Load 2: the load that the program's bending shapes get, from the strips of the lattice ([D48](flexible-plane.md#d48-the-air-sees-the-bent-plane-through-turned-strips-on-the-fixed-lattice)): the work of the lattice's load on the program's 8 shapes at zero bend, put on the mesh as the load that does this work on each shape and none on any other motion.
+
+**What that leaves out.**
+
+- A wing that turns up meets the air at a smaller angle and carries less. The program's own balance at release has this relief ([D61](flexible-plane.md#d61-the-flight-starts-in-the-shape-that-balances-the-release-load)); a frozen load does not. The last column shows it: the relief takes 3 %, 9 %, 18 % and 29 % off the program's bend at the four speeds.
+- How the load is spread inside a surface (load 1: linear) or inside a shape (load 2: by the masses) is an assumption, not the air's.
+- The two loads do not agree: load 2 bends the dart 1.5 to 1.7 times as far as load 1. The lattice's strips put more work on the bending shapes than the stiff model's surface loads spread as a pressure. This experiment does not say which is nearer to the air.
+- The mesh is the flight's 12 mm for the reference and the shapes alike; a finer mesh is stiffer by 10 % to 20 %.
+
+**Result.** Largest turn of a part in degrees; in brackets the error against the exact mesh.
+
+| Load | Speed | Lift over weight | Exact mesh | The program's 8 shapes (linear) | The same 8 shapes, coupled | 24 shapes, coupled | The program's own balance, the load following the bend |
+|---|---|---|---|---|---|---|---|
+| 1 | 10 m/s | 0.6 | 3.4 | 3.6 (+5 %) | 3.4 (−1 %) | 3.4 | |
+| 1 | 15 m/s | 1.3 | 6.8 | 8.1 (+20 %) | 6.9 (+2 %) | 7.0 | |
+| 1 | 20 m/s | 2.2 | 10.6 | 14.4 (+36 %) | 11.1 (+4 %) | 11.3 | |
+| 1 | 25 m/s | 3.4 | 14.8 | 22.6 (+53 %) | 15.7 (+7 %) | 16.3 | |
+| 2 | 10 m/s | 0.6 | 5.5 | 6.0 (+9 %) | 5.4 (−2 %) | 5.5 | 5.8 |
+| 2 | 15 m/s | 1.3 | 10.7 | 13.5 (+26 %) | 10.8 (+1 %) | 10.9 | 12.3 |
+| 2 | 20 m/s | 2.2 | 16.6 | 24.0 (+45 %) | 17.0 (+2 %) | 17.2 | 19.7 |
+| 2 | 25 m/s | 3.4 | 22.5 | 37.5 (+67 %) | 23.4 (+4 %) | 24.2 | 26.7 |
+
+The mesh with small angles and all its unknowns gives 3.7, 8.3, 14.7 and 23.0° under load 1: the 8 shapes are within 3 % of it, so the error of the linear shapes is the small angles, not the number of shapes. More coupled shapes do not come nearer (16 and 24 are 0 to 4 % above 8). The exact balances took 11 to 34 Newton steps, and the holds that keep the dart from drifting carry at most 0.5 % of the load.
+
+**Which is nearer.** The coupled modes: under the same frozen load they are within 7 % of the exact mesh at every speed, and the program's linear shapes are 5 % to 67 % too soft, more with every step of speed.
+
+What that means for the question's two ranges: the program's balance on `main` gives 19.7° at 20 m/s and 26.7° at 25 m/s, with the relief. The exact mesh gives 16.6° and 22.5° under the program's own load without the relief, so with it the dart would bend less than that. `main` bends the dart at release too far, by at least 19 % at 20 and 25 m/s.
 
 ## Slices
 
