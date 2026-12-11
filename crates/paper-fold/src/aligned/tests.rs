@@ -583,6 +583,61 @@ proptest! {
     }
 }
 
+/// The case that made the scan below fail about one run in twenty (R25):
+/// the first point lies 0.03 mm from its own segment's line. The solver
+/// finds one line, which moves that point by 0.03 mm onto the segment, more
+/// than the finest detail; a scan in steps of 57 µm passes it by.
+#[test]
+fn a_point_a_hair_from_its_own_line_still_has_its_line() {
+    let segment = |a, b| Segment::new(a, b).unwrap();
+    let (near, other) = (at(0.14260755457062502, 0.15484069159013814), at(0.06498566699103767, 0.19219041144056973));
+    let pair = Alignments::new(
+        PointOntoLine {
+            point: near,
+            line: segment(at(0.002737695646818336, 0.24952966112458483), at(0.17348365209389635, 0.13403950127635958)),
+        },
+        LineOntoPoint {
+            line: segment(at(0.04614259430304468, 0.18022190714327774), at(0.17129138741268146, 0.2584032407229559)),
+            point: other,
+        },
+    )
+    .unwrap();
+    let packet = a4();
+    let candidates = candidate_lines(&packet, &pair).unwrap();
+    let [candidate] = candidates.as_slice() else { panic!("{candidates:?}") };
+    let moved = candidate.line.reflect(near.0).distance(near.0);
+    assert!(moved > FINEST_DETAIL && moved < 1e-4, "{moved}");
+    let (first, second) = pair.alignments();
+    for alignment in [first, second] {
+        assert!(misses(&alignment, &candidate.line, &packet).is_some_and(|miss| miss <= FINEST_DETAIL));
+    }
+}
+
+/// The second case that made the scan below fail (F25): no landing on the
+/// segment puts the fold through the pivot exactly, but at the turning
+/// point the line misses it by 0.0095 mm, less than the finest detail. The
+/// solver takes that line, as for a tangent; the scan saw no change of sign.
+#[test]
+fn a_line_that_misses_by_less_than_the_finest_detail_counts() {
+    let pivot = at(0.15996532584800724, 0.16640570992427395);
+    let pair = Alignments::new(
+        OnFold(pivot),
+        PointOntoLine {
+            point: at(0.13064845330795138, 0.1446529390964251),
+            line: Segment::new(
+                at(0.07539112971247057, 0.13566762118599013),
+                at(0.1449301915889361, 0.2026234638521349),
+            )
+            .unwrap(),
+        },
+    )
+    .unwrap();
+    let candidates = candidate_lines(&a4(), &pair).unwrap();
+    let [candidate] = candidates.as_slice() else { panic!("{candidates:?}") };
+    let miss = candidate.line.signed_distance(pivot.0).abs();
+    assert!(miss > 9e-6 && miss <= FINEST_DETAIL, "{miss}");
+}
+
 // Properties on random inputs.
 
 fn sheet_point() -> impl Strategy<Value = PaperPoint> {
@@ -687,7 +742,9 @@ proptest! {
 
 /// The number of lines of `incidence` and `other` that a scan of the
 /// incidence's segment finds. `None` if a root lies too near a step, an
-/// end, or a place where the line flips.
+/// end, or a place where the line flips, or if a point lies within a tenth
+/// of a millimetre of its own segment's line: its lines then land it a few
+/// hundredths of a millimetre away, closer than the scan's steps (R25).
 fn scan(packet: &Packet, incidence: Alignment, other: Alignment) -> Option<usize> {
     let (point, segment, point_moves) = match incidence {
         PointOntoLine { point, line } => (point, line, true),
@@ -695,6 +752,16 @@ fn scan(packet: &Packet, incidence: Alignment, other: Alignment) -> Option<usize
         _ => return None,
     };
     let place = |point: PaperPoint| packet.locate(point).unwrap();
+    let near_its_line = |alignment: &Alignment| match *alignment {
+        PointOntoLine { point, line } | LineOntoPoint { line, point } => {
+            let (a, b) = (place(line.ends().0), place(line.ends().1));
+            (b - a).normalize().perp_dot(place(point) - a).abs() < 1e-4
+        }
+        OnFold(_) | LineOntoItself(_) => false,
+    };
+    if near_its_line(&incidence) || near_its_line(&other) {
+        return None;
+    }
     let (p, a, b) = (place(point), place(segment.ends().0), place(segment.ends().1));
     let line_at = |t: f64| {
         let landing = a + t * (b - a);
@@ -713,6 +780,17 @@ fn scan(packet: &Packet, incidence: Alignment, other: Alignment) -> Option<usize
     let (steps, margin) = (4000_u32, 3.0 * FINEST_DETAIL / a.distance(b));
     let t_of = |k: u32| -margin + (1.0 + 2.0 * margin) * f64::from(k) / f64::from(steps);
     let values: Vec<f64> = (0..=steps).map(|k| line_at(t_of(k)).map_or(f64::NAN, |line| value(&line))).collect();
+    // Near a tangent the solver takes a line that misses the other
+    // alignment by up to the finest detail, where the scan sees no change
+    // of sign: leave out values that come that close and turn back.
+    let turns_back_near = values.windows(3).any(|three| {
+        let [before, here, after] = [three[0], three[1], three[2]];
+        let same_sign = (before < 0.0) == (here < 0.0) && (here < 0.0) == (after < 0.0);
+        same_sign && here.abs() <= before.abs() && here.abs() <= after.abs() && here.abs() < 2.0 * FINEST_DETAIL
+    });
+    if turns_back_near {
+        return None;
+    }
     let mut found = 0;
     for k in 0..steps {
         let (left, right) = (values[k as usize], values[k as usize + 1]);
