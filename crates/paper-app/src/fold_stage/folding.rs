@@ -1,5 +1,13 @@
 //! The Fold step: the flat packet on the bench, the tools that choose a
 //! fold line on it, and the fold itself.
+//!
+//! This module holds the frame: `show`, `draw`, the question about later
+//! steps, the fold that turns into place and the side panels. Its parts:
+//! `input` reads the keys and the pointer, `scene` draws into the 3D view
+//! and the lens, `wording` says what the hint line and a refusal say,
+//! `notes` notes the line for the journal, and `tool_row`, `measure_card`
+//! and `reason_card` draw what their names say. The Shape step uses
+//! `input` and `scene` too, through the re-exports below.
 
 mod input;
 mod measure_card;

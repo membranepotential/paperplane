@@ -13,6 +13,12 @@
 //! | Menus | [`dropdown`] with [`menu_item`] |
 //! | Dialogs | [`confirm_dialog`], [`info_dialog`], [`notice`], [`busy_note`] |
 //! | Drawings | [`graph_paper`] with [`Canvas`], [`axis_labels`], [`paint_mark`], [`paint_ghost`], [`magnifier`] with [`Lens`], and the pens of `ui::pen` |
+//!
+//! The widgets live in modules by kind: `surfaces`, `prose` (the text),
+//! `buttons`, `values`, `lists`, `menus`, `dialogs`, `pictures`, `drawings`
+//! and `magnifier`; what they share, such as the sizes of the frame and the
+//! focus ring, is in `base`. This module re-exports every widget, so a
+//! screen names each as `widgets::name`.
 
 mod base;
 mod buttons;

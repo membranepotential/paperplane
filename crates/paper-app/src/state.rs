@@ -20,6 +20,8 @@
 //! the plane in work is, and when the plane in work was last written
 //! (docs/interface/saving.md, D51 and D52). Whether the plane has unsaved
 //! changes is derived from the stored program, never kept as a flag.
+//! `shelf` holds what concerns the shelf and "Save" (D51), `work` the
+//! plane in work kept in the store (D52).
 
 use crate::fold_stage::FoldState;
 use crate::gallery::{GalleryState, Item};

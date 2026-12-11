@@ -7,6 +7,14 @@
 //! The core is also the shell's side of the contract in `screen`: it lays
 //! the window out, draws the top bar and the sheet, calls the open screen,
 //! and turns what the screen returns into a scene for the renderer.
+//!
+//! This module holds the frame types, `Core` and `Core::frame`. Its parts
+//! add to `Core`: `screens` runs the gallery or a step in its frame,
+//! `chrome` draws the top bar, its menu, the About panel and the sheet,
+//! `cover` says what takes no input behind a panel or dialog, `scene`
+//! turns a screen's scene into what the renderer draws, `rest` gets a plane
+//! ready to fly while the player rests, and `saving` and `session_log`
+//! hold what their names say.
 
 use std::time::Duration;
 

@@ -22,6 +22,11 @@
 //! program may end without another frame: the window closes, the page
 //! hides or is left (D52). Natively a plane file dropped onto the window
 //! opens.
+//!
+//! Its parts: `gpu` connects to the GPU and does what `graphics::faults`
+//! decides, `events` says what winit's events mean for egui, and
+//! `platform` holds what differs between the native program and the
+//! browser.
 
 use std::sync::Arc;
 
