@@ -7,7 +7,7 @@
 //! | Surfaces | [`panel`], [`panel_body`], [`bar`], [`row`], [`tool_row`], [`overlay`], [`overlay_of_width`] |
 //! | Text | [`panel_title`], [`paragraph`], [`note`], [`verdict`], [`hint_line`], [`number_readout`], [`live_readout`], [`result_card`] |
 //! | Buttons | [`primary_button`], [`secondary_button`], [`tool_button`], [`icon_button`], [`menu_button`], [`toggle`] |
-//! | Values | [`labelled_slider`], [`inline_slider`], [`number_slider`], [`gauge`], [`scale_gauge`], [`time_slider`]; a [`Scale`] gives the last two a band and named marks |
+//! | Values | [`labelled_slider`], [`number_slider`], [`gauge`], [`scale_gauge`], [`time_slider`]; a [`Scale`] gives the last two a band and named marks |
 //! | Lists | [`list_row`], [`menu_item`], [`choice_list`], [`choice_list_with`], [`segmented`], [`tabs`], [`tabs_with`], [`step_control`], [`plane_card`], [`plane_card_with`] |
 //! | Pictures | [`picture`], and the picture of a [`plane_card`] |
 //! | Menus | [`dropdown`] with [`menu_item`] |
@@ -376,40 +376,6 @@ pub fn labelled_slider(
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
     paint_focus(ui, &response);
     registry::record(ui, id, &response, true);
-    response
-}
-
-/// A slider for the tool row: label, slider and value in one line.
-pub fn inline_slider(
-    ui: &mut Ui,
-    id: TestId,
-    label: &str,
-    value: &mut f64,
-    range: RangeInclusive<f64>,
-    unit: Unit,
-) -> Response {
-    let height = metrics(ui).control_height;
-    ui.label(egui::RichText::new(label).color(theme::PENCIL));
-    let response = ui
-        .scope(|ui| {
-            ui.spacing_mut().slider_width = theme::INLINE_SLIDER_WIDTH;
-            ui.spacing_mut().interact_size.y = height;
-            ui.add(egui::Slider::new(value, range).show_value(false))
-        })
-        .inner;
-    let response = response.on_hover_cursor(CursorIcon::PointingHand);
-    let readout = unit.format(*value);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(theme::READOUT_WIDTH, height), Sense::hover());
-    ui.painter().text(
-        rect.right_center(),
-        Align2::RIGHT_CENTER,
-        readout,
-        FontId::proportional(theme::TEXT_BODY),
-        theme::INK,
-    );
-    paint_focus(ui, &response);
-    registry::record(ui, id, &response, true);
-    ui.add_space(theme::SPACE_3);
     response
 }
 

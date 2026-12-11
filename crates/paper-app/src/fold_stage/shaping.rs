@@ -24,7 +24,7 @@ use super::bench::Bench;
 use super::folding::{self, Table, exaggeration, read_pointer};
 use super::gesture::{Gesture, Reach};
 use super::hint;
-use super::orient::{Folded, on_plane, orientation_of};
+use super::orient::{Folded, SAME_ANGLE, on_plane, orientation_of};
 use super::panels::Measured;
 use super::pick::{Picks, Ticks};
 use super::propose::{Draft, FlapPick, FlapRun, Flaps, Kind, Moved, halves_lie_on_each_other, left_of};
@@ -147,22 +147,18 @@ pub fn with_its_nose_found(mut program: FoldProgram, folded: Folded<'_>) -> Fold
     program
 }
 
-/// Two directions closer than this are the same, in radians: a tenth of a
-/// degree, the measure to which `orient` names a quarter turn.
-const SAME_TURN: f64 = 0.1 * std::f64::consts::PI / 180.0;
-
 /// True if the two axes point the same way on `packet`. Where they start
 /// may differ: that moves the plane, it does not turn it.
 fn same_nose(packet: &Packet, a: &LineSpec, b: &LineSpec) -> bool {
     let direction = |axis: &LineSpec| resolve_line(packet, axis).ok().map(|line| line.constructed.dir());
-    direction(a).zip(direction(b)).is_some_and(|(a, b)| a.angle_to(b).abs() < SAME_TURN)
+    direction(a).zip(direction(b)).is_some_and(|(a, b)| a.angle_to(b).abs() < SAME_ANGLE.radians())
 }
 
 /// True if the two say the same about which way is up, measured from one axis.
 fn same_up(a: Up, b: Up) -> bool {
     let near = |a: Angle, b: Angle| {
         let apart = (a.radians() - b.radians()).rem_euclid(std::f64::consts::TAU);
-        apart.min(std::f64::consts::TAU - apart) < SAME_TURN
+        apart.min(std::f64::consts::TAU - apart) < SAME_ANGLE.radians()
     };
     match (a, b) {
         (Up::Turned { pitch, roll }, Up::Turned { pitch: other_pitch, roll: other_roll }) => {

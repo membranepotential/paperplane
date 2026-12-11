@@ -7,8 +7,10 @@ use paper_flight::{Ending, Environment, Handling, Landing, Obstacle, PHYSICS_DT,
 use paper_geom::{Angle, DQuat, DVec3};
 
 use super::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, STEPS_PER_FRAME, interval};
+use super::phase::{Flying, Landed, Phase, ThrowOrigin};
+use super::session::Session;
 use super::settings::{Aim, Paper, ReleaseAngles, Strength, ThrowMode, ThrowSettings};
-use super::{Flying, Landed, Phase, Session, ThrowOrigin, ThrowState, panels, record, text};
+use super::{ThrowState, panels, record, text};
 use crate::headless::Headless;
 use crate::plane::{Origin, Plane};
 use crate::state::{ScreenMut, Stage};

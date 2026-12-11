@@ -172,6 +172,10 @@ pub enum Event {
         /// before the switch "Paper bends" have none: their paper was stiff.
         #[serde(default)]
         paper: PaperName,
+        /// The shape the plane left the hand in (D61). Absent for a plane
+        /// without a bending model, and in journals of format 2 and older.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        release: Option<ReleaseName>,
         /// The kept state: the plane, with the `paper-cli` call that throws it again.
         file: String,
     },
@@ -264,8 +268,9 @@ pub enum RefusedPart {
 
 /// The format of the journal's files that this build writes. Format 1
 /// (before 2026-12-11) has no `format` field, no rows of the step list, no
-/// `ended` event and no repeated store reads; this build reads it too.
-pub const FORMAT: u32 = 2;
+/// `ended` event and no repeated store reads; format 2 has no `release` in
+/// a `thrown` event. This build reads both.
+pub const FORMAT: u32 = 3;
 
 /// The commit this program was built from, as `build.rs` found it.
 pub const COMMIT: &str = env!("PAPERPLANE_COMMIT");
@@ -498,6 +503,26 @@ impl PaperName {
         match self {
             PaperName::Stiff => "",
             PaperName::Bending => " --bending",
+        }
+    }
+}
+
+/// The shape a throw left the hand in (D61), as `paper_flight`'s
+/// `ReleaseShape` says it: bent in the balance of the air load, or unbent
+/// because that balance could not be found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReleaseName {
+    Balanced,
+    Unsettled,
+}
+
+impl From<paper_flight::flex::ReleaseShape> for ReleaseName {
+    fn from(shape: paper_flight::flex::ReleaseShape) -> ReleaseName {
+        use paper_flight::flex::ReleaseShape;
+        match shape {
+            ReleaseShape::Balanced => ReleaseName::Balanced,
+            ReleaseShape::Unsettled => ReleaseName::Unsettled,
         }
     }
 }

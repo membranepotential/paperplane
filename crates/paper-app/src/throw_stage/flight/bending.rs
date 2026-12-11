@@ -1,0 +1,141 @@
+//! The bending model of a plane, worked out beside the frames (D73): on a
+//! thread of its own natively, in a frame of its own in the browser. Every
+//! throw needs it (D68), so [`Bendable`] starts it as soon as the plane is
+//! stiffened, and every copy of an airframe shares one [`Job`].
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use paper_flight::flex::{FlexError, FlexModel, Layers, Shape};
+use paper_flight::structure::Structure;
+use paper_fold::PlaneGeometry;
+
+/// Whether the work on a bending model runs beside the frames: natively on
+/// a thread of its own. The browser build has no second thread, so there
+/// the work runs in a frame of its own when [`Airframe::take_bending`](super::Airframe::take_bending)
+/// takes it.
+pub const RUNS_BESIDE: bool = cfg!(not(target_arch = "wasm32"));
+
+/// Seconds of frames after which the screen takes the bending model that is
+/// being worked out (D73), waiting for the rest of the work if it is not
+/// done. Natively the work takes 0.1 to 0.7 s for the planes of the gallery
+/// on a loaded machine (`the_bending_of_the_gallery_planes_is_printed` in
+/// `tests.rs`), so it is mostly done by then. The time is counted in the
+/// frames' own seconds, never on the clock: a session replays to the same
+/// states (D64) only if the model arrives in the same frame. In the browser
+/// the work starts in the frame after the one that says "One moment".
+///
+/// A throw does not wait for this time: it takes the model at once, and
+/// waits for the work if it runs (see [`Stepper::new`](super::in_flight::Stepper::new)).
+pub(super) const READY_AFTER: f64 = if RUNS_BESIDE { 0.75 } else { 0.0 };
+
+/// How far the bending of a plane is worked out (D73). Every throw needs it
+/// (D68), so it is started as soon as the plane is stiffened.
+#[derive(Debug, Clone)]
+pub(super) enum Bendable {
+    /// Not started yet.
+    Unasked,
+    /// Being worked out by `job`, for `waited` seconds of the screen's
+    /// frames so far (see [`READY_AFTER`]).
+    Preparing { job: Job, waited: f64 },
+    /// Worked out. `Err` for a plane that cannot bend: it flies stiff.
+    Known(Result<Arc<FlexModel>, Unbendable>),
+}
+
+/// Why a plane has no bending model. It then flies as a rigid plane with
+/// either paper, and never folds up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unbendable {
+    /// Its stiffness cannot be worked out, and its bending needs it.
+    NoStiffness,
+    /// Its paper has no bending model (`FlexModel::new` refused it).
+    Model(FlexError),
+}
+
+/// How far the bending of a plane is, as the throw panel says it (D73).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Readiness {
+    /// Not worked out yet: being worked out, or about to be.
+    Waiting,
+    Ready,
+    /// The plane cannot bend, so it flies rigid and never folds up.
+    Cannot(Unbendable),
+}
+
+/// The work of `FlexModel::new` for one plane. Every copy of the plane's
+/// airframe shares it: the one the screen took it from and the one kept for
+/// the next visit.
+#[derive(Clone)]
+pub(super) struct Job(Arc<Mutex<Work>>);
+
+pub(super) enum Work {
+    /// To be done in the frame that takes it. Only the browser queues work.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    Queued {
+        plane: Arc<PlaneGeometry>,
+        structure: Arc<Structure>,
+    },
+    /// Running on a thread of its own. `None` once joined, for the moment
+    /// [`Job::take`] holds the result.
+    #[cfg(not(target_arch = "wasm32"))]
+    Running(Option<std::thread::JoinHandle<Result<FlexModel, FlexError>>>),
+    Done(Result<Arc<FlexModel>, FlexError>),
+}
+
+impl std::fmt::Debug for Job {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let work = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        f.write_str(match &*work {
+            Work::Queued { .. } => "Job::Queued",
+            #[cfg(not(target_arch = "wasm32"))]
+            Work::Running(_) => "Job::Running",
+            Work::Done(Ok(_)) => "Job::Done(Ok)",
+            Work::Done(Err(_)) => "Job::Done(Err)",
+        })
+    }
+}
+
+/// The bending model of `plane` with loose layers, the pick of
+/// `docs/flight/flexible-plane.md` ("Open decisions").
+pub(super) fn bending_model(plane: &PlaneGeometry, structure: Structure) -> Result<FlexModel, FlexError> {
+    FlexModel::new(plane, structure, Layers::Loose)
+}
+
+impl Job {
+    /// Starts the work on the bending model of `plane`: natively on a
+    /// thread of its own, in the browser not before it is taken.
+    pub(super) fn start(plane: &Arc<PlaneGeometry>, structure: Arc<Structure>) -> Job {
+        #[cfg(not(target_arch = "wasm32"))]
+        let work = {
+            let (plane, structure) = (Arc::clone(plane), Structure::clone(&structure));
+            Work::Running(Some(std::thread::spawn(move || bending_model(&plane, structure))))
+        };
+        #[cfg(target_arch = "wasm32")]
+        let work = Work::Queued { plane: Arc::clone(plane), structure };
+        Job(Arc::new(Mutex::new(work)))
+    }
+
+    /// The model, once the work is done: waits for the thread, or does the
+    /// work now. A panic of the work is the program's own and goes on here.
+    pub(super) fn take(&self) -> Result<Arc<FlexModel>, FlexError> {
+        let mut work = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let result = match &mut *work {
+            Work::Done(result) => return result.clone(),
+            Work::Queued { plane, structure } => bending_model(plane, Structure::clone(structure)),
+            #[cfg(not(target_arch = "wasm32"))]
+            Work::Running(handle) => match handle.take().map(std::thread::JoinHandle::join) {
+                Some(Ok(result)) => result,
+                Some(Err(panic)) => std::panic::resume_unwind(panic),
+                None => unreachable!("a job is joined only here, and then holds its result"),
+            },
+        }
+        .map(Arc::new);
+        *work = Work::Done(result.clone());
+        result
+    }
+}
+
+/// The largest turn of a part of `flex`'s plane against the paper across
+/// its fold line in `shape`, radians: what D49 compares with its limit.
+pub(super) fn largest_turn(flex: &FlexModel, shape: &Shape) -> f64 {
+    flex.part_turns(shape).iter().map(|turn| turn.length()).fold(0.0, f64::max)
+}

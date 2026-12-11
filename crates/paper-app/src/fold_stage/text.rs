@@ -69,7 +69,6 @@ pub const COMMIT_TIP: &str = "Makes the fold shown. Key: Enter.";
 pub const OTHER_SIDE: &str = "Other side";
 /// On a phone, where the row is short.
 pub const OTHER_SIDE_SHORT: &str = "Flip";
-pub const FLAPS_SHORT: &str = "Flaps";
 pub const NEAREST_SHORT: &str = "Use grey line";
 pub const OTHER_SIDE_TIP: &str = "The paper on the other side of the line moves.";
 pub const NEAREST: &str = "Use the nearest line that works";
@@ -94,7 +93,6 @@ pub const MOVES_TIP: &str =
 /// not fold the other way.
 pub const TURN_REFUSED: &str = "Made the other way, this step does not fold.";
 pub const FLAPS_TIP: &str = "Several flaps lie on each other here. Choose which of them the fold moves.";
-pub const MEASURE_TITLE: &str = "Distance along the edge";
 pub const MEASURE_MOVING: &str = "Point that moves";
 pub const MEASURE_TARGET: &str = "Where it lands";
 pub const MEASURE_FIRST: &str = "First point";

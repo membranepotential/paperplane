@@ -7,8 +7,9 @@ use super::{FRAME, Player};
 use crate::graphics::{Api, Graphics};
 use crate::headless::Headless;
 use crate::state::Step;
+use crate::throw_stage::phase::Phase;
 use crate::throw_stage::settings::ThrowMode;
-use crate::throw_stage::{Phase, release_point, text};
+use crate::throw_stage::{release_point, text};
 use crate::ui::layout::Form;
 
 /// The windows the screen must work in: a desktop, a small laptop, a phone

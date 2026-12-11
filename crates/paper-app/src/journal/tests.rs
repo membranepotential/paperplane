@@ -35,6 +35,7 @@ fn an_off_journal_writes_nothing_and_hands_out_throws_all_the_same() {
         ThrowHow::Exact,
         &paper_flight::ThrowParams::default(),
         PaperName::Stiff,
+        None,
         &paper_fold::Preset::ClassicDart.program(),
     );
     journal.landed(throw, Landing { distance: 1.0, seconds: 1.0, sentence: String::new(), speed: 6.0, bent: None });
@@ -66,7 +67,7 @@ fn a_throw_keeps_a_plane_that_paper_cli_flies_and_its_landing_names_it() {
     let journal = Journal::new(sink, about(Mode::Full));
     let program = paper_fold::Preset::ClassicDart.program();
     let params = paper_flight::ThrowParams { speed: 7.5, ..Default::default() };
-    let throw = journal.thrown(ThrowHow::AimAndHold, &params, PaperName::Stiff, &program);
+    let throw = journal.thrown(ThrowHow::AimAndHold, &params, PaperName::Stiff, None, &program);
     assert_eq!(throw.get(), 1);
     journal
         .landed(throw, Landing { distance: 9.25, seconds: 1.5, sentence: "It glided.".into(), speed: 7.5, bent: None });
@@ -77,6 +78,35 @@ fn a_throw_keeps_a_plane_that_paper_cli_flies_and_its_landing_names_it() {
     assert!(text.contains("--speed 7.5 "), "{text}");
     assert_eq!(paper_fold::parse_program(&text).expect("reads"), program);
     assert!(matches!(entries[2].event(), Event::Landed { throw, .. } if throw.get() == 1));
+}
+
+/// The `thrown` line names the shape a throw left the hand in (D61), and
+/// leaves it out for a plane without a bending model. A line of a journal
+/// that predates the field reads as one without it. The summary says what
+/// the result card says of bending paper that left the hand unbent.
+#[test]
+fn a_thrown_line_names_the_release_and_older_lines_read_without_it() {
+    let (sink, log) = MemorySink::new();
+    let journal = Journal::new(sink, about(Mode::Events));
+    let program = paper_fold::Preset::ClassicDart.program();
+    let params = paper_flight::ThrowParams::default();
+    journal.thrown(ThrowHow::Exact, &params, PaperName::Bending, Some(ReleaseName::Unsettled), &program);
+    journal.thrown(ThrowHow::Exact, &params, PaperName::Stiff, Some(ReleaseName::Unsettled), &program);
+    journal.thrown(ThrowHow::Exact, &params, PaperName::Bending, Some(ReleaseName::Balanced), &program);
+    journal.thrown(ThrowHow::Exact, &params, PaperName::Stiff, None, &program);
+    let lines = log.event_lines();
+    assert!(lines[1].contains(r#""release":"unsettled""#), "{}", lines[1]);
+    assert!(lines[3].contains(r#""release":"balanced""#), "{}", lines[3]);
+    assert!(!lines[4].contains("release"), "no bending model, no field: {}", lines[4]);
+
+    let summary = super::summary::summary(&log.entries());
+    let unbent = crate::throw_stage::text::LEFT_UNBENT;
+    assert_eq!(summary.matches(unbent).count(), 1, "only bending paper that left unbent: {summary}");
+    assert!(summary.lines().any(|line| line.contains("throw 1:") && line.contains(unbent)), "{summary}");
+
+    let older = r#"{"t":1.0,"frame":60,"clock":"12:00:00","kind":"thrown","throw":1,"how":"exact","settings":{"speed":6.0,"heading":0.0,"elevation":10.0,"pitch":5.0,"bank":0.0,"yaw":0.0,"height":1.8},"paper":"bending","file":"planes/0001-throw-1.ron"}"#;
+    let entry: Entry = serde_json::from_str(older).expect("an older line reads");
+    assert!(matches!(entry.event(), Event::Thrown { release: None, paper: PaperName::Bending, .. }), "{entry:?}");
 }
 
 #[test]

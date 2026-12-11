@@ -138,6 +138,8 @@ On a phone the page scrolls: picture first, then the buttons, then the rest.
 
 Natively, `paperplane --program <file>` opens any fold program file the same way.
 
+How the code does it: [The gallery](../../crates/paper-app/README.md#the-gallery) in the README of `paper-app`.
+
 ## Layout
 
 On a desktop the 3D view takes the middle. Panels stand at the sides and never cover the sheet or the plane.
@@ -288,6 +290,8 @@ The engine's rules are in [folding, D43 to D45](../folding/tucks-and-reverse-fol
 - **Turning a step** makes a tuck the other way ("Make it a mountain tuck") and a reverse fold the other way ("Make it an outside reverse fold"); the partner of a pair is made again by the engine. If the engine does not fold the plane with the step turned, the row says "Made the other way, this step does not fold." and offers no button. Undo, redo, delete and Turn over treat these steps like folds.
 - **The Shape step.** A tuck opens like a fold and has its slider. A reverse fold never opens: the line above the sliders says "Step 4 is an inside reverse fold: its tip is caught between the layers, so it stays shut." The fold whose tip a reverse fold turned is held too: "The reverse fold of step 4 holds the fold of step 3 shut."
 
+How the code does it: [The Fold step](../../crates/paper-app/README.md#the-fold-step) and [The Shape step](../../crates/paper-app/README.md#the-shape-step) in the README of `paper-app`.
+
 ## Throwing
 
 There are two ways to throw. Both produce the same throw settings (`ThrowParams`), and the player switches between them with one toggle in the throw panel.
@@ -340,6 +344,8 @@ The card of a plane that folded up adds the speed above which a throw can do tha
 
 - **Throw it 20 times.** A second button repeats the throw with small random changes in speed and angles and draws all paths in the flight record. The result is a range, for example "18 to 23 m". A plane that flies well only with a perfect throw shows a wide range. By aim and hold the series repeats the aim, as "Throw again" does.
 - **Replay.** A time slider with a mark for every event of the flight, play and pause, a switch for slow motion, and "Back to the result". Space plays and pauses.
+
+How the code does it: [The Throw step](../../crates/paper-app/README.md#the-throw-step) in the README of `paper-app`.
 
 ## Words
 

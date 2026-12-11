@@ -56,10 +56,10 @@ const NO_LENGTH: f64 = 1e-7;
 /// count as wing area: paper tilted by less than a twentieth of a degree
 /// from the plane of symmetry shows less.
 const NO_FACE: f64 = 1e-6;
-/// Angles nearer than this to a quarter turn are that quarter turn, in
-/// radians: a tenth of a degree. The thickness of the paper puts the two
-/// halves of a folded plane some hundredths of a millimetre out of true.
-const SAME_ANGLE: f64 = 0.1 * std::f64::consts::PI / 180.0;
+/// Angles nearer than this to a quarter turn are that quarter turn: a
+/// tenth of a degree. The thickness of the paper puts the two halves of a
+/// folded plane some hundredths of a millimetre out of true.
+pub(super) const SAME_ANGLE: Angle = Angle::from_degrees(0.1);
 
 /// How a panel lies in space: where each point of its paper is.
 #[derive(Debug, Clone, Copy)]
@@ -277,9 +277,9 @@ pub fn orientation_of(folded: Folded<'_>, mirror: MirrorLine, hinges: &[HingeAng
     let pitched = DVec3::Z * pitch.cos() - along.extend(0.0) * pitch.sin();
     let roll = up.dot(leftward).atan2(up.dot(pitched));
     let quarter = std::f64::consts::FRAC_PI_2;
-    let is = |angle: f64| (roll - angle).abs() < SAME_ANGLE;
+    let is = |angle: f64| (roll - angle).abs() < SAME_ANGLE.radians();
     let up = match () {
-        () if pitch.abs() >= SAME_ANGLE => {
+        () if pitch.abs() >= SAME_ANGLE.radians() => {
             Up::Turned { pitch: Angle::from_radians(pitch), roll: Angle::from_radians(roll) }
         }
         () if is(0.0) => Up::TowardViewer,

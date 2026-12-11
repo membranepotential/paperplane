@@ -16,7 +16,7 @@ use paper_geom::Angle;
 use super::Player;
 use crate::headless::Headless;
 use crate::plane::Origin;
-use crate::throw_stage::Phase;
+use crate::throw_stage::phase::Phase;
 use crate::throw_stage::settings::ThrowMode;
 
 /// The folder the pictures go to.

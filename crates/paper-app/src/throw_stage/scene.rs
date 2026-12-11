@@ -1,0 +1,205 @@
+//! The 3D view of a session: the scene (the plane where the phase shows
+//! it, the trail, the arc, the lines of earlier throws, the marks of
+//! contact) and the camera (staged, following, or the player's own). Reads
+//! the session; changes only the camera's state.
+
+use std::sync::Arc;
+
+use egui::Rect;
+use paper_flight::{Ending, RigidState};
+use paper_geom::DVec3;
+use paper_render::{Camera, Pose};
+
+use super::camera::{Follow, Shot, Stage};
+use super::flight::{Pace, Path};
+use super::phase::{Hand, Phase, Series, SeriesDone};
+use super::session::{Look, Session, pending};
+use super::settings::Charge;
+use super::{
+    ARC_LENGTH, ARC_STEP, DRAW_BACK, EARLIER_TRAIL, EARLIER_TRAILS, HAND_YAW, SERIES_PITCH, SERIES_ROOM, SLOW_MOTION,
+    TRAIL_POINTS, ThrowState, along, aspect, beside, camera, flight, hand_camera, release_point,
+};
+use crate::plane::FlightReady;
+use crate::screen::{CameraRequest, Mark, MarkKind, Placed, SceneContent};
+use crate::ui::pen::Pen;
+
+impl Session {
+    /// The point the view is about: the plane where it shows, the hand, or
+    /// the middle of a series. The player's own view turns around it and
+    /// goes with it.
+    pub(super) fn subject(&self) -> DVec3 {
+        match &self.phase {
+            Phase::Flying(flying) => flying.flight.state().position,
+            Phase::Landed(landed) => landed.centre(landed.shown_for),
+            Phase::Replay(replay) if replay.at_the_end() => replay.landed.centre(replay.ended_for),
+            Phase::Replay(replay) => replay.landed.flown.state_at(replay.time).position,
+            Phase::SeriesDone(done) => done.bounds(self.radius).centre,
+            Phase::Aiming(_) | Phase::Series(_) => release_point(),
+        }
+    }
+
+    /// What the following camera shows in a view `view`, if the stage shows
+    /// a flight.
+    pub(super) fn shot(&self, view: Rect) -> Option<Shot> {
+        let place = beside(view, self.card);
+        match &self.phase {
+            Phase::Flying(flying) => {
+                let state = flying.flight.state();
+                // How fast the plane moves on screen.
+                let pace = match flying.pace {
+                    Pace::RealTime => flight::release_pace(flying.flight.time()),
+                    Pace::Fast => 1.0,
+                };
+                Some(Shot::flight(state.position, state.velocity, pace, along(&flying.flight.thrown())))
+            }
+            Phase::Landed(landed) => Some(landed.shot(place)),
+            Phase::Replay(replay) if replay.at_the_end() => Some(replay.landed.shot(place)),
+            Phase::Replay(replay) => {
+                let flown = &replay.landed.flown;
+                let state = flown.state_at(replay.time);
+                let pace = match (replay.playing, replay.slow) {
+                    (false, _) => 0.0,
+                    (true, true) => SLOW_MOTION,
+                    (true, false) => 1.0,
+                };
+                Some(Shot::flight(state.position, state.velocity, pace, along(&flown.thrown)))
+            }
+            Phase::Aiming(_) | Phase::Series(_) | Phase::SeriesDone(_) => None,
+        }
+    }
+
+    pub(super) fn scene(&self, plane: &FlightReady, state: &ThrowState) -> SceneContent {
+        let mut scene = SceneContent::default();
+        let model = self.airframe.model();
+        // The newest line of the log is the flight a result or a replay
+        // shows, which has its own trail.
+        let earlier = match &self.phase {
+            Phase::Landed(_) | Phase::Replay(_) => state.log.throws().split_last().map_or(&[][..], |(_, rest)| rest),
+            Phase::Aiming(_) | Phase::Flying(_) => state.log.throws(),
+            Phase::Series(_) | Phase::SeriesDone(_) => &[],
+        };
+        for throw in earlier.iter().rev().take(EARLIER_TRAILS) {
+            scene.polyline(throw.points(), EARLIER_TRAIL);
+        }
+        // Bending paper shows as it is bent at the moment shown (D73).
+        let bent = match &self.phase {
+            Phase::Flying(flying) => flying.flight.bent_now(),
+            Phase::Landed(landed) => landed.bent(),
+            Phase::Replay(replay) if replay.at_the_end() => replay.landed.bent(),
+            Phase::Replay(replay) => replay.landed.flown.bent_at(replay.time),
+            Phase::Aiming(_) | Phase::Series(_) | Phase::SeriesDone(_) => None,
+        };
+        let pose = match &self.phase {
+            Phase::Aiming(aiming) => {
+                let release = pending(state, &aiming.hand, self.gauge()).params().release();
+                let charge = match aiming.hand {
+                    Hand::Charging(charging) => Charge::after(charging.held),
+                    Hand::Open => Charge::EMPTY,
+                };
+                scene.polyline(&arc(&release, self.environment.gravity), Pen::PENCIL);
+                let mut pose = flight::pose(&release, model);
+                pose.translation -= release.velocity.normalize_or_zero() * DRAW_BACK * charge.fraction();
+                pose
+            }
+            Phase::Flying(flying) => {
+                let kept = flying.flight.kept();
+                let now = flying.flight.state();
+                let trail = Path::through(
+                    kept.iter().map(|state| state.position).chain([now.position]),
+                    kept.len() + 1,
+                    TRAIL_POINTS,
+                );
+                scene.polyline(trail.points(), Pen::PENCIL);
+                flight::pose(&now, model)
+            }
+            Phase::Landed(landed) => {
+                scene.polyline(landed.flown.path(TRAIL_POINTS).points(), Pen::PENCIL);
+                scene.marks.extend(touch_mark(landed.flown.ending()));
+                landed.pose(landed.shown_for, &self.airframe)
+            }
+            Phase::Replay(replay) => {
+                let flown = &replay.landed.flown;
+                scene.polyline(flown.path_until(replay.time, TRAIL_POINTS).points(), Pen::PENCIL);
+                match replay.at_the_end() {
+                    true => {
+                        scene.marks.extend(touch_mark(flown.ending()));
+                        replay.landed.pose(replay.ended_for, &self.airframe)
+                    }
+                    false => flight::pose(&flown.state_at(replay.time), model),
+                }
+            }
+            Phase::Series(Series { done: throws, .. }) | Phase::SeriesDone(SeriesDone { throws, .. }) => {
+                for throw in throws {
+                    scene.polyline(throw.path.points(), Pen::PENCIL);
+                    scene.marks.extend(touch_mark(throw.ending));
+                }
+                Pose::at(release_point() - model.center_of_mass())
+            }
+        };
+        let geometry = bent.map_or_else(|| Arc::clone(plane.geometry()), Arc::new);
+        scene.paper = Some(Placed { geometry, pose });
+        scene
+    }
+
+    /// The camera of this frame. `on_screen` is the picture the player
+    /// sees, from which the following camera starts.
+    ///
+    /// The screen places its own cameras itself. The player's own view is
+    /// the shell's orbit camera, started anew whenever the player takes the
+    /// view over: that camera keeps the player's turn for as long as the
+    /// step is open, and a view turned during one flight would otherwise
+    /// show the plane in the hand from above for every later throw.
+    pub(super) fn film(&mut self, dt: f64, view: Rect, on_screen: &Camera) -> CameraRequest {
+        let aspect = aspect(view);
+        let subject = self.subject();
+        if let Look::Own { view, anew } = &mut self.look {
+            let orbit = view.orbit(subject);
+            return if std::mem::take(anew) { CameraRequest::OrbitAnew(orbit) } else { CameraRequest::Orbit(orbit) };
+        }
+        let hall = self.environment.hall;
+        let stage = Stage { hall: &hall, aspect, radius: self.radius };
+        CameraRequest::Set(match (self.shot(view), &self.phase) {
+            (Some(shot), _) => {
+                let chase = self.chase.get_or_insert_with(|| Follow::from(on_screen));
+                if std::mem::take(&mut self.cut) {
+                    chase.cut_to(&shot, &stage);
+                } else {
+                    chase.follow(&shot, &stage, dt);
+                }
+                chase.camera(subject, &stage)
+            }
+            (None, Phase::SeriesDone(done)) => {
+                camera::framed(done.bounds(self.radius), HAND_YAW, SERIES_PITCH, SERIES_ROOM, aspect)
+            }
+            (None, _) => hand_camera(self.radius, aspect),
+        })
+    }
+}
+
+/// The first metres of the path of a throw released as `release`, without
+/// air (D18): a parabola, cut at the floor.
+pub(super) fn arc(release: &RigidState, gravity: f64) -> Vec<DVec3> {
+    let mut points = vec![release.position];
+    let mut length = 0.0;
+    let mut time = 0.0;
+    while length < ARC_LENGTH && points.len() < 400 {
+        time += ARC_STEP;
+        let point = release.position + release.velocity * time - DVec3::Y * (gravity * time * time / 2.0);
+        if point.y < 0.0 {
+            break;
+        }
+        length += point.distance(points[points.len() - 1]);
+        points.push(point);
+    }
+    points
+}
+
+/// Where a flight first touched the hall, as the flight model measured it.
+pub(super) fn touch_point(ending: Option<Ending>) -> Option<DVec3> {
+    ending.and_then(|ending| ending.landing()).map(|landing| landing.point)
+}
+
+/// A dot where a flight touched the hall.
+pub(super) fn touch_mark(ending: Option<Ending>) -> Option<Mark> {
+    touch_point(ending).map(|at| Mark { at, kind: MarkKind::Landmark })
+}

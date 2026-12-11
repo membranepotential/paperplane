@@ -12,7 +12,7 @@
 
 use std::fmt::Write;
 
-use super::event::{About, Entry, Event, Level, PlaneRef, ShelfAction};
+use super::event::{About, Entry, Event, Level, PaperName, PlaneRef, ReleaseName, ShelfAction};
 use super::read::page_loads;
 use crate::fold_stage::move_name;
 
@@ -353,14 +353,15 @@ fn describe(event: &Event) -> Option<String> {
         Event::PaperChanged { paper } => format!("paper changed: {paper:?}"),
         Event::MirrorChanged { .. } => "mirror line changed".to_owned(),
         Event::ShapeSettled { .. } => "shape set".to_owned(),
-        Event::Thrown { throw, how, settings, paper, file } => format!(
-            "throw {}: {:.2} m/s, {:.1}° up, {:.1}° across, nose {:.1}°, bank {:.1}° ({how:?}, {paper:?} paper); {file}",
+        Event::Thrown { throw, how, settings, paper, release, file } => format!(
+            "throw {}: {:.2} m/s, {:.1}° up, {:.1}° across, nose {:.1}°, bank {:.1}° ({how:?}, {paper:?} paper){}; {file}",
             throw.get(),
             settings.speed,
             settings.elevation,
             settings.heading,
             settings.pitch,
-            settings.bank
+            settings.bank,
+            unbent(*paper, *release)
         ),
         Event::Landed { throw, landing } => format!(
             "throw {} ended: {:.2} m in {:.2} s{}; {:?}",
@@ -386,6 +387,15 @@ fn describe(event: &Event) -> Option<String> {
         Event::Trouble { what } => format!("SESSION LOG INCOMPLETE from here: {what}"),
         Event::Ended => "the program closed".to_owned(),
     })
+}
+
+/// What the result card adds for bending paper that left the hand unbent
+/// (D61), in its words; nothing otherwise. Stiff paper flies unbent anyway.
+fn unbent(paper: PaperName, release: Option<ReleaseName>) -> String {
+    match (paper, release) {
+        (PaperName::Bending, Some(ReleaseName::Unsettled)) => format!("; {}", crate::throw_stage::text::LEFT_UNBENT),
+        (PaperName::Bending | PaperName::Stiff, _) => String::new(),
+    }
 }
 
 fn plane_words(plane: &PlaneRef) -> String {

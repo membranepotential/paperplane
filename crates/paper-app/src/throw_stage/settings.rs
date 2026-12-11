@@ -335,11 +335,11 @@ impl Dice {
 /// inside Blackburn's 10°, and the gentle ones are about the degree that
 /// matters.
 ///
-/// [`DIRECTION`] bounds the whole error of the direction: the angle between
+/// [`DIRECTION`](release_error::DIRECTION) bounds the whole error of the direction: the angle between
 /// the path the player aimed and the path thrown, whichever way it points.
 ///
 /// No throw has its wings exactly level: the bank is at least the share
-/// [`LEAST`] of its bound. A plane whose error grows
+/// [`LEAST`](release_error::LEAST) of its bound. A plane whose error grows
 /// (`YawStability::Diverging`) shows that from the release on. Released
 /// exactly level it flies straight for seconds, until the rounding of the
 /// arithmetic tips it to one side, which no hand can do and no player can
