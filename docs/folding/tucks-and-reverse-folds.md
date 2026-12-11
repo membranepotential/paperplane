@@ -263,7 +263,7 @@ A mutation test of the rule and of the squash function (`cargo mutants`, 122 mut
 
 Not built: the fold screen cannot name a spine. What the engine gives it:
 
-- **The places to choose from are told apart on the sheet, not on the folded paper.** Two places can lie at one point of the folded paper, in different layers: a sheet folded in quarters has two folded edges on one line, and its corner opens at either (`two_places_to_open_can_lie_at_one_point_of_the_folded_paper`). The points of the refusal are 0.19 m apart on the sheet and 0 apart on the packet. So the screen must show each place by its layers, for example by the preview of the fold at that place, or on the unfolded sheet. A dot on the folded paper is not enough.
+- **The places to choose from are told apart on the sheet, not on the folded paper.** Two places can lie at one point of the folded paper, in different layers: a sheet folded in quarters has two folded edges on one line, and its corner opens at either (`two_places_to_open_can_lie_at_one_point_of_the_folded_paper`). The points of the refusal are more than 0.15 m apart on the sheet and at one place on the packet. So the screen must show each place by its layers, for example by the preview of the fold at that place, or on the unfolded sheet. A dot on the folded paper is not enough.
 - **`HeldShut` names the paper that holds the tip shut.** The screen can mark that paper and say that it must be unfolded first, and not that there is no place to open.
 
 ## D45: Tucks and reverse folds pair and open like folds where paper allows

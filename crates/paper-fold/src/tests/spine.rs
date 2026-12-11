@@ -196,8 +196,8 @@ fn a_nose_that_opens_at_three_places_is_refused_with_them_and_folds_at_each_by_n
 /// paper. A sheet folded in quarters has two folded edges on one line, one
 /// in the lower two layers and one in the upper two. Its corner at the end
 /// of that line opens at either. The two places are two points of the
-/// sheet, 0.19 m apart, and one point of the folded paper, in different
-/// layers. Each folds by name, to two different papers.
+/// sheet, more than 0.15 m apart, and one point of the folded paper, in
+/// different layers. Each folds by name, to two different papers.
 #[test]
 fn two_places_to_open_can_lie_at_one_point_of_the_folded_paper() {
     let quarters = a4(&[fold(free(0.0, HEIGHT / 2.0, 180.0), Direction::Valley), in_half()]);
