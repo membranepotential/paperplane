@@ -2,7 +2,7 @@
 
 A folded plane is thrown and flies as one rigid body, or, with the switch "Paper bends" on, as a rigid body whose paper bends ([flexible-plane.md](flexible-plane.md)). This page defines how mass, air forces and motion are computed, what the model leaves out, and how we check it.
 
-This page holds the decisions and their reasons, grouped by topic: the force model first, then structure, integration, validation and the flight report. [model.md](model.md) describes the model as it is now, in the order the computation runs, with the mathematics, figures, all parameters, and an analysis of what the model leaves out. [next-model.md](next-model.md) is the design of what comes next (D105 to D107); D103 came from it and is built, below, and D104 is built in part ([flexible-plane.md, D48 and D70](flexible-plane.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated)).
+This page holds the decisions and their reasons, grouped by topic: the force model first, then structure, integration, validation and the flight report. [model.md](model.md) describes the model as it is now, in the order the computation runs, with the mathematics, figures, all parameters, and an analysis of what the model leaves out. [next-model.md](next-model.md) is the design of what comes next (D105 to D107); D103 came from it and is built, below, and D104 is built in part ([flexible-plane.md, D48 and D70](flexible-plane.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated)). [corpus.md](corpus.md) holds the planes for the generalisation test and what their sources expect of them; they are not flown yet.
 
 Decisions on this page:
 

@@ -1,0 +1,161 @@
+// "The Flying Leaf" by Sam Ita, from *Next Generation Paper Airplanes*
+// (Tuttle, 2016), chapter "The Flying Leaf", pictures 1 to 10. The e-book
+// has no page numbers. Ita calls it his answer to "The Basic": more weight
+// in the nose and stiffer wings. The fold sequence below is in our words;
+// no picture is copied.
+//
+// Paper: the book does not give the size of its sheets. The drawings have
+// the proportions of A4 (1.41), so A4 at 80 g/m² here. Coordinates in
+// metres: x along the 210 mm width, y along the 297 mm height. The nose is
+// at the top. The plane mirrors across the long centre line, x = 0.105.
+//
+// The book turns the sheet over after picture 6. A fold program has no such
+// step: the valley folds of picture 7 are mountain folds here, and the
+// mountain fold of picture 8 is a valley fold.
+//
+// Uncertain:
+// - The sheet (see above).
+// - Picture 9, the wing fold: the book says only "Fold the wings down" and
+//   that the wings can be made bigger or smaller. The drawing shows a line
+//   parallel to the centre crease, about 20 mm from it (±3 mm); 20 mm here.
+// - The dihedral. Ita throws the plane with "an exaggerated dihedral" and
+//   gives no angle. Here each wing 20° above level, which is our choice.
+// - The trim. The book asks for none. The two bends below are the place of
+//   the elevator, at 0°: the plane is as folded. The trim rule of
+//   `docs/flight/corpus.md` sets their angle for the statements about a
+//   trimmed plane. The rear corner of each wing tip lies 19.5 mm from its
+//   bend line.
+//
+// The plane was folded, not flown, when this file was written.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0 (picture 1): Fold in half, long edge to long edge, and unfold.
+        Crease(Through(((0.105, 0.0)), ((0.105, 0.297)))),
+        // 1, 2 (picture 2): Each half of the top edge onto the centre
+        // crease, and unfold: two creases at 45° from the nose.
+        Crease(EdgeOnto(
+            moving: (((0.105, 0.297)), ((0.0, 0.297))),
+            target: (((0.105, 0.297)), ((0.105, 0.0))),
+        )),
+        Crease(EdgeOnto(
+            moving: (((0.105, 0.297)), ((0.21, 0.297))),
+            target: (((0.105, 0.297)), ((0.105, 0.0))),
+        )),
+        // 3, 4 (picture 3): The side edge above the lower end of each
+        // crease onto that crease. The fold leans 22.5° from the side edge
+        // and meets the top edge 43.49 mm from the corner.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.0, 0.192)), ((0.0, 0.297))),
+                target: (((0.0, 0.192)), ((0.105, 0.297))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.21, 0.192)), ((0.21, 0.297))),
+                target: (((0.21, 0.192)), ((0.105, 0.297))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 5, 6 (picture 4): Fold along the two creases of picture 2. The
+        // raw edge of each flap lies on its crease, so each line is written
+        // with the two ends of that edge.
+        Fold(
+            line: Through(((0.0, 0.192)), ((0.0, 0.297))),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: Through(((0.21, 0.297)), ((0.21, 0.192))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 7 (picture 5): The tip down to the lower end of the folded edges:
+        // the point of the centre line where the two pieces of the top edge
+        // end, 61.51 mm below the tip. The fold lies 30.75 mm below the
+        // tip.
+        Fold(
+            line: PointOnto(moving: ((0.105, 0.297)), target: ((0.105, 0.235492))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 8, 9 (picture 7, after the book turns the sheet over): Each half
+        // of the new top edge onto the centre crease, to the back: folds at
+        // 45° from the middle of the top edge to the side edges.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.266246)), ((0.074246, 0.266246))),
+                target: (((0.105, 0.0)), ((0.105, 0.1))),
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.266246)), ((0.135754, 0.266246))),
+                target: (((0.105, 0.0)), ((0.105, 0.1))),
+            ),
+            direction: Mountain,
+            flaps: All,
+        ),
+        // 10 (picture 8): Fold in half, the flaps of steps 8 and 9 on the
+        // outside: the left half comes over the right one.
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.1))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 11 (picture 9): The wing fold of the left half, which lies on
+        // top: parallel to the centre crease, 20 mm from it.
+        Fold(
+            line: Through(((0.085, 0.1)), ((0.085, 0.0))),
+            direction: Valley,
+            flaps: Only([0]),
+        ),
+        // 12 (picture 9): The other wing, behind the packet.
+        Fold(
+            line: Through(((0.125, 0.1)), ((0.125, 0.0))),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // Each wing 20° above level: 70° against its keel wall.
+        hinges: [
+            (step: 11, angle: 70.0),
+            (step: 12, angle: 70.0),
+        ],
+        // The place of the elevator, not bent: on each wing the triangle
+        // behind the line from the rear end of the wing fold to the point of
+        // the tip 20 mm ahead of its rear corner.
+        bends: [
+            (
+                line: Through(((0.085, 0.0)), ((0.0, 0.02))),
+                direction: Valley,
+                angle: 0.0,
+                flaps: Only([0]),
+            ),
+            (
+                line: Through(((0.125, 0.0)), ((0.21, 0.02))),
+                direction: Mountain,
+                angle: 0.0,
+                flaps: Only([2]),
+            ),
+        ],
+        // The axis runs along the wing fold of the right half, from the tail
+        // to the nose; its first point is the origin.
+        orientation: (
+            axis: Through(((0.125, 0.0)), ((0.125, 0.1))),
+            up: RightOfAxis,
+        ),
+    ),
+    mirror: Through(((0.105, 0.0)), ((0.105, 0.297))),
+)

@@ -1,0 +1,115 @@
+// A construction of our own, not a plane from a source: the classic dart
+// (`crates/paper-fold/presets/classic_dart.ron`, Fold'N Fly's Basic Dart on
+// A4 paper of 80 g/m²) with one change.
+//
+// The change: the wing fold is moved away from the centre fold. It still
+// runs through the nose, and meets the rear edge 75 mm from the centre fold,
+// where the preset's meets it 59.08 mm from it. The wings are narrower and
+// the keel is deeper. The trim bends start at the new rear end of the wing
+// fold.
+//
+// Everything else is the preset's, the two trim bends of 6° included. The
+// wing folds are written as lines through two points of the sheet that no
+// earlier fold moved; in the preset they are "the slanted edge onto the
+// centre fold", which gives the same lines there (11.25° from the centre
+// fold, through the nose).
+//
+// What physics says about the change is an entry of `../expectations.rs`.
+// The plane was folded, not flown, when this file was written.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        // 0: Crease the sheet in half lengthwise.
+        Crease(Through(((0.105, 0.0)), ((0.105, 0.297)))),
+        // 1, 2: Fold both top corners to the centre line: the top edge onto
+        // the centre line.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.0, 0.297))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.21, 0.297))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 3, 4: Fold both slanted edges to the centre line.
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.0, 0.192))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        Fold(
+            line: EdgeOnto(
+                moving: (((0.105, 0.297)), ((0.21, 0.192))),
+                target: (((0.105, 0.297)), ((0.105, 0.0))),
+            ),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 5: Fold in half along the centre crease, the left half over the
+        // right, so the flaps end up inside.
+        Fold(
+            line: Through(((0.105, 0.0)), ((0.105, 0.1485))),
+            direction: Valley,
+            flaps: All,
+        ),
+        // 6: Fold the upper wing down along the line from the nose to the
+        // point of the rear edge 75.00 mm from the centre fold.
+        Fold(
+            line: Through(((0.067500, 0.1485)), ((0.030000, 0.0))),
+            direction: Valley,
+            flaps: Only([0, 1]),
+        ),
+        // 7: Fold the lower wing the other way, behind the packet.
+        Fold(
+            line: Through(((0.142500, 0.1485)), ((0.180000, 0.0))),
+            direction: Mountain,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        // Open both wings level, at a right angle to the keel.
+        hinges: [
+            (step: 6, angle: 90.0),
+            (step: 7, angle: 90.0),
+        ],
+        // The trim of the preset: the trailing edge of both wings bent up by
+        // 6°, each along the line from the rear end of the wing fold to the
+        // point 20 mm ahead of the rear corner of the wing tip.
+        bends: [
+            (
+                line: Through(((0.030000, 0.0)), ((0.0, 0.02))),
+                direction: Valley,
+                angle: 6.0,
+                flaps: Only([0]),
+            ),
+            (
+                line: Through(((0.180000, 0.0)), ((0.21, 0.02))),
+                direction: Mountain,
+                angle: 6.0,
+                flaps: Only([2]),
+            ),
+        ],
+        // The axis runs along the wing fold of the right half toward the
+        // nose; its first point is the origin. The keel hangs below the
+        // wings, so up points to the right of the axis.
+        orientation: (
+            axis: Through(((0.142500, 0.1485)), ((0.129495, 0.2))),
+            up: RightOfAxis,
+        ),
+    ),
+)
