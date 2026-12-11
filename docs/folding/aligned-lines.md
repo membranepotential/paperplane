@@ -90,7 +90,7 @@ O5, O6 and O7 contain an incidence and are solved the same way, along its segmen
 
 O6's cubic is Lang's curve (pp. 47–48, equations 65 to 69) written along the first segment instead of along the angle of the fold. Its leading coefficient is the sine of the angle between the two segments. For parallel segments it is zero and the third root lies at infinity: there the fold line would stand at a right angle to the first segment, which no fold can do while it moves the point onto it. This is the pole of the parametrisation.
 
-Only roots on the segment count, so they are found on that interval. The turning points of the polynomial split it into pieces on which it rises or falls, and a piece whose ends have opposite signs holds one root, found by halving to the last bit. No step divides by the leading coefficient, so nearly parallel segments need no case of their own: their far root lies outside the interval. Every root is then checked as a fold line against both alignments, so each line the engine returns meets them within 0.01 mm by construction.
+Only roots on the segment count, so they are found on that interval. The turning points of the polynomial split it into pieces on which it rises or falls, and a piece whose ends have opposite signs holds one root, found by halving to the last bit. The roots come from halving, not from a formula. The turning points come from the quadratic formula, and only the far one divides by the leading coefficient: for nearly parallel segments it lies far outside the interval and is dropped, with the far root. So nearly parallel segments need no case of their own. Every root is then checked as a fold line against both alignments, so each line the engine returns meets them within 0.01 mm by construction.
 
 **Several lines in one.** At a double root (a tangent) rounding gives two roots a hair apart or none. Two roots on both sides of a turning point and within 0.01 mm of it count as one root there; a turning point with no root beside it counts as a root if its line misses the other alignment by no more than 0.01 mm.
 
@@ -163,6 +163,19 @@ The screen does not offer these lines yet. A later round builds the tools on two
 |---|---|---|
 | What can these picks mean? | `readings(picks)` | Every pair of alignments that uses each pick (a point or a segment) once: a point and a line give O4, two points and a line O5, a point and two lines O7, two of each O6. An incidence comes with the point moving and with the line moving. |
 | Which lines does a pair give here? | `candidate_lines(packet, pair)` | Each line with its landing (for O6, the one on the first segment). The chosen one is stored as `Aligned { pair, lands: candidate.lands }`. |
+
+What the screen must show for each refusal, so that the player can act on it:
+
+| Refusal | What the screen shows |
+|---|---|
+| A pair that `Alignments::new` refuses | Nothing: `readings` leaves it out, so the tool never offers it. |
+| `Parallel` | The two segments, marked, with "these lines are parallel". |
+| `Dependent` | The features that lie on each other in the packet, marked. |
+| `NoLine` | The features of the pair, marked, with "no fold meets both". |
+| `NoneNear { nearest }` | After an edit of an earlier step: the stored landing and `nearest`, marked, so that the player can choose the line again. `propose.rs` marks no place for it today. |
+| `TwoNear` | The two lines, so that the player can choose one. |
+
+**A refused mirror image.** When the first fold of a pair moves features of the partner's construction, an `Aligned` partner usually fails as `Unaligned` (often `NoneNear` or `NoLine`). The other constructions fail as `NoPartner::NotAMirrorImage`, whose text says what happened: "This fold moves paper that its mirror image is built on." For an aligned line the player would read "The mirror image of this fold is refused. The alignments of this line give no fold here." followed by the advice to fold without the mirror. Today no player meets either: the screen builds no aligned lines. The fold-screen round chooses the words.
 
 ## Tests
 

@@ -209,7 +209,7 @@
     (
         file: "tests/corpus/aligned_lines.ron",
         about: "One crease for each of the axioms O4 to O7 from two alignments, then a fold whose landing is 5 mm from every line.",
-        expect: FoldFails(step: 4, error: Unaligned),
+        expect: FoldFails(step: 4, error: Unaligned(NoneNear)),
     ),
     (
         file: "tests/corpus/refuse_aligned_two_points_on_fold.ron",

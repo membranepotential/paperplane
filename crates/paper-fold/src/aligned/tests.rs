@@ -536,7 +536,12 @@ fn a_landing_far_from_every_line_or_between_two_is_refused() {
         Err(FoldError::Unaligned(Unaligned::NoneNear { nearest: at(0.0, 0.0) }))
     );
     assert!(resolve(&packet, o4, at(0.0, LANDING_TOLERANCE * 0.9)).is_ok());
-    assert_eq!(nearest(&[], at(0.0, 0.0)), Err(Unaligned::NoLine));
+    // A circle about the pivot through the moving point that does not reach
+    // the target segment: no line, whatever the landing.
+    let short_reach =
+        pair(OnFold(at(0.1, 0.15)), PointOntoLine { point: at(0.1, 0.14), line: seg((0.0, 0.0), (0.21, 0.0)) });
+    assert_eq!(candidate_lines(&packet, &short_reach).unwrap(), []);
+    assert_eq!(resolve(&packet, short_reach, at(0.1, 0.0)), Err(FoldError::Unaligned(Unaligned::NoLine)));
 }
 
 // What the fold screen calls.
