@@ -59,6 +59,9 @@ test("a full store is refused as full, and what it held stays", async ({ page })
 test("a saved plane and the plane in work are back after a reload", async ({ page }, testInfo) => {
   const problems = await openDart(page, testInfo);
   await menu(page, "menu-save-copy", testInfo);
+  // The name dialog of D87, with the free name filled in: Enter on it.
+  expect((await saving(page)).controls["copy-plane-field"], "the copy asks for its name").toBeTruthy();
+  await press(page, "copy-plane-confirm", testInfo);
   let app = await saving(page);
   expect(app.savingNotice).toBe("Added “Classic dart (copy)” to My planes.");
   expect(app.planeName).toBe("Classic dart (copy)");
@@ -77,7 +80,7 @@ test("a saved plane and the plane in work are back after a reload", async ({ pag
   const card = Object.keys((await state(page)).controls).find((name) => name.startsWith("saved-"));
   expect(card, "the shelf has a card").toBeTruthy();
   await press(page, card!, testInfo);
-  await press(page, "gallery-fold", testInfo);
+  await press(page, "gallery-open", testInfo);
   await expect.poll(async () => (await saving(page)).planeName).toBe("Classic dart (copy)");
   expect(problems).toEqual([]);
 });
@@ -127,6 +130,7 @@ test("a full store says so in the notice strip and the plane stays as it was", a
     }
   });
   await menu(page, "menu-save-copy", testInfo);
+  await press(page, "copy-plane-confirm", testInfo);
   const app = await saving(page);
   expect(app.savingNotice).toBe(
     "Paperplane could not save: the browser's storage for this page is full. Delete planes you no longer need from My planes.",
@@ -137,5 +141,15 @@ test("a full store says so in the notice strip and the plane stays as it was", a
   await saveScreenshot(page, `${testInfo.project.name}-saving-full`);
   await press(page, "saving-notice-dismiss", testInfo);
   expect((await saving(page)).savingNotice).toBeNull();
+  expect(problems).toEqual([]);
+});
+
+test("a page in the browser offers no Quit", async ({ page }, testInfo) => {
+  const problems = await open(page);
+  await settle(page);
+  expect((await state(page)).controls["gallery-quit"], "not on the start screen").toBeFalsy();
+  await press(page, "app-menu", testInfo);
+  expect((await state(page)).controls["menu-about"], "the menu is open").toBeTruthy();
+  expect((await state(page)).controls["menu-quit"], "not in the menu").toBeFalsy();
   expect(problems).toEqual([]);
 });

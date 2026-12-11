@@ -130,6 +130,8 @@ fn the_plane_in_work_and_the_shelf_come_back_after_the_program_closes() {
     first.click("gallery-fold").unwrap();
     first.click("app-menu").unwrap();
     first.click("menu-save-copy").unwrap();
+    first.advance(0.1);
+    first.click("copy-plane-confirm").expect("the copy asks for its name");
     let plane = &mut first.core_mut().app_mut().plane;
     let mut program = plane.program().clone();
     program.steps.pop();

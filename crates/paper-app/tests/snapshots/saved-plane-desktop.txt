@@ -10,13 +10,14 @@ control gallery-view-side at 181.0 600.0 161.0x180.0
 control gallery-view-front at 350.0 600.0 161.0x180.0
 control gallery-view-behind at 519.0 600.0 161.0x180.0
 control gallery-view-flat at 688.0 600.0 161.0x180.0
-control gallery-fold at 868.0 104.0 400.0x32.0
-control gallery-throw at 868.0 144.0 400.0x32.0
-control gallery-rename at 868.0 184.0 400.0x32.0
-control gallery-duplicate at 868.0 224.0 400.0x32.0
-control gallery-save-to-file at 868.0 264.0 400.0x32.0
-control gallery-delete at 868.0 304.0 400.0x32.0
-control gallery-step-picture at 868.0 670.0 400.0x118.0
+control gallery-open at 868.0 104.0 400.0x48.0
+control gallery-fold at 868.0 160.0 400.0x32.0
+control gallery-throw at 868.0 200.0 400.0x32.0
+control gallery-rename at 868.0 256.0 400.0x32.0
+control gallery-duplicate at 868.0 296.0 400.0x32.0
+control gallery-save-to-file at 868.0 336.0 400.0x32.0
+control gallery-delete at 868.0 376.0 400.0x32.0
+control gallery-step-picture at 868.0 742.0 400.0x46.0
 text "Paperplane" at 16.0 14.5 size 16 B612 Bold colour #1f2a2eff
 text "1  Fold" at 521.9 16.0 size 13 Proportional colour #1f2a2eff
 text "2  Shape" at 612.9 16.0 size 13 Proportional colour #1f2a2eff
@@ -30,23 +31,24 @@ text "From the side" at 189.0 747.0 size 13 B612 Bold colour #1f2a2eff
 text "From the front" at 358.0 747.0 size 13 B612 Bold colour #1f2a2eff
 text "From behind" at 527.0 747.0 size 13 B612 Bold colour #1f2a2eff
 text "Flat packet" at 696.0 747.0 size 13 B612 Bold colour #1f2a2eff
-text "Go on folding" at 1025.1 112.0 size 13 Proportional colour #edf1e7ff
-text "Throw it" at 1042.0 152.0 size 13 Proportional colour #edf1e7ff
-text "Rename" at 1043.5 192.0 size 13 Proportional colour #1f2a2eff
-text "Duplicate" at 1039.2 232.0 size 13 Proportional colour #1f2a2eff
-text "Save to a file" at 1026.7 272.0 size 13 Proportional colour #1f2a2eff
-text "Delete" at 1048.2 312.0 size 13 Proportional colour #1f2a2eff
-text "Facts" at 868.0 360.0 size 16 B612 Bold colour #1f2a2eff
-text "Paper" at 868.0 395.0 size 13 Proportional colour #5e6a6bff
-text "A4, 80 g/m²" at 1268.0 395.0 size 13 Proportional colour #1f2a2eff
-text "Mass" at 868.0 435.0 size 13 Proportional colour #5e6a6bff
-text "5.0 g" at 1268.0 435.0 size 13 Proportional colour #1f2a2eff
-text "Span" at 868.0 475.0 size 13 Proportional colour #5e6a6bff
-text "10.8 cm" at 1268.0 475.0 size 13 Proportional colour #1f2a2eff
-text "Length" at 868.0 515.0 size 13 Proportional colour #5e6a6bff
-text "31.2 cm" at 1268.0 515.0 size 13 Proportional colour #1f2a2eff
-text "Steps" at 868.0 555.0 size 13 Proportional colour #5e6a6bff
-text "7 folds, 1 crease" at 1268.0 555.0 size 13 Proportional colour #1f2a2eff
-text "Symmetric" at 868.0 595.0 size 13 Proportional colour #5e6a6bff
-text "yes" at 1268.0 595.0 size 13 Proportional colour #1f2a2eff
-text "Fold steps" at 868.0 643.0 size 16 B612 Bold colour #1f2a2eff
+text "Open this plane" at 1007.4 118.5 size 16 B612 Bold colour #edf1e7ff
+text "Fold it step by step" at 1007.5 168.0 size 13 Proportional colour #1f2a2eff
+text "Throw it" at 1042.0 208.0 size 13 Proportional colour #1f2a2eff
+text "Rename" at 1043.5 264.0 size 13 Proportional colour #1f2a2eff
+text "Duplicate" at 1039.2 304.0 size 13 Proportional colour #1f2a2eff
+text "Save to a file" at 1026.7 344.0 size 13 Proportional colour #1f2a2eff
+text "Delete" at 1048.2 384.0 size 13 Proportional colour #1f2a2eff
+text "Facts" at 868.0 432.0 size 16 B612 Bold colour #1f2a2eff
+text "Paper" at 868.0 467.0 size 13 Proportional colour #5e6a6bff
+text "A4, 80 g/m²" at 1268.0 467.0 size 13 Proportional colour #1f2a2eff
+text "Mass" at 868.0 507.0 size 13 Proportional colour #5e6a6bff
+text "5.0 g" at 1268.0 507.0 size 13 Proportional colour #1f2a2eff
+text "Span" at 868.0 547.0 size 13 Proportional colour #5e6a6bff
+text "10.8 cm" at 1268.0 547.0 size 13 Proportional colour #1f2a2eff
+text "Length" at 868.0 587.0 size 13 Proportional colour #5e6a6bff
+text "31.2 cm" at 1268.0 587.0 size 13 Proportional colour #1f2a2eff
+text "Steps" at 868.0 627.0 size 13 Proportional colour #5e6a6bff
+text "7 folds, 1 crease" at 1268.0 627.0 size 13 Proportional colour #1f2a2eff
+text "Symmetric" at 868.0 667.0 size 13 Proportional colour #5e6a6bff
+text "yes" at 1268.0 667.0 size 13 Proportional colour #1f2a2eff
+text "Fold steps" at 868.0 715.0 size 16 B612 Bold colour #1f2a2eff
