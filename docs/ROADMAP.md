@@ -44,7 +44,7 @@ Each step names what it closes, which paths it owns and how it is checked. The r
 
 The owner's rule of 2026-12-11 ([request 125](REQUESTS.md)): weaknesses are ranked by importance and by how feasible a fix is, and solved in that order as far as they can be; no model is fitted to its tests; and the work does not hold on to one model that has a breaking weakness.
 
-**Ranking weaknesses.** Every known weakness of the program is one row of [the list below](#weaknesses-ranked), whatever found it: the owner's test, a review, an audit, a known limit of a model. Importance is what a player sees or what it blocks: 1 = wrong or broken in normal use, 2 = visible in normal use but the program still does its job, 3 = seen only in rare cases or by a reader of the code. Feasibility is the size and the risk of the fix: A = a round of one agent with a known cause, B = several rounds or an unknown cause, C = needs a new method or a measurement that does not exist. Order: 1A first, then 1B and 2A, then the rest; a 1C is not left alone but gets an experiment that turns it into a B or shows that it stays. A row leaves the list when its fix is on `main` and checked.
+**Ranking weaknesses.** Every known weakness of the program is one row of [the ranked list](WEAKNESSES.md), whatever found it: the owner's test, a review, an audit, a known limit of a model. Importance is what a player sees or what it blocks: 1 = wrong or broken in normal use, 2 = visible in normal use but the program still does its job, 3 = seen only in rare cases or by a reader of the code. Feasibility is the size and the risk of the fix: A = a round of one agent with a known cause, B = several rounds or an unknown cause, C = needs a new method or a measurement that does not exist. Order: 1A first, then 1B and 2A, then the rest; a 1C is not left alone but gets an experiment that turns it into a B or shows that it stays. A row leaves the list when its fix is on `main` and checked.
 
 **Choosing a model** (flight, bending, folding):
 
@@ -53,10 +53,6 @@ The owner's rule of 2026-12-11 ([request 125](REQUESTS.md)): weaknesses are rank
 3. Each approach states beforehand the test that would break it. When that test fails, the approach is replaced or cut back to where it holds; it is not patched with one more special rule.
 4. Before a slice builds on an approach, a cheap experiment in the real program checks its main claim. The first design of the next flight model was written without a build and failed its review on three points ([step 3](#step-3-the-flight-model-designed-before-it-is-built)).
 5. At least one other approach stays described well enough to switch to, with what it would cost.
-
-#### Weaknesses, ranked
-
-The list is compiled from the sources named above on 2026-12-11 and kept here; `docs/TRY-IT.md` shows a tester the rows he can see.
 
 ### Step 1: land what is running
 

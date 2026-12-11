@@ -16,6 +16,7 @@ This folder describes the program as it is on `main`: why it is built the way it
 | [interface/](interface/README.md) | Screens, layout, colours, type, fold and throw gestures, wording. |
 | [ROADMAP.md](ROADMAP.md) | The plan from 2026-12-11 in seven steps, and the rules of parallel work (D16). |
 | [REQUESTS.md](REQUESTS.md) | Every request and idea of the owner, with its state and where it is written down or built. |
+| [WEAKNESSES.md](WEAKNESSES.md) | Every known weakness of the program, ranked by importance and by how feasible a fix is; the weaknesses that more work on the same approach will not remove; the next fix rounds. |
 | [TRY-IT.md](TRY-IT.md) | How to start the program natively, in the browser and on a phone; what to try first; what is known to be weak. |
 | [archive/](archive/README.md) | History: plans, designs and evaluations that no longer describe the program. |
 | [research/](#research) | The facts the design rests on, with sources. |

@@ -169,7 +169,7 @@ The marks give the scale of the picture; the distances to the wall correct it fo
 
 ### Experiment 6: ten drops of a blank sheet
 
-*30 minutes. Decides what the model's blank sheet must do: swing back and forth like a feather, or turn over. You said a real sheet goes "back and forth like a feather" and "wouldn't flip over" (request 74); the model's A4 sheet turns over and over ([model.md, 14.12](model.md#1412-fluttering-or-tumbling-of-a-light-sheet)).*
+*45 minutes. Decides what the model's blank sheet must do: swing back and forth like a feather, or turn over. You said a real sheet goes "back and forth like a feather" and "wouldn't flip over" (request 74); the model's A4 sheet turns over and over ([model.md, 14.12](model.md#1412-fluttering-or-tumbling-of-a-light-sheet)).*
 
 1. Cut one sheet of your folding paper in half across its long side. You see: two A5 sheets.
 2. Cut one A5 sheet in half across its long side. You see: two A6 sheets. Keep one A4, one A5 and one A6 sheet, none of them folded or bent.
@@ -183,8 +183,14 @@ The marks give the scale of the picture; the distances to the wall correct it fo
 10. Note whether the sheet bowed during the fall, curved instead of flat.
 11. Stop the film. Note the time of the fall: from the film, from the frame where you let go to the frame where the sheet touches the floor; or, without a film, with the phone's stopwatch.
 12. Do steps 7 to 11 ten times with the A4 sheet, then ten times with A5 and ten times with A6. Film at least two or three drops of each size; for the others the count, the distance and a stopwatch are enough.
+13. Now the same with a stiff board: cut a sheet of something light and stiff to the size of A4 (210 by 297 mm), for example a thin foam sheet, a thin styrofoam plate or thin cardboard. Weigh it on a kitchen scale and note the weight and what it is. You see: a board of the sheet's size that does not bend when you hold it at one edge.
+14. Do steps 7 to 11 ten times with the board.
+15. Throw the A4 sheet ten times as you would throw a plane: held at the middle of its rear edge, level, pushed forward at about waist to chest height with a medium throw. For each throw note how often it turned over, how far from you it landed in m, and whether it bowed or folded back in the air. Film two or three throws from the side.
+16. Do step 15 with the board.
 
 A film from the side of two or three drops is worth more than all the counts: it shows how far each swing goes and how steep the sheet stands at the turn, which the model can be compared with frame by frame. The three sizes show where a sheet changes from swinging to turning over, if it does.
+
+Why the board: computed on 2026-12-11, a sheet that stays flat falls from 2 m without turning over under one change of the air law that the sources support, but thrown at 10 m/s it still turns over once and lands 6 m away. A small sheet of real paper that stays flat does tumble (Li and others, [research 16](../research/16-flight-modes.md)). So the model says that a real A4 sheet keeps from turning over because it bends. The board tests that: if the board turns over in a throw and the paper does not, bending is what the model lacks; if the board does not turn over either, the air law is wrong. Any board will do: with its weight the model flies the same board.
 
 ### Experiment 7: a flicked wing
 
@@ -257,7 +263,11 @@ One row per number. Write the value in the last column, with the unit of the row
 | 6.2 | 6, A4 | per drop, ten drops: flips / time of the fall / distance from the floor mark, along or across / bowed? | count, s, cm, text | |
 | 6.3 | 6, A5 | the same, ten drops | count, s, cm, text | |
 | 6.4 | 6, A6 | the same, ten drops | count, s, cm, text | |
-| 6.5 | 6 | which drops are filmed | text | |
+| 6.5 | 6, the board | what it is made of, its weight | text, g | |
+| 6.6 | 6, the board | per drop, ten drops: flips / time of the fall / distance from the floor mark | count, s, cm | |
+| 6.7 | 6, A4 thrown | per throw, ten throws: flips / distance / bowed or folded back? | count, m, text | |
+| 6.8 | 6, the board thrown | the same, ten throws | count, m, text | |
+| 6.9 | 6 | which drops and throws are filmed | text | |
 | 7.1 | 7 | frame rate of the film | frames per s | |
 | 7.2 | 7, right wing | swings until it rests, three times | count | |
 | 7.3 | 7, left wing | swings until it rests, three times | count | |
