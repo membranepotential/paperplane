@@ -19,14 +19,14 @@ const REASON_GAP: f32 = 20.0;
 
 /// Why a line is refused, in a card beside the paper, near the place the
 /// engine names: the hint line holds one line, and a phone shows only the
-/// start of it.
+/// start of it. The card keeps to `within`, the view below the free rows.
 pub(super) fn reason_card(
     ui: &mut Ui,
     view: &ViewInput,
+    within: egui::Rect,
     table: &Table<'_>,
     reason: &str,
     refusal: &Refusal,
-    room: Room,
 ) {
     let middle = |from: DVec2, to: DVec2| (from + to) / 2.0;
     let on_line = refusal.line.as_ref().and_then(|line| across(table, line)).map(|(from, to)| middle(from, to));
@@ -44,7 +44,8 @@ pub(super) fn reason_card(
     } else {
         egui::Rect::from_points(&corners)
     };
-    if let Some((within, anchor)) = reason_place(view.rect, paper, place, room) {
+    {
+        let (within, anchor) = reason_place(within, paper, place);
         widgets::overlay_of_width(ui, "fold-refusal", within, anchor, REASON_WIDTH, |ui| {
             widgets::verdict(ui, reason, Tone::Problem);
         });
@@ -60,23 +61,13 @@ enum Side {
     Right,
 }
 
-/// What the card with a reason does in a view with no room beside the
-/// paper.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Room {
-    /// It stays away: the hint line says the whole reason.
-    Needed,
-    /// It lies on the paper, at the edge of the view: the hint line is too
-    /// short for the reason, and it must be readable somewhere.
-    Taken,
-}
-
 /// Where the card with the reason of a refusal goes: the frame and the
 /// anchor `widgets::overlay` asks for. The card lies beside the `paper`,
 /// against the side that has room for it and is nearest to the `place` the
-/// reason speaks of. Where no side has room, `room` decides: no card, or a
-/// card at the edge of the view on the side that lacks the least.
-fn reason_place(view: egui::Rect, paper: egui::Rect, place: Pos2, room: Room) -> Option<(egui::Rect, egui::Align2)> {
+/// reason speaks of. Where no side has room, at the edge of the view where
+/// it hides the least of the paper: the free rows over the view (D88) take
+/// the room above the paper, and the card says the reason near its place.
+fn reason_place(view: egui::Rect, paper: egui::Rect, place: Pos2) -> (egui::Rect, egui::Align2) {
     use egui::{Align2, Rangef, Rect};
     let width = (REASON_WIDTH + 2.0 * theme::SPACE_4).min(view.width());
     // The overlay keeps `SPACE_4` free inside its frame.
@@ -99,7 +90,7 @@ fn reason_place(view: egui::Rect, paper: egui::Rect, place: Pos2, room: Room) ->
     let columns = Rangef::new(left, left + width);
     let beside = sides.into_iter().filter(|&side| spare(side) >= 0.0).min_by(|&a, &b| away(a).total_cmp(&away(b)));
     if let Some(side) = beside {
-        return Some(match side {
+        return match side {
             Side::Above => (Rect::from_x_y_ranges(columns, view.top()..=paper.top() - gap), Align2::CENTER_BOTTOM),
             Side::Below => (Rect::from_x_y_ranges(columns, paper.bottom() + gap..=view.bottom()), Align2::CENTER_TOP),
             Side::Left => {
@@ -110,10 +101,7 @@ fn reason_place(view: egui::Rect, paper: egui::Rect, place: Pos2, room: Room) ->
                 let columns = paper.right() + gap..=paper.right() + gap + width;
                 (Rect::from_x_y_ranges(columns, view.y_range()), Align2::LEFT_CENTER)
             }
-        });
-    }
-    if room == Room::Needed {
-        return None;
+        };
     }
     // No side has room: the card lies at the edge of the view where it
     // hides the least of the paper.
@@ -131,8 +119,8 @@ fn reason_place(view: egui::Rect, paper: egui::Rect, place: Pos2, room: Room) ->
         let card = anchor.align_size_within_rect(size, within.shrink(theme::SPACE_4)).intersect(paper);
         if card.is_positive() { card.area() } else { 0.0 }
     };
-    let least = sides.into_iter().min_by(|&a, &b| hidden(a).total_cmp(&hidden(b)))?;
-    Some(at_edge(least))
+    let least = sides.into_iter().min_by(|&a, &b| hidden(a).total_cmp(&hidden(b))).unwrap_or(Side::Above);
+    at_edge(least)
 }
 
 #[cfg(test)]
@@ -142,27 +130,25 @@ mod tests {
     use super::*;
 
     /// The card goes to the side of the paper nearest to the place where
-    /// it has room. A view with no room has a card only if the reason must
-    /// show there, and then at the edge of the view.
+    /// it has room; in a view with no room, at the edge of the view.
     #[test]
     fn the_reason_lies_beside_the_paper_where_the_view_has_room() {
         let view = Rect::from_min_max(pos2(0.0, 0.0), pos2(600.0, 700.0));
         let paper = Rect::from_min_max(pos2(200.0, 200.0), pos2(400.0, 500.0));
-        let (above, anchor) = reason_place(view, paper, pos2(300.0, 210.0), Room::Needed).expect("room above");
+        let (above, anchor) = reason_place(view, paper, pos2(300.0, 210.0));
         assert_eq!(anchor, egui::Align2::CENTER_BOTTOM);
         assert!(above.bottom() < paper.top() && above.center().x == 300.0, "{above:?}");
-        let (below, anchor) = reason_place(view, paper, pos2(390.0, 490.0), Room::Needed).expect("room below");
+        let (below, anchor) = reason_place(view, paper, pos2(390.0, 490.0));
         assert_eq!(anchor, egui::Align2::CENTER_TOP);
         assert!(below.top() > paper.bottom() && view.contains_rect(below), "{below:?}");
 
         let tall = Rect::from_min_max(pos2(200.0, 20.0), pos2(400.0, 680.0));
         let wide = Rect::from_min_max(pos2(0.0, 0.0), pos2(1000.0, 700.0));
-        let (right, anchor) = reason_place(wide, tall, pos2(390.0, 300.0), Room::Needed).expect("room on the right");
+        let (right, anchor) = reason_place(wide, tall, pos2(390.0, 300.0));
         assert_eq!(anchor, egui::Align2::LEFT_CENTER);
         assert!(right.left() > tall.right(), "{right:?}");
 
-        assert_eq!(reason_place(view, tall, pos2(300.0, 300.0), Room::Needed), None, "no side has room");
-        let (taken, _) = reason_place(view, tall, pos2(300.0, 300.0), Room::Taken).expect("it must show");
+        let (taken, _) = reason_place(view, tall, pos2(300.0, 300.0));
         assert!(view.contains_rect(taken), "{taken:?}");
     }
 }

@@ -17,9 +17,10 @@ control fold-turn-over at 560.2 108.0 91.8x44.0
 control fold-step-0 at 399.0 160.0 256.0x44.0
 control fold-step-1 at 399.0 212.0 256.0x44.0
 control fold-step-3 at 399.0 264.0 256.0x11.0
-control tool-menu at 12.0 325.0 118.4x44.0
-control kind-menu at 154.4 325.0 69.4x44.0
-control fold-mirror at 231.8 325.0 83.0x44.0
+control tool-menu at 32.9 68.0 102.0x57.5
+control kind-menu at 138.9 68.0 60.0x57.5
+control fold-move at 202.9 68.0 98.0x57.5 disabled
+control fold-mirror at 304.9 68.0 49.0x57.5
 text "1  Fold" at 71.7 22.0 size 13 B612 Bold colour #edf1e7ff
 text "2  Shape" at 230.4 22.0 size 13 Proportional colour #1f2a2eff
 text "3  Throw" at 393.2 22.0 size 13 Proportional colour #1f2a2eff
@@ -33,7 +34,9 @@ text "0" at 403.0 174.0 size 13 Proportional colour #5e6a6bff
 text "Unfolded sheet" at 423.0 174.0 size 13 Proportional colour #1f2a2eff
 text "1" at 403.0 226.0 size 13 Proportional colour #5e6a6bff
 text "Crease" at 423.0 226.0 size 13 Proportional colour #1f2a2eff
-text "Point to point" at 28.0 339.0 size 13 Proportional colour #1f2a2eff
-text "Valley" at 170.4 339.0 size 13 Proportional colour #1f2a2eff
-text "Mirror" at 231.8 339.0 size 13 Proportional colour #1f2a2eff
-text "Drag a point onto another. Or tap one, then the other." at 12.0 299.0 size 13 Proportional colour #1f2a2eff
+text "Point to point" at 41.4 108.0 size 11 Proportional colour #1f2a2eff
+text "Valley" at 147.1 108.0 size 11 Proportional colour #1f2a2eff
+text "Tuck, reverse" at 211.3 108.0 size 11 Proportional colour #5e6a6bff
+text "Mirror" at 312.9 108.0 size 11 Proportional colour #edf1e7ff
+text "Pick a point, then where it should land: the paper folds so that the first lands on the second." at 193.4 133.5 size 13 Proportional colour #1f2a2eff
+text "Drag a point onto another. Or tap one, then the other." at 12.0 325.0 size 13 Proportional colour #1f2a2eff

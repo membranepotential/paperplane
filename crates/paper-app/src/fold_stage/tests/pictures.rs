@@ -257,3 +257,36 @@ fn of_the_review_states() {
     the_review_states(|origin| Player::phone_of(origin, 844.0, 390.0), "sideways");
     the_review_states(|origin| Player::phone_of(origin, 320.0, 568.0), "small");
 }
+
+/// Pictures of the free tool rows (D88) for a reviewer: a line that waits
+/// on a desktop and on a phone, its list of moves, the crease pattern
+/// opened large, and the Shape step with the fold of the slider under the
+/// pointer.
+#[test]
+#[ignore]
+fn the_free_tool_rows() {
+    for (mut player, device) in
+        [(Player::desktop(Origin::BlankSheet), "desktop"), (Player::phone(Origin::BlankSheet), "phone")]
+    {
+        crease_the_centre(&mut player);
+        aim_the_corner_fold(&mut player);
+        save(&mut player, &format!("{device}-line-waits"));
+        player.push("fold-move");
+        save(&mut player, &format!("{device}-tuck-reverse"));
+        player.push("fold-move");
+        player.push("fold-commit");
+        player.settle();
+        if player.device == Device::Finger {
+            player.push("tab-pattern");
+            player.app.advance(0.5);
+        }
+        player.push("pattern-open");
+        save(&mut player, &format!("{device}-crease-pattern-large"));
+    }
+    let mut player = Player::desktop(Origin::Preset(Preset::ClassicDart));
+    player.push("step-shape");
+    let slider = player.app.control("hinge-6").expect("the wing slider").rect.center();
+    player.to(slider);
+    player.app.advance(0.0);
+    save(&mut player, "desktop-shape-slider-pointed");
+}

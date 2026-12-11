@@ -323,10 +323,8 @@ fn same_steps(a: &FoldProgram, b: &FoldProgram) -> bool {
 /// plane, or of none yet.
 fn moved_sliders(core: &Core, before: &Shape) -> Vec<SliderChange> {
     let app = core.app();
-    let now = app.plane.program();
-    let then = FoldProgram { shape: before.clone(), ..now.clone() };
-    let sliders = |program: &FoldProgram| crate::fold_stage::sliders(&app.fold, program);
-    slider_changes(&sliders(&then), &sliders(now))
+    let sliders = |shape: &Shape| crate::fold_stage::sliders(&app.fold, &app.plane, shape);
+    slider_changes(&sliders(before), &sliders(&app.plane.program().shape))
 }
 
 /// The sliders of `now` that are new or stand elsewhere than in `before`,

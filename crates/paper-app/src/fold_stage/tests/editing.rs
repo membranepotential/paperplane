@@ -302,7 +302,7 @@ fn a_drag_that_is_taken_away_chooses_no_line() {
         assert!([Action::default(), rest].contains(player.action()), "{lost:?} ends the drag: {:?}", player.action());
         player.up(middle);
         assert_eq!(*player.action(), Action::default(), "letting go afterwards chooses nothing");
-        assert!(player.app.control("fold-commit").is_none());
+        assert!(!player.can_press("fold-commit"));
     }
 }
 
@@ -312,7 +312,7 @@ fn escape_drops_a_line_and_enter_folds_it() {
     let mut player = Player::desktop(Origin::BlankSheet);
     crease_the_centre(&mut player);
     aim_the_corner_fold(&mut player);
-    assert!(player.app.control("fold-commit").is_some());
+    assert!(player.can_press("fold-commit"));
     player.key(Key::Escape);
     assert_eq!(*player.action(), Action::default());
     assert_eq!(player.program().steps.len(), 1);

@@ -6,7 +6,7 @@
 //! |---|---|
 //! | Surfaces | [`panel`], [`panel_body`], [`bar`], [`row`], [`tool_row`], [`overlay`], [`overlay_of_width`] |
 //! | Text | [`panel_title`], [`paragraph`], [`note`], [`verdict`], [`hint_line`], [`number_readout`], [`live_readout`], [`result_card`] |
-//! | Buttons | [`main_button`], [`primary_button`], [`secondary_button`], [`tool_button`], [`icon_button`], [`menu_button`], [`toggle`] |
+//! | Buttons | [`main_button`], [`primary_button`], [`secondary_button`], [`tool_button`], [`icon_button`], [`menu_button`], [`toggle`]; over the 3D view [`free_button`] with [`free_button_size`], and the line of text [`free_note`] |
 //! | Values | [`labelled_slider`], [`number_slider`], [`gauge`], [`scale_gauge`], [`time_slider`]; a [`Scale`] gives the last two a band and named marks, which stand as [`Names`] says |
 //! | Lists | [`list_row`], [`menu_item`], [`choice_list`], [`choice_list_with`], [`segmented`], [`tabs`], [`tabs_with`], [`step_control`], [`plane_card`], [`plane_card_with`] |
 //! | Pictures | [`picture`], and the picture of a [`plane_card`] |
@@ -15,15 +15,16 @@
 //! | Drawings | [`graph_paper`] with [`Canvas`], [`axis_labels`], [`paint_mark`], [`paint_ghost`], [`magnifier`] with [`Lens`], and the pens of `ui::pen` |
 //!
 //! The widgets live in modules by kind: `surfaces`, `prose` (the text),
-//! `buttons`, `values`, `lists`, `menus`, `dialogs`, `pictures`, `drawings`
-//! and `magnifier`; what they share, such as the sizes of the frame and the
-//! focus ring, is in `base`. This module re-exports every widget, so a
+//! `buttons`, `values`, `lists`, `menus`, `dialogs`, `pictures`, `drawings`,
+//! `magnifier` and `free` (the free buttons over the view); what they
+//! share, such as the sizes of the frame and the focus ring, is in `base`. This module re-exports every widget, so a
 //! screen names each as `widgets::name`.
 
 mod base;
 mod buttons;
 mod dialogs;
 mod drawings;
+mod free;
 mod lists;
 mod magnifier;
 mod menus;
@@ -39,6 +40,9 @@ pub use dialogs::{
     notice_height, question_dialog,
 };
 pub use drawings::{Canvas, axis_labels, graph_paper, paint_ghost, paint_mark};
+pub use free::{
+    FreeLook, Labels, free_button, free_button_size, free_icon_side, free_note, free_note_height, free_note_rows,
+};
 pub use lists::{Tab, list_row, segmented, step_control, tabs, tabs_with};
 pub use magnifier::{Lens, magnifier};
 pub use menus::{Choice, choice_list, choice_list_with, dropdown, menu_item};

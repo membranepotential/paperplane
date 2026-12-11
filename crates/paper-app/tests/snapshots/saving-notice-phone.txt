@@ -18,9 +18,6 @@ control fold-step-0 at 12.0 280.0 296.0x44.0
 control fold-step-1 at 12.0 332.0 296.0x44.0
 control fold-step-3 at 12.0 384.0 296.0x44.0
 control fold-step-5 at 12.0 436.0 296.0x32.0
-control tool-menu at 12.0 518.0 118.4x44.0
-control kind-menu at 154.4 518.0 69.4x44.0
-control fold-mirror at 231.8 518.0 76.2x44.0
 control saving-notice-dismiss at 230.5 68.0 77.5x44.0
 control saving-notice at 0.0 60.0 320.0x60.0
 text "Fold" at 22.7 22.0 size 13 B612 Bold colour #edf1e7ff
@@ -40,9 +37,6 @@ text "2" at 16.0 398.0 size 13 Proportional colour #5e6a6bff
 text "Valley folds, both sides" at 36.0 398.0 size 13 Proportional colour #1f2a2eff
 text "3" at 16.0 450.0 size 13 Proportional colour #5e6a6bff
 text "Valley folds, both sides" at 36.0 450.0 size 13 Proportional colour #1f2a2eff
-text "Point to point" at 28.0 532.0 size 13 Proportional colour #1f2a2eff
-text "Valley" at 170.4 532.0 size 13 Proportional colour #1f2a2eff
-text "Mirror" at 231.8 532.0 size 13 Proportional colour #1f2a2eff
-text "Drag a point onto another. Or tap one, then the other." at 12.0 476.0 size 13 Proportional colour #1f2a2eff
+text "Drag a point onto another. Or tap one, then the other." at 12.0 502.0 size 13 Proportional colour #1f2a2eff
 text "Added “Classic dart (copy)” to My planes." at 12.0 74.0 size 13 Proportional colour #5e6a6bff
 text "Dismiss" at 246.5 82.0 size 13 Proportional colour #1f2a2eff

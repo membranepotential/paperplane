@@ -9,12 +9,13 @@ use paper_fold::{
 };
 use paper_geom::{DVec2, DVec3, Line2};
 
+use super::pattern_view::PatternView;
 use super::steps::{Entry, Made, Seen, What, entry_of};
 use super::{Command, FoldState, Way, bench, propose, text};
 use crate::plane::{FlightReady, Plane};
 use crate::throw_stage::text as flight_text;
 use crate::ui::pen::Pen;
-use crate::ui::registry::TestId;
+use crate::ui::registry::{self, TestId};
 use crate::ui::theme;
 use crate::ui::widgets::{self, Canvas, Tone, Unit};
 
@@ -226,12 +227,29 @@ pub fn paint_crease_pattern(
 /// The crease pattern of the paper in the view, drawn from the side the
 /// paper is turned to: from below, the sheet is mirrored as the view turns
 /// it over, and each crease reads the other way.
-pub fn crease_pattern(ui: &mut Ui, state: &FoldState, plane: &Plane) {
-    let Canvas { rect, painter, .. } = widgets::graph_paper(ui, theme::DRAWING_HEIGHT);
+/// A click on it opens it large (row 100): `Command::Pattern`. Test name
+/// of the drawing: `pattern-open`.
+pub fn crease_pattern(ui: &mut Ui, state: &FoldState, plane: &Plane) -> Option<Command> {
+    let Canvas { rect, painter, response } = widgets::graph_paper(ui, theme::DRAWING_HEIGHT);
+    let (creases, mirror) = seen_pattern(state, plane);
+    paint_crease_pattern(&painter, rect, &plane.program().paper, &creases, mirror.as_ref());
+    let response = response.on_hover_text(text::PATTERN_OPEN_TIP).on_hover_cursor(egui::CursorIcon::ZoomIn);
+    registry::record(ui, TestId::new("pattern-open"), &response, true);
+    ui.add_space(theme::SPACE_1);
+    widgets::note(ui, text::PATTERN_LEGEND);
+    if state.side == ViewFrom::Below {
+        widgets::note(ui, text::PATTERN_TURNED_OVER);
+    }
+    response.clicked().then_some(Command::Pattern(PatternView::opened()))
+}
+
+/// The creases and the mirror line of the paper in the view, as the player
+/// sees them from the side the paper is turned to.
+pub fn seen_pattern(state: &FoldState, plane: &Plane) -> (Vec<(Crease, Emphasis)>, Option<Line2>) {
     let program = plane.program();
     let side = state.side;
     let paper = &program.paper;
-    let creases: Vec<(Crease, Emphasis)> =
+    let creases =
         state.sight.creases.iter().map(|&(crease, emphasis)| (seen_crease(crease, paper, side), emphasis)).collect();
     let mirror = program.mirror.on_paper(paper).and_then(|line| match side {
         ViewFrom::Above => Some(line),
@@ -240,12 +258,7 @@ pub fn crease_pattern(ui: &mut Ui, state: &FoldState, plane: &Plane) {
             Line2::through(flip(line.at(0.0)), flip(line.at(1.0)))
         }
     });
-    paint_crease_pattern(&painter, rect, paper, &creases, mirror.as_ref());
-    ui.add_space(theme::SPACE_1);
-    widgets::note(ui, text::PATTERN_LEGEND);
-    if side == ViewFrom::Below {
-        widgets::note(ui, text::PATTERN_TURNED_OVER);
-    }
+    (creases, mirror)
 }
 
 /// A point of the sheet as the player sees it from `side`: turned over

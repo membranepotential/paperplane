@@ -119,9 +119,9 @@ fn the_main_button_of_each_state_shows_without_scrolling() {
         let window = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
         let in_sight = |player: &Player, name: &str| {
             let control = player.app.control(name).unwrap_or_else(|| panic!("{name} shows at {width}×{height}"));
-            let row = player.app.core().layout().expect("a frame ran").tool_row;
+            let view = player.app.core().layout().expect("a frame ran").view;
             assert!(window.contains_rect(control.rect), "{name} at {width}×{height}: {:?}", control.rect);
-            assert!(row.contains_rect(control.rect), "{name} lies whole in the tool row at {width}×{height}");
+            assert!(view.contains_rect(control.rect), "{name} lies whole in the view at {width}×{height}");
         };
         crease_the_centre(&mut player);
         aim_the_corner_fold(&mut player);
@@ -307,12 +307,10 @@ fn every_control_of_every_state_fits_a_finger_on_three_phones() {
         for name in ["fold-commit", "fold-cancel", "fold-flip", "fold-move"] {
             assert!(player.app.control(name).is_some(), "{name} shows at {size:?}");
         }
-        // On an upright phone the flaps are an entry of the list of moves.
-        if player.app.control("fold-flaps").is_none() {
-            player.push("fold-move");
-            check(&player, "the list of moves with the flaps");
-        }
-        assert!(player.app.control("fold-flaps").is_some(), "{size:?}: {:?}", player.action());
+        player.push("fold-move");
+        check(&player, "the list of moves");
+        player.push("fold-move");
+        assert!(player.can_press("fold-flaps"), "{size:?}: {:?}", player.action());
         player.push("fold-flaps");
         check(&player, "the list of flaps");
         player.push("flap-choice-0");

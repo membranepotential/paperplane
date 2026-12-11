@@ -22,7 +22,6 @@ pub(super) fn note_line(
     proposal: Option<&Proposal>,
     moves: &[Offered],
     shown: usize,
-    narrow: bool,
 ) {
     use crate::journal::event::{MoveAnswer, RefusedPart};
     use crate::journal::{Noted, Refused, note};
@@ -55,7 +54,7 @@ pub(super) fn note_line(
     }
     if let Some(Err(refusal)) = proposal {
         let lone = lone_fold(state, plane, proposal).map(|step| state.row_of_step(step));
-        let reason = reason(state, refusal, asked.pick.how, moves, lone, narrow);
+        let reason = reason(state, refusal, asked.pick.how, moves, lone);
         let at = refusal.at.map(|mark| match mark {
             paper_fold::Mark::Point(at) => [at.x, at.y],
             paper_fold::Mark::Segment(from, to) => [(from.x + to.x) / 2.0, (from.y + to.y) / 2.0],

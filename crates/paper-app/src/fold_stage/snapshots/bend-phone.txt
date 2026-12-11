@@ -10,18 +10,21 @@ control tab-pattern at 134.0 700.0 122.0x44.0
 control tab-balance at 256.0 700.0 122.0x44.0
 control undo at 234.0 8.0 44.0x44.0
 control redo at 282.0 8.0 44.0x44.0 disabled
-control bend-commit at 12.0 794.0 63.2x44.0
-control fold-flip at 83.2 794.0 97.0x44.0
-control fold-cancel at 188.2 794.0 72.6x44.0
-control fold-mirror at 284.8 794.0 83.0x44.0
+control bend-add at 119.5 68.0 90.0x57.5
+control fold-mirror at 221.5 68.0 49.0x57.5
+control bend-commit at 108.0 173.1 44.0x57.5
+control fold-cancel at 156.0 173.1 51.0x57.5
+control fold-flip at 211.0 173.1 71.0x57.5
 text "1  Fold" at 25.6 22.0 size 13 Proportional colour #1f2a2eff
 text "2  Shape" at 91.9 22.0 size 13 B612 Bold colour #edf1e7ff
 text "3  Throw" at 162.4 22.0 size 13 Proportional colour #1f2a2eff
 text "Shape" at 54.6 714.0 size 13 B612 Bold colour #1f2a2eff
 text "Pattern" at 173.1 714.0 size 13 Proportional colour #5e6a6bff
 text "Balance" at 293.0 714.0 size 13 Proportional colour #5e6a6bff
-text "Bend" at 28.0 808.0 size 13 Proportional colour #edf1e7ff
-text "Other side" at 99.2 808.0 size 13 Proportional colour #1f2a2eff
-text "Cancel" at 204.2 808.0 size 13 Proportional colour #1f2a2eff
-text "Mirror" at 284.8 808.0 size 13 Proportional colour #1f2a2eff
-text "The corner bends on both wings. Not bent yet." at 12.0 760.0 size 13 Proportional colour #1f2a2eff
+text "Bend a corner" at 127.8 108.0 size 11 Proportional colour #edf1e7ff
+text "Mirror" at 229.5 108.0 size 11 Proportional colour #edf1e7ff
+text "Tap two points on the edges of the plane: the corner beyond the line bends." at 195.0 133.5 size 13 Proportional colour #1f2a2eff
+text "Bend" at 116.8 213.1 size 11 Proportional colour #edf1e7ff
+text "Cancel" at 164.3 213.1 size 11 Proportional colour #1f2a2eff
+text "Other side" at 219.0 213.1 size 11 Proportional colour #1f2a2eff
+text "The corner bends on both wings. Not bent yet." at 12.0 786.0 size 13 Proportional colour #1f2a2eff

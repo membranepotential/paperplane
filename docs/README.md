@@ -119,6 +119,8 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D85](flight/measurements.md#d85-the-readings-of-2026-12-11-change-neither-the-crease-stiffness-nor-the-paper) | The readings of 2026-12-11 change neither the crease stiffness nor the paper | [flight/](flight/measurements.md) |
 | [D86](interface/README.md#d86-a-planes-page-has-one-main-action-and-its-step-tabs-open-the-plane-shown) | A plane's page has one main action, and its step tabs open the plane shown | [interface/](interface/README.md) |
 | [D87](interface/saving.md#d87-saving-asks-for-a-name-and-quitting-says-what-is-kept) | Saving asks for a name, and quitting says what is kept | [interface/](interface/saving.md) |
+| [D88](interface/README.md#d88-the-fold-tools-are-free-buttons-at-the-top-of-the-view) | The fold tools are free buttons at the top of the view | [interface/](interface/README.md) |
+| [D89](interface/README.md#d89-tucks-and-reverse-folds-are-reached-from-a-button-that-is-always-there) | Tucks and reverse folds are reached from a button that is always there | [interface/](interface/README.md) |
 | [D93](flight/README.md#d93-one-hall-for-the-flight-and-the-picture) | One hall for the flight and the picture | [flight/](flight/README.md) |
 
 ## Topics
@@ -129,7 +131,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9, D19, D27, D40, D43 to D45, D71 | `paper-geom`, `paper-fold` |
 | [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17, D20 to D26, D28 to D30, D36, D46 to D49, D55, D60 to D62, D68 to D70, D84, D85, D93 | `paper-flight`, `paper-cli` |
 | [rendering/](rendering/README.md) | Look, render passes, paper mesh and shader, cameras | D14, D15, D31 to D35, D53, D66, D67, D75, D76, D82, D83 | `paper-render`, `paper-app` |
-| [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18, D37, D50 to D52, D56, D57, D73, D77, D80, D86, D87 | `paper-app` |
+| [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18, D37, D50 to D52, D56, D57, D73, D77, D80, D86, D87, D88, D89 | `paper-app` |
 
 ## Research
 
