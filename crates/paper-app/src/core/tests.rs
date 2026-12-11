@@ -4,10 +4,14 @@
 use egui::epaint::MarginF32;
 use egui::{Event, Key, Modifiers, Rect, Vec2};
 use paper_fold::Preset;
+use paper_geom::DVec3;
 
+use super::rest::{GettingReady, getting_ready};
+use super::scene::paint_on_view;
 use super::*;
 use crate::plane::Origin;
 use crate::probe::{Probe, ProbeCamera};
+use crate::screen::{Projection, SceneContent};
 
 const PHONE: [u32; 2] = [390, 844];
 /// The notch and the home bar of an iPhone 14, in points.

@@ -154,13 +154,13 @@ $$\mathbf{x}_w = R_P\,\mathbf{x}_p + \mathbf{p}_P \tag{1}$$
 | Camera, pose, which plane | The light, the hall, the materials |
 | The exaggeration factor: 4 for every picture (`EXAGGERATION` in `paper-app/src/screen.rs`) | How the factor moves the layers ([The paper mesh](#the-paper-mesh)) |
 | The overlay lines: fold lines, arrows, the flight trail, each as straight pieces with a colour and a width | How a line becomes pixels ([Overlay](#overlay-lines-and-the-ghost)) |
-| The setting: `Setting::Workbench` while the packet lies flat in the Fold step, else `Setting::Hall` (`setting` in `paper-app/src/core.rs`) | What the workbench looks like |
+| The setting: `Setting::Workbench` while the packet lies flat in the Fold step, else `Setting::Hall` (`setting` in `paper-app/src/core/scene.rs`) | What the workbench looks like |
 | The quality level and the cap on pixels per point | What a level changes ([The passes of a frame](#what-changes-with-the-quality-level-and-the-graphics-api)) |
 | When a frame is drawn | What became of the frame ([Errors and limits](#errors-and-limits)) |
 
 The flight trail is nothing special to the renderer. The app keeps the last 240 points of the flight and of 3 earlier flights (`TRAIL_POINTS`, `EARLIER_TRAILS` in `paper-app/src/throw_stage/mod.rs`) and sends each as a chain of `OverlayLine`s.
 
-Two parts of the picture do not come from the renderer's scene shaders: the interface, and the marks and the fold preview on the paper. egui paints both on top (`paint_on_view` in `paper-app/src/core.rs`). The renderer has a translucent ghost of a plane (`Renderer::set_ghost`), but the app does not call it.
+Two parts of the picture do not come from the renderer's scene shaders: the interface, and the marks and the fold preview on the paper. egui paints both on top (`paint_on_view` in `paper-app/src/core/scene.rs`). The renderer has a translucent ghost of a plane (`Renderer::set_ghost`), but the app does not call it.
 
 ### Limits of the input
 
@@ -365,7 +365,7 @@ $$d = \text{room} \cdot \frac{r}{\sin\alpha}, \qquad \alpha = \min\!\left(\tfrac
 | Fold step, packet flat | `paper-app/src/fold_stage/folding.rs` | Orbit at yaw 0°, pitch 58° over the cutting mat |
 | Throw step, following the plane | `Follow` in `paper-app/src/throw_stage/camera.rs` | Stands 55° to the side of the flight direction and 14° above the plane (up to 40° for a plane that flies high or dives), at 16 radii of the plane, between 1.2 m and 6 m. Eye and look point follow with springs (rates 5 and 18 per second). At rest: 24° above, 11 radii. The eye is kept inside the hall. |
 | Throw step, the player's own view | `OwnView` in the same file | An orbit camera the player drives |
-| Start of the Throw step | `paper-app/src/core.rs` | Eye $(-2, 1.6, 0)$, target $(6, 1.2, 0)$ |
+| Start of the Throw step | `paper-app/src/core/scene.rs` | Eye $(-2, 1.6, 0)$, target $(6, 1.2, 0)$ |
 
 A camera that looks at the flight from the side with a fixed eye exists only in the test screen (`side_camera` in `paper-app/src/probe.rs`).
 
@@ -812,7 +812,7 @@ $$\mathbf{C}_{\text{line}} = \frac{\operatorname{tone}^{-1}(\mathbf{c})}{\operat
 
 *The inverse of the tone mapping, divided by the vignette at that pixel.* (`pbr_neutral_inverse` in `shaders/display.wgsl`.) With a target that holds display colours it writes $\mathbf{c}$ itself.
 
-**Dashes** are made on the CPU. `OverlayLine::with_pattern` cuts a line into solid pieces so that it starts and ends with a full dash: with a dash length $\ell_d$ and a pattern whose period is $p$ dashes long ($p = 1.6$ for dashed, $1.8$ for dash-dot), the number of repeats is $\max\!\big(\operatorname{round}((\ell/\ell_d - 1)/p),\ 1\big)$ and the unit length is $\ell / (\text{repeats} \cdot p + 1)$. The app chooses $\ell_d$ from the line's length on screen and stops at 256 dashes per line (`overlay_lines` in `paper-app/src/core.rs`).
+**Dashes** are made on the CPU. `OverlayLine::with_pattern` cuts a line into solid pieces so that it starts and ends with a full dash: with a dash length $\ell_d$ and a pattern whose period is $p$ dashes long ($p = 1.6$ for dashed, $1.8$ for dash-dot), the number of repeats is $\max\!\big(\operatorname{round}((\ell/\ell_d - 1)/p),\ 1\big)$ and the unit length is $\ell / (\text{repeats} \cdot p + 1)$. The app chooses $\ell_d$ from the line's length on screen and stops at 256 dashes per line (`overlay_lines` in `paper-app/src/core/scene.rs`).
 
 Figure 18, a reference picture, shows lines in use.
 

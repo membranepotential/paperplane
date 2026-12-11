@@ -2,7 +2,7 @@
  * The program goes on when the browser takes the GPU away: WebGL loses its
  * context and gets it back, a WebGPU device is lost. While it is gone the
  * page says that the program reconnects; then the program connects anew
- * (`crates/paper-app/src/window.rs`), keeps the plane and the step the
+ * (`crates/paper-app/src/window/gpu.rs`), keeps the plane and the step the
  * player was in, and draws a picture again. It needs no input for that:
  * the loss itself wakes it.
  */

@@ -11,6 +11,8 @@ pub mod graphics;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod headless;
 pub mod journal;
+#[cfg(test)]
+mod module_test;
 pub mod pictures;
 pub mod plane;
 #[cfg(test)]

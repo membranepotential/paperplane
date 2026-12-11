@@ -157,7 +157,7 @@ Built in part 2 (2026-12-10). Where to find and read a log: [session-log.md](ses
 
 | Noted | Where | Event |
 |---|---|---|
-| `LineOffered` | `fold_stage/folding.rs`, once per new line (draft, kind or mirror changed), not while the pointer is down | `line_offered`: the step it follows and its row in the step list, the steps it asks for, and each move of the list "What the line does" with the reason it is grey and the engine's error |
+| `LineOffered` | `fold_stage/folding/notes.rs`, once per new line (draft, kind or mirror changed), not while the pointer is down | `line_offered`: the step it follows and its row in the step list, the steps it asks for, and each move of the list "What the line does" with the reason it is grey and the engine's error |
 | `MoveChosen` | the same, when the player picks another move | `move_chosen` |
 | `FoldRefused` | the same, when the proposal is refused | `fold_refused`: the step and its row, the part refused, the sentence, the engine's error (such as `PassesThrough`, `NoSpine`), the pointer's place on the sheet, and the kept file `planes/NNNN-refused.ron` with the steps before it and the refused steps |
 | `ShapeRefused` | `fold_stage/shaping.rs`, once per control | `shape_refused` |

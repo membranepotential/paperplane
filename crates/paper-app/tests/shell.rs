@@ -1068,7 +1068,7 @@ fn the_frame_causes_name_who_asked_and_the_window_sleeps_after_the_last() {
     let lines = window_frames(&mut app, &mut frames, Cause::Event("KeyboardInput"), 30);
     assert_eq!(lines.len(), 30, "the flight is not over after 30 frames");
     for line in &lines[1..] {
-        assert!(line.contains("next") && line.contains("paper-app/src/core.rs:"), "an animation's frame: {line}");
+        assert!(line.contains("next") && line.contains("src/core/screens.rs:"), "an animation's frame: {line}");
     }
 }
 
