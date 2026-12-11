@@ -1,6 +1,6 @@
 # Roadmap and build plan
 
-This page holds the plan: [the plan from 2026-12-11](#the-plan-from-2026-12-11), in seven steps, and the rules by which parallel subagents build it ([D16](#d16-contracts-first-and-one-owner-per-file)). A **round** is one task for one agent, with the paths it owns.
+This page holds the plan: [the plan from 2026-12-11](#the-plan-from-2026-12-11), in eight steps with the order of the work, and the rules by which parallel subagents build it ([D16](#d16-contracts-first-and-one-owner-per-file)). A **round** is one task for one agent, with the paths it owns.
 
 Decisions on this page:
 
@@ -31,14 +31,58 @@ How a brief for an agent looks, and how a bundle is merged: the project skill `a
 
 ## The plan from 2026-12-11
 
-This is the plan. It replaces the milestones of the first plan, which are [in the archive](archive/roadmap-milestones-2026-12-09.md); every item of them that is not built and still wanted is in a step below or under [Later](#later-wanted-but-in-no-step-yet). The owner set the aims on 2026-12-11 ([request 122](REQUESTS.md)) and left the order to Claude:
+This is the plan. It replaces the milestones of the first plan, which are [in the archive](archive/roadmap-milestones-2026-12-09.md); every item of them that is not built and still wanted is in a step below or under [Later](#later-wanted-but-in-no-step-yet). The owner set the aims on 2026-12-11 ([request 122](REQUESTS.md)) and left the order to Claude. The plan was revised on the evening of the same day ([request 135](REQUESTS.md)), after his requests 123 to 134. The aims now:
 
 - Polish the product that exists before adding to it: work through the owner's test of 2026-12-11 ([rows 74 to 110](REQUESTS.md#the-owners-test-of-2026-12-11)).
-- Use the research he fetched ([pages 13 to 16](README.md#research)), and add planes from it.
+- Use the research he fetched ([pages 13 to 17](README.md#research)), add planes from it, and test whether the flight model holds for planes it was not set up on (request 128).
 - Make the paper bend in flight, so that a blank sheet falls as a real one does, by a model that also holds for folded planes.
-- More kinds of fold, tape and cuts: not now, but decided on this page ([step 6](#step-6-decide-on-more-folds-tape-and-cuts)).
+- Fold as with real paper (request 134): the squash fold and the fold lines of all seven axioms are added, each correct by how it is built, without a solver. Tape, cuts and a weight are not decided ([step 6](#step-6-more-folds)).
+- The look of the interface is redone later, in design passes ([step 8](#step-8-the-look-of-the-interface)).
 
-Each step names what it closes, which paths it owns and how it is checked. The rules of [D16](#d16-contracts-first-and-one-owner-per-file) hold: one owner per file, at most four agents that build at the same time, branches merge in bundles after one full run of `tools/check`, and each bundle gets one review and a fix round. The live state of each step is in [STATUS.md](../STATUS.md).
+Each step names what it closes, which paths it owns and how it is checked. The step numbers are names; the order of the work is in [The order from here](#the-order-from-here). The rules of [D16](#d16-contracts-first-and-one-owner-per-file) hold: one owner per file, at most four agents that build at the same time, branches merge in bundles after one full run of `tools/check`, and each bundle gets one review and a fix round. The live state of each round is in [STATUS.md](../STATUS.md).
+
+### Where the project stands
+
+State on 2026-12-11 at 21:00.
+
+**On `main`**, which is what the owner runs: the gallery, the fold screen and the throw screen, as a native program and in the browser. Eight planes are built in. The fold engine folds, tucks and reverse-folds. The flight is a stiff plane by default, with a switch for bending paper. One hall for flight and picture, a replay, saving. 1254 tests; all ten checks of `tools/check` were green at bundle 3 (27acd35).
+
+**Built, but not on `main`:**
+
+| Round | What it changes | State |
+|---|---|---|
+| Plane page and saving, fold screen tools (bundle 4) | One main button on a plane's page, saving asks for a name, a quit button; fold tools as buttons over the view with keys, Enter folds, reverse fold and tuck can be found | Two reviews; the second fix round runs |
+| Throw loop | "Throw again" resets, a button repeats the throw, the camera turns and zooms, nothing moves under the pointer, the top speed is 25 m/s | Built; its check is being finished; no review yet |
+| Flight N1 and N2 | A dropped blank sheet no longer turns over; a hard throw no longer depends on the step | Built, reviewed, fixed; its cost is not measured |
+| Layers that meet | The keel's walls touch, folds between stacks sit on the real fold | Built; the review and the owner found it worse than `main` in the usual views; a fix round runs |
+
+This is the plan's weak point today: four rounds wait in front of `main`, and each bundle has needed two reviews before it could merge. All five rows of rank 1A in [the ranked list](WEAKNESSES.md) are fixed on these branches and none on `main`.
+
+**Not known yet:**
+
+- Whether the flight model holds for planes it was not set up on. The corpus test that asks this has not run.
+- How paper bends inside a part (the one row of rank 1C). A thrown blank sheet still turns over once in the model. No method is chosen; three experiments come first ([step 4](#step-4-the-flight-model-built-in-slices)).
+- What a thick folded front edge does to the air. The model sees every surface as a thin plate (request 131).
+- Whether one move about a point covers the squash folds of the books. The design round "fold moves" answers this with a probe ([step 6](#step-6-more-folds)).
+- The owner's measurements 1 to 7 ([flight/measurements.md](flight/measurements.md)) are open; the model's paper values and the keel's rest angle wait for them.
+- The checks have never run outside this machine: the repository has no remote. A bending flight in the browser costs about three times its budget.
+
+### The order from here
+
+One rule is new: **landing comes before building.** A crate or a screen's folder with an unmerged branch gets no new building round. Designs, research and measurements may run beside it.
+
+| # | Work | Step | Why here | Done when |
+|---|---|---|---|---|
+| 1 | Bundle 4 onto `main` | 2 | The owner's test is answered only by what he can run | The fix round is verified, all pictures are redrawn and looked at, ten checks pass; then a native and a web build and a new [TRY-IT.md](TRY-IT.md) |
+| 2 | Bundle 5 onto `main`: flight N1 and N2, and the throw loop | 2, 4 | Closes the other four rows of rank 1A | The throw loop has had its review and fix round; the flight's cost is measured on a quiet machine; ten checks pass; new builds |
+| 3 | Layers that meet: merge, cut back or drop | 2 | The owner's condition: the branch may show nothing in the usual views that `main` does not, except a real layer edge | Every picture pair is looked at. If the condition fails, only the part that is better merges (the keel's walls touch), or none |
+| 4 | More folds | 6 | Decided by the owner; 14 of the 56 surveyed planes need a squash fold | The design passes its breaking test; then the engine, then the fold screen, then the first record plane folds |
+| 5 | Does the flight model hold? | 4, 5 | The model's largest unknown, and cheap to ask | The exact solver is the tests' reference (N3); the corpus test has run with its expectations committed before the first flight; misses are reported, not tuned away; experiments E1 to E3 name a method for bending inside a part, or say that none passes |
+| 6 | The interface, second pass | 2 | What bundles 4 and 5 left open | Throw controls in the scene, arrows for lift and drag, the bend picked on the plane, one page that shows every stored picture; then one review of what a player sees |
+| 7 | The look of the interface | 8 | The owner: later, in design passes | See step 8 |
+| 8 | Quality and release | 7 | Last | See step 7 |
+
+Items 4, 5 and 6 own different crates (`paper-fold`, `paper-flight`, `paper-app`) and run side by side once items 1 and 2 are on `main`. The fold screen's part of item 4 and item 6 share `fold_stage/` and run one after the other. The camera views (requests 129, 130) have low priority and take a free slot after item 2 ([Later](#later-wanted-but-in-no-step-yet)).
 
 ### How the plan chooses its work
 
@@ -56,86 +100,88 @@ The owner's rule of 2026-12-11 ([request 125](REQUESTS.md)): weaknesses are rank
 
 ### Step 1: land what is running
 
-| Part | Closes | Check |
-|---|---|---|
-| Done (b386dfb): bundle 1: the throw screen keeps its rows (L1), the session log (L2), the split of `paper-flight` (RF-flight2), the Zip Dart's note (Z) | Requests 68, 69 in part | All ten checks of `tools/check`, then `main` moves |
-| Round "hall": one hall for flight and picture, a hit is visible | Rows 76, 77, 80 | A flight ends on the hall that is drawn; the owner's throws 25 to 28 replayed |
-| Round "plane look": the keel's gap, the overlap at the tail, light through the keel's tip, shadows of a falling plane | Rows 105 to 108 | Pictures against a ray-cast reference |
-| Round "measurement": the owner's dart against the model; the page of steps with drawings for his next experiments | Rows 111, 113 to 115 | [flight/measurements.md](flight/measurements.md) reads as a manual; the coin case computed with his paper |
-| Done (0422bb2, 299dd68, b1c8cb8): research pages 14 (Ng 2009, Torres and Mueller 2004) and 16 (Li and others 2022); the earlier downloads sorted into `library/` | Rows 117, 118, 120, 121 | Spot checks against the sources |
-
-Rounds "plane look" and "measurement" merge as bundle 2, round "hall" with bundle 3. After each bundle the owner gets a new native build and a new web build.
+Done. Bundles 1 to 3 are on `main` (b386dfb, 8551b01, 27acd35): one hall for flight and picture, the plane's look (the keel's gap, the tail, shadows), the measurement page for the owner's experiments, research pages 14 and 16, the session log, the library.
 
 ### Step 2: the owner's test, the interface
 
-Five rounds, each with its own folder of `paper-app` or its own paths. "Plane page and saving" and "fold screen tools" run in parallel from the start. "Throw loop" starts when round "hall" is merged, because "hall" changes four of its files. "Flight insight" follows "throw loop" and "plane look". "Layers that meet" follows bundle 2.
+Each round has its own folder of `paper-app` or its own paths.
 
-| Round | Does | Rows | Owns |
-|---|---|---|---|
-| Throw loop | Set up, fly, timeline and "throw again" in one place; a button that repeats the last throw; throw controls in the view; turn and zoom the camera; "Exact values" renamed; the wording of "No speed makes it glide"; the camera no longer makes a climbing plane look faster; the rule that no control moves under the pointer, written into [interface](interface/README.md) | 78, 81, 83 to 89 | `throw_stage/` |
-| Plane page and saving | One main button on a plane's page, the step tabs open the shown plane, saving asks for a name, rename in the normal view, a quit button | 90 to 94 | `gallery/`, `core/`, `storage/` |
-| Fold screen tools | Tools as free buttons over the view instead of the bottom bar, Enter folds, fold modes that can be found (reverse fold and tuck), the crease pattern can be magnified, "balanced" reworded, the corner bend on a shaped plane | 95 to 100, 103, 104 | `fold_stage/` |
-| Flight insight | Arrows for lift and drag on the flying plane | 82 | `throw_stage/` after the throw loop, `paper-render` after "plane look" |
-| Layers that meet | The keel's two walls touch where only two layers lie between them, and wing and keel stay joined at the tail: a facet gets its height per region of the stack, and stacks that share a crease are lifted together (causes found by round "plane look") | 105, 106 | `paper-fold` layer heights, `paper-render/src/mesh/pile.rs` |
+| Round | Does | Rows | Owns | State |
+|---|---|---|---|---|
+| Plane page and saving | One main button on a plane's page, the step tabs open the shown plane, saving asks for a name, rename in the normal view, a quit button | 90 to 94 | `gallery/`, `core/`, `storage/` | Bundle 4 |
+| Fold screen tools | Tools as free buttons over the view, the four line tools on the keys 1 to 4, Enter folds, reverse fold and tuck can be found, the crease pattern can be magnified, "balanced" reworded | 95 to 100, 102, 104 | `fold_stage/` | Bundle 4 |
+| Throw loop | Set up, fly, timeline and "throw again" in one place; a button that repeats the last throw; turn and zoom the camera; the camera no longer makes a climbing plane look faster; the rule that no control moves under the pointer, written into [interface](interface/README.md) | 78, 81, 83, 84, 86 to 89 | `throw_stage/` | Built; bundle 5 |
+| Layers that meet | The keel's two walls touch, and wing and keel stay joined at the tail | 105, 106 | `paper-render/src/mesh/` | Fix round; item 3 of the order |
+| Throw controls in the scene | Speed and angle set on the plane in the view, not in a panel | 85 | `throw_stage/` | Not built; after bundle 5 |
+| Flight insight | Arrows for lift and drag on the flying plane | 82 | `throw_stage/`, `paper-render` | Not built; after bundle 5 |
+| The bend picked on the plane | The corner bend of the Shape step is chosen by a click on the plane | 103 | `fold_stage/` | Not built; after bundle 4 |
+| A page of all stored pictures | One docs page that shows the 65 pictures the tests compare, as the base for mock-ups (request 134) | 134 | `docs/interface/` | After bundle 4, which redraws many |
 
-Check: each round replays the owner's two recorded sessions and adds a test per remark; then one review of what a player sees, on the built program, and a fix round. These merge as bundle 3, with a new build and a new [TRY-IT.md](TRY-IT.md) for the owner.
+Check: each round replays a recorded session and adds a test per remark; each bundle gets a review and a fix round; after bundle 5 one review of what a player sees, on the built program. After each bundle the owner gets a native build, a web build and a new [TRY-IT.md](TRY-IT.md).
 
 Not in this step: the turn-over animation as a page turn (row 101, [Later](#later-wanted-but-in-no-step-yet)) and a tutorial for the direction of a crease (row 95, in step 7).
 
 ### Step 3: the flight model, designed before it is built
 
-One design, written as a new page in [flight](flight/README.md), before any code changes. It needs no build, so it runs beside steps 1 and 2. Fable wrote a first design on 2026-12-11 (`docs/flight/next-model.md`, on its branch) without a build. An independent review found it not fit to build from: its sum of the air's drag along the chord stops plates from tumbling that are measured to tumble, its coupling of the air to the bending is one that an earlier round measured as unstable, and its solver for large bends diverges. A second pass runs experiments in the real model first (the air on a plate; then the bending) and rewrites the page from the review and both reports; the page merges with a head that says it is a design and not built. It must answer:
+Done. The design is [flight/next-model.md](flight/next-model.md) (D103 to D107), written from a review and from two rounds of experiments in the real model, after a first design without a build had failed its review ([archive](archive/next-model-first-design-2026-12-11.md)). It decides what the runs proved: one force of the air on a turning plate (D103), the air's loads renewed every step (D104), an exact solver as the reference of the tests (D105). It leaves open how paper bends inside a part (D106), with the test a method must pass, and states that the air does not see bending inside a chord (D107).
 
-1. **The air on a thin plate.** On `main` separate rules give the stall angle, the force after the stall, the vortex lift and the centre of pressure. The research gives measured laws to hold them against: how the centre of pressure moves with the angle (Li and others, page 16; our strips already follow it within 0.03 of the chord), where a swept edge stalls (Schlüter and Ng, page 14: about 40°, the model says 29°), the force on short plates (Liu and Hsiao, Torres and Mueller). The design says which rules one law can replace (requests 65, 67, 71) and which stay.
-2. **A sheet that falls as a real one.** A blank A4 sheet released flat tumbles end over end in the model, where the data of Li and others point to fluttering for a sheet of its weight and size ([page 16](research/16-flight-modes.md#a-flat-a4-sheet-released-level)). Four terms of the turning plate differ from theirs; the design finds which one decides.
-3. **Paper that bends inside a part.** A plane turns only at its folds, so a blank sheet is a rigid board (rows 74, 75). The design says how a part bends, what it costs per step, and how the bent shape feeds back into the air forces.
-4. **Folds.** Whether a fold gets a second stiffness for closing ([page 13](research/13-paper-stiffness.md), third pass) and where its rest angle comes from.
-5. **Targets, written as tests before the code.** A blank sheet released flat flutters and does not glide. The same sheet with its leading edge folded over, so that it balances near a quarter of its depth, glides, and it bounds or dives where the measured map says so ([page 16](research/16-flight-modes.md#the-mode-map-in-numbers)). The dart keeps its lift to about 40°. The owner's hanging sheet and coin come out within the error of his readings. The presets that fly well still fly well.
-6. **The browser.** A bending flight in the browser costs about 0.6 s per second of flight against a budget of 0.2 s, and the flight plays at about half the frame rate ([interface, D73](interface/README.md#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending)). The bending model alone costs 0.074 to 0.090 s per second of flight in WebAssembly, measured in Node and not in a browser ([flexible plane, Cost](flight/flexible-plane.md#cost)); the rest of the 0.6 s lies outside it. The owner allowed more compute for realism natively (row 123); the browser keeps its budget until slice 4e has measured it.
-
-State on 2026-12-11: the second pass is written as [flight/next-model.md](flight/next-model.md) (D103 to D107), from the review and from two rounds of experiments in the real model. It decides what the runs proved (one force of the air, two numeric fixes for hard throws, an exact solver as the reference) and leaves the method for bending inside a part open, with the test a method must pass and the experiments that come next. The first design is [in the archive](archive/next-model-first-design-2026-12-11.md).
-
-Check: the page's claims are runs that the main session reran in part; each slice is reviewed with its bundle. A decision brief for the owner follows only if a second code path for sheets (a mesh stepped in time, natively only) becomes the candidate.
+Still open from the design's questions: whether a fold gets a second stiffness for closing and where its rest angle comes from ([page 13](research/13-paper-stiffness.md); waits for the owner's measurement), and the browser's budget: a bending flight costs about 0.6 s per second of flight against a budget of 0.2 s ([interface, D73](interface/README.md#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending)). The owner allowed more compute for realism natively (row 123); the browser keeps its budget until slice 4e has measured it.
 
 ### Step 4: the flight model, built in slices
 
-Each slice is one round, merges alone, and brings the tests of its target. No slice merges if a preset that flew well flies worse without a stated reason.
+Each slice is one round, merges alone or in a bundle, and brings the tests of its target. No slice merges if a preset that flew well flies worse without a stated reason.
 
-| Slice | Does | Rows |
-|---|---|---|
-| 4a | The paper's values (bending stiffness along and across the fibres, fibre direction, fold stiffness) become optional fields of `paper` in the fold program file; the default is the premium paper | 116 |
-| N1 | The air's force on a turning plate ([D103](flight/next-model.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others)): a dropped blank sheet no longer turns over; the ground effect text in [flight/model.md](flight/model.md) corrected. Replaces slice 4b, whose plate law failed its review | 65, 67, 74 in part |
-| N2 | Hard throws give one result: the air's loads renewed every step, an 8 mm mesh (D104) | 80 |
-| N3 | The mesh solved with exact angles as the reference of the tests (D105) | 113 |
-| 4c | Paper bends inside a part: waits until a method passes the test of [D106](flight/next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet); experiments E1 to E3 of the design page come first | 74, 75 |
-| 4d | Folds as the design says | 111 |
-| 4e | A cheaper air model for bending flight in the browser | |
-| 4f | The throw screen flies with bending paper by default, if 4c to 4e allow it; trim of the presets again | 47 |
+| Slice | Does | Rows | State |
+|---|---|---|---|
+| N1 | The air's force on a turning plate ([D103](flight/next-model.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others)): a dropped blank sheet no longer turns over | 65, 67, 74 in part | Built, reviewed, fixed; bundle 5 |
+| N2 | Hard throws do not depend on the step: the air's loads on the bending shapes are renewed every step. The mesh stays 12 mm ([D70](flight/flexible-plane.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated)) | 80 | Built, reviewed, fixed; bundle 5 |
+| N3 | The mesh solved with exact angles as the reference of the tests (D105) | 113 | Next, after bundle 5 |
+| E1 to E3 | Experiments before 4c. E1: a falling and a thrown sheet in a flow simulation in two dimensions, against the model ([request 127](REQUESTS.md)). E2, E3: the two candidate methods of D106 against its test | 74, 75 | E1 runs; E2 and E3 after N3 |
+| 4c | Paper bends inside a part: waits until a method passes the test of [D106](flight/next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet) | 74, 75 | Waits for E1 to E3 |
+| 4a | The paper's values (bending stiffness along and across the fibres, fibre direction, fold stiffness) become optional fields of `paper` in the fold program file; the default is the premium paper | 116 | Not started; small |
+| 4d | Folds: a second stiffness for closing, the rest angle | 111 | Waits for the owner's measurement |
+| 4e | A cheaper air model for bending flight in the browser | | After 4c |
+| 4f | The throw screen flies with bending paper by default, if 4c to 4e allow it; trim of the presets again | 47 | Last |
+
+Open inside this step, each with a row in [the ranked list](WEAKNESSES.md): the torque of the carried air on a turning plate is left out (it changes nothing in plane flow; on sloppy throws it moves the bank both ways, and the bands it is held against are the model's own, so a measurement must decide); the distance of a hard throw near 25 m/s changes by metres within 1 m/s; a tumbling plate sinks faster than measured (0.74 of its speed against 0.35 to 0.70).
 
 ### Step 5: planes
 
 | Part | Needs | When |
 |---|---|---|
-| Suzanne corrected: the wing fold ends where Collins's rule puts it, the dihedral varies along the wing ([page 15](research/15-books.md)) | A real Suzanne folded once to confirm the 57 mm | With step 2; flight check after 4b |
-| Very Easy and Javelin (Collins): straight folds only | Nothing new | With step 2 |
-| The weighted sheet: a sheet with its leading edge folded over many times, the test plane of Li and others (the test fixture `weighted-plate` exists; on A4 it takes 11 to 12 folds of 10 mm); it is the model's simplest test and a first plane for a player | Nothing new | With 4b |
-| The classic dart's keel stands open as a real one does | The rest angle from the owner's next measurement | After the measurement |
+| A corpus that tests whether the model holds for planes it was not set up on ([request 128](REQUESTS.md)): planes from the books that played no part when the constants were chosen, each with what its source says about its flight (kind of flight, speed, time, distance, trim); constructions of our own whose answer physics gives (weight moved forward, more dihedral, a longer or shorter wing, the rear bottom corner of the keel pushed in with a reverse fold of 10, 20 and 30 mm, request 132). The test is written before the planes are flown, and a miss is reported, not tuned away. Each plane is listed with the thickness of its front edge and the number of layer steps on its wing, so that a miss that grows with them shows (request 131) | The survey is done: 56 planes, 21 fold today. Very Easy and Javelin (Collins) are in the first batch | After bundle 5 and N3 |
+| Lift, drag and moment of stiff planes from a flow simulation, held at fixed angles, as a reference for shapes nobody measured ([request 127](REQUESTS.md)): first the dart, against the measurement of Schlüter and Ng. Before that, as a section in two dimensions: a plate with its front folded over two, four and eight times against a plain plate, for lift, drag and where the force acts ([request 131](REQUESTS.md)) | Experiment E1 must work on plates first; larger runs need a rented machine, which the owner decides | After E1 |
+| Suzanne corrected: the wing fold ends where Collins's rule puts it, the dihedral varies along the wing ([page 15](research/15-books.md)) | A real Suzanne folded once to confirm the 57 mm | With the corpus |
+| The weighted sheet: a sheet with its leading edge folded over many times, the test plane of Li and others (the test fixture `weighted-plate` exists; on A4 it takes 11 to 12 folds of 10 mm); the model's simplest test and a first plane for a player | N1 on `main` | After bundle 5 |
+| The classic dart's keel stands open as a real one does | The rest angle from the owner's measurement | After the measurement |
+| The Zero Fighter and the Sky King, the record planes | The squash fold (step 6); for the Sky King also what its source says about tape | After step 6 |
 | The Zip Dart: only with its mini-wing fold or a real one to compare | A real one | Open |
-| A corpus that tests whether the model holds for planes it was not set up on ([request 128](REQUESTS.md)): planes from the books that played no part when the constants were chosen, each with what its source says about its flight (kind of flight, speed, time, distance, trim); constructions of our own whose answer physics gives (weight moved forward, more dihedral, a longer or shorter wing); the test is written before the planes are flown, and a miss is reported, not tuned away. Each plane is listed with the thickness of its front edge and the number of layer steps on its wing, so that a miss that grows with them shows (request 131) | A survey of the books (runs); for some planes more kinds of fold (step 6) | Survey now; the test after slices N1 to N3 |
-| Lift, drag and moment of stiff planes from a flow simulation, held at fixed angles, as a reference for shapes nobody measured ([request 127](REQUESTS.md)): first the dart, against the measurement of Schlüter and Ng. Before that, as a section in two dimensions: a plate with its front folded over two, four and eight times against a plain plate, for lift, drag and where the force acts ([request 131](REQUESTS.md)) | The round "flow simulation" must work on plates first; larger runs need a rented machine, which the owner decides | After that round |
 
-### Step 6: decide on more folds, tape and cuts
+### Step 6: more folds
 
-Not built. The owner's view on 2026-12-11: probably not now, polish first. This table is what the decision will be made from, after steps 2 to 5:
+<a id="step-6-decide-on-more-folds-tape-and-cuts"></a>The owner decided on 2026-12-11 ([request 134](REQUESTS.md)): the squash fold is added; the fold lines of the other axioms come as folding aids, from as few principles as possible; no solver. Folding in the program is folding as with real paper, so each step is correct by how it is built, and the steps are to be as universal as that allows. Nothing of this step is built; the design round "fold moves" runs.
+
+| Part | Does | Owns | State |
+|---|---|---|---|
+| Fold lines from alignments | One type in place of a variant per axiom: a fold line has two degrees of freedom, and an alignment uses up one or two of them (a point onto a point, a line onto a line; a point onto a line, a line onto a point, a line onto itself, a point on the fold). The pairs are the seven axioms of Huzita and Justin; Lang proves that there are no others ("Origami and Geometric Constructions", pp. 43 to 45, in the library). Axiom 6 needs the roots of a cubic | `paper-fold` | Design round runs (D108) |
+| The squash fold | To be shown by the design's probe: a squash fold and the reverse fold that exists are two cases of one move, four creases about one point, built from mirrors with a layer order that follows locally. The round first lists the real squash folds of the books; they are its targets | `paper-fold` | Design round runs (D109) |
+| The fold screen | The extra constructions and the free line behind one button "advanced"; every tool has a number key, shown in a corner of its button | `fold_stage/` | After bundle 4 and the engine |
+| The crease pattern from the command line | `paper-cli` reads a fold program and writes the crease pattern as a FOLD file; the engine writes that format already | `paper-cli` | With bundle 5 |
+| An outside solver as a check | A test tool, not a part of the program: Flat-Folder computes every flat-folded state of a crease pattern; the engine's layer order must be among them. Runs on this machine only. Its licence and its input format are not checked yet | `tools/` | After the FOLD export |
+
+Rejected by the owner: one general step whose layer order is found by search (request 133). It would also have been the way to read a crease pattern from a FOLD file; that import stays under [Later](#later-wanted-but-in-no-step-yet).
+
+What the survey of 56 planes says: 21 fold today; 14 need a squash fold (the Zero Fighter, the Sky King, eight designs of Collins, two of Toda among them), 2 a rabbit ear, 1 a waterbomb collapse; 3 need tape, 1 a cut. The design round says which of these the one move covers and which stay out, with the reason.
+
+Not decided:
 
 | Addition | Opens | Cost |
 |---|---|---|
-| Squash fold (a pocket opened and pressed flat) | The Zero Fighter (the 29.2 s record plane), the Sky King, 8 designs of Collins and 2 of Toda | A new fold operation in the engine and on the fold screen |
 | Tape, as "these layers are held together" | Suzanne as flown (16 strips), a keel held shut, which the record planes rely on | Small in the structure model; a new tool on the fold screen |
-| Cuts | Elevators and flaps cut into the trailing edge | Large: the sheet stops being one convex piece per part |
 | A weight (a paper clip) | Trim without folding, the taped glider of Li and others | Small |
+| Cuts | Elevators and flaps cut into the trailing edge | Large: the sheet stops being one convex piece per part |
 
-Claude's recommendation when the time comes: the squash fold first, then tape, then the weight; cuts last.
+Claude's recommendation: tape after the squash fold, because the record planes need both; then the weight; cuts last.
 
 ### Step 7: quality and release
 
@@ -148,15 +194,20 @@ Claude's recommendation when the time comes: the squash fold first, then tape, t
 - Hosting of the web build ([request 36](REQUESTS.md#open-with-the-owner)).
 - The Steam release, later, when the owner says it is relevant ([architecture: a later release on Steam](architecture/README.md#a-later-release-on-steam), [request 38](REQUESTS.md#open-with-the-owner)): store services behind the platform interface, controller input, sound, display settings.
 
+### Step 8: the look of the interface
+
+Not started. The owner on 2026-12-11 (request 134): the interface is grey and blocky and is to be improved, later, in design passes; until then the stored pictures serve as mock-ups. A design pass takes the page of all stored pictures (step 2) as its base, changes one thing across all screens (the type, the colours, the shape of buttons and panels, the spacing), and shows before and after side by side for the owner to choose. The direction that exists is in [interface](interface/README.md). The passes start when the second pass of the interface (item 6 of the order) is on `main`, so that they do not restyle screens that still change.
+
 ### Later: wanted, but in no step yet
 
-Items of the first plan that are not built and that the owner still wants. None has a step; each gets one when the steps above leave room.
+Items that are not built and that the owner still wants. None has a step; each gets one when the steps above leave room.
 
 | Item | What it needs | Rows |
 |---|---|---|
+| Camera views on the throw screen, and a calmer follow camera: the thrower's own view, a follow view that does not react to every small move, a view fixed at the place of the throw, a view that waits where the plane lands; more slow motion. Low priority (owner, 2026-12-11) | The throw loop on `main` (it adds zoom and turning); then one round in `throw_stage/camera.rs` that measures and tries the algorithms of [research page 17](research/17-camera.md) on recorded throws | 129, 130 |
 | Bending paper in the fold animation: the flap curves as real paper while it turns, and the turn-over looks like a page turned from its corner | A spring mesh for the paper while it folds ([folding, D5](folding/README.md#d5-step-by-step-folds-with-physical-behaviour-on-top)); the mesh of slice 4c may serve | 9, 101 |
-| Ground effect: more lift and less drag near the floor | A formula with a source ([research page 14](research/14-dart-aerodynamics.md) reads Phillips and Hunsaker); slice 4b only corrects the text | |
-| Camera views on the throw screen, and a calmer follow camera: the thrower's own view, a follow view that does not react to every small move, a view fixed at the place of the throw, a view that waits where the plane lands; more slow motion. Low priority (owner, 2026-12-11) | The throw loop round merged (it adds zoom and turning); then one round in `throw_stage/camera.rs` that measures and tries the algorithms of [research page 17](research/17-camera.md) on recorded throws | 129, 130 |
+| An air model for thick folded fronts | First the two measurements of step 5 (the corpus listed by front thickness; the folded plate in the flow simulation); a model only if they show a miss that grows with thickness | 131 |
+| Ground effect: more lift and less drag near the floor | A formula with a source ([research page 14](research/14-dart-aerodynamics.md) reads Phillips and Hunsaker) | |
 | Wind and an outdoor scene | Wind in the flight model, a second scene in the renderer | |
 | FOLD import (export exists) | A reader for the FOLD format in `paper-fold` (`fold_file.rs` only writes); a FOLD file holds a crease pattern, not the steps of a fold program, so the reader must find the steps or refuse the file | |
 | Wind tunnel view: the plane held in an air stream, with streamlines drawn from the velocity field of the vortex lattice. Not essential to the game for now (owner, 2026-12-10) | The velocity at a point from `paper-flight`, drawing in `paper-render` and `paper-app` | 22, 42 |
@@ -169,15 +220,16 @@ What it needs, measured against `main`:
 
 - **Guided folding reuses the fold program.** A lesson is a fold program plus a text per step and a goal for the throw, in a file of its own. The fold screen then needs one more ability: show the next step of a given program as a target and check the player's fold against it. Fold lines by landmarks ([D7](folding/README.md#d7-fold-lines-are-defined-by-landmarks)) already allow that check.
 - **Goals reuse the flight result.** Distance, time aloft and the flight class are computed for every throw.
-- **Record planes need more fold operations.** Reverse folds and tucks exist ([D43 to D45](folding/tucks-and-reverse-folds.md)). The Sky King and the Zero Fighter still need a squash fold, Suzanne needs tape: both are decided in [step 6](#step-6-decide-on-more-folds-tape-and-cuts).
+- **Record planes need more fold operations.** Reverse folds and tucks exist ([D43 to D45](folding/tucks-and-reverse-folds.md)). The Sky King and the Zero Fighter need the squash fold, which is in design; Suzanne needs tape, which is not decided ([step 6](#step-6-more-folds)).
 - **The history is researched.** [Research: records](research/01-records.md) and [planes and throws](research/08-planes-and-throws.md) hold the record holders, dates and distances.
 - **Named designs by other people** need the same legal check as a [release on Steam](architecture/README.md#a-later-release-on-steam), more so when they carry a story.
 
 ### What the owner does
 
-1. The next experiments, from [flight/measurements.md](flight/measurements.md), when the page is merged.
-2. A test of the new builds after step 1 and after step 2.
-3. The decision of step 3, if the design leaves one, and the decision of step 6.
+1. The experiments of [flight/measurements.md](flight/measurements.md): experiment 6 with the stiff board first, because it decides whether the thrown sheet's turn-over comes from bending.
+2. A test of the new builds after bundle 4 and after bundle 5.
+3. For the corpus: throws of a Very Easy; an A4 sheet with its front edge folded over 0, 8, 11 and 14 times; a real Suzanne folded once.
+4. Decisions that are his: a rented machine for the flow simulation, if experiment E1 works in two dimensions; tape, a weight and cuts (step 6); a remote for the repository and hosting (step 7).
 
 ### Models and usage
 
@@ -185,9 +237,9 @@ Set by the owner on 2026-12-11: usage may go up to 85 to 90 % of the weekly limi
 
 | Work | Model |
 |---|---|
-| The design of step 3 and its review; slices 4b and 4c | Fable |
-| Interface rounds of step 2, slices 4a, 4d to 4f, reviews | Opus (`implementer-high`, `code-reviewer-high`) |
-| Presets of step 5, sorting, renames, routine research | Sonnet |
+| Flight slices N3 and 4c, the experiments E1 to E3, reviews of the flight model | Fable |
+| Interface rounds, the design and the build of step 6, slices 4a, 4d to 4f, reviews | Opus (`implementer-high`, `code-reviewer-high`) |
+| Planes of step 5, sorting, renames, routine research | Sonnet |
 
 ## Milestones
 
