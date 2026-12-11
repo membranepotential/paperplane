@@ -429,6 +429,8 @@ EOF
 systemctl daemon-reload
 systemctl enable --now box-guard.timer
 chown -R {USER}:{USER} /work
+# rsync carries the files; everything else comes from provisioning.
+DEBIAN_FRONTEND=noninteractive apt-get update -q && apt-get install -yq rsync
 touch /var/lib/paperplane-box/booted
 """
 
@@ -447,6 +449,8 @@ def slot_env(slot: str, commit: str) -> dict[str, str]:
         "PROBE_PORT": str(4173 + 10 * n),
         "JULIA_DEPOT_PATH": "/work/julia-depot",
         "MISE_TRUSTED_CONFIG_PATHS": "/work",
+        # mise keeps its tools under XDG_DATA_HOME, which the slot moves.
+        "MISE_DATA_DIR": f"/home/{USER}/.local/share/mise",
         "PAPERPLANE_COMMIT": commit,
         "CLOUD_BOX_SLOT": slot,
     }
@@ -524,7 +528,7 @@ def ensure_network(region: str) -> str:
         gid, perms = groups[0]["GroupId"], groups[0]["IpPermissions"]
     else:
         gid = aws(region, "ec2", "create-security-group", "--group-name", NAME, "--vpc-id", vpc,
-                  "--description", "SSH to the paperplane box from the owner's machine")["GroupId"]
+                  "--description", "SSH to the paperplane box from the owner machine")["GroupId"]
         perms = []
     my_ip = urllib.request.urlopen("https://checkip.amazonaws.com", timeout=10).read().decode().strip()
     want = f"{my_ip}/32"
@@ -1056,6 +1060,9 @@ def main() -> int:
     except Fail as e:
         print(f"cloud-box: {e}", file=sys.stderr)
         return e.code
+    except subprocess.CalledProcessError as e:
+        print(f"cloud-box: {shlex.join(e.cmd[:1])} failed with exit {e.returncode}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

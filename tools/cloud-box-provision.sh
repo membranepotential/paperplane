@@ -55,8 +55,8 @@ if ! /opt/julia/bin/julia --version 2>/dev/null | grep -q "$JULIA_VERSION"; then
 fi
 
 step "Playwright's Chromium and its system libraries (the browser tests' software project)"
-as_user "cd $P/web-tests && ~/.local/bin/mise exec -C $P -- pnpm install --frozen-lockfile \
-  && ~/.local/bin/mise exec -C $P -- pnpm exec playwright install chromium"
+as_user "cd $P/web-tests && ~/.local/bin/mise exec -- pnpm install --frozen-lockfile \
+  && ~/.local/bin/mise exec -- pnpm exec playwright install chromium"
 # install-deps needs root: it runs apt-get for the libraries Chromium needs.
 PATH="/home/$U/.local/share/mise/shims:$PATH" MISE_DATA_DIR="/home/$U/.local/share/mise" \
   MISE_TRUSTED_CONFIG_PATHS=/work bash -c "cd $P/web-tests && pnpm exec playwright install-deps chromium"
