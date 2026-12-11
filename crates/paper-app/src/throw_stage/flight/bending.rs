@@ -1,9 +1,9 @@
 //! The bending model of a plane, worked out beside the frames (D73): on a
 //! thread of its own natively, in a frame of its own in the browser. Every
 //! throw needs it (D68), so [`Bendable`] starts it as soon as the plane is
-//! stiffened, and every copy of an airframe shares one [`Job`]. No frame
-//! waits for the thread (D77): a frame asks whether the work is done
-//! ([`Job::poll`]) and goes on without the model if it is not.
+//! stiffened, and every copy of an airframe shares one [`Job`]. The screen
+//! takes the model at a moment its frames set, [`READY_AFTER`], never when
+//! the thread happens to finish: a session then replays exactly (D64, D77).
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -13,22 +13,22 @@ use paper_fold::PlaneGeometry;
 
 /// Whether the work on a bending model runs beside the frames: natively on
 /// a thread of its own. The browser build has no second thread, so there
-/// the work runs in the frame that first asks for it ([`Job::poll`]).
+/// the work runs in the frame that takes it ([`Job::take`]).
 pub const RUNS_BESIDE: bool = cfg!(not(target_arch = "wasm32"));
 
-/// Seconds of frames after which the screen asks whether the bending model
-/// is done (D73), and from then on in every frame until it is. Natively the
-/// work takes 0.1 to 0.7 s for the planes of the gallery on a loaded
-/// machine (`the_bending_of_the_gallery_planes_is_printed` in `tests.rs`),
-/// so it is mostly done by then. The time is counted in the frames' own
-/// seconds, never on the clock: a session replays to the same states (D64)
-/// if the model is done by then, as it nearly always is. A model that comes
-/// later arrives in whichever frame finds it done (D77). In the browser the
-/// work runs in the frame after the one that says "One moment".
-///
-/// A throw asks at once; if the model is not there, the throw waits for it
-/// in the hand, and the screen says so (D77).
-pub(super) const READY_AFTER: f64 = if RUNS_BESIDE { 0.75 } else { 0.0 };
+/// Seconds of the throw screen's frames after which the first frame takes
+/// the bending model (D73, D77), and nothing takes it before: a throw made
+/// earlier waits in the hand until then, and the screen says so. The time
+/// is counted in the frames' own seconds, never on the clock, and the
+/// moment does not depend on the thread, so a session replays exactly
+/// (D64). Natively the work takes 0.1 to 0.7 s for most planes of the
+/// gallery and up to 1.5 s for the Nakamura lock on a loaded machine
+/// (`the_bending_of_the_gallery_planes_is_printed` in `tests.rs`). One
+/// second covers the most of them with room; a work still running then
+/// makes that one frame wait for the rest, at most about half a second, with
+/// "One moment" already on the screen. In the browser the work runs in the
+/// frame after the one that says "One moment".
+pub(crate) const READY_AFTER: f64 = if RUNS_BESIDE { 1.0 } else { 0.0 };
 
 /// How far the bending of a plane is worked out (D73). Every throw needs it
 /// (D68), so it is started as soon as the plane is stiffened.
@@ -116,43 +116,24 @@ impl Job {
         Job(Arc::new(Mutex::new(work)))
     }
 
-    /// The model if the work is done, without waiting for it (D77):
-    /// natively once its thread has finished, `None` before. The browser
-    /// has no thread, so there the work is done now, in this frame. A panic
-    /// of the work is the program's own and goes on here.
-    pub(super) fn poll(&self) -> Option<Result<Arc<FlexModel>, FlexError>> {
-        self.finish(false)
-    }
-
-    /// The model, waiting for its thread if it runs. Only tests wait: a
-    /// frame never does (D77).
-    #[cfg(test)]
-    pub(super) fn wait(&self) -> Result<Arc<FlexModel>, FlexError> {
-        self.finish(true).expect("a job that may wait ends with its result")
-    }
-
-    #[cfg_attr(target_arch = "wasm32", expect(unused_variables, reason = "the browser has no thread to wait for"))]
-    fn finish(&self, may_wait: bool) -> Option<Result<Arc<FlexModel>, FlexError>> {
+    /// The model: natively it waits for the thread if that still runs; in
+    /// the browser, which has no thread, it works the model out now. A
+    /// panic of the work is the program's own and goes on here.
+    pub(super) fn take(&self) -> Result<Arc<FlexModel>, FlexError> {
         let mut work = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let result = match &mut *work {
-            Work::Done(result) => return Some(result.clone()),
+            Work::Done(result) => return result.clone(),
             Work::Queued { plane, structure } => bending_model(plane, Structure::clone(structure)),
             #[cfg(not(target_arch = "wasm32"))]
-            Work::Running(handle) => {
-                let done = handle.as_ref().is_some_and(std::thread::JoinHandle::is_finished);
-                if !(done || may_wait) {
-                    return None;
-                }
-                match handle.take().map(std::thread::JoinHandle::join) {
-                    Some(Ok(result)) => result,
-                    Some(Err(panic)) => std::panic::resume_unwind(panic),
-                    None => unreachable!("a job is joined only here, and then holds its result"),
-                }
-            }
+            Work::Running(handle) => match handle.take().map(std::thread::JoinHandle::join) {
+                Some(Ok(result)) => result,
+                Some(Err(panic)) => std::panic::resume_unwind(panic),
+                None => unreachable!("a job is joined only here, and then holds its result"),
+            },
         }
         .map(Arc::new);
         *work = Work::Done(result.clone());
-        Some(result)
+        result
     }
 
     /// Starts the work on the bending model of `plane` on a thread that

@@ -234,18 +234,19 @@ fn entering_the_step_leaves_the_stiffness_for_the_second_frame_and_keeps_it_for_
     player.app.core_mut().app_mut().go_to(Step::Throw).expect("the dart can be thrown");
     assert!(player.session().airframe.is_stiffened(), "coming back finds the plane as it was left");
 
-    // A throw in the very first frame does not wait for the second: it
-    // works out the stiffness at once and waits in the hand for the
-    // bending model, which no frame waits for (D77).
+    // A throw in the very first frame waits in the hand: the second frame
+    // works out the stiffness, and the screen takes the bending model after
+    // a second of frames (D77).
     let mut player = Player::desktop();
     player.app.click("step-shape").expect("the steps are in the top bar");
     player.state().airframes = Default::default();
     player.state().mode = ThrowMode::Exact;
     player.app.core_mut().app_mut().go_to(Step::Throw).expect("the dart can be thrown");
     player.key_down(Key::Space);
-    assert!(player.session().airframe.is_stiffened(), "the throw works out the stiffness it needs");
     let waits = matches!(player.phase(), Phase::Aiming(Aiming { hand: Hand::Waiting(_), .. }));
-    assert!(waits || cfg!(target_arch = "wasm32"), "and waits for the bending model: {:?}", player.phase());
+    assert!(waits, "the throw waits for the bending model: {:?}", player.phase());
+    player.app.advance(FRAME);
+    assert!(player.session().airframe.is_stiffened(), "the next frame works out the stiffness it needs");
     player.until_bent();
     assert!(matches!(player.phase(), Phase::Flying(_)), "then it flies");
 }

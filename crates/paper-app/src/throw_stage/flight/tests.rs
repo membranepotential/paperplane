@@ -131,8 +131,8 @@ fn paper_that_folds_up_ends_the_flight_in_the_air_and_the_report_says_so() {
 fn the_stiffness_is_worked_out_once_and_at_the_latest_for_the_first_flight() {
     let mut airframe = airframe();
     assert!(!airframe.is_stiffened(), "opening the step does not wait for it");
-    // What a throw asks first: the bending model, which needs the stiffness.
-    airframe.poll_bending();
+    // The first frame of the bending work: it needs the stiffness.
+    airframe.prepare_bending(0.0);
     assert!(airframe.is_stiffened());
     let known = airframe.structure().expect("the dart's stiffness can be worked out");
     airframe.stiffen();

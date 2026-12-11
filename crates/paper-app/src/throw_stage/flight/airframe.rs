@@ -12,7 +12,7 @@ use super::bending::{Bendable, Job, READY_AFTER, RUNS_BESIDE, Readiness, Unbenda
 use super::fold_search::{FOLD_SEARCH_STEPS_PER_FRAME, FoldCase, FoldSpeeds};
 use super::{BUILDS, Builds, builds};
 use crate::plane::FlightReady;
-use crate::throw_stage::settings::{Gauge, Paper, ReleaseAngles};
+use crate::throw_stage::settings::{Paper, ReleaseAngles};
 #[cfg(test)]
 use paper_flight::flex::{FlexError, FlexModel};
 
@@ -119,15 +119,26 @@ impl Airframe {
     /// for the next frame. Nothing to do before the bending model is known.
     pub fn search_folds(&mut self, angles: ReleaseAngles, paper: Paper, environment: &Environment) -> bool {
         let case = FoldCase { paper: self.flies(paper), angles };
-        let gauge = Gauge::for_plane(self.handling.throw_speeds().as_ref());
         let Bendable::Known(Ok(flex)) = &self.bendable else { return false };
-        self.fold_speeds.search(case, flex, environment, gauge, FOLD_SEARCH_STEPS_PER_FRAME)
+        self.fold_speeds.search(case, flex, environment, &self.handling, FOLD_SEARCH_STEPS_PER_FRAME)
     }
 
     /// Whether the scan for the mark of `angles` and `paper` is done.
-    #[cfg(test)]
     pub fn scanned(&self, angles: ReleaseAngles, paper: Paper) -> bool {
         self.fold_speeds.scanned(FoldCase { paper: self.flies(paper), angles })
+    }
+
+    /// Whether the mark of `angles` and `paper` is still to be found: its
+    /// scan runs, or waits for the bending model. A plane that cannot bend
+    /// never folds up, so for it nothing is sought (D77).
+    pub fn seeks_mark(&self, angles: ReleaseAngles, paper: Paper) -> bool {
+        !matches!(self.readiness(), Readiness::Cannot(_)) && !self.scanned(angles, paper)
+    }
+
+    /// Whether a scan for a mark is under way, with a test throw to make
+    /// or in the air (D77).
+    pub fn scans(&self) -> bool {
+        self.fold_speeds.scans()
     }
 
     /// A throw of the player's at `speed` with the release angles of the
@@ -183,39 +194,27 @@ impl Airframe {
     }
 
     /// One frame of `dt` seconds of the throw screen: starts the work on the
-    /// bending, or, once it has had [`READY_AFTER`] seconds of frames, takes
-    /// its result if it is done. The frame that starts it does not ask, so
-    /// the player sees "One moment" before the browser works.
+    /// bending, or, in the first frame after [`READY_AFTER`] seconds of
+    /// frames, takes its result, waiting for the thread if it still runs
+    /// (D77). Only here is the model taken, so the frame it comes in follows
+    /// from the frames alone (D64). The frame that starts the work does not
+    /// take it, so the player sees "One moment" before the browser works.
     pub fn prepare_bending(&mut self, dt: f64) {
         match &mut self.bendable {
             Bendable::Unasked => self.start_bending(),
-            Bendable::Preparing { waited, .. } => {
+            Bendable::Preparing { job, waited } => {
                 *waited += dt;
                 if *waited >= READY_AFTER {
-                    self.poll_bending();
+                    self.bendable = Bendable::Known(job.take().map_err(Unbendable::Model));
                 }
             }
             Bendable::Known(_) => {}
         }
     }
 
-    /// Takes the bending model if its work is done, and starts that work if
-    /// it has not started, with the stiffness it needs: a throw asks so,
-    /// never waiting for the thread (D77). In the browser the work is done
-    /// now.
-    pub fn poll_bending(&mut self) {
-        self.stiffen();
-        self.start_bending();
-        if let Bendable::Preparing { job, .. } = &self.bendable
-            && let Some(result) = job.poll()
-        {
-            self.bendable = Bendable::Known(result.map_err(Unbendable::Model));
-        }
-    }
-
     /// The plane as a throw of it flies (D68, `paper_flight::PaperFlight`):
-    /// with its bending model, or rigid if it has none. `None` while the
-    /// model is being worked out: a throw then waits (D77).
+    /// with its bending model, or rigid if it has none. `None` until the
+    /// model is taken: a throw then waits in the hand (D77).
     pub fn plane(&self) -> Option<paper_flight::Plane> {
         match (&self.bendable, self.readiness()) {
             (Bendable::Known(Ok(flex)), _) => Some(paper_flight::Plane::Bendable(Arc::clone(flex))),
@@ -225,14 +224,14 @@ impl Airframe {
     }
 
     /// Works the bending model out now, with the stiffness it needs,
-    /// waiting for its thread: for tests that need the model at once. A
-    /// frame never waits (D77).
+    /// waiting for its thread, and takes it: for tests that need the model
+    /// at once, before [`READY_AFTER`].
     #[cfg(test)]
     pub fn bend_now(&mut self) -> Option<Arc<FlexModel>> {
         self.stiffen();
         self.start_bending();
         if let Bendable::Preparing { job, .. } = &self.bendable {
-            self.bendable = Bendable::Known(job.wait().map_err(Unbendable::Model));
+            self.bendable = Bendable::Known(job.take().map_err(Unbendable::Model));
         }
         match &self.bendable {
             Bendable::Known(Ok(flex)) => Some(Arc::clone(flex)),
@@ -245,6 +244,29 @@ impl Airframe {
     #[cfg(test)]
     pub fn cannot_bend(&mut self) {
         self.bendable = Bendable::Known(Err(Unbendable::Model(FlexError::MassMismatch)));
+    }
+
+    /// Seconds of frames the bending model has been worked out for, while
+    /// it is (see [`READY_AFTER`]).
+    #[cfg(test)]
+    pub fn bending_waited(&self) -> Option<f64> {
+        match self.bendable {
+            Bendable::Preparing { waited, .. } => Some(waited),
+            Bendable::Unasked | Bendable::Known(_) => None,
+        }
+    }
+
+    /// Lets the work on the bending model finish, waiting for its thread,
+    /// without taking the model: the screen takes it at [`READY_AFTER`]
+    /// as ever, from a work that is done in time.
+    #[cfg(test)]
+    pub fn finish_bending_work(&mut self) {
+        self.stiffen();
+        self.start_bending();
+        if let Bendable::Preparing { job, .. } = &self.bendable {
+            // Taking it from the job leaves it done there for the screen.
+            let _ = job.take();
+        }
     }
 
     /// Makes the plane one whose bending model arrives late: its work does

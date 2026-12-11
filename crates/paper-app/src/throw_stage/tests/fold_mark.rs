@@ -1,7 +1,8 @@
 //! The mark "can fold up" and the card of a fold-up against the plane's
 //! own throws (R13, D77): no throw folds a plane up below the mark of its
 //! angles, a card of a fold-up says what happened and cites only a mark at
-//! or below the speed thrown, and no frame waits for the bending model.
+//! or below the speed thrown, and the bending model is taken at a moment
+//! the frames set.
 
 use paper_flight::{Ending, Environment, FlightClass};
 use paper_fold::Preset;
@@ -12,7 +13,7 @@ use crate::core::Core;
 use crate::headless::Headless;
 use crate::plane::{Origin, Plane};
 use crate::state::App;
-use crate::throw_stage::flight::{Airframe, Flight, Flown};
+use crate::throw_stage::flight::{Airframe, Flight, Flown, READY_AFTER};
 use crate::throw_stage::phase::{Aiming, Hand, Phase};
 use crate::throw_stage::settings::{Aim, Gauge, Paper, ReleaseAngles, ThrowMode, ThrowSettings, released, scattered};
 use crate::throw_stage::{SERIES_THROWS, panels, text};
@@ -170,45 +171,86 @@ fn the_mark_holds_over_the_sweep() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// No frame waits for the bending model (D77). A throw asked for before it
-/// is there waits in the hand, and the hint line says so; when the model
-/// comes, the throw flies, and flies as it does with the model there from
-/// the start. Here the model's thread is held until the test lets it go:
-/// a frame that waited for it would never end.
+/// The bending model is taken after a second of frames, never earlier
+/// and never when its thread happens to finish (D77, D64). A throw asked
+/// for before then waits in the hand, the hint line says why, and the throw
+/// flies as one thrown with the model there from the start. With the work
+/// done in time, no frame waits for it.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn a_throw_before_the_bending_model_waits_visibly_and_flies_the_same() {
-    let mut early = Player::desktop();
-    early.app.advance(FRAME);
-    early.throw_exact();
-    early.land();
-    let expected = early.landed().flown.clone();
+    let mut player = Player::desktop();
+    player.throw_exact();
+    player.land();
+    let expected = player.landed().flown.clone();
+    let (slowest, flown) = early_throw(|airframe| {
+        airframe.finish_bending_work();
+        None
+    });
+    assert_eq!(flown, expected, "the same flight");
+    assert!(slowest < 0.2, "no frame waits for a work done in time: the slowest took {:.0} ms", slowest * 1e3);
+}
 
+/// A model whose work is not done after a second of frames makes that one
+/// frame wait for it, and the throw still flies the same flight. Here the
+/// thread is held until 0.3 s after the frames came close to the moment.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_late_bending_model_makes_one_frame_wait_and_the_throw_flies_the_same() {
+    let mut player = Player::desktop();
+    player.throw_exact();
+    player.land();
+    let expected = player.landed().flown.clone();
+    let (slowest, flown) = early_throw(|airframe| {
+        let gate = airframe.bend_late();
+        Some(Box::new(move || gate.open()))
+    });
+    assert_eq!(flown, expected, "the same flight, though the model came late");
+    assert!(slowest >= 0.2, "the frame that takes it waits for it: the slowest took {:.0} ms", slowest * 1e3);
+}
+
+/// What lets a held bending work begin.
+type Opener = Box<dyn FnOnce() + Send>;
+
+/// A Classic dart thrown with the exact values in its second frame, after
+/// `prepare` did what it does to its airframe, flown to its landing. If
+/// `prepare` held the work back, a timer lets it go 0.3 s after the frames
+/// came within two frames of [`READY_AFTER`]; a frame then waits for it. Returns the slowest frame
+/// until it flew, and the flight.
+fn early_throw(prepare: impl FnOnce(&mut Airframe) -> Option<Opener>) -> (f64, Flown) {
     let mut player = Player::at_first_sight(Headless::new(1280.0, 800.0));
     player.app.advance(FRAME);
-    let gate = player.session().airframe.bend_late();
+    let opener = prepare(&mut player.session().airframe);
     player.throw_exact();
     let mut slowest = 0.0_f64;
-    for _ in 0..30 {
+    let mut frame = |player: &mut Player| {
         let start = std::time::Instant::now();
         player.app.advance(FRAME);
         slowest = slowest.max(start.elapsed().as_secs_f64());
+    };
+    while player.session().airframe.bending_waited().is_some_and(|waited| waited + 2.0 * FRAME < READY_AFTER) {
+        frame(&mut player);
+        assert!(
+            matches!(player.phase(), Phase::Aiming(Aiming { hand: Hand::Waiting(_), .. })),
+            "the throw waits in the hand: {:?}",
+            player.phase()
+        );
+        assert!(player.app.shows_text(text::HINT_WAITING), "and the hint line says why nothing flies yet");
+        assert!(player.app.repaint_after().is_zero(), "the frames go on");
     }
-    assert!(
-        matches!(player.phase(), Phase::Aiming(Aiming { hand: Hand::Waiting(_), .. })),
-        "the throw waits in the hand: {:?}",
-        player.phase()
-    );
-    assert!(player.app.shows_text(text::HINT_WAITING), "and the hint line says why nothing flies yet");
-    assert!(player.app.repaint_after().is_zero(), "the frames go on");
-    assert!(slowest < 0.5, "no frame waits: the slowest took {:.0} ms", slowest * 1e3);
-
-    gate.open();
-    let start = std::time::Instant::now();
-    while !matches!(player.phase(), Phase::Flying(_)) {
-        assert!(start.elapsed().as_secs() < 60, "the throw flies once the model is there");
-        player.app.advance(FRAME);
+    if let Some(open) = opener {
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            open();
+        });
     }
+    for _ in 0..4 {
+        if matches!(player.phase(), Phase::Flying(_)) {
+            break;
+        }
+        frame(&mut player);
+    }
+    assert!(matches!(player.phase(), Phase::Flying(_)), "it flies once the second is over");
     player.land();
-    assert_eq!(player.landed().flown, expected, "the same flight as with the model there at once");
+    (slowest, player.landed().flown.clone())
 }

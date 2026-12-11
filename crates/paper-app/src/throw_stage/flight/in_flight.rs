@@ -153,8 +153,8 @@ impl Flight {
     /// The flight of `airframe` at the moment of release, with the switch
     /// "Paper bends" at `paper`, once its bending model, which both papers
     /// need (D68), is there: `None` before ([`Airframe::plane`]). A throw
-    /// then waits for the model rather than fold up by another rule than
-    /// the next throw, and no frame waits for it (D77).
+    /// then waits in the hand for the model rather than fold up by another
+    /// rule than the next throw (D77).
     pub fn start(
         airframe: &Airframe,
         thrown: ThrowSettings,

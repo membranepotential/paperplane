@@ -73,8 +73,8 @@ pub(super) enum Hand {
     Open,
     Charging(Charging),
     /// The player threw before the plane's bending model was there, which
-    /// every throw needs (D68). The plane stays in the hand and goes in the
-    /// first frame that finds the model; no frame waits for it (D77).
+    /// every throw needs (D68). The plane stays in the hand and goes once
+    /// the screen has taken the model, after a second of frames (D77).
     Waiting(Waiting),
 }
 

@@ -343,7 +343,6 @@ impl Session {
         origin: ThrowOrigin,
         on_screen: &Camera,
     ) -> Phase {
-        self.airframe.poll_bending();
         match Flight::start(&self.airframe, thrown, self.environment, state.paper) {
             None => Phase::Aiming(Aiming { hand: Hand::Waiting(Waiting::Throw { thrown, origin }), refused: None }),
             Some(Ok(flight)) => {
@@ -372,7 +371,6 @@ impl Session {
         base: ThrowSettings,
         seed: u64,
     ) -> Phase {
-        self.airframe.poll_bending();
         if self.airframe.plane().is_none() {
             let waiting = Waiting::Series { origin, base, seed };
             return Phase::Aiming(Aiming { hand: Hand::Waiting(waiting), refused: None });
