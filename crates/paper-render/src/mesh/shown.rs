@@ -9,17 +9,23 @@ use crate::Exaggeration;
 pub(crate) struct Shown {
     /// The shown thickness, in metres.
     thickness: f64,
+    factor: f64,
 }
 
 impl Shown {
     /// Paper of `thickness` metres, drawn with `exaggeration`.
     pub(crate) fn new(thickness: f64, exaggeration: Exaggeration) -> Self {
-        Shown { thickness: thickness * exaggeration.factor() }
+        Shown { thickness: thickness * exaggeration.factor(), factor: exaggeration.factor() }
     }
 
     /// The shown thickness, in metres.
     pub(crate) fn thickness(self) -> f64 {
         self.thickness
+    }
+
+    /// How many times thicker than the paper it is drawn.
+    pub(crate) fn factor(self) -> f64 {
+        self.factor
     }
 
     /// The shown thickness of `layers` layers that lie on each other without

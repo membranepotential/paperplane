@@ -7,16 +7,18 @@
 //! nothing here knows the GPU.
 
 use paper_fold::{EdgeKind, PlaneGeometry};
-use paper_geom::{ConvexPolygon, DVec2};
+use paper_geom::{ConvexPolygon, DVec2, DVec3};
 
 use crate::Exaggeration;
 
 use super::covers::{CoverRef, all_covers};
 use super::creases::{CreaseMatch, crease_matches};
 use super::crevice::{ClosingFold, closing_folds};
-use super::faces::{FacePiece, pieces};
+use super::faces::{FacePiece, Seam, flat_pieces, piece_steps, pieces, stepped_over};
 use super::flat::PanelFrame;
+use super::sag::{Sag, held_strip};
 use super::shown::Shown;
+use super::stack::{Hanging, Links, StackSpread, stacks};
 
 /// How the panels of a plane lie on each other and join at creases: the
 /// slow part of building the mesh, for a plane of a thousand panels a
@@ -42,9 +44,21 @@ pub(super) struct PanelStacking {
     /// worked out.
     pub(super) covers: Vec<CoverRef>,
     pub(super) pieces: Vec<FacePiece>,
+    /// The sides its pieces share, where it can step.
+    pub(super) seams: Vec<Seam>,
+    /// How far each piece steps along the panel's normal, as drawn (D94).
+    pub(super) steps: Vec<f64>,
     pub(super) max_layers: u32,
     /// The folds that can close over its faces.
     pub(super) folds: Vec<ClosingFold>,
+    /// Where its paper sinks onto the layers under it.
+    pub(super) sag: Sag,
+}
+
+impl PanelStacking {
+    pub(super) fn links(&self) -> Links<'_> {
+        Links { covers: &self.covers, matches: &self.matches }
+    }
 }
 
 impl Stacking {
@@ -62,28 +76,107 @@ impl Stacking {
             matches[found.a.panel][found.a.edge].push(found);
         }
         let covers = all_covers(panels, &frames, thickness);
-        let panels = panels
+        let references: Vec<Vec<CoverRef>> =
+            covers.iter().map(|list| list.iter().map(|cover| cover.reference.clone()).collect()).collect();
+        let stacks = stacks(panels, |index| Links { covers: &references[index], matches: &matches[index] });
+        let hanging = Hanging::new(panels, &stacks, |index| &matches[index]);
+        // Beside each crease with a partner, the strip where a panel does
+        // not step, in the panel's frame.
+        let strips: Vec<Vec<ConvexPolygon>> = panels
+            .iter()
+            .zip(&frames)
+            .zip(&matches)
+            .map(|((panel, frame), matches)| {
+                let corners: Vec<DVec2> = panel.outline().iter().map(|&p| frame.flat(p)).collect();
+                let held =
+                    |found: &CreaseMatch| held_strip(&corners, found.a.edge, (found.a.from, found.a.to), shown.band());
+                matches.iter().flatten().filter_map(held).collect()
+            })
+            .collect();
+        let mut spreads: Vec<Option<StackSpread>> = vec![None; panels.len()];
+        for (number, members) in stacks.iter().enumerate() {
+            let spread = StackSpread::of(panels, &stacks, &hanging, number, thickness, exaggeration);
+            members.iter().for_each(|&index| spreads[index] = Some(spread.clone()));
+        }
+        // How far each panel lies from its stack's anchor.
+        let from_anchor: Vec<f64> = panels
+            .iter()
+            .zip(&spreads)
+            .map(|(panel, spread)| {
+                spread.as_ref().map_or(0.0, |spread| (spread.height(panel) - spread.spread.anchor()).abs())
+            })
+            .collect();
+        let mut stacked: Vec<PanelStacking> = panels
             .iter()
             .zip(kinds)
             .zip(matches)
-            .zip(covers)
+            .zip(covers.into_iter().zip(references))
+            .zip(spreads)
             .enumerate()
-            .map(|(index, (((panel, kinds), matches), covers))| {
+            .map(|(index, ((((panel, kinds), matches), (covers, references)), spread))| {
+                let frame = &frames[index];
                 let folds = closing_folds(panels, index, &kinds, &matches, thickness);
                 let overhangs: Vec<ConvexPolygon> =
-                    folds.iter().filter_map(|fold| frames[index].paper_polygon(panel, &fold.overhang)).collect();
+                    folds.iter().filter_map(|fold| frame.paper_polygon(panel, &fold.overhang)).collect();
+                let spread = spread.expect("every panel is in a stack");
+                let lying: Vec<(usize, f64, ConvexPolygon)> = covers
+                    .iter()
+                    .map(|cover| {
+                        let other = cover.reference.panel;
+                        (other, spread.height(&panels[other]), cover.polygon.clone())
+                    })
+                    .collect();
+                let sag = Sag::new(panel, &spread, &lying, strips[index].clone(), &shown, thickness);
+                // In a stack that closes, a panel is cut where its steps and
+                // those of the layers on it can change: along the strips
+                // where they do not step.
+                let cuts: Vec<ConvexPolygon> = if sag.closes() {
+                    let (frames, strips) = (&frames, &strips);
+                    let lying_strips = covers.iter().flat_map(|cover| {
+                        let other = cover.reference.panel;
+                        strips[other].iter().filter_map(move |strip| frame.carried(&frames[other], strip))
+                    });
+                    strips[index].iter().cloned().chain(lying_strips).collect()
+                } else {
+                    Vec::new()
+                };
+                let (pieces, seams) = pieces(panel, frame, &covers, shown.band(), &overhangs, &cuts);
                 PanelStacking {
                     paper: panel.paper_points().to_vec(),
-                    pieces: pieces(panel, &frames[index], &covers, shown.band(), &overhangs),
+                    steps: vec![0.0; pieces.len()],
+                    pieces,
+                    seams,
                     kinds,
                     matches,
                     max_layers: 1 + covers.len() as u32,
-                    covers: covers.iter().map(|cover| cover.reference.clone()).collect(),
+                    covers: references,
                     folds,
+                    sag,
                 }
             })
             .collect();
-        Stacking { shown, panels }
+        // The steps, from the anchor outward: each layer rests on the layers
+        // between it and the anchor as they are drawn (`piece_steps`).
+        let mut order: Vec<usize> = (0..panels.len()).collect();
+        order.sort_by(|&a, &b| from_anchor[a].total_cmp(&from_anchor[b]));
+        let mut flat: Vec<Vec<(Vec<DVec2>, DVec2)>> = vec![Vec::new(); panels.len()];
+        // Whether a panel steps anywhere; most do not.
+        let mut stepping = vec![false; panels.len()];
+        for index in order {
+            let (panel, stack) = (&panels[index], &stacked[index]);
+            let stepped = |other: usize, corners: &[DVec3]| {
+                if !stepping[other] {
+                    return (0.0, 0.0);
+                }
+                let (layer, frame) = (&panels[other], &frames[other]);
+                stepped_over((layer, frame), (&flat[other], &stacked[other].steps), corners, panel.normal())
+            };
+            let steps = piece_steps(panel, &stack.pieces, &stack.sag, stepped);
+            flat[index] = flat_pieces(panel, &stack.pieces);
+            stepping[index] = steps.iter().any(|&step| step != 0.0);
+            stacked[index].steps = steps;
+        }
+        Stacking { shown, panels: stacked }
     }
 
     /// True if this stacking holds for `geometry`: the same panels on the

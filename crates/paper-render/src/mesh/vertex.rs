@@ -144,20 +144,31 @@ pub(super) struct Crevice {
 /// the paper of a surface's own stack, so the shader tests the sun's shadow
 /// past it, on the stack's side toward the sun (D82).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct StackReach {
-    /// Against the surface's normal, across the surface's own layer: where
-    /// the stack's other side lies.
-    pub(super) behind: f64,
-    /// Along the normal: 0 on the stack's outside.
-    pub(super) ahead: f64,
+pub(super) enum StackReach {
+    /// A face, whose normal runs across its stack.
+    Face {
+        /// Against the face's normal, across the face's own layer: where
+        /// the stack's other side lies.
+        behind: f64,
+        /// Along the normal: 0 on the stack's outside.
+        ahead: f64,
+    },
+    /// A wall: a rim, a joint or a riser, whose normal runs along its stack
+    /// or out of it. Against its normal lies its own paper, so the shader
+    /// never moves a wall's test point that way; `across` is the stack's
+    /// thickness.
+    Wall { across: f64 },
 }
 
 impl StackReach {
-    /// From anywhere in a stack `thickness` thick, across all of it either
-    /// way: for rims and joints, whose place in the stack the mesh does not
-    /// keep.
-    pub(super) fn across(thickness: f64) -> Self {
-        StackReach { behind: thickness, ahead: thickness }
+    /// As [`PaperVertex::stack_reach`] holds it: `[behind, ahead]` for a
+    /// face, `[-across, across]` for a wall, which the shader tells by the
+    /// sign.
+    fn narrowed(self) -> [f32; 2] {
+        match self {
+            StackReach::Face { behind, ahead } => [behind as f32, ahead as f32],
+            StackReach::Wall { across } => [-across as f32, across as f32],
+        }
     }
 }
 
@@ -187,7 +198,7 @@ impl Corner {
             paper: self.paper.as_vec2().to_array(),
             edge_distance: self.edge_distance as f32,
             layers: self.layers as f32,
-            stack_reach: [self.stack_reach.behind as f32, self.stack_reach.ahead as f32],
+            stack_reach: self.stack_reach.narrowed(),
             covered: self.covered as f32,
             surface: self.surface.code(),
             panel,

@@ -30,7 +30,9 @@ mod edges;
 mod faces;
 mod flat;
 mod pile;
+mod sag;
 mod shown;
+mod stack;
 mod stacking;
 mod vertex;
 
@@ -44,14 +46,14 @@ use crate::Exaggeration;
 
 use creases::CreaseMatch;
 use crevice::{CreviceSlots, SIDES, edge_bends};
-use edges::{EdgePiece, JOINT_VERTICES, gaps, joint, rim};
-use faces::{FaceShade, faces_of};
+use edges::{EdgePiece, JOINT_VERTICES, joint, open_parts, rim};
+use faces::{FaceShade, RunKind, edge_steps, faces_of, flat_pieces, stepped_over};
 use flat::PanelFrame;
 pub use pile::DrawnPile;
-use pile::{lifts, stack_reach};
+use pile::lifts;
 pub(crate) use shown::Shown;
 pub(crate) use stacking::Stacking;
-use vertex::{Corner, oriented};
+use vertex::{CREVICE_ROOM, Corner, oriented};
 pub(crate) use vertex::{FoldShading, MotionRows, PaperVertex, wgsl_constants};
 
 /// Where a panel lies, with its lift: a frame in its plane. Two placements
@@ -120,6 +122,8 @@ struct FaceRun {
     edge: usize,
     /// 1 on the face along the panel's normal, -1 on the other.
     side: f64,
+    /// Face pieces take the shade of the folds over them, risers none.
+    kind: RunKind,
 }
 
 /// The room a joint has in the vertex list, and what it was made for.
@@ -185,26 +189,46 @@ impl PaperMesh {
         let mut faces = Vec::with_capacity(panels.len());
         let mut joints = Vec::new();
         let mut boxes = Vec::with_capacity(panels.len());
+        let frames: Vec<PanelFrame> = panels.iter().map(PanelFrame::new).collect();
+        let flat: Vec<_> =
+            panels.iter().zip(&stacking.panels).map(|(panel, stack)| flat_pieces(panel, &stack.pieces)).collect();
+        // Most panels do not step at all.
+        let stepping: Vec<bool> =
+            stacking.panels.iter().map(|stack| stack.steps.iter().any(|&step| step != 0.0)).collect();
         for (index, panel) in panels.iter().enumerate() {
             let stack = &stacking.panels[index];
+            // How far the layer of panel `other` has stepped over the piece
+            // with these corners, at least and at most, along this panel's
+            // normal.
+            let stepped = |other: usize, corners: &[DVec3]| {
+                if !stepping[other] {
+                    return (0.0, 0.0);
+                }
+                let layer = (&panels[other], &frames[other]);
+                stepped_over(layer, (&flat[other], &stacking.panels[other].steps), corners, panel.normal())
+            };
             let bends = edge_bends(panels, index, &stack.kinds, &stack.matches, thickness);
             let slots = SIDES.map(|side| CreviceSlots::choose(&stack.folds, &bends, side));
             let first = vertices.len();
             let mut runs = Vec::new();
             let shade = FaceShade { bends: &bends, folds: &stack.folds, slots: &slots };
-            let reach = stack_reach(panels, &lifts, index, &stack.covers, &shown);
-            for (edge, side, triangles) in faces_of(panel, lifts[index], reach, &shade, &stack.pieces, &shown) {
-                push_triangles(&mut vertices, &mut shading, triangles, index, &in_place);
-                runs.push(FaceRun { end: vertices.len(), edge, side });
+            let steps = &stack.steps;
+            let pieces = (stack.pieces.as_slice(), stack.seams.as_slice());
+            for run in faces_of(panel, lifts[index], &stack.sag, &shade, pieces, (steps, stepped), &shown) {
+                push_triangles(&mut vertices, &mut shading, run.triangles, index, &in_place);
+                runs.push(FaceRun { end: vertices.len(), edge: run.edge, side: run.side, kind: run.kind });
             }
             faces.push(PanelFaces { vertices: first..vertices.len(), runs, slots });
             for (edge, &kind) in stack.kinds.iter().enumerate() {
-                let mut covered: Vec<(f64, f64)> = stack.matches[edge].iter().map(|m| (m.a.from, m.a.to)).collect();
-                covered.sort_by(|x, y| x.0.total_cmp(&y.0));
-                for (from, to) in gaps(&covered) {
-                    let piece = EdgePiece { panel, lift: lifts[index], edge, from, to };
-                    let triangles = rim(&piece, kind, &shown, stack.max_layers);
-                    push_triangles(&mut vertices, &mut shading, triangles, index, &in_place);
+                let along = edge_steps(&stack.pieces, steps, edge);
+                for (from, to) in open_parts(&stack.matches[edge]) {
+                    // The rim follows the steps of the pieces along the edge.
+                    for (from, to, step) in rim_parts(from, to, &along) {
+                        let lift = lifts[index] + panel.normal() * step;
+                        let piece = EdgePiece { panel, lift, edge, from, to };
+                        let triangles = rim(&piece, kind, &shown, stack.max_layers);
+                        push_triangles(&mut vertices, &mut shading, triangles, index, &in_place);
+                    }
                 }
             }
             for found in stack.matches.iter().flatten().filter(|m| m.a.panel < m.b.panel) {
@@ -276,7 +300,8 @@ impl PaperMesh {
                     // face are written anew. Only a face inside more than
                     // CREVICE_ROOM folds can get here.
                     faces.slots[k] = slots;
-                    for (_, range) in faces.runs().filter(|(run, _)| run.side == side) {
+                    let shaded_runs = faces.runs().filter(|(run, _)| run.side == side && run.kind == RunKind::Face);
+                    for (_, range) in shaded_runs {
                         for vertex in &mut vertices[range] {
                             let paper = glam::Vec2::from(vertex.paper).as_dvec2();
                             vertex.crevice_distance = slots.distances(&stack.folds, paper).map(|d| d as f32);
@@ -291,7 +316,10 @@ impl PaperMesh {
                 shading[range].fill(FoldShading {
                     crease: if bend.crease { 1.0 } else { 0.0 },
                     bend: (bend.bend * run.side) as f32,
-                    crevice_depth: depths[usize::from(run.side < 0.0)].map(|depth| depth as f32),
+                    crevice_depth: match run.kind {
+                        RunKind::Face => depths[usize::from(run.side < 0.0)].map(|depth| depth as f32),
+                        RunKind::Riser => [0.0; CREVICE_ROOM],
+                    },
                 });
             }
             shaded.push(faces.vertices.clone());
@@ -380,6 +408,32 @@ fn push_triangles(
         vertices.push(vertex);
         shading.push(shade);
     }
+}
+
+/// The parts of `from..to` along an edge, each with the step of the piece
+/// beside it: `along` are the parts the pieces touch, in order
+/// ([`edge_steps`]). Where no piece touches, the part takes no step;
+/// neighbouring parts with the same step are one.
+fn rim_parts(from: f64, to: f64, along: &[(f64, f64, f64)]) -> Vec<(f64, f64, f64)> {
+    let mut stops: Vec<f64> = along.iter().flat_map(|&(a, b, _)| [a, b]).filter(|&s| s > from && s < to).collect();
+    stops.extend([from, to]);
+    stops.sort_by(f64::total_cmp);
+    stops.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    stops
+        .windows(2)
+        .map(|part| {
+            let middle = (part[0] + part[1]) / 2.0;
+            let step = along.iter().find(|&&(a, b, _)| a <= middle && middle <= b).map_or(0.0, |&(_, _, step)| step);
+            (part[0], part[1], step)
+        })
+        .fold(Vec::new(), |mut parts: Vec<(f64, f64, f64)>, (from, to, step)| {
+            match parts.last_mut() {
+                // Parts that take the same step are one wall.
+                Some(last) if last.2 == step => last.1 = to,
+                _ => parts.push((from, to, step)),
+            }
+            parts
+        })
 }
 
 /// True for a triangle of [`PaperVertex::padding`].

@@ -11,6 +11,8 @@ This page describes what the code does and names the place in the code next to e
 - [D33: Soft shadows from levels of the shadow map, without noise](README.md#d33-soft-shadows-from-levels-of-the-shadow-map-without-noise): the shadow filter.
 - [D34: GPU errors are values](README.md#d34-gpu-errors-are-values): errors.
 - [D35: Low quality is the same look](README.md#d35-low-quality-is-the-same-look): the quality levels.
+- [D94: A panel rests on the paper under it](README.md#d94-a-panel-rests-on-the-paper-under-it): steps and risers.
+- [D102: Stacks hang on each other at their creases](README.md#d102-stacks-hang-on-each-other-at-their-creases): how the stacks of a plane meet.
 
 Related pages: the crate's reference, [paper-render/README.md](../../crates/paper-render/README.md), lists modules, bind groups and vertex inputs. [Folding](../folding/README.md) defines the panels the renderer draws. [Flight, Frames](../flight/README.md#frames) defines the plane frame and the world frame. [Architecture, Tests](../architecture/README.md#tests) lists the kinds of tests. [Research: technology](../research/05-technology.md) holds the facts about wgpu and the browsers. Outside facts on this page carry a link in [Sources](#sources).
 
@@ -182,7 +184,7 @@ A `PlaneGeometry` describes paper without thickness. Drawn like that, a folded s
 
 ### Stacks and lifts
 
-Two panels belong to one stack if they are parallel and one overlaps the other within 32 paper thicknesses along the normal, or if they are parallel and meet at a crease (`all_covers`, `lifts`, `STACK_REACH_LAYERS`). Each stack has one normal $\mathbf{n}_s$, turned so that $\mathbf{n}_s \cdot \mathbf{Y} \ge 0$. The height of a panel is $q = \mathbf{n}_s \cdot \mathbf{x}$ for any corner $\mathbf{x}$ of its outline: the distance of its middle plane from the plane through the origin of the plane frame.
+Two panels belong to one stack if they are parallel and one overlaps the other within 32 paper thicknesses along the normal, or if they are parallel and meet at a crease (`stacks`, `all_covers`, `STACK_REACH_LAYERS`). Layers closer than $t/4$ count as one level, at the middle of their heights, so the result is the same in a mirror image. Each stack has one normal $\mathbf{n}_s$, turned so that $\mathbf{n}_s \cdot \mathbf{Y} \ge 0$. The height of a panel is $q = \mathbf{n}_s \cdot \mathbf{x}$ for any corner $\mathbf{x}$ of its outline: the distance of its middle plane from the plane through the origin of the plane frame.
 
 Every panel of a stack moves along $\mathbf{n}_s$ by its lift. Let $q_{\min}$ and $q_{\max}$ be the lowest and highest height in the stack, and $P(a, b)$ the amount of paper between the heights $a < b$, that is, how much of that range the layers fill at the real thickness (`Spread::paper_between`). The stack grows from one height, its anchor $a$:
 
@@ -194,7 +196,17 @@ $$\operatorname{lift}(q) = \operatorname{sign}(q - a)\ (k - 1)\ P\big(\min(q, a)
 
 *A layer moves away from the anchor by $k-1$ times the paper that lies between the anchor and its middle.* The paper is so scaled by $k$ about the anchor, while empty gaps between layers keep their width. Layers that touched still touch. In Figure 2 (b) the three lifts are $3 \cdot 0.5\,t$, $3 \cdot 1.5\,t$ and $3 \cdot 2.5\,t$.
 
-Code: `Spread::new`, `Spread::lift`, `lifts`.
+Equation (2) holds for a stack that hangs on no other. Stacks joined by creases form a graph; in each connected part the stack with the fewest creases to the farthest stack (then the larger area, then the first) hangs on none, and every other stack $S$ hangs on the stack $S'$ through which a breadth-first walk from there reaches it (`Hanging`). Such a stack grows from its outer face on the side of $S'$:
+
+$$a = \begin{cases} q_{\max} + \tfrac{t}{2} & S' \text{ lies above } S \text{ along } \mathbf{n}_s \\ q_{\min} - \tfrac{t}{2} & \text{otherwise} \end{cases} \tag{3a}$$
+
+*That face stays the same face while $S$ turns about its creases* (`Anchor::Face`). After it has spread, $S$ moves as a whole. Let $M$ be its creases to $S'$, each from panel $p$ of $S'$ to panel $q$ of $S$, with the middles $\mathbf{e}_p$, $\mathbf{e}_q$ of the crease's part on each, the axis $\mathbf{u}$ along the crease and $\Pi_\perp\mathbf{v} = \mathbf{v} - (\mathbf{u}\cdot\mathbf{v})\,\mathbf{u}$:
+
+$$\boldsymbol{\lambda}_q = \boldsymbol{\lambda}^{\text{own}}_q + \frac{1}{|M|} \sum_{(p, q') \in M} \Big(\boldsymbol{\lambda}_p - (k - 1)\,\Pi_\perp(\mathbf{e}_p - \mathbf{e}_{q'}) - \boldsymbol{\lambda}^{\text{own}}_{q'}\Big) \tag{3b}$$
+
+*$\boldsymbol{\lambda}^{\text{own}}$ is the lift of equation (3) along $\mathbf{n}_s$. Each crease asks that across it the drawn ends lie $k$ times as far apart as the real ends: the drawn fold is the real fold grown by $k$ about its axis. The stack takes the mean.* The stacks are handled in the order of the walk, so $\boldsymbol{\lambda}_p$ is known. Every panel moves by one vector, so the rigid motions of [Folding on screen](#folding-on-screen) stay exact.
+
+Code: `Spread::new`, `Spread::lift`, `Hanging`, `lifts`.
 
 For a packet that lies flat, `DrawnPile::of` gives the drawn pile's lowest and highest face:
 
@@ -236,6 +248,24 @@ $$\rho = \lVert \mathbf{p}_3 - \mathbf{p}_0 \rVert \left(\tfrac13 + \tfrac{\thet
 
 *The curve leaves A straight out across its edge and enters B the same way; its handles grow from a third of the gap for paper that goes straight on ($\theta = 0$) to two thirds for a fold pressed flat ($\theta = \pi$), which gives nearly a half circle.* Here $\mathbf{a}$ and $\mathbf{b}$ are the lifted edge points of A and B, $\mathbf{n}_A'$ and $\mathbf{n}_B'$ the face normals of the side in question, and $\mathbf{o}_A$, $\mathbf{o}_B$ the outward directions. The curve has 6 segments (`JOINT_SEGMENTS`). Its normals are the curve's tangent crossed with the crease direction, turned to point away from the middle of the paper. A wall closes each end of the joint. If the far face lies behind the direction in which the curve leaves, a straight strip closes the gap.
 
+### Steps
+
+A panel is one flat piece at the height of its thickest place. Only a stack whose anchor lies inside its paper steps, such as a keel that grows from the plane of symmetry; a stack that grows from an outer face (a pile on the mat, a hanging wing) keeps its panels flat, and a layer closes what is missing under it from outside. In a stack that steps, where layers between a panel and the anchor end, the panel's paper steps toward the anchor onto the next layer that still lies there (`Sag::offset`). Let the levels of the stack on the anchor's side of the panel be $\ell_1, \ell_2, \dots$, nearest first, each with its paper $P_j$ between the panel and the anchor; the levels beyond the anchor count too. At a piece of a face, a level is present if one of its layers lies on the piece (from the panel's covers). Levels farther away than the covers reach, 32 paper thicknesses, are left out: the panel neither steps over them nor onto them. Let $m$ be the farthest present level:
+
+$$s = \sigma_a\,k \sum_{j < m,\ \ell_j \text{ absent}} P_j, \qquad \sigma_a = \operatorname{sign}\big(\mathbf{n} \cdot \mathbf{n}_s\,(a - q)\big) \tag{5a}$$
+
+*The piece steps toward the anchor by the drawn paper of the levels missing under it, down to the farthest level that lies there; with no level present it does not step.* Within the strip $\beta$ wide beside each part of an edge that has a crease partner, $s = 0$ (`held_strip`), so the joint stays as it was; $\beta = 1.2\ \text{mm} + 4tk$ (`Shown::band`), 1.6 and 2.8 mm for 0.1 mm paper at $k = 1$ and 4, 1.64 and 2.96 mm for The Champ's 0.11 mm.
+
+A layer rests on the layers between it and the anchor as they are drawn (`piece_steps`). The steps are worked out from the anchor outward; for each such layer $j$ present at the piece, with drawn depth $d_j$ over the piece (the least where its own pieces differ), and $A_j$ the paper of the absent levels between the panel and $j$,
+
+$$|s| \le d_j + k\,A_j \tag{5b}$$
+
+*so no layer passes another, whatever holds one back.* Equation (5) adds $s\,\mathbf{n}$ to every vertex of the piece. A step is constant over a piece, because the pieces are cut where the layers lying on the face change, and in a stack that steps also along the strips of the panel and of the layers on it.
+
+**Risers.** Where two pieces share a stretch of their sides (a seam, `shared_sides`) and the piece beside lies lower along $\mathbf{n}$, two triangles per face side close the step. On the face along $\mathbf{n}$ the riser faces the lower piece; on the other face it faces this one. A riser is lit like a rim: it has no shade of a fold and counts as in the open. The seams' ends are weights on the piece's side, so no corner is added to a piece.
+
+**Rims** follow the steps of the pieces along their edge (`edge_steps`, `rim_parts`).
+
 ### What a vertex holds
 
 One vertex is 25 floats, 100 bytes, in two vertex buffers ([D76](README.md#d76-what-a-turning-fold-changes-lies-in-a-vertex-buffer-of-its-own)): what stays while a fold turns, 19 floats (`PaperVertex`), and what the fold's angle sets, 6 floats (`FoldShading`, marked *shading* below). The mesh is a plain triangle list without an index buffer.
@@ -248,7 +278,7 @@ One vertex is 25 floats, 100 bytes, in two vertex buffers ([D76](README.md#d76-w
 | `crease` (shading) | 1 if that edge is a crease, else 0 | Crease lines |
 | `bend` (shading) | How far the paper turns at that crease, seen from this face: $\pm\,\theta/\pi$, positive for a ridge, negative for a groove | Crease lines |
 | `layers` | $L$: how many layers lie at this place, this one included | Light that shines through |
-| `stack_reach` | $(d_b, d_a)$: how far the paper stacked with this surface reaches behind it, its own layer included, and in front of it, as drawn | The shadow offset, equation (25) |
+| `stack_reach` | On a face $(d_b, d_a)$: how far the paper stacked with it reaches behind it, its own layer included, and in front of it at this place, as drawn. On a wall (rim, joint, riser) $(-d, d)$ with the thickness $d$ of its stack | The shadow offset, equation (25) |
 | `covered` | Distance to the edge of the nearest layer lying on this face, at most $\beta$; 0 under such a layer | The step shade |
 | `surface` | 0 front of the sheet, 1 back, 2 rim | Tint |
 | `panel` | Index of the panel that carries this vertex | The motion, see [Folding on screen](#folding-on-screen) |
@@ -261,9 +291,11 @@ One vertex is 25 floats, 100 bytes, in two vertex buffers ([D76](README.md#d76-w
 - A fan triangle has the crease values of one edge only. So the crease line follows the fan triangle's edge, while the shade inside a fold has values of its own that follow the crease over the whole face (equation (30)).
 - Panels are flat. Curved paper is drawn as the panels `paper-fold` hands over.
 - A stack is found among parallel panels only. Two panels that are almost parallel are two stacks, each with its own anchor.
+- A piece can step deeper than every piece beside it, a pit (D94, open).
+- Within $\beta$ of a crease with a partner, a panel does not step. Below a wing, a keel's wall stands there where the paper folded in elsewhere along the crease puts it, and a riser leads to where it touches the other wall.
 - The exaggeration moves layers apart, so a drawn plane is up to $k$ times thicker than the simulated one. The flight model uses the real thickness.
 
-Tests in `src/mesh/tests.rs` and `src/mesh/pile.rs`: `exaggeration_spreads_the_stack_so_layers_touch_without_crossing`, `a_flat_packet_stands_on_its_lowest_face_and_grows_upward`, `a_stack_spreads_from_its_bottom_the_more_the_flatter_it_lies`, `a_fold_is_a_crease_with_a_joint_instead_of_two_caps`, `the_layer_count_follows_the_folded_strips`, `every_triangle_has_area_and_turns_toward_its_normals`, `a_symmetric_plane_gives_a_symmetric_mesh`, `every_plane_of_the_corpus_gives_a_sound_mesh`. In pictures: `a_stack_of_layers_grows_with_the_exaggeration_and_shows_its_layers` in `src/image_test.rs`.
+Tests in `src/mesh/tests.rs` and `src/mesh/stack.rs`: `exaggeration_spreads_the_stack_so_layers_touch_without_crossing`, `a_flat_packet_stands_on_its_lowest_face_and_grows_upward`, `a_stack_spreads_from_its_bottom_the_more_the_flatter_it_lies`, `the_layers_of_every_keel_touch_from_wall_to_wall`, `every_fold_between_stacks_is_the_real_fold_grown`, `every_face_reaches_the_outsides_of_its_stack_where_it_lies`, `a_plane_of_many_steps_stays_within_the_bounds_of_its_breaking_test` (ignored; release builds), `a_fold_is_a_crease_with_a_joint_instead_of_two_caps`, `the_layer_count_follows_the_folded_strips`, `every_triangle_has_area_and_turns_toward_its_normals`, `a_symmetric_plane_gives_a_symmetric_mesh`, `every_plane_of_the_corpus_gives_a_sound_mesh`. In pictures: `a_stack_of_layers_grows_with_the_exaggeration_and_shows_its_layers` in `src/image_test.rs`.
 
 ## Folding on screen
 
@@ -322,7 +354,7 @@ A plane with more than 256 panels gets every vertex moved on the CPU and written
 ### Limits of moving panels
 
 - A new fold step changes the panels and needs the full analysis: about 45 ms for a plane of 64 panels on its first frame, of which 21 ms analyse the layers and 20 ms build the mesh ([Cost](#cost)). Before the cuts of `cut_along` were sped up, the analysis took 40 to 46 ms and the first frame 65 ms.
-- The turning flap is a stack of its own while it is not parallel to the pile. It is exaggerated about its own anchor and meets the pile only when it lies flat.
+- The turning flap is a stack of its own while it is not parallel to the pile. It hangs on the pile at its crease (equation (3b)), so it meets the pile at every angle.
 - `Stacking::fits` checks that the stacks it knows still hold: every layer lying on a panel is tilted against it by at most 0.3° (`MAX_TILT`), and each of its corners lies, seen from that panel, within half the darkened band (`Shown::band`) of where it lay. A plane that bends in flight moves its loose layers against each other by a tenth of a millimetre and tilts them by 0.087° at most (The Champ, throws at 15 and 28 m/s), well inside. A flap that opens from pressed flat leaves its stack at 0.3°: until then the darkening beside its edge and the layer count under it stay as when it lay flat. With the corners alone (half the band is 1.4 to 1.6 mm in the app), that lasted up to 1.2° (Suzanne) to 4.0° (Front Four), and the band visibly stayed on the panel below. With the former limit of 1 nm, a bending Champ had its layers analysed anew in every frame (22 ms a frame instead of 4). A new stack that forms when two separate parts come to lie on each other is not noticed: that place misses the step shade and the layer count until the stacking is analysed again.
 
 Tests: `a_turning_fold_moves_panels_and_patches_only_its_joints` in `src/mesh/tests.rs` compares the moved mesh with one built from scratch, surface against surface, within 2 µm. It also counts what each frame writes: of the fixed part of the vertices only whole joints, and of the shading only the faces of the panels that turned. `a_turning_fold_costs_no_analysis_and_no_buffer_after_its_first_frame` in `src/fix_test.rs` holds the three counters of `Renderer::paper_work` at zero and the bytes a frame uploads below an eighth of the mesh's (The Champ: 9 %). Counts, not times, so the tests hold on a loaded machine.
@@ -623,7 +655,7 @@ A surface compared against its own depth in the map shadows itself in a pattern 
 
 $$\mathbf{n}' = \operatorname{sign}(\mathbf{n}\cdot\mathbf{l})\,\mathbf{n}, \qquad d = \begin{cases} d_a & \mathbf{n}\cdot\mathbf{l} \ge 0 \\ d_b & \text{otherwise} \end{cases} \tag{25}$$
 
-*$\mathbf{n}'$ is the face's normal turned toward the light. $d_b$ and $d_a$ are how far the paper stacked with the surface reaches behind it, its own layer included, and in front of it, as drawn (`stack_reach`, from `pile::stack_reach`), gaps between hovering layers included; $d_a$ is 0 on the outside of a stack. Rims and joints, whose place in the stack the mesh does not keep, take the thickness of their layers both ways. $\tau_k$ is a texel of the level $k$ that is read; the two levels that a soft shadow mixes are each read at their own point.* Only what is drawn into the hall's map can shadow itself in it, so the floor, the walls and the roof test their own point: an offset there only moved the shadows away from what casts them. With $1.5\,\tau_h = 17$ cm before D67, the shadow of an arch's post on the wall began well beside the post. The paper needs the step across its stack because light shines through it: a face that looks away from the light must not count its own stack as a blocker. Its step off the paper grows with the level, because the filter of level $k$ compares depths up to two of its texels away, and on a coarse level the paper's own surface lies at depths that differ by more than $2\,\tau_0$ within that reach (D82). Surfaces of the hall that face away from the light skip both lookups.
+*$\mathbf{n}'$ is the face's normal turned toward the light. $d_b$ and $d_a$ are how far the paper stacked with the surface reaches behind it, its own layer included, and in front of it, as drawn at the place of the face's piece: the layers that lie there count where they are drawn, with the steps of their pieces over this piece, the far one where those differ (`stack_reach`, from `Sag::reach`); $d_a$ is 0 on the outside of a stack. Walls (rims, joints, risers), whose normal runs along their stack or out of it, take the thickness $d$ of their layers; one that faces away from the light moves along $\mathbf{n}' = \mathbf{n} - 2\,(\mathbf{n}\cdot\mathbf{l})\,\mathbf{l}$, its normal mirrored about the light, by $d$, off its own paper and toward the light's side of its stack. $\tau_k$ is a texel of the level $k$ that is read; the two levels that a soft shadow mixes are each read at their own point.* Only what is drawn into the hall's map can shadow itself in it, so the floor, the walls and the roof test their own point: an offset there only moved the shadows away from what casts them. With $1.5\,\tau_h = 17$ cm before D67, the shadow of an arch's post on the wall began well beside the post. The paper needs the step across its stack because light shines through it: a face that looks away from the light must not count its own stack as a blocker. Its step off the paper grows with the level, because the filter of level $k$ compares depths up to two of its texels away, and on a coarse level the paper's own surface lies at depths that differ by more than $2\,\tau_0$ within that reach (D82). Surfaces of the hall that face away from the light skip both lookups.
 
 ### The blob under the plane
 
@@ -1041,7 +1073,6 @@ The gallery's pictures are scene textures, so the gallery's reference picture (F
 **Weak:**
 
 - **The shade inside a fold sees one panel.** Equation (30) takes the panel across the crease as the flap. A flap of several panels shades the face only as far as the first reaches, and a fold whose partner panel is a narrow sliver gets a narrow shade. Fixed on 2026-12-10: the dark wedge beside a crease pressed flat (D66).
-- **The turning flap is thicker by itself.** While a fold turns, the flap is a stack of its own with its own anchor. It meets the pile only when it lies flat.
 - **The hall's shadows are 6.45 cm texels.** The beams' shadows are soft enough to hide them, but a thin purlin's shadow far from the camera is blurred more than its penumbra asks. Fixed on 2026-12-10: texels of 1.6 cm by 11.2 cm (D67).
 - **The widest penumbra is limited** by the coarsest level: 33 cm for the dart at High, under a plane 13 m up; 22 cm at Low, under a plane 8.6 m up. Fixed on 2026-12-10: it stopped at 1.9 cm, under a plane 0.75 m up (D33).
 - **The coarsest levels are tiny.** The level of 4 × 4 texels holds the whole plane in a few texels, so a high plane's shadow is a soft blot whose shape is only roughly the plane's. That is what a penumbra of 30 cm does to a plane of 30 cm anyway.
