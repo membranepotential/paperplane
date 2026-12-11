@@ -94,7 +94,7 @@ impl Session {
                 let release = pending(state, &aiming.hand, self.gauge()).params().release();
                 let charge = match aiming.hand {
                     Hand::Charging(charging) => Charge::after(charging.held),
-                    Hand::Open => Charge::EMPTY,
+                    Hand::Open | Hand::Waiting(_) => Charge::EMPTY,
                 };
                 scene.polyline(&arc(&release, self.environment.gravity), Pen::PENCIL);
                 let mut pose = flight::pose(&release, model);

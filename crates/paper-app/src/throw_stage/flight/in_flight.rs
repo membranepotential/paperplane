@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use paper_flight::flex::{FlexModel, ReleaseShape, Shape};
 use paper_flight::{
-    AeroParams, Ending, Environment, FlightModel, Handling, PHYSICS_DT, RigidState, Simulation, SimulationError,
+    AeroParams, Ending, Environment, Handling, PHYSICS_DT, PaperFlight, Plane, RigidState, Simulation, SimulationError,
     ThrowParams, Trajectory,
 };
 use paper_fold::PlaneGeometry;
@@ -89,30 +89,21 @@ impl Bending {
 }
 
 impl Stepper {
-    /// The flight of `throw` of the plane of `model` with the switch "Paper
-    /// bends" at `paper`: the one place that chooses how a flight is
-    /// computed (D73, D68), for the player's throws and for the test throws
-    /// of [`FoldSearch`](super::fold_search::FoldSearch). `flex` is the plane's bending model; without one
-    /// the plane flies rigid with either paper and never folds up. Fails
-    /// like `Simulation::new`.
+    /// The flight of `throw` of `plane` with the switch "Paper bends" at
+    /// `paper`, for the player's throws and for the test throws of the
+    /// mark "can fold up" (`fold_search`, D77). How it flies is
+    /// chosen in `paper-flight` alone (`PaperFlight::new`, D68, D73), which
+    /// `paper-cli` calls too. Fails like `Simulation::new`.
     pub(super) fn new(
-        model: &FlightModel,
-        flex: Option<&Arc<FlexModel>>,
+        plane: Plane,
         paper: Paper,
         throw: ThrowParams,
         environment: Environment,
     ) -> Result<Stepper, SimulationError> {
-        let params = AeroParams::default();
-        Ok(match (flex, paper) {
-            (Some(flex), Paper::Stiff) => {
-                Stepper::Stiff(Simulation::stiff_watched(Arc::clone(flex), throw, environment, params)?)
-            }
-            (Some(flex), Paper::Bending) => {
-                let simulation = Simulation::flexible(Arc::clone(flex), throw, environment, params)?;
-                Stepper::Bending(Bending { simulation, flex: Arc::clone(flex), shapes: Vec::new(), turns: Vec::new() })
-            }
-            (None, Paper::Stiff | Paper::Bending) => {
-                Stepper::Stiff(Simulation::new(model.clone(), throw, environment, params)?)
+        Ok(match PaperFlight::new(plane, paper, throw, environment, AeroParams::default())? {
+            PaperFlight::Stiff(simulation) => Stepper::Stiff(simulation),
+            PaperFlight::Bending { simulation, flex } => {
+                Stepper::Bending(Bending { simulation, flex, shapes: Vec::new(), turns: Vec::new() })
             }
         })
     }
@@ -159,22 +150,23 @@ pub struct Flight {
 }
 
 impl Flight {
-    /// The flight at the moment of release, with the switch "Paper bends"
-    /// at `paper`. Works out the stiffness of the plane first if that has
-    /// not happened, and its bending model, which both papers need (D68):
-    /// a throw waits for the model rather than fold up by another rule
-    /// than the next throw.
+    /// The flight of `airframe` at the moment of release, with the switch
+    /// "Paper bends" at `paper`, once its bending model, which both papers
+    /// need (D68), is there: `None` before ([`Airframe::plane`]). A throw
+    /// then waits for the model rather than fold up by another rule than
+    /// the next throw, and no frame waits for it (D77).
     pub fn start(
-        airframe: &mut Airframe,
+        airframe: &Airframe,
         thrown: ThrowSettings,
         environment: Environment,
         paper: Paper,
-    ) -> Result<Flight, SimulationError> {
-        let flex = airframe.bending_model();
-        let mut stepper = Stepper::new(&airframe.model, flex.as_ref(), paper, thrown.params(), environment)?;
-        stepper.keep();
-        let kept = vec![*stepper.simulation().state()];
-        Ok(Flight { stepper, handling: airframe.handling, thrown, kept, steps: 0, owed: 0.0 })
+    ) -> Option<Result<Flight, SimulationError>> {
+        let plane = airframe.plane()?;
+        Some(Stepper::new(plane, paper, thrown.params(), environment).map(|mut stepper| {
+            stepper.keep();
+            let kept = vec![*stepper.simulation().state()];
+            Flight { stepper, handling: airframe.handling, thrown, kept, steps: 0, owed: 0.0 }
+        }))
     }
 
     pub fn thrown(&self) -> ThrowSettings {

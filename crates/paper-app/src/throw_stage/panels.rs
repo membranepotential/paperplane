@@ -23,7 +23,7 @@ use super::phase::{Aiming, Card, Hand, Landed, Phase, Replay, Series, SeriesDone
 use super::record::{self, Log, Record};
 use super::session::{Look, Session, pending};
 use super::settings::{Paper, ThrowMode, range};
-use super::{SERIES_THROWS, ThrowState, ThrowTab, balance, mark_angles, text};
+use super::{SERIES_THROWS, ThrowState, ThrowTab, balance, text};
 use crate::screen::{Areas, PanelAreas, ScreenFrame};
 use crate::state::Step;
 use crate::ui::registry::{self, TestId};
@@ -111,7 +111,7 @@ pub fn show(
     let (from_card, card) = match &session.phase {
         Phase::Landed(Landed { card: Card::Hidden, .. }) => (None, None),
         Phase::Landed(landed) => {
-            let marked = session.folds_above(mark_angles(state), landed.flown.paper());
+            let marked = session.mark_of(state, landed.origin, landed.flown.paper());
             result_card(ui, view, landed, session, marked)
         }
         Phase::SeriesDone(done) => series_card(ui, view, done, flight::is_flat_sheet(session.airframe.geometry())),
@@ -212,12 +212,12 @@ fn throw_panel(ui: &mut Ui, session: &Session, state: &mut ThrowState, touch: bo
             widgets::paragraph(ui, if touch { text::AIM_HELP_TOUCH } else { text::AIM_HELP });
             widgets::live_readout(ui, text::ANGLE, &Unit::Degrees.format(state.aim.elevation.degrees()));
             widgets::live_readout(ui, text::DIRECTION, &text::direction(state.aim.heading));
-            widgets::note(ui, &text::speeds(handling));
-            let marked = mark_angles(state);
-            if session.folds_above(marked, state.paper).is_some() {
+            widgets::note(ui, &text::speeds(handling, state.paper));
+            let marked = state.mark_angles();
+            if session.can_fold_from(marked, state.paper).is_some() {
                 widgets::note(ui, &text::fold_mark_for(marked.elevation));
             }
-            widgets::note(ui, text::release_error(handling.yaw_stability()));
+            widgets::note(ui, &text::release_error(handling.yaw_stability(), state.paper));
             refused(ui);
             widgets::separator(ui);
             balance::show(ui, &handling.balance);
@@ -230,11 +230,11 @@ fn throw_panel(ui: &mut Ui, session: &Session, state: &mut ThrowState, touch: bo
                 widgets::primary_button(ui, TestId::new("throw"), text::THROW, free).clicked()
             };
             widgets::separator(ui);
-            let folds = session.folds_above(state.angles, state.paper);
+            let folds = session.can_fold_from(state.mark_angles(), state.paper);
             speed_slider(ui, &mut state.speed, handling.throw_speeds().as_ref(), folds);
             // Right under the band it explains.
-            widgets::note(ui, &text::speeds(handling));
-            widgets::note(ui, text::release_error(handling.yaw_stability()));
+            widgets::note(ui, &text::speeds(handling, state.paper));
+            widgets::note(ui, &text::release_error(handling.yaw_stability(), state.paper));
             let angles = &mut state.angles;
             angle_slider(ui, "throw-angle", text::ANGLE, &mut angles.elevation, range::ELEVATION);
             refused(ui);
@@ -271,8 +271,9 @@ fn paper_note(ui: &mut Ui, session: &Session, paper: Paper) {
 /// The slider and the number field of the release speed. `speeds` are the
 /// speeds the plane takes: a yellow band on the slider where it glides and
 /// a named mark where it starts to loop, at the places the slider's handle
-/// has for those speeds. `folds` is the speed above which a throw can fold
-/// the plane up ([`super::Session::folds_above`]), a second named mark. Test
+/// has for those speeds. `folds` is the slowest speed at which a throw can
+/// fold the plane up ([`super::Session::can_fold_from`], D77), a second
+/// named mark. Test
 /// names: `throw-speed`, `throw-speed-number`, `throw-speed-band` and
 /// `throw-speed-mark-1`, `-2` for the marks in that order.
 fn speed_slider(ui: &mut Ui, speed: &mut f64, speeds: Option<&SpeedRange>, folds: Option<f64>) {
@@ -311,8 +312,8 @@ fn latest(events: &[FlightEvent], time: f64) -> Option<usize> {
     events.iter().rposition(|event| event.time() <= time)
 }
 
-/// The flight panel: the flight record, what happened in the flight, and
-/// the readouts of the plane the view shows. A press on an event shows its
+/// The flight panel: the flight record, the readouts of the plane the view
+/// shows, and what happened in the flight. A press on an event shows its
 /// moment in the replay. In the sheet of the `narrow` layout the tab names
 /// the panel, so it has no title of its own.
 fn flight_panel(ui: &mut Ui, session: &Session, state: &ThrowState, narrow: bool) -> Option<Command> {
@@ -320,18 +321,6 @@ fn flight_panel(ui: &mut Ui, session: &Session, state: &ThrowState, narrow: bool
         widgets::panel_title(ui, text::FLIGHT);
     }
     record::show(ui, &lines(session, &state.log));
-    let pressed = shown_flight(&session.phase).and_then(|(flown, time)| {
-        let events = &flown.report().events;
-        let now = matches!(session.phase, Phase::Replay(_)).then(|| latest(events, time)).flatten();
-        let mut pressed = None;
-        for (index, event) in events.iter().enumerate() {
-            let id = TestId::indexed("flight-event", index + 1);
-            if widgets::list_row(ui, id, index + 1, &text::event_at(event), now == Some(index)).clicked() {
-                pressed = Some(Command::Scrub(event.time()));
-            }
-        }
-        pressed
-    });
     widgets::separator(ui);
 
     let reading = reading(session, state);
@@ -360,7 +349,23 @@ fn flight_panel(ui: &mut Ui, session: &Session, state: &ThrowState, narrow: bool
     if let Phase::Series(Series { done, .. }) = &session.phase {
         widgets::live_readout(ui, text::THROWS, &text::progress(done.len(), SERIES_THROWS));
     }
-    pressed
+    // The list of events last: it is as long as the flight had events,
+    // and the readouts above it stay in sight on a laptop's screen (R13).
+    shown_flight(&session.phase).and_then(|(flown, time)| {
+        let events = &flown.report().events;
+        if !events.is_empty() {
+            widgets::separator(ui);
+        }
+        let now = matches!(session.phase, Phase::Replay(_)).then(|| latest(events, time)).flatten();
+        let mut pressed = None;
+        for (index, event) in events.iter().enumerate() {
+            let id = TestId::indexed("flight-event", index + 1);
+            if widgets::list_row(ui, id, index + 1, &text::event_at(event), now == Some(index)).clicked() {
+                pressed = Some(Command::Scrub(event.time()));
+            }
+        }
+        pressed
+    })
 }
 
 /// What the flight panel reads: the plane in flight, landed or replayed, or
@@ -502,6 +507,10 @@ pub(super) fn told(flown: &Flown) -> String {
     let report = flown.report();
     match flown.ending() {
         None => text::cut_off(flown.duration()),
+        Some(Ending::FoldedUp(fold)) => {
+            let speed = flown.state_at(fold.time).velocity.length();
+            text::folded_up(flown.ended_in_the_hand(), fold.time, speed)
+        }
         Some(ending) => {
             let behind = report.numbers.distance < 0.0;
             text::what_happened(&report.class, ending.landing().map(|landing| landing.obstacle).filter(|_| behind))
@@ -518,8 +527,11 @@ pub(super) fn told(flown: &Flown) -> String {
 ///
 /// A plane that folded up as it left the hand never flew: its card states
 /// no distance and no time, which would read "1.0 m in 0.0 s". A card of a
-/// plane that folded up says from which speed a throw can do that: `marked`,
-/// the mark "can fold up" for the flight's paper that the screen shows.
+/// plane that folded up says when and how fast ([`told`]), and from which
+/// speed a throw can do that: `marked`, the mark "can fold up" of the
+/// throw's angles and paper (D77). It cites the mark only at or below the
+/// speed thrown, which it is once the scan is done: the fold of this throw
+/// lowered it ([`Session::mark_of`]). The tip is [`card_tip`]'s.
 ///
 /// A flight of bending paper that left the hand unbent says so: it swung at
 /// the start as a real throw does not.
@@ -533,11 +545,13 @@ fn result_card(
     let compact = view.height() < COMPACT_BELOW;
     let flat_sheet = flight::is_flat_sheet(session.airframe.geometry());
     let flown = &landed.flown;
-    let FlightReport { numbers, tip, class, .. } = flown.report();
+    let report = flown.report();
+    let FlightReport { numbers, class, .. } = report;
+    let tip = card_tip(flown.paper(), report);
     let flew = !flown.ended_in_the_hand();
     let sentence = told(flown);
     let folds = match class {
-        FlightClass::FoldedUp { .. } => marked.map(text::may_fold),
+        FlightClass::FoldedUp { .. } => marked.filter(|mark| *mark <= flown.thrown.speed).map(text::can_fold_from),
         _ => None,
     };
     let unbent = (flown.paper() == Paper::Bending && flown.release_shape() == Some(ReleaseShape::Unsettled))
@@ -621,7 +635,7 @@ fn series_card(ui: &mut Ui, view: Rect, done: &SeriesDone, flat_sheet: bool) -> 
                 }))
             })
             .map_or_else(|| text::NONE_LANDED.to_owned(), |(shortest, longest)| text::range(shortest, longest));
-    let most = most_common(&done.throws);
+    let most = most_common(&done.throws, done.paper);
     let sentence = most.as_ref().map(|(sentence, count, _)| text::most_often(*count, done.throws.len(), sentence));
     let tip = most.and_then(|(_, _, tip)| tip);
     let change_in = step_to_change_in(tip.as_ref(), flat_sheet);
@@ -666,16 +680,30 @@ pub(super) fn step_to_change_in(tip: Option<&Tip>, flat_sheet: bool) -> Step {
 /// and the tip of the first of them. Among equals the one that came first.
 /// Two flights did the same thing if the card has the same sentence for
 /// them: "Looped." and "Looped twice." are two things.
-fn most_common(throws: &[SeriesThrow]) -> Option<(String, usize, Option<Tip>)> {
+fn most_common(throws: &[SeriesThrow], paper: Paper) -> Option<(String, usize, Option<Tip>)> {
     let mut counts: Vec<(String, usize, Option<Tip>)> = Vec::new();
     for throw in throws {
         let sentence = text::sentence(&throw.report.class);
         match counts.iter_mut().find(|(counted, _, _)| *counted == sentence) {
             Some((_, count, _)) => *count += 1,
-            None => counts.push((sentence, 1, throw.report.tip)),
+            None => counts.push((sentence, 1, card_tip(paper, &throw.report))),
         }
     }
     counts.into_iter().rev().max_by_key(|(_, count, _)| *count)
+}
+
+/// The tip of a flight report that a card shows (R13). The report works
+/// its tips out from the plane's stiff handling: the speeds it glides at,
+/// its balance and its turn. So a card of bending paper, whose flight they
+/// may not describe, shows none. Nor does a card of a fold-up: its tip
+/// "Throw it slower" names a speed of the stiff handling, and a slow toss
+/// that climbs steeply folds some planes up too. That card cites the mark
+/// "can fold up" instead (D77).
+fn card_tip(paper: Paper, report: &FlightReport) -> Option<Tip> {
+    match (paper, &report.class) {
+        (Paper::Bending, _) | (Paper::Stiff, FlightClass::FoldedUp { .. }) => None,
+        (Paper::Stiff, _) => report.tip,
+    }
 }
 
 /// What a replay offers besides its time slider in the tool row. It stands
@@ -713,6 +741,7 @@ fn hint(phase: &Phase, mode: ThrowMode, touch: bool, sheet: bool) -> (Cow<'stati
         (Phase::Aiming(Aiming { hand: Hand::Charging(_), .. }), _) => {
             by_pointer(text::HINT_CHARGING, text::HINT_CHARGING_TOUCH)
         }
+        (Phase::Aiming(Aiming { hand: Hand::Waiting(_), .. }), _) => Cow::Borrowed(text::HINT_WAITING),
         (Phase::Aiming(_), ThrowMode::AimAndHold) => by_pointer(text::HINT_AIM, text::HINT_AIM_TOUCH),
         (Phase::Aiming(_), ThrowMode::Exact) => {
             by_pointer(if sheet { text::HINT_EXACT_SHEET } else { text::HINT_EXACT }, text::HINT_EXACT_TOUCH)
@@ -771,14 +800,14 @@ mod tests {
     fn what_most_throws_of_a_series_did_is_named_with_its_count_and_tip() {
         let glide = || throw(FlightClass::Glide, None);
         let wall = || throw(FlightClass::HitWall, Some(Tip::ThrowFlatter));
-        let most = most_common(&[glide(), wall(), wall(), glide(), wall()]).expect("five throws");
+        let most = most_common(&[glide(), wall(), wall(), glide(), wall()], Paper::Stiff).expect("five throws");
         assert_eq!(most, ("Hit the wall.".to_owned(), 3, Some(Tip::ThrowFlatter)));
-        let first = most_common(&[wall(), glide()]).expect("two throws");
+        let first = most_common(&[wall(), glide()], Paper::Stiff).expect("two throws");
         assert_eq!((first.0.as_str(), first.1), ("Hit the wall.", 1), "among equals the first");
-        assert_eq!(most_common(&[]), None);
+        assert_eq!(most_common(&[], Paper::Stiff), None);
         // One loop and two loops are not the same flight.
         let loops = |loops| throw(FlightClass::Loop { loops }, None);
-        assert_eq!(most_common(&[loops(1), loops(2), loops(2)]).expect("three").0, "Looped twice.");
+        assert_eq!(most_common(&[loops(1), loops(2), loops(2)], Paper::Stiff).expect("three").0, "Looped twice.");
     }
 
     #[test]

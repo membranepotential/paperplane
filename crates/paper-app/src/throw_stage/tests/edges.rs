@@ -165,8 +165,10 @@ fn wings_that_fold_in_the_air_end_the_flight_with_that_sentence() {
     let fold_up = FoldUp { time: 1.0, position: at, member, load_factor: 7.0 };
     let folded = Flown::from_states(states, Some(Ending::FoldedUp(fold_up)), &player.handling());
     assert_eq!(folded.report().class, FlightClass::FoldedUp { member }, "the report names the end");
+    let sentence = crate::throw_stage::panels::told(&folded);
+    let speed = folded.state_at(1.0).velocity.length();
+    assert_eq!(sentence, text::folded_up(false, 1.0, speed), "when and how fast");
     player.show_landed(folded);
-    let sentence = text::sentence(&FlightClass::FoldedUp { member });
     assert!(player.app.shows_text(&sentence), "the card says what happened: {sentence}");
     assert!(player.app.shows_text(&Unit::Metres.format(at.x)), "and how far the plane had come");
     assert!(player.app.is_visible("throw-again"));
@@ -233,6 +235,7 @@ fn another_plane_in_mid_flight_ends_the_flight_and_starts_a_new_record() {
     assert!(matches!(player.phase(), Phase::Aiming(_)));
     assert_ne!(player.app.core().app().thrown_plane(), Some(&dart));
     assert!(player.state().log.throws().is_empty(), "the record of the dart does not show for the sheet");
+    player.bend_now();
     player.app.click("throw").expect("the settings stayed exact");
     player.land();
     assert_eq!(player.state().log.throws().len(), 1);

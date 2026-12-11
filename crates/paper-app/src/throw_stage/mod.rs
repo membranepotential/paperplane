@@ -227,7 +227,8 @@ impl Default for ThrowState {
             speed: 6.0,
             angles: ReleaseAngles::default(),
             aim: Aim::default(),
-            paper: Paper::default(),
+            // Off at the start of every session (D73).
+            paper: Paper::Stiff,
             throws: 0,
             log: Log::default(),
             airframes: Airframes::default(),
@@ -244,6 +245,15 @@ impl ThrowState {
     /// The throw the exact fields describe.
     pub fn settings(&self) -> ThrowSettings {
         ThrowSettings { speed: self.speed, angles: self.angles }
+    }
+
+    /// The release angles of the mark "can fold up" for the next throw as
+    /// the panel stands (D77): the exact fields, or the aim.
+    fn mark_angles(&self) -> ReleaseAngles {
+        match self.mode {
+            ThrowMode::Exact => mark_angles(ThrowMode::Exact, self.angles),
+            ThrowMode::AimAndHold => mark_angles(ThrowMode::AimAndHold, self.aim.with(0.0).angles),
+        }
     }
 
     fn hold(&mut self, thrown: ThrowSettings) {
@@ -348,13 +358,24 @@ fn hand_camera(radius: f64, aspect: f64) -> Camera {
     camera::framed(subject, HAND_YAW, HAND_PITCH, HAND_ROOM, aspect)
 }
 
-/// The release angles the mark "can fold up" is searched for and shown at:
-/// those of the exact fields, or by aim and hold those of a casual throw
-/// (`ReleaseAngles::default`).
-fn mark_angles(state: &ThrowState) -> ReleaseAngles {
-    match state.mode {
-        ThrowMode::Exact => state.angles,
-        ThrowMode::AimAndHold => ReleaseAngles::default(),
+/// Degrees the aim's elevation is rounded to for the mark "can fold up"
+/// (D77): a mark of its own for every aim would start a new scan at every
+/// small move of the pointer.
+const MARK_AIM_STEP: f64 = 5.0;
+
+/// The release angles of the mark "can fold up" (D77) for a throw made in
+/// `mode` that is meant to leave the hand at `intended`, before the arm's
+/// error. Exact values are their own case. By aim and hold it is the
+/// aim, its elevation rounded to [`MARK_AIM_STEP`] and straight down the
+/// hall: a throw to the side flies the same flight turned. The arm's error
+/// is in the scan's test throws, not in the case.
+fn mark_angles(mode: ThrowMode, intended: ReleaseAngles) -> ReleaseAngles {
+    match mode {
+        ThrowMode::Exact => intended,
+        ThrowMode::AimAndHold => {
+            let elevation = (intended.elevation.degrees() / MARK_AIM_STEP).round() * MARK_AIM_STEP;
+            ReleaseAngles { elevation: Angle::from_degrees(elevation), heading: Angle::ZERO, ..intended }
+        }
     }
 }
 

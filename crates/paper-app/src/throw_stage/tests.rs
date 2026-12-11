@@ -6,7 +6,7 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, TouchDeviceId, Touc
 use paper_flight::{Ending, Environment, Handling, Landing, Obstacle, PHYSICS_DT, RigidState};
 use paper_geom::{Angle, DQuat, DVec3};
 
-use super::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, STEPS_PER_FRAME, interval};
+use super::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, Readiness, STEPS_PER_FRAME, interval};
 use super::phase::{Flying, Landed, Phase, ThrowOrigin};
 use super::session::Session;
 use super::settings::{Aim, Paper, ReleaseAngles, Strength, ThrowMode, ThrowSettings};
@@ -18,6 +18,7 @@ use crate::state::{ScreenMut, Stage};
 mod bending;
 mod edges;
 mod flying;
+mod fold_mark;
 mod input;
 mod landing;
 mod layout;
@@ -67,7 +68,28 @@ impl Player {
         Player::at(Headless::new(844.0, 390.0).scale(2.0).touch(true))
     }
 
-    fn at(mut app: Headless) -> Player {
+    /// The Throw step of `app` with the plane's bending model there, as
+    /// natively after a moment on another screen (`Core::get_ready_to_fly`):
+    /// a throw flies at once, in the frame it is made.
+    fn at(app: Headless) -> Player {
+        let mut player = Player::at_first_sight(app);
+        player.bend_now();
+        player
+    }
+
+    /// Works the bending model of the plane in the hand out now, waiting
+    /// for its thread, as a test may and a frame never does (D77).
+    fn bend_now(&mut self) {
+        if let ScreenMut::Throw { stage, .. } = self.app.core_mut().app_mut().screen_mut()
+            && let Ok(session) = stage.session.as_mut()
+        {
+            session.airframe.bend_now();
+        }
+    }
+
+    /// The Throw step of `app` as it opens, the plane's bending model still
+    /// to be worked out (D73, D77).
+    fn at_first_sight(mut app: Headless) -> Player {
         let queue = Queue::default();
         app.core().egui_ctx().add_plugin(queue.clone());
         app.click("step-throw").expect("the dart can be thrown");
@@ -242,6 +264,33 @@ impl Player {
         self.on_screen(point).is_some_and(|at| self.view().contains(at))
     }
 
+    /// Draws frames until the bending model of the plane in the hand is
+    /// there. Natively a thread works it out, whose time no frame knows
+    /// (D77), so this waits for at most a minute of the clock on the wall.
+    fn until_bent(&mut self) {
+        let start = std::time::Instant::now();
+        while self.session().airframe.readiness() == Readiness::Waiting {
+            assert!(start.elapsed().as_secs() < 60, "the bending model takes more than a minute");
+            self.app.advance(FRAME);
+        }
+        self.app.advance(FRAME);
+    }
+
+    /// Draws frames until the screen's scan for the mark "can fold up" of
+    /// the panel as it stands, with `paper`, is done: at most a minute of
+    /// frames.
+    fn until_marked(&mut self, paper: Paper) {
+        for _ in 0..(60.0 / FRAME) as usize {
+            let angles = self.state().mark_angles();
+            if self.session().airframe.scanned(angles, paper) {
+                self.app.advance(FRAME);
+                return;
+            }
+            self.app.advance(FRAME);
+        }
+        panic!("the scan for the mark takes more than a minute of frames");
+    }
+
     /// Lets time pass until the stage is no longer in a flight or a
     /// series, for at most `seconds`, and the screen shows the end.
     fn until_done(&mut self, seconds: f64) {
@@ -323,12 +372,14 @@ fn the_flights_of_the_gallery_planes_are_printed() {
         airframe.stiffen();
         let stiffened = start.elapsed().as_secs_f64() * 1e3;
         println!("{:<16} model and handling {modelled:.1} ms, stiffness {stiffened:.1} ms", origin.id());
-        println!("{:<16} {}", "", text::speeds(airframe.handling()));
+        println!("{:<16} {}", "", text::speeds(airframe.handling(), Paper::Stiff));
         println!("{:<16} {}", "", text::verdict(airframe.handling().balance.verdict()));
+        airframe.bend_now();
         for strength in Strength::ALL {
             let thrown = ThrowSettings { speed: strength.speed(), angles: ReleaseAngles::default() };
-            let mut flight =
-                Flight::start(&mut airframe, thrown, Environment::default(), Paper::Stiff).expect("inside the hall");
+            let mut flight = Flight::start(&airframe, thrown, Environment::default(), Paper::Stiff)
+                .expect("the bending model is worked out")
+                .expect("inside the hall");
             let start = std::time::Instant::now();
             let mut steps = 0;
             let end = loop {
@@ -378,7 +429,8 @@ fn the_bending_of_the_gallery_planes_is_printed() {
         let mut airframe = Airframe::new(ready.geometry(), &environment).expect("a plane has paper");
         airframe.stiffen();
         let start = std::time::Instant::now();
-        let paper = airframe.ready_for(Paper::Bending);
+        airframe.bend_now();
+        let paper = airframe.flies(Paper::Bending);
         let prepared = start.elapsed().as_secs_f64() * 1e3;
         let mut marks = Vec::new();
         for paper in [Paper::Stiff, Paper::Bending] {
@@ -387,7 +439,7 @@ fn the_bending_of_the_gallery_planes_is_printed() {
             let frames =
                 std::iter::from_fn(|| airframe.search_folds(angles, paper, &environment).then_some(())).count();
             let cost = start.elapsed().as_secs_f64() * 1e3;
-            let mark = rounded(airframe.folds_above(angles, paper));
+            let mark = rounded(airframe.can_fold_from(angles, paper));
             marks.push(format!("{paper:?} {mark} m/s ({} frames, {cost:.0} ms)", frames + 1));
         }
         println!(
@@ -401,7 +453,7 @@ fn the_bending_of_the_gallery_planes_is_printed() {
                 .into_iter()
                 .map(|paper| {
                     while airframe.search_folds(angles, paper, &environment) {}
-                    format!("{paper:?} {}", rounded(airframe.folds_above(angles, paper)))
+                    format!("{paper:?} {}", rounded(airframe.can_fold_from(angles, paper)))
                 })
                 .collect();
             println!("{:<16} {elevation:>2.0}° up: can fold up {}", "", marks.join(", "));
@@ -409,7 +461,9 @@ fn the_bending_of_the_gallery_planes_is_printed() {
         for speed in [5.0, 10.0, 15.0, 20.0] {
             for paper in [Paper::Stiff, Paper::Bending] {
                 let thrown = ThrowSettings { speed, angles: ReleaseAngles::default() };
-                let mut flight = Flight::start(&mut airframe, thrown, environment, paper).expect("inside the hall");
+                let mut flight = Flight::start(&airframe, thrown, environment, paper)
+                    .expect("the bending model is worked out")
+                    .expect("inside the hall");
                 let start = std::time::Instant::now();
                 let end = loop {
                     if let (_, Some(end)) = flight.run(FAST_STEPS_PER_FRAME) {

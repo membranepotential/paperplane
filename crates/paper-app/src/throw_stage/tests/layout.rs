@@ -7,7 +7,7 @@ use super::{FRAME, Player};
 use crate::graphics::{Api, Graphics};
 use crate::headless::Headless;
 use crate::state::Step;
-use crate::throw_stage::phase::Phase;
+use crate::throw_stage::phase::{Aiming, Hand, Phase};
 use crate::throw_stage::settings::ThrowMode;
 use crate::throw_stage::{release_point, text};
 use crate::ui::layout::Form;
@@ -161,9 +161,10 @@ fn the_hints_fit_the_narrowest_phone() {
         shows(&player, text::HINT_SERIES_TOUCH);
         player.until_done(600.0);
         shows(&player, text::HINT_SERIES_DONE_TOUCH);
-        player.app.click("throw-again").expect("the card offers it");
-        player.land();
         player.state().mode = ThrowMode::Exact;
+        player.app.advance(FRAME);
+        player.app.click("throw").expect("the tool row offers it");
+        player.land();
         player.app.advance(0.5);
         player.app.tap_lasting("view", 0.2).expect("the view is there");
         player.app.advance(FRAME);
@@ -233,14 +234,20 @@ fn entering_the_step_leaves_the_stiffness_for_the_second_frame_and_keeps_it_for_
     player.app.core_mut().app_mut().go_to(Step::Throw).expect("the dart can be thrown");
     assert!(player.session().airframe.is_stiffened(), "coming back finds the plane as it was left");
 
-    // A throw in the very first frame does not wait for the second.
+    // A throw in the very first frame does not wait for the second: it
+    // works out the stiffness at once and waits in the hand for the
+    // bending model, which no frame waits for (D77).
     let mut player = Player::desktop();
     player.app.click("step-shape").expect("the steps are in the top bar");
     player.state().airframes = Default::default();
     player.state().mode = ThrowMode::Exact;
     player.app.core_mut().app_mut().go_to(Step::Throw).expect("the dart can be thrown");
     player.key_down(Key::Space);
-    assert!(matches!(player.phase(), Phase::Flying(_)), "the throw works out what it needs");
+    assert!(player.session().airframe.is_stiffened(), "the throw works out the stiffness it needs");
+    let waits = matches!(player.phase(), Phase::Aiming(Aiming { hand: Hand::Waiting(_), .. }));
+    assert!(waits || cfg!(target_arch = "wasm32"), "and waits for the bending model: {:?}", player.phase());
+    player.until_bent();
+    assert!(matches!(player.phase(), Phase::Flying(_)), "then it flies");
 }
 
 /// With the exact values, a window 800 points high shows what a player

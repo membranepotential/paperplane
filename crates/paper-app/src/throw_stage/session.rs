@@ -5,16 +5,17 @@
 //! session, and `scene` builds the 3D view from it.
 
 use egui::{Pos2, Rect, Ui, Vec2};
-use paper_flight::{Environment, PHYSICS_DT};
+use paper_flight::{Ending, Environment, PHYSICS_DT};
 use paper_geom::DVec3;
 use paper_render::{Camera, Pose};
 
 use super::camera::{Follow, OwnView};
 use super::controls::Controls;
-use super::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Pace, Readiness, STEPS_PER_FRAME};
+use super::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, Readiness, STEPS_PER_FRAME};
 use super::panels::Command;
 use super::phase::{
     Aiming, Card, Charging, Flying, Hand, Landed, Phase, Replay, Series, SeriesDone, SeriesThrow, ThrowOrigin, Trigger,
+    Waiting,
 };
 use super::settings::{Charge, Gauge, Paper, ReleaseAngles, ThrowMode, ThrowSettings, aim, released, scattered};
 use super::{
@@ -75,11 +76,26 @@ impl Session {
         Gauge::for_plane(self.airframe.handling().throw_speeds().as_ref())
     }
 
-    /// The release speed above which a throw at `angles` can fold the plane
-    /// up in the hall, with the switch "Paper bends" at `paper`
-    /// ([`Airframe::folds_above`]).
-    pub(super) fn folds_above(&self, angles: ReleaseAngles, paper: Paper) -> Option<f64> {
-        self.airframe.folds_above(angles, paper)
+    /// The mark "can fold up" for throws at `angles` with the switch
+    /// "Paper bends" at `paper` ([`Airframe::can_fold_from`]).
+    pub(super) fn can_fold_from(&self, angles: ReleaseAngles, paper: Paper) -> Option<f64> {
+        self.airframe.can_fold_from(angles, paper)
+    }
+
+    /// The mark "can fold up" of the throw `origin` made with `paper`: the
+    /// mark of its intended angles (D77). A card cites it.
+    pub(super) fn mark_of(&self, state: &ThrowState, origin: ThrowOrigin, paper: Paper) -> Option<f64> {
+        self.can_fold_from(mark_angles(origin.mode(), self.intended(state, origin).angles), paper)
+    }
+
+    /// Lowers the mark "can fold up" to a throw of the player's that folded
+    /// the plane up (D77): a throw made as `origin` says, meant to leave the
+    /// hand at `intended`.
+    fn note_fold(&mut self, flown: &Flown, origin: ThrowOrigin, intended: ThrowSettings) {
+        if matches!(flown.ending(), Some(Ending::FoldedUp(_))) {
+            let angles = mark_angles(origin.mode(), intended.angles);
+            self.airframe.folded(angles, flown.paper(), flown.thrown.speed);
+        }
     }
 
     pub(super) fn new(airframe: Airframe, environment: Environment, plane: &FlightReady) -> Session {
@@ -124,7 +140,7 @@ impl Session {
             let reach = frame.view.to_screen(release_point() + DVec3::Y * self.radius);
             let keep_free = reach.map(|reach| Rect::from_center_size(hand, Vec2::splat(2.0 * hand.distance(reach))));
             let speeds = self.airframe.handling().throw_speeds();
-            let folds = self.folds_above(mark_angles(state), state.paper);
+            let folds = self.can_fold_from(state.mark_angles(), state.paper);
             let place = hud::gauge_rect(at, above, frame.view.rect, keep_free);
             hud::charge_gauge(ui, place, Charge::after(charging.held), self.gauge(), speeds, folds);
             if charging.by == Trigger::Pointer {
@@ -152,7 +168,7 @@ impl Session {
         // flight is computed.
         let quiet = !matches!(self.phase, Phase::Flying(_) | Phase::Series(_));
         if quiet {
-            waits |= self.airframe.search_folds(mark_angles(state), state.paper, &self.environment);
+            waits |= self.airframe.search_folds(state.mark_angles(), state.paper, &self.environment);
         }
         self.shown = true;
         state.airframes.keep(&self.airframe);
@@ -218,23 +234,27 @@ impl Session {
             // The button is off then (`panels::can_throw`).
             (Command::Throw, phase @ (Phase::Series(_) | Phase::Replay(_))) => phase,
             (Command::Throw, _) => self.launch(state, state.settings(), ThrowOrigin::Exact, on_screen),
-            (Command::ThrowAgain, phase) => self.again(state, &phase, on_screen),
-            (Command::Series, phase) => {
-                let paper = self.airframe.ready_for(state.paper);
+            // "Throw again" on the card of a series throws the series again
+            // (R13): the card is of twenty throws, and the button keeps to
+            // them. After a flip of the switch that is the same twenty the
+            // other way, as "Throw it 20 times" throws them.
+            (Command::ThrowAgain, phase) if !matches!(phase, Phase::SeriesDone(_)) => {
+                self.again(state, &phase, on_screen)
+            }
+            (Command::Series | Command::ThrowAgain, phase) => {
                 let (origin, base, seed) = match phase {
                     // The switch "Paper bends" was flipped since this
                     // series: the same twenty throws the other way (D73).
-                    Phase::SeriesDone(done) if done.paper != paper => (done.origin, done.base, done.seed),
+                    // A series flew, so whether the plane bends is known.
+                    Phase::SeriesDone(done) if done.paper != self.airframe.flies(state.paper) => {
+                        (done.origin, done.base, done.seed)
+                    }
                     phase => {
                         let origin = self.repeat(state, phase.origin());
                         (origin, self.intended(state, origin), state.throws)
                     }
                 };
-                let series = Series { origin, base, seed, paper, done: Vec::new(), current: None };
-                state.throws += SERIES_THROWS as u64;
-                self.series_steps = FAST_STEPS_PER_FRAME;
-                self.back_to_hand();
-                Phase::Series(series)
+                self.begin_series(state, origin, base, seed)
             }
             (Command::StopSeries, Phase::Series(_)) => Phase::default(),
             (Command::Replay, Phase::Landed(landed)) => {
@@ -313,7 +333,9 @@ impl Session {
         }
     }
 
-    /// Starts the flight of `thrown`, or says why it cannot start.
+    /// Starts the flight of `thrown`, or says why it cannot start. Before
+    /// the plane's bending model is there, the throw waits in the hand
+    /// ([`Hand::Waiting`], D77).
     pub(super) fn launch(
         &mut self,
         state: &mut ThrowState,
@@ -321,8 +343,10 @@ impl Session {
         origin: ThrowOrigin,
         on_screen: &Camera,
     ) -> Phase {
-        match Flight::start(&mut self.airframe, thrown, self.environment, state.paper) {
-            Ok(flight) => {
+        self.airframe.poll_bending();
+        match Flight::start(&self.airframe, thrown, self.environment, state.paper) {
+            None => Phase::Aiming(Aiming { hand: Hand::Waiting(Waiting::Throw { thrown, origin }), refused: None }),
+            Some(Ok(flight)) => {
                 state.hold(thrown);
                 state.throws += 1;
                 self.look = Look::Staged;
@@ -330,11 +354,34 @@ impl Session {
                 self.cut = false;
                 Phase::Flying(Flying { flight, origin, pace: Pace::RealTime, shown_for: 0.0 })
             }
-            Err(error) => {
+            Some(Err(error)) => {
                 self.back_to_hand();
                 Phase::Aiming(Aiming { hand: Hand::Open, refused: Some(error) })
             }
         }
+    }
+
+    /// Starts "Throw it 20 times" of `base`, made as `origin`, with the
+    /// scatter of `seed`. Before the plane's bending model is there, it
+    /// waits in the hand as a throw does (D77): only then is it known
+    /// whether the plane can bend, which decides the series' paper.
+    pub(super) fn begin_series(
+        &mut self,
+        state: &mut ThrowState,
+        origin: ThrowOrigin,
+        base: ThrowSettings,
+        seed: u64,
+    ) -> Phase {
+        self.airframe.poll_bending();
+        if self.airframe.plane().is_none() {
+            let waiting = Waiting::Series { origin, base, seed };
+            return Phase::Aiming(Aiming { hand: Hand::Waiting(waiting), refused: None });
+        }
+        let paper = self.airframe.flies(state.paper);
+        state.throws += SERIES_THROWS as u64;
+        self.series_steps = FAST_STEPS_PER_FRAME;
+        self.back_to_hand();
+        Phase::Series(Series { origin, base, seed, paper, done: Vec::new(), current: None })
     }
 
     /// Throws the player's aim with `charge`, with the error of a real arm.
@@ -399,6 +446,13 @@ impl Session {
             Phase::Aiming(Aiming { hand: Hand::Charging(Charging { held, by }), refused: None })
         };
         match (state.mode, aiming.hand) {
+            // A throw that waits for the bending model goes once it is
+            // there. Escape, or the right button, calls it off.
+            (_, Hand::Waiting(waiting)) => match (controls.cancelled, waiting) {
+                (true, _) => Phase::default(),
+                (false, Waiting::Throw { thrown, origin }) => self.launch(state, thrown, origin, on_screen),
+                (false, Waiting::Series { origin, base, seed }) => self.begin_series(state, origin, base, seed),
+            },
             (ThrowMode::Exact, _) if controls.space.pressed => {
                 self.launch(state, state.settings(), ThrowOrigin::Exact, on_screen)
             }
@@ -481,6 +535,7 @@ impl Session {
             None => Phase::Flying(flying),
             Some(end) => {
                 let flown = flying.flight.flown(end);
+                self.note_fold(&flown, flying.origin, self.intended(state, flying.origin));
                 state.log.add(flown.path(record::LINE_POINTS));
                 let landed = Landed::new(flown, flying.origin, &self.airframe);
                 self.settle = SETTLE + landed.comes_to_rest_in();
@@ -558,9 +613,12 @@ impl Session {
                 Some(flight) => flight,
                 None => {
                     let thrown = scattered(series.base, series.seed, series.done.len());
-                    match Flight::start(&mut self.airframe, thrown, self.environment, series.paper) {
-                        Ok(flight) => flight,
-                        Err(error) => return Phase::Aiming(Aiming { hand: Hand::Open, refused: Some(error) }),
+                    match Flight::start(&self.airframe, thrown, self.environment, series.paper) {
+                        Some(Ok(flight)) => flight,
+                        Some(Err(error)) => return Phase::Aiming(Aiming { hand: Hand::Open, refused: Some(error) }),
+                        // A series begins once the bending model is there
+                        // (`begin_series`), so this does not happen.
+                        None => return Phase::Series(series),
                     }
                 }
             };
@@ -571,6 +629,7 @@ impl Session {
                 None => series.current = Some(flight),
                 Some(end) => {
                     let flown = flight.flown(end);
+                    self.note_fold(&flown, series.origin, series.base);
                     let path = flown.path(SERIES_LINE_POINTS);
                     state.log.add(path.clone());
                     series.done.push(SeriesThrow::of(&flown, path));
@@ -604,9 +663,12 @@ impl Session {
     }
 }
 
-/// The throw a release right now would make, before the error of the arm.
+/// The throw a release right now would make, before the error of the arm,
+/// or the one that waits in the hand.
 pub(super) fn pending(state: &ThrowState, hand: &Hand, gauge: Gauge) -> ThrowSettings {
     match (state.mode, hand) {
+        (_, Hand::Waiting(Waiting::Throw { thrown, .. })) => *thrown,
+        (_, Hand::Waiting(Waiting::Series { base, .. })) => *base,
         (ThrowMode::Exact, _) => state.settings(),
         (ThrowMode::AimAndHold, Hand::Charging(charging)) => state.aim.with(gauge.speed(Charge::after(charging.held))),
         (ThrowMode::AimAndHold, Hand::Open) => state.aim.with(gauge.speed(Charge::EMPTY)),

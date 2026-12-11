@@ -4,18 +4,17 @@
 
 use std::sync::Arc;
 
-use paper_flight::flex::FlexModel;
 use paper_flight::structure::{StiffnessParams, Structure};
 use paper_flight::{AeroParams, Environment, FlightModel, Handling, ModelError};
 use paper_fold::PlaneGeometry;
 
 use super::bending::{Bendable, Job, READY_AFTER, RUNS_BESIDE, Readiness, Unbendable};
-use super::fold_search::{FOLD_SEARCH_STEPS_PER_FRAME, FoldCase, FoldSearch, FoldSpeeds, KEPT_FOLD_SPEEDS};
+use super::fold_search::{FOLD_SEARCH_STEPS_PER_FRAME, FoldCase, FoldSpeeds};
 use super::{BUILDS, Builds, builds};
 use crate::plane::FlightReady;
-use crate::throw_stage::settings::{Paper, ReleaseAngles};
+use crate::throw_stage::settings::{Gauge, Paper, ReleaseAngles};
 #[cfg(test)]
-use paper_flight::flex::FlexError;
+use paper_flight::flex::{FlexError, FlexModel};
 
 /// How stiff a plane is, once that is worked out.
 #[derive(Debug, Clone)]
@@ -102,44 +101,41 @@ impl Airframe {
         }
     }
 
-    /// The release speed above which a throw at the release angles `angles`
-    /// can fold the plane up, in m/s, for a flight with the switch "Paper
-    /// bends" at `paper`: found by test throws of the way the plane then
-    /// flies ([`Airframe::flies`], [`FoldSearch`]), so that the mark "can
-    /// fold up" and the card's sentence are true of the throws the player
-    /// makes, and the marks of the two papers differ only by the paper.
-    /// `None` until [`Airframe::search_folds`] has found it for this paper
-    /// and these angles, if no speed of the slider reaches the limit, and
-    /// for a plane without a bending model, which never folds up.
-    pub fn folds_above(&self, angles: ReleaseAngles, paper: Paper) -> Option<f64> {
-        let case = FoldCase { paper: self.flies(paper), angles };
-        let known = self.fold_speeds.known.iter().find(|(known, _)| *known == case);
-        known.and_then(|(_, speed)| *speed)
+    /// The mark "can fold up" for throws at the release angles `angles`
+    /// with the switch "Paper bends" at `paper` (D77): the slowest speed of
+    /// the slider, in m/s, at which a throw of the way the plane then flies
+    /// ([`Airframe::flies`]) folded it up, test or real. So the marks of the
+    /// two papers differ only by the paper. `None` until
+    /// [`Airframe::search_folds`] has scanned the slider for this case, if
+    /// no throw folds the plane up, and for a plane without a bending
+    /// model, which never folds up.
+    pub fn can_fold_from(&self, angles: ReleaseAngles, paper: Paper) -> Option<f64> {
+        self.fold_speeds.mark(FoldCase { paper: self.flies(paper), angles })
     }
 
-    /// One frame of the search for the speed above which a throw at
-    /// `angles` with the switch at `paper` can fold the plane up in the air
-    /// of `environment`: at most [`FOLD_SEARCH_STEPS_PER_FRAME`] physics
-    /// steps. A search for another case is given up. Returns whether the
-    /// speed is still being searched, so the screen asks for the next frame.
-    /// Nothing to do before the bending model is known.
+    /// One frame of the scan for the mark of `angles` and `paper` in the
+    /// air of `environment`: at most [`FOLD_SEARCH_STEPS_PER_FRAME`]
+    /// physics steps. Returns whether the scan goes on, so the screen asks
+    /// for the next frame. Nothing to do before the bending model is known.
     pub fn search_folds(&mut self, angles: ReleaseAngles, paper: Paper, environment: &Environment) -> bool {
         let case = FoldCase { paper: self.flies(paper), angles };
+        let gauge = Gauge::for_plane(self.handling.throw_speeds().as_ref());
         let Bendable::Known(Ok(flex)) = &self.bendable else { return false };
-        let speeds = &mut self.fold_speeds;
-        if speeds.known.iter().any(|(known, _)| *known == case) {
-            return false;
-        }
-        let search = match &mut speeds.search {
-            Some(search) if search.case == case => search,
-            other => other.insert(FoldSearch::new(flex, case, environment)),
-        };
-        let Some(found) = search.run(FOLD_SEARCH_STEPS_PER_FRAME, flex, environment) else { return true };
-        speeds.search = None;
-        speeds.known.push((case, found));
-        let extra = speeds.known.len().saturating_sub(KEPT_FOLD_SPEEDS);
-        speeds.known.drain(..extra);
-        false
+        self.fold_speeds.search(case, flex, environment, gauge, FOLD_SEARCH_STEPS_PER_FRAME)
+    }
+
+    /// Whether the scan for the mark of `angles` and `paper` is done.
+    #[cfg(test)]
+    pub fn scanned(&self, angles: ReleaseAngles, paper: Paper) -> bool {
+        self.fold_speeds.scanned(FoldCase { paper: self.flies(paper), angles })
+    }
+
+    /// A throw of the player's at `speed` with the release angles of the
+    /// mark `angles` and paper `paper` folded the plane up: the mark of
+    /// that case goes down to it if it stood higher, so the screen never
+    /// states a limit that a throw of the plane contradicts (D77).
+    pub fn folded(&mut self, angles: ReleaseAngles, paper: Paper, speed: f64) {
+        self.fold_speeds.folded(FoldCase { paper: self.flies(paper), angles }, speed);
     }
 
     pub(super) fn structure(&mut self) -> Option<Arc<Structure>> {
@@ -187,27 +183,56 @@ impl Airframe {
     }
 
     /// One frame of `dt` seconds of the throw screen: starts the work on the
-    /// bending, or takes its result once it has had [`READY_AFTER`] seconds
-    /// of frames. The frame that starts it does not take it, so the player
-    /// sees "One moment" before the browser works.
+    /// bending, or, once it has had [`READY_AFTER`] seconds of frames, takes
+    /// its result if it is done. The frame that starts it does not ask, so
+    /// the player sees "One moment" before the browser works.
     pub fn prepare_bending(&mut self, dt: f64) {
         match &mut self.bendable {
             Bendable::Unasked => self.start_bending(),
             Bendable::Preparing { waited, .. } => {
                 *waited += dt;
                 if *waited >= READY_AFTER {
-                    self.take_bending();
+                    self.poll_bending();
                 }
             }
             Bendable::Known(_) => {}
         }
     }
 
-    /// The bending model, now: waits for the work that runs, or does it.
-    /// `None` for a plane that cannot bend, and if the work has not started.
-    pub(super) fn take_bending(&mut self) -> Option<Arc<FlexModel>> {
+    /// Takes the bending model if its work is done, and starts that work if
+    /// it has not started, with the stiffness it needs: a throw asks so,
+    /// never waiting for the thread (D77). In the browser the work is done
+    /// now.
+    pub fn poll_bending(&mut self) {
+        self.stiffen();
+        self.start_bending();
+        if let Bendable::Preparing { job, .. } = &self.bendable
+            && let Some(result) = job.poll()
+        {
+            self.bendable = Bendable::Known(result.map_err(Unbendable::Model));
+        }
+    }
+
+    /// The plane as a throw of it flies (D68, `paper_flight::PaperFlight`):
+    /// with its bending model, or rigid if it has none. `None` while the
+    /// model is being worked out: a throw then waits (D77).
+    pub fn plane(&self) -> Option<paper_flight::Plane> {
+        match (&self.bendable, self.readiness()) {
+            (Bendable::Known(Ok(flex)), _) => Some(paper_flight::Plane::Bendable(Arc::clone(flex))),
+            (_, Readiness::Cannot(_)) => Some(paper_flight::Plane::Unbendable(self.model.clone())),
+            (_, Readiness::Waiting | Readiness::Ready) => None,
+        }
+    }
+
+    /// Works the bending model out now, with the stiffness it needs,
+    /// waiting for its thread: for tests that need the model at once. A
+    /// frame never waits (D77).
+    #[cfg(test)]
+    pub fn bend_now(&mut self) -> Option<Arc<FlexModel>> {
+        self.stiffen();
+        self.start_bending();
         if let Bendable::Preparing { job, .. } = &self.bendable {
-            self.bendable = Bendable::Known(job.take().map_err(Unbendable::Model));
+            self.bendable = Bendable::Known(job.wait().map_err(Unbendable::Model));
         }
         match &self.bendable {
             Bendable::Known(Ok(flex)) => Some(Arc::clone(flex)),
@@ -215,28 +240,21 @@ impl Airframe {
         }
     }
 
-    /// The bending model for a flight that starts now: worked out first
-    /// if it is not, which then blocks the frame. `None` for a plane that
-    /// cannot bend.
-    pub(super) fn bending_model(&mut self) -> Option<Arc<FlexModel>> {
-        self.start_bending();
-        self.take_bending()
-    }
-
-    /// How a flight that starts now with the switch "Paper bends" at
-    /// `paper` flies ([`Airframe::flies`]), once the bending model every
-    /// flight needs is worked out: here, if it is not, which then blocks
-    /// the frame.
-    pub fn ready_for(&mut self, paper: Paper) -> Paper {
-        self.bending_model();
-        self.flies(paper)
-    }
-
     /// Makes the plane one whose paper `FlexModel::new` refuses, for tests
     /// of what the screen says of such a plane.
     #[cfg(test)]
     pub fn cannot_bend(&mut self) {
         self.bendable = Bendable::Known(Err(Unbendable::Model(FlexError::MassMismatch)));
+    }
+
+    /// Makes the plane one whose bending model arrives late: its work does
+    /// not begin before the test opens the returned gate.
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    pub fn bend_late(&mut self) -> super::bending::Gate {
+        let structure = self.structure().expect("a plane whose stiffness can be worked out");
+        let (job, gate) = Job::held(&self.geometry, structure);
+        self.bendable = Bendable::Preparing { job, waited: 0.0 };
+        gate
     }
 
     /// What is still to work out before a throw flies without a wait, if
