@@ -126,7 +126,7 @@ Cite these notes from the topic pages. Do not argue against them without new evi
 
 | Note | Covers |
 |---|---|
-| [01: records](research/01-records.md) | Distance and duration records, the two flight strategies, Suzanne in detail. |
+| [01: records](research/01-records.md) | The full history of the distance and time-aloft records from 1975 to 2026: every record with place, thrower, designer and plane, the record planes, the Guinness rules and how they changed, the people and their methods, other record categories, and numbers that check the flight model. |
 | [02: aerodynamics](research/02-aerodynamics.md) | Flow regime, why a flat sheet flies stably, the force model of Li et al., finite and swept wings. |
 | [03: folding](research/03-folding.md) | Flat-fold theorems, simple folds, fold axioms, the FOLD format, spring simulation of folding, crease stiffness. |
 | [04: paper](research/04-paper.md) | Sizes, thickness, mass. |
@@ -137,6 +137,7 @@ Cite these notes from the topic pages. Do not argue against them without new evi
 | [09: prior art](research/09-prior-art.md) | Existing paper plane simulators and build-then-fly games, glider design research, folding software, paper rendering. Ends with a table of ideas. |
 | [10: Steam release](research/10-steam-release.md) | What a release on Steam takes: steps, cost and waiting times, technical requirements per operating system, Rust bindings for Steamworks, Steam Deck, sound and gamepad libraries, a web build next to a Steam build, questions for a lawyer. Ends with a table of proposed changes. |
 | [11: Flow solvers](research/11-flow-solvers.md) | Whether a mesh with a solver for the air would be a better flight model: grid and particle solvers, vortex methods with a free wake, tables per plane, what X-Plane and other flight simulators do, and what a prototype measured (`tools/flow-proto/`). Ends with a recommendation and a table of proposed changes. |
+| [12: to fetch](research/12-to-fetch.md) | Books, papers and rule sets that the research could not read online, most valuable first, with verified bibliographic data and the open item each one closes: a list for the library. |
 
 ## Conventions for this folder
 
