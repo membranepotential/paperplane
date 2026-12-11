@@ -936,7 +936,7 @@ flowchart TD
 | Uniform block | 12 784 bytes of at most 16 384 | `FrameBlock` |
 | Panels moved by the GPU | 256; more are moved on the CPU | `MOTION_ROOM` |
 | Scene pixels per point | 2 by default, 1 after running out of memory | `set_max_pixels_per_point` |
-| Render targets kept for pictures | 64 MiB besides the ones in use, the longest unused freed first; a window keeps the targets of its one size | `PICTURE_TARGET_BUDGET`, `update_targets` |
+| Render targets kept for pictures | 64 MiB besides the ones in use, the longest unused freed first; a window keeps the targets of its one size | `PICTURE_TARGET_BUDGET`, `KeptTargets::select` |
 | Side of a gallery picture | At most 2048 pixels; after running out of memory half the size, up to twice | `MAX_SIDE`, `MOST_HALVINGS` in `paper-app/src/pictures.rs` |
 
 The memory of one set of render targets, for a scene of $w_s \times h_s$ pixels with $m$ samples and $b$ bytes per colour pixel (8 for `Rgba16Float`, 4 for `Rgba8UnormSrgb`), is
