@@ -16,6 +16,7 @@ use crate::graphics::{Api, Graphics};
 use crate::plane::Start;
 use crate::state;
 use crate::storage::StoreError;
+use crate::ui::room::TooSmall;
 
 /// One line of the event log. The journal sets `t`, `frame` and `clock`;
 /// no caller can.
@@ -208,6 +209,11 @@ pub enum Event {
     Gpu { fault: GpuFault },
     /// The program draws with less since the GPU ran short of memory.
     Lightened,
+    /// The screen became too small for Paperplane: one message shows in
+    /// place of its screens, which keep their state (D111).
+    TooSmall { why: TooSmall },
+    /// The screen is large enough again: its screens show as they were.
+    LargeEnough,
     /// The store refused.
     StoreFailed { error: StoreErrorName },
     /// A frame took longer than `journal::SLOW_FRAME`.
@@ -313,8 +319,10 @@ pub enum RefusedPart {
 /// a `thrown` event; format 3 has no names in `shelf` events and no
 /// sliders in `shape_settled`, and writes the home folder in paths; format
 /// 4 names the control a press ended on, and no control for a press beside
-/// a dialog or the menu. This build reads them all.
-pub const FORMAT: u32 = 5;
+/// a dialog or the menu; format 5 has no `too_small` and `large_enough`
+/// events, which a screen below the smallest size of D111 brings. This
+/// build reads them all.
+pub const FORMAT: u32 = 6;
 
 /// The commit this program was built from, as `build.rs` found it.
 pub const COMMIT: &str = env!("PAPERPLANE_COMMIT");

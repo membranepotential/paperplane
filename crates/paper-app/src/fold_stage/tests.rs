@@ -29,6 +29,7 @@ mod pictures;
 mod presets;
 mod refusals;
 mod review;
+mod room;
 mod second_review;
 mod shaping;
 mod snapshots;

@@ -42,7 +42,7 @@ export type AppState = {
   screen: "gallery" | "fold" | "shape" | "throw" | null;
   /** `null` in the gallery. */
   step: "fold" | "shape" | "throw" | null;
-  layout: "wide" | "narrow" | null;
+  layout: "wide" | "narrow" | "too-small" | null;
   sheetOpen: boolean;
   frames: number;
   /**

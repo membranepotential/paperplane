@@ -18,6 +18,7 @@
 
 use std::time::Duration;
 
+use egui::epaint::MarginF32;
 use egui::{Id, Pos2, Rect, Vec2, ViewportId};
 use paper_render::{Camera, OverlayLine, Scene, Setting, UiFrame, ViewRect};
 
@@ -29,6 +30,7 @@ use crate::state::{App, Stage, Step};
 use crate::ui::dump::{self, ShownText};
 use crate::ui::layout::Layout;
 use crate::ui::registry::{self, Registry};
+use crate::ui::room::TooSmall;
 use crate::ui::text;
 use crate::ui::theme::{self, Metrics};
 use crate::ui::widgets::{self, NoticeAnswer, NoticeText};
@@ -113,6 +115,11 @@ pub struct SceneFrame {
 }
 
 impl SceneFrame {
+    /// The hall with nothing in it, behind a screen without 3D.
+    pub fn empty_hall() -> SceneFrame {
+        SceneFrame { setting: Setting::Hall, camera: HALL_CAMERA, view_rect: ViewRect::FULL, paper: None, lines: Vec::new() }
+    }
+
     pub fn scene(&self) -> Scene<'_> {
         Scene { camera: self.camera, plane: self.paper.as_ref().map(Placed::for_renderer), overlay: &self.lines }
     }
@@ -126,7 +133,8 @@ pub struct Core {
     shell: Shell,
     pictures: Pictures,
     controls: Registry,
-    layout: Option<Layout>,
+    /// What the last frame showed; `None` before the first.
+    shown: Option<Shown>,
     /// The text of the last frame, if a test asked for it.
     texts: Option<Vec<ShownText>>,
     /// What the program draws with, once the shell has connected the GPU.
@@ -138,6 +146,19 @@ pub struct Core {
     keeping: saving::Keeping,
     /// Where the session log is kept, and what the panels show of it.
     log: session_log::LogShown,
+}
+
+/// What the shell shows in a frame: its screens, or on a screen too small
+/// for them one message in their place (D111). The message changes nothing
+/// of the screens: when it goes they show as they were.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Shown {
+    /// The screens, laid out so.
+    Screens(Layout),
+    /// The message. `focus` is the control that had the keyboard before it
+    /// showed: egui forgets the focus of a control it does not draw, and
+    /// the control gets it back when the screens show again.
+    TooSmall { why: TooSmall, focus: Option<Id> },
 }
 
 /// A line of the notice strip under the top bar. One shows at a time.
@@ -227,7 +248,7 @@ impl Core {
             shell,
             pictures: Pictures::default(),
             controls: Registry::default(),
-            layout: None,
+            shown: None,
             texts: None,
             graphics: None,
             send_fonts_again: false,
@@ -375,9 +396,21 @@ impl Core {
         &self.controls
     }
 
-    /// The layout of the last frame.
+    /// The layout of the last frame, if it showed the screens.
     pub fn layout(&self) -> Option<&Layout> {
-        self.layout.as_ref()
+        match &self.shown {
+            Some(Shown::Screens(layout)) => Some(layout),
+            Some(Shown::TooSmall { .. }) | None => None,
+        }
+    }
+
+    /// Why the last frame showed the message in place of the screens, if
+    /// it did (D111).
+    pub fn too_small(&self) -> Option<TooSmall> {
+        match self.shown {
+            Some(Shown::TooSmall { why, .. }) => Some(why),
+            Some(Shown::Screens(_)) | None => None,
+        }
     }
 
     pub fn sheet_open(&self) -> bool {
@@ -422,21 +455,12 @@ impl Core {
         let points = Vec2::new(size[0].max(1) as f32, size[1].max(1) as f32) / scale;
         raw.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, points));
         raw.viewports.entry(ViewportId::ROOT).or_default().native_pixels_per_point = Some(scale);
-        // The screens see a pause cut down; the rest of the player is the
-        // whole pause.
         let passed = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
-        let dt = passed.min(MAX_DT);
         let input = Input::of(&raw.events);
-        if std::mem::take(&mut self.shell.entering_throw) {
-            // Asked for in the last frame, for a plane that flies.
-            let _ = self.app.go_to(Step::Throw);
-        }
-        self.before_frame(passed);
-        self.log.before_frame(passed);
 
         let ctx = self.ctx.clone();
         let mut scene = None;
-        let output = ctx.run_pass(raw, |ctx| scene = Some(self.interface(ctx, dt, touch)));
+        let output = ctx.run_pass(raw, |ctx| scene = Some(self.interface(ctx, passed, touch)));
         self.controls = registry::take(&ctx);
         if let Some(texts) = &mut self.texts {
             *texts = dump::texts(&output.shapes);
@@ -444,7 +468,10 @@ impl Core {
 
         let repaint_after =
             output.viewport_output.get(&ViewportId::ROOT).map_or(Duration::MAX, |viewport| viewport.repaint_delay);
-        let repaint_after = self.get_ready_to_fly(passed, input, repaint_after);
+        // Behind the message no plane gets ready to fly and no picture is
+        // rendered or freed; the plane in work is still kept (D52).
+        let screens = self.layout().is_some();
+        let repaint_after = if screens { self.get_ready_to_fly(passed, input, repaint_after) } else { repaint_after };
         let wake = match (self.after_frame(passed), self.log.notice_left) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
@@ -471,22 +498,56 @@ impl Core {
             ui,
             platform: output.platform_output,
             repaint_after,
-            pictures: self.pictures.take_work(),
+            pictures: if screens { self.pictures.take_work() } else { PictureWork::default() },
             noted: crate::journal::note::take(&ctx),
             hand_over_log: std::mem::take(&mut self.log.hand_over),
         }
     }
 
-    /// The interface of one frame, and the scene behind it.
-    fn interface(&mut self, ctx: &egui::Context, dt: f64, touch: bool) -> SceneFrame {
+    /// The interface of one frame, `passed` seconds after the last, and the
+    /// scene behind it: the screens, or the message in their place on a
+    /// screen too small for them (D111).
+    fn interface(&mut self, ctx: &egui::Context, passed: f64, touch: bool) -> SceneFrame {
         registry::begin(ctx);
         let metrics = Metrics::new(touch || ctx.input(|input| input.has_touch_screen()));
         widgets::set_metrics(ctx, metrics);
-        self.pictures.begin(ctx.pixels_per_point());
-        let sheet_open = ctx.animate_bool_with_time(Id::unique("sheet"), self.shell.sheet_open, theme::SHEET_ANIMATION);
         // Egui holds the insets; the layout places everything in the whole
         // window and keeps content out of them itself.
         let (screen, safe) = ctx.input(|input| (input.viewport_rect(), input.safe_area_insets().0));
+        let inside = screen - safe;
+        match TooSmall::of(inside.size(), metrics.touch) {
+            Some(why) => {
+                let focus = match self.shown {
+                    Some(Shown::TooSmall { focus, .. }) => focus,
+                    Some(Shown::Screens(_)) | None => ctx.memory(|memory| memory.focused()),
+                };
+                self.shown = Some(Shown::TooSmall { why, focus });
+                ctx.root_ui(|ui| widgets::message_page(ui, "too-small", screen, inside, text::too_small(why)));
+                SceneFrame::empty_hall()
+            }
+            None => {
+                if let Some(Shown::TooSmall { focus: Some(focus), .. }) = self.shown {
+                    ctx.memory_mut(|memory| memory.request_focus(focus));
+                }
+                self.screens(ctx, passed, metrics, screen, safe)
+            }
+        }
+    }
+
+    /// The screens of one frame, `passed` seconds after the last frame, and
+    /// the scene behind them.
+    fn screens(&mut self, ctx: &egui::Context, passed: f64, metrics: Metrics, screen: Rect, safe: MarginF32) -> SceneFrame {
+        // The screens see a pause cut down; the rest of the player is the
+        // whole pause.
+        let dt = passed.min(MAX_DT);
+        if std::mem::take(&mut self.shell.entering_throw) {
+            // Asked for in the last frame, for a plane that flies.
+            let _ = self.app.go_to(Step::Throw);
+        }
+        self.before_frame(passed);
+        self.log.before_frame(passed);
+        self.pictures.begin(ctx.pixels_per_point());
+        let sheet_open = ctx.animate_bool_with_time(Id::unique("sheet"), self.shell.sheet_open, theme::SHEET_ANIMATION);
         // The notice has a strip of the layout of its own, as high as its
         // text needs at this width, so that no card of a screen meets it.
         let notice = self.notice();
@@ -497,7 +558,7 @@ impl Core {
         // The cards of the last frame: the view keeps their height.
         let cards = widgets::take_card_height(ctx);
         let layout = Layout::new(screen, safe, metrics, sheet_open, slot_buttons(&self.app), notice_height, cards);
-        self.layout = Some(layout);
+        self.shown = Some(Shown::Screens(layout));
 
         // Decided before anything is drawn: a key that closes the menu in
         // this frame must not reach the screen in the same frame.
@@ -550,3 +611,5 @@ impl Core {
 mod saving_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) mod too_small_tests;

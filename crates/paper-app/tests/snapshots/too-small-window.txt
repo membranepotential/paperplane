@@ -1,0 +1,2 @@
+window 500x300 pixels
+text "Make the window larger: Paperplane needs more room." at 96.2 134.0 size 13 Proportional colour #1f2a2eff

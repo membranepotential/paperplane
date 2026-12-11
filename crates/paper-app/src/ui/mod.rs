@@ -7,6 +7,7 @@ pub mod layout;
 pub mod number;
 pub mod pen;
 pub mod registry;
+pub mod room;
 pub mod text;
 pub mod theme;
 pub mod widgets;

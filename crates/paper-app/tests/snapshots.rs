@@ -1,7 +1,8 @@
 //! References of the whole program: the gallery and each step on a desktop
 //! and a phone, the open sheet upright and on its side, a phone with a
 //! notch, the closed Throw step of a plane that does not fold, the About
-//! panel, and the warning line of a software renderer.
+//! panel, the warning line of a software renderer, and the message of a
+//! screen too small.
 //!
 //! Each reference in `tests/snapshots/` is a text list (`.txt`) that must
 //! match exactly, and a picture (`.png`) compared strictly inside the
@@ -31,6 +32,18 @@ fn desktop() -> Headless {
 
 fn phone() -> Headless {
     Headless::new(390.0, 844.0).scale(2.0).touch(true)
+}
+
+/// Below the smallest size one message replaces the screens (D111): on a
+/// phone too small either way, on an iPhone on its side inside its notch
+/// and home bar, and in a small desktop window.
+#[test]
+fn the_message_of_a_screen_too_small() {
+    golden::check(FOLDER, "too-small-phone", &mut Headless::new(320.0, 568.0).scale(2.0).touch(true));
+    let notch_at_the_side = MarginF32 { left: 62.0, right: 62.0, top: 0.0, bottom: 21.0 };
+    let mut on_its_side = Headless::new(874.0, 402.0).scale(2.0).touch(true).safe_area(notch_at_the_side);
+    golden::check(FOLDER, "too-small-phone-sideways", &mut on_its_side);
+    golden::check(FOLDER, "too-small-window", &mut Headless::new(500.0, 300.0));
 }
 
 #[test]
@@ -91,10 +104,10 @@ fn fold_on_a_phone_with_a_notch() {
     golden::check(FOLDER, "fold-phone-notch", &mut phone().safe_area(insets));
 }
 
-/// A small phone held sideways: the sheet opens beside the view.
+/// A phone held sideways: the sheet opens beside the view.
 #[test]
 fn fold_on_a_phone_on_its_side_with_the_sheet_open() {
-    let mut app = Headless::new(667.0, 375.0).scale(2.0).touch(true);
+    let mut app = Headless::new(844.0, 390.0).scale(2.0).touch(true);
     app.tap("tab-steps").expect("the closed sheet shows its tabs");
     app.advance(0.5);
     golden::check(FOLDER, "fold-phone-sideways-sheet", &mut app);

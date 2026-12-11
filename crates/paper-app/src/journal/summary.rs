@@ -425,6 +425,8 @@ fn describe(event: &Event) -> Option<String> {
         Event::Notice { text } => format!("notice: {text:?}"),
         Event::Gpu { fault } => format!("GPU: {fault:?}"),
         Event::Lightened => "pictures lightened for a GPU short of memory".to_owned(),
+        Event::TooSmall { why } => format!("screen too small ({why:?}): the message shows"),
+        Event::LargeEnough => "screen large enough again".to_owned(),
         Event::StoreFailed { error } => format!("store failed: {error:?}"),
         Event::SlowFrame { cost_ms } => format!("slow frame: {cost_ms:.0} ms"),
         Event::Panic { message, place } => format!("PANIC at {}: {message}", place.as_deref().unwrap_or("?")),

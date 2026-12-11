@@ -1,0 +1,2 @@
+window 640x1136 pixels
+text "This screen is too small for Paperplane." at 37.7 276.0 size 13 Proportional colour #1f2a2eff

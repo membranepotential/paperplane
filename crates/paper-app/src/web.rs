@@ -297,9 +297,10 @@ pub fn publish(core: &Core, draw_times: &DrawTimes, frames: &crate::frames::Fram
             JsValue::from(entry)
         })
         .collect();
-    let layout = match core.layout().map(|layout| layout.form) {
-        Some(Form::Narrow) => "narrow",
-        Some(Form::Wide) | None => "wide",
+    let layout = match (core.too_small(), core.layout().map(|layout| layout.form)) {
+        (Some(_), _) => "too-small",
+        (None, Some(Form::Narrow)) => "narrow",
+        (None, Some(Form::Wide) | None) => "wide",
     };
     let step = core.step().map(|step| step.name());
     let triple = |v: paper_geom::DVec3| JsValue::from(js_sys::Array::of3(&v.x.into(), &v.y.into(), &v.z.into()));
