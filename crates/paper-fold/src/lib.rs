@@ -24,6 +24,8 @@ pub mod probe;
 mod program;
 mod rules;
 mod shape;
+#[cfg(test)]
+mod squash;
 mod step;
 #[cfg(test)]
 mod tests;

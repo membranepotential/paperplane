@@ -54,6 +54,11 @@ pub(crate) struct Half {
     pub members: Vec<usize>,
     pub direction: Direction,
     pub landing: Landing,
+    /// True if the half lands face down against where it lay, as a mirror
+    /// turns it: its pieces then lie in the reverse order. False for paper
+    /// that two mirrors move, the far part of the half of a squash fold
+    /// that turns back across the hinge (probe of D109, not built).
+    pub flips: bool,
 }
 
 /// The direction in which each of `count` pieces turns: that of its half,
@@ -89,10 +94,12 @@ pub(crate) fn halves(
 ) -> Result<Vec<Half>, NoSpineAt> {
     let moving: Vec<usize> = (0..pieces.len()).filter(|&piece| pieces[piece].1).collect();
     match motion {
-        Motion::Fold(direction) => Ok(vec![Half { members: moving, direction, landing: Landing::Outside }]),
+        Motion::Fold(direction) => {
+            Ok(vec![Half { members: moving, direction, landing: Landing::Outside, flips: true }])
+        }
         Motion::Tuck(direction) => {
             let hangs_on = hangs_on(pieces, joined, line, &moving);
-            Ok(vec![Half { members: moving, direction, landing: Landing::Against { hangs_on } }])
+            Ok(vec![Half { members: moving, direction, landing: Landing::Against { hangs_on }, flips: true }])
         }
         Motion::Reverse(way) => {
             let [lower, upper] = split_at_spine(pieces, joined, line, &moving)?;
@@ -109,10 +116,17 @@ pub(crate) fn halves(
                     let top = members.last().copied().unwrap_or_default();
                     return Err(NoSpineAt { piece: top, on_sheet: Mark::Point(pieces[top].0.outline.centroid()) });
                 }
-                found.push(Half { members, direction, landing: Landing::Against { hangs_on } });
+                found.push(Half { members, direction, landing: Landing::Against { hangs_on }, flips: true });
             }
             Ok(found)
         }
+        // The probe of D109 finds the halves of a squash fold itself, see
+        // `squash`.
+        #[cfg(test)]
+        Motion::Squash => Err(NoSpineAt {
+            piece: moving.last().copied().unwrap_or_default(),
+            on_sheet: Mark::Point(pieces[0].0.outline.centroid()),
+        }),
     }
 }
 
@@ -140,11 +154,11 @@ fn same_line(a: &Line2, b: &Line2) -> bool {
     a.dir().perp_dot(b.dir()).abs() < PARALLEL_SINE && a.side(b.point()) == Side::On
 }
 
-/// Splits the moved paper of a reverse fold at its spine (D44): the line of
-/// the folded creases inside it that end on the fold line. There must be
-/// exactly one such line, and cut along it the paper must fall into two
-/// halves. Returns them, the lower one first: the one without the topmost
-/// moved piece.
+/// Splits the moved paper of a reverse fold at its spine (D44): of the
+/// lines of folded creases inside it that end on the fold line, the one
+/// with the newest fold; two such lines from the same step are refused.
+/// Cut at that newest fold, the paper must fall into two halves. Returns
+/// them, the lower one first: the one without the topmost moved piece.
 fn split_at_spine(
     pieces: &[(&Facet, bool)],
     joined: &[Joined],
@@ -181,31 +195,58 @@ fn split_at_spine(
             spines.push((*crease, joined));
         }
     }
-    let spine = match spines.as_slice() {
-        [(spine, _)] => *spine,
-        [] => return Err(flap_point),
-        [_, (_, second), ..] => {
-            return Err(NoSpineAt { piece: second.lower, on_sheet: Mark::Segment(second.edge.0, second.edge.1) });
-        }
+    // The step that folded a crease: the last step that moved one of its
+    // two facets and not the other.
+    let step_of = |joined: &Joined| {
+        let (a, b) = (&pieces[joined.lower].0.moved_by, &pieces[joined.upper].0.moved_by);
+        a.iter().filter(|step| !b.contains(step)).chain(b.iter().filter(|step| !a.contains(step))).max().copied()
     };
+    let on_line = |joined: &Joined, spine: &Line2| {
+        let placement = &pieces[joined.lower].0.placement;
+        [joined.edge.0, joined.edge.1].iter().all(|&end| spine.side(placement.apply(end)) == Side::On)
+    };
+    // The spine opens where the fold made last on its line lies. That fold
+    // went through all paper there, so it wraps around every older fold on
+    // the line, which stays folded inside its half: a nose whose edge an
+    // earlier fold carried onto the keel line keeps that edge (D109).
     let position = |piece: usize| moving.binary_search(&piece).unwrap_or_default();
-    let links = inside
-        .iter()
-        .filter(|(joined, folded)| {
-            let placement = &pieces[joined.lower].0.placement;
-            let on_spine =
-                [joined.edge.0, joined.edge.1].iter().all(|&end| spine.side(placement.apply(end)) == Side::On);
-            !(folded.is_some() && on_spine)
-        })
-        .map(|(joined, _)| (position(joined.lower), position(joined.upper)));
-    let parts: Vec<Vec<usize>> = components(moving.len(), links)
-        .into_iter()
-        .map(|group| group.into_iter().map(|at| moving[at]).collect())
-        .collect();
-    match <[Vec<usize>; 2]>::try_from(parts) {
-        Ok([first, second]) if first.contains(&top) => Ok([second, first]),
-        Ok(halves) => Ok(halves),
-        Err(_) => Err(flap_point),
+    let last_fold = |spine: &Line2| {
+        let folds = inside.iter().filter(|(joined, folded)| folded.is_some() && on_line(joined, spine));
+        folds.filter_map(|(joined, _)| step_of(joined)).max()
+    };
+    let halves_along = |spine: &Line2| -> Option<[Vec<usize>; 2]> {
+        let last = last_fold(spine);
+        let links = inside
+            .iter()
+            .filter(|(joined, folded)| !(folded.is_some() && on_line(joined, spine) && step_of(joined) == last))
+            .map(|(joined, _)| (position(joined.lower), position(joined.upper)));
+        let parts: Vec<Vec<usize>> = components(moving.len(), links)
+            .into_iter()
+            .map(|group| group.into_iter().map(|at| moving[at]).collect())
+            .collect();
+        <[Vec<usize>; 2]>::try_from(parts).ok()
+    };
+    // Of the lines that could be the spine, the fold made last is the
+    // spine of the flap, for the same reason: it wraps around the others.
+    // Creases of flaps folded inside the halves may end on the fold line
+    // too (the corners of a nose folded in, then the nose folded in half).
+    let mut by_age: Vec<(Option<usize>, &(Line2, &Joined))> =
+        spines.iter().map(|spine| (last_fold(&spine.0), spine)).collect();
+    by_age.sort_by_key(|(age, _)| std::cmp::Reverse(*age));
+    let refused = || {
+        Err(spines.get(1).map_or(flap_point, |(_, second)| NoSpineAt {
+            piece: second.lower,
+            on_sheet: Mark::Segment(second.edge.0, second.edge.1),
+        }))
+    };
+    match by_age.as_slice() {
+        [(newest, _), (next, _), ..] if newest == next => refused(),
+        [(_, (spine, _)), ..] => match halves_along(spine) {
+            Some([first, second]) if first.contains(&top) => Ok([second, first]),
+            Some(halves) => Ok(halves),
+            None => refused(),
+        },
+        [] => refused(),
     }
 }
 
@@ -256,10 +297,13 @@ impl Plan {
                     .collect()
             })
             .collect();
-        if let [lower, upper] = above.as_slice()
-            && let Some(between) = (0..moving.len()).find(|&piece| upper[piece] && !lower[piece])
-        {
-            return Err(between);
+        // Each half lies on the one before it, so whatever stays above a
+        // half stays above every half below it too.
+        for pair in above.windows(2) {
+            let [lower, upper] = pair else { continue };
+            if let Some(between) = (0..moving.len()).find(|&piece| upper[piece] && !lower[piece]) {
+                return Err(between);
+            }
         }
         Ok(Plan { halves, above })
     }
@@ -289,7 +333,11 @@ impl Plan {
         let mut order = Vec::with_capacity(count);
         for (at, half) in self.halves.iter().enumerate() {
             order.extend(staying_in(at));
-            order.extend(half.members.iter().rev());
+            if half.flips {
+                order.extend(half.members.iter().rev());
+            } else {
+                order.extend(half.members.iter());
+            }
         }
         order.extend(staying_in(self.halves.len()));
         order

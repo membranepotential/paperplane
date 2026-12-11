@@ -203,6 +203,8 @@ pub fn partner_bend(packet: &Packet, mirror: &MirrorLine, earlier: &[Bend], bend
     let direction = match partner {
         Motion::Fold(direction) | Motion::Tuck(direction) => direction,
         Motion::Reverse(_) => bend.direction,
+        #[cfg(test)]
+        Motion::Squash => bend.direction,
     };
     Ok(Bend { line, direction, angle: bend.angle, flaps })
 }

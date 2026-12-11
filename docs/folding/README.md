@@ -17,6 +17,7 @@ Decisions on this page:
 - [D71: A fold line keeps a hundredth of a millimetre from guide lines](#d71-a-fold-line-keeps-a-hundredth-of-a-millimetre-from-guide-lines)
 
 Tucks and reverse folds have a page of their own, [tucks-and-reverse-folds.md](tucks-and-reverse-folds.md), with D43 to D45.
+The design of fold lines from alignments (Huzita–Justin axioms 4 to 7) and of the squash fold, not built yet, is on [fold-moves.md](fold-moves.md), with D108 and D109.
 
 Related: [flight](../flight/README.md) and [rendering](../rendering/README.md) consume the `PlaneGeometry` defined here. The crate is `paper-fold`, see [architecture, D4](../architecture/README.md#d4-pure-core-and-thin-shell).
 Research: [folding mathematics](../research/03-folding.md), [records](../research/01-records.md) for the preset planes, [paper](../research/04-paper.md).
@@ -196,7 +197,7 @@ Input: a packet, a line in packet coordinates, a direction, and a flap choice.
 | The packet must not have too many facets. | A fold or a bend that would cut the paper into more than 2,000 facets (`Packet::MAX_FACETS`) is refused. See [running times and limits](#running-times-and-limits). | `TooManyFacets { facets }` |
 | The fold must not be too thick. | A flap of `k` layers bends around a radius of about `k · thickness`. `k` is the largest number of moving layers that lie on each other along the line. The fold is refused if no corner of the flap lies at least 3 radii from the line. The factor 3 is an estimate, see [open points](#open-points). | `TooThick { layers }` |
 | No paper may pass through paper. | Tucks and reverse folds only: their paper lands inside the packet, so the engine checks the new layer order with the conditions of a flat folding ([D43](tucks-and-reverse-folds.md#the-rule-against-paper-through-paper)). A plain fold lands outside and needs no such check. | `PassesThrough { by, at }` |
-| A reverse fold needs a flap with a spine. | Reverse folds only: the moved paper is folded onto itself along exactly one crease that ends on the line, and falls into two halves there ([D44](tucks-and-reverse-folds.md#d44-a-reverse-fold-turns-the-two-halves-of-a-flap-opposite-ways)). | `NoSpine { at }` |
+| A reverse fold needs a flap with a spine. | Reverse folds only: the moved paper is folded onto itself along a crease that ends on the line, and falls into two halves there; of several such lines, the one with the newest fold is the spine, and two from the same step are refused ([D44](tucks-and-reverse-folds.md#d44-a-reverse-fold-turns-the-two-halves-of-a-flap-opposite-ways)). | `NoSpine { at }` |
 
 Kawasaki's and Maekawa's theorems are not rules. Every packet satisfies them by construction. They are test oracles instead, see [the fuzz test](#the-fuzz-test).
 
@@ -222,7 +223,7 @@ Mirrored folds, symmetry and shaping treat the new moves as [D45](tucks-and-reve
 |---|---|---|
 | Reverse fold of a flap with two spines, or with more than two halves at the line | The engine cannot tell which layers go which way. It refuses such a flap as `NoSpine`; the player can reverse it in parts. | [What stays out](tucks-and-reverse-folds.md#what-stays-out) |
 | Reverse fold opened partly, or a keel opened with a reverse fold in it | Four creases meet at the tip and move together; one hinge angle per step cannot say that. | [D45, shaping](tucks-and-reverse-folds.md#shaping-d9) |
-| Squash fold, open sink | They open a flap into a new shape, which no mirror of facets gives. | [What stays out](tucks-and-reverse-folds.md#what-stays-out) |
+| Squash fold, open sink | Not built. The squash fold is designed as a third motion of a flap with a spine ([D109](fold-moves.md#d109-the-squash-fold-is-a-third-motion-of-a-flap-with-a-spine)); a sink stays out. | [What stays out](tucks-and-reverse-folds.md#what-stays-out) |
 | Crimp as one step | A crimp is two reverse folds and can be made as two steps. | [What stays out](tucks-and-reverse-folds.md#what-stays-out) |
 | Tuck into a pocket that does not open onto the flap's own paper | No plane of the research needs it. | [What stays out](tucks-and-reverse-folds.md#what-stays-out) |
 | Tape | Left out (decided 2026-12-09). Its main job is to hold layers together, which only matters once crease springs exist. | this page |

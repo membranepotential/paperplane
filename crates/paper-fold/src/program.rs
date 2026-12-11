@@ -146,6 +146,10 @@ pub(crate) enum Motion {
     Fold(Direction),
     Tuck(Direction),
     Reverse(ReverseWay),
+    /// The squash fold of the design D109, which the probe in `squash`
+    /// builds. No step spells it yet.
+    #[cfg(test)]
+    Squash,
 }
 
 impl Motion {
@@ -166,6 +170,10 @@ impl Motion {
             Motion::Fold(direction) => Step::Fold { line, direction, flaps },
             Motion::Tuck(direction) => Step::Tuck { line, direction, flaps },
             Motion::Reverse(way) => Step::Reverse { line, way, flaps },
+            // The probe pairs no squash fold with a partner, so no step is
+            // asked of it; a reverse fold stands in until a step spells it.
+            #[cfg(test)]
+            Motion::Squash => Step::Reverse { line, way: ReverseWay::Inside, flaps },
         }
     }
 
@@ -191,6 +199,8 @@ impl Motion {
             Motion::Fold(direction) => Motion::Fold(other(direction)),
             Motion::Tuck(direction) => Motion::Tuck(other(direction)),
             Motion::Reverse(way) => Motion::Reverse(way),
+            #[cfg(test)]
+            Motion::Squash => Motion::Squash,
         }
     }
 }

@@ -296,14 +296,16 @@ fn a_flap_without_a_spine_cannot_be_reversed() {
     let strips = Step::Reverse { line: free(0.05, 0.0, 90.0), way: ReverseWay::Inside, flaps: FlapChoice::All };
     assert!(matches!(fold_step(&in_half(), &strips), Err(FoldError::NoSpine { .. })));
     // The tip holds two spines: the packet is folded in half twice and the
-    // line cuts off the corner where both spines end.
+    // line cuts off the corner where both spines end. The newer fold wraps
+    // the older one and is the spine (D109); the older fold, kept inside
+    // the halves, would have to pass through the paper.
     let quarters = folded(&[
         fold(free(WIDTH / 2.0, 0.0, 270.0), Direction::Valley),
         fold(free(0.0, 0.15, 180.0), Direction::Valley),
     ]);
     let corner = Step::Reverse { line: free(0.08, 0.15, 45.0), way: ReverseWay::Inside, flaps: FlapChoice::All };
-    let Err(FoldError::NoSpine { at }) = fold_step(&quarters, &corner) else { panic!("the corner is reversed") };
-    assert!(matches!(at.on_sheet, crate::Mark::Segment(..)), "the error names the second spine: {at:?}");
+    let result = fold_step(&quarters, &corner);
+    assert!(matches!(result, Err(FoldError::PassesThrough { .. })), "the corner is reversed: {result:?}");
 }
 
 #[test]

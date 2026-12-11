@@ -214,9 +214,9 @@ Why a reverse fold cannot open: at `V` four creases meet, and the rigid folding 
 | Not built | Why |
 |---|---|
 | A tuck into a pocket that does not open onto the flap's own paper, for example between two layers higher up in the pile | No plane of the research needs it. It would need the pocket as a parameter of the step; [D7](README.md#d7-fold-lines-are-defined-by-landmarks) would name it by a point of the paper. |
-| A reverse fold of a flap with more than two halves at the line, or with two spines | The engine cannot tell which layers go which way. Such a flap is refused as `NoSpine`; the player can reverse it in parts. |
+| A reverse fold of a flap with more than two halves at the line, or with two spines made by the same step | The engine cannot tell which layers go which way. Such a flap is refused as `NoSpine`; the player can reverse it in parts. Of two spines made by different steps, the newer one is the spine, because it wraps around the older one ([the probe of D109](fold-moves.md#the-probe)). |
 | A reverse fold opened partly, or a keel opened with a reverse fold in it | A mechanism of four coupled creases, see above. |
-| Squash fold, open sink, crimp as one step | The squash fold opens a flap into a new shape, which no mirror of facets gives. A crimp is two reverse folds and can be made as two steps. |
+| Squash fold, open sink, crimp as one step | Not built. The squash fold moves every part by one or two mirrors and is designed as a third motion of a flap with a spine ([D109](fold-moves.md#d109-the-squash-fold-is-a-third-motion-of-a-flap-with-a-spine)). A sink turns paper through itself and stays out. A crimp is two reverse folds and can be made as two steps. |
 | Lifting the roof of a pocket on the way, or holding a tucked flap in its pocket while it opens | The engine checks the start and the end of a move, not the way between them, as for folds. A hinge that would pull a flap out from under its roof could be refused as `Locked`; no plane of the research needs that yet. |
 
 ## Presets

@@ -6,6 +6,7 @@
 mod fuzz;
 mod layering;
 mod moves;
+mod squash;
 
 use paper_geom::{Angle, DVec2, DVec3, LENGTH_EPS, Line2};
 use proptest::prelude::*;
