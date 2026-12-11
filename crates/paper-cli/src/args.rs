@@ -9,7 +9,7 @@
 use std::path::PathBuf;
 
 use clap::{Parser, ValueEnum};
-use paper_flight::ThrowParams;
+use paper_flight::{PaperMode, ThrowParams};
 use paper_geom::{Angle, DVec3};
 
 use crate::request::{Fixture, Paper, PlaneSource, Request};
@@ -51,13 +51,15 @@ pub struct Args {
     /// Stop the flight after this many seconds, at most 600.
     #[arg(long, default_value_t = 60.0, allow_negative_numbers = true)]
     max_time: f64,
-    /// Fly the plane as a stiff body: do not check whether the air folds it up.
+    /// Fly the plane as a stiff body that never folds up. Without this option
+    /// and without --bending the plane flies as the throw screen's stiff paper:
+    /// a stiff body that folds up where a part of its bending model turns more
+    /// than 45° against its fold line for 40 ms.
     #[arg(long)]
     stiff: bool,
-    /// Let the paper bend in the air (the flexible plane, loose layers). The
-    /// plane folds up where a part turns more than 45° against its fold line
-    /// for 40 ms.
-    /// The throw screen's switch "Paper bends" flies this.
+    /// Let the paper bend in the air (the flexible plane, loose layers), as the
+    /// throw screen's switch "Paper bends" does. The plane folds up where a part
+    /// turns more than 45° against its fold line for 40 ms.
     #[arg(long, conflicts_with = "stiff")]
     bending: bool,
     /// Write the trajectory to this CSV file.
@@ -98,9 +100,9 @@ impl From<Args> for Request {
             release_height: args.height,
         };
         let paper = match (args.stiff, args.bending) {
-            (true, _) => Paper::Stiff,
-            (false, true) => Paper::Bending,
-            (false, false) => Paper::Checked,
+            (true, _) => Paper::Rigid,
+            (false, true) => Paper::Screen(PaperMode::Bending),
+            (false, false) => Paper::Screen(PaperMode::Stiff),
         };
         Request { plane, throw, paper, max_time: args.max_time, csv: args.csv, report: args.report }
     }
@@ -131,13 +133,14 @@ mod tests {
     }
 
     /// Without options the tool throws the dart as `paper-flight` throws by
-    /// default, on paper that can fold up, for at most 60 s, and writes no file.
+    /// default, on the throw screen's stiff paper, which can fold up, for at
+    /// most 60 s, and writes no file.
     #[test]
     fn without_options_the_dart_is_thrown_by_default() {
         let request = request(&[]).unwrap();
         assert_eq!(request.plane, PlaneSource::Fixture(Fixture::Dart));
         assert_eq!(request.throw, ThrowParams::default());
-        assert_eq!((request.paper, request.max_time), (Paper::Checked, 60.0));
+        assert_eq!((request.paper, request.max_time), (Paper::Screen(PaperMode::Stiff), 60.0));
         assert_eq!((request.csv, request.report), (None, None));
     }
 
@@ -201,8 +204,8 @@ mod tests {
     /// each other.
     #[test]
     fn stiff_and_bending_choose_the_paper() {
-        assert_eq!(request(&["--stiff"]).unwrap().paper, Paper::Stiff);
-        assert_eq!(request(&["--bending"]).unwrap().paper, Paper::Bending);
+        assert_eq!(request(&["--stiff"]).unwrap().paper, Paper::Rigid);
+        assert_eq!(request(&["--bending"]).unwrap().paper, Paper::Screen(PaperMode::Bending));
         let both = request(&["--stiff", "--bending"]).unwrap_err();
         assert_eq!(both.kind(), clap::error::ErrorKind::ArgumentConflict);
     }

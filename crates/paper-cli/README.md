@@ -11,8 +11,8 @@ The tool turns the command line into one typed value, does the work in plain fun
 | Module | Content |
 | --- | --- |
 | `args` | `Args`, the command line as `clap` parses it, and its translation into a `Request`. Its doc comments are the text of `--help` |
-| `request` | `Request`: the plane (`PlaneSource`: a `Fixture` or a program file), the throw (`ThrowParams`), the paper (`Paper`: `Checked`, `Stiff` or `Bending`), the flight time and the files to write. It holds only what can be combined |
-| `flight` | `geometry` gets the plane: a fixture, or `parse_program`, `fold` and `shape` of a program. `fly` builds the `Handling` values, flies the plane in the default hall and air and builds the `FlightReport`. For `Bending` it flies the flexible plane (`FlexModel` with loose layers, `Simulation::flexible`) and keeps the largest turn of a part against its fold line |
+| `request` | `Request`: the plane (`PlaneSource`: a `Fixture` or a program file), the throw (`ThrowParams`), the paper (`Paper`: `Screen` with a `PaperMode` of `paper-flight`, `Stiff` or `Bending`, or `Rigid`), the flight time and the files to write. It holds only what can be combined |
+| `flight` | `geometry` gets the plane: a fixture, or `parse_program`, `fold` and `shape` of a program. `fly` builds the `Handling` values, flies the plane in the default hall and air and builds the `FlightReport`. For a paper of the throw screen it builds the plane's bending model as the screen does (`FlexModel` with loose layers) and flies `simulate_paper`, which records the flight of `PaperFlight::new` and, for bending paper, the largest turn of a part against its fold line. `Unbendable` says why a plane has no bending model |
 | `words` | Every line of text, from the typed values. `paper-flight` gives no words, only data (decision D20); the app has its own wording |
 | `files` | The CSV file of `--csv`, and the JSON file of `--report` (`Document`), written by `serde_json` from the types of `paper-flight` |
 | `error` | `Error`: why a run failed, with the message `main` prints |
@@ -24,7 +24,17 @@ command line ─▶ Args ─▶ Request ─▶ geometry ─▶ FlightModel ─�
                                                                                └▶ files ─▶ JSON file (--report)
 ```
 
-The paper decides how the plane flies: `Checked` (the default) through `simulate_with_structure` with the stiffness check, `Stiff` (`--stiff`) through `simulate`, `Bending` (`--bending`) through the flexible plane.
+The paper decides how the plane flies. The two papers of the throw screen go through `simulate_paper` of `paper-flight`, which records the flight of `PaperFlight::new`, the one function that chooses how a throw flies, for the screen too (decisions D68 and D73 in the flight docs):
+
+| Option | `Paper` | Flies | Folds up |
+| --- | --- | --- | --- |
+| none | `Screen(PaperMode::Stiff)` | `Simulation::stiff_watched`: a stiff body, with the bending model beside it | Where a part of the bending model turns more than 45° against its fold line for 40 ms |
+| `--bending` | `Screen(PaperMode::Bending)` | `Simulation::flexible`: the paper bends | By the same rule |
+| `--stiff` | `Rigid` | `simulate`: a stiff body | Never |
+
+So a throw of the tool lands where the same throw on the throw screen lands, and the `paper-cli` line that the session log keeps for each throw reproduces the result card. A plane whose bending cannot be worked out flies `Simulation::new` with either paper of the screen and never folds up, as on the screen; the output then says so in a line `paper:`.
+
+The older stiffness check of D21 (`CheckedFlight`, `simulate_with_structure`), which ended a flight when a member turned more than 30°, is no longer flown here: it folded up throws that the screen flies to the end (review R13).
 
 The tool takes angles in degrees and converts them to `paper_geom::Angle`. It does not check the numbers itself: `paper-flight` checks them, and the tool prints its error.
 
@@ -49,6 +59,7 @@ yaw:       a small error of the release dies down; the two sides are alike
 
 - **plane:** the plane, its mass, and where its centre of mass lies along the length, in the frame of the fixture.
 - **throw:** the throw as the simulation got it.
+- **paper:** printed only for a plane whose bending cannot be worked out, with the reason: it flies stiff and never folds up.
 - **landing:** what the plane touched first (the floor, a wall or the ceiling), the time since release, and the point of first contact. `x` is the distance along the hall from the throw line, `y` the height, `z` the distance to the right of the centre line. The thrower stands at `x = 0`, `z = 0`. If the air folded the plane up instead, the line starts with `folded up:` (see below).
 - **flight:** the class of the flight (`FlightClass`: glided, dived, stalled, looped, tumbled, rolled over, turned away, hit a wall or the ceiling, folded up), the time in the air, the greatest height of the centre of mass, and speed and direction at the end.
 - **events:** what happened, with the time since release. At most eight are printed, the first seven and the last; the report file has all.
@@ -146,27 +157,27 @@ yaw:       a small error of the release grows; the two sides are alike
 
 The plane is named after the file. `--program` cannot be combined with `--plane` or `--folds`. A file that cannot be read, is not a fold program, or describes a fold that `paper-fold` refuses prints the file name with the reason and ends with the exit code 1.
 
-A plane that is thrown harder than its paper holds folds up in the air, and the flight ends there (decision D21). The Heavy-Nosed Plane takes 4.3 to 8.2 m/s; at 22 m/s its wing gives way 0.04 s after the release:
+A plane that is thrown harder than its paper holds folds up in the air, and the flight ends there (decision D68). The Basic, thrown at 25 m/s, folds up 0.12 s after the release:
 
 ```sh
-cargo run --release -p paper-cli -- --program crates/paper-fold/presets/heavy_nosed.ron --speed 22 --elevation 10 --report flight.json
+cargo run --release -p paper-cli -- --program crates/paper-fold/presets/the_basic.ron --speed 25 --elevation 10 --report flight.json
 ```
 
 ```text
-plane:     heavy_nosed, 4.52 g, centre of mass at x = +94.5 mm
-throw:     22.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
-folded up: part 1 gave way after 0.04 s under 10.1 times the weight (x 0.83, y 2.01, z +0.00 m)
-flight:    folded up in the air at part 1; 0.04 s in the air, 2.01 m high at most, 20.9 m/s and 19° above the horizon at the end
-events:    0.00 s strained at part 1 (10.0 times the weight); 0.04 s folded up at part 1 (10.1 times the weight)
-tip:       throw slower, below 8.2 m/s
-balance:   balanced; centre of mass at 35.4 % of the length behind the nose, neutral point at 46.1 %
-trim:      balances at 6.3° angle of attack, glides at 5.8 m/s, 17° below the horizon; stalls at 28.0°
-speeds:    4.3 to 8.2 m/s, loops above 17.8 m/s; cannot fly level below 2.4 m/s
+plane:     the_basic, 4.52 g, centre of mass at x = +132.8 mm
+throw:     25.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
+folded up: part 2 gave way after 0.12 s under 26.2 times the weight (x 2.58, y 1.94, z -0.00 m)
+flight:    folded up in the air at part 2; 0.12 s in the air, 2.16 m high at most, 19.5 m/s and 30° below the horizon at the end
+events:    0.08 s strained at part 2 (23.8 times the weight); 0.12 s folded up at part 2 (26.2 times the weight)
+tip:       throw slower
+balance:   balanced; centre of mass at 52.5 % of the length behind the nose, neutral point at 40.1 %
+trim:      balances at 13.2° angle of attack, glides at 3.0 m/s, 19° below the horizon; stalls at 36.0°
+speeds:    no range, the path dips by more than 30° from every level throw; cannot fly level below 1.8 m/s
 yaw:       a small error of the release grows; the two sides are alike
 report:    written to flight.json
 ```
 
-`part 1` is the index of the part in `Structure::parts` of `paper-flight`; a half of the whole plane is named `the left half`, `the nose half` and so on. `strained` means that the stiffness check found a load that would fold the plane up if it lasted; the event is listed from the moment such a load begins. A load that the check cannot decide gets no line. With `--stiff` the plane is flown as a stiff body and never folds up: The Heavy-Nosed Plane then climbs to 10.3 m, loops once and lands after 15.2 m.
+`part 2` is the index of the part in `Structure::parts` of `paper-flight`. `strained` means that the part turned more than 45° against its fold line; the event is listed from that moment, and the part folds up when it stays beyond 45° for 40 ms. With `--stiff` The Basic never folds up and dives to the floor 3.04 m out; with `--bending` its bent paper folds up after 0.16 s.
 
 The file of `--report` holds the throw, the handling values of the plane and the flight report, as `serde` writes the types of `paper-flight`:
 
@@ -249,10 +260,10 @@ Options:
           [default: 60]
 
       --stiff
-          Fly the plane as a stiff body: do not check whether the air folds it up
+          Fly the plane as a stiff body that never folds up. Without this option and without --bending the plane flies as the throw screen's stiff paper: a stiff body that folds up where a part of its bending model turns more than 45° against its fold line for 40 ms
 
       --bending
-          Let the paper bend in the air (the flexible plane, loose layers). The plane folds up where a part turns more than 45° against its fold line for 40 ms. The throw screen's switch "Paper bends" flies this
+          Let the paper bend in the air (the flexible plane, loose layers), as the throw screen's switch "Paper bends" does. The plane folds up where a part turns more than 45° against its fold line for 40 ms
 
       --csv <CSV>
           Write the trajectory to this CSV file
@@ -278,8 +289,8 @@ Options:
 | `--yaw` | degrees | 0 | any finite angle | With a positive value the air meets the plane from the left |
 | `--height` | m | 1.8 | the whole plane inside the hall | The hall is 15 m high |
 | `--max-time` | s | 60 | 0 to 600 | If the plane is still in the air, the tool prints its last position instead of a landing, and the report describes the flight so far |
-| `--stiff` | | off | | Without it the flight ends when the stiffness check says that the plane folds up |
-| `--bending` | | off | not with `--stiff` | The paper bends in the air (D46 to D49 of the flight docs); the plane folds up when a part turns more than 45° against its fold line for 40 ms. Prints one more line, `bending:`, with the largest turn. Working out how the plane bends takes 0.1 to 2 s before the flight. The throw screen's switch "Paper bends" flies this, and the session journal names this option for a throw of bending paper |
+| `--stiff` | | off | | Without it and without `--bending` the plane flies as the throw screen's stiff paper (D68 of the flight docs): stiff, but it folds up when a part of its bending model turns more than 45° against its fold line for 40 ms. The session journal names no option for a throw of stiff paper. Working out how the plane bends takes 0.1 to 2 s before the flight; `--stiff` needs no bending model |
+| `--bending` | | off | not with `--stiff` | The paper bends in the air (D46 to D49 of the flight docs) and folds up by the same rule. Prints one more line, `bending:`, with the largest turn. The throw screen's switch "Paper bends" flies this, and the session journal names this option for a throw of bending paper |
 | `--csv` | path | none | | An existing file is overwritten |
 | `--report` | path | none | | An existing file is overwritten |
 
@@ -295,10 +306,12 @@ cargo test -p paper-cli
 | --- | --- |
 | `args::tests::the_arguments_are_consistent` | The `clap` definition has no conflicting options |
 | `args::tests::the_readme_shows_the_help_text` | The block under [Options](#options) equals what `--help` prints |
-| `args::tests::without_options_the_dart_is_thrown_by_default` | The defaults: the dart, the default throw of `paper-flight`, paper that can fold up, 60 s, no files |
+| `args::tests::without_options_the_dart_is_thrown_by_default` | The defaults: the dart, the default throw of `paper-flight`, the throw screen's stiff paper, 60 s, no files |
 | `args::tests::each_number_lands_in_its_field` | `--speed`, `--heading`, `--elevation`, `--pitch`, `--bank`, `--yaw`, `--height` and `--max-time` reach their field; `--elevation -10` is a number, not an option |
 | `args::tests::the_plane_comes_from_plane_folds_or_program` | `--plane`, `--folds` (only for the weighted plate, 0 to 100) and `--program`, which excludes both |
 | `args::tests::stiff_and_bending_choose_the_paper` | `--stiff` and `--bending`, which exclude each other |
+| `flight::tests::the_default_paper_flies_as_the_screens_stiff_paper` | Without options each throw ends exactly as `Simulation::stiff_watched` with the screen's bending model ends it: the three stiff throws of review R13 (The Stable at 25 m/s hits the wall behind the line after 1.19 s, The Basic dives 3.25 m in 0.42 s at 15 m/s and folds up after 0.12 s at 25 m/s) and every gallery plane at 10 and 20 m/s |
+| `flight::tests::bending_paper_flies_as_the_screens_bending_paper` | `--bending` ends as `Simulation::flexible` with the screen's bending model, and keeps the largest turn |
 | `args::tests::csv_and_report_name_the_files` | `--csv` and `--report` |
 | `args::tests::help_and_version_print_and_stop` | `--help` and `--version` |
 | `tests::numbers_that_cannot_be_flown_give_a_message` | Bad numbers end in a message, not in a panic or an endless flight |
@@ -307,10 +320,11 @@ cargo test -p paper-cli
 | `tests::the_report_file_holds_the_throw_the_handling_and_the_flight` | `--report` writes JSON with the throw, the handling values and the report of a preset's glide |
 | `tests::the_csv_file_has_one_row_per_sample` | `--csv` writes the header and one row per physics step |
 | `tests::a_file_that_cannot_be_written_gives_a_message` | A file that cannot be written ends in a message with its path |
-| `tests::a_plane_that_folds_up_ends_its_flight_unless_it_is_flown_stiff` | The Heavy-Nosed Plane at 22 m/s folds up and gets the tip to throw slower; with `--stiff` it does not fold up |
+| `tests::a_plane_that_folds_up_ends_its_flight_unless_it_is_flown_stiff` | The Basic at 25 m/s folds up and gets the tip to throw slower; with `--stiff` it does not fold up |
 | `tests::bending_paper_bends_and_can_fold_up` | With `--bending` The Basic folds up at 15 m/s and the dart bends without folding up; a flight time without end is refused |
 | `words::tests::every_line_has_its_label_and_no_line_is_empty` | The four lines about the plane, for the three fixtures |
 | `words::tests::counts_and_sides_are_worded` | The words for classes, events, tips and members; a long list of events is shortened |
+| `words::tests::a_plane_that_cannot_bend_is_said_to_fly_stiff` | The line `paper:` for a plane without a bending model |
 | `the_examples_of_the_readme_print_what_it_shows` (in `tests/readme.rs`) | Every example call in this README, run with the built binary, prints the text shown after it and ends with the exit code 0, or 1 for a refused throw |
 
 The flight, the report and the handling values are tested in `paper-flight`.

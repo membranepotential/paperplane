@@ -3,14 +3,14 @@
 //! write. `clap` checks the options and their combinations
 //! ([`crate::args`]); a [`Request`] can then hold only what makes sense
 //! together, so the flight code never meets a weighted plate's fold count on
-//! a dart, or stiff paper that also bends.
+//! a dart, or a rigid plane that also bends.
 //!
 //! The numbers of the throw and the flight time are not checked here:
 //! `paper-flight` checks them and says what is wrong.
 
 use std::path::{Path, PathBuf};
 
-use paper_flight::ThrowParams;
+use paper_flight::{PaperMode, ThrowParams};
 
 /// One run of the tool.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,14 +49,14 @@ pub enum Fixture {
 /// How the paper behaves in the air.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Paper {
-    /// A stiff body, and the stiffness check ends the flight when the air
-    /// folds the plane up. The default; the app's "stiff" paper.
-    Checked,
-    /// A stiff body that never folds up (`--stiff`).
-    Stiff,
-    /// The flexible plane with loose layers (`--bending`); it folds up where a
-    /// part turns too far against its fold line.
-    Bending,
+    /// A paper of the throw screen, flown as the screen flies it
+    /// (`paper_flight::PaperFlight::new`, D68, D73): stiff paper by
+    /// default, bending paper with `--bending`. Both fold up where a part
+    /// turns too far against its fold line. A plane whose bending cannot be
+    /// worked out flies rigid and never folds up, as on the screen.
+    Screen(PaperMode),
+    /// A rigid body that never folds up (`--stiff`).
+    Rigid,
 }
 
 impl PlaneSource {

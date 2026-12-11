@@ -12,7 +12,7 @@ use paper_flight::{
 };
 use paper_geom::{Angle, DVec3};
 
-use crate::flight::Flight;
+use crate::flight::{Flight, Unbendable};
 
 /// The line `plane`: its name, mass and where its centre of mass lies.
 pub fn plane(name: &str, model: &FlightModel) -> String {
@@ -37,11 +37,23 @@ pub fn throw(throw: &ThrowParams) -> String {
     )
 }
 
-/// The lines about a flight: how it ended, how far the paper bent, then
-/// [`report`] and [`handling`].
+/// The lines about a flight: why it flew rigid, if it did against the
+/// request, how it ended, how far the paper bent, then [`report`] and
+/// [`handling`].
 pub fn flight(flight: &Flight) -> String {
+    let rigid = flight.unbendable.as_ref().map_or(String::new(), |why| format!("{}\n", unbendable(why)));
     let bent = flight.bent.map_or(String::new(), |bent| format!("{}\n", bending(bent)));
-    format!("{}\n{bent}{}{}", ending(&flight.trajectory), report(&flight.report), handling(&flight.handling))
+    format!("{rigid}{}\n{bent}{}{}", ending(&flight.trajectory), report(&flight.report), handling(&flight.handling))
+}
+
+/// The line `paper` for a plane without a bending model: it says what the
+/// throw screen's red note says, and why.
+fn unbendable(why: &Unbendable) -> String {
+    let why = match why {
+        Unbendable::Stiffness(error) => format!("its stiffness: {error}"),
+        Unbendable::Model(error) => error.to_string(),
+    };
+    format!("paper:     how this plane bends cannot be worked out ({why}), so it flies stiff and never folds up")
 }
 
 /// The line about the landing, the fold-up, or where a flight that was cut
@@ -288,5 +300,17 @@ mod tests {
         assert_eq!(shortened(many).join(" "), "0 1 2 3 4 5 6 12 more 19");
         assert_eq!(shortened(vec!["a".to_owned()]), ["a"]);
         assert_eq!((path(16.2), path(-34.0)), ("16° above the horizon".to_owned(), "34° below the horizon".to_owned()));
+    }
+
+    /// A plane without a bending model gets one line that says it flies
+    /// stiff, and why.
+    #[test]
+    fn a_plane_that_cannot_bend_is_said_to_fly_stiff() {
+        let line = unbendable(&Unbendable::Model(paper_flight::flex::FlexError::Mesh { panel: 3 }));
+        assert_eq!(
+            line,
+            "paper:     how this plane bends cannot be worked out (panel 3 is too small or too thin to cut into \
+             triangles), so it flies stiff and never folds up"
+        );
     }
 }
