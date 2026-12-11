@@ -48,6 +48,7 @@ use crate::plane::Origin;
 use crate::state::{KeepWork, Stage};
 use crate::storage::text::Place as StorePlace;
 use crate::storage::{Files, MemoryFiles, MemoryStore, PlaneFile, PlaneName, Store};
+use crate::throw_stage::ToldPhase;
 
 /// How a run starts: the window, and the plane opened in the Fold step, or
 /// the gallery for `None`.
@@ -475,7 +476,7 @@ impl Player {
                 Stage::Throw(stage) => stage.told().map(|told| told.phase),
                 _ => None,
             };
-            if matches!(phase, Some("flying" | "series" | "replay")) {
+            if matches!(phase, Some(ToldPhase::Flying | ToldPhase::Series | ToldPhase::Replay)) {
                 still = 0.0;
             }
             if passed > REST_IN_FLIGHT || still > REST_WITHIN {

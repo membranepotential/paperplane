@@ -14,8 +14,9 @@ use crate::headless::Headless;
 use crate::plane::{Origin, Plane};
 use crate::state::App;
 use crate::throw_stage::flight::Flown;
+use crate::throw_stage::phase::{Aiming, Hand, Phase};
 use crate::throw_stage::settings::{Charge, Paper, ReleaseAngles, Strength, ThrowMode, range};
-use crate::throw_stage::{Aiming, Hand, Phase, text};
+use crate::throw_stage::text;
 use crate::ui::widgets::Unit;
 
 /// Suzanne in the Throw step: a preset with a band of speeds it glides at.
@@ -38,7 +39,7 @@ fn desktop_with(preset: paper_fold::Preset) -> Player {
 }
 
 /// The replay on screen.
-fn replay(player: &Player) -> &crate::throw_stage::Replay {
+fn replay(player: &Player) -> &crate::throw_stage::phase::Replay {
     match player.phase() {
         Phase::Replay(replay) => replay,
         other => panic!("a replay shows, not {other:?}"),

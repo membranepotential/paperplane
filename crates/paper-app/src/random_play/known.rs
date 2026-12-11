@@ -1,7 +1,9 @@
 //! The defects the random player found that are not fixed yet: the table
 //! the standing run lets pass, and one regression test per defect, which
 //! fails until the defect is fixed. Each test replays the short list of
-//! actions the hunt cut the failure down to.
+//! actions the hunt cut the failure down to. A fixed defect leaves the
+//! table; its test stays, no longer ignored, and guards the fix. Both
+//! tests here are of fixed defects.
 
 use egui::Key;
 

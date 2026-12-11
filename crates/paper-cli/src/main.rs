@@ -55,6 +55,7 @@ fn run(request: &Request) -> Result<(), Error> {
 mod tests {
     use super::*;
     use std::fs;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn request(arguments: &[&str]) -> Request {
         args::Args::try_parse_from([&["paper-cli"], arguments].concat()).unwrap().into()
@@ -80,9 +81,13 @@ mod tests {
         format!("{}/../paper-fold/presets/{name}.ron", env!("CARGO_MANIFEST_DIR"))
     }
 
-    /// The report file of a throw of a preset, parsed.
+    /// The report file of a throw of a preset, parsed. Each call writes a
+    /// file of its own, as tests run side by side.
     fn report_of(name: &str, arguments: &[&str]) -> serde_json::Value {
-        let (program, file) = (preset(name), std::env::temp_dir().join(format!("paper-cli-{name}.json")));
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        let call = CALLS.fetch_add(1, Ordering::Relaxed);
+        let file = std::env::temp_dir().join(format!("paper-cli-{}-{call}-{name}.json", std::process::id()));
+        let program = preset(name);
         let fixed = ["--program", &program, "--report", file.to_str().unwrap()];
         assert_eq!(run_with(&[&fixed, arguments].concat()), Ok(()));
         let text = fs::read_to_string(&file).unwrap();
@@ -128,13 +133,15 @@ mod tests {
         assert!(error.starts_with("cannot write /no/such/folder/flight.json: "), "{error}");
     }
 
+    /// The Basic thrown at 25 m/s folds up on the throw screen's stiff paper
+    /// (D68), and gets the tip to throw slower. With `--stiff` it does not.
     #[test]
     fn a_plane_that_folds_up_ends_its_flight_unless_it_is_flown_stiff() {
-        let hard = ["--speed", "22", "--elevation", "10"];
-        let folded = report_of("heavy_nosed", &hard);
+        let hard = ["--speed", "25", "--elevation", "10"];
+        let folded = report_of("the_basic", &hard);
         assert!(folded["report"]["class"]["FoldedUp"].is_object(), "{}", folded["report"]["class"]);
-        assert!(folded["report"]["tip"]["ThrowSlower"]["below"].as_f64().unwrap() < 22.0);
-        let stiff = report_of("heavy_nosed", &[&hard[..], &["--stiff"]].concat());
+        assert!(folded["report"]["tip"]["ThrowSlower"].is_object(), "{}", folded["report"]["tip"]);
+        let stiff = report_of("the_basic", &[&hard[..], &["--stiff"]].concat());
         assert!(stiff["report"]["class"]["FoldedUp"].is_null(), "{}", stiff["report"]["class"]);
     }
 

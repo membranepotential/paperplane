@@ -183,12 +183,6 @@ impl GalleryState {
         self.shelf = entries.collect();
     }
 
-    /// Whether the gallery asks the player something, in a dialog that
-    /// covers everything else.
-    pub fn asking(&self) -> bool {
-        self.asking.is_some()
-    }
-
     /// Shows every plane again, with the card of the page that was open
     /// marked, as "Back" on that page does.
     pub fn show_all(&mut self) {

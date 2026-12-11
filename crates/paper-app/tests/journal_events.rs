@@ -223,3 +223,61 @@ fn a_click_beside_an_open_panel_is_not_logged_as_a_press_on_the_card_behind_it()
     assert!(app.is_visible("gallery-fold"), "the next click opens the card's page");
     assert_eq!(pressed(&log).last().map(String::as_str), Some("plane-blank_sheet"));
 }
+
+/// The resident memory of this process, in kB, as Linux tells it.
+fn resident_kb() -> Option<f64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let line = status.lines().find(|line| line.starts_with("VmRSS:"))?;
+    line.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// What a long session with the journal at `full` costs in memory: ten
+/// thousand frames in the Throw step, a throw every 302 frames, written into
+/// a session folder by the real sink. Prints the resident memory and its
+/// slope per frame after the first five throws, and fails if the slope
+/// reaches 100 bytes per frame. Run with `cargo test -p
+/// paper-app --test journal_events long_session -- --ignored --nocapture`.
+#[test]
+#[ignore = "measures the memory of a long session for a person to read"]
+fn a_long_session_with_the_full_journal_keeps_its_memory_flat() {
+    use paper_app::journal::folder::FolderSink;
+    const FRAMES: usize = 10_000;
+    const CYCLE: usize = 302;
+    let sessions = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("long-session");
+    let _ = std::fs::remove_dir_all(&sessions);
+    let wall = Wall::local();
+    let (sink, folder) = FolderSink::start(&sessions, wall, paper_app::journal::time::unix_now()).expect("starts");
+    let journal = Journal::new(sink, About::now(Mode::Full, "headless".into(), wall));
+    let mut core = Opening::classic_dart().core().expect("the dart opens");
+    let mut recorder = Recorder::new(journal);
+    recorder.open(&Opening::classic_dart(), &core);
+    let (store, files) = (Box::new(MemoryStore::default()), Box::new(MemoryFiles::default()));
+    recorder.attach_storage(&mut core, store, files, Place::Folder("memory".into()), 42, KeepWork::Never);
+    let mut app = Headless::recorded(core, recorder, 1280.0, 800.0);
+    app.click("step-throw").expect("the dart flies");
+    app.advance(2.0);
+    app.click("throw-exact").expect("the switch to exact values");
+    let mut samples = Vec::new();
+    for cycle in 0..FRAMES / CYCLE {
+        app.key(Key::Space);
+        app.advance(5.0);
+        let kb = resident_kb().expect("Linux tells the resident memory");
+        samples.push(kb);
+        if cycle % 5 == 0 {
+            println!("after {:>5} frames: {kb:.0} kB", (cycle + 1) * CYCLE);
+        }
+    }
+    app.journal().flush();
+    // The slope by least squares, after the first five throws.
+    let points: Vec<(f64, f64)> =
+        samples.iter().enumerate().skip(5).map(|(cycle, kb)| ((cycle * CYCLE) as f64, kb * 1024.0)).collect();
+    let n = points.len() as f64;
+    let (mean_x, mean_y) = points.iter().fold((0.0, 0.0), |(x, y), (px, py)| (x + px / n, y + py / n));
+    let (cov, var) =
+        points.iter().fold((0.0, 0.0), |(c, v), (x, y)| (c + (x - mean_x) * (y - mean_y), v + (x - mean_x).powi(2)));
+    let slope = cov / var;
+    println!("slope: {slope:.1} bytes per frame over {FRAMES} frames; the session is in {}", folder.display());
+    // Measured flat: 38.2 to 38.6 MB throughout, a slope of 12 bytes per
+    // frame, which is noise. A state kept per frame would be kilobytes.
+    assert!(slope < 100.0, "the memory grows by {slope:.0} bytes per frame");
+}

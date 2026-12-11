@@ -11,10 +11,9 @@ use paper_geom::Angle;
 use super::{FRAME, Player};
 use crate::golden;
 use crate::throw_stage::flight::Readiness;
+use crate::throw_stage::phase::{Landed, Phase, Replay, SeriesDone, SeriesThrow, ThrowOrigin};
 use crate::throw_stage::settings::{Paper, ThrowMode};
-use crate::throw_stage::{
-    Landed, Phase, Replay, SERIES_LINE_POINTS, SERIES_THROWS, SeriesDone, SeriesThrow, ThrowOrigin,
-};
+use crate::throw_stage::{SERIES_LINE_POINTS, SERIES_THROWS};
 
 const FOLDER: &str = "src/throw_stage/snapshots";
 

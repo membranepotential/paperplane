@@ -19,12 +19,11 @@ use paper_flight::{AeroParams, Ending, FlightClass, FlightEvent, FlightReport, S
 use paper_geom::Angle;
 
 use super::flight::{self, Flown, Pace, Path, Readiness, Reading};
+use super::phase::{Aiming, Card, Hand, Landed, Phase, Replay, Series, SeriesDone, SeriesThrow};
 use super::record::{self, Log, Record};
+use super::session::{Look, Session, pending};
 use super::settings::{Paper, ThrowMode, range};
-use super::{
-    Aiming, Card, Hand, Landed, Look, Phase, Replay, SERIES_THROWS, Series, SeriesDone, SeriesThrow, Session,
-    ThrowState, ThrowTab, balance, mark_angles, text,
-};
+use super::{SERIES_THROWS, ThrowState, ThrowTab, balance, mark_angles, text};
 use crate::screen::{Areas, PanelAreas, ScreenFrame};
 use crate::state::Step;
 use crate::ui::registry::{self, TestId};
@@ -370,7 +369,7 @@ fn reading(session: &Session, state: &ThrowState) -> Option<Reading> {
     match &session.phase {
         Phase::Flying(flying) => Some(Reading::of(&flying.flight.state(), flying.flight.time())),
         Phase::Aiming(aiming) => {
-            Some(Reading::of(&super::pending(state, &aiming.hand, session.gauge()).params().release(), 0.0))
+            Some(Reading::of(&pending(state, &aiming.hand, session.gauge()).params().release(), 0.0))
         }
         Phase::Landed(_) | Phase::Replay(_) => shown_flight(&session.phase).map(|(flown, time)| flown.reading_at(time)),
         Phase::Series(_) | Phase::SeriesDone(_) => None,

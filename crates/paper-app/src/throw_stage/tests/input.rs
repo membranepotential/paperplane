@@ -6,8 +6,8 @@ use egui::{Event, ImeEvent, Key, PointerButton};
 use super::{FRAME, Player};
 use crate::state::Step;
 use crate::throw_stage::flight::Pace;
+use crate::throw_stage::phase::{Aiming, Charging, Hand, Phase, Trigger};
 use crate::throw_stage::settings::{Charge, ThrowMode, range};
-use crate::throw_stage::{Aiming, Charging, Hand, Phase, Trigger};
 use crate::ui::widgets::Unit;
 
 /// The charge in progress.

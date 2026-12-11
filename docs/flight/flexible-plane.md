@@ -596,6 +596,8 @@ Decided (FX3): `StiffnessParams::crease_stiffness` stays 0.015 N. The sources fo
 
 Decided (FX4): "folded up" means the same in the app with the bending switch off and on. Both flights watch the mesh: a part that turns beyond `flex::FOLD_LIMIT` (45°) for `FOLD_TIME` (0.04 s) ends the flight (D49). With the switch off the app flies `Simulation::stiff_watched`, with it on `Simulation::flexible`.
 
+Changed 2026-12-11: the rule holds for `paper-cli` too, and one function chooses the flight for both. `PaperFlight::new(plane, paper, throw, environment, aero)` in `paper-flight` (`sim/paper.rs`) takes a `Plane` (`Bendable` with its `FlexModel`, or `Unbendable` with its `FlightModel` alone) and a `PaperMode` (`Stiff` or `Bending`). A bendable plane flies `stiff_watched` with stiff paper and `flexible` with bending paper; an unbendable plane flies `Simulation::new` with either and never folds up. `paper-cli` flies the screen's stiff paper by default and the bending paper with `--bending`, both through this function; `--stiff` stays a stiff body that never folds up. Why: until then `paper-cli` flew `CheckedFlight` by default, so the `paper-cli` line that the session log keeps for a stiff throw did not land where the result card said (review R13, finding 2): The Stable at 25 m/s hit the wall behind the line after 1.19 s on the screen and folded up after 0.04 s in the tool; The Basic at 15 m/s dived 3.25 m in 0.42 s on the screen and folded up after 0.18 s in the tool.
+
 `Simulation::stiff_watched(flex, throw, environment, aero)` is a stiff flight whose bending is watched. Its rigid body flies as `Simulation::new` flies it, bit for bit, and lands with the stiff plane's corners. Beside it the shape coordinates follow the air load of the bent plane as in a flexible flight, but that load does not act back on the rigid body. `shape()` returns `None`, so the plane is drawn stiff; `release_shape()` and `strains()` work as in a flexible flight.
 
 Why: until FX4 the app's stiff flight was `CheckedFlight`, which ends a flight by the step-1 check of D21 (30°, a linear model without the relief of a turned wing), while a flexible flight ended by the mesh at 45° with the relief. A throw could fold up in one mode and not in the other for reasons that had nothing to do with bending (review R11, "would mislead him", point 1). With one rule, what is left between the two modes is the bending's effect on the flight: a bent plane flies another path, meets other loads and may fold up where the stiff one does not, or the other way round.
@@ -628,7 +630,7 @@ Cost: the watched flight integrates the shape coordinates as a flexible flight d
 
 Failing tests first, in `tests/flex_flight.rs`: `a_watched_stiff_flight_flies_as_the_stiff_flight_bit_for_bit` (the dart at 10 m/s lands as the stiff flight, every state equal; `the_basic` at 15 m/s 3° off folds at 0.105 s, after a strain from 0.065 s), `the_release_shape_says_whether_the_balance_settled`, `a_flexible_flight_lands_with_the_corners_of_the_bent_plane`.
 
-**What the app calls** (`crates/paper-app/src/throw_stage/flight.rs`, for the agent who builds the switch):
+**What the app calls** (`crates/paper-app/src/throw_stage/flight.rs`, for the agent who builds the switch). Since 2026-12-11 steps 2, 3 and 7 are one call, `PaperFlight::new` (see the change above); the app's `Stepper::new` still makes the same choice itself until it calls that function:
 
 1. Once per airframe, where `CheckedFlight` got its `Arc<Structure>`: `let flex = Arc::new(FlexModel::new(&plane, structure, Layers::Loose)?)`, with the `Structure` that `Structure::new(&plane, &model, StiffnessParams::default())` builds. `FlexModel::new` takes the `Structure` by value; build it in the background, as it takes up to 0.75 s in the browser.
 2. Switch off: `Simulation::stiff_watched(flex.clone(), throw, environment, aero)` in place of `CheckedFlight::new(structure, throw, environment, aero)`.
@@ -638,7 +640,7 @@ Failing tests first, in `tests/flex_flight.rs`: `a_watched_stiff_flight_flies_as
 6. Both: if `sim.release_shape() == Some(ReleaseShape::Unsettled)`, the bending started from the stiff shape; the report may say so.
 7. An airframe without a `Structure` (where the app flies `Simulation::new` today) stays as it is.
 
-`CheckedFlight` and D21 stay as they are for every other caller: the report, the command line and the corpus.
+`CheckedFlight` and D21 stay as they are, with their tests and the validation tables of D21. Since 2026-12-11 no program flies them: the app and `paper-cli` fly `PaperFlight::new`, and only tests still call them: `tests/fold_up.rs`, `tests/report.rs` and the comparison in `table_of_folding_up` (`tests/flex_flight.rs`) of `paper-flight`, and one test of the app (`throw_stage/tests/bending.rs`).
 
 ## D69: The air does not see bending inside a chord
 
