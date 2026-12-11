@@ -3,6 +3,18 @@
 //! rulers, a coin on wing 0, the drop of the wing's outer edge read beside
 //! it. Upside down, the weight of the coin pushes the wing along the body's
 //! `+y`, the way lift pushes it in flight.
+//!
+//! And the measurement the owner made on 2026-12-11
+//! (`docs/flight/measurements.md`): the dart right side up in his hand, a
+//! 1-cent coin in the rear corner of a wing, the height of that corner above
+//! the keel's lower edge. The model is linear, so the drop under a weight
+//! along `−y` equals the rise under the same load along `+y`, which the
+//! helpers here compute.
+
+use std::f64::consts::{FRAC_PI_2, TAU};
+use std::path::Path;
+
+use paper_fold::{fold, parse_program, shape};
 
 use super::*;
 
@@ -11,6 +23,9 @@ const COIN_IN: f64 = 0.010;
 
 /// Radius of a 1-cent euro coin, 16.25 mm across, metres.
 const ONE_CENT_RADIUS: f64 = 0.008125;
+
+/// Mass of a 1-cent euro coin, kg.
+const ONE_CENT_MASS: f64 = 2.30e-3;
 
 /// The places of the owner's measurement on one wing of the dart, body
 /// frame. Every place lies on the paper of the wing.
@@ -37,6 +52,17 @@ impl CoinPlaces {
     fn edge_lever(&self) -> f64 {
         (self.edge - self.fold).dot(self.across)
     }
+}
+
+/// The places of the owner's measurement of 2026-12-11 on one wing, body
+/// frame: a 1-cent coin laid into the wing's rear corner, its rim touching
+/// both edges there, and the corner, whose height is read.
+#[derive(Debug, Clone, Copy)]
+struct CornerPlaces {
+    corner: DVec3,
+    coin: DVec3,
+    /// The corner's distance from the line of the wing fold, metres.
+    lever: f64,
 }
 
 /// The paper of one wing (a part of the stiffness check): the outlines of
@@ -107,6 +133,29 @@ impl WingPaper {
         CoinPlaces { fold, across, edge, coin }
     }
 
+    /// The owner's places: the wing's rear corner is the corner of its
+    /// outline furthest behind the nose. The coin's centre lies on the line
+    /// that halves the corner's angle, one radius from both edges. Panics if
+    /// the coin's rim leaves the paper of the wing.
+    fn corner_places(&self) -> CornerPlaces {
+        let corners = self.outlines.iter().flat_map(|outline| (0..outline.len()).map(move |i| (outline, i)));
+        let (outline, i) = corners.min_by(|(a, i), (b, j)| a[*i].x.total_cmp(&b[*j].x)).expect("a wing has corners");
+        let count = outline.len();
+        let corner = outline[i];
+        let sides = [outline[(i + count - 1) % count], outline[(i + 1) % count]].map(|p| (p - corner).normalize());
+        let half = sides[0].angle_between(sides[1]) / 2.0;
+        let coin = corner + (sides[0] + sides[1]).normalize() * (ONE_CENT_RADIUS / half.sin());
+        let normal = sides[0].cross(sides[1]).normalize();
+        let mut rim = (0..32).map(|k| {
+            let a = k as f64 * TAU / 32.0;
+            coin + (sides[0] * a.cos() + normal.cross(sides[0]) * a.sin()) * (ONE_CENT_RADIUS - 1e-5)
+        });
+        assert!(rim.all(|p| self.holds(p, -1e-6)), "the coin's rim lies on the wing");
+        let axis = (self.fold[1] - self.fold[0]).normalize();
+        let out = corner - self.fold[0];
+        CornerPlaces { corner, coin, lever: (out - axis * out.dot(axis)).length() }
+    }
+
     /// The mesh points around `x` on the wing's own triangles, with the
     /// weights that interpolate there.
     fn under(&self, mesh: &MeshModel, x: DVec3) -> [(usize, f64); 3] {
@@ -129,6 +178,12 @@ impl WingPaper {
             .expect("the wing has triangles");
         std::array::from_fn(|i| (triangle.corners[i], weights[i]))
     }
+
+    /// How far the paper of the wing at `x` moved along the body's `+y`
+    /// when the mesh moved by `bent`.
+    fn rise(&self, mesh: &MeshModel, bent: &[DVec3], x: DVec3) -> f64 {
+        self.under(mesh, x).iter().map(|(point, weight)| bent[*point].y * weight).sum()
+    }
 }
 
 /// How the dart is held: points of the mesh held still, body frame.
@@ -150,6 +205,16 @@ enum Grip {
     /// from `from` metres behind the nose to the end of the straight edge:
     /// the dart hangs between them as it hangs from its wings in flight.
     Edges { from: f64 },
+    /// Both walls pinched by a hand: where they lie between `below[0]` and
+    /// `below[1]` metres below the wing folds, and between `from_tail[0]`
+    /// and `from_tail[1]` metres in front of the rear end of the folds.
+    Hand { below: [f64; 2], from_tail: [f64; 2] },
+}
+
+/// The keel's lowest point, at the tail: the zero of the owner's ruler.
+fn keel_bottom(rest: &[DVec3]) -> usize {
+    let keel = (0..rest.len()).filter(|&i| rest[i].z.abs() < 0.006);
+    keel.min_by(|&a, &b| rest[a].y.total_cmp(&rest[b].y)).expect("a keel")
 }
 
 impl Grip {
@@ -166,8 +231,7 @@ impl Grip {
         let rest = mesh.rest();
         // The keel's bottom edge runs from the nose (the front end of the
         // wing fold) to its lowest point, at the tail.
-        let lowest = rest.iter().filter(|p| p.z.abs() < 0.006).min_by(|a, b| a.y.total_cmp(&b.y)).copied();
-        let lowest = lowest.expect("a keel");
+        let lowest = rest[keel_bottom(&rest)];
         let keel_depth =
             |x: f64| fold_height(x) - (front.y + (lowest.y - front.y) * (x - front.x) / (lowest.x - front.x));
         rest.iter()
@@ -198,6 +262,10 @@ impl Grip {
                         let free = keel_depth(p.x) - depth;
                         free >= clear && in_keel(p, free, f64::INFINITY)
                     }
+                    Grip::Hand { below, from_tail } => {
+                        let ahead = p.x - rear.x;
+                        in_keel(p, below[0], below[1] - below[0]) && ahead >= from_tail[0] && ahead <= from_tail[1]
+                    }
                 };
                 if held { HeldAxes::ALL } else { HeldAxes::default() }
             })
@@ -214,14 +282,20 @@ fn sag_per_gram(
     coins: &[DVec3],
     read: (usize, DVec3),
 ) -> f64 {
+    let bent = bent_per_gram(mesh, flexibility, wings, coins);
+    wings[read.0].rise(mesh, &bent, read.1)
+}
+
+/// The displacement of every mesh point under a coin of 1 g on each of
+/// `coins`, the load along the body's `+y`.
+fn bent_per_gram(mesh: &MeshModel, flexibility: &Flexibility, wings: &[&WingPaper], coins: &[DVec3]) -> Vec<DVec3> {
     let mut load = vec![DVec3::ZERO; mesh.mesh.points.len()];
     for (wing, coin) in wings.iter().zip(coins) {
         for (point, weight) in wing.under(mesh, *coin) {
             load[point] += DVec3::Y * (1e-3 * GRAVITY * weight);
         }
     }
-    let bent = flexibility.deflection(&load);
-    wings[read.0].under(mesh, read.1).iter().map(|(point, weight)| bent[*point].y * weight).sum()
+    flexibility.deflection(&load)
 }
 
 /// The steps' line across the wing lies this far in front of the rear end
@@ -409,5 +483,357 @@ fn the_sag_of_a_wing_under_a_coin() {
             let fold_drop = -folds.iter().map(|&i| bent[i].y).sum::<f64>() / folds.len() as f64;
             println!("{crease} | {stiffer} | {count} | {:.3} | {:.3}", -bent[hook].y * 1e3, fold_drop * 1e3);
         }
+    }
+}
+
+/// Whether the trailing edge of each wing is bent up as the preset bends it
+/// (6°, a crease of the mesh that runs through the wing's rear corner), or
+/// left flat. The owner's photos of 2026-12-11 show no bent corner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tabs {
+    Bent,
+    Flat,
+}
+
+/// The classic dart with its trailing edges as `tabs` says.
+fn classic_dart(tabs: Tabs) -> PlaneGeometry {
+    match tabs {
+        Tabs::Bent => preset("classic_dart"),
+        Tabs::Flat => {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../paper-fold/presets/classic_dart.ron");
+            let mut program = parse_program(&std::fs::read_to_string(path).expect("the preset")).expect("a program");
+            program.shape.bends.clear();
+            shape(&fold(&program).expect("it folds"), &program.shape).expect("it shapes")
+        }
+    }
+}
+
+/// The dart of the owner's measurement of 2026-12-11, meshed: the coin in
+/// the rear corner of wing 0.
+struct OwnersDart {
+    mesh: MeshModel,
+    wings: [WingPaper; 2],
+    places: CornerPlaces,
+    /// The keel's lowest point, the zero of the owner's ruler.
+    keel: usize,
+}
+
+impl OwnersDart {
+    fn new(tabs: Tabs, params: StiffnessParams, edge: f64) -> OwnersDart {
+        let plane = classic_dart(tabs);
+        let model = FlightModel::new(&plane).unwrap();
+        let structure = Structure::new(&plane, &model, params).unwrap();
+        let mesh = MeshModel::new(&plane, model.center_of_mass(), &params, Layers::Loose, edge).unwrap();
+        let [left, right] = wings(&structure)[..] else { panic!("two wings") };
+        let wings = [left, right].map(|w| WingPaper::new(&plane, &structure, w));
+        let places = wings[0].corner_places();
+        let keel = keel_bottom(&mesh.rest());
+        OwnersDart { mesh, wings, places, keel }
+    }
+
+    /// The depth of the keel below the wing fold at the tail, metres.
+    fn keel_depth(&self) -> f64 {
+        self.wings[0].fold[0].y - self.mesh.rest()[self.keel].y
+    }
+
+    fn flexibility(&self, grip: Grip) -> Flexibility {
+        let held = grip.held(&self.mesh, &self.wings[0], Some(&self.wings[1]));
+        Flexibility::held(&self.mesh.stiffness, &self.mesh.masses(), &held).unwrap()
+    }
+
+    /// The displacement of every mesh point under a 1-cent coin on each of
+    /// `coins` on wing 0, linear, metres.
+    fn bent(&self, flexibility: &Flexibility, coins: &[DVec3]) -> Vec<DVec3> {
+        let wings = vec![&self.wings[0]; coins.len()];
+        let bent = bent_per_gram(&self.mesh, flexibility, &wings, coins);
+        bent.into_iter().map(|d| d * (ONE_CENT_MASS * 1e3)).collect()
+    }
+
+    /// How far `x` on wing 0 dropped against the keel's lowest point.
+    fn drop_at(&self, bent: &[DVec3], x: DVec3) -> f64 {
+        self.wings[0].rise(&self.mesh, bent, x) - bent[self.keel].y
+    }
+
+    /// The drop of the corner against the keel's lowest point under the
+    /// 1-cent coin in the corner, linear, metres, the dart held as `grip`.
+    fn drop(&self, grip: Grip) -> f64 {
+        self.drop_at(&self.bent(&self.flexibility(grip), &[self.places.coin]), self.places.corner)
+    }
+}
+
+/// The turn of a wing about its fold under a weight that stays vertical,
+/// radians. The linear model turns the level wing by `linear`; the wing
+/// starts `start` below level, and the weight's moment arm shortens with the
+/// cosine of the angle below level, so `turn = linear · cos(start + turn)`.
+fn turn_under_a_vertical_weight(linear: f64, start: f64) -> f64 {
+    let (mut low, mut high) = (0.0, FRAC_PI_2 - start);
+    for _ in 0..60 {
+        let mid = 0.5 * (low + high);
+        if mid < linear * (start + mid).cos() { low = mid } else { high = mid }
+    }
+    0.5 * (low + high)
+}
+
+/// How far a point `lever` metres from the fold drops when the wing turns
+/// by `turn` from `start` below level, metres.
+fn drop_of_turn(lever: f64, start: f64, turn: f64) -> f64 {
+    lever * ((start + turn).sin() - start.sin())
+}
+
+/// The owner's readings of 2026-12-11 as the main session reads his words:
+/// the height of a wing's rear corner above the keel's lower edge, metres,
+/// without the coin and with the 1-cent coin, each as the range he gave.
+const READINGS: [(&str, [f64; 2], [f64; 2]); 3] = [
+    ("first wing", [0.057, 0.057], [0.030, 0.035]),
+    ("other wing, the coin slid", [0.051, 0.052], [0.030, 0.030]),
+    ("other wing, bent up first", [0.068, 0.068], [0.048, 0.050]),
+];
+
+/// The holds of the owner's dart that the probe compares: first the hold
+/// of the new steps (the keel's rear part between two upright books, their
+/// tops 25 mm below the wing folds, so that a wing that turns by 35° clears
+/// a book 3 cm thick), then the walls held from their lower edge up to 2 mm
+/// below the folds, then holds by hand.
+const HOLDS: [(&str, Grip); 9] = [
+    ("two books, tops 25 mm below the folds", Grip::Hand { below: [0.025, f64::INFINITY], from_tail: [0.0, 0.180] }),
+    ("walls held up to 2 mm below the folds", Grip::Rulers { free: 0.002, depth: f64::INFINITY }),
+    ("walls held up to 10 mm below the folds", Grip::Rulers { free: 0.010, depth: f64::INFINITY }),
+    ("walls held up to 25 mm below the folds", Grip::Rulers { free: 0.025, depth: f64::INFINITY }),
+    ("rear half only, up to 10 mm below", Grip::Hand { below: [0.010, f64::INFINITY], from_tail: [0.0, 0.151] }),
+    ("rear half only, up to 25 mm below", Grip::Hand { below: [0.025, f64::INFINITY], from_tail: [0.0, 0.151] }),
+    (
+        "pinch 5 to 30 mm below, 0 to 40 mm ahead of the tail",
+        Grip::Hand { below: [0.005, 0.030], from_tail: [0.0, 0.040] },
+    ),
+    ("pinch 5 to 30 mm below, 30 to 70 mm ahead", Grip::Hand { below: [0.005, 0.030], from_tail: [0.030, 0.070] }),
+    ("pinch 5 to 30 mm below, 80 to 120 mm ahead", Grip::Hand { below: [0.005, 0.030], from_tail: [0.080, 0.120] }),
+];
+
+/// The coin of the owner's measurement lies in the wing's rear corner, on
+/// the paper. The corner is the corner of the A4 sheet: its bottom edge
+/// meets the wing fold `105 − 297 tan 11.25°` = 45.9 mm from the sheet's
+/// side, at 78.75° to the fold, so the corner lies 45.0 mm from the fold
+/// line; the keel is `297 sin 11.25°` = 57.9 mm deep at the tail; the coin's
+/// centre, 8.125 mm from both edges, lies 38.6 mm from the fold line.
+#[test]
+fn the_coin_in_the_rear_corner_lies_on_the_wing() {
+    let dart = OwnersDart::new(Tabs::Flat, StiffnessParams::default(), 0.012);
+    let wing = &dart.wings[0];
+    let places = dart.places;
+    let axis = (wing.fold[1] - wing.fold[0]).normalize();
+    let from_fold = |x: DVec3| {
+        let out = x - wing.fold[0];
+        (out - axis * out.dot(axis)).length()
+    };
+    let width = (0.105 - 0.297 * 11.25f64.to_radians().tan()) * 11.25f64.to_radians().cos();
+    assert!((places.lever - width).abs() < 3e-4, "corner {} m from the fold", places.lever);
+    assert!((dart.keel_depth() - 0.297 * 11.25f64.to_radians().sin()).abs() < 3e-4, "keel {} m", dart.keel_depth());
+    assert!((from_fold(places.coin) - 0.0386).abs() < 3e-4, "coin {} m from the fold", from_fold(places.coin));
+    assert!((places.corner.distance(places.coin) - ONE_CENT_RADIUS * 2f64.sqrt()).abs() < 1e-5, "a right corner");
+}
+
+/// The owner's measurement of 2026-12-11 in the model: the drop of the
+/// wing's rear corner under a 1-cent coin in that corner, the dart held by
+/// a hand at its keel. By hold, by `κ` and `D`, with the trailing edge bent
+/// as the preset bends it or flat; linear, and corrected for the weight
+/// that stays vertical while the wing turns; and the owner's readings
+/// turned into the linear drop they stand for.
+#[test]
+#[ignore = "prints an investigation, asserts nothing"]
+fn the_drop_of_the_rear_corner_in_a_hand() {
+    let base = StiffnessParams::default();
+    let paper = |crease: f64, machine: f64, cross: f64| StiffnessParams {
+        crease_stiffness: crease,
+        modulus_machine: base.modulus_machine * machine,
+        modulus_cross: base.modulus_cross * cross,
+        ..base
+    };
+    let mm = |x: f64| x * 1e3;
+    let corrected = |dart: &OwnersDart, linear: f64| {
+        let lever = dart.places.lever;
+        drop_of_turn(lever, 0.0, turn_under_a_vertical_weight(linear / lever, 0.0))
+    };
+
+    println!("-- the places, D as built, κ 0.015 N");
+    for tabs in [Tabs::Bent, Tabs::Flat] {
+        let dart = OwnersDart::new(tabs, base, OWNER_MESH_EDGE);
+        let p = dart.places;
+        println!(
+            "{tabs:?}: corner {:.1} mm from the fold, keel {:.1} mm deep, coin centre at {} (corner at {})",
+            mm(p.lever),
+            mm(dart.keel_depth()),
+            p.coin * 1e3,
+            p.corner * 1e3
+        );
+    }
+
+    println!(
+        "-- the mesh: flat tabs, two books / walls held up to 2 mm below the folds, drop per 1-cent coin by mesh edge"
+    );
+    for edge in [0.008, 0.006, 0.004, 0.003] {
+        let dart = OwnersDart::new(Tabs::Flat, base, edge);
+        println!("{:.0} mm: {:.2} / {:.2} mm", mm(edge), mm(dart.drop(HOLDS[0].1)), mm(dart.drop(HOLDS[1].1)));
+    }
+
+    println!("-- the hold, κ 0.015 N, D as built: linear drop of the corner per 1-cent coin (turn), corrected drop");
+    println!("hold | bent tabs | flat tabs");
+    let darts = [Tabs::Bent, Tabs::Flat].map(|tabs| OwnersDart::new(tabs, base, OWNER_MESH_EDGE));
+    for (name, grip) in HOLDS {
+        let cells: Vec<String> = darts
+            .iter()
+            .map(|dart| {
+                let linear = dart.drop(grip);
+                let turn = (linear / dart.places.lever).to_degrees();
+                format!("{:.1} mm ({turn:.0}°), {:.1} mm", mm(linear), mm(corrected(dart, linear)))
+            })
+            .collect();
+        println!("{name} | {}", cells.join(" | "));
+    }
+
+    println!("-- by κ and D, flat tabs: linear drop / corrected drop per 1-cent coin, mm");
+    let papers = [
+        ("as built", 1.0, 1.0),
+        ("long side 1.9e-4 only", 1.9 / 3.7, 1.0),
+        ("long side 3.0e-4 only", 3.0 / 3.7, 1.0),
+        ("both × 1.9/3.7", 1.9 / 3.7, 1.9 / 3.7),
+        ("both × 3.0/3.7", 3.0 / 3.7, 3.0 / 3.7),
+    ];
+    let grips = [HOLDS[0], HOLDS[1], HOLDS[7]];
+    println!("κ N | D | {} | line 106 mm, edge, two books", grips.map(|g| g.0).join(" | "));
+    // The linear drops with the paper as built, by `κ`, for the readings.
+    let mut as_built = Vec::new();
+    for crease in [0.015, 0.025, 0.045, 0.075] {
+        for (name, machine, cross) in papers {
+            let dart = OwnersDart::new(Tabs::Flat, paper(crease, machine, cross), OWNER_MESH_EDGE);
+            let linear = grips.map(|(_, grip)| dart.drop(grip));
+            let cells = linear.map(|l| format!("{:.1} / {:.1}", mm(l), mm(corrected(&dart, l))));
+            let line = dart.wings[0].places(0.106);
+            let books = dart.bent(&dart.flexibility(HOLDS[0].1), &[line.coin]);
+            println!("{crease} | {name} | {} | {:.2}", cells.join(" | "), mm(dart.drop_at(&books, line.edge)));
+            if machine == 1.0 && cross == 1.0 {
+                as_built.push((crease, linear));
+            }
+        }
+    }
+
+    let dart = &darts[1];
+    let (keel, lever) = (dart.keel_depth(), dart.places.lever);
+    println!(
+        "-- the owner's readings, the model's flat dart: start and end below level, turn, drop, the linear drop they stand for"
+    );
+    let below = |height: f64| ((keel - height) / lever).asin();
+    for (name, without, with) in READINGS {
+        let [(s0, e0, l0), (s1, e1, l1)] = [(without[0], with[1]), (without[1], with[0])].map(|(before, after)| {
+            let (start, end) = (below(before), below(after));
+            (start, end, lever * (end - start) / end.cos())
+        });
+        println!(
+            "{name}: start {:.1}° to {:.1}°, end {:.1}° to {:.1}°, turn {:.1}° to {:.1}°, drop {:.1} to {:.1} mm, linear {:.1} to {:.1} mm",
+            s0.to_degrees(),
+            s1.to_degrees(),
+            e0.to_degrees(),
+            e1.to_degrees(),
+            (e0 - s0).to_degrees(),
+            (e1 - s1).to_degrees(),
+            mm(drop_of_turn(lever, s0, e0 - s0)),
+            mm(drop_of_turn(lever, s1, e1 - s1)),
+            mm(l0),
+            mm(l1)
+        );
+        // The model's drop from the same start, corrected, by `κ` and hold.
+        let start = below(0.5 * (without[0] + without[1]));
+        let cells: Vec<String> = as_built
+            .iter()
+            .map(|(crease, linear)| {
+                let drops =
+                    linear.map(|l| mm(drop_of_turn(lever, start, turn_under_a_vertical_weight(l / lever, start))));
+                format!("κ {crease}: {:.1} / {:.1} / {:.1}", drops[0], drops[1], drops[2])
+            })
+            .collect();
+        println!(
+            "   model from {:.1}°, D as built, corrected, {}: {}",
+            start.to_degrees(),
+            grips.map(|g| g.0).join(" / "),
+            cells.join("; ")
+        );
+    }
+
+    println!(
+        "-- the shape of the loaded wing, flat tabs, κ 0.015 N, D as built, two books: drop along the trailing edge, linear"
+    );
+    let flexibility = dart.flexibility(HOLDS[0].1);
+    let bent = dart.bent(&flexibility, &[dart.places.coin]);
+    let rear = dart.wings[0].fold[0];
+    let profile: Vec<String> = [0.0, 0.25, 0.5, 0.75, 1.0]
+        .iter()
+        .map(|f| {
+            let x = rear + (dart.places.corner - rear) * *f;
+            format!("{:.0} %: {:.1} mm", f * 100.0, mm(dart.drop_at(&bent, x)))
+        })
+        .collect();
+    println!("from the fold's rear end to the corner: {}", profile.join(", "));
+    // The slope of the paper under the coin against the slope of the line
+    // from the fold to the corner, both linear.
+    let wing = &dart.wings[0];
+    let axis = (wing.fold[1] - wing.fold[0]).normalize();
+    let out = dart.places.coin - wing.fold[0];
+    let across = (out - axis * out.dot(axis)).normalize();
+    let step = 0.002;
+    let slope = |d: DVec3| {
+        (dart.drop_at(&bent, dart.places.coin + d * step) - dart.drop_at(&bent, dart.places.coin - d * step))
+            / (2.0 * step)
+    };
+    let under_coin = slope(across).hypot(slope(axis));
+    let chord = dart.drop(HOLDS[0].1) / lever;
+    println!(
+        "slope under the coin {:.2} (across {:.2}, along {:.2}), line from the fold to the corner {:.2}: ratio {:.2}",
+        under_coin,
+        slope(across),
+        slope(axis),
+        chord,
+        under_coin / chord
+    );
+
+    println!(
+        "-- how sharp each step set is, flat tabs, D as built, one 1-cent coin: drop at κ 0.015 / 0.025 / 0.045 / 0.075 N, mm"
+    );
+    for (name, grip) in [HOLDS[0], HOLDS[1], HOLDS[7]] {
+        let rows: Vec<[f64; 4]> = [0.015, 0.025, 0.045, 0.075]
+            .iter()
+            .map(|&crease| {
+                let dart = OwnersDart::new(Tabs::Flat, paper(crease, 1.0, 1.0), OWNER_MESH_EDGE);
+                let flexibility = dart.flexibility(grip);
+                let at = |from_tail: f64| {
+                    let places = dart.wings[0].places(from_tail);
+                    dart.drop_at(&dart.bent(&flexibility, &[places.coin]), places.edge)
+                };
+                let linear = dart.drop_at(&dart.bent(&flexibility, &[dart.places.coin]), dart.places.corner);
+                [linear, corrected(&dart, linear), at(0.106), at(STEPS_FROM_TAIL)]
+            })
+            .collect();
+        let column = |i: usize| rows.iter().map(|r| format!("{:.2}", mm(r[i]))).collect::<Vec<_>>().join(" / ");
+        println!(
+            "{name}: corner, linear {}; corrected {}; line 106 mm, edge {}; line 151 mm, edge {}",
+            column(0),
+            column(1),
+            column(2),
+            column(3)
+        );
+    }
+
+    println!("-- the book hold's tolerance, κ 0.015 N, D as built: corner linear / corrected, line 106 mm edge, mm");
+    let line = dart.wings[0].places(0.106);
+    for (gap, length) in [(0.015, 0.18), (0.020, 0.18), (0.025, 0.18), (0.030, 0.18), (0.025, 0.15), (0.025, 0.22)] {
+        let flexibility = dart.flexibility(Grip::Hand { below: [gap, f64::INFINITY], from_tail: [0.0, length] });
+        let linear = dart.drop_at(&dart.bent(&flexibility, &[dart.places.coin]), dart.places.corner);
+        let b = dart.drop_at(&dart.bent(&flexibility, &[line.coin]), line.edge);
+        println!(
+            "tops {:.0} mm below the folds, books {:.0} mm long: {:.1} / {:.1}; {:.2}",
+            mm(gap),
+            mm(length),
+            mm(linear),
+            mm(corrected(dart, linear)),
+            mm(b)
+        );
     }
 }

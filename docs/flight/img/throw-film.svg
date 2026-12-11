@@ -1,0 +1,20 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='760' height='395' viewBox='0 0 760 395' font-family='DejaVu Sans, Arial, sans-serif' font-size='15'>
+<title>A throw filmed from the side</title>
+<rect x='0' y='0' width='760' height='395' fill='#f6f4ee'/>
+<defs><marker id='arrow' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0,0 L10,5 L0,10 z' fill='#1d1d1f'/></marker></defs>
+<rect x='0.0' y='360.0' width='760.0' height='24.0' fill='#d9c3a0' stroke='#1d1d1f' stroke-width='1.5'/>
+<rect x='40.0' y='60.0' width='680.0' height='300.0' fill='#efece4' stroke='#8a8a8a' stroke-width='1.5'/>
+<text x='60.0' y='84.0' text-anchor='start' font-size='14' fill='#8a8a8a' font-weight='normal'>wall</text>
+<rect x='227.0' y='140.0' width='6.0' height='40.0' fill='#b3261e' stroke='#b3261e' stroke-width='1.5'/>
+<rect x='527.0' y='140.0' width='6.0' height='40.0' fill='#b3261e' stroke='#b3261e' stroke-width='1.5'/>
+<line x1='230.0' y1='125.0' x2='530.0' y2='125.0' stroke='#1d1d1f' stroke-width='1.5' marker-start='url(#arrow)' marker-end='url(#arrow)'/>
+<text x='380.0' y='117.0' text-anchor='middle' font-size='15' fill='#1d1d1f' font-weight='bold'>two marks, 1.00 m apart, measured</text>
+<path d='M90,230 C260,215 420,240 690,330' fill='none' stroke='#1d1d1f' stroke-width='2' stroke-dasharray='7,5'/>
+<polygon points='90.0,230.0 64.0,224.0 66.0,236.0' fill='#1d1d1f' stroke='#1d1d1f' stroke-width='1.5'/>
+<text x='90.0' y='260.0' text-anchor='start' font-size='14' fill='#1d1d1f' font-weight='normal'>release height</text>
+<line x1='80.0' y1='230.0' x2='80.0' y2='360.0' stroke='#1d1d1f' stroke-width='1.5' marker-start='url(#arrow)' marker-end='url(#arrow)'/>
+<text x='700.0' y='352.0' text-anchor='end' font-size='14' fill='#1d1d1f' font-weight='normal'>landing</text>
+<text x='370.0' y='338.0' text-anchor='middle' font-size='14' fill='#1d1d1f' font-weight='normal'>the throw crosses the picture, about 1 m in front of the wall</text>
+<text x='20.0' y='30.0' text-anchor='start' font-size='15' fill='#1d1d1f' font-weight='bold'>Seen from the phone: fixed on a stand 3 to 4 m from the wall, at shoulder height.</text>
+<text x='20.0' y='50.0' text-anchor='start' font-size='15' fill='#1d1d1f' font-weight='normal'>Slow motion if the phone has it. Measure the distance to the landing with a tape.</text>
+</svg>

@@ -1004,66 +1004,13 @@ State on 2026-12-10: the build starts with the pick of every row. Each is one co
 
 ### The owner's measurement
 
-**What it is for.** Nobody has measured how far a paper dart gives way. This measurement checks the flexible plane against a real classic dart: a coin on a wing, the drop of the wing's edge read off a scale. It tells whether the model is too soft, about right or too stiff. It cannot set the crease stiffness `κ` on its own, because the paper's own bending stiffness `D` and the way the dart is held move the result too; the strip test (steps 22 to 26) pins `D`, and the steps fix the hold. Rewritten in FX4: the steps of FX3 put the coin at a place its table did not compute (see [corrections](#what-was-wrong-in-the-version-of-fx3)).
+**What it is for.** Nobody has measured how far a paper dart gives way. This measurement checks the flexible plane against a real classic dart: a coin on a wing, the drop of the wing read off a scale. It cannot set the crease stiffness `κ` on its own, because the paper's own bending stiffness `D` and the way the dart is held move the result too. Rewritten in FX4: the steps of FX3 put the coin at a place its table did not compute (see [corrections](#what-was-wrong-in-the-version-of-fx3)).
 
-**What you need**
+**The steps are on [measurements.md](measurements.md#steps-for-the-next-round)**, with drawings, and the owner's readings and their evaluation are there too. On 2026-12-11 the household steps of that page ([D84](measurements.md#d84-the-coin-test-holds-the-keel-between-two-books-and-loads-two-places)) replaced the FX4 steps with two rulers, five binder clips and two stacks of books. What stays here is the model's analysis of the FX4 hold: the keel walls clamped between rulers whose edge lies 2 mm below the wing folds, a coin 151 mm in front of the tail, 10 mm in from the wing's edge, the edge read beside the coin at the point E. It is still the reference for how the hold and the places move the sag, and the new page's numbers come from the same probe.
 
-- A sheet of A4 copy paper of 80 g/m², and a second sheet from the same pack for the strip test.
-- A 1-cent euro coin (2.30 g, 16.25 mm across) and a 2-cent coin (3.06 g, 18.75 mm), as the [ECB](https://www.ecb.europa.eu/euro/coins/common) lists them. A second 2-cent coin for step 19.
-- Two rulers or wooden slats, at least 50 cm long, and five binder clips.
-- Two stacks of books of equal height, at least 10 cm high.
-- A third ruler with millimetres, or millimetre paper taped to a small box.
-- A phone on a stand or a stack of books, a pencil, a pin, a set square (or the corner of a sheet of paper) and scissors.
+**The dart.** Its wing fold runs from the nose to the tail edge and is 303 mm long. Half-way along it, 151 mm in front of the tail, the wing is 30 mm wide, measured straight across the fold. The keel is 0 mm deep at the nose and 57.9 mm at the tail; the wing's rear corner lies 45.0 mm from the fold (the probe `the_coin_in_the_rear_corner_lies_on_the_wing`).
 
-**The dart.** Its wing fold runs from the nose to the tail edge and is 303 mm long. Half-way along it, 151 mm in front of the tail, the wing is 30 mm wide, measured straight across the fold. The keel is 0 mm deep at the nose and about 58 mm at the tail.
-
-**Prepare**
-
-1. Fold the classic dart as the preset folds it. Press each crease once with a fingernail.
-2. Open the wings so they stand about level, then leave the dart lying for 10 minutes.
-3. Lay the dart upside down (keel up). On each wing, on the face toward the keel, mark the point on the wing fold 151 mm in front of the tail, measured along the fold. The coin will lie on this face.
-4. From that mark, draw a line straight across the wing to its outer edge, the set square pushed against the keel wall. Mark where the line meets the edge: E, about 30 mm from the fold. Prick E with a pin, so it shows on both faces.
-5. On the same line, mark the coin's centre C, 10 mm in from E (about 20 mm from the fold). Prick it too.
-6. At the tail, measure the height of each wing's tip above its wing fold. Note it.
-
-**Mount**
-
-7. Lay the two rulers or slats against the two walls of the keel, their long edges 2 mm from the wing folds, the dart centred along them. Clamp them with three binder clips over the edge away from the wings: near the nose, in the middle and near the tail.
-8. Turn the clamped dart upside down: keel up, wings below the rulers.
-9. Put a binder clip on each pair of ruler ends and fold its handles flat. Rest these two clips on the two stacks of books, so the rulers cannot tip. The books must end at least 1 cm before the nose and the tail: the wings hang only 2 mm below the book tops. Nothing may touch the wings. Check that nose and tail are the same height above the table.
-10. Stand the millimetre scale upright, scale facing outwards, 1 to 2 mm outside the wing's edge, with the scale's edge nearer the tail 1 mm in front of E. You will read the height of the wing's lower edge right at the scale's edge, beside the pin hole. Do not read it in the middle of the scale: 5 mm away from E the sag reads 4 % smaller.
-11. Set the phone on its stand 20 to 30 cm away, at the height of E, looking straight at the scale. Leave it there for every photo of this wing. Use the self-timer.
-
-**Measure** (upside down, the coin presses the wing away from the keel, as the air does in flight)
-
-12. Lay the 2-cent coin centred on C, wait 5 seconds and take it off again. A crease answers the same way every time only after it has been loaded once ([Lechenault et al. 2014](#how-far-the-paper-bends-checked)).
-13. Photograph E against the scale.
-14. Lay the 1-cent coin centred on C. Wait 10 seconds. Photograph E again.
-15. Take the coin off. Wait 10 seconds. Photograph E again.
-16. Do steps 13 to 15 three times.
-17. Do steps 13 to 16 with the 2-cent coin.
-18. Move the scale and the phone to the other wing and do steps 12 to 17 there.
-19. If you have two 2-cent coins: lay one on each wing at once and photograph E of the wing whose scale is set up; then move the scale and the phone and photograph the other wing with both coins still in place.
-20. Optional, the give of the keel walls: move the rulers to 10 mm from the wing folds (step 7) and do steps 13 to 17 on one wing again.
-21. Optional, overload: throw the dart once as hard as you can, then do steps 7 to 17 on one wing again.
-
-**Strip test for `D`** (the paper's own stiffness)
-
-22. From the second sheet, cut two strips 25 mm wide and 120 mm long: one along the long side of the sheet, one along the short side.
-23. Lay the long-side strip on a table so that 80 mm stick out over the table's straight edge. Hold the rest flat with a ruler laid on it, its edge exactly on the table's edge.
-24. Measure how far the free end hangs below the table top. Turn the strip over (the other face up) and measure again.
-25. Do steps 23 and 24 with the short-side strip, but with 60 mm sticking out.
-26. Weigh the sheet if you can (a kitchen scale to 0.1 g): an A4 sheet of 80 g/m² weighs 5.0 g.
-
-**What to note**
-
-- The paper's brand, the room's temperature and humidity if you know them, and how long after folding you measured.
-- The tip heights of step 6.
-- For each photo: wing (left or right), coin (none, 1-cent, 2-cent), and the height of the wing's edge at E read on the scale, to 0.2 mm. Send the photos too; the readings can be checked from them.
-- Anything that moved or touched: a wing on the scale, a coin sliding, the dart shifting in the clamp.
-- The four drops of the strip test, each with the strip and the face that was up.
-
-**How to read it.** The sag is the height of E without the coin minus the height with it, averaged over the readings of one coin. Divide by the coin's mass: millimetres per gram. The two coins should give the same sag per gram within 10 %; if the 2-cent coin gives clearly more, the dart is not linear at this load. The model's values for exactly these places, rulers 2 mm from the folds (`the_sag_of_a_wing_under_a_coin` in `src/flex/probe/coin.rs`, mesh edge 4 mm):
+**How to read it.** The sag is the height of E without the coin minus the height with it, averaged over the readings of one coin. Divide by the coin's mass: millimetres per gram. The two coins should give the same sag per gram within 10 %; if the 2-cent coin gives clearly more, the dart is not linear at this load. The model's values for exactly these places, rulers 2 mm from the folds (the place B of the new steps lies 45 mm further back, see [measurements.md](measurements.md#how-sharp-each-experiment-is)) (`the_sag_of_a_wing_under_a_coin` in `src/flex/probe/coin.rs`, mesh edge 4 mm):
 
 | `κ` | Sag per gram | 1-cent coin | 2-cent coin | What it says |
 |---|---|---|---|---|
@@ -1077,9 +1024,9 @@ The coin sits on the wing: its centre lies 20.3 mm from the fold and 10.0 mm fro
 
 **How much the hold and the places change it.** `κ` 0.015 N, sag per gram at E:
 
-| Change | Sag per gram | Against the steps |
+| Change | Sag per gram | Against the FX4 hold |
 |---|---|---|
-| None (the steps) | 1.228 mm/g | |
+| None (the FX4 hold) | 1.228 mm/g | |
 | Rulers 1 mm / 3 mm / 5 mm from the folds | 1.220 / 1.254 / 1.300 | −0.7 % / +2.1 % / +5.9 % |
 | Rulers 10 mm / 15 mm from the folds | 1.414 / 1.562 | +15 % / +27 % |
 | Rulers only 25 mm wide | 1.228 | 0 |
@@ -1091,7 +1038,7 @@ The coin sits on the wing: its centre lies 20.3 mm from the fold and 10.0 mm fro
 | `D` × 0.8 / × 1.25 | 1.302 / 1.161 | +6.0 % / −5.5 % |
 | Mesh edge 12 mm (the flight's mesh) / 8 / 6 / 4 / 3 mm | 1.528 / 1.376 / 1.299 / 1.228 / 1.234 | +24 % / +12 % / +5.8 % / 0 / +0.5 % |
 
-The rulers sit 2 mm from the folds, not 10 mm as review R11 proposed: there a millimetre off moves the sag by 1.4 %, against 2 % at 10 mm, the sag depends a little more on `κ` and a little less on `D`, and the keel walls, whose give is a separate question, stay out of it (step 20 measures them). The place of the coin matters most: 5 % per millimetre; reading the edge beside E instead of at it, 0.8 % per millimetre. The table has converged: on a 3 mm mesh it changes by less than 1 % at every `κ` (review R11b found the same on 3 mm and 2.5 mm).
+The rulers sit 2 mm from the folds, not 10 mm as review R11 proposed: there a millimetre off moves the sag by 1.4 %, against 2 % at 10 mm, the sag depends a little more on `κ` and a little less on `D`, and the keel walls, whose give is a separate question, stay out of it (the FX4 steps measured them with the rulers moved to 10 mm). The place of the coin matters most: 5 % per millimetre; reading the edge beside E instead of at it, 0.8 % per millimetre. The table has converged: on a 3 mm mesh it changes by less than 1 % at every `κ` (review R11b found the same on 3 mm and 2.5 mm).
 
 The flight flies a coarser mesh of 12 mm (`MESH_EDGE`), which is softer than the 4 mm mesh of the table: under the coin it sags 24 % more, in the glide the free dart turns its wings about 10 % further (5.0° against 4.5° on a 6 mm mesh), and its first mode is 12.9 Hz against 13.6 Hz on 8 mm and 14.3 Hz on 4 mm (R11b). So if the real dart matches a row of the table, the flights with that `κ` overstate the bending by about 10 % to 20 % and swing about 10 % slower. One factor on `κ` cannot remove this, because the coin and the glide load the mesh differently. FX4 tried the 8 mm mesh for the flight: `FlexModel::new` takes 0.28 to 0.33 s for the dart natively (0.18 to 0.23 s at 12 mm, both on a machine with a load of 27), inside the 0.5 s budget, but two checks of D46 then fail: with 6 modes `heavy_nosed` (glued) loses more than 10 % of its largest part turn, and at 25 m/s one mode flies the dart 14 % shorter than eight. The flight stays at 12 mm until those are understood (see [open decisions](#open-decisions)).
 
@@ -1110,7 +1057,7 @@ The flight flies a coarser mesh of 12 mm (`MESH_EDGE`), which is softer than the
 
 Neighbouring rows of the table differ by 20 % to 25 % in sag, about three times the total error with photos. With photos and the strip test the measurement picks one of the three rows, or says the dart lies outside them. With a ruler by eye it says too soft, about right or too stiff, and the neighbouring rows overlap. Neither separates `κ` from `D` without the strip test: the model with `κ` 0.025 N and 20 % softer paper sags 1.05 mm/g, close to `κ` 0.025 N with the paper as built (0.98 mm/g). What no measurement here covers: humidity changes `D` by several per cent, and how hard the creases were pressed changes `κ` and the rest angle; both vary from dart to dart.
 
-**The strip test, worked out.** A strip held flat at one end sags under its own weight by `δ = w L⁴ / (8 D)`, the beam formula of a cantilever under an even load. `w` is the weight per area: 80 g/m² × 9.81 m/s² = 0.785 N/m², and `L` the length that sticks out. The model's paper (`StiffnessParams`, from data sheets):
+**The strip test, worked out.** The new steps hang a whole sheet instead of a strip and read it with the heavy elastica ([measurements.md](measurements.md#the-papers-bending-stiffness)); the beam formula below is its small-drop limit. A strip held flat at one end sags under its own weight by `δ = w L⁴ / (8 D)`, the beam formula of a cantilever under an even load. `w` is the weight per area: 80 g/m² × 9.81 m/s² = 0.785 N/m², and `L` the length that sticks out. The model's paper (`StiffnessParams`, from data sheets):
 
 | Strip | `D` of the model | `L` | Drop, beam formula | Slope at the end |
 |---|---|---|---|---|
@@ -1123,23 +1070,23 @@ Read backwards: `D = w L⁴ / (8 δ)`, with `w` scaled by the sheet's weight ove
 
 | Candidate | Load | Sag at `κ` 0.015 N | Difference between rows | Verdict |
 |---|---|---|---|---|
-| The steps, 2-cent coin | 3.06 g | 3.8 mm | 0.76 / 0.55 mm | The base |
-| The steps, 1-cent coin | 2.30 g | 2.8 mm | 0.57 / 0.41 mm | Checks that the dart is linear |
+| The FX4 steps, 2-cent coin | 3.06 g | 3.8 mm | 0.76 / 0.55 mm | The base |
+| The FX4 steps, 1-cent coin | 2.30 g | 2.8 mm | 0.57 / 0.41 mm | Checks that the dart is linear |
 | Coins stacked, 1-cent and 2-cent | 5.36 g | 6.6 mm | 1.3 / 1.0 mm | Turns the wing by 12°: beyond the linear model. Rejected |
 | A longer lever: line 106 mm in front of the tail, 1-cent coin, edge 39 mm from the fold | 2.30 g | 6.2 mm | 1.1 / 0.8 mm | 1.45 times the difference, but at 9°, and the rows differ by 18 % instead of 20 %: the errors that scale with the sag grow alike |
 | Line 34 mm in front of the tail, edge 54 mm from the fold | 2.30 g | 20 mm | | 21°. Rejected |
 | A photo against millimetre paper | | | | Reading error 0.2 mm instead of 0.5 mm: the largest single gain |
 | Both wings loaded at once | 2 × 3.06 g | 3.8 mm each | 0.76 / 0.55 mm | Same sag per wing, two readings per load, and no twist in the clamp |
-| Rulers 10 mm from the folds against 2 mm: the give of the keel walls | 3.06 g | +0.57 mm | | The only hold that separates the keel walls from the crease and wing; worth step 20 |
+| Rulers 10 mm from the folds against 2 mm: the give of the keel walls | 3.06 g | +0.57 mm | | The only hold that separates the keel walls from the crease and wing; an optional FX4 step |
 | Right side up, the wing edges on two rulers, a weight hung on the keel | 2.30 g | 3.0 mm | 0.60 / 0.44 mm | No sharper, and harder to hang a weight on a keel |
 
-So the sharpest is the steps as written: rulers 2 mm from the folds, the 2-cent coin on both wings, photos read at the pin hole, the strip test. Its difference of 0.76 mm between neighbouring rows stands against a reading error of 0.12 mm for the mean of six photographed readings.
+So the sharpest of the FX4 candidates was the FX4 steps: rulers 2 mm from the folds, the 2-cent coin on both wings, photos read at the pin hole, the strip test. Its difference of 0.76 mm between neighbouring rows stands against a reading error of 0.12 mm for the mean of six photographed readings. The household steps of [D84](measurements.md#d84-the-coin-test-holds-the-keel-between-two-books-and-loads-two-places) give 1.5 mm between the rows at place B, with a hold whose keel walls are free for 25 mm.
 
 **The crease alone, by hand.** With the coin of mass `m` at `r_coin` from the fold and the sag `s` read at `r_edge`, the wing turns by `θ = s / r_edge` under the moment `m g r_coin`. The fold's stiffness is `m g r_coin r_edge / s` in N·m per radian, and per metre of crease and per layer `κ ≈ m g r_coin r_edge / (s n L)`, with `n` = 4 layers and `L` = 0.303 m. This reads the whole give as crease, and as if the whole fold carried the coin, so it is only a rough lower bound. For the model's 1.23 mm/g it gives 0.004 N, a quarter of the model's 0.015 N. Use the table, not this formula.
 
-**Overload (step 21).** If the tip heights of step 6 changed after the hard throw, or the sag changed by more than a fifth, the folds were overloaded in the throw. The sources report a drifting rest angle as the way paper folds give.
+**Overload.** If the rest angle of the wing folds or the sag changes by more than a fifth after a hard throw, the folds were overloaded in the throw. The sources report a drifting rest angle as the way paper folds give.
 
-**A second, optional measurement.** Film a hard throw from behind with a phone in slow motion (240 frames per second), the dart thrown away from the camera. Measure the angle between the wings in the frame before the release and in the first frames after it. The model says the wings stand 8° higher than at rest at 10 m/s and 15° higher at 15 m/s; a typical hard throw of an adult is 10 to 15 m/s (our estimate).
+**A filmed throw.** The new steps film a throw from the side against two marks a known distance apart ([measurements.md](measurements.md#experiment-5-a-throw-filmed-from-the-side)). A film from behind in slow motion (240 frames per second) would add the angle between the wings in the first frames after the release: the model says the wings stand 8° higher than at rest at 10 m/s and 15° higher at 15 m/s; a typical hard throw of an adult is 10 to 15 m/s (our estimate).
 
 #### What was wrong in the version of FX3
 
@@ -1147,11 +1094,11 @@ Found by review R11, corrected in FX4:
 
 - The probe put the coin and the reading point at the same mesh point on the wing's edge, because the places it computed lay off the paper (the wing's width at the tail, 54 mm, applied half-way along the fold, where the wing is 30 mm wide). Its table (2.56 / 2.14 / 1.84 mm/g) and the values with the fold held (0.82 / 0.73 mm/g) were for a load on the edge, read at the load. The lever was 30 mm, not 43.6 mm.
 - The steps pinched the keel by hand along its whole length, which two hands cannot do, and said "half-way along the wing" without saying along which edge.
-- The 1-cent coin was said to sag 4 to 6 mm, the 2-cent coin 6 to 8 mm. With the steps above it is 1.8 to 2.8 mm and 2.4 to 3.8 mm.
+- The 1-cent coin was said to sag 4 to 6 mm, the 2-cent coin 6 to 8 mm. With the FX4 steps it is 1.8 to 2.8 mm and 2.4 to 3.8 mm.
 - The crude formula used `r²` with the edge's lever; the moment arm is the coin's. It gave 0.006 N; correctly it gives 0.004 N for the model's sag.
 - "It sets `κ` within the range of the sources" and D62's "it decides": it cannot alone, see above.
 - The mesh was 11 % softer than the paper it was given ([D47, FX4](#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane)), and the table came from the flight's 12 mm mesh, which sags 24 % more here than the 4 mm mesh.
-- A first FX4 version of these steps (commit 99c0716) read the edge 5 mm beside E (4 % less sag), did not say which face to mark, set the rulers on books that could tip or touch the wings, and called the 4 mm mesh not converged. Review R11b found these; they are corrected above.
+- A first FX4 version of these steps (commit 99c0716) read the edge 5 mm beside E (4 % less sag), did not say which face to mark, set the rulers on books that could tip or touch the wings, and called the 4 mm mesh not converged. Review R11b found these; the FX4 steps were corrected before D84 replaced them.
 
 ## Sources
 

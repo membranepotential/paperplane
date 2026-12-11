@@ -1,0 +1,100 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='760' height='510' viewBox='0 0 760 510' font-family='DejaVu Sans, Arial, sans-serif' font-size='15'>
+<title>The hold, and what is measured from where to where</title>
+<rect x='0' y='0' width='760' height='510' fill='#f6f4ee'/>
+<defs><marker id='arrow' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0,0 L10,5 L0,10 z' fill='#1d1d1f'/></marker></defs>
+<rect x='0.0' y='470.0' width='760.0' height='30.0' fill='#d9c3a0' stroke='#1d1d1f' stroke-width='1.5'/>
+<text x='20.0' y='491.0' text-anchor='start' font-size='14' fill='#1d1d1f' font-weight='normal'>table</text>
+<rect x='238.0' y='225.0' width='90.0' height='245.0' fill='#e9e1d0' stroke='#1d1d1f' stroke-width='1.5'/>
+<rect x='332.0' y='225.0' width='90.0' height='245.0' fill='#e9e1d0' stroke='#1d1d1f' stroke-width='1.5'/>
+<text x='283.0' y='450.0' text-anchor='middle' font-size='14' fill='#1d1d1f' font-weight='normal'>book</text>
+<text x='377.0' y='450.0' text-anchor='middle' font-size='14' fill='#1d1d1f' font-weight='normal'>book</text>
+<text x='330.0' y='420.0' text-anchor='middle' font-size='13' fill='#8a8a8a' font-weight='normal'>rubber band</text>
+<line x1='238.0' y1='408.0' x2='422.0' y2='408.0' stroke='#8a8a8a' stroke-width='3'/>
+<rect x='328.0' y='150.0' width='4.0' height='173.7' fill='#ffffff' stroke='#1d1d1f' stroke-width='1.5'/>
+<line x1='328.0' y1='150.0' x2='193.0' y2='150.0' stroke='#1d1d1f' stroke-width='2.5'/>
+<line x1='332.0' y1='150.0' x2='446.5' y2='221.5' stroke='#b3261e' stroke-width='2.5'/>
+<line x1='332.0' y1='150.0' x2='467.0' y2='150.0' stroke='#1d1d1f' stroke-width='2.5' stroke-dasharray='6,4'/>
+<rect x='405.9' y='205.4' width='48.8' height='5' fill='#c9a227' stroke='#1d1d1f' transform='rotate(32.0 430.2 211.4)'/>
+<text x='452.2' y='197.4' text-anchor='start' font-size='14' fill='#1d1d1f' font-weight='normal'>coin</text>
+<circle cx='467.0' cy='150.0' r='3.5' fill='#1d1d1f' stroke='#1d1d1f' stroke-width='1.2'/>
+<circle cx='446.5' cy='221.5' r='3.5' fill='#b3261e' stroke='#b3261e' stroke-width='1.2'/>
+<rect x='497.0' y='90.0' width='26.0' height='380.0' fill='#fbf7e6' stroke='#1d1d1f' stroke-width='1.5'/>
+<line x1='497.0' y1='470.0' x2='509.0' y2='470.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='464.0' x2='503.0' y2='464.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='458.0' x2='503.0' y2='458.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='452.0' x2='503.0' y2='452.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='446.0' x2='503.0' y2='446.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='440.0' x2='509.0' y2='440.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='434.0' x2='503.0' y2='434.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='428.0' x2='503.0' y2='428.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='422.0' x2='503.0' y2='422.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='416.0' x2='503.0' y2='416.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='410.0' x2='509.0' y2='410.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='404.0' x2='503.0' y2='404.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='398.0' x2='503.0' y2='398.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='392.0' x2='503.0' y2='392.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='386.0' x2='503.0' y2='386.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='380.0' x2='509.0' y2='380.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='374.0' x2='503.0' y2='374.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='368.0' x2='503.0' y2='368.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='362.0' x2='503.0' y2='362.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='356.0' x2='503.0' y2='356.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='350.0' x2='509.0' y2='350.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='344.0' x2='503.0' y2='344.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='338.0' x2='503.0' y2='338.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='332.0' x2='503.0' y2='332.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='326.0' x2='503.0' y2='326.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='320.0' x2='509.0' y2='320.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='314.0' x2='503.0' y2='314.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='308.0' x2='503.0' y2='308.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='302.0' x2='503.0' y2='302.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='296.0' x2='503.0' y2='296.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='290.0' x2='509.0' y2='290.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='284.0' x2='503.0' y2='284.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='278.0' x2='503.0' y2='278.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='272.0' x2='503.0' y2='272.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='266.0' x2='503.0' y2='266.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='260.0' x2='509.0' y2='260.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='254.0' x2='503.0' y2='254.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='248.0' x2='503.0' y2='248.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='242.0' x2='503.0' y2='242.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='236.0' x2='503.0' y2='236.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='230.0' x2='509.0' y2='230.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='224.0' x2='503.0' y2='224.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='218.0' x2='503.0' y2='218.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='212.0' x2='503.0' y2='212.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='206.0' x2='503.0' y2='206.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='200.0' x2='509.0' y2='200.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='194.0' x2='503.0' y2='194.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='188.0' x2='503.0' y2='188.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='182.0' x2='503.0' y2='182.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='176.0' x2='503.0' y2='176.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='170.0' x2='509.0' y2='170.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='164.0' x2='503.0' y2='164.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='158.0' x2='503.0' y2='158.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='152.0' x2='503.0' y2='152.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='146.0' x2='503.0' y2='146.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='140.0' x2='509.0' y2='140.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='134.0' x2='503.0' y2='134.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='128.0' x2='503.0' y2='128.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='122.0' x2='503.0' y2='122.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='116.0' x2='503.0' y2='116.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='110.0' x2='509.0' y2='110.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='104.0' x2='503.0' y2='104.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='497.0' y1='98.0' x2='503.0' y2='98.0' stroke='#1d1d1f' stroke-width='1'/>
+<line x1='473.0' y1='150.0' x2='495.0' y2='150.0' stroke='#1d1d1f' stroke-width='1.5' stroke-dasharray='3,3'/>
+<line x1='452.5' y1='221.5' x2='495.0' y2='221.5' stroke='#b3261e' stroke-width='1.5' stroke-dasharray='3,3'/>
+<text x='531.0' y='155.0' text-anchor='start' font-size='15' fill='#1d1d1f' font-weight='normal'>h₀: corner, no coin</text>
+<text x='531.0' y='226.5' text-anchor='start' font-size='15' fill='#b3261e' font-weight='normal'>h₁: corner, coin on it</text>
+<text x='531.0' y='190.8' text-anchor='start' font-size='15' fill='#1d1d1f' font-weight='bold'>drop = h₀ − h₁</text>
+<text x='510.0' y='82.0' text-anchor='middle' font-size='14' fill='#1d1d1f' font-weight='normal'>ruler</text>
+<line x1='208.0' y1='150.0' x2='208.0' y2='225.0' stroke='#1d1d1f' stroke-width='1.5' marker-start='url(#arrow)' marker-end='url(#arrow)'/>
+<line x1='200.0' y1='150.0' x2='189.0' y2='150.0' stroke='#8a8a8a' stroke-width='1.5' stroke-dasharray='3,3'/>
+<line x1='200.0' y1='225.0' x2='238.0' y2='225.0' stroke='#8a8a8a' stroke-width='1.5' stroke-dasharray='3,3'/>
+<text x='200.0' y='192.5' text-anchor='end' font-size='15' fill='#1d1d1f' font-weight='bold'>25 mm</text>
+<text x='322.0' y='217.0' text-anchor='end' font-size='14' fill='#1d1d1f' font-weight='normal'>keel</text>
+<text x='193.0' y='136.0' text-anchor='start' font-size='14' fill='#1d1d1f' font-weight='normal'>left wing</text>
+<text x='398.0' y='136.0' text-anchor='middle' font-size='14' fill='#1d1d1f' font-weight='normal'>right wing</text>
+<text x='20.0' y='30.0' text-anchor='start' font-size='15' fill='#1d1d1f' font-weight='bold'>Seen from behind: the keel's rear part pinched between two upright books; place A.</text>
+<text x='20.0' y='50.0' text-anchor='start' font-size='15' fill='#1d1d1f' font-weight='normal'>Nothing touches the wings. The ruler stands on the table beside the corner.</text>
+</svg>
