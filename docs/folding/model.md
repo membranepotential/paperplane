@@ -61,10 +61,9 @@ One plane runs through the whole page: the classic dart, the preset [`classic_da
 How to get them: [`figures/dump.rs`](figures/dump.rs) is a small program that calls the public API of `paper-fold` and prints what it gets as JSON. [`figures/make_figures.py`](figures/make_figures.py) draws the figures of this page from that JSON.
 
 ```sh
-mkdir -p crates/paper-fold/examples
 cp docs/folding/figures/dump.rs crates/paper-fold/examples/model_dump.rs
 cargo run -p paper-fold --example model_dump > docs/folding/figures/data.json
-rm -r crates/paper-fold/examples
+rm crates/paper-fold/examples/model_dump.rs
 cd docs/folding/figures && uv run make_figures.py
 ```
 
@@ -388,7 +387,7 @@ A program is written in RON, a text format that mirrors Rust's data syntax. This
 
 `parse_program` reads the text with `ron::from_str` and then calls `validate`. A file that parses but breaks a rule is refused with the same typed error as a program built in memory.
 
-**The round trip is exact.** A program written as text and read back is equal to the program before, field by field. Angles are the reason for the choice of unit in `Angle`: stored in radians, an angle such as 12° came back one rounding step off. For the dart the dump reports `ron_round_trip: true` (the program read back from `ron::to_string` equals the original).
+**The round trip is exact.** A program written as text and read back is equal to the program before, field by field. `Angle` therefore stores degrees, so that an angle such as 12° comes back exactly. For the dart the dump reports `ron_round_trip: true` (the program read back from `ron::to_string` equals the original).
 
 Editing keeps hinges with their folds: `insert_step`, `remove_step`, `replace_step` and `truncate_steps` renumber the hinges of the shape when steps move, and drop the hinge of a removed step.
 
@@ -1142,7 +1141,7 @@ In words: the paper has the same mass per area everywhere, and the panels cover 
 *Dart.* 18 panels, mass 4.9896 g, equal to the mass of the sheet ($0.08\ \text{kg/m}^2 \cdot 0.21\ \text{m} \cdot 0.297\ \text{m}$). The plane is 311.7 mm long ($x$ from −160.3 to +151.4 mm), has a span of 107.9 mm and a keel 57.9 mm deep at the tail. The centre of area of the panels, which is the centre of mass, lies at (−11.95, −6.99, 0) mm: 52 % of the length behind the nose. The layers of each wing lie at $y = 0.05, 0.15, 0.25, 0.35$ mm.
 
 Code: [`shape/`](../../crates/paper-fold/src/shape/mod.rs): `mod.rs` (`shape`), `unfold.rs` (hinges, folds opened flat, bends carried along), `bend.rs`, `turn.rs` (the crease and turn of a fold, roots, axis heights), `joint.rs` (the order of the joints, wrapped flaps, rigid bodies), `pressed.rs` (pressed creases), `stack.rs` (layer heights), `collide.rs`, `frame.rs` (anchor, plane frame), `error.rs` (`ShapeError`); [`geometry.rs`](../../crates/paper-fold/src/geometry.rs).
-Tests: [`tests/shaping.rs`](../../crates/paper-fold/tests/shaping.rs) (22 tests on hinges, bends, heights, refusals); unit tests in `shape/stack.rs` (`overlapping_facets_lie_a_thickness_apart`, `a_stack_is_the_same_from_both_sides`), `collide.rs` and `geometry.rs`; six corpus programs whose shape must be refused; the checks of the fuzz test on every shape that builds ([section 15](#15-property-tests-and-the-fuzz-test)).
+Tests: [`tests/shaping.rs`](../../crates/paper-fold/tests/shaping.rs) (25 tests on hinges, bends, heights, refusals); unit tests in `shape/stack.rs` (`overlapping_facets_lie_a_thickness_apart`, `a_stack_is_the_same_from_both_sides`), `collide.rs` and `geometry.rs`; six corpus programs whose shape must be refused; the checks of the fuzz test on every shape that builds ([section 15](#15-property-tests-and-the-fuzz-test)).
 
 ## 12. Tucks and reverse folds
 
@@ -1478,9 +1477,9 @@ Example tests show that the engine does what was thought of. Random tests look f
 - flat paper that crosses the line of a folded crease does not lie between its layers;
 - two flat pieces of paper that cross the same line do not cross each other.
 
-Since 2026-12-10 the check is [`src/tests/layering.rs`](../../crates/paper-fold/src/tests/layering.rs) and works from the pointwise definition of a flat folding [\[Akitaya, Demaine and Ku\]](#sources): it walks along every edge of every facet, cuts the edge where outlines meet it, takes a short cross-section of the packet in the middle of each piece, and tests every two points of paper that land there. A point on a flat crease counts as paper that reaches to both sides, so the conditions also hold where two facets are joined flat. The earlier check copied the engine's four conditions and therefore missed what the engine missed.
+The check is [`src/tests/layering.rs`](../../crates/paper-fold/src/tests/layering.rs) and works from the pointwise definition of a flat folding [\[Akitaya, Demaine and Ku\]](#sources): it walks along every edge of every facet, cuts the edge where outlines meet it, takes a short cross-section of the packet in the middle of each piece, and tests every two points of paper that land there. A point on a flat crease counts as paper that reaches to both sides, so the conditions also hold where two facets are joined flat.
 
-Where an outline ends near the middle of a cross-section but not at it, the cross-section cannot tell whether that paper meets there. (Changed 2026-12-10, after review R8: the first version then skipped the place, so a wrong order beside such an outline passed.) The check now takes a shorter cross-section, down to 10 nm either side, then the places at a quarter and three quarters of the piece. A piece that no cross-section can read is a fault of its own, so no crease stays untested. One case stays out: a facet that lies wholly within 10 nm of the middle, the tip of a thin wedge, is a point at this resolution and is left out at that place; the cross-sections of its own edges, where it is wider, test it. Tests: `the_check_of_the_layer_order_sees_a_crease_beside_an_edge` and the finding `crease_beside_a_wedge_tip_seed27.ron`.
+Where an outline ends near the middle of a cross-section but not at it, the cross-section cannot tell whether that paper meets there. The check now takes a shorter cross-section, down to 10 nm either side, then the places at a quarter and three quarters of the piece. A piece that no cross-section can read is a fault of its own, so no crease stays untested. One case stays out: a facet that lies wholly within 10 nm of the middle, the tip of a thin wedge, is a point at this resolution and is left out at that place; the cross-sections of its own edges, where it is wider, test it. Tests: `the_check_of_the_layer_order_sees_a_crease_beside_an_edge` and the finding `crease_beside_a_wedge_tip_seed27.ron`.
 
 **The recorded crease check** (`recorded_crease_fault`) compares the crease that the last step recorded with the crease pattern, which the engine finds anew from the layers: every piece of the record lies on a crease of the pattern, of the kind the record says. Mirrored folds compare the records, so a wrong kind there would pair the wrong steps.
 
