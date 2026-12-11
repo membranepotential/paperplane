@@ -81,9 +81,9 @@ What we would like to hear: which of the two flies more like your real planes, a
 
 ## Measure how far a paper dart bends
 
-The throw screen can fly a plane whose paper bends. Nobody has measured how far a real paper dart gives way, so the model is checked against your dart: fold a classic dart from 80 g/m² copy paper, clamp its keel between two rulers, lay a 1-cent and a 2-cent coin on each wing, and photograph how far the wing's edge drops against a millimetre scale. A strip of the same paper hanging over a table edge measures the paper's own stiffness. It takes about half an hour and needs two rulers or slats of at least 50 cm, five binder clips, a pin, two coins and a phone.
+The throw screen can fly a plane whose paper bends. Nobody has measured how far a real paper dart gives way, so the model is checked against your dart: a sheet hanging over a table's edge measures the paper's own stiffness, and a 1-cent coin on the wing of a classic dart, its keel held between two upright books, measures how far the wing gives. It needs only household things: coins, a ruler, two books, a rubber band and a phone.
 
-The result tells whether the model's paper is too soft, about right or too stiff. Send the readings and the photos; the steps, what to note and the model's values are in [The owner's measurement](flight/flexible-plane.md#the-owners-measurement). A reviewer checked the steps and the table with an independent calculation on 2026-12-10.
+The steps for the next round, with drawings and a form to fill in, and the evaluation of the readings of 2026-12-11 are in [measurements.md](flight/measurements.md).
 
 ## Known to be weak on 2026-12-11
 

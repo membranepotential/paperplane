@@ -88,9 +88,11 @@ fn the_wing_turn_of_the_held_dart_by_the_number_of_modes() {
         };
         let loads = Simulation::new(model.clone(), throw, Environment::default(), params).unwrap().surface_loads();
         let full = flexibility.deflection(&spread(&plane, &model, &mesh, &loads));
-        let mesh_turn =
-            wings(&all).iter().map(|&w| regions[w].turn(&rest, &full).length().to_degrees()).fold(0.0, f64::max);
-        let step_1 = structure.bending(&loads).ok().and_then(|b| match b.parts[wings(&all)[0]] {
+        let mesh_turn = wings(all.structure())
+            .iter()
+            .map(|&w| regions[w].turn(&rest, &full).length().to_degrees())
+            .fold(0.0, f64::max);
+        let step_1 = structure.bending(&loads).ok().and_then(|b| match b.parts[wings(all.structure())[0]] {
             MemberState::Holds(bend) => Some(bend.angle().degrees()),
             _ => None,
         });

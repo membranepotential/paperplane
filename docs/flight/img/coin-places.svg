@@ -1,0 +1,31 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='760' height='435' viewBox='0 0 760 435' font-family='DejaVu Sans, Arial, sans-serif' font-size='15'>
+<title>Where the coin lies on the wing</title>
+<rect x='0' y='0' width='760' height='435' fill='#f6f4ee'/>
+<defs><marker id='arrow' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0,0 L10,5 L0,10 z' fill='#1d1d1f'/></marker></defs>
+<polygon points='54.1,225.0 619.2,112.4 708.7,130.5 690.0,225.0' fill='#ffffff' stroke='#1d1d1f' stroke-width='1.5'/>
+<polygon points='54.1,225.0 619.2,337.6 708.7,319.5 690.0,225.0' fill='#ffffff' stroke='#1d1d1f' stroke-width='1.5'/>
+<line x1='690.0' y1='225.0' x2='54.1' y2='225.0' stroke='#1d1d1f' stroke-width='2.2'/>
+<text x='48.1' y='230.0' text-anchor='end' font-size='14' fill='#1d1d1f' font-weight='normal'>nose</text>
+<text x='698.0' y='230.0' text-anchor='start' font-size='14' fill='#1d1d1f' font-weight='normal'>tail</text>
+<text x='270.0' y='217.0' text-anchor='middle' font-size='13' fill='#8a8a8a' font-weight='normal'>wing folds (the keel hangs below them)</text>
+<text x='375.0' y='199.8' text-anchor='middle' font-size='14' fill='#1d1d1f' font-weight='normal'>right wing</text>
+<text x='375.0' y='253.8' text-anchor='middle' font-size='14' fill='#1d1d1f' font-weight='normal'>left wing</text>
+<circle cx='688.7' cy='143.9' r='17.1' fill='#c9a227' stroke='#1d1d1f' stroke-width='1.2'/>
+<text x='688.7' y='148.9' text-anchor='middle' font-size='13' fill='#1d1d1f' font-weight='normal'>1 c</text>
+<circle cx='708.7' cy='130.5' r='3.5' fill='#b3261e' stroke='#b3261e' stroke-width='1.2'/>
+<text x='716.7' y='120.5' text-anchor='start' font-size='15' fill='#b3261e' font-weight='bold'>K</text>
+<text x='543.0' y='69.0' text-anchor='end' font-size='14' fill='#1d1d1f' font-weight='normal'>A: the coin's rim touches</text>
+<text x='543.0' y='87.0' text-anchor='end' font-size='14' fill='#1d1d1f' font-weight='normal'>the trailing edge and the outer edge</text>
+<line x1='547.0' y1='81.0' x2='674.7' y2='135.9' stroke='#1d1d1f' stroke-width='1.5' marker-end='url(#arrow)'/>
+<line x1='467.4' y1='225.0' x2='467.4' y2='307.2' stroke='#1f5fa8' stroke-width='1.5' stroke-dasharray='5,4'/>
+<circle cx='467.4' cy='286.2' r='17.1' fill='none' stroke='#1f5fa8' stroke-width='1.5'/>
+<circle cx='467.4' cy='286.2' r='2.5' fill='#1f5fa8' stroke='#1f5fa8' stroke-width='1.2'/>
+<text x='445.4' y='291.2' text-anchor='end' font-size='14' fill='#1f5fa8' font-weight='normal'>B: coin's centre C, 10 mm in from E</text>
+<circle cx='467.4' cy='307.2' r='3.5' fill='#1f5fa8' stroke='#1f5fa8' stroke-width='1.2'/>
+<text x='457.4' y='325.2' text-anchor='end' font-size='14' fill='#1f5fa8' font-weight='normal'>E: on the edge, 39 mm from the fold</text>
+<line x1='690.0' y1='203.0' x2='467.4' y2='203.0' stroke='#1d1d1f' stroke-width='1.5' marker-start='url(#arrow)' marker-end='url(#arrow)'/>
+<text x='578.7' y='197.0' text-anchor='middle' font-size='14' fill='#1d1d1f' font-weight='normal'>106 mm along the fold</text>
+<text x='20.0' y='32.0' text-anchor='start' font-size='15' fill='#1d1d1f' font-weight='bold'>Seen from above, nose to the left. Place A: the rear corner K of the right wing.</text>
+<text x='20.0' y='52.0' text-anchor='start' font-size='15' fill='#1f5fa8' font-weight='bold'>Place B: the line 106 mm in front of the tail on the left wing.</text>
+<text x='20.0' y='420.0' text-anchor='start' font-size='13' fill='#8a8a8a' font-weight='normal'>Drawn to scale from the model's classic dart (A4). The 1-cent coin is 16.25 mm across.</text>
+</svg>

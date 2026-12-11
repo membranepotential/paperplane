@@ -11,7 +11,10 @@
 //!
 //! - [`release`]: the wing turn of the held dart by `κ` and by the number
 //!   of modes, the balance at the release, and a hard throw.
-//! - [`coin`]: the owner's measurement, the sag of a wing under a coin.
+//! - [`coin`]: the owner's measurement, the sag of a wing under a coin, and
+//!   his reading of 2026-12-11, the drop of a wing's rear corner.
+//! - [`sheet`]: the owner's hanging sheet, the heavy elastica that turns its
+//!   drop into the paper's `D` (`docs/flight/measurements.md`).
 //! - [`coupling`]: three couplings of the air to the modes, and the hinge
 //!   moment of the tab.
 //! - [`chordwise`]: corrections by thin aerofoil theory for the bending
@@ -21,6 +24,7 @@ mod chordwise;
 mod coin;
 mod coupling;
 mod release;
+mod sheet;
 
 use std::sync::Arc;
 
@@ -51,17 +55,18 @@ fn dart_of(params: StiffnessParams) -> (PlaneGeometry, FlexModel) {
     (plane, flex)
 }
 
-/// The wings: the parts that reach furthest from their fold lines.
-fn wings(flex: &FlexModel) -> Vec<usize> {
-    let parts = flex.structure().parts();
+/// The wings: the parts that reach furthest from their fold lines, within
+/// the rounding of a mirrored half.
+fn wings(structure: &Structure) -> Vec<usize> {
+    let parts = structure.parts();
     let longest = parts.iter().map(|p| p.length()).fold(0.0, f64::max);
-    (0..parts.len()).filter(|&i| parts[i].length() == longest).collect()
+    (0..parts.len()).filter(|&i| parts[i].length() > longest - 1e-9).collect()
 }
 
 /// The larger turn of the two wings, degrees.
 fn wing_turn(flex: &FlexModel, sizes: &[f64]) -> f64 {
     let turns = flex.part_turns(&Shape::new(Coordinates::from_slice(sizes), Coordinates::zeros(sizes.len())));
-    wings(flex).iter().map(|&w| turns[w].length().to_degrees()).fold(0.0, f64::max)
+    wings(flex.structure()).iter().map(|&w| turns[w].length().to_degrees()).fold(0.0, f64::max)
 }
 
 /// Air of `speed` at 5° from below the nose, the plane not turning.

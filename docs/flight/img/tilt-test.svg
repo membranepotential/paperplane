@@ -1,0 +1,17 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='760' height='420' viewBox='0 0 760 420' font-family='DejaVu Sans, Arial, sans-serif' font-size='15'>
+<title>The tilt test for the coin's friction</title>
+<rect x='0' y='0' width='760' height='420' fill='#f6f4ee'/>
+<defs><marker id='arrow' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0,0 L10,5 L0,10 z' fill='#1d1d1f'/></marker></defs>
+<rect x='0.0' y='330.0' width='760.0' height='26.0' fill='#d9c3a0' stroke='#1d1d1f' stroke-width='1.5'/>
+<polygon points='160.0,330.0 562.5,210.0 571.1,238.7 168.6,330.0' fill='#e9e1d0' stroke='#1d1d1f' stroke-width='1.5'/>
+<line x1='160.0' y1='329.0' x2='562.5' y2='209.0' stroke='#1d1d1f' stroke-width='2.5'/>
+<rect x='364.4' y='257.0' width='34' height='5' fill='#c9a227' stroke='#1d1d1f' transform='rotate(-16.6 381.4 264.0)'/>
+<text x='381.4' y='242.0' text-anchor='middle' font-size='14' fill='#1d1d1f' font-weight='normal'>coin</text>
+<line x1='612.5' y1='330.0' x2='612.5' y2='210.0' stroke='#1d1d1f' stroke-width='1.5' marker-start='url(#arrow)' marker-end='url(#arrow)'/>
+<text x='622.5' y='275.0' text-anchor='start' font-size='15' fill='#1d1d1f' font-weight='bold'>height H of the</text>
+<text x='622.5' y='294.0' text-anchor='start' font-size='15' fill='#1d1d1f' font-weight='bold'>raised end</text>
+<line x1='160.0' y1='376.0' x2='562.5' y2='376.0' stroke='#1d1d1f' stroke-width='1.5' marker-start='url(#arrow)' marker-end='url(#arrow)'/>
+<text x='361.2' y='396.0' text-anchor='middle' font-size='15' fill='#1d1d1f' font-weight='normal'>length B of the book (its cover, end to end)</text>
+<text x='20.0' y='30.0' text-anchor='start' font-size='15' fill='#1d1d1f' font-weight='bold'>The coin's friction: a sheet of the same paper lies on the book.</text>
+<text x='20.0' y='50.0' text-anchor='start' font-size='15' fill='#1d1d1f' font-weight='normal'>Raise one end slowly until the coin starts to slide; read H.</text>
+</svg>
