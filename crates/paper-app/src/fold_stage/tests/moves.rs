@@ -184,8 +184,7 @@ fn a_reverse_fold_the_wrong_way_is_refused_at_its_place() {
         player.force_move(OUTSIDE);
         assert!(player.draws_a_problem(), "{device:?}: the place is marked");
         player.sees_a_refusal("The tip would pass through the marked paper.");
-        let button = if device == Device::Mouse { "Outside reverse fold" } else { text::MORE };
-        let instead = text::instead(INSIDE, button);
+        let instead = text::instead(INSIDE, text::MOVES_BUTTON);
         assert!(
             player.app.texts().iter().any(|shown| shown.text.contains(&instead)),
             "{device:?}: the way that works is named: {:?}",

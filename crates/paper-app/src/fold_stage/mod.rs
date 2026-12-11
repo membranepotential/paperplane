@@ -63,6 +63,7 @@ mod hint;
 mod move_list;
 mod orient;
 mod panels;
+mod pattern_view;
 // The gallery shows the crease pattern of a plane with the same drawing.
 pub(crate) use panels::{Emphasis, paint_crease_pattern};
 mod pick;
@@ -72,6 +73,7 @@ mod shaping;
 pub use shaping::{Slider, sliders};
 mod sight;
 mod steps;
+mod tools;
 #[cfg(test)]
 mod tests;
 pub mod text;
@@ -306,8 +308,10 @@ enum Command {
     Tool(FoldTool),
     Kind(Kind),
     Mirror(bool),
-    /// Open a list of the narrow tool row, or close the open one.
+    /// Open a list of the free rows, or close the open one.
     Menu(Option<Menu>),
+    /// Open the crease pattern large, zoom it, or close it (row 100).
+    Pattern(pattern_view::PatternView),
     /// Make these steps after the first `keep` steps.
     Fold {
         steps: Vec<FoldStep>,
@@ -402,6 +406,8 @@ pub struct FoldState {
     /// The line that waits as the journal was last told of it, see
     /// `folding::note_line`.
     journaled: Option<sight::Asked>,
+    /// Whether the crease pattern shows large over the view.
+    pattern: pattern_view::PatternView,
 }
 
 /// How a change of what the player edits goes into the history.
@@ -433,6 +439,7 @@ impl Default for FoldState {
             refused: None,
             dropped: None,
             journaled: None,
+            pattern: pattern_view::PatternView::InPanel,
         }
     }
 }
@@ -579,6 +586,7 @@ impl FoldState {
             Command::Mirror(on) => self.mirror = on,
             Command::Menu(Some(menu)) => self.action = Action::Choosing(menu),
             Command::Menu(None) => self.close_the_list(),
+            Command::Pattern(view) => self.pattern = view,
             Command::Fold { steps, keep } => match self.action {
                 // A fold at an earlier step asks before it replaces the later ones.
                 Action::Line(Gesture::Proposed { draft, pick }) if keep < plane.program().steps.len() => {
@@ -761,8 +769,9 @@ fn history_buttons(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &FoldSt
             None
         }
     });
-    if asked {
-        return None;
+    // A key typed into a text field is the field's own (D88).
+    if asked || ui.memory(|memory| memory.focused().is_some()) {
+        return pressed;
     }
     let keys = ui.input_mut(|input| {
         let mut pressed = |modifiers: Modifiers, key: Key| folding::pressed_anew(input, modifiers, key);

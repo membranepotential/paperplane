@@ -96,7 +96,7 @@ fn a_plane_that_does_not_fold_says_so_in_every_state_of_the_hint_line() {
         let pick = Pick::default();
         let draft = player.crease_across();
         player.take(Action::Line(Gesture::Proposed { draft, pick }));
-        assert!(player.app.control("fold-commit").is_some(), "the crease folds: {:?}", player.hint_line());
+        assert!(player.can_press("fold-commit"), "the crease folds: {:?}", player.hint_line());
         player.says_it_does_not_fold("a line that waits");
         if player.device == Device::Mouse {
             let after =
@@ -114,7 +114,7 @@ fn a_plane_that_does_not_fold_says_so_in_every_state_of_the_hint_line() {
         // A refused line.
         let off = Draft::Free { from: DVec2::new(5.0, 5.0), to: DVec2::new(5.1, 5.0) };
         player.take(Action::Line(Gesture::Proposed { draft: off, pick }));
-        assert!(player.app.control("fold-commit").is_none(), "a line off the paper is refused");
+        assert!(!player.can_press("fold-commit"), "a line off the paper is refused");
         player.says_it_does_not_fold("a refused line");
         player.take(Action::default());
 

@@ -39,6 +39,8 @@ pub const DELETE_TIP: &str = "Takes the step shown out of the list. The later st
 pub const DELETE_FAILED: &str = "Delete the step that cannot be folded";
 pub const PATTERN_LEGEND: &str = "Blue dashes: valley. Red dash-dot: mountain. Grey: guide line and mirror line. \
      Yellow: the step shown.";
+pub const PATTERN_OPEN_TIP: &str = "Opens the crease pattern large.";
+pub const PATTERN_CLOSE_TIP: &str = "Back to the paper. Key: Escape.";
 /// After the legend while the paper is turned over.
 pub const PATTERN_TURNED_OVER: &str = "Turned over: the sheet is drawn from its underside.";
 
@@ -57,8 +59,8 @@ pub const BALANCE_NO_FLIGHT: &str = "This shape has no lift, so it has no balanc
 pub const BALANCE_WAITS: &str = "Let go of the slider to see the balance of this shape.";
 pub const MASS_FROM_NOSE: &str = "Behind the nose";
 
-pub const UNDO: &str = "Undo";
-pub const REDO: &str = "Redo";
+pub const UNDO: &str = "Undo. Key: Ctrl+Z.";
+pub const REDO: &str = "Redo. Keys: Ctrl+Shift+Z, Ctrl+Y.";
 
 pub const TOOL: &str = "Choose the fold line by";
 pub const KIND: &str = "The line makes a";
@@ -66,11 +68,31 @@ pub const MIRROR: &str = "Mirror";
 pub const MIRROR_TIP: &str = "On: each fold is made on both sides of the mirror line, as one step.";
 pub const CANCEL: &str = "Cancel";
 pub const COMMIT_TIP: &str = "Makes the fold shown. Key: Enter.";
+pub const CANCEL_TIP: &str = "Lets go of the line shown. Key: Escape.";
 pub const OTHER_SIDE: &str = "Other side";
-/// On a phone, where the row is short.
-pub const OTHER_SIDE_SHORT: &str = "Flip";
 pub const NEAREST_SHORT: &str = "Use grey line";
 pub const OTHER_SIDE_TIP: &str = "The paper on the other side of the line moves.";
+/// The button of the list "What the line does" (D56, D89): named after the
+/// two moves a player looks for, not after the move the line makes.
+pub const MOVES_BUTTON: &str = "Tuck, reverse";
+/// Why the button of the moves is off.
+pub const MOVES_NEED_A_LINE: &str = "Choose a fold line first. This then makes it a tuck, which slides the flap \
+     under the layers above it, or a reverse fold, which turns the tip of a flap folded in two inside out.";
+pub const MOVES_NEED_A_FOLD: &str = "A crease makes no tuck or reverse fold. Choose Valley or Mountain.";
+pub const FLAPS: &str = "Flaps";
+/// Why "Flaps" is off.
+pub const ONE_FLAP: &str = "Only one flap lies on this side of the line.";
+/// Why "Fold" is off for a refused line.
+pub const NO_FOLD: &str = "This line does not fold: the hint line says why.";
+/// Why "Other side" is off for a crease.
+pub const CREASE_NO_SIDE: &str = "A crease moves no paper, so it has no side that moves.";
+/// The tips of the buttons of the narrow row that open the tools and the
+/// kinds of line.
+pub const TOOL_MENU_TIP: &str = "How you choose the fold line. Keys: 1 to 4.";
+pub const KIND_MENU_TIP: &str = "What the line makes: a valley fold, a mountain fold or a crease. Keys: V, M, C.";
+pub const BEND_TIP: &str = "Bends the corner shown. Key: Enter.";
+/// Why "Bend" and "Other side" are off before a bend line is chosen.
+pub const BEND_NEEDS_A_LINE: &str = "Pick two points on the edges of the plane first.";
 pub const NEAREST: &str = "Use the nearest line that works";
 pub const NEAREST_TIP: &str = "Moves the fold line onto the grey line.";
 pub const LET_GO: &str = "Let go to choose this line.";
@@ -80,15 +102,11 @@ pub const TURN_OVER_TIP: &str = "Turns the paper over, to fold on its other side
 pub const TURNED_OVER: &str = "The paper is turned over: you see its underside.";
 pub const FLAPS_TITLE: &str = "The fold moves";
 pub const MOVES_TITLE: &str = "What the line does";
-/// Under the entry of the list that opens the flaps, on a phone.
-pub const FLAPS_NOTE: &str = "Which flaps the fold moves.";
 /// After the hint of a tuck or reverse fold that waits: the preview cannot
 /// show paper under paper, so it draws the outline of that part dashed.
 pub const DASHED_UNDER: &str = "Dashed: under other paper.";
-/// On a phone: the button of the list with the moves and the flaps.
-pub const MORE: &str = "More";
-pub const MOVES_TIP: &str =
-    "Lay the flap on top, tuck it under the layers above it, or turn its tip inside out (a reverse fold).";
+pub const MOVES_TIP: &str = "Lay the flap on top, tuck it under the layers above it, or turn its tip inside out \
+     (a reverse fold). Key: T.";
 /// Under a tuck or a reverse fold of the step list that the engine does
 /// not fold the other way.
 pub const TURN_REFUSED: &str = "Made the other way, this step does not fold.";
@@ -103,6 +121,11 @@ pub const KEEP: &str = "Keep them";
 
 pub const NOTHING_OPENS: &str = "No fold of this plane opens.";
 pub const SHAPE_HINT: &str = "Drag a slider to open a fold.";
+/// The line under the tools of the Shape step (rows 102, 103).
+pub const SHAPE_ACTION: &str = "Point at a slider: its fold shows in yellow on the plane.";
+pub fn bend_action(touch: bool) -> String {
+    format!("{} two points on the edges of the plane: the corner beyond the line bends.", press(touch))
+}
 pub const ANGLE_NOTE: &str = "180° is pressed flat, as folded.";
 pub const BOTH_SIDES: &str = "Both sides alike";
 pub const BOTH_SIDES_TIP: &str = "Off: each side has its own slider, for a plane that is bent on purpose.";
@@ -110,6 +133,8 @@ pub const ADD_BEND: &str = "Bend a corner";
 pub const ADD_BEND_TIP: &str =
     "Lays the plane flat to draw a line. The paper beyond the line bends up or down a little.";
 pub const BEND_IT: &str = "Bend";
+/// Why "Bend a corner" is off.
+pub const BEND_NEEDS_A_PLANE: &str = "The plane does not fold: a corner can be bent once it does.";
 pub const REMOVE_BEND: &str = "Remove this bend";
 pub const BEND_SECOND: &str = "Now a second point. The corner between the two bends.";
 
@@ -329,25 +354,49 @@ pub fn kind(kind: Kind) -> &'static str {
 
 pub fn kind_tip(kind: Kind) -> &'static str {
     match kind {
-        Kind::Valley => "Valley fold: the flap comes up toward you. Drawn dashed.",
-        Kind::Mountain => "Mountain fold: the flap goes down behind. Drawn dash-dot.",
-        Kind::Crease => "Crease: fold and unfold again. Leaves a guide line to fold to.",
+        Kind::Valley => "Valley fold: the flap comes up toward you. Drawn dashed. Key: V.",
+        Kind::Mountain => "Mountain fold: the flap goes down behind. Drawn dash-dot. Key: M.",
+        Kind::Crease => "Crease: fold and unfold again. Leaves a guide line to fold to. Key: C.",
     }
 }
 
-/// What a tool does, for the tip of its button.
+/// What a tool does, for the tip of its button, with its key.
 pub fn tool_tip(tool: FoldTool) -> &'static str {
     match tool {
         FoldTool::PointToPoint => {
-            "The fold lays one point onto another. Away from the marked points, a point on an edge is taken by its distance from the end of the edge."
+            "The fold lays one point onto another: it runs halfway between them. Away from the marked points, a point on an edge is taken by its distance from the end of the edge. Key: 1."
         }
-        FoldTool::EdgeToEdge => "The fold lays one edge onto another edge or crease.",
-        FoldTool::TwoPoints => "The fold runs through two points.",
+        FoldTool::EdgeToEdge => "The fold lays one edge onto another edge or crease. Key: 2.",
+        FoldTool::TwoPoints => "The fold runs through two points. Key: 3.",
         FoldTool::Free => {
-            "The fold runs along a line you draw. It snaps to points, and to square with an edge. Hold Alt for a free hand."
+            "The fold runs along a line you draw. It snaps to points, and to square with an edge. Hold Alt for a free hand. Key: 4."
         }
     }
 }
+
+/// What the active tool does with the kind of line chosen, in the words of
+/// the action: the line under the tools (row 95). Short: an upright phone
+/// shows two lines of some fifty letters.
+pub fn tool_action(tool: FoldTool, kind: Kind) -> &'static str {
+    match (tool, kind == Kind::Crease) {
+        (FoldTool::PointToPoint, false) => {
+            "Pick a point, then where it should land: the paper folds so that the first lands on the second."
+        }
+        (FoldTool::PointToPoint, true) => {
+            "Pick a point, then where it would land: the crease runs halfway between them, not through them."
+        }
+        (FoldTool::EdgeToEdge, false) => "Pick an edge, then the edge or crease it should lie on.",
+        (FoldTool::EdgeToEdge, true) => "Pick an edge, then the edge or crease it would lie on: the crease runs between.",
+        (FoldTool::TwoPoints, false) => "Pick two points: the fold runs through both.",
+        (FoldTool::TwoPoints, true) => "Pick two points: the crease runs through both.",
+        (FoldTool::Free, false) => "Draw a line across the paper: the fold runs along it.",
+        (FoldTool::Free, true) => "Draw a line across the paper: the crease runs along it.",
+    }
+}
+
+/// After the hint of a point-to-point line whose two points the player may
+/// have meant as the ends of the line (row 95).
+pub const THROUGH_INSTEAD: &str = "For a line through both points, use Two points.";
 
 /// The hint line while a tool is chosen (D18 "Folding by hand"). Short: an
 /// upright phone shows two lines of some forty letters.

@@ -147,7 +147,9 @@ fn the_three_steps_are_clickable_and_going_back_keeps_the_plane() {
 #[test]
 fn choosing_the_open_step_keeps_the_view_as_the_player_turned_it() {
     let mut app = desktop();
-    app.drag(Pos2::new(640.0, 400.0), Pos2::new(740.0, 430.0));
+    // A corner of the view, away from the paper and the free tool rows.
+    let corner = app.core().layout().expect("a frame ran").view.left_bottom() + egui::vec2(24.0, -24.0);
+    app.drag(corner, corner + egui::vec2(100.0, -30.0));
     let turned = app.camera().expect("a frame ran");
     app.click("step-fold").expect("the open step is shown too");
     assert_eq!(app.camera().expect("a frame ran"), turned, "nothing happens");

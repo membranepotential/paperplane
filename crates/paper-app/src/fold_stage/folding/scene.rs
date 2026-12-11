@@ -14,7 +14,7 @@ use crate::fold_stage::FoldTool;
 use crate::fold_stage::bench::{self, Bench};
 use crate::fold_stage::gesture::Grip;
 use crate::fold_stage::pick::{Anchor, Picks};
-use crate::fold_stage::propose::{Kind, Moved, Proposal};
+use crate::fold_stage::propose::{Draft, Kind, Moved, Proposal};
 use crate::screen::{Ghost, GhostTone, Mark, MarkKind, Placed, SceneContent, ViewInput, WORK_SPOT};
 use crate::ui::pen::{Dash, Ink, Pen, Weight};
 use crate::ui::widgets;
@@ -131,6 +131,7 @@ pub(super) fn draw_proposal(
     scene: &mut SceneContent,
     table: &Table<'_>,
     proposal: &Proposal,
+    draft: Option<Draft>,
     kind: Kind,
     eye: paper_geom::DVec3,
 ) {
@@ -138,6 +139,12 @@ pub(super) fn draw_proposal(
         Ok(offer) => {
             for line in &offer.lines {
                 draw_line(scene, table, line, pen_of(kind));
+            }
+            // A crease moves no paper, so no arrow of a moving flap says
+            // which point lands on which: an arrow from the first point to
+            // the second does, on the line between them (row 95).
+            if let (true, Some(Draft::PointOnto { moving, target })) = (offer.moving.iter().all(Vec::is_empty), draft) {
+                scene.arrow(table.bench.to_world(moving.on_packet), table.bench.to_world(target.on_packet), Pen::PENCIL, eye);
             }
             // An arrow from the largest piece of each fold to where it lands.
             for pieces in &offer.moving {

@@ -29,7 +29,11 @@ impl Player {
         let view = self.view();
         let all = || self.app.texts().iter().map(|text| text.text.clone()).collect::<Vec<_>>();
         let shown: Vec<_> = self.app.texts().iter().filter(|text| text.text.starts_with(reason)).collect();
-        assert!(shown.iter().any(|text| view.contains(text.pos)), "the reason shows beside its place: {:?}", all());
+        // On a phone the card shows only where the hint line is too short
+        // for the reason; the hint line has the bottom bar to itself (D88).
+        let beside = shown.iter().any(|text| view.contains(text.pos));
+        assert!(beside || self.device == Device::Finger, "the reason shows beside its place: {:?}", all());
+        assert!(!shown.is_empty(), "the reason shows: {:?}", all());
         if self.device == Device::Mouse {
             assert!(
                 shown.iter().any(|text| !view.contains(text.pos)),
@@ -37,7 +41,7 @@ impl Player {
                 all()
             );
         }
-        assert!(self.app.control("fold-commit").is_none(), "a refused line has no button that folds it");
+        assert!(!self.can_press("fold-commit"), "a refused line has no button that folds it");
         let before = self.program().clone();
         self.key(Key::Enter);
         assert_eq!(*self.program(), before, "Enter folds no refused line");
@@ -142,7 +146,7 @@ fn a_flap_under_another_layer_is_blocked() {
     // the centre crease.
     player.click_at(player.at(W, 0.253_507_575_950_825));
     player.click_at(player.at(HALF, H / 2.0));
-    if player.app.control("fold-commit").is_some() {
+    if player.can_press("fold-commit") {
         // The smaller side folds; the larger is the one that is blocked.
         player.push("fold-flip");
     }
@@ -163,7 +167,7 @@ fn a_line_that_passes_a_corner_by_a_hair_is_a_sliver() {
     player.tool(FoldTool::TwoPoints);
     player.click_at(player.at(0.0, 0.0));
     player.click_at(player.at(0.0, 0.117_753_787_975_412_55));
-    if player.app.control("fold-commit").is_some() {
+    if player.can_press("fold-commit") {
         player.push("fold-flip");
     }
     player.sees_a_refusal("This line passes a corner by a hair.");
@@ -183,7 +187,7 @@ fn a_packet_halved_six_times_is_too_thick_to_halve_again() {
         let across = max.x - min.x > max.y - min.y;
         let onto = if across { (max.x, min.y) } else { (min.x, max.y) };
         player.drag(player.at_place(min), player.at_place(onto.into()));
-        if player.app.control("fold-commit").is_none() {
+        if !player.can_press("fold-commit") {
             break;
         }
         player.push("fold-commit");

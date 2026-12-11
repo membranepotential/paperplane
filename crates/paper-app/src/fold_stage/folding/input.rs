@@ -3,7 +3,8 @@
 
 use egui::{Key, Modifiers, Ui};
 
-use crate::fold_stage::Way;
+use crate::fold_stage::propose::Kind;
+use crate::fold_stage::{FoldTool, Way, tools};
 use crate::fold_stage::gesture::PointerInput;
 use crate::screen::ViewInput;
 
@@ -13,6 +14,12 @@ pub struct Keys {
     pub walk: Option<Way>,
     pub cancel: bool,
     pub commit: bool,
+    /// A tool's key, 1 to 4 (row 96).
+    pub tool: Option<FoldTool>,
+    /// A kind's key: V, M or C.
+    pub kind: Option<Kind>,
+    /// T: the list of moves of the line that waits.
+    pub moves: bool,
 }
 
 /// True if `key` went down with `modifiers` in this frame. A key that is
@@ -46,7 +53,10 @@ impl Keys {
                 (false, true) => Some(Way::Forward),
                 _ => None,
             };
-            Keys { walk, cancel: pressed(Key::Escape), commit: pressed(Key::Enter) }
+            let tool = FoldTool::ALL.into_iter().find(|&tool| pressed(tools::tool_key(tool)));
+            let kind = Kind::ALL.into_iter().find(|&kind| pressed(tools::kind_key(kind)));
+            let moves = pressed(tools::MOVES_KEY);
+            Keys { walk, cancel: pressed(Key::Escape), commit: pressed(Key::Enter), tool, kind, moves }
         })
     }
 }

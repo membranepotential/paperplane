@@ -70,13 +70,9 @@ impl Player {
         }
     }
 
-    /// Chooses the flaps the line that waits moves. On a phone the button of
-    /// the flaps lies in the list of moves.
+    /// Chooses the flaps the line that waits moves.
     pub(super) fn choose_flaps(&mut self, run: FlapRun) {
         for row in 0.. {
-            if self.app.control("fold-flaps").is_none() {
-                self.push("fold-move");
-            }
             self.push("fold-flaps");
             assert!(matches!(self.action(), Action::Choosing(Menu::Flaps(_))), "the list is open");
             let name = format!("flap-choice-{row}");
@@ -173,7 +169,7 @@ fn one_flap_inside_the_stack_is_chosen_from_the_list() {
     let before = player.packet().clone();
     // The lock line lies level, 109.3 mm above the bottom edge.
     player.drag(player.at_place(DVec2::new(0.15, 0.1093)), player.at_place(DVec2::new(0.06, 0.1093)));
-    assert!(player.app.control("fold-flaps").is_some(), "several flaps lie there: {:?}", player.action());
+    assert!(player.can_press("fold-flaps"), "several flaps lie there: {:?}", player.action());
     player.choose_flaps(FlapRun { first: 1, count: 1 });
     player.push("fold-commit");
     player.settle();
@@ -199,7 +195,7 @@ fn an_edge_under_another_is_reached_and_folds_the_step_of_the_preset() {
     // (105, 192): the edge of the folded flap lies on the piece above.
     let (above, below) = (place(0.105 + 0.0212, 0.192 + 0.0212), place(0.105 + 0.0354, 0.192 - 0.0354));
     player.drag(above, below);
-    assert!(player.app.control("fold-commit").is_some(), "{:?} {:?}", player.action(), player.app.texts());
+    assert!(player.can_press("fold-commit"), "{:?} {:?}", player.action(), player.app.texts());
     player.push("fold-commit");
     player.settle();
     let wanted = fold_step(&before, &preset.steps[4]).expect("it folds");
@@ -307,8 +303,9 @@ fn the_keys_answer_the_question_and_do_nothing_behind_it() {
 
 /// Finding 9: for the 0.4 s after "Fold" a second click landed on the tool
 /// that took the button's place, and a drag begun on a point turned the
-/// view. The tools take no press while the paper turns, and show it; a
-/// press on the paper is taken at once.
+/// view. "Fold" stands in the line's row (D88), where no tool comes after
+/// it: a second click there chooses nothing; a press on the paper is taken
+/// at once.
 #[test]
 fn a_second_click_after_fold_hits_nothing_and_a_drag_on_the_paper_is_taken() {
     let mut player = Player::desktop(Origin::BlankSheet);
@@ -319,12 +316,8 @@ fn a_second_click_after_fold_hits_nothing_and_a_drag_on_the_paper_is_taken() {
     player.app.advance(0.05);
     assert_eq!(player.program().steps.len(), 3);
     assert!(player.state().turning.is_some(), "the paper turns");
-    let tools = [FoldTool::PointToPoint, FoldTool::EdgeToEdge, FoldTool::TwoPoints, FoldTool::Free];
-    for tool in tools {
-        let control = player.app.control(tool.test_id().as_str()).expect("the tools show");
-        assert!(!control.enabled, "{tool:?} takes no press while the paper turns");
-    }
     player.click_at(commit);
+    assert_eq!(player.program().steps.len(), 3, "the second click folded nothing");
     assert_eq!(player.state().tool, FoldTool::EdgeToEdge, "the second click chose no tool");
 
     // A press on a point of the paper while it turns takes the point.
@@ -460,7 +453,7 @@ fn a_free_line_snaps_square_to_the_edges_unless_alt_is_held() {
         panic!("a free line waits: {:?}", player.action())
     };
     assert!((start.y - end.y).abs() < 1e-9, "level: {start} {end}");
-    assert!(player.app.control("fold-commit").is_some(), "a level line is its own mirror image");
+    assert!(player.can_press("fold-commit"), "a level line is its own mirror image");
 }
 
 /// Finding 12: a press on a row marked "(not folded)" chose the row before
@@ -514,7 +507,7 @@ fn a_line_along_the_edge_of_the_sheet_says_that_it_is_not_on_the_paper() {
     player.kind(Kind::Valley);
     player.click_at(player.at(0.0, 0.0));
     player.click_at(player.at(0.0, H));
-    assert!(player.app.control("fold-commit").is_none());
+    assert!(!player.can_press("fold-commit"));
     let shown: Vec<String> = player.app.texts().iter().map(|shown| shown.text.clone()).collect();
     assert!(!shown.iter().any(|text| text.contains("mirror image")), "{shown:?}");
     assert!(shown.iter().any(|text| text.contains("does not cross the paper")), "{shown:?}");

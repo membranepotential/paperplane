@@ -24,14 +24,13 @@ use paper_fold::{HingeAngle, Shape, Step, ViewFrom, shape};
 use paper_geom::{Angle, DVec2};
 use paper_render::Exaggeration;
 
-use input::Keys;
-pub use input::{pressed_anew, read_pointer};
+pub use input::{Keys, pressed_anew, read_pointer};
 use measure_card::measure_card;
 use notes::note_line;
-use reason_card::{Room, reason_card};
+use reason_card::reason_card;
 pub use scene::{Table, draw_grips, draw_line, exaggeration, lens};
 use scene::{draw_measure, draw_proposal};
-use tool_row::tool_row;
+use tool_row::{Row, tool_row};
 pub use wording::fold_problem;
 use wording::{at_rest, doing, lone_fold, reason};
 
@@ -39,10 +38,12 @@ use super::bench::{self, Bench};
 use super::gesture::{Gesture, Reach};
 use super::hint;
 use super::panels::{Measured, Walk};
+use super::pattern_view::{self, PatternView};
 use super::pick::Ticks;
 use super::propose::{Ask, Choice, Draft, FlapPick, Offered, Pick, Proposal, choices, moves, propose};
 use super::sight::Asked;
-use super::{Action, Command, FoldState, FoldTab, Menu, ROOM, Turn, Turning, Waiting, panels, text};
+use super::tools;
+use super::{Action, Command, FoldState, FoldTab, ROOM, Turn, Turning, Waiting, panels, text};
 use crate::plane::Plane;
 use crate::screen::{CameraRequest, PanelAreas, Placed, Pointer, SceneContent, ScreenFrame, ScreenOutput, WORK_SPOT};
 use crate::ui::pen::{Dash, Ink, Pen, Weight};
@@ -93,8 +94,9 @@ pub fn show(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, state: &mut FoldState
         state.apply(plane, Command::Walk(way));
     }
     if keys.cancel {
-        match state.action {
-            Action::Choosing(_) => state.close_the_list(),
+        match (state.pattern, &state.action) {
+            (PatternView::Large { .. }, _) => state.pattern = PatternView::InPanel,
+            (_, Action::Choosing(_)) => state.close_the_list(),
             _ => state.action = Action::default(),
         }
     }
@@ -163,11 +165,6 @@ fn draw(
     let reach =
         Reach { picks: &picks, to_screen: &to_window, on_packet: &on_packet, within: metrics.snap_distance, free_hand };
 
-    // The lists of the narrow tool row belong to it: a window made wide
-    // shows the tools side by side.
-    if !narrow && matches!(state.action, Action::Choosing(Menu::Tool | Menu::Kind(_))) {
-        state.close_the_list();
-    }
     // Behind the question the view does not turn. egui's modal layer takes
     // the pointer only some frames after it opens (see `Core::covered`).
     let mut pointer = match state.action {
@@ -213,11 +210,21 @@ fn draw(
     };
 
     let asked = waiting.map(|Waiting { draft, pick }| Asked { draft, pick, kind, mirror });
-    note_line(ui.ctx(), state, plane, asked, proposal.as_ref(), &offered_moves, shown, narrow);
+    note_line(ui.ctx(), state, plane, asked, proposal.as_ref(), &offered_moves, shown);
 
     let lone = lone_fold(state, plane, proposal.as_ref());
     let mut command = side_panels(ui, frame, state, plane, shown, lone);
-    let row = tool_row(ui, frame, state, waiting.zip(proposal.as_ref()), &offered, &offered_moves, shown);
+    // The large crease pattern lies over the view and its rows (row 100).
+    let row = match state.pattern {
+        PatternView::Large { .. } => {
+            let command = pattern_view::show(ui, frame.view.rect, state, plane);
+            Row { command, hovered: None, free: egui::Rect::NOTHING }
+        }
+        PatternView::InPanel => {
+            tool_row(ui, frame, state, waiting.zip(proposal.as_ref()), &offered, &offered_moves, shown, keys)
+        }
+    };
+    let large = row.free == egui::Rect::NOTHING;
     command = command.or(row.command);
     if keys.commit
         && interactive
@@ -226,8 +233,8 @@ fn draw(
     {
         command = Some(Command::Fold { steps: offer.steps.clone(), keep: shown });
     }
-    if let (true, Some(Waiting { draft, .. })) = (interactive, waiting) {
-        command = command.or(measure_card(ui, frame.view, &picks, draft, &to_window).map(Command::Line));
+    if let (true, false, Some(Waiting { draft, .. })) = (interactive, large, waiting) {
+        command = command.or(measure_card(ui, row.free, &picks, draft, &to_window).map(Command::Line));
     }
 
     // The ghost follows the choice of flaps or the move under the pointer.
@@ -248,24 +255,26 @@ fn draw(
         Gesture::Lost | Gesture::Touched { .. } => None,
     };
     let reason = match &proposal {
-        Some(Err(refusal)) => Some(reason(state, refusal, how, &offered_moves, lone, narrow)),
+        Some(Err(refusal)) => Some(reason(state, refusal, how, &offered_moves, lone)),
         _ => None,
     };
+    // The tools stand over the view (D88): the hint line has the bottom
+    // bar to itself.
+    let hint_place = hint_place(frame);
     let line = hint::line(
         fold_problem(state, plane),
         doing(state, &picks, gesture, aimed, proposal.as_ref(), reason.as_deref(), how, metrics.touch),
         || at_rest(state, plane, aimed, shown, metrics.touch),
-        |text| widgets::hint_fits(ui, frame.areas.hint, text),
+        |text| widgets::hint_fits(ui, hint_place, text),
     );
-    widgets::hint_line(ui, frame.areas.hint, &line.text, line.tone);
+    widgets::hint_line(ui, hint_place, &line.text, line.tone);
     if let Some(Err(refusal)) = &proposal {
-        // The hint line says the reason. Where it is too short for it, or
-        // where the plane's own problem takes it, a card beside the paper
-        // says it whole.
+        // The hint line says the reason. A card near its place says it too,
+        // on a phone only where the hint line is too short for it or the
+        // plane's own problem takes it.
         let in_hint = line.doing_whole;
-        if !(narrow && in_hint) {
-            let room = if in_hint { Room::Needed } else { Room::Taken };
-            reason_card(ui, frame.view, &table, reason.as_deref().unwrap_or_default(), refusal, room);
+        if !(large || narrow && in_hint) {
+            reason_card(ui, frame.view, row.free, &table, reason.as_deref().unwrap_or_default(), refusal);
         }
     }
 
@@ -283,7 +292,8 @@ fn draw(
             draw_grips(&mut scene, &table, tool, gesture.first(), aimed);
         }
         if let Some(proposal) = &proposal {
-            draw_proposal(&mut scene, &table, proposal, kind, frame.view.projection.camera.eye);
+            let draft = chosen.map(|(draft, _)| draft);
+            draw_proposal(&mut scene, &table, proposal, draft, kind, frame.view.projection.camera.eye);
         }
         if let Some(Waiting { draft, .. }) = waiting {
             for anchor in draft.points() {
@@ -315,8 +325,16 @@ fn draw(
         None => (lying, table.bench.bounds(packet)),
     };
     scene.paper = paper;
-    let camera = CameraRequest::Orbit(Orbit { subject, yaw: YAW, pitch: PITCH, room: ROOM });
+    let rows_height = if large { 0.0 } else { row.free.top() - frame.view.rect.top() };
+    let orbit = Orbit { subject, yaw: YAW, pitch: PITCH, room: ROOM };
+    let camera = CameraRequest::Orbit(tools::framed_between(orbit, frame.view.rect, rows_height, tools::grip_reach(ui, frame)));
     (ScreenOutput { scene, camera, pointer, animating: false, request: None }, command)
+}
+
+/// Where the hint line stands: the whole bottom bar, the tool row's part
+/// of it too, which the free rows over the view leave empty (D88).
+pub fn hint_place(frame: &ScreenFrame<'_, FoldTab>) -> egui::Rect {
+    frame.areas.hint.union(frame.areas.tool_row)
 }
 
 /// Slow at both ends, as a hand folds.
@@ -375,8 +393,7 @@ fn side_panels(
                 let command = panels::steps(ui, state, plane, Some(Walk { shown, lone }));
                 widgets::separator(ui);
                 widgets::panel_title(ui, text::CREASE_PATTERN);
-                panels::crease_pattern(ui, state, plane);
-                command
+                command.or(panels::crease_pattern(ui, state, plane))
             });
             let from_right = widgets::panel(ui, "fold-right", right, |ui| {
                 widgets::panel_title(ui, text::SHEET);
@@ -390,10 +407,7 @@ fn side_panels(
         }
         PanelAreas::Sheet { tab, body: Some(body) } => widgets::panel_body(ui, "fold-sheet", body, |ui| match tab {
             FoldTab::Steps => panels::steps(ui, state, plane, Some(Walk { shown, lone })),
-            FoldTab::Pattern => {
-                panels::crease_pattern(ui, state, plane);
-                None
-            }
+            FoldTab::Pattern => panels::crease_pattern(ui, state, plane),
             FoldTab::Balance => {
                 let command = panels::sheet(ui, state, plane, Measured::Packet(shown));
                 widgets::separator(ui);

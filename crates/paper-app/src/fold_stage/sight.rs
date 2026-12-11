@@ -213,15 +213,25 @@ fn on_the_side_seen(packet: &Packet, side: ViewFrom, stretches: Vec<(DVec2, DVec
 fn creases_shown(plane: &Plane, entries: &[Entry], shown: usize) -> Vec<(Crease, Emphasis)> {
     let before = shown.checked_sub(1).and_then(|step| entry_of(entries, step)).map(|at| entries[at].steps.start);
     let earlier = before.map_or_else(Vec::new, |before| plane.packet_after(before).creases());
-    // A crease the entry made lies on no crease of the same kind from before.
-    let is_old = |crease: &Crease| {
-        let middle = (crease.from + crease.to) / 2.0;
-        earlier.iter().any(|old| old.kind == crease.kind && distance_to_segment(middle, old.from, old.to) < SAME_POINT)
-    };
     let creases = plane.packet_after(shown).creases();
-    let emphasis =
-        |crease: &Crease| if before.is_some() && !is_old(crease) { Emphasis::Newest } else { Emphasis::Plain };
+    let emphasis = |crease: &Crease| {
+        if before.is_some() && !lies_on_one_of(&earlier, crease) { Emphasis::Newest } else { Emphasis::Plain }
+    };
     creases.into_iter().map(|crease| (crease, emphasis(&crease))).collect()
+}
+
+/// The creases the steps from `from` up to `to` made, on the sheet: what a
+/// slider of the Shape step opens (row 102).
+pub(super) fn creases_made(plane: &Plane, from: usize, to: usize) -> Vec<Crease> {
+    let earlier = plane.packet_after(from).creases();
+    plane.packet_after(to).creases().into_iter().filter(|crease| !lies_on_one_of(&earlier, crease)).collect()
+}
+
+/// Whether `crease` lies on a crease of the same kind among `earlier`: a
+/// crease a step made lies on none from before it.
+fn lies_on_one_of(earlier: &[Crease], crease: &Crease) -> bool {
+    let middle = (crease.from + crease.to) / 2.0;
+    earlier.iter().any(|old| old.kind == crease.kind && distance_to_segment(middle, old.from, old.to) < SAME_POINT)
 }
 
 fn distance_to_segment(point: DVec2, from: DVec2, to: DVec2) -> f64 {

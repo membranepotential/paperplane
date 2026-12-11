@@ -162,7 +162,7 @@ impl Player {
             if let Some(how) = Move::of(step).filter(|&how| how != Move::Fold) {
                 self.choose_move(how)?;
             }
-            if self.app.control("fold-flaps").is_some() {
+            if self.can_press("fold-flaps") {
                 let total = flaps(&before, &self.waiting().expect("the line waits").0.spec())
                     .map_err(|error| error.to_string())?
                     .len();
@@ -175,7 +175,7 @@ impl Player {
                 self.choose_flaps(run);
             }
         }
-        if self.app.control("fold-commit").is_none() {
+        if !self.can_press("fold-commit") {
             let shown: Vec<&str> = self.app.texts().iter().map(|text| text.text.as_str()).collect();
             return Err(format!("the line is refused: {shown:?}"));
         }
