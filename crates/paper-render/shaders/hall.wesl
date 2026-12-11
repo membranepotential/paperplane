@@ -24,7 +24,7 @@ import package::constants::{
     SKYLIGHT_HALF_WIDTH,
     SKYLIGHT_MARGIN
 };
-import package::frame::{frame, scene_colour};
+import package::frame::{frame, overlay_colour, plane_shadow_only, scene_colour};
 import package::light::{
     SKYLIGHT_LINE,
     SUN_COLOUR,
@@ -414,9 +414,14 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // the walls test in place, so shadows on them lie where the sun puts
     // them (moved, the shadow of a post on the wall lost 15 cm of its 73).
     // Surfaces that face away from the sun skip the shadow maps.
+    let plane_shadow_point = in.world + normal * 2.0 * frame.shadow.y;
+    if plane_shadow_only() {
+        let lit = select(0.0, sun_visibility(plane_shadow_point), n_dot_l > 0.0);
+        return vec4<f32>(overlay_colour(vec3<f32>(lit), in.clip.xy), 1.0);
+    }
     var direct = vec3<f32>(0.0);
     if n_dot_l > 0.0 {
-        let plane_shadow = sun_visibility(in.world + normal * 2.0 * frame.shadow.y);
+        let plane_shadow = sun_visibility(plane_shadow_point);
         let casts = material == MATERIAL_BEAM || material == MATERIAL_BENCH
             || material == MATERIAL_MAT;
         let hall_shadow =

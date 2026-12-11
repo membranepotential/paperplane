@@ -94,6 +94,10 @@ pub struct Renderer {
     release: std::sync::mpsc::Sender<egui::TextureId>,
     present_sampler: wgpu::Sampler,
     max_pixels_per_point: f32,
+    /// Draws the share of the sun that the plane lets reach each point
+    /// instead of the picture, for the check against rays cast on the CPU
+    /// (`shadow_reference_test.rs`).
+    plane_shadow_only: bool,
 }
 
 impl std::fmt::Debug for Renderer {
@@ -191,7 +195,17 @@ impl Renderer {
                 ..Default::default()
             }),
             max_pixels_per_point: Self::DEFAULT_MAX_PIXELS_PER_POINT,
+            plane_shadow_only: false,
         }
+    }
+
+    /// From the next frame on, the paper and the hall show the share of the
+    /// sun that the plane lets reach them, as a grey that comes back from
+    /// [`Renderer::render_to_image`] as given (0 black, 1 white), instead of
+    /// their colours.
+    #[cfg(test)]
+    pub(crate) fn show_plane_shadow_only(&mut self, on: bool) {
+        self.plane_shadow_only = on;
     }
 
     /// Chooses where the scene takes place, from the next frame on. The
@@ -483,6 +497,7 @@ impl Renderer {
             scene_colour: self.scene_colour,
             plane: paper.and_then(|paper| paper.bounds),
             ghost: self.ghost.as_ref().map(|ghost| &ghost.look),
+            plane_shadow_only: self.plane_shadow_only,
         };
         let uniform = FrameUniform::new(&context, scene, view_rect, scene_size);
         let ghost = self.ghost.as_ref().map(|ghost| &ghost.mesh);

@@ -21,7 +21,8 @@ struct Frame {
     hall_light_view_proj: mat4x4<f32>,
     // x: half the side of the plane's shadow map, y: a texel of its finest
     // level; z: the side of a texel of the hall's shadow map on the floor;
-    // w unused. All in metres.
+    // all in metres. w: 1 to draw the plane's shadow alone, for a test
+    // (`plane_shadow_only`), else 0.
     shadow: vec4<f32>,
     // The box around the plane in the world, axis-aligned: its middle and
     // half its size (xyz). `plane_centre.w` is 1 with a plane, 0 without.
@@ -61,6 +62,13 @@ fn scene_colour(light: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
         return light;
     }
     return pbr_neutral(max(light * vignette(pixel * frame.viewport.zw), vec3<f32>(0.0)));
+}
+
+// Whether the scene shaders draw the share of the sun that the plane lets
+// reach each point, as a grey shown as given, instead of the picture: the
+// check of the plane's shadow against rays cast on the CPU.
+fn plane_shadow_only() -> bool {
+    return frame.shadow.w != 0.0;
 }
 
 // What an overlay shader writes for a colour that shows on screen as given:

@@ -10,7 +10,7 @@ use super::covers::Cover;
 use super::crevice::{CREVICE_SIDE_FADE, ClosingFold, CreviceSlots, EdgeBend, SIDES};
 use super::flat::{Box2, PanelFrame, barycentric, cut_along, distance_outside, sides, widened};
 use super::shown::Shown;
-use super::vertex::{Corner, Crevice, Surface};
+use super::vertex::{Corner, Crevice, StackReach, Surface};
 
 /// A part of a panel where the same layers lie.
 #[derive(Debug, Clone)]
@@ -140,10 +140,12 @@ pub(super) struct FaceShade<'a> {
 ///
 /// The triangles come in runs that share the edge they touch and the side
 /// of the paper: `(edge, side, triangles)`, the side 1 along the normal and
-/// -1 against it.
+/// -1 against it. `stack_reach` is how far the paper stacked with the
+/// panel reaches from each face ([`super::pile::stack_reach`]).
 pub(super) fn faces_of(
     panel: &Panel,
     lift: DVec3,
+    stack_reach: [StackReach; 2],
     shade: &FaceShade,
     pieces: &[FacePiece],
     shown: &Shown,
@@ -188,6 +190,7 @@ pub(super) fn faces_of(
                     crease: bend.crease,
                     bend: bend.bend * side,
                     layers: piece.layers,
+                    stack_reach: stack_reach[k],
                     covered: piece.covered[k][c],
                     surface: Surface::Face(paper_side),
                     crevice: Crevice { distance: slots[k].distances(folds, on_paper), depth: depths[k] },

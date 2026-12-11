@@ -9,9 +9,10 @@ use paper_geom::DVec3;
 
 use crate::Exaggeration;
 
-use super::covers::PARALLEL;
+use super::covers::{CoverRef, PARALLEL};
 use super::shown::Shown;
 use super::stacking::Stacking;
+use super::vertex::StackReach;
 
 /// How one stack of layers spreads when the thickness is exaggerated.
 ///
@@ -173,6 +174,32 @@ pub(super) fn lifts(panels: &[Panel], stacking: &Stacking, thickness: f64, exagg
         }
     }
     lifts
+}
+
+/// How far the paper stacked with panel `index` reaches from each of its
+/// faces, as drawn: for the face along the panel's normal and for the face
+/// against it, in the order of [`SIDES`](super::crevice::SIDES). The
+/// farthest of the layers lying on the panel (`covers`) count, wherever on
+/// the panel they lie: so the reach also spans a gap that a layer leaves
+/// where it hovers over thinner parts of the stack, such as the two walls
+/// of a dart's keel behind its tail.
+pub(super) fn stack_reach(
+    panels: &[Panel],
+    lifts: &[DVec3],
+    index: usize,
+    covers: &[CoverRef],
+    shown: &Shown,
+) -> [StackReach; 2] {
+    let normal = panels[index].normal();
+    let middle = |panel: usize| normal.dot(panels[panel].outline()[0] + lifts[panel]);
+    let (against, along) = covers
+        .iter()
+        .map(|cover| middle(cover.panel) - middle(index))
+        .fold((0.0_f64, 0.0_f64), |(against, along), offset| (against.max(-offset), along.max(offset)));
+    // From one face to the outside of the farthest layer on its side is the
+    // offset of that layer's middle; behind the face lies its own layer too.
+    let reach = |behind: f64, ahead: f64| StackReach { behind: behind + shown.thickness(), ahead };
+    [reach(against, along), reach(along, against)]
 }
 
 #[cfg(test)]

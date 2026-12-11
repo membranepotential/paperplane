@@ -22,6 +22,12 @@ impl Shown {
         self.thickness
     }
 
+    /// The shown thickness of `layers` layers that lie on each other without
+    /// a gap.
+    pub(crate) fn of_layers(self, layers: u32) -> f64 {
+        f64::from(layers) * self.thickness
+    }
+
     /// Half the shown thickness: how far each face lies from the middle of
     /// its layer.
     pub(crate) fn half(self) -> f64 {

@@ -18,6 +18,8 @@ mod module_test;
 mod renderer;
 mod scene;
 mod shader;
+#[cfg(test)]
+mod shadow_reference_test;
 
 pub use camera::{Camera, OrbitCamera, ViewRect};
 pub use gpu::{BackendChoice, FrameOutcome, Gpu, GpuError, RenderError, SkipReason, WindowSurface};

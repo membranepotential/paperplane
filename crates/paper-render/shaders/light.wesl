@@ -129,25 +129,41 @@ fn hall_filter_side() -> i32 {
 // without a search for blockers. The width picks the level of the map; two
 // levels are mixed, so the width changes without a step.
 fn sun_visibility(world: vec3<f32>) -> f32 {
-    let point = map_point(frame.light_view_proj, world);
-    if point.z > 1.0 || point.z < 0.0 {
+    return sun_visibility_lifted(world, vec3<f32>(0.0));
+}
+
+// `sun_visibility` of a point that the paper's own surface must not shadow:
+// each level of the map is read at `world` moved by `lift` times a texel of
+// that level (D82). The filter compares depths up to two texels from its
+// point, so a surface that the map holds itself needs a lift that grows
+// with the texels it reads, and a coarse level more than a fine one.
+fn sun_visibility_lifted(world: vec3<f32>, lift: vec3<f32>) -> f32 {
+    let depth = map_point(frame.light_view_proj, world).z;
+    if depth > 1.0 || depth < 0.0 {
         return 1.0;
     }
-    let behind = max(point.z - SHADOW_FOCUS, 0.0) * SHADOW_DEPTH;
+    let behind = max(depth - SHADOW_FOCUS, 0.0) * SHADOW_DEPTH;
     let side = plane_filter_side();
     let level = level_for(behind * SHADOW_SOFTNESS, side);
     let fine = floor(level);
     let coarse = min(fine + 1.0, PLANE_SHADOW_LEVELS - 1.0);
+    let at_fine = map_point(frame.light_view_proj, world + lift * plane_level_texel(fine));
+    let at_coarse = map_point(frame.light_view_proj, world + lift * plane_level_texel(coarse));
     // Beyond the pad of the coarser level no blur reaches.
     let reach = PLANE_SHADOW_PAD / plane_level_size(coarse);
-    if any(point.xy < vec2<f32>(-reach)) || any(point.xy > vec2<f32>(1.0 + reach)) {
+    if any(at_coarse.xy < vec2<f32>(-reach)) || any(at_coarse.xy > vec2<f32>(1.0 + reach)) {
         return 1.0;
     }
     return mix(
-            plane_level(point.xy, point.z, fine, side),
-            plane_level(point.xy, point.z, coarse, side),
+            plane_level(at_fine.xy, at_fine.z, fine, side),
+            plane_level(at_coarse.xy, at_coarse.z, coarse, side),
             level - fine,
         );
+}
+
+// The side of a texel of a level of the plane's shadow map, in metres.
+fn plane_level_texel(level: f32) -> f32 {
+    return frame.shadow.y * pow(PLANE_SHADOW_LEVEL_STEP, level);
 }
 
 // The side of a texel of the hall's shadow map on the floor, in metres.

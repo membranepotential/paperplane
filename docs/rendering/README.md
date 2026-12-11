@@ -18,6 +18,8 @@ Decisions on this page:
 - [D67: The hall's shadow map lies on the floor](#d67-the-halls-shadow-map-lies-on-the-floor)
 - [D75: The plane's shadow map moves with the plane](#d75-the-planes-shadow-map-moves-with-the-plane)
 - [D76: What a turning fold changes lies in a vertex buffer of its own](#d76-what-a-turning-fold-changes-lies-in-a-vertex-buffer-of-its-own)
+- [D82: The paper tests its shadow across its stack and off it by the level's texels](#d82-the-paper-tests-its-shadow-across-its-stack-and-off-it-by-the-levels-texels)
+- [D83: The plane's shadow is checked against rays cast on the CPU](#d83-the-planes-shadow-is-checked-against-rays-cast-on-the-cpu)
 
 Related: the choice of wgpu is [architecture, D2](../architecture/README.md#d2-own-renderer-on-wgpu). The mesh is built from the `PlaneGeometry` of [folding, D9](../folding/README.md#d9-shaping-opens-folds-to-hinge-angles). The crate is `paper-render`.
 Research: [technology](../research/05-technology.md).
@@ -177,11 +179,34 @@ Still open: a plane that turns changes the texels it covers. Turned about the ve
 
 ## D76: What a turning fold changes lies in a vertex buffer of its own
 
-The paper's vertices are split into two buffers. `PaperVertex` (68 bytes) holds what stays while a fold turns: position, normal, paper coordinates, the layer values, the panel, and the distances of the shade inside folds (`crevice_distance`), which are measured on the flat paper. `FoldShading` (24 bytes) holds what the fold's angle sets: the crease line (`crease`, `bend`) and how far each fold is closed over the face (`crevice_depth`). A face gives each fold that closes over it a slot by its edge (`CreviceSlots`), chosen when the mesh is built; the slots change only when a face has more than four such folds and their order changes, and then `PaperMesh::follow` writes that face's distances anew.
+The paper's vertices are split into two buffers. `PaperVertex` (68 bytes, 76 since D82) holds what stays while a fold turns: position, normal, paper coordinates, the layer values, the panel, and the distances of the shade inside folds (`crevice_distance`), which are measured on the flat paper. `FoldShading` (24 bytes) holds what the fold's angle sets: the crease line (`crease`, `bend`) and how far each fold is closed over the face (`crevice_depth`). A face gives each fold that closes over it a slot by its edge (`CreviceSlots`), chosen when the mesh is built; the slots change only when a face has more than four such folds and their order changes, and then `PaperMesh::follow` writes that face's distances anew.
 
 Why: since D66 a turning fold worked out the shade's distances again for every vertex of the faces beside it and wrote those vertices whole: 7 to 9 ms of CPU per frame for The Champ, against 1.0 to 1.3 ms before D66. Now a frame writes the joints whole and the shading of those faces: for The Champ's last fold 2016 vertices of 68 bytes and 26 400 of 24 bytes, 0.77 MB, against 2.6 MB. `follow` alone takes 0.4 to 0.6 ms of the frame. The counts are tested, not the times, so the tests hold on a loaded machine: `a_turning_fold_moves_panels_and_patches_only_its_joints` and `a_turning_fold_costs_no_analysis_and_no_buffer_after_its_first_frame`.
 
 Cost: a second vertex buffer per paper mesh and one more `set_vertex_buffer` per draw. The vertex inputs and the shader stay as they were.
+
+## D82: The paper tests its shadow across its stack and off it by the level's texels
+
+A point of the paper tests the plane's shadow map on the sun's side of its own stack. It first moves straight across the paper of its stack that lies toward the sun, along its normal: a surface that looks away from the sun by the reach behind it, its own layer included; a surface that looks toward the sun by the reach in front of it, which is 0 on the outside of a stack. The vertex holds both reaches as drawn, gaps between hovering layers included (`stack_reach`, from `pile::stack_reach`); rims and joints, whose place in the stack the mesh does not keep, take the thickness of their layers both ways. From there it moves off the paper by two texels along the normal turned to the sun and one texel along the light, in texels of the level it reads; the two levels that a soft shadow mixes are each read at their own point (`sun_visibility_lifted` in `light.wesl`). Model: [model.md, Bias and offsets](model.md#bias-and-offsets).
+
+Why: the owner saw "weird shadows" on the wings of a falling dart (request 108) and light through the tip of a keel that should lie in shade (request 107). Before, the point moved along the light by the stack's thickness over the cosine to the light, kept at 0.25 or more, plus two texels of the finest level. Two faults came from that:
+
+- On the far side of the plane, the filter reads a coarser level (a mix of levels 0 and 1, texels up to 1.3 mm), and two finest texels did not clear the paper's own depths within the filter's reach. A diving dart seen from below shaded its own wings in patches of half light: 1398 of 5150 pixels in the check of D83.
+- At a thick nose the step along the light was 1 to 2 cm. From the keel's shaded side it passed the wing above the keel, so near the tip the keel tested a point above the wing and came out lit.
+
+A step along the normal by the stack's reach is as long as the stack is thick at every angle, and texels of the level read grow with the filter's reach. The reach counts the gap where a layer hovers over thinner parts of its stack: the two walls of a dart's keel lie 0.7 mm apart behind the tail, and their faces inside the keel would shadow each other if the step counted only the layers at the point. The reach in front matters for a surface inside a stack that shows, such as the rounded folds at the front of a folded leading edge: without it the upper half of each fold tested inside the stack and came out as dark as its lower half (`a_stack_of_layers_grows_with_the_exaggeration_and_shows_its_layers`). The check of D83 dropped from 6.8 % of the paper's pixels to 2.0 % on the same views.
+
+Cost: one more vertex input and one more value passed to the fragment shader (12 of WebGL2's 15), 8 bytes more per `PaperVertex`, and a second `map_point` per shadow lookup. `stack_reach` stays while a fold turns, like the rest of `PaperVertex` (D76); a turning flap leaves its stack within 0.3° (`MAX_TILT`), and the mesh is built anew.
+
+Rejected: a larger step along the light only, scaled to the level. It moves the point by centimetres at grazing light and keeps the jump past the wing.
+
+## D83: The plane's shadow is checked against rays cast on the CPU
+
+A test draws the classic dart at four times the paper's thickness, level, diving at 60° and rolled by 90°, each from the sun's side, from the other side, from below, and from above with its shadow on the floor (`shadow_reference_test.rs`). The renderer draws only the share of the sun the plane lets through, as a grey (`Renderer::show_plane_shadow_only`, test builds only). For each pixel the CPU casts a ray from the camera through the triangles of the same paper mesh and the floor, and from the point it meets a ray toward the sun; that point is in shadow if other paper is in the way. Paper of the point's own stack does not count, because light shines through it. Pixels where paper and floor meet are left out, since a pixel there is a mix. The test fails when more than 3.5 % of the paper's pixels or 0.1 % of the floor's disagree; with D82 they are 2.8 % and 0.02 %.
+
+Why: the owner asked for a ray-cast check that the renderer's shadows are right (request 107). A brute-force reference is plainly right and needs no library: a box around each panel skips most triangles, and the test takes about 40 s unoptimised. The pictures it keeps (`PAPER_RENDER_TEST_IMAGES`) show the pixels that disagree in red, which found the faults of D82.
+
+What still disagrees: thin lines along the edges of shadows, where the filter blurs over two texels and the rays cut sharply, and the texel steps of a shadow cast at a grazing angle. A pixel counts as shadow below half the light, so a soft edge counts on one side only.
 
 ## Tests of the look
 

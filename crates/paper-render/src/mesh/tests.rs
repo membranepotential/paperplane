@@ -216,6 +216,33 @@ fn the_layer_count_follows_the_folded_strips() {
     }
 }
 
+/// Every face of a stack reaches its two outsides (D82): behind it across
+/// its own layer, and ahead of it across the layers on its side. The reach
+/// spans the whole stack wherever on the face it is measured, also where
+/// only the wing lies, since a face is one plane and its layers lie on it
+/// elsewhere.
+#[test]
+fn every_face_reaches_both_outsides_of_its_stack() {
+    let geometry = weighted_plate(3);
+    let mesh = mesh(&geometry);
+    let t = shown_thickness(&geometry);
+    let (bottom, top) = (plate_layer(&geometry, 0) - t / 2.0, plate_layer(&geometry, 3) + t / 2.0);
+    // The flat faces: the joints around the folds bend, so a triangle of
+    // theirs has normals of more than one direction.
+    let flat_faces: Vec<&PaperVertex> = triangles(&mesh)
+        .filter(|triangle| triangle.iter().all(|v| is_face(v) && normal(v).y.abs() > 0.999))
+        .flatten()
+        .collect();
+    assert!(flat_faces.iter().any(|v| (position(v).y - bottom).abs() < 1e-7), "the wing's bottom face");
+    for vertex in flat_faces {
+        let y = position(vertex).y;
+        let [behind, ahead] = vertex.stack_reach.map(f64::from);
+        let outside = if normal(vertex).y > 0.0 { top - y } else { y - bottom };
+        assert!((ahead - outside).abs() < 1e-7, "at {y}: ahead {ahead}, the outside is {outside} away");
+        assert!((behind + ahead - (top - bottom)).abs() < 1e-7, "at {y}: {behind} + {ahead} is not the stack");
+    }
+}
+
 #[test]
 fn the_face_beside_a_layer_on_top_darkens_toward_its_edge() {
     let geometry = weighted_plate(1);

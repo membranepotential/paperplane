@@ -23,23 +23,25 @@
   <text x="20" y="338" fill="#8590a0">hall's map: 1.5 of its texels</text>
 
   <!-- (b) paper -->
-  <text x="270" y="24" fill="#8590a0" font-weight="600">(b) Paper: toward the light,</text>
-  <text x="270" y="42" fill="#8590a0" font-weight="600">out of its own stack</text>
+  <text x="270" y="24" fill="#8590a0" font-weight="600">(b) Paper: across its stack,</text>
+  <text x="270" y="42" fill="#8590a0" font-weight="600">then off it by texels of the level</text>
   <g fill="#4a90d9" fill-opacity="0.3" stroke="#4a90d9" stroke-width="1">
     <rect x="290" y="198" width="230" height="24"/>
     <rect x="290" y="222" width="230" height="24"/>
     <rect x="290" y="246" width="230" height="24"/>
   </g>
-  <line x1="450" y1="270" x2="368" y2="188" stroke="#e0883a" stroke-width="1.5" marker-end="url(#ao)"/>
+  <line x1="450" y1="270" x2="450" y2="200" stroke="#e0883a" stroke-width="1.5" marker-end="url(#ao)"/>
+  <line x1="450" y1="198" x2="450" y2="166" stroke="#e0883a" stroke-width="1.5" marker-end="url(#ao)"/>
+  <line x1="450" y1="164" x2="436" y2="150" stroke="#e0883a" stroke-width="1.5" marker-end="url(#ao)"/>
   <circle cx="450" cy="270" r="4" fill="#d8615c"/>
-  <circle cx="368" cy="188" r="4" fill="#e0883a"/>
-  <line x1="300" y1="120" x2="356" y2="176" stroke="#c9a227" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#ay)"/>
+  <circle cx="434" cy="148" r="4" fill="#e0883a"/>
+  <line x1="300" y1="70" x2="420" y2="134" stroke="#c9a227" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#ay)"/>
   <text x="446" y="292" fill="#d8615c" text-anchor="end">P on a face that looks away</text>
-  <text x="376" y="184" fill="#e0883a">P + (s + 2 τ₀) l</text>
+  <text x="444" y="134" fill="#e0883a">P + (d + 2 τₖ) n′ + τₖ l</text>
   <line x1="534" y1="198" x2="534" y2="270" stroke="#8590a0" stroke-width="1.2" marker-start="url(#ag)" marker-end="url(#ag)"/>
-  <text x="270" y="318" fill="#8590a0">s = layers · shown thickness / max(|n·l|, 0.25):</text>
-  <text x="270" y="338" fill="#8590a0">the way through the stack along the light</text>
-  <text x="540" y="238" fill="#8590a0">L k t</text>
+  <text x="540" y="238" fill="#8590a0">d</text>
+  <text x="270" y="318" fill="#8590a0">d: P's stack on the side toward the light</text>
+  <text x="270" y="338" fill="#8590a0">n′: normal toward the light; τₖ: texel of level k</text>
 
   <!-- (c) bias -->
   <text x="590" y="24" fill="#8590a0" font-weight="600">(c) In the map: bias</text>

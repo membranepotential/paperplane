@@ -4,7 +4,7 @@
 // Also the ghost: a translucent copy of a plane in the interface's colours.
 
 import package::constants::{EXPOSURE, MOTION_ROOM, SURFACE_BACK, SURFACE_RIM};
-import package::frame::{frame, overlay_colour, scene_colour};
+import package::frame::{frame, overlay_colour, plane_shadow_only, scene_colour};
 import package::light::{
     SKY_COLOUR,
     SUN_COLOUR,
@@ -12,7 +12,7 @@ import package::light::{
     hall_visibility,
     lamp_light,
     skylight,
-    sun_visibility
+    sun_visibility_lifted
 };
 import package::noise::{detail_fade, fbm};
 
@@ -32,6 +32,9 @@ struct VertexIn {
     // crease over the reach of the shade, and how far the fold is closed.
     @location(10) crevice_distance: vec4<f32>,
     @location(11) crevice_depth: vec4<f32>,
+    // How far the paper stacked with the surface reaches behind it and in
+    // front of it, in metres.
+    @location(12) stack_reach: vec2<f32>,
 }
 
 // A vertex where its panel lies now, in the plane frame.
@@ -68,6 +71,7 @@ struct VertexOut {
     @location(8) surface: f32,
     @location(9) crevice_distance: vec4<f32>,
     @location(10) crevice_depth: vec4<f32>,
+    @location(11) stack_reach: vec2<f32>,
 }
 
 const FRONT_TINT: vec3<f32> = vec3<f32>(0.84, 0.81, 0.75);
@@ -118,6 +122,7 @@ fn vs_main(in: VertexIn) -> VertexOut {
     out.surface = in.surface;
     out.crevice_distance = in.crevice_distance;
     out.crevice_depth = in.crevice_depth;
+    out.stack_reach = in.stack_reach;
     return out;
 }
 
@@ -206,11 +211,24 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let diffuse = max((n_dot_l + WRAP) / (1.0 + WRAP), 0.0);
     // Light from behind passes this layer and every layer stacked with it.
     let through = max(-n_dot_l, 0.0) * THROUGH * pow(TRANSMIT, max(in.layers - 1.0, 0.0));
-    // Test a point past the sheet's own stack toward the sun, so the stack
-    // does not shadow the light that it wraps around or lets through.
-    let stack = in.layers * frame.paper.x / max(abs(n_dot_l), 0.25);
-    let visibility = sun_visibility(in.world + sun * (stack + 2.0 * frame.shadow.y))
-        * hall_visibility(in.world);
+    // The shadow is tested on the sun's side of the sheet's own stack, so
+    // the stack does not shadow the light that it wraps around or lets
+    // through (D82): a surface moves straight across the paper of its stack
+    // that lies toward the sun, behind it or in front of it. Then it moves off
+    // the paper by two texels of the level read along its normal and one
+    // along the light, which clears its own surface at every angle to the
+    // sun. A move along the light by the stack over the cosine, as before,
+    // went 1 to 2 cm far on a thick nose and passed the wing above a keel.
+    let toward_sun = select(-normal, normal, n_dot_l >= 0.0);
+    let across = select(in.stack_reach.x, in.stack_reach.y, n_dot_l >= 0.0);
+    let plane_shadow = sun_visibility_lifted(
+            in.world + toward_sun * across,
+            2.0 * toward_sun + sun,
+        );
+    if plane_shadow_only() {
+        return vec4<f32>(overlay_colour(vec3<f32>(plane_shadow), in.clip.xy), 1.0);
+    }
+    let visibility = plane_shadow * hall_visibility(in.world);
 
     let fill = mix(UNDER_FILL, SKY_COLOUR, normal.y * 0.5 + 0.5);
     let light = SUN_COLOUR * visibility * (diffuse + through) * mix(1.0, occlusion, 0.6)
