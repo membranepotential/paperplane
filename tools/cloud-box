@@ -9,7 +9,8 @@ says who may run which command.
 
     tools/cloud-box run --slot N [--pull PATH]... [--detach] -- COMMAND...
     tools/cloud-box log JOB [--follow]       tools/cloud-box cancel JOB
-    tools/cloud-box pull --slot N PATH        tools/cloud-box ssh [COMMAND...]
+    tools/cloud-box fetch JOB                 tools/cloud-box ssh [COMMAND...]
+    tools/cloud-box pull --slot N PATH
     tools/cloud-box status [--brief]          tools/cloud-box ledger
     tools/cloud-box up [--hours 3]            (main session only)
     tools/cloud-box extend HOURS              (main session only)
@@ -24,11 +25,19 @@ the box, so a dropped connection does not end it; `log JOB --follow`
 attaches again. Exit 75: no box is up or ready (use a local slot). Exit 76:
 another job holds the slot.
 
+What survives the box: its disk is deleted with it, but job logs and every
+`--pull` path are saved to the S3 bucket `paperplane-box-<account>` (Paris):
+every 5 minutes while the job runs, at its end, when AWS gives notice that
+it takes the spot box back, and at every shutdown. `fetch JOB` gets a job's
+saved paths back into the worktree, and `log JOB` reads a saved log, also
+after the box is gone. sccache keeps the compiler cache in the same bucket,
+so a new box builds warm.
+
 Three things turn the box off, so that no one has to remember it:
   1. `down` terminates it.
   2. On the box, a timer powers it off when its lease ends, after 30 minutes
-     without a job and with a load below 1, and 12 hours after boot at the
-     latest. The instance was launched with "shutdown terminates", so power
+     without a job and with a load below 1, and 12 hours after boot or after
+     the last `extend` at the latest. The instance was launched with "shutdown terminates", so power
      off deletes it with its disk, and nothing bills afterwards.
   3. A watcher on this machine (started by `up`) sends ntfy messages to the
      topic `paperplane` when the box is up, 15 minutes before its lease ends
@@ -67,18 +76,33 @@ from pathlib import Path
 REGIONS = ("eu-west-3", "eu-north-1")
 
 # Candidates with 64 vCPUs (the account's spot quota is 64 vCPUs per region)
-# and at least 128 GB of memory. The number weighs the type's vCPUs: on AMD a
-# vCPU is a whole core, on Intel one of two hyperthreads of a core, which
-# builds about 60 % as fast. `up` takes the lowest price per weighted vCPU.
+# and at least 128 GB of memory. The number weighs the type's vCPUs: on the
+# newer AMD types a vCPU is a whole core; on Intel types and on c5a it is one
+# of two hyperthreads of a core, which builds about 60 % as fast.
 CANDIDATES = {
     "c7a.16xlarge": 64,
     "c8a.16xlarge": 64,
     "c6a.16xlarge": 64,
     "m7a.16xlarge": 64,
+    "c5a.16xlarge": 38,
     "c7i.16xlarge": 38,
     "c8i.16xlarge": 38,
     "c6i.16xlarge": 38,
+    "m7i.16xlarge": 38,
+    "m6i.16xlarge": 38,
 }
+# How often AWS takes a spot box of a type back, per region: AWS's Spot
+# Instance Advisor data, classes 0 to 4 for under 5, 5-10, 10-15, 15-20 and
+# over 20 % a month; a type the data does not list counts as class 2. The
+# owner (2026-12-11): rather a box that is seldom taken back than a cheap one.
+# So `up` ranks by class first, then by AWS's spot placement score of the
+# zone (1 to 10, higher is likelier to launch and to stay), then by price per
+# weighted vCPU. A zone and type where AWS took a box back is skipped for
+# TAKEN_BACK_H hours.
+ADVISOR_URL = "https://spot-bid-advisor.s3.amazonaws.com/spot-advisor-data.json"
+UNLISTED_CLASS = 2
+TAKEN_BACK_H = 12.0
+
 # The highest spot price the box may ever bill per hour. AWS takes the box
 # away rather than charge more, so a price spike cannot run up the bill.
 MAX_PRICE_USD_H = 1.20
@@ -91,7 +115,9 @@ IPV4_USD_H = 0.005
 HOURS_PER_MONTH = 730
 
 DEFAULT_LEASE_H = 3.0
-HARD_CAP_H = 12.0  # after boot; the box powers off then, whatever the lease says
+# The box powers off this long after boot or after the last `extend`, whatever
+# its lease says: a box nobody extends is gone within 12 hours.
+HARD_CAP_H = 12.0
 IDLE_MIN = 30
 WARN_BEFORE_END_MIN = 15
 
@@ -108,7 +134,16 @@ SYNC_EXCLUDE_PARTS = ("node_modules",)
 # that pin the versions it installs.
 PROVISION_FILES = ("tools/cloud-box-provision.sh", "mise.toml", "web-tests/package.json", "web-tests/pnpm-lock.yaml")
 
-TAG_KEY, TAG_VALUE = "paperplane-box", "1"
+# Where what survives the box is kept (S3; read 2026-12-11: 0.023 to 0.024
+# USD per GB-month). Prefixes: keep/JOB/PATH (the --pull paths, kept until
+# deleted by hand), logs/JOB.log (180 days), sccache/ (30 days unused).
+STORE_REGION = "eu-west-3"
+S3_USD_GB_MONTH = 0.024
+
+# A test of a new version of this tool sets CLOUD_BOX_TAG=test (and its own
+# XDG_STATE_HOME): its box then carries another tag value, so it neither sees
+# nor touches the box in use.
+TAG_KEY, TAG_VALUE = "paperplane-box", os.environ.get("CLOUD_BOX_TAG", "1")
 NAME = "paperplane-box"
 USER = "admin"  # the login of the Debian images
 SLOTS = [str(n) for n in range(1, 9)]
@@ -127,6 +162,11 @@ WATCH_LOG = STATE / "watch.log"
 SSH_KEY = Path.home() / ".ssh/id_ed25519"
 NTFY_CONFIG = Path.home() / ".config/ntfy/client.yml"
 NTFY_URL = "https://ntfy.peppert.de/paperplane"
+STORE_FILE = STATE / "store.json"
+# The SSH connection sockets: a short path, since a socket's path has a limit of 108 bytes.
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+ADVISOR_FILE = STATE / "spot-advisor.json"
+TAKEN_BACK_FILE = STATE / "taken-back.jsonl"
 
 
 class Fail(Exception):
@@ -202,7 +242,8 @@ def ntfy(title: str, body: str, priority: str = "default") -> None:
         req = urllib.request.Request(
             NTFY_URL,
             data=body.encode(),
-            headers={"Authorization": f"Bearer {token}", "Title": title, "Priority": priority, "Tags": "cloud"},
+            headers={"Authorization": f"Bearer {token}", "Priority": priority, "Tags": "cloud",
+                     "Title": title if TAG_VALUE == "1" else f"[test] {title}"},
         )
         urllib.request.urlopen(req, timeout=15).read()
     except Exception as e:  # an alert that fails must not stop the tool
@@ -226,6 +267,9 @@ class Box:
     hard_end: float
     lease_end: float  # as last set or read; the box's own file is the authority
     last_seen: float
+    # The S3 bucket the box saves to; empty for a box started by a version
+    # of this tool without saving (2026-12-11), which keeps sccache on its disk.
+    bucket: str = ""
 
     @property
     def rate(self) -> float:
@@ -338,7 +382,7 @@ def ssh_opts() -> list[str]:
     return [
         "-i", str(SSH_KEY), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
         "-o", f"UserKnownHostsFile={KNOWN_HOSTS}", "-o", "StrictHostKeyChecking=accept-new",
-        "-o", "ControlMaster=auto", "-o", f"ControlPath={STATE}/ssh-%C", "-o", "ControlPersist=10m",
+        "-o", "ControlMaster=auto", "-o", f"ControlPath={RUNTIME}/cloud-box-%C", "-o", "ControlPersist=10m",
         "-o", "ServerAliveInterval=30", "-o", "ConnectTimeout=10",
     ]
 
@@ -384,6 +428,11 @@ now=$(date +%s)
 lease=$(cat $D/lease 2>/dev/null || echo 0); hard=$(cat $D/hard-end)
 end=$(( lease < hard ? lease : hard ))
 if (( now >= end )); then logger -t box-guard "lease over, powering off"; systemctl poweroff; exit 0; fi
+# AWS announces two minutes ahead when it takes a spot box back: save now.
+t=$(curl -s -m 2 -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')
+if curl -sf -m 2 -H "X-aws-ec2-metadata-token: $t" http://169.254.169.254/latest/meta-data/spot/instance-action >/dev/null; then
+  logger -t box-guard "AWS takes the box back: saving"; systemctl start --no-block box-save.service
+fi
 busy=0
 for f in /work/.jobs/*.pid; do
   [ -e "$f" ] || continue
@@ -396,13 +445,41 @@ if (( now - last >= IDLE )); then logger -t box-guard "idle, powering off"; syst
 """
 
 
-def user_data(lease_end: float, hard_end: float) -> str:
-    """The first boot installs the guard only; `provision` installs the tools."""
+SAVE = r"""#!/bin/bash
+# Copies what must survive the box to S3: the job logs, and the paths each
+# job named with --pull (/work/.keep/JOB.paths: the slot folder, then one path
+# per line). A finished job's paths are saved once more, then marked done.
+exec 9>/run/box-save.lock
+flock -w 100 9 || exit 0
+B=s3://BUCKET
+export AWS_DEFAULT_REGION=STORE_REGION
+timeout 90 aws s3 sync --quiet --no-progress /work/logs "$B/logs/" || logger -t box-save "logs: failed"
+for f in /work/.keep/*.paths; do
+  [ -e "$f" ] || continue
+  job=$(basename "$f" .paths)
+  [ -e "/work/.jobs/$job.pid" ]; running=$?
+  dir=$(head -1 "$f"); ok=1
+  while read -r rel; do
+    src="$dir/$rel"
+    [ -e "$src" ] || continue
+    if [ -d "$src" ]; then timeout 600 aws s3 sync --quiet --no-progress "$src" "$B/keep/$job/$rel" || ok=0
+    else timeout 600 aws s3 cp --quiet --no-progress "$src" "$B/keep/$job/$rel" || ok=0; fi
+  done < <(tail -n +2 "$f")
+  if (( ok )) && (( running != 0 )); then mv "$f" "/work/.keep/$job.done"; fi
+  (( ok )) || logger -t box-save "$job: failed"
+done
+date +%s > /var/lib/paperplane-box/last-save
+"""
+
+
+def user_data(lease_end: float, hard_end: float, bucket: str) -> str:
+    """The first boot installs the guard and the saving; `provision` installs the tools."""
     guard = GUARD.replace("IDLE", str(IDLE_MIN * 60))
+    save = SAVE.replace("BUCKET", bucket).replace("STORE_REGION", STORE_REGION)
     return f"""#!/bin/bash
 exec > /var/log/box-boot.log 2>&1
 set -x
-mkdir -p /etc/paperplane-box /var/lib/paperplane-box /work/.jobs /work/.locks /work/logs
+mkdir -p /etc/paperplane-box /var/lib/paperplane-box /work/.jobs /work/.locks /work/.keep /work/logs
 echo {int(lease_end)} > /etc/paperplane-box/lease
 echo {int(hard_end)} > /etc/paperplane-box/hard-end
 date +%s > /var/lib/paperplane-box/last-busy
@@ -429,20 +506,60 @@ EOF
 systemctl daemon-reload
 systemctl enable --now box-guard.timer
 chown -R {USER}:{USER} /work
-# rsync carries the files; everything else comes from provisioning.
-DEBIAN_FRONTEND=noninteractive apt-get update -q && apt-get install -yq rsync
+# rsync carries the files, the AWS command saves to S3; the rest comes from
+# provisioning.
+DEBIAN_FRONTEND=noninteractive apt-get update -q && apt-get install -yq rsync unzip
+curl -sSfL https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/awscli.zip \
+  && unzip -q /tmp/awscli.zip -d /tmp && /tmp/aws/install && rm -rf /tmp/aws /tmp/awscli.zip
+cat > /usr/local/sbin/box-save <<'SAVE_EOF'
+{save}SAVE_EOF
+chmod 755 /usr/local/sbin/box-save
+cat > /etc/systemd/system/box-save.service <<'EOF'
+[Unit]
+Description=Save the paperplane box's logs and kept paths to S3
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/box-save
+EOF
+cat > /etc/systemd/system/box-save.timer <<'EOF'
+[Unit]
+Description=Save the paperplane box's results every 5 minutes
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+[Install]
+WantedBy=timers.target
+EOF
+# The last save runs when the box shuts down, for whatever reason, while the
+# network is still up.
+cat > /etc/systemd/system/box-save-on-stop.service <<'EOF'
+[Unit]
+Description=Save the paperplane box's results at shutdown
+Wants=network-online.target
+After=network-online.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/usr/local/sbin/box-save
+TimeoutStopSec=110
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable --now box-save.timer box-save-on-stop.service
 touch /var/lib/paperplane-box/booted
 """
 
 
-def slot_env(slot: str, commit: str) -> dict[str, str]:
+def slot_env(slot: str, commit: str, bucket: str) -> dict[str, str]:
     """What `tools/agent-env` sets for a local slot, for the same slot on the box."""
     n = int(slot)
     return {
         "CARGO_TARGET_DIR": f"/work/target/slot-{slot}",
         "RUSTC_WRAPPER": "sccache",
-        "SCCACHE_DIR": "/work/sccache",
-        "SCCACHE_CACHE_SIZE": "60G",
+        **({"SCCACHE_BUCKET": bucket, "SCCACHE_REGION": STORE_REGION, "SCCACHE_S3_KEY_PREFIX": "sccache"}
+           if bucket else {"SCCACHE_DIR": "/work/sccache", "SCCACHE_CACHE_SIZE": "60G"}),
         "XDG_STATE_HOME": f"/work/target/slot-{slot}/home/state",
         "XDG_DATA_HOME": f"/work/target/slot-{slot}/home/data",
         "APP_PORT": str(4174 + 10 * n),
@@ -456,18 +573,29 @@ def slot_env(slot: str, commit: str) -> dict[str, str]:
     }
 
 
-def job_script(job: str, workdir: str, command: str, env: dict[str, str], lock: str | None) -> str:
-    """A job on the box: registered for the idle guard, its exit code kept beside its log."""
+def job_script(job: str, workdir: str, command: str, env: dict[str, str], lock: str | None,
+               keep_root: str = "", keep: tuple[str, ...] = (), save: bool = True) -> str:
+    """A job on the box: registered for the idle guard and for saving, its exit code kept beside its log.
+
+    The paths in `keep` (relative to `keep_root`) are saved to S3 while the
+    job runs and once more at its end, before its exit code appears.
+    """
     exports = "\n".join(f"export {k}={shlex.quote(v)}" for k, v in env.items())
     release = f"; rm -rf {lock}" if lock else ""
     owner = f"echo {job} $$ > {lock}/job" if lock else ":"
+    paths = "\n".join([keep_root, *keep])
+    register = f"printf '%s\\n' {shlex.quote(paths)} > /work/.keep/{job}.paths" if keep else ":"
     return f"""echo $$ > /work/.jobs/{job}.pid
 {owner}
+{register}
 trap 'rm -f /work/.jobs/{job}.pid{release}' EXIT
 export PATH="$HOME/.local/share/mise/shims:$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
 {exports}
 cd {shlex.quote(workdir)} && {command}
-echo $? > /work/logs/{job}.exit
+rc=$?
+rm -f /work/.jobs/{job}.pid
+{"sudo -n /usr/local/sbin/box-save || echo 'cloud-box: saving to S3 failed' >&2" if save else ":"}
+echo $rc > /work/logs/{job}.exit
 """
 
 
@@ -494,26 +622,159 @@ exit $(cat /work/logs/{j}.exit)
 """
     rc = subprocess.run(ssh_cmd(box, script), stdin=subprocess.DEVNULL).returncode
     if rc == 255:
-        print(f"cloud-box: the connection dropped; job {job} goes on. Attach again: "
-              f"tools/cloud-box log {job} --follow", file=sys.stderr)
+        print(f"cloud-box: {lost_connection(box, job)}", file=sys.stderr)
         return EXIT_NO_BOX
     return rc
+
+
+def lost_connection(box: Box, job: str) -> str:
+    """What a dropped connection means: a box that is gone, or a network hiccup."""
+    if read_lease(box) is not None:
+        return f"the connection dropped, the box is still up: job {job} goes on; `log {job} --follow` attaches again"
+    try:
+        inst = describe(box)
+        state = inst["State"]["Name"] if inst else "gone"
+        code = (inst or {}).get("StateReason", {}).get("Code", "")
+    except Fail:
+        state, code = "unknown", ""
+    if state in ("shutting-down", "terminated", "gone"):
+        what = "the box was taken back by AWS" if "Spot" in code else "the box is gone"
+        return f"{what}: job {job} is lost; its saved output: `fetch {job}`. Run it again locally."
+    return f"the box does not answer (AWS state: {state}); treat job {job} as lost and run it locally"
 
 
 # --- Commands: the box's life ------------------------------------------------
 
 
-def choose_offers(only_type: str | None, only_region: str | None) -> list[tuple[float, float, str, str, str]]:
-    """Current spot offers as (USD per weighted vCPU, USD/h, region, az, type), best first."""
+def bucket_name() -> str:
+    """The bucket's name, from the account's id (bucket names are global)."""
+    if STORE_FILE.exists():
+        return json.loads(STORE_FILE.read_text())["bucket"]
+    account = aws(None, "sts", "get-caller-identity")["Account"]
+    bucket = f"{NAME}-{account}"
+    STATE.mkdir(parents=True, exist_ok=True)
+    STORE_FILE.write_text(json.dumps({"bucket": bucket}))
+    return bucket
+
+
+def ensure_store() -> str:
+    """The bucket, and the role that lets the box (and nothing else) read and write it.
+
+    The box gets the role as its instance profile, so no key sits on the
+    box. The role may list, read and add objects in this one bucket; it may
+    not delete them.
+    """
+    bucket = bucket_name()
+    head = subprocess.run(["aws", "s3api", "head-bucket", "--bucket", bucket, "--region", STORE_REGION],
+                          capture_output=True, text=True)
+    if head.returncode != 0:
+        aws(STORE_REGION, "s3api", "create-bucket", "--bucket", bucket,
+            "--create-bucket-configuration", json.dumps({"LocationConstraint": STORE_REGION}))
+        aws(STORE_REGION, "s3api", "put-public-access-block", "--bucket", bucket,
+            "--public-access-block-configuration", "BlockPublicAcls=true,IgnorePublicAcls=true,"
+            "BlockPublicPolicy=true,RestrictPublicBuckets=true")
+        aws(STORE_REGION, "s3api", "put-bucket-lifecycle-configuration", "--bucket", bucket,
+            "--lifecycle-configuration", json.dumps({"Rules": [
+                {"ID": "sccache", "Status": "Enabled", "Filter": {"Prefix": "sccache/"}, "Expiration": {"Days": 30}},
+                {"ID": "logs", "Status": "Enabled", "Filter": {"Prefix": "logs/"}, "Expiration": {"Days": 180}},
+            ]}))
+        print(f"cloud-box: created the bucket {bucket}", file=sys.stderr)
+    created = False
+    if subprocess.run(["aws", "iam", "get-role", "--role-name", NAME], capture_output=True).returncode != 0:
+        aws(None, "iam", "create-role", "--role-name", NAME, "--description", "The paperplane box: its S3 bucket only",
+            "--assume-role-policy-document", json.dumps({"Version": "2012-10-17", "Statement": [{
+                "Effect": "Allow", "Principal": {"Service": "ec2.amazonaws.com"}, "Action": "sts:AssumeRole"}]}))
+        created = True
+    aws(None, "iam", "put-role-policy", "--role-name", NAME, "--policy-name", "bucket",
+        "--policy-document", json.dumps({"Version": "2012-10-17", "Statement": [
+            {"Effect": "Allow", "Action": ["s3:ListBucket", "s3:GetBucketLocation"], "Resource": f"arn:aws:s3:::{bucket}"},
+            {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"], "Resource": f"arn:aws:s3:::{bucket}/*"},
+        ]}))
+    if subprocess.run(["aws", "iam", "get-instance-profile", "--instance-profile-name", NAME],
+                      capture_output=True).returncode != 0:
+        aws(None, "iam", "create-instance-profile", "--instance-profile-name", NAME)
+        aws(None, "iam", "add-role-to-instance-profile", "--instance-profile-name", NAME, "--role-name", NAME)
+        created = True
+    if created:
+        print("cloud-box: created the role and instance profile; waiting 15 s until AWS knows them", file=sys.stderr)
+        time.sleep(15)
+    return bucket
+
+
+def store_size_gb(bucket: str) -> float | None:
+    """The bucket's size from CloudWatch's daily metric, or None before its first day."""
+    try:
+        points = aws(STORE_REGION, "cloudwatch", "get-metric-statistics", "--namespace", "AWS/S3",
+                     "--metric-name", "BucketSizeBytes", "--statistics", "Maximum", "--period", "86400",
+                     "--start-time", iso(now() - 3 * 86400), "--end-time", iso(now()),
+                     "--dimensions", f"Name=BucketName,Value={bucket}", "Name=StorageType,Value=StandardStorage",
+                     )["Datapoints"]
+    except Fail:
+        return None
+    return max(p["Maximum"] for p in points) / 1e9 if points else None
+
+
+def spot_risk() -> dict[str, dict[str, int]]:
+    """AWS's interruption levels per region and type, fetched at most every 6 hours."""
+    if not ADVISOR_FILE.exists() or now() - ADVISOR_FILE.stat().st_mtime > 6 * 3600:
+        try:
+            data = json.loads(urllib.request.urlopen(ADVISOR_URL, timeout=20).read())["spot_advisor"]
+            risk = {r: {t: v["r"] for t, v in data.get(r, {}).get("Linux", {}).items()} for r in REGIONS}
+            ADVISOR_FILE.write_text(json.dumps(risk))
+        except Exception as e:  # without the data every type counts as level 2
+            print(f"cloud-box: note: no spot advisor data ({e})", file=sys.stderr)
+            return {}
+    return json.loads(ADVISOR_FILE.read_text())
+
+
+def recently_taken_back() -> set[tuple[str, str]]:
+    """(zone, type) pairs where AWS took a box back in the last TAKEN_BACK_H hours."""
+    if not TAKEN_BACK_FILE.exists():
+        return set()
+    rows = [json.loads(line) for line in TAKEN_BACK_FILE.read_text().splitlines() if line.strip()]
+    return {(r["az"], r["type"]) for r in rows if now() - r["at"] < TAKEN_BACK_H * 3600}
+
+
+def placement_scores(regions: list[str], types: list[str]) -> dict[str, int]:
+    """AWS's spot placement score per zone for one box of these types; empty if AWS refuses."""
+    try:
+        res = aws(regions[0], "ec2", "get-spot-placement-scores", "--instance-types", *types,
+                  "--target-capacity", "1", "--single-availability-zone", "--region-names", *regions)
+    except Fail as e:
+        print(f"cloud-box: note: no placement scores ({str(e)[:120]})", file=sys.stderr)
+        return {}
+    zones = {}
+    for region in regions:  # the answer names zones by id (euw3-az1); offers name them by name
+        for z in aws(region, "ec2", "describe-availability-zones")["AvailabilityZones"]:
+            zones[z["ZoneId"]] = z["ZoneName"]
+    return {zones.get(s["AvailabilityZoneId"], ""): s["Score"] for s in res.get("SpotPlacementScores", [])}
+
+
+def note_taken_back(box: Box) -> None:
+    with open(TAKEN_BACK_FILE, "a") as f:
+        f.write(json.dumps({"region": box.region, "az": box.az, "type": box.type, "at": now()}) + "\n")
+
+
+def choose_offers(only_type: str | None, only_region: str | None) -> list[tuple[tuple, float, str, str, str]]:
+    """Current spot offers as (rank, USD/h, region, az, type), best first.
+
+    The rank is (interruption class, minus placement score, price per
+    weighted vCPU). A zone and type taken back in the last hours is left out
+    unless the type was asked for by name.
+    """
     types = [only_type] if only_type else list(CANDIDATES)
+    regions = [only_region] if only_region else list(REGIONS)
+    risk, avoid, scores = spot_risk(), recently_taken_back(), placement_scores(regions, types)
     offers = set()
-    for region in [only_region] if only_region else REGIONS:
+    for region in regions:
         for h in aws(region, "ec2", "describe-spot-price-history", "--product-descriptions", "Linux/UNIX",
                      "--start-time", iso(now()), "--instance-types", *types)["SpotPriceHistory"]:
-            price = float(h["SpotPrice"])
-            if price <= MAX_PRICE_USD_H:
-                offers.add((price / CANDIDATES[h["InstanceType"]], price, region, h["AvailabilityZone"],
-                            h["InstanceType"]))
+            price, itype, az = float(h["SpotPrice"]), h["InstanceType"], h["AvailabilityZone"]
+            if price > MAX_PRICE_USD_H or (not only_type and (az, itype) in avoid):
+                continue
+            rank = (risk.get(region, {}).get(itype, UNLISTED_CLASS), -scores.get(az, 0),
+                    price / CANDIDATES.get(itype, 32))
+            offers.add((rank, price, region, az, itype))
     return sorted(offers)
 
 
@@ -540,11 +801,11 @@ def ensure_network(region: str) -> str:
     return gid
 
 
-def launch(region: str, az: str, itype: str, gid: str, lease_end: float, hard_end: float) -> dict:
+def launch(region: str, az: str, itype: str, gid: str, lease_end: float, hard_end: float, bucket: str) -> dict:
     ami = aws(region, "ssm", "get-parameter", "--name", "/aws/service/debian/release/13/latest/amd64")["Parameter"]["Value"]
     root = aws(region, "ec2", "describe-images", "--image-ids", ami)["Images"][0]["RootDeviceName"]
     ud = STATE / "user-data.sh"
-    ud.write_text(user_data(lease_end, hard_end))
+    ud.write_text(user_data(lease_end, hard_end, bucket))
     tags = [{"Key": TAG_KEY, "Value": TAG_VALUE}, {"Key": "Name", "Value": NAME}]
     return aws(
         region, "ec2", "run-instances",
@@ -561,6 +822,7 @@ def launch(region: str, az: str, itype: str, gid: str, lease_end: float, hard_en
             "DeviceName": root, "Ebs": {"VolumeSize": DISK_GB, "VolumeType": "gp3", "DeleteOnTermination": True},
         }]),
         "--metadata-options", "HttpTokens=required",
+        "--iam-instance-profile", f"Name={NAME}",
         "--tag-specifications",
         json.dumps({"ResourceType": "instance", "Tags": tags}),
         json.dumps({"ResourceType": "volume", "Tags": tags}),
@@ -569,7 +831,8 @@ def launch(region: str, az: str, itype: str, gid: str, lease_end: float, hard_en
 
 
 def budget_check(extra_hours: float, rate: float, what: str) -> None:
-    spent = month_spend()
+    # The bucket's storage, counted as a whole month: a few cents per GB.
+    spent = month_spend() + (store_size_gb(bucket_name()) or 0.0) * S3_USD_GB_MONTH
     projected = spent + extra_hours * rate
     if projected > BUDGET_LIMIT:
         raise Fail(f"{what} refused: this month has spent ${spent:.2f}; {extra_hours:.1f} h more at ${rate:.2f}/h "
@@ -609,23 +872,26 @@ def cmd_up(a) -> int:
             raise Fail(f"instances tagged {TAG_KEY} exist without a box record: {found}; see `status`")
         offers = choose_offers(a.type, a.region)
         if not offers:
-            raise Fail(f"no spot offer at or below ${MAX_PRICE_USD_H}/h")
+            raise Fail(f"no spot offer at or below ${MAX_PRICE_USD_H}/h outside the zones that took a box back")
         _, price, region, _, _ = offers[0]
         budget_check(a.hours, price + storage_rate(region, DISK_GB) + IPV4_USD_H, "up")
+        bucket = ensure_store()
         last_err = ""
-        for _, price, region, az, itype in offers[:6]:
+        for rank, price, region, az, itype in offers[:6]:
             gid = ensure_network(region)
             t0 = now()
             lease_end, hard_end = t0 + a.hours * 3600, t0 + HARD_CAP_H * 3600
-            print(f"cloud-box: launching {itype} in {az} at ${price:.4f}/h", flush=True)
+            print(f"cloud-box: launching {itype} in {az} at ${price:.4f}/h (taken back: class {rank[0]} of 4, "
+                  f"placement score {-rank[1] or '?'})", flush=True)
             try:
-                inst = launch(region, az, itype, gid, lease_end, hard_end)
+                inst = launch(region, az, itype, gid, lease_end, hard_end, bucket)
             except Fail as e:
                 last_err = str(e)
                 print(f"cloud-box:   not launched: {last_err[:200]}", file=sys.stderr)
                 continue
             session = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-            box = Box(session, inst["InstanceId"], region, az, itype, "", t0, price, DISK_GB, hard_end, lease_end, t0)
+            box = Box(session, inst["InstanceId"], region, az, itype, "", t0, price, DISK_GB, hard_end, lease_end, t0,
+                      bucket)
             ledger_append({"event": "up", **asdict(box)})
             save_box(box)
             break
@@ -668,7 +934,8 @@ def provision(box: Box) -> None:
     """Copies the provisioning file and its version files to the box and runs it as a job."""
     subprocess.run([*rsync_cmd(box), "--relative", *PROVISION_FILES, f"{USER}@{box.ip}:/work/provision/"],
                    cwd=REPO, check=True)
-    script = job_script("provision", "/work/provision", "bash tools/cloud-box-provision.sh", {}, None)
+    script = job_script("provision", "/work/provision", "bash tools/cloud-box-provision.sh", {}, None,
+                        save=bool(box.bucket))
     start_job(box, "provision", script, sudo=True)
 
 
@@ -690,6 +957,12 @@ def cmd_down(a) -> int:
             tags = {t["Key"]: t["Value"] for t in (inst or {}).get("Tags", [])}
             if inst and tags.get(TAG_KEY) != TAG_VALUE:
                 raise Fail(f"{box.instance} does not carry the tag {TAG_KEY}; refusing to terminate it")
+            if inst and inst["State"]["Name"] == "running" and box.bucket:
+                # The shutdown hook saves too; this one reports a failure here.
+                saved = subprocess.run(ssh_cmd(box, "sudo -n /usr/local/sbin/box-save"), capture_output=True,
+                                       timeout=300)
+                if saved.returncode != 0:
+                    print("cloud-box: warning: the last save to S3 failed", file=sys.stderr)
             if inst and inst["State"]["Name"] != "terminated":
                 aws(box.region, "ec2", "terminate-instances", "--instance-ids", box.instance)
             end = now()
@@ -720,20 +993,30 @@ def cmd_extend(a) -> int:
         lease = read_lease(box)
         if lease is None:
             raise Fail("the box does not answer", EXIT_NO_BOX)
+        if not 0 < a.hours <= HARD_CAP_H:
+            raise Fail(f"HOURS must be above 0 and at most {HARD_CAP_H:.0f}", 2)
         start = max(lease, now())
-        new = min(start + a.hours * 3600, box.hard_end)
+        hard = now() + HARD_CAP_H * 3600  # the hard end rolls: 12 hours from this extend
+        new = min(start + a.hours * 3600, hard)
         budget_check((new - start) / 3600, box.rate, "extend")
-        remote(box, f"echo {int(new)} | sudo tee /etc/paperplane-box/lease >/dev/null")
-        box.lease_end = new
+        minutes = int((hard - now()) // 60)
+        remote(box, f"echo {int(new)} | sudo tee /etc/paperplane-box/lease >/dev/null && "
+                    f"echo {int(hard)} | sudo tee /etc/paperplane-box/hard-end >/dev/null && "
+                    f"sudo shutdown -P +{minutes} 'paperplane-box: hard end' 2>/dev/null")
+        box.lease_end, box.hard_end = new, hard
         save_box(box)
-        ledger_append({"event": "extend", "session": box.session, "lease_end": new})
-        print(f"cloud-box: lease until {local_hm(new)}{' (the hard end)' if new >= box.hard_end else ''}")
+        ledger_append({"event": "extend", "session": box.session, "lease_end": new, "hard_end": hard})
+        print(f"cloud-box: lease until {local_hm(new)}, hard end {local_hm(hard)}")
     return 0
 
 
 def cmd_status(a) -> int:
     box = load_box()
     month = f"month ${month_spend():.2f} (target {BUDGET_TARGET:.0f}, limit {BUDGET_LIMIT:.0f})"
+    if not a.brief and STORE_FILE.exists():
+        size = store_size_gb(bucket_name())
+        if size is not None:
+            month += f"; S3 holds {size:.1f} GB, ${size * S3_USD_GB_MONTH:.2f} a month"
     if box is None:
         print(f"cloud-box: down; {month}")
         if a.brief:
@@ -832,8 +1115,11 @@ def sync(box: Box, slot: str, src: Path) -> None:
     files = sync_files(src)
     dest = f"/work/slot-{slot}"
     remote(box, f"mkdir -p {dest}")
-    subprocess.run([*rsync_cmd(box), "--from0", "--files-from=-", f"{src}/", f"{USER}@{box.ip}:{dest}/"],
-                   input="\0".join(files).encode(), check=True)
+    # By content, not by time: a copied file gets the time of the copy, so
+    # cargo rebuilds when a slot gets a different worktree's older file.
+    ssh = rsync_cmd(box)[2:]
+    subprocess.run(["rsync", "-rlpD", "--checksum", *ssh, "--from0", "--files-from=-", f"{src}/",
+                    f"{USER}@{box.ip}:{dest}/"], input="\0".join(files).encode(), check=True)
     have = remote(box, f"cd {dest} && find . \\( -type f -o -type l \\) -printf '%P\\0'").stdout.decode()
     extra = sorted(set(have.split("\0")) - set(files) - {""})
     if extra:
@@ -884,12 +1170,18 @@ def cmd_run(a) -> int:
             sync(box, a.slot, src)
         job = f"slot-{a.slot}-{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}"
         workdir = os.path.normpath(f"/work/slot-{a.slot}/{rel}")
-        start_job(box, job, job_script(job, workdir, shlex.join(a.command), slot_env(a.slot, commit_of(src)), lock))
+        keep = tuple(os.path.normpath(path) for path in a.pull)
+        if any(k.startswith("..") or os.path.isabs(k) for k in keep):
+            raise Fail("--pull paths are relative to the worktree and stay inside it", 2)
+        script = job_script(job, workdir, shlex.join(a.command), slot_env(a.slot, commit_of(src), box.bucket),
+                            lock, f"/work/slot-{a.slot}", keep if box.bucket else (), bool(box.bucket))
+        start_job(box, job, script)
     except BaseException:
         remote(box, f"rm -rf {lock}", check=False)
         raise
     if a.detach:
-        print(f"cloud-box: job {job} runs; `tools/cloud-box log {job} --follow` waits for it")
+        print(f"cloud-box: job {job} runs; `tools/cloud-box log {job} --follow` waits for it"
+              + (f"; `tools/cloud-box fetch {job}` gets its --pull paths" if a.pull else ""))
         return 0
     print(f"cloud-box: job {job}", file=sys.stderr)
     rc = follow(box, job)
@@ -920,10 +1212,26 @@ def cmd_pull(a) -> int:
 
 
 def cmd_log(a) -> int:
-    box = require_box()
-    if a.follow:
-        return follow(box, a.job)
-    return subprocess.run(ssh_cmd(box, f"cat /work/logs/{shlex.quote(a.job)}.log")).returncode
+    box = load_box()
+    if box is not None:
+        if a.follow:
+            return follow(box, a.job)
+        out = subprocess.run(ssh_cmd(box, f"cat /work/logs/{shlex.quote(a.job)}.log"))
+        if out.returncode == 0:
+            return 0
+    # The box is gone or does not answer: the log saved to S3, up to 5 minutes old.
+    print(f"cloud-box: the log saved to S3 (up to 5 minutes behind the box)", file=sys.stderr)
+    return subprocess.run(["aws", "s3", "cp", "--region", STORE_REGION,
+                           f"s3://{bucket_name()}/logs/{a.job}.log", "-"]).returncode
+
+
+def cmd_fetch(a) -> int:
+    """Copies a job's saved --pull paths from S3 into this worktree, also after the box is gone."""
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    if top.returncode != 0:
+        raise Fail("run it inside a git worktree", 2)
+    return subprocess.run(["aws", "s3", "sync", "--region", STORE_REGION, "--no-progress",
+                           f"s3://{bucket_name()}/keep/{a.job}/", top.stdout.strip()]).returncode
 
 
 def cmd_cancel(a) -> int:
@@ -1002,11 +1310,20 @@ def cmd_watch(a) -> int:
                 current = load_box()
                 if current is None or current.session != box.session:
                     return 0
-                reason = (inst or {}).get("StateReason", {}).get("Message", "unknown")
+                reason = (inst or {}).get("StateReason", {}).get("Code", "") or "unknown"
+                taken = "Spot" in reason
+                if taken:
+                    note_taken_back(current)
                 # The box was last seen up to a minute before it went; count that minute.
-                row = close_session(current, current.last_seen + 60, f"self: {reason}"[:120])
+                row = close_session(current, current.last_seen + 60, ("taken back: " if taken else "self: ") + reason)
                 save_box(None)
-            ntfy("Cloud box down", f"it turned itself off ({reason}); session ${row['cost_usd']['total']:.2f}")
+            if taken:
+                ntfy("Cloud box taken back by AWS",
+                     f"{current.type} in {current.az}; its running jobs are lost (saved output: `fetch JOB`). "
+                     f"Session ${row['cost_usd']['total']:.2f}. `up` avoids this type in this zone for {TAKEN_BACK_H:.0f} h.",
+                     "high")
+            else:
+                ntfy("Cloud box down", f"it turned itself off ({reason}); session ${row['cost_usd']['total']:.2f}")
             WATCH_PID.unlink(missing_ok=True)
             return 0
 
@@ -1028,6 +1345,8 @@ def main() -> int:
     s = sub.add_parser("log", help="a job's output; with --follow, until it ends, with its exit code")
     s.add_argument("job")
     s.add_argument("--follow", action="store_true")
+    s = sub.add_parser("fetch", help="copy a job's saved --pull paths from S3 into this worktree")
+    s.add_argument("job")
     s = sub.add_parser("cancel", help="stop a running job")
     s.add_argument("job")
     s = sub.add_parser("pull", help="copy a path of a slot back into this worktree")
@@ -1040,7 +1359,7 @@ def main() -> int:
     sub.add_parser("ledger", help="every session with its cost, and the monthly totals")
     s = sub.add_parser("up", help="start the box (main session only)")
     s.add_argument("--hours", type=float, default=DEFAULT_LEASE_H, help="lease in hours (default 3, at most 12)")
-    s.add_argument("--type", choices=list(CANDIDATES), help="this instance type instead of the best offer")
+    s.add_argument("--type", help="this instance type instead of the best offer (any type; at most 64 vCPUs per region)")
     s.add_argument("--region", choices=REGIONS, help="this region instead of both")
     s = sub.add_parser("extend", help="lengthen the lease (main session only)")
     s.add_argument("hours", type=float)
@@ -1051,7 +1370,7 @@ def main() -> int:
     if getattr(a, "command", None) and a.command[:1] == ["--"]:
         a.command = a.command[1:]
     handlers = {
-        "run": cmd_run, "log": cmd_log, "cancel": cmd_cancel, "pull": cmd_pull, "ssh": cmd_ssh,
+        "run": cmd_run, "log": cmd_log, "fetch": cmd_fetch, "cancel": cmd_cancel, "pull": cmd_pull, "ssh": cmd_ssh,
         "status": cmd_status, "ledger": cmd_ledger, "up": cmd_up, "extend": cmd_extend,
         "provision": cmd_provision, "down": cmd_down, "_watch": cmd_watch,
     }
@@ -1062,7 +1381,10 @@ def main() -> int:
         return e.code
     except subprocess.CalledProcessError as e:
         print(f"cloud-box: {shlex.join(e.cmd[:1])} failed with exit {e.returncode}", file=sys.stderr)
-        return 1
+        return EXIT_NO_BOX if a.cmd == "run" else 1
+    except Exception as e:  # a fault of this tool: an agent's `run` falls back to a local slot
+        print(f"cloud-box: internal error: {type(e).__name__}: {e}", file=sys.stderr)
+        return EXIT_NO_BOX if a.cmd == "run" else 1
 
 
 if __name__ == "__main__":
