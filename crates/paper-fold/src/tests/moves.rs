@@ -183,7 +183,7 @@ const V: DVec2 = DVec2::new(WIDTH / 2.0, 0.2);
 /// A line through `V` whose tip side makes `theta` degrees with the spine
 /// above `V`; the tip, on the side of the spine, moves.
 fn reverse(theta: f64, way: ReverseWay) -> Step {
-    Step::Reverse { line: free(V.x, V.y, 270.0 + theta), way, flaps: FlapChoice::All }
+    Step::Reverse { line: free(V.x, V.y, 270.0 + theta), way, flaps: FlapChoice::All, spine: None }
 }
 
 #[test]
@@ -269,7 +269,12 @@ fn an_inside_reverse_fold_folds_beside_paper_it_does_not_touch() {
         fold(free(0.05, 0.0, 90.0), Direction::Valley),
         fold(free(0.17, 0.0, 270.0), Direction::Valley),
         Step::Fold { line: free(0.15, 0.0, 90.0), direction: Direction::Valley, flaps: FlapChoice::Only(vec![0]) },
-        Step::Reverse { line: free(0.15, 0.28, 45.0), way: ReverseWay::Inside, flaps: FlapChoice::Only(vec![0]) },
+        Step::Reverse {
+            line: free(0.15, 0.28, 45.0),
+            way: ReverseWay::Inside,
+            flaps: FlapChoice::Only(vec![0]),
+            spine: None,
+        },
     ]);
     let layers = order(&strip, [(0.18, 0.1), (0.188, 0.296), (0.192, 0.296), (0.2, 0.1)]);
     assert!(between(layers), "body, tip, tip, body: {layers:?}");
@@ -293,19 +298,36 @@ fn a_flap_without_a_spine_cannot_be_reversed() {
     assert!(matches!(fold_step(&sheet, &reverse(45.0, ReverseWay::Inside)), Err(FoldError::NoSpine { .. })));
     // Two layers, but the line runs beside the spine: the two strips on its
     // left are joined to each other nowhere.
-    let strips = Step::Reverse { line: free(0.05, 0.0, 90.0), way: ReverseWay::Inside, flaps: FlapChoice::All };
+    let strips =
+        Step::Reverse { line: free(0.05, 0.0, 90.0), way: ReverseWay::Inside, flaps: FlapChoice::All, spine: None };
     assert!(matches!(fold_step(&in_half(), &strips), Err(FoldError::NoSpine { .. })));
-    // The tip holds two spines: the packet is folded in half twice and the
-    // line cuts off the corner where both spines end. The newer fold wraps
-    // the older one and is the spine (D109); the older fold, kept inside
-    // the halves, would have to pass through the paper.
+}
+
+/// A sheet folded in half twice, and a line that cuts off the corner where
+/// both folds end. Two folds run to the line, but the corner opens at one
+/// place only (D110): between the two halves of the outer fold. The inner
+/// fold lies inside each of them. Real paper reverses this corner: to the
+/// outside, or to the inside with the corner on the other side of the
+/// line. To the inside as the line is written, the corner would turn by
+/// more than the fold allows and pass through the paper (D44).
+#[test]
+fn the_corner_of_a_sheet_folded_in_half_twice_is_reversed() {
     let quarters = folded(&[
         fold(free(WIDTH / 2.0, 0.0, 270.0), Direction::Valley),
         fold(free(0.0, 0.15, 180.0), Direction::Valley),
     ]);
-    let corner = Step::Reverse { line: free(0.08, 0.15, 45.0), way: ReverseWay::Inside, flaps: FlapChoice::All };
-    let result = fold_step(&quarters, &corner);
-    assert!(matches!(result, Err(FoldError::PassesThrough { .. })), "the corner is reversed: {result:?}");
+    let corner = |degrees: f64, way: ReverseWay| Step::Reverse {
+        line: free(0.08, 0.15, degrees),
+        way,
+        flaps: FlapChoice::All,
+        spine: None,
+    };
+    for step in [corner(45.0, ReverseWay::Outside), corner(225.0, ReverseWay::Inside)] {
+        let packet = fold_step(&quarters, &step).unwrap_or_else(|error| panic!("{step:?} is refused: {error:?}"));
+        check_packet(&packet).unwrap_or_else(|why| panic!("after {step:?}: {why}"));
+    }
+    let through = fold_step(&quarters, &corner(45.0, ReverseWay::Inside));
+    assert!(matches!(through, Err(FoldError::PassesThrough { .. })), "{through:?}");
 }
 
 #[test]
@@ -394,6 +416,7 @@ fn the_partner_of_a_reverse_fold_is_a_reverse_fold_the_same_way() {
         line: through((0.0, HEIGHT - WIDTH), (WIDTH / 2.0, HEIGHT - WIDTH / 2.0)),
         way: ReverseWay::Inside,
         flaps: FlapChoice::All,
+        spine: None,
     };
     let right = match partner(&base, &MirrorLine::default(), &left) {
         Ok(right @ Step::Reverse { way: ReverseWay::Inside, .. }) => right,
@@ -420,6 +443,7 @@ fn new_steps_read_back_from_text_exactly() {
                 line: through((0.0, 0.087), (0.105, 0.192)),
                 way: ReverseWay::Outside,
                 flaps: FlapChoice::All,
+                spine: None,
             },
         ],
         shape: Shape::default(),

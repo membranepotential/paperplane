@@ -6,6 +6,7 @@
 mod fuzz;
 mod layering;
 mod moves;
+mod spine;
 mod squash;
 
 use paper_geom::{Angle, DVec2, DVec3, LENGTH_EPS, Line2};
@@ -232,7 +233,7 @@ fn a_partial_flap_would_tear() {
     assert!(!lies_on(&pieces[strip_left].facet, joint, &line));
 
     let parts = settle(packet.facets(), pieces, &[strip_left].into());
-    let result = crate::step::move_parts(&packet, parts, &line, crate::program::Motion::Fold(Direction::Valley));
+    let result = crate::step::move_parts(&packet, parts, &line, crate::program::Motion::Fold(Direction::Valley), None);
     assert!(matches!(result, Err(FoldError::WouldTear { .. })));
 }
 
