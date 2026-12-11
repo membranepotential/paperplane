@@ -18,6 +18,7 @@ use crate::screen::{MAX_DT, Projection};
 use crate::state::{App, Stage};
 use crate::ui::layout::Form;
 use crate::ui::theme;
+use crate::ui::room::SMALLEST;
 
 const DESKTOP: [f32; 2] = [1280.0, 800.0];
 const PHONE: [f32; 2] = [390.0, 844.0];
@@ -104,7 +105,7 @@ fn a_pause_reaches_the_screen_as_one_short_step_and_each_frame_calls_it_once() {
 
 #[test]
 fn the_top_bar_holds_the_screens_button_on_a_desktop_and_on_a_phone() {
-    for (size, touch) in [(DESKTOP, false), (PHONE, true), ([320.0, 568.0], true)] {
+    for (size, touch) in [(DESKTOP, false), (PHONE, true), ([SMALLEST.upright.x, SMALLEST.upright.y], true)] {
         let mut app = open(Probe::new(ProbeCamera::Side), size).touch(touch);
         let button = app.control("probe-undo").expect("the button shows").rect;
         let layout = *app.core().layout().expect("a frame ran");
@@ -467,7 +468,8 @@ fn with_cards_and_the_warning(size: [f32; 2], touch: bool) -> Headless {
 /// view, on the cards a screen puts there.
 #[test]
 fn the_warning_keeps_clear_of_a_screens_cards() {
-    for (size, touch) in [(DESKTOP, false), ([844.0, 390.0], true), (PHONE, true), ([320.0, 568.0], true)] {
+    let smallest = [SMALLEST.upright.x, SMALLEST.upright.y];
+    for (size, touch) in [(DESKTOP, false), ([844.0, 390.0], true), (PHONE, true), (smallest, true)] {
         let app = with_cards_and_the_warning(size, touch);
         let warning = app.control("software-warning").expect("the warning shows").rect;
         assert!(app.is_visible("software-warning-dismiss"), "{size:?}: Dismiss is in reach");

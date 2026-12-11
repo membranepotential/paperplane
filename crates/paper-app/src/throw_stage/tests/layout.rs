@@ -14,17 +14,19 @@ use crate::throw_stage::phase::{Aiming, Hand, Phase};
 use crate::throw_stage::settings::{Paper, ThrowMode};
 use crate::throw_stage::{release_point, text};
 use crate::ui::layout::Form;
+use crate::ui::room::SMALLEST;
 
 /// The windows the screen must work in: a desktop, a small laptop, a phone
-/// upright and on its side, and the smallest phone.
+/// upright and on its side, and the smallest screen with the sheet pulled
+/// up (D111).
 fn windows() -> Vec<(&'static str, Player)> {
-    let phone = |width: f32, height: f32| Player::at(Headless::new(width, height).scale(2.0).touch(true));
+    let smallest = SMALLEST.upright;
     vec![
         ("desktop", Player::desktop()),
         ("small laptop", Player::at(Headless::new(900.0, 520.0))),
         ("phone", Player::phone()),
         ("phone on its side", Player::phone_sideways()),
-        ("small phone", phone(320.0, 568.0)),
+        ("smallest phone", Player::at(Headless::new(smallest.x, smallest.y).scale(2.0).touch(true))),
     ]
 }
 
@@ -46,7 +48,7 @@ fn throw_is_in_sight_with_the_exact_values_in_every_window() {
             }
             player.app.advance(0.5);
             let button = player.app.control("throw").unwrap_or_else(|| panic!("{name}: Throw is on the screen"));
-            let least = if has_sheet { 44.0 } else { 28.0 };
+            let least = if player.app.core().layout().expect("a frame ran").metrics.touch { 44.0 } else { 28.0 };
             assert!(button.enabled && window(&player).contains_rect(button.rect), "{name}: {:?}", button.rect);
             assert!(button.rect.height() >= least && button.rect.width() >= 60.0, "{name}: whole, {:?}", button.rect);
             if sheet_open && has_sheet {
@@ -142,8 +144,8 @@ fn the_hint_of_the_exact_values_says_where_they_are() {
 
 #[test]
 fn the_hints_fit_the_narrowest_phone() {
-    for width in [320.0, 390.0] {
-        let mut player = Player::at(Headless::new(width, 568.0).scale(2.0).touch(true));
+    for (width, height) in [(SMALLEST.upright.x, SMALLEST.upright.y), (390.0, 844.0)] {
+        let mut player = Player::at(Headless::new(width, height).scale(2.0).touch(true));
         let shows = |player: &Player, hint: &str| {
             assert!(player.app.shows_text(hint), "{width} pt: \"{hint}\" shows whole, not {:?}", cut(player));
         };

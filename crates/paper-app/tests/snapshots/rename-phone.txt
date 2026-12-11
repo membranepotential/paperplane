@@ -1,36 +1,43 @@
-window 640x1136 pixels
-control rename-plane-field at 32.0 226.0 256.0x44.0
-control rename-plane-cancel at 32.0 326.0 124.0x44.0
-control rename-plane-confirm at 164.0 326.0 124.0x44.0
-control step-fold at 12.0 8.0 81.3x44.0
-control step-shape at 93.3 8.0 81.3x44.0
-control step-throw at 174.7 8.0 81.3x44.0
-control app-menu at 264.0 8.0 44.0x44.0
-control gallery-view at 12.0 72.0 296.0x154.0
-control gallery-view-above at 12.0 258.0 59.2x44.0
-control gallery-view-side at 71.2 258.0 59.2x44.0
-control gallery-view-front at 130.4 258.0 59.2x44.0
-control gallery-view-behind at 189.6 258.0 59.2x44.0
-control gallery-view-flat at 248.8 258.0 59.2x44.0
-control gallery-open at 12.0 310.0 296.0x60.0
-control gallery-fold at 12.0 378.0 296.0x44.0
-control gallery-throw at 12.0 430.0 296.0x44.0
-control gallery-rename at 12.0 498.0 296.0x44.0
-control gallery-duplicate at 12.0 550.0 296.0x6.0
-text "1  Fold" at 30.6 22.0 size 13 Proportional colour #1f2a2eff
-text "2  Shape" at 106.9 22.0 size 13 Proportional colour #1f2a2eff
-text "3  Throw" at 187.4 22.0 size 13 Proportional colour #1f2a2eff
-text "Drag to turn, scroll or pinch to zoom." at 12.0 234.0 size 13 Proportional colour #5e6a6bff
-text "Above" at 22.4 272.0 size 13 Proportional colour #5e6a6bff
-text "Side" at 87.8 272.0 size 13 Proportional colour #5e6a6bff
-text "Front" at 143.8 272.0 size 13 Proportional colour #5e6a6bff
-text "Behind" at 197.7 272.0 size 13 Proportional colour #5e6a6bff
-text "Flat" at 266.5 272.0 size 13 Proportional colour #5e6a6bff
-text "Open this plane" at 99.4 330.2 size 16 B612 Bold colour #edf1e7ff
-text "Fold it step by step" at 99.5 392.0 size 13 Proportional colour #1f2a2eff
-text "Throw it" at 134.0 444.0 size 13 Proportional colour #1f2a2eff
-text "Rename" at 135.5 512.0 size 13 Proportional colour #1f2a2eff
-text "Rename the plane" at 32.0 198.5 size 16 B612 Bold colour #1f2a2eff
-text "Hangar dart" at 41.0 240.0 size 13 Proportional colour #1f2a2eff
-text "Cancel" at 73.7 340.0 size 13 Proportional colour #1f2a2eff
-text "Rename" at 201.5 340.0 size 13 Proportional colour #edf1e7ff
+window 780x1688 pixels
+control rename-plane-field at 35.0 364.0 320.0x44.0
+control rename-plane-cancel at 35.0 464.0 156.0x44.0
+control rename-plane-confirm at 199.0 464.0 156.0x44.0
+control step-fold at 12.0 8.0 104.7x44.0
+control step-shape at 116.7 8.0 104.7x44.0
+control step-throw at 221.3 8.0 104.7x44.0
+control app-menu at 334.0 8.0 44.0x44.0
+control gallery-back at 12.0 72.0 60.9x44.0
+control gallery-view at 12.0 148.0 366.0x293.0
+control gallery-view-above at 12.0 473.0 73.2x44.0
+control gallery-view-side at 85.2 473.0 73.2x44.0
+control gallery-view-front at 158.4 473.0 73.2x44.0
+control gallery-view-behind at 231.6 473.0 73.2x44.0
+control gallery-view-flat at 304.8 473.0 73.2x44.0
+control gallery-open at 12.0 525.0 366.0x60.0
+control gallery-fold at 12.0 593.0 366.0x44.0
+control gallery-throw at 12.0 645.0 366.0x44.0
+control gallery-rename at 12.0 713.0 366.0x44.0
+control gallery-duplicate at 12.0 765.0 366.0x44.0
+control gallery-save-to-file at 12.0 817.0 366.0x15.0
+text "1  Fold" at 42.2 22.0 size 13 Proportional colour #1f2a2eff
+text "2  Shape" at 141.9 22.0 size 13 Proportional colour #1f2a2eff
+text "3  Throw" at 245.7 22.0 size 13 Proportional colour #1f2a2eff
+text "Back" at 28.0 86.0 size 13 Proportional colour #1f2a2eff
+text "Hangar dart" at 84.9 84.2 size 16 B612 Bold colour #1f2a2eff
+text "One of your planes." at 12.0 124.0 size 13 Proportional colour #5e6a6bff
+text "Drag to turn, scroll or pinch to zoom." at 12.0 449.0 size 13 Proportional colour #5e6a6bff
+text "Above" at 29.4 487.0 size 13 Proportional colour #5e6a6bff
+text "Side" at 108.8 487.0 size 13 Proportional colour #5e6a6bff
+text "Front" at 178.8 487.0 size 13 Proportional colour #5e6a6bff
+text "Behind" at 246.7 487.0 size 13 Proportional colour #5e6a6bff
+text "Flat" at 329.5 487.0 size 13 Proportional colour #5e6a6bff
+text "Open this plane" at 134.4 545.2 size 16 B612 Bold colour #edf1e7ff
+text "Fold it step by step" at 134.5 607.0 size 13 Proportional colour #1f2a2eff
+text "Throw it" at 169.0 659.0 size 13 Proportional colour #1f2a2eff
+text "Rename" at 170.5 727.0 size 13 Proportional colour #1f2a2eff
+text "Duplicate" at 166.2 779.0 size 13 Proportional colour #1f2a2eff
+text "Save to a file" at 153.7 831.0 size 13 Proportional colour #1f2a2eff
+text "Rename the plane" at 35.0 336.5 size 16 B612 Bold colour #1f2a2eff
+text "Hangar dart" at 44.0 378.0 size 13 Proportional colour #1f2a2eff
+text "Cancel" at 92.7 478.0 size 13 Proportional colour #1f2a2eff
+text "Rename" at 252.5 478.0 size 13 Proportional colour #edf1e7ff

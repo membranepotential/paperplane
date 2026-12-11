@@ -14,12 +14,13 @@ use crate::fold_stage::gesture::Gesture;
 use crate::fold_stage::propose::{Draft, Move, Pick};
 use crate::fold_stage::{Action, FoldTool, Kind, Menu, ShapeControl, ShapeRefusal, Waiting, text};
 use crate::plane::Origin;
+use crate::ui::room::SMALLEST;
 
-/// The windows of the test: a desktop with a mouse, and the smallest phone
-/// the random player plays on, with a finger.
+/// The windows of the test: a desktop with a mouse, and the smallest screen
+/// with the sheet pulled up (D111), with a finger.
 fn players() -> [Player; 2] {
     let dart = Origin::Preset(Preset::ClassicDart);
-    [Player::desktop(dart), Player::phone_of(dart, 320.0, 480.0)]
+    [Player::desktop(dart), Player::phone_of(dart, SMALLEST.upright.x, SMALLEST.upright.y)]
 }
 
 /// The classic dart with its slanted edges deleted, as "Delete this step"

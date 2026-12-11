@@ -12,6 +12,7 @@ use crate::fold_stage::propose::{Draft, Pick};
 use crate::fold_stage::{Action, FoldTool, Kind};
 use crate::plane::Origin;
 use crate::ui::theme;
+use crate::ui::room::SMALLEST;
 
 /// The smallest target a finger hits (D18 "Touch"), in points.
 const FINGER: f32 = 44.0;
@@ -111,10 +112,11 @@ fn a_drag_on_a_point_folds_and_a_drag_beside_the_paper_turns_the_view() {
 }
 
 /// The button that makes the thing shown is in sight without scrolling, on
-/// a phone held upright, on a small phone, and on a phone on its side.
+/// a phone held upright, on the smallest screen (D111), and on a phone on
+/// its side.
 #[test]
 fn the_main_button_of_each_state_shows_without_scrolling() {
-    for (width, height) in [(390.0, 844.0), (320.0, 568.0), (844.0, 390.0)] {
+    for (width, height) in PHONES {
         let mut player = Player::phone_of(Origin::BlankSheet, width, height);
         let window = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
         let in_sight = |player: &Player, name: &str| {
@@ -150,7 +152,8 @@ fn the_reason_of_a_refusal_hides_as_little_paper_as_the_view_allows() {
     // The share of the paper the card may hide. A phone on its side has a
     // view of 280 by 210 points and a hint line too short for this reason:
     // the card of 240 by 104 points cannot lie beside the paper there.
-    for (width, height, allowed) in [(390.0, 844.0, 0.0), (320.0, 568.0, 0.15), (844.0, 390.0, 0.45)] {
+    let [phone, smallest, on_its_side] = PHONES;
+    for ((width, height), allowed) in [(phone, 0.0), (smallest, 0.15), (on_its_side, 0.45)] {
         let mut player = Player::phone_of(Origin::BlankSheet, width, height);
         player.tool(FoldTool::TwoPoints);
         player.kind(Kind::Valley);
@@ -180,9 +183,9 @@ fn the_reason_of_a_refusal_hides_as_little_paper_as_the_view_allows() {
     }
 }
 
-/// The sizes of the phones the screen is laid out for: upright, small, and
-/// on its side.
-const PHONES: [(f32, f32); 3] = [(390.0, 844.0), (320.0, 568.0), (844.0, 390.0)];
+/// The sizes of the phones the screen is laid out for: upright, the
+/// smallest screen with the sheet pulled up (D111), and on its side.
+const PHONES: [(f32, f32); 3] = [(390.0, 844.0), (SMALLEST.upright.x, SMALLEST.upright.y), (844.0, 390.0)];
 
 /// Every control drawn in the last frame lies in the window and is large
 /// enough for a finger. A control that its panel cuts while the panel
@@ -285,12 +288,10 @@ fn every_control_of_every_state_fits_a_finger_on_three_phones() {
         player.click_at(player.at(0.0, 0.05));
         player.click_at(player.at(W, 0.05));
         player.app.advance(0.0);
-        // On the small phone and the phone on its side the view below the
-        // rows holds no field (68 and 88 points; a field needs 108 with
-        // its margins): no card lies over the rows (D88, finding 1 of the
-        // review R19).
-        let card = player.app.control("measure-0-number").is_some();
-        assert_eq!(card, size == (390.0, 844.0), "{size:?}: {:?}", player.action());
+        // Every phone the program shows its screens on has room for the
+        // card below the rows (D111): no card lies over the rows (D88,
+        // finding 1 of the review R19).
+        assert!(player.app.is_visible("measure-0-number"), "{size:?}: {:?}", player.action());
         check(&player, "a line through measured points");
         player.push("fold-cancel");
 

@@ -18,7 +18,7 @@ use crate::storage::{
 };
 
 const DESKTOP: [f32; 2] = [1280.0, 800.0];
-const PHONE: [f32; 2] = [320.0, 568.0];
+const PHONE: [f32; 2] = [390.0, 844.0];
 
 /// The program with `app` on memory storage, in a window of `size`.
 fn with_storage(app: App, store: impl Store + 'static, files: MemoryFiles, restore: bool, size: [f32; 2]) -> Headless {
@@ -320,7 +320,7 @@ fn a_kept_plane_that_does_not_read_is_set_aside_and_the_player_reads_why() {
 fn a_long_name_never_overlaps_the_steps() {
     let name = "A plane with a name as long as the program allows, sixty cha";
     assert_eq!(name.chars().count(), 60);
-    for width in [320.0, 720.0, 1280.0] {
+    for width in [crate::ui::room::SMALLEST.upright.x, 720.0, 1280.0] {
         let mut app = desktop(own_plane());
         save_named(&mut app, "menu-save");
         let id = app.core().app().saved_as().unwrap();
@@ -733,6 +733,28 @@ fn a_taken_or_empty_name_is_refused_in_place() {
     app.advance(0.1);
     assert_eq!(notice(&app), "Added “Dart for the hall” to My planes.");
     assert_eq!(saved_ids(&app).len(), 2, "no plane got a number it was not given");
+}
+
+/// The rename dialog waits behind the message of a window too small
+/// (D111), with what was typed and the keyboard in its field.
+#[test]
+fn the_rename_dialog_waits_behind_the_message_with_its_field_focused() {
+    let renaming = || {
+        let mut app = desktop(own_plane());
+        save_named(&mut app, "menu-save");
+        menu(&mut app, "menu-rename");
+        app.advance(0.1);
+        types(&mut app, "Long");
+        app
+    };
+    let mut app = renaming();
+    app.core_mut().record_texts();
+    assert!(app.is_visible("rename-plane-field"));
+    crate::core::too_small_tests::comes_back_as_it_was(&mut app, DESKTOP, [700.0, 360.0]);
+    types(&mut app, " glider");
+    app.key(Key::Enter);
+    app.advance(0.1);
+    assert_eq!(app.core().app().plane_name(), "Long glider");
 }
 
 /// Request 93: "Rename" in the menu of a step renames the saved plane in

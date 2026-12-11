@@ -15,6 +15,7 @@ use crate::headless::Headless;
 use crate::plane::tests::broken_program;
 use crate::state::{App, Step};
 use crate::ui::{text as shell_text, theme};
+use crate::ui::room::SMALLEST;
 
 const DESKTOP: [f32; 2] = [1280.0, 800.0];
 const PHONE: [f32; 2] = [390.0, 844.0];
@@ -213,13 +214,13 @@ fn page_at(size: [f32; 2], touch: bool) -> Headless {
     app
 }
 
-/// A phone held sideways, upright, a small phone both ways, and two
-/// desktop windows.
+/// A phone held sideways, upright, the smallest screens both ways (D111),
+/// and two desktop windows.
 const PAGE_SIZES: [([f32; 2], bool); 6] = [
     ([844.0, 390.0], true),
     ([390.0, 844.0], true),
-    ([320.0, 568.0], true),
-    ([568.0, 320.0], true),
+    ([SMALLEST.upright.x, SMALLEST.upright.y], true),
+    ([SMALLEST.beside.x, SMALLEST.beside.y], true),
     ([1280.0, 800.0], false),
     ([1000.0, 600.0], false),
 ];
@@ -283,7 +284,7 @@ fn a_finger_on_the_picture_turns_it_and_a_finger_beside_it_scrolls_the_page() {
 /// the page as well; in a narrow window it only scrolled.
 #[test]
 fn the_wheel_over_the_picture_zooms_it_and_scrolls_nothing() {
-    for size in [[1280.0, 800.0], [1000.0, 600.0], [760.0, 420.0], [600.0, 700.0]] {
+    for size in [[1280.0, 800.0], [1000.0, 600.0], [SMALLEST.beside.x, SMALLEST.beside.y], [600.0, 700.0]] {
         let mut app = page_at(size, false);
         let view = app.control("gallery-view").expect("on the page").rect;
         let fold = app.control("gallery-fold").expect("the actions show").rect;

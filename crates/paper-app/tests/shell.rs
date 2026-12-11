@@ -16,6 +16,7 @@ use paper_app::state::{App, Stage, Step};
 use paper_app::throw_stage::ToldPhase;
 use paper_app::throw_stage::flight::{Builds, builds};
 use paper_app::ui::layout::{Form, Panels, Pull};
+use paper_app::ui::room::SMALLEST;
 use paper_fold::Preset;
 
 mod common;
@@ -326,10 +327,10 @@ fn a_slow_tap_counts() {
 }
 
 /// A small phone held sideways once got a strip of 20 points of view above
-/// the open sheet.
+/// the open sheet; the smallest screen on its side (D111) does not.
 #[test]
 fn a_phone_on_its_side_opens_the_sheet_beside_a_usable_view() {
-    let mut app = Headless::new(667.0, 375.0).scale(2.0).touch(true);
+    let mut app = Headless::new(SMALLEST.beside.x, SMALLEST.beside.y).scale(2.0).touch(true);
     let layout = |app: &Headless| *app.core().layout().expect("a frame ran");
     let closed = layout(&app);
     assert_eq!(closed.form, Form::Narrow);
@@ -662,7 +663,7 @@ mod graphics {
     #[test]
     fn the_warning_lies_on_nothing_a_screen_shows() {
         for (size, touch) in
-            [([1280.0, 800.0], false), ([844.0, 390.0], true), ([390.0, 844.0], true), ([320.0, 568.0], true)]
+            [([1280.0, 800.0], false), ([844.0, 390.0], true), ([390.0, 844.0], true), ([SMALLEST.upright.x, SMALLEST.upright.y], true)]
         {
             let mut app = Headless::start(size[0], size[1]).touch(touch);
             app.core_mut().set_graphics(software());
@@ -712,7 +713,8 @@ mod graphics {
     /// The grip of the sheet was 16 points high for a finger.
     #[test]
     fn a_finger_pulls_the_sheet_by_a_grip_of_44_points() {
-        for size in [[390.0, 844.0], [320.0, 568.0], [568.0, 320.0]] {
+        let (upright, beside) = (SMALLEST.upright, SMALLEST.beside);
+        for size in [[390.0, 844.0], [upright.x, upright.y], [beside.x, beside.y]] {
             let mut app = Headless::new(size[0], size[1]).touch(true);
             let grip = app.control("sheet-grip").expect("a narrow layout has the sheet").rect;
             assert!(grip.height() >= 44.0 && grip.width() >= 44.0, "{size:?}: {grip:?}");
@@ -754,8 +756,9 @@ mod graphics {
     }
 }
 
-/// Phones held sideways: wide and short.
-const SIDEWAYS: [[f32; 2]; 3] = [[844.0, 390.0], [667.0, 375.0], [568.0, 320.0]];
+/// Phones held sideways, wide and short: the smallest screen on its side
+/// (D111) among them.
+const SIDEWAYS: [[f32; 2]; 3] = [[844.0, 390.0], [874.0, 402.0], [SMALLEST.beside.x, SMALLEST.beside.y]];
 
 /// What scrolls in a state of the program, besides the body of the sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
