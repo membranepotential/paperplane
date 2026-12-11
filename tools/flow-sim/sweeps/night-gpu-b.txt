@@ -1,4 +1,8 @@
-# The second list for the laptop's graphics card (see night-gpu.txt): the bending section, chord 210 mm.
+# The second list for the laptop's graphics card (see night-gpu.txt).
+# The bending section, chord 210 mm.
 a4-210-throw L=128 speed0=2.65 tend=40 every=1 stiffness=0.017 name=a4-210-gentle-bends
 a4-210-drop L=128 theta0=20 stiffness=0.017 name=a4-210-drop20-bends
 a4-210-drop L=128 theta0=0 stiffness=0.017 name=a4-210-drop0-bends
+# The stiff section with the 297 mm edge as chord (I* 0.187).
+a4-297-drop L=128 theta0=5 drop=Inf tend=60 name=a4-297-long
+a4-297-throw L=128 tend=70 name=a4-297-throw

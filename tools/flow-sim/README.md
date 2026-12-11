@@ -50,11 +50,13 @@ A sweep is a list of independent cases, one per line (`sweeps/night.txt`). `swee
 
 ```sh
 ./sweep.sh sweeps/night.txt out/night 4 540              # 4 threads per case, at most 9 minutes
-./sweep.sh sweeps/night.txt out/night 1 3600 gpu=true    # locally on the GPU
 ./remote.sh ../cloud-box sweeps/night.txt night 4 6 540  # on the rented machine: at most 6 chunks of 9 minutes
+JOBS=2 ./sweep.sh sweeps/night-gpu.txt ../../target/flow-simulation/night-gpu 1 36000 gpu=true   # on the GPU, two at a time
 ```
 
-`remote.sh` runs each chunk as one job of `tools/cloud-box run` and copies `out/night` back after it. When the machine is gone it stops at once; the checkpoints of the last finished chunk are in `out/night` then, and the second line above continues them locally. `out/` is not in `.gitignore` on purpose: the copy to the machine carries only files that git sees. Do not commit it.
+A line of the list can carry `threads=<n>` for that case. Each case uses its number of threads and no more, so the load of a sweep is the sum over the cases that run; `JOBS=<n>` limits how many run at a time. The second header line of every series, and the log line of every continuation, name the machine, the processor or graphics card, and the number format (all runs so far: single precision).
+
+`remote.sh` runs each chunk as one job of `tools/cloud-box run` and copies `out/night` back after it. When the machine is gone it stops at once; the checkpoints of the last finished chunk are in `out/night` then (`cloud-box fetch <job>` brings back what the lost chunk had saved), and `sweep.sh` continues them locally. `out/` is not in `.gitignore` on purpose: the copy to the machine carries only files that git sees. Do not commit it.
 
 `queue.sh` runs cases one after the other on the GPU.
 
@@ -84,6 +86,10 @@ julia -t 1 --project=. test/checkpoint.jl     # a run stopped and continued agai
 julia -t 2 --project=. test/static_moment.jl gpu rect 0.125 64 3200 2 5   # force and moment on a held section
 julia -t 1 --project=. test/cost_3d.jl        # time and memory per cell in three dimensions on the GPU
 ./timing.sh                                   # speed on the CPU
+julia -t 1 --project=. test/held_plate3.jl gpu            # drag of a held plate with ends on the coarse 3D grid
+julia -t 1 --project=. test/spun_plate.jl gpu 2 32 3      # moment on a plate turned at a fixed rate (add 2d for the section)
 ```
+
+The sheet with ends is not validated. On 32 cells per chord with 4 cells of thickness, a held plate has a drag coefficient of 0.77 over the first 8 chords of travel where measured plates have about 1.15 to 1.2, and a sheet released at 20 degrees spins up without bound after its first turn-over, with a time step of 0.25 and of 0.1 cells per unit speed.
 
 `test/checkpoint.jl` gives identical series with one thread. With several threads the solver does not repeat itself to the last digit: two equal runs in one piece differ in the last printed digits after a few steps, and a continued run differs from them by the same amount.

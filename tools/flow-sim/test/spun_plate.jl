@@ -15,17 +15,13 @@ rate = get(nums, 1, 2.0); L = Int(get(nums, 2, 32)); turns = get(nums, 3, 3.0)
 function spun(rate, L, turns; thick=L / 8, Re=1000.0, aspect=1.414, T=Float32, mem=GPU ? CuArray : Array)
     N = 5L; Nz = round(Int, (aspect + 2.5) * L)
     ω = T(rate / L)                                  # stream speed 1
-    if FLAT
-        half = SA{T}[L/2, thick/2]; centre = SA{T}[N/2+0.31f0, N/2+0.17f0]; dims = (N, N); U = (zero(T), one(T))
-        turn = θ -> T(θ)
-    else
-        half = SA{T}[L/2, thick/2, aspect*L/2]; centre = SA{T}[N/2+0.31f0, N/2+0.17f0, Nz/2+0.23f0]
-        dims = (N, N, Nz); U = (zero(T), one(T), zero(T))
-        turn = θ -> SA{T}[0, 0, θ]
-    end
-    function sdf(x, t)
-        q = abs.(x) - half
-        sqrt(sum(abs2, max.(q, 0))) + min(maximum(q), 0)
+    half = FLAT ? SA{T}[L/2, thick/2] : SA{T}[L/2, thick/2, aspect*L/2]
+    centre = FLAT ? SA{T}[N/2+0.31f0, N/2+0.17f0] : SA{T}[N/2+0.31f0, N/2+0.17f0, Nz/2+0.23f0]
+    dims = FLAT ? (N, N) : (N, N, Nz)
+    U = FLAT ? (zero(T), one(T)) : (zero(T), one(T), zero(T))
+    turn = FLAT ? (θ -> T(θ)) : (θ -> SA{T}[0, 0, θ])
+    sdf = let half = half
+        (x, t) -> (q = abs.(x) - half; sqrt(sum(abs2, max.(q, 0))) + min(maximum(q), 0))
     end
     body = AutoBody(sdf, RigidMap(centre, turn(0); ω=turn(ω)))
     sim = BiotSimulation(dims, U, L; ν=L / Re, body, T, mem)
