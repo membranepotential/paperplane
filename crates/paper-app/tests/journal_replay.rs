@@ -12,7 +12,7 @@ use egui::{Event, Modifiers, PointerButton, Pos2};
 use paper_app::core::{Core, FrameInput};
 use paper_app::journal::event::{Event as Logged, Screen};
 use paper_app::journal::feed::{Opening, Start};
-use paper_app::journal::read;
+use paper_app::journal::read::{self, Gap, Missing};
 use paper_app::journal::replay::{Check, Divergence, Moment, PicturesError, Played, Replay, frames_of, pictures};
 use paper_app::journal::{About, Journal, MemoryLog, MemorySink, Mode, Recorder};
 use paper_app::journal::{summary::summary, time::Wall};
@@ -255,12 +255,14 @@ fn a_recorded_session_replays_to_the_same_state_after_every_frame() {
     }
 }
 
-/// Replays `feeds` and checks the replay against `recorded` as it goes.
+/// Replays `feeds` and checks the replay against `recorded`, with lines
+/// missing at `gaps`, as it goes.
 fn diverges(
     feeds: Vec<paper_app::journal::feed::Feed>,
     recorded: &[paper_app::journal::event::Entry],
+    gaps: &[Gap],
 ) -> Option<Divergence> {
-    let (mut check, journal) = Check::new(recorded);
+    let (mut check, journal) = Check::new(recorded, gaps);
     let mut replay = Replay::recorded(feeds, journal).expect("the record begins with its opening");
     while let Some(mut played) = replay.step(&mut |_, recorded| recorded) {
         check.after(&replay, &played);
@@ -277,7 +279,7 @@ fn diverges(
 fn a_replay_that_leaves_the_session_is_found_at_its_first_differing_frame() {
     let player = play(Watch::Nothing);
     let entries = player.log.entries();
-    assert_eq!(diverges(player.log.feeds(), &entries), None, "the same build stays in the session");
+    assert_eq!(diverges(player.log.feeds(), &entries, &[]), None, "the same build stays in the session");
 
     // The record loses the input from a few frames before the fold on: the
     // fold is never made again.
@@ -299,7 +301,7 @@ fn a_replay_that_leaves_the_session_is_found_at_its_first_differing_frame() {
             other => other,
         })
         .collect();
-    let divergence = diverges(feeds, &entries).expect("the replay leaves the session");
+    let divergence = diverges(feeds, &entries, &[]).expect("the replay leaves the session");
     assert!((from..=folded.frame()).contains(&divergence.frame), "{divergence:?}, input gone from frame {from}");
     assert!(divergence.what.contains("the record has"), "{divergence:?}");
 }
@@ -343,4 +345,71 @@ fn the_summary_numbers_throws_and_rows_and_names_the_frames_of_throw_ends() {
         }
         Err(error) => panic!("the pictures of the replay: {error}"),
     }
+}
+
+/// The review's sessions with lines missing (R14, defect 1), copied from
+/// its material: a browser download whose ring dropped 40 lines after the
+/// `session` line, and a folder whose event log has a damaged line.
+fn fixture(name: &str) -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/journal-fixtures").join(name)
+}
+
+/// Defect 1 of the review R14: a line missing from the event log made the
+/// replay "leave the session" at frame 0, though it stayed in it. Now the
+/// check lets the replay pass where lines are known to be missing, says
+/// where, and compares again from the next recorded line.
+#[test]
+fn a_replay_goes_on_over_lines_the_record_is_known_to_miss() {
+    let dropped = read::bundle(&std::fs::read_to_string(fixture("ring-dropped.jsonl")).expect("the fixture"))
+        .expect("the download reads");
+    let damaged = read::folder(&fixture("damaged-middle")).expect("the folder reads");
+    for (name, session, between) in
+        [("dropped", &dropped, "between frame 0 and frame 88"), ("damaged", &damaged, "between frame 35 and frame 42")]
+    {
+        let gaps = session.last_load_gaps();
+        assert_eq!(gaps.len(), 1, "{name}: {gaps:?}");
+        let (check, _) = Check::new(session.last_load(), &gaps);
+        assert!(check.notes().iter().any(|note| note.contains(between)), "{name}: {:?}", check.notes());
+        assert!(session.notes().iter().any(|note| note.contains(between)), "{name}: {:?}", session.notes());
+        assert_eq!(diverges(session.feeds.clone(), session.last_load(), &gaps), None, "{name} stays in the session");
+    }
+    assert!(matches!(dropped.last_load_gaps()[0].missing, Missing::Dropped(40)));
+
+    // A session whose first lines are missing still gives its pictures.
+    let out = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("journal").join("pictures-dropped");
+    let _ = std::fs::remove_dir_all(&out);
+    match pictures(&dropped, &[Moment::Frame(187)], &out, false) {
+        Ok(pictures) => {
+            assert_eq!(pictures.divergence, None);
+            assert_eq!(pictures.written, [(187, out.join("frame-000187.png"))]);
+        }
+        Err(PicturesError::NoGpu(error)) => println!("SKIPPED the pictures: no graphics adapter ({error})"),
+        Err(error) => panic!("the pictures of the replay: {error}"),
+    }
+}
+
+/// The other half of defect 1: past a gap, a replay that really differs
+/// from the record is still found.
+#[test]
+fn past_a_gap_a_real_difference_is_still_found() {
+    let player = play(Watch::Nothing);
+    let mut entries = player.log.entries();
+    let landed = entries.iter().position(|entry| matches!(entry.event(), Logged::Landed { .. })).expect("a landing");
+    // Ten lines go missing early on; the check is told so.
+    let gap = Gap { at: 3, missing: Missing::Dropped(10) };
+    entries.drain(3..13);
+    let landed = landed - 10;
+    assert_eq!(diverges(player.log.feeds(), &entries, std::slice::from_ref(&gap)), None);
+    // Without being told, the check calls it a divergence: the record lost
+    // what the replay wrote.
+    assert!(diverges(player.log.feeds(), &entries, &[]).is_some());
+    // A landing that the replay does not meet is a divergence, gap or not.
+    let frame = entries[landed].frame();
+    let line = serde_json::to_string(&entries[landed]).expect("an entry writes");
+    let other: paper_app::journal::event::Entry =
+        serde_json::from_str(&line.replace("\"distance\":", "\"distance\":1")).expect("still an entry");
+    entries[landed] = other;
+    let divergence = diverges(player.log.feeds(), &entries, &[gap]).expect("the landing differs");
+    assert_eq!(divergence.frame, frame, "{divergence:?}");
+    assert!(divergence.what.contains("landing.distance"), "{divergence:?}");
 }

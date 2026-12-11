@@ -105,6 +105,155 @@ fn a_write_that_fails_is_logged_and_the_player_reads_that_the_log_is_incomplete(
     assert!(notice.ends_with("It may be incomplete from now on."), "{notice}");
 }
 
+/// Defect 5 of the review R14: a session's folder deleted while the
+/// program ran lost the log without a word, and a lone `planes/` came
+/// back. The writer notices it at its next flush: the player reads that
+/// the log is incomplete, and nothing more is written there.
+#[test]
+fn a_session_folder_deleted_while_the_program_runs_is_told_and_not_written_again() {
+    let sessions = folder("deleted");
+    let (journal, session) = start(&sessions, 1_796_911_402);
+    let opening = Opening::classic_dart();
+    let mut core: Core = opening.core().expect("the dart opens");
+    let mut recorder = Recorder::new(journal);
+    recorder.open(&opening, &core);
+    recorder.journal().flush();
+    fs::remove_dir_all(&session).expect("the folder goes");
+    recorder.journal().keep_program(&paper_fold::Preset::ClassicDart.program());
+    recorder.journal().flush();
+    let trouble = recorder.journal().trouble().expect("the writer noticed");
+    assert!(trouble.contains("it was deleted or moved"), "{trouble}");
+    for n in 0..3 {
+        recorder.frame(&mut core, frame(f64::from(n) / 60.0, Pos2::new(10.0, 20.0))).ui.textures_delta.clear();
+    }
+    recorder.journal().flush();
+    let notice = core.notice_shown().expect("the notice strip says so");
+    assert!(notice.starts_with("The session log could not write everything (cannot write the session's folder"));
+    assert!(!session.exists(), "no stray folder of kept planes came back");
+}
+
+/// Weakness 8 of the review R14: the input record held the home folder,
+/// and with it the user's name, in the paths of the session, the store
+/// and the plane files. No file of a session holds either now; a replay
+/// of it stays in the session all the same.
+#[test]
+fn no_file_of_a_session_holds_the_home_folder_or_the_user_name_and_it_still_replays() {
+    use paper_app::headless::Headless;
+    use paper_app::journal::SessionLog;
+    use paper_app::journal::replay::Check;
+    use paper_app::state::KeepWork;
+    use paper_app::storage::folder::{FolderStore, SharedFolder};
+    use paper_app::storage::text::Place;
+
+    let root = folder("private");
+    let (journal, session) = start(&root.join("sessions"), 1_796_911_402);
+    let opening = Opening {
+        log: SessionLog::Folder { folder: session.display().to_string() },
+        ..Opening { start: paper_app::journal::feed::Start::Gallery, ..Opening::classic_dart() }
+    };
+    let mut core = opening.core().expect("the gallery opens");
+    let mut recorder = Recorder::new(journal);
+    recorder.open(&opening, &core);
+    let (store, files) = (root.join("store"), root.join("Paperplane"));
+    let place = Place::Folder(store.display().to_string());
+    let (store, files) = (Box::new(FolderStore::at(store)), Box::new(SharedFolder::at(files)));
+    recorder.attach_storage(&mut core, store, files, place, 42, KeepWork::Never);
+    let mut app = Headless::recorded(core, recorder, 1280.0, 800.0);
+    app.click("plane-classic_dart").expect("the dart's card");
+    app.click("gallery-fold").expect("to the fold step");
+    for entry in ["menu-save-copy", "menu-save-file"] {
+        app.click("app-menu").expect("the menu");
+        app.click(entry).expect(entry);
+        app.advance(0.5);
+    }
+    app.journal().emit(Logged::Ended);
+    app.journal().flush();
+
+    let home = std::env::var("HOME").unwrap_or_default();
+    let user = std::env::var("USER").unwrap_or_default();
+    let texts: Vec<(PathBuf, String)> = ["events.jsonl", "input.jsonl"]
+        .into_iter()
+        .map(|name| session.join(name))
+        .chain(fs::read_dir(session.join("planes")).expect("kept planes").map(|entry| entry.expect("lists").path()))
+        .map(|path| (path.clone(), fs::read_to_string(&path).expect("reads")))
+        .collect();
+    for (path, text) in &texts {
+        assert!(home.len() < 2 || !text.contains(&home), "{} holds the home folder {home}", path.display());
+        assert!(user.is_empty() || !text.contains(&user), "{} holds the user name {user}", path.display());
+    }
+    if home.len() > 1 && session.starts_with(&home) {
+        let events = &texts[0].1;
+        assert!(events.contains("~/"), "the paths are written from ~: {events}");
+    }
+    let read = read::folder(&session).expect("reads");
+    let (mut check, journal) = Check::new(read.last_load(), &read.last_load_gaps());
+    let mut replay = paper_app::journal::replay::Replay::recorded(read.feeds.clone(), journal).expect("replays");
+    while let Some(mut played) = replay.step(&mut |_, recorded| recorded) {
+        check.after(&replay, &played);
+        if let paper_app::journal::replay::Played::Frame { output, .. } = &mut played {
+            output.ui.textures_delta.clear();
+        }
+    }
+    assert_eq!(check.divergence(), None, "the replay stays in the session");
+}
+
+/// Where [`a_kill_right_after_a_throw_keeps_the_throw_and_loses_at_most_the_last_second`]
+/// has its killed child write its session.
+const KILLED: &str = "PAPERPLANE_TEST_KILLED_SESSIONS";
+
+/// Defect 3 of the review R14: a kill 0.5 s after a throw lost the throw,
+/// though logging.md promised that a crash loses at most the last second.
+/// A child process of this test records and kills itself with SIGKILL:
+/// a press two seconds before is in the log, the throw 0.5 s before is,
+/// with its kept plane; a press after the throw, 0.5 s before the kill, is
+/// what a kill may lose.
+#[cfg(unix)]
+#[test]
+fn a_kill_right_after_a_throw_keeps_the_throw_and_loses_at_most_the_last_second() {
+    let sessions = folder("killed");
+    let child = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+        .args(["--exact", "a_session_that_kills_itself", "--ignored", "--nocapture", "--test-threads=1"])
+        .env(KILLED, &sessions)
+        .output()
+        .expect("the child runs");
+    {
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(child.status.signal(), Some(9), "the child killed itself: {child:?}");
+    }
+    let latest = fs::read_to_string(sessions.join(LATEST)).expect("latest");
+    let session = read::folder(&sessions.join(latest.trim())).expect("reads");
+    let kinds: Vec<String> = session
+        .events
+        .iter()
+        .map(|entry| match entry.event() {
+            Logged::Pressed { control, .. } => format!("pressed {control}"),
+            event => serde_json::to_value(event).expect("plain data")["kind"].as_str().unwrap_or("?").to_owned(),
+        })
+        .collect();
+    assert_eq!(kinds, ["session", "pressed early", "thrown"], "the late press is lost, nothing else");
+    let Logged::Thrown { file, .. } = session.events[2].event() else { unreachable!() };
+    assert!(session.files.iter().any(|(path, _)| path == file), "the throw's kept plane is there: {:?}", session.files);
+}
+
+/// The child of the test above, run by it only.
+#[test]
+#[ignore = "run by a_kill_right_after_a_throw_keeps_the_throw_and_loses_at_most_the_last_second"]
+fn a_session_that_kills_itself() {
+    let Some(sessions) = std::env::var_os(KILLED) else { return };
+    let (journal, _) = start(std::path::Path::new(&sessions), 1_796_911_402);
+    journal.emit(Logged::Pressed { control: "early".into(), at: [0.0, 0.0] });
+    std::thread::sleep(Duration::from_secs(2));
+    let program = paper_fold::Preset::ClassicDart.program();
+    let how = paper_app::journal::event::ThrowHow::Exact;
+    let paper = paper_app::journal::event::PaperName::Stiff;
+    journal.thrown(how, &paper_flight::ThrowParams::default(), paper, None, &program);
+    journal.emit(Logged::Pressed { control: "late".into(), at: [0.0, 0.0] });
+    std::thread::sleep(Duration::from_millis(500));
+    let _ = std::process::Command::new("kill").args(["-KILL", &std::process::id().to_string()]).status();
+    std::thread::sleep(Duration::from_secs(5));
+    unreachable!("killed");
+}
+
 #[test]
 fn old_sessions_go_and_other_folders_stay() {
     let sessions = folder("retention");

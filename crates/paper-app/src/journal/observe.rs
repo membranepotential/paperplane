@@ -15,12 +15,12 @@ use egui::Event as EguiEvent;
 use paper_fold::{FoldProgram, Shape, Step};
 
 use super::event::{
-    Event, Landing, PlaneRef, ReleaseName, Row, Screen, ShelfAction, ThrowHow, ThrowModeName, ThrowNumber,
-    ThrowSettings,
+    Event, Landing, PlaneRef, ReleaseName, Row, Screen, ShelfAction, SliderChange, ThrowHow, ThrowModeName,
+    ThrowNumber, ThrowSettings,
 };
 use super::{Journal, Noted};
 use crate::core::{Core, FrameInput};
-use crate::fold_stage::ListRow;
+use crate::fold_stage::{ListRow, Slider};
 use crate::state::{FoldView, Stage};
 use crate::throw_stage::settings::ThrowMode;
 use crate::throw_stage::{Told, ToldPhase};
@@ -165,9 +165,9 @@ impl Observer {
                 self.settled = Some(now.program.shape.clone());
             }
             Some(before) => {
-                let saved = noted
-                    .iter()
-                    .any(|noted| matches!(noted, Noted::Shelf(ShelfAction::Save | ShelfAction::SaveAsCopy)));
+                let saved = noted.iter().any(|noted| {
+                    matches!(noted, Noted::Shelf(ShelfAction::Save { .. } | ShelfAction::SaveAsCopy { .. }))
+                });
                 let rows_now = std::mem::take(&mut self.rows);
                 let rows = (rows_before.as_deref().unwrap_or(&rows_now), &rows_now[..]);
                 self.changes(journal, core, Change { before, now: &now, busy, saved, rows });
@@ -213,7 +213,8 @@ impl Observer {
             _ => {}
         }
         if !busy && self.settled.as_ref() != Some(&now.program.shape) {
-            journal.emit(Event::ShapeSettled { shape: now.program.shape.clone() });
+            let sliders = self.settled.as_ref().map(|shape| moved_sliders(core, shape)).unwrap_or_default();
+            journal.emit(Event::ShapeSettled { shape: now.program.shape.clone(), sliders });
             self.settled = Some(now.program.shape.clone());
         }
         if now.screen != before.screen {
@@ -302,6 +303,32 @@ fn same_steps(a: &FoldProgram, b: &FoldProgram) -> bool {
 
 /// The rows of the step list as the player reads them now: in the Fold
 /// step, named from the side the paper is turned to.
+/// The sliders of the Shape step that changed since the plane had the
+/// shape `before`. Both shapes are read with what the Shape step knows of
+/// the plane now: what it knew when `before` settled may be of another
+/// plane, or of none yet.
+fn moved_sliders(core: &Core, before: &Shape) -> Vec<SliderChange> {
+    let app = core.app();
+    let now = app.plane.program();
+    let then = FoldProgram { shape: before.clone(), ..now.clone() };
+    let sliders = |program: &FoldProgram| crate::fold_stage::sliders(&app.fold, program);
+    slider_changes(&sliders(&then), &sliders(now))
+}
+
+/// The sliders of `now` that are new or stand elsewhere than in `before`,
+/// and those of `before` that went. A slider moves by its label: when a
+/// bend before it goes, the bends after it take new numbers.
+fn slider_changes(before: &[Slider], now: &[Slider]) -> Vec<SliderChange> {
+    // A tenth of a degree: what the slider shows.
+    let same = |a: f64, b: f64| (a - b).abs() < 0.05;
+    let set = now
+        .iter()
+        .filter(|slider| !before.iter().any(|old| old.label == slider.label && same(old.degrees, slider.degrees)));
+    let set = set.map(|slider| SliderChange::Set { slider: slider.label.clone(), degrees: slider.degrees });
+    let gone = before.iter().filter(|old| !now.iter().any(|slider| slider.label == old.label));
+    set.chain(gone.map(|old| SliderChange::Gone { slider: old.label.clone() })).collect()
+}
+
 fn list_rows(core: &Core) -> Vec<ListRow> {
     let app = core.app();
     let flat = matches!(app.stage(), Stage::Fold(FoldView::Flat));

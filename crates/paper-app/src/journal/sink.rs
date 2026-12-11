@@ -31,6 +31,10 @@ pub trait Sink: Send + std::fmt::Debug {
     fn write(&mut self, record: Record);
     /// Writes everything handed over so far. May wait briefly.
     fn flush(&mut self);
+    /// Writes everything handed over so far soon, without waiting: after
+    /// an event that a kill right after it must not cost (D65), such as a
+    /// throw that left the hand.
+    fn hurry(&mut self);
     /// The first failure, if any: what could not be written, and why, such
     /// as "cannot write planes/0002-throw-1.ron: forbidden".
     fn trouble(&self) -> Option<String>;
@@ -152,6 +156,8 @@ impl Sink for MemorySink {
     }
 
     fn flush(&mut self) {}
+
+    fn hurry(&mut self) {}
 
     fn trouble(&self) -> Option<String> {
         None

@@ -281,3 +281,45 @@ fn a_long_session_with_the_full_journal_keeps_its_memory_flat() {
     // frame, which is noise. A state kept per frame would be kilobytes.
     assert!(slope < 100.0, "the memory grows by {slope:.0} bytes per frame");
 }
+
+/// Weaknesses 6 and 7 of the review R14: a slider let go is logged by the
+/// label the player reads, with its value; a save, a rename, a duplicate
+/// and a delete by the plane's names, and the copy by its id.
+#[test]
+fn a_slider_and_the_shelf_are_logged_by_what_the_player_reads() {
+    use paper_app::journal::event::{ShelfAction, SliderChange};
+    let (mut app, log) = session(gallery(), MemoryFiles::default());
+    app.click("plane-classic_dart").expect("the dart's card");
+    app.click("gallery-fold").expect("to the fold step");
+    app.click("step-shape").expect("to the shape step");
+    app.advance(0.5);
+    let slider = app
+        .core()
+        .controls()
+        .iter()
+        .map(|(name, _)| name.as_str().to_owned())
+        .find(|name| name.starts_with("hinge-"))
+        .expect("a hinge slider: the dart's first is its keel");
+    let rect = app.control(&slider).expect("the slider").rect;
+    drag(&mut app, rect.center(), rect.left_center());
+    app.advance(1.0);
+    menu(&mut app, "menu-save-copy");
+    app.advance(0.5);
+    let entries = log.entries();
+    let set = events(&entries)
+        .into_iter()
+        .find_map(|event| match event {
+            Logged::ShapeSettled { sliders, .. } if !sliders.is_empty() => Some(sliders.clone()),
+            _ => None,
+        })
+        .expect("a slider was set");
+    assert!(
+        matches!(&set[..], [SliderChange::Set { slider, degrees }] if slider == "Keel" && *degrees < 10.0),
+        "{set:?}"
+    );
+    let named = events(&entries).into_iter().find_map(|event| match event {
+        Logged::Shelf { action: ShelfAction::SaveAsCopy { plane_name } } => plane_name.clone(),
+        _ => None,
+    });
+    assert_eq!(named.as_deref(), Some(app.core().app().plane_name().as_str()));
+}

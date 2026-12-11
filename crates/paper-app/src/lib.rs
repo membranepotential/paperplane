@@ -115,11 +115,13 @@ fn open_journal(_option: Option<journal::Mode>) -> (Journal, SessionLog, bool) {
 
 /// `paperplane --journal-summary`: the session as a numbered timeline. A
 /// line cut by a crash or damaged is left out, and the summary says so
-/// first.
+/// first. The summary is given away like the session, so its first line
+/// names the folder without the home folder (D78).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn journal_summary(session: &cli::SessionArg) -> Result<String, Box<dyn std::error::Error>> {
     let (path, session) = read_session(session)?;
-    let mut text = format!("Session {}\n", path.display());
+    let hide = journal::folder::Hide::home(|name| std::env::var_os(name));
+    let mut text = format!("Session {}\n", hide.text(&path.display().to_string()));
     for note in session.notes() {
         text.push_str(&format!("NOTE: {note}\n"));
     }
@@ -163,6 +165,9 @@ pub fn journal_pictures(
     let pictures = journal::replay::pictures(&session, at, out, go_on)?;
     for (_, file) in &pictures.written {
         println!("{}", file.display());
+    }
+    for note in &pictures.notes {
+        eprintln!("paperplane: NOTE: {note}");
     }
     for skipped in &pictures.skipped {
         eprintln!("paperplane: no picture for {skipped}");

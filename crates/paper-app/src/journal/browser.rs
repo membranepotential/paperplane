@@ -10,15 +10,13 @@ use std::time::Duration;
 
 use web_time::Instant;
 
-use super::ring::{BROWSER_BYTES, PageLog};
+use super::ring::{BROWSER_BYTES, KEPT_FILES, PageLog};
 use super::sink::{Record, Sink, bundle, line};
 use super::time::{self, Wall};
 use super::{About, Journal, Mode};
 use crate::storage::{Outgoing, StoreError};
 /// The most bytes of the input record the browser keeps.
 pub const INPUT_BYTES: usize = 32 * 1024 * 1024;
-/// The most kept states the browser keeps; the oldest go first.
-pub const KEPT_FILES: usize = 100;
 /// The ring goes to `sessionStorage` at most this often.
 pub const SAVE_EVERY: Duration = Duration::from_secs(2);
 /// The key of the ring in `sessionStorage`.
@@ -106,6 +104,12 @@ impl Sink for BrowserSink {
     }
 
     fn flush(&mut self) {
+        self.save();
+    }
+
+    /// `sessionStorage` is written at once: a reload or a crash of the tab
+    /// right after the event keeps it.
+    fn hurry(&mut self) {
         self.save();
     }
 

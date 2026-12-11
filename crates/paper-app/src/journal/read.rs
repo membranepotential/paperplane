@@ -14,6 +14,8 @@ use super::sink::{FileLine, Part, Section};
 /// A session as read.
 #[derive(Debug, Default)]
 pub struct Session {
+    /// A session's folder, or a file the browser downloaded.
+    pub source: Source,
     pub events: Vec<Entry>,
     /// Empty without an input record.
     pub feeds: Vec<Feed>,
@@ -28,36 +30,116 @@ pub struct Session {
     pub dropped: u64,
 }
 
+/// Where a session was read from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Source {
+    /// A session's folder, written natively.
+    #[default]
+    Folder,
+    /// The one file the browser downloads.
+    Download,
+}
+
 /// A line that did not read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Damaged {
     pub part: Part,
     /// From 1, counting the lines of its part that are not empty.
     pub line: usize,
+    /// How many lines of its part read before it: it lies between the
+    /// values `after - 1` and `after` of the part.
+    pub after: usize,
     pub message: String,
 }
 
+/// A place in the event log where lines are known to be missing: before
+/// the entry `at` of the events it was found in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Gap {
+    pub at: usize,
+    pub missing: Missing,
+}
+
+/// Which lines are missing at a [`Gap`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Missing {
+    /// The browser dropped this many lines to stay within its limit.
+    Dropped(u64),
+    /// This line of the event log (from 1) did not read.
+    Damaged(usize),
+}
+
+/// The most file names a note lists before it counts the rest.
+const LISTED: usize = 5;
+
 impl Session {
     /// What a reader must know of the file before trusting it: lines cut,
-    /// damaged or dropped, in sentences.
+    /// damaged or dropped, and kept planes without their events or events
+    /// without their kept planes, in sentences.
     pub fn notes(&self) -> Vec<String> {
         let mut notes = Vec::new();
-        if self.dropped > 0 {
-            notes.push(format!(
-                "The browser dropped the first {} lines of the event log before the download: it keeps the last {} MiB.",
-                self.dropped,
-                super::ring::BROWSER_BYTES / (1024 * 1024)
-            ));
+        for gap in self.gaps() {
+            let between = between(&self.events, gap.at);
+            notes.push(match gap.missing {
+                Missing::Dropped(lines) => format!(
+                    "The browser dropped {lines} lines of the event log, {between}: it keeps the last {} MiB of \
+                     a session.",
+                    super::ring::BROWSER_BYTES / (1024 * 1024)
+                ),
+                Missing::Damaged(line) => {
+                    let message =
+                        self.damaged.iter().find(|damaged| damaged.line == line && damaged.part == Part::Events);
+                    let message = message.map(|damaged| damaged.message.as_str()).unwrap_or_default();
+                    format!("Line {line} of the event log ({between}) is damaged and left out: {message}")
+                }
+            });
         }
         for part in &self.cut {
             notes.push(format!("The last line of the {} was cut, as by a crash, and is left out.", part.words()));
         }
-        for damaged in &self.damaged {
+        for damaged in self.damaged.iter().filter(|damaged| damaged.part != Part::Events) {
             notes.push(format!(
                 "Line {} of the {} is damaged and left out: {}",
                 damaged.line,
                 damaged.part.words(),
                 damaged.message
+            ));
+        }
+        notes.extend(self.files_notes());
+        notes
+    }
+
+    /// Kept planes the event log never names, and kept planes it names
+    /// that the session does not hold: for the last page load, the one
+    /// whose kept planes the session holds.
+    fn files_notes(&self) -> Vec<String> {
+        let named: Vec<&str> = self.last_load().iter().filter_map(|entry| entry.event().kept_file()).collect();
+        let held: Vec<&str> = self.files.iter().map(|(path, _)| path.as_str()).collect();
+        let orphans: Vec<&str> = held.iter().copied().filter(|path| !named.contains(path)).collect();
+        let missing: Vec<&str> = named.iter().copied().filter(|path| !held.contains(path)).collect();
+        let mut notes = Vec::new();
+        if !orphans.is_empty() {
+            notes.push(format!(
+                "Kept planes that no line of the event log names: {}. The program wrote them, and the event \
+                 that names them never reached the log: the program was killed or crashed right after it wrote them. \
+                 Each opens with paperplane --program <file>; a throw's file names its paper-cli call in its header.",
+                listed(&orphans)
+            ));
+        }
+        if !missing.is_empty() {
+            let why = match self.source {
+                Source::Download => format!(
+                    "the browser keeps only the last {} kept planes, and the older ones went",
+                    super::ring::KEPT_FILES
+                ),
+                Source::Folder => "they could not be written (see a line SESSION LOG INCOMPLETE) or were removed \
+                                   from the folder"
+                    .to_owned(),
+            };
+            notes.push(format!(
+                "The event log names kept planes that the session does not hold: {}. {}",
+                listed(&missing),
+                capitalised(&why)
             ));
         }
         notes
@@ -68,6 +150,68 @@ impl Session {
     pub fn last_load(&self) -> &[Entry] {
         page_loads(&self.events).pop().unwrap_or_default()
     }
+
+    /// The places in the event log where lines are known to be missing:
+    /// the head the browser dropped, and each damaged line. A cut last line
+    /// is not among them: nothing follows it.
+    pub fn gaps(&self) -> Vec<Gap> {
+        let mut gaps = Vec::new();
+        if self.dropped > 0 {
+            // The ring keeps the `session` line of the last page load and
+            // puts it in front: the dropped lines follow it.
+            let pinned = matches!(self.events.first().map(Entry::event), Some(Event::Session(_)));
+            gaps.push(Gap { at: usize::from(pinned).min(self.events.len()), missing: Missing::Dropped(self.dropped) });
+        }
+        gaps.extend(
+            self.damaged
+                .iter()
+                .filter(|damaged| damaged.part == Part::Events)
+                .map(|damaged| Gap { at: damaged.after, missing: Missing::Damaged(damaged.line) }),
+        );
+        gaps
+    }
+
+    /// The gaps of the last page load, with `at` counted in its events: a
+    /// gap right before its `session` line belongs to the load before.
+    pub fn last_load_gaps(&self) -> Vec<Gap> {
+        let start = self.events.len() - self.last_load().len();
+        let opens = matches!(self.last_load().first().map(Entry::event), Some(Event::Session(_)));
+        self.gaps()
+            .into_iter()
+            .filter(|gap| gap.at > start || (gap.at == start && !opens))
+            .map(|gap| Gap { at: gap.at - start, ..gap })
+            .collect()
+    }
+}
+
+/// Where a gap before entry `at` of `events` lies, in frames: "between
+/// frame 41 and frame 43".
+pub fn between(events: &[Entry], at: usize) -> String {
+    let before = at.checked_sub(1).and_then(|index| events.get(index)).map(Entry::frame);
+    match (before, events.get(at).map(Entry::frame)) {
+        (Some(from), Some(to)) if from == to => format!("in frame {from}"),
+        (Some(from), Some(to)) => format!("between frame {from} and frame {to}"),
+        (None, Some(to)) => format!("before frame {to}"),
+        (Some(from), None) => format!("after frame {from}"),
+        (None, None) => "of the whole session".to_owned(),
+    }
+}
+
+/// "a, b and c", or the first few and how many more.
+fn listed(paths: &[&str]) -> String {
+    match paths {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        _ if paths.len() > LISTED => {
+            format!("{} and {} more", paths[..LISTED].join(", "), paths.len() - LISTED)
+        }
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+fn capitalised(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map(|first| first.to_uppercase().chain(chars).collect::<String>() + ".").unwrap_or_default()
 }
 
 /// The page loads of an event log: each begins with a `session` event. A
@@ -145,7 +289,10 @@ pub fn lines<T: DeserializeOwned>(text: &str, part: Part) -> Lines<T> {
         match serde_json::from_str(line) {
             Ok(value) => read.values.push(value),
             Err(_) if index + 1 == all.len() && !ended => read.cut = true,
-            Err(error) => read.damaged.push(Damaged { part, line: index + 1, message: error.to_string() }),
+            Err(error) => {
+                let after = read.values.len();
+                read.damaged.push(Damaged { part, line: index + 1, after, message: error.to_string() });
+            }
         }
     }
     read
@@ -210,7 +357,7 @@ pub fn folder(folder: &std::path::Path) -> Result<Session, ReadSessionError> {
 
 /// The session in a downloaded file.
 pub fn bundle(text: &str) -> Result<Session, ReadSessionError> {
-    let mut session = Session::default();
+    let mut session = Session { source: Source::Download, ..Session::default() };
     let mut part: Option<Part> = None;
     let mut chunk = String::new();
     for line in text.split_inclusive('\n') {
@@ -265,7 +412,38 @@ mod tests {
         assert_eq!(session.events.len(), 3);
         assert_eq!(session.dropped, 40);
         let notes = session.notes();
-        assert!(notes[0].contains("dropped the first 40 lines"), "{notes:?}");
-        assert!(notes[1].starts_with("Line 2 of the event log is damaged and left out: "), "{notes:?}");
+        assert!(notes[0].starts_with("The browser dropped 40 lines of the event log, before frame 0: "), "{notes:?}");
+        assert!(notes[1].starts_with("Line 2 of the event log (in frame 0) is damaged and left out: "), "{notes:?}");
+    }
+
+    /// Defect 3 and item 10 of the review R14: a kill between a kept plane
+    /// and the event that names it, and a browser that dropped its oldest
+    /// kept planes, each left a file without a word.
+    #[test]
+    fn kept_planes_without_their_event_and_events_without_their_plane_are_named() {
+        let kept = |file: &str| {
+            format!("{{\"t\":1.0,\"frame\":3,\"clock\":\"10:00:00\",\"kind\":\"program_kept\",\"file\":\"{file}\"}}\n")
+        };
+        let file = format!(
+            "{{\"section\":\"events\",\"dropped\":0}}\n{}{}{{\"section\":\"input\"}}\n{{\"section\":\"files\"}}\n\
+             {{\"path\":\"planes/0002-rest.ron\",\"text\":\"()\"}}\n{{\"path\":\"planes/0003-rest.ron\",\"text\":\"()\"}}\n",
+            kept("planes/0001-rest.ron"),
+            kept("planes/0002-rest.ron"),
+        );
+        let session = bundle(&file).expect("reads");
+        let notes = session.notes();
+        assert!(
+            notes
+                .iter()
+                .any(|note| note.starts_with("Kept planes that no line of the event log names: planes/0003-rest.ron.")),
+            "{notes:?}"
+        );
+        assert!(
+            notes.iter().any(|note| note.contains(
+                "names kept planes that the session does not hold: planes/0001-rest.ron. \
+                 The browser keeps only the last 100 kept planes"
+            )),
+            "{notes:?}"
+        );
     }
 }

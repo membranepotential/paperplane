@@ -16,7 +16,7 @@ use paper_render::{Gpu, Renderer, UiFrame};
 
 use super::event::{About, Entry, Event};
 use super::feed::{Feed, OpeningError};
-use super::read::Session;
+use super::read::{Gap, Missing, Session};
 use super::tape::{Answers, Miss, PlayedFiles, PlayedStore, SharedAnswers};
 use super::time::Wall;
 use super::{Journal, MemoryLog, MemorySink, Mode, Recorder};
@@ -219,12 +219,12 @@ pub struct Divergence {
 /// A log of an older format (see [`super::event::FORMAT`]) lacks what
 /// later formats added: the notice of the first frame, the rows of the step
 /// list, the keys of a frame that types text, the shape a throw left the
-/// hand in; and it wrote `saved_as` for an opened file and named a control
-/// behind an open dialog as pressed. Against such a log the check compares
-/// only what both formats write alike: what the core did.
+/// hand in, the names on the shelf and the sliders of a shape; and it wrote
+/// `saved_as` for an opened file and named a control behind an open dialog
+/// as pressed. Against such a log the check compares only what both formats
+/// write alike: what the core did.
 fn compared(entry: &Entry, format: u32) -> Option<(u64, serde_json::Value)> {
     const NEWER: [&str; 6] = ["notice", "saved_as", "pressed", "key", "typed", "trouble"];
-    const ADDED: [&str; 5] = ["row", "rows", "after_row", "part", "release"];
     if !entry.event().replayed() {
         return None;
     }
@@ -233,45 +233,100 @@ fn compared(entry: &Entry, format: u32) -> Option<(u64, serde_json::Value)> {
         if value["kind"].as_str().is_some_and(|kind| NEWER.contains(&kind)) {
             return None;
         }
-        if let Some(fields) = value.as_object_mut() {
-            fields.retain(|key, _| !ADDED.contains(&key.as_str()));
-        }
+        without_added(&mut value);
     }
     Some((entry.frame(), value))
 }
 
+/// `value` without the fields later formats added, at any depth: a
+/// `shelf` event holds its action as an object of its own.
+fn without_added(value: &mut serde_json::Value) {
+    const ADDED: [&str; 9] =
+        ["row", "rows", "after_row", "part", "release", "sliders", "plane_name", "old_name", "copy"];
+    if let Some(fields) = value.as_object_mut() {
+        fields.retain(|key, _| !ADDED.contains(&key.as_str()));
+        fields.values_mut().for_each(without_added);
+    }
+}
+
+/// What [`Check`] expects of the replay next.
+#[derive(Debug)]
+enum Expected {
+    /// A recorded event: its frame and its JSON.
+    Event(u64, serde_json::Value),
+    /// Recorded lines are missing here (a [`Gap`], or the end of a log that
+    /// stops without `ended`). What the replay writes before it meets the
+    /// next recorded event, by the frame of that event, is not compared.
+    Gap,
+}
+
 /// Compares the events a replay writes with the recorded ones as it goes:
 /// those a replay writes again ([`Event::replayed`]), in order, each in
-/// the same frame. The first difference is the [`Divergence`].
+/// the same frame. Where recorded lines are known to be missing, it lets
+/// the replay's events pass until it meets the next recorded one. The
+/// first difference is the [`Divergence`].
 #[derive(Debug)]
 pub struct Check {
     /// The format of the recorded log.
     format: u32,
-    recorded: Vec<(u64, serde_json::Value)>,
-    /// The next recorded event to meet.
+    expected: Vec<Expected>,
+    /// The next of `expected` to meet.
     next: usize,
     replayed: MemoryLog,
     /// The replayed lines compared so far.
     seen: usize,
     divergence: Option<Divergence>,
+    /// Where the check cannot compare, in sentences for the reader.
+    notes: Vec<String>,
 }
 
 impl Check {
     /// A check of a replay against `recorded`, the events of the page load
-    /// whose input record it plays, and the journal the replay keeps.
-    pub fn new(recorded: &[Entry]) -> (Check, Journal) {
+    /// whose input record it plays, with lines missing at `gaps` (counted
+    /// in `recorded`: [`Session::last_load_gaps`]); and the journal the
+    /// replay keeps. A log without `ended` stops open: what the replay
+    /// writes after its last line is not compared.
+    pub fn new(recorded: &[Entry], gaps: &[Gap]) -> (Check, Journal) {
         let (sink, replayed) = MemorySink::new();
         let journal = Journal::new(sink, About::now(Mode::Events, "a replay".into(), Wall::UTC));
         let format = match recorded.first().map(Entry::event) {
             Some(Event::Session(about)) => about.format,
             _ => super::event::FORMAT,
         };
-        let recorded = recorded.iter().filter_map(|entry| compared(entry, format)).collect();
-        (Check { format, recorded, next: 0, replayed, seen: 0, divergence: None }, journal)
+        let mut expected = Vec::new();
+        let mut notes = Vec::new();
+        let gap_at = |at: usize| gaps.iter().find(|gap| gap.at == at);
+        for at in 0..=recorded.len() {
+            if let Some(gap) = gap_at(at) {
+                expected.push(Expected::Gap);
+                notes.push(gap_note(recorded, gap));
+            }
+            if let Some((frame, value)) = recorded.get(at).and_then(|entry| compared(entry, format)) {
+                expected.push(Expected::Event(frame, value));
+            }
+        }
+        let ended = recorded.iter().any(|entry| matches!(entry.event(), Event::Ended));
+        if !ended {
+            if !matches!(expected.last(), Some(Expected::Gap)) {
+                expected.push(Expected::Gap);
+            }
+            let last = recorded.last().map_or(0, Entry::frame);
+            notes.push(format!(
+                "The event log stops at frame {last} without an end (the program was killed or crashed there, \
+                 or still ran): what the replay does after that frame is not checked."
+            ));
+        }
+        (Check { format, expected, next: 0, replayed, seen: 0, divergence: None, notes }, journal)
     }
 
     pub fn divergence(&self) -> Option<&Divergence> {
         self.divergence.as_ref()
+    }
+
+    /// Where the check cannot compare: the gaps of the recorded log, with
+    /// their frames.
+    pub fn notes(&self) -> &[String] {
+        &self.notes
     }
 
     /// Compares what `replay` did since the last call; `played` is what it
@@ -291,36 +346,77 @@ impl Check {
         }
         let lines = self.replayed.entries_since(self.seen);
         self.seen += lines.len();
-        for (frame, again) in lines.iter().filter_map(|entry| compared(entry, self.format)) {
-            match self.recorded.get(self.next) {
-                Some((at, recorded)) if *at == frame && *recorded == again => self.next += 1,
-                Some((at, recorded)) if *at == frame && recorded["kind"] == again["kind"] => {
-                    let kind = again["kind"].as_str().unwrap_or("event");
-                    let (path, was, is) = first_difference(recorded, &again, String::new());
-                    let what =
-                        format!("{kind} at frame {frame} differs in {path}: the record has {was}, the replay {is}");
-                    return Some(Divergence { frame, what });
-                }
-                Some((at, recorded)) => {
-                    let what =
-                        format!("the record has at frame {at} {recorded}; the replay wrote at frame {frame} {again}");
-                    return Some(Divergence { frame: frame.min(*at), what });
-                }
-                None => {
-                    let what = format!("the replay wrote at frame {frame} {again}; the record has no more");
-                    return Some(Divergence { frame, what });
-                }
+        let format = self.format;
+        for (frame, again) in lines.iter().filter_map(|entry| compared(entry, format)) {
+            if let Some(divergence) = self.meet(frame, &again) {
+                return Some(divergence);
             }
         }
-        // Once a frame runs, the frames before it are over.
+        // Once a frame runs, the frames before it are over: a recorded
+        // event of one of them that the replay did not write is missing.
         if let Played::Frame { number, .. } = played
-            && let Some((at, recorded)) = self.recorded.get(self.next).filter(|(at, _)| at < number)
+            && let Some((at, recorded)) = self.next_event().filter(|(at, _)| at < number)
         {
             let what = format!("the record has at frame {at} {recorded}; the replay wrote nothing");
-            return Some(Divergence { frame: *at, what });
+            return Some(Divergence { frame: at, what });
         }
         None
     }
+
+    /// The next recorded event to meet, past a gap.
+    fn next_event(&self) -> Option<(u64, &serde_json::Value)> {
+        self.expected[self.next..].iter().find_map(|expected| match expected {
+            Expected::Event(at, value) => Some((*at, value)),
+            Expected::Gap => None,
+        })
+    }
+
+    /// Meets the event `again` the replay wrote in `frame`.
+    fn meet(&mut self, frame: u64, again: &serde_json::Value) -> Option<Divergence> {
+        let after_gap = matches!(self.expected.get(self.next), Some(Expected::Gap));
+        let next = self.expected.iter().enumerate().skip(self.next).find_map(|(index, expected)| match expected {
+            Expected::Event(at, recorded) => Some((index, *at, recorded)),
+            Expected::Gap => None,
+        });
+        let Some((index, at, recorded)) = next else {
+            // A log that ends in a gap has nothing more to compare.
+            return (!after_gap).then(|| Divergence {
+                frame,
+                what: format!("the replay wrote at frame {frame} {again}; the record has no more"),
+            });
+        };
+        if at == frame && recorded == again {
+            self.next = index + 1;
+            return None;
+        }
+        // Lines are missing before the next recorded event: what the replay
+        // writes up to that event's frame may be among them.
+        if after_gap && frame <= at {
+            return None;
+        }
+        let what = if at == frame && recorded["kind"] == again["kind"] {
+            let kind = again["kind"].as_str().unwrap_or("event");
+            let (path, was, is) = first_difference(recorded, again, String::new());
+            format!("{kind} at frame {frame} differs in {path}: the record has {was}, the replay {is}")
+        } else {
+            format!("the record has at frame {at} {recorded}; the replay wrote at frame {frame} {again}")
+        };
+        Some(Divergence { frame: frame.min(at), what })
+    }
+}
+
+/// The sentence of [`Check::notes`] for `gap` in `recorded`.
+fn gap_note(recorded: &[Entry], gap: &Gap) -> String {
+    let between = super::read::between(recorded, gap.at);
+    let again = match recorded.get(gap.at) {
+        Some(entry) => format!("; it is compared again from frame {}", entry.frame()),
+        None => String::new(),
+    };
+    let lines = match gap.missing {
+        Missing::Dropped(lines) => format!("The browser dropped {lines} lines of the event log {between}"),
+        Missing::Damaged(line) => format!("Line {line} of the event log ({between}) is damaged"),
+    };
+    format!("{lines}: the replay is not checked there{again}.")
 }
 
 /// Where two different JSON values first differ: the path to it, such as
@@ -352,10 +448,27 @@ fn first_difference(a: &serde_json::Value, b: &serde_json::Value, path: String) 
 #[derive(Debug, Default)]
 pub struct Frames {
     /// Each frame with the name of its picture, such as `throw-3.png`,
-    /// `frame-000412.png` or `at-14-30-12.png`.
+    /// `frame-000412.png`, `at-14-30-12.png`, or `throws-3-to-5.png` for
+    /// throws of a series that ended in the same frame.
     pub wanted: BTreeMap<u64, String>,
     /// The moments that name no frame of the input record, and why.
     pub skipped: Vec<String>,
+    /// What the reader must know of the names: several throws in one
+    /// picture, a time of day the session met more than once.
+    pub notes: Vec<String>,
+}
+
+/// A moment a picture shows, as its name says it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Shown {
+    Throw(u32),
+    Frame(u64),
+    /// A time of day; `nth` counts the times the session met it, where it
+    /// met it more than once.
+    Clock {
+        clock: String,
+        nth: Option<usize>,
+    },
 }
 
 /// The frames `moments` name in `session`: in its last page load, the one
@@ -363,25 +476,43 @@ pub struct Frames {
 pub fn frames_of(session: &Session, moments: &[Moment]) -> Frames {
     let events = session.last_load();
     let mut frames = Frames::default();
+    let mut shown: BTreeMap<u64, Vec<Shown>> = BTreeMap::new();
+    let wall = WallClock::of(events, &session.feeds);
     for moment in moments {
         match moment {
             Moment::ThrowEnds => {
                 for entry in events {
                     if let Event::Landed { throw, .. } = entry.event() {
-                        frames.wanted.insert(entry.frame(), format!("throw-{}.png", throw.get()));
+                        shown.entry(entry.frame()).or_default().push(Shown::Throw(throw.get()));
                     }
                 }
             }
-            Moment::Frame(number) => {
-                frames.wanted.insert(*number, format!("frame-{number:06}.png"));
-            }
-            Moment::Clock(clock) => match frame_at_clock(events, &session.feeds, clock) {
-                Some(number) => {
-                    frames.wanted.insert(number, format!("at-{}.png", clock.replace(':', "-")));
+            Moment::Frame(number) => shown.entry(*number).or_default().push(Shown::Frame(*number)),
+            Moment::Clock(clock) => match &wall.frames_at(clock)[..] {
+                [] => frames.skipped.push(wall.why_not(clock)),
+                [frame] => shown.entry(*frame).or_default().push(Shown::Clock { clock: clock.clone(), nth: None }),
+                met => {
+                    for (nth, frame) in met.iter().enumerate() {
+                        let clock = Shown::Clock { clock: clock.clone(), nth: Some(nth + 1) };
+                        shown.entry(*frame).or_default().push(clock);
+                    }
+                    frames.notes.push(wall.met_more_than_once(clock, met));
                 }
-                None => frames.skipped.push(format!("{clock}: before the start of the input record")),
             },
         }
+    }
+    for (frame, mut what) in shown {
+        what.sort();
+        what.dedup();
+        let name = picture_name(&what);
+        let throws: Vec<u32> = throws_in(&what);
+        if throws.len() > 1 {
+            frames.notes.push(format!(
+                "Throws {} ended in the same frame, {frame}: one picture shows them, {name}.",
+                and_list(&throws)
+            ));
+        }
+        frames.wanted.insert(frame, name);
     }
     if session.events.len() > events.len() {
         frames.skipped.push(format!(
@@ -392,39 +523,219 @@ pub fn frames_of(session: &Session, moments: &[Moment]) -> Frames {
     frames
 }
 
-/// Seconds since midnight of a time of day "14:30:12" or "14:30".
-fn seconds_of_day(clock: &str) -> Option<i64> {
-    let mut parts = clock.trim().split(':').map(|part| part.parse::<i64>().ok());
-    let hours = parts.next()??;
-    let minutes = parts.next()??;
-    let seconds = parts.next().unwrap_or(Some(0))?;
-    ((0..24).contains(&hours) && (0..60).contains(&minutes) && (0..61).contains(&seconds))
-        .then_some(hours * 3600 + minutes * 60 + seconds)
+fn throws_in(shown: &[Shown]) -> Vec<u32> {
+    shown
+        .iter()
+        .filter_map(|shown| match shown {
+            Shown::Throw(number) => Some(*number),
+            _ => None,
+        })
+        .collect()
 }
 
-/// The first frame at or after the time of day `clock`: from the last
-/// event of `events` at or before it, the program's clock says how far on
-/// it is, counted in the frames of `feeds`.
-fn frame_at_clock(events: &[Entry], feeds: &[Feed], clock: &str) -> Option<u64> {
-    let wanted = seconds_of_day(clock)?;
-    let before = events
-        .iter()
-        .rev()
-        .filter_map(|entry| Some((entry, seconds_of_day(entry.clock())?)))
-        .find(|(_, at)| *at <= wanted)?;
-    let t = before.0.t() + (wanted - before.1) as f64;
-    let mut elapsed = 0.0;
-    let mut number = 0;
-    for feed in feeds {
-        if let Feed::Frame(record) = feed {
-            number += 1;
-            elapsed += record.dt.max(0.0);
-            if elapsed >= t {
-                return Some(number);
+/// The name of the picture that shows `shown`, sorted: `throw-3.png`,
+/// `throws-3-to-5.png`, `frame-000412.png`, `at-14-30-12.png`,
+/// `at-14-30-12-2.png` for the second time the session met it, and these
+/// joined by `+` where they name the same frame.
+fn picture_name(shown: &[Shown]) -> String {
+    let throws = throws_in(shown);
+    let mut parts = Vec::new();
+    match &throws[..] {
+        [] => {}
+        [one] => parts.push(format!("throw-{one}")),
+        [first, .., last] if throws.windows(2).all(|pair| pair[1] == pair[0] + 1) => {
+            parts.push(format!("throws-{first}-to-{last}"));
+        }
+        many => parts.push(format!("throws-{}", many.iter().map(u32::to_string).collect::<Vec<_>>().join("-"))),
+    }
+    for what in shown {
+        match what {
+            Shown::Throw(_) => {}
+            Shown::Frame(number) => parts.push(format!("frame-{number:06}")),
+            Shown::Clock { clock, nth } => {
+                let nth = nth.map(|nth| format!("-{nth}")).unwrap_or_default();
+                parts.push(format!("at-{}{nth}", clock.replace(':', "-")));
             }
         }
     }
-    (number > 0).then_some(number)
+    format!("{}.png", parts.join("+"))
+}
+
+/// "3", "3 and 4", "3, 4 and 5".
+fn and_list(numbers: &[impl std::fmt::Display]) -> String {
+    let words: Vec<String> = numbers.iter().map(ToString::to_string).collect();
+    match &words[..] {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// Seconds since midnight of a time of day "14:30:12" or "14:30".
+fn seconds_of_day(clock: &str) -> Option<f64> {
+    let mut parts = clock.trim().split(':').map(|part| part.parse::<u32>().ok());
+    let hours = parts.next()??;
+    let minutes = parts.next()??;
+    let seconds = parts.next().unwrap_or(Some(0))?;
+    (hours < 24 && minutes < 60 && seconds < 61).then_some(f64::from(hours * 3600 + minutes * 60 + seconds))
+}
+
+/// A day in seconds.
+const DAY: f64 = 86_400.0;
+
+/// More than this between the player's clock and the program's clock is a
+/// jump of the clock: the times of day are whole seconds, and the two
+/// clocks are read a moment apart.
+const JUMP: f64 = 2.0;
+
+/// The player's clock over a page load, from the time of day of its events
+/// and the program's own clock (D63, "Time"): from each event on, the time
+/// of day runs on as the program's clock does, until the next event. So a
+/// session that crosses midnight, or whose clock was set back, still finds
+/// every time of day it met, and how often.
+#[derive(Debug)]
+struct WallClock {
+    /// From each event on: its time in seconds since the midnight before
+    /// the first event, the program's clock then, and the time up to which
+    /// this stretch counts, before the next event's time.
+    stretches: Vec<Stretch>,
+    /// Where the clock jumped: the frame and by how many seconds, forward
+    /// or back, against the program's clock.
+    jumps: Vec<(u64, f64)>,
+    /// The program's clock after each frame of the input record, from frame 1.
+    elapsed: Vec<f64>,
+    /// The first and the last time of day of the log.
+    span: Option<(String, String)>,
+}
+
+#[derive(Debug)]
+struct Stretch {
+    from: f64,
+    until: f64,
+    t: f64,
+}
+
+impl WallClock {
+    fn of(events: &[Entry], feeds: &[Feed]) -> WallClock {
+        let mut elapsed = Vec::new();
+        let mut t = 0.0;
+        for feed in feeds {
+            if let Feed::Frame(record) = feed {
+                // As the journal counts its clock.
+                t += if record.dt.is_finite() { record.dt.max(0.0) } else { 0.0 };
+                elapsed.push(t);
+            }
+        }
+        let timed: Vec<(&Entry, f64)> =
+            events.iter().filter_map(|entry| Some((entry, seconds_of_day(entry.clock())?))).collect();
+        let mut starts: Vec<(f64, f64)> = Vec::with_capacity(timed.len());
+        let mut jumps = Vec::new();
+        for (index, (entry, of_day)) in timed.iter().enumerate() {
+            let Some(&(before, before_t)) = starts.last() else {
+                starts.push((*of_day, entry.t()));
+                continue;
+            };
+            let passed = (entry.t() - before_t).max(0.0);
+            let step = of_day - timed[index - 1].1;
+            // Midnight or not: the day that brings the clock nearest to
+            // what the program's clock says passed.
+            let step = step + DAY * ((passed - step) / DAY).round();
+            let off = step - passed;
+            if off.abs() > JUMP {
+                jumps.push((entry.frame(), off));
+            }
+            starts.push((before + step, entry.t()));
+        }
+        let end_t = elapsed.last().copied().unwrap_or(0.0);
+        let stretches = starts
+            .iter()
+            .enumerate()
+            .map(|(index, &(from, t))| {
+                let until = match starts.get(index + 1) {
+                    // The times of day are cut to whole seconds: the next
+                    // event's second may begin before this stretch ends.
+                    Some(&(next, next_t)) if next >= from => (from + (next_t - t).max(0.0)).min(next),
+                    // The clock went back: both stretches count.
+                    Some(&(_, next_t)) => from + (next_t - t).max(0.0),
+                    // The last event's second counts whole.
+                    None => from + (end_t - t).max(1.0),
+                };
+                Stretch { from, until, t }
+            })
+            .collect();
+        let span = timed
+            .first()
+            .zip(timed.last())
+            .map(|(first, last)| (first.0.clock().to_owned(), last.0.clock().to_owned()));
+        WallClock { stretches, jumps, elapsed, span }
+    }
+
+    /// The first frame at the time of day `clock` (its second, or its
+    /// minute), each time the session met it, in order: the frame of the
+    /// first event in that second, or, in a second without an event, the
+    /// frame that far on by the program's clock from the event before.
+    fn frames_at(&self, clock: &str) -> Vec<u64> {
+        let Some(wanted) = seconds_of_day(clock) else { return Vec::new() };
+        let lowest = self.stretches.iter().map(|stretch| stretch.from).reduce(f64::min);
+        let highest = self.stretches.iter().map(|stretch| stretch.until).reduce(f64::max);
+        let (Some(lowest), Some(last)) = (lowest, highest) else { return Vec::new() };
+        let days = ((lowest - wanted) / DAY).floor() as i64..=((last - wanted) / DAY).ceil() as i64;
+        let mut frames: Vec<u64> = days
+            .flat_map(|day| {
+                let at = wanted + DAY * day as f64;
+                self.stretches
+                    .iter()
+                    .filter(move |stretch| stretch.from <= at && at < stretch.until)
+                    .map(move |stretch| stretch.t + (at - stretch.from))
+            })
+            .filter_map(|t| self.frame_at(t))
+            .collect();
+        frames.sort_unstable();
+        frames.dedup();
+        frames
+    }
+
+    /// The first frame of the input record whose clock reached `t`.
+    fn frame_at(&self, t: f64) -> Option<u64> {
+        let index = self.elapsed.partition_point(|elapsed| *elapsed < t);
+        let index = index.min(self.elapsed.len().checked_sub(1)?);
+        Some(index as u64 + 1)
+    }
+
+    /// Why no frame has the time of day `clock`.
+    fn why_not(&self, clock: &str) -> String {
+        let span = match &self.span {
+            Some((first, last)) => format!("the log runs from {first} to {last}"),
+            None => "the log has no time of day".to_owned(),
+        };
+        format!("{clock}: no frame of the input record has this time of day; {span}{}", self.jumps_said())
+    }
+
+    /// The note for a time of day `clock` the session met at each of `frames`.
+    fn met_more_than_once(&self, clock: &str, frames: &[u64]) -> String {
+        let names: Vec<String> =
+            (1..=frames.len()).map(|nth| format!("at-{}-{nth}.png", clock.replace(':', "-"))).collect();
+        format!(
+            "{clock} came {} times in this session, at frames {}{}: one picture each, {}.",
+            frames.len(),
+            and_list(frames),
+            self.jumps_said(),
+            and_list(&names)
+        )
+    }
+
+    /// ", and the clock went back 3600 s at frame 300", or nothing.
+    fn jumps_said(&self) -> String {
+        let jumps: Vec<String> = self
+            .jumps
+            .iter()
+            .map(|(frame, by)| {
+                let way = if *by < 0.0 { "back" } else { "forward" };
+                format!("the clock went {way} {:.0} s at frame {frame}", by.abs())
+            })
+            .collect();
+        if jumps.is_empty() { String::new() } else { format!(" ({})", jumps.join(", ")) }
+    }
 }
 
 /// Why no pictures came out of a replay.
@@ -450,6 +761,9 @@ pub struct Pictures {
     pub divergence: Option<Divergence>,
     /// The moments without a picture, and why.
     pub skipped: Vec<String>,
+    /// What the reader must know of the pictures and the check: where
+    /// recorded lines are missing, several moments in one picture.
+    pub notes: Vec<String>,
 }
 
 /// The suffix of a picture taken after the replay left the session.
@@ -470,13 +784,14 @@ fn unreliable(name: &str) -> String {
 /// the session, the pictures from that frame on are named unreliable, and
 /// the replay stops there unless `go_on`.
 pub fn pictures(session: &Session, moments: &[Moment], out: &Path, go_on: bool) -> Result<Pictures, PicturesError> {
-    let Frames { wanted, mut skipped } = frames_of(session, moments);
+    let Frames { wanted, mut skipped, notes } = frames_of(session, moments);
     std::fs::create_dir_all(out).map_err(|error| PicturesError::Folder(error.to_string()))?;
     let gpu = pollster::block_on(Gpu::headless()).map_err(PicturesError::NoGpu)?;
     let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
     let mut textures = PictureTextures::default();
     let mut delta = egui::TexturesDelta::default();
-    let (mut check, journal) = Check::new(session.last_load());
+    let (mut check, journal) = Check::new(session.last_load(), &session.last_load_gaps());
+    let notes = check.notes().iter().cloned().chain(notes).collect();
     let mut replay = Replay::recorded(session.feeds.clone(), journal)?;
     let mut written: Vec<(u64, PathBuf)> = Vec::new();
     let mut last = 0;
@@ -541,5 +856,90 @@ pub fn pictures(session: &Session, moments: &[Moment], out: &Path, go_on: bool) 
         let more = if after.len() > 1 { format!(" and {} more", after.len() - 1) } else { String::new() };
         skipped.push(format!("{first}{more}: {why}"));
     }
-    Ok(Pictures { written, divergence, skipped })
+    Ok(Pictures { written, divergence, skipped, notes })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::journal::event::{Landing, ThrowNumber};
+    use crate::journal::feed::FrameRecord;
+
+    /// A session of `frames` frames of a second each, with an event at
+    /// each `(frame, time of day)`.
+    fn session(frames: u64, events: &[(u64, &str)]) -> Session {
+        let input = crate::core::FrameInput {
+            raw: egui::RawInput::default(),
+            size: [640, 480],
+            scale: 1.0,
+            dt: 1.0,
+            touch: false,
+        };
+        let feeds = (0..frames).map(|_| Feed::Frame(FrameRecord::of(&input))).collect();
+        let events = events
+            .iter()
+            .map(|(frame, clock)| Entry::new(*frame as f64, *frame, (*clock).to_owned(), Event::Lightened))
+            .collect();
+        Session { events, feeds, ..Session::default() }
+    }
+
+    fn at(clock: &str) -> Moment {
+        Moment::parse(clock).expect("a time of day")
+    }
+
+    /// Defect 2 of the review R14: across midnight the time of day was
+    /// compared as seconds of the day, and `--at` took the last frame.
+    #[test]
+    fn a_time_of_day_after_midnight_finds_its_frame() {
+        let session = session(10, &[(1, "23:59:58"), (3, "00:00:00"), (6, "00:00:03")]);
+        let frames = frames_of(&session, &[at("23:59:59"), at("00:00:01"), at("00:00:03")]);
+        let names: Vec<(u64, &str)> = frames.wanted.iter().map(|(frame, name)| (*frame, name.as_str())).collect();
+        assert_eq!(names, [(2, "at-23-59-59.png"), (4, "at-00-00-01.png"), (6, "at-00-00-03.png")]);
+        assert!(frames.skipped.is_empty() && frames.notes.is_empty(), "{frames:?}");
+        let before = frames_of(&session, &[at("12:00")]);
+        assert!(before.wanted.is_empty());
+        assert_eq!(
+            before.skipped,
+            ["12:00: no frame of the input record has this time of day; the log runs from 23:59:58 to 00:00:03"]
+        );
+    }
+
+    /// Defect 2 of the review R14: a clock set back meets a time of day
+    /// twice; both frames are named, and pictured.
+    #[test]
+    fn a_time_of_day_met_twice_after_the_clock_went_back_names_both_frames() {
+        let session = session(10, &[(1, "10:00:00"), (5, "10:00:04"), (6, "10:00:01"), (9, "10:00:04")]);
+        let frames = frames_of(&session, &[at("10:00:03")]);
+        let names: Vec<(u64, &str)> = frames.wanted.iter().map(|(frame, name)| (*frame, name.as_str())).collect();
+        assert_eq!(names, [(4, "at-10-00-03-1.png"), (8, "at-10-00-03-2.png")]);
+        assert_eq!(
+            frames.notes,
+            ["10:00:03 came 2 times in this session, at frames 4 and 8 (the clock went back 4 s at frame 6): \
+              one picture each, at-10-00-03-1.png and at-10-00-03-2.png."]
+        );
+    }
+
+    /// Defect 4 of the review R14: throws of a series that ended in the
+    /// same frame got one picture under the name of one of them.
+    #[test]
+    fn throws_that_end_in_the_same_frame_share_a_picture_that_names_them_all() {
+        let mut session = session(10, &[]);
+        let landed = |throw: u32, frame: u64| {
+            let landing = Landing { distance: 1.0, seconds: 1.0, sentence: String::new(), speed: 5.0, bent: None };
+            Entry::new(
+                frame as f64,
+                frame,
+                "10:00:00".into(),
+                Event::Landed { throw: ThrowNumber::new(throw), landing },
+            )
+        };
+        session.events = vec![landed(1, 3), landed(2, 5), landed(3, 5), landed(4, 5), landed(5, 8)];
+        let frames = frames_of(&session, &[Moment::ThrowEnds, Moment::Frame(8)]);
+        let names: Vec<(u64, &str)> = frames.wanted.iter().map(|(frame, name)| (*frame, name.as_str())).collect();
+        assert_eq!(names, [(3, "throw-1.png"), (5, "throws-2-to-4.png"), (8, "throw-5+frame-000008.png")]);
+        assert_eq!(
+            frames.notes,
+            ["Throws 2, 3 and 4 ended in the same frame, 5: one picture shows them, throws-2-to-4.png."]
+        );
+    }
 }

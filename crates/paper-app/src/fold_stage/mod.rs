@@ -69,6 +69,7 @@ mod pick;
 mod propose;
 mod settle;
 mod shaping;
+pub use shaping::{Slider, sliders};
 mod sight;
 mod steps;
 #[cfg(test)]

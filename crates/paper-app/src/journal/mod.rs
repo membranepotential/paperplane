@@ -193,8 +193,12 @@ struct State {
 impl State {
     fn write_event(&mut self, event: Event) {
         let clock = self.wall.civil(time::unix_now()).time_of_day();
+        let urgent = event.urgent();
         let entry = Entry::new(self.t, self.frame, clock, event);
         self.sink.write(Record::Event(entry));
+        if urgent {
+            self.sink.hurry();
+        }
     }
 
     /// The path of the next kept state, such as `planes/0003-rest.ron`.
@@ -340,16 +344,15 @@ impl Journal {
     }
 
     /// The program panicked: writes the event and flushes. Safe to call
-    /// from a panic hook: if the panic came from inside the journal, whose
-    /// lock the panicking thread still holds, it writes nothing rather than
-    /// wait for ever.
+    /// from a panic hook. The journal's lock is held only while a call of
+    /// the journal runs, so the panic event is lost in two cases (D65):
+    /// the panic came from inside the journal, whose lock the panicking
+    /// thread still holds; or natively another thread holds the lock for
+    /// longer than [`PANIC_WAIT`]. It writes nothing then rather than wait
+    /// for ever; the terminal still shows the panic.
     pub fn panicked(&self, message: String, place: Option<String>) {
         let Some(shared) = &self.shared else { return };
-        let mut state = match shared.state.try_lock() {
-            Ok(state) => state,
-            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => return,
-        };
+        let Some(mut state) = lock_soon(&shared.state) else { return };
         state.write_event(Event::Panic { message, place });
         state.sink.flush();
     }
@@ -372,6 +375,30 @@ impl Journal {
     /// it in memory: the browser and the tests. See [`read::bundle`].
     pub fn whole(&self) -> Option<String> {
         self.state().and_then(|state| state.sink.whole())
+    }
+}
+
+/// How long a panic waits natively for the journal's lock, held by
+/// another thread, before it gives up its event.
+pub const PANIC_WAIT: Duration = Duration::from_millis(100);
+
+/// The lock of `state`, if it is free now or, natively, within
+/// [`PANIC_WAIT`]; a poisoned lock is taken all the same. In the browser
+/// there is one thread: a lock held is held by the panicking call itself.
+fn lock_soon(state: &Mutex<State>) -> Option<MutexGuard<'_, State>> {
+    let began = Instant::now();
+    loop {
+        match state.try_lock() {
+            Ok(state) => return Some(state),
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => return Some(poisoned.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                if cfg!(target_arch = "wasm32") || began.elapsed() >= PANIC_WAIT {
+                    return None;
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
     }
 }
 

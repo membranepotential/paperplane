@@ -12,7 +12,7 @@
 
 use std::fmt::Write;
 
-use super::event::{About, Entry, Event, Level, PaperName, PlaneRef, ReleaseName, ShelfAction};
+use super::event::{About, Entry, Event, Level, PaperName, PlaneRef, ReleaseName, ShelfAction, SliderChange};
 use super::read::page_loads;
 use crate::fold_stage::move_name;
 
@@ -55,11 +55,15 @@ fn part(text: &mut String, entries: &[Entry], last: bool) {
     for entry in entries {
         timeline.add(entry);
     }
+    let format = entries.iter().find_map(|entry| match entry.event() {
+        Event::Session(about) => Some(about.format),
+        _ => None,
+    });
     for line in &timeline.lines {
         let _ = writeln!(text, "{}  {:>8.1} s  #{:<6}  {}", line.clock, line.t, line.frame, line.text);
     }
     text.push('\n');
-    text.push_str(&end(entries, last));
+    text.push_str(&end(entries, last, format));
     text.push('\n');
     text.push_str(&timeline.totals.line());
     text.push('\n');
@@ -78,9 +82,9 @@ fn heading(about: &About) -> String {
     )
 }
 
-/// How the page load of `entries` ended. `last`: no page load follows in
-/// the file.
-fn end(entries: &[Entry], last: bool) -> String {
+/// How the page load of `entries`, in `format`, ended. `last`: no page load
+/// follows in the file.
+fn end(entries: &[Entry], last: bool, format: Option<u32>) -> String {
     let ended = entries.iter().rev().find(|entry| matches!(entry.event(), Event::Ended));
     let panicked = entries.iter().rev().find(|entry| matches!(entry.event(), Event::Panic { .. }));
     match (ended, panicked, entries.last()) {
@@ -90,6 +94,11 @@ fn end(entries: &[Entry], last: bool) -> String {
         (None, Some(entry), _) => {
             format!("End: the program panicked at {}, frame {} (see PANIC above).", entry.clock(), entry.frame())
         }
+        (None, None, Some(entry)) if format == Some(1) => format!(
+            "End: not known. Format 1 never wrote an `ended` line; the log stops at {}, frame {}.",
+            entry.clock(),
+            entry.frame()
+        ),
         (None, None, Some(entry)) if last => format!(
             "End: none recorded. The log stops at {}, frame {}: the program was killed or crashed there, or it still runs.",
             entry.clock(),
@@ -149,6 +158,11 @@ struct Timeline {
     /// The row and frame of the last line about a made or changed row: a
     /// fold and its mirror image are two steps of one row, and one line.
     row_line: Option<(RowEdit, usize, u64)>,
+    /// A plane was opened: the first `opened` is the plane the program
+    /// starts with, also when it starts in the gallery.
+    opened: bool,
+    /// The name of the plane last saved, for the `saved_as` that follows.
+    saving: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,7 +192,22 @@ impl Timeline {
             self.row_line = Some(key);
             self.totals.row(edit);
         }
-        if let Some(text) = describe(event) {
+        let text = match event {
+            Event::Opened { plane } if !self.opened => Some(format!("started with {}", plane_words(plane))),
+            Event::SavedAs { id } => Some(match self.saving.take() {
+                Some(name) => format!("saved as {name:?} ({id})"),
+                None => format!("saved as {id}"),
+            }),
+            event => describe(event),
+        };
+        match event {
+            Event::Opened { .. } => self.opened = true,
+            Event::Shelf { action: ShelfAction::Save { plane_name } | ShelfAction::SaveAsCopy { plane_name } } => {
+                self.saving = plane_name.clone()
+            }
+            _ => {}
+        }
+        if let Some(text) = text {
             self.lines.push(Line::at(entry, text));
         }
     }
@@ -334,6 +363,12 @@ fn describe(event: &Event) -> Option<String> {
         },
         Event::FoldUndone => "undo".to_owned(),
         Event::FoldRedone => "redo".to_owned(),
+        // A crease, or a line whose steps need no move: no list to choose
+        // from.
+        Event::LineOffered { at_step, after_row, moves, steps } if moves.is_empty() => {
+            let kinds: Vec<String> = steps.iter().map(step_kind).collect();
+            format!("{}: {}, no move to choose", line_place(*at_step, *after_row), kinds.join(" and "))
+        }
         Event::LineOffered { at_step, after_row, moves, .. } => {
             let moves: Vec<String> = moves
                 .iter()
@@ -352,7 +387,17 @@ fn describe(event: &Event) -> Option<String> {
         Event::ShapeRefused { control, reason } => format!("shape refused at the {control}: {reason:?}"),
         Event::PaperChanged { paper } => format!("paper changed: {paper:?}"),
         Event::MirrorChanged { .. } => "mirror line changed".to_owned(),
-        Event::ShapeSettled { .. } => "shape set".to_owned(),
+        Event::ShapeSettled { sliders, .. } if sliders.is_empty() => "shape set".to_owned(),
+        Event::ShapeSettled { sliders, .. } => {
+            let sliders: Vec<String> = sliders
+                .iter()
+                .map(|change| match change {
+                    SliderChange::Set { slider, degrees } => format!("{slider} {degrees:.1}°"),
+                    SliderChange::Gone { slider } => format!("{slider} gone"),
+                })
+                .collect();
+            format!("shape set: {}", sliders.join(", "))
+        }
         Event::Thrown { throw, how, settings, paper, release, file } => format!(
             "throw {}: {:.2} m/s, {:.1}° up, {:.1}° across, nose {:.1}°, bank {:.1}° ({how:?}, {paper:?} paper){}; {file}",
             throw.get(),
@@ -407,15 +452,27 @@ fn plane_words(plane: &PlaneRef) -> String {
     }
 }
 
+/// What the player did on the shelf, by the names the player read; format
+/// 3 and older by ids only.
 fn shelf_words(action: &ShelfAction) -> String {
+    // `"Wide Dart" (saved-3)`, or the id alone.
+    let plane = |name: &Option<String>, id: &str| match name {
+        Some(name) => format!("{name:?} ({id})"),
+        None => id.to_owned(),
+    };
+    let named = |name: &Option<String>| name.as_ref().map(|name| format!(" {name:?}")).unwrap_or_default();
     match action {
-        ShelfAction::Save => "save".to_owned(),
-        ShelfAction::SaveAsCopy => "save as a copy".to_owned(),
-        ShelfAction::SaveToFile => "save to a file".to_owned(),
+        ShelfAction::Save { plane_name } => format!("save{}", named(plane_name)),
+        ShelfAction::SaveAsCopy { plane_name } => format!("save as a copy{}", named(plane_name)),
+        ShelfAction::SaveToFile { plane_name } => format!("save{} to a file", named(plane_name)),
         ShelfAction::ChooseFile => "open a file".to_owned(),
-        ShelfAction::Rename { id, name } => format!("rename {id} to {name:?}"),
-        ShelfAction::Duplicate { id } => format!("duplicate {id}"),
-        ShelfAction::Delete { id } => format!("delete {id}"),
+        ShelfAction::Rename { id, name, old_name } => format!("rename {} to {name:?}", plane(old_name, id)),
+        ShelfAction::Duplicate { id, plane_name, copy } => {
+            let copy =
+                copy.as_ref().map(|copy| format!(" into {:?} ({})", copy.plane_name, copy.id)).unwrap_or_default();
+            format!("duplicate {}{copy}", plane(plane_name, id))
+        }
+        ShelfAction::Delete { id, plane_name } => format!("delete {}", plane(plane_name, id)),
         ShelfAction::OpenFile { name } => format!("open the file {name:?}"),
     }
 }
@@ -451,5 +508,63 @@ mod tests {
 
         journal.emit(Event::Ended);
         assert!(summary(&log.entries()).contains("End: the program closed in order at"));
+    }
+
+    /// Weaknesses 6, 7 and 9 of the review R14: the shelf by the names the
+    /// player read, the slider set with its value, a crease's row, the
+    /// first plane as the one the program starts with.
+    #[test]
+    fn the_timeline_names_planes_sliders_and_creases_as_the_player_reads_them() {
+        use crate::journal::event::{SavedPlane, SliderChange};
+        let (sink, log) = MemorySink::new();
+        let journal = Journal::new(sink, About::now(Mode::Events, "test".into(), Wall::UTC));
+        journal.emit(Event::Opened { plane: PlaneRef::Gallery { id: "classic_dart".into() } });
+        journal.emit(Event::LineOffered {
+            at_step: 0,
+            after_row: Some(0),
+            steps: vec![paper_fold::Preset::ClassicDart.program().steps[0].clone()],
+            moves: Vec::new(),
+        });
+        let sliders = vec![
+            SliderChange::Set { slider: "Wing angle".into(), degrees: 150.0 },
+            SliderChange::Gone { slider: "Bend 2".into() },
+        ];
+        journal.emit(Event::ShapeSettled { shape: paper_fold::Shape::default(), sliders });
+        journal.emit(Event::Shelf { action: ShelfAction::SaveAsCopy { plane_name: Some("Classic dart 2".into()) } });
+        journal.emit(Event::SavedAs { id: "p-7".into() });
+        journal.emit(Event::Shelf {
+            action: ShelfAction::Rename {
+                id: "p-7".into(),
+                name: "Glider".into(),
+                old_name: Some("Classic dart 2".into()),
+            },
+        });
+        let copy = SavedPlane { id: "p-8".into(), plane_name: "Glider 2".into() };
+        journal.emit(Event::Shelf {
+            action: ShelfAction::Duplicate { id: "p-7".into(), plane_name: Some("Glider".into()), copy: Some(copy) },
+        });
+        journal
+            .emit(Event::Shelf { action: ShelfAction::Delete { id: "p-7".into(), plane_name: Some("Glider".into()) } });
+        journal.emit(Event::Opened { plane: PlaneRef::Saved { id: "p-8".into() } });
+        let text = summary(&log.entries());
+        for line in [
+            "started with the gallery's classic_dart",
+            "line on the unfolded sheet: Crease, no move to choose",
+            "shape set: Wing angle 150.0°, Bend 2 gone",
+            "save as a copy \"Classic dart 2\"",
+            "saved as \"Classic dart 2\" (p-7)",
+            "rename \"Classic dart 2\" (p-7) to \"Glider\"",
+            "duplicate \"Glider\" (p-7) into \"Glider 2\" (p-8)",
+            "delete \"Glider\" (p-7)",
+            "opened the saved plane p-8",
+        ] {
+            assert!(text.contains(line), "{line}: {text}");
+        }
+        // A format 3 line, without names, reads and says what it can.
+        let old: Entry = serde_json::from_str(
+            r#"{"t":1.0,"frame":2,"clock":"10:00:00","kind":"shelf","action":{"action":"delete","id":"p-7"}}"#,
+        )
+        .expect("a format 3 line reads");
+        assert_eq!(describe(old.event()).as_deref(), Some("delete p-7"));
     }
 }
