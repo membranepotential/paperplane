@@ -12,8 +12,8 @@ use std::collections::BTreeSet;
 
 use paper_geom::{ConvexPolygon, DVec2, LENGTH_EPS, Line2, Split};
 
-use crate::crease_pattern::{GuideLine, split_by_guides};
-use crate::cut::Piece;
+use crate::guide::{GuideLine, split_by_guides};
+use crate::piece::Piece;
 use crate::{Facet, FoldError, Location, Mark};
 
 /// A line passes through a corner of a facet if it comes this close to it.
@@ -272,7 +272,7 @@ fn narrow_part(facet: &Facet, polygon: &ConvexPolygon, parts: &[&ConvexPolygon],
 /// A line must not cut a sliver off a facet of `layers`: both parts of
 /// every facet that it crosses are [`FINEST_DETAIL`] wide. A line through a
 /// corner at a very small angle to an edge fails, and one that crosses a
-/// pointed corner near its tip. `pieces` are the facets as [`crate::cut::cut`] by the
+/// pointed corner near its tip. `pieces` are the facets as [`crate::piece::cut`] by the
 /// line. The error is the narrow part: its longest edge, or the corner that
 /// the line cuts off if that part is too small to exist.
 ///

@@ -10,8 +10,9 @@ mod moves;
 use paper_geom::{Angle, DVec2, DVec3, LENGTH_EPS, Line2};
 use proptest::prelude::*;
 
-use crate::cut::{cut, settle};
+use crate::cut::settle;
 use crate::joined::{lies_on, shared_edge};
+use crate::piece::cut;
 use crate::program::Motion;
 use crate::{
     CreaseKind, Direction, FlapChoice, FoldError, FoldProgram, HingeAngle, LineSpec, Packet, Paper, PlaneGeometry,

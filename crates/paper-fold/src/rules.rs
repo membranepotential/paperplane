@@ -6,9 +6,10 @@ use std::collections::BTreeSet;
 
 use paper_geom::{ConvexPolygon, LENGTH_EPS, Line2, Side, Thickness};
 
-use crate::cut::{Part, Piece};
+use crate::cut::Part;
 use crate::joined::{Joined, lies_on};
 use crate::overlap::{Bounds, edge_lines, overlap};
+use crate::piece::Piece;
 use crate::{Direction, FoldError, Location, Mark, Packet};
 
 /// A flap must reach at least this many bend radii past the fold line. A flap

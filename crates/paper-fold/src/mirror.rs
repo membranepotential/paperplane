@@ -8,13 +8,14 @@
 use paper_geom::{Angle, ConvexPolygon, DVec2, Isometry2, Line2};
 
 use crate::construction::constructed_line;
-use crate::crease_pattern::GuideLine;
-use crate::cut::{Cut, Part, cut, cut_bend, cut_for, flap_groups};
+use crate::cut::{Cut, Part, cut_bend, cut_for, flap_groups};
 use crate::detail::{FINEST_DETAIL, numbering_line};
+use crate::guide::GuideLine;
 use crate::joined::joined_pairs;
 use crate::motion::{directions, halves};
 use crate::packet::{CreasePiece, StepRecord};
 use crate::paper::Paper;
+use crate::piece::cut;
 use crate::program::Motion;
 use crate::step::crease_of;
 use crate::{

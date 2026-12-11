@@ -1,57 +1,14 @@
 //! From a line construction to a line on the packet (D7): the points of the
 //! paper that a construction names are found on the packet, a point a hair
-//! beside a corner means the corner, and the line is built from them.
-//! [`resolve_line`] then moves it onto the corners it passes too closely,
-//! see `detail`.
+//! beside a corner means the corner, and the line is built from them. The
+//! cut of a step then moves it onto the corners it passes too closely, see
+//! `detail` and [`crate::resolve_line`].
 
 use paper_geom::{DVec2, LENGTH_EPS, Line2};
 
-use crate::crease_pattern::GuideLine;
-use crate::cut::{Cut, cut_all};
 use crate::detail::FINEST_DETAIL;
 use crate::packet::locate;
-use crate::{Facet, FoldError, LineSpec, Location, Packet, Paper, PaperPoint};
-
-/// The line of a step on the packet, and how it came from its construction.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ResolvedLine {
-    /// The line exactly as the construction gives it.
-    pub constructed: Line2,
-    /// The line that the step uses. The paper on its left moves.
-    pub line: Line2,
-    /// The corners that the line was moved onto, one or two. Empty if the
-    /// step uses the constructed line as it is.
-    pub snapped_to: Vec<Location>,
-}
-
-impl ResolvedLine {
-    /// True if the line was moved onto corners.
-    pub fn is_snapped(&self) -> bool {
-        !self.snapped_to.is_empty()
-    }
-}
-
-/// Turns a line construction into the directed line on the packet that a
-/// crease step along it marks. The paper on its left is the part that a
-/// fold moves.
-///
-/// A line that passes a corner at less than a hundredth of a millimetre
-/// without going through it is moved onto the corner. The moved line stays
-/// within a hundredth of a millimetre of the constructed one over the whole
-/// packet, so a fold along it puts every point of the paper within two
-/// hundredths of the place the construction asks for. If no such line goes
-/// through all these corners, the line is refused as [`FoldError::Sliver`].
-/// The ends and crossings of guide lines count as corners, and a line that
-/// runs a hair beside a guide line is refused as [`FoldError::NearGuide`] (D71).
-///
-/// A fold looks only at the paper it moves, so its line depends on the
-/// choice of flaps too: [`crate::preview_step`] gives it.
-pub fn resolve_line(packet: &Packet, line: &LineSpec) -> Result<ResolvedLine, FoldError> {
-    crate::probe::count();
-    let constructed = constructed_line(packet.paper(), packet.facets(), line)?;
-    let Cut { line, onto, .. } = cut_all(packet.facets(), &GuideLine::all(packet), constructed)?;
-    Ok(ResolvedLine { constructed, line, snapped_to: onto })
-}
+use crate::{Facet, FoldError, LineSpec, Paper, PaperPoint};
 
 /// The line exactly as its construction gives it.
 pub(crate) fn constructed_line(paper: &Paper, facets: &[Facet], line: &LineSpec) -> Result<Line2, FoldError> {

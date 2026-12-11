@@ -5,14 +5,15 @@
 
 use paper_geom::{ConvexPolygon, Isometry2, Line2};
 
-use crate::construction::{ResolvedLine, constructed_line};
-use crate::crease_pattern::GuideLine;
-use crate::cut::{Cut, Flap, Part, Piece, cut, cut_all, cut_for, flap_groups, flaps_of, settle};
+use crate::construction::constructed_line;
+use crate::cut::{Cut, Flap, Part, cut_all, cut_for, flap_groups, flaps_of, settle};
 use crate::detail::numbering_line;
+use crate::guide::GuideLine;
 use crate::joined::{Joined, joined_pairs};
 use crate::layers::{Crossing, lie_flat, passes_through};
 use crate::motion::{NoSpineAt, Plan, directions, halves};
 use crate::packet::{CreasePiece, StepRecord};
+use crate::piece::{Piece, cut};
 use crate::program::Motion;
 use crate::rules::{
     check_blocked, check_tear, check_thickness, require_a_fold, require_few_facets, require_paper_on_both_sides,
@@ -21,6 +22,47 @@ use crate::{
     Direction, Facet, FoldError, FoldFailure, FoldProgram, LineSpec, Location, Mark, Packet, PlaneGeometry, ShapeError,
     Step, shape,
 };
+
+/// The line of a step on the packet, and how it came from its construction.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedLine {
+    /// The line exactly as the construction gives it.
+    pub constructed: Line2,
+    /// The line that the step uses. The paper on its left moves.
+    pub line: Line2,
+    /// The corners that the line was moved onto, one or two. Empty if the
+    /// step uses the constructed line as it is.
+    pub snapped_to: Vec<Location>,
+}
+
+impl ResolvedLine {
+    /// True if the line was moved onto corners.
+    pub fn is_snapped(&self) -> bool {
+        !self.snapped_to.is_empty()
+    }
+}
+
+/// Turns a line construction into the directed line on the packet that a
+/// crease step along it marks. The paper on its left is the part that a
+/// fold moves.
+///
+/// A line that passes a corner at less than a hundredth of a millimetre
+/// without going through it is moved onto the corner. The moved line stays
+/// within a hundredth of a millimetre of the constructed one over the whole
+/// packet, so a fold along it puts every point of the paper within two
+/// hundredths of the place the construction asks for. If no such line goes
+/// through all these corners, the line is refused as [`FoldError::Sliver`].
+/// The ends and crossings of guide lines count as corners, and a line that
+/// runs a hair beside a guide line is refused as [`FoldError::NearGuide`] (D71).
+///
+/// A fold looks only at the paper it moves, so its line depends on the
+/// choice of flaps too: [`crate::preview_step`] gives it.
+pub fn resolve_line(packet: &Packet, line: &LineSpec) -> Result<ResolvedLine, FoldError> {
+    crate::probe::count();
+    let constructed = constructed_line(packet.paper(), packet.facets(), line)?;
+    let Cut { line, onto, .. } = cut_all(packet.facets(), &GuideLine::all(packet), constructed)?;
+    Ok(ResolvedLine { constructed, line, snapped_to: onto })
+}
 
 /// The flaps that a fold or bend along `line` can choose from: the sets of
 /// facets with paper on the left of the line, ordered from the top of the
