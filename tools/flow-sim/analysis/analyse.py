@@ -107,6 +107,16 @@ def row(name: str, r: Means, ut: float | None, chord: float | None) -> str:
     return out
 
 
+def flight(name: str, s: Series, ut: float | None, chord: float | None) -> str:
+    """One flight to the ground: where and when it ends, and how far the section turned."""
+    th = s.theta - s.theta[0]
+    scale_x, scale_t, ux, ut_name = (chord, chord / ut, "m", "s") if ut and chord else (1.0, 1.0, "chords", "chords per ut")
+    return (f"{name}: ends after {s.t[-1] * scale_t:.2f} {ut_name} at x {s.x[-1] * scale_x:+.2f} {ux}, "
+            f"y {s.y[-1] * scale_x:+.2f} {ux} (highest {s.y.max() * scale_x:+.2f}); "
+            f"turned {math.degrees(th[-1]):+.0f} deg in the end, between {math.degrees(th.min()):+.0f} and {math.degrees(th.max()):+.0f} deg; "
+            f"{len(crossings(s.t, s.vx))} reversals; fastest fall {-s.vy.min():.2f} ut")
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("csv", nargs="+")
@@ -114,9 +124,13 @@ def main() -> None:
     p.add_argument("--until", type=float, default=math.inf)
     p.add_argument("--ut", type=float)
     p.add_argument("--chord", type=float)
+    p.add_argument("--flight", action="store_true", help="one flight to the ground instead of mean values")
     a = p.parse_args()
     for path in a.csv:
         s = load(path)
+        if a.flight:
+            print(flight(path.rsplit("/", 1)[-1].removesuffix(".csv"), s, a.ut, a.chord))
+            continue
         print(row(path.rsplit("/", 1)[-1].removesuffix(".csv"), means(s, a.skip, a.until), a.ut, a.chord))
 
 

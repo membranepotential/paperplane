@@ -132,12 +132,22 @@ def cmd_loads(a) -> None:
         # the simulation's force, turned into body axes
         sfx = (s.fx[m][i] * cs[i] + s.fy[m][i] * sn[i])
         sfy = (-s.fx[m][i] * sn[i] + s.fy[m][i] * cs[i])
+        # Thin-plate theory for attached flow (Theodorsen), per span, with the share `lag` of the
+        # circulation: the lift at the quarter chord from the flow through the three-quarter point,
+        # and the couple that resists turning, which does not depend on the circulation.
+        lead = math.copysign(1.0, vxb[i])
+        thr = -(vyb[i] - w[i] * lead * c / 4)
+        lift = math.pi * pm.RHO * c * abs(vxb[i]) * thr * plate.span
+        couple = -math.pi / 16 * pm.RHO * abs(vxb[i]) * c ** 3 * w[i] * plate.span
+        thin = [(k * lift + fy_added) / weight for k in (1.0, a.lag)] + \
+               [(k * lift * lead * c / 4 + couple + tau_added) / (weight * c) for k in (1.0, a.lag)]
         out.append([s.t[m][i], math.degrees(math.atan2(-vyb[i], abs(vxb[i]))), math.hypot(vxb[i], vyb[i]) / ut, s.omega[m][i],
                     sfx, fx / weight, sfy, (fy + fy_added) / weight, fy_added / weight,
-                    s.mom[m][i], (tau + tau_added) / (weight * c), tau_added / (weight * c)])
-    cols = "t,angle_of_attack_deg,speed,omega,sim_fx,fast_fx,sim_fn,fast_fn,fast_fn_added,sim_mom,fast_mom,fast_mom_added"
-    np.savetxt(a.o, np.array(out), delimiter=",", fmt="%.5f", header=cols, comments="")
-    o = np.array(out)
+                    s.mom[m][i], (tau + tau_added) / (weight * c), tau_added / (weight * c), *thin])
+    cols = ("t,angle_of_attack_deg,speed,omega,sim_fx,fast_fx,sim_fn,fast_fn,fast_fn_added,sim_mom,fast_mom,fast_mom_added,"
+            "thin_fn,thin_fn_lag,thin_mom,thin_mom_lag")
+    o = np.array(out)[2 * k:len(out) - 2 * k]          # the derivatives are wrong at the ends of the window
+    np.savetxt(a.o, o, delimiter=",", fmt="%.5f", header=cols, comments="")
     print(f"{a.o}: rms over t = {o[0, 0]:.1f} to {o[-1, 0]:.1f}: normal force sim {np.sqrt(np.mean(o[:, 6] ** 2)):.3f} fast {np.sqrt(np.mean(o[:, 7] ** 2)):.3f}, "
           f"difference {np.sqrt(np.mean((o[:, 6] - o[:, 7]) ** 2)):.3f}; chord force sim {np.sqrt(np.mean(o[:, 4] ** 2)):.3f} fast {np.sqrt(np.mean(o[:, 5] ** 2)):.3f}, "
           f"difference {np.sqrt(np.mean((o[:, 4] - o[:, 5]) ** 2)):.3f}; moment sim {np.sqrt(np.mean(o[:, 9] ** 2)):.4f} fast {np.sqrt(np.mean(o[:, 10] ** 2)):.4f}, "
@@ -169,6 +179,7 @@ def main() -> None:
     l = sub.add_parser("loads"); add_plate(l); l.add_argument("csv"); l.add_argument("-o", required=True)
     l.add_argument("--t0", type=float, default=0.0); l.add_argument("--t1", type=float, default=math.inf)
     l.add_argument("--smooth", type=int, default=9)
+    l.add_argument("--lag", type=float, default=0.73, help="share of the circulation in the thin-plate columns")
     a = p.parse_args()
     if a.cmd == "cli" and a.rest and a.rest[0] == "--":
         a.rest = a.rest[1:]
