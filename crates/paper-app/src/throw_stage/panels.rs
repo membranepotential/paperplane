@@ -28,7 +28,7 @@ use crate::screen::{Areas, PanelAreas, ScreenFrame};
 use crate::state::Step;
 use crate::ui::registry::{self, TestId};
 use crate::ui::theme;
-use crate::ui::widgets::{self, Scale, Tone, Unit};
+use crate::ui::widgets::{self, Names, Scale, Tone, Unit};
 
 /// What the player asked for with a control of the screen.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -308,8 +308,8 @@ fn paper_note(ui: &mut Ui, session: &Session, paper: Paper) {
 /// a named mark where it starts to loop, at the places the slider's handle
 /// has for those speeds. `folds` is the slowest speed at which a throw can
 /// fold the plane up ([`super::Session::can_fold_from`], D77), a second
-/// named mark. Test
-/// names: `throw-speed`, `throw-speed-number`, `throw-speed-band` and
+/// named mark. The marks' names stand in one row that is always there.
+/// Test names: `throw-speed`, `throw-speed-number`, `throw-speed-band` and
 /// `throw-speed-mark-1`, `-2` for the marks in that order.
 fn speed_slider(ui: &mut Ui, speed: &mut f64, speeds: Option<&SpeedRange>, folds: Option<f64>) {
     let loops = speeds.map(|speeds| (speeds.loops_above, text::LOOPS));
@@ -318,7 +318,10 @@ fn speed_slider(ui: &mut Ui, speed: &mut f64, speeds: Option<&SpeedRange>, folds
         .chain(folds.map(|at| (at, text::MAY_FOLD)))
         .filter(|(at, _)| range::SPEED.contains(at))
         .collect();
-    let scale = Scale { band: speeds.map(|speeds| speeds.slowest..=speeds.fastest), marks: &marks };
+    // The row of names is there before the first mark: a mark found while
+    // the player types a speed moves nothing (D80).
+    let band = speeds.map(|speeds| speeds.slowest..=speeds.fastest);
+    let scale = Scale { band, marks: &marks, names: Names::OneRowKept };
     let id = TestId::new("throw-speed");
     widgets::number_slider(ui, id, text::SPEED, speed, range::SPEED, Unit::MetresPerSecond, &scale);
 }

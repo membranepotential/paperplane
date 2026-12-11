@@ -2,11 +2,14 @@
 //! in sight, the hints fit, and entering the step does not hold up a frame.
 
 use egui::{Key, Rect};
+use paper_fold::Preset;
 
 use super::{FRAME, Player};
+use crate::core::Core;
 use crate::graphics::{Api, Graphics};
 use crate::headless::Headless;
-use crate::state::Step;
+use crate::plane::{Origin, Plane};
+use crate::state::{App, Step};
 use crate::throw_stage::phase::{Aiming, Hand, Phase};
 use crate::throw_stage::settings::{Paper, ThrowMode};
 use crate::throw_stage::{release_point, text};
@@ -338,4 +341,27 @@ fn the_line_of_the_scan_for_the_mark_moves_nothing() {
             assert_eq!(during, after, "{name}, {mode:?}: nothing moves when the scan ends");
         }
     }
+}
+
+/// The scan finds the stiff Basic's mark "can fold up" while the player
+/// looks at the speed slider. The row of the marks' names is there from the
+/// start, so the new name moves nothing (D80).
+#[test]
+fn the_mark_the_scan_finds_moves_nothing() {
+    let core = Core::new(App::with_plane(Plane::new(Origin::Preset(Preset::TheBasic))));
+    let mut player = Player::at_first_sight(Headless::with_core(core, 1280.0, 800.0));
+    player.state().mode = ThrowMode::Exact;
+    player.app.advance(FRAME);
+    player.bend_now();
+    let release = text::release_error(player.handling().yaw_stability(), Paper::Stiff);
+    let changing = [text::SEEKING_MARK, &release, text::MAY_FOLD];
+    player.app.advance(FRAME);
+    let during = places(&player, &changing);
+    let angles = player.state().mark_angles();
+    assert!(player.session().airframe.seeks_mark(angles, Paper::Stiff), "the scan runs");
+    assert!(!player.app.shows_text(text::MAY_FOLD), "no mark yet");
+    player.until_marked(Paper::Stiff);
+    assert!(player.session().can_fold_from(angles, Paper::Stiff).is_some(), "the Basic has a mark");
+    assert!(player.app.shows_text(text::MAY_FOLD), "the slider names it");
+    assert_eq!(during, places(&player, &changing), "nothing moves when the mark comes");
 }

@@ -54,6 +54,22 @@ pub struct Scale<'a> {
     /// Values with a name, such as the stall angle: each a tick across the
     /// rail with its name beside it.
     pub marks: &'a [(f64, &'a str)],
+    /// How the names stand below a rail that lies across.
+    pub names: Names,
+}
+
+/// How the names of a scale's marks stand below a rail that lies across.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Names {
+    /// Each under its tick, and a row lower where it would run into the
+    /// name before it: as many rows as that takes, none without a mark.
+    #[default]
+    Stacked,
+    /// In one row, which is there also without a mark; a name that would run
+    /// into another moves aside. A mark that comes or goes, such as one the
+    /// program finds while the player looks, then moves nothing below the
+    /// scale (D80).
+    OneRowKept,
 }
 
 impl Scale<'_> {
@@ -70,8 +86,7 @@ fn share(range: &RangeInclusive<f64>, value: f64) -> f32 {
 }
 
 /// The names of a scale's marks below a rail that lies across: each stands
-/// under its tick where there is room, and a row lower where it would run
-/// into the name before it.
+/// under its tick where there is room, and otherwise as [`Names`] says.
 struct MarkNames {
     /// Per mark: its tick, counted from the rail's left end; its name; the
     /// name's left edge, counted the same way; its row.
@@ -91,19 +106,42 @@ impl MarkNames {
             .map(|(at, name)| (x_of(*at), ui.painter().layout_no_wrap((*name).to_owned(), font.clone(), theme::PENCIL)))
             .collect();
         marks.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut row_ends: Vec<f32> = Vec::new();
-        let names = marks
-            .into_iter()
-            .map(|(tick, name)| {
-                let name_width = name.size().x;
-                let left = (tick - name_width / 2.0).clamp(0.0, (width - name_width).max(0.0));
-                let row = row_ends.iter().position(|end| end + theme::SPACE_1 <= left).unwrap_or(row_ends.len());
-                row_ends.resize(row_ends.len().max(row + 1), 0.0);
-                row_ends[row] = left + name_width;
-                (tick, name, left, row)
-            })
-            .collect();
-        MarkNames { names, row_height, rows: row_ends.len() }
+        let under_tick =
+            |tick: f32, name: &Galley| (tick - name.size().x / 2.0).clamp(0.0, (width - name.size().x).max(0.0));
+        match scale.names {
+            Names::Stacked => {
+                let mut row_ends: Vec<f32> = Vec::new();
+                let names = marks
+                    .into_iter()
+                    .map(|(tick, name)| {
+                        let left = under_tick(tick, &name);
+                        let row =
+                            row_ends.iter().position(|end| end + theme::SPACE_1 <= left).unwrap_or(row_ends.len());
+                        row_ends.resize(row_ends.len().max(row + 1), 0.0);
+                        row_ends[row] = left + name.size().x;
+                        (tick, name, left, row)
+                    })
+                    .collect();
+                MarkNames { names, row_height, rows: row_ends.len() }
+            }
+            Names::OneRowKept => {
+                let mut lefts: Vec<f32> = marks.iter().map(|(tick, name)| under_tick(*tick, name)).collect();
+                // Each right of the one before, then each left of the one
+                // after and inside the rail.
+                let mut end = f32::NEG_INFINITY;
+                for (left, (_, name)) in lefts.iter_mut().zip(&marks) {
+                    *left = left.max(end + theme::SPACE_1);
+                    end = *left + name.size().x;
+                }
+                let mut next = width + theme::SPACE_1;
+                for (left, (_, name)) in lefts.iter_mut().zip(&marks).rev() {
+                    *left = left.min(next - theme::SPACE_1 - name.size().x).max(0.0);
+                    next = *left;
+                }
+                let names = marks.into_iter().zip(lefts).map(|((tick, name), left)| (tick, name, left, 0)).collect();
+                MarkNames { names, row_height, rows: 1 }
+            }
+        }
     }
 
     fn height(&self) -> f32 {
