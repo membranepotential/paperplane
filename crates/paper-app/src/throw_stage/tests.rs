@@ -7,7 +7,7 @@ use paper_flight::{Ending, Environment, Handling, Landing, Obstacle, PHYSICS_DT,
 use paper_geom::{Angle, DQuat, DVec3};
 
 use super::flight::{Airframe, FAST_STEPS_PER_FRAME, Flight, Flown, Pace, Readiness, STEPS_PER_FRAME, interval};
-use super::phase::{Flying, Landed, Phase, ThrowOrigin};
+use super::phase::{Flying, Landed, Phase, SetThrow, ThrowOrigin};
 use super::session::Session;
 use super::settings::{Aim, Paper, ReleaseAngles, Strength, ThrowMode, ThrowSettings};
 use super::{ThrowState, panels, record, text};
@@ -23,6 +23,7 @@ mod input;
 mod landing;
 mod layout;
 mod pictures;
+mod repeating;
 mod report;
 mod snapshots;
 mod throwing;
@@ -218,6 +219,21 @@ impl Player {
         self.until_done(20.0);
     }
 
+    /// Aims at `at` with the mouse and throws nothing: a press on the hall,
+    /// called off with Escape. The plane is in the open hand again.
+    fn aim_at(&mut self, at: Pos2) {
+        self.press(at);
+        self.key_down(Key::Escape);
+        self.key_up(Key::Escape);
+        self.release(at);
+    }
+
+    /// Lets the screen settle after it changed: a moment longer than a
+    /// double click lasts.
+    fn settle(&mut self) {
+        self.app.advance(0.5);
+    }
+
     /// How the plane in the hand handles.
     fn handling(&mut self) -> Handling {
         *self.session().airframe.handling()
@@ -234,7 +250,8 @@ impl Player {
     fn show_landed(&mut self, flown: Flown) {
         self.state().log.add(flown.path(record::LINE_POINTS));
         let session = self.session();
-        let landed = Landed { shown_for: 1.0, ..Landed::new(flown, ThrowOrigin::Exact, &session.airframe) };
+        let origin = ThrowOrigin::Player(SetThrow::Exact(flown.thrown));
+        let landed = Landed { shown_for: 1.0, ..Landed::new(flown, origin, &session.airframe) };
         session.phase = Phase::Landed(landed);
         // The camera goes to the plane.
         self.app.advance(2.5);

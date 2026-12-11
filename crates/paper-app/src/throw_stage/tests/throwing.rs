@@ -24,11 +24,17 @@ fn fill(player: &Player) -> f32 {
     player.app.control("charge-fill").expect("the gauge shows while a throw is charged").rect.height()
 }
 
+/// A press on the hall aims there, and the aim follows the pointer while
+/// the button is down. A pointer that only passes over the hall aims
+/// nothing (review R21).
 #[test]
-fn the_plane_in_the_hand_and_the_arc_follow_the_pointer() {
+fn the_plane_in_the_hand_and_the_arc_follow_the_pressed_pointer() {
     let mut player = Player::desktop();
+    let resting = player.state().aim;
     let high_right = player.in_view(0.85, 0.8);
     player.app.mouse_move(high_right);
+    assert_eq!(player.state().aim, resting, "a pointer over the hall aims nothing");
+    player.press(high_right);
     let aim = player.state().aim;
     assert!(aim.elevation.degrees() > 30.0 && aim.heading.degrees() > 15.0, "{aim:?}");
     let (nose, arc_end) = hand_and_arc(&player);
@@ -44,6 +50,12 @@ fn the_plane_in_the_hand_and_the_arc_follow_the_pointer() {
     let (nose, arc_end) = hand_and_arc(&player);
     assert!(nose.y < 0.1 && nose.z < -0.1, "{nose}");
     assert!(arc_end.z < -0.2 && arc_end.y < 0.1, "a flat throw's arc ends on the floor: {arc_end}");
+    // Called off, the aim stays where the player left it.
+    player.key_down(Key::Escape);
+    player.key_up(Key::Escape);
+    player.release(low_left);
+    player.app.mouse_move(high_right);
+    assert!(!charging(&player) && player.state().aim == aim, "the aim stays: {:?}", player.state().aim);
 
     assert!(player.app.shows_text(&Unit::Degrees.format(aim.elevation.degrees())), "the panel names the angle");
     // The arc is the path of a heavy ball thrown so: it reaches the floor,
@@ -103,9 +115,8 @@ fn a_hard_throw_is_released_a_little_off_and_the_card_says_how() {
     let throw = || {
         let mut player = Player::desktop();
         let aim = player.in_view(0.5, 0.5);
-        player.app.mouse_move(aim);
-        let aimed = player.state().aim;
         player.press(aim);
+        let aimed = player.state().aim;
         player.app.advance(1.5);
         player.release(aim);
         (player, aimed)

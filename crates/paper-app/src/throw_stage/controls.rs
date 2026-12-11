@@ -12,10 +12,6 @@ use crate::screen::ScreenFrame;
 pub(super) struct Controls {
     /// The free part of the view.
     pub(super) view: Rect,
-    /// Where the pointer moved to in this frame, over the view with no
-    /// button down. A pointer that rests does not aim, so the arrow keys
-    /// can.
-    pub(super) hover: Option<Pos2>,
     /// The main button or a finger went down on the view in this frame,
     /// here. Also when it came up again within the frame, as a tap does on
     /// a device that draws slowly.
@@ -98,7 +94,7 @@ impl Controls {
         let response = &frame.view.response;
         // Asked before `ui.input`: each of these reads egui's state itself.
         let on_view = response.is_pointer_button_down_on();
-        let (hovered, hover, clicked) = (response.hovered(), response.hover_pos(), response.clicked());
+        let (hovered, clicked) = (response.hovered(), response.clicked());
         let dragged = response.dragged_by(PointerButton::Primary);
         let turned = response.dragged_by(PointerButton::Secondary);
         // A key belongs to the control that has the focus, such as a slider
@@ -131,7 +127,6 @@ impl Controls {
             };
             Controls {
                 view: frame.view.rect,
-                hover: hover.filter(|_| !pointer.any_down() && pointer.delta() != Vec2::ZERO),
                 pressed: pointer.interact_pos().filter(|_| pointer.primary_pressed() && (on_view || clicked)),
                 pointer: pointer.interact_pos(),
                 held: on_view && pointer.primary_down(),

@@ -33,7 +33,8 @@ pub const TILT: &str = "Tilt";
 pub const BANK: &str = "Bank";
 // `SERIES`, `RANGE` and the hints of a series name its number of throws.
 const _: () = assert!(super::SERIES_THROWS == 20, "the texts of a series say 20 throws");
-pub const AIM_HELP: &str = "Move the pointer over the hall to aim. Press and hold to charge, let go to throw.";
+pub const AIM_HELP: &str =
+    "Press on the hall where the throw should go and hold to charge. Move to correct the aim, let go to throw.";
 pub const AIM_HELP_TOUCH: &str = "Put a finger on the hall and drag to aim. Hold to charge, lift to throw.";
 pub const STRAIGHT: &str = "straight";
 
@@ -553,7 +554,7 @@ pub fn paper_of_series(paper: Paper, folded: usize, of: usize) -> String {
 }
 
 // The hint line. The lines for touch fit a phone 320 points wide.
-pub const HINT_AIM: &str = "Move to aim, press and hold to charge, let go to throw. Drag with the right button to turn the view, scroll to zoom.";
+pub const HINT_AIM: &str = "Press on the hall to aim and hold to charge, let go to throw. Drag with the right button to turn the view, scroll to zoom.";
 pub const HINT_AIM_TOUCH: &str = "Drag to aim, hold to charge, lift to throw.";
 pub const HINT_EXACT: &str =
     "Set the throw at the left, then press Throw or Space. Drag the hall to turn the view, scroll to zoom.";

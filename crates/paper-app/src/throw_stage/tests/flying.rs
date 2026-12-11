@@ -9,11 +9,11 @@ use paper_geom::Angle;
 use super::{FRAME, Player, off_the_aim};
 use crate::headless::Headless;
 use crate::state::Step;
+use crate::throw_stage::camera::lag_after_a_start;
 use crate::throw_stage::flight::{FAST_STEPS_PER_FRAME, Pace, REAL_FROM, RELEASE_PACE, STEPS_PER_FRAME};
 use crate::throw_stage::panels::step_to_change_in;
-use crate::throw_stage::phase::{Aiming, Hand, Phase};
+use crate::throw_stage::phase::{Aiming, Hand, Phase, SetThrow};
 use crate::throw_stage::settings::{ThrowMode, scatter};
-use crate::throw_stage::camera::lag_after_a_start;
 use crate::throw_stage::{MOST_SERIES_STEPS, SERIES_THROWS, SLOW_MOTION, ToldPhase, series_budget, text};
 use crate::ui::widgets::Unit;
 
@@ -171,7 +171,7 @@ fn the_result_card_puts_the_plane_back_into_the_hand_and_leads_to_the_step_of_it
     assert!(!player.app.repaint_after().is_zero(), "then the window sleeps");
 
     player.app.click("throw-again").expect("the card offers it");
-    assert!(matches!(player.phase(), Phase::Aiming(Aiming { hand: Hand::Open, refused: None })), "in the hand");
+    assert!(matches!(player.phase(), Phase::Aiming(Aiming { hand: Hand::Open, refused: None, .. })), "in the hand");
     assert!(!player.app.is_visible("throw-again"), "the card is gone");
     assert_eq!(player.state().settings(), thrown, "set up as before");
     player.throw_exact();
@@ -241,11 +241,13 @@ fn twenty_throws_by_aim_and_hold_repeat_the_aim() {
     let speed = player.flying().flight.thrown().speed;
     player.land();
     player.app.click("throw-series").expect("the tool row offers it");
+    let gauge = player.session().gauge();
     let mut seeds = Vec::new();
     for round in 1..=3 {
         player.until_done(120.0);
         let Phase::SeriesDone(done) = player.phase() else { panic!("round {round}: the series is done") };
-        assert_eq!(done.base, aim.with(speed), "round {round}: the twenty repeat the aim at the same strength");
+        let base = done.set.intended(gauge);
+        assert_eq!(base, aim.with(speed), "round {round}: the twenty repeat the aim at the same strength");
         seeds.push(done.seed);
         // "Throw it 20 times" stays where it was: twenty again, with a
         // new scatter.
@@ -471,7 +473,7 @@ fn twenty_throws_are_computed_over_many_frames_and_give_a_range_and_their_throw(
     let base = player.state().settings();
     let Phase::SeriesDone(done) = player.phase() else { panic!("the series is done") };
     assert_eq!(done.throws.len(), SERIES_THROWS);
-    assert_eq!(done.base, base);
+    assert_eq!(done.set, SetThrow::Exact(base));
     let distances: Vec<f64> = done.throws.iter().map(|throw| throw.report.numbers.distance).collect();
     let (shortest, longest) = distances.iter().fold((f64::MAX, f64::MIN), |(low, high), d| (low.min(*d), high.max(*d)));
     assert!(longest > shortest, "the throws differ: {distances:?}");

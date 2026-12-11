@@ -114,10 +114,10 @@ pub fn show(
     let (from_card, card) = match &session.phase {
         Phase::Landed(Landed { card: Card::Hidden, .. }) => (None, None),
         Phase::Landed(landed) => {
-            let marked = session.mark_of(state, landed.origin, landed.flown.paper());
+            let marked = session.mark_of(landed.origin.set(), landed.flown.paper());
             result_card(ui, view, landed, session, marked)
         }
-        Phase::SeriesDone(done) => series_card(ui, view, done, flight::is_flat_sheet(session.airframe.geometry())),
+        Phase::SeriesDone(done) => series_card(ui, view, done, session),
         Phase::Replay(replay) => replay_card(ui, view, replay, matches!(session.look, Look::Own { .. })),
         Phase::Aiming(_) | Phase::Flying(_) | Phase::Series(_) => (None, None),
     };
@@ -160,18 +160,6 @@ fn can_throw(phase: &Phase) -> bool {
         Phase::Aiming(_) | Phase::Flying(_) | Phase::Landed(_) | Phase::SeriesDone(_) => true,
         Phase::Series(_) | Phase::Replay(_) => false,
     }
-}
-
-/// Whether "Repeat the throw" can be pressed now: once a throw was made,
-/// while the plane is in the open hand or a result or a replay shows. The
-/// button is there in every phase, so nothing moves when it turns on.
-pub(super) fn can_repeat(phase: &Phase, throws: u64) -> bool {
-    throws > 0
-        && match phase {
-            Phase::Aiming(Aiming { hand, .. }) => *hand == Hand::Open,
-            Phase::Landed(_) | Phase::Replay(_) | Phase::SeriesDone(_) => true,
-            Phase::Flying(_) | Phase::Series(_) => false,
-        }
 }
 
 /// The throw panel: the switch "Paper bends" (D73), the switch between the
@@ -519,7 +507,8 @@ fn tool_row(ui: &mut Ui, rect: Rect, session: &Session, state: &ThrowState, narr
                 }
             })
             .inner;
-        let repeats = can_repeat(phase, state.throws);
+        // There in every phase, so nothing moves when it turns on (D90).
+        let repeats = phase.to_repeat().is_some();
         let repeat = widgets::tool_button(ui, TestId::new("throw-repeat"), words.repeat, false, repeats).clicked();
         let mut tool = |name: &'static str, label: &str| {
             ui.push_id(name, |ui| widgets::tool_button(ui, TestId::new(name), label, false, true)).inner.clicked()
@@ -744,7 +733,8 @@ fn result_card(
 
 /// The result of "Throw it 20 times": the range of the distances, what
 /// most of the throws did, and the throw they all repeat.
-fn series_card(ui: &mut Ui, view: Rect, done: &SeriesDone, flat_sheet: bool) -> (Option<Command>, Option<Rect>) {
+fn series_card(ui: &mut Ui, view: Rect, done: &SeriesDone, session: &Session) -> (Option<Command>, Option<Rect>) {
+    let flat_sheet = flight::is_flat_sheet(session.airframe.geometry());
     let landed = |throw: &&SeriesThrow| throw.ending.is_some_and(|ending| ending.landing().is_some());
     let distances = done.throws.iter().filter(landed).map(|throw| throw.report.numbers.distance);
     let range =
@@ -771,7 +761,7 @@ fn series_card(ui: &mut Ui, view: Rect, done: &SeriesDone, flat_sheet: bool) -> 
         let folded = done.throws.iter().filter(|throw| matches!(throw.ending, Some(Ending::FoldedUp(_)))).count();
         widgets::note(ui, &text::paper_of_series(done.paper, folded, done.throws.len()));
         if !compact {
-            widgets::note(ui, &text::series_of(&done.base));
+            widgets::note(ui, &text::series_of(&done.set.intended(session.gauge())));
         }
         ui.add_space(theme::SPACE_2);
         let again = widgets::primary_button(ui, TestId::new("throw-again"), text::THROW_AGAIN, true).clicked();
