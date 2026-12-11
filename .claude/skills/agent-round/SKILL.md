@@ -53,7 +53,7 @@ The brief is the agent's only context. It contains:
 - **The slot line** from above, and these rules:
   - One cargo command at a time.
   - Headless only: no window on the desktop (`xvfb-run` is installed). No network.
-  - No waiting loop on `pgrep -f` or on a log line. Long commands run in the foreground with a timeout.
+  - No waiting loop of any kind: not on `pgrep -f`, not on a log line, not `until grep … <output file>; do sleep 5; done`. Such a loop never ends when the awaited line never comes, and it outlives its agent: on 2026-12-11 28 of them were still running hours after their agents had finished. A long command runs in the foreground with a timeout, or in the background, and the agent goes on when the harness reports that it ended.
   - The shell is zsh: `$VAR` does not word-split, arrays start at 1, a word starting with `=` fails. Commit messages go into a file and are passed with `-F`.
   - A change to Markdown ends with `jumanji check docs README.md crates/*/README.md` and 0 problems. Link text in square brackets is written `[\[name\]](#anchor)`.
   - A design decision gets the next free number (the highest is in `docs/README.md`) and its row in the hub.
@@ -99,6 +99,8 @@ git merge --ff-only <the new commit>
 - `STATUS.md` and `docs/REQUESTS.md` are committed on `main` right after each edit; they never wait for a merge.
 
 ## After a round
+
+- Look for shells that outlived their agent: `pgrep -P <pid of the claude process> -a` must show only what still runs on purpose (checks, the usage watcher). End the rest.
 
 - `df -h /home` and `free -g`. Slot folders of finished agents are gone; `target/debug` may be deleted too when the disk is tight (it rebuilds from sccache).
 - `STATUS.md` has at most 60 lines and says what is true now.
