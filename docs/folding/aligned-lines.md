@@ -70,7 +70,7 @@ How many lines a pair can have: O4 and O7 one, O5 up to two (a circle meets a li
 
 1. Every preset, corpus and fuzz-finding program folds as before: the engine dump (`examples/engine_dump.rs`) of all of them and of 400 random programs is byte-identical to the one of the code before D108 (both 78,520,426 bytes, SHA-256 `6762ffa0…73cc`).
 2. Each axiom against a construction stated by the source, within 1e-9 (metres, or degrees for angles): O4 against the perpendicular through the point, O5 against the circle through the moving point, O6 against Messer's cube root of two (Lang, p. 46, figure 34) and Abe's trisection of an angle (Lang, pp. 32–33, figure 25), O7 against the fold that moves the point along the other segment.
-3. A line that drops out, and a pair of roots that appears, leaves the specs of the other lines naming the lines they named. Swapping the two points of a segment changes nothing.
+3. A line that drops out leaves the spec of the other line naming the line it named. Swapping the two points of a segment changes nothing. (No test shows a new pair of O6 roots beside an old one: a search of random pairs on A4 found no such case, see [what is open](#what-is-open).)
 4. The fuzz test with these lines finds no fold that misses one of its alignments by more than 0.04 mm on the folded packet.
 
 If (2) failed for O6 alone, O6 would be cut, and `Alignments::new` would refuse two incidences.
@@ -179,3 +179,4 @@ The fuzz test draws these lines too ([the fuzz test](README.md#the-fuzz-test)).
 
 - **The fold screen's tools.** The functions above are their whole interface to the engine. The screen must also pick, where layers lie on each other, the point of the paper on the layer that moves (as it does for "point onto point" today).
 - **The tolerance of 1 mm** rests on no measurement of how far real edits move a landing.
+- **A new pair of O6 roots.** The review named it as the second way an index fails. The choice by landing does not depend on it, since it compares distances and never counts. But no test shows it: two searches over about 60,000 random pairs "point onto line" on A4, each with its target line moved across a turning point of the cubic, found no case where a new pair appears on the segment beside a line that was already there, with the same side moving. Within one reading the roots split by which side each point lies on, and the search suggests that one reading rarely or never has three lines on one segment of the sheet. This is not proven.
