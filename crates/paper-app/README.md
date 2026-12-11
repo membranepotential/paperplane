@@ -331,7 +331,7 @@ One section per screen, then the two shells. Each says what the screen takes in,
 | `Action` | Meaning |
 |---|---|
 | `Line(Gesture<Pick>)` | Choosing a fold line; `Gesture::Idle` at rest. |
-| `Choosing(Menu)` | A list of the tool row is open: the tool, the kind of fold, the flaps, the moves of the line. |
+| `Choosing(Menu)` | A list of the free rows is open: the tool, the kind of fold, the flaps, the moves of the line. |
 | `Confirming { .. }` | A fold at an earlier step waits for the answer whether the later steps may go. |
 
 The pointer moves a `Gesture` through these states (`Gesture::after`, one call per frame):
@@ -350,7 +350,7 @@ The pointer moves a `Gesture` through these states (`Gesture::after`, one call p
 
 A proposed line waits for "Fold", Enter, another line, or Escape. `propose` turns it into the steps the engine accepts (with the mirrored partner and the flaps) or into the reason it refuses.
 
-**One frame.** `fold_stage::show` brings the state up to date with the plane, settles the history and works out the balance while the pointer is up, and draws undo and redo. Then `folding::show` runs: the question about later steps first (it owns Enter and Escape), then the keys, then `Sight::refresh`, which asks the engine only when the packet shown or the side it is seen from changed. `folding::draw` draws the panels, the tool row, the hint line and the view, and returns at most one `Command`; `FoldState::apply` carries it out. A question asked in this frame is drawn in this frame.
+**One frame.** `fold_stage::show` brings the state up to date with the plane, settles the history and works out the balance while the pointer is up, and draws undo and redo. Then `folding::show` runs: the question about later steps first (it owns Enter and Escape), then the keys, then `Sight::refresh`, which asks the engine only when the packet shown or the side it is seen from changed. `folding::draw` draws the panels, the free rows over the view (`folding/tool_row.rs` on `tools::draw`, [D88](../../docs/interface/README.md#d88-the-fold-tools-are-free-buttons-at-the-top-of-the-view)), the hint line across the bottom bar and the view, and returns at most one `Command`; `FoldState::apply` carries it out. A question asked in this frame is drawn in this frame.
 
 | File | What it holds |
 |---|---|
@@ -364,7 +364,9 @@ A proposed line waits for "Fold", Enter, another line, or Escape. `propose` turn
 | `fold_stage/sight.rs` | What is derived from the packet in the view, kept until it changes. |
 | `fold_stage/bench.rs` | Where the flat packet lies in the world. |
 | `fold_stage/hint.rs` | What the hint line says when the plane is broken (D40). |
-| `fold_stage/folding.rs`, `folding/` | The Fold step's frame and drawing; `folding/` holds the input, the drawing into the view, the wording, the journal notes, the tool row and the measure and reason cards. |
+| `fold_stage/folding.rs`, `folding/` | The Fold step's frame and drawing; `folding/` holds the input, the drawing into the view, the wording, the journal notes, the free rows and the measure and reason cards. |
+| `fold_stage/tools.rs` | The free rows of both steps: their places in the view as pure functions of its size (`flow`, `places`), the camera that frames the paper below them (`framed_between`), the icons, the keys of the tools, and `draw`. The buttons are `widgets::free_button` (`ui/widgets/free.rs`). |
+| `fold_stage/pattern_view.rs` | The crease pattern large over the view, with zoom and pan. |
 | `fold_stage/panels.rs` | The step list, the crease pattern, the sheet readouts and the balance drawing, which both steps show. |
 | `fold_stage/text.rs` | Every word of the Fold and Shape steps. |
 
@@ -667,12 +669,17 @@ Every control registers a stable name and its rectangle each frame. The headless
 | `sheet-grip`, `sheet-body`, `tab-<name>` | The sheet of the narrow layout: grip, open body, tabs (`tab-steps`, `tab-pattern`, `tab-balance`, `tab-throw`, `tab-flight`). |
 | `undo`, `redo` | The fold screen's buttons in the top bar. |
 | `fold-previous`, `fold-next`, `fold-step-<n>` | The walk through the steps; `fold-step-0` is the unfolded sheet. |
-| `fold-turn-over` | "Turn over" in the Fold step's tool row: the paper is seen from its other side, to fold there. |
-| `fold-move`, `move-choice-<n>` | While a fold line waits: the button that opens the list "What the line does" (named after the move on a wide screen, "More" on a phone), and its entries, counted from 0: plain fold, tuck, inside reverse fold, outside reverse fold. A move the engine refuses for the line is registered disabled. |
-| `fold-flaps`, `flap-choice-<n>` | Where several flaps lie on each other: the button that opens the choice of which flaps the fold moves, and the choices, counted from 0. On a phone `fold-flaps` is the last entry of the list behind `fold-move`. In the Shape step the buttons are `fold-flaps-<n>`, one per fold. |
+| `fold-turn-over` | "Turn over" in the Fold step's steps panel: the paper is seen from its other side, to fold there. |
+| `fold-move`, `move-choice-<n>` | "Tuck, reverse" in the top row, there whether a line waits or not and registered disabled while none does ([D89](../../docs/interface/README.md#d89-tucks-and-reverse-folds-are-reached-from-a-button-that-is-always-there)), and the entries of its list "What the line does", counted from 0: plain fold, tuck, inside reverse fold, outside reverse fold. A move the engine refuses for the line is registered disabled. |
+| `fold-commit`, `fold-cancel`, `fold-flip`, `fold-flaps`, `fold-nearest` | The line's row while a line waits: "Fold", "Cancel", "Other side", "Flaps", and for a refused line "Use the nearest line that works". The first four are always there; one that does not apply is registered disabled. |
+| `flap-choice-<n>` | The list "Flaps" opens: which flaps the fold moves, counted from 0. In the Shape step the flaps of a bend are buttons `fold-flaps-<n>`, one per choice. |
+| `tool-menu`, `kind-menu`, `tool-choice-<n>`, `kind-choice-<n>` | Where the tools and kinds do not fit in one line of the view: the buttons that open their lists, and the entries. |
+| `fold-mirror` | "Mirror" in the top row: on while it is shown in ink. |
+| `pattern-open`, `pattern-close` | The small crease pattern, whose click opens it large over the view, and "Close" there. |
+| `bend-add`, `bend-commit` | "Bend a corner" in the Shape step's top row, and "Bend" in the line's row while a bend line is drawn. |
 | `fold-measure`, `measure-<n>`, `measure-<n>-number` | The card with the distances of a fold line along an edge: the card, the slider of its first (`0`) and second (`1`) point, and the field for the exact number. A view less than twice as high as the card shows the fields alone. |
 | `fold-refusal` | The card on the view that says why a fold line is refused. |
-| `tool-<name>`, `direction-valley`, `direction-mountain` | The fold tools. |
+| `tool-<name>`, `direction-valley`, `direction-mountain`, `direction-crease` | The fold tools and kinds in the top row (`fold_stage/tools.rs`). |
 | `hinge-<step>` | The slider that opens the fold of a step (counted from 0). |
 | `throw-panel`, `flight-panel`, `throw-sheet`, `throw-tools` | The throw screen's two panels, its sheet body on a phone, and its tool row. |
 | `throw-exact`, `throw-bends` | The switches "Exact values" and "Paper bends" (D73). |
