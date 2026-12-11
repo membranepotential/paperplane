@@ -8,7 +8,10 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 
 ## Now
 
-- Ready for the owner's test since 2026-12-11 07:30 (`main` at aa0c58f; requests 47 to 49 and 55 done): every round of the night is merged, each after all ten checks of `tools/check` (last: 1228 tests, 802 on OpenGL, browser tests in three Chromium profiles and on a phone size). Final pass: an 800-seed hunt on the final tree found only the slow-frame artefact (Next 6); the Firefox run passes (30 tests); the eight changed stored pictures were looked at. The release program and the web build are built in the main checkout. How to test: `docs/TRY-IT.md`. Not done: tuning the Zip Dart. Nothing runs except the usage watcher (request 51) and the build pool.
+- Ready for the owner's test since 2026-12-11 07:30 (`main` at aa0c58f; requests 47 to 49 and 55 done): every round of the night is merged, each after all ten checks of `tools/check` (last: 1228 tests, 802 on OpenGL, browser tests in three Chromium profiles and on a phone size). Final pass: an 800-seed hunt on the final tree found only the slow-frame artefact (Next 6); the Firefox run passes (30 tests); the eight changed stored pictures were looked at. The release program and the web build are built in the main checkout. How to test: `docs/TRY-IT.md`. Not done: tuning the Zip Dart. Besides the rounds below, only the usage watcher (request 51) and the build pool run (6 of 12 cores while the owner tests).
+- Z (request 68) — the Zip Dart: find wing and keel angles at which it flies, add it to the gallery if it flies — agent running since 2026-12-11 09:50, slot 2 — next: verify the report; merge after the owner's test.
+- L1 (request 69) — leftovers of the throw screen: the scan's line must not push "Glides at" out of the panel, a shorter scan for The Stable if replay stays exact, the random player's frames get a real frame time — agent running since 2026-12-11 09:50, slot 1 — next: verify the report; merge after the owner's test.
+- Waiting for memory (see Open questions): L2 session log, then the refactorings of Next 6.
 
 ## Done
 
@@ -45,6 +48,7 @@ Plan of 2026-12-10 (the owner left the order to Claude; requests 42 and 44 set w
 
 ## Open questions
 
+- Memory, 2026-12-11 09:35: the owner's Neovim process 83439 (`nvim --embed .`, started 2026-12-10 23:04, no terminal attached) holds 25.7 GB of memory and swap; it watches the whole repository and grew while agents built. Only 12 GB are free, so at most two agents build until the owner ends it.
 - Browser tests in Firefox: they pass only on a quiet machine (30 pass, 5 skipped on aa0c58f). While a native test program is on the graphics card `requestDevice` fails with "Not enough memory left", and under processor load tests time out. Run the Firefox profile alone.
 - Hosting of the web build: decided later.
 - Story mode (idea): guided folding of record planes with their history, then own designs. Sketched as M5 in `docs/ROADMAP.md`; not planned yet.
