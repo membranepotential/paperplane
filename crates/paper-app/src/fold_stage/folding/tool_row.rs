@@ -14,6 +14,7 @@ use crate::ui::registry::TestId;
 use crate::ui::widgets::FreeLook;
 
 use super::input::Keys;
+use super::measure_card::room_below;
 
 /// The length of the free line that stands for the nearest line the engine
 /// offers, in metres. Only its direction matters.
@@ -312,8 +313,9 @@ pub(super) fn tool_row(
         line: below.iter().map(|(tool, _)| tool.clone()).collect(),
         waits: waiting.is_some(),
         open: open.map(|menu| menu.opener()),
+        below: line.map_or(0.0, |line| room_below(ui, line.draft, frame.view.rect.width())),
     };
-    let drawn = tools::draw(ui, tools::rows_view(ui, frame), &rows);
+    let drawn = tools::draw(ui, frame, &rows);
     let pressed = match drawn.pressed {
         Some(Pressed::Top(at)) => top.get(at).and_then(|(_, does)| *does),
         Some(Pressed::Line(at)) => below.get(at).and_then(|(_, does)| *does),

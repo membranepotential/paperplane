@@ -161,13 +161,6 @@ pub fn grip_reach(ui: &Ui, frame: &ScreenFrame<'_, FoldTab>) -> f32 {
     if sheet_below && metrics.touch { (metrics.control_height - theme::SHEET_GRIP_STRIP).max(0.0) } else { 0.0 }
 }
 
-/// The part of the view the free rows may use: all of it but the sheet
-/// grip's reach. A button that does not fit whole stays away (D88).
-pub fn rows_view(ui: &Ui, frame: &ScreenFrame<'_, FoldTab>) -> Rect {
-    let mut view = frame.view.rect;
-    view.max.y -= grip_reach(ui, frame);
-    view
-}
 
 /// The orbit that shows the subject of `orbit` in the part of `view`
 /// between its top `above` points, where the free rows stand, and its
@@ -243,6 +236,9 @@ pub struct Rows<'a> {
     /// open, every other button of the rows is off in its place: it takes
     /// the press, which closes the list, and does nothing else (D88).
     pub open: Option<&'static str>,
+    /// How high the part of the view below the rows must stay for a card
+    /// there, such as the measures of the line that waits; 0 for none.
+    pub below: f32,
 }
 
 /// Which button of the rows was pressed.
@@ -299,20 +295,34 @@ fn note_height(ui: &Ui, band: Rect, notes: &[&str]) -> f32 {
     if rows == 0 { 0.0 } else { free_note_height(ui, rows) }
 }
 
-/// Draws the rows of a screen over its view `view`, leaving out a button
-/// that does not fit whole in it.
-pub fn draw<'a>(ui: &mut Ui, view: Rect, rows: &Rows<'a>) -> Drawn {
+/// Draws the rows of a screen over the view of `frame`, leaving out a
+/// button that does not fit whole in it: all of the view but the reach of
+/// the sheet's grip (D88). The rows ask the shell for a view that holds
+/// the top row, the line's row and the card below them (`Rows::below`),
+/// so that the sheet of an upright phone, pulled up, leaves all of them in
+/// sight (D37).
+pub fn draw<'a>(ui: &mut Ui, frame: &ScreenFrame<'_, FoldTab>, rows: &Rows<'a>) -> Drawn {
+    let reach = grip_reach(ui, frame);
+    let mut view = frame.view.rect;
+    view.max.y -= reach;
     let band = band(view);
     let top_placed = flow(band, &sizes(ui, &rows.top), &groups(&rows.top));
     let (line_sizes, line_groups) = (sizes(ui, &rows.line), groups(&rows.line));
     let line_height = flowed_height(&flow(band, &line_sizes, &line_groups));
-    // A view too low for all three, with a third of it left below them for
-    // the paper and its cards, gives up the note: the buttons and the paper
-    // matter more, and the hint line still says what to do.
     let top_height = flowed_height(&top_placed);
+    let without_note = places(view, top_height, 0.0, line_height);
+    // Asked without the note, which gives way first: so what the rows ask
+    // for does not change with the view they get.
+    let below = rows.below.max(theme::SPACE_2);
+    widgets::need_view_height(ui.ctx(), without_note.line.bottom() - view.top() + below + reach);
+    // A view too low for all three, with a third of it left below them for
+    // the paper and its cards, and room for the card below, gives up the
+    // note: the buttons, the card and the paper matter more, and the hint
+    // line still says what to do.
     let with_note = places(view, top_height, note_height(ui, band, rows.notes), line_height);
-    let room = with_note.line.bottom() <= band.bottom() && with_note.free.height() >= view.height() / 3.0;
-    let places = if room { with_note } else { places(view, top_height, 0.0, line_height) };
+    let room = with_note.line.bottom() <= band.bottom()
+        && with_note.free.height() >= (view.height() / 3.0).max(rows.below);
+    let places = if room { with_note } else { without_note };
     let line_placed = flow(places.line, &line_sizes, &line_groups);
     let beside_the_list = |tool: &Tool<'a>| match rows.open {
         Some(open) if open != tool.id.as_str() => Tool { look: FreeLook::Off, tip: text::LIST_OPEN, ..tool.clone() },

@@ -136,18 +136,26 @@ pub fn overlay_of_width<R>(
             })
         });
     registry::record_surface(ui.ctx(), shown.response.rect);
-    let height = shown.response.rect.height() + 2.0 * theme::SPACE_4;
-    ui.ctx().data_mut(|data| {
-        let tallest = data.get_temp_mut_or(card_height_storage(), 0.0_f32);
-        *tallest = tallest.max(height);
-    });
+    need_view_height(ui.ctx(), shown.response.rect.height() + 2.0 * theme::SPACE_4);
     shown.inner.inner
 }
 
-/// How high the view must be for the floating cards ([`overlay`],
-/// [`overlay_of_width`]) drawn since the last call, with their margins: the
-/// tallest of them; 0 if none was drawn. The shell takes it once per frame,
-/// before the layout, and leaves the view that high.
+/// Asks the shell for a view at least `height` points high in the next
+/// frame, for something that floats over it and must show whole: a card,
+/// or the free rows of the fold screen with the card under them (D37). A
+/// sheet pulled up from the bottom then opens only so far.
+pub fn need_view_height(ctx: &egui::Context, height: f32) {
+    ctx.data_mut(|data| {
+        let tallest = data.get_temp_mut_or(card_height_storage(), 0.0_f32);
+        *tallest = tallest.max(height);
+    });
+}
+
+/// How high the view must be for what floats over it, as asked since the
+/// last call with [`need_view_height`]: the floating cards ([`overlay`],
+/// [`overlay_of_width`]) with their margins, and the free rows of the fold
+/// screen. The highest of them; 0 if nothing asked. The shell takes it once
+/// per frame, before the layout, and leaves the view that high.
 pub fn take_card_height(ctx: &egui::Context) -> f32 {
     ctx.data_mut(|data| data.remove_temp::<f32>(card_height_storage())).unwrap_or(0.0)
 }
@@ -172,6 +180,22 @@ pub fn busy_note(ui: &Ui, name: &'static str, within: Rect, text: &str) {
     painter.add(frame.paint(content));
     painter.galley(content.min, galley, theme::INK);
     registry::record_surface(ui.ctx(), frame.widget_rect(content));
+}
+
+/// The whole window `screen` as one sheet of paper, with `text` in the
+/// middle of `inside`, wrapped to its width: what the shell shows in place
+/// of its screens on a screen too small for them (D111). It reads whole
+/// down to a window of 200 by 150 points; in a lower one its first lines
+/// show. It takes the pointer and has no control.
+pub fn message_page(ui: &mut Ui, name: &'static str, screen: Rect, inside: Rect, text: &str) {
+    bar(ui, name, screen);
+    let room = inside.shrink(theme::SPACE_3);
+    let width = theme::CARD_WIDTH.min(room.width()).max(0.0);
+    let font = FontId::proportional(theme::TEXT_BODY);
+    let galley = ui.ctx().fonts_mut(|fonts| fonts.layout(text.to_owned(), font, theme::INK, width));
+    let centred = Rect::from_center_size(room.center(), galley.size());
+    let at = egui::pos2(centred.left(), if centred.height() > room.height() { room.top() } else { centred.top() });
+    ui.painter().galley(egui::emath::GuiRounding::round_ui(at), galley, theme::INK);
 }
 
 /// An area that floats over the screen. It senses the pointer, so a drag on

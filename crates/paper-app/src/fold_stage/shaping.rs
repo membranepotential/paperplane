@@ -505,8 +505,9 @@ fn shaped(
             line: bend_line_row(None, false),
             waits: false,
             open: None,
+            below: 0.0,
         };
-        let drawn = tools::draw(ui, tools::rows_view(ui, frame), &rows);
+        let drawn = tools::draw(ui, frame, &rows);
         let pressed = match drawn.pressed {
             Some(Pressed::Top(0)) => Some(Command::BendStart),
             Some(Pressed::Top(_)) => Some(Command::Mirror(!state.mirror)),
@@ -621,11 +622,12 @@ fn bending(
             Action::Choosing(menu) => Some(menu.opener()),
             _ => None,
         },
+        below: 0.0,
     };
     if state.pattern != PatternView::InPanel {
         command = command.or(pattern_view::show(ui, frame.view.rect, state, plane));
     }
-    let drawn = (state.pattern == PatternView::InPanel).then(|| tools::draw(ui, tools::rows_view(ui, frame), &rows));
+    let drawn = (state.pattern == PatternView::InPanel).then(|| tools::draw(ui, frame, &rows));
     let rows_height = drawn.as_ref().map_or(0.0, |drawn| drawn.places.free.top() - frame.view.rect.top());
     // The flaps a bend can take, in a list under "Flaps" (D88).
     let runs: &[FlapRun] = offer.filter(|offer| offer.legal.len() > 1).map_or(&[], |offer| &offer.legal);
