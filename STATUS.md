@@ -10,7 +10,7 @@ Target state (set 2026-12-09): a well-tested app the user can try as a native pr
 
 - Order for the night of 2026-12-10 (requests 47 to 49, 55; the owner tests on 2026-12-11): RF-app; a review of the late merges (W4, W5, J3 and the refactorings) and its fix round; renew stored pictures, tune the Zip Dart, a long hunt by the random player, a full Firefox run; `docs/TRY-IT.md` true; then one ntfy. Reports of every round and review: the session's scratchpad `reports/`.
 - Reviews R13 (throw screen), R14 (session journal), R15 (the refactorings) are in; reports in `.claude/reports/`. Their fix rounds: F1, F4-fold, F4-render, F3 (merged), F2 (running).
-- F2: first part reported (D77: the mark "can fold up" is the slowest speed at which a test throw at the set angle folds up; fold-up cards say only what happened; a throw before the bending model waits visibly; pictures in `.claude/reports/f2-pics/`, looked at). Not mergeable yet: 4 tests fail. Second part runs (same agent, slot 4): the model is taken at a fixed frame time instead of when its thread ends, so a session replays exactly; a cheaper scan without slow frames, measured in the browser; the rest check knows a running scan — next: verify, merge, then `docs/TRY-IT.md`.
+- F2: both parts reported (D77: a true mark "can fold up" found by a background scan, true fold-up cards, the bending model taken at a fixed frame time so a session replays exactly; all ten checks passed on its branch); merged in `.claude/worktrees/verify` with the owed doc sentences, `docs/TRY-IT.md` for 2026-12-11 and a fix of the random player's cut check; full check runs in slot 8, an 800-seed hunt on the same tree in slot 7 — next: move `main` forward, Firefox run, ntfy "ready".
 
 ## Done
 
