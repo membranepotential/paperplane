@@ -102,7 +102,7 @@ A file name is the plane's name with each character some system forbids replaced
 |---|---|---|
 | A saved plane | Replaces the stored program under the same id; the name stays as the store has it. Offered while the plane has unsaved changes. A stored plane that this program cannot read, such as one a newer version saved meanwhile, is not replaced; the player is told to save a copy. | A new saved plane, "Long glider (copy)", which becomes the plane in work. The original stays as it was stored. |
 | A preset from the gallery | Not offered: a preset is never overwritten. | A new saved plane named after the preset, "Classic dart (copy)". |
-| A blank sheet, or a file opened with `--program` | A new saved plane: "My plane" (then "My plane 2" and so on), or the file's name. | Not offered: "Save" does the same. |
+| A blank sheet, or a file opened with `--program` | Asks for the name in a dialog ([D87](#d87-saving-asks-for-a-name-and-quitting-says-what-is-kept)); the name filled in is "My plane" (then "My plane 2" and so on), or the file's name. It becomes a new saved plane. | Not offered: "Save" does the same. |
 
 So a preset can never be overwritten, and saving a saved plane twice leaves one plane on the shelf. A copy of a copy counts on: a copy of "Long glider (copy)" is "Long glider (copy 2)", not "Long glider (copy) (copy)".
 

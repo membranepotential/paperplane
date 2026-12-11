@@ -284,7 +284,7 @@ A screen keeps its tests and its snapshot references in its own folder, such as 
 
 | Workstream | Owns | Fills |
 |---|---|---|
-| D, fold screen | `src/fold_stage/` | Both side panels or three tabs, the tool row, the hint line, two top-bar buttons, the 3D view of the Fold and Shape steps. Changes the plane. Exports `paint_crease_pattern` to the crate, which the gallery draws its crease pattern with. The shell calls `FoldState::plane_replaced` and `FoldState::start_at_the_sheet`, and names the first tab "Shape" in the Shape step with the screen's own text. |
+| D, fold screen | `src/fold_stage/` | Both side panels or three tabs, the free tool rows over the view, the hint line, two top-bar buttons, the 3D view of the Fold and Shape steps. Changes the plane. Exports `paint_crease_pattern` to the crate, which the gallery draws its crease pattern with. The shell calls `FoldState::plane_replaced` and `FoldState::start_at_the_sheet`, and names the first tab "Shape" in the Shape step with the screen's own text. |
 | E, throw screen | `src/throw_stage/` | Both side panels or two tabs, the tool row, the hint line, the 3D view of the Throw step, the result card. Reads the plane. |
 | V, plane gallery | `src/gallery/` | Everything below the top bar of the start screen. Chooses the plane. |
 | Shell | Everything else in this crate, and `web-tests/` | |
@@ -635,7 +635,7 @@ When the program draws without a graphics card (SwiftShader, llvmpipe, a fallbac
 
 While the menu, the About panel or a question of the shell is open, keys and the pointer belong to it alone; the screen behind it gets neither.
 
-"Choose a plane" in the menu shows every plane, also after the player left the gallery from the page of one plane; the card of that plane is marked. Choosing a plane in the gallery replaces the plane in work. If the player has changed that plane, the program asks first and names what is lost, such as "Replace the plane you changed? Your changes to its shape will be lost." Enter or "Replace" replaces it; Escape, "Keep mine" or a click beside the question keeps it.
+"Choose a plane" in the menu shows every plane, also after the player left the gallery from the page of one plane; the card of that plane is marked. Choosing a plane in the gallery replaces the plane in work. If the player has changed that plane, the program asks first and names both planes, such as "“Blank A4 sheet” has changes to its paper, its folds and its shape that are not saved. If you open “Classic dart” now, they are lost." Enter or "Open" opens the other plane; "Save mine first" saves the plane in work, then opens the other; Escape, "Keep mine" or a click beside the question keeps it.
 
 On a phone the side panels become one sheet at the bottom. Its grip takes a finger on 44 points of height, more than it shows: the target reaches out of the sheet over the edge it is pulled by. Tap the grip or a tab to open it; tap the open tab or drag the grip down to close it. A phone held sideways, and every window lower than 480 points, has the same sheet as one column: it hangs from the top bar at the right, beside the view; drag its grip down to open it and up to close it. The view there is the whole width less that column (524 of 844 points on a phone of 844 by 390), and it keeps its place when the sheet opens. In the sheet a panel has no title of its own, because the tab names it.
 

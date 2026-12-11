@@ -43,20 +43,19 @@ Each step names what it closes, which paths it owns and how it is checked. The s
 
 ### Where the project stands
 
-State on 2026-12-11 at 21:00.
+State on 2026-12-11, late evening, after bundle 4.
 
-**On `main`**, which is what the owner runs: the gallery, the fold screen and the throw screen, as a native program and in the browser. Eight planes are built in. The fold engine folds, tucks and reverse-folds. The flight is a stiff plane by default, with a switch for bending paper. One hall for flight and picture, a replay, saving. 1254 tests; all ten checks of `tools/check` were green at bundle 3 (27acd35).
+**On `main`**, which is what the owner runs: the gallery, the fold screen and the throw screen, as a native program and in the browser. Eight planes are built in. The fold engine folds, tucks and reverse-folds. The flight is a stiff plane by default, with a switch for bending paper. One hall for flight and picture, a replay, saving. Since bundle 4 (f636207): a plane's page has one main button, "Open this plane", and the step tabs open that plane; saving asks for a name; "Rename" and "Quit" are in the menu; the fold tools are free buttons over the view with keys; the crease pattern opens large. Checks: 1254 tests and all ten checks of `tools/check` were green at bundle 3 (27acd35); at bundle 4 nine of ten parts were green in the full run and the browser part in a second run.
 
 **Built, but not on `main`:**
 
 | Round | What it changes | State |
 |---|---|---|
-| Plane page and saving, fold screen tools (bundle 4) | One main button on a plane's page, saving asks for a name, a quit button; fold tools as buttons over the view with keys, Enter folds, reverse fold and tuck can be found | Two reviews; the second fix round runs |
 | Throw loop | "Throw again" resets, a button repeats the throw, the camera turns and zooms, nothing moves under the pointer, the top speed is 25 m/s | Built; its check is being finished; no review yet |
 | Flight N1 and N2 | A dropped blank sheet no longer turns over; a hard throw no longer depends on the step | Built, reviewed, fixed; its cost is not measured |
 | Layers that meet | The keel's walls touch, folds between stacks sit on the real fold | Built; the review and the owner found it worse than `main` in the usual views; a fix round runs |
 
-This is the plan's weak point today: four rounds wait in front of `main`, and each bundle has needed two reviews before it could merge. All five rows of rank 1A in [the ranked list](WEAKNESSES.md) are fixed on these branches and none on `main`.
+This is the plan's weak point today: three rounds wait in front of `main`, and each bundle has needed two reviews before it could merge. Of the five rows of rank 1A in [the ranked list](WEAKNESSES.md), one is fixed on `main` (bundle 4) and the other four are fixed on these branches and none of them on `main`.
 
 **Not known yet:**
 
@@ -73,7 +72,7 @@ One rule is new: **landing comes before building.** A crate or a screen's folder
 
 | # | Work | Step | Why here | Done when |
 |---|---|---|---|---|
-| 1 | Bundle 4 onto `main` | 2 | The owner's test is answered only by what he can run | The fix round is verified, all pictures are redrawn and looked at, ten checks pass; then a native and a web build and a new [TRY-IT.md](TRY-IT.md) |
+| 1 | Bundle 4 onto `main` | 2 | The owner's test is answered only by what he can run | On `main` (f636207). [TRY-IT.md](TRY-IT.md) says what to try |
 | 2 | Bundle 5 onto `main`: flight N1 and N2, and the throw loop | 2, 4 | Closes the other four rows of rank 1A | The throw loop has had its review and fix round; the flight's cost is measured on a quiet machine; ten checks pass; new builds |
 | 3 | Layers that meet: merge, cut back or drop | 2 | The owner's condition: the branch may show nothing in the usual views that `main` does not, except a real layer edge | Every picture pair is looked at. If the condition fails, only the part that is better merges (the keel's walls touch), or none |
 | 4 | More folds | 6 | Decided by the owner; 14 of the 56 surveyed planes need a squash fold | The design passes its breaking test; then the engine, then the fold screen, then the first record plane folds |
@@ -108,14 +107,14 @@ Each round has its own folder of `paper-app` or its own paths.
 
 | Round | Does | Rows | Owns | State |
 |---|---|---|---|---|
-| Plane page and saving | One main button on a plane's page, the step tabs open the shown plane, saving asks for a name, rename in the normal view, a quit button | 90 to 94 | `gallery/`, `core/`, `storage/` | Bundle 4 |
-| Fold screen tools | Tools as free buttons over the view, the four line tools on the keys 1 to 4, Enter folds, reverse fold and tuck can be found, the crease pattern can be magnified, "balanced" reworded | 95 to 100, 102, 104 | `fold_stage/` | Bundle 4 |
-| Throw loop | Set up, fly, timeline and "throw again" in one place; a button that repeats the last throw; turn and zoom the camera; the camera no longer makes a climbing plane look faster; the rule that no control moves under the pointer, written into [interface](interface/README.md) | 78, 81, 83, 84, 86 to 89 | `throw_stage/` | Built; bundle 5 |
+| Plane page and saving | One main button on a plane's page, the step tabs open the shown plane, saving asks for a name, rename in the normal view, a quit button | 90 to 94 | `gallery/`, `core/`, `storage/` | On `main` (f636207) |
+| Fold screen tools | Tools as free buttons over the view, the four line tools on the keys 1 to 4, Enter folds, reverse fold and tuck can be found, the crease pattern can be magnified, the plane shows which fold a slider moves | 95 to 100, 102 | `fold_stage/` | On `main` (f636207) |
+| Throw loop | Set up, fly, timeline and "throw again" in one place; a button that repeats the last throw; turn and zoom the camera; the camera no longer makes a climbing plane look faster; the rule that no control moves under the pointer, written into [interface](interface/README.md); "balanced" reworded | 78, 81, 83, 84, 86 to 89, 104 | `throw_stage/` | Built; bundle 5 |
 | Layers that meet | The keel's two walls touch, and wing and keel stay joined at the tail | 105, 106 | `paper-render/src/mesh/` | Fix round; item 3 of the order |
 | Throw controls in the scene | Speed and angle set on the plane in the view, not in a panel | 85 | `throw_stage/` | Not built; after bundle 5 |
 | Flight insight | Arrows for lift and drag on the flying plane | 82 | `throw_stage/`, `paper-render` | Not built; after bundle 5 |
-| The bend picked on the plane | The corner bend of the Shape step is chosen by a click on the plane | 103 | `fold_stage/` | Not built; after bundle 4 |
-| A page of all stored pictures | One docs page that shows the 65 pictures the tests compare, as the base for mock-ups (request 134) | 134 | `docs/interface/` | After bundle 4, which redraws many |
+| The bend picked on the plane | The corner bend of the Shape step is chosen by a click on the plane | 103 | `fold_stage/` | Not built |
+| A page of all stored pictures | One docs page that shows the 65 pictures the tests compare, as the base for mock-ups (request 134) | 134 | `docs/interface/` | Not built; bundle 4 redrew many of the pictures |
 
 Check: each round replays a recorded session and adds a test per remark; each bundle gets a review and a fix round; after bundle 5 one review of what a player sees, on the built program. After each bundle the owner gets a native build, a web build and a new [TRY-IT.md](TRY-IT.md).
 
@@ -165,7 +164,7 @@ Open inside this step, each with a row in [the ranked list](WEAKNESSES.md): the 
 |---|---|---|---|
 | Fold lines from alignments | One type in place of a variant per axiom: a fold line has two degrees of freedom, and an alignment uses up one or two of them (a point onto a point, a line onto a line; a point onto a line, a line onto a point, a line onto itself, a point on the fold). The pairs are the seven axioms of Huzita and Justin; Lang proves that there are no others ("Origami and Geometric Constructions", pp. 43 to 45, in the library). Axiom 6 needs the roots of a cubic | `paper-fold` | Design round runs (D108) |
 | The squash fold | To be shown by the design's probe: a squash fold and the reverse fold that exists are two cases of one move, four creases about one point, built from mirrors with a layer order that follows locally. The round first lists the real squash folds of the books; they are its targets | `paper-fold` | Design round runs (D109) |
-| The fold screen | The extra constructions and the free line behind one button "advanced"; every tool has a number key, shown in a corner of its button | `fold_stage/` | After bundle 4 and the engine |
+| The fold screen | The extra constructions and the free line behind one button "advanced"; every tool has a number key, shown in a corner of its button | `fold_stage/` | After the engine; bundle 4 gave the four line tools the keys 1 to 4 |
 | The crease pattern from the command line | `paper-cli` reads a fold program and writes the crease pattern as a FOLD file; the engine writes that format already | `paper-cli` | With bundle 5 |
 | An outside solver as a check | A test tool, not a part of the program: Flat-Folder computes every flat-folded state of a crease pattern; the engine's layer order must be among them. Runs on this machine only. Its licence and its input format are not checked yet | `tools/` | After the FOLD export |
 
@@ -227,7 +226,7 @@ What it needs, measured against `main`:
 ### What the owner does
 
 1. The experiments of [flight/measurements.md](flight/measurements.md): experiment 6 with the stiff board first, because it decides whether the thrown sheet's turn-over comes from bending.
-2. A test of the new builds after bundle 4 and after bundle 5.
+2. A test of the new builds: bundle 4 is on `main` ([TRY-IT.md](TRY-IT.md)); bundle 5 follows.
 3. For the corpus: throws of a Very Easy; an A4 sheet with its front edge folded over 0, 8, 11 and 14 times; a real Suzanne folded once.
 4. Decisions that are his: a rented machine for the flow simulation, if experiment E1 works in two dimensions; tape, a weight and cuts (step 6); a remote for the repository and hosting (step 7).
 
