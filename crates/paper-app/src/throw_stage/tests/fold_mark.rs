@@ -14,8 +14,11 @@ use crate::headless::Headless;
 use crate::plane::{Origin, Plane};
 use crate::state::App;
 use crate::throw_stage::flight::{Airframe, Flight, Flown, READY_AFTER};
+use crate::throw_stage::flight::{SCAN_PLACES, SCAN_STEP};
 use crate::throw_stage::phase::{Aiming, Hand, Phase};
-use crate::throw_stage::settings::{Aim, Gauge, Paper, ReleaseAngles, ThrowMode, ThrowSettings, released, scattered};
+use crate::throw_stage::settings::{
+    Aim, Gauge, Paper, ReleaseAngles, ThrowMode, ThrowSettings, range, released, scattered,
+};
 use crate::throw_stage::{SERIES_THROWS, panels, text};
 
 /// The airframe of a plane of the gallery with its bending model, if it
@@ -124,7 +127,8 @@ fn the_bending_basic_tossed_45_degrees_up_says_what_happened() {
 #[test]
 #[ignore = "sweeps the gallery for minutes; run by hand"]
 fn the_mark_holds_over_the_sweep() {
-    let speeds: Vec<f64> = (0..=66).map(|step| 2.0 + 0.5 * f64::from(step)).collect();
+    // Every speed of the slider the scan can try, up to its top.
+    let speeds: Vec<f64> = (0..SCAN_PLACES).map(|place| range::SPEED.start() + SCAN_STEP * place as f64).collect();
     let mut failures = Vec::new();
     for preset in Preset::ALL {
         for paper in [Paper::Stiff, Paper::Bending] {
