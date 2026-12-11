@@ -106,9 +106,17 @@ has_only_cli() {
   ! grep -E '\.rs$|(^|/)Cargo\.(toml|lock)$' <<<"$1" | grep -qv '^crates/paper-cli/'
 }
 
+# The GPU profiles first, then the software profile alone: beside them its
+# frames took about 0.93 s instead of 0.61 s, and its first visit of the
+# Throw step outlasted the wait for rest (web-tests/README.md, "Load").
+# Two runs, so that a failure in one skips nothing in the other; the
+# second writes its own results folder, since a run clears its folder.
 browser_tests() {
-  cd web-tests && pnpm exec playwright test \
-    --project=chromium-webgpu --project=chromium-webgl2 --project=phone --project=chromium-software
+  cd web-tests || return 2
+  local failed=0
+  pnpm exec playwright test --project=chromium-webgpu --project=chromium-webgl2 --project=phone || failed=1
+  pnpm exec playwright test --project=chromium-software --output=test-results/software || failed=1
+  return "$failed"
 }
 
 # Prints the command of a check, one word per line, or nothing if the check is

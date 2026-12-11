@@ -21,7 +21,7 @@ use crate::throw_stage::settings::{Gauge, Paper, ReleaseAngles, Side, ThrowSetti
 
 /// Metres per second between two speeds of the scan: a tenth of the
 /// slider's labelled steps, and the steps of the review's sweep (R13).
-pub(super) const SCAN_STEP: f64 = 0.5;
+pub(crate) const SCAN_STEP: f64 = 0.5;
 
 /// How many [`SCAN_STEP`]s the scan goes up at a time before it has found a
 /// speed that folds the plane up: 1 m/s. That halves the test throws. The
@@ -66,8 +66,9 @@ pub const FOLD_SEARCH_STEPS_PER_FRAME: usize = 100;
 /// each speed of the slider, for each speed is tried at most once.
 const MOST_TEST_THROWS: usize = ERRORS.len() * (1 + SCAN_PLACES);
 
-/// The speeds of the slider the scan can try, [`SCAN_STEP`] apart.
-const SCAN_PLACES: usize = 67;
+/// The speeds of the slider the scan can try, [`SCAN_STEP`] apart: 47
+/// from 2 to 25 m/s.
+pub(crate) const SCAN_PLACES: usize = ((*range::SPEED.end() - *range::SPEED.start()) / SCAN_STEP) as usize + 1;
 
 /// The most frames one test throw takes: the frame that starts it, and its
 /// steps up to [`WATCH`].
