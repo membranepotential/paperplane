@@ -15,6 +15,9 @@ pub mod structure;
 mod surface;
 mod throw;
 
+#[cfg(test)]
+mod module_test;
+
 pub use aero::SurfaceLoad;
 pub use handling::{Balance, BalanceVerdict, BankAfterError, Glide, Handling, SpeedRange, Trim, YawStability};
 pub use model::{FlightModel, ModelError};

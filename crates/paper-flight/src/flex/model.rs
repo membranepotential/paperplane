@@ -114,21 +114,21 @@ impl PartRegions {
 /// `Arc`.
 #[derive(Debug, Clone)]
 pub struct FlexModel {
-    pub(super) structure: Structure,
-    pub(super) plane: PlaneGeometry,
+    structure: Structure,
+    plane: PlaneGeometry,
     /// The kept modes, ascending in frequency.
-    pub(super) modes: Vec<Mode>,
+    modes: Vec<Mode>,
     /// Per panel, per mode: how the panel moves as a flat piece.
     pub(super) panel_motions: Vec<Vec<RigidMotion>>,
     /// Per part of the structure, per mode: its turn against the paper
     /// across its fold line, radians per metre of mode size.
-    pub(super) part_turns: Vec<Vec<DVec3>>,
+    part_turns: Vec<Vec<DVec3>>,
     /// Per lattice of the flight model: how the paper under each strip and
     /// each vortex moves in each mode (D48).
-    pub(super) footprints: Vec<air::Footprint>,
+    footprints: Vec<air::Footprint>,
     /// The air that moves with the modes, per unit of air density, m³,
     /// row-major: `a_kl` of D46.
-    pub(super) air_mass: Vec<f64>,
+    air_mass: Vec<f64>,
 }
 
 impl FlexModel {
@@ -208,11 +208,10 @@ impl FlexModel {
     /// `sizes`, body frame: the points of the bent plane that can touch the
     /// hall. A corner that panels share appears once per panel, since the
     /// panels move apart. Moved as in [`FlexModel::bent`].
-    pub(crate) fn corners(&self, sizes: &[f64]) -> Vec<DVec3> {
+    pub(crate) fn corners(&self, sizes: &[f64]) -> impl Iterator<Item = DVec3> {
         let center_of_mass = self.structure.model().center_of_mass();
         self.panel_moves(sizes)
-            .flat_map(|(panel, moved)| panel.outline().iter().map(move |&corner| moved(corner - center_of_mass)))
-            .collect()
+            .flat_map(move |(panel, moved)| panel.outline().iter().map(move |&corner| moved(corner - center_of_mass)))
     }
 
     /// Each panel with the rigid motion that the mode sizes `sizes` give it,

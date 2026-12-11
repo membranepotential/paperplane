@@ -313,7 +313,7 @@ struct Beyond {
     mass: f64,
     /// Σ m·r.
     mass_moment: DVec3,
-    /// Σ m·[r]×[r]×: the moment about the origin of the inertial loads
+    /// `Σ m·[r]×[r]×`: the moment about the origin of the inertial loads
     /// `m·r × α` is this matrix times `α`.
     mass_turning: DMat3,
 }

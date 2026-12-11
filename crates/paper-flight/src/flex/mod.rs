@@ -1,17 +1,17 @@
 //! The flexible plane, step 2 of decision D17: the structure. See
 //! `docs/flight/flexible-plane.md`, decisions D46 to D49.
 //!
-//! The paper of the plane is cut into a mesh of triangles ([`mesh`]) whose
+//! The paper of the plane is cut into a mesh of triangles (`mesh`) whose
 //! springs store energy when it stretches, bends, opens a crease or pulls
-//! one layer from the next ([`energy`]). The mesh is linear about the stiff
-//! shape and is solved once, for its lowest modes ([`modes`]). The bending
+//! one layer from the next (`energy`). The mesh is linear about the stiff
+//! shape and is solved once, for its lowest modes (`modes`). The bending
 //! of the plane at any moment is a sum of these modes, each with its size,
-//! the shape coordinates of a [`Shape`] ([`shape`]). [`FlexModel`]
-//! ([`model`]) holds the modes of one plane and moves its panels, parts
+//! the shape coordinates of a [`Shape`] (`shape`). [`FlexModel`]
+//! (`model`) holds the modes of one plane and moves its panels, parts
 //! and strips with them. The air sees the bent plane through the turned
-//! strips of the flight model's lattices ([`air`], D48), and a flexible
+//! strips of the flight model's lattices (`air`, D48), and a flexible
 //! flight ([`Simulation::flexible`](crate::Simulation::flexible)) advances
-//! the shape coordinates with the rigid body ([`run`], D46); folding up
+//! the shape coordinates with the rigid body (`run`, D46); folding up
 //! (D49) is part of the flight in `sim`.
 
 mod air;
@@ -45,7 +45,7 @@ pub(crate) use shape::Coordinates;
 pub use shape::{ReleaseShape, Shape};
 pub(crate) use sparse::BlockMatrix;
 #[cfg(test)]
-pub(crate) use sparse::Held;
+pub(crate) use sparse::HeldAxes;
 
 /// The most shape coordinates a plane gets (D46).
 pub const MAX_SHAPE_COORDINATES: usize = 8;

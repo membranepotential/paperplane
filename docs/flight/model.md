@@ -244,7 +244,7 @@ $$P(a) = 3t^2 - 2t^3, \qquad t = \operatorname{clamp}\!\left(\frac{a - 20^\circ}
 
 The turns and tilts that lie inside the band cut it into pieces (`changes`). All $\theta$ of a piece give the same sheets, so `Lattice::new` builds one lattice per piece, at the middle of the piece (`parted_at`), and each of its strips carries the weight of the piece, $P(\text{upper end}) - P(\text{lower end})$, as its `share`. Every load of the strip is multiplied by it. Neighbouring pieces with the same sheets are one; a piece of weight below $10^{-9}$ (`LEAST_SHARE`) is left out. A plane with no turn and no tilt in the band has one lattice per direction, as before; each turn or tilt in the band adds at most one.
 
-**Strips.** `Lattice::new` cuts every sheet into strips along the flow:
+**Strips.** `SheetCut` (`lattice/strips.rs`) cuts every sheet into strips along the flow:
 
 - The widest lifting sheet gets 12 strips (`STRIPS_ACROSS`). Every other sheet gets strips of about the same width, at least 2 (`MIN_STRIPS`).
 - A strip's **chord** $c$ is the length of paper along its centre line, its **width** $w$ the extent of the sheet divided by the number of strips.
@@ -259,7 +259,7 @@ On a lifting sheet each strip is cut into 4 panels along the chord (`PANELS_ALON
 
 **Assumptions and limits.** Between 20° and 40° a joint is a blend of a kink in one wing and a line between two sheets; the values of the plane pass from one to the other smoothly, over the 20°. Two rules still switch at one value: a strip or vortex within 2 mm under a larger surface is left out (`COVER`), which makes the loads jump where a wing closes on the keel past about 126° of the shape screen's hinge slider, and the strip count is rounded up. Surfaces that meet in one point and cannot all be laid flat are unfolded about one joint each, and the rest gapes by fractions of a millimetre. The aspect ratio of an L-shaped sheet is still extent squared over area. The README lists these in [D22](README.md#d22-paper-that-goes-on-across-a-line-is-one-surface).
 
-**Code and tests.** `surface.rs` (`group_by_plane`, `surface`, `joint`, `connect`, `effective_extent`, `effective_area`, `joined`), `lattice/` (`Sheet::new`, `Lattice::new`). The unit tests of both files check single rules. `tests/robustness.rs` holds the two properties that matter most: `a_bend_along_any_line_changes_the_air_load_in_proportion_to_its_angle` (no jump when a flat sheet gets a small bend) and `the_air_force_changes_continuously_with_the_direction_of_the_flow` (no jump between the six lattices).
+**Code and tests.** `surface.rs` (`group_by_plane`, `surface`, `joint`, `connect`, `effective_extent`, `effective_area`, `joined`), `lattice/` (`Sheet::new`, `Lattice::new`, `parted_at`). The unit tests of both files check single rules. `tests/robustness.rs` holds the two properties that matter most: `a_bend_along_any_line_changes_the_air_load_in_proportion_to_its_angle` (no jump when a flat sheet gets a small bend) and `the_air_force_changes_continuously_with_the_direction_of_the_flow` (no jump between the six lattices).
 
 **The classic dart.** 5 surfaces: two wing halves of 86.4 cm² each, two rear wedges of 4.6 cm² bent up by 6°, and the keel of 87.7 cm². 2 sheets: the wing (both halves and both wedges) and the keel. The lattice for air from the nose has 19 strips (12 on the wing, 7 on the keel) and 76 vortices. The lattices for air from above, below, left and right have 24 strips each, 12 of them lifting, and 48 vortices. A load evaluation touches at most 67 strips. The wing strips are 8.9 mm wide. The plan area (the wing strips projected onto the $x$-$z$ plane, `plan_area` in `polar.rs`) is $S$ = 189.4 cm².
 
@@ -273,7 +273,7 @@ $$\mathbf{U} = -\,\mathbf{q}^{-1}\,\mathbf{v}\,\mathbf{q} \tag{5}$$
 
 *In words: seen from the plane, still air moves backward with the plane's own speed. $\mathbf{q}^{-1}\mathbf{v}\,\mathbf{q}$ is the world vector $\mathbf{v}$ expressed in body axes.*
 
-A strip at $\mathbf{r}$ also moves because the plane turns. The air at the strip is (`strip_load` in `aero.rs`):
+A strip at $\mathbf{r}$ also moves because the plane turns. The air at the strip is (`strip_load` in `aero/strip.rs`):
 
 $$\mathbf{u} = \mathbf{U} - \boldsymbol{\omega} \times \mathbf{r} \tag{6}$$
 
@@ -285,7 +285,7 @@ $$u_n = \mathbf{u} \cdot \hat{\mathbf{n}}, \qquad \mathbf{u}_t = \mathbf{u} - u_
 
 *In words: the local angle of attack $\alpha$ of a strip is the angle between the air and the plane of the paper, between 0° and 90°. The sign of $u_n$ says which face the air meets.*
 
-For the whole plane, the angle of attack and the sideslip are defined from the velocity in body axes (`Steady::load` in `handling.rs`, `Moment` in `report.rs`):
+For the whole plane, the angle of attack and the sideslip are defined from the velocity in body axes (`Steady::load` in `handling/steady.rs`, `Moment` in `report.rs`):
 
 $$\mathbf{v}_b = V \left( \cos\alpha\cos\beta,\; -\sin\alpha\cos\beta,\; \sin\beta \right), \qquad \alpha = \operatorname{atan2}\left( -v_{b,y},\, v_{b,x} \right) \tag{8}$$
 
@@ -297,7 +297,7 @@ The **dynamic pressure** $\bar{q} = \tfrac12 \rho V^2$ is the pressure that air 
 
 *Figure 3: the angles. Left, from the side: the angle of attack $\alpha$ lies between the plane's $x$ axis and its velocity, the descent angle $\gamma$ between the velocity and the horizon. Right, from above: the sideslip $\beta$ lies between the velocity and the plane's plane of symmetry.*
 
-**Which lattice.** `lattice_weights` in `aero.rs` blends the six sets of strips by the direction the air comes from, $-\hat{\mathbf{U}}$ with $\hat{\mathbf{U}} = \mathbf{U}/|\mathbf{U}|$:
+**Which lattice.** `lattice_weights` in `aero/mod.rs` blends the six sets of strips by the direction the air comes from, $-\hat{\mathbf{U}}$ with $\hat{\mathbf{U}} = \mathbf{U}/|\mathbf{U}|$:
 
 $$\psi_k = \frac{\max\left( -\hat{\mathbf{U}} \cdot \hat{\mathbf{d}}_k - 0.5,\; 0 \right)^2}{\sum_j \max\left( -\hat{\mathbf{U}} \cdot \hat{\mathbf{d}}_j - 0.5,\; 0 \right)^2} \tag{9}$$
 
@@ -307,7 +307,7 @@ In a glide only the lattice for air from the nose is in use. Between 30° and 60
 
 **Assumptions and limits.** The weights follow the velocity of the centre of mass. A plane that spins fast while its centre of mass hardly moves meets the air from different sides at different places, and the model still uses one blend ([Six lattices](README.md#six-lattices), known limit). The air is still: no wind, no gusts, no wake of the thrower.
 
-**Code and tests.** `Simulation::flow` (`sim/mod.rs`), `strip_load` and `lattice_weights` (`aero.rs`). Test: `the_air_force_changes_continuously_with_the_direction_of_the_flow` (`tests/robustness.rs`). Decision record: [The air at a strip](README.md#the-air-at-a-strip).
+**Code and tests.** `Simulation::flow` (`sim/mod.rs`), `strip_load` and `lattice_weights` (`aero/strip.rs`, `aero/mod.rs`). Test: `the_air_force_changes_continuously_with_the_direction_of_the_flow` (`tests/robustness.rs`). Decision record: [The air at a strip](README.md#the-air-at-a-strip).
 
 **The classic dart** in its glide: $V$ = 6.95 m/s, $\bar{q}$ = 29.6 Pa. The Reynolds number is 3.1·10⁴ on the tip strip (chord 65 mm) and 1.3·10⁵ on the root strip (chord 282 mm).
 
@@ -325,7 +325,7 @@ Three terms:
 
 *Figure 4: left, one horseshoe vortex of the lattice: the bound piece at a quarter of the panel, the control point at three quarters, the legs along the strip edges and then straight back. Right, the geometry of formula (10): a straight piece from $A$ to $B$ and the point $P$ at which it moves the air.*
 
-**The geometry of one vortex** (`Lattice::new` in `lattice/mod.rs`). On every panel of a lifting strip:
+**The geometry of one vortex** (`StripChain::vortex` in `lattice/strips.rs`). On every panel of a lifting strip:
 
 - the bound piece joins the points at a quarter of the panel's length on the two edges of the strip;
 - the control point lies on the centre line at three quarters of the panel's length;
@@ -334,7 +334,7 @@ Three terms:
 
 The quarter and three-quarter points are the standard choice of vortex lattices, because they give a flat plate in plane flow its exact lift. One vortex $\Gamma$ at the quarter chord induces the velocity $\Gamma / (2\pi \cdot c/2)$ at the three-quarter point; setting it equal to the onset flow through the plate, $V \sin\alpha$, gives $\Gamma = \pi c V \sin\alpha$ and the lift $\rho V \Gamma$ per span, which is $C_l = 2\pi \sin\alpha$, the result of thin-airfoil theory. The code cites Mason, *Applied Computational Aerodynamics*, [chapter 6](https://archive.aoe.vt.edu/mason/Mason_f/CAtxtChap6.pdf), for formulas (10) and (11) (his 6-48 and 6-42; the equation numbers were not checked again for this page).
 
-**Where a strip edge ends** (`ends_at` in `Lattice::new`). The leading and trailing end of the paper on a strip edge come from the **edge walk**: four lines along the flow between the centre line and the edge (`EDGE_STEPS`), the last 1 % of half a strip width inside the edge (`EDGE_INSET`). The ends move from line to line with the outline. A move as steep as an edge swept by more than 82° is a step in the outline, such as the side of a body under a wing, and the strip keeps the end of its centre line there; up to 80° the end follows the outline; between, it follows part of the way, by the smooth step of (3a) over the sweep angle (`STEEPEST_EDGE`). Paper that stops on the way is a step as well, unless the gap is narrower than the reach of a joint: that is the seam between two members of the sheet, and the walk takes the paper at its near side (`SEAM_BISECTIONS`). Before [D55](README.md#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way) both rules switched at one value, and the pitch moment jumped where the outline or a seam passed them.
+**Where a strip edge ends** (`StripChain::ends_at` in `lattice/strips.rs`). The leading and trailing end of the paper on a strip edge come from the **edge walk**: four lines along the flow between the centre line and the edge (`EDGE_STEPS`), the last 1 % of half a strip width inside the edge (`EDGE_INSET`). The ends move from line to line with the outline. A move as steep as an edge swept by more than 82° is a step in the outline, such as the side of a body under a wing, and the strip keeps the end of its centre line there; up to 80° the end follows the outline; between, it follows part of the way, by the smooth step of (3a) over the sweep angle (`STEEPEST_EDGE`). Paper that stops on the way is a step as well, unless the gap is narrower than the reach of a joint: that is the seam between two members of the sheet, and the walk takes the paper at its near side (`SEAM_BISECTIONS`). Before [D55](README.md#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way) both rules switched at one value, and the pitch moment jumped where the outline or a seam passed them.
 
 At a free side edge the lattice ends a quarter of a strip width inside the edge (`TIP_INSET`, after Hough): the vortex strips have the width $\text{extent} / (\text{count} + 0.25 \cdot \text{free ends})$. The strips of the plate model keep the width extent over count.
 
@@ -391,7 +391,7 @@ It acts at the centre of the strip. The form $K_v \sin^2\alpha$ is Polhamus' suc
 
 **Assumptions and limits.** Linear potential flow with a flat, fixed wake; one constant $K_v$ for side edges and swept leading edges; no thickness; the lattice of one flow direction does not know the angle of attack. The lattice result is used only while the flow is attached ([section 7](#the-blend)).
 
-**Code and tests.** `lattice/`: `Lattice::new` (`mod.rs`), `segment`, `ray`, `induced`, `circulations`, `attached_load` (`vortex.rs`), `AttachedLoad::at` (`load.rs`). The unit tests in `mod.rs` compare lift slopes and moments of plain wings with published values; `tests/derivatives.rs` (`plain_wings`, `keels_and_fins`, and the six tests named after one derivative each) does the same for roll and yaw. [Section 13](#13-validation) has the numbers.
+**Code and tests.** `lattice/`: `Lattice::new` (`mod.rs`), `parted_at` (`strips.rs`), `segment`, `ray`, `induced`, `circulations`, `attached_load` (`vortex.rs`), `AttachedLoad::at` (`load.rs`). The unit tests in `mod.rs` compare lift slopes and moments of plain wings with published values; `tests/derivatives.rs` (`plain_wings`, `keels_and_fins`, and the six tests named after one derivative each) does the same for roll and yaw. [Section 13](#13-validation) has the numbers.
 
 **The classic dart.** The wing sheet has $\mathit{AR}$ = 0.63, so $K_v = \pi$. In the glide at 5.0° the lattice gives a lift coefficient of 0.061 and the side-edge vortices 0.021 (`polar` in `polar.rs`).
 
@@ -399,7 +399,7 @@ It acts at the centre of the strip. The form $K_v \sin^2\alpha$ is Polhamus' suc
 
 **What it computes and why.** At large angles the air leaves the paper at the edges and the upper face lies in a wake. This is **separated flow**. No simple theory gives its force, so the model uses a formula fitted to measurements of flat plates, per strip ([Separated flow: the plate model](README.md#separated-flow-the-plate-model)). It serves the strips of sheets that stand across the flow, stalled wings, tumbling and falling flat.
 
-**The normal force.** With $u_n$ and $\alpha$ from (7) (`strip_load` in `aero.rs`):
+**The normal force.** With $u_n$ and $\alpha$ from (7) (`strip_load` in `aero/strip.rs`):
 
 $$N_{sep} = \tfrac12\,\rho\,C_{90}\,A\,|\mathbf{u}|^2\; \frac{u_n}{0.56\,|\mathbf{u}| + 0.44\,|u_n|} \qquad\Longleftrightarrow\qquad C_{N,sep} = C_{90}\,\frac{\sin\alpha}{0.56 + 0.44 \sin\alpha} \tag{16}$$
 
@@ -431,13 +431,13 @@ Formula (20) follows from the drag $\tfrac12\rho C_{90}(\omega_s x)^2$ per area 
 
 **Assumptions and limits.** The formulas hold for a steady state. A real stalled plate sheds vortices and its force swings; real stall has hysteresis. The strips do not influence each other here. The measurements behind (16) cover aspect ratios of 2.5 to 3.6 ([note 06](../research/06-aerodynamic-data.md#normal-force-between-stall-and-90-lindenburg-source-opened)).
 
-**Code and tests.** `strip_load` in `aero.rs`, `plate_coefficient` in `surface.rs`. Unit tests in `aero.rs`, among them `a_plate_that_turns_across_the_flow_keeps_the_rotational_lift_of_its_span`. Whole-flight tests in `tests/validation.rs`: `a_flat_sheet_falling_face_down_reaches_the_terminal_speed`, `a_tumbling_plate_sinks_as_slowly_as_measured`.
+**Code and tests.** `strip_load` in `aero/strip.rs`, `plate_coefficient` in `surface.rs`. Unit tests in `aero/mod.rs`, among them `a_plate_that_turns_across_the_flow_keeps_the_rotational_lift_of_its_span`. Whole-flight tests in `tests/validation.rs`: `a_flat_sheet_falling_face_down_reaches_the_terminal_speed`, `a_tumbling_plate_sinks_as_slowly_as_measured`.
 
 **The classic dart.** $C_{90}$ = 1.229 for the wing halves and 1.327 for the keel. In the glide the separated share of the wing strips is $1 - f \approx 3 \cdot 10^{-6}$ by (21): the plate model plays no part there. It carries the plane above about 45° ([Figure 5](#the-blend)).
 
 ## 7. The blend, the centre of pressure, friction, bent facets
 
-**What it computes and why.** Sections 5 and 6 give two loads for a strip of a lifting sheet: one for attached flow, one for separated flow. A real wing passes from one to the other as its angle grows: it **stalls**. This step decides how much of each load a strip carries, moves the point at which the attached force acts, and adds friction. The result is the total load of the strip (`strip_load` in `aero.rs`).
+**What it computes and why.** Sections 5 and 6 give two loads for a strip of a lifting sheet: one for attached flow, one for separated flow. A real wing passes from one to the other as its angle grows: it **stalls**. This step decides how much of each load a strip carries, moves the point at which the attached force acts, and adds friction. The result is the total load of the strip (`strip_load` in `aero/strip.rs`).
 
 ### The blend
 
@@ -534,7 +534,7 @@ The limit of 16° rests on data for airfoils with flaps, not for paper ([D22](RE
 
 **Assumptions and limits of this section.** The blend is a formula for a steady state: no delay of the stall under fast pitching, no hysteresis. The shift (25) is fitted to wide plates and scaled to narrow ones by an argument, not by a measurement. The side-edge vortex lift acts at mid-chord of each strip; on a real slender wing it acts further back, which is the largest known error in the model's centre of pressure ([D29](README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide)).
 
-**Code and tests.** `strip_load`, `attached_fraction` (`aero.rs`); `FiniteSpan::new` (`lattice/span.rs`), `followed` (`lattice/sheet.rs`). Tests: the unit tests of `aero.rs` and `lattice/mod.rs`; `tests/validation.rs` (`the_lift_of_a_wide_dart_reaches_five_sixths_of_the_water_tunnel`); `tests/trim.rs` (`a_bend_of_the_rear_edge_keeps_both_sides_alike_and_moves_the_trim`); `tests/handling.rs` (`a_plate_balances_only_with_weight_in_front`).
+**Code and tests.** `strip_load`, `attached_fraction` (`aero/strip.rs`); `FiniteSpan::new` (`lattice/span.rs`), `followed` (`lattice/sheet.rs`). Tests: the unit tests of `aero/mod.rs` and `lattice/mod.rs`; `tests/validation.rs` (`the_lift_of_a_wide_dart_reaches_five_sixths_of_the_water_tunnel`); `tests/trim.rs` (`a_bend_of_the_rear_edge_keeps_both_sides_alike_and_moves_the_trim`); `tests/handling.rs` (`a_plate_balances_only_with_weight_in_front`).
 
 ## 8. Rotation: damping, rotational lift, added mass, yaw and roll
 
@@ -568,7 +568,7 @@ Only the inertial part of the added mass enters the equations of motion (formula
 
 **Assumptions and limits.** The two table values 0.58 and 0.76 behind the exponent 1.27 are quoted from memory in the code and are **unverified** ([note 06](../research/06-aerodynamic-data.md#added-mass)). The sum runs surface by surface, so it steps when a bend cuts a wing in two: by 0.5 % (classic dart) to 12 % (The Stable) in the largest force entry (`added_mass.rs`, module comment; ignored test `added_mass_at_a_bend` in `tests/trim.rs`). Stacked sheets that are not one surface each get their own added mass.
 
-**Code and tests.** `added_mass.rs`; `strip_load` in `aero.rs`; `Simulation::rate` in `sim/mod.rs`. Tests: `a_rectangle_damps_its_roll_as_polhamus_says` and `a_fin_behind_the_centre_of_mass_turns_the_nose_into_the_wind_and_damps_the_yaw` (`tests/derivatives.rs`), `a_tumbling_plate_sinks_as_slowly_as_measured` (`tests/validation.rs`), `a_folded_sheet_that_spins_about_its_normal_gains_no_energy` (`tests/robustness.rs`).
+**Code and tests.** `added_mass.rs`; `strip_load` in `aero/strip.rs`; `Simulation::rate` in `sim/mod.rs`. Tests: `a_rectangle_damps_its_roll_as_polhamus_says` and `a_fin_behind_the_centre_of_mass_turns_the_nose_into_the_wind_and_damps_the_yaw` (`tests/derivatives.rs`), `a_tumbling_plate_sinks_as_slowly_as_measured` (`tests/validation.rs`), `a_folded_sheet_that_spins_about_its_normal_gains_no_energy` (`tests/robustness.rs`).
 
 **The classic dart.** The largest entries of $\rho\,\mathbf{M}_a$ at $\rho$ = 1.225 kg/m³:
 
@@ -600,7 +600,7 @@ $$\dot{\mathbf{x}} = \mathbf{v}, \qquad \dot{\mathbf{v}} = \mathbf{q} \left( \do
 
 ### The energy guard
 
-In still air the air can only take energy from the plane. Each part of the force model obeys this alone, but the blend of two models and of six lattices is not guaranteed to. `EnergyGuard::new` in `aero.rs` enforces it. It splits the loads into two groups, all attached loads and all others, and computes the power each feeds into the body, $P = \mathbf{F} \cdot \mathbf{v}_b + \boldsymbol{\tau} \cdot \boldsymbol{\omega}$. A group that feeds power ($P > 0$) is scaled by
+In still air the air can only take energy from the plane. Each part of the force model obeys this alone, but the blend of two models and of six lattices is not guaranteed to. `EnergyGuard::new` in `aero/guard.rs` enforces it. It splits the loads into two groups, all attached loads and all others, and computes the power each feeds into the body, $P = \mathbf{F} \cdot \mathbf{v}_b + \boldsymbol{\tau} \cdot \boldsymbol{\omega}$. A group that feeds power ($P > 0$) is scaled by
 
 $$\chi = \min\left( 1,\; \frac{0.98\, \max\left( -P_{other},\, 0 \right)}{P} \right) \tag{33}$$
 
@@ -661,7 +661,7 @@ There is no bounce and no slide: the first contact is the end.
 
 **Assumptions and limits.** One rigid body: the paper does not flex during the flight ([section 10](#10-the-stiffness-check-and-folding-up-in-the-air) only checks whether it would). The hall is empty and its air is still. Contact is tested at the corners of the panels, which is exact for flat sides.
 
-**Code and tests.** `sim/` (`Simulation::rate` in `mod.rs`, `rk4_step` in `integrator.rs`, `first_contact` and `check_start` in `hall.rs`, `check_input` in `input.rs`), `throw.rs` (`ThrowParams::release`), `aero.rs` (`EnergyGuard`). Tests in `tests/validation.rs`: `without_air_the_centre_of_mass_flies_an_exact_parabola`, `a_symmetric_plane_thrown_symmetrically_stays_in_the_vertical_plane`, `without_wind_the_mechanical_energy_never_increases`; in `tests/robustness.rs`: `every_test_plane_flies_with_finite_numbers_and_without_gaining_energy`, `the_dart_flies_much_faster_than_real_time`; in `tests/frame.rs`: `a_dart_whose_frame_is_written_as_turned_flies_like_the_preset`.
+**Code and tests.** `sim/` (`Simulation::rate` in `mod.rs`, `rk4_step` in `integrator.rs`, `first_contact` and `check_start` in `hall.rs`, `check_input` in `input.rs`), `throw.rs` (`ThrowParams::release`), `aero/guard.rs` (`EnergyGuard`). Tests in `tests/validation.rs`: `without_air_the_centre_of_mass_flies_an_exact_parabola`, `a_symmetric_plane_thrown_symmetrically_stays_in_the_vertical_plane`, `without_wind_the_mechanical_energy_never_increases`; in `tests/robustness.rs`: `every_test_plane_flies_with_finite_numbers_and_without_gaining_energy`, `the_dart_flies_much_faster_than_real_time`; in `tests/frame.rs`: `a_dart_whose_frame_is_written_as_turned_flies_like_the_preset`.
 
 **The classic dart.** Three throws from 1.8 m with a pitch offset of 5°:
 
@@ -721,7 +721,7 @@ $$\varphi_{hinge} = \frac{M_{fold}}{k_c\,L_c} \tag{38}$$
 
 *In words: a crease is a spring; its stiffness grows with its length. $k_c$ = 0.015 N is the moment per radian and per metre of crease for one layer (`crease_stiffness`).*
 
-**The paper values** (`StiffnessParams` in `structure/mod.rs`, from [note 07](../research/07-paper-structure.md#material-data-for-copy-paper)):
+**The paper values** (`StiffnessParams` in `structure/input.rs`, from [note 07](../research/07-paper-structure.md#material-data-for-copy-paper)):
 
 | Quantity | Value | Source |
 |---|---|---|
@@ -747,7 +747,7 @@ The turn of a member is linear in the loads, so `Structure::new` computes the an
 
 **Assumptions and limits.** The check is linear and static: small deflections, no buckling, no flutter, no change of the air load by the deflection. The truth lies between the loose and the glued bound, and the two can be far apart for thick stacks. The crease stiffness is one number for all creases, fresh or worn. The fold limit and the fold time are the project's choices. No published study of the structure of paper planes was found to compare with ([note 07](../research/07-paper-structure.md#paper-airplanes-specifically)).
 
-**Code and tests.** `structure/mod.rs` (`StiffnessParams`, `report`), `structure/parts.rs`, `structure/section.rs`, `structure/response.rs`, `CheckedFlight` in `sim/checked.rs`. Tests in `tests/structure.rs`: `gravity_alone_bends_nothing`, `a_flat_sheet_keeps_its_shape_under_a_linear_pressure`, `cutting_panels_into_smaller_ones_changes_nothing`, `every_preset_holds_in_its_own_glide_with_a_margin`; in `tests/fold_up.rs`: `a_plane_that_holds_flies_exactly_as_a_stiff_one`, `a_load_that_passes_sooner_than_the_fold_time_strains_the_plane_and_does_not_end_the_flight`, `a_plane_that_folds_up_for_the_fold_time_ends_its_flight_there`.
+**Code and tests.** `structure/mod.rs` (`Structure`, `report`), `structure/input.rs` (`StiffnessParams`), `structure/condition.rs` (`FlightCondition`), `structure/members.rs` (`MemberState`, `Verdict`), `structure/parts.rs`, `structure/section.rs`, `structure/response.rs`, `CheckedFlight` in `sim/checked.rs`. Tests in `tests/structure.rs`: `gravity_alone_bends_nothing`, `a_flat_sheet_keeps_its_shape_under_a_linear_pressure`, `cutting_panels_into_smaller_ones_changes_nothing`, `every_preset_holds_in_its_own_glide_with_a_margin`; in `tests/fold_up.rs`: `a_plane_that_holds_flies_exactly_as_a_stiff_one`, `a_load_that_passes_sooner_than_the_fold_time_strains_the_plane_and_does_not_end_the_flight`, `a_plane_that_folds_up_for_the_fold_time_ends_its_flight_there`.
 
 **The classic dart.** In its glide the wing parts sag by 2.1 mm at the tip and turn by 2.4° with loose layers and by 1.5° with glued ones; 1.4° of either is the turn of the crease. The wings are the member that limits the plane: they hold below 24.3 m/s (12 times the weight) and fold up above 31.3 m/s (20 times the weight). In flights the first `Strain` event appears at a throw of 29.5 m/s, and the dart never folds up below 40 m/s ([D21](README.md#d21-folded-up-in-the-air), table).
 
@@ -755,7 +755,7 @@ The turn of a member is linear in the loads, so `Structure::new` computes the an
 
 **What it computes and why.** A trajectory is a list of states. The player needs to know what happened and what to change. The report has two sources ([D20](README.md#d20-a-flight-report-from-the-trajectory-and-the-model)):
 
-- **Handling values** describe the plane, before any throw: where it balances, how fast it glides, which throw speeds it takes. `FlightModel::handling` in `handling.rs` computes them once per plane from the force model.
+- **Handling values** describe the plane, before any throw: where it balances, how fast it glides, which throw speeds it takes. `FlightModel::handling` in `handling/steady.rs` computes them once per plane from the force model.
 - **The flight report** describes one flight: its class, its events, its numbers and one tip. `report.rs` reads them from the trajectory and from the handling values.
 
 ### Steady glide and trim
@@ -811,7 +811,7 @@ $$G = \frac{L}{D} = \cot\gamma, \qquad \text{sink} = V_g \sin\gamma, \qquad V_1 
 
 ### Handling values
 
-| Value (name in `handling.rs`) | Definition | Classic dart |
+| Value (name in `handling/`) | Definition | Classic dart |
 |---|---|---|
 | Neutral point `neutral_point` | The point on the $x$ axis about which the pitching moment does not change with $\alpha$: its place on the body's $x$ axis is $\Delta\tau_z / \Delta F_y$ (negative: behind the centre of mass), with the differences taken over ±1°. `Balance` takes it at 0° and 5 m/s, `Trim` at the trim | 56.4 % of $\ell$ behind the nose |
 | Static margin `static_margin` | $K_n = (x_{np} - x_{cm}) / \ell$ with both measured behind the nose: positive if the centre of mass lies ahead of the neutral point, which makes the trim stable | +0.040 |
@@ -855,7 +855,7 @@ $$T = \pi \sqrt{2}\; \frac{V_1}{g} \tag{42}$$
 
 *In words: the period of the phugoid depends on the speed alone: 3.3 s for the dart at 7.2 m/s. (Lanchester 1908; see [Phugoid](https://en.wikipedia.org/wiki/Phugoid).)*
 
-**The model's version.** `Point::rate` in `handling.rs` keeps the full angles and adds two things: drag, and the fact that a plane which pitches does not hold its angle of attack. In units of $V_1$ for speeds and $V_1/g$ for times, with $v = V/V_1$:
+**The model's version.** `Point::rate` in `handling/phugoid.rs` keeps the full angles and adds two things: drag, and the fact that a plane which pitches does not hold its angle of attack. In units of $V_1$ for speeds and $V_1/g$ for times, with $v = V/V_1$:
 
 $$\lambda = p + (1 - p)\,\frac{\cos\theta}{v^2}, \qquad \frac{dv}{dt} = -\sin\theta - \frac{v^2}{G} \left( 1 - d + d\,\lambda^2 \right), \qquad \frac{d\theta}{dt} = \frac{\lambda v^2 - \cos\theta}{v} \tag{43}$$
 
@@ -1002,7 +1002,7 @@ The tip per class is the first entry that yields one:
 
 **Assumptions and limits.** The handling values describe a steady state and small departures from it; the phugoid point has no pitch dynamics of its own beyond $p$, no stall and no sideways motion. Its speed range misses the largest dip and climb of the full simulation by 0° to 2° up to twice the level speed ([D24](README.md#d24-the-speeds-a-plane-takes-from-the-phugoid-with-drag)). The bounds of the classes (30°, 45°, 60°, 15 %, 0.5) are the project's choices.
 
-**Code and tests.** `handling.rs`, `report.rs`, `polar.rs`. `tests/handling.rs` checks the handling values against flights (`a_plane_released_in_its_glide_stays_in_it`, `the_stall_speed_is_the_slowest_speed_of_level_flight`, `the_path_of_a_preset_swings_by_30_degrees_at_the_ends_of_its_speed_range`, `a_preset_thrown_at_a_speed_it_takes_glides_and_gets_no_tip`). `tests/report_rules.rs` has one test per rule of the classes and tips, on synthetic trajectories; `tests/report_grid.rs` and `tests/report.rs` check them over grids of real throws (`no_tip_over_a_grid_of_throws_contradicts_the_balance_verdict`).
+**Code and tests.** `handling/`, `report.rs`, `polar.rs`. `tests/handling.rs` checks the handling values against flights (`a_plane_released_in_its_glide_stays_in_it`, `the_stall_speed_is_the_slowest_speed_of_level_flight`, `the_path_of_a_preset_swings_by_30_degrees_at_the_ends_of_its_speed_range`, `a_preset_thrown_at_a_speed_it_takes_glides_and_gets_no_tip`). `tests/report_rules.rs` has one test per rule of the classes and tips, on synthetic trajectories; `tests/report_grid.rs` and `tests/report.rs` check them over grids of real throws (`no_tip_over_a_grid_of_throws_contradicts_the_balance_verdict`).
 
 ## 12. All tunable parameters
 
@@ -1058,7 +1058,7 @@ Every number that the model does not derive from the geometry, in one place. "Ch
 | `ATTACHED_UP_TO` | 35° to 13°, table in [section 7](#the-stall-angle-depends-on-the-aspect-ratio) | ° | stall angle against aspect ratio | Torres and Mueller; Mizoguchi et al.; Ananda et al. ([D29](README.md#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide)) |
 | in `FiniteSpan::new` | $K_v = \pi \min(2/\mathit{AR}, 1)$ | – | side-edge vortex lift | Polhamus; Lamar; fitted to plates in D29 |
 
-**The strip loads** (`aero.rs`)
+**The strip loads** (`aero/strip.rs`, `GUARD_MARGIN` in `aero/guard.rs`)
 
 | Name in code | Value | Unit | Meaning | Source |
 |---|---|---|---|---|
@@ -1100,7 +1100,7 @@ Every number that the model does not derive from the geometry, in one place. "Ch
 | | `STIFFNESS_CHECK_STEPS` | 10 | steps | choice |
 | | `POINT_SPACING`, `STATIONS` | 3 mm, 48 | | numerical |
 
-**Handling values** (`handling.rs`)
+**Handling values** (`handling/`)
 
 | Name in code | Value | Unit | Meaning |
 |---|---|---|---|

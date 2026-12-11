@@ -17,7 +17,7 @@
 
 use paper_geom::DVec3;
 
-use super::sparse::{BlockMatrix, Held, NotPositive, Skyline};
+use super::sparse::{BlockMatrix, HeldAxes, NotPositive, Skyline};
 use crate::linalg::symmetric_eigen;
 
 /// The iteration stops when no wanted `ω²` changes by more than this share
@@ -94,7 +94,7 @@ impl Flexibility {
 
     /// The flexibility of the mesh with the unknowns in `held` held at zero.
     #[cfg(test)]
-    pub fn held(stiffness: &BlockMatrix, mass: &[f64], held: &[Held]) -> Result<Flexibility, NotPositive> {
+    pub fn held(stiffness: &BlockMatrix, mass: &[f64], held: &[HeldAxes]) -> Result<Flexibility, NotPositive> {
         Ok(Flexibility { factor: Skyline::factor(stiffness, held)?, mass: mass.to_vec(), rigid: None })
     }
 
@@ -153,7 +153,7 @@ pub(crate) fn mass_dot(mass: &[f64], a: &[DVec3], b: &[DVec3]) -> f64 {
 /// else: every unknown of the point nearest the centre of mass, two of the
 /// point furthest from it (across the line between them), one of the point
 /// furthest from that line (around it).
-fn supports(rest: &[DVec3], centre: DVec3) -> Vec<Held> {
+fn supports(rest: &[DVec3], centre: DVec3) -> Vec<HeldAxes> {
     let nearest = |key: &dyn Fn(DVec3) -> f64| {
         (0..rest.len()).max_by(|&i, &j| key(rest[i]).total_cmp(&key(rest[j]))).unwrap_or(0)
     };
@@ -166,8 +166,8 @@ fn supports(rest: &[DVec3], centre: DVec3) -> Vec<Held> {
     };
     let c = nearest(&off_line);
     let largest = |v: DVec3| (0..3).max_by(|&i, &j| v[i].abs().total_cmp(&v[j].abs())).unwrap_or(0);
-    let mut held = vec![Held::default(); rest.len()];
-    held[a] = Held::ALL;
+    let mut held = vec![HeldAxes::default(); rest.len()];
+    held[a] = HeldAxes::ALL;
     let along = largest(line);
     for axis in (0..3).filter(|&axis| axis != along) {
         held[b].0[axis] = true;

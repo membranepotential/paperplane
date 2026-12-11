@@ -12,18 +12,21 @@ The crate is pure: no I/O, no clock, no randomness. The same input gives the sam
 | `throw` | `ThrowParams` and `ThrowParams::release`, the state at the moment of release |
 | `model` | `FlightModel`: mass, centre of mass and inertia of the paper, its aerodynamic surfaces, the vortex lattices, the added mass, and the corners that can touch the hall |
 | `surface` | Groups panels that lie on each other into aerodynamic surfaces and cuts lines across them |
-| `lattice` | One vortex lattice for one direction of the air: strips and their layout (`mod.rs`), sheets and the band of parting angles (`sheet.rs`), the finite-span corrections (`span.rs`), horseshoe vortices, their solve and the loads on bent paper (`vortex.rs`), and the table that turns a motion into the attached force on a strip (`load.rs`) |
-| `aero` | The force model: blends the six lattices, and adds attached flow, separated flow and friction on every strip. Defines `SurfaceLoad` |
+| `lattice` | One vortex lattice for one direction of the air: `Strip`, `Lattice` and the pieces of the band of parting angles (`mod.rs`), the sheets of one piece cut into strips and their vortices laid and solved (`strips.rs`), the sheets and the weights of the parting angles (`sheet.rs`), the finite-span corrections (`span.rs`), horseshoe vortices, their solve and the loads on bent paper (`vortex.rs`), and the table that turns a motion into the attached force on a strip (`load.rs`) |
+| `aero` | The force model: blends the six lattices and sums the loads of their strips, and defines `SurfaceLoad` (`mod.rs`); the load on one strip from attached flow, separated flow and friction (`strip.rs`); the guard that keeps the air from adding energy to the motion (`guard.rs`) |
 | `added_mass` | The 6×6 added mass of the plane |
 | `mass` | Mass, first and second moment of thin triangles of paper: the mass properties of the flight model and of the mesh of the flexible plane |
+| `polar` | `Polar`, `PolarPoint` and `Causes`: lift and drag over a range of angles of attack in steady, straight air, and what they are made of |
 | `linalg` | The small dense linear algebra: 3×3 helpers, 6×6 matrices of a motion, the eigenproblem of a small symmetric matrix (Jacobi), and LU factors for many right-hand sides |
 | `sim` | A flight in progress: `Simulation` (stiff, flexible or watched), `Ending`, `GuardActivity`. Its files: `input` (the limits, `Quantity`, `SimulationError`), `hall` (`Obstacle`, `Landing`, the first contact), `integrator` (the Runge–Kutta step), `fold_up` (`FOLD_TIME`, `FoldUp`, `Strain`), `checked` (`CheckedFlight`, the flight with the stiffness check), `record` (`Trajectory`, `simulate`, `simulate_with_structure`, `simulate_paper`), `paper` (`PaperFlight`, `PaperMode`, `Plane`: how a throw of stiff or bending paper flies) |
-| `flex` | The flexible plane, see [The flexible plane: structure](#the-flexible-plane-structure): the mesh (`mesh`, `triangulate`), its springs (`energy`), the sparse solve (`sparse`), the modes (`modes`, `motion`), `FlexModel` (`model`), `Shape` and `ReleaseShape` (`shape`), the air on the bent plane (`air`) and the bending part of a flight (`run`) |
-| `handling` | What the force model says about a plane before it is thrown: `Handling` with `Balance`, `Trim`, `Glide`, `SpeedRange` and `YawStability` (decision D20) |
+| `flex` | The flexible plane, see [The flexible plane: structure](#the-flexible-plane-structure): the mesh (`mesh`, `triangulate`), its springs (`energy`), the sparse solve (`sparse`), the modes (`modes`, `motion`), `FlexModel` (`model`), `Shape` and `ReleaseShape` (`shape`), the air on the bent plane (`air`) and the bending part of a flight (`run`). Built for the tests only: the structure checks (`checks`) and the ignored investigations of FX3 and FX4 (`probe/`, one file per topic) |
+| `handling` | What the force model says about a plane before it is thrown: `Handling` with `Balance`, `Trim`, `Glide`, `SpeedRange` and `YawStability` (decision D20) in `mod.rs`; the plane in steady, straight air and `FlightModel::handling`, which reads every value off it (`steady.rs`); Lanchester's phugoid with drag for the throw speeds and the reach (`phugoid.rs`) |
 | `report` | What happened in a flight: `FlightReport` with `FlightClass`, `FlightEvent`, `FlightNumbers` and `Tip` (decision D20) |
-| `structure` | The stiffness check, see [Stiffness check](#stiffness-check) |
+| `structure` | The stiffness check, see [Stiffness check](#stiffness-check): `Structure` and `Part` (`mod.rs`); `StiffnessParams`, their limits and `StiffnessError` (`input.rs`); the steady flight of the check, `FlightCondition` (`condition.rs`); the members and how they fare, `Member`, `Bend`, `MemberState`, `StiffnessReport`, `Verdict` (`members.rs`); the parts, joints, sections and the answer of a member to a load (`parts.rs`, `joints.rs`, `panel.rs`, `section.rs`, `response.rs`) |
 
-`model`, `aero`, `throw`, `sim`, `handling` and `report` re-export their public items from the crate root; `structure` is a public module.
+`model`, `aero`, `throw`, `sim`, `handling`, `polar` and `report` re-export their public items from the crate root; `flex` and `structure` are public modules.
+
+The modules of one folder import each other without a cycle, and between the top-level modules only two cycles stay: `sim` and `structure` (the stiffness check judges a `Simulation`, a flight reports the check), and `flex`, `structure`, `sim` (the modes build on the `Structure`, which flies a `Simulation`, which bends with a `FlexModel`). `src/module_test.rs` fails on any other cycle.
 
 How data flows:
 
@@ -587,7 +590,7 @@ assert!(matches!(ending, Ending::Landed(_)));
 
 `CheckedFlight`, the older stiffness check of D21, is not flown by the app or `paper-cli` any more. It stays with its tests and the validation tables of D21.
 
-`tests/flex_flight.rs` and `src/flex/run.rs` hold the flight rows of the design's "Checks": a plane without modes flies bit for bit, paper 25 times stiffer flies as far as the stiff plane, a plucked mode loses energy, the air damps every mode, bending relieves the load of the held dart, one mode turns the wings as all modes do, the wings start bent and do not swing past it, `the_basic` folds up at 15 m/s, the energy guard and the cost. `src/flex/probe.rs` holds the ignored investigations of FX3 (the turn by the number of modes, the first moments of a throw, three couplings of the air, the tab's hinge moment, `κ`, and the owner's coin measurement):
+`tests/flex_flight.rs` and `src/flex/run.rs` hold the flight rows of the design's "Checks": a plane without modes flies bit for bit, paper 25 times stiffer flies as far as the stiff plane, a plucked mode loses energy, the air damps every mode, bending relieves the load of the held dart, one mode turns the wings as all modes do, the wings start bent and do not swing past it, `the_basic` folds up at 15 m/s, the energy guard and the cost. `src/flex/probe/` holds the ignored investigations of FX3 and FX4, one file per topic (the turn by the number of modes, the first moments of a throw, three couplings of the air, the tab's hinge moment, `κ`, and the owner's coin measurement):
 
 ```sh
 cargo test -p paper-flight --release --test flex_flight table_of_the_presets -- --ignored --nocapture
