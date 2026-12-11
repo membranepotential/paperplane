@@ -358,7 +358,7 @@ Open point, for the flight model round: whether a crease gets a second stiffness
 
 ## D84: The coin test holds the keel between two books and loads two places
 
-Decided 2026-12-11, after the owner's first measurement by hand. The steps of FX4 (two rulers, five binder clips, two stacks of books, a pin through the wing) are replaced by the [steps of this page](#steps-for-the-next-round): the keel's rear part between two upright books whose tops lie 25 mm below the wing folds; the coin at two places, the rear corner K and the point C on the line 106 mm in front of the tail; heights read on a ruler standing on the table, photographed.
+Decided 2026-12-11, after the owner's first measurement by hand. The steps of FX4 (two rulers, five binder clips, two stacks of books, a pin through the wing) are replaced by the [steps of this page](#steps-for-the-next-round): the keel's rear part between two upright books whose tops lie 25 mm below the wing folds; the coin at two places, the rear corner K and the point C on the line 106 mm in front of the tail (the coin lies on C, the height is read at E on the edge beside it); heights read on a ruler standing on the table, photographed.
 
 Why:
 
