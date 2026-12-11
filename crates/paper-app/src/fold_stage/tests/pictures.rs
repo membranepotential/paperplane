@@ -265,7 +265,9 @@ fn of_the_review_states() {
 #[test]
 #[ignore]
 fn the_free_tool_rows() {
-    for (mut player, device) in [(Player::desktop(Origin::BlankSheet), "desktop"), (Player::phone(Origin::BlankSheet), "phone")] {
+    for (mut player, device) in
+        [(Player::desktop(Origin::BlankSheet), "desktop"), (Player::phone(Origin::BlankSheet), "phone")]
+    {
         crease_the_centre(&mut player);
         aim_the_corner_fold(&mut player);
         save(&mut player, &format!("{device}-line-waits"));

@@ -9,8 +9,8 @@
 
 use egui::accesskit::Role;
 use egui::{
-    Color32, CornerRadius, CursorIcon, FontId, Id, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind,
-    Ui, Vec2, WidgetInfo,
+    Color32, CornerRadius, CursorIcon, FontId, Id, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui,
+    Vec2, WidgetInfo,
 };
 
 use super::base::{metrics, paint_focus};
@@ -102,7 +102,13 @@ pub fn free_button(
         let painter = ui.painter();
         // Its own backing and shadow: the row has no bar behind it.
         painter.add(theme::PANEL_SHADOW.as_shape(rect, CornerRadius::same(theme::CORNER)));
-        painter.rect(rect, CornerRadius::same(theme::CORNER), fill, Stroke::new(theme::HAIRLINE, border), StrokeKind::Inside);
+        painter.rect(
+            rect,
+            CornerRadius::same(theme::CORNER),
+            fill,
+            Stroke::new(theme::HAIRLINE, border),
+            StrokeKind::Inside,
+        );
         let side = free_icon_side(ui);
         let control = metrics(ui).control_height;
         let icon_box = Rect::from_min_size(rect.min, Vec2::new(rect.width(), control));

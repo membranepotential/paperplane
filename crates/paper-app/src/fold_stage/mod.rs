@@ -73,10 +73,10 @@ mod shaping;
 pub use shaping::{Slider, sliders};
 mod sight;
 mod steps;
-mod tools;
 #[cfg(test)]
 mod tests;
 pub mod text;
+mod tools;
 
 use std::ops::Range;
 

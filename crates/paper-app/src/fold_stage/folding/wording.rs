@@ -76,10 +76,8 @@ pub(super) fn doing(
             // A crease from point to point runs between the two points, not
             // through them, and moves no paper a ghost could show (row 95).
             let through = matches!(draft, Draft::PointOnto { .. }) && state.kind == Kind::Crease;
-            let after = [
-                (!offer.hidden.is_empty()).then_some(text::DASHED_UNDER),
-                through.then_some(text::THROUGH_INSTEAD),
-            ];
+            let after =
+                [(!offer.hidden.is_empty()).then_some(text::DASHED_UNDER), through.then_some(text::THROUGH_INSTEAD)];
             let said = std::iter::once(waits).chain(after.into_iter().flatten()).collect::<Vec<_>>().join(" ");
             (said, Tone::Guide)
         }

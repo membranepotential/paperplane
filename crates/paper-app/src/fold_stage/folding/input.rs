@@ -3,9 +3,9 @@
 
 use egui::{Key, Modifiers, Ui};
 
+use crate::fold_stage::gesture::PointerInput;
 use crate::fold_stage::propose::Kind;
 use crate::fold_stage::{FoldTool, Way, tools};
-use crate::fold_stage::gesture::PointerInput;
 use crate::screen::ViewInput;
 
 /// What the keys ask for in one frame.

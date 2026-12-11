@@ -61,7 +61,12 @@ pub(super) enum Form {
 
 /// The button of the moves (D89): always there, off with its reason while
 /// no line waits or the line is a crease.
-fn moves_button(state: &FoldState, waiting: Option<Waiting>, moves: &[Offered], open: Option<Menu>) -> (Tool<'static>, Option<Menu>) {
+fn moves_button(
+    state: &FoldState,
+    waiting: Option<Waiting>,
+    moves: &[Offered],
+    open: Option<Menu>,
+) -> (Tool<'static>, Option<Menu>) {
     let (look, tip, opens) = match waiting {
         _ if state.kind == Kind::Crease => (FreeLook::Off, text::MOVES_NEED_A_FOLD, None),
         Some(line) if !moves.is_empty() => {
@@ -189,11 +194,10 @@ fn line_row(
         Ok(_) => (FreeLook::Chosen, text::COMMIT_TIP),
         Err(_) => (FreeLook::Off, text::NO_FOLD),
     };
-    let (flip_look, flip_tip) = plain(state.kind != Kind::Crease, if state.kind == Kind::Crease {
-        text::CREASE_NO_SIDE
-    } else {
-        text::OTHER_SIDE_TIP
-    });
+    let (flip_look, flip_tip) = plain(
+        state.kind != Kind::Crease,
+        if state.kind == Kind::Crease { text::CREASE_NO_SIDE } else { text::OTHER_SIDE_TIP },
+    );
     let several = proposal.is_ok() && offered.len() > 1;
     let flaps_open = matches!(open, Some(Menu::Flaps(_)));
     let flaps_look = match (several, flaps_open) {
@@ -212,15 +216,30 @@ fn line_row(
         group: 0,
     };
     let mut row = vec![
-        (button("fold-commit", text::commit(state.kind, steps), Glyph::Commit, commit_look, commit_tip, false), Some(Does::Act(Act::Fold))),
-        (button("fold-cancel", text::CANCEL, Glyph::Cancel, FreeLook::Plain, text::CANCEL_TIP, false), Some(Does::Act(Act::Cancel))),
-        (button("fold-flip", text::OTHER_SIDE, Glyph::OtherSide, flip_look, flip_tip, false), Some(Does::Act(Act::Flip))),
-        (button("fold-flaps", text::FLAPS, Glyph::Flaps, flaps_look, flaps_tip, true), Some(Does::Toggle(Menu::Flaps(line)))),
+        (
+            button("fold-commit", text::commit(state.kind, steps), Glyph::Commit, commit_look, commit_tip, false),
+            Some(Does::Act(Act::Fold)),
+        ),
+        (
+            button("fold-cancel", text::CANCEL, Glyph::Cancel, FreeLook::Plain, text::CANCEL_TIP, false),
+            Some(Does::Act(Act::Cancel)),
+        ),
+        (
+            button("fold-flip", text::OTHER_SIDE, Glyph::OtherSide, flip_look, flip_tip, false),
+            Some(Does::Act(Act::Flip)),
+        ),
+        (
+            button("fold-flaps", text::FLAPS, Glyph::Flaps, flaps_look, flaps_tip, true),
+            Some(Does::Toggle(Menu::Flaps(line))),
+        ),
     ];
     if let Err(refusal) = proposal
         && refusal.instead.is_some()
     {
-        let nearest = Tool { group: 1, ..button("fold-nearest", text::NEAREST, Glyph::Nearest, FreeLook::Plain, text::NEAREST_TIP, false) };
+        let nearest = Tool {
+            group: 1,
+            ..button("fold-nearest", text::NEAREST, Glyph::Nearest, FreeLook::Plain, text::NEAREST_TIP, false)
+        };
         row.push((nearest, Some(Does::Act(Act::Nearest))));
     }
     row
@@ -268,11 +287,9 @@ pub(super) fn tool_row(
     let drawn = tools::draw(ui, tools::rows_view(ui, frame), &rows);
     let pressed = match drawn.pressed {
         Some(Pressed::Top(at)) => top.get(at).and_then(|(_, does)| *does).map(|does| (does, drawn.top[at])),
-        Some(Pressed::Line(at)) => below
-            .as_ref()
-            .and_then(|row| row.get(at))
-            .and_then(|(_, does)| *does)
-            .map(|does| (does, drawn.line[at])),
+        Some(Pressed::Line(at)) => {
+            below.as_ref().and_then(|row| row.get(at)).and_then(|(_, does)| *does).map(|does| (does, drawn.line[at]))
+        }
         None => None,
     };
     let mut command = pressed.and_then(|(does, _)| match does {
@@ -290,18 +307,17 @@ pub(super) fn tool_row(
             _ => None,
         },
         Does::Act(Act::Nearest) => match waiting {
-            Some((_, Err(refusal))) => refusal.instead.map(|line| Command::Line(Draft::Free { from: line.point(), to: line.at(NEAREST_LINE) })),
+            Some((_, Err(refusal))) => {
+                refusal.instead.map(|line| Command::Line(Draft::Free { from: line.point(), to: line.at(NEAREST_LINE) }))
+            }
             _ => None,
         },
     });
     // The keys of the tools, the kinds and the moves (row 96).
-    command = command
-        .or(keys.tool.map(Command::Tool))
-        .or(keys.kind.map(Command::Kind))
-        .or_else(|| {
-            let (_, opens) = moves_button(state, line, moves, open);
-            opens.filter(|_| keys.moves).map(|menu| Command::Menu(Some(menu)))
-        });
+    command = command.or(keys.tool.map(Command::Tool)).or(keys.kind.map(Command::Kind)).or_else(|| {
+        let (_, opens) = moves_button(state, line, moves, open);
+        opens.filter(|_| keys.moves).map(|menu| Command::Menu(Some(menu)))
+    });
     // The lists of the compact row belong to it: a view made wide shows
     // the tools side by side.
     if form == Form::Full && matches!(open, Some(Menu::Tool | Menu::Kind(_))) {

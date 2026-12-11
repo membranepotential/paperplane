@@ -386,7 +386,9 @@ pub fn tool_action(tool: FoldTool, kind: Kind) -> &'static str {
             "Pick a point, then where it would land: the crease runs halfway between them, not through them."
         }
         (FoldTool::EdgeToEdge, false) => "Pick an edge, then the edge or crease it should lie on.",
-        (FoldTool::EdgeToEdge, true) => "Pick an edge, then the edge or crease it would lie on: the crease runs between.",
+        (FoldTool::EdgeToEdge, true) => {
+            "Pick an edge, then the edge or crease it would lie on: the crease runs between."
+        }
         (FoldTool::TwoPoints, false) => "Pick two points: the fold runs through both.",
         (FoldTool::TwoPoints, true) => "Pick two points: the crease runs through both.",
         (FoldTool::Free, false) => "Draw a line across the paper: the fold runs along it.",

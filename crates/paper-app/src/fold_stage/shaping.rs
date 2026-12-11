@@ -30,8 +30,8 @@ use super::pattern_view::{self, PatternView};
 use super::pick::{Picks, Ticks};
 use super::propose::{Draft, FlapPick, FlapRun, Flaps, Kind, Moved, halves_lie_on_each_other, left_of};
 use super::sight::{self, AskedBend};
-use super::tools::{self, Glyph, Pressed, Rows, Tool};
 use super::steps::{Drag, Held, Opening, other_way};
+use super::tools::{self, Glyph, Pressed, Rows, Tool};
 use super::{Action, Command, FoldState, FoldTab, FoldTool, ROOM, Record, ShapeControl, ShapeRefusal, panels, text};
 use crate::plane::{FlightReady, Plane};
 use crate::screen::{
@@ -374,7 +374,14 @@ const LINE_PIECES: usize = 32;
 
 /// Draws the line of the sheet from `from` to `to` on the shaped plane at
 /// `pose`, in the pieces that lie on a panel.
-fn draw_on_plane(scene: &mut SceneContent, geometry: &paper_fold::PlaneGeometry, pose: Pose, from: DVec2, to: DVec2, pen: Pen) {
+fn draw_on_plane(
+    scene: &mut SceneContent,
+    geometry: &paper_fold::PlaneGeometry,
+    pose: Pose,
+    from: DVec2,
+    to: DVec2,
+    pen: Pen,
+) {
     let points: Vec<Option<DVec3>> = (0..=LINE_PIECES)
         .map(|at| from.lerp(to, at as f64 / LINE_PIECES as f64))
         .map(|point| on_plane(geometry.panels(), point).map(|at| pose.transform_point(at)))
@@ -463,7 +470,8 @@ fn shaped(
         .unwrap_or(Bounds { centre: SHAPE_SPOT, radius: SHEET_RADIUS });
     scene.paper = geometry.map(|geometry| Placed { geometry: Arc::clone(geometry), pose });
     let orbit = Orbit { subject, yaw: YAW, pitch: PITCH, room: ROOM };
-    let camera = CameraRequest::Orbit(tools::framed_between(orbit, frame.view.rect, rows_height, tools::grip_reach(ui, frame)));
+    let camera =
+        CameraRequest::Orbit(tools::framed_between(orbit, frame.view.rect, rows_height, tools::grip_reach(ui, frame)));
     (ScreenOutput::new(scene, camera), command)
 }
 
@@ -562,7 +570,8 @@ fn bending(
         },
     ];
     // The flaps a bend can take, one button each: a bend has few.
-    let runs: Vec<FlapRun> = offer.filter(|offer| offer.legal.len() > 1).map_or_else(Vec::new, |offer| offer.legal.clone());
+    let runs: Vec<FlapRun> =
+        offer.filter(|offer| offer.legal.len() > 1).map_or_else(Vec::new, |offer| offer.legal.clone());
     let labels: Vec<String> = offer.map_or_else(Vec::new, |offer| {
         runs.iter().map(|&run| text::flaps(run, offer.flaps.total, ViewFrom::Above)).collect()
     });
@@ -577,12 +586,7 @@ fn bending(
             group: 1,
         });
     }
-    let rows = Rows {
-        top: vec![bend_button(true, true), mirror],
-        note: notes[1],
-        notes: &notes,
-        line: Some(line),
-    };
+    let rows = Rows { top: vec![bend_button(true, true), mirror], note: notes[1], notes: &notes, line: Some(line) };
     if state.pattern != PatternView::InPanel {
         command = command.or(pattern_view::show(ui, frame.view.rect, state, plane));
     }

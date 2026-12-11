@@ -18,13 +18,13 @@ use egui::{Color32, Key, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2};
 use paper_fold::ReverseWay;
 use paper_geom::DVec3;
 
-use super::{FoldTab, FoldTool};
 use super::propose::{Kind, Move};
+use super::{FoldTab, FoldTool};
 use crate::screen::{PanelAreas, ScreenFrame};
 use crate::ui::registry::TestId;
 use crate::ui::theme;
-use crate::view::{Bounds, FIELD_OF_VIEW, Orbit};
 use crate::ui::widgets::{self, FreeLook, Labels, Tone, free_button, free_button_size, free_note, free_note_height};
+use crate::view::{Bounds, FIELD_OF_VIEW, Orbit};
 
 /// The free buttons show their labels. A setting may turn them off later
 /// (the owner, row 99); `widgets::Labels::Hidden` is ready for it.
@@ -190,8 +190,8 @@ pub fn framed_between(orbit: Orbit, view: Rect, above: f32, below: f32) -> Orbit
     // into the free part, and the radius with which the shell's framing of
     // the whole view comes to it.
     let narrower = half_y.min(half_x).sin();
-    let distance = (orbit.subject.radius / narrower * orbit.room)
-        .max(orbit.subject.radius / free_half_y.min(half_x).sin());
+    let distance =
+        (orbit.subject.radius / narrower * orbit.room).max(orbit.subject.radius / free_half_y.min(half_x).sin());
     let radius = distance * narrower / orbit.room;
     // The middle of the free part lies `(above - below) / 2` points below
     // the middle of the view: so far the aim goes up, along the screen's up.
@@ -284,7 +284,8 @@ pub fn draw(ui: &mut Ui, view: Rect, rows: &Rows<'_>) -> Drawn {
     // more, and the hint line still says what to do.
     let top_height = flowed_height(&top_placed);
     let with_note = places(view, top_height, note_height(ui, band, rows.notes), line_height);
-    let places = if with_note.line.bottom() <= band.bottom() { with_note } else { places(view, top_height, 0.0, line_height) };
+    let places =
+        if with_note.line.bottom() <= band.bottom() { with_note } else { places(view, top_height, 0.0, line_height) };
     let mut pressed = None;
     for (index, (tool, rect)) in rows.top.iter().zip(&top_placed).enumerate() {
         if view.contains_rect(*rect) && button(ui, tool, *rect).clicked() {
@@ -296,7 +297,8 @@ pub fn draw(ui: &mut Ui, view: Rect, rows: &Rows<'_>) -> Drawn {
     }
     let mut line_placed = Vec::new();
     if let Some(line) = &rows.line {
-        let line_band = Rect::from_min_size(places.line.min, Vec2::new(places.line.width(), band.bottom() - places.line.top()));
+        let line_band =
+            Rect::from_min_size(places.line.min, Vec2::new(places.line.width(), band.bottom() - places.line.top()));
         line_placed = flow(line_band, &sizes(ui, line), &groups(line));
         for (index, (tool, rect)) in line.iter().zip(&line_placed).enumerate() {
             if view.contains_rect(*rect) && button(ui, tool, *rect).clicked() {
@@ -310,9 +312,19 @@ pub fn draw(ui: &mut Ui, view: Rect, rows: &Rows<'_>) -> Drawn {
 /// Draws the free button `tool` at `rect`.
 pub fn button(ui: &mut Ui, tool: &Tool<'_>, rect: Rect) -> egui::Response {
     let glyph = tool.glyph;
-    free_button(ui, tool.id.clone(), rect, tool.label, LABELS, tool.look, tool.opens, tool.tip, &|painter, rect, colour| {
-        paint(glyph, painter, rect, colour);
-    })
+    free_button(
+        ui,
+        tool.id.clone(),
+        rect,
+        tool.label,
+        LABELS,
+        tool.look,
+        tool.opens,
+        tool.tip,
+        &|painter, rect, colour| {
+            paint(glyph, painter, rect, colour);
+        },
+    )
 }
 
 /// Where a list opened by the button at `opener` stands: under it, inside

@@ -9,8 +9,8 @@ use paper_fold::{
 };
 use paper_geom::{DVec2, DVec3, Line2};
 
-use super::steps::{Entry, Made, Seen, What, entry_of};
 use super::pattern_view::PatternView;
+use super::steps::{Entry, Made, Seen, What, entry_of};
 use super::{Command, FoldState, Way, bench, propose, text};
 use crate::plane::{FlightReady, Plane};
 use crate::throw_stage::text as flight_text;

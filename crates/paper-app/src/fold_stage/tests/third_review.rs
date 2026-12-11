@@ -147,8 +147,17 @@ fn the_free_rows_stay_inside_the_view_and_still_when_a_line_comes() {
         let top: Vec<&str> = if player.app.control("tool-menu").is_some() {
             vec!["tool-menu", "kind-menu", "fold-move", "fold-mirror"]
         } else {
-            vec!["tool-point-to-point", "tool-edge-to-edge", "tool-two-points", "tool-free", "direction-valley",
-                 "direction-mountain", "direction-crease", "fold-move", "fold-mirror"]
+            vec![
+                "tool-point-to-point",
+                "tool-edge-to-edge",
+                "tool-two-points",
+                "tool-free",
+                "direction-valley",
+                "direction-mountain",
+                "direction-crease",
+                "fold-move",
+                "fold-mirror",
+            ]
         };
         let rects = |player: &Player, names: &[&str]| -> Vec<Rect> {
             names.iter().map(|name| player.app.control(name).unwrap_or_else(|| panic!("{name} shows")).rect).collect()
@@ -161,7 +170,8 @@ fn the_free_rows_stay_inside_the_view_and_still_when_a_line_comes() {
         let at_rest = rects(&player, &top);
         aim_the_corner_fold(&mut player);
         assert_eq!(rects(&player, &top), at_rest, "nothing moves when a line comes");
-        let all = rects(&player, &[top.as_slice(), &["fold-commit", "fold-cancel", "fold-flip", "fold-flaps"]].concat());
+        let all =
+            rects(&player, &[top.as_slice(), &["fold-commit", "fold-cancel", "fold-flip", "fold-flaps"]].concat());
         let view = player.view();
         for (at, rect) in all.iter().enumerate() {
             assert!(view.contains_rect(*rect), "{rect:?} in {view:?}");

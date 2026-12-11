@@ -144,7 +144,12 @@ pub(super) fn draw_proposal(
             // which point lands on which: an arrow from the first point to
             // the second does, on the line between them (row 95).
             if let (true, Some(Draft::PointOnto { moving, target })) = (offer.moving.iter().all(Vec::is_empty), draft) {
-                scene.arrow(table.bench.to_world(moving.on_packet), table.bench.to_world(target.on_packet), Pen::PENCIL, eye);
+                scene.arrow(
+                    table.bench.to_world(moving.on_packet),
+                    table.bench.to_world(target.on_packet),
+                    Pen::PENCIL,
+                    eye,
+                );
             }
             // An arrow from the largest piece of each fold to where it lands.
             for pieces in &offer.moving {

@@ -327,7 +327,8 @@ fn draw(
     scene.paper = paper;
     let rows_height = if large { 0.0 } else { row.free.top() - frame.view.rect.top() };
     let orbit = Orbit { subject, yaw: YAW, pitch: PITCH, room: ROOM };
-    let camera = CameraRequest::Orbit(tools::framed_between(orbit, frame.view.rect, rows_height, tools::grip_reach(ui, frame)));
+    let camera =
+        CameraRequest::Orbit(tools::framed_between(orbit, frame.view.rect, rows_height, tools::grip_reach(ui, frame)));
     (ScreenOutput { scene, camera, pointer, animating: false, request: None }, command)
 }
 

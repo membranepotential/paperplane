@@ -69,14 +69,24 @@ pub fn show(ui: &mut Ui, view: Rect, state: &FoldState, plane: &Plane) -> Option
     let (creases, mirror) = seen_pattern(state, plane);
     paint_crease_pattern(&painter, drawn, &plane.program().paper, &creases, mirror.as_ref());
     let inset = Vec2::splat(theme::SPACE_3);
-    painter.text(view.min + inset, Align2::LEFT_TOP, text::CREASE_PATTERN, FontId::proportional(theme::TEXT_BODY), theme::INK);
+    painter.text(
+        view.min + inset,
+        Align2::LEFT_TOP,
+        text::CREASE_PATTERN,
+        FontId::proportional(theme::TEXT_BODY),
+        theme::INK,
+    );
     let legend = painter.layout(
         text::PATTERN_LEGEND.to_owned(),
         FontId::proportional(theme::TEXT_SMALL),
         theme::PENCIL,
         view.width() - 2.0 * theme::SPACE_3,
     );
-    painter.galley(Pos2::new(view.left() + theme::SPACE_3, view.bottom() - theme::SPACE_3 - legend.size().y), legend, theme::PENCIL);
+    painter.galley(
+        Pos2::new(view.left() + theme::SPACE_3, view.bottom() - theme::SPACE_3 - legend.size().y),
+        legend,
+        theme::PENCIL,
+    );
 
     let close = Tool {
         id: TestId::new("pattern-close"),
@@ -88,12 +98,14 @@ pub fn show(ui: &mut Ui, view: Rect, state: &FoldState, plane: &Plane) -> Option
         group: 0,
     };
     let size = free_button_size(ui, close.label, tools::LABELS, false);
-    let place = Rect::from_min_size(Pos2::new(view.right() - theme::SPACE_2 - size.x, view.top() + theme::SPACE_2), size);
+    let place =
+        Rect::from_min_size(Pos2::new(view.right() - theme::SPACE_2 - size.x, view.top() + theme::SPACE_2), size);
     if tools::button(ui, &close, place).clicked() {
         return Some(Command::Pattern(PatternView::InPanel));
     }
     let middle = view.center();
-    let (scroll, zoom, pointer) = ui.input(|input| (input.smooth_scroll_delta.y, input.zoom_delta(), input.pointer.hover_pos()));
+    let (scroll, zoom, pointer) =
+        ui.input(|input| (input.smooth_scroll_delta.y, input.zoom_delta(), input.pointer.hover_pos()));
     let at = pointer.filter(|at| view.contains(*at)).map_or(Vec2::ZERO, |at| at - middle);
     let factor = zoom * (scroll * 0.002).exp();
     let changed = state.pattern.zoomed(factor, at).moved(response.drag_delta());
