@@ -2,7 +2,7 @@ use paper_fold::fixtures::{dart, flat_sheet, weighted_plate};
 use paper_fold::{Paper, PaperSide, SheetSize};
 use paper_geom::{AREA_EPS, DVec2, Grammage, Thickness};
 
-use super::stacking::box3;
+use super::covers::box3;
 use super::vertex::Surface;
 use super::*;
 
@@ -221,7 +221,8 @@ fn the_face_beside_a_layer_on_top_darkens_toward_its_edge() {
     let geometry = weighted_plate(1);
     let mesh = mesh(&geometry);
     let t = shown_thickness(&geometry);
-    let band = cover_band(t);
+    let band =
+        Shown::new(geometry.paper().thickness.metres(), Exaggeration::new(EXAGGERATION).expect("valid factor")).band();
     let strip_edge = 0.02;
     let top = plate_layer(&geometry, 0) + t / 2.0;
     for vertex in vertices(&mesh).filter(|v| is_face(v) && (position(v).y - top).abs() < 1e-7) {
@@ -510,6 +511,61 @@ fn shown_as_in_the_app() -> Exaggeration {
     Exaggeration::new(4.0).expect("a valid factor")
 }
 
+/// A fold pressed flat that opens keeps the stacking found while it lay
+/// flat for at most [`MAX_TILT`](super::covers::MAX_TILT): tested on the last
+/// pressed fold of each preset that opens, from 180° in steps of 0.1°.
+/// While [`Stacking::fits`] keeps the stacking, its layers lie where a
+/// fresh analysis finds them, or the flap has turned by no more than the
+/// limit; after that the stacking is analysed anew. With the corners alone
+/// the stale layers stayed up to 1.2° (Suzanne) to 4.0° (Front Four).
+#[test]
+fn a_flap_that_opens_from_pressed_flat_leaves_its_stack_within_the_tilt_limit() {
+    use paper_fold::{HingeAngle, Preset, fold, shape};
+    use paper_geom::Angle;
+    let exaggeration = shown_as_in_the_app();
+    let limit = super::covers::MAX_TILT.degrees();
+    // For each panel, the panels that lie on it.
+    let lying = |stacking: &Stacking| -> Vec<Vec<usize>> {
+        let sorted = |mut panels: Vec<usize>| {
+            panels.sort_unstable();
+            panels
+        };
+        stacking.panels.iter().map(|stack| sorted(stack.covers.iter().map(|cover| cover.panel).collect())).collect()
+    };
+    for preset in Preset::ALL {
+        let program = preset.program();
+        let packet = fold(&program).expect("a preset folds");
+        let pressed = shape(&packet, &program.shape).expect("a preset takes its shape");
+        let stacking = Stacking::analyse(&pressed, exaggeration);
+        let opened = |step: usize, by: f64| {
+            let mut open = program.shape.clone();
+            open.hinges.push(HingeAngle { step, angle: Angle::from_degrees(180.0 - by) });
+            shape(&packet, &open).ok().filter(|geometry| *geometry != pressed)
+        };
+        let shaped: Vec<usize> = program.shape.hinges.iter().map(|hinge| hinge.step).collect();
+        let step = (0..program.steps.len())
+            .rev()
+            .find(|&step| program.steps[step].is_fold() && !shaped.contains(&step) && opened(step, 0.1).is_some())
+            .expect("a fold pressed flat opens");
+        let mut analysed_anew = false;
+        for tenths in 1..=100 {
+            let by = f64::from(tenths) / 10.0;
+            let Some(open) = opened(step, by) else { break };
+            if !stacking.fits(&open, exaggeration) {
+                analysed_anew = true;
+                break;
+            }
+            let stale = lying(&Stacking::analyse(&open, exaggeration)) != lying(&stacking);
+            assert!(
+                !stale || by <= limit + 1e-9,
+                "{}: the layers of the pressed fold are kept at {by:.1}°",
+                preset.name()
+            );
+        }
+        assert!(analysed_anew, "{}: the opening fold of step {step} kept its stacking up to 10°", preset.name());
+    }
+}
+
 /// The shade inside folds at a vertex, as the paper shader works it out.
 fn crevice_shade((vertex, shading): (&PaperVertex, &FoldShading)) -> f32 {
     let smoothstep = |x: f32| {
@@ -532,7 +588,7 @@ fn pressed_flat_the_shade_of_a_fold_lies_under_its_flap() {
     assert_eq!(presets.len(), paper_fold::Preset::ALL.len(), "every preset folds");
     for folded in &presets {
         let flat = &folded.geometries()[0];
-        let band = Shown::new(flat.paper().thickness.metres(), exaggeration).band as f32;
+        let band = Shown::new(flat.paper().thickness.metres(), exaggeration).band() as f32;
         let mesh = PaperMesh::build(flat, exaggeration);
         let open = shaded(&mesh).filter(|(v, _)| is_face(v) && v.covered >= band * 0.999);
         let darkest = open.map(crevice_shade).fold(0.0, f32::max);

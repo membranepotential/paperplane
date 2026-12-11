@@ -2,45 +2,13 @@
 //! frames and brought to a new geometry with as little work as the change
 //! needs ([`PaperCache::update`]), and what that work cost ([`PaperWork`]).
 
-use glam::DMat4;
 use paper_fold::PlaneGeometry;
-use paper_geom::DVec3;
 
 use crate::mesh::{Followed, PaperMesh, Stacking};
-use crate::{Exaggeration, Gpu, Pose};
+use crate::{Exaggeration, Gpu};
 
 use super::buffers::VertexBuffer;
-use super::frame::{FrameBlock, MOTION_ROOM};
-
-/// The box around the paper mesh in the plane's frame.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Bounds {
-    min: DVec3,
-    max: DVec3,
-}
-
-impl Bounds {
-    fn around(mut points: impl Iterator<Item = DVec3>) -> Option<Self> {
-        let first = points.next()?;
-        Some(points.fold(Bounds { min: first, max: first }, |b, p| Bounds { min: b.min.min(p), max: b.max.max(p) }))
-    }
-
-    /// The radius of the ball around the box, whatever its pose.
-    pub(super) fn radius(self) -> f64 {
-        (self.max - self.min).length() / 2.0
-    }
-
-    /// The middle and the half size of the axis-aligned box around this box
-    /// placed by `model`.
-    pub(super) fn in_world(self, model: &DMat4) -> (DVec3, DVec3) {
-        let centre = model.transform_point3((self.min + self.max) / 2.0);
-        let half = (self.max - self.min) / 2.0;
-        // Each world axis gathers the absolute shares of the box's axes.
-        let axes = [model.x_axis.truncate(), model.y_axis.truncate(), model.z_axis.truncate()];
-        let world_half = axes.iter().zip(half.to_array()).map(|(axis, h)| axis.abs() * h).sum();
-        (centre, world_half)
-    }
-}
+use super::frame::{Bounds, FrameBlock, GhostLook, MOTION_ROOM};
 
 /// What the renderer has spent on paper meshes since it was made. A plane
 /// that only moves, or whose folds only turn, adds nothing after its first
@@ -199,12 +167,10 @@ impl PaperCache {
     }
 }
 
-/// The ghost drawn in every scene until it is cleared.
+/// The ghost drawn in every scene until it is cleared: its mesh, and how
+/// the frame uniform shows it.
 #[derive(Debug)]
 pub(super) struct GhostCache {
     pub(super) mesh: PaperCache,
-    pub(super) pose: Pose,
-    /// Linear RGB and the opacity.
-    pub(super) fill: [f32; 4],
-    pub(super) outline: [f32; 4],
+    pub(super) look: GhostLook,
 }

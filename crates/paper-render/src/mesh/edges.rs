@@ -5,10 +5,10 @@
 use paper_fold::{EdgeKind, Panel, PaperSide};
 use paper_geom::{DVec2, DVec3};
 
-use super::crevice::{Crevice, outward};
-use super::pile::Shown;
-use super::stacking::CreaseMatch;
-use super::vertex::{Corner, Surface};
+use super::creases::CreaseMatch;
+use super::crevice::outward;
+use super::shown::Shown;
+use super::vertex::{Corner, Crevice, Surface};
 
 /// Segments of the half-round cap on a crease edge without a partner panel.
 const CAP_SEGMENTS: usize = 4;
@@ -60,14 +60,14 @@ pub(super) fn rim(piece: &EdgePiece, kind: EdgeKind, shown: &Shown, layers: u32)
     let corner = |s: f64, (direction, surface_normal, across): (DVec3, DVec3, f64)| {
         let (position, paper) = piece.at(s);
         Corner {
-            position: position + direction * shown.half,
+            position: position + direction * shown.half(),
             normal: surface_normal,
             paper,
             edge_distance: across,
             crease: kind == EdgeKind::Crease,
             bend: 0.0,
             layers,
-            covered: shown.band,
+            covered: shown.band(),
             surface: Surface::Rim,
             crevice: Crevice::default(),
         }
@@ -130,7 +130,7 @@ pub(super) fn joint(
         let curve = |s: f64| -> Option<Curve> {
             let (start, paper) = ends[0].at(ends[0].from + (ends[0].to - ends[0].from) * s);
             let (end, _) = ends[1].at(ends[1].from + (ends[1].to - ends[1].from) * s);
-            let (p0, p3) = (start + face_a * shown.half, end + face_b * shown.half);
+            let (p0, p3) = (start + face_a * shown.half(), end + face_b * shown.half());
             let gap = p0.distance(p3);
             if gap < 1e-9 {
                 return None;
@@ -195,7 +195,7 @@ pub(super) fn joint(
             crease: false,
             bend: 0.0,
             layers,
-            covered: shown.band,
+            covered: shown.band(),
             surface: Surface::Face(paper_side),
             crevice: Crevice::default(),
         };
@@ -216,7 +216,7 @@ pub(super) fn joint(
             crease: false,
             bend: 0.0,
             layers,
-            covered: shown.band,
+            covered: shown.band(),
             surface: Surface::Rim,
             crevice: Crevice::default(),
         };

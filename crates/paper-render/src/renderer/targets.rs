@@ -4,8 +4,7 @@
 
 use crate::Gpu;
 
-use super::Renderer;
-use super::pipelines::DEPTH_FORMAT;
+use super::pipelines::{DEPTH_FORMAT, SceneColour};
 
 /// Bytes of render targets kept for pictures (images and scene textures)
 /// besides the targets in use, so that drawing the pictures of a gallery or
@@ -86,11 +85,11 @@ pub(crate) struct Output<'a> {
 /// Render targets that depend on the output size.
 #[derive(Debug)]
 pub(super) struct Targets {
-    pub(super) size: [u32; 2],
+    size: [u32; 2],
     /// The memory the targets take on the GPU.
-    pub(super) bytes: u64,
+    bytes: u64,
     /// True once a frame of the window has used them.
-    pub(super) window: bool,
+    window: bool,
     /// The multisampled scene, if the GPU can multisample the HDR format.
     pub(super) multisampled: Option<wgpu::TextureView>,
     pub(super) depth: wgpu::TextureView,
@@ -142,36 +141,18 @@ pub(super) fn read_back(gpu: &Gpu, texture: &wgpu::Texture) -> Result<Vec<u8>, c
     Ok(pixels)
 }
 
-impl Renderer {
-    /// Puts the targets for `size` first, made anew if none are kept, and
-    /// frees the targets that are no longer worth their memory.
-    pub(super) fn update_targets(&mut self, gpu: &Gpu, size: [u32; 2], purpose: Purpose) {
-        let window = purpose == Purpose::Window;
-        if window {
-            // A window has one size: what it had before is of no use.
-            self.targets.retain(|targets| !targets.window || targets.size == size);
-        }
-        let mut targets = match self.targets.iter().position(|targets| targets.size == size) {
-            Some(index) => self.targets.remove(index),
-            None => self.create_targets(gpu, size),
-        };
-        targets.window |= window;
-        self.targets.insert(0, targets);
-        // The pictures' targets beyond the budget go, the ones longest
-        // unused first.
-        let mut pictures = 0;
-        let mut index = 0;
-        self.targets.retain(|targets| {
-            index += 1;
-            if index == 1 || targets.window {
-                return true;
-            }
-            pictures += targets.bytes;
-            pictures <= PICTURE_TARGET_BUDGET
-        });
-    }
-
-    fn create_targets(&self, gpu: &Gpu, size: [u32; 2]) -> Targets {
+impl Targets {
+    /// The targets for `size` pixels: the scene in `colour` with `samples`
+    /// per pixel and its depth, and the present pass's bind group of
+    /// `layout`, which reads the scene through `sampler`.
+    pub(super) fn new(
+        gpu: &Gpu,
+        size: [u32; 2],
+        colour: SceneColour,
+        samples: u32,
+        layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+    ) -> Self {
         let device = &gpu.device;
         let extent = wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 };
         let target = |label: &str, format: wgpu::TextureFormat, samples: u32, usage: wgpu::TextureUsages| {
@@ -188,28 +169,74 @@ impl Renderer {
                 })
                 .create_view(&wgpu::TextureViewDescriptor::default())
         };
-        let hdr = target("hdr", self.scene_colour.format(), 1, wgpu::TextureUsages::TEXTURE_BINDING);
-        let samples = self.samples();
-        let multisampled = (samples > 1)
-            .then(|| target("hdr multisampled", self.scene_colour.format(), samples, wgpu::TextureUsages::empty()));
+        let hdr = target("hdr", colour.format(), 1, wgpu::TextureUsages::TEXTURE_BINDING);
+        let multisampled =
+            (samples > 1).then(|| target("hdr multisampled", colour.format(), samples, wgpu::TextureUsages::empty()));
         let depth = target("depth", DEPTH_FORMAT, samples, wgpu::TextureUsages::empty());
         let present_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("present"),
-            layout: &self.layouts.present,
+            layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&hdr) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.present_sampler) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
             ],
         });
         let pixel = |format: wgpu::TextureFormat| u64::from(format.block_copy_size(None).unwrap_or(4));
         let colour_samples = if samples > 1 { u64::from(samples) + 1 } else { 1 };
         let bytes = u64::from(size[0])
             * u64::from(size[1])
-            * (pixel(self.scene_colour.format()) * colour_samples + pixel(DEPTH_FORMAT) * u64::from(samples));
+            * (pixel(colour.format()) * colour_samples + pixel(DEPTH_FORMAT) * u64::from(samples));
         Targets { size, bytes, window: false, multisampled, depth, hdr, present_group }
     }
+}
 
-    pub(super) fn targets(&self) -> &Targets {
-        self.targets.first().expect("update_targets runs before every pass")
+/// The render targets of the last sizes drawn, the ones in use first.
+#[derive(Debug, Default)]
+pub(super) struct KeptTargets(Vec<Targets>);
+
+impl KeptTargets {
+    /// Puts the targets for `size` first, made by `create` if none are kept,
+    /// and frees the targets that are no longer worth their memory.
+    pub(super) fn select(&mut self, size: [u32; 2], purpose: Purpose, create: impl FnOnce() -> Targets) {
+        let kept = &mut self.0;
+        let window = purpose == Purpose::Window;
+        if window {
+            // A window has one size: what it had before is of no use.
+            kept.retain(|targets| !targets.window || targets.size == size);
+        }
+        let mut targets = match kept.iter().position(|targets| targets.size == size) {
+            Some(index) => kept.remove(index),
+            None => create(),
+        };
+        targets.window |= window;
+        kept.insert(0, targets);
+        // The pictures' targets beyond the budget go, the ones longest
+        // unused first.
+        let mut pictures = 0;
+        let mut index = 0;
+        kept.retain(|targets| {
+            index += 1;
+            if index == 1 || targets.window {
+                return true;
+            }
+            pictures += targets.bytes;
+            pictures <= PICTURE_TARGET_BUDGET
+        });
+    }
+
+    /// The targets in use.
+    pub(super) fn current(&self) -> &Targets {
+        self.0.first().expect("KeptTargets::select runs before every pass")
+    }
+
+    /// Frees every target, as when their sample count changes.
+    pub(super) fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    /// The sizes kept, the one in use first, each with the bytes it takes.
+    #[cfg(test)]
+    pub(super) fn sizes(&self) -> Vec<([u32; 2], u64)> {
+        self.0.iter().map(|targets| (targets.size, targets.bytes)).collect()
     }
 }

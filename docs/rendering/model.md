@@ -68,7 +68,7 @@ Lengths are in metres and angles in radians unless a unit is given. The CPU comp
 | $t$ | Thickness of the paper | `Paper::thickness` |
 | $k$ | Exaggeration factor, $k \ge 1$ | `Exaggeration` |
 | $h$ | Half the shown thickness, $h = k\,t/2$ | `Shown::half` |
-| $\beta$ | Width of the darkened band beside a layer, $\beta = 0.0012 + 4\,k\,t$ | `cover_band` |
+| $\beta$ | Width of the darkened band beside a layer, $\beta = 0.0012 + 4\,k\,t$ | `Shown::band` |
 | $\mathbf{n}$ | Unit normal of a surface | |
 | $\mathbf{l}$ | Unit vector toward the key light, $(-0.566,\ 0.707,\ -0.424)$ | `sun_direction` |
 | $L$ | Number of layers at a point | `PaperVertex::layers` |
@@ -322,7 +322,7 @@ A plane with more than 256 panels gets every vertex moved on the CPU and written
 
 - A new fold step changes the panels and needs the full analysis: about 45 ms for a plane of 64 panels on its first frame, of which 21 ms analyse the layers and 20 ms build the mesh ([Cost](#cost)). Before the cuts of `cut_along` were sped up, the analysis took 40 to 46 ms and the first frame 65 ms.
 - The turning flap is a stack of its own while it is not parallel to the pile. It is exaggerated about its own anchor and meets the pile only when it lies flat.
-- `Stacking::fits` checks that the stacks it knows still hold: every corner of a layer lying on a panel lies, seen from that panel, within half the darkened band (`cover_band`) of where it lay. A plane that bends in flight moves its loose layers against each other by a tenth of a millimetre at most (The Champ, throws at 15 and 28 m/s), well inside; a flap that opens leaves within a degree or two. With the former limit of 1 nm, a bending Champ had its layers analysed anew in every frame (22 ms a frame instead of 4). A new stack that forms when two separate parts come to lie on each other is not noticed: that place misses the step shade and the layer count until the stacking is analysed again.
+- `Stacking::fits` checks that the stacks it knows still hold: every layer lying on a panel is tilted against it by at most 0.3° (`MAX_TILT`), and each of its corners lies, seen from that panel, within half the darkened band (`Shown::band`) of where it lay. A plane that bends in flight moves its loose layers against each other by a tenth of a millimetre and tilts them by 0.087° at most (The Champ, throws at 15 and 28 m/s), well inside. A flap that opens from pressed flat leaves its stack at 0.3°: until then the darkening beside its edge and the layer count under it stay as when it lay flat. With the corners alone (half the band is 1.4 to 1.6 mm in the app), that lasted up to 1.2° (Suzanne) to 4.0° (Front Four), and the band visibly stayed on the panel below. With the former limit of 1 nm, a bending Champ had its layers analysed anew in every frame (22 ms a frame instead of 4). A new stack that forms when two separate parts come to lie on each other is not noticed: that place misses the step shade and the layer count until the stacking is analysed again.
 
 Tests: `a_turning_fold_moves_panels_and_patches_only_its_joints` in `src/mesh/tests.rs` compares the moved mesh with one built from scratch, surface against surface, within 2 µm. It also counts what each frame writes: of the fixed part of the vertices only whole joints, and of the shading only the faces of the panels that turned. `a_turning_fold_costs_no_analysis_and_no_buffer_after_its_first_frame` in `src/fix_test.rs` holds the three counters of `Renderer::paper_work` at zero and the bytes a frame uploads below an eighth of the mesh's (The Champ: 9 %). Counts, not times, so the tests hold on a loaded machine.
 
@@ -936,7 +936,7 @@ flowchart TD
 | Uniform block | 12 784 bytes of at most 16 384 | `FrameBlock` |
 | Panels moved by the GPU | 256; more are moved on the CPU | `MOTION_ROOM` |
 | Scene pixels per point | 2 by default, 1 after running out of memory | `set_max_pixels_per_point` |
-| Render targets kept for pictures | 64 MiB besides the ones in use, the longest unused freed first; a window keeps the targets of its one size | `PICTURE_TARGET_BUDGET`, `update_targets` |
+| Render targets kept for pictures | 64 MiB besides the ones in use, the longest unused freed first; a window keeps the targets of its one size | `PICTURE_TARGET_BUDGET`, `KeptTargets::select` |
 | Side of a gallery picture | At most 2048 pixels; after running out of memory half the size, up to twice | `MAX_SIDE`, `MOST_HALVINGS` in `paper-app/src/pictures.rs` |
 
 The memory of one set of render targets, for a scene of $w_s \times h_s$ pixels with $m$ samples and $b$ bytes per colour pixel (8 for `Rgba16Float`, 4 for `Rgba8UnormSrgb`), is

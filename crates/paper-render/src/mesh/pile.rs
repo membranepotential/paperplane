@@ -9,22 +9,9 @@ use paper_geom::DVec3;
 
 use crate::Exaggeration;
 
-use super::stacking::{PARALLEL, Stacking};
-use super::vertex::cover_band;
-
-/// The shown thickness: half of it, and the band of [`cover_band`].
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Shown {
-    pub(super) half: f64,
-    pub(super) band: f64,
-}
-
-impl Shown {
-    pub(super) fn new(thickness: f64, exaggeration: Exaggeration) -> Self {
-        let shown = thickness * exaggeration.factor();
-        Shown { half: shown / 2.0, band: cover_band(shown) }
-    }
-}
+use super::covers::PARALLEL;
+use super::shown::Shown;
+use super::stacking::Stacking;
 
 /// How one stack of layers spreads when the thickness is exaggerated.
 ///
@@ -118,7 +105,7 @@ impl DrawnPile {
         let heights = panels.iter().map(|panel| panel.outline()[0].y).collect();
         let spread = Spread::new(heights, thickness, 1.0, exaggeration);
         let (lowest, highest) = (spread.levels[0], spread.levels[spread.levels.len() - 1]);
-        let half = Shown::new(thickness, exaggeration).half;
+        let half = Shown::new(thickness, exaggeration).half();
         Some(DrawnPile { bottom: lowest + spread.lift(lowest) - half, top: highest + spread.lift(highest) + half })
     }
 

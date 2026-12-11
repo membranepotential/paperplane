@@ -27,7 +27,7 @@ use crate::{
 
 use buffers::{LineInstance, VertexBuffer};
 pub(crate) use frame::MOTION_ROOM;
-use frame::{FrameBlock, FrameUniform};
+use frame::{FrameBlock, FrameContext, FrameUniform, GhostLook};
 pub use paper::PaperWork;
 use paper::{GhostCache, PaperCache, PaperContext};
 pub(crate) use pipelines::SceneColour;
@@ -39,8 +39,8 @@ pub(crate) use shadow::{
 };
 use shadow::{HallShadow, PlaneShadowLevel};
 pub use targets::SceneTexture;
-use targets::Targets;
 pub(crate) use targets::{Encoding, Output, Purpose};
+use targets::{KeptTargets, Targets};
 
 /// Scale from the scene's linear light to the range the tone mapper expects.
 /// The scene shaders apply it before they write, so that a target without
@@ -86,7 +86,7 @@ pub struct Renderer {
     ghost: Option<GhostCache>,
     lines: VertexBuffer,
     /// The targets of the last sizes drawn, the current one first.
-    targets: Vec<Targets>,
+    targets: KeptTargets,
     egui: egui_wgpu::Renderer,
     /// The ids of scene textures that were dropped, and the end that each
     /// scene texture gets a copy of.
@@ -180,7 +180,7 @@ impl Renderer {
             paper_work: PaperWork::default(),
             ghost: None,
             lines: VertexBuffer::new::<LineInstance>(gpu, "overlay lines", &[]),
-            targets: Vec::new(),
+            targets: KeptTargets::default(),
             egui: egui_wgpu::Renderer::new(device, output_format, egui_wgpu::RendererOptions::default()),
             released,
             release,
@@ -242,9 +242,7 @@ impl Renderer {
             let rgb = |c: Colour, alpha: f64| [c.r as f32, c.g as f32, c.b as f32, alpha.clamp(0.0, 1.0) as f32];
             GhostCache {
                 mesh: PaperCache::update(previous, &mut on, plane.geometry, plane.exaggeration),
-                pose: plane.pose,
-                fill: rgb(fill, opacity),
-                outline: rgb(outline, 1.0),
+                look: GhostLook { pose: plane.pose, fill: rgb(fill, opacity), outline: rgb(outline, 1.0) },
             }
         });
     }
@@ -442,7 +440,7 @@ impl Renderer {
     /// with the bytes it takes.
     #[cfg(test)]
     pub(crate) fn kept_targets(&self) -> Vec<([u32; 2], u64)> {
-        self.targets.iter().map(|targets| (targets.size, targets.bytes)).collect()
+        self.targets.sizes()
     }
 
     /// The pixels of a scene texture, read back. For tests only: the
@@ -473,9 +471,20 @@ impl Renderer {
         let scene_size = self.scene_size(size, ui.map_or(1.0, |ui| ui.pixels_per_point));
         // Line widths are given in output pixels.
         self.update_lines(gpu, scene.overlay, scene_size[0] as f32 / size[0].max(1) as f32);
-        self.update_targets(gpu, scene_size, output.purpose);
+        let samples = self.samples();
+        let (colour, layout, sampler) = (self.scene_colour, &self.layouts.present, &self.present_sampler);
+        let create = || Targets::new(gpu, scene_size, colour, samples, layout, sampler);
+        self.targets.select(scene_size, output.purpose, create);
         let paper = scene.plane.and(self.paper.as_ref());
-        let uniform = FrameUniform::new(self, scene, view_rect, scene_size);
+        let context = FrameContext {
+            hall_shadow: &self.hall_shadow,
+            setting: self.setting,
+            quality: self.quality,
+            scene_colour: self.scene_colour,
+            plane: paper.and_then(|paper| paper.bounds),
+            ghost: self.ghost.as_ref().map(|ghost| &ghost.look),
+        };
+        let uniform = FrameUniform::new(&context, scene, view_rect, scene_size);
         let ghost = self.ghost.as_ref().map(|ghost| &ghost.mesh);
         for block in
             [Some(&self.frame), paper.map(|paper| &paper.block), ghost.map(|ghost| &ghost.block)].into_iter().flatten()
@@ -554,7 +563,7 @@ impl Renderer {
     /// stored, nor is the depth: on tiled GPUs, as in phones, they then never
     /// leave the chip.
     fn scene_pass(&self, encoder: &mut wgpu::CommandEncoder, paper: Option<&PaperCache>) {
-        let targets = self.targets();
+        let targets = self.targets.current();
         let (view, resolve_target, store) = match &targets.multisampled {
             Some(multisampled) => (multisampled, Some(&targets.hdr), wgpu::StoreOp::Discard),
             None => (&targets.hdr, None, wgpu::StoreOp::Store),
@@ -626,7 +635,7 @@ impl Renderer {
             Encoding::Hardware => &self.pipelines.present,
             Encoding::Shader => &self.pipelines.present_encoded,
         });
-        pass.set_bind_group(0, &self.targets().present_group, &[]);
+        pass.set_bind_group(0, &self.targets.current().present_group, &[]);
         pass.draw(0..3, 0..1);
         if let Some((ui, screen)) = ui {
             self.egui.render(&mut pass, &ui.primitives, screen);
