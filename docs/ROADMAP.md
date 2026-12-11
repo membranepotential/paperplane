@@ -93,7 +93,9 @@ One design, written as a new page in [flight](flight/README.md), before any code
 5. **Targets, written as tests before the code.** A blank sheet released flat flutters and does not glide. The same sheet with its leading edge folded over, so that it balances near a quarter of its depth, glides, and it bounds or dives where the measured map says so ([page 16](research/16-flight-modes.md#the-mode-map-in-numbers)). The dart keeps its lift to about 40°. The owner's hanging sheet and coin come out within the error of his readings. The presets that fly well still fly well.
 6. **The browser.** A bending flight in the browser costs about 0.6 s per second of flight against a budget of 0.2 s, and the flight plays at about half the frame rate ([interface, D73](interface/README.md#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending)). The bending model alone costs 0.074 to 0.090 s per second of flight in WebAssembly, measured in Node and not in a browser ([flexible plane, Cost](flight/flexible-plane.md#cost)); the rest of the 0.6 s lies outside it. The owner allowed more compute for realism natively (row 123); the browser keeps its budget until slice 4e has measured it.
 
-Check: an independent review of the design; then a decision brief for the owner if the design leaves a real choice.
+State on 2026-12-11: the second pass is written as [flight/next-model.md](flight/next-model.md) (D103 to D107), from the review and from two rounds of experiments in the real model. It decides what the runs proved (one force of the air, two numeric fixes for hard throws, an exact solver as the reference) and leaves the method for bending inside a part open, with the test a method must pass and the experiments that come next. The first design is [in the archive](archive/next-model-first-design-2026-12-11.md).
+
+Check: the page's claims are runs that the main session reran in part; each slice is reviewed with its bundle. A decision brief for the owner follows only if a second code path for sheets (a mesh stepped in time, natively only) becomes the candidate.
 
 ### Step 4: the flight model, built in slices
 
@@ -102,8 +104,10 @@ Each slice is one round, merges alone, and brings the tests of its target. No sl
 | Slice | Does | Rows |
 |---|---|---|
 | 4a | The paper's values (bending stiffness along and across the fibres, fibre direction, fold stiffness) become optional fields of `paper` in the fold program file; the default is the premium paper | 116 |
-| 4b | The plate law of the design on rigid planes: centre of pressure, stall of swept edges, short plates; the ground effect text in [flight/model.md](flight/model.md) corrected | 65, 67, 71 in part |
-| 4c | Paper bends inside a part | 74, 75 |
+| N1 | The air's force on a turning plate ([D103](flight/next-model.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others)): a dropped blank sheet no longer turns over; the ground effect text in [flight/model.md](flight/model.md) corrected. Replaces slice 4b, whose plate law failed its review | 65, 67, 74 in part |
+| N2 | Hard throws give one result: the air's loads renewed every step, an 8 mm mesh (D104) | 80 |
+| N3 | The mesh solved with exact angles as the reference of the tests (D105) | 113 |
+| 4c | Paper bends inside a part: waits until a method passes the test of [D106](flight/next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet); experiments E1 to E3 of the design page come first | 74, 75 |
 | 4d | Folds as the design says | 111 |
 | 4e | A cheaper air model for bending flight in the browser | |
 | 4f | The throw screen flies with bending paper by default, if 4c to 4e allow it; trim of the presets again | 47 |
