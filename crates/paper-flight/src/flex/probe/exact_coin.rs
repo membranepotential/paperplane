@@ -41,6 +41,15 @@ fn owners_sheet(along: f64) -> StiffnessParams {
     StiffnessParams { modulus_machine: base.modulus_machine * along / 3.7e-4, ..base }
 }
 
+/// The stretch stiffness that plate theory gives the owner's sheet from its
+/// own bending, as a share of the program's: `E·t = 12 D / t²` with `D` =
+/// 1.9 and 1.8·10⁻⁴ N·m along and across and `t` = 0.1 mm is 2.2·10⁵ N/m.
+/// The program's 4·10⁵ N/m is
+/// [`STRETCH_MODULUS`](crate::flex::energy::STRETCH_MODULUS), a tensile
+/// measurement of another paper. Neither is a measurement of his sheet
+/// (review R23, finding 4).
+const STRETCH_BY_HIS_BENDING: f64 = 0.55;
+
 /// The dart of the coin test on a mesh, held.
 pub(super) struct CoinCase {
     pub dart: OwnersDart,
@@ -148,43 +157,55 @@ impl CoinTest {
 const OWNERS_READING_AT_A: [f64; 2] = [0.022, 0.027];
 
 /// The drops of K, metres, on an 8 mm mesh with the owner's sheet at both
-/// ends of what his hanging sheet read, for a hold.
-fn drops_at_a(hold: Grip) -> Vec<f64> {
-    let tests = [1.9e-4, 3.0e-4].map(|along| CoinTest { paper: owners_sheet(along), edge: 0.008, hold, stretch: 1.0 });
+/// ends of what his hanging sheet read, for a hold and a stretch stiffness
+/// (as a share of the program's).
+fn drops_at_a(hold: Grip, stretch: f64) -> Vec<f64> {
+    let tests = [1.9e-4, 3.0e-4].map(|along| CoinTest { paper: owners_sheet(along), edge: 0.008, hold, stretch });
     let drops = on_many_cores(tests.to_vec(), |test| test.run().expect("a balance under its own weight"));
     drops.into_iter().map(|d| d.place_a.expect("a balance with the coin")).collect()
 }
 
-/// Place A against the owner's reading of 22 to 27 mm, with his sheet
-/// (`D` along the long side 1.9 to 3.0·10⁻⁴ N·m from his hanging sheet) and
-/// the firmest hold a hand can give. The mesh with exact angles drops K by
-/// 25.8 and 24.2 mm on an 8 mm mesh (26.7 and 25.1 mm at 6 mm, 25.3 and
-/// 23.8 mm at 4 mm); the mesh with small angles says 46 and 40 mm.
+/// Place A against the owner's reading of 22 to 27 mm: the reference does
+/// not contradict it, and it does not confirm it either.
 ///
-/// Nothing in the mesh is fitted to this reading. One stiffness has no
-/// measurement behind it, the paper's stretch stiffness
-/// ([`STRETCH_MODULUS`](crate::flex::energy::STRETCH_MODULUS), derived by
-/// plate theory): with this hold, four times its value brings the drop to
-/// 10 to 12 mm and a quarter of it to 26 to 30 mm
-/// (`the_coin_on_the_wing_by_mesh_paper_hold_and_stretch`).
+/// With his sheet (`D` along the long side 1.9 to 3.0·10⁻⁴ N·m from his
+/// hanging sheet) the mesh with exact angles drops K by 24 to 30 mm on
+/// meshes of 8 to 4 mm, by the hold, the `D` and the paper's stretch
+/// stiffness, none of which is known for his test. On the 8 mm mesh of
+/// this test, for `D` of 1.9 and 3.0·10⁻⁴ N·m:
+///
+/// - the firmest hold a hand can give: 25.8 and 24.2 mm with the program's
+///   stretch stiffness, 27.2 and 25.6 mm with the one that plate theory
+///   gives his sheet ([`STRETCH_BY_HIS_BENDING`]);
+/// - the pinch of his photo: 28.0 and 26.6 mm, and 29.0 and 27.7 mm;
+/// - two books: 27.7 and 26.3 mm, and 28.8 and 27.4 mm.
+///
+/// The mesh with small angles says 46 and 40 mm. So his reading and the
+/// reference overlap, and which hold and which stretch stiffness his test
+/// had is not decided. The test holds no more than that: with the firmest
+/// hold, the reference's lowest drop lies below the upper end of his
+/// reading and its highest above the lower end. Nothing in the mesh is
+/// fitted to the reading.
 #[test]
-fn the_coin_in_the_corner_drops_the_wing_as_the_owner_read_with_the_firmest_hold() {
+fn the_owners_reading_of_the_coin_in_the_corner_overlaps_the_reference() {
     let [low, high] = OWNERS_READING_AT_A;
-    for drop in drops_at_a(FIRMEST) {
-        assert!((low..=high).contains(&drop), "K drops by {drop} m, the owner read {low} to {high} m");
-    }
+    let drops: Vec<f64> =
+        [1.0, STRETCH_BY_HIS_BENDING].into_iter().flat_map(|stretch| drops_at_a(FIRMEST, stretch)).collect();
+    let (least, most) =
+        drops.iter().fold((f64::INFINITY, 0.0_f64), |(least, most), &drop| (least.min(drop), most.max(drop)));
+    assert!(least <= high && most >= low, "K drops by {drops:?} m, the owner read {low} to {high} m");
 }
 
-/// The same with the hold that his photo shows, a pinch below the wings.
-/// The reference misses his reading here: 28.0 and 26.6 mm on an 8 mm mesh,
-/// 28.7 and 27.4 mm at 4 mm, so 0.4 to 1.7 mm above the upper end of his
-/// 22 to 27 mm. Between two books (experiment 2) it gives 28.6 and 27.2 mm
-/// at 4 mm. The band is his reading and stays.
+/// Place A with the hold that his photo shows, a pinch below the wings, and
+/// the program's stretch stiffness: all of the reference inside his
+/// reading. It is not: 28.0 and 26.6 mm on the 8 mm mesh of this test, one
+/// of two inside (28.7 and 27.4 mm at 4 mm). The band is his reading and
+/// stays.
 #[test]
-#[ignore = "the reference gives 27.4 to 28.7 mm (4 mm mesh) with the pinch of the owner's photo, against his 22 to 27 mm"]
+#[ignore = "the reference gives 28.0 and 26.6 mm (8 mm mesh) with the pinch of the owner's photo: one of two inside his 22 to 27 mm"]
 fn the_coin_in_the_corner_drops_the_wing_as_the_owner_read_with_a_pinch() {
     let [low, high] = OWNERS_READING_AT_A;
-    for drop in drops_at_a(PINCH) {
+    for drop in drops_at_a(PINCH, 1.0) {
         assert!((low..=high).contains(&drop), "K drops by {drop} m, the owner read {low} to {high} m");
     }
 }
@@ -193,20 +214,25 @@ fn the_coin_in_the_corner_drops_the_wing_as_the_owner_read_with_a_pinch() {
 const OWNERS_READING_AT_B: Option<[f64; 2]> = None;
 
 /// What the reference predicts for place B with the owner's sheet, metres.
-const PREDICTED_AT_B: [f64; 2] = [0.0084, 0.0101];
+const PREDICTED_AT_B: [f64; 2] = [0.0084, 0.0108];
 
 /// Place B is held back: the owner has not measured it, and nothing in the
 /// model was chosen with it in view. The prediction of the reference, the
 /// dart between two books as experiment 2 sets it up, on meshes of 12, 8, 6
-/// and 4 mm:
+/// and 4 mm, with the program's stretch stiffness and with the one that
+/// plate theory gives his sheet ([`STRETCH_BY_HIS_BENDING`]):
 ///
-/// - the program's paper: 8.5, 8.2, 9.3 and 8.4 mm;
+/// - the program's paper: 8.5, 8.2, 9.3 and 8.4 mm, and 9.0, 8.8, 9.9 and
+///   8.8 mm;
 /// - his sheet with 1.9·10⁻⁴ N·m along the long side: 9.0, 8.7, 10.1 and
-///   9.0 mm; with 3.0·10⁻⁴ N·m: 8.6, 8.4, 9.5 and 8.6 mm.
+///   9.0 mm, and 9.5, 9.2, 10.8 and 9.5 mm;
+/// - his sheet with 3.0·10⁻⁴ N·m: 8.6, 8.4, 9.5 and 8.6 mm, and 9.1, 9.0,
+///   10.2 and 9.1 mm.
 ///
-/// So 8.6 to 9.0 mm for his sheet on the finest mesh, and 8.4 to 10.1 mm
-/// over all four meshes: the books' tops fall between mesh points, which
-/// moves the drop by up to 16 % from one mesh to the next.
+/// So 8.6 to 9.5 mm for his sheet on the finest mesh, and 8.4 to 10.8 mm
+/// over all four meshes and both stretch stiffnesses. The books' tops fall
+/// between mesh points, which moves the drop by up to 16 % from one mesh to
+/// the next; the stretch stiffness moves it by 0.5 to 0.7 mm.
 /// [`PREDICTED_AT_B`] is the wider range.
 #[test]
 #[ignore = "waits for the owner's measurement"]
@@ -225,11 +251,10 @@ fn mm(drop: &Result<f64, NoBalance>) -> String {
     }
 }
 
-/// The table behind the coin targets: both places by mesh edge, paper, hold
-/// and stretch stiffness, beside the drops of the mesh with small angles.
-#[test]
-#[ignore = "prints an investigation, asserts nothing"]
-fn the_coin_on_the_wing_by_mesh_paper_hold_and_stretch() {
+/// Both places by mesh edge, paper and hold for each of `stretches` (the
+/// stretch stiffness as a share of the program's), beside the drops of the
+/// mesh with small angles.
+fn coin_table(stretches: &[f64]) {
     let papers = [
         ("owner's sheet, 1.9e-4 along", owners_sheet(1.9e-4)),
         ("owner's sheet, 3.0e-4 along", owners_sheet(3.0e-4)),
@@ -240,7 +265,7 @@ fn the_coin_on_the_wing_by_mesh_paper_hold_and_stretch() {
     for edge in [0.012, 0.008, 0.006, 0.004] {
         for (paper_name, paper) in papers {
             for (hold_name, hold) in holds {
-                for stretch in [1.0, 4.0, 0.25] {
+                for &stretch in stretches {
                     cases.push((paper_name, hold_name, CoinTest { paper, edge, hold, stretch }));
                 }
             }
@@ -266,6 +291,79 @@ fn the_coin_on_the_wing_by_mesh_paper_hold_and_stretch() {
             Err(why) => println!("{head} | no balance under its own weight: {why:?}"),
         }
     }
+}
+
+/// The table behind the coin targets: the program's stretch stiffness, four
+/// times and a quarter of it.
+#[test]
+#[ignore = "prints an investigation, asserts nothing"]
+fn the_coin_on_the_wing_by_mesh_paper_hold_and_stretch() {
+    coin_table(&[1.0, 4.0, 0.25]);
+}
+
+/// The same table with the stretch stiffness that plate theory gives the
+/// owner's sheet from its bending ([`STRETCH_BY_HIS_BENDING`]).
+#[test]
+#[ignore = "prints an investigation, asserts nothing"]
+fn the_coin_on_the_wing_with_the_stretch_stiffness_of_his_bending() {
+    coin_table(&[STRETCH_BY_HIS_BENDING]);
+}
+
+/// Review R23, finding 6: the coin at place A put on in 50 equal parts
+/// ([`HeldMesh::balance_in_parts`]), where the solver with the coin in one
+/// load reports no balance (the owner's sheet on the 12 mm mesh with the
+/// firmest hold and between two books), and on cases beside them. Per case:
+/// the drop of K with the coin in one load, with the coin put on in parts,
+/// the parts that found no balance alone and were put on with the next
+/// ones, and the three largest steps of the drop per part with the share of
+/// the coin at which they end. A part without a jump moves K by about a
+/// fiftieth of the drop.
+#[test]
+#[ignore = "prints an investigation, asserts nothing"]
+fn the_coin_in_the_corner_put_on_in_fiftieths() {
+    const PARTS: usize = 50;
+    let cases = vec![
+        ("owner's sheet 1.9e-4, firmest, 12 mm", owners_sheet(1.9e-4), FIRMEST, 0.012),
+        ("owner's sheet 1.9e-4, books, 12 mm", owners_sheet(1.9e-4), BOOKS, 0.012),
+        ("owner's sheet 1.9e-4, firmest, 8 mm", owners_sheet(1.9e-4), FIRMEST, 0.008),
+        ("owner's sheet 1.9e-4, firmest, 6 mm", owners_sheet(1.9e-4), FIRMEST, 0.006),
+        ("program's paper, books, 12 mm (the reference of E2)", StiffnessParams::default(), BOOKS, 0.012),
+    ];
+    let rows = on_many_cores(cases, |(name, paper, hold, edge)| {
+        let case = CoinCase::new(paper, edge, hold);
+        let springs = ExactSprings::new(&case.dart.mesh.springs).expect("loose layers");
+        let held = HeldMesh::new(&springs, case.held.clone());
+        let own = held.balance(&held.unloaded(), &case.own).expect("a balance under its own weight");
+        let (coin, read) = case.place_a();
+        let full = case.with_coin(coin);
+        let drop = |balance: &Balance| case.drop(own.shape(), balance.shape(), read);
+        let at_once = held.balance(&own, &full).map(|balance| drop(&balance));
+        // The share of the coin and the drop at every balance on the way.
+        let mut way = vec![(0.0, 0.0)];
+        let in_parts = held.balance_in_parts(&own, &full, PARTS, |share, balance| way.push((share, drop(balance))));
+        let per_part = |pair: &[(f64, f64)]| (pair[1].1 - pair[0].1) / ((pair[1].0 - pair[0].0) * PARTS as f64);
+        let over: Vec<String> = way
+            .windows(2)
+            .filter(|pair| (pair[1].0 - pair[0].0) * PARTS as f64 > 1.5)
+            .map(|pair| format!("{:.2} to {:.2}", pair[0].0, pair[1].0))
+            .collect();
+        let mut steps: Vec<(f64, f64)> = way.windows(2).map(|pair| (per_part(pair), pair[1].0)).collect();
+        steps.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let largest: Vec<String> =
+            steps.iter().take(3).map(|(step, share)| format!("{:.2} mm at {share:.2}", step * 1e3)).collect();
+        format!(
+            "{name} | {} | {} | {} | {} | {:.2}",
+            mm(&at_once),
+            mm(&in_parts.map(|balance| drop(&balance))),
+            if over.is_empty() { "none".to_owned() } else { over.join(", ") },
+            largest.join(", "),
+            way.last().expect("the start").1 * 1e3 / PARTS as f64
+        )
+    });
+    println!(
+        "case | in one load, mm | in {PARTS} parts, mm | parts stepped over | the largest steps of the drop per part | a fiftieth of the drop, mm"
+    );
+    rows.iter().for_each(|row| println!("{row}"));
 }
 
 /// The coin at place A put on in parts, the owner's sheet, 6 mm mesh: the
@@ -328,6 +426,7 @@ fn the_predictions_for_the_coin_between_two_books() {
                 ("both × 0.81", 0.81, 0.81),
                 ("both × 0.51", 0.51, 0.51),
                 ("owner's sheet, 1.9e-4 along", 1.9 / 3.7, 1.0),
+                ("owner's sheet, 1.69e-4 along (his quarter reading through a plate 9/8 as stiff)", 1.69 / 3.7, 1.0),
                 ("owner's sheet, 3.0e-4 along", 3.0 / 3.7, 1.0),
             ] {
                 let test = CoinTest { paper: paper(crease, machine, cross), edge, hold: BOOKS, stretch: 1.0 };

@@ -181,7 +181,7 @@ fn flat_strip(edge: f64) -> MeshModel {
 
 /// The sag of a strip `length` long under its own weight `q` N/m² with
 /// bending stiffness `d`, the beam formula.
-fn beam_sag(q: f64, length: f64, d: f64) -> f64 {
+pub(crate) fn beam_sag(q: f64, length: f64, d: f64) -> f64 {
     q * length.powi(4) / (8.0 * d)
 }
 

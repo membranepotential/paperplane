@@ -21,7 +21,7 @@ The page follows the plan's rule for choosing a model ([How the plan chooses its
 | A sheet that falls as a real one | One force of the air that the model left out, taken from a measured law without a new constant, stops a dropped stiff A4 sheet from turning over ([D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others)) | built, slice N1 |
 | The thrown sheet | Still turns over once with every air law that keeps the measured plates. Whether bending prevents that in a real sheet is not known ([open questions](#open-questions-and-the-experiments-that-answer-them)) | open |
 | Hard throws that give different results at different step sizes | Two numeric causes: the renewal every 4th step is removed; the 12 mm mesh stays, with its offset ([D104](#d104-the-airs-loads-on-the-bending-shapes-are-renewed-every-step-and-the-mesh-is-8-mm)) | built in part, slice N2 |
-| The owner's coin and hanging sheet | Solved on the mesh with exact angles, the coin gives 24 to 29 mm with his sheet where he read 22 to 27 mm: inside his reading with the firmest hold, 0.4 to 1.7 mm above it with the pinch of his photo. That solver is the reference of the tests ([D105](#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending)) | built as test code, slice N3 |
+| The owner's coin and hanging sheet | Solved on the mesh with exact angles, the coin gives 24 to 30 mm with his sheet where he read 22 to 27 mm. The two overlap; which hold and which stretch stiffness his test had is not decided. That solver is the reference of the tests ([D105](#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending)) | built as test code, slice N3 |
 | Paper that bends inside a part | No method tried is both accurate for large bends and fast enough. The program keeps its bending shapes with the renewal every step of D104. Both experiments are run (2026-12-11): at release the dart bends less than `main` says ([E3](#e3-the-dart-under-the-airs-load-at-release)), and the first candidate for a better method misses its test in one row of 17, the sheet held at a corner at 30° of slope, by 16 % against 15 % ([E2](#e2-the-coupled-modes-with-two-exact-shapes)). What follows from that is the owner's to decide ([D106](#d106-how-paper-bends-inside-a-part-is-not-chosen-yet)) | not chosen |
 | Air that sees bending inside a wing | Not built. The finer lattice that was to make it stable does not ([D107](#d107-the-air-still-does-not-see-bending-inside-a-chord)) | rejected for now |
 | The paper's values in the file | As the plan says (request 116), with the default derived from the thickness | slice 4a, unchanged |
@@ -40,11 +40,11 @@ Built in slice N3 on 2026-12-11 as code for tests and probes; no flight uses it.
 
 The design named the test that would break it: the hanging sheet must converge to the elastica as the mesh gets finer, and it took "6 mm is within 4 %" as the sign. Run on finer meshes, that statement was wrong in one point and the decision stands:
 
-- A strip that is narrow against its curl converges to the elastica with the strip stiffness `D` (within 1.2 % with 4 triangles across).
+- A strip that is narrow against its curl does not converge steadily: by the number of triangles across it, it is off the elastica with `D` by −6.5 % to +3.4 % from 3 triangles on (+13 % with 2), and the mesh with small angles is off the beam formula by the same amounts. Against the elastica with the stiffness that each mesh shows with small angles, every mesh is within 0.5 %. So the solver is right, and narrow strips are a weakness of the mesh.
 - The whole sheet does not. It converges to the elastica with the stiffness of a plate, 12.5 % above `D` for the mesh's material: 2.6 % off at 2 mm, and 8.2 % below the strip's elastica. At 6 mm it was passing the strip's elastica on its way there. Plate theory says a wide sheet must do this.
-- So the mesh with the `D` that the owner's hanging sheet gave (1.9·10⁻⁴ N·m, through the strip's elastica) drops 13.7 to 13.9 mm at 74 mm, not 15 mm: inside his reading of 13 to 17 mm, 7 % to 8 % below its middle.
+- So the mesh with the `D` that the owner's hanging sheet gave (1.9·10⁻⁴ N·m, through the strip's elastica) drops 13.7 to 13.9 mm at 74 mm, not 15 mm. That this is inside his reading of 13 to 17 mm is a check of consistency and no target met, because the `D` comes from that reading.
 
-The coin at place B ([measurements, experiment 2](measurements.md#experiment-2-the-coin-on-the-wing)) stays held back. The prediction is wider than the design's 8.2 to 8.5 mm, which came from two meshes: 8.2 to 9.3 mm with the program's paper and 8.4 to 10.1 mm with the owner's sheet on meshes of 12 to 4 mm, because the books' tops fall between mesh points.
+The coin at place B ([measurements, experiment 2](measurements.md#experiment-2-the-coin-on-the-wing)) stays held back. The prediction is wider than the design's 8.2 to 8.5 mm, which came from two meshes: 8.2 to 9.9 mm with the program's paper and 8.4 to 10.8 mm with the owner's sheet on meshes of 12 to 4 mm. The books' tops fall between mesh points, and the paper's stretch stiffness, which is not measured for his sheet, moves place B by 0.5 to 0.7 mm.
 
 ## D106: How paper bends inside a part is not chosen yet
 
@@ -89,9 +89,9 @@ A target comes from a measurement or a source. "Tuned on" means a constant was c
 | Plates without ends flutter below and tumble above an inertia of about 0.2 to 0.27 | Li; Andersen and others 2005 | met |
 | A tumbling plate descends at about 36° | Andersen and others 2005 | **not met** (13°); see D103 |
 | The presets keep their class, and their distance within 15 % | the program on `main` | met for seven; `front_four` gets a new test |
-| The hanging sheet at 74 mm drops about 15 mm (13 to 17 mm) | the owner, 2026-12-11 | met by the reference at the lower end: 13.7 to 13.9 mm on meshes of 2 and 3 mm (the 14.3 mm of the design was a 6 mm mesh) |
-| The coin at the wing's corner: 22 to 27 mm | the owner, 2026-12-11 | met with the firmest hold (23.8 to 25.3 mm at 4 mm); **not met** with the pinch of his photo (27.4 to 28.7 mm) |
-| The coin at place B | the owner, not yet measured | held back: 8.4 to 10.1 mm predicted for his sheet |
+| The hanging sheet at 74 mm drops about 15 mm (13 to 17 mm) | the owner, 2026-12-11 | a check of consistency, not a target: the `D` of the reference comes from this reading. The reference drops 13.7 to 13.9 mm on meshes of 2 and 3 mm (the 14.3 mm of the design was a 6 mm mesh) |
+| The coin at the wing's corner: he read 22 to 27 mm | the owner, 2026-12-11 | not decided: the reference gives 24 to 30 mm over the holds, `D` and the stretch stiffness. With the firmest hold it overlaps his reading; with the pinch of his photo it gives 28.0 and 26.6 mm at 8 mm, one of two inside |
+| The coin at place B | the owner, not yet measured | held back: 8.4 to 10.8 mm predicted for his sheet |
 | A hard throw gives one result | convergence | independent of the step up to 27 m/s (within 2 %); the 12 mm mesh's offset remains, 10 % at 27 m/s |
 
 ## Open questions and the experiments that answer them
@@ -102,6 +102,11 @@ A target comes from a measurement or a source. "Tuned on" means a constant was c
 2. **Does a tumbling plate descend as measured?** A filmed drop of a small stiff card (D103).
 3. **Can the coupled modes pass with exact shapes in their set?** Nearly. Answered by [experiment E2](#e2-the-coupled-modes-with-two-exact-shapes) on 2026-12-11: candidate 1 of D106 is within 15 % on the coin, on the dart at release, in cost, and on the held sheet up to 21° of slope. At 30° it is 13 % (edge) and 16 % (corner) too soft, so one row fails.
 4. **How does the dart bend at release?** Answered for the method by [experiment E3](#e3-the-dart-under-the-airs-load-at-release) on 2026-12-11: under the same load the coupled modes are within 7 % of the exact mesh on the owner's dart, and the program's linear shapes are 5 % to 67 % too soft. On the presets (2026-12-12) the coupled shapes are within 15 % in 83 of 107 rows and in 14 of the 25 rows beyond 25° of turn; they miss on `front_four` and `the_basic`. How far the dart really turns stays open: the two loads differ by 1.5 to 1.7 times, so its turn at 25 m/s is 14.8° or 22.5°, and nothing here says which load is nearer to the air.
+5. **Which bending stiffness does `PaperStiffness` mean, the strip's or the plate's?** For the owner to decide.
+   - A whole sheet over a table's edge bends as a plate, which is stiffer than a narrow strip of the same paper: by about 5 % for paper ([research 13](../research/13-paper-stiffness.md)) and by 12.5 % for the program's mesh, whose hinges have a Poisson's ratio of 1/3.
+   - His hanging sheet gives 1.9·10⁻⁴ N·m when it is read through the elastica of a strip, which is how the measurements page reads it, and about 1.7·10⁻⁴ N·m when it is read through the program's mesh. The mesh given 1.9·10⁻⁴ N·m is therefore 12.5 % stiffer than the sheet he measured.
+   - Today `PaperStiffness` is the strip's value: the hinges get `D / (1 − 1/9)` so that a narrow strip of the mesh matches the beam formula.
+   - If it should mean what a whole hanging sheet reads, the measurements page must turn a drop into `D` through the mesh or through a plate's elastica, and the program's own 3.7 and 1.8·10⁻⁴ N·m must be checked against how their sources measured them. The size of the effect: the coin between two books drops the corner 0.3 to 0.4 mm further and place B 0.1 mm further with 1.69 instead of 1.9·10⁻⁴ N·m.
 
 ### E3: the dart under the air's load at release
 
@@ -271,7 +276,7 @@ Each slice is one round, merges alone and brings its tests. They replace slices 
 |---|---|---|---|
 | N1 | D103: the force, the 120 drops as a test, the presets' new values, the new test of `front_four` | the stiff model in `crates/paper-flight` (`aero/`, `sim/`, its tests) | the held-back cases of D103, as tests |
 | N2 | D104 in part: renewal every step; the 8 mm mesh withdrawn (D70); the cost measured on a quiet machine before the merge | `crates/paper-flight/src/flex/` | the largest turn at a quarter step within 2 % at 25 and 27 m/s |
-| N3 | D105: the exact solver as test code, the targets of the hanging sheet and the coin, the predictions on the measurements page computed anew. Built 2026-12-11 | `crates/paper-flight/src/flex/energy/`, the probes | a narrow strip within 2 % of the elastica; the whole sheet within 5 % of the plate's elastica at 3 mm (the design's "the elastica within 4 % at 6 mm" did not hold, see D105) |
+| N3 | D105: the exact solver as test code, the targets of the hanging sheet and the coin, the predictions on the measurements page computed anew. Built 2026-12-11 | `crates/paper-flight/src/flex/energy/`, the probes | a narrow strip within 1 % of the elastica with the stiffness its mesh shows, on six meshes; the whole sheet within 5 % of the plate's elastica at 3 mm (the design's "the elastica within 4 % at 6 mm" did not hold, see D105) |
 | 4a | The paper's values as optional fields of `paper` in the fold program file; the default derived from the thickness, so that today's presets (0.1, 0.11 and 0.125 mm) keep their values | `paper-fold`'s file format, `StiffnessParams` | every preset flies as before |
 | E1 to E3 | The experiments of open questions 1 (the section), 3 and 4; each ends with a report, not with a merge | a branch each | |
 
