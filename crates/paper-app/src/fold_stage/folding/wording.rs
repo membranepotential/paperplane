@@ -6,7 +6,7 @@ use paper_fold::{FoldFailure, NoPartner, ViewFrom};
 use crate::fold_stage::gesture::{Gesture, Grip};
 use crate::fold_stage::hint::Said;
 use crate::fold_stage::pick::{Anchor, Picks};
-use crate::fold_stage::propose::{self, Move, Offered, Pick, Proposal, Refusal, Why};
+use crate::fold_stage::propose::{self, Draft, Kind, Move, Offered, Pick, Proposal, Refusal, Why};
 use crate::fold_stage::steps::entry_of;
 use crate::fold_stage::{FoldState, text};
 use crate::plane::{Plane, Source, Start};
@@ -40,7 +40,6 @@ pub(super) fn reason(
     how: Move,
     moves: &[Offered],
     lone: Option<usize>,
-    narrow: bool,
 ) -> String {
     let why =
         text::refusal(&refusal.why, state.tool, how, refusal.instead.is_some(), lone, |step| state.row_of_step(step));
@@ -51,10 +50,7 @@ pub(super) fn reason(
     };
     let works = other.filter(|other| moves.iter().any(|(this, fits)| this == other && fits.is_ok()));
     match works {
-        Some(works) => {
-            let button = if narrow { text::MORE } else { text::move_name(how) };
-            format!("{why} {}", text::instead(works, button))
-        }
+        Some(works) => format!("{why} {}", text::instead(works, text::MOVES_BUTTON)),
         None => why,
     }
 }
@@ -75,12 +71,15 @@ pub(super) fn doing(
 ) -> Option<Said> {
     let said = match (gesture, proposal) {
         (_, Some(Err(_))) => (reason.unwrap_or_default().to_owned(), Tone::Problem),
-        (Gesture::Proposed { .. }, Some(Ok(offer))) => {
+        (Gesture::Proposed { draft, .. }, Some(Ok(offer))) => {
             let waits = text::waiting(state.kind, how, offer.steps.len());
-            match offer.hidden.is_empty() {
-                true => (waits.to_owned(), Tone::Guide),
-                false => (format!("{waits} {}", text::DASHED_UNDER), Tone::Guide),
-            }
+            // A crease from point to point runs between the two points, not
+            // through them, and moves no paper a ghost could show (row 95).
+            let through = matches!(draft, Draft::PointOnto { .. }) && state.kind == Kind::Crease;
+            let after =
+                [(!offer.hidden.is_empty()).then_some(text::DASHED_UNDER), through.then_some(text::THROUGH_INSTEAD)];
+            let said = std::iter::once(waits).chain(after.into_iter().flatten()).collect::<Vec<_>>().join(" ");
+            (said, Tone::Guide)
         }
         (Gesture::Dragging { grip: Grip::Spot(from), .. }, Some(Ok(_))) if matches!(aimed, Some(Grip::Spot(to)) if picks.is_square(from, to)) => {
             (text::LET_GO_SQUARE.to_owned(), Tone::Guide)

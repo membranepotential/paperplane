@@ -23,7 +23,7 @@ fn about_to_ask(phone: bool) -> Player {
     player.push("fold-step-1");
     player.close_the_sheet();
     aim_the_corner_fold(&mut player);
-    assert!(player.app.control("fold-commit").is_some(), "the corner fold waits");
+    assert!(player.can_press("fold-commit"), "the corner fold waits");
     player
 }
 

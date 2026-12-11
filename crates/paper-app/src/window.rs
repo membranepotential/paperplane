@@ -183,6 +183,13 @@ impl Shell {
         if frame.hand_over_log {
             hand_over_log(&self.core, self.recorder.journal());
         }
+        // "Quit Paperplane": as when the window is closed. Only the native
+        // menu offers it.
+        if self.core.quits() {
+            self.keep_now();
+            event_loop.exit();
+            return;
+        }
         // Egui knows which places in the program asked for this frame.
         self.frames.drawn(self.core.egui_ctx().repaint_causes().into_iter().map(Cause::from));
         // The browser has the same lines in its test interface.

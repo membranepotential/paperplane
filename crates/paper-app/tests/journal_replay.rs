@@ -205,6 +205,9 @@ fn play(watch: Watch) -> Player {
 
     player.click("app-menu");
     player.click("menu-save");
+    // The first save asks for a name (D87): the one filled in.
+    player.advance(0.2);
+    player.click("save-plane-confirm");
     player.advance(1.0);
     player.recorder.journal().flush();
     player
@@ -354,6 +357,9 @@ fn fixture(name: &str) -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/journal-fixtures").join(name)
 }
 
+/// The frame in which both review sessions choose "Save as a copy".
+const SAVED_AS_A_COPY: u64 = 427;
+
 /// Defect 1 of the review R14: a line missing from the event log made the
 /// replay "leave the session" at frame 0, though it stayed in it. Now the
 /// check lets the replay pass where lines are known to be missing, says
@@ -371,7 +377,15 @@ fn a_replay_goes_on_over_lines_the_record_is_known_to_miss() {
         let (check, _) = Check::new(session.last_load(), &gaps);
         assert!(check.notes().iter().any(|note| note.contains(between)), "{name}: {:?}", check.notes());
         assert!(session.notes().iter().any(|note| note.contains(between)), "{name}: {:?}", session.notes());
-        assert_eq!(diverges(session.feeds.clone(), session.last_load(), &gaps), None, "{name} stays in the session");
+        // Both sessions end with "Save as a copy" at frame 427, which
+        // since D87 asks for a name first: the replay leaves them there.
+        // (Their press on "Throw it" was moved to where the plane's page
+        // has that button since D86.)
+        let divergence = diverges(session.feeds.clone(), session.last_load(), &gaps);
+        assert!(
+            divergence.as_ref().is_none_or(|d| d.frame >= SAVED_AS_A_COPY),
+            "{name} stays in the session: {divergence:?}"
+        );
     }
     assert!(matches!(dropped.last_load_gaps()[0].missing, Missing::Dropped(40)));
 

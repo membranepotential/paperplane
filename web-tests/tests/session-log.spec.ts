@@ -135,6 +135,7 @@ test("an urgent event is in the tab at once, and its write costs a piece of the 
   // "Save as a copy" is a `shelf` event, which is urgent (D65).
   await press(page, "app-menu", testInfo);
   await press(page, "menu-save-copy", testInfo);
+  await press(page, "copy-plane-confirm", testInfo);
   // Read at once, without a reload or the page hiding, which copy the ring too.
   const ring = await storedRing(page);
   expect(ring.split("\n").some((line) => line.includes('"kind":"shelf"')), "the shelf event is in the tab").toBe(true);

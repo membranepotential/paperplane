@@ -737,6 +737,9 @@ pub struct MoveAnswer {
 pub enum Answer {
     Confirm,
     Cancel,
+    /// The third button of a question that has one, such as "Save mine
+    /// first" before another plane replaces the plane in work.
+    Other,
 }
 
 impl From<crate::ui::widgets::Answer> for Answer {
@@ -744,6 +747,16 @@ impl From<crate::ui::widgets::Answer> for Answer {
         match answer {
             crate::ui::widgets::Answer::Confirm => Answer::Confirm,
             crate::ui::widgets::Answer::Cancel => Answer::Cancel,
+        }
+    }
+}
+
+impl From<crate::ui::widgets::Reply> for Answer {
+    fn from(reply: crate::ui::widgets::Reply) -> Answer {
+        match reply {
+            crate::ui::widgets::Reply::Confirm => Answer::Confirm,
+            crate::ui::widgets::Reply::Cancel => Answer::Cancel,
+            crate::ui::widgets::Reply::Other => Answer::Other,
         }
     }
 }

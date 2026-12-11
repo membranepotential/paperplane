@@ -1,7 +1,8 @@
 //! References of saving (docs/interface/saving.md) on a desktop and a
 //! small phone (320 by 568 points): the shelf "My planes", a saved plane's
-//! page, the plane's menu, the rename dialog, the notice strip, and a long
-//! plane name in the top bar. Each reference in `tests/snapshots/` is
+//! page, the plane's menu, the name dialogs of saving and renaming (D87),
+//! the questions before another plane opens and before quitting, the notice
+//! strip, and a long plane name in the top bar. Each reference in `tests/snapshots/` is
 //! compared as `tests/snapshots.rs` describes.
 
 use paper_app::core::{Core, Storage};
@@ -107,7 +108,43 @@ fn the_plane_menu_and_the_notice_after_saving_to_a_file() {
     press(&mut app, "app-menu");
     golden::check(FOLDER, "menu-saving-phone-sheet", &mut app);
     press(&mut app, "menu-save-copy");
+    golden::check(FOLDER, "copy-phone", &mut app);
+    press(&mut app, "copy-plane-confirm");
     golden::check(FOLDER, "saving-notice-phone", &mut app);
+}
+
+/// D87: the first save asks for a name, filled in and selected; a name a
+/// saved plane has is refused in the line kept under the field.
+#[test]
+fn the_name_dialog_of_the_first_save_and_a_taken_name() {
+    let mut own = App::new(Origin::BlankSheet);
+    own.plane.set_program(Preset::TheBasic.program());
+    let mut app = desktop(own);
+    press(&mut app, "app-menu");
+    press(&mut app, "menu-save");
+    golden::check(FOLDER, "save-desktop", &mut app);
+    app.send([egui::Event::Text("Sunday".to_owned())]);
+    app.advance(0.2);
+    golden::check(FOLDER, "name-taken-desktop", &mut app);
+}
+
+/// D86 and D87: the question before another plane replaces unsaved
+/// changes, and the one before quitting with them.
+#[test]
+fn the_questions_before_unsaved_changes_are_lost() {
+    let mut own = App::new(Origin::BlankSheet);
+    own.plane.set_program(Preset::TheBasic.program());
+    let mut app = desktop(own);
+    app.core_mut().offer_quit();
+    press(&mut app, "app-menu");
+    press(&mut app, "menu-quit");
+    golden::check(FOLDER, "quit-desktop", &mut app);
+    press(&mut app, "quit-cancel");
+    press(&mut app, "app-menu");
+    press(&mut app, "menu-gallery");
+    press(&mut app, "plane-classic_dart");
+    press(&mut app, "gallery-open");
+    golden::check(FOLDER, "replace-desktop", &mut app);
 }
 
 /// A name of 60 characters, the most a plane's name has, cut with an

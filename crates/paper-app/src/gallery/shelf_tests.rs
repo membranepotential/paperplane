@@ -66,7 +66,8 @@ impl Shelf {
         let mut output = self.ctx.run_pass(raw, |ctx| {
             registry::begin(ctx);
             ctx.root_ui(|ui| {
-                let frame = GalleryFrame { area: Rect::from_min_size(Pos2::ZERO, SIZE), pictures, dt: 1.0 / 60.0 };
+                let frame =
+                    GalleryFrame { area: Rect::from_min_size(Pos2::ZERO, SIZE), pictures, dt: 1.0 / 60.0, quit: false };
                 let shown = show(ui, &frame, state, library.planes(), None);
                 choices.extend(shown.choice);
             });
@@ -139,15 +140,34 @@ fn an_empty_shelf_says_where_saved_planes_appear() {
 
 #[test]
 fn the_page_of_a_saved_plane_opens_it_shares_it_and_duplicates_it() {
+    use crate::screen::{Destination, OpenPlane};
+    use crate::state::Step;
+
     let mut shelf = Shelf::new(&[("Arrow", Preset::ClassicDart)]);
     let id = shelf.id_of("Arrow");
     assert_eq!(shelf.click(Item::Shelf(id).test_id().as_str()), None, "a card opens the page");
     assert!(shelf.shows_text(text::SAVED_DESCRIPTION));
     assert!(!shelf.shows_text(text::ABOUT), "a saved plane has no design notes");
-    assert_eq!(shelf.click("gallery-fold"), Some(Choice::OpenSaved { id, to: Step::Fold }));
-    assert_eq!(shelf.click("gallery-throw"), Some(Choice::OpenSaved { id, to: Step::Throw }));
+    let open = |at| Some(Choice::Open(OpenPlane { item: Item::Shelf(id), at }));
+    assert_eq!(shelf.click("gallery-open"), open(Destination::Step(Step::Fold)));
+    assert_eq!(shelf.click("gallery-fold"), open(Destination::FoldFromStart));
+    assert_eq!(shelf.click("gallery-throw"), open(Destination::Step(Step::Throw)));
+    assert_eq!(shelf.click("gallery-rename"), Some(Choice::Rename(id)), "the shell asks for the name");
     assert_eq!(shelf.click("gallery-save-to-file"), Some(Choice::SaveToFile(id)));
     assert_eq!(shelf.click("gallery-duplicate"), Some(Choice::Duplicate(id)));
+}
+
+/// D86: the page has one main action, larger than the others and above
+/// them.
+#[test]
+fn the_page_has_one_main_action_above_the_others() {
+    let mut shelf = Shelf::new(&[]);
+    shelf.click("plane-classic_dart");
+    let rect = |name: &str| shelf.registry.get(name).unwrap_or_else(|| panic!("no {name}")).rect;
+    let (open, fold, throw) = (rect("gallery-open"), rect("gallery-fold"), rect("gallery-throw"));
+    assert!(open.height() > fold.height() && open.height() > throw.height(), "{open:?} {fold:?}");
+    assert!(open.bottom() <= fold.top() && fold.bottom() <= throw.top(), "the main action first");
+    assert!(shelf.shows_text(text::OPEN_PLANE));
 }
 
 #[test]

@@ -147,7 +147,9 @@ fn the_three_steps_are_clickable_and_going_back_keeps_the_plane() {
 #[test]
 fn choosing_the_open_step_keeps_the_view_as_the_player_turned_it() {
     let mut app = desktop();
-    app.drag(Pos2::new(640.0, 400.0), Pos2::new(740.0, 430.0));
+    // A corner of the view, away from the paper and the free tool rows.
+    let corner = app.core().layout().expect("a frame ran").view.left_bottom() + egui::vec2(24.0, -24.0);
+    app.drag(corner, corner + egui::vec2(100.0, -30.0));
     let turned = app.camera().expect("a frame ran");
     app.click("step-fold").expect("the open step is shown too");
     assert_eq!(app.camera().expect("a frame ran"), turned, "nothing happens");
@@ -1086,8 +1088,11 @@ fn the_gallery_asks_before_it_replaces_a_plane_the_player_changed() {
     app.click("gallery-throw").expect("the page offers Throw");
     let changes = app.core().app().plane.changes();
     assert!(changes.folds, "{changes:?}");
-    assert!(app.shows_text(&paper_app::ui::text::replace_plane(changes)), "the question names what is lost");
+    let chosen = paper_app::ui::text::origin_name(Origin::from_id("heavy_nosed").expect("a plane of the gallery"));
+    let question = paper_app::ui::text::replace_plane(&app.core().app().name(), chosen, changes);
+    assert!(app.shows_text(&question), "the question names both planes and what is lost");
     assert!(app.is_visible("replace-plane-confirm") && app.is_visible("replace-plane-cancel"));
+    assert!(app.is_visible("replace-plane-save"), "and offers to save the plane in work first");
     assert_eq!((app.step(), app.core().app().plane.program()), (None, &own), "nothing is replaced yet");
 
     app.key(Key::Escape);
@@ -1159,7 +1164,13 @@ fn nothing_behind_the_replace_question_takes_input_in_its_first_frame() {
     app.key(Key::Escape);
     assert!(!app.is_visible("replace-plane-confirm"));
 
-    // Fold opens now, and takes its input.
+    // On the page, "Fold" means the plane shown (D86): it asks again.
+    app.click("step-fold").expect("the step control shows");
+    assert!(app.is_visible("replace-plane-confirm"), "the tab opens the page's plane");
+    app.key(Key::Escape);
+    app.click("gallery-back").expect("the page has its way back");
+
+    // From the grid Fold opens the plane in work, and takes its input.
     app.click("step-fold").expect("the step control shows");
     assert_eq!(app.step(), Some(Step::Fold));
     assert!(app.is_visible("view"));
@@ -1201,6 +1212,47 @@ fn nothing_behind_the_menu_or_the_about_panel_takes_input_in_their_first_frame()
     click_without_settling(&mut app, "menu-about");
     press_next_frame(&mut app, "step-shape");
     assert_eq!(app.step(), Some(Step::Fold), "the About panel takes the press, and a click beside it closes it");
+}
+
+/// Request 90, the owner's case (session of 11:50:32): a blank sheet in
+/// work, the Classic dart's page open, "Throw" in the top bar. The Throw
+/// step opened with the blank sheet. On a page the step tabs mean the
+/// plane shown (D86), and are off where it cannot go.
+#[test]
+fn a_step_tab_on_a_planes_page_opens_the_plane_shown() {
+    let mut app = Headless::with_core(Core::new(App::new(Origin::BlankSheet)), DESKTOP[0], DESKTOP[1]);
+    open_gallery(&mut app);
+    app.click("plane-classic_dart").expect("the dart has a card");
+    app.click("step-throw").expect("the tab shows");
+    assert_eq!(app.step(), Some(Step::Throw));
+    assert_eq!(app.core().app().plane.program(), &Preset::ClassicDart.program(), "the throw screen holds the dart");
+
+    // The tab's state follows the plane shown too: with a plane in work
+    // that does not fold, Throw is off in the grid and on for the dart.
+    let mut app = Headless::with_core(broken_dart(), DESKTOP[0], DESKTOP[1]);
+    open_gallery(&mut app);
+    assert!(!app.control("step-throw").expect("the tabs show").enabled, "the plane in work cannot be thrown");
+    app.click("plane-classic_dart").expect("the dart has a card");
+    assert!(app.control("step-throw").expect("the tabs show").enabled, "the dart on the page can");
+}
+
+/// The About panel shows at its final size and place in its
+/// first frame; it does not grow under the pointer while it settles.
+#[test]
+fn the_about_panel_has_its_final_size_in_its_first_frame() {
+    let mut app = desktop();
+    app.click("app-menu").expect("the top bar has the menu");
+    click_without_settling(&mut app, "menu-about");
+    let mut rects = Vec::new();
+    for _ in 0..8 {
+        app.advance(0.0);
+        if let Some(close) = app.control("about-close") {
+            rects.push(close.rect);
+        }
+    }
+    let last = *rects.last().expect("the panel shows");
+    assert!(rects.len() >= 7, "the panel shows from its second frame on: {rects:?}");
+    assert!(rects.iter().all(|rect| *rect == last), "the panel moved while it settled: {rects:?}");
 }
 
 /// Draws the program at window sizes from 1 by 1 point up to 100 by 60, two

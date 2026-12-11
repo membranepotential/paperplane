@@ -111,11 +111,18 @@ impl App {
     /// glider", or "Long glider, changed" while it has unsaved changes.
     pub fn plane_name(&self) -> String {
         match &self.saved_as {
-            Some(saved) => {
-                let name = self.saved_name(saved);
-                if self.unsaved() { format!("{name}, changed") } else { name.to_string() }
-            }
+            Some(_) if self.unsaved() => format!("{}, changed", self.name()),
+            Some(_) => self.name(),
             None => text::source_name(self.plane.source()),
+        }
+    }
+
+    /// The name of the plane in work without ", changed", as the questions
+    /// about it name it: "Long glider".
+    pub fn name(&self) -> String {
+        match &self.saved_as {
+            Some(saved) => self.saved_name(saved).to_string(),
+            None => text::start_name(self.plane.source().start).to_owned(),
         }
     }
 
@@ -145,34 +152,42 @@ impl App {
         }
     }
 
-    /// "Save": a saved plane replaces itself, under the name the store has
-    /// for it (another window may have renamed it); a plane of the player's
-    /// own goes onto the shelf as a new plane; a preset goes there as a
-    /// copy, as "Save as a copy" does. Returns the name it is saved under.
-    /// On a failure nothing changes; a stored plane this program cannot
-    /// read is never written over.
-    pub fn save(&mut self) -> Result<PlaneName, SaveError> {
-        match &self.saved_as {
-            Some(saved) => {
-                let (id, last) = (saved.id, self.saved_name(saved));
-                let name = self.library.save(id, &last, self.plane.program())?;
-                self.become_saved(id);
-                Ok(name)
-            }
-            None => Ok(self.save_as_copy()?),
+    /// "Save" of a saved plane: it replaces itself, under the name the
+    /// store has for it (another window may have renamed it). Returns the
+    /// name it is saved under. On a failure nothing changes; a stored plane
+    /// this program cannot read is never written over.
+    ///
+    /// `None` for a plane that is not on the shelf yet: its first "Save"
+    /// asks the player for a name, and [`App::add_to_shelf`] then saves it
+    /// (D87).
+    pub fn save_again(&mut self) -> Option<Result<PlaneName, SaveError>> {
+        let saved = self.saved_as.as_ref()?;
+        let (id, last) = (saved.id, self.saved_name(saved));
+        let saved = self.library.save(id, &last, self.plane.program());
+        if saved.is_ok() {
+            self.become_saved(id);
         }
+        Some(saved)
     }
 
-    /// "Save as a copy": the plane in work goes onto the shelf as a new
-    /// plane and becomes that plane. A saved plane it was stays as stored.
-    pub fn save_as_copy(&mut self) -> Result<PlaneName, StoreError> {
-        let name = match self.belongs() {
+    /// The first "Save" of a plane into My planes, and "Save as a copy":
+    /// the plane in work goes onto the shelf as a new plane called `name`
+    /// and becomes that plane. A saved plane it was stays as stored.
+    pub fn add_to_shelf(&mut self, name: PlaneName) -> Result<(), StoreError> {
+        let id = self.library.add(PlaneFile { name: name.clone(), program: self.plane.program().clone() })?;
+        self.saved_as = Some(SavedAs { id, name });
+        Ok(())
+    }
+
+    /// The name the name dialog suggests when the plane in work goes onto
+    /// the shelf as a new plane, free on the shelf: "My plane" or the
+    /// file's name for a plane of the player's own (then "My plane 2"),
+    /// "Classic dart (copy)" for a preset or a copy of a saved plane.
+    pub fn new_plane_name(&self) -> PlaneName {
+        match self.belongs() {
             Belongs::Preset(_) | Belongs::Shelf(_) => self.library.copy_name(&self.name_for_file()),
             Belongs::Own => self.library.new_name(&self.name_for_file()),
-        };
-        let id = self.library.add(PlaneFile { name: name.clone(), program: self.plane.program().clone() })?;
-        self.saved_as = Some(SavedAs { id, name: name.clone() });
-        Ok(name)
+        }
     }
 
     /// The name of the plane in work in a file: the saved plane's name,

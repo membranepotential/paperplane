@@ -27,7 +27,13 @@ pub fn info_dialog(ui: &mut Ui, name: &'static str, title: &str, close: &str, co
         // Leave room for the title, the button and the margins.
         let body = (screen.height() - 6.0 * theme::SPACE_6 - 2.0 * metrics.control_height).max(metrics.control_height);
         panel_title(ui, title);
-        egui::ScrollArea::vertical().id_salt(name).max_height(body).auto_shrink([false, false]).show(ui, contents);
+        // The body is `body` high from the first frame on. An anchored
+        // area lays its content out in last frame's size, so a scroll area
+        // that fills what is available grew frame by frame, re-centred
+        // each time, until it reached `body`.
+        ui.allocate_ui(Vec2::new(ui.available_width(), body), |ui| {
+            egui::ScrollArea::vertical().id_salt(name).max_height(body).auto_shrink([false, false]).show(ui, contents);
+        });
         ui.add_space(theme::SPACE_2);
         let size = Vec2::new(ui.available_width(), metrics.control_height);
         button(ui, TestId::prefixed(name, "close"), close, Look::Primary, true, size).clicked()
@@ -141,6 +147,39 @@ pub enum Answer {
 /// the dialog cancel. Test names: `<name>-confirm` and `<name>-cancel`, and
 /// `<name>-beside` for the place beside the dialog.
 pub fn confirm_dialog(ui: &mut Ui, name: &'static str, question: &str, confirm: &str, cancel: &str) -> Option<Answer> {
+    let replies = Replies { confirm, cancel, other: None };
+    // Without another button no reply is the other.
+    question_dialog(ui, name, question, replies).map(|reply| match reply {
+        Reply::Confirm => Answer::Confirm,
+        Reply::Cancel | Reply::Other => Answer::Cancel,
+    })
+}
+
+/// The buttons of a [`question_dialog`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Replies<'a> {
+    pub confirm: &'a str,
+    pub cancel: &'a str,
+    /// A third way, such as "Save mine first" before another plane replaces
+    /// one with unsaved changes: its test name's end and its label. It
+    /// stands as wide as the dialog above the other two.
+    pub other: Option<(&'static str, &'a str)>,
+}
+
+/// The player's answer to a [`question_dialog`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reply {
+    Confirm,
+    /// The third button of [`Replies::other`].
+    Other,
+    Cancel,
+}
+
+/// A [`confirm_dialog`] that may offer a third way besides confirming and
+/// cancelling ([`Replies::other`]). Enter confirms, Escape and a click
+/// beside it cancel, as there. Test names: `<name>-confirm`,
+/// `<name>-cancel`, `<name>-<other>` and `<name>-beside`.
+pub fn question_dialog(ui: &mut Ui, name: &'static str, question: &str, replies: Replies<'_>) -> Option<Reply> {
     let metrics = metrics(ui);
     let width = dialog_width(ui.ctx().content_rect());
     let id = Id::unique(name);
@@ -150,18 +189,28 @@ pub fn confirm_dialog(ui: &mut Ui, name: &'static str, question: &str, confirm: 
         ui.set_width(width);
         paragraph(ui, question);
         ui.add_space(theme::SPACE_2);
-        ui.horizontal(|ui| {
-            let size = Vec2::new((ui.available_width() - ui.spacing().item_spacing.x) / 2.0, metrics.control_height);
-            let look = Look::Tool { selected: false };
-            let cancelled = button(ui, TestId::prefixed(name, "cancel"), cancel, look, true, size).clicked();
-            let confirmed = button(ui, TestId::prefixed(name, "confirm"), confirm, Look::Primary, true, size).clicked();
-            match (confirmed, cancelled) {
-                (true, _) => Some(Answer::Confirm),
-                (false, true) => Some(Answer::Cancel),
-                (false, false) => None,
-            }
-        })
-        .inner
+        let look = Look::Tool { selected: false };
+        let other = replies.other.is_some_and(|(end, label)| {
+            let size = Vec2::new(ui.available_width(), metrics.control_height);
+            button(ui, TestId::prefixed(name, end), label, look, true, size).clicked()
+        });
+        let (confirmed, cancelled) = ui
+            .horizontal(|ui| {
+                let size =
+                    Vec2::new((ui.available_width() - ui.spacing().item_spacing.x) / 2.0, metrics.control_height);
+                let cancelled =
+                    button(ui, TestId::prefixed(name, "cancel"), replies.cancel, look, true, size).clicked();
+                let confirmed =
+                    button(ui, TestId::prefixed(name, "confirm"), replies.confirm, Look::Primary, true, size).clicked();
+                (confirmed, cancelled)
+            })
+            .inner;
+        match (confirmed, other, cancelled) {
+            (true, _, _) => Some(Reply::Confirm),
+            (false, true, _) => Some(Reply::Other),
+            (false, false, true) => Some(Reply::Cancel),
+            (false, false, false) => None,
+        }
     });
     registry::record_surface(ui.ctx(), shown.response.rect);
     registry::record_backdrop(ui.ctx(), name, &shown.response);
@@ -175,16 +224,21 @@ pub fn confirm_dialog(ui: &mut Ui, name: &'static str, question: &str, confirm: 
     });
     shown
         .inner
-        .or_else(|| (shown.should_close() || escape).then_some(Answer::Cancel))
-        .or_else(|| enter.then_some(Answer::Confirm))
+        .or_else(|| (shown.should_close() || escape).then_some(Reply::Cancel))
+        .or_else(|| enter.then_some(Reply::Confirm))
 }
 
 /// What a [`name_dialog`] asks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NameQuestion<'a> {
     pub title: &'a str,
-    /// What is wrong with the name in the field, shown under it.
+    /// What is wrong with the name in the field, shown under it. A name
+    /// with a problem cannot be confirmed.
     pub problem: Option<&'a str>,
+    /// Every problem the dialog can show: the line under the field keeps
+    /// the height of the tallest, so that nothing in the dialog moves when
+    /// one comes or goes.
+    pub problems: &'a [&'a str],
     /// The most characters the field takes.
     pub max_chars: usize,
     pub confirm: &'a str,
@@ -192,25 +246,47 @@ pub struct NameQuestion<'a> {
 }
 
 /// A question that asks for a name, such as "Rename the plane": a title, a
-/// field with `value`, which has the keyboard focus while nothing else in
-/// the dialog has it, the problem with the name if any, and two buttons.
-/// Everything behind it is dimmed and takes no input. Call it every frame
-/// while it is open, before the screen reads the keyboard: Enter confirms,
-/// also in the field; Escape and a click beside the dialog cancel. Returns
-/// the answer in the frame it is given; whether a confirmed name is good is
-/// the caller's to decide. Test names: `<name>-field`, `<name>-confirm`,
-/// `<name>-cancel` and `<name>-beside`.
+/// field with `value`, the problem with the name if any, and two buttons.
+/// Everything behind it is dimmed and takes no input.
+///
+/// In the dialog's first frame the field takes the keyboard focus with all
+/// of `value` selected, so that typing replaces a suggested name and Enter
+/// takes it; it has the focus again whenever nothing else in the dialog
+/// has it. The line under the field keeps the height of the tallest of
+/// `question.problems`, whether one shows or none.
+///
+/// Call it every frame while it is open, before the screen reads the
+/// keyboard: Enter confirms, also in the field; Escape and a click beside
+/// the dialog cancel. Returns the answer in the frame it is given, and the
+/// caller closes the dialog then: a name with a problem is never
+/// confirmed, its button is off. Test names: `<name>-field`,
+/// `<name>-confirm`, `<name>-cancel` and `<name>-beside`.
 pub fn name_dialog(ui: &mut Ui, name: &'static str, value: &mut String, question: NameQuestion<'_>) -> Option<Answer> {
     let metrics = metrics(ui);
     let width = dialog_width(ui.ctx().content_rect());
     let id = Id::unique(name);
+    let field_id = id.with("field");
+    // Until the field shows with the keyboard, its whole value is selected,
+    // so that typing replaces it. It is focused before it is laid out: a
+    // field without the focus keeps only the end of a selection. The first
+    // frame of a dialog is egui's unseen sizing pass, which may not keep
+    // the focus.
+    let selected_id = id.with("selected");
+    let fresh = ui.data(|data| data.get_temp::<bool>(selected_id)).is_none();
+    if fresh {
+        let mut state = egui::text_edit::TextEditState::default();
+        state.cursor.set_char_range(Some(egui::text::CCursorRange::select_all_str(value)));
+        state.store(ui.ctx(), field_id);
+        ui.memory_mut(|memory| memory.request_focus(field_id));
+    }
+    let good = question.problem.is_none();
     let area = egui::Modal::default_area(id).fade_in(false);
     let modal = egui::Modal::new(id).area(area).backdrop_color(theme::BACKDROP_DIM).frame(paper_frame());
     let shown = modal.show(ui.ctx(), |ui| {
         ui.set_width(width);
         panel_title(ui, question.title);
         let field = egui::TextEdit::singleline(value)
-            .id(id.with("field"))
+            .id(field_id)
             .font(FontId::proportional(theme::TEXT_BODY))
             .text_color(theme::INK)
             .char_limit(question.max_chars)
@@ -229,17 +305,18 @@ pub fn name_dialog(ui: &mut Ui, name: &'static str, value: &mut String, question
         if ui.memory(|memory| memory.focused().is_none()) {
             response.request_focus();
         }
-        registry::record(ui, TestId::prefixed(name, "field"), &response, true);
-        if let Some(problem) = question.problem {
-            verdict(ui, problem, Tone::Problem);
+        if fresh && response.has_focus() && !ui.is_sizing_pass() {
+            ui.data_mut(|data| data.insert_temp(selected_id, true));
         }
+        registry::record(ui, TestId::prefixed(name, "field"), &response, true);
+        verdict_in_place(ui, question.problem, question.problems);
         ui.add_space(theme::SPACE_2);
         ui.horizontal(|ui| {
             let size = Vec2::new((ui.available_width() - ui.spacing().item_spacing.x) / 2.0, metrics.control_height);
             let look = Look::Tool { selected: false };
             let cancelled = button(ui, TestId::prefixed(name, "cancel"), question.cancel, look, true, size).clicked();
             let confirmed =
-                button(ui, TestId::prefixed(name, "confirm"), question.confirm, Look::Primary, true, size).clicked();
+                button(ui, TestId::prefixed(name, "confirm"), question.confirm, Look::Primary, good, size).clicked();
             match (confirmed, cancelled) {
                 (true, _) => Some(Answer::Confirm),
                 (false, true) => Some(Answer::Cancel),
@@ -256,8 +333,35 @@ pub fn name_dialog(ui: &mut Ui, name: &'static str, value: &mut String, question
         let none = egui::Modifiers::NONE;
         (input.consume_key(none, egui::Key::Enter), input.consume_key(none, egui::Key::Escape))
     });
-    shown
+    let answer = shown
         .inner
         .or_else(|| (shown.should_close() || escape).then_some(Answer::Cancel))
-        .or_else(|| enter.then_some(Answer::Confirm))
+        .or_else(|| (enter && good).then_some(Answer::Confirm));
+    if answer.is_some() {
+        // The dialog closes: the next one starts with its name selected.
+        ui.ctx().data_mut(|data| {
+            data.remove::<egui::text_edit::TextEditState>(field_id);
+            data.remove::<bool>(selected_id);
+        });
+    }
+    answer
+}
+
+/// A problem in a place under a field that keeps the height of the tallest
+/// of `texts` at this width, whether `shown` is one of them or `None`.
+fn verdict_in_place(ui: &mut Ui, shown: Option<&str>, texts: &[&str]) {
+    let width = ui.available_width();
+    let height = texts
+        .iter()
+        .map(|text| {
+            let text = egui::WidgetText::from(egui::RichText::new(*text).family(theme::bold()));
+            text.into_galley(ui, Some(egui::TextWrapMode::Wrap), width, egui::FontSelection::Default).size().y
+        })
+        .fold(0.0, f32::max);
+    ui.allocate_ui(Vec2::new(width, height), |ui| {
+        ui.set_min_height(height);
+        if let Some(shown) = shown {
+            verdict(ui, shown, Tone::Problem);
+        }
+    });
 }

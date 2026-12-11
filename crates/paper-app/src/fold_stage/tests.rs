@@ -32,6 +32,7 @@ mod review;
 mod second_review;
 mod shaping;
 mod snapshots;
+mod third_review;
 
 /// Events for the next frame of the runner. The runner has no action for a
 /// button or a finger that stays down over several frames, which is how a
@@ -160,6 +161,11 @@ impl Player {
         self.send([Event::Text(text.to_owned())]);
         self.key(Key::Enter);
         self.app.advance(0.0);
+    }
+
+    /// Whether the control called `name` shows and takes a press.
+    fn can_press(&self, name: &str) -> bool {
+        self.app.control(name).is_some_and(|control| control.enabled)
     }
 
     /// Presses the control called `name`, as this player's device does.

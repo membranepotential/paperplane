@@ -3,7 +3,7 @@ use paper_fold::Preset;
 use super::*;
 use crate::plane::tests::broken_program;
 use crate::storage::format::PlaneName;
-use crate::storage::{OpenError, Restored, SaveError, StoreError};
+use crate::storage::{OpenError, PlaneId, Restored, SaveError, StoreError};
 
 fn dart() -> App {
     App::new(Origin::Preset(Preset::ClassicDart))
@@ -109,6 +109,26 @@ fn restart(app: &App) -> App {
     fresh
 }
 
+/// The first "Save" of the plane in work: it asks for a name, and the
+/// player takes the one the dialog suggests (D87).
+fn save_first(app: &mut App) -> Result<PlaneName, StoreError> {
+    assert!(app.save_again().is_none(), "the first save asks for a name");
+    add_suggested(app)
+}
+
+/// "Save" of a plane on the shelf, which asks for no name.
+fn save(app: &mut App) -> Result<PlaneName, SaveError> {
+    app.save_again().expect("the plane is on the shelf")
+}
+
+/// The plane in work onto the shelf as a new plane, under the name the
+/// dialog suggests: the first "Save", or "Save as a copy".
+fn add_suggested(app: &mut App) -> Result<PlaneName, StoreError> {
+    let name = app.new_plane_name();
+    app.add_to_shelf(name.clone())?;
+    Ok(name)
+}
+
 /// `app` on a store of its own, its plane in work kept from now on.
 fn kept(mut app: App, store: MemoryStore) -> App {
     assert_eq!(app.open_store(Library::new(Box::new(store), 1), KeepWork::Restore), []);
@@ -121,14 +141,14 @@ fn a_blank_sheet_is_saved_once_and_then_replaces_itself() {
     assert_eq!(app.save_offer(), SaveOffer { save: Offer::On, copy: Offer::Hidden });
     app.plane.set_program(Origin::Preset(Preset::ClassicDart).program());
     assert!(app.unsaved());
-    assert_eq!(app.save().unwrap().as_str(), "My plane");
+    assert_eq!(save_first(&mut app).unwrap().as_str(), "My plane");
     assert!(!app.unsaved());
     assert_eq!(app.plane_name(), "My plane");
     assert_eq!(app.save_offer(), SaveOffer { save: Offer::Off, copy: Offer::On }, "nothing to save");
 
     shortened(&mut app);
     assert_eq!(app.plane_name(), "My plane, changed");
-    app.save().unwrap();
+    save(&mut app).unwrap();
     assert_eq!(app.library().planes().len(), 1, "saved twice, one plane");
     assert_eq!(app.library().planes()[0].plane.program, *app.plane.program());
 
@@ -145,29 +165,29 @@ fn a_preset_is_never_overwritten() {
     let mut app = dart();
     assert_eq!(app.save_offer(), SaveOffer { save: Offer::Hidden, copy: Offer::On });
     reshaped(&mut app);
-    let name = app.save().unwrap();
+    let name = save_first(&mut app).unwrap();
     assert_eq!(name.as_str(), "Classic dart (copy)");
     assert_eq!(app.belongs(), Belongs::Shelf(app.saved_as().unwrap()));
     assert_ne!(app.library().planes()[0].plane.program, Preset::ClassicDart.program());
     // From now on "Save" replaces the copy, never the preset.
     reshaped(&mut app);
-    app.save().unwrap();
+    save(&mut app).unwrap();
     assert_eq!(app.library().planes().len(), 1);
     assert_eq!(app.plane_name(), "Classic dart (copy)");
     // Another copy of the preset gets a name of its own.
     app.open_plane(Origin::Preset(Preset::ClassicDart));
-    assert_eq!(app.save_as_copy().unwrap().as_str(), "Classic dart (copy 2)");
+    assert_eq!(app.new_plane_name().as_str(), "Classic dart (copy 2)");
 }
 
 #[test]
 fn save_as_a_copy_gives_two_planes_and_leaves_the_first_as_stored() {
     let mut app = App::new(Origin::BlankSheet);
     app.plane.set_program(Origin::Preset(Preset::TheBasic).program());
-    app.save().unwrap();
+    save_first(&mut app).unwrap();
     let first = app.saved_as().unwrap();
     let stored = app.plane.program().clone();
     shortened(&mut app);
-    assert_eq!(app.save_as_copy().unwrap().as_str(), "My plane (copy)");
+    assert_eq!(add_suggested(&mut app).unwrap().as_str(), "My plane (copy)");
     assert_ne!(app.saved_as(), Some(first), "the copy is the plane in work");
     assert!(!app.unsaved());
     assert_eq!(app.library().planes().len(), 2);
@@ -178,7 +198,7 @@ fn save_as_a_copy_gives_two_planes_and_leaves_the_first_as_stored() {
 fn a_saved_plane_opens_renames_duplicates_and_deletes() {
     let mut app = App::new(Origin::BlankSheet);
     app.plane.set_program(Origin::Preset(Preset::Suzanne).program());
-    app.save().unwrap();
+    save_first(&mut app).unwrap();
     let id = app.saved_as().unwrap();
     app.open_plane(Origin::BlankSheet);
     assert_eq!(app.saved_as(), None);
@@ -199,7 +219,7 @@ fn a_saved_plane_opens_renames_duplicates_and_deletes() {
     app.delete(id).unwrap();
     assert!(app.unsaved(), "the plane in work is no longer stored");
     assert_eq!(app.plane_name(), "Long glider, changed");
-    app.save().unwrap();
+    save(&mut app).unwrap();
     assert_eq!(app.saved_as(), Some(id), "Save puts it back under its id");
     assert_eq!(app.library().planes().len(), 2);
     assert!(!app.open_saved(PlaneId::from_hex("0000000000000001").unwrap()), "no such plane");
@@ -246,7 +266,7 @@ fn the_plane_in_work_comes_back_after_a_restart_as_it_was() {
     // A saved plane comes back as that saved plane, here in the Throw
     // step: the whole lock flies.
     again.plane.set_program(Preset::NakamuraLock.program());
-    again.save().unwrap();
+    save_first(&mut again).unwrap();
     let id = again.saved_as();
     again.go_to(Step::Throw).unwrap();
     again.keep_now();
@@ -285,7 +305,7 @@ fn a_change_is_kept_once_an_interval_and_a_failure_told_once() {
     assert_eq!(failed.failure, Some(StoreError::Full));
     reshaped(&mut app);
     assert_eq!(app.keep(5.0).failure, None, "told once");
-    assert_eq!(app.save(), Err(SaveError::Store(StoreError::Full)));
+    assert_eq!(save_first(&mut app), Err(StoreError::Full));
     assert_eq!((app.saved_as(), app.library().planes().len()), (None, 0), "a failed save changes nothing");
 }
 
@@ -313,10 +333,10 @@ fn a_failed_write_of_the_plane_in_work_is_tried_again_each_interval() {
 fn a_full_store_refuses_a_save_and_keeps_what_it_held() {
     let mut app = kept(App::new(Origin::BlankSheet), MemoryStore::with_room(30_000));
     app.plane.set_program(Origin::Preset(Preset::TheBasic).program());
-    app.save().unwrap();
+    save_first(&mut app).unwrap();
     let mut copies = 0;
     let error = loop {
-        match app.save_as_copy() {
+        match add_suggested(&mut app) {
             Ok(_) => copies += 1,
             Err(error) => break error,
         }

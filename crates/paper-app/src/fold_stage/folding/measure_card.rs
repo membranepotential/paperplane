@@ -7,7 +7,6 @@ use paper_geom::DVec2;
 use crate::fold_stage::pick::{Anchor, Picks};
 use crate::fold_stage::propose::Draft;
 use crate::fold_stage::text;
-use crate::screen::ViewInput;
 use crate::ui::number::{shown_number, typed_number};
 use crate::ui::registry::{self, TestId};
 use crate::ui::theme;
@@ -29,11 +28,12 @@ fn measured_points(draft: &Draft) -> Vec<(usize, &'static str, Anchor)> {
 /// The card with the measures of the line that waits: for each of its
 /// points that lies at a measure along an edge, a slider along the edge
 /// and a field to type the distance in. Returns the line with a measure
-/// changed. Test names: `measure-0` and `measure-1` for the sliders,
+/// changed. The card keeps to `within`, the view below the free rows.
+/// Test names: `measure-0` and `measure-1` for the sliders,
 /// `measure-0-number` and `measure-1-number` for the fields.
 pub(super) fn measure_card(
     ui: &mut Ui,
-    view: &ViewInput,
+    within: egui::Rect,
     picks: &Picks,
     draft: Draft,
     to_window: &dyn Fn(DVec2) -> Option<Pos2>,
@@ -54,10 +54,10 @@ pub(super) fn measure_card(
     let with_sliders = egui::vec2(MEASURE_WIDTH, rows * 2.0 * (height + theme::SPACE_2)) + frame;
     // A view less than twice as high as the card has no room for the
     // sliders: the fields alone stay.
-    let compact = view.rect.height() < 2.0 * with_sliders.y;
+    let compact = within.height() < 2.0 * with_sliders.y;
     let size = if compact { egui::vec2(MEASURE_WIDTH, rows * (height + theme::SPACE_2)) + frame } else { with_sliders };
-    let corner = card_corner(view.rect.shrink(theme::SPACE_4), size, &keep_clear);
-    widgets::overlay_of_width(ui, "fold-measure", view.rect, corner, MEASURE_WIDTH, |ui| {
+    let corner = card_corner(within.shrink(theme::SPACE_4), size, &keep_clear);
+    widgets::overlay_of_width(ui, "fold-measure", within, corner, MEASURE_WIDTH, |ui| {
         let mut changed = None;
         for (end, name, anchor) in measured {
             let Some(measure) = anchor.measure else { continue };

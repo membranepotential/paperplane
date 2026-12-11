@@ -10,18 +10,27 @@ control tab-pattern at 134.0 700.0 122.0x44.0
 control tab-balance at 256.0 700.0 122.0x44.0
 control undo at 234.0 8.0 44.0x44.0
 control redo at 282.0 8.0 44.0x44.0 disabled
-control fold-commit at 12.0 794.0 58.7x44.0
-control fold-cancel at 78.7 794.0 72.6x44.0
-control fold-flip at 159.3 794.0 55.4x44.0
-control fold-move at 222.7 794.0 63.8x44.0
+control tool-menu at 36.5 68.0 98.0x57.5
+control kind-menu at 138.5 68.0 60.0x57.5
+control fold-move at 202.5 68.0 98.0x57.5
+control fold-mirror at 304.5 68.0 49.0x57.5
+control fold-commit at 51.5 173.1 97.0x57.5
+control fold-cancel at 152.5 173.1 51.0x57.5
+control fold-flip at 207.5 173.1 71.0x57.5
+control fold-flaps at 282.5 173.1 56.0x57.5 disabled
 text "1  Fold" at 25.6 22.0 size 13 B612 Bold colour #edf1e7ff
 text "2  Shape" at 91.9 22.0 size 13 Proportional colour #1f2a2eff
 text "3  Throw" at 162.4 22.0 size 13 Proportional colour #1f2a2eff
 text "Steps" at 56.4 714.0 size 13 B612 Bold colour #1f2a2eff
 text "Pattern" at 173.1 714.0 size 13 Proportional colour #5e6a6bff
 text "Balance" at 293.0 714.0 size 13 Proportional colour #5e6a6bff
-text "Fold" at 28.0 808.0 size 13 Proportional colour #edf1e7ff
-text "Cancel" at 94.7 808.0 size 13 Proportional colour #1f2a2eff
-text "Flip" at 175.3 808.0 size 13 Proportional colour #1f2a2eff
-text "More" at 238.7 808.0 size 13 Proportional colour #1f2a2eff
-text "A valley fold on both sides. Not folded yet." at 12.0 760.0 size 13 Proportional colour #1f2a2eff
+text "Edge to edge" at 44.6 108.0 size 11 Proportional colour #1f2a2eff
+text "Valley" at 146.7 108.0 size 11 Proportional colour #1f2a2eff
+text "Tuck, reverse" at 210.8 108.0 size 11 Proportional colour #1f2a2eff
+text "Mirror" at 312.5 108.0 size 11 Proportional colour #edf1e7ff
+text "Pick an edge, then the edge or crease it should lie on." at 195.0 133.5 size 13 Proportional colour #1f2a2eff
+text "Fold both sides" at 59.8 213.1 size 11 Proportional colour #edf1e7ff
+text "Cancel" at 160.8 213.1 size 11 Proportional colour #1f2a2eff
+text "Other side" at 215.5 213.1 size 11 Proportional colour #1f2a2eff
+text "Flaps" at 290.9 213.1 size 11 Proportional colour #5e6a6bff
+text "A valley fold on both sides. Not folded yet." at 12.0 786.0 size 13 Proportional colour #1f2a2eff

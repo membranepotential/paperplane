@@ -7,6 +7,7 @@ Decisions on this page:
 - [D50: A plane file is a versioned envelope around the fold program](#d50-a-plane-file-is-a-versioned-envelope-around-the-fold-program)
 - [D51: A saved plane is an id in a small store](#d51-a-saved-plane-is-an-id-in-a-small-store)
 - [D52: The plane in work is kept by itself](#d52-the-plane-in-work-is-kept-by-itself)
+- [D87: Saving asks for a name, and quitting says what is kept](#d87-saving-asks-for-a-name-and-quitting-says-what-is-kept)
 
 Related: the fold program is the only stored state of a plane ([D6](../folding/README.md#d6-the-fold-program-is-the-only-stored-state)); platform services stay at the edge ([architecture, "A later release on Steam"](../architecture/README.md#a-later-release-on-steam)); the gallery and the words of the interface ([D18](README.md#d18-one-notebook-style-interface-for-all-screens)). The code is in `crates/paper-app/src/storage/`.
 Back to the [interface page](README.md) or the [docs index](../README.md).
@@ -197,21 +198,48 @@ It does not promise:
 
 **Rejected.** Writing in every frame (a dragged slider would write 60 times a second). Writing only on close (a crash or a phone that kills a hidden tab would lose everything). A record per tab (a reload of the page would not know its tab; `sessionStorage` would, but a second tab opened from the first copies it).
 
+## D87: Saving asks for a name, and quitting says what is kept
+
+**Decision.** (Added 2026-12-11, requests 91 to 93.) A plane gets its name from the player, in one dialog that serves three cases, and the program says what happens to unsaved changes before it quits.
+
+- **The name dialog** asks for a name when a plane goes into My planes as a new plane: the first "Save" of a plane, and every "Save as a copy". A name is filled in and selected, so typing replaces it and Enter takes it: "My plane" for a plane of the player's own, "Classic dart (copy)" for a preset or a saved plane, the next free number if that name is taken. Enter or the button saves; Escape, "Cancel" or a click beside the dialog changes nothing.
+- **A later "Save"** of a plane on the shelf replaces it under its name and asks nothing.
+- **A name that cannot be taken** keeps the dialog open and says why, under the field: an empty name "Give the plane a name.", a name another saved plane has "A plane in My planes has this name. Choose another one." The button is off while the name cannot be taken. Names are compared as the shelf compares them (`Library::check_name`, the only check). A plane may keep its own name when it is renamed.
+- **Rename** is the same dialog, filled with the plane's name. It is offered on a saved plane's page and in the menu of the Fold, Shape and Throw steps while the plane in work is a saved plane. Both go through one code path (`core/asking.rs`).
+- **Nothing moves under the pointer.** The dialog has one size for every state: the line of the message is there, empty, before any message shows, and is as high as the tallest message.
+- **"Quit Paperplane"** is the last entry of the menu on every screen, and a button beside "Open a file" on the start screen, the gallery; only the native program has it, since a page in the browser cannot close itself. Without unsaved changes it quits at once. With them it asks first and says what is kept: while Paperplane keeps the plane in work (D52), "Your changes to “My plane” are not saved in My planes. Paperplane keeps them and opens the plane again at the next start; to put them in My planes, choose Save first."; where it does not, such as after a start with `--plane`, "… If you quit now, they are lost; to keep them, choose Save first." The answers are "Quit" and "Cancel". Quitting keeps the plane in work as closing the window does.
+
+**Why.** Every saved plane was called "My plane", "My plane (2)" and so on, and the owner wanted to name his versions (requests 92, 94). A name asked once at the first save costs one Enter for a player who does not care, and gives a player who does a name before the plane is on the shelf. A silent "(2)" for a name that is taken made two planes the player cannot tell apart; a message lets the player choose. Rename was only on the page in the gallery, away from the plane the player works on (request 93). A program without its own way to quit made the player look for the window's close button (request 91), and a close that says nothing leaves the player unsure whether the work is gone.
+
+**Rejected.**
+
+- A name field in the menu or the top bar: no room on a phone, and a name typed by accident would rename the plane.
+- Asking the name on every "Save": the second save has a name already; asking again only slows the player down.
+- Taking a taken name with a number added, as before: two names that differ by "(2)" say nothing about the planes.
+- Two dialogs, one for saving and one for renaming: the checks, the keys and the layout would drift apart.
+- Quitting without a question when the plane in work is kept anyway: true natively, but the player does not know it, and "not saved" in the top bar says the opposite. The question costs one key and says where the work is.
+
 ## Words
 
 In the style of [D18](README.md#words): sentence case, plain verbs, a sentence that says what happened and what to do. `{name}` is the plane's name, `{file}` the file's name.
 
 | Where | Text |
 |---|---|
-| Menu in the top bar | "Save", "Save as a copy", "Save to a file" |
+| Menu in the top bar | "Save", "Save as a copy", "Save to a file", "Rename" for a saved plane; natively last "Quit Paperplane" |
+| First "Save" (dialog) | "Save in My planes", a field with a name filled in and selected, "Save" and "Cancel" |
+| "Save as a copy" (dialog) | "Save a copy in My planes", the same field and buttons |
 | Top bar, the plane's name | "{name}", and "{name}, changed" while it has unsaved changes |
 | After "Save" (notice strip) | "Saved “{name}” in My planes." |
 | Gallery, the shelf's heading | "My planes" |
 | Gallery, an empty shelf | "Planes you save show here. Fold a plane, then choose Save in the menu." |
 | Gallery, open a file | "Open a file" |
-| Page of a saved plane | Under the name "One of your planes."; "Go on folding", "Throw it", "Rename", "Duplicate", "Save to a file", "Delete" |
+| Page of a saved plane | Under the name "One of your planes."; "Open this plane", "Fold it step by step", "Throw it", "Rename", "Duplicate", "Save to a file", "Delete" |
 | Delete question | "Delete “{name}”? It cannot be brought back." with "Delete" and "Keep it" |
-| Rename | "Rename the plane", a field with the name, "Rename" and "Cancel"; an empty name: "Give the plane a name." |
+| Rename | "Rename the plane", a field with the name, "Rename" and "Cancel" |
+| A name that cannot be taken, in any name dialog | Empty: "Give the plane a name."; taken: "A plane in My planes has this name. Choose another one." |
+| Opening a plane over unsaved changes | "“{name}” has changes to {what} that are not saved. If you open “{other}” now, they are lost." with "Open", "Save mine first" and "Keep mine"; `{what}` lists "its paper", "its folds", "its shape" as changed |
+| "Quit Paperplane" with unsaved changes, kept (D52) | "Your changes to “{name}” are not saved in My planes. Paperplane keeps them and opens the plane again at the next start; to put them in My planes, choose Save first." with "Quit" and "Cancel" |
+| The same, not kept | "Your changes to “{name}” are not saved. If you quit now, they are lost; to keep them, choose Save first." |
 | After "Duplicate" | "Added “{name} (copy)” to My planes." |
 | After a file was opened | "Added “{name}” to My planes." |
 | After "Save to a file", native | "Wrote “{file}” to the folder {folder}." with "Show the folder" |
@@ -266,9 +294,10 @@ A path is shown only natively, where the player can open it; the browser never s
 | The folder store: a crash between write and rename, run through the real write (`storage/folder.rs`); a folder without write permission; two threads writing one key at once; a plane file that cannot be read among good ones; a name of wide characters written to a file; a folder, a named pipe and `/dev/zero` refused at once; a record that is not UTF-8 set aside byte for byte. | `storage/folder.rs`, `tests/storage.rs` |
 | When the plane in work is written, and that a failed write is tried again. | `storage/keeping.rs` |
 | Save, save as a copy, a preset never overwritten, export and import into a fresh store, restore; a failed write of the plane in work tried again each interval until the store has room. | `state/shelf.rs`, `state/work.rs` |
-| The shelf in the gallery: cards by name after the blank sheet, an empty shelf, a saved plane's page and its actions, the delete question, a page whose plane another tab deleted. | `gallery/shelf_tests.rs` |
+| The shelf in the gallery: cards by name after the blank sheet, an empty shelf, a saved plane's page and its actions, the page's one main action, the delete question, a page whose plane another tab deleted. | `gallery/shelf_tests.rs` |
+| D87: the one check of a typed name (`Library::check_name`). Headless: the first save asks for a name and later saves do not, Escape and Enter; a taken and an empty name refused in place; rename from the menu; "Save mine first"; quit with unsaved changes, kept and not kept, and at once without them. D86: a step tab on a plane's page opens the plane shown (`tests/shell.rs`). | `storage/library.rs`, `core/saving_tests.rs` |
 | Through the whole program, headless: save, change and save again; a preset never overwritten and copies of copies; rename with the keyboard and an empty name; duplicate, delete, and the question before a saved plane replaces unsaved changes; plane files out and in, natively listed and picked; a full store, a store that refuses at the start; the plane in work kept and restored, and nothing kept after a start that named a plane; a record that does not read, and one that cannot be set aside; a dropped file over unsaved work; a rename and a copy in a second program; a deleted plane in work after a restart; ids that repeat after a restart; "Save" over a plane a newer version wrote; a long name in the top bar at 320, 720 and 1280 points; failures that are no save (a file it may not read, a folder it cannot list or show, a shelf it cannot read at the start and when the gallery opens); rename, copy and file of a plane another window deleted or a newer version rewrote; a damaged record; a saved plane in work restored unchanged when the shelf cannot be listed, and a file of a plane another window saved. | `core/saving_tests.rs` |
 | The random player plays on memory storage that a few planes fill, with a folder of files to open, and checks that the sentence about saving never shows a raw error. | `random_play/` |
 | Closing and starting again on a data folder: the plane in work and the shelf come back. | `tests/storage.rs` |
-| Pictures: the shelf, a saved plane's page and its rename dialog, the menu, the notice, a long name; desktop and a phone of 320 by 568 points. | `tests/saving_screens.rs` |
+| Pictures: the shelf, a saved plane's page and its rename dialog, the save and copy dialogs and a taken name, the questions before opening another plane and before quitting, the menu, the notice, a long name; desktop and a phone of 320 by 568 points. | `tests/saving_screens.rs` |
 | In the browser: the store suite, a reload with the plane in work and the shelf back, a download and a picked file, a file that is no plane, a full store. | `web-tests/tests/saving.spec.ts` |

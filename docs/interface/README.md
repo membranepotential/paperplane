@@ -11,8 +11,11 @@ Decision on this page:
 - [D73: A switch "Paper bends", off at the start, flies the same throw stiff or bending](#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending)
 - [D77: The mark "can fold up" is the slowest speed a test throw folds up at](#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at)
 - [D80: What the scan shows moves nothing, and the random player's frames last as long as their steps](#d80-what-the-scan-shows-moves-nothing-and-the-random-players-frames-last-as-long-as-their-steps)
+- [D86: A plane's page has one main action, and its step tabs open the plane shown](#d86-a-planes-page-has-one-main-action-and-its-step-tabs-open-the-plane-shown)
+- [D88: The fold tools are free buttons at the top of the view](#d88-the-fold-tools-are-free-buttons-at-the-top-of-the-view)
+- [D89: Tucks and reverse folds are reached from a button that is always there](#d89-tucks-and-reverse-folds-are-reached-from-a-button-that-is-always-there)
 
-Saving and loading planes has its own page: [saving.md](saving.md) (D50 to D52).
+Saving and loading planes has its own page: [saving.md](saving.md) (D50 to D52, D87).
 
 Related: the look of the 3D scene is [rendering, D14](../rendering/README.md#d14-stylized-papercraft). The fold gestures produce the fold lines of [folding, D7](../folding/README.md#d7-fold-lines-are-defined-by-landmarks). The application state is in [architecture](../architecture/README.md#application-state). The code is in `crates/paper-app/src/ui/`.
 Research: [prior art](../research/09-prior-art.md).
@@ -44,9 +47,9 @@ Back to the [docs index](../README.md).
 
 **Decision.** (Added 2026-12-10.) What a fold line does with its flap is a choice of the line, made after the line is drawn, like its side and its flaps. A line starts as a plain fold. A button in the tool row opens the list "What the line does" with four moves: "Plain fold", "Tuck", "Inside reverse fold" and "Outside reverse fold". Under each name a few words say what the move does ("The flap slides under the layers above it, as into a pocket."; for a mountain line "The flap slides between its paper and the layers behind it."). The screen asks the engine about each move by folding a copy of the packet (`propose::moves`): a move the engine refuses for this line is greyed out, and its words say why ("Needs a flap folded in two, the line across its fold."). Two answers are the screen's own reading of the engine: a tuck under no layers lands where the plain fold lands, so it is greyed out as "No layers lie above this flap here." (for a mountain line, which tucks the flap behind its paper: "No layers lie behind the paper of this flap here."); and a reverse fold that the engine refuses as paper through paper while the other way folds says "This line makes only the outside one." The ghost follows the move under the pointer.
 
-- The button is named after the move ("Plain fold", "Tuck") on a wide screen. On a phone it is "More", and the list ends with the entry of the flaps: the row of a 320-point phone holds four buttons ("Fold", "Cancel", "Flip", "More"), not five.
+- The button is "Tuck, reverse" in the top row, there whether a line waits or not ([D89](#d89-tucks-and-reverse-folds-are-reached-from-a-button-that-is-always-there)). (Changed 2026-12-11: it was named after the move, "More" on a phone, and showed only while a line waited; the flaps have their own button in the line's row everywhere.)
 - Valley and mountain stay the direction of the line. A tuck goes either way; a reverse fold has no direction, so a press on Valley or Mountain makes it a plain fold again, and Crease makes it a plain fold too.
-- When the plain fold of a line is refused and a tuck works, or a reverse fold is refused and the other way works, the reason on the hint line ends with "A tuck works here: press “Plain fold” and choose it." (on a phone: "press “More”"). The quotes mark the label of the button, which names the move that is refused.
+- When the plain fold of a line is refused and a tuck works, or a reverse fold is refused and the other way works, the reason on the hint line ends with "A tuck works here: press “Tuck, reverse” and choose it." The quotes mark the label of the button.
 - Every new line starts as a plain fold: a tuck is the exception, and a move kept from the last line would surprise.
 
 **Why.** The brief asked for one workflow: a line by two landmarks, then the choice of direction and flaps. A tuck or a reverse fold differs from a fold only in where the flap ends, so it is one more choice of the line, made where the others are made. Asking the engine instead of restating its rules (D43, D44) keeps one source of truth: the list cannot offer what the engine refuses. The words under each name are where a player first meets the two moves, so they explain them without the words "roof" or "spine".
@@ -207,11 +210,62 @@ Most of The Stable's frames are steps of test throws that hold. The ways to save
 - Three names close together in one row can still be moved aside so far that a name no longer stands under its tick; the gallery's planes have two marks at most.
 - `STEP_TIME` is a fixed guess of the native cost; in the browser a step costs about six times as much, so the random player tests the native budget only.
 
+## D86: A plane's page has one main action, and its step tabs open the plane shown
+
+**Decision.** (Added 2026-12-11, request 90.) A plane's page in the gallery has one large button at the top of its actions, "Open this plane". It takes the plane shown into work and opens the Fold step with every fold made. Under it, two smaller buttons: "Fold it step by step" opens the same plane at its bare sheet, and "Throw it" opens it in the Throw step. While a page is open, the step tabs in the top bar mean the plane on the page, too: "Throw" there opens the shown plane in the Throw step, and the tab is off if that plane cannot fly.
+
+- **Unsaved work is never lost silently** ([D52](saving.md#d52-the-plane-in-work-is-kept-by-itself)). Each of the three buttons and each tab replaces the plane in work. If that plane has unsaved changes, the program asks first, with both names: "“My plane” has changes to its folds and its shape that are not saved. If you open “Classic dart” now, they are lost." The answers are "Open", "Save mine first" and "Keep mine". "Save mine first" saves the plane in work (asking for its name on a first save, [D87](saving.md#d87-saving-asks-for-a-name-and-quitting-says-what-is-kept)) and then opens the chosen plane.
+- **The plane in work itself.** On the page of the plane that is in work, unchanged, the buttons and tabs open it again as the page shows it: "Open this plane" with every fold made, "Fold it step by step" at the bare sheet. Nothing is lost, so nothing is asked; a special case that only moved to the step would make the same button do two things.
+- **Test names.** `gallery-open` for the main button; `gallery-fold` and `gallery-throw` stay for the other two; `replace-plane-confirm`, `replace-plane-save` and `replace-plane-cancel` for the answers.
+
+**Why.** The owner pressed "Throw" in the top bar on the page of the Classic dart with a blank sheet in work, and the Throw step opened with the blank sheet (request 90). The tabs acted on the plane in work, which the page hides. On the page the player looks at one plane, so every control there means that plane. A page with two filled buttons of the same weight did not say which one to take ("Still unintuitive", the same request); one main button does, and its name says that the plane becomes the plane in work, which is what the question afterwards talks about.
+
+**Rejected.**
+
+- Step tabs that stay on the plane in work while a page is open: the cause of request 90.
+- Hiding the step tabs on a page: the top bar would change its shape between the grid and a page, and the player would lose the shortest way to the Throw step.
+- "Fold it" or "Use this plane" as the main button: "Fold it" is mixed up with "Fold it step by step", and "use" says nothing about what happens to the plane in work.
+- The old question "Replace the plane you changed?" with "Replace" and "Keep mine": it named neither plane and offered no way to keep the changes and still open the other plane.
+
+## D88: The fold tools are free buttons at the top of the view
+
+**Decision.** (Added 2026-12-11, owner's request, row 99 of the requests.) The tools of the Fold and the Shape step are free buttons over the 3D view: each an icon drawn in the theme's line weight with its label under it, on a small paper backing of its own, with no bar or card around the row. They stand at the top centre of the view in three bands, each at a place that follows from the view alone:
+
+- **The top row**: in the Fold step the four tools, Valley, Mountain and Crease, "Tuck, reverse" ([D89](#d89-tucks-and-reverse-folds-are-reached-from-a-button-that-is-always-there)) and "Mirror"; in the Shape step "Bend a corner", and while a bend line is drawn "Mirror". Where the tools and kinds do not fit in one line of the view, as on a phone, one button opens a list of the tools and one a list of the kinds. Where even that does not fit, the row flows into a second line, as text does.
+- **A note under it** says what the tool does in the words of the action (row 95): "Pick a point, then where it should land: the paper folds so that the first lands on the second." It keeps the height of the longest note of the screen, so nothing under it moves when the tool changes.
+- **The line's row under the note**, while a line waits: "Fold", "Cancel", "Other side" and "Flaps", always these four in these places; a button that does not apply to this line is off, and its tip says why ("Only one flap lies on this side of the line."). A refused line adds "Use the nearest line that works". The row's place is kept while no line waits.
+
+The camera frames the paper in the part of the view below the bands (`fold_stage::tools::framed_between`, which counts the bands in steps of 8 points so that the text's rounding to pixels does not move the camera), and the cards (the measures, the reason of a refusal, the lists) keep to that part too. The hint line has the bottom bar to itself. Labels are on; the widget takes a parameter that turns them off, ready for a setting (`widgets::Labels`). Every button's tip names its key: 1 to 4 choose a tool, V, M and C a kind, T opens the list of moves, Enter folds, Escape cancels, Ctrl+Z and Ctrl+Shift+Z undo and redo. A button pressed with the pointer gives the keys back, so Enter after a press on a tool folds the line that then waits. The keys do nothing while a field or a slider has the focus.
+
+**Why.** The owner asked for buttons with icons and labels in the scene rather than a bar, at the top or the bottom of the view. The top it is, on every screen: when the sheet of an upright phone opens, the bottom of the view moves up and the sheet's grip reaches into it; the top never moves, so the rows stand still while the player points at them ([D80](#d80-what-the-scan-shows-moves-nothing-and-the-random-players-frames-last-as-long-as-their-steps)). The Fold camera looks down from the near end of the sheet, so the top of the view showed only the mat, and the lists open downward into it. The same four buttons in the same places for every line let the hand learn where "Fold" is.
+
+**Rejected.**
+
+- The bottom of the view: it moves with the sheet on an upright phone, and the grip's target reaches 28 points into it.
+- The bottom bar as it was: the owner does not like it. The bar itself stays, with the hint line only: the shell draws it for every step, and removing it is a change of the shell's layout (a follow-up).
+- A row whose buttons change with the state, as the tool row did ("Fold" in the place of "Point to point"): a second click landed on the tool that took the button's place (finding 9 of the second review). The line's row has a place of its own.
+- Labels only in the tips: the owner wants them always on now.
+
+**Limits.** On a phone of 320 by 568 points the bands take more than half the view; the paper keeps the lower 40 % of it, and a line's row may lie over the far edge of the paper while a line waits. Where the view is too low for all three bands, as with the sheet of a small phone open, the note gives way first, and a button that still does not fit whole above the reach of the sheet's grip is left out; Enter and Escape still work. The bottom bar keeps its height, now for the hint line alone.
+
+## D89: Tucks and reverse folds are reached from a button that is always there
+
+**Decision.** (Added 2026-12-11, rows 97 and 98.) Every kind of fold has a way that shows on the screen. Point to point, edge to edge, two points and free are the four tools; valley, mountain and crease the kinds. The tuck and the two reverse folds stay what [D56](#d56-a-fold-line-makes-a-fold-a-tuck-or-a-reverse-fold-from-a-list-the-engine-fills) made them, moves of a line that waits, and are reached from a button "Tuck, reverse" in the top row that is always there. While no line waits it is off, and its tip says why and what the moves are: "Choose a fold line first. This then makes it a tuck, which slides the flap under the layers above it, or a reverse fold, which turns the tip of a flap folded in two inside out." For a crease it is off with "A crease makes no tuck or reverse fold. Choose Valley or Mountain." Once a line waits it opens the list "What the line does", which says for each move whether this line makes it and why not (D56). Its key is T.
+
+**Why.** The owner did not find the reverse folds: the button of the list showed only while a line waited, and it was named after the move the line made ("Plain fold"), which does not read as the way to a tuck. A tuck or a reverse fold needs a line, and whether it works depends on the line, so it cannot be a tool of its own; but its button can be in sight from the start and say what it waits for.
+
+**Rejected.**
+
+- Tools of their own beside the four: a tuck is no way to choose a line, and the engine decides per line whether it works (D56).
+- Four buttons for the four moves in the top row: about 920 points with the tools and kinds, wider than the 720 points of the view on a desktop.
+- The button named after the move the line makes: the owner read "Plain fold" as a state, not as the way to the other moves.
+- Hiding the button while no line waits: a control that is not there cannot tell the player that it exists.
+
 ## The three steps
 
 The player moves through three steps. The top bar shows them as one control, because they are a real sequence.
 
-On a wide window the top bar also names the plane in work, as "{name}, changed" while it has unsaved changes, with an ellipsis for a name too long for its room. When the window is narrower than about 930 points, the step control moves left of the middle to make room for the name, but never over the title. The narrow top bar of an upright phone shows no name. The menu holds "Save", "Save as a copy" and "Save to a file"; [saving](saving.md) describes all of it.
+On a wide window the top bar also names the plane in work, as "{name}, changed" while it has unsaved changes, with an ellipsis for a name too long for its room. When the window is narrower than about 930 points, the step control moves left of the middle to make room for the name, but never over the title. The narrow top bar of an upright phone shows no name. The menu holds "Save", "Save as a copy", "Save to a file" and, for a saved plane, "Rename"; natively its last entry is "Quit Paperplane". [Saving](saving.md) describes all of it.
 
 | Step | What the player does | Stage in the code |
 |---|---|---|
@@ -225,7 +279,7 @@ Going back is always possible and loses nothing. The fold program is the only st
 
 The program starts with a gallery: every preset plane as a rendered picture with its name, its kind, the number of folds, its mass and one line of description, grouped as darts and gliders, plus a blank sheet. The menu in the top bar opens the same gallery.
 
-Choosing a plane there replaces the plane in work. A gallery plane as it came can be had again, so that needs no question. A plane the player has changed cannot, so the program asks first and names what is lost, such as "Replace the plane you changed? Your changes to its shape will be lost.", with "Replace" and "Keep mine". Nothing behind the question, the menu or the About panel takes input while it shows, also not in its first frame. The same holds for a question a screen asks, such as the Fold step's before it discards later steps: from the frame it first shows, neither the top bar, nor the sheet's grip and tabs, nor the view behind it take a press.
+Opening a plane from its page replaces the plane in work. A gallery plane as it came can be had again, so that needs no question. A plane the player has changed cannot, so the program asks first, names both planes and what is lost, and offers "Open", "Save mine first" and "Keep mine" ([D86](#d86-a-planes-page-has-one-main-action-and-its-step-tabs-open-the-plane-shown)). Nothing behind the question, the menu or the About panel takes input while it shows, also not in its first frame. The same holds for a question a screen asks, such as the Fold step's before it discards later steps: from the frame it first shows, neither the top bar, nor the sheet's grip and tabs, nor the view behind it take a press.
 
 Choosing a plane opens its page (changed 2026-12-10; before, a card opened the Fold step at once). The page is how a person checks a preset by eye and decides what to do with it:
 
@@ -233,7 +287,7 @@ Choosing a plane opens its page (changed 2026-12-10; before, a card opened the F
 - the facts: paper, mass, span, length, number of steps, and whether the plane is symmetric;
 - about the design: designer, record, the source of the folding instructions with its address, and what in our reading of the source is uncertain;
 - the fold steps to walk through, each with its kind in words and the crease pattern so far;
-- two filled buttons: "Fold it step by step" opens the Fold step, "Throw it" the Throw step. A plane that does not fold or shape keeps its card and its page, says why, and cannot be thrown.
+- one large button "Open this plane", which opens the plane in the Fold step with every fold made, and under it "Fold it step by step" (from the bare sheet) and "Throw it" ([D86](#d86-a-planes-page-has-one-main-action-and-its-step-tabs-open-the-plane-shown)). A plane that does not fold or shape keeps its card and its page, says why, and cannot be thrown.
 
 On a phone the page scrolls: picture first, then the buttons, then the rest.
 
@@ -250,16 +304,15 @@ Fold and Shape
 ┌─────────────────────────────────────────────────────────────────────┐
 │ Paperplane     [ Fold | Shape | Throw ]        Classic dart ▾  ↶ ↷  │
 ├──────────────┬─────────────────────────────────────┬────────────────┤
-│ Crease       │                                     │ Sheet          │
-│ pattern      │                                     │ A4, 80 g/m²    │
-│ (drawing)    │           3D view of the            ├────────────────┤
+│ Crease       │ (P2P)(E2E)(Two)(Free) (V)(M)(C) (T) │ Sheet          │
+│ pattern      │ Pick a point, then where it lands…  │ A4, 80 g/m²    │
+│ (drawing)    │   (Fold)(Cancel)(Other side)(Flaps) ├────────────────┤
 ├──────────────┤           workbench                 │ Balance        │
 │ Steps        │                                     │ (drawing)      │
 │ 1 Crease     │                                     ├────────────────┤
 │ 2 Valley     │                                     │ Stiffness      │
 │ 3 Valley     │                                     │                │
 ├──────────────┴─────────────────────────────────────┴────────────────┤
-│ [Point to point] [Edge to edge] [Two points] [Free]  Valley|Mountain│
 │ Drag a corner onto another point.                                   │
 └─────────────────────────────────────────────────────────────────────┘
 
@@ -279,7 +332,7 @@ Throw
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-On a phone in portrait the 3D view fills the screen. The top bar keeps the three steps, the screen's own buttons (undo and redo on the fold screen) and a menu. When the cells of the step control get too narrow for "1  Fold", they show "Fold"; the order of the cells still shows the sequence. The tool row sits at the bottom, above it one line of hint text. The side panels become one sheet that the player pulls up from the bottom, with tabs: Steps, Pattern, Balance on the fold screen; Throw, Flight on the throw screen. The layout switches at a window width of 720 points.
+On a phone in portrait the 3D view fills the screen. The top bar keeps the three steps, the screen's own buttons (undo and redo on the fold screen) and a menu. When the cells of the step control get too narrow for "1  Fold", they show "Fold"; the order of the cells still shows the sequence. The tool row sits at the bottom, above it one line of hint text; the fold screen has its tools over the view instead and leaves the bottom bar to the hint line ([D88](#d88-the-fold-tools-are-free-buttons-at-the-top-of-the-view)), and on the fold screen a click on the small crease pattern opens it large over the view (row 100; "Close" or Escape goes back; the wheel or two fingers zoom, a drag moves it). The side panels become one sheet that the player pulls up from the bottom, with tabs: Steps, Pattern, Balance on the fold screen; Throw, Flight on the throw screen. The layout switches at a window width of 720 points.
 
 A window lower than 480 points gets the same sheet whatever its width: a phone held sideways (844 by 390 points) has no room for two side panels and a view between them. There the sheet is one column that hangs from the top bar at the right, 42 % of the width and at most 320 points; the view takes the rest of the width (524 of 844 points) and keeps its place when the column opens. Every control stays inside the window and is at least 44 points on a touch screen, down to 568 by 320 points. In the sheet a panel has no title of its own, because the tab names it.
 
@@ -350,17 +403,18 @@ Rules for all four:
 - **A free line snaps square.** Within 4° of parallel or square to an edge, a crease or the mirror line it is made exactly so, and the hint line says "Square to an edge." Alt held keeps the line as drawn and keeps its ends from snapping to landmarks.
 - **Preview before commit.** While dragging, the fold line is drawn on the sheet in its dash pattern, and the flap that would move is shown as a ghost in its new place. The fold happens on release. Releasing off a target cancels.
 - **Which side moves.** The side the player grabbed moves. For "Two points" and "Free" the smaller side moves; a button flips it.
-- **Which flaps move.** By default as many as the engine accepts. When more than one choice is legal, a button in the tool row names the choice ("All flaps") and opens a list of every choice the engine accepts, in plain words with the area each moves ("Top flap: 12 cm²", "Bottom flap: 10 cm²", "Flaps 2 to 3 from the top"). The ghost follows the choice under the pointer.
+- **Which flaps move.** By default as many as the engine accepts. When more than one choice is legal, "Flaps" in the line's row ([D88](#d88-the-fold-tools-are-free-buttons-at-the-top-of-the-view)) opens a list of every choice the engine accepts, in plain words with the area each moves ("Top flap: 12 cm²", "Bottom flap: 10 cm²", "Flaps 2 to 3 from the top"). The ghost follows the choice under the pointer.
 - **Refused folds explain themselves.** The preview turns `mountain` red, the facet in the way is outlined, and the hint line says why (see [words](#words)).
 - **Turn over.** (Added 2026-12-10.) A button in the steps panel turns the paper over, with an animation. The player then folds on the underside: points mean the layer on top from there, and a valley fold is a valley as the player sees it. The hint line says "The paper is turned over: you see its underside." while it is. Turning over is a state of the view, not a step. (Changed after the second review.) While the paper is turned over, the list of steps says "Turned over: the folds are named as you see them now." and names every fold, and the button that turns one, as the player sees it from below; the crease pattern shows the sheet from its underside. The button shows also for a sheet with no steps, so the player can always turn the paper back.
 - **Undo** takes back the last edit of the player, **redo** restores it; both show the paper where the edit was. A plane just opened has nothing to undo, and the button is off. Selecting an earlier step shows the paper as it was then; folding from there discards the later steps after one confirmation.
 - **The question about later steps owns the keys.** While it is open, Enter confirms and Escape closes it; the arrow keys do not walk through the steps and Ctrl+Z does not undo. It is a dialog: nothing behind it takes a press or turns the view, also not in the frame it opens in (added 2026-12-10). The lists of the tool row and the measure card are no dialogs: they belong to the line that waits and ask nothing, so the controls and the view around them stay live, and a press beside a list closes it.
-- **Fold animation** takes 0.4 s. A setting turns it off. While the paper turns, the tools take no press and show it, so a second click on "Fold" hits nothing; a press on the paper ends the animation and is taken.
+- **Fold animation** takes 0.4 s. A setting turns it off. "Fold" stands in the line's row, which goes with the line, so a second click on its place chooses no tool (changed 2026-12-11; the tools took no press while the paper turned); a press on the paper ends the animation and is taken.
+- **What the tool does** shows under the tools in the words of the action, for the kind chosen (row 95): "Pick a point, then where it would land: the crease runs halfway between them, not through them." A point-to-point crease, which moves no paper and so has no ghost, shows an arrow from the first point to the second, and its hint adds "For a line through both points, use Two points." 
 - **An edit of the steps keeps what it can of the shape.** Deleting or turning a step, or folding anew at an earlier step, keeps the angles and bends that still mean the same paper and drops the rest; an angle goes with its paper to the step that folds it now, and so does "Both sides alike" off. The hint line says what went, counted in the sliders and bends of the Shape step: "Removed 1 angle and 1 bend: the paper changed. Shape it again." Nothing is said if nothing the player sees changed. The message ends with the next change the player makes.
 - **A line that waits stays on its paper.** While a fold line waits for its button, the arrow keys do not walk and Previous and Next are off; their tip says "Fold the line shown, or cancel it, before you go to another step." A press on a row of the list still shows that step and drops the line. A walk that goes nowhere does nothing.
 - **A step that is not folded** because an earlier one fails is marked "(not folded)" in the list. A press on its row does nothing: there is no paper to show. The hint line names the step that fails first, in every state of the Fold and the Shape step ([D40](../folding/README.md#d40-a-plane-that-does-not-fold-says-so-first)).
 
-Keys: arrow left and right walk through the steps while no line waits, Enter folds the line that waits, Escape cancels a line or closes a list, Ctrl+Z and Ctrl+Shift+Z undo and redo. A control the player pressed or reached with Tab keeps the keys until Escape or a press elsewhere.
+Keys: arrow left and right walk through the steps while no line waits, Enter folds the line that waits, Escape closes the large crease pattern, a list or cancels a line, 1 to 4 choose a tool, V, M and C a kind, T opens the list of moves, Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) undo and redo. Each button's tip names its key. A field, a slider or a control reached with Tab keeps the keys until Escape or a press elsewhere; a button pressed with the pointer gives them back at once (D88). The Shape step reads Enter and Escape the same way, so Enter in an angle's field ends the field and makes no bend.
 
 ### Mirrored folds
 
@@ -381,7 +435,9 @@ On a touch screen one finger on the paper folds, one finger beside the paper tur
 
 Shaping uses sliders, one per fold that can open, named by what they do on a plane where that is known ("Wing angle", "Keel"), plus "Bend trailing edge up". Each slider shows its value in degrees. The stiffness check of [D17](../flight/README.md#d17-structural-stiffness-in-two-steps) updates while a slider moves. A fold that cannot open, because a later fold holds it or it lies flat under other paper, has no slider; a line above the sliders says which steps these are and why ("The folds of steps 2 and 3 stay shut: later folds hold them."). A shape that the paper refuses because of a bend says to remove the bend first. The balance drawing shows the plane from the side with its centre of mass and the place where the lift acts in the glide, and the verdict of the flight model ("Balanced: should glide"); it is worked out when the pointer is up, not while a slider moves.
 
-On a phone the tool row with a line waiting holds only what the line needs ("Fold", "Cancel", "Flip", "More"); "More" opens the moves and the flaps ([D56](#d56-a-fold-line-makes-a-fold-a-tuck-or-a-reverse-fold-from-a-list-the-engine-fills)). Hints say "Tap" on a touch screen and "Click" with a mouse.
+On a phone the top row shows one button for the tools and one for the kinds, each opening a list, then "Tuck, reverse" and "Mirror"; the line's row is the same as on a desktop ([D88](#d88-the-fold-tools-are-free-buttons-at-the-top-of-the-view)). Hints say "Tap" on a touch screen and "Click" with a mouse.
+
+In the Shape step a slider under the pointer, in the hand or with the keys shows its fold in `marker` yellow on the plane (row 102).
 
 ### Tucks and reverse folds
 

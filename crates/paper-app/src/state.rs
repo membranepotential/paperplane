@@ -28,7 +28,7 @@ use crate::gallery::{GalleryState, Item};
 use crate::plane::{FlightReady, Origin, Plane};
 use crate::screen::OpenPlane;
 use crate::storage::keeping::Keeper;
-use crate::storage::{Library, PlaneId, Saved};
+use crate::storage::{Library, Saved};
 use crate::throw_stage::{ThrowStage, ThrowState};
 use crate::ui::registry::TestId;
 
@@ -85,11 +85,11 @@ pub enum FoldView {
 pub enum Stage {
     /// The plane gallery: the start screen, before the three steps.
     /// `replacing` is the plane the player chose while the plane in work
-    /// has changes of their own: the shell asks before it replaces that.
+    /// has unsaved changes: the shell asks before it replaces that.
     /// The question is asked on the gallery and lives in its stage, so no
     /// other screen can be left with it.
     Gallery {
-        replacing: Option<Replacement>,
+        replacing: Option<OpenPlane>,
     },
     Fold(FoldView),
     Throw(ThrowStage),
@@ -111,16 +111,6 @@ impl Stage {
             Stage::Probe(_) => None,
         }
     }
-}
-
-/// A plane the player chose in the gallery while the plane in work has
-/// unsaved changes: the shell asks before it replaces that.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Replacement {
-    /// A plane of the gallery.
-    Gallery(OpenPlane),
-    /// A saved plane, to open in the step `to`: Fold or Throw.
-    Saved { id: PlaneId, to: Step },
 }
 
 /// The open screen's share of the state. The fold screen may change the
@@ -232,7 +222,7 @@ impl App {
 
     /// The plane the gallery asks to replace the changed plane with, while
     /// it asks.
-    pub fn replacing(&self) -> Option<Replacement> {
+    pub fn replacing(&self) -> Option<OpenPlane> {
         match self.stage {
             Stage::Gallery { replacing } => replacing,
             _ => None,
@@ -243,16 +233,16 @@ impl App {
     /// replaced by `replacement`. The question is the gallery's: it opens
     /// the gallery if another screen is open, as for a file dropped onto
     /// the window.
-    pub fn ask_to_replace(&mut self, replacement: Replacement) {
+    pub fn ask_to_replace(&mut self, open: OpenPlane) {
         if !matches!(self.stage, Stage::Gallery { .. }) {
             self.gallery.show_all();
         }
-        self.stage = Stage::Gallery { replacing: Some(replacement) };
+        self.stage = Stage::Gallery { replacing: Some(open) };
     }
 
     /// Ends the question before a replacement, and returns what it asked
     /// about.
-    pub fn take_replacing(&mut self) -> Option<Replacement> {
+    pub fn take_replacing(&mut self) -> Option<OpenPlane> {
         match &mut self.stage {
             Stage::Gallery { replacing } => replacing.take(),
             _ => None,
@@ -266,14 +256,6 @@ impl App {
         self.saved_as = None;
         self.fold.plane_replaced();
         self.stage = Stage::Fold(FoldView::Flat);
-    }
-
-    /// [`App::open_plane`], with the walk through the steps at its start:
-    /// the Fold step shows the bare sheet of the plane, every step still
-    /// ahead (the gallery's "Fold it step by step").
-    pub fn open_plane_at_the_sheet(&mut self, origin: Origin) {
-        self.open_plane(origin);
-        self.fold.start_at_the_sheet();
     }
 
     /// The plane that the open screen offers to throw, where the player is
@@ -298,12 +280,19 @@ impl App {
         }
     }
 
-    /// What the open screen may read and change.
-    pub fn screen_mut(&mut self) -> ScreenMut<'_> {
-        let current = match self.saved_as() {
+    /// The plane of the gallery or the shelf that the plane in work still
+    /// is: a gallery entry nobody changed, or a saved plane without unsaved
+    /// changes.
+    pub fn current(&self) -> Option<Item> {
+        match self.saved_as() {
             Some(id) => (!self.unsaved()).then_some(Item::Shelf(id)),
             None => self.plane.source().unchanged_origin().map(Item::Gallery),
-        };
+        }
+    }
+
+    /// What the open screen may read and change.
+    pub fn screen_mut(&mut self) -> ScreenMut<'_> {
+        let current = self.current();
         match &mut self.stage {
             Stage::Gallery { .. } => {
                 ScreenMut::Gallery { state: &mut self.gallery, shelf: self.library.planes(), current }

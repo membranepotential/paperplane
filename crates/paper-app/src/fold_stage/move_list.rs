@@ -1,18 +1,14 @@
 //! The list of what a fold line does (D56): a plain fold, a tuck, an inside
 //! or an outside reverse fold. Each entry says in a few words what the move
 //! does, or, greyed out, why the line cannot make it: the engine was asked
-//! ([`super::propose::moves`]). The list opens from the tool row and stands
-//! on the hint line, over the button that opened it.
-//!
-//! On a phone the row has no room for a button of the flaps beside the one
-//! of the moves, so the list ends with an entry that opens the flaps.
+//! ([`super::propose::moves`]). The list opens from "Tuck, reverse" in the
+//! top row (D89) and stands under it.
 
 use egui::accesskit::Role;
 use egui::{Align2, CornerRadius, CursorIcon, FontId, Pos2, Rect, Response, Sense, Ui, Vec2, WidgetInfo};
 
 use super::propose::{FlapPick, Offered, Pick};
-use super::{Command, FoldState, FoldTab, Menu, Waiting, text};
-use crate::screen::ScreenFrame;
+use super::{Command, FoldState, Waiting, text};
 use crate::ui::registry::{self, TestId};
 use crate::ui::{text as shell_text, theme, widgets};
 
@@ -24,62 +20,34 @@ pub struct Picked {
     pub hovered: Option<Pick>,
 }
 
-/// The entry that opens the flaps, on a phone: the flaps the line moves.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FlapsEntry<'a> {
-    pub chosen: &'a str,
-}
-
 /// The list for the line that waits, `line`, with the answer of the engine
-/// for each move. `opener` is the button that opened it. Test names:
-/// `move-choice-N` in the order of [`super::propose::Move::ALL`], and `fold-flaps` for the
-/// entry of the flaps.
-pub fn show(
-    ui: &mut Ui,
-    frame: &ScreenFrame<'_, FoldTab>,
-    state: &FoldState,
-    line: Waiting,
-    opener: Option<Rect>,
-    moves: &[Offered],
-    flaps: Option<FlapsEntry<'_>>,
-) -> Picked {
+/// for each move, under the button `opener` and inside `within`. Test
+/// names: `move-choice-N` in the order of [`super::propose::Move::ALL`].
+pub fn show(ui: &mut Ui, within: Rect, state: &FoldState, line: Waiting, opener: Rect, moves: &[Offered]) -> Picked {
     let card = theme::MENU_WIDTH + 2.0 * theme::SPACE_3;
-    let row = frame.areas.tool_row;
-    let button = opener.unwrap_or(row);
-    let left = button.left().min(row.right() - card).max(row.left());
+    let left = opener.left().min(within.right() - card).max(within.left());
     // The overlay keeps `SPACE_4` free inside the frame it is given.
-    let within = Rect::from_min_max(
-        Pos2::new(left - theme::SPACE_4, frame.view.rect.top()),
-        Pos2::new(left + card + theme::SPACE_4, frame.areas.hint.top() + theme::SPACE_4),
+    let frame = Rect::from_min_max(
+        Pos2::new(left - theme::SPACE_4, opener.bottom() + theme::SPACE_1 - theme::SPACE_4),
+        Pos2::new(left + card + theme::SPACE_4, within.bottom()),
     );
     let (picked, list) =
-        widgets::overlay_of_width(ui, "fold-moves", within, Align2::LEFT_BOTTOM, theme::MENU_WIDTH, |ui| {
+        widgets::overlay_of_width(ui, "fold-moves", frame, Align2::LEFT_TOP, theme::MENU_WIDTH, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             widgets::note(ui, text::MOVES_TITLE);
             // A view lower than the list, as on a phone on its side, scrolls
-            // the moves under the title; the entry of the flaps stays below
-            // them, since a phone has no other way to the flaps. The overlay
-            // keeps `SPACE_4` free in its frame, the card `SPACE_3` around
-            // its content.
+            // the moves under the title. The overlay keeps `SPACE_4` free
+            // in its frame, the card `SPACE_3` around its content.
             let control = widgets::metrics(ui).control_height;
-            let below = if flaps.is_some() { control + 2.0 * theme::SPACE_2 } else { 0.0 };
-            let room = within.height() - 2.0 * (theme::SPACE_4 + theme::SPACE_3) - ui.min_rect().height() - below;
+            let room = frame.height() - 2.0 * (theme::SPACE_4 + theme::SPACE_3) - ui.min_rect().height();
             let entries = egui::ScrollArea::vertical().id_salt("fold-moves").max_height(room.max(control));
             let shown = entries.show(ui, |ui| moves_of(ui, state, line, moves));
             registry::record_scroll(ui.ctx(), shown.inner_rect);
-            let mut picked = shown.inner;
-            if let Some(FlapsEntry { chosen }) = flaps {
-                widgets::separator(ui);
-                let response = entry(ui, TestId::new("fold-flaps"), chosen, text::FLAPS_NOTE, false, true);
-                if response.clicked() {
-                    picked.command = Some(Command::Menu(Some(Menu::Flaps(line))));
-                }
-            }
-            (picked, ui.min_rect().expand(theme::SPACE_3))
+            (shown.inner, ui.min_rect().expand(theme::SPACE_3))
         });
     let beside = ui.input(|input| {
         input.pointer.any_pressed()
-            && input.pointer.press_origin().is_some_and(|at| !list.contains(at) && !button.contains(at))
+            && input.pointer.press_origin().is_some_and(|at| !list.contains(at) && !opener.contains(at))
     });
     match picked.command {
         Some(_) => picked,

@@ -4,6 +4,7 @@
 //! can open it.
 
 use super::format::{EXTENSION, PlaneName, ReadError};
+use super::library::NameProblem;
 use super::store::{SET_ASIDE_FILE, StoreError};
 
 /// The name a blank sheet is first saved under; a second gets " 2".
@@ -21,10 +22,22 @@ pub const CANCEL: &str = "Cancel";
 /// The button of the notice after "Save to a file" natively.
 pub const SHOW_FOLDER: &str = "Show the folder";
 
-/// The name dialog of a saved plane's page.
+/// The name dialog (D87): the first "Save" of a plane into My planes, "Save
+/// as a copy", and "Rename" of a saved plane, on its page and in the menu.
+pub const SAVE_TITLE: &str = "Save in My planes";
+pub const COPY_TITLE: &str = "Save a copy in My planes";
 pub const RENAME: &str = "Rename";
 pub const RENAME_TITLE: &str = "Rename the plane";
 pub const NAME_NEEDED: &str = "Give the plane a name.";
+pub const NAME_TAKEN: &str = "A plane in My planes has this name. Choose another one.";
+
+/// What the name dialog says about the name typed.
+pub const fn name_problem(problem: NameProblem) -> &'static str {
+    match problem {
+        NameProblem::Empty => NAME_NEEDED,
+        NameProblem::Taken => NAME_TAKEN,
+    }
+}
 
 /// Natively, over the list of plane files "Open a file" offers.
 pub fn files_in(folder: &str) -> String {

@@ -15,33 +15,9 @@ use crate::ui::layout::{Form, Layout, Pull, Sheet};
 use crate::ui::registry::{self, TestId};
 use crate::ui::text;
 use crate::ui::theme;
-use crate::ui::widgets::{self, Answer, Icon, Tab};
+use crate::ui::widgets::{self, Icon, Tab};
 
 impl Core {
-    /// The question before the gallery replaces a plane with unsaved
-    /// changes.
-    pub(super) fn ask_to_replace(&mut self, ui: &mut Ui) {
-        if self.app.replacing().is_none() {
-            return;
-        }
-        let answer = widgets::confirm_dialog(
-            ui,
-            "replace-plane",
-            &text::replace_plane(self.app.unsaved_changes()),
-            text::REPLACE,
-            text::KEEP_MINE,
-        );
-        if let Some(answer) = answer {
-            crate::journal::note::answered(ui.ctx(), "replace-plane", answer);
-            if let Some(replacement) = self.app.take_replacing()
-                && answer == Answer::Confirm
-            {
-                self.replace(replacement);
-            }
-            ui.ctx().request_repaint();
-        }
-    }
-
     /// The About panel: name and version, what the program draws with, and
     /// the credits with the font's notice and licence.
     pub(super) fn about(&mut self, ui: &mut Ui) {
@@ -82,12 +58,22 @@ impl Core {
             );
             widgets::row(ui, "title", title, |ui| widgets::panel_title(ui, text::APP_NAME));
         }
-        let plane = &self.app.plane;
-        // The step control names a step as the fold screen's list does.
-        let fold = &self.app.fold;
-        let blocked = plane.flight_ready().err().map(|error| text::throw_blocked(error, |step| fold.row_of_step(step)));
-        let step = widgets::step_control(ui, layout.steps, self.app.step(), blocked.as_deref());
         let in_gallery = matches!(self.app.stage(), Stage::Gallery { .. });
+        // The steps act on the plane whose page shows in the gallery (D86),
+        // and on the plane in work everywhere else. The fold screen's list
+        // numbers the steps of the plane in work.
+        let on_the_page = in_gallery.then(|| self.app.gallery.on_the_page()).flatten();
+        let blocked = match on_the_page {
+            Some((_, plane)) => {
+                plane.flight_ready().err().map(|error| text::throw_blocked(error, text::position_number))
+            }
+            None => {
+                let fold = &self.app.fold;
+                let ready = self.app.plane.flight_ready();
+                ready.err().map(|error| text::throw_blocked(error, |step| fold.row_of_step(step)))
+            }
+        };
+        let step = widgets::step_control(ui, layout.steps, self.app.step(), blocked.as_deref());
         // On a desktop the menu button names the plane being built; in the
         // gallery, where planes are chosen, it shows the bare menu icon.
         let name = (layout.form == Form::Wide && !in_gallery).then(|| self.app.plane_name());
@@ -120,26 +106,28 @@ impl Core {
         let (picked, dismissed) = widgets::dropdown(ui, "app-menu-list", under, |ui| {
             // The gallery needs no way to itself, and its planes are saved
             // from their steps.
-            if in_gallery {
-                let log = self.session_log_item(ui);
-                let about = widgets::menu_item(ui, TestId::new("menu-about"), text::ABOUT, false, true).clicked();
-                return log.then_some(MenuChoice::SessionLog).or(about.then_some(MenuChoice::About));
-            }
-            let gallery = widgets::menu_item(ui, TestId::new("menu-gallery"), text::GALLERY, false, true).clicked();
-            let saving = self.saving_items(ui);
+            let plane = (!in_gallery).then(|| {
+                let gallery = widgets::menu_item(ui, TestId::new("menu-gallery"), text::GALLERY, false, true).clicked();
+                let saving = self.saving_items(ui);
+                gallery.then_some(MenuChoice::Gallery).or(saving.map(MenuChoice::Saving))
+            });
             let log = self.session_log_item(ui);
             let about = widgets::menu_item(ui, TestId::new("menu-about"), text::ABOUT, false, true).clicked();
-            gallery
-                .then_some(MenuChoice::Gallery)
-                .or(saving.map(MenuChoice::Saving))
+            // Last, so that no other entry moves where it is offered.
+            let quit = self.shell.can_quit
+                && widgets::menu_item(ui, TestId::new("menu-quit"), text::QUIT, false, true).clicked();
+            plane
+                .flatten()
                 .or(log.then_some(MenuChoice::SessionLog))
                 .or(about.then_some(MenuChoice::About))
+                .or(quit.then_some(MenuChoice::Quit))
         });
         match picked {
             Some(MenuChoice::Gallery) => self.change_screen(ui.ctx(), Request::OpenGallery),
             Some(MenuChoice::Saving(saving)) => self.save(saving),
             Some(MenuChoice::About) => self.shell.about_open = true,
             Some(MenuChoice::SessionLog) => self.log.open = true,
+            Some(MenuChoice::Quit) => self.quit_or_ask(),
             None => {}
         }
         if dismissed || picked.is_some() {
@@ -155,6 +143,7 @@ enum MenuChoice {
     Saving(saving::Saving),
     SessionLog,
     About,
+    Quit,
 }
 
 /// What the player chose in the top bar, and where its menu button is.
