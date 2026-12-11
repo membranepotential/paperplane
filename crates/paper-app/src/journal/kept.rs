@@ -13,14 +13,19 @@ pub fn moment(t: f64, frame: u64) -> String {
     format!("Kept by Paperplane's session journal at {t:.3} s, frame {frame}.")
 }
 
+/// Where a `paper-cli` call of a kept state runs, and what it names the
+/// session's folder by: `cargo run` finds `paper-cli` only in the
+/// Paperplane repository, and the file lies in the session's folder.
+pub const WHERE_TO_RUN: &str = "Run it in the Paperplane repository, with SESSION the session's folder:";
+
 /// The header of a throw's kept state: the throw, and the `paper-cli`
-/// call that throws it again from the session's folder, with the same paper.
+/// call that throws it again, with the same paper.
 pub fn throw_header(throw: &ThrowNumber, settings: &ThrowSettings, paper: PaperName, file: &str) -> Vec<String> {
     vec![
-        format!("Throw {} of the session.", throw.get()),
-        "Throw it again without the interface:".to_owned(),
+        format!("Throw {} of the session. Throw it again without the interface.", throw.get()),
+        WHERE_TO_RUN.to_owned(),
         format!(
-            "  cargo run --release -p paper-cli -- --program {file} {}{}",
+            "  cargo run --release -p paper-cli -- --program SESSION/{file} {}{}",
             settings.cli_options(),
             paper.cli_option()
         ),
@@ -32,7 +37,7 @@ pub fn throw_header(throw: &ThrowNumber, settings: &ThrowSettings, paper: PaperN
 /// again without the interface. A fold without a mirror image folds by
 /// itself, so its file folds in `paper-cli`; only the mirror refuses it.
 pub fn refused_header(part: RefusedPart, reason: &str, error: &str) -> Vec<String> {
-    let cli = "cargo run -p paper-cli -- --program <this file>";
+    let cli = "cargo run -p paper-cli -- --program <this file>, in the Paperplane repository";
     let said = format!("The engine said: {error}");
     match part {
         RefusedPart::Fold => vec![
@@ -88,7 +93,7 @@ mod tests {
             let header = throw_header(&ThrowNumber::new(3), &settings, paper, "planes/0007-throw-3.ron");
             let text = program_text(&program, &moment(12.5, 750), &header);
             assert!(text.starts_with("// Kept by"), "{text}");
-            assert!(text.contains("--program planes/0007-throw-3.ron --speed "), "{text}");
+            assert!(text.contains("--program SESSION/planes/0007-throw-3.ron --speed "), "{text}");
             let call = text.lines().find(|line| line.contains("paper-cli")).expect("the call");
             assert_eq!(call.ends_with(" --bending"), paper == PaperName::Bending, "{call}");
             let back = paper_fold::parse_program(&text).expect("paper-cli and --program read it");

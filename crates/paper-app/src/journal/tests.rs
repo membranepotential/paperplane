@@ -172,3 +172,54 @@ fn a_text_read_again_goes_on_tape_once_and_plays_back() {
     assert_eq!(reads(&played), after);
     assert_eq!(after, vec![Some("changed".to_owned()); 3]);
 }
+
+/// A sink that keeps what it was handed, and when it was told to hurry.
+#[derive(Debug, Clone, Default)]
+struct Hurried(Arc<Mutex<Vec<String>>>);
+
+impl Sink for Hurried {
+    fn write(&mut self, record: Record) {
+        if let Record::Event(entry) = record {
+            let kind = serde_json::to_value(entry.event()).expect("plain data")["kind"].to_string();
+            self.0.lock().expect("one thread").push(kind);
+        }
+    }
+
+    fn flush(&mut self) {}
+
+    fn hurry(&mut self) {
+        self.0.lock().expect("one thread").push("hurry".into());
+    }
+
+    fn trouble(&self) -> Option<String> {
+        None
+    }
+}
+
+/// Defect 3 of the review R14: a kill right after a throw lost its
+/// `thrown` line, which waited up to two seconds to be written. The
+/// events a complaint is about go out at once; the others within a second.
+#[test]
+fn a_throw_its_landing_and_a_refusal_go_out_at_once_and_a_press_waits() {
+    let sink = Hurried::default();
+    let journal = Journal::new(sink.clone(), about(Mode::Events));
+    journal.emit(Event::Pressed { control: "throw".into(), at: [1.0, 2.0] });
+    let program = paper_fold::Preset::ClassicDart.program();
+    let throw =
+        journal.thrown(ThrowHow::Exact, &paper_flight::ThrowParams::default(), PaperName::Stiff, None, &program);
+    journal.landed(throw, Landing { distance: 1.0, seconds: 1.0, sentence: String::new(), speed: 6.0, bent: None });
+    let refusal = Refused {
+        at_step: 0,
+        part: event::RefusedPart::Fold,
+        steps: Vec::new(),
+        reason: "No.".into(),
+        error: "NoSpine".into(),
+        at: None,
+    };
+    journal.refused(&program, refusal, Some(0));
+    let written = sink.0.lock().expect("one thread").clone();
+    assert_eq!(
+        written,
+        ["\"session\"", "\"pressed\"", "\"thrown\"", "hurry", "\"landed\"", "hurry", "\"fold_refused\"", "hurry"]
+    );
+}

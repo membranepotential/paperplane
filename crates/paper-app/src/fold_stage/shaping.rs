@@ -598,6 +598,62 @@ fn refusal_under(ui: &mut Ui, state: &FoldState, control: impl Fn(ShapeControl) 
     }
 }
 
+/// Whether the two folds of `opening` are shaped apart, and its sliders:
+/// the label and the steps each moves. One slider for a fold, or for a pair
+/// shaped together; one per side for a pair shaped apart.
+fn opening_sliders(state: &FoldState, program: &FoldProgram, opening: &Opening) -> (bool, Vec<(String, Vec<usize>)>) {
+    let Opening { steps, role } = opening;
+    let name = text::opening(*role, row_of(state)(steps[0]));
+    let angles: Vec<f64> = steps.iter().map(|&step| angle_of(program, step)).collect();
+    let apart = steps.len() == 2 && (state.apart.holds(steps) || (angles[0] - angles[1]).abs() > 0.5);
+    let sliders = if apart {
+        steps.iter().enumerate().map(|(side, &step)| (text::side(&name, side), vec![step])).collect()
+    } else {
+        vec![(name, steps.clone())]
+    };
+    (apart, sliders)
+}
+
+/// The sliders of the bends: the label and the bends each moves, one or a
+/// mirrored pair.
+fn bend_sliders(state: &FoldState, program: &FoldProgram) -> Vec<(String, Vec<usize>)> {
+    let mut sliders = Vec::new();
+    for at in 0..program.shape.bends.len() {
+        let pair = state.insight.bend_pair(at);
+        if pair.is_some_and(|(_, later)| later == at) {
+            // Shown with its partner.
+            continue;
+        }
+        let bends = pair.map_or_else(|| vec![at], |(a, b)| vec![a, b]);
+        sliders.push((text::bend(sliders.len() + 1, bends.len()), bends));
+    }
+    sliders
+}
+
+/// A slider of the Shape step, as the player reads it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Slider {
+    /// Its label, such as "Wing angle", "Fold 3, second side" or "Bend 1,
+    /// both sides".
+    pub label: String,
+    /// The angle it shows, in degrees.
+    pub degrees: f64,
+}
+
+/// The sliders the Shape step shows for `program`, top to bottom, with
+/// their values: the session journal says by them which slider the player
+/// set (D63).
+pub fn sliders(state: &FoldState, program: &FoldProgram) -> Vec<Slider> {
+    let folds = state.insight.openings.iter().flat_map(|opening| {
+        let (_, sliders) = opening_sliders(state, program, opening);
+        sliders.into_iter().map(|(label, steps)| Slider { label, degrees: angle_of(program, steps[0]) })
+    });
+    let bends = bend_sliders(state, program)
+        .into_iter()
+        .map(|(label, bends)| Slider { label, degrees: signed_angle(&program.shape.bends[bends[0]]) });
+    folds.chain(bends).collect()
+}
+
 /// The sliders of the folds that open and of the bends.
 fn controls(ui: &mut Ui, state: &FoldState, plane: &Plane) -> Option<Command> {
     let program = plane.program();
@@ -618,27 +674,18 @@ fn controls(ui: &mut Ui, state: &FoldState, plane: &Plane) -> Option<Command> {
     for line in text::stay_shut(&shut, row_of(state)) {
         widgets::note(ui, &line);
     }
-    for Opening { steps, role } in &state.insight.openings {
+    for opening in &state.insight.openings {
+        let steps = &opening.steps;
         let first = steps[0];
-        let name = text::opening(*role, row_of(state)(first));
-        let angles: Vec<f64> = steps.iter().map(|&step| angle_of(program, step)).collect();
-        let pair = steps.len() == 2;
-        let apart = pair && (state.apart.holds(steps) || (angles[0] - angles[1]).abs() > 0.5);
-        let mut slider = |ui: &mut Ui, label: &str, steps: &[usize]| {
+        let (apart, sliders) = opening_sliders(state, program, opening);
+        for (label, steps) in sliders {
             let mut degrees = angle_of(program, steps[0]);
             let id = TestId::indexed("hinge", steps[0]);
-            if widgets::labelled_slider(ui, id, label, &mut degrees, 0.0..=SHUT, Unit::Degrees).changed() {
-                command = Some(Command::Hinge { steps: steps.to_vec(), degrees });
+            if widgets::labelled_slider(ui, id, &label, &mut degrees, 0.0..=SHUT, Unit::Degrees).changed() {
+                command = Some(Command::Hinge { steps, degrees });
             }
-        };
-        if apart {
-            for (side, &step) in steps.iter().enumerate() {
-                slider(ui, &text::side(&name, side), &[step]);
-            }
-        } else {
-            slider(ui, &name, steps);
         }
-        if pair {
+        if steps.len() == 2 {
             let mut together = !apart;
             if widgets::toggle(ui, TestId::indexed("link", first), text::BOTH_SIDES, &mut together)
                 .on_hover_text(text::BOTH_SIDES_TIP)
@@ -653,17 +700,9 @@ fn controls(ui: &mut Ui, state: &FoldState, plane: &Plane) -> Option<Command> {
         widgets::note(ui, text::ANGLE_NOTE);
     }
 
-    let mut number = 0;
-    for (at, bend) in program.shape.bends.iter().enumerate() {
-        let pair = state.insight.bend_pair(at);
-        if pair.is_some_and(|(_, later)| later == at) {
-            // Shown with its partner.
-            continue;
-        }
-        number += 1;
-        let bends = pair.map_or_else(|| vec![at], |(a, b)| vec![a, b]);
-        let mut degrees = signed_angle(bend);
-        let label = text::bend(number, bends.len());
+    for (label, bends) in bend_sliders(state, program) {
+        let at = bends[0];
+        let mut degrees = signed_angle(&program.shape.bends[at]);
         let range = -BEND_LIMIT..=BEND_LIMIT;
         if widgets::labelled_slider(ui, TestId::indexed("bend", at), &label, &mut degrees, range, Unit::Degrees)
             .changed()

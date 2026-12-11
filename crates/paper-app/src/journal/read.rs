@@ -82,8 +82,8 @@ impl Session {
             let between = between(&self.events, gap.at);
             notes.push(match gap.missing {
                 Missing::Dropped(lines) => format!(
-                    "The browser dropped {lines} lines of the event log {between} before the download: it keeps \
-                     the last {} MiB.",
+                    "The browser dropped {lines} lines of the event log, {between}: it keeps the last {} MiB of \
+                     a session.",
                     super::ring::BROWSER_BYTES / (1024 * 1024)
                 ),
                 Missing::Damaged(line) => {
@@ -121,7 +121,7 @@ impl Session {
         if !orphans.is_empty() {
             notes.push(format!(
                 "Kept planes that no line of the event log names: {}. The program wrote them, and the event \
-                 that names them never reached the log: the program was killed or crashed within a second after. \
+                 that names them never reached the log: the program was killed or crashed right after it wrote them. \
                  Each opens with paperplane --program <file>; a throw's file names its paper-cli call in its header.",
                 listed(&orphans)
             ));
@@ -189,6 +189,7 @@ impl Session {
 pub fn between(events: &[Entry], at: usize) -> String {
     let before = at.checked_sub(1).and_then(|index| events.get(index)).map(Entry::frame);
     match (before, events.get(at).map(Entry::frame)) {
+        (Some(from), Some(to)) if from == to => format!("in frame {from}"),
         (Some(from), Some(to)) => format!("between frame {from} and frame {to}"),
         (None, Some(to)) => format!("before frame {to}"),
         (Some(from), None) => format!("after frame {from}"),
@@ -411,7 +412,38 @@ mod tests {
         assert_eq!(session.events.len(), 3);
         assert_eq!(session.dropped, 40);
         let notes = session.notes();
-        assert!(notes[0].contains("dropped the first 40 lines"), "{notes:?}");
-        assert!(notes[1].starts_with("Line 2 of the event log is damaged and left out: "), "{notes:?}");
+        assert!(notes[0].starts_with("The browser dropped 40 lines of the event log, before frame 0: "), "{notes:?}");
+        assert!(notes[1].starts_with("Line 2 of the event log (in frame 0) is damaged and left out: "), "{notes:?}");
+    }
+
+    /// Defect 3 and item 10 of the review R14: a kill between a kept plane
+    /// and the event that names it, and a browser that dropped its oldest
+    /// kept planes, each left a file without a word.
+    #[test]
+    fn kept_planes_without_their_event_and_events_without_their_plane_are_named() {
+        let kept = |file: &str| {
+            format!("{{\"t\":1.0,\"frame\":3,\"clock\":\"10:00:00\",\"kind\":\"program_kept\",\"file\":\"{file}\"}}\n")
+        };
+        let file = format!(
+            "{{\"section\":\"events\",\"dropped\":0}}\n{}{}{{\"section\":\"input\"}}\n{{\"section\":\"files\"}}\n\
+             {{\"path\":\"planes/0002-rest.ron\",\"text\":\"()\"}}\n{{\"path\":\"planes/0003-rest.ron\",\"text\":\"()\"}}\n",
+            kept("planes/0001-rest.ron"),
+            kept("planes/0002-rest.ron"),
+        );
+        let session = bundle(&file).expect("reads");
+        let notes = session.notes();
+        assert!(
+            notes
+                .iter()
+                .any(|note| note.starts_with("Kept planes that no line of the event log names: planes/0003-rest.ron.")),
+            "{notes:?}"
+        );
+        assert!(
+            notes.iter().any(|note| note.contains(
+                "names kept planes that the session does not hold: planes/0001-rest.ron. \
+                 The browser keeps only the last 100 kept planes"
+            )),
+            "{notes:?}"
+        );
     }
 }

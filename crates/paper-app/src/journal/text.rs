@@ -50,7 +50,7 @@ pub fn how_off(log: &SessionLog) -> String {
         }
         SessionLog::Folder { .. } => format!(
             "To keep no log, start Paperplane with --journal off, or set {}=off. \
-            Old sessions go by themselves: the last {} stay, together at most {} MB.",
+            Old sessions go by themselves: the last {} stay, together at most {} MiB.",
             super::MODE_VARIABLE,
             super::retention::KEEP_SESSIONS,
             super::retention::KEEP_BYTES / (1024 * 1024),

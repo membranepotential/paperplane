@@ -13,7 +13,7 @@ use egui::Ui;
 use super::Core;
 use crate::gallery::Choice;
 use crate::journal::Noted;
-use crate::journal::event::ShelfAction;
+use crate::journal::event::{SavedPlane, ShelfAction};
 use crate::journal::note;
 use crate::state::{KeepWork, Offer, Replacement, StartProblem, Step};
 use crate::storage::text::{self as words, Change, Failure, Place, Tried};
@@ -183,25 +183,34 @@ impl Core {
         chosen
     }
 
-    /// Does what the plane's menu or Ctrl+S chose.
+    /// Does what the plane's menu or Ctrl+S chose. The journal hears of it
+    /// with the name the plane was saved as, or, where that failed, the
+    /// name the top bar showed.
     pub(super) fn save(&mut self, saving: Saving) {
-        let action = match saving {
-            Saving::Save => ShelfAction::Save,
-            Saving::Copy => ShelfAction::SaveAsCopy,
-            Saving::ToFile => ShelfAction::SaveToFile,
-        };
-        note::note(&self.ctx, Noted::Shelf(action));
+        let shown = self.app.plane_name();
+        let named = |name: Option<String>| Some(name.unwrap_or(shown));
         match saving {
-            Saving::Save => match self.app.save() {
-                Ok(name) => self.tell_done(words::saved(&name), false),
-                Err(SaveError::Store(error)) => self.store_failed(&error),
-                Err(SaveError::Unreadable(why)) => self.tell_problem(words::save_refused(&why).to_owned()),
-            },
-            Saving::Copy => match self.app.save_as_copy() {
-                Ok(name) => self.tell_done(words::added(&name), false),
-                Err(error) => self.store_failed(&error),
-            },
+            Saving::Save => {
+                let saved = self.app.save();
+                let plane_name = named(saved.as_ref().ok().map(ToString::to_string));
+                note::note(&self.ctx, Noted::Shelf(ShelfAction::Save { plane_name }));
+                match saved {
+                    Ok(name) => self.tell_done(words::saved(&name), false),
+                    Err(SaveError::Store(error)) => self.store_failed(&error),
+                    Err(SaveError::Unreadable(why)) => self.tell_problem(words::save_refused(&why).to_owned()),
+                }
+            }
+            Saving::Copy => {
+                let saved = self.app.save_as_copy();
+                let plane_name = named(saved.as_ref().ok().map(ToString::to_string));
+                note::note(&self.ctx, Noted::Shelf(ShelfAction::SaveAsCopy { plane_name }));
+                match saved {
+                    Ok(name) => self.tell_done(words::added(&name), false),
+                    Err(error) => self.store_failed(&error),
+                }
+            }
             Saving::ToFile => {
+                note::note(&self.ctx, Noted::Shelf(ShelfAction::SaveToFile { plane_name: named(None) }));
                 let file = self.app.file_of_plane();
                 self.give(&file);
             }
@@ -209,48 +218,58 @@ impl Core {
         self.ctx.request_repaint();
     }
 
-    /// Does what the player chose in the gallery.
+    /// Does what the player chose in the gallery. The journal hears of a
+    /// change of the shelf with the names the player read.
     pub(super) fn gallery_choice(&mut self, choice: Choice) {
-        let action = match &choice {
-            Choice::Open(_) | Choice::OpenSaved { .. } => None,
-            Choice::Rename { id, name } => Some(ShelfAction::Rename { id: id.to_string(), name: name.to_string() }),
-            Choice::Duplicate(id) => Some(ShelfAction::Duplicate { id: id.to_string() }),
-            Choice::Delete(id) => Some(ShelfAction::Delete { id: id.to_string() }),
-            Choice::SaveToFile(_) => Some(ShelfAction::SaveToFile),
-            Choice::OpenFile => Some(ShelfAction::ChooseFile),
-        };
-        if let Some(action) = action {
-            note::note(&self.ctx, Noted::Shelf(action));
-        }
+        let shelf = |core: &Core, action: ShelfAction| note::note(&core.ctx, Noted::Shelf(action));
         match choice {
             Choice::Open(open) => self.replace_or_ask(Replacement::Gallery(open)),
             Choice::OpenSaved { id, to } => self.replace_or_ask(Replacement::Saved { id, to }),
             Choice::Rename { id, name } => {
                 let shown = self.shelf_name(id);
+                let action = ShelfAction::Rename {
+                    id: id.to_string(),
+                    name: name.to_string(),
+                    old_name: Some(shown.to_string()),
+                };
+                shelf(self, action);
                 if let Err(error) = self.app.rename(id, name) {
                     self.not_done(&shown, error, Change::Rename);
                 }
             }
             Choice::Duplicate(id) => {
                 let shown = self.shelf_name(id);
-                match self.app.duplicate(id) {
+                let duplicated = self.app.duplicate(id);
+                let copy = duplicated
+                    .as_ref()
+                    .ok()
+                    .map(|(copy, name)| SavedPlane { id: copy.to_string(), plane_name: name.to_string() });
+                let action = ShelfAction::Duplicate { id: id.to_string(), plane_name: Some(shown.to_string()), copy };
+                shelf(self, action);
+                match duplicated {
                     Ok((_, name)) => self.tell_done(words::added(&name), false),
                     Err(error) => self.not_done(&shown, error, Change::Duplicate),
                 }
             }
             Choice::Delete(id) => {
+                let plane_name = Some(self.shelf_name(id).to_string());
+                shelf(self, ShelfAction::Delete { id: id.to_string(), plane_name });
                 if let Err(error) = self.app.delete(id) {
                     self.store_failed(&error);
                 }
             }
             Choice::SaveToFile(id) => {
                 let shown = self.shelf_name(id);
+                shelf(self, ShelfAction::SaveToFile { plane_name: Some(shown.to_string()) });
                 match self.app.file_of_saved(id) {
                     Ok(file) => self.give(&file),
                     Err(error) => self.not_done(&shown, error, Change::SaveToFile),
                 }
             }
-            Choice::OpenFile => match self.keeping.files.offer() {
+            Choice::OpenFile => match {
+                shelf(self, ShelfAction::ChooseFile);
+                self.keeping.files.offer()
+            } {
                 Ok(Offered::Picker) => {}
                 Ok(Offered::Listed(files)) if files.is_empty() => {
                     let text = words::no_files(&folder_name(&self.keeping.files.place()));

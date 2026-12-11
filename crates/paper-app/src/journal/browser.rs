@@ -107,6 +107,12 @@ impl Sink for BrowserSink {
         self.save();
     }
 
+    /// `sessionStorage` is written at once: a reload or a crash of the tab
+    /// right after the event keeps it.
+    fn hurry(&mut self) {
+        self.save();
+    }
+
     fn trouble(&self) -> Option<String> {
         self.trouble.clone()
     }

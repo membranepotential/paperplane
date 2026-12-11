@@ -241,7 +241,8 @@ fn compared(entry: &Entry, format: u32) -> Option<(u64, serde_json::Value)> {
 /// `value` without the fields later formats added, at any depth: a
 /// `shelf` event holds its action as an object of its own.
 fn without_added(value: &mut serde_json::Value) {
-    const ADDED: [&str; 9] = ["row", "rows", "after_row", "part", "release", "sliders", "named", "was", "copy"];
+    const ADDED: [&str; 9] =
+        ["row", "rows", "after_row", "part", "release", "sliders", "plane_name", "old_name", "copy"];
     if let Some(fields) = value.as_object_mut() {
         fields.retain(|key, _| !ADDED.contains(&key.as_str()));
         fields.values_mut().for_each(without_added);

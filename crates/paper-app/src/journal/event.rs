@@ -159,8 +159,14 @@ pub enum Event {
     PaperChanged { paper: Paper },
     /// The line the two halves mirror across changed.
     MirrorChanged { mirror: MirrorLine },
-    /// The shape after a slider was let go.
-    ShapeSettled { shape: Shape },
+    /// The shape after a slider was let go, and the sliders of the Shape
+    /// step that changed with it, by the labels the player reads. Format 3
+    /// and older have no sliders.
+    ShapeSettled {
+        shape: Shape,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sliders: Vec<SliderChange>,
+    },
     /// The fold program came to rest after a change: its kept state.
     ProgramKept { file: String },
     /// A throw left the hand. See [`ThrowNumber`].
@@ -236,6 +242,29 @@ impl Event {
         )
     }
 
+    /// Whether the journal writes this event out at once, rather than
+    /// within a second (D65): what a player complains about right before a
+    /// crash or a kill, and what says the log may lack something.
+    pub fn urgent(&self) -> bool {
+        matches!(
+            self,
+            Event::Thrown { .. }
+                | Event::Landed { .. }
+                | Event::SeriesEnded { .. }
+                | Event::SavedAs { .. }
+                | Event::Shelf { .. }
+                | Event::Answered { .. }
+                | Event::FoldRefused { .. }
+                | Event::ShapeRefused { .. }
+                | Event::StoreFailed { .. }
+                | Event::Gpu { .. }
+                | Event::Trouble { .. }
+                | Event::Panic { .. }
+                | Event::Log { level: Level::Error, .. }
+                | Event::Ended
+        )
+    }
+
     /// The kept state this event names, by its path in the session, such
     /// as `planes/0004-throw-1.ron`.
     pub fn kept_file(&self) -> Option<&str> {
@@ -279,8 +308,10 @@ pub enum RefusedPart {
 /// The format of the journal's files that this build writes. Format 1
 /// (before 2026-12-11) has no `format` field, no rows of the step list, no
 /// `ended` event and no repeated store reads; format 2 has no `release` in
-/// a `thrown` event. This build reads both.
-pub const FORMAT: u32 = 3;
+/// a `thrown` event; format 3 has no names in `shelf` events and no
+/// sliders in `shape_settled`, and writes the home folder in paths. This
+/// build reads them all.
+pub const FORMAT: u32 = 4;
 
 /// The commit this program was built from, as `build.rs` found it.
 pub const COMMIT: &str = env!("PAPERPLANE_COMMIT");
@@ -609,28 +640,70 @@ impl From<&crate::throw_stage::ToldFlight> for Landing {
     }
 }
 
-/// What the player did on the shelf or with plane files.
+/// A slider of the Shape step that changed when a shape settled.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "change", rename_all = "snake_case")]
+pub enum SliderChange {
+    /// The slider `slider` stands at `degrees`.
+    Set { slider: String, degrees: f64 },
+    /// The slider went: its bend was removed, or a pair's two sliders
+    /// became one.
+    Gone { slider: String },
+}
+
+/// What the player did on the shelf or with plane files. `plane_name` is
+/// the plane's name as the player read it (format 4; older logs have ids
+/// only).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum ShelfAction {
-    Save,
-    SaveAsCopy,
-    SaveToFile,
+    /// "Save": the plane in work under the name it was saved as.
+    Save {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plane_name: Option<String>,
+    },
+    /// "Save as a copy": the name of the copy.
+    SaveAsCopy {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plane_name: Option<String>,
+    },
+    /// "Save to a file", of the plane in work or of a saved plane.
+    SaveToFile {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plane_name: Option<String>,
+    },
     /// "Open a file" in the gallery: the list of files or the picker.
     ChooseFile,
+    /// The saved plane `id` is called `name` now; it was `old_name`.
     Rename {
         id: String,
         name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        old_name: Option<String>,
     },
+    /// The saved plane `id` was duplicated into `copy`, if that worked.
     Duplicate {
         id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plane_name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        copy: Option<SavedPlane>,
     },
     Delete {
         id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plane_name: Option<String>,
     },
     OpenFile {
         name: String,
     },
+}
+
+/// A plane on the shelf: its id and its name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedPlane {
+    pub id: String,
+    pub plane_name: String,
 }
 
 /// A move a fold line makes (D56).
