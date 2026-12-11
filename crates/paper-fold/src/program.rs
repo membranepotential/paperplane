@@ -1,5 +1,7 @@
 //! The fold program: everything the player decided. It is the only stored
 //! state of a plane (decision D6); everything else is computed from it.
+//! Also [`Motion`], the kind of move of a step that moves paper, which the
+//! engine keeps apart from the step's line and flaps.
 
 use paper_geom::{Angle, DVec2, Line2};
 use serde::{Deserialize, Serialize};
@@ -134,6 +136,62 @@ impl Step {
     /// True for every step that moves paper: all but a crease.
     pub fn is_fold(&self) -> bool {
         !matches!(self, Step::Crease(_))
+    }
+}
+
+/// How a fold step moves its paper: the three kinds of step that move
+/// paper, without their line and flaps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Motion {
+    Fold(Direction),
+    Tuck(Direction),
+    Reverse(ReverseWay),
+}
+
+impl Motion {
+    /// The motion of a step and its choice of flaps. `None` for a crease
+    /// step, which moves nothing.
+    pub fn of(step: &Step) -> Option<(Motion, &FlapChoice)> {
+        match step {
+            Step::Crease(_) => None,
+            Step::Fold { direction, flaps, .. } => Some((Motion::Fold(*direction), flaps)),
+            Step::Tuck { direction, flaps, .. } => Some((Motion::Tuck(*direction), flaps)),
+            Step::Reverse { way, flaps, .. } => Some((Motion::Reverse(*way), flaps)),
+        }
+    }
+
+    /// The step that moves paper this way.
+    pub fn step(self, line: LineSpec, flaps: FlapChoice) -> Step {
+        match self {
+            Motion::Fold(direction) => Step::Fold { line, direction, flaps },
+            Motion::Tuck(direction) => Step::Tuck { line, direction, flaps },
+            Motion::Reverse(way) => Step::Reverse { line, way, flaps },
+        }
+    }
+
+    /// True if both are the same kind of move, folded either way: a tuck is
+    /// no partner of a fold, which lies elsewhere in the layers (D45).
+    pub fn same_kind(self, other: Motion) -> bool {
+        match (self, other) {
+            (Motion::Fold(_), Motion::Fold(_)) | (Motion::Tuck(_), Motion::Tuck(_)) => true,
+            (Motion::Reverse(a), Motion::Reverse(b)) => a == b,
+            _ => false,
+        }
+    }
+
+    /// The same move seen from the other side of the paper: a fold or tuck
+    /// turns the other way. Inside and outside look the same from either
+    /// side, so a reverse fold stays as it is.
+    pub fn turned_over(self) -> Motion {
+        let other = |direction| match direction {
+            Direction::Valley => Direction::Mountain,
+            Direction::Mountain => Direction::Valley,
+        };
+        match self {
+            Motion::Fold(direction) => Motion::Fold(other(direction)),
+            Motion::Tuck(direction) => Motion::Tuck(other(direction)),
+            Motion::Reverse(way) => Motion::Reverse(way),
+        }
     }
 }
 

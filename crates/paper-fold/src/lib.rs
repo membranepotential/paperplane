@@ -8,6 +8,7 @@ mod error;
 pub mod fixtures;
 mod fold_file;
 mod geometry;
+mod guide;
 mod joined;
 mod layers;
 mod mirror;
@@ -15,6 +16,7 @@ mod motion;
 mod overlap;
 mod packet;
 mod paper;
+mod piece;
 mod pile;
 mod place;
 mod preset;
@@ -26,12 +28,12 @@ mod step;
 #[cfg(test)]
 mod tests;
 
-pub use construction::{ResolvedLine, resolve_line};
+pub use crease_pattern::{Crease, CreaseKind, Landmark, LandmarkKind};
 pub use cut::Flap;
-pub use error::{BuildError, FoldError, FoldFailure};
+pub use error::{FoldError, FoldFailure};
 pub use geometry::{EdgeKind, Panel, PanelError, PaperSide, PlaneGeometry};
 pub use mirror::{Asymmetry, NoPartner, PairError, PairFold, Symmetry, fold_pair, partner, partner_bend, symmetry};
-pub use packet::{Crease, CreaseKind, Facet, Landmark, LandmarkKind, Layer, Packet, ViewFrom};
+pub use packet::{Facet, Layer, Packet, ViewFrom};
 pub use paper::{Paper, PaperError, SheetSize};
 pub use pile::ThickestPlace;
 pub use place::{Location, Mark};
@@ -41,4 +43,6 @@ pub use program::{
     NoSuchStep, Orientation, PaperPoint, ProgramError, ReverseWay, Shape, Step, Up,
 };
 pub use shape::{ShapeError, shape};
-pub use step::{MovingPiece, Preview, build, flaps, fold, fold_step, preview_step};
+pub use step::{
+    BuildError, MovingPiece, Preview, ResolvedLine, build, flaps, fold, fold_step, preview_step, resolve_line,
+};

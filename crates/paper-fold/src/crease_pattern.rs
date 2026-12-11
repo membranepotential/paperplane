@@ -1,5 +1,6 @@
 //! The crease pattern: the unfolded sheet divided into faces by creases and
 //! guide lines, as a mesh of vertices, edges and faces in paper coordinates.
+//! It answers [`Packet::landmarks`] and [`Packet::creases`].
 //!
 //! The pattern is built anew from the packet on every query (decision D6:
 //! nothing is stored that could go stale). Its cost grows about in step
@@ -11,8 +12,85 @@ use std::collections::BTreeMap;
 use paper_geom::{ConvexPolygon, DVec2, LENGTH_EPS, Line2};
 
 use crate::detail::FINEST_DETAIL;
-use crate::overlap::Bounds;
-use crate::{Facet, Landmark, LandmarkKind, Packet, PaperPoint, SheetSize};
+use crate::guide::{GuideLine, split_by_guides};
+use crate::{Facet, Packet, PaperPoint, SheetSize};
+
+impl Packet {
+    /// The points that a fold line can snap to (decision D7): the corners
+    /// of the sheet, the ends and crossings of creases and guide lines, and
+    /// the middles between two neighbours of these along an edge of the
+    /// sheet or a crease. The corners, ends and crossings come first.
+    ///
+    /// The time grows about in step with the number of landmarks; see the
+    /// folding doc for measurements.
+    pub fn landmarks(&self) -> Vec<Landmark> {
+        crate::probe::count();
+        CreasePattern::of(self).landmarks(self)
+    }
+
+    /// All creases on the unfolded sheet: the crease pattern. Long creases
+    /// come in pieces, split wherever another crease meets them.
+    pub fn creases(&self) -> Vec<Crease> {
+        crate::probe::count();
+        let pattern = CreasePattern::of(self);
+        pattern
+            .edges
+            .iter()
+            .filter_map(|edge| {
+                let kind = match edge.assignment {
+                    Assignment::Boundary => return None,
+                    Assignment::Mountain => CreaseKind::Mountain,
+                    Assignment::Valley => CreaseKind::Valley,
+                    Assignment::Flat => CreaseKind::Guide,
+                };
+                Some(Crease { from: pattern.vertices[edge.from], to: pattern.vertices[edge.to], kind })
+            })
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CreaseKind {
+    Mountain,
+    Valley,
+    /// Folded and unfolded again.
+    Guide,
+}
+
+/// A crease as a segment on the unfolded sheet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Crease {
+    pub from: DVec2,
+    pub to: DVec2,
+    pub kind: CreaseKind,
+}
+
+/// What a landmark is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LandmarkKind {
+    /// One of the four corners of the sheet.
+    SheetCorner,
+    /// Where a crease or guide line meets the edge of the sheet.
+    CreaseEnd,
+    /// Where creases or guide lines meet or cross inside the sheet.
+    CreaseCrossing,
+    /// The middle of a stretch of the sheet's edge, between two neighbouring
+    /// corners and crease ends.
+    EdgeMidpoint,
+    /// The middle of a piece of a crease or guide line, between two
+    /// neighbouring ends and crossings.
+    CreaseMidpoint,
+}
+
+/// A point that a fold line can snap to (decision D7).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Landmark {
+    /// On the unfolded sheet. A line construction names the landmark by this.
+    pub point: PaperPoint,
+    /// Where the point lies on the packet.
+    pub on_packet: DVec2,
+    pub kind: LandmarkKind,
+}
 
 /// What an edge of the crease pattern is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -260,79 +338,4 @@ pub(crate) fn fold_assignment(facets: &[Facet], a: usize, b: usize) -> Assignmen
     let b_above = b > a;
     let a_face_up = !pa.is_mirrored();
     if b_above == a_face_up { Assignment::Valley } else { Assignment::Mountain }
-}
-
-/// A guide line on the sheet: a segment that a crease step left on a facet.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct GuideLine {
-    /// The position of the crease step in the program.
-    pub step: usize,
-    /// In paper coordinates, from one end of the segment toward the other.
-    pub line: Line2,
-    length: f64,
-    bounds: Bounds,
-}
-
-impl GuideLine {
-    fn new(step: usize, (from, to): (DVec2, DVec2)) -> Option<Self> {
-        Some(GuideLine {
-            step,
-            line: Line2::through(from, to)?,
-            length: from.distance(to),
-            bounds: Bounds::around([from, to]),
-        })
-    }
-
-    /// Every guide line of the packet.
-    pub fn all(packet: &Packet) -> Vec<GuideLine> {
-        packet.guides().filter_map(|(step, guide)| GuideLine::new(step, guide)).collect()
-    }
-
-    /// True if the part of the line inside `polygon` belongs to the segment.
-    /// A guide crosses the facet it was creased on from side to side, and
-    /// facets only get smaller later, so testing the middle is enough.
-    fn crosses(&self, polygon: &ConvexPolygon) -> bool {
-        polygon.line_interval(&self.line).is_some_and(|(enter, exit)| {
-            let middle = (enter + exit) / 2.0;
-            middle > -LENGTH_EPS && middle < self.length + LENGTH_EPS
-        })
-    }
-}
-
-/// The faces into which the guides divide a facet: the faces of the crease
-/// pattern that it holds, in paper coordinates.
-pub(crate) fn split_by_guides(outline: &ConvexPolygon, guides: &[GuideLine]) -> Vec<ConvexPolygon> {
-    let bounds = Bounds::of(outline);
-    let crossing: Vec<&GuideLine> =
-        guides.iter().filter(|guide| guide.bounds.touches(&bounds) && guide.crosses(outline)).collect();
-    let mut faces = Vec::with_capacity(crossing.len() + 1);
-    split_into_faces(outline.clone(), &crossing, &mut faces);
-    faces
-}
-
-/// Divides `piece` along the guides that cross it and adds the faces to
-/// `faces`.
-///
-/// The piece is cut along the middle guide of the list first, and each half
-/// goes on with the guides that cross it. A grid of guides is so halved
-/// again and again, and each face meets only a few guides on its way down.
-/// Cutting along one guide after the other instead tests every face against
-/// every later guide.
-fn split_into_faces(piece: ConvexPolygon, guides: &[&GuideLine], faces: &mut Vec<ConvexPolygon>) {
-    let Some(&guide) = guides.get(guides.len() / 2) else {
-        faces.push(piece);
-        return;
-    };
-    let others = || guides.iter().copied().filter(|&other| !std::ptr::eq(other, guide));
-    let split = piece.split(&guide.line);
-    match (split.left, split.right) {
-        (Some(left), Some(right)) => {
-            for half in [left, right] {
-                let crossing: Vec<&GuideLine> = others().filter(|other| other.crosses(&half)).collect();
-                split_into_faces(half, &crossing, faces);
-            }
-        }
-        // Along an edge: nothing to split.
-        _ => split_into_faces(piece, &others().collect::<Vec<_>>(), faces),
-    }
 }

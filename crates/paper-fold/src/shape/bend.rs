@@ -1,11 +1,8 @@
 //! Bends: turns along new lines that were never pressed flat (D9). The
 //! flat packet is cut along every bend line before any fold is opened.
 
-use paper_geom::{ConvexPolygon, Line2};
-
-use super::ShapeError;
-use super::joint::{Turn, nested_either_way, roots};
-use super::unfold::Lay;
+use super::error::ShapeError;
+use super::turn::{Turn, nested_either_way};
 use crate::cut::{Cut, cut_bend};
 use crate::rules::{require_a_fold, require_few_facets};
 use crate::{Direction, Facet, FoldError, Location, Packet, Shape};
@@ -16,35 +13,6 @@ pub(super) struct BendCut {
     pub(super) turn: Turn,
     /// One flag per facet.
     pub(super) members: Vec<bool>,
-}
-
-impl BendCut {
-    /// The bend after the folds that are opened flat were unfolded: its
-    /// flags follow the facets to their new places, and its line goes with
-    /// the paper it lies on. Paper that was turned over bends the other way
-    /// round, seen from above.
-    ///
-    /// `cut` are the facets as the bends cut them, `lay` the same facets
-    /// after the unfolding.
-    pub(super) fn carried(&self, cut: &[Facet], lay: &Lay) -> BendCut {
-        let members: Vec<bool> = lay.origins.iter().map(|&origin| self.members[origin]).collect();
-        // The line lies where the flap of the bend hangs on the other paper.
-        // All these places went the same way: an unfolded fold holds the
-        // whole bend or none of its line, see `Lay::unfolded`.
-        let outlines: Vec<ConvexPolygon> = cut.iter().map(Facet::packet_outline).collect();
-        let at_the_line = roots(cut, &outlines, &self.members, &self.turn.line).first().map(|root| root.flap);
-        let now = at_the_line.and_then(|origin| lay.origins.iter().position(|&o| o == origin).map(|at| (origin, at)));
-        let Some((origin, at)) = now else { return BendCut { turn: self.turn, members } };
-        let moved = cut[origin].placement.inverse().then(&lay.facets[at].placement);
-        let line = Line2::new(moved.apply(self.turn.line.point()), moved.apply_dir(self.turn.line.dir()));
-        let turn = Turn {
-            line: line.unwrap_or(self.turn.line),
-            left: self.turn.left != moved.is_mirrored(),
-            rises: self.turn.rises != moved.is_mirrored(),
-            angle: self.turn.angle,
-        };
-        BendCut { turn, members }
-    }
 }
 
 /// The flat packet, cut along every bend line.

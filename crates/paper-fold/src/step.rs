@@ -1,26 +1,71 @@
-//! One fold step and a whole program (D8): [`preview_step`] cuts the
-//! packet along the step's line, checks every rule, and moves the chosen
-//! flaps where their motion lands them. It returns a valid packet or the
-//! reason why not; no code path builds a packet that breaks a rule.
+//! One fold step and a whole program (D8). Before a step: the line it
+//! uses ([`resolve_line`]) and the flaps it offers ([`flaps`]). The step:
+//! [`preview_step`] cuts the packet along the step's line, checks every
+//! rule, moves the chosen flaps where their motion lands them, and records
+//! the crease the fold makes. It returns a valid packet or the reason why
+//! not; no code path builds a packet that breaks a rule. A whole program:
+//! [`fold`], and [`build`], which shapes the packet too.
 
 use paper_geom::{ConvexPolygon, Isometry2, Line2};
 
-use crate::construction::{ResolvedLine, constructed_line};
-use crate::crease_pattern::GuideLine;
-use crate::cut::{Cut, Flap, Part, Piece, cut, cut_all, cut_for, flap_groups, flaps_of, settle};
+use crate::construction::constructed_line;
+use crate::cut::{Cut, Flap, Part, cut_all, cut_for, flap_groups, flaps_of, settle};
 use crate::detail::numbering_line;
+use crate::guide::GuideLine;
 use crate::joined::{Joined, joined_pairs};
 use crate::layers::{Crossing, lie_flat, passes_through};
-use crate::mirror::crease_of;
-use crate::motion::{Motion, NoSpineAt, Plan, directions, halves};
-use crate::packet::StepRecord;
+use crate::motion::{NoSpineAt, Plan, directions, halves};
+use crate::packet::{CreasePiece, StepRecord};
+use crate::piece::{Piece, cut};
+use crate::program::Motion;
 use crate::rules::{
     check_blocked, check_tear, check_thickness, require_a_fold, require_few_facets, require_paper_on_both_sides,
 };
 use crate::{
-    BuildError, Facet, FoldError, FoldFailure, FoldProgram, LineSpec, Location, Mark, Packet, PlaneGeometry, Step,
-    shape,
+    Direction, Facet, FoldError, FoldFailure, FoldProgram, LineSpec, Location, Mark, Packet, PlaneGeometry, ShapeError,
+    Step, shape,
 };
+
+/// The line of a step on the packet, and how it came from its construction.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedLine {
+    /// The line exactly as the construction gives it.
+    pub constructed: Line2,
+    /// The line that the step uses. The paper on its left moves.
+    pub line: Line2,
+    /// The corners that the line was moved onto, one or two. Empty if the
+    /// step uses the constructed line as it is.
+    pub snapped_to: Vec<Location>,
+}
+
+impl ResolvedLine {
+    /// True if the line was moved onto corners.
+    pub fn is_snapped(&self) -> bool {
+        !self.snapped_to.is_empty()
+    }
+}
+
+/// Turns a line construction into the directed line on the packet that a
+/// crease step along it marks. The paper on its left is the part that a
+/// fold moves.
+///
+/// A line that passes a corner at less than a hundredth of a millimetre
+/// without going through it is moved onto the corner. The moved line stays
+/// within a hundredth of a millimetre of the constructed one over the whole
+/// packet, so a fold along it puts every point of the paper within two
+/// hundredths of the place the construction asks for. If no such line goes
+/// through all these corners, the line is refused as [`FoldError::Sliver`].
+/// The ends and crossings of guide lines count as corners, and a line that
+/// runs a hair beside a guide line is refused as [`FoldError::NearGuide`] (D71).
+///
+/// A fold looks only at the paper it moves, so its line depends on the
+/// choice of flaps too: [`crate::preview_step`] gives it.
+pub fn resolve_line(packet: &Packet, line: &LineSpec) -> Result<ResolvedLine, FoldError> {
+    crate::probe::count();
+    let constructed = constructed_line(packet.paper(), packet.facets(), line)?;
+    let Cut { line, onto, .. } = cut_all(packet.facets(), &GuideLine::all(packet), constructed)?;
+    Ok(ResolvedLine { constructed, line, snapped_to: onto })
+}
 
 /// The flaps that a fold or bend along `line` can choose from: the sets of
 /// facets with paper on the left of the line, ordered from the top of the
@@ -107,6 +152,16 @@ pub fn fold(program: &FoldProgram) -> Result<Packet, FoldFailure> {
     program.steps.iter().enumerate().try_fold(Packet::unfolded(program.paper)?, |packet, (step, s)| {
         fold_step(&packet, s).map_err(|error| FoldFailure::Step { step, error })
     })
+}
+
+/// Why [`build`] cannot make a plane of a program: it does not fold, or
+/// its packet does not open into the shape.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum BuildError {
+    #[error(transparent)]
+    Fold(#[from] FoldFailure),
+    #[error(transparent)]
+    Shape(#[from] ShapeError),
 }
 
 /// [`fold`] followed by [`shape()`].
@@ -201,4 +256,24 @@ pub(crate) fn move_parts(packet: &Packet, parts: Vec<Part>, line: &Line2, motion
         }
     }
     Ok(packet.after_step(facets, StepRecord::Fold { crease, motion }))
+}
+
+/// The crease of a fold or bend: every edge where paper that it moves is
+/// joined to paper that stays. `pieces` are the facets cut along its line,
+/// each with the way it turns if it moves (the two halves of a reverse fold
+/// turn opposite ways); `joined` are the pairs of them that share an edge.
+pub(crate) fn crease_of(pieces: &[(&Facet, Option<Direction>)], joined: &[Joined]) -> Vec<CreasePiece> {
+    let crease = joined.iter().filter_map(|joined| {
+        let (lower, lower_turns) = pieces[joined.lower];
+        let (upper, upper_turns) = pieces[joined.upper];
+        let (staying, direction) = match (lower_turns, upper_turns) {
+            (Some(direction), None) => (upper, direction),
+            (None, Some(direction)) => (lower, direction),
+            (Some(_), Some(_)) | (None, None) => return None,
+        };
+        // Paper that lies face down sees the fold from the other side.
+        let valley = (direction == Direction::Valley) != staying.placement.is_mirrored();
+        Some(CreasePiece { from: joined.edge.0, to: joined.edge.1, valley })
+    });
+    crease.collect()
 }

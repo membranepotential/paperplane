@@ -12,8 +12,8 @@ use std::collections::BTreeSet;
 
 use paper_geom::{ConvexPolygon, DVec2, LENGTH_EPS, Line2, Split};
 
-use crate::crease_pattern::{GuideLine, split_by_guides};
-use crate::cut::Piece;
+use crate::guide::{GuideLine, split_by_guides};
+use crate::piece::Piece;
 use crate::{Facet, FoldError, Location, Mark};
 
 /// A line passes through a corner of a facet if it comes this close to it.
@@ -272,7 +272,7 @@ fn narrow_part(facet: &Facet, polygon: &ConvexPolygon, parts: &[&ConvexPolygon],
 /// A line must not cut a sliver off a facet of `layers`: both parts of
 /// every facet that it crosses are [`FINEST_DETAIL`] wide. A line through a
 /// corner at a very small angle to an edge fails, and one that crosses a
-/// pointed corner near its tip. `pieces` are the facets as [`crate::cut::cut`] by the
+/// pointed corner near its tip. `pieces` are the facets as [`crate::piece::cut`] by the
 /// line. The error is the narrow part: its longest edge, or the corner that
 /// the line cuts off if that part is too small to exist.
 ///
@@ -296,7 +296,7 @@ pub(crate) fn require_wide_parts(
             return Err(Fault { at: Location { facet: origin, on_sheet }, guide: None });
         }
         let to_paper = facet.placement.inverse();
-        let Some(paper_line) = Line2::new(to_paper.apply(line.point()), to_paper.apply_dir(line.dir())) else {
+        let Some(paper_line) = line.transformed(&to_paper) else {
             continue;
         };
         for face in crossed_faces(facet, guides, line) {
@@ -350,7 +350,7 @@ impl Fault {
         // line does, so that the same side of it moves.
         let along_guide = guides.iter().filter(|guide| guide.step == step).find_map(|guide| {
             let beside = guide.line.signed_distance(at.on_sheet.middle()).abs() < FINEST_DETAIL;
-            let line = Line2::new(placement.apply(guide.line.point()), placement.apply_dir(guide.line.dir()))?;
+            let line = guide.line.transformed(placement)?;
             let line = if line.dir().dot(constructed.dir()) < 0.0 { line.reversed() } else { line };
             beside.then_some(line)
         });

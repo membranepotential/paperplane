@@ -8,13 +8,16 @@
 use paper_geom::{Angle, ConvexPolygon, DVec2, Isometry2, Line2};
 
 use crate::construction::constructed_line;
-use crate::crease_pattern::GuideLine;
-use crate::cut::{Cut, Part, cut, cut_bend, cut_for, flap_groups};
+use crate::cut::{Cut, Part, cut_bend, cut_for, flap_groups};
 use crate::detail::{FINEST_DETAIL, numbering_line};
-use crate::joined::{Joined, joined_pairs};
-use crate::motion::{Motion, directions, halves};
-use crate::packet::StepRecord;
+use crate::guide::GuideLine;
+use crate::joined::joined_pairs;
+use crate::motion::{directions, halves};
+use crate::packet::{CreasePiece, StepRecord};
 use crate::paper::Paper;
+use crate::piece::cut;
+use crate::program::Motion;
+use crate::step::crease_of;
 use crate::{
     Bend, Direction, Facet, FlapChoice, FoldError, FoldFailure, FoldProgram, LineSpec, Location, Mark, MirrorLine,
     Packet, PaperPoint, Step, fold, fold_step, preview_step,
@@ -347,54 +350,6 @@ pub fn fold_pair(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<Pa
         Err(alone) if alone.needs_none() => Ok(PairFold { partner: None, after }),
         Err(none) => Err(PairError::NoPartner(none)),
     }
-}
-
-/// A piece of the crease that a fold or bend makes, on the sheet.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct CreasePiece {
-    from: DVec2,
-    to: DVec2,
-    /// True if the crease is a valley as seen on the front of the sheet.
-    valley: bool,
-}
-
-impl CreasePiece {
-    /// The two ends on the sheet.
-    #[cfg(test)]
-    pub fn ends(&self) -> (DVec2, DVec2) {
-        (self.from, self.to)
-    }
-
-    #[cfg(test)]
-    pub fn is_valley(&self) -> bool {
-        self.valley
-    }
-
-    fn distance_to(&self, point: DVec2) -> f64 {
-        let along = self.to - self.from;
-        let at = ((point - self.from).dot(along) / along.length_squared()).clamp(0.0, 1.0);
-        point.distance(self.from + along * at)
-    }
-}
-
-/// The crease of a fold or bend: every edge where paper that it moves is
-/// joined to paper that stays. `pieces` are the facets cut along its line,
-/// each with the way it turns if it moves (the two halves of a reverse fold
-/// turn opposite ways); `joined` are the pairs of them that share an edge.
-pub(crate) fn crease_of(pieces: &[(&Facet, Option<Direction>)], joined: &[Joined]) -> Vec<CreasePiece> {
-    let crease = joined.iter().filter_map(|joined| {
-        let (lower, lower_turns) = pieces[joined.lower];
-        let (upper, upper_turns) = pieces[joined.upper];
-        let (staying, direction) = match (lower_turns, upper_turns) {
-            (Some(direction), None) => (upper, direction),
-            (None, Some(direction)) => (lower, direction),
-            (Some(_), Some(_)) | (None, None) => return None,
-        };
-        // Paper that lies face down sees the fold from the other side.
-        let valley = (direction == Direction::Valley) != staying.placement.is_mirrored();
-        Some(CreasePiece { from: joined.edge.0, to: joined.edge.1, valley })
-    });
-    crease.collect()
 }
 
 /// The crease of a cut along the line of a fold or bend that moves its

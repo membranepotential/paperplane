@@ -1,13 +1,16 @@
 //! The flat-folded packet: its facets from the bottom up, what each step
-//! left behind, and the questions a screen asks of it (D6: all of it is
-//! derived from the program, nothing is stored twice).
+//! left behind, and the questions a screen asks of it that the facets
+//! answer: where a point lies, the layers at a point, the thickest place
+//! (D6: all of it is derived from the program, nothing is stored twice).
+//!
+//! The questions about creases, [`Packet::landmarks`], [`Packet::creases`]
+//! and [`Packet::to_fold_json`], need the crease pattern; they are answered
+//! in `crease_pattern` and `fold_file`, which build on this module.
 
 use paper_geom::{ConvexPolygon, DVec2, Isometry2};
 
-use crate::crease_pattern::{Assignment, CreasePattern};
-use crate::mirror::CreasePiece;
-use crate::motion::Motion;
 use crate::pile::{ThickestPlace, thickest_place};
+use crate::program::Motion;
 use crate::{Paper, PaperError, PaperPoint, PaperSide};
 
 /// A region of the sheet that is never bent.
@@ -31,22 +34,6 @@ impl Facet {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CreaseKind {
-    Mountain,
-    Valley,
-    /// Folded and unfolded again.
-    Guide,
-}
-
-/// A crease as a segment on the unfolded sheet.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Crease {
-    pub from: DVec2,
-    pub to: DVec2,
-    pub kind: CreaseKind,
-}
-
 /// What one step of the program left behind, besides the facets.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum StepRecord {
@@ -57,6 +44,24 @@ pub(crate) enum StepRecord {
     /// creases and the kind of move (D19, D45). Shaping finds the crease
     /// again from the facets, so that later folds can carry it along.
     Fold { crease: Vec<CreasePiece>, motion: Motion },
+}
+
+/// A piece of the crease that a fold or bend makes, on the sheet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct CreasePiece {
+    pub from: DVec2,
+    pub to: DVec2,
+    /// True if the crease is a valley as seen on the front of the sheet.
+    pub valley: bool,
+}
+
+impl CreasePiece {
+    /// How far `point` lies from the piece.
+    pub fn distance_to(&self, point: DVec2) -> f64 {
+        let along = self.to - self.from;
+        let at = ((point - self.from).dot(along) / along.length_squared()).clamp(0.0, 1.0);
+        point.distance(self.from + along * at)
+    }
 }
 
 /// The paper after some fold steps, pressed flat.
@@ -151,18 +156,6 @@ impl Packet {
         locate(&self.facets, point)
     }
 
-    /// The points that a fold line can snap to (decision D7): the corners
-    /// of the sheet, the ends and crossings of creases and guide lines, and
-    /// the middles between two neighbours of these along an edge of the
-    /// sheet or a crease. The corners, ends and crossings come first.
-    ///
-    /// The time grows about in step with the number of landmarks; see the
-    /// folding doc for measurements.
-    pub fn landmarks(&self) -> Vec<Landmark> {
-        crate::probe::count();
-        CreasePattern::of(self).landmarks(self)
-    }
-
     /// The layers of paper at a point of the packet, the layer nearest to
     /// the viewer first: the first entry is the paper that a click at `at`
     /// hits. Empty if the point lies beside the packet.
@@ -198,59 +191,6 @@ impl Packet {
         // A packet has paper: the sheet itself is a facet.
         thickest_place(&outlines).unwrap_or(ThickestPlace { layers: 1, at: DVec2::ZERO })
     }
-
-    /// All creases on the unfolded sheet: the crease pattern. Long creases
-    /// come in pieces, split wherever another crease meets them.
-    pub fn creases(&self) -> Vec<Crease> {
-        crate::probe::count();
-        let pattern = CreasePattern::of(self);
-        pattern
-            .edges
-            .iter()
-            .filter_map(|edge| {
-                let kind = match edge.assignment {
-                    Assignment::Boundary => return None,
-                    Assignment::Mountain => CreaseKind::Mountain,
-                    Assignment::Valley => CreaseKind::Valley,
-                    Assignment::Flat => CreaseKind::Guide,
-                };
-                Some(Crease { from: pattern.vertices[edge.from], to: pattern.vertices[edge.to], kind })
-            })
-            .collect()
-    }
-
-    /// The crease pattern as a FOLD file (JSON), for Origami Simulator and
-    /// other tools.
-    pub fn to_fold_json(&self) -> String {
-        crate::fold_file::to_json(&CreasePattern::of(self))
-    }
-}
-
-/// What a landmark is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LandmarkKind {
-    /// One of the four corners of the sheet.
-    SheetCorner,
-    /// Where a crease or guide line meets the edge of the sheet.
-    CreaseEnd,
-    /// Where creases or guide lines meet or cross inside the sheet.
-    CreaseCrossing,
-    /// The middle of a stretch of the sheet's edge, between two neighbouring
-    /// corners and crease ends.
-    EdgeMidpoint,
-    /// The middle of a piece of a crease or guide line, between two
-    /// neighbouring ends and crossings.
-    CreaseMidpoint,
-}
-
-/// A point that a fold line can snap to (decision D7).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Landmark {
-    /// On the unfolded sheet. A line construction names the landmark by this.
-    pub point: PaperPoint,
-    /// Where the point lies on the packet.
-    pub on_packet: DVec2,
-    pub kind: LandmarkKind,
 }
 
 /// The side from which a packet is looked at. The unfolded sheet lies with
