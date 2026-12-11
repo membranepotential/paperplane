@@ -17,7 +17,7 @@ On 2026-12-11 the owner decided that the program assumes a premium paper, as use
 
 ## Steps for the next round
 
-Five experiments, most useful first. Each says how long it takes and what it decides. You can do them alone, with two hands; nothing has to be held while you read a number. Do them in this order; 1 and 2 matter most. All numbers go into [the form](#the-form) at the end.
+Seven experiments, most useful first. Each says how long it takes and what it decides. You can do them alone, with two hands; nothing has to be held while you read a number. Do them in this order; 1 and 2 matter most. 6 and 7 are short and can be done on another day. All numbers go into [the form](#the-form) at the end.
 
 ### What you need
 
@@ -28,7 +28,9 @@ Five experiments, most useful first. Each says how long it takes and what it dec
 - Two hardcover books of the same size, at least 18 cm from spine to front edge and 2 to 3 cm thick (cookbooks or atlases), and a rubber band that holds them together. A third, heavy book.
 - A table with a straight edge.
 - The phone, and something to stand it on (a stack of books, a glass). Its self-timer.
-- For experiment 5: a tape measure and two pieces of masking tape.
+- For experiments 5 and 6: a tape measure and three pieces of masking tape.
+- For experiment 6: scissors, and a fourth sheet of your folding paper. A stand for the phone at about 1 m height, 2 to 3 m from where you drop.
+- For experiment 7: the dart and the two books of experiment 2.
 
 Before you start, note the paper's brand and grade (on the pack), the room's temperature if you know it, and the time.
 
@@ -165,6 +167,41 @@ From the photos, the angle between the keel walls and the angle between each win
 
 The marks give the scale of the picture; the distances to the wall correct it for the dart flying nearer to the phone than the marks.
 
+### Experiment 6: ten drops of a blank sheet
+
+*30 minutes. Decides what the model's blank sheet must do: swing back and forth like a feather, or turn over. You said a real sheet goes "back and forth like a feather" and "wouldn't flip over" (request 74); the model's A4 sheet turns over and over ([model.md, 14.12](model.md#1412-fluttering-or-tumbling-of-a-light-sheet)).*
+
+1. Cut one sheet of your folding paper in half across its long side. You see: two A5 sheets.
+2. Cut one A5 sheet in half across its long side. You see: two A6 sheets. Keep one A4, one A5 and one A6 sheet, none of them folded or bent.
+3. Stick a piece of masking tape on a door frame or a wall at 2.00 m above the floor. Measure the height with the tape measure. Note it.
+4. Stand beside the tape. Hold a coin at the height of the tape, where the centre of the sheet will be, and let it fall. Stick a piece of tape on the floor where it lands. You see: a mark on the floor straight below the release.
+5. Set the phone on its stand 2 to 3 m to the side, so that the picture holds everything from the tape on the wall to the floor around the mark. Use the normal frame rate.
+6. Start the film.
+7. Hold the A4 sheet level at the height of the tape, its centre above the floor mark, with two fingers at the middle of each short edge. Let go with both hands at once, without a push. You see: the sheet falls and lands.
+8. Count how often the sheet turned over during the fall: once each time the face that was up pointed down. Note the count.
+9. Measure the distance from the floor mark to the centre of the sheet where it lies. Note it in cm, and whether it lies off along the sheet's long side or across it.
+10. Note whether the sheet bowed during the fall, curved instead of flat.
+11. Stop the film. Note the time of the fall: from the film, from the frame where you let go to the frame where the sheet touches the floor; or, without a film, with the phone's stopwatch.
+12. Do steps 7 to 11 ten times with the A4 sheet, then ten times with A5 and ten times with A6. Film at least two or three drops of each size; for the others the count, the distance and a stopwatch are enough.
+
+A film from the side of two or three drops is worth more than all the counts: it shows how far each swing goes and how steep the sheet stands at the turn, which the model can be compared with frame by frame. The three sizes show where a sheet changes from swinging to turning over, if it does.
+
+### Experiment 7: a flicked wing
+
+*10 minutes. Decides how much a fold damps: how fast the swing of a wing dies down. The model's paper damping (`PAPER_DAMPING`, `ζ` 0.03) is read second hand from sheets of pine fibre and was never measured on copy paper ([D46](flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates)).*
+
+1. Hold the dart of experiment 2 between the two books, as in its steps 7 to 11. You see: the dart stands by itself with its wings level.
+2. Set the phone 30 to 50 cm behind the tail, at the height of the wings, looking along the keel. You see: both wing tips in the picture.
+3. Set the phone to its highest frame rate (slow motion, 120 or 240 frames per second).
+4. Stand the ruler on the book top beside the rear corner K of the right wing, as in step 12 of experiment 2.
+5. Start the film.
+6. Push K down by about 1 cm against the ruler with a fingertip, hold it there for a second, and pull the finger away sideways, quickly. You see: the wing swings up and down a few times and comes to rest.
+7. Stop the film when the wing has rested for a second.
+8. Count the swings until the wing rests. Note the count.
+9. Do steps 5 to 8 three times on the right wing and three times on the left wing (its rear corner).
+
+The film gives the time of each swing and how much smaller each one is than the one before; the ratio of two following swings gives the damping. With the model's `ζ` of 0.03 alone a swing loses about a sixth per period and falls to a tenth in about 12 swings (**my calculation**); the air of the room damps it further. If the wing rests after two or three swings, a fold damps far more than the model assumes.
+
 ### How sharp each experiment is
 
 What separates the fold stiffness `κ` = 0.015 N (the model as built) from 0.025 N (the best value of the sources), against the reading errors. A reading is the difference of two heights, so its error is that of one height times 1.4; the mean of three readings divides it by 1.7. The numbers come from the probe `the_drop_of_the_rear_corner_in_a_hand` and `the_owners_hanging_sheet` (`crates/paper-flight/src/flex/probe/`), with the program's paper.
@@ -216,11 +253,19 @@ One row per number. Write the value in the last column, with the unit of the row
 | 4.2 | 4 | gap G right away / after 1 min / 10 min / 1 h | mm | |
 | 5.1 | 5 | distance of the two marks / phone to wall / throwing line to wall | m | |
 | 5.2 | 5 | per throw: gentle or hard, release height, distance to the landing | m | |
-| 6.1 | all | photos and films: send them with the form | | |
+| 6.1 | 6 | height of the tape on the wall | m | |
+| 6.2 | 6, A4 | per drop, ten drops: flips / time of the fall / distance from the floor mark, along or across / bowed? | count, s, cm, text | |
+| 6.3 | 6, A5 | the same, ten drops | count, s, cm, text | |
+| 6.4 | 6, A6 | the same, ten drops | count, s, cm, text | |
+| 6.5 | 6 | which drops are filmed | text | |
+| 7.1 | 7 | frame rate of the film | frames per s | |
+| 7.2 | 7, right wing | swings until it rests, three times | count | |
+| 7.3 | 7, left wing | swings until it rests, three times | count | |
+| 8.1 | all | photos and films: send them with the form | | |
 
 ## 2026-12-11: a first measurement by hand
 
-The owner folded a classic dart from an A4 sheet of copy paper and measured without a mount: the dart held in the hand, a ruler read by eye. The photos and three videos are in his Telegram Saved Messages (messages 307559 to 307571 of 2026-12-11); a copy for this work is in `target/owner-test/experiment/`, which is not in git.
+The owner folded a classic dart from an A4 sheet of copy paper and measured without a mount: the dart held in the hand, a ruler read by eye. The photos and three videos are in his Telegram Saved Messages (messages 307559 to 307571 of 2026-12-11); a copy for this work is in `library/owner/measurement-2026-12-11/`, which is not in git.
 
 **Outcome.** His readings cannot pick the fold stiffness `κ`: in the test he made, `κ` moves the model's drop by about 1.2 mm per row, less than the spread of his readings (5 mm), of the hold (3 mm) and of the paper (1 to 5 mm). They say that the wing corner of his dart is stiffer than the model's, by about 20 % to 30 % in drop with his sheet's `D` and about 5 % to 20 % with the program's paper. A stiffer fold cannot explain that; a wing curved across its width, which the photos show and the model does not have, can. How sure: likely, not certain. The coin slid on two of three readings, the hold is not known, and the wing turned by about 30°, beyond the model's linear range.
 
@@ -330,25 +375,17 @@ What the probe says for the owner's case (his sheet: 1.9·10⁻⁴ N·m along th
 | `κ` | 0.015 N | 0.025 N | 0.045 N | 0.075 N | His readings |
 |---|---|---|---|---|---|
 | Drop of K from level | 33.7 mm | 32.6 mm | 31.6 mm | 31.1 mm | 22 to 27 mm |
-| Drop of E at place B, the program's paper, books | 10.1 mm | 8.6 mm | 7.6 mm | 7.0 mm | not measured |
 
 - His readings support none of the four values. A closing stiffness of 5 times `κ` closes 2.6 mm of the gap of 7 to 12 mm between the model and his readings.
 - At K the drop goes with about `κ^−0.14` (linear) and less after the correction for the large turn. So 3 to 5 times `κ` makes K's drop smaller by a factor of 1.19 to 1.25 linear and 1.09 to 1.12 corrected (the program's paper, a pinch), not 1.5 to 1.9 as research 13 estimates from `κ^−0.39`. At place B, held by books, it is a factor of 1.34 to 1.45.
 - His readings in degrees: the turns are 29° to 37° (first wing), 29° to 31° (other wing) and 23° to 26° (bent up), with K 45.0 mm from the fold. The 19° to 27° of the first evaluation used 57 mm, the depth of the keel. The model turns the wing by 44° to 49° with his sheet and a pinch at 0.075 to 0.015 N.
-- Place B of [experiment 2](#experiment-2-the-coin-on-the-wing) can tell 0.045 N from 0.075 N: their rows lie 0.6 mm apart, twice the error of three photographed readings.
+- Place B of [experiment 2](#experiment-2-the-coin-on-the-wing) can tell 0.045 N from 0.075 N: their rows lie 0.6 mm apart, twice the error of three photographed readings ([How sharp each experiment is](#how-sharp-each-experiment-is)).
 
 Open point, for the flight model round: whether a crease gets a second stiffness for closing, or each case uses the stiffness of the direction it loads. The code keeps one `κ`; this record changes nothing in it (D85).
 
 **Why the coin stayed.** The sources give a static friction of 0.20 to 0.29 for a coin on paper ([research 13](../research/13-paper-stiffness.md)): a coin should slide at 11° to 16°. His coin stayed once at 23° to 26° of turn and nearly fell at 30° and more. Two explanations were open: the paper under the coin is flatter than the line from the fold to K, or the coin's rim caught on the two edges. The model's loaded wing does not support the first: under the coin its paper slopes as steeply as that line (0.96 of it). So in the model the coin lies on a slope of about 30° and should slide. What could hold it is the rim on the corner's edges, a cup of the paper under the coin that the model's mesh cannot show, or a higher friction than the sources give. Experiment 3 measures the friction.
 
-**Corrections to the first evaluation.** The first version of this record (2026-12-11, by the main session) said:
-
-- "The wing 57 mm wide at the tail": the wing's rear corner lies 45.0 mm from the fold. With that the turns are 29° to 37°, 29° to 31° and 23° to 26°, not 27°, 23° and 19°; 57 mm is the depth of the keel.
-- "The nearest case the model has computed: the coin 34 mm in front of the tail, 20 mm, 21°": the model's value for the case itself is now computed, 28 to 31 mm after the correction.
-- "At first sight the dart is not softer than the model, and may be stiffer at the fold": stiffer, yes, but not at the fold; the fold has little to do with this test.
-- "Along the long side, this paper's `D` lies between 1.9 and 3.0·10⁻⁴ N·m": the elastica numbers are right (checked independently, above), but the half reading had a fold at the table's edge and is not clean. About 1.9·10⁻⁴ N·m, with 1.6 to 3.0 as the range.
-- "A coin of metal on paper begins to slide at about such a slope": the sources say 11° to 16°, not 20° to 30°.
-- "This reading of his words is ours and is not confirmed": he confirmed it.
+The first evaluation of this record said six things that this one corrects; they are in the [archive](../archive/measurements-first-evaluation-2026-12-11.md).
 
 ### What the photos and videos show besides
 
@@ -387,4 +424,4 @@ Why:
 - His sheet is an economy paper; the owner decided that the program assumes a premium paper ([above](#the-paper-of-the-program-and-the-owners-paper)), and the model's `D` lies in the middle of named brands.
 - The readings say the real corner is stiffer than the model's. A larger `κ` would bring the model only 2.6 mm closer; the likely cause, the curved wing, is not a parameter of the paper.
 
-What would change it: place B of [experiment 2](#experiment-2-the-coin-on-the-wing) with `D` from [experiment 1](#experiment-1-the-hanging-sheet). Proposed then, with the `D` of the program's paper: `κ` stays 0.015 N if B reads above 9.4 mm, 0.025 N between 8.1 and 9.4 mm, 0.045 N between 7.3 and 8.1 mm, 0.075 N below 7.3 mm (the model's rows are 10.1 / 8.6 / 7.6 / 7.0 mm; for the `D` that experiment 1 finds, the probe gives the rows). The coin closes the fold, so B gives the stiffness for closing; a value above 0.015 N may mean that closing is stiffer than opening, not that the glide needs a stiffer fold ([opening and closing](#opening-and-closing-the-fold)). A change of `κ` changes every flight with bending and step 1's report, so before it lands these must be re-checked: the tables of [How far the paper bends, checked](flexible-plane.md#how-far-the-paper-bends-checked) and of the presets' flights ([What changes](flexible-plane.md#what-changes-in-the-flights-of-the-presets)), the fold-up marks of the throw screen, and the stored values that the flexible flight's tests compare against.
+What would change it: place B of [experiment 2](#experiment-2-the-coin-on-the-wing) with `D` from [experiment 1](#experiment-1-the-hanging-sheet). Proposed then, with the `D` of the program's paper: `κ` stays 0.015 N if B reads above 9.4 mm, 0.025 N between 8.1 and 9.4 mm, 0.045 N between 7.3 and 8.1 mm, 0.075 N below 7.3 mm (the model's rows are in [How sharp each experiment is](#how-sharp-each-experiment-is); for the `D` that experiment 1 finds, the probe gives the rows). The coin closes the fold, so B gives the stiffness for closing; a value above 0.015 N may mean that closing is stiffer than opening, not that the glide needs a stiffer fold ([opening and closing](#opening-and-closing-the-fold)). A change of `κ` changes every flight with bending and step 1's report, so before it lands these must be re-checked: the tables of [How far the paper bends, checked](flexible-plane.md#how-far-the-paper-bends-checked) and of the presets' flights ([What changes](flexible-plane.md#what-changes-in-the-flights-of-the-presets)), the fold-up marks of the throw screen, and the stored values that the flexible flight's tests compare against.
