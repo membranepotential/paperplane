@@ -1,5 +1,6 @@
 #![doc = include_str!("../README.md")]
 
+mod aligned;
 mod construction;
 mod crease_pattern;
 mod cut;
@@ -28,9 +29,10 @@ mod step;
 #[cfg(test)]
 mod tests;
 
+pub use aligned::{Candidate, LANDING_TOLERANCE, Pick, candidate_lines, readings};
 pub use crease_pattern::{Crease, CreaseKind, Landmark, LandmarkKind};
 pub use cut::Flap;
-pub use error::{FoldError, FoldFailure};
+pub use error::{FoldError, FoldFailure, Unaligned};
 pub use geometry::{EdgeKind, Panel, PanelError, PaperSide, PlaneGeometry};
 pub use mirror::{Asymmetry, NoPartner, PairError, PairFold, Symmetry, fold_pair, partner, partner_bend, symmetry};
 pub use packet::{Facet, Layer, Packet, ViewFrom};
@@ -39,8 +41,9 @@ pub use pile::ThickestPlace;
 pub use place::{Location, Mark};
 pub use preset::{ParseError, PlaneKind, Preset, parse_program};
 pub use program::{
-    Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LineError, LineSpec, MAX_FREE_DISTANCE, MirrorLine,
-    NoSuchStep, Orientation, PaperPoint, ProgramError, ReverseWay, Shape, Step, Up,
+    Alignment, Alignments, AlignmentsError, Bend, Direction, FlapChoice, FoldProgram, HingeAngle, LineError, LineSpec,
+    MAX_FREE_DISTANCE, MirrorLine, NoSuchStep, Orientation, PaperPoint, ProgramError, ReverseWay, SamePoint, Segment,
+    Shape, Step, Up,
 };
 pub use shape::{ShapeError, shape};
 pub use step::{

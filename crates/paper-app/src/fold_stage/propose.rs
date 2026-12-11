@@ -699,7 +699,8 @@ fn place_of(error: &FoldError) -> Option<Location> {
         | FoldError::LineMissesPaper
         | FoldError::NoSuchFlap { .. }
         | FoldError::NoFlapChosen
-        | FoldError::TooManyFacets { .. } => None,
+        | FoldError::TooManyFacets { .. }
+        | FoldError::Unaligned(_) => None,
     }
 }
 

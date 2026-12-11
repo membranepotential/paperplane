@@ -80,7 +80,7 @@ impl NoPartner {
 /// creases on the sheet are mirror images. The error names a place on the
 /// first crease that has no partner. The map is read off the first facet
 /// and the facet that holds its mirror image.
-fn packet_symmetry(packet: &Packet, across: &Line2) -> Result<Isometry2, NoPartner> {
+pub(crate) fn packet_symmetry(packet: &Packet, across: &Line2) -> Result<Isometry2, NoPartner> {
     let creases: Vec<Option<(Motion, &[CreasePiece])>> = packet.fold_creases().collect();
     if let (_, Some(lone)) = pair_up(&creases, across) {
         let longest = creases[lone]
@@ -98,13 +98,14 @@ fn packet_symmetry(packet: &Packet, across: &Line2) -> Result<Isometry2, NoPartn
     Ok(first.placement.inverse().then(&mirror).then(&packet.facets()[image].placement))
 }
 
-/// The construction of the mirror image of a line.
-fn mirrored(line: &LineSpec, across: &Line2, symmetry: &Isometry2) -> LineSpec {
+/// The construction of the mirror image of a line. `None` if two points
+/// that the construction keeps apart become one in the mirror.
+pub(crate) fn mirrored(line: &LineSpec, across: &Line2, symmetry: &Isometry2) -> Option<LineSpec> {
     let image = |PaperPoint(point): PaperPoint| PaperPoint(across.reflect(point));
     // A reflection of the packet swaps the two sides of a line; the moving
     // side stays the left one if the line is turned round.
     let turned = symmetry.is_mirrored();
-    match *line {
+    Some(match *line {
         LineSpec::Through(from, to) if turned => LineSpec::Through(image(to), image(from)),
         LineSpec::Through(from, to) => LineSpec::Through(image(from), image(to)),
         LineSpec::PointOnto { moving, target } => LineSpec::PointOnto { moving: image(moving), target: image(target) },
@@ -117,7 +118,11 @@ fn mirrored(line: &LineSpec, across: &Line2, symmetry: &Isometry2) -> LineSpec {
             let along = if turned { -along } else { along };
             LineSpec::Free { point: symmetry.apply(point), direction: Angle::from_radians(along.to_angle()) }
         }
-    }
+        // The moving side follows from the moving features (and, for a
+        // line onto itself alone, from the end that stays), which the
+        // mirror carries along.
+        LineSpec::Aligned { pair, lands } => LineSpec::Aligned { pair: pair.mapped(image)?, lands: image(lands) },
+    })
 }
 
 /// The partner of a step: the step whose crease on the paper is the mirror
@@ -154,7 +159,7 @@ fn search(packet: &Packet, mirror: &MirrorLine, step: &Step) -> Result<Search, N
     let partner = match Motion::of(step) {
         None => match alone(&guides_of_last_step(&preview.after), &across) {
             Some(alone) => Err(alone.into()),
-            None => Ok(Step::Crease(mirrored(step.line(), &across, &symmetry))),
+            None => mirrored(step.line(), &across, &symmetry).map(Step::Crease).ok_or(NoPartner::NotAMirrorImage),
         },
         Some((motion, _)) => {
             let moving = preview.moving.iter().map(|piece| piece.outline.clone()).collect();
@@ -273,7 +278,7 @@ impl Made<'_> {
         let to_image = Isometry2::reflection(across);
         let wanted: Vec<ConvexPolygon> = self.moving.iter().map(|piece| piece.transformed(&to_image)).collect();
         let is_wanted = |outline: &ConvexPolygon| wanted.iter().any(|wanted| wanted.contains(outline.centroid()));
-        let spec = mirrored(self.spec, across, symmetry);
+        let spec = mirrored(self.spec, across, symmetry).ok_or(NoPartner::NotAMirrorImage)?;
         // A reflection of the packet shows the partner from the same side of
         // the paper; the identity, on a packet folded in half, from the other.
         let motion = if symmetry.is_mirrored() { self.motion } else { self.motion.turned_over() };

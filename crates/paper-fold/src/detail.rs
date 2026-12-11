@@ -13,8 +13,9 @@ use std::collections::BTreeSet;
 use paper_geom::{ConvexPolygon, DVec2, LENGTH_EPS, Line2, Split};
 
 use crate::guide::{GuideLine, split_by_guides};
+use crate::packet::locate;
 use crate::piece::Piece;
-use crate::{Facet, FoldError, Location, Mark};
+use crate::{Facet, FoldError, Location, Mark, PaperPoint};
 
 /// A line passes through a corner of a facet if it comes this close to it.
 /// Lines built from landmarks pass through their corners up to rounding, far
@@ -356,5 +357,30 @@ impl Fault {
         });
         let instead = along_guide.into_iter().chain(parallel).find(|&line| fits(line));
         FoldError::NearGuide { guide: step, at, instead }
+    }
+}
+
+/// Two lines count as parallel if the sine of the angle between them is
+/// below this. Across a sheet of a metre they then stay within a nanometre
+/// ([`LENGTH_EPS`]) of being parallel; lines closer to parallel than that
+/// would cross too far away to compute the crossing.
+pub(crate) const PARALLEL_SINE: f64 = 1e-9;
+
+/// Where a point of a line construction lies on the packet: the corner it
+/// means if it lies a hair beside one ([`snapped`]).
+pub(crate) fn place(facets: &[Facet], point: PaperPoint) -> Result<DVec2, FoldError> {
+    locate(facets, snapped(facets, point)).ok_or(FoldError::LineUndefined)
+}
+
+/// The corner of a facet that a point of a line construction means: the
+/// nearest one within [`FINEST_DETAIL`], or the point itself. A
+/// coordinate written with five or six decimals lies some micrometres
+/// beside the corner it names; a line through it would cut a sliver off there.
+fn snapped(facets: &[Facet], point: PaperPoint) -> PaperPoint {
+    let corners = facets.iter().flat_map(|facet| facet.outline.vertices());
+    let nearest = corners.min_by(|a, b| a.distance_squared(point.0).total_cmp(&b.distance_squared(point.0)));
+    match nearest {
+        Some(&corner) if corner.distance(point.0) < FINEST_DETAIL => PaperPoint(corner),
+        _ => point,
     }
 }

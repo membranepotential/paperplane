@@ -10,8 +10,8 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use paper_fold::{
-    FoldError, FoldFailure, FoldProgram, PaperError, ParseError, PlaneGeometry, ProgramError, ShapeError, fold,
-    parse_program, shape,
+    FoldError, FoldFailure, FoldProgram, PaperError, ParseError, PlaneGeometry, ProgramError, ShapeError, Unaligned,
+    fold, parse_program, shape,
 };
 use paper_geom::DVec3;
 use serde::Deserialize;
@@ -118,6 +118,29 @@ enum ExpectedFoldError {
     TooManyFacets { facets: usize },
     PassesThrough { by: usize },
     NoSpine,
+    Unaligned(ExpectedUnaligned),
+}
+
+/// An [`Unaligned`] without the place it names.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+enum ExpectedUnaligned {
+    Parallel,
+    Dependent,
+    NoLine,
+    NoneNear,
+    TwoNear,
+}
+
+impl From<Unaligned> for ExpectedUnaligned {
+    fn from(why: Unaligned) -> Self {
+        match why {
+            Unaligned::Parallel => ExpectedUnaligned::Parallel,
+            Unaligned::Dependent => ExpectedUnaligned::Dependent,
+            Unaligned::NoLine => ExpectedUnaligned::NoLine,
+            Unaligned::NoneNear { .. } => ExpectedUnaligned::NoneNear,
+            Unaligned::TwoNear => ExpectedUnaligned::TwoNear,
+        }
+    }
 }
 
 impl From<&FoldError> for ExpectedFoldError {
@@ -135,6 +158,7 @@ impl From<&FoldError> for ExpectedFoldError {
             FoldError::TooManyFacets { facets } => ExpectedFoldError::TooManyFacets { facets },
             FoldError::PassesThrough { by, .. } => ExpectedFoldError::PassesThrough { by },
             FoldError::NoSpine { .. } => ExpectedFoldError::NoSpine,
+            FoldError::Unaligned(why) => ExpectedFoldError::Unaligned(why.into()),
         }
     }
 }

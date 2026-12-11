@@ -88,7 +88,9 @@ pub struct FolderSink {
 
 #[derive(Debug)]
 enum Message {
-    Record(Record),
+    /// Boxed: a record holds a step, whose line of two alignments (D108)
+    /// makes it some hundred bytes.
+    Record(Box<Record>),
     /// Flush, and say so on the sender if there is one to wait.
     Flush(Option<Sender<()>>),
 }
@@ -138,7 +140,7 @@ impl Sink for FolderSink {
     fn write(&mut self, record: Record) {
         if let Some(to_writer) = &self.to_writer {
             // A writer that ended has said why through `trouble`.
-            let _ = to_writer.send(Message::Record(record));
+            let _ = to_writer.send(Message::Record(Box::new(record)));
         }
     }
 
@@ -193,7 +195,7 @@ impl Writer {
             let wait = due.map_or(IDLE, |due| due.saturating_duration_since(Instant::now()));
             match inbox.recv_timeout(wait) {
                 Ok(Message::Record(record)) => {
-                    let written = self.write(record);
+                    let written = self.write(*record);
                     self.note(written);
                     due.get_or_insert_with(|| Instant::now() + FLUSH_EVERY);
                 }

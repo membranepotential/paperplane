@@ -14,19 +14,22 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use paper_geom::{Angle, ConvexPolygon, DVec2, DVec3, Grammage, Line2, Thickness};
+use paper_geom::{Angle, ConvexPolygon, DVec2, DVec3, Grammage, Isometry2, Line2, Thickness};
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngAlgorithm, TestCaseError, TestRng, TestRunner};
 
 use super::layering::layer_order_fault;
 use super::{flat_foldability_violation, torn_crease};
 use crate::Facet;
+use crate::construction::constructed_line;
+use crate::mirror::{mirrored, packet_symmetry};
 use crate::overlap::Bounds;
 use crate::program::Motion;
 use crate::{
-    Bend, CreaseKind, Direction, FlapChoice, FoldProgram, HingeAngle, LandmarkKind, LineSpec, MirrorLine, NoPartner,
-    Orientation, Packet, PairError, Panel, Paper, PaperPoint, PlaneGeometry, Preset, ReverseWay, Shape, ShapeError,
-    SheetSize, Step, Up, flaps, fold, fold_pair, fold_step, parse_program, shape, symmetry,
+    Alignment, Alignments, Bend, CreaseKind, Direction, FlapChoice, FoldError, FoldProgram, HingeAngle, LandmarkKind,
+    LineSpec, MirrorLine, NoPartner, Orientation, Packet, PairError, Panel, Paper, PaperPoint, Pick, PlaneGeometry,
+    Preset, ReverseWay, Segment, Shape, ShapeError, SheetSize, Step, Up, candidate_lines, flaps, fold, fold_pair,
+    fold_step, parse_program, readings, shape, symmetry,
 };
 
 /// A fold line, drawn before the packet is known. The numbers pick among the
@@ -50,6 +53,24 @@ enum LineDraw {
         a: usize,
         b: usize,
     },
+    /// A line of two alignments (D108): picks, then a reading of them and
+    /// one of its lines, each counted around the list.
+    Aligned {
+        picks: Vec<PickDraw>,
+        reading: usize,
+        candidate: usize,
+    },
+}
+
+/// A pick for a line of two alignments.
+#[derive(Debug, Clone, Copy)]
+enum PickDraw {
+    Landmark(usize),
+    /// An edge of a facet, as (facet, edge).
+    Edge(usize, usize),
+    /// A point of the sheet anywhere, as fractions of its width and height:
+    /// unlike landmarks, these have no symmetry.
+    Anywhere(f64, f64),
 }
 
 fn line_draw() -> impl Strategy<Value = LineDraw> {
@@ -62,7 +83,20 @@ fn line_draw() -> impl Strategy<Value = LineDraw> {
         1 => pick().prop_map(LineDraw::AlongCrease),
         2 => (pick(), degrees()).prop_map(|(corner, angle)| LineDraw::ThroughCorner(corner, angle)),
         1 => ((0.0..1.0_f64, 0.0..1.0_f64), degrees()).prop_map(|(at, angle)| LineDraw::Free(at, angle)),
+        2 => aligned_draw(),
     ]
+}
+
+/// A line of two alignments from two to four picks.
+fn aligned_draw() -> impl Strategy<Value = LineDraw> {
+    let pick = || 0..1000_usize;
+    let pick_draw = prop_oneof![
+        2 => pick().prop_map(PickDraw::Landmark),
+        2 => (pick(), pick()).prop_map(|(facet, edge)| PickDraw::Edge(facet, edge)),
+        1 => (0.0..1.0_f64, 0.0..1.0_f64).prop_map(|(x, y)| PickDraw::Anywhere(x, y)),
+    ];
+    (prop::collection::vec(pick_draw, 2..=4), pick(), pick())
+        .prop_map(|(picks, reading, candidate)| LineDraw::Aligned { picks, reading, candidate })
 }
 
 impl LineDraw {
@@ -104,6 +138,31 @@ impl LineDraw {
                 point: packet.locate(landmark(corner)).expect("a landmark lies on the sheet"),
                 direction: Angle::from_degrees(degrees),
             },
+            LineDraw::Aligned { ref picks, reading, candidate } => {
+                let size = packet.paper().size;
+                let picks: Vec<Pick> = picks
+                    .iter()
+                    .filter_map(|&pick| match pick {
+                        PickDraw::Landmark(a) => Some(Pick::Point(landmark(a))),
+                        PickDraw::Edge(facet, edge_index) => {
+                            let (from, to) = edge((facet, edge_index));
+                            Segment::new(from, to).ok().map(Pick::Line)
+                        }
+                        PickDraw::Anywhere(x, y) => {
+                            Some(Pick::Point(PaperPoint(DVec2::new(x * size.width, y * size.height))))
+                        }
+                    })
+                    .collect();
+                let readings = readings(&picks);
+                let chosen = (!readings.is_empty()).then(|| readings[reading % readings.len()]);
+                let line = chosen.and_then(|pair| {
+                    let candidates = candidate_lines(packet, &pair).ok()?;
+                    let lands = candidates.get(candidate % candidates.len().max(1))?.lands;
+                    Some(LineSpec::Aligned { pair, lands })
+                });
+                // Picks that give no line: a line through two landmarks.
+                line.unwrap_or_else(|| LineSpec::Through(landmark(reading), landmark(reading + 1)))
+            }
             LineDraw::Free((x, y), degrees) => {
                 let size = packet.paper().size;
                 LineSpec::Free {
@@ -379,6 +438,8 @@ fn check_fold_line(before: &Packet, after: &Packet, line: &LineSpec) -> Result<(
         return Err("the fold has no line".to_string());
     };
     let corners = || before.facets().iter().flat_map(|facet| facet.packet_outline().vertices().to_vec());
+    // The mirror that the fold applied to each facet that moved.
+    let mut folded = Vec::new();
     for moved in after.facets().iter().filter(|facet| facet.moved_by.last() == Some(&step)) {
         let centre = moved.outline.centroid();
         let Some(origin) = before.facets().iter().find(|facet| facet.outline.contains(centre)) else {
@@ -389,6 +450,7 @@ fn check_fold_line(before: &Packet, after: &Packet, line: &LineSpec) -> Result<(
         if off > 2.0 * HUNDREDTH_OF_A_MILLIMETRE {
             return Err(format!("the fold puts a corner {off} m from where its line puts it"));
         }
+        folded.push(mirror);
     }
     if let LineSpec::PointOnto { moving, target } = *line {
         let on_packet = |packet: &Packet, point: PaperPoint| packet.locate(point).ok_or("a point lies off the sheet");
@@ -404,6 +466,57 @@ fn check_fold_line(before: &Packet, after: &Packet, line: &LineSpec) -> Result<(
         let miss = landed.distance(to);
         if landed.distance(from) > 1e-9 && miss > allowed * HUNDREDTH_OF_A_MILLIMETRE {
             return Err(format!("the moving point lands {miss} m beside its target"));
+        }
+    }
+    if let LineSpec::Aligned { pair, .. } = *line {
+        check_alignments(before, after, &pair, &folded)?;
+    }
+    Ok(())
+}
+
+/// The alignments of a line of two alignments hold on the folded packet:
+/// a point on the fold lies on the crease (on the line of each mirror in
+/// `folded`, the mirrors that the fold applied), a moving point lies on its
+/// target's line, a moving line passes through its target point, and a
+/// line folded onto itself lies on its own line. Each within 0.04 mm: the
+/// 0.02 mm of every fold (D7), and a hundredth for each of two points that
+/// a corner a hair away stands for. A moving feature whose paper did not
+/// move (its flap was not chosen) is not checked.
+fn check_alignments(before: &Packet, after: &Packet, pair: &Alignments, folded: &[Isometry2]) -> Result<(), String> {
+    let place = |packet: &Packet, point: PaperPoint| packet.locate(point).ok_or("a point lies off the sheet");
+    let moved =
+        |point: PaperPoint| -> Result<bool, String> { Ok(place(before, point)?.distance(place(after, point)?) > 1e-9) };
+    let off_line = |point: DVec2, (a, b): (DVec2, DVec2)| (b - a).normalize().perp_dot(point - a).abs();
+    let allowed = 4.0 * HUNDREDTH_OF_A_MILLIMETRE;
+    let (first, second) = pair.alignments();
+    for alignment in [first, second] {
+        let miss = match alignment {
+            // A mirror moves a point by twice its distance from the mirror's
+            // line, whichever side of it the point lies on.
+            Alignment::OnFold(point) => {
+                let pivot = place(before, point)?;
+                folded.iter().map(|mirror| mirror.apply(pivot).distance(pivot) / 2.0).fold(0.0, f64::max)
+            }
+            Alignment::PointOntoLine { point, line } if moved(point)? => {
+                let (a, b) = line.ends();
+                off_line(place(after, point)?, (place(before, a)?, place(before, b)?))
+            }
+            Alignment::LineOntoPoint { line, point } if moved(line.ends().0)? && moved(line.ends().1)? => {
+                let (a, b) = line.ends();
+                off_line(place(before, point)?, (place(after, a)?, place(after, b)?))
+            }
+            Alignment::LineOntoItself(line) => {
+                let (a, b) = line.ends();
+                let ends = [a, b].map(|end| place(after, end));
+                let line_before = (place(before, a)?, place(before, b)?);
+                ends.into_iter()
+                    .map(|end| end.map(|end| off_line(end, line_before)))
+                    .try_fold(0.0, |most: f64, miss| miss.map(|miss| most.max(miss)))?
+            }
+            _ => 0.0,
+        };
+        if miss > allowed {
+            return Err(format!("the fold misses {alignment:?} by {miss} m"));
         }
     }
     Ok(())
@@ -721,6 +834,11 @@ fn check_program(draw: &ProgramDraw, tally: &mut Tally) -> Result<(), String> {
                 steps.push(step.clone());
                 *tally.entry("step folded".to_string()).or_default() += 1;
                 *tally.entry(format!("step folded: {}", variant(&step))).or_default() += 1;
+                if let LineSpec::Aligned { pair, .. } = step.line() {
+                    let (first, second) = pair.alignments();
+                    let axiom = format!("{} with {}", variant(&first), variant(&second));
+                    *tally.entry(format!("step folded on aligned line: {axiom}")).or_default() += 1;
+                }
             }
             Err(error) => {
                 *tally.entry(format!("step refused: {}", variant(&error))).or_default() += 1;
@@ -783,7 +901,7 @@ fn pairs_draw() -> impl Strategy<Value = PairsDraw> {
     let pick = || 0..1000_usize;
     let any =
         (any::<bool>(), pick(), pick()).prop_map(|(point_onto, a, b)| LineDraw::AnyLandmarks { point_onto, a, b });
-    let line = prop_oneof![1 => line_draw(), 1 => any];
+    let line = prop_oneof![2 => line_draw(), 2 => any, 1 => aligned_draw()];
     (prop::bool::weighted(0.3), prop::collection::vec(step_draw_with(line), 1..=10))
         .prop_map(|(diagonal, steps)| PairsDraw { diagonal, steps })
 }
@@ -808,10 +926,38 @@ fn check_pairs(draw: &PairsDraw, tally: &mut Tally) -> Result<(), String> {
     };
     for step_draw in &draw.steps {
         let step = step_draw.step(&packet);
-        let pair = match fold_pair(&packet, &mirror, &step) {
+        // On a symmetric packet the mirror image of a line that resolves
+        // resolves too: its features lie where the mirror puts the step's.
+        if let LineSpec::Aligned { .. } = step.line()
+            && let Some(across) = mirror.on_paper(&paper)
+            && let Ok(symmetry) = packet_symmetry(&packet, &across)
+            && let Some(image) = mirrored(step.line(), &across, &symmetry)
+            && constructed_line(&paper, packet.facets(), step.line()).is_ok()
+        {
+            let resolved = constructed_line(&paper, packet.facets(), &image);
+            *tally
+                .entry(format!(
+                    "aligned mirror image: {}",
+                    resolved.as_ref().map_or_else(variant, |_| "resolves".into())
+                ))
+                .or_default() += 1;
+            if let Err(error) = resolved {
+                return Err(format!(
+                    "the mirror image of an aligned line is refused as {error:?}\n{image:?}\n{}",
+                    as_text(&steps)
+                ));
+            }
+        }
+        let folded = fold_pair(&packet, &mirror, &step);
+        let pair = match folded {
             Ok(pair) => pair,
             Err(PairError::NoPartner(NoPartner::PacketNotSymmetric { at })) => {
                 return Err(format!("the pairs leave a packet that is not symmetric at {at:?}\n{}", as_text(&steps)));
+            }
+            // A crease moves no paper, so the partner's features lie where
+            // the mirror puts the step's own: an aligned partner must exist.
+            Err(PairError::Partner { error: FoldError::Unaligned(why), .. }) if matches!(step, Step::Crease(_)) => {
+                return Err(format!("the partner of a crease is refused as {why:?}\n{step:?}\n{}", as_text(&steps)));
             }
             Err(error) => {
                 *tally.entry(format!("pair refused: {}", variant(&error))).or_default() += 1;
@@ -1065,6 +1211,19 @@ fn the_check_of_the_fold_line_finds_a_line_that_was_turned() {
     let folded = fold_step(&sheet, &fold_along(onto(at(0.21, 0.297)))).unwrap();
     assert_eq!(check_fold_line(&sheet, &folded, &onto(at(0.21, 0.297))), Ok(()));
     assert!(check_fold_line(&sheet, &folded, &onto(at(0.21, 0.2969))).is_err());
+
+    // A fold along x = 0.1, checked against a point on the fold a tenth of
+    // a millimetre beside it, on either side (R25: the point on the side
+    // that stays does not move, so its distance from the crease counts).
+    let line = Line2::through(DVec2::new(0.1, 0.0), DVec2::new(0.1, 0.297)).unwrap();
+    let folded = fold_step(&sheet, &fold_along(LineSpec::Through(at(0.1, 0.0), at(0.1, 0.297)))).unwrap();
+    let mirror = [Isometry2::reflection(&line)];
+    let bottom = Alignment::LineOntoItself(Segment::new(at(0.0, 0.0), at(0.21, 0.0)).unwrap());
+    let with_pivot = |x: f64| Alignments::new(Alignment::OnFold(at(x, 0.15)), bottom).unwrap();
+    assert_eq!(check_alignments(&sheet, &folded, &with_pivot(0.1), &mirror), Ok(()));
+    for x in [0.0999, 0.1001] {
+        assert!(check_alignments(&sheet, &folded, &with_pivot(x), &mirror).is_err(), "{x}");
+    }
 }
 
 #[test]

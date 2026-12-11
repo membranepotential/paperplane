@@ -25,7 +25,7 @@ The modules import each other in one direction only. In the tables below, each m
 | `paper` | `Paper`, `SheetSize` and the ranges a paper must lie in | none |
 | `overlap` | Which polygons touch or share area: bounding rectangles, the sweep over them, the exact test for two convex polygons | none |
 | `probe` | `probe::calls()`: how often the questions of the fold screen were asked, for a test that a frame at rest asks none | none |
-| `program` | `FoldProgram`, `Step`, `ReverseWay`, `LineSpec`, `FlapChoice`, `Shape`, `Bend`, `Orientation`, `FoldProgram::validate`; and `Motion`, the kind of move of a step | `paper` |
+| `program` | `FoldProgram`, `Step`, `ReverseWay`, `LineSpec`, `FlapChoice`, `Shape`, `Bend`, `Orientation`, `FoldProgram::validate`; and `Motion`, the kind of move of a step. `program/alignments`: `Alignment`, `Alignments`, `Segment`, the pairs that fix a line (D108) | `paper` |
 | `geometry` | `PlaneGeometry`, `Panel`: the output | `paper` |
 | `pile` | `ThickestPlace`: the most layers that lie on each other at one place | `overlap` |
 | `fixtures` | Three hand-made planes for the tests of other crates | `paper`, `geometry` |
@@ -35,9 +35,10 @@ The modules import each other in one direction only. In the tables below, each m
 | `piece` | Splits the facets along a line into pieces, before any rule looks at them | `packet` |
 | `guide` | The guide lines of crease steps, and the faces into which they divide a facet (D71) | `overlap`, `packet` |
 | `joined` | Which facets share an edge on the sheet, and the groups such links connect | `overlap`, `packet` |
-| `error` | `FoldError`, `FoldFailure` | `paper`, `packet`, `place` |
-| `detail` | The finest detail a fold can make: moves a line onto the corners it passes a hair away, refuses one that would cut a sliver (`Sliver`, `NearGuide`) | `packet`, `place`, `piece`, `guide`, `error` |
-| `construction` | From a line construction to a line on the packet | `paper`, `program`, `packet`, `error`, `detail` |
+| `error` | `FoldError`, `FoldFailure`, `Unaligned` | `paper`, `program`, `packet`, `place` |
+| `detail` | The finest detail a fold can make: a point a hair beside a corner means the corner; moves a line onto the corners it passes a hair away, refuses one that would cut a sliver (`Sliver`, `NearGuide`) | `packet`, `place`, `piece`, `guide`, `error` |
+| `aligned` | The lines of two alignments on a packet and the choice by landing (D108): `candidate_lines`, `readings`, `Candidate`, `Pick` | `probe`, `program`, `packet`, `error`, `detail` |
+| `construction` | From a line construction to a line on the packet | `paper`, `program`, `packet`, `error`, `detail`, `aligned` |
 | `crease_pattern` | The creases on the unfolded sheet as a mesh: `Packet::creases`, `Packet::landmarks`, `Crease`, `Landmark` | `paper`, `probe`, `program`, `packet`, `guide`, `detail` |
 | `layers` | The rule that a tuck or reverse fold puts no paper through paper (`PassesThrough`) | `overlap`, `packet`, `joined`, `detail` |
 | `cut` | The cut of a step or bend under the finest-detail rule, the flaps it offers (`Flap`) and the parts that move | `paper`, `program`, `packet`, `place`, `piece`, `guide`, `joined`, `error`, `detail`, `construction` |
@@ -327,7 +328,7 @@ A test builds this example, so it stays true.
 | `mirror` | The line that the two halves of the plane mirror across: `LongCentreLine`, or `Through(a, b)` for two points of the paper. May be left out and is then `LongCentreLine`. |
 | `shape.orientation` | `axis`: a line on the flat packet from the tail toward the nose; its first point is the origin of the plane. `up`: `TowardViewer`, `AwayFromViewer`, `LeftOfAxis`, `RightOfAxis`, or `Turned(pitch: .., roll: ..)` in degrees for a plane whose upper side lies none of these ways (a plane folded by hand; the four names are the cases without pitch and with a roll of 0°, 180°, 90° and -90°). May be left out: the nose is then toward `+y` of the sheet, its front up. |
 
-A line is one of four constructions. A point of the paper is written `((x, y))`, in metres from the bottom left corner of the unfolded sheet.
+A line is one of five constructions. A point of the paper is written `((x, y))`, in metres from the bottom left corner of the unfolded sheet.
 
 | Line | Meaning |
 |---|---|
@@ -335,6 +336,7 @@ A line is one of four constructions. A point of the paper is written `((x, y))`,
 | `PointOnto(moving: a, target: b)` | The fold that puts point `a` on point `b` |
 | `EdgeOnto(moving: (a, b), target: (c, d))` | The fold that lays the edge from `a` to `b` on the line of the edge from `c` to `d`, on the part where that edge lies. The order of the points of an edge does not matter. |
 | `Free(point: (x, y), direction: degrees)` | A line through a place on the packet (not a point of the paper), at an angle from the `+x` axis |
+| `Aligned(pair: (first, second), lands: p)` | A line fixed by two alignments, each `OnFold(p)`, `LineOntoItself((a, b))`, `PointOntoLine(point: p, line: (a, b))` or `LineOntoPoint(line: (a, b), point: p)`: the axioms O4 to O7. Of the lines that meet both, the one whose moving feature lands nearest to `lands`, within 1 mm. A pair that can never fix a line is refused when the file is read. See [lines from two alignments](../../docs/folding/aligned-lines.md). |
 
 The paper on the **left** of the line moves. `PointOnto` and `EdgeOnto` direct their line so that the `moving` point or edge is on the left.
 
@@ -376,6 +378,7 @@ Folding: `fold_step` and `preview_step` return a `FoldError`. A field `at` is a 
 | `FoldError` | Meaning |
 |---|---|
 | `LineUndefined` | The construction gives no line: two of its points coincide or lie off the sheet, the two edges of an `EdgeOnto` lie on one line, or a number is out of range |
+| `Unaligned(Unaligned)` | An `Aligned` line does not exist here: `Parallel` (O7 with parallel lines), `Dependent` (the two alignments are one condition on this packet), `NoLine`, `NoneNear { nearest }` (no line lands within 1 mm of `lands`), `TwoNear` (two lines land equally near) |
 | `LineMissesPaper` | No paper would move, or all of it: the line passes beside the packet or along its edge |
 | `Sliver { at, instead }` | The line would cut a piece narrower than 0.01 mm off a layer that the fold moves: it runs along an edge at a very small angle, or passes several corners closely and no line within 0.01 mm of it goes through all of them |
 | `NearGuide { guide, at, instead }` | The line runs a hair beside the guide line of step `guide`: it would leave a piece of the crease pattern narrower than 0.01 mm. `instead` is the guide line itself, if the step can fold along it. Not for bends. |

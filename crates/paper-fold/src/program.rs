@@ -8,6 +8,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Paper, PaperError, SheetSize};
 
+mod alignments;
+
+pub use alignments::{Alignment, Alignments, AlignmentsError, SamePoint, Segment};
+pub(crate) use alignments::{Incidence, Mover, Pair};
+
 /// A point on the unfolded sheet, in paper coordinates (metres).
 ///
 /// Fold lines are defined by points on the paper, not by coordinates on the
@@ -33,6 +38,12 @@ pub enum LineSpec {
     EdgeOnto { moving: (PaperPoint, PaperPoint), target: (PaperPoint, PaperPoint) },
     /// A line drawn freely, in packet coordinates.
     Free { point: DVec2, direction: Angle },
+    /// The fold that meets two alignments of one equation each (D108):
+    /// Huzita–Justin axioms O4 to O7. A pair can give several lines; the
+    /// step takes the one whose moving feature lands nearest to `lands`
+    /// (see [`crate::Candidate::lands`]), within
+    /// [`crate::LANDING_TOLERANCE`].
+    Aligned { pair: Alignments, lands: PaperPoint },
 }
 
 /// A [`LineSpec::Free`] line passes through a point at most this far from
@@ -67,6 +78,7 @@ impl LineSpec {
             LineSpec::EdgeOnto { moving, target } => {
                 [moving.0, moving.1, target.0, target.1].into_iter().try_for_each(on_sheet)
             }
+            LineSpec::Aligned { pair, lands } => pair.points().into_iter().chain([lands]).try_for_each(on_sheet),
             LineSpec::Free { point, direction } => {
                 // A point that is not a number is not near the origin either.
                 let near = point.length() <= MAX_FREE_DISTANCE;

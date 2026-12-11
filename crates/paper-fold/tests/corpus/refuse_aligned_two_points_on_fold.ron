@@ -1,0 +1,21 @@
+// Refused on purpose: a line of two alignments that are both "a point on
+// the fold". That line is `Through`, and one line has one spelling (D108).
+// Expected: refused when it is read. Paper: A4, 80 g/m², portrait.
+(
+    paper: (
+        size: (width: 0.21, height: 0.297),
+        grammage: 80.0,
+        thickness: 0.1,
+    ),
+    steps: [
+        Fold(
+            line: Aligned(pair: (OnFold(((0.1, 0.0))), OnFold(((0.1, 0.297)))), lands: ((0.1, 0.0))),
+            direction: Valley,
+            flaps: All,
+        ),
+    ],
+    shape: (
+        hinges: [],
+        bends: [],
+    ),
+)
