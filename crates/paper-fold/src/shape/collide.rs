@@ -328,7 +328,7 @@ mod tests {
     /// The floor from x = 0.02 to 0.12, y = 0 to 0.1, at z = 0.002. A
     /// triangle stands across its middle, y = 0.05, with one corner 4 mm
     /// below it and two corners 34 mm above it. Two edges of the triangle go
-    /// through the floor at x = 0.1096 and x = 0.1193, 0.7 mm and more inside
+    /// through the floor at x = 0.1087 and x = 0.1193, 0.7 mm and more inside
     /// its edge: no corner and no edge of one sheet comes near the other, so
     /// only the check for an edge through the inside of a sheet sees it.
     #[test]

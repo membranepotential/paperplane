@@ -7,9 +7,9 @@
 //! check (see `motion.rs`). Condition 3 is reached by a tuck below. For
 //! conditions 2 and 4 the tests take a legal packet, move facets into a
 //! wrong order by hand, and ask the check directly, as the test of
-//! condition 1 in `layers.rs` does: the fuzz run of 2026-12-11 met
-//! condition 4 in one program of about 160,000, and condition 2 only in
-//! reverse folds, which another round is changing.
+//! condition 1 in `layers.rs` does. No tuck builds those orders; reverse
+//! folds can, and the rule for reverse folds is being changed by another
+//! round, so a whole program for conditions 2 and 4 is still missing.
 
 use paper_geom::{Angle, DVec2};
 
