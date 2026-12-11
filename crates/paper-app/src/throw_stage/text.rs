@@ -59,6 +59,9 @@ pub const LOOPS: &str = "rears up";
 /// Beside the mark of the slowest speed at which a throw can fold the
 /// plane up (`Airframe::can_fold_from`, D77).
 pub const MAY_FOLD: &str = "can fold up";
+/// Under the speed slider while the scan for that mark runs (D77): without
+/// it, a slider without a mark would read as "never folds up".
+pub const SEEKING_MARK: &str = "Looking for the speed it can fold up at.";
 
 pub fn strength(strength: Strength) -> &'static str {
     match strength {

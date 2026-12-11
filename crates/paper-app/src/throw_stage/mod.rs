@@ -69,6 +69,7 @@ mod scene;
 mod session;
 mod told;
 
+pub use self::flight::MOST_SCAN_FRAMES;
 pub use self::told::{Told, ToldFlight, ToldPhase};
 
 use self::session::Session;
@@ -286,6 +287,13 @@ pub struct ThrowStage {
 }
 
 impl ThrowStage {
+    /// Whether the screen scans for the mark "can fold up" (D77): bounded
+    /// work of at most [`MOST_SCAN_FRAMES`] frames, for which it asks for
+    /// frames without input.
+    pub fn scans_for_mark(&self) -> bool {
+        self.session.as_ref().is_ok_and(|session| session.airframe.scans())
+    }
+
     /// The stage as the player enters the Throw step with `plane`. `state`
     /// is what the screen kept from earlier visits: the flight record stays
     /// if it is this plane's and starts anew otherwise, and the plane's

@@ -333,8 +333,11 @@ fn the_mark_can_fold_up_follows_the_paper() {
     let angles = player.state().angles;
     player.app.click("throw-bends").expect("the switch is there");
     assert_eq!(player.session().can_fold_from(angles, Paper::Bending), None, "no mark while it is scanned for");
+    player.app.advance(FRAME);
+    assert!(player.app.shows_text(text::SEEKING_MARK), "and a line under the slider says so");
     player.until_bent();
     player.until_marked(Paper::Bending);
+    assert!(!player.tells(text::SEEKING_MARK), "the line goes with the scan");
     let shown = player.session().can_fold_from(angles, Paper::Bending).expect("the screen scanned for it");
     let mut basic = airframe(Preset::TheBasic);
     while basic.search_folds(angles, Paper::Bending, &Environment::default()) {}

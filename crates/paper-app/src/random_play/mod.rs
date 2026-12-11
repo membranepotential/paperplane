@@ -462,22 +462,31 @@ impl Player {
     /// once when it asks for one, a later frame after the time it asks for.
     /// A field that has the keyboard blinks its text cursor, a frame each
     /// half second, as long as it has it: that counts as rest.
+    ///
+    /// The throw screen's scan for the mark "can fold up" (D77) is bounded
+    /// work: its frames count apart, up to the most a scan can take
+    /// ([`crate::throw_stage::MOST_SCAN_FRAMES`]), so a scan that never
+    /// ends is still found.
     fn rest(&mut self) -> Checked {
         // Seconds without input in all, and since the last flight, replay
-        // or series was on screen.
-        let (mut passed, mut still) = (0.0, 0.0);
+        // or series was on screen; frames of the scan for the mark.
+        let (mut passed, mut still, mut scanning) = (0.0, 0.0, 0_usize);
         loop {
             let after = self.app.repaint_after();
             let blinks = self.app.core().egui_ctx().egui_wants_keyboard_input() && after >= BLINK;
             if after >= AWAKE || blinks {
                 return self.first_new(checks::at_rest(&self.app).into_iter().collect());
             }
-            let phase = match self.app.core().app().stage() {
-                Stage::Throw(stage) => stage.told().map(|told| told.phase),
-                _ => None,
+            let (phase, scans) = match self.app.core().app().stage() {
+                Stage::Throw(stage) => (stage.told().map(|told| told.phase), stage.scans_for_mark()),
+                _ => (None, false),
             };
             if matches!(phase, Some(ToldPhase::Flying | ToldPhase::Series | ToldPhase::Replay)) {
                 still = 0.0;
+            }
+            if scanning > crate::throw_stage::MOST_SCAN_FRAMES {
+                let detail = format!("the scan for the mark \"can fold up\" takes more than {scanning} frames");
+                return Err(Finding::new(Check::NeverRests, detail));
             }
             if passed > REST_IN_FLIGHT || still > REST_WITHIN {
                 let detail = format!(
@@ -487,8 +496,12 @@ impl Player {
                 return Err(Finding::new(Check::NeverRests, detail));
             }
             let seconds = if after.is_zero() { 1.0 / 60.0 } else { after.as_secs_f64() };
-            passed += seconds;
-            still += seconds;
+            if scans {
+                scanning += 1;
+            } else {
+                passed += seconds;
+                still += seconds;
+            }
             match after.is_zero() {
                 true => self.frame(|app| app.advance(0.0))?,
                 false => self.frame(|app| app.pause(seconds))?,

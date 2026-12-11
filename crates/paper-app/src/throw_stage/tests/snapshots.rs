@@ -40,6 +40,10 @@ fn pinned(mut player: Player) -> Player {
     assert!(handling.throw_speeds().is_some(), "the gauge has its band");
     player.session().airframe.handles_as(handling);
     player.app.advance(FRAME);
+    // A reference shows the panel after the scan for the mark "can fold
+    // up", not at the moment of it that its frames reached.
+    let paper = player.state().paper;
+    player.until_marked(paper);
     player
 }
 

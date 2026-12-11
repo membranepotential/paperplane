@@ -18,8 +18,9 @@
 //! throw needs the plane's bending model, whichever the paper.
 //! [`Stepper::new`](in_flight::Stepper::new) is the one place that
 //! chooses how a throw flies; the test throws of the scan for the mark
-//! "can fold up" (D77) fly through it too. No frame waits for the bending
-//! model: a throw asked for before it is there waits in the hand.
+//! "can fold up" (D77) fly through it too. The bending model is taken
+//! after a second of frames: a throw asked for before then waits in the
+//! hand.
 //!
 //! | Module | What it holds |
 //! |---|---|
@@ -39,8 +40,11 @@ mod fold_search;
 mod in_flight;
 
 pub use self::airframe::{Airframe, Airframes, Missing, is_flat_sheet};
+#[cfg(test)]
+pub(crate) use self::bending::READY_AFTER;
 pub use self::bending::{RUNS_BESIDE, Readiness, Unbendable};
 pub use self::flown::{Flown, Path, Reading, pose};
+pub use self::fold_search::MOST_SCAN_FRAMES;
 pub use self::in_flight::{Flight, Pace, interval};
 
 use std::cell::Cell;

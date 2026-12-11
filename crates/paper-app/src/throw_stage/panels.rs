@@ -217,6 +217,9 @@ fn throw_panel(ui: &mut Ui, session: &Session, state: &mut ThrowState, touch: bo
             if session.can_fold_from(marked, state.paper).is_some() {
                 widgets::note(ui, &text::fold_mark_for(marked.elevation));
             }
+            if session.airframe.seeks_mark(marked, state.paper) {
+                widgets::note(ui, text::SEEKING_MARK);
+            }
             widgets::note(ui, &text::release_error(handling.yaw_stability(), state.paper));
             refused(ui);
             widgets::separator(ui);
@@ -232,6 +235,9 @@ fn throw_panel(ui: &mut Ui, session: &Session, state: &mut ThrowState, touch: bo
             widgets::separator(ui);
             let folds = session.can_fold_from(state.mark_angles(), state.paper);
             speed_slider(ui, &mut state.speed, handling.throw_speeds().as_ref(), folds);
+            if session.airframe.seeks_mark(state.mark_angles(), state.paper) {
+                widgets::note(ui, text::SEEKING_MARK);
+            }
             // Right under the band it explains.
             widgets::note(ui, &text::speeds(handling, state.paper));
             widgets::note(ui, &text::release_error(handling.yaw_stability(), state.paper));
@@ -256,7 +262,7 @@ fn throw_panel(ui: &mut Ui, session: &Session, state: &mut ThrowState, touch: bo
 ///
 /// With the switch off the wait is told only where it blocks a frame, in
 /// the browser: natively the model comes on its thread, and a line shown
-/// for 0.75 s at every first visit of a plane would move the controls under
+/// for a second at every first visit of a plane would move the controls under
 /// it while the player reaches for them.
 fn paper_note(ui: &mut Ui, session: &Session, paper: Paper) {
     match (paper, session.airframe.readiness()) {

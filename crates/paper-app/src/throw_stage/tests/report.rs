@@ -383,11 +383,13 @@ fn a_plane_that_folds_up_in_the_hand_states_no_flight() {
 #[test]
 fn the_throw_panel_draws_the_balance_of_the_plane() {
     // It shows without scrolling in both ways to throw: with the exact
-    // values it stands after the speed and the angle.
+    // values it stands after the speed and the angle. While the scan for
+    // the mark runs, its line pushes the last row out of sight (D77).
     for mode in [ThrowMode::AimAndHold, ThrowMode::Exact] {
         let mut player = Player::desktop();
         player.state().mode = mode;
         player.app.advance(FRAME);
+        player.until_marked(Paper::Stiff);
         let balance = player.handling().balance;
         let drawing = player.app.control("balance").expect("the drawing is in the throw panel").rect;
         // A control's rectangle is the part of it that shows.
