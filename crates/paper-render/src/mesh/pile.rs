@@ -9,8 +9,9 @@ use paper_geom::DVec3;
 
 use crate::Exaggeration;
 
+use super::covers::PARALLEL;
 use super::shown::Shown;
-use super::stacking::{PARALLEL, Stacking};
+use super::stacking::Stacking;
 
 /// How one stack of layers spreads when the thickness is exaggerated.
 ///

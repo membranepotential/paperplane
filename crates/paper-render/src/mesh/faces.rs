@@ -6,10 +6,10 @@
 use paper_fold::{Panel, PaperSide};
 use paper_geom::{ConvexPolygon, DVec2, DVec3, Line2};
 
+use super::covers::Cover;
 use super::crevice::{CREVICE_SIDE_FADE, ClosingFold, CreviceSlots, EdgeBend, SIDES};
 use super::flat::{Box2, PanelFrame, barycentric, cut_along, distance_outside, sides, widened};
 use super::shown::Shown;
-use super::stacking::Cover;
 use super::vertex::{Corner, Crevice, Surface};
 
 /// A part of a panel where the same layers lie.

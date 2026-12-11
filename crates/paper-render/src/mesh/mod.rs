@@ -23,6 +23,7 @@
 //! between close layers). The mesh stays in the plane frame; the renderer
 //! places it with the plane's pose.
 
+mod covers;
 mod creases;
 mod crevice;
 mod edges;

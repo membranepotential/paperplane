@@ -2,7 +2,7 @@ use paper_fold::fixtures::{dart, flat_sheet, weighted_plate};
 use paper_fold::{Paper, PaperSide, SheetSize};
 use paper_geom::{AREA_EPS, DVec2, Grammage, Thickness};
 
-use super::stacking::box3;
+use super::covers::box3;
 use super::vertex::Surface;
 use super::*;
 
