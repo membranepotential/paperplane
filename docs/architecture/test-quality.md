@@ -6,7 +6,7 @@ Measured on 2026-12-11 with mutation testing. The tests of `paper-geom` and `pap
 
 Decisions on this page: none. This page is a measurement, not a design.
 
-Related: [architecture](README.md), [docs index](../README.md). Rows for the gaps in `../WEAKNESSES.md` are not made yet; the owner decides which become rows.
+Related: [architecture](README.md), [docs index](../README.md). The gaps are rows 117 to 121 of [the weakness list](../WEAKNESSES.md).
 
 ## How it was run
 

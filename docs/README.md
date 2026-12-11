@@ -9,7 +9,7 @@ This folder describes the program as it is on `main`: why it is built the way it
 | Document | Read it for |
 |---|---|
 | [Design decisions](#design-decisions) | Every decision record, from D1 to the last row of the table, each kept with the topic it shapes; some numbers were never used. A change that departs from a decision updates the decision in the same commit, with reasons. |
-| [architecture/](architecture/README.md) | Language, renderer, crates, data flow, conventions, tests, web build. The session log: [design](architecture/logging.md), [where it is and how to read it](architecture/session-log.md). |
+| [architecture/](architecture/README.md) | Language, renderer, crates, data flow, conventions, tests, web build. The session log: [design](architecture/logging.md), [where it is and how to read it](architecture/session-log.md). What the tests do not notice: [test quality](architecture/test-quality.md), a mutation testing run. |
 | [folding/](folding/README.md) | The plane model: fold steps, rules, layers, thickness, creases, preset planes. How the engine computes it, with the mathematics: [folding/model.md](folding/model.md). |
 | [flight/](flight/README.md) | The physics: mass, air forces, integration, validation. How the model computes a flight, with the mathematics, and what it leaves out: [flight/model.md](flight/model.md). Measurements on real paper, with the steps for the owner: [flight/measurements.md](flight/measurements.md). |
 | [rendering/](rendering/README.md) | The look and the renderer. How a frame is made, with the equations: [rendering/model.md](rendering/model.md). |
