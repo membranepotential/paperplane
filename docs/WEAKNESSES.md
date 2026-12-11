@@ -8,11 +8,11 @@ Sources are abbreviated: "row N" is a row of [REQUESTS.md](REQUESTS.md); R13 to 
 
 ## Counts
 
-106 rows (105 when compiled, two added since: rows 106 and 107; row 1, the two halls, left the list with bundle 3 on 2026-12-11; the numbers of the other rows stay).
+107 rows (105 when compiled, three added since: rows 106 to 108; row 1, the two halls, left the list with bundle 3 on 2026-12-11; the numbers of the other rows stay).
 
 | Rank | 1A | 1B | 1C | 2A | 2B | 2C | 3A | 3B | 3C |
 |---|---|---|---|---|---|---|---|---|---|
-| Rows | 5 | 0 | 1 | 20 | 21 | 10 | 20 | 20 | 9 |
+| Rows | 5 | 0 | 1 | 20 | 22 | 10 | 20 | 20 | 9 |
 
 | Area | Rows | of them rank 1 | rank 2 |
 |---|---|---|---|
@@ -22,7 +22,7 @@ Sources are abbreviated: "row N" is a row of [REQUESTS.md](REQUESTS.md); R13 to 
 | tests and tools | 12 | 0 | 0 |
 | gallery and saving | 11 | 1 | 5 |
 | look | 10 | 0 | 6 |
-| bending | 8 | 1 | 4 |
+| bending | 9 | 1 | 5 |
 | browser | 5 | 0 | 2 |
 | docs | 5 | 0 | 0 |
 | fold engine | 5 | 0 | 0 |
@@ -112,6 +112,7 @@ No row is 1B: every rank-1 row either has a known cause and a round (1A) or need
 | 71 | With bending on, darts look and fly the same; the owner finds plane and folds too stiff | The same throw: 8.06 m bending, 8.03 m stiff; "I don't see difference" | bending | row 75; `flexible-plane.md` "Measured in the build"; R15 closing; `measurements.md` D85 | 2 | C: the evidence disagrees: the owner sees too stiff, his coin reading says the real corner is stiffer than the model; his readings cannot pick `κ`; a closing stiffness is unmeasured for copy paper | waits for the owner (experiments 1, 2, 7) | Experiment 1 (hanging sheet, both directions) and experiment 2 at place B with photos; experiment 7 for the damping |
 | 72 | Bending flights from 27 m/s depend on how often the air's loads are renewed, and on the 12 mm mesh | Throw 25: peak bend 85° when the lattice loads are renewed every 4 steps, 71° every step, whatever the integration step; 53° on an 8 mm mesh. Past 45° the linear modes are shapes paper cannot take | bending | H7 (a), (c); F-bend, question 4 (it corrects H7: the step is not the cause) | 2 (1 until row 6 caps the slider) | A for the two causes found (renew every step, +47 % cost; build the mesh at 8 mm), which bring 27 m/s within 1 % of the limit; B for the shapes past 45° | planned: the flight model's first slice (numerics), after the design page | |
 | 107 | The air sees every surface as a clean thin plate | A folded front edge is round and 0.2 to 1 mm thick, layers end in steps, the keel is a body with a blunt rear: none is in the model. The one measured whole plane has four times a clean plate's least drag; whether a blunt front edge changes how the force moves with the angle (which decides the glide of a flat sheet) is unknown | flight model | row 131; `docs/flight/model.md` 14.5, 14.6; research 16 "My conclusion" | 2: sign and size unknown | C: no measurement to set a correction by | planned as measurements only: a folded-front section in the flow simulation, front-edge thickness noted in the corpus, the owner's sheet with 0 to 14 folds (ROADMAP step 5) | |
+| 108 | At 25 m/s the dart flies 13 % further with one bending shape than with eight | 14.7 m against 13.0 m since the force on a turning plate (D103) is in; 4 % before. The check that compared them is narrowed to 20 m/s (D46, "A check narrowed on 2026-12-11"). Whether eight shapes are enough at 25 m/s is not shown | bending | report `.claude/reports/n2-flight-slices.md`; `flexible-plane.md` D46 | 2 | B: compare 8 against 16 shapes at 20 to 25 m/s; the answer may be that the limit of the throw screen falls | not planned: for the review of the flight bundle | |
 | 73 | A bending flight in the browser plays at about 28 frames a second | 0.6 s per second of flight against a budget of 0.2 s | browser | D73 "Measured"; ROADMAP step 3.6; TRY-IT bending row; `flexible-plane.md` "Cost"; row 59 | 2 | C: needs a cheaper air model; the bending itself costs 0.074 to 0.090 s (measured in Node, not in a tab) | planned: slice 4e | Profile a bending flight in a browser tab to find where the other 0.5 s go |
 | 74 | The shadow of a plane high in the hall flickers | Turned 0.5° per frame its darkness changes by 6 % at 3 m, 21 % at 5 m, 40 % at 9 m | look | TRY-IT shadows row; `docs/rendering/README.md` D75 "Still open"; G5 "Weak or open" | 2 | C: needs a coverage level; D33 rejected the second texture WebGL2 forbids | **not planned** | An experiment (my proposal) whether coverage fits into the existing shadow texture |
 | 75 | A real dart's keel stands open when it lies free; ours is shut | | look | row 105 (second part); P1; `measurements.md` photos; ROADMAP step 5 | 2 | C: the rest angle is unmeasured | waits for the owner (experiment 4), then step 5 | Experiment 4 (how far the keel opens with time) |

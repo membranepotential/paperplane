@@ -105,7 +105,7 @@ Each slice is one round, merges alone, and brings the tests of its target. No sl
 |---|---|---|
 | 4a | The paper's values (bending stiffness along and across the fibres, fibre direction, fold stiffness) become optional fields of `paper` in the fold program file; the default is the premium paper | 116 |
 | N1 | The air's force on a turning plate ([D103](flight/next-model.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others)): a dropped blank sheet no longer turns over; the ground effect text in [flight/model.md](flight/model.md) corrected. Replaces slice 4b, whose plate law failed its review | 65, 67, 74 in part |
-| N2 | Hard throws give one result: the air's loads renewed every step, an 8 mm mesh (D104) | 80 |
+| N2 | Hard throws do not depend on the step: the air's loads renewed every step. Built on its branch. The 8 mm mesh of D104 is withdrawn: two checks fail on it, as [D70](flight/flexible-plane.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated) had recorded; the mesh waits for D106 | 80 |
 | N3 | The mesh solved with exact angles as the reference of the tests (D105) | 113 |
 | 4c | Paper bends inside a part: waits until a method passes the test of [D106](flight/next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet); experiments E1 to E3 of the design page come first | 74, 75 |
 | 4d | Folds as the design says | 111 |
