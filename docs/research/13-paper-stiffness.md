@@ -1,6 +1,6 @@
 # Research: how stiff 80 g/m² copy paper and its creases are
 
-*Researched on 2026-12-11 (round I), after the owner's first measurement by hand. Every number below comes from a source opened in this round, unless it is marked **search summary only** (read in a search result, not in the source) or **unverified**. Numbers marked **our calculation** were computed here from the cited inputs; the two scripts are kept outside git (see [Our calculations](#our-calculations)).*
+*Researched on 2026-12-11 (round I), after the owner's first measurement by hand. Every number below comes from a source opened in this round, unless it is marked **search summary only** (read in a search result, not in the source) or **unverified**. Numbers marked **our calculation** were computed here from the cited inputs; the scripts are in the folder `library/scripts/` of the checkout, which git ignores (see [Our calculations](#our-calculations)).*
 
 *Second pass, same day: the owner fetched four papers that the first pass could not reach (Pradier et al. 2016, Thiria and Adda-Bedia 2011, Yoshihara and Yoshinobu 2014, and Liu and Hsiao 2012). They were read first-hand; values marked **read from figure** were taken off a plot rendered at 200 to 300 dpi, with the reading error given. The copies lie in the folder `library/` of the checkout, which git ignores.*
 
@@ -99,7 +99,7 @@ D = F l² / (3 b α)
   = F · (0.050 m)² / (3 · 0.038 m · 0.2618)  =  8.38·10⁻² m · F      (l = 50 mm, 15°)
 ```
 
-This is the formula `S_b = 60 F l² / (π φ b)` of the L&W data sheet that round 07 used. One slip in our docs: [flexible-plane.md](../flight/flexible-plane.md#how-far-the-paper-bends-checked) writes the factor as `3.35·10⁻³ m²·F`; the unit is m, not m², since N × m gives N·m.
+This is the formula `S_b = 60 F l² / (π φ b)` of the L&W data sheet that round 07 used. One slip in our docs: [flexible-plane.md](../flight/flexible-plane.md#how-far-the-paper-bends-checked) writes the factor as `3.35·10⁻³ m²·F`; the unit is m, not m², since N × m gives N·m. *State on 2026-12-11:* not yet made in `flexible-plane.md`; the pages of `docs/flight/` are corrected in a later round.
 
 **The large angle.** At 15° the strip is no longer a small deflection. We solved the elastica (the exact equation of a bent strip) for the test: the clamp turned by 15°, the force normal to the chord, the knife at radial distance `l`. The force is 0.778 `D b / l²` against 0.785 from the formula, so the formula gives `D` 0.9 % too low (**our calculation**, `elastica15.py`; at 5° the error is 0.1 %). The strip's slope at the knife is 22.5°.
 
@@ -190,7 +190,7 @@ No measurement of `κ` on 80 g/m² copy paper exists in what we found. The neare
 | Grey, Scarpa, Schenk, Mech. Res. Commun. 2020 | Card 300 g/m², **perforated fold line** (half the line cut away), fifth cycle | Opening from the folded rest: 0.013 to 0.018 N (67° to 140°); closing from flat: 0.017 N (120°) to 0.057 N (90°) and 0.13 N (60°); their model value 0.067 N. Scaled to 80 g/m²: 0.0007 to 0.0034 N opening, 0.003 to 0.011 N closing at 90° | Opened and closed in a testing machine, 1 mm/s | Paper, opened (third pass); **read from figure** (Fig. 3b) |
 | Yasuda et al. 2013 | Paper, 0.27 mm | 0.106 N | Cycled | Second-hand (Filipov et al. 2017) |
 | Kaufmann and Li 2020, arXiv 2008.07421 | Drawing paper 150 g/m², perforated crease | 0.047 ± 0.011 N | Holes cut by a plotter | Round 07 and FX4 |
-| arXiv 2604.12711 (tubular origami) | **Laser-cut cardboard with a perforation pattern at each crease** | 0.03 N ("bending stiffness per unit length obtained from experimental tests on crease specimens") | Perforated, not pressed | HTML version, opened. Corrects our docs, which list this 0.03 N without its material: it is no paper crease |
+| arXiv 2604.12711 (tubular origami) | **Laser-cut cardboard with a perforation pattern at each crease** | 0.03 N ("bending stiffness per unit length obtained from experimental tests on crease specimens") | Perforated, not pressed | HTML version, opened. Corrects our docs, which list this 0.03 N without its material: it is no paper crease (state on 2026-12-11: not yet made in `flexible-plane.md`; a later round corrects the pages of `docs/flight/`) |
 | Princeton, Resch pattern, IJMS 2023 | "Ice paper", 320 g/m² | 0.102 N/rad, neutral angle about 104° | Unit per length unclear | **Search summary only** (the PDF returned 404) |
 
 ### Pradier et al. 2016, first-hand
@@ -368,7 +368,7 @@ The third pass read the second pass's items 1 (Grey, Scarpa and Schenk 2020) and
 
 ## Our calculations
 
-Three short Python scripts, kept in the session's scratch folder and not in git:
+Three short Python scripts, kept in `library/scripts/` of the checkout (not in the repository; the folder is ignored; listed in `library/README.md`):
 
 - `grey_convert.py` (third pass): Grey's stiffness per fold to `κ`, the scaling to 80 g/m², the hysteresis gap, the effect of a closing stiffness on the coin's sag, and the check that Fellers' Eq. 1 equals ours.
 

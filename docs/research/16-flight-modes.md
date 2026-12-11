@@ -328,7 +328,7 @@ Each point: what the paper measured, what I conclude, the size of the difference
 
 ## What should change on other pages
 
-I did not edit these pages.
+I did not edit these pages when I wrote this list. The list stays as the record of what was wrong. *Made on 2026-12-11* (a later round): the changes to pages 02, 06 and 12 below (on page 02: the centre-of-pressure sentence and the water map; on page 06: the note on Li's 1.9 and on rotational drag and the link to this page; on page 12: the six items, as the section "Asked for by page 16"). *Not made:* the changes to `flight/README.md` and `flight/model.md` (a later round).
 
 - **[02: aerodynamics](02-aerodynamics.md):** the table "0 and 0.08 tumbling ... 0.31 diving" is right for paper in air; add the water map with its borders and a link here. The sentence "at large angles it moves back toward mid-chord" should read "at large angles it lies 0.12 to 0.13 chords ahead of mid-chord and reaches mid-chord at 90°". The model limits listed there are confirmed.
 - **[06: aerodynamic data](06-aerodynamic-data.md):** "Is there a better model than Li et al.?" can link here; the separated normal force table should note that Li's 1.9 is for a plate spanning the tunnel. "Rotational drag" says our strips need no extra term: true about mid-chord, not about an offset centre of mass (point 3).
