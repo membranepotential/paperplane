@@ -62,6 +62,7 @@ Three rounds in parallel, each with its own folder of `paper-app`, then a fourth
 | Plane page and saving | One main button on a plane's page, the step tabs open the shown plane, saving asks for a name, rename in the normal view, a quit button | 90 to 94 | `gallery/`, `core/`, `storage/` |
 | Fold screen tools | Tools as free buttons over the view instead of the bottom bar, Enter folds, fold modes that can be found (reverse fold and tuck), the crease pattern can be magnified, "balanced" reworded, the corner bend on a shaped plane | 95 to 100, 103, 104 | `fold_stage/` |
 | Flight insight | Arrows for lift and drag on the flying plane | 82 | `throw_stage/` after the throw loop, `paper-render` after "plane look" |
+| Layers that meet | The keel's two walls touch where only two layers lie between them, and wing and keel stay joined at the tail: a facet gets its height per region of the stack, and stacks that share a crease are lifted together (causes found by round "plane look") | 105, 106 | `paper-fold` layer heights, `paper-render/src/mesh/pile.rs` |
 
 Check: each round replays the owner's two recorded sessions and adds a test per remark; then one review of what a player sees, on the built program, and a fix round. These merge as bundle 3, with a new build and a new [TRY-IT.md](TRY-IT.md) for the owner.
 
