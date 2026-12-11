@@ -52,13 +52,13 @@ function run_plate3(c::Case; aspect, boxz=aspect + 2.5, mem=Array, log=stdout)
     if k === nothing
         io = open(path, "w")
         println(io, "# ", c, " aspect=", aspect, " boxz=", boxz)
-        println(io, "# istar=", istar(c), " N=", N, " Nz=", Nz, " m=", m, " I=", I, " g=", g)
+        println(io, "# istar=", istar(c), " N=", N, " Nz=", Nz, " m=", m, " I=", I, " g=", g, " ", produced_by(mem, T))
         println(io, "t,x,y,theta,vx,vy,omega,fx,fy,mom,ax,ay,alpha,dt,iters")
     else
         restore_flow!(flow, k)
         t, step = k.t, k.step
         io = reopen(path, k.pos)
-        @printf(log, "%s continues at t=%.3f (step %d)\n", c.name, t / L, step)
+        @printf(log, "%s continues at t=%.3f (step %d) on %s\n", c.name, t / L, step, produced_by(mem, T))
     end
     step0 = step; next_ckpt = t + c.checkpoint * L; complete = true
     F = SA[0.0, 0.0]; M = 0.0; iters = 0

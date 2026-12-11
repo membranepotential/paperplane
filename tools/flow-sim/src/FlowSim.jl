@@ -221,8 +221,7 @@ end
 Writes `<out>/<name>.csv` (time series in chords and `ut`) and, with `every > 0`, raw
 vorticity fields `<out>/<name>-fields/NNNN.f32` with an index `frames.csv`.
 """
-function run_case(c::Case; mem=Array, log=stdout)
-    T = Float32
+function run_case(c::Case; mem=Array, log=stdout, T=Float32)
     L = c.L
     N = round(Int, c.box * L)
     a, b = T(L / 2), T(c.beta * L / 2)
@@ -240,7 +239,7 @@ function run_case(c::Case; mem=Array, log=stdout)
     mkpath(c.out)
     path = joinpath(c.out, c.name * ".csv")
     isfile(done_path(c)) && (println(log, c.name, " is complete already"); return path, nothing)
-    key = run_key(c)
+    key = T === Float32 ? run_key(c) : run_key(c, "precision=$T")
     k = load_checkpoint(c, key)
     s = k === nothing ? BodyState(SA[0.0, 0.0], θ0, c.speed0 * SA[cos(γ0), sin(γ0)], c.spin0 / L, SA[0.0, 0.0], 0.0) : k.s
 
@@ -255,7 +254,7 @@ function run_case(c::Case; mem=Array, log=stdout)
     if k === nothing
         io = open(path, "w")
         println(io, "# ", c)
-        println(io, "# istar=", istar(c), " N=", N, " m=", m, " I=", I, " g=", g, " area=", A)
+        println(io, "# istar=", istar(c), " N=", N, " m=", m, " I=", I, " g=", g, " area=", A, " ", produced_by(mem, T))
         println(io, "t,x,y,theta,vx,vy,omega,fx,fy,mom,ax,ay,alpha,dt,iters")
         if c.every > 0
             mkpath(fields)
@@ -268,7 +267,7 @@ function run_case(c::Case; mem=Array, log=stdout)
         t, step, nframe, next_frame = k.t, k.step, k.nframe, k.next_frame
         io = reopen(path, k.pos)
         c.every > 0 && (frames = reopen(joinpath(fields, "frames.csv"), k.fpos))
-        @printf(log, "%s continues at t=%.3f (step %d)\n", c.name, t / L, step)
+        @printf(log, "%s continues at t=%.3f (step %d) on %s\n", c.name, t / L, step, produced_by(mem, T))
     end
     step0 = step; next_ckpt = t + c.checkpoint * L; complete = true
     F = SA[0.0, 0.0]; M = 0.0; iters = 0

@@ -246,7 +246,7 @@ function run_chain(c::Case; stiffness, links=24, mem=Array, log=stdout)
     if k === nothing
         io = open(path, "w")
         println(io, "# ", c, " stiffness=", stiffness, " links=", links)
-        println(io, "# istar=", istar(c), " N=", N, " m=", m, " g=", g)
+        println(io, "# istar=", istar(c), " N=", N, " m=", m, " g=", g, " ", produced_by(mem, T))
         println(io, "t,x,y,theta,vx,vy,omega,fx,fy,mom,bend,length,dt,iters")
         if c.every > 0
             mkpath(fields)
@@ -264,7 +264,7 @@ function run_chain(c::Case; stiffness, links=24, mem=Array, log=stdout)
             frames = reopen(joinpath(fields, "frames.csv"), k.fpos)
             shapes = reopen(joinpath(fields, "shapes.csv"), k.spos)
         end
-        @printf(log, "%s continues at t=%.3f (step %d)\n", c.name, t / L, step)
+        @printf(log, "%s continues at t=%.3f (step %d) on %s\n", c.name, t / L, step, produced_by(mem, T))
     end
     step0 = step; next_ckpt = t + c.checkpoint * L; complete = true
     f = [SA[0.0, 0.0] for _ in 1:links+1]

@@ -44,6 +44,9 @@ function restore_flow!(flow, k)
     copyto!(flow.u, k.u); copyto!(flow.p, k.p); flow.Δt[end] = k.dt
 end
 
+"Which machine, processor or graphics card, and number format produce a run's numbers."
+produced_by(mem, T) = "machine=$(gethostname()) backend=$(mem === Array ? "CPU-$(Threads.nthreads())-threads" : "GPU-$(nameof(mem))") precision=$T"
+
 "Open a series file to go on at byte `pos`: what lies behind it was written after the checkpoint."
 function reopen(path, pos)
     io = open(path, "r+"); truncate(io, pos); seekend(io); io

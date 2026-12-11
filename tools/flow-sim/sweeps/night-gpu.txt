@@ -1,0 +1,16 @@
+# For the laptop's graphics card (single precision), two runs at a time:
+#     JOBS=2 ./sweep.sh sweeps/night-gpu.txt ../../target/flow-simulation/night-gpu 1 36000 gpu=true
+# The precision check on the card (sweeps/precision-cpu.txt has the processor's runs).
+a4-210-drop L=64 theta0=5 drop=Inf tend=8 name=prec-gpu-single
+# The stiff A4 sheet with ends (span 297 mm, chord 210 mm), coarse: 32 cells per chord, 4 cells thick, Re 1000.
+a4-210-drop L=32 beta=1/8 Re=1000 box=5 kind=rect theta0=5 tend=40 aspect=1.414 name=span-drop5
+a4-210-drop L=32 beta=1/8 Re=1000 box=5 kind=rect theta0=20 drop=Inf tend=30 aspect=1.414 name=span-long20
+# The section with 128 cells per chord, and the thrown sheet with ends.
+a4-210-throw L=128 tend=70 name=a4-210-throw-full
+a4-210-throw L=32 beta=1/8 Re=1000 box=5 kind=rect tend=40 aspect=1.414 name=span-throw
+a4-210-throw L=128 speed0=2.65 tend=40 every=1 stiffness=0.017 name=a4-210-gentle-bends
+a4-210-drop L=128 theta0=20 stiffness=0.017 name=a4-210-drop20-bends
+a4-297-drop L=128 theta0=5 drop=Inf tend=50 stiffness=0.006 name=a4-297-long-bends
+a4-210-drop L=128 theta0=0 stiffness=0.017 name=a4-210-drop0-bends
+a4-297-drop L=128 theta0=5 drop=Inf tend=80 name=a4-297-long
+a4-297-throw L=128 tend=70 name=a4-297-throw
