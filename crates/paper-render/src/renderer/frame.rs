@@ -71,6 +71,9 @@ pub(super) struct FrameContext<'a> {
     /// The box around the plane's paper mesh; `None` without a plane.
     pub(super) plane: Option<Bounds>,
     pub(super) ghost: Option<&'a GhostLook>,
+    /// Draw the share of the sun that the plane lets through instead of the
+    /// picture ([`Renderer::show_plane_shadow_only`](super::Renderer)).
+    pub(super) plane_shadow_only: bool,
 }
 
 /// The per-frame uniform. Matches `Frame` in `shaders/frame.wesl` up to its
@@ -89,7 +92,8 @@ pub(super) struct FrameUniform {
     paper: [f32; 4],
     hall_light_view_proj: [[f32; 4]; 4],
     /// Half the side of the plane's shadow map, its finest texel, and the
-    /// side of a texel of the hall's shadow map on the floor, in metres.
+    /// side of a texel of the hall's shadow map on the floor, in metres; 1
+    /// to draw the plane's shadow alone, else 0.
     shadow: [f32; 4],
     /// The axis-aligned box around the plane in the world: its middle and
     /// half its size, for the blob below it. The fourth number of the middle
@@ -113,7 +117,8 @@ impl FrameUniform {
     /// For `scene` drawn at `size` pixels by a renderer that tells
     /// `context`, after it has updated the plane's mesh.
     pub(super) fn new(context: &FrameContext, scene: &Scene, view_rect: ViewRect, size: [u32; 2]) -> Self {
-        let FrameContext { hall_shadow, setting, quality, scene_colour, plane: bounds, ghost } = *context;
+        let FrameContext { hall_shadow, setting, quality, scene_colour, plane: bounds, ghost, plane_shadow_only } =
+            *context;
         let [width, height] = size.map(f64::from);
         let model = |pose: Pose| DMat4::from_rotation_translation(pose.rotation.normalize(), pose.translation);
         let plane_model = scene.plane.map_or(DMat4::IDENTITY, |plane| model(plane.pose));
@@ -143,7 +148,7 @@ impl FrameUniform {
                 half_extent as f32,
                 (2.0 * half_extent / f64::from(PLANE_SHADOW_SIZE)) as f32,
                 hall_shadow.texel as f32,
-                0.0,
+                if plane_shadow_only { 1.0 } else { 0.0 },
             ],
             plane_centre: centre.as_vec3().extend(if bounds.is_some() { 1.0 } else { 0.0 }).to_array(),
             plane_half: vector(half),

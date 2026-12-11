@@ -238,7 +238,7 @@ $$\rho = \lVert \mathbf{p}_3 - \mathbf{p}_0 \rVert \left(\tfrac13 + \tfrac{\thet
 
 ### What a vertex holds
 
-One vertex is 23 floats, 92 bytes, in two vertex buffers ([D76](README.md#d76-what-a-turning-fold-changes-lies-in-a-vertex-buffer-of-its-own)): what stays while a fold turns, 17 floats (`PaperVertex`), and what the fold's angle sets, 6 floats (`FoldShading`, marked *shading* below). The mesh is a plain triangle list without an index buffer.
+One vertex is 25 floats, 100 bytes, in two vertex buffers ([D76](README.md#d76-what-a-turning-fold-changes-lies-in-a-vertex-buffer-of-its-own)): what stays while a fold turns, 19 floats (`PaperVertex`), and what the fold's angle sets, 6 floats (`FoldShading`, marked *shading* below). The mesh is a plain triangle list without an index buffer.
 
 | Field | Meaning | Used for |
 |---|---|---|
@@ -247,7 +247,8 @@ One vertex is 23 floats, 92 bytes, in two vertex buffers ([D76](README.md#d76-wh
 | `edge_distance` | On a face: distance to the edge of this fan triangle, 0 on the edge and $d_i w_0$ inside, where $d_i$ is the distance from the centre to edge $i$. On a rim: 0 at one face, 1 at the other. | Crease lines, the seam on rims |
 | `crease` (shading) | 1 if that edge is a crease, else 0 | Crease lines |
 | `bend` (shading) | How far the paper turns at that crease, seen from this face: $\pm\,\theta/\pi$, positive for a ridge, negative for a groove | Crease lines |
-| `layers` | $L$: how many layers lie at this place, this one included | Light that shines through, the shadow offset |
+| `layers` | $L$: how many layers lie at this place, this one included | Light that shines through |
+| `stack_reach` | $(d_b, d_a)$: how far the paper stacked with this surface reaches behind it, its own layer included, and in front of it, as drawn | The shadow offset, equation (25) |
 | `covered` | Distance to the edge of the nearest layer lying on this face, at most $\beta$; 0 under such a layer | The step shade |
 | `surface` | 0 front of the sheet, 1 back, 2 rim | Tint |
 | `panel` | Index of the panel that carries this vertex | The motion, see [Folding on screen](#folding-on-screen) |
@@ -608,7 +609,7 @@ A surface compared against its own depth in the map shadows itself in a pattern 
 
 ![Where a surface tests its shadow, and the bias of the map, in section](figures/shadow-offsets.svg)
 
-*Figure 15. (a) A surface of the hall tests a point a few texels off itself along its normal. (b) The paper tests a point moved toward the light until it has left its own stack. (c) The map stores each depth a little farther from the light, the more the steeper the caster stands to the light.*
+*Figure 15. (a) A surface of the hall tests a point a few texels off itself along its normal. (b) The paper tests a point on the light's side of its own stack, then off it by texels of the level it reads (D82). (c) The map stores each depth a little farther from the light, the more the steeper the caster stands to the light.*
 
 **In the map.** Both shadow pipelines use a depth bias of 0 constant and 1.5 slope-scaled (`paper_shadow`, `hall_shadow` in `create_pipelines`). The GPU adds 1.5 times the depth slope of the triangle per texel to each stored depth. Both pipelines draw front and back faces.
 
@@ -618,11 +619,11 @@ A surface compared against its own depth in the map shadows itself in a pattern 
 |---|---|---|---|
 | Beams, bench, mat | $\mathbf{x} + 2\,\tau_0\,\mathbf{n}$ | $\mathbf{x} + 1.5\,\tau_h\,\mathbf{n}$ | `fs_main` in `shaders/hall.wesl` |
 | Floor, walls, roof | $\mathbf{x} + 2\,\tau_0\,\mathbf{n}$ | $\mathbf{x}$ | `fs_main` in `shaders/hall.wesl` |
-| Paper | $\mathbf{x} + (s + 2\,\tau_0)\,\mathbf{l}$ | $\mathbf{x}$ | `fs_main` in `shaders/paper.wesl` |
+| Paper | $\mathbf{x} + d\,\mathbf{n}' + \tau_k\,(2\,\mathbf{n}' + \mathbf{l})$ in level $k$ | $\mathbf{x}$ | `fs_main` in `shaders/paper.wesl` |
 
-$$s = \frac{L\,k\,t}{\max(\lvert \mathbf{n}\cdot\mathbf{l} \rvert,\ 0.25)} \tag{25}$$
+$$\mathbf{n}' = \operatorname{sign}(\mathbf{n}\cdot\mathbf{l})\,\mathbf{n}, \qquad d = \begin{cases} d_a & \mathbf{n}\cdot\mathbf{l} \ge 0 \\ d_b & \text{otherwise} \end{cases} \tag{25}$$
 
-*$s$ is the way through the paper's own stack along the light: the layers times the shown thickness, divided by the cosine, which is kept at 0.25 or more.* Only what is drawn into the hall's map can shadow itself in it, so the floor, the walls and the roof test their own point: an offset there only moved the shadows away from what casts them. With $1.5\,\tau_h = 17$ cm before D67, the shadow of an arch's post on the wall began well beside the post. The paper needs this larger step because light shines through it: a face that looks away from the light must not count its own stack as a blocker. Surfaces of the hall that face away from the light skip both lookups.
+*$\mathbf{n}'$ is the face's normal turned toward the light. $d_b$ and $d_a$ are how far the paper stacked with the surface reaches behind it, its own layer included, and in front of it, as drawn (`stack_reach`, from `pile::stack_reach`), gaps between hovering layers included; $d_a$ is 0 on the outside of a stack. Rims and joints, whose place in the stack the mesh does not keep, take the thickness of their layers both ways. $\tau_k$ is a texel of the level $k$ that is read; the two levels that a soft shadow mixes are each read at their own point.* Only what is drawn into the hall's map can shadow itself in it, so the floor, the walls and the roof test their own point: an offset there only moved the shadows away from what casts them. With $1.5\,\tau_h = 17$ cm before D67, the shadow of an arch's post on the wall began well beside the post. The paper needs the step across its stack because light shines through it: a face that looks away from the light must not count its own stack as a blocker. Its step off the paper grows with the level, because the filter of level $k$ compares depths up to two of its texels away, and on a coarse level the paper's own surface lies at depths that differ by more than $2\,\tau_0$ within that reach (D82). Surfaces of the hall that face away from the light skip both lookups.
 
 ### The blob under the plane
 
@@ -970,9 +971,9 @@ That is 8 draw calls for the scene, 10 at the workbench, whatever the plane.
 | Frame uniform | 496 bytes, once per block in use: one for the hall and lines, one for the paper, one for a ghost | Every frame |
 | Line instances | 48 bytes per line | Every frame |
 | Panel motions | 48 bytes per panel | When the plane's geometry changed |
-| Joints | The changed joints, 68 bytes per vertex | While a fold turns |
+| Joints | The changed joints, 76 bytes per vertex | While a fold turns |
 | Fold shading | The faces of the panels that turned, 24 bytes per vertex | While a fold turns |
-| Whole paper mesh | 92 bytes per vertex, in two buffers | When panels or layers change |
+| Whole paper mesh | 100 bytes per vertex, in two buffers | When panels or layers change |
 | egui's meshes and textures | As egui decides | Every frame |
 
 The hall's mesh, the bench's mesh, the shadow sampler and all pipelines are made once. `Renderer::set_quality` rebuilds the pipelines and drops the render targets.

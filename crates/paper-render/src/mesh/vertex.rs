@@ -61,6 +61,10 @@ pub(crate) struct PaperVertex {
     pub edge_distance: f32,
     /// How many layers of paper lie at this place, this one included.
     pub layers: f32,
+    /// [`StackReach`]: how far the paper stacked with this surface reaches
+    /// behind it and in front of it, in metres as drawn. The shader tests
+    /// the sun's shadow on the stack's side toward the sun (D82).
+    pub stack_reach: [f32; 2],
     /// Distance in metres to the edge of the nearest layer lying on this
     /// face, at most the band ([`Shown::band`](super::shown::Shown::band)).
     pub covered: f32,
@@ -83,9 +87,9 @@ pub(crate) struct PaperVertex {
 
 impl PaperVertex {
     /// Locations 4, 5 and 11 are the [`FoldShading`]'s.
-    pub const ATTRIBUTES: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
+    pub const ATTRIBUTES: [wgpu::VertexAttribute; 10] = wgpu::vertex_attr_array![
         0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32, 6 => Float32,
-        7 => Float32, 8 => Float32, 9 => Float32, 10 => Float32x4
+        12 => Float32x2, 7 => Float32, 8 => Float32, 9 => Float32, 10 => Float32x4
     ];
 
     /// A vertex of a triangle without area, which draws nothing: it fills
@@ -135,6 +139,28 @@ pub(super) struct Crevice {
     pub(super) depth: [f64; CREVICE_ROOM],
 }
 
+/// How far the paper stacked with a surface reaches from it, in metres as
+/// drawn, as [`PaperVertex::stack_reach`] holds it. Light shines through
+/// the paper of a surface's own stack, so the shader tests the sun's shadow
+/// past it, on the stack's side toward the sun (D82).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct StackReach {
+    /// Against the surface's normal, across the surface's own layer: where
+    /// the stack's other side lies.
+    pub(super) behind: f64,
+    /// Along the normal: 0 on the stack's outside.
+    pub(super) ahead: f64,
+}
+
+impl StackReach {
+    /// From anywhere in a stack `thickness` thick, across all of it either
+    /// way: for rims and joints, whose place in the stack the mesh does not
+    /// keep.
+    pub(super) fn across(thickness: f64) -> Self {
+        StackReach { behind: thickness, ahead: thickness }
+    }
+}
+
 /// A vertex before it is narrowed to `f32`.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Corner {
@@ -145,6 +171,7 @@ pub(super) struct Corner {
     pub(super) crease: bool,
     pub(super) bend: f64,
     pub(super) layers: u32,
+    pub(super) stack_reach: StackReach,
     pub(super) covered: f64,
     pub(super) surface: Surface,
     pub(super) crevice: Crevice,
@@ -160,6 +187,7 @@ impl Corner {
             paper: self.paper.as_vec2().to_array(),
             edge_distance: self.edge_distance as f32,
             layers: self.layers as f32,
+            stack_reach: [self.stack_reach.behind as f32, self.stack_reach.ahead as f32],
             covered: self.covered as f32,
             surface: self.surface.code(),
             panel,

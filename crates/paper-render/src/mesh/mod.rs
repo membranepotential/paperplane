@@ -48,7 +48,7 @@ use edges::{EdgePiece, JOINT_VERTICES, gaps, joint, rim};
 use faces::{FaceShade, faces_of};
 use flat::PanelFrame;
 pub use pile::DrawnPile;
-use pile::lifts;
+use pile::{lifts, stack_reach};
 pub(crate) use shown::Shown;
 pub(crate) use stacking::Stacking;
 use vertex::{Corner, oriented};
@@ -192,7 +192,8 @@ impl PaperMesh {
             let first = vertices.len();
             let mut runs = Vec::new();
             let shade = FaceShade { bends: &bends, folds: &stack.folds, slots: &slots };
-            for (edge, side, triangles) in faces_of(panel, lifts[index], &shade, &stack.pieces, &shown) {
+            let reach = stack_reach(panels, &lifts, index, &stack.covers, &shown);
+            for (edge, side, triangles) in faces_of(panel, lifts[index], reach, &shade, &stack.pieces, &shown) {
                 push_triangles(&mut vertices, &mut shading, triangles, index, &in_place);
                 runs.push(FaceRun { end: vertices.len(), edge, side });
             }

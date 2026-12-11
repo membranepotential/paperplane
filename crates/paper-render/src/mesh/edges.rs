@@ -8,7 +8,7 @@ use paper_geom::{DVec2, DVec3};
 use super::creases::CreaseMatch;
 use super::crevice::outward;
 use super::shown::Shown;
-use super::vertex::{Corner, Crevice, Surface};
+use super::vertex::{Corner, Crevice, StackReach, Surface};
 
 /// Segments of the half-round cap on a crease edge without a partner panel.
 const CAP_SEGMENTS: usize = 4;
@@ -67,6 +67,7 @@ pub(super) fn rim(piece: &EdgePiece, kind: EdgeKind, shown: &Shown, layers: u32)
             crease: kind == EdgeKind::Crease,
             bend: 0.0,
             layers,
+            stack_reach: StackReach::across(shown.of_layers(layers)),
             covered: shown.band(),
             surface: Surface::Rim,
             crevice: Crevice::default(),
@@ -195,6 +196,7 @@ pub(super) fn joint(
             crease: false,
             bend: 0.0,
             layers,
+            stack_reach: StackReach::across(shown.of_layers(layers)),
             covered: shown.band(),
             surface: Surface::Face(paper_side),
             crevice: Crevice::default(),
@@ -216,6 +218,7 @@ pub(super) fn joint(
             crease: false,
             bend: 0.0,
             layers,
+            stack_reach: StackReach::across(shown.of_layers(layers)),
             covered: shown.band(),
             surface: Surface::Rim,
             crevice: Crevice::default(),
