@@ -7,8 +7,8 @@
 use paper_fold::{EdgeKind, Panel};
 use paper_geom::{ConvexPolygon, DVec2, DVec3, LENGTH_EPS, Line2};
 
+use super::creases::CreaseMatch;
 use super::flat::{distance_outside, paper_edge, sides};
-use super::stacking::{CreaseMatch, PanelStacking};
 use super::vertex::CREVICE_ROOM;
 
 /// A fold opened less than this, in radians, is no fold: the two panels are
@@ -35,11 +35,16 @@ pub(super) const CREVICE_SIDE_FADE: f64 = 0.002;
 /// [`FoldShading::crevice_depth`]: super::vertex::FoldShading::crevice_depth
 const PRESSED_FLAT: f64 = 1.0 - FLAT_ANGLE / std::f64::consts::PI;
 
-/// How the paper bends at each edge of panel `index`.
-pub(super) fn edge_bends(panels: &[Panel], stack: &PanelStacking, index: usize, thickness: f64) -> Vec<EdgeBend> {
-    (0..stack.kinds.len())
-        .map(|edge| edge_bend(panels, &stack.matches[edge], index, edge, stack.kinds[edge], thickness))
-        .collect()
+/// How the paper bends at each edge of panel `index`, whose edges are of
+/// `kinds` and continued by `matches`.
+pub(super) fn edge_bends(
+    panels: &[Panel],
+    index: usize,
+    kinds: &[EdgeKind],
+    matches: &[Vec<CreaseMatch>],
+    thickness: f64,
+) -> Vec<EdgeBend> {
+    (0..kinds.len()).map(|edge| edge_bend(panels, &matches[edge], index, edge, kinds[edge], thickness)).collect()
 }
 
 /// The face along a panel's normal, and the face against it, as the sign

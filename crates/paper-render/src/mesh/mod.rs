@@ -23,6 +23,7 @@
 //! between close layers). The mesh stays in the plane frame; the renderer
 //! places it with the plane's pose.
 
+mod creases;
 mod crevice;
 mod edges;
 mod faces;
@@ -40,6 +41,7 @@ use paper_geom::DVec3;
 
 use crate::Exaggeration;
 
+use creases::CreaseMatch;
 use crevice::{CreviceSlots, SIDES, edge_bends};
 use edges::{EdgePiece, JOINT_VERTICES, gaps, joint, rim};
 use faces::{FaceShade, faces_of};
@@ -47,7 +49,6 @@ use flat::PanelFrame;
 pub use pile::DrawnPile;
 use pile::lifts;
 pub(crate) use shown::Shown;
-use stacking::CreaseMatch;
 pub(crate) use stacking::Stacking;
 use vertex::{Corner, oriented};
 pub(crate) use vertex::{FoldShading, MotionRows, PaperVertex, wgsl_constants};
@@ -185,7 +186,7 @@ impl PaperMesh {
         let mut boxes = Vec::with_capacity(panels.len());
         for (index, panel) in panels.iter().enumerate() {
             let stack = &stacking.panels[index];
-            let bends = edge_bends(panels, stack, index, thickness);
+            let bends = edge_bends(panels, index, &stack.kinds, &stack.matches, thickness);
             let slots = SIDES.map(|side| CreviceSlots::choose(&stack.folds, &bends, side));
             let first = vertices.len();
             let mut runs = Vec::new();
@@ -264,7 +265,7 @@ impl PaperMesh {
         let PaperMesh { vertices, shading, faces, .. } = self;
         for index in (0..panels.len()).filter(|&index| turned[index]) {
             let stack = &stacking.panels[index];
-            let bends = edge_bends(panels, stack, index, thickness);
+            let bends = edge_bends(panels, index, &stack.kinds, &stack.matches, thickness);
             let faces = &mut faces[index];
             for (k, side) in SIDES.into_iter().enumerate() {
                 let slots = CreviceSlots::choose(&stack.folds, &bends, side);
