@@ -2,6 +2,8 @@
 
 *Researched on 2026-12-11 (round I), after the owner's first measurement by hand. Every number below comes from a source opened in this round, unless it is marked **search summary only** (read in a search result, not in the source) or **unverified**. Numbers marked **our calculation** were computed here from the cited inputs; the two scripts are kept outside git (see [Our calculations](#our-calculations)).*
 
+*Second pass, same day: the owner fetched four papers that the first pass could not reach (Pradier et al. 2016, Thiria and Adda-Bedia 2011, Yoshihara and Yoshinobu 2014, and Liu and Hsiao 2012). They were read first-hand; values marked **read from figure** were taken off a plot rendered at 200 to 300 dpi, with the reading error given. The copies stay with the owner, outside the repository.*
+
 Back to the [docs index](../README.md).
 
 Used by: [measurements](../flight/measurements.md#the-papers-bending-stiffness), [flexible plane: the literature on `κ` and `D`](../flight/flexible-plane.md#how-far-the-paper-bends-checked), [D47](../flight/flexible-plane.md#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane), [D62](../flight/flexible-plane.md#d62-the-crease-stiffness-stays-at-0015-n-until-the-owners-measurement). Extends [paper structure](07-paper-structure.md).
@@ -16,7 +18,9 @@ Terms used below:
 
 ## Outcome
 
-The sources give `D` of 80 g/m² copy paper between 2.5 and 4.9·10⁻⁴ N·m along the fibres (MD) and between 1.2 and 2.3·10⁻⁴ N·m across them (CD); named brands give typical values of 3.5 to 4.7 and 1.5 to 2.2·10⁻⁴ N·m, and MD is 2.0 to 2.9 times CD. The model's 3.7·10⁻⁴ and 1.8·10⁻⁴ N·m sit in the middle of these ranges. The owner's 1.9 to 3.0·10⁻⁴ N·m along the long side is plausible for either grain: it lies at the low end of the MD range (an economy paper whose data sheet guarantees only 2.5·10⁻⁴ N·m) and at the high end of the CD range. The conversion in our docs is right: data sheets read the force on a strip 10 mm long, and the formula holds at their 15° to within 1 %; with a test length of 50 mm every value would be 25 times larger, which no paper reaches. So the conversion does not explain why the owner's paper looks softer. For creases this round found no new measurement on copy paper; the one new number on printing paper says that a fold pressed as hard as one likes still stands at least about 36° open 3 s after pressing, and opens further with the logarithm of time.
+The sources give `D` of 80 g/m² copy paper between 2.5 and 4.9·10⁻⁴ N·m along the fibres (MD) and between 1.2 and 2.3·10⁻⁴ N·m across them (CD); named brands give typical values of 3.5 to 4.7 and 1.5 to 2.2·10⁻⁴ N·m, and MD is 2.0 to 2.9 times CD. The model's 3.7·10⁻⁴ and 1.8·10⁻⁴ N·m sit in the middle of these ranges. The owner's 1.9 to 3.0·10⁻⁴ N·m along the long side is plausible for either grain: it lies at the low end of the MD range (an economy paper whose data sheet guarantees only 2.5·10⁻⁴ N·m) and at the high end of the CD range. The conversion in our docs is right: data sheets read the force on a strip 10 mm long, and the formula holds at their 15° to within 1 %; with a test length of 50 mm every value would be 25 times larger, which no paper reaches. So the conversion does not explain why the owner's paper looks softer. A tensile test of Ricoh copy paper (Yoshihara and Yoshinobu 2014), read first-hand in the second pass, gives 4.4 and 2.4·10⁻⁴ N·m when scaled to 80 g/m², which confirms the data sheets.
+
+For creases, Pradier et al. (2016), now read first-hand, is the one measurement on real paper: a thumbnail-pressed fold in 120 g/m² paper resists opening with 0.026 N per radian between 90° and 113° and 0.039 to 0.046 N between 113° and 160°. Scaled to 80 g/m² that is about 0.017 N and 0.025 to 0.030 N. So **`κ` = 0.015 N, as built, is best supported for folds opened from about 90° to 115°**, which is the range of a dart's wing fold opened by lift (a coin on the wing closes the fold instead, a direction not measured); 0.025 N fits folds opened further; 0.045 N is the unscaled value of the thicker paper and is not supported for 80 g/m². A pressed fold opens again by itself: within seconds it stands at 36° or more, then it opens further with the logarithm of time (Farain 2019); a fold held at one angle loses the force that pushes it back on a time scale of about a day for paper (Thiria and Adda-Bedia 2011). A free dart's keel that stands wide open agrees with all of this.
 
 ## 1. `D` of 80 g/m² office paper
 
@@ -56,8 +60,12 @@ The Taber values are minimums, not typical values. They agree with the L&W value
 |---|---|---|---|
 | "Reflex" copy paper, 80 g/m² | Specific modulus 6.9 ± 0.3 / 4.4 ± 0.2 kN·m/g (the table header says kN·m/kg, the axis of Fig. 5.12 kN·m/g; only kN·m/g gives a modulus of paper) | 4.6 to 5.6 / 2.9 to 3.6·10⁻⁴ N·m for an assumed thickness of 100 to 110 µm (**our calculation**; the thesis gives no thickness) | Monash thesis, chapter 5, Table 5.1, opened |
 | Copy paper "Just", 65 g/m², 85 µm (JSEM 2009) | 6.6 / 2.6 GPa | 3.4 / 1.3·10⁻⁴ N·m at 65 g/m²; 6.3 / 2.5·10⁻⁴ N·m scaled to 80 g/m² with the same density (**our calculation**) | Read in round 07 |
+| Ricoh Type 6200 copy paper, 71.2 ± 0.5 g/m², 95 ± 1 µm, 745 kg/m³, at 20 °C and 65 % relative humidity (Yoshihara and Yoshinobu 2014) | 4.3 to 4.4 / 2.3 to 2.4 GPa, the dog-bone specimens and the straight specimens with grips 100 to 180 mm apart (**read from figure**, Fig. 6, ±0.1 GPa) | 3.1 / 1.7·10⁻⁴ N·m at 71 g/m²; 4.4 / 2.4·10⁻⁴ N·m scaled to 80 g/m² with the same density, `D` ∝ grammage³ (**our calculation**); MD/CD 1.85 | Paper, opened (second pass) |
+| Arjowiggins Conqueror CX22, 120 g/m² nominal, measured 116.2 g/m², 129 µm (Pradier et al. 2016) | About 4 to 5 / 2 to 2.5 GPa, initial slope of the tensile curves (**read from figure**, Fig. 1, ±30 %) | — (a writing paper, not copy paper) | Paper, opened (second pass) |
 
-Tensile moduli give a higher `D` than the bending tests, by about 1.3 to 1.7 along the fibres. Ham, Youn and Lee (2020) name one reason: the "apparent thickness, i.e. caliper" is used in `E t³/12`, and it "is usually greater than the true thickness due to the surface roughness" (p. 9202, opened). With `t³` in the formula, a few per cent of roughness count three times. So the bending tests are the better source for `D`; the tensile values are an upper bound.
+Yoshihara and Yoshinobu also show why older tensile values scatter: with a straight strip whose grips are closer than 100 mm, the modulus along the fibres reads up to a fifth too low, because of the stress near the grips (Fig. 6 and its text, p. 5). Their values were measured at 65 % relative humidity, which makes them a little low against the 50 % of the data sheets.
+
+The Ricoh value scaled to 80 g/m² lies inside the data sheets' range along the fibres (3.5 to 4.7·10⁻⁴ N·m) and 10 % above it across them (1.5 to 2.2·10⁻⁴ N·m), so the first-hand tensile test confirms the size of the data sheets' `D`. The other tensile moduli give a higher `D` than the bending tests, by about 1.3 to 1.7 along the fibres. Ham, Youn and Lee (2020) name one reason: the "apparent thickness, i.e. caliper" is used in `E t³/12`, and it "is usually greater than the true thickness due to the surface roughness" (p. 9202, opened). With `t³` in the formula, a few per cent of roughness count three times. So the bending tests are the better source for `D`; the tensile values are an upper bound.
 
 ### Direct bending measurements of office paper
 
@@ -67,7 +75,7 @@ None found. Searches for cantilever ("heavy elastica"), Peirce-type bending-leng
 
 - Along the fibres: 2.5·10⁻⁴ N·m (an economy paper's guaranteed minimum) to 4.9·10⁻⁴ N·m (the stiffest data sheet). Typical values of named brands: 3.5 to 4.7·10⁻⁴ N·m.
 - Across the fibres: 1.2 to 2.3·10⁻⁴ N·m; typical values of named brands 1.5 to 2.2·10⁻⁴ N·m.
-- MD/CD: 2.0 to 2.9 from bending tests (most sheets 2.0 to 2.2); 1.6 (Reflex) and 2.5 (JSEM) from tensile moduli; the two Taber minimums set 2.0 and 1.5.
+- MD/CD: 2.0 to 2.9 from bending tests (most sheets 2.0 to 2.2); 1.6 (Reflex), 1.85 (Ricoh) and 2.5 (JSEM) from tensile moduli; the two Taber minimums set 2.0 and 1.5.
 - The model's 3.7·10⁻⁴ and 1.8·10⁻⁴ N·m are typical values. The owner's 1.9 to 3.0·10⁻⁴ N·m along the long side fits a long-grain economy paper (MD ≥ 2.5·10⁻⁴) or a short-grain paper, whose long side is CD (1.2 to 2.3·10⁻⁴); it does not fit a typical brand bent along its fibres.
 - A whole sheet hanging over a table bends as a plate, a strip as a strip. A plate is stiffer than a strip by `1/(1 − ν_MD ν_CD)`; with the Poisson ratios of JSEM 2009 (0.38 and 0.13) that is 1.05 (**our calculation**). The owner's sheet test therefore reads about 5 % above the strip value of the data sheets, which is small against his spread.
 
@@ -137,18 +145,52 @@ Spread linearly over 50 % to 90 % relative humidity, the containerboard data los
 
 ## 5. The stiffness of a crease
 
-No new measurement of `κ` on copy paper was found. The table converts what was found to N (N·m per radian per metre of fold).
+No measurement of `κ` on 80 g/m² copy paper exists in what we found. The nearest is Pradier et al. (2016), read first-hand in the second pass; it gets its own subsection below. The table converts everything to N (N·m per radian per metre of fold).
 
 | Source | Material | `κ` | What it is | How read |
 |---|---|---|---|---|
 | Lechenault, Thiria, Adda-Bedia, PRL 2014 | Mylar 0.13 mm | 0.029 ± 0.007 N | Pressed crease, linear after one load cycle | Round 07 and FX4 |
-| Pradier et al., J. Mech. Des. 2016 | Woodfree paper, 120 g/m², 0.129 mm | 0.042 N | Pressed by hand; stiffens as it opens | Second-hand (Filipov et al. 2017); the HAL archive's bot check stopped us again this round |
+| Pradier et al., J. Mech. Des. 2016 | Woodfree writing paper, 116 g/m² measured, 129 µm | 0.026 N (90° to 113°), 0.039 to 0.046 N (113° to 160°); scaled to 80 g/m²: about 0.017 N and 0.025 to 0.030 N | Pressed with the thumbnail and a 5 kg roller, then opened once by weights | Paper, opened (second pass); slopes **read from figure** (Fig. 8) |
 | Yasuda et al. 2013 | Paper, 0.27 mm | 0.106 N | Cycled | Second-hand (Filipov et al. 2017) |
 | Kaufmann and Li 2020, arXiv 2008.07421 | Drawing paper 150 g/m², perforated crease | 0.047 ± 0.011 N | Holes cut by a plotter | Round 07 and FX4 |
 | arXiv 2604.12711 (tubular origami) | **Laser-cut cardboard with a perforation pattern at each crease** | 0.03 N ("bending stiffness per unit length obtained from experimental tests on crease specimens") | Perforated, not pressed | HTML version, opened. Corrects our docs, which list this 0.03 N without its material: it is no paper crease |
 | Princeton, Resch pattern, IJMS 2023 | "Ice paper", 320 g/m² | 0.102 N/rad, neutral angle about 104° | Unit per length unclear | **Search summary only** (the PDF returned 404) |
 
-**How pressing sets the rest angle** (Farain, arXiv 1905.09220, opened in full; Mylar strips 15 × 25 mm, pressed for 3 s between hinged plates):
+### Pradier et al. 2016, first-hand
+
+**What they measured.** Strips of Arjowiggins Conqueror CX22, sold as 120 g/m², measured at 116.2 g/m² and 129 µm (section 2.1), 100 mm long and folded in the middle, with folds 30, 40 and 50 mm long, along MD, across MD and at 45°: 43 specimens, 611 points (p. 6). Each fold was pressed with the thumbnail from its middle to both ends, unfolded with a 5 kg roller and folded again with the roller (p. 3). One face hung from a tape hinge; weights on the other face, 50 mm from the fold, opened the fold step by step, and a protractor read the opening angle `α` to 1° (Fig. 2). `α` is the angle between the two faces: 0° is closed, 180° flat. The torque is `t = m g L_p cos(α/2)`. 20.5 to 21.5 °C, 38 to 47 % relative humidity.
+
+**What they found.**
+
+- The torque is proportional to the fold length within 2 to 3.4 % (Tables 1 and 2), so a torque per metre of fold is meaningful. Their function `k(α)`, plotted in N in Fig. 8, is that torque per length: torque in N·mm divided by length in mm.
+- The fold's direction to the fibres hardly matters: "Fold orientation appears to have only a second order influence" (Conclusions), although the tensile tests differ by a factor of about 2 between MD and CD (Fig. 1).
+- The scatter between specimens is large, much larger than the reading error (p. 3, Fig. 3); its standard deviation over all specimens is 0.289 N·mm (p. 6), about 0.007 N per metre of fold for a 40 mm fold (**our calculation**).
+- `k(α)` for all directions together (**read from figure**, Fig. 8, ±0.002 N): 0.017 N at 65°, 0.0175 N at 90°, 0.028 N at 113°, 0.048 N at 138°, 0.063 N at 160°.
+
+**Converted to our `κ`** (the slope `dk/dα`, **our calculation**):
+
+| Opening angle | Slope, 120 g/m² | Scaled to 80 g/m² |
+|---|---|---|
+| 65° to 90° | 0.001 N (flat) | 0.001 N |
+| 90° to 113° | 0.026 N | 0.015 to 0.020 N |
+| 113° to 138° | 0.046 N | 0.027 to 0.035 N |
+| 138° to 160° | 0.039 N | 0.023 to 0.029 N |
+| Secant 90° to 160° | 0.037 N | 0.024 N |
+
+The scaling uses `κ ∝ t²` (from `κ = D/L*` with `L*` proportional to the thickness, as in round 07) and a copy paper 98 to 112 µm thick: a factor of 0.58 to 0.75. The 0.042 N that Filipov et al. list for this paper lies inside the slopes above 113°. The paper is a writing paper, not copy paper; its tensile moduli (about 4 to 5 and 2 to 2.5 GPa, Fig. 1) are close to those of copy paper.
+
+**How far its conditions are from a dart.** Four differences:
+
+1. The test opens the fold once, monotonically, by weights. The slope on that path includes the fold giving way, not only its spring. Loading back, or the cycles of a flight, may be stiffer (Lechenault et al. found Mylar linear and reversible only after one cycle). The flat part between 65° and 90° is such a giving way: the torque stays at about 0.017 N while the fold opens by 25°.
+2. The fold was pressed twice with a 5 kg roller, harder than a fold pressed by hand.
+3. A wing fold of a dart stands near 90° in flight. Lift opens it further, into the range of 90° to 115° measured here. A coin on the wing's corner pushes the wing down and closes the fold below 90°; that direction was not measured.
+4. The rest angle was not measured: the lightest weight already held the folds at 65° to 105° (Fig. 3).
+
+**What it says for the model.** For a wing fold opened by lift from 90° to about 115°, the first-hand slope scaled to 80 g/m² is 0.015 to 0.020 N. So **0.015 N, as built, is the best supported of the three values**, at the low end. 0.025 N fits folds opened beyond about 115°, or a secant over 90° to 160°. 0.045 N is the slope of the thicker paper at large angles without scaling, and is not supported for 80 g/m². The fold also stiffens as it opens, which D62 already names as a candidate for later. The one source left that could check this on paper closer to ours is Grey, Scarpa and Schenk (2020), under [To fetch](#to-fetch).
+
+### How pressing sets the rest angle
+
+Farain (arXiv 1905.09220, opened in full; Mylar strips 15 × 25 mm, pressed for 3 s between hinged plates):
 
 - The angle between the two leaves 3 s after release falls with the logarithm of the pressing force per unit fold length and thickness, `F/(L h)`, until it reaches a minimum angle; more force does not fold further (Fig. 2, 3).
 - The minimum angle is a property of the material: about 50° for Mylar, "∼ 36, 118, 0 degrees in the case of printing paper, polyethylene sheets and aluminum foils" (p. 3). The grammage of the printing paper is not given.
@@ -157,7 +199,21 @@ No new measurement of `κ` on copy paper was found. The table converts what was 
 
 So for paper: pressing harder or longer closes a fold further, but only down to about 36° at 3 s. If `a` is 5.7° per decade of time, a fold opens by about 6° from 3 s to 30 s and by about 11° to 5 minutes (**our calculation** on an unverified unit). Whether the stiffness `κ` changes with pressing was not measured on paper; on Mylar, plasticity changes the rest angle, not the stiffness (Jules et al. 2020, round 07).
 
-`κ` for 80 g/m² paper therefore stays a scaled estimate, 0.015 to 0.045 N, as in D62. One source would settle it and is listed under [To fetch](#to-fetch): Grey, Scarpa and Schenk (2020) studied the mechanics of folded paper and conclude that its nonlinear, pseudo-plastic behaviour makes paper a poor test material for origami mechanics (Bristol research portal, **search summary only**; the portal returned 403).
+### How a held fold forgets: Thiria and Adda-Bedia 2011, first-hand
+
+**What they measured.** Sheets 18 cm × 14 cm of Mylar 0.35 mm and of printing paper 0.1 and 0.2 mm thick (Fig. 6 caption) were folded in two under a constant load for 10 to 20 min, clamped by both edges to plates, and held at a fixed spacing; a dynamometer read the force with which the fold pushes the plates apart, and a camera read the fold's angle (Fig. 2).
+
+**What they found.**
+
+- After a fast first phase, the force falls with the logarithm of time; the angle follows it (Fig. 3, Mylar). Without a crease the same sheet showed negligible flow, so the relaxation sits in the crease (p. 3).
+- Fitted from the time of folding, all runs fall on one line, `F = −|a*| log(t/τ)`: the force that is left at time `t` is proportional to `log(τ/t)`. `τ` is a property of the material: "approximately equal to a month for a Mylar sheet and a day for paper" (p. 4). From the paper line of Fig. 6(b) we read `τ` ≈ 0.9 days (**read from figure**, natural logarithm).
+- A free Mylar fold, held at one side only, opened from 1.4 to 1.83 rad (80° to 105°) in 30 min, fitted by `θ = 0.055 log t + 1.392` (Fig. 1); with the natural logarithm, which the fit's numbers require, that is 7.3° per decade of time (**our calculation**). The constants "are very dependent on the folding protocol" (p. 2).
+
+**What it means for a fold in paper** (**our calculation** with `τ` = 1 day): the force left in a held fold is proportional to `ln(τ/t)`: 9.1 units at 10 s, 6.8 at 100 s, 4.5 at 1000 s, 2.2 at 3 hours, 0 at a day. So a fold held at one angle loses half its push-back between 10 s and about 15 minutes, and after a day its rest angle has moved to where it was held. These are 0.1 mm sheets pressed for 10 to 20 min; a dart's folds are pressed for seconds, which per Farain leaves them more open at the start.
+
+### What `κ` is now
+
+0.015 N as built is best supported for folds opened by lift; see the Pradier subsection. Grey, Scarpa and Schenk (2020) studied the mechanics of folded paper and conclude that its nonlinear, pseudo-plastic behaviour makes paper a poor test material for origami mechanics (Bristol research portal, **search summary only**; the portal returned 403); the paper stays under [To fetch](#to-fetch).
 
 ## 6. How far the keel of a free dart opens
 
@@ -168,8 +224,11 @@ No source measures the keel of a paper dart. The nearest facts:
 | A single fold in printing paper cannot be pressed below about 36° open, measured 3 s after release | Farain, arXiv 1905.09220, p. 3 |
 | After release the fold opens with the logarithm of time, probably by several degrees per decade | Farain (unit **unverified**, see above) |
 | Folds in Mylar left to relax stand at 30° to 40°, whatever the thickness | Lechenault et al. 2014 (round 07) |
+| A free Mylar fold opened from 80° to 105° in 30 min, about 7° per decade of time | Thiria and Adda-Bedia 2011, Fig. 1 |
+| A fold held at one angle loses its push-back on a time scale of about a day for paper; half of it is gone between 10 s and about 15 min | Thiria and Adda-Bedia 2011, Fig. 6 and p. 4 (**our calculation** for the times) |
+| Paper folds pressed with a thumbnail and a 5 kg roller already stood at 65° to 105° under the lightest weight of the test | Pradier et al. 2016, Fig. 3 |
 
-So the two layers of a single hard fold do not touch after release: the fold stands 36° open or more within seconds and opens further over minutes. A keel that the owner pinched shut and that stands wide open on the table agrees with this. The keel of a dart is more than one fold: the wing folds and the layers folded under the wings push on it too, so its angle need not equal a single fold's rest angle. Nothing in the sources says how much. A photo of the free dart from behind, with a protractor, and the time since folding, would give the number.
+So the two layers of a single hard fold do not touch after release: the fold springs open at once to 36° or more, then opens further, by several degrees per tenfold of time, over minutes to hours. How the dart is kept also counts: a fold that is held shut, for example pinched or pressed in a pile, slowly takes that shape as its rest angle, and one left open takes the open shape, on a time scale of hours to a day. A keel that the owner pinched shut and that stands wide open on the table agrees with this; pinching for a few seconds does not reset it. The keel of a dart is more than one fold: the wing folds and the layers folded under the wings push on it too, so its angle need not equal a single fold's rest angle. Nothing in the sources says how much. A photo of the free dart from behind, with a protractor, and the time since folding, would give the number.
 
 ## 7. Friction of a coin on paper
 
@@ -189,23 +248,22 @@ Lowest priority; one search. It found a study of five designs with two video cam
 
 1. The owner's grain: repeat the hanging test with the sheet turned by 90°, or use the four tests of [question 3](#3-which-way-the-fibres-run-in-an-a4-sheet). That decides between "long grain, economy paper" and "short grain".
 2. In the half-overhang test the fold to the middle of the sheet lay on the table's edge. A crease there is a hinge of stiffness `κ` with its own rest angle, which adds a kink at the root: with `κ` = 0.015 to 0.045 N, the weight of half a sheet turns the root by 0.2 to 0.6 rad (**our calculation**, moment `w L²/2` = 8.7·10⁻³ N·m/m). A crease that is flattened again behaves differently from one near its rest angle, so this is a size, not a correction. A sheet without a crease removes the question.
-3. The unit of Farain's relaxation constant for paper (degrees or radians, log base 10 or e).
-4. `κ` and the rest angle of a pressed crease in 80 g/m² copy paper, measured; no source has them.
+3. The unit of Farain's relaxation constant for paper (degrees or radians, log base 10 or e). Thiria and Adda-Bedia give no free-opening rate for paper, only for Mylar.
+4. `κ` and the rest angle of a pressed crease in 80 g/m² copy paper, measured; the nearest source (Pradier et al.) is a 116 g/m² writing paper, opened once, without its rest angle. Also unmeasured: the stiffness of a wing fold closed below 90°, the direction of the coin test.
 5. The friction of a 1-cent coin on the owner's paper (the tilt test above).
 6. Humidity between 30 % and 60 % for office paper: no source with numbers.
 
 ## To fetch
 
-These add to [12: to fetch](12-to-fetch.md); items 8 (Pradier et al. 2016), 14 (Yoshihara and Yoshinobu 2014) and 15 (Thiria and Adda-Bedia 2011) there serve this page too.
+These add to [12: to fetch](12-to-fetch.md). Its items 8 (Pradier et al. 2016), 14 (Yoshihara and Yoshinobu 2014) and 15 (Thiria and Adda-Bedia 2011) are now read, and so is its item 12, which the owner fetched with them: Liu and Hsiao 2012, "Aerodynamic investigations of low-aspect-ratio thin plate wings at low Reynolds numbers", *Journal of Mechanics* 28(1), 77–89 (lift and drag of flat plates with aspect ratio 1 to 3 at Re 10⁴ to 10⁵). It serves the force model ([06](06-aerodynamic-data.md)), not this page, and was only identified here.
 
 | # | Item | What we need from it | Tried |
 |---|---|---|---|
-| 1 | S. W. Grey, F. Scarpa, M. Schenk, "Mechanics of paper-folded origami: A cautionary tale", *Mechanics Research Communications* 107 (2020) 103540. DOI 10.1016/j.mechrescom.2020.103540 (DOI from a search summary, **unverified** against Crossref) | Moment–angle curves of creases in paper with grammage, rest angle, how they change with folding history | Bristol research portal: 403. No open copy found |
+| 1 | S. W. Grey, F. Scarpa, M. Schenk, "Mechanics of paper-folded origami: A cautionary tale", *Mechanics Research Communications* 107 (2020) 103540. DOI 10.1016/j.mechrescom.2020.103540 (DOI from a search summary, **unverified** against Crossref) | Now the first item for `κ`. Moment–angle curves of creases in paper with grammage, rest angle, how they change with folding history | Bristol research portal: 403. No open copy found |
 | 2 | C. Fellers, "Bending stiffness of paper and paperboard – a round robin study" (journal, year and DOI **unverified**; probably *Nordic Pulp and Paper Research Journal*) | Bending stiffness of the 80 g/m² sample by L&W two-point, Taber and resonance, MD and CD, from 13 laboratories | academia.edu: 403 |
 | 3 | ISO 5628:2019, "Paper and board — Determination of bending stiffness — General principles for two-point, three-point and four-point methods" | The formula from bending force to bending stiffness and its stated limits | Not tried; ISO sells it. Item 16 of page 12 (ISO 2493-1) is now less needed: its scope and the Valmet module settle the test length |
-| 4 | Pradier et al. 2016 (page 12, item 8) | Now the first item for `κ`: the only crease measurement on real paper near our grammage | HAL: bot check again |
-| 5 | Ham, Youn, Lee, *BioResources* 15(4), 9197–9211, 2020 (open access; the PDF loads) | Read the values off Fig. 6: bending stiffness against moisture content | Opened; figures not read in this round |
-| 6 | USDA Forest Products Laboratory, "Effect of moisture and temperature on the mechanical properties of paper", 1990 (<https://www.fpl.fs.usda.gov/documnts/pdf1990/caulf90a.pdf>; author and title from the file name and a search summary, **unverified**) | The modulus against moisture content and relative humidity | HTTP 502 |
+| 4 | Ham, Youn, Lee, *BioResources* 15(4), 9197–9211, 2020 (open access; the PDF loads) | Read the values off Fig. 6: bending stiffness against moisture content | Opened; figures not read in this round |
+| 5 | USDA Forest Products Laboratory, "Effect of moisture and temperature on the mechanical properties of paper", 1990 (<https://www.fpl.fs.usda.gov/documnts/pdf1990/caulf90a.pdf>; author and title from the file name and a search summary, **unverified**) | The modulus against moisture content and relative humidity | HTTP 502 |
 
 ## Our calculations
 
@@ -235,4 +293,9 @@ Two short Python scripts, kept in the session's scratch folder and not in git:
 - The Physics Factbook, coefficients of friction for paper: <https://hypertextbook.com/facts/2005/paper.shtml>
 - Engineering ToolBox, friction coefficients: <https://www.engineeringtoolbox.com/friction-coefficients-d_778.html>
 - Atlantis Press paper on paper gliders (no measured numbers): <https://www.atlantis-press.com/article/126021487.pdf>
+- Second pass, copies fetched by the owner (not in the repository):
+  - C. Pradier, J. Cavoret, D. Dureisseix, C. Jean-Mistral, F. Ville, "An experimental study and model determination of the mechanical stiffness of paper folds", *Journal of Mechanical Design* 138(4), 041401, 2016, DOI 10.1115/1.4032629 (accepted manuscript; sections 2.1 to 2.3, Fig. 1, 3 and 8, Tables 1 and 2, Discussion read)
+  - B. Thiria, M. Adda-Bedia, "Relaxation mechanisms in the unfolding of thin sheets", *Physical Review Letters* 107, 025506, 2011, DOI 10.1103/PhysRevLett.107.025506 (all four pages; Fig. 1, 3 and 6)
+  - H. Yoshihara, M. Yoshinobu, "Effects of specimen configuration and measurement method of strain on the characterization of tensile properties of paper", *Journal of Wood Science* 60(4), 287–293, 2014, DOI 10.1007/s10086-014-1398-y (materials, Fig. 6 and its text)
+  - Y.-C. Liu, F.-B. Hsiao, "Aerodynamic investigations of low-aspect-ratio thin plate wings at low Reynolds numbers", *Journal of Mechanics* 28(1), 77–89, 2012, DOI 10.1017/jmech.2012.8 (identified only; for page 06)
 - Round 07's sources (Lomax, IP Basic, MMBLOOM Excellent, Navigator Universal, JSEM 2009, Back 1985, Lechenault et al. 2014, Filipov et al. 2017, Kaufmann and Li 2020, Brighton, Brother) are listed in [paper structure](07-paper-structure.md#sources).
