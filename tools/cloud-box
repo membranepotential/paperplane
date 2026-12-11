@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """cloud-box: a rented CPU machine that works as remote build slots.
 
-One AWS spot instance with 64 vCPUs at a time, in Paris or Stockholm, for
+One AWS spot instance with 64 vCPUs at a time, in Ireland, Stockholm or Paris, for
 work that needs processors: clippy, the tests of the core crates, flight
 sweeps, flow simulations in Julia, the browser tests' software project.
 Pictures and GPU tests stay local. The skill `.claude/skills/cloud-box/SKILL.md`
@@ -71,9 +71,9 @@ from pathlib import Path
 
 # --- Settings ------------------------------------------------------------
 
-# Paris and Stockholm only. Frankfurt (eu-central-1) holds another project's
-# machines; leaving the region out means this tool cannot touch them.
-REGIONS = ("eu-west-3", "eu-north-1")
+# Ireland, Stockholm and Paris. Frankfurt (eu-central-1) holds another
+# project's machines; leaving the region out means this tool cannot touch them.
+REGIONS = ("eu-west-1", "eu-north-1", "eu-west-3")
 
 # Candidates with 64 vCPUs (the account's spot quota is 64 vCPUs per region)
 # and at least 128 GB of memory. The number weighs the type's vCPUs: on the
@@ -91,16 +91,18 @@ CANDIDATES = {
     "m7i.16xlarge": 38,
     "m6i.16xlarge": 38,
 }
-# How often AWS takes a spot box of a type back, per region: AWS's Spot
-# Instance Advisor data, classes 0 to 4 for under 5, 5-10, 10-15, 15-20 and
-# over 20 % a month; a type the data does not list counts as class 2. The
-# owner (2026-12-11): rather a box that is seldom taken back than a cheap one.
-# So `up` ranks by class first, then by AWS's spot placement score of the
-# zone (1 to 10, higher is likelier to launch and to stay), then by price per
-# weighted vCPU. A zone and type where AWS took a box back is skipped for
-# TAKEN_BACK_H hours.
+# The owner (2026-12-11): rather a box that is seldom taken back than a cheap
+# one. `up` ranks first by AWS's spot placement score of the zone (1 to 10,
+# how likely a spot request there succeeds now; on 2026-12-11 it, not the
+# advisor class, foretold the two boxes taken back within 17 minutes), then
+# by AWS's Spot Instance Advisor class of the type (0 to 4 for under 5, 5-10,
+# 10-15, 15-20 and over 20 % taken back a month, a 30-day average; a type the
+# data does not list counts as class 2), then by price per weighted vCPU.
+# Zones scoring below MIN_SCORE come last, with a warning. A zone and type
+# where AWS took a box back is skipped for TAKEN_BACK_H hours.
 ADVISOR_URL = "https://spot-bid-advisor.s3.amazonaws.com/spot-advisor-data.json"
 UNLISTED_CLASS = 2
+MIN_SCORE = 7
 TAKEN_BACK_H = 12.0
 
 # The highest spot price the box may ever bill per hour. AWS takes the box
@@ -110,7 +112,7 @@ MAX_PRICE_USD_H = 1.20
 DISK_GB = 250  # 8 slots of 10 to 15 GB build output each, plus caches and tools
 # gp3 per GB-month and public IPv4 per hour, from the AWS price list
 # (aws pricing get-products, read 2026-12-11).
-GP3_USD_GB_MONTH = {"eu-west-3": 0.0928, "eu-north-1": 0.0836}
+GP3_USD_GB_MONTH = {"eu-west-1": 0.088, "eu-west-3": 0.0928, "eu-north-1": 0.0836}
 IPV4_USD_H = 0.005
 HOURS_PER_MONTH = 730
 
@@ -758,8 +760,8 @@ def note_taken_back(box: Box) -> None:
 def choose_offers(only_type: str | None, only_region: str | None) -> list[tuple[tuple, float, str, str, str]]:
     """Current spot offers as (rank, USD/h, region, az, type), best first.
 
-    The rank is (interruption class, minus placement score, price per
-    weighted vCPU). A zone and type taken back in the last hours is left out
+    The rank is (placement score below MIN_SCORE, minus placement score,
+    interruption class, price per weighted vCPU). A zone and type taken back in the last hours is left out
     unless the type was asked for by name.
     """
     types = [only_type] if only_type else list(CANDIDATES)
@@ -772,7 +774,8 @@ def choose_offers(only_type: str | None, only_region: str | None) -> list[tuple[
             price, itype, az = float(h["SpotPrice"]), h["InstanceType"], h["AvailabilityZone"]
             if price > MAX_PRICE_USD_H or (not only_type and (az, itype) in avoid):
                 continue
-            rank = (risk.get(region, {}).get(itype, UNLISTED_CLASS), -scores.get(az, 0),
+            score = scores.get(az, 0)
+            rank = (score < MIN_SCORE, -score, risk.get(region, {}).get(itype, UNLISTED_CLASS),
                     price / CANDIDATES.get(itype, 32))
             offers.add((rank, price, region, az, itype))
     return sorted(offers)
@@ -848,11 +851,15 @@ def describe(box: Box) -> dict | None:
 
 
 def find_instances() -> list[tuple[str, str, str, str]]:
-    """Every live instance with this tool's tag, as (region, id, type, state)."""
+    """Every live instance with this tool's tag, as (region, id, type, state).
+
+    An instance AWS is shutting down is gone for this purpose: it bills no
+    more, and its disk goes with it.
+    """
     out = []
     for region in REGIONS:
         for r in aws(region, "ec2", "describe-instances", "--filters", tag_filter(),
-                     "Name=instance-state-name,Values=pending,running,stopping,stopped,shutting-down")["Reservations"]:
+                     "Name=instance-state-name,Values=pending,running,stopping,stopped")["Reservations"]:
             out += [(region, i["InstanceId"], i["InstanceType"], i["State"]["Name"]) for i in r["Instances"]]
     return out
 
@@ -881,8 +888,10 @@ def cmd_up(a) -> int:
             gid = ensure_network(region)
             t0 = now()
             lease_end, hard_end = t0 + a.hours * 3600, t0 + HARD_CAP_H * 3600
-            print(f"cloud-box: launching {itype} in {az} at ${price:.4f}/h (taken back: class {rank[0]} of 4, "
-                  f"placement score {-rank[1] or '?'})", flush=True)
+            score = -rank[1]
+            low = f", below {MIN_SCORE}: a likely loss" if rank[0] else ""
+            print(f"cloud-box: launching {itype} in {az} at ${price:.4f}/h (placement score {score or '?'} of 10"
+                  f"{low}; taken back: class {rank[2]} of 4)", flush=True)
             try:
                 inst = launch(region, az, itype, gid, lease_end, hard_end, bucket)
             except Fail as e:
