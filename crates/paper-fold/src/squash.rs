@@ -1,267 +1,235 @@
-//! Probe of the squash fold of the design D109 (`docs/folding/fold-moves.md`).
-//! Nothing here is built for the player: no step spells it, no file holds
-//! it, and only tests call it.
+//! The squash fold (D109): no motion of its own, but two steps that the
+//! engine already has. See `docs/folding/fold-moves.md`.
 //!
-//! A squash fold takes a flap that is folded onto itself along a spine and
-//! lies folded over a hinge, the line of the step. The spine meets the
-//! hinge at a point `V`. The flap opens and its spine is pressed onto the
-//! hinge. Every part of the paper moves by mirrors, as in every other move:
+//! A flap that is folded onto itself along a spine is squashed on a hinge
+//! line through a point of the spine: it is opened between its two sides
+//! and pressed flat, so that the spine comes to lie on the hinge. The same
+//! paper comes from a reverse fold and a fold:
 //!
-//! - the half of the flap that lies against the paper it hangs on (`A`)
-//!   keeps its part between the hinge and the bisector `ℓ` of hinge and
-//!   spine at `V`, and its part beyond `ℓ` turns over `ℓ` onto it;
-//! - the other half (`B`) turns back across the hinge, its part near the
-//!   hinge by the mirror in the hinge, its part beyond `ℓ` by the mirror in
-//!   `ℓ` and then in the hinge, so that it lies face up as before.
+//! 1. An inside reverse fold of the flap on the line that halves the angle
+//!    between the spine and the hinge. It lays the spine onto the hinge and
+//!    puts the tip between the two sides.
+//! 2. A fold of one side over the hinge.
 //!
-//! The spine lands on the hinge and lies flat; the new creases are `ℓ` on
-//! both halves. The layer order comes from the rule of the other moves
-//! (`motion::Plan`) with three halves: `B` near the hinge, `B` beyond `ℓ`
-//! (two mirrors, so its order stays), and `A` beyond `ℓ`. No order is
-//! searched for.
+//! [`squash`] builds the two steps from the hinge and folds them, so every
+//! rule of the engine holds for each of them. It adds no rule and no way
+//! of landing paper in the layers.
 
-use paper_geom::{ConvexPolygon, DVec2, Isometry2, Line2};
+use paper_geom::{Angle, ConvexPolygon, DVec2, Line2};
 
 use crate::construction::constructed_line;
-use crate::crease_pattern::{Assignment, fold_assignment};
-use crate::cut::{Cut, Part, cut_for, settle};
+use crate::cut::{Cut, Part, cut_for, flaps_holding, settle};
 use crate::guide::GuideLine;
 use crate::joined::{Joined, joined_pairs};
-use crate::layers::{Crossing, lie_flat, passes_through};
-use crate::motion::{Half, Landing, NoSpineAt, Plan, halves};
-use crate::packet::{CreasePiece, StepRecord};
-use crate::piece::cut;
-use crate::program::Motion;
-use crate::rules::{check_blocked, check_tear, require_a_fold};
-use crate::{Direction, Facet, FlapChoice, FoldError, LineSpec, Location, Mark, Packet, ReverseWay};
+use crate::motion::{Opening, Tip, same_line};
+use crate::rules::require_a_fold;
+use crate::step::no_spine;
+use crate::{Direction, Facet, FlapChoice, FoldError, LineSpec, Packet, PaperPoint, ReverseWay, Step, fold_step};
 
-/// The part of the squashed flap a piece belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Role {
-    Stays,
-    /// Half `A`, between the hinge and `ℓ`: it stays where it is.
-    NearA,
-    /// Half `A` beyond `ℓ`: mirrored in `ℓ`.
-    FarA,
-    /// Half `B`, between the hinge and `ℓ`: mirrored in the hinge.
-    NearB,
-    /// Half `B` beyond `ℓ`: mirrored in `ℓ`, then in the hinge.
-    FarB,
+/// A squash fold as the two steps that make it, see [`squash`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct SquashFold {
+    /// The inside reverse fold that opens the flap, then the fold that lays
+    /// one side of it over the hinge.
+    pub steps: [Step; 2],
+    /// The packet after both steps.
+    pub after: Packet,
 }
 
-/// The squash fold of the flap on the left of `line`, chosen by `choice`
-/// as for a fold. Refused as for a reverse fold if the flap has no spine at
-/// the line (`NoSpine`), and if the flap does not lie folded over the line
-/// onto the paper it hangs on (also `NoSpine` in the probe; the design
-/// names its own error).
-pub(crate) fn squash_step(packet: &Packet, line: &LineSpec, choice: &FlapChoice) -> Result<Packet, FoldError> {
-    let constructed = constructed_line(packet.paper(), packet.facets(), line)?;
-    let guides = GuideLine::all(packet);
-    let Cut { line: hinge, pieces, moving, .. } = cut_for(packet.facets(), &guides, constructed, choice)?;
-    require_a_fold(&pieces, &moving)?;
-    let parts = settle(packet.facets(), pieces, &moving);
-    let joined = joined_pairs(parts.iter().map(|part| &part.facet.outline));
-    check_tear(&parts, &joined, &hinge)?;
-    let no_spine = |piece: usize| FoldError::NoSpine {
-        at: Location { facet: parts[piece].origin, on_sheet: Mark::Point(parts[piece].facet.outline.centroid()) },
-    };
-    let pairs: Vec<(&Facet, bool)> = parts.iter().map(|part| (&part.facet, part.moving)).collect();
-    // The halves at the spine, as a reverse fold finds them (D44).
-    let found = halves(&pairs, &joined, &hinge, Motion::Reverse(ReverseWay::Inside))
-        .map_err(|NoSpineAt { piece, .. }| no_spine(piece))?;
-    let [lower, upper] = <[Half; 2]>::try_from(found).map_err(|_| no_spine(0))?;
-    let hangs_on = |half: &Half| match &half.landing {
-        Landing::Against { hangs_on } => hangs_on.clone(),
-        Landing::Outside => Vec::new(),
-    };
-    let packet_outline = |piece: usize| parts[piece].facet.packet_outline();
-    // The flap must lie folded over the hinge: the paper it hangs on lies
-    // on its side of the line.
-    for half in [&lower, &upper] {
-        if let Some(&open) =
-            hangs_on(half).iter().find(|&&paper| hinge.signed_distance(packet_outline(paper).centroid()) < 0.0)
-        {
-            return Err(no_spine(open));
-        }
-    }
-    // On top of its paper, or under it. Half A lies against that paper.
-    let on_top = upper.members[0] > *hangs_on(&upper).iter().max().unwrap_or(&0);
-    let (a, b) = if on_top { (lower, upper) } else { (upper, lower) };
-    let direction = if on_top { Direction::Valley } else { Direction::Mountain };
+/// Why one of the two steps of a squash fold cannot be made.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum StepRefused {
+    /// No choice of flaps on the line of the step moves the paper that the
+    /// squash fold must move there, and nothing else: other paper is joined
+    /// to it.
+    #[error("no flaps on its line hold the paper that it must move and nothing else")]
+    NoSuchFlaps,
+    /// The engine refuses the step.
+    #[error("{error}")]
+    Refused { step: Box<Step>, error: FoldError },
+}
 
-    // The spine on the packet: the seams between the two halves.
-    let spine_ends: Vec<DVec2> = joined
-        .iter()
-        .filter(|pair| {
-            (a.members.contains(&pair.lower) && b.members.contains(&pair.upper))
-                || (b.members.contains(&pair.lower) && a.members.contains(&pair.upper))
-        })
-        .flat_map(|pair| {
-            let placement = parts[pair.lower].facet.placement;
-            [placement.apply(pair.edge.0), placement.apply(pair.edge.1)]
-        })
-        .collect();
-    let far = *spine_ends
-        .iter()
-        .max_by(|p, q| hinge.signed_distance(**p).total_cmp(&hinge.signed_distance(**q)))
-        .ok_or(no_spine(a.members[0]))?;
-    let near = *spine_ends
-        .iter()
-        .min_by(|p, q| hinge.signed_distance(**p).total_cmp(&hinge.signed_distance(**q)))
-        .ok_or(no_spine(a.members[0]))?;
-    let spine = Line2::through(near, far).ok_or(no_spine(a.members[0]))?;
-    let across = spine.dir().dot(hinge.left_normal());
-    if across.abs() < 1e-9 {
-        return Err(no_spine(a.members[0]));
-    }
-    let v = spine.point() - spine.dir() * (hinge.signed_distance(spine.point()) / across);
-    let to_spine = (far - v).normalize();
-    // The hinge from V along the edge where half A hangs on its paper.
-    let a_paper = hangs_on(&a);
-    let hinge_middle = joined
-        .iter()
-        .find(|pair| {
-            (a.members.contains(&pair.lower) && a_paper.contains(&pair.upper))
-                || (a.members.contains(&pair.upper) && a_paper.contains(&pair.lower))
-        })
-        .map(|pair| {
-            let placement = parts[pair.lower].facet.placement;
-            (placement.apply(pair.edge.0) + placement.apply(pair.edge.1)) / 2.0
-        })
-        .ok_or(no_spine(a.members[0]))?;
-    let to_hinge = hinge.dir() * (hinge_middle - v).dot(hinge.dir()).signum();
-    let bisector = Line2::new(v, to_hinge + to_spine).ok_or(no_spine(a.members[0]))?;
-    // The far parts lie on the left of the bisector.
-    let bisector = if bisector.signed_distance(v + to_spine) > 0.0 { bisector } else { bisector.reversed() };
+/// Why a flap cannot be squashed.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum SquashError {
+    /// The paper chosen at the hinge is no flap to squash: the hinge line
+    /// cannot be built, the flaps are not there, or the flap does not open
+    /// at one spine that runs to the hinge ([`FoldError::NoSpine`], with
+    /// the spines to choose from). Places are named on the packet that was
+    /// passed in.
+    #[error("the flap at the hinge: {0}")]
+    Flap(FoldError),
+    /// The reverse fold that opens the flap. Places are named on the packet
+    /// that was passed in.
+    #[error("the reverse fold that opens the flap: {0}")]
+    Open(StepRefused),
+    /// The reverse fold moves paper that the construction of the hinge
+    /// stands on, so the fold over the hinge would lie elsewhere.
+    #[error("the reverse fold that opens the flap moves the hinge")]
+    HingeMoved { open: Box<Step> },
+    /// The fold that lays one side over the hinge. Places are named on the
+    /// packet after `open`.
+    #[error("the fold over the hinge: {refused}")]
+    Flatten { open: Box<Step>, refused: StepRefused },
+}
 
-    // Cut the flap, and only the flap, along the bisector.
-    let mut all: Vec<(Part, Role)> = Vec::with_capacity(parts.len() + 8);
-    let mut new_of: Vec<Vec<usize>> = vec![Vec::new(); parts.len()];
-    for (at, part) in parts.iter().enumerate() {
-        let in_a = a.members.contains(&at);
-        let in_b = b.members.contains(&at);
-        if !(in_a || in_b) {
-            new_of[at].push(all.len());
-            all.push((part.clone(), Role::Stays));
-            continue;
-        }
-        for piece in cut(std::slice::from_ref(&part.facet), &bisector) {
-            let role = match (in_a, piece.left) {
-                (true, false) => Role::NearA,
-                (true, true) => Role::FarA,
-                (false, false) => Role::NearB,
-                (false, true) => Role::FarB,
-            };
-            new_of[at].push(all.len());
-            let moves = role != Role::NearA;
-            all.push((Part { facet: piece.facet, origin: part.origin, moving: moves }, role));
-        }
+/// The packet cut for a fold of the chosen flaps along a line, as the rules
+/// of a step see it.
+pub(crate) struct FoldCut {
+    /// The line as its construction gives it.
+    pub constructed: Line2,
+    /// The line that the fold uses, on the packet.
+    pub line: Line2,
+    pub parts: Vec<Part>,
+    /// The pairs of parts that share an edge on the sheet.
+    pub joined: Vec<Joined>,
+}
+
+impl FoldCut {
+    pub fn of(packet: &Packet, line: &LineSpec, flaps: &FlapChoice) -> Result<Self, FoldError> {
+        let constructed = constructed_line(packet.paper(), packet.facets(), line)?;
+        let Cut { line, pieces, moving, .. } = cut_for(packet.facets(), &GuideLine::all(packet), constructed, flaps)?;
+        require_a_fold(&pieces, &moving)?;
+        let parts = settle(packet.facets(), pieces, &moving);
+        let joined = joined_pairs(parts.iter().map(|part| &part.facet.outline));
+        Ok(FoldCut { constructed, line, parts, joined })
     }
-    let with = |role: Role| -> Vec<usize> { (0..all.len()).filter(|&at| all[at].1 == role).collect() };
-    let (far_a, near_b, far_b) = (with(Role::FarA), with(Role::NearB), with(Role::FarB));
-    let all_parts: Vec<Part> = all.iter().map(|(part, _)| part.clone()).collect();
-    let outlines: Vec<ConvexPolygon> = all_parts.iter().map(|part| part.facet.packet_outline()).collect();
-    let moving: Vec<bool> = all_parts.iter().map(|part| part.moving).collect();
-    let all_joined = joined_pairs(all_parts.iter().map(|part| &part.facet.outline));
-    let b_paper: Vec<usize> = hangs_on(&b).iter().flat_map(|&old| new_of[old].clone()).collect();
-    let a_near_far: Vec<usize> = all_joined
-        .iter()
-        .filter_map(|pair| {
-            let (r1, r2) = (all[pair.lower].1, all[pair.upper].1);
-            match (r1, r2) {
-                (Role::NearA, Role::FarA) => Some(pair.lower),
-                (Role::FarA, Role::NearA) => Some(pair.upper),
-                _ => None,
-            }
+
+    /// The parts, each with true if it moves, and the positions of those
+    /// that move.
+    pub fn pieces(&self) -> (Vec<(&Facet, bool)>, Vec<usize>) {
+        let pieces = self.parts.iter().map(|part| (&part.facet, part.moving)).collect();
+        (pieces, (0..self.parts.len()).filter(|&part| self.parts[part].moving).collect())
+    }
+}
+
+/// The flap of a squash fold as the rule of D110 reads it at the hinge.
+struct FlapAtHinge {
+    /// The hinge on the packet as its construction gives it. The flap lies
+    /// on its left.
+    hinge: Line2,
+    /// The point of the hinge where the spine ends.
+    corner: DVec2,
+    /// From the corner along the spine, into the flap.
+    along_spine: DVec2,
+    /// From the corner along the hinge, on the side of the spine where the
+    /// paper of the flap lies.
+    along_hinge: DVec2,
+    /// A point of the sheet on the spine. It names the spine in a step.
+    spine: PaperPoint,
+    /// The paper of the flap, on the sheet.
+    flap: Vec<ConvexPolygon>,
+    /// The paper of the side that folds over the hinge, on the sheet.
+    side: Vec<ConvexPolygon>,
+}
+
+impl FlapAtHinge {
+    fn read(
+        packet: &Packet,
+        hinge: &LineSpec,
+        flaps: &FlapChoice,
+        direction: Direction,
+        spine: Option<PaperPoint>,
+    ) -> Result<Self, FoldError> {
+        let cut = FoldCut::of(packet, hinge, flaps)?;
+        let (FoldCut { constructed, line, parts, joined }, (pieces, moving)) = (&cut, cut.pieces());
+        let opening = Tip::of(&pieces, joined, line, &moving)
+            .opening(spine.map(|PaperPoint(point)| point))
+            .map_err(|none| no_spine(parts, none))?;
+        let named = spine.unwrap_or(PaperPoint(opening.name()));
+        let Opening { lower, upper, spine } = opening;
+        let under = &parts[spine.lower].facet;
+        let ends = [spine.edge.0, spine.edge.1].map(|end| under.placement.apply(end));
+        let [corner, far] = if line.signed_distance(ends[0]).abs() <= line.signed_distance(ends[1]).abs() {
+            ends
+        } else {
+            [ends[1], ends[0]]
+        };
+        let along_spine = (far - corner).normalize();
+        let paper_side = along_spine.perp_dot(under.packet_outline().centroid() - corner);
+        let along_hinge = if along_spine.perp_dot(line.dir()) * paper_side > 0.0 { line.dir() } else { -line.dir() };
+        let outlines = |members: &[usize]| members.iter().map(|&part| parts[part].facet.outline.clone()).collect();
+        let side = match direction {
+            Direction::Valley => &upper,
+            Direction::Mountain => &lower,
+        };
+        Ok(FlapAtHinge {
+            hinge: *constructed,
+            corner,
+            along_spine,
+            along_hinge,
+            spine: named,
+            flap: outlines(&moving),
+            side: outlines(side),
         })
-        .collect();
-    if far_a.is_empty() || near_b.is_empty() {
-        return Err(no_spine(a.members[0]));
     }
-    let landing_b = Landing::Against { hangs_on: b_paper };
-    let half_near_b = Half { members: near_b.clone(), direction, landing: landing_b.clone(), flips: true };
-    let half_far_b = Half { members: far_b.clone(), direction, landing: landing_b, flips: false };
-    let half_far_a =
-        Half { members: far_a.clone(), direction, landing: Landing::Against { hangs_on: a_near_far }, flips: true };
-    // Lowest half first: on top of its paper, B lies at the level of the
-    // paper it hangs on, under A; under its paper, the other way round.
-    let plan_halves =
-        if on_top { vec![half_near_b, half_far_b, half_far_a] } else { vec![half_far_a, half_far_b, half_near_b] };
-    let (b_near_at, a_far_at) = if on_top { (0, 2) } else { (2, 0) };
-    let flat = || {
-        let staying = all_joined.iter().filter(|pair| !moving[pair.lower] && !moving[pair.upper]);
-        let flat = staying.filter(|pair| lie_flat(&all_parts[pair.lower].facet.placement, &outlines, pair));
-        flat.map(|pair| (pair.lower, pair.upper)).collect()
+
+    /// The line of the reverse fold: through the corner, halfway between
+    /// the spine and the hinge, with the end of the spine on its left.
+    fn halfway(&self) -> LineSpec {
+        let between = (self.along_spine + self.along_hinge).normalize();
+        let direction = if between.perp_dot(self.along_spine) > 0.0 { between } else { -between };
+        let degrees = direction.y.atan2(direction.x).to_degrees().rem_euclid(360.0);
+        LineSpec::Free { point: self.corner, direction: Angle::from_degrees(degrees) }
+    }
+}
+
+/// True if a piece with this outline on the sheet is part of the paper.
+fn holds(paper: &[ConvexPolygon], outline: &ConvexPolygon) -> bool {
+    paper.iter().any(|part| part.contains(outline.centroid()))
+}
+
+/// Builds one step of a squash fold and folds it. `paper` is what it must
+/// move, on the sheet.
+fn make(
+    packet: &Packet,
+    line: &LineSpec,
+    paper: &[ConvexPolygon],
+    step: impl FnOnce(FlapChoice) -> Step,
+) -> Result<(Step, Packet), StepRefused> {
+    let refused = |step: &Step, error| StepRefused::Refused { step: Box::new(step.clone()), error };
+    let constructed = constructed_line(packet.paper(), packet.facets(), line);
+    // A line that cannot be built is refused by the step itself.
+    let flaps = match constructed {
+        Ok(constructed) => flaps_holding(packet.facets(), constructed, |outline| holds(paper, outline))
+            .ok_or(StepRefused::NoSuchFlaps)?,
+        Err(_) => FlapChoice::All,
     };
-    let plan = Plan::new(&outlines, &moving, flat, plan_halves).map_err(|between| {
-        let on_sheet = Mark::Point(all_parts[between].facet.outline.centroid());
-        FoldError::PassesThrough {
-            by: all_parts[between].origin,
-            at: Location { facet: all_parts[between].origin, on_sheet },
-        }
-    })?;
-    // B turns across the hinge, A's far part across the bisector.
-    let mut b_all: Vec<usize> = near_b.iter().chain(&far_b).copied().collect();
-    b_all.sort_unstable();
-    check_blocked(&all_parts, &outlines, &hinge, direction, &b_all, |s| plan.passes(b_near_at, s))?;
-    check_blocked(&all_parts, &outlines, &bisector, direction, &far_a, |s| plan.passes(a_far_at, s))?;
+    let step = step(flaps);
+    let after = fold_step(packet, &step).map_err(|error| refused(&step, error))?;
+    Ok((step, after))
+}
 
-    let in_hinge = Isometry2::reflection(&hinge);
-    let in_bisector = Isometry2::reflection(&bisector);
-    let step = packet.step_count();
-    let order = plan.order(&moving);
-    let facets: Vec<Facet> = order
-        .iter()
-        .map(|&at| {
-            let (part, role) = &all[at];
-            let mut facet = part.facet.clone();
-            let motion = match role {
-                Role::Stays | Role::NearA => None,
-                Role::FarA => Some(in_bisector),
-                Role::NearB => Some(in_hinge),
-                Role::FarB => Some(in_bisector.then(&in_hinge)),
-            };
-            if let Some(motion) = motion {
-                facet.placement = facet.placement.then(&motion);
-                facet.moved_by.push(step);
-            }
-            facet
-        })
-        .collect();
-    let mut new_position = vec![0; order.len()];
-    for (now, &before) in order.iter().enumerate() {
-        new_position[before] = now;
+/// Squashes a flap: the two steps that do it, and the packet after them.
+///
+/// `hinge` and `flaps` choose the flap as a fold does: the paper of the
+/// chosen flaps on the left of the hinge line. It must open at one spine
+/// that runs to the hinge, by the rule of the reverse fold (D110); `spine`
+/// names the spine by a point of the paper on it where the flap could open
+/// at several. `direction` says which side of the flap is laid over the
+/// hinge: with [`Direction::Valley`] the upper side, onto the packet; with
+/// [`Direction::Mountain`] the lower side, under it.
+///
+/// Nothing is folded unless both steps fold. The steps can be put into a
+/// program as they are.
+pub fn squash(
+    packet: &Packet,
+    hinge: &LineSpec,
+    flaps: &FlapChoice,
+    direction: Direction,
+    spine: Option<PaperPoint>,
+) -> Result<SquashFold, SquashError> {
+    let flap = FlapAtHinge::read(packet, hinge, flaps, direction, spine).map_err(SquashError::Flap)?;
+    let reverse =
+        |flaps| Step::Reverse { line: flap.halfway(), way: ReverseWay::Inside, flaps, spine: Some(flap.spine) };
+    let (open, opened) = make(packet, &flap.halfway(), &flap.flap, reverse).map_err(SquashError::Open)?;
+    let still_there = constructed_line(opened.paper(), opened.facets(), hinge);
+    if !still_there.is_ok_and(|line| same_line(&line, &flap.hinge)) {
+        return Err(SquashError::HingeMoved { open: Box::new(open) });
     }
-    let renumbered: Vec<Joined> = all_joined
-        .iter()
-        .map(|pair| {
-            let (x, y) = (new_position[pair.lower], new_position[pair.upper]);
-            Joined { lower: x.min(y), upper: x.max(y), edge: pair.edge }
-        })
-        .collect();
-    let moved: Vec<bool> = order.iter().map(|&before| moving[before]).collect();
-    if let Some(Crossing { by, crease, stretch }) = passes_through(&facets, &moved, &renumbered) {
-        let at = Location { facet: all_parts[order[crease]].origin, on_sheet: Mark::Segment(stretch.0, stretch.1) };
-        return Err(FoldError::PassesThrough { by: all_parts[order[by]].origin, at });
+    let over = |flaps| Step::Fold { line: *hinge, direction, flaps };
+    match make(&opened, hinge, &flap.side, over) {
+        Ok((flatten, after)) => Ok(SquashFold { steps: [open, flatten], after }),
+        Err(refused) => Err(SquashError::Flatten { open: Box::new(open), refused }),
     }
-    // The crease of the step: the bisector on both halves.
-    let crease = renumbered
-        .iter()
-        .filter(|pair| {
-            let roles = (all[order[pair.lower]].1, all[order[pair.upper]].1);
-            matches!(
-                roles,
-                (Role::NearA, Role::FarA)
-                    | (Role::FarA, Role::NearA)
-                    | (Role::NearB, Role::FarB)
-                    | (Role::FarB, Role::NearB)
-            )
-        })
-        .map(|pair| CreasePiece {
-            from: pair.edge.0,
-            to: pair.edge.1,
-            valley: fold_assignment(&facets, pair.lower, pair.upper) == Assignment::Valley,
-        })
-        .collect();
-    Ok(packet.after_step(facets, StepRecord::Fold { crease, motion: Motion::Squash }))
 }

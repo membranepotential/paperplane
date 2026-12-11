@@ -24,7 +24,6 @@ pub mod probe;
 mod program;
 mod rules;
 mod shape;
-#[cfg(test)]
 mod squash;
 mod step;
 #[cfg(test)]
@@ -45,6 +44,7 @@ pub use program::{
     NoSuchStep, Orientation, PaperPoint, ProgramError, ReverseWay, Shape, Step, Up,
 };
 pub use shape::{ShapeError, shape};
+pub use squash::{SquashError, SquashFold, StepRefused, squash};
 pub use step::{
     BuildError, MovingPiece, Preview, ResolvedLine, build, flaps, fold, fold_step, preview_step, resolve_line,
 };
