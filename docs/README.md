@@ -111,6 +111,8 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D78](architecture/logging.md#d78-no-file-of-a-session-holds-the-home-folder) | No file of a session holds the home folder | [architecture/](architecture/logging.md) |
 | [D80](interface/README.md#d80-what-the-scan-shows-moves-nothing-and-the-random-players-frames-last-as-long-as-their-steps) | What the scan shows moves nothing, and the random player's frames last as long as their steps | [interface/](interface/README.md) |
 | [D81](architecture/logging.md#d81-the-browser-keeps-its-event-log-in-pieces) | The browser keeps its event log in pieces | [architecture/](architecture/logging.md) |
+| [D86](interface/README.md#d86-a-planes-page-has-one-main-action-and-its-step-tabs-open-the-plane-shown) | A plane's page has one main action, and its step tabs open the plane shown | [interface/](interface/README.md) |
+| [D87](interface/saving.md#d87-saving-asks-for-a-name-and-quitting-says-what-is-kept) | Saving asks for a name, and quitting says what is kept | [interface/](interface/saving.md) |
 
 ## Topics
 
@@ -120,7 +122,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9, D19, D27, D40, D43 to D45, D71 | `paper-geom`, `paper-fold` |
 | [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17, D20 to D26, D28 to D30, D36, D46 to D49, D55, D60 to D62, D68 to D70 | `paper-flight`, `paper-cli` |
 | [rendering/](rendering/README.md) | Look, render passes, paper mesh and shader, cameras | D14, D15, D31 to D35, D53, D66, D67, D75, D76 | `paper-render`, `paper-app` |
-| [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18, D37, D50 to D52, D56, D57, D73, D77, D80 | `paper-app` |
+| [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18, D37, D50 to D52, D56, D57, D73, D77, D80, D86, D87 | `paper-app` |
 
 ## Research
 
