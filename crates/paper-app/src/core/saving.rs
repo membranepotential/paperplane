@@ -11,7 +11,7 @@
 use egui::Ui;
 
 use super::Core;
-use super::asking::Naming;
+use super::asking::{Asking, Naming};
 use crate::gallery::{Choice, Item};
 use crate::journal::Noted;
 use crate::journal::event::{SavedPlane, ShelfAction};
@@ -45,7 +45,7 @@ pub struct Storage {
 #[derive(Debug)]
 pub(super) struct Keeping {
     files: Box<dyn Files>,
-    place: Place,
+    pub(super) place: Place,
 }
 
 impl Default for Keeping {
@@ -109,9 +109,25 @@ impl Core {
     /// plane in work has unsaved changes. A file that does not open leaves
     /// everything as it was, and the player reads why: a file that could
     /// not be read names the file, a shelf that could not take it says so.
+    ///
+    /// While a question is open, the file waits for nothing: the player
+    /// reads that it did not open, and why. The plane it holds would
+    /// otherwise take the place of the plane the question is about, or the
+    /// answer would act on the wrong plane (finding 3 of the review R17).
     pub fn open_file(&mut self, picked: Picked) {
         let Picked { file_name, text } = picked;
         note::note(&self.ctx, Noted::Shelf(ShelfAction::OpenFile { name: file_name.clone() }));
+        if self.asks() {
+            self.tell_problem(words::not_while_asking(&file_name));
+            self.ctx.request_repaint();
+            return;
+        }
+        self.read_file(file_name, text);
+    }
+
+    /// Adds the plane file `file_name`, read as `text`, to the shelf and
+    /// opens its plane.
+    fn read_file(&mut self, file_name: String, text: Result<String, OpenError>) {
         match text {
             Ok(text) => match self.app.add_file(&text, &file_name) {
                 Ok((id, name)) => {
@@ -158,11 +174,18 @@ impl Core {
         }
     }
 
-    /// Ctrl+S, outside the gallery: "Save" where the menu offers it.
+    /// Ctrl+S, outside the gallery: "Save" where the menu offers it, and
+    /// "Save as a copy" for a preset, which offers no "Save" (D87).
     pub(super) fn save_key(&mut self, ui: &Ui) {
         let pressed = ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::S));
-        if pressed && self.app.save_offer().save != Offer::Off {
-            self.save(Saving::Save);
+        let offer = self.app.save_offer();
+        let saving = match (offer.save, offer.copy) {
+            (Offer::On, _) => Some(Saving::Save),
+            (Offer::Hidden, Offer::On) => Some(Saving::Copy),
+            (Offer::Off, _) | (Offer::Hidden, Offer::Off | Offer::Hidden) => None,
+        };
+        if let (true, Some(saving)) = (pressed, saving) {
+            self.save(saving);
         }
     }
 
@@ -329,7 +352,7 @@ impl Core {
                         let text = words::no_files(&folder_name(&self.keeping.files.place()));
                         self.tell_problem(text);
                     }
-                    Ok(Offered::Listed(files)) => self.shell.choosing_file = Some(files),
+                    Ok(Offered::Listed(files)) => self.shell.asking = Some(Asking::File(files)),
                     Err(error) => self.failed(Tried::ListFiles, &error),
                 }
             }
@@ -359,7 +382,7 @@ impl Core {
     /// Natively, the list of plane files "Open a file" offers, while it is
     /// open. Choosing one opens it; "Cancel" closes the list.
     pub(super) fn choose_file(&mut self, ui: &mut Ui) {
-        let Some(files) = &self.shell.choosing_file else { return };
+        let Some(Asking::File(files)) = &self.shell.asking else { return };
         let folder = folder_name(&self.keeping.files.place());
         let mut chosen: Option<Listed> = None;
         let closed = widgets::info_dialog(ui, "open-file", words::OPEN_FILE, words::CANCEL, |ui| {
@@ -372,12 +395,13 @@ impl Core {
             }
         });
         if closed || chosen.is_some() {
-            self.shell.choosing_file = None;
+            self.shell.asking = None;
             ui.ctx().request_repaint();
         }
         if let Some(file) = chosen {
             let text = self.keeping.files.read(&file);
-            self.open_file(Picked { file_name: file.file_name, text });
+            note::note(&self.ctx, Noted::Shelf(ShelfAction::OpenFile { name: file.file_name.clone() }));
+            self.read_file(file.file_name, text);
         }
     }
 

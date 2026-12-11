@@ -1,7 +1,12 @@
 //! The shell's questions about the plane in work (D87): the name dialog
 //! of the first "Save", of "Save as a copy" and of "Rename"; the question
-//! before another plane replaces one with unsaved changes; and the question
-//! before the program quits with unsaved changes.
+//! before another plane replaces one with unsaved changes; the question
+//! before the program quits with unsaved changes; and natively the list of
+//! plane files "Open a file" offers.
+//!
+//! The shell asks one of them at a time: they share one slot,
+//! `Shell::asking`, so that two cannot be open together, and what an answer
+//! does is always about the question it answers.
 //!
 //! What each answer does is decided here and carried out by the shell's
 //! other parts: `saving` stores, `screens` opens.
@@ -14,17 +19,22 @@ use crate::journal::note;
 use crate::screen::OpenPlane;
 use crate::storage::format::MAX_NAME_CHARS;
 use crate::storage::text as words;
-use crate::storage::{NameProblem, PlaneId};
+use crate::storage::{Listed, NameProblem, PlaneId, StoreError};
 use crate::ui::text;
-use crate::ui::widgets::{self, Answer, NameQuestion, Replies, Reply};
+use crate::ui::widgets::{self, Answer, NameQuestion, Named, Replies, Reply};
 
 /// A question of the shell's own, while it asks. One at a time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Asking {
     /// A name, as the player types it, and what it is for.
     Name { naming: Naming, typed: String },
+    /// Whether the plane the player chose replaces the plane in work, which
+    /// has unsaved changes. Asked on the gallery (D86).
+    Replace(OpenPlane),
     /// Whether to quit, though the plane in work has unsaved changes.
-    Quit,
+    Quit(Quitting),
+    /// Natively, the plane files "Open a file" lists.
+    File(Vec<Listed>),
 }
 
 /// What the name the shell asks for is for.
@@ -37,6 +47,18 @@ pub(super) enum Naming {
     Copy,
     /// "Rename" of a saved plane, from its page or from the menu.
     Rename(PlaneId),
+}
+
+/// Where the question before quitting stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Quitting {
+    /// The plane in work has unsaved changes. "Quit" keeps them first where
+    /// Paperplane keeps the plane in work (D52), and quits only once they
+    /// are written.
+    Unsaved,
+    /// Paperplane could not keep them, for this reason. Only a second
+    /// answer, "Quit anyway", quits.
+    NotKept(StoreError),
 }
 
 impl Naming {
@@ -59,6 +81,13 @@ impl Naming {
 }
 
 impl Core {
+    /// Whether a question is open, the shell's own or a dialog of a screen
+    /// (as the fold screen's question before it discards later steps). What
+    /// asks a question of its own waits until it is answered.
+    pub(super) fn asks(&self) -> bool {
+        self.shell.asking.is_some() || self.controls.dialog_shown()
+    }
+
     /// Opens the name dialog for `naming`, with a name filled in: a new
     /// plane's free name, or the saved plane's name.
     pub(super) fn ask_for_name(&mut self, naming: Naming) {
@@ -74,7 +103,7 @@ impl Core {
     /// the plane in work has unsaved changes.
     pub(super) fn quit_or_ask(&mut self) {
         if self.app.unsaved() {
-            self.shell.asking = Some(Asking::Quit);
+            self.shell.asking = Some(Asking::Quit(Quitting::Unsaved));
         } else {
             self.shell.quits = true;
         }
@@ -84,57 +113,82 @@ impl Core {
     /// The shell's own question, while it asks. Drawn before anything
     /// reads the keys: Enter and Escape answer it.
     pub(super) fn ask(&mut self, ui: &mut Ui) {
-        match &mut self.shell.asking {
+        match &self.shell.asking {
             None => {}
-            Some(Asking::Quit) => self.ask_to_quit(ui),
-            Some(Asking::Name { naming, typed }) => {
-                let naming = *naming;
-                let checked = self.app.library().check_name(typed, naming.renaming());
-                let (dialog, title, confirm) = naming.words();
-                let problems = NameProblem::ALL.map(words::name_problem);
-                let question = NameQuestion {
-                    title,
-                    problem: checked.err().map(words::name_problem),
-                    problems: &problems,
-                    max_chars: MAX_NAME_CHARS,
-                    confirm,
-                    cancel: words::CANCEL,
-                };
-                let Some(answer) = widgets::name_dialog(ui, dialog, typed, question) else { return };
-                note::answered(ui.ctx(), dialog, answer);
-                // What the field holds now: a key typed in the frame of
-                // the answer counts too.
-                let checked = self.app.library().check_name(typed, naming.renaming());
-                match (answer, checked) {
-                    (Answer::Cancel, _) => self.shell.asking = None,
-                    (Answer::Confirm, Ok(name)) => {
-                        self.shell.asking = None;
-                        self.named(naming, name);
-                    }
-                    // The dialog stays and says what is wrong.
-                    (Answer::Confirm, Err(_)) => {}
-                }
-                ui.ctx().request_repaint();
-            }
+            Some(Asking::Name { .. }) => self.ask_for_a_name(ui),
+            Some(Asking::Replace(open)) => self.ask_to_replace(ui, *open),
+            Some(Asking::Quit(quitting)) => self.ask_to_quit(ui, quitting.clone()),
+            Some(Asking::File(_)) => self.choose_file(ui),
         }
     }
 
-    fn ask_to_quit(&mut self, ui: &mut Ui) {
-        let question = text::quit_question(&self.app.name(), self.app.keeps_work());
-        let Some(answer) = widgets::confirm_dialog(ui, "quit", &question, text::QUIT_CONFIRM, words::CANCEL) else {
-            return;
+    fn ask_for_a_name(&mut self, ui: &mut Ui) {
+        let Some(Asking::Name { naming, typed }) = &mut self.shell.asking else { return };
+        let naming = *naming;
+        let library = self.app.library();
+        // The name in the field as it is after this frame's typing: a name
+        // that a key in the frame of Enter makes empty or taken is never
+        // taken (finding 6 of the review R17).
+        let check = |typed: &str| library.check_name(typed, naming.renaming()).map_err(words::name_problem);
+        let (dialog, title, confirm) = naming.words();
+        let problems = NameProblem::ALL.map(words::name_problem);
+        let question = NameQuestion {
+            title,
+            check: &check,
+            problems: &problems,
+            max_chars: MAX_NAME_CHARS,
+            confirm,
+            cancel: words::CANCEL,
         };
-        note::answered(ui.ctx(), "quit", answer);
+        let Some(named) = widgets::name_dialog(ui, dialog, typed, question) else { return };
+        note::answered(ui.ctx(), dialog, named.answer());
         self.shell.asking = None;
-        self.shell.quits = answer == Answer::Confirm;
+        if let Named::Confirm(name) = named {
+            self.named(naming, name);
+        }
+        ui.ctx().request_repaint();
+    }
+
+    /// The question before quitting. "Quit" keeps the plane in work first,
+    /// as closing the window does, and quits only once that succeeded, so
+    /// that the question's sentence holds; if keeping fails, it says why
+    /// and quits only on a second answer.
+    fn ask_to_quit(&mut self, ui: &mut Ui, quitting: Quitting) {
+        let name = self.app.name();
+        let (dialog, question, confirm) = match &quitting {
+            Quitting::Unsaved => ("quit", text::quit_question(&name, self.app.keeps_work()), text::QUIT_CONFIRM),
+            Quitting::NotKept(error) => {
+                ("quit-unkept", words::quit_unkept(&name, error, &self.keeping.place), text::QUIT_ANYWAY)
+            }
+        };
+        let Some(answer) = widgets::confirm_dialog(ui, dialog, &question, confirm, words::CANCEL) else { return };
+        note::answered(ui.ctx(), dialog, answer);
+        self.shell.asking = match (answer, quitting) {
+            (Answer::Cancel, _) => None,
+            (Answer::Confirm, Quitting::Unsaved) => {
+                // The dialog that follows says why, also of a failure the
+                // notice told before.
+                let _told = self.app.keep_now();
+                match self.app.unkept() {
+                    None => {
+                        self.shell.quits = true;
+                        None
+                    }
+                    Some(error) => Some(Asking::Quit(Quitting::NotKept(error))),
+                }
+            }
+            (Answer::Confirm, Quitting::NotKept(_)) => {
+                self.shell.quits = true;
+                None
+            }
+        };
         ui.ctx().request_repaint();
     }
 
     /// The question before the gallery replaces a plane with unsaved
-    /// changes: "Open" replaces it, "Save mine first" saves it and then
-    /// opens the other, "Keep mine" changes nothing.
-    pub(super) fn ask_to_replace(&mut self, ui: &mut Ui) {
-        let Some(open) = self.app.replacing() else { return };
+    /// changes by `open`: "Open" replaces it, "Save mine first" saves it
+    /// and then opens the other, "Keep mine" changes nothing.
+    fn ask_to_replace(&mut self, ui: &mut Ui, open: OpenPlane) {
         let chosen = match open.item {
             Item::Gallery(origin) => text::origin_name(origin).to_owned(),
             Item::Shelf(id) => self.shelf_name(id).to_string(),
@@ -144,20 +198,28 @@ impl Core {
             Replies { confirm: text::OPEN, cancel: text::KEEP_MINE, other: Some(("save", text::SAVE_MINE_FIRST)) };
         let Some(reply) = widgets::question_dialog(ui, "replace-plane", &question, replies) else { return };
         note::answered(ui.ctx(), "replace-plane", reply);
-        if let Some(open) = self.app.take_replacing() {
-            match reply {
-                Reply::Confirm => self.replace(open),
-                Reply::Other => self.save_then_open(open),
-                Reply::Cancel => {}
-            }
+        self.shell.asking = None;
+        match reply {
+            Reply::Confirm => self.replace(open),
+            Reply::Other => self.save_then_open(open),
+            Reply::Cancel => {}
         }
         ui.ctx().request_repaint();
     }
 
     /// The plane the player chose to open, as its page shows it: at once
     /// where nothing is lost, after the question where the plane in work
-    /// has unsaved changes.
+    /// has unsaved changes. The question is the gallery's: it opens the
+    /// gallery if a step is open, as for a file dropped onto the window.
     pub(super) fn replace_or_ask(&mut self, open: OpenPlane) {
-        if self.app.unsaved() { self.app.ask_to_replace(open) } else { self.replace(open) }
+        if !self.app.unsaved() {
+            self.replace(open);
+            return;
+        }
+        if self.app.step().is_some() {
+            self.app.open_gallery();
+        }
+        self.shell.asking = Some(Asking::Replace(open));
+        self.ctx.request_repaint();
     }
 }

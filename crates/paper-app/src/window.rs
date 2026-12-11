@@ -184,7 +184,9 @@ impl Shell {
             hand_over_log(&self.core, self.recorder.journal());
         }
         // "Quit Paperplane": as when the window is closed. Only the native
-        // menu offers it.
+        // menu offers it. The core quits only once it has kept the plane
+        // in work, or once the player chose to quit without it; what is
+        // left to keep here is nothing, or what could not be kept.
         if self.core.quits() {
             self.keep_now();
             event_loop.exit();

@@ -58,7 +58,7 @@ impl Core {
             );
             widgets::row(ui, "title", title, |ui| widgets::panel_title(ui, text::APP_NAME));
         }
-        let in_gallery = matches!(self.app.stage(), Stage::Gallery { .. });
+        let in_gallery = matches!(self.app.stage(), Stage::Gallery);
         // The steps act on the plane whose page shows in the gallery (D86),
         // and on the plane in work everywhere else. The fold screen's list
         // numbers the steps of the plane in work.
@@ -102,7 +102,7 @@ impl Core {
         if !self.shell.menu_open {
             return;
         }
-        let in_gallery = matches!(self.app.stage(), Stage::Gallery { .. });
+        let in_gallery = matches!(self.app.stage(), Stage::Gallery);
         let (picked, dismissed) = widgets::dropdown(ui, "app-menu-list", under, |ui| {
             // The gallery needs no way to itself, and its planes are saved
             // from their steps.
@@ -181,7 +181,7 @@ pub(super) fn take_sheet_choice<T>(
 /// How many buttons the open screen puts into the top bar.
 pub(super) fn slot_buttons(app: &App) -> usize {
     match app.stage() {
-        Stage::Gallery { .. } => 0,
+        Stage::Gallery => 0,
         Stage::Fold(_) => fold_stage::TOP_BAR_BUTTONS,
         Stage::Throw(_) => throw_stage::TOP_BAR_BUTTONS,
         #[cfg(test)]

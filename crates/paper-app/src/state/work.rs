@@ -111,7 +111,7 @@ impl App {
         };
         self.fold.plane_replaced();
         self.fold.progress = work.shown;
-        self.stage = Stage::Gallery { replacing: None };
+        self.stage = Stage::Gallery;
         if let Some(step) = work.screen
             && self.go_to(step).is_err()
         {
@@ -154,5 +154,11 @@ impl App {
         }
         let outcome = self.library.keep(&work);
         self.keeper.as_mut()?.wrote(&work, outcome)
+    }
+
+    /// Why the plane in work is not kept after a write that failed. `None`
+    /// where it is kept, and where Paperplane does not keep it by itself.
+    pub fn unkept(&self) -> Option<StoreError> {
+        self.keeper.as_ref()?.failure(&self.work()).cloned()
     }
 }

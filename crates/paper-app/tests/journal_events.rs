@@ -425,3 +425,43 @@ fn a_click_beside_a_question_is_logged_with_its_answer() {
     let answered = at(&|event| matches!(event, Logged::Answered { dialog, .. } if dialog == "delete-plane"));
     assert!(beside.is_some() && answered.is_some(), "{events:#?}");
 }
+
+/// Finding 6 of the review R17: a name that the typing in the frame of
+/// Enter makes taken is no answer. The dialog stays as it is, its field
+/// not selected again, so that what the player types next adds to the
+/// name; and the log has no confirm until a name is taken.
+#[test]
+fn a_name_made_taken_in_the_frame_of_enter_is_no_answer() {
+    let (mut app, log) = session(Opening::classic_dart(), MemoryFiles::default());
+    menu(&mut app, "menu-save-copy");
+    confirm_name(&mut app, "copy-plane");
+    menu(&mut app, "menu-save-copy");
+    app.advance(0.1);
+    // The name filled in, "Classic dart (copy 2)", is selected: typing
+    // replaces it, here with the name of the first copy, and Enter comes
+    // in the same frame.
+    let enter = |pressed| Event::Key {
+        key: Key::Enter,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    app.send([Event::Text("Classic dart (copy)".to_owned()), enter(true), enter(false)]);
+    app.advance(0.1);
+    assert!(app.is_visible("copy-plane-field"), "the dialog stays");
+    app.send([Event::Text(" for the hall".to_owned())]);
+    app.key(Key::Enter);
+    app.advance(0.1);
+    assert!(!app.is_visible("copy-plane-field"));
+    let names: Vec<String> =
+        app.core().app().library().planes().iter().map(|saved| saved.plane.name.to_string()).collect();
+    assert!(names.contains(&"Classic dart (copy) for the hall".to_owned()), "{names:?}");
+
+    let entries = log.entries();
+    let confirms = events(&entries)
+        .into_iter()
+        .filter(|event| matches!(event, Logged::Answered { dialog, .. } if dialog == "copy-plane"))
+        .count();
+    assert_eq!(confirms, 2, "one answer per copy saved");
+}

@@ -26,7 +26,6 @@
 use crate::fold_stage::FoldState;
 use crate::gallery::{GalleryState, Item};
 use crate::plane::{FlightReady, Origin, Plane};
-use crate::screen::OpenPlane;
 use crate::storage::keeping::Keeper;
 use crate::storage::{Library, Saved};
 use crate::throw_stage::{ThrowStage, ThrowState};
@@ -84,13 +83,7 @@ pub enum FoldView {
 #[derive(Debug, Clone)]
 pub enum Stage {
     /// The plane gallery: the start screen, before the three steps.
-    /// `replacing` is the plane the player chose while the plane in work
-    /// has unsaved changes: the shell asks before it replaces that.
-    /// The question is asked on the gallery and lives in its stage, so no
-    /// other screen can be left with it.
-    Gallery {
-        replacing: Option<OpenPlane>,
-    },
+    Gallery,
     Fold(FoldView),
     Throw(ThrowStage),
     /// A screen that exists only in this crate's tests, to prove the
@@ -103,7 +96,7 @@ impl Stage {
     /// The step that is open. `None` in the gallery.
     pub fn step(&self) -> Option<Step> {
         match self {
-            Stage::Gallery { .. } => None,
+            Stage::Gallery => None,
             Stage::Fold(FoldView::Flat) => Some(Step::Fold),
             Stage::Fold(FoldView::Shaped) => Some(Step::Shape),
             Stage::Throw(_) => Some(Step::Throw),
@@ -164,7 +157,7 @@ impl App {
     /// The program as it starts: the gallery, with the Classic dart as the
     /// plane until the player chooses one.
     pub fn start() -> Self {
-        App { stage: Stage::Gallery { replacing: None }, ..App::new(Origin::Preset(paper_fold::Preset::ClassicDart)) }
+        App { stage: Stage::Gallery, ..App::new(Origin::Preset(paper_fold::Preset::ClassicDart)) }
     }
 
     /// The Fold step with the plane of `origin`.
@@ -217,36 +210,7 @@ impl App {
     /// who left it from the page of one.
     pub fn open_gallery(&mut self) {
         self.gallery.show_all();
-        self.stage = Stage::Gallery { replacing: None };
-    }
-
-    /// The plane the gallery asks to replace the changed plane with, while
-    /// it asks.
-    pub fn replacing(&self) -> Option<OpenPlane> {
-        match self.stage {
-            Stage::Gallery { replacing } => replacing,
-            _ => None,
-        }
-    }
-
-    /// Asks before the plane in work, which has unsaved changes, is
-    /// replaced by `replacement`. The question is the gallery's: it opens
-    /// the gallery if another screen is open, as for a file dropped onto
-    /// the window.
-    pub fn ask_to_replace(&mut self, open: OpenPlane) {
-        if !matches!(self.stage, Stage::Gallery { .. }) {
-            self.gallery.show_all();
-        }
-        self.stage = Stage::Gallery { replacing: Some(open) };
-    }
-
-    /// Ends the question before a replacement, and returns what it asked
-    /// about.
-    pub fn take_replacing(&mut self) -> Option<OpenPlane> {
-        match &mut self.stage {
-            Stage::Gallery { replacing } => replacing.take(),
-            _ => None,
-        }
+        self.stage = Stage::Gallery;
     }
 
     /// Replaces the plane by the one of `origin` and opens it in the Fold
@@ -269,7 +233,7 @@ impl App {
     /// out a plane that is not thrown.
     pub fn next_to_fly(&self) -> Option<&FlightReady> {
         match &self.stage {
-            Stage::Gallery { .. } => self.gallery.plane_on_the_page(),
+            Stage::Gallery => self.gallery.plane_on_the_page(),
             Stage::Fold(FoldView::Shaped) => self.plane.flight_ready().ok(),
             Stage::Fold(FoldView::Flat) => {
                 self.plane.source().unchanged_origin().and_then(|_| self.plane.flight_ready().ok())
@@ -294,9 +258,7 @@ impl App {
     pub fn screen_mut(&mut self) -> ScreenMut<'_> {
         let current = self.current();
         match &mut self.stage {
-            Stage::Gallery { .. } => {
-                ScreenMut::Gallery { state: &mut self.gallery, shelf: self.library.planes(), current }
-            }
+            Stage::Gallery => ScreenMut::Gallery { state: &mut self.gallery, shelf: self.library.planes(), current },
             Stage::Fold(view) => ScreenMut::Fold { view: *view, state: &mut self.fold, plane: &mut self.plane },
             Stage::Throw(stage) => ScreenMut::Throw { stage, state: &mut self.throw },
             #[cfg(test)]

@@ -70,6 +70,12 @@ impl Keeper {
         self.written.as_ref() != Some(work)
     }
 
+    /// Why `work` is not kept: the failure of the last write, while `work`
+    /// differs from the record written last.
+    pub fn failure(&self, work: &Work) -> Option<&StoreError> {
+        self.told.as_ref().filter(|_| self.changed(work))
+    }
+
     /// In how many seconds a frame is due to write `work`, if it is not
     /// written yet: also after a write that failed, so that the next try
     /// does not wait for the player's next input.

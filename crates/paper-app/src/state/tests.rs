@@ -12,7 +12,7 @@ fn dart() -> App {
 #[test]
 fn the_program_starts_in_the_gallery() {
     let app = App::start();
-    assert!(matches!(app.stage(), Stage::Gallery { .. }));
+    assert!(matches!(app.stage(), Stage::Gallery));
     assert_eq!(app.step(), None);
 }
 

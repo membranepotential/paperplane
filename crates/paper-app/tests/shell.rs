@@ -40,7 +40,7 @@ fn open_gallery(app: &mut Headless) {
 }
 
 fn in_gallery(app: &Headless) -> bool {
-    matches!(app.core().app().stage(), Stage::Gallery { .. })
+    matches!(app.core().app().stage(), Stage::Gallery)
 }
 
 #[test]

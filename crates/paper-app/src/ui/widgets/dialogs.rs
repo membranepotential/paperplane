@@ -215,26 +215,19 @@ pub fn question_dialog(ui: &mut Ui, name: &'static str, question: &str, replies:
     registry::record_surface(ui.ctx(), shown.response.rect);
     registry::record_backdrop(ui.ctx(), name, &shown.response);
     registry::record_dialog(ui.ctx());
-    // The question owns Enter and Escape: Enter confirms, Escape cancels,
-    // and whatever reads the keys after this call in the frame does not
-    // see them. A button that has the focus has taken its Enter already.
-    let (enter, escape) = ui.input_mut(|input| {
-        let none = egui::Modifiers::NONE;
-        (input.consume_key(none, egui::Key::Enter), input.consume_key(none, egui::Key::Escape))
-    });
+    let Keys { enter, escape } = answer_keys(ui);
     shown
         .inner
         .or_else(|| (shown.should_close() || escape).then_some(Reply::Cancel))
         .or_else(|| enter.then_some(Reply::Confirm))
 }
 
-/// What a [`name_dialog`] asks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NameQuestion<'a> {
+/// What a [`name_dialog`] asks. `T` is the name as the caller takes it.
+pub struct NameQuestion<'a, T> {
     pub title: &'a str,
-    /// What is wrong with the name in the field, shown under it. A name
-    /// with a problem cannot be confirmed.
-    pub problem: Option<&'a str>,
+    /// The name in the field as the caller takes it, or what is wrong with
+    /// it, shown under the field. A name with a problem cannot be confirmed.
+    pub check: &'a dyn Fn(&str) -> Result<T, &'a str>,
     /// Every problem the dialog can show: the line under the field keeps
     /// the height of the tallest, so that nothing in the dialog moves when
     /// one comes or goes.
@@ -243,6 +236,30 @@ pub struct NameQuestion<'a> {
     pub max_chars: usize,
     pub confirm: &'a str,
     pub cancel: &'a str,
+}
+
+impl<T> std::fmt::Debug for NameQuestion<'_, T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NameQuestion").field("title", &self.title).finish_non_exhaustive()
+    }
+}
+
+/// The player's answer to a [`name_dialog`]: a name confirmed is one the
+/// check took.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Named<T> {
+    Confirm(T),
+    Cancel,
+}
+
+impl<T> Named<T> {
+    /// The answer without the name, as the log keeps it.
+    pub fn answer(&self) -> Answer {
+        match self {
+            Named::Confirm(_) => Answer::Confirm,
+            Named::Cancel => Answer::Cancel,
+        }
+    }
 }
 
 /// A question that asks for a name, such as "Rename the plane": a title, a
@@ -258,10 +275,17 @@ pub struct NameQuestion<'a> {
 /// Call it every frame while it is open, before the screen reads the
 /// keyboard: Enter confirms, also in the field; Escape and a click beside
 /// the dialog cancel. Returns the answer in the frame it is given, and the
-/// caller closes the dialog then: a name with a problem is never
-/// confirmed, its button is off. Test names: `<name>-field`,
+/// caller closes the dialog then. The name is checked as the field holds it
+/// after the frame's typing: a confirm of a name with a problem, also of
+/// one that a key in the frame of Enter made, is no answer, and the dialog
+/// stays as it is, with the problem shown. Test names: `<name>-field`,
 /// `<name>-confirm`, `<name>-cancel` and `<name>-beside`.
-pub fn name_dialog(ui: &mut Ui, name: &'static str, value: &mut String, question: NameQuestion<'_>) -> Option<Answer> {
+pub fn name_dialog<T>(
+    ui: &mut Ui,
+    name: &'static str,
+    value: &mut String,
+    question: NameQuestion<'_, T>,
+) -> Option<Named<T>> {
     let metrics = metrics(ui);
     let width = dialog_width(ui.ctx().content_rect());
     let id = Id::unique(name);
@@ -279,7 +303,6 @@ pub fn name_dialog(ui: &mut Ui, name: &'static str, value: &mut String, question
         state.store(ui.ctx(), field_id);
         ui.memory_mut(|memory| memory.request_focus(field_id));
     }
-    let good = question.problem.is_none();
     let area = egui::Modal::default_area(id).fade_in(false);
     let modal = egui::Modal::new(id).area(area).backdrop_color(theme::BACKDROP_DIM).frame(paper_frame());
     let shown = modal.show(ui.ctx(), |ui| {
@@ -309,34 +332,40 @@ pub fn name_dialog(ui: &mut Ui, name: &'static str, value: &mut String, question
             ui.data_mut(|data| data.insert_temp(selected_id, true));
         }
         registry::record(ui, TestId::prefixed(name, "field"), &response, true);
-        verdict_in_place(ui, question.problem, question.problems);
+        // The name as the field holds it now, after this frame's typing.
+        let checked = (question.check)(value);
+        verdict_in_place(ui, checked.as_ref().err().copied(), question.problems);
         ui.add_space(theme::SPACE_2);
-        ui.horizontal(|ui| {
-            let size = Vec2::new((ui.available_width() - ui.spacing().item_spacing.x) / 2.0, metrics.control_height);
-            let look = Look::Tool { selected: false };
-            let cancelled = button(ui, TestId::prefixed(name, "cancel"), question.cancel, look, true, size).clicked();
-            let confirmed =
-                button(ui, TestId::prefixed(name, "confirm"), question.confirm, Look::Primary, good, size).clicked();
-            match (confirmed, cancelled) {
-                (true, _) => Some(Answer::Confirm),
-                (false, true) => Some(Answer::Cancel),
-                (false, false) => None,
-            }
-        })
-        .inner
+        let good = checked.is_ok();
+        let (confirmed, cancelled) = ui
+            .horizontal(|ui| {
+                let size =
+                    Vec2::new((ui.available_width() - ui.spacing().item_spacing.x) / 2.0, metrics.control_height);
+                let look = Look::Tool { selected: false };
+                let cancelled =
+                    button(ui, TestId::prefixed(name, "cancel"), question.cancel, look, true, size).clicked();
+                let confirmed =
+                    button(ui, TestId::prefixed(name, "confirm"), question.confirm, Look::Primary, good, size)
+                        .clicked();
+                (confirmed, cancelled)
+            })
+            .inner;
+        (checked, confirmed, cancelled)
     });
     registry::record_surface(ui.ctx(), shown.response.rect);
     registry::record_backdrop(ui.ctx(), name, &shown.response);
     registry::record_dialog(ui.ctx());
     // As in `confirm_dialog`. The field leaves Enter in the input.
-    let (enter, escape) = ui.input_mut(|input| {
-        let none = egui::Modifiers::NONE;
-        (input.consume_key(none, egui::Key::Enter), input.consume_key(none, egui::Key::Escape))
-    });
-    let answer = shown
-        .inner
-        .or_else(|| (shown.should_close() || escape).then_some(Answer::Cancel))
-        .or_else(|| (enter && good).then_some(Answer::Confirm));
+    let Keys { enter, escape } = answer_keys(ui);
+    let beside = shown.should_close();
+    let (checked, confirmed, cancelled) = shown.inner;
+    let answer = if cancelled || beside || escape {
+        Some(Named::Cancel)
+    } else if confirmed || enter {
+        checked.ok().map(Named::Confirm)
+    } else {
+        None
+    };
     if answer.is_some() {
         // The dialog closes: the next one starts with its name selected.
         ui.ctx().data_mut(|data| {
@@ -345,6 +374,37 @@ pub fn name_dialog(ui: &mut Ui, name: &'static str, value: &mut String, question
         });
     }
     answer
+}
+
+/// The keys that answer a dialog, taken out of the frame's input.
+struct Keys {
+    enter: bool,
+    escape: bool,
+}
+
+/// The dialog owns Enter and Escape: Enter confirms, Escape cancels, and
+/// whatever reads the keys after the dialog in the frame does not see them.
+/// A button that has the focus has taken its Enter already. A key held
+/// down answers once: its repeats are taken but answer nothing, so that an
+/// Enter held through one question does not answer the next.
+fn answer_keys(ui: &Ui) -> Keys {
+    ui.input_mut(|input| {
+        let mut keys = Keys { enter: false, escape: false };
+        input.events.retain(|event| {
+            let egui::Event::Key { key, pressed: true, repeat, modifiers, .. } = event else { return true };
+            if !modifiers.matches_logically(egui::Modifiers::NONE) {
+                return true;
+            }
+            let answer = match key {
+                egui::Key::Enter => &mut keys.enter,
+                egui::Key::Escape => &mut keys.escape,
+                _ => return true,
+            };
+            *answer |= !repeat;
+            false
+        });
+        keys
+    })
 }
 
 /// A problem in a place under a field that keeps the height of the tallest

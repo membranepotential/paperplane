@@ -204,6 +204,23 @@ fn keep_failed(error: &StoreError, place: &Place) -> String {
     }
 }
 
+/// Asked when "Quit" could not keep the changes to the plane in work
+/// `name` (D52): only a second answer quits without them.
+pub fn quit_unkept(name: &str, error: &StoreError, place: &Place) -> String {
+    let why = match (error, place) {
+        (StoreError::Full, Place::Browser) => "the browser's storage for this page is full".to_owned(),
+        (StoreError::Full, Place::Folder(_)) => "the disk is full".to_owned(),
+        (StoreError::Forbidden, Place::Browser) => "this browser does not let the page store anything".to_owned(),
+        (StoreError::Forbidden, Place::Folder(folder)) => format!("it may not write to its folder {folder}"),
+        (StoreError::Unavailable, _) => "it has no place to store them".to_owned(),
+        (StoreError::Failed(_), _) => "the system refused to write them".to_owned(),
+    };
+    format!(
+        "Paperplane could not keep your changes to “{name}”: {why}. If you quit now, they are lost; to keep them, \
+         choose Cancel, then Save to a file."
+    )
+}
+
 /// What the player chose to do with a saved plane that the store no longer
 /// holds as the shelf showed it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -294,6 +311,11 @@ pub fn added(name: &PlaneName) -> String {
 /// After "Save to a file" natively.
 pub fn wrote_file(file: &str, folder: &str) -> String {
     format!("Wrote “{file}” to the folder {folder}.")
+}
+
+/// A plane file dropped or picked while a question is open.
+pub fn not_while_asking(file: &str) -> String {
+    format!("“{file}” did not open: a question is open. Answer it, then open the file again.")
 }
 
 /// Natively, "Open a file" with no plane file in the folder.

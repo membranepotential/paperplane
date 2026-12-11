@@ -31,8 +31,10 @@ impl Player {
         let shown: Vec<_> = self.app.texts().iter().filter(|text| text.text.starts_with(reason)).collect();
         // On a phone the card shows only where the hint line is too short
         // for the reason; the hint line has the bottom bar to itself (D88).
+        // So the reason shows beside its place, or in the hint line.
         let beside = shown.iter().any(|text| view.contains(text.pos));
-        assert!(beside || self.device == Device::Finger, "the reason shows beside its place: {:?}", all());
+        let in_hint = self.hint_line().iter().any(|text| text.starts_with(reason));
+        assert!(beside || self.device == Device::Finger && in_hint, "the reason shows beside its place: {:?}", all());
         assert!(!shown.is_empty(), "the reason shows: {:?}", all());
         if self.device == Device::Mouse {
             assert!(

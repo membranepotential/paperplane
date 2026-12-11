@@ -23,12 +23,7 @@ impl Core {
     /// blocks nothing until the third: a press in the frame after it opened
     /// reached the top bar behind it, and its release clicked there.
     pub(super) fn covered(&mut self, ctx: &egui::Context) -> Covered {
-        let open = self.shell.menu_open
-            || self.shell.about_open
-            || self.log.open
-            || self.shell.choosing_file.is_some()
-            || self.shell.asking.is_some()
-            || self.app.replacing().is_some();
+        let open = self.shell.menu_open || self.shell.about_open || self.log.open || self.shell.asking.is_some();
         let screen = open || self.shell.panel_press;
         self.shell.panel_press = screen && ctx.input(|input| input.pointer.any_down());
         // The registry still holds the last frame's controls.

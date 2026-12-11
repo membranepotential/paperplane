@@ -92,8 +92,8 @@ player input ─▶ FoldProgram ─▶ Packet ─▶ PlaneGeometry ─┬─▶ 
 
 ```rust
 enum Stage {
-    Gallery { replacing: Option<Replacement> }, // the start screen, before the three steps
-    Fold(FoldView),                             // Flat: the Fold step; Shaped: the Shape step
+    Gallery,          // the start screen, before the three steps
+    Fold(FoldView),   // Flat: the Fold step; Shaped: the Shape step
     Throw(ThrowStage),
 }
 
@@ -107,7 +107,7 @@ The `Session` holds a `Phase` that says what the throw screen is doing: aiming, 
 
 `FlightReady` holds the shaped `PlaneGeometry`. It can only be built from a fold program that folds and shapes without error (`Plane::flight_ready`). The throw stage therefore cannot be entered with a broken plane. The `FlightModel` is built later, inside the `Session`; a plane that the model refuses (`ModelError`) gets a stage whose screen says why.
 
-The gallery is a stage of its own. The question before it replaces a changed plane lives in `Gallery { replacing }`, so the question ends when the player leaves the gallery and cannot block another screen.
+The gallery is a stage of its own. The question before it replaces a changed plane is one of the shell's questions, which share one slot (`Shell::asking` in `paper-app`): one question at a time, asked on the gallery.
 
 The shell, not the core, owns the GPU. When the GPU fails, a pure rule (`graphics::faults` in `paper-app`) decides what the window does: draw again, draw with less, tell the player, or connect anew while the core keeps the plane. See the [paper-app README](../../crates/paper-app/README.md#gpu-errors).
 

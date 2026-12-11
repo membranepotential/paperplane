@@ -26,7 +26,6 @@ use crate::journal::Noted;
 use crate::pictures::{PictureJob, PictureWork, Pictures, Rendered};
 use crate::screen::{MAX_DT, Placed};
 use crate::state::{App, Stage, Step};
-use crate::storage::Listed;
 use crate::ui::dump::{self, ShownText};
 use crate::ui::layout::Layout;
 use crate::ui::registry::{self, Registry};
@@ -193,9 +192,7 @@ struct Shell {
     /// What the notice strip says about saving, until it fades or the
     /// player dismisses it.
     told: Option<saving::Told>,
-    /// Natively, the plane files "Open a file" lists, while the list is open.
-    choosing_file: Option<Vec<Listed>>,
-    /// The shell's own question about the plane in work, while it asks.
+    /// The shell's own question, while it asks: one at a time.
     asking: Option<asking::Asking>,
     /// The program can end itself: natively, not in the browser.
     can_quit: bool,
@@ -220,7 +217,6 @@ impl Core {
             view_of: app.step(),
             camera: HALL_CAMERA,
             told: None,
-            choosing_file: None,
             asking: None,
             can_quit: false,
             quits: false,
@@ -345,7 +341,8 @@ impl Core {
     }
 
     /// The player chose to quit: the window ends the program after this
-    /// frame, keeping the plane in work as when it is closed (D52).
+    /// frame. The plane in work is kept (D52), or the player chose a second
+    /// time to quit though it could not be.
     pub fn quits(&self) -> bool {
         self.shell.quits
     }
@@ -506,10 +503,8 @@ impl Core {
         // this frame must not reach the screen in the same frame.
         let covered = self.covered(ctx);
         ctx.root_ui(|ui| {
-            // The questions come before anything reads the keys: Enter and
-            // Escape answer them. "Save mine first" in the one may open the
-            // other, which then shows in the same frame.
-            self.ask_to_replace(ui);
+            // The question comes before anything reads the keys: Enter and
+            // Escape answer it.
             self.ask(ui);
             // Ctrl+S saves where the plane is at work, and not behind a
             // panel or a dialog.
@@ -517,7 +512,7 @@ impl Core {
                 self.save_key(ui);
             }
             let (scene, menu_button) = match self.app.stage() {
-                Stage::Gallery { .. } => self.gallery(ui, &layout, dt, covered),
+                Stage::Gallery => self.gallery(ui, &layout, dt, covered),
                 _ => self.step_screen(ui, &layout, dt, covered),
             };
             if let Some(notice) = notice {
@@ -546,7 +541,6 @@ impl Core {
             }
             self.about(ui);
             self.session_log_panel(ui);
-            self.choose_file(ui);
             scene
         })
     }

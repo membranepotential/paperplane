@@ -41,7 +41,8 @@ pub fn replace_plane(mine: &str, chosen: &str, changes: Changes) -> String {
     };
     format!("“{mine}” has {changes} that are not saved. If you open “{chosen}” now, they are lost.")
 }
-/// The buttons of that question: the same "Open" as the page's action.
+/// The buttons of that question. "Open" goes on with what the page's
+/// "Open this plane" began; the question names the plane already.
 pub const OPEN: &str = "Open";
 pub const SAVE_MINE_FIRST: &str = "Save mine first";
 pub const KEEP_MINE: &str = "Keep mine";
@@ -64,6 +65,8 @@ pub fn quit_question(name: &str, kept: bool) -> String {
     }
 }
 pub const QUIT_CONFIRM: &str = "Quit";
+/// The button of the question after "Quit" could not keep the changes.
+pub const QUIT_ANYWAY: &str = "Quit anyway";
 
 /// The program's name and version, such as "Paperplane 0.1.0".
 pub fn name_and_version() -> String {

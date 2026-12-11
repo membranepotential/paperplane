@@ -133,7 +133,7 @@ fn a_screen_asks_the_shell_for_the_gallery_or_a_step() {
     };
     let mut app = floating();
     app.click("probe-gallery").expect("the card shows its buttons");
-    assert!(matches!(app.core().app().stage(), Stage::Gallery { .. }));
+    assert!(matches!(app.core().app().stage(), Stage::Gallery));
 
     let mut app = floating();
     app.click("probe-again").expect("the card shows its buttons");
