@@ -233,7 +233,7 @@ What it needs, measured against `main`:
 
 ### Models and usage
 
-Set by the owner on 2026-12-11: usage may go up to 85 to 90 % of the weekly limit until the reset on Sunday 2026-12-13 at 12:00. No new round starts above 85 %; running rounds finish. The usage reading is in [STATUS.md](../STATUS.md).
+Set by the owner on the evening of 2026-12-11 (request 136): for the night to 2026-12-12 the work runs until the weekly limit stops it, and he then spends a reset; the cap of 85 to 90 % that he had set in the morning does not hold for that night. Most of the usage is to be Fable's. He also offers a cloud machine for the night; it takes the work that needs only processors (builds, lints, the fold and flight tests, the flow simulation), while the picture tests and the browser tests stay on his machine, where the stored pictures were drawn. The usage reading is in [STATUS.md](../STATUS.md).
 
 | Work | Model |
 |---|---|
