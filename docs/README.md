@@ -122,6 +122,11 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D88](interface/README.md#d88-the-fold-tools-are-free-buttons-at-the-top-of-the-view) | The fold tools are free buttons at the top of the view | [interface/](interface/README.md) |
 | [D89](interface/README.md#d89-tucks-and-reverse-folds-are-reached-from-a-button-that-is-always-there) | Tucks and reverse folds are reached from a button that is always there | [interface/](interface/README.md) |
 | [D93](flight/README.md#d93-one-hall-for-the-flight-and-the-picture) | One hall for the flight and the picture | [flight/](flight/README.md) |
+| [D103](flight/next-model.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others) | Design, not built: the air pushes a turning plate sideways (the added-mass force of Li and others) | [flight/](flight/next-model.md) |
+| [D104](flight/next-model.md#d104-the-airs-loads-on-the-bending-shapes-are-renewed-every-step-and-the-mesh-is-8-mm) | Design, not built: the air's loads on the bending shapes are renewed every step, and the mesh is 8 mm | [flight/](flight/next-model.md) |
+| [D105](flight/next-model.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending) | Design, not built: the mesh solved with exact angles is the reference for bending | [flight/](flight/next-model.md) |
+| [D106](flight/next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet) | How paper bends inside a part is not chosen yet | [flight/](flight/next-model.md) |
+| [D107](flight/next-model.md#d107-the-air-still-does-not-see-bending-inside-a-chord) | The air still does not see bending inside a chord | [flight/](flight/next-model.md) |
 
 ## Topics
 
@@ -129,7 +134,7 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 |---|---|---|---|
 | [architecture/](architecture/README.md) | Stack, crates, data flow, conventions, tests, web | D1 to D4, D63 to D65, D78, D81 | all |
 | [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9, D19, D27, D40, D43 to D45, D71 | `paper-geom`, `paper-fold` |
-| [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17, D20 to D26, D28 to D30, D36, D46 to D49, D55, D60 to D62, D68 to D70, D84, D85, D93 | `paper-flight`, `paper-cli` |
+| [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17, D20 to D26, D28 to D30, D36, D46 to D49, D55, D60 to D62, D68 to D70, D84, D85, D93, D103 to D107 (design) | `paper-flight`, `paper-cli` |
 | [rendering/](rendering/README.md) | Look, render passes, paper mesh and shader, cameras | D14, D15, D31 to D35, D53, D66, D67, D75, D76, D82, D83 | `paper-render`, `paper-app` |
 | [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18, D37, D50 to D52, D56, D57, D73, D77, D80, D86, D87, D88, D89 | `paper-app` |
 
@@ -155,6 +160,7 @@ Cite these notes from the topic pages. Do not argue against them without new evi
 | [14: dart aerodynamics](research/14-dart-aerodynamics.md) | Six papers the owner fetched: the classic dart in a water tunnel and in LES (Schlüter), the open and closed keel (Chang et al.), ground effect from lifting-line theory (Phillips and Hunsaker), thin plates of `AR` 1 to 3 (Liu and Hsiao), and two of little use. Lift, drag, stall and ground-effect numbers beside the model's, and what they mean for it. |
 | [15: books](research/15-books.md) | Six paper airplane books read on 2026-12-11 (Collins, Toda and Dewar, Dewar, Ita, Ita and Frasco, Smith): Suzanne's full fold, tape and dihedral scheme from Collins' own book compared with page 08 and the preset, the fold sequence of Toda's Zero Fighter (29.2 s record), designs worth a preset, advice on keel, dihedral, trim, throw and paper across the books. Ends with proposed changes and corrections to pages 01, 08 and 12. |
 | [16: flight modes](research/16-flight-modes.md) | Li, Goodwill, Wang and Ristroph (2022) read in full, with their SIAM News article: the flight mode of a plate against the place of its centre of mass (flutter, bounding, glide, dive) in numbers, their measured centre of pressure and their whole model beside ours term by term, the model's own map on the same plate, why a flat A4 sheet tumbles in the model, a fold-over test for the owner, and a list to fetch. |
+| [17: camera](research/17-camera.md) | Keren, "Scroll Back" (2015), read in full: why a camera looks hectic (the background's motion changes), the techniques that keep it still (window, snap, region, zoom to fit), the follow camera of the throw screen in those terms, and what the camera round should try and measure |
 
 ## Conventions for this folder
 

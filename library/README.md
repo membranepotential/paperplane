@@ -101,12 +101,13 @@ Our own calculations behind numbers in the docs; not copyrighted, kept here so t
 | [scripts/li_model.py](scripts/li_model.py), [scripts/summarise.py](scripts/summarise.py) | The force and centre of pressure laws of Li and others beside ours, and the summary of the model's flights of a weighted plate | Research page 16 |
 | [scripts/next-model/](scripts/next-model/) | The flight model's equations in one vertical plane, written again in Python (`planar.py`), with the terms switched on and off (`toggles.py`, `lag.py`, `a4_variants.py`), glide ratios (`glide.py`), the check against `paper-cli` (`check_against_cli.py`) and the results in `runs/` | The design of the next flight model, `docs/flight/next-model.md` (D95 to D101) |
 | [scripts/next-model/air-experiments/](scripts/next-model/air-experiments/) | The air experiments of 2026-12-11 in the real flight model: scripts that fly drops, throws and plates with `paper-cli` and its experiment switches (`drops.py` and others), the planes as programs (`planes/`), raw outputs (`out/`). Report: `.claude/reports/f2-air-experiments.md`; code on branch `experiments/air-r16`. | Report `.claude/reports/f2-air-experiments.md` |
+| [scripts/next-model/bending-experiments/](scripts/next-model/bending-experiments/) | The bending experiments of 2026-12-11 in the real flight model: raw outputs of the probes (hanging sheet and coin with exact angles, held, falling and thrown sheet in three models, the finer lattice, the owner's hard throws), the planes as programs (`planes/`), two scripts for the thrown sheet. | Report `.claude/reports/f3-bending-experiments.md`; code on branch `worktree-agent-a08e16c47b5f75154` |
 | [scripts/wing.py](scripts/wing.py) | Where Suzanne's wing fold ends by Collins's rule | Research page 15 |
 | [scripts/designs.py](scripts/designs.py) | Measures of the fold sequences of Very Easy and Javelin | Research page 15 |
 
 ## Sources from the web
 
-The earlier research rounds (pages 01 to 11) downloaded reports, saved pages and videos that anyone can load. They are sorted into `web/<topic>/` and `media/`: 253 files, 967 MB (157 reports and papers, 60 saved pages, 3 archives of fold diagrams, 7 videos with captions). Their inventory is [web-sources.md](web-sources.md).
+The earlier research rounds (pages 01 to 11) downloaded reports, saved pages and videos that anyone can load. They are sorted into `web/<topic>/` and `media/`: 255 files and one folder of pictures, 1122 MB (157 reports and papers, 61 saved pages, one of them with its text and its pictures, 3 archives of fold diagrams, 7 videos with captions). Their inventory is [web-sources.md](web-sources.md).
 
 ## Not copied
 
