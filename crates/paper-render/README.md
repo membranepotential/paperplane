@@ -9,13 +9,41 @@ The renderer stays within WebGL2, so the same code runs natively, in browsers wi
 | Module | Content |
 | --- | --- |
 | `gpu` | `Gpu` (adapter, device, queue), `WindowSurface`, `GpuError` (no device at start), `RenderError` (what the GPU reported later), `FrameOutcome` and `SkipReason` (whether a window got its frame) |
-| `renderer` | `Renderer`: the GPU state and the three render passes (`mod.rs`); `UiFrame`; `SceneTexture`. Its parts: `shadow` (the sun, the shadow atlas and its levels, the light's projections), `frame` (the uniform block `Frame` and how a scene fills it), `paper` (the paper meshes on the GPU, `PaperWork`), `pipelines` (bind group layouts, pipelines, target formats), `targets` (render targets per size, outputs, scene textures), `buffers` (growing vertex buffers, overlay lines) |
+| `renderer` | `Renderer`: the GPU state and the three render passes (`mod.rs`); `UiFrame`; `SceneTexture`. Its parts are listed in [Modules of mesh and renderer](#modules-of-mesh-and-renderer) |
 | `scene` | What one frame shows, as plain data: `Scene`, `PlacedPlane`, `Pose`, `Exaggeration`, `OverlayLine`, `LinePattern`, `Colour`; and `Setting`, where the scene takes place |
 | `camera` | `Camera` (eye, target, field of view) and `OrbitCamera`, which input drives: its eye stays above the floor and never straight above or below its target, wherever the target is; `right` and `up` are the axes of its picture |
-| `mesh` | The paper mesh: each panel of a `PlaneGeometry` becomes two faces, rims on its free edges and joints to the panels it meets at creases (see [Paper mesh](#paper-mesh)). `mod.rs` builds and follows it; its parts: `vertex` (the two vertex buffers as the GPU reads them), `stacking` (the analysis of which layers lie on which, kept while it fits), `covers` (the layers of a stack that lie on a panel), `creases` (which panel edges are the same crease of the paper), `pile` (how far a stack is drawn apart; `DrawnPile`), `shown` (the shown thickness and the darkened band beside a layer), `crevice` (crease line and shade inside folds), `faces` (a panel's faces cut into pieces), `edges` (rims, caps, joints), `flat` (plane geometry on the paper); `tests.rs` holds the tests of the whole mesh |
+| `mesh` | The paper mesh: each panel of a `PlaneGeometry` becomes two faces, rims on its free edges and joints to the panels it meets at creases (see [Paper mesh](#paper-mesh)). Its parts are listed in [Modules of mesh and renderer](#modules-of-mesh-and-renderer); `tests.rs` holds the tests of the whole mesh |
 | `hall` | The hall's size (`HALL`), its mesh and its materials; the workbench (`BENCH`) and its mesh |
 | `image` | `RgbaImage`, a rendered picture in memory, and saving it as PNG |
 | `shader` | `Shader`: links the files under `shaders/` into the WGSL each pipeline compiles |
+
+### Modules of mesh and renderer
+
+The modules of `mesh/` and `renderer/` import each other without a cycle. Each table lists them from the bottom up: a module imports only modules above it in its table, and none imports its folder's `mod.rs`, which uses them all. The test `module_test.rs` reads the `use` lines and fails on a cycle.
+
+| `mesh/` | Job | Imports from `mesh/` |
+| --- | --- | --- |
+| `flat` | Plane geometry on the paper and in a panel's own 2D frame: `PanelFrame`, `Box2`, distances to and cuts along convex outlines | none |
+| `vertex` | The two vertex buffers as the GPU reads them (`PaperVertex`, `FoldShading`), the `Corner` they are made from, and the shade inside folds as a vertex holds it (`Crevice`) | none |
+| `shown` | How thick the paper is drawn and the darkened band beside a layer (`Shown`); the frame uniform reads it too | none |
+| `creases` | Which panel edges are the same crease of the paper (`CreaseMatch`) | `flat` |
+| `covers` | Which layers of a stack lie on a panel (`Cover`), and where they lay (`CoverRef`) | `flat` |
+| `crevice` | The crease line and the shade inside folds (`EdgeBend`, `ClosingFold`, `CreviceSlots`) | `creases`, `flat`, `vertex` |
+| `faces` | A panel's faces cut into pieces where the same layers lie (`FacePiece`), and their triangles | `covers`, `crevice`, `flat`, `shown`, `vertex` |
+| `edges` | Rims, caps and the joints around creases | `creases`, `crevice`, `shown`, `vertex` |
+| `stacking` | The analysis of a plane's layers (`Stacking`), kept while it fits | `covers`, `creases`, `crevice`, `faces`, `flat`, `shown` |
+| `pile` | How far each stack is drawn apart (`lifts`), and `DrawnPile` | `covers`, `shown`, `stacking` |
+| `mod.rs` | `PaperMesh`: builds the mesh and follows a plane whose panels move | all |
+
+| `renderer/` | Job | Imports from `renderer/` |
+| --- | --- | --- |
+| `buffers` | Vertex buffers that grow, and the overlay lines as the line shader reads them | none |
+| `shadow` | The sun, the shadow atlas and its levels, the light's projections | none |
+| `pipelines` | Bind group layouts, pipelines, target formats, `SceneColour` | `buffers` |
+| `targets` | Render targets per size within a budget (`KeptTargets`), outputs, scene textures, reading an image back | `pipelines` |
+| `frame` | The uniform block `Frame` and how a scene fills it, with what it takes from the renderer (`FrameContext`), and the block on the GPU (`FrameBlock`) | `pipelines`, `shadow` |
+| `paper` | The paper meshes of the plane and the ghost on the GPU (`PaperCache`, `GhostCache`), and what they cost (`PaperWork`) | `buffers`, `frame` |
+| `mod.rs` | `Renderer`: the GPU state and the three passes | all |
 
 Main types:
 
@@ -326,6 +354,7 @@ cd web-tests && pnpm exec playwright test tests/shaders.spec.ts
 | `look_test.rs` | One property of the look per test, measured in small pictures by comparing their parts, so the tests hold on Vulkan and OpenGL: the beams' shadows on the floor; the blob below a plane; a sheet's shadow with the sheet's area and a soft edge a few millimetres wide, which does not change when the sheet turns by 0.02° and which a sheet 14.5 m up still casts; a soft edge that widens with the sheet's height from 0.1 to 4 m; grain, the greyer back and the vignette; sunlight through a single sheet; crease, step and crevice shade on a folded plate, and no shade beyond the strip pressed onto it; a half-open fold that shades the plate as far as its strip reaches and no farther; smoothed edges; haze; a line hidden behind the paper; the numbers on the floor; a new plane that replaces the one drawn before; `Quality::Low` (fewer pixels, fewer comparisons, the same light in every part of the picture); a scene target of 8 bits that shows the picture of one of half floats. The tests of this crate catch all 30 deliberate faults of the renderer review (see `docs/rendering/README.md`). |
 | `image_test.rs` | Renders headless and checks the pictures by content, with a tolerance for GPU differences: the dart's lit wing and its shadow; overlay dots on the correct side of the picture (not mirrored) in the exact 8-bit colours they were given; the workbench's dark green mat with its grid under a sheet, and the oak floor in the same place without it; a scene texture that holds the same picture as an image of the scene, within 2 steps of 8 bits, and that egui shows in a panel unchanged; a ghost that covers the floor by about its opacity, has an outline, leaves the real plane alone and leaves no trace once cleared; the low quality, whose picture stays close to the high one's, and the high one unchanged after a switch; a stack of nine layers seen edge-on, which grows with the exaggeration and shows its folds as bands; the classic dart seen from straight above and from straight ahead, turned so that the sun lies in its plane of symmetry, whose silhouette and brightness equal their mirror images (edge pixels aside: they mix paper with a background that is not symmetric). Skips with a message when there is no GPU adapter. Set `PAPER_RENDER_TEST_IMAGES` to a folder to keep the pictures. |
 | `shader.rs` | The naga check of every linked shader, the generated constants file, and the linker |
+| `module_test.rs` | The modules of `mesh/` and `renderer/` import each other without a cycle |
 | `frame_time_test.rs` | Ignored by default. `frame_time` draws three scenes (the plane close up, the hall, the fold screen with a fold half open) 300 times each at both quality levels into an offscreen target and prints the mean time per frame; `paper_change_time` prints what a frame costs while a fold turns and while a hinge slider moves: `cargo test --release -p paper-render frame_time -- --ignored --nocapture` (add `WGPU_BACKEND=gl` for OpenGL; on a laptop with two GPUs, `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/intel_icd.json` or, with OpenGL, `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json` picks the Intel one) |
 | Doc tests | The examples in this README |
 | `web-tests/tests/shaders.spec.ts` | Chromium's compiler on every linked shader, on its software adapter. It writes the shaders with `cargo run -p paper-render --example write_shaders -- <folder>`. |

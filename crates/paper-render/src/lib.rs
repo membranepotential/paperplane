@@ -13,6 +13,8 @@ mod image_test;
 #[cfg(test)]
 mod look_test;
 mod mesh;
+#[cfg(test)]
+mod module_test;
 mod renderer;
 mod scene;
 mod shader;
