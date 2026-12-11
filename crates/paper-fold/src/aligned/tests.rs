@@ -446,6 +446,61 @@ fn a_line_that_drops_out_leaves_the_other_spec_as_it_was() {
     assert!(matches!(resolve(&after, o5, was[0].lands), Err(FoldError::Unaligned(Unaligned::NoneNear { .. }))));
 }
 
+/// Near a double root an edit can switch to the other root without an
+/// error (R25). O5 with its two landings 0.2 mm apart; the step stores the
+/// lower one. An earlier step moves the pivot by 0.25 mm: the root that
+/// continues the stored one lands 0.42 mm from it, the other root 0.12 mm.
+/// The step folds on the other root. No tolerance prevents this: both lie
+/// well within a millimetre.
+#[test]
+fn near_a_double_root_an_edit_can_switch_to_the_other_root() {
+    // The circle about the pivot through (0.1, 0) meets y = 0.2 at
+    // x = 0.1 ± 0.1 mm.
+    let pivot = at(0.1, 0.1 + 2.5e-8);
+    let o5 = pair(OnFold(pivot), PointOntoLine { point: at(0.1, 0.0), line: seg((0.0, 0.2), (0.21, 0.2)) });
+    let was = candidate_lines(&a4(), &o5).unwrap();
+    let [lower, upper] = was.as_slice() else { panic!("{was:?}") };
+    assert!((lower.lands.0.x - 0.0999).abs() < 1e-9 && (upper.lands.0.x - 0.1001).abs() < 1e-9);
+    let shift = DVec2::new(-2.5e-4, 0.0);
+    let moved = solve::candidates(o5.pair(), |point| Ok(if point == pivot { point.0 + shift } else { point.0 }));
+    let now = moved.unwrap();
+    let [continued, other] = now.as_slice() else { panic!("{now:?}") };
+    assert!((continued.lands.0.x - 0.09948).abs() < 1e-5 && (other.lands.0.x - 0.10002).abs() < 1e-5, "{now:?}");
+    assert_eq!(nearest(&now, lower.lands).unwrap(), *other);
+}
+
+/// A new pair of O6 roots (R25): moving the second point down by 0.5 mm
+/// adds two lines 3 and 4 cm along the first segment from the one that was
+/// there. The stored landing of that line still names it. The two new
+/// landings move about five times as far as the point that moves them: a
+/// further 0.5 mm moves the far one by more than 2 mm, and its spec is then
+/// refused.
+#[test]
+fn a_new_pair_of_roots_leaves_the_stored_line_as_it_was() {
+    let with = |dy: f64| {
+        pair(
+            PointOntoLine { point: at(0.047591, 0.224994), line: seg((0.006565, 0.106559), (0.145871, 0.059904)) },
+            PointOntoLine { point: at(0.087993, 0.166867 + dy), line: seg((0.028524, 0.052135), (0.143132, 0.237503)) },
+        )
+    };
+    let xs = |candidates: &[Candidate]| candidates.iter().map(|candidate| candidate.lands.0.x).collect::<Vec<_>>();
+    let packet = a4();
+    let one = candidate_lines(&packet, &with(0.003)).unwrap();
+    let three = candidate_lines(&packet, &with(0.0025)).unwrap();
+    assert_eq!((one.len(), three.len()), (1, 3), "{:?} {:?}", xs(&one), xs(&three));
+    let expected = [0.0132, 0.0438, 0.0554];
+    assert!(xs(&three).iter().zip(expected).all(|(x, e)| (x - e).abs() < 1e-4), "{:?}", xs(&three));
+    let kept = nearest(&three, one[0].lands).unwrap();
+    assert_eq!(kept, three[0]);
+    assert!(kept.lands.0.distance(one[0].lands.0) < 1e-3);
+    // Five times as far.
+    let further = candidate_lines(&packet, &with(0.002)).unwrap();
+    let far = three[2].lands;
+    let moved = further.iter().map(|candidate| candidate.distance(far)).fold(f64::INFINITY, f64::min);
+    assert!(moved > 4.0 * 5e-4, "{moved}");
+    assert!(matches!(nearest(&further, far), Err(Unaligned::NoneNear { .. })));
+}
+
 #[test]
 fn the_order_of_a_segments_points_changes_nothing() {
     let packet = a4();

@@ -136,9 +136,11 @@ fn candidates(facets: &[Facet], pair: &Alignments) -> Result<Vec<Candidate>, Fol
 /// in metres: a millimetre. Earlier steps can be edited and move the
 /// features of a later step; a landing that moves by more than this is a
 /// different fold, and the step is refused rather than folded elsewhere.
-/// The solutions of one pair lie centimetres apart on a sheet of A4 except
-/// near a double root, so the nearest within a millimetre is the same
-/// solution.
+/// The solutions of one pair usually land centimetres apart on a sheet of
+/// A4. Near a double root they do not: there an edit can move a step to
+/// the neighbouring solution without an error, since both land within a
+/// millimetre (R25). Landings can also move about five times as far as the
+/// features that an edit moves.
 pub const LANDING_TOLERANCE: f64 = 1e-3;
 
 /// The line of `LineSpec::Aligned { pair, lands }` on these facets: the
