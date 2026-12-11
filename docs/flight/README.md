@@ -2,7 +2,7 @@
 
 A folded plane is thrown and flies as one rigid body, or, with the switch "Paper bends" on, as a rigid body whose paper bends ([flexible-plane.md](flexible-plane.md)). This page defines how mass, air forces and motion are computed, what the model leaves out, and how we check it.
 
-This page holds the decisions and their reasons, grouped by topic: the force model first, then structure, integration, validation and the flight report. [model.md](model.md) describes the model as it is now, in the order the computation runs, with the mathematics, figures, all parameters, and an analysis of what the model leaves out. [next-model.md](next-model.md) is the design of what comes next (D104 to D107); D103 came from it and is built, below.
+This page holds the decisions and their reasons, grouped by topic: the force model first, then structure, integration, validation and the flight report. [model.md](model.md) describes the model as it is now, in the order the computation runs, with the mathematics, figures, all parameters, and an analysis of what the model leaves out. [next-model.md](next-model.md) is the design of what comes next (D105 to D107); D103 came from it and is built, below, and D104 is built in part ([flexible-plane.md, D48 and D70](flexible-plane.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated)).
 
 Decisions on this page:
 
@@ -632,7 +632,7 @@ Decided 2026-12-11 in [the next model](next-model.md), built in slice N1 the sam
 | Held-back case | Before D103 | With D103, air experiments | With D103, the build's tests |
 |---|---|---|---|
 | 120 drops of a stiff A4 sheet from 2 m: drops with a turn-over | 24 | 0 | 0 (21 with the force taken out of the build) |
-| The same: landings beyond 1 m | 29 | 0 | 2, both at 1.01 and 1.04 m, in the series with the hand's assumed errors (below) |
+| The same: landings beyond 1 m | 29 | 0 in the experiments' own draw (furthest 0.99 m) | 2 of 120, at 1.01 and 1.04 m, both in the series with the hand's assumed errors; the gentle and hard series stay within 1 m, as the test holds. The test draws its drops anew, so its draw differs from the experiments' (below) |
 | Plates without ends at inertia 0.16 / 0.19 / 0.27 / 0.30 / 1.0 / 2.2: flutter, flutter, tumble, tumble, tumble, tumble | met | met | met |
 | Presets at 8 m/s, largest change of the distance | | +8.8 % (The Basic) | +8.9 % (The Basic), `front_four` aside |
 

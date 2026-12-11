@@ -552,11 +552,10 @@ cargo test -p paper-flight --release --lib flex::checks::the_wings -- --ignored 
 | `Simulation::ending()` | The `Ending`, `None` while the plane is in the air |
 | `FlexModel::bent(shape)` | The bent `PlaneGeometry` for the display; `part_turns(shape)` the turn of each part against its fold line |
 | `flex::FOLD_LIMIT`, `FOLD_TIME` | A part turned beyond 45° (`FOLD_LIMIT`) for 0.04 s (`FOLD_TIME`, the constant of D21) ends the flight as folded up (D49) |
-| `flex::FLEX_AIR_EVERY` | The change of the air load by the bending is renewed every 4th step (D48) |
 
 What the flight does:
 
-- **The air on the bent plane** (`flex/air.rs`, D48, D60). Each strip of the lattices moves with the rigid motion that fits the paper under it, without its turn about its own span axis: the air sees the strips move up and down, roll and yaw, never pitch with the bending. A crease inside a strip, such as a bent-up trailing edge, is not seen by the air. Every 4th step one solve per lattice piece with its stored factors gives the change of the attached load; the separated flow uses the turned strips at every stage.
+- **The air on the bent plane** (`flex/air.rs`, D48, D60). Each strip of the lattices moves with the rigid motion that fits the paper under it, without its turn about its own span axis: the air sees the strips move up and down, roll and yaw, never pitch with the bending. A crease inside a strip, such as a bent-up trailing edge, is not seen by the air. At the start of every step one solve per lattice piece with its stored factors gives the change of the attached load (D48); the separated flow uses the turned strips at every stage.
 - **The release** (`flex/run.rs`, D61). The flight starts with the shape that balances the air load of the release, rates zero (`balance`, a damped fixed point). If it does not settle the flight starts in the stiff shape.
 - **The energy guard** of D11 counts the energy of the shape too. On the classic dart's 6 corpus throws it acts in no step, stiff or flexible. (On the 270 stiff corpus flights it acts in 3, see the tests above.)
 

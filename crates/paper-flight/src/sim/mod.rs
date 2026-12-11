@@ -316,13 +316,13 @@ impl Simulation {
     }
 
     /// One step of a flexible or watched flight (D46, D68): renew the changes
-    /// of the lattice loads by the bending if it is due, advance the rigid
+    /// of the lattice loads by the bending, advance the rigid
     /// body and the shape coordinates together, then look for a landing, for
     /// a part that has turned beyond the fold limit and for one that has
     /// folded up.
     fn step_flexible(&mut self, dt: f64) {
         let Some(mut bending) = self.flex.take() else { return };
-        bending.flexing.renew_if_due(&self.flow(&self.state));
+        bending.flexing.renew(&self.flow(&self.state));
         let (sizes, rates) = bending.flexing.shape().coordinates();
         let start = Bent { rigid: self.state, sizes, rates };
         let kept = Cell::new(1.0_f64);
@@ -579,8 +579,7 @@ mod tests {
 
     /// D46, "Checks": halving the physics step changes the distance of the
     /// flexible dart thrown at 15 m/s by less than 0.5 %. The changes of the
-    /// lattice loads are renewed every `FLEX_AIR_EVERY` steps, so every 1 ms
-    /// at the halved step.
+    /// lattice loads are renewed at every step, of either size (D48).
     #[test]
     fn halving_the_time_step_changes_a_flexible_flight_by_less_than_half_a_percent() {
         use crate::flex::Layers;
@@ -602,6 +601,83 @@ mod tests {
         let (full, half) = (distance(PHYSICS_DT), distance(PHYSICS_DT / 2.0));
         println!("distance {full:.4} m, at the halved step {half:.4} m");
         assert!((half / full - 1.0).abs() < 0.005);
+    }
+
+    /// The owner's throws of 2026-12-11 with his dart (`tests/fixtures/owners_dart.ron`):
+    /// speed in m/s and how far up, degrees. His throw at 27 m/s went 6.5° up.
+    const OWNERS_THROWS: [(f64, f64); 3] =
+        [(25.0, 16.751_995_836_854_224), (27.0, 6.5), (30.5, 16.751_995_836_854_224)];
+
+    /// The largest turn of a part, degrees, of the owner's dart thrown at
+    /// `speed`, `elevation` degrees up, on a mesh with the edge `edge`,
+    /// flown with the step `dt`.
+    fn owners_largest_turn(edge: f64, (speed, elevation): (f64, f64), dt: f64) -> f64 {
+        use crate::flex::{FlexModel, Layers};
+        use crate::structure::{StiffnessParams, Structure};
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/owners_dart.ron");
+        let program = paper_fold::parse_program(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let plane = paper_fold::shape(&paper_fold::fold(&program).unwrap(), &program.shape).unwrap();
+        let model = FlightModel::new(&plane).unwrap();
+        let structure = Structure::new(&plane, &model, StiffnessParams::default()).unwrap();
+        let flex = Arc::new(FlexModel::on_mesh(&plane, structure, Layers::Loose, edge).unwrap());
+        let throw = ThrowParams {
+            speed,
+            heading: Angle::from_degrees(-0.121_293_776_513_337_53),
+            elevation: Angle::from_degrees(elevation),
+            pitch_offset: Angle::from_degrees(2.0),
+            bank: Angle::from_degrees(1.141_660_189_010_89),
+            yaw_offset: Angle::ZERO,
+            spin: paper_geom::DVec3::ZERO,
+            release_height: 1.8,
+        };
+        let mut simulation =
+            Simulation::flexible(flex.clone(), throw, Environment::default(), AeroParams::default()).unwrap();
+        let turn = |simulation: &Simulation| {
+            let turns = flex.part_turns(simulation.shape().expect("a flexible flight"));
+            turns.iter().map(|turn| turn.length()).fold(0.0, f64::max)
+        };
+        let mut most = turn(&simulation);
+        while simulation.ending().is_none() {
+            simulation.step_flexible(dt);
+            most = most.max(turn(&simulation));
+        }
+        most.to_degrees()
+    }
+
+    /// D48: the air on the bending shapes is renewed at every step, so the
+    /// owner's hard throws at 25 and 27 m/s turn the largest part alike
+    /// within 2 % at the step of the flight and at a quarter of it (46.1°
+    /// and 45.6°, 50.5° and 49.9°). With a renewal every 4th step the
+    /// throw at 30.5 m/s turned it by 85° at the full step and 71° at a
+    /// quarter step.
+    #[test]
+    fn a_hard_throw_turns_the_parts_alike_at_a_quarter_of_the_step() {
+        for throw in &OWNERS_THROWS[..2] {
+            let flown = owners_largest_turn(crate::flex::MESH_EDGE, *throw, PHYSICS_DT);
+            let shorter = owners_largest_turn(crate::flex::MESH_EDGE, *throw, PHYSICS_DT / 4.0);
+            println!("{} m/s: largest turn {flown:.1}°, at a quarter step {shorter:.1}°", throw.0);
+            assert!((shorter / flown - 1.0).abs() < 0.02);
+        }
+    }
+
+    /// D70: the owner's hard throws on the flight's mesh of 12 mm and on 8
+    /// and 6 mm, at the full and a quarter step. It prints the offset of
+    /// the 12 mm mesh and asserts nothing; ignored because it is slow.
+    #[test]
+    #[ignore = "a probe that prints the table of D70; about 80 s in release"]
+    fn the_hard_throws_on_three_meshes() {
+        for throw in OWNERS_THROWS {
+            let turn = |edge: f64, dt: f64| owners_largest_turn(edge, throw, dt);
+            println!(
+                "{} m/s: 12 mm {:.1}°, at a quarter step {:.1}°; 8 mm {:.1}°, at a quarter step {:.1}°; 6 mm {:.1}°",
+                throw.0,
+                turn(0.012, PHYSICS_DT),
+                turn(0.012, PHYSICS_DT / 4.0),
+                turn(0.008, PHYSICS_DT),
+                turn(0.008, PHYSICS_DT / 4.0),
+                turn(0.006, PHYSICS_DT)
+            );
+        }
     }
 
     /// D13: halving the time step changes the result by less than 1 mm after

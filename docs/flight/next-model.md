@@ -1,6 +1,6 @@
 # Flight: the next model
 
-**This page is a design. D103 is built and has moved to the program's pages; nothing else on it is built.** The program on `main` flies as [model.md](model.md) and [flexible-plane.md](flexible-plane.md) say. As a slice of this page is built, its text moves to those pages, and when all of it is built or dropped this page goes to the [archive](../archive/README.md).
+**This page is a design. D103 is built and D104 in part; both have moved to the program's pages. Nothing else on it is built.** The program on `main` flies as [model.md](model.md) and [flexible-plane.md](flexible-plane.md) say. As a slice of this page is built, its text moves to those pages, and when all of it is built or dropped this page goes to the [archive](../archive/README.md).
 
 Written on 2026-12-11 for step 3 of [the plan](../ROADMAP.md#step-3-the-flight-model-designed-before-it-is-built). Back to the [flight page](README.md) or the [documentation hub](../README.md).
 
@@ -20,9 +20,9 @@ The page follows the plan's rule for choosing a model ([How the plan chooses its
 |---|---|---|
 | A sheet that falls as a real one | One force of the air that the model left out, taken from a measured law without a new constant, stops a dropped stiff A4 sheet from turning over ([D103](README.md#d103-the-air-pushes-a-turning-plate-sideways-the-added-mass-force-of-li-and-others)) | built, slice N1 |
 | The thrown sheet | Still turns over once with every air law that keeps the measured plates. Whether bending prevents that in a real sheet is not known ([open questions](#open-questions-and-the-experiments-that-answer-them)) | open |
-| Hard throws that give different results at different step sizes | Two numeric causes, both cheap to remove ([D104](#d104-the-airs-loads-on-the-bending-shapes-are-renewed-every-step-and-the-mesh-is-8-mm)) | decided, slice N2 |
+| Hard throws that give different results at different step sizes | Two numeric causes: the renewal every 4th step is removed; the 12 mm mesh stays, with its offset ([D104](#d104-the-airs-loads-on-the-bending-shapes-are-renewed-every-step-and-the-mesh-is-8-mm)) | built in part, slice N2 |
 | The owner's coin and hanging sheet | Solved on the mesh with exact angles, the coin gives 26 to 30 mm where he read 22 to 27 mm. That solver becomes the reference of the tests ([D105](#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending)) | decided, slice N3 |
-| Paper that bends inside a part | No method tried is both accurate for large bends and fast enough. The program keeps its bending shapes with the fixes of D104; the choice of a better method waits for two experiments ([D106](#d106-how-paper-bends-inside-a-part-is-not-chosen-yet)) | not chosen |
+| Paper that bends inside a part | No method tried is both accurate for large bends and fast enough. The program keeps its bending shapes with the renewal every step of D104; the choice of a better method waits for two experiments ([D106](#d106-how-paper-bends-inside-a-part-is-not-chosen-yet)) | not chosen |
 | Air that sees bending inside a wing | Not built. The finer lattice that was to make it stable does not ([D107](#d107-the-air-still-does-not-see-bending-inside-a-chord)) | rejected for now |
 | The paper's values in the file | As the plan says (request 116), with the default derived from the thickness | slice 4a, unchanged |
 
@@ -32,23 +32,7 @@ Built in slice N1 on 2026-12-11. The decision, its cases and its numbers now liv
 
 ## D104: The air's loads on the bending shapes are renewed every step, and the mesh is 8 mm
 
-**Decision.** `FLEX_AIR_EVERY` becomes 1: the lattice's loads on the bending shapes are renewed at every step of the flight, not every fourth. The mesh the bending shapes are computed on gets a spacing of 8 mm instead of 12 mm. Both hold natively and in the browser: one throw must not have two results.
-
-**Why.** The owner's hard throw of 30.5 m/s bent a part by 85°, 75° and 71° at the full, half and quarter step. The step is not the cause. A quarter step with the loads still renewed every 2 ms gives the full step's result to every digit, and the full step with a renewal every step gives the quarter step's. The second cause is the 12 mm mesh: its first bending shape is 5 % softer than on 8 and 6 mm, which agree within 4 %.
-
-| Throw, largest turn of a part | 12 mm, every 4 steps (`main`) | 12 mm, every step | 8 mm, every step | 6 mm, every step |
-|---|---|---|---|---|
-| 25 m/s | 47.7° | 46.0° | | 42.7° |
-| 27 m/s | 52.6° | 50.3° | 45.7° | 46.4° |
-| 30.5 m/s | 84.9° | 71.2° | 50.4° | 52.5° |
-
-**Cost.** 0.089 s per second of flight natively against 0.060 on `main` (one thread), inside the native budget of 0.15 to 0.25 s. The browser's cost rises in the same ratio; slice N2 measures it, and the switch "Paper bends" stays off at the start there.
-
-**What it rests on.** No constant of the physics changes. Both are choices of resolution, and the table is their convergence test.
-
-**The test that would break it.** At 27 m/s the largest turn must agree within 5 % between 8 and 6 mm and between a renewal every step and a quarter step. If a plane is found where it does not, the interval and the mesh are not the whole cause.
-
-**What it does not fix.** Past about 45° the linear bending shapes are shapes paper cannot take (they would need 5 to 21 times more stretching than bending energy). The fold-up rule ends such flights. The limit of 25 m/s on the throw screen can rise to 27 m/s when this slice is on `main` and its test holds.
+Built in part in slice N2 on 2026-12-11. The renewal every step is in the program; its reason, its convergence table and its test are in [flexible-plane.md, D48](flexible-plane.md#d48-the-air-sees-the-bent-plane-through-turned-strips-on-the-fixed-lattice). The 8 mm mesh is withdrawn ([D70](flexible-plane.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated)): this design missed the two checks of D46 for which D70 had kept 12 mm, and on 8 mm they fail again. The limit of 25 m/s on the throw screen stays: at 27 m/s the 12 mm mesh turns the owner's dart by 50.5°, 10 % above the finer meshes, and past 45° the bending shapes are not shapes paper can take.
 
 ## D105: The mesh solved with exact angles is the reference for bending
 
@@ -64,7 +48,7 @@ Built in slice N1 on 2026-12-11. The decision, its cases and its numbers now liv
 
 ## D106: How paper bends inside a part is not chosen yet
 
-**Decision.** The program keeps its bending shapes (linear modes about the stiff shape) with the fixes of D104. No better method is built until one passes the test below. The plan's slice 4c waits for that.
+**Decision.** The program keeps its bending shapes (linear modes about the stiff shape) with the renewal every step of D104 and the 12 mm mesh. The mesh is chosen again with the method. No better method is built until one passes the test below. The plan's slice 4c waits for that.
 
 **What was tried**, each against the reference of D105:
 
@@ -108,7 +92,7 @@ A target comes from a measurement or a source. "Tuned on" means a constant was c
 | The hanging sheet at 74 mm drops about 15 mm | the owner, 2026-12-11 | met by the reference (14.3 mm) |
 | The coin at the wing's corner: 22 to 27 mm | the owner, 2026-12-11 | 26 to 30 mm by the reference |
 | The coin at place B | the owner, not yet measured | held back: 8.2 to 8.5 mm predicted |
-| A hard throw gives one result | convergence | met at 27 m/s with D104 |
+| A hard throw gives one result | convergence | independent of the step up to 27 m/s (within 2 %); the 12 mm mesh's offset remains, 10 % at 27 m/s |
 
 ## Open questions and the experiments that answer them
 
@@ -126,9 +110,9 @@ Each slice is one round, merges alone and brings its tests. They replace slices 
 | Slice | Builds | Owns | Its test |
 |---|---|---|---|
 | N1 | D103: the force, the 120 drops as a test, the presets' new values, the new test of `front_four` | the stiff model in `crates/paper-flight` (`aero/`, `sim/`, its tests) | the held-back cases of D103, as tests |
-| N2 | D104: renewal every step, the 8 mm mesh, the cost measured natively and in WebAssembly | `crates/paper-flight/src/flex/` | the convergence test of D104 |
+| N2 | D104 in part: renewal every step; the 8 mm mesh withdrawn (D70); the cost measured on a quiet machine before the merge | `crates/paper-flight/src/flex/` | the largest turn at a quarter step within 2 % at 25 and 27 m/s |
 | N3 | D105: the exact solver as test code, the targets of the hanging sheet and the coin, the predictions on the measurements page computed anew | `crates/paper-flight/src/flex/energy/`, the probes | the elastica within 4 % at 6 mm |
 | 4a | The paper's values as optional fields of `paper` in the fold program file; the default derived from the thickness, so that today's presets (0.1, 0.11 and 0.125 mm) keep their values | `paper-fold`'s file format, `StiffnessParams` | every preset flies as before |
 | E1 to E3 | The experiments of open questions 1 (the section), 3 and 4; each ends with a report, not with a merge | a branch each | |
 
-What a larger native budget buys was ranked by the review before any run. After the runs: a finer mesh (8 mm) and a renewal every step are taken (D104); a stiffness that couples the modes is the first candidate of D106; a finer lattice for bending air is rejected (D107); air with memory is the likely answer to open question 2 and has not been costed.
+What a larger native budget buys was ranked by the review before any run. After the runs: a renewal every step is taken and a finer mesh (8 mm) is withdrawn (D104); a stiffness that couples the modes is the first candidate of D106; a finer lattice for bending air is rejected (D107); air with memory is the likely answer to open question 2 and has not been costed.

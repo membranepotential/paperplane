@@ -7,8 +7,8 @@
 //! paper moves through the air with their rates. The stored load of the
 //! stiff strip follows the rigid motion at every stage of the step; what the
 //! bending changes in it needs new vortex strengths, one solve per piece of
-//! a lattice, and is renewed every [`FLEX_AIR_EVERY`](super::FLEX_AIR_EVERY)
-//! steps ([`LatticeChanges::renew`]).
+//! a lattice, and is renewed at the start of every step
+//! ([`LatticeChanges::renew`], D48).
 //!
 //! A strip turns as one flat piece, as D48 decides, and it does not pitch
 //! with the bending (D60): its centre moves and it turns about its chord

@@ -58,12 +58,6 @@ pub const MODE_CAP: f64 = 250.0;
 /// (D49). 45°.
 pub const FOLD_LIMIT: Angle = Angle::from_degrees(45.0);
 
-/// The change of the air load by the bending is renewed every this many
-/// physics steps (D48): every 2 ms. Short against the period of the fastest
-/// mode kept, 4 ms at [`MODE_CAP`], and against every motion of the rigid
-/// body.
-pub const FLEX_AIR_EVERY: u32 = 4;
-
 /// How the layers of a stack hold together (D47).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Layers {

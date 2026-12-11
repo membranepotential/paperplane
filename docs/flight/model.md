@@ -1147,7 +1147,6 @@ Every number that the model does not derive from the geometry, in one place. "Ch
 | `MAX_SHAPE_COORDINATES` | 8 | | `flex/mod.rs` | the most bending patterns a flight carries ([D46](flexible-plane.md#d46-the-flexible-plane-is-the-rigid-body-plus-a-few-shape-coordinates)) |
 | `MODE_CAP` | 250 | Hz | `flex/mod.rs` | patterns above this frequency are left out (D46) |
 | `FOLD_LIMIT` | 45 | ° | `flex/mod.rs` | the turn of a part beyond which it folds up ([D49](flexible-plane.md#d49-folded-up-is-a-state-that-the-bending-reaches)) |
-| `FLEX_AIR_EVERY` | 4 | steps | `flex/mod.rs` | how often the change of the air load by the bending is renewed ([D48](flexible-plane.md#d48-the-air-sees-the-bent-plane-through-turned-strips-on-the-fixed-lattice)) |
 | `MESH_EDGE` | 0.012 | m | `flex/mesh.rs` | the edge of the triangles of the mesh ([D70](flexible-plane.md#d70-the-flight-keeps-the-12-mm-mesh-with-its-offset-stated)) |
 | `CLEARANCE` | 0.45 | mesh edges | `flex/mesh.rs` | numerical: the least distance of an inner point from the outline |
 | `STRETCH_MODULUS` | 4·10⁹ | Pa | `flex/energy.rs` | Young's modulus in the plane of the paper ([D47](flexible-plane.md#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane)) |

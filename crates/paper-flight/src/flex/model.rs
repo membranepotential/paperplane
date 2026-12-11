@@ -135,8 +135,19 @@ impl FlexModel {
     /// `structure` holds the flight model and the stiffness values of
     /// `plane`; it is kept, so the three cannot be mixed up later.
     pub fn new(plane: &PlaneGeometry, structure: Structure, layers: Layers) -> Result<FlexModel, FlexError> {
+        FlexModel::on_mesh(plane, structure, layers, MESH_EDGE)
+    }
+
+    /// As [`FlexModel::new`], on a mesh of triangles with the edge `edge`,
+    /// metres: the probe of D70 compares meshes.
+    pub(crate) fn on_mesh(
+        plane: &PlaneGeometry,
+        structure: Structure,
+        layers: Layers,
+        edge: f64,
+    ) -> Result<FlexModel, FlexError> {
         let model = structure.model();
-        let built = MeshModel::new(plane, model.center_of_mass(), structure.params(), layers, MESH_EDGE)?;
+        let built = MeshModel::new(plane, model.center_of_mass(), structure.params(), layers, edge)?;
         let moments = built.mesh.exact_moments(&built.frames, plane.paper().grammage.kg_per_m2());
         if !matches_model(&moments, model.mass(), model.inertia(), reach(&built.frames)) {
             return Err(FlexError::MassMismatch);

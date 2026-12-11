@@ -166,9 +166,9 @@ cargo run --release -p paper-cli -- --program crates/paper-fold/presets/the_basi
 ```text
 plane:     the_basic, 4.52 g, centre of mass at x = +132.8 mm
 throw:     25.0 m/s, heading 0.0°, elevation 10.0°, pitch 5.0°, bank 0.0°, yaw 0.0°, from 1.80 m
-folded up: part 2 gave way after 0.12 s under 25.5 times the weight (x 2.57, y 1.95, z -0.00 m)
-flight:    folded up in the air at part 2; 0.12 s in the air, 2.16 m high at most, 19.1 m/s and 30° below the horizon at the end
-events:    0.08 s strained at part 2 (23.6 times the weight); 0.12 s folded up at part 2 (25.5 times the weight)
+folded up: part 2 gave way after 0.12 s under 25.4 times the weight (x 2.59, y 1.94, z -0.00 m)
+flight:    folded up in the air at part 2; 0.12 s in the air, 2.16 m high at most, 19.1 m/s and 31° below the horizon at the end
+events:    0.08 s strained at part 2 (23.8 times the weight); 0.12 s folded up at part 2 (25.4 times the weight)
 tip:       throw slower
 balance:   balanced; centre of mass at 52.5 % of the length behind the nose, neutral point at 40.1 %
 trim:      balances at 13.2° angle of attack, glides at 3.0 m/s, 19° below the horizon; stalls at 36.0°

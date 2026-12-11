@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use super::air::{Bend, LatticeChanges, Load, Work, bent_load, bent_strip_loads};
-use super::{Coordinates, FLEX_AIR_EVERY, FlexModel, ReleaseShape, Shape};
+use super::{Coordinates, FlexModel, ReleaseShape, Shape};
 use crate::aero::{Flow, StripLoad};
 use crate::linalg::symmetric_eigen;
 
@@ -46,10 +46,8 @@ pub(crate) struct Flexing {
     /// Whether the flight started in the balance of D61.
     release: ReleaseShape,
     /// The changes of the lattice loads by the bending (D48), as of the
-    /// last renewal.
+    /// start of the step.
     lattice_changes: LatticeChanges,
-    /// Steps until the lattice changes are renewed.
-    renewal_in: u32,
 }
 
 impl Flexing {
@@ -84,7 +82,6 @@ impl Flexing {
             model,
             inverse_mass,
             lattice_changes: LatticeChanges::NONE,
-            renewal_in: 0,
         }
     }
 
@@ -105,15 +102,12 @@ impl Flexing {
     }
 
     /// Renews the changes of the lattice loads from the bending now and the
-    /// flow at the start of the step, if it is due: at the first step and
-    /// then every [`FLEX_AIR_EVERY`] steps (D48).
-    pub fn renew_if_due(&mut self, flow: &Flow) {
-        if self.renewal_in == 0 {
-            let bend = Bend { sizes: self.shape.sizes(), rates: self.shape.rates() };
-            self.lattice_changes.renew(self.model.air(), flow, bend);
-            self.renewal_in = FLEX_AIR_EVERY;
-        }
-        self.renewal_in -= 1;
+    /// flow at the start of the step (D48). Every step does: a renewal every
+    /// 4th step made the largest turn of a hard throw depend on the time
+    /// between two renewals (D48, decided as D104).
+    pub fn renew(&mut self, flow: &Flow) {
+        let bend = Bend { sizes: self.shape.sizes(), rates: self.shape.rates() };
+        self.lattice_changes.renew(self.model.air(), flow, bend);
     }
 
     /// The air load on the plane bent by `sizes` with the `rates`, with the
@@ -229,8 +223,9 @@ mod tests {
     /// wings in the hard throws of the design page about as far as all
     /// modes, within 15 %, and the two fly as far as each other within
     /// 10 % up to 20 m/s. At 25 m/s they did too until the force of the
-    /// turning air (D103); since then one mode flies 14.7 m and eight 13.2 m,
-    /// 11 % apart, with the wings within 6 %. Before D60 the modes of the trailing edges raised
+    /// turning air (D103); since then one mode flies 14.7 m and eight 13.0 m,
+    /// 13 % apart (14.5 m and 14.0 m with the renewal at every step alone),
+    /// with the wings within 6 %. Before D60 the modes of the trailing edges raised
     /// the lift as they bent, and all modes turned the wings twice as far
     /// as one (55° against 24° at 20 m/s). The prototype's one-coordinate
     /// flights are printed beside them; since D60 and D61 the build's wing
@@ -284,8 +279,7 @@ mod tests {
         let mut flexing = Flexing::new(flex.clone(), &flow);
         let mut push = |rates: Vec<f64>| -> Work {
             flexing.set_shape(Coordinates::zeros(n), Coordinates::from_slice(&rates));
-            flexing.renewal_in = 0;
-            flexing.renew_if_due(&flow);
+            flexing.renew(&flow);
             let shape = flexing.shape().clone();
             flexing.load(&flow, shape.sizes(), shape.rates()).0.work
         };
