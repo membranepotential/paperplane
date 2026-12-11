@@ -37,7 +37,7 @@ This is the plan. It replaces the milestones of the first plan, which are [in th
 - Use the research he fetched ([pages 13 to 17](README.md#research)), add planes from it, and test whether the flight model holds for planes it was not set up on (request 128).
 - Make the paper bend in flight, so that a blank sheet falls as a real one does, by a model that also holds for folded planes.
 - Fold as with real paper (request 134): the squash fold and the fold lines of all seven axioms are added, each correct by how it is built, without a solver. Tape, cuts and a weight are not decided ([step 6](#step-6-more-folds)).
-- The look of the interface is redone later, in design passes ([step 8](#step-8-the-look-of-the-interface)).
+- The look of the interface comes last, after quality and release work, in design passes ([step 8](#step-8-the-look-of-the-interface)); low priority (request 136).
 
 Each step names what it closes, which paths it owns and how it is checked. The step numbers are names; the order of the work is in [The order from here](#the-order-from-here). The rules of [D16](#d16-contracts-first-and-one-owner-per-file) hold: one owner per file, at most four agents that build at the same time, branches merge in bundles after one full run of `tools/check`, and each bundle gets one review and a fix round. The live state of each round is in [STATUS.md](../STATUS.md).
 
@@ -79,8 +79,8 @@ One rule is new: **landing comes before building.** A crate or a screen's folder
 | 4 | More folds | 6 | Decided by the owner; 14 of the 56 surveyed planes need a squash fold | The design passes its breaking test; then the engine, then the fold screen, then the first record plane folds |
 | 5 | Does the flight model hold? | 4, 5 | The model's largest unknown, and cheap to ask | The exact solver is the tests' reference (N3); the corpus test has run with its expectations committed before the first flight; misses are reported, not tuned away; experiments E1 to E3 name a method for bending inside a part, or say that none passes |
 | 6 | The interface, second pass | 2 | What bundles 4 and 5 left open | Throw controls in the scene, arrows for lift and drag, the bend picked on the plane, one page that shows every stored picture; then one review of what a player sees |
-| 7 | The look of the interface | 8 | The owner: later, in design passes | See step 8 |
-| 8 | Quality and release | 7 | Last | See step 7 |
+| 7 | Quality and release | 7 | Before any work on the look | See step 7 |
+| 8 | The look of the interface | 8 | Last (owner, request 136): the interface is functional, which is what it has to be now; the look is easy to add later | See step 8 |
 
 Items 4, 5 and 6 own different crates (`paper-fold`, `paper-flight`, `paper-app`) and run side by side once items 1 and 2 are on `main`. The fold screen's part of item 4 and item 6 share `fold_stage/` and run one after the other. The camera views (requests 129, 130) have low priority and take a free slot after item 2 ([Later](#later-wanted-but-in-no-step-yet)).
 
@@ -196,7 +196,7 @@ Claude's recommendation: tape after the squash fold, because the record planes n
 
 ### Step 8: the look of the interface
 
-Not started. The owner on 2026-12-11 (request 134): the interface is grey and blocky and is to be improved, later, in design passes; until then the stored pictures serve as mock-ups. A design pass takes the page of all stored pictures (step 2) as its base, changes one thing across all screens (the type, the colours, the shape of buttons and panels, the spacing), and shows before and after side by side for the owner to choose. The direction that exists is in [interface](interface/README.md). The passes start when the second pass of the interface (item 6 of the order) is on `main`, so that they do not restyle screens that still change.
+Not started, and last in the order. The owner on 2026-12-11 (requests 134, 136): the interface is grey and blocky and is to be improved in design passes, but it is functional, as it should be; the look has low priority and comes after everything else, quality included. Until then the stored pictures serve as mock-ups. A design pass takes the page of all stored pictures (step 2) as its base, changes one thing across all screens (the type, the colours, the shape of buttons and panels, the spacing), and shows before and after side by side for the owner to choose. The direction that exists is in [interface](interface/README.md). The passes start after step 7.
 
 ### Later: wanted, but in no step yet
 
@@ -237,8 +237,8 @@ Set by the owner on 2026-12-11: usage may go up to 85 to 90 % of the weekly limi
 
 | Work | Model |
 |---|---|
-| Flight slices N3 and 4c, the experiments E1 to E3, reviews of the flight model | Fable |
-| Interface rounds, the design and the build of step 6, slices 4a, 4d to 4f, reviews | Opus (`implementer-high`, `code-reviewer-high`) |
+| Every new round that designs, builds or reviews, from the evening of 2026-12-11 on (owner, request 136: Opus dominated the usage; Fable is to carry most of it) | Fable |
+| Rounds that were already running on Opus then finish on Opus | Opus |
 | Planes of step 5, sorting, renames, routine research | Sonnet |
 
 ## Milestones
