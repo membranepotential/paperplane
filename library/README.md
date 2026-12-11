@@ -99,6 +99,7 @@ Our own calculations behind numbers in the docs; not copyrighted, kept here so t
 | [scripts/convert.py](scripts/convert.py) | Bending resistance of a data sheet in mN to bending stiffness in N·m | Research page 13 |
 | [scripts/grey_convert.py](scripts/grey_convert.py) | Fold stiffness of Grey and others' card per metre of fold, and its scaling to 80 g/m² paper | Research page 13 |
 | [scripts/li_model.py](scripts/li_model.py), [scripts/summarise.py](scripts/summarise.py) | The force and centre of pressure laws of Li and others beside ours, and the summary of the model's flights of a weighted plate | Research page 16 |
+| [scripts/next-model/](scripts/next-model/) | The flight model's equations in one vertical plane, written again in Python (`planar.py`), with the terms switched on and off (`toggles.py`, `lag.py`, `a4_variants.py`), glide ratios (`glide.py`), the check against `paper-cli` (`check_against_cli.py`) and the results in `runs/` | The design of the next flight model, `docs/flight/next-model.md` (D95 to D101) |
 | [scripts/wing.py](scripts/wing.py) | Where Suzanne's wing fold ends by Collins's rule | Research page 15 |
 | [scripts/designs.py](scripts/designs.py) | Measures of the fold sequences of Very Easy and Javelin | Research page 15 |
 
