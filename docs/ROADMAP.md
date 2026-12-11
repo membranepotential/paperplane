@@ -134,8 +134,10 @@ Not built. The owner's view on 2026-12-11: probably not now, polish first. This 
 | Tape, as "these layers are held together" | Suzanne as flown (16 strips), a keel held shut, which the record planes rely on | Small in the structure model; a new tool on the fold screen |
 | Cuts | Elevators and flaps cut into the trailing edge | Large: the sheet stops being one convex piece per part |
 | A weight (a paper clip) | Trim without folding, the taped glider of Li and others | Small |
+| Fold lines by the axioms 4, 5 and 7 of Huzita and Justin (through a point at a right angle to a line; a point onto a line with the fold through a second point; a point onto a line at a right angle to another line), request 133 | Steps that the books give in these words, exact and with snapping, where a player now draws a free line. Axiom 6 (two points onto two lines) is left out: it needs a cubic and no plane of the survey uses it | Small: three variants of `LineSpec` with closed formulas, and their picks on the fold screen |
+| One general step in place of named moves: several new creases folded at once, the layer order found by search (request 133) | Squash, rabbit ear, petal and sink folds and collapses such as the waterbomb base in one operation; the import of a crease pattern from a FOLD file | Large: a search for the layer order (the problem is NP-hard in general; [Akitaya, Demaine and Ku](research/09-prior-art.md) solve real patterns), a fold animation that is not one hinge, and the Shape step for such folds. To be designed against "squash as one more named move" before either is built |
 
-Claude's recommendation when the time comes: the squash fold first, then tape, then the weight; cuts last.
+Claude's recommendation when the time comes: the three axioms at any time, because they are small; then a design that compares the squash fold as a named move with the general step, built on whichever the comparison favours; then tape, then the weight; cuts last. Of the 56 planes of the corpus survey, 14 are out of reach for a squash fold, 2 for a rabbit ear, 1 for a waterbomb collapse; 3 need tape, 1 a cut.
 
 ### Step 7: quality and release
 
