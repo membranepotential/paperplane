@@ -1,8 +1,8 @@
 # Flight: the physics simulation
 
-A folded plane is thrown and flies as one rigid body. This page defines how mass, air forces and motion are computed, what the model leaves out, and how we check it.
+A folded plane is thrown and flies as one rigid body, or, with the switch "Paper bends" on, as a rigid body whose paper bends ([flexible-plane.md](flexible-plane.md)). This page defines how mass, air forces and motion are computed, what the model leaves out, and how we check it.
 
-This page holds the decisions and their reasons, in the order they were made. [model.md](model.md) describes the model as it is now, in the order the computation runs, with the mathematics, figures, all parameters, and an analysis of what the model leaves out.
+This page holds the decisions and their reasons, grouped by topic: the force model first, then structure, integration, validation and the flight report. [model.md](model.md) describes the model as it is now, in the order the computation runs, with the mathematics, figures, all parameters, and an analysis of what the model leaves out.
 
 Decisions on this page:
 
@@ -137,16 +137,16 @@ Paper that lies on a larger surface feels no air of its own. A strip or a vortex
 
 ### D22: Paper that goes on across a line is one surface
 
-Decided 2026-12-10. Before, every flat piece of the folded plane was a surface with strips, an aspect ratio and a stall angle of its own. A corner bent up by any angle, even 0.2°, became such a piece: on the classic dart the lift at 3° of angle of attack changed by 8 % and the strips of the forward lattice went from 36 to 54 at the moment the corners were bent (table below). A real sheet with a slight bend is one wing whose camber line has a kink.
+Decided 2026-12-10. Before, every flat piece of the folded plane was a surface with strips, an aspect ratio and a stall angle of its own. A corner bent up by any angle, even 0.2°, became such a piece: on the classic dart the lift at 3° of angle of attack changed by 8 % and the strips of the forward lattice went from 36 to 54 at the moment the corners were bent. A real sheet with a slight bend is one wing whose camber line has a kink.
 
 The rule, for any two surfaces:
 
 - **Joint.** Two surfaces are joined where an edge of one runs along the other for a stretch, along the line in which their planes cut each other, and closer than 1/24 of the size of the smaller surface. The two halves of a wing are joined across the thickness of the keel between them. Corners that only touch are not joined.
 - **Turn.** The angle by which the paper turns at the joint: 0° for two halves in one plane, the bend angle for a bent corner, twice the dihedral for two wing halves, 90° for a keel or a winglet.
-- **Sheet.** Surfaces joined with a turn of at most 30° form one sheet, also over several joints (since D55: at most the parting angle, a band from 20° to 40°). The lattice lays its strips on the sheet laid flat ([Strips](#strips)). Each panel of a strip takes the direction of the paper under it, so a bend is camber: a corner bent up pushes the trailing edge down, and the load changes in proportion to the bend angle.
+- **Sheet.** Surfaces joined with a turn of at most the parting angle form one sheet, also over several joints. The parting angle is a band from 20° to 40° ([D55](#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way)). The lattice lays its strips on the sheet laid flat ([Strips](#strips)). Each panel of a strip takes the direction of the paper under it, so a bend is camber: a corner bent up pushes the trailing edge down, and the load changes in proportion to the bend angle.
 - **How far the air follows a kink.** Air does not follow a sharp kink of any angle. A panel is turned away from the mean direction of its strip by its geometric angle `δ` at small angles and by `δ / (1 + (k / 16°)⁴)^¼` in general, with `k` the largest turn that the strip crosses. This is our fit to the lift that plain flaps add per degree, as a share of the value at small angles: 0.98 at 10°, 0.72 at 20°, 0.55 at 30°, 0.48 at 40° (Torenbeek 1982, as plotted by Olson, "Semi-Empirical Prediction of Aircraft Low-Speed Aerodynamic Characteristics", AIAA 2015, figure 3a, read from the figure; the fit gives 0.97, 0.74, 0.52, 0.40). The data are for airfoils of aircraft. We found none for bent paper: **unverified** for paper.
 - **Aspect ratio, stall angle and plate coefficient** of a strip come from all the paper that continues its surface, over any number of joints: each further surface adds its extent and its area, weighted by the product of the cosines of the turns on the way to it ([Narrow surfaces](#narrow-surfaces)). The weight falls smoothly from 1 for paper in the same plane to 0 at a right angle.
-- **Beyond 30°** (since D55: beyond the band) the two surfaces get strips of their own. A winglet or a keel at 90° stays a surface of its own. A test keeps both ends: surfaces at a right angle keep their own strips, surfaces at a small angle share theirs.
+- **Beyond the band** the two surfaces get strips of their own. A winglet or a keel at 90° stays a surface of its own. A test keeps both ends: surfaces at a right angle keep their own strips, surfaces at a small angle share theirs.
 
 Three details keep a mirror-symmetric plane symmetric (the loads of the seven symmetric presets are symmetric to 3e-14 of the air force; `suzanne`, one layer of which lies a paper thickness beside its mirror image ([D30](#d30-a-bent-facet-has-one-height-a-turned-frame-sides-one-paper-thickness-apart)), to 5e-5):
 
@@ -154,29 +154,17 @@ Three details keep a mirror-symmetric plane symmetric (the loads of the seven sy
 - A sheet is laid flat in rounds. Each round lays the largest surfaces not yet laid, all of the same area at once, each about its joint with the surface that it continues best. Both halves of a symmetric plane are then laid in the same way.
 - The slope of a panel is the mean direction of the paper under its centre line, weighted by length.
 
-Measured on the classic dart at 10 m/s, by the bend of the rear corners of its wings: the normal force at 3° of angle of attack and the strips of the forward lattice.
-
-| Bend | Before | Now |
-|---|---|---|
-| 0° | 0.0543 N, 36 strips | 0.0651 N, 19 strips |
-| 0.2° | 0.0584 N, 54 strips | 0.0647 N, 19 strips |
-| 4° | | 0.0564 N |
-| 8° | | 0.0479 N |
-| 12° | | 0.0402 N |
-| 29° | | 0.0222 N (before D55) |
-| 31° | | 0.0406 N (before D55) |
-
-The lift of the unbent dart rose by 20 %. 12 % come from the two wing halves, which are now one wing across the keel between them; before, each half ended in a free tip at the keel. A property test bends a sheet along any line, oblique ones included, and checks that force and torque change in proportion to the bend angle from the flat sheet on, in both directions.
+With this rule the lift of the unbent classic dart rose by 20 %: the two wing halves are one wing across the keel, where each half had ended in a free tip. A property test bends a sheet along any line, oblique ones included, and checks that force and torque change in proportion to the bend angle from the flat sheet on, in both directions. The lift by bend angle, before and after, is in the [archive](../archive/flight-model-rounds-2026-12-10.md#d22-the-lift-by-bend-angle).
 
 Limits:
 
-1. **A jump remained at 30°** until [D55](#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way). At 29° the corner was a flap of the wing, at 31° a surface of its own, tilted too far to carry vortices (table above). 30° was the angle from which a tilted surface carried no vortices before, so the sheet rule added no second number. D55 spreads both rules over 20° to 40°.
+1. **A jump at 30°.** Closed by [D55](#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way), which spreads the sheet rule and the tilt rule over a band from 20° to 40°.
 2. **Corners that cannot be laid flat.** Four surfaces that meet in a point, with bends between them, cannot all lie in one plane. Each surface is laid about one joint; the other joints then gape by a fraction of a millimetre, and the strips do not see that.
 3. **The aspect ratio of an L-shaped sheet** is still extent squared over area, which fits a wing and is rough for an L.
 4. **The added mass** is still computed per surface and steps when a corner is bent: by up to 12 % of its largest entry for a force and 28 % for a torque, measured on the presets ([Added mass](#added-mass)).
 5. **The load per surface** that the interface can show credits a whole strip to the surface with the longest piece of it.
 
-**A joint across a pile (added 2026-12-10).** The fold engine gives every flat facet one height: that of the highest pile of layers under it. A bend cuts a facet in two, and each part gets its own height. On The Champ the wing lies on the rolled-up nose, the bent corner does not, and the two are 1.6 mm apart at the bend line. The search for joints reached 1 mm or a twenty-fourth of the root of the smaller area, so it found no joint there: the corner was a surface of its own, and a bend of 0.01° moved the angle at which The Champ balances from 4.1° to 7.4° (Suzanne: from 1.8° to 0.2°). The search now reaches as far as the highest pile of the plane is thick, `(largest stack rank + 1) × thickness`, if that is more. After the change The Champ balances at 4.2°, 4.2° and 4.3° for bends of −0.01°, 0° and 0.01°. The unbent Suzanne balances at 0.1°; the 1.8° were the fault. The fold engine no longer makes this step: the parts of a bent facet share one height ([D30](#d30-a-bent-facet-has-one-height-a-turned-frame-sides-one-paper-thickness-apart)). The longer reach of the search stays; steps of a paper thickness or two at a joint remain.
+**A joint across a pile.** The search for joints reaches 1 mm or a twenty-fourth of the root of the smaller area, and at least as far as the highest pile of the plane is thick, `(largest stack rank + 1) × thickness`. So a step of a paper thickness or two at a joint does not part two surfaces. Why, with the numbers of The Champ: [archive](../archive/flight-model-rounds-2026-12-10.md#d22-a-joint-across-a-pile).
 
 ### D55: The parting angle is a band, and an end of the paper follows a steep edge part of the way
 
@@ -196,22 +184,10 @@ The rule:
 
 Why a band, and why this one. A smooth weight between "one sheet" and "two sheets" keeps both ends of D22: at 0° to 20° nothing changed, and from 40° on two surfaces keep their own strips. One lattice whose geometry follows the angle would need a model of how far the split side vortex of a kink reaches, for which we found no data. 30° stays in the middle. The width is our choice: the two lattices on either side differ by a tenth of the lift of a wing and much more for a flap, and 20° spread that over ten slider steps. As they are folded, the presets have no turn and no tilt of the forward lattice in the band (their turns lie at 0° to 20° and from 80° on), so their glides stay as they were, but for the inset (table below).
 
-Measured before and after, at 7 m/s and 5° of angle of attack, `cargo test --release -p paper-flight --test shaping -- --ignored scan` (`SCAN_ONLY`, `SCAN_KNOB` select):
+The steps of the lift before and after this decision are in the [archive](../archive/flight-model-rounds-2026-12-10.md#d55-the-scan-before-and-after).
 
-| Preset, slider | Step | Lift before | Lift after |
-|---|---|---|---|
-| `classic_dart`, both wing hinges | 74° → 76° | +13 % | +5.9 % |
-| `classic_dart`, both wing hinges | 104° → 106° | −21 % | −7.4 % |
-| `heavy_nosed`, both wing hinges | 75° → 77° | +38 % | +11 % |
-| `the_stable`, both wing hinges | 72° → 76° | +27 % | +17 % |
-| `classic_dart`, both bends | 29° → 31° | +95 % | +6.0 % |
-| `the_stable`, both bends | −32° → −31° | −241 % | −10 % |
-| `the_basic`, both wing hinges | 30° → 31° | 0.0020 → 0.0253 N | 0.0131 → 0.0154 N |
-| `classic_dart`, one wing hinge, pitch moment | 77° → 79° | −5.9e-5 → 3.2e-5 N m | 3.9e-5 → 3.3e-5 N m |
+The changes after are the slope of the blend: the loads still change by up to 15 % of their range per degree inside the band, without a step. A test scans every slider of every preset in whole degrees, hinges from 25° to 125° and bends over their whole range, and holds each of lift, drag, pitch moment and roll moment per sideslip to at most 0.2 of its largest value on the slider per degree (`every_slider_of_every_preset_moves_the_loads_without_a_jump` in `tests/shaping.rs`). Largest steps: 0.10, 0.07, 0.15, 0.10 (measured 2026-12-10, not rerun). 0.2 lies above the steepest smooth change and below every jump the scan found.
 
-The changes after are the slope of the blend: the loads still change by up to 15 % of their range per degree inside the band, without a step. A test scans every slider of every preset in whole degrees, hinges from 25° to 125° and bends over their whole range, and holds each of lift, drag, pitch moment and roll moment per sideslip to at most 0.2 of its largest value on the slider per degree (`every_slider_of_every_preset_moves_the_loads_without_a_jump` in `tests/shaping.rs`). Largest steps now: 0.10, 0.07, 0.15, 0.10; before: 0.60, 0.57, 1.23, 1.05. 0.2 lies above the steepest smooth change and below every jump the scan found.
-
-What the presets do now (`paper-cli --stiff`, 5 and 10 m/s): `heavy_nosed` has its neutral point at 46.1 % (46.2 %), balances at 6.3° (6.2°) and takes 4.3 to 8.2 m/s (4.4 to 8.2); `nakamura_lock` balances at 5.9° (5.8°); `the_champ` goes over the top above 19.5 m/s (19.6). Landings move by 0.04 m at most. No balance verdict, no class of a flight and no glide speed to 0.1 m/s changed; no preset needs a new trim. These moves come from the inset of the edge walk. One corpus flight changed its measure: `heavy_nosed` at 15 m/s ([D13](#d13-validation-before-tuning), validation table).
 
 Cost. Each turn or tilt in the band adds a lattice to the mean. The presets cost what they did (496 000 to 912 000 strip loads per second of flight); `dart_elevators_unequal`, with one elevator bent up 30°, costs 1 208 000, and the bound of the test rose from 1 to 1.25 million.
 
@@ -288,13 +264,13 @@ What the lattice reproduces, as unit tests of `paper-flight` (`lattice/mod.rs`):
 
 | Effect | Lattice | Reference |
 |---|---|---|
-| Lift slope of rectangular wings, `AR` 0.5, 1, 2 | 0.771, 1.455, 2.466 | measured 0.831, 1.59, 2.59 (Torres and Mueller, [note 06](../research/06-aerodynamic-data.md)); Helmbold 0.773, 1.483, 2.603 |
+| Lift slope of rectangular wings, `AR` 0.5, 1, 2 | 0.771, 1.455, 2.466 | measured at 0°: 0.73, 1.59, 2.91 (Torres and Mueller, [note 06](../research/06-aerodynamic-data.md)); their fitted factor `K_p` is 0.831, 1.59, 2.59 ([research 14](../research/14-dart-aerodynamics.md)); Helmbold 0.773, 1.483, 2.603 |
 | Lift slope of delta wings, `AR` 0.5, 1, 1.5, 2, 3 | 0.728, 1.288, 1.778, 2.195, 2.855 | 0.85, 1.35, 1.9, 2.25, 2.85, read from Polhamus' chart of `K_p` (reading error about 0.05) |
 | Roll moment per sideslip and lift of a flat rectangular wing, `C_lβ / C_L`, `AR` 1 and 2 | −0.38, −0.19 at 2° (−0.35, −0.18 at 5°) | −0.375, −0.188 (Linehan and Mohseni 2019, who measured −0.37 at `AR` 1); classic theory has twice that. See D28 |
 | Lift of a wing of `AR` 20 that pitches about its mid-chord line | 0.0447 | thin-airfoil theory 0.0471; the lattice gives the same wing held at the equivalent angle the same lift within 1 % |
 | Wing that flies backwards | same lift as forwards | symmetry |
 
-The measured lift slopes lie 5 to 9 % above the lattice for `AR` 0.5 to 2. The lattice gives the value of linear theory; the measured fit contains part of the vortex lift, see [Narrow surfaces](#narrow-surfaces).
+The fitted factors `K_p` lie 5 to 9 % above the lattice for `AR` 0.5 to 2. The lattice gives the value of linear theory; the measured fit contains part of the vortex lift, see [Narrow surfaces](#narrow-surfaces).
 
 Sources for the method: Mason, "Applied Computational Aerodynamics", chapter 6 (horseshoe vortex formulas 6-42 and 6-48, the quarter and three-quarter chord rule, Hough's inset, the suction analogy), and the AVL user primer (trailing legs along `x`, limits for angles and rates, core only across surfaces, spacing rules). We opened and read both. We did not find a free copy of Katz and Plotkin, and we did not open NASA SP-405 or Lamar's TR R-428; statements about them would be **unverified** and we make none.
 
@@ -346,13 +322,13 @@ f(θ) = ½ · [1 − tanh((θ − α_s) / δ)]          1 = attached flow, 0 = s
 
 In a steady glide the first angle decides. Changed 2026-12-09: the second and third angle are new.
 
-**All air loads together never put energy into the motion.** (Added 2026-12-09, replaced 2026-12-10.) The air around a plane at rest has no energy to give, so the air loads together must take energy out of the motion or do no work. The loads of the lattice do not always: the vortex force of a panel acts at its quarter chord and follows the flow at its three-quarter chord, the wake lies fixed in the plane of each strip, and the blend keeps the load of one strip while it drops that of another. On a sheet with parts at an angle that tumbles and spins at once, the attached loads can push the motion along. A single flat plate did not gain energy in a random search. The model adds up the power `F · v + τ · ω` of two groups of loads over the whole plane: the attached loads, and all other loads (plate force, friction, turning drag, rotational lift). A group that takes energy out is never changed. A group that puts energy in is multiplied by `min(1, 0.98 · L / P)`, with `P` its power and `L` the power that the other group takes out (zero if that group puts energy in as well). In a glide both groups take energy out and nothing is scaled.
+**All air loads together never put energy into the motion.** The air around a plane at rest has no energy to give, so the air loads together must take energy out of the motion or do no work. The loads of the lattice do not always: the vortex force of a panel acts at its quarter chord and follows the flow at its three-quarter chord, the wake lies fixed in the plane of each strip, and the blend keeps the load of one strip while it drops that of another. On a sheet with parts at an angle that tumbles and spins at once, the attached loads can push the motion along. A single flat plate did not gain energy in a random search. The model adds up the power `F · v + τ · ω` of two groups of loads over the whole plane: the attached loads, and all other loads (plate force, friction, turning drag, rotational lift). A group that takes energy out is never changed. A group that puts energy in is multiplied by `min(1, 0.98 · L / P)`, with `P` its power and `L` the power that the other group takes out (zero if that group puts energy in as well). In a glide both groups take energy out and nothing is scaled.
 
-The factor depends on the two sums only. It is continuous, and it leaves 1 where the two powers begin to add up to less than a loss of 2 % of `L`. No load is switched by its own sign. The rule of 2026-12-09 compared the loads strip by strip and scaled every strip that put energy in: it acted in 52 of the 264 corpus flights although the energy would rise in only 4, and a strip changed sides when its power changed sign.
+The factor depends on the two sums only. It is continuous, and it leaves 1 where the two powers begin to add up to less than a loss of 2 % of `L`. No load is switched by its own sign. A rule that scales each strip that puts energy in would act far too often: tried on 2026-12-09, it acted in 52 of the 264 corpus flights although the energy would rise in only 4, and a strip changed sides when its power changed sign.
 
-Measured 2026-12-10: the guard acts in 4 of the 264 corpus flights, all of `paired_flaps_open_together` (5 and 15 m/s thrown cleanly, 5 and 10 m/s released 3° off). These are the 4 flights whose energy rises without it. It acts for 0.9 % to 3.1 % of their time in the air and moves their landings by 0.02 m, 5.67 m, 1.07 m and 0.49 m; no other landing moves. In 20000 random throws of the corpus planes it acts in 193: in 182 the two powers add up to a gain at the start of a step, in 11 to a loss within the 2 %. Without it the energy rises in 182. Three tests hold the rule: `paired_flaps_open_together` thrown at 5 m/s and released 3° off gains no energy (without the guard it gains 3.3e-4 of its kinetic energy in one step); along a path of motions that crosses the onset of the guard the load has no step (between neighbours of 3000 steps it changes by at most 8.6e-4 of the load, half as much as at twice the distance); and the factor itself for given powers. The 2 % are needed because the powers are balanced at the start of a step and the integration over the step adds an error: with 0 %, 11 of 6000 random throws gained up to 2.5e-8 of their kinetic energy in a step.
+Three tests hold the rule: `paired_flaps_open_together` thrown at 5 m/s and released 3° off gains no energy (without the guard it gains 3.3e-4 of its kinetic energy in one step); along a path of motions that crosses the onset of the guard the load has no step (between neighbours of 3000 steps it changes by at most 8.6e-4 of the load, half as much as at twice the distance); and the factor itself for given powers. The 2 % are needed because the powers are balanced at the start of a step and the integration over the step adds an error: with 0 %, 11 of 6000 random throws gained up to 2.5e-8 of their kinetic energy in a step.
 
-**Measured again after D30 ([D36](#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-tip-keeps-its-promise)).** `Simulation::energy_guard` now counts the steps in which the guard acts and the smallest share of a group of loads it keeps. The guard acts in 3 of the 264 corpus flights (3 of 270 after the corpus grew; `the_guard_on_the_power_of_the_air_loads_acts_rarely_and_lightly`), all of `guides_and_folds_along_creases` (15 m/s thrown cleanly, 10 and 15 m/s released 3° off), a plane that turns over in pitch and flies tail first. It acts in 0.92 %, 1.26 % and 0.35 % of their steps and keeps at least 0.26 of a group. `paired_flaps_open_together` no longer trips it; the 4 flights above are from before D30. `tests/corpus_flights.rs` lists the 3 flights with a bound on the share of steps each, and requires that the guard keeps at least 0.2 of a group in every flight.
+<a id="how-often-the-guard-acts"></a>**How often the guard acts.** `Simulation::energy_guard` counts the steps in which the guard acts and the smallest share of a group of loads it keeps. The guard acts in 3 of the 270 corpus flights, all of `guides_and_folds_along_creases` (15 m/s thrown cleanly, 10 and 15 m/s released 3° off), a plane that turns over in pitch and flies tail first. It acts in 0.92 %, 1.26 % and 0.35 % of their steps and keeps at least 0.26 of a group (measured 2026-12-10, not rerun). `KNOWN_GUARDED` in `tests/corpus_flights.rs` lists the 3 flights with a bound on the share of steps each, and `LEAST_KEPT` requires that the guard keeps at least 0.2 of a group in every flight (`the_guard_on_the_power_of_the_air_loads_acts_rarely_and_lightly`). This paragraph is the one place for these counts. The counts before D30 are in the [archive](../archive/flight-model-rounds-2026-12-10.md#d11-the-guard-before-d30).
 
 ### Which part of the centre of pressure is geometry, which is measurement
 
@@ -368,33 +344,33 @@ after Li et al. (2022), whose fit for the attached range is `0.3 − 3.5 · α²
 
 ### D23: On a narrow surface the centre of pressure moves back later
 
-Decided 2026-12-10. Since [D29](#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide) the factor of this section is the ratio of the two stall angles, `α_s / α_s(AR)`, in place of `1 / stall_delay`; the table below has a column for it. The text of the morning follows. The shift of the last section is a fit to a plate in two-dimensional flow, which stalls near 14°. A narrow surface stalls later, by the factor `stall_delay` of [Narrow surfaces](#narrow-surfaces): at 35° for an aspect ratio of 0.5. It got the full shift at the same angles all the same, so at 20° its attached force stood half a chord behind the place the lattice gives it. Measured plates show no such move. The shift now counts the angle of attack divided by the stall delay of the strip's sheet:
+Decided 2026-12-10; the factor is the ratio of the stall angles of [D29](#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide). The shift of the last section is a fit to a plate in two-dimensional flow, which stalls near 14°. A narrow surface stalls later ([Narrow surfaces](#narrow-surfaces)): at 35° for an aspect ratio of 0.5. With the full shift at the same angles its attached force stood half a chord behind the place the lattice gives it at 20°. Measured plates show no such move. The shift therefore scales the angle of attack by the ratio of the stall angle of a plate without ends, `α_s`, to the stall angle of the strip's sheet, `α_s(AR)`. In the code `FiniteSpan::stalls_later` (`lattice/span.rs`) is `α_s(AR) − α_s`, and `aero/strip.rs` computes `α · α_s / (α_s + stalls_later)`:
 
 ```text
-min(3.5 · (α / stall_delay)², 0.5)          chords, α in radians
+min(3.5 · (α · α_s / α_s(AR))², 0.5)          chords, α in radians
 ```
 
-A narrow surface reaches each stage of its approach to the stall as much later as it stalls later. For an aspect ratio of 1.75 or more the delay is 1 and nothing changes: the plates of the [validation table](#d13-validation-before-tuning) fly as before, and no bound of a test moved. The rule names no kind of plane and adds no number.
+A narrow surface reaches each stage of its approach to the stall as much later as it stalls later. The rule names no kind of plane and adds no number.
 
-The centre of pressure behind the leading edge, as a share of the chord (of the root chord for the delta). "Before" and "D23" are the model, from `cargo test --release -p paper-flight --test trim -- --ignored --nocapture --exact plates`; the last column is the model without any shift.
+The centre of pressure behind the leading edge, as a share of the chord (of the root chord for the delta). "Model" is the model with D23 and D29, from `cargo test --release -p paper-flight --test trim -- --ignored --nocapture --exact plates` (measured 2026-12-10, not rerun); the last column is the model without any shift. The same table with the model before D23 and with D23 alone is in the [archive](../archive/flight-model-rounds-2026-12-10.md#d23-the-centre-of-pressure-before-and-after).
 
-| Plate | Angle | Measured | Before | D23 | D23 with D29 | No shift |
-|---|---|---|---|---|---|---|
-| Rectangle, aspect ratio 1 | 5° | 0.20 (Wadlin) | 0.25 | 0.23 | 0.23 | 0.23 |
-| | 10° | 0.25 (Wadlin), 0.21 (Lamar) | 0.34 | 0.28 | 0.28 | 0.26 |
-| | 15° | 0.29 (Wadlin), 0.25 (Lamar) | 0.44 | 0.33 | 0.32 | 0.29 |
-| | 20° | 0.33 (Wadlin), 0.29 (Lamar) | 0.55 | 0.38 | 0.35 | 0.32 |
-| | 25° | 0.32 (Lamar) | 0.55 | 0.41 | 0.39 | 0.34 |
-| Rectangle, aspect ratio 0.25 | 5° | 0.24 (Wadlin) | 0.27 | 0.26 | 0.26 | 0.26 |
-| | 10° | 0.32 (Wadlin), 0.27 to 0.30 (Lamar, 0.2 to 0.4) | 0.37 | 0.34 | 0.33 | 0.33 |
-| | 20° | 0.36 (Wadlin), 0.30 to 0.33 (Lamar) | 0.50 | 0.41 | 0.41 | 0.39 |
-| Delta, aspect ratio 1, sharp edges | 2° to 20° | 0.61 falling to 0.58 (Snyder and Lamar) | 0.62 rising to 0.76 | 0.62 rising to 0.67 | 0.61 rising to 0.66 | 0.62 rising to 0.64 |
+| Plate | Angle | Measured | Model | No shift |
+|---|---|---|---|---|
+| Rectangle, aspect ratio 1 | 5° | 0.20 (Wadlin) | 0.23 | 0.23 |
+| | 10° | 0.25 (Wadlin), 0.21 (Lamar) | 0.28 | 0.26 |
+| | 15° | 0.29 (Wadlin), 0.25 (Lamar) | 0.32 | 0.29 |
+| | 20° | 0.33 (Wadlin), 0.29 (Lamar) | 0.35 | 0.32 |
+| | 25° | 0.32 (Lamar) | 0.39 | 0.34 |
+| Rectangle, aspect ratio 0.25 | 5° | 0.24 (Wadlin) | 0.26 | 0.26 |
+| | 10° | 0.32 (Wadlin), 0.27 to 0.30 (Lamar, 0.2 to 0.4) | 0.33 | 0.33 |
+| | 20° | 0.36 (Wadlin), 0.30 to 0.33 (Lamar) | 0.41 | 0.39 |
+| Delta, aspect ratio 1, sharp edges | 2° to 20° | 0.61 falling to 0.58 (Snyder and Lamar) | 0.61 rising to 0.66 | 0.62 rising to 0.64 |
 
 Sources, read 2026-12-10: Wadlin et al., NACA Report 1246 (1955), Figure 23; Lamar, NASA TR R-428 (1974), Figure 17(d); Snyder and Lamar, NASA TN D-6994 (1972). The values are read off their figures to about 0.01. For wide plates Ananda et al. (2015, aspect ratios 2 to 5, Reynolds number 10⁵) find the centre at 0.20 to 0.27 of the chord before the stall and moving to mid-chord up to the greatest lift, which is what the shift of Li et al. says for a wide plate.
 
-What remains, and what it costs, is in D29: with the stall angles of D29 the centre lies 0.02 to 0.07 chords behind the measured one at aspect ratio 1, and most of that is not the shift. The text of the morning: with D23 the model's centre still lies 0.03 to 0.09 chords behind the measured one on plates of aspect ratio 1 and less, from 10° on. No shift at all would fit these plates to 0.03. We did not go that far: wide plates need the shift (Li et al., Ananda et al.), and we have no source for an aspect ratio below which it ends. Scaling it with the stall delay uses a number the model has already.
+What remains: the model's centre lies 0.02 to 0.07 chords behind the measured one at aspect ratio 1, and most of that is not the shift (D29). No shift at all would fit these plates to 0.03. We keep the shift all the same: wide plates need it (Li et al., Ananda et al.), and we have no source for an aspect ratio below which it ends. Scaling it with the stall angle uses a number the model has already.
 
-What it changed for folded planes: the lift of a plane at a higher angle of attack acts further forward than before. Before, the further the angle rose, the further back the lift moved and pushed the nose down again, so the presets balanced at 1° to 5° however their trailing edges were bent, and flew as darts. Now a bend of the trailing edge that a hand can make sets the angle ([The trim of the presets](#the-trim-of-the-presets)).
+What it does for folded planes: the lift of a plane at a higher angle of attack acts further forward than with the full shift. With the full shift, the further the angle rose, the further back the lift moved and pushed the nose down again, so the presets balanced at 1° to 5° however their trailing edges were bent, and flew as darts. With D23 a bend of the trailing edge that a hand can make sets the angle ([The trim of the presets](#the-trim-of-the-presets)).
 
 ### Friction
 
@@ -428,17 +404,7 @@ Three things follow from `AR`:
 
 The width of the transition `δ` stays 6°; we found no measurement of how it changes with `AR`.
 
-**Compared with measurements and with the free-wake lattice of note 11.** (The numbers of this paragraph and the next are from before D28 and D29; D29 has the lift of plates up to their greatest lift.) Normal force coefficient of rectangular plates against the fit of Torres and Mueller, `K_p sin α cos α + π sin² α` with their `K_p`, up to their stall angle:
-
-| `AR` | Angles | Before 2026-12-09 (note 11) | Now |
-|---|---|---|---|
-| 0.5 | 2° to 30° | −15 % to −42 % | −3 % to −7 % (−23 % at 35°, where the blend has begun) |
-| 1 | 2° to 20° | −14 % to −45 % | −6 % to −8 % (−15 % at 25°) |
-| 2 | 2° to 10° | −9 % to −26 % | −5 % to −12 % |
-
-The rest is the lift slope of the lattice, which is 5 % to 9 % below the measured one. A delta wing of `AR` 1 lies within 1 % of Polhamus' formula (`K_p` 1.35, `K_v` 3.2) up to 20° and 27 % below it at 30° (16 % to 42 % below before).
-
-**What this changed.** Released 3° off, `nakamura_lock` and `the_basic` no longer swing out at 10 and 15 m/s: their noses stay within 11° and 17° of the flight direction (64° to 80° before). Which rule did it differs: with the stall angle of its wing set back to 14°, `the_basic` swings out again (nose 70° off at 10 m/s), so its narrow wing (`AR` 0.56) needs the later stall; `nakamura_lock` stays straight in the same test, so there the vortex lift decides. The wide dart of the corpus reaches 0.80, 0.76 and 0.78 of the lift that Ng et al. measured at 5°, 15° and 20° (0.69, 0.60, 0.61 before).
+**Compared with measurements.** [D29](#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide) compares the plates of the model with measured ones up to their greatest lift. The comparison of 2026-12-09 against the fit of Torres and Mueller and the free-wake lattice of note 11, and what these rules changed for the presets then, are in the [archive](../archive/flight-model-rounds-2026-12-10.md#narrow-surfaces-compared-with-measurements-before-d28-and-d29).
 
 **No separate rule for swept leading edges.** Polhamus' suction analogy gives a delta wing `K_v` of 3.14 to 3.45 at any aspect ratio below 4 (NASA TN D-3767, 1966). That is the π of the side-edge rule within 10 %, so one constant serves both edges, and the model does not need to decide which folded edge is a side edge and which a swept leading edge. Note 11 proposes a constant per free edge from the suction of the lattice; a coarse lattice gives that suction unreliably (Mason), and the table above does not ask for it. What stays open: the wide dart with its keel and its layers still has less lift than Ng et al. measured, see the row in [D13](#d13-validation-before-tuning), and a wing wider than `AR` 2 with swept edges gets less vortex lift here than Polhamus gives it.
 
@@ -485,38 +451,9 @@ The sideways behaviour comes out of the lattice and the plate model. There is no
 
 The model now has three quarters of the free-wake force at 3° and 10° and puts it 0.05 to 0.10 of the length further back from 5° on, because its vortex force acts at mid-chord of each strip. In both, the force acts ahead of the centre of mass (54 % of the length) at small angles. The cure for a dart that swings out is the shape of its keel, not the solver. These numbers are computed, not measured.
 
-**A keel of constant depth, examined by shape (2026-12-10).** The question: is the negative yaw stiffness of such a keel physically right, and what does the model lack if a real plane with such a keel flies straight? Three results.
+**A keel of constant depth.** A search on 2026-12-10, before D23 and D24, found three things. Where the side force on such a keel acts agrees with measurements. The shape of the keel decides the yaw stiffness: a keel that deepens toward the tail is stable in yaw, one of constant depth is not. And it found no force that the model lacks for such a keel and that a source supports, so the model was not changed. The account, with its numbers from before D23, is in the [archive](../archive/flight-model-rounds-2026-12-10.md#yaw-and-roll-a-keel-of-constant-depth-examined-by-shape).
 
-1. *Where the side force acts agrees with measurements.* A plate of 171 mm × 42 mm on edge (aspect ratio 0.25) in the model: the side force acts at 14 % of the length behind the front edge at 1° of sideslip, at 28 % at 5° and at 37 % at 10°. What moves it back is the vortex lift of the free lower edge, which the model has since 2026-12-09 ([Narrow surfaces](#narrow-surfaces)). Measured on plates of aspect ratio 0.25 and 0.2: 16 % at 2°, 23 % at 4° to 5°, 27 % at 6°, 30 % at 8°, 32 % at 10°, 36 % at 20° ([Wadlin, Ramsen and Vaughan 1955, NACA Report 1246](https://ntrs.nasa.gov/api/citations/19930092248/downloads/19930092248.pdf), figure 23, towing tank), and 22 % to 25 % from 5° to 8°, 27 % at 10°, 32 % at 20° ([Lamar 1974, NASA TR R-428](https://ntrs.nasa.gov/api/citations/19740026346/downloads/19740026346.pdf), figure 17a, from the moment about the quarter chord). No source we read shows it behind 45 % below 30°. The values are our readings from scanned figures, ±0.02 to ±0.04. The plates are single plates at Reynolds numbers of 3e5 and more, not a keel of paper under a wing: **unverified** for paper planes. A centre of mass at 35 % to 54 % of the length lies behind this point, so the yaw stiffness is negative. These data do not support moving the force further back: from 5° on the model already has it further back than both plates.
-
-2. *The shape of the keel decides the yaw stiffness.* A hand-built plane, 171 mm long and 132 mm wide, with an arrow-shaped wing, 5° of dihedral, the same weight in its nose and a keel of the same area in three shapes, released in its glide 3° off in yaw and bank:
-
-   | Keel | Yaw stiffness, m³ | Largest bank |
-   |---|---|---|
-   | 42 mm deep along its whole length | −1.5e-4 | 52° |
-   | 21 mm at the nose, 63 mm at the tail | +2.1e-4 | 6° |
-   | Triangle, 84 mm at the tail | +6.2e-4 | 4° |
-
-   Two keel walls that stand apart at the wings change little: 10° apart −2.2e-4 and 32° of bank, 30° apart −1.4e-4 and 28°.
-
-3. *The angle of attack decides whether the plane with the keel of constant depth rolls off.* A sideslip also rolls the plane, and at an angle of attack this roll takes the sideslip out again (the [sideslip stiffness](#handling-values)). The same plane with the keel of constant depth and a flap of 25 mm along its trailing edge:
-
-   | Flap bent up | Balances at | Glides at | Sideslip stiffness, m³ | Largest bank |
-   |---|---|---|---|---|
-   | 0° | 4.9° | 5.9 m/s | −0.3e-4 | 52° |
-   | 3° | 9.1° | 4.5 m/s | +1.9e-4 | 26° |
-   | 6° | 11.7° | 4.0 m/s | +3.7e-4 | 13° |
-   | 9° | 13.7° | 3.8 m/s | +5.2e-4 | 11° |
-
-   The yaw stiffness is −1.5e-4 in every row. With 15° of dihedral the bank stays at 26° at 5.9° of angle of attack and at 13° at 10.1°; without dihedral it reaches 47°, 32° and 27° at 4.5°, 8.7° and 11.2°. In the model the border lies near 7° to 9° of angle of attack.
-
-**The Stable.** Fold'N Fly names this plane for its stability ([its page](https://www.foldnfly.com/2.html), read 2026-12-10). The preset has its keel of constant depth of 42 mm and rolls off at every speed when released 3° off (known limit 8); 15° of dihedral alone do not change that. The cause is result 3. The preset balances at 1.3° and glides at 11.0 m/s, 37° below the horizon: it flies as a dart, and thrown at 5 m/s it lands after 4.2 m and 0.9 s. The real plane does not fly so. Fold'N Fly measured 5.5 m in 2.5 s for it and 12.5 m in 1.4 s for its [Basic Dart](https://www.foldnfly.com/1.html) ("Average Distance Thrown by a 10yr old", "Average Time Aloft"): it covers the ground at a quarter of the dart's speed. The page also says: "If it has a tendency to flip upside down during flight, bend the wings so they make a Y shape", and "If you slightly bend up some flaps at the rear edge, you can get it to do flips and tricks."
-
-With both in the model (15° of dihedral; on each wing a triangle from the wing fold to 30 mm at the tip, bent up by 12° to 16°, in place of the corner of 40 mm × 15 mm bent by 2°) the plane balances at 9.5° to 10.9°, glides at 4.9 to 4.6 m/s and takes throws of 3.0 to 6.8 m/s. Released 3° off at 5 m/s it banks by 26° to 20°, its sideslip stays at 3° to 4°, and it lands after 5.3 m (5.4 to 5.5 m thrown cleanly). With that bend and the 5° of dihedral of the preset the bank reaches 41° to 45°. At 10 m/s this plane is thrown above its speeds and does not fly straight.
-
-So we found no force that the model lacks for such a keel and that a source supports. What the preset lacks is the trim of the real plane. We did not change the model and added no rule against the divergence. Open: the triangle has to be bent by 12° or more, which is more than "slightly"; and the plane then still glides at twice the speed that Fold'N Fly's numbers suggest. Two things in the model may add to that: the lift of folded planes is low (known limit 5), and the limit on how far the air follows a kink ([D22](#d22-paper-that-goes-on-across-a-line-is-one-surface)) rests on data for airfoils. Real darts also fly with their keel halves slightly open, and we found no measurement of the side force on a keel of a paper plane (note 06). Ng et al. (2009) name "stability in the yaw axis" as a use of the centre fold of their dart, without a measurement. The preset file is unchanged; the corpus plane `dart_keel_parallel` keeps the shape under test.
-
-**The Stable, measured again after D23 (2026-12-10).** The numbers of the three paragraphs above are from before D23 and D24 and are kept as the record of that search. With the centre of pressure of D23 the preset is trimmed with a wedge of 20 mm at each wing tip bent up by 8° ([The trim of the presets](#the-trim-of-the-presets)). It balances at 6.1° and glides at 5.7 m/s, and it still rolls off: released 3° off it banks by 44° at 5 m/s and by 89° at 10 m/s. Two findings of the search do not hold any more:
+**The Stable.** Fold'N Fly names this plane for its stability ([its page](https://www.foldnfly.com/2.html), read 2026-12-10). The preset has a keel of constant depth of 42 mm. With the centre of pressure of D23 the preset is trimmed with a wedge of 20 mm at each wing tip bent up by 8° ([The trim of the presets](#the-trim-of-the-presets)). It balances at 6.1° and glides at 5.7 m/s, and it still rolls off: released 3° off it banks by 44° at 5 m/s and by 89° at 10 m/s (measured 2026-12-10, not rerun). Two cures that the search found before D23 do not work any more:
 
 - **Dihedral.** 5°, 10°, 15° and 20° of dihedral were tried on the trimmed plane (`DIH=5,10,15,20` of the trim tool). None keeps the bank below 30° (44° to 53° at 5 m/s). Above 15° of dihedral the two wing halves were no longer one sheet (more than 30° between them, [D22](#d22-paper-that-goes-on-across-a-line-is-one-surface)), which made a step in every value between 15° and 20°; since [D55](#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way) the values pass smoothly from 10° to 20° of dihedral.
 - **A higher angle of attack.** The sideslip stiffness of the plane turns positive from a trim of about 8° on (larger bends), and the plane rolls off all the same, with 38° to 51° of bank at 5 m/s and 74° to 84° at 9 m/s. A positive sideslip stiffness is needed for a small error to die down, and it is not enough ([D25](#d25-what-a-small-error-of-the-release-does)).
@@ -532,8 +469,8 @@ The derivatives and the modes of this plane are in [D28](#d28-the-sideways-deriv
 | Which side edge loses its vortex in sideslip | Every leg of a vortex carries half its force (D28). On a wing in sideslip the lee edge carries all and the windward edge none (Linehan and Mohseni); the sum is the same, the place differs. | Not planned |
 | Flow history | Real stall is delayed and has hysteresis. A tumbling plate sheds vortices that the model replaces by formulas for a steady state. | Not planned |
 | Wake shape | The vortex lines leave straight along one of six fixed directions. A tail does not see the wing's wake move up and down with the angle of attack. | Not planned |
-| Ground effect | No extra lift near the floor. | Not planned |
-| Structure | The plane is treated as perfectly stiff, so a floppy design flies as well as a stiff one. | [D17](#d17-structural-stiffness-in-two-steps): a stiffness check first, a flexible plane later |
+| Ground effect | No extra lift and less induced drag near the floor. For a wing of span `b` at a height `h` above the floor, a lifting-line fit removes about half of the induced drag at `h/b` 0.1, a quarter at 0.25 and a tenth at 0.5 ([model.md, 14.4](model.md#144-ground-effect)). | Not planned |
+| Structure, with the switch "Paper bends" off | The plane flies stiff, so a floppy design flies as well as a stiff one until it folds up ([D68](flexible-plane.md#d68-one-fold-up-rule-with-and-without-bending)). With the switch on the paper bends ([flexible-plane.md](flexible-plane.md)). | Built: [D17](#d17-structural-stiffness-in-two-steps), step 2 |
 
 ## D17: Structural stiffness in two steps
 
@@ -541,7 +478,7 @@ Decided 2026-12-09.
 
 Paper bends. A plane flies only because its folds make it stiff: the keel acts as a beam along the length, and the layered leading edges act as ribs in the wings. A model that treats the plane as perfectly stiff misses this. A floppy design would fly as well as a stiff one, and a hard throw would never deform the wings. A rough estimate shows the size of the effect: one layer of copy paper that sticks out 8 cm sags by about 1.5 cm under its own weight ([paper stiffness](../research/04-paper.md), unverified).
 
-We add structure in two steps. Until step 2 exists, the flight itself stays a rigid body ([D10](#d10-one-rigid-body-with-forces-per-strip)).
+We add structure in two steps, and both are built. Step 1 is a static check with beam formulas. Step 2 is the flexible plane: a rigid body ([D10](#d10-one-rigid-body-with-forces-per-strip)) plus a few bending patterns of the paper.
 
 ### Step 1: stiffness check
 
@@ -556,65 +493,23 @@ Each member is worked out twice, once with loose layers (the softest) and once w
 
 The result is a report: how far the far end of each member bends in a steady glide, and the **load limit**, the air load at which a member turns by more than the fold limit (start value 30°), with loose and with glued layers.
 
-- Planned, not built: the fold screen shows the report while shaping, for example "this wing sags 12 mm". Today the throw screen marks the speed from which the plane "can fold up", and `paper-cli` prints the report.
-- In flight, a plane whose load passes the load limit folds up: the flight ends with the result "folded up in the air". This is the simple stand-in for what step 2 simulates. [D21](#d21-folded-up-in-the-air) says when exactly the flight ends.
+No screen and no command shows this report: `Structure::report` is read by the tests in `tests/structure.rs`. The `Structure` itself goes on: it is an input of the bending model, `FlexModel::new` ([D47](flexible-plane.md#d47-the-structure-is-a-mesh-of-springs-that-is-solved-once-per-plane)). No flight ends at the load limit. Every flight that can fold up watches the bending mesh instead ([D68](flexible-plane.md#d68-one-fold-up-rule-with-and-without-bending)), and the mark "can fold up" of the throw screen is the slowest speed at which a test throw folds up ([D77](../interface/README.md#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at)).
 
-Assumptions: small deflections, elastic paper, no buckling. `E` and the 30° limit are entries in the tunable parameters.
+Assumptions: small deflections, elastic paper, no buckling. `E` and the fold limit of 30° are entries of `StiffnessParams` (`structure/input.rs`). The fold limit of the flights is another number, 45° (`flex::FOLD_LIMIT`, [D49](flexible-plane.md#d49-folded-up-is-a-state-that-the-bending-reaches)).
 
 ### Step 2: flexible plane
 
-The design of this step is on its own page: [flexible-plane.md](flexible-plane.md) (D46 to D49, 2026-12-10; D60 to D62 after FX3; D68 to D70 after FX4). Measurements on a real dart and the owner's steps for them are on [measurements.md](measurements.md) (D84, D85). It is built: `Simulation::flexible` flies a plane whose paper bends ([the crate README](../../crates/paper-flight/README.md#the-flexible-plane-flight)); the app does not use it yet. It keeps the mesh below but does not integrate it in flight: the mesh is solved once per plane for its bending patterns, and the flight carries at most 8 shape coordinates beside the rigid body. The classic dart thrown at 20 m/s turns its wings by 20°, as step 1 says. The paragraphs below are the plan as it stood before that design.
-
-The plane becomes a mesh of springs, the bar-and-hinge model that Origami Simulator uses for folding ([research](../research/03-folding.md#physical-fold-simulation)):
-
-- The panels are split into triangles. Corners are points with mass.
-- Every edge is a stiff bar that keeps its length.
-- Every pair of neighbouring triangles is joined by a bending spring. Inside a panel the spring wants the paper flat and has the bending stiffness of the sheet. Across a fold line it has the stiffness and rest angle of the crease.
-- Layers that lie on each other share their points, with one set of springs per layer.
-- The air forces of the strips act on the points.
-
-One model then covers bending panels, flexing wings, the keel as a beam and a fuselage that gapes open. It replaces the earlier plan of springs at the fold lines only ([folding: crease springs](../folding/README.md#crease-springs)).
-
-The difficulty is numerical. Paper is light and stiff, so the mesh vibrates at high frequencies, and an explicit integrator would need steps far below the 0.5 ms of [D12](#d12-fixed-step-integration). Two ways out, to be decided when the step starts: an implicit integrator for the mesh, or keeping the rigid-body motion and solving only the slowly changing shape as an equilibrium at each step.
-
-Checks: a strip of paper fixed at one end sags as the beam formula predicts. For a stiff plane, step 2 gives the same flight as the rigid body. The sag that step 1 reports matches the sag step 2 computes.
+Step 2 is on its own page: [flexible-plane.md](flexible-plane.md) (D46 to D49, D60 to D62, D68 to D70). Measurements on a real dart and the owner's steps for them are on [measurements.md](measurements.md) (D84, D85). `Simulation::flexible` flies a plane whose paper bends ([the crate README](../../crates/paper-flight/README.md#the-flexible-plane-flight)). The app flies it when the switch "Paper bends" is on ([D73](../interface/README.md#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending)), `paper-cli` with `--bending`. The mesh is solved once per plane for its bending patterns, and the flight carries at most 8 shape coordinates beside the rigid body. The plan for this step as it stood on 2026-12-09, a mesh integrated in flight, is in the [archive](../archive/flight-model-rounds-2026-12-10.md#d17-step-2-as-planned-on-2026-12-09).
 
 ## D21: Folded up in the air
 
-Decided 2026-12-10. This is the "in flight" half of [step 1 of D17](#step-1-stiffness-check). For the throw screen, [D68](flexible-plane.md#d68-one-fold-up-rule-with-and-without-bending) (FX4) replaces this rule by the fold rule of the flexible plane, with and without bending, once the bending switch is built; `CheckedFlight` stays for the report, the command line and the corpus.
+Replaced on 2026-12-10 by [D68](flexible-plane.md#d68-one-fold-up-rule-with-and-without-bending): every flight of the app and of `paper-cli` that can fold up watches the bending mesh (both since 2026-12-11).
 
-A flight with the stiffness check ends when the air folds the plane up. `CheckedFlight` (and `simulate_with_structure`, which records one) flies the rigid body of [D10](#d10-one-rigid-body-with-forces-per-strip) and asks the `Structure` of the plane, built once per plane, what the air loads of the moment do to each member.
+The flight of this decision, `CheckedFlight` (and `simulate_with_structure`, which records one), still exists in `paper-flight`. Only tests fly it: `tests/fold_up.rs`, `tests/report.rs`, `tests/flex_flight.rs` (`table_of_folding_up`, which compares it with the D68 rule) and one test of the app (`throw_stage/tests/bending.rs`). It ends a stiff flight when one member of the step 1 check has folded up beyond the fold limit of 30° at every check, every 10th physics step, for `FOLD_TIME`. Its rule, its cost and what it did to the presets are in the [archive](../archive/flight-model-rounds-2026-12-10.md#d21-the-rule-of-checkedflight).
 
-**The rule.** The flight ends when one member has been in the state `FoldsUp` at every check for `FOLD_TIME` = 0.04 s without a break. The ending is `Ending::FoldedUp` with the time, the position, the member and the load factor (air force over weight). Nothing else ends a flight early:
-
-- A member that folds up for a shorter time is recorded as a `Strain`: the first check at which a member folds up under the load of the moment. The flight goes on. The report lists it as an event. Changed 2026-12-10 ([D26](#d26-the-report-names-the-cause)): a member whose state is `Undecided` (it folds with loose layers and holds with glued ones) is no strain any more. Such a state was recorded at twice the weight of a plane, in throws the plane takes.
-- A landing in the same step has priority.
-- Until the ending the plane flies exactly as a stiff one. What the folded paper does afterwards is not simulated.
+The time `FOLD_TIME` = 0.04 s (`sim/fold_up.rs`) that D68 keeps comes from this decision:
 
 **Why a time.** The check is static: it says how far a load bends a member that has had time to give way. Paper has mass. A flap 6 cm deep that turns about its crease swings with a period of `2π · √(m L³ / 3k)` = 0.12 s (`k` the crease stiffness of 0.015 N per metre of crease, 80 g/m²); the air that moves with it stretches that to about 0.16 s. A quarter of the period, the time to swing from flat to the far point, is 0.04 s. A plane released with its nose above its path turns into the wind faster than that: the overloads at the release of the dart-like presets last 5 to 16 ms. Without the time, those first milliseconds would decide the flight: `nakamura_lock` and `heavy_nosed` are strained at release from 8 and 9 m/s on, inside the speeds they take, and no real dart folds up in the hand. The 0.04 s is an estimate from one flap size and not a measurement; it is the one number of this decision to tune if hard throws of real planes turn out to fold sooner or later.
-
-**How often.** One check costs 17 to 34 µs, a physics step 32 to 80 µs (release build, the presets): 0.4 to 0.5 of a step, 0.9 for the plane with the most members (70). The flight checks at release and after every tenth step, 5 ms apart. That is an eighth of `FOLD_TIME` and short against the 15 ms of a release, and it adds about 5 % to the cost of a flight (9 % at most). A test must not depend on the clock, so these numbers are measured by hand and not asserted.
-
-**What it does to hard throws of the presets**, measured 2026-12-10 after D23 and with the trimmed presets, with throws 10° upward, the nose 5° above the path, in steps of 0.5 m/s up to 40 m/s:
-
-| Preset | Speeds it takes ([D24](#d24-the-speeds-a-plane-takes-from-the-phugoid-with-drag)) | First strain at | With a load of | Folds up from |
-|---|---|---|---|---|
-| `classic_dart` | none (nose-heavy) | 29.5 m/s | 20 times its weight | never |
-| `front_four` | 2.1 to 3.3 m/s | 28 m/s | 38 | 39.5 m/s |
-| `heavy_nosed` | 4.2 to 7.9 m/s | 19 m/s | 7.6 | 19.5 m/s |
-| `nakamura_lock` | 4.0 to 8.0 m/s | 19 m/s | 11 | 28.5 m/s |
-| `suzanne` | 5.5 to 10.1 m/s | 25.5 m/s | 12 | 32 m/s |
-| `the_basic` | none (swings too far) | 13 m/s | 6.1 | 13.5 m/s |
-| `the_champ` | 2.8 to 5.8 m/s | 12 m/s | 6.2 | 22 m/s |
-| `the_stable` | 4.3 to 8.0 m/s | 19 m/s | 8.0 | 20 m/s |
-
-Every preset but the classic dart now folds up somewhere below 40 m/s, where before only The Basic did. A plane that is trimmed to glide keeps its wings loaded: it balances at 5° to 13°, so released with the nose 5° up it does not turn into the wind as a dart does. Each folds up at 2.4 times its fastest speed or more (The Basic at 4 times the speed at which its lift carries it); Fold'N Fly asks for "a gentle toss, not a hard throw" for The Basic, and a student's video analysis found it at 5.6 to 6.1 m/s in a gym ([note 08](../research/08-planes-and-throws.md)). A test holds that the check ends no flight of a preset that is thrown within its speeds, and another that a throw of 8 m/s strains no preset.
-
-The record throws of note 08 are out of reach of the trimmed presets ([The trim of the presets](#the-trim-of-the-presets)): The Champ thrown at 27 m/s and 80° upward folds up after 0.04 s if its nose is 5° above the path (31 times its weight at release) and is strained with 11 times its weight if the nose is 2° above it. The classic dart at 30 m/s and 40° is strained with 21 times its weight and holds.
-
-Of the 216 flights of the other corpus programs (5, 10 and 15 m/s, clean and 3° off), 77 fold up, 17 of them at 5 m/s (63 and 11 before D23: more of these shapes now stay at a large angle of attack). These are sheets folded once or twice, accordions and half-open folds: shapes with a wide flap of one layer and nothing that stiffens it. Note 08 quotes 5 m/s as the hand launch above which the wings of soft paper deform much, so this is right in kind.
-
-Limits: the load is the static load of the moment and the time is one number for every member, although a longer flap is slower; the check knows no buckling ([assumptions in the crate README](../../crates/paper-flight/README.md#assumptions)); a plane that is strained but does not fold flies on unchanged, although real wings would bend up and change the flight. Step 2 of D17 replaces all of this.
 
 ## D12: Fixed-step integration
 
@@ -622,7 +517,7 @@ Limits: the load is the static load of the moment and the time is one number for
 - The quaternion is normalized after each step.
 - The renderer runs at its own rate and interpolates between the last two physics states.
 
-Why such a small step: the plane weighs 5 g and the air forces are large in comparison. A rough estimate of the fastest time constant is `M / (ρ · V · S · C)`. For 5 g, 10 m/s, 0.03 m² and a coefficient of 3 this is about 5 ms, and less at high throw speeds. Explicit Runge–Kutta needs a step well below that. The cost is small: 2000 steps per second × 4 evaluations × the strips of the lattices in use. The dart of the speed test (the fixture dart) has 65 strips per load, counted over all the lattices that take part (`FlightModel::strips_per_load`); `classic_dart` has 67. In an optimised build on one core of a desktop machine it flies 37 times faster than real time (measured 2026-12-10 on a busy machine, load average 42: 36 and 37 times, 53 ns per strip load; command in D13, "Speed of the simulation"). Changed 2026-12-09: before, each evaluation cut a few hundred stations anew, and the dart ran 2.8 times faster than real time.
+Why such a small step: the plane weighs 5 g and the air forces are large in comparison. A rough estimate of the fastest time constant is `M / (ρ · V · S · C)`. For 5 g, 10 m/s, 0.03 m² and a coefficient of 3 this is about 5 ms, and less at high throw speeds. Explicit Runge–Kutta needs a step well below that. The cost is small: 2000 steps per second × 4 evaluations × the strips of the lattices in use. The dart of the speed test (the fixture dart) has 65 strips per load, counted over all the lattices that take part (`FlightModel::strips_per_load`); `classic_dart` has 67. In an optimised build on one core of a desktop machine it flies 37 times faster than real time (measured 2026-12-10 on a busy machine, load average 42: 36 and 37 times, 53 ns per strip load; command in D13, "Speed of the simulation").
 
 The added mass does not make the step harder: it stands on the left-hand side of the [equations of motion](#equations-of-motion) and only makes the plane heavier.
 
@@ -713,7 +608,7 @@ Run the table with `cargo test -p paper-flight --release -- --nocapture --includ
 | Flat sheet falling face-down | Terminal speed where `½ ρ V² · A · C_90 = M · g` | 1.054255 m/s, formula 1.054255 m/s | passes |
 | Symmetric plane, symmetric throw | Stays in the vertical plane, no roll or yaw | 5.6e-16 m sideways (dart), 1.1e-13 m (plate) | passes |
 | Energy without wind, with the energy of the added mass | Never increases | falls in every step: tumbling plate, hard dart throw, glider, 11 test planes with 5 wild throws each | passes |
-| Phugoid (long, slow oscillation in glide) of a plate balanced at 0.17 chords ahead of mid-chord | Period `π · √2 · V / g` | 0.841 s, formula 0.816 s at 1.80 m/s (0.979 s and 0.928 s at 2.05 m/s before D29) | passes |
+| Phugoid (long, slow oscillation in glide) of a plate balanced at 0.17 chords ahead of mid-chord | Period `π · √2 · V / g` | 0.841 s, formula 0.816 s at 1.80 m/s | passes |
 | Phugoid of a plate balanced at 0.245 | Same | 2.23 s, formula 1.45 s at 3.20 m/s | known limit 1 |
 | Plate balanced at mid-chord | Tumbling (Li et al.: at 0 and 0.08) | tumbling, 25.8 turns in 10 s | passes |
 | Sink speed of that tumbling plate | 0.35 to 0.70 of `√(2 M g / (ρ A))` (Andersen et al., tables 1 and 3) | 0.38; without rotational lift 0.66 (measured 2026-12-10 with `cargo test --release -p paper-flight --test validation -- --nocapture a_tumbling_plate`; 0.72 before D29; the test asks for half again as fast, see D29) | passes |
@@ -723,7 +618,7 @@ Run the table with `cargo test -p paper-flight --release -- --nocapture --includ
 | Plate balanced at 0.129 | Bounding (Li et al.: at 0.14) | steady glide, descent 18° | known limit 2 |
 | Plate balanced at 0.245 | Gliding (Li et al.: at 0.24) | steady glide, descent 12° | passes |
 | Plate balanced at 0.318 | Diving (Li et al.: at 0.31) | dive, descent 88° | passes |
-| Glide ratio of a plain glider | Between 3 and 8 | 3.62 at 1.71 m/s (4.14 at 2.02 m/s before D29: the plate of aspect ratio 3 now balances at 12° in place of 9°, past its best glide) | passes |
+| Glide ratio of a plain glider | Between 3 and 8 | 3.62 at 1.71 m/s: the plate of aspect ratio 3 balances at 12°, past its best glide | passes |
 | Halving the time step | Position after 1.5 s changes by less than 1 mm | 3.6e-8 m (plate), 2.5e-6 m (dart) | passes |
 | Lift slope of rectangular and delta wings | See the table in [D11](#attached-flow-the-vortex-lattice) | within 0.4 % of the converged lattice, within 0.13 of Polhamus' chart | passes |
 | Roll of a flat wing in sideslip | Linehan and Mohseni: `−3 / (8 · AR)` | −0.38 against −0.375 (`AR` 1), −0.19 against −0.19 (`AR` 2), at 2°; at 5° −0.35 and −0.18. Measured 2026-12-10 with `cargo test --release -p paper-flight --test derivatives -- --nocapture a_flat_wing_at_lift` (5°; the 2° values from a copy of that test with `at(2.0)`) | passes |
@@ -731,7 +626,7 @@ Run the table with `cargo test -p paper-flight --release -- --nocapture --includ
 | Classic dart thrown straight at 5, 15 and 35 m/s, elevation 10° | Lands within 0.10 m of the centre line | 0.4 mm | passes |
 | Classic dart, released with 3° of yaw offset, 5, 15, 35 m/s | Sideslip decays | at most 0.09° after 1.5 s | passes |
 | Side force on the keel of the classic dart, 3° of sideslip | Acts behind the centre of mass | 2.6 cm behind | passes |
-| Lift of the wide dart of the corpus at 5°, 15°, 20° | Ng et al., water tunnel: 0.17, 0.67, 0.88 | 0.16, 0.57, 0.80: 0.91, 0.85 and 0.91 of the measured (0.16, 0.56, 0.74 before D29) | known limit 5; a test holds five sixths |
+| Lift of the wide dart of the corpus at 5°, 15°, 20° | Ng et al., water tunnel: 0.17, 0.67, 0.88. The 0.17 is their flight value, matched to 5°; their tunnel curve gives 0.20 | 0.16, 0.57, 0.80: 0.91, 0.85 and 0.91 of the measured | known limit 5; a test holds five sixths |
 | Dart with a keel of constant depth, 3° of sideslip | (no measurement) | side force 5.0 cm ahead of the centre of mass; 13° of sideslip and 46° of bank after a quarter second | known limit 4 |
 | Dart with a keel of constant depth and fins, thrown straight at 5, 15, 35 m/s | Lands within 0.10 m of the centre line | below 0.1 mm | passes |
 | Dart with a keel of constant depth and fins, released with 3° of yaw offset, 5, 15, 35 m/s | Sideslip decays | at most 0.02° after 2 s | passes |
@@ -745,7 +640,7 @@ Run the table with `cargo test -p paper-flight --release -- --nocapture --includ
 | Mirror-symmetric planes in symmetric flow | No side force, no roll or yaw torque | at most 1.3e-16 of the air force | passes |
 | Flow direction turned in steps of 0.1° | Force changes continuously | at most 0.5 % of the largest force per step | passes |
 | Every slider of the shape screen of every preset, in whole degrees: hinges from 25° to 125°, bends from −45° to 45° ([D55](#d55-the-parting-angle-is-a-band-and-an-end-of-the-paper-follows-a-steep-edge-part-of-the-way)) | Lift, drag, pitch moment and roll moment per sideslip change by at most 0.2 of their largest value on the slider per degree | at most 0.10, 0.07, 0.15, 0.10 (before D55: 0.60, 0.57, 1.23, 1.05) | passes |
-| Speed of the simulation, dart, release build | At least 40 times faster than real time | 37 times, measured 2026-12-10 with `cargo test --release -p paper-flight --test robustness -- --ignored --nocapture real_time` on a machine at load average 42 (two runs: 36 and 37 times, 53 ns per strip load, 65 strips per load); 2.8 times before 2026-12-09. Earlier records on quieter machines: 42 to 46 times. The presets before this measurement: 31 to 44 times with 16 to 25 strips in the forward lattice; before 2026-12-10, when every bent corner and every wing half had strips of its own, 13 to 23 times with 32 to 54 strips. Measured on a busy machine, on which the test fails now and then: three runs gave 44, 35 and 37 times | passes, not reliably |
+| Speed of the simulation, dart, release build | At least 40 times faster than real time | 37 times, measured 2026-12-10 on a busy machine; numbers and command in [D12](#d12-fixed-step-integration). Earlier records on quieter machines: 42 to 46 times; three runs on the busy machine gave 44, 35 and 37 times | passes, not reliably |
 | Every folded plane of the corpus at 5, 10, 15 m/s, released cleanly and 3° off in yaw and roll (264 flights) | Finite numbers | all finite | passes |
 | The same flights, after their highest point | Energy given up at least as fast as a glider that sinks at 0.5 m/s (record for time aloft: 29.2 s from about 15 m) | slowest: 0.46 and 0.48 m/s (`flying_wing_dihedral` at 5 and 10 m/s, a single sheet that tumbles: 0.38 of the speed scale of Andersen et al., inside their 0.35 to 0.70); these two are listed in the test, all others stay above 0.5 m/s | passes with two listed |
 | The same flights, those with more than one pitch turn | Travel at most 2.5 times the height lost after the highest point (tumbling plates: 1.3 to 2.2, Andersen et al.) | furthest: 2.34 times (`accordion_6` at 15 m/s, 1.9 turns) | passes |
@@ -761,8 +656,8 @@ Run the table with `cargo test -p paper-flight --release -- --nocapture --includ
 | Planes released in their glide with 3° of sideslip | The sideslip grows if the sideslip stiffness is negative and dies down if it is positive ([D20](#handling-values)) | more than 10° after 0.2 s (delta with a keel in front); below 0.5° after 0.4 s (the same with fins, and the folded dart) | passes |
 | Plate thrown level at the ends of its speed range and at 1.2 times its looping speed | Glides; rears up ([D20](#handling-values)) | path at most 30° up at both ends; beyond 45° above | passes |
 | Reports of made-up flights and of all corpus flights, recorded 2 and 10 times as coarsely | Same class, tip and events ([D20](#classes)) | equal | passes |
-| The eight presets with the stiffness check, thrown within their speeds | No flight ends folded up ([D21](#d21-folded-up-in-the-air)) | none | passes |
-| Record presets with a strong throw | Same order of magnitude as the real record. This is a sanity check, not a target for tuning. | not tested yet | open |
+| The eight presets with the stiffness check of `CheckedFlight`, thrown within their speeds | No flight ends folded up ([D21](#d21-folded-up-in-the-air)) | none | passes |
+| Record presets with a strong throw | Same order of magnitude as the real record. This is a sanity check, not a target for tuning. | no test; the stiff model cannot fly them (known limit 10) | open |
 | Roll due to sideslip per dihedral of rectangles, `AR` 1 to 4 ([D28](#d28-the-sideways-derivatives-checked-on-plain-wings)) | Weissinger's method (Bird 1950): −0.16, −0.31, −0.45, −0.58 per rad² | −0.161, −0.314, −0.444, −0.552 | passes |
 | Roll damping of rectangles, `AR` 1 to 4 | Polhamus (1949): −0.097, −0.185, −0.262, −0.325 | −0.103, −0.193, −0.269, −0.333 | passes |
 | Roll due to sideslip at lift of flat swept wings, (`AR`, sweep) = (2, 30°), (2, 45°), (4, 45°) | Linehan and Mohseni (2019): −0.310, −0.400, −0.306 | −0.288, −0.369, −0.309 | passes |
@@ -772,12 +667,12 @@ Run the table with `cargo test -p paper-flight --release -- --nocapture --includ
 Known limits:
 
 1. **Phugoid near the quarter chord.** A plate balanced at 0.245 chords ahead of mid-chord has its centre of mass almost where the lift of the lattice acts. It has little pitch stiffness, so its angle of attack swings with the phugoid. Lanchester's formula assumes a fixed angle of attack. The period comes out 54 % long (51 % before D29, 38 % before the vortex lift of the side edges, 2026-12-09).
-2. **Borders between the flight modes.** The modes follow each other in the order Li et al. measured, but the borders lie closer to mid-chord: the model tumbles at 0, swings at 0.075 and 0.104, and glides from 0.129 on. Li et al. report tumbling up to 0.08 and bounding at 0.14. Their plates are two-dimensional and fall in water. The test plate has an aspect ratio of 3, a plate coefficient of 1.18 instead of 1.9, and a much larger ratio of its density to that of the fluid. We did not tune the stall angle or the rotational lift to move the borders.
+2. **Borders between the flight modes.** The modes follow each other in the order Li et al. measured, but the borders lie closer to mid-chord: the model tumbles at 0, swings at 0.075 and 0.104, and glides from 0.129 on. Li et al. report tumbling up to 0.08 and bounding at 0.14; in water their plates flutter at 0, flutter while moving forward from 0.017 to 0.15, bound from 0.15 to 0.22, glide from 0.22 to 0.29 and dive beyond. The model has no bounding: where Li's plates bound, it glides after one or two stalls. A scan with `paper-cli --plane weighted-plate`, their paper plane of 5 cm × 15 cm, gives the same order of modes, the dive border at 0.277 (theirs 0.29 to 0.30), a glide from 0.169 (theirs 0.22) and a glide ratio of 4.7 against their 3.1 to 3.6 ([research 16](../research/16-flight-modes.md#the-models-map-on-their-paper-plane)). Their plates are two-dimensional and fall in water. The test plate has an aspect ratio of 3, a plate coefficient of 1.18 instead of 1.9, and a much larger ratio of its density to that of the fluid. We did not tune the stall angle or the rotational lift to move the borders.
 3. **Roll due to sideslip** of flat short wings was about twice the measured value. Closed by [D28](#d28-the-sideways-derivatives-checked-on-plain-wings): the model has −0.38 at `AR` 1 and 2° against a measured −0.37 (the value falls with the angle of attack: −0.35 at 5°, −0.30 at 10°).
 4. **A dart with a keel of constant depth is unstable in yaw**, see [Yaw and roll](#yaw-and-roll). Two tests state this behaviour. Whether the real plane does the same is open. The classic dart, whose keel deepens to the tail, is stable. Examined by shape on 2026-12-10: the side force acts where measurements on slender plates put it. The finding of that day, that such a plane keeps straight if it balances at an angle of attack of 9° or more, did not survive D23 and is withdrawn ([Yaw and roll](#yaw-and-roll), "The Stable, measured again").
-5. **The greatest lift of a folded dart is still low**, see [Narrow surfaces](#narrow-surfaces). Since [D29](#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide) the wide dart has 0.16, 0.57 and 0.80 at 5°, 15° and 20° (Ng et al.: 0.17, 0.67, 0.88) and a greatest lift of 1.07 near 29° (theirs: 1.35 near 36°); the rest of this item is older. Since 2026-12-10 the two wing halves are one wing across the keel ([D22](#d22-paper-that-goes-on-across-a-line-is-one-surface)), and the wide dart has lift coefficients of 0.16, 0.56 and 0.74 at 5°, 15° and 20°; the numbers in the rest of this item are from before and were not measured again. The wide dart of the corpus has a lift coefficient of 0.14, 0.51, 0.69 and 0.70 at 5°, 15°, 20° and 36°; Ng et al. (AIAA 2009-3958, water tunnel, Re 91,000) measured 0.17, 0.67, 0.88 and 1.35 (the first from their text, the others read from their Figure 8). The model's dart stalls near 25°, theirs near 36°. Its best lift-to-drag ratio is 4.1 at 8°, that of the published dart 3.3 at 10°; Ng's force balance gave about 4, with a drag they believe too high.
+5. **The greatest lift of a folded dart is still low**, see [Narrow surfaces](#narrow-surfaces). The wide dart of the corpus has lift coefficients of 0.16, 0.57 and 0.80 at 5°, 15° and 20° and a greatest lift of 1.07 near 29° ([D29](#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide)). Ng et al. (AIAA 2009-3958, water tunnel, Re 91 000, wing area 0.023 m²) measured 0.67 and 0.88 at 15° and 20° and a greatest lift of 1.36 near 37° (read from their Figure 8); at 5° their tunnel curve gives 0.20, and their text gives 0.17 from a flight. Schlüter measured the same dart in the same lab, at a wing area of 0.020 m²: 1.55 in a large-eddy simulation and 1.66 in the tunnel without corrections. Scaled to the same area the two agree ([research 14](../research/14-dart-aerodynamics.md)). Ng's force balance gave a best lift-to-drag ratio of about 4, with a drag they believe too high. The account of this item before D29 is in the [archive](../archive/flight-model-rounds-2026-12-10.md#known-limit-5-before-d29).
 6. **Fast spin with little forward speed.** The blend of the six lattices follows the velocity of the centre of mass, see [Six lattices](#six-lattices).
-7. **Tumbling and fluttering are right in kind only.** Andersen, Pesavento and Wang (2005) measured aluminium plates that fall in water between walls, 5 to 14 times as wide as thick. Their two tumbling plates sink at 0.35 and 0.70 of the speed scale `V = √(2 M g / (ρ A))` on paths 29.7° and 35.8° ± 1.3° below the horizon; their own computation of the second plate with an elliptical section gives 0.45 and 25.3° ± 0.9°. The test plate (aspect ratio 3, in air) sinks at 0.38 `V` on a path of 23.3°: the sink speed lies in the measured range, the path is 1° flatter than the flattest value. The row on the sink speed constrains the rotational lift: without it the plate sinks at 0.72 `V`. With `C_R` in full, as before 2026-12-09, the path was 38.5°, 1.4° steeper than the steepest value. Model plates without ends (45 times as long as wide, same paper) do not match Andersen's plates of the same dimensionless moment of inertia `I*`: at `I*` 0.48 the model plate rocks without turning over, at 0.29 it turns over slowly on a path of 11°, and it tumbles steadily only from 0.69 on (paths 22° to 34°, sink 0.23 to 0.32 `V`). Andersen's plates are thick and fall at a Reynolds number of 800, paper in air at 1e4, so we do not tune toward them. We read the paper in the copy from the address in note 06.
+7. **Tumbling and fluttering are right in kind only.** Andersen, Pesavento and Wang (2005) measured aluminium plates that fall in water between walls, 5 to 14 times as wide as thick. Their two tumbling plates sink at 0.35 and 0.70 of the speed scale `V = √(2 M g / (ρ A))` on paths 29.7° and 35.8° ± 1.3° below the horizon; their own computation of the second plate with an elliptical section gives 0.45 and 25.3° ± 0.9°. The test plate (aspect ratio 3, in air) sinks at 0.38 `V` on a path of 23.3°: the sink speed lies in the measured range, the path is 1° flatter than the flattest value. The row on the sink speed constrains the rotational lift: without it the plate sinks at 0.72 `V`. With `C_R` in full, as before 2026-12-09, the path was 38.5°, 1.4° steeper than the steepest value. The model selects between fluttering and tumbling wrongly at a low `I*`. An A4 sheet released level (`paper-cli --plane flat-sheet`, `I*` 0.19 to 0.26) tumbles in the model, where Li et al.'s reasoning puts it beside their plates that flutter in water and where the owner sees a real sheet swing back and forth ([research 16](../research/16-flight-modes.md#a-flat-a4-sheet-released-level); request 74). Model plates without ends (45 times as long as wide, same paper) do not match Andersen's plates of the same dimensionless moment of inertia `I*`: at `I*` 0.48 the model plate rocks without turning over, at 0.29 it turns over slowly on a path of 11°, and it tumbles steadily only from 0.69 on (paths 22° to 34°, sink 0.23 to 0.32 `V`). Andersen's plates are thick and fall at a Reynolds number of 800, paper in air at 1e4, so we do not tune toward them. We read the paper in the copy from the address in note 06.
 8. **Presets that roll off or land far beside the line when released 3° off.** Two rules judge the 24 preset flights that are released 3° off in yaw and bank at 5, 10 and 15 m/s. The bank stays below 30° while the plane is faster than 3 m/s, and the plane lands less than 15 % of its distance beside the line. Measured 2026-12-10 after D23 with the trimmed presets: 12 flights break the first rule and 13 the second (after [D30](#d30-a-bent-facet-has-one-height-a-turned-frame-sides-one-paper-thickness-apart): 12 and 11). Both lists are in `tests/corpus_flights.rs` with their numbers; a flight that starts to pass fails the test until it is taken off its list. Largest bank at 5, 10 and 15 m/s:
 
    | Preset | Bank | Speeds it takes | `Handling` says that a small error |
@@ -791,7 +686,7 @@ Known limits:
    | `the_champ` | 14°, 31°, 74° | 2.9 to 6.3 m/s | dies down |
    | `the_stable` | 43°, 90°, 87° | 4.1 to 7.8 m/s | grows |
 
-   (The table is from after D28 to D30; the sentences around it keep the numbers of the morning where they differ by a few degrees.)
+   The table is from after D28 to D30, measured 2026-12-10 and not rerun. The sentences around it can differ from it by a few degrees.
 
    Two different things happen:
    - **Thrown too fast.** Every flight of the lists but four is a throw faster than the plane takes. The plane rears up with several times its weight, and with 3° of bank that lift pulls it sideways; most of these flights stall on the way. `front_four` takes 2.2 to 2.7 m/s, so all three test speeds are too fast for it. Real gliders do the same in kind: in Stengel's simulation of a paper glider faster launches give larger swings and a loop ([note 08](../research/08-planes-and-throws.md)). The advice of the sources covers these throws: "a gentle toss, not a hard throw" (Fold'N Fly on The Basic), "toss it gently" (Exploratorium on the Nakamura lock).
@@ -800,8 +695,8 @@ Known limits:
    A test holds the other direction: the five presets of which `Handling` says that a small error dies down stay below 30° of bank at the slowest, the level and the fastest speed they take, released 3° off.
 
    We have no measured drift or bank of a real plane for a given release error, so both bounds are ours, and these flights are listed in the test, not fixed. No rule was added to the model against the divergence.
-9. **The planes cannot float as slowly as the times of their sources ask.** Since [D29](#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide) the greatest lift of plain plates matches measured ones (1.19 at `AR` 1 against 1.2 to 1.26), and D29 shows by a hand estimate that no flat plate of these aspect ratios floats for the 4 s of The Basic. What follows is from before D29. The presets glide at 4.0 to 7.2 m/s when trimmed as their sources describe (`front_four` and `the_basic`: 2.6 and 3.1 m/s). Fold'N Fly's times for its planes need about half of that: 5.5 m in 2.5 s for The Stable. To glide at 3 m/s The Stable needs a lift coefficient of 0.6; the model's Stable has that only at 16° (it stalls at 22.5°), where its glide ratio has fallen to 3. Ng et al. measured a greatest lift coefficient of 1.35 at 36° on their dart; the model's wide dart reaches 0.70 (known limit 5). The time in the air of the presets stays 20 % to 25 % short of the sources at the throw speeds of a child ([The trim of the presets](#the-trim-of-the-presets)).
-10. **A stiff plane cannot be thrown like a record plane.** The Champ and Suzanne are thrown at three to five times their glide speed. The stiff model pulls them up with 10 to 30 times their weight: Suzanne thrown level at 20 m/s climbs to 10 m, stalls and lands after 15 m (the record: 69.14 m), and The Champ thrown at 27 m/s and 80° upward turns back over the thrower. Collins says of the real Suzanne that it "climbs on its own by generating lift, and really flies the last third of the flight". Our guess, not verified: the real wings and bends flex flat under the load of the launch. The flexible plane of [D17, step 2](#step-2-flexible-plane) is the place for it.
+9. **The planes cannot float as slowly as the times of their sources ask.** Since [D29](#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide) the greatest lift of plain plates matches measured ones (1.19 at `AR` 1 against 1.2 to 1.26), and D29 shows by a hand estimate that no flat plate of these aspect ratios floats for the 4 s of The Basic. Fold'N Fly's times for its planes need about half the glide speed of the presets: 5.5 m in 2.5 s for The Stable. The wide dart reaches a greatest lift of 1.07, Ng et al.'s 1.36 (known limit 5). The account of this item before D29 is in the [archive](../archive/flight-model-rounds-2026-12-10.md#known-limit-9-before-d29).
+10. **A stiff plane cannot be thrown like a record plane.** The Champ and Suzanne are thrown at three to five times their glide speed. The stiff model pulls them up with 10 to 30 times their weight: Suzanne thrown level at 20 m/s climbs to 10 m, stalls and lands after 15 m (the record: 69.14 m), and The Champ thrown at 27 m/s and 80° upward turns back over the thrower. Collins says of the real Suzanne that it "climbs on its own by generating lift, and really flies the last third of the flight". Our guess, not verified: the real wings and bends flex flat under the load of the launch. The flexible plane of [D17, step 2](#step-2-flexible-plane) carries such bending; whether it lets a preset fly a record throw has not been measured.
 
 ### The trim of the presets
 
@@ -815,40 +710,18 @@ Measured 2026-12-10 with `tests/trim.rs` (the trim tool: it bends the rear of bo
 
 | Preset | Bend in the preset | The tip of the edge moves | Reason |
 |---|---|---|---|
-| `classic_dart` | Wedge of 20 mm, 6° up (until D29: rear corners of 40 mm by 15 mm, 4° up, 1 mm) | 2.1 mm up | The smallest bend of this width with which the plane is balanced and takes a range of speeds. With the bend of 1 mm it dived from every throw ([D29](#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide)) |
+| `classic_dart` | Wedge of 20 mm, 6° up | 2.1 mm up | The smallest bend of this width with which the plane is balanced and takes a range of speeds. With the bend of 1 mm it dived from every throw ([D29](#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide)) |
 | `front_four` | None | | Glides as folded |
 | `heavy_nosed` | Wedge of 20 mm, 8° up | 2.8 mm up | Blackburn's "some up elevator" for a square plane with a heavy nose. It then glides at the speed of an easy throw |
-| `nakamura_lock` | Rear corners of 40 mm by 15 mm, 10° up (until [D30](#d30-a-bent-facet-has-one-height-a-turned-frame-sides-one-paper-thickness-apart): 2°) | 2.4 mm up | It then glides at 5.4 m/s, the speed of an easy throw (the Exploratorium: toss it gently first). 10° gives the balance it had with 2° while the fold engine set the bent corner a step off the wing |
-| `suzanne` | Wedge of 20 mm, 8° up (until [D30](#d30-a-bent-facet-has-one-height-a-turned-frame-sides-one-paper-thickness-apart): 4°) | 2.8 mm up | Its glide speed, 7.2 m/s, is then close to the mean speed of the record flight, 7.7 m/s (69.14 m in 9 s by Collins' account). 8° gives the balance it had with 4° while the fold engine set the bent edge a step off the wing |
+| `nakamura_lock` | Rear corners of 40 mm by 15 mm, 10° up | 2.4 mm up | It then glides at 5.4 m/s, the speed of an easy throw (the Exploratorium: toss it gently first). 10° gives the balance it had with 2° while the fold engine set the bent corner a step off the wing |
+| `suzanne` | Wedge of 20 mm, 8° up | 2.8 mm up | Its glide speed, 7.2 m/s, is then close to the mean speed of the record flight, 7.7 m/s (69.14 m in 9 s by Collins' account). 8° gives the balance it had with 4° while the fold engine set the bent edge a step off the wing |
 | `the_basic` | Wedge of 40 mm, 6° down | 4.2 mm down | As folded it balances at 17°, near its stall, climbs out of a toss and drops: what its page describes. The smallest bend in steps of 2° with which a toss of 5 m/s glides to the floor |
-| `the_champ` | Rear corners of 40 mm by 15 mm, 6° up (until [D30](#d30-a-bent-facet-has-one-height-a-turned-frame-sides-one-paper-thickness-apart): 2°) | 1.5 mm up | In steps of 2° the bend with the best glide ratio, 4.2. Its sink of 1.0 m/s lies in the range Blackburn gives for the planes he builds (0.9 to 1.2 m/s); the 0.76 m/s of his record plane are out of reach |
+| `the_champ` | Rear corners of 40 mm by 15 mm, 6° up | 1.5 mm up | In steps of 2° the bend with the best glide ratio, 4.2. Its sink of 1.0 m/s lies in the range Blackburn gives for the planes he builds (0.9 to 1.2 m/s); the 0.76 m/s of his record plane are out of reach |
 | `the_stable` | Wedge of 20 mm, 8° up | 2.8 mm up | As `heavy_nosed` |
 
-**Before and after.** "Before" is the state of 2026-12-10 in the morning: the model without D23 and D24, the presets with corner bends only. The throws are those of the corpus test, 10° upward; "3° off" is the same throw released with 3° of yaw and of bank.
+The flights of the presets with these bends are in [D29](#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide) and [D30](#d30-a-bent-facet-has-one-height-a-turned-frame-sides-one-paper-thickness-apart). The bends before D29 and D30 and the flights before and after D23 are in the [archive](../archive/flight-model-rounds-2026-12-10.md#the-trim-of-the-presets-before-and-after).
 
-| Preset | Balances at | Glide speed, glide ratio | 5 m/s lands after | 10 m/s lands after | 3° off at 5 m/s: bank, beside | Speeds it takes |
-|---|---|---|---|---|---|---|
-| `classic_dart` | 2.4° → 2.4° | 10.0 m/s, 1.4 → 9.8 m/s, 1.5 | 4.5 m, 1.0 s → 4.6 m, 1.0 s | 11.5 m, 1.7 s → 11.7 m, 1.8 s | 7°, 0.1 m → 7°, 0.2 m | 6.8 to 14.8 → none (nose-heavy) |
-| `front_four` | 8.6° → 13.3° | 3.4 m/s, 4.1 → 2.6 m/s, 3.4 | 9.6 m, 3.1 s → 6.7 m, 2.8 s (two stalls) | 16.3 m, 5.5 s (tumbled) → 2.0 m, 2.0 s (looped) | 21°, 1.4 m → 45°, 2.2 m | 2.1 to 4.6 → 2.1 to 3.3 |
-| `heavy_nosed` | 2.4° → 6.5° | 8.8 m/s, 2.1 → 5.6 m/s, 3.3 | 4.5 m, 1.0 s → 5.7 m, 1.3 s | 12.8 m, 1.9 s → 10.7 m, 2.4 s | 22°, 0.1 m → 21°, 0.3 m | 5.7 to 12.4 → 4.2 to 7.9 |
-| `nakamura_lock` | 4.6° → 5.5° | 6.1 m/s, 3.1 → 5.5 m/s, 3.3 | 5.5 m, 1.3 s → 6.0 m, 1.5 s | 11.8 m, 2.5 s → 11.2 m, 2.5 s | 11°, 0.2 m → 11°, 0.3 m | 3.9 to 8.3 → 4.0 to 8.0 |
-| `suzanne` | 1.7° → 5.1° | 12.6 m/s, 1.3 → 7.2 m/s, 3.0 | 4.4 m, 1.0 s → 5.1 m, 1.1 s | 12.2 m, 1.6 s → 13.3 m, 2.4 s | 4°, 0.1 m → 5°, 0.2 m | 8.7 to 18.9 → 5.5 to 10.1 |
-| `the_basic` | 10.6° → 12.8° | 3.7 m/s, 3.1 → 3.1 m/s, 3.0 | 6.1 m, 1.9 s → 5.4 m, 1.9 s | the wall behind the thrower → 4.2 m, 0.7 s (dived) | 34°, 1.6 m → 34°, 1.5 m | 2.3 to 5.0 → none (swings too far) |
-| `the_champ` | 5.6° → 6.9° | 4.6 m/s, 4.0 → 4.0 m/s, 4.1 | 6.8 m, 1.8 s → 7.0 m, 2.0 s | 10.7 m, 2.6 s → 9.3 m, 2.5 s (both stalled once) | 13°, 0.5 m → 14°, 0.6 m | 2.9 to 6.2 → 2.8 to 5.8 |
-| `the_stable` | 1.3° → 6.1° | 11.0 m/s, 1.3 → 5.7 m/s, 3.2 | 4.2 m, 0.9 s → 5.5 m, 1.3 s | 10.9 m, 1.5 s → 10.5 m, 2.4 s | 52°, 0.6 m → 44°, 0.4 m | 7.6 to 16.5 → 4.3 to 8.0 |
-
-`front_four` and `the_basic` changed without a new bend (`front_four`) or beyond it: with D23 their lift acts further forward at their large angles, so they balance at larger angles and fly slower. The table after D28 and D29 is in [D29](#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide), the three bends that were set anew after it in [D30](#d30-a-bent-facet-has-one-height-a-turned-frame-sides-one-paper-thickness-apart).
-
-**Against the flights of the sources.** (Measured before D28 and D29; D29 has the same table after them.) Fold'N Fly gives a distance and a time per plane, "thrown by a 10yr old"; the method is not stated. A child throws at 3 to 8 m/s ([note 08](../research/08-planes-and-throws.md)). The throw that comes closest, from 1.3 m, found by `fit` of the trim tool over speeds of 3 to 12 m/s and elevations of −10° to 60°:
-
-| Preset | Source | Nearest throw up to 8 m/s | Nearest throw up to 12 m/s |
-|---|---|---|---|
-| `heavy_nosed` | 7.4 m, 2.4 s | 8 m/s, 20° up: 7.7 m, 1.9 s | 12 m/s, 20° up: 7.3 m, 2.4 s |
-| `the_stable` | 5.5 m, 2.5 s | 8 m/s, 30° up: 6.4 m, 1.9 s | 12 m/s, 40° up: 5.8 m, 2.5 s, with a loop |
-| `classic_dart` | 12.5 m, 1.4 s | 8 m/s, 20° up: 8.2 m, 1.5 s | 12 m/s, level: 12.8 m, 1.5 s |
-| `the_basic` | 2.6 m, 4.0 s | 8 m/s, 50° up: 2.2 m, 1.9 s, stalled | none comes closer |
-
-Read: the distances fit at a child's hardest throw for the two gliders. The times are 20 % to 25 % short there and fit at 12 m/s, where The Stable loops as its page says. The dart's 12.5 m in 1.4 s is a mean speed of 8.9 m/s over the ground, so its throw was faster than 8 m/s whoever threw it; at 12 m/s the model lands within 0.3 m and 0.1 s. The 4 s of The Basic are out of reach: no throw of the model's Basic stays up longer than about 2 s from 1.3 m. Wooster (Miller 2021, video analysis in a gym) found speeds in flight of 4.7 to 6.6 m/s for The Basic, 8.4 to 9.5 m/s for the Basic Dart and 5.4 to 6.8 m/s for The Stable. The model's glide speeds are 3.1, 9.8 and 5.7 m/s.
+The flights of the sources against the model are in [D29](#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide), "The flights of the sources".
 
 The record flights are out of reach, see known limit 10.
 
@@ -856,18 +729,7 @@ The record flights are out of reach, see known limit 10.
 
 The answer to "does the model lack lift, has it too much drag, or does it balance wrongly": it balanced wrongly (D23). Lift and drag at small angles are what a flat plate can do. The greatest lift was low for aspect ratios of 1 to 1.5 until [D29](#d29-narrow-wings-keep-their-lift-to-a-larger-angle-and-what-limits-the-glide), which also has the drag budget per preset.
 
-**Best glide of each preset at any trim.** (Measured before D28 and D29. After them a sweep of wedges bent by 0° to 20° gives best glide ratios of 2.95, 3.05, 3.33, 3.52, 3.31, 2.98, 4.07 and 3.24 in the order of the rows, and D29 has the drag budget.) The trim tool bent wedges of 20 and 40 mm by −9° to 15°:
-
-| Preset | Best glide ratio | at | Least sink | at |
-|---|---|---|---|---|
-| `classic_dart` | 2.9 | 5.0 m/s (40 mm, 10°) | 1.5 m/s | 4.4 m/s |
-| `front_four` | 3.4 | 2.6 m/s (as folded) | 0.73 m/s | 2.6 m/s |
-| `heavy_nosed` | 3.4 | 5.6 m/s (40 mm, 6°) | 1.4 m/s | 4.5 m/s |
-| `nakamura_lock` | 3.5 | 4.9 m/s (20 mm, 8°) | 1.2 m/s | 3.8 m/s |
-| `suzanne` | 3.3 | 5.9 m/s (40 mm, 8°) | 1.5 m/s | 4.9 m/s |
-| `the_basic` | 3.3 | 3.8 m/s (40 mm, −9°) | 0.95 m/s | 2.8 m/s |
-| `the_champ` | 4.3 | 4.1 m/s (40 mm, 2°) | 0.84 m/s | 3.2 m/s |
-| `the_stable` | 3.2 | 5.6 m/s (20 mm, 8°) | 1.5 m/s | 4.6 m/s |
+**Best glide of each preset at any trim.** A sweep of wedges bent by 0° to 20° gives best glide ratios of 2.95 (`classic_dart`), 3.05 (`front_four`), 3.33 (`heavy_nosed`), 3.52 (`nakamura_lock`), 3.31 (`suzanne`), 2.98 (`the_basic`), 4.07 (`the_champ`) and 3.24 (`the_stable`), measured 2026-12-10 after D28 and D29 and not rerun. D29 has the drag budget. The table of this sweep before D28 and D29, with the least sink, is in the [archive](../archive/flight-model-rounds-2026-12-10.md#what-the-model-can-reach-best-glide-before-d28-and-d29).
 
 Blackburn computes a least sink of 0.76 m/s for his record plane, at 2.6 m/s with a lift coefficient of about 0.7, and says that the planes he builds typically sink at 0.9 to 1.2 m/s ([note 08](../research/08-planes-and-throws.md)). His numbers give a glide ratio of about 3.5 there (derived in note 08). The model's Champ sinks at 0.84 m/s at 3.2 m/s and at 1.0 m/s as trimmed (4.3 m/s, glide ratio 4.2, measured 2026-12-10; the first two numbers are from before D30): within his range. Its lift coefficient at least sink is about 0.34, not 0.7 (known limit 9).
 
@@ -979,7 +841,7 @@ No rule of the model leads to "throw steeper", so there is no such tip. "More fi
 
 ### What the interface has to do
 
-The throw screen maps `FlightClass`, `FlightEvent` and `Tip` to words. The table of D18 has no row yet for a loop, for a stall without recovery, or for a plane that rolls over or turns away without spiralling; its "spiral" is a `TurnedAway` whose `turn` is a full circle or more. To report on a flight it stepped itself, the screen builds a `Trajectory` from the states it kept (a fixed interval apart, the state at the ending as the last one) and steps a `CheckedFlight` instead of asking the stiffness check on its own.
+The throw screen maps `FlightClass`, `FlightEvent` and `Tip` to words. The table of D18 has no row yet for a loop, for a stall without recovery, or for a plane that rolls over or turns away without spiralling; its "spiral" is a `TurnedAway` whose `turn` is a full circle or more. To report on a flight it stepped itself, the screen builds a `Trajectory` from the states it kept (a fixed interval apart, the state at the ending as the last one) and steps the flight that `PaperFlight::new` chooses ([D68](flexible-plane.md#d68-one-fold-up-rule-with-and-without-bending); `Stepper::new` in `paper-app`, `throw_stage/flight/in_flight.rs`).
 
 Since 2026-12-10 ([D24](#d24-the-speeds-a-plane-takes-from-the-phugoid-with-drag) to [D26](#d26-the-report-names-the-cause)) the screen has to allow for four things. No variant of an enum was added or removed.
 
@@ -1013,13 +875,10 @@ Since [D36](#d36-the-class-reads-the-path-the-verdict-decides-every-tip-a-speed-
 | `StallAndDrop` | 0 (0) | 5 (5) | 0 (0) | 2 (1) |
 | `FoldedUp` | 0 (0) | 0 (0) | 4 (4) | 72 (77) |
 
-The dives of the presets that were throws outside their speeds are glides now: they came down 31° to 45° steep after a flight in which the air carried most of the weight. The list below explains the reading after D26.
+The dives of the presets that were throws outside their speeds are glides now: they came down 31° to 45° steep after a flight in which the air carried most of the weight.
 
-What moved against the reading before (28 and 32 glides, no dive of a preset, 48 tumbles of the others), and why:
+What the presets do in this reading:
 
-- **38 glides became dives.** Most are throws of the darts of the corpus, `classic_dart` among them: planes that are nose-heavy by the new verdict, take no speed, and arrive 30° to 45° below the horizon. Before, the report called such a flight a glide and gave no tip; now it says "dived" and "bend the trailing edge up" ([D26](#d26-the-report-names-the-cause)).
-- **12 flights that ended at a wall are named after what the plane did** (8 tumbles, 2 roll-overs, a loop, a stall). 2 more are now dives of `the_basic`, which no longer turns back over the thrower. One `HitWall` is left.
-- **34 more tumbles of the other planes.** 8 are the wall flights above; of the rest most were stalls before (20). These are accordions, sheets folded once or twice and half-open folds. With D23 the lift of a narrow surface at a large angle acts further forward, so less holds the nose down once such a shape has reared up. We have no measurement that says which is right for these shapes; the tumbling plates of the [validation table](#d13-validation-before-tuning) are wide and fly as before. Open.
 - **The presets**: thrown cleanly within the speeds they take they glide. `front_four` takes 2.1 to 3.3 m/s, so all three throws are too fast for it (two stalls, a loop, a tumble). `the_champ` at 10 and 15 m/s stalls once and recovers. `heavy_nosed` at 15 m/s loops, `the_stable` at 15 m/s tumbles, `nakamura_lock` at 10 m/s arrives at 31° and is a dive by one degree. The tip is "throw slower" with the fastest speed in each of these.
 - `suzanne` thrown at 5 m/s, below the 5.5 m/s it takes, is a dive with the tip "throw faster, above 5.5 m/s".
 - `the_basic` glides from 5 m/s and dives from 10 and 15 m/s, with the tip "more weight in front": it is balanced and takes no speed.
@@ -1114,7 +973,6 @@ Decided 2026-12-10. Six calls of the report on preset flights were wrong or said
 | "Strained by 2 times its weight" in ordinary flights | The check recorded every member that was `Undecided` | A strain is recorded when a member folds up under the load of the moment. The lowest such load on a preset is 6 times its weight (`the_champ` at 12 m/s); no preset is strained at 8 m/s |
 | A speed band that promised a loop which the flight did not make | The band came from a point without drag | [D24](#d24-the-speeds-a-plane-takes-from-the-phugoid-with-drag) |
 
-**The classic dart at 27 m/s** (with its bend of 1 mm; since D29 it has a bend of 2.1 mm, is balanced and takes 6.0 to 8.7 m/s) still reads "dived", with the tip to bend the trailing edge up, after 27.6 m. Both are right by the rules: it arrives 50° below the horizon, and its glide at trim is 34° steep, so the plane is nose-heavy. It has no speed band any more and so no promise of a loop. The class names how the flight ended, not how far it went; the distance stands beside it. Blackburn gives the same advice for pointed darts ("a tiny amount of up elevator").
 
 ## D28: The sideways derivatives, checked on plain wings
 
@@ -1193,9 +1051,8 @@ with `t` from the table in [Narrow surfaces](#narrow-surfaces). The table goes o
 
 Up to `AR` 1.5 the model is within 6 % of the measured greatest lift and reaches it up to 6° early. From `AR` 2 on it is 2 % to 24 % high, and a third above Ananda et al. at `AR` 4: the table's own 13° at `AR` 2 and our rule beyond it err on the high side. The delta of `AR` 2 reaches two thirds: a swept edge of a wide wing gets too little vortex lift ([Narrow surfaces](#narrow-surfaces) says so already). The lift below the stall, `AR` 1 at 10°, 15°, 20°, 30°: model 0.34, 0.55, 0.78, 1.17; Mizoguchi 0.37, 0.60, 0.85, 1.10. **How we know the measured values:** a research pass read them off the figures of the papers on 2026-12-10, to about ±0.05; we read Ortiz et al. and Mizoguchi et al. in text copies and did not check each figure a second time. Torres and Mueller (2004) itself, Pelletier and Mueller (2000) and Okamoto and Azuma (2011) were not opened: nothing here rests on them directly.
 
-The wide dart of the corpus against the water tunnel of Ng et al. (known limit 5): 0.155, 0.57 and 0.80 at 5°, 15° and 20° against 0.17, 0.67 and 0.88, which is 0.91, 0.85 and 0.91 of the measured lift (0.16, 0.56, 0.74 before). Its greatest lift is 1.07 near 29°; theirs is 1.35 near 36°.
+The wide dart of the corpus against the water tunnel of Ng et al.: [known limit 5](#d13-validation-before-tuning).
 
-**What moved in the tests.** One validation bound: the tumbling plate without the lift from turning sinks at 0.66 of its speed scale (0.72 before), below the bound of 0.70 that the test had. That bound was the upper end of Andersen's measured range, not a measurement of a plate without that lift. The test now asks what the source says, that the lift from turning carries the plate: without it the plate sinks at least half again as fast (0.66 against 0.38). The plate of aspect ratio 3 of the other validation rows keeps its lift 5° longer and its centre of pressure moves back later, so it balances at 12° in place of 9° and glides at 1.7 m/s with a ratio of 3.6 (2.0 m/s and 4.1 before); all its rows pass with their bounds. The bound on the lift of the wide dart rose from three quarters to five sixths.
 
 **The centre of pressure, the rest of D23.** With the new stall angles the centre of a rectangle of `AR` 1 lies at 0.28, 0.32, 0.35 of the chord at 10°, 15°, 20° (measured 0.21 to 0.25, 0.25 to 0.29, 0.29 to 0.33; table in D23): 0.02 to 0.07 too far back, 0.03 to 0.09 before. Without any shift the model has 0.26, 0.29, 0.32, so two thirds of what remains is not the shift: the vortex lift of the side edges acts at mid-chord of each strip, and we have no source for another place. What the shift costs in trim: without it the presets that balance at 5° to 6° balance 0.1° to 0.6° higher, with glide ratios within 0.05; `the_basic` (13°) balances 2.5° higher and `front_four` (15°) 6° higher, with glide ratios of 2.7 and 2.3 in place of 3.0 and 3.1 (`budget` of the trim tool, last two lines per plane). So the rest matters for the two presets that fly at a large angle, in the direction of an earlier stall, and hardly for the others.
 
@@ -1225,20 +1082,7 @@ Read: the model glides 0.2 to 0.6 better than the hand estimate with the upright
 
 Ng et al. report "about 5" for their dart. That is the distance of hand throws over the launch height, which contains the energy of the throw; their balance gave 3.6 to 4. The float times of Fold'N Fly are out of reach of any flat plate: The Basic has a wing loading of 2.1 N/m², and to stay up 4 s from a child's throw it would have to sink at about 0.5 m/s. By hand its least sink is 1.4 to 1.6 m/s; the model has 1.0 m/s, at a lift coefficient of 0.5. The method behind the 4 s is not stated on the page: **unverified**.
 
-**The presets after D28 and D29.** "Before" is the state of the morning (the table in [The trim of the presets](#the-trim-of-the-presets)). Throws as there: 10° upward, from 1.8 m.
-
-| Preset | Balances at | Glide speed, glide ratio | 5 m/s lands after | 10 m/s lands after | 3° off at 5 m/s: bank, beside | Speeds it takes | Bank after a release error |
-|---|---|---|---|---|---|---|---|
-| `classic_dart` | 2.4° → 5.0° | 9.8 m/s, 1.5 → 7.0 m/s, 2.5 | 4.6 m, 1.0 s → 5.2 m, 1.2 s | 11.7 m, 1.8 s → 12.4 m, 2.3 s | 7°, 0.2 m → 7°, 0.2 m | none → 6.0 to 8.7 | 3° → 5° |
-| `front_four` | 13.3° → 15.4° | 2.6 m/s, 3.4 → 2.4 m/s, 3.1 | 6.7 m, 2.8 s → 5.9 m, 2.7 s | 2.0 m, 2.0 s (looped) → the wall behind the thrower, 2.2 s | 45°, 2.2 m → 12°, 3.3 m | 2.1 to 3.3 → 2.2 to 2.7 | 16° → 7° |
-| `heavy_nosed` | 6.5° → 6.3° | 5.6 m/s, 3.3 → 5.8 m/s, 3.2 | 5.7 m, 1.3 s → 5.6 m, 1.3 s | 10.7 m, 2.4 s → 11.0 m, 2.4 s | 21°, 0.3 m → 23°, 0.2 m | 4.2 to 7.9 → 4.4 to 8.2 | 30° → 30° |
-| `nakamura_lock` | 5.5° → 6.0° | 5.5 m/s, 3.3 → 5.2 m/s, 3.4 | 6.0 m, 1.5 s → 6.2 m, 1.6 s | 11.2 m, 2.5 s → 10.7 m, 2.5 s | 11°, 0.3 m → 11°, 0.4 m | 4.0 to 8.0 → 3.7 to 7.5 | 13° → 13° |
-| `suzanne` | 5.1° → 5.4° | 7.2 m/s, 3.0 → 6.9 m/s, 3.1 | 5.1 m, 1.1 s → 5.2 m, 1.2 s | 13.3 m, 2.4 s → 13.1 m, 2.4 s | 5°, 0.2 m → 4°, 0.2 m | 5.5 to 10.1 → 5.2 to 9.8 | 4° → 3° |
-| `the_basic` | 12.8° → 13.2° | 3.1 m/s, 3.0 → 3.0 m/s, 3.0 | 5.4 m, 1.9 s → 5.2 m, 1.9 s | 4.2 m, 0.7 s (dived) → the same | 34°, 1.5 m → 36°, 1.6 m | none → none | 30° → 30° |
-| `the_champ` | 6.9° → 6.1° | 4.0 m/s, 4.1 → 4.3 m/s, 4.1 | 7.0 m, 2.0 s → 7.0 m, 2.0 s | 9.3 m, 2.5 s → 11.0 m, 2.7 s | 14°, 0.6 m → 13°, 0.6 m | 2.8 to 5.8 → 2.9 to 6.3 | 15° → 17° |
-| `the_stable` | 6.1° → 6.4° | 5.7 m/s, 3.2 → 5.5 m/s, 3.2 | 5.5 m, 1.3 s → 5.7 m, 1.3 s | 10.5 m, 2.4 s → 10.2 m, 2.4 s | 44°, 0.4 m → 43°, 0.4 m | 4.3 to 8.0 → 4.1 to 7.8 | 30° → 30° |
-
-A bank of 30° means "30° or more". Only the classic dart has a new bend; the other rows moved with the model. The rows of `nakamura_lock`, `suzanne` and `the_champ` have moved once more since: [D30](#d30-a-bent-facet-has-one-height-a-turned-frame-sides-one-paper-thickness-apart). The budget table above has their rows as they are after it.
+**The presets after D28 and D29** fly as in the table of [D30](#d30-a-bent-facet-has-one-height-a-turned-frame-sides-one-paper-thickness-apart) for `nakamura_lock`, `suzanne` and `the_champ`, and as in the [archive](../archive/flight-model-rounds-2026-12-10.md#d29-the-presets-before-and-after) for the other five, whose numbers D30 did not change.
 
 **The classic dart.** Its corners were bent by 4°, a rise of 1 mm, which no hand would call a bend. The model called it nose-heavy, it had no range of speeds, and every throw read "dived". Now the trailing edge of each wing is bent up by 6° along the line from the rear end of the wing fold to the point 20 mm ahead of the rear corner of the tip, the same wedge as on the other presets; the edge rises by 2.1 mm at the tip (theirs: 1.4 to 2.8 mm). It is the smallest bend of this width, in steps of 1°, with which the plane is balanced and takes a range of speeds; at 7° and 8° a level throw at 9 m/s already ends in a dive. Clean throws from 1.5 m (`throws` of the trim tool):
 
@@ -1247,7 +1091,7 @@ A bank of 30° means "30° or more". Only the classic dart has a new bend; the o
 | Level | 5.9 m, 1.1 s, glided | 7.5 m, 1.3 s, glided | 9.4 m, 1.6 s, glided | 11.2 m, 1.9 s, glided | 12.7 m, 2.1 s, dived | 14.9 m, 2.5 s, dived |
 | 10° down | 4.8 m, 0.8 s, glided | 6.1 m, 1.0 s, glided | 8.0 m, 1.2 s, glided | 10.3 m, 1.5 s, glided | 12.5 m, 1.9 s, glided | 15.5 m, 2.4 s, dived |
 
-"Dived" above 9 m/s means that the flight ends steeper than 30° after a climb; the throw is faster than the plane takes. Fold'N Fly's 12.5 m in 1.4 s: the distance is met at 10 m/s, the time is not (1.9 to 2.1 s), because the bent dart climbs and slows down where the unbent one flew an arc. With the old bend a throw at 10 m/s flew 10.6 m in 1.4 s and one at 12 m/s 14.2 m in 1.8 s. No bend gives both: a flight of 12.5 m in 1.4 s has a mean speed of 8.9 m/s, above the speeds a dart takes that glides from a firm throw. We chose the flight a person calls good from a firm throw, and keep the distance.
+"Dived" above 9 m/s means that the flight ends steeper than 30° after a climb; the throw is faster than the plane takes. Fold'N Fly's 12.5 m in 1.4 s: the distance is met at 10 m/s, the time is not (1.9 to 2.1 s), because the bent dart climbs and slows down where the unbent one flew an arc. No bend gives both: a flight of 12.5 m in 1.4 s has a mean speed of 8.9 m/s, above the speeds a dart takes that glides from a firm throw. We chose the flight a person calls good from a firm throw, and keep the distance.
 
 **The flights of the sources**, the throw that comes closest from 1.3 m (`fit` of the trim tool):
 
@@ -1258,16 +1102,7 @@ A bank of 30° means "30° or more". Only the classic dart has a new bend; the o
 | `classic_dart` | 12.5 m, 1.4 s | 8 m/s, level: 9.0 m, 1.5 s | 10 m/s, 10° down: 12.0 m, 1.8 s |
 | `the_basic` | 2.6 m, 4.0 s | 8 m/s, 60° up: 2.5 m, 1.9 s, stalled | none comes closer |
 
-**The corpus planes that tumble more since D23.** Of the 216 flights of the other corpus planes 48 tumbled before D23, 82 after it and 77 now. Five planes that tumble in all six flights now (1, 1, 3, 3 and 4 of six before D23, in the order of the table), with their centre of mass and neutral point as shares of the length behind the nose (`tests/handling.rs`):
-
-| Plane | What it is | Centre of mass | Neutral point | Balances at | Right? |
-|---|---|---|---|---|---|
-| `half_vertical_opened_flat`, `fold_and_unfold_back` | The flat sheet | 50.0 % | 16.6 % | nowhere: tail-heavy | Yes. A flat plate balanced at mid-chord tumbles (Li et al.; validation table) |
-| `accordion_6` | A flat wing with six pleats of 10 mm at its leading edge | 39.8 % | 18.5 % | 27°, 5° below its stall, 1.2 m/s | In kind. Thrown at 5 to 15 m/s, 4 to 13 times its glide speed, it rears up and goes over |
-| `line_beside_corners` | Corners to the centre, top folded down, no keel | 38.8 % | 19.1 % | 24°, 1.3 m/s | The same |
-| `glider_layered_leading_edge` | A straight wing with a leading edge rolled three times and a keel of 15 mm | 40.8 % | 17.1 % | 32°, 3° below its stall | The same. A straight wing balanced at 41 % of its chord is tail-heavy |
-
-All five have their centre of mass 20 % to 33 % of the length behind the neutral point. Before D23 the centre of pressure of the model moved half a chord back by 20°, which held such sheets in a glide; measured plates do not show that move (D23). We have no flight of a real sheet of these shapes to compare with.
+**Corpus planes with the centre of mass far behind the neutral point** (20 % to 33 % of the length) tumble since D23, where they glided before: the model's centre of pressure no longer moves half a chord back by 20°, which held such sheets in a glide, and measured plates do not show that move. We have no flight of a real sheet of these shapes to compare with. The five planes and their flights are in the [archive](../archive/flight-model-rounds-2026-12-10.md#d29-the-corpus-planes-that-tumble-more-since-d23).
 
 **`suzanne` is not mirror-symmetric**, by 0.13 mm (`mirror_error` of the trim tool; all other presets: 1e-15 m). The numbers of the preset are symmetric. The cause is the fold: its two nose flaps (steps 2 and 3) reach across the centre line and overlap, and the second lies on the first. After the centre fold one half has that layer one paper thickness (0.125 mm) further from the plane of symmetry than the other. A real Suzanne has the same step. The fold engine stacks the layers as paper does; nothing is wrong in it or in the preset.
 
@@ -1277,31 +1112,18 @@ Three things that the fold side brought up, 2026-12-10. None changes the force m
 
 **A bent facet has one height.** The fold engine gives every facet the height of the highest pile under it. A bend line cuts a facet in two parts, and each part got a height of its own: where the wing lies on the folded nose and its bent rear does not, the rear stood a step beside the wing at the bend line, 1.6 mm on The Champ ([D22](#d22-paper-that-goes-on-across-a-line-is-one-surface), "A joint across a pile"). The fold agent wrote the fix: the parts of one facet share its height, and a facet lies on another if a part of it lies on a part of the other (`levels_of_parts` in `paper-fold/src/shape/stack.rs`). It is applied here with one change. The patch looked every pair of facets up in a growing list, so shaping a packet of 1242 facets took 69 s (the timing test of `paper-fold` allows 1 s); with a table of the pairs it takes 40 ms. A test in `stack.rs` holds the rule: a sheet whose left half lies on a pile, cut in the middle, has one height.
 
-Planes without bends are the same as before, and so are the polars of the unbent presets. Three presets have a bend line across the edge of a pile: `nakamura_lock`, `suzanne` and `the_champ`. Their bent rear had stood a step off the wing, and in the flight model that worked like a larger bend. This is measured; by which way the step entered the model was not traced (the step itself is taken out when the sheet is laid flat, [D22](#d22-paper-that-goes-on-across-a-line-is-one-surface)). With the fix and the old angles they balance 1.6° to 3.3° lower and fly faster and steeper:
+Three presets have a bend line across the edge of a pile: `nakamura_lock`, `suzanne` and `the_champ`. Their bent rear had stood a step off the wing, and in the flight model that worked like a larger bend.
 
-| Preset | Bend | Balances at | Glide speed, glide ratio | Speeds it takes |
-|---|---|---|---|---|
-| `nakamura_lock` | corners, 2°, with the step | 6.0° | 5.2 m/s, 3.4 | 3.7 to 7.5 m/s |
-| | corners, 2°, without it | 2.7° | 7.8 m/s, 2.4 | 6.6 to 10.4 |
-| | corners, 10° (now) | 5.8° | 5.4 m/s, 3.4 | 3.8 to 7.8 |
-| `suzanne` | wedge, 4°, with the step | 5.4° | 6.9 m/s, 3.1 | 5.2 to 9.8 |
-| | wedge, 4°, without it | 3.6° | 8.6 m/s, 2.6 | 7.0 to 11.6 |
-| | wedge, 8° (now) | 5.2° | 7.2 m/s, 3.1 | 5.4 to 10.2 |
-| `the_champ` | corners, 2°, with the step | 6.1° | 4.3 m/s, 4.1 | 2.9 to 6.3 |
-| | corners, 2°, without it | 4.5° | 5.1 m/s, 4.0 | 3.2 to 8.0 |
-| | corners, 6° (now) | 6.3° | 4.3 m/s, 4.2 | 2.9 to 6.3 |
+So the angles of their bends had been chosen on geometry that was wrong. They are set anew by one rule: the angle, in steps of 2°, with which the plane balances nearest to where it balanced with the step, so that the planes fly as they did when their trim was chosen and their flights were judged. Angle and width stay our choice, and the lines of the bends are the same. The reasons of the first choice ([The trim of the presets](#the-trim-of-the-presets)) still hold. `nakamura_lock`: 10° at the corner (4°: 3.7° and 6.7 m/s; 8°: 5.2°, and a throw at 9 m/s dives; 12°: 6.4°). `suzanne`: 8° (6°: 4.5° and 7.75 m/s, which is nearer to the 7.7 m/s of the record flight but 0.9° off the old balance; 10°: 5.9°). `the_champ`: 6° at the corner, which is also the bend with the best glide ratio (4.12, 4.16, 4.15 at 4°, 6°, 8°); a small error of the release dies down again (at 2° without the step it grew). The edges now rise by 2.4, 2.8 and 1.5 mm, which a hand can make; the 0.5 mm of the 2° bends were not what the plane flew with.
 
-So the three angles had been chosen on geometry that was wrong. They are set anew by one rule: the angle, in steps of 2°, with which the plane balances nearest to where it balanced with the step, so that the planes fly as they did when their trim was chosen and their flights were judged. Angle and width stay our choice, and the lines of the bends are the same. The reasons of the first choice ([The trim of the presets](#the-trim-of-the-presets)) still hold. `nakamura_lock`: 10° at the corner (4°: 3.7° and 6.7 m/s; 8°: 5.2°, and a throw at 9 m/s dives; 12°: 6.4°). `suzanne`: 8° (6°: 4.5° and 7.75 m/s, which is nearer to the 7.7 m/s of the record flight but 0.9° off the old balance; 10°: 5.9°). `the_champ`: 6° at the corner, which is also the bend with the best glide ratio (4.12, 4.16, 4.15 at 4°, 6°, 8°); a small error of the release dies down again (at 2° without the step it grew). The edges now rise by 2.4, 2.8 and 1.5 mm, which a hand can make; the 0.5 mm of the 2° bends were not what the plane flew with.
-
-The same throws as in the table of D29, 10° upward from 1.8 m:
+The same throws as in the table of D29, 10° upward from 1.8 m, measured 2026-12-10 and not rerun:
 
 | Preset | 5 m/s lands after | 10 m/s lands after | 3° off at 5 m/s: bank, beside | Bank after a release error |
 |---|---|---|---|---|
-| `nakamura_lock` | 6.2 m, 1.6 s → 6.1 m, 1.5 s | 10.7 m, 2.5 s → 10.8 m, 2.5 s | 11°, 0.4 m → 11°, 0.3 m | 13° → 14° |
-| `suzanne` | 5.2 m, 1.2 s → 5.1 m, 1.1 s | 13.1 m, 2.4 s → 13.6 m, 2.4 s | 4°, 0.2 m → 4°, 0.2 m | 3° → 3° |
-| `the_champ` | 7.0 m, 2.0 s → 7.1 m, 2.0 s | 11.0 m, 2.7 s → 9.9 m, 2.6 s | 13°, 0.6 m → 14°, 0.6 m | 17° → 17° |
+| `nakamura_lock` | 6.1 m, 1.5 s | 10.8 m, 2.5 s | 11°, 0.3 m | 14° |
+| `suzanne` | 5.1 m, 1.1 s | 13.6 m, 2.4 s | 4°, 0.2 m | 3° |
+| `the_champ` | 7.1 m, 2.0 s | 9.9 m, 2.6 s | 14°, 0.6 m | 17° |
 
-The other five presets keep their numbers but `heavy_nosed`, which balances 0.1° lower (6.2°). Three flights left the lists of `tests/corpus_flights.rs`, none joined them: `heavy_nosed` at 15 m/s keeps its nose within 30° of its path (23°; 35° before), and `nakamura_lock` at 15 m/s and `the_champ` at 10 m/s, released 3° off, land near the line (0.2 m beside it after 8.4 m, 1.4 m after 11.9 m).
 
 **A frame written as turned.** A program names the plane frame by an axis and a direction for up. For a plane folded by hand the fold screen writes the frame it finds as `Up::Turned { pitch, roll }` ([folding](../folding/README.md)). The flight model has no part in this: its body axes are the plane frame of the `PlaneGeometry`, it reads the corners of the panels in that frame and nothing of the orientation of a program. `tests/frame.rs` holds it from end to end. The classic dart with its frame written in three more ways (the same axis and up turned by a quarter turn; the axis from nose to tail and the nose pitched over the top or under by half a turn) has the same balance and glide and lands where the preset lands, to 1e-6 m, from a clean throw and from one released 3° to the right; that throw ends on the right. With the keel up the same dart has no glide.
 
@@ -1333,7 +1155,7 @@ In the point model a faster throw carries further until it goes over the top. So
 
 **3. The verdict reads the side of the best glide.** A plane without lift is nose-heavy: it glides no flatter than it falls. Without a trim it is tail-heavy. With a glide flatter than 30° it is balanced. Otherwise it is tail-heavy if it balances on the slow side of its best glide and nose-heavy if on the fast side. The side test is `tan α_trim > tan γ / 2` for tail-heavy, with `α_trim` the trim angle and `γ` the glide angle. It rests on the textbook result that at the best glide the drag that grows with the lift equals the drag that does not (for example Anderson, *Introduction to Flight*, the conditions for the greatest `L/D`; not checked for this page). On a thin plate the part that grows with the lift is the tilt of the normal force, `tan α`, so at the best glide `tan γ = 2 tan α`. A test checks the side against the polar of every corpus plane; it agrees wherever the trim lies more than 1° from the best glide (the polar is read in steps of 0.5°).
 
-Before, every steep glide was nose-heavy, and the tip "bend the trailing edge up" pushed a plane trimmed close to its stall further toward it. The new rule changes one verdict of the 44 corpus planes: `glider_layered_leading_edge`, trimmed at 31.8°, stall 35°, best glide at 8.5°, glide 32.9° steep, from nose-heavy to tail-heavy.
+Why: a rule that calls every steep glide nose-heavy gives the tip "bend the trailing edge up", which pushes a plane trimmed close to its stall further toward it. The new rule changes one verdict of the 44 corpus planes: `glider_layered_leading_edge`, trimmed at 31.8°, stall 35°, best glide at 8.5°, glide 32.9° steep, from nose-heavy to tail-heavy.
 
 **4. The verdict decides every tip.** `Tip::contradicts` says which tip contradicts which verdict: weight forward on a nose-heavy plane, the trailing edge up on a tail-heavy one. The rule and the tests use that one function. In a glide and a dive the verdict's mend comes first ([D26](#d26-the-report-names-the-cause)); in every class a general tip that contradicts the verdict gives way to the mend. The review found 223 contradictions on its grid. `tests/report_grid.rs` throws every corpus plane at 8 speeds (2 to 20 m/s), 5 elevations (−20° to 45°) and 3 pitches (0°, 5°, 15°), 5280 throws, and requires none.
 
@@ -1343,9 +1165,9 @@ Before, every steep glide was nose-heavy, and the tip "bend the trailing edge up
 - `Handling::bank_after_error` is `BankAfterError::Flown(angle)` or `BankAfterError::NotFlown`. A yaw verdict without a flight is now a value of its own; `NotFlown` counts as "a small error grows".
 - `Balance::static_margin` is `None` for a plane without length.
 - The glide of the trim belongs to the final trim angle; before, it could be the glide of the angle of the pass before.
-- `Simulation::energy_guard` counts the guard of [D11](#the-blend): 3 of the 264 corpus flights, see there (3 of 270 in the corpus of December 2026, keeping at least 0.26 of a group).
+- `Simulation::energy_guard` counts the steps in which the guard of [D11](#the-blend) acts. The counts are in D11, "How often the guard acts".
 
-What stays open: the speed tips of the stall, loop and tumble classes are not checked against the plane's numbers; the bound 0.5 rests on the eight presets; the grid tests add about two minutes to `cargo test -p paper-flight`.
+What stays open: the speed tips of the stall, loop and tumble classes are not checked against the plane's numbers; the bound 0.5 rests on the eight presets; the grid tests add about two minutes to `cargo test -p paper-flight` (measured 2026-12-10, not rerun).
 
 ## Tunable parameters
 
