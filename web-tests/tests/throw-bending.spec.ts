@@ -8,7 +8,8 @@
  * frame and the bending flight costs the frames it is computed in. Since W5
  * both papers fold up by the bending model's rule (D68), so the model is
  * worked out on entering the Throw step with the switch off, followed by the
- * test throws of the mark "can fold up" for stiff paper. The test measures
+ * test throws of the mark "can fold up" for stiff paper (D77: the dart holds
+ * at the top of the slider, so three test throws there). The test measures
  * all of it from the program's own draw times (`frameTimes`, which hold the
  * physics of the frame) and writes them into the test's annotations.
  */
@@ -87,7 +88,7 @@ test("paper that bends flies bent, and Throw again repeats the throw stiff @soft
 
   await tapNow(page, "throw-exact", testInfo);
   await settle(page);
-  // The bending model is there since entering; switching on searches the
+  // The bending model is there since entering; switching on scans for the
   // mark "can fold up" of bending paper in the frames that follow, then the
   // program sleeps again.
   const switching = await drawTimesUntil(
