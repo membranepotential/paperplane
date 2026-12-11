@@ -39,28 +39,28 @@ A downloaded browser log is one file with the three parts in sections: the event
 **`paperplane --journal-summary <session>`** prints the timeline: one line per event that matters, with the time of day, the seconds since the start and the frame number; then how the session ended, and totals. A line the file holds damaged, or cut by a crash, is left out, and a `NOTE:` line at the top says which, and between which frames. `NOTE:` lines also say how many lines a browser dropped when its log ran full, which kept planes no line names (the program was killed right after it wrote them), and which kept planes the log names but the session lacks. Folds are named by the row of the step list the player sees: a fold made with Mirror on is one row ("Valley folds, both sides"), though the program holds two steps. A slider of the Shape step that moved is named by its label, with its value ("shape set: Wing angle 150.0°"); a save, rename, duplicate or delete by the plane's name and id ("delete \"Glider\" (d64b…)"). Slow frames close together make one line. A browser file after a reload gets one block per page load. A session recorded headless (`tests/journal_events.rs`, `record_a_session_for_the_recipe`):
 
 ```text
-Session of 2026-12-10T21:29:59+01:00: Paperplane 0.1.0 (commit 55a2451b3931-dirty) on headless, journal full, format 2.
+Session of 2026-12-11T02:33:43+01:00: Paperplane 0.1.0 (commit 6513b62c15fc) on headless, journal full, format 4.
 
 Timeline: time of day, seconds since the start, frame.
-21:29:59       0.0 s  #0       opened the gallery's classic_dart
-21:29:59       0.0 s  #0       screen: Gallery
-21:30:00       0.2 s  #10      opened the gallery's blank_sheet
-21:30:00       0.2 s  #10      screen: Fold
-21:30:01       2.4 s  #147     line on the unfolded sheet: Plain fold, Tuck, Inside reverse fold grey (Needs a flap folded in two, the line across its fold.), ...
-21:30:01       2.8 s  #168     row 1 made: Valley folds, both sides
-21:30:02       6.1 s  #365     line after row 1 refused: "No flaps on the other side match this fold. Switch Mirror off to fold one side only."; planes/0003-refused.ron
-21:30:05      13.5 s  #811     screen: Throw
-21:30:06      15.7 s  #941     throw 1: 6.00 m/s, 10.0° up, 0.0° across, nose 5.0°, bank 0.0° (Exact, Stiff paper); planes/0004-throw-1.ron
-21:30:08      18.4 s  #1101    throw 1 ended: 2.57 m in 2.14 s; "Looped."
+02:33:43       0.0 s  #0       started with the gallery's classic_dart
+02:33:43       0.0 s  #0       screen: Gallery
+02:33:43       0.2 s  #10      opened the gallery's blank_sheet
+02:33:43       0.2 s  #10      screen: Fold
+02:33:45       2.4 s  #147     line on the unfolded sheet: Plain fold, Tuck, Inside reverse fold grey (Needs a flap folded in two, the line across its fold.), ...
+02:33:45       2.8 s  #168     row 1 made: Valley folds, both sides
+02:33:46       6.1 s  #365     line after row 1 refused: "No flaps on the other side match this fold. Switch Mirror off to fold one side only."; planes/0003-refused.ron
+02:33:49      13.5 s  #811     screen: Throw
+02:33:50      15.7 s  #941     throw 1: 6.00 m/s, 10.0° up, 0.0° across, nose 5.0°, bank 0.0° (Exact, Stiff paper); planes/0004-throw-1.ron
+02:33:51      18.4 s  #1101    throw 1 ended: 2.57 m in 2.14 s; "Looped."
 ...
-21:30:23      40.2 s  #2412    throw 3 ended: 2.57 m in 2.14 s; "Looped."
-21:30:32      52.2 s  #3131    save
-21:30:32      52.2 s  #3131    saved as bdd732262feb6e95
-21:30:32      52.2 s  #3131    plane named "My plane"
-21:30:32      52.2 s  #3131    notice: "Saved “My plane” in My planes."
-21:30:34      54.2 s  #3253    the program closed
+02:34:03      40.2 s  #2412    throw 3 ended: 2.57 m in 2.14 s; "Looped."
+02:34:08      52.2 s  #3131    save "My plane"
+02:34:08      52.2 s  #3131    saved as "My plane" (bdd732262feb6e95)
+02:34:08      52.2 s  #3131    plane named "My plane"
+02:34:08      52.2 s  #3131    notice: "Saved “My plane” in My planes."
+02:34:09      54.2 s  #3253    the program closed
 
-End: the program closed in order at 21:30:34, frame 3253.
+End: the program closed in order at 02:34:09, frame 3253.
 Totals: 1 fold made, 0 changed, 0 removed, 1 line refused; 3 throws, 3 landed; 1 notice; 0 GPU events; 0 panics; 0 warnings or errors; 0 slow frames (longest 0 ms).
 ```
 
