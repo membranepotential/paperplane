@@ -126,7 +126,7 @@ Each slice is one round, merges alone, and brings the tests of its target. No sl
 
 ### Step 6: decide on more folds, tape and cuts
 
-Not built. The owner's view on 2026-12-11: probably not now, polish first. This table is what the decision will be made from, after steps 2 to 5:
+Not built. The owner's view on the morning of 2026-12-11: probably not now, polish first. In the evening (request 134) he decided three rows: the squash fold is added; the fold lines of the other axioms come as folding aids, from as few principles as possible, behind "advanced tools" on the fold screen; no solver: the engine stays correct by construction, because folding in the program is folding as with real paper, and its steps are to be as universal as that allows. The design round "fold moves" runs on these. An outside solver may check the engine's packets as a test tool. The rest of the table waits for steps 2 to 5:
 
 | Addition | Opens | Cost |
 |---|---|---|
