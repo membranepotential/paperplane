@@ -4,7 +4,7 @@
 
 use std::borrow::Cow;
 
-use egui::{Id, Rect, Response};
+use egui::{Id, LayerId, Pos2, Rect, Response};
 
 /// The stable name a test uses for a control, such as `step-throw`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -56,7 +56,7 @@ pub struct Control {
     pub pressed: bool,
     /// The egui layer it was drawn on. A dialog's layer lies above the
     /// screen's, and takes every press while it shows.
-    pub layer: egui::LayerId,
+    pub layer: LayerId,
 }
 
 impl Control {
@@ -80,8 +80,20 @@ pub struct Registry {
     scrolls: Vec<Rect>,
     pictures: Vec<Rect>,
     marks: Vec<(egui::Pos2, crate::screen::MarkKind)>,
+    backdrops: Vec<Backdrop>,
     /// A dialog was drawn: everything behind it takes no input.
     dialog: bool,
+}
+
+/// The backdrop of a modal card, such as a dialog or the menu: it covers
+/// the window around the card on the card's layer and takes every press
+/// there, which closes the card. Recorded by [`record_backdrop`].
+#[derive(Debug, Clone, PartialEq)]
+struct Backdrop {
+    /// `<name>-beside`: what a press beside the card presses.
+    id: TestId,
+    card: Rect,
+    layer: LayerId,
 }
 
 impl Registry {
@@ -127,6 +139,27 @@ impl Registry {
 
     pub fn iter(&self) -> impl Iterator<Item = (&TestId, &Control)> {
         self.controls.iter().map(|(id, control)| (id, control))
+    }
+
+    /// What a press at `at` presses, where `top` is the egui layer on top
+    /// there (egui's `layer_id_at`, which is a modal card's layer while
+    /// one shows): the smallest control there, which lies on top of any
+    /// that hold it; else, beside a modal card, its backdrop
+    /// (`<name>-beside`). `None` where the press lands on no control, such
+    /// as on a card between its buttons.
+    pub fn press_at(&self, at: Pos2, top: Option<LayerId>) -> Option<&TestId> {
+        let on_top = |layer: LayerId| top.is_none_or(|top| layer == top);
+        let control = self
+            .controls
+            .iter()
+            .filter(|(_, control)| control.pressed && control.rect.contains(at) && on_top(control.layer))
+            .min_by(|(_, a), (_, b)| a.rect.area().total_cmp(&b.rect.area()))
+            .map(|(id, _)| id);
+        let beside = || {
+            let on_top = self.backdrops.iter().find(|backdrop| Some(backdrop.layer) == top)?;
+            (!on_top.card.contains(at)).then_some(&on_top.id)
+        };
+        control.or_else(beside)
     }
 
     fn insert(&mut self, id: TestId, control: Control) {
@@ -189,6 +222,14 @@ pub fn record_scroll(ctx: &egui::Context, rect: Rect) {
     ctx.data_mut(|data| data.get_temp_mut_or_default::<Registry>(storage()).scrolls.push(rect));
 }
 
+/// Records the backdrop of the modal card `card` (the response of its
+/// egui area): a press beside the card presses `<name>-beside`. See
+/// [`Registry::press_at`].
+pub fn record_backdrop(ctx: &egui::Context, name: &'static str, card: &Response) {
+    let backdrop = Backdrop { id: TestId::prefixed(name, "beside"), card: card.rect, layer: card.layer_id };
+    ctx.data_mut(|data| data.get_temp_mut_or_default::<Registry>(storage()).backdrops.push(backdrop));
+}
+
 /// Records that a dialog shows, which takes all input from what lies
 /// behind it. See [`Registry::dialog_shown`].
 pub fn record_dialog(ctx: &egui::Context) {
@@ -232,5 +273,23 @@ mod tests {
         assert_eq!(registry.get("a"), Some(second));
         assert_eq!(registry.get("b-2"), Some(first));
         assert_eq!(registry.get("c"), None);
+    }
+
+    #[test]
+    fn a_press_beside_a_modal_card_presses_its_backdrop_and_one_on_the_card_presses_its_control_or_nothing() {
+        let rect = |x0: f32, y0: f32, x1: f32, y1: f32| Rect::from_min_max(Pos2::new(x0, y0), Pos2::new(x1, y1));
+        let (screen, modal) = (LayerId::background(), LayerId::new(egui::Order::Foreground, Id::unique("question")));
+        let control = |rect: Rect, layer: LayerId| Control { rect, whole: rect, enabled: true, pressed: true, layer };
+        let mut registry = Registry::default();
+        registry.insert(TestId::new("card-behind"), control(rect(0.0, 0.0, 50.0, 50.0), screen));
+        registry.insert(TestId::new("question-cancel"), control(rect(20.0, 20.0, 30.0, 25.0), modal));
+        let card = rect(10.0, 10.0, 40.0, 40.0);
+        registry.backdrops.push(Backdrop { id: TestId::new("question-beside"), card, layer: modal });
+        let press = |x: f32, y: f32, top| registry.press_at(Pos2::new(x, y), top).map(TestId::as_str);
+
+        assert_eq!(press(25.0, 22.0, Some(modal)), Some("question-cancel"));
+        assert_eq!(press(5.0, 5.0, Some(modal)), Some("question-beside"), "not the card behind");
+        assert_eq!(press(15.0, 35.0, Some(modal)), None, "on the card between its buttons");
+        assert_eq!(press(5.0, 5.0, Some(screen)), Some("card-behind"), "with no modal on top");
     }
 }

@@ -442,14 +442,14 @@ The window (`window.rs`) and the headless runner (`headless.rs`) drive the same 
 
 ### Session journal
 
-The program writes down what happens in a session, so that a later reader can find the moment of a complaint, see what the player did and what the program answered, and play the session again without a window. The design is in [docs/architecture/logging.md](../../docs/architecture/logging.md) (D63 to D65, D78); the code is in `src/journal/`. The player reads it as "session log". Nothing of it leaves the machine.
+The program writes down what happens in a session, so that a later reader can find the moment of a complaint, see what the player did and what the program answered, and play the session again without a window. The design is in [docs/architecture/logging.md](../../docs/architecture/logging.md) (D63 to D65, D78, D81); the code is in `src/journal/`. The player reads it as "session log". Nothing of it leaves the machine.
 
 | Part | What it is |
 |---|---|
 | `Journal` | The handle: `emit` an event, `thrown` and `landed` for a throw, `keep_program`, `flush`. Off, it costs one branch per call. |
 | `Recorder` | Stands between a shell and the `Core`: one method per entry point of the core, which writes the call into the input record and forwards it. Around each frame its `Observer` writes the events that follow from what the core shows. |
 | `folder::open` | The native sink: a folder per session under `$XDG_STATE_HOME/paperplane/sessions/`, named by its local start, with `events.jsonl`, `input.jsonl` and `planes/`; `latest` names the newest. |
-| `browser::open`, `browser::download` | The browser's sink: a ring kept in `sessionStorage`, and the whole session as one file. |
+| `browser::open`, `browser::download` | The browser's sink: a ring kept in `sessionStorage` in pieces of 16 KiB, of which a copy writes only those that changed (D81), and the whole session as one file. |
 | `read`, `summary`, `replay` | The reader's tool: read a session folder or a downloaded file, leaving out and naming a damaged line; a timeline per page load with the time of day, the rows of the step list and numbered throws, and how the session ended; a replay into a fresh core, checked against the recorded events (`replay::Check`), with pictures at every throw's end and at a frame or a time of day. |
 
 Every event line holds `t` (seconds since the first frame, the program's clock), `frame` and `clock` (the time of day on the player's clock), then the event with its `kind`:

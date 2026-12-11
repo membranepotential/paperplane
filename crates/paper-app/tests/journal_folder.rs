@@ -230,7 +230,12 @@ fn a_kill_right_after_a_throw_keeps_the_throw_and_loses_at_most_the_last_second(
             event => serde_json::to_value(event).expect("plain data")["kind"].as_str().unwrap_or("?").to_owned(),
         })
         .collect();
-    assert_eq!(kinds, ["session", "pressed early", "thrown"], "the late press is lost, nothing else");
+    // The late press may be lost, not must: the writer flushes it a second
+    // after it took it, and on a loaded machine the child's half second of
+    // sleep and the start of `kill` may take longer than that.
+    let kept = ["session", "pressed early", "thrown"];
+    assert_eq!(kinds.get(..kept.len()), Some(&kept.map(str::to_owned)[..]), "the throw and what came before it");
+    assert!(kinds[kept.len()..].iter().all(|kind| kind == "pressed late"), "nothing else: {kinds:?}");
     let Logged::Thrown { file, .. } = session.events[2].event() else { unreachable!() };
     assert!(session.files.iter().any(|(path, _)| path == file), "the throw's kept plane is there: {:?}", session.files);
 }

@@ -1,8 +1,10 @@
 //! The browser's sink (D65). The event log lives in a [`Ring`] of
 //! [`BROWSER_BYTES`] and is copied to `sessionStorage` at most every
-//! [`SAVE_EVERY`] and when the page hides, so a reload keeps it; that
-//! storage has a quota of its own, apart from `localStorage`, where the
-//! saved planes are. The input record (`?journal=full`) stays in memory up
+//! [`SAVE_EVERY`], at once after an urgent event, and when the page hides,
+//! so a reload keeps it; that storage has a quota of its own, apart from
+//! `localStorage`, where the saved planes are. The ring is kept there in
+//! pieces of [`PIECE_BYTES`], one key each, and a copy writes only the
+//! pieces that changed (D81). The input record (`?journal=full`) stays in memory up
 //! to [`INPUT_BYTES`] and then stops: a record without its start cannot be
 //! replayed. [`download`] hands the whole session to the player as a file.
 
@@ -10,7 +12,7 @@ use std::time::Duration;
 
 use web_time::Instant;
 
-use super::ring::{BROWSER_BYTES, KEPT_FILES, PageLog};
+use super::ring::{BROWSER_BYTES, KEPT_FILES, PIECE_BYTES, PageLog, Ring, Stored};
 use super::sink::{Record, Sink, bundle, line};
 use super::time::{self, Wall};
 use super::{About, Journal, Mode};
@@ -19,8 +21,12 @@ use crate::storage::{Outgoing, StoreError};
 pub const INPUT_BYTES: usize = 32 * 1024 * 1024;
 /// The ring goes to `sessionStorage` at most this often.
 pub const SAVE_EVERY: Duration = Duration::from_secs(2);
-/// The key of the ring in `sessionStorage`.
-const KEY: &str = "paperplane/journal";
+/// The key of a piece of the ring in `sessionStorage` is this and the
+/// piece's number.
+const PIECE_KEY: &str = "paperplane/journal/";
+/// The key under which a build before D81 kept the whole ring. A reload
+/// into this build reads it once.
+const WHOLE_KEY: &str = "paperplane/journal";
 /// The key of the number of lines the ring dropped, in `sessionStorage`.
 const DROPPED_KEY: &str = "paperplane/journal-dropped";
 
@@ -33,6 +39,8 @@ pub struct BrowserSink {
     input: Option<(Vec<String>, usize)>,
     files: std::collections::VecDeque<(String, String)>,
     saved: Option<Instant>,
+    /// What `sessionStorage` holds of the ring.
+    stored: Stored,
     trouble: Option<String>,
 }
 
@@ -41,25 +49,57 @@ fn session_storage() -> Result<web_sys::Storage, StoreError> {
     window.session_storage().map_err(|_| StoreError::Forbidden)?.ok_or(StoreError::Unavailable)
 }
 
+/// The pieces of the ring that `storage` holds, by their numbers.
+fn stored_pieces(storage: &web_sys::Storage) -> Vec<(u64, String)> {
+    let keys: Vec<String> =
+        (0..storage.length().unwrap_or(0)).filter_map(|index| storage.key(index).ok().flatten()).collect();
+    keys.iter()
+        .filter_map(|key| Some((key.strip_prefix(PIECE_KEY)?.parse().ok()?, storage.get_item(key).ok()??)))
+        .collect()
+}
+
 impl BrowserSink {
     /// The sink, with the ring of this tab from before a reload.
     pub fn resume(input: bool) -> BrowserSink {
         let storage = session_storage().ok();
         let item = |key: &str| storage.as_ref().and_then(|storage| storage.get_item(key).ok().flatten());
         let dropped = item(DROPPED_KEY).and_then(|count| count.parse().ok()).unwrap_or(0);
+        let pieces = storage.as_ref().map(stored_pieces).unwrap_or_default();
+        let whole = item(WHOLE_KEY).filter(|_| pieces.is_empty());
+        let (ring, stored) = match whole {
+            // Written in pieces at the first save, which follows at once
+            // with the `session` event.
+            Some(text) => (Ring::from_text(&text, BROWSER_BYTES, PIECE_BYTES), Stored::default()),
+            None => {
+                let stored = Stored::read(pieces.iter().map(|(number, _)| *number));
+                (Ring::from_pieces(pieces, BROWSER_BYTES, PIECE_BYTES), stored)
+            }
+        };
+        if let Some(storage) = &storage {
+            let _ = storage.remove_item(WHOLE_KEY);
+        }
         BrowserSink {
-            log: PageLog::resume(item(KEY).as_deref(), dropped, BROWSER_BYTES),
+            log: PageLog::resume(ring, dropped),
             input: input.then(|| (Vec::new(), 0)),
             files: Default::default(),
             saved: None,
+            stored,
             trouble: None,
         }
     }
 
+    /// Writes the pieces of the ring that changed since the last save, and
+    /// removes those it dropped.
     fn save(&mut self) {
         self.saved = Some(Instant::now());
+        let save = self.log.save(&mut self.stored);
         let saved = session_storage().and_then(|storage| {
-            storage.set_item(KEY, &self.log.text()).map_err(|_| StoreError::Full)?;
+            for (number, text) in &save.write {
+                storage.set_item(&format!("{PIECE_KEY}{number}"), text).map_err(|_| StoreError::Full)?;
+            }
+            for number in save.remove {
+                storage.remove_item(&format!("{PIECE_KEY}{number}")).map_err(|_| StoreError::Forbidden)?;
+            }
             storage.set_item(DROPPED_KEY, &self.log.dropped().to_string()).map_err(|_| StoreError::Full)
         });
         if let Err(error) = saved {
@@ -108,7 +148,8 @@ impl Sink for BrowserSink {
     }
 
     /// `sessionStorage` is written at once: a reload or a crash of the tab
-    /// right after the event keeps it.
+    /// right after the event keeps it. Only the pieces that changed are
+    /// written, mostly the last (D81).
     fn hurry(&mut self) {
         self.save();
     }

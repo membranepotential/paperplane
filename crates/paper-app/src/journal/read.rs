@@ -69,6 +69,16 @@ pub enum Missing {
     Damaged(usize),
 }
 
+impl Missing {
+    /// How many lines are missing.
+    pub fn lines(&self) -> u64 {
+        match self {
+            Missing::Dropped(lines) => *lines,
+            Missing::Damaged(_) => 1,
+        }
+    }
+}
+
 /// The most file names a note lists before it counts the rest.
 const LISTED: usize = 5;
 
