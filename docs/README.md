@@ -138,6 +138,7 @@ Cite these notes from the topic pages. Do not argue against them without new evi
 | [10: Steam release](research/10-steam-release.md) | What a release on Steam takes: steps, cost and waiting times, technical requirements per operating system, Rust bindings for Steamworks, Steam Deck, sound and gamepad libraries, a web build next to a Steam build, questions for a lawyer. Ends with a table of proposed changes. |
 | [11: Flow solvers](research/11-flow-solvers.md) | Whether a mesh with a solver for the air would be a better flight model: grid and particle solvers, vortex methods with a free wake, tables per plane, what X-Plane and other flight simulators do, and what a prototype measured (`tools/flow-proto/`). Ends with a recommendation and a table of proposed changes. |
 | [12: to fetch](research/12-to-fetch.md) | Books, papers and rule sets that the research could not read online, most valuable first, with verified bibliographic data and the open item each one closes: a list for the library. |
+| [14: dart aerodynamics](research/14-dart-aerodynamics.md) | Six papers the owner fetched: the classic dart in a water tunnel and in LES (Schlüter), the open and closed keel (Chang et al.), ground effect from lifting-line theory (Phillips and Hunsaker), thin plates of `AR` 1 to 3 (Liu and Hsiao), and two of little use. Lift, drag, stall and ground-effect numbers beside the model's, and what they mean for it. |
 
 ## Conventions for this folder
 
