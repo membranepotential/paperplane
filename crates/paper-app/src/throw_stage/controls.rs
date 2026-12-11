@@ -36,12 +36,52 @@ pub(super) struct Controls {
     /// A press on the view that came up again without moving: a click, or
     /// a tap of a finger.
     pub(super) clicked: bool,
-    /// The player turns, zooms or moves the view itself: a drag, the
-    /// wheel, a zoom gesture or two fingers.
-    pub(super) steers: bool,
+    /// How the player turns, zooms or moves the view in this frame.
+    pub(super) steer: Steer,
     pub(super) space: KeyHold,
     /// Presses of the arrow keys: to the right, and up.
     pub(super) nudge: (i32, i32),
+}
+
+/// How the player turns, zooms and moves the view in one frame (D91,
+/// request 86). Every part is nothing when the player does not do it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Steer {
+    /// A drag on the view with the main button or one finger, in points.
+    /// It counts once egui calls it a drag: a click with a shaky hand skips
+    /// the flight and leaves the camera with the plane. Whether it turns the
+    /// view depends on the phase ([`Steer::turn`]).
+    pub(super) primary: Vec2,
+    /// A drag on the view with the right button, in points. It turns the
+    /// view in every phase, also while the plane is aimed.
+    pub(super) secondary: Vec2,
+    /// The wheel over the view, in points; up moves closer.
+    pub(super) scroll: f32,
+    /// A zoom gesture: two fingers, a pinch on a touchpad, or the wheel
+    /// with the control key. Below 1 the fingers came together.
+    pub(super) zoom: f32,
+    /// Two fingers on the view moved by this many points.
+    pub(super) pan: Vec2,
+}
+
+impl Default for Steer {
+    fn default() -> Self {
+        Steer { primary: Vec2::ZERO, secondary: Vec2::ZERO, scroll: 0.0, zoom: 1.0, pan: Vec2::ZERO }
+    }
+}
+
+impl Steer {
+    /// The drag that turns the view: the right button's, and the main
+    /// button's if `primary_turns`, which it does not while it aims.
+    pub(super) fn turn(&self, primary_turns: bool) -> Vec2 {
+        self.secondary + if primary_turns { self.primary } else { Vec2::ZERO }
+    }
+
+    /// Whether this frame changes the view, with the main button turning it
+    /// or not.
+    pub(super) fn changes(&self, primary_turns: bool) -> bool {
+        self.turn(primary_turns) != Vec2::ZERO || self.scroll != 0.0 || self.zoom != 1.0 || self.pan != Vec2::ZERO
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -60,6 +100,7 @@ impl Controls {
         let on_view = response.is_pointer_button_down_on();
         let (hovered, hover, clicked) = (response.hovered(), response.hover_pos(), response.clicked());
         let dragged = response.dragged_by(PointerButton::Primary);
+        let turned = response.dragged_by(PointerButton::Secondary);
         // A key belongs to the control that has the focus, such as a slider
         // the player reached with the tab key.
         let keys_free = response.has_focus() || ui.memory(|memory| memory.focused().is_none());
@@ -70,16 +111,23 @@ impl Controls {
             let taken_away = any(|event| matches!(event, Event::Touch { phase: TouchPhase::Cancel, .. }));
             let space = any(|event| matches!(event, Event::Key { key: Key::Space, pressed: true, repeat: false, .. }));
             let presses = |key: Key| if keys_free { input.num_presses(key) as i32 } else { 0 };
-            // What the shell's orbit camera takes as a turn, a zoom or a
-            // move (`navigate` in `core/scene.rs`). A drag counts only once egui calls
-            // it a drag: a click with a shaky hand skips the flight and
-            // leaves the camera with the plane.
-            let steers = match touches {
-                Some(_) => on_view || dragged,
-                None => {
-                    (dragged && pointer.delta() != Vec2::ZERO)
-                        || (hovered && (input.smooth_scroll_delta.y != 0.0 || input.zoom_delta() != 1.0))
+            // Two fingers zoom and move the view; one finger or a button
+            // turns it; the wheel zooms. In the frame of a press the
+            // pointer may jump there from elsewhere, as a finger does: that
+            // jump is no drag.
+            let moved = if pointer.any_pressed() { Vec2::ZERO } else { pointer.delta() };
+            let steer = match touches {
+                Some(touch) if on_view || dragged => {
+                    Steer { zoom: touch.zoom_delta, pan: touch.translation_delta, ..Steer::default() }
                 }
+                Some(_) => Steer::default(),
+                None => Steer {
+                    primary: if dragged { moved } else { Vec2::ZERO },
+                    secondary: if turned { moved } else { Vec2::ZERO },
+                    scroll: if hovered { input.smooth_scroll_delta.y } else { 0.0 },
+                    zoom: if hovered { input.zoom_delta() } else { 1.0 },
+                    pan: Vec2::ZERO,
+                },
             };
             Controls {
                 view: frame.view.rect,
@@ -95,7 +143,7 @@ impl Controls {
                 gone: any(|event| matches!(event, Event::PointerGone)),
                 unfocused: !input.focused || any(|event| matches!(event, Event::WindowFocused(false))),
                 clicked,
-                steers,
+                steer,
                 space: KeyHold {
                     pressed: keys_free && space,
                     down: input.key_down(Key::Space),

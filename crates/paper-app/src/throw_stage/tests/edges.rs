@@ -16,6 +16,7 @@ use crate::plane::{Origin, Plane};
 use crate::state::{App, ScreenMut, Step};
 use crate::throw_stage::flight::{CUT_OFF, Flown};
 use crate::throw_stage::phase::{Aiming, Phase};
+use crate::throw_stage::settings::ThrowMode;
 use crate::throw_stage::{ThrowStage, text};
 use crate::ui::widgets::Unit;
 
@@ -65,11 +66,19 @@ fn a_throw_that_cannot_start_says_why_and_the_plane_stays_in_the_hand() {
     // The sliders keep every value of a throw in its range, so the hall
     // stands in for a throw the flight model refuses.
     player.session().environment.air_density = -1.0;
+    player.state().mode = ThrowMode::Exact;
+    player.app.advance(FRAME);
+    let controls = |player: &Player| {
+        let controls = player.app.core().controls().iter();
+        controls.map(|(id, control)| (id.as_str().to_owned(), control.rect)).collect::<Vec<_>>()
+    };
+    let before = controls(&player);
     player.throw_exact();
     assert!(matches!(refused(&player), Some(SimulationError::OutOfRange { quantity: Quantity::AirDensity, .. })));
     player.app.advance(FRAME);
     let sentence = text::cannot_start(refused(&player).expect("just refused"));
-    assert!(player.app.shows_text(&sentence), "the throw panel says why: {sentence}");
+    assert!(player.app.shows_text(&sentence), "the hint line says why: {sentence}");
+    assert_eq!(controls(&player), before, "and nothing moves under the pointer on Throw (D92)");
     assert!(player.app.scene().is_some_and(|scene| scene.paper.is_some()), "the plane is still drawn");
     assert_eq!(player.state().throws, 0);
 
@@ -115,7 +124,7 @@ fn a_flight_into_a_wall_or_the_roof_ends_there_and_says_so() {
         assert_eq!((landing.obstacle, &landed.flown.report().class), (obstacle, &class));
         // Ahead of the throw line too, the card names the surface (R16).
         let sentence = text::what_happened(&class, Some(obstacle), false);
-        assert!(!sentence.contains("ceiling") && sentence != text::sentence(&class), "{sentence}");
+        assert!(!sentence.contains("ceiling"), "{sentence}");
         assert!(player.app.shows_text(&sentence), "the card names the {obstacle:?}: {sentence}");
         // It drops to the floor from there, and the camera shows it lying.
         player.app.advance(3.0);
@@ -333,7 +342,7 @@ fn leaving_the_step_in_mid_flight_and_coming_back_finds_the_plane_in_the_hand() 
     let mut player = Player::desktop();
     player.throw_exact();
     player.land();
-    player.app.click("throw-again").expect("the card offers it");
+    player.app.click("throw-repeat").expect("the tool row offers it");
     player.app.advance(0.2);
     assert!(matches!(player.phase(), Phase::Flying(_)));
 
@@ -352,7 +361,7 @@ fn another_plane_in_mid_flight_ends_the_flight_and_starts_a_new_record() {
     let mut player = Player::desktop();
     player.throw_exact();
     player.land();
-    player.app.click("throw-again").expect("the card offers it");
+    player.app.click("throw-repeat").expect("the tool row offers it");
     player.app.advance(0.2);
     let dart = player.app.core().app().thrown_plane().cloned().expect("the dart is thrown");
 

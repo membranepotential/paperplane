@@ -125,9 +125,7 @@ const FARTHEST_PLACE: f64 = 0.6;
 /// contact, if they are no further apart than this, in metres.
 const SPOT_IN_PICTURE: f64 = 1.0;
 
-/// The drawn arc shows the path without air for this many metres (D18).
-const ARC_LENGTH: f64 = 4.0;
-/// Seconds between two points of the arc.
+/// Seconds between two points of the drawn arc.
 const ARC_STEP: f64 = 0.02;
 /// While a throw is charged, the hand draws the plane back by up to this
 /// many metres, as an arm does.

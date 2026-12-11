@@ -108,11 +108,11 @@ test("paper that bends flies bent, and Throw again repeats the throw stiff @soft
   expect(card.release, "it left the hand bent in the balance of the air (D61)").toBe("balanced");
   await settle(page);
 
-  // Off again: "Throw again" throws the same values with stiff paper.
+  // Off again: "Repeat the throw" throws the same values with stiff paper.
   await tapNow(page, "throw-bends", testInfo);
   await settle(page);
   const throwAgain = async () => {
-    await tapNow(page, "throw-again", testInfo);
+    await tapNow(page, "throw-repeat", testInfo);
     // The card of the last throw goes before the next one lands.
     await expect.poll(async () => (await thrown(page)).phase).not.toBe("landed");
   };

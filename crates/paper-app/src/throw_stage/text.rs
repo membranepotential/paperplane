@@ -23,7 +23,9 @@ pub const FLIGHT: &str = "Flight";
 pub const BALANCE: &str = "Balance";
 
 // The throw panel.
-pub const EXACT: &str = "Exact values";
+/// The switch between aim and hold and setting the throw by numbers. Not
+/// "Exact values": it did not say what the values are of (request 85).
+pub const EXACT: &str = "Set the throw by numbers";
 pub const SPEED: &str = "Speed";
 pub const ANGLE: &str = "Angle";
 pub const DIRECTION: &str = "Direction";
@@ -31,8 +33,6 @@ pub const TILT: &str = "Tilt";
 pub const BANK: &str = "Bank";
 // `SERIES`, `RANGE` and the hints of a series name its number of throws.
 const _: () = assert!(super::SERIES_THROWS == 20, "the texts of a series say 20 throws");
-pub const SERIES: &str = "Throw it 20 times";
-pub const STOP_SERIES: &str = "Stop";
 pub const AIM_HELP: &str = "Move the pointer over the hall to aim. Press and hold to charge, let go to throw.";
 pub const AIM_HELP_TOUCH: &str = "Put a finger on the hall and drag to aim. Hold to charge, lift to throw.";
 pub const STRAIGHT: &str = "straight";
@@ -100,8 +100,11 @@ pub fn speeds(handling: &Handling, paper: Paper) -> String {
         }
         (None, verdict) => {
             let line = match verdict {
-                BalanceVerdict::NoseHeavy => "no speed makes it glide: it is nose-heavy and dives.",
-                BalanceVerdict::TailHeavy => "no speed makes it glide: it is tail-heavy and stalls.",
+                // Not "no speed makes it glide": thrown hard, such a plane
+                // still flies a good way (request 89). It finds no steady
+                // glide, the line's subject.
+                BalanceVerdict::NoseHeavy => "it finds no steady glide: the air tips its nose down and it dives.",
+                BalanceVerdict::TailHeavy => "it finds no steady glide: the air lifts its nose and it stalls.",
                 BalanceVerdict::Balanced => "it glides, but its path dips steeply first at every speed.",
             };
             capitalised(&with_stiff_paper(line, paper))
@@ -156,7 +159,9 @@ pub const CENTRE_OF_MASS: &str = "centre of mass";
 pub const LIFT_AT_SMALL_ANGLES: &str = "lift at small angles";
 /// The neutral point at the angle of attack the plane glides at.
 pub const LIFT_IN_THE_GLIDE: &str = "lift in the glide";
-pub const TRIM_ANGLE: &str = "Balances at";
+/// The angle of attack at which the air holds the plane. Not "balances":
+/// the word reads as the weight alone (request 104).
+pub const TRIM_ANGLE: &str = "Settles at";
 
 /// The name of the readout of the steady flight the plane settles into.
 /// That of a nose-heavy plane is steeper than 30°, which the verdict above
@@ -168,12 +173,16 @@ pub fn steady_flight(verdict: BalanceVerdict) -> &'static str {
     }
 }
 
-/// What the balance means for the flight (D18 "The three drawings").
+/// What the balance means for the flight (D18 "The three drawings"), in
+/// words of what the air does to the plane: whether its forces hold the
+/// plane at an angle it can fly at. Words of weight alone ("nose-heavy",
+/// "balanced") read as the centre of mass, which a bent corner does not
+/// move (request 104). The fold screen's balance panel shows it too.
 pub fn verdict(verdict: BalanceVerdict) -> &'static str {
     match verdict {
-        BalanceVerdict::NoseHeavy => "Nose-heavy: will dive",
-        BalanceVerdict::Balanced => "Balanced: should glide",
-        BalanceVerdict::TailHeavy => "Tail-heavy: will stall or tumble",
+        BalanceVerdict::NoseHeavy => "The air tips its nose down: it dives",
+        BalanceVerdict::Balanced => "The air holds it level: it glides",
+        BalanceVerdict::TailHeavy => "The air lifts its nose: it stalls or tumbles",
     }
 }
 
@@ -210,12 +219,44 @@ pub fn height_axis(metres: f64) -> String {
 pub const REPLAY: &str = "Slow-motion replay";
 /// The same button on the short card of a small view.
 pub const REPLAY_SHORT: &str = "Replay";
-pub const SKIP: &str = "Skip to the end";
-pub const FOLLOW: &str = "Follow the plane";
-/// Back from the player's own view of the plane in the hand.
-pub const RESET_VIEW: &str = "Reset the view";
+/// The words of the tool row's buttons: in full, or short where the row of
+/// a phone has no room for them ([`TOOLS`], [`TOOLS_SHORT`]).
+#[derive(Debug, Clone, Copy)]
+pub struct ToolWords {
+    pub series: &'static str,
+    pub stop_series: &'static str,
+    pub skip: &'static str,
+    /// Throws the throw set up once more, a little different, as a hand
+    /// repeats a throw (D90).
+    pub repeat: &'static str,
+    pub follow: &'static str,
+    /// Back from the player's own view of the plane in the hand.
+    pub reset_view: &'static str,
+    pub show_card: &'static str,
+}
+
+pub const TOOLS: ToolWords = ToolWords {
+    series: "Throw it 20 times",
+    stop_series: "Stop",
+    skip: "Skip to the end",
+    repeat: "Repeat the throw",
+    follow: "Follow the plane",
+    reset_view: "Reset the view",
+    show_card: "Show the result",
+};
+
+/// The tool row of a phone held upright: "Throw", three tools and the way
+/// back to the camera's view fit its width only with these.
+pub const TOOLS_SHORT: ToolWords = ToolWords {
+    series: "20 throws",
+    stop_series: "Stop",
+    skip: "Skip",
+    repeat: "Repeat",
+    follow: "Follow",
+    reset_view: "Reset view",
+    show_card: "Result",
+};
 pub const HIDE_CARD: &str = "Hide";
-pub const SHOW_CARD: &str = "Show the result";
 pub const SLOW_MOTION: &str = "Slow motion";
 pub const CLOSE_REPLAY: &str = "Back to the result";
 
@@ -365,18 +406,19 @@ pub fn what_happened(class: &FlightClass, ended_on: Option<Obstacle>, behind: bo
     }
 }
 
-/// What the mark "can fold up" of aim and hold is for: a throw
-/// `elevation` up, the aim's angle to the nearest 5° (D77). The mark moves
-/// with the angle: The Basic's with bending paper by 5 m/s between 10° and
-/// 45° up. It is short enough for one line of a panel, as the lines that
-/// take its place are (D80).
+/// What the mark "can fold up" is for: a throw `elevation` up, to the
+/// nearest 5°, with the paper set (D77). The mark moves with the angle and
+/// the paper, and comes and goes with them: The Basic's with bending paper
+/// by 5 m/s between 10° and 45° up. The line names both, because the owner
+/// took a mark that came and went for a bug (request 88). It is short
+/// enough for one line of a panel, as the lines that take its place are
+/// (D80).
 pub fn fold_mark_for(elevation: Angle) -> String {
-    format!("The mark \"{MAY_FOLD}\" is for {} up.", Unit::Degrees.format(elevation.degrees()))
+    format!("\"Can fold up\" is for this paper, {} up.", Unit::Degrees.format(elevation.degrees()))
 }
 
-/// In the place of [`fold_mark_for`] once the scan for the mark of aim and
-/// hold found none (D77, D80): every test throw `elevation` up held, so the
-/// gauge shows no mark.
+/// In the place of [`fold_mark_for`] once the scan found no mark (D77,
+/// D80): every test throw `elevation` up with this paper held.
 pub fn no_fold_for(elevation: Angle) -> String {
     format!("No test throw {} up folded it up.", Unit::Degrees.format(elevation.degrees()))
 }
@@ -468,8 +510,8 @@ pub const BENT: &str = "Bent up to";
 /// by its rule (D68).
 pub fn preparing(paper: Paper) -> &'static str {
     match paper {
-        Paper::Stiff => "One moment: working out from which speed this plane folds up.",
-        Paper::Bending => "One moment: working out how this paper bends.",
+        Paper::Stiff => "Working out when this plane folds up.",
+        Paper::Bending => "Working out how this paper bends.",
     }
 }
 
@@ -511,9 +553,10 @@ pub fn paper_of_series(paper: Paper, folded: usize, of: usize) -> String {
 }
 
 // The hint line. The lines for touch fit a phone 320 points wide.
-pub const HINT_AIM: &str = "Move to aim, press and hold to charge, let go to throw. Space and the arrow keys work too.";
+pub const HINT_AIM: &str = "Move to aim, press and hold to charge, let go to throw. Drag with the right button to turn the view, scroll to zoom.";
 pub const HINT_AIM_TOUCH: &str = "Drag to aim, hold to charge, lift to throw.";
-pub const HINT_EXACT: &str = "Set the throw at the left, then press Throw or Space. Drag the hall to look around.";
+pub const HINT_EXACT: &str =
+    "Set the throw at the left, then press Throw or Space. Drag the hall to turn the view, scroll to zoom.";
 /// Where the panels are tabs of one sheet: a narrow or low window.
 pub const HINT_EXACT_SHEET: &str =
     "Set the throw in the Throw tab, then press Throw or Space. Drag the hall to look around.";
@@ -524,11 +567,12 @@ pub const HINT_CHARGING_TOUCH: &str = "Lift to throw, or drag onto Cancel.";
 /// stiff paper folds up by its rule too (D68). It fits a phone 320 points
 /// wide.
 pub const HINT_WAITING: &str = "One moment: working out how this plane bends. Then it flies.";
-pub const HINT_FLYING: &str = "Click or press Space to skip to the end. Drag to look around.";
+pub const HINT_FLYING: &str = "Click or press Space to skip to the end. Drag to turn the view, scroll to zoom.";
 pub const HINT_FLYING_TOUCH: &str = "Tap to skip. Drag to look around.";
 pub const HINT_SKIPPING: &str = "Skipping to the end.";
-pub const HINT_LANDED: &str = "Click the hall or press Space for the next throw. Drag to look around.";
-pub const HINT_LANDED_TOUCH: &str = "Tap for the next throw. Drag to look.";
+pub const HINT_LANDED: &str =
+    "Throw again, or a click on the hall, puts the plane back in the hand. Drag to turn the view, scroll to zoom.";
+pub const HINT_LANDED_TOUCH: &str = "Tap for the next throw. Drag to turn.";
 pub const HINT_REPLAY: &str = "Drag the slider to any moment of the flight. The marks are what happened.";
 pub const HINT_REPLAY_TOUCH: &str = "Drag the slider to any moment.";
 pub const HINT_SERIES: &str = "Throwing 20 times with small changes in speed and angles.";
@@ -647,7 +691,8 @@ mod tests {
         assert_eq!(hit(FlightClass::HitCeiling, Obstacle::RoofBeam, false), "Hit a beam under the roof.");
         assert_eq!(hit(FlightClass::HitWall, Obstacle::SideWall, false), "Hit a side wall.");
         assert_eq!(hit(FlightClass::HitWall, Obstacle::FarWall, false), "Hit the far wall.");
-        let turned = hit(FlightClass::TurnedAway { direction: Sideways::Right, turn: Angle::ZERO }, Obstacle::SideWall, false);
+        let turned =
+            hit(FlightClass::TurnedAway { direction: Sideways::Right, turn: Angle::ZERO }, Obstacle::SideWall, false);
         assert_eq!(turned, "Turned away to the right. It hit a side wall.");
         assert_eq!(hit(FlightClass::Glide, Obstacle::Floor, false), "Glided to the floor.");
         assert_eq!(what_happened(&FlightClass::Glide, None, false), "Glided to the floor.", "stopped in the air");
@@ -736,8 +781,14 @@ mod tests {
         }
         assert!(line.starts_with("Yellow:") && line.matches(". ").count() == 1, "two short sentences: {line}");
 
-        assert_eq!(speeds(&with(None), Paper::Stiff), "No speed makes it glide: it is tail-heavy and stalls.");
-        assert_eq!(speeds(&gliding(9.0, 60.0), Paper::Stiff), "No speed makes it glide: it is nose-heavy and dives.");
+        assert_eq!(
+            speeds(&with(None), Paper::Stiff),
+            "It finds no steady glide: the air lifts its nose and it stalls."
+        );
+        assert_eq!(
+            speeds(&gliding(9.0, 60.0), Paper::Stiff),
+            "It finds no steady glide: the air tips its nose down and it dives."
+        );
         let feather = gliding(0.9, 15.0);
         let line = speeds(&feather, Paper::Stiff);
         assert!(feather.throw_speeds().is_some_and(|range| range.fastest < SLOWEST_HAND), "no gauge reaches it");
@@ -748,7 +799,7 @@ mod tests {
         let stiff = speeds(&glider, Paper::Stiff);
         assert_eq!(speeds(&glider, Paper::Bending), stiff.replace("Yellow: it", "Yellow: with stiff paper it"));
         let tail_heavy = speeds(&with(None), Paper::Bending);
-        assert_eq!(tail_heavy, "With stiff paper, no speed makes it glide: it is tail-heavy and stalls.");
+        assert_eq!(tail_heavy, "With stiff paper, it finds no steady glide: the air lifts its nose and it stalls.");
         assert_eq!(release_error(YawStability::Restoring, Paper::Stiff), "A small error of the release dies down.");
         let grows = release_error(YawStability::Diverging, Paper::Bending);
         assert_eq!(grows, "With stiff paper, a small error of the release grows.");

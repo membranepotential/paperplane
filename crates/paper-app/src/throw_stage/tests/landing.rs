@@ -171,7 +171,7 @@ fn the_space_key_and_throw_again_throw_from_a_result() {
     player.land();
 
     player.app.click("throw-again").expect("the card offers it");
-    assert!(matches!(player.phase(), Phase::Flying(_)));
+    assert!(matches!(player.phase(), Phase::Aiming(Aiming { hand: Hand::Open, .. })), "back in the hand");
 }
 
 /// The camera at the end stands on the side the light comes from, near the

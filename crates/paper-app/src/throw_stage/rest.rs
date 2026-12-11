@@ -65,7 +65,8 @@ impl Rest {
             geometry.panels().iter().flat_map(|panel| panel.outline().iter().map(|corner| *corner - centre)).collect();
         let over_floor = last.velocity.with_y(0.0);
         let track = over_floor.normalize_or_zero();
-        let slid = |over_floor: DVec3| over_floor.normalize_or_zero() * (over_floor.length() * SLIDE_TIME).min(LONGEST_SLIDE);
+        let slid =
+            |over_floor: DVec3| over_floor.normalize_or_zero() * (over_floor.length() * SLIDE_TIME).min(LONGEST_SLIDE);
         let slide = match ending.landing().map(|landing| landing.obstacle) {
             // A beam stands in the way like a wall: the plane drops back
             // from it, not through it (review R16).
@@ -274,11 +275,8 @@ mod tests {
     #[test]
     fn a_plane_that_hit_the_roof_or_a_beam_comes_down_inside_the_hall() {
         let model = model();
-        let up = RigidState {
-            position: DVec3::new(20.0, 7.9, 13.8),
-            velocity: DVec3::new(4.0, 2.0, 6.0),
-            ..nose_down()
-        };
+        let up =
+            RigidState { position: DVec3::new(20.0, 7.9, 13.8), velocity: DVec3::new(4.0, 2.0, 6.0), ..nose_down() };
         let roof = Rest::after(&landed(Obstacle::Roof, up.position), &up, &model, &dart());
         let lies = roof.lies_at();
         assert!(lies.z <= up.position.z + 1e-9, "no slide toward the side wall: {lies}");

@@ -1,5 +1,7 @@
 //! What happens to a flight: flying, landing, the replay and twenty throws.
 
+use std::f64::consts::SQRT_2;
+
 use egui::Key;
 use paper_flight::{PHYSICS_DT, Tip};
 use paper_geom::Angle;
@@ -9,8 +11,8 @@ use crate::headless::Headless;
 use crate::state::Step;
 use crate::throw_stage::flight::{FAST_STEPS_PER_FRAME, Pace, REAL_FROM, RELEASE_PACE, STEPS_PER_FRAME};
 use crate::throw_stage::panels::step_to_change_in;
-use crate::throw_stage::phase::Phase;
-use crate::throw_stage::settings::{ThrowMode, release_error};
+use crate::throw_stage::phase::{Aiming, Hand, Phase};
+use crate::throw_stage::settings::{ThrowMode, scatter};
 use crate::throw_stage::{MOST_SERIES_STEPS, SERIES_THROWS, ToldPhase, series_budget, text};
 use crate::ui::widgets::Unit;
 
@@ -150,8 +152,11 @@ fn a_click_right_after_the_release_does_not_skip() {
     assert!(!matches!(player.phase(), Phase::Flying(flying) if flying.pace == Pace::RealTime), "a later click skips");
 }
 
+/// "Throw again" puts the plane back into the hand, set up as the throw on
+/// the card (D90, request 84): one press, and the next "Throw" throws the
+/// same values.
 #[test]
-fn the_result_card_throws_again_at_once_and_leads_to_the_step_of_its_tip() {
+fn the_result_card_puts_the_plane_back_into_the_hand_and_leads_to_the_step_of_its_tip() {
     let mut player = Player::desktop();
     player.throw_exact();
     player.land();
@@ -165,8 +170,11 @@ fn the_result_card_throws_again_at_once_and_leads_to_the_step_of_its_tip() {
     assert!(!player.app.repaint_after().is_zero(), "then the window sleeps");
 
     player.app.click("throw-again").expect("the card offers it");
-    assert_eq!(player.flying().flight.thrown(), thrown, "the same throw, at once");
-    assert!(!player.app.is_visible("throw-again"), "the card is gone while the plane flies");
+    assert!(matches!(player.phase(), Phase::Aiming(Aiming { hand: Hand::Open, refused: None })), "in the hand");
+    assert!(!player.app.is_visible("throw-again"), "the card is gone");
+    assert_eq!(player.state().settings(), thrown, "set up as before");
+    player.throw_exact();
+    assert_eq!(player.flying().flight.thrown(), thrown, "the same throw");
     player.land();
     assert_eq!(player.state().log.throws().len(), 2, "the record keeps both flights");
 
@@ -188,29 +196,31 @@ fn change_the_plane_opens_the_step_in_which_the_tip_is_followed() {
     assert_eq!(step_to_change_in(None, false), Step::Fold);
 }
 
-/// By aim and hold, "Throw again" repeats the aim and the strength, and the
-/// arm is off anew: every throw is off the aim by the error of one hand at
-/// most, however often the player throws again.
+/// By aim and hold, "Repeat the throw" repeats the aim and the strength as
+/// a hand repeats a throw (D90, request 83): each repeat is off the aim and
+/// the strength by the scatter of "Throw it 20 times" at most, however
+/// often the player repeats.
 #[test]
-fn throw_again_by_aim_and_hold_repeats_the_aim_with_a_new_error() {
+fn repeat_the_throw_by_aim_and_hold_repeats_the_aim_with_the_scatter_of_a_series() {
     let mut player = Player::desktop();
     let at = player.in_view(0.4, 0.55);
     player.press(at);
     player.app.advance(1.0);
     player.release(at);
     let aim = player.state().aim;
-    let mut throws = vec![player.flying().flight.thrown()];
+    let strength = player.flying().flight.thrown().speed;
+    let mut throws = Vec::new();
     for _ in 0..6 {
         player.land();
-        player.app.click("throw-again").expect("the card offers it");
+        player.app.click("throw-repeat").expect("the tool row offers it");
         throws.push(player.flying().flight.thrown());
     }
-    let first = throws[0];
     for thrown in &throws {
-        assert_eq!(thrown.speed, first.speed, "the same strength");
+        let speed = thrown.speed / strength - 1.0;
+        assert!(speed.abs() <= scatter::SPEED, "about the same strength: {thrown:?}");
         let off = off_the_aim(thrown, aim);
-        assert!(off <= release_error::DIRECTION.1, "of the same aim: {off}° off {aim:?} in {thrown:?}");
-        assert!(thrown.angles.bank.degrees().abs() <= release_error::BANK.1, "{thrown:?}");
+        assert!(off <= scatter::DIRECTION * SQRT_2, "of the same aim: {off}° off {aim:?} in {thrown:?}");
+        assert!(thrown.angles.bank.degrees().abs() <= scatter::BANK, "{thrown:?}");
     }
     assert!(throws.windows(2).all(|pair| pair[0].angles != pair[1].angles), "another release each time");
     assert_eq!(player.state().aim, aim, "no throw moves the aim");
@@ -218,10 +228,9 @@ fn throw_again_by_aim_and_hold_repeats_the_aim_with_a_new_error() {
 }
 
 /// By aim and hold, "Throw it 20 times" repeats what the player aimed, not
-/// what the arm made of it; and so does "Throw again" on its card, round
-/// after round.
+/// what the arm made of it, round after round.
 #[test]
-fn twenty_throws_by_aim_and_hold_and_throw_again_on_their_card_repeat_the_aim() {
+fn twenty_throws_by_aim_and_hold_repeat_the_aim() {
     let mut player = Player::desktop();
     let at = player.in_view(0.4, 0.55);
     player.press(at);
@@ -237,9 +246,9 @@ fn twenty_throws_by_aim_and_hold_and_throw_again_on_their_card_repeat_the_aim() 
         let Phase::SeriesDone(done) = player.phase() else { panic!("round {round}: the series is done") };
         assert_eq!(done.base, aim.with(speed), "round {round}: the twenty repeat the aim at the same strength");
         seeds.push(done.seed);
-        // "Throw again" on the card of a series throws the twenty again
-        // (D77), with a new scatter.
-        player.app.click("throw-again").expect("the card offers it");
+        // "Throw it 20 times" stays where it was: twenty again, with a
+        // new scatter.
+        player.app.click("throw-series").expect("the tool row offers it");
         assert!(matches!(player.phase(), Phase::Series(_)), "round {round}: twenty again");
     }
     seeds.dedup();
@@ -392,9 +401,13 @@ fn twenty_throws_are_computed_over_many_frames_and_give_a_range_and_their_throw(
     let (again, _, _) = run();
     assert!(again.app.shows_text(&text::range(shortest, longest)), "the same series gives the same range");
 
-    // From the range the next twenty are one press away (D77).
-    player.app.click("throw-again").expect("the card offers it");
+    // From the range the next twenty are one press away (D77), and the
+    // card puts the plane back into the hand (D90).
+    player.app.click("throw-series").expect("the tool row offers it");
     assert!(matches!(player.phase(), Phase::Series(_)));
+    player.until_done(120.0);
+    player.app.click("throw-again").expect("the card offers it");
+    assert!(matches!(player.phase(), Phase::Aiming(_)));
 }
 
 #[test]

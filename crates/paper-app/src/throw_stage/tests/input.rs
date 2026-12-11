@@ -1,7 +1,7 @@
 //! What ends a charge, what counts as a press, and what stays the player's:
 //! the aim, and the value the gauge showed at the release.
 
-use egui::{Event, ImeEvent, Key, PointerButton};
+use egui::{Event, ImeEvent, Key, PointerButton, Pos2, Vec2};
 
 use super::{FRAME, Player};
 use crate::state::Step;
@@ -22,10 +22,8 @@ fn in_the_hand(player: &Player) -> bool {
     matches!(player.phase(), Phase::Aiming(Aiming { hand: Hand::Open, .. }))
 }
 
-/// The shell keeps a turn of its own camera until the step changes. The
-/// screen places its own cameras itself and starts the shell's camera anew
-/// whenever the player takes the view over, so a view turned during one
-/// flight leaves the next aim as it was.
+/// A view turned during one flight leaves the next aim as it was: the
+/// player's view lasts as long as what it looks at.
 #[test]
 fn a_view_turned_during_a_flight_does_not_spoil_the_next_aim() {
     let mut player = Player::desktop();
@@ -365,4 +363,70 @@ fn a_number_typed_into_a_field_of_the_exact_values_is_the_value_thrown() {
         }
         assert_eq!(player.flying().flight.thrown(), wanted, "touch {touch}: exactly the typed values");
     }
+}
+
+/// The mouse goes down with the right button at `from`, moves to `to` over
+/// some frames and comes up there.
+fn right_drag(player: &mut Player, from: Pos2, to: Pos2) {
+    player.send([Event::PointerMoved(from), Player::button(from, PointerButton::Secondary, true)]);
+    for step in 1..=10 {
+        player.send([Event::PointerMoved(from.lerp(to, step as f32 / 10.0))]);
+        player.app.advance(FRAME);
+    }
+    player.send([Player::button(to, PointerButton::Secondary, false)]);
+}
+
+/// How far the camera stands from the point it looks at.
+fn distance(camera: paper_render::Camera) -> f64 {
+    camera.eye.distance(camera.target)
+}
+
+/// The right button turns the view in every phase, also while the main
+/// button aims, and throws nothing; the wheel and two fingers zoom
+/// (request 86). "Reset the view" brings the screen's camera back.
+#[test]
+fn the_right_button_turns_and_the_wheel_and_two_fingers_zoom_in_every_phase() {
+    let mut player = Player::desktop();
+    player.state().mode = ThrowMode::AimAndHold;
+    player.app.advance(FRAME);
+    let staged = player.app.camera().expect("a frame was drawn");
+    let (from, to) = (player.in_view(0.5, 0.5), player.in_view(0.7, 0.45));
+    right_drag(&mut player, from, to);
+    player.app.advance(FRAME);
+    assert!(in_the_hand(&player) && player.state().throws == 0, "a turn throws nothing");
+    let turned = player.app.camera().expect("a frame was drawn");
+    assert!(turned.eye.distance(staged.eye) > 0.05, "the view turned: {turned:?}");
+    assert!(player.app.is_visible("camera-follow"), "and offers the way back");
+
+    player.app.scroll(from, 240.0);
+    let zoomed = player.app.camera().expect("a frame was drawn");
+    assert!(distance(zoomed) < 0.9 * distance(turned), "the wheel moves closer: {zoomed:?}");
+
+    player.app.click("camera-follow").expect("the tool row offers it");
+    player.app.advance(FRAME);
+    assert_eq!(player.app.camera(), Some(staged), "back to the screen's camera");
+
+    // In the replay too.
+    player.press(from);
+    player.app.advance(0.5);
+    player.release(from);
+    player.land();
+    player.app.click("replay").expect("the card offers it");
+    player.app.advance(0.2);
+    let replayed = player.app.camera().expect("a frame was drawn");
+    right_drag(&mut player, from, to);
+    assert!(matches!(player.phase(), Phase::Replay(_)), "the replay stays");
+    let turned = player.app.camera().expect("a frame was drawn");
+    assert!(turned.eye.distance(replayed.eye) > 0.05, "the replay's view turned");
+
+    // Two fingers on a phone, with the plane in the hand.
+    let mut player = Player::phone();
+    player.state().mode = ThrowMode::AimAndHold;
+    player.app.advance(FRAME);
+    let staged = player.app.camera().expect("a frame was drawn");
+    player.app.pinch(player.in_view(0.5, 0.4), 60.0, 160.0, Vec2::ZERO);
+    player.app.advance(0.3);
+    assert!(in_the_hand(&player) && player.state().throws == 0, "a pinch throws nothing");
+    let zoomed = player.app.camera().expect("a frame was drawn");
+    assert!(distance(zoomed) < 0.9 * distance(staged), "the fingers apart move closer: {zoomed:?}");
 }

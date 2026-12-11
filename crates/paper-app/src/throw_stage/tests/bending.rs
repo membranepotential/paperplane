@@ -57,15 +57,15 @@ fn the_switch_is_off_at_the_start_of_every_session() {
     let mut player = Player::desktop();
     player.app.advance(FRAME);
     assert!(player.app.is_visible("throw-bends"), "the switch is in the throw panel");
-    assert!(!player.tells(text::PAPER_BENDS_NOTE), "the line under it shows only while it is on");
+    assert!(!player.tells(text::PAPER_BENDS_NOTE), "what it does is its tooltip, not a line (D92)");
     player.throw_exact();
     assert_eq!(player.flying().flight.paper(), Paper::Stiff);
     player.land();
     assert!(player.tells(&text::paper_of(None)), "the card names the paper");
 }
 
-/// On, the screen says "One moment" and keeps drawing while the bending is
-/// worked out beside the frames; then it explains the switch, and the next
+/// On, the screen says that it works and keeps drawing while the bending is
+/// worked out beside the frames; then the line goes, and the next
 /// throw flies bending paper, bends, and draws the plane bent.
 #[test]
 fn on_the_bending_is_worked_out_and_the_next_throw_bends() {
@@ -78,7 +78,7 @@ fn on_the_bending_is_worked_out_and_the_next_throw_bends() {
     assert!(player.app.repaint_after().is_zero(), "and it keeps drawing until the bending is there");
     player.until_bent();
     assert_eq!(player.session().airframe.readiness(), Readiness::Ready);
-    assert!(player.tells(text::PAPER_BENDS_NOTE), "then it says what the switch does");
+    assert!(!player.tells(text::preparing(Paper::Bending)), "then the line goes");
 
     player.throw_exact();
     assert_eq!(player.flying().flight.paper(), Paper::Bending);
@@ -209,11 +209,11 @@ fn a_throw_that_left_the_hand_unbent_says_so() {
     assert!(!player.tells(text::LEFT_UNBENT));
 }
 
-/// "Throw again" after the switch was flipped throws exactly the values of
-/// the flight on the card, the error of the arm included, the other way.
-/// The next "Throw again" is an ordinary repeat with a new error.
+/// "Repeat the throw" after the switch was flipped throws exactly the
+/// values of the flight on the card, the error of the arm included, the
+/// other way. The next repeat is an ordinary one, a little different.
 #[test]
-fn throw_again_after_the_switch_repeats_the_throw_the_other_way() {
+fn repeat_after_the_switch_repeats_the_throw_the_other_way() {
     let mut player = Player::desktop();
     let aim = player.in_view(0.5, 0.5);
     player.press(aim);
@@ -224,13 +224,13 @@ fn throw_again_after_the_switch_repeats_the_throw_the_other_way() {
     assert_eq!(player.landed().flown.paper(), Paper::Stiff);
 
     player.app.click("throw-bends").expect("the switch is in the panel");
-    player.app.click("throw-again").expect("the card is there");
+    player.app.click("throw-repeat").expect("the tool row offers it");
     assert_eq!(player.flying().flight.thrown(), stiff, "the same values");
     assert_eq!(player.flying().flight.paper(), Paper::Bending);
     player.land();
 
-    player.app.click("throw-again").expect("the card is there");
-    assert_ne!(player.flying().flight.thrown(), stiff, "a repeat by aim and hold has a new error of the arm");
+    player.app.click("throw-repeat").expect("the tool row offers it");
+    assert_ne!(player.flying().flight.thrown(), stiff, "a repeat is a little different");
     assert_eq!(player.flying().flight.paper(), Paper::Bending);
 }
 
@@ -338,6 +338,9 @@ fn the_mark_can_fold_up_follows_the_paper() {
     player.until_bent();
     player.until_marked(Paper::Bending);
     assert!(!player.tells(text::SEEKING_MARK), "the line goes with the scan");
+    // With the exact values too, the line then says which angle and paper
+    // the mark is for, and that another angle can take it away (request 88).
+    assert!(player.tells(&text::fold_mark_for(angles.elevation)), "the line names the mark's angle");
     let shown = player.session().can_fold_from(angles, Paper::Bending).expect("the screen scanned for it");
     let mut basic = airframe(Preset::TheBasic);
     while basic.search_folds(angles, Paper::Bending, &Environment::default()) {}

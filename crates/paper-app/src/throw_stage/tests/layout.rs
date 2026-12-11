@@ -357,7 +357,8 @@ fn the_mark_the_scan_finds_moves_nothing() {
     player.app.advance(FRAME);
     player.bend_now();
     let release = text::release_error(player.handling().yaw_stability(), Paper::Stiff);
-    let changing = [text::SEEKING_MARK, &release, text::MAY_FOLD];
+    let mark = text::fold_mark_for(player.state().mark_angles().elevation);
+    let changing = [text::SEEKING_MARK, &release, text::MAY_FOLD, &mark];
     player.app.advance(FRAME);
     let during = places(&player, &changing);
     let angles = player.state().mark_angles();
@@ -367,4 +368,108 @@ fn the_mark_the_scan_finds_moves_nothing() {
     assert!(player.session().can_fold_from(angles, Paper::Stiff).is_some(), "the Basic has a mark");
     assert!(player.app.shows_text(text::MAY_FOLD), "the slider names it");
     assert_eq!(during, places(&player, &changing), "nothing moves when the mark comes");
+}
+
+/// The tools of the tool row stand at the same places in every phase
+/// (D92), so a press never lands on another tool when the phase changes
+/// under the pointer. "Repeat the throw" is there before the first throw,
+/// off (D90). On a desktop the timeline of a finished flight stands at the
+/// right of the row, the same in the result and in the replay (D90).
+#[test]
+fn the_tools_and_the_timeline_stand_at_the_same_places_in_every_phase() {
+    for (name, mut player) in [("desktop", Player::desktop()), ("phone", Player::phone())] {
+        player.state().mode = ThrowMode::Exact;
+        player.app.advance(FRAME);
+        let rect = |player: &Player, id: &str| player.app.control(id).map(|control| control.rect);
+        let places = |player: &Player| {
+            let first = ["throw-series", "throw-skip", "throw-series-stop"].iter().find_map(|id| rect(player, id));
+            // Each of them starts where the others do; the place keeps the
+            // width of the widest.
+            let first = first.map(|rect| rect.left_top());
+            (first, rect(player, "throw-repeat"))
+        };
+        let repeat = |player: &Player| player.app.control("throw-repeat").is_some_and(|control| control.enabled);
+        let before = places(&player);
+        assert!(before.0.is_some() && before.1.is_some(), "{name}: the tools are there: {before:?}");
+        assert!(!repeat(&player), "{name}: no throw to repeat yet");
+
+        player.throw_exact();
+        assert_eq!(places(&player), before, "{name}: in the air");
+        player.land();
+        player.app.advance(1.0);
+        assert_eq!(places(&player), before, "{name}: landed");
+        assert!(repeat(&player), "{name}: a throw to repeat");
+        if name == "desktop" {
+            let timeline = rect(&player, "replay-time").expect("the result has its timeline");
+            // Its play button starts the replay (request 83).
+            player.app.click("replay-time-play").expect("the timeline has it");
+            assert!(matches!(player.phase(), Phase::Replay(_)), "{name}: the replay runs");
+            assert_eq!(places(&player), before, "{name}: in the replay");
+            assert_eq!(rect(&player, "replay-time"), Some(timeline), "the replay's timeline is the result's");
+            player.app.click("replay-close").expect("the replay card offers it");
+        }
+        player.app.click("throw-again").expect("the card offers it");
+        assert_eq!(places(&player), before, "{name}: back in the hand");
+        assert!(repeat(&player), "{name}: the last throw can be repeated from the hand");
+        player.app.click("throw-series").expect("the tool row offers it");
+        player.app.advance(FRAME);
+        assert_eq!(places(&player), before, "{name}: during twenty throws");
+    }
+}
+
+/// Every control with its place, but the marks of the speed slider, which
+/// depend on the paper.
+fn control_places(player: &Player) -> Vec<(String, Rect)> {
+    let controls = player.app.core().controls().iter().filter(|(id, _)| !id.as_str().starts_with("throw-speed-mark-"));
+    controls.map(|(id, control)| (id.as_str().to_owned(), control.rect)).collect()
+}
+
+/// The switch "Paper bends" moves no control, in either way to throw, on
+/// a desktop and in the sheet of a phone (D92, request 87): the line under
+/// it and the lines that read "with stiff paper" with bending paper keep
+/// the place of their longest reading. So does the bending model when it
+/// comes while the player looks at the panel.
+#[test]
+fn the_switch_paper_bends_moves_no_control() {
+    let windows =
+        [("desktop", Headless::new(1280.0, 800.0)), ("phone", Headless::new(390.0, 844.0).scale(2.0).touch(true))];
+    for (name, app) in windows {
+        let mut player = Player::at_first_sight(app);
+        player.app.core_mut().set_sheet_open(true);
+        // The sheet of the phone opens before the bending model comes.
+        player.app.advance(0.5);
+        for mode in [ThrowMode::Exact, ThrowMode::AimAndHold] {
+            player.state().mode = mode;
+            player.state().paper = Paper::Stiff;
+            player.app.advance(FRAME);
+            player.app.advance(FRAME);
+            let waiting = control_places(&player);
+            player.bend_now();
+            player.app.advance(FRAME);
+            let stiff = control_places(&player);
+            assert_eq!(stiff, waiting, "{name}, {mode:?}: the bending model came");
+            player.app.click("throw-bends").expect("the switch is in the panel");
+            player.app.advance(FRAME);
+            assert_eq!(player.state().paper, Paper::Bending);
+            assert_eq!(control_places(&player), stiff, "{name}, {mode:?}: the switch went on");
+        }
+    }
+}
+
+/// On a phone upright, "Throw", the tools and the way back to the camera's
+/// view fit the tool row: none of them is scrolled out of sight.
+#[test]
+fn the_tool_row_of_a_phone_shows_every_tool() {
+    let mut player = Player::phone();
+    player.state().mode = ThrowMode::Exact;
+    player.app.advance(FRAME);
+    player.throw_exact();
+    player.land();
+    player.app.advance(1.0);
+    let (from, to) = (player.in_view(0.4, 0.7), player.in_view(0.7, 0.8));
+    player.app.touch_drag(from, to);
+    player.app.advance(0.3);
+    for tool in ["throw", "throw-series", "throw-repeat", "camera-follow"] {
+        assert!(player.app.is_visible(tool), "{tool} is in sight");
+    }
 }

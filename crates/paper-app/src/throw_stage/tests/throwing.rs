@@ -2,7 +2,7 @@
 //! finger and the keys, and the exact values.
 
 use egui::Key;
-use paper_geom::DVec3;
+use paper_geom::{Angle, DVec3};
 
 use super::{FRAME, Player, off_the_aim};
 use crate::throw_stage::phase::{Aiming, Hand, Phase};
@@ -44,7 +44,16 @@ fn the_plane_in_the_hand_and_the_arc_follow_the_pointer() {
     let (nose, arc_end) = hand_and_arc(&player);
     assert!(nose.y < 0.1 && nose.z < -0.1, "{nose}");
     assert!(arc_end.z < -0.2 && arc_end.y < 0.1, "a flat throw's arc ends on the floor: {arc_end}");
+
     assert!(player.app.shows_text(&Unit::Degrees.format(aim.elevation.degrees())), "the panel names the angle");
+    // The arc is the path of a heavy ball thrown so: it reaches the floor,
+    // also from a throw up the hall (request 81).
+    player.state().mode = ThrowMode::Exact;
+    player.state().speed = 10.0;
+    player.state().angles.elevation = Angle::from_degrees(20.0);
+    player.app.advance(FRAME);
+    let (_, arc_end) = hand_and_arc(&player);
+    assert!(arc_end.y < 0.2 && arc_end.x > 8.0, "it ends at the floor, far beyond 4 m: {arc_end}");
 }
 
 #[test]
@@ -191,8 +200,10 @@ fn two_gentle_throws_at_the_same_aim_differ_slightly_and_exact_throws_do_not() {
     player.app.tap_lasting("view", 0.0).expect("the view is there");
     let first = player.flying().flight.thrown();
     player.land();
-    // "Throw again" throws the same aim with the same strength once more.
+    // "Throw again" puts the plane back into the hand, and the same tap
+    // throws the same aim with the same strength once more.
     player.app.click("throw-again").expect("the card offers it");
+    player.app.tap_lasting("view", 0.0).expect("the view is there");
     let second = player.flying().flight.thrown();
     assert_eq!(first.speed, second.speed);
     assert_ne!(first.angles, second.angles, "another error each time");
@@ -210,6 +221,7 @@ fn two_gentle_throws_at_the_same_aim_differ_slightly_and_exact_throws_do_not() {
     player.land();
     let first = *player.landed().flown.last();
     player.app.click("throw-again").expect("the card offers it");
+    player.throw_exact();
     assert_eq!(player.flying().flight.thrown(), wanted);
     player.land();
     assert_eq!(*player.landed().flown.last(), first, "the same throw is the same flight");
@@ -363,6 +375,8 @@ fn the_exact_values_throw_exactly_and_hold_the_last_throw() {
     assert_eq!(player.flying().flight.thrown(), changed, "exactly the fields, without the error of an arm");
     player.land();
     player.app.click("throw-again").expect("the card offers it");
+    assert_eq!(player.state().settings(), changed, "the fields stay as they were");
+    player.throw_exact();
     assert_eq!(player.flying().flight.thrown(), changed, "and again the same");
     player.land();
     player.app.key(Key::Space);

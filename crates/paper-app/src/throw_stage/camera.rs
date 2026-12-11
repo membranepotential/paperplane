@@ -6,15 +6,15 @@
 //!   landed plane.
 //! - [`OwnView`] is the player's own view: a drag turns it around what the
 //!   screen shows, the wheel and two fingers zoom and move it. "Follow the
-//!   plane" brings the following camera back.
+//!   plane" or "Reset the view" brings the screen's camera back.
 //! - [`framed`] is a still view of something, such as the plane in the hand.
 //!
-//! The screen places its own cameras itself (`CameraRequest::Set`). The
-//! player's view is the shell's orbit camera (`CameraRequest::Orbit`),
-//! started anew each time the player takes the view over
-//! (`CameraRequest::OrbitAnew`): the shell keeps the player's turn until
-//! the step changes, and a view turned during one flight would otherwise
-//! spoil every later picture. So a turn lasts as long as what it looks at.
+//! The screen places every camera itself (`CameraRequest::Set`), the
+//! player's view too: it reads the turns and zooms itself, because the main
+//! button aims while the plane is in the hand and only the right button
+//! turns the view then (request 86). A turn lasts as long as what it looks
+//! at: a view turned during one flight would otherwise spoil every later
+//! picture.
 
 use paper_geom::{Angle, DVec3, Hall};
 use paper_render::Camera;
@@ -162,13 +162,23 @@ pub struct Follow {
     look: Spring,
     /// Seconds since the camera took up this flight.
     age: f64,
+    /// How fast the eye moved in the last frame, and how fast the subject
+    /// moved on screen, in metres per second of the player's time.
+    eye_speed: f64,
+    shown: f64,
 }
 
 impl Follow {
     /// A camera that starts as `camera`, the picture now on screen, and at
     /// rest, so that it moves from there to the plane without a cut.
     pub fn from(camera: &Camera) -> Follow {
-        Follow { eye: Spring::resting(camera.eye), look: Spring::resting(camera.target), age: 0.0 }
+        Follow {
+            eye: Spring::resting(camera.eye),
+            look: Spring::resting(camera.target),
+            age: 0.0,
+            eye_speed: 0.0,
+            shown: 0.0,
+        }
     }
 
     /// Moves toward its place for `shot`, for `dt` seconds.
@@ -176,8 +186,27 @@ impl Follow {
         self.age += dt.max(0.0);
         let caught_up = (self.age / CATCH_UP).clamp(0.0, 1.0);
         let (eye, look) = wanted(shot, stage, caught_up * caught_up * (3.0 - 2.0 * caught_up));
+        let before = self.eye.at;
         self.eye.toward(eye, EYE_RATE, dt);
         self.look.toward(look, LOOK_RATE, dt);
+        // While the plane slows down on screen the eye does not speed up
+        // (request 78). Catching up from the thrower's place it did: a dart
+        // thrown at 20 m/s and 29° up slowed from 12 to 10 m/s on screen
+        // while the eye still sped up to 14.5 m/s, so the hall streamed
+        // past faster and the dart looked as if it sped up while it climbed.
+        let shown = shot.motion.length();
+        if shot.scene == Scene::Flight && shown < self.shown && dt > 0.0 {
+            let step = self.eye.at - before;
+            let most = self.eye_speed * dt;
+            if step.length() > most {
+                self.eye.at = before + step.normalize_or_zero() * most;
+                self.eye.velocity = self.eye.velocity.clamp_length_max(self.eye_speed);
+            }
+        }
+        if dt > 0.0 {
+            self.eye_speed = self.eye.at.distance(before) / dt;
+        }
+        self.shown = shown;
     }
 
     /// Jumps to its place for `shot`, as after a cut, and moves on with the
@@ -190,6 +219,7 @@ impl Follow {
         self.eye = Spring { at: eye - behind(EYE_RATE), velocity: shot.motion };
         self.look = Spring { at: look - behind(LOOK_RATE), velocity: shot.motion };
         self.age = CATCH_UP;
+        (self.eye_speed, self.shown) = (shot.motion.length(), shot.motion.length());
     }
 
     /// The camera for the picture: inside the hall, and with `subject` in it.
@@ -294,10 +324,9 @@ pub fn framed(subject: Bounds, yaw: Angle, pitch: Angle, room: f64, aspect: f64)
 }
 
 /// The player's own view of a subject that may move: the picture they took
-/// over from the screen's camera, as an orbit around the subject. The shell's
-/// orbit camera shows it and the player turns, zooms and moves it there
-/// (`CameraRequest::Orbit`), so a drag turns this view by the same angle as
-/// any other.
+/// over from the screen's camera, as an orbit around the subject, and what
+/// they changed of it since ([`ViewOffset`], the shell's own measure, so a
+/// drag turns this view by the same angle as the other screens' views).
 ///
 /// The view turns about the point the screen's camera looked at, which goes
 /// with the subject. The following camera looks below the plane, so that
@@ -317,19 +346,47 @@ pub struct OwnView {
     taken: Orbit,
     /// From the subject to the point the view looked at.
     aside: DVec3,
+    /// The player's turns, zooms and moves since they took the view over.
+    offset: ViewOffset,
 }
 
 impl OwnView {
     /// The view of `camera`, the picture now on screen in a view `aspect`
     /// times as wide as high, around `subject`.
     pub fn from(camera: &Camera, subject: DVec3, aspect: f64) -> OwnView {
-        OwnView { taken: Orbit::showing(camera, aspect), aside: camera.target - subject }
+        OwnView { taken: Orbit::showing(camera, aspect), aside: camera.target - subject, offset: ViewOffset::default() }
     }
 
-    /// The orbit to ask the shell for while the subject is at `subject`.
-    pub fn orbit(&self, subject: DVec3) -> Orbit {
+    /// The orbit of the view while the subject is at `subject`.
+    fn orbit(&self, subject: DVec3) -> Orbit {
         Orbit { subject: Bounds { centre: subject + self.aside, ..self.taken.subject }, ..self.taken }
     }
+
+    /// The camera of the view while the subject is at `subject`, in a view
+    /// `aspect` times as wide as high.
+    pub fn camera(&self, subject: DVec3, aspect: f64) -> Camera {
+        self.offset.camera(&self.orbit(subject).framing(aspect))
+    }
+
+    /// Turns the view by a drag of `turn` points, zooms it by `zoom` (below
+    /// 1 closer) and by a wheel scroll of `scroll` points, and moves it with
+    /// a drag of two fingers of `pan` points in a view `height` points high.
+    pub fn steer(&mut self, subject: DVec3, aspect: f64, height: f64, steer: Steered) {
+        let framing = self.orbit(subject).framing(aspect);
+        self.offset.turn(&framing, steer.turn);
+        self.offset.scroll(steer.scroll);
+        self.offset.zoom(1.0 / steer.zoom);
+        self.offset.pan(&framing, steer.pan, height);
+    }
+}
+
+/// What the player does to their own view in one frame ([`OwnView::steer`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Steered {
+    pub turn: [f64; 2],
+    pub scroll: f64,
+    pub zoom: f64,
+    pub pan: [f64; 2],
 }
 
 #[cfg(test)]
@@ -529,6 +586,41 @@ mod tests {
         assert!(camera.eye.y > touch.y + 0.4, "seen from above: {}", camera.eye);
     }
 
+    /// The eye of a camera that follows a climbing dart, thrown at 20 m/s
+    /// and shown in slow motion at first, never speeds up while the dart
+    /// slows down on screen: the hall does not stream past faster while the
+    /// dart climbs (request 78).
+    #[test]
+    fn the_eye_does_not_speed_up_while_the_plane_slows_down() {
+        let hall = paper_geom::HALL;
+        let stage = stage(&hall, 1.6);
+        let mut follow = Follow::from(&hand());
+        let (mut at, mut velocity) = (DVec3::new(0.0, 1.8, 0.0), DVec3::new(17.8, 9.7, 0.0));
+        let dt = 1.0 / 60.0;
+        let (mut eye, mut eye_speed, mut shown_before) = (follow.camera(at, &stage).eye, 0.0, 0.0);
+        let mut slowed = 0;
+        for frame in 0..120 {
+            let pace = flight_pace(f64::from(frame) * dt);
+            // Gravity and a drag that slows the dart down as a climb does.
+            velocity += (DVec3::new(0.0, -9.81, 0.0) - velocity * (0.06 * velocity.length())) * dt * pace;
+            at += velocity * dt * pace;
+            follow.follow(&Shot::flight(at, velocity, pace, DVec3::X), &stage, dt);
+            let now = follow.camera(at, &stage).eye;
+            let (moved, shown) = ((now - eye).length() / dt, velocity.length() * pace);
+            if shown < shown_before {
+                slowed += 1;
+                assert!(moved <= eye_speed + 1e-6, "frame {frame}: the eye sped up to {moved} m/s from {eye_speed}");
+            }
+            (eye, eye_speed, shown_before) = (now, moved, shown);
+        }
+        assert!(slowed >= 50, "the dart slowed down on screen in many frames: {slowed}");
+    }
+
+    /// The pace of the release's slow motion, by the time of the player.
+    fn flight_pace(seconds: f64) -> f64 {
+        crate::throw_stage::flight::release_pace(seconds * crate::throw_stage::flight::RELEASE_PACE)
+    }
+
     #[test]
     fn many_short_frames_move_the_camera_as_far_as_one_long_one() {
         let hall = paper_geom::HALL;
@@ -557,7 +649,7 @@ mod tests {
         let aspect = 1.4;
         let on_screen = settled(&Shot::flight(plane, DVec3::X * 6.0, 1.0, DVec3::X), &hall, aspect);
         let own = OwnView::from(&on_screen, plane, aspect);
-        let shown = |subject: DVec3| ViewOffset::default().camera(&own.orbit(subject).framing(aspect));
+        let shown = |subject: DVec3| own.camera(subject, aspect);
         let taken = shown(plane);
         assert!(taken.eye.distance(on_screen.eye) < 1e-9 && taken.target.distance(on_screen.target) < 1e-9);
 
