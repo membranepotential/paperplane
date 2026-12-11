@@ -285,7 +285,7 @@ $$u_n = \mathbf{u} \cdot \hat{\mathbf{n}}, \qquad \mathbf{u}_t = \mathbf{u} - u_
 
 *In words: the local angle of attack $\alpha$ of a strip is the angle between the air and the plane of the paper, between 0° and 90°. The sign of $u_n$ says which face the air meets.*
 
-For the whole plane, the angle of attack and the sideslip are defined from the velocity in body axes (`Steady::load` in `handling.rs`, `Moment` in `report.rs`):
+For the whole plane, the angle of attack and the sideslip are defined from the velocity in body axes (`Steady::load` in `handling/steady.rs`, `Moment` in `report.rs`):
 
 $$\mathbf{v}_b = V \left( \cos\alpha\cos\beta,\; -\sin\alpha\cos\beta,\; \sin\beta \right), \qquad \alpha = \operatorname{atan2}\left( -v_{b,y},\, v_{b,x} \right) \tag{8}$$
 
@@ -755,7 +755,7 @@ The turn of a member is linear in the loads, so `Structure::new` computes the an
 
 **What it computes and why.** A trajectory is a list of states. The player needs to know what happened and what to change. The report has two sources ([D20](README.md#d20-a-flight-report-from-the-trajectory-and-the-model)):
 
-- **Handling values** describe the plane, before any throw: where it balances, how fast it glides, which throw speeds it takes. `FlightModel::handling` in `handling.rs` computes them once per plane from the force model.
+- **Handling values** describe the plane, before any throw: where it balances, how fast it glides, which throw speeds it takes. `FlightModel::handling` in `handling/steady.rs` computes them once per plane from the force model.
 - **The flight report** describes one flight: its class, its events, its numbers and one tip. `report.rs` reads them from the trajectory and from the handling values.
 
 ### Steady glide and trim
@@ -811,7 +811,7 @@ $$G = \frac{L}{D} = \cot\gamma, \qquad \text{sink} = V_g \sin\gamma, \qquad V_1 
 
 ### Handling values
 
-| Value (name in `handling.rs`) | Definition | Classic dart |
+| Value (name in `handling/`) | Definition | Classic dart |
 |---|---|---|
 | Neutral point `neutral_point` | The point on the $x$ axis about which the pitching moment does not change with $\alpha$: its place on the body's $x$ axis is $\Delta\tau_z / \Delta F_y$ (negative: behind the centre of mass), with the differences taken over ±1°. `Balance` takes it at 0° and 5 m/s, `Trim` at the trim | 56.4 % of $\ell$ behind the nose |
 | Static margin `static_margin` | $K_n = (x_{np} - x_{cm}) / \ell$ with both measured behind the nose: positive if the centre of mass lies ahead of the neutral point, which makes the trim stable | +0.040 |
@@ -855,7 +855,7 @@ $$T = \pi \sqrt{2}\; \frac{V_1}{g} \tag{42}$$
 
 *In words: the period of the phugoid depends on the speed alone: 3.3 s for the dart at 7.2 m/s. (Lanchester 1908; see [Phugoid](https://en.wikipedia.org/wiki/Phugoid).)*
 
-**The model's version.** `Point::rate` in `handling.rs` keeps the full angles and adds two things: drag, and the fact that a plane which pitches does not hold its angle of attack. In units of $V_1$ for speeds and $V_1/g$ for times, with $v = V/V_1$:
+**The model's version.** `Point::rate` in `handling/phugoid.rs` keeps the full angles and adds two things: drag, and the fact that a plane which pitches does not hold its angle of attack. In units of $V_1$ for speeds and $V_1/g$ for times, with $v = V/V_1$:
 
 $$\lambda = p + (1 - p)\,\frac{\cos\theta}{v^2}, \qquad \frac{dv}{dt} = -\sin\theta - \frac{v^2}{G} \left( 1 - d + d\,\lambda^2 \right), \qquad \frac{d\theta}{dt} = \frac{\lambda v^2 - \cos\theta}{v} \tag{43}$$
 
@@ -1002,7 +1002,7 @@ The tip per class is the first entry that yields one:
 
 **Assumptions and limits.** The handling values describe a steady state and small departures from it; the phugoid point has no pitch dynamics of its own beyond $p$, no stall and no sideways motion. Its speed range misses the largest dip and climb of the full simulation by 0° to 2° up to twice the level speed ([D24](README.md#d24-the-speeds-a-plane-takes-from-the-phugoid-with-drag)). The bounds of the classes (30°, 45°, 60°, 15 %, 0.5) are the project's choices.
 
-**Code and tests.** `handling.rs`, `report.rs`, `polar.rs`. `tests/handling.rs` checks the handling values against flights (`a_plane_released_in_its_glide_stays_in_it`, `the_stall_speed_is_the_slowest_speed_of_level_flight`, `the_path_of_a_preset_swings_by_30_degrees_at_the_ends_of_its_speed_range`, `a_preset_thrown_at_a_speed_it_takes_glides_and_gets_no_tip`). `tests/report_rules.rs` has one test per rule of the classes and tips, on synthetic trajectories; `tests/report_grid.rs` and `tests/report.rs` check them over grids of real throws (`no_tip_over_a_grid_of_throws_contradicts_the_balance_verdict`).
+**Code and tests.** `handling/`, `report.rs`, `polar.rs`. `tests/handling.rs` checks the handling values against flights (`a_plane_released_in_its_glide_stays_in_it`, `the_stall_speed_is_the_slowest_speed_of_level_flight`, `the_path_of_a_preset_swings_by_30_degrees_at_the_ends_of_its_speed_range`, `a_preset_thrown_at_a_speed_it_takes_glides_and_gets_no_tip`). `tests/report_rules.rs` has one test per rule of the classes and tips, on synthetic trajectories; `tests/report_grid.rs` and `tests/report.rs` check them over grids of real throws (`no_tip_over_a_grid_of_throws_contradicts_the_balance_verdict`).
 
 ## 12. All tunable parameters
 
@@ -1100,7 +1100,7 @@ Every number that the model does not derive from the geometry, in one place. "Ch
 | | `STIFFNESS_CHECK_STEPS` | 10 | steps | choice |
 | | `POINT_SPACING`, `STATIONS` | 3 mm, 48 | | numerical |
 
-**Handling values** (`handling.rs`)
+**Handling values** (`handling/`)
 
 | Name in code | Value | Unit | Meaning |
 |---|---|---|---|
