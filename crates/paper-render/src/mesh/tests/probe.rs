@@ -272,18 +272,215 @@ fn probe_pile_section() {
     }
 }
 
-/// The fold offset of a flap while it turns (weakness 47): the Champ's last
-/// fold and the dart's third, at the app's factor.
+/// A flap while it turns (weakness 47), at the app's factor: the fold
+/// offset and the largest change of a panel's lift between neighbouring
+/// frames, at the turn's two ends (the flap landing on the pile and leaving
+/// it) and inside it. The Champ's last fold and the dart's third and last.
 #[test]
 #[ignore = "a probe, run by hand in a release build"]
 fn probe_turning_flaps() {
-    use crate::frame_time_test::turning_fold;
-    for (preset, step) in [(Preset::TheChamp, Preset::TheChamp.program().steps.len()), (Preset::ClassicDart, 3)] {
-        let frames = turning_fold(&preset.program(), step, 6);
-        let offsets: Vec<String> = frames
+    use crate::frame_time_test::{on_the_bench, packets};
+    use paper_fold::HingeAngle;
+    let exaggeration = Exaggeration::new(4.0).unwrap();
+    let cases = [
+        (Preset::TheChamp, Preset::TheChamp.program().steps.len()),
+        (Preset::ClassicDart, 3),
+        (Preset::ClassicDart, Preset::ClassicDart.program().steps.len()),
+    ];
+    for (preset, step) in cases {
+        let program = preset.program();
+        let packets = packets(&program);
+        let middle = |packet: &Packet| {
+            let corners = packet.facets().iter().flat_map(|facet| facet.packet_outline().vertices().to_vec());
+            let (low, high) = corners.fold((DVec2::MAX, DVec2::MIN), |(low, high), p| (low.min(p), high.max(p)));
+            (low + high) / 2.0
+        };
+        let (from, to) = (middle(&packets[step - 1]), middle(&packets[step]));
+        let shares = [0.0, 1e-4, 0.25, 0.5, 0.75, 0.999, 0.9999, 1.0];
+        let frames: Vec<(f64, PlaneGeometry)> = shares
             .iter()
-            .map(|geometry| format!("{:.4}", super::fold_offset(geometry, Exaggeration::new(4.0).unwrap()) * 1e3))
+            .filter_map(|&share| {
+                let hinges = if share == 1.0 {
+                    Vec::new()
+                } else {
+                    vec![HingeAngle { step: step - 1, angle: Angle::from_degrees(share * 180.0) }]
+                };
+                on_the_bench(&packets[step], from.lerp(to, share), hinges).map(|geometry| (share, geometry))
+            })
             .collect();
-        println!("{:14} step {step}: fold offset per frame {} mm", preset.id(), offsets.join(", "));
+        let lifted: Vec<Vec<DVec3>> = frames
+            .iter()
+            .map(|(_, geometry)| {
+                let stacking = Stacking::analyse(geometry, exaggeration);
+                lifts(geometry.panels(), &stacking, geometry.paper().thickness.metres(), exaggeration)
+            })
+            .collect();
+        for (pair, lifts) in frames.windows(2).zip(lifted.windows(2)) {
+            let jump = lifts[0].iter().zip(&lifts[1]).map(|(a, b)| a.distance(*b)).fold(0.0, f64::max);
+            println!(
+                "{:14} step {step}: {:7.3}° -> {:7.3}°: largest lift change {:.4} mm, fold offset {:.4} mm",
+                preset.id(),
+                pair[0].0 * 180.0,
+                pair[1].0 * 180.0,
+                jump * 1e3,
+                super::fold_offset(&pair[1].1, exaggeration) * 1e3
+            );
+        }
+    }
+}
+
+/// The lifts of the shaped Champ at the app's factor: every panel whose
+/// lift is longer than 1 mm, with its normal and stack.
+#[test]
+#[ignore = "a probe, run by hand in a release build"]
+fn probe_champ_lifts() {
+    use super::super::stack::{Hanging, stacks};
+    let geometry = build(&Preset::TheChamp.program()).unwrap();
+    let panels = geometry.panels();
+    let exaggeration = Exaggeration::new(4.0).unwrap();
+    let stacking = Stacking::analyse(&geometry, exaggeration);
+    let lifted = lifts(panels, &stacking, geometry.paper().thickness.metres(), exaggeration);
+    let found = stacks(panels, |index| stacking.panels[index].links());
+    let hanging = Hanging::new(panels, &found, |index| &stacking.panels[index].matches[..]);
+    println!("stacks {} order {:?}", found.len(), hanging.order);
+    for (number, members) in found.iter().enumerate() {
+        let n = panels[members[0]].normal();
+        let longest = members.iter().map(|&i| lifted[i].length()).fold(0.0, f64::max);
+        println!(
+            "stack {number:2} members {members:?} normal ({:+.2},{:+.2},{:+.2}) hangs on {:?} longest lift {:.3} mm",
+            n.x,
+            n.y,
+            n.z,
+            hanging.on[number].first().map(|m| hanging.stack_of[m.a.panel]),
+            longest * 1e3
+        );
+    }
+}
+
+/// Pictures of every shaped preset in the hall, as PNG in `PROBE_OUT`, at
+/// each factor of `PROBE_FACTORS` (default "4"): from above, from behind
+/// and from ahead, 20° above, and a close view of The Champ's leading edge.
+/// `PROBE_TAG` goes into the names, to tell two builds apart.
+#[test]
+#[ignore = "a probe, run by hand"]
+fn probe_render_planes() {
+    use crate::image_test::headless_gpu;
+    use crate::{Camera, PlacedPlane, Pose, Renderer, Scene, Setting};
+    use paper_geom::Angle;
+    let Some(gpu) = headless_gpu() else { return };
+    let folder = std::env::var("PROBE_OUT").expect("PROBE_OUT names a folder");
+    let tag = std::env::var("PROBE_TAG").unwrap_or_default();
+    let factors: Vec<f64> = std::env::var("PROBE_FACTORS")
+        .unwrap_or_else(|_| "4".to_owned())
+        .split(',')
+        .map(|f| f.parse().expect("a factor"))
+        .collect();
+    let mut renderer = Renderer::new(&gpu, Renderer::IMAGE_FORMAT);
+    renderer.set_setting(Setting::Hall);
+    let spot = DVec3::new(1.2, 0.7, 0.0);
+    // The eye `distance` from `target`, turned `yaw` about the vertical from
+    // behind the plane and `pitch` above it.
+    let eye_on = |target: DVec3, distance: f64, yaw: f64, pitch: f64| {
+        let (yaw, pitch) = (f64::to_radians(yaw), f64::to_radians(pitch));
+        let from = DVec3::new(-yaw.cos() * pitch.cos(), pitch.sin(), yaw.sin() * pitch.cos());
+        Camera { eye: target + from * distance, target, fov_y: Angle::from_degrees(40.0) }
+    };
+    for preset in Preset::ALL {
+        let geometry = build(&preset.program()).unwrap();
+        let corners = geometry.panels().iter().flat_map(|panel| panel.outline().to_vec());
+        let (low, high) = corners.fold((DVec3::MAX, DVec3::MIN), |(low, high), p| (low.min(p), high.max(p)));
+        let (centre, radius) = ((low + high) / 2.0, (high - low).length() / 2.0);
+        let mut views = vec![
+            ("above", eye_on(spot + centre, radius * 3.0, 0.0, 80.0)),
+            ("behind", eye_on(spot + centre, radius * 3.0, 0.0, 20.0)),
+            ("ahead", eye_on(spot + centre, radius * 3.0, 180.0, 20.0)),
+        ];
+        if preset == Preset::TheChamp {
+            // The leading edge of the left wing, from ahead and above.
+            let edge = spot + DVec3::new(high.x - 0.04, high.y, low.z * 0.5);
+            views.push(("leading-edge", eye_on(edge, radius * 0.9, 160.0, 35.0)));
+        }
+        for &factor in &factors {
+            let exaggeration = Exaggeration::new(factor).unwrap();
+            for (view, camera) in &views {
+                let plane = Some(PlacedPlane { geometry: &geometry, pose: Pose::at(spot), exaggeration });
+                let picture = renderer
+                    .render_to_image(&gpu, &Scene { camera: *camera, plane, overlay: &[] }, [1280, 800])
+                    .unwrap();
+                let name = format!("{folder}/{}-k{factor}-{view}{tag}.png", preset.id());
+                picture.save_png(std::path::Path::new(&name)).unwrap();
+            }
+        }
+    }
+}
+
+/// The pieces of the dart's low keel wall: how far the levels ask each to
+/// step, how far it steps, and which reach the rim.
+#[test]
+#[ignore = "a probe, run by hand in a release build"]
+fn probe_keel_wall_pieces() {
+    use super::super::edges::open_parts;
+    let geometry = build(&Preset::ClassicDart.program()).unwrap();
+    let (low, _) = super::keel_walls(&geometry).unwrap();
+    let panel = &geometry.panels()[low];
+    for factor in [1.0, 4.0] {
+        let stacking = Stacking::analyse(&geometry, Exaggeration::new(factor).unwrap());
+        let stack = &stacking.panels[low];
+        let open: Vec<Vec<(f64, f64)>> = stack.matches.iter().map(|found| open_parts(found)).collect();
+        println!("k={factor} pieces {} seams {} open {:?}", stack.pieces.len(), stack.seams.len(), open);
+        let frame = super::super::flat::PanelFrame::new(panel);
+        let outline: Vec<DVec2> = panel.outline().iter().map(|&p| frame.flat(p)).collect();
+        for (index, piece) in stack.pieces.iter().enumerate() {
+            let fan = [
+                outline.iter().sum::<DVec2>() / outline.len() as f64,
+                outline[piece.fan],
+                outline[(piece.fan + 1) % outline.len()],
+            ];
+            let points: Vec<DVec2> =
+                piece.corners.iter().map(|&[a, b, c]| fan[0] * a + fan[1] * b + fan[2] * c).collect();
+            let middle = points.iter().sum::<DVec2>() / points.len() as f64;
+            let neighbours: Vec<usize> = stack.seams.iter().filter(|s| s.piece == index).map(|s| s.other).collect();
+            println!(
+                "  piece {index:2} fan {} asks {:+.3} holds {} steps {:+.3} mm neighbours {neighbours:?}",
+                piece.fan,
+                stack.sag.offset(middle) * 1e3,
+                stack.sag.holds(middle),
+                stack.steps[index] * 1e3
+            );
+        }
+    }
+}
+
+/// The piece of panel `PROBE_PANEL` of Nakamura Lock at the app's factor
+/// that holds the point `PROBE_AT` (x,y in the plane frame), with its step
+/// and the pieces of the layers on it.
+#[test]
+#[ignore = "a probe, run by hand"]
+fn probe_piece_reach() {
+    use super::super::faces::flat_pieces;
+    use super::super::flat::PanelFrame;
+    let geometry = build(&Preset::NakamuraLock.program()).unwrap();
+    let stacking = Stacking::analyse(&geometry, shown_as_in_the_app());
+    let panels = geometry.panels();
+    let index: usize = std::env::var("PROBE_PANEL").unwrap().parse().unwrap();
+    let xy: Vec<f64> = std::env::var("PROBE_AT").unwrap().split(',').map(|v| v.parse().unwrap()).collect();
+    let panel = &panels[index];
+    let world = DVec3::new(xy[0], xy[1], panel.outline()[0].z);
+    for other in std::iter::once(index).chain(stacking.panels[index].covers.iter().map(|c| c.panel)) {
+        let frame = PanelFrame::new(&panels[other]);
+        let q = frame.flat(world);
+        let flat = flat_pieces(&panels[other], &stacking.panels[other].pieces);
+        let holds = |corners: &[DVec2]| {
+            let n = corners.len();
+            (0..n).all(|c| (corners[(c + 1) % n] - corners[c]).perp_dot(q - corners[c]) >= -1e-12)
+        };
+        let found = flat.iter().position(|(corners, _)| holds(corners));
+        let z = panels[other].outline()[0].z;
+        println!(
+            "panel {other} z {:.3} mm normal z {:+.0}: piece {found:?} step {:?} mm",
+            z * 1e3,
+            panels[other].normal().z,
+            found.map(|p| stacking.panels[other].steps[p] * 1e3)
+        );
     }
 }

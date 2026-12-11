@@ -242,6 +242,14 @@ pub(super) fn joint(
 }
 
 /// The parts of `0..1` that `covered` (sorted) leaves free.
+/// The parts of an edge that none of its crease partners `found`
+/// continues, as fractions of the way along it: where it has a rim.
+pub(super) fn open_parts(found: &[CreaseMatch]) -> Vec<(f64, f64)> {
+    let mut covered: Vec<(f64, f64)> = found.iter().map(|m| (m.a.from, m.a.to)).collect();
+    covered.sort_by(|x, y| x.0.total_cmp(&y.0));
+    gaps(&covered)
+}
+
 pub(super) fn gaps(covered: &[(f64, f64)]) -> Vec<(f64, f64)> {
     const MIN_GAP: f64 = 1e-6;
     let mut free = Vec::new();

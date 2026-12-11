@@ -36,6 +36,14 @@ impl PanelFrame {
         DVec3::new(d.dot(self.u), d.dot(self.v), d.dot(self.u.cross(self.v)))
     }
 
+    /// A polygon in the frame `from` of a panel parallel to this one, in
+    /// this frame.
+    pub(super) fn carried(&self, from: &PanelFrame, polygon: &ConvexPolygon) -> Option<ConvexPolygon> {
+        let corners =
+            polygon.vertices().iter().map(|point| self.flat(from.origin + from.u * point.x + from.v * point.y));
+        ConvexPolygon::new(corners.collect()).ok()
+    }
+
     /// A polygon on the paper of `panel`, the panel this frame belongs to,
     /// in the frame. Folding keeps lengths, so the map is a turn, perhaps
     /// mirrored, and a shift; three corners of the panel fix it.

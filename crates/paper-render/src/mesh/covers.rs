@@ -128,7 +128,7 @@ fn covers(panels: &[Panel], frame: &PanelFrame, index: usize, near: &[usize], re
 
 /// True if a convex polygon and convex corners share some area: no edge of
 /// either separates them. Allocates nothing, unlike a full intersection.
-fn overlap(polygon: &ConvexPolygon, corners: &[DVec2]) -> bool {
+pub(super) fn overlap(polygon: &ConvexPolygon, corners: &[DVec2]) -> bool {
     let separates = |a: DVec2, b: DVec2, inside: &[DVec2], other: &[DVec2]| {
         let normal = (b - a).perp();
         let length = normal.length();

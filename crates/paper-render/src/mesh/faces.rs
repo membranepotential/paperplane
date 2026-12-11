@@ -6,7 +6,7 @@
 use paper_fold::{Panel, PaperSide};
 use paper_geom::{ConvexPolygon, DVec2, DVec3, Line2};
 
-use super::covers::Cover;
+use super::covers::{Cover, overlap};
 use super::crevice::{CREVICE_SIDE_FADE, ClosingFold, CreviceSlots, EdgeBend, SIDES};
 use super::flat::{Box2, PanelFrame, barycentric, cut_along, distance_outside, sides, widened};
 use super::sag::Sag;
@@ -36,10 +36,10 @@ struct Neighbour {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct FacePiece {
     /// The fan triangle: the one on edge `fan` of the panel.
-    fan: usize,
+    pub(super) fan: usize,
     /// The corners, counter-clockwise, as weights of the fan triangle's
     /// corners: the panel's centre, and the start and end of edge `fan`.
-    corners: Vec<[f64; 3]>,
+    pub(super) corners: Vec<[f64; 3]>,
     layers: u32,
     /// Per face (along the normal, against it), per corner: the distance to
     /// the nearest layer lying on that face, at most the band; 0 under one.
@@ -155,9 +155,9 @@ pub(super) fn pieces(
 /// corners (as [`FacePiece::corners`]), which piece `other` has too.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Seam {
-    piece: usize,
+    pub(super) piece: usize,
     ends: [[f64; 3]; 2],
-    other: usize,
+    pub(super) other: usize,
 }
 
 /// Corners closer than this, in metres, are one corner.
@@ -241,7 +241,7 @@ pub(super) struct FaceShade<'a> {
 
 /// The pieces of a panel's faces in its 2D frame: for each, its corners
 /// and its middle.
-fn flat_pieces(panel: &Panel, pieces: &[FacePiece]) -> Vec<(Vec<DVec2>, DVec2)> {
+pub(super) fn flat_pieces(panel: &Panel, pieces: &[FacePiece]) -> Vec<(Vec<DVec2>, DVec2)> {
     let frame = PanelFrame::new(panel);
     let outline = panel.outline();
     let n = outline.len();
@@ -258,34 +258,105 @@ fn flat_pieces(panel: &Panel, pieces: &[FacePiece]) -> Vec<(Vec<DVec2>, DVec2)> 
         .collect()
 }
 
+/// How far the layer of a panel (`layer` and its `frame`) has stepped over
+/// the area with these `corners` (points of space), at least and at most,
+/// along `normal`: over its `flat` pieces ([`flat_pieces`]) that overlap the
+/// area and their `steps`. (0, 0) where none overlaps it.
+pub(super) fn stepped_over(
+    (layer, frame): (&Panel, &PanelFrame),
+    (flat, steps): (&[(Vec<DVec2>, DVec2)], &[f64]),
+    corners: &[DVec3],
+    normal: DVec3,
+) -> (f64, f64) {
+    let Ok(area) = ConvexPolygon::new(corners.iter().map(|&corner| frame.flat(corner)).collect()) else {
+        return (0.0, 0.0);
+    };
+    let reach = Box2::around(area.vertices());
+    let over = flat
+        .iter()
+        .zip(steps)
+        .filter(|((outline, _), _)| reach.overlaps(&Box2::around(outline)) && overlap(&area, outline))
+        .map(|(_, &step)| step);
+    let (least, most) =
+        over.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), step| (low.min(step), high.max(step)));
+    if least > most {
+        return (0.0, 0.0);
+    }
+    let way = layer.normal().dot(normal);
+    if way > 0.0 { (least * way, most * way) } else { (most * way, least * way) }
+}
+
 /// How far each piece of a panel's faces steps from the panel along its
-/// normal, as drawn ([`Sag::offset`]): the same all over a piece.
-pub(super) fn piece_steps(panel: &Panel, pieces: &[FacePiece], sag: &Sag) -> Vec<f64> {
+/// normal, as drawn: the same all over a piece.
+///
+/// Each piece steps as far as the levels ask ([`Sag::offset`]), none in a
+/// held strip ([`Sag::holds`]), and no deeper than it can without passing a
+/// layer between it and its anchor as that layer is drawn ([`Sag::deepest`];
+/// the layer of panel `j` has stepped `stepped(j, corners)` over the piece
+/// with these corners). The layers nearer the anchor must have their steps
+/// already.
+pub(super) fn piece_steps(
+    panel: &Panel,
+    pieces: &[FacePiece],
+    sag: &Sag,
+    stepped: impl Fn(usize, &[DVec3]) -> (f64, f64),
+) -> Vec<f64> {
     if !sag.sinks() {
         return vec![0.0; pieces.len()];
     }
-    flat_pieces(panel, pieces).into_iter().map(|(_, middle)| sag.offset(middle)).collect()
+    let frame = PanelFrame::new(panel);
+    let in_space = |point: DVec2| frame.origin + frame.u * point.x + frame.v * point.y;
+    flat_pieces(panel, pieces)
+        .into_iter()
+        .map(|(corners, middle)| {
+            if sag.holds(middle) {
+                return 0.0;
+            }
+            let corners: Vec<DVec3> = corners.into_iter().map(in_space).collect();
+            let depth = sag.offset(middle).abs().min(sag.deepest(middle, |other| stepped(other, &corners)));
+            sag.toward() * depth
+        })
+        .collect()
+}
+
+/// What the triangles of a [`Run`] are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RunKind {
+    /// A face piece, which the folds that close over it shade.
+    Face,
+    /// The risers of a piece (D94): lit like a rim, no fold shades them.
+    Riser,
+}
+
+/// Triangles of one fan triangle of a panel, on one side of the paper.
+pub(super) struct Run {
+    /// The edge whose crease these triangles show.
+    pub(super) edge: usize,
+    /// 1 on the face along the panel's normal, -1 on the other.
+    pub(super) side: f64,
+    pub(super) kind: RunKind,
+    pub(super) triangles: Vec<[Corner; 3]>,
 }
 
 /// Both faces of a panel: the side along the normal and the side against
 /// it. Each is a fan around the panel's centre, so each triangle touches
 /// exactly one edge and the distance to that edge is linear across it.
 ///
-/// The triangles come in runs that share the edge they touch and the side
-/// of the paper: `(edge, side, triangles)`, the side 1 along the normal and
-/// -1 against it. Each piece lies `steps` from the panel (see
-/// [`piece_steps`]) with the reach of its [`Sag`]; where two pieces of a
-/// `seam` lie apart, a riser on each face joins them, as a sheet steps down
-/// over the end of a layer under it.
+/// The triangles come in runs ([`Run`]) that share the edge they touch, the
+/// side of the paper and what they are. Each piece lies `steps` from the
+/// panel (see [`piece_steps`]) with the reach of its [`Sag`], where the
+/// layer of panel `j` has stepped `stepped(j, corners)` over the piece with
+/// these corners; where two pieces of a `seam` lie apart, a riser on each
+/// face joins them, as a sheet steps down over the end of a layer under it.
 pub(super) fn faces_of(
     panel: &Panel,
     lift: DVec3,
     sag: &Sag,
     shade: &FaceShade,
     (pieces, seams): (&[FacePiece], &[Seam]),
-    steps: &[f64],
+    (steps, stepped): (&[f64], impl Fn(usize, &[DVec3]) -> (f64, f64)),
     shown: &Shown,
-) -> Vec<(usize, f64, Vec<[Corner; 3]>)> {
+) -> Vec<Run> {
     let outline = panel.outline();
     let paper = panel.paper_points();
     let n = outline.len();
@@ -316,7 +387,10 @@ pub(super) fn faces_of(
         let bend = &bends[i];
         let fan = [frame.flat(centre), frame.flat(outline[i]), frame.flat(outline[j])];
         let at = |[w0, w1, w2]: [f64; 3]| fan[0] * w0 + fan[1] * w1 + fan[2] * w2;
-        let reach = sag.reach(flat[index].1, shown);
+        let middle = flat[index].1;
+        let on_panel: Vec<DVec3> =
+            piece.corners.iter().map(|&[w0, w1, w2]| centre * w0 + outline[i] * w1 + outline[j] * w2).collect();
+        let reach = sag.reach(middle, steps[index], |other| stepped(other, &on_panel), shown);
         let wall = match reach {
             [StackReach::Face { behind, ahead }, _] => StackReach::Wall { across: behind + ahead },
             [wall, _] => wall,
@@ -354,8 +428,9 @@ pub(super) fn faces_of(
                 }
             };
             let corner = |c: usize| point(piece.corners[c], piece.covered[k][c]);
-            let mut triangles: Vec<[Corner; 3]> =
-                (1..piece.corners.len() - 1).map(|c| [corner(0), corner(c), corner(c + 1)]).collect();
+            let triangles = (1..piece.corners.len() - 1).map(|c| [corner(0), corner(c), corner(c + 1)]).collect();
+            runs.push(Run { edge: i, side, kind: RunKind::Face, triangles });
+            let mut risers = Vec::new();
             // A riser down each step: the face along the normal faces the
             // lower piece, the other face faces this one. Like a rim, it is
             // lit by its own normal: in the open, and no fold shades it.
@@ -369,10 +444,12 @@ pub(super) fn faces_of(
                     ..point(ends, shown.band())
                 });
                 let low = |high: Corner| Corner { position: high.position + drop, ..high };
-                triangles.push([high_a, high_b, low(high_b)]);
-                triangles.push([high_a, low(high_b), low(high_a)]);
+                risers.push([high_a, high_b, low(high_b)]);
+                risers.push([high_a, low(high_b), low(high_a)]);
             }
-            runs.push((i, side, triangles));
+            if !risers.is_empty() {
+                runs.push(Run { edge: i, side, kind: RunKind::Riser, triangles: risers });
+            }
         }
     }
     runs

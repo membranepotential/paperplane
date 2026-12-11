@@ -20,32 +20,46 @@ use super::vertex::StackReach;
 struct Level {
     /// From the panel's middle to the level's, along the panel's normal.
     offset: f64,
+    /// How much farther the level's far face lies from the panel's near
+    /// face as drawn than `offset`: the paper of the two halves and of every
+    /// level of the stack between, grown by the factor less one.
+    grown: f64,
     /// The paper of this level between the panel and the stack's anchor.
     between: f64,
-    /// The outlines of the layers of this level that lie on the panel.
-    layers: Vec<ConvexPolygon>,
+    /// The layers of this level that lie on the panel: their panels and
+    /// outlines.
+    layers: Vec<(usize, ConvexPolygon)>,
 }
 
 impl Level {
     fn lies_at(&self, point: DVec2) -> bool {
-        self.layers.iter().any(|layer| layer.contains(point))
+        self.layers.iter().any(|(_, layer)| layer.contains(point))
     }
 }
 
 /// How far a panel steps toward its stack's anchor in each part, and how
 /// far its stack reaches from it there.
 ///
-/// At a point `q` the panel rests on the paper under it: if some level on
-/// the anchor's side of the panel lies at `q` (between the panel and the
-/// anchor, or beyond the anchor), the panel steps down by `factor` times the
-/// paper of the levels between it and the farthest such level that do not
-/// lie at `q`. Drawn, the paper is `factor` times thicker and gaps keep
-/// their width, as in the [`Spread`](super::stack::Spread); so the panels of
-/// one column agree and none crosses another. A panel with no paper under
-/// it at `q` stays where it is. Within the band of a crease that has a
-/// partner panel the panel does not step, so the joint around that crease
-/// stays where it is (the price: a narrow step where a keel's walls meet
-/// their wings).
+/// Only a stack that grows from a height inside its paper steps, such as a
+/// keel that grows from the plane of symmetry: there the layers on both
+/// sides of the anchor close onto it. A stack that grows from one of its
+/// outer faces (a pile on the mat, a wing that hangs on the keel) keeps its
+/// panels flat; what is missing under a layer leaves a hollow that the
+/// layer closes from outside.
+///
+/// At a point `q` of a panel that steps, the levels ask for a step: if some
+/// level on the anchor's side of the panel lies at `q` (between the panel
+/// and the anchor, or beyond the anchor), the panel steps toward the anchor
+/// by `factor` times the paper of the levels between it and the farthest
+/// such level that do not lie at `q`. Drawn, the paper is `factor` times
+/// thicker and gaps keep their width, as in the
+/// [`Spread`](super::stack::Spread); so the panels of one column agree and
+/// none crosses another. A panel with no paper under it at `q` stays where
+/// it is. Within the band of a crease that has a partner panel
+/// ([`Sag::holds`]) the panel does not step, so the joint around that
+/// crease stays where it is. How far each piece steps in the end, so that
+/// no piece sinks into a hollow that paper surrounds, is up to the pieces
+/// of the panel together (`piece_steps`).
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Sag {
     /// The levels, nearest to the panel first.
@@ -53,6 +67,9 @@ pub(super) struct Sag {
     /// The strips along the parts of edges with a partner across their
     /// crease, in the panel's frame.
     held: Vec<ConvexPolygon>,
+    /// True if the stack grows from a height inside its paper, so that its
+    /// layers close onto the anchor where others end.
+    closes: bool,
     factor: f64,
     thickness: f64,
     /// 1 if the anchor lies along the panel's normal, -1 against it.
@@ -61,14 +78,15 @@ pub(super) struct Sag {
 
 impl Sag {
     /// The sag of `panel`, of stack `stack`, with the layers `lying` on it
-    /// (its covers): their heights along the stack's normal and their
-    /// outlines in the panel's 2D frame. Levels farther away than the covers
-    /// reach count as lying everywhere: the panel never steps through them.
-    /// `held` are the strips where it does not step.
+    /// (its covers): their panels, their heights along the stack's normal
+    /// and their outlines in the panel's 2D frame. Levels farther away than the covers
+    /// reach ([`STACK_REACH_LAYERS`]) are left out: the panel neither steps
+    /// over them nor onto them. `held` are the strips where it does not
+    /// step.
     pub(super) fn new(
         panel: &Panel,
         stack: &StackSpread,
-        lying: &[(f64, ConvexPolygon)],
+        lying: &[(usize, f64, ConvexPolygon)],
         held: Vec<ConvexPolygon>,
         shown: &Shown,
         thickness: f64,
@@ -77,6 +95,9 @@ impl Sag {
         let sign = stack.normal.dot(panel.normal()).signum();
         let anchor = stack.spread.anchor();
         let (low, high) = (height.min(anchor), height.max(anchor));
+        let all = stack.spread.levels();
+        let (bottom, top) = (all[0] - thickness / 2.0, all[all.len() - 1] + thickness / 2.0);
+        let inside = bottom + thickness / 4.0 < anchor && anchor < top - thickness / 4.0;
         let mut levels: Vec<Level> = stack
             .spread
             .levels()
@@ -86,30 +107,78 @@ impl Sag {
             .map(|&level| {
                 let layers = lying
                     .iter()
-                    .filter(|(at, _)| (at - level).abs() < thickness / 4.0)
-                    .map(|(_, outline)| outline.clone())
+                    .filter(|(_, at, _)| (at - level).abs() < thickness / 4.0)
+                    .map(|(panel, _, outline)| (*panel, outline.clone()))
                     .collect();
                 let (from, to) = ((level - thickness / 2.0).max(low), (level + thickness / 2.0).min(high));
-                Level { offset: sign * (level - height), between: (to - from).max(0.0), layers }
+                // A level that only touches the anchor has no paper between,
+                // whichever way the heights round.
+                let between = if to - from > thickness * 1e-6 { to - from } else { 0.0 };
+                let inside = all.iter().filter(|&&other| {
+                    let (near, far) = (height.min(level), height.max(level));
+                    near + thickness / 4.0 < other && other < far - thickness / 4.0
+                });
+                let grown = (shown.factor() - 1.0) * thickness * (1 + inside.count()) as f64;
+                Level { offset: sign * (level - height), grown, between, layers }
             })
             .filter(|level| level.between > 0.0 || !level.layers.is_empty())
             .collect();
         levels.sort_by(|a, b| a.offset.abs().total_cmp(&b.offset.abs()));
         let toward = if anchor < height { -sign } else { sign };
-        Sag { levels, held, factor: shown.factor(), thickness, toward }
+        Sag { levels, held, closes: inside, factor: shown.factor(), thickness, toward }
     }
 
-    /// True if the panel can step somewhere: some paper lies between it and
-    /// its anchor.
+    /// True if the stack grows from a height inside its paper, so that its
+    /// layers close onto the anchor where others end.
+    pub(super) fn closes(&self) -> bool {
+        self.closes
+    }
+
+    /// 1 if the panel steps along its normal, -1 if against it.
+    pub(super) fn toward(&self) -> f64 {
+        self.toward
+    }
+
+    /// How deep the panel can step toward its anchor at `point` without
+    /// passing a layer between it and the anchor that lies there, as that
+    /// layer is drawn: the layer of panel `j` has stepped at least
+    /// `stepped(j).0` and at most `stepped(j).1` along the panel's normal.
+    /// The panel may step as deep as the layer, and further by the paper of
+    /// the levels between them that do not lie at `point`, grown by the
+    /// factor. Unbounded if no such layer lies there.
+    pub(super) fn deepest(&self, point: DVec2, stepped: impl Fn(usize) -> (f64, f64)) -> f64 {
+        let (mut absent, mut deepest) = (0.0, f64::INFINITY);
+        for level in self.levels.iter().filter(|level| level.offset * self.toward > 0.0 && level.between > 0.0) {
+            let mut lying = level.layers.iter().filter(|(_, layer)| layer.contains(point)).peekable();
+            if lying.peek().is_none() {
+                absent += level.between;
+            }
+            for (panel, _) in lying {
+                let (least, most) = stepped(*panel);
+                let depth = (least * self.toward).min(most * self.toward);
+                deepest = deepest.min(depth + self.factor * absent);
+            }
+        }
+        deepest
+    }
+
+    /// True if the panel can step somewhere: its stack closes, and some
+    /// paper lies between it and its anchor.
     pub(super) fn sinks(&self) -> bool {
-        self.levels.iter().any(|level| level.between > 0.0)
+        self.closes && self.levels.iter().any(|level| level.between > 0.0)
     }
 
-    /// How far the panel's paper lies from the panel at `point` of its 2D
+    /// True if `point` lies in a strip beside a crease with a partner, where
+    /// the panel does not step.
+    pub(super) fn holds(&self, point: DVec2) -> bool {
+        self.held.iter().any(|strip| strip.contains(point))
+    }
+
+    /// How far the levels ask the panel's paper to step at `point` of its 2D
     /// frame, along its normal, as drawn. The same all over a part where the
     /// same layers lie.
     pub(super) fn offset(&self, point: DVec2) -> f64 {
-        if !self.sinks() || self.held.iter().any(|strip| strip.contains(point)) {
+        if !self.sinks() {
             return 0.0;
         }
         let under: Vec<&Level> = self.levels.iter().filter(|level| level.offset * self.toward > 0.0).collect();
@@ -122,22 +191,32 @@ impl Sag {
     /// How far the paper stacked with the panel reaches from each of its
     /// faces at `point`, as drawn: for the face along the normal and for the
     /// face against it, in the order of [`SIDES`](super::crevice::SIDES).
-    /// The levels that lie there count; so a wall of a keel whose other
-    /// wall lies on it only near the nose reaches across both walls there
-    /// and across its own layer behind the nose.
-    pub(super) fn reach(&self, point: DVec2, shown: &Shown) -> [StackReach; 2] {
+    /// The layers that lie there count, where they are drawn: the piece of
+    /// the panel there has stepped `step` along the normal, and the layer of
+    /// panel `j` over the piece at least `stepped(j).0` and at most
+    /// `stepped(j).1` ([`piece_steps`](super::faces::piece_steps)); the reach
+    /// takes the far one. So a wall of a keel whose other wall lies on it
+    /// only near the nose reaches across both walls there and across its own
+    /// layer behind the nose, and a piece held back from its step, or a layer
+    /// held back from its, is reached across the gap that is drawn.
+    pub(super) fn reach(
+        &self,
+        point: DVec2,
+        step: f64,
+        stepped: impl Fn(usize) -> (f64, f64),
+        shown: &Shown,
+    ) -> [StackReach; 2] {
         let extent = |side: f64| {
-            // Drawn from the panel's middle to each level's: the real
-            // distance, the paper between grown by the factor, less the
-            // paper of the levels between that do not lie here.
-            let (mut paper, mut absent, mut reach) = (self.thickness, 0.0, 0.0_f64);
+            // Drawn from the panel's face to each layer's far face: as
+            // spread, and what the two have stepped against each other.
+            let mut reach = 0.0_f64;
             for level in self.levels.iter().filter(|level| level.offset * side > 0.0) {
-                if level.lies_at(point) {
-                    reach = level.offset.abs() + (self.factor - 1.0) * paper - self.factor * absent;
-                } else {
-                    absent += self.thickness;
+                let spread = level.offset.abs() + level.grown;
+                for (panel, _) in level.layers.iter().filter(|(_, layer)| layer.contains(point)) {
+                    let (least, most) = stepped(*panel);
+                    let far = if side > 0.0 { most } else { least };
+                    reach = reach.max(spread + side * (far - step));
                 }
-                paper += self.thickness;
             }
             reach
         };
