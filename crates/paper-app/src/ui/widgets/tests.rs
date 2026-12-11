@@ -5,12 +5,20 @@
 use std::cell::Cell;
 
 use egui::epaint::{ClippedShape, RectShape};
-use egui::{Event, FontFamily, Modifiers, PointerButton, RawInput};
+use egui::{
+    Align2, Color32, Event, FontFamily, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, Ui, UiBuilder, Vec2,
+};
 
+use super::magnifier::{RIM_CORNERS, clip_polygon_to_circle, clip_to_circle, lens_centre};
 use super::*;
-use crate::pictures::Picture;
+use crate::pictures::{Picture, PictureState};
+use crate::screen::{GhostTone, MarkKind};
+use crate::state::Step;
 use crate::ui::dump::{self, ShownText};
-use crate::ui::registry::Registry;
+use crate::ui::pen::Pen;
+use crate::ui::registry::{self, Registry, TestId};
+use crate::ui::text;
+use crate::ui::theme::{self, Metrics};
 
 /// A window of 400 by 600 points that shows one piece of interface.
 struct Bench {
