@@ -107,12 +107,13 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D73](interface/README.md#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending) | A switch "Paper bends", off at the start, flies the same throw stiff or bending | [interface/](interface/README.md) |
 | [D75](rendering/README.md#d75-the-planes-shadow-map-moves-with-the-plane) | The plane's shadow map moves with the plane | [rendering/](rendering/README.md) |
 | [D76](rendering/README.md#d76-what-a-turning-fold-changes-lies-in-a-vertex-buffer-of-its-own) | What a turning fold changes lies in a vertex buffer of its own | [rendering/](rendering/README.md) |
+| [D78](architecture/logging.md#d78-no-file-of-a-session-holds-the-home-folder) | No file of a session holds the home folder | [architecture/](architecture/logging.md) |
 
 ## Topics
 
 | Folder | Topic | Decisions | Crates |
 |---|---|---|---|
-| [architecture/](architecture/README.md) | Stack, crates, data flow, conventions, tests, web | D1 to D4, D63 to D65 | all |
+| [architecture/](architecture/README.md) | Stack, crates, data flow, conventions, tests, web | D1 to D4, D63 to D65, D78 | all |
 | [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9, D19, D27, D40, D43 to D45, D71 | `paper-geom`, `paper-fold` |
 | [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17, D20 to D26, D28 to D30, D36, D46 to D49, D55, D60 to D62, D68 to D70 | `paper-flight`, `paper-cli` |
 | [rendering/](rendering/README.md) | Look, render passes, paper mesh and shader, cameras | D14, D15, D31 to D35, D53, D66, D67, D75, D76 | `paper-render`, `paper-app` |
