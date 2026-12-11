@@ -2,9 +2,9 @@
 
 *Researched on 2026-12-11 (round I), after the owner's first measurement by hand. Every number below comes from a source opened in this round, unless it is marked **search summary only** (read in a search result, not in the source) or **unverified**. Numbers marked **our calculation** were computed here from the cited inputs; the two scripts are kept outside git (see [Our calculations](#our-calculations)).*
 
-*Second pass, same day: the owner fetched four papers that the first pass could not reach (Pradier et al. 2016, Thiria and Adda-Bedia 2011, Yoshihara and Yoshinobu 2014, and Liu and Hsiao 2012). They were read first-hand; values marked **read from figure** were taken off a plot rendered at 200 to 300 dpi, with the reading error given. The copies stay with the owner, outside the repository.*
+*Second pass, same day: the owner fetched four papers that the first pass could not reach (Pradier et al. 2016, Thiria and Adda-Bedia 2011, Yoshihara and Yoshinobu 2014, and Liu and Hsiao 2012). They were read first-hand; values marked **read from figure** were taken off a plot rendered at 200 to 300 dpi, with the reading error given. The copies lie in the folder `library/` of the checkout, which git ignores.*
 
-*Third pass, 2026-12-11: the owner fetched the first two items of the second pass's list "To fetch", Grey, Scarpa and Schenk (2020) and Fellers (1997). Both were read first-hand, text and figures; figures were rendered at 200 to 400 dpi and read by eye, with the reading error given. The copies stay with the owner, outside the repository. What changed against the second pass is listed at the end of the outcome.*
+*Third pass, 2026-12-11: the owner fetched the first two items of the second pass's list "To fetch", Grey, Scarpa and Schenk (2020) and Fellers (1997). Both were read first-hand, text and figures; figures were rendered at 200 to 400 dpi and read by eye, with the reading error given. The copies lie in the folder `library/` of the checkout, which git ignores. What changed against the second pass is listed at the end of the outcome.*
 
 Back to the [docs index](../README.md).
 
