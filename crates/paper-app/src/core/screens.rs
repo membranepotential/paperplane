@@ -11,7 +11,7 @@ use super::scene::{
 };
 use super::{Core, SceneFrame};
 use crate::fold_stage::{self, FoldTab};
-use crate::gallery;
+use crate::gallery::{self, Item};
 use crate::plane::FlightReady;
 use crate::screen::{
     Areas, CameraRequest, Destination, GalleryFrame, OpenPlane, PanelAreas, Pointer, Projection, Request, ScreenFrame,
@@ -55,8 +55,10 @@ impl Core {
         let below_top_bar = Rect::from_min_max(layout.top_bar.left_bottom(), layout.screen.max);
         widgets::bar(ui, "gallery", below_top_bar);
         let top_bar = self.top_bar(ui, layout, covered);
+        // The step control acts on the plane whose page shows (D86).
+        let on_the_page = self.app.gallery.on_the_page().map(|(item, _)| item);
         if let ScreenMut::Gallery { state, shelf, current } = self.app.screen_mut() {
-            let frame = GalleryFrame { area: layout.content, pictures: &self.pictures, dt };
+            let frame = GalleryFrame { area: layout.content, pictures: &self.pictures, dt, quit: self.shell.can_quit };
             let withheld = covered.screen.then(|| Withheld::take(ui.ctx()));
             let shown = gallery::show(ui, &frame, state, shelf, current);
             // As after a step's screen: behind a dialog the gallery drew in
@@ -69,7 +71,12 @@ impl Core {
             if let Some(choice) = shown.choice {
                 self.gallery_choice(choice);
             } else if let Some(request) = top_bar.request.filter(|_| chrome) {
-                self.change_screen(ui.ctx(), request);
+                match (request, on_the_page) {
+                    (Request::GoTo(step), Some(item)) => {
+                        self.gallery_choice(gallery::Choice::Open(OpenPlane { item, at: Destination::Step(step) }));
+                    }
+                    _ => self.change_screen(ui.ctx(), request),
+                }
             }
             self.shell.menu_open |= top_bar.opens_menu && chrome;
         }
@@ -83,16 +90,24 @@ impl Core {
         (scene, top_bar.menu)
     }
 
-    /// Replaces the plane in work by the one the player chose in the gallery
-    /// and opens the step they chose it for.
-    pub(super) fn open_from_gallery(&mut self, OpenPlane { origin, to }: OpenPlane) {
-        match to {
-            Destination::FoldFromStart => self.app.open_plane_at_the_sheet(origin),
-            Destination::Throw => {
+    /// Replaces the plane in work by the one the player chose and opens it
+    /// where they chose. A saved plane the shelf no longer has opens
+    /// nothing.
+    pub(super) fn replace(&mut self, OpenPlane { item, at }: OpenPlane) {
+        let opened = match item {
+            Item::Gallery(origin) => {
                 self.app.open_plane(origin);
-                // Throw opens only for a plane that flies; otherwise Fold stays.
-                self.open_step(Step::Throw);
+                true
             }
+            Item::Shelf(id) => self.app.open_saved(id),
+        };
+        if !opened {
+            return;
+        }
+        match at {
+            Destination::FoldFromStart => self.app.fold.start_at_the_sheet(),
+            // Throw opens only for a plane that flies; otherwise Fold stays.
+            Destination::Step(step) => self.open_step(step),
         }
     }
 

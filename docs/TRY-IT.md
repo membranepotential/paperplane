@@ -37,7 +37,7 @@ Paperplane keeps a log of each session on your machine: what you did and what th
 
 ## A first round, ten minutes
 
-1. **Gallery.** Click a plane's card. Its page opens with a picture you can turn, five fixed views, its facts and its fold steps. Check here whether a plane looks crooked.
+1. **Gallery.** Click a plane's card. Its page opens with a picture you can turn, five fixed views, its facts and its fold steps. Check here whether a plane looks crooked. New on 2026-12-11: the large button "Open this plane" takes the plane into work, and the step tabs at the top (Fold, Shape, Throw) now open the plane on the page, not the one you had before. If your plane has changes that are not saved, the program asks first and offers "Save mine first".
 2. **Watch a plane being folded.** On the plane's page press "Fold it step by step". In the Fold step, select rows in the "Steps" list or use the arrow keys to walk through the folds.
 3. **Fold your own.** Open "Blank A4 sheet" from the gallery.
    1. With the tool "Point to point", drag a corner of the sheet onto another point. Round marks show the points a fold can use. While you drag, the fold line and the paper that will move are shown.
@@ -54,12 +54,13 @@ Paperplane keeps a log of each session on your machine: what you did and what th
    2. "Exact values" in the throw panel: set speed and angles, press "Throw".
    3. After the landing, read the result card and try "Throw again", "Slow-motion replay" and "Throw it 20 times".
    4. New on 2026-12-11: a red mark "can fold up" on the speed slider. It is the slowest speed at which a test throw at the set angle folded the plane up. The program finds it by test throws in the background; meanwhile a line of the throw panel says "Looking for the speed it can fold up at." Nothing in the panel moves when the line goes or the mark comes. Only The Basic and The Stable have such a mark. A throw in the first second after a plane enters the Throw step waits with "One moment" and then flies.
-6. **Save your plane.** New on 2026-12-10.
-   1. With a plane open, choose "Save as a copy" in the menu (≡ at the top right). A line under the top bar says "Added … to My planes.", and the top bar shows the plane's name.
-   2. Fold something more. The name gets ", changed". "Save" in the menu, or Ctrl+S, saves it.
-   3. Close the window or the browser tab and start again. The plane and the step you were on are back.
-   4. In the gallery, "My planes" shows each saved plane with a picture. Its page has Rename, Duplicate, "Save to a file" and Delete.
-   5. "Save to a file" writes a `.paperplane` file: natively into the folder `Documents/Paperplane` (the notice offers "Show the folder"), in the browser as a download. "Open a file" in the gallery opens one again; natively you can also drop the file onto the window.
+6. **Save your plane.** New on 2026-12-10; naming new on 2026-12-11.
+   1. With a plane open, choose "Save as a copy" in the menu (≡ at the top right). A dialog asks for the name, with one filled in and selected: type a name and press Enter, or Escape to cancel. An empty name, or one that a saved plane has already, is refused with a sentence under the field. A line under the top bar says "Added … to My planes.", and the top bar shows the plane's name.
+   2. Fold something more. The name gets ", changed". "Save" in the menu, or Ctrl+S, saves it without asking again.
+   3. "Rename" in the menu renames the saved plane you work on.
+   4. Close the window or the browser tab and start again. The plane and the step you were on are back. Natively, "Quit Paperplane" at the bottom of the menu does the same; with unsaved changes it first says that Paperplane keeps them for the next start.
+   5. In the gallery, "My planes" shows each saved plane with a picture. Its page has Rename, Duplicate, "Save to a file" and Delete.
+   6. "Save to a file" writes a `.paperplane` file: natively into the folder `Documents/Paperplane` (the notice offers "Show the folder"), in the browser as a download. "Open a file" in the gallery opens one again; natively you can also drop the file onto the window.
 7. **A classic dart by hand**, if you want a full test of the fold screen: fold the sheet in half along its length and open it again (a "Crease" along the centre line), fold both top corners to the centre line, fold the new slanted edges to the centre line, fold the plane in half, fold each wing down. A test in the repository does exactly this through the screen and gets the same plane as the preset.
 
 ## What we would like to hear

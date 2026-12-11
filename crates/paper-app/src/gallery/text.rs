@@ -25,11 +25,10 @@ pub const MY_PLANES: &str = "My planes";
 pub const SHELF_EMPTY: &str = "Planes you save show here. Fold a plane, then choose Save in the menu.";
 /// The line under a saved plane's name on its page.
 pub const SAVED_DESCRIPTION: &str = "One of your planes.";
-pub const GO_ON_FOLDING: &str = "Go on folding";
 pub const DUPLICATE: &str = "Duplicate";
 pub const DELETE: &str = "Delete";
 pub const KEEP_IT: &str = "Keep it";
-pub use crate::storage::text::{CANCEL, NAME_NEEDED, OPEN_FILE, RENAME, RENAME_TITLE, SAVE_TO_FILE, delete_question};
+pub use crate::storage::text::{OPEN_FILE, RENAME, SAVE_TO_FILE, delete_question};
 
 /// The quiet heading over the planes of one kind.
 pub fn kind_heading(kind: PlaneKind) -> &'static str {
@@ -76,6 +75,9 @@ pub enum Problem {
 // The page of one plane.
 
 pub const BACK: &str = "Back";
+/// The page's main action (D86), and the button of the question before it
+/// replaces a plane with unsaved changes: the same name through the flow.
+pub use crate::ui::text::{OPEN_PLANE, QUIT};
 pub const FOLD_IT: &str = "Fold it step by step";
 pub const THROW_IT: &str = "Throw it";
 pub const TURN_HINT: &str = "Drag to turn, scroll or pinch to zoom.";

@@ -18,6 +18,15 @@ pub fn primary_button(ui: &mut Ui, id: TestId, label: &str, enabled: bool) -> Re
     button(ui, id, label, Look::Primary, enabled, Vec2::new(width, metrics.control_height))
 }
 
+/// The one large filled button of a page whose main action stands above
+/// everything else, such as "Open this plane" on a plane's page (D86): as
+/// wide as its panel, as high as a bar, with its label in the title's size.
+pub fn main_button(ui: &mut Ui, id: TestId, label: &str, enabled: bool) -> Response {
+    let metrics = metrics(ui);
+    let width = ui.available_width();
+    button(ui, id, label, Look::Main, enabled, Vec2::new(width, metrics.bar_height()))
+}
+
 /// An outlined button as wide as its panel, for the actions beside the main
 /// one, such as "Replay".
 pub fn secondary_button(ui: &mut Ui, id: TestId, label: &str, enabled: bool) -> Response {
@@ -152,15 +161,22 @@ pub fn menu_button(ui: &mut Ui, id: TestId, label: Option<&str>, icon: Icon, nam
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Look {
     Primary,
-    Tool { selected: bool },
+    /// A primary button with its label in the title's size and weight.
+    Main,
+    Tool {
+        selected: bool,
+    },
 }
 
 /// A painted button with the states of D18: hover, pressed, focus, disabled.
 pub(super) fn button(ui: &mut Ui, id: TestId, label: &str, look: Look, enabled: bool, min_size: Vec2) -> Response {
     let metrics = metrics(ui);
+    let font = match look {
+        Look::Main => FontId::new(theme::TEXT_TITLE, theme::bold()),
+        Look::Primary | Look::Tool { .. } => FontId::proportional(theme::TEXT_BODY),
+    };
     // Laid out before the state is known: `paint_centred` fills in the colour.
-    let galley =
-        ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(theme::TEXT_BODY), Color32::PLACEHOLDER);
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER);
     let size = Vec2::new((galley.size().x + 2.0 * metrics.button_padding).max(min_size.x), min_size.y);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(size, sense);
@@ -171,9 +187,9 @@ pub(super) fn button(ui: &mut Ui, id: TestId, label: &str, look: Look, enabled: 
         let hovered = enabled && response.hovered();
         let (fill, border, colour) = match look {
             _ if !enabled => (theme::PAPER, theme::GRID, theme::PENCIL),
-            Look::Primary if pressed => (theme::PENCIL, theme::PENCIL, theme::PAPER),
-            Look::Primary if hovered => (theme::INK_HOVER, theme::INK_HOVER, theme::PAPER),
-            Look::Primary => (theme::INK, theme::INK, theme::PAPER),
+            Look::Primary | Look::Main if pressed => (theme::PENCIL, theme::PENCIL, theme::PAPER),
+            Look::Primary | Look::Main if hovered => (theme::INK_HOVER, theme::INK_HOVER, theme::PAPER),
+            Look::Primary | Look::Main => (theme::INK, theme::INK, theme::PAPER),
             Look::Tool { selected: true } => (theme::INK, theme::INK, theme::PAPER),
             Look::Tool { selected: false } if pressed => (theme::INK_HOVER, theme::INK, theme::PAPER),
             Look::Tool { selected: false } if hovered => (theme::GRID, theme::INK, theme::INK),

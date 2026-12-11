@@ -58,6 +58,17 @@ fn menu(app: &mut Headless, entry: &str) {
     app.click(entry).unwrap_or_else(|error| panic!("{entry}: {error:?}"));
 }
 
+/// "Save" or "Save as a copy" in the menu, and where it asks for a name,
+/// Enter on the name it suggests (D87).
+fn save(app: &mut Headless, entry: &str) {
+    menu(app, entry);
+    app.advance(0.1);
+    if app.is_visible("save-plane-field") || app.is_visible("copy-plane-field") {
+        app.key(Key::Enter);
+        app.advance(0.1);
+    }
+}
+
 fn notice(app: &Headless) -> &str {
     app.core().saving_notice().unwrap_or("")
 }
@@ -82,7 +93,7 @@ fn open_page(app: &mut Headless, id: PlaneId) {
 fn save_then_change_then_save_again_keeps_one_plane() {
     let mut app = desktop(own_plane());
     assert_eq!(app.core().app().plane_name(), "Blank A4 sheet, changed");
-    menu(&mut app, "menu-save");
+    save(&mut app, "menu-save");
     assert_eq!(notice(&app), "Saved “My plane” in My planes.");
     assert!(app.is_visible("saving-notice"));
     assert_eq!(app.core().app().plane_name(), "My plane");
@@ -108,12 +119,13 @@ fn a_preset_is_never_overwritten_and_save_as_a_copy_gives_a_second_plane() {
     let mut app = desktop(App::new(Origin::Preset(Preset::ClassicDart)));
     app.click("app-menu").unwrap();
     assert!(!app.is_visible("menu-save"), "a preset offers no Save");
-    app.click("menu-save-copy").unwrap();
+    app.key(Key::Escape);
+    save(&mut app, "menu-save-copy");
     assert_eq!(notice(&app), "Added “Classic dart (copy)” to My planes.");
     let first = app.core().app().saved_as().expect("the copy is the plane in work");
 
     change(&mut app);
-    menu(&mut app, "menu-save-copy");
+    save(&mut app, "menu-save-copy");
     assert_eq!(notice(&app), "Added “Classic dart (copy 2)” to My planes.");
     assert_eq!(saved_ids(&app).len(), 2);
     assert_ne!(app.core().app().saved_as(), Some(first));
@@ -123,7 +135,7 @@ fn a_preset_is_never_overwritten_and_save_as_a_copy_gives_a_second_plane() {
 #[test]
 fn a_saved_plane_is_renamed_in_its_dialog_with_the_keyboard() {
     let mut app = desktop(own_plane());
-    menu(&mut app, "menu-save");
+    save(&mut app, "menu-save");
     let id = app.core().app().saved_as().unwrap();
     open_page(&mut app, id);
     assert!(app.is_visible("gallery-rename"));
@@ -164,7 +176,7 @@ fn a_saved_plane_is_renamed_in_its_dialog_with_the_keyboard() {
 #[test]
 fn a_saved_plane_duplicates_deletes_and_opens_after_the_question() {
     let mut app = desktop(own_plane());
-    menu(&mut app, "menu-save");
+    save(&mut app, "menu-save");
     let id = app.core().app().saved_as().unwrap();
     change(&mut app);
     open_page(&mut app, id);
@@ -234,7 +246,7 @@ fn a_picked_file_that_is_no_plane_is_refused_in_one_sentence() {
 fn a_full_store_says_so_and_loses_nothing() {
     let mut app = with_storage(own_plane(), MemoryStore::with_room(10), MemoryFiles::default(), false, PHONE);
     let before = app.core().app().plane.program().clone();
-    menu(&mut app, "menu-save");
+    save(&mut app, "menu-save");
     assert_eq!(notice(&app), "Paperplane could not save: the disk is full. Free some space, then try again.");
     assert!(app.core().app().unsaved(), "the plane stays as it was, with its changes");
     assert_eq!(app.core().app().plane.program(), &before);
@@ -297,7 +309,7 @@ fn a_long_name_never_overlaps_the_steps() {
     assert_eq!(name.chars().count(), 60);
     for width in [320.0, 720.0, 1280.0] {
         let mut app = desktop(own_plane());
-        menu(&mut app, "menu-save");
+        save(&mut app, "menu-save");
         let id = app.core().app().saved_as().unwrap();
         app.core_mut().app_mut().rename(id, crate::storage::PlaneName::new(name).unwrap()).unwrap();
         app.resize(width, 800.0);
@@ -381,11 +393,11 @@ fn a_dropped_file_asks_before_it_replaces_unsaved_work() {
 fn another_window_renames_and_duplicates_the_plane_as_it_is_stored() {
     let shared = SharedStore::default();
     let mut a = with_storage(own_plane(), shared.clone(), MemoryFiles::default(), false, DESKTOP);
-    menu(&mut a, "menu-save");
+    save(&mut a, "menu-save");
     let id = a.core().app().saved_as().unwrap();
     let mut b = with_storage(App::start(), shared.clone(), MemoryFiles::default(), false, DESKTOP);
     change(&mut a);
-    menu(&mut a, "menu-save");
+    save(&mut a, "menu-save");
     let saved = a.core().app().plane.program().clone();
 
     b.core_mut().app_mut().rename(id, name("Glider")).unwrap();
@@ -397,7 +409,7 @@ fn another_window_renames_and_duplicates_the_plane_as_it_is_stored() {
     assert_eq!(library.program(copy), Some(&saved), "the copy has the stored program");
 
     change(&mut a);
-    menu(&mut a, "menu-save");
+    save(&mut a, "menu-save");
     assert_eq!(notice(&a), "Saved “Glider” in My planes.", "a Save keeps the name b gave");
 }
 
@@ -406,7 +418,7 @@ fn another_window_renames_and_duplicates_the_plane_as_it_is_stored() {
 #[test]
 fn a_deleted_plane_in_work_keeps_its_last_name_after_a_restart() {
     let mut app = with_storage(own_plane(), MemoryStore::default(), MemoryFiles::default(), true, DESKTOP);
-    menu(&mut app, "menu-save");
+    save(&mut app, "menu-save");
     let id = app.core().app().saved_as().unwrap();
     app.core_mut().app_mut().rename(id, name("Long glider")).unwrap();
     app.core_mut().app_mut().delete(id).unwrap();
@@ -414,7 +426,7 @@ fn a_deleted_plane_in_work_keeps_its_last_name_after_a_restart() {
 
     let mut again = restarted(&app);
     assert_eq!(again.core().app().plane_name(), "Long glider, changed");
-    menu(&mut again, "menu-save");
+    save(&mut again, "menu-save");
     assert_eq!(notice(&again), "Saved “Long glider” in My planes.");
     assert_eq!(again.core().app().saved_as(), Some(id));
 }
@@ -424,7 +436,7 @@ fn a_deleted_plane_in_work_keeps_its_last_name_after_a_restart() {
 #[test]
 fn a_new_plane_never_gets_the_id_of_the_plane_in_work() {
     let mut app = with_storage(own_plane(), MemoryStore::default(), MemoryFiles::default(), true, DESKTOP);
-    menu(&mut app, "menu-save");
+    save(&mut app, "menu-save");
     let id = app.core().app().saved_as().unwrap();
     assert_eq!(id, Ids::new(7).draw(), "the library of these tests draws this id first");
     app.core_mut().app_mut().delete(id).unwrap();
@@ -435,7 +447,7 @@ fn a_new_plane_never_gets_the_id_of_the_plane_in_work() {
     let file = PlaneFile { name: name("Opened"), program: Preset::ClassicDart.program() };
     let (opened, _) = again.core_mut().app_mut().add_file(&file.to_text(), "Opened.paperplane").unwrap();
     assert_ne!(opened, id, "the file's plane has an id of its own");
-    menu(&mut again, "menu-save");
+    save(&mut again, "menu-save");
     let mut names = shelf_names(&again);
     names.sort();
     assert_eq!(names, ["My plane", "Opened"], "the Save put the plane in work back, beside the file's plane");
@@ -448,15 +460,15 @@ fn a_new_plane_never_gets_the_id_of_the_plane_in_work() {
 fn save_never_overwrites_a_plane_this_program_cannot_read() {
     let mut shared = SharedStore::default();
     let mut app = with_storage(own_plane(), shared.clone(), MemoryFiles::default(), false, DESKTOP);
-    menu(&mut app, "menu-save");
+    save(&mut app, "menu-save");
     let id = app.core().app().saved_as().unwrap();
     let newer = stored(&app, StoreKey::Plane(id)).unwrap().replace("format: 1", "format: 9");
     shared.write(StoreKey::Plane(id), &newer).unwrap();
     change(&mut app);
-    menu(&mut app, "menu-save");
+    save(&mut app, "menu-save");
     assert_eq!(stored(&app, StoreKey::Plane(id)), Some(newer), "the newer plane stays");
     assert!(notice(&app).contains("Save as a copy"), "{}", notice(&app));
-    menu(&mut app, "menu-save-copy");
+    save(&mut app, "menu-save-copy");
     assert!(notice(&app).starts_with("Added"), "{}", notice(&app));
 }
 
@@ -538,17 +550,22 @@ fn second_window(shared: &SharedStore) -> Headless {
 fn a_plane_another_window_deleted_or_rewrote_is_left_alone_and_the_player_reads_why() {
     let mut shared = SharedStore::default();
     let mut a = with_storage(own_plane(), shared.clone(), MemoryFiles::default(), false, DESKTOP);
-    menu(&mut a, "menu-save");
+    save(&mut a, "menu-save");
     let id = a.core().app().saved_as().unwrap();
-    let choices = || [Choice::Rename { id, name: name("Glider") }, Choice::Duplicate(id), Choice::SaveToFile(id)];
+    let choices: [fn(&mut Core, PlaneId); 3] = [
+        |core, id| core.named(asking::Naming::Rename(id), name("Glider")),
+        |core, id| core.gallery_choice(Choice::Duplicate(id)),
+        |core, id| core.gallery_choice(Choice::SaveToFile(id)),
+    ];
+    let put_back = |a: &mut Headless| a.core_mut().app_mut().save_again().expect("on the shelf").expect("put back");
 
-    for choice in choices() {
+    for choice in choices {
         let mut b = second_window(&shared);
         shared.remove(StoreKey::Plane(id)).unwrap();
-        b.core_mut().gallery_choice(choice);
+        choice(b.core_mut(), id);
         assert_eq!(notice(&b), "“My plane” is no longer in My planes; another window deleted it.");
         assert_eq!(b.core().app().library().store().planes().unwrap(), [], "nothing was written");
-        a.core_mut().app_mut().save().expect("a puts the plane back");
+        put_back(&mut a);
     }
 
     let newer = stored(&a, StoreKey::Plane(id)).unwrap().replace("format: 1", "format: 9");
@@ -558,15 +575,15 @@ fn a_plane_another_window_deleted_or_rewrote_is_left_alone_and_the_player_reads_
         "A newer Paperplane has saved “My plane” meanwhile, so this one cannot write it to a file. \
          Save it to a file in the newer Paperplane.",
     ];
-    for (choice, told) in choices().into_iter().zip(told) {
+    for (choice, told) in choices.into_iter().zip(told) {
         let mut b = second_window(&shared);
         shared.write(StoreKey::Plane(id), &newer).unwrap();
-        b.core_mut().gallery_choice(choice);
+        choice(b.core_mut(), id);
         assert_eq!(notice(&b), told);
         assert_eq!(stored(&b, StoreKey::Plane(id)), Some(newer.clone()), "the newer plane stays");
         assert_eq!(b.core().app().library().store().planes().unwrap(), [id], "and no copy was made");
         shared.remove(StoreKey::Plane(id)).unwrap();
-        a.core_mut().app_mut().save().expect("a puts the plane back");
+        put_back(&mut a);
     }
 }
 
@@ -596,7 +613,7 @@ fn a_damaged_record_says_where_it_was_set_aside_and_promises_nothing() {
 #[test]
 fn what_matters_is_read_from_the_store_not_from_the_shelf_shown() {
     let mut app = with_storage(own_plane(), MemoryStore::default(), MemoryFiles::default(), true, DESKTOP);
-    menu(&mut app, "menu-save");
+    save(&mut app, "menu-save");
     app.core_mut().keep_now();
     let again = with_storage(
         App::start(),
@@ -609,11 +626,180 @@ fn what_matters_is_read_from_the_store_not_from_the_shelf_shown() {
 
     let shared = SharedStore::default();
     let mut a = with_storage(own_plane(), shared.clone(), MemoryFiles::default(), false, DESKTOP);
-    menu(&mut a, "menu-save");
+    save(&mut a, "menu-save");
     let id = a.core().app().saved_as().unwrap();
     let mut b = second_window(&shared);
     change(&mut a);
-    menu(&mut a, "menu-save");
+    save(&mut a, "menu-save");
     let file = b.core_mut().app_mut().file_of_saved(id).expect("the plane is stored");
     assert_eq!(PlaneFile::read(&file.text, "").unwrap().program, *a.core().app().plane.program());
+}
+
+/// Empties the focused name field, as Ctrl+A and Backspace do.
+fn clear_field(app: &mut Headless) {
+    let backspace = Event::Key {
+        key: Key::Backspace,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    app.send([command(Key::A), backspace]);
+    app.advance(0.1);
+}
+
+fn types(app: &mut Headless, text: &str) {
+    app.send([Event::Text(text.to_owned())]);
+    app.advance(0.1);
+}
+
+/// D87, request 92: the first "Save" asks for a name, filled in and
+/// selected, so typing replaces it; Escape saves nothing, Enter saves, and
+/// a later "Save" asks nothing.
+#[test]
+fn the_first_save_asks_for_a_name_and_later_saves_do_not() {
+    let mut app = desktop(own_plane());
+    menu(&mut app, "menu-save");
+    app.advance(0.1);
+    assert!(app.is_visible("save-plane-field"), "the first save asks for a name");
+    assert!(app.shows_text("My plane"), "a name is filled in");
+    app.key(Key::Escape);
+    app.advance(0.1);
+    assert!(!app.is_visible("save-plane-field"));
+    assert_eq!((saved_ids(&app), app.step()), (vec![], Some(Step::Fold)), "nothing saved, the step stays");
+
+    menu(&mut app, "menu-save");
+    app.advance(0.1);
+    types(&mut app, "Long glider");
+    app.key(Key::Enter);
+    app.advance(0.1);
+    assert!(!app.is_visible("save-plane-field"));
+    assert_eq!(notice(&app), "Saved “Long glider” in My planes.");
+    assert_eq!(app.core().app().plane_name(), "Long glider");
+
+    change(&mut app);
+    menu(&mut app, "menu-save");
+    app.advance(0.1);
+    assert!(!app.is_visible("save-plane-field"), "a later save asks nothing");
+    assert_eq!((app.core().app().plane_name(), saved_ids(&app).len()), ("Long glider".to_owned(), 1));
+}
+
+/// D87: an empty or taken name keeps the dialog open and says why, in a
+/// line kept for it, so that neither the field nor the buttons move; the
+/// button is off and Enter does nothing until the name can be taken.
+#[test]
+fn a_taken_or_empty_name_is_refused_in_place() {
+    use crate::storage::text::{NAME_NEEDED, NAME_TAKEN};
+
+    let mut app = desktop(App::new(Origin::Preset(Preset::ClassicDart)));
+    save(&mut app, "menu-save-copy");
+    menu(&mut app, "menu-save-copy");
+    app.advance(0.1);
+    let controls = |app: &Headless| {
+        let control = |name: &str| app.control(name).unwrap_or_else(|| panic!("{name} shows"));
+        (control("copy-plane-field"), control("copy-plane-confirm"))
+    };
+    let (field, confirm) = controls(&app);
+    assert!(confirm.enabled, "the name filled in, “Classic dart (copy 2)”, is free");
+
+    for (typed, problem) in [("Classic dart (copy)", NAME_TAKEN), ("", NAME_NEEDED)] {
+        clear_field(&mut app);
+        types(&mut app, typed);
+        assert!(app.shows_text(problem), "{typed:?} is refused with {problem:?}");
+        let (field_now, confirm_now) = controls(&app);
+        assert!(!confirm_now.enabled);
+        assert_eq!((field_now.rect, confirm_now.rect), (field.rect, confirm.rect), "the message moves nothing");
+        app.key(Key::Enter);
+        app.advance(0.1);
+        assert!(app.is_visible("copy-plane-field"), "Enter does not take {typed:?}");
+    }
+
+    clear_field(&mut app);
+    types(&mut app, "Dart for the hall");
+    app.key(Key::Enter);
+    app.advance(0.1);
+    assert_eq!(notice(&app), "Added “Dart for the hall” to My planes.");
+    assert_eq!(saved_ids(&app).len(), 2, "no plane got a number it was not given");
+}
+
+/// Request 93: "Rename" in the menu of a step renames the saved plane in
+/// work with the dialog of its page; a plane not on the shelf has none.
+#[test]
+fn the_plane_in_work_is_renamed_from_the_menu() {
+    let mut app = desktop(own_plane());
+    app.click("app-menu").unwrap();
+    assert!(!app.is_visible("menu-rename"), "not yet on the shelf");
+    app.key(Key::Escape);
+    save(&mut app, "menu-save");
+    let id = app.core().app().saved_as().unwrap();
+
+    menu(&mut app, "menu-rename");
+    app.advance(0.1);
+    assert!(app.is_visible("rename-plane-field"));
+    assert!(app.control("rename-plane-confirm").unwrap().enabled, "a plane may keep its own name");
+    types(&mut app, "Long glider");
+    app.key(Key::Enter);
+    app.advance(0.1);
+    assert!(!app.is_visible("rename-plane-field"));
+    assert_eq!(app.core().app().library().get(id).unwrap().plane.name.as_str(), "Long glider");
+    assert_eq!((app.core().app().plane_name(), app.step()), ("Long glider".to_owned(), Some(Step::Fold)));
+}
+
+/// D86: "Save mine first" in the question before another plane opens
+/// saves the plane in work, through the name dialog on its first save,
+/// and then opens the plane chosen.
+#[test]
+fn save_mine_first_saves_the_plane_in_work_then_opens_the_other() {
+    let mut app = desktop(own_plane());
+    menu(&mut app, "menu-gallery");
+    app.click("plane-classic_dart").unwrap();
+    app.click("gallery-open").unwrap();
+    app.advance(0.1);
+    assert!(app.shows_text(&crate::ui::text::replace_plane(
+        "Blank A4 sheet",
+        "Classic dart",
+        app.core().app().unsaved_changes()
+    )));
+    app.click("replace-plane-save").unwrap();
+    app.advance(0.1);
+    assert!(app.is_visible("save-plane-field"), "a first save asks for the name");
+    types(&mut app, "Mine");
+    app.key(Key::Enter);
+    app.advance(0.1);
+    assert_eq!(app.core().app().library().planes()[0].plane.name.as_str(), "Mine");
+    assert_eq!(app.step(), Some(Step::Fold));
+    assert_eq!(app.core().app().plane.program(), &Preset::ClassicDart.program(), "then the dart opened");
+}
+
+/// Request 91 and D87: "Quit Paperplane", natively only. Without unsaved
+/// changes it quits at once; with them it says first what is kept, and
+/// "Cancel" stays.
+#[test]
+fn quit_says_first_what_happens_to_unsaved_changes() {
+    let mut browser = desktop(own_plane());
+    browser.click("app-menu").unwrap();
+    assert!(!browser.is_visible("menu-quit"), "a page cannot quit");
+
+    for keeps in [true, false] {
+        let mut app = with_storage(own_plane(), MemoryStore::default(), MemoryFiles::default(), keeps, DESKTOP);
+        app.core_mut().offer_quit();
+        menu(&mut app, "menu-quit");
+        app.advance(0.1);
+        let name = app.core().app().name();
+        assert!(app.shows_text(&crate::ui::text::quit_question(&name, keeps)), "kept: {keeps}");
+        app.click("quit-cancel").unwrap();
+        assert!(!app.core().quits() && app.step() == Some(Step::Fold), "Cancel stays");
+        menu(&mut app, "menu-quit");
+        app.advance(0.1);
+        app.key(Key::Enter);
+        assert!(app.core().quits());
+    }
+
+    // Nothing unsaved: at once, also from the start screen.
+    let mut app = desktop(App::start());
+    app.core_mut().offer_quit();
+    app.advance(0.1);
+    app.click("gallery-quit").expect("the start screen offers Quit");
+    assert!(!app.is_visible("quit-confirm"));
+    assert!(app.core().quits());
 }

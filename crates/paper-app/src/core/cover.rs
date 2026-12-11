@@ -27,6 +27,7 @@ impl Core {
             || self.shell.about_open
             || self.log.open
             || self.shell.choosing_file.is_some()
+            || self.shell.asking.is_some()
             || self.app.replacing().is_some();
         let screen = open || self.shell.panel_press;
         self.shell.panel_press = screen && ctx.input(|input| input.pointer.any_down());

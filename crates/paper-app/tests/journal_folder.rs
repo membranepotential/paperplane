@@ -165,6 +165,11 @@ fn no_file_of_a_session_holds_the_home_folder_or_the_user_name_and_it_still_repl
         app.click("app-menu").expect("the menu");
         app.click(entry).expect(entry);
         app.advance(0.5);
+        if app.is_visible("copy-plane-confirm") {
+            // The name filled in (D87).
+            app.click("copy-plane-confirm").expect("the name dialog");
+            app.advance(0.5);
+        }
     }
     app.journal().emit(Logged::Ended);
     app.journal().flush();

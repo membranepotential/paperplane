@@ -189,8 +189,8 @@
 {"feed":"frame","size":[1280,800],"scale":1.0,"dt":0.030116889000000313,"time":3.459665052,"predicted_dt":0.03011689,"focused":true}
 {"feed":"frame","size":[1280,800],"scale":1.0,"dt":0.035732788999999876,"time":3.495397841,"predicted_dt":0.03573279,"focused":true}
 {"feed":"frame","size":[1280,800],"scale":1.0,"dt":0.030890188999999957,"time":3.52628803,"predicted_dt":0.03089019,"focused":true}
-{"feed":"frame","size":[1280,800],"scale":1.0,"dt":0.062475620999999926,"time":3.588763651,"predicted_dt":0.06247562,"focused":true,"events":[{"modifiers":{}},{"pointer_button":{"pos":[1068.0,160.0],"button":"primary","pressed":true}},{"modifiers":{}}]}
-{"feed":"frame","size":[1280,800],"scale":1.0,"dt":0.03420323100000022,"time":3.622966882,"predicted_dt":0.03420323,"focused":true,"events":[{"modifiers":{}},{"pointer_button":{"pos":[1068.0,160.0],"button":"primary","pressed":false}},{"modifiers":{}}]}
+{"feed":"frame","size":[1280,800],"scale":1.0,"dt":0.062475620999999926,"time":3.588763651,"predicted_dt":0.06247562,"focused":true,"events":[{"modifiers":{}},{"pointer_button":{"pos":[1068.0,216.0],"button":"primary","pressed":true}},{"modifiers":{}}]}
+{"feed":"frame","size":[1280,800],"scale":1.0,"dt":0.03420323100000022,"time":3.622966882,"predicted_dt":0.03420323,"focused":true,"events":[{"modifiers":{}},{"pointer_button":{"pos":[1068.0,216.0],"button":"primary","pressed":false}},{"modifiers":{}}]}
 {"feed":"store","answer":{"op":"write","key":"work","answer":{"Ok":null}}}
 {"feed":"frame","size":[1280,800],"scale":1.0,"dt":0.04239711600000007,"time":3.665363998,"predicted_dt":0.042397115,"focused":true}
 {"feed":"frame","size":[1280,800],"scale":1.0,"dt":0.07546543499999991,"time":3.740829433,"predicted_dt":0.07546543,"focused":true}

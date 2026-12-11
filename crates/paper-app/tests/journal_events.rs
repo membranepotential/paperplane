@@ -50,6 +50,13 @@ fn menu(app: &mut Headless, entry: &str) {
     app.click(entry).unwrap_or_else(|error| panic!("{entry}: {error:?}"));
 }
 
+/// Takes the name the name dialog `dialog` filled in (D87).
+fn confirm_name(app: &mut Headless, dialog: &str) {
+    app.advance(0.1);
+    let confirm = format!("{dialog}-confirm");
+    app.click(&confirm).unwrap_or_else(|error| panic!("{confirm}: {error:?}"));
+}
+
 /// Findings 7 and 8 of the review R10: a plane file opened is `opened`,
 /// not `saved_as`, and the notice the player reads is in the log with its
 /// text; so is the notice of the first frame.
@@ -80,6 +87,7 @@ fn a_file_opened_is_logged_as_opened_with_the_notices_the_player_reads() {
 fn keys_in_a_frame_that_types_text_are_logged() {
     let (mut app, log) = session(Opening::classic_dart(), MemoryFiles::default());
     menu(&mut app, "menu-save-copy");
+    confirm_name(&mut app, "copy-plane");
     let id = app.core().app().saved_as().expect("saved");
     menu(&mut app, "menu-gallery");
     app.click(&format!("saved-{id}")).expect("the saved plane has a card");
@@ -177,6 +185,7 @@ fn record_a_session_for_the_recipe() {
         app.advance(12.0);
     }
     menu(&mut app, "menu-save");
+    confirm_name(&mut app, "save-plane");
     app.advance(2.0);
     app.journal().emit(Logged::Ended);
     app.journal().flush();
@@ -306,6 +315,7 @@ fn a_slider_and_the_shelf_are_logged_by_what_the_player_reads() {
     drag(&mut app, rect.center(), rect.left_center());
     app.advance(1.0);
     menu(&mut app, "menu-save-copy");
+    confirm_name(&mut app, "copy-plane");
     app.advance(0.5);
     let entries = log.entries();
     let set = events(&entries)
@@ -397,6 +407,7 @@ fn every_way_of_closing_a_dialog_or_the_menu_is_logged_and_replays() {
 fn a_click_beside_a_question_is_logged_with_its_answer() {
     let (mut app, log) = session(Opening::classic_dart(), MemoryFiles::default());
     menu(&mut app, "menu-save-copy");
+    confirm_name(&mut app, "copy-plane");
     let id = app.core().app().saved_as().expect("saved");
     menu(&mut app, "menu-gallery");
     app.click(&format!("saved-{id}")).expect("the saved plane has a card");

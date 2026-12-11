@@ -11,8 +11,9 @@ Decision on this page:
 - [D73: A switch "Paper bends", off at the start, flies the same throw stiff or bending](#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending)
 - [D77: The mark "can fold up" is the slowest speed a test throw folds up at](#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at)
 - [D80: What the scan shows moves nothing, and the random player's frames last as long as their steps](#d80-what-the-scan-shows-moves-nothing-and-the-random-players-frames-last-as-long-as-their-steps)
+- [D86: A plane's page has one main action, and its step tabs open the plane shown](#d86-a-planes-page-has-one-main-action-and-its-step-tabs-open-the-plane-shown)
 
-Saving and loading planes has its own page: [saving.md](saving.md) (D50 to D52).
+Saving and loading planes has its own page: [saving.md](saving.md) (D50 to D52, D87).
 
 Related: the look of the 3D scene is [rendering, D14](../rendering/README.md#d14-stylized-papercraft). The fold gestures produce the fold lines of [folding, D7](../folding/README.md#d7-fold-lines-are-defined-by-landmarks). The application state is in [architecture](../architecture/README.md#application-state). The code is in `crates/paper-app/src/ui/`.
 Research: [prior art](../research/09-prior-art.md).
@@ -207,11 +208,28 @@ Most of The Stable's frames are steps of test throws that hold. The ways to save
 - Three names close together in one row can still be moved aside so far that a name no longer stands under its tick; the gallery's planes have two marks at most.
 - `STEP_TIME` is a fixed guess of the native cost; in the browser a step costs about six times as much, so the random player tests the native budget only.
 
+## D86: A plane's page has one main action, and its step tabs open the plane shown
+
+**Decision.** (Added 2026-12-11, request 90.) A plane's page in the gallery has one large button at the top of its actions, "Open this plane". It takes the plane shown into work and opens the Fold step with every fold made. Under it, two smaller buttons: "Fold it step by step" opens the same plane at its bare sheet, and "Throw it" opens it in the Throw step. While a page is open, the step tabs in the top bar mean the plane on the page, too: "Throw" there opens the shown plane in the Throw step, and the tab is off if that plane cannot fly.
+
+- **Unsaved work is never lost silently** ([D52](saving.md#d52-the-plane-in-work-is-kept-by-itself)). Each of the three buttons and each tab replaces the plane in work. If that plane has unsaved changes, the program asks first, with both names: "“My plane” has changes to its folds and its shape that are not saved. If you open “Classic dart” now, they are lost." The answers are "Open", "Save mine first" and "Keep mine". "Save mine first" saves the plane in work (asking for its name on a first save, [D87](saving.md#d87-saving-asks-for-a-name-and-quitting-says-what-is-kept)) and then opens the chosen plane.
+- **The plane in work itself.** On the page of the plane that is in work, unchanged, the buttons and tabs open it again as the page shows it: "Open this plane" with every fold made, "Fold it step by step" at the bare sheet. Nothing is lost, so nothing is asked; a special case that only moved to the step would make the same button do two things.
+- **Test names.** `gallery-open` for the main button; `gallery-fold` and `gallery-throw` stay for the other two; `replace-plane-confirm`, `replace-plane-save` and `replace-plane-cancel` for the answers.
+
+**Why.** The owner pressed "Throw" in the top bar on the page of the Classic dart with a blank sheet in work, and the Throw step opened with the blank sheet (request 90). The tabs acted on the plane in work, which the page hides. On the page the player looks at one plane, so every control there means that plane. A page with two filled buttons of the same weight did not say which one to take ("Still unintuitive", the same request); one main button does, and its name says that the plane becomes the plane in work, which is what the question afterwards talks about.
+
+**Rejected.**
+
+- Step tabs that stay on the plane in work while a page is open: the cause of request 90.
+- Hiding the step tabs on a page: the top bar would change its shape between the grid and a page, and the player would lose the shortest way to the Throw step.
+- "Fold it" or "Use this plane" as the main button: "Fold it" is mixed up with "Fold it step by step", and "use" says nothing about what happens to the plane in work.
+- The old question "Replace the plane you changed?" with "Replace" and "Keep mine": it named neither plane and offered no way to keep the changes and still open the other plane.
+
 ## The three steps
 
 The player moves through three steps. The top bar shows them as one control, because they are a real sequence.
 
-On a wide window the top bar also names the plane in work, as "{name}, changed" while it has unsaved changes, with an ellipsis for a name too long for its room. When the window is narrower than about 930 points, the step control moves left of the middle to make room for the name, but never over the title. The narrow top bar of an upright phone shows no name. The menu holds "Save", "Save as a copy" and "Save to a file"; [saving](saving.md) describes all of it.
+On a wide window the top bar also names the plane in work, as "{name}, changed" while it has unsaved changes, with an ellipsis for a name too long for its room. When the window is narrower than about 930 points, the step control moves left of the middle to make room for the name, but never over the title. The narrow top bar of an upright phone shows no name. The menu holds "Save", "Save as a copy", "Save to a file" and, for a saved plane, "Rename"; natively its last entry is "Quit Paperplane". [Saving](saving.md) describes all of it.
 
 | Step | What the player does | Stage in the code |
 |---|---|---|
@@ -225,7 +243,7 @@ Going back is always possible and loses nothing. The fold program is the only st
 
 The program starts with a gallery: every preset plane as a rendered picture with its name, its kind, the number of folds, its mass and one line of description, grouped as darts and gliders, plus a blank sheet. The menu in the top bar opens the same gallery.
 
-Choosing a plane there replaces the plane in work. A gallery plane as it came can be had again, so that needs no question. A plane the player has changed cannot, so the program asks first and names what is lost, such as "Replace the plane you changed? Your changes to its shape will be lost.", with "Replace" and "Keep mine". Nothing behind the question, the menu or the About panel takes input while it shows, also not in its first frame. The same holds for a question a screen asks, such as the Fold step's before it discards later steps: from the frame it first shows, neither the top bar, nor the sheet's grip and tabs, nor the view behind it take a press.
+Opening a plane from its page replaces the plane in work. A gallery plane as it came can be had again, so that needs no question. A plane the player has changed cannot, so the program asks first, names both planes and what is lost, and offers "Open", "Save mine first" and "Keep mine" ([D86](#d86-a-planes-page-has-one-main-action-and-its-step-tabs-open-the-plane-shown)). Nothing behind the question, the menu or the About panel takes input while it shows, also not in its first frame. The same holds for a question a screen asks, such as the Fold step's before it discards later steps: from the frame it first shows, neither the top bar, nor the sheet's grip and tabs, nor the view behind it take a press.
 
 Choosing a plane opens its page (changed 2026-12-10; before, a card opened the Fold step at once). The page is how a person checks a preset by eye and decides what to do with it:
 
@@ -233,7 +251,7 @@ Choosing a plane opens its page (changed 2026-12-10; before, a card opened the F
 - the facts: paper, mass, span, length, number of steps, and whether the plane is symmetric;
 - about the design: designer, record, the source of the folding instructions with its address, and what in our reading of the source is uncertain;
 - the fold steps to walk through, each with its kind in words and the crease pattern so far;
-- two filled buttons: "Fold it step by step" opens the Fold step, "Throw it" the Throw step. A plane that does not fold or shape keeps its card and its page, says why, and cannot be thrown.
+- one large button "Open this plane", which opens the plane in the Fold step with every fold made, and under it "Fold it step by step" (from the bare sheet) and "Throw it" ([D86](#d86-a-planes-page-has-one-main-action-and-its-step-tabs-open-the-plane-shown)). A plane that does not fold or shape keeps its card and its page, says why, and cannot be thrown.
 
 On a phone the page scrolls: picture first, then the buttons, then the rest.
 

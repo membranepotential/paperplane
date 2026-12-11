@@ -35,6 +35,7 @@ use crate::ui::theme::{self, Metrics};
 use crate::ui::widgets::{self, NoticeAnswer, NoticeText};
 use crate::view::ViewOffset;
 
+mod asking;
 mod chrome;
 mod cover;
 mod rest;
@@ -194,6 +195,12 @@ struct Shell {
     told: Option<saving::Told>,
     /// Natively, the plane files "Open a file" lists, while the list is open.
     choosing_file: Option<Vec<Listed>>,
+    /// The shell's own question about the plane in work, while it asks.
+    asking: Option<asking::Asking>,
+    /// The program can end itself: natively, not in the browser.
+    can_quit: bool,
+    /// The player chose to quit; the window ends the program.
+    quits: bool,
 }
 
 impl Core {
@@ -214,6 +221,9 @@ impl Core {
             camera: HALL_CAMERA,
             told: None,
             choosing_file: None,
+            asking: None,
+            can_quit: false,
+            quits: false,
         };
         Core {
             ctx,
@@ -326,6 +336,18 @@ impl Core {
         self.pictures.forget();
         self.send_fonts_again = true;
         self.ctx.request_repaint();
+    }
+
+    /// Offers "Quit Paperplane" in the menu: the native window can end the
+    /// program, the browser cannot.
+    pub fn offer_quit(&mut self) {
+        self.shell.can_quit = true;
+    }
+
+    /// The player chose to quit: the window ends the program after this
+    /// frame, keeping the plane in work as when it is closed (D52).
+    pub fn quits(&self) -> bool {
+        self.shell.quits
     }
 
     /// The egui context, for a shell that translates platform events.
@@ -484,9 +506,11 @@ impl Core {
         // this frame must not reach the screen in the same frame.
         let covered = self.covered(ctx);
         ctx.root_ui(|ui| {
-            // The question comes before anything reads the keys: Enter and
-            // Escape answer it.
+            // The questions come before anything reads the keys: Enter and
+            // Escape answer them. "Save mine first" in the one may open the
+            // other, which then shows in the same frame.
             self.ask_to_replace(ui);
+            self.ask(ui);
             // Ctrl+S saves where the plane is at work, and not behind a
             // panel or a dialog.
             if !covered.chrome && self.app.step().is_some() {

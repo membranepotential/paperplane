@@ -47,8 +47,6 @@ pub(super) enum Action {
     Choose(Choice),
     /// Ask before the saved plane is deleted.
     AskToDelete(PlaneId),
-    /// Ask for the saved plane's new name.
-    AskToRename(PlaneId),
 }
 
 /// The width of the right column, as a share of the page and in points. On
@@ -256,32 +254,26 @@ fn view_cards(ui: &mut Ui, frame: &GalleryFrame<'_>, entry: &Entry, detail: &mut
     });
 }
 
-/// The two ways on: fold the plane, or throw it if it flies. A gallery
-/// plane folds from the sheet; a saved plane goes on where it was. A saved
-/// plane's page also renames it, duplicates it, writes it to a file and
-/// deletes it.
+/// The ways on (D86): the one main action takes the plane into work in the
+/// Fold step with every step folded; below it, smaller, the walk from the
+/// bare sheet, and the Throw step if the plane flies. A saved plane's page
+/// also renames it, duplicates it, writes it to a file and deletes it.
 fn actions(ui: &mut Ui, entry: &Entry, action: &mut Action) {
-    let (fold, throw) = match entry.item {
-        Item::Gallery(origin) => {
-            let open = |to| Choice::Open(OpenPlane { origin, to });
-            (open(Destination::FoldFromStart), open(Destination::Throw))
-        }
-        Item::Shelf(id) => (Choice::OpenSaved { id, to: Step::Fold }, Choice::OpenSaved { id, to: Step::Throw }),
-    };
-    let fold_label = match entry.item {
-        Item::Gallery(_) => text::FOLD_IT,
-        Item::Shelf(_) => text::GO_ON_FOLDING,
-    };
-    if widgets::primary_button(ui, TestId::new("gallery-fold"), fold_label, true).clicked() {
-        *action = Action::Choose(fold);
+    let open = |at| Action::Choose(Choice::Open(OpenPlane { item: entry.item, at }));
+    if widgets::main_button(ui, TestId::new("gallery-open"), text::OPEN_PLANE, true).clicked() {
+        *action = open(Destination::Step(Step::Fold));
+    }
+    if widgets::secondary_button(ui, TestId::new("gallery-fold"), text::FOLD_IT, true).clicked() {
+        *action = open(Destination::FoldFromStart);
     }
     let flies = entry.plane.flight_ready();
-    if widgets::primary_button(ui, TestId::new("gallery-throw"), text::THROW_IT, flies.is_ok()).clicked() {
-        *action = Action::Choose(throw);
+    if widgets::secondary_button(ui, TestId::new("gallery-throw"), text::THROW_IT, flies.is_ok()).clicked() {
+        *action = open(Destination::Step(Step::Throw));
     }
     if let Item::Shelf(id) = entry.item {
+        widgets::separator(ui);
         let buttons = [
-            ("gallery-rename", text::RENAME, Action::AskToRename(id)),
+            ("gallery-rename", text::RENAME, Action::Choose(Choice::Rename(id))),
             ("gallery-duplicate", text::DUPLICATE, Action::Choose(Choice::Duplicate(id))),
             ("gallery-save-to-file", text::SAVE_TO_FILE, Action::Choose(Choice::SaveToFile(id))),
             ("gallery-delete", text::DELETE, Action::AskToDelete(id)),

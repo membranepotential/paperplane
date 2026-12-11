@@ -21,8 +21,8 @@ use paper_fold::PlaneGeometry;
 use paper_geom::DVec3;
 use paper_render::{Camera, Exaggeration, PlacedPlane, Pose, ViewRect};
 
+use crate::gallery::Item;
 use crate::pictures::Pictures;
-use crate::plane::Origin;
 use crate::state::Step;
 use crate::ui::pen::Pen;
 use crate::ui::widgets::Tab;
@@ -359,26 +359,31 @@ pub struct GalleryFrame<'a> {
     pub pictures: &'a Pictures,
     /// As [`ScreenFrame::dt`].
     pub dt: f64,
+    /// The program can end itself, so the start screen offers "Quit
+    /// Paperplane": natively, not in the browser (D87).
+    pub quit: bool,
 }
 
-/// A plane chosen in the gallery: the shell replaces the plane by the one
-/// of `origin` and opens the step of `to`. Throw opens only for a plane
-/// that folds and shapes; for another the Fold step opens.
+/// A plane the player chose to take into work: a plane of the gallery or
+/// a saved one, and where it opens (D86). The shell replaces the plane in
+/// work by it, after asking if the plane in work has unsaved changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OpenPlane {
-    pub origin: Origin,
-    pub to: Destination,
+    pub item: Item,
+    pub at: Destination,
 }
 
-/// Where the gallery sends the player with a plane.
+/// Where a plane opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Destination {
     /// The Fold step at step 0: the bare sheet, to walk through the plane's
     /// steps one by one. The shell says so to the Fold screen with
     /// `FoldState::start_at_the_sheet`.
     FoldFromStart,
-    /// The Throw step, with the finished plane.
-    Throw,
+    /// A step with the finished plane: Fold with every step folded, Shape,
+    /// or Throw. Throw opens only for a plane that folds and shapes; for
+    /// another the Fold step opens.
+    Step(Step),
 }
 
 #[cfg(test)]
