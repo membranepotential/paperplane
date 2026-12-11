@@ -3,3 +3,5 @@
 *.swp
 /.claude/worktrees/
 /.claude/reports/
+/library/*
+!/library/*.md

@@ -34,6 +34,21 @@ Seventeen items, most valuable first. The first five are books and rules that de
 | 16 | ISO 2493-1:2010, "Paper and board — Determination of bending resistance — Part 1: Constant rate of deflection". ISO, Geneva (iso.org/standard/51696.html). | Clause 9: the width of the test piece, to convert data-sheet stiffness in mN into bending stiffness. | [07: bending stiffness from data sheets](07-paper-structure.md#bending-stiffness-from-data-sheets) | Sample pages stop at clause 8; the ANSI preview gives 403; the full text is sold by ISO. A university library with a standards subscription has it. |
 | 17 | B. W. McCormick, *Aerodynamics, Aeronautics, and Flight Mechanics*, 2nd edition. Wiley, New York, 1995. ISBN 978-0-471-57506-1. | The ground-effect formula and its correction. Which edition holds the corrected version is **unverified**; check the first edition too. | [06: ground effect](06-aerodynamic-data.md#ground-effect) | Not online. Item 7 may make it unnecessary, and Prandtl's factor from Wieselsberger now gives a sourced formula (see below), so this item only settles McCormick's own version. |
 
+## Fetched on 2026-12-11
+
+The owner fetched these the same day. The copies lie in the folder `library/` of the checkout, which git ignores; its inventory `library/README.md` lists every file. The pages below hold what was read from them.
+
+| # | Item | Read in | What is still wanted |
+|---|---|---|---|
+| 1 | Collins, *The New World Champion Paper Airplane Book* | [15: books](15-books.md) | Nothing. The end of Suzanne's wing fold is derived from the book's rule and should be confirmed on a folded plane. |
+| 7 | Phillips and Hunsaker, ground effect | [14: dart aerodynamics](14-dart-aerodynamics.md) | Nothing. |
+| 8 | Pradier and others, stiffness of paper folds | [13: paper stiffness](13-paper-stiffness.md) | Nothing from this paper. A measurement of a hand-pressed fold in 80 g/m² copy paper exists in no source. |
+| 12 | Liu and Hsiao, thin plates of low aspect ratio | [14: dart aerodynamics](14-dart-aerodynamics.md) | Nothing. |
+| 14 | Yoshihara and Yoshinobu, tensile test of copy paper | [13: paper stiffness](13-paper-stiffness.md) | Nothing. |
+| 15 | Thiria and Adda-Bedia, how a fold relaxes | [13: paper stiffness](13-paper-stiffness.md) | Nothing. |
+
+Also fetched, and not on the list: Schlüter's study of the dart and Chang and others on the gap of the keel (both in page 14), and five more books (page 15). The kit by Toda and Dewar holds the fold sequence of the "Zero Fighter", the plane of the 29.2 s record, but not the Sky King, so items 4 and 5 are still wanted for the Sky King's measures. Item 17 (McCormick) is no longer needed: page 14 has the corrected ground effect formulas. New items that the three pages ask for are listed in their own sections "To fetch" or "What stays open": first Grey, Scarpa and Schenk 2020 on creases in paper, then Ng and others 2009 on the dart.
+
 ## Left out
 
 - Wieselsberger, NACA TM-77 (1922) and Gracey, NACA Report 707 (1941): both load from NASA NTRS now. TM-77 gives Prandtl's induced-drag factor near the ground, `σ = (1 − 0.66 h/b) / (1.05 + 3.7 h/b)` for `h/b` from 1/15 to 1/2. Report 707 gives added-mass curves against span over chord in its Figure 9. Using them belongs to the next aerodynamics round.
