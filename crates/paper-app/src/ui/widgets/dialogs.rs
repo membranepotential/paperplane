@@ -13,8 +13,8 @@ use crate::ui::theme::{self, Metrics};
 /// A card in the middle of the window with a title, any content and one
 /// button that closes it, such as the About panel. Everything behind it is
 /// dimmed and takes no input. Escape and a click beside the card close it
-/// too. Returns true in the frame the player closes it. Test name of the
-/// button: `<name>-close`.
+/// too. Returns true in the frame the player closes it. Test names: the
+/// button `<name>-close`, the place beside the card `<name>-beside`.
 pub fn info_dialog(ui: &mut Ui, name: &'static str, title: &str, close: &str, contents: impl FnOnce(&mut Ui)) -> bool {
     let metrics = metrics(ui);
     let screen = ui.ctx().content_rect();
@@ -33,6 +33,7 @@ pub fn info_dialog(ui: &mut Ui, name: &'static str, title: &str, close: &str, co
         button(ui, TestId::prefixed(name, "close"), close, Look::Primary, true, size).clicked()
     });
     registry::record_surface(ui.ctx(), shown.response.rect);
+    registry::record_backdrop(ui.ctx(), name, &shown.response);
     registry::record_dialog(ui.ctx());
     shown.inner || shown.should_close()
 }
@@ -137,7 +138,8 @@ pub enum Answer {
 /// screen reads the keyboard: Enter confirms, and the dialog takes Enter
 /// and Escape out of the frame's input, so that the screen behind it does
 /// not act on them too. Escape and a click beside
-/// the dialog cancel. Test names: `<name>-confirm` and `<name>-cancel`.
+/// the dialog cancel. Test names: `<name>-confirm` and `<name>-cancel`, and
+/// `<name>-beside` for the place beside the dialog.
 pub fn confirm_dialog(ui: &mut Ui, name: &'static str, question: &str, confirm: &str, cancel: &str) -> Option<Answer> {
     let metrics = metrics(ui);
     let width = dialog_width(ui.ctx().content_rect());
@@ -162,6 +164,7 @@ pub fn confirm_dialog(ui: &mut Ui, name: &'static str, question: &str, confirm: 
         .inner
     });
     registry::record_surface(ui.ctx(), shown.response.rect);
+    registry::record_backdrop(ui.ctx(), name, &shown.response);
     registry::record_dialog(ui.ctx());
     // The question owns Enter and Escape: Enter confirms, Escape cancels,
     // and whatever reads the keys after this call in the frame does not
@@ -195,8 +198,8 @@ pub struct NameQuestion<'a> {
 /// while it is open, before the screen reads the keyboard: Enter confirms,
 /// also in the field; Escape and a click beside the dialog cancel. Returns
 /// the answer in the frame it is given; whether a confirmed name is good is
-/// the caller's to decide. Test names: `<name>-field`, `<name>-confirm` and
-/// `<name>-cancel`.
+/// the caller's to decide. Test names: `<name>-field`, `<name>-confirm`,
+/// `<name>-cancel` and `<name>-beside`.
 pub fn name_dialog(ui: &mut Ui, name: &'static str, value: &mut String, question: NameQuestion<'_>) -> Option<Answer> {
     let metrics = metrics(ui);
     let width = dialog_width(ui.ctx().content_rect());
@@ -246,6 +249,7 @@ pub fn name_dialog(ui: &mut Ui, name: &'static str, value: &mut String, question
         .inner
     });
     registry::record_surface(ui.ctx(), shown.response.rect);
+    registry::record_backdrop(ui.ctx(), name, &shown.response);
     registry::record_dialog(ui.ctx());
     // As in `confirm_dialog`. The field leaves Enter in the input.
     let (enter, escape) = ui.input_mut(|input| {

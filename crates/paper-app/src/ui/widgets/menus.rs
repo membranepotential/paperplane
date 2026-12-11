@@ -105,7 +105,8 @@ pub fn choice_list_with(
 /// keyboard focus, as behind a dialog; the view behind it is not dimmed.
 /// Returns what `contents` returns, and whether the player dismissed the
 /// menu: with a press beside it, also on the button that opened it, or with
-/// Escape. The caller then closes it.
+/// Escape. The caller then closes it. Test name of the place beside the
+/// menu: `<name>-beside`.
 pub fn dropdown<R>(ui: &mut Ui, name: &'static str, under: Rect, contents: impl FnOnce(&mut Ui) -> R) -> (R, bool) {
     let id = Id::unique(name);
     let area = egui::Area::new(id)
@@ -125,6 +126,7 @@ pub fn dropdown<R>(ui: &mut Ui, name: &'static str, under: Rect, contents: impl 
     });
     let menu = shown.response.rect;
     registry::record_surface(ui.ctx(), menu);
+    registry::record_backdrop(ui.ctx(), name, &shown.response);
     // A press closes the menu, not only a whole click: a drag that starts
     // beside the menu shall not leave it open. In the frame the menu opens,
     // the press that opened it is still in the input; the menu is the top

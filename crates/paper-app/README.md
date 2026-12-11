@@ -416,7 +416,7 @@ A proposed line waits for "Fold", Enter, another line, or Escape. `propose` turn
 
 `ThrowStage::told` reports the phase as `ToldPhase`, with the flight on the card, to the journal, the browser's test interface and the random player.
 
-**One frame** (`Session::show`): read the input once (`Controls::read`); advance the phase with it and the frame's time (`Session::advance`); draw the panels, the tool row and the cards, which return at most one `Command`; carry it out (`Session::obey`); draw the charge gauge while charging; build the scene and the camera. Then, from the second frame of a visit on, the airframe works out its stiffness and starts its bending model beside the frames, and takes the model in the first frame after 1.0 s of frames, waiting for its thread only if that still runs. In frames without a flight it scans for the mark "can fold up" of the angles that are set ([D77](../../docs/interface/README.md#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at)), one test throw started or 100 physics steps a frame, with the line "Looking for the speed it can fold up at." under the slider meanwhile; a throw of the player's that folds up lowers the mark of its angles. A flight runs at most a fixed number of physics steps per frame, so a slow device shows it in slow motion.
+**One frame** (`Session::show`): read the input once (`Controls::read`); advance the phase with it and the frame's time (`Session::advance`); draw the panels, the tool row and the cards, which return at most one `Command`; carry it out (`Session::obey`); draw the charge gauge while charging; build the scene and the camera. Then, from the second frame of a visit on, the airframe works out its stiffness and starts its bending model beside the frames, and takes the model in the first frame after 1.0 s of frames, waiting for its thread only if that still runs. In frames without a flight it scans for the mark "can fold up" of the angles that are set ([D77](../../docs/interface/README.md#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at)), one test throw started or 100 physics steps a frame, with the line "Looking for the speed it can fold up at." meanwhile, in a place that keeps its height so that nothing moves when it goes ([D80](../../docs/interface/README.md#d80-what-the-scan-shows-moves-nothing-and-the-random-players-frames-last-as-long-as-their-steps)); a throw of the player's that folds up lowers the mark of its angles. A flight runs at most a fixed number of physics steps per frame, so a slow device shows it in slow motion.
 
 | File | What it holds |
 |---|---|
@@ -442,14 +442,14 @@ The window (`window.rs`) and the headless runner (`headless.rs`) drive the same 
 
 ### Session journal
 
-The program writes down what happens in a session, so that a later reader can find the moment of a complaint, see what the player did and what the program answered, and play the session again without a window. The design is in [docs/architecture/logging.md](../../docs/architecture/logging.md) (D63 to D65, D78); the code is in `src/journal/`. The player reads it as "session log". Nothing of it leaves the machine.
+The program writes down what happens in a session, so that a later reader can find the moment of a complaint, see what the player did and what the program answered, and play the session again without a window. The design is in [docs/architecture/logging.md](../../docs/architecture/logging.md) (D63 to D65, D78, D81); the code is in `src/journal/`. The player reads it as "session log". Nothing of it leaves the machine.
 
 | Part | What it is |
 |---|---|
 | `Journal` | The handle: `emit` an event, `thrown` and `landed` for a throw, `keep_program`, `flush`. Off, it costs one branch per call. |
 | `Recorder` | Stands between a shell and the `Core`: one method per entry point of the core, which writes the call into the input record and forwards it. Around each frame its `Observer` writes the events that follow from what the core shows. |
 | `folder::open` | The native sink: a folder per session under `$XDG_STATE_HOME/paperplane/sessions/`, named by its local start, with `events.jsonl`, `input.jsonl` and `planes/`; `latest` names the newest. |
-| `browser::open`, `browser::download` | The browser's sink: a ring kept in `sessionStorage`, and the whole session as one file. |
+| `browser::open`, `browser::download` | The browser's sink: a ring kept in `sessionStorage` in pieces of 16 KiB, of which a copy writes only those that changed (D81), and the whole session as one file. |
 | `read`, `summary`, `replay` | The reader's tool: read a session folder or a downloaded file, leaving out and naming a damaged line; a timeline per page load with the time of day, the rows of the step list and numbered throws, and how the session ended; a replay into a fresh core, checked against the recorded events (`replay::Check`), with pictures at every throw's end and at a frame or a time of day. |
 
 Every event line holds `t` (seconds since the first frame, the program's clock), `frame` and `clock` (the time of day on the player's clock), then the event with its `kind`:
@@ -756,6 +756,8 @@ PAPERPLANE_UPDATE_SNAPSHOTS=1 cargo test -p paper-app      # rewrite every refer
 | `RecordLosesThrow` | The flight record keeps every throw that landed, up to its 32. |
 | `CardDisagrees` | The result card states the distance and time the flight panel shows. |
 | `SavingNoticeRaw` | The sentence about saving in the notice strip shows no debug print, type name or message of the system (`{`, `::`, `Error`, `os error`, `Some(`, a line break). |
+
+A frame of the runner takes 1/60 s. After a frame of "Throw it 20 times" the next comes as much later as its physics steps take at 50 µs each (`STEP_TIME`), as a window would come back after the real work, so the series runs as many steps a frame as in the program ([D80](../../docs/interface/README.md#d80-what-the-scan-shows-moves-nothing-and-the-random-players-frames-last-as-long-as-their-steps)). The time comes from the steps, not from a clock, so a seed plays the same on every machine.
 
 A failure is cut down to a short list of actions that still fails, and printed with its seed and check as Rust code to paste into a regression test. Defects found and not fixed yet are listed in `KNOWN` in `src/random_play/known.rs`, each with its regression test, which is ignored with the reason `known defect`; the standing run lets exactly those pass.
 

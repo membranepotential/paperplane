@@ -2,14 +2,14 @@
 //! the standing run lets pass, and one regression test per defect, which
 //! fails until the defect is fixed. Each test replays the short list of
 //! actions the hunt cut the failure down to. A fixed defect leaves the
-//! table; its test stays, no longer ignored, and guards the fix. Both
-//! tests here are of fixed defects.
+//! table; its test stays, no longer ignored, and guards the fix. Every
+//! test here is of a fixed defect.
 
 use egui::Key;
 
 use super::actions::{Action, Device, Drag, Gesture, Held, Middle, Place, Window, control};
 use super::checks::{Check, Finding};
-use super::{Setup, replay};
+use super::{Player, STEP_TIME, Setup, Tolerate, replay, step};
 use crate::plane::Origin;
 
 /// A defect found by the random player and not fixed yet: a finding of
@@ -318,4 +318,46 @@ fn known_the_measure_card_is_cut_in_a_low_view() {
             ),
         ],
     );
+}
+
+/// "Throw it 20 times" sets its steps per frame by the time since the last
+/// frame (`throw_stage::series_budget`). When the random player gave every
+/// frame 1/60 s, the series raised its steps to the most it allows, and a
+/// frame took 1.1 s of processor time (hunt over seeds 30000 to 30800, seed
+/// 30482), which the window, whose frames come later after a long one,
+/// does not do. The random player now gives a frame after a frame of the
+/// series the time of its steps (D80), and the steps stay where a frame of
+/// the series takes a small part of a second, also while the player drags.
+/// The test looks at the steps, not at the processor time, which depends on
+/// the machine: on a quiet one the frame of 6,400 steps took under a second.
+#[test]
+fn known_twenty_throws_under_the_random_player_take_no_second_a_frame() {
+    let setup = Setup { window: Window { size: [1280.0, 800.0], scale: 2.0, touch: true }, plane: None };
+    let actions = [
+        Action::Point(Place::Window([615.7, 374.7]), Gesture::Click(Device::Finger)),
+        Action::Point(Place::Window([659.5118, 407.68933]), Gesture::DoubleClick(Device::Finger)),
+        Action::Point(Place::Window([1034.3, 202.6]), Gesture::LongPress(Device::Finger, 1.6)),
+        Action::Point(control("step-shape", [0.8, 0.2]), Gesture::Click(Device::Finger)),
+        Action::UndoRedo,
+        Action::Point(control("hinge-8", [0.5, 0.5]), Gesture::Click(Device::Finger)),
+        Action::Point(control("step-throw", [0.5, 0.5]), Gesture::LongPress(Device::Mouse, 1.2)),
+        Action::Wait(0.5),
+        Action::Point(control("view", [0.2, 0.4]), Gesture::Click(Device::Finger)),
+        Action::Wait(0.5),
+        Action::Key { key: Key::Space, held: Held::Alt, repeats: 0 },
+        Action::Key { key: Key::Enter, held: Held::Nothing, repeats: 1 },
+        Action::Point(control("throw-series", [0.6, 0.8]), Gesture::Click(Device::Finger)),
+        Action::Point(Place::Window([420.4, 89.8]), drag(Device::Finger, [355.80002, 145.09999], 6)),
+    ];
+    let mut player = Player::new(setup, Tolerate::Nothing);
+    let mut most = 0;
+    for action in &actions {
+        if let Err(finding) = step(&mut player, action) {
+            panic!("{:?}: {}", finding.check, finding.detail);
+        }
+        most = most.max(player.series_steps().unwrap_or(0));
+    }
+    assert!(most > 0, "the series runs");
+    let seconds = most as f64 * STEP_TIME;
+    assert!(seconds < 0.1, "a frame of the series runs {most} steps, {seconds:.2} s at {STEP_TIME} s a step");
 }

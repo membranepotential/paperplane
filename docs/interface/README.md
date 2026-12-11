@@ -10,6 +10,7 @@ Decision on this page:
 - [D57: Paper that goes under paper is previewed as a dashed outline, without ghost](#d57-paper-that-goes-under-paper-is-previewed-as-a-dashed-outline-without-ghost)
 - [D73: A switch "Paper bends", off at the start, flies the same throw stiff or bending](#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending)
 - [D77: The mark "can fold up" is the slowest speed a test throw folds up at](#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at)
+- [D80: What the scan shows moves nothing, and the random player's frames last as long as their steps](#d80-what-the-scan-shows-moves-nothing-and-the-random-players-frames-last-as-long-as-their-steps)
 
 Saving and loading planes has its own page: [saving.md](saving.md) (D50 to D52).
 
@@ -111,8 +112,8 @@ The browser is slower than the budget of 0.2 s per second of flight: a bending f
 
 **Decision.** (Added 2026-12-11, after review R13.) The screen never states a limit of folding up that the plane's own throws contradict.
 
-- **The mark.** The red mark "can fold up" on the gauge and the speed slider is the slowest speed of the slider at which a throw at the angles that are set folded the plane up, in a test throw or a throw of the player's. Below it every test throw held. It exists for each paper ([D73](#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending)) and each set of release angles: the exact fields as they stand, or by aim and hold the aim's angle rounded to 5° ("The mark "can fold up" is for a throw 45° up.").
-- **The scan** (`throw_stage/flight/fold_search.rs`). Each speed gets three test throws: exact, and with the arm's error at its usual size to the right and to the left (`settings::usually_off`: path and wings turned the same way by half the bound of `release_error` at that charge). They fly as a throw of that paper flies (`Stepper::new`), to their end or for 2.5 s. First at the top of the slider, 35 m/s: if all three hold, the scan ends without a mark. Otherwise it goes up from 2 m/s in steps of 0.5 m/s and ends at the first speed at which one folds up: that speed is the mark. Until a speed folds the plane up the scan goes up 1 m/s at a time, then tries the 0.5 m/s between that speed and the last that held. A frame without a flight either starts one test throw (`Stepper::new`, 1 to 6 ms natively) or runs 100 physics steps of one (2.5 to 4.7 ms natively on a quiet machine, about six times that in the browser), and asks for the next frame until the scan ends. While it runs, a line under the slider says "Looking for the speed it can fold up at.", so a slider without a mark does not read as "never folds up". A scan left for other angles goes on from where it was when the player comes back; an airframe keeps the scans of 32 cases. Until a scan ends there is no mark, so it states nothing.
+- **The mark.** The red mark "can fold up" on the gauge and the speed slider is the slowest speed of the slider at which a throw at the angles that are set folded the plane up, in a test throw or a throw of the player's. Below it every test throw held. It exists for each paper ([D73](#d73-a-switch-paper-bends-off-at-the-start-flies-the-same-throw-stiff-or-bending)) and each set of release angles: the exact fields as they stand, or by aim and hold the aim's angle rounded to 5° ("The mark "can fold up" is for 45° up.").
+- **The scan** (`throw_stage/flight/fold_search.rs`). Each speed gets three test throws: exact, and with the arm's error at its usual size to the right and to the left (`settings::usually_off`: path and wings turned the same way by half the bound of `release_error` at that charge). They fly as a throw of that paper flies (`Stepper::new`), to their end or for 2.5 s. First at the top of the slider, 35 m/s: if all three hold, the scan ends without a mark. Otherwise it goes up from 2 m/s in steps of 0.5 m/s and ends at the first speed at which one folds up: that speed is the mark. Until a speed folds the plane up the scan goes up 1 m/s at a time, then tries the 0.5 m/s between that speed and the last that held. A frame without a flight either starts one test throw (`Stepper::new`, 1 to 6 ms natively) or runs 100 physics steps of one (2.5 to 4.7 ms natively on a quiet machine, about six times that in the browser), and asks for the next frame until the scan ends. While it runs, a line of the panel says "Looking for the speed it can fold up at.", so a slider without a mark does not read as "never folds up"; where it stands is in [D80](#d80-what-the-scan-shows-moves-nothing-and-the-random-players-frames-last-as-long-as-their-steps). A scan left for other angles goes on from where it was when the player comes back; an airframe keeps the scans of 32 cases. Until a scan ends there is no mark, so it states nothing.
 - **A throw that folds up.** A throw of the player's, or of a series, that folds the plane up lowers the mark of its angles and paper to its speed. If the scan had ended without a mark, it scans again from 2 m/s up to that speed; if it runs, it tries the speeds between its last that held and that throw 0.5 m/s apart.
 - **The card of a fold-up** says what happened: "Folded up in the air 1.5 s after the release, at 3.6 m/s." (the time of the fold and the speed then), or "Folded up as it left the hand.". Which part folded has no name a player knows, so it is left out. If the mark of the throw's angles and paper is known and no faster than the throw, the card adds "It can fold up from 5.0 m/s on. Every slower test throw held." It shows no tip: the report's tip after a fold-up is "Throw it slower, below …" with a speed of the stiff plane's handling.
 - **Bending paper.** The report works its tips out from the plane's stiff handling: the speeds it glides at, its balance and its turn. A card of bending paper, and of a series of it, therefore shows no tip. The two lines under the speed slider are scoped to stiff paper while the switch is on ("Yellow: with stiff paper it glides when thrown at … to … m/s. Above … it rears up or loops."; "With stiff paper, a small error of the release dies down."). The line under the switch says only what holds for every plane: "The wings give way under the air."
@@ -158,7 +159,53 @@ Against the first form of D77 (every 0.5 m/s, 400 steps a frame) the scan makes 
 - That a plane which holds at 35 m/s holds at every speed is true of the gallery, not proven for every plane a player folds. A throw that contradicts it starts the scan.
 - Natively the frame that takes the bending model waits for its thread if the work is not done after 1.0 s of frames: for the Nakamura lock on a loaded machine (1.5 s measured) about half a second, at most the rest of the work. The hint line already says "One moment" then.
 - Between two speeds of the coarse scan below the first fold-up, a narrower range of speeds that folds up than 1 m/s can be missed; none of the gallery is that narrow.
-- The scan is long for a plane that folds up: natively up to about 1,950 frames, half a minute at 60 frames a second, for The Stable; in the browser about half a minute (see the cost). Meanwhile the screen does not sleep, and the line "Looking for the speed it can fold up at." pushes the last row of the throw panel out of sight at 1280 by 800. The random player's check that a screen comes to rest counts the frames of a running scan apart, up to the most one scan can take (`throw_stage::MOST_SCAN_FRAMES`: 204 test throws of at most 52 frames).
+- The scan is long for a plane that folds up: natively up to about 1,950 frames, half a minute at 60 frames a second, for The Stable; in the browser about half a minute (see the cost, and in [D80](#d80-what-the-scan-shows-moves-nothing-and-the-random-players-frames-last-as-long-as-their-steps) why it stays that long). Meanwhile the screen does not sleep. The random player's check that a screen comes to rest counts the frames of a running scan apart, up to the most one scan can take (`throw_stage::MOST_SCAN_FRAMES`: 204 test throws of at most 52 frames).
+
+## D80: What the scan shows moves nothing, and the random player's frames last as long as their steps
+
+**Decision.** (Added 2026-12-11, round L1.) A line or a mark that the scan of [D77](#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at) brings or takes away moves no control and no other text of the throw panel. The owner's rule from his test: the interface does not shift under interactive elements.
+
+- **The scan's line** "Looking for the speed it can fold up at." stands in a place that keeps its height (`panels::note_in_place`): the place is as high as the tallest of the texts it can show at the panel's width, also when it shows none.
+  - With the exact values the line stands in the place of the release error's line ("A small error of the release dies down." and its kin) while the scan runs, right under the balance. A panel 800 points high has no line to spare for both.
+  - By aim and hold the place under the speeds shows the scan's line, then the angle the mark is for ("The mark "can fold up" is for 10° up."), or, when no test throw folded the plane up, "No test throw 10° up folded it up.". A plane that cannot bend leaves the place empty.
+- **The row of the marks' names** under the speed slider is there before the first mark (`widgets::Names::OneRowKept`). Two names that would run into each other move aside in the row instead of one going a row lower. Before, the row came with the first mark: when the scan found the stiff Basic's mark while the player typed a speed or a tilt, the panel below the slider moved down by a row, about 23 points. Other scales keep `Names::Stacked`.
+- **The random player's frames** of "Throw it 20 times" take the time of their physics steps: after a frame that ran `steps` steps of a series, the window comes back `steps` × 50 µs later (`random_play::STEP_TIME`, the upper end of the 25 to 47 µs a step costs natively; at least one frame of 1/60 s). Before, every frame took 1/60 s, so `series_budget` raised the steps per frame by half each frame up to its top, 6,400 steps, and on a loaded machine such a frame passed 1 s of processor time and was reported as `SlowFrame` although the real program never gets there. Now the budget settles at 600 steps, 30 ms. The time comes from what the frame did, not from a clock, so a seed gives the same run on every machine.
+- **The scan keeps its length**, up to half a minute for The Stable with stiff paper.
+
+**Why.**
+
+- A control that moves while the player reaches for it, or a field that moves while he types into it, takes the wrong click. The scan ends at a moment the player does not choose, so its changes must not move anything.
+- A place of fixed height is simpler and surer than a line that appears only where there is room: the height comes from the texts themselves, so a longer wording or a narrower panel cannot break it.
+- The real program's budget grows only while frames come within 20 ms, and a step costs at least 25 µs, so it never reaches 6,400 steps. A random player that gave every frame 1/60 s tested a program that does not exist.
+- To shorten the scan below 10 s, three conditions had to hold together: the marks stay as they are, sessions replay exactly ([D64](../architecture/logging.md#d64-the-input-record-holds-every-call-into-the-core)), and no frame costs more than a scan frame costs now. The measurement (native, release, one case after another) shows no way that meets all three:
+
+| Plane, paper, angle up | Frames | Test throws | Mark |
+|---|---|---|---|
+| The Stable, stiff, 10° | 1,739 | 52 (8 flown the full 2.5 s, 2 folded up, 42 landed earlier); 170,843 steps | 17.0 m/s |
+| The Stable, stiff, 30° / 45° | 1,933 / 1,946 | 54 / 55 | 17.5 / 18.0 m/s |
+| The Basic, stiff, 10° / 30° / 45° | 940 / 951 / 1,269 | 29 / 27 / 33 | 9.5 / 9.0 / 11.0 m/s |
+| The Basic, bending, 10° / 30° / 45° | 1,064 / 951 / 381 | 30 / 28 / 14 | 10.0 / 9.5 / 5.0 m/s |
+| Every other plane and paper | 16 to 153 | 3 | none |
+
+Most of The Stable's frames are steps of test throws that hold. The ways to save them each break a condition:
+
+- More steps per frame: the slowest scan frame now costs about 100 steps plus the start of a test throw, about 11 ms; at most about 1.3 times as many steps fit in that, not the three times that 10 s needs.
+- Ending a test throw early once it "surely holds": no criterion was found that keeps every mark; 2.5 s is there because a fold-up came as late as 1.58 s (D77).
+- Skipping the left error throw where the right one held: with stiff paper the two mirror each other to 1e-7 m, but with bending paper they differ by metres (the bending Classic dart at 35 m/s: 2.5 s against 1.04 s of flight), because the bending model is not symmetric. A skip would rest on a symmetry that is not proven.
+- Error throws only near the speed that folds up: stiff paper gives no margin to tell how near.
+- Work on a thread or by time per frame: it breaks exact replay (D64, D77).
+
+**Rejected.**
+
+- The scan's line on its own row that appears only while the scan runs (D77 until now): at 1280 by 800 it pushed the last row of the throw panel out of sight.
+- One row of names kept for every scale: the gauges of the flight panel never change their marks, and a row under each costs height there.
+- A random player that measures its frames by the clock: the same seed would then run differently on another machine.
+
+**Limits.**
+
+- Other parts of the throw panel still come and go and move what lies below them: the verdicts and notes under "Paper bends", the line of a throw that cannot start, and in the flight panel "Bent up to", the number of throws of a series and the list of events. A text that wraps to another number of lines, such as the speeds' line with "with stiff paper", moves things too.
+- Three names close together in one row can still be moved aside so far that a name no longer stands under its tick; the gallery's planes have two marks at most.
+- `STEP_TIME` is a fixed guess of the native cost; in the browser a step costs about six times as much, so the random player tests the native budget only.
 
 ## The three steps
 

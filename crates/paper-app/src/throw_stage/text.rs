@@ -59,8 +59,9 @@ pub const LOOPS: &str = "rears up";
 /// Beside the mark of the slowest speed at which a throw can fold the
 /// plane up (`Airframe::can_fold_from`, D77).
 pub const MAY_FOLD: &str = "can fold up";
-/// Under the speed slider while the scan for that mark runs (D77): without
-/// it, a slider without a mark would read as "never folds up".
+/// Under the speeds while the scan for that mark runs (D77): without it, a
+/// slider without a mark would read as "never folds up". It stands in a
+/// place of its own height (D80).
 pub const SEEKING_MARK: &str = "Looking for the speed it can fold up at.";
 
 pub fn strength(strength: Strength) -> &'static str {
@@ -360,9 +361,17 @@ pub fn what_happened(class: &FlightClass, behind: Option<Obstacle>) -> String {
 /// What the mark "can fold up" of aim and hold is for: a throw
 /// `elevation` up, the aim's angle to the nearest 5° (D77). The mark moves
 /// with the angle: The Basic's with bending paper by 5 m/s between 10° and
-/// 45° up.
+/// 45° up. It is short enough for one line of a panel, as the lines that
+/// take its place are (D80).
 pub fn fold_mark_for(elevation: Angle) -> String {
-    format!("The mark \"{MAY_FOLD}\" is for a throw {} up.", Unit::Degrees.format(elevation.degrees()))
+    format!("The mark \"{MAY_FOLD}\" is for {} up.", Unit::Degrees.format(elevation.degrees()))
+}
+
+/// In the place of [`fold_mark_for`] once the scan for the mark of aim and
+/// hold found none (D77, D80): every test throw `elevation` up held, so the
+/// gauge shows no mark.
+pub fn no_fold_for(elevation: Angle) -> String {
+    format!("No test throw {} up folded it up.", Unit::Degrees.format(elevation.degrees()))
 }
 
 /// What happened to a plane that folded up (R13, D77): as it left the

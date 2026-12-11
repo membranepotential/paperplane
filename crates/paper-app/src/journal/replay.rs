@@ -217,35 +217,47 @@ pub struct Divergence {
 /// one it does not compare.
 ///
 /// A log of an older format (see [`super::event::FORMAT`]) lacks what
-/// later formats added: the notice of the first frame, the rows of the step
-/// list, the keys of a frame that types text, the shape a throw left the
-/// hand in, the names on the shelf and the sliders of a shape; and it wrote
-/// `saved_as` for an opened file and named a control behind an open dialog
-/// as pressed. Against such a log the check compares only what both formats
-/// write alike: what the core did.
+/// later formats added, and wrote some events otherwise. Against such a log
+/// the check compares only what both formats write alike.
 fn compared(entry: &Entry, format: u32) -> Option<(u64, serde_json::Value)> {
-    const NEWER: [&str; 6] = ["notice", "saved_as", "pressed", "key", "typed", "trouble"];
+    // The kinds of events a format wrote otherwise than the one before it,
+    // with the last such format. Format 2 added the notice of the first
+    // frame and the keys of a frame that types text, and stopped writing
+    // `saved_as` for an opened file and naming a control behind an open
+    // dialog as pressed; format 5 names the control a press began on, and
+    // the place beside a dialog or the menu.
+    const CHANGED: [(&str, u32); 6] =
+        [("notice", 2), ("saved_as", 2), ("pressed", 5), ("key", 2), ("typed", 2), ("trouble", 2)];
     if !entry.event().replayed() {
         return None;
     }
     let mut value = serde_json::to_value(entry.event()).ok()?;
-    if format < super::event::FORMAT {
-        if value["kind"].as_str().is_some_and(|kind| NEWER.contains(&kind)) {
-            return None;
-        }
-        without_added(&mut value);
+    let kind = value["kind"].as_str().unwrap_or_default();
+    if CHANGED.iter().any(|(changed, since)| *changed == kind && format < *since) {
+        return None;
     }
+    without_added(&mut value, format);
     Some((entry.frame(), value))
 }
 
-/// `value` without the fields later formats added, at any depth: a
-/// `shelf` event holds its action as an object of its own.
-fn without_added(value: &mut serde_json::Value) {
-    const ADDED: [&str; 9] =
-        ["row", "rows", "after_row", "part", "release", "sliders", "plane_name", "old_name", "copy"];
+/// `value` without the fields formats after `format` added, at any depth:
+/// a `shelf` event holds its action as an object of its own.
+fn without_added(value: &mut serde_json::Value, format: u32) {
+    // Each field with the format that added it.
+    const ADDED: [(&str, u32); 9] = [
+        ("row", 2),
+        ("rows", 2),
+        ("after_row", 2),
+        ("part", 2),
+        ("release", 3),
+        ("sliders", 4),
+        ("plane_name", 4),
+        ("old_name", 4),
+        ("copy", 4),
+    ];
     if let Some(fields) = value.as_object_mut() {
-        fields.retain(|key, _| !ADDED.contains(&key.as_str()));
-        fields.values_mut().for_each(without_added);
+        fields.retain(|key, _| !ADDED.iter().any(|(added, since)| added == key && format < *since));
+        fields.values_mut().for_each(|field| without_added(field, format));
     }
 }
 
@@ -256,15 +268,19 @@ enum Expected {
     Event(u64, serde_json::Value),
     /// Recorded lines are missing here (a [`Gap`], or the end of a log that
     /// stops without `ended`). What the replay writes before it meets the
-    /// next recorded event, by the frame of that event, is not compared.
-    Gap,
+    /// next recorded event, by the frame of that event, is not compared,
+    /// but it may be no more than the lines missing: one event per line.
+    /// `left` counts down how many more it may be; `None` where nobody
+    /// knows, past the last line of a log that stops open.
+    Gap { left: Option<u64> },
 }
 
 /// Compares the events a replay writes with the recorded ones as it goes:
 /// those a replay writes again ([`Event::replayed`]), in order, each in
 /// the same frame. Where recorded lines are known to be missing, it lets
-/// the replay's events pass until it meets the next recorded one. The
-/// first difference is the [`Divergence`].
+/// as many of the replay's events pass as lines are missing, until it
+/// meets the next recorded one. The first difference is the
+/// [`Divergence`].
 #[derive(Debug)]
 pub struct Check {
     /// The format of the recorded log.
@@ -295,10 +311,13 @@ impl Check {
         };
         let mut expected = Vec::new();
         let mut notes = Vec::new();
-        let gap_at = |at: usize| gaps.iter().find(|gap| gap.at == at);
         for at in 0..=recorded.len() {
-            if let Some(gap) = gap_at(at) {
-                expected.push(Expected::Gap);
+            for gap in gaps.iter().filter(|gap| gap.at == at) {
+                // Gaps with no compared event between them are one.
+                match expected.last_mut() {
+                    Some(Expected::Gap { left: Some(left) }) => *left += gap.missing.lines(),
+                    _ => expected.push(Expected::Gap { left: Some(gap.missing.lines()) }),
+                }
                 notes.push(gap_note(recorded, gap));
             }
             if let Some((frame, value)) = recorded.get(at).and_then(|entry| compared(entry, format)) {
@@ -307,8 +326,9 @@ impl Check {
         }
         let ended = recorded.iter().any(|entry| matches!(entry.event(), Event::Ended));
         if !ended {
-            if !matches!(expected.last(), Some(Expected::Gap)) {
-                expected.push(Expected::Gap);
+            match expected.last_mut() {
+                Some(Expected::Gap { left }) => *left = None,
+                _ => expected.push(Expected::Gap { left: None }),
             }
             let last = recorded.last().map_or(0, Entry::frame);
             notes.push(format!(
@@ -367,20 +387,23 @@ impl Check {
     fn next_event(&self) -> Option<(u64, &serde_json::Value)> {
         self.expected[self.next..].iter().find_map(|expected| match expected {
             Expected::Event(at, value) => Some((*at, value)),
-            Expected::Gap => None,
+            Expected::Gap { .. } => None,
         })
     }
 
     /// Meets the event `again` the replay wrote in `frame`.
     fn meet(&mut self, frame: u64, again: &serde_json::Value) -> Option<Divergence> {
-        let after_gap = matches!(self.expected.get(self.next), Some(Expected::Gap));
+        let gap = match self.expected.get(self.next) {
+            Some(Expected::Gap { left }) => Some(*left),
+            _ => None,
+        };
         let next = self.expected.iter().enumerate().skip(self.next).find_map(|(index, expected)| match expected {
             Expected::Event(at, recorded) => Some((index, *at, recorded)),
-            Expected::Gap => None,
+            Expected::Gap { .. } => None,
         });
         let Some((index, at, recorded)) = next else {
             // A log that ends in a gap has nothing more to compare.
-            return (!after_gap).then(|| Divergence {
+            return gap.is_none().then(|| Divergence {
                 frame,
                 what: format!("the replay wrote at frame {frame} {again}; the record has no more"),
             });
@@ -390,18 +413,32 @@ impl Check {
             return None;
         }
         // Lines are missing before the next recorded event: what the replay
-        // writes up to that event's frame may be among them.
-        if after_gap && frame <= at {
-            return None;
-        }
-        let what = if at == frame && recorded["kind"] == again["kind"] {
-            let kind = again["kind"].as_str().unwrap_or("event");
-            let (path, was, is) = first_difference(recorded, again, String::new());
-            format!("{kind} at frame {frame} differs in {path}: the record has {was}, the replay {is}")
-        } else {
-            format!("the record has at frame {at} {recorded}; the replay wrote at frame {frame} {again}")
+        // writes up to that event's frame may be among them, one event per
+        // missing line.
+        let what = match gap.filter(|_| frame <= at) {
+            Some(None) => return None,
+            Some(Some(left)) if left > 0 => {
+                self.expected[self.next] = Expected::Gap { left: Some(left - 1) };
+                return None;
+            }
+            Some(Some(_)) => {
+                format!("the replay wrote at frame {frame} {again}, more events than the record lost before frame {at}")
+            }
+            None => differs(frame, again, at, recorded),
         };
         Some(Divergence { frame: frame.min(at), what })
+    }
+}
+
+/// What differs between the event `again` the replay wrote in `frame` and
+/// the next recorded one, `recorded` in frame `at`.
+fn differs(frame: u64, again: &serde_json::Value, at: u64, recorded: &serde_json::Value) -> String {
+    if at == frame && recorded["kind"] == again["kind"] {
+        let kind = again["kind"].as_str().unwrap_or("event");
+        let (path, was, is) = first_difference(recorded, again, String::new());
+        format!("{kind} at frame {frame} differs in {path}: the record has {was}, the replay {is}")
+    } else {
+        format!("the record has at frame {at} {recorded}; the replay wrote at frame {frame} {again}")
     }
 }
 

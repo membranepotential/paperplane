@@ -80,7 +80,9 @@ pub enum Event {
     SavedAs { id: String },
     /// The gallery or a step opened.
     Screen { screen: Screen },
-    /// A press ended on a control: its test name, and where, in points.
+    /// A press ended. `control` is the test name of the control it began
+    /// on, or `<name>-beside` for the place beside a dialog or the menu
+    /// called `<name>`, which closes it; `at` is where it began, in points.
     Pressed { control: String, at: [f32; 2] },
     /// A key went down, with the modifiers held, such as "Ctrl+S" or "ArrowLeft".
     Key { key: String },
@@ -309,9 +311,10 @@ pub enum RefusedPart {
 /// (before 2026-12-11) has no `format` field, no rows of the step list, no
 /// `ended` event and no repeated store reads; format 2 has no `release` in
 /// a `thrown` event; format 3 has no names in `shelf` events and no
-/// sliders in `shape_settled`, and writes the home folder in paths. This
-/// build reads them all.
-pub const FORMAT: u32 = 4;
+/// sliders in `shape_settled`, and writes the home folder in paths; format
+/// 4 names the control a press ended on, and no control for a press beside
+/// a dialog or the menu. This build reads them all.
+pub const FORMAT: u32 = 5;
 
 /// The commit this program was built from, as `build.rs` found it.
 pub const COMMIT: &str = env!("PAPERPLANE_COMMIT");

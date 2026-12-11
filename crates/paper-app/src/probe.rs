@@ -206,7 +206,8 @@ impl Probe {
             let choice = widgets::choice_list(ui, "probe-flap", at, "Which flap", &["Top flap", "Both flaps"]);
             self.chosen = choice.chosen.or(self.chosen);
             widgets::overlay_of_width(ui, "probe-height", view, Align2::RIGHT_CENTER, 96.0, |ui| {
-                let scale = Scale { band: Some(1.0..=2.5), marks: &[(2.0, "release"), (0.0, "floor")] };
+                let scale =
+                    Scale { band: Some(1.0..=2.5), marks: &[(2.0, "release"), (0.0, "floor")], ..Scale::default() };
                 let upright = GaugeShape::Upright { height: 160.0 };
                 widgets::scale_gauge(ui, "Height", 1.4, 0.0..=3.0, Unit::Metres, &scale, upright);
             });
@@ -282,7 +283,7 @@ impl Probe {
             self.asking = true;
         }
         widgets::separator(ui);
-        let flies = Scale { band: Some(4.0..=9.0), marks: &[(3.0, "stall"), (12.0, "too fast")] };
+        let flies = Scale { band: Some(4.0..=9.0), marks: &[(3.0, "stall"), (12.0, "too fast")], ..Scale::default() };
         let id = TestId::new("probe-speed");
         widgets::number_slider(ui, id, "Throw speed", &mut self.speed, 1.0..=15.0, Unit::MetresPerSecond, &flies);
     }
@@ -306,7 +307,11 @@ fn drawing(ui: &mut Ui) {
     canvas.label(at(208.0, 24.0), Align2::LEFT_CENTER, "edge");
     widgets::axis_labels(&canvas, "x", "y");
 
-    let glide = Scale { band: Some(4.0..=12.0), marks: &[(8.0, "best glide"), (9.0, "trim"), (14.0, "stall")] };
+    let glide = Scale {
+        band: Some(4.0..=12.0),
+        marks: &[(8.0, "best glide"), (9.0, "trim"), (14.0, "stall")],
+        ..Scale::default()
+    };
     widgets::scale_gauge(ui, "Angle of attack", 17.0, 0.0..=30.0, Unit::Degrees, &glide, GaugeShape::Across);
     let card = PlaneCard {
         kind: Some("Dart · 7 folds · 5.0 g"),

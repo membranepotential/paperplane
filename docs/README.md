@@ -109,6 +109,8 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 | [D76](rendering/README.md#d76-what-a-turning-fold-changes-lies-in-a-vertex-buffer-of-its-own) | What a turning fold changes lies in a vertex buffer of its own | [rendering/](rendering/README.md) |
 | [D77](interface/README.md#d77-the-mark-can-fold-up-is-the-slowest-speed-a-test-throw-folds-up-at) | The mark "can fold up" is the slowest speed a test throw folds up at | [interface/](interface/README.md) |
 | [D78](architecture/logging.md#d78-no-file-of-a-session-holds-the-home-folder) | No file of a session holds the home folder | [architecture/](architecture/logging.md) |
+| [D80](interface/README.md#d80-what-the-scan-shows-moves-nothing-and-the-random-players-frames-last-as-long-as-their-steps) | What the scan shows moves nothing, and the random player's frames last as long as their steps | [interface/](interface/README.md) |
+| [D81](architecture/logging.md#d81-the-browser-keeps-its-event-log-in-pieces) | The browser keeps its event log in pieces | [architecture/](architecture/logging.md) |
 | [D84](flight/measurements.md#d84-the-coin-test-holds-the-keel-between-two-books-and-loads-two-places) | The coin test holds the keel between two books and loads two places | [flight/](flight/measurements.md) |
 | [D85](flight/measurements.md#d85-the-readings-of-2026-12-11-change-neither-the-crease-stiffness-nor-the-paper) | The readings of 2026-12-11 change neither the crease stiffness nor the paper | [flight/](flight/measurements.md) |
 
@@ -116,11 +118,11 @@ Each decision lives with the topic it shapes. The numbers are stable, so code co
 
 | Folder | Topic | Decisions | Crates |
 |---|---|---|---|
-| [architecture/](architecture/README.md) | Stack, crates, data flow, conventions, tests, web | D1 to D4, D63 to D65, D78 | all |
+| [architecture/](architecture/README.md) | Stack, crates, data flow, conventions, tests, web | D1 to D4, D63 to D65, D78, D81 | all |
 | [folding/](folding/README.md) | Fold program, packet, fold rules, shaping, thickness, crease springs, presets | D5 to D9, D19, D27, D40, D43 to D45, D71 | `paper-geom`, `paper-fold` |
 | [flight/](flight/README.md) | Mass properties, force model, structural stiffness, integrator, throw and landing, validation | D10 to D13, D17, D20 to D26, D28 to D30, D36, D46 to D49, D55, D60 to D62, D68 to D70, D84, D85 | `paper-flight`, `paper-cli` |
 | [rendering/](rendering/README.md) | Look, render passes, paper mesh and shader, cameras | D14, D15, D31 to D35, D53, D66, D67, D75, D76 | `paper-render`, `paper-app` |
-| [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18, D37, D50 to D52, D56, D57, D73, D77 | `paper-app` |
+| [interface/](interface/README.md) | Steps, layout, the three drawings, colour, type, gestures, wording | D18, D37, D50 to D52, D56, D57, D73, D77, D80 | `paper-app` |
 
 ## Research
 
@@ -140,6 +142,10 @@ Cite these notes from the topic pages. Do not argue against them without new evi
 | [10: Steam release](research/10-steam-release.md) | What a release on Steam takes: steps, cost and waiting times, technical requirements per operating system, Rust bindings for Steamworks, Steam Deck, sound and gamepad libraries, a web build next to a Steam build, questions for a lawyer. Ends with a table of proposed changes. |
 | [11: Flow solvers](research/11-flow-solvers.md) | Whether a mesh with a solver for the air would be a better flight model: grid and particle solvers, vortex methods with a free wake, tables per plane, what X-Plane and other flight simulators do, and what a prototype measured (`tools/flow-proto/`). Ends with a recommendation and a table of proposed changes. |
 | [12: to fetch](research/12-to-fetch.md) | Books, papers and rule sets that the research could not read online, most valuable first, with verified bibliographic data and the open item each one closes: a list for the library. |
+| [13: paper stiffness](research/13-paper-stiffness.md) | The bending stiffness `D` of 80 g/m² copy paper along and across the fibres from data sheets, Taber limits and tensile moduli, a check of the conversion from bending resistance, which way the fibres run in A4, humidity and brand, crease stiffness and rest angle, coin friction. Checks the owner's measurement of 2026-12-11; ends with a list to fetch. |
+| [14: dart aerodynamics](research/14-dart-aerodynamics.md) | Six papers the owner fetched: the classic dart in a water tunnel and in LES (Schlüter), the open and closed keel (Chang et al.), ground effect from lifting-line theory (Phillips and Hunsaker), thin plates of `AR` 1 to 3 (Liu and Hsiao), and two of little use. Lift, drag, stall and ground-effect numbers beside the model's, and what they mean for it. |
+| [15: books](research/15-books.md) | Six paper airplane books read on 2026-12-11 (Collins, Toda and Dewar, Dewar, Ita, Ita and Frasco, Smith): Suzanne's full fold, tape and dihedral scheme from Collins' own book compared with page 08 and the preset, the fold sequence of Toda's Zero Fighter (29.2 s record), designs worth a preset, advice on keel, dihedral, trim, throw and paper across the books. Ends with proposed changes and corrections to pages 01, 08 and 12. |
+| [16: flight modes](research/16-flight-modes.md) | Li, Goodwill, Wang and Ristroph (2022) read in full, with their SIAM News article: the flight mode of a plate against the place of its centre of mass (flutter, bounding, glide, dive) in numbers, their measured centre of pressure and their whole model beside ours term by term, the model's own map on the same plate, why a flat A4 sheet tumbles in the model, a fold-over test for the owner, and a list to fetch. |
 
 ## Conventions for this folder
 
