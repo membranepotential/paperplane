@@ -12,7 +12,7 @@ use std::f64::consts::FRAC_PI_2;
 use super::GRAVITY;
 
 /// Weight per area of 80 g/m² paper, N/m².
-const WEIGHT_80: f64 = 0.080 * GRAVITY;
+pub(super) const WEIGHT_80: f64 = 0.080 * GRAVITY;
 
 /// Steps of the integration along the overhang.
 const STEPS: usize = 2000;
@@ -20,7 +20,7 @@ const STEPS: usize = 2000;
 /// A sheet held level at an edge, hanging under its own weight: its angle
 /// below level and the rate at which the angle grows, at `STEPS + 1` equal
 /// steps from the edge to the free end.
-struct HangingSheet {
+pub(super) struct HangingSheet {
     /// The length beyond the edge, metres.
     overhang: f64,
     /// `θ`, radians.
@@ -34,7 +34,7 @@ impl HangingSheet {
     /// (N·m) and `overhang` metres beyond the edge. Shoots on the curvature
     /// at the edge: it lies between 0 and the linear beam's `w L² / (2 D)`,
     /// and the curvature at the free end grows with it.
-    fn new(weight: f64, overhang: f64, bending: f64) -> HangingSheet {
+    pub(super) fn new(weight: f64, overhang: f64, bending: f64) -> HangingSheet {
         let load = weight / bending;
         let end_curvature = |start: f64| *Self::shoot(load, overhang, start).1.last().expect("steps");
         let (mut low, mut high) = (0.0, load * overhang * overhang / 2.0);
@@ -73,7 +73,7 @@ impl HangingSheet {
     }
 
     /// How far the free end hangs below the table top, metres.
-    fn drop(&self) -> f64 {
+    pub(super) fn drop(&self) -> f64 {
         trapezoid(self.angles.iter().map(|a| a.sin()), self.step())
     }
 

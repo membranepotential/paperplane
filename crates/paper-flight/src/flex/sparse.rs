@@ -37,6 +37,15 @@ impl BlockMatrix {
         BlockMatrix { rows }
     }
 
+    /// The matrix with these rows: per point the blocks `(column, block)`,
+    /// sorted by column. The exact tangent of D105 is filled into a fixed
+    /// pattern and handed over whole.
+    #[cfg(test)]
+    pub fn from_sorted_rows(rows: Vec<Vec<(usize, DMat3)>>) -> BlockMatrix {
+        debug_assert!(rows.iter().all(|row| row.windows(2).all(|pair| pair[0].0 < pair[1].0)));
+        BlockMatrix { rows }
+    }
+
     pub fn points(&self) -> usize {
         self.rows.len()
     }

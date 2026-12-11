@@ -650,6 +650,67 @@ So the 12 mm mesh turns the parts of these throws 8 % to 11 % further than 8 and
 
 The flight stays at 12 mm. The bending experiments found that the linear modes are 28 % to 130 % too soft beyond a few degrees of slope ([D106](next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet)); the mesh's offset of about 10 % is small against that, and a finer mesh would refine a method that is due to be replaced. The mesh is chosen again when D106 picks a method.
 
+## D105: The mesh solved with exact angles is the reference for bending
+
+Decided 2026-12-11 in [the design for the next model](next-model.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending) and built the same day (slice N3) as code for tests and probes.
+
+**Decision.** The balance of the mesh of D47 under a load is solved with exact angles and lengths. That solver is the reference for bending: the hanging sheet, the coin on the wing and a held sheet are checked against sources with it, the predictions for [the owner's measurements](measurements.md) come from it, and a method for bending inside a part ([D106](next-model.md#d106-how-paper-bends-inside-a-part-is-not-chosen-yet)) is tested against it. It does not run in a flight.
+
+**Where it is.** `crates/paper-flight/src/flex/energy/exact.rs` (the energy, its forces and its tangent stiffness at any shape), `energy/dual.rs` (the second derivatives of a hinge's angle and of a tie's height) and `energy/balance.rs` (the solver). All three are compiled for tests only, behind `#[cfg(test)]`, as `flex/checks.rs` and `flex/probe/` are; the crate has no feature for probes. So no build of the program contains the solver and no flight can reach it. The targets are tests in `flex/probe/hanging.rs`, `flex/probe/held.rs` and `flex/probe/exact_coin.rs`; the tables below come from the probes in the same files.
+
+**The energy.** The same springs as the flight's stiffness matrix, without its small-angle step:
+
+- Stretch: Green's strain of each triangle, which a turn of any size leaves at zero.
+- Hinges: `k (θ − θ₀)² / 2` with the real angle `θ` between two triangles.
+- Ties of loose layers: the height of a point above the plane of the triangle under it, along that triangle's normal as it is now. The exact tie is built for loose layers only.
+
+In the stiff shape its second derivative is the flight's stiffness matrix (to rounding without ties, within 10⁻⁴ with them), and under a load that moves the mesh by far less than the paper's thickness its balance is the answer of that matrix.
+
+**The solver.** Newton's method with full steps and a new tangent stiffness at every step. The load is put on in one part first. Where a step fails (a tangent without a Cholesky factor, or no balance within 25 steps) the part is halved, and it is doubled again after a part that balanced. Below a part of 10⁻⁴ of the load it stops and reports that there is no balance; a shape counts as a balance only if the tangent stiffness there has a factor, so it is stable. The method has no arc-length control: it cannot follow a mesh that snaps through. A tangent kept from the stiff shape (the first design's cheaper iteration) and a line search on the energy do not converge here.
+
+**The targets.** Each is a test with its source in its doc comment.
+
+| Target | Source | The reference gives | Test |
+|---|---|---|---|
+| A hanging strip that is narrow against its curl follows the heavy elastica with the strip stiffness `D` | The moment balance of a rod that cannot stretch (Rohde 1953 is the usual reference); the number from `HangingSheet` in `flex/probe/sheet.rs` | A strip 2 mm wide, 4 triangles across: −1.1 % at 74 mm (a drop of 15 mm) and −0.6 % at 148.5 mm (a drop of 98 mm) | within 2 %, and nearer than with 2 triangles across |
+| The owner's hanging sheet, 210 mm wide, follows the elastica with the stiffness of a plate, `D / (1 − ν²)` with the mesh's `ν` of 1/3 | Plate theory: a wide sheet bends as a cylinder (Timoshenko and Woinowsky-Krieger, "Theory of Plates and Shells", article 1; the change from strip to plate with `b²/(R t)` is Searle's, 1908, and Ashwell's, 1950) | 74 mm: +6.6, +4.7, +3.8 and +2.6 % at 6, 4, 3 and 2 mm. 148.5 mm at 6 mm: −0.2 % | within 5 % at 3 mm and nearer than at 6 mm; the half sheet within 2 % |
+| The owner's reading at 74 mm, 13 to 17 mm, with the `D` of 1.9·10⁻⁴ N·m that his reading gives | [The owner, 2026-12-11](measurements.md#the-papers-bending-stiffness) | 13.9 mm at 3 mm, 13.7 mm at 2 mm | inside his reading |
+| The coin at the wing's rear corner (place A): 22 to 27 mm, the firmest hold a hand can give, his sheet | [The owner, 2026-12-11](measurements.md#the-coin-on-the-wing) | 25.8 and 24.2 mm at 8 mm for `D` 1.9 and 3.0·10⁻⁴ N·m; 25.3 and 23.8 mm at 4 mm | inside his reading |
+| The same with the pinch that his photo shows | The same | 28.0 and 26.6 mm at 8 mm; 28.7 and 27.4 mm at 4 mm: 0.4 to 1.7 mm above his reading | **fails**; ignored with this number, the band is his reading |
+| The coin at place B | The owner, not measured yet | 8.4 to 10.1 mm with his sheet, 8.2 to 9.3 mm with the program's paper (meshes of 12 to 4 mm) | held back: ignored with "waits for the owner's measurement" |
+| A blank A4 sheet held at a corner and at a short edge (a grip of 30 mm), loaded until it slopes by 20°, bends one way, and by the same amount whatever its stretch stiffness | Gauss's Theorema Egregium: a flat sheet bent without stretch can only curl one way; paper stretches far less easily than it bends | The area its normals cover: 0.0018 and 0.0027 sr on the 12 mm mesh, against 0.037 and 0.094 sr for the mesh with small angles, which makes a dome. Four times the stretch stiffness halves that area and moves the furthest point by 1 % | below a tenth of the small-angle mesh's area; four times the stretch stiffness: below 0.6 of the area and within 3 % in the bend. The size of the bend has no source and is not bounded |
+| A balance's holds carry the load and its moment | Newton's third law on the whole mesh | Force and moment left over below 10⁻⁵ of the load | asserted |
+| A small load bends the mesh as its stiffness matrix says | Plate theory: geometry counts once the deflection reaches the thickness | Every point within 10⁻³ of the largest deflection, at 0.015 mm of sag | asserted |
+
+**What the hanging sheet showed.** The design expected the mesh to converge to the elastica with `D` and took "within 4 % at 6 mm" as the sign. It does not: the whole sheet passes the strip's elastica on its way to the plate's, which lies 10.6 % lower at 74 mm.
+
+| Width of the sheet | `b² / (R t)` at 74 mm | Drop against the strip's elastica, 74 mm, finest mesh | Against the plate's |
+|---|---|---|---|
+| 1 mm | 0.1 | −1.2 % (0.25 mm mesh) | +10.4 % |
+| 2 mm | 0.5 | −1.1 % (0.5 mm) | +10.6 % |
+| 6 mm | 4 | −3.0 % (1 mm) | +8.4 % |
+| 24 mm | 65 | −7.7 % (2 mm) | +3.2 % |
+| 210 mm | 5000 | −8.2 % (2 mm) | +2.6 % |
+
+That is what plate theory says a sheet of the mesh's material must do, and the mesh shows the change from strip to plate at the width where Searle's number says it happens. It has two consequences that this slice records and does not change:
+
+- The `D` of the owner's sheet, 1.9·10⁻⁴ N·m, comes from the drop of a whole sheet through the strip's elastica. The mesh with that `D` drops 13.7 to 13.9 mm where the elastica drops 15.0 mm, still inside his reading. Read through the mesh instead, the same drop means a `D` of 1.7·10⁻⁴ N·m.
+- The mesh's plate is stiffer than its strip by 12.5 %, because its hinges have a Poisson's ratio of 1/3 (D47). For paper the sources give about 5 % ([research 13](../research/13-paper-stiffness.md)). The hinges get `D / (1 − 1/9)` so that a narrow strip of the linear mesh matches the beam formula (FX4); a wide sheet with exact angles is then 12.5 % stiffer than `D`.
+
+**The one stiffness without a measurement.** How easily the paper stretches in its plane (`STRETCH_MODULUS`, 4·10⁹ Pa, from the bending stiffness by plate theory) is not measured for the owner's sheet. The coin's drop at the corner depends on it, most with the firmest hold. The owner's sheet (1.9·10⁻⁴ N·m), drop of K in mm on meshes of 8 / 6 / 4 mm:
+
+| Hold | A quarter of the stretch stiffness | As derived | Four times |
+|---|---|---|---|
+| Firmest | 28.6 / 29.0 / 28.9 | 25.8 / 26.7 / 25.3 | 11.9 / 11.6 / no balance |
+| Pinch | 30.0 / 30.9 / 30.8 | 28.0 / 29.5 / 28.7 | 25.4 / 26.5 / 25.5 |
+| Two books | 29.8 / 31.3 / 30.7 | 27.7 / 29.8 / 28.6 | 24.9 / 26.6 / no balance |
+
+With the firmest hold, four times the value halves the drop, from the first tenth of the coin's weight on (1.4 against 3.4 mm): the wing is already curved by its own weight, and a curved sheet resists bending in proportion to its stretch stiffness, as a tape measure does. With a pinch or the books it changes the drop by about 10 % down and 5 % to 7 % up. So the coin at the corner checks the solver together with this value and fits neither.
+
+**Where the solver stops.** With the stretch stiffness as derived, 2 of the 36 coin cases (three papers, three holds, four meshes) have no balance at place A: the owner's sheet (1.9·10⁻⁴ N·m) on the 12 mm mesh with the firmest hold and with the books, at 0.33 and 0.11 of the coin's weight, and none on finer meshes. With four times the stretch stiffness it is 9 of 36. The coin put on in tenths of its weight drops the corner smoothly (pinch: 4.6, 8.9, 12.8 ... 28.1, 29.5 mm), so this is Newton's method failing, not the wing giving way. The solver reports such a case as "no balance" and gives no number for it.
+
+**Cost.** One Newton step with its new factor takes about 0.02 s at 400 points, 0.1 s at 1300, 0.3 s at 2900 and 0.8 to 1.2 s at 5000 (one thread, a shared machine). A balance takes 10 to 170 steps. That is too slow for a flight and fine for a test: the tests of this decision take under a minute together.
+
 ## Contracts
 
 The existing types stay: `PlaneGeometry`, `FlightModel`, `Simulation`, `RigidState`, `Structure`, `StiffnessParams`, `Ending`, `FoldUp`. `Simulation::new` keeps its meaning: a stiff plane.

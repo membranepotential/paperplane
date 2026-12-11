@@ -68,7 +68,9 @@ Then the other three cases:
 14. Turn it over, face 1 down, and do steps 5 to 11 again.
 15. If you have a premium paper, do steps 1 to 14 with a sheet of it.
 
-What you should see: one direction droops clearly more than the other. That is the direction across the fibres. With the program's paper, 74 mm droop about 8 mm along the fibres and 16 mm across them; 100 mm droop about 25 mm and 45 mm.
+What you should see: one direction droops clearly more than the other. That is the direction across the fibres. With the program's paper (`D` 3.7·10⁻⁴ N·m along the fibres, 1.8·10⁻⁴ N·m across them), 74 mm droop about 7.5 mm along the fibres and 15 mm across them; 100 mm droop about 23.5 mm and 42 mm.
+
+Where these numbers come from: the mesh solved with exact angles ([D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending)), a whole sheet of one stiffness per direction, on meshes of 8 to 3 mm: 7.3 to 7.7 mm and 14.7 to 15.0 mm at 74 mm, 23.2 to 24.0 mm and 41.2 to 42.4 mm at 100 mm (the probe `the_programs_sheet_hanging_in_both_directions`). The heavy elastica with the same `D`, which describes a narrow strip, gives 7.9 and 15.7 mm, 25.2 and 45.2 mm. A whole sheet bends as a plate and droops less: 11 % less in the mesh, whose plate is 12.5 % stiffer than its strip, and about 5 % less for real paper ([the record](#the-papers-bending-stiffness)). So a real sheet of the program's paper should land between the two sets of numbers.
 
 Why both faces: paper curls a little, and the mean of both faces cancels most of the curl. Why 100 mm too: a larger drop reads more sharply, and the two overhangs together show whether the root of the sheet turned under the book.
 
@@ -112,9 +114,19 @@ Measure place B, the point E of the left wing:
 19. Move the ruler beside E, 1 to 2 mm outside the edge, and the phone to the height of E.
 20. Do steps 14 to 18 with the coin centred on C, reading E.
 
-What you should see: at K the corner drops about 25 to 35 mm and the wing turns by about 30°. At E the edge drops about 7 to 13 mm.
+What you should see: at K the corner drops about 25 to 30 mm and the wing turns by about 30°. At E the edge drops about 6 to 10 mm.
 
-Why books and not a hand: the model says the hold moves the result by 3 % to 12 %, so a hand would do, but books leave both hands free for the ruler, the coin and the phone, and their height can be measured and computed. Why 25 mm: a wing that turns by 35° then clears a book of 3 cm. Why two places: K bends mostly the paper of the wing, E bends the fold too (see [how sharp each experiment is](#how-sharp-each-experiment-is)).
+Where these numbers come from: the mesh solved with exact angles ([D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending)), the dart between two books as in the steps, `κ` 0.015 N, on meshes of 12, 8, 6 and 4 mm (the probes `the_coin_on_the_wing_by_mesh_paper_hold_and_stretch` and `the_predictions_for_the_coin_between_two_books`):
+
+| Paper | `D` along / across the fibres | Drop of K (place A) | Drop of E (place B) |
+|---|---|---|---|
+| The program's paper | 3.7 / 1.8·10⁻⁴ N·m | 27.7 / 25.5 / 27.2 / 26.4 mm | 8.5 / 8.2 / 9.3 / 8.4 mm |
+| Your sheet by its quarter reading | 1.9 / 1.8·10⁻⁴ N·m | no balance / 27.7 / 29.8 / 28.6 mm | 9.0 / 8.7 / 10.1 / 9.0 mm |
+| Your sheet by its half reading | 3.0 / 1.8·10⁻⁴ N·m | 28.5 / 26.3 / 28.2 / 27.2 mm | 8.6 / 8.4 / 9.5 / 8.6 mm |
+
+So place B is predicted at **8.4 to 10.1 mm for your sheet** and 8.2 to 9.3 mm for the program's paper, if the fold is as stiff as the model's. The range is the mesh: the same case moves by up to 1.4 mm from one mesh to the next, most likely because the books' tops fall between mesh points (the mesh with small angles moves the same way). A fold three to five times as stiff lowers B to 6.6 and 6.1 mm (program's paper, 4 mm mesh; see [how sharp each experiment is](#how-sharp-each-experiment-is)). This prediction was written down before the measurement and is not adjusted after it.
+
+Why books and not a hand: the model says a pinch by hand moves the result by at most 5 % against the books, so a hand would do, but books leave both hands free for the ruler, the coin and the phone, and their height can be measured and computed. Why 25 mm: a wing that turns by 35° then clears a book of 3 cm. Why two places: K bends mostly the paper of the wing, E bends the fold too (see [how sharp each experiment is](#how-sharp-each-experiment-is)).
 
 The coin closes the fold: it pushes the wing down toward the keel wall, so the angle between wing and wall gets smaller. In a glide, lift does the opposite and opens the fold. A fold may resist closing more than opening (see [opening and closing](#opening-and-closing-the-fold)), so place B measures the fold's stiffness for closing, not the one the flight uses.
 
@@ -210,22 +222,23 @@ The film gives the time of each swing and how much smaller each one is than the 
 
 ### How sharp each experiment is
 
-What separates the fold stiffness `κ` = 0.015 N (the model as built) from 0.025 N (the best value of the sources), against the reading errors. A reading is the difference of two heights, so its error is that of one height times 1.4; the mean of three readings divides it by 1.7. The numbers come from the probe `the_drop_of_the_rear_corner_in_a_hand` and `the_owners_hanging_sheet` (`crates/paper-flight/src/flex/probe/`), with the program's paper.
+What separates the fold stiffness `κ` = 0.015 N (the model as built) from 0.025 N (the best value of the sources), against the reading errors. A reading is the difference of two heights, so its error is that of one height times 1.4; the mean of three readings divides it by 1.7. The rows of experiment 2 come from the mesh solved with exact angles ([D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending)), the probe `the_predictions_for_the_coin_between_two_books`, on its 4 mm mesh with the program's paper (`D` 3.7 and 1.8·10⁻⁴ N·m); the rows of experiment 1 from the elastica of `the_owners_hanging_sheet` (`crates/paper-flight/src/flex/probe/`). Up to 2026-12-11 the rows of experiment 2 came from the mesh with small angles and a correction for the large turn (place B 10.1 / 8.6 / 7.6 / 7.0 mm, place A 30.9 / 29.8 / 28.8 / 28.2 mm).
 
-| Experiment | Reading | `κ` 0.015 / 0.025 / 0.045 / 0.075 N | Difference 0.015 to 0.025 N | Error of the mean of 3, by eye / photo | Moved by the paper's `D` | Moved by the setup |
-|---|---|---|---|---|---|---|
-| 2, place B | Drop of E | 10.1 / 8.6 / 7.6 / 7.0 mm | 1.5 mm | 0.8 / 0.25 mm | `D` × 0.81: +0.8 mm, × 0.51: +2.9 mm | Book tops 1 mm higher or lower: 0.2 to 0.3 mm |
-| 2, place A | Drop of K | 30.9 / 29.8 / 28.8 / 28.2 mm | 1.2 mm | 0.8 / 0.25 mm | `D` × 0.81: +1.8 mm, × 0.51: +5.4 mm | Book tops 1 mm: 0.1 to 0.2 mm; the coin's slide: several mm |
-| 1, 74 mm | `D` from the drop | does not depend on `κ` | | 6 % to 15 % of `D` per mm of drop | | 1 mm of overhang: 5.5 % of `D` |
-| 1, 100 mm | `D` from the drop | does not depend on `κ` | | 3 % to 5 % of `D` per mm of drop | | 1 mm of overhang: 4.5 % of `D` |
+| Experiment | Reading | `κ` 0.015 / 0.025 / 0.045 / 0.075 N | Difference 0.015 to 0.025 N | Error of the mean of 3, by eye / photo | Moved by the paper's `D` | Moved by the setup | Moved by the mesh |
+|---|---|---|---|---|---|---|---|
+| 2, place B | Drop of E | 8.4 / 7.3 / 6.6 / 6.1 mm | 1.0 mm | 0.8 / 0.25 mm | `D` × 0.81: +0.5 mm, × 0.51: +1.5 mm | Book tops 1 mm higher or lower: 0.2 mm | 8 mm: 0.1 to 0.2 mm lower in every row. At `κ` 0.015 N: 8.5 / 8.2 / 9.3 / 8.4 mm at 12 / 8 / 6 / 4 mm |
+| 2, place A | Drop of K | 26.4 / 25.9 / 25.4 / 25.1 mm | 0.5 mm | 0.8 / 0.25 mm | `D` × 0.81: +1.7 mm, × 0.51: +4.9 mm | Book tops 1 mm: 0.2 mm; the coin's slide: several mm | 8 mm: 0.9 to 1.0 mm lower in every row. At `κ` 0.015 N: 27.7 / 25.5 / 27.2 / 26.4 mm |
+| 1, 74 mm | `D` from the drop | does not depend on `κ` | | 6 % to 15 % of `D` per mm of drop | | 1 mm of overhang: 5.5 % of `D` | |
+| 1, 100 mm | `D` from the drop | does not depend on `κ` | | 3 % to 5 % of `D` per mm of drop | | 1 mm of overhang: 4.5 % of `D` | |
 
 What it means:
 
-- Place B reads `κ` best: its rows lie 1.5 mm apart, six times the error of three photographed readings and twice that of three readings by eye. B also moves with `D` (as `D^−0.38`, against `κ^−0.31`), so it needs experiment 1: with `D` known to 5 %, `D` moves B by 0.2 mm.
-- Place A reads mostly the paper: three times `κ` changes it by 7 % (linear), half the paper's `D` by 50 %. Its rows of `κ` lie 1.2 mm apart, less than its other uncertainties. A turns the wing by about 30°, beyond the model's linear range (see [the record](#the-coin-on-the-wing)).
-- Experiment 1 gives `D` to about 5 % with photos and both faces; the 100 mm overhang reads twice as sharply as the 74 mm one.
-- Note of 2026-12-11: the numbers of this table come from the program's mesh with small angles (linear). An experiment the same day solved the same mesh with exact angles (not in the program on `main`; report `.claude/reports/f3-bending-experiments.md`): place B then drops 8.2 to 8.5 mm with the program's paper where the table says 10.1 mm, and the corner K drops 26 to 30 mm with the owner's sheet where the linear mesh gave 31 to 34 mm (he read 22 to 27 mm). The corner's result also depends on how easily the paper stretches in its plane, which is not measured. So the readings of place B are evaluated with exact angles, not from this table.
-- The setup: books 15 cm long instead of 18 cm raise B by 9 %; so the books must reach 18 cm in front of the tail. A hand instead of books raises B by 5 % and A by 1 %.
+- Place B still reads `κ` best, but less sharply than the mesh with small angles said: its rows lie 1.0 mm apart, not 1.5 mm. That is four times the error of three photographed readings and 1.3 times that of three readings by eye. The rows for 0.045 and 0.075 N lie 0.4 mm apart.
+- **The mesh moves place B by as much as one row of `κ`.** At `κ` 0.015 N the four meshes give 8.2 to 9.3 mm, a spread of 1.0 mm, and the mesh with small angles moves the same way (10.9 / 10.4 / 11.2 / 10.1 mm). The likely cause is where the books' tops fall between the mesh's points; it is not proven. Until a mesh has its points on the books' tops, a reading of B can tell `κ` 0.015 N from 0.045 N, but not from 0.025 N.
+- B also moves with `D` (as `D^−0.26`, against `κ^−0.26` near 0.015 N), so it needs experiment 1: with `D` known to 5 %, `D` moves B by 0.1 mm.
+- Place A reads mostly the paper: three times `κ` lowers it by 4 %, half the paper's `D` raises it by 18 %. Its rows of `κ` lie 0.5 mm apart, less than its other uncertainties. It also depends on how easily the paper stretches in its plane, which is not measured ([D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending)).
+- Experiment 1 gives `D` to about 5 % with photos and both faces; the 100 mm overhang reads twice as sharply as the 74 mm one. A whole sheet reads the stiffness of a plate, which is higher than the strip's `D` ([the record](#the-papers-bending-stiffness)).
+- The setup: books 15 cm long instead of 18 cm raise B by 2 % to 4 %. A pinch by hand instead of books raises B by 1 % to 5 % and A by less than 2 %.
 
 ### The form
 
@@ -278,7 +291,9 @@ One row per number. Write the value in the last column, with the unit of the row
 
 The owner folded a classic dart from an A4 sheet of copy paper and measured without a mount: the dart held in the hand, a ruler read by eye. The photos and three videos are in his Telegram Saved Messages (messages 307559 to 307571 of 2026-12-11); a copy for this work is in `library/owner/measurement-2026-12-11/`, which is not in git.
 
-**Outcome.** His readings cannot pick the fold stiffness `κ`: in the test he made, `κ` moves the model's drop by about 1.2 mm per row, less than the spread of his readings (5 mm), of the hold (3 mm) and of the paper (1 to 5 mm). They say that the wing corner of his dart is stiffer than the model's, by about 20 % to 30 % in drop with his sheet's `D` and about 5 % to 20 % with the program's paper. A stiffer fold cannot explain that; a wing curved across its width, which the photos show and the model does not have, can. How sure: likely, not certain. The coin slid on two of three readings, the hold is not known, and the wing turned by about 30°, beyond the model's linear range.
+**Outcome.** His readings cannot pick the fold stiffness `κ`: in the test he made, `κ` moves the model's drop by about 0.5 mm per row, less than the spread of his readings (5 mm), of the hold (3 mm) and of the paper (1 to 5 mm).
+
+The first evaluation, with the program's mesh with small angles and a correction for the large turn, said that the wing corner of his dart is stiffer than the model's, by about 20 % to 30 % in drop with his sheet's `D`. Solved with exact angles (2026-12-11, [below](#the-coin-with-exact-angles)), the same mesh drops the corner by 24 to 29 mm with his sheet where he read 22 to 27 mm: inside his reading with the firmest hold, 0.4 to 1.7 mm above it with the pinch that his photo shows. So most of that gap was the small-angle method, not the paper or the fold. How sure: the coin slid on two of three readings, the hold is not known, and the result depends on how easily the paper stretches in its plane, which is not measured.
 
 ### What was measured
 
@@ -320,7 +335,8 @@ Both readings bend the sheet along its long side, which is along the fibres for 
 - In the half reading, the sheet's fold lay on the table's edge. A crease of `κ` 0.015 N at the root, loaded by the moment of the hanging half, would turn by about 20° (our estimate) unless the fingers pressed it flat, and its rest angle lifts or lowers the sheet by an unknown amount. The fold of the quarter reading lay 74 mm back on the table.
 - The overhang enters with the third to fourth power: 3 mm in 74 mm move `D` by 15 % to 18 %.
 - Paper curls; one face up does not cancel it.
-- A whole sheet bends as a plate, a strip as a strip; the plate reads about 5 % stiffer ([research 13](../research/13-paper-stiffness.md)).
+- A whole sheet bends as a plate, a strip as a strip; the plate reads about 5 % stiffer ([research 13](../research/13-paper-stiffness.md)). The table above turns his drop into `D` with the elastica of a strip, so its `D` is that of a plate and about 5 % above the strip's.
+- The program's mesh has the same effect, but larger: its hinges have a Poisson's ratio of 1/3, so its whole sheet is 12.5 % stiffer than the `D` it is given ([D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending)). With `D` 1.9·10⁻⁴ N·m the mesh with exact angles drops 13.7 to 13.9 mm at 74 mm (meshes of 2 and 3 mm), where the elastica drops 15.0 mm. It is inside his reading of 13 to 17 mm. Read with the mesh instead of the elastica, his 15 mm mean a `D` of 1.7·10⁻⁴ N·m. The tables of this page keep 1.9·10⁻⁴ N·m.
 
 What it says: along the long side, his sheet's `D` is about 1.9·10⁻⁴ N·m, with a range of 1.6 to 3.0·10⁻⁴ N·m. That fits an economy paper with long grain (guaranteed at least 2.5·10⁻⁴ N·m along the fibres) or a paper with short grain; experiment 1 of the steps decides which. It does not change the program's paper (see [the owner's decision](#the-paper-of-the-program-and-the-owners-paper)).
 
@@ -377,6 +393,27 @@ His first wing dropped 22 to 27 mm from 1° below level (the model's numbers fro
 3. The wing that was bent up first is stiffer still: from 13° above level the model says 29 to 37 mm, he read 18 to 20 mm. A fold that stiffens as it opens (Pradier et al. 2016, in [flexible-plane.md](flexible-plane.md#how-far-the-paper-bends-checked)) or a wing reshaped by bending it up could do that; the readings cannot tell which.
 4. The likely cause of item 2 is the wing's shape. Held at the keel, his wings curve across their width (photo 307564), and a curved sheet resists bending across the curve, as a tape measure does; the model's wings are flat. The large turn, which the correction above only roughly covers, is a second candidate.
 
+### The coin with exact angles
+
+Added 2026-12-11 with [D105](flexible-plane.md#d105-the-mesh-solved-with-exact-angles-is-the-reference-for-bending). The tables above come from the mesh with small angles and a correction for the large turn. The same mesh solved with exact angles and lengths needs no correction: the dart first settles under its own weight, then under the coin, and the drop of K is the difference. `κ` is 0.015 N. The probe is `the_coin_on_the_wing_by_mesh_paper_hold_and_stretch` in `crates/paper-flight/src/flex/probe/exact_coin.rs`.
+
+Drop of K in mm on meshes of 12 / 8 / 6 / 4 mm:
+
+| Paper (`D` along / across the fibres, 10⁻⁴ N·m) | Firmest hold | Pinch, 30 to 70 mm in front of the tail | Two books |
+|---|---|---|---|
+| His sheet by the quarter reading (1.9 / 1.8) | no balance / 25.8 / 26.7 / 25.3 | 30.0 / 28.0 / 29.5 / 28.7 | no balance / 27.7 / 29.8 / 28.6 |
+| His sheet by the half reading (3.0 / 1.8) | 27.6 / 24.2 / 25.1 / 23.8 | 28.6 / 26.6 / 28.0 / 27.4 | 28.5 / 26.3 / 28.2 / 27.2 |
+| The program's paper (3.7 / 1.8) | 26.7 / 23.2 / 24.1 / 23.0 | 27.8 / 25.9 / 27.1 / 26.6 | 27.7 / 25.5 / 27.2 / 26.4 |
+
+- His first wing dropped 22 to 27 mm. With the firmest hold the mesh is inside that on every mesh from 8 mm down. With the pinch that photo 307564 shows it gives 27.4 to 28.7 mm on the 4 mm mesh, 0.4 to 1.7 mm above his reading. The test for the pinch fails and is kept as it is, ignored with this number.
+- The mesh with small angles gives 38 to 59 mm for these cases without the correction and 28 to 34 mm with it.
+- "No balance" means that Newton's method found none; put on in tenths of its weight, the coin lowers the corner smoothly, so the wing does not give way there.
+- The steepest paper of the wing slopes by 40° to 57° in these balances.
+- `κ` moves the drop less than the first evaluation said: five times `κ` lowers it by 1.0 mm (his sheet by the quarter reading, two books, 4 mm mesh: 28.6 to 27.7 mm).
+- The result depends on the one stiffness that is not measured for his sheet, how easily the paper stretches in its plane: four times the model's value halves the drop with the firmest hold (11.6 to 11.9 mm) and lowers it by about 10 % with a pinch. So this agreement checks the method and is no fit; see D105 for the table.
+
+What changes in the items of "What his readings say" above: item 1 stands. Item 2 does not: with exact angles the model's corner is as stiff as his within the reading, the hold and the mesh. Item 4 is supported: the drop depends on the paper's stretch stiffness from the first tenth of the coin's weight on, as it would for a wing that its own weight has already curved, and not for a flat one; the mesh with small angles cannot have that. Item 3, the wing bent up first, is not computed with exact angles.
+
 ### Opening and closing the fold
 
 The coin closes the wing fold; lift in a glide opens it. Grey, Scarpa and Schenk (2020) measured that a fold in card resists closing near 90° with 3 to 5 times the stiffness with which it resists opening ([research 13](../research/13-paper-stiffness.md)). Nobody has measured this for a pressed fold in copy paper. The model has one `κ` for both directions, 0.015 N, a value measured for opening. If the closing stiffness is 3 to 5 times that, the coin test needs `κ` 0.045 to 0.075 N, while a glide still needs 0.015 N.
@@ -390,7 +427,8 @@ What the probe says for the owner's case (his sheet: 1.9·10⁻⁴ N·m along th
 - His readings support none of the four values. A closing stiffness of 5 times `κ` closes 2.6 mm of the gap of 7 to 12 mm between the model and his readings.
 - At K the drop goes with about `κ^−0.14` (linear) and less after the correction for the large turn. So 3 to 5 times `κ` makes K's drop smaller by a factor of 1.19 to 1.25 linear and 1.09 to 1.12 corrected (the program's paper, a pinch), not 1.5 to 1.9 as research 13 estimates from `κ^−0.39`. At place B, held by books, it is a factor of 1.34 to 1.45.
 - His readings in degrees: the turns are 29° to 37° (first wing), 29° to 31° (other wing) and 23° to 26° (bent up), with K 45.0 mm from the fold. The 19° to 27° of the first evaluation used 57 mm, the depth of the keel. The model turns the wing by 44° to 49° with his sheet and a pinch at 0.075 to 0.015 N.
-- Place B of [experiment 2](#experiment-2-the-coin-on-the-wing) can tell 0.045 N from 0.075 N: their rows lie 0.6 mm apart, twice the error of three photographed readings ([How sharp each experiment is](#how-sharp-each-experiment-is)).
+- Place B of [experiment 2](#experiment-2-the-coin-on-the-wing) can tell 0.045 N from 0.075 N only with photographed readings and a mesh that does not move it: with exact angles their rows lie 0.4 mm apart, 1.6 times the error of three photographed readings, and the mesh moves B by up to 1.0 mm ([How sharp each experiment is](#how-sharp-each-experiment-is)).
+- With exact angles (2026-12-11, two books, his sheet by the quarter reading, 4 mm mesh) the four values of `κ` give 28.6, 28.3, 27.9 and 27.7 mm at K: the fold moves the corner by 1.0 mm in all. At place B, 3 to 5 times `κ` makes the drop smaller by a factor of 1.27 to 1.36 (the program's paper), not 1.34 to 1.45.
 
 Open point, for the flight model round: whether a crease gets a second stiffness for closing, or each case uses the stiffness of the direction it loads. The code keeps one `κ`; this record changes nothing in it (D85).
 
@@ -412,7 +450,7 @@ Why:
 
 - A hand would do. Between the firmest hold and a pinch by hand the corrected drop of K moves by 12 %, and where the pinch sits hardly matters. But a person who measures alone needs both hands for the ruler, the coin and the phone, and books can be measured and computed: their height moves place B by 2 % to 3 % per millimetre.
 - 25 mm, not 2 mm: a wing that turns by 35° under the coin then clears a book of 3 cm.
-- Two places, because one cannot separate `κ` from `D`. The rear corner, where the owner put the coin, depends on `D` as `D^−0.62` and on `κ` as `κ^−0.16`; it tests the paper. The place B depends on both about alike (`D^−0.38`, `κ^−0.31`), and with `D` from the hanging sheet it picks `κ`: its rows lie 1.5 mm apart. FX4's place, 151 mm in front of the tail, has rows 0.7 mm apart.
+- Two places, because one cannot separate `κ` from `D`. The rear corner, where the owner put the coin, depends on `D` as `D^−0.62` and on `κ` as `κ^−0.16`; it tests the paper. The place B depends on both about alike (`D^−0.38`, `κ^−0.31`), and with `D` from the hanging sheet it picks `κ`: its rows lie 1.5 mm apart. FX4's place, 151 mm in front of the tail, has rows 0.7 mm apart. These are the numbers of the mesh with small angles, on which the decision was taken. With exact angles (2026-12-11) the rear corner goes as `D^−0.27` and `κ^−0.04`, place B as `D^−0.26` and `κ^−0.26`, and B's rows lie 1.0 mm apart ([How sharp each experiment is](#how-sharp-each-experiment-is)); the reasons stand, B is less sharp than was thought. FX4's place is not computed with exact angles.
 - The hanging sheet replaces the strip test: no scissors, and a sheet without a fold reads `D` in both directions.
 
 Rejected:
@@ -433,6 +471,6 @@ Why:
 
 - The coin in the rear corner cannot pick `κ` (see [what his readings say](#the-coin-on-the-wing)).
 - His sheet is an economy paper; the owner decided that the program assumes a premium paper ([above](#the-paper-of-the-program-and-the-owners-paper)), and the model's `D` lies in the middle of named brands.
-- The readings say the real corner is stiffer than the model's. A larger `κ` would bring the model only 2.6 mm closer; the likely cause, the curved wing, is not a parameter of the paper.
+- The readings say the real corner is stiffer than the model's. A larger `κ` would bring the model only 2.6 mm closer; the likely cause, the curved wing, is not a parameter of the paper. Since 2026-12-11 this reason is stronger: solved with exact angles, the mesh with the values as they are gives 24 to 29 mm with his sheet where he read 22 to 27 mm ([the coin with exact angles](#the-coin-with-exact-angles)).
 
-What would change it: place B of [experiment 2](#experiment-2-the-coin-on-the-wing) with `D` from [experiment 1](#experiment-1-the-hanging-sheet). Proposed then, with the `D` of the program's paper: `κ` stays 0.015 N if B reads above 9.4 mm, 0.025 N between 8.1 and 9.4 mm, 0.045 N between 7.3 and 8.1 mm, 0.075 N below 7.3 mm (the model's rows are in [How sharp each experiment is](#how-sharp-each-experiment-is); for the `D` that experiment 1 finds, the probe gives the rows). The coin closes the fold, so B gives the stiffness for closing; a value above 0.015 N may mean that closing is stiffer than opening, not that the glide needs a stiffer fold ([opening and closing](#opening-and-closing-the-fold)). A change of `κ` changes every flight with bending and step 1's report, so before it lands these must be re-checked: the tables of [How far the paper bends, checked](flexible-plane.md#how-far-the-paper-bends-checked) and of the presets' flights ([What changes](flexible-plane.md#what-changes-in-the-flights-of-the-presets)), the fold-up marks of the throw screen, and the stored values that the flexible flight's tests compare against.
+What would change it: place B of [experiment 2](#experiment-2-the-coin-on-the-wing) with `D` from [experiment 1](#experiment-1-the-hanging-sheet). Proposed then, with the `D` of the program's paper: `κ` stays 0.015 N if B reads above 7.8 mm, 0.025 N between 6.9 and 7.8 mm, 0.045 N between 6.3 and 6.9 mm, 0.075 N below 6.3 mm. These bounds lie halfway between the rows of the mesh with exact angles on its 4 mm mesh (changed 2026-12-11; the bounds before, 9.4, 8.1 and 7.3 mm, came from the mesh with small angles). The mesh moves the rows by up to 1.0 mm, as much as the first two bounds lie apart, so a reading within 1 mm of a bound does not yet decide (the rows are in [How sharp each experiment is](#how-sharp-each-experiment-is); for the `D` that experiment 1 finds, the probe `the_predictions_for_the_coin_between_two_books` gives the rows). The coin closes the fold, so B gives the stiffness for closing; a value above 0.015 N may mean that closing is stiffer than opening, not that the glide needs a stiffer fold ([opening and closing](#opening-and-closing-the-fold)). A change of `κ` changes every flight with bending and step 1's report, so before it lands these must be re-checked: the tables of [How far the paper bends, checked](flexible-plane.md#how-far-the-paper-bends-checked) and of the presets' flights ([What changes](flexible-plane.md#what-changes-in-the-flights-of-the-presets)), the fold-up marks of the throw screen, and the stored values that the flexible flight's tests compare against.
